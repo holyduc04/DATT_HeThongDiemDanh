@@ -1,0 +1,961 @@
+<!DOCTYPE html>
+<html lang="vi">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Dashboard - Quản Lý Tổng Quan</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/toastify-js/src/toastify.min.css">
+
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+
+        nav a,
+        nav button,
+        nav span,
+        nav b {
+            white-space: nowrap;
+        }
+    </style>
+    <script>
+        const jwtToken = localStorage.getItem('jwt_token');
+        const userRole = localStorage.getItem('user_role');
+
+        const mustChangePassword = localStorage.getItem('must_change_password');
+        if (mustChangePassword === 'true') {
+            showToast("Bạn bắt buộc phải đổi mật khẩu mặc định trước khi tiếp tục!");
+            window.location.href = "change_password.html";
+        }
+
+
+                if (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) || window.innerWidth <= 768) {
+            showToast("Giao diện Quản lý chỉ hỗ trợ trên Máy tính (Web). Ứng dụng điện thoại chỉ dành cho việc chấm công.");
+            window.location.href = "employee_dashboard.html";
+        }
+        if (!jwtToken || (userRole !== 'ROLE_ADMIN' && userRole !== 'ROLE_MANAGER')) {
+            showToast("Bạn không có quyền hoặc phiên đăng nhập đã hết hạn!");
+            window.location.href = "login.html";
+        }
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+
+<body class="bg-gray-50 text-gray-800">
+
+    <nav class="bg-indigo-700 text-white shadow-md">
+        <div class="w-full mx-auto px-4 overflow-x-auto whitespace-nowrap scrollbar-hide">
+            <div class="flex justify-center h-16 items-center space-x-4 md:space-x-8 min-w-max">
+                <div class="flex items-center space-x-4 md:space-x-8">
+                    <span class="text-xl font-bold">AttendanceSys Dashboard</span>
+                    <div class="flex space-x-4">
+                        <a href="admin_dashboard.html"
+                            class="bg-indigo-800 px-3 py-2 rounded-md text-sm font-medium">Dashboard</a>
+                        <a href="admin_manage_users.html" id="navManageUsers"
+                            class="hover:bg-indigo-600 px-3 py-2 rounded-md text-sm font-medium">Quản Lý Nhân Sự</a>
+                        <a href="admin_manage_shifts.html"
+                            class="hover:bg-indigo-600 px-3 py-2 rounded-md text-sm font-medium">Quản Lý Ca</a>
+                        <a href="admin_manage_schedules.html" class="hover:bg-indigo-600 px-3 py-2 rounded-md text-sm font-medium">Xếp Ca</a>
+                        <a href="admin_manage_leaves.html" id="navManageLeaves"
+                            class="hover:bg-indigo-600 px-3 py-2 rounded-md text-sm font-medium">Quản Lý Đơn Từ</a>
+                        <a href="admin_audit_logs.html" id="navAuditLogs"
+                            class="hover:bg-indigo-600 px-3 py-2 rounded-md text-sm font-medium">Audit log</a>
+                        <a href="admin_payroll.html" id="navPayroll"
+                            class="hover:bg-indigo-600 px-3 py-2 rounded-md text-sm font-medium">Bảng Lương</a>
+
+                    </div>
+                </div>
+                <div class="flex items-center space-x-4">
+                    <div class="relative cursor-pointer mr-2 hover:opacity-80 transition" id="notificationBell"
+                        onclick="hideNotification()">
+                        <span class="text-2xl">🔔</span>
+                        <span id="redDot"
+                            class="hidden absolute top-0 right-0 inline-flex items-center justify-center px-1.5 py-0.5 text-[10px] font-bold leading-none text-white bg-red-500 rounded-full transform translate-x-1/4 -translate-y-1/4 animate-bounce">
+                            Mới
+                        </span>
+                    </div>
+                    <span class="text-sm">Xin chào, <b id="adminName">Người dùng</b></span>
+                    <button onclick="logout()"
+                        class="text-sm text-indigo-200 hover:text-white font-medium ml-4 border border-indigo-500 px-3 py-1 rounded hover:bg-indigo-600 transition">Đăng
+                        xuất</button>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+
+        <div class="flex justify-between items-end mb-8">
+            <div>
+                <h2 class="text-2xl font-bold text-gray-800">Bảng Theo Dõi
+                    <a href="employee_dashboard.html" title="Chuyển sang màn hình Camera"
+                        class="text-indigo-600 hover:text-indigo-800 hover:underline cursor-pointer inline-flex items-center ml-1.5 transition-colors">
+                        Điểm Danh
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 ml-1" fill="none" viewBox="0 0 24 24"
+                            stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+                        </svg>
+                    </a>
+                </h2>
+                <p class="text-sm text-gray-500 mt-1">Hôm nay là: <span id="currentDateDisplay"
+                        class="font-medium text-indigo-600"></span></p>
+            </div>
+
+            <div class="flex items-end space-x-4">
+
+                <div class="flex flex-col">
+                    <label for="filterDate"
+                        class="text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">Xem
+                        ngày</label>
+                    <input type="date" id="filterDate" onchange="loadAttendanceData()"
+                        class="px-4 py-2 border border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 text-gray-700 font-medium">
+                </div>
+
+                <div class="flex flex-col" id="filterShiftContainer">
+                    <label for="filterShift"
+                        class="text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">Ca
+                        làm việc</label>
+                    <select id="filterShift" onchange="loadAttendanceData()"
+                        class="px-4 py-2 border border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 text-gray-700 font-medium bg-white w-40">
+                        <option value="">Tất cả các ca</option>
+                    </select>
+                </div>
+
+                <div class="flex flex-col" id="filterDeptContainer">
+                    <label for="filterDept"
+                        class="text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">Phòng
+                        ban</label>
+                    <select id="filterDept" onchange="loadAttendanceData()"
+                        class="px-4 py-2 border border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 text-gray-700 font-medium bg-white w-44">
+                        <option value="">Tất cả</option>
+                        <option value="Phòng Kĩ Thuật">Phòng Kĩ Thuật</option>
+                        <option value="Phòng Nhân sự">Phòng Nhân sự</option>
+                        <option value="Phòng Kinh doanh">Phòng Kinh doanh</option>
+                        <option value="Phòng Marketing">Phòng Marketing</option>
+                        <option value="Phòng Kế Toán">Phòng Kế Toán</option>
+                    </select>
+                </div>
+
+                <div class="flex flex-col" id="exportBtnContainer">
+                    <label class="text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">Báo cáo</label>
+                    <button onclick="toggleExportModal()"
+                        class="bg-green-600 hover:bg-green-700 text-white px-5 py-2 rounded-lg shadow-sm font-medium transition flex items-center">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-2" viewBox="0 0 20 20"
+                            fill="currentColor">
+                            <path fill-rule="evenodd"
+                                d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm3.293-7.707a1 1 0 011.414 0L9 10.586V3a1 1 0 112 0v7.586l1.293-1.293a1 1 0 111.414 1.414l-3 3a1 1 0 01-1.414 0l-3-3a1 1 0 010-1.414z"
+                                clip-rule="evenodd" />
+                        </svg> Xuất Excel
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-6 mb-8">
+            <div class="bg-white p-6 rounded-xl shadow-sm hover:shadow-lg hover:-translate-y-1 transition-all duration-300 border border-gray-200 border-l-4 border-l-indigo-500 cursor-pointer">
+                <p class="text-sm font-medium text-gray-500 uppercase tracking-wider">Tổng nhân sự</p>
+                <p id="txtTotal" class="text-3xl font-extrabold text-gray-900 mt-2">0</p>
+            </div>
+            <div class="bg-white p-6 rounded-xl shadow-sm hover:shadow-lg hover:-translate-y-1 transition-all duration-300 border border-gray-200 border-l-4 border-l-emerald-500 cursor-pointer">
+                <p class="text-sm font-medium text-gray-500 uppercase tracking-wider">Đã hiện diện</p>
+                <p id="txtCheckedIn" class="text-3xl font-extrabold text-emerald-600 mt-2">0</p>
+            </div>
+            <div class="bg-white p-6 rounded-xl shadow-sm hover:shadow-lg hover:-translate-y-1 transition-all duration-300 border border-gray-200 border-l-4 border-l-rose-500 cursor-pointer">
+                <p class="text-sm font-medium text-gray-500 uppercase tracking-wider">Số ca đi muộn</p>
+                <p id="txtLate" class="text-3xl font-extrabold text-rose-600 mt-2">0</p>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8" id="chartSection">
+            <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-200">
+                <h3 class="text-lg font-bold text-gray-800 mb-4">Trạng thái điểm danh</h3>
+                <div class="relative h-64 w-full">
+                    <canvas id="statusChart"></canvas>
+                </div>
+            </div>
+            <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-200">
+                <h3 class="text-lg font-bold text-gray-800 mb-4">Số ca đi muộn theo phòng ban</h3>
+                <div class="relative h-64 w-full">
+                    <canvas id="deptChart"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <div class="bg-white rounded-xl shadow-md shadow-gray-200/50 border border-gray-200 overflow-hidden">
+            <div class="px-6 py-5 border-b border-gray-200 flex flex-col sm:flex-row justify-between items-center bg-gray-50/80 gap-4">
+                <h3 class="text-lg font-bold text-gray-900">Danh Sách Bấm Giờ Thực Tế</h3>
+
+                <div class="flex items-center space-x-4">
+                    <div class="relative">
+                        <input type="text" id="searchInput" onkeyup="renderTable()" placeholder="Tìm tên nhân viên..."
+                            class="px-4 py-1.5 border border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500 text-sm text-gray-700 outline-none w-64 transition-all">
+                    </div>
+
+                    <div class="flex items-center space-x-2 border-l border-gray-300 pl-4">
+                        <label for="sortOption" class="text-sm font-medium text-gray-600 whitespace-nowrap">Sắp
+                            xếp:</label>
+                        <select id="sortOption" onchange="renderTable()"
+                            class="px-3 py-1.5 border border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500 text-sm text-gray-700 font-medium bg-white cursor-pointer outline-none">
+                            <option value="default">Mặc định</option>
+                            <option value="name_asc">Tên (A - Z)</option>
+                            <option value="hours_desc">Giờ làm (Cao xuống thấp)</option>
+                            <option value="hours_asc">Giờ làm (Thấp lên cao)</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200">
+                    <thead class="bg-indigo-50/50 text-indigo-900 text-xs font-bold uppercase tracking-wider text-left">
+                        <tr>
+                            <th class="px-6 py-4">Mã Nhân Viên</th>
+                            <th class="px-6 py-4">Nhân Viên</th>
+                            <th class="px-6 py-4">Tài Khoản Email</th>
+                            <th class="px-6 py-4">Phòng Ban</th>
+                            <th class="px-6 py-4 text-center">Giờ Vào</th>
+                            <th class="px-6 py-4 text-center">Giờ Ra</th>
+                            <th class="px-6 py-4 text-center text-indigo-600">Tổng Giờ Làm</th>
+                            <th class="px-6 py-4 text-center">Trạng Thái</th>
+                        </tr>
+                    </thead>
+                    <tbody id="attendanceTableBody" class="bg-white divide-y divide-gray-200 text-sm"></tbody>
+                </table>
+            </div>
+        </div>
+    </main>
+
+    <div id="exportModal" class="hidden fixed inset-0 bg-gray-600 bg-opacity-50 flex items-center justify-center z-50">
+        <div class="bg-white p-8 rounded-2xl shadow-xl w-96 border border-gray-100">
+            <h3 class="text-xl font-bold text-gray-800 mb-2">Xuất Báo Cáo Excel</h3>
+            <p class="text-sm text-gray-500 mb-6">Chọn khoảng thời gian bạn muốn thống kê.</p>
+            <div class="space-y-4">
+                <div>
+                    <label class="text-sm font-medium text-gray-700">Ngày bắt đầu</label>
+                    <input type="date" id="startModal"
+                        class="w-full px-4 py-2 border rounded-lg mt-1 focus:ring-2 focus:ring-indigo-500 outline-none">
+                </div>
+                <div>
+                    <label class="text-sm font-medium text-gray-700">Ngày kết thúc</label>
+                    <input type="date" id="endModal"
+                        class="w-full px-4 py-2 border rounded-lg mt-1 focus:ring-2 focus:ring-indigo-500 outline-none">
+                </div>
+            </div>
+            <div class="mt-8 flex justify-end space-x-3">
+                <button onclick="toggleExportModal()"
+                    class="px-4 py-2 text-gray-600 hover:text-gray-800 font-medium">Hủy</button>
+                <button onclick="performDownload()" id="btnDownload"
+                    class="bg-indigo-600 text-white px-6 py-2 rounded-lg hover:bg-indigo-700 shadow-md font-medium transition">Tải
+                    báo cáo</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="imageModal"
+        class="hidden fixed inset-0 bg-gray-900 bg-opacity-75 flex items-center justify-center z-50 transition-opacity">
+        <div class="bg-white p-6 rounded-2xl shadow-2xl relative w-[600px] max-w-full">
+            <button onclick="closeImageModal()"
+                class="absolute top-3 right-3 bg-gray-100 hover:bg-gray-200 rounded-full w-8 h-8 flex items-center justify-center text-gray-700 font-bold transition">&times;</button>
+            <h3 class="text-lg font-bold text-gray-900 mb-4 text-center border-b pb-2">Đối Chiếu Ảnh Điểm Danh</h3>
+            <div class="grid grid-cols-2 gap-4">
+                <div class="flex flex-col items-center">
+                    <span class="text-sm font-semibold text-indigo-600 mb-2">Giờ Vào</span>
+                    <div
+                        class="bg-gray-100 rounded-lg overflow-hidden h-[250px] w-full border border-gray-200 flex items-center justify-center">
+                        <img id="snapshotInImage" src="" class="object-cover h-full w-full hidden">
+                        <span id="noInImageText" class="text-gray-400 text-sm">Chưa có ảnh</span>
+                    </div>
+                </div>
+                <div class="flex flex-col items-center">
+                    <span class="text-sm font-semibold text-orange-500 mb-2">Giờ Ra</span>
+                    <div
+                        class="bg-gray-100 rounded-lg overflow-hidden h-[250px] w-full border border-gray-200 flex items-center justify-center">
+                        <img id="snapshotOutImage" src="" class="object-cover h-full w-full hidden">
+                        <span id="noOutImageText" class="text-gray-400 text-sm">Chưa có ảnh</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/sockjs-client/1.5.1/sockjs.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/stomp.js/2.3.3/stomp.min.js"></script>
+    <script type="text/javascript" src="https://cdn.jsdelivr.net/npm/toastify-js"></script>
+
+    <script>
+        // 1. BIẾN TOÀN CỤC VÀ JWT
+        const token = jwtToken;
+        const userId = localStorage.getItem('user_id');
+        const userDept = localStorage.getItem('user_dept');
+
+        document.getElementById('adminName').innerText = localStorage.getItem('user_name') || 'Người dùng';
+
+        function logout() {
+            localStorage.clear();
+            window.location.href = "login.html";
+        }
+
+        // 2. HÀM KIỂM SOÁT GIAO DIỆN THEO ROLE (RBAC)
+        function applyRoleBasedUI() {
+            const navManage = document.getElementById('navManageUsers');
+            const navAdd = document.getElementById('navAddUser');
+            const navShifts = document.getElementById('navManageShifts');
+            const navAuditLogs = document.getElementById('navAuditLogs');
+
+            const filterDept = document.getElementById('filterDept');
+            const filterDeptContainer = document.getElementById('filterDeptContainer');
+            const chartSection = document.getElementById('chartSection');
+            const exportBtnContainer = document.getElementById('exportBtnContainer');
+
+            if (userRole === 'ROLE_MANAGER') {
+                if (navManage) navManage.classList.add('hidden');
+                if (navAdd) navAdd.classList.add('hidden');
+                if (navShifts) navShifts.classList.add('hidden');
+                if (navAuditLogs) navAuditLogs.classList.add('hidden');
+
+                filterDept.value = (!userDept || userDept === 'null') ? '' : userDept;
+                filterDept.disabled = true;
+                filterDept.classList.add('bg-gray-200', 'cursor-not-allowed', 'opacity-70');
+            } else if (userRole === 'ROLE_EMPLOYEE') {
+                if (navManage) navManage.classList.add('hidden');
+                if (navAdd) navAdd.classList.add('hidden');
+                if (navShifts) navShifts.classList.add('hidden');
+                if (filterDeptContainer) filterDeptContainer.classList.add('hidden');
+                if (chartSection) chartSection.classList.add('hidden');
+                if (exportBtnContainer) exportBtnContainer.classList.add('hidden');
+            }
+        }
+
+        // 3. KHỞI TẠO NGÀY THÁNG
+        const today = new Date();
+        const dateString = today.toISOString().split('T')[0];
+        document.getElementById('filterDate').value = dateString;
+        document.getElementById('currentDateDisplay').innerText = today.toLocaleDateString('vi-VN', {
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric'
+        });
+
+        let statusChart, deptChart;
+        let currentAttendanceData = [];
+
+        // 4. GỌI API LẤY DỮ LIỆU (ĐÃ GẮN JWT)
+        async function loadAttendanceData() {
+            const selectedDate = document.getElementById('filterDate').value;
+            let selectedDept = document.getElementById('filterDept') ? document.getElementById('filterDept').value :
+                '';
+            const selectedShift = document.getElementById('filterShift') ? document.getElementById('filterShift')
+                .value : '';
+            const tableBody = document.getElementById('attendanceTableBody');
+
+            if (userRole === 'ROLE_MANAGER') {
+                selectedDept = (!userDept || userDept === 'null') ? '' : userDept;
+            }
+
+            tableBody.innerHTML = Array(5).fill(0).map(() => `
+                <tr class="animate-pulse border-b border-gray-100">
+                    <td class="px-6 py-4"><div class="h-4 bg-gray-200 rounded w-20"></div></td>
+                    <td class="px-6 py-4"><div class="h-4 bg-gray-200 rounded w-32"></div></td>
+                    <td class="px-6 py-4"><div class="h-4 bg-gray-200 rounded w-48"></div></td>
+                    <td class="px-6 py-4"><div class="h-4 bg-gray-200 rounded w-24"></div></td>
+                    <td class="px-6 py-4"><div class="h-4 bg-gray-200 rounded w-16 mx-auto"></div></td>
+                    <td class="px-6 py-4"><div class="h-4 bg-gray-200 rounded w-16 mx-auto"></div></td>
+                    <td class="px-6 py-4"><div class="h-4 bg-gray-200 rounded w-16 mx-auto"></div></td>
+                    <td class="px-6 py-4"><div class="h-6 bg-gray-200 rounded-full w-24 mx-auto"></div></td>
+                </tr>`).join('');
+
+            try {
+                // 1. LẤY DỮ LIỆU ĐIỂM DANH THỰC TẾ TRONG NGÀY
+                let apiUrl =
+                    `/api/v1/reports/daily-records?date=${selectedDate}&userId=${userId}`;
+                if (selectedDept && selectedDept !== "Tất cả") apiUrl +=
+                    `&department=${encodeURIComponent(selectedDept)}`;
+                if (selectedShift) apiUrl += `&shiftId=${selectedShift}`;
+
+                const response = await fetch(apiUrl, {
+                    headers: {
+                        'Authorization': 'Bearer ' + token
+                    }
+                });
+                if (!response.ok) throw new Error("Lỗi mạng!");
+                const attData = await response.json();
+
+                let mergedData = [];
+
+                // 2. LẤY TOÀN BỘ NHÂN SỰ ĐỂ BÙ VÀO CHỖ TRỐNG (Dành cho Admin/Manager)
+                if (userRole === 'ROLE_ADMIN' || userRole === 'ROLE_MANAGER') {
+                    const userRes = await fetch('/api/v1/admin/users/all', {
+                        headers: {
+                            'Authorization': 'Bearer ' + token
+                        }
+                    });
+
+                    if (userRes.ok) {
+                        const responseData = await userRes.json();
+                        let usersList = Array.isArray(responseData) ? responseData : (responseData.data || []);
+
+                        // Lọc nhân sự theo quyền/phòng ban
+                        if (userRole === 'ROLE_MANAGER') {
+                            const managerDept = String(userDept || "").trim().toLowerCase();
+                            usersList = usersList.filter(u => String(u.department || "").trim().toLowerCase() ===
+                                managerDept);
+                        } else if (selectedDept && selectedDept !== "Tất cả") {
+                            const sDept = selectedDept.trim().toLowerCase();
+                            usersList = usersList.filter(u => String(u.department || "").trim().toLowerCase() ===
+                                sDept);
+                        }
+
+                        // Lọc theo ca làm việc (Nếu có chọn)
+                        if (selectedShift) {
+                            usersList = usersList.filter(u => u.shift && u.shift.id == selectedShift);
+                        }
+
+                        document.getElementById('txtTotal').innerText = usersList.length;
+
+                        // So sánh ngày: Nếu chọn ngày quá khứ -> Vắng mặt. Nếu hôm nay -> Chưa Check-in
+                        const todayStr = new Date().toISOString().split('T')[0];
+                        const isPast = selectedDate < todayStr;
+
+                        // 3. GHÉP DỮ LIỆU
+                        usersList.forEach(user => {
+                            // Bỏ qua không thống kê điểm danh của Admin tối cao
+                            if (user.role === 'ROLE_ADMIN') return;
+
+                            // Tìm xem nhân viên này có bản ghi điểm danh hôm đó không
+                            const record = attData.find(a => a.userId === user.id || a.email === user
+                            .email);
+
+                            if (record) {
+                                mergedData.push(record); // Có đi làm -> Push vào
+                            } else {
+                                // Không đi làm -> Tạo bản ghi ảo để hiển thị lên bảng
+                                mergedData.push({
+                                    id: 'N/A', // Ảo nên không có ID
+                                    userId: user.id,
+                                    employeeCode: user.employeeCode || 'N/A',
+                                    name: user.fullName,
+                                    email: user.email,
+                                    department: user.department || 'Chưa xếp phòng',
+                                    checkInTime: '--:--:--',
+                                    checkOutTime: '--:--:--',
+                                    totalHours: 0,
+                                    status: isPast ? 'VẮNG MẶT' : 'CHƯA CHECK-IN'
+                                });
+                            }
+                        });
+                    }
+                } else {
+                    // Nếu là nhân viên thường, chỉ xem dữ liệu của chính mình
+                    mergedData = attData;
+                }
+
+                // Gán dữ liệu hoàn chỉnh cho biến toàn cục
+                currentAttendanceData = mergedData;
+
+                // Tính toán lại các ô text thống kê nhanh
+                const checkedInCount = mergedData.filter(item => item.checkInTime !== '--:--:--').length;
+                document.getElementById('txtCheckedIn').innerText = checkedInCount;
+                document.getElementById('txtLate').innerText = mergedData.filter(item => item.status === 'LATE' ||
+                    item.status === 'ĐI MUỘN').length;
+
+                // 4. KÍCH HOẠT VẼ BẢNG VÀ VẼ BIỂU ĐỒ
+                renderTable();
+                renderCharts(mergedData);
+
+            } catch (error) {
+                console.error("Lỗi:", error);
+                tableBody.innerHTML =
+                    `<tr><td colspan="8" class="px-6 py-8 text-center text-red-500">Lỗi kết nối máy chủ!</td></tr>`;
+            }
+        }
+
+        function renderCharts(data) {
+            const ctxStatus = document.getElementById('statusChart').getContext('2d');
+            const ctxDept = document.getElementById('deptChart').getContext('2d');
+
+            if (statusChart) statusChart.destroy();
+            if (deptChart) deptChart.destroy();
+
+            // 1. Định nghĩa các trạng thái muốn hiển thị
+            const stats = {
+                'Đúng giờ': 0,
+                'Đi muộn': 0,
+                'Về sớm': 0,
+                'Muộn & Về sớm': 0,
+                'Nửa ngày': 0,
+                'Quên check-out': 0,
+                'Có phép': 0,
+                'Làm từ xa': 0,
+                'Vắng mặt': 0,
+                'Chưa check-in': 0
+            };
+
+            const colorMap = {
+                'Đúng giờ': '#10B981',
+                'Đi muộn': '#EF4444',
+                'Về sớm': '#F59E0B',
+                'Muộn & Về sớm': '#DC2626',
+                'Nửa ngày': '#3B82F6',
+                'Quên check-out': '#6366F1',
+                'Có phép': '#8B5CF6',
+                'Làm từ xa': '#EC4899',
+                'Vắng mặt': '#6B7280',
+                'Chưa check-in': '#9CA3AF'
+            };
+
+            let lateData = []; // Vẫn giữ để vẽ biểu đồ cột
+
+            // 2. Phân loại dữ liệu
+            data.forEach(item => {
+                const st = String(item.status || "").trim().toUpperCase();
+
+                // Logic gán nhãn
+                if (st === 'ON_TIME' || st === 'ĐÚNG GIỜ' || st === 'ON TIME') {
+                    stats['Đúng giờ']++;
+                } else if (st === 'LATE' || st === 'ĐI MUỘN') {
+                    stats['Đi muộn']++;
+                    lateData.push(item);
+                } else if (st === 'EARLY_LEAVE') {
+                    stats['Về sớm']++;
+                } else if (st === 'LATE_AND_EARLY_LEAVE') {
+                    stats['Muộn & Về sớm']++;
+                    lateData.push(item);
+                } else if (st === 'NỬA NGÀY') {
+                    stats['Nửa ngày']++;
+                } else if (st === 'QUÊN CHECK-OUT') {
+                    stats['Quên check-out']++;
+                    lateData.push(item);
+                } else if (st === 'CHƯA CHECK-IN') {
+                    stats['Chưa check-in']++;
+                } else if (st === 'CÓ PHÉP' || st === 'LEAVE') {
+                    stats['Có phép']++;
+                } else if (st === 'REMOTE' || st === 'LÀM TỪ XA') {
+                    stats['Làm từ xa']++;
+                } else if (st === 'ABSENT' || st === 'VẮNG MẶT') {
+                    stats['Vắng mặt']++;
+                } else {
+                    // Mặc định
+                    stats['Vắng mặt']++;
+                }
+            });
+
+            // 3. Cập nhật biểu đồ Doughnut (Trạng thái)
+            const labels = Object.keys(stats);
+            const values = Object.values(stats);
+
+            // Chỉ lấy những trạng thái có dữ liệu > 0 để biểu đồ trông gọn gàng
+            const filteredLabels = [];
+            const filteredValues = [];
+            const filteredColors = [];
+
+            labels.forEach((label, index) => {
+                if (values[index] > 0) {
+                    filteredLabels.push(label);
+                    filteredValues.push(values[index]);
+                    filteredColors.push(colorMap[label]);
+                }
+            });
+
+            statusChart = new Chart(ctxStatus, {
+                type: 'doughnut',
+                data: {
+                    labels: filteredLabels.length > 0 ? filteredLabels : ['Chưa có dữ liệu'],
+                    datasets: [{
+                        data: filteredValues.length > 0 ? filteredValues : [1],
+                        backgroundColor: filteredValues.length > 0 ? filteredColors : ['#E5E7EB']
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'bottom'
+                        }
+                    }
+                }
+            });
+
+            // 4. Vẽ biểu đồ Cột (vẫn dùng lateData)
+            const deptMap = {};
+            lateData.forEach(item => {
+                const dept = item.department || 'Không rõ';
+                deptMap[dept] = (deptMap[dept] || 0) + 1;
+            });
+
+            const deptLabels = Object.keys(deptMap);
+            const deptCounts = Object.values(deptMap);
+
+            deptChart = new Chart(ctxDept, {
+                type: 'bar',
+                data: {
+                    labels: deptLabels.length > 0 ? deptLabels : ['Không có ca đi muộn'],
+                    datasets: [{
+                        label: 'Số ca đi muộn',
+                        data: deptCounts.length > 0 ? deptCounts : [0],
+                        backgroundColor: '#6366F1',
+                        borderRadius: 4
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            ticks: {
+                                stepSize: 1
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        async function manualCheckout(attendanceId) {
+            if (!confirm("Bạn có chắc chắn muốn xác nhận Check-out cho nhân viên này?")) return;
+            try {
+                const response = await fetch(
+                    `/api/v1/attendance/manual-checkout/${attendanceId}`, {
+                        method: 'POST',
+                        headers: {
+                            'Authorization': 'Bearer ' + token
+                        }
+                    });
+                if (response.ok) {
+                    showToast("Đã cập nhật giờ ra thành công!");
+                    loadAttendanceData();
+                } else {
+                    const errorMsg = await response.text();
+                    showToast("Lỗi: " + errorMsg);
+                }
+            } catch (error) {
+                showToast("Không thể kết nối đến server!");
+            }
+        }
+
+        function parseHoursToMinutes(timeStr) {
+            if (!timeStr || timeStr === '--' || timeStr === '0') return 0;
+            let hours = 0,
+                minutes = 0;
+            const hMatch = timeStr.match(/(\d+)h/);
+            const mMatch = timeStr.match(/(\d+)m/);
+            if (hMatch) hours = parseInt(hMatch[1]);
+            if (mMatch) minutes = parseInt(mMatch[1]);
+            return (hours * 60) + minutes;
+        }
+
+        function renderTable() {
+            const tableBody = document.getElementById('attendanceTableBody');
+            const sortOption = document.getElementById('sortOption').value;
+            const searchTerm = document.getElementById('searchInput').value.toLowerCase();
+
+            if (currentAttendanceData.length === 0) {
+                tableBody.innerHTML =
+                    `<tr><td colspan="8" class="px-6 py-8 text-center text-gray-400">Không có dữ liệu.</td></tr>`;
+                return;
+            }
+
+            let displayData = currentAttendanceData.filter(item => item.name.toLowerCase().includes(searchTerm));
+
+            if (displayData.length === 0) {
+                tableBody.innerHTML =
+                    `<tr><td colspan="8" class="px-6 py-8 text-center text-gray-500">❌ Không tìm thấy nhân viên phù hợp.</td></tr>`;
+                return;
+            }
+
+            // Sắp xếp dữ liệu
+            if (sortOption === 'name_asc') {
+                displayData.sort((a, b) => a.name.localeCompare(b.name, 'vi'));
+            } else if (sortOption === 'hours_desc' || sortOption === 'hours_asc') {
+                displayData.sort((a, b) => {
+                    const minsA = a.totalHours || 0;
+                    const minsB = b.totalHours || 0;
+                    return sortOption === 'hours_desc' ? (minsB - minsA) : (minsA - minsB);
+                });
+            }
+
+            let html = '';
+            displayData.forEach((item, index) => {
+                let statusHtml = '';
+                if (item.status === 'ON_TIME') {
+                    statusHtml =
+                        `<span class="px-3 py-1 rounded-full bg-green-100 text-green-800 text-xs font-bold">Đúng giờ</span>`;
+                } else if (item.status === 'LATE') {
+                    statusHtml =
+                        `<span class="px-3 py-1 rounded-full bg-red-100 text-red-800 text-xs font-bold">Đi muộn</span>`;
+                } else if (item.status === 'CÓ PHÉP') {
+                    statusHtml =
+                        `<span class="px-3 py-1 rounded-full bg-purple-100 text-purple-800 text-xs font-bold shadow-sm border border-purple-200">Có Phép</span>`;
+                } else {
+                    statusHtml =
+                        `<span class="px-3 py-1 rounded-full bg-gray-100 text-gray-800 text-xs font-bold">${item.status}</span>`;
+                }
+
+                let checkOutCell = '';
+                if (item.status === 'CÓ PHÉP') {
+                    checkOutCell =
+                        `<span class="text-gray-400 italic text-xs font-medium">Miễn chấm công</span>`;
+                } else if (item.status === 'TỪ CHỐI' || item.checkInTime === '--:--:--') {
+                    // Nếu bị TỪ CHỐI hoặc chưa có giờ vào thì hiện dấu gạch ngang (ẩn nút check-out)
+                    checkOutCell = `<span class="text-gray-400 font-medium">--</span>`;
+                } else if (item.checkOutTime !== '--:--:--') {
+                    // Đã check-out thì hiện giờ
+                    checkOutCell = `<span class="text-orange-500 font-bold">${item.checkOutTime}</span>`;
+                } else if (userRole === 'ROLE_ADMIN' || userRole === 'ROLE_MANAGER') {
+                    // Đang làm việc thì hiện nút Check-out thủ công cho Admin/Manager
+                    checkOutCell =
+                        `<button onclick="manualCheckout(${item.id})" class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded text-xs font-medium shadow-sm transition">Check-out</button>`;
+                } else {
+                    checkOutCell = `<span class="text-gray-400 font-medium">Chưa ra</span>`;
+                }
+
+                let totalHoursText = "--";
+                if (item.totalHours && item.totalHours > 0) {
+                    const hours = Math.floor(item.totalHours / 60);
+                    const minutes = item.totalHours % 60;
+                    totalHoursText = `${hours}h ${minutes}m`;
+                }
+
+                let imageBtn = (item.snapshotPath || item.snapshotOutPath) ?
+                    `<button onclick="openImageModal('${item.snapshotPath || ''}', '${item.snapshotOutPath || ''}')" class="ml-3 text-gray-500 hover:text-indigo-600 transition" title="Xem ảnh">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                        </svg>
+                    </button>` : '';
+
+                html += `
+            <tr class="hover:bg-gray-50 transition">
+                <td class="px-6 py-4 font-bold text-indigo-600">${item.employeeCode || item.userId || item.id || (index + 1)}</td>
+                <td class="px-6 py-4 font-bold text-gray-800">${item.name}</td>
+                <td class="px-6 py-4 text-gray-500">${item.email}</td>
+                <td class="px-6 py-4 text-gray-600">${item.department || 'N/A'}</td>
+                <td class="px-6 py-4 text-center text-blue-600 font-medium">${item.checkInTime || '-'}</td>
+                <td class="px-6 py-4 text-center">${checkOutCell}</td>
+                <td class="px-6 py-4 text-center font-bold text-indigo-700 bg-indigo-50/50">${totalHoursText}</td>
+                <td class="px-6 py-4 text-center">
+                    <div class="flex items-center justify-center">
+                        ${statusHtml} ${imageBtn}
+                    </div>
+                </td>
+            </tr>`;
+            });
+
+            tableBody.innerHTML = html;
+        }
+
+        function toggleExportModal() {
+            document.getElementById('exportModal').classList.toggle('hidden');
+        }
+
+        async function performDownload() {
+            const start = document.getElementById('startModal').value;
+            const end = document.getElementById('endModal').value;
+
+            if (!start || !end) {
+                showToast("Vui lòng chọn đủ ngày bắt đầu và kết thúc!");
+                return;
+            }
+            if (start > end) {
+                showToast("Ngày bắt đầu không được lớn hơn ngày kết thúc!");
+                return;
+            }
+
+            const btn = document.getElementById('btnDownload');
+            btn.innerText = "Đang tải...";
+            btn.disabled = true;
+
+            let selectedDept = document.getElementById('filterDept') ? document.getElementById('filterDept').value :
+                '';
+            const selectedShift = document.getElementById('filterShift') ? document.getElementById('filterShift')
+                .value : '';
+
+            if (userRole === 'ROLE_MANAGER') {
+                selectedDept = (!userDept || userDept === 'null') ? '' : userDept;
+            }
+
+            let downloadUrl =
+                `/api/v1/reports/download?startDate=${start}&endDate=${end}&userId=${userId}`;
+
+            if (selectedDept && selectedDept !== "Tất cả") {
+                downloadUrl += `&department=${encodeURIComponent(selectedDept)}`;
+            }
+            if (selectedShift) {
+                downloadUrl += `&shiftId=${selectedShift}`;
+            }
+
+            try {
+                const response = await fetch(downloadUrl, {
+                    method: 'GET',
+                    headers: {
+                        'Authorization': 'Bearer ' + token
+                    }
+                });
+
+                if (!response.ok) throw new Error("Không thể tải báo cáo từ máy chủ");
+
+                const blob = await response.blob();
+                const url = window.URL.createObjectURL(blob);
+
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `Bao_Cao_Diem_Danh_${start}_den_${end}.xlsx`;
+                document.body.appendChild(a);
+                a.click();
+
+                a.remove();
+                window.URL.revokeObjectURL(url);
+                toggleExportModal();
+
+            } catch (error) {
+                console.error(error);
+                showToast("Lỗi tải báo cáo: Hệ thống có thể chưa tạo luồng xử lý hoặc chưa cấp quyền!");
+            } finally {
+                btn.innerText = "Tải báo cáo";
+                btn.disabled = false;
+            }
+        }
+
+        function openImageModal(inPath, outPath) {
+            const imgIn = document.getElementById('snapshotInImage');
+            const txtIn = document.getElementById('noInImageText');
+            const imgOut = document.getElementById('snapshotOutImage');
+            const txtOut = document.getElementById('noOutImageText');
+
+            if (inPath && inPath !== 'undefined' && inPath !== 'null' && inPath.trim() !== '') {
+                imgIn.src = '' + inPath;
+                imgIn.classList.remove('hidden');
+                txtIn.classList.add('hidden');
+            } else {
+                imgIn.classList.add('hidden');
+                txtIn.classList.remove('hidden');
+            }
+
+            if (outPath && outPath !== 'undefined' && outPath !== 'null' && outPath.trim() !== '') {
+                imgOut.src = '' + outPath;
+                imgOut.classList.remove('hidden');
+                txtOut.classList.add('hidden');
+            } else {
+                imgOut.classList.add('hidden');
+                txtOut.classList.remove('hidden');
+            }
+            document.getElementById('imageModal').classList.remove('hidden');
+        }
+
+        function closeImageModal() {
+            document.getElementById('imageModal').classList.add('hidden');
+        }
+
+        async function loadShiftsForFilter() {
+            try {
+                const response = await fetch('/api/v1/shifts/all', {
+                    headers: {
+                        'Authorization': 'Bearer ' + token
+                    }
+                });
+                if (response.ok) {
+                    const shifts = await response.json();
+                    const select = document.getElementById('filterShift');
+                    select.innerHTML = '<option value="">Tất cả các ca</option>';
+                    shifts.forEach(s => {
+                        const start = s.startTime.substring(0, 5);
+                        const end = s.endTime.substring(0, 5);
+                        select.innerHTML +=
+                            `<option value="${s.id}">${s.shiftName} (${start} - ${end})</option>`;
+                    });
+                }
+            } catch (error) {
+                console.error("Lỗi tải ca:", error);
+            }
+        }
+
+        let stompClient = null;
+
+        function connectWebSocket() {
+            const socket = new SockJS('/ws-attendance');
+            stompClient = Stomp.over(socket);
+
+            stompClient.debug = null;
+
+            stompClient.connect({}, function (frame) {
+                console.log('✅ Đã kết nối Hệ thống Real-time: ' + frame);
+
+                stompClient.subscribe('/topic/leaves', function (message) {
+                    const thongBao = message.body;
+
+                    // 1. Hiển thị chấm đỏ nhấp nháy không bị chặn
+                    const redDot = document.getElementById('redDot');
+                    if (redDot) redDot.classList.remove('hidden');
+
+                    // 2. Hiển thị Toast Notification thay vì Alert
+                    Toastify({
+                        text: thongBao,
+                        duration: 5000,
+                        close: true,
+                        gravity: "top",
+                        position: "right",
+                        style: {
+                            background: "linear-gradient(to right, #4f46e5, #818cf8)",
+                            borderRadius: "8px",
+                            boxShadow: "0 4px 6px -1px rgba(0, 0, 0, 0.1)",
+                            fontFamily: "Inter, sans-serif",
+                            fontWeight: "bold"
+                        }
+                    }).showToast();
+
+                    if (typeof loadLeaves === "function") {
+                        loadLeaves();
+                    }
+                });
+            }, function (error) {
+                console.log('❌ Lỗi kết nối WebSocket, đang thử lại...', error);
+                setTimeout(connectWebSocket, 5000);
+            });
+        }
+
+        function hideNotification() {
+            document.getElementById('redDot').classList.add('hidden');
+        }
+
+        applyRoleBasedUI();
+        window.onload = () => {
+            loadShiftsForFilter();
+            loadAttendanceData();
+            connectWebSocket();
+        };
+    </script>
+<script type="text/javascript" src="https://cdn.jsdelivr.net/npm/toastify-js"></script>
+
+    <script>
+        function showToast(message, isSuccess = false) {
+            if(typeof Toastify === 'undefined') {
+                alert(message);
+                return;
+            }
+            Toastify({
+                text: message,
+                duration: 3000,
+                close: true,
+                gravity: "top",
+                position: "center",
+                style: {
+                    background: isSuccess ? "linear-gradient(to right, #10B981, #059669)" : "linear-gradient(to right, #EF4444, #DC2626)",
+                    borderRadius: "8px",
+                    fontWeight: "500",
+                    boxShadow: "0 4px 6px -1px rgba(0, 0, 0, 0.1)"
+                },
+            }).showToast();
+        }
+    </script>
+
+</body>
+
+</html>
+

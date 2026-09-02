@@ -1,0 +1,399 @@
+package com.attendance.service;
+
+import com.attendance.model.Attendance;
+import com.attendance.repository.AttendanceRepository;
+import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.sql.Date;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.ArrayList;
+import java.util.Calendar;
+import com.attendance.repository.UserRepository;
+import com.attendance.model.User;
+import com.attendance.dto.PayrollResponseDTO;
+import java.time.LocalDate;
+
+@Service
+public class ReportService {
+
+    @Autowired
+    private AttendanceRepository attendanceRepository;
+    
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private WorkingDayService workingDayService;
+
+    public List<PayrollResponseDTO> generateMonthlyPayroll(int month, int year) {
+        // Lấy ngày đầu và cuối của tháng
+        Calendar cal = Calendar.getInstance();
+        cal.set(year, month - 1, 1, 0, 0, 0);
+        java.util.Date utilStartDate = cal.getTime();
+        Date startDate = new Date(utilStartDate.getTime());
+
+        cal.set(Calendar.DAY_OF_MONTH, cal.getActualMaximum(Calendar.DAY_OF_MONTH));
+        cal.set(Calendar.HOUR_OF_DAY, 23);
+        cal.set(Calendar.MINUTE, 59);
+        cal.set(Calendar.SECOND, 59);
+        Date endDate = new Date(cal.getTimeInMillis());
+
+        // Lấy danh sách tất cả nhân viên (loại trừ INACTIVE)
+        List<User> users = userRepository.findAll().stream()
+                .filter(u -> !"INACTIVE".equals(u.getStatus()) && !"ROLE_ADMIN".equals(u.getRole()))
+                .collect(Collectors.toList());
+
+        List<Attendance> monthlyAttendances = attendanceRepository.findByDateBetween(startDate, endDate);
+
+        Map<Long, List<Attendance>> attendanceByUser = monthlyAttendances.stream()
+                .filter(a -> a.getUser() != null)
+                .collect(Collectors.groupingBy(a -> a.getUser().getId()));
+
+        List<PayrollResponseDTO> payrollList = new ArrayList<>();
+        
+        LocalDate startLocalDate = LocalDate.of(year, month, 1);
+        LocalDate endLocalDate = startLocalDate.withDayOfMonth(startLocalDate.lengthOfMonth());
+        int standardDays = 0;
+        for (LocalDate date = startLocalDate; !date.isAfter(endLocalDate); date = date.plusDays(1)) {
+            if (workingDayService.isWorkingDay(date)) {
+                standardDays++;
+            }
+        }
+        if (standardDays == 0) standardDays = 1; // Ngăn chia cho 0 nếu cấu hình sai
+
+        for (User u : users) {
+            List<Attendance> records = attendanceByUser.getOrDefault(u.getId(), new ArrayList<>());
+
+            double paidDays = 0;
+            int lateDays = 0;
+            int earlyLeaveDays = 0;
+            int absentDays = 0;
+
+            for (Attendance record : records) {
+                String status = record.getStatus() != null ? record.getStatus().toUpperCase() : "";
+
+                if (status.contains("ON_TIME") || status.contains("ĐÚNG GIỜ") || status.contains("LÀM TỪ XA") || status.contains("REMOTE") || status.contains("CÓ PHÉP")) {
+                    paidDays += 1.0;
+                } else if (status.contains("NỬA NGÀY")) {
+                    paidDays += 0.5;
+                } else if (status.contains("LATE") || status.contains("ĐI MUỘN")) {
+                    paidDays += 1.0;
+                    lateDays++;
+                } else if (status.contains("EARLY_LEAVE")) {
+                    paidDays += 1.0;
+                    earlyLeaveDays++;
+                } else if (status.contains("LATE_AND_EARLY_LEAVE")) {
+                    paidDays += 1.0;
+                    lateDays++;
+                    earlyLeaveDays++;
+                } else if (status.contains("QUÊN CHECK-OUT")) {
+                    paidDays += 0.5;
+                    lateDays++;
+                } else if (status.contains("VẮNG MẶT")) {
+                    absentDays++;
+                }
+            }
+
+            Long baseSalary = u.getBaseSalary() != null ? u.getBaseSalary() : 10000000L;
+            Long dailyRate = baseSalary / standardDays;
+            Long penaltyAmount = (lateDays + earlyLeaveDays) * 50000L;
+            
+            Long actualSalary = (long) (dailyRate * paidDays);
+            Long finalSalary = actualSalary - penaltyAmount;
+            if (finalSalary < 0) finalSalary = 0L;
+
+            PayrollResponseDTO dto = new PayrollResponseDTO(
+                    u.getId(),
+                    u.getEmployeeCode(),
+                    u.getFullName(),
+                    u.getDepartment(),
+                    baseSalary,
+                    standardDays,
+                    paidDays,
+                    lateDays,
+                    earlyLeaveDays,
+                    absentDays,
+                    dailyRate,
+                    penaltyAmount,
+                    actualSalary,
+                    finalSalary
+            );
+            payrollList.add(dto);
+        }
+
+        return payrollList;
+    }
+
+    public ByteArrayInputStream exportAttendanceReport(Date startDate, Date endDate, String department, Long shiftId)
+            throws IOException {
+
+        List<Attendance> records;
+
+        // 1. Lọc theo khoảng thời gian và Phòng ban (Phân quyền Admin/Manager)
+        if (department != null && !department.isEmpty() && !"Tất cả".equals(department)) {
+            records = attendanceRepository.findByDateBetweenAndUser_Department(startDate, endDate, department);
+        } else {
+            records = attendanceRepository.findByDateBetween(startDate, endDate);
+        }
+
+        // 2. Lọc tiếp theo Ca làm việc (Dùng Stream filter)
+        if (shiftId != null) {
+            records = records.stream()
+                    .filter(a -> a.getUser() != null
+                            && a.getUser().getShift() != null
+                            && a.getUser().getShift().getId().equals(shiftId))
+                    .toList();
+        }
+
+        try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+
+            // ==========================================
+            // KHỞI TẠO CÁC STYLE DÙNG CHUNG CHO TẤT CẢ CÁC SHEET
+            // ==========================================
+            // Style 1: Tiêu đề in đậm, bôi nền xám
+            CellStyle headerStyle = workbook.createCellStyle();
+            Font headerFont = workbook.createFont();
+            headerFont.setBold(true);
+            headerStyle.setFont(headerFont);
+            headerStyle.setFillForegroundColor(IndexedColors.GREY_25_PERCENT.getIndex());
+            headerStyle.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+            headerStyle.setAlignment(HorizontalAlignment.CENTER);
+
+            // Style 2: Chữ màu ĐỎ IN ĐẬM cho trạng thái "LATE", "VẮNG MẶT"
+            CellStyle lateStyle = workbook.createCellStyle();
+            Font lateFont = workbook.createFont();
+            lateFont.setColor(IndexedColors.RED.getIndex());
+            lateFont.setBold(true);
+            lateStyle.setFont(lateFont);
+
+            // Style 3: Chữ màu XANH IN ĐẬM cho trạng thái "ON_TIME"
+            CellStyle onTimeStyle = workbook.createCellStyle();
+            Font onTimeFont = workbook.createFont();
+            onTimeFont.setColor(IndexedColors.GREEN.getIndex());
+            onTimeFont.setBold(true);
+            onTimeStyle.setFont(onTimeFont);
+
+            java.text.SimpleDateFormat timeFormat = new java.text.SimpleDateFormat("HH:mm:ss");
+
+            // ==========================================
+            // XỬ LÝ DỮ LIỆU: Gom nhóm theo phòng ban
+            // ==========================================
+            Map<String, List<Attendance>> groupedByDept = records.stream()
+                    .collect(Collectors.groupingBy(a -> (a.getUser() != null && a.getUser().getDepartment() != null
+                            && !a.getUser().getDepartment().isEmpty())
+                                    ? a.getUser().getDepartment()
+                                    : "Chưa xếp phòng"));
+
+            // ==========================================
+            // SHEET 1: TỔNG QUAN THỐNG KÊ
+            // ==========================================
+            Sheet summarySheet = workbook.createSheet("Tổng Quan");
+            Row sumHeader = summarySheet.createRow(0);
+            String[] sumColumns = { "Phòng Ban", "Tổng Ca", "Đúng Giờ", "Đi Muộn", "Về Sớm", "Vắng Mặt", "Có Phép", "Làm Từ Xa" };
+
+            for (int i = 0; i < sumColumns.length; i++) {
+                Cell cell = sumHeader.createCell(i);
+                cell.setCellValue(sumColumns[i]);
+                cell.setCellStyle(headerStyle);
+            }
+
+            int sumRowIdx = 1;
+            for (Map.Entry<String, List<Attendance>> entry : groupedByDept.entrySet()) {
+                String deptName = entry.getKey();
+                List<Attendance> deptRecords = entry.getValue();
+
+                long onTime = deptRecords.stream().filter(
+                        r -> "ON_TIME".equalsIgnoreCase(r.getStatus()) || "ĐÚNG GIỜ".equalsIgnoreCase(r.getStatus()))
+                        .count();
+                long late = deptRecords.stream().filter(
+                        r -> "LATE".equalsIgnoreCase(r.getStatus()) || "ĐI MUỘN".equalsIgnoreCase(r.getStatus()) || "LATE_AND_EARLY_LEAVE".equalsIgnoreCase(r.getStatus()) || "QUÊN CHECK-OUT".equalsIgnoreCase(r.getStatus()))
+                        .count();
+                long early = deptRecords.stream().filter(
+                        r -> "EARLY_LEAVE".equalsIgnoreCase(r.getStatus()) || "LATE_AND_EARLY_LEAVE".equalsIgnoreCase(r.getStatus()))
+                        .count();
+                long absent = deptRecords.stream().filter(r -> "VẮNG MẶT".equalsIgnoreCase(r.getStatus())).count();
+                long leave = deptRecords.stream().filter(r -> "CÓ PHÉP".equalsIgnoreCase(r.getStatus())).count();
+                long remote = deptRecords.stream().filter(
+                        r -> "LÀM TỪ XA".equalsIgnoreCase(r.getStatus()) || "REMOTE".equalsIgnoreCase(r.getStatus()))
+                        .count();
+
+                Row row = summarySheet.createRow(sumRowIdx++);
+                row.createCell(0).setCellValue(deptName);
+                row.createCell(1).setCellValue(deptRecords.size());
+                row.createCell(2).setCellValue(onTime);
+                row.createCell(3).setCellValue(late);
+                row.createCell(4).setCellValue(early);
+                row.createCell(5).setCellValue(absent);
+                row.createCell(6).setCellValue(leave);
+                row.createCell(7).setCellValue(remote);
+            }
+
+            // Auto-fit các cột cho Sheet Tổng Quan
+            for (int i = 0; i < sumColumns.length; i++) {
+                summarySheet.autoSizeColumn(i);
+            }
+
+            // ==========================================
+            // CÁC SHEET CHI TIẾT THEO PHÒNG BAN
+            // ==========================================
+            String[] columns = { "Ngày", "Mã NV", "Họ Tên", "Phòng Ban", "Giờ Vào", "Giờ Ra", "Tổng Giờ",
+                    "Trạng Thái" };
+
+            for (Map.Entry<String, List<Attendance>> entry : groupedByDept.entrySet()) {
+                String deptName = entry.getKey();
+                List<Attendance> deptRecords = entry.getValue();
+
+                // Đảm bảo tên sheet an toàn cho Excel (Dưới 31 ký tự, không chứa ký tự đặc
+                // biệt)
+                String safeSheetName = deptName.replaceAll("[/?*\\[\\]\\\\]", "_");
+                if (safeSheetName.length() > 30) {
+                    safeSheetName = safeSheetName.substring(0, 27) + "...";
+                }
+
+                Sheet sheet = workbook.createSheet(safeSheetName);
+
+                // Ghi Header cho sheet
+                Row headerRow = sheet.createRow(0);
+                for (int i = 0; i < columns.length; i++) {
+                    Cell cell = headerRow.createCell(i);
+                    cell.setCellValue(columns[i]);
+                    cell.setCellStyle(headerStyle);
+                }
+
+                int rowIdx = 1;
+                for (Attendance log : deptRecords) {
+                    Row row = sheet.createRow(rowIdx++);
+
+                    row.createCell(0).setCellValue(log.getDate() != null ? log.getDate().toString() : "");
+                    row.createCell(1).setCellValue(log.getUser() != null ? log.getUser().getEmployeeCode() : "");
+                    row.createCell(2).setCellValue(log.getUser() != null ? log.getUser().getFullName() : "N/A");
+                    row.createCell(3).setCellValue(deptName);
+                    row.createCell(4)
+                            .setCellValue(log.getCheckInTime() != null ? timeFormat.format(log.getCheckInTime()) : "-");
+                    row.createCell(5).setCellValue(
+                            log.getCheckOutTime() != null ? timeFormat.format(log.getCheckOutTime()) : "-");
+
+                    // Thuật toán tính số giờ làm việc thực tế
+                    String totalHours = "--";
+                    if (log.getCheckInTime() != null && log.getCheckOutTime() != null) {
+                        long diffInMillies = Math.abs(log.getCheckOutTime().getTime() - log.getCheckInTime().getTime());
+                        long diffMinutes = diffInMillies / (60 * 1000);
+                        totalHours = (diffMinutes / 60) + "h " + (diffMinutes % 60) + "m";
+                    }
+                    row.createCell(6).setCellValue(totalHours);
+
+                    // Tô màu tự động cho cột Trạng Thái
+                    Cell statusCell = row.createCell(7);
+                    String status = log.getStatus() != null ? log.getStatus() : "";
+                    statusCell.setCellValue(status);
+
+                    if ("LATE".equalsIgnoreCase(status) || "ĐI MUỘN".equalsIgnoreCase(status)
+                            || "VẮNG MẶT".equalsIgnoreCase(status)) {
+                        statusCell.setCellStyle(lateStyle);
+                    } else if ("ON_TIME".equalsIgnoreCase(status) || "ĐÚNG GIỜ".equalsIgnoreCase(status)) {
+                        statusCell.setCellStyle(onTimeStyle);
+                    }
+                }
+
+                // Tính năng Auto-fit cho Sheet Chi tiết
+                for (int i = 0; i < columns.length; i++) {
+                    sheet.autoSizeColumn(i);
+                }
+            }
+
+            workbook.write(out);
+            return new ByteArrayInputStream(out.toByteArray());
+        }
+    }
+
+    public ByteArrayInputStream exportPayrollReport(List<PayrollResponseDTO> payrollList, int month, int year) {
+        try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet("Bảng Lương");
+
+            // Header Style
+            CellStyle headerStyle = workbook.createCellStyle();
+            headerStyle.setFillForegroundColor(IndexedColors.LIGHT_BLUE.getIndex());
+            headerStyle.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+            Font headerFont = workbook.createFont();
+            headerFont.setColor(IndexedColors.WHITE.getIndex());
+            headerFont.setBold(true);
+            headerStyle.setFont(headerFont);
+            headerStyle.setBorderBottom(BorderStyle.THIN);
+            headerStyle.setBorderTop(BorderStyle.THIN);
+            headerStyle.setBorderLeft(BorderStyle.THIN);
+            headerStyle.setBorderRight(BorderStyle.THIN);
+
+            // Content Style
+            CellStyle rowStyle = workbook.createCellStyle();
+            rowStyle.setBorderBottom(BorderStyle.THIN);
+            rowStyle.setBorderTop(BorderStyle.THIN);
+            rowStyle.setBorderLeft(BorderStyle.THIN);
+            rowStyle.setBorderRight(BorderStyle.THIN);
+
+            CellStyle penaltyStyle = workbook.createCellStyle();
+            penaltyStyle.cloneStyleFrom(rowStyle);
+            Font penaltyFont = workbook.createFont();
+            penaltyFont.setColor(IndexedColors.RED.getIndex());
+            penaltyStyle.setFont(penaltyFont);
+
+            CellStyle violationStyle = workbook.createCellStyle();
+            violationStyle.cloneStyleFrom(rowStyle);
+            Font violationFont = workbook.createFont();
+            violationFont.setColor(IndexedColors.ORANGE.getIndex());
+            violationFont.setBold(true);
+            violationStyle.setFont(violationFont);
+
+            CellStyle salaryStyle = workbook.createCellStyle();
+            salaryStyle.cloneStyleFrom(rowStyle);
+            Font salaryFont = workbook.createFont();
+            salaryFont.setColor(IndexedColors.DARK_GREEN.getIndex());
+            salaryFont.setBold(true);
+            salaryStyle.setFont(salaryFont);
+
+            String[] columns = { "Mã NV", "Họ Tên", "Phòng Ban", "Lương Cơ Bản", "Ngày Công (Làm/Chuẩn)", "Vi Phạm (Muộn/Vắng)", "Phạt", "Thực Nhận" };
+            Row headerRow = sheet.createRow(0);
+            for (int i = 0; i < columns.length; i++) {
+                Cell cell = headerRow.createCell(i);
+                cell.setCellValue(columns[i]);
+                cell.setCellStyle(headerStyle);
+            }
+
+            int rowIdx = 1;
+            for (PayrollResponseDTO dto : payrollList) {
+                Row row = sheet.createRow(rowIdx++);
+                
+                Cell c0 = row.createCell(0); c0.setCellValue(dto.getEmployeeCode() != null ? dto.getEmployeeCode() : ""); c0.setCellStyle(rowStyle);
+                Cell c1 = row.createCell(1); c1.setCellValue(dto.getFullName() != null ? dto.getFullName() : ""); c1.setCellStyle(rowStyle);
+                Cell c2 = row.createCell(2); c2.setCellValue(dto.getDepartment() != null ? dto.getDepartment() : ""); c2.setCellStyle(rowStyle);
+                Cell c3 = row.createCell(3); c3.setCellValue(dto.getBaseSalary()); c3.setCellStyle(rowStyle);
+                Cell c4 = row.createCell(4); c4.setCellValue(dto.getPaidDays() + " / " + dto.getStandardDays()); c4.setCellStyle(rowStyle);
+                
+                Cell c5 = row.createCell(5); c5.setCellValue(dto.getLateDays() + " / " + dto.getAbsentDays()); 
+                c5.setCellStyle((dto.getLateDays() > 0 || dto.getAbsentDays() > 0) ? violationStyle : rowStyle);
+                
+                Cell c6 = row.createCell(6); c6.setCellValue(dto.getPenaltyAmount()); 
+                c6.setCellStyle(dto.getPenaltyAmount() > 0 ? penaltyStyle : rowStyle);
+                
+                Cell c7 = row.createCell(7); c7.setCellValue(dto.getFinalSalary()); 
+                c7.setCellStyle(dto.getFinalSalary() > 0 ? salaryStyle : rowStyle);
+            }
+
+            for (int i = 0; i < columns.length; i++) {
+                sheet.autoSizeColumn(i);
+            }
+
+            workbook.write(out);
+            return new ByteArrayInputStream(out.toByteArray());
+        } catch (IOException e) {
+            throw new RuntimeException("Lỗi khi tạo file Excel Bảng Lương", e);
+        }
+    }
+}

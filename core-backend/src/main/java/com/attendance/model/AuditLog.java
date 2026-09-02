@@ -1,0 +1,28 @@
+package com.attendance.model;
+
+import jakarta.persistence.*;
+import lombok.Data;
+import java.sql.Timestamp;
+
+@Data
+@Entity
+@Table(name = "audit_logs")
+public class AuditLog {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    private String action; // Ví dụ: "APPROVE_TIME_CORRECTION"
+    private String entityName; // Tên bảng bị tác động (Ví dụ: "Attendance")
+    private Long entityId; // ID của bản ghi bị tác động
+
+    private String performedBy; // Tên/Email của người thực hiện hành động (Manager)
+
+    @Column(columnDefinition = "TEXT")
+    private String oldValues; // Lưu chuỗi JSON hoặc text giá trị trước khi sửa
+
+    @Column(columnDefinition = "TEXT")
+    private String newValues; // Lưu chuỗi JSON hoặc text giá trị sau khi sửa
+
+    private Timestamp timestamp = new Timestamp(System.currentTimeMillis());
+}

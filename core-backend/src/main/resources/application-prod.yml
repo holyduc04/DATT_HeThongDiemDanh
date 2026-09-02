@@ -1,0 +1,9 @@
+attendance:
+  seed-admin:
+    enabled: ${SEED_ADMIN_ENABLED:false}
+
+spring:
+  jpa:
+    hibernate:
+      ddl-auto: ${HIBERNATE_DDL_AUTO:validate}
+    show-sql: ${SHOW_SQL:false}

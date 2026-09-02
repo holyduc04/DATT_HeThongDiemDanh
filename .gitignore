@@ -1,0 +1,22 @@
+.env
+.env.*
+!.env.example
+
+# Java / Maven
+core-backend/target/
+
+# Python
+ai-face-service/__pycache__/
+ai-face-service/*.pyc
+*.pyc
+
+# Runtime uploads
+core-backend/uploads/
+uploads/
+
+# IDE / OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db

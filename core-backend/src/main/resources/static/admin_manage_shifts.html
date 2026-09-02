@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="vi">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quản Lý Ca Làm Việc - Admin</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+    </style>
+    <script>
+        const jwtToken = localStorage.getItem('jwt_token');
+        const userRole = localStorage.getItem('user_role');
+
+        const mustChangePassword = localStorage.getItem('must_change_password');
+        if (mustChangePassword === 'true') {
+            showToast("Bạn bắt buộc phải đổi mật khẩu mặc định trước khi tiếp tục!");
+            window.location.href = "change_password.html";
+        }
+
+
+                if (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) || window.innerWidth <= 768) {
+            showToast("Giao diện Quản lý chỉ hỗ trợ trên Máy tính (Web). Ứng dụng điện thoại chỉ dành cho việc chấm công.");
+            window.location.href = "employee_dashboard.html";
+        }
+        if (!jwtToken || userRole !== 'ROLE_ADMIN') {
+            showToast("Bạn không có quyền hoặc phiên đăng nhập đã hết hạn!");
+            window.location.href = "login.html";
+        }
+    </script>
+    <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/toastify-js/src/toastify.min.css">
+</head>
+
+<body class="bg-gray-50 text-gray-800">
+
+    <nav class="bg-indigo-700 text-white shadow-md mb-8">
+        <div class="max-w-7xl mx-auto px-4">
+            <div class="flex justify-center h-16 items-center space-x-4 md:space-x-8 min-w-max">
+                <div class="flex items-center space-x-4 md:space-x-8">
+                    <span class="text-xl font-bold">AttendanceSys Admin</span>
+                    <div class="flex space-x-4">
+                        <a href="admin_dashboard.html"
+                            class="hover:bg-indigo-600 px-3 py-2 rounded-md text-sm font-medium">Dashboard</a>
+                        <a href="admin_manage_users.html"
+                            class="hover:bg-indigo-600 px-3 py-2 rounded-md text-sm font-medium">Quản Lý Nhân Sự</a>
+                        <a href="admin_manage_shifts.html" id="navManageShifts"
+                            class="bg-indigo-800 px-3 py-2 rounded-md text-sm font-medium">Quản Lý Ca</a>
+                        <a href="admin_manage_schedules.html" class="hover:bg-indigo-600 px-3 py-2 rounded-md text-sm font-medium">Xếp Ca</a>
+                        <a href="admin_manage_leaves.html" id="navManageLeaves"
+                            class="hover:bg-indigo-600 px-3 py-2 rounded-md text-sm font-medium">Quản Lý Đơn Từ</a>
+                        <a href="admin_audit_logs.html"
+                            class="hover:bg-indigo-600 px-3 py-2 rounded-md text-sm font-medium">Audit log</a>
+                        <a href="admin_payroll.html" id="navPayroll"
+                            class="hover:bg-indigo-600 px-3 py-2 rounded-md text-sm font-medium">Bảng Lương</a>
+                    </div>
+                </div>
+                <div class="flex items-center space-x-4">
+                    <span class="text-sm">Xin chào, <b id="adminName">Admin</b></span>
+                    <button onclick="logout()" class="text-sm text-indigo-200 hover:text-white font-medium ml-4">Đăng
+                        xuất</button>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <main class="max-w-7xl mx-auto px-4 grid grid-cols-1 lg:grid-cols-3 gap-8">
+
+        <div class="lg:col-span-1">
+            <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-200 sticky top-6">
+                <h2 class="text-lg font-bold text-gray-900 mb-4 border-b pb-2">➕ Tạo Ca Làm Việc Mới</h2>
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Tên Ca (VD: Ca Tối)</label>
+                        <input type="text" id="shiftName" placeholder="Nhập tên ca..."
+                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+                    </div>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Giờ Bắt Đầu</label>
+                            <input type="time" id="startTime"
+                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Giờ Kết Thúc</label>
+                            <input type="time" id="endTime"
+                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+                        </div>
+                    </div>
+                    <button onclick="addShift()" id="submitBtn"
+                        class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-4 rounded-lg shadow transition mt-2">
+                        Lưu Ca Làm Việc
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div class="lg:col-span-2">
+            <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+                <div class="px-6 py-4 border-b border-gray-200 bg-gray-50 flex justify-between items-center">
+                    <h3 class="text-lg font-bold text-gray-900">Danh Sách Ca Làm Việc</h3>
+                    <button onclick="loadShifts()"
+                        class="text-indigo-600 hover:text-indigo-800 text-sm font-medium flex items-center">
+                        Làm mới
+                    </button>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="min-w-full divide-y divide-gray-200">
+                        <thead
+                            class="bg-indigo-50/50 text-indigo-900 text-xs font-bold uppercase tracking-wider text-left">
+                            <tr>
+                                <th class="px-6 py-4">Mã</th>
+                                <th class="px-6 py-4">Tên Ca Làm Việc</th>
+                                <th class="px-6 py-4 text-center">Giờ Vào</th>
+                                <th class="px-6 py-4 text-center">Giờ Ra</th>
+                                <th class="px-6 py-4 text-center">Hành Động</th>
+                            </tr>
+                        </thead>
+                        <tbody id="shiftTableBody" class="bg-white divide-y divide-gray-100 text-sm">
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Slide-over Edit Panel -->
+    <div id="editShiftModal" class="hidden fixed inset-0 z-50 overflow-hidden" aria-labelledby="slide-over-title" role="dialog" aria-modal="true">
+        <!-- Overlay -->
+        <div class="absolute inset-0 bg-gray-900 bg-opacity-30 transition-opacity backdrop-blur-sm" onclick="closeEditModal()"></div>
+        
+        <!-- Panel -->
+        <div class="fixed inset-y-0 right-0 max-w-full flex">
+            <div id="editShiftModalPanel" class="w-screen max-w-md transform transition ease-in-out duration-300 translate-x-full">
+                <div class="h-full flex flex-col bg-white shadow-2xl overflow-y-auto">
+                    <div class="px-6 py-5 bg-indigo-700 sm:px-6 flex justify-between items-center">
+                        <h3 class="text-xl font-bold text-white" id="slide-over-title">Sửa Thông Tin Ca</h3>
+                        <button onclick="closeEditModal()" class="text-indigo-200 hover:text-white rounded-md focus:outline-none focus:ring-2 focus:ring-white">
+                            <span class="sr-only">Đóng</span>
+                            <svg class="h-6 w-6" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                            </svg>
+                        </button>
+                    </div>
+                    
+                    <div class="relative flex-1 px-6 py-6 sm:px-6 space-y-5">
+                        <input type="hidden" id="editShiftId">
+
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Tên Ca</label>
+                            <input type="text" id="editShiftName"
+                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all">
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Giờ Bắt Đầu</label>
+                                <input type="time" id="editStartTime"
+                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Giờ Kết Thúc</label>
+                                <input type="time" id="editEndTime"
+                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all">
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="flex-shrink-0 px-6 py-4 border-t border-gray-200 bg-gray-50 flex justify-end space-x-3">
+                        <button onclick="closeEditModal()"
+                            class="px-5 py-2.5 bg-white border border-gray-300 text-gray-700 rounded-lg font-medium hover:bg-gray-50 transition shadow-sm">Hủy</button>
+                        <button onclick="saveShiftEdit()"
+                            class="px-5 py-2.5 bg-indigo-600 text-white rounded-lg font-medium hover:bg-indigo-700 transition shadow-sm">Lưu Thay Đổi</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        document.getElementById('adminName').innerText = localStorage.getItem('user_name') || 'Admin';
+
+        function logout() {
+            localStorage.clear();
+            window.location.href = "login.html";
+        }
+
+        // --- LẤY TOKEN TỪ VÍ TRÌNH DUYỆT ---
+        const token = localStorage.getItem('jwt_token');
+
+        // --- 1. LẤY DANH SÁCH CA LÀM VIỆC ---
+        async function loadShifts() {
+            const tableBody = document.getElementById('shiftTableBody');
+            tableBody.innerHTML =
+                `<tr><td colspan="5" class="px-6 py-8 text-center text-gray-500">⏳ Đang tải dữ liệu...</td></tr>`;
+
+            try {
+                const response = await fetch('/api/v1/shifts/all', {
+                    method: 'GET',
+                    headers: {
+                        'Authorization': 'Bearer ' + token
+                    } // Gắn thẻ JWT
+                });
+
+                if (!response.ok) throw new Error("Lỗi mạng");
+                const shifts = await response.json();
+
+                if (shifts.length === 0) {
+                    tableBody.innerHTML =
+                        `<tr><td colspan="5" class="px-6 py-8 text-center text-gray-400">Chưa có ca làm việc nào.</td></tr>`;
+                    return;
+                }
+
+                let html = '';
+                shifts.forEach(shift => {
+                    const startStr = shift.startTime ? shift.startTime.substring(0, 5) : '--:--';
+                    const endStr = shift.endTime ? shift.endTime.substring(0, 5) : '--:--';
+
+                    html += `
+                    <tr class="hover:bg-indigo-50/30 transition border-b border-gray-100">
+                        <td class="px-6 py-4 font-bold text-indigo-600">#${shift.id}</td>
+                        <td class="px-6 py-4 font-bold text-gray-900">${shift.shiftName}</td>
+                        <td class="px-6 py-4 text-center font-medium text-green-600">${startStr}</td>
+                        <td class="px-6 py-4 text-center font-medium text-orange-500">${endStr}</td>
+                        <td class="px-6 py-4 text-center whitespace-nowrap">
+                            <div class="flex items-center justify-center space-x-2">
+                                <button onclick="openEditModal(${shift.id}, '${shift.shiftName}', '${startStr}', '${endStr}')" class="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition tooltip-trigger" title="Sửa">
+                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                                        <path d="M13.586 3.586a2 2 0 112.828 2.828l-.793.793-2.828-2.828.793-.793zM11.379 5.793L3 14.172V17h2.828l8.38-8.379-2.83-2.828z" />
+                                    </svg>
+                                </button>
+                                <button onclick="deleteShift(${shift.id})" class="p-2 text-red-600 hover:bg-red-50 rounded-lg transition tooltip-trigger" title="Xóa">
+                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                                        <path fill-rule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clip-rule="evenodd" />
+                                    </svg>
+                                </button>
+                            </div>
+                        </td>
+                    </tr>`;
+                });
+                tableBody.innerHTML = html;
+
+            } catch (error) {
+                tableBody.innerHTML =
+                    `<tr><td colspan="5" class="px-6 py-8 text-center text-red-500">❌ Không thể tải dữ liệu!</td></tr>`;
+            }
+        }
+
+        // --- 2. THÊM CA LÀM VIỆC MỚI ---
+        async function addShift() {
+            const shiftName = document.getElementById('shiftName').value.trim();
+            let startTime = document.getElementById('startTime').value;
+            let endTime = document.getElementById('endTime').value;
+
+            if (!shiftName || !startTime || !endTime) {
+                showToast("Vui lòng điền đầy đủ Tên ca, Giờ bắt đầu và Giờ kết thúc!");
+                return;
+            }
+
+            if (startTime.length === 5) startTime += ":00";
+            if (endTime.length === 5) endTime += ":00";
+
+            const payload = {
+                shiftName: shiftName,
+                startTime: startTime,
+                endTime: endTime
+            };
+
+            try {
+                const response = await fetch('/api/v1/shifts/add', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': 'Bearer ' + token // Gắn thẻ JWT
+                    },
+                    body: JSON.stringify(payload)
+                });
+
+                if (response.ok) {
+                    showToast("Tạo ca làm việc thành công!");
+                    document.getElementById('shiftName').value = '';
+                    document.getElementById('startTime').value = '';
+                    document.getElementById('endTime').value = '';
+                    loadShifts();
+                } else {
+                    const errText = await response.text();
+                    showToast("Lỗi từ máy chủ: " + errText);
+                }
+            } catch (error) {
+                showToast("Lỗi kết nối máy chủ!");
+            }
+        }
+
+        function openEditModal(id, name, start, end) {
+            document.getElementById('editShiftId').value = id;
+            document.getElementById('editShiftName').value = name;
+            document.getElementById('editStartTime').value = start;
+            document.getElementById('editEndTime').value = end;
+            
+            const modal = document.getElementById('editShiftModal');
+            const panel = document.getElementById('editShiftModalPanel');
+            modal.classList.remove('hidden');
+            setTimeout(() => {
+                panel.classList.remove('translate-x-full');
+                panel.classList.add('translate-x-0');
+            }, 10);
+        }
+
+        function closeEditModal() {
+            const modal = document.getElementById('editShiftModal');
+            const panel = document.getElementById('editShiftModalPanel');
+            panel.classList.remove('translate-x-0');
+            panel.classList.add('translate-x-full');
+            setTimeout(() => {
+                modal.classList.add('hidden');
+            }, 300);
+        }
+
+        // --- 3. LƯU CẬP NHẬT CA LÀM VIỆC ---
+        async function saveShiftEdit() {
+            const id = document.getElementById('editShiftId').value;
+            const shiftName = document.getElementById('editShiftName').value.trim();
+            let startTime = document.getElementById('editStartTime').value;
+            let endTime = document.getElementById('editEndTime').value;
+
+            if (!shiftName || !startTime || !endTime) {
+                showToast("Vui lòng nhập đủ thông tin!");
+                return;
+            }
+
+            if (startTime.length === 5) startTime += ":00";
+            if (endTime.length === 5) endTime += ":00";
+
+            const payload = {
+                shiftName: shiftName,
+                startTime: startTime,
+                endTime: endTime
+            };
+
+            try {
+                const response = await fetch(`/api/v1/shifts/update/${id}`, {
+                    method: 'PUT',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': 'Bearer ' + token // Gắn thẻ JWT
+                    },
+                    body: JSON.stringify(payload)
+                });
+
+                if (response.ok) {
+                    showToast("Cập nhật ca thành công!");
+                    closeEditModal();
+                    loadShifts();
+                } else {
+                    showToast("Lỗi: Không thể cập nhật!");
+                }
+            } catch (error) {
+                showToast("Lỗi kết nối Server!");
+            }
+        }
+
+        // --- 4. XÓA CA LÀM VIỆC ---
+        async function deleteShift(id) {
+            if (!confirm("⚠️ Bạn có chắc chắn muốn xóa Ca làm việc này không?")) return;
+
+            try {
+                const response = await fetch(`/api/v1/shifts/delete/${id}`, {
+                    method: 'DELETE',
+                    headers: {
+                        'Authorization': 'Bearer ' + token // Gắn thẻ JWT
+                    }
+                });
+
+                if (response.ok) {
+                    showToast("Xóa ca làm việc thành công!");
+                    loadShifts();
+                } else {
+                    const errorText = await response.text();
+                    showToast(errorText);
+                }
+            } catch (error) {
+                showToast("Lỗi kết nối Server!");
+            }
+        }
+
+        // Khởi chạy khi tải trang
+        window.onload = loadShifts;
+    </script>
+<script type="text/javascript" src="https://cdn.jsdelivr.net/npm/toastify-js"></script>
+
+    <script>
+        function showToast(message, isSuccess = false) {
+            if(typeof Toastify === 'undefined') {
+                alert(message);
+                return;
+            }
+            Toastify({
+                text: message,
+                duration: 3000,
+                close: true,
+                gravity: "top",
+                position: "center",
+                style: {
+                    background: isSuccess ? "linear-gradient(to right, #10B981, #059669)" : "linear-gradient(to right, #EF4444, #DC2626)",
+                    borderRadius: "8px",
+                    fontWeight: "500",
+                    boxShadow: "0 4px 6px -1px rgba(0, 0, 0, 0.1)"
+                },
+            }).showToast();
+        }
+    </script>
+
+</body>
+
+</html>
+

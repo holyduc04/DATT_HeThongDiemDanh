@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="vi">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quản Lý Nhân Sự - Admin</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+    </style>
+
+    <script>
+        const jwtToken = localStorage.getItem('jwt_token');
+        const userRole = localStorage.getItem('user_role');
+
+        const mustChangePassword = localStorage.getItem('must_change_password');
+        if (mustChangePassword === 'true') {
+            showToast("Bạn bắt buộc phải đổi mật khẩu mặc định trước khi tiếp tục!");
+            window.location.href = "change_password.html";
+        }
+
+
+                if (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) || window.innerWidth <= 768) {
+            showToast("Giao diện Quản lý chỉ hỗ trợ trên Máy tính (Web). Ứng dụng điện thoại chỉ dành cho việc chấm công.");
+            window.location.href = "employee_dashboard.html";
+        }
+        if (!jwtToken || userRole !== 'ROLE_ADMIN') {
+            showToast("Bạn không có quyền hoặc phiên đăng nhập đã hết hạn!");
+            window.location.href = "login.html";
+        }
+    </script>
+    <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/toastify-js/src/toastify.min.css">
+</head>
+
+<body class="bg-gray-50 text-gray-800">
+
+    <nav class="bg-indigo-700 text-white shadow-md">
+        <div class="w-full mx-auto px-4 overflow-x-auto whitespace-nowrap scrollbar-hide">
+            <div class="flex justify-center h-16 items-center space-x-4 md:space-x-8 min-w-max">
+                <div class="flex items-center space-x-4 md:space-x-8">
+                    <span class="text-xl font-bold">AttendanceSys Admin</span>
+                    <div class="flex space-x-4">
+                        <a href="admin_dashboard.html"
+                            class="hover:bg-indigo-600 px-3 py-2 rounded-md text-sm font-medium">Dashboard</a>
+                        <a href="admin_manage_users.html" id="navManageUsers"
+                            class="bg-indigo-800 px-3 py-2 rounded-md text-sm font-medium">Quản Lý Nhân Sự</a>
+                        <a href="admin_manage_shifts.html" id="navManageShifts"
+                            class="hover:bg-indigo-600 px-3 py-2 rounded-md text-sm font-medium">Quản Lý Ca</a>
+                        <a href="admin_manage_schedules.html" class="hover:bg-indigo-600 px-3 py-2 rounded-md text-sm font-medium">Xếp Ca</a>
+                        <a href="admin_manage_leaves.html" id="navManageLeaves"
+                            class="hover:bg-indigo-600 px-3 py-2 rounded-md text-sm font-medium">Quản Lý Đơn Từ</a>
+                        <a href="admin_audit_logs.html"
+                            class="hover:bg-indigo-600 px-3 py-2 rounded-md text-sm font-medium">Audit log</a>
+                        <a href="admin_payroll.html" id="navPayroll"
+                            class="hover:bg-indigo-600 px-3 py-2 rounded-md text-sm font-medium">Bảng Lương</a>
+                    </div>
+                </div>
+                <div class="flex items-center space-x-4">
+                    <span class="text-sm">Xin chào, <b id="adminName">Người dùng</b></span>
+                    <button onclick="logout()" class="text-sm text-indigo-200 hover:text-white font-medium ml-4">Đăng
+                        xuất</button>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <main class="max-w-7xl mx-auto px-4 py-8">
+        <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+            <div class="px-6 py-4 border-b border-gray-200 flex justify-between items-center bg-gray-50/50">
+                <h3 class="text-lg font-bold text-gray-900">Danh sách toàn bộ nhân sự công ty</h3>
+                <div class="flex items-center space-x-4">
+                    <div class="relative">
+                        <input type="text" id="searchUserInput" onkeyup="renderUserTable()"
+                            placeholder="Tìm tên nhân viên..."
+                            class="px-4 py-2 border border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 text-sm text-gray-700 outline-none w-72 transition-all">
+                    </div>
+                    <a href="admin_add_user.html"
+                        class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition shadow-sm whitespace-nowrap">
+                        + Thêm Nhân Viên
+                    </a>
+                </div>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200">
+                    <thead class="bg-indigo-50/50 text-indigo-900 text-xs font-bold uppercase tracking-wider text-left">
+                        <tr>
+                            <th class="px-6 py-4">Mã NV</th>
+                            <th class="px-6 py-4">Ảnh</th>
+                            <th class="px-6 py-4">Họ Tên & Email</th>
+                            <th class="px-6 py-4">Phòng Ban</th>
+                            <th class="px-6 py-4">Quyền Hạn</th>
+                            <th class="px-6 py-4 text-center">Hành Động</th>
+                        </tr>
+                    </thead>
+                    <tbody id="userTableBody" class="bg-white divide-y divide-gray-100 text-sm">
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </main>
+
+    <!-- Slide-over Edit Panel -->
+    <div id="editModal" class="hidden fixed inset-0 z-50 overflow-hidden" aria-labelledby="slide-over-title" role="dialog" aria-modal="true">
+        <!-- Overlay -->
+        <div class="absolute inset-0 bg-gray-900 bg-opacity-30 transition-opacity backdrop-blur-sm" onclick="closeEditModal()"></div>
+        
+        <!-- Panel -->
+        <div class="fixed inset-y-0 right-0 max-w-full flex">
+            <div id="editModalPanel" class="w-screen max-w-md transform transition ease-in-out duration-300 translate-x-full">
+                <div class="h-full flex flex-col bg-white shadow-2xl overflow-y-auto">
+                    <div class="px-6 py-5 bg-indigo-700 sm:px-6 flex justify-between items-center">
+                        <h3 class="text-xl font-bold text-white" id="slide-over-title">Sửa Thông Tin</h3>
+                        <button onclick="closeEditModal()" class="text-indigo-200 hover:text-white rounded-md focus:outline-none focus:ring-2 focus:ring-white">
+                            <span class="sr-only">Đóng</span>
+                            <svg class="h-6 w-6" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                            </svg>
+                        </button>
+                    </div>
+                    
+                    <div class="relative flex-1 px-6 py-6 sm:px-6 space-y-5">
+                        <input type="hidden" id="editUserId">
+
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Họ và Tên</label>
+                            <input type="text" id="editFullName"
+                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Email</label>
+                            <input type="email" id="editEmail"
+                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all">
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Phòng Ban</label>
+                                <select id="editDepartment"
+                                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 bg-white transition-all">
+                                    <option value="" disabled>Chọn phòng ban</option>
+                                    <option value="Phòng Kĩ Thuật">Phòng Kĩ Thuật</option>
+                                    <option value="Phòng Nhân sự">Phòng Nhân sự</option>
+                                    <option value="Phòng Kinh doanh">Phòng Kinh doanh</option>
+                                    <option value="Phòng Marketing">Phòng Marketing</option>
+                                    <option value="Phòng Kế Toán">Phòng Kế Toán</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-gray-700 text-sm font-medium mb-1">Quyền Hạn</label>
+                                <select id="editRole"
+                                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 bg-white transition-all">
+                                    <option value="ROLE_EMPLOYEE">Nhân Viên</option>
+                                    <option value="ROLE_MANAGER">Trưởng Phòng</option>
+                                    <option value="ROLE_ADMIN">Quản Trị Viên</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-gray-700 text-sm font-medium mb-1">Ca làm việc</label>
+                                <select id="editShift"
+                                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 bg-white transition-all">
+                                    <option value="" disabled>Đang tải ca...</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Lương cơ bản (VNĐ)</label>
+                                <input type="number" id="editBaseSalary"
+                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all">
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="flex-shrink-0 px-6 py-4 border-t border-gray-200 bg-gray-50 flex justify-end space-x-3">
+                        <button onclick="closeEditModal()"
+                            class="px-5 py-2.5 bg-white border border-gray-300 text-gray-700 rounded-lg font-medium hover:bg-gray-50 transition shadow-sm">Hủy</button>
+                        <button onclick="saveUserEdit()"
+                            class="px-5 py-2.5 bg-indigo-600 text-white rounded-lg font-medium hover:bg-indigo-700 transition shadow-sm">Lưu Thay Đổi</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="avatarModal"
+        class="hidden fixed inset-0 bg-gray-900 bg-opacity-75 flex items-center justify-center z-50 transition-opacity px-4">
+        <div class="bg-white p-2 rounded-xl shadow-2xl relative max-w-lg w-full">
+            <button onclick="closeAvatarModal()"
+                class="absolute -top-3 -right-3 bg-red-500 hover:bg-red-600 text-white rounded-full w-8 h-8 flex items-center justify-center font-bold shadow-lg transition z-10">&times;</button>
+            <div class="rounded-lg overflow-hidden flex justify-center bg-gray-50">
+                <img id="fullSizeAvatar" src="" alt="Ảnh đại diện lớn" class="max-h-[70vh] w-auto object-contain">
+            </div>
+        </div>
+    </div>
+
+    <script>
+        document.getElementById('adminName').innerText = localStorage.getItem('user_name') || 'Admin';
+
+        function logout() {
+            localStorage.clear();
+            window.location.href = "login.html";
+        }
+
+        const token = localStorage.getItem('jwt_token');
+        let currentUserData = [];
+
+        async function loadUsers() {
+            const tbody = document.getElementById('userTableBody');
+            tbody.innerHTML =
+                `<tr><td colspan="7" class="text-center py-6 text-gray-500">⏳ Đang tải dữ liệu...</td></tr>`;
+
+            try {
+                const res = await fetch("/api/v1/admin/users/all", {
+                    method: "GET",
+                    headers: {
+                        "Authorization": "Bearer " + token
+                    }
+                });
+
+                if (!res.ok) {
+                    if (res.status === 403) throw new Error("403 Forbidden: Bị từ chối quyền truy cập");
+                    throw new Error("API Failed");
+                }
+
+                const users = await res.json();
+                currentUserData = users;
+                renderUserTable();
+            } catch (error) {
+                console.error(error);
+                tbody.innerHTML =
+                    `<tr><td colspan="7" class="text-center py-6 text-red-500">Lỗi: ${error.message}</td></tr>`;
+            }
+        }
+
+        function renderUserTable() {
+            const tableBody = document.getElementById('userTableBody');
+            const searchTerm = document.getElementById('searchUserInput').value.toLowerCase();
+
+            if (currentUserData.length === 0) {
+                tableBody.innerHTML =
+                    `<tr><td colspan="7" class="text-center py-6 text-gray-500">Chưa có nhân viên nào trong hệ thống.</td></tr>`;
+                return;
+            }
+
+            let displayData = currentUserData.filter(user => user.fullName.toLowerCase().includes(searchTerm));
+
+            if (displayData.length === 0) {
+                tableBody.innerHTML =
+                    `<tr><td colspan="7" class="text-center py-6 text-gray-500">❌ Không tìm thấy nhân viên phù hợp.</td></tr>`;
+                return;
+            }
+
+            // SẮP XẾP THEO QUYỀN HẠN
+            const rolePriority = {
+                'ROLE_ADMIN': 1,
+                'ROLE_MANAGER': 2,
+                'ROLE_EMPLOYEE': 3
+            };
+            displayData.sort((a, b) => {
+                const pA = rolePriority[a.role] || 99;
+                const pB = rolePriority[b.role] || 99;
+                return pA - pB;
+            });
+
+            let html = '';
+            displayData.forEach(u => {
+                const avatarUrl = u.avatarPath ? `${u.avatarPath}` :
+                    'https://ui-avatars.com/api/?name=' + u.fullName;
+                const dept = u.department ? u.department : 'Chưa xếp phòng';
+                const shiftId = (u.shift && u.shift.id) ? u.shift.id : '';
+                const role = u.role ? u.role : 'ROLE_EMPLOYEE';
+
+                let roleBadge =
+                    '<span class="px-2 py-1 bg-gray-100 text-gray-600 rounded-full text-xs font-bold">Nhân Viên</span>';
+                if (role === 'ROLE_ADMIN') {
+                    roleBadge =
+                        '<span class="px-2 py-1 bg-red-100 text-red-700 rounded-full text-xs font-bold">Quản Trị Viên</span>';
+                } else if (role === 'ROLE_MANAGER') {
+                    roleBadge =
+                        '<span class="px-2 py-1 bg-blue-100 text-blue-700 rounded-full text-xs font-bold">Trưởng Phòng</span>';
+                }
+
+                html += `
+                <tr class="hover:bg-indigo-50/30 transition border-b border-gray-100">
+                    <td class="px-6 py-4 font-bold text-indigo-600">${u.employeeCode || u.id}</td>
+                    <td class="px-6 py-4">
+                        <img src="${avatarUrl}" onclick="openAvatarModal('${avatarUrl}')"
+                        class="w-10 h-10 rounded-full object-cover border-2 border-white shadow-sm cursor-pointer hover:ring-2 hover:ring-indigo-400 hover:scale-110 transition-all duration-200" title="Bấm để xem ảnh lớn">
+                    </td>
+                    <td class="px-6 py-4">
+                        <div class="font-bold text-gray-900">${u.fullName}</div>
+                        <div class="text-xs text-gray-500 mt-1">${u.email}</div>
+                    </td>
+                    <td class="px-6 py-4 font-medium text-gray-700">${dept}</td>
+                    <td class="px-6 py-4">${roleBadge}</td>
+                    <td class="px-6 py-4 text-center whitespace-nowrap">
+                        <div class="flex items-center justify-center space-x-2">
+                            <button onclick="openEditModal(${u.id}, '${u.fullName}', '${u.email}', '${dept}', '${shiftId}', '${role}', ${u.baseSalary})" class="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition tooltip-trigger" title="Sửa">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                                    <path d="M13.586 3.586a2 2 0 112.828 2.828l-.793.793-2.828-2.828.793-.793zM11.379 5.793L3 14.172V17h2.828l8.38-8.379-2.83-2.828z" />
+                                </svg>
+                            </button>
+                            <button onclick="deleteUser(${u.id})" class="p-2 text-red-600 hover:bg-red-50 rounded-lg transition tooltip-trigger" title="Xóa">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                                    <path fill-rule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clip-rule="evenodd" />
+                                </svg>
+                            </button>
+                        </div>
+                    </td>
+                </tr>
+            `;
+            });
+            tableBody.innerHTML = html;
+        }
+
+        async function saveUserEdit() {
+            const id = document.getElementById('editUserId').value;
+            const shiftId = document.getElementById('editShift').value;
+
+            const payload = {
+                fullName: document.getElementById('editFullName').value,
+                email: document.getElementById('editEmail').value,
+                department: document.getElementById('editDepartment').value,
+                role: document.getElementById('editRole').value,
+                baseSalary: document.getElementById('editBaseSalary').value,
+                shift: {
+                    id: parseInt(shiftId)
+                }
+            };
+
+            try {
+                const res = await fetch(`/api/v1/admin/users/${id}`, {
+                    method: "PUT",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "Authorization": "Bearer " + token
+                    },
+                    body: JSON.stringify(payload)
+                });
+
+                if (res.ok) {
+                    showToast("Cập nhật thành công!");
+                    closeEditModal();
+                    loadUsers();
+                } else {
+                    showToast("Cập nhật thất bại!");
+                }
+            } catch (e) {
+                showToast("Lỗi kết nối Server!");
+            }
+        }
+
+        async function deleteUser(id) {
+            if (!confirm("⚠️ CẢNH BÁO: Bạn có chắc chắn muốn xóa nhân viên này?")) return;
+            try {
+                const res = await fetch(`/api/v1/admin/users/${id}`, {
+                    method: "DELETE",
+                    headers: {
+                        "Authorization": "Bearer " + token
+                    }
+                });
+
+                if (res.ok) {
+                    showToast("Đã xóa nhân viên thành công!");
+                    loadUsers();
+                } else {
+                    showToast("Xóa thất bại!");
+                }
+            } catch (e) {
+                showToast("Lỗi kết nối Server!");
+            }
+        }
+
+        async function loadShiftsForEdit() {
+            try {
+                const response = await fetch('/api/v1/shifts/all', {
+                    method: "GET",
+                    headers: {
+                        "Authorization": "Bearer " + token
+                    }
+                });
+                if (response.ok) {
+                    const shifts = await response.json();
+                    const select = document.getElementById('editShift');
+                    select.innerHTML = '<option value="" disabled>Chọn ca làm việc</option>';
+                    shifts.forEach(s => {
+                        const start = s.startTime.substring(0, 5);
+                        const end = s.endTime.substring(0, 5);
+                        select.innerHTML +=
+                            `<option value="${s.id}">${s.shiftName} (${start} - ${end})</option>`;
+                    });
+                }
+            } catch (error) {
+                console.error("Lỗi tải ca:", error);
+            }
+        }
+
+        function openEditModal(id, name, email, dept, shiftId, role, baseSalary) {
+            document.getElementById('editUserId').value = id;
+            document.getElementById('editFullName').value = name;
+            document.getElementById('editEmail').value = email;
+            document.getElementById('editBaseSalary').value = baseSalary || 10000000;
+
+            const deptDropdown = document.getElementById('editDepartment');
+            deptDropdown.value = (dept === 'Chưa xếp phòng' || !dept) ? "" : dept;
+
+            const shiftDropdown = document.getElementById('editShift');
+            if (shiftId) shiftDropdown.value = shiftId;
+            else shiftDropdown.selectedIndex = 0;
+
+            const roleDropdown = document.getElementById('editRole');
+            if (role) roleDropdown.value = role;
+
+            const modal = document.getElementById('editModal');
+            const panel = document.getElementById('editModalPanel');
+            modal.classList.remove('hidden');
+            setTimeout(() => {
+                panel.classList.remove('translate-x-full');
+                panel.classList.add('translate-x-0');
+            }, 10);
+        }
+
+        function closeEditModal() {
+            const modal = document.getElementById('editModal');
+            const panel = document.getElementById('editModalPanel');
+            panel.classList.remove('translate-x-0');
+            panel.classList.add('translate-x-full');
+            setTimeout(() => {
+                modal.classList.add('hidden');
+            }, 300);
+        }
+
+        function openAvatarModal(imageUrl) {
+            document.getElementById('fullSizeAvatar').src = imageUrl;
+            document.getElementById('avatarModal').classList.remove('hidden');
+        }
+
+        function closeAvatarModal() {
+            document.getElementById('avatarModal').classList.add('hidden');
+            setTimeout(() => {
+                document.getElementById('fullSizeAvatar').src = '';
+            }, 200);
+        }
+
+        window.onload = () => {
+            loadShiftsForEdit();
+            loadUsers();
+        };
+    </script>
+<script type="text/javascript" src="https://cdn.jsdelivr.net/npm/toastify-js"></script>
+
+    <script>
+        function showToast(message, isSuccess = false) {
+            if(typeof Toastify === 'undefined') {
+                alert(message);
+                return;
+            }
+            Toastify({
+                text: message,
+                duration: 3000,
+                close: true,
+                gravity: "top",
+                position: "center",
+                style: {
+                    background: isSuccess ? "linear-gradient(to right, #10B981, #059669)" : "linear-gradient(to right, #EF4444, #DC2626)",
+                    borderRadius: "8px",
+                    fontWeight: "500",
+                    boxShadow: "0 4px 6px -1px rgba(0, 0, 0, 0.1)"
+                },
+            }).showToast();
+        }
+    </script>
+
+</body>
+
+</html>
+

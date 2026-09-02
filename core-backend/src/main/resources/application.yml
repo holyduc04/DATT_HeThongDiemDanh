@@ -1,0 +1,50 @@
+server:
+  port: 8080
+
+attendance:
+  app:
+    base-url: ${APP_BASE_URL:}
+  seed-admin:
+    enabled: ${SEED_ADMIN_ENABLED:true}
+    email: ${SEED_ADMIN_EMAIL:admin@congty.com}
+    password: ${SEED_ADMIN_PASSWORD:}
+  jwt:
+    secret: ${JWT_SECRET:attendance-dev-only-secret-must-be-changed-32chars}
+    expiration-ms: ${JWT_EXPIRATION_MS:86400000}
+  ai:
+    base-url: ${AI_SERVICE_BASE_URL:http://localhost:5000}
+    api-key: ${AI_SERVICE_API_KEY:attendance-local-dev-key}
+    connect-timeout-ms: ${AI_SERVICE_CONNECT_TIMEOUT_MS:3000}
+    read-timeout-ms: ${AI_SERVICE_READ_TIMEOUT_MS:15000}
+
+spring:
+  servlet:
+    multipart:
+      max-file-size: ${MAX_UPLOAD_FILE_SIZE:4MB}
+      max-request-size: ${MAX_UPLOAD_REQUEST_SIZE:4MB}
+
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:3306/attendance_sys?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Ho_Chi_Minh}
+    username: ${SPRING_DATASOURCE_USERNAME:root}
+    password: ${SPRING_DATASOURCE_PASSWORD:123456}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: ${SHOW_SQL:true}
+
+
+  mail:
+    host: ${MAIL_HOST:smtp.gmail.com}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+
+cloudinary:
+  url: ${CLOUDINARY_URL:}
