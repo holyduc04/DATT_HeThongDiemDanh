@@ -18,9 +18,11 @@ import { Modal, Form, Input, Select, InputNumber, App, Popconfirm, Tooltip } fro
 import { getAccountStatusLabel } from '../../utils/displayLabels';
 
 export const ManageUsers = () => {
-  const { message } = App.useApp();
-  const { role: currentUserRole } = useAuth();
-  const isAdmin = currentUserRole === 'ROLE_ADMIN';
+  const { hasPermission, isAdmin: isGlobalAdmin } = useAuth();
+  const isAdmin = isGlobalAdmin;
+  const canCreateUser = isGlobalAdmin || hasPermission('user:create');
+  const canUpdateUser = isGlobalAdmin || hasPermission('user:update');
+  const canDeleteUser = isGlobalAdmin || hasPermission('user:delete');
   const [users, setUsers] = useState([]);
   const [shifts, setShifts] = useState([]);
   const [branches, setBranches] = useState([]);
@@ -175,7 +177,7 @@ export const ManageUsers = () => {
           </p>
         </div>
 
-        {isAdmin && (
+        {canCreateUser && (
           <div className="flex flex-wrap gap-2">
             <button
               onClick={() => navigate('/admin/users/add')}
@@ -335,52 +337,58 @@ export const ManageUsers = () => {
                       </span>
                     </td>
                     <td className="py-3 px-2 sm:px-3 text-right whitespace-nowrap">
-                      {isAdmin ? (
+                      {canUpdateUser || canDeleteUser ? (
                         <div className="flex items-center justify-end gap-1">
-                          <Tooltip title="Chỉnh sửa thông tin">
-                            <button
-                              type="button"
-                              onClick={() => handleEditClick(u)}
-                              aria-label={`Chỉnh sửa thông tin ${u.fullName || 'nhân viên'}`}
-                              className="p-1 hover:bg-slate-100 text-slate-500 hover:text-indigo-600 rounded transition"
+                          {canUpdateUser && (
+                            <>
+                              <Tooltip title="Chỉnh sửa thông tin">
+                                <button
+                                  type="button"
+                                  onClick={() => handleEditClick(u)}
+                                  aria-label={`Chỉnh sửa thông tin ${u.fullName || 'nhân viên'}`}
+                                  className="p-1 hover:bg-slate-100 text-slate-500 hover:text-indigo-600 rounded transition"
+                                >
+                                  <Edit2 size={13} />
+                                </button>
+                              </Tooltip>
+                              <Popconfirm
+                                title="Đặt lại mật khẩu?"
+                                description="Mật khẩu sẽ về 123456 và bắt buộc đổi pass khi đăng nhập."
+                                onConfirm={() => handleResetPassword(u.id)}
+                                okText="Đồng ý"
+                                cancelText="Hủy"
+                              >
+                                <Tooltip title="Đặt lại mật khẩu">
+                                  <button
+                                    type="button"
+                                    aria-label={`Đặt lại mật khẩu cho ${u.fullName || 'nhân viên'}`}
+                                    className="p-1 hover:bg-amber-50 text-slate-400 hover:text-amber-600 rounded transition"
+                                  >
+                                    <KeyRound size={13} />
+                                  </button>
+                                </Tooltip>
+                              </Popconfirm>
+                            </>
+                          )}
+                          {canDeleteUser && (
+                            <Popconfirm
+                              title="Khóa tài khoản?"
+                              description="Nhân viên này sẽ không thể đăng nhập hoặc điểm danh."
+                              onConfirm={() => handleDeleteUser(u.id)}
+                              okText="Khóa"
+                              cancelText="Hủy"
                             >
-                              <Edit2 size={13} />
-                            </button>
-                          </Tooltip>
-                          <Popconfirm
-                            title="Đặt lại mật khẩu?"
-                            description="Mật khẩu sẽ về 123456 và bắt buộc đổi pass khi đăng nhập."
-                            onConfirm={() => handleResetPassword(u.id)}
-                            okText="Đồng ý"
-                            cancelText="Hủy"
-                          >
-                            <Tooltip title="Đặt lại mật khẩu">
-                              <button
-                                type="button"
-                                aria-label={`Đặt lại mật khẩu cho ${u.fullName || 'nhân viên'}`}
-                                className="p-1 hover:bg-amber-50 text-slate-400 hover:text-amber-600 rounded transition"
-                              >
-                                <KeyRound size={13} />
-                              </button>
-                            </Tooltip>
-                          </Popconfirm>
-                          <Popconfirm
-                            title="Khóa tài khoản?"
-                            description="Nhân viên này sẽ không thể đăng nhập hoặc điểm danh."
-                            onConfirm={() => handleDeleteUser(u.id)}
-                            okText="Khóa"
-                            cancelText="Hủy"
-                          >
-                            <Tooltip title="Khóa tài khoản">
-                              <button
-                                type="button"
-                                aria-label={`Khóa tài khoản ${u.fullName || 'nhân viên'}`}
-                                className="p-1 hover:bg-red-50 text-slate-400 hover:text-red-600 rounded transition"
-                              >
-                                <Trash2 size={13} />
-                              </button>
-                            </Tooltip>
-                          </Popconfirm>
+                              <Tooltip title="Khóa tài khoản">
+                                <button
+                                  type="button"
+                                  aria-label={`Khóa tài khoản ${u.fullName || 'nhân viên'}`}
+                                  className="p-1 hover:bg-red-50 text-slate-400 hover:text-red-600 rounded transition"
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              </Tooltip>
+                            </Popconfirm>
+                          )}
                         </div>
                       ) : (
                         <span className="text-[11px] text-slate-400 italic">Chỉ xem</span>

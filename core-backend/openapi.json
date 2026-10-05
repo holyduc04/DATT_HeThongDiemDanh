@@ -77,6 +77,93 @@
         }
       }
     },
+    "/api/v1/roles/{id}" : {
+      "get" : {
+        "tags" : [ "rbac-controller" ],
+        "operationId" : "getRoleById",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseRoleDTO"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put" : {
+        "tags" : [ "rbac-controller" ],
+        "operationId" : "updateRole",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RoleRequestDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseRoleDTO"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete" : {
+        "tags" : [ "rbac-controller" ],
+        "operationId" : "deleteRole",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/public-holidays/{id}" : {
       "get" : {
         "tags" : [ "Public Holiday Management" ],
@@ -462,6 +549,72 @@
         }
       }
     },
+    "/api/v1/job-titles/{id}/permissions" : {
+      "get" : {
+        "tags" : [ "rbac-controller" ],
+        "operationId" : "getJobTitlePermissions",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseSetString"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put" : {
+        "tags" : [ "rbac-controller" ],
+        "operationId" : "updateJobTitlePermissions",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "uniqueItems" : true,
+                "type" : "array",
+                "items" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseSetString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/departments/{id}" : {
       "get" : {
         "tags" : [ "Department Management" ],
@@ -704,6 +857,43 @@
         }
       }
     },
+    "/api/v1/users/{id}/roles" : {
+      "post" : {
+        "tags" : [ "rbac-controller" ],
+        "operationId" : "assignRoles",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/UserRoleAssignmentDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/shifts/add" : {
       "post" : {
         "tags" : [ "shift-controller" ],
@@ -920,6 +1110,50 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/roles" : {
+      "get" : {
+        "tags" : [ "rbac-controller" ],
+        "operationId" : "getRoles",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListRoleDTO"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post" : {
+        "tags" : [ "rbac-controller" ],
+        "operationId" : "createRole",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RoleRequestDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseRoleDTO"
                 }
               }
             }
@@ -1784,7 +2018,7 @@
         "parameters" : [ {
           "name" : "userId",
           "in" : "query",
-          "required" : true,
+          "required" : false,
           "schema" : {
             "type" : "integer",
             "format" : "int64"
@@ -2029,6 +2263,24 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ApiResponseListMapStringObject"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/permissions" : {
+      "get" : {
+        "tags" : [ "rbac-controller" ],
+        "operationId" : "getAllPermissions",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListPermissionDTO"
                 }
               }
             }
@@ -2414,6 +2666,10 @@
             "type" : "integer",
             "format" : "int64"
           },
+          "tenantId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
           "branchCode" : {
             "type" : "string"
           },
@@ -2481,6 +2737,10 @@
             "type" : "integer",
             "format" : "int64"
           },
+          "tenantId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
           "departmentCode" : {
             "type" : "string"
           },
@@ -2535,6 +2795,13 @@
           "description" : {
             "type" : "string"
           },
+          "permissions" : {
+            "uniqueItems" : true,
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Permission"
+            }
+          },
           "status" : {
             "type" : "string"
           },
@@ -2569,10 +2836,39 @@
           }
         }
       },
+      "Permission" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "module" : {
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "createdAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
       "Shift" : {
         "type" : "object",
         "properties" : {
           "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "tenantId" : {
             "type" : "integer",
             "format" : "int64"
           },
@@ -2616,10 +2912,54 @@
           }
         }
       },
+      "SystemRole" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "tenantId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "roleCode" : {
+            "type" : "string"
+          },
+          "roleName" : {
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "isSystemDefault" : {
+            "type" : "boolean"
+          },
+          "permissions" : {
+            "uniqueItems" : true,
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Permission"
+            }
+          },
+          "createdAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "updatedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
       "User" : {
         "type" : "object",
         "properties" : {
           "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "tenantId" : {
             "type" : "integer",
             "format" : "int64"
           },
@@ -2658,6 +2998,13 @@
           },
           "role" : {
             "type" : "string"
+          },
+          "systemRoles" : {
+            "uniqueItems" : true,
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SystemRole"
+            }
           },
           "jobTitle" : {
             "type" : "string"
@@ -2727,6 +3074,94 @@
           }
         },
         "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "RoleRequestDTO" : {
+        "type" : "object",
+        "properties" : {
+          "roleCode" : {
+            "type" : "string"
+          },
+          "roleName" : {
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "permissionCodes" : {
+            "uniqueItems" : true,
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          }
+        }
+      },
+      "ApiResponseRoleDTO" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/RoleDTO"
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "RoleDTO" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "tenantId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "roleCode" : {
+            "type" : "string"
+          },
+          "roleName" : {
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "isSystemDefault" : {
+            "type" : "boolean"
+          },
+          "permissionCodes" : {
+            "uniqueItems" : true,
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          }
+        },
+        "description" : "Dữ liệu trả về (payload)"
       },
       "Request" : {
         "required" : [ "endDate", "holidayName", "startDate" ],
@@ -2929,6 +3364,46 @@
           "data" : {
             "type" : "object",
             "description" : "Dữ liệu trả về (payload)"
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "ApiResponseSetString" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "uniqueItems" : true,
+            "type" : "array",
+            "description" : "Dữ liệu trả về (payload)",
+            "items" : {
+              "type" : "string",
+              "description" : "Dữ liệu trả về (payload)"
+            }
           },
           "errors" : {
             "type" : "object",
@@ -3353,6 +3828,23 @@
         },
         "description" : "Dữ liệu trả về (payload)"
       },
+      "UserRoleAssignmentDTO" : {
+        "type" : "object",
+        "properties" : {
+          "userId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "roleIds" : {
+            "uniqueItems" : true,
+            "type" : "array",
+            "items" : {
+              "type" : "integer",
+              "format" : "int64"
+            }
+          }
+        }
+      },
       "ApiResponseShiftChangeRequestDTO" : {
         "type" : "object",
         "properties" : {
@@ -3657,6 +4149,10 @@
             "type" : "integer",
             "format" : "int64"
           },
+          "tenantId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
           "user" : {
             "$ref" : "#/components/schemas/User"
           },
@@ -3763,6 +4259,10 @@
         "type" : "object",
         "properties" : {
           "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "tenantId" : {
             "type" : "integer",
             "format" : "int64"
           },
@@ -3983,6 +4483,44 @@
         },
         "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
       },
+      "ApiResponseListRoleDTO" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "array",
+            "description" : "Dữ liệu trả về (payload)",
+            "items" : {
+              "$ref" : "#/components/schemas/RoleDTO"
+            }
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
       "ApiResponseListMapStringObject" : {
         "type" : "object",
         "properties" : {
@@ -4127,6 +4665,66 @@
           "finalSalary" : {
             "type" : "integer",
             "format" : "int64"
+          }
+        },
+        "description" : "Dữ liệu trả về (payload)"
+      },
+      "ApiResponseListPermissionDTO" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "array",
+            "description" : "Dữ liệu trả về (payload)",
+            "items" : {
+              "$ref" : "#/components/schemas/PermissionDTO"
+            }
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "PermissionDTO" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "module" : {
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
           }
         },
         "description" : "Dữ liệu trả về (payload)"
@@ -4443,6 +5041,10 @@
         "type" : "object",
         "properties" : {
           "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "tenantId" : {
             "type" : "integer",
             "format" : "int64"
           },

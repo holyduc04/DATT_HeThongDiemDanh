@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState } from 'react';
 import { authApi } from '../api/authApi';
 
 const AuthContext = createContext(null);
@@ -14,6 +14,22 @@ export const AuthProvider = ({ children }) => {
     return name ? { id, fullName: name, role, employeeCode, avatarPath: avatar } : null;
   });
   const [role, setRole] = useState(() => localStorage.getItem('user_role'));
+  const [roles, setRoles] = useState(() => {
+    try {
+      const stored = localStorage.getItem('user_roles');
+      return stored ? JSON.parse(stored) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [permissions, setPermissions] = useState(() => {
+    try {
+      const stored = localStorage.getItem('user_permissions');
+      return stored ? JSON.parse(stored) : [];
+    } catch {
+      return [];
+    }
+  });
   const [mustChangePassword, setMustChangePassword] = useState(
     () => localStorage.getItem('must_change_password') === 'true'
   );
@@ -23,16 +39,20 @@ export const AuthProvider = ({ children }) => {
     setLoading(true);
     try {
       const data = await authApi.login(credentials);
-      // data: { token, user: UserResponseDTO, employeeCode, mustChangePassword }
+      // data: { token, user: UserResponseDTO, employeeCode, mustChangePassword, roles, permissions }
       const authToken = data.token;
       const userData = data.user || {};
       const userRole = userData.role || 'ROLE_EMPLOYEE';
       const changePass = Boolean(data.mustChangePassword);
+      const userRoles = Array.isArray(data.roles) ? data.roles : [userRole];
+      const userPermissions = Array.isArray(data.permissions) ? data.permissions : [];
 
       localStorage.setItem('jwt_token', authToken);
       localStorage.setItem('user_id', userData.id || '');
       localStorage.setItem('user_name', userData.fullName || '');
       localStorage.setItem('user_role', userRole);
+      localStorage.setItem('user_roles', JSON.stringify(userRoles));
+      localStorage.setItem('user_permissions', JSON.stringify(userPermissions));
       localStorage.setItem('employee_code', userData.employeeCode || data.employeeCode || '');
       localStorage.setItem('must_change_password', changePass ? 'true' : 'false');
       if (userData.avatarPath) {
@@ -42,6 +62,8 @@ export const AuthProvider = ({ children }) => {
       setToken(authToken);
       setUser(userData);
       setRole(userRole);
+      setRoles(userRoles);
+      setPermissions(userPermissions);
       setMustChangePassword(changePass);
 
       return { success: true, role: userRole, mustChangePassword: changePass };
@@ -58,6 +80,8 @@ export const AuthProvider = ({ children }) => {
     localStorage.removeItem('user_id');
     localStorage.removeItem('user_name');
     localStorage.removeItem('user_role');
+    localStorage.removeItem('user_roles');
+    localStorage.removeItem('user_permissions');
     localStorage.removeItem('employee_code');
     localStorage.removeItem('must_change_password');
     localStorage.removeItem('user_avatar');
@@ -65,6 +89,8 @@ export const AuthProvider = ({ children }) => {
     setToken(null);
     setUser(null);
     setRole(null);
+    setRoles([]);
+    setPermissions([]);
     setMustChangePassword(false);
     window.location.href = '/login';
   };
@@ -74,21 +100,59 @@ export const AuthProvider = ({ children }) => {
     localStorage.setItem('must_change_password', 'false');
   };
 
+  const hasPermission = (code) => {
+    if (!code) return false;
+    // SoD: Quản trị viên IT không tự động có quyền tiền lương cá nhân
+    if (code.startsWith('payroll:')) {
+      return permissions.includes(code);
+    }
+    if (role === 'ROLE_ADMIN' || roles.includes('ROLE_ADMIN')) return true;
+    return permissions.includes(code);
+  };
+
+  const hasAnyPermission = (codes = []) => {
+    if (!codes || codes.length === 0) return false;
+    return codes.some((code) => hasPermission(code));
+  };
+
+  const hasRole = (code) => {
+    return role === code || roles.includes(code);
+  };
+
+  const hasAnyRole = (codeList = []) => {
+    return codeList.some((c) => role === c || roles.includes(c));
+  };
+
+  const isAdmin = role === 'ROLE_ADMIN' || roles.includes('ROLE_ADMIN');
+  const isExecutive = role === 'ROLE_EXECUTIVE' || roles.includes('ROLE_EXECUTIVE');
+  const isLineManager = role === 'ROLE_LINE_MANAGER' || roles.includes('ROLE_LINE_MANAGER') || role === 'ROLE_MANAGER' || roles.includes('ROLE_MANAGER');
+  const isPayrollOfficer = role === 'ROLE_HR_PAYROLL' || roles.includes('ROLE_HR_PAYROLL');
+  const isEmployee = role === 'ROLE_EMPLOYEE' || roles.includes('ROLE_EMPLOYEE');
+
   return (
     <AuthContext.Provider
       value={{
         token,
         user,
         role,
+        roles,
+        permissions,
+        hasPermission,
+        hasAnyPermission,
+        hasRole,
+        hasAnyRole,
         mustChangePassword,
         loading,
         login,
         logout,
         markPasswordChanged,
         isAuthenticated: Boolean(token),
-        isAdmin: role === 'ROLE_ADMIN',
-        isManager: role === 'ROLE_MANAGER',
-        isEmployee: role === 'ROLE_EMPLOYEE',
+        isAdmin,
+        isExecutive,
+        isLineManager,
+        isManager: isLineManager,
+        isPayrollOfficer,
+        isEmployee,
       }}
     >
       {children}

@@ -39,13 +39,24 @@ public class DataSeeder implements CommandLineRunner {
         this.seedAdminPassword = seedAdminPassword;
     }
 
+    private com.attendance.model.Tenant getOrCreateDefaultTenant() {
+        return tenantRepository.findById(1L).orElseGet(() -> {
+            com.attendance.model.Tenant t = new com.attendance.model.Tenant();
+            t.setTenantCode("DEMO_CORP");
+            t.setTenantName("Tập đoàn Demo");
+            t.setStatus(com.attendance.model.AccountStatus.ACTIVE.value());
+            return tenantRepository.save(t);
+        });
+    }
+
     @Override
     public void run(String... args) {
         // Seed Trụ sở chính mặc định nếu chưa có
         com.attendance.model.Branch hq = null;
         if (branchRepository.count() == 0) {
+            com.attendance.model.Tenant defaultTenant = getOrCreateDefaultTenant();
             hq = branchRepository.save(com.attendance.model.Branch.builder()
-                    .tenantId(tenantRepository.findById(1L).orElseThrow().getId())
+                    .tenantId(defaultTenant.getId())
                     .branchCode("HN-HQ")
                     .branchName("Trụ sở Chính - Hà Nội")
                     .address("Tòa nhà Công nghệ, Cầu Giấy, Hà Nội")
@@ -73,8 +84,9 @@ public class DataSeeder implements CommandLineRunner {
             return;
         }
 
+        com.attendance.model.Tenant defaultTenant = getOrCreateDefaultTenant();
         User admin = User.builder()
-                .tenantId(tenantRepository.findById(1L).orElseThrow().getId())
+                .tenantId(defaultTenant.getId())
                 .fullName("Quan Tri Vien (He Thong)")
                 .email(seedAdminEmail)
                 .password(passwordEncoder.encode(seedAdminPassword))

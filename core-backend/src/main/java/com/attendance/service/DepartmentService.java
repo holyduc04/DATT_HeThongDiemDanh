@@ -18,6 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 @Service
@@ -30,20 +31,34 @@ public class DepartmentService {
     private final UserRepository userRepository;
     private final AuthenticatedUserService authenticatedUserService;
 
+    private Long getCurrentTenantId() {
+        User user = authenticatedUserService.getCurrentUser();
+        if (user == null || user.getTenantId() == null) {
+            throw new IllegalStateException("Tài khoản chưa được gắn tenant");
+        }
+        return user.getTenantId();
+    }
+
     public List<DepartmentResponseDTO> getAllDepartments() {
-        return departmentRepository.findAll().stream()
+        Long tenantId = getCurrentTenantId();
+        return departmentRepository.findByTenantId(tenantId).stream()
                 .map(this::fromEntity)
                 .collect(Collectors.toList());
     }
 
     public List<DepartmentResponseDTO> getActiveDepartments() {
-        return departmentRepository.findByStatus(AccountStatus.ACTIVE.value()).stream()
+        Long tenantId = getCurrentTenantId();
+        return departmentRepository.findByTenantIdAndStatus(tenantId, AccountStatus.ACTIVE.value()).stream()
                 .map(this::fromEntity)
                 .collect(Collectors.toList());
     }
 
     public List<DepartmentResponseDTO> getDepartmentsByBranch(Long branchId) {
-        return departmentRepository.findByBranchId(branchId).stream()
+        Long tenantId = getCurrentTenantId();
+        branchRepository.findByIdAndTenantId(branchId, tenantId)
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy chi nhánh với ID: " + branchId));
+
+        return departmentRepository.findByTenantIdAndBranchId(tenantId, branchId).stream()
                 .map(this::fromEntity)
                 .collect(Collectors.toList());
     }
@@ -54,36 +69,40 @@ public class DepartmentService {
     }
 
     public Department getDepartmentEntityById(Long id) {
-        return departmentRepository.findById(id)
+        Long tenantId = getCurrentTenantId();
+        return departmentRepository.findByIdAndTenantId(id, tenantId)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy phòng ban với ID: " + id));
     }
 
     @Transactional
     public DepartmentResponseDTO createDepartment(DepartmentRequestDTO request) {
-        if (request.getDepartmentCode() != null && departmentRepository.existsByDepartmentCode(request.getDepartmentCode().trim())) {
+        Long tenantId = getCurrentTenantId();
+
+        if (request.getDepartmentCode() != null && departmentRepository.existsByTenantIdAndDepartmentCode(tenantId, request.getDepartmentCode().trim().toUpperCase())) {
             throw new AppException(ErrorCode.VALIDATION_FAILED, "Mã phòng ban đã tồn tại: " + request.getDepartmentCode());
         }
 
         Branch branch = null;
         if (request.getBranchId() != null) {
-            branch = branchRepository.findById(request.getBranchId())
+            branch = branchRepository.findByIdAndTenantId(request.getBranchId(), tenantId)
                     .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy chi nhánh với ID: " + request.getBranchId()));
         }
 
         User manager = null;
         if (request.getManagerId() != null) {
             manager = userRepository.findById(request.getManagerId())
+                    .filter(u -> Objects.equals(u.getTenantId(), tenantId))
                     .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND, "Không tìm thấy trưởng phòng với ID: " + request.getManagerId()));
         }
 
         Department parent = null;
         if (request.getParentId() != null) {
-            parent = departmentRepository.findById(request.getParentId())
+            parent = departmentRepository.findByIdAndTenantId(request.getParentId(), tenantId)
                     .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy phòng ban cấp trên với ID: " + request.getParentId()));
         }
 
         Department department = Department.builder()
-                .tenantId(authenticatedUserService.getCurrentUser().getTenantId())
+                .tenantId(tenantId)
                 .departmentCode(request.getDepartmentCode().trim().toUpperCase())
                 .departmentName(request.getDepartmentName().trim())
                 .description(request.getDescription())
@@ -101,10 +120,11 @@ public class DepartmentService {
     @Transactional
     public DepartmentResponseDTO updateDepartment(Long id, DepartmentRequestDTO request) {
         Department department = getDepartmentEntityById(id);
+        Long tenantId = getCurrentTenantId();
 
         if (request.getDepartmentCode() != null) {
             String newCode = request.getDepartmentCode().trim().toUpperCase();
-            if (departmentRepository.existsByDepartmentCodeAndIdNot(newCode, id)) {
+            if (departmentRepository.existsByTenantIdAndDepartmentCodeAndIdNot(tenantId, newCode, id)) {
                 throw new AppException(ErrorCode.VALIDATION_FAILED, "Mã phòng ban đã tồn tại: " + newCode);
             }
             department.setDepartmentCode(newCode);
@@ -119,13 +139,14 @@ public class DepartmentService {
         }
 
         if (request.getBranchId() != null) {
-            Branch branch = branchRepository.findById(request.getBranchId())
+            Branch branch = branchRepository.findByIdAndTenantId(request.getBranchId(), tenantId)
                     .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy chi nhánh với ID: " + request.getBranchId()));
             department.setBranch(branch);
         }
 
         if (request.getManagerId() != null) {
             User manager = userRepository.findById(request.getManagerId())
+                    .filter(u -> Objects.equals(u.getTenantId(), tenantId))
                     .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND, "Không tìm thấy trưởng phòng với ID: " + request.getManagerId()));
             department.setManager(manager);
         }
@@ -134,7 +155,7 @@ public class DepartmentService {
             if (request.getParentId().equals(id)) {
                 throw new AppException(ErrorCode.VALIDATION_FAILED, "Phòng ban không thể là phòng ban cha của chính nó");
             }
-            Department parent = departmentRepository.findById(request.getParentId())
+            Department parent = departmentRepository.findByIdAndTenantId(request.getParentId(), tenantId)
                     .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy phòng ban cha với ID: " + request.getParentId()));
             department.setParent(parent);
         }
@@ -159,7 +180,9 @@ public class DepartmentService {
     @Transactional
     public DepartmentResponseDTO assignManager(Long departmentId, Long userId) {
         Department department = getDepartmentEntityById(departmentId);
+        Long tenantId = getCurrentTenantId();
         User manager = userRepository.findById(userId)
+                .filter(u -> Objects.equals(u.getTenantId(), tenantId))
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND, "Không tìm thấy nhân viên với ID: " + userId));
         department.setManager(manager);
         Department saved = departmentRepository.save(department);
@@ -168,8 +191,9 @@ public class DepartmentService {
     }
 
     public List<UserResponseDTO> getDepartmentMembers(Long departmentId) {
-        getDepartmentEntityById(departmentId); // verify exists
-        return userRepository.findByDepartmentEntityId(departmentId).stream()
+        getDepartmentEntityById(departmentId); // verify exists and belongs to tenant
+        Long tenantId = getCurrentTenantId();
+        return userRepository.findByTenantIdAndDepartmentEntityIdIn(tenantId, List.of(departmentId)).stream()
                 .map(UserResponseDTO::fromEntity)
                 .collect(Collectors.toList());
     }

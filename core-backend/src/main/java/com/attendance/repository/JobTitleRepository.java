@@ -2,6 +2,8 @@ package com.attendance.repository;
 
 import com.attendance.model.JobTitle;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -19,4 +21,10 @@ public interface JobTitleRepository extends JpaRepository<JobTitle, Long> {
     List<JobTitle> findByStatusOrderByLevelDesc(String status);
 
     List<JobTitle> findAllByOrderByLevelDesc();
+
+    @Query("SELECT jt FROM JobTitle jt LEFT JOIN FETCH jt.permissions WHERE jt.id = :id")
+    Optional<JobTitle> findByIdWithPermissions(@Param("id") Long id);
+
+    @Query("SELECT DISTINCT jt FROM JobTitle jt LEFT JOIN FETCH jt.permissions ORDER BY jt.level DESC")
+    List<JobTitle> findAllWithPermissions();
 }

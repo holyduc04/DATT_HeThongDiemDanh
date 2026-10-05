@@ -3,9 +3,12 @@ import { shiftApi } from '../../api/shiftApi';
 import { Clock, Plus, Edit2, Trash2, Moon, Sun, RefreshCw, AlertTriangle } from 'lucide-react';
 import { Modal, Form, Input, TimePicker, App, Popconfirm } from 'antd';
 import dayjs from 'dayjs';
+import { useAuth } from '../../context/AuthContext';
 
 export const ManageShifts = () => {
   const { message } = App.useApp();
+  const { isAdmin, hasPermission } = useAuth();
+  const canManageShifts = isAdmin || hasPermission('shift:write');
   const [shifts, setShifts] = useState([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
@@ -101,13 +104,15 @@ export const ManageShifts = () => {
           </p>
         </div>
 
-        <button
-          onClick={handleCreateClick}
-          className="inline-flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-xs transition"
-        >
-          <Plus size={16} />
-          <span>Thêm Ca Mới</span>
-        </button>
+        {canManageShifts && (
+          <button
+            onClick={handleCreateClick}
+            className="inline-flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-xs transition"
+          >
+            <Plus size={16} />
+            <span>Thêm Ca Mới</span>
+          </button>
+        )}
       </div>
 
       {loadError && (
@@ -178,29 +183,35 @@ export const ManageShifts = () => {
                   </div>
                 </div>
 
-                <div className="pt-3 border-t border-slate-100 flex justify-end gap-2">
-                  <button
-                    onClick={() => handleEditClick(s)}
-                    aria-label={`Sửa ca làm việc ${s.shiftName || ''}`}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg text-xs font-semibold transition"
-                  >
-                    <Edit2 size={14} /> Sửa
-                  </button>
-                  <Popconfirm
-                    title="Xóa ca làm việc?"
-                    description="Bạn có chắc chắn muốn xóa ca này khỏi hệ thống?"
-                    onConfirm={() => handleDelete(s.id)}
-                    okText="Xóa"
-                    cancelText="Hủy"
-                    okButtonProps={{ danger: true }}
-                  >
-                    <button
-                      aria-label={`Xóa ca làm việc ${s.shiftName || ''}`}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg text-xs font-semibold transition"
-                    >
-                      <Trash2 size={14} /> Xóa
-                    </button>
-                  </Popconfirm>
+                <div className="pt-3 border-t border-slate-100 flex justify-end gap-2 items-center">
+                  {canManageShifts ? (
+                    <>
+                      <button
+                        onClick={() => handleEditClick(s)}
+                        aria-label={`Sửa ca làm việc ${s.shiftName || ''}`}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg text-xs font-semibold transition"
+                      >
+                        <Edit2 size={14} /> Sửa
+                      </button>
+                      <Popconfirm
+                        title="Xóa ca làm việc?"
+                        description="Bạn có chắc chắn muốn xóa ca này khỏi hệ thống?"
+                        onConfirm={() => handleDelete(s.id)}
+                        okText="Xóa"
+                        cancelText="Hủy"
+                        okButtonProps={{ danger: true }}
+                      >
+                        <button
+                          aria-label={`Xóa ca làm việc ${s.shiftName || ''}`}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg text-xs font-semibold transition"
+                        >
+                          <Trash2 size={14} /> Xóa
+                        </button>
+                      </Popconfirm>
+                    </>
+                  ) : (
+                    <span className="text-[11px] text-slate-400 italic">Chỉ xem</span>
+                  )}
                 </div>
               </div>
             );

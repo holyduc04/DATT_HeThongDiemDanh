@@ -291,7 +291,10 @@ public class ReportController {
         User loggedInUser = authenticatedUserService.getCurrentUser();
         UserRole role = UserRole.fromValue(loggedInUser.getRole());
 
-        if (role != UserRole.ADMIN && role != UserRole.EXECUTIVE && role != UserRole.MANAGER) {
+        java.util.Set<String> perms = rbacService.getPermissionsForUser(loggedInUser);
+        boolean canViewPayroll = perms.contains("payroll:read_all") || perms.contains("payroll:calculate")
+                || role == UserRole.ADMIN || role == UserRole.EXECUTIVE || role == UserRole.MANAGER;
+        if (!canViewPayroll) {
             throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền xem bảng lương!");
         }
 
@@ -309,7 +312,10 @@ public class ReportController {
         User loggedInUser = authenticatedUserService.getCurrentUser();
         UserRole role = UserRole.fromValue(loggedInUser.getRole());
 
-        if (role != UserRole.ADMIN && role != UserRole.MANAGER) {
+        java.util.Set<String> perms = rbacService.getPermissionsForUser(loggedInUser);
+        boolean canExportPayroll = perms.contains("payroll:export") || perms.contains("payroll:approve")
+                || role == UserRole.ADMIN || role == UserRole.EXECUTIVE || role == UserRole.MANAGER;
+        if (!canExportPayroll) {
             throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền xem bảng lương!");
         }
 

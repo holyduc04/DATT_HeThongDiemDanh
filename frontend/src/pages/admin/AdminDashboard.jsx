@@ -18,11 +18,15 @@ import dayjs from 'dayjs';
 import { Chart as ChartJS, ArcElement, Tooltip, Legend, CategoryScale, LinearScale, BarElement } from 'chart.js';
 import { Doughnut } from 'react-chartjs-2';
 import { getAttendanceStatusLabel } from '../../utils/displayLabels';
+import { useAuth } from '../../context/AuthContext';
 
 ChartJS.register(ArcElement, Tooltip, Legend, CategoryScale, LinearScale, BarElement);
 
 export const AdminDashboard = () => {
   const { message } = App.useApp();
+  const { isAdmin, hasPermission } = useAuth();
+  const canExportReport = isAdmin || hasPermission('report:export');
+  const canManualCheckout = isAdmin || hasPermission('attendance:manual_checkout');
   const [selectedDate, setSelectedDate] = useState(dayjs().format('YYYY-MM-DD'));
   const [selectedDept, setSelectedDept] = useState('ALL');
   const [summary, setSummary] = useState(null);
@@ -163,14 +167,16 @@ export const AdminDashboard = () => {
             }))}
           />
 
-          <button
-            onClick={handleExportAttendanceExcel}
-            disabled={exporting}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold shadow-xs transition"
-          >
-            <Download size={14} />
-            <span>{exporting ? 'Đang xuất...' : 'Xuất Excel'}</span>
-          </button>
+          {canExportReport && (
+            <button
+              onClick={handleExportAttendanceExcel}
+              disabled={exporting}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold shadow-xs transition"
+            >
+              <Download size={14} />
+              <span>{exporting ? 'Đang xuất...' : 'Xuất Excel'}</span>
+            </button>
+          )}
 
           <button
             onClick={loadDashboard}
@@ -384,7 +390,7 @@ export const AdminDashboard = () => {
                       </div>
                     </td>
                     <td className="py-3 px-2 sm:px-3 text-right whitespace-nowrap">
-                      {r.checkInTime && (!r.checkOutTime || r.checkOutTime === '--:--:--') && (
+                      {canManualCheckout && r.checkInTime && (!r.checkOutTime || r.checkOutTime === '--:--:--') && (
                         <Popconfirm
                           title="Check-out thủ công?"
                           description="Xác nhận check-out cho nhân viên này ngay bây giờ."

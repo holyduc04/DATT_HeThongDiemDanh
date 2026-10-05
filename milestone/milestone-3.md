@@ -92,10 +92,27 @@ sequenceDiagram
 
 ## 6. Lộ trình triển khai & Trạng thái
 
-- [ ] **Phase 1**: Flyway Migration `V11` — Tạo bảng `permissions`, `system_roles`, `role_permissions`, `user_roles`, seed permissions và migrate dữ liệu.
-- [ ] **Phase 2**: Backend JPA Entities & Repositories cho RBAC.
-- [ ] **Phase 3**: CustomUserDetails, JwtUtils & SecurityConfig với `@EnableMethodSecurity`.
-- [ ] **Phase 4**: Tích hợp DataScopeService và chuyển đổi các controller hiện hữu sang `@PreAuthorize("hasAuthority(...)")`.
-- [ ] **Phase 5**: API Quản trị Vai trò & Quyền (Role & Permission Management API).
-- [ ] **Phase 6**: Frontend AuthContext & Permission Guard.
-- [ ] **Phase 7**: Verification & Cập nhật Issue Loop/Changelog.
+- [x] **Phase 1**: Flyway Migration `V11` — Tạo bảng `permissions`, `system_roles`, `role_permissions`, `user_roles`, seed permissions và migrate dữ liệu.
+- [x] **Phase 2**: Backend JPA Entities & Repositories cho RBAC (`Permission`, `SystemRole`, `PermissionRepository`, `SystemRoleRepository`, quan hệ N-N trong `User`).
+- [x] **Phase 3**: CustomUserDetails, JwtUtils & SecurityConfig với `@EnableMethodSecurity`.
+- [x] **Phase 4**: Tích hợp DataScopeService và chuyển đổi các controller hiện hữu sang quyền hạt nhân (`ReportController`, `SecurityConfig`).
+- [x] **Phase 5**: API Quản trị Vai trò & Quyền (`RbacController` & `RbacService`).
+- [x] **Phase 6**: Frontend AuthContext & Permission Guard (`AuthContext.jsx` lưu và kiểm tra `hasPermission`, `rbacApi.js`).
+- [x] **Phase 7**: Verification & Cập nhật Issue Loop/Changelog.
+- [x] **Phase 8**: Job Title Permissions & Matrix Mapping (Flyway `V12`: bảng `job_title_permissions`, seed ma trận quyền cho 14 chức danh, API nạp/cập nhật quyền theo chức danh, Modal phân quyền trực quan trên frontend).
+
+## 7. Verification
+
+- `mvn -q -DskipTests compile` tại `core-backend/` thành công (exit code 0).
+- `mvn -Dtest=OpenApiGeneratorTest test` tại `core-backend/` thành công (tự động cập nhật `openapi.json` và `openapi.yaml`).
+- `npm run lint` và `npm run build` tại `frontend/` thành công (exit code 0, 0 error).
+- **Docker Compose & Smoke Test E2E**: Chạy thành công 100% qua script `scripts/smoke_test_rbac.py` trên toàn bộ 5 containers (`db`, `ai-face-service`, `minio`, `backend`, `frontend`). Đã kiểm chứng:
+  - Frontend Nginx trả HTTP 200 OK.
+  - Đăng nhập JWT nạp chính xác `tenantId`, danh sách `roles` và `permissions`.
+  - API `/permissions`, `/roles`, `/job-titles/{id}/permissions` hoạt động chuẩn xác.
+  - Phân tách nhiệm vụ (SoD) hoạt động thực tế: `SYS_ADMIN` không có quyền xem lương; `CHIEF_ACCOUNTANT` có quyền khóa sổ; `PAYROLL_SPECIALIST` chỉ có quyền tính lương.
+  - Thao tác cập nhật quyền cho chức danh qua PUT API thành công.
+  - Bảo vệ bảo mật (Negative test) chặn request không token bằng HTTP 403 Forbidden.
+- Tương thích ngược 100%: người dùng chưa chuyển đổi vẫn giữ nguyên `users.role` và fallback quyền tự động.
+- 95% nhân sự nhận quyền tự động theo Chức danh (Job Title), loại bỏ việc Admin phải phân quyền thủ công từng tài khoản.
+

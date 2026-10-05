@@ -1,5 +1,69 @@
 # Frontend Changelog
 
+2026-10-05 ; Changed - Hoàn thiện phân hóa giao diện (UI Differentiation) đa vai trò theo ma trận quyền hạt nhân và nguyên tắc SoD
+
+#### Mô tả:
+- `AuthContext.jsx`:
+  - Nâng cấp `hasPermission`: Thiết lập nguyên tắc Phân tách nhiệm vụ (SoD) nghiêm ngặt — với các quyền thuộc phân hệ tiền lương (`payroll:*`), bắt buộc kiểm tra trực tiếp từ mảng `permissions` thực tế trong token, tuyệt đối không fallback cấp quyền mặc định cho `ROLE_ADMIN`.
+  - Cung cấp các cờ tiện ích kiểm tra vai trò: `hasAnyRole`, `isAdmin`, `isExecutive`, `isLineManager`, `isPayrollOfficer`, `isEmployee`.
+- `App.jsx` & `Login.jsx`:
+  - Mở rộng phân quyền định tuyến Route Guard `/admin/*` cho phép `ROLE_LINE_MANAGER` và `ROLE_HR_PAYROLL` đăng nhập và điều hướng thẳng vào portal nghiệp vụ.
+- `AdminLayout.jsx`:
+  - Lọc động danh mục Menu điều hướng (`navSections`) theo quyền hạt nhân chi tiết: `canViewSchedules`, `canViewLeaves`, `canViewPayroll`, `canViewAuditLogs`, `canViewUsers`, `canAddUser`, `canViewMetadata`, `canViewBranches`, `canViewDepartments`, `canViewShifts`.
+  - Ẩn hoàn toàn Menu `Quản lý bảng lương` đối với Quản trị viên IT (`ROLE_ADMIN`) nếu không được phân công chức danh có quyền payroll (bảo vệ SoD).
+  - Tự động thay đổi tiêu đề cổng tương ứng theo vai trò người dùng: `Cổng Điều Hành Ban Lãnh Đạo`, `Cổng Nghiệp Vụ Tiền Lương & HR`, `Cổng Quản Lý Đơn Vị`, `Cổng Quản Trị Hệ Thống`.
+- `Payroll.jsx`:
+  - Hiển thị badge vai trò chuyên môn: Maker (`Calculator` - Chuyên viên tính toán & lập bảng), Checker (`ShieldCheck` - Kế toán trưởng duyệt & khóa sổ), Chế độ giám sát ban lãnh đạo.
+  - Phân quyền các nút thao tác: "Tính toán lại" (`payroll:calculate`), "Xuất Excel" (`payroll:export`), "Khóa sổ kỳ lương" (`payroll:lock`).
+- `ManageLeaves.jsx`:
+  - Phân quyền các nút Duyệt / Từ chối ở cả 3 tab (Nghỉ phép/OT, Đổi ca, Giải trình) theo `leave:approve` và `correction:approve`; người chỉ có quyền xem sẽ hiển thị trạng thái view-only.
+- `ManageUsers.jsx`:
+  - Phân tách quyền Thêm/Sửa/Xóa tài khoản theo `user:create`, `user:update`, `user:delete`.
+- `ManageShifts.jsx`:
+  - Nút "Thêm Ca Mới", "Sửa", "Xóa" chỉ hiển thị khi có quyền `shift:write`.
+- `ManageBranches.jsx` & `ManageDepartments.jsx`:
+  - Nút thêm đơn vị/phòng ban, sửa và bổ nhiệm chỉ hiển thị khi có quyền `org:write`.
+- `AdminDashboard.jsx`:
+  - Nút "Xuất Excel" bảo vệ bởi `report:export`, nút "Chốt ca" (Check-out thủ công) bảo vệ bởi `attendance:manual_checkout`.
+
+#### Notes:
+- Tuân thủ nghiêm ngặt quy định AGENTS §9 & IL-010: Toàn bộ nhãn bằng tiếng Việt chuẩn mực, không để lộ mã kỹ thuật RBAC trên form/bảng nhân sự.
+- Kiểm thử tự động E2E bằng Playwright (`scripts/test_ui_differentiation.py`): Đạt 100% Pass trên cả môi trường ROLE_ADMIN và ROLE_EXECUTIVE.
+- `npm run lint` 0 lỗi, `npm run build` exit code 0. Đồng bộ dist vào Nginx container Docker thành công.
+
+#### Pending:
+- Không có.
+
+
+
+#### Mô tả:
+- Bổ sung các phương thức `getJobTitlePermissions` và `updateJobTitlePermissions` vào `rbacApi.js`.
+- Bổ sung nút "Phân quyền chức danh" (icon khiên bảo mật `Shield`) vào cột hành động của bảng Chức danh tại trang `ManageMetadata.jsx` (`/admin/metadata`).
+- Xây dựng Modal phân quyền tương tác: tự động nạp danh mục quyền hệ thống, gom nhóm trực quan theo từng phân hệ nghiệp vụ (Nhân sự, Ca làm, Chấm công, Nghỉ phép, Tiền lương, Vai trò...), hỗ trợ chọn/bỏ chọn theo từng nhóm hoặc toàn bộ quyền.
+- Lưu trữ cấu hình phân quyền xuống backend qua API REST với trạng thái loading và phản hồi người dùng mượt mà.
+
+#### Notes:
+- Tuân thủ quy chuẩn AGENTS §9: Tên chức danh và quyền hiển thị bằng tiếng Việt chuẩn mực, nhãn chức năng rõ ràng, không hiển thị mã kỹ thuật thô.
+- `npm run lint` (0 error) và `npm run build` pass 100%.
+
+#### Pending:
+- Smoke test thao tác lưu quyền trên môi trường trình duyệt thực tế.
+
+2026-10-05 ; Added - Tích hợp Client và State quản lý RBAC & Fine-Grained Permissions
+
+#### Mô tả:
+- Cập nhật AuthContext lưu trữ và quản lý tập permissions và roles từ server login response/JWT.
+- Cung cấp các helper function: hasPermission(code), hasAnyPermission(codes), hasRole(code) trên Context dùng chung.
+- Tạo API client rbacApi (frontend/src/api/rbacApi.js) để gọi các endpoint quản lý vai trò và phân quyền.
+- Hỗ trợ kiểm soát hiển thị các chức năng nhạy cảm (tính lương, xuất báo cáo, quản trị hệ thống) dựa trên quyền hạn.
+
+#### Notes:
+- Tuân thủ quy định AGENTS §9 và IL-010: Không hiển thị mã kỹ thuật RBAC ở form nhân sự.
+- npm.cmd run lint và npm.cmd run build pass 100% (0 error).
+
+#### Pending:
+- Xây dựng giao diện cấu hình trực quan gán quyền theo vai trò trong trang Admin Metadata/Settings.
+
 2026-10-03 ; Removed - Gỡ vai trò phân quyền và chức danh khỏi toàn bộ màn hình nhân sự
 
 #### Mô tả:

@@ -25,9 +25,12 @@ import {
   Popconfirm,
   Tooltip,
 } from 'antd';
+import { useAuth } from '../../context/AuthContext';
 
 export const ManageDepartments = () => {
   const { message } = App.useApp();
+  const { isAdmin, hasPermission } = useAuth();
+  const canWriteOrg = isAdmin || hasPermission('org:write');
   const [searchParams, setSearchParams] = useSearchParams();
   const initialBranchId = searchParams.get('branchId') || 'ALL';
 
@@ -292,14 +295,16 @@ export const ManageDepartments = () => {
             <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
             <span className="hidden sm:inline">Làm mới</span>
           </button>
-          <button
-            type="button"
-            onClick={handleCreateClick}
-            className="bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-2 rounded-lg text-xs font-semibold shadow-xs flex items-center gap-1.5 transition"
-          >
-            <Plus size={16} />
-            <span>Thêm phòng ban mới</span>
-          </button>
+          {canWriteOrg && (
+            <button
+              type="button"
+              onClick={handleCreateClick}
+              className="bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-2 rounded-lg text-xs font-semibold shadow-xs flex items-center gap-1.5 transition"
+            >
+              <Plus size={16} />
+              <span>Thêm phòng ban mới</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -466,48 +471,52 @@ export const ManageDepartments = () => {
 
                     {/* Thao tác */}
                     <td className="py-3 px-3 text-right whitespace-nowrap">
-                      <div className="flex items-center justify-end gap-1">
-                        <Tooltip title="Bổ nhiệm / Thay đổi trưởng phòng">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenAssignModal(dept)}
-                            aria-label={`Bổ nhiệm trưởng phòng cho ${dept.departmentName || ''}`}
-                            className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded transition"
-                          >
-                            <UserCheck size={14} />
-                          </button>
-                        </Tooltip>
-
-                        <Tooltip title="Chỉnh sửa thông tin phòng ban">
-                          <button
-                            type="button"
-                            onClick={() => handleEditClick(dept)}
-                            aria-label={`Chỉnh sửa phòng ban ${dept.departmentName || ''}`}
-                            className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded transition"
-                          >
-                            <Edit2 size={14} />
-                          </button>
-                        </Tooltip>
-
-                        <Popconfirm
-                          title="Vô hiệu hóa phòng ban"
-                          description="Bạn có chắc chắn muốn chuyển phòng ban này sang trạng thái Tạm ngừng?"
-                          onConfirm={() => handleDelete(dept.id)}
-                          okText="Xác nhận"
-                          cancelText="Hủy"
-                          okButtonProps={{ danger: true }}
-                        >
-                          <Tooltip title="Vô hiệu hóa phòng ban">
+                      {canWriteOrg ? (
+                        <div className="flex items-center justify-end gap-1">
+                          <Tooltip title="Bổ nhiệm / Thay đổi trưởng phòng">
                             <button
                               type="button"
-                              aria-label={`Vô hiệu hóa phòng ban ${dept.departmentName || ''}`}
-                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition"
+                              onClick={() => handleOpenAssignModal(dept)}
+                              aria-label={`Bổ nhiệm trưởng phòng cho ${dept.departmentName || ''}`}
+                              className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded transition"
                             >
-                              <Trash2 size={14} />
+                              <UserCheck size={14} />
                             </button>
                           </Tooltip>
-                        </Popconfirm>
-                      </div>
+
+                          <Tooltip title="Chỉnh sửa thông tin phòng ban">
+                            <button
+                              type="button"
+                              onClick={() => handleEditClick(dept)}
+                              aria-label={`Chỉnh sửa phòng ban ${dept.departmentName || ''}`}
+                              className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded transition"
+                            >
+                              <Edit2 size={14} />
+                            </button>
+                          </Tooltip>
+
+                          <Popconfirm
+                            title="Vô hiệu hóa phòng ban"
+                            description="Bạn có chắc chắn muốn chuyển phòng ban này sang trạng thái Tạm ngừng?"
+                            onConfirm={() => handleDelete(dept.id)}
+                            okText="Xác nhận"
+                            cancelText="Hủy"
+                            okButtonProps={{ danger: true }}
+                          >
+                            <Tooltip title="Vô hiệu hóa phòng ban">
+                              <button
+                                type="button"
+                                aria-label={`Vô hiệu hóa phòng ban ${dept.departmentName || ''}`}
+                                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </Tooltip>
+                          </Popconfirm>
+                        </div>
+                      ) : (
+                        <span className="text-[11px] text-slate-400 italic">Chỉ xem</span>
+                      )}
                     </td>
                   </tr>
                 ))

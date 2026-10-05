@@ -15,6 +15,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Set;
 
 @RestController
 @RequestMapping("/api/v1")
@@ -84,5 +85,21 @@ public class RbacController {
         User actor = authenticatedUserService.getCurrentUser();
         rbacService.assignRolesToUser(tenantId, id, request.getRoleIds(), actor);
         return ResponseEntity.ok(ApiResponse.successMessage("Phân vai trò cho người dùng thành công!"));
+    }
+
+    @GetMapping("/job-titles/{id}/permissions")
+    @PreAuthorize("hasAnyAuthority('role:manage', 'ROLE_ADMIN')")
+    public ResponseEntity<ApiResponse<Set<String>>> getJobTitlePermissions(@PathVariable Long id) {
+        return ResponseEntity.ok(ApiResponse.success(rbacService.getJobTitlePermissions(id)));
+    }
+
+    @PutMapping("/job-titles/{id}/permissions")
+    @PreAuthorize("hasAnyAuthority('role:manage', 'ROLE_ADMIN')")
+    public ResponseEntity<ApiResponse<Set<String>>> updateJobTitlePermissions(
+            @PathVariable Long id,
+            @RequestBody Set<String> permissionCodes) {
+        User actor = authenticatedUserService.getCurrentUser();
+        Set<String> updated = rbacService.updateJobTitlePermissions(id, permissionCodes, actor);
+        return ResponseEntity.ok(ApiResponse.success("Cập nhật quyền cho chức danh thành công!", updated));
     }
 }

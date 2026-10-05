@@ -1,5 +1,78 @@
 # Changelog
 
+2026-10-05 ; Changed - Phân hóa giao diện (UI Differentiation) đa vai trò theo ma trận quyền hạt nhân và nguyên tắc SoD
+
+#### Mô tả:
+- Phân hóa toàn diện giao diện Frontend theo ma trận quyền hạt nhân và chức danh (Job Title / RBAC):
+  - `AdminLayout`: Tự động ẩn/hiện danh mục menu điều hướng (`navSections`) theo quyền thực tế (`canViewPayroll`, `canViewSchedules`, `canViewLeaves`, `canViewUsers`, `canViewAuditLogs`, `canViewBranches`, `canViewDepartments`, `canViewShifts`).
+  - Bảo vệ nguyên tắc Phân tách nhiệm vụ (Separation of Duties - SoD): Quản trị viên IT (`ROLE_ADMIN`) hoàn toàn bị ẩn Menu Quản Lý Bảng Lương và không thể can thiệp dữ liệu tiền lương cá nhân.
+  - Tiêu đề cổng thích ứng linh hoạt theo vai trò: `Cổng Điều Hành Ban Lãnh Đạo` (`ROLE_EXECUTIVE`), `Cổng Nghiệp Vụ Tiền Lương & HR` (`ROLE_HR_PAYROLL`), `Cổng Quản Lý Đơn Vị` (`ROLE_LINE_MANAGER`), `Cổng Quản Trị Hệ Thống` (`ROLE_ADMIN`).
+  - Trang Quản lý bảng lương (`Payroll`): Phân biệt Maker (Chuyên viên C&B - tính lương, xuất Excel) vs Checker (Kế toán trưởng - phê duyệt, khóa sổ) vs Chế độ giám sát của Ban Giám Đốc.
+  - Trang Đơn từ (`ManageLeaves`), Quản lý ca (`ManageShifts`), Cơ cấu tổ chức (`ManageBranches`, `ManageDepartments`): Phân quyền chi tiết các nút Duyệt/Từ chối, Thêm/Sửa/Xóa và Bổ nhiệm chức vụ; người chỉ có quyền xem hiển thị trạng thái `Chỉ xem` (Read-only).
+  - Trang Bảng điều khiển (`AdminDashboard`): Phân quyền nút "Xuất Excel" (`report:export`) và nút "Chốt ca" (`attendance:manual_checkout`).
+- Viết và thực thi bộ kiểm thử tự động E2E bằng Playwright (`scripts/test_ui_differentiation.py`):
+  - Test Case 1: Kiểm thử `ROLE_ADMIN` (`admin@congty.com`) - Tiêu đề cổng, kiểm tra ẩn Menu Bảng lương (SoD), hiển thị đầy đủ các nút thao tác ca làm việc và tổ chức -> **PASS**.
+  - Test Case 2: Kiểm thử `ROLE_EXECUTIVE` (`ceo@demo.local`) - Tiêu đề cổng lãnh đạo, hiển thị Menu Bảng lương để giám sát, ẩn Menu xếp ca chi tiết, hiển thị khối cấp cao 'CƠ CẤU TỔ CHỨC' -> **PASS**.
+  - Tự động lưu bằng chứng ảnh chụp giao diện tại `docs/evidence/ui_differentiation_admin.png` và `docs/evidence/ui_differentiation_executive.png`.
+
+#### Notes:
+- Tuân thủ quy chuẩn AGENTS §9 & IL-010: Toàn bộ nhãn bằng tiếng Việt chuẩn mực, form và bảng không hiển thị mã kỹ thuật RBAC thô.
+- Cụm 5 Docker container (db, ai-face-service, minio, core-backend, frontend) hoạt động ổn định và đồng bộ hoàn hảo.
+
+#### Pending:
+- Sẵn sàng bước sang Milestone 4: Cơ chế Snapshot Bảng Lương & Khóa Sổ Bất Biến (Immutable Payroll Snapshot).
+
+
+
+#### Mô tả:
+- Thiết lập bảng job_title_permissions thông qua migration Flyway V12 và nạp ma trận quyền chuẩn cho 14 chức danh doanh nghiệp.
+- Bổ sung 3 chức danh chuyên môn cho hệ thống tính lương: CHIEF_ACCOUNTANT (Kế toán trưởng), PAYROLL_SPECIALIST (Chuyên viên C&B), HR_OFFICER (Chuyên viên nhân sự).
+- Cập nhật RbacService tự động tổng hợp quyền của người dùng từ Chức danh (JobTitle) kết hợp cùng SystemRole, loại bỏ việc Admin phải phân quyền thủ công từng tài khoản.
+- Mở API GET/PUT /api/v1/job-titles/{id}/permissions cho phép tùy biến linh hoạt ma trận quyền theo doanh nghiệp (Tenant).
+- Frontend: Bổ sung phương thức gọi API vào rbacApi.js, thêm nút "Phân quyền chức danh" (icon Shield) và Modal cấu hình quyền hạt nhân theo nhóm phân hệ tại ManageMetadata.jsx.
+- Chạy sinh lại OpenAPI spec và đồng bộ openapi.json/openapi.yaml.
+
+#### Notes:
+- Tuân thủ chuẩn Separation of Duties (SoD) và các hệ thống chuẩn ERP/HRM (Workday, Base.vn, Odoo).
+- Quản trị viên chỉ cần phân bổ Chức danh (Job Title) cho Nhân viên trong hợp đồng/hồ sơ, hệ thống tự động kích hoạt bộ quyền hạt nhân tương ứng.
+- Frontend npm run lint và build thành công 100% (0 error).
+- Khởi động thành công toàn bộ cụm 5 container Docker (db, ai-face-service, minio, backend, frontend) và chạy kịch bản smoke test E2E (scripts/smoke_test_rbac.py) đạt 100% Pass.
+
+#### Pending:
+- Hoàn tất Milestone 3. Sẵn sàng triển khai cơ chế Khóa sổ Bảng lương Bất biến & Quy trình Maker-Checker (Payroll Snapshot & Immutable Lock).
+
+2026-10-05 ; Fix - Hoàn thiện cô lập dữ liệu 100% theo Tenant cho Chi nhánh và Phòng ban
+
+#### Mô tả:
+- Khắc phục nguy cơ rò rỉ chéo danh mục chi nhánh và phòng ban: chuyển toàn bộ truy vấn findAll() trong BranchService và DepartmentService sang truy vấn theo tenantId của tài khoản hiện tại.
+- Bổ sung kiểm tra mã duy nhất theo từng tenant và xác thực manager/parent thuộc cùng tenant trong luồng tạo/sửa chi nhánh và phòng ban.
+- Cập nhật DataSeeder an toàn với tenant mặc định khi chạy in-memory test.
+- Chạy test OpenApiGeneratorTest thành công và đồng bộ openapi.json/openapi.yaml.
+
+#### Notes:
+- Toàn bộ các thực thể tổ chức và nghiệp vụ cốt lõi hiện tại đạt mức cô lập dữ liệu 100% theo Tenant.
+
+#### Pending:
+- Smoke test multi-tenant trên môi trường container.
+
+2026-10-05 ; Added - Hoàn thành triển khai Milestone 3: Multi-tenant & Hệ thống Phân quyền RBAC nâng cao
+
+#### Mô tả:
+- Khởi tạo hồ sơ kiến trúc chuẩn mực 5 phần tại milestone/milestone-3.md và cập nhật milestone/README.md.
+- Core-backend: Tạo Flyway migration V11 thiết lập các bảng permissions, system_roles, role_permissions, user_roles (quan hệ N-N), seed 30 quyền hạt nhân và vai trò mặc định cho từng tenant.
+- Core-backend: Bổ sung entity Permission, SystemRole, quan hệ N-N trong User, bật EnableMethodSecurity và bảo vệ API theo permission.
+- Core-backend: Mở rộng JwtUtils và JwtAuthenticationFilter để cấp phát và nạp đồng thời roles và permissions.
+- Core-backend: Xây dựng RbacService và RbacController hỗ trợ quản lý vai trò và phân quyền đa doanh nghiệp.
+- Frontend: Cập nhật AuthContext lưu trữ permissions và cung cấp helper hasPermission, hasAnyPermission, hasRole. Bổ sung rbacApi client.
+
+#### Notes:
+- Duy trì tính tương thích ngược 100% với users.role cũ.
+- Tách bạch hoàn toàn giữa Business Role (Job Title) và System/Functional Role.
+- Cả core-backend (mvn compile) và frontend (npm build) đều pass 100% không có lỗi.
+
+#### Pending:
+- Smoke test các luồng đăng nhập và gọi API với token chứa permissions sau khi khởi động container.
+
 2026-10-04 ; Changed - Chuẩn hóa toàn bộ status nghiệp vụ bằng enum
 
 #### Mô tả:

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { leaveApi } from '../../api/leaveApi';
+import { useAuth } from '../../context/AuthContext';
 import {
   FileCheck,
   AlertCircle,
@@ -10,6 +11,10 @@ import { getLeaveRequestTypeLabel, getRequestStatusLabel, REQUEST_STATUS } from 
 
 export const ManageLeaves = () => {
   const { message: uiMessage } = AntdApp.useApp();
+  const { hasPermission, isAdmin, isExecutive, isLineManager } = useAuth();
+  const canApproveLeaves = hasPermission('leave:approve') || isAdmin || isExecutive || isLineManager;
+  const canApproveCorrections = hasPermission('correction:approve') || isAdmin || isExecutive || isLineManager;
+
   const [activeTab, setActiveTab] = useState('leaves');
   const [leaves, setLeaves] = useState([]);
   const [shiftChanges, setShiftChanges] = useState([]);
@@ -258,20 +263,24 @@ export const ManageLeaves = () => {
                             </td>
                             <td className="py-3 px-2 sm:px-3 text-right whitespace-nowrap">
                               {l.status === REQUEST_STATUS.PENDING ? (
-                                <div className="flex items-center justify-end gap-1.5">
-                                  <button
-                                    onClick={() => handleApproveLeave(l.id)}
-                                    className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold shadow-xs transition"
-                                  >
-                                    Duyệt
-                                  </button>
-                                  <button
-                                    onClick={() => openRejectModal('leave', l.id)}
-                                    className="px-2.5 py-1 bg-red-50 text-red-600 hover:bg-red-100 rounded-lg text-xs font-semibold transition"
-                                  >
-                                    Từ chối
-                                  </button>
-                                </div>
+                                canApproveLeaves ? (
+                                  <div className="flex items-center justify-end gap-1.5">
+                                    <button
+                                      onClick={() => handleApproveLeave(l.id)}
+                                      className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold shadow-xs transition"
+                                    >
+                                      Duyệt
+                                    </button>
+                                    <button
+                                      onClick={() => openRejectModal('leave', l.id)}
+                                      className="px-2.5 py-1 bg-red-50 text-red-600 hover:bg-red-100 rounded-lg text-xs font-semibold transition"
+                                    >
+                                      Từ chối
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <span className="text-amber-600 text-[11px] font-medium">Chờ duyệt</span>
+                                )
                               ) : (
                                 <span className="text-slate-400 text-[11px]">Đã xử lý</span>
                               )}
@@ -339,20 +348,24 @@ export const ManageLeaves = () => {
                             </td>
                             <td className="py-3 px-2 sm:px-3 text-right whitespace-nowrap">
                               {sc.status === REQUEST_STATUS.PENDING ? (
-                                <div className="flex items-center justify-end gap-1.5">
-                                  <button
-                                    onClick={() => handleApproveShiftChange(sc.id)}
-                                    className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold shadow-xs transition"
-                                  >
-                                    Duyệt
-                                  </button>
-                                  <button
-                                    onClick={() => openRejectModal('shift', sc.id)}
-                                    className="px-2.5 py-1 bg-red-50 text-red-600 hover:bg-red-100 rounded-lg text-xs font-semibold transition"
-                                  >
-                                    Từ chối
-                                  </button>
-                                </div>
+                                canApproveLeaves ? (
+                                  <div className="flex items-center justify-end gap-1.5">
+                                    <button
+                                      onClick={() => handleApproveShiftChange(sc.id)}
+                                      className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold shadow-xs transition"
+                                    >
+                                      Duyệt
+                                    </button>
+                                    <button
+                                      onClick={() => openRejectModal('shift', sc.id)}
+                                      className="px-2.5 py-1 bg-red-50 text-red-600 hover:bg-red-100 rounded-lg text-xs font-semibold transition"
+                                    >
+                                      Từ chối
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <span className="text-amber-600 text-[11px] font-medium">Chờ duyệt</span>
+                                )
                               ) : (
                                 <span className="text-slate-400 text-[11px]">Đã xử lý</span>
                               )}
@@ -414,20 +427,24 @@ export const ManageLeaves = () => {
                             </td>
                             <td className="py-3 px-2 sm:px-3 text-right whitespace-nowrap">
                               {c.status === REQUEST_STATUS.PENDING ? (
-                                <div className="flex items-center justify-end gap-1.5">
-                                  <button
-                                    onClick={() => handleApproveCorrection(c.id)}
-                                    className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold shadow-xs transition"
-                                  >
-                                    Duyệt
-                                  </button>
-                                  <button
-                                    onClick={() => openRejectModal('correction', c.id)}
-                                    className="px-2.5 py-1 bg-red-50 text-red-600 hover:bg-red-100 rounded-lg text-xs font-semibold transition"
-                                  >
-                                    Từ chối
-                                  </button>
-                                </div>
+                                canApproveCorrections ? (
+                                  <div className="flex items-center justify-end gap-1.5">
+                                    <button
+                                      onClick={() => handleApproveCorrection(c.id)}
+                                      className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold shadow-xs transition"
+                                    >
+                                      Duyệt
+                                    </button>
+                                    <button
+                                      onClick={() => openRejectModal('correction', c.id)}
+                                      className="px-2.5 py-1 bg-red-50 text-red-600 hover:bg-red-100 rounded-lg text-xs font-semibold transition"
+                                    >
+                                      Từ chối
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <span className="text-amber-600 text-[11px] font-medium">Chờ duyệt</span>
+                                )
                               ) : (
                                 <span className="text-slate-400 text-[11px]">Đã xử lý</span>
                               )}

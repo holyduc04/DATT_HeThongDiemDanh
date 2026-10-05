@@ -23,7 +23,9 @@ export const Login = () => {
     if (result.success) {
       if (result.mustChangePassword) {
         navigate('/change-password');
-      } else if (result.role === 'ROLE_ADMIN' || result.role === 'ROLE_EXECUTIVE' || result.role === 'ROLE_MANAGER') {
+      } else if (
+        ['ROLE_ADMIN', 'ROLE_EXECUTIVE', 'ROLE_MANAGER', 'ROLE_LINE_MANAGER', 'ROLE_HR_PAYROLL'].includes(result.role)
+      ) {
         navigate('/admin/dashboard');
       } else {
         navigate('/employee/dashboard');

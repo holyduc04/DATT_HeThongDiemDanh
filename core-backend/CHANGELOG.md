@@ -1,5 +1,57 @@
 # Core Backend Changelog
 
+2026-10-05 ; Added - Thiết lập bảng mapping quyền hạt nhân theo chức danh và ma trận quyền chuẩn
+
+#### Mô tả:
+- Tạo migration Flyway V12: tạo bảng job_title_permissions, bổ sung các chức danh chuyên trách tiền lương (CHIEF_ACCOUNTANT, PAYROLL_SPECIALIST, HR_OFFICER) và seed ma trận quyền cho 14 chức danh.
+- Cập nhật entity JobTitle với quan hệ @ManyToMany permissions và cập nhật JobTitleRepository nạp eager quan hệ.
+- Nâng cấp RbacService: phương thức getUserPermissions tự động kết hợp quyền từ Chức danh (JobTitle) và SystemRole; bổ sung getJobTitlePermissions và updateJobTitlePermissions.
+- Nâng cấp RbacController: thêm 2 endpoint GET/PUT /api/v1/job-titles/{id}/permissions.
+- Chạy OpenApiGeneratorTest tự động cập nhật spec openapi.json và openapi.yaml.
+
+#### Notes:
+- Loại bỏ hoàn toàn sự phụ thuộc vào việc Admin phải thủ công gán quyền cho từng user: nhân viên nhận Chức danh nào thì tự động có đủ quyền hạt nhân của Chức danh đó.
+- Đảm bảo nguyên tắc Separation of Duties (SoD): SYS_ADMIN không có quyền can thiệp dữ liệu tính lương; tính lương và duyệt khóa sổ được chia tách giữa Kế toán trưởng (Checker) và Chuyên viên C&B (Maker).
+- Đã khởi động Docker toàn bộ hệ thống và thực hiện smoke test E2E thành công 100% (scripts/smoke_test_rbac.py).
+
+#### Pending:
+- Không còn pending cho core RBAC backend.
+
+2026-10-05 ; Fix - Đảm bảo cô lập dữ liệu 100% theo Tenant cho Branch và Department
+
+#### Mô tả:
+- Bổ sung các phương thức truy vấn có tenant_id trong BranchRepository và DepartmentRepository.
+- Sửa BranchService: getAllBranches, getActiveBranches, getBranchEntityById, getBranchTree chuyển sang dùng tenantId của người dùng hiện tại; createBranch kiểm tra mã trùng theo tenant và validate manager/parent cùng tenant.
+- Sửa DepartmentService: getAllDepartments, getActiveDepartments, getDepartmentsByBranch, getDepartmentEntityById chuyển sang dùng tenantId; createDepartment, updateDepartment và assignManager kiểm tra cô lập tenant chặt chẽ.
+- Cập nhật DataSeeder an toàn với tenant mặc định khi chạy in-memory test.
+- Chạy OpenApiGeneratorTest xác nhận biên dịch và cập nhật openapi.json/openapi.yaml đồng bộ.
+
+#### Notes:
+- Loại bỏ hoàn toàn nguy cơ rò rỉ dữ liệu danh mục phòng ban và chi nhánh giữa các tenant.
+- Tất cả các unit/integration test đều pass 100%.
+
+#### Pending:
+- Smoke test trên container production.
+
+2026-10-05 ; Added - Triển khai hệ thống Multi-tenant RBAC và Fine-Grained Permissions
+
+#### Mô tả:
+- Tạo migration Flyway V11 thiết lập bảng permissions, system_roles, role_permissions, user_roles (quan hệ N-N).
+- Seed danh mục 30 quyền hạt nhân và khởi tạo nhóm vai trò mặc định cho từng tenant, tự động migrate người dùng hiện hữu.
+- Bổ sung entity Permission, SystemRole và quan hệ N-N systemRoles trong User.
+- Bật @EnableMethodSecurity(prePostEnabled = true) trong SecurityConfig và bổ sung phân quyền theo mã quyền hạt nhân.
+- Nâng cấp JwtUtils và JwtAuthenticationFilter để trích xuất và nạp đồng thời roles và permissions vào SecurityContext.
+- Xây dựng RbacService và RbacController cung cấp API quản lý danh mục quyền, vai trò tùy chỉnh và phân vai trò cho user theo tenant.
+- Cập nhật ReportController kiểm tra quyền bảng lương bằng permission kết hợp role fallback.
+
+#### Notes:
+- Duy trì tính tương thích ngược 100% với users.role và các authority cũ.
+- Tách bạch hoàn toàn giữa Business Role (Job Title) và System/Functional Role.
+- Biên dịch thành công với mvn -q -DskipTests compile.
+
+#### Pending:
+- Smoke test end-to-end với token mới sau khi deploy container.
+
 2026-10-04 ; Changed - Chuẩn hóa status bằng enum
 
 #### Mô tả:

@@ -32,6 +32,7 @@ import {
   Tag,
   Tooltip,
 } from 'antd';
+import { useAuth } from '../../context/AuthContext';
 
 // Component trực quan hóa từng nút trong Cây cơ cấu tổ chức
 const TreeNodeItem = ({
@@ -42,6 +43,7 @@ const TreeNodeItem = ({
   onAddChild,
   onEdit,
   onViewDepts,
+  canWriteOrg = true,
 }) => {
   const hasChildren = node.children && node.children.length > 0;
   const isCollapsed = Boolean(collapsedMap[node.id]);
@@ -90,24 +92,28 @@ const TreeNodeItem = ({
 
         {/* Các nút hành động nhanh khi hover */}
         <div className="opacity-0 group-hover:opacity-100 transition flex items-center gap-1">
-          <Tooltip title="Thêm đơn vị con trực thuộc">
-            <button
-              type="button"
-              onClick={() => onAddChild(node.id)}
-              className="p-1.5 hover:bg-indigo-50 text-slate-500 hover:text-indigo-600 rounded-lg transition"
-            >
-              <Plus size={14} />
-            </button>
-          </Tooltip>
-          <Tooltip title="Chỉnh sửa thông tin đơn vị">
-            <button
-              type="button"
-              onClick={() => onEdit(node)}
-              className="p-1.5 hover:bg-slate-100 text-slate-500 hover:text-indigo-600 rounded-lg transition"
-            >
-              <Edit2 size={13} />
-            </button>
-          </Tooltip>
+          {canWriteOrg && (
+            <>
+              <Tooltip title="Thêm đơn vị con trực thuộc">
+                <button
+                  type="button"
+                  onClick={() => onAddChild(node.id)}
+                  className="p-1.5 hover:bg-indigo-50 text-slate-500 hover:text-indigo-600 rounded-lg transition"
+                >
+                  <Plus size={14} />
+                </button>
+              </Tooltip>
+              <Tooltip title="Chỉnh sửa thông tin đơn vị">
+                <button
+                  type="button"
+                  onClick={() => onEdit(node)}
+                  className="p-1.5 hover:bg-slate-100 text-slate-500 hover:text-indigo-600 rounded-lg transition"
+                >
+                  <Edit2 size={13} />
+                </button>
+              </Tooltip>
+            </>
+          )}
           <Tooltip title="Xem cơ cấu phòng ban trực thuộc">
             <button
               type="button"
@@ -133,6 +139,7 @@ const TreeNodeItem = ({
               onAddChild={onAddChild}
               onEdit={onEdit}
               onViewDepts={onViewDepts}
+              canWriteOrg={canWriteOrg}
             />
           ))}
         </div>
@@ -255,6 +262,8 @@ const BranchMapPicker = ({ lat, lng, radius, onLocationChange }) => {
 };
 
 export const ManageBranches = () => {
+  const { isAdmin, hasPermission } = useAuth();
+  const canWriteOrg = isAdmin || hasPermission('org:write');
   const [branches, setBranches] = useState([]);
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -693,13 +702,15 @@ export const ManageBranches = () => {
             <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
             <span>Làm mới dữ liệu</span>
           </button>
-          <button
-            onClick={() => handleOpenAdd()}
-            className="inline-flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold shadow-sm transition"
-          >
-            <Plus size={16} />
-            <span>+ Thêm đơn vị</span>
-          </button>
+          {canWriteOrg && (
+            <button
+              onClick={() => handleOpenAdd()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold shadow-sm transition"
+            >
+              <Plus size={16} />
+              <span>+ Thêm đơn vị</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -793,6 +804,7 @@ export const ManageBranches = () => {
                   onAddChild={(parentId) => handleOpenAdd(parentId)}
                   onEdit={handleOpenEdit}
                   onViewDepts={handleViewDepartments}
+                  canWriteOrg={canWriteOrg}
                 />
               ))}
             </div>
@@ -946,38 +958,42 @@ export const ManageBranches = () => {
                       </td>
 
                       <td className="py-3 px-2 sm:px-3 text-right whitespace-nowrap">
-                        <div className="flex items-center justify-end gap-1">
-                          <Tooltip title="Thêm đơn vị con trực thuộc">
-                            <button
-                              onClick={() => handleOpenAdd(b.id)}
-                              className="p-1 hover:bg-indigo-50 text-slate-400 hover:text-indigo-600 rounded transition"
-                            >
-                              <Plus size={14} />
-                            </button>
-                          </Tooltip>
-                          <Tooltip title="Chỉnh sửa thông tin">
-                            <button
-                              onClick={() => handleOpenEdit(b)}
-                              className="p-1 hover:bg-slate-100 text-slate-500 hover:text-indigo-600 rounded transition"
-                            >
-                              <Edit2 size={13} />
-                            </button>
-                          </Tooltip>
-                          <Popconfirm
-                            title="Ngừng hoạt động chi nhánh?"
-                            description="Nhân sự trực thuộc chi nhánh này sẽ không thể điểm danh."
-                            onConfirm={() => handleDelete(b.id)}
-                            okText="Xác nhận"
-                            cancelText="Hủy"
-                            okButtonProps={{ danger: true }}
-                          >
-                            <Tooltip title="Ngừng hoạt động">
-                              <button className="p-1 hover:bg-rose-50 text-slate-400 hover:text-rose-600 rounded transition">
-                                <Trash2 size={13} />
+                        {canWriteOrg ? (
+                          <div className="flex items-center justify-end gap-1">
+                            <Tooltip title="Thêm đơn vị con trực thuộc">
+                              <button
+                                onClick={() => handleOpenAdd(b.id)}
+                                className="p-1 hover:bg-indigo-50 text-slate-400 hover:text-indigo-600 rounded transition"
+                              >
+                                <Plus size={14} />
                               </button>
                             </Tooltip>
-                          </Popconfirm>
-                        </div>
+                            <Tooltip title="Chỉnh sửa thông tin">
+                              <button
+                                onClick={() => handleOpenEdit(b)}
+                                className="p-1 hover:bg-slate-100 text-slate-500 hover:text-indigo-600 rounded transition"
+                              >
+                                <Edit2 size={13} />
+                              </button>
+                            </Tooltip>
+                            <Popconfirm
+                              title="Ngừng hoạt động chi nhánh?"
+                              description="Nhân sự trực thuộc chi nhánh này sẽ không thể điểm danh."
+                              onConfirm={() => handleDelete(b.id)}
+                              okText="Xác nhận"
+                              cancelText="Hủy"
+                              okButtonProps={{ danger: true }}
+                            >
+                              <Tooltip title="Ngừng hoạt động">
+                                <button className="p-1 hover:bg-rose-50 text-slate-400 hover:text-rose-600 rounded transition">
+                                  <Trash2 size={13} />
+                                </button>
+                              </Tooltip>
+                            </Popconfirm>
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-slate-400 italic">Chỉ xem</span>
+                        )}
                       </td>
                     </tr>
                   ))

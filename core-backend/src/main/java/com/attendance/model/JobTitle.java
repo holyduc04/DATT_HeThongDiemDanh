@@ -7,6 +7,8 @@ import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
 import java.sql.Timestamp;
+import java.util.HashSet;
+import java.util.Set;
 
 @Entity
 @Table(name = "job_titles")
@@ -38,6 +40,15 @@ public class JobTitle {
 
     @Column(name = "description", length = 500)
     private String description;
+
+    @ManyToMany(fetch = FetchType.LAZY)
+    @JoinTable(
+            name = "job_title_permissions",
+            joinColumns = @JoinColumn(name = "job_title_id"),
+            inverseJoinColumns = @JoinColumn(name = "permission_id")
+    )
+    @Builder.Default
+    private Set<Permission> permissions = new HashSet<>();
 
     @Builder.Default
     @Column(name = "status", nullable = false, length = 50)

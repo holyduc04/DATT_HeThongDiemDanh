@@ -31,12 +31,12 @@ import { AuditLogs } from './pages/admin/AuditLogs';
 import { ManageMetadata } from './pages/admin/ManageMetadata';
 
 export default function App() {
-  const { isAuthenticated, role, mustChangePassword } = useAuth();
+  const { isAuthenticated, mustChangePassword, hasAnyRole } = useAuth();
 
   const getDefaultRedirect = () => {
     if (!isAuthenticated) return <Navigate to="/login" replace />;
     if (mustChangePassword) return <Navigate to="/change-password" replace />;
-    if (role === 'ROLE_ADMIN' || role === 'ROLE_EXECUTIVE' || role === 'ROLE_MANAGER') {
+    if (hasAnyRole(['ROLE_ADMIN', 'ROLE_EXECUTIVE', 'ROLE_MANAGER', 'ROLE_LINE_MANAGER', 'ROLE_HR_PAYROLL'])) {
       return <Navigate to="/admin/dashboard" replace />;
     }
     return <Navigate to="/employee/dashboard" replace />;
@@ -78,11 +78,11 @@ export default function App() {
         <Route path="leaves" element={<EmployeeLeaves />} />
       </Route>
 
-      {/* Admin / Executive / Manager Portal Routes */}
+      {/* Admin / Executive / Manager / HR Portal Routes */}
       <Route
         path="/admin"
         element={
-          <ProtectedRoute allowedRoles={['ROLE_ADMIN', 'ROLE_EXECUTIVE', 'ROLE_MANAGER']}>
+          <ProtectedRoute allowedRoles={['ROLE_ADMIN', 'ROLE_EXECUTIVE', 'ROLE_MANAGER', 'ROLE_LINE_MANAGER', 'ROLE_HR_PAYROLL']}>
             <AdminLayout />
           </ProtectedRoute>
         }

@@ -1,0 +1,78 @@
+- generic [ref=f1e4]:
+  - complementary [ref=f1e5]:
+    - generic [ref=f1e7]:
+      - generic [ref=f1e8]: AI
+      - generic [ref=f1e9]:
+        - generic [ref=f1e10]: Hệ Thống Điểm Danh AI
+        - generic [ref=f1e11]: Cổng Quản Trị Trung Tâm
+    - navigation [ref=f1e12]:
+      - generic [ref=f1e13]:
+        - generic [ref=f1e14]: VẬN HÀNH & GIÁM SÁT
+        - link "Tổng quan hệ thống" [ref=f1e15] [cursor=pointer]:
+          - /url: /admin/dashboard
+        - link "Phân công ca làm việc" [ref=f1e22] [cursor=pointer]:
+          - /url: /admin/schedules
+        - link "Phê duyệt đơn từ" [ref=f1e26] [cursor=pointer]:
+          - /url: /admin/leaves
+        - link "Quản lý bảng lương" [ref=f1e32] [cursor=pointer]:
+          - /url: /admin/payroll
+        - link "Nhật ký kiểm toán" [ref=f1e37] [cursor=pointer]:
+          - /url: /admin/audit-logs
+      - generic [ref=f1e41]:
+        - generic [ref=f1e42]: QUẢN LÝ NHÂN SỰ
+        - link "Hồ sơ nhân sự" [ref=f1e43] [cursor=pointer]:
+          - /url: /admin/users
+        - link "Tiếp nhận nhân sự" [ref=f1e50] [cursor=pointer]:
+          - /url: /admin/users/add
+      - generic [ref=f1e55]:
+        - generic [ref=f1e56]: 📁 DANH MỤC QUẢN TRỊ
+        - link "Tham số & Metadata hệ thống" [ref=f1e57] [cursor=pointer]:
+          - /url: /admin/metadata
+        - link "Chi nhánh & Geofence" [ref=f1e60] [cursor=pointer]:
+          - /url: /admin/branches
+        - link "Cơ cấu phòng ban" [ref=f1e66] [cursor=pointer]:
+          - /url: /admin/departments
+        - link "Danh mục ca làm việc" [ref=f1e73] [cursor=pointer]:
+          - /url: /admin/shifts
+      - link "Điểm danh sinh trắc học" [ref=f1e79] [cursor=pointer]:
+        - /url: /employee/dashboard
+    - generic [ref=f1e84]:
+      - generic [ref=f1e90]:
+        - generic [ref=f1e91]: Quan Tri Vien (He Thong)
+        - generic [ref=f1e92]: Tài khoản quản trị
+      - generic [ref=f1e93]:
+        - button "Đổi mật khẩu" [ref=f1e94]
+        - button "Đăng xuất khỏi hệ thống" [ref=f1e99]
+  - generic [ref=f1e103]:
+    - banner [ref=f1e104]:
+      - heading "Hệ Thống Chấm Công & Quản Lý Ca" [level=1] [ref=f1e106]
+      - generic [ref=f1e107]: Cổng quản trị hệ thống
+    - main [ref=f1e110]:
+      - generic [ref=f1e111]:
+        - generic [ref=f1e112]:
+          - generic [ref=f1e113]:
+            - heading "Danh Mục Quản Trị & Cấu Hình Hệ Thống" [level=1] [ref=f1e119]
+            - paragraph [ref=f1e120]: Quản trị tập trung toàn bộ tham số vận hành, danh mục chức danh, lịch nghỉ lễ và quy chế đơn từ.
+          - button "Làm mới" [ref=f1e122] [cursor=pointer]
+        - generic [ref=f1e130]:
+          - tablist [ref=f1e131]:
+            - generic [ref=f1e133]:
+              - tab "Tham số cấu hình hệ thống" [selected] [ref=f1e135] [cursor=pointer]
+              - tab "Chức danh & Vị trí công việc" [ref=f1e140] [cursor=pointer]
+              - tab "Lịch nghỉ Lễ / Tết" [ref=f1e147] [cursor=pointer]
+              - tab "Chính sách loại nghỉ phép" [ref=f1e153] [cursor=pointer]
+            - button [ref=f1e161]:
+              - img "ellipsis" [ref=f1e162]
+          - tabpanel "Tham số cấu hình hệ thống" [ref=f1e167]:
+            - generic [ref=f1e168]:
+              - generic [ref=f1e169]:
+                - generic [ref=f1e170]:
+                  - generic [ref=f1e171]: "Phân hệ:"
+                  - generic [ref=f1e172] [cursor=pointer]:
+                    - generic "Tất cả phân hệ (0)" [ref=f1e173]:
+                      - text: Tất cả phân hệ (0)
+                      - combobox "Lọc tham số theo phân hệ" [ref=f1e174]
+                    - img "down" [ref=f1e176]
+                - textbox "Tìm kiếm tham số cấu hình" [ref=f1e185]:
+                  - /placeholder: Tìm kiếm tham số, mã key hoặc mô tả...
+              - generic [ref=f1e187]: Đang tải tham số cấu hình...

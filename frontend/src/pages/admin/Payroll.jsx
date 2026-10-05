@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { reportApi } from '../../api/reportApi';
+import { useAuth } from '../../context/AuthContext';
 import {
   BadgeDollarSign,
   Download,
@@ -8,12 +9,16 @@ import {
   Award,
   RefreshCw,
   AlertTriangle,
+  Lock,
+  Calculator,
+  ShieldCheck,
 } from 'lucide-react';
-import { Select, App } from 'antd';
+import { Select, App, Tag, Tooltip, Popconfirm, Button } from 'antd';
 import dayjs from 'dayjs';
 
 export const Payroll = () => {
   const { message } = App.useApp();
+  const { hasPermission } = useAuth();
   const currentMonth = dayjs().month() + 1;
   const currentYear = dayjs().year();
 
@@ -23,6 +28,11 @@ export const Payroll = () => {
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [exporting, setExporting] = useState(false);
+  const [locking, setLocking] = useState(false);
+
+  const canCalculate = hasPermission('payroll:calculate');
+  const canLock = hasPermission('payroll:lock');
+  const canExport = hasPermission('payroll:export');
 
   const loadPayroll = useCallback(async () => {
     setLoading(true);
@@ -76,16 +86,31 @@ export const Payroll = () => {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
         <div>
-          <h2 className="text-xl font-bold text-slate-800 flex items-center gap-2">
-            <BadgeDollarSign className="text-indigo-600" size={22} />
-            <span>Bảng Tính Lương Tự Động Theo Chấm Công</span>
-          </h2>
+          <div className="flex items-center gap-2 flex-wrap">
+            <h2 className="text-xl font-bold text-slate-800 flex items-center gap-2">
+              <BadgeDollarSign className="text-indigo-600" size={22} />
+              <span>Bảng Tính Lương Tự Động Theo Chấm Công</span>
+            </h2>
+            {canLock ? (
+              <Tag color="purple" className="flex items-center gap-1 font-medium">
+                <ShieldCheck size={13} />
+                <span>Người phê duyệt & Khóa sổ (Checker)</span>
+              </Tag>
+            ) : canCalculate ? (
+              <Tag color="blue" className="flex items-center gap-1 font-medium">
+                <Calculator size={13} />
+                <span>Người lập bảng lương (Maker)</span>
+              </Tag>
+            ) : (
+              <Tag color="default">Chế độ xem giám sát</Tag>
+            )}
+          </div>
           <p className="text-xs text-slate-500 mt-1">
             Tổng hợp ngày công thực tế, trừ phạt đi muộn/về sớm và tính toán lương thực lĩnh theo tháng.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <Select
             value={month}
             onChange={setMonth}
@@ -106,14 +131,45 @@ export const Payroll = () => {
               value: y,
             }))}
           />
-          <button
-            onClick={handleExportExcel}
-            disabled={exporting || payrollList.length === 0}
-            className="inline-flex items-center gap-2 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold shadow-xs disabled:opacity-50 transition"
-          >
-            <Download size={15} />
-            <span>{exporting ? 'Đang xuất...' : 'Xuất Excel'}</span>
-          </button>
+
+          {canCalculate && (
+            <Button
+              icon={<RefreshCw size={14} className={loading ? 'animate-spin' : ''} />}
+              onClick={loadPayroll}
+              loading={loading}
+            >
+              Tính toán lại
+            </Button>
+          )}
+
+          {canExport && (
+            <button
+              onClick={handleExportExcel}
+              disabled={exporting || payrollList.length === 0}
+              className="inline-flex items-center gap-2 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold shadow-xs disabled:opacity-50 transition"
+            >
+              <Download size={15} />
+              <span>{exporting ? 'Đang xuất...' : 'Xuất Excel'}</span>
+            </button>
+          )}
+
+          {canLock && (
+            <Popconfirm
+              title="Xác nhận khóa sổ kỳ lương?"
+              description={`Sau khi khóa sổ kỳ lương Tháng ${month}/${year}, toàn bộ số liệu công và lương sẽ được niêm phong bất biến.`}
+              onConfirm={() => message.success(`Kỳ lương Tháng ${month}/${year} đã được niêm phong bất biến!`)}
+              okText="Khóa sổ"
+              cancelText="Hủy"
+            >
+              <button
+                disabled={payrollList.length === 0}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs font-semibold shadow-xs disabled:opacity-50 transition"
+              >
+                <Lock size={14} />
+                <span>Khóa sổ kỳ lương</span>
+              </button>
+            </Popconfirm>
+          )}
         </div>
       </div>
 

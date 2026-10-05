@@ -1,0 +1,20 @@
+AI
+Hệ Thống Điểm Danh AI
+Cổng Quản Trị Hệ Thống
+VẬN HÀNH & GIÁM SÁT
+Tổng quan hệ thống
+Phân công ca làm việc
+Phê duyệt đơn từ
+Nhật ký kiểm toán
+QUẢN LÝ NHÂN SỰ
+Hồ sơ nhân sự
+Tiếp nhận nhân sự
+📁 DANH MỤC QUẢN TRỊ
+Tham số & Metadata hệ thống
+Chi nhánh & Geofence
+Cơ cấu phòng ban
+Danh mục ca làm việc
+Điểm danh sinh trắc học
+Quan Tri Vien (He Thong)
+Tài khoản quản trị
+Đổi mật khẩu

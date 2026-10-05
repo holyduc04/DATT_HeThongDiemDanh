@@ -5,10 +5,12 @@ import com.attendance.dto.RoleDTO;
 import com.attendance.dto.RoleRequestDTO;
 import com.attendance.exception.AppException;
 import com.attendance.exception.ErrorCode;
+import com.attendance.model.JobTitle;
 import com.attendance.model.Permission;
 import com.attendance.model.SystemRole;
 import com.attendance.model.User;
 import com.attendance.model.UserRole;
+import com.attendance.repository.JobTitleRepository;
 import com.attendance.repository.PermissionRepository;
 import com.attendance.repository.SystemRoleRepository;
 import com.attendance.repository.UserRepository;
@@ -25,6 +27,7 @@ public class RbacService {
 
     private final PermissionRepository permissionRepository;
     private final SystemRoleRepository systemRoleRepository;
+    private final JobTitleRepository jobTitleRepository;
     private final UserRepository userRepository;
     private final AuditLogService auditLogService;
 
@@ -35,6 +38,19 @@ public class RbacService {
         }
 
         Set<String> permissions = new HashSet<>();
+
+        // 1. Tự động thừa kế quyền hạn từ Chức danh nghề nghiệp (Job Title Permissions)
+        if (user.getJobTitleEntity() != null && user.getJobTitleEntity().getId() != null) {
+            jobTitleRepository.findByIdWithPermissions(user.getJobTitleEntity().getId()).ifPresent(jt -> {
+                if (jt.getPermissions() != null) {
+                    for (Permission p : jt.getPermissions()) {
+                        permissions.add(p.getCode());
+                    }
+                }
+            });
+        }
+
+        // 2. Thừa kế quyền hạn từ các Vai trò kỹ thuật / Vai trò kiêm nhiệm (System Roles)
         if (user.getSystemRoles() != null && !user.getSystemRoles().isEmpty()) {
             for (SystemRole role : user.getSystemRoles()) {
                 if (role.getPermissions() != null) {
@@ -45,7 +61,7 @@ public class RbacService {
             }
         }
 
-        // Fallback: nếu user chưa có systemRoles trong user_roles (chuyển đổi dữ liệu cũ),
+        // 3. Fallback: nếu user chưa có mapping (tài khoản cũ chuyển đổi),
         // fallback sang role enum hiện tại
         if (permissions.isEmpty() && user.getRole() != null) {
             permissions.addAll(getDefaultPermissionsForLegacyRole(user.getRole()));
@@ -234,5 +250,34 @@ public class RbacService {
 
         auditLogService.record("ASSIGN_USER_ROLES", "User", userId, actor, null,
                 roles.stream().map(SystemRole::getRoleCode).collect(Collectors.joining(", ")));
+    }
+
+    @Transactional(readOnly = true)
+    public Set<String> getJobTitlePermissions(Long jobTitleId) {
+        JobTitle jt = jobTitleRepository.findByIdWithPermissions(jobTitleId)
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy chức danh"));
+        if (jt.getPermissions() == null) {
+            return Collections.emptySet();
+        }
+        return jt.getPermissions().stream().map(Permission::getCode).collect(Collectors.toSet());
+    }
+
+    @Transactional
+    public Set<String> updateJobTitlePermissions(Long jobTitleId, Set<String> permissionCodes, User actor) {
+        JobTitle jt = jobTitleRepository.findByIdWithPermissions(jobTitleId)
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy chức danh"));
+
+        Set<Permission> perms = new HashSet<>();
+        if (permissionCodes != null && !permissionCodes.isEmpty()) {
+            perms.addAll(permissionRepository.findByCodeIn(permissionCodes));
+        }
+
+        jt.setPermissions(perms);
+        jobTitleRepository.save(jt);
+
+        auditLogService.record("UPDATE_JOB_TITLE_PERMISSIONS", "JobTitle", jobTitleId, actor, null,
+                permissionCodes != null ? String.join(", ", permissionCodes) : "");
+
+        return perms.stream().map(Permission::getCode).collect(Collectors.toSet());
     }
 }

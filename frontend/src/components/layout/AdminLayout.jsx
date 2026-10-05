@@ -26,7 +26,6 @@ import { Client } from '@stomp/stompjs';
 import SockJS from 'sockjs-client';
 
 export const AdminLayout = () => {
-  const { user, role, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -66,39 +65,78 @@ export const AdminLayout = () => {
     };
   }, [api]);
 
-  const isAdmin = role === 'ROLE_ADMIN';
-  const isExecutive = role === 'ROLE_EXECUTIVE';
+  const {
+    user,
+    role,
+    hasPermission,
+    hasAnyPermission,
+    hasAnyRole,
+    isAdmin,
+    isExecutive,
+    isLineManager,
+    isPayrollOfficer,
+    logout,
+  } = useAuth();
+
+  const getPortalRoleTitle = () => {
+    if (isExecutive) return 'Cổng Điều Hành Ban Lãnh Đạo';
+    if (isPayrollOfficer) return 'Cổng Nghiệp Vụ Tiền Lương & HR';
+    if (isLineManager) return 'Cổng Quản Lý Đơn Vị';
+    if (isAdmin) return 'Cổng Quản Trị Hệ Thống';
+    return 'Cổng Quản Trị Trung Tâm';
+  };
+
+  const canViewSchedules =
+    !isExecutive &&
+    (hasAnyPermission(['schedule:read', 'schedule:assign']) ||
+      hasAnyRole(['ROLE_ADMIN', 'ROLE_MANAGER', 'ROLE_LINE_MANAGER', 'ROLE_HR_PAYROLL']));
+  const canViewLeaves =
+    hasAnyPermission(['leave:approve', 'leave:read_all', 'correction:approve']) ||
+    hasAnyRole(['ROLE_ADMIN', 'ROLE_EXECUTIVE', 'ROLE_MANAGER', 'ROLE_LINE_MANAGER', 'ROLE_HR_PAYROLL']);
+  const canViewPayroll =
+    hasAnyPermission(['payroll:read_all', 'payroll:calculate', 'payroll:approve', 'payroll:lock', 'payroll:export']) ||
+    isExecutive ||
+    isPayrollOfficer;
+  const canViewAuditLogs = hasPermission('audit:read') || isAdmin;
+  const canViewUsers =
+    hasPermission('user:read') ||
+    hasAnyRole(['ROLE_ADMIN', 'ROLE_EXECUTIVE', 'ROLE_MANAGER', 'ROLE_LINE_MANAGER', 'ROLE_HR_PAYROLL']);
+  const canAddUser = hasPermission('user:create') || isAdmin || isPayrollOfficer;
+  const canViewMetadata = hasAnyPermission(['system:config', 'role:manage']) || isAdmin;
+  const canViewBranches = hasAnyPermission(['org:read', 'org:write']) || isAdmin || isExecutive;
+  const canViewDepartments = hasAnyPermission(['org:read', 'org:write']) || isAdmin || isExecutive || isLineManager;
+  const canViewShifts = hasAnyPermission(['shift:read', 'shift:write']) || isAdmin || isPayrollOfficer;
 
   const navSections = [
     {
       title: 'VẬN HÀNH & GIÁM SÁT',
       items: [
         { to: '/admin/dashboard', icon: LayoutDashboard, label: 'Tổng quan hệ thống' },
-        ...(isExecutive ? [] : [{ to: '/admin/schedules', icon: Calendar, label: 'Phân công ca làm việc' }]),
-        { to: '/admin/leaves', icon: FileCheck, label: 'Phê duyệt đơn từ' },
-        { to: '/admin/payroll', icon: BadgeDollarSign, label: 'Quản lý bảng lương' },
-        ...(isAdmin ? [{ to: '/admin/audit-logs', icon: ShieldAlert, label: 'Nhật ký kiểm toán' }] : []),
+        ...(canViewSchedules ? [{ to: '/admin/schedules', icon: Calendar, label: 'Phân công ca làm việc' }] : []),
+        ...(canViewLeaves ? [{ to: '/admin/leaves', icon: FileCheck, label: 'Phê duyệt đơn từ' }] : []),
+        ...(canViewPayroll ? [{ to: '/admin/payroll', icon: BadgeDollarSign, label: 'Quản lý bảng lương' }] : []),
+        ...(canViewAuditLogs ? [{ to: '/admin/audit-logs', icon: ShieldAlert, label: 'Nhật ký kiểm toán' }] : []),
       ],
     },
     {
       title: 'QUẢN LÝ NHÂN SỰ',
       items: [
-        { to: '/admin/users', icon: Users, label: 'Hồ sơ nhân sự' },
-        ...(isAdmin ? [{ to: '/admin/users/add', icon: UserPlus, label: 'Tiếp nhận nhân sự' }] : []),
+        ...(canViewUsers ? [{ to: '/admin/users', icon: Users, label: 'Hồ sơ nhân sự' }] : []),
+        ...(canAddUser ? [{ to: '/admin/users/add', icon: UserPlus, label: 'Tiếp nhận nhân sự' }] : []),
       ],
     },
     {
       title: isExecutive ? '🏢 CƠ CẤU TỔ CHỨC' : '📁 DANH MỤC QUẢN TRỊ',
       items: [
-        ...(isAdmin
+        ...(canViewMetadata
           ? [{ to: '/admin/metadata', icon: Sliders, label: 'Tham số & Metadata hệ thống', highlight: true }]
           : []),
-        { to: '/admin/branches', icon: Building2, label: 'Chi nhánh & Geofence' },
-        { to: '/admin/departments', icon: Network, label: 'Cơ cấu phòng ban' },
-        { to: '/admin/shifts', icon: Clock, label: 'Danh mục ca làm việc' },
+        ...(canViewBranches ? [{ to: '/admin/branches', icon: Building2, label: 'Chi nhánh & Geofence' }] : []),
+        ...(canViewDepartments ? [{ to: '/admin/departments', icon: Network, label: 'Cơ cấu phòng ban' }] : []),
+        ...(canViewShifts ? [{ to: '/admin/shifts', icon: Clock, label: 'Danh mục ca làm việc' }] : []),
       ],
     },
-  ];
+  ].filter((sec) => sec.items.length > 0);
 
   return (
     <div className="min-h-screen bg-slate-100 flex">
@@ -126,7 +164,7 @@ export const AdminLayout = () => {
             </div>
             <div>
               <div className="font-semibold text-sm leading-tight text-white">Hệ Thống Điểm Danh AI</div>
-              <div className="text-[11px] text-slate-400">Cổng Quản Trị Trung Tâm</div>
+              <div className="text-[11px] text-indigo-400 font-medium truncate">{getPortalRoleTitle()}</div>
             </div>
           </div>
           <button
@@ -239,7 +277,7 @@ export const AdminLayout = () => {
           <div className="flex items-center gap-3">
             <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 bg-indigo-50 text-indigo-700 rounded-full text-xs font-medium border border-indigo-200">
               <span className="w-1.5 h-1.5 rounded-full bg-indigo-600 animate-pulse"></span>
-              Cổng quản trị hệ thống
+              {getPortalRoleTitle()}
             </span>
           </div>
         </header>
