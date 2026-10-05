@@ -15,19 +15,25 @@ public class DataSeeder implements CommandLineRunner {
     private static final Logger logger = LoggerFactory.getLogger(DataSeeder.class);
 
     private final UserRepository userRepository;
+    private final com.attendance.repository.BranchRepository branchRepository;
     private final PasswordEncoder passwordEncoder;
+    private final com.attendance.repository.TenantRepository tenantRepository;
     private final boolean seedAdminEnabled;
     private final String seedAdminEmail;
     private final String seedAdminPassword;
 
     public DataSeeder(
             UserRepository userRepository,
+            com.attendance.repository.BranchRepository branchRepository,
             PasswordEncoder passwordEncoder,
+            com.attendance.repository.TenantRepository tenantRepository,
             @Value("${attendance.seed-admin.enabled:true}") boolean seedAdminEnabled,
             @Value("${attendance.seed-admin.email:admin@congty.com}") String seedAdminEmail,
             @Value("${attendance.seed-admin.password:}") String seedAdminPassword) {
         this.userRepository = userRepository;
+        this.branchRepository = branchRepository;
         this.passwordEncoder = passwordEncoder;
+        this.tenantRepository = tenantRepository;
         this.seedAdminEnabled = seedAdminEnabled;
         this.seedAdminEmail = seedAdminEmail;
         this.seedAdminPassword = seedAdminPassword;
@@ -35,6 +41,29 @@ public class DataSeeder implements CommandLineRunner {
 
     @Override
     public void run(String... args) {
+        // Seed Trụ sở chính mặc định nếu chưa có
+        com.attendance.model.Branch hq = null;
+        if (branchRepository.count() == 0) {
+            hq = branchRepository.save(com.attendance.model.Branch.builder()
+                    .tenantId(tenantRepository.findById(1L).orElseThrow().getId())
+                    .branchCode("HN-HQ")
+                    .branchName("Trụ sở Chính - Hà Nội")
+                    .address("Tòa nhà Công nghệ, Cầu Giấy, Hà Nội")
+                    .latitude(21.01839651)
+                    .longitude(105.80957066)
+                    .radiusMeters(100.0)
+                    .accuracyToleranceMeters(50.0)
+                    .maxAllowedAccuracy(150.0)
+                    .allowedIpRanges("192.168.1.0/24, 14.241.23.102")
+                    .verificationMode("GPS_OR_IP")
+                    .isHeadquarters(true)
+                    .status(com.attendance.model.AccountStatus.ACTIVE.value())
+                    .build());
+            logger.info("Default headquarters branch HN-HQ created.");
+        } else {
+            hq = branchRepository.findByIsHeadquartersTrue().orElse(null);
+        }
+
         if (!seedAdminEnabled || userRepository.count() > 0) {
             return;
         }
@@ -44,13 +73,16 @@ public class DataSeeder implements CommandLineRunner {
             return;
         }
 
-        User admin = new User();
-        admin.setFullName("Quan Tri Vien (He Thong)");
-        admin.setEmail(seedAdminEmail);
-        admin.setPassword(passwordEncoder.encode(seedAdminPassword));
-        admin.setRole("ROLE_ADMIN");
-        admin.setStatus("ACTIVE");
-        admin.setMustChangePassword(true);
+        User admin = User.builder()
+                .tenantId(tenantRepository.findById(1L).orElseThrow().getId())
+                .fullName("Quan Tri Vien (He Thong)")
+                .email(seedAdminEmail)
+                .password(passwordEncoder.encode(seedAdminPassword))
+                .role(com.attendance.model.UserRole.ADMIN.value())
+                .status(com.attendance.model.AccountStatus.ACTIVE.value())
+                .mustChangePassword(true)
+                .branch(hq)
+                .build();
 
         userRepository.save(admin);
         logger.info("Default admin account was created with email {}. Change its password after first login.",

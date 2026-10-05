@@ -1,0 +1,109 @@
+{
+  "issues": [
+    {
+      "kind": "console",
+      "text": "Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+      "url": "http://localhost:5174/admin/leaves"
+    },
+    {
+      "kind": "console",
+      "text": "Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+      "url": "http://localhost:5174/admin/leaves"
+    },
+    {
+      "kind": "console",
+      "text": "Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+      "url": "http://localhost:5174/admin/leaves"
+    },
+    {
+      "kind": "console",
+      "text": "Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+      "url": "http://localhost:5174/admin/leaves"
+    },
+    {
+      "kind": "console",
+      "text": "Camera error: NotSupportedError: Not supported",
+      "url": "http://localhost:5174/employee/dashboard"
+    },
+    {
+      "kind": "console",
+      "text": "Camera error: NotSupportedError: Not supported",
+      "url": "http://localhost:5174/employee/dashboard"
+    },
+    {
+      "kind": "console",
+      "text": "Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+      "url": "http://localhost:5174/employee/leaves"
+    },
+    {
+      "kind": "console",
+      "text": "Error loading leaves data: AxiosError: Request failed with status code 500\n    at settle (http://localhost:5174/node_modules/.vite/deps/axios.js?v=1eb87772:2078:14)\n    at XMLHttpRequest.onloadend (http://localhost:5174/node_modules/.vite/deps/axios.js?v=1eb87772:2539:4)\n    at Axios$1.request (http://localhost:5174/node_modules/.vite/deps/axios.js?v=1eb87772:3391:37)\n    at async Promise.all (index 2)\n    at async http://localhost:5174/src/pages/employee/EmployeeLeaves.jsx?t=1790875300060:30:38",
+      "url": "http://localhost:5174/employee/leaves"
+    },
+    {
+      "kind": "console",
+      "text": "Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+      "url": "http://localhost:5174/employee/leaves"
+    },
+    {
+      "kind": "console",
+      "text": "Error loading leaves data: AxiosError: Request failed with status code 500\n    at settle (http://localhost:5174/node_modules/.vite/deps/axios.js?v=1eb87772:2078:14)\n    at XMLHttpRequest.onloadend (http://localhost:5174/node_modules/.vite/deps/axios.js?v=1eb87772:2539:4)\n    at Axios$1.request (http://localhost:5174/node_modules/.vite/deps/axios.js?v=1eb87772:3391:37)\n    at async Promise.all (index 2)\n    at async http://localhost:5174/src/pages/employee/EmployeeLeaves.jsx?t=1790875300060:30:38",
+      "url": "http://localhost:5174/employee/leaves"
+    },
+    {
+      "kind": "console",
+      "text": "Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+      "url": "http://localhost:5174/admin/leaves"
+    },
+    {
+      "kind": "console",
+      "text": "Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+      "url": "http://localhost:5174/admin/leaves"
+    },
+    {
+      "kind": "console",
+      "text": "Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+      "url": "http://localhost:5174/admin/leaves"
+    },
+    {
+      "kind": "console",
+      "text": "Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+      "url": "http://localhost:5174/admin/leaves"
+    },
+    {
+      "kind": "console",
+      "text": "Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+      "url": "http://localhost:5174/employee/leaves"
+    },
+    {
+      "kind": "console",
+      "text": "Error loading leaves data: AxiosError: Request failed with status code 500\n    at settle (http://localhost:5174/node_modules/.vite/deps/axios.js?v=1eb87772:2078:14)\n    at XMLHttpRequest.onloadend (http://localhost:5174/node_modules/.vite/deps/axios.js?v=1eb87772:2539:4)\n    at Axios$1.request (http://localhost:5174/node_modules/.vite/deps/axios.js?v=1eb87772:3391:37)\n    at async Promise.all (index 2)\n    at async http://localhost:5174/src/pages/employee/EmployeeLeaves.jsx?t=1790875300060:30:38",
+      "url": "http://localhost:5174/employee/leaves"
+    },
+    {
+      "kind": "console",
+      "text": "Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+      "url": "http://localhost:5174/employee/leaves"
+    },
+    {
+      "kind": "console",
+      "text": "Error loading leaves data: AxiosError: Request failed with status code 500\n    at settle (http://localhost:5174/node_modules/.vite/deps/axios.js?v=1eb87772:2078:14)\n    at XMLHttpRequest.onloadend (http://localhost:5174/node_modules/.vite/deps/axios.js?v=1eb87772:2539:4)\n    at Axios$1.request (http://localhost:5174/node_modules/.vite/deps/axios.js?v=1eb87772:3391:37)\n    at async Promise.all (index 2)\n    at async http://localhost:5174/src/pages/employee/EmployeeLeaves.jsx?t=1790875300060:30:38",
+      "url": "http://localhost:5174/employee/leaves"
+    }
+  ],
+  "screenshots": [
+    ".tmp-playwright/admin_dashboard.png",
+    ".tmp-playwright/admin_branches.png",
+    ".tmp-playwright/admin_departments.png",
+    ".tmp-playwright/admin_users.png",
+    ".tmp-playwright/admin_users_add.png",
+    ".tmp-playwright/admin_shifts.png",
+    ".tmp-playwright/admin_schedules.png",
+    ".tmp-playwright/admin_leaves.png",
+    ".tmp-playwright/admin_payroll.png",
+    ".tmp-playwright/admin_audit-logs.png",
+    ".tmp-playwright/admin_metadata.png",
+    ".tmp-playwright/employee_dashboard.png",
+    ".tmp-playwright/employee_leaves.png"
+  ]
+}

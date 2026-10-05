@@ -1,11 +1,13 @@
 package com.attendance.config;
 
 import com.attendance.security.JwtAuthenticationFilter;
-import org.springframework.beans.factory.annotation.Autowired;
+import com.attendance.model.UserRole;
+import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -23,10 +25,11 @@ import java.util.List;
 
 @Configuration
 @EnableWebSecurity
+@EnableMethodSecurity(prePostEnabled = true)
+@RequiredArgsConstructor
 public class SecurityConfig {
 
-    @Autowired
-    private JwtAuthenticationFilter jwtAuthenticationFilter;
+    private final JwtAuthenticationFilter jwtAuthenticationFilter;
 
     @Value("${app.cors.allowed-origins:http://localhost:5173,http://localhost:3000,http://localhost:8080}")
     private String allowedOrigins;
@@ -68,40 +71,55 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/change-password").authenticated()
                         .requestMatchers("/api/v1/auth/**").permitAll()
                         .requestMatchers("/uploads/**").permitAll()
+                        .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
 
-                        // User administration is restricted to admins.
-                        .requestMatchers(HttpMethod.POST, "/api/v1/admin/face/**").hasAuthority("ROLE_ADMIN")
-                        .requestMatchers(HttpMethod.POST, "/api/v1/admin/users").hasAuthority("ROLE_ADMIN")
-                        .requestMatchers(HttpMethod.PUT, "/api/v1/admin/users/**").hasAuthority("ROLE_ADMIN")
-                        .requestMatchers(HttpMethod.DELETE, "/api/v1/admin/users/**").hasAuthority("ROLE_ADMIN")
-                        .requestMatchers(HttpMethod.GET, "/api/v1/admin/audit-logs").hasAuthority("ROLE_ADMIN")
+                        // Role & Permission Management (RBAC)
+                        .requestMatchers("/api/v1/permissions/**").hasAnyAuthority("role:manage", UserRole.ADMIN.value())
+                        .requestMatchers("/api/v1/roles/**").hasAnyAuthority("role:manage", UserRole.ADMIN.value())
 
-                        // Admin and manager workspaces.
-                        .requestMatchers("/api/v1/admin/dashboard/**").hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER")
-                        .requestMatchers("/api/v1/admin/**").hasAuthority("ROLE_ADMIN")
+                        // User administration is restricted to admins or holders of user:read/write
+                        .requestMatchers(HttpMethod.POST, "/api/v1/admin/face/**").hasAnyAuthority("system:config", UserRole.ADMIN.value())
+                        .requestMatchers(HttpMethod.POST, "/api/v1/admin/users/**").hasAnyAuthority("user:create", UserRole.ADMIN.value())
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/admin/users/**").hasAnyAuthority("user:update", UserRole.ADMIN.value())
+                        .requestMatchers(HttpMethod.DELETE, "/api/v1/admin/users/**").hasAnyAuthority("user:delete", UserRole.ADMIN.value())
+                        .requestMatchers(HttpMethod.GET, "/api/v1/admin/users/**").hasAnyAuthority("user:read", UserRole.ADMIN.value(), UserRole.EXECUTIVE.value())
+                        .requestMatchers(HttpMethod.GET, "/api/v1/admin/audit-logs").hasAnyAuthority("audit:read", UserRole.ADMIN.value(), UserRole.EXECUTIVE.value())
+
+                        // Admin, executive and manager workspaces.
+                        .requestMatchers("/api/v1/admin/dashboard/**").hasAnyAuthority(UserRole.ADMIN.value(), UserRole.EXECUTIVE.value(), UserRole.MANAGER.value(), "ROLE_LINE_MANAGER")
+                        .requestMatchers("/api/v1/admin/**").hasAuthority(UserRole.ADMIN.value())
                         .requestMatchers(HttpMethod.GET, "/api/v1/reports/download")
-                        .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER")
+                        .hasAnyAuthority(UserRole.ADMIN.value(), UserRole.EXECUTIVE.value(), UserRole.MANAGER.value(), "ROLE_LINE_MANAGER", "attendance:read_all", "attendance:read_dept")
 
-                        // Shift configuration is admin-only; reading shifts only needs a valid login.
-                        .requestMatchers(HttpMethod.POST, "/api/v1/shifts/**").hasAuthority("ROLE_ADMIN")
-                        .requestMatchers(HttpMethod.PUT, "/api/v1/shifts/**").hasAuthority("ROLE_ADMIN")
-                        .requestMatchers(HttpMethod.DELETE, "/api/v1/shifts/**").hasAuthority("ROLE_ADMIN")
+                        // Payroll reporting endpoints
+                        .requestMatchers(HttpMethod.GET, "/api/v1/reports/payroll/export")
+                        .hasAnyAuthority("payroll:export", "payroll:approve", UserRole.ADMIN.value(), UserRole.EXECUTIVE.value(), UserRole.MANAGER.value())
+                        .requestMatchers(HttpMethod.GET, "/api/v1/reports/payroll/**")
+                        .hasAnyAuthority("payroll:read_all", "payroll:calculate", "payroll:approve", UserRole.ADMIN.value(), UserRole.EXECUTIVE.value(), UserRole.MANAGER.value(), "ROLE_PAYROLL_OFFICER")
 
-                        // Approval queues belong to admins and managers.
+                        // Shift & Branch configuration
+                        .requestMatchers(HttpMethod.POST, "/api/v1/shifts/**").hasAnyAuthority("shift:write", UserRole.ADMIN.value())
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/shifts/**").hasAnyAuthority("shift:write", UserRole.ADMIN.value())
+                        .requestMatchers(HttpMethod.DELETE, "/api/v1/shifts/**").hasAnyAuthority("shift:write", UserRole.ADMIN.value())
+                        .requestMatchers(HttpMethod.POST, "/api/v1/branches/**").hasAnyAuthority("org:write", UserRole.ADMIN.value())
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/branches/**").hasAnyAuthority("org:write", UserRole.ADMIN.value())
+                        .requestMatchers(HttpMethod.DELETE, "/api/v1/branches/**").hasAnyAuthority("org:write", UserRole.ADMIN.value())
+
+                        // Approval queues
                         .requestMatchers(HttpMethod.GET, "/api/v1/leaves/all")
-                        .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER")
+                        .hasAnyAuthority("leave:read_all", "leave:approve", UserRole.ADMIN.value(), UserRole.EXECUTIVE.value(), UserRole.MANAGER.value(), "ROLE_LINE_MANAGER")
                         .requestMatchers(HttpMethod.PUT, "/api/v1/leaves/*/status")
-                        .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER")
+                        .hasAnyAuthority("leave:approve", UserRole.ADMIN.value(), UserRole.EXECUTIVE.value(), UserRole.MANAGER.value(), "ROLE_LINE_MANAGER")
                         .requestMatchers(HttpMethod.GET, "/api/v1/corrections/pending")
-                        .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER")
+                        .hasAnyAuthority("correction:approve", UserRole.ADMIN.value(), UserRole.EXECUTIVE.value(), UserRole.MANAGER.value(), "ROLE_LINE_MANAGER")
                         .requestMatchers(HttpMethod.POST, "/api/v1/corrections/*/approve")
-                        .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER")
+                        .hasAnyAuthority("correction:approve", UserRole.ADMIN.value(), UserRole.EXECUTIVE.value(), UserRole.MANAGER.value(), "ROLE_LINE_MANAGER")
                         .requestMatchers(HttpMethod.POST, "/api/v1/attendance/manual-checkout/**")
-                        .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER")
+                        .hasAnyAuthority("attendance:manual_checkout", UserRole.ADMIN.value(), UserRole.EXECUTIVE.value(), UserRole.MANAGER.value(), "ROLE_LINE_MANAGER")
                         .requestMatchers(HttpMethod.GET, "/api/v1/attendance/pending-remote")
-                        .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER")
+                        .hasAnyAuthority("attendance:approve_remote", UserRole.ADMIN.value(), UserRole.EXECUTIVE.value(), UserRole.MANAGER.value(), "ROLE_LINE_MANAGER")
                         .requestMatchers(HttpMethod.POST, "/api/v1/attendance/approve-remote/**")
-                        .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER")
+                        .hasAnyAuthority("attendance:approve_remote", UserRole.ADMIN.value(), UserRole.EXECUTIVE.value(), UserRole.MANAGER.value(), "ROLE_LINE_MANAGER")
 
                         .requestMatchers("/api/v1/**").authenticated()
                         .anyRequest().permitAll())
@@ -110,4 +128,3 @@ public class SecurityConfig {
         return http.build();
     }
 }
-

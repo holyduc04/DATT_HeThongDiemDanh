@@ -11,4 +11,9 @@ public class HomeController {
     public RedirectView home() {
         return new RedirectView("/login.html");
     }
+
+    @GetMapping({"/reset-password", "/reset_password"})
+    public String resetPassword() {
+        return "forward:/reset_password.html";
+    }
 }

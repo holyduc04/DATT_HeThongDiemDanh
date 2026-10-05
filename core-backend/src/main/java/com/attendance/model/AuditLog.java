@@ -1,16 +1,27 @@
 package com.attendance.model;
 
 import jakarta.persistence.*;
-import lombok.Data;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 import java.sql.Timestamp;
 
-@Data
 @Entity
 @Table(name = "audit_logs")
+@Getter
+@Setter
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
 public class AuditLog {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @Column(name = "tenant_id", nullable = false)
+    private Long tenantId;
 
     private String action; // Ví dụ: "APPROVE_TIME_CORRECTION"
     private String entityName; // Tên bảng bị tác động (Ví dụ: "Attendance")
@@ -24,5 +35,6 @@ public class AuditLog {
     @Column(columnDefinition = "TEXT")
     private String newValues; // Lưu chuỗi JSON hoặc text giá trị sau khi sửa
 
+    @Builder.Default
     private Timestamp timestamp = new Timestamp(System.currentTimeMillis());
 }

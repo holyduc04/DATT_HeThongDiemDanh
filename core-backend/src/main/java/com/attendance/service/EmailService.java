@@ -1,6 +1,8 @@
 package com.attendance.service;
 
-import org.springframework.beans.factory.annotation.Autowired;
+import com.attendance.model.ApprovalStatus;
+
+import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
@@ -12,10 +14,10 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 
 @Service
+@RequiredArgsConstructor
 public class EmailService {
 
-    @Autowired
-    private JavaMailSender mailSender;
+    private final JavaMailSender mailSender;
 
     @Value("${attendance.app.base-url:}")
     private String appBaseUrl;
@@ -55,8 +57,9 @@ public class EmailService {
 
             helper.setTo(toEmail);
 
-            String statusText = "APPROVED".equals(status) ? "ĐÃ ĐƯỢC DUYỆT" : "BỊ TỪ CHỐI";
-            String color = "APPROVED".equals(status) ? "#16a34a" : "#dc2626"; // Xanh lá hoặc Đỏ
+            boolean approved = ApprovalStatus.fromValue(status) == ApprovalStatus.APPROVED;
+            String statusText = approved ? "ĐÃ ĐƯỢC DUYỆT" : "BỊ TỪ CHỐI";
+            String color = approved ? "#16a34a" : "#dc2626"; // Xanh lá hoặc Đỏ
 
             helper.setSubject("🔔 Kết quả xét duyệt đơn làm từ xa");
 
@@ -65,7 +68,7 @@ public class EmailService {
                     + "<p>Đơn yêu cầu Check-in làm việc từ xa của bạn có kết quả: <b style='color:" + color + ";'>"
                     + statusText + "</b>.</p>";
 
-            if ("APPROVED".equals(status)) {
+            if (approved) {
                 htmlMsg += "<p>Hệ thống đã tự động ghi nhận trạng thái LÀM TỪ XA cho ngày hôm nay của bạn.</p>";
             } else {
                 htmlMsg += "<p>Yêu cầu đã bị từ chối. Vui lòng có mặt tại công ty để thực hiện Check-in qua Camera như quy định.</p>";
@@ -213,10 +216,10 @@ public class EmailService {
                 ? configuredBaseUrl
                 : requestBaseUrl;
         if (baseUrl == null || baseUrl.isBlank()) {
-            baseUrl = "http://localhost:8080";
+            baseUrl = "http://localhost:5173";
         }
         baseUrl = baseUrl.replaceAll("/+$", "");
-        return baseUrl + "/reset_password.html?token="
+        return baseUrl + "/reset-password?token="
                 + URLEncoder.encode(resetToken, StandardCharsets.UTF_8);
     }
 

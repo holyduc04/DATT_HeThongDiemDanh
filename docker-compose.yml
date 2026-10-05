@@ -2,8 +2,6 @@ services:
   db:
     image: mysql:8.0
     container_name: attendance-db
-    profiles:
-      - docker-db
     restart: unless-stopped
     environment:
       MYSQL_DATABASE: ${MYSQL_DATABASE:-attendance_sys}
@@ -23,15 +21,20 @@ services:
     build:
       context: ./ai-face-service
     container_name: attendance-ai-face-service
+    command: ["gunicorn", "-w", "4", "-k", "gthread", "--threads", "2", "-b", "0.0.0.0:5000", "app:app", "--timeout", "60"]
     restart: unless-stopped
     environment:
       FLASK_ENV: ${FLASK_ENV:-production}
       AI_SERVICE_PORT: 5000
       AI_SERVICE_API_KEY: ${AI_SERVICE_API_KEY:-attendance-local-dev-key}
       AI_SERVICE_ALLOW_DEFAULT_KEY: ${AI_SERVICE_ALLOW_DEFAULT_KEY:-true}
+      AI_SERVICE_LOG_LEVEL: ${AI_SERVICE_LOG_LEVEL:-INFO}
+      AI_TEST_MODE: ${AI_TEST_MODE:-false}
       AI_SERVICE_MAX_IMAGE_BYTES: ${AI_SERVICE_MAX_IMAGE_BYTES:-4194304}
       AI_FACE_TOLERANCE: ${AI_FACE_TOLERANCE:-0.45}
-      AI_SERVICE_LOG_LEVEL: ${AI_SERVICE_LOG_LEVEL:-INFO}
+      LIVENESS_THRESHOLD: ${LIVENESS_THRESHOLD:-0.5}
+      RF_LIVENESS_THRESHOLD: ${RF_LIVENESS_THRESHOLD:-0.65}
+      AI_OCCLUSION_THRESHOLD: ${AI_OCCLUSION_THRESHOLD:-0.75}
     ports:
       - "${AI_SERVICE_PORT:-5000}:5000"
     healthcheck:
@@ -50,20 +53,28 @@ services:
     container_name: attendance-core-backend
     restart: unless-stopped
     depends_on:
+      db:
+        condition: service_healthy
       ai-face-service:
+        condition: service_healthy
+      minio:
         condition: service_healthy
     environment:
       SERVER_PORT: 8080
       TZ: Asia/Ho_Chi_Minh
       APP_BASE_URL: ${APP_BASE_URL:-http://localhost:8080}
-      ATTENDANCE_APP_BASE_URL: https://tricky-unsorted-diaphragm.ngrok-free.dev
-      APP_CORS_ALLOWED_ORIGINS: https://tricky-unsorted-diaphragm.ngrok-free.dev,http://localhost:8080
+      ATTENDANCE_APP_BASE_URL: ${ATTENDANCE_APP_BASE_URL:-https://subadjacent-shirlene-caenogenetically.ngrok-free.dev}
+      APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS:-https://subadjacent-shirlene-caenogenetically.ngrok-free.dev,http://localhost:5173,http://localhost:3000,http://localhost:8080,http://localhost}
       JWT_SECRET: ${JWT_SECRET:-attendance-dev-only-secret-must-be-changed-32chars}
       JWT_EXPIRATION_MS: ${JWT_EXPIRATION_MS:-86400000}
+      ATTENDANCE_GEOFENCE_LAT: ${GEOFENCE_LAT:-21.01839650660064}
+      ATTENDANCE_GEOFENCE_LNG: ${GEOFENCE_LNG:-105.80957065556404}
+      ATTENDANCE_GEOFENCE_RADIUS_METERS: ${GEOFENCE_RADIUS_METERS:-100.0}
+      ATTENDANCE_GEOFENCE_REQUIRED: ${GEOFENCE_REQUIRED:-true}
       SEED_ADMIN_ENABLED: ${SEED_ADMIN_ENABLED:-true}
       SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-admin@congty.com}
-      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-admin123456}
-      SPRING_DATASOURCE_URL: ${SPRING_DATASOURCE_URL:-jdbc:mysql://host.docker.internal:3306/attendance_sys?useUnicode=true&characterEncoding=UTF-8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Ho_Chi_Minh}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-dung1409}
+      SPRING_DATASOURCE_URL: ${SPRING_DATASOURCE_URL:-jdbc:mysql://db:3306/attendance_sys?useUnicode=true&characterEncoding=UTF-8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Ho_Chi_Minh}
       SPRING_DATASOURCE_USERNAME: ${SPRING_DATASOURCE_USERNAME:-root}
       SPRING_DATASOURCE_PASSWORD: ${SPRING_DATASOURCE_PASSWORD:-123456}
       HIBERNATE_DDL_AUTO: ${HIBERNATE_DDL_AUTO:-update}
@@ -78,12 +89,63 @@ services:
       AI_SERVICE_API_KEY: ${AI_SERVICE_API_KEY:-attendance-local-dev-key}
       AI_SERVICE_CONNECT_TIMEOUT_MS: ${AI_SERVICE_CONNECT_TIMEOUT_MS:-3000}
       AI_SERVICE_READ_TIMEOUT_MS: ${AI_SERVICE_READ_TIMEOUT_MS:-15000}
+      STORAGE_TYPE: ${STORAGE_TYPE:-minio}
       CLOUDINARY_URL: ${CLOUDINARY_URL:-cloudinary://798281989176337:Nlcqc8Qvxn1rHH_VS3_nntGKYa0@pu8257oc}
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-http://minio:9000}
+      MINIO_EXTERNAL_ENDPOINT: ${MINIO_EXTERNAL_ENDPOINT:-http://localhost:9000}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minioadmin}
+      MINIO_BUCKET_NAME: ${MINIO_BUCKET_NAME:-attendance}
     ports:
       - "${BACKEND_PORT:-8080}:8080"
 
+  minio:
+    image: minio/minio:latest
+    container_name: attendance-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+    ports:
+      - "${MINIO_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "mc ready local || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
+  frontend:
+    build:
+      context: ./frontend
+    container_name: attendance-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "${FRONTEND_PORT:-5173}:80"
+
+  ngrok:
+    image: ngrok/ngrok:latest
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTH_TOKEN}
+    container_name: attendance-ngrok
+    restart: unless-stopped
+    command:
+      - start
+      - attendance
+      - --config
+      - /etc/ngrok/ngrok.yml
+    volumes:
+      - ./ngrok-config.yml:/etc/ngrok/ngrok.yml:ro
+    depends_on:
+      frontend:
+        condition: service_started
 
 volumes:
   mysql-data:
+  minio-data:
 

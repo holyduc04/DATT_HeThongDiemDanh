@@ -1,12 +1,20 @@
 package com.attendance.dto;
 
 import com.attendance.model.ShiftChangeRequest;
-import lombok.Data;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 import java.sql.Date;
 import java.sql.Timestamp;
 
-@Data
+@Getter
+@Setter
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
 public class ShiftChangeRequestDTO {
     private Long id;
     private Long userId;
@@ -26,35 +34,34 @@ public class ShiftChangeRequestDTO {
     private Timestamp createdAt;
 
     public static ShiftChangeRequestDTO fromEntity(ShiftChangeRequest entity) {
-        ShiftChangeRequestDTO dto = new ShiftChangeRequestDTO();
-        dto.setId(entity.getId());
-        if (entity.getUser() != null) {
-            dto.setUserId(entity.getUser().getId());
-            dto.setUserName(entity.getUser().getFullName());
-            dto.setEmployeeCode(entity.getUser().getEmployeeCode());
-            dto.setDepartment(entity.getUser().getDepartment());
+        if (entity == null) {
+            return null;
         }
-        dto.setTargetDate(entity.getTargetDate());
-        if (entity.getCurrentShift() != null) {
-            dto.setCurrentShiftId(entity.getCurrentShift().getId());
-            dto.setCurrentShiftName(entity.getCurrentShift().getShiftName());
-        } else {
-            dto.setCurrentShiftName("Mặc định");
-        }
+
+        String shiftTime = null;
         if (entity.getRequestedShift() != null) {
-            dto.setRequestedShiftId(entity.getRequestedShift().getId());
-            dto.setRequestedShiftName(entity.getRequestedShift().getShiftName());
             String start = entity.getRequestedShift().getStartTime() != null ? entity.getRequestedShift().getStartTime().toString().substring(0, 5) : "";
             String end = entity.getRequestedShift().getEndTime() != null ? entity.getRequestedShift().getEndTime().toString().substring(0, 5) : "";
-            dto.setRequestedShiftTime(start + " - " + end);
+            shiftTime = start + " - " + end;
         }
-        dto.setReason(entity.getReason());
-        dto.setStatus(entity.getStatus());
-        if (entity.getApprover() != null) {
-            dto.setApproverName(entity.getApprover().getFullName());
-        }
-        dto.setRejectionReason(entity.getRejectionReason());
-        dto.setCreatedAt(entity.getCreatedAt());
-        return dto;
+
+        return ShiftChangeRequestDTO.builder()
+                .id(entity.getId())
+                .userId(entity.getUser() != null ? entity.getUser().getId() : null)
+                .userName(entity.getUser() != null ? entity.getUser().getFullName() : null)
+                .employeeCode(entity.getUser() != null ? entity.getUser().getEmployeeCode() : null)
+                .department(entity.getUser() != null ? entity.getUser().getDepartment() : null)
+                .targetDate(entity.getTargetDate())
+                .currentShiftId(entity.getCurrentShift() != null ? entity.getCurrentShift().getId() : null)
+                .currentShiftName(entity.getCurrentShift() != null ? entity.getCurrentShift().getShiftName() : "Mặc định")
+                .requestedShiftId(entity.getRequestedShift() != null ? entity.getRequestedShift().getId() : null)
+                .requestedShiftName(entity.getRequestedShift() != null ? entity.getRequestedShift().getShiftName() : null)
+                .requestedShiftTime(shiftTime)
+                .reason(entity.getReason())
+                .status(entity.getStatus())
+                .approverName(entity.getApprover() != null ? entity.getApprover().getFullName() : null)
+                .rejectionReason(entity.getRejectionReason())
+                .createdAt(entity.getCreatedAt())
+                .build();
     }
 }

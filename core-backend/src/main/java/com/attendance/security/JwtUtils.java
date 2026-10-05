@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
 import java.security.Key;
-import java.util.Date;
+import java.util.*;
 
 @Component
 public class JwtUtils {
@@ -34,16 +34,28 @@ public class JwtUtils {
     }
 
     public String generateToken(User user) {
-        return Jwts.builder()
+        return generateToken(user, null, null);
+    }
+
+    public String generateToken(User user, Collection<String> roles, Collection<String> permissions) {
+        var builder = Jwts.builder()
                 .setSubject(user.getEmail())
                 .claim("id", user.getId())
+                .claim("tenantId", user.getTenantId())
                 .claim("role", user.getRole())
                 .claim("status", user.getStatus())
                 .claim("mustChangePassword", user.getMustChangePassword())
                 .setIssuedAt(new Date())
-                .setExpiration(new Date(System.currentTimeMillis() + jwtExpirationMs))
-                .signWith(key, SignatureAlgorithm.HS256)
-                .compact();
+                .setExpiration(new Date(System.currentTimeMillis() + jwtExpirationMs));
+
+        if (roles != null && !roles.isEmpty()) {
+            builder.claim("roles", new ArrayList<>(roles));
+        }
+        if (permissions != null && !permissions.isEmpty()) {
+            builder.claim("permissions", new ArrayList<>(permissions));
+        }
+
+        return builder.signWith(key, SignatureAlgorithm.HS256).compact();
     }
 
     public Long getIdFromToken(String token) {
@@ -51,9 +63,35 @@ public class JwtUtils {
                 .parseClaimsJws(token).getBody().get("id", Long.class);
     }
 
+    public Long getTenantIdFromToken(String token) {
+        return Jwts.parserBuilder().setSigningKey(key).build()
+                .parseClaimsJws(token).getBody().get("tenantId", Long.class);
+    }
+
     public String getRoleFromToken(String token) {
         return Jwts.parserBuilder().setSigningKey(key).build()
                 .parseClaimsJws(token).getBody().get("role", String.class);
+    }
+
+    @SuppressWarnings("unchecked")
+    public List<String> getRolesFromToken(String token) {
+        Object rolesObj = Jwts.parserBuilder().setSigningKey(key).build()
+                .parseClaimsJws(token).getBody().get("roles");
+        if (rolesObj instanceof List) {
+            return (List<String>) rolesObj;
+        }
+        String role = getRoleFromToken(token);
+        return role != null ? List.of(role) : Collections.emptyList();
+    }
+
+    @SuppressWarnings("unchecked")
+    public List<String> getPermissionsFromToken(String token) {
+        Object permsObj = Jwts.parserBuilder().setSigningKey(key).build()
+                .parseClaimsJws(token).getBody().get("permissions");
+        if (permsObj instanceof List) {
+            return (List<String>) permsObj;
+        }
+        return Collections.emptyList();
     }
 
     public String getStatusFromToken(String token) {

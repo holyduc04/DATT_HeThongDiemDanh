@@ -1,20 +1,31 @@
 package com.attendance.model;
 
 import jakarta.persistence.*;
-import lombok.Data;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 import java.sql.Date;
 
 @Entity
 @Table(name = "user_shift_schedules", uniqueConstraints = {
-        @UniqueConstraint(columnNames = {"user_id", "schedule_date"})
+        @UniqueConstraint(name = "uk_schedule_user_date_shift", columnNames = {"user_id", "schedule_date", "shift_id"})
 })
-@Data
+@Getter
+@Setter
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
 public class UserShiftSchedule {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @Column(name = "tenant_id", nullable = false)
+    private Long tenantId;
 
     @ManyToOne
     @JoinColumn(name = "user_id", nullable = false)
@@ -24,9 +35,17 @@ public class UserShiftSchedule {
     @JoinColumn(name = "shift_id", nullable = false)
     private Shift shift;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "branch_id")
+    private Branch branch;
+
     @Column(name = "schedule_date", nullable = false)
     private Date scheduleDate;
 
     @Column(name = "note")
     private String note;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "assigned_by")
+    private User assignedBy;
 }

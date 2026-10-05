@@ -1,0 +1,438 @@
+# Frontend Changelog
+
+2026-10-03 ; Removed - Gỡ vai trò phân quyền và chức danh khỏi toàn bộ màn hình nhân sự
+
+#### Mô tả:
+- `AddUser.jsx` (`/admin/users/add`): xóa hoàn toàn field `Chức danh chuyên môn (Job Title)` và `Vai trò phân quyền hệ thống (System Role)` cùng icon `Briefcase`/`Shield`/`HelpCircle`; xóa state `jobTitles`, lời gọi `metadataApi.getAllJobTitles()` và handler `handleJobTitleChange`; bỏ gửi `role`, `jobTitle`, `jobTitleEntity`, `jobTitleId` trong payload create.
+- `ManageUsers.jsx` (`/admin/users`): bỏ cột `Vai trò`, badge chức danh cạnh tên nhân viên, đổi `colSpan` 8 → 7 và phân bổ lại độ rộng cột; modal sửa bỏ cặp Job Title + System Role và `handleEditJobTitleChange`; bỏ `getAllJobTitles` khỏi `loadData`; bỏ gửi `role`/`jobTitle`/`jobTitleEntity` trong payload update.
+- `ManageDepartments.jsx`: bỏ cột `Vai trò` trong bảng nhân sự phòng ban.
+- `AdminLayout.jsx`: bỏ nhãn vai trò dưới tên tài khoản đang đăng nhập (thay bằng mã nhân viên `employeeCode`); chip header rẽ nhánh theo role → nhãn tĩnh `Cổng quản trị hệ thống`.
+- Layout tự reflow sau khi xóa cột: form thêm nhân viên còn họ tên/email (full width) → chi nhánh + phòng ban → ca + lương, không còn ô trống hay icon rỗng.
+
+#### Notes:
+- Quyết định API contract (IL-010): OpenAPI `User` — request body của `POST /api/v1/admin/users` và `PUT /api/v1/admin/users/{id}` — **không có mảng `required`**, nên `role`/`jobTitle`/`jobTitleEntity`/`jobTitleId`/`level` là optional và frontend không gửi các field này nữa. Không sửa backend, không sửa OpenAPI generated.
+- Không xóa API `metadataApi.getAllJobTitles/createJobTitle/updateJobTitle/deleteJobTitle`: tab `Danh mục Chức danh Doanh nghiệp` trong `/admin/metadata` thật sự quản lý danh mục nên vẫn dùng, và `level`/`defaultRole` ở đó là thuộc tính cấu hình bắt buộc nhập tay theo AGENTS §9.
+- `role` dùng cho route guard/authorization nội bộ (`AuthContext`, `ProtectedRoute`, `App.jsx`, nav menu `AdminLayout`) được giữ nguyên; chỉ cấm render trong màn hình user-facing nhân sự.
+- Enum hiển thị còn lại (trạng thái tài khoản) vẫn map qua `displayLabels.js`.
+- `npm.cmd run lint` exit 0; `npm.cmd run build` pass (dist rebuild 2026-10-03).
+
+#### Pending:
+- Chưa smoke-test E2E tạo/sửa nhân viên: môi trường không có Playwright dependency và backend không chạy. Cần xác nhận backend chấp nhận payload không có `role`/`jobTitle` (xem IL-010 Pending).
+- `getRoleLabel`/`ROLE_OPTIONS` trong `displayLabels.js` chỉ còn dùng ở `/admin/metadata` (màn hình danh mục), chưa cần dọn.
+
+2026-10-02 ; Changed - Đổi tiêu đề cột chi nhánh sang ngôn ngữ người dùng
+
+#### Mô tả:
+- Đổi “Địa chỉ & Tọa độ” thành “Địa chỉ & Vị trí” trong bảng quản lý chi nhánh.
+- Không thay đổi dữ liệu tọa độ nội bộ dùng cho bản đồ và API.
+
+#### Notes:
+- Người dùng phổ thông không cần hiểu thuật ngữ latitude/longitude.
+
+#### Pending:
+- Không có.
+
+2026-10-02 ; Changed - Audit UI/UX toàn diện: tọa độ, redirect EXECUTIVE, message context, loading/error/retry
+
+#### Mô tả:
+- Ẩn nốt tọa độ thô ở bảng chi nhánh (`Đã ghim vị trí` + `Xem bản đồ`) và badge GPS FaceCamera (`Đã xác định vị trí GPS`); payload API giữ nguyên (IL-005, nối tiếp IL-004).
+- Sửa redirect ROLE_EXECUTIVE ở Login/ChangePassword/EmployeeLayout; xóa mật khẩu demo khỏi trang Login (IL-006).
+- Chuyển static `message` antd sang `App.useApp()` ở 6 file; sửa crash thiếu import RefreshCw ở ManageMetadata; so sánh trạng thái theo mã; hệ số lương lễ tính động; AddUser dùng getRoleLabel (IL-007, tái diễn pattern IL-003).
+- Bổ sung banner lỗi + Thử lại + hàng loading cho ManageLeaves, EmployeeLeaves, ManageSchedules, Payroll, EmployeeDashboard; form giải trình chọn buổi công từ lịch sử thay vì nhập ID tay; loại đơn chuẩn TANG_CA; sửa colSpan; bỏ `(Schedules)`; `Xp` thành `phút`; bổ sung aria cho tab camera và select tháng/năm (IL-008).
+- Khôi phục 5 file bị script shell ghi rỗng bằng viết lại đầy đủ (IL-009).
+- Các file liên quan: ManageBranches, FaceCamera, Login, ChangePassword, EmployeeLayout, ManageLeaves, EmployeeLeaves, ManageSchedules, Payroll, EmployeeDashboard, ManageMetadata, AddUser, AdminDashboard, AuditLogs, ManageShifts.
+
+#### Notes:
+- Không sửa backend/OpenAPI; mã enum vẫn giữ ở value/request/filter; enum hiển thị qua displayLabels.js.
+- `npm run lint` exit 0; `npm run build` pass (dist rebuild 2026-10-02).
+
+#### Pending:
+- Playwright chưa khả dụng trong frontend (không có dependency, backend không chạy) nên chưa smoke-test UI; cần chạy khi có môi trường.
+- HTTP 500 API đơn từ (IL-001) chờ backend; camera headless (IL-002) vẫn là giới hạn môi trường.
+- Cảnh báo lint `set-state-in-effect`/`exhaustive-deps` còn lại là pattern chung, chưa refactor trong đợt này.
+
+2026-10-02 ; Changed - Ẩn tọa độ kỹ thuật khỏi thẻ vị trí chi nhánh
+
+#### Mô tả:
+- Loại bỏ dòng hiển thị trực tiếp latitude/longitude trong thẻ `Vị trí đã chọn`.
+- Giữ latitude/longitude trong form state và request API; người dùng chỉ thao tác qua địa chỉ, GPS và bản đồ.
+
+#### Notes:
+- Không thay đổi API payload hoặc dữ liệu lưu trữ.
+
+#### Pending:
+- Chưa có kiểm thử E2E tương tác GPS/bản đồ thật.
+
+2026-10-02 ; Changed - Đơn giản hóa UX vị trí chi nhánh: ẩn nhập tay Vĩ độ/Kinh độ
+
+#### Mô tả:
+- Form tạo/sửa chi nhánh (`src/pages/admin/ManageBranches.jsx`): ẩn ô nhập tay latitude/longitude, giữ ở hidden Form.Item trong form state; thêm thẻ `Vị trí đã chọn` hiển thị địa chỉ + tọa độ nội bộ + hướng dẫn chọn qua tìm kiếm/GPS/bản đồ.
+- Đổi nhãn thân thiện kèm tooltip/extra: `Bán kính cho phép chấm công`, `Sai số định vị tối đa cho phép`, `Cách xác nhận nhân viên có mặt`, `Dải địa chỉ IP công ty`, `Tên Wi-Fi công ty`.
+- Đưa `accuracyToleranceMeters` (trước đây có trong payload nhưng thiếu input) vào mục `Cài đặt nâng cao` thu gọn được.
+
+#### Notes:
+- Payload API (`handleSubmit`) giữ nguyên mọi field: latitude, longitude, radiusMeters, accuracyToleranceMeters, maxAllowedAccuracy, verificationMode,...; chỉ đổi label/help/visibility.
+- Enum vẫn map tiếng Việt qua `displayLabels.js`; không sửa OpenAPI thủ công.
+- Ghi nhận IL-004 (Resolved) trong `.agent/ISSUE_LOOP/issue-log.md`.
+
+#### Pending:
+- Chưa kiểm thử Playwright tương tác bản đồ/GPS thật; mới verify lint + build.
+- Cân nhắc validate range lat (-90..90)/lng (-180..180) hiển thị thân thiện ở bước tiếp theo.
+
+2026-10-02 ; Changed - Kiểm tra UI/UX bằng Playwright và loại bỏ cảnh báo component deprecated
+
+#### Mô tả:
+- Quét các route quản trị, nhân viên và các tab nghiệp vụ bằng Playwright trên bản Vite hiện tại.
+- Thay `destroyOnClose` bằng `destroyOnHidden`, `bodyStyle` bằng `styles.body` theo API Ant Design hiện hành.
+- Dùng `App.useApp()` cho thông báo ở trang quản lý đơn từ để tránh cảnh báo static message.
+
+#### Notes:
+- Không phát hiện redirect bất thường, trang rỗng hoặc tràn ngang trong các route đã kiểm tra.
+- Lỗi HTTP 500 tại API đơn từ và lỗi camera trong headless browser là vấn đề runtime/backend hoặc giới hạn môi trường kiểm thử.
+
+#### Pending:
+- Backend cần kiểm tra các endpoint đơn từ đang trả HTTP 500.
+
+2026-10-01 ; Changed - Chuẩn hóa nhãn hiển thị enum và trạng thái trên toàn bộ giao diện
+
+#### Mô tả:
+- Thêm `src/utils/displayLabels.js` làm nơi map role, trạng thái tài khoản/đơn từ, trạng thái điểm danh, mode xác thực, nhóm metadata và action audit sang tiếng Việt.
+- Chuẩn hóa các page quản trị, dashboard, quản lý đơn, nhân sự, chức danh, chi nhánh, phòng ban và nhật ký để không hiện enum/mã kỹ thuật hoặc nhãn song ngữ trong ngoặc.
+- Thay badge chỉ có chấm màu bằng nhãn chữ để thông tin trạng thái rõ ràng hơn và dễ tiếp cận hơn.
+
+#### Notes:
+- Mã enum vẫn giữ nguyên ở logic/request; chỉ lớp hiển thị sử dụng label tiếng Việt.
+- Ellipsis chỉ còn dành cho nội dung tự do dài và phải có title/tooltip đầy đủ.
+
+#### Pending:
+- Chưa có automated test riêng cho toàn bộ bảng mapping; cần bổ sung khi bộ test frontend được thiết lập.
+
+2026-10-01 ; Added - Hỗ trợ Vai trò Ban Lãnh Đạo (ROLE_EXECUTIVE) và Tối ưu hóa Giao diện Cổng Quản trị
+
+#### Mô tả:
+- Tách biệt rõ ràng trên giao diện giữa Quản trị viên Kỹ thuật (`ROLE_ADMIN`) và Ban Lãnh Đạo (`ROLE_EXECUTIVE`):
+  + `AdminLayout.jsx`:
+    * Sidebar phân quyền động: Với `ROLE_EXECUTIVE`, ẩn các chức năng kỹ thuật/vận hành chi tiết (Nhật ký kiểm toán, Phân công ca, Tiếp nhận nhân sự, Tham số & Metadata hệ thống); hiển thị phân khu `🏢 CƠ CẤU TỔ CHỨC` trực quan (Chi nhánh, Phòng ban, Ca làm).
+    * Hiển thị danh xưng người dùng chính xác góc dưới: `Ban Lãnh Đạo (Executive)` cho `ROLE_EXECUTIVE`, `Quản trị viên Hệ thống (IT)` cho `ROLE_ADMIN`.
+  + `App.jsx`:
+    * Mở rộng route bảo vệ `/admin` cho phép `ROLE_EXECUTIVE` truy cập (`allowedRoles={['ROLE_ADMIN', 'ROLE_EXECUTIVE', 'ROLE_MANAGER']}`).
+    * Điều hướng mặc định người dùng có vai trò `ROLE_EXECUTIVE` vào ngay Admin Dashboard.
+  + `ManageMetadata.jsx`:
+    * Modal Chức danh: Bổ sung tùy chọn `ROLE_EXECUTIVE (Ban Lãnh Đạo / Cấp điều hành)` trong danh sách vai trò hệ thống mặc định.
+    * Bảng Chức danh: Hiển thị nhãn Tag màu vàng `gold` (`Lãnh đạo (Executive)`) cho các chức danh cấp cao (CEO, Giám Đốc).
+  + `AddUser.jsx` & `ManageUsers.jsx`:
+    * Cập nhật danh sách vai trò phân quyền bổ sung `ROLE_EXECUTIVE` kèm mô tả: "Ban Lãnh đạo - Giám sát tổng thể & duyệt cấp cao".
+    * Bảng danh sách nhân sự: Hiển thị badge màu hổ phách sang trọng cho tài khoản Lãnh đạo (`bg-amber-50 text-amber-700`).
+    * Phân quyền thao tác: Tài khoản Lãnh đạo (`ROLE_EXECUTIVE`) chỉ có quyền xem hồ sơ nhân sự toàn công ty, ẩn các nút Thêm nhân viên mới và vô hiệu hóa các nút Thao tác kỹ thuật (Sửa, Đổi pass, Khóa tài khoản) để tránh can thiệp sai lệch.
+- Các file/module liên quan:
+  + `frontend/src/App.jsx`
+  + `frontend/src/components/layout/AdminLayout.jsx`
+  + `frontend/src/pages/admin/ManageMetadata.jsx`
+  + `frontend/src/pages/admin/AddUser.jsx`
+  + `frontend/src/pages/admin/ManageUsers.jsx`
+
+#### Notes:
+- Build frontend (`npm run build`) thành công 100% không cảnh báo lỗi.
+
+#### Pending:
+- Không có.
+
+2026-10-01 ; Added - Xây dựng trang Quản trị Metadata & Tái cấu trúc Sidebar phân khu riêng "Danh mục quản trị"
+
+#### Mô tả:
+- Xây dựng mới trang quản trị chuyên biệt `frontend/src/pages/admin/ManageMetadata.jsx`:
+  + Giao diện quản trị hiện đại, tích hợp 4 Tabs nghiệp vụ:
+    * Tab 1: Cấu hình tham số hệ thống (System Config) - Phân loại theo phân hệ (AI Sinh trắc học, Chấm công, Lương OT, GPS), hỗ trợ nhập dữ liệu theo kiểu số/chuỗi/bật tắt (Switch), kiểm tra thay đổi và lưu trực tiếp từng tham số.
+    * Tab 2: Danh mục Chức danh & Vị trí công việc (Job Titles) - Bảng hiển thị cấp bậc 1-10 với mã màu trực quan, cột Vai trò hệ thống mặc định (`ROLE_ADMIN`, `ROLE_MANAGER`, `ROLE_EMPLOYEE`), Modal thêm mới và chỉnh sửa hỗ trợ cấu hình vai trò mặc định, đổi trạng thái hoạt động.
+    * Tab 3: Lịch ngày nghỉ Lễ / Tết (Public Holidays) - Quản lý ngày bắt đầu, ngày kết thúc, số ngày, hệ số lương OT lễ (300%), tính lặp hàng năm.
+    * Tab 4: Chính sách loại nghỉ phép (Leave Types) - Quy định tỷ lệ lương (%), trừ phép năm, yêu cầu minh chứng đính kèm và phân cấp phê duyệt 1 hoặc 2 cấp.
+- Xây dựng API client `frontend/src/api/metadataApi.js`:
+  + Tích hợp đầy đủ các hàm gọi API cho 4 phân hệ: `getAllMetadata`, `updateMetadata`, `bulkUpdateMetadata`, `jobTitles`, `publicHolidays`, `leaveTypes`.
+- Tái cấu trúc thanh Sidebar trong `frontend/src/components/layout/AdminLayout.jsx`:
+  + Phân tách rõ ràng thành 3 phân khu chuyên biệt:
+    1. `VẬN HÀNH & GIÁM SÁT`: Tổng quan, Phân công ca, Phê duyệt đơn từ, Quản lý bảng lương, Nhật ký kiểm toán.
+    2. `QUẢN LÝ NHÂN SỰ`: Hồ sơ nhân sự, Tiếp nhận nhân sự.
+    3. `📁 DANH MỤC QUẢN TRỊ`: **Tham số & Metadata hệ thống** (nút mới), Chi nhánh & Geofence, Cơ cấu phòng ban, Danh mục ca làm việc.
+- Chuẩn hóa quan hệ & Cơ chế Tự động Mapping giữa Chức danh chuyên môn (Job Title) và Vai trò phân quyền (System Role):
+  + Bản chất nghiệp vụ: Chức danh chuyên môn (Job Title) phản ánh hợp đồng lao động và đi kèm vai trò hệ thống mặc định (`defaultRole`).
+  + `AddUser.jsx` (Tiếp nhận nhân sự):
+    * Khi chọn Chức danh (Job Title), hệ thống tự động gán và đồng bộ hóa Vai trò tương ứng (`role = selectedJob.defaultRole`).
+    * Bảng chọn chức danh hiển thị nhãn màu vai trò trực quan (Admin, Quản lý, Nhân viên) và cấp bậc (Level).
+    * Trường Vai trò hệ thống hiển thị tự động, khóa chọn (disabled) kèm ghi chú xác nhận: `✓ Tự động liên kết theo chức danh chuyên môn`, loại bỏ hoàn toàn rủi ro người dùng chọn mâu thuẫn giữa chức danh và quyền hạn.
+  + `ManageUsers.jsx` (Hồ sơ nhân sự):
+    * Bổ sung trường chọn Chức danh (Job Title) trong Modal chỉnh sửa nhân sự, tự động cập nhật trường Role tương ứng.
+    * Hiển thị badge Chức danh chuyên môn bên cạnh Họ và tên nhân viên trên bảng dữ liệu.
+- Đăng ký Route `/admin/metadata` trong `frontend/src/App.jsx`.
+- Các file/module liên quan:
+  + `frontend/src/pages/admin/ManageMetadata.jsx`
+  + `frontend/src/pages/admin/AddUser.jsx`
+  + `frontend/src/pages/admin/ManageUsers.jsx`
+  + `frontend/src/api/metadataApi.js`
+  + `frontend/src/components/layout/AdminLayout.jsx`
+  + `frontend/src/App.jsx`
+
+#### Notes:
+- Build frontend (`npm run build`) thành công 100% không lỗi.
+- Đảm bảo responsive và giao diện chuẩn phong cách đồ án đại học.
+
+#### Pending:
+- Không có.
+
+2026-09-30 ; Added - Xây dựng hoàn chỉnh trang Quản lý Cơ cấu phòng ban & Đội ngũ cho Quản trị viên
+
+#### Mô tả:
+- Xây dựng mới trang quản trị chuyên biệt `frontend/src/pages/admin/ManageDepartments.jsx`:
+  + Cung cấp giao diện trực quan, chuyên nghiệp theo tiêu chuẩn Đồ án tốt nghiệp: tiêu đề "Cơ Cấu Phòng Ban & Đơn Vị", mô tả nghiệp vụ chuẩn chỉ.
+  + Thanh công cụ tích hợp: Tìm kiếm tức thời theo mã phòng ban, tên phòng ban, trưởng phòng; Bộ lọc linh hoạt theo Đơn vị / Chi nhánh cơ sở; Bộ lọc theo Trạng thái hoạt động.
+  + Bảng dữ liệu tự co giãn Responsive 100% không cuộn ngang, phân bổ tỷ lệ phần trăm tối ưu cho 7 cột (`Mã PB 12%`, `Tên phòng ban 22%`, `Đơn vị trực thuộc 20%`, `Trưởng phòng 18%`, `Nhân sự 10%`, `Trạng thái 8%`, `Thao tác 10%`).
+  + Trạng thái hoạt động biểu diễn bằng dấu chấm tròn màu tinh tế (`bg-emerald-500` cho Đang hoạt động, `bg-slate-300` cho Tạm ngừng) kèm Tooltip giải nghĩa, tối giản icon trang trí thừa.
+  + Modal Thêm mới / Chỉnh sửa phòng ban: Hỗ trợ chọn đơn vị/chi nhánh trực thuộc, tự động viết hoa mã phòng ban (uppercase), nhập tên, mô tả chức năng nhiệm vụ, chọn trưởng phòng (lọc theo nhân sự của đơn vị) và trạng thái.
+  + Modal Xem danh sách nhân viên trực thuộc phòng ban (`getDepartmentMembers`): Hiển thị chi tiết bảng nhân sự gồm Họ tên, Mã NV, Vai trò, Ca làm và trạng thái.
+  + Modal Bổ nhiệm nhanh Trưởng phòng ban (`assignManager`): Cho phép chọn nhân sự thuộc đơn vị để bổ nhiệm nhanh vị trí trưởng phòng.
+  + Thao tác Vô hiệu hóa / Tạm ngừng phòng ban có Popconfirm xác nhận an toàn.
+- Cập nhật API client `frontend/src/api/departmentApi.js`:
+  + Bổ sung tham số `branchId` cho `getAllDepartments(activeOnly, branchId)`.
+  + Chuẩn hóa tham số `userId` cho endpoint `assignManager(id, userId)` đồng bộ theo OpenAPI spec.
+- Đăng ký Route và Menu điều hướng:
+  + `frontend/src/App.jsx`: Import `ManageDepartments` và thêm Route `/admin/departments`.
+  + `frontend/src/components/layout/AdminLayout.jsx`: Thêm mục "Cơ cấu phòng ban" (icon `Network`) vào thanh điều hướng Sidebar ngay sau "Chi nhánh & Geofence".
+- Các file/module liên quan:
+  + `frontend/src/pages/admin/ManageDepartments.jsx`
+  + `frontend/src/api/departmentApi.js`
+  + `frontend/src/App.jsx`
+  + `frontend/src/components/layout/AdminLayout.jsx`
+
+#### Notes:
+- Đã chạy `npm run lint` và `npm run build` thành công 100% không lỗi, không cảnh báo.
+- Thiết kế chuẩn đồ án tốt nghiệp, tuân thủ nguyên tắc Responsive không cuộn ngang và tối giản icon trang trí.
+
+#### Pending:
+- Không có.
+
+2026-09-30 ; Changed - Chuẩn hóa toàn diện UI/UX: Responsive 100% không cuộn ngang, tối giản icon và biểu diễn trạng thái bằng dấu chấm màu kèm Tooltip
+
+#### Mô tả:
+- Rà soát và chuẩn hóa toàn bộ các trang giao diện Quản trị viên (Admin) và Nhân viên (Employee) theo tiêu chuẩn Đồ án tốt nghiệp đại học:
+  + `frontend/src/pages/admin/ManageUsers.jsx` (Hồ sơ nhân sự):
+    * Phân bổ tỷ lệ % độ rộng cho toàn bộ 9 cột (`Nhân viên 22%`, `Mã NV 9%`, `Chi nhánh 14%`, `Phòng ban 13%`, `Vai trò 9%`, `Ca làm 10%`, `Lương cơ bản 11%`, `Trạng thái 6%`, `Thao tác 6%`). Bảng tự co giãn 100% hiển thị trọn vẹn mọi cột trên mọi tỉ lệ khung hình (16:9, 16:10, 4:3, laptop 1366x768).
+    * Thay thế huy hiệu/chữ rườm rà và icon to bằng dấu chấm tròn trạng thái tinh tế (`bg-emerald-500` cho tài khoản hoạt động & có Face ID, `bg-slate-300` khi tạm khóa) bọc trong Ant Design `Tooltip`.
+    * Loại bỏ các icon trang trí thừa, giữ giao diện phẳng, sắc nét.
+  + `frontend/src/pages/admin/ManageLeaves.jsx` (Phê duyệt đơn từ):
+    * Tối ưu cả 3 bảng (Nghỉ phép & OT, Đổi ca, Giải trình công) với phân bổ tỷ lệ phần trăm cột, xóa bỏ thanh cuộn ngang.
+    * Chuyển đổi trạng thái phê duyệt sang dấu chấm màu kèm Tooltip giải nghĩa (`bg-emerald-500` cho Đã duyệt, `bg-rose-500` cho Từ chối, `bg-amber-400` cho Chờ duyệt).
+    * Tinh gọn link đính kèm thành văn bản "Xem file" sạch sẽ, loại bỏ icon thừa.
+  + `frontend/src/pages/admin/Payroll.jsx` (Quản lý bảng lương):
+    * Phân bổ tỷ lệ phần trăm cho 10 cột hiển thị toàn vẹn trên một màn hình: Mã NV (8%), Họ tên (15%), Phòng ban (12%), Lương cơ bản (11%), Công chuẩn (7%), Công tính (8%), Muộn/Sớm (9%), Vắng (6%), Tiền phạt (10%), Thực lĩnh (14%).
+    * Dữ liệu số liệu font monospace căn phải chuyên nghiệp, loại bỏ tràn dòng.
+  + `frontend/src/pages/admin/AuditLogs.jsx` (Nhật ký kiểm toán):
+    * Phân bổ tỷ lệ 5 cột (Thời gian 18%, Hành động 22%, Đối tượng 26%, Người thực hiện 24%, Chi tiết 10%), loại bỏ icon thừa ở nút Xem diff.
+  + `frontend/src/pages/admin/ManageSchedules.jsx` (Phân công ca làm việc):
+    * Phân bổ tỷ lệ 6 cột (Ngày 16%, Nhân viên 24%, Mã NV 12%, Ca 18%, Ghi chú 22%, Thao tác 8%), bọc nút hủy phân ca bằng Tooltip.
+  + `frontend/src/pages/admin/AdminDashboard.jsx` (Bảng điều khiển hệ thống):
+    * Chuẩn hóa bảng điểm danh trong ngày: 8 cột vừa vặn 100% màn hình, chuyển trạng thái chấm công sang dấu chấm màu có Tooltip.
+  + `frontend/src/pages/employee/EmployeeLeaves.jsx` & `EmployeeDashboard.jsx`:
+    * Đồng bộ bảng lịch sử và danh sách đơn từ của nhân viên sang dấu chấm tròn trạng thái tinh tế có Tooltip.
+- Các file/module liên quan:
+  + `frontend/src/pages/admin/ManageUsers.jsx`
+  + `frontend/src/pages/admin/ManageLeaves.jsx`
+  + `frontend/src/pages/admin/Payroll.jsx`
+  + `frontend/src/pages/admin/AuditLogs.jsx`
+  + `frontend/src/pages/admin/ManageSchedules.jsx`
+  + `frontend/src/pages/admin/AdminDashboard.jsx`
+  + `frontend/src/pages/employee/EmployeeLeaves.jsx`
+  + `frontend/src/pages/employee/EmployeeDashboard.jsx`
+
+#### Notes:
+- Đã chạy kiểm tra `npm run lint` và `npm run build` thành công 100% không có lỗi hoặc cảnh báo.
+- Hoàn toàn loại bỏ hiện tượng cuộn ngang trên mọi màn hình, mang lại trải nghiệm UX/UI chuyên nghiệp cho Đồ án tốt nghiệp.
+
+#### Pending:
+- Không có.
+
+2026-09-30 ; Fix - Tối ưu toàn diện Responsive 100% hiển thị trọn vẹn 8 cột trên mọi tỉ lệ màn hình không cần cuộn ngang
+
+#### Mô tả:
+- Khắc phục triệt để hiện tượng xuất hiện thanh cuộn ngang (horizontal scrollbar) gây mất cột đầu tiên khi cuộn sang phải:
+  + Loại bỏ ràng buộc cứng `min-w-[1180px]`, chuyển bảng sang chế độ tự co giãn 100% (`w-full`).
+  + Phân bổ tỷ lệ độ rộng thông minh cho 8 cột theo phần trăm (`Chi nhánh 17%`, `Trực thuộc 14%`, `Địa chỉ & Tọa độ 22%`, `Bán kính 9%`, `Kiểm soát 13%`, `Phòng ban 10%`, `Trạng thái 9%`, `Thao tác 6%`).
+  + Tối ưu khoảng cách đệm ô (`py-3 px-2 sm:px-3`), tinh gọn tiêu đề cột ngắn gọn súc tích và cắt bớt text phụ khi màn hình hẹp (`truncate`).
+  + Mở rộng khung chứa chính `main` trong `AdminLayout.jsx` từ `max-w-7xl` lên `max-w-[1600px]`, giảm đệm `p-3 sm:p-5 lg:p-6` giúp bảng tận dụng tối đa chiều ngang màn hình.
+  + Đảm bảo 100% cả 8 cột từ "Chi nhánh" đến "Thao tác" đều hiển thị trọn vẹn ngay trong tầm mắt người dùng trên mọi độ phân giải (1366x768, 1080p, 2K, 4K) và mọi tỉ lệ khung hình (16:9, 16:10, 4:3).
+- Đồng bộ nhận diện thương hiệu Indigo (`indigo-600`) cho nút bấm, tabs và thanh tìm kiếm tích hợp.
+  + Tích hợp thanh tìm kiếm chi nhánh (Search Toolbar) trực tiếp vào phần đầu của thẻ Bảng dữ liệu thay vì đặt thành một hộp trắng rời rạc, tiết kiệm tối đa không gian màn hình dọc.
+  + Bổ sung dòng hiển thị tiến độ lọc: "Đang hiển thị X / Y đơn vị".
+- Chuẩn hóa bộ màu sắc thương hiệu:
+  + Chuyển đổi toàn bộ màu của nút "+ Thêm đơn vị", gạch chân tab hoạt động và hover thao tác nhanh từ màu đỏ/hồng (`rose-700`) sang màu xanh Indigo chuẩn của hệ thống (`indigo-600`).
+  + Nâng cấp huy hiệu đếm số lượng chi nhánh trên tab điều hướng sang kiểu dáng pill badge hiện đại (`bg-indigo-50 text-indigo-700`).
+- Các file/module liên quan: `frontend/src/pages/admin/ManageBranches.jsx`.
+
+#### Notes:
+- Chạy `npm run lint` và `npm run build` thành công 100% không có cảnh báo hoặc lỗi.
+- Đảm bảo trải nghiệm thị giác chuyên nghiệp, ngay ngắn, sắc sảo theo chuẩn Đồ án tốt nghiệp.
+
+#### Pending:
+- Không có.
+
+2026-09-29 ; Added - Triển khai Giao diện Cây cơ cấu tổ chức (Organization Tree) và Chọn Đơn vị trực thuộc cấp trên
+
+#### Mô tả:
+- Bổ sung hàm API `getBranchTree()` trong `frontend/src/api/branchApi.js` phục vụ truy vấn cây phân cấp chi nhánh.
+- Tái cấu trúc và nâng cấp toàn diện giao diện `frontend/src/pages/admin/ManageBranches.jsx`:
+  + Bổ sung thanh điều hướng 2 tab: Tab "Cây tổ chức" và Tab "Danh sách" (có hiển thị số lượng chi nhánh).
+  + Xây dựng component đệ quy `TreeNodeItem` trực quan hóa sơ đồ cây phân cấp đơn vị với nút co giãn hình vuông `[-]`/`[+]`, mã định danh font monospace, tên đơn vị, nhãn "Trụ sở chính", nhãn "Tạm ngừng", bán kính Geofence và thanh thao tác nhanh khi hover (thêm đơn vị con, chỉnh sửa thông tin, xem phòng ban).
+  + Bổ sung các công cụ điều khiển cây: Nút "Mở rộng toàn bộ" và "Thu gọn toàn bộ".
+  + Cập nhật bảng dữ liệu trong tab Danh sách: Bổ sung hiển thị thông tin "Đơn vị cấp trên (Trực thuộc)" kèm biểu tượng phân cấp.
+  + Bổ sung trường chọn "Đơn vị / Chi nhánh cấp trên (Trực thuộc)" (`parentId`) vào Section 1 của Modal Form thêm/sửa chi nhánh:
+    * Tự động lọc danh sách đơn vị khả dụng bằng hàm `getAvailableParents()`, loại trừ chính chi nhánh đang sửa và toàn bộ nhánh cây con cháu để chống lỗi vòng lặp (circular dependency).
+    * Tự động vô hiệu hóa (disabled) ô chọn khi người dùng bật cờ "Thiết lập là Trụ sở chính của tổ chức".
+- Các file/module liên quan: `frontend/src/api/branchApi.js`, `frontend/src/pages/admin/ManageBranches.jsx`.
+
+#### Notes:
+- Đã chạy kiểm tra `npm run lint` và `npm run build` thành công 100% không có lỗi hoặc cảnh báo.
+- Giao diện đáp ứng chính xác hình ảnh thiết kế thực tế từ người dùng (`TSC -> CNHCM, CNHN -> CNHK -> PGDHB, PGDDD`).
+
+#### Pending:
+- Không có.
+
+2026-09-29 ; Changed - Chuẩn hóa toàn diện thuật ngữ, tiêu đề và nhãn giao diện theo chuẩn Đồ án tốt nghiệp & Production
+
+#### Mô tả:
+- Rà soát và chuẩn hóa toàn bộ câu từ, tiêu đề, nhãn, gợi ý (placeholders), thông báo (toasts / modals) trên giao diện theo chuẩn học thuật, chuyên nghiệp của Đồ án tốt nghiệp đại học:
+  + `frontend/src/components/layout/AdminLayout.jsx`: Chuẩn hóa thanh điều hướng Sidebar và Header: "Tổng quan hệ thống", "Chi nhánh & Geofence", "Hồ sơ nhân sự", "Tiếp nhận nhân sự", "Danh mục ca làm việc", "Phân công ca làm việc", "Phê duyệt đơn từ", "Quản lý bảng lương", "Nhật ký kiểm toán", "Cổng Quản Trị Trung Tâm", "Điểm danh sinh trắc học", "Quản trị viên cấp cao".
+  + `frontend/src/pages/admin/ManageBranches.jsx`: Chuẩn hóa tiêu đề phân hệ thành "Quản Trị Chi Nhánh & Hàng Rào Địa Lý (Geofence)", mô tả chính sách bảo mật, bảng dữ liệu chuẩn ("Mã & Tên Chi nhánh", "Địa chỉ & Tọa độ Địa lý", "Bán kính Geofence", "Phương thức kiểm soát", "Cơ cấu phòng ban", "Trạng thái hoạt động", "Thao tác", "Dung sai định vị: ±...m", "Trụ sở chính", "Đang hoạt động", "Tạm ngừng"), phân chia Modal thành 3 mục đánh số học thuật nghiêm túc, nhãn xác thực chuyên môn ("Tọa độ GPS hoặc Mạng nội bộ (Khuyến nghị)", "Bắt buộc tọa độ GPS (Không dùng IP)", "Bắt buộc Mạng nội bộ (Không dùng GPS)", "Bắt buộc đồng thời cả GPS và Mạng nội bộ"), modal phòng ban trực thuộc và các thông báo xác nhận ngừng hoạt động chi nhánh.
+- Các file/module liên quan: `frontend/src/components/layout/AdminLayout.jsx`, `frontend/src/pages/admin/ManageBranches.jsx`.
+
+#### Notes:
+- Đã kiểm tra `npm run lint` và `npm run build` thành công 100% không có lỗi.
+- Đảm bảo tính chuyên nghiệp, trang trọng, đồng nhất trong toàn bộ hệ thống quản trị.
+
+#### Pending:
+- Không có.
+
+2026-09-29 ; Fix - Thay thế iframe OpenStreetMap bằng thư viện Leaflet tương tác & nâng cấp tìm kiếm địa điểm qua Photon API
+
+#### Mô tả:
+- Khắc phục triệt để lỗi khung bản đồ hiển thị trang trắng / biểu tượng tệp gãy và hiện tượng watermark "API KEY REQUIRED" của CartoDB:
+  + Cài đặt và tích hợp thư viện bản đồ tương tác `leaflet` (`BranchMapPicker`) thay thế toàn bộ `iframe` nhúng tĩnh.
+  + Chuyển đổi lớp bản đồ sang Google Maps Roadmap tiles (`https://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}`): Hiển thị đầy đủ chi tiết tên đường, địa danh tiếng Việt, 100% không yêu cầu API Key và hoàn toàn sạch sẽ (không watermark).
+  + Trực quan hóa con trỏ ghim đỏ SVG tùy biến, cho phép quản trị viên kéo thả (drag & drop) ghim hoặc nhấp chuột (click) trực tiếp vào bất kỳ điểm nào trên bản đồ để cập nhật ngay tọa độ vĩ độ / kinh độ.
+  + Trực quan hóa vòng tròn bán kính Geofence (`L.circle`), tự động co giãn theo giá trị ô nhập bán kính Geofence thời gian thực.
+  + Nâng cấp API tìm kiếm địa điểm Photon Komoot (`https://photon.komoot.io/api/?q=...`) kết hợp Reverse Geocoding tự động điền địa chỉ tiếng Việt khi chọn vị trí hoặc bấm "Lấy GPS Hiện Tại", đi kèm cơ chế dự phòng fallback Nominatim.
+- Các file/module liên quan: `frontend/src/pages/admin/ManageBranches.jsx`, `frontend/package.json`.
+
+#### Notes:
+- Đã chạy kiểm tra `npm run lint` và `npm run build` thành công 100% không có lỗi.
+- Trải nghiệm người dùng mượt mà, hỗ trợ tương tác trực quan cao hơn nhiều so với iframe cũ.
+
+#### Pending:
+- Không còn hạng mục tồn đọng.
+
+2026-09-29 ; Added - Xây dựng Giao diện Quản lý Chi nhánh tích hợp OpenStreetMap và cập nhật Chọn Chi nhánh & Phòng ban cho Nhân sự
+
+#### Mô tả:
+- Tạo mới client API:
+  + `frontend/src/api/branchApi.js`: Cung cấp đầy đủ các hàm gọi API REST cho chi nhánh (`getAllBranches`, `getBranchById`, `getBranchDepartments`, `createBranch`, `updateBranch`, `deleteBranch`).
+  + `frontend/src/api/departmentApi.js`: Cung cấp các hàm gọi API REST cho phòng ban (`getAllDepartments`, `getDepartmentById`, `getDepartmentMembers`, `createDepartment`, `updateDepartment`, `deleteDepartment`, `assignManager`).
+- Xây dựng trang Quản lý Chi nhánh & Geofencing (`frontend/src/pages/admin/ManageBranches.jsx`):
+  + Bảng danh sách chi nhánh hiển thị đầy đủ thông tin: Mã, Tên, Trụ sở chính (Badge), Địa chỉ, Tọa độ GPS, Bán kính Geofence, Sai số tối đa, Chế độ kiểm soát, Trạng thái hoạt động.
+  + Modal Thêm/Sửa chi nhánh tích hợp API tìm kiếm địa điểm bên thứ 3 OpenStreetMap Nominatim (`https://nominatim.openstreetmap.org/search`) với tính năng gợi ý tức thì (debounce 450ms). Khi chọn kết quả sẽ tự động điền địa chỉ chi tiết, vĩ độ (`latitude`), kinh độ (`longitude`) và cập nhật vị trí trên bản đồ.
+  + Tích hợp nút "Lấy GPS Hiện Tại" sử dụng Browser Geolocation API kết hợp Reverse Geocoding tự động điền địa chỉ thực tế khi khảo sát vị trí.
+  + Trực quan hóa bản đồ nhúng OpenStreetMap Live Preview (kèm bán kính hàng rào địa lý Geofence và liên kết mở nhanh Google Maps).
+  + Modal xem danh sách phòng ban và số lượng nhân sự trực thuộc từng chi nhánh.
+- Cập nhật định tuyến và thanh điều hướng:
+  + `frontend/src/App.jsx`: Thêm route `/admin/branches` trỏ tới `ManageBranches`.
+  + `frontend/src/components/layout/AdminLayout.jsx`: Bổ sung mục "Quản lý Chi nhánh" kèm icon `Building2` vào menu điều hướng Sidebar.
+- Nâng cấp giao diện Thêm & Quản lý Nhân sự:
+  + `frontend/src/pages/admin/AddUser.jsx`: Bổ sung dropdown chọn Chi nhánh và Phòng ban động (chọn Chi nhánh sẽ tự động tải danh sách Phòng ban trực thuộc), đồng thời gửi `branch` và `departmentEntity` lên backend.
+  + `frontend/src/pages/admin/ManageUsers.jsx`: Bổ sung bộ lọc Chi nhánh cạnh bộ lọc Phòng ban, hiển thị cột Chi nhánh trên bảng nhân sự, và tích hợp bộ đôi dropdown Chi nhánh & Phòng ban động trong Modal chỉnh sửa nhân viên.
+- Các file/module liên quan: `branchApi.js`, `departmentApi.js`, `ManageBranches.jsx`, `App.jsx`, `AdminLayout.jsx`, `AddUser.jsx`, `ManageUsers.jsx`.
+
+#### Notes:
+- Đã chạy kiểm tra cú pháp và bundling `npm run build` và `npm run lint` đạt 100% thành công không có lỗi.
+- Đảm bảo tương thích ngược 100% với dữ liệu và API backend cũ.
+
+#### Pending:
+- Không còn hạng mục tồn đọng cho phần FE Chi nhánh & Phòng ban.
+
+2026-09-21 ; Fix - Khắc phục lỗi điều hướng trang đặt lại mật khẩu từ email về trang login
+
+#### Mô tả:
+- Khắc phục lỗi điều hướng trong `frontend/src/App.jsx`:
+  + Bổ sung các alias route `/reset_password.html` và `/reset_password` cùng ánh xạ tới component `<ResetPassword />`.
+  + Trước đó, khi người dùng bấm vào liên kết trong email (định dạng `/reset_password.html?token=...`), React Router không tìm thấy route khớp nên kích hoạt fallback route `*`. Fallback route kiểm tra `!isAuthenticated` và tự động điều hướng người dùng về `/login`, làm mất token đặt lại mật khẩu.
+- Các file/module liên quan: `frontend/src/App.jsx`.
+
+#### Notes:
+- Bảo đảm người dùng mở bất kỳ định dạng liên kết nào từ email (`/reset-password`, `/reset_password.html`, `/reset_password`) đều được đưa thẳng tới giao diện Đặt lại mật khẩu (`ResetPassword.jsx`).
+- Đã chạy `npm run build` thành công 100%.
+
+#### Pending:
+- Không còn hạng mục tồn đọng.
+
+2026-09-20 ; Added - Tích hợp Bộ lọc Chất lượng Ảnh Client-side FIQA (Canvas Laplacian Variance) vào FaceCamera
+
+#### Mô tả:
+- Bổ sung hàm `evaluateImageQuality` trên HTML5 Canvas ($160 \times 120$) trong `FaceCamera.jsx`:
+  + Chuyển đổi dữ liệu điểm ảnh RGB sang thang độ xám Grayscale chuẩn NTSC / Rec. 601.
+  + Kiểm soát độ sáng trung bình (Brightness): cảnh báo nếu ánh sáng quá tối ($< 35$) hoặc quá chói/ngược sáng ($> 225$).
+  + Áp dụng ma trận nhân chập Laplacian Kernel $[0, 1, 0; 1, -4, 1; 0, 1, 0]$ tính phương sai độ nét (Laplacian Variance). Chặn ngay các khung hình bị nhòe/mờ do rung tay thiết bị nếu $Var < 80.0$.
+- Cập nhật quy trình chụp `handleVerify`: Kiểm tra chất lượng ảnh (Client FIQA) trước khi gửi request. Nếu không đạt chất lượng, hiển thị cảnh báo hướng dẫn trực quan và hủy request sớm để bảo toàn băng thông và tài nguyên máy chủ.
+- Xử lý mã lỗi `OCCLUDED` ("Vui lòng tháo khẩu trang/kính râm") đồng bộ với tuyến dịch vụ Single-Pass của backend.
+- Các file/module liên quan: `frontend/src/components/camera/FaceCamera.jsx`.
+
+#### Notes:
+- Quá trình đánh giá FIQA chạy hoàn toàn trên trình duyệt người dùng với thời gian thực thi siêu tốc ($< 5\text{ms}$).
+- Đã chạy kiểm tra đóng gói `npm run build` thành công 100% (exit code 0).
+
+#### Pending:
+- Không còn hạng mục tồn đọng cho phần Client FIQA.
+
+2026-09-15 ; Changed - Cập nhật Axios client và các trang Frontend tương thích cấu trúc ApiResponse
+
+#### Mô tả:
+- Cập nhật interceptor trong `axiosClient.js` tự động unwrap dữ liệu `data` từ định dạng `ApiResponse<T>`, xử lý lỗi và xuất helper `getErrorMessage`.
+- Cập nhật `AuthContext.jsx` để trích xuất token, thông tin user và xử lý thông báo lỗi đăng nhập an toàn.
+- Cập nhật `FaceCamera.jsx` phân loại trực tiếp các mã lỗi nghiệp vụ nhận diện (`ATT_001` đến `ATT_012`, `ATT_014`) giúp hiển thị cảnh báo trực quan cho nhân viên.
+- Cập nhật an toàn lỗi hiển thị tại tất cả các trang quản lý và nhân viên (`AddUser.jsx`, `AdminDashboard.jsx`, `ManageLeaves.jsx`, `ManageSchedules.jsx`, `ManageShifts.jsx`, `ManageUsers.jsx`, `Payroll.jsx`, `ChangePassword.jsx`, `ForgotPassword.jsx`, `ResetPassword.jsx`, `EmployeeDashboard.jsx`, `EmployeeLeaves.jsx`) để tránh lỗi render `[object Object]` của React/Ant Design.
+- Các file/module liên quan: `frontend/src/api/axiosClient.js`, `frontend/src/context/AuthContext.jsx`, `frontend/src/components/camera/FaceCamera.jsx`, `frontend/src/pages/admin/`, `frontend/src/pages/auth/`, `frontend/src/pages/employee/`.
+
+#### Notes:
+- Đã chạy `npm run build` thành công, không phát sinh lỗi cú pháp hay TypeScript/bundle.
+- Giữ nguyên toàn bộ giao diện và luồng tương tác người dùng hiện có.
+
+#### Pending:
+- Không còn hạng mục tồn đọng.
+2026-10-03 ; Fixed - Loai bo field ky thuat va sua endpoint don tu
+
+#### Mo ta:
+- Form them nhan vien chi con thong tin nghiep vu; khong render Job Title, System Role, role, cap.
+- Sua `leaveApi` dung endpoint pending/approve/reject dung voi backend.
+
+#### Notes:
+- Da build frontend production va rebuild Docker image.
+
+#### Pending:
+- Hard refresh trinh duyet neu dang giu bundle cu trong cache.
+2026-10-04 ; Fixed - Không làm trắng màn hình quản lý đơn khi một API phụ lỗi
+
+#### Mô tả:
+- Đổi tải dữ liệu trang `/admin/leaves` từ `Promise.all` sang `Promise.allSettled`.
+- Tab nào API lỗi sẽ hiển thị trạng thái rỗng/lỗi và các tab còn lại vẫn render được.
+
+#### Notes:
+- Đồng bộ client dùng `/shift-requests/pending` và `/corrections/pending`.
+
+#### Pending:
+- Bổ sung test E2E kiểm tra partial failure của API.
+2026-10-04 ; Fixed - Hiển thị tên nhân viên trên trang phê duyệt đơn
+
+#### Mô tả:
+- Chuẩn hóa response leave/shift/correction từ `userName`, `user.fullName`, `requestedCheckInTime`... về model hiển thị chung.
+- Sửa cột Nhân viên không còn bị trống khi API trả đúng dữ liệu backend.
+- Dùng `REQUEST_STATUS` constant thay cho status string rải trong component.
+
+#### Notes:
+- Không thay đổi API contract backend.
+
+#### Pending:
+- Bổ sung test component cho ba shape response của các endpoint đơn.

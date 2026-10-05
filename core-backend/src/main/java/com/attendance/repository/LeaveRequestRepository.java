@@ -16,6 +16,8 @@ public interface LeaveRequestRepository extends JpaRepository<LeaveRequest, Long
     // Tìm toàn bộ đơn của 1 nhân viên cụ thể (Sắp xếp mới nhất lên đầu)
     List<LeaveRequest> findByUserIdOrderByCreatedAtDesc(Long userId);
 
+    List<LeaveRequest> findByTenantIdAndUserIdInOrderByCreatedAtDesc(Long tenantId, java.util.Collection<Long> userIds);
+
     // Tìm toàn bộ đơn của cả công ty cho Admin xem (Sắp xếp mới nhất lên đầu)
     List<LeaveRequest> findAllByOrderByCreatedAtDesc();
 
@@ -28,7 +30,7 @@ public interface LeaveRequestRepository extends JpaRepository<LeaveRequest, Long
                                   @Param("endDate") java.sql.Date endDate);
 
     // Tính tổng số ngày phép đã được duyệt trong khoảng thời gian
-    @Query("SELECT COALESCE(SUM(DATEDIFF(l.endDate, l.startDate) + 1), 0) FROM LeaveRequest l " +
+    @Query("SELECT COALESCE(SUM(TIMESTAMPDIFF(DAY, l.startDate, l.endDate) + 1), 0) FROM LeaveRequest l " +
            "WHERE l.user.id = :userId AND l.status = 'APPROVED' AND l.type = 'NGHI_PHEP' " +
            "AND l.startDate >= :startDate AND l.startDate <= :endDate")
     Long sumApprovedLeaveDays(@Param("userId") Long userId, 

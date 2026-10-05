@@ -1,0 +1,87 @@
+const ROLE_LABELS = {
+  ROLE_EMPLOYEE: 'Nhân viên',
+  ROLE_MANAGER: 'Quản lý',
+  ROLE_EXECUTIVE: 'Ban lãnh đạo',
+  ROLE_ADMIN: 'Quản trị hệ thống',
+};
+
+const ACCOUNT_STATUS_LABELS = {
+  ACTIVE: 'Đang hoạt động',
+  INACTIVE: 'Tạm ngừng',
+  LOCKED: 'Đã khóa',
+};
+
+const REQUEST_STATUS_LABELS = {
+  PENDING: 'Chờ phê duyệt',
+  APPROVED: 'Đã phê duyệt',
+  REJECTED: 'Bị từ chối',
+};
+
+export const REQUEST_STATUS = Object.freeze({
+  PENDING: 'PENDING',
+  APPROVED: 'APPROVED',
+  REJECTED: 'REJECTED',
+});
+
+const ATTENDANCE_STATUS_LABELS = {
+  ON_TIME: 'Đúng giờ', LATE: 'Đi muộn', EARLY_LEAVE: 'Về sớm',
+  LATE_AND_EARLY_LEAVE: 'Đi muộn và về sớm', HALF_DAY: 'Nửa ngày',
+  FORGOT_CHECKOUT: 'Quên chấm công ra', ABSENT: 'Vắng mặt',
+  APPROVED_LEAVE: 'Nghỉ phép đã duyệt', REMOTE: 'Làm việc từ xa',
+  PENDING_REMOTE: 'Chờ duyệt làm việc từ xa', OUT_TIME: 'Ngoài giờ làm việc',
+  REJECTED: 'Bị từ chối',
+};
+
+const VERIFICATION_MODE_LABELS = {
+  GPS_ONLY: 'GPS', IP_ONLY: 'Địa chỉ IP', GPS_OR_IP: 'GPS hoặc địa chỉ IP', GPS_AND_IP: 'GPS và địa chỉ IP',
+};
+
+const AUDIT_ACTION_LABELS = {
+  CREATE_USER: 'Tạo tài khoản',
+  UPDATE_USER: 'Cập nhật tài khoản',
+  DELETE_USER: 'Xóa tài khoản',
+  MANUAL_CHECKOUT: 'Chấm công ra thủ công',
+  APPROVE_LEAVE: 'Phê duyệt đơn nghỉ phép',
+  REJECT_LEAVE: 'Từ chối đơn nghỉ phép',
+  UPDATE_SHIFT: 'Cập nhật ca làm việc',
+  DELETE_SHIFT: 'Xóa ca làm việc',
+};
+
+const METADATA_GROUP_LABELS = {
+  AI_BIOMETRICS: 'AI & Sinh trắc học', ATTENDANCE_RULES: 'Chấm công & Điểm danh',
+  PAYROLL_POLICIES: 'Lương & Phúc lợi', GEOFENCE_GPS: 'Định vị GPS',
+};
+
+const LEAVE_REQUEST_TYPE_LABELS = {
+  NGHI_PHEP: 'Nghỉ phép', TANG_CA: 'Làm thêm giờ', OVERTIME: 'Làm thêm giờ', OT: 'Làm thêm giờ',
+};
+
+// Giá trị chuẩn được phép chọn trong form (loại bỏ alias trùng nhãn khi hiển thị).
+const LEAVE_REQUEST_TYPE_CANONICAL = ['NGHI_PHEP', 'TANG_CA'];
+
+const labelFrom = (labels, value) => labels[value] || 'Chưa xác định';
+
+export const getRoleLabel = (value) => labelFrom(ROLE_LABELS, value);
+export const getAccountStatusLabel = (value) => labelFrom(ACCOUNT_STATUS_LABELS, value);
+export const getRequestStatusLabel = (value) => labelFrom(REQUEST_STATUS_LABELS, value);
+export const getAttendanceStatusLabel = (value) => labelFrom(ATTENDANCE_STATUS_LABELS, value);
+export const getVerificationModeLabel = (value) => labelFrom(VERIFICATION_MODE_LABELS, value);
+export const getAuditActionLabel = (value) => labelFrom(AUDIT_ACTION_LABELS, value);
+export const getMetadataGroupLabel = (value) => labelFrom(METADATA_GROUP_LABELS, value);
+export const getLeaveRequestTypeLabel = (value) => labelFrom(LEAVE_REQUEST_TYPE_LABELS, value);
+
+export const ROLE_OPTIONS = Object.entries(ROLE_LABELS).map(([value, label]) => ({ value, label }));
+export const ACCOUNT_STATUS_OPTIONS = Object.entries(ACCOUNT_STATUS_LABELS).map(([value, label]) => ({ value, label }));
+export const REQUEST_STATUS_OPTIONS = Object.entries(REQUEST_STATUS_LABELS).map(([value, label]) => ({ value, label }));
+export const ATTENDANCE_STATUS_OPTIONS = Object.entries(ATTENDANCE_STATUS_LABELS).map(([value, label]) => ({ value, label }));
+export const AUDIT_ACTION_OPTIONS = Object.entries(AUDIT_ACTION_LABELS).map(([value, label]) => ({ value, label }));
+export const LEAVE_REQUEST_TYPE_OPTIONS = LEAVE_REQUEST_TYPE_CANONICAL.map((value) => ({
+  value,
+  label: LEAVE_REQUEST_TYPE_LABELS[value],
+}));
+export const METADATA_GROUP_OPTIONS = Object.entries(METADATA_GROUP_LABELS).map(([value, label]) => ({ value, label }));
+
+export const hasRoleLabel = (value) => Object.prototype.hasOwnProperty.call(ROLE_LABELS, value);
+export const hasAccountStatusLabel = (value) => Object.prototype.hasOwnProperty.call(ACCOUNT_STATUS_LABELS, value);
+export const hasRequestStatusLabel = (value) => Object.prototype.hasOwnProperty.call(REQUEST_STATUS_LABELS, value);
+export const hasAttendanceStatusLabel = (value) => Object.prototype.hasOwnProperty.call(ATTENDANCE_STATUS_LABELS, value);

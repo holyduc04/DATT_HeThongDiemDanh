@@ -1,7 +1,11 @@
 package com.attendance.controller;
 
+import com.attendance.dto.ApiResponse;
 import com.attendance.dto.UserResponseDTO;
+import com.attendance.exception.AppException;
+import com.attendance.exception.ErrorCode;
 import com.attendance.model.User;
+import com.attendance.model.AccountStatus;
 import com.attendance.repository.UserRepository;
 import com.attendance.security.JwtUtils;
 import com.attendance.service.AuthenticatedUserService;
@@ -12,9 +16,9 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -30,34 +34,23 @@ import java.util.Optional;
 
 @RestController
 @RequestMapping("/api/v1/auth")
-@CrossOrigin(origins = "${app.cors.allowed-origins:http://localhost:3000,http://localhost:8080}")
+@CrossOrigin(origins = "${app.cors.allowed-origins:http://localhost:5173,http://localhost:3000,http://localhost:8080}")
+@RequiredArgsConstructor
 public class AuthController {
 
     private static final Logger logger = LoggerFactory.getLogger(AuthController.class);
 
-    @Autowired
-    private UserRepository userRepository;
-
-    @Autowired
-    private PasswordEncoder passwordEncoder;
-
-    @Autowired
-    private JwtUtils jwtUtils;
-
-    @Autowired
-    private AuthenticatedUserService authenticatedUserService;
-
-    @Autowired
-    private PasswordResetTokenService passwordResetTokenService;
-
-    @Autowired
-    private EmailService emailService;
-
-    @Autowired
-    private AppUrlService appUrlService;
+    private final UserRepository userRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final JwtUtils jwtUtils;
+    private final AuthenticatedUserService authenticatedUserService;
+    private final PasswordResetTokenService passwordResetTokenService;
+    private final EmailService emailService;
+    private final AppUrlService appUrlService;
+    private final com.attendance.service.RbacService rbacService;
 
     @PostMapping("/login")
-    public ResponseEntity<?> login(@RequestBody Map<String, String> credentials) {
+    public ResponseEntity<ApiResponse<Map<String, Object>>> login(@RequestBody Map<String, String> credentials) {
         String email = credentials.get("email");
         String password = credentials.get("password");
 
@@ -72,33 +65,38 @@ public class AuthController {
         if (userOpt.isPresent()) {
             User user = userOpt.get();
 
-            if (!"ACTIVE".equals(user.getStatus())) {
+            if (AccountStatus.fromValue(user.getStatus()) != AccountStatus.ACTIVE) {
                 logger.warn("Login rejected for email: {}. Account status: {}", email, user.getStatus());
-                return ResponseEntity.status(403).body("Tài khoản đã bị vô hiệu hóa!");
+                throw new AppException(ErrorCode.ACCOUNT_LOCKED);
             }
 
             if (password != null && passwordEncoder.matches(password, user.getPassword())) {
                 logger.info("Login successful for email: {}", email);
-                String token = jwtUtils.generateToken(user);
+                java.util.Set<String> roles = rbacService.getRoleCodesForUser(user);
+                java.util.Set<String> permissions = rbacService.getPermissionsForUser(user);
+                String token = jwtUtils.generateToken(user, roles, permissions);
 
                 Map<String, Object> responseObj = new HashMap<>();
                 responseObj.put("token", token);
                 responseObj.put("user", UserResponseDTO.fromEntity(user));
                 responseObj.put("employeeCode", user.getEmployeeCode());
                 responseObj.put("mustChangePassword", Boolean.TRUE.equals(user.getMustChangePassword()));
+                responseObj.put("roles", roles);
+                responseObj.put("permissions", permissions);
 
-                return ResponseEntity.ok(responseObj);
+                return ResponseEntity.ok(ApiResponse.success("Đăng nhập thành công!", responseObj));
             } else {
                 logger.warn("Login failed for email: {}. Password mismatch.", email);
             }
         } else {
             logger.warn("Login failed for email: {}. User not found in database.", email);
         }
-        return ResponseEntity.badRequest().body("Sai email hoac mat khau!");
+
+        throw new AppException(ErrorCode.INVALID_CREDENTIALS);
     }
 
     @PostMapping("/change-password")
-    public ResponseEntity<?> changePassword(@RequestBody Map<String, String> payload) {
+    public ResponseEntity<ApiResponse<Void>> changePassword(@RequestBody Map<String, String> payload) {
         User user = authenticatedUserService.getCurrentUser();
         String currentPassword = payload.get("currentPassword");
         String newPassword = payload.get("newPassword");
@@ -106,22 +104,22 @@ public class AuthController {
 
         String validationError = validateNewPassword(newPassword, confirmPassword);
         if (validationError != null) {
-            return ResponseEntity.badRequest().body(validationError);
+            throw new AppException(ErrorCode.VALIDATION_FAILED, validationError);
         }
         if (currentPassword == null || !passwordEncoder.matches(currentPassword, user.getPassword())) {
-            return ResponseEntity.badRequest().body("Mat khau hien tai khong dung!");
+            throw new AppException(ErrorCode.OLD_PASSWORD_INCORRECT);
         }
         if (passwordEncoder.matches(newPassword, user.getPassword())) {
-            return ResponseEntity.badRequest().body("Mat khau moi phai khac mat khau hien tai!");
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Mật khẩu mới phải khác mật khẩu hiện tại!");
         }
 
         updatePassword(user, newPassword);
         userRepository.save(user);
-        return ResponseEntity.ok("Doi mat khau thanh cong!");
+        return ResponseEntity.ok(ApiResponse.successMessage("Đổi mật khẩu thành công!"));
     }
 
     @PostMapping("/forgot-password")
-    public ResponseEntity<?> forgotPassword(@RequestBody Map<String, String> payload, HttpServletRequest request) {
+    public ResponseEntity<ApiResponse<Void>> forgotPassword(@RequestBody Map<String, String> payload, HttpServletRequest request) {
         String email = payload.get("email");
         if (email != null && !email.isBlank()) {
             userRepository.findByEmailIgnoreCase(email.trim()).ifPresent(user -> {
@@ -135,30 +133,29 @@ public class AuthController {
             });
         }
 
-        return ResponseEntity.ok("Neu email ton tai, he thong da gui huong dan dat lai mat khau.");
+        return ResponseEntity.ok(ApiResponse.successMessage("Nếu email tồn tại trong hệ thống, hướng dẫn đặt lại mật khẩu đã được gửi!"));
     }
 
     @PostMapping("/reset-password")
-    public ResponseEntity<?> resetPassword(@RequestBody Map<String, String> payload) {
+    public ResponseEntity<ApiResponse<Void>> resetPassword(@RequestBody Map<String, String> payload) {
         String token = payload.get("token");
         String newPassword = payload.get("newPassword");
         String confirmPassword = payload.get("confirmPassword");
 
         String validationError = validateNewPassword(newPassword, confirmPassword);
         if (validationError != null) {
-            return ResponseEntity.badRequest().body(validationError);
+            throw new AppException(ErrorCode.VALIDATION_FAILED, validationError);
         }
 
         Optional<User> userOpt = token == null ? Optional.empty() : userRepository.findByResetToken(token);
         if (userOpt.isEmpty() || !passwordResetTokenService.isResetTokenValid(userOpt.get(), token)) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                    .body("Lien ket dat lai mat khau khong hop le hoac da het han!");
+            throw new AppException(ErrorCode.RESET_TOKEN_INVALID);
         }
 
         User user = userOpt.get();
         updatePassword(user, newPassword);
         userRepository.save(user);
-        return ResponseEntity.ok("Dat lai mat khau thanh cong!");
+        return ResponseEntity.ok(ApiResponse.successMessage("Đặt lại mật khẩu thành công!"));
     }
 
     private void updatePassword(User user, String newPassword) {
@@ -170,18 +167,18 @@ public class AuthController {
 
     private String validateNewPassword(String newPassword, String confirmPassword) {
         if (newPassword == null || newPassword.isBlank()) {
-            return "Vui long nhap mat khau moi!";
+            return "Vui lòng nhập mật khẩu mới!";
         }
         if (!newPassword.equals(confirmPassword)) {
-            return "Xac nhan mat khau khong khop!";
+            return "Xác nhận mật khẩu không khớp!";
         }
         if (newPassword.length() < 8) {
-            return "Mat khau moi phai co it nhat 8 ky tu!";
+            return "Mật khẩu mới phải có ít nhất 8 ký tự!";
         }
         boolean hasLetter = newPassword.chars().anyMatch(Character::isLetter);
         boolean hasDigit = newPassword.chars().anyMatch(Character::isDigit);
         if (!hasLetter || !hasDigit) {
-            return "Mat khau moi phai co ca chu va so!";
+            return "Mật khẩu mới phải có cả chữ và số!";
         }
         return null;
     }

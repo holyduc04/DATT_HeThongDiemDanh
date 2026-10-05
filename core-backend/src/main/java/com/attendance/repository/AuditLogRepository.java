@@ -13,12 +13,14 @@ import java.util.List;
 public interface AuditLogRepository extends JpaRepository<AuditLog, Long> {
     @Query("""
             SELECT a FROM AuditLog a
-            WHERE (:action IS NULL OR LOWER(a.action) LIKE LOWER(CONCAT('%', :action, '%')))
+            WHERE a.tenantId = :tenantId
+              AND (:action IS NULL OR LOWER(a.action) LIKE LOWER(CONCAT('%', :action, '%')))
               AND (:entityName IS NULL OR LOWER(a.entityName) LIKE LOWER(CONCAT('%', :entityName, '%')))
               AND (:performedBy IS NULL OR LOWER(a.performedBy) LIKE LOWER(CONCAT('%', :performedBy, '%')))
             ORDER BY a.timestamp DESC
             """)
     List<AuditLog> searchAuditLogs(
+            @Param("tenantId") Long tenantId,
             @Param("action") String action,
             @Param("entityName") String entityName,
             @Param("performedBy") String performedBy,

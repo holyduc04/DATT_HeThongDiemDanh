@@ -1,0 +1,99 @@
+import React, { createContext, useContext, useState, useEffect } from 'react';
+import { authApi } from '../api/authApi';
+
+const AuthContext = createContext(null);
+
+export const AuthProvider = ({ children }) => {
+  const [token, setToken] = useState(() => localStorage.getItem('jwt_token'));
+  const [user, setUser] = useState(() => {
+    const name = localStorage.getItem('user_name');
+    const id = localStorage.getItem('user_id');
+    const employeeCode = localStorage.getItem('employee_code');
+    const role = localStorage.getItem('user_role');
+    const avatar = localStorage.getItem('user_avatar');
+    return name ? { id, fullName: name, role, employeeCode, avatarPath: avatar } : null;
+  });
+  const [role, setRole] = useState(() => localStorage.getItem('user_role'));
+  const [mustChangePassword, setMustChangePassword] = useState(
+    () => localStorage.getItem('must_change_password') === 'true'
+  );
+  const [loading, setLoading] = useState(false);
+
+  const login = async (credentials) => {
+    setLoading(true);
+    try {
+      const data = await authApi.login(credentials);
+      // data: { token, user: UserResponseDTO, employeeCode, mustChangePassword }
+      const authToken = data.token;
+      const userData = data.user || {};
+      const userRole = userData.role || 'ROLE_EMPLOYEE';
+      const changePass = Boolean(data.mustChangePassword);
+
+      localStorage.setItem('jwt_token', authToken);
+      localStorage.setItem('user_id', userData.id || '');
+      localStorage.setItem('user_name', userData.fullName || '');
+      localStorage.setItem('user_role', userRole);
+      localStorage.setItem('employee_code', userData.employeeCode || data.employeeCode || '');
+      localStorage.setItem('must_change_password', changePass ? 'true' : 'false');
+      if (userData.avatarPath) {
+        localStorage.setItem('user_avatar', userData.avatarPath);
+      }
+
+      setToken(authToken);
+      setUser(userData);
+      setRole(userRole);
+      setMustChangePassword(changePass);
+
+      return { success: true, role: userRole, mustChangePassword: changePass };
+    } catch (error) {
+      const message = error.response?.data?.message || (typeof error.response?.data === 'string' ? error.response?.data : error.message) || 'Đăng nhập thất bại. Vui lòng kiểm tra lại!';
+      return { success: false, message };
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const logout = () => {
+    localStorage.removeItem('jwt_token');
+    localStorage.removeItem('user_id');
+    localStorage.removeItem('user_name');
+    localStorage.removeItem('user_role');
+    localStorage.removeItem('employee_code');
+    localStorage.removeItem('must_change_password');
+    localStorage.removeItem('user_avatar');
+
+    setToken(null);
+    setUser(null);
+    setRole(null);
+    setMustChangePassword(false);
+    window.location.href = '/login';
+  };
+
+  const markPasswordChanged = () => {
+    setMustChangePassword(false);
+    localStorage.setItem('must_change_password', 'false');
+  };
+
+  return (
+    <AuthContext.Provider
+      value={{
+        token,
+        user,
+        role,
+        mustChangePassword,
+        loading,
+        login,
+        logout,
+        markPasswordChanged,
+        isAuthenticated: Boolean(token),
+        isAdmin: role === 'ROLE_ADMIN',
+        isManager: role === 'ROLE_MANAGER',
+        isEmployee: role === 'ROLE_EMPLOYEE',
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
+};
+
+export const useAuth = () => useContext(AuthContext);

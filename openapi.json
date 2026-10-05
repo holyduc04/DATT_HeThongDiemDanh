@@ -1,0 +1,4486 @@
+{
+  "openapi" : "3.0.1",
+  "info" : {
+    "title" : "Hệ Thống Chấm Công Thông Minh & Điểm Danh AI - API Specification",
+    "description" : "Tài liệu đặc tả API chuẩn OpenAPI 3.0 cho Core Backend hệ thống điểm danh và quản lý nhân sự.",
+    "contact" : {
+      "name" : "Đội ngũ phát triển DATT",
+      "email" : "admin@congty.com"
+    },
+    "license" : {
+      "name" : "Apache 2.0",
+      "url" : "https://springdoc.org"
+    },
+    "version" : "1.0.0"
+  },
+  "servers" : [ {
+    "url" : "http://localhost:8080",
+    "description" : "Môi trường phát triển Local (Backend)"
+  } ],
+  "security" : [ {
+    "bearerAuth" : [ ]
+  } ],
+  "tags" : [ {
+    "name" : "Department Management",
+    "description" : "APIs quản lý danh mục phòng ban & cơ cấu tổ chức doanh nghiệp"
+  }, {
+    "name" : "Leave Type Management",
+    "description" : "APIs quản lý danh mục chính sách & loại nghỉ phép"
+  }, {
+    "name" : "Branch Management",
+    "description" : "APIs quản lý danh mục chi nhánh & kiểm soát vị trí đa cơ sở"
+  }, {
+    "name" : "Public Holiday Management",
+    "description" : "APIs quản lý danh mục lịch nghỉ Lễ / Tết toàn quốc"
+  }, {
+    "name" : "System Metadata Management",
+    "description" : "APIs quản lý cấu hình tham số hệ thống & metadata tập trung"
+  }, {
+    "name" : "Job Title Management",
+    "description" : "APIs quản lý danh mục chức danh & vị trí công việc doanh nghiệp"
+  } ],
+  "paths" : {
+    "/api/v1/shifts/update/{id}" : {
+      "put" : {
+        "tags" : [ "shift-controller" ],
+        "operationId" : "updateShift",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Shift"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseShift"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public-holidays/{id}" : {
+      "get" : {
+        "tags" : [ "Public Holiday Management" ],
+        "summary" : "Lấy chi tiết ngày nghỉ lễ theo ID",
+        "operationId" : "getHolidayById",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put" : {
+        "tags" : [ "Public Holiday Management" ],
+        "summary" : "Cập nhật ngày nghỉ Lễ / Tết (Chỉ ADMIN)",
+        "operationId" : "updateHoliday",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Request"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete" : {
+        "tags" : [ "Public Holiday Management" ],
+        "summary" : "Xóa ngày nghỉ Lễ / Tết (Chỉ ADMIN)",
+        "operationId" : "deleteHoliday",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/metadata" : {
+      "get" : {
+        "tags" : [ "System Metadata Management" ],
+        "summary" : "Lấy toàn bộ danh sách tham số cấu hình hệ thống",
+        "operationId" : "getAllMetadata",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put" : {
+        "tags" : [ "System Metadata Management" ],
+        "summary" : "Cập nhật giá trị một tham số cấu hình hệ thống (Chỉ ADMIN)",
+        "operationId" : "updateMetadata",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/UpdateRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/metadata/bulk" : {
+      "put" : {
+        "tags" : [ "System Metadata Management" ],
+        "summary" : "Cập nhật hàng loạt tham số cấu hình hệ thống cùng lúc (Chỉ ADMIN)",
+        "operationId" : "bulkUpdateMetadata",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/BulkUpdateRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/leaves/{id}/status" : {
+      "put" : {
+        "tags" : [ "leave-controller" ],
+        "operationId" : "updateStatus",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "object",
+                "additionalProperties" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/leave-types/{id}" : {
+      "get" : {
+        "tags" : [ "Leave Type Management" ],
+        "summary" : "Lấy chi tiết loại nghỉ phép theo ID",
+        "operationId" : "getLeaveTypeById",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put" : {
+        "tags" : [ "Leave Type Management" ],
+        "summary" : "Cập nhật loại nghỉ phép (Chỉ ADMIN)",
+        "operationId" : "updateLeaveType",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Request"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete" : {
+        "tags" : [ "Leave Type Management" ],
+        "summary" : "Xóa loại nghỉ phép (Chỉ ADMIN)",
+        "operationId" : "deleteLeaveType",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/job-titles/{id}" : {
+      "get" : {
+        "tags" : [ "Job Title Management" ],
+        "summary" : "Lấy chi tiết chức danh theo ID",
+        "operationId" : "getJobTitleById",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put" : {
+        "tags" : [ "Job Title Management" ],
+        "summary" : "Cập nhật thông tin chức danh / vị trí công việc (Chỉ ADMIN)",
+        "operationId" : "updateJobTitle",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Request"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete" : {
+        "tags" : [ "Job Title Management" ],
+        "summary" : "Xóa chức danh / vị trí công việc (Chỉ ADMIN)",
+        "operationId" : "deleteJobTitle",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/departments/{id}" : {
+      "get" : {
+        "tags" : [ "Department Management" ],
+        "summary" : "Lấy chi tiết phòng ban theo ID",
+        "operationId" : "getDepartmentById",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseDepartmentResponseDTO"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put" : {
+        "tags" : [ "Department Management" ],
+        "summary" : "Cập nhật thông tin phòng ban (Chỉ ADMIN hoặc LINE_MANAGER)",
+        "operationId" : "updateDepartment",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DepartmentRequestDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseDepartmentResponseDTO"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete" : {
+        "tags" : [ "Department Management" ],
+        "summary" : "Vô hiệu hóa phòng ban (Chuyển sang INACTIVE - Chỉ ADMIN)",
+        "operationId" : "deleteDepartment",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/branches/{id}" : {
+      "get" : {
+        "tags" : [ "Branch Management" ],
+        "summary" : "Lấy chi tiết chi nhánh theo ID",
+        "operationId" : "getBranchById",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseBranchResponseDTO"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put" : {
+        "tags" : [ "Branch Management" ],
+        "summary" : "Cập nhật thông tin chi nhánh (Chỉ ADMIN)",
+        "operationId" : "updateBranch",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/BranchRequestDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseBranchResponseDTO"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete" : {
+        "tags" : [ "Branch Management" ],
+        "summary" : "Vô hiệu hóa chi nhánh (Chuyển sang INACTIVE)",
+        "operationId" : "deleteBranch",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users/{id}" : {
+      "put" : {
+        "tags" : [ "admin-controller" ],
+        "operationId" : "updateUser",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/User"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseUserResponseDTO"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete" : {
+        "tags" : [ "admin-controller" ],
+        "operationId" : "deleteUser",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shifts/add" : {
+      "post" : {
+        "tags" : [ "shift-controller" ],
+        "operationId" : "createShift",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Shift"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseShift"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shift-requests/{id}/reject" : {
+      "post" : {
+        "tags" : [ "shift-change-request-controller" ],
+        "operationId" : "rejectShiftRequest",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "approverId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseShiftChangeRequestDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shift-requests/{id}/approve" : {
+      "post" : {
+        "tags" : [ "shift-change-request-controller" ],
+        "operationId" : "approveShiftRequest",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "approverId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseShiftChangeRequestDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shift-requests/submit" : {
+      "post" : {
+        "tags" : [ "shift-change-request-controller" ],
+        "operationId" : "submitShiftRequest",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "object",
+                "additionalProperties" : {
+                  "type" : "object"
+                }
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseShiftChangeRequestDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/schedules" : {
+      "get" : {
+        "tags" : [ "schedule-controller" ],
+        "operationId" : "getSchedules",
+        "parameters" : [ {
+          "name" : "startDate",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }, {
+          "name" : "endDate",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListScheduleResponseDTO"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post" : {
+        "tags" : [ "schedule-controller" ],
+        "operationId" : "createOrUpdateSchedule",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ScheduleRequestDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseScheduleResponseDTO"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete" : {
+        "tags" : [ "schedule-controller" ],
+        "operationId" : "deleteSchedule",
+        "parameters" : [ {
+          "name" : "userId",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "scheduleDate",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public-holidays" : {
+      "get" : {
+        "tags" : [ "Public Holiday Management" ],
+        "summary" : "Lấy danh sách các ngày nghỉ Lễ / Tết (hỗ trợ lọc activeOnly)",
+        "operationId" : "getHolidays",
+        "parameters" : [ {
+          "name" : "activeOnly",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "default" : false
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post" : {
+        "tags" : [ "Public Holiday Management" ],
+        "summary" : "Thêm mới ngày nghỉ Lễ / Tết (Chỉ ADMIN)",
+        "operationId" : "createHoliday",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Request"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/leaves/submit" : {
+      "post" : {
+        "tags" : [ "leave-controller" ],
+        "operationId" : "submitLeaveRequest",
+        "parameters" : [ {
+          "name" : "userId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "type",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "startDate",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "endDate",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "reason",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "object",
+                "properties" : {
+                  "file" : {
+                    "type" : "string",
+                    "format" : "binary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseLeaveRequestDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/leave-types" : {
+      "get" : {
+        "tags" : [ "Leave Type Management" ],
+        "summary" : "Lấy danh sách các loại nghỉ phép (hỗ trợ lọc activeOnly)",
+        "operationId" : "getLeaveTypes",
+        "parameters" : [ {
+          "name" : "activeOnly",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "default" : false
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post" : {
+        "tags" : [ "Leave Type Management" ],
+        "summary" : "Thêm mới loại nghỉ phép (Chỉ ADMIN)",
+        "operationId" : "createLeaveType",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Request"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/job-titles" : {
+      "get" : {
+        "tags" : [ "Job Title Management" ],
+        "summary" : "Lấy danh sách chức danh & vị trí công việc (hỗ trợ lọc activeOnly)",
+        "operationId" : "getJobTitles",
+        "parameters" : [ {
+          "name" : "activeOnly",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "default" : false
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post" : {
+        "tags" : [ "Job Title Management" ],
+        "summary" : "Tạo mới chức danh / vị trí công việc (Chỉ ADMIN)",
+        "operationId" : "createJobTitle",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Request"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/departments" : {
+      "get" : {
+        "tags" : [ "Department Management" ],
+        "summary" : "Lấy danh sách phòng ban (hỗ trợ lọc theo chi nhánh và trạng thái)",
+        "operationId" : "getDepartments",
+        "parameters" : [ {
+          "name" : "branchId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "activeOnly",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "default" : false
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListDepartmentResponseDTO"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post" : {
+        "tags" : [ "Department Management" ],
+        "summary" : "Tạo mới phòng ban (Chỉ ADMIN hoặc LINE_MANAGER)",
+        "operationId" : "createDepartment",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DepartmentRequestDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseDepartmentResponseDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/departments/{id}/assign-manager" : {
+      "post" : {
+        "tags" : [ "Department Management" ],
+        "summary" : "Bổ nhiệm trưởng phòng ban (Chỉ ADMIN)",
+        "operationId" : "assignManager",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "userId",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseDepartmentResponseDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/corrections/{correctionId}/reject" : {
+      "post" : {
+        "tags" : [ "correction-controller" ],
+        "operationId" : "rejectCorrection",
+        "parameters" : [ {
+          "name" : "correctionId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/corrections/{correctionId}/approve" : {
+      "post" : {
+        "tags" : [ "correction-controller" ],
+        "operationId" : "approveCorrection",
+        "parameters" : [ {
+          "name" : "correctionId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/corrections/submit" : {
+      "post" : {
+        "tags" : [ "correction-controller" ],
+        "operationId" : "submitCorrection",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "object",
+                "additionalProperties" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseAttendanceCorrection"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/branches" : {
+      "get" : {
+        "tags" : [ "Branch Management" ],
+        "summary" : "Lấy danh sách chi nhánh (Tất cả hoặc chỉ ACTIVE)",
+        "operationId" : "getBranches",
+        "parameters" : [ {
+          "name" : "activeOnly",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "default" : false
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListBranchResponseDTO"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post" : {
+        "tags" : [ "Branch Management" ],
+        "summary" : "Tạo mới chi nhánh doanh nghiệp (Chỉ ADMIN)",
+        "operationId" : "createBranch",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/BranchRequestDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseBranchResponseDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/reset-password" : {
+      "post" : {
+        "tags" : [ "auth-controller" ],
+        "operationId" : "resetPassword",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "object",
+                "additionalProperties" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/login" : {
+      "post" : {
+        "tags" : [ "auth-controller" ],
+        "operationId" : "login",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "object",
+                "additionalProperties" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseMapStringObject"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/forgot-password" : {
+      "post" : {
+        "tags" : [ "auth-controller" ],
+        "operationId" : "forgotPassword",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "object",
+                "additionalProperties" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/change-password" : {
+      "post" : {
+        "tags" : [ "auth-controller" ],
+        "operationId" : "changePassword",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "object",
+                "additionalProperties" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/attendance/remote-check-in" : {
+      "post" : {
+        "tags" : [ "remote-check-in-controller" ],
+        "operationId" : "remoteCheckIn",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "object",
+                "additionalProperties" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseAttendance"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/attendance/manual-checkout/{id}" : {
+      "post" : {
+        "tags" : [ "check-in-controller" ],
+        "operationId" : "manualCheckout",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/attendance/face-check-out" : {
+      "post" : {
+        "tags" : [ "check-in-controller" ],
+        "operationId" : "checkOutWithFace",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "object",
+                "additionalProperties" : {
+                  "type" : "object"
+                }
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseMapStringObject"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/attendance/face-check-in" : {
+      "post" : {
+        "tags" : [ "check-in-controller" ],
+        "operationId" : "checkInWithFace",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "object",
+                "additionalProperties" : {
+                  "type" : "object"
+                }
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseMapStringObject"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/attendance/approve-remote/{id}" : {
+      "post" : {
+        "tags" : [ "remote-check-in-controller" ],
+        "operationId" : "approveRemoteCheckIn",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "action",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseAttendance"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users" : {
+      "post" : {
+        "tags" : [ "admin-controller" ],
+        "operationId" : "createUser",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/User"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseUserResponseDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/face/extract" : {
+      "post" : {
+        "tags" : [ "admin-controller" ],
+        "operationId" : "extractFace",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "required" : [ "image" ],
+                "type" : "object",
+                "properties" : {
+                  "image" : {
+                    "type" : "string",
+                    "format" : "binary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseMapStringObject"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shifts/all" : {
+      "get" : {
+        "tags" : [ "shift-controller" ],
+        "operationId" : "getAllShifts",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListShift"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shift-requests/pending" : {
+      "get" : {
+        "tags" : [ "shift-change-request-controller" ],
+        "operationId" : "getPendingShiftRequests",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListShiftChangeRequestDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shift-requests/my-requests" : {
+      "get" : {
+        "tags" : [ "shift-change-request-controller" ],
+        "operationId" : "getMyShiftRequests",
+        "parameters" : [ {
+          "name" : "userId",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListShiftChangeRequestDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/personal-history" : {
+      "get" : {
+        "tags" : [ "report-controller" ],
+        "operationId" : "getPersonalHistory",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListMapStringObject"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/payroll" : {
+      "get" : {
+        "tags" : [ "report-controller" ],
+        "operationId" : "getMonthlyPayroll",
+        "parameters" : [ {
+          "name" : "month",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }, {
+          "name" : "year",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListPayrollResponseDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/payroll/export" : {
+      "get" : {
+        "tags" : [ "report-controller" ],
+        "operationId" : "exportMonthlyPayroll",
+        "parameters" : [ {
+          "name" : "month",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }, {
+          "name" : "year",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "string",
+                  "format" : "binary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/my-stats" : {
+      "get" : {
+        "tags" : [ "report-controller" ],
+        "operationId" : "getMyStats",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseMapStringObject"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/monthly-stats" : {
+      "get" : {
+        "tags" : [ "report-controller" ],
+        "operationId" : "getMonthlyStats",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseMapStringObject"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/download" : {
+      "get" : {
+        "tags" : [ "report-controller" ],
+        "operationId" : "downloadReport",
+        "parameters" : [ {
+          "name" : "startDate",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }, {
+          "name" : "endDate",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }, {
+          "name" : "department",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "shiftId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "userId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "string",
+                  "format" : "binary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/daily-records" : {
+      "get" : {
+        "tags" : [ "report-controller" ],
+        "operationId" : "getDailyAttendances",
+        "parameters" : [ {
+          "name" : "date",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "department",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "shiftId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "userId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListMapStringObject"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/metadata/{key}" : {
+      "get" : {
+        "tags" : [ "System Metadata Management" ],
+        "summary" : "Lấy chi tiết một tham số cấu hình theo mã key",
+        "operationId" : "getMetadataByKey",
+        "parameters" : [ {
+          "name" : "key",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/metadata/grouped" : {
+      "get" : {
+        "tags" : [ "System Metadata Management" ],
+        "summary" : "Lấy danh sách tham số cấu hình gom nhóm theo phân hệ (AI, Điểm danh, Lương, GPS...)",
+        "operationId" : "getGroupedMetadata",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseMapStringListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/metadata/group/{group}" : {
+      "get" : {
+        "tags" : [ "System Metadata Management" ],
+        "summary" : "Lấy danh sách tham số cấu hình theo mã nhóm",
+        "operationId" : "getMetadataByGroup",
+        "parameters" : [ {
+          "name" : "group",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/leaves/my-requests" : {
+      "get" : {
+        "tags" : [ "leave-controller" ],
+        "operationId" : "getMyRequests",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListLeaveRequestDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/leaves/all" : {
+      "get" : {
+        "tags" : [ "leave-controller" ],
+        "operationId" : "getAllRequests",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListLeaveRequestDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/departments/{id}/members" : {
+      "get" : {
+        "tags" : [ "Department Management" ],
+        "summary" : "Lấy danh sách nhân viên trực thuộc phòng ban",
+        "operationId" : "getDepartmentMembers",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListUserResponseDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/corrections/pending" : {
+      "get" : {
+        "tags" : [ "correction-controller" ],
+        "operationId" : "getPendingCorrections",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListAttendanceCorrection"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/corrections/my-requests" : {
+      "get" : {
+        "tags" : [ "correction-controller" ],
+        "operationId" : "getMyCorrections",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListAttendanceCorrection"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/branches/{id}/departments" : {
+      "get" : {
+        "tags" : [ "Branch Management" ],
+        "summary" : "Lấy danh sách các phòng ban trực thuộc chi nhánh",
+        "operationId" : "getBranchDepartments",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListDepartmentResponseDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/branches/tree" : {
+      "get" : {
+        "tags" : [ "Branch Management" ],
+        "summary" : "Lấy cây cơ cấu tổ chức phân cấp chi nhánh & đơn vị trực thuộc",
+        "operationId" : "getBranchTree",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListBranchResponseDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/attendance/pending-remote" : {
+      "get" : {
+        "tags" : [ "remote-check-in-controller" ],
+        "operationId" : "getPendingRemote",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListAttendance"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/attendance/check-status" : {
+      "get" : {
+        "tags" : [ "check-in-controller" ],
+        "operationId" : "checkAttendanceStatus",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseMapStringObject"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users/all" : {
+      "get" : {
+        "tags" : [ "admin-controller" ],
+        "operationId" : "getAllUsers",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListUserResponseDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/dashboard/summary" : {
+      "get" : {
+        "tags" : [ "admin-controller" ],
+        "operationId" : "getDashboardSummary",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseMapStringObject"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/audit-logs" : {
+      "get" : {
+        "tags" : [ "admin-controller" ],
+        "operationId" : "getAuditLogs",
+        "parameters" : [ {
+          "name" : "action",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "entityName",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "performedBy",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "limit",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 200
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListAuditLog"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shifts/delete/{id}" : {
+      "delete" : {
+        "tags" : [ "shift-controller" ],
+        "operationId" : "deleteShift",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components" : {
+    "schemas" : {
+      "Branch" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "branchCode" : {
+            "type" : "string"
+          },
+          "branchName" : {
+            "type" : "string"
+          },
+          "address" : {
+            "type" : "string"
+          },
+          "latitude" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "longitude" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "radiusMeters" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "accuracyToleranceMeters" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "maxAllowedAccuracy" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "allowedIpRanges" : {
+            "type" : "string"
+          },
+          "wifiSsid" : {
+            "type" : "string"
+          },
+          "verificationMode" : {
+            "type" : "string"
+          },
+          "manager" : {
+            "$ref" : "#/components/schemas/User"
+          },
+          "parent" : {
+            "$ref" : "#/components/schemas/Branch"
+          },
+          "isHeadquarters" : {
+            "type" : "boolean"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "createdAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "updatedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
+      "Department" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "departmentCode" : {
+            "type" : "string"
+          },
+          "departmentName" : {
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "branch" : {
+            "$ref" : "#/components/schemas/Branch"
+          },
+          "manager" : {
+            "$ref" : "#/components/schemas/User"
+          },
+          "parent" : {
+            "$ref" : "#/components/schemas/Department"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "createdAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "updatedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
+      "JobTitle" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "titleCode" : {
+            "type" : "string"
+          },
+          "titleName" : {
+            "type" : "string"
+          },
+          "level" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "defaultRole" : {
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "createdAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "updatedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
+      "LocalTime" : {
+        "type" : "object",
+        "properties" : {
+          "hour" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "minute" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "second" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "nano" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
+      "Shift" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "branch" : {
+            "$ref" : "#/components/schemas/Branch"
+          },
+          "shiftCode" : {
+            "type" : "string"
+          },
+          "shiftName" : {
+            "type" : "string"
+          },
+          "startTime" : {
+            "$ref" : "#/components/schemas/LocalTime"
+          },
+          "endTime" : {
+            "$ref" : "#/components/schemas/LocalTime"
+          },
+          "breakStartTime" : {
+            "$ref" : "#/components/schemas/LocalTime"
+          },
+          "breakEndTime" : {
+            "$ref" : "#/components/schemas/LocalTime"
+          },
+          "breakDurationMinutes" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "isOvernight" : {
+            "type" : "boolean"
+          },
+          "nightAllowancePercent" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "isSplitShift" : {
+            "type" : "boolean"
+          },
+          "status" : {
+            "type" : "string"
+          }
+        }
+      },
+      "User" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "fullName" : {
+            "type" : "string"
+          },
+          "email" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "mustChangePassword" : {
+            "type" : "boolean"
+          },
+          "leaveBalance" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "passwordUpdatedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "resetTokenExpiry" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "faceEncoding" : {
+            "type" : "string"
+          },
+          "department" : {
+            "type" : "string"
+          },
+          "departmentEntity" : {
+            "$ref" : "#/components/schemas/Department"
+          },
+          "role" : {
+            "type" : "string"
+          },
+          "jobTitle" : {
+            "type" : "string"
+          },
+          "jobTitleEntity" : {
+            "$ref" : "#/components/schemas/JobTitle"
+          },
+          "employeeCode" : {
+            "type" : "string"
+          },
+          "avatarPath" : {
+            "type" : "string"
+          },
+          "avatarBase64" : {
+            "type" : "string"
+          },
+          "branch" : {
+            "$ref" : "#/components/schemas/Branch"
+          },
+          "shift" : {
+            "$ref" : "#/components/schemas/Shift"
+          },
+          "baseSalary" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "departmentId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "jobTitleId" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
+      "ApiResponseShift" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/Shift"
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "Request" : {
+        "required" : [ "endDate", "holidayName", "startDate" ],
+        "type" : "object",
+        "properties" : {
+          "holidayName" : {
+            "maxLength" : 255,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "startDate" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "endDate" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "totalDays" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "payMultiplier" : {
+            "minimum" : 1.0,
+            "exclusiveMinimum" : false,
+            "type" : "number"
+          },
+          "isRecurringYearly" : {
+            "type" : "boolean"
+          },
+          "description" : {
+            "maxLength" : 500,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          }
+        }
+      },
+      "ApiResponseResponse" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/Response"
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "Response" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "holidayName" : {
+            "type" : "string"
+          },
+          "startDate" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "endDate" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "totalDays" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "payMultiplier" : {
+            "type" : "number"
+          },
+          "isRecurringYearly" : {
+            "type" : "boolean"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "createdAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "updatedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        },
+        "description" : "Dữ liệu trả về (payload)"
+      },
+      "UpdateRequest" : {
+        "required" : [ "configKey", "configValue" ],
+        "type" : "object",
+        "properties" : {
+          "configKey" : {
+            "type" : "string"
+          },
+          "configValue" : {
+            "type" : "string"
+          }
+        }
+      },
+      "BulkUpdateRequest" : {
+        "type" : "object",
+        "properties" : {
+          "configs" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/UpdateRequest"
+            }
+          }
+        }
+      },
+      "ApiResponseListResponse" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "array",
+            "description" : "Dữ liệu trả về (payload)",
+            "items" : {
+              "$ref" : "#/components/schemas/Response"
+            }
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "ApiResponseVoid" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "object",
+            "description" : "Dữ liệu trả về (payload)"
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "DepartmentRequestDTO" : {
+        "required" : [ "departmentCode", "departmentName" ],
+        "type" : "object",
+        "properties" : {
+          "departmentCode" : {
+            "maxLength" : 50,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "departmentName" : {
+            "maxLength" : 255,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "description" : {
+            "maxLength" : 500,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "branchId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "managerId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "parentId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "status" : {
+            "type" : "string"
+          }
+        }
+      },
+      "ApiResponseDepartmentResponseDTO" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/DepartmentResponseDTO"
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "DepartmentResponseDTO" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "departmentCode" : {
+            "type" : "string"
+          },
+          "departmentName" : {
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "branchId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "branchCode" : {
+            "type" : "string"
+          },
+          "branchName" : {
+            "type" : "string"
+          },
+          "managerId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "managerName" : {
+            "type" : "string"
+          },
+          "managerEmail" : {
+            "type" : "string"
+          },
+          "parentId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "parentName" : {
+            "type" : "string"
+          },
+          "memberCount" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "createdAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "updatedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        },
+        "description" : "Dữ liệu trả về (payload)"
+      },
+      "BranchRequestDTO" : {
+        "type" : "object",
+        "properties" : {
+          "branchCode" : {
+            "type" : "string"
+          },
+          "branchName" : {
+            "type" : "string"
+          },
+          "address" : {
+            "type" : "string"
+          },
+          "latitude" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "longitude" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "radiusMeters" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "accuracyToleranceMeters" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "maxAllowedAccuracy" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "allowedIpRanges" : {
+            "type" : "string"
+          },
+          "wifiSsid" : {
+            "type" : "string"
+          },
+          "verificationMode" : {
+            "type" : "string"
+          },
+          "managerId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "parentId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "isHeadquarters" : {
+            "type" : "boolean"
+          },
+          "status" : {
+            "type" : "string"
+          }
+        }
+      },
+      "ApiResponseBranchResponseDTO" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/BranchResponseDTO"
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "BranchResponseDTO" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "branchCode" : {
+            "type" : "string"
+          },
+          "branchName" : {
+            "type" : "string"
+          },
+          "address" : {
+            "type" : "string"
+          },
+          "latitude" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "longitude" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "radiusMeters" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "accuracyToleranceMeters" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "maxAllowedAccuracy" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "allowedIpRanges" : {
+            "type" : "string"
+          },
+          "wifiSsid" : {
+            "type" : "string"
+          },
+          "verificationMode" : {
+            "type" : "string"
+          },
+          "managerId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "managerName" : {
+            "type" : "string"
+          },
+          "managerEmail" : {
+            "type" : "string"
+          },
+          "parentId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "parentName" : {
+            "type" : "string"
+          },
+          "parentCode" : {
+            "type" : "string"
+          },
+          "children" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/BranchResponseDTO"
+            }
+          },
+          "isHeadquarters" : {
+            "type" : "boolean"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "createdAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "updatedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        },
+        "description" : "Dữ liệu trả về (payload)"
+      },
+      "ApiResponseUserResponseDTO" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/UserResponseDTO"
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "UserResponseDTO" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "fullName" : {
+            "type" : "string"
+          },
+          "email" : {
+            "type" : "string"
+          },
+          "department" : {
+            "type" : "string"
+          },
+          "departmentId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "departmentCode" : {
+            "type" : "string"
+          },
+          "role" : {
+            "type" : "string"
+          },
+          "jobTitle" : {
+            "type" : "string"
+          },
+          "jobTitleId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "avatarPath" : {
+            "type" : "string"
+          },
+          "shiftId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "shiftName" : {
+            "type" : "string"
+          },
+          "branchId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "branchName" : {
+            "type" : "string"
+          },
+          "branchCode" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "employeeCode" : {
+            "type" : "string"
+          },
+          "baseSalary" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        },
+        "description" : "Dữ liệu trả về (payload)"
+      },
+      "ApiResponseShiftChangeRequestDTO" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/ShiftChangeRequestDTO"
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "ShiftChangeRequestDTO" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "userId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "userName" : {
+            "type" : "string"
+          },
+          "employeeCode" : {
+            "type" : "string"
+          },
+          "department" : {
+            "type" : "string"
+          },
+          "targetDate" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "currentShiftId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "currentShiftName" : {
+            "type" : "string"
+          },
+          "requestedShiftId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "requestedShiftName" : {
+            "type" : "string"
+          },
+          "requestedShiftTime" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "approverName" : {
+            "type" : "string"
+          },
+          "rejectionReason" : {
+            "type" : "string"
+          },
+          "createdAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        },
+        "description" : "Dữ liệu trả về (payload)"
+      },
+      "ScheduleRequestDTO" : {
+        "type" : "object",
+        "properties" : {
+          "userId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "shiftId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "scheduleDate" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "note" : {
+            "type" : "string"
+          }
+        }
+      },
+      "ApiResponseScheduleResponseDTO" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/ScheduleResponseDTO"
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "ScheduleResponseDTO" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "userId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "employeeCode" : {
+            "type" : "string"
+          },
+          "fullName" : {
+            "type" : "string"
+          },
+          "shiftId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "shiftName" : {
+            "type" : "string"
+          },
+          "scheduleDate" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "note" : {
+            "type" : "string"
+          }
+        },
+        "description" : "Dữ liệu trả về (payload)"
+      },
+      "ApiResponseLeaveRequestDTO" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/LeaveRequestDTO"
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "LeaveRequestDTO" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "userId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "userName" : {
+            "type" : "string"
+          },
+          "department" : {
+            "type" : "string"
+          },
+          "type" : {
+            "type" : "string"
+          },
+          "startDate" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "endDate" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "createdAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "attachmentPath" : {
+            "type" : "string"
+          },
+          "employeeCode" : {
+            "type" : "string"
+          }
+        },
+        "description" : "Dữ liệu trả về (payload)"
+      },
+      "ApiResponseAttendanceCorrection" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/AttendanceCorrection"
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "Attendance" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "user" : {
+            "$ref" : "#/components/schemas/User"
+          },
+          "shift" : {
+            "$ref" : "#/components/schemas/Shift"
+          },
+          "branch" : {
+            "$ref" : "#/components/schemas/Branch"
+          },
+          "date" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "checkInTime" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "ON_TIME", "LATE", "EARLY_LEAVE", "LATE_AND_EARLY_LEAVE", "HALF_DAY", "FORGOT_CHECKOUT", "ABSENT", "APPROVED_LEAVE", "REMOTE", "PENDING_REMOTE", "OUT_TIME", "REJECTED" ]
+          },
+          "note" : {
+            "type" : "string"
+          },
+          "totalHours" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "overtimeMinutes" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "nightHours" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "breakDurationMinutes" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "isOvernight" : {
+            "type" : "boolean"
+          },
+          "isCrossBranch" : {
+            "type" : "boolean"
+          },
+          "verificationMode" : {
+            "type" : "string"
+          },
+          "actualLatitude" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "actualLongitude" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "actualAccuracy" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "actualDistanceMeters" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "actualIp" : {
+            "type" : "string"
+          },
+          "checkOutLatitude" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "checkOutLongitude" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "checkOutAccuracy" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "checkOutDistanceMeters" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "checkOutIp" : {
+            "type" : "string"
+          },
+          "snapshotPath" : {
+            "type" : "string"
+          },
+          "snapshotOutPath" : {
+            "type" : "string"
+          },
+          "checkOutTime" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "snapshotBase64" : {
+            "type" : "string"
+          }
+        }
+      },
+      "AttendanceCorrection" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "user" : {
+            "$ref" : "#/components/schemas/User"
+          },
+          "attendance" : {
+            "$ref" : "#/components/schemas/Attendance"
+          },
+          "requestedCheckInTime" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "requestedCheckOutTime" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "approver" : {
+            "$ref" : "#/components/schemas/User"
+          },
+          "createdAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        },
+        "description" : "Dữ liệu trả về (payload)"
+      },
+      "ApiResponseMapStringObject" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "object",
+              "description" : "Dữ liệu trả về (payload)"
+            },
+            "description" : "Dữ liệu trả về (payload)"
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "ApiResponseAttendance" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/Attendance"
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "ApiResponseListShift" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "array",
+            "description" : "Dữ liệu trả về (payload)",
+            "items" : {
+              "$ref" : "#/components/schemas/Shift"
+            }
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "ApiResponseListShiftChangeRequestDTO" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "array",
+            "description" : "Dữ liệu trả về (payload)",
+            "items" : {
+              "$ref" : "#/components/schemas/ShiftChangeRequestDTO"
+            }
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "ApiResponseListScheduleResponseDTO" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "array",
+            "description" : "Dữ liệu trả về (payload)",
+            "items" : {
+              "$ref" : "#/components/schemas/ScheduleResponseDTO"
+            }
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "ApiResponseListMapStringObject" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "array",
+            "description" : "Dữ liệu trả về (payload)",
+            "items" : {
+              "type" : "object",
+              "additionalProperties" : {
+                "type" : "object",
+                "description" : "Dữ liệu trả về (payload)"
+              },
+              "description" : "Dữ liệu trả về (payload)"
+            }
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "ApiResponseListPayrollResponseDTO" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "array",
+            "description" : "Dữ liệu trả về (payload)",
+            "items" : {
+              "$ref" : "#/components/schemas/PayrollResponseDTO"
+            }
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "PayrollResponseDTO" : {
+        "type" : "object",
+        "properties" : {
+          "userId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "employeeCode" : {
+            "type" : "string"
+          },
+          "fullName" : {
+            "type" : "string"
+          },
+          "department" : {
+            "type" : "string"
+          },
+          "baseSalary" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "standardDays" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "paidDays" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "lateDays" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "earlyLeaveDays" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "absentDays" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "totalOtHours" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "otSalary" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "dailyRate" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "penaltyAmount" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "actualSalary" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "finalSalary" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        },
+        "description" : "Dữ liệu trả về (payload)"
+      },
+      "ApiResponseMapStringListResponse" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "array",
+              "description" : "Dữ liệu trả về (payload)",
+              "items" : {
+                "$ref" : "#/components/schemas/Response"
+              }
+            },
+            "description" : "Dữ liệu trả về (payload)"
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "ApiResponseListLeaveRequestDTO" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "array",
+            "description" : "Dữ liệu trả về (payload)",
+            "items" : {
+              "$ref" : "#/components/schemas/LeaveRequestDTO"
+            }
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "ApiResponseListDepartmentResponseDTO" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "array",
+            "description" : "Dữ liệu trả về (payload)",
+            "items" : {
+              "$ref" : "#/components/schemas/DepartmentResponseDTO"
+            }
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "ApiResponseListUserResponseDTO" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "array",
+            "description" : "Dữ liệu trả về (payload)",
+            "items" : {
+              "$ref" : "#/components/schemas/UserResponseDTO"
+            }
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "ApiResponseListAttendanceCorrection" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "array",
+            "description" : "Dữ liệu trả về (payload)",
+            "items" : {
+              "$ref" : "#/components/schemas/AttendanceCorrection"
+            }
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "ApiResponseListBranchResponseDTO" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "array",
+            "description" : "Dữ liệu trả về (payload)",
+            "items" : {
+              "$ref" : "#/components/schemas/BranchResponseDTO"
+            }
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "ApiResponseListAttendance" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "array",
+            "description" : "Dữ liệu trả về (payload)",
+            "items" : {
+              "$ref" : "#/components/schemas/Attendance"
+            }
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "ApiResponseListAuditLog" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "array",
+            "description" : "Dữ liệu trả về (payload)",
+            "items" : {
+              "$ref" : "#/components/schemas/AuditLog"
+            }
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "AuditLog" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "action" : {
+            "type" : "string"
+          },
+          "entityName" : {
+            "type" : "string"
+          },
+          "entityId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "performedBy" : {
+            "type" : "string"
+          },
+          "oldValues" : {
+            "type" : "string"
+          },
+          "newValues" : {
+            "type" : "string"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        },
+        "description" : "Dữ liệu trả về (payload)"
+      }
+    },
+    "securitySchemes" : {
+      "bearerAuth" : {
+        "type" : "http",
+        "description" : "Nhập JWT token theo định dạng: Bearer <token>",
+        "name" : "bearerAuth",
+        "scheme" : "bearer",
+        "bearerFormat" : "JWT"
+      }
+    }
+  }
+}

@@ -1,18 +1,29 @@
 package com.attendance.model;
 
 import jakarta.persistence.*;
-import lombok.Data;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 import java.sql.Date;
 import java.sql.Timestamp;
 
 @Entity
 @Table(name = "leave_requests")
-@Data // Lombok tự động tạo Getter/Setter
+@Getter
+@Setter
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
 public class LeaveRequest {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @Column(name = "tenant_id", nullable = false)
+    private Long tenantId;
 
     @ManyToOne
     @JoinColumn(name = "user_id", nullable = false)
@@ -30,8 +41,9 @@ public class LeaveRequest {
     @Column(name = "reason", length = 500)
     private String reason;
 
+    @Builder.Default
     @Column(name = "status", nullable = false)
-    private String status = "PENDING"; // PENDING, APPROVED, REJECTED
+    private String status = ApprovalStatus.PENDING.value();
 
     @Column(name = "attachment_path")
     private String attachmentPath;
@@ -42,5 +54,8 @@ public class LeaveRequest {
     @PrePersist
     protected void onCreate() {
         createdAt = new Timestamp(System.currentTimeMillis());
+        if (tenantId == null && user != null) {
+            tenantId = user.getTenantId();
+        }
     }
 }

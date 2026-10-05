@@ -1,80 +1,105 @@
 package com.attendance.controller;
 
+import com.attendance.dto.ApiResponse;
 import com.attendance.dto.ScheduleRequestDTO;
 import com.attendance.dto.ScheduleResponseDTO;
+import com.attendance.exception.AppException;
+import com.attendance.exception.ErrorCode;
 import com.attendance.model.Shift;
 import com.attendance.model.User;
 import com.attendance.model.UserShiftSchedule;
+import com.attendance.service.AuthenticatedUserService;
+import com.attendance.service.DataScopeService;
 import com.attendance.repository.ShiftRepository;
 import com.attendance.repository.UserRepository;
 import com.attendance.repository.UserShiftScheduleRepository;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.sql.Date;
 import java.util.List;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/v1/schedules")
+@RequiredArgsConstructor
 public class ScheduleController {
 
-    @Autowired
-    private UserShiftScheduleRepository scheduleRepository;
-
-    @Autowired
-    private UserRepository userRepository;
-
-    @Autowired
-    private ShiftRepository shiftRepository;
+    private final UserShiftScheduleRepository scheduleRepository;
+    private final UserRepository userRepository;
+    private final ShiftRepository shiftRepository;
+    private final AuthenticatedUserService authenticatedUserService;
+    private final DataScopeService dataScopeService;
 
     @GetMapping
-    public ResponseEntity<?> getSchedules(@RequestParam Date startDate, @RequestParam Date endDate) {
-        List<UserShiftSchedule> schedules = scheduleRepository.findByScheduleDateBetween(startDate, endDate);
+    public ApiResponse<List<ScheduleResponseDTO>> getSchedules(@RequestParam Date startDate, @RequestParam Date endDate) {
+        List<UserShiftSchedule> schedules = scheduleRepository.findByTenantIdAndUserIdInAndScheduleDateBetween(
+                dataScopeService.currentTenantId(), dataScopeService.visibleUserIds(), startDate, endDate);
         
-        List<ScheduleResponseDTO> response = schedules.stream().map(s -> new ScheduleResponseDTO(
-                s.getId(),
-                s.getUser().getId(),
-                s.getUser().getEmployeeCode(),
-                s.getUser().getFullName(),
-                s.getShift().getId(),
-                s.getShift().getShiftName(),
-                s.getScheduleDate(),
-                s.getNote()
-        )).collect(Collectors.toList());
+        List<ScheduleResponseDTO> response = schedules.stream().map(s -> ScheduleResponseDTO.builder()
+                .id(s.getId())
+                .userId(s.getUser().getId())
+                .employeeCode(s.getUser().getEmployeeCode())
+                .fullName(s.getUser().getFullName())
+                .shiftId(s.getShift().getId())
+                .shiftName(s.getShift().getShiftName())
+                .scheduleDate(s.getScheduleDate())
+                .note(s.getNote())
+                .build()
+        ).collect(Collectors.toList());
         
-        return ResponseEntity.ok(response);
+        return ApiResponse.success(response);
     }
 
     @PostMapping
-    public ResponseEntity<?> createOrUpdateSchedule(@RequestBody ScheduleRequestDTO dto) {
-        User user = userRepository.findById(dto.getUserId())
-                .orElseThrow(() -> new RuntimeException("User not found"));
-        Shift shift = shiftRepository.findById(dto.getShiftId())
-                .orElseThrow(() -> new RuntimeException("Shift not found"));
+    public ApiResponse<ScheduleResponseDTO> createOrUpdateSchedule(@RequestBody ScheduleRequestDTO dto) {
+        if (!dataScopeService.canAccessUser(dto.getUserId())) {
+            throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền thao tác lịch của nhân viên này");
+        }
+        Long tenantId = dataScopeService.currentTenantId();
+        User user = userRepository.findByTenantIdAndIdIn(tenantId, List.of(dto.getUserId())).stream().findFirst()
+                .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
+        Shift shift = shiftRepository.findByTenantIdAndId(tenantId, dto.getShiftId())
+                .orElseThrow(() -> new AppException(ErrorCode.SHIFT_NOT_FOUND));
 
-        Optional<UserShiftSchedule> existing = scheduleRepository.findByUserIdAndScheduleDate(user.getId(), dto.getScheduleDate());
+        Optional<UserShiftSchedule> existing = scheduleRepository.findByTenantIdAndUserIdAndScheduleDate(
+                tenantId, user.getId(), dto.getScheduleDate());
         
-        UserShiftSchedule schedule = existing.orElse(new UserShiftSchedule());
+        UserShiftSchedule schedule = existing.orElseGet(() -> UserShiftSchedule.builder().build());
+        schedule.setTenantId(tenantId);
         schedule.setUser(user);
         schedule.setShift(shift);
         schedule.setScheduleDate(dto.getScheduleDate());
         schedule.setNote(dto.getNote());
         
-        scheduleRepository.save(schedule);
+        UserShiftSchedule saved = scheduleRepository.save(schedule);
+
+        ScheduleResponseDTO res = ScheduleResponseDTO.builder()
+                .id(saved.getId())
+                .userId(user.getId())
+                .employeeCode(user.getEmployeeCode())
+                .fullName(user.getFullName())
+                .shiftId(shift.getId())
+                .shiftName(shift.getShiftName())
+                .scheduleDate(saved.getScheduleDate())
+                .note(saved.getNote())
+                .build();
         
-        return ResponseEntity.ok("Lưu lịch xếp ca thành công");
+        return ApiResponse.success("Lưu lịch xếp ca thành công", res);
     }
 
     @DeleteMapping
-    public ResponseEntity<?> deleteSchedule(@RequestParam Long userId, @RequestParam Date scheduleDate) {
-        Optional<UserShiftSchedule> existing = scheduleRepository.findByUserIdAndScheduleDate(userId, scheduleDate);
+    public ApiResponse<Void> deleteSchedule(@RequestParam Long userId, @RequestParam Date scheduleDate) {
+        if (!dataScopeService.canAccessUser(userId)) {
+            throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền xóa lịch của nhân viên này");
+        }
+        Optional<UserShiftSchedule> existing = scheduleRepository.findByTenantIdAndUserIdAndScheduleDate(
+                dataScopeService.currentTenantId(), userId, scheduleDate);
         if (existing.isPresent()) {
             scheduleRepository.delete(existing.get());
-            return ResponseEntity.ok("Xóa lịch xếp ca thành công (Nhân viên sẽ quay về ca mặc định)");
+            return ApiResponse.success("Xóa lịch xếp ca thành công (Nhân viên sẽ quay về ca mặc định)", null);
         }
-        return ResponseEntity.badRequest().body("Không tìm thấy lịch xếp ca đặc biệt trong ngày này.");
+        throw new AppException(ErrorCode.SHIFT_NOT_FOUND, "Không tìm thấy lịch xếp ca đặc biệt trong ngày này.");
     }
 }

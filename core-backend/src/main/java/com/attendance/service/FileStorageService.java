@@ -2,18 +2,40 @@ package com.attendance.service;
 
 import com.cloudinary.Cloudinary;
 import com.cloudinary.utils.ObjectUtils;
+import io.minio.MinioClient;
+import io.minio.PutObjectArgs;
+import io.minio.RemoveObjectArgs;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-
 import org.springframework.web.multipart.MultipartFile;
+
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
 import java.util.Base64;
 import java.util.Map;
 
 @Service
+@RequiredArgsConstructor
+@Slf4j
 public class FileStorageService {
 
-    @Autowired
+    @Autowired(required = false)
     private Cloudinary cloudinary;
+
+    @Autowired(required = false)
+    private MinioClient minioClient;
+
+    @Value("${storage.type:minio}")
+    private String storageType;
+
+    @Value("${minio.external-endpoint:http://localhost:9000}")
+    private String minioExternalEndpoint;
+
+    @Value("${minio.bucket-name:attendance}")
+    private String minioBucketName;
 
     public String saveSnapshot(String imageBase64, String filePrefix, Long userId) {
         if (imageBase64 == null || imageBase64.isEmpty()) {
@@ -25,23 +47,42 @@ public class FileStorageService {
             String imageString = parts.length > 1 ? parts[1] : parts[0];
             byte[] imageBytes = Base64.getDecoder().decode(imageString);
 
-            String fileName = filePrefix + "_" + userId + "_" + System.currentTimeMillis();
-            
-            String subFolder = "snapshots";
-            if ("avatar".equals(filePrefix)) {
-                subFolder = "employees";
+            String fileName = filePrefix + "_" + userId + "_" + System.currentTimeMillis() + ".jpg";
+            String subFolder = "avatar".equals(filePrefix) ? "avatars" : "snapshots";
+
+            // Ưu tiên MinIO Self-Hosted Object Storage
+            if ("minio".equalsIgnoreCase(storageType) && minioClient != null) {
+                String objectPath = subFolder + "/" + fileName;
+                try (InputStream stream = new ByteArrayInputStream(imageBytes)) {
+                    minioClient.putObject(
+                            PutObjectArgs.builder()
+                                    .bucket(minioBucketName)
+                                    .object(objectPath)
+                                    .stream(stream, imageBytes.length, -1)
+                                    .contentType("image/jpeg")
+                                    .build()
+                    );
+                }
+                String fileUrl = trimTrailingSlash(minioExternalEndpoint) + "/" + minioBucketName + "/" + objectPath;
+                log.info("Uploaded snapshot to MinIO: {}", fileUrl);
+                return fileUrl;
             }
 
-            // Upload to Cloudinary
-            @SuppressWarnings("unchecked")
-            Map<String, Object> uploadResult = cloudinary.uploader().upload(imageBytes, ObjectUtils.asMap(
-                "folder", "attendance-system/" + subFolder,
-                "public_id", fileName
-            ));
+            // Fallback sang Cloudinary nếu cấu hình storageType = cloudinary
+            if (cloudinary != null) {
+                String publicId = filePrefix + "_" + userId + "_" + System.currentTimeMillis();
+                @SuppressWarnings("unchecked")
+                Map<String, Object> uploadResult = cloudinary.uploader().upload(imageBytes, ObjectUtils.asMap(
+                        "folder", "attendance-system/" + subFolder,
+                        "public_id", publicId
+                ));
+                return uploadResult.get("secure_url").toString();
+            }
 
-            return uploadResult.get("secure_url").toString();
+            log.warn("No storage provider available to save snapshot.");
+            return null;
         } catch (Exception e) {
-            System.out.println("Lỗi khi tải ảnh lên Cloudinary: " + e.getMessage());
+            log.error("Lỗi khi lưu ảnh snapshot: {}", e.getMessage(), e);
             return null;
         }
     }
@@ -59,46 +100,93 @@ public class FileStorageService {
             }
 
             String fileName = filePrefix + "_" + userId + "_" + System.currentTimeMillis() + extension;
-            
             String subFolder = "documents";
 
-            @SuppressWarnings("unchecked")
-            Map<String, Object> uploadResult = cloudinary.uploader().upload(file.getBytes(), ObjectUtils.asMap(
-                "folder", "attendance-system/" + subFolder,
-                "public_id", fileName,
-                "resource_type", "auto" // Hỗ trợ cả PDF, Image, Raw...
-            ));
+            // Ưu tiên MinIO
+            if ("minio".equalsIgnoreCase(storageType) && minioClient != null) {
+                String objectPath = subFolder + "/" + fileName;
+                String contentType = file.getContentType() != null ? file.getContentType() : "application/octet-stream";
+                try (InputStream stream = file.getInputStream()) {
+                    minioClient.putObject(
+                            PutObjectArgs.builder()
+                                    .bucket(minioBucketName)
+                                    .object(objectPath)
+                                    .stream(stream, file.getSize(), -1)
+                                    .contentType(contentType)
+                                    .build()
+                    );
+                }
+                String fileUrl = trimTrailingSlash(minioExternalEndpoint) + "/" + minioBucketName + "/" + objectPath;
+                log.info("Uploaded document to MinIO: {}", fileUrl);
+                return fileUrl;
+            }
 
-            return uploadResult.get("secure_url").toString();
+            // Fallback Cloudinary
+            if (cloudinary != null) {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> uploadResult = cloudinary.uploader().upload(file.getBytes(), ObjectUtils.asMap(
+                        "folder", "attendance-system/" + subFolder,
+                        "public_id", filePrefix + "_" + userId + "_" + System.currentTimeMillis(),
+                        "resource_type", "auto"
+                ));
+                return uploadResult.get("secure_url").toString();
+            }
+
+            return null;
         } catch (Exception e) {
-            System.out.println("Lỗi khi tải file lên Cloudinary: " + e.getMessage());
+            log.error("Lỗi khi tải file: {}", e.getMessage(), e);
             return null;
         }
     }
 
     public void deleteFile(String url) {
-        if (url == null || url.isEmpty() || !url.contains("attendance-system/")) {
+        if (url == null || url.isEmpty()) {
             return;
         }
         try {
-            int startIndex = url.indexOf("attendance-system/");
-            int endIndex = url.lastIndexOf(".");
-            
-            String resourceType = "image";
-            if (url.contains("/raw/upload/")) {
-                resourceType = "raw";
-            } else if (url.contains("/video/upload/")) {
-                resourceType = "video";
+            // Xóa file trên MinIO
+            if (url.contains("/" + minioBucketName + "/") && minioClient != null) {
+                int bucketIdx = url.indexOf("/" + minioBucketName + "/");
+                String objectPath = url.substring(bucketIdx + minioBucketName.length() + 2);
+                minioClient.removeObject(
+                        RemoveObjectArgs.builder()
+                                .bucket(minioBucketName)
+                                .object(objectPath)
+                                .build()
+                );
+                log.info("Deleted object from MinIO: {}", objectPath);
+                return;
             }
-            
-            if (endIndex == -1 || endIndex < startIndex || "raw".equals(resourceType)) {
-                endIndex = url.length();
+
+            // Xóa file trên Cloudinary
+            if (cloudinary != null && url.contains("attendance-system/")) {
+                int startIndex = url.indexOf("attendance-system/");
+                int endIndex = url.lastIndexOf(".");
+
+                String resourceType = "image";
+                if (url.contains("/raw/upload/")) {
+                    resourceType = "raw";
+                } else if (url.contains("/video/upload/")) {
+                    resourceType = "video";
+                }
+
+                if (endIndex == -1 || endIndex < startIndex || "raw".equals(resourceType)) {
+                    endIndex = url.length();
+                }
+
+                String publicId = url.substring(startIndex, endIndex);
+                cloudinary.uploader().destroy(publicId, ObjectUtils.asMap("resource_type", resourceType));
+                log.info("Deleted object from Cloudinary: {}", publicId);
             }
-            
-            String publicId = url.substring(startIndex, endIndex);
-            cloudinary.uploader().destroy(publicId, ObjectUtils.asMap("resource_type", resourceType));
         } catch (Exception e) {
-            System.out.println("Lỗi khi xóa file trên Cloudinary: " + e.getMessage());
+            log.error("Lỗi khi xóa file: {}", e.getMessage(), e);
         }
+    }
+
+    private String trimTrailingSlash(String value) {
+        if (value == null || value.isBlank()) {
+            return "http://localhost:9000";
+        }
+        return value.endsWith("/") ? value.substring(0, value.length() - 1) : value;
     }
 }

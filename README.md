@@ -145,14 +145,10 @@ Attendance-System-MVP/
    *(Bạn có thể tùy chỉnh lại mật khẩu MySQL, JWT Secret hoặc API Key trong file `.env` nếu cần)*.
 
 2. **Khởi động hệ thống:**
-   - Nếu bạn đã có MySQL chạy trên máy host (Port 3306):
-     ```bash
-     docker compose up --build
-     ```
-   - Nếu muốn Docker tự dựng luôn container MySQL database:
-     ```bash
-     docker compose --profile docker-db up --build
-     ```
+   ```bash
+   docker compose up --build -d
+   ```
+   *(Toàn bộ các dịch vụ gồm MySQL DB, Backend, AI Face Service, Frontend và ngrok sẽ tự động khởi động)*.
 
 3. **Truy cập ứng dụng:**
    - Đăng nhập hệ thống: `http://localhost:8080/login.html`

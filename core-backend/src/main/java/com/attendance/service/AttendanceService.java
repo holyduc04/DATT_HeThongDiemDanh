@@ -1,10 +1,14 @@
 package com.attendance.service;
 
 import com.attendance.model.Attendance;
+import com.attendance.model.AttendanceStatus;
 import com.attendance.model.User;
 import com.attendance.repository.AttendanceRepository;
-import org.springframework.beans.factory.annotation.Autowired;
+import com.attendance.repository.LeaveRequestRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.Date;
 import java.sql.Timestamp;
@@ -18,16 +22,16 @@ import com.attendance.model.UserShiftSchedule;
 import com.attendance.repository.UserShiftScheduleRepository;
 
 @Service
+@RequiredArgsConstructor
 public class AttendanceService {
 
-    @Autowired
-    private AttendanceRepository attendanceRepository;
-    
-    @Autowired
-    private UserShiftScheduleRepository userShiftScheduleRepository;
+    private final AttendanceRepository attendanceRepository;
+    private final UserShiftScheduleRepository userShiftScheduleRepository;
+    private final LeaveRequestRepository leaveRequestRepository;
+    private final FileStorageService fileStorageService;
 
-    @Autowired
-    private com.attendance.repository.LeaveRequestRepository leaveRequestRepository;
+    @Value("${attendance.policy.grace-period-minutes:5}")
+    private int gracePeriodMinutes;
 
     public Shift getEffectiveShift(User user, Date date) {
         Optional<UserShiftSchedule> schedule = userShiftScheduleRepository.findByUserIdAndScheduleDate(user.getId(), date);
@@ -37,7 +41,8 @@ public class AttendanceService {
         return user.getShift();
     }
 
-    public void saveCheckIn(User user, String snapshotPath) {
+    @Transactional
+    public Attendance saveCheckIn(User user, String snapshotPath) {
         Date today = Date.valueOf(LocalDate.now());
 
         Optional<Attendance> existingRecord = attendanceRepository.findByUserIdAndDate(user.getId(), today);
@@ -45,16 +50,16 @@ public class AttendanceService {
             throw new RuntimeException("Bạn đã điểm danh trong ngày hôm nay rồi!");
         }
 
-        Attendance attendance = new Attendance();
-        attendance.setUser(user);
-        attendance.setDate(today);
-
         LocalDateTime now = LocalDateTime.now();
-        attendance.setCheckInTime(Timestamp.valueOf(now));
-        attendance.setSnapshotPath(snapshotPath);
+        Attendance attendance = Attendance.builder()
+                .user(user)
+                .date(today)
+                .checkInTime(Timestamp.valueOf(now))
+                .snapshotPath(snapshotPath)
+                .build();
         
         calculateAndSetCheckInStatus(attendance, user, now, today);
-        attendanceRepository.save(attendance);
+        return attendanceRepository.save(attendance);
     }
 
     public void calculateAndSetCheckInStatus(Attendance attendance, User user, LocalDateTime now, Date today) {
@@ -68,40 +73,42 @@ public class AttendanceService {
             workingEnd = effectiveShift.getEndTime();
         }
 
-        LocalTime allowedLateTime = workingStart.plusMinutes(5);
+        LocalTime allowedLateTime = workingStart.plusMinutes(gracePeriodMinutes);
         boolean isOvernight = workingEnd.isBefore(workingStart);
 
         if (!isOvernight) {
             if (checkInTime.isAfter(workingEnd)) {
-                attendance.setStatus("OUT_TIME");
+                attendance.setStatus(AttendanceStatus.OUT_TIME);
             } else if (checkInTime.isAfter(allowedLateTime)) {
-                attendance.setStatus("LATE");
+                attendance.setStatus(AttendanceStatus.LATE);
             } else {
-                attendance.setStatus("ON_TIME");
+                attendance.setStatus(AttendanceStatus.ON_TIME);
             }
         } else {
             if (checkInTime.isAfter(workingEnd) && checkInTime.isBefore(workingStart)) {
-                attendance.setStatus("OUT_TIME");
+                attendance.setStatus(AttendanceStatus.OUT_TIME);
             } else {
                 if (checkInTime.isAfter(allowedLateTime) || checkInTime.isBefore(workingEnd) || checkInTime.equals(workingEnd)) {
-                    attendance.setStatus("LATE");
+                    attendance.setStatus(AttendanceStatus.LATE);
                 } else {
-                    attendance.setStatus("ON_TIME");
+                    attendance.setStatus(AttendanceStatus.ON_TIME);
                 }
             }
         }
     }
 
-    public void reCheckIn(Attendance attendance, User user, String snapshotPath) {
+    @Transactional
+    public Attendance reCheckIn(Attendance attendance, User user, String snapshotPath) {
         LocalDateTime now = LocalDateTime.now();
         attendance.setCheckInTime(Timestamp.valueOf(now));
         attendance.setSnapshotPath(snapshotPath);
         attendance.setNote("Đã check-in lại bằng camera sau khi bị từ chối đơn từ xa");
         calculateAndSetCheckInStatus(attendance, user, now, Date.valueOf(now.toLocalDate()));
-        attendanceRepository.save(attendance);
+        return attendanceRepository.save(attendance);
     }
 
-    public String saveCheckOut(User user, String snapshotPath) {
+    @Transactional
+    public Attendance saveCheckOutRecord(User user, String snapshotPath) {
         Attendance attendance = attendanceRepository.findActiveCheckInForCheckOut(user.getId())
                 .orElseThrow(() -> new RuntimeException("Bạn chưa Check-in cho ca làm việc mới, hoặc đơn chờ đã kết thúc!"));
 
@@ -124,11 +131,35 @@ public class AttendanceService {
         attendance.setTotalHours(totalMinutes); // Lưu số phút vào DB
 
         calculateAndSetCheckOutStatus(attendance, user, now, today);
-        attendanceRepository.save(attendance);
+        return attendanceRepository.save(attendance);
+    }
 
+    public String saveCheckOut(User user, String snapshotPath) {
+        Attendance attendance = saveCheckOutRecord(user, snapshotPath);
+        int totalMinutes = attendance.getTotalHours() != null ? attendance.getTotalHours() : 0;
         long hours = totalMinutes / 60;
         long mins = totalMinutes % 60;
         return String.format("Check-out thành công! Tổng thời gian: %d giờ %d phút.", hours, mins);
+    }
+
+    @org.springframework.scheduling.annotation.Async("snapshotExecutor")
+    public void uploadAndAttachSnapshotAsync(Long attendanceId, boolean isCheckOut, String frameBase64, Long userId) {
+        if (frameBase64 == null || frameBase64.isBlank() || attendanceId == null) {
+            return;
+        }
+        try {
+            String prefix = isCheckOut ? "snapshot_out" : "checkin";
+            String url = fileStorageService.saveSnapshot(frameBase64, prefix, userId);
+            if (url != null) {
+                if (isCheckOut) {
+                    attendanceRepository.updateSnapshotOutPath(attendanceId, url);
+                } else {
+                    attendanceRepository.updateSnapshotPath(attendanceId, url);
+                }
+            }
+        } catch (Exception e) {
+            System.err.println("Async snapshot upload failed for attendance ID " + attendanceId + ": " + e.getMessage());
+        }
     }
 
     public Optional<Attendance> getTodayAttendance(User user) {
@@ -154,10 +185,10 @@ public class AttendanceService {
             if (checkOutTime.isAfter(workingStart)) isEarly = true;
         }
 
-        if (isEarly && "ON_TIME".equals(attendance.getStatus())) {
-            attendance.setStatus("EARLY_LEAVE");
-        } else if (isEarly && "LATE".equals(attendance.getStatus())) {
-            attendance.setStatus("LATE_AND_EARLY_LEAVE");
+        if (isEarly && attendance.getStatus() == AttendanceStatus.ON_TIME) {
+            attendance.setStatus(AttendanceStatus.EARLY_LEAVE);
+        } else if (isEarly && attendance.getStatus() == AttendanceStatus.LATE) {
+            attendance.setStatus(AttendanceStatus.LATE_AND_EARLY_LEAVE);
         }
     }
 

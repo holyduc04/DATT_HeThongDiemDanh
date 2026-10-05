@@ -1,18 +1,29 @@
 package com.attendance.model;
 
 import jakarta.persistence.*;
-import lombok.Data;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 import java.sql.Date;
 import java.sql.Timestamp;
 
 @Entity
 @Table(name = "shift_change_requests")
-@Data
+@Getter
+@Setter
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
 public class ShiftChangeRequest {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @Column(name = "tenant_id", nullable = false)
+    private Long tenantId;
 
     @ManyToOne
     @JoinColumn(name = "user_id", nullable = false)
@@ -32,8 +43,9 @@ public class ShiftChangeRequest {
     @Column(name = "reason", length = 500)
     private String reason; // Lý do xin đổi ca
 
+    @Builder.Default
     @Column(name = "status", nullable = false)
-    private String status = "PENDING"; // PENDING, APPROVED, REJECTED
+    private String status = ApprovalStatus.PENDING.value();
 
     @ManyToOne
     @JoinColumn(name = "approver_id")

@@ -1,10 +1,11 @@
 package com.attendance.service;
 
 import com.attendance.model.Attendance;
+import com.attendance.model.AttendanceStatus;
 import com.attendance.repository.AttendanceRepository;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.io.ByteArrayInputStream;
@@ -16,24 +17,42 @@ import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.Collection;
 import com.attendance.repository.UserRepository;
 import com.attendance.model.User;
+import com.attendance.model.UserRole;
+import com.attendance.model.AccountStatus;
 import com.attendance.dto.PayrollResponseDTO;
+import lombok.RequiredArgsConstructor;
 import java.time.LocalDate;
 
 @Service
+@RequiredArgsConstructor
 public class ReportService {
 
-    @Autowired
-    private AttendanceRepository attendanceRepository;
-    
-    @Autowired
-    private UserRepository userRepository;
+    private final AttendanceRepository attendanceRepository;
+    private final UserRepository userRepository;
+    private final WorkingDayService workingDayService;
 
-    @Autowired
-    private WorkingDayService workingDayService;
+    @Value("${attendance.policy.penalty-per-incident:50000}")
+    private long penaltyPerIncident;
 
+    @Value("${attendance.policy.standard-work-hours-per-day:8}")
+    private int standardWorkHoursPerDay;
+
+    @Value("${attendance.policy.ot-multiplier:1.5}")
+    private double otMultiplier;
+
+    /**
+     * Compatibility entry point for existing unit tests/internal callers.
+     * HTTP endpoints must use the tenant-scoped overload below.
+     */
     public List<PayrollResponseDTO> generateMonthlyPayroll(int month, int year) {
+        return generateMonthlyPayroll(month, year, null, null);
+    }
+
+    public List<PayrollResponseDTO> generateMonthlyPayroll(int month, int year, Long tenantId,
+            Collection<Long> visibleUserIds) {
         // Lấy ngày đầu và cuối của tháng
         Calendar cal = Calendar.getInstance();
         cal.set(year, month - 1, 1, 0, 0, 0);
@@ -47,11 +66,17 @@ public class ReportService {
         Date endDate = new Date(cal.getTimeInMillis());
 
         // Lấy danh sách tất cả nhân viên (loại trừ INACTIVE)
-        List<User> users = userRepository.findAll().stream()
-                .filter(u -> !"INACTIVE".equals(u.getStatus()) && !"ROLE_ADMIN".equals(u.getRole()))
+        List<User> users = (tenantId == null
+                ? userRepository.findAll()
+                : userRepository.findByTenantIdAndIdIn(tenantId, visibleUserIds)).stream()
+                .filter(u -> AccountStatus.fromValue(u.getStatus()) != AccountStatus.INACTIVE
+                        && UserRole.fromValue(u.getRole()) != UserRole.ADMIN)
                 .collect(Collectors.toList());
 
-        List<Attendance> monthlyAttendances = attendanceRepository.findByDateBetween(startDate, endDate);
+        List<Attendance> monthlyAttendances = tenantId == null
+                ? attendanceRepository.findByDateBetween(startDate, endDate)
+                : attendanceRepository.findByTenantIdAndDateBetweenAndUserIdIn(
+                        tenantId, startDate, endDate, visibleUserIds);
 
         Map<Long, List<Attendance>> attendanceByUser = monthlyAttendances.stream()
                 .filter(a -> a.getUser() != null)
@@ -76,72 +101,107 @@ public class ReportService {
             int lateDays = 0;
             int earlyLeaveDays = 0;
             int absentDays = 0;
+            int totalOtMinutes = 0;
 
             for (Attendance record : records) {
-                String status = record.getStatus() != null ? record.getStatus().toUpperCase() : "";
+                AttendanceStatus status = record.getStatus();
+                if (status == null) {
+                    continue;
+                }
 
-                if (status.contains("ON_TIME") || status.contains("ĐÚNG GIỜ") || status.contains("LÀM TỪ XA") || status.contains("REMOTE") || status.contains("CÓ PHÉP")) {
-                    paidDays += 1.0;
-                } else if (status.contains("NỬA NGÀY")) {
-                    paidDays += 0.5;
-                } else if (status.contains("LATE") || status.contains("ĐI MUỘN")) {
-                    paidDays += 1.0;
-                    lateDays++;
-                } else if (status.contains("EARLY_LEAVE")) {
-                    paidDays += 1.0;
-                    earlyLeaveDays++;
-                } else if (status.contains("LATE_AND_EARLY_LEAVE")) {
-                    paidDays += 1.0;
-                    lateDays++;
-                    earlyLeaveDays++;
-                } else if (status.contains("QUÊN CHECK-OUT")) {
-                    paidDays += 0.5;
-                    lateDays++;
-                } else if (status.contains("VẮNG MẶT")) {
-                    absentDays++;
+                switch (status) {
+                    case LATE_AND_EARLY_LEAVE:
+                        paidDays += 1.0;
+                        lateDays++;
+                        earlyLeaveDays++;
+                        break;
+                    case LATE:
+                        paidDays += 1.0;
+                        lateDays++;
+                        break;
+                    case EARLY_LEAVE:
+                        paidDays += 1.0;
+                        earlyLeaveDays++;
+                        break;
+                    case ON_TIME:
+                    case REMOTE:
+                    case APPROVED_LEAVE:
+                        paidDays += 1.0;
+                        break;
+                    case HALF_DAY:
+                        paidDays += 0.5;
+                        break;
+                    case FORGOT_CHECKOUT:
+                        paidDays += 0.5;
+                        lateDays++;
+                        break;
+                    case ABSENT:
+                        absentDays++;
+                        break;
+                    default:
+                        // PENDING_REMOTE, OUT_TIME, REJECTED không tính công
+                        break;
+                }
+
+                // Tính toán giờ làm thêm (OT) tích lũy trong tháng
+                int standardMinutes = standardWorkHoursPerDay * 60;
+                if (record.getTotalHours() != null && record.getTotalHours() > standardMinutes) {
+                    totalOtMinutes += (record.getTotalHours() - standardMinutes);
                 }
             }
 
             Long baseSalary = u.getBaseSalary() != null ? u.getBaseSalary() : 10000000L;
-            Long dailyRate = baseSalary / standardDays;
-            Long penaltyAmount = (lateDays + earlyLeaveDays) * 50000L;
-            
-            Long actualSalary = (long) (dailyRate * paidDays);
-            Long finalSalary = actualSalary - penaltyAmount;
-            if (finalSalary < 0) finalSalary = 0L;
+            double dailyRateExact = (double) baseSalary / standardDays;
+            double hourlyRate = dailyRateExact / standardWorkHoursPerDay;
 
-            PayrollResponseDTO dto = new PayrollResponseDTO(
-                    u.getId(),
-                    u.getEmployeeCode(),
-                    u.getFullName(),
-                    u.getDepartment(),
-                    baseSalary,
-                    standardDays,
-                    paidDays,
-                    lateDays,
-                    earlyLeaveDays,
-                    absentDays,
-                    dailyRate,
-                    penaltyAmount,
-                    actualSalary,
-                    finalSalary
-            );
+            double totalOtHours = Math.round((totalOtMinutes / 60.0) * 10.0) / 10.0;
+            Long dailyRate = Math.round(dailyRateExact);
+            Long penaltyAmount = (lateDays + earlyLeaveDays) * penaltyPerIncident;
+            Long otSalary = Math.round(totalOtHours * hourlyRate * otMultiplier);
+
+            Long baseEarnedSalary = Math.round(dailyRateExact * paidDays);
+            Long actualSalary = baseEarnedSalary + otSalary;
+            Long finalSalary = Math.max(0L, actualSalary - penaltyAmount);
+
+            PayrollResponseDTO dto = PayrollResponseDTO.builder()
+                    .userId(u.getId())
+                    .employeeCode(u.getEmployeeCode())
+                    .fullName(u.getFullName())
+                    .department(u.getDepartment())
+                    .baseSalary(baseSalary)
+                    .standardDays(standardDays)
+                    .paidDays(paidDays)
+                    .lateDays(lateDays)
+                    .earlyLeaveDays(earlyLeaveDays)
+                    .absentDays(absentDays)
+                    .totalOtHours(totalOtHours)
+                    .otSalary(otSalary)
+                    .dailyRate(dailyRate)
+                    .penaltyAmount(penaltyAmount)
+                    .actualSalary(actualSalary)
+                    .finalSalary(finalSalary)
+                    .build();
             payrollList.add(dto);
         }
 
         return payrollList;
     }
 
-    public ByteArrayInputStream exportAttendanceReport(Date startDate, Date endDate, String department, Long shiftId)
+    public ByteArrayInputStream exportAttendanceReport(Date startDate, Date endDate, String department, Long shiftId,
+            Long tenantId, Collection<Long> visibleUserIds)
             throws IOException {
 
         List<Attendance> records;
 
         // 1. Lọc theo khoảng thời gian và Phòng ban (Phân quyền Admin/Manager)
         if (department != null && !department.isEmpty() && !"Tất cả".equals(department)) {
-            records = attendanceRepository.findByDateBetweenAndUser_Department(startDate, endDate, department);
+            records = attendanceRepository.findByTenantIdAndDateBetweenAndUserIdIn(
+                    tenantId, startDate, endDate, visibleUserIds).stream()
+                    .filter(a -> a.getUser() != null && department.equals(a.getUser().getDepartment()))
+                    .toList();
         } else {
-            records = attendanceRepository.findByDateBetween(startDate, endDate);
+            records = attendanceRepository.findByTenantIdAndDateBetweenAndUserIdIn(
+                    tenantId, startDate, endDate, visibleUserIds);
         }
 
         // 2. Lọc tiếp theo Ca làm việc (Dùng Stream filter)
@@ -211,19 +271,17 @@ public class ReportService {
                 List<Attendance> deptRecords = entry.getValue();
 
                 long onTime = deptRecords.stream().filter(
-                        r -> "ON_TIME".equalsIgnoreCase(r.getStatus()) || "ĐÚNG GIỜ".equalsIgnoreCase(r.getStatus()))
+                        r -> r.getStatus() == AttendanceStatus.ON_TIME || r.getStatus() == AttendanceStatus.APPROVED_LEAVE)
                         .count();
                 long late = deptRecords.stream().filter(
-                        r -> "LATE".equalsIgnoreCase(r.getStatus()) || "ĐI MUỘN".equalsIgnoreCase(r.getStatus()) || "LATE_AND_EARLY_LEAVE".equalsIgnoreCase(r.getStatus()) || "QUÊN CHECK-OUT".equalsIgnoreCase(r.getStatus()))
+                        r -> r.getStatus() == AttendanceStatus.LATE || r.getStatus() == AttendanceStatus.LATE_AND_EARLY_LEAVE || r.getStatus() == AttendanceStatus.FORGOT_CHECKOUT)
                         .count();
                 long early = deptRecords.stream().filter(
-                        r -> "EARLY_LEAVE".equalsIgnoreCase(r.getStatus()) || "LATE_AND_EARLY_LEAVE".equalsIgnoreCase(r.getStatus()))
+                        r -> r.getStatus() == AttendanceStatus.EARLY_LEAVE || r.getStatus() == AttendanceStatus.LATE_AND_EARLY_LEAVE)
                         .count();
-                long absent = deptRecords.stream().filter(r -> "VẮNG MẶT".equalsIgnoreCase(r.getStatus())).count();
-                long leave = deptRecords.stream().filter(r -> "CÓ PHÉP".equalsIgnoreCase(r.getStatus())).count();
-                long remote = deptRecords.stream().filter(
-                        r -> "LÀM TỪ XA".equalsIgnoreCase(r.getStatus()) || "REMOTE".equalsIgnoreCase(r.getStatus()))
-                        .count();
+                long absent = deptRecords.stream().filter(r -> r.getStatus() == AttendanceStatus.ABSENT).count();
+                long leave = deptRecords.stream().filter(r -> r.getStatus() == AttendanceStatus.APPROVED_LEAVE).count();
+                long remote = deptRecords.stream().filter(r -> r.getStatus() == AttendanceStatus.REMOTE).count();
 
                 Row row = summarySheet.createRow(sumRowIdx++);
                 row.createCell(0).setCellValue(deptName);
@@ -251,8 +309,7 @@ public class ReportService {
                 String deptName = entry.getKey();
                 List<Attendance> deptRecords = entry.getValue();
 
-                // Đảm bảo tên sheet an toàn cho Excel (Dưới 31 ký tự, không chứa ký tự đặc
-                // biệt)
+                // Đảm bảo tên sheet an toàn cho Excel (Dưới 31 ký tự, không chứa ký tự đặc biệt)
                 String safeSheetName = deptName.replaceAll("[/?*\\[\\]\\\\]", "_");
                 if (safeSheetName.length() > 30) {
                     safeSheetName = safeSheetName.substring(0, 27) + "...";
@@ -281,9 +338,12 @@ public class ReportService {
                     row.createCell(5).setCellValue(
                             log.getCheckOutTime() != null ? timeFormat.format(log.getCheckOutTime()) : "-");
 
-                    // Thuật toán tính số giờ làm việc thực tế
+                    // Thuật toán tính số giờ làm việc thực tế (ưu tiên số phút chuẩn hóa trong CSDL)
                     String totalHours = "--";
-                    if (log.getCheckInTime() != null && log.getCheckOutTime() != null) {
+                    if (log.getTotalHours() != null && log.getTotalHours() > 0) {
+                        int minutes = log.getTotalHours();
+                        totalHours = (minutes / 60) + "h " + (minutes % 60) + "m";
+                    } else if (log.getCheckInTime() != null && log.getCheckOutTime() != null) {
                         long diffInMillies = Math.abs(log.getCheckOutTime().getTime() - log.getCheckInTime().getTime());
                         long diffMinutes = diffInMillies / (60 * 1000);
                         totalHours = (diffMinutes / 60) + "h " + (diffMinutes % 60) + "m";
@@ -292,13 +352,16 @@ public class ReportService {
 
                     // Tô màu tự động cho cột Trạng Thái
                     Cell statusCell = row.createCell(7);
-                    String status = log.getStatus() != null ? log.getStatus() : "";
-                    statusCell.setCellValue(status);
+                    AttendanceStatus statusEnum = log.getStatus();
+                    String statusText = statusEnum != null ? statusEnum.getDescription() : "";
+                    statusCell.setCellValue(statusText);
 
-                    if ("LATE".equalsIgnoreCase(status) || "ĐI MUỘN".equalsIgnoreCase(status)
-                            || "VẮNG MẶT".equalsIgnoreCase(status)) {
+                    if (statusEnum == AttendanceStatus.LATE || statusEnum == AttendanceStatus.LATE_AND_EARLY_LEAVE
+                            || statusEnum == AttendanceStatus.EARLY_LEAVE || statusEnum == AttendanceStatus.ABSENT
+                            || statusEnum == AttendanceStatus.FORGOT_CHECKOUT) {
                         statusCell.setCellStyle(lateStyle);
-                    } else if ("ON_TIME".equalsIgnoreCase(status) || "ĐÚNG GIỜ".equalsIgnoreCase(status)) {
+                    } else if (statusEnum == AttendanceStatus.ON_TIME || statusEnum == AttendanceStatus.REMOTE
+                            || statusEnum == AttendanceStatus.APPROVED_LEAVE) {
                         statusCell.setCellStyle(onTimeStyle);
                     }
                 }

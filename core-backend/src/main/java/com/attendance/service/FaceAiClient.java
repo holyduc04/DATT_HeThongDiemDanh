@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -111,7 +112,60 @@ public class FaceAiClient {
         return null;
     }
 
+    public enum FaceVerifyResult {
+        MATCH, MISMATCH, NO_FACE, MULTI_FACE, OCCLUDED, SPOOF, AI_DOWN
+    }
+
+    /**
+     * Passive liveness (case C4): nguoi that vs anh in / video phat lai.
+     * Tra MATCH khi live (cho di tiep sang verify 1:1), SPOOF khi gia mao,
+     * NO_FACE / MULTI_FACE / AI_DOWN nhu verify thuong.
+     */
+    public FaceVerifyResult verifyLiveness(String imageBase64) {
+        HttpHeaders headers = createAuthenticatedHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+
+        Map<String, Object> requestBody = new HashMap<>();
+        requestBody.put("image_base64", imageBase64);
+
+        HttpEntity<Map<String, Object>> request = new HttpEntity<>(requestBody, headers);
+        try {
+            ResponseEntity<Map<String, Object>> response = restTemplate.exchange(
+                    baseUrl + "/api/v1/liveness",
+                    HttpMethod.POST,
+                    request,
+                    new ParameterizedTypeReference<Map<String, Object>>() {
+                    });
+
+            if (response.getStatusCode() == HttpStatus.OK && response.getBody() != null) {
+                return Boolean.TRUE.equals(response.getBody().get("live"))
+                        ? FaceVerifyResult.MATCH
+                        : FaceVerifyResult.SPOOF;
+            }
+        } catch (RestClientResponseException e) {
+            String body = e.getResponseBodyAsString();
+            if (body != null) {
+                if (body.contains("\"MULTI_FACE\"")) return FaceVerifyResult.MULTI_FACE;
+                if (body.contains("\"OCCLUDED\"")) return FaceVerifyResult.OCCLUDED;
+                if (body.contains("\"NO_FACE\"")) return FaceVerifyResult.NO_FACE;
+            }
+        } catch (Exception e) {
+            System.err.println("AI Service Error (liveness): " + e.getMessage());
+        }
+        return FaceVerifyResult.AI_DOWN;
+    }
+
     public boolean verifyFace(String imageBase64, List<Double> knownEncoding) {
+        return verifyFaceDetailed(imageBase64, knownEncoding) == FaceVerifyResult.MATCH;
+    }
+
+    /**
+     * Verify chi tiết, phân biệt đúng bản chất lỗi (mục A1 tài liệu edge-cases):
+     * sai mặt (MISMATCH) vs không thấy mặt (NO_FACE) vs nhiều mặt (MULTI_FACE)
+     * vs che mặt (OCCLUDED, case C8) vs AI sập/timeout (AI_DOWN).
+     * Hàm cũ verifyFace giữ nguyên để không vỡ caller.
+     */
+    public FaceVerifyResult verifyFaceDetailed(String imageBase64, List<Double> knownEncoding) {
         HttpHeaders headers = createAuthenticatedHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
 
@@ -129,12 +183,80 @@ public class FaceAiClient {
                     });
 
             if (response.getStatusCode() == HttpStatus.OK && response.getBody() != null) {
-                return Boolean.TRUE.equals(response.getBody().get("match"));
+                return Boolean.TRUE.equals(response.getBody().get("match"))
+                        ? FaceVerifyResult.MATCH
+                        : FaceVerifyResult.MISMATCH;
+            }
+        } catch (RestClientResponseException e) {
+            // AI trả 4xx có body {"error": CODE, ...} — đọc CODE để phân loại.
+            String body = e.getResponseBodyAsString();
+            if (body != null) {
+                if (body.contains("\"MULTI_FACE\"")) return FaceVerifyResult.MULTI_FACE;
+                if (body.contains("\"OCCLUDED\"")) return FaceVerifyResult.OCCLUDED;
+                if (body.contains("\"NO_FACE\"")) return FaceVerifyResult.NO_FACE;
             }
         } catch (Exception e) {
             System.err.println("AI Service Error: " + e.getMessage());
         }
-        return false;
+        return FaceVerifyResult.AI_DOWN;
+    }
+
+    /**
+     * Single-Pass Verify (Milestone 2):
+     * Gọi endpoint gộp /api/v1/verify thực thi trọn gói pipeline:
+     * Decode Base64 1 lần -> HOG Face Detection 1 lần -> Kiểm tra che phủ (OCCLUDED)
+     * -> Passive Liveness (SPOOF) -> Trích xuất FaceEmbedder (MATCH/MISMATCH).
+     * Giảm 50% call mạng nội bộ và triệt tiêu lỗi nghịch đảo pipeline C8 vs C4.
+     */
+    public FaceVerifyResult verifySinglePass(String imageBase64, List<Double> knownEncoding) {
+        return verifySinglePass(imageBase64, knownEncoding, null);
+    }
+
+    public FaceVerifyResult verifySinglePass(String imageBase64, List<Double> knownEncoding, String embedderType) {
+        HttpHeaders headers = createAuthenticatedHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+
+        Map<String, Object> requestBody = new HashMap<>();
+        requestBody.put("image_base64", imageBase64);
+        requestBody.put("known_encoding", knownEncoding);
+        if (embedderType != null && !embedderType.isBlank()) {
+            requestBody.put("embedder_type", embedderType);
+        }
+
+        HttpEntity<Map<String, Object>> request = new HttpEntity<>(requestBody, headers);
+        try {
+            ResponseEntity<Map<String, Object>> response = restTemplate.exchange(
+                    baseUrl + "/api/v1/verify",
+                    HttpMethod.POST,
+                    request,
+                    new ParameterizedTypeReference<Map<String, Object>>() {
+                    });
+
+            if (response.getStatusCode() == HttpStatus.OK && response.getBody() != null) {
+                Map<String, Object> body = response.getBody();
+                String status = (String) body.get("status");
+                if ("MATCH".equalsIgnoreCase(status) || Boolean.TRUE.equals(body.get("match"))) {
+                    return FaceVerifyResult.MATCH;
+                }
+                if ("SPOOF_SUSPECTED".equalsIgnoreCase(status) || "SPOOF".equalsIgnoreCase(status)
+                        || Boolean.FALSE.equals(body.get("is_real"))) {
+                    return FaceVerifyResult.SPOOF;
+                }
+                return FaceVerifyResult.MISMATCH;
+            }
+        } catch (RestClientResponseException e) {
+            String body = e.getResponseBodyAsString();
+            if (body != null) {
+                if (body.contains("\"MULTI_FACE\"")) return FaceVerifyResult.MULTI_FACE;
+                if (body.contains("\"OCCLUDED\"")) return FaceVerifyResult.OCCLUDED;
+                if (body.contains("\"NO_FACE\"")) return FaceVerifyResult.NO_FACE;
+                if (body.contains("\"SPOOF\"") || body.contains("\"SPOOF_SUSPECTED\"")) return FaceVerifyResult.SPOOF;
+                if (body.contains("\"MISMATCH\"")) return FaceVerifyResult.MISMATCH;
+            }
+        } catch (Exception e) {
+            System.err.println("AI Service Error (verifySinglePass): " + e.getMessage());
+        }
+        return FaceVerifyResult.AI_DOWN;
     }
 
     private HttpHeaders createAuthenticatedHeaders() {

@@ -1,11 +1,20 @@
 package com.attendance.dto;
 
 import com.attendance.model.LeaveRequest;
-import lombok.Data;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
 import java.sql.Date;
 import java.sql.Timestamp;
 
-@Data
+@Getter
+@Setter
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
 public class LeaveRequestDTO {
     private Long id;
     private Long userId;
@@ -20,21 +29,25 @@ public class LeaveRequestDTO {
     private String attachmentPath;
     private String employeeCode;
 
-    // Hàm chuyển đổi từ Entity sang DTO
+    // Hàm chuyển đổi từ Entity sang DTO sử dụng Builder
     public static LeaveRequestDTO fromEntity(LeaveRequest entity) {
-        LeaveRequestDTO dto = new LeaveRequestDTO();
-        dto.setId(entity.getId());
-        dto.setUserId(entity.getUser().getId());
-        dto.setUserName(entity.getUser().getFullName());
-        dto.setDepartment(entity.getUser().getDepartment());
-        dto.setType(entity.getType());
-        dto.setStartDate(entity.getStartDate());
-        dto.setEndDate(entity.getEndDate());
-        dto.setReason(entity.getReason());
-        dto.setStatus(entity.getStatus());
-        dto.setCreatedAt(entity.getCreatedAt());
-        dto.setAttachmentPath(entity.getAttachmentPath());
-        dto.setEmployeeCode(entity.getUser().getEmployeeCode());
-        return dto;
+        if (entity == null) {
+            return null;
+        }
+
+        return LeaveRequestDTO.builder()
+                .id(entity.getId())
+                .userId(entity.getUser() != null ? entity.getUser().getId() : null)
+                .userName(entity.getUser() != null ? entity.getUser().getFullName() : null)
+                .department(entity.getUser() != null ? entity.getUser().getDepartment() : null)
+                .employeeCode(entity.getUser() != null ? entity.getUser().getEmployeeCode() : null)
+                .type(entity.getType())
+                .startDate(entity.getStartDate())
+                .endDate(entity.getEndDate())
+                .reason(entity.getReason())
+                .status(entity.getStatus())
+                .createdAt(entity.getCreatedAt())
+                .attachmentPath(entity.getAttachmentPath())
+                .build();
     }
 }

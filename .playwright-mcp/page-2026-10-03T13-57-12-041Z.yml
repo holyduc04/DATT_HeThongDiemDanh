@@ -1,0 +1,137 @@
+- generic [ref=f1e4]:
+  - complementary [ref=f1e5]:
+    - generic [ref=f1e7]:
+      - generic [ref=f1e8]: AI
+      - generic [ref=f1e9]:
+        - generic [ref=f1e10]: Hệ Thống Điểm Danh AI
+        - generic [ref=f1e11]: Cổng Quản Trị Trung Tâm
+    - navigation [ref=f1e12]:
+      - generic [ref=f1e13]:
+        - generic [ref=f1e14]: VẬN HÀNH & GIÁM SÁT
+        - link "Tổng quan hệ thống" [ref=f1e15] [cursor=pointer]:
+          - /url: /admin/dashboard
+        - link "Phân công ca làm việc" [ref=f1e22] [cursor=pointer]:
+          - /url: /admin/schedules
+        - link "Phê duyệt đơn từ" [ref=f1e26] [cursor=pointer]:
+          - /url: /admin/leaves
+        - link "Quản lý bảng lương" [ref=f1e32] [cursor=pointer]:
+          - /url: /admin/payroll
+        - link "Nhật ký kiểm toán" [ref=f1e37] [cursor=pointer]:
+          - /url: /admin/audit-logs
+      - generic [ref=f1e41]:
+        - generic [ref=f1e42]: QUẢN LÝ NHÂN SỰ
+        - link "Hồ sơ nhân sự" [ref=f1e43] [cursor=pointer]:
+          - /url: /admin/users
+        - link "Tiếp nhận nhân sự" [ref=f1e50] [cursor=pointer]:
+          - /url: /admin/users/add
+      - generic [ref=f1e55]:
+        - generic [ref=f1e56]: 📁 DANH MỤC QUẢN TRỊ
+        - link "Tham số & Metadata hệ thống" [ref=f1e57] [cursor=pointer]:
+          - /url: /admin/metadata
+        - link "Chi nhánh & Geofence" [ref=f1e60] [cursor=pointer]:
+          - /url: /admin/branches
+        - link "Cơ cấu phòng ban" [ref=f1e66] [cursor=pointer]:
+          - /url: /admin/departments
+        - link "Danh mục ca làm việc" [ref=f1e73] [cursor=pointer]:
+          - /url: /admin/shifts
+      - link "Điểm danh sinh trắc học" [ref=f1e79] [cursor=pointer]:
+        - /url: /employee/dashboard
+    - generic [ref=f1e84]:
+      - generic [ref=f1e90]:
+        - generic [ref=f1e91]: Quan Tri Vien (He Thong)
+        - generic [ref=f1e92]: Quản trị hệ thống
+      - generic [ref=f1e93]:
+        - button "Đổi mật khẩu" [ref=f1e94]
+        - button "Đăng xuất khỏi hệ thống" [ref=f1e99]
+  - generic [ref=f1e103]:
+    - banner [ref=f1e104]:
+      - heading "Hệ Thống Chấm Công & Quản Lý Ca" [level=1] [ref=f1e106]
+      - generic [ref=f1e107]: Hệ thống Doanh nghiệp
+    - main [ref=f1e110]:
+      - generic [ref=f1e111]:
+        - generic [ref=f1e113]:
+          - button "Quay lại danh sách" [ref=f1e114]
+          - heading "Thêm Mới Nhân Viên & Đăng Ký Khuôn Mặt" [level=2] [ref=f1e117]
+        - generic [ref=f1e122]:
+          - generic [ref=f1e123]:
+            - heading "1. Thông tin cá nhân & Hợp đồng" [level=3] [ref=f1e124]
+            - generic [ref=f1e125]:
+              - generic [ref=f1e127]:
+                - generic "Họ và tên nhân viên" [ref=f1e129]: "* Họ và tên nhân viên"
+                - textbox "* Họ và tên nhân viên" [ref=f1e133]:
+                  - /placeholder: "Ví dụ: Nguyễn Văn A"
+              - generic [ref=f1e135]:
+                - generic "Email đăng nhập" [ref=f1e137]: "* Email đăng nhập"
+                - textbox "* Email đăng nhập" [ref=f1e141]:
+                  - /placeholder: nguyenvana@company.com
+              - generic [ref=f1e142]:
+                - generic [ref=f1e144]:
+                  - generic "Chi nhánh làm việc" [ref=f1e146]: "* Chi nhánh làm việc"
+                  - generic [ref=f1e150] [cursor=pointer]:
+                    - generic [ref=f1e151]:
+                      - generic: Chọn chi nhánh
+                      - combobox "* Chi nhánh làm việc" [ref=f1e152]
+                    - img "down" [ref=f1e154]
+                - generic [ref=f1e158]:
+                  - generic "Phòng ban trực thuộc" [ref=f1e160]: "* Phòng ban trực thuộc"
+                  - generic [ref=f1e164] [cursor=pointer]:
+                    - generic [ref=f1e165]:
+                      - generic: Chọn phòng ban
+                      - combobox "* Phòng ban trực thuộc" [ref=f1e166]
+                    - img "down" [ref=f1e168]
+              - generic [ref=f1e171]:
+                - generic [ref=f1e173]:
+                  - generic [ref=f1e175]:
+                    - text: "*"
+                    - generic [ref=f1e176]:
+                      - generic [ref=f1e180]: Chức danh chuyên môn (Job Title)
+                      - img [ref=f1e181] [cursor=pointer]
+                  - generic [ref=f1e187]:
+                    - generic [ref=f1e188]:
+                      - generic: Chọn chức danh chuyên môn
+                      - combobox "* Chức danh chuyên môn (Job Title)" [ref=f1e189]
+                    - img "down" [ref=f1e191]
+                - generic [ref=f1e195]:
+                  - generic [ref=f1e197]:
+                    - text: "*"
+                    - generic [ref=f1e198]:
+                      - generic [ref=f1e201]: Vai trò phân quyền hệ thống (System Role)
+                      - img [ref=f1e202] [cursor=pointer]
+                  - generic [ref=f1e205]:
+                    - generic [ref=f1e208]:
+                      - combobox "* Vai trò phân quyền hệ thống (System Role)" [disabled] [ref=f1e210]
+                      - img "down" [ref=f1e212]
+                    - generic [ref=f1e215]: ✓ Tự động liên kết theo chức danh chuyên môn
+              - generic [ref=f1e217]:
+                - generic [ref=f1e219]:
+                  - generic "Ca làm việc mặc định" [ref=f1e221]: "* Ca làm việc mặc định"
+                  - generic [ref=f1e225] [cursor=pointer]:
+                    - generic [ref=f1e226]:
+                      - generic: Chọn ca làm việc
+                      - combobox "* Ca làm việc mặc định" [ref=f1e227]
+                    - img "down" [ref=f1e229]
+                - generic [ref=f1e233]:
+                  - generic "Lương cơ bản (VNĐ)" [ref=f1e235]: "* Lương cơ bản (VNĐ)"
+                  - generic [ref=f1e239]:
+                    - spinbutton "* Lương cơ bản (VNĐ)" [ref=f1e240]: 10,000,000
+                    - generic:
+                      - button "Increase Value" [ref=f1e241] [cursor=pointer]:
+                        - img "up" [ref=f1e242]
+                      - button "Decrease Value" [ref=f1e245] [cursor=pointer]:
+                        - img "down" [ref=f1e246]
+              - generic [ref=f1e249]:
+                - generic [ref=f1e250]:
+                  - text: "• Mật khẩu ban đầu mặc định:"
+                  - strong [ref=f1e251]: "123456"
+                - generic [ref=f1e252]: • Hệ thống sẽ tự động gửi email chào mừng kèm link kích hoạt và ép đổi mật khẩu lần đầu.
+              - generic [ref=f1e253]:
+                - button "Hủy bỏ" [ref=f1e254]
+                - button "Hoàn tất & Tạo tài khoản" [ref=f1e255]
+          - generic [ref=f1e256]:
+            - heading "2. Đăng ký nhận diện khuôn mặt (Face ID)" [level=3] [ref=f1e257]
+            - generic [ref=f1e259]:
+              - button "Tải ảnh nét lên" [ref=f1e260]
+              - button "Chụp trực tiếp" [ref=f1e264]
+            - generic [ref=f1e269] [cursor=pointer]:
+              - generic [ref=f1e273]: Bấm vào đây để chọn ảnh thẻ
+              - generic [ref=f1e274]: Hỗ trợ JPG, PNG (tối đa 4MB)

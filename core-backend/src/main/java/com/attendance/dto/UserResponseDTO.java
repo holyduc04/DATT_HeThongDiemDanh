@@ -1,131 +1,62 @@
 package com.attendance.dto;
 
 import com.attendance.model.User;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 
+@Getter
+@Setter
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
 public class UserResponseDTO {
     private Long id;
     private String fullName;
     private String email;
     private String department;
+    private Long departmentId;
+    private String departmentCode;
     private String role;
+    private String jobTitle;
+    private Long jobTitleId;
     private String avatarPath;
     private Long shiftId;
     private String shiftName;
+    private Long branchId;
+    private String branchName;
+    private String branchCode;
     private String status;
     private String employeeCode;
     private Long baseSalary;
 
-    // --- HÀM MAPPER: CHUYỂN TỪ ENTITY SANG DTO ---
+    // --- HÀM MAPPER: CHUYỂN TỪ ENTITY SANG DTO SỬ DỤNG BUILDER ---
     public static UserResponseDTO fromEntity(User user) {
-        if (user == null)
+        if (user == null) {
             return null;
-
-        UserResponseDTO dto = new UserResponseDTO();
-        dto.setId(user.getId());
-        dto.setFullName(user.getFullName());
-        dto.setEmail(user.getEmail());
-        dto.setDepartment(user.getDepartment());
-        dto.setRole(user.getRole());
-        dto.setAvatarPath(user.getAvatarPath());
-        dto.setStatus(user.getStatus());
-        dto.setEmployeeCode(user.getEmployeeCode());
-        dto.setBaseSalary(user.getBaseSalary());
-
-        // Lấy thông tin ca làm việc một cách an toàn
-        if (user.getShift() != null) {
-            dto.setShiftId(user.getShift().getId());
-            dto.setShiftName(user.getShift().getShiftName());
         }
 
-        return dto;
-    }
-
-    // --- GETTERS & SETTERS ---
-    public Long getId() {
-        return id;
-    }
-
-    public void setId(Long id) {
-        this.id = id;
-    }
-
-    public String getFullName() {
-        return fullName;
-    }
-
-    public void setFullName(String fullName) {
-        this.fullName = fullName;
-    }
-
-    public String getEmail() {
-        return email;
-    }
-
-    public void setEmail(String email) {
-        this.email = email;
-    }
-
-    public String getDepartment() {
-        return department;
-    }
-
-    public void setDepartment(String department) {
-        this.department = department;
-    }
-
-    public String getRole() {
-        return role;
-    }
-
-    public void setRole(String role) {
-        this.role = role;
-    }
-
-    public String getAvatarPath() {
-        return avatarPath;
-    }
-
-    public void setAvatarPath(String avatarPath) {
-        this.avatarPath = avatarPath;
-    }
-
-    public Long getShiftId() {
-        return shiftId;
-    }
-
-    public void setShiftId(Long shiftId) {
-        this.shiftId = shiftId;
-    }
-
-    public String getShiftName() {
-        return shiftName;
-    }
-
-    public void setShiftName(String shiftName) {
-        this.shiftName = shiftName;
-    }
-
-    public String getStatus() {
-        return status;
-    }
-
-    public void setStatus(String status) {
-        this.status = status;
-    }
-
-    public String getEmployeeCode() {
-        return employeeCode;
-    }
-
-    public void setEmployeeCode(String employeeCode) {
-        this.employeeCode = employeeCode;
-    }
-
-    public Long getBaseSalary() {
-        return baseSalary;
-    }
-
-    public void setBaseSalary(Long baseSalary) {
-        this.baseSalary = baseSalary;
+        return UserResponseDTO.builder()
+                .id(user.getId())
+                .fullName(user.getFullName())
+                .email(user.getEmail())
+                .department(user.getDepartment())
+                .departmentId(user.getDepartmentEntity() != null ? user.getDepartmentEntity().getId() : null)
+                .departmentCode(user.getDepartmentEntity() != null ? user.getDepartmentEntity().getDepartmentCode() : null)
+                .role(user.getRole())
+                .jobTitle(user.getJobTitle())
+                .jobTitleId(user.getJobTitleEntity() != null ? user.getJobTitleEntity().getId() : null)
+                .avatarPath(user.getAvatarPath())
+                .status(user.getStatus())
+                .employeeCode(user.getEmployeeCode())
+                .baseSalary(user.getBaseSalary())
+                .shiftId(user.getShift() != null ? user.getShift().getId() : null)
+                .shiftName(user.getShift() != null ? user.getShift().getShiftName() : null)
+                .branchId(user.getBranch() != null ? user.getBranch().getId() : null)
+                .branchName(user.getBranch() != null ? user.getBranch().getBranchName() : null)
+                .branchCode(user.getBranch() != null ? user.getBranch().getBranchCode() : null)
+                .build();
     }
 }

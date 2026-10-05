@@ -1,0 +1,20 @@
+import axiosClient from './axiosClient';
+
+export const reportApi = {
+  getDailyRecords: (params) => axiosClient.get('/reports/daily-records', { params }),
+  getMonthlyStats: () => axiosClient.get('/reports/monthly-stats'),
+  getMyStats: () => axiosClient.get('/reports/my-stats'),
+  getPersonalHistory: () => axiosClient.get('/reports/personal-history'),
+  getMonthlyPayroll: (month, year) =>
+    axiosClient.get('/reports/payroll', { params: { month, year } }),
+  exportMonthlyPayroll: (month, year) =>
+    axiosClient.get('/reports/payroll/export', {
+      params: { month, year },
+      responseType: 'blob',
+    }),
+  downloadReport: (params) =>
+    axiosClient.get('/reports/download', {
+      params,
+      responseType: 'blob',
+    }),
+};

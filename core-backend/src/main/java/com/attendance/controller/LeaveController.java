@@ -1,21 +1,29 @@
 package com.attendance.controller;
 
+import com.attendance.dto.ApiResponse;
 import com.attendance.dto.LeaveRequestDTO;
+import com.attendance.exception.AppException;
+import com.attendance.exception.ErrorCode;
 import com.attendance.model.Attendance;
 import com.attendance.model.LeaveRequest;
 import com.attendance.model.User;
+import com.attendance.model.ApprovalStatus;
+import com.attendance.model.LeaveRequestType;
 import com.attendance.repository.AttendanceRepository;
 import com.attendance.repository.LeaveRequestRepository;
+import com.attendance.repository.UserRepository;
 import com.attendance.service.AuditLogService;
 import com.attendance.service.AuthenticatedUserService;
-import com.attendance.service.WorkingDayService;
 import com.attendance.service.FileStorageService;
+import com.attendance.service.WorkingDayService;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.sql.Date;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -24,7 +32,7 @@ import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/v1/leaves")
-@CrossOrigin(origins = "${app.cors.allowed-origins:http://localhost:3000,http://localhost:8080}")
+@CrossOrigin(origins = "${app.cors.allowed-origins:http://localhost:5173,http://localhost:3000,http://localhost:8080}")
 @RequiredArgsConstructor
 public class LeaveController {
 
@@ -34,176 +42,169 @@ public class LeaveController {
     private final AuthenticatedUserService authenticatedUserService;
     private final AuditLogService auditLogService;
     private final WorkingDayService workingDayService;
-    private final com.attendance.repository.UserRepository userRepository;
+    private final UserRepository userRepository;
     private final FileStorageService fileStorageService;
+    private final com.attendance.service.DataScopeService dataScopeService;
 
     @PostMapping("/submit")
-    public ResponseEntity<?> submitLeaveRequest(
+    public ResponseEntity<ApiResponse<LeaveRequestDTO>> submitLeaveRequest(
             @RequestParam(value = "userId", required = false) Long userId,
             @RequestParam("type") String type,
             @RequestParam("startDate") String startDate,
             @RequestParam("endDate") String endDate,
             @RequestParam("reason") String reason,
-            @RequestParam(value = "file", required = false) org.springframework.web.multipart.MultipartFile file) {
+            @RequestParam(value = "file", required = false) MultipartFile file) {
 
+        User user = authenticatedUserService.getCurrentUser();
+
+        Date sqlStartDate;
+        Date sqlEndDate;
         try {
-            User user = authenticatedUserService.getCurrentUser();
-
-            java.sql.Date sqlStartDate = java.sql.Date.valueOf(startDate);
-            java.sql.Date sqlEndDate = java.sql.Date.valueOf(endDate);
-
-            if (sqlStartDate.after(sqlEndDate)) {
-                return ResponseEntity.badRequest().body("Lỗi: Ngày bắt đầu không thể lớn hơn ngày kết thúc!");
-            }
-
-            long overlappingCount = leaveRequestRepository.countOverlappingRequests(user.getId(), sqlStartDate, sqlEndDate);
-            if (overlappingCount > 0) {
-                return ResponseEntity.badRequest().body("Lỗi: Bạn đã có đơn xin nghỉ phép/OT trùng lặp trong khoảng thời gian này!");
-            }
-
-            if ("NGHI_PHEP".equals(type)) {
-                long daysOff = 0;
-                LocalDate temp = sqlStartDate.toLocalDate();
-                LocalDate end = sqlEndDate.toLocalDate();
-                while (!temp.isAfter(end)) {
-                    if (workingDayService.isWorkingDay(temp)) {
-                        daysOff++;
-                    }
-                    temp = temp.plusDays(1);
-                }
-                if (user.getLeaveBalance() != null && user.getLeaveBalance() < daysOff) {
-                    return ResponseEntity.badRequest().body("Lỗi: Bạn chỉ còn " + user.getLeaveBalance() + " ngày phép, không đủ để xin nghỉ " + daysOff + " ngày!");
-                }
-            }
-
-            LeaveRequest request = new LeaveRequest();
-            request.setUser(user);
-            request.setType(type);
-            request.setStartDate(sqlStartDate);
-            request.setEndDate(sqlEndDate);
-            request.setReason(reason);
-
-            if (file != null && !file.isEmpty()) {
-                String secureUrl = fileStorageService.uploadFile(file, "leave_doc", user.getId());
-                request.setAttachmentPath(secureUrl);
-            }
-
-            LeaveRequest saved = leaveRequestRepository.save(request);
-
-            String thongBao = "🔔 Có đơn " + (type.equals("NGHI_PHEP") ? "xin nghỉ phép" : "xin làm OT")
-                    + " mới từ: " + user.getFullName();
-            messagingTemplate.convertAndSend("/topic/leaves", thongBao);
-            return ResponseEntity.ok(LeaveRequestDTO.fromEntity(saved));
-        } catch (Exception e) {
-            e.printStackTrace();
-            return ResponseEntity.badRequest().body("Lỗi: " + e.getMessage());
+            sqlStartDate = Date.valueOf(startDate);
+            sqlEndDate = Date.valueOf(endDate);
+        } catch (IllegalArgumentException e) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Định dạng ngày không hợp lệ (YYYY-MM-DD)!");
         }
+
+        if (sqlStartDate.after(sqlEndDate)) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Ngày bắt đầu không thể lớn hơn ngày kết thúc!");
+        }
+
+        long overlappingCount = leaveRequestRepository.countOverlappingRequests(user.getId(), sqlStartDate, sqlEndDate);
+        if (overlappingCount > 0) {
+            throw new AppException(ErrorCode.LEAVE_DATE_OVERLAPPING);
+        }
+
+        if (LeaveRequestType.NGHI_PHEP.value().equals(type)) {
+            long daysOff = 0;
+            LocalDate temp = sqlStartDate.toLocalDate();
+            LocalDate end = sqlEndDate.toLocalDate();
+            while (!temp.isAfter(end)) {
+                if (workingDayService.isWorkingDay(temp)) {
+                    daysOff++;
+                }
+                temp = temp.plusDays(1);
+            }
+            if (user.getLeaveBalance() != null && user.getLeaveBalance() < daysOff) {
+                throw new AppException(ErrorCode.INSUFFICIENT_LEAVE_BALANCE,
+                        "Bạn chỉ còn " + user.getLeaveBalance() + " ngày phép, không đủ để xin nghỉ " + daysOff + " ngày!");
+            }
+        }
+
+        String attachmentUrl = null;
+        if (file != null && !file.isEmpty()) {
+            attachmentUrl = fileStorageService.uploadFile(file, "leave_doc", user.getId());
+        }
+
+        LeaveRequest request = LeaveRequest.builder()
+                .user(user)
+                .type(type)
+                .startDate(sqlStartDate)
+                .endDate(sqlEndDate)
+                .reason(reason)
+                .attachmentPath(attachmentUrl)
+                .build();
+
+        LeaveRequest saved = leaveRequestRepository.save(request);
+
+        String thongBao = "🔔 Có đơn " + (LeaveRequestType.NGHI_PHEP.value().equals(type) ? "xin nghỉ phép" : "xin làm OT")
+                + " mới từ: " + user.getFullName();
+        messagingTemplate.convertAndSend("/topic/leaves", thongBao);
+
+        return ResponseEntity.ok(ApiResponse.success("Gửi đơn thành công!", LeaveRequestDTO.fromEntity(saved)));
     }
 
     @GetMapping("/my-requests")
-    public ResponseEntity<?> getMyRequests() {
+    public ResponseEntity<ApiResponse<List<LeaveRequestDTO>>> getMyRequests() {
         User user = authenticatedUserService.getCurrentUser();
         List<LeaveRequestDTO> list = leaveRequestRepository.findByUserIdOrderByCreatedAtDesc(user.getId())
                 .stream().map(LeaveRequestDTO::fromEntity).collect(Collectors.toList());
-        return ResponseEntity.ok(list);
+        return ResponseEntity.ok(ApiResponse.success(list));
     }
 
     @GetMapping("/all")
-    public ResponseEntity<?> getAllRequests() {
+    public ResponseEntity<ApiResponse<List<LeaveRequestDTO>>> getAllRequests() {
         User user = authenticatedUserService.getCurrentUser();
-        List<LeaveRequest> requests = leaveRequestRepository.findAllByOrderByCreatedAtDesc();
-
-        if ("ROLE_MANAGER".equals(user.getRole())) {
-            requests = requests.stream()
-                    .filter(r -> r.getUser() != null && sameDepartment(user, r.getUser()))
-                    .toList();
-        }
+        List<LeaveRequest> requests = leaveRequestRepository
+                .findByTenantIdAndUserIdInOrderByCreatedAtDesc(dataScopeService.currentTenantId(), dataScopeService.visibleUserIds());
 
         List<LeaveRequestDTO> list = requests.stream().map(LeaveRequestDTO::fromEntity).collect(Collectors.toList());
-        return ResponseEntity.ok(list);
+        return ResponseEntity.ok(ApiResponse.success(list));
     }
 
     @PutMapping("/{id}/status")
-    @org.springframework.transaction.annotation.Transactional
-    public ResponseEntity<?> updateStatus(@PathVariable Long id, @RequestBody Map<String, String> payload) {
-        try {
-            User approver = authenticatedUserService.getCurrentUser();
-            String newStatus = payload.get("status");
-            LeaveRequest leave = leaveRequestRepository.findById(id)
-                    .orElseThrow(() -> new RuntimeException("Không tìm thấy đơn này"));
+    @Transactional
+    public ResponseEntity<ApiResponse<Void>> updateStatus(@PathVariable Long id, @RequestBody Map<String, String> payload) {
+        User approver = authenticatedUserService.getCurrentUser();
+        ApprovalStatus newStatus = ApprovalStatus.fromValue(String.valueOf(payload.get("status")));
+        LeaveRequest leave = leaveRequestRepository.findById(id)
+                .orElseThrow(() -> new AppException(ErrorCode.LEAVE_REQUEST_NOT_FOUND));
 
-            if ("ROLE_MANAGER".equals(approver.getRole()) && !sameDepartment(approver, leave.getUser())) {
-                return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                        .body("Bạn không có quyền duyệt đơn ngoài phòng ban của mình!");
-            }
-
-            if (!leave.getStatus().equals("PENDING")) {
-                return ResponseEntity.badRequest().body("Đơn này đã được xử lý trước đó!");
-            }
-
-            String oldValues = describeLeave(leave);
-
-            if (newStatus.equals("APPROVED") && leave.getType().equals("NGHI_PHEP")) {
-                LocalDate start = leave.getStartDate().toLocalDate();
-                LocalDate end = leave.getEndDate().toLocalDate();
-
-                long daysOff = 0;
-                LocalDate temp = start;
-                while (!temp.isAfter(end)) {
-                    if (workingDayService.isWorkingDay(temp)) {
-                        daysOff++;
-                    }
-                    temp = temp.plusDays(1);
-                }
-
-                User employee = leave.getUser();
-                if (employee.getLeaveBalance() != null) {
-                    if (employee.getLeaveBalance() < daysOff) {
-                        return ResponseEntity.badRequest().body("Lỗi: Quỹ phép của nhân viên không đủ (Chỉ còn " + employee.getLeaveBalance() + " ngày).");
-                    }
-                    employee.setLeaveBalance(employee.getLeaveBalance() - (int)daysOff);
-                    userRepository.save(employee);
-                }
-
-                temp = start;
-                while (!temp.isAfter(end)) {
-                    if (workingDayService.isWorkingDay(temp)) {
-                        java.sql.Date loopDate = java.sql.Date.valueOf(temp);
-                        Optional<Attendance> existing = attendanceRepository.findByUserIdAndDate(employee.getId(), loopDate);
-
-                        if (existing.isEmpty()) {
-                            Attendance autoLog = new Attendance();
-                            autoLog.setUser(employee);
-                            autoLog.setDate(loopDate);
-                            autoLog.setStatus("CÓ PHÉP");
-                            autoLog.setNote("Nghỉ phép: " + leave.getReason());
-                            attendanceRepository.save(autoLog);
-                        }
-                    }
-                    temp = temp.plusDays(1);
-                }
-            }
-
-            leave.setStatus(newStatus);
-            leaveRequestRepository.save(leave);
-
-            auditLogService.record(
-                    "UPDATE_LEAVE_STATUS",
-                    "LeaveRequest",
-                    leave.getId(),
-                    approver,
-                    oldValues,
-                    describeLeave(leave));
-
-            return ResponseEntity.ok("Cập nhật trạng thái thành công!");
-        } catch (Exception e) {
-            return ResponseEntity.badRequest().body("Lỗi xử lý: " + e.getMessage());
+        if (!dataScopeService.canAccessUser(leave.getUser() != null ? leave.getUser().getId() : null)) {
+            throw new AppException(ErrorCode.UNAUTHORIZED, "Bạn không có quyền duyệt đơn ngoài phòng ban của mình!");
         }
-    }
 
-    private boolean sameDepartment(User manager, User employee) {
-        return manager.getDepartment() != null
-                && manager.getDepartment().equals(employee.getDepartment());
+        if (ApprovalStatus.fromValue(leave.getStatus()) != ApprovalStatus.PENDING) {
+            throw new AppException(ErrorCode.REQUEST_ALREADY_PROCESSED);
+        }
+
+        String oldValues = describeLeave(leave);
+
+        if (newStatus == ApprovalStatus.APPROVED && LeaveRequestType.NGHI_PHEP.value().equals(leave.getType())) {
+            LocalDate start = leave.getStartDate().toLocalDate();
+            LocalDate end = leave.getEndDate().toLocalDate();
+
+            long daysOff = 0;
+            LocalDate temp = start;
+            while (!temp.isAfter(end)) {
+                if (workingDayService.isWorkingDay(temp)) {
+                    daysOff++;
+                }
+                temp = temp.plusDays(1);
+            }
+
+            User employee = leave.getUser();
+            if (employee.getLeaveBalance() != null) {
+                if (employee.getLeaveBalance() < daysOff) {
+                    throw new AppException(ErrorCode.INSUFFICIENT_LEAVE_BALANCE,
+                            "Quỹ phép của nhân viên không đủ (Chỉ còn " + employee.getLeaveBalance() + " ngày)!");
+                }
+                employee.setLeaveBalance(employee.getLeaveBalance() - (int) daysOff);
+                userRepository.save(employee);
+            }
+
+            temp = start;
+            while (!temp.isAfter(end)) {
+                if (workingDayService.isWorkingDay(temp)) {
+                    Date loopDate = Date.valueOf(temp);
+                    Optional<Attendance> existing = attendanceRepository.findByUserIdAndDate(employee.getId(), loopDate);
+
+                    if (existing.isEmpty()) {
+                        Attendance autoLog = Attendance.builder()
+                                .user(employee)
+                                .date(loopDate)
+                                .status(com.attendance.model.AttendanceStatus.APPROVED_LEAVE)
+                                .note("Nghỉ phép: " + leave.getReason())
+                                .build();
+                        attendanceRepository.save(autoLog);
+                    }
+                }
+                temp = temp.plusDays(1);
+            }
+        }
+
+        leave.setStatus(newStatus.value());
+        leaveRequestRepository.save(leave);
+
+        auditLogService.record(
+                "UPDATE_LEAVE_STATUS",
+                "LeaveRequest",
+                leave.getId(),
+                approver,
+                oldValues,
+                describeLeave(leave));
+
+        return ResponseEntity.ok(ApiResponse.successMessage("Cập nhật trạng thái đơn thành công!"));
     }
 
     private String describeLeave(LeaveRequest leave) {

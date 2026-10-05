@@ -19,7 +19,8 @@ public class AuditLogService {
             User performedBy,
             String oldValues,
             String newValues) {
-        return record(
+        return recordForTenant(
+                performedBy != null ? performedBy.getTenantId() : null,
                 action,
                 entityName,
                 entityId,
@@ -35,13 +36,26 @@ public class AuditLogService {
             String performedBy,
             String oldValues,
             String newValues) {
-        AuditLog log = new AuditLog();
-        log.setAction(action);
-        log.setEntityName(entityName);
-        log.setEntityId(entityId);
-        log.setPerformedBy(performedBy != null && !performedBy.isBlank() ? performedBy : "SYSTEM");
-        log.setOldValues(oldValues);
-        log.setNewValues(newValues);
+        return recordForTenant(null, action, entityName, entityId, performedBy, oldValues, newValues);
+    }
+
+    private AuditLog recordForTenant(
+            Long tenantId,
+            String action,
+            String entityName,
+            Long entityId,
+            String performedBy,
+            String oldValues,
+            String newValues) {
+        AuditLog log = AuditLog.builder()
+                .tenantId(tenantId)
+                .action(action)
+                .entityName(entityName)
+                .entityId(entityId)
+                .performedBy(performedBy != null && !performedBy.isBlank() ? performedBy : "SYSTEM")
+                .oldValues(oldValues)
+                .newValues(newValues)
+                .build();
         return auditLogRepository.save(log);
     }
 }

@@ -1,0 +1,336 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import { useAuth } from '../../context/AuthContext';
+import { attendanceApi } from '../../api/attendanceApi';
+import { reportApi } from '../../api/reportApi';
+import { FaceCamera } from '../../components/camera/FaceCamera';
+import {
+  Clock,
+  CalendarCheck,
+  CalendarX,
+  History,
+  Sparkles,
+  CheckCircle,
+  AlertCircle,
+  Laptop,
+} from 'lucide-react';
+import { Modal, Form, Input, App } from 'antd';
+import { getAttendanceStatusLabel } from '../../utils/displayLabels';
+
+export const EmployeeDashboard = () => {
+  const { message } = App.useApp();
+  const { user } = useAuth();
+  const [statusData, setStatusData] = useState(null);
+  const [stats, setStats] = useState(null);
+  const [history, setHistory] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [cameraMode, setCameraMode] = useState('check-in'); // 'check-in' | 'check-out'
+
+  // State Modal Remote Check-in
+  const [remoteModalOpen, setRemoteModalOpen] = useState(false);
+  const [remoteSubmitting, setRemoteSubmitting] = useState(false);
+  const [remoteForm] = Form.useForm();
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setLoadError('');
+    try {
+      const [statusRes, statsRes, histRes] = await Promise.all([
+        attendanceApi.checkStatus(),
+        reportApi.getMyStats(),
+        reportApi.getPersonalHistory(),
+      ]);
+      setStatusData(statusRes);
+      setStats(statsRes);
+      setHistory(histRes || []);
+
+      // Tự động gợi ý mode check-in hay check-out
+      if (statusRes?.checkedIn && !statusRes?.checkedOut) {
+        setCameraMode('check-out');
+      } else {
+        setCameraMode('check-in');
+      }
+    } catch {
+      setLoadError('Không thể tải dữ liệu chấm công. Vui lòng kiểm tra kết nối và thử lại.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  const handleRemoteSubmit = async (values) => {
+    setRemoteSubmitting(true);
+    try {
+      await attendanceApi.remoteCheckIn({
+        address: values.address,
+        note: values.note,
+      });
+      message.success('Ghi nhận điểm danh làm từ xa thành công!');
+      setRemoteModalOpen(false);
+      remoteForm.resetFields();
+      loadData();
+    } catch (err) {
+      message.error(err.response?.data?.message || (typeof err.response?.data === 'string' ? err.response?.data : null) || 'Không thể check-in từ xa. Vui lòng thử lại!');
+    } finally {
+      setRemoteSubmitting(false);
+    }
+  };
+
+  const getStatusBadge = (status) => {
+    if (!status) return null;
+    return <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-700">{getAttendanceStatusLabel(status)}</span>;
+  };
+
+  return (
+    <div className="space-y-6 pb-12">
+      {/* Welcome Banner */}
+      <div className="bg-gradient-to-r from-slate-900 to-indigo-950 rounded-2xl p-6 text-white shadow-lg relative overflow-hidden">
+        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-indigo-300 mb-1">
+              <Sparkles size={14} /> Chào ngày mới,
+            </div>
+            <h2 className="text-xl sm:text-2xl font-extrabold text-white">
+              {user?.fullName || 'Nhân viên'}
+            </h2>
+            <div className="mt-1 text-xs text-slate-300 flex items-center gap-3">
+              <span>Phòng ban: <strong className="text-white">{statusData?.department || 'Chung'}</strong></span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={() => setRemoteModalOpen(true)}
+              className="inline-flex items-center gap-2 px-3.5 py-2 bg-indigo-600/60 hover:bg-indigo-600 text-white rounded-xl text-xs font-semibold border border-indigo-400/30 transition shadow-sm"
+            >
+              <Laptop size={15} />
+              <span>Chấm công từ xa</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* KPI Stats Grid */}
+      {loadError && (
+        <div
+          role="alert"
+          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-red-50 rounded-xl border border-red-200"
+        >
+          <div className="flex items-start gap-2.5 text-red-800 text-xs">
+            <AlertCircle size={16} className="text-red-500 shrink-0 mt-0.5" />
+            <span>{loadError}</span>
+          </div>
+          <button
+            onClick={loadData}
+            className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-red-300 rounded-lg text-xs font-semibold text-red-700 hover:bg-red-100 transition"
+          >
+            Thử lại
+          </button>
+        </div>
+      )}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex items-center gap-4">
+          <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold">
+            <CalendarCheck size={24} />
+          </div>
+          <div>
+            <div className="text-xs text-slate-500 font-medium">Số ngày công tháng này</div>
+            <div className="text-2xl font-bold text-slate-800">
+              {loading && !stats ? '—' : <>{stats?.workingDays ?? 0} <span className="text-xs font-normal text-slate-400">ngày</span></>}
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex items-center gap-4">
+          <div className="w-12 h-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold">
+            <Clock size={24} />
+          </div>
+          <div>
+            <div className="text-xs text-slate-500 font-medium">Phép năm còn lại</div>
+            <div className="text-2xl font-bold text-slate-800">
+              {loading && !stats ? '—' : <>{stats?.leaveBalance ?? 0} <span className="text-xs font-normal text-slate-400">ngày</span></>}
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex items-center gap-4">
+          <div className="w-12 h-12 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center font-bold">
+            <CalendarX size={24} />
+          </div>
+          <div>
+            <div className="text-xs text-slate-500 font-medium">Đã nghỉ phép trong tháng</div>
+            <div className="text-2xl font-bold text-slate-800">
+              {loading && !stats ? '—' : <>{stats?.leavesTaken ?? 0} <span className="text-xs font-normal text-slate-400">ngày</span></>}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Camera Attendance Section */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Camera Column */}
+        <div className="lg:col-span-7 space-y-4">
+          {/* Mode Selector Tabs */}
+          <div className="flex bg-slate-200/80 p-1 rounded-xl" role="tablist" aria-label="Chọn chế độ chấm công">
+            <button
+              onClick={() => setCameraMode('check-in')}
+              role="tab"
+              aria-selected={cameraMode === 'check-in'}
+              className={`flex-1 py-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 ${
+                cameraMode === 'check-in'
+                  ? 'bg-white text-emerald-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <span>Vào ca (Check-in)</span>
+            </button>
+            <button
+              onClick={() => setCameraMode('check-out')}
+              role="tab"
+              aria-selected={cameraMode === 'check-out'}
+              className={`flex-1 py-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 ${
+                cameraMode === 'check-out'
+                  ? 'bg-white text-indigo-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <span>Tan ca (Check-out)</span>
+            </button>
+          </div>
+
+          <FaceCamera mode={cameraMode} onSuccess={loadData} />
+        </div>
+
+        {/* Today Status Column */}
+        <div className="lg:col-span-5 space-y-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5">
+            <h3 className="text-base font-bold text-slate-800 mb-4 pb-2 border-b border-slate-100 flex items-center gap-2">
+              <Clock className="text-indigo-600" size={18} />
+              <span>Trạng thái hôm nay</span>
+            </h3>
+
+            <div className="space-y-4">
+              <div className="flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-100">
+                <div className="text-xs text-slate-500">Trạng thái hiện tại:</div>
+                <div>{getStatusBadge(statusData?.status)}</div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 text-center">
+                  <div className="text-[11px] text-slate-400 font-medium mb-1">Check-in Vào Ca</div>
+                  <div className="text-sm font-bold text-slate-800">
+                    {statusData?.checkedIn ? (
+                      <span className="text-emerald-600 flex items-center justify-center gap-1">
+                        <CheckCircle size={15} /> Đã vào ca
+                      </span>
+                    ) : (
+                      <span className="text-slate-400">Chưa check-in</span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 text-center">
+                  <div className="text-[11px] text-slate-400 font-medium mb-1">Check-out Tan Ca</div>
+                  <div className="text-sm font-bold text-slate-800">
+                    {statusData?.checkedOut ? (
+                      <span className="text-indigo-600 flex items-center justify-center gap-1">
+                        <CheckCircle size={15} /> Đã tan ca
+                      </span>
+                    ) : (
+                      <span className="text-slate-400">Chưa check-out</span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-3.5 bg-amber-50 rounded-xl border border-amber-200 text-amber-900 text-xs space-y-1">
+                <div className="font-bold flex items-center gap-1">
+                  <AlertCircle size={14} className="text-amber-600" />
+                  <span>Quy định chấm công</span>
+                </div>
+                <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-amber-800">
+                  <li>Vui lòng đứng thẳng, đủ ánh sáng và không đeo khẩu trang.</li>
+                  <li>Mỗi ca làm việc cần hoàn thành cả Check-in và Check-out.</li>
+                  <li>Nếu quên check-out, hệ thống sẽ tự động chốt vào 23:00.</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+
+          {/* Mini History */}
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5">
+            <h3 className="text-sm font-bold text-slate-800 mb-3 flex items-center gap-2">
+              <History className="text-slate-600" size={16} />
+              <span>Gần đây</span>
+            </h3>
+
+            <div className="divide-y divide-slate-100 max-h-64 overflow-y-auto">
+              {loading && history.length === 0 ? (
+                <div className="text-xs text-slate-400 py-4 text-center">Đang tải lịch sử chấm công...</div>
+              ) : history.length === 0 ? (
+                <div className="text-xs text-slate-400 py-4 text-center">
+                  {loadError ? 'Không tải được lịch sử. Vui lòng thử lại.' : 'Chưa có dữ liệu chấm công'}
+                </div>
+              ) : (
+                history.slice(0, 5).map((item) => (
+                  <div key={item.id} className="py-2.5 flex items-center justify-between text-xs">
+                    <div>
+                      <div className="font-semibold text-slate-800">{item.date}</div>
+                      <div className="text-[11px] text-slate-400">
+                        {item.checkInTime || '--:--'} → {item.checkOutTime || '--:--'}
+                      </div>
+                    </div>
+                    <div>{getStatusBadge(item.status)}</div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Modal Remote Check-in */}
+      <Modal
+        title="Đăng ký điểm danh làm từ xa"
+        open={remoteModalOpen}
+        onCancel={() => setRemoteModalOpen(false)}
+        footer={null}
+        destroyOnHidden
+      >
+        <Form form={remoteForm} layout="vertical" onFinish={handleRemoteSubmit} className="mt-4">
+          <Form.Item
+            name="address"
+            label="Địa điểm làm việc hiện tại"
+            rules={[{ required: true, message: 'Vui lòng nhập địa chỉ làm việc!' }]}
+          >
+            <Input placeholder="Ví dụ: Nhà riêng, Số 123 Cầu Giấy, Hà Nội" />
+          </Form.Item>
+
+          <Form.Item name="note" label="Ghi chú công việc">
+            <Input.TextArea rows={3} placeholder="Mô tả tóm tắt nội dung công việc làm từ xa..." />
+          </Form.Item>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setRemoteModalOpen(false)}
+              className="px-4 py-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-50"
+            >
+              Hủy
+            </button>
+            <button
+              type="submit"
+              disabled={remoteSubmitting}
+              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 rounded-lg text-xs font-semibold text-white disabled:opacity-50"
+            >
+              {remoteSubmitting ? 'Đang gửi...' : 'Xác nhận Điểm danh'}
+            </button>
+          </div>
+        </Form>
+      </Modal>
+    </div>
+  );
+};

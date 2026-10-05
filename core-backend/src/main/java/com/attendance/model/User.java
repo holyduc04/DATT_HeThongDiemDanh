@@ -1,26 +1,41 @@
 package com.attendance.model;
 
 import jakarta.persistence.*;
-import lombok.Data;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 import java.sql.Timestamp;
+import java.util.HashSet;
+import java.util.Set;
 
 @Entity
 @Table(name = "users")
-@Data
+@Getter
+@Setter
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
 public class User {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @Column(name = "tenant_id", nullable = false)
+    private Long tenantId;
     private String fullName;
     private String email;
     @com.fasterxml.jackson.annotation.JsonIgnore
     private String password;
     private String status;
 
+    @Builder.Default
     @Column(name = "must_change_password")
     private Boolean mustChangePassword = false;
 
+    @Builder.Default
     @Column(name = "leave_balance")
     private Integer leaveBalance = 12;
 
@@ -40,9 +55,64 @@ public class User {
     @Column(name = "department")
     private String department;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "department_id")
+    private Department departmentEntity;
+
+    public String getDepartment() {
+        if (departmentEntity != null && departmentEntity.getDepartmentName() != null) {
+            return departmentEntity.getDepartmentName();
+        }
+        return department;
+    }
+
+    public Long getDepartmentId() {
+        return departmentEntity != null ? departmentEntity.getId() : null;
+    }
+
+    public void setDepartmentEntity(Department departmentEntity) {
+        this.departmentEntity = departmentEntity;
+        if (departmentEntity != null) {
+            this.department = departmentEntity.getDepartmentName();
+        }
+    }
 
     @Column(name = "role")
     private String role;
+
+    @ManyToMany(fetch = FetchType.LAZY)
+    @JoinTable(
+            name = "user_roles",
+            joinColumns = @JoinColumn(name = "user_id"),
+            inverseJoinColumns = @JoinColumn(name = "role_id")
+    )
+    @Builder.Default
+    private Set<SystemRole> systemRoles = new HashSet<>();
+
+    @Column(name = "job_title")
+    private String jobTitle;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "job_title_id")
+    private JobTitle jobTitleEntity;
+
+    public String getJobTitle() {
+        if (jobTitleEntity != null && jobTitleEntity.getTitleName() != null) {
+            return jobTitleEntity.getTitleName();
+        }
+        return jobTitle;
+    }
+
+    public Long getJobTitleId() {
+        return jobTitleEntity != null ? jobTitleEntity.getId() : null;
+    }
+
+    public void setJobTitleEntity(JobTitle jobTitleEntity) {
+        this.jobTitleEntity = jobTitleEntity;
+        if (jobTitleEntity != null) {
+            this.jobTitle = jobTitleEntity.getTitleName();
+        }
+    }
 
     @Column(name = "employee_code", unique = true, length = 20)
     private String employeeCode;
@@ -55,10 +125,15 @@ public class User {
     @Transient
     private String avatarBase64;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "branch_id")
+    private Branch branch;
+
     @ManyToOne
     @JoinColumn(name = "shift_id")
     private Shift shift;
 
+    @Builder.Default
     @Column(name = "base_salary")
     private Long baseSalary = 10000000L; // Mặc định 10 triệu
 }

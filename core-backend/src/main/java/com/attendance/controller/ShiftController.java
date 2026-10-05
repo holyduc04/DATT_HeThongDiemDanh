@@ -1,99 +1,94 @@
 package com.attendance.controller;
 
+import com.attendance.dto.ApiResponse;
+import com.attendance.exception.AppException;
+import com.attendance.exception.ErrorCode;
 import com.attendance.model.Shift;
 import com.attendance.model.User;
 import com.attendance.repository.ShiftRepository;
 import com.attendance.service.AuditLogService;
 import com.attendance.service.AuthenticatedUserService;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import lombok.RequiredArgsConstructor;
 import java.util.List;
 import java.util.Optional;
 
 @RestController
 @RequestMapping("/api/v1/shifts")
-@CrossOrigin(origins = "${app.cors.allowed-origins:http://localhost:3000,http://localhost:8080}")
+@CrossOrigin(origins = "${app.cors.allowed-origins:http://localhost:5173,http://localhost:3000,http://localhost:8080}")
+@RequiredArgsConstructor
 public class ShiftController {
 
-    @Autowired
-    private ShiftRepository shiftRepository;
-
-    @Autowired
-    private AuditLogService auditLogService;
-
-    @Autowired
-    private AuthenticatedUserService authenticatedUserService;
+    private final ShiftRepository shiftRepository;
+    private final AuditLogService auditLogService;
+    private final AuthenticatedUserService authenticatedUserService;
 
     // 1. Lấy danh sách toàn bộ các Ca làm việc
     @GetMapping("/all")
-    public ResponseEntity<List<Shift>> getAllShifts() {
-        try {
-            return ResponseEntity.ok(shiftRepository.findAll());
-        } catch (Exception e) {
-            return ResponseEntity.internalServerError().build();
-        }
+    public ResponseEntity<ApiResponse<List<Shift>>> getAllShifts() {
+        return ResponseEntity.ok(ApiResponse.success(
+                shiftRepository.findByTenantId(authenticatedUserService.getCurrentUser().getTenantId())));
     }
 
     // 2. Thêm mới một Ca làm việc
     @PostMapping("/add")
-    public ResponseEntity<?> createShift(@RequestBody Shift shift) {
-        try {
-            User operator = authenticatedUserService.getCurrentUser();
-            Shift savedShift = shiftRepository.save(shift);
-            auditLogService.record(
-                    "CREATE_SHIFT",
-                    "Shift",
-                    savedShift.getId(),
-                    operator,
-                    null,
-                    describeShift(savedShift));
-            return ResponseEntity.ok(savedShift);
-        } catch (Exception e) {
-            return ResponseEntity.internalServerError().body("Lỗi khi tạo Ca làm việc: " + e.getMessage());
+    public ResponseEntity<ApiResponse<Shift>> createShift(@RequestBody Shift shift) {
+        if (shift.getShiftName() == null || shift.getShiftName().isBlank()) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Tên ca làm việc không được để trống!");
         }
+
+        User operator = authenticatedUserService.getCurrentUser();
+        shift.setTenantId(operator.getTenantId());
+        Shift savedShift = shiftRepository.save(shift);
+        auditLogService.record(
+                "CREATE_SHIFT",
+                "Shift",
+                savedShift.getId(),
+                operator,
+                null,
+                describeShift(savedShift));
+        return ResponseEntity.ok(ApiResponse.success("Thêm mới ca làm việc thành công!", savedShift));
     }
 
     // 3. Sửa thông tin Ca làm việc
     @PutMapping("/update/{id}")
-    public ResponseEntity<?> updateShift(@PathVariable("id") Long id, @RequestBody Shift shiftDetails) {
-        try {
-            User operator = authenticatedUserService.getCurrentUser();
-            Optional<Shift> shiftOpt = shiftRepository.findById(id);
-            if (shiftOpt.isPresent()) {
-                Shift existingShift = shiftOpt.get();
-                String oldValues = describeShift(existingShift);
-                existingShift.setShiftName(shiftDetails.getShiftName());
-                existingShift.setStartTime(shiftDetails.getStartTime());
-                existingShift.setEndTime(shiftDetails.getEndTime());
-
-                Shift updatedShift = shiftRepository.save(existingShift);
-                auditLogService.record(
-                        "UPDATE_SHIFT",
-                        "Shift",
-                        updatedShift.getId(),
-                        operator,
-                        oldValues,
-                        describeShift(updatedShift));
-                return ResponseEntity.ok(updatedShift);
-            }
-            return ResponseEntity.notFound().build();
-        } catch (Exception e) {
-            return ResponseEntity.internalServerError().body("Lỗi khi sửa ca: " + e.getMessage());
+    public ResponseEntity<ApiResponse<Shift>> updateShift(@PathVariable("id") Long id, @RequestBody Shift shiftDetails) {
+        User operator = authenticatedUserService.getCurrentUser();
+        Optional<Shift> shiftOpt = shiftRepository.findByTenantIdAndId(operator.getTenantId(), id);
+        if (shiftOpt.isEmpty()) {
+            throw new AppException(ErrorCode.SHIFT_NOT_FOUND);
         }
+
+        Shift existingShift = shiftOpt.get();
+        String oldValues = describeShift(existingShift);
+        existingShift.setShiftName(shiftDetails.getShiftName());
+        existingShift.setStartTime(shiftDetails.getStartTime());
+        existingShift.setEndTime(shiftDetails.getEndTime());
+
+        Shift updatedShift = shiftRepository.save(existingShift);
+        auditLogService.record(
+                "UPDATE_SHIFT",
+                "Shift",
+                updatedShift.getId(),
+                operator,
+                oldValues,
+                describeShift(updatedShift));
+        return ResponseEntity.ok(ApiResponse.success("Cập nhật ca làm việc thành công!", updatedShift));
     }
 
     // 4. Xóa Ca làm việc
     @DeleteMapping("/delete/{id}")
-    public ResponseEntity<?> deleteShift(@PathVariable("id") Long id) {
+    public ResponseEntity<ApiResponse<Void>> deleteShift(@PathVariable("id") Long id) {
+        User operator = authenticatedUserService.getCurrentUser();
+        Optional<Shift> shiftOpt = shiftRepository.findByTenantIdAndId(operator.getTenantId(), id);
+        if (shiftOpt.isEmpty()) {
+            throw new AppException(ErrorCode.SHIFT_NOT_FOUND);
+        }
+
+        String oldValues = describeShift(shiftOpt.get());
         try {
-            User operator = authenticatedUserService.getCurrentUser();
-            Optional<Shift> shiftOpt = shiftRepository.findById(id);
-            if (shiftOpt.isEmpty()) {
-                return ResponseEntity.notFound().build();
-            }
-            String oldValues = describeShift(shiftOpt.get());
             shiftRepository.deleteById(id);
             auditLogService.record(
                     "DELETE_SHIFT",
@@ -102,9 +97,9 @@ public class ShiftController {
                     operator,
                     oldValues,
                     "Deleted");
-            return ResponseEntity.ok().body("Xóa ca làm việc thành công!");
+            return ResponseEntity.ok(ApiResponse.successMessage("Xóa ca làm việc thành công!"));
         } catch (Exception e) {
-            return ResponseEntity.badRequest().body("Không thể xóa ca này! Đang có nhân viên được gán vào ca này.");
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Không thể xóa ca này! Đang có nhân viên được gán vào ca này.");
         }
     }
 

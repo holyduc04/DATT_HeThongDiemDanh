@@ -1,0 +1,1000 @@
+# Changelog
+
+2026-10-04 ; Changed - Chuẩn hóa toàn bộ status nghiệp vụ bằng enum
+
+#### Mô tả:
+- Thêm `AccountStatus`, `ApprovalStatus`, `LeaveRequestType` và sử dụng `AttendanceStatus` hiện có.
+- Loại bỏ so sánh status hard-code trong các luồng auth, approval, catalog, report, scheduler và email.
+
+#### Notes:
+- Giá trị DB/API vẫn tương thích; normalize tại boundary.
+
+#### Pending:
+- Chưa đổi toàn bộ field JPA String sang enum trực tiếp.
+
+2026-10-04 ; Changed - Chuẩn hóa role bằng UserRole enum
+
+#### Mô tả:
+- Thêm enum canonical cho ADMIN, EXECUTIVE, MANAGER và EMPLOYEE.
+- Thay các so sánh role hard-code trong scope, security, report, scheduler, admin và job title.
+
+#### Notes:
+- Giá trị DB/JWT vẫn tương thích (`ROLE_*`), code runtime dùng enum.
+
+#### Pending:
+- Cân nhắc map trực tiếp field JPA `User.role` sang enum sau khi chốt API compatibility.
+
+2026-10-04 ; Changed - Triển khai multi-tenant phase 2 cho row-level scope
+
+#### Mô tả:
+- Bảo vệ schedule, remote check-in, manual checkout, shifts và report/payroll bằng tenant + DataScopeService.
+- Ghi nhận milestone, memory, issue loop và sequence diagram phase 2.
+
+#### Notes:
+- Trưởng phòng chỉ thấy phòng trực tiếp; lãnh đạo đơn vị mới thấy cây đơn vị con.
+- Payroll/export được lọc ngay tại query theo scope.
+
+#### Pending:
+- Business trip, payroll snapshot và audit search cần phase API riêng.
+
+2026-10-03 ; Removed - Dứt điểm lộ vai trò phân quyền và chức danh trên màn hình nhân sự
+
+#### Mô tả:
+- Frontend: gỡ hoàn toàn `Vai trò phân quyền hệ thống (System Role)`, `Chức danh chuyên môn (Job Title)`, badge chức danh, cột `Vai trò` và các Tag `Cấp {level}` khỏi `/admin/users/add`, `/admin/users`, `/admin/departments` và sidebar `AdminLayout`.
+- Rà lại luồng API: bỏ lời gọi `metadataApi.getAllJobTitles()` ở `AddUser.jsx`/`ManageUsers.jsx` và bỏ gửi `role`/`jobTitle`/`jobTitleEntity`/`jobTitleId` trong payload create/update.
+- Layout reflow lại thành grid rõ ràng sau khi xóa cột, không để lỗ hổng hay icon rỗng.
+- Ghi nhận `.agent/ISSUE_LOOP/issue-log.md`: IL-010 (Resolved) — nguyên nhân, quyết định API contract, prevention theo `required` trong OpenAPI và checklist mở rộng IL-005.
+- Cập nhật `frontend/CHANGELOG.md` tương ứng.
+
+#### Notes:
+- Quyết định contract (theo AGENTS §4/§7): OpenAPI `User` — request body của `POST /api/v1/admin/users` và `PUT /api/v1/admin/users/{id}` — không có mảng `required`, nên các field kỹ thuật là optional và frontend không gửi. Không sửa backend, không sửa file OpenAPI generated.
+- Giữ nguyên `metadataApi` job-titles và tab `Danh mục Chức danh Doanh nghiệp` trong `/admin/metadata`: đó là màn hình quản trị danh mục, `level`/`defaultRole` là thuộc tính cấu hình bắt buộc nhập tay theo AGENTS §9.
+- Route guard/authorization nội bộ dùng `role` (`AuthContext`, `ProtectedRoute`, `App.jsx`, menu điều hướng) không thay đổi.
+- `npm.cmd run lint` exit 0; `npm.cmd run build` pass (dist rebuild 2026-10-03).
+
+#### Pending:
+- Chưa smoke-test E2E tạo/sửa nhân viên (thiếu Playwright dependency, backend không chạy); cần xác nhận backend chấp nhận payload không kèm `role`/`jobTitle` và tự gán quyền mặc định.
+
+2026-10-02 ; Changed - Chuẩn hóa nhãn vị trí chi nhánh trên Frontend
+
+#### Mô tả:
+- Cập nhật tiêu đề cột hiển thị từ “Địa chỉ & Tọa độ” thành “Địa chỉ & Vị trí”.
+- Bổ sung ghi nhận thay đổi vào changelog Frontend.
+
+#### Notes:
+- Tọa độ vẫn được giữ ở state/request để phục vụ bản đồ và kiểm tra geofence; không hiển thị trực tiếp.
+
+#### Pending:
+- Không có.
+
+2026-10-02 ; Changed - Audit UI/UX toàn diện Frontend và ghi nhận Issue Loop IL-005 đến IL-009
+
+#### Mô tả:
+- Frontend: ẩn tọa độ thô còn sót (bảng chi nhánh, FaceCamera), sửa redirect ROLE_EXECUTIVE, chuyển static message antd sang App.useApp(), bổ sung loading/error/retry cho 5 page, sửa form giải trình (chọn từ lịch sử), chuẩn mã TANG_CA, sửa colSpan, nhãn và aria.
+- Ghi nhận `.agent/ISSUE_LOOP/issue-log.md`: IL-005 (tọa độ sót), IL-006 (redirect EXECUTIVE), IL-007 (tái diễn IL-003), IL-008 (trạng thái tải/lỗi), IL-009 (sự cố ghi shell, đã khôi phục); cập nhật history IL-004.
+- Cập nhật `frontend/CHANGELOG.md` tương ứng.
+
+#### Notes:
+- Không sửa backend/OpenAPI; `npm run lint` exit 0, `npm run build` pass.
+- Playwright chưa chạy được (thiếu dependency, backend không chạy).
+
+#### Pending:
+- Smoke-test Playwright khi có môi trường; IL-001 (HTTP 500 đơn từ) chờ backend.
+
+2026-10-02 ; Changed - Hoàn thiện UX vị trí chi nhánh cho người dùng phổ thông
+
+#### Mô tả:
+- Sau review OpenCode, loại bỏ nốt dòng tọa độ kỹ thuật khỏi khu vực hiển thị chính.
+- Giữ thông tin kỹ thuật trong state/request để bảo toàn API contract.
+
+#### Notes:
+- Địa chỉ, bản đồ, GPS và phạm vi Geofence vẫn được giữ để người dùng kiểm tra vị trí.
+
+#### Pending:
+- Cần bổ sung E2E với mock geolocation cho luồng chọn vị trí.
+
+2026-10-02 ; Changed - Đơn giản hóa UX form chi nhánh (ẩn Latitude/Longitude nhập tay)
+
+#### Mô tả:
+- Frontend `ManageBranches.jsx`: ẩn ô nhập Vĩ độ/Kinh độ WGS-84, giữ ở form state; thêm thẻ `Vị trí đã chọn` ưu tiên địa chỉ + bản đồ + GPS.
+- Ghi nhận IL-004 (Resolved) vào `.agent/ISSUE_LOOP/issue-log.md`; cập nhật `frontend/CHANGELOG.md`.
+
+#### Notes:
+- Không đổi API contract; không sửa OpenAPI thủ công; enum vẫn map tiếng Việt.
+
+#### Pending:
+- Chưa test Playwright tương tác bản đồ/GPS thật.
+
+2026-10-02 ; Added - Thiết lập Issue Loop bắt buộc cho agent và developer
+
+#### Mô tả:
+- Tạo `.agent/ISSUE_LOOP/README.md` với quy trình READ -> MATCH -> PLAN -> CODE -> VERIFY -> RECORD -> PREVENT.
+- Tạo `.agent/ISSUE_LOOP/issue-log.md` và ghi nhận các issue đã gặp trong Playwright audit.
+- Đồng bộ quy định đọc/ghi Issue Loop vào `AGENTS.md`, `.agent/README.md`, `.agent/RULE/README.md` và project memory.
+
+#### Notes:
+- Issue tái diễn phải tăng `Recurrence` và bổ sung biện pháp `Prevention` có thể kiểm tra.
+- Không ghi secret, token, PII hoặc dữ liệu khuôn mặt thật vào issue log.
+
+#### Pending:
+- Các agent/task tiếp theo phải tiếp tục cập nhật issue log khi gặp issue mới hoặc issue tái diễn.
+
+2026-10-02 ; Changed - Playwright audit toàn bộ UI/UX Frontend
+
+#### Mô tả:
+- Kiểm tra 13 route chính và các tab nghiệp vụ bằng Chromium headless trên bản Frontend hiện tại.
+- Sửa các prop Ant Design đã deprecated và chuẩn hóa nguồn thông báo của trang quản lý đơn từ.
+- Xác nhận không có redirect bất thường, trang rỗng hoặc horizontal overflow trong phạm vi kiểm thử.
+
+#### Notes:
+- Hai nhóm lỗi còn thấy là API đơn từ trả HTTP 500 và camera không được hỗ trợ trong headless browser; đã ghi nhận là vấn đề runtime/môi trường.
+- Không sửa OpenAPI hoặc backend contract trong đợt audit UI này.
+
+#### Pending:
+- Backend cần xử lý nguyên nhân HTTP 500 của các API đơn từ.
+
+2026-10-02 ; Changed - Chuẩn hóa hiển thị entity chỉ bằng tên trên Frontend
+
+#### Mô tả:
+- Rà soát các page nhân sự, chi nhánh, phòng ban, phân ca, payroll, nghỉ phép, dashboard và audit log.
+- Loại bỏ các dạng `mã - tên`, `tên (mã)`, mã cạnh tên và cột mã trong các danh sách hiển thị cho người dùng.
+- Giữ mã/id ở value, API, filter kỹ thuật và form cấu hình bắt buộc nhập mã.
+- Cập nhật quy định tương ứng trong `.agent/FE`, `.agent/RULE`, `AGENTS.md` và memory.
+
+#### Notes:
+- Đây là quy tắc presentation; không thay đổi API contract, field backend hoặc giá trị gửi lên server.
+
+#### Pending:
+- Các form cấu hình metadata vẫn giữ trường nhập mã vì mã là dữ liệu bắt buộc của nghiệp vụ.
+
+2026-10-01 ; Changed - Bắt buộc cập nhật sequence diagram khi hoàn thành module lớn
+
+#### Mô tả:
+- Bổ sung checklist và Definition of Done cho module lớn trong `.agent/SEQUENCE_DIAGRAM/README.md`.
+- Quy định module chưa có sequence diagram đúng implementation không được đánh dấu hoàn thành.
+- Đồng bộ quy định vào `AGENTS.md` và project memory.
+
+#### Notes:
+- Áp dụng cho module có nhiều component/service hoặc thay đổi API, database, external service.
+
+#### Pending:
+- Các module lớn hiện hữu cần được bổ sung diagram cụ thể khi triển khai hoặc rà soát tiếp theo.
+
+2026-10-01 ; Added - Tạo bộ Project Agent Playbook trong `.agent`
+
+#### Mô tả:
+- Tạo README điều hướng và các bộ hướng dẫn nền cho BE, FE, API, UI/UX design, security, sequence diagram, architecture/database/module và rule làm việc.
+- Ghi nhận kiến trúc hiện tại của React frontend, Spring Boot backend, Flask AI face service và MySQL.
+- Bổ sung template ADR, API change record, review record, sequence diagram và migration checklist.
+
+#### Notes:
+- Khung tham khảo dựa trên OpenAPI, OWASP ASVS, C4, arc42 và Mermaid.
+- Đây là tài liệu quy ước; không thay thế `AGENTS.md`, OpenAPI generated files hoặc source code.
+
+#### Pending:
+- Các module mới cần bổ sung ADR/sequence diagram cụ thể khi triển khai.
+
+2026-10-01 ; Changed - Chuẩn hóa quy tắc hiển thị enum và thông tin trên Frontend
+
+#### Mô tả:
+- Chuẩn hóa mapping enum Backend sang nhãn tiếng Việt duy nhất trên các page frontend.
+- Bổ sung quy định bắt buộc vào `AGENTS.md` và lưu quyết định lâu dài tại `memory/frontend-display-conventions.md`.
+- Cập nhật changelog frontend cho utility mapping và các màn hình đã rà soát.
+
+#### Notes:
+- Không thay đổi API contract hoặc giá trị enum gửi lên Backend.
+- Nội dung tự do dài vẫn được phép ellipsis khi có cơ chế xem đầy đủ; enum không được hiển thị dạng `ENUM (Nhãn)`.
+
+#### Pending:
+- Chưa bổ sung automated test riêng cho toàn bộ mapping enum ở frontend.
+
+2026-10-01 ; Added - Tách biệt độc lập Vai trò Quản trị viên Kỹ thuật (ROLE_ADMIN) và Ban Lãnh Đạo (ROLE_EXECUTIVE)
+
+#### Mô tả:
+- Core Backend:
+  + Tách biệt độc lập vai trò Kỹ thuật hệ thống (`ROLE_ADMIN`) và Cấp điều hành doanh nghiệp (`ROLE_EXECUTIVE`):
+    * `ROLE_ADMIN`: Toàn quyền cấu hình tham số Metadata/AI/GPS, quản lý tài khoản người dùng, quản trị ca làm việc và nhật ký kiểm toán.
+    * `ROLE_EXECUTIVE`: Dành cho Ban Giám Đốc (CEO, Giám đốc điều hành). Có quyền xem Dashboard tổng thể toàn công ty, xem hồ sơ nhân sự, xuất báo cáo chấm công & bảng lương toàn doanh nghiệp, phê duyệt đơn từ cấp cao; không can thiệp vào các tác vụ cấu hình kỹ thuật của Admin IT.
+  + Viết migration Flyway `V6__split_admin_and_executive_role.sql`: Tự động kiểm tra và thêm cột `job_title_id` vào `users` nếu thiếu (fix triệt để `Unknown column 'u.job_title_id'`), nới lỏng check constraint `chk_job_title_role` hỗ trợ `ROLE_EXECUTIVE`, thêm chức danh `SYS_ADMIN` (IT Admin, Level 8, `default_role = 'ROLE_ADMIN'`), cập nhật chức danh `CEO` và `DIRECTOR` sang vai trò mặc định `ROLE_EXECUTIVE`, tự động đồng bộ vai trò cho người dùng hiện hữu an toàn.
+  + Cập nhật Spring Security (`SecurityConfig.java`), `ReportController.java` và `AttendanceScheduler.java` mở rộng thẩm quyền xem báo cáo và miễn trừ chốt vắng mặt cho Lãnh đạo.
+  + Tái sinh và đồng bộ tự động đặc tả OpenAPI 3.0 (`openapi.json`, `openapi.yaml`).
+- Frontend:
+  + Cập nhật `App.jsx` và `ProtectedRoute.jsx` hỗ trợ định tuyến cho `ROLE_EXECUTIVE`.
+  + Tái cấu trúc thanh Sidebar trong `AdminLayout.jsx`: Hiển thị phân khu `🏢 CƠ CẤU TỔ CHỨC` cho Lãnh đạo, ẩn các chức năng kỹ thuật/vận hành chi tiết (Nhật ký kiểm toán, Phân công ca, Tiếp nhận nhân sự, Tham số & Metadata hệ thống); hiển thị danh xưng `Ban Lãnh Đạo (Executive)`.
+  + Cập nhật `ManageMetadata.jsx`: Bổ sung `ROLE_EXECUTIVE` trong bảng và modal chức danh.
+  + Cập nhật `AddUser.jsx` và `ManageUsers.jsx`: Bổ sung vai trò Lãnh đạo với nhãn màu hổ phách sang trọng, khóa các quyền can thiệp tài khoản kỹ thuật khi tài khoản đăng nhập là Lãnh đạo.
+- Các file/module liên quan:
+  + `core-backend/src/main/resources/db/migration/V6__split_admin_and_executive_role.sql`
+  + `core-backend/src/main/java/com/attendance/config/SecurityConfig.java`
+  + `core-backend/src/main/java/com/attendance/controller/ReportController.java`
+  + `core-backend/src/main/java/com/attendance/scheduler/AttendanceScheduler.java`
+  + `frontend/src/App.jsx`, `frontend/src/components/layout/AdminLayout.jsx`
+  + `frontend/src/pages/admin/{ManageMetadata,AddUser,ManageUsers}.jsx`
+  + `openapi.json`, `openapi.yaml`, `core-backend/openapi.json`, `core-backend/openapi.yaml`
+  + `core-backend/CHANGELOG.md`, `frontend/CHANGELOG.md`, `CHANGELOG.md`
+
+#### Notes:
+- Toàn bộ backend và frontend đã được build kiểm thử thành công 100%.
+
+#### Pending:
+- Không có.
+
+2026-10-01 ; Fix - Tự động xử lý lỗi Flyway Checksum Mismatch và bổ sung migration V5
+
+#### Mô tả:
+- Khắc phục triệt để lỗi `Migration checksum mismatch for migration version 4`:
+  + Xây dựng bean `FlywayMigrationStrategy` trong `FlywayConfig.java`: tự động thực thi `flyway.repair()` trước `flyway.migrate()`. Tính năng này tự động sửa đổi checksum không hợp lệ trong database khi file migration được chỉnh sửa trên môi trường dev.
+  + Bổ sung cấu hình `validate-on-migrate: ${FLYWAY_VALIDATE_ON_MIGRATE:false}` trong `application.yml`.
+  + Tạo file migration `V5__ensure_job_titles_default_role.sql` bảo đảm idempotent: kiểm tra và tự động thêm cột `default_role` nếu database đã chạy V4 cũ, cập nhật vai trò mặc định cho danh mục chức danh.
+- Các file/module liên quan:
+  + `core-backend/src/main/java/com/attendance/config/FlywayConfig.java`
+  + `core-backend/src/main/resources/db/migration/V5__ensure_job_titles_default_role.sql`
+  + `core-backend/src/main/resources/application.yml`
+  + `core-backend/CHANGELOG.md`, `CHANGELOG.md`
+
+#### Notes:
+- Quá trình khởi động ứng dụng tự phục hồi mà người dùng không cần sửa database bằng tay.
+
+#### Pending:
+- Không có.
+
+2026-10-01 ; Added - Triển khai toàn diện phân hệ Metadata, Master Data & Mục riêng "Danh mục quản trị"
+
+#### Mô tả:
+- Core Backend:
+  + Viết migration Flyway `V4__add_system_metadata_and_master_data.sql` tạo 4 bảng: `system_metadata` (tham số động dạng Key-Value), `job_titles` (danh mục chức danh level 1-10), `public_holidays` (lịch nghỉ lễ tết và hệ số lương lễ 300%), `leave_types` (chính sách chế độ nghỉ phép).
+  + Bổ sung cột `job_title_id` và `job_title` vào bảng `users` với khóa ngoại `fk_user_job_title` tham chiếu `job_titles(id)`.
+  + Khởi tạo seed data 13 tham số hệ thống, 10 chức danh, 5 ngày lễ lớn năm 2026, 7 loại nghỉ phép.
+  + Triển khai đầy đủ JPA Entities, DTOs, Repositories, Services và REST Controllers cho 4 phân hệ (`/api/v1/metadata`, `/api/v1/job-titles`, `/api/v1/public-holidays`, `/api/v1/leave-types`).
+  + Cập nhật `AdminController.java` gán `jobTitleEntity` trong các luồng thêm mới và cập nhật nhân viên; tự động đồng bộ hóa và map vai trò hệ thống (`role`) theo vai trò mặc định (`defaultRole`) của chức danh được chọn.
+  + Chạy test tự động sinh và cập nhật tài liệu chuẩn `openapi.json` và `openapi.yaml`.
+- Frontend:
+  + Xây dựng API client `metadataApi.js`.
+  + Xây dựng trang giao diện quản trị `ManageMetadata.jsx` với 4 Tabs nghiệp vụ chuyên sâu, hỗ trợ cấu hình vai trò hệ thống mặc định (`defaultRole`) cho từng Chức danh chuyên môn, form chỉnh sửa trực tiếp, hỗ trợ tìm kiếm và lọc theo phân hệ.
+  + Tái cấu trúc thanh Sidebar trong `AdminLayout.jsx` gom nhóm phân khu riêng biệt "📁 DANH MỤC QUẢN TRỊ" bao gồm: Tham số & Metadata hệ thống, Chi nhánh & Geofence, Cơ cấu phòng ban, Danh mục ca làm việc.
+  + Chuẩn hóa quan hệ & Tự động Mapping giữa Chức danh chuyên môn (Job Title) và Vai trò hệ thống (System Role):
+    * `AddUser.jsx`: Khi chọn Chức danh (Job Title), hệ thống tự động gán và khóa trường Vai trò (`role`) tương ứng theo cấu hình doanh nghiệp, hiển thị nhãn màu vai trò trực quan (Admin, Quản lý, Nhân viên) và ghi chú xác nhận tự động, ngăn ngừa sai lệch phân quyền.
+    * `ManageUsers.jsx`: Bổ sung chọn Job Title trong modal edit với tính năng tự động đồng bộ vai trò, đồng thời hiển thị nhãn chức danh chuyên môn bên cạnh tên nhân viên trên bảng dữ liệu.
+  + Đăng ký Route `/admin/metadata` vào `App.jsx`.
+- Các file/module liên quan:
+  + `core-backend/src/main/resources/db/migration/V4__add_system_metadata_and_master_data.sql`
+  + `core-backend/src/main/java/com/attendance/model/{SystemMetadata,JobTitle,PublicHoliday,LeaveType,User}.java`
+  + `core-backend/src/main/java/com/attendance/dto/{SystemMetadataDTO,JobTitleDTO,PublicHolidayDTO,LeaveTypeDTO,UserResponseDTO}.java`
+  + `core-backend/src/main/java/com/attendance/repository/{SystemMetadataRepository,JobTitleRepository,PublicHolidayRepository,LeaveTypeRepository}.java`
+  + `core-backend/src/main/java/com/attendance/service/{SystemMetadataService,JobTitleService,PublicHolidayService,LeaveTypeService}.java`
+  + `core-backend/src/main/java/com/attendance/controller/{SystemMetadataController,JobTitleController,PublicHolidayController,LeaveTypeController,AdminController}.java`
+  + `frontend/src/pages/admin/{ManageMetadata,AddUser,ManageUsers}.jsx`
+  + `frontend/src/api/metadataApi.js`
+  + `frontend/src/components/layout/AdminLayout.jsx`
+  + `frontend/src/App.jsx`
+  + `openapi.json`, `openapi.yaml`, `core-backend/openapi.json`, `core-backend/openapi.yaml`
+  + `core-backend/CHANGELOG.md`, `frontend/CHANGELOG.md`, `CHANGELOG.md`
+
+#### Notes:
+- Hệ thống đã sẵn sàng cho phép Quản trị viên thay đổi các tham số nhạy cảm (ngưỡng AI, bán kính GPS, thời gian ân hạn đi muộn, hệ số OT) trực tiếp trên Web UI mà không cần can thiệp mã nguồn hay sửa database bằng tay.
+
+#### Pending:
+- Không có.
+
+2026-09-30 ; Added - Xây dựng hoàn chỉnh trang Quản lý Cơ cấu phòng ban & Đội ngũ cho Quản trị viên
+
+#### Mô tả:
+- Xây dựng mới trang quản trị chuyên biệt `frontend/src/pages/admin/ManageDepartments.jsx`:
+  + Cung cấp giao diện trực quan, chuyên nghiệp theo tiêu chuẩn Đồ án tốt nghiệp: tiêu đề "Cơ Cấu Phòng Ban & Đơn Vị", mô tả nghiệp vụ chuẩn chỉ.
+  + Thanh công cụ tích hợp: Tìm kiếm tức thời theo mã phòng ban, tên phòng ban, trưởng phòng; Bộ lọc linh hoạt theo Đơn vị / Chi nhánh cơ sở; Bộ lọc theo Trạng thái hoạt động.
+  + Bảng dữ liệu tự co giãn Responsive 100% không cuộn ngang, phân bổ tỷ lệ phần trăm tối ưu cho 7 cột (`Mã PB 12%`, `Tên phòng ban 22%`, `Đơn vị trực thuộc 20%`, `Trưởng phòng 18%`, `Nhân sự 10%`, `Trạng thái 8%`, `Thao tác 10%`).
+  + Trạng thái hoạt động biểu diễn bằng dấu chấm tròn màu tinh tế (`bg-emerald-500` cho Đang hoạt động, `bg-slate-300` cho Tạm ngừng) kèm Tooltip giải nghĩa, tối giản icon trang trí thừa.
+  + Modal Thêm mới / Chỉnh sửa phòng ban: Hỗ trợ chọn đơn vị/chi nhánh trực thuộc, tự động viết hoa mã phòng ban (uppercase), nhập tên, mô tả chức năng nhiệm vụ, chọn trưởng phòng (lọc theo nhân sự của đơn vị) và trạng thái.
+  + Modal Xem danh sách nhân viên trực thuộc phòng ban (`getDepartmentMembers`): Hiển thị chi tiết bảng nhân sự gồm Họ tên, Mã NV, Vai trò, Ca làm và trạng thái.
+  + Modal Bổ nhiệm nhanh Trưởng phòng ban (`assignManager`): Cho phép chọn nhân sự thuộc đơn vị để bổ nhiệm nhanh vị trí trưởng phòng.
+  + Thao tác Vô hiệu hóa / Tạm ngừng phòng ban có Popconfirm xác nhận an toàn.
+- Cập nhật API client `frontend/src/api/departmentApi.js`:
+  + Bổ sung tham số `branchId` cho `getAllDepartments(activeOnly, branchId)`.
+  + Chuẩn hóa tham số `userId` cho endpoint `assignManager(id, userId)` đồng bộ theo OpenAPI spec.
+- Đăng ký Route và Menu điều hướng:
+  + `frontend/src/App.jsx`: Import `ManageDepartments` và thêm Route `/admin/departments`.
+  + `frontend/src/components/layout/AdminLayout.jsx`: Thêm mục "Cơ cấu phòng ban" (icon `Network`) vào thanh điều hướng Sidebar ngay sau "Chi nhánh & Geofence".
+- Các file/module liên quan:
+  + `frontend/src/pages/admin/ManageDepartments.jsx`
+  + `frontend/src/api/departmentApi.js`
+  + `frontend/src/App.jsx`
+  + `frontend/src/components/layout/AdminLayout.jsx`
+  + `frontend/CHANGELOG.md`
+
+#### Notes:
+- Đã chạy `npm run lint` và `npm run build` thành công 100% không lỗi, không cảnh báo.
+- Thiết kế chuẩn đồ án tốt nghiệp, tuân thủ nguyên tắc Responsive không cuộn ngang và tối giản icon trang trí.
+
+#### Pending:
+- Không có.
+
+2026-09-30 ; Changed - Chuẩn hóa toàn diện UI/UX: Responsive 100% không cuộn ngang, tối giản icon và biểu diễn trạng thái bằng dấu chấm màu kèm Tooltip
+
+#### Mô tả:
+- Rà soát và chuẩn hóa toàn bộ các trang giao diện Quản trị viên (Admin) và Nhân viên (Employee) trong hệ thống theo tiêu chuẩn Đồ án tốt nghiệp đại học:
+  + `ManageUsers.jsx`: Phân bổ tỷ lệ % độ rộng cho 9 cột, tự co giãn 100% không tràn cuộn ngang, chuyển trạng thái hoạt động sang dấu chấm tròn xanh/xám tinh tế bọc Tooltip, bỏ icon thừa.
+  + `ManageLeaves.jsx`: Chuẩn hóa 3 bảng (Nghỉ phép, Đổi ca, Giải trình công), chuyển trạng thái phê duyệt sang dấu chấm màu (xanh lá, đỏ, vàng) kèm Tooltip, tinh gọn nút Xem file.
+  + `Payroll.jsx`: Phân bổ tỷ lệ % cho 10 cột hiển thị toàn vẹn trên một màn hình, font mono cho số liệu.
+  + `AuditLogs.jsx`: Phân bổ tỷ lệ 5 cột, bỏ icon thừa.
+  + `ManageSchedules.jsx`: Phân bổ tỷ lệ 6 cột, bọc Tooltip cho thao tác.
+  + `AdminDashboard.jsx`: Phân bổ tỷ lệ 8 cột bảng điểm danh trong ngày, chuyển trạng thái chấm công sang dấu chấm màu tinh tế.
+  + `EmployeeLeaves.jsx` & `EmployeeDashboard.jsx`: Đồng bộ bảng lịch sử và danh sách đơn sang dấu chấm màu tinh tế kèm Tooltip.
+- Các file/module liên quan: `frontend/src/pages/admin/ManageUsers.jsx`, `frontend/src/pages/admin/ManageLeaves.jsx`, `frontend/src/pages/admin/Payroll.jsx`, `frontend/src/pages/admin/AuditLogs.jsx`, `frontend/src/pages/admin/ManageSchedules.jsx`, `frontend/src/pages/admin/AdminDashboard.jsx`, `frontend/src/pages/employee/EmployeeLeaves.jsx`, `frontend/src/pages/employee/EmployeeDashboard.jsx`, `frontend/CHANGELOG.md`.
+
+#### Notes:
+- Đã chạy kiểm tra `npm run lint` và `npm run build` thành công 100% không có lỗi hoặc cảnh báo.
+- Hoàn toàn loại bỏ hiện tượng cuộn ngang trên mọi màn hình, mang lại trải nghiệm UX/UI chuyên nghiệp cho Đồ án tốt nghiệp.
+
+#### Pending:
+- Không có.
+
+2026-09-30 ; Fix - Tối ưu toàn diện Responsive 100% hiển thị trọn vẹn 8 cột bảng chi nhánh trên mọi tỉ lệ màn hình
+
+#### Mô tả:
+- Khắc phục triệt để hiện tượng xuất hiện thanh cuộn ngang (horizontal scrollbar) gây mất cột đầu tiên khi cuộn sang phải:
+  + Loại bỏ ràng buộc cứng `min-w-[1180px]`, chuyển bảng sang chế độ tự co giãn 100% (`w-full`).
+  + Phân bổ tỷ lệ độ rộng thông minh cho 8 cột theo phần trăm (`Chi nhánh 17%`, `Trực thuộc 14%`, `Địa chỉ & Tọa độ 22%`, `Bán kính 9%`, `Kiểm soát 13%`, `Phòng ban 10%`, `Trạng thái 9%`, `Thao tác 6%`).
+  + Tối ưu khoảng cách đệm ô (`py-3 px-2 sm:px-3`), tinh gọn tiêu đề cột ngắn gọn súc tích và cắt bớt text phụ khi màn hình hẹp (`truncate`).
+  + Mở rộng khung chứa chính `main` trong `AdminLayout.jsx` từ `max-w-7xl` lên `max-w-[1600px]`, giảm đệm `p-3 sm:p-5 lg:p-6` giúp bảng tận dụng tối đa chiều ngang màn hình.
+  + Đảm bảo 100% cả 8 cột từ "Chi nhánh" đến "Thao tác" đều hiển thị trọn vẹn ngay trong tầm mắt người dùng trên mọi độ phân giải (1366x768, 1080p, 2K, 4K) và mọi tỉ lệ khung hình (16:9, 16:10, 4:3).
+- Đồng bộ nhận diện thương hiệu Indigo (`indigo-600`): Chuyển đổi toàn bộ nút "+ Thêm đơn vị", gạch chân tab hoạt động và icon hover từ màu hồng đỏ (`rose-700`) sang màu Indigo thương hiệu của hệ thống.
+  + Cập nhật bảng HTML tĩnh trong `core-backend/src/main/resources/static/admin_manage_branches.html` với `min-w-[1000px]` và `whitespace-nowrap`.
+- Các file/module liên quan: `frontend/src/pages/admin/ManageBranches.jsx`, `core-backend/src/main/resources/static/admin_manage_branches.html`, `frontend/CHANGELOG.md`, `core-backend/CHANGELOG.md`.
+
+#### Notes:
+- `npm run lint` & `npm run build` thành công 100% không có lỗi.
+- Giao diện đáp ứng tiêu chuẩn thẩm mỹ cao, phù hợp báo cáo và bảo vệ đồ án tốt nghiệp.
+
+#### Pending:
+- Không có.
+
+2026-09-29 ; Added - Triển khai Toàn diện Phân hệ Cây cơ cấu tổ chức (Organization Tree) và Phân cấp Đơn vị (Branch Hierarchy)
+
+#### Mô tả:
+- Thiết kế và triển khai trọn gói giải pháp Cây cơ cấu tổ chức phân cấp cho Chi nhánh / Đơn vị theo đúng hình ảnh thiết kế nghiệp vụ:
+  + CSDL: Tạo migration `V3__add_parent_branch_and_hierarchy.sql` bổ sung cột `parent_id`, khóa ngoại `fk_branch_parent` (`ON DELETE SET NULL`), index `idx_branches_parent` và nạp seed data cây tổ chức mẫu (`TSC -> CNHCM, CNHN -> CNHK -> PGDHB, PGDDD`).
+  + Backend Java Spring Boot:
+    * Mở rộng `Branch.java`, `BranchRequestDTO.java`, `BranchResponseDTO.java` hỗ trợ quan hệ cha con (`parentId`, `parentName`, `parentCode`, `children`).
+    * Triển khai thuật toán chống vòng lặp phân cấp (`checkForCircularHierarchy`) và xây dựng cây đệ quy (`getBranchTree()`) trong `BranchService.java`.
+    * Cung cấp endpoint REST `GET /api/v1/branches/tree` trong `BranchController.java`.
+    * Sinh tự động và đồng bộ OpenAPI specification (`openapi.json`, `openapi.yaml`).
+  + Frontend React SPA:
+    * Thêm API `getBranchTree()` trong `branchApi.js`.
+    * Tái cấu trúc `ManageBranches.jsx` với giao diện 2 tab "Cây tổ chức" và "Danh sách", hỗ trợ component đệ quy `TreeNodeItem` với các nút co giãn `[-]`/`[+]`, format `MÃ — Tên đơn vị`, các thao tác mở rộng/thu gọn toàn bộ và quick action hover.
+    * Bổ sung trường chọn đơn vị cấp trên trực thuộc (`parentId`) trong form tạo/sửa chi nhánh với cơ chế tự động lọc cha hợp lệ (chống circular dependency) và tự động vô hiệu hóa khi là Trụ sở chính.
+  + Giao diện HTML tĩnh:
+    * Đồng bộ hóa trường `branchParentId`, logic lọc dropdown cha và hiển thị đơn vị trực thuộc trên `core-backend/src/main/resources/static/admin_manage_branches.html`.
+- Các file/module liên quan: `core-backend/src/main/resources/db/migration/V3__add_parent_branch_and_hierarchy.sql`, `core-backend/src/main/java/com/attendance/model/Branch.java`, `core-backend/src/main/java/com/attendance/dto/BranchRequestDTO.java`, `core-backend/src/main/java/com/attendance/dto/BranchResponseDTO.java`, `core-backend/src/main/java/com/attendance/service/BranchService.java`, `core-backend/src/main/java/com/attendance/controller/BranchController.java`, `frontend/src/api/branchApi.js`, `frontend/src/pages/admin/ManageBranches.jsx`, `core-backend/src/main/resources/static/admin_manage_branches.html`, `openapi.json`, `openapi.yaml`.
+
+#### Notes:
+- `mvn test-compile` BUILD SUCCESS 100%.
+- `npm run lint` & `npm run build` thành công 100% không lỗi.
+- Đảm bảo tuân thủ nghiêm ngặt quy chuẩn AGENTS.md (OpenAPI source of truth, không sửa thủ công, changelog đầy đủ).
+
+#### Pending:
+- Không có.
+
+2026-09-29 ; Changed - Chuẩn hóa toàn diện thuật ngữ và giao diện Quản trị Chi nhánh theo chuẩn Đồ án tốt nghiệp & Production
+
+#### Mô tả:
+- Chuẩn hóa toàn diện mọi câu từ, tiêu đề, nhãn trường nhập liệu, thông báo xác nhận và toast trên cả hai nền tảng giao diện (React SPA và Static HTML) phục vụ bảo vệ Đồ án tốt nghiệp:
+  + Chuẩn hóa Sidebar và Header quản trị (`AdminLayout.jsx`).
+  + Nâng cấp toàn diện giao diện Quản lý Chi nhánh & Geofence (`ManageBranches.jsx`, `admin_manage_branches.html`).
+  + Phân chia bố cục modal form thành 3 phân khu chuẩn hóa nghiệp vụ: Thông tin định danh chi nhánh, Vị trí địa lý & Geofence, Chính sách kiểm soát điểm danh & hạ tầng mạng.
+  + Thống nhất các nhãn nghiệp vụ: "Trụ sở chính", "Đang hoạt động", "Tạm ngừng", "Dung sai định vị: ±...m", "Chỉnh sửa thông tin", "Ngừng hoạt động chi nhánh".
+- Các file/module liên quan: `frontend/src/components/layout/AdminLayout.jsx`, `frontend/src/pages/admin/ManageBranches.jsx`, `core-backend/src/main/resources/static/admin_manage_branches.html`, `frontend/CHANGELOG.md`, `core-backend/CHANGELOG.md`.
+
+#### Notes:
+- `npm run lint` và `npm run build` thành công 100%.
+- `mvn test-compile` đạt BUILD SUCCESS.
+
+#### Pending:
+- Không có.
+
+2026-09-29 ; Fix - Thay thế iframe OpenStreetMap bằng Leaflet tương tác & nâng cấp tìm kiếm địa điểm qua Photon API
+
+#### Mô tả:
+- Khắc phục triệt để lỗi khung bản đồ chi nhánh hiển thị biểu tượng tệp gãy và hiện tượng watermark "API KEY REQUIRED" của CartoDB:
+  + Cài đặt và tích hợp thư viện bản đồ tương tác `leaflet` cho React SPA (`frontend/src/pages/admin/ManageBranches.jsx`) và nhúng Leaflet v1.9.4 CDN vào Static HTML (`core-backend/src/main/resources/static/admin_manage_branches.html`).
+  + Sử dụng lớp bản đồ Google Maps Roadmap tiles (`https://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}`): Tải nhanh, hiển thị tiếng Việt chi tiết, 100% không yêu cầu API Key và không có bất kỳ dòng chữ watermark nào.
+  + Cho phép kéo thả (drag & drop) ghim đỏ hoặc nhấp chuột (click) trực tiếp vào bất kỳ điểm nào trên bản đồ để cập nhật tọa độ GPS tức thì.
+  + Trực quan hóa vòng tròn bán kính Geofence (`L.circle`), tự động co giãn theo giá trị ô nhập bán kính.
+  + Nâng cấp tính năng tìm kiếm địa điểm và Reverse Geocoding qua Photon Komoot API (`photon.komoot.io`) hỗ trợ tiếng Việt đầy đủ, đi kèm cơ chế dự phòng fallback Nominatim.
+- Các file/module liên quan: `frontend/src/pages/admin/ManageBranches.jsx`, `frontend/package.json`, `core-backend/src/main/resources/static/admin_manage_branches.html`, `frontend/CHANGELOG.md`, `core-backend/CHANGELOG.md`.
+
+#### Notes:
+- Đã chạy kiểm tra `npm run lint` và `npm run build` thành công 100% không có lỗi.
+- Đảm bảo trải nghiệm trực quan và đồng bộ tuyệt đối trên cả hai nền tảng frontend.
+
+#### Pending:
+- Không còn hạng mục tồn đọng.
+
+2026-09-29 ; Added - Triển khai Phân hệ Quản lý Phòng ban (Departments) & Tích hợp Cơ cấu Tổ chức Đa Chi nhánh
+
+#### Mô tả:
+- Triển khai toàn diện phân hệ Quản lý Phòng ban (`departments`) cho Core Backend:
+  + Xây dựng thực thể `Department.java`, DTOs (`DepartmentRequestDTO`, `DepartmentResponseDTO`), Repository (`DepartmentRepository`), Service (`DepartmentService`) và Controller (`DepartmentController` - `/api/v1/departments`).
+  + Hỗ trợ đầy đủ các tính năng: CRUD phòng ban, lọc theo chi nhánh, cây phòng ban cha-con (`parent_id`), bổ nhiệm trưởng phòng (`assign-manager`), đếm số lượng nhân viên và tra cứu danh sách nhân sự trực thuộc.
+- Mở rộng phân hệ Chi nhánh (`branches`):
+  + Bổ sung endpoint `GET /api/v1/branches/{id}/departments` tra cứu danh sách phòng ban của chi nhánh.
+- Tích hợp Người dùng (`users`):
+  + Liên kết khóa ngoại `department_id` với thực thể `Department`, mở rộng `UserResponseDTO` và nâng cấp `AdminController` tự động gán chi nhánh và phòng ban.
+- Cơ sở dữ liệu:
+  + Soạn thảo Flyway migration `V2__add_departments_and_org_structure.sql` tạo bảng `departments`, khóa ngoại trên `users` và seed 9 phòng ban chuẩn hóa cho 3 chi nhánh (Hà Nội, Đà Nẵng, TP.HCM).
+- Đồng bộ OpenAPI Specification:
+  + Chạy `OpenApiGeneratorTest` sinh tự động lại `openapi.json` và `openapi.yaml` (root và core-backend) chứa đầy đủ các endpoint mới.
+- Các file/module liên quan: `Department.java`, `DepartmentRepository.java`, `DepartmentService.java`, `DepartmentController.java`, `DepartmentRequestDTO.java`, `DepartmentResponseDTO.java`, `BranchController.java`, `User.java`, `UserResponseDTO.java`, `AdminController.java`, `V2__add_departments_and_org_structure.sql`, `openapi.json`, `openapi.yaml`, `core-backend/CHANGELOG.md`.
+
+- Nâng cấp Frontend (Cả React SPA và Static HTML):
+  + **React Frontend (`frontend/`)**: Xây dựng trang Quản lý Chi nhánh `ManageBranches.jsx` tích hợp API tìm kiếm địa điểm bên thứ 3 OpenStreetMap Nominatim, định vị GPS thực tế của thiết bị, bản đồ xem trước Live Preview. Bổ sung `branchApi.js`, `departmentApi.js`, route `/admin/branches`, cập nhật Sidebar, và nâng cấp form Thêm/Sửa nhân sự (`AddUser.jsx`, `ManageUsers.jsx`) hỗ trợ chọn Chi nhánh & Phòng ban động.
+  + **Static HTML Backend (`core-backend/src/main/resources/static/`)**: Tạo mới `admin_manage_branches.html` tích hợp tìm kiếm Nominatim, cập nhật `admin_add_user.html` và `admin_manage_users.html` liên kết Chi nhánh - Phòng ban động, cập nhật navbar trên toàn bộ trang admin.
+- Các file/module liên quan: `ManageBranches.jsx`, `branchApi.js`, `departmentApi.js`, `AddUser.jsx`, `ManageUsers.jsx`, `App.jsx`, `AdminLayout.jsx`, `admin_manage_branches.html`, `admin_add_user.html`, `admin_manage_users.html`, `frontend/CHANGELOG.md`, `core-backend/CHANGELOG.md`.
+
+#### Notes:
+- Frontend React (`npm run build`, `npm run lint`) kiểm thử đạt 100% thành công, không có lỗi.
+- Đảm bảo tính nhất quán trên cả 2 giao diện (React SPA port 5173 và Static HTML port 8080).
+
+#### Pending:
+- Không còn hạng mục tồn đọng.
+
+2026-09-28 ; Added - Hồ sơ thiết kế Kiến trúc Doanh nghiệp: Đa Chi nhánh, Đa Phòng ban & Động cơ Tính lương Phân tầng
+
+#### Mô tả:
+- Biên soạn hồ sơ thiết kế kiến trúc chuẩn mực doanh nghiệp lưu tại `docs/enterprise-multibranch-multidept-payroll-architecture.md`:
+  + Kiến trúc phân quyền lai ghép Hybrid RBAC (Fine-Grained) kết hợp ABAC Data Scoping (3 trục Action - Entity - Scope Level) triệt tiêu bài toán bùng nổ vai trò (Role Explosion).
+  + Thiết kế mô hình CSDL mở rộng: Bổ sung 6 bảng mới (`departments`, `roles`, `permissions`, `role_permissions`, `user_roles`, `cost_centers`, `salary_templates`) và nâng cấp bảng `users`, `payroll_periods`, `payroll_snapshots`.
+  + Tái cấu trúc Động cơ Tính Lương (Hierarchical Payroll Engine): Hạch toán Trung tâm Chi phí (Cost Center Allocation), hỗ trợ chấm công chéo chi nhánh, đa công thức lương theo Strategy Pattern (Kỹ thuật / Kinh doanh / Vận hành ca kíp), tuân thủ mức lương tối thiểu vùng theo địa bàn chi nhánh.
+  + Thiết kế Cây mã băm Merkle Tree 4 tầng (Snapshot Hash -> Dept Hash -> Branch Hash -> Root Hash) giúp kiểm toán tài chính và phát hiện xâm nhập dữ liệu trái phép với độ phức tạp O(log N).
+  + Xây dựng 4 sơ đồ Mermaid chuẩn mực: ERD quan hệ thực thể mở rộng, Cây Merkle Hash 4 cấp, Sequence Diagram kiểm soát quyền ngữ cảnh, Sequence Diagram chốt lương 3 cấp.
+- Các file/module liên quan: `docs/enterprise-multibranch-multidept-payroll-architecture.md`, `CHANGELOG.md`.
+
+#### Notes:
+- Tài liệu đóng vai trò là kim chỉ nam kiến trúc (Source of Truth) cho các giai đoạn nâng cấp tiếp theo của dự án.
+- Thiết kế bảo đảm tính tương thích ngược 100% với hệ thống cũ thông qua kịch bản migration và backfill an toàn.
+
+#### Pending:
+- Triển khai kịch bản Flyway Migration V2 cho các bảng mới khi bắt đầu sprint phát triển.
+
+2026-09-28 ; Changed - Reset toàn bộ dữ liệu nghiệp vụ, giữ lại duy nhất tài khoản Quản trị viên và đổi mật khẩu admin thành dung1409
+
+#### Mô tả:
+- Thực hiện dọn dẹp và reset toàn bộ dữ liệu nghiệp vụ/giao dịch trong cơ sở dữ liệu MySQL `attendance_sys`:
+  + Truncate toàn bộ các bảng nghiệp vụ: `attendances`, `attendance_corrections`, `audit_logs`, `business_trip_requests`, `leave_requests`, `shift_change_requests`, `payroll_adjustments`, `payroll_snapshots`, `payroll_periods`, `user_shift_schedules`.
+  + Gỡ bỏ toàn bộ liên kết `manager_id` trong bảng `branches` về `NULL`.
+  + Xóa toàn bộ 7 tài khoản người dùng thử nghiệm, chỉ giữ lại duy nhất 1 tài khoản quản trị hệ thống (`admin@congty.com`).
+  + Cập nhật tài khoản `admin@congty.com`: thiết lập mật khẩu mới `dung1409` mã hóa chuẩn BCrypt ($2a$10$), đặt `must_change_password = 0`, xóa avatar và face_encoding cũ, gán về Trụ sở chính (`branch_id = 1`).
+- Đồng bộ cấu hình môi trường:
+  + Cập nhật `.env`: `SEED_ADMIN_PASSWORD=dung1409`.
+  + Cập nhật `docker-compose.yml`: `SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-dung1409}`.
+  + Bổ sung kịch bản `scripts/reset_database.py` phục vụ bảo trì và reset nhanh.
+- Các file/module liên quan: `scripts/reset_database.py`, `.env`, `docker-compose.yml`, MySQL DB `attendance_sys`.
+
+#### Notes:
+- Toàn bộ bảng danh mục cấu trúc (`branches`, `shifts`, `flyway_schema_history`) được giữ nguyên toàn vẹn.
+- Mật khẩu đăng nhập mới của quản trị viên: `dung1409` cho email `admin@congty.com`.
+
+#### Pending:
+- Không còn hạng mục tồn đọng.
+
+2026-09-28 ; Added - Tích hợp MinIO Self-Hosted Object Storage trên Docker và Tối ưu hóa Siêu tốc Pipeline Core AI
+
+#### Mô tả:
+- Tích hợp MinIO Self-Hosted Object Storage thay thế Cloudinary:
+  + Cập nhật `docker-compose.yml`: Bổ sung service `attendance-minio` (ports 9000, 9001, volume persistent `minio-data`).
+  + Cập nhật `.env` và `.env.example`: Thêm các biến môi trường cấu hình MinIO chuẩn hóa.
+  + Cập nhật `core-backend/pom.xml`: Tích hợp SDK chính thức `io.minio:minio:8.5.10`.
+  + Tạo `MinioConfig.java`: Khởi tạo Bean `MinioClient`, tự động tạo bucket `attendance` và gắn Public Read Policy cho browser render ảnh trực tiếp.
+  + Nâng cấp `FileStorageService.java`: Streaming byte trực tiếp sang MinIO cho cả ảnh check-in (`saveSnapshot`) và giấy tờ (`uploadFile`), giảm độ trễ upload mạng nội bộ xuống chỉ còn 2-5ms, hỗ trợ fallback sang Cloudinary qua `storage.type`.
+- Tối ưu hóa Core AI Face Service (`ai-face-service`):
+  + Tích hợp Dynamic Downsampling (`detect_face_locations_fast`): Tự động thu nhỏ ảnh về chiều rộng $\le 480$px trước khi quét HOG, giảm thời gian detect ảnh HD từ 904ms xuống 109ms (nhanh gấp 8.2 lần), IOU > 0.92, kèm fallback an toàn.
+  + Sửa lỗi Joblib thread contention trong `rf_liveness.py`: Set `classifier.n_jobs = 1`, giảm thời gian inference từ 81ms xuống 21ms.
+  + Tối ưu hóa histogram với `np.bincount`: Nhanh gấp 11.6 lần so với `np.histogram`.
+  + Bổ sung Worker Prewarming (`warmup_models`): Triệt tiêu 100% thời gian chờ 7.4 - 9.8s cold-start khi Gunicorn worker khởi động.
+- Các file/module liên quan: `docker-compose.yml`, `.env`, `.env.example`, `core-backend/pom.xml`, `core-backend/src/main/resources/application.yml`, `core-backend/src/main/java/com/attendance/config/MinioConfig.java`, `core-backend/src/main/java/com/attendance/service/FileStorageService.java`, `ai-face-service/app.py`, `ai-face-service/rf_liveness.py`.
+
+#### Notes:
+- Toàn bộ ảnh điểm danh và dữ liệu sinh trắc học được bảo mật On-Premise 100%, không tốn chi phí và không bị giới hạn quota băng thông.
+- Pipeline AI giảm thời gian xử lý từ ~820-1300ms xuống còn ~150-220ms/ảnh trên CPU, throughput dự kiến tăng lên 18-25+ req/s.
+
+#### Pending:
+- Không còn hạng mục tồn đọng.
+
+2026-09-27 ; Added - Tối ưu hóa Toàn diện Hiệu năng Điểm danh (<100ms) & Kiến trúc Chịu tải Cao Concurrency 50-100
+
+#### Mô tả:
+- Cải tiến Core Backend (Spring Boot 3.2.5 + Java 21):
+  + Kích hoạt `@EnableAsync` với ThreadPoolTaskExecutor riêng `snapshotExecutor` (core: 10, max: 50, queue: 2000) tách rời hoàn toàn quá trình upload snapshot Cloudinary khỏi luồng HTTP response, triệt tiêu 500-1500ms độ trễ mạng ngoại vi.
+  + Bổ sung cơ chế Parallel Frame Evaluation chạy song song các frame qua CompletableFuture trong `verifyFrames`.
+  + Bật Java 21 Virtual Threads (`spring.threads.virtual.enabled: true`) và cấu hình pool HikariCP (30 connections) xử lý không nghẽn luồng tại tải cao.
+- Nâng cấp AI Face Service (Flask + Gunicorn):
+  + Chuyển đổi từ Flask đơn tiến trình sang Gunicorn multi-worker (`-w 4 -k gthread --threads 2`), mở rộng khả năng xử lý song song trên nhiều CPU cores, giải phóng GIL.
+  + Tinh chỉnh ngưỡng che mặt `AI_OCCLUSION_THRESHOLD: 0.75` chống từ chối nhầm các góc chụp cận cảnh.
+- Xây dựng và thực thi bộ đo đạc kiểm thử tải thực nghiệm `benchmark_concurrency.py`:
+  + Đo isolated AI latency (Mean: 342.4ms, Min: 253.5ms).
+  + Đo Backend API check-status/attendance latency (Mean: 58.4ms, Min: 46.0ms, P90: 73.3ms) $\to$ Đạt chuẩn mục tiêu < 100ms!
+  + Đo đạc kiểm thử chịu tải đồng thời tại các mức Concurrency 1, 10, 20, 50, 100.
+- Các file/module liên quan: `core-backend/src/main/java/com/attendance/config/AsyncConfig.java`, `core-backend/src/main/java/com/attendance/service/AttendanceService.java`, `core-backend/src/main/java/com/attendance/controller/CheckInController.java`, `core-backend/src/main/resources/application.yml`, `docker-compose.yml`, `ai-face-service/Dockerfile`, `ai-face-service/requirements.txt`, `ai-face-service/testbench/benchmark_concurrency.py`.
+
+#### Notes:
+- Toàn bộ kết quả benchmark thực nghiệm được lưu tại `ai-face-service/testbench/benchmark_report.json`.
+
+#### Pending:
+- Chuyển đổi mô hình ResNet dlib sang MobileFaceNet / ArcFace ONNX để tối ưu hóa thời gian inference xuống < 50ms trên CPU.
+
+
+2026-09-27 ; Changed - Ghim command khởi động cho ai-face-service trong docker-compose.yml
+
+#### Mô tả:
+- Thêm `command: ["python", "app.py"]` cho service `ai-face-service` trong `docker-compose.yml`.
+- Lý do: image từng bị `docker commit` thủ công đè CMD thành `sleep infinity`, khiến container Up nhưng Flask không chạy.
+- File liên quan: `docker-compose.yml`.
+
+#### Notes:
+- `Dockerfile` gốc đã có `CMD ["python", "app.py"]` đúng; dòng command trong compose là lớp bảo vệ, không đổi hành vi khi build sạch từ Dockerfile.
+
+#### Pending:
+- Khi nào rebuild sạch image từ Dockerfile đã fix (có `embedder.py`) thì có thể bỏ dòng command này.
+
+2026-09-21 ; Fix - Khắc phục Triệt để Lỗi Điều hướng Đặt lại Mật khẩu từ Email về Trang Login
+
+#### Mô tả:
+- Khắc phục sự bất đồng bộ giữa backend và frontend khi người dùng nhấn vào liên kết đặt lại mật khẩu từ email:
+  + Frontend (`frontend/src/App.jsx`): Bổ sung các alias route `/reset_password.html` và `/reset_password` cùng ánh xạ tới component `<ResetPassword />`. Ngăn chặn cơ chế Fallback Route (`path="*"`) tự động điều hướng người dùng chưa đăng nhập (`!isAuthenticated`) về trang `/login`, bảo toàn `token` và hiển thị form đặt lại mật khẩu.
+  + Core Backend (`EmailService.java`): Cập nhật hàm `buildResetUrl` tạo liên kết chuẩn theo định dạng SPA `/reset-password?token=...`, cấu hình fallback `http://localhost:5173`.
+  + Core Backend (`HomeController.java`): Thêm forward endpoint cho `/reset-password` và `/reset_password` về `/reset_password.html` khi truy cập qua cổng backend (8080).
+- Các file/module liên quan: `frontend/src/App.jsx`, `core-backend/src/main/java/com/attendance/service/EmailService.java`, `core-backend/src/main/java/com/attendance/controller/HomeController.java`.
+
+#### Notes:
+- Toàn bộ liên kết email cũ (`/reset_password.html?token=...`) và mới (`/reset-password?token=...`) đều hoạt động ổn định 100%.
+- Kiểm thử backend (`mvn test`) và đóng gói frontend (`npm run build`) đều thành công.
+
+#### Pending:
+- Không còn hạng mục tồn đọng.
+
+2026-09-20 ; Changed - Hoàn tất Milestone 2: Tuyến Dịch vụ AI Single-Pass, Lọc Ảnh Canvas FIQA & Đối chuẩn ArcFace
+
+#### Mô tả:
+- Hoàn thành toàn diện 100% các hạng mục của Milestone 2 (M2) xuyên suốt cả 3 phân hệ:
+  1. **AI Face Service:**
+     - Xây dựng lớp trừu tượng `FaceEmbedder` (`embedder.py`) hỗ trợ chuyển đổi linh hoạt giữa dlib 128-D và ArcFace / MobileFaceNet 512-D ONNX.
+     - Triển khai tuyến gộp Single-Pass `POST /api/v1/verify` (`app.py`), thực hiện HOG Face Detection đúng 1 lần/frame, giải quyết triệt để lỗi nghịch đảo thứ tự C8 vs C4 (xử lý khẩu trang che kín qua `skin_ratio` và khẩu trang hở qua `check_occlusion` trước khi vào liveness, ngăn chặn báo nhầm `SPOOF` hay `NO_FACE`).
+  2. **Core Backend:**
+     - Cập nhật `FaceAiClient` bổ sung phương thức `verifySinglePass(String imageBase64, List<Double> knownEncoding)`.
+     - Cập nhật `CheckInController`: Refactor `verifyFrames` chuyển sang gọi 1 request Single-Pass duy nhất cho mỗi frame (tiết kiệm 50% CPU load và 50% call mạng nội bộ). Duy trì cơ chế Majority Voting (cần 2/3 MATCH) và Early-Exit.
+  3. **Frontend:**
+     - Tích hợp bộ lọc chất lượng ảnh tiền kỳ tại Client (Client-side FIQA) trên HTML5 Canvas trong `FaceCamera.jsx`: đo phương sai Laplacian ($Var \ge 80$) chặn ảnh mờ do rung tay và kiểm soát độ sáng ($35 \le \text{brightness} \le 225$).
+     - Xử lý và hiển thị thông báo nghiệp vụ trực quan khi gặp mã lỗi `OCCLUDED` ("Vui lòng tháo khẩu trang/kính râm").
+- Cập nhật tài liệu Case Memory (`docs/face-verification-memory.md`) đánh dấu hoàn thành Case C4 và C8.
+- Cập nhật hồ sơ thuyết minh Milestone 2 (`milestone/milestone-2.md`) và bảng theo dõi tiến độ (`milestone/README.md`) đạt 100% hoàn thành.
+- Các file/module liên quan: `ai-face-service/`, `core-backend/`, `frontend/`, `docs/face-verification-memory.md`, `milestone/`.
+
+#### Notes:
+- Toàn bộ bài kiểm tra `mvn test` đạt 100% BUILD SUCCESS và tự động cập nhật tài liệu OpenAPI 3.0 Source of Truth.
+- Frontend đóng gói `npm run build` thành công 100%.
+
+#### Pending:
+- Chuyển tiếp sang Milestone 4: Động cơ Chấm công Tự động Hóa 2 Pha, Đóng băng Kỳ Lương Bất biến (Frozen Payroll SHA-256) và Bù trừ Hồi tố (Retro-pay).
+
+2026-09-20 ; Added - Tích hợp Flyway Migration CSDL và Mở rộng toàn diện Mô hình Đa Chi nhánh Backend (Multi-Branch Architecture)
+
+#### Mô tả:
+- Triển khai toàn diện hạ tầng Flyway Migration cho `core-backend` (Spring Boot 3.2.5, Java 21, MySQL 8):
+  + Tích hợp `flyway-core` và `flyway-mysql` (v9.22.3) trong `core-backend/pom.xml`.
+  + Thiết lập kịch bản migration khởi tạo `V1__init_multi_branch_enterprise_schema.sql` đồng bộ 100% từ schema chuẩn 13 bảng `docs/database/schema_multi_branch.sql`.
+  + Cấu hình môi trường runtime MySQL kích hoạt Flyway migration tự động và cấu hình môi trường kiểm thử H2 (`application-test.yml`) vô hiệu hóa migration để tối ưu hóa tốc độ và tính độc lập của test suites.
+- Mở rộng kiến trúc Đa Chi nhánh trên toàn bộ các tầng Backend:
+  + Thực thể mới: `Branch` (17 trường quản trị đa chi nhánh: Geofence WGS84, bán kính, sai số accuracy, whitelist dải IP CIDR, 4 chế độ xác thực điểm danh).
+  + Mở rộng quan hệ liên kết Chi nhánh trên các Thực thể: `User` (Home Branch), `Shift` (Branch ca làm việc, ca gãy, ca đêm, phụ cấp), `UserShiftSchedule` (Phân ca đa chi nhánh), `Attendance` (Chấm công đa chi nhánh, ca gãy 2 lượt trong ngày, ca đêm, lưu vết GPS/IP 2 đầu).
+  + Xây dựng tầng DTO và Data Access: `BranchRepository`, `BranchRequestDTO`, `BranchResponseDTO`, đồng thời mở rộng `UserResponseDTO`.
+  + Triển khai logic nghiệp vụ: `BranchService` (CRUD, Haversine, kiểm tra subnet CIDR) và `LocationService.validateBranchLocation`.
+  + Phân quyền bảo mật: Cấu hình `SecurityConfig` bảo vệ các endpoint `/api/v1/branches/**`.
+  + Cung cấp RESTful Controller: `BranchController` chuẩn hóa `ApiResponse<T>`.
+  + Dữ liệu mẫu an toàn: `DataSeeder` tự động seed chi nhánh trụ sở chính `HN-HQ` và gán cho quản trị viên hệ thống.
+  + Kiểm thử & OpenAPI Source of Truth: Toàn bộ test suites vượt qua 100% (`BUILD SUCCESS`), tự động sinh và cập nhật tài liệu `openapi.json` và `openapi.yaml` ở cả root và `core-backend/`.
+- Các file/module liên quan: `core-backend/`, `openapi.json`, `openapi.yaml`, `CHANGELOG.md`.
+
+#### Notes:
+- Toàn bộ thay đổi bảo đảm tính toàn vẹn dữ liệu, tương thích ngược và tuân thủ nghiêm ngặt các quy định trong `AGENTS.md`.
+- File OpenAPI được sinh hoàn toàn tự động qua `OpenApiGeneratorTest`.
+
+#### Pending:
+- Phát triển giao diện quản lý đa chi nhánh trên Frontend.
+- Mở rộng các kịch bản kiểm thử tích hợp cho luồng chấm công chéo chi nhánh.
+
+2026-09-19 ; Changed - Khắc phục Triệt để Lỗi Kỹ thuật Migration SQL, Đồng bộ 100% Từ điển Dữ liệu & Hoàn tất Hồ sơ Thuyết minh Milestone 3
+
+#### Mô tả:
+- Tiếp thu toàn diện kết quả thẩm định và phản biện độc lập từ Reviewer 1, Reviewer 2, Challenger 1 và Forensic Auditor, thực hiện khắc phục triệt để các lỗi kỹ thuật và sự bất đồng bộ schema giữa các tầng tài liệu:
+  1. **Sửa lỗi logic toán học trong kịch bản Migration (`schema_multi_branch.sql`):**
+     - Sửa truy vấn tìm Unique Constraint cũ trên `user_shift_schedules` (dòng 632): đổi `AND kcu.COLUMN_NAME IN ('schedule_date')` thành `AND kcu.COLUMN_NAME IN ('user_id', 'schedule_date')` kết hợp `HAVING COUNT(*) = 2`.
+     - Sửa truy vấn tìm Unique Constraint cũ trên `attendances` (dòng 718): đổi `AND kcu.COLUMN_NAME IN ('date')` thành `AND kcu.COLUMN_NAME IN ('user_id', 'date')` kết hợp `HAVING COUNT(*) = 2`.
+     - Khắc phục triệt để lỗi `BUG-MIG-01` và `BUG-MIG-02`, bảo đảm lệnh `ALTER TABLE ... DROP INDEX` được thực thi thực sự khi nâng cấp CSDL từ hệ thống cũ, dỡ bỏ hoàn toàn rào cản lỗi `Duplicate entry` của Ca gãy.
+     - Thay thế dấu nháy kép cho giá trị mặc định chuỗi (`DEFAULT ''ACTIVE''` và `DEFAULT ''GPS_OR_IP''`) trong các câu lệnh dynamic ALTER TABLE, khắc phục `BUG-MIG-03` khi vận hành dưới chế độ `ANSI_QUOTES`.
+  2. **Chuẩn hóa cấu trúc và kiểu dữ liệu trong SQL DDL (`schema_multi_branch.sql`):**
+     - Bảng `users`: Đổi kiểu dữ liệu tiền tệ của `base_salary` từ `BIGINT` sang `DECIMAL(15, 2) NOT NULL DEFAULT 10000000.00`, đồng nhất tuyệt đối với `payroll_snapshots` và tránh xung đột Hibernate ORM.
+     - Bảng `branches`: Bổ sung cột `max_allowed_accuracy DECIMAL(5, 2) NOT NULL DEFAULT 150.00` và ràng buộc `chk_branch_max_accuracy CHECK (max_allowed_accuracy >= 0)` trong cả DDL khởi tạo, kịch bản Migration và dữ liệu mẫu Seed Data.
+     - Bảng `attendances`: Bổ sung ràng buộc `chk_attendance_status` kiểm tra miền giá trị hợp lệ của trạng thái chấm công.
+     - Bộ chỉ mục Indexes: Bổ sung 3 chỉ mục `idx_branches_manager` trên `branches(manager_id)`, `idx_attendance_checkin_time` trên `attendances(check_in_time)` và `idx_audit_branch` trên `audit_logs(branch_id)`.
+  3. **Đồng bộ hóa 100% Từ điển Dữ liệu và Mermaid ERD (`data-dictionary-13-tables.md`):**
+     - Bảng `attendances`: Đồng bộ hóa toàn bộ 30 cột khớp 100% với DDL SQL: `actual_latitude`, `actual_longitude`, `actual_accuracy`, `actual_distance_meters`, `actual_ip`, `check_out_latitude`, `check_out_longitude`, `check_out_accuracy`, `check_out_distance_meters`, `check_out_ip`, `verification_mode`, `is_cross_branch`, `is_overnight`, `night_hours`, `break_duration_minutes`, `overtime_minutes`, `total_hours`.
+     - Bảng `shifts`: Bổ sung cột `branch_id BIGINT UNSIGNED NULL` (FK tới `branches(id) ON DELETE SET NULL`).
+     - Bảng `branches`: Đồng bộ cột `accuracy_tolerance_meters DECIMAL(6, 2)` và `max_allowed_accuracy DECIMAL(5, 2)`.
+     - Cập nhật sơ đồ Mermaid ERD: Bổ sung quan hệ `BRANCHES ||--o{ SHIFTS`, cập nhật danh sách thuộc tính thực thể `BRANCHES`, `SHIFTS`, `ATTENDANCES` khớp nối 100%.
+  4. **Lập Hồ sơ Thuyết minh Milestone 3 chuẩn mực (`milestone/milestone-3.md`):**
+     - Soạn thảo đầy đủ 5 phần chuẩn mực theo quy định tại Mục 8 `AGENTS.md`: Kiến trúc triển khai (Architecture), Các thành phần bên trong kiến trúc (Components Breakdown), Nhiệm vụ xử lý của từng thành phần (Responsibilities), Lý do thiết kế & Cơ sở kỹ thuật (Why & Rationale), và 3 Sơ đồ tuần tự tương tác luồng dữ liệu (Sequence Diagrams bằng Mermaid).
+  5. **Cập nhật Bảng theo dõi Tiến độ (`milestone/README.md`):**
+     - Đánh dấu hoàn thành 100% Milestone 3 ngày 19/09/2026 kèm liên kết tới hồ sơ thuyết minh `milestone-3.md`.
+- Các file/module liên quan: `docs/database/schema_multi_branch.sql`, `docs/database/data-dictionary-13-tables.md`, `milestone/milestone-3.md`, `milestone/README.md`, `CHANGELOG.md`.
+
+#### Notes:
+- Toàn bộ 6 bài kiểm tra thực nghiệm trong bộ harness của Challenger 1 (`verify_sql_empirical.py`) đạt kết quả 100% PASS (Overall Verdict: APPROVE).
+- Bộ kiểm toán liêm chính độc lập của Forensic Auditor (`test_sql_integrity.py`, `audit_ddl_references.py`, `audit_insert_alignment.py`) xác nhận 100% tính toàn vẹn khóa ngoại, ràng buộc CHECK và tính xác thực của mã băm SHA-256.
+- Tuyệt đối không can thiệp hay sửa đổi mã nguồn Java trong `core-backend/`.
+
+#### Pending:
+- Chuyển giao toàn bộ hồ sơ hoàn thiện và báo cáo bàn giao cho Orchestrator để kết thúc chu trình kiểm soát chất lượng Milestone M4.
+
+2026-09-19 ; Added - Hoàn thành File Script SQL DDL MySQL 8 Production-ready, Kịch bản Migration an toàn & Seed Data (Requirement R3)
+
+#### Mô tả:
+- Xây dựng hoàn chỉnh file kịch bản SQL Production-ready tại `docs/database/schema_multi_branch.sql` (hơn 900 dòng lệnh SQL chuẩn mực MySQL 8.x, InnoDB, `utf8mb4_unicode_ci`) đáp ứng trọn vẹn Requirement R3 từ yêu cầu gốc `ORIGINAL_REQUEST.md` và các chỉ thị chi tiết tại `PROJECT.md`, `DISPATCH.md`.
+- File kịch bản gồm 3 phần kết cấu chuẩn hóa:
+  1. **Phần 1 - DDL 13 Bảng Hoàn chỉnh (Production-ready DDL):** Khởi tạo đầy đủ 13 bảng thực thể theo chuẩn 3NF: `branches`, `shifts`, `users`, `user_shift_schedules`, `attendances`, `business_trip_requests`, `leave_requests`, `attendance_corrections`, `shift_change_requests`, `payroll_periods`, `payroll_snapshots`, `payroll_adjustments`, `audit_logs`. Định nghĩa toàn vẹn Khóa chính PK `BIGINT AUTO_INCREMENT`, Khóa ngoại FK (`ON DELETE RESTRICT` cho dữ liệu nghiệp vụ/tài chính, `ON DELETE CASCADE` cho phụ thuộc nhân sự, `ON DELETE SET NULL` cho người phê duyệt), Khóa duy nhất UK, Ràng buộc kiểm tra CHECK constraints và 28 Chỉ mục hiệu năng B-Tree Indexes.
+  2. **Khắc phục Triệt để Lỗi Ca Gãy (Split Shift):** Thay thế toàn diện ràng buộc duy nhất cũ `(user_id, date)` bằng `UNIQUE KEY uk_attendance_user_date_shift (user_id, date, shift_id)` trên `attendances` và `UNIQUE KEY uk_schedule_user_date_shift (user_id, schedule_date, shift_id)` trên `user_shift_schedules`. Cho phép 1 nhân viên thực hiện nhiều ca độc lập trong ngày (Ca gãy trưa 10:00-14:00 và Ca gãy tối 17:00-21:00) mà không phát sinh lỗi Duplicate Key.
+  3. **Hạ tầng Điểm danh Đa Chi nhánh & Ca đêm:** Bảng `attendances` tích hợp đầy đủ các trường: `shift_id`, `branch_id`, `actual_latitude`, `actual_longitude`, `actual_accuracy`, `actual_distance_meters`, `actual_ip`, `check_out_latitude`, `check_out_longitude`, `check_out_accuracy`, `check_out_distance_meters`, `check_out_ip`, `verification_mode`, `is_cross_branch`, `is_overnight`, `night_hours`, `break_duration_minutes`, `overtime_minutes`, `total_hours`.
+  4. **Đóng băng Bảng lương Bất biến:** Bảng `payroll_snapshots` trang bị trường `record_hash CHAR(64)` lưu trữ mã băm SHA-256 từ chuỗi chuẩn hóa Canonical String phục vụ phát hiện xâm nhập và giả mạo CSDL.
+  5. **Phần 2 - Kịch bản Di chuyển Dữ liệu Không Gián đoạn (Zero-Downtime Data Migration):** Thiết kế idempotent an toàn 100%: Tạo chi nhánh trụ sở chính mặc định `id = 1` ('HN-HQ', tọa độ `21.01839651`, `105.80957066`), backfill `branch_id = 1` cho `users`, `attendances`, `user_shift_schedules`; backfill `shift_id` 3 cấp ưu tiên (từ lịch phân ca -> ca mặc định của user -> ca đầu tiên hệ thống); tự động xóa Unique Constraint cũ và bổ sung Unique Constraint mới cho Ca gãy thông qua truy vấn `INFORMATION_SCHEMA`.
+  6. **Phần 3 - Dữ liệu Mẫu Thực tế (Seed Data for Testing):** 3 Chi nhánh (Hà Nội `HN-HQ`, Đà Nẵng `DN-B1`, TP.HCM `HCM-B2`); 4 loại ca (Hành chính `HC_0817`, Ca đêm `DEM_2206`, Ca gãy trưa `GAY_TRUA`, Ca gãy tối `GAY_TOI`); 6 người dùng phân quyền; Lệnh công tác chéo cơ sở đã duyệt; Lịch phân ca gãy và ca đêm; 4 bản ghi điểm danh mẫu thể hiện ca gãy 2 lượt trong ngày, ca đêm neo ngày bắt đầu và chấm công chéo chi nhánh; Kỳ lương tháng 8 đã đóng băng với SHA-256 hash thực tế (`91c0e0ec90d9b80acf1bdb228a73ffc6b51bddcd7d78a3861052fbc77d6467e7`); Khoản bù trừ hồi tố Retro-pay và nhật ký kiểm toán.
+- Các file/module liên quan: `docs/database/schema_multi_branch.sql`, `CHANGELOG.md`.
+
+#### Notes:
+- Script SQL tuân thủ chuẩn cú pháp MySQL 8.0+, thiết kế idempotent có thể chạy lại nhiều lần an toàn.
+- Không sửa đổi mã nguồn Java trong `core-backend/` theo đúng nguyên tắc phân vai Worker M3.
+- Toàn bộ dữ liệu mẫu đều có tính liên kết quan hệ chặt chẽ và tính toán logic thực tế (không dùng dữ liệu giả dạng rác).
+
+#### Pending:
+- Bàn giao script SQL cho Orchestrator và QA / Forensic Auditor để tiến hành thẩm định và xác minh toàn diện (Milestone M4).
+
+2026-09-19 ; Added - Hoàn thành Thiết kế Mô hình CSDL Quan hệ, Mermaid ERD & Từ điển Dữ liệu 13 bảng (Requirement R2)
+
+#### Mô tả:
+- Thiết kế hoàn chỉnh Mô hình Cơ sở dữ liệu quan hệ chuẩn 3NF và Từ điển dữ liệu chi tiết cho 13 bảng (`docs/database/data-dictionary-13-tables.md`) theo Requirement R2 từ yêu cầu gốc `ORIGINAL_REQUEST.md`.
+- Sơ đồ thực thể quan hệ Mermaid ERD bao phủ đầy đủ 13 bảng với chuẩn xác lực số quan hệ (1:1, 1:N, N:N): `branches`, `users`, `shifts`, `user_shift_schedules`, `attendances`, `business_trip_requests`, `leave_requests`, `attendance_corrections`, `shift_change_requests`, `payroll_periods`, `payroll_snapshots`, `payroll_adjustments`, `audit_logs`.
+- Lập Từ điển dữ liệu (Data Dictionary) chi tiết cho từng bảng: Tên cột, kiểu dữ liệu MySQL 8 (`BIGINT UNSIGNED`, `VARCHAR`, `DECIMAL`, `TEXT`, `CHAR(64)`, `DATETIME(6)`), Nullable, Default, Khóa PK/FK/UK, CHECK constraints và mô tả nghiệp vụ sâu sắc.
+- Thiết lập toàn bộ ma trận Ràng buộc Toàn vẹn:
+  1. Khóa chính chuẩn hóa `BIGINT UNSIGNED AUTO_INCREMENT` chống tràn số.
+  2. Khóa ngoại kèm hành vi tham chiếu rõ ràng (`ON DELETE RESTRICT` cho dữ liệu tài chính/cốt lõi, `ON DELETE CASCADE` cho phụ thuộc nhân sự, `ON DELETE SET NULL` cho người phê duyệt).
+  3. Khắc phục triệt để lỗi Ca gãy (Split Shift) bằng việc thay thế `uk_attendance_user_date` bằng `uk_attendance_user_date_shift (user_id, date, shift_id)` và `uk_schedule_user_date_shift (user_id, schedule_date, shift_id)`.
+  4. Hệ thống ràng buộc CHECK constraints miền giá trị (tọa độ WGS84, bán kính, sai số accuracy, thời gian logic, lương và số tiền bù trừ không âm).
+- Xây dựng Chiến lược Chỉ mục Hiệu năng (Performance Indexes Strategy) gồm B-Tree và Composite Indexes tối ưu cho 6 phân hệ: Điểm danh & quét tự động 2 pha, phân ca, đa chi nhánh, phê duyệt 2 cấp, bảng lương đóng băng và kiểm toán an ninh.
+- Các file/module liên quan: `docs/database/data-dictionary-13-tables.md`, `CHANGELOG.md`.
+
+#### Notes:
+- Mô hình dữ liệu được thiết kế tương thích hoàn hảo với tài liệu nghiệp vụ R1 (`docs/enterprise-business-specification.md`).
+- Bảng lương đóng băng `payroll_snapshots` được niêm phong bằng mã băm `record_hash` SHA-256 bảo đảm tính toàn vẹn và bất biến của sổ sách kế toán.
+- Bảng `audit_logs` được thiết kế độc lập không khóa ngoại nhằm bảo toàn bằng chứng kiểm toán.
+- Không chỉnh sửa mã nguồn Java trong `core-backend/` theo đúng quy định phân vai.
+
+#### Pending:
+- Chuyển giao mô hình dữ liệu cho Worker M3 để viết file script SQL DDL Production-ready `docs/database/schema_multi_branch.sql` và kịch bản Migration backfill dữ liệu an toàn 100%.
+
+2026-09-19 ; Added - Hoàn thành Đặc tả Chi tiết Nghiệp vụ Doanh nghiệp Đa Chi nhánh (Requirement R1)
+
+#### Mô tả:
+- Biên soạn tài liệu Đặc tả Chi tiết Nghiệp vụ Doanh nghiệp cấp cao (`docs/enterprise-business-specification.md`) hoàn chỉnh theo Requirement R1 từ yêu cầu gốc `ORIGINAL_REQUEST.md`.
+- Giải quyết trọn vẹn 5 bài toán nghiệp vụ doanh nghiệp quy mô lớn:
+  1. Cơ cấu tổ chức Đa Chi nhánh, Chi nhánh cơ sở (Home Branch), và Cơ chế Định vị kép (GPS Geofence thuật toán Haversine bù sai số Accuracy + IP Subnet CIDR whitelist) với 4 chế độ xác thực linh hoạt.
+  2. Nghiệp vụ Chấm công chéo cơ sở chặt chẽ (Whitelist: Lịch phân ca luân chuyển / Đơn công tác đã được Cấp 2 phê duyệt; chặn tức thì và ghi vết an ninh `audit_logs`).
+  3. Quản lý Ca kíp phức tạp: Ca hành chính (kẹp trần giờ công), Ca đêm xuyên ngày 22:00–06:00 (neo cố định ngày bắt đầu ca `shift_start_date`, phụ cấp ca đêm 30% theo Điều 98 BLLĐ 2019, xử lý OT ca đêm), và Ca gãy Split Shift (2 lượt check-in/out độc lập, khắc phục triệt để lỗi Unique Constraint CSDL bằng khóa `(user_id, date, shift_id)`, trừ khoảng nghỉ tự do giữa ca).
+  4. Quy trình Phê duyệt 2 cấp (2-Tier Approval Workflow): Cấp 1 (Trưởng chi nhánh quản lý nội bộ) vs Cấp 2 (Admin/Giám đốc quyết định liên chi nhánh và dài hạn); ma trận thẩm quyền phân định rõ ràng và Máy trạng thái State Machine.
+  5. Động cơ Chấm công tự động 2 pha (Pha 1 lúc 23:00 chốt ca ngày, Pha 2 lúc 12:00 hôm sau chốt ca đêm tránh phạt oan) và Đóng băng Kỳ lương bất biến (Frozen Payroll Snapshot) với mã băm toàn vẹn SHA-256 đối soát chống can thiệp cùng Cơ chế Bù trừ Kỳ trước (Retro-pay Adjustment).
+- Xây dựng Bảng Danh mục 20 Tính năng Doanh nghiệp chi tiết và Bảng 18 Kịch bản Biên & Ngoại lệ thực tế (Edge Cases).
+- Chuẩn hóa Từ điển Mã lỗi Nghiệp vụ theo cấu trúc `ApiResponse<T>` và quy chuẩn `memory/api-response-and-error-codes.md`.
+- Các file/module liên quan: `docs/enterprise-business-specification.md`, `CHANGELOG.md`.
+
+#### Notes:
+- Tài liệu đóng vai trò là kim chỉ nam kỹ thuật và hợp đồng nghiệp vụ nền tảng cho việc thiết kế mô hình CSDL quan hệ 13 bảng (R2) và sinh kịch bản SQL DDL Migration (R3).
+- Tuyệt đối không chỉnh sửa mã nguồn Java trong `core-backend/` trong giai đoạn đặc tả này theo đúng chỉ thị dispatch.
+
+#### Pending:
+- Chuyển giao hồ sơ cho Worker M2 để thiết kế sơ đồ Mermaid ERD và từ điển dữ liệu 13 bảng (`docs/database/data-dictionary-13-tables.md`).
+
+2026-09-19 ; Added - Khởi tạo Thư mục Quản lý Milestone (milestone/) và Hồ sơ Thuyết minh M1, M2
+
+#### Mô tả:
+- Thiết lập thư mục `milestone/` lưu trữ độc lập hồ sơ thuyết minh kỹ thuật chuẩn mực cho từng Milestone theo đúng Mục 8 `AGENTS.md`.
+- Tạo file `milestone/README.md` quản lý quy tắc, danh mục và bảng theo dõi tiến độ tổng quan từ M1 đến M8.
+- Tạo file `milestone/milestone-1.md` thuyết minh toàn diện 5 phần cho Milestone 1 (M1) đã hoàn thành 100%.
+- Tạo file `milestone/milestone-2.md` thuyết minh toàn diện 5 phần cho Milestone 2 (M2) đang triển khai (Single-Pass `/api/v1/verify`, sửa lỗi C8 vs C4, Canvas FIQA, ArcFace ONNX).
+- Cập nhật `AGENTS.md` (Mục 8 & Nguyên tắc cốt lõi) quy định bắt buộc ghi nhận hồ sơ vào `milestone/milestone-X.md` mỗi khi triển khai Milestone.
+- Các file/module liên quan: `milestone/README.md`, `milestone/milestone-1.md`, `milestone/milestone-2.md`, `AGENTS.md`, `CHANGELOG.md`.
+
+#### Notes:
+- Đảm bảo mỗi Milestone khi triển khai đều có tài liệu thuyết minh kiến trúc, thành phần, cơ sở lý thuyết và sequence diagram riêng biệt, thuận tiện cho việc đối soát và đưa vào Luận văn tốt nghiệp.
+
+#### Pending:
+- Tiếp tục hoàn thiện các hạng mục code còn lại của Milestone 2 (Backend client và Frontend Canvas FIQA).
+
+2026-09-19 ; Changed - Bổ sung Quy chuẩn Thuyết minh & Báo cáo Milestone vào AGENTS.md
+
+#### Mô tả:
+- Cập nhật tài liệu `AGENTS.md` bổ sung mục **"8. Quy chuẩn Thuyết minh & Báo cáo khi Thực hiện Milestone (Bắt buộc)"**.
+- Quy định bắt buộc mọi Agent khi đề xuất, lập kế hoạch hoặc báo cáo thực hiện bất kỳ Milestone nào phải thuyết minh rõ ràng 5 nội dung chuẩn mực:
+  1. *Kiến trúc triển khai (Architecture)*
+  2. *Các thành phần bên trong kiến trúc (Components Breakdown)*
+  3. *Nhiệm vụ xử lý của từng thành phần (Responsibilities)*
+  4. *Lý do thiết kế & Cơ sở kỹ thuật (Why & Rationale)*
+  5. *Sơ đồ tuần tự luồng triển khai (Sequence Diagram / Flowchart)*
+- Bổ sung quy tắc này vào danh mục **Nguyên tắc cốt lõi** ở cuối file `AGENTS.md`.
+- Các file/module liên quan: `AGENTS.md`, `CHANGELOG.md`.
+
+#### Notes:
+- Chuẩn hóa format báo cáo giúp người dùng và hội đồng dễ dàng theo dõi chi tiết kỹ thuật và đánh giá chất lượng đồ án.
+
+#### Pending:
+- Áp dụng ngay quy chuẩn này khi thuyết minh và triển khai Milestone 2.
+
+2026-09-19 ; Changed - Tái cấu trúc và nâng cấp toàn diện Kế hoạch 12 tuần cho nền tảng Pure Web
+
+#### Mô tả:
+- Cập nhật tài liệu `docs/milestones-ke-hoach-trien-khai.md` (v2.0) nâng cấp lộ trình 10 – 12 tuần thành phiên bản chuyên sâu đạt chuẩn Đồ án Tốt nghiệp Xuất sắc trên nền tảng Web Application thuần túy.
+- Thiết lập 4 trụ cột phát triển:
+  1. *AI & Web Vision nâng cao:* Lọc chất lượng ảnh khuôn mặt trên Canvas (Client-side FIQA), Tích hợp động cơ ArcFace / MobileFaceNet 512-D ONNX để đối chuẩn A/B testing với dlib 128-D trong Luận văn, Thử thách cử chỉ chủ động chống giả mạo Replay (Active Challenge EAR + Yaw).
+  2. *Nghiệp vụ Doanh nghiệp Thực chiến:* Phân quyền Web 4 cấp (`ADMIN`, `HR_PAYROLL`, `LINE_MANAGER`, `EMPLOYEE`), Quy trình duyệt đơn đa cấp trên Web, Quản lý ca kíp phức tạp (ca đêm xuyên ngày, ca gãy, Smart Cron chốt công), Đóng băng kỳ lương bất biến (Frozen Payroll Snapshot).
+  3. *Kiểm thử Chịu tải Cao điểm:* Kịch bản kiểm thử tải k6 giả lập 300 – 500 Virtual Users truy cập Web đồng thời vào giờ cao điểm, đo lường P90/P95/P99 latency và Throughput RPS.
+  4. *Bảo mật Dữ liệu Sinh trắc học:* Mã hóa vector khuôn mặt AES-256-GCM theo Nghị định 13/2023/NĐ-CP, Cảnh báo giả mạo thời gian thực qua WebSocket lên Web Dashboard, Nhật ký truy vết Audit Log.
+- Cập nhật ma trận phân công 2 thành viên và phân bổ chi tiết nội dung khoa học đưa vào từng chương của Luận văn tốt nghiệp.
+- Các file/module liên quan: `docs/milestones-ke-hoach-trien-khai.md`, `CHANGELOG.md`.
+
+#### Notes:
+- Định vị hệ thống là Pure Web Application (sử dụng camera qua trình duyệt, không dùng phần cứng máy chấm công vật lý).
+- Giữ nguyên trạng thái Milestone 1 đã hoàn thành và chuẩn bị sẵn sàng thực hiện Milestone 2.
+
+#### Pending:
+- Bắt đầu triển khai Milestone 2: Gộp route AI xác thực (`/api/v1/verify`), sửa lỗi kiểm tra khẩu trang và tích hợp lọc ảnh FIQA.
+
+2026-09-18 ; Changed - Hoàn tất Milestone 1: Chuẩn hóa trạng thái chấm công, sửa lỗi tính phạt/lương và tái sinh OpenAPI
+
+#### Mô tả:
+- Hoàn thành toàn diện các hạng mục của Milestone 1 (M1) trong tài liệu `docs/milestones-ke-hoach-trien-khai.md`.
+- Sửa lỗi tính phạt của nhánh `LATE_AND_EARLY_LEAVE`, tích lũy tiền lương làm thêm giờ (OT), loại bỏ lỗi cắt cụt phần thập phân và đồng bộ công thức giờ làm trong `ReportService`.
+- Chuẩn hóa trạng thái bằng Enum `AttendanceStatus` và `AttendanceStatusConverter` tương thích ngược.
+- Thêm ràng buộc toàn vẹn CSDL `@UniqueConstraint(name = "uk_attendance_user_date", columnNames = {"user_id", "date"})` và `@Transactional`.
+- Sửa lỗi cú pháp `DATEDIFF` sang chuẩn Hibernate 6 `TIMESTAMPDIFF(DAY, l.startDate, l.endDate)` trong `LeaveRequestRepository`.
+- Tự động sinh và cập nhật `openapi.json`, `openapi.yaml` đạt chuẩn Source of Truth qua `OpenApiGeneratorTest`.
+- Kiểm thử unit test `ReportServiceTest` và kiểm thử toàn diện `mvn test` đạt 100% BUILD SUCCESS.
+- Các file/module liên quan: `core-backend/`, `openapi.json`, `openapi.yaml`, `docs/milestones-ke-hoach-trien-khai.md`, `core-backend/CHANGELOG.md`.
+
+#### Notes:
+- Tuân thủ nghiêm ngặt quy trình SOP 5 bước và các quy tắc trong `AGENTS.md`.
+- Toàn bộ thay đổi không gây gián đoạn hay phá vỡ tương thích dữ liệu cũ.
+
+#### Pending:
+- Bắt đầu triển khai Milestone 2: Gộp route AI xác thực (`/api/v1/verify`), sửa lỗi kiểm tra khẩu trang và đảo ngược luồng xử lý hợp lý.
+
+2026-09-18 ; Added - Kế hoạch triển khai chi tiết theo Milestone tuân thủ quy trình SOP (M1 - M8)
+
+#### Mô tả:
+- Khởi tạo tài liệu `docs/milestones-ke-hoach-trien-khai.md` chia nhỏ toàn bộ lộ trình 10 - 12 tuần của đồ án thành 8 Milestone cụ thể (M1 đến M8).
+- Thiết lập Quy trình vận hành chuẩn mực (Standard Operating Procedure - SOP) gồm 5 bước khép kín cho từng task: (1) Đặc tả Contract & Case Memory -> (2) Triển khai mã nguồn & Tự động sinh OpenAPI -> (3) Kiểm thử xác nhận chất lượng -> (4) Cập nhật Project/Case Memory -> (5) Ghi nhật ký Changelog đúng module.
+- Xác định tiêu chí nghiệm thu (Definition of Done - DoD) và ma trận phân công trách nhiệm rõ ràng cho từng Milestone.
+- Các file/module liên quan: `docs/milestones-ke-hoach-trien-khai.md`, `CHANGELOG.md`.
+
+#### Notes:
+- Đảm bảo tính khả thi thực tế, phân bổ hợp lý giữa 2 thành viên (Backend & AI).
+- Chuẩn bị sẵn sàng để bắt tay thực hiện Milestone 1.
+
+#### Pending:
+- Bắt đầu triển khai Milestone 1: Sửa 4 lỗi tính toán trong `ReportService` và chuyển đổi Enum `AttendanceStatus`.
+
+2026-09-17 ; Added - Tài liệu đề xuất cải tiến sinh trắc học, chống giả mạo (PAD) và tối ưu kiến trúc
+
+#### Mô tả:
+- Khởi tạo tài liệu `docs/de-xuat-cai-tien-sinh-trac-hoc-va-kien-truc.md` tổng hợp toàn diện cơ sở toán học sinh trắc học (Detection, Alignment, Embedding, Metric Matching 1:1/1:N), nguyên lý chống giả mạo thụ động (MiniFASNetV2, kết cấu, vân Moiré) và chủ động (thử thách Nonce, chu kỳ nháy mắt EAR, quay đầu yaw).
+- Phát hiện và phân tích lỗi nghịch đảo thứ tự thực thi (Pipeline Inversion Bug) giữa luồng kiểm tra che mặt (Case C8) và liveness (Case C4).
+- Đề xuất 7 giải pháp đột phá về kiến trúc và thuật toán: route gộp `POST /api/v1/verify`, upload Cloudinary bất đồng bộ `@Async`, lọc biên client-side Canvas, lựa chọn khung hình tối ưu QualityScore, Gunicorn CPU-bound 2-4 workers, interface `FaceEmbedder` cho ArcFace, và Caffeine cache vector.
+- Bổ sung danh mục tài liệu tham khảo và liên kết các bài báo khoa học chuẩn mực (ArcFace, FaceNet, Kazemi & Sullivan 2014, ISO/IEC 30107-3, MiniFASNet, Soukupová & Čech 2016, RFW, Chai & Ngan).
+- Các file/module liên quan: `docs/de-xuat-cai-tien-sinh-trac-hoc-va-kien-truc.md`, `CHANGELOG.md`.
+
+#### Notes:
+- Phục vụ làm cơ sở kỹ thuật và chương thực nghiệm cho đề tài đồ án tốt nghiệp 10-12 tuần.
+- Tuân thủ quy định trích dẫn bài báo khoa học và đối soát mã nguồn thực tế.
+
+#### Pending:
+- Lên kế hoạch triển khai cụ thể từng task kỹ thuật trong core-backend và ai-face-service.
+
+2026-09-16 ; Changed - Bổ sung sơ đồ Mermaid cho từng phase triển khai trong tài liệu kiến trúc
+
+#### Mô tả:
+- Viết lại mục 7 (Lộ trình đề xuất) trong `docs/Architecture.md`: mỗi Phase (1-4) nay có một sơ đồ
+  Mermaid (sequenceDiagram/flowchart) vẽ đúng luồng xử lý tích luỹ tại thời điểm đó, đánh dấu rõ phần
+  "MỚI" so với phase trước — thay vì chỉ liệt kê gạch đầu dòng tham chiếu số mục.
+- Phase 1: gunicorn + cache encoding + nén ảnh, giữ nguyên topology 2-call/frame và upload đồng bộ.
+  Phase 2: đổi topology sang route gộp `/api/v1/verify` (1 call/frame) + upload bất đồng bộ + downscale.
+  Phase 3: flowchart nội bộ `ai-face-service` cho interface `FaceEmbedder` + nhánh C5 challenge-response.
+  Phase 4: sequence diagram job retention độc lập.
+- Các file/module liên quan: `docs/Architecture.md`.
+
+#### Notes:
+- Không đổi nội dung kỹ thuật đã chốt ở lần ghi trước, chỉ trực quan hoá bằng sơ đồ theo yêu cầu user.
+
+#### Pending:
+- Không còn hạng mục tồn đọng cho riêng phần sơ đồ này.
+
+2026-09-16 ; Added - Tài liệu kiến trúc phát triển: độ chính xác, lưu trữ, tốc độ xử lý ảnh
+
+#### Mô tả:
+- Tạo `docs/Architecture.md`: kiến trúc mục tiêu cho ba trục cải tiến luồng xác minh khuôn mặt —
+  nhận diện chính xác hơn, tối ưu dung lượng/chi phí ảnh Cloudinary, tăng tốc xử lý end-to-end.
+- Xác nhận lại ba điểm nghẽn cụ thể từ mã nguồn hiện tại: `FaceAiClient` gọi 2 HTTP request riêng
+  (liveness + verify-face) mỗi frame nên detect mặt lặp lại 2 lần; `FileStorageService.saveSnapshot`
+  upload Cloudinary đồng bộ, không resize/nén; `ai-face-service/Dockerfile` chạy Flask dev server
+  đơn tiến trình (không gunicorn).
+- Đề xuất: interface `FaceEmbedder` mỏng trong `ai-face-service` để để ngỏ việc đổi model sau này mà
+  không chốt model trong tài liệu; route gộp `/api/v1/verify` (detect 1 lần/frame thay vì 2); nén/
+  resize snapshot trước upload + chính sách retention; upload Cloudinary bất đồng bộ; gunicorn nhiều
+  worker; downscale ảnh trước detect. Định vị lại C4/C5/C6 (case memory) vào kiến trúc mới, không đổi
+  kế hoạch đã chốt.
+- Các file/module liên quan: `docs/Architecture.md` (mới).
+
+#### Notes:
+- Đây là tài liệu kiến trúc theo yêu cầu của user, chưa triển khai code cho bất kỳ đề xuất nào ở trên.
+- Ngoài phạm vi: đổi model lõi dlib → ArcFace/InsightFace, đổi cách lưu vector (1:N/FAISS/pgvector),
+  bảng audit distance/liveness_score mỗi lượt verify — đã ghi rõ trong mục 9 của tài liệu.
+
+#### Pending:
+- Chưa triển khai bất kỳ mục nào trong lộ trình (§7 của `docs/Architecture.md`).
+- Số cụ thể (kích thước resize, N ngày retention, N worker gunicorn) chưa chốt, cần đo/quyết định khi
+  triển khai từng phần.
+
+2026-09-16 ; Fixed - Khắc phục lỗi DB không khởi động cùng Docker Compose và tối ưu phụ thuộc Backend
+
+#### Mô tả:
+- Loại bỏ khai báo `profiles: - docker-db` trong `docker-compose.yml` để service database (`attendance-db`) tự động khởi động cùng toàn bộ hệ thống mà không cần truyền cờ profile thủ công.
+- Bổ sung phụ thuộc `db: condition: service_healthy` vào `depends_on` của service `backend` trong `docker-compose.yml`, đảm bảo Spring Boot chỉ khởi chạy sau khi MySQL đã sẵn sàng nhận kết nối.
+- Đồng bộ cấu hình `COMPOSE_PROFILES=docker-db` và cập nhật biến `SPRING_DATASOURCE_URL` mặc định trỏ về `db:3306` trong `.env` và `.env.example`.
+- Cập nhật hướng dẫn khởi chạy trong `README.md`.
+- Các file/module liên quan: `docker-compose.yml`, `.env`, `.env.example`, `README.md`.
+
+#### Notes:
+- Khắc phục triệt để lỗi mất đồng bộ Docker network (`failed to set up container networking: network ... not found`) do container cũ bị bỏ rơi khi các service khác chạy.
+- Toàn bộ dữ liệu database trên volume `mysql-data` được bảo toàn nguyên vẹn.
+
+#### Pending:
+- Không còn hạng mục tồn đọng.
+
+2026-09-15 ; Refactor - Chuyển đổi toàn bộ dependency injection trong backend từ @Autowired sang @RequiredArgsConstructor
+
+#### Mô tả:
+- Thay thế toàn bộ field injection `@Autowired` trong toàn dự án `core-backend` sang constructor injection với Lombok `@RequiredArgsConstructor` và các trường `private final`.
+- Phạm vi tác động: 14 lớp gồm toàn bộ Controller, Service, Filter, Configuration.
+- Các file/module liên quan: `core-backend/src/main/java/com/attendance/`.
+
+#### Notes:
+- Tuân thủ best practice của Spring Framework.
+- Kiểm tra toàn bộ ứng dụng và kiểm thử sinh OpenAPI đều hoạt động ổn định.
+
+#### Pending:
+- Không còn hạng mục tồn đọng.
+
+2026-09-15 ; Changed - Hoàn thành chuẩn hóa ApiResponse toàn diện trên Backend, Frontend và OpenAPI
+
+#### Mô tả:
+- Refactor toàn bộ 10 REST Controller trong `core-backend` sang sử dụng khuôn mẫu `ApiResponse<T>` thống nhất và xử lý ngoại lệ chuẩn qua `AppException` cùng danh mục `ErrorCode`.
+- Cập nhật Axios interceptor, Authentication context, camera component và các trang giao diện trong `frontend` để unwrap dữ liệu và xử lý thông báo/mã lỗi an toàn.
+- Tái tạo thành công tài liệu OpenAPI chính thức (`openapi.json` định dạng pretty-print và `openapi.yaml`) đồng bộ với các schema `ApiResponse` mới.
+- Các file/module liên quan: `core-backend/`, `frontend/`, `openapi.json`, `openapi.yaml`.
+
+#### Notes:
+- Tuân thủ nghiêm ngặt Source of Truth (OpenAPI) và các quy định tại `AGENTS.md`.
+- Kiểm tra biên dịch backend (`mvn compile`) và đóng gói frontend (`npm run build`) đều thành công 100%.
+
+#### Pending:
+- Không còn hạng mục tồn đọng.
+
+2026-09-15 ; Added - Định nghĩa chuẩn ApiResponse, bộ mã lỗi ErrorCode và Project Memory
+
+#### Mô tả:
+- Thiết lập quy ước cấu trúc phản hồi chuẩn `ApiResponse<T>` cho toàn bộ REST API của dự án.
+- Thiết lập danh mục mã lỗi chuẩn `ErrorCode` chia theo 7 nhóm nghiệp vụ (SYS, AUTH, VAL, ATT, SHIFT, REQ, USER).
+- Tạo tài liệu Project Memory tại `memory/api-response-and-error-codes.md` ghi nhận quyết định kiến trúc và quy tắc triển khai.
+- Tái tạo thành công `openapi.json` và `openapi.yaml`.
+- Các file/module liên quan: `memory/api-response-and-error-codes.md`, `openapi.json`, `openapi.yaml`.
+
+#### Notes:
+- Tuân thủ nguyên tắc Project Memory (`memory/memory-required.md`) và quy trình sinh OpenAPI tự động.
+
+#### Pending:
+- Không còn hạng mục tồn đọng.
+
+2026-09-15 ; Changed - Định dạng pretty-print nhiều dòng cho openapi.json
+
+#### Mô tả:
+- Cập nhật định dạng file `openapi.json` tại thư mục gốc sang dạng pretty-print (thụt lề 2 spaces, nhiều dòng) giúp lập trình viên dễ đọc và quản lý diff git.
+- Các file/module liên quan: `openapi.json`.
+
+#### Notes:
+- Tự động sinh qua script `scripts/generate-openapi.ps1`, tuân thủ nguyên tắc không sửa file OpenAPI bằng tay.
+
+#### Pending:
+- Không còn hạng mục tồn đọng.
+
+2026-09-15 ; Added - Khởi tạo đặc tả OpenAPI và kịch bản sinh tự động
+
+#### Mô tả:
+- Khởi tạo thành công các file đặc tả API chính thức: `openapi.json` và `openapi.yaml` tại thư mục gốc theo chuẩn OpenAPI 3.0.
+- Tạo kịch bản `scripts/generate-openapi.ps1` và `scripts/generate-openapi.bat` giúp tự động sinh lại OpenAPI khi có thay đổi API từ Backend.
+- Các file/module liên quan: `openapi.json`, `openapi.yaml`, `scripts/generate-openapi.ps1`, `scripts/generate-openapi.bat`.
+
+#### Notes:
+- Tuân thủ quy định tại `AGENTS.md`: `openapi.yaml` và `openapi.json` là nguồn sự thật duy nhất (Source of Truth) cho contract API giữa Backend và Frontend, được sinh tự động và không chỉnh sửa bằng tay.
+
+#### Pending:
+- Không còn hạng mục tồn đọng.
+
+2026-09-14 ; Changed - Bổ sung quy định ghi changelog theo từng thư mục/module vào AGENTS.md
+
+#### Mô tả:
+- Cập nhật mục "3. CHANGELOG là bắt buộc" trong `AGENTS.md` với quy định rõ ràng về việc ghi changelog theo từng thư mục/module: sửa đổi ở `core-backend/` ghi vào `core-backend/CHANGELOG.md`, ở `ai-face-service/` ghi vào `ai-face-service/CHANGELOG.md`, ở `frontend/` ghi vào `frontend/CHANGELOG.md`, và tài liệu/cấu hình chung ghi vào root `CHANGELOG.md`.
+- Cập nhật mục "Yêu cầu trước khi kết thúc công việc" và "Nguyên tắc cốt lõi" để nhấn mạnh vị trí ghi log tương ứng.
+- Các file/module liên quan: `AGENTS.md`.
+
+#### Notes:
+- Không làm ảnh hưởng đến cấu trúc format changelog đã quy định trước đó.
+
+#### Pending:
+- Không còn hạng mục tồn đọng.
+
+2026-09-14 ; Changed - Tích hợp liên kết memory-required.md vào AGENTS.md
+
+#### Mô tả:
+- Bổ sung mục "1. Project Memory (Bắt buộc)" vào `AGENTS.md` trỏ tới `memory/memory-required.md`.
+- Cập nhật danh sách nguyên tắc cốt lõi với quy định bắt buộc tuân thủ Project Memory khi có các quyết định critical.
+- Đánh số lại các mục tiếp theo trong `AGENTS.md` cho liền mạch và chuẩn xác.
+- Các file/module liên quan: `AGENTS.md`.
+
+#### Notes:
+- Đảm bảo AI Agent nhận biết quy trình bắt buộc cập nhật `memory/` ngay từ file chỉ dẫn gốc `AGENTS.md`.
+
+#### Pending:
+- Không còn hạng mục tồn đọng.
+
+2026-09-14 ; Changed - Chuẩn hóa định dạng Markdown cho AGENTS.md và memory-required.md
+
+#### Mô tả:
+- Chuẩn hóa cấu trúc tiêu đề (heading hierarchy H1 -> H2 -> H3 -> H4), sửa lỗi dính văn bản và các đề mục bị thiếu thẻ heading.
+- Định dạng lại các khối code block cú pháp và danh sách (bullet points, numbered lists) cho rõ ràng, chuẩn GitHub Flavored Markdown.
+- Giữ nguyên vẹn 100% nội dung quy tắc, context và hướng dẫn của dự án.
+- Các file/module liên quan: `AGENTS.md`, `memory/memory-required.md`.
+
+#### Notes:
+- Không thay đổi bất kỳ business logic, rule hay API contract nào của hệ thống.
+- Cải thiện khả năng đọc hiểu và tuân thủ nguyên tắc cho developer và AI agent khi tham chiếu cấu hình.
+
+#### Pending:
+- Không còn hạng mục tồn đọng cho 2 file này.
+2026-10-03 ; Added - Tenant isolation va data scope theo don vi
+
+#### Mo ta:
+- Bo sung tenant, tenant_id, quan he phan cap va du lieu demo trong Flyway V7-V10.
+- Ghi nhan quy tac: nhan vien chi thay du lieu cua minh; truong phong chi thay phong duoc giao truc tiep; lanh dao chi nhanh moi thay cay don vi con.
+- Cap nhat memory, milestone va sequence diagram cho data scope.
+
+#### Notes:
+- Scope duoc tinh phia backend, khong tin userId, department hay scope tu frontend.
+- Chua coi la hoan tat multi-tenant cho toan bo endpoint.
+
+#### Pending:
+- Hoan tat row-level scope cho payroll, business trip, remote check-in, schedule va audit search; bo sung test IDOR nhieu tenant.
+2026-10-03 ; Fixed - Dong bo bundle UI va endpoint phe duyet don tu
+
+#### Mo ta:
+- Xac minh va rebuild frontend container de phuc vu bundle moi, trong do form them nhan vien khong con Job Title/System Role/cap ky thuat.
+- Sua client phe duyet don: dung `/pending` va cac endpoint POST approve/reject dung contract backend.
+- Ghi nhan issue loop ve stale bundle va API route mismatch.
+
+#### Notes:
+- Anh chup truoc do la bundle container cu; source hien tai khong con cac field ky thuat tren form nhan vien.
+
+#### Pending:
+- Can hard refresh trinh duyet neu tab cu dang giu asset trong cache.

@@ -584,10 +584,26 @@
                     const lat = position.coords.latitude;
                     const lng = position.coords.longitude;
 
-                    canvas.width = video.videoWidth;
-                    canvas.height = video.videoHeight;
-                    canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
-                    const snapshotBase64 = canvas.toDataURL('image/jpeg', 0.9);
+                    // Buffer 3-frame: chi ap dung cho check-in/out bang mat.
+                    // Remote giu nguyen 1 anh (endpoint remote nhan Map<String,String>).
+                    const useMultiFrame = actionType === 'check-in' || actionType === 'check-out';
+                    const frames = [];
+                    if (useMultiFrame) {
+                        for (let i = 0; i < 3; i++) {
+                            btn.innerText = `📸 Đang chụp ${i + 1}/3...`;
+                            canvas.width = video.videoWidth;
+                            canvas.height = video.videoHeight;
+                            canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+                            frames.push(canvas.toDataURL('image/jpeg', 0.9));
+                            if (i < 2) await new Promise(r => setTimeout(r, 300));
+                        }
+                    } else {
+                        canvas.width = video.videoWidth;
+                        canvas.height = video.videoHeight;
+                        canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+                    }
+                    const snapshotBase64 = useMultiFrame ? frames[1]
+                        : canvas.toDataURL('image/jpeg', 0.9);
 
                     const payload = {
                         email: userEmail,
@@ -596,6 +612,7 @@
                         lng: lng.toString(),
                         reason: remoteReason
                     };
+                    if (useMultiFrame) payload.frames = frames;
                     btn.innerText = "⏳ Đang xử lý...";
 
                     let endpoint = '';

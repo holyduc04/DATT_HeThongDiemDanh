@@ -1,6 +1,10 @@
 server:
   port: 8080
 
+app:
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000,http://localhost:8080}
+
 attendance:
   app:
     base-url: ${APP_BASE_URL:}
@@ -16,8 +20,21 @@ attendance:
     api-key: ${AI_SERVICE_API_KEY:attendance-local-dev-key}
     connect-timeout-ms: ${AI_SERVICE_CONNECT_TIMEOUT_MS:3000}
     read-timeout-ms: ${AI_SERVICE_READ_TIMEOUT_MS:15000}
+  policy:
+    penalty-per-incident: ${PENALTY_PER_INCIDENT:50000}
+    grace-period-minutes: ${GRACE_PERIOD_MINUTES:5}
+    standard-work-hours-per-day: ${STANDARD_WORK_HOURS_PER_DAY:8}
+    ot-multiplier: ${OT_MULTIPLIER:1.5}
+  geofence:
+    lat: ${GEOFENCE_LAT:21.01839650660064}
+    lng: ${GEOFENCE_LNG:105.80957065556404}
+    radius-meters: ${GEOFENCE_RADIUS_METERS:100.0}
+    required: ${GEOFENCE_REQUIRED:true}
 
 spring:
+  threads:
+    virtual:
+      enabled: true
   servlet:
     multipart:
       max-file-size: ${MAX_UPLOAD_FILE_SIZE:4MB}
@@ -28,10 +45,23 @@ spring:
     username: ${SPRING_DATASOURCE_USERNAME:root}
     password: ${SPRING_DATASOURCE_PASSWORD:123456}
     driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: 30
+      minimum-idle: 10
+      idle-timeout: 30000
+      max-lifetime: 1800000
+      connection-timeout: 20000
   jpa:
     hibernate:
-      ddl-auto: update
+      ddl-auto: ${HIBERNATE_DDL_AUTO:update}
     show-sql: ${SHOW_SQL:true}
+
+  flyway:
+    enabled: ${FLYWAY_ENABLED:true}
+    baseline-on-migrate: true
+    baseline-version: "0"
+    locations: classpath:db/migration
+    validate-on-migrate: ${FLYWAY_VALIDATE_ON_MIGRATE:false}
 
 
   mail:
@@ -46,5 +76,25 @@ spring:
           starttls:
             enable: true
 
+storage:
+  type: ${STORAGE_TYPE:minio}
+
+minio:
+  endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
+  external-endpoint: ${MINIO_EXTERNAL_ENDPOINT:http://localhost:9000}
+  access-key: ${MINIO_ACCESS_KEY:minioadmin}
+  secret-key: ${MINIO_SECRET_KEY:minioadmin}
+  bucket-name: ${MINIO_BUCKET_NAME:attendance}
+
 cloudinary:
   url: ${CLOUDINARY_URL:}
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+    enabled: true
+  swagger-ui:
+    path: /swagger-ui.html
+    enabled: true
+    operations-sorter: method
+    tags-sorter: alpha

@@ -1,6 +1,7 @@
 package com.attendance.security;
 
-import org.springframework.beans.factory.annotation.Autowired;
+import com.attendance.model.AccountStatus;
+import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -12,36 +13,41 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
 @Component
+@RequiredArgsConstructor
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
-    @Autowired
-    private JwtUtils jwtUtils;
+    private final JwtUtils jwtUtils;
+
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
 
-        // 1. Lấy Token từ Header của HTTP Request (Thường có dạng "Bearer xyz123...")
+        // 1. Lấy Token từ Header của HTTP Request
         String header = request.getHeader("Authorization");
         String token = null;
 
         if (header != null && header.startsWith("Bearer ")) {
-            token = header.substring(7); // Cắt bỏ chữ "Bearer " để lấy lõi Token
+            token = header.substring(7);
         }
 
         // 2. Kiểm tra xem Token có thật sự hợp lệ không
         if (token != null && jwtUtils.validateToken(token)) {
 
-            // 3. Nếu hợp lệ, tiến hành bóc tách lấy ID và Quyền (Role)
+            // 3. Nếu hợp lệ, tiến hành bóc tách lấy ID, Roles và Permissions
             Long userId = jwtUtils.getIdFromToken(token);
             String role = jwtUtils.getRoleFromToken(token);
+            List<String> roles = jwtUtils.getRolesFromToken(token);
+            List<String> permissions = jwtUtils.getPermissionsFromToken(token);
 
             String status = jwtUtils.getStatusFromToken(token);
             Boolean mustChangePassword = jwtUtils.getMustChangePasswordFromToken(token);
 
-            if (status == null || "INACTIVE".equalsIgnoreCase(status)) {
+            if (status == null || AccountStatus.fromValue(status) == AccountStatus.INACTIVE) {
                 response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
                 response.setContentType("application/json;charset=UTF-8");
                 response.getWriter().write("{\"error\": \"Tài khoản của bạn không tồn tại hoặc đã bị khóa!\"}");
@@ -50,7 +56,6 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
             if (Boolean.TRUE.equals(mustChangePassword)) {
                 String requestURI = request.getRequestURI();
-                // Chỉ cho phép các API công khai và API đổi mật khẩu (nằm trong /api/v1/auth/)
                 if (requestURI.startsWith("/api/v1/") && !requestURI.startsWith("/api/v1/auth/")) {
                     response.setStatus(HttpServletResponse.SC_FORBIDDEN);
                     response.setContentType("application/json;charset=UTF-8");
@@ -59,14 +64,28 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 }
             }
 
-            // 4. Báo cáo cho Spring Security biết: "Người này là hàng xịn, có quyền truy cập!"
+            // 4. Tổng hợp quyền (roles + fine-grained permissions) vào SecurityContext
+            Set<SimpleGrantedAuthority> authorities = new HashSet<>();
+            if (role != null && !role.isBlank()) {
+                authorities.add(new SimpleGrantedAuthority(role));
+            }
+            for (String r : roles) {
+                if (r != null && !r.isBlank()) {
+                    authorities.add(new SimpleGrantedAuthority(r));
+                }
+            }
+            for (String p : permissions) {
+                if (p != null && !p.isBlank()) {
+                    authorities.add(new SimpleGrantedAuthority(p));
+                }
+            }
+
             UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
-                    userId, null, Collections.singletonList(new SimpleGrantedAuthority(role)));
+                    userId, null, authorities);
 
             SecurityContextHolder.getContext().setAuthentication(authentication);
         }
 
-        // Báo cho request tiếp tục đi vào Controller
         filterChain.doFilter(request, response);
     }
 }
