@@ -7,6 +7,8 @@ export const reportApi = {
   getPersonalHistory: () => axiosClient.get('/reports/personal-history'),
   getMonthlyPayroll: (month, year) =>
     axiosClient.get('/reports/payroll', { params: { month, year } }),
+  lockMonthlyPayroll: (month, year) =>
+    axiosClient.post('/reports/payroll/lock', null, { params: { month, year } }),
   exportMonthlyPayroll: (month, year) =>
     axiosClient.get('/reports/payroll/export', {
       params: { month, year },

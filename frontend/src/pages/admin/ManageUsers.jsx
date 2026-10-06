@@ -18,6 +18,7 @@ import { Modal, Form, Input, Select, InputNumber, App, Popconfirm, Tooltip } fro
 import { getAccountStatusLabel } from '../../utils/displayLabels';
 
 export const ManageUsers = () => {
+  const { message } = App.useApp();
   const { hasPermission, isAdmin: isGlobalAdmin } = useAuth();
   const isAdmin = isGlobalAdmin;
   const canCreateUser = isGlobalAdmin || hasPermission('user:create');

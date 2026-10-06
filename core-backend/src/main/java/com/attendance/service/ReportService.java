@@ -33,6 +33,8 @@ public class ReportService {
     private final AttendanceRepository attendanceRepository;
     private final UserRepository userRepository;
     private final WorkingDayService workingDayService;
+    private final com.attendance.repository.PayrollPeriodRepository payrollPeriodRepository;
+    private final com.attendance.repository.PayrollSnapshotRepository payrollSnapshotRepository;
 
     @Value("${attendance.policy.penalty-per-incident:50000}")
     private long penaltyPerIncident;
@@ -458,5 +460,124 @@ public class ReportService {
         } catch (IOException e) {
             throw new RuntimeException("Lỗi khi tạo file Excel Bảng Lương", e);
         }
+    }
+
+    public com.attendance.dto.PayrollPeriodResponseDTO getPayrollPeriodDetails(int month, int year, Long tenantId, Collection<Long> visibleUserIds) {
+        var periodOpt = payrollPeriodRepository.findByTenantIdAndMonthAndYear(tenantId, month, year);
+        if (periodOpt.isPresent() && "LOCKED".equalsIgnoreCase(periodOpt.get().getStatus())) {
+            var period = periodOpt.get();
+            var snapshots = payrollSnapshotRepository.findByPeriodIdAndUserIdIn(period.getId(), visibleUserIds);
+            var dtos = snapshots.stream().map(s -> com.attendance.dto.PayrollResponseDTO.builder()
+                    .userId(s.getUser().getId())
+                    .employeeCode(s.getEmployeeCode())
+                    .fullName(s.getFullName())
+                    .department(s.getDepartment())
+                    .baseSalary(s.getBaseSalary())
+                    .standardDays(s.getStandardDays())
+                    .paidDays(s.getPaidDays())
+                    .lateDays(s.getLateDays())
+                    .earlyLeaveDays(s.getEarlyLeaveDays())
+                    .absentDays(s.getAbsentDays())
+                    .totalOtHours(s.getTotalOtHours())
+                    .otSalary(s.getOtSalary())
+                    .dailyRate(s.getDailyRate())
+                    .penaltyAmount(s.getPenaltyAmount())
+                    .actualSalary(s.getActualSalary())
+                    .finalSalary(s.getFinalSalary())
+                    .build()).toList();
+            return com.attendance.dto.PayrollPeriodResponseDTO.builder()
+                    .month(month)
+                    .year(year)
+                    .status(period.getStatus())
+                    .totalEmployees(period.getTotalEmployees())
+                    .totalFund(period.getTotalFund())
+                    .totalPenalty(period.getTotalPenalty())
+                    .lockedByName(period.getLockedByName())
+                    .lockedAt(period.getLockedAt())
+                    .records(dtos)
+                    .build();
+        }
+        // Nếu chưa khóa sổ (DRAFT), tính toán động theo dữ liệu chấm công
+        var records = generateMonthlyPayroll(month, year, tenantId, visibleUserIds);
+        long totalFund = records.stream().mapToLong(r -> r.getFinalSalary() != null ? r.getFinalSalary() : 0L).sum();
+        long totalPenalty = records.stream().mapToLong(r -> r.getPenaltyAmount() != null ? r.getPenaltyAmount() : 0L).sum();
+        return com.attendance.dto.PayrollPeriodResponseDTO.builder()
+                .month(month)
+                .year(year)
+                .status("DRAFT")
+                .totalEmployees(records.size())
+                .totalFund(totalFund)
+                .totalPenalty(totalPenalty)
+                .lockedByName(null)
+                .lockedAt(null)
+                .records(records)
+                .build();
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    public com.attendance.dto.PayrollPeriodResponseDTO lockPayrollPeriod(int month, int year, Long tenantId, com.attendance.model.User lockedBy) {
+        var periodOpt = payrollPeriodRepository.findByTenantIdAndMonthAndYear(tenantId, month, year);
+        if (periodOpt.isPresent() && "LOCKED".equalsIgnoreCase(periodOpt.get().getStatus())) {
+            throw new com.attendance.exception.AppException(com.attendance.exception.ErrorCode.INVALID_REQUEST, "Kỳ lương này đã được khóa sổ từ trước!");
+        }
+        // 1. Tính toán bảng lương toàn bộ nhân viên thuộc tenant
+        var allTenantUserIds = userRepository.findByTenantId(tenantId).stream().map(com.attendance.model.User::getId).toList();
+        var records = generateMonthlyPayroll(month, year, tenantId, allTenantUserIds);
+        long totalFund = records.stream().mapToLong(r -> r.getFinalSalary() != null ? r.getFinalSalary() : 0L).sum();
+        long totalPenalty = records.stream().mapToLong(r -> r.getPenaltyAmount() != null ? r.getPenaltyAmount() : 0L).sum();
+
+        com.attendance.model.PayrollPeriod period = periodOpt.orElseGet(() -> com.attendance.model.PayrollPeriod.builder()
+                .tenantId(tenantId)
+                .month(month)
+                .year(year)
+                .build());
+        period.setStatus("LOCKED");
+        period.setTotalEmployees(records.size());
+        period.setTotalFund(totalFund);
+        period.setTotalPenalty(totalPenalty);
+        period.setLockedByUserId(lockedBy.getId());
+        period.setLockedByName(lockedBy.getFullName());
+        period.setLockedAt(java.time.LocalDateTime.now());
+        var savedPeriod = payrollPeriodRepository.save(period);
+
+        // 2. Chụp ảnh bất biến (Snapshots) cho từng nhân viên
+        for (var r : records) {
+            var u = userRepository.findById(r.getUserId()).orElse(null);
+            if (u != null) {
+                var snapshot = com.attendance.model.PayrollSnapshot.builder()
+                        .period(savedPeriod)
+                        .tenantId(tenantId)
+                        .user(u)
+                        .employeeCode(r.getEmployeeCode() != null ? r.getEmployeeCode() : "")
+                        .fullName(r.getFullName())
+                        .department(r.getDepartment())
+                        .baseSalary(r.getBaseSalary())
+                        .standardDays(r.getStandardDays())
+                        .paidDays(r.getPaidDays())
+                        .lateDays(r.getLateDays())
+                        .earlyLeaveDays(r.getEarlyLeaveDays())
+                        .absentDays(r.getAbsentDays())
+                        .totalOtHours(r.getTotalOtHours())
+                        .otSalary(r.getOtSalary())
+                        .dailyRate(r.getDailyRate())
+                        .penaltyAmount(r.getPenaltyAmount())
+                        .actualSalary(r.getActualSalary())
+                        .finalSalary(r.getFinalSalary())
+                        .build();
+                payrollSnapshotRepository.save(snapshot);
+            }
+        }
+
+        return com.attendance.dto.PayrollPeriodResponseDTO.builder()
+                .month(month)
+                .year(year)
+                .status("LOCKED")
+                .totalEmployees(savedPeriod.getTotalEmployees())
+                .totalFund(savedPeriod.getTotalFund())
+                .totalPenalty(savedPeriod.getTotalPenalty())
+                .lockedByName(savedPeriod.getLockedByName())
+                .lockedAt(savedPeriod.getLockedAt())
+                .records(records)
+                .build();
     }
 }

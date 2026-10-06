@@ -100,6 +100,7 @@ sequenceDiagram
 - [x] **Phase 6**: Frontend AuthContext & Permission Guard (`AuthContext.jsx` lưu và kiểm tra `hasPermission`, `rbacApi.js`).
 - [x] **Phase 7**: Verification & Cập nhật Issue Loop/Changelog.
 - [x] **Phase 8**: Job Title Permissions & Matrix Mapping (Flyway `V12`: bảng `job_title_permissions`, seed ma trận quyền cho 14 chức danh, API nạp/cập nhật quyền theo chức danh, Modal phân quyền trực quan trên frontend).
+- [x] **Phase 9**: Phân hóa giao diện toàn diện theo 6 Roles & Nguyên tắc Phân tách nhiệm vụ SoD (`AdminLayout`, `Payroll`, `ManageLeaves`, `ManageShifts`, `ManageBranches`, `ManageDepartments`, `AdminDashboard`, `EmployeeLayout`).
 
 ## 7. Verification
 
@@ -113,6 +114,13 @@ sequenceDiagram
   - Phân tách nhiệm vụ (SoD) hoạt động thực tế: `SYS_ADMIN` không có quyền xem lương; `CHIEF_ACCOUNTANT` có quyền khóa sổ; `PAYROLL_SPECIALIST` chỉ có quyền tính lương.
   - Thao tác cập nhật quyền cho chức danh qua PUT API thành công.
   - Bảo vệ bảo mật (Negative test) chặn request không token bằng HTTP 403 Forbidden.
+- **Kiểm thử tự động Phân hóa Giao diện E2E (`scripts/test_all_roles_ui.py`)**: Đạt 100% Pass trên toàn bộ 6 vai trò:
+  1. `ROLE_ADMIN` (`admin@congty.com`): Cổng Quản Trị Hệ Thống, ẨN Bảng lương (SoD), nút Thêm ca & Thêm chi nhánh hiển thị.
+  2. `ROLE_EXECUTIVE` (`ceo@demo.local`): Cổng Điều Hành Ban Lãnh Đạo, hiện Bảng lương giám sát, ẩn xếp ca chi tiết, hiển thị khối cấp cao CƠ CẤU TỔ CHỨC.
+  3. `ROLE_LINE_MANAGER` (`manager.hn@demo.local`): Cổng Quản Lý Đơn Vị, phê duyệt đơn từ, phân công ca, ẩn Audit IT.
+  4. `ROLE_HR_PAYROLL` Maker (`cb.specialist@demo.local`): Chuyên viên C&B, badge Maker, nút Tính toán lại & Xuất Excel, ẩn nút Khóa sổ.
+  5. `ROLE_HR_PAYROLL` Checker (`chief.accountant@demo.local`): Kế toán trưởng, badge Checker, nút Khóa sổ kỳ lương.
+  6. `ROLE_EMPLOYEE` (`employee.hn@demo.local`): Cổng Nhân Viên Cá Nhân, chỉ có điểm danh & đơn từ, chặn truy cập trang quản trị.
 - Tương thích ngược 100%: người dùng chưa chuyển đổi vẫn giữ nguyên `users.role` và fallback quyền tự động.
 - 95% nhân sự nhận quyền tự động theo Chức danh (Job Title), loại bỏ việc Admin phải phân quyền thủ công từng tài khoản.
 

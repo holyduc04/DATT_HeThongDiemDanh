@@ -25,6 +25,7 @@ export const Payroll = () => {
   const [month, setMonth] = useState(currentMonth);
   const [year, setYear] = useState(currentYear);
   const [payrollList, setPayrollList] = useState([]);
+  const [periodInfo, setPeriodInfo] = useState({ status: "DRAFT", lockedByName: null, lockedAt: null });
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [exporting, setExporting] = useState(false);
@@ -39,7 +40,13 @@ export const Payroll = () => {
     setLoadError('');
     try {
       const res = await reportApi.getMonthlyPayroll(month, year);
-      setPayrollList(res || []);
+      if (res && res.records) {
+        setPayrollList(res.records);
+        setPeriodInfo({ status: res.status, lockedByName: res.lockedByName, lockedAt: res.lockedAt });
+      } else {
+        setPayrollList(Array.isArray(res) ? res : []);
+        setPeriodInfo({ status: "DRAFT", lockedByName: null, lockedAt: null });
+      }
     } catch {
       setLoadError('Không thể tải bảng lương tháng. Vui lòng kiểm tra kết nối và thử lại.');
       message.error('Không thể tải bảng lương tháng!');
@@ -51,6 +58,25 @@ export const Payroll = () => {
   useEffect(() => {
     loadPayroll();
   }, [loadPayroll]);
+
+  const handleLockPayroll = async () => {
+    setLocking(true);
+    try {
+      const res = await reportApi.lockMonthlyPayroll(month, year);
+      message.success(`Kỳ lương Tháng ${month}/${year} đã được niêm phong bất biến thành công!`);
+      if (res && res.records) {
+        setPayrollList(res.records);
+        setPeriodInfo({ status: res.status, lockedByName: res.lockedByName, lockedAt: res.lockedAt });
+      } else {
+        await loadPayroll();
+      }
+    } catch (err) {
+      const errMsg = err.response?.data?.message || "Không thể khóa sổ kỳ lương!";
+      message.error(errMsg);
+    } finally {
+      setLocking(false);
+    }
+  };
 
   const handleExportExcel = async () => {
     setExporting(true);
@@ -91,6 +117,17 @@ export const Payroll = () => {
               <BadgeDollarSign className="text-indigo-600" size={22} />
               <span>Bảng Tính Lương Tự Động Theo Chấm Công</span>
             </h2>
+            {periodInfo.status === "LOCKED" ? (
+              <Tag color="success" className="flex items-center gap-1 font-semibold px-2 py-0.5">
+                <ShieldCheck size={14} />
+                <span>ĐÃ KHÓA SỔ BẤT BIẾN</span>
+              </Tag>
+            ) : (
+              <Tag color="warning" className="flex items-center gap-1 font-semibold px-2 py-0.5">
+                <RefreshCw size={13} />
+                <span>BẢN NHÁP (ĐANG TÍNH)</span>
+              </Tag>
+            )}
             {canLock ? (
               <Tag color="purple" className="flex items-center gap-1 font-medium">
                 <ShieldCheck size={13} />
@@ -132,7 +169,7 @@ export const Payroll = () => {
             }))}
           />
 
-          {canCalculate && (
+          {canCalculate && periodInfo.status !== "LOCKED" && (
             <Button
               icon={<RefreshCw size={14} className={loading ? 'animate-spin' : ''} />}
               onClick={loadPayroll}
@@ -157,16 +194,16 @@ export const Payroll = () => {
             <Popconfirm
               title="Xác nhận khóa sổ kỳ lương?"
               description={`Sau khi khóa sổ kỳ lương Tháng ${month}/${year}, toàn bộ số liệu công và lương sẽ được niêm phong bất biến.`}
-              onConfirm={() => message.success(`Kỳ lương Tháng ${month}/${year} đã được niêm phong bất biến!`)}
+              onConfirm={handleLockPayroll}
               okText="Khóa sổ"
               cancelText="Hủy"
             >
               <button
-                disabled={payrollList.length === 0}
+                disabled={payrollList.length === 0 || periodInfo.status === "LOCKED" || locking}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs font-semibold shadow-xs disabled:opacity-50 transition"
               >
                 <Lock size={14} />
-                <span>Khóa sổ kỳ lương</span>
+                <span>{periodInfo.status === "LOCKED" ? "Đã khóa sổ" : locking ? "Đang khóa..." : "Khóa sổ kỳ lương"}</span>
               </button>
             </Popconfirm>
           )}

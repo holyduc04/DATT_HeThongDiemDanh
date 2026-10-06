@@ -2,6 +2,7 @@
 
 | Milestone | Nội dung | Trạng thái |
 |---|---|---|
+| 4 | Cơ chế Snapshot Bảng Lương & Khóa Sổ Bất Biến (Immutable Payroll Lock) | Đã hoàn thành 100% (Docker & Playwright PASS) |
 | 3 | Multi-tenant & Hệ thống Phân quyền RBAC nâng cao (Fine-Grained Permissions) | Đã hoàn thành 100% (Smoke test Docker PASS) |
 | 2 | Row-level scope cho schedule, attendance approval, shifts va report/payroll | Hoan tat phia code, cho smoke test sau deploy |
 | 1 | Tenant foundation, dữ liệu mẫu và scope cơ bản | Đang triển khai |

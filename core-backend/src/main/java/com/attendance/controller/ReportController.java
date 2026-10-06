@@ -284,7 +284,7 @@ public class ReportController {
     }
 
     @GetMapping("/payroll")
-    public ApiResponse<List<PayrollResponseDTO>> getMonthlyPayroll(
+    public ApiResponse<com.attendance.dto.PayrollPeriodResponseDTO> getMonthlyPayroll(
             @RequestParam int month,
             @RequestParam int year) {
 
@@ -293,15 +293,29 @@ public class ReportController {
 
         java.util.Set<String> perms = rbacService.getPermissionsForUser(loggedInUser);
         boolean canViewPayroll = perms.contains("payroll:read_all") || perms.contains("payroll:calculate")
+                || perms.contains("payroll:lock")
                 || role == UserRole.ADMIN || role == UserRole.EXECUTIVE || role == UserRole.MANAGER;
         if (!canViewPayroll) {
             throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền xem bảng lương!");
         }
 
-        List<PayrollResponseDTO> payrollList = reportService.generateMonthlyPayroll(
+        com.attendance.dto.PayrollPeriodResponseDTO periodDetails = reportService.getPayrollPeriodDetails(
                 month, year, dataScopeService.currentTenantId(), dataScopeService.visibleUserIds());
 
-        return ApiResponse.success(payrollList);
+        return ApiResponse.success(periodDetails);
+    }
+
+    @PostMapping("/payroll/lock")
+    @org.springframework.security.access.prepost.PreAuthorize("hasAnyAuthority('payroll:lock', 'ROLE_EXECUTIVE')")
+    public ApiResponse<com.attendance.dto.PayrollPeriodResponseDTO> lockMonthlyPayroll(
+            @RequestParam int month,
+            @RequestParam int year) {
+
+        User loggedInUser = authenticatedUserService.getCurrentUser();
+        com.attendance.dto.PayrollPeriodResponseDTO lockedPeriod = reportService.lockPayrollPeriod(
+                month, year, dataScopeService.currentTenantId(), loggedInUser);
+
+        return ApiResponse.success("Đã khóa sổ và niêm phong bất biến kỳ lương thành công!", lockedPeriod);
     }
 
     @GetMapping("/payroll/export")
