@@ -1,5 +1,48 @@
 # Core Backend Changelog
 
+2026-10-06 ; Added - Hoàn thành Milestone 4: Cơ chế Snapshot Bảng Lương & Khóa Sổ Bất Biến
+
+#### Mô tả:
+- Tạo migration Flyway V13:
+  + Bảng `payroll_periods`: Quản lý vòng đời kỳ lương (DRAFT / LOCKED), người khóa sổ, thời gian và tổng quỹ lương.
+  + Bảng `payroll_snapshots`: Lưu trữ bản sao bất biến lương chi tiết của từng nhân viên theo kỳ lương.
+- Tạo JPA Entities `PayrollPeriod`, `PayrollSnapshot` và các Repository tương ứng cô lập theo `tenant_id`.
+- Nâng cấp `ReportService`:
+  + `getPayrollPeriodDetails()`: Tự động phát hiện trạng thái kỳ lương; nếu đã LOCKED thì đọc trực tiếp từ bảng snapshot, nếu DRAFT thì tính toán động.
+  + `lockPayrollPeriod()`: Lưu trữ snapshot của toàn bộ nhân viên trong một Transaction an toàn.
+- Nâng cấp `ReportController`: Cập nhật endpoint `GET /api/v1/reports/payroll` trả về `PayrollPeriodResponseDTO` và bổ sung `POST /api/v1/reports/payroll/lock` bảo vệ bởi quyền `payroll:lock` của Kế toán trưởng.
+
+#### Notes:
+- Đảm bảo 100% tính bất biến (Immutability) theo chuẩn kế toán GAAP/IFRS; việc sửa điểm danh quá khứ không làm sai lệch bảng lương đã khóa.
+- Tuân thủ nguyên tắc SoD (Separation of Duties): Maker chỉ tính toán, chỉ Checker mới có quyền khóa sổ.
+
+#### Pending:
+- Hoàn thành Milestone 4.
+
+2026-10-06 ; Added - Triển khai State Machine Pattern (GoF State Pattern) và State Guard cho Điểm danh
+
+#### Mô tả:
+- Tạo package com.attendance.statemachine chứa kiến trúc GoF State Pattern chuẩn mực:
+  + AttendanceLifecycleState (Enum): AWAITING_CHECK_IN, IN_SHIFT, SHIFT_COMPLETED, REMOTE_PENDING, REMOTE_IN_SHIFT.
+  + AttendanceState (Abstract Class): Base contract bảo vệ chuyển đổi trạng thái (Local Guard), mặc định từ chối các thao tác không hợp lệ với mã lỗi ATT_015.
+  + Concrete States: AwaitingCheckInState, InShiftState, ShiftCompletedState, RemotePendingState, RemoteInShiftState.
+  + AttendanceContext: Ngữ cảnh điều phối và lưu trữ User, Attendance và State hiện tại.
+  + AttendanceStateFactory: Factory khôi phục State chuẩn từ Database (hỗ trợ ca làm việc hiện tại, ca đêm, đơn remote và từ chối).
+- Tích hợp State Machine Guard vào CheckInController (/face-check-in, /face-check-out, /check-status):
+  + Kiểm tra trạng thái hợp lệ bằng canCheckIn() và canCheckOut() trước khi gọi AI và cập nhật DB.
+  + Ủy quyền trực tiếp handleCheckIn() và handleCheckOut() cho State hiện tại.
+  + Endpoint /check-status trả về thêm lifecycleState, canCheckIn, canCheckOut, canSubmitRemote làm Single Source of Truth cho Frontend.
+- Tích hợp State Guard vào RemoteCheckInController (/remote-check-in):
+  + Chặn gửi đơn làm việc từ xa khi đang ở trạng thái không cho phép.
+- Bổ sung mã lỗi INVALID_ATTENDANCE_STATE (ATT_015) vào ErrorCode.
+
+#### Notes:
+- Loại bỏ hoàn toàn lỗ hổng gian lận / bypass UI qua direct API call (cURL/Postman).
+- Đồng bộ hóa 1-1 với State Pattern ở Frontend, đảm bảo tính toàn vẹn dữ liệu.
+
+#### Pending:
+- Không còn pending cho luồng State Machine Điểm danh.
+
 2026-10-05 ; Added - Thiết lập bảng mapping quyền hạt nhân theo chức danh và ma trận quyền chuẩn
 
 #### Mô tả:

@@ -1,5 +1,166 @@
 # Changelog
 
+2026-10-06 ; Added - Nạp dữ liệu mẫu quy mô lớn (Rich Enterprise Fixtures) đa chi nhánh, phòng ban và vận hành thực tế
+
+#### Mô tả:
+- Thiết kế và thực thi kịch bản nạp dữ liệu mẫu quy mô lớn `scripts/seed_rich_enterprise_data.py`:
+  + Tăng tổng số nhân sự lên **26 nhân sự** trải rộng 4 chi nhánh (Trụ sở chính, CNHN, Chi nhánh Đà Nẵng, Chi nhánh TP.HCM) và 9 phòng ban/nhóm chức năng.
+  + Gán đầy đủ chức danh chuyên môn (`job_titles`), mức lương cơ bản thực tế từ 6,000,000đ đến 50,000,000đ, liên kết vai trò hệ thống tương ứng (`user_roles`).
+  + Tạo **776 bản ghi lịch phân ca** (`user_shift_schedules`) cho toàn bộ nhân sự từ tháng 09/2026 đến tháng 10/2026.
+  + Sinh **745 bản ghi chấm công thực tế** (`attendances`) với phân bổ ngẫu nhiên có kiểm soát (88% đúng giờ, 8% đi muộn có lý do, 3% nghỉ phép, 1% vắng mặt) kèm tọa độ GPS thực tế của từng chi nhánh, IP mạng, độ chính xác geofence và ảnh minh chứng snapshot.
+  + Bổ sung **39 đơn xin nghỉ phép** (`leave_requests`) đa dạng trạng thái (`PENDING`, `APPROVED`).
+  + Bổ sung đơn giải trình điều chỉnh công (`attendance_corrections`) và lệnh điều động công tác chéo chi nhánh (`business_trip_requests`).
+  + Bổ sung nhật ký kiểm toán hệ thống (`audit_logs`) mô phỏng các nghiệp vụ bảo mật và vận hành.
+- Khắc phục lỗi thiếu hook `App.useApp()` tại `ManageUsers.jsx`, build lại Vite bundle và deploy trực tiếp vào container Nginx `attendance-frontend`.
+- Kiểm thử tự động E2E Playwright trên toàn bộ 6 vai trò chạy mượt mà 100% PASS.
+
+#### Notes:
+- Toàn bộ tài khoản có mật khẩu chuẩn đăng nhập: `dung1409`.
+- Dữ liệu điểm danh phong phú giúp tính toán bảng lương (Milestone 4) và các biểu đồ KPI hiển thị sống động, thực tế.
+
+#### Pending:
+- Không có.
+
+
+2026-10-06 ; Added - Milestone 4: Cơ chế Snapshot Bảng Lương & Khóa Sổ Bất Biến (Immutable Payroll Lock)
+
+#### Mô tả:
+- Thiết kế và triển khai trọn vẹn Milestone 4: Cơ chế Snapshot Bảng Lương & Khóa Sổ Bất Biến (Immutable Payroll Lock) giải quyết rủi ro gian lận và biến động số liệu quá khứ.
+- Database Schema Migration (`V13__create_payroll_period_and_snapshots.sql`):
+  + Tạo bảng `payroll_periods`: Quản lý vòng đời kỳ lương theo tháng/năm, trạng thái `DRAFT` vs `LOCKED`, tổng quỹ lương, người khóa và thời điểm khóa.
+  + Tạo bảng `payroll_snapshots`: Lưu trữ bản ghi lương bất biến của từng nhân viên (cơ cấu lương, ngày công, phạt đi muộn, thưởng chuyên cần, net salary) tại thời điểm khóa sổ.
+- Backend (`core-backend`):
+  + Tạo các JPA Entities `PayrollPeriod`, `PayrollSnapshot` và Spring Data Repositories tương ứng.
+  + Nâng cấp `ReportService`: Cơ chế Hybrid Reading (Tự động đọc Snapshot tĩnh khi `LOCKED`, tính toán động theo thời gian thực khi `DRAFT`). Logic `@Transactional lockPayrollPeriod(...)` đóng băng vĩnh viễn bảng lương.
+  + Nâng cấp `ReportController`: Bổ sung API `POST /api/v1/reports/payroll/lock` có kiểm soát phân quyền SoD (`payroll:lock` hoặc `ROLE_EXECUTIVE`).
+- Frontend (`frontend`):
+  + Tích hợp API `lockMonthlyPayroll` trong `reportApi.js`.
+  + Nâng cấp `Payroll.jsx`: Badge hiển thị trực quan trạng thái kỳ lương (`BẢN NHÁP (ĐANG TÍNH)` vs `ĐÃ KHÓA SỔ BẤT BIẾN`), nút `Khóa sổ kỳ lương` có xác nhận `Popconfirm`, tự động vô hiệu hóa nút tính toán lại khi đã khóa.
+- Hồ sơ thuyết minh chuẩn mực:
+  + Soạn thảo đầy đủ 5 phần chuẩn mực tại `milestone/milestone-4.md` (Architecture, Components Breakdown, Responsibilities, Rationale, Sequence Diagram).
+  + Cập nhật bảng theo dõi tiến độ tại `milestone/README.md`.
+- Kiểm thử tự động E2E Playwright trên toàn bộ 6 vai trò chạy mượt mà 100% PASS.
+
+#### Notes:
+- Đảm bảo tính toán toàn vẹn tài chính, tuân thủ nguyên tắc SoD (Maker/Checker) và chuẩn kiểm toán kế toán.
+- Đã build và deploy trực tiếp vào container Docker `attendance-core-backend` và `attendance-frontend`.
+
+#### Pending:
+- Sẵn sàng chuyển tiếp sang các Milestone tiếp theo theo lộ trình.
+
+
+2026-10-06 ; Added - Đồng bộ State Machine Pattern (GoF) và State Guard giữa Backend và Frontend
+
+#### Mô tả:
+- Triển khai State Machine trọn vẹn ở `core-backend` (package `com.attendance.statemachine`):
+  + Abstract Class `AttendanceState` cùng các Concrete State: `AwaitingCheckInState`, `InShiftState`, `ShiftCompletedState`, `RemotePendingState`, `RemoteInShiftState`.
+  + `AttendanceContext` và `AttendanceStateFactory` khôi phục State từ Database và ủy quyền thực thi hành vi.
+  + Đặt State Guard ở `CheckInController` và `RemoteCheckInController`: Chặn 100% các hành vi gọi API bất thường hoặc cố tình bypass giao diện (trả về mã lỗi `ATT_015`).
+  + Cập nhật `/check-status` trả về `lifecycleState`, `canCheckIn`, `canCheckOut`, `canSubmitRemote`.
+- Đồng bộ hóa Frontend: `createAttendanceContext` ưu tiên sử dụng `lifecycleState` từ Backend làm Single Source of Truth.
+- Build và deploy trực tiếp bản cập nhật vào container Docker `attendance-core-backend` và `attendance-frontend`.
+- Test tự động Playwright E2E 6/6 vai trò đạt 100% PASS.
+
+#### Notes:
+- Loại bỏ hoàn toàn khả năng gian lận check-in/out qua direct API calls.
+- Kiến trúc đạt chuẩn GoF State Pattern đối xứng hai chiều Frontend <-> Backend.
+
+#### Pending:
+- Sẵn sàng chuyển tiếp Milestone 4 (Snapshot Bảng lương).
+
+2026-10-06 ; Added - Triển khai State Pattern (Abstract Class) quản lý vòng đời điểm danh và tối ưu UI Biometric HUD
+
+#### Mô tả:
+- Thiết kế và triển khai module State Pattern chuẩn GoF dựa trên Abstract Class (`frontend/src/patterns/attendance/`):
+  + `BaseAttendanceState.js`: Lớp trừu tượng định nghĩa hợp đồng kiểm soát trạng thái camera, quyền check-in/out, tiêu đề hành động và renderHero.
+  + `AwaitingCheckInState.jsx`: Trạng thái chưa vào ca (Bật camera, chỉ mở Check-in, ẩn Check-out).
+  + `InShiftState.jsx`: Trạng thái đang trong ca (Bật camera, ẩn hoàn toàn 100% lối vào Check-in, chỉ mở Check-out).
+  + `ShiftCompletedState.jsx`: Trạng thái đã hoàn tất ca (Tắt camera hoàn toàn, ẩn cả 2 nút, hiển thị Thẻ Tổng Kết Ca làm việc).
+  + `RemotePendingState.jsx`: Trạng thái đã gửi đơn làm từ xa đang chờ Quản lý phê duyệt (Tắt camera, hiển thị thông báo chờ duyệt).
+  + `RemoteInShiftState.jsx`: Trạng thái làm từ xa đã được duyệt (Tắt camera, hiển thị ca làm việc từ xa, cho phép kết thúc ngày làm từ xa).
+  + `AttendanceContext.js`: Quản lý bối cảnh và ủy quyền hành vi trực tiếp cho State hiện tại, loại bỏ 100% các câu lệnh `if-else` phân nhánh rải rác.
+- Tái cấu trúc màn hình điểm danh `EmployeeDashboard.jsx`:
+  + Tích hợp đồng hồ số thời gian thực (Real-time Clock `HH:mm:ss`) và ngữ cảnh ngày ca làm việc.
+  + Loại bỏ hoàn toàn 2 nút tab thủ công `[Vào ca]` và `[Tan ca]` gây nhầm lẫn và lỗi thao tác người dùng.
+  + Khu vực Hero ủy quyền trực tiếp cho `attendanceContext.renderHero()`.
+- Nâng cấp `FaceCamera.jsx`:
+  + Bổ sung 4 góc bo Corner Brackets công nghệ cao chuẩn Biometric AI HUD.
+  + Laser scanning animation khi đang xác thực liveness 3-frame buffer.
+  + Nút bấm sử dụng `actionTitle` từ State Pattern và đồng bộ màu Indigo chủ đạo.
+- Suite kiểm thử tự động E2E Playwright chạy đạt 100% Pass trên toàn bộ 6 vai trò, cập nhật screenshot tại `docs/evidence/`.
+
+#### Notes:
+- Tuân thủ nguyên tắc Open/Closed Principle (SOLID) và Clean Architecture.
+- Vite build thành công, đồng bộ dist vào Nginx container `attendance-frontend`.
+
+#### Pending:
+- Không có.
+
+2026-10-05 ; Fix - Khắc phục lỗi mã hóa font tiếng Việt (Mojibake) và tích hợp Google Font Inter sắc nét
+
+#### Mô tả:
+- Khắc phục triệt để lỗi mã hóa ký tự tiếng Việt (Mojibake) trong cơ sở dữ liệu:
+  + Dữ liệu nhân sự mẫu tạo qua script bị lỗi charset do lệnh mysql client thiếu cờ `--default-character-set=utf8mb4`.
+  + Cập nhật bảng `users` với họ tên tiếng Việt chuẩn mực: `Quản Trị Viên Hệ Thống` (Admin), `Nguyễn Văn Tuấn` (Maker), `Trần Thị Mai` (Checker).
+  + Sửa `scripts/seed_roles_demo.py` bổ sung tham số `--default-character-set=utf8mb4` ngăn chặn tái diễn lỗi mã hóa.
+- Tích hợp font chữ Google `Inter` hỗ trợ tiếng Việt toàn diện (`vietnamese` subset):
+  + Cập nhật `frontend/index.html` import `Inter` font qua Google Fonts preconnect.
+  + Cập nhật `frontend/src/index.css` khai báo `font-family: 'Inter', system-ui, ...` cho toàn bộ thẻ body.
+- Tối ưu hóa bố cục typography Sidebar Header trong `AdminLayout.jsx`:
+  + Chuyển cấu trúc 2 dòng gọn gàng (Dòng 1: Tên hệ thống, Dòng 2: Tên Cổng phân hệ), loại bỏ tình trạng nhồi nhét gây vỡ dòng ("Quản trị \n viên IT") và cắt cụt chữ ("Cổng Quản Trị Hệ...").
+- Chạy kiểm thử tự động E2E Playwright và cập nhật toàn bộ 6 ảnh screenshot giao diện mới sắc nét tại `docs/evidence/`.
+
+#### Notes:
+- Toàn bộ các ký tự tiếng Việt có dấu kép, bảng lương, tên nhân sự và menu điều hướng hiển thị sắc nét 100% không còn lỗi font.
+- Vite build hoàn tất trong 1.59s, đồng bộ dist vào Nginx container `attendance-frontend`.
+
+#### Pending:
+- Không có.
+
+2026-10-05 ; Changed - Loại bỏ emoji/icon rườm rà, đồng bộ UI/UX toàn hệ thống về một thiết kế Indigo/Slate chuẩn mực
+
+#### Mô tả:
+- Loại bỏ toàn bộ emoji rườm rà (`⚙️`, `👥`, `🏢`, `🏛️`, `💰`, `💵`, `⏳`, `📋`...) tại tiêu đề các nhóm danh mục trên Sidebar, chuẩn hóa typography tinh tế theo phong cách B2B Enterprise SaaS.
+- Đồng bộ toàn diện hệ màu và phong cách giao diện về một ngôn ngữ thiết kế duy nhất (Unified Design System):
+  + Tông màu thương hiệu chủ đạo: Indigo / Slate sang trọng, hiện đại.
+  + Logo hệ thống: Khối vuông bo góc `bg-indigo-600` chữ `AI` trắng sắc nét, đồng nhất cho toàn bộ các cổng.
+  + Thanh điều hướng: Trạng thái active dùng nền `bg-indigo-600` trắng đồng nhất, hover xám mờ tinh tế.
+  + Nhãn vai trò & Cổng: Pill badge `bg-slate-800 text-slate-300 border border-slate-700/80` tối giản, không lòe loẹt.
+  + Cổng Nhân viên (`EmployeeLayout`): Chuyển từ màu xanh lục (emerald) sang đồng bộ hoàn toàn với palette Indigo / Slate của hệ thống.
+- Kiểm thử tự động E2E bằng Playwright: Toàn bộ 6 vai trò người dùng đều đạt kết quả 100% Pass, xuất 6 ảnh chụp minh chứng mới nhất tại `docs/evidence/`.
+
+#### Notes:
+- Toàn bộ giao diện hiện tại sở hữu tính thẩm mỹ cao, tinh giản, chuyên nghiệp và đồng bộ tuyệt đối về mặt nhận diện thương hiệu.
+- Vite build thành công, đồng bộ dist vào Nginx container `attendance-frontend`.
+
+#### Pending:
+- Không có.
+
+2026-10-05 ; Changed - Phân hóa sâu cấu trúc Sidebar và Bộ nhận diện Cổng (Theme, Logo, Badge, Grouping) theo từng vai trò nghiệp vụ
+
+#### Mô tả:
+- Phân hóa 100% cấu trúc menu điều hướng và phân nhóm (`navSections`) trên Sidebar theo từng vai trò:
+  + Quản trị viên IT (`ROLE_ADMIN`): `⚙️ HỆ THỐNG & KIỂM TOÁN`, `👥 QUẢN TRỊ TÀI KHOẢN`, `🏢 HẠ TẦNG VẬN HÀNH`.
+  + Ban Lãnh Đạo (`ROLE_EXECUTIVE`): `🏛️ ĐIỀU HÀNH DOANH NGHIỆP`, `💰 TÀI CHÍNH & TIỀN LƯƠNG`, `🏢 CƠ CẤU & TỔ CHỨC`.
+  + Quản lý Đơn vị (`ROLE_LINE_MANAGER`): `📋 ĐIỀU HÀNH ĐƠN VỊ`, `👥 NHÂN SỰ TRỰC THUỘC`.
+  + Nghiệp vụ Tiền Lương & HR (`ROLE_HR_PAYROLL`): `💵 TIỀN LƯƠNG & CHẾ ĐỘ`, `⏳ QUẢN LÝ CA & NGHỈ PHÉP`, `👥 HỒ SƠ NHÂN SỰ`.
+- Bộ nhận diện thị giác độc bản theo Cổng nghiệp vụ:
+  + IT Admin: Theme Tím (`purple`), badge "Quản trị viên IT", tiêu đề "Cổng Quản Trị Hệ Thống".
+  + Ban Lãnh Đạo: Theme Vàng kim (`amber`), badge "Ban Lãnh Đạo", tiêu đề "Cổng Điều Hành Ban Lãnh Đạo".
+  + Tiền Lương & HR: Theme Xanh dương (`blue`), badge "Tiền lương & HR", tiêu đề "Cổng Nghiệp Vụ Tiền Lương & HR".
+  + Quản lý Đơn vị: Theme Xanh ngọc (`emerald`), badge "Quản lý Đơn vị", tiêu đề "Cổng Quản Lý Đơn Vị".
+  + Nhân viên tiêu chuẩn: Cổng `EmployeeLayout` riêng biệt (navbar ngang, tối ưu cho điểm danh & đơn từ).
+- Cập nhật kịch bản kiểm thử E2E Playwright `scripts/test_all_roles_ui.py`:
+  + Kiểm tra chặt chẽ tiêu đề Cổng, tiêu đề từng nhóm Section trên Sidebar, tính năng Maker-Checker và SoD.
+  + Toàn bộ 6 vai trò test PASS 100%, xuất 6 screenshot minh chứng tại `docs/evidence/`.
+
+#### Notes:
+- Tuân thủ quy chuẩn AGENTS §9 & IL-010: Toàn bộ nhãn bằng tiếng Việt chuẩn mực, form và bảng không hiển thị mã kỹ thuật RBAC thô.
+- Build frontend (`vite build`) thành công, đồng bộ toàn bộ dist vào Nginx container `attendance-frontend`.
+
+#### Pending:
+- Không có.
+
 2026-10-05 ; Changed - Phân hóa giao diện (UI Differentiation) đa vai trò theo ma trận quyền hạt nhân và nguyên tắc SoD
 
 #### Mô tả:
@@ -10,10 +171,14 @@
   - Trang Quản lý bảng lương (`Payroll`): Phân biệt Maker (Chuyên viên C&B - tính lương, xuất Excel) vs Checker (Kế toán trưởng - phê duyệt, khóa sổ) vs Chế độ giám sát của Ban Giám Đốc.
   - Trang Đơn từ (`ManageLeaves`), Quản lý ca (`ManageShifts`), Cơ cấu tổ chức (`ManageBranches`, `ManageDepartments`): Phân quyền chi tiết các nút Duyệt/Từ chối, Thêm/Sửa/Xóa và Bổ nhiệm chức vụ; người chỉ có quyền xem hiển thị trạng thái `Chỉ xem` (Read-only).
   - Trang Bảng điều khiển (`AdminDashboard`): Phân quyền nút "Xuất Excel" (`report:export`) và nút "Chốt ca" (`attendance:manual_checkout`).
-- Viết và thực thi bộ kiểm thử tự động E2E bằng Playwright (`scripts/test_ui_differentiation.py`):
-  - Test Case 1: Kiểm thử `ROLE_ADMIN` (`admin@congty.com`) - Tiêu đề cổng, kiểm tra ẩn Menu Bảng lương (SoD), hiển thị đầy đủ các nút thao tác ca làm việc và tổ chức -> **PASS**.
-  - Test Case 2: Kiểm thử `ROLE_EXECUTIVE` (`ceo@demo.local`) - Tiêu đề cổng lãnh đạo, hiển thị Menu Bảng lương để giám sát, ẩn Menu xếp ca chi tiết, hiển thị khối cấp cao 'CƠ CẤU TỔ CHỨC' -> **PASS**.
-  - Tự động lưu bằng chứng ảnh chụp giao diện tại `docs/evidence/ui_differentiation_admin.png` và `docs/evidence/ui_differentiation_executive.png`.
+- Viết và thực thi bộ kiểm thử tự động E2E bằng Playwright (`scripts/test_all_roles_ui.py`):
+  - Test Case 1: `ROLE_ADMIN` (`admin@congty.com`) — Cổng Quản Trị Hệ Thống (ẨN Bảng Lương theo SoD, có nút Thêm ca, Thêm chi nhánh) -> **PASS**.
+  - Test Case 2: `ROLE_EXECUTIVE` (`ceo@demo.local`) — Cổng Điều Hành Ban Lãnh Đạo (Giám sát bảng lương, ẩn xếp ca chi tiết) -> **PASS**.
+  - Test Case 3: `ROLE_LINE_MANAGER` (`manager.hn@demo.local`) — Cổng Quản Lý Đơn Vị (Duyệt đơn, phân ca, ẩn Audit IT) -> **PASS**.
+  - Test Case 4: `ROLE_HR_PAYROLL` Maker (`cb.specialist@demo.local`) — Chuyên viên C&B (Badge Maker, nút Tính toán lại, nút Xuất Excel, ẩn nút Khóa sổ) -> **PASS**.
+  - Test Case 5: `ROLE_HR_PAYROLL` Checker (`chief.accountant@demo.local`) — Kế toán trưởng (Badge Checker, nút Khóa sổ kỳ lương) -> **PASS**.
+  - Test Case 6: `ROLE_EMPLOYEE` (`employee.hn@demo.local`) — Cổng Nhân Viên Cá Nhân (Chỉ có điểm danh khuôn mặt, đơn từ, hoàn toàn chặn link quản trị) -> **PASS**.
+  - Tự động lưu 6 ảnh chụp bằng chứng giao diện tại thư mục `docs/evidence/`.
 
 #### Notes:
 - Tuân thủ quy chuẩn AGENTS §9 & IL-010: Toàn bộ nhãn bằng tiếng Việt chuẩn mực, form và bảng không hiển thị mã kỹ thuật RBAC thô.

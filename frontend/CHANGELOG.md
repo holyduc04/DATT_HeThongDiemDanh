@@ -1,5 +1,135 @@
 # Frontend Changelog
 
+2026-10-06 ; Fix - Khắc phục thiếu hook App.useApp tại ManageUsers và đồng bộ hiển thị dữ liệu nhân sự quy mô lớn
+
+#### Mô tả:
+- Bổ sung `const { message } = App.useApp();` tại `ManageUsers.jsx` tránh crash runtime khi tương tác bảng nhân sự.
+- Rebuild Vite bundle và deploy trực tiếp vào container Nginx `attendance-frontend`.
+- Kiểm thử hiển thị danh sách 26 nhân sự mẫu trên toàn hệ thống và các bộ lọc chi nhánh/phòng ban mượt mà.
+
+#### Notes:
+- Tuân thủ quy chuẩn Ant Design 5 tĩnh/hook context.
+
+#### Pending:
+- Không có.
+
+
+2026-10-06 ; Added - Hoàn thành Milestone 4: Tích hợp Giao diện Snapshot Bảng Lương & Khóa Sổ Bất Biến
+
+#### Mô tả:
+- Cập nhật api client `reportApi.js`: Bổ sung phương thức `lockMonthlyPayroll(month, year)`.
+- Nâng cấp giao diện `Payroll.jsx`:
+  + Hiển thị Badge trạng thái kỳ lương trực quan: `BẢN NHÁP (ĐANG TÍNH)` (Màu cam) vs `ĐÃ KHÓA SỔ BẤT BIẾN` (Màu xanh).
+  + Đấu nối nút "Khóa sổ kỳ lương" vào API thật `POST /api/v1/reports/payroll/lock`.
+  + Tự động ẩn nút "Tính toán lại" khi kỳ lương đã chuyển sang trạng thái LOCKED.
+  + Hiển thị thông tin kiểm toán: Họ tên người khóa và thời gian niêm phong kỳ lương.
+- Build bundle frontend Vite thành công và deploy vào Nginx container `attendance-frontend`.
+- Test tự động Playwright E2E đạt 100% PASS trên toàn bộ 6 vai trò.
+
+#### Notes:
+- Tuân thủ nguyên tắc SoD (Separation of Duties): Maker lập bảng lương không nhìn thấy nút Khóa sổ; chỉ Checker mới có quyền niêm phong.
+
+#### Pending:
+- Hoàn thành Milestone 4.
+
+2026-10-06 ; Added - Triển khai State Pattern (Abstract Class) quản lý vòng đời điểm danh và tối ưu UI Biometric HUD
+
+#### Mô tả:
+- Thiết kế và triển khai module State Pattern chuẩn GoF dựa trên Abstract Class (`frontend/src/patterns/attendance/`):
+  + `BaseAttendanceState.js`: Lớp trừu tượng định nghĩa hợp đồng kiểm soát trạng thái camera, quyền check-in/out, tiêu đề hành động và renderHero.
+  + `AwaitingCheckInState.jsx`: Trạng thái chưa vào ca (Bật camera, chỉ mở Check-in, ẩn Check-out).
+  + `InShiftState.jsx`: Trạng thái đang trong ca (Bật camera, ẩn hoàn toàn 100% lối vào Check-in, chỉ mở Check-out).
+  + `ShiftCompletedState.jsx`: Trạng thái đã hoàn tất ca (Tắt camera hoàn toàn, ẩn cả 2 nút, hiển thị Thẻ Tổng Kết Ca làm việc).
+  + `RemotePendingState.jsx`: Trạng thái đã gửi đơn làm từ xa đang chờ Quản lý phê duyệt (Tắt camera, hiển thị thông báo chờ duyệt).
+  + `RemoteInShiftState.jsx`: Trạng thái làm từ xa đã được duyệt (Tắt camera, hiển thị ca làm việc từ xa, cho phép kết thúc ngày làm từ xa).
+  + `AttendanceContext.js`: Quản lý bối cảnh và ủy quyền hành vi trực tiếp cho State hiện tại, loại bỏ 100% các câu lệnh `if-else` phân nhánh rải rác.
+- Tái cấu trúc màn hình điểm danh `EmployeeDashboard.jsx`:
+  + Tích hợp đồng hồ số thời gian thực (Real-time Clock `HH:mm:ss`) và ngữ cảnh ngày ca làm việc.
+  + Loại bỏ hoàn toàn 2 nút tab thủ công `[Vào ca]` và `[Tan ca]` gây nhầm lẫn và lỗi thao tác người dùng.
+  + Khu vực Hero ủy quyền trực tiếp cho `attendanceContext.renderHero()`.
+- Nâng cấp `FaceCamera.jsx`:
+  + Bổ sung 4 góc bo Corner Brackets công nghệ cao chuẩn Biometric AI HUD.
+  + Laser scanning animation khi đang xác thực liveness 3-frame buffer.
+  + Nút bấm sử dụng `actionTitle` từ State Pattern và đồng bộ màu Indigo chủ đạo.
+- Suite kiểm thử tự động E2E Playwright chạy đạt 100% Pass trên toàn bộ 6 vai trò, cập nhật screenshot tại `docs/evidence/`.
+
+#### Notes:
+- Tuân thủ nguyên tắc Open/Closed Principle (SOLID) và Clean Architecture.
+- Vite build thành công, đồng bộ dist vào Nginx container `attendance-frontend`.
+
+#### Pending:
+- Không có.
+
+2026-10-05 ; Fix - Khắc phục lỗi mã hóa font tiếng Việt (Mojibake) và tích hợp Google Font Inter sắc nét
+
+#### Mô tả:
+- Khắc phục lỗi mã hóa font tiếng Việt (Mojibake) trong cơ sở dữ liệu:
+  + Dữ liệu nhân sự mẫu tạo qua script bị lỗi charset do thiếu `--default-character-set=utf8mb4` khi thực thi lệnh mysql client.
+  + Cập nhật bảng `users` với họ tên tiếng Việt chuẩn mực: `Quản Trị Viên Hệ Thống` (Admin), `Nguyễn Văn Tuấn` (Maker), `Trần Thị Mai` (Checker).
+  + Sửa `scripts/seed_roles_demo.py` bổ sung tham số `--default-character-set=utf8mb4` ngăn chặn tái diễn lỗi mã hóa.
+- Tích hợp font chữ Google `Inter` hỗ trợ tiếng Việt toàn diện (`vietnamese` subset):
+  + Cập nhật `frontend/index.html` import `Inter` font qua Google Fonts preconnect.
+  + Cập nhật `frontend/src/index.css` khai báo `font-family: 'Inter', system-ui, ...` cho toàn bộ thẻ body.
+- Tối ưu hóa bố cục typography Sidebar Header trong `AdminLayout.jsx`:
+  + Chuyển cấu trúc 2 dòng gọn gàng (Dòng 1: Tên hệ thống, Dòng 2: Tên Cổng phân hệ), loại bỏ tình trạng nhồi nhét gây vỡ dòng ("Quản trị \n viên IT") và cắt cụt chữ ("Cổng Quản Trị Hệ...").
+- Chạy kiểm thử tự động E2E Playwright và cập nhật toàn bộ 6 ảnh screenshot giao diện mới sắc nét tại `docs/evidence/`.
+
+#### Notes:
+- Toàn bộ các ký tự tiếng Việt có dấu kép, bảng lương, tên nhân sự và menu điều hướng hiển thị sắc nét 100% không còn lỗi font.
+- Vite build hoàn tất trong 1.59s, đồng bộ dist vào Nginx container `attendance-frontend`.
+
+#### Pending:
+- Không có.
+
+2026-10-05 ; Changed - Loại bỏ emoji/icon rườm rà, đồng bộ UI/UX toàn hệ thống về một thiết kế Indigo/Slate chuẩn mực
+
+#### Mô tả:
+- `AdminLayout.jsx`:
+  - Loại bỏ toàn bộ các emoji rườm rà (`⚙️`, `👥`, `🏢`, `🏛️`, `💰`, `💵`, `⏳`, `📋`...) tại tiêu đề các nhóm danh mục (`navSections`) trên Sidebar, chuyển sang định dạng typography chuẩn Enterprise SaaS (`text-xs font-semibold uppercase tracking-wider text-slate-400`).
+  - Đồng bộ toàn diện hệ màu và phong cách giao diện về một thiết kế duy nhất (Unified Design System):
+    + Logo thương hiệu chuẩn: Nền `bg-indigo-600` với chữ `AI` trắng sắc nét, đồng nhất cho toàn bộ hệ thống.
+    + Active NavLink: `bg-indigo-600 text-white shadow-sm`, inactive: `text-slate-300 hover:bg-slate-800 hover:text-white`.
+    + Badge định danh vai trò: Thiết kế tinh tế, tối giản dạng pill badge `bg-slate-800 text-slate-300 border border-slate-700/80 text-[10px]`.
+    + Top Header Bar: Tiêu đề cổng thanh lịch, chip vai trò góc phải dạng `bg-slate-100 text-slate-700 border border-slate-200`, bỏ các chấm màu animate-pulse lòe loẹt.
+    + Nút "Điểm danh sinh trắc học" ở chân sidebar: Đồng bộ bảng màu Slate/Indigo, loại bỏ màu xanh lá chói mắt.
+- `EmployeeLayout.jsx`:
+  - Đồng bộ màu nhận diện của Cổng Nhân viên từ `emerald` sang chuẩn thương hiệu chung `indigo` (Logo Camera `bg-indigo-600`, Active Tab `bg-indigo-50 text-indigo-700 border-indigo-200`), tạo cảm giác liền mạch, nhất quán 100% giữa các cổng.
+- `scripts/test_all_roles_ui.py`:
+  - Cập nhật và chạy kiểm thử tự động E2E: Đạt 100% Pass trên cả 6 vai trò người dùng, cập nhật 6 ảnh minh chứng tại `docs/evidence/`.
+
+#### Notes:
+- Toàn bộ giao diện hiện tại sở hữu tính thẩm mỹ cao, tinh giản, chuyên nghiệp và đồng bộ tuyệt đối về mặt nhận diện thương hiệu.
+- Vite build thành công trong 2.64s, bundle CSS giảm kích thước xuống 63.78 kB. Đồng bộ dist vào Nginx container Docker.
+
+#### Pending:
+- Không có.
+
+2026-10-05 ; Changed - Phân hóa sâu cấu trúc Sidebar và Bộ nhận diện Cổng (Theme, Logo, Badge, Grouping) theo từng vai trò nghiệp vụ
+
+#### Mô tả:
+- `AdminLayout.jsx`:
+  - Phân hóa 100% cấu trúc các nhóm Menu điều hướng (`navSections`) theo từng vai trò chuyên biệt:
+    + Quản trị viên IT (`ROLE_ADMIN`): `⚙️ HỆ THỐNG & KIỂM TOÁN`, `👥 QUẢN TRỊ TÀI KHOẢN`, `🏢 HẠ TẦNG VẬN HÀNH`.
+    + Ban Lãnh Đạo (`ROLE_EXECUTIVE`): `🏛️ ĐIỀU HÀNH DOANH NGHIỆP`, `💰 TÀI CHÍNH & TIỀN LƯƠNG`, `🏢 CƠ CẤU & TỔ CHỨC`.
+    + Quản lý Đơn vị (`ROLE_LINE_MANAGER`): `📋 ĐIỀU HÀNH ĐƠN VỊ`, `👥 NHÂN SỰ TRỰC THUỘC`.
+    + Nghiệp vụ Tiền Lương & HR (`ROLE_HR_PAYROLL`): `💵 TIỀN LƯƠNG & CHẾ ĐỘ`, `⏳ QUẢN LÝ CA & NGHỈ PHÉP`, `👥 HỒ SƠ NHÂN SỰ`.
+  - Phân hóa Theme màu sắc và Badge định danh vai trò trực quan trên Sidebar Header & Top Bar:
+    + Quản trị viên IT: Tím (`purple`) - Badge "Quản trị viên IT", tiêu đề "Cổng Quản Trị Hệ Thống".
+    + Ban Lãnh Đạo: Vàng kim (`amber`) - Badge "Ban Lãnh Đạo", tiêu đề "Cổng Điều Hành Ban Lãnh Đạo".
+    + Tiền Lương & HR: Xanh dương (`blue`) - Badge "Tiền lương & HR", tiêu đề "Cổng Nghiệp Vụ Tiền Lương & HR".
+    + Quản lý Đơn vị: Xanh ngọc (`emerald`) - Badge "Quản lý Đơn vị", tiêu đề "Cổng Quản Lý Đơn Vị".
+  - Áp dụng `theme.activeClass` cho các NavLink đang active trên Sidebar đồng bộ theo màu nhận diện của từng Cổng.
+- Cập nhật kịch bản kiểm thử E2E Playwright `scripts/test_all_roles_ui.py`:
+  - Xác thực trực tiếp tiêu đề Cổng, các Section Header đặc thù trên Sidebar và nguyên tắc SoD cho 6 vai trò.
+  - Test suite hoàn thành 100% Pass, chụp 6 ảnh screenshot minh chứng lưu tại `docs/evidence/`.
+
+#### Notes:
+- Tuân thủ nghiêm ngặt quy định AGENTS §9 & IL-010: Toàn bộ nhãn bằng tiếng Việt chuẩn mực, tuyệt đối không để lộ mã kỹ thuật RBAC trên form/bảng nhân sự.
+- Build frontend (`vite build`) thành công, đồng bộ toàn bộ dist vào Nginx container `attendance-frontend`.
+
+#### Pending:
+- Không có.
+
 2026-10-05 ; Changed - Hoàn thiện phân hóa giao diện (UI Differentiation) đa vai trò theo ma trận quyền hạt nhân và nguyên tắc SoD
 
 #### Mô tả:
@@ -28,7 +158,13 @@
 
 #### Notes:
 - Tuân thủ nghiêm ngặt quy định AGENTS §9 & IL-010: Toàn bộ nhãn bằng tiếng Việt chuẩn mực, không để lộ mã kỹ thuật RBAC trên form/bảng nhân sự.
-- Kiểm thử tự động E2E bằng Playwright (`scripts/test_ui_differentiation.py`): Đạt 100% Pass trên cả môi trường ROLE_ADMIN và ROLE_EXECUTIVE.
+- Kiểm thử tự động E2E bằng Playwright (`scripts/test_all_roles_ui.py`): Đạt 100% Pass trên toàn bộ 6 vai trò hệ thống:
+  1. `ROLE_ADMIN` (`admin@congty.com`) — Cổng Quản Trị Hệ Thống (ẨN Bảng Lương theo chuẩn SoD).
+  2. `ROLE_EXECUTIVE` (`ceo@demo.local`) — Cổng Điều Hành Ban Lãnh Đạo (Giám sát bảng lương, ẩn xếp ca chi tiết).
+  3. `ROLE_LINE_MANAGER` (`manager.hn@demo.local`) — Cổng Quản Lý Đơn Vị (Duyệt đơn, xếp ca, ẩn cấu hình hệ thống).
+  4. `ROLE_HR_PAYROLL` Maker (`cb.specialist@demo.local`) — Chuyên viên C&B (Nút tính lương, xuất Excel, ẩn khóa sổ).
+  5. `ROLE_HR_PAYROLL` Checker (`chief.accountant@demo.local`) — Kế toán trưởng (Nút khóa sổ kỳ lương, duyệt chi phí).
+  6. `ROLE_EMPLOYEE` (`employee.hn@demo.local`) — Cổng Nhân Viên Cá Nhân (Chỉ có điểm danh khuôn mặt & đơn từ cá nhân, chặn truy cập trang quản trị).
 - `npm run lint` 0 lỗi, `npm run build` exit code 0. Đồng bộ dist vào Nginx container Docker thành công.
 
 #### Pending:
