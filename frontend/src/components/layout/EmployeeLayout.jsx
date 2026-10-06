@@ -20,7 +20,7 @@ export const EmployeeLayout = () => {
       <header className="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-emerald-600 flex items-center justify-center font-bold text-white shadow-md shadow-emerald-500/30">
+            <div className="w-9 h-9 rounded-lg bg-indigo-600 flex items-center justify-center font-bold text-white shadow-md shadow-indigo-500/20">
               <Camera size={20} />
             </div>
             <div>
@@ -38,7 +38,7 @@ export const EmployeeLayout = () => {
               className={({ isActive }) =>
                 `flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition ${
                   isActive
-                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                    ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
                     : 'text-slate-600 hover:bg-slate-100'
                 }`
               }
@@ -52,7 +52,7 @@ export const EmployeeLayout = () => {
               className={({ isActive }) =>
                 `flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition ${
                   isActive
-                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                    ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
                     : 'text-slate-600 hover:bg-slate-100'
                 }`
               }
@@ -61,13 +61,13 @@ export const EmployeeLayout = () => {
               <span>Đơn từ</span>
             </NavLink>
 
-            {['ROLE_ADMIN', 'ROLE_EXECUTIVE', 'ROLE_MANAGER'].includes(role) && (
+            {['ROLE_ADMIN', 'ROLE_EXECUTIVE', 'ROLE_MANAGER', 'ROLE_LINE_MANAGER', 'ROLE_HR_PAYROLL'].includes(role) && (
               <NavLink
                 to="/admin/dashboard"
                 className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-indigo-600 hover:bg-indigo-50 transition border border-indigo-200"
               >
                 <Shield size={16} />
-                <span>Trang Quản trị</span>
+                <span>Trang Nghiệp vụ / Quản trị</span>
               </NavLink>
             )}
           </nav>

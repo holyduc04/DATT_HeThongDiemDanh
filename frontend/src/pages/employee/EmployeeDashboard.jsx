@@ -3,6 +3,7 @@ import { useAuth } from '../../context/AuthContext';
 import { attendanceApi } from '../../api/attendanceApi';
 import { reportApi } from '../../api/reportApi';
 import { FaceCamera } from '../../components/camera/FaceCamera';
+import { createAttendanceContext } from '../../patterns/attendance';
 import {
   Clock,
   CalendarCheck,
@@ -12,6 +13,7 @@ import {
   CheckCircle,
   AlertCircle,
   Laptop,
+  Calendar,
 } from 'lucide-react';
 import { Modal, Form, Input, App } from 'antd';
 import { getAttendanceStatusLabel } from '../../utils/displayLabels';
@@ -24,7 +26,15 @@ export const EmployeeDashboard = () => {
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [cameraMode, setCameraMode] = useState('check-in'); // 'check-in' | 'check-out'
+  const [attendanceContext, setAttendanceContext] = useState(null);
+  const [, setTick] = useState(0);
+
+  // Đồng hồ số thời gian thực (Real-time Clock)
+  const [currentTime, setCurrentTime] = useState(new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setCurrentTime(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   // State Modal Remote Check-in
   const [remoteModalOpen, setRemoteModalOpen] = useState(false);
@@ -44,12 +54,11 @@ export const EmployeeDashboard = () => {
       setStats(statsRes);
       setHistory(histRes || []);
 
-      // Tự động gợi ý mode check-in hay check-out
-      if (statusRes?.checkedIn && !statusRes?.checkedOut) {
-        setCameraMode('check-out');
-      } else {
-        setCameraMode('check-in');
-      }
+      // Khởi tạo State Pattern context điều phối hành vi tự động (Không dùng if-else)
+      const context = createAttendanceContext(statusRes, () => {
+        setTick((prev) => prev + 1);
+      });
+      setAttendanceContext(context);
     } catch {
       setLoadError('Không thể tải dữ liệu chấm công. Vui lòng kiểm tra kết nối và thử lại.');
     } finally {
@@ -84,11 +93,13 @@ export const EmployeeDashboard = () => {
     return <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-700">{getAttendanceStatusLabel(status)}</span>;
   };
 
+  const stateBadge = attendanceContext ? attendanceContext.getBadgeInfo() : null;
+
   return (
     <div className="space-y-6 pb-12">
-      {/* Welcome Banner */}
-      <div className="bg-gradient-to-r from-slate-900 to-indigo-950 rounded-2xl p-6 text-white shadow-lg relative overflow-hidden">
-        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      {/* Real-time Clock & Live Shift Context Banner */}
+      <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-indigo-950 rounded-2xl p-6 text-white shadow-lg relative overflow-hidden">
+        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div>
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-indigo-300 mb-1">
               <Sparkles size={14} /> Chào ngày mới,
@@ -96,19 +107,41 @@ export const EmployeeDashboard = () => {
             <h2 className="text-xl sm:text-2xl font-extrabold text-white">
               {user?.fullName || 'Nhân viên'}
             </h2>
-            <div className="mt-1 text-xs text-slate-300 flex items-center gap-3">
+            <div className="mt-1.5 text-xs text-slate-300 flex flex-wrap items-center gap-x-4 gap-y-1">
               <span>Phòng ban: <strong className="text-white">{statusData?.department || 'Chung'}</strong></span>
+              <span>•</span>
+              <span className="flex items-center gap-1.5">
+                <Calendar size={13} className="text-indigo-400" />
+                <span>{currentTime.toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' })}</span>
+              </span>
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-2">
-            <button
-              onClick={() => setRemoteModalOpen(true)}
-              className="inline-flex items-center gap-2 px-3.5 py-2 bg-indigo-600/60 hover:bg-indigo-600 text-white rounded-xl text-xs font-semibold border border-indigo-400/30 transition shadow-sm"
-            >
-              <Laptop size={15} />
-              <span>Chấm công từ xa</span>
-            </button>
+          {/* Real-time Clock & Status Badge */}
+          <div className="flex flex-col sm:flex-row sm:items-center gap-4 border-t md:border-t-0 md:border-l border-slate-700/80 pt-4 md:pt-0 md:pl-6">
+            <div className="text-left md:text-right">
+              <div className="text-2xl sm:text-3xl font-mono font-bold tracking-wider text-white">
+                {currentTime.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+              </div>
+              <div className="mt-1">
+                {stateBadge && (
+                  <span className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${stateBadge.colorClass}`}>
+                    {stateBadge.label}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Nút Chấm công từ xa - Chỉ hiển thị khi State cho phép */}
+            {attendanceContext?.canSubmitRemote() && (
+              <button
+                onClick={() => setRemoteModalOpen(true)}
+                className="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-sm transition"
+              >
+                <Laptop size={15} />
+                <span>Chấm công từ xa</span>
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -169,39 +202,22 @@ export const EmployeeDashboard = () => {
         </div>
       </div>
 
-      {/* Camera Attendance Section */}
+      {/* Attendance Hero Section & Today Details (Điều phối bởi State Pattern) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Camera Column */}
+        {/* Cột Trọng Tâm Hero - Ủy quyền trực tiếp cho State Pattern (Không if-else) */}
         <div className="lg:col-span-7 space-y-4">
-          {/* Mode Selector Tabs */}
-          <div className="flex bg-slate-200/80 p-1 rounded-xl" role="tablist" aria-label="Chọn chế độ chấm công">
-            <button
-              onClick={() => setCameraMode('check-in')}
-              role="tab"
-              aria-selected={cameraMode === 'check-in'}
-              className={`flex-1 py-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 ${
-                cameraMode === 'check-in'
-                  ? 'bg-white text-emerald-700 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <span>Vào ca (Check-in)</span>
-            </button>
-            <button
-              onClick={() => setCameraMode('check-out')}
-              role="tab"
-              aria-selected={cameraMode === 'check-out'}
-              className={`flex-1 py-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 ${
-                cameraMode === 'check-out'
-                  ? 'bg-white text-indigo-700 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <span>Tan ca (Check-out)</span>
-            </button>
-          </div>
-
-          <FaceCamera mode={cameraMode} onSuccess={loadData} />
+          {attendanceContext ? (
+            attendanceContext.renderHero({
+              FaceCameraComponent: FaceCamera,
+              onSuccess: loadData,
+              onRefresh: loadData,
+              onRemoteClick: () => setRemoteModalOpen(true),
+            })
+          ) : (
+            <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-slate-400">
+              Đang khởi tạo trạng thái điểm danh...
+            </div>
+          )}
         </div>
 
         {/* Today Status Column */}

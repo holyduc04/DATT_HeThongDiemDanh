@@ -57,6 +57,7 @@ public enum ErrorCode {
     ATTENDANCE_ALREADY_CHECKED_OUT("ATT_012", "Bạn đã hoàn tất check-out hôm nay rồi.", HttpStatus.BAD_REQUEST),
     OUTSIDE_SHIFT_TIME("ATT_013", "Ngoài khung giờ làm việc cho phép của ca.", HttpStatus.BAD_REQUEST),
     ATT_RECORD_NOT_FOUND("ATT_014", "Không tìm thấy bản ghi điểm danh.", HttpStatus.NOT_FOUND),
+    INVALID_ATTENDANCE_STATE("ATT_015", "Trạng thái điểm danh không hợp lệ cho thao tác này.", HttpStatus.BAD_REQUEST),
 
     // ==========================================
     // 4. CA LÀM VIỆC & LỊCH TRÌNH (SHIFT_xxx)

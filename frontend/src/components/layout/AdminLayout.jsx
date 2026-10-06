@@ -78,65 +78,176 @@ export const AdminLayout = () => {
     logout,
   } = useAuth();
 
-  const getPortalRoleTitle = () => {
-    if (isExecutive) return 'Cổng Điều Hành Ban Lãnh Đạo';
-    if (isPayrollOfficer) return 'Cổng Nghiệp Vụ Tiền Lương & HR';
-    if (isLineManager) return 'Cổng Quản Lý Đơn Vị';
-    if (isAdmin) return 'Cổng Quản Trị Hệ Thống';
-    return 'Cổng Quản Trị Trung Tâm';
+  const getRoleInfo = () => {
+    if (isAdmin) {
+      return {
+        portalTitle: 'Cổng Quản Trị Hệ Thống',
+        badgeText: 'Quản trị viên IT',
+      };
+    }
+    if (isExecutive) {
+      return {
+        portalTitle: 'Cổng Điều Hành Ban Lãnh Đạo',
+        badgeText: 'Ban Lãnh Đạo',
+      };
+    }
+    if (isPayrollOfficer) {
+      return {
+        portalTitle: 'Cổng Nghiệp Vụ Tiền Lương & HR',
+        badgeText: 'Tiền lương & HR',
+      };
+    }
+    if (isLineManager) {
+      return {
+        portalTitle: 'Cổng Quản Lý Đơn Vị',
+        badgeText: 'Quản lý Đơn vị',
+      };
+    }
+    return {
+      portalTitle: 'Cổng Quản Trị Trung Tâm',
+      badgeText: 'Quản trị viên',
+    };
   };
 
-  const canViewSchedules =
-    !isExecutive &&
-    (hasAnyPermission(['schedule:read', 'schedule:assign']) ||
-      hasAnyRole(['ROLE_ADMIN', 'ROLE_MANAGER', 'ROLE_LINE_MANAGER', 'ROLE_HR_PAYROLL']));
-  const canViewLeaves =
-    hasAnyPermission(['leave:approve', 'leave:read_all', 'correction:approve']) ||
-    hasAnyRole(['ROLE_ADMIN', 'ROLE_EXECUTIVE', 'ROLE_MANAGER', 'ROLE_LINE_MANAGER', 'ROLE_HR_PAYROLL']);
-  const canViewPayroll =
-    hasAnyPermission(['payroll:read_all', 'payroll:calculate', 'payroll:approve', 'payroll:lock', 'payroll:export']) ||
-    isExecutive ||
-    isPayrollOfficer;
-  const canViewAuditLogs = hasPermission('audit:read') || isAdmin;
-  const canViewUsers =
-    hasPermission('user:read') ||
-    hasAnyRole(['ROLE_ADMIN', 'ROLE_EXECUTIVE', 'ROLE_MANAGER', 'ROLE_LINE_MANAGER', 'ROLE_HR_PAYROLL']);
-  const canAddUser = hasPermission('user:create') || isAdmin || isPayrollOfficer;
-  const canViewMetadata = hasAnyPermission(['system:config', 'role:manage']) || isAdmin;
-  const canViewBranches = hasAnyPermission(['org:read', 'org:write']) || isAdmin || isExecutive;
-  const canViewDepartments = hasAnyPermission(['org:read', 'org:write']) || isAdmin || isExecutive || isLineManager;
-  const canViewShifts = hasAnyPermission(['shift:read', 'shift:write']) || isAdmin || isPayrollOfficer;
+  const roleInfo = getRoleInfo();
 
-  const navSections = [
-    {
-      title: 'VẬN HÀNH & GIÁM SÁT',
-      items: [
-        { to: '/admin/dashboard', icon: LayoutDashboard, label: 'Tổng quan hệ thống' },
-        ...(canViewSchedules ? [{ to: '/admin/schedules', icon: Calendar, label: 'Phân công ca làm việc' }] : []),
-        ...(canViewLeaves ? [{ to: '/admin/leaves', icon: FileCheck, label: 'Phê duyệt đơn từ' }] : []),
-        ...(canViewPayroll ? [{ to: '/admin/payroll', icon: BadgeDollarSign, label: 'Quản lý bảng lương' }] : []),
-        ...(canViewAuditLogs ? [{ to: '/admin/audit-logs', icon: ShieldAlert, label: 'Nhật ký kiểm toán' }] : []),
-      ],
-    },
-    {
-      title: 'QUẢN LÝ NHÂN SỰ',
-      items: [
-        ...(canViewUsers ? [{ to: '/admin/users', icon: Users, label: 'Hồ sơ nhân sự' }] : []),
-        ...(canAddUser ? [{ to: '/admin/users/add', icon: UserPlus, label: 'Tiếp nhận nhân sự' }] : []),
-      ],
-    },
-    {
-      title: isExecutive ? '🏢 CƠ CẤU TỔ CHỨC' : '📁 DANH MỤC QUẢN TRỊ',
-      items: [
-        ...(canViewMetadata
-          ? [{ to: '/admin/metadata', icon: Sliders, label: 'Tham số & Metadata hệ thống', highlight: true }]
-          : []),
-        ...(canViewBranches ? [{ to: '/admin/branches', icon: Building2, label: 'Chi nhánh & Geofence' }] : []),
-        ...(canViewDepartments ? [{ to: '/admin/departments', icon: Network, label: 'Cơ cấu phòng ban' }] : []),
-        ...(canViewShifts ? [{ to: '/admin/shifts', icon: Clock, label: 'Danh mục ca làm việc' }] : []),
-      ],
-    },
-  ].filter((sec) => sec.items.length > 0);
+  // Xây dựng danh mục phân nhóm Sidebar chuẩn mực, không dùng icon/emoji rườm rà
+  const getNavSections = () => {
+    if (isAdmin) {
+      return [
+        {
+          title: 'HỆ THỐNG & KIỂM TOÁN',
+          items: [
+            { to: '/admin/dashboard', icon: LayoutDashboard, label: 'Tổng quan hệ thống' },
+            { to: '/admin/audit-logs', icon: ShieldAlert, label: 'Nhật ký kiểm toán' },
+            { to: '/admin/metadata', icon: Sliders, label: 'Tham số & Metadata hệ thống', highlight: true },
+          ],
+        },
+        {
+          title: 'QUẢN TRỊ TÀI KHOẢN',
+          items: [
+            { to: '/admin/users', icon: Users, label: 'Hồ sơ nhân sự' },
+            { to: '/admin/users/add', icon: UserPlus, label: 'Tiếp nhận nhân sự' },
+          ],
+        },
+        {
+          title: 'HẠ TẦNG VẬN HÀNH',
+          items: [
+            { to: '/admin/branches', icon: Building2, label: 'Chi nhánh & Geofence' },
+            { to: '/admin/departments', icon: Network, label: 'Cơ cấu phòng ban' },
+            { to: '/admin/shifts', icon: Clock, label: 'Danh mục ca làm việc' },
+            { to: '/admin/schedules', icon: Calendar, label: 'Phân công ca làm việc' },
+          ],
+        },
+      ];
+    }
+
+    if (isExecutive) {
+      return [
+        {
+          title: 'ĐIỀU HÀNH DOANH NGHIỆP',
+          items: [
+            { to: '/admin/dashboard', icon: LayoutDashboard, label: 'Tổng quan hệ thống' },
+            { to: '/admin/leaves', icon: FileCheck, label: 'Phê duyệt đơn từ' },
+          ],
+        },
+        {
+          title: 'TÀI CHÍNH & TIỀN LƯƠNG',
+          items: [
+            { to: '/admin/payroll', icon: BadgeDollarSign, label: 'Quản lý bảng lương' },
+          ],
+        },
+        {
+          title: 'CƠ CẤU & TỔ CHỨC',
+          items: [
+            { to: '/admin/users', icon: Users, label: 'Hồ sơ nhân sự' },
+            { to: '/admin/branches', icon: Building2, label: 'Chi nhánh & Geofence' },
+            { to: '/admin/departments', icon: Network, label: 'Cơ cấu phòng ban' },
+            { to: '/admin/audit-logs', icon: ShieldAlert, label: 'Nhật ký kiểm toán' },
+          ],
+        },
+      ];
+    }
+
+    if (isPayrollOfficer) {
+      return [
+        {
+          title: 'TIỀN LƯƠNG & CHẾ ĐỘ',
+          items: [
+            { to: '/admin/payroll', icon: BadgeDollarSign, label: 'Quản lý bảng lương' },
+            { to: '/admin/dashboard', icon: LayoutDashboard, label: 'Tổng quan hệ thống' },
+          ],
+        },
+        {
+          title: 'QUẢN LÝ CA & NGHỈ PHÉP',
+          items: [
+            { to: '/admin/leaves', icon: FileCheck, label: 'Phê duyệt đơn từ' },
+            { to: '/admin/schedules', icon: Calendar, label: 'Phân công ca làm việc' },
+            { to: '/admin/shifts', icon: Clock, label: 'Danh mục ca làm việc' },
+          ],
+        },
+        {
+          title: 'HỒ SƠ NHÂN SỰ',
+          items: [
+            { to: '/admin/users', icon: Users, label: 'Hồ sơ nhân sự' },
+            { to: '/admin/users/add', icon: UserPlus, label: 'Tiếp nhận nhân sự' },
+          ],
+        },
+      ];
+    }
+
+    if (isLineManager) {
+      return [
+        {
+          title: 'ĐIỀU HÀNH ĐƠN VỊ',
+          items: [
+            { to: '/admin/dashboard', icon: LayoutDashboard, label: 'Tổng quan hệ thống' },
+            { to: '/admin/schedules', icon: Calendar, label: 'Phân công ca làm việc' },
+            { to: '/admin/leaves', icon: FileCheck, label: 'Phê duyệt đơn từ' },
+          ],
+        },
+        {
+          title: 'NHÂN SỰ TRỰC THUỘC',
+          items: [
+            { to: '/admin/users', icon: Users, label: 'Hồ sơ nhân sự' },
+            { to: '/admin/departments', icon: Network, label: 'Cơ cấu phòng ban' },
+          ],
+        },
+      ];
+    }
+
+    // Fallback cho tài khoản hỗn hợp dựa trên quyền hạt nhân
+    return [
+      {
+        title: 'VẬN HÀNH & GIÁM SÁT',
+        items: [
+          { to: '/admin/dashboard', icon: LayoutDashboard, label: 'Tổng quan hệ thống' },
+          ...(hasAnyPermission(['schedule:read', 'schedule:assign']) ? [{ to: '/admin/schedules', icon: Calendar, label: 'Phân công ca làm việc' }] : []),
+          ...(hasAnyPermission(['leave:approve', 'leave:read_all', 'correction:approve']) ? [{ to: '/admin/leaves', icon: FileCheck, label: 'Phê duyệt đơn từ' }] : []),
+          ...(hasAnyPermission(['payroll:read_all', 'payroll:calculate', 'payroll:approve', 'payroll:lock', 'payroll:export']) ? [{ to: '/admin/payroll', icon: BadgeDollarSign, label: 'Quản lý bảng lương' }] : []),
+          ...(hasPermission('audit:read') ? [{ to: '/admin/audit-logs', icon: ShieldAlert, label: 'Nhật ký kiểm toán' }] : []),
+        ],
+      },
+      {
+        title: 'QUẢN LÝ NHÂN SỰ',
+        items: [
+          ...(hasPermission('user:read') ? [{ to: '/admin/users', icon: Users, label: 'Hồ sơ nhân sự' }] : []),
+          ...(hasPermission('user:create') ? [{ to: '/admin/users/add', icon: UserPlus, label: 'Tiếp nhận nhân sự' }] : []),
+        ],
+      },
+      {
+        title: 'DANH MỤC QUẢN TRỊ',
+        items: [
+          ...(hasAnyPermission(['system:config', 'role:manage']) ? [{ to: '/admin/metadata', icon: Sliders, label: 'Tham số & Metadata hệ thống', highlight: true }] : []),
+          ...(hasAnyPermission(['org:read', 'org:write']) ? [{ to: '/admin/branches', icon: Building2, label: 'Chi nhánh & Geofence' }] : []),
+          ...(hasAnyPermission(['org:read', 'org:write']) ? [{ to: '/admin/departments', icon: Network, label: 'Cơ cấu phòng ban' }] : []),
+          ...(hasAnyPermission(['shift:read', 'shift:write']) ? [{ to: '/admin/shifts', icon: Clock, label: 'Danh mục ca làm việc' }] : []),
+        ],
+      },
+    ].filter((sec) => sec.items.length > 0);
+  };
+
+  const navSections = getNavSections();
 
   return (
     <div className="min-h-screen bg-slate-100 flex">
@@ -159,12 +270,14 @@ export const AdminLayout = () => {
         {/* Logo */}
         <div className="h-16 flex items-center justify-between px-6 border-b border-slate-800">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-indigo-600 flex items-center justify-center font-bold text-white shadow-md shadow-indigo-500/30">
+            <div className="w-9 h-9 rounded-lg bg-indigo-600 flex items-center justify-center font-bold text-white shadow-md shadow-indigo-500/20">
               AI
             </div>
-            <div>
-              <div className="font-semibold text-sm leading-tight text-white">Hệ Thống Điểm Danh AI</div>
-              <div className="text-[11px] text-indigo-400 font-medium truncate">{getPortalRoleTitle()}</div>
+            <div className="min-w-0 flex-1">
+              <div className="font-semibold text-sm leading-tight text-white truncate">Hệ Thống Điểm Danh AI</div>
+              <div className="text-[11px] text-slate-400 font-medium truncate mt-0.5">
+                {roleInfo.portalTitle}
+              </div>
             </div>
           </div>
           <button
@@ -207,9 +320,9 @@ export const AdminLayout = () => {
           <div className="pt-2 border-t border-slate-800">
             <NavLink
               to="/employee/dashboard"
-              className="flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium text-emerald-400 hover:bg-slate-800 transition-all"
+              className="flex items-center gap-3 px-3.5 py-2 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition-all"
             >
-              <Camera size={18} />
+              <Camera size={17} className="text-indigo-400" />
               <span>Điểm danh sinh trắc học</span>
             </NavLink>
           </div>
@@ -270,14 +383,13 @@ export const AdminLayout = () => {
               <Menu size={22} />
             </button>
             <h1 className="text-base sm:text-lg font-bold text-slate-800 truncate">
-              Hệ Thống Chấm Công & Quản Lý Ca
+              {roleInfo.portalTitle}
             </h1>
           </div>
 
           <div className="flex items-center gap-3">
-            <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 bg-indigo-50 text-indigo-700 rounded-full text-xs font-medium border border-indigo-200">
-              <span className="w-1.5 h-1.5 rounded-full bg-indigo-600 animate-pulse"></span>
-              {getPortalRoleTitle()}
+            <span className="hidden sm:inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200">
+              {roleInfo.badgeText}
             </span>
           </div>
         </header>

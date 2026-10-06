@@ -33,10 +33,20 @@ public class RemoteCheckInController {
     private final AuditLogRepository auditLogRepository;
     private final EmailService emailService;
     private final DataScopeService dataScopeService;
+    private final com.attendance.statemachine.AttendanceStateFactory attendanceStateFactory;
 
     @PostMapping("/remote-check-in")
     public ApiResponse<Attendance> remoteCheckIn(@RequestBody Map<String, String> payload) {
         User user = authenticatedUserService.getCurrentUser();
+
+        // State Machine Guard cho hành động gửi yêu cầu làm từ xa
+        com.attendance.statemachine.AttendanceContext attendanceContext = attendanceStateFactory.createContextForUser(user);
+        if (!attendanceContext.getCurrentState().canSubmitRemote()) {
+            throw new AppException(
+                    ErrorCode.INVALID_ATTENDANCE_STATE,
+                    String.format("Không thể gửi yêu cầu làm việc từ xa! Trạng thái hiện tại: %s", attendanceContext.getCurrentState().getLifecycleState().getDescription())
+            );
+        }
         String reason = payload.get("reason");
 
         java.sql.Date today = new java.sql.Date(System.currentTimeMillis());

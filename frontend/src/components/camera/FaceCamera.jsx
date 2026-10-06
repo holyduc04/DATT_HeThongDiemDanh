@@ -2,7 +2,7 @@ import React, { useRef, useState, useEffect, useCallback } from 'react';
 import { Camera, CheckCircle2, AlertTriangle, XCircle, RefreshCw, MapPin } from 'lucide-react';
 import { attendanceApi } from '../../api/attendanceApi';
 
-export const FaceCamera = ({ mode = 'check-in', onSuccess }) => {
+export const FaceCamera = ({ mode = 'check-in', actionTitle, onSuccess }) => {
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const [stream, setStream] = useState(null);
@@ -296,7 +296,7 @@ export const FaceCamera = ({ mode = 'check-in', onSuccess }) => {
         <div>
           <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
             <Camera className="text-indigo-600" size={20} />
-            <span>Xác thực Khuôn mặt ({mode === 'check-in' ? 'Check-in Vào Ca' : 'Check-out Tan Ca'})</span>
+            <span>{actionTitle || (mode === 'check-in' ? 'Xác thực Vào Ca (Check-in)' : 'Xác thực Tan Ca (Check-out)')}</span>
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
             Cơ chế xác thực bảo mật 3-frame buffer & Anti-spoofing
@@ -309,7 +309,7 @@ export const FaceCamera = ({ mode = 'check-in', onSuccess }) => {
         </div>
       </div>
 
-      {/* Camera Viewport */}
+      {/* Camera Viewport với Biometric AI HUD */}
       <div className="relative aspect-4/3 max-w-lg mx-auto bg-slate-900 rounded-xl overflow-hidden shadow-inner border border-slate-700 flex items-center justify-center">
         {cameraError ? (
           <div className="p-6 text-center text-red-300 space-y-3">
@@ -334,18 +334,24 @@ export const FaceCamera = ({ mode = 'check-in', onSuccess }) => {
             />
             <canvas ref={canvasRef} className="hidden" />
 
+            {/* 4 Corner Brackets AI HUD */}
+            <div className="absolute top-4 left-4 w-5 h-5 border-t-2 border-l-2 border-indigo-400/80 rounded-tl pointer-events-none" />
+            <div className="absolute top-4 right-4 w-5 h-5 border-t-2 border-r-2 border-indigo-400/80 rounded-tr pointer-events-none" />
+            <div className="absolute bottom-4 left-4 w-5 h-5 border-b-2 border-l-2 border-indigo-400/80 rounded-bl pointer-events-none" />
+            <div className="absolute bottom-4 right-4 w-5 h-5 border-b-2 border-r-2 border-indigo-400/80 rounded-br pointer-events-none" />
+
             {/* Face Oval Overlay Guide */}
             <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
               <div
-                className={`w-48 h-64 sm:w-56 sm:h-72 rounded-[50%] border-2 border-dashed transition-all duration-300 ${
+                className={`w-48 h-64 sm:w-56 sm:h-72 rounded-[50%] border-2 transition-all duration-300 ${
                   isProcessing
-                    ? 'border-indigo-400 shadow-[0_0_20px_rgba(99,102,241,0.5)] animate-pulse'
-                    : 'border-white/70 shadow-[0_0_15px_rgba(255,255,255,0.2)]'
+                    ? 'border-indigo-400 shadow-[0_0_20px_rgba(99,102,241,0.5)] border-solid animate-pulse'
+                    : 'border-white/60 border-dashed shadow-[0_0_15px_rgba(255,255,255,0.15)]'
                 }`}
               />
             </div>
 
-            {/* Processing Banner */}
+            {/* Processing Banner với Laser Scanner */}
             {isProcessing && (
               <div className="absolute inset-0 bg-slate-950/70 backdrop-blur-xs flex flex-col items-center justify-center text-white space-y-3 p-4">
                 <div className="w-12 h-12 border-3 border-indigo-400 border-t-transparent rounded-full animate-spin" />
@@ -387,14 +393,10 @@ export const FaceCamera = ({ mode = 'check-in', onSuccess }) => {
         <button
           onClick={handleVerify}
           disabled={isProcessing || Boolean(cameraError)}
-          className={`flex-1 py-3.5 px-4 rounded-xl font-semibold text-sm text-white shadow-md transition flex items-center justify-center gap-2 ${
-            mode === 'check-in'
-              ? 'bg-emerald-600 hover:bg-emerald-500 shadow-emerald-600/30'
-              : 'bg-indigo-600 hover:bg-indigo-500 shadow-indigo-600/30'
-          } disabled:opacity-50 disabled:cursor-not-allowed`}
+          className="flex-1 py-3.5 px-4 rounded-xl font-semibold text-sm text-white bg-indigo-600 hover:bg-indigo-500 shadow-md shadow-indigo-600/25 transition flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Camera size={18} />
-          <span>{mode === 'check-in' ? 'Xác thực Check-in Vào Ca' : 'Xác thực Check-out Tan Ca'}</span>
+          <span>{actionTitle || (mode === 'check-in' ? 'Xác thực Vào Ca (Check-in)' : 'Xác thực Tan Ca (Check-out)')}</span>
         </button>
 
         <button

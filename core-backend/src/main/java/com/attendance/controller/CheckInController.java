@@ -40,6 +40,7 @@ public class CheckInController {
     private final com.attendance.service.LocationService locationService;
     private final com.attendance.service.FileStorageService fileStorageService;
     private final DataScopeService dataScopeService;
+    private final com.attendance.statemachine.AttendanceStateFactory attendanceStateFactory;
 
     @PostMapping("/face-check-in")
     public ResponseEntity<ApiResponse<Map<String, Object>>> checkInWithFace(@RequestBody Map<String, Object> payload) {
@@ -58,6 +59,15 @@ public class CheckInController {
         }
 
         try {
+            // Guard kiểm tra State Machine hợp lệ trước khi gọi AI và cập nhật DB
+            com.attendance.statemachine.AttendanceContext attendanceContext = attendanceStateFactory.createContextForUser(user);
+            if (!attendanceContext.getCurrentState().canCheckIn()) {
+                throw new AppException(
+                        ErrorCode.INVALID_ATTENDANCE_STATE,
+                        String.format("Không thể Check-in! Trạng thái hiện tại: %s", attendanceContext.getCurrentState().getLifecycleState().getDescription())
+                );
+            }
+
             List<Double> knownEncoding = objectMapper.readValue(
                     user.getFaceEncoding(), new TypeReference<List<Double>>() {
                     });
@@ -77,7 +87,7 @@ public class CheckInController {
                 Attendance att = optAtt.get();
                 savedAtt = attendanceService.reCheckIn(att, user, null);
             } else {
-                savedAtt = attendanceService.saveCheckIn(user, null);
+                savedAtt = attendanceContext.getCurrentState().handleCheckIn(attendanceContext, null);
             }
 
             // Async snapshot upload - non-blocking for client response (<100ms)
@@ -89,6 +99,7 @@ public class CheckInController {
             responseData.put("message", "Check-in thành công!");
             responseData.put("userId", user.getId());
             responseData.put("date", today.toString());
+            responseData.put("lifecycleState", attendanceContext.getCurrentState().getLifecycleState().getCode());
 
             return ResponseEntity.ok(ApiResponse.success("Check-in thành công!", responseData));
         } catch (AppException e) {
@@ -115,6 +126,15 @@ public class CheckInController {
         }
 
         try {
+            // Guard kiểm tra State Machine hợp lệ trước khi gọi AI và cập nhật DB
+            com.attendance.statemachine.AttendanceContext attendanceContext = attendanceStateFactory.createContextForUser(user);
+            if (!attendanceContext.getCurrentState().canCheckOut()) {
+                throw new AppException(
+                        ErrorCode.INVALID_ATTENDANCE_STATE,
+                        String.format("Không thể Check-out! Trạng thái hiện tại: %s", attendanceContext.getCurrentState().getLifecycleState().getDescription())
+                );
+            }
+
             List<Double> knownEncoding = objectMapper.readValue(
                     user.getFaceEncoding(), new TypeReference<List<Double>>() {
                     });
@@ -126,7 +146,7 @@ public class CheckInController {
                 throwFaceErrorException(framesResult.result);
             }
 
-            Attendance savedAtt = attendanceService.saveCheckOutRecord(user, null);
+            Attendance savedAtt = attendanceContext.getCurrentState().handleCheckOut(attendanceContext, null);
 
             // Async snapshot upload - non-blocking
             if (framesResult.bestFrame != null && savedAtt != null) {
@@ -141,6 +161,7 @@ public class CheckInController {
             Map<String, Object> responseData = new HashMap<>();
             responseData.put("message", resultMessage);
             responseData.put("userId", user.getId());
+            responseData.put("lifecycleState", attendanceContext.getCurrentState().getLifecycleState().getCode());
 
             return ResponseEntity.ok(ApiResponse.success(resultMessage, responseData));
         } catch (AppException e) {
@@ -164,6 +185,9 @@ public class CheckInController {
             attendanceOpt = attendanceService.getTodayAttendance(user);
         }
 
+        com.attendance.statemachine.AttendanceContext attendanceContext = attendanceStateFactory.createContextForUser(user);
+        com.attendance.statemachine.AttendanceState currentState = attendanceContext.getCurrentState();
+
         Map<String, Object> statusMap = new HashMap<>();
         if (attendanceOpt.isPresent()) {
             Attendance att = attendanceOpt.get();
@@ -175,6 +199,12 @@ public class CheckInController {
             statusMap.put("checkedOut", false);
             statusMap.put("status", "NONE");
         }
+
+        // Bổ sung State Machine Lifecycle State đồng bộ trực tiếp với Frontend
+        statusMap.put("lifecycleState", currentState.getLifecycleState().getCode());
+        statusMap.put("canCheckIn", currentState.canCheckIn());
+        statusMap.put("canCheckOut", currentState.canCheckOut());
+        statusMap.put("canSubmitRemote", currentState.canSubmitRemote());
 
         statusMap.put("department", user.getDepartment() != null ? user.getDepartment() : "Chưa xếp phòng");
         statusMap.put("avatar", user.getAvatarPath());
