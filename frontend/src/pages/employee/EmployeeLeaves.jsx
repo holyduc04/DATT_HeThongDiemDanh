@@ -50,11 +50,11 @@ export const EmployeeLeaves = () => {
         leaveApi.getMyCorrections(),
         reportApi.getPersonalHistory(),
       ]);
-      setLeaves(lRes || []);
-      setShifts(sRes || []);
-      setShiftChanges(scRes || []);
-      setCorrections(cRes || []);
-      setAttendanceHistory(hRes || []);
+      setLeaves(Array.isArray(lRes) ? lRes : (lRes?.records || []));
+      setShifts(Array.isArray(sRes) ? sRes : (sRes?.records || []));
+      setShiftChanges(Array.isArray(scRes) ? scRes : (scRes?.records || []));
+      setCorrections(Array.isArray(cRes) ? cRes : (cRes?.records || []));
+      setAttendanceHistory(Array.isArray(hRes) ? hRes : (hRes?.records || []));
     } catch {
       setLoadError('Không thể tải danh sách đơn từ. Vui lòng kiểm tra kết nối và thử lại.');
       message.error('Không thể tải danh sách đơn từ!');
@@ -96,11 +96,14 @@ export const EmployeeLeaves = () => {
   const handleShiftSubmit = async (values) => {
     setSubmitting(true);
     try {
+      const idempotencyKey = typeof crypto !== 'undefined' && crypto.randomUUID 
+        ? crypto.randomUUID() 
+        : `shift_req_${Date.now()}_${Math.random()}`;
       await leaveApi.submitShiftChange({
         targetDate: values.targetDate.format('YYYY-MM-DD'),
         requestedShiftId: values.requestedShiftId,
         reason: values.reason,
-      });
+      }, idempotencyKey);
       message.success('Gửi yêu cầu đổi ca thành công!');
       setShiftModalOpen(false);
       shiftForm.resetFields();
@@ -116,12 +119,15 @@ export const EmployeeLeaves = () => {
   const handleCorrectionSubmit = async (values) => {
     setSubmitting(true);
     try {
+      const idempotencyKey = typeof crypto !== 'undefined' && crypto.randomUUID 
+        ? crypto.randomUUID() 
+        : `corr_req_${Date.now()}_${Math.random()}`;
       await leaveApi.submitCorrection({
         attendanceId: values.attendanceId,
         requestedCheckIn: values.requestedCheckIn.format('YYYY-MM-DD HH:mm:ss'),
         requestedCheckOut: values.requestedCheckOut.format('YYYY-MM-DD HH:mm:ss'),
         reason: values.reason,
-      });
+      }, idempotencyKey);
       message.success('Gửi đơn giải trình thành công!');
       setCorrectionModalOpen(false);
       correctionForm.resetFields();
@@ -167,30 +173,24 @@ export const EmployeeLeaves = () => {
         </div>
 
         <div className="flex flex-wrap gap-2">
-          {activeTab === 'leaves' && (
-            <button
-              onClick={() => setLeaveModalOpen(true)}
-              className="inline-flex items-center gap-2 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-xs transition"
-            >
-              <Plus size={16} /> Tạo Đơn Nghỉ / OT
-            </button>
-          )}
-          {activeTab === 'shift_changes' && (
-            <button
-              onClick={() => setShiftModalOpen(true)}
-              className="inline-flex items-center gap-2 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-xs transition"
-            >
-              <Plus size={16} /> Tạo Đơn Đổi Ca
-            </button>
-          )}
-          {activeTab === 'corrections' && (
-            <button
-              onClick={() => setCorrectionModalOpen(true)}
-              className="inline-flex items-center gap-2 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-xs transition"
-            >
-              <Plus size={16} /> Tạo Đơn Giải Trình
-            </button>
-          )}
+          <button
+            onClick={() => setLeaveModalOpen(true)}
+            className="inline-flex items-center gap-2 px-3 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-xs transition"
+          >
+            <Plus size={15} /> Tạo Đơn Nghỉ / OT
+          </button>
+          <button
+            onClick={() => setShiftModalOpen(true)}
+            className="inline-flex items-center gap-2 px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold shadow-xs transition"
+          >
+            <Plus size={15} /> Đăng Ký / Đổi Ca Làm
+          </button>
+          <button
+            onClick={() => setCorrectionModalOpen(true)}
+            className="inline-flex items-center gap-2 px-3 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-semibold shadow-xs transition"
+          >
+            <Plus size={15} /> Giải Trình Sai Giờ
+          </button>
         </div>
       </div>
 
@@ -457,8 +457,9 @@ export const EmployeeLeaves = () => {
         <Form form={shiftForm} layout="vertical" onFinish={handleShiftSubmit} className="mt-4">
           <Form.Item
             name="targetDate"
-            label="Ngày muốn đổi ca"
+            label="Ngày muốn đổi / đăng ký ca làm"
             rules={[{ required: true, message: 'Vui lòng chọn ngày!' }]}
+            extra="Nhân viên có thể gửi đăng ký ca cho ngày làm việc tới trước khi vào ca."
           >
             <DatePicker className="w-full" format="YYYY-MM-DD" />
           </Form.Item>

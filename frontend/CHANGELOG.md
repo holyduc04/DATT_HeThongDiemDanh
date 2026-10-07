@@ -1,5 +1,42 @@
 # Frontend Changelog
 
+2026-10-07 ; Added - Tích hợp Idempotency Key cho API xếp ca và nộp đơn đăng ký ca làm
+
+#### Mô tả:
+- Cập nhật `scheduleApi.saveSchedule`: Hỗ trợ truyền header `X-Idempotency-Key`.
+- Cập nhật `leaveApi.submitShiftChange` và `leaveApi.submitCorrection`: Hỗ trợ truyền header `X-Idempotency-Key`.
+- Cập nhật `ManageSchedules.jsx`: Tự động sinh UUID bằng `crypto.randomUUID()` khi phân ca đơn lẻ và sinh định danh batch duy nhất cho gói xếp ca tuần Onboarding.
+- Cập nhật `EmployeeLeaves.jsx`: Tự động sinh UUID cho mỗi lần submit nộp đơn đổi/đăng ký ca làm và giải trình công, ngăn ngừa triệt để tình trạng click đúp gây spam tạo lịch.
+- Rebuild Vite bundle (`npm run build`) thành công 100%.
+
+#### Notes:
+- Tránh trùng lặp dữ liệu trên giao diện và bảo vệ trải nghiệm người dùng ngay cả khi đường truyền mạng chậm.
+
+#### Pending:
+- Không có.
+
+
+2026-10-06 ; Added - Tối ưu luồng phân tách trách nhiệm xếp ca Onboarding và đăng ký ca làm nhân viên
+
+#### Mô tả:
+- Cập nhật màn hình Thêm nhân viên `AddUser.jsx`:
+  + Chuyển trường `shiftId` từ bắt buộc sang tùy chọn, cho phép Admin chỉ tiếp nhận hồ sơ nhân sự mà không áp đặt ca làm việc ban đầu.
+- Cập nhật màn hình Quản lý phân ca `ManageSchedules.jsx`:
+  + Bổ sung nút và Modal nghiệp vụ **"Xếp Ca Tuần Onboarding"**: Cho phép Trưởng phòng / Quản lý đơn vị chỉ định trọn gói ca làm việc 5-7 ngày đầu tiên khi nhân sự mới tiếp nhận công việc.
+- Nâng cấp màn hình Đơn từ cá nhân của nhân viên `EmployeeLeaves.jsx`:
+  + Hiển thị trực quan và cố định bộ 3 nút hành động nghiệp vụ: "Tạo Đơn Nghỉ / OT", "Đăng Ký / Đổi Ca Làm", "Giải Trình Sai Giờ".
+  + Cho phép nhân viên chủ động gửi đơn đăng ký ca làm việc mong muốn cho ngày làm việc tới trước khi vào ca để Trưởng phòng phê duyệt.
+  + Đảm bảo an toàn kiểm tra kiểu mảng dữ liệu (Array guard) cho danh sách đơn từ và lịch sử chấm công.
+- Rebuild Vite bundle thành công và deploy vào container Nginx `attendance-frontend`.
+- Kiểm thử E2E Playwright trên toàn bộ 6 vai trò chạy mượt mà 100% PASS.
+
+#### Notes:
+- Tuân thủ nguyên tắc phân quyền và quy chuẩn nghiệp vụ quản trị nhân sự thực tế.
+
+#### Pending:
+- Không có.
+
+
 2026-10-06 ; Fix - Khắc phục thiếu hook App.useApp tại ManageUsers và đồng bộ hiển thị dữ liệu nhân sự quy mô lớn
 
 #### Mô tả:

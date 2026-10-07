@@ -279,10 +279,10 @@ export const AddUser = () => {
               </Form.Item>
               <Form.Item
                 name="shiftId"
-                label="Ca làm việc mặc định"
-                rules={[{ required: true, message: 'Vui lòng chọn ca!' }]}
+                label="Ca làm việc ban đầu (Tùy chọn - Trưởng phòng sẽ xếp tuần Onboarding)"
+                rules={[{ required: false }]}
               >
-                <Select placeholder="Chọn ca làm việc">
+                <Select placeholder="Để trống để Trưởng phòng xếp ca Onboarding" allowClear>
                   {shifts.map((s) => (
                     <Select.Option key={s.id} value={s.id}>
                       {s.shiftName} ({s.startTime}-{s.endTime})

@@ -16,11 +16,13 @@ import com.attendance.repository.UserShiftScheduleRepository;
 import com.attendance.service.AuditLogService;
 import com.attendance.service.AuthenticatedUserService;
 import com.attendance.service.DataScopeService;
+import com.attendance.service.IdempotencyService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.sql.Date;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
@@ -40,55 +42,87 @@ public class ShiftChangeRequestController {
     private final AuditLogService auditLogService;
     private final AuthenticatedUserService authenticatedUserService;
     private final DataScopeService dataScopeService;
+    private final IdempotencyService idempotencyService;
 
-    // 1. Nộp đơn xin đổi ca
+    // 1. Nộp đơn xin đổi ca (Áp dụng Idempotency Key chống spam và race condition)
     @PostMapping("/submit")
-    public ResponseEntity<ApiResponse<ShiftChangeRequestDTO>> submitShiftRequest(@RequestBody Map<String, Object> payload) {
+    public ResponseEntity<ApiResponse<ShiftChangeRequestDTO>> submitShiftRequest(
+            @RequestHeader(value = "X-Idempotency-Key", required = false) String idempotencyKey,
+            @RequestBody Map<String, Object> payload) {
+
         if (!payload.containsKey("userId") || !payload.containsKey("targetDate") || !payload.containsKey("requestedShiftId")) {
             throw new AppException(ErrorCode.MISSING_REQUIRED_FIELD, "Thiếu thông tin bắt buộc: userId, targetDate, requestedShiftId");
         }
 
         Long userId = Long.valueOf(payload.get("userId").toString());
-        Date targetDate;
-        try {
-            targetDate = Date.valueOf(payload.get("targetDate").toString());
-        } catch (IllegalArgumentException e) {
-            throw new AppException(ErrorCode.VALIDATION_FAILED, "Định dạng targetDate không hợp lệ (YYYY-MM-DD)!");
-        }
-
-        Long requestedShiftId = Long.valueOf(payload.get("requestedShiftId").toString());
-        String reason = payload.getOrDefault("reason", "").toString();
-
-        if (!dataScopeService.canAccessUser(userId)) {
-            throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền gửi đơn cho nhân viên này");
-        }
         Long tenantId = dataScopeService.currentTenantId();
-        User user = userRepository.findByTenantIdAndIdIn(tenantId, List.of(userId)).stream().findFirst()
-                .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
 
-        Shift requestedShift = shiftRepository.findByTenantIdAndId(tenantId, requestedShiftId)
-                .orElseThrow(() -> new AppException(ErrorCode.SHIFT_NOT_FOUND));
+        String effectiveKey = (idempotencyKey != null && !idempotencyKey.isBlank())
+                ? "IDEMP_REQ_" + tenantId + "_" + idempotencyKey.trim()
+                : idempotencyService.generateFingerprint("SPAM_REQ", tenantId, userId, "SUBMIT",
+                        payload.get("targetDate") + "_" + payload.get("requestedShiftId"));
 
-        // Xác định ca hiện tại (xếp ca riêng hoặc ca mặc định của nhân viên)
-        Shift currentShift = user.getShift();
-        Optional<UserShiftSchedule> existingSchedule = scheduleRepository.findByTenantIdAndUserIdAndScheduleDate(
-                tenantId, userId, targetDate);
-        if (existingSchedule.isPresent()) {
-            currentShift = existingSchedule.get().getShift();
+        Duration ttl = (idempotencyKey != null && !idempotencyKey.isBlank())
+                ? Duration.ofMinutes(15)
+                : Duration.ofSeconds(5);
+
+        IdempotencyService.AcquireResult acquireResult = idempotencyService.tryAcquire(effectiveKey, ttl);
+        if (acquireResult.isInProgress()) {
+            throw new AppException(ErrorCode.IDEMPOTENCY_KEY_IN_PROGRESS,
+                    "Yêu cầu nộp đơn đổi/đăng ký ca này đang được xử lý, vui lòng không bấm liên tục.");
+        }
+        if (acquireResult.getCachedResponse() != null) {
+            @SuppressWarnings("unchecked")
+            ApiResponse<ShiftChangeRequestDTO> cached = (ApiResponse<ShiftChangeRequestDTO>) acquireResult.getCachedResponse();
+            return ResponseEntity.ok(cached);
         }
 
-        ShiftChangeRequest request = ShiftChangeRequest.builder()
-                .tenantId(user.getTenantId())
-                .user(user)
-                .targetDate(targetDate)
-                .currentShift(currentShift)
-                .requestedShift(requestedShift)
-                .reason(reason)
-                .status(ApprovalStatus.PENDING.value())
-                .build();
+        try {
+            Date targetDate;
+            try {
+                targetDate = Date.valueOf(payload.get("targetDate").toString());
+            } catch (IllegalArgumentException e) {
+                throw new AppException(ErrorCode.VALIDATION_FAILED, "Định dạng targetDate không hợp lệ (YYYY-MM-DD)!");
+            }
 
-        ShiftChangeRequest saved = shiftChangeRequestRepository.save(request);
-        return ResponseEntity.ok(ApiResponse.success("Nộp đơn đổi ca thành công!", ShiftChangeRequestDTO.fromEntity(saved)));
+            Long requestedShiftId = Long.valueOf(payload.get("requestedShiftId").toString());
+            String reason = payload.getOrDefault("reason", "").toString();
+
+            if (!dataScopeService.canAccessUser(userId)) {
+                throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền gửi đơn cho nhân viên này");
+            }
+            User user = userRepository.findByTenantIdAndIdIn(tenantId, List.of(userId)).stream().findFirst()
+                    .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
+
+            Shift requestedShift = shiftRepository.findByTenantIdAndId(tenantId, requestedShiftId)
+                    .orElseThrow(() -> new AppException(ErrorCode.SHIFT_NOT_FOUND));
+
+            // Xác định ca hiện tại (xếp ca riêng hoặc ca mặc định của nhân viên)
+            Shift currentShift = user.getShift();
+            Optional<UserShiftSchedule> existingSchedule = scheduleRepository.findByTenantIdAndUserIdAndScheduleDate(
+                    tenantId, userId, targetDate);
+            if (existingSchedule.isPresent()) {
+                currentShift = existingSchedule.get().getShift();
+            }
+
+            ShiftChangeRequest request = ShiftChangeRequest.builder()
+                    .tenantId(user.getTenantId())
+                    .user(user)
+                    .targetDate(targetDate)
+                    .currentShift(currentShift)
+                    .requestedShift(requestedShift)
+                    .reason(reason)
+                    .status(ApprovalStatus.PENDING.value())
+                    .build();
+
+            ShiftChangeRequest saved = shiftChangeRequestRepository.save(request);
+            ApiResponse<ShiftChangeRequestDTO> response = ApiResponse.success("Nộp đơn đổi ca thành công!", ShiftChangeRequestDTO.fromEntity(saved));
+            idempotencyService.complete(effectiveKey, response, ttl);
+            return ResponseEntity.ok(response);
+        } catch (Exception e) {
+            idempotencyService.release(effectiveKey);
+            throw e;
+        }
     }
 
     // 2. Nhân viên lấy lịch sử đơn xin đổi ca của mình

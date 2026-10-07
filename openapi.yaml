@@ -699,6 +699,12 @@ paths:
       tags:
       - shift-change-request-controller
       operationId: submitShiftRequest
+      parameters:
+      - name: X-Idempotency-Key
+        in: header
+        required: false
+        schema:
+          type: string
       requestBody:
         content:
           application/json:
@@ -743,6 +749,12 @@ paths:
       tags:
       - schedule-controller
       operationId: createOrUpdateSchedule
+      parameters:
+      - name: X-Idempotency-Key
+        in: header
+        required: false
+        schema:
+          type: string
       requestBody:
         content:
           application/json:
@@ -809,6 +821,31 @@ paths:
             '*/*':
               schema:
                 $ref: '#/components/schemas/ApiResponseRoleDTO'
+  /api/v1/reports/payroll/lock:
+    post:
+      tags:
+      - report-controller
+      operationId: lockMonthlyPayroll
+      parameters:
+      - name: month
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int32
+      - name: year
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponsePayrollPeriodResponseDTO'
   /api/v1/public-holidays:
     get:
       tags:
@@ -1440,7 +1477,7 @@ paths:
           content:
             '*/*':
               schema:
-                $ref: '#/components/schemas/ApiResponseListPayrollResponseDTO'
+                $ref: '#/components/schemas/ApiResponsePayrollPeriodResponseDTO'
   /api/v1/reports/payroll/export:
     get:
       tags:
@@ -2097,10 +2134,10 @@ components:
         baseSalary:
           type: integer
           format: int64
-        departmentId:
+        jobTitleId:
           type: integer
           format: int64
-        jobTitleId:
+        departmentId:
           type: integer
           format: int64
     ApiResponseShift:
@@ -2840,6 +2877,111 @@ components:
         note:
           type: string
       description: Dữ liệu trả về (payload)
+    ApiResponsePayrollPeriodResponseDTO:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          $ref: '#/components/schemas/PayrollPeriodResponseDTO'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
+    PayrollPeriodResponseDTO:
+      type: object
+      properties:
+        month:
+          type: integer
+          format: int32
+        year:
+          type: integer
+          format: int32
+        status:
+          type: string
+        totalEmployees:
+          type: integer
+          format: int32
+        totalFund:
+          type: integer
+          format: int64
+        totalPenalty:
+          type: integer
+          format: int64
+        lockedByName:
+          type: string
+        lockedAt:
+          type: string
+          format: date-time
+        records:
+          type: array
+          items:
+            $ref: '#/components/schemas/PayrollResponseDTO'
+      description: Dữ liệu trả về (payload)
+    PayrollResponseDTO:
+      type: object
+      properties:
+        userId:
+          type: integer
+          format: int64
+        employeeCode:
+          type: string
+        fullName:
+          type: string
+        department:
+          type: string
+        baseSalary:
+          type: integer
+          format: int64
+        standardDays:
+          type: integer
+          format: int32
+        paidDays:
+          type: number
+          format: double
+        lateDays:
+          type: integer
+          format: int32
+        earlyLeaveDays:
+          type: integer
+          format: int32
+        absentDays:
+          type: integer
+          format: int32
+        totalOtHours:
+          type: number
+          format: double
+        otSalary:
+          type: integer
+          format: int64
+        dailyRate:
+          type: integer
+          format: int64
+        penaltyAmount:
+          type: integer
+          format: int64
+        actualSalary:
+          type: integer
+          format: int64
+        finalSalary:
+          type: integer
+          format: int64
     ApiResponseLeaveRequestDTO:
       type: object
       properties:
@@ -3261,85 +3403,6 @@ components:
           example: 2026-09-15T14:15:30.123Z
       description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
         thống
-    ApiResponseListPayrollResponseDTO:
-      type: object
-      properties:
-        success:
-          type: boolean
-          description: Trạng thái thành công của yêu cầu
-          example: true
-        code:
-          type: string
-          description: Mã kết quả hoặc mã lỗi chuẩn hóa
-          example: SUCCESS
-        message:
-          type: string
-          description: Thông báo mô tả kết quả hoặc lỗi
-          example: Thao tác thành công
-        data:
-          type: array
-          description: Dữ liệu trả về (payload)
-          items:
-            $ref: '#/components/schemas/PayrollResponseDTO'
-        errors:
-          type: object
-          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
-        timestamp:
-          type: string
-          description: Thời điểm phản hồi theo chuẩn ISO-8601
-          format: date-time
-          example: 2026-09-15T14:15:30.123Z
-      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
-        thống
-    PayrollResponseDTO:
-      type: object
-      properties:
-        userId:
-          type: integer
-          format: int64
-        employeeCode:
-          type: string
-        fullName:
-          type: string
-        department:
-          type: string
-        baseSalary:
-          type: integer
-          format: int64
-        standardDays:
-          type: integer
-          format: int32
-        paidDays:
-          type: number
-          format: double
-        lateDays:
-          type: integer
-          format: int32
-        earlyLeaveDays:
-          type: integer
-          format: int32
-        absentDays:
-          type: integer
-          format: int32
-        totalOtHours:
-          type: number
-          format: double
-        otSalary:
-          type: integer
-          format: int64
-        dailyRate:
-          type: integer
-          format: int64
-        penaltyAmount:
-          type: integer
-          format: int64
-        actualSalary:
-          type: integer
-          format: int64
-        finalSalary:
-          type: integer
-          format: int64
-      description: Dữ liệu trả về (payload)
     ApiResponseListPermissionDTO:
       type: object
       properties:

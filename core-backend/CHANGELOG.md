@@ -1,5 +1,22 @@
 # Core Backend Changelog
 
+2026-10-07 ; Added - Áp dụng cơ chế Idempotency Key chống spam và race condition tạo lịch làm việc
+
+#### Mô tả:
+- Bổ sung `IdempotencyService` sử dụng bộ nhớ đệm `ConcurrentHashMap` an toàn luồng, hỗ trợ nguyên tử `compute(...)` với các trạng thái `IN_PROGRESS` và `COMPLETED`.
+- Bổ sung mã lỗi `IDEMPOTENCY_KEY_IN_PROGRESS` (`IDEMP_001`, HTTP 409 Conflict) trong `ErrorCode.java`.
+- Cập nhật `ScheduleController` (`POST /api/v1/schedules`) tiếp nhận header `X-Idempotency-Key` (TTL 15 phút) hoặc tự động sinh fallback SHA-256 fingerprint chống double-click (TTL 5 giây).
+- Cập nhật `ShiftChangeRequestController` (`POST /api/v1/shift-requests/submit`) tiếp nhận header `X-Idempotency-Key` bảo vệ luồng nộp đơn đăng ký/đổi ca làm của nhân viên.
+- Chạy `scripts/generate-openapi.ps1` sinh mới và đồng bộ `openapi.json` và `openapi.yaml`. Toàn bộ backend tests pass 100%.
+
+#### Notes:
+- Cơ chế giải phóng khóa (`release`) tự động kích hoạt khi có ngoại lệ nghiệp vụ để cho phép người dùng sửa dữ liệu và gửi lại.
+- Dọn dẹp định kỳ các khóa hết hạn bằng `@Scheduled` bảo vệ bộ nhớ RAM.
+
+#### Pending:
+- Không có.
+
+
 2026-10-06 ; Added - Hoàn thành Milestone 4: Cơ chế Snapshot Bảng Lương & Khóa Sổ Bất Biến
 
 #### Mô tả:

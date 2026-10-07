@@ -86,7 +86,12 @@ public enum ErrorCode {
     USER_NOT_FOUND("USER_001", "Không tìm thấy nhân viên trong hệ thống.", HttpStatus.NOT_FOUND),
     USER_EMAIL_EXISTS("USER_002", "Email này đã được sử dụng bởi nhân viên khác.", HttpStatus.BAD_REQUEST),
     EMPLOYEE_CODE_EXISTS("USER_003", "Mã nhân viên đã tồn tại trong hệ thống.", HttpStatus.BAD_REQUEST),
-    CANNOT_DELETE_ADMIN("USER_004", "Không được phép xóa tài khoản Quản trị viên cấp cao.", HttpStatus.BAD_REQUEST);
+    CANNOT_DELETE_ADMIN("USER_004", "Không được phép xóa tài khoản Quản trị viên cấp cao.", HttpStatus.BAD_REQUEST),
+
+    // ==========================================
+    // 7. CHỐNG SPAM & IDEMPOTENCY (IDEMP_xxx)
+    // ==========================================
+    IDEMPOTENCY_KEY_IN_PROGRESS("IDEMP_001", "Yêu cầu với Idempotency Key này đang được xử lý hoặc vừa hoàn tất, vui lòng không gửi lại liên tục.", HttpStatus.CONFLICT);
 
     private final String code;
     private final String message;

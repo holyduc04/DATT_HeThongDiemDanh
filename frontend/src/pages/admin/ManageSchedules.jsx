@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { scheduleApi } from '../../api/scheduleApi';
 import { userApi } from '../../api/userApi';
 import { shiftApi } from '../../api/shiftApi';
-import { Calendar, Plus, Trash2, RefreshCw } from 'lucide-react';
+import { Calendar, Plus, Trash2, RefreshCw, UserCheck } from 'lucide-react';
 import { Modal, Form, Select, DatePicker, Input, App, Popconfirm, Tooltip } from 'antd';
 import dayjs from 'dayjs';
 
@@ -21,8 +21,10 @@ export const ManageSchedules = () => {
   ]);
 
   const [modalOpen, setModalOpen] = useState(false);
+  const [onboardingModalOpen, setOnboardingModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [form] = Form.useForm();
+  const [onboardingForm] = Form.useForm();
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -59,13 +61,49 @@ export const ManageSchedules = () => {
         scheduleDate: values.scheduleDate.format('YYYY-MM-DD'),
         note: values.note || '',
       };
-      await scheduleApi.saveSchedule(payload);
+      const idempotencyKey = typeof crypto !== 'undefined' && crypto.randomUUID 
+        ? crypto.randomUUID() 
+        : `sched_${Date.now()}_${Math.random()}`;
+      await scheduleApi.saveSchedule(payload, idempotencyKey);
       message.success('Phân công ca làm việc thành công!');
       setModalOpen(false);
       form.resetFields();
       loadData();
     } catch (err) {
       message.error(err.response?.data?.message || (typeof err.response?.data === 'string' ? err.response?.data : null) || 'Không thể lưu lịch phân công!');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleOnboardingSubmit = async (values) => {
+    setSubmitting(true);
+    try {
+      const { userId, shiftId, startDay, numberOfDays, note } = values;
+      const count = numberOfDays || 5;
+      const batchId = typeof crypto !== 'undefined' && crypto.randomUUID 
+        ? crypto.randomUUID() 
+        : `batch_${Date.now()}`;
+      const promises = [];
+      for (let i = 0; i < count; i++) {
+        const scheduleDate = startDay.add(i, 'day').format('YYYY-MM-DD');
+        const dayKey = `onboard_${userId}_${scheduleDate}_${batchId}`;
+        promises.push(
+          scheduleApi.saveSchedule({
+            userId,
+            shiftId,
+            scheduleDate,
+            note: note || `Ca tuần đầu nhận việc (Onboarding ngày ${i + 1})`,
+          }, dayKey)
+        );
+      }
+      await Promise.all(promises);
+      message.success(`Đã phân công trọn gói ${count} ngày tuần đầu cho nhân sự mới!`);
+      setOnboardingModalOpen(false);
+      onboardingForm.resetFields();
+      loadData();
+    } catch (err) {
+      message.error(err.response?.data?.message || (typeof err.response?.data === 'string' ? err.response?.data : null) || 'Không thể lưu lịch tuần Onboarding!');
     } finally {
       setSubmitting(false);
     }
@@ -95,16 +133,28 @@ export const ManageSchedules = () => {
           </p>
         </div>
 
-        <button
-          onClick={() => {
-            form.resetFields();
-            setModalOpen(true);
-          }}
-          className="inline-flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-xs transition"
-        >
-          <Plus size={16} />
-          <span>Xếp Ca Mới</span>
-        </button>
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            onClick={() => {
+              onboardingForm.resetFields();
+              setOnboardingModalOpen(true);
+            }}
+            className="inline-flex items-center gap-2 px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold shadow-xs transition"
+          >
+            <UserCheck size={16} />
+            <span>Xếp Ca Tuần Onboarding</span>
+          </button>
+          <button
+            onClick={() => {
+              form.resetFields();
+              setModalOpen(true);
+            }}
+            className="inline-flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-xs transition"
+          >
+            <Plus size={16} />
+            <span>Xếp Ca Theo Ngày</span>
+          </button>
+        </div>
       </div>
 
       {/* Date Range Picker Bar */}
@@ -280,6 +330,99 @@ export const ManageSchedules = () => {
               className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 rounded-lg text-xs font-semibold text-white disabled:opacity-50"
             >
               {submitting ? 'Đang lưu...' : 'Xác nhận phân ca'}
+            </button>
+          </div>
+        </Form>
+      </Modal>
+
+      {/* Modal Xếp ca Tuần Onboarding cho Nhân viên Mới */}
+      <Modal
+        title="Xếp Ca Trọn Gói Tuần Đầu Nhận Việc (Onboarding)"
+        open={onboardingModalOpen}
+        onCancel={() => setOnboardingModalOpen(false)}
+        footer={null}
+        destroyOnHidden
+      >
+        <p className="text-xs text-slate-500 mb-4">
+          Trưởng phòng / Quản lý đơn vị chỉ định lịch làm việc cho tuần đầu tiên khi nhân sự mới tiếp nhận công việc.
+        </p>
+        <Form form={onboardingForm} layout="vertical" onFinish={handleOnboardingSubmit}>
+          <Form.Item
+            name="userId"
+            label="Chọn nhân sự mới"
+            rules={[{ required: true, message: 'Vui lòng chọn nhân viên!' }]}
+          >
+            <Select
+              showSearch
+              placeholder="Chọn nhân viên mới vào làm"
+              filterOption={(input, option) =>
+                (option?.label ?? '').toLowerCase().includes(input.toLowerCase())
+              }
+              options={users.map((u) => ({
+                value: u.id,
+                label: `${u.fullName} (${u.department || 'Chưa gán phòng'})`,
+              }))}
+            />
+          </Form.Item>
+
+          <div className="grid grid-cols-2 gap-4">
+            <Form.Item
+              name="startDay"
+              label="Ngày bắt đầu nhận việc"
+              rules={[{ required: true, message: 'Chọn ngày bắt đầu!' }]}
+              initialValue={dayjs().startOf('week').add(1, 'day')}
+            >
+              <DatePicker className="w-full" format="YYYY-MM-DD" />
+            </Form.Item>
+
+            <Form.Item
+              name="numberOfDays"
+              label="Số ngày làm tuần đầu"
+              initialValue={5}
+              rules={[{ required: true }]}
+            >
+              <Select
+                options={[
+                  { value: 5, label: '5 ngày (Thứ 2 đến Thứ 6)' },
+                  { value: 6, label: '6 ngày (Thứ 2 đến Thứ 7)' },
+                  { value: 7, label: 'Trọn vẹn 7 ngày' },
+                ]}
+              />
+            </Form.Item>
+          </div>
+
+          <Form.Item
+            name="shiftId"
+            label="Ca làm việc tuần đầu"
+            rules={[{ required: true, message: 'Vui lòng chọn ca!' }]}
+          >
+            <Select placeholder="Chọn ca làm việc hướng dẫn">
+              {shifts.map((s) => (
+                <Select.Option key={s.id} value={s.id}>
+                  {s.shiftName} ({s.startTime}-{s.endTime})
+                </Select.Option>
+              ))}
+            </Select>
+          </Form.Item>
+
+          <Form.Item name="note" label="Ghi chú tuần Onboarding">
+            <Input placeholder="Ví dụ: Tuần đầu đào tạo hội nhập văn hóa & quy trình..." />
+          </Form.Item>
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={() => setOnboardingModalOpen(false)}
+              className="px-4 py-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-50"
+            >
+              Hủy
+            </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 rounded-lg text-xs font-semibold text-white disabled:opacity-50"
+            >
+              {submitting ? 'Đang lưu...' : 'Xác nhận xếp ca tuần đầu'}
             </button>
           </div>
         </Form>

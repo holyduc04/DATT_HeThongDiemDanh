@@ -1,5 +1,56 @@
 # Changelog
 
+2026-10-07 ; Added - Áp dụng cơ chế Idempotency Key chống spam và race condition tạo lịch làm việc
+
+#### Mô tả:
+- Triển khai toàn diện kiến trúc **Idempotency Key (Khóa bất biến chống trùng lặp)** giữa Core Backend và Frontend:
+  + Backend: Thêm `IdempotencyService` quản lý trạng thái khóa nguyên tử `compute` với `ConcurrentHashMap` in-memory.
+  + Thêm mã lỗi `IDEMPOTENCY_KEY_IN_PROGRESS` (`IDEMP_001`, HTTP 409 Conflict) trong `ErrorCode.java`.
+  + `ScheduleController` (`POST /api/v1/schedules`) & `ShiftChangeRequestController` (`POST /api/v1/shift-requests/submit`): Tiếp nhận header `X-Idempotency-Key` (TTL 15 phút), tự động fallback tính fingerprint SHA-256 (5s) chống double-click.
+  + Frontend: `scheduleApi.js`, `leaveApi.js`, `ManageSchedules.jsx`, `EmployeeLeaves.jsx` tự sinh UUID duy nhất bằng `crypto.randomUUID()` khi người dùng nộp đơn phân ca hoặc đổi ca.
+- Đồng bộ OpenAPI: Chạy script `scripts/generate-openapi.ps1` sinh mới `openapi.json` và `openapi.yaml`. Tất cả test backend pass 100%.
+- Cập nhật Project Memory tại `memory/idempotency-key-architecture.md`.
+
+#### Notes:
+- Triệt tiêu hoàn toàn rủi ro người dùng bấm gửi liên tiếp (spam button click) hoặc lỗi mạng khiến sinh nhiều ca trùng lặp cùng ngày.
+
+#### Pending:
+- Không có.
+
+
+2026-10-07 ; Added - Thiết kế kiến trúc tổng thể hệ thống chịu tải cao (>10.000 Users Đồng thời)
+
+#### Mô tả:
+- Hoàn thành tài liệu phân tích kỹ thuật và thiết kế kiến trúc toàn diện chịu tải cao (Flash Crowd / Peak Load) tại `docs/enterprise-system-architecture.md`:
+  + Phân tầng kiến trúc 7 lớp: Presentation, Edge/Ingress (Cloudflare/Nginx), API Gateway (Spring Cloud Gateway/Kong Rate Limit), Core Backend Cluster (Docker Swarm/K8s Stateless), AI Biometrics Service (Gunicorn isolated worker), In-Memory Caching & Message Broker (Redis Cluster + Kafka), Persistence & Object Storage (MySQL Master-Slave Read Replicas + MinIO Distributed).
+  + Cơ chế chống nghẽn và thắt nút cổ chai (Bottleneck) khi đăng ký ca: Sử dụng **Redis Lua Script** kiểm tra & trừ quota nguyên tử (In-Memory Atomic Decrement), loại bỏ hoàn toàn DB Row Lock (`SELECT FOR UPDATE`).
+  + Mô hình xử lý bất đồng bộ (Asynchronous Queueing): HTTP 202 Accepted phản hồi ngay lập tức, điều hướng thông điệp qua Kafka Topics và Background Batch Worker ghi DB theo đợt (200-500 records).
+  + Tích hợp sơ đồ Mermaid kiến trúc tổng thể (System Architecture Diagram) và sơ đồ tuần tự (Sequence Diagram) chi tiết luồng xử lý chịu tải cao.
+
+#### Notes:
+- Đảm bảo tính mở rộng cao (Horizontal Scalability) và sẵn sàng nâng cấp khi quy mô tổ chức mở rộng.
+
+#### Pending:
+- Triển khai cụm Redis & Kafka khi hạ tầng phần cứng / cloud sẵn sàng.
+
+
+2026-10-06 ; Added - Tối ưu luồng phân tách trách nhiệm xếp ca Onboarding và đăng ký ca làm nhân viên
+
+#### Mô tả:
+- Phân định rõ trách nhiệm trong luồng phân ca giữa Admin, Trưởng phòng và Nhân viên:
+  + **Admin**: Chỉ tạo hồ sơ tài khoản và dữ liệu sinh trắc học khuôn mặt ban đầu; bỏ ràng buộc bắt buộc chọn ca tại `AddUser.jsx`.
+  + **Trưởng phòng / Quản lý đơn vị**: Bổ sung tính năng **"Xếp Ca Tuần Onboarding"** trọn gói tại `ManageSchedules.jsx` để trực tiếp gán ca tuần đầu nhận việc cho nhân sự mới.
+  + **Nhân viên**: Tự do chủ động nộp đơn đăng ký ca làm việc mong muốn cho các ngày/tuần tiếp theo tại `EmployeeLeaves.jsx`; Trưởng phòng trực tiếp xét duyệt định biên tại `ManageLeaves.jsx`.
+- Rebuild và cập nhật frontend Nginx container `attendance-frontend`.
+- Kiểm thử tự động E2E Playwright trên toàn bộ 6 vai trò chạy mượt mà 100% PASS.
+
+#### Notes:
+- Chuẩn hóa quy trình vận hành nhân sự WFM (Workforce Management).
+
+#### Pending:
+- Không có.
+
+
 2026-10-06 ; Added - Nạp dữ liệu mẫu quy mô lớn (Rich Enterprise Fixtures) đa chi nhánh, phòng ban và vận hành thực tế
 
 #### Mô tả:
