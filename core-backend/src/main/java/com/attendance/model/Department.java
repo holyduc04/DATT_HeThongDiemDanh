@@ -1,5 +1,6 @@
 package com.attendance.model;
 
+import com.attendance.enums.AccountStatus;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.persistence.*;
 import lombok.*;
@@ -48,7 +49,8 @@ public class Department {
 
     @Builder.Default
     @Column(name = "status", nullable = false, length = 50)
-    private String status = AccountStatus.ACTIVE.value();
+    @Enumerated(EnumType.STRING)
+    private AccountStatus status = AccountStatus.ACTIVE;
 
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)

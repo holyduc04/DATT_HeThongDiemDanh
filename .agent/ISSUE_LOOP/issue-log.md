@@ -1,6 +1,330 @@
 # Issue Log
 
+## IL-030 — Thiết kế đa tenant vượt nhu cầu một doanh nghiệp
+
+- Status: Resolved
+- Severity: High
+- Module: docs / core-backend / database
+- Tags: `architecture`, `single-organization`, `tenant`, `data-scope`, `flyway`
+- First seen: 2026-10-12
+- Last seen: 2026-10-12
+- Recurrence: 0
+
+### Root cause
+
+- Thiết kế `accounts` + `tenant_memberships` được chọn khi giả định hệ thống phải phục vụ nhiều doanh nghiệp. Yêu cầu sản phẩm đã chốt lại là một doanh nghiệp với nhiều đơn vị, nên tiếp tục cutover theo membership sẽ tạo độ phức tạp không có giá trị.
+
+### Resolution / Prevention
+
+- ADR-005 và memory hiện hành khóa định nghĩa: một doanh nghiệp vận hành, phạm vi dữ liệu theo đơn vị.
+- V27 dùng generated key duy nhất để DB từ chối doanh nghiệp thứ hai; `tenant_id` chỉ còn là khóa tương thích.
+- Không xóa V26 hay dữ liệu đã áp trong cùng thay đổi. Mọi purge/cắt schema phải có inventory dependency, backup và rehearsal riêng.
+
+### Verification
+
+- Đã đối chiếu code: JWT/repository hiện vẫn phụ thuộc `tenant_id`, còn DataScopeService đã có cơ chế scope đơn vị.
+- Rehearsal V27 trên schema sao chép: tạo cột generated và unique index thành công; thử tạo doanh nghiệp thứ hai bị chặn bởi `uq_tenants_single_organization`.
+- Database Docker: Flyway V27 success, `tenants` có đúng một bản ghi và backend khởi động thành công.
+
+### History
+
+- 2026-10-12: thay thế hướng cutover đa tenant trước khi chuyển writer runtime sang membership.
+- 2026-10-12: rehearsal và áp Flyway V27 thành công sau khi Docker sẵn sàng.
+
+## IL-029 — Migration chưa áp dụng chứa giả định schema legacy không đúng
+
+- Status: Resolved
+- Severity: High
+- Module: core-backend / database
+- Tags: `flyway`, `migration`, `rehearsal`, `schema-drift`, `mysql`
+- First seen: 2026-10-11
+- Last seen: 2026-10-11
+- Recurrence: 0
+
+### Symptom / Root cause
+
+- Database Docker thực tế dừng ở Flyway V19 trong khi repository đã có V20–V25. V21 dùng `users.created_at`, nhưng schema V19 không có cột này; chạy trực tiếp sẽ dừng migration giữa chuỗi.
+- Harness MySQL ban đầu có hai case âm bị một constraint khác chặn trước constraint mục tiêu, nên chưa chứng minh đúng invariant.
+
+### Resolution / Prevention
+
+- Rehearsal V20–V25 trên bản sao V19, sửa V21 dùng `CURRENT_DATE` cho mốc backfill thay vì suy diễn cột không tồn tại.
+- Sửa harness để test cross-membership qua replacement và generated guard bằng participant riêng; MySQL 8.0.46 đạt 23/23 case.
+- Sao lưu database trước V20 và V26; Flyway áp thành công V20–V26. V26 là expand migration, mapping legacy giữ provenance để không cắt writer `users` khi code chưa chuyển.
+- Mọi migration mới bắt buộc rehearsal trên backup/schema thật; ca âm phải kiểm đúng named constraint, không chỉ cần bị SQL từ chối.
+
+### Verification
+
+- Rehearsal V20–V26 pass trên `attendance_migration_rehearsal_20261011`.
+- Database `attendance_sys` Flyway history success tới V26; mapping V26: 1.227 account, 1.226 membership, 1 platform mapping, 0 legacy user chưa map.
+
+### History
+
+- 2026-10-11: phát hiện trong rehearsal, sửa migration/harness và áp production-local Docker thành công.
+
+## IL-028 — Baseline tenant/payroll còn hở invariant xuyên bảng
+
+- Status: Resolved (đặc tả)
+- Severity: Critical
+- Module: docs / database design / authorization
+- Tags: `identity`, `membership`, `tenant`, `composite-fk`, `payroll`
+- First seen: 2026-10-11
+- Last seen: 2026-10-11
+- Recurrence: 4
+
+### Root cause / Resolution
+- Baseline cũ dùng `users` đồng thời làm account và nhân sự, suy tenant qua department/branch. Cách này không tạo được composite FK tới user, không hỗ trợ account đa tenant và để payroll/timesheet/payment có các invariant chồng lấn chưa được biểu diễn theo MySQL.
+- Thay baseline bằng `accounts` + `tenant_memberships`; membership có tenant trực tiếp, department tenant-aware và mọi FK nghiệp vụ dùng `(tenant_id,membership_id)`. Rà soát lặp lại phát hiện coverage theo chi nhánh và employee claims không phù hợp điều chuyển liên chi nhánh, thiếu parent timesheet revision, approval/payment provenance và spell/PII. Baseline mới dùng REGULAR cấp tenant, timesheet revision, employment spell, participant/stage assignment và mô hình một obligation–một item hold có đường hoàn tiền.
+- Lần review tiếp theo phát hiện một REGULAR run vẫn có thể duyệt hai revision và tạo hai obligation cho cùng người; SoD STRICT_3 chưa được ép xuyên bảng; aggregate thiếu approval subject; role grant/direct grant và event locator mô tả chưa khép kín. Đã bổ sung approved_key, FK profile/stage, type FK approval aggregate, allowed scope hai tầng, delegation depth và event owner resolution.
+- Lần review thứ ba phát hiện approval ngoài lương dùng NONE nên thiếu cấm tự duyệt, payroll line chỉ trỏ một hợp đồng, order trỏ tài khoản nguồn mutable và ledger âm chưa có bảng. Đã đặc tả SELF_EXCLUDED với owner/beneficiary, component theo đoạn spell/hợp đồng, source bank revision bất biến, ledger append-only và các CHECK/FK liên quan.
+- Review lặp lần bốn phát hiện item có thể dùng tài khoản nhận của membership khác, PLATFORM không có đường approval hợp lệ, approval legacy sẽ va SoD mới và một số policy/leave/invitation thiếu thực thể nguồn. Baseline mới ép line→obligation→item cùng người và bank_ref, tách vận hành quyền PLATFORM, cách ly approval legacy, version hóa policy và thêm leave/invitation model.
+
+### Prevention / Verification
+- Trước migration phải lập bảng invariant → cơ chế ép (FK/unique generated/trigger/command lock/job) theo `impl/10-data-integrity-and-mysql.md`; không gọi một quy tắc là DB-enforced nếu chỉ có command.
+- Trước migration phải review theo checklist: settlement REGULAR tenant-level; FK revision công→lương; PII thuộc membership; grant có approval provenance; item/order/obligation cùng revision; path FAILED/RETURNED; và SoD STRICT_3/TWO_EYES.
+- Review mọi workflow approval, kể cả ngoài lương, theo owner/beneficiary/stage/duty group; mọi amount âm phải có đường ledger rõ ràng; mọi order lịch sử phải trỏ revision tài khoản nguồn bất biến. Không coi `limit_amount` là hạn mức ngày hoặc allocation net là chi phí chủ lao động.
+- Với mọi đường chi tiền, kiểm invariant **cùng tenant + cùng membership + đúng revision tài khoản đã chốt** từ payroll line đến obligation/item; item replacement tuyệt đối không đổi người. Kiểm cả phía nguồn: signer khác creator và mandate khớp revision/tài khoản/currency.
+- Trước migration kiểm count approval legacy tự duyệt/thiếu approver/participant và revision tài khoản nguồn V17; cách ly read-only thay vì hạ CHECK hoặc tự dựng decision. Mọi ID policy/formula phải có FK đến bản published bất biến, không chỉ lưu số version.
+- Tình huống kiểm tra mới: hai revision cùng run được approve; maker tự được gán hai stage; source role khác grant role; grant từ item khác ticket; event attendance không có approval subject; hoàn tiền đổi người nhận chưa VERIFIED. Những tình huống này phải có test âm ở migration/Module tương ứng.
+- Đã đồng bộ ERD, dictionary, architecture/security base, authorization, state machine, migration plan, sequence, memory và traceability. `node impl/verify-docs.mjs` pass (75 permission, 60 local links, hash matrix khớp); 7 PlantUML liên quan đã render SVG thành công. Đây là kiểm tra tĩnh tài liệu; chưa có DDL/migration/runtime.
+- Vòng review này: `node impl/verify-docs.mjs` pass (12 Markdown, 75 permission, 60 local links, 16 Mermaid block, 16 PlantUML source/SVG, matrix hash khớp). T21–T24 là test cần viết, chưa được thực thi; DDL/composite FK chưa chạy MySQL.
+- Vòng thứ tư: `node impl/verify-docs.mjs` pass cùng các chỉ số trên; `git diff --check` trên tài liệu được chỉnh không báo lỗi whitespace. T25–T29 và các FK người nhận tiền vẫn là tiêu chí nghiệm thu cần triển khai, chưa chạy MySQL hay kiểm dữ liệu legacy thật.
+
+### History
+- 2026-10-11: chốt kiến trúc accounts + tenant_memberships và baseline chống chồng payroll/payment.
+- 2026-10-11: review lặp phát hiện mô hình payment/timesheet/approval chưa khép kín; cập nhật baseline tenant-settlement và tăng recurrence.
+- 2026-10-11: review lần nữa phát hiện hở revision, SoD, approval aggregate và provenance; tăng recurrence, đồng bộ dictionary/integrity/state/sequence.
+- 2026-10-11: review lặp lần ba phát hiện SELF_EXCLUDED/component theo đoạn/bank source revision/negative ledger; tăng recurrence và bổ sung D11/D12.
+- 2026-10-11: review lặp lần bốn phát hiện hở người nhận tiền, approval PLATFORM và legacy; tăng recurrence, thêm ràng buộc người nhận/policy/invitation/leave cùng T25–T29.
+
+## IL-027 — ERD bỏ sót quan hệ sở hữu trực tiếp tài khoản ngân hàng nguồn với tenant
+
+- Status: Resolved (đặc tả)
+- Severity: Medium
+- Module: docs / database design
+- Tags: `erd`, `tenant-bank-account`, `payment`, `data-model`
+- First seen: 2026-10-11
+- Last seen: 2026-10-11
+- Recurrence: 1
+
+### Root cause / Resolution
+- Dictionary có trường tenant cho `tenant_bank_accounts` nhưng ERD chỉ nối tài khoản này với lệnh chi và mandate, nên không thể hiện chủ sở hữu pháp nhân trực tiếp.
+- Bổ sung quan hệ `TENANTS → TENANT_BANK_ACCOUNTS` và xác định FK `tenant_bank_accounts.tenant_id → tenants.id`. Đây là quan hệ sở hữu nghiệp vụ trực tiếp, tách biệt với tenant membership của nhân sự.
+
+### Prevention / Verification
+- Khi review, kiểm tra đồng thời ERD, dictionary, authorization context, migration plan, traceability, memory và sequence diagram. Phân biệt account toàn cục, tenant membership và tài nguyên nghiệp vụ/pháp nhân có tenant_id trực tiếp.
+- Đã đối chiếu ERD, dictionary, bản đồ ownership, authorization context, migration plan, traceability, memory và sequence diagram; mandate/lệnh chi được ghi rõ phải cùng tenant với tài khoản nguồn. Chưa tạo migration/runtime.
+
+### History
+- 2026-10-11: user phát hiện đường quan hệ tenant của tài khoản ngân hàng nguồn còn thiếu; đã bổ sung vào đặc tả.
+- 2026-10-11: user phát hiện các tài liệu và sơ đồ liên quan chưa đồng bộ; đã rà soát và sửa toàn bộ reference trong phạm vi hồ sơ kiến trúc.
+
+## IL-026 — ERD chưa biểu đạt liên kết phòng ban hiện tại của người dùng
+
+- Status: Obsolete
+- Severity: Medium
+- Module: docs / database design
+- Tags: `erd`, `tenant`, `department`, `data-scope`
+- First seen: 2026-10-11
+- Last seen: 2026-10-11
+- Recurrence: 1
+
+### Root cause / Resolution
+- ERD ban đầu chỉ thể hiện users → tenant và assignment lịch sử → department. Lần sửa đầu thêm department nhưng vẫn giữ users → tenant, tạo hai đường sở hữu tổ chức trái với cây user → department → branch → tenant đã được user chốt.
+- Chuẩn hóa cuối: `users.department_id` là liên kết phòng hiện tại; branch và tenant suy ra qua department. Lịch sử vẫn lưu ở employment_assignments, không có tenant/branch dư thừa.
+- Quyết định này bị thay thế bởi IL-028: `accounts` + `tenant_memberships` dùng tenant trực tiếp/composite FK. Entry được giữ lại để giải thích vì sao không quay về mô hình users legacy.
+
+### Prevention / Verification
+- Khi review mô hình nhân sự, vẽ đầy đủ đường User → Department → Branch → Tenant trước; chỉ giữ tenant_id trực tiếp ở bảng nghiệp vụ/snapshot cần isolate query, không đặt lên user nếu tenant đã suy ra từ cây tổ chức.
+- Đã cập nhật ERD, dictionary, predicate scope và memory. Chưa tạo migration/runtime; đối chiếu schema vật lý vẫn thuộc IL-023/P0.
+
+### History
+- 2026-10-11: user phản hồi đường users → tenant còn dư; sửa theo cây tổ chức đã chốt và tăng Recurrence.
+- 2026-10-11: thay thế bởi accounts + tenant_memberships theo IL-028.
+
+
+## IL-025 — Nhầm quyền thao tác với use case nghiệp vụ trong sơ đồ
+
+- Status: Resolved
+- Severity: Medium
+- Module: docs / architecture
+- Tags: `uml`, `use-case`, `permission`, `documentation`
+- First seen: 2026-10-11
+- Last seen: 2026-10-11
+- Recurrence: 0
+
+### Root cause / Resolution
+- Bản sơ đồ đầu đã lấy từng permission làm một use case, làm sai mức trừu tượng: quyền là guard còn use case là mục tiêu nghiệp vụ của actor.
+- Đã thay toàn bộ bằng 5 use case theo chức năng, 6 sequence và 5 communication diagram tại impl/diagrams; permission chỉ được đặt ở ghi chú điều kiện/traceability.
+
+### Prevention / Verification
+- Trước khi vẽ, xác định actor → mục tiêu nghiệp vụ → precondition/guard → hậu điều kiện; chỉ dùng include/extend cho quan hệ chức năng thực sự, không dùng để giả lập chuỗi phê duyệt.
+- PlantUML render thành công 16 sơ đồ SVG; nguồn và output được kiểm tra trong impl/diagrams.
+
+
+## IL-024 — PowerShell chưa nạp kiểu ZipArchiveMode khi tạo bản sao lưu
+
+- Status: Resolved
+- Severity: Low
+- Module: tooling / docs
+- Tags: `powershell`, `backup`, `cleanup`
+- First seen: 2026-10-11
+- Last seen: 2026-10-11
+- Recurrence: 0
+
+### Root cause / Resolution
+- Chỉ nạp System.IO.Compression.FileSystem chưa làm ZipArchiveMode khả dụng trong phiên Windows PowerShell này.
+- Nạp cả System.IO.Compression và System.IO.Compression.FileSystem trước khi mở ZIP.
+
+### Prevention / Verification
+- Khi dọn file, tạo archive trước, so SHA-256 từng entry và số lượng file rồi mới xóa các đường dẫn đã xác minh.
+- Đã tạo ZIP 6 entry, tất cả hash khớp bản gốc; lần lỗi đầu chưa xóa file nào.
+
+
+## IL-023 — Schema lương và trạng thái migration/entity cần đối chiếu trước chuyển đổi
+
+- Status: Open (chưa kiểm schema vật lý)
+- Severity: High
+- Module: core-backend / database
+- Tags: `migration`, `payroll`, `schema-drift`, `state-machine`
+- First seen: 2026-10-11
+- Last seen: 2026-10-11
+- Recurrence: 0
+
+### Symptom / Root cause
+- Khảo sát tài liệu impl: V1 và V13 cùng định nghĩa payroll_periods nhưng khác cấu trúc/trạng thái; CREATE TABLE IF NOT EXISTS không tự nâng cấu trúc bảng đã tồn tại.
+- Trạng thái CHECK trong migration nền của đơn từ cũng cần đối chiếu với enum/entity hiện tại. Cấu hình ddl-auto có thể tạo khác biệt giữa DB phát triển và lịch sử Flyway; chưa khẳng định drift thực tế khi chưa kiểm DB.
+
+### Resolution / Prevention
+- Đã kiểm kê database Docker tại V19, rehearsal V20–V26 trên schema sao chép, sửa compatibility V21 trước áp dụng và xác minh Flyway success đến V26. V26 mới là expand migration identity; chưa kết luận schema đích P2–P7 đã hoàn tất.
+- Lưu bằng chứng nguồn ở impl/01-current-state.md và gate P0 ở impl/08-migration-and-delivery.md.
+- Trước mọi migration liên quan phải so SHOW CREATE TABLE, Flyway history, constraint/index và trạng thái dữ liệu trên bản sao; thử restore backup.
+- Không sửa checksum migration cũ; không suy LOCKED cũ thành VERIFIED/APPROVED/PAID, không chạy auto-DDL theo thiết kế đề xuất.
+
+### Verification
+- Đã đối chiếu tĩnh migration/entity phục vụ thiết kế. Chưa có kiểm chứng schema vật lý hoặc migration rehearsal; giữ Open.
+
+
+## IL-022 — Ma trận permission chưa đồng bộ giữa dữ liệu nhạy cảm, menu và xuất UNC
+
+- Status: Resolved (đặc tả; chưa xác minh runtime)
+- Severity: High
+- Module: docs
+- Tags: `rbac`, `permission-scope`, `delegation`, `menu`, `unc`
+- First seen: 2026-10-11
+- Last seen: 2026-10-11
+- Recurrence: 0
+
+### Symptom / Root cause
+- Matrix v11.0 gộp quyền đọc ngân hàng/lương hợp đồng trong câu mô tả; điều hướng IT tới trang chỉ Super Admin có quyền; menu đơn từ bỏ sót quyền duyệt OT/giải trình được ủy quyền; xuất UNC chưa ràng buộc ký duyệt.
+- Nguyên nhân đã xác minh trong tài liệu: mô tả vai trò, bảng quyền và menu chưa được đối chiếu cùng điều kiện nghiệp vụ.
+
+### Resolution / Prevention
+- Đồng bộ cả bốn điểm trong matrix v11.1; không sửa mã nguồn.
+- Khi sửa quyền, đối chiếu từng trường dữ liệu, scope, role mặc định, quyền được ủy quyền và đường vào menu; phân biệt lập lệnh với duyệt chi.
+
+### Verification
+- Kiểm tra tĩnh matrix: quyền tài chính tách riêng; IT về metadata theo system:config; menu đơn có leave:approve_ot và correction:approve; mọi mô tả xuất UNC của kế toán yêu cầu lệnh đã ký duyệt.
+- Chưa kiểm thử runtime; trạng thái này chỉ xác nhận sửa đặc tả.
+
+### History
+- 2026-10-11: cập nhật theo yêu cầu user sửa bốn điểm review v11.0; ghi root CHANGELOG.md.
+
+
 > Đây là sổ issue dùng chung của project. Agent bắt buộc đọc file này trước mỗi task có thay đổi repository. Không ghi secret, token, PII hoặc dữ liệu khuôn mặt thật.
+
+## IL-021 — Bypass phân quyền hạt nhân qua vai trò cứng (Role-Coupled Authorization) và thiếu nguyên mẫu giao diện đa vai trò
+
+- Status: Resolved
+- Severity: High
+- Module: `frontend`
+- Tags: `rbac`, `ui-ux`, `zero-role-bypass`, `prototype`, `sod`, `permissions`
+- First seen: 2026-10-10
+- Last seen: 2026-10-11
+- Recurrence: 1
+- Owner/agent: Orca worker
+
+### Symptom
+
+- Frontend dùng các điều kiện cứng như `if (role === 'ROLE_ADMIN') return true;` hoặc `isExecutiveOrAdmin`, dẫn đến việc Admin IT xem trộm dữ liệu bảng lương, tài khoản ngân hàng và bypass qua kiểm tra permission hạt nhân.
+- Khi người dùng muốn xem trước toàn diện giao diện thực tế của 7 vai trò (`ROLE_SUPER_ADMIN`, `ROLE_ADMIN`, `ROLE_HR_OFFICER`, `ROLE_PAYROLL_OFFICER`, `ROLE_EXECUTIVE`, `ROLE_LINE_MANAGER`, `ROLE_EMPLOYEE`) trước khi triển khai chính thức, hệ thống thiếu một bản nguyên mẫu tương tác động (Dynamic Interactive Prototype) để đối soát menu, bảng lương SoD, che giấu dữ liệu tài chính và cấm tự duyệt.
+
+### Root cause
+
+- Tư duy "Superuser assumption" cho rằng Admin có toàn quyền, không phân định giữa quyền quản trị hạ tầng IT và quyền nghiệp vụ tài chính/nhân sự.
+- Logic Route Guard và Component chỉ kiểm tra role thô thay vì kiểm tra permission hạt nhân từ máy chủ.
+
+### Resolution
+
+- Áp dụng nguyên tắc **Zero Role Bypass**: Toàn bộ Route Guard và In-page actions bắt buộc kiểm tra qua `hasPermission(permCode)`. Cấm triệt để việc bypass qua `role === 'ROLE_ADMIN'`.
+- Dựng thành công trang Bản Draft Động UI/UX 7 Vai Trò (`DynamicRoleDraftPreview.jsx`) tại Route `/preview/roles` (truy cập công khai hoặc qua nút tắt ở trang Đăng nhập và Top Header).
+- Áp dụng chuẩn Design System Matt Pocock (`ui-ux-pro-max`, `ui-styling`): Minimalism & Swiss Style, Micro-interactions 150-250ms, SVG Icons `lucide-react`.
+- Tích hợp 5 màn hình tương tác thực nghiệm:
+  1. Menu Visibility Audit (đối soát 11 màn hình theo vai trò).
+  2. Bảng lương Segregation of Duties (Maker Kế toán vs Approver Ban Giám Đốc, Admin/HR bị chặn 100%).
+  3. Hồ sơ nhân sự (Nút tạo ẩn với Admin, Cột Lương & STK masked `******`).
+  4. Đơn từ cấm tự duyệt (`applicant_id === current_user_id` $\rightarrow$ vô hiệu hóa nút duyệt).
+  5. Cổng nhân viên ESS (Face ID chấm công, đồng hồ thực, lịch sử).
+  6. Scroll Stress Tester (50 dòng nhân viên mô phỏng xác minh Header không trôi).
+- Soạn thảo Báo cáo Lỗi Tổng Quát & Bài Học Kinh Nghiệm tại `docs/reports/ui-ux-general-error-analysis-lessons-learned.md`.
+
+### Prevention
+
+- Cấm hardcode `role === 'ROLE_ADMIN'` để cấp quyền trong frontend; chỉ dựa vào `hasPermission(permissionCode)`.
+- Khi thiết kế giao diện đa vai trò, luôn dựng Dynamic Prototype hoặc Preview Matrix trước để đối soát trực quan.
+- Quy trình kiểm thử bắt buộc 2 bước: Independent Reviewer $\rightarrow$ Orchestrator Gate trước khi bàn giao User.
+
+### Verification
+
+- Build production thành công `npm run build` (exit code 0).
+- Subagent Independent Reviewer (Gate G6) thẩm tra độc lập: Đạt **ACCEPTED**.
+- Orchestrator nghiệm thu đạt 100%.
+
+
+
+## IL-020 — Cuộn chuột làm trôi Top Header và trượt ngang toàn bộ trang quản trị
+
+- Status: Resolved
+- Severity: High
+- Module: `frontend`
+- Tags: `ui-ux`, `scroll-bug`, `sticky-header`, `app-shell`, `overflow`, `mojibake`
+- First seen: 2026-10-10
+- Last seen: 2026-10-10
+- Recurrence: 1
+- Owner/agent: Orca worker
+
+### Symptom
+
+- Khi người dùng cuộn chuột dọc trong các màn hình quản trị (`/admin/users`, `/admin/audit-logs`...), Top Header màu trắng và tiêu đề trang bị cuộn trôi lên trên khỏi viewport (`headerTop = -190px`), người dùng mất thanh công cụ.
+- Khi người dùng vuốt chuột ngang/touchpad hoặc kéo thanh cuộn dưới đáy, toàn bộ trang web (bao gồm cả Header) bị trượt ngang theo (`window-level pan`), tạo cảm giác layout bị xô lệch, vỡ giao diện.
+- Bảng hiển thị xuất hiện lỗi Mojibake tiếng Việt `NhÃ¢n viÃªn Scale` do proxy thiếu cấu hình charset.
+
+### Root cause
+
+- `AdminLayout.jsx` sử dụng `min-h-screen` với `overflow-x-hidden` trên container cha, khiến `position: sticky` của `<header>` bị vô hiệu hóa theo tiêu chuẩn CSS. Cả trang web bị cuộn ở cấp độ window thay vì cuộn nội bộ trong container.
+- Thuộc tính `overflow` của flex parent chưa khóa cứng viewport `100vh`, cho phép bảng con phình to vượt quá 100vw và kích hoạt window horizontal scrollbar.
+
+### Resolution
+
+- Tái cấu trúc cả hai layout (`AdminLayout.jsx` và `EmployeeLayout.jsx`) sang kiến trúc Enterprise App Shell chuẩn: Khóa cứng `h-screen max-h-screen overflow-hidden flex`.
+- Tách Header/Navbar thành thành phần cố định (`h-16 shrink-0 z-20/z-30 shadow-xs`) nằm ngoài vùng scroll; Sidebar cố định `w-64 h-full shrink-0`.
+- Vùng cuộn duy nhất là `<main className="flex-1 overflow-y-auto overflow-x-hidden">` ở cả cổng Admin và cổng Nhân viên.
+- Gắn `sticky top-0 z-10 bg-slate-50 border-b` cho tiêu đề bảng (`<thead>`).
+- Trong `index.css`: dùng `overflow-x: hidden; min-height: 100%` để chỉ khóa cứng tràn ngang, tuyệt đối không dùng `overflow: hidden` toàn cục làm đóng băng cuộn dọc của các trang.
+- Bổ sung hàm tiện ích `cleanVietnameseText` tự động decode Mojibake UTF-8 bytes và thêm `charset utf-8;` vào `frontend/nginx.conf`.
+
+### Prevention
+
+- Không dùng `min-h-screen` cho ứng dụng quản trị phức tạp có fixed header/sidebar; luôn dùng Viewport-Locked App Shell (`h-screen overflow-hidden`).
+- Không đặt `overflow: hidden` trên `html, body` ở cấp toàn cục; chỉ đặt `overflow-x: hidden`.
+- Bất kỳ layout nào áp dụng app-shell phải đảm bảo `<main>` có `overflow-y-auto`.
+
+### Verification
+
+- Đo đạc qua Playwright headless:
+  + Trang Admin `/admin/users`: `headerTop = 0` (bất biến khi cuộn main xuống 300px), `firstUserName = "Nhân viên Scale #1200"`, `scrollX = 0`.
+  + Trang Nhân viên `/employee/dashboard`: `canScrollBefore = true`, `currentScrollTop = 386.66px` (cuộn mượt mà), `headerTop = 0` (Navbar cố định ở đỉnh), `windowScrollX = 0`, `windowScrollY = 0`.
+- Deploy trực tiếp vào container Docker `attendance-frontend` và kiểm tra trực quan screenshot cả 2 phân hệ.
 
 ## IL-010 — Form nhân sự lộ vai trò phân quyền (System Role) và chức danh (Job Title) cho người dùng
 
@@ -595,22 +919,30 @@
 - Module: core-backend
 - Tags: enum, status, authorization, maintainability
 - First seen: 2026-10-04
-- Last seen: 2026-10-04
-- Recurrence: 0
+- Last seen: 2026-10-11
+- Recurrence: 1
 
 ### Resolution / Prevention
 
-- Thêm `AccountStatus`, `ApprovalStatus` và `LeaveRequestType`; tiếp tục dùng `AttendanceStatus` cho trạng thái chấm công.
-- Thay so sánh/ghi status trong auth, admin, leave, correction, shift request, remote check-in, catalog services, scheduler, report và email bằng enum.
+- Tập trung toàn bộ enum công khai của backend vào `com.attendance.enums`, gồm enum nghiệp vụ, trạng thái xử lý AI và trạng thái idempotency.
+- Chuẩn hóa so sánh/ghi trạng thái workflow qua enum và `PersistedStatus`; không thêm literal trạng thái trong service.
 - Status từ request/API được normalize qua enum trước khi lưu; literal chỉ còn ở định nghĩa enum hoặc boundary tương thích persistence/query.
 
 ### Verification
 
-- `mvn -q -DskipTests compile` pass sau khi chuẩn hóa enum.
+- `mvn -q -DskipTests compile` pass sau khi chuẩn hóa enum vào package trung tâm.
+- `mvn -q -Dtest=DisbursementWorkflowTest,TimesheetServiceTest test` pass sau khi chuyển entity, fixture và matcher sang enum typed.
+- `mvn -q test` pass: 14 test suite, 72 test, 0 failure, 0 error.
 
 ### Pending
 
-- Có thể đổi các field JPA `String status` sang enum trực tiếp ở migration/API compatibility phase riêng.
+- Tiếp tục bổ sung test âm cho enum mới khi thêm trạng thái nghiệp vụ mới.
+
+### Recurrence history
+
+- 2026-10-11: Phát hiện enum phân tán ở `model`, `exception`, `statemachine` và enum lồng trong service; nguyên nhân là chưa có namespace chung bắt buộc.
+- Prevention: enum mới phải đặt trong `com.attendance.enums`; kiểm tra bằng `rg` không để khai báo `enum` ở package backend khác, trừ enum nội bộ có lý do được ghi nhận.
+- 2026-10-11: Chuyển toàn bộ field trạng thái entity sang enum + `EnumType.STRING`; DTO/API chỉ dùng chuỗi ở boundary.
 
 ## IL-015 - Mot so luong van hanh con query ngoai tenant/scope
 
@@ -640,3 +972,80 @@
 ### Pending
 
 - Business trip, payroll snapshot va audit search can phase API rieng; chay smoke matrix sau deploy.
+
+## IL-021 - Role bypass và hở phân quyền route do toán tử OR trong ProtectedRoute kèm thiếu phân quyền in-page
+
+- Status: Resolved
+- Severity: High
+- Module: frontend
+- Tags: rbac, security, protected-route, permissions, SoD
+- First seen: 2026-10-10
+- Last seen: 2026-10-10
+- Recurrence: 0
+
+### Symptom
+- Người dùng có vai trò `ROLE_ADMIN` hoặc các vai trò quản lý có thể gõ trực tiếp URL vào các phân hệ bị cấm (như Bảng lương `/admin/payroll`, Xếp lịch `/admin/schedules`) dù không có quyền (`payroll:calculate`, `payroll:read_all`).
+- Các trang quản trị (`ManageBranches`, `ManageDepartments`, `ManageShifts`, `Payroll`) tồn tại các cờ bypass `isAdmin ||` hoặc `isExecutiveOrAdmin`.
+- Điều hướng sau đăng nhập thiếu xử lý cho `ROLE_HR_OFFICER` và `ROLE_PAYROLL_OFFICER`, dẫn đến việc bị rơi vào Cổng Nhân viên và không có lối chuyển sang Cổng Quản trị.
+
+### Root cause
+- `ProtectedRoute.jsx` sử dụng logic lỏng lẻo `isAuthorized = (roleMatches || permissionMatches)`. Do đó, người dùng thỏa mãn `allowedRoles` (như ROLE_ADMIN) sẽ tự động bypass qua mọi điều kiện `allowedPermissions`.
+- Các trang con chưa áp dụng nguyên tắc kiểm tra quyền hạt nhân tuyệt đối, còn dựa dẫm vào tên Role kỹ thuật.
+
+### Resolution
+- Chuẩn hóa `ProtectedRoute.jsx`: đổi thành `isAuthorized = roleMatches && permissionMatches` (bắt buộc thỏa mãn cả Role và Permission hạt nhân).
+- Bọc 100% các route con của `/admin` trong `App.jsx` bằng `allowedPermissions` chuẩn theo RBAC UI Presentation Contract v6.0.
+- Loại bỏ hoàn toàn các cờ `isAdmin ||` và `isExecutiveOrAdmin` tại `ManageBranches.jsx`, `ManageDepartments.jsx`, `ManageShifts.jsx`, `Payroll.jsx`.
+- Thêm điều hướng đúng cho `ROLE_HR_OFFICER` (`/admin/dashboard`) và `ROLE_PAYROLL_OFFICER` (`/admin/payroll`) trong `Login.jsx`, `ChangePassword.jsx`, `App.jsx`.
+- Nút Xuất UNC và Sinh khóa PKI trong `Payroll.jsx` được ràng buộc chặt chẽ với quyền `payroll:export_unc` và `payroll:sign_lock`.
+
+### Prevention
+- Không bao giờ dùng toán tử `||` giữa roleMatches và permissionMatches trong route guards.
+- Mọi nút bấm, modal và luồng nghiệp vụ trên frontend chỉ được phép kiểm tra `hasPermission('scope:action')`, cấm bypass bằng vai trò kỹ thuật.
+
+### Verification
+- Subagent Reviewer độc lập (Gate G6) nghiệm thu: ACCEPTED.
+- Playwright E2E xác thực trên trình duyệt:
+  + Admin gõ `/admin/payroll` bị chặn và đẩy về `/admin/dashboard`.
+  + Admin vào `/admin/users` thấy lương masked `******`.
+  + Kế toán gõ `/admin/metadata` bị chặn và đẩy về `/admin/dashboard`.
+  + Cổng Nhân viên cuộn mượt mà (`scrollTop = 400px`, `empNavDiff = 0`).
+
+## IL-031 - Matrix quyền chưa được runtime thực thi đầy đủ
+
+- Status: Workaround
+- Severity: High
+- Module: core-backend
+- Tags: rbac, permission-scope, data-scope, job-title, authorization
+- First seen: 2026-10-12
+- Last seen: 2026-10-12
+- Recurrence: 0
+
+### Symptom
+
+- Trước V28, `RbacService` fallback sang permission hard-code theo role, `UNIT_TREE` không duyệt cây đơn vị và `DataScopeService` suy phạm vi từ role legacy.
+- API/bảng permission theo Job Title vẫn còn để tương thích và cần được dọn trong migration riêng, dù không còn là nguồn runtime.
+
+### Root cause / Resolution
+
+- Cutover trước đây chưa materialize role assignment thành permission grant có scope.
+- V28 tạo `role_permission_scope_types`, `authority_sources` và `permission_grants` từ mapping role chuẩn; runtime nay fail-closed nếu không có grant hợp lệ.
+- `UNIT_TREE` dùng cây phòng ban thực tế; `DataScopeService` kiểm permission với `ResourceContext` thay vì enum role.
+
+### Prevention
+
+- Không tuyên bố hoàn tất matrix chỉ vì UI/seed có mã quyền; mỗi permission cần endpoint enforcement và test âm scope.
+- Không thêm feature quyền mới vào fallback role hoặc job title; mọi thay đổi phải đi qua task cutover có migration, kiểm thử truy cập theo SELF/phòng trực tiếp/cây đơn vị.
+
+### Verification
+
+- Rehearsal V28 thành công trước khi áp database Docker; Flyway đã ghi nhận V28 thành công.
+- Có 270 mapping role-permission-scope và 24.660 permission grant active sau backfill.
+- `mvn -q -Dtest=RbacScopeEngineTest,RbacMatrixV6Test test`, `mvn -q -DskipTests compile` và `npm.cmd run build` đều pass.
+- Chi tiết phạm vi và khoảng cách còn lại: `docs/reviews/permission-implementation-gap.md`.
+
+### Pending
+
+- Rà soát resource-level authorization cho toàn bộ command/query theo matrix và bổ sung test âm theo scope.
+- Bổ sung cấu hình permission-scope cho custom role; dọn API/bảng Job Title permission legacy bằng migration riêng.
+- Chốt permission chuyên biệt cho luồng tạm ứng lương thay vì mapping chuyển tiếp.

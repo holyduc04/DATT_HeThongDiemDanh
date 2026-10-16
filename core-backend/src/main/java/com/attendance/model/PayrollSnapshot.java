@@ -77,6 +77,34 @@ public class PayrollSnapshot {
     @Column(name = "final_salary", nullable = false)
     private Long finalSalary;
 
+    @Builder.Default
+    @Column(name = "insurance_salary", nullable = false)
+    private Long insuranceSalary = 0L;
+
+    @Builder.Default
+    @Column(name = "responsibility_allowance", nullable = false)
+    private Long responsibilityAllowance = 0L;
+
+    @Builder.Default
+    @Column(name = "other_allowance", nullable = false)
+    private Long otherAllowance = 0L;
+
+    @Builder.Default
+    @Column(name = "sunday_salary", nullable = false)
+    private Long sundaySalary = 0L;
+
+    @Builder.Default
+    @Column(name = "total_income", nullable = false)
+    private Long totalIncome = 0L;
+
+    @Builder.Default
+    @Column(name = "advance_amount", nullable = false)
+    private Long advanceAmount = 0L;
+
+    @Builder.Default
+    @Column(name = "insurance_deduction", nullable = false)
+    private Long insuranceDeduction = 0L;
+
     @Column(name = "snapshot_metadata", columnDefinition = "JSON")
     private String snapshotMetadata;
 

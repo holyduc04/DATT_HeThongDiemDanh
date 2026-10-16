@@ -1,0 +1,75 @@
+- generic [ref=f1e39]:
+  - banner [ref=f1e40]:
+    - generic [ref=f1e41]:
+      - generic [ref=f1e47]:
+        - generic [ref=f1e48]: Chấm Công AI
+        - generic [ref=f1e49]: Cổng Nhân Viên
+      - navigation [ref=f1e50]:
+        - link "Điểm danh" [ref=f1e51] [cursor=pointer]:
+          - /url: /employee/dashboard
+        - link "Đơn từ" [ref=f1e56] [cursor=pointer]:
+          - /url: /employee/leaves
+      - generic [ref=f1e61]:
+        - generic [ref=f1e62]: Hạ Tầng Super Admin
+        - button "Đổi mật khẩu" [ref=f1e65]
+        - button "Đăng xuất" [ref=f1e69]
+  - main [ref=f1e73]:
+    - generic [ref=f1e74]:
+      - generic [ref=f1e76]:
+        - generic [ref=f1e77]:
+          - generic [ref=f1e78]: Chào ngày mới,
+          - heading "Hạ Tầng Super Admin" [level=2] [ref=f1e82]
+          - generic [ref=f1e83]:
+            - generic [ref=f1e84]:
+              - text: "Phòng ban:"
+              - strong [ref=f1e85]: Chưa xếp phòng
+            - generic [ref=f1e86]: •
+            - generic [ref=f1e87]: Thứ Sáu, 09/10/2026
+        - generic [ref=f1e91]:
+          - generic [ref=f1e92]:
+            - generic [ref=f1e93]: 21:54:37
+            - generic [ref=f1e94]: Chưa vào ca
+          - button "Chấm công từ xa" [ref=f1e96]
+      - generic [ref=f1e100]:
+        - generic [ref=f1e106]:
+          - generic [ref=f1e107]: Số ngày công tháng này
+          - generic [ref=f1e108]: 0 ngày
+        - generic [ref=f1e114]:
+          - generic [ref=f1e115]: Phép năm còn lại
+          - generic [ref=f1e116]: 12 ngày
+        - generic [ref=f1e123]:
+          - generic [ref=f1e124]: Đã nghỉ phép trong tháng
+          - generic [ref=f1e125]: 0 ngày
+      - generic [ref=f1e126]:
+        - generic [ref=f1e129]:
+          - generic [ref=f1e130]:
+            - generic [ref=f1e131]:
+              - heading "Xác thực Vào Ca (Check-in)" [level=3] [ref=f1e132]
+              - paragraph [ref=f1e137]: Cơ chế xác thực bảo mật 3-frame buffer & Anti-spoofing
+            - generic [ref=f1e138]: Đang lấy vị trí GPS...
+          - generic [ref=f1e145]:
+            - button "Xác thực Vào Ca (Check-in)" [ref=f1e146]
+            - button "Làm mới Camera" [ref=f1e151]
+        - generic [ref=f1e157]:
+          - generic [ref=f1e158]:
+            - heading "Trạng thái hôm nay" [level=3] [ref=f1e159]
+            - generic [ref=f1e164]:
+              - generic [ref=f1e165]:
+                - generic [ref=f1e166]: "Trạng thái hiện tại:"
+                - generic [ref=f1e167]: Chưa xác định
+              - generic [ref=f1e169]:
+                - generic [ref=f1e170]:
+                  - generic [ref=f1e171]: Check-in Vào Ca
+                  - generic [ref=f1e172]: Chưa check-in
+                - generic [ref=f1e173]:
+                  - generic [ref=f1e174]: Check-out Tan Ca
+                  - generic [ref=f1e175]: Chưa check-out
+              - generic [ref=f1e176]:
+                - generic [ref=f1e177]: Quy định chấm công
+                - list [ref=f1e181]:
+                  - listitem [ref=f1e182]: Vui lòng đứng thẳng, đủ ánh sáng và không đeo khẩu trang.
+                  - listitem [ref=f1e183]: Mỗi ca làm việc cần hoàn thành cả Check-in và Check-out.
+                  - listitem [ref=f1e184]: Nếu quên check-out, hệ thống sẽ tự động chốt vào 23:00.
+          - generic [ref=f1e185]:
+            - heading "Gần đây" [level=3] [ref=f1e186]
+            - generic [ref=f1e192]: Chưa có dữ liệu chấm công

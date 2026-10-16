@@ -1,5 +1,6 @@
 package com.attendance.service;
 
+import com.attendance.enums.FaceVerifyResult;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.client.RestTemplateBuilder;
 import org.springframework.core.ParameterizedTypeReference;
@@ -110,10 +111,6 @@ public class FaceAiClient {
             System.err.println("AI Service Error (extractFaceBase64): " + e.getMessage());
         }
         return null;
-    }
-
-    public enum FaceVerifyResult {
-        MATCH, MISMATCH, NO_FACE, MULTI_FACE, OCCLUDED, SPOOF, AI_DOWN
     }
 
     /**

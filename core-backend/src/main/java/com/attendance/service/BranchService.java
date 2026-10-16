@@ -3,7 +3,7 @@ package com.attendance.service;
 import com.attendance.dto.BranchRequestDTO;
 import com.attendance.dto.BranchResponseDTO;
 import com.attendance.model.Branch;
-import com.attendance.model.AccountStatus;
+import com.attendance.enums.AccountStatus;
 import com.attendance.model.User;
 import com.attendance.repository.BranchRepository;
 import com.attendance.repository.UserRepository;
@@ -91,7 +91,7 @@ public class BranchService {
                 .manager(manager)
                 .parent(parent)
                 .isHeadquarters(request.getIsHeadquarters() != null ? request.getIsHeadquarters() : false)
-                .status(request.getStatus() != null ? AccountStatus.fromValue(request.getStatus()).value() : AccountStatus.ACTIVE.value())
+                .status(request.getStatus() != null ? AccountStatus.fromValue(request.getStatus()) : AccountStatus.ACTIVE)
                 .build();
 
         Branch saved = branchRepository.save(branch);
@@ -114,7 +114,7 @@ public class BranchService {
         if (request.getWifiSsid() != null) branch.setWifiSsid(request.getWifiSsid());
         if (request.getVerificationMode() != null) branch.setVerificationMode(request.getVerificationMode());
         if (request.getIsHeadquarters() != null) branch.setIsHeadquarters(request.getIsHeadquarters());
-        if (request.getStatus() != null) branch.setStatus(AccountStatus.fromValue(request.getStatus()).value());
+        if (request.getStatus() != null) branch.setStatus(AccountStatus.fromValue(request.getStatus()));
 
         if (request.getManagerId() != null) {
             User manager = userRepository.findById(request.getManagerId())
@@ -170,7 +170,7 @@ public class BranchService {
     @Transactional
     public void deleteBranch(Long id) {
         Branch branch = getBranchEntityById(id);
-        branch.setStatus(AccountStatus.INACTIVE.value());
+        branch.setStatus(AccountStatus.INACTIVE);
         branchRepository.save(branch);
     }
 

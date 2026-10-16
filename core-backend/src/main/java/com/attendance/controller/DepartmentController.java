@@ -55,7 +55,7 @@ public class DepartmentController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('ADMIN', 'LINE_MANAGER')")
+    @PreAuthorize("hasAnyAuthority('org:write', 'org:structure_propose')")
     @Operation(summary = "Tạo mới phòng ban (Chỉ ADMIN hoặc LINE_MANAGER)")
     public ResponseEntity<ApiResponse<DepartmentResponseDTO>> createDepartment(
             @Valid @RequestBody DepartmentRequestDTO request) {
@@ -64,7 +64,7 @@ public class DepartmentController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'LINE_MANAGER')")
+    @PreAuthorize("hasAnyAuthority('org:write', 'org:structure_propose')")
     @Operation(summary = "Cập nhật thông tin phòng ban (Chỉ ADMIN hoặc LINE_MANAGER)")
     public ResponseEntity<ApiResponse<DepartmentResponseDTO>> updateDepartment(
             @PathVariable("id") Long id,
@@ -74,7 +74,7 @@ public class DepartmentController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('org:write')")
     @Operation(summary = "Vô hiệu hóa phòng ban (Chuyển sang INACTIVE - Chỉ ADMIN)")
     public ResponseEntity<ApiResponse<Void>> deleteDepartment(@PathVariable("id") Long id) {
         departmentService.deleteDepartment(id);
@@ -82,7 +82,7 @@ public class DepartmentController {
     }
 
     @PostMapping("/{id}/assign-manager")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('org:structure_approve')")
     @Operation(summary = "Bổ nhiệm trưởng phòng ban (Chỉ ADMIN)")
     public ResponseEntity<ApiResponse<DepartmentResponseDTO>> assignManager(
             @PathVariable("id") Long id,

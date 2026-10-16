@@ -1,0 +1,31 @@
+@startuml
+!pragma layout smetana
+!include style.puml
+title COM-01 — Cộng tác chấm công khuôn mặt
+object "employee: Nhân viên" as Employee
+object "ui: React ESS" as UI
+object "attendance: Attendance Module" as Attendance
+object "authorization: Authorization Module" as Authz
+object "schedule: Lịch ca" as Schedule
+object "ai: AI Adapter" as Adapter
+object "face: AI Face Service" as AI
+object "record: Attendance/Event" as Record
+object "files: File Module" as Files
+
+Employee --> UI : 1: bắt đầu chấm công
+UI --> Attendance : 1.1: checkInOrOut(evidence, key)
+Attendance --> Authz : 1.1.1: authorize(SELF)
+Authz --> Schedule : 1.1.2: kiểm lịch/scope hợp lệ
+Attendance --> Adapter : 1.1.3: verify(enrollment, ảnh)
+Adapter --> AI : 1.1.3.1: liveness + match 1:1
+AI --> Adapter : 1.1.3.2: verdict/evidence
+Adapter --> Attendance : 1.1.4: kết quả xác minh
+Attendance --> Record : 1.1.5: ghi event và kết quả công
+Attendance --> Files : 1.1.6: lưu reference evidence
+Attendance --> UI : 1.2: lifecycle + nhãn hiển thị
+note bottom of Attendance
+Nếu 1.1.1 hoặc 1.1.3 thất bại: không gửi 1.1.5.
+Số message mô tả thứ tự, không phải mã permission.
+end note
+@enduml
+

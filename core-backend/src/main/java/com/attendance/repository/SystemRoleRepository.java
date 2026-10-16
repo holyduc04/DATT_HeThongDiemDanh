@@ -14,6 +14,8 @@ import java.util.Optional;
 public interface SystemRoleRepository extends JpaRepository<SystemRole, Long> {
     List<SystemRole> findByTenantId(Long tenantId);
     Optional<SystemRole> findByTenantIdAndRoleCode(Long tenantId, String roleCode);
+    Optional<SystemRole> findByRoleCodeAndTenantIdIsNull(String roleCode);
+    Optional<SystemRole> findByRoleCode(String roleCode);
     Optional<SystemRole> findByIdAndTenantId(Long id, Long tenantId);
     boolean existsByTenantIdAndRoleCode(Long tenantId, String roleCode);
     List<SystemRole> findByTenantIdAndIdIn(Long tenantId, Collection<Long> ids);

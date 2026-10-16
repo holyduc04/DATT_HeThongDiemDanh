@@ -38,7 +38,7 @@ public class LeaveTypeController {
     }
 
     @PostMapping
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('leave:policy_manage')")
     @Operation(summary = "Thêm mới loại nghỉ phép (Chỉ ADMIN)")
     public ResponseEntity<ApiResponse<LeaveTypeDTO.Response>> createLeaveType(
             @Valid @RequestBody LeaveTypeDTO.Request request) {
@@ -47,7 +47,7 @@ public class LeaveTypeController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('leave:policy_manage')")
     @Operation(summary = "Cập nhật loại nghỉ phép (Chỉ ADMIN)")
     public ResponseEntity<ApiResponse<LeaveTypeDTO.Response>> updateLeaveType(
             @PathVariable("id") Long id,
@@ -57,7 +57,7 @@ public class LeaveTypeController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('leave:policy_manage')")
     @Operation(summary = "Xóa loại nghỉ phép (Chỉ ADMIN)")
     public ResponseEntity<ApiResponse<Void>> deleteLeaveType(@PathVariable("id") Long id) {
         leaveTypeService.deleteLeaveType(id);

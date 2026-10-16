@@ -2,17 +2,25 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { scheduleApi } from '../../api/scheduleApi';
 import { userApi } from '../../api/userApi';
 import { shiftApi } from '../../api/shiftApi';
-import { Calendar, Plus, Trash2, RefreshCw, UserCheck } from 'lucide-react';
-import { Modal, Form, Select, DatePicker, Input, App, Popconfirm, Tooltip } from 'antd';
+import { Calendar, Plus, Trash2, RefreshCw, UserCheck, Search } from 'lucide-react';
+import { Modal, Form, Select, DatePicker, Input, App, Popconfirm, Tooltip, Pagination } from 'antd';
 import dayjs from 'dayjs';
+import { useAuth } from '../../context/AuthContext';
 
 export const ManageSchedules = () => {
   const { message } = App.useApp();
+  const { hasPermission } = useAuth();
+  const canAssignSchedule = hasPermission('schedule:assign');
   const [schedules, setSchedules] = useState([]);
   const [users, setUsers] = useState([]);
   const [shifts, setShifts] = useState([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
+
+  // Phân trang & Tìm kiếm lịch phân ca
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
+  const [searchEmployee, setSearchEmployee] = useState('');
 
   // Date Range Filter (Default: đầu tuần đến cuối tuần)
   const [dateRange, setDateRange] = useState([
@@ -119,6 +127,20 @@ export const ManageSchedules = () => {
     }
   };
 
+  const filteredSchedules = schedules.filter((s) => {
+    if (!searchEmployee.trim()) return true;
+    const term = searchEmployee.toLowerCase();
+    return (
+      s.employeeName?.toLowerCase().includes(term) ||
+      s.shiftName?.toLowerCase().includes(term) ||
+      s.scheduleDate?.includes(term)
+    );
+  });
+  const pagedSchedules = filteredSchedules.slice(
+    (currentPage - 1) * pageSize,
+    currentPage * pageSize
+  );
+
   return (
     <div className="space-y-6 pb-12">
       {/* Header */}
@@ -133,44 +155,67 @@ export const ManageSchedules = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          <button
-            onClick={() => {
-              onboardingForm.resetFields();
-              setOnboardingModalOpen(true);
-            }}
-            className="inline-flex items-center gap-2 px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold shadow-xs transition"
-          >
-            <UserCheck size={16} />
-            <span>Xếp Ca Tuần Onboarding</span>
-          </button>
-          <button
-            onClick={() => {
-              form.resetFields();
-              setModalOpen(true);
-            }}
-            className="inline-flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-xs transition"
-          >
-            <Plus size={16} />
-            <span>Xếp Ca Theo Ngày</span>
-          </button>
-        </div>
+        {canAssignSchedule && (
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              onClick={() => {
+                onboardingForm.resetFields();
+                setOnboardingModalOpen(true);
+              }}
+              className="inline-flex items-center gap-2 px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold shadow-xs transition"
+            >
+              <UserCheck size={16} />
+              <span>Xếp Ca Tuần Onboarding</span>
+            </button>
+            <button
+              onClick={() => {
+                form.resetFields();
+                setModalOpen(true);
+              }}
+              className="inline-flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-xs transition"
+            >
+              <Plus size={16} />
+              <span>Xếp Ca Theo Ngày</span>
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Date Range Picker Bar */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-3">
-        <div className="flex items-center gap-2 text-xs text-slate-600">
-          <span>Xem lịch trong khoảng:</span>
+      {/* Date Range & Search Bar */}
+      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex flex-col md:flex-row items-center justify-between gap-3">
+        <div className="flex items-center gap-2 text-xs text-slate-600 w-full md:w-auto">
+          <span>Khoảng ngày:</span>
           <DatePicker.RangePicker
             value={dateRange}
-            onChange={(dates) => dates && setDateRange(dates)}
+            onChange={(dates) => {
+              if (dates) {
+                setDateRange(dates);
+                setCurrentPage(1);
+              }
+            }}
             format="YYYY-MM-DD"
             aria-label="Chọn khoảng ngày xem lịch phân ca"
           />
         </div>
 
-        <div className="text-xs text-slate-500 font-medium">
-          Tìm thấy <strong>{schedules.length}</strong> lượt phân ca
+        <div className="relative flex-1 w-full md:max-w-xs">
+          <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+            <Search size={14} />
+          </div>
+          <input
+            type="text"
+            value={searchEmployee}
+            onChange={(e) => {
+              setSearchEmployee(e.target.value);
+              setCurrentPage(1);
+            }}
+            placeholder="Tìm theo tên nhân viên hoặc ca..."
+            className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+        </div>
+
+        <div className="text-xs text-slate-500 font-medium whitespace-nowrap">
+          Tìm thấy <strong>{filteredSchedules.length}</strong> / <strong>{schedules.length}</strong> lượt phân ca
         </div>
       </div>
 
@@ -192,9 +237,9 @@ export const ManageSchedules = () => {
       )}
 
       {/* Schedule Table */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden w-full max-w-full">
+        <div className="overflow-x-auto w-full max-w-full">
+          <table className="w-full min-w-[750px] text-left text-xs">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase tracking-wider text-[11px] font-semibold">
                 <th className="w-[16%] py-3 px-2 sm:px-3 whitespace-nowrap">Ngày làm việc</th>
@@ -213,14 +258,18 @@ export const ManageSchedules = () => {
                     </span>
                   </td>
                 </tr>
-              ) : schedules.length === 0 ? (
+              ) : filteredSchedules.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="py-8 text-center text-slate-400">
-                    {loadError ? 'Không tải được lịch phân ca. Vui lòng thử lại.' : 'Chưa có lịch phân ca nào trong khoảng thời gian đã chọn.'}
+                    {loadError
+                      ? 'Không tải được lịch phân ca. Vui lòng thử lại.'
+                      : schedules.length === 0
+                      ? 'Chưa có lịch phân ca nào trong khoảng thời gian đã chọn.'
+                      : 'Không tìm thấy lịch phân ca phù hợp.'}
                   </td>
                 </tr>
               ) : (
-                schedules.map((s) => (
+                pagedSchedules.map((s) => (
                   <tr key={s.id} className="hover:bg-slate-50/80 transition">
                     <td className="py-3 px-2 sm:px-3 font-semibold text-slate-900 text-xs font-mono whitespace-nowrap">
                       {s.scheduleDate}
@@ -239,25 +288,50 @@ export const ManageSchedules = () => {
                       {s.note || '—'}
                     </td>
                     <td className="py-3 px-2 sm:px-3 text-right whitespace-nowrap">
-                      <Popconfirm
-                        title="Hủy phân ca?"
-                        description="Nhân viên sẽ quay về ca mặc định vào ngày này."
-                        onConfirm={() => handleDelete(s.id)}
-                        okText="Xóa"
-                        cancelText="Hủy"
-                      >
-                        <Tooltip title="Hủy phân ca">
-                          <button className="p-1 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded transition">
-                            <Trash2 size={13} />
-                          </button>
-                        </Tooltip>
-                      </Popconfirm>
+                      {canAssignSchedule ? (
+                        <Popconfirm
+                          title="Hủy phân ca?"
+                          description="Nhân viên sẽ quay về ca mặc định vào ngày này."
+                          onConfirm={() => handleDelete(s.id)}
+                          okText="Xóa"
+                          cancelText="Hủy"
+                        >
+                          <Tooltip title="Hủy phân ca">
+                            <button className="p-1 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded transition">
+                              <Trash2 size={13} />
+                            </button>
+                          </Tooltip>
+                        </Popconfirm>
+                      ) : (
+                        <span className="text-[11px] text-slate-400 italic">Chỉ xem</span>
+                      )}
                     </td>
                   </tr>
                 ))
               )}
             </tbody>
           </table>
+        </div>
+
+        {/* Footer Phân Trang */}
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-4 bg-slate-50 border-t border-slate-200">
+          <div className="text-xs text-slate-500">
+            Hiển thị <strong>{filteredSchedules.length > 0 ? (currentPage - 1) * pageSize + 1 : 0}</strong> -{' '}
+            <strong>{Math.min(currentPage * pageSize, filteredSchedules.length)}</strong> trên tổng số{' '}
+            <strong>{filteredSchedules.length}</strong> lượt phân ca
+          </div>
+          <Pagination
+            current={currentPage}
+            pageSize={pageSize}
+            total={filteredSchedules.length}
+            showSizeChanger
+            pageSizeOptions={['10', '15', '20', '50']}
+            onChange={(p, size) => {
+              setCurrentPage(p);
+              setPageSize(size);
+            }}
+            size="small"
+          />
         </div>
       </div>
 

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { userApi } from '../../api/userApi';
 import { ShieldAlert, RefreshCw, AlertTriangle } from 'lucide-react';
-import { Modal, App, Select, Input } from 'antd';
+import { Modal, App, Select, Input, Pagination } from 'antd';
 import { getAuditActionLabel, AUDIT_ACTION_OPTIONS } from '../../utils/displayLabels';
 
 const formatDateTime = (value) => {
@@ -19,6 +19,8 @@ export const AuditLogs = () => {
   const [selectedLog, setSelectedLog] = useState(null);
   const [actionFilter, setActionFilter] = useState('');
   const [performerFilter, setPerformerFilter] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
 
   const loadLogs = useCallback(async () => {
     setLoading(true);
@@ -27,9 +29,10 @@ export const AuditLogs = () => {
       const res = await userApi.getAuditLogs({
         action: actionFilter || undefined,
         performedBy: performerFilter || undefined,
-        limit: 150,
+        limit: 200,
       });
       setLogs(res || []);
+      setCurrentPage(1);
     } catch (err) {
       setLoadError('Không thể tải nhật ký kiểm toán. Vui lòng thử lại.');
       message.error('Không thể tải nhật ký kiểm toán!');
@@ -41,6 +44,11 @@ export const AuditLogs = () => {
   useEffect(() => {
     loadLogs();
   }, [loadLogs]);
+
+  const pagedLogs = React.useMemo(() => {
+    const startIndex = (currentPage - 1) * pageSize;
+    return logs.slice(startIndex, startIndex + pageSize);
+  }, [logs, currentPage, pageSize]);
 
   return (
     <div className="space-y-6 pb-12">
@@ -118,9 +126,9 @@ export const AuditLogs = () => {
       )}
 
       {/* Logs Table */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden w-full max-w-full">
+        <div className="overflow-x-auto w-full max-w-full">
+          <table className="w-full min-w-[760px] text-left text-xs">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase tracking-wider text-[11px] font-semibold">
                 <th className="w-[18%] py-3 px-2 sm:px-3 whitespace-nowrap">Thời gian</th>
@@ -152,7 +160,7 @@ export const AuditLogs = () => {
                   </td>
                 </tr>
               ) : (
-                logs.map((log) => (
+                pagedLogs.map((log) => (
                   <tr key={log.id} className="hover:bg-slate-50/80 transition">
                     <td className="py-3 px-2 sm:px-3 font-mono text-slate-500 text-xs whitespace-nowrap">
                       {formatDateTime(log.performedAt || log.createdAt)}
@@ -186,6 +194,26 @@ export const AuditLogs = () => {
             </tbody>
           </table>
         </div>
+
+        {/* Footer phân trang */}
+        {logs.length > 0 && (
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-4 bg-slate-50 border-t border-slate-200">
+            <div className="text-xs text-slate-500">
+              Hiển thị {Math.min((currentPage - 1) * pageSize + 1, logs.length)} - {Math.min(currentPage * pageSize, logs.length)} trên tổng số {logs.length} bản ghi
+            </div>
+            <Pagination
+              current={currentPage}
+              pageSize={pageSize}
+              total={logs.length}
+              pageSizeOptions={['10', '15', '20', '50']}
+              showSizeChanger
+              onChange={(page, size) => {
+                setCurrentPage(page);
+                setPageSize(size);
+              }}
+            />
+          </div>
+        )}
       </div>
 
       {/* Modal View Diff */}

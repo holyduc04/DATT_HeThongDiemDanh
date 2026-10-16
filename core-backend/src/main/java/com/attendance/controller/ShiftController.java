@@ -2,7 +2,7 @@ package com.attendance.controller;
 
 import com.attendance.dto.ApiResponse;
 import com.attendance.exception.AppException;
-import com.attendance.exception.ErrorCode;
+import com.attendance.enums.ErrorCode;
 import com.attendance.model.Shift;
 import com.attendance.model.User;
 import com.attendance.repository.ShiftRepository;
@@ -24,6 +24,7 @@ public class ShiftController {
     private final ShiftRepository shiftRepository;
     private final AuditLogService auditLogService;
     private final AuthenticatedUserService authenticatedUserService;
+    private final com.attendance.service.ShiftQuotaService shiftQuotaService;
 
     // 1. Lấy danh sách toàn bộ các Ca làm việc
     @GetMapping("/all")
@@ -66,6 +67,10 @@ public class ShiftController {
         existingShift.setShiftName(shiftDetails.getShiftName());
         existingShift.setStartTime(shiftDetails.getStartTime());
         existingShift.setEndTime(shiftDetails.getEndTime());
+        if (shiftDetails.getMaxSlots() != null) {
+            existingShift.setMaxSlots(shiftDetails.getMaxSlots());
+            shiftQuotaService.invalidateQuota(operator.getTenantId(), id, null);
+        }
 
         Shift updatedShift = shiftRepository.save(existingShift);
         auditLogService.record(
@@ -90,6 +95,7 @@ public class ShiftController {
         String oldValues = describeShift(shiftOpt.get());
         try {
             shiftRepository.deleteById(id);
+            shiftQuotaService.invalidateQuota(operator.getTenantId(), id, null);
             auditLogService.record(
                     "DELETE_SHIFT",
                     "Shift",
@@ -109,9 +115,10 @@ public class ShiftController {
         }
 
         return String.format(
-                "Name: %s, StartTime: %s, EndTime: %s",
+                "Name: %s, StartTime: %s, EndTime: %s, MaxSlots: %s",
                 shift.getShiftName(),
                 shift.getStartTime(),
-                shift.getEndTime());
+                shift.getEndTime(),
+                shift.getMaxSlots());
     }
 }

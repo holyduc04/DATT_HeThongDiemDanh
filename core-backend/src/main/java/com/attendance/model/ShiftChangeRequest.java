@@ -1,11 +1,9 @@
 package com.attendance.model;
 
+import com.attendance.enums.ApprovalStatus;
 import jakarta.persistence.*;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Getter;
-import lombok.NoArgsConstructor;
-import lombok.Setter;
+import lombok.*;
+
 import java.sql.Date;
 import java.sql.Timestamp;
 
@@ -27,25 +25,40 @@ public class ShiftChangeRequest {
 
     @ManyToOne
     @JoinColumn(name = "user_id", nullable = false)
-    private User user; // Người làm đơn xin đổi ca
+    private User user; // Người làm đơn xin đổi ca (Peer A)
+
+    @ManyToOne
+    @JoinColumn(name = "target_user_id")
+    private User targetUser; // Người đổi ca cùng (Peer B)
 
     @Column(name = "target_date", nullable = false)
     private Date targetDate; // Ngày muốn xin đổi ca
 
     @ManyToOne
     @JoinColumn(name = "current_shift_id")
-    private Shift currentShift; // Ca hiện tại / ca mặc định
+    private Shift currentShift; // Ca hiện tại / ca mặc định của Peer A
 
     @ManyToOne
     @JoinColumn(name = "requested_shift_id", nullable = false)
     private Shift requestedShift; // Ca mong muốn chuyển sang
+
+    @Column(name = "target_schedule_id")
+    private Long targetScheduleId;
 
     @Column(name = "reason", length = 500)
     private String reason; // Lý do xin đổi ca
 
     @Builder.Default
     @Column(name = "status", nullable = false)
-    private String status = ApprovalStatus.PENDING.value();
+    @Enumerated(EnumType.STRING)
+    private ApprovalStatus status = ApprovalStatus.PENDING;
+
+    @Builder.Default
+    @Column(name = "peer_accepted", nullable = false)
+    private Boolean peerAccepted = false;
+
+    @Column(name = "peer_accepted_at")
+    private Timestamp peerAcceptedAt;
 
     @ManyToOne
     @JoinColumn(name = "approver_id")

@@ -66,7 +66,7 @@ export const AuthProvider = ({ children }) => {
       setPermissions(userPermissions);
       setMustChangePassword(changePass);
 
-      return { success: true, role: userRole, mustChangePassword: changePass };
+      return { success: true, role: userRole, permissions: userPermissions, mustChangePassword: changePass };
     } catch (error) {
       const message = error.response?.data?.message || (typeof error.response?.data === 'string' ? error.response?.data : error.message) || 'Đăng nhập thất bại. Vui lòng kiểm tra lại!';
       return { success: false, message };
@@ -100,13 +100,10 @@ export const AuthProvider = ({ children }) => {
     localStorage.setItem('must_change_password', 'false');
   };
 
+  const isSuperAdmin = role === 'ROLE_SUPER_ADMIN' || roles.includes('ROLE_SUPER_ADMIN');
+
   const hasPermission = (code) => {
     if (!code) return false;
-    // SoD: Quản trị viên IT không tự động có quyền tiền lương cá nhân
-    if (code.startsWith('payroll:')) {
-      return permissions.includes(code);
-    }
-    if (role === 'ROLE_ADMIN' || roles.includes('ROLE_ADMIN')) return true;
     return permissions.includes(code);
   };
 
@@ -123,10 +120,11 @@ export const AuthProvider = ({ children }) => {
     return codeList.some((c) => role === c || roles.includes(c));
   };
 
-  const isAdmin = role === 'ROLE_ADMIN' || roles.includes('ROLE_ADMIN');
+  const isAdmin = (role === 'ROLE_ADMIN' || roles.includes('ROLE_ADMIN')) && !isSuperAdmin;
+  const isHrOfficer = role === 'ROLE_HR_OFFICER' || roles.includes('ROLE_HR_OFFICER');
   const isExecutive = role === 'ROLE_EXECUTIVE' || roles.includes('ROLE_EXECUTIVE');
   const isLineManager = role === 'ROLE_LINE_MANAGER' || roles.includes('ROLE_LINE_MANAGER') || role === 'ROLE_MANAGER' || roles.includes('ROLE_MANAGER');
-  const isPayrollOfficer = role === 'ROLE_HR_PAYROLL' || roles.includes('ROLE_HR_PAYROLL');
+  const isPayrollOfficer = role === 'ROLE_PAYROLL_OFFICER' || roles.includes('ROLE_PAYROLL_OFFICER') || role === 'ROLE_HR_PAYROLL' || roles.includes('ROLE_HR_PAYROLL');
   const isEmployee = role === 'ROLE_EMPLOYEE' || roles.includes('ROLE_EMPLOYEE');
 
   return (
@@ -147,7 +145,9 @@ export const AuthProvider = ({ children }) => {
         logout,
         markPasswordChanged,
         isAuthenticated: Boolean(token),
+        isSuperAdmin,
         isAdmin,
+        isHrOfficer,
         isExecutive,
         isLineManager,
         isManager: isLineManager,

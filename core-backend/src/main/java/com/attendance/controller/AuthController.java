@@ -3,9 +3,9 @@ package com.attendance.controller;
 import com.attendance.dto.ApiResponse;
 import com.attendance.dto.UserResponseDTO;
 import com.attendance.exception.AppException;
-import com.attendance.exception.ErrorCode;
+import com.attendance.enums.ErrorCode;
 import com.attendance.model.User;
-import com.attendance.model.AccountStatus;
+import com.attendance.enums.AccountStatus;
 import com.attendance.repository.UserRepository;
 import com.attendance.security.JwtUtils;
 import com.attendance.service.AuthenticatedUserService;
@@ -65,7 +65,7 @@ public class AuthController {
         if (userOpt.isPresent()) {
             User user = userOpt.get();
 
-            if (AccountStatus.fromValue(user.getStatus()) != AccountStatus.ACTIVE) {
+            if (user.getStatus() != AccountStatus.ACTIVE) {
                 logger.warn("Login rejected for email: {}. Account status: {}", email, user.getStatus());
                 throw new AppException(ErrorCode.ACCOUNT_LOCKED);
             }

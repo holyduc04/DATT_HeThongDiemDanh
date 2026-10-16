@@ -28,27 +28,27 @@ public class RbacController {
     private final AuthenticatedUserService authenticatedUserService;
 
     @GetMapping("/permissions")
-    @PreAuthorize("hasAnyAuthority('role:manage', 'ROLE_ADMIN')")
+    @PreAuthorize("hasAuthority('role:manage')")
     public ResponseEntity<ApiResponse<List<PermissionDTO>>> getAllPermissions() {
         return ResponseEntity.ok(ApiResponse.success(rbacService.getAllPermissions()));
     }
 
     @GetMapping("/roles")
-    @PreAuthorize("hasAnyAuthority('role:manage', 'ROLE_ADMIN')")
+    @PreAuthorize("hasAuthority('role:manage')")
     public ResponseEntity<ApiResponse<List<RoleDTO>>> getRoles() {
         Long tenantId = dataScopeService.currentTenantId();
         return ResponseEntity.ok(ApiResponse.success(rbacService.getRolesByTenant(tenantId)));
     }
 
     @GetMapping("/roles/{id}")
-    @PreAuthorize("hasAnyAuthority('role:manage', 'ROLE_ADMIN')")
+    @PreAuthorize("hasAuthority('role:manage')")
     public ResponseEntity<ApiResponse<RoleDTO>> getRoleById(@PathVariable Long id) {
         Long tenantId = dataScopeService.currentTenantId();
         return ResponseEntity.ok(ApiResponse.success(rbacService.getRoleById(tenantId, id)));
     }
 
     @PostMapping("/roles")
-    @PreAuthorize("hasAnyAuthority('role:manage', 'ROLE_ADMIN')")
+    @PreAuthorize("hasAuthority('role:manage')")
     public ResponseEntity<ApiResponse<RoleDTO>> createRole(@RequestBody RoleRequestDTO request) {
         Long tenantId = dataScopeService.currentTenantId();
         User actor = authenticatedUserService.getCurrentUser();
@@ -57,7 +57,7 @@ public class RbacController {
     }
 
     @PutMapping("/roles/{id}")
-    @PreAuthorize("hasAnyAuthority('role:manage', 'ROLE_ADMIN')")
+    @PreAuthorize("hasAuthority('role:manage')")
     public ResponseEntity<ApiResponse<RoleDTO>> updateRole(
             @PathVariable Long id,
             @RequestBody RoleRequestDTO request) {
@@ -68,7 +68,7 @@ public class RbacController {
     }
 
     @DeleteMapping("/roles/{id}")
-    @PreAuthorize("hasAnyAuthority('role:manage', 'ROLE_ADMIN')")
+    @PreAuthorize("hasAuthority('role:manage')")
     public ResponseEntity<ApiResponse<Void>> deleteRole(@PathVariable Long id) {
         Long tenantId = dataScopeService.currentTenantId();
         User actor = authenticatedUserService.getCurrentUser();
@@ -77,7 +77,7 @@ public class RbacController {
     }
 
     @PostMapping("/users/{id}/roles")
-    @PreAuthorize("hasAnyAuthority('role:manage', 'ROLE_ADMIN')")
+    @PreAuthorize("hasAuthority('role:manage')")
     public ResponseEntity<ApiResponse<Void>> assignRoles(
             @PathVariable Long id,
             @RequestBody UserRoleAssignmentDTO request) {
@@ -88,13 +88,13 @@ public class RbacController {
     }
 
     @GetMapping("/job-titles/{id}/permissions")
-    @PreAuthorize("hasAnyAuthority('role:manage', 'ROLE_ADMIN')")
+    @PreAuthorize("hasAuthority('role:manage')")
     public ResponseEntity<ApiResponse<Set<String>>> getJobTitlePermissions(@PathVariable Long id) {
         return ResponseEntity.ok(ApiResponse.success(rbacService.getJobTitlePermissions(id)));
     }
 
     @PutMapping("/job-titles/{id}/permissions")
-    @PreAuthorize("hasAnyAuthority('role:manage', 'ROLE_ADMIN')")
+    @PreAuthorize("hasAuthority('role:manage')")
     public ResponseEntity<ApiResponse<Set<String>>> updateJobTitlePermissions(
             @PathVariable Long id,
             @RequestBody Set<String> permissionCodes) {

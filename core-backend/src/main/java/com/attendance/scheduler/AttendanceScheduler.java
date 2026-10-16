@@ -2,8 +2,8 @@ package com.attendance.scheduler;
 
 import com.attendance.model.Attendance;
 import com.attendance.model.User;
-import com.attendance.model.UserRole;
-import com.attendance.model.AccountStatus;
+import com.attendance.enums.UserRole;
+import com.attendance.enums.AccountStatus;
 import com.attendance.repository.AttendanceRepository;
 import com.attendance.repository.UserRepository;
 import com.attendance.service.EmailService;
@@ -60,7 +60,7 @@ public class AttendanceScheduler {
             // Bỏ qua Quản trị viên, Ban Lãnh Đạo và những nhân viên đã nghỉ việc (INACTIVE)
             UserRole role = UserRole.fromValue(user.getRole());
             if (role == UserRole.ADMIN || role == UserRole.EXECUTIVE
-                    || AccountStatus.fromValue(user.getStatus()) != AccountStatus.ACTIVE) {
+                    || user.getStatus() != AccountStatus.ACTIVE) {
                 continue;
             }
 
@@ -78,7 +78,7 @@ public class AttendanceScheduler {
                     Attendance absentRecord = Attendance.builder()
                             .user(user)
                             .date(today)
-                            .status(com.attendance.model.AttendanceStatus.ABSENT)
+                            .status(com.attendance.enums.AttendanceStatus.ABSENT)
                             .note("Hệ thống tự động ghi nhận vắng mặt (Không check-in trong ngày).")
                             .build();
 
@@ -106,8 +106,8 @@ public class AttendanceScheduler {
                 }
 
                 // Nếu không phải ca phép thì chốt Quên Check-out
-                if (active.getStatus() != com.attendance.model.AttendanceStatus.APPROVED_LEAVE) {
-                    active.setStatus(com.attendance.model.AttendanceStatus.FORGOT_CHECKOUT);
+                if (active.getStatus() != com.attendance.enums.AttendanceStatus.APPROVED_LEAVE) {
+                    active.setStatus(com.attendance.enums.AttendanceStatus.FORGOT_CHECKOUT);
                     active.setNote("Hệ thống tự động chốt ca do nhân viên quên Check-out cuối ca.");
                     recordsToSave.add(active);
 

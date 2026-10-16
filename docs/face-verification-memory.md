@@ -88,7 +88,7 @@ không qua GPS/face (lỗ hổng luồng riêng, chưa thuộc case này).
 early-exit (đủ 2 MATCH pass ngay / hết khả năng đủ reject ngay), snapshot = frame MATCH đầu tiên.
 Fallback `image_base64` đơn giữ tương thích client cũ/testbench. Remote-check-in giữ 1 ảnh
 (endpoint `Map<String,String>` không đổi). Cần user test e2e: genuine pass, giơ ảnh reject,
-1 frame mờ vẫn pass (2/3). Plan chi tiết ở `tasks/plan.md`.
+1 frame mờ vẫn pass (2/3). Kế hoạch cũ đã được lưu trữ khi dọn tài liệu ngày 2026-10-11; dùng mô tả và trạng thái kiểm chứng trong case memory này, không dùng checklist cũ làm tiến độ hiện tại.
 
 ## CASE C3 — Tách mã lỗi + preprocess chung (A1/A2/A3) — ✅ ĐÃ XONG
 
@@ -372,4 +372,3 @@ Local disk: không dùng (dù Dockerfile tạo `/app/uploads`). Cloudinary lỗi
   - Concurrency 20: RPS = 44.5 req/s, P50 = 372.7 ms, Success = 100%
   - Concurrency 50: RPS = 39.7 req/s, P50 = 1186.3 ms, Success = 100%
   - Concurrency 100: RPS = 19.4 req/s, Success = 96.3%
-

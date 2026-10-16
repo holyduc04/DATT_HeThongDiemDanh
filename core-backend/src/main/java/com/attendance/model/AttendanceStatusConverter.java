@@ -1,5 +1,6 @@
 package com.attendance.model;
 
+import com.attendance.enums.AttendanceStatus;
 import jakarta.persistence.AttributeConverter;
 import jakarta.persistence.Converter;
 

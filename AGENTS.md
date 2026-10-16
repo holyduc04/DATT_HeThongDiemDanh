@@ -200,3 +200,6 @@ Khi bắt đầu đề xuất, lập kế hoạch hoặc báo cáo thực hiện
 - Nội dung tự do dài (tên, địa chỉ, mô tả, lý do...) được phép dùng ellipsis để bảo vệ layout nhưng bắt buộc có tooltip/title hoặc vùng xem đầy đủ. Không dùng ellipsis để thay thế nhãn enum.
 - Khi Backend thêm/sửa enum, phải cập nhật mapping và rà soát mọi page đang render enum trước khi kết thúc task.
 - Với entity có `code/id` và `name`, UI chỉ được hiển thị `name`; cấm các dạng `code - name`, `name (code)` hoặc mã cạnh tên trong list, select, title, badge và detail. Mã chỉ giữ ở `value`, request/API, filter kỹ thuật và form cấu hình bắt buộc nhập mã.
+
+## 10. HARNESS AGENTS (Bắt buộc)
+- Trước khi bắt đầu làm 1 feature bất kỳ đều phải đọc thư mục `.agent/HARNESS`

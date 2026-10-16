@@ -1,0 +1,20 @@
+- generic [ref=f3e4]:
+  - generic [ref=f3e5]:
+    - heading "Hệ Thống Điểm Danh & Quản Lý Ca" [level=2] [ref=f3e11]
+    - paragraph [ref=f3e12]: Ứng dụng Nhận diện Khuôn mặt & Tính lương Tự động
+  - generic [ref=f3e14]:
+    - generic [ref=f3e15]:
+      - generic [ref=f3e16]:
+        - generic [ref=f3e17]: Email nhân viên
+        - textbox "admin@attendance.com" [ref=f3e19]
+      - generic [ref=f3e20]:
+        - generic [ref=f3e21]:
+          - generic [ref=f3e22]: Mật khẩu
+          - link "Quên mật khẩu?" [ref=f3e23] [cursor=pointer]:
+            - /url: /forgot-password
+        - textbox "••••••••" [ref=f3e25]
+      - button "Đăng nhập hệ thống" [ref=f3e26]
+    - generic [ref=f3e30]:
+      - text: Vui lòng dùng tài khoản được cấp. Quên mật khẩu?
+      - link "Đặt lại tại đây" [ref=f3e31] [cursor=pointer]:
+        - /url: /forgot-password

@@ -1,8 +1,19 @@
 const ROLE_LABELS = {
-  ROLE_EMPLOYEE: 'Nhân viên',
+  ROLE_SUPER_ADMIN: 'Quản trị viên nền tảng (Super Admin)',
+  ROLE_ADMIN: 'Quản trị viên IT',
+  ROLE_HR_OFFICER: 'Chuyên viên Nhân sự (HR)',
+  ROLE_PAYROLL_OFFICER: 'Kế toán Tiền lương (Payroll)',
+  ROLE_HR_PAYROLL: 'Kế toán Tiền lương (Payroll)',
+  ROLE_EXECUTIVE: 'Ban Giám Đốc',
+  ROLE_LINE_MANAGER: 'Trưởng phòng ban',
   ROLE_MANAGER: 'Quản lý',
-  ROLE_EXECUTIVE: 'Ban lãnh đạo',
-  ROLE_ADMIN: 'Quản trị hệ thống',
+  ROLE_EMPLOYEE: 'Nhân viên',
+};
+
+export const TENANT_STATUS_LABELS = {
+  ACTIVE: 'Đang hoạt động',
+  LOCKED: 'Đã tạm khóa',
+  INACTIVE: 'Ngừng kích hoạt',
 };
 
 const ACCOUNT_STATUS_LABELS = {
@@ -22,6 +33,43 @@ export const REQUEST_STATUS = Object.freeze({
   APPROVED: 'APPROVED',
   REJECTED: 'REJECTED',
 });
+
+const DISBURSEMENT_STATUS_LABELS = {
+  DRAFT: 'Bản nháp',
+  SIGNED: 'Đã ký số',
+  EXPORTED_PENDING_RECONCILIATION: 'Đã xuất UNC chờ đối soát',
+  PROCESSING: 'Đang xử lý ngân hàng',
+  SUCCESS: 'Đã giải ngân thành công',
+  FAILED: 'Lỗi giải ngân',
+};
+
+export const TIMESHEET_STATUS_LABELS = {
+  OPEN: 'Đang mở',
+  LOCKED: 'Đã khóa sổ',
+  REOPENED: 'Đã mở lại',
+  ARCHIVED: 'Đã lưu trữ',
+};
+
+export const TIMESHEET_CONFIRM_STATUS_LABELS = {
+  PENDING: 'Chờ xác nhận',
+  CONFIRMED: 'Đã xác nhận',
+  REJECTED: 'Bị từ chối',
+};
+
+export const PAYROLL_REVISION_STATUS_LABELS = {
+  DRAFT: 'Bản nháp',
+  CALCULATED: 'Đã tính toán',
+  VERIFIED: 'Đã thẩm tra',
+  APPROVED: 'Đã phê duyệt',
+  PAID: 'Đã chi trả',
+  INVALIDATED: 'Đã hủy hiệu lực',
+};
+
+export const SERVICE_STATUS_LABELS = {
+  UP: 'Hoạt động bình thường',
+  DOWN: 'Mất kết nối',
+  DEGRADED: 'Chập chờn / Cảnh báo',
+};
 
 const ATTENDANCE_STATUS_LABELS = {
   ON_TIME: 'Đúng giờ', LATE: 'Đi muộn', EARLY_LEAVE: 'Về sớm',
@@ -69,9 +117,16 @@ export const getVerificationModeLabel = (value) => labelFrom(VERIFICATION_MODE_L
 export const getAuditActionLabel = (value) => labelFrom(AUDIT_ACTION_LABELS, value);
 export const getMetadataGroupLabel = (value) => labelFrom(METADATA_GROUP_LABELS, value);
 export const getLeaveRequestTypeLabel = (value) => labelFrom(LEAVE_REQUEST_TYPE_LABELS, value);
+export const getDisbursementStatusLabel = (value) => labelFrom(DISBURSEMENT_STATUS_LABELS, value);
+export const getTenantStatusLabel = (value) => labelFrom(TENANT_STATUS_LABELS, value);
+export const getServiceStatusLabel = (value) => labelFrom(SERVICE_STATUS_LABELS, value);
+export const getTimesheetStatusLabel = (value) => labelFrom(TIMESHEET_STATUS_LABELS, value);
+export const getTimesheetConfirmStatusLabel = (value) => labelFrom(TIMESHEET_CONFIRM_STATUS_LABELS, value);
+export const getPayrollRevisionStatusLabel = (value) => labelFrom(PAYROLL_REVISION_STATUS_LABELS, value);
 
 export const ROLE_OPTIONS = Object.entries(ROLE_LABELS).map(([value, label]) => ({ value, label }));
 export const ACCOUNT_STATUS_OPTIONS = Object.entries(ACCOUNT_STATUS_LABELS).map(([value, label]) => ({ value, label }));
+export const TENANT_STATUS_OPTIONS = Object.entries(TENANT_STATUS_LABELS).map(([value, label]) => ({ value, label }));
 export const REQUEST_STATUS_OPTIONS = Object.entries(REQUEST_STATUS_LABELS).map(([value, label]) => ({ value, label }));
 export const ATTENDANCE_STATUS_OPTIONS = Object.entries(ATTENDANCE_STATUS_LABELS).map(([value, label]) => ({ value, label }));
 export const AUDIT_ACTION_OPTIONS = Object.entries(AUDIT_ACTION_LABELS).map(([value, label]) => ({ value, label }));
@@ -80,8 +135,28 @@ export const LEAVE_REQUEST_TYPE_OPTIONS = LEAVE_REQUEST_TYPE_CANONICAL.map((valu
   label: LEAVE_REQUEST_TYPE_LABELS[value],
 }));
 export const METADATA_GROUP_OPTIONS = Object.entries(METADATA_GROUP_LABELS).map(([value, label]) => ({ value, label }));
+export const DISBURSEMENT_STATUS_OPTIONS = Object.entries(DISBURSEMENT_STATUS_LABELS).map(([value, label]) => ({ value, label }));
+export const SERVICE_STATUS_OPTIONS = Object.entries(SERVICE_STATUS_LABELS).map(([value, label]) => ({ value, label }));
 
 export const hasRoleLabel = (value) => Object.prototype.hasOwnProperty.call(ROLE_LABELS, value);
 export const hasAccountStatusLabel = (value) => Object.prototype.hasOwnProperty.call(ACCOUNT_STATUS_LABELS, value);
+export const hasTenantStatusLabel = (value) => Object.prototype.hasOwnProperty.call(TENANT_STATUS_LABELS, value);
 export const hasRequestStatusLabel = (value) => Object.prototype.hasOwnProperty.call(REQUEST_STATUS_LABELS, value);
 export const hasAttendanceStatusLabel = (value) => Object.prototype.hasOwnProperty.call(ATTENDANCE_STATUS_LABELS, value);
+export const hasDisbursementStatusLabel = (value) => Object.prototype.hasOwnProperty.call(DISBURSEMENT_STATUS_LABELS, value);
+export const hasServiceStatusLabel = (value) => Object.prototype.hasOwnProperty.call(SERVICE_STATUS_LABELS, value);
+
+export const cleanVietnameseText = (str) => {
+  if (!str) return '';
+  if (typeof str !== 'string') return str;
+  if (!str.includes('Ã') && !str.includes('Â') && !str.includes('â') && !str.includes('¢') && !str.includes('áº')) {
+    return str;
+  }
+  try {
+    const bytes = Uint8Array.from([...str].map((c) => c.charCodeAt(0) & 0xff));
+    const decoded = new TextDecoder('utf-8').decode(bytes);
+    return decoded;
+  } catch (e) {
+    return str;
+  }
+};

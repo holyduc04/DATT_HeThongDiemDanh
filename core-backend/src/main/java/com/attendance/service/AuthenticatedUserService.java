@@ -20,16 +20,29 @@ public class AuthenticatedUserService {
         }
 
         Object principal = authentication.getPrincipal();
-        Long userId;
-        if (principal instanceof Long id) {
+        Long userId = null;
+        if (principal instanceof User user) {
+            userId = user.getId();
+        } else if (principal instanceof Long id) {
             userId = id;
         } else if (principal instanceof Number number) {
             userId = number.longValue();
         } else {
-            userId = Long.parseLong(principal.toString());
+            try {
+                userId = Long.parseLong(principal.toString());
+            } catch (Exception ignored) {
+            }
         }
 
-        return userRepository.findById(userId)
-                .orElseThrow(() -> new RuntimeException("Nguoi dung khong hop le!"));
+        if (userId != null) {
+            return userRepository.findById(userId)
+                    .orElseThrow(() -> new RuntimeException("Nguoi dung khong hop le!"));
+        }
+
+        if (principal instanceof User user) {
+            return user;
+        }
+
+        throw new RuntimeException("Nguoi dung khong hop le!");
     }
 }

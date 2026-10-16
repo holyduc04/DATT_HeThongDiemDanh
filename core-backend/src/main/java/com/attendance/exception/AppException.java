@@ -1,5 +1,6 @@
 package com.attendance.exception;
 
+import com.attendance.enums.ErrorCode;
 import lombok.Getter;
 
 @Getter

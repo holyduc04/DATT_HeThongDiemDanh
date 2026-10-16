@@ -1,6 +1,7 @@
 package com.attendance.security;
 
-import com.attendance.model.AccountStatus;
+import com.attendance.enums.AccountStatus;
+import com.attendance.model.User;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -80,8 +81,18 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 }
             }
 
+            // Tạo đối tượng User nhẹ (in-memory) từ thông tin Token để cấp cho SecurityContext
+            Long tenantId = jwtUtils.getTenantIdFromToken(token);
+            User userPrincipal = User.builder()
+                    .id(userId)
+                    .tenantId(tenantId)
+                    .role(role)
+                .status(com.attendance.enums.AccountStatus.fromValue(status))
+                    .mustChangePassword(mustChangePassword)
+                    .build();
+
             UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
-                    userId, null, authorities);
+                    userPrincipal, null, authorities);
 
             SecurityContextHolder.getContext().setAuthentication(authentication);
         }

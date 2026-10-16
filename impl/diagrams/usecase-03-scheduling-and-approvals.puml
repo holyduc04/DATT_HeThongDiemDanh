@@ -1,0 +1,55 @@
+@startuml
+!pragma layout smetana
+!include style.puml
+left to right direction
+title UC-03 — Phân ca, đơn từ và phê duyệt vận hành
+actor "Nhân viên A" as A
+actor "Nhân viên B" as B
+actor "Quản lý đơn vị" as Manager
+actor "Chuyên viên\nnhân sự" as HR
+actor "Lãnh đạo\ndoanh nghiệp" as Executive
+rectangle "Hệ thống chấm công" {
+  usecase "Đề xuất quy chế ca" as ProposeShiftPolicy
+  usecase "Phê duyệt quy chế ca" as ApproveShiftPolicy
+  usecase "Phân công và tra cứu\nlịch ca" as Assign
+  usecase "Đề xuất đổi ca" as ProposeSwap
+  usecase "Chấp thuận / từ chối\nđổi ca" as AcceptSwap
+  usecase "Phê duyệt đổi ca" as ApproveSwap
+  usecase "Nộp đơn nghỉ phép,\ntăng ca hoặc giải trình" as SubmitRequest
+  usecase "Duyệt đơn nghỉ phép" as ApproveLeave
+  usecase "Duyệt đơn tăng ca" as ApproveOt
+  usecase "Duyệt giải trình\nchấm công" as ApproveCorrection
+  usecase "Duyệt chấm công\nngoài vị trí" as ApproveRemote
+  usecase "Thiết lập ủy quyền\nphê duyệt tạm thời" as Delegate
+}
+HR -- ProposeShiftPolicy
+HR -- Assign
+HR -- ApproveSwap
+HR -- ApproveLeave
+HR -- ApproveOt
+HR -- ApproveCorrection
+HR -- ApproveRemote
+A -- ProposeSwap
+B -- AcceptSwap
+A -- SubmitRequest
+Manager -- Assign
+Manager -- ApproveSwap
+Manager -- ApproveLeave
+Manager -- ApproveOt
+Manager -- ApproveCorrection
+Manager -- ApproveRemote
+Manager -- Delegate
+HR -- Delegate
+Executive -- ApproveShiftPolicy
+ProposeShiftPolicy .> ApproveShiftPolicy : <<được quyết định bởi>>
+ProposeSwap .> AcceptSwap : <<trước>>
+AcceptSwap .> ApproveSwap : <<trước>>
+note bottom of ApproveSwap
+Kiểm lại cả hai lịch, scope, trùng ca
+và trạng thái bảng công; đổi cả hai hoặc không ai.
+end note
+note bottom of Delegate
+Chỉ action vận hành trong allowlist,
+tập con quyền/scope/thời hạn nguồn.
+end note
+@enduml

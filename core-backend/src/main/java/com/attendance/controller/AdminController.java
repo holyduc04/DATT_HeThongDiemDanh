@@ -3,13 +3,13 @@ package com.attendance.controller;
 import com.attendance.dto.ApiResponse;
 import com.attendance.dto.UserResponseDTO;
 import com.attendance.exception.AppException;
-import com.attendance.exception.ErrorCode;
+import com.attendance.enums.ErrorCode;
 import com.attendance.model.Attendance;
 import com.attendance.model.AuditLog;
 import com.attendance.model.LeaveRequest;
 import com.attendance.model.User;
-import com.attendance.model.UserRole;
-import com.attendance.model.AccountStatus;
+import com.attendance.enums.UserRole;
+import com.attendance.enums.AccountStatus;
 import com.attendance.repository.AttendanceCorrectionRepository;
 import com.attendance.repository.AttendanceRepository;
 import com.attendance.repository.AuditLogRepository;
@@ -24,9 +24,13 @@ import com.attendance.service.EmailService;
 import com.attendance.service.FaceAiClient;
 import com.attendance.service.FileStorageService;
 import com.attendance.service.PasswordResetTokenService;
+import com.attendance.security.ResourceContext;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,6 +44,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 @RestController
 @RequestMapping("/api/v1/admin")
@@ -84,14 +89,18 @@ public class AdminController {
             @RequestParam(required = false) String action,
             @RequestParam(required = false) String entityName,
             @RequestParam(required = false) String performedBy,
-            @RequestParam(defaultValue = "200") int limit) {
-        int safeLimit = Math.max(1, Math.min(limit, 500));
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "15") int size,
+            @RequestParam(required = false) Integer limit) {
+        int effectiveLimit = limit != null ? limit : size;
+        int safeLimit = Math.max(1, Math.min(effectiveLimit, 500));
+        int safePage = Math.max(0, page);
         List<AuditLog> logs = auditLogRepository.searchAuditLogs(
                 dataScopeService.currentTenantId(),
                 normalizeFilter(action),
                 normalizeFilter(entityName),
                 normalizeFilter(performedBy),
-                PageRequest.of(0, safeLimit));
+                PageRequest.of(safePage, safeLimit));
         return ResponseEntity.ok(ApiResponse.success(logs));
     }
 
@@ -112,8 +121,8 @@ public class AdminController {
         if (user.getRole() == null || user.getRole().isEmpty()) {
             user.setRole(UserRole.EMPLOYEE.value());
         }
-        if (user.getStatus() == null || user.getStatus().isEmpty()) {
-            user.setStatus(AccountStatus.ACTIVE.value());
+if (user.getStatus() == null) {
+            user.setStatus(AccountStatus.ACTIVE);
         }
 
         if (user.getShift() == null) {
@@ -209,7 +218,38 @@ public class AdminController {
                 null,
                 describeUser(savedUser));
 
-        return ResponseEntity.ok(ApiResponse.success("Tạo nhân viên mới thành công!", UserResponseDTO.fromEntity(savedUser)));
+        return ResponseEntity.ok(ApiResponse.success("Tạo nhân viên mới thành công!", toProjectedDTO(operator, savedUser)));
+    }
+
+    private User getCurrentUserSafely() {
+        try {
+            return authenticatedUserService.getCurrentUser();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private UserResponseDTO toProjectedDTO(User operator, User targetUser) {
+        if (targetUser == null) return null;
+        if (operator == null) {
+            return UserResponseDTO.fromEntity(targetUser);
+        }
+        boolean isSelf = operator.getId() != null && operator.getId().equals(targetUser.getId());
+
+        boolean canViewSalary = isSelf;
+        boolean canViewFullBank = isSelf;
+
+        if (dataScopeService != null) {
+            ResourceContext res = dataScopeService.createResourceContext(targetUser);
+            if (!canViewSalary) {
+                canViewSalary = dataScopeService.authorize("contract:salary_read", res);
+            }
+            if (!canViewFullBank) {
+                canViewFullBank = dataScopeService.authorize("user:read_bank_details", res);
+            }
+        }
+
+        return UserResponseDTO.fromEntity(targetUser, canViewSalary, canViewFullBank);
     }
 
     // API 2: Lấy dữ liệu thống kê
@@ -223,10 +263,10 @@ public class AdminController {
         long totalEmployees = userRepository.findByTenantIdAndIdIn(
                 dataScopeService.currentTenantId(), visibleUserIds).stream()
                 .filter(u -> UserRole.fromValue(u.getRole()) == UserRole.EMPLOYEE)
-                .filter(u -> AccountStatus.fromValue(u.getStatus()) != AccountStatus.INACTIVE).count();
+                .filter(u -> u.getStatus() != AccountStatus.INACTIVE).count();
         long checkedInCount = todayLogs.stream().filter(a -> a.getCheckInTime() != null).count();
-        long lateCount = todayLogs.stream().filter(a -> a.getStatus() == com.attendance.model.AttendanceStatus.LATE
-                || a.getStatus() == com.attendance.model.AttendanceStatus.LATE_AND_EARLY_LEAVE).count();
+        long lateCount = todayLogs.stream().filter(a -> a.getStatus() == com.attendance.enums.AttendanceStatus.LATE
+                || a.getStatus() == com.attendance.enums.AttendanceStatus.LATE_AND_EARLY_LEAVE).count();
 
         Map<String, Object> summary = new HashMap<>();
         summary.put("totalEmployees", totalEmployees);
@@ -236,14 +276,47 @@ public class AdminController {
         return ResponseEntity.ok(ApiResponse.success(summary));
     }
 
+    // API: Lấy danh sách nhân viên có phân trang và lọc server-side
+    @GetMapping("/users")
+    public ResponseEntity<ApiResponse<Page<UserResponseDTO>>> getUsers(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) Long departmentId,
+            @RequestParam(required = false) Long branchId,
+            @RequestParam(required = false) String status) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.max(1, Math.min(size, 100));
+        Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by("id").descending());
+
+        Long tenantId = dataScopeService.currentTenantId();
+        Set<Long> visibleUserIds = dataScopeService.visibleUserIds();
+        if (visibleUserIds == null || visibleUserIds.isEmpty()) {
+            return ResponseEntity.ok(ApiResponse.success(Page.empty(pageable)));
+        }
+
+        Page<User> usersPage = userRepository.findUsersPaged(
+                tenantId,
+                visibleUserIds,
+                normalizeFilter(search),
+                departmentId,
+                branchId,
+                normalizeFilter(status),
+                pageable);
+
+        User operator = getCurrentUserSafely();
+        return ResponseEntity.ok(ApiResponse.success(usersPage.map(u -> toProjectedDTO(operator, u))));
+    }
+
     // API 3: Lấy danh sách nhân viên
     @GetMapping("/users/all")
     public ResponseEntity<ApiResponse<List<UserResponseDTO>>> getAllUsers() {
+        User operator = getCurrentUserSafely();
         List<User> employees = userRepository.findByTenantIdAndIdIn(
                 dataScopeService.currentTenantId(), dataScopeService.visibleUserIds());
         List<UserResponseDTO> safeUsers = employees.stream()
-                .filter(u -> AccountStatus.fromValue(u.getStatus()) != AccountStatus.INACTIVE)
-                .map(UserResponseDTO::fromEntity)
+                .filter(u -> u.getStatus() != AccountStatus.INACTIVE)
+                .map(u -> toProjectedDTO(operator, u))
                 .toList();
         return ResponseEntity.ok(ApiResponse.success(safeUsers));
     }
@@ -283,9 +356,42 @@ public class AdminController {
         if (userDetails.getBranch() != null && userDetails.getBranch().getId() != null) {
             branchRepository.findById(userDetails.getBranch().getId()).ifPresent(existingUser::setBranch);
         }
-        if (userDetails.getBaseSalary() != null) {
-            existingUser.setBaseSalary(userDetails.getBaseSalary());
+
+        boolean canEditSalary = dataScopeService.authorize("salary:change_approve", dataScopeService.createResourceContext(existingUser))
+                || dataScopeService.authorize("contract:salary_read", dataScopeService.createResourceContext(existingUser));
+
+        if (canEditSalary) {
+            if (userDetails.getBaseSalary() != null) {
+                existingUser.setBaseSalary(userDetails.getBaseSalary());
+            }
+            if (userDetails.getInsuranceSalary() != null) {
+                existingUser.setInsuranceSalary(userDetails.getInsuranceSalary());
+            }
+            if (userDetails.getResponsibilityAllowance() != null) {
+                existingUser.setResponsibilityAllowance(userDetails.getResponsibilityAllowance());
+            }
+            if (userDetails.getOtherAllowance() != null) {
+                existingUser.setOtherAllowance(userDetails.getOtherAllowance());
+            }
         }
+
+        boolean canEditBank = operator.getId().equals(existingUser.getId()) 
+                || dataScopeService.authorize("user:read_bank_details", dataScopeService.createResourceContext(existingUser));
+        if (canEditBank) {
+            if (userDetails.getBankAccountNumber() != null) {
+                existingUser.setBankAccountNumber(userDetails.getBankAccountNumber());
+            }
+            if (userDetails.getBankAccountName() != null) {
+                existingUser.setBankAccountName(userDetails.getBankAccountName());
+            }
+            if (userDetails.getBankName() != null) {
+                existingUser.setBankName(userDetails.getBankName());
+            }
+            if (userDetails.getBankBin() != null) {
+                existingUser.setBankBin(userDetails.getBankBin());
+            }
+        }
+
         if (userDetails.getShift() != null && userDetails.getShift().getId() != null) {
             com.attendance.model.Shift updatedShift = shiftRepository.findById(userDetails.getShift().getId())
                     .orElse(null);
@@ -294,7 +400,7 @@ public class AdminController {
             }
         }
         if (userDetails.getStatus() != null) {
-            existingUser.setStatus(AccountStatus.fromValue(userDetails.getStatus()).value());
+            existingUser.setStatus(userDetails.getStatus());
         }
 
         User updatedUser = userRepository.save(existingUser);
@@ -305,7 +411,7 @@ public class AdminController {
                 operator,
                 oldValues,
                 describeUser(updatedUser));
-        return ResponseEntity.ok(ApiResponse.success("Cập nhật thông tin nhân viên thành công!", UserResponseDTO.fromEntity(updatedUser)));
+        return ResponseEntity.ok(ApiResponse.success("Cập nhật thông tin nhân viên thành công!", toProjectedDTO(operator, updatedUser)));
     }
 
     // API 5: Xóa nhân viên

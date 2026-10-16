@@ -1,0 +1,57 @@
+@startuml
+!pragma layout smetana
+!include style.puml
+left to right direction
+title UC-04 — Chốt công, bảng lương và chi trả
+actor "Quản lý\nphòng ban" as Manager
+actor "Chuyên viên\nnhân sự" as HR
+actor "Kế toán\nMaker" as Maker
+actor "Kế toán\nChecker" as Checker
+actor "Người phê duyệt /\nngười ký" as Executive
+rectangle "Hệ thống chấm công" {
+  usecase "Xác nhận công\nbộ phận" as ConfirmDept
+  usecase "Trả bảng công\nyêu cầu xác nhận lại" as RejectDept
+  usecase "Khóa bảng công\nkỳ" as LockSheet
+  usecase "Mở lại bảng công\nhợp lệ" as UnlockSheet
+  usecase "Tính bảng lương" as Calculate
+  usecase "Kiểm tra bảng lương" as Verify
+  usecase "Trả lại bảng lương" as RejectPay
+  usecase "Phê duyệt bảng lương" as ApprovePay
+  usecase "Lập lệnh chi" as CreateOrder
+  usecase "Ký duyệt lệnh chi" as SignOrder
+  usecase "Xuất UNC đã ký" as ExportUnc
+  usecase "Đối soát chi trả" as Reconcile
+  usecase "Lập đợt điều chỉnh\nđộc lập" as Adjustment
+}
+Manager -- ConfirmDept
+HR -- RejectDept
+HR -- LockSheet
+HR -- UnlockSheet
+Maker -- Calculate
+Maker -- CreateOrder
+Maker -- Reconcile
+Maker -- Adjustment
+Checker -- Verify
+Checker -- RejectPay
+Executive -- ApprovePay
+Executive -- RejectPay
+Executive -- UnlockSheet
+Executive -- SignOrder
+ConfirmDept .> LockSheet : <<đủ xác nhận>>
+LockSheet .> Calculate : <<cung cấp dữ liệu>>
+Calculate .> Verify : <<trước>>
+Verify .> ApprovePay : <<trước>>
+ApprovePay .> CreateOrder : <<trước>>
+CreateOrder .> SignOrder : <<trước>>
+SignOrder .> ExportUnc : <<trước>>
+ExportUnc .> Reconcile : <<trước>>
+note bottom of Verify
+Maker khác Checker; Maker khác Approver.
+TWO_EYES cho Checker và Approver cùng một reviewer.
+Chỉ bảng VERIFIED mới được phê duyệt.
+end note
+note bottom of UnlockSheet
+Không mở lại khi UNC đã xuất, lệnh đang xử lý
+hoặc revision đã có payment obligation.
+end note
+@enduml

@@ -11,14 +11,14 @@ import {
 } from 'lucide-react';
 
 export const EmployeeLayout = () => {
-  const { user, role, logout } = useAuth();
+  const { user, role, hasAnyPermission, logout } = useAuth();
   const navigate = useNavigate();
 
   return (
-    <div className="min-h-screen bg-slate-100 flex flex-col">
-      {/* Top Navbar */}
-      <header className="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+    <div className="h-screen max-h-screen bg-slate-100 flex flex-col overflow-hidden w-full max-w-full">
+      {/* Top Navbar: Cố định 100% ở đỉnh, shrink-0, không bao giờ trôi */}
+      <header className="h-16 shrink-0 bg-white border-b border-slate-200 z-30 shadow-xs w-full">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-full flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-lg bg-indigo-600 flex items-center justify-center font-bold text-white shadow-md shadow-indigo-500/20">
               <Camera size={20} />
@@ -61,9 +61,23 @@ export const EmployeeLayout = () => {
               <span>Đơn từ</span>
             </NavLink>
 
-            {['ROLE_ADMIN', 'ROLE_EXECUTIVE', 'ROLE_MANAGER', 'ROLE_LINE_MANAGER', 'ROLE_HR_PAYROLL'].includes(role) && (
+            {hasAnyPermission([
+              'platform:tenant_manage', 'platform:monitoring',
+              'report:executive', 'report:department',
+              'user:read_core', 'user:read', 'user:create',
+              'org:write', 'shift:write', 'schedule:assign',
+              'attendance:read', 'leave:read', 'leave:approve',
+              'payroll:read_all', 'payroll:calculate', 'payroll:approve', 'payroll:sign_lock',
+              'audit:read_tenant', 'system:config'
+            ]) && (
               <NavLink
-                to="/admin/dashboard"
+                to={
+                  hasAnyPermission(['platform:tenant_manage', 'platform:monitoring'])
+                    ? '/admin/tenants'
+                    : (hasAnyPermission(['payroll:calculate', 'payroll:read_all', 'payroll:sign_lock']) && !hasAnyPermission(['report:executive', 'report:department']))
+                    ? '/admin/payroll'
+                    : '/admin/dashboard'
+                }
                 className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-indigo-600 hover:bg-indigo-50 transition border border-indigo-200"
               >
                 <Shield size={16} />
@@ -100,9 +114,11 @@ export const EmployeeLayout = () => {
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="flex-1 max-w-5xl w-full mx-auto p-4 sm:p-6">
-        <Outlet />
+      {/* Main Content: Vùng cuộn dọc mượt mà của Cổng Nhân Viên */}
+      <main className="flex-1 overflow-y-auto overflow-x-hidden w-full">
+        <div className="max-w-5xl mx-auto p-4 sm:p-6">
+          <Outlet />
+        </div>
       </main>
     </div>
   );

@@ -1,5 +1,6 @@
 package com.attendance.model;
 
+import com.attendance.enums.ApprovalStatus;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -47,7 +48,8 @@ public class AttendanceCorrection {
 
     // Trạng thái: PENDING (Chờ duyệt), APPROVED (Đã duyệt), REJECTED (Từ chối)
     @Builder.Default
-    private String status = ApprovalStatus.PENDING.value();
+    @Enumerated(EnumType.STRING)
+    private ApprovalStatus status = ApprovalStatus.PENDING;
 
     @ManyToOne
     @JoinColumn(name = "approver_id")

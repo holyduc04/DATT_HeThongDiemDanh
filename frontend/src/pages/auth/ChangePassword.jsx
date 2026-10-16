@@ -5,7 +5,7 @@ import { authApi } from '../../api/authApi';
 import { KeyRound, Lock, AlertCircle, CheckCircle2, ShieldAlert } from 'lucide-react';
 
 export const ChangePassword = () => {
-  const { mustChangePassword, markPasswordChanged, role, logout } = useAuth();
+  const { mustChangePassword, markPasswordChanged, role, hasAnyPermission, logout } = useAuth();
   const navigate = useNavigate();
 
   const [currentPassword, setCurrentPassword] = useState('');
@@ -35,7 +35,22 @@ export const ChangePassword = () => {
       markPasswordChanged();
       setSuccessMsg('Đổi mật khẩu thành công! Đang chuyển hướng...');
       setTimeout(() => {
-        if (role === 'ROLE_ADMIN' || role === 'ROLE_EXECUTIVE' || role === 'ROLE_MANAGER') {
+        if (hasAnyPermission(['platform:tenant_manage', 'platform:monitoring'])) {
+          navigate('/admin/tenants');
+        } else if (
+          (hasAnyPermission(['payroll:calculate', 'payroll:read_all', 'payroll:sign_lock'])) &&
+          !hasAnyPermission(['report:executive', 'report:department'])
+        ) {
+          navigate('/admin/payroll');
+        } else if (
+          hasAnyPermission([
+            'report:executive', 'report:department',
+            'user:read_core', 'user:read', 'user:create',
+            'org:write', 'shift:write', 'schedule:assign',
+            'attendance:read', 'leave:read',
+            'audit:read_tenant', 'system:config'
+          ])
+        ) {
           navigate('/admin/dashboard');
         } else {
           navigate('/employee/dashboard');

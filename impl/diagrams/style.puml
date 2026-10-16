@@ -1,0 +1,21 @@
+' Shared visual settings, local only.
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam ArrowColor #475569
+skinparam ActorBorderColor #334155
+skinparam UsecaseBackgroundColor #EFF6FF
+skinparam UsecaseBorderColor #2563EB
+skinparam PackageBorderColor #CBD5E1
+skinparam PackageBackgroundColor #F8FAFC
+skinparam ParticipantBackgroundColor #EFF6FF
+skinparam ParticipantBorderColor #2563EB
+skinparam ObjectBackgroundColor #F0FDFA
+skinparam ObjectBorderColor #0F766E
+skinparam NoteBackgroundColor #FFFBEB
+skinparam NoteBorderColor #D97706
+skinparam sequenceMessageAlign center
+skinparam maxMessageSize 70
+skinparam wrapWidth 230
+hide footbox

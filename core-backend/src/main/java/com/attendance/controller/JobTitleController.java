@@ -38,7 +38,7 @@ public class JobTitleController {
     }
 
     @PostMapping
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('role:manage')")
     @Operation(summary = "Tạo mới chức danh / vị trí công việc (Chỉ ADMIN)")
     public ResponseEntity<ApiResponse<JobTitleDTO.Response>> createJobTitle(
             @Valid @RequestBody JobTitleDTO.Request request) {
@@ -47,7 +47,7 @@ public class JobTitleController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('role:manage')")
     @Operation(summary = "Cập nhật thông tin chức danh / vị trí công việc (Chỉ ADMIN)")
     public ResponseEntity<ApiResponse<JobTitleDTO.Response>> updateJobTitle(
             @PathVariable("id") Long id,
@@ -57,7 +57,7 @@ public class JobTitleController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('role:manage')")
     @Operation(summary = "Xóa chức danh / vị trí công việc (Chỉ ADMIN)")
     public ResponseEntity<ApiResponse<Void>> deleteJobTitle(@PathVariable("id") Long id) {
         jobTitleService.deleteJobTitle(id);

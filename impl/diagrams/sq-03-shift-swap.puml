@@ -1,0 +1,48 @@
+@startuml
+!include style.puml
+title SQ-03 — Đổi ca hai nhân viên
+actor "Nhân viên A" as A
+actor "Nhân viên B" as B
+actor "Quản lý" as Manager
+participant "Scheduling Module" as Schedule
+participant "Authorization Module" as Authz
+database "MySQL" as DB
+participant "Notification Module" as Notify
+
+A -> Schedule: proposeSwap(scheduleA, scheduleB)
+Schedule -> Authz: A có quyền SELF và sở hữu scheduleA
+Schedule -> DB: Kiểm hai lịch cùng tenant, chưa khóa, version hiện tại
+alt B không phù hợp hoặc lịch không thể đổi
+  Schedule --> A: Từ chối, không tạo yêu cầu
+else Hợp lệ
+  Schedule -> DB: Tạo PENDING_PEER_ACCEPT
+  Schedule -> Notify: Mời B phản hồi
+  Schedule --> A: Đã gửi yêu cầu
+end
+
+B -> Schedule: acceptOrReject(requestId)
+Schedule -> Authz: B đúng participant
+alt B từ chối
+  Schedule -> DB: Ghi PEER_REJECTED + audit
+  Schedule -> Notify: Báo A
+else B chấp thuận
+  Schedule -> DB: Chuyển PENDING_MANAGER_APPROVE
+  Schedule -> Notify: Gửi quản lý có scope phù hợp
+end
+
+Manager -> Schedule: approveOrReject(requestId, expectedVersion)
+Schedule -> Authz: swap_approve + scope bao phủ cả hai người
+Schedule -> DB: Khóa đọc hai lịch; kiểm lại revision, overlap, leave, policy và bảng công
+alt Không đủ quyền, conflict hoặc stale version
+  Schedule --> Manager: Từ chối; giữ nguyên hai lịch
+else Hợp lệ
+  Schedule -> DB: Transaction đổi cả hai lịch + APPROVED + audit
+  Schedule -> Notify: Báo A và B
+  Schedule --> Manager: Hoàn tất
+end
+note over Schedule,DB
+Đổi ca khác phòng cần routing D03: hai quản lý hoặc HR bao phủ cả hai scope.
+Không có trạng thái APPROVED nếu chỉ một lịch được cập nhật.
+end note
+@enduml
+

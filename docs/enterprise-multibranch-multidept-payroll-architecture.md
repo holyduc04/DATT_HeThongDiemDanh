@@ -77,7 +77,7 @@ $$\text{Quyền Được Phép} = \text{Action (Permission)} \times \text{Organi
 - **`SCOPE_SELF`**: Chỉ tác động trên dữ liệu của chính mình (Nhân viên thông thường).
 - **`SCOPE_DEPARTMENT`**: Tác động trên toàn bộ nhân viên thuộc cùng **Phòng ban** (Trưởng phòng/Team Lead).
 - **`SCOPE_BRANCH`**: Tác động trên toàn bộ nhân sự và phòng ban thuộc **Chi nhánh** mình quản lý (Giám đốc chi nhánh, HR cơ sở).
-- **`SCOPE_GLOBAL`**: Tác động toàn hệ thống xuyên suốt mọi chi nhánh (Ban Giám Đốc, Kế toán trưởng, Super Admin).
+- **`SCOPE_GLOBAL`**: Tác động toàn hệ thống xuyên suốt mọi chi nhánh (Ban Giám Đốc, Kế toán trưởng).
 
 ---
 
@@ -98,7 +98,7 @@ $$\text{Quyền Được Phép} = \text{Action (Permission)} \times \text{Organi
 | `payroll:finalize_global` | Bảng lương | Đóng băng vĩnh viễn bảng lương tập đoàn | Kế toán trưởng, CFO, CEO |
 | `org:manage_dept` | Cơ cấu tổ chức | Quản lý thành viên phòng ban, bổ nhiệm tổ trưởng | Trưởng phòng, HR |
 | `org:manage_branch` | Cơ cấu tổ chức | Cấu hình Geofence, dải IP, quản lý thiết bị cơ sở | Giám đốc Chi nhánh, Admin |
-| `system:config` | Hệ thống | Phân quyền vai trò, quản lý tài khoản, xem Audit Log | Super Admin |
+| `system:config` | Hệ thống | Phân quyền vai trò, quản lý tài khoản, xem Audit Log | Quản trị viên hệ thống |
 
 ---
 
@@ -471,7 +471,7 @@ sequenceDiagram
 
 1. **Giai đoạn 1 — Cơ sở Dữ liệu & Flyway Migration:**
    - Viết migration script `V2__add_departments_and_granular_roles.sql`: Tạo các bảng `departments`, `roles`, `permissions`, `role_permissions`, `user_roles`, `cost_centers`, `salary_templates`.
-   - Backfill dữ liệu an toàn 100%: Tạo các phòng ban mặc định (Ban Quản Trị, Phòng Kỹ Thuật, Phòng Vận Hành), gán `users.department_id = 1` cho các tài khoản hiện tại, gán vai trò `ROLE_SUPER_ADMIN` với `SCOPE_GLOBAL` cho tài khoản `admin@congty.com`.
+   - Backfill dữ liệu an toàn 100%: Tạo các phòng ban mặc định (Ban Quản Trị, Phòng Kỹ Thuật, Phòng Vận Hành), gán `users.department_id = 1` cho các tài khoản hiện tại và gán vai trò quản trị doanh nghiệp phù hợp cho tài khoản quản trị ban đầu.
 2. **Giai đoạn 2 — Nâng cấp Core Backend:**
    - Tích hợp `CustomPermissionEvaluator` và `@RequirePermission`.
    - Cập nhật `PayrollService` với Design Pattern Strategy cho các khối nghiệp vụ.

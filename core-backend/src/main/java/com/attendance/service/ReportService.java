@@ -1,7 +1,7 @@
 package com.attendance.service;
 
 import com.attendance.model.Attendance;
-import com.attendance.model.AttendanceStatus;
+import com.attendance.enums.AttendanceStatus;
 import com.attendance.repository.AttendanceRepository;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
@@ -14,14 +14,17 @@ import java.io.IOException;
 import java.sql.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.HashMap;
 import java.util.stream.Collectors;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collection;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
 import com.attendance.repository.UserRepository;
 import com.attendance.model.User;
-import com.attendance.model.UserRole;
-import com.attendance.model.AccountStatus;
+import com.attendance.enums.UserRole;
+import com.attendance.enums.AccountStatus;
 import com.attendance.dto.PayrollResponseDTO;
 import lombok.RequiredArgsConstructor;
 import java.time.LocalDate;
@@ -35,6 +38,7 @@ public class ReportService {
     private final WorkingDayService workingDayService;
     private final com.attendance.repository.PayrollPeriodRepository payrollPeriodRepository;
     private final com.attendance.repository.PayrollSnapshotRepository payrollSnapshotRepository;
+    private final com.attendance.repository.SalaryAdvanceRepository salaryAdvanceRepository;
 
     @Value("${attendance.policy.penalty-per-incident:50000}")
     private long penaltyPerIncident;
@@ -71,7 +75,7 @@ public class ReportService {
         List<User> users = (tenantId == null
                 ? userRepository.findAll()
                 : userRepository.findByTenantIdAndIdIn(tenantId, visibleUserIds)).stream()
-                .filter(u -> AccountStatus.fromValue(u.getStatus()) != AccountStatus.INACTIVE
+                .filter(u -> u.getStatus() != AccountStatus.INACTIVE
                         && UserRole.fromValue(u.getRole()) != UserRole.ADMIN)
                 .collect(Collectors.toList());
 
@@ -96,10 +100,23 @@ public class ReportService {
         }
         if (standardDays == 0) standardDays = 1; // Ngăn chia cho 0 nếu cấu hình sai
 
+        // Gom các khoản tạm ứng đã duyệt theo từng user trong kỳ tháng
+        Map<Long, Long> advanceMap = new HashMap<>();
+        Long effectiveTenantId = tenantId != null ? tenantId : 1L;
+        List<Object[]> advanceRows = salaryAdvanceRepository.sumApprovedAmountGroupByUser(effectiveTenantId, month, year);
+        if (advanceRows != null) {
+            for (Object[] row : advanceRows) {
+                if (row[0] != null && row[1] != null) {
+                    advanceMap.put(((Number) row[0]).longValue(), ((Number) row[1]).longValue());
+                }
+            }
+        }
+
         for (User u : users) {
             List<Attendance> records = attendanceByUser.getOrDefault(u.getId(), new ArrayList<>());
 
             double paidDays = 0;
+            int sundayWorkDays = 0;
             int lateDays = 0;
             int earlyLeaveDays = 0;
             int absentDays = 0;
@@ -145,6 +162,14 @@ public class ReportService {
                         break;
                 }
 
+                // Tính toán công làm ngày Chủ nhật (nếu đi làm vào Chủ nhật)
+                if (record.getDate() != null) {
+                    LocalDate recDate = record.getDate().toLocalDate();
+                    if (recDate.getDayOfWeek() == DayOfWeek.SUNDAY) {
+                        sundayWorkDays++;
+                    }
+                }
+
                 // Tính toán giờ làm thêm (OT) tích lũy trong tháng
                 int standardMinutes = standardWorkHoursPerDay * 60;
                 if (record.getTotalHours() != null && record.getTotalHours() > standardMinutes) {
@@ -152,18 +177,40 @@ public class ReportService {
                 }
             }
 
+            // --- CÔNG THỨC CHUẨN TỪ BẢNG LƯƠNG MẪU bl.xlsx ---
             Long baseSalary = u.getBaseSalary() != null ? u.getBaseSalary() : 10000000L;
-            double dailyRateExact = (double) baseSalary / standardDays;
+            Long insuranceSalary = u.getInsuranceSalary() != null ? u.getInsuranceSalary() : baseSalary;
+            Long responsibilityAllowance = u.getResponsibilityAllowance() != null ? u.getResponsibilityAllowance() : 0L;
+            Long otherAllowance = u.getOtherAllowance() != null ? u.getOtherAllowance() : 0L;
+
+            // 1. Tổng thu nhập định mức (Cột J = Cột D Lương CB + Cột F Phụ cấp trách nhiệm)
+            Long totalIncome = baseSalary + responsibilityAllowance;
+
+            // 2. Đơn giá công ngày (chuẩn 26 ngày công theo mẫu bl.xlsx)
+            double dailyRateExact = (double) totalIncome / standardDays;
+            Long dailyRate = Math.round(dailyRateExact);
             double hourlyRate = dailyRateExact / standardWorkHoursPerDay;
 
+            // 3. Tiền công làm ngày Chủ nhật (Cột H: tính 200% đơn giá ngày công theo luật lao động)
+            Long sundaySalary = Math.round(sundayWorkDays * dailyRateExact * 2.0);
+
+            // 4. Tiền lương tăng ca (Cột I)
             double totalOtHours = Math.round((totalOtMinutes / 60.0) * 10.0) / 10.0;
-            Long dailyRate = Math.round(dailyRateExact);
-            Long penaltyAmount = (lateDays + earlyLeaveDays) * penaltyPerIncident;
             Long otSalary = Math.round(totalOtHours * hourlyRate * otMultiplier);
 
+            // 5. Tổng lương tháng (Cột L: (Tổng thu nhập / 26) * Ngày công + Phụ cấp khác + Lương CN + Lương OT)
             Long baseEarnedSalary = Math.round(dailyRateExact * paidDays);
-            Long actualSalary = baseEarnedSalary + otSalary;
-            Long finalSalary = Math.max(0L, actualSalary - penaltyAmount);
+            Long actualSalary = baseEarnedSalary + otherAllowance + sundaySalary + otSalary;
+
+            // 6. Khấu trừ BHXH 10,5% (Cột N = Lương đóng BHXH * 10.5%)
+            Long insuranceDeduction = Math.round(insuranceSalary * 0.105);
+
+            // 7. Tiền phạt vi phạm nội quy & Tạm ứng (Cột M)
+            Long penaltyAmount = (lateDays + earlyLeaveDays) * penaltyPerIncident;
+            Long advanceAmount = advanceMap.getOrDefault(u.getId(), 0L); // Khoản tạm ứng đã duyệt trong kỳ tháng
+
+            // 8. Thực lĩnh (Cột O = Tổng lương tháng - Tạm ứng - Khấu trừ BHXH 10.5% - Phạt)
+            Long finalSalary = Math.max(0L, actualSalary - advanceAmount - insuranceDeduction - penaltyAmount);
 
             PayrollResponseDTO dto = PayrollResponseDTO.builder()
                     .userId(u.getId())
@@ -171,8 +218,14 @@ public class ReportService {
                     .fullName(u.getFullName())
                     .department(u.getDepartment())
                     .baseSalary(baseSalary)
+                    .insuranceSalary(insuranceSalary)
+                    .responsibilityAllowance(responsibilityAllowance)
+                    .otherAllowance(otherAllowance)
+                    .totalIncome(totalIncome)
                     .standardDays(standardDays)
                     .paidDays(paidDays)
+                    .sundayWorkDays(sundayWorkDays)
+                    .sundaySalary(sundaySalary)
                     .lateDays(lateDays)
                     .earlyLeaveDays(earlyLeaveDays)
                     .absentDays(absentDays)
@@ -180,6 +233,8 @@ public class ReportService {
                     .otSalary(otSalary)
                     .dailyRate(dailyRate)
                     .penaltyAmount(penaltyAmount)
+                    .advanceAmount(advanceAmount)
+                    .insuranceDeduction(insuranceDeduction)
                     .actualSalary(actualSalary)
                     .finalSalary(finalSalary)
                     .build();
@@ -423,32 +478,55 @@ public class ReportService {
             salaryFont.setBold(true);
             salaryStyle.setFont(salaryFont);
 
-            String[] columns = { "Mã NV", "Họ Tên", "Phòng Ban", "Lương Cơ Bản", "Ngày Công (Làm/Chuẩn)", "Vi Phạm (Muộn/Vắng)", "Phạt", "Thực Nhận" };
-            Row headerRow = sheet.createRow(0);
+            String[] columns = {
+                "STT", "Mã NV", "Họ và tên", "Phòng ban", "Lương cơ bản", "Lương đóng BHXH",
+                "PC Trách nhiệm", "Phụ cấp khác", "Lương Chủ nhật", "Lương Tăng ca",
+                "Tổng thu nhập", "Ngày công", "Tổng lương tháng", "Tạm ứng",
+                "Khấu trừ BHXH (10,5%)", "Tiền phạt", "Thực lĩnh"
+            };
+
+            // Tiêu đề bảng biểu
+            Row titleRow = sheet.createRow(0);
+            Cell titleCell = titleRow.createCell(0);
+            titleCell.setCellValue("BẢNG TÍNH - THANH TOÁN TIỀN LƯƠNG THÁNG " + month + "/" + year);
+            CellStyle titleStyle = workbook.createCellStyle();
+            Font titleFont = workbook.createFont();
+            titleFont.setBold(true);
+            titleFont.setFontHeightInPoints((short) 14);
+            titleStyle.setFont(titleFont);
+            titleCell.setCellStyle(titleStyle);
+
+            Row headerRow = sheet.createRow(2);
             for (int i = 0; i < columns.length; i++) {
                 Cell cell = headerRow.createCell(i);
                 cell.setCellValue(columns[i]);
                 cell.setCellStyle(headerStyle);
             }
 
-            int rowIdx = 1;
+            int rowIdx = 3;
+            int stt = 1;
             for (PayrollResponseDTO dto : payrollList) {
                 Row row = sheet.createRow(rowIdx++);
-                
-                Cell c0 = row.createCell(0); c0.setCellValue(dto.getEmployeeCode() != null ? dto.getEmployeeCode() : ""); c0.setCellStyle(rowStyle);
-                Cell c1 = row.createCell(1); c1.setCellValue(dto.getFullName() != null ? dto.getFullName() : ""); c1.setCellStyle(rowStyle);
-                Cell c2 = row.createCell(2); c2.setCellValue(dto.getDepartment() != null ? dto.getDepartment() : ""); c2.setCellStyle(rowStyle);
-                Cell c3 = row.createCell(3); c3.setCellValue(dto.getBaseSalary()); c3.setCellStyle(rowStyle);
-                Cell c4 = row.createCell(4); c4.setCellValue(dto.getPaidDays() + " / " + dto.getStandardDays()); c4.setCellStyle(rowStyle);
-                
-                Cell c5 = row.createCell(5); c5.setCellValue(dto.getLateDays() + " / " + dto.getAbsentDays()); 
-                c5.setCellStyle((dto.getLateDays() > 0 || dto.getAbsentDays() > 0) ? violationStyle : rowStyle);
-                
-                Cell c6 = row.createCell(6); c6.setCellValue(dto.getPenaltyAmount()); 
-                c6.setCellStyle(dto.getPenaltyAmount() > 0 ? penaltyStyle : rowStyle);
-                
-                Cell c7 = row.createCell(7); c7.setCellValue(dto.getFinalSalary()); 
-                c7.setCellStyle(dto.getFinalSalary() > 0 ? salaryStyle : rowStyle);
+
+                Cell c0 = row.createCell(0); c0.setCellValue(stt++); c0.setCellStyle(rowStyle);
+                Cell c1 = row.createCell(1); c1.setCellValue(dto.getEmployeeCode() != null ? dto.getEmployeeCode() : ""); c1.setCellStyle(rowStyle);
+                Cell c2 = row.createCell(2); c2.setCellValue(dto.getFullName() != null ? dto.getFullName() : ""); c2.setCellStyle(rowStyle);
+                Cell c3 = row.createCell(3); c3.setCellValue(dto.getDepartment() != null ? dto.getDepartment() : ""); c3.setCellStyle(rowStyle);
+                Cell c4 = row.createCell(4); c4.setCellValue(dto.getBaseSalary() != null ? dto.getBaseSalary() : 0L); c4.setCellStyle(rowStyle);
+                Cell c5 = row.createCell(5); c5.setCellValue(dto.getInsuranceSalary() != null ? dto.getInsuranceSalary() : 0L); c5.setCellStyle(rowStyle);
+                Cell c6 = row.createCell(6); c6.setCellValue(dto.getResponsibilityAllowance() != null ? dto.getResponsibilityAllowance() : 0L); c6.setCellStyle(rowStyle);
+                Cell c7 = row.createCell(7); c7.setCellValue(dto.getOtherAllowance() != null ? dto.getOtherAllowance() : 0L); c7.setCellStyle(rowStyle);
+                Cell c8 = row.createCell(8); c8.setCellValue(dto.getSundaySalary() != null ? dto.getSundaySalary() : 0L); c8.setCellStyle(rowStyle);
+                Cell c9 = row.createCell(9); c9.setCellValue(dto.getOtSalary() != null ? dto.getOtSalary() : 0L); c9.setCellStyle(rowStyle);
+                Cell c10 = row.createCell(10); c10.setCellValue(dto.getTotalIncome() != null ? dto.getTotalIncome() : 0L); c10.setCellStyle(rowStyle);
+                Cell c11 = row.createCell(11); c11.setCellValue(dto.getPaidDays() + " / " + dto.getStandardDays()); c11.setCellStyle(rowStyle);
+                Cell c12 = row.createCell(12); c12.setCellValue(dto.getActualSalary() != null ? dto.getActualSalary() : 0L); c12.setCellStyle(rowStyle);
+                Cell c13 = row.createCell(13); c13.setCellValue(dto.getAdvanceAmount() != null ? dto.getAdvanceAmount() : 0L); c13.setCellStyle(rowStyle);
+                Cell c14 = row.createCell(14); c14.setCellValue(dto.getInsuranceDeduction() != null ? dto.getInsuranceDeduction() : 0L); c14.setCellStyle(rowStyle);
+                Cell c15 = row.createCell(15); c15.setCellValue(dto.getPenaltyAmount() != null ? dto.getPenaltyAmount() : 0L);
+                c15.setCellStyle((dto.getPenaltyAmount() != null && dto.getPenaltyAmount() > 0) ? penaltyStyle : rowStyle);
+                Cell c16 = row.createCell(16); c16.setCellValue(dto.getFinalSalary() != null ? dto.getFinalSalary() : 0L);
+                c16.setCellStyle(salaryStyle);
             }
 
             for (int i = 0; i < columns.length; i++) {
@@ -464,7 +542,7 @@ public class ReportService {
 
     public com.attendance.dto.PayrollPeriodResponseDTO getPayrollPeriodDetails(int month, int year, Long tenantId, Collection<Long> visibleUserIds) {
         var periodOpt = payrollPeriodRepository.findByTenantIdAndMonthAndYear(tenantId, month, year);
-        if (periodOpt.isPresent() && "LOCKED".equalsIgnoreCase(periodOpt.get().getStatus())) {
+        if (periodOpt.isPresent() && com.attendance.enums.PayrollPeriodStatus.LOCKED.matches(periodOpt.get().getStatus())) {
             var period = periodOpt.get();
             var snapshots = payrollSnapshotRepository.findByPeriodIdAndUserIdIn(period.getId(), visibleUserIds);
             var dtos = snapshots.stream().map(s -> com.attendance.dto.PayrollResponseDTO.builder()
@@ -473,8 +551,14 @@ public class ReportService {
                     .fullName(s.getFullName())
                     .department(s.getDepartment())
                     .baseSalary(s.getBaseSalary())
+                    .insuranceSalary(s.getInsuranceSalary())
+                    .responsibilityAllowance(s.getResponsibilityAllowance())
+                    .otherAllowance(s.getOtherAllowance())
+                    .totalIncome(s.getTotalIncome())
                     .standardDays(s.getStandardDays())
                     .paidDays(s.getPaidDays())
+                    .sundayWorkDays(0)
+                    .sundaySalary(s.getSundaySalary())
                     .lateDays(s.getLateDays())
                     .earlyLeaveDays(s.getEarlyLeaveDays())
                     .absentDays(s.getAbsentDays())
@@ -482,13 +566,16 @@ public class ReportService {
                     .otSalary(s.getOtSalary())
                     .dailyRate(s.getDailyRate())
                     .penaltyAmount(s.getPenaltyAmount())
+                    .advanceAmount(s.getAdvanceAmount())
+                    .insuranceDeduction(s.getInsuranceDeduction())
                     .actualSalary(s.getActualSalary())
                     .finalSalary(s.getFinalSalary())
                     .build()).toList();
             return com.attendance.dto.PayrollPeriodResponseDTO.builder()
+                    .id(period.getId())
                     .month(month)
                     .year(year)
-                    .status(period.getStatus())
+                    .status(period.getStatus().value())
                     .totalEmployees(period.getTotalEmployees())
                     .totalFund(period.getTotalFund())
                     .totalPenalty(period.getTotalPenalty())
@@ -504,7 +591,7 @@ public class ReportService {
         return com.attendance.dto.PayrollPeriodResponseDTO.builder()
                 .month(month)
                 .year(year)
-                .status("DRAFT")
+                .status(com.attendance.enums.PayrollPeriodStatus.DRAFT.value())
                 .totalEmployees(records.size())
                 .totalFund(totalFund)
                 .totalPenalty(totalPenalty)
@@ -517,8 +604,8 @@ public class ReportService {
     @org.springframework.transaction.annotation.Transactional
     public com.attendance.dto.PayrollPeriodResponseDTO lockPayrollPeriod(int month, int year, Long tenantId, com.attendance.model.User lockedBy) {
         var periodOpt = payrollPeriodRepository.findByTenantIdAndMonthAndYear(tenantId, month, year);
-        if (periodOpt.isPresent() && "LOCKED".equalsIgnoreCase(periodOpt.get().getStatus())) {
-            throw new com.attendance.exception.AppException(com.attendance.exception.ErrorCode.INVALID_REQUEST, "Kỳ lương này đã được khóa sổ từ trước!");
+        if (periodOpt.isPresent() && com.attendance.enums.PayrollPeriodStatus.LOCKED.matches(periodOpt.get().getStatus())) {
+            throw new com.attendance.exception.AppException(com.attendance.enums.ErrorCode.INVALID_REQUEST, "Kỳ lương này đã được khóa sổ từ trước!");
         }
         // 1. Tính toán bảng lương toàn bộ nhân viên thuộc tenant
         var allTenantUserIds = userRepository.findByTenantId(tenantId).stream().map(com.attendance.model.User::getId).toList();
@@ -531,7 +618,7 @@ public class ReportService {
                 .month(month)
                 .year(year)
                 .build());
-        period.setStatus("LOCKED");
+        period.setStatus(com.attendance.enums.PayrollPeriodStatus.LOCKED);
         period.setTotalEmployees(records.size());
         period.setTotalFund(totalFund);
         period.setTotalPenalty(totalPenalty);
@@ -552,6 +639,13 @@ public class ReportService {
                         .fullName(r.getFullName())
                         .department(r.getDepartment())
                         .baseSalary(r.getBaseSalary())
+                        .insuranceSalary(r.getInsuranceSalary() != null ? r.getInsuranceSalary() : 0L)
+                        .responsibilityAllowance(r.getResponsibilityAllowance() != null ? r.getResponsibilityAllowance() : 0L)
+                        .otherAllowance(r.getOtherAllowance() != null ? r.getOtherAllowance() : 0L)
+                        .sundaySalary(r.getSundaySalary() != null ? r.getSundaySalary() : 0L)
+                        .totalIncome(r.getTotalIncome() != null ? r.getTotalIncome() : 0L)
+                        .advanceAmount(r.getAdvanceAmount() != null ? r.getAdvanceAmount() : 0L)
+                        .insuranceDeduction(r.getInsuranceDeduction() != null ? r.getInsuranceDeduction() : 0L)
                         .standardDays(r.getStandardDays())
                         .paidDays(r.getPaidDays())
                         .lateDays(r.getLateDays())
@@ -569,9 +663,10 @@ public class ReportService {
         }
 
         return com.attendance.dto.PayrollPeriodResponseDTO.builder()
+                .id(savedPeriod.getId())
                 .month(month)
                 .year(year)
-                .status("LOCKED")
+                .status(com.attendance.enums.PayrollPeriodStatus.LOCKED.value())
                 .totalEmployees(savedPeriod.getTotalEmployees())
                 .totalFund(savedPeriod.getTotalFund())
                 .totalPenalty(savedPeriod.getTotalPenalty())

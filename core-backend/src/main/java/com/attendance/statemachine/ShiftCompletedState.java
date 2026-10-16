@@ -1,5 +1,6 @@
 package com.attendance.statemachine;
 
+import com.attendance.enums.AttendanceLifecycleState;
 /**
  * Concrete State: Ca làm việc đã hoàn thành (Shift Completed).
  * Không cho phép Check-in, không cho phép Check-out, không cho phép gửi đơn remote.

@@ -1,0 +1,110 @@
+- generic [ref=f5e39]:
+  - complementary [ref=f5e40]:
+    - generic [ref=f5e42]:
+      - generic [ref=f5e43]: AI
+      - generic [ref=f5e44]:
+        - generic [ref=f5e45]: Hệ Thống Điểm Danh AI
+        - generic [ref=f5e46]: Cổng Quản Trị Hệ Thống
+    - navigation [ref=f5e47]:
+      - generic [ref=f5e48]:
+        - generic [ref=f5e49]: HỆ THỐNG & KIỂM TOÁN
+        - link "Tổng quan hệ thống" [ref=f5e50] [cursor=pointer]:
+          - /url: /admin/dashboard
+        - link "Nhật ký kiểm toán" [ref=f5e57] [cursor=pointer]:
+          - /url: /admin/audit-logs
+        - link "Tham số & Metadata hệ thống" [ref=f5e61] [cursor=pointer]:
+          - /url: /admin/metadata
+      - generic [ref=f5e64]:
+        - generic [ref=f5e65]: QUẢN TRỊ TÀI KHOẢN
+        - link "Hồ sơ nhân sự" [ref=f5e66] [cursor=pointer]:
+          - /url: /admin/users
+        - link "Tiếp nhận nhân sự" [ref=f5e73] [cursor=pointer]:
+          - /url: /admin/users/add
+      - generic [ref=f5e78]:
+        - generic [ref=f5e79]: HẠ TẦNG VẬN HÀNH
+        - link "Chi nhánh & Geofence" [ref=f5e80] [cursor=pointer]:
+          - /url: /admin/branches
+        - link "Cơ cấu phòng ban" [ref=f5e86] [cursor=pointer]:
+          - /url: /admin/departments
+        - link "Danh mục ca làm việc" [ref=f5e93] [cursor=pointer]:
+          - /url: /admin/shifts
+        - link "Phân công ca làm việc" [ref=f5e98] [cursor=pointer]:
+          - /url: /admin/schedules
+      - link "Điểm danh sinh trắc học" [ref=f5e103] [cursor=pointer]:
+        - /url: /employee/dashboard
+    - generic [ref=f5e108]:
+      - generic [ref=f5e114]:
+        - generic [ref=f5e115]: Quản Trị Viên Hệ Thống
+        - generic [ref=f5e116]: ADMIN01
+      - generic [ref=f5e117]:
+        - button "Đổi mật khẩu" [ref=f5e118]
+        - button "Đăng xuất khỏi hệ thống" [ref=f5e123]
+  - generic [ref=f5e127]:
+    - banner [ref=f5e128]:
+      - heading "Cổng Quản Trị Hệ Thống" [level=1] [ref=f5e130]
+      - generic [ref=f5e131]: Quản trị viên IT
+    - main [ref=f5e133]:
+      - generic [ref=f5e134]:
+        - generic [ref=f5e135]:
+          - generic [ref=f5e136]:
+            - heading "Tổng Quan Điểm Danh Hôm Nay" [level=2] [ref=f5e137]
+            - paragraph [ref=f5e144]: Theo dõi quân số trực tuyến, phát hiện đi muộn và đối soát ảnh chụp camera.
+          - generic [ref=f5e145]:
+            - generic [ref=f5e147]:
+              - textbox "Chọn thời điểm" [ref=f5e148]: 2026-10-09
+              - button "Xóa":
+                - img "close-circle"
+            - generic [ref=f5e149] [cursor=pointer]:
+              - generic "Tất cả phòng ban" [ref=f5e150]:
+                - text: Tất cả phòng ban
+                - combobox [ref=f5e151]
+              - img "down" [ref=f5e153]
+            - button "Xuất Excel" [ref=f5e156]
+            - button "Làm mới dữ liệu bảng điều khiển" [ref=f5e161]
+        - generic [ref=f5e167]:
+          - generic [ref=f5e175]:
+            - generic [ref=f5e176]: Tổng số nhân sự
+            - generic [ref=f5e177]: —
+          - generic [ref=f5e183]:
+            - generic [ref=f5e184]: Đã vào ca (Check-in)
+            - generic [ref=f5e185]: "0"
+          - generic [ref=f5e191]:
+            - generic [ref=f5e192]: Điểm danh muộn
+            - generic [ref=f5e193]: "0"
+          - generic [ref=f5e201]:
+            - generic [ref=f5e202]: Chưa có mặt / Vắng
+            - generic [ref=f5e203]: "0"
+        - generic [ref=f5e204]:
+          - heading "Tỷ lệ chuyên cần" [level=3] [ref=f5e206]
+          - generic [ref=f5e209]:
+            - generic [ref=f5e210]:
+              - heading "Tóm tắt tình hình vận hành ca" [level=3] [ref=f5e211]
+              - paragraph [ref=f5e212]:
+                - text: "Ngày ghi nhận:"
+                - strong [ref=f5e213]: 2026-10-09
+                - text: "• Khu vực:"
+                - strong [ref=f5e214]: Toàn công ty
+              - generic [ref=f5e215]:
+                - generic [ref=f5e216]:
+                  - text: "Tỷ lệ có mặt:"
+                  - strong [ref=f5e217]: 0%
+                - generic [ref=f5e218]:
+                  - text: "Tỷ lệ đúng giờ:"
+                  - strong [ref=f5e219]: 0%
+            - generic [ref=f5e220]: Tính năng kiểm tra đối soát ảnh snapshot check-in & check-out hoạt động 24/7.
+        - generic [ref=f5e222]:
+          - heading "Chi tiết chấm công ngày 2026-10-09 (0 bản ghi)" [level=3] [ref=f5e224]
+          - table [ref=f5e226]:
+            - rowgroup [ref=f5e227]:
+              - row [ref=f5e228]:
+                - columnheader "Nhân viên" [ref=f5e229]
+                - columnheader "Phòng ban" [ref=f5e230]
+                - columnheader "Vào ca" [ref=f5e231]
+                - columnheader "Tan ca" [ref=f5e232]
+                - columnheader "Tổng phút" [ref=f5e233]
+                - columnheader "Trạng thái" [ref=f5e234]
+                - columnheader "Bằng chứng Face" [ref=f5e235]
+                - columnheader "Thao tác" [ref=f5e236]
+            - rowgroup [ref=f5e237]:
+              - row [ref=f5e238]:
+                - cell "Đang tải dữ liệu chấm công..." [ref=f5e239]

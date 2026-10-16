@@ -74,7 +74,7 @@ public class BranchResponseDTO {
                 .parentName(parentName)
                 .parentCode(parentCode)
                 .isHeadquarters(branch.getIsHeadquarters())
-                .status(branch.getStatus())
+                .status(branch.getStatus().value())
                 .createdAt(branch.getCreatedAt())
                 .updatedAt(branch.getUpdatedAt())
                 .build();

@@ -2,7 +2,7 @@ package com.attendance.service;
 
 import com.attendance.dto.PayrollResponseDTO;
 import com.attendance.model.Attendance;
-import com.attendance.model.AttendanceStatus;
+import com.attendance.enums.AttendanceStatus;
 import com.attendance.model.User;
 import com.attendance.repository.AttendanceRepository;
 import com.attendance.repository.UserRepository;
@@ -36,6 +36,15 @@ public class ReportServiceTest {
     @Mock
     private WorkingDayService workingDayService;
 
+    @Mock
+    private com.attendance.repository.PayrollPeriodRepository payrollPeriodRepository;
+
+    @Mock
+    private com.attendance.repository.PayrollSnapshotRepository payrollSnapshotRepository;
+
+    @Mock
+    private com.attendance.repository.SalaryAdvanceRepository salaryAdvanceRepository;
+
     @InjectMocks
     private ReportService reportService;
 
@@ -53,8 +62,9 @@ public class ReportServiceTest {
                 .fullName("Nguyễn Văn A")
                 .department("Kỹ thuật")
                 .role("ROLE_EMPLOYEE")
-                .status("ACTIVE")
+                .status(com.attendance.enums.AccountStatus.ACTIVE)
                 .baseSalary(10000000L)
+                .insuranceSalary(0L) // Không trích BHXH trong unit test cơ bản
                 .build();
     }
 
@@ -110,7 +120,7 @@ public class ReportServiceTest {
 
         assertEquals(2.0, dto.getTotalOtHours(), "Phải ghi nhận đúng 2.0 giờ OT");
         assertTrue(dto.getOtSalary() > 0L, "Tiền lương OT phải lớn hơn 0");
-        assertEquals(dto.getActualSalary(), dto.getFinalSalary(), "Không có phạt thì actualSalary bằng finalSalary");
+        assertEquals(dto.getActualSalary() - dto.getInsuranceDeduction(), dto.getFinalSalary(), "Không có phạt và tạm ứng thì finalSalary = actualSalary - BHXH");
         assertTrue(dto.getActualSalary() > dto.getDailyRate(), "Lương thực lĩnh phải bao gồm cả ngày công và lương OT");
     }
 }

@@ -3,15 +3,17 @@ package com.attendance.controller;
 import com.attendance.dto.ApiResponse;
 import com.attendance.dto.LeaveRequestDTO;
 import com.attendance.exception.AppException;
-import com.attendance.exception.ErrorCode;
+import com.attendance.enums.ErrorCode;
 import com.attendance.model.Attendance;
 import com.attendance.model.LeaveRequest;
 import com.attendance.model.User;
-import com.attendance.model.ApprovalStatus;
-import com.attendance.model.LeaveRequestType;
+import com.attendance.enums.ApprovalStatus;
+import com.attendance.enums.LeaveRequestType;
 import com.attendance.repository.AttendanceRepository;
 import com.attendance.repository.LeaveRequestRepository;
 import com.attendance.repository.UserRepository;
+import com.attendance.model.ApprovalDecision;
+import com.attendance.repository.ApprovalDecisionRepository;
 import com.attendance.service.AuditLogService;
 import com.attendance.service.AuthenticatedUserService;
 import com.attendance.service.FileStorageService;
@@ -45,6 +47,7 @@ public class LeaveController {
     private final UserRepository userRepository;
     private final FileStorageService fileStorageService;
     private final com.attendance.service.DataScopeService dataScopeService;
+    private final ApprovalDecisionRepository approvalDecisionRepository;
 
     @PostMapping("/submit")
     public ResponseEntity<ApiResponse<LeaveRequestDTO>> submitLeaveRequest(
@@ -144,7 +147,11 @@ public class LeaveController {
             throw new AppException(ErrorCode.UNAUTHORIZED, "Bạn không có quyền duyệt đơn ngoài phòng ban của mình!");
         }
 
-        if (ApprovalStatus.fromValue(leave.getStatus()) != ApprovalStatus.PENDING) {
+        if (leave.getUser() != null && approver.getId().equals(leave.getUser().getId())) {
+            throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Quy tắc an toàn: Người nộp đơn không được tự phê duyệt đơn của chính mình!");
+        }
+
+        if (leave.getStatus() != ApprovalStatus.PENDING) {
             throw new AppException(ErrorCode.REQUEST_ALREADY_PROCESSED);
         }
 
@@ -183,7 +190,7 @@ public class LeaveController {
                         Attendance autoLog = Attendance.builder()
                                 .user(employee)
                                 .date(loopDate)
-                                .status(com.attendance.model.AttendanceStatus.APPROVED_LEAVE)
+                                .status(com.attendance.enums.AttendanceStatus.APPROVED_LEAVE)
                                 .note("Nghỉ phép: " + leave.getReason())
                                 .build();
                         attendanceRepository.save(autoLog);
@@ -193,8 +200,19 @@ public class LeaveController {
             }
         }
 
-        leave.setStatus(newStatus.value());
+        leave.setStatus(newStatus);
         leaveRequestRepository.save(leave);
+
+        if (approvalDecisionRepository != null) {
+            approvalDecisionRepository.save(ApprovalDecision.builder()
+                    .tenantId(leave.getTenantId())
+                    .requestType("LEAVE")
+                    .requestId(leave.getId())
+                    .approverId(approver.getId())
+                    .decision(newStatus.value())
+                    .reason(payload.get("rejectionReason"))
+                    .build());
+        }
 
         auditLogService.record(
                 "UPDATE_LEAVE_STATUS",

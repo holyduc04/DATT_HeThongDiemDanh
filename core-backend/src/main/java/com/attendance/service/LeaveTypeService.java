@@ -2,9 +2,9 @@ package com.attendance.service;
 
 import com.attendance.dto.LeaveTypeDTO;
 import com.attendance.exception.AppException;
-import com.attendance.exception.ErrorCode;
+import com.attendance.enums.ErrorCode;
 import com.attendance.model.LeaveType;
-import com.attendance.model.AccountStatus;
+import com.attendance.enums.AccountStatus;
 import com.attendance.repository.LeaveTypeRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -54,7 +54,7 @@ public class LeaveTypeService {
                 .requiresAttachment(request.getRequiresAttachment() != null ? request.getRequiresAttachment() : false)
                 .maxDaysAllowed(request.getMaxDaysAllowed())
                 .approvalTiers(request.getApprovalTiers() != null ? request.getApprovalTiers() : 1)
-                .status(request.getStatus() != null ? AccountStatus.fromValue(request.getStatus()).value() : AccountStatus.ACTIVE.value())
+                .status(request.getStatus() != null ? AccountStatus.fromValue(request.getStatus()) : AccountStatus.ACTIVE)
                 .build();
 
         LeaveType saved = leaveTypeRepository.save(leaveType);
@@ -90,7 +90,7 @@ public class LeaveTypeService {
             existing.setApprovalTiers(request.getApprovalTiers());
         }
         if (request.getStatus() != null) {
-            existing.setStatus(AccountStatus.fromValue(request.getStatus()).value());
+            existing.setStatus(AccountStatus.fromValue(request.getStatus()));
         }
 
         LeaveType updated = leaveTypeRepository.save(existing);
@@ -117,7 +117,7 @@ public class LeaveTypeService {
                 .requiresAttachment(entity.getRequiresAttachment())
                 .maxDaysAllowed(entity.getMaxDaysAllowed())
                 .approvalTiers(entity.getApprovalTiers())
-                .status(entity.getStatus())
+                .status(entity.getStatus().value())
                 .createdAt(entity.getCreatedAt())
                 .updatedAt(entity.getUpdatedAt())
                 .build();

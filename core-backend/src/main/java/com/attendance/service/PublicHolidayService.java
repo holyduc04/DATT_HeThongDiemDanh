@@ -2,9 +2,9 @@ package com.attendance.service;
 
 import com.attendance.dto.PublicHolidayDTO;
 import com.attendance.exception.AppException;
-import com.attendance.exception.ErrorCode;
+import com.attendance.enums.ErrorCode;
 import com.attendance.model.PublicHoliday;
-import com.attendance.model.AccountStatus;
+import com.attendance.enums.AccountStatus;
 import com.attendance.repository.PublicHolidayRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -57,7 +57,7 @@ public class PublicHolidayService {
                 .payMultiplier(request.getPayMultiplier())
                 .isRecurringYearly(request.getIsRecurringYearly() != null ? request.getIsRecurringYearly() : false)
                 .description(request.getDescription())
-                .status(request.getStatus() != null ? AccountStatus.fromValue(request.getStatus()).value() : AccountStatus.ACTIVE.value())
+                .status(request.getStatus() != null ? AccountStatus.fromValue(request.getStatus()) : AccountStatus.ACTIVE)
                 .build();
 
         PublicHoliday saved = holidayRepository.save(holiday);
@@ -89,7 +89,7 @@ public class PublicHolidayService {
         }
         existing.setDescription(request.getDescription());
         if (request.getStatus() != null) {
-            existing.setStatus(AccountStatus.fromValue(request.getStatus()).value());
+            existing.setStatus(AccountStatus.fromValue(request.getStatus()));
         }
 
         PublicHoliday updated = holidayRepository.save(existing);
@@ -115,7 +115,7 @@ public class PublicHolidayService {
                 .payMultiplier(entity.getPayMultiplier())
                 .isRecurringYearly(entity.getIsRecurringYearly())
                 .description(entity.getDescription())
-                .status(entity.getStatus())
+                .status(entity.getStatus().value())
                 .createdAt(entity.getCreatedAt())
                 .updatedAt(entity.getUpdatedAt())
                 .build();

@@ -28,5 +28,5 @@ public class DepartmentRequestDTO {
     private Long parentId;
 
     @Builder.Default
-    private String status = com.attendance.model.AccountStatus.ACTIVE.value();
+    private String status = com.attendance.enums.AccountStatus.ACTIVE.value();
 }

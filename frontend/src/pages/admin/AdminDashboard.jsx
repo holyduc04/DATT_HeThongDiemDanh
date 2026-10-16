@@ -24,9 +24,9 @@ ChartJS.register(ArcElement, Tooltip, Legend, CategoryScale, LinearScale, BarEle
 
 export const AdminDashboard = () => {
   const { message } = App.useApp();
-  const { isAdmin, hasPermission } = useAuth();
-  const canExportReport = isAdmin || hasPermission('report:export');
-  const canManualCheckout = isAdmin || hasPermission('attendance:manual_checkout');
+  const { hasPermission } = useAuth();
+  const canExportReport = hasPermission('report:export');
+  const canManualCheckout = hasPermission('attendance:manual_checkout');
   const [selectedDate, setSelectedDate] = useState(dayjs().format('YYYY-MM-DD'));
   const [selectedDept, setSelectedDept] = useState('ALL');
   const [summary, setSummary] = useState(null);
@@ -295,15 +295,15 @@ export const AdminDashboard = () => {
       </div>
 
       {/* Daily Records Live Table */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden w-full max-w-full">
         <div className="p-4 border-b border-slate-200 flex items-center justify-between">
           <h3 className="text-sm font-bold text-slate-800">
             Chi tiết chấm công ngày {selectedDate} ({dailyRecords.length} bản ghi)
           </h3>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+        <div className="overflow-x-auto w-full max-w-full">
+          <table className="w-full min-w-[900px] text-left text-xs">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase tracking-wider text-[11px] font-semibold">
                 <th className="w-[22%] py-3 px-2 sm:px-3 whitespace-nowrap">Nhân viên</th>

@@ -38,7 +38,7 @@ public class PublicHolidayController {
     }
 
     @PostMapping
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('holiday:manage')")
     @Operation(summary = "Thêm mới ngày nghỉ Lễ / Tết (Chỉ ADMIN)")
     public ResponseEntity<ApiResponse<PublicHolidayDTO.Response>> createHoliday(
             @Valid @RequestBody PublicHolidayDTO.Request request) {
@@ -47,7 +47,7 @@ public class PublicHolidayController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('holiday:manage')")
     @Operation(summary = "Cập nhật ngày nghỉ Lễ / Tết (Chỉ ADMIN)")
     public ResponseEntity<ApiResponse<PublicHolidayDTO.Response>> updateHoliday(
             @PathVariable("id") Long id,
@@ -57,7 +57,7 @@ public class PublicHolidayController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('holiday:manage')")
     @Operation(summary = "Xóa ngày nghỉ Lễ / Tết (Chỉ ADMIN)")
     public ResponseEntity<ApiResponse<Void>> deleteHoliday(@PathVariable("id") Long id) {
         holidayService.deleteHoliday(id);

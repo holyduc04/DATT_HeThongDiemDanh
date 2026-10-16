@@ -1,0 +1,42 @@
+@startuml
+!pragma layout smetana
+!include style.puml
+left to right direction
+title UC-01 — Cổng tự phục vụ nhân viên
+actor "Nhân viên\nđang làm việc" as Employee
+actor "Dịch vụ AI\nsinh trắc học" as AI
+rectangle "Hệ thống chấm công" {
+  usecase "Đăng nhập và\nđổi mật khẩu" as Login
+  usecase "Xem và cập nhật\nhồ sơ liên hệ" as Profile
+  usecase "Yêu cầu đổi thông tin\nchính thức hoặc STK" as Change
+  usecase "Đăng ký hoặc yêu cầu\nđăng ký lại khuôn mặt" as Face
+  usecase "Xem lịch ca và\nlịch sử chấm công" as ViewTime
+  usecase "Chấm công vào / ra ca" as CheckIn
+  usecase "Nộp, theo dõi hoặc\nrút đơn chưa duyệt" as Request
+  usecase "Đề xuất hoặc phản hồi\nyêu cầu đổi ca" as Swap
+  usecase "Xem phiếu lương\ncá nhân" as Payslip
+  usecase "Xác minh vị trí,\nliveness và khuôn mặt" as Verify
+}
+Employee -- Login
+Employee -- Profile
+Employee -- Change
+Employee -- Face
+Employee -- ViewTime
+Employee -- CheckIn
+Employee -- Request
+Employee -- Swap
+Employee -- Payslip
+CheckIn .> Verify : <<include>>
+Face .> Verify : <<include>>
+AI -- Verify
+note bottom of CheckIn
+Guard: nhân sự ACTIVE/PROBATION,
+lịch ca hợp lệ, quyền SELF.
+Không ghi công khi AI/GPS không đạt.
+end note
+note bottom of Payslip
+Sau TERMINATED chỉ đọc trong 60 ngày;
+không nộp đơn hoặc chấm công.
+end note
+@enduml
+

@@ -1,5 +1,6 @@
 package com.attendance.model;
 
+import com.attendance.enums.ApprovalStatus;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -43,7 +44,8 @@ public class LeaveRequest {
 
     @Builder.Default
     @Column(name = "status", nullable = false)
-    private String status = ApprovalStatus.PENDING.value();
+    @Enumerated(EnumType.STRING)
+    private ApprovalStatus status = ApprovalStatus.PENDING;
 
     @Column(name = "attachment_path")
     private String attachmentPath;

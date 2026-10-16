@@ -1,6 +1,6 @@
 package com.attendance.service;
 
-import com.attendance.model.ApprovalStatus;
+import com.attendance.enums.ApprovalStatus;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;

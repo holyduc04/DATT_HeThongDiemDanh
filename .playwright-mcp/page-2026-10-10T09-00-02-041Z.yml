@@ -1,0 +1,63 @@
+- generic [ref=e4]:
+  - banner [ref=e5]:
+    - generic [ref=e6]:
+      - generic [ref=e12]:
+        - generic [ref=e13]: Chấm Công AI
+        - generic [ref=e14]: Cổng Nhân Viên
+      - navigation [ref=e15]:
+        - link "Điểm danh" [ref=e16] [cursor=pointer]:
+          - /url: /employee/dashboard
+        - link "Đơn từ" [ref=e21] [cursor=pointer]:
+          - /url: /employee/leaves
+        - link "Trang Nghiệp vụ / Quản trị" [ref=e26] [cursor=pointer]:
+          - /url: /admin/dashboard
+      - generic [ref=e30]:
+        - generic [ref=e31]: Quản Trị Viên Hệ Thống
+        - button "Đổi mật khẩu" [ref=e34]
+        - button "Đăng xuất" [ref=e38]
+  - main [ref=e42]:
+    - generic [ref=e43]:
+      - generic [ref=e45]:
+        - generic [ref=e46]:
+          - generic [ref=e47]: Chào ngày mới,
+          - heading "Quản Trị Viên Hệ Thống" [level=2] [ref=e51]
+          - generic [ref=e52]:
+            - generic [ref=e53]:
+              - text: "Phòng ban:"
+              - strong [ref=e54]: Chung
+            - generic [ref=e55]: •
+            - generic [ref=e56]: Thứ Bảy, 10/10/2026
+        - generic [ref=e60]: 16:00:01
+      - generic [ref=e63]:
+        - generic [ref=e69]:
+          - generic [ref=e70]: Số ngày công tháng này
+          - generic [ref=e71]: —
+        - generic [ref=e77]:
+          - generic [ref=e78]: Phép năm còn lại
+          - generic [ref=e79]: —
+        - generic [ref=e86]:
+          - generic [ref=e87]: Đã nghỉ phép trong tháng
+          - generic [ref=e88]: —
+      - generic [ref=e89]:
+        - generic [ref=e90]: Đang khởi tạo trạng thái điểm danh...
+        - generic [ref=e92]:
+          - generic [ref=e93]:
+            - heading "Trạng thái hôm nay" [level=3] [ref=e94]
+            - generic [ref=e99]:
+              - generic [ref=e100]: "Trạng thái hiện tại:"
+              - generic [ref=e102]:
+                - generic [ref=e103]:
+                  - generic [ref=e104]: Check-in Vào Ca
+                  - generic [ref=e105]: Chưa check-in
+                - generic [ref=e106]:
+                  - generic [ref=e107]: Check-out Tan Ca
+                  - generic [ref=e108]: Chưa check-out
+              - generic [ref=e109]:
+                - generic [ref=e110]: Quy định chấm công
+                - list [ref=e114]:
+                  - listitem [ref=e115]: Vui lòng đứng thẳng, đủ ánh sáng và không đeo khẩu trang.
+                  - listitem [ref=e116]: Mỗi ca làm việc cần hoàn thành cả Check-in và Check-out.
+                  - listitem [ref=e117]: Nếu quên check-out, hệ thống sẽ tự động chốt vào 23:00.
+          - generic [ref=e118]:
+            - heading "Gần đây" [level=3] [ref=e119]
+            - generic [ref=e125]: Đang tải lịch sử chấm công...

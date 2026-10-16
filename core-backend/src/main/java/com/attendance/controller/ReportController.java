@@ -3,13 +3,12 @@ package com.attendance.controller;
 import com.attendance.dto.ApiResponse;
 import com.attendance.dto.PayrollResponseDTO;
 import com.attendance.exception.AppException;
-import com.attendance.exception.ErrorCode;
+import com.attendance.enums.ErrorCode;
 import com.attendance.model.Attendance;
 import com.attendance.model.LeaveRequest;
 import com.attendance.model.User;
-import com.attendance.model.UserRole;
-import com.attendance.model.ApprovalStatus;
-import com.attendance.model.LeaveRequestType;
+import com.attendance.enums.ApprovalStatus;
+import com.attendance.enums.LeaveRequestType;
 import com.attendance.repository.AttendanceRepository;
 import com.attendance.repository.LeaveRequestRepository;
 import com.attendance.service.AuthenticatedUserService;
@@ -53,23 +52,15 @@ public class ReportController {
             @RequestParam(required = false) Long userId) throws IOException {
 
         User loggedInUser = authenticatedUserService.getCurrentUser();
-        UserRole role = UserRole.fromValue(loggedInUser.getRole());
         String targetDepartment = department;
-
-        if (role == UserRole.MANAGER) {
-            targetDepartment = loggedInUser.getDepartment();
-        } else if (role == UserRole.EMPLOYEE) {
-            throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền tải báo cáo này!");
-        } else if (role == UserRole.ADMIN || role == UserRole.EXECUTIVE) {
-            if (targetDepartment == null || "Tất cả".equals(targetDepartment)
-                    || "undefined".equals(targetDepartment)
-                    || targetDepartment.trim().isEmpty()) {
-                targetDepartment = null;
-            }
+        if (targetDepartment == null || "Tất cả".equals(targetDepartment)
+                || "undefined".equals(targetDepartment)
+                || targetDepartment.trim().isEmpty()) {
+            targetDepartment = null;
         }
 
         var stream = reportService.exportAttendanceReport(startDate, endDate, targetDepartment, shiftId,
-                dataScopeService.currentTenantId(), dataScopeService.visibleUserIds());
+                dataScopeService.currentTenantId(), dataScopeService.visibleUserIds("attendance:read"));
 
         String filename = "BaoCaoChamCong_" + startDate + "-" + endDate + ".xlsx";
 
@@ -87,15 +78,12 @@ public class ReportController {
             @RequestParam(required = false, name = "shiftId") String shiftIdParam,
             @RequestParam(required = false) Long userId) {
 
-        User loggedInUser = authenticatedUserService.getCurrentUser();
-        UserRole role = UserRole.fromValue(loggedInUser.getRole());
-
         LocalDate queryDate = (date != null && !date.isEmpty())
                 ? LocalDate.parse(date)
                 : LocalDate.now();
         java.sql.Date sqlDate = java.sql.Date.valueOf(queryDate);
 
-        java.util.Set<Long> visibleUserIds = dataScopeService.visibleUserIds();
+        java.util.Set<Long> visibleUserIds = dataScopeService.visibleUserIds("attendance:read");
         if (userId != null) {
             visibleUserIds.retainAll(java.util.Set.of(userId));
         }
@@ -168,17 +156,17 @@ public class ReportController {
             int recordYear = cal.get(Calendar.YEAR);
 
             if (recordMonth == currentMonth && recordYear == currentYear) {
-                com.attendance.model.AttendanceStatus status = att.getStatus();
+                com.attendance.enums.AttendanceStatus status = att.getStatus();
                 if (status != null) {
-                    if (status == com.attendance.model.AttendanceStatus.ON_TIME ||
-                            status == com.attendance.model.AttendanceStatus.REMOTE ||
-                            status == com.attendance.model.AttendanceStatus.LATE ||
-                            status == com.attendance.model.AttendanceStatus.EARLY_LEAVE ||
-                            status == com.attendance.model.AttendanceStatus.LATE_AND_EARLY_LEAVE ||
-                            status == com.attendance.model.AttendanceStatus.FORGOT_CHECKOUT ||
-                            status == com.attendance.model.AttendanceStatus.HALF_DAY) {
+                    if (status == com.attendance.enums.AttendanceStatus.ON_TIME ||
+                            status == com.attendance.enums.AttendanceStatus.REMOTE ||
+                            status == com.attendance.enums.AttendanceStatus.LATE ||
+                            status == com.attendance.enums.AttendanceStatus.EARLY_LEAVE ||
+                            status == com.attendance.enums.AttendanceStatus.LATE_AND_EARLY_LEAVE ||
+                            status == com.attendance.enums.AttendanceStatus.FORGOT_CHECKOUT ||
+                            status == com.attendance.enums.AttendanceStatus.HALF_DAY) {
                         present++;
-                    } else if (status == com.attendance.model.AttendanceStatus.APPROVED_LEAVE) {
+                    } else if (status == com.attendance.enums.AttendanceStatus.APPROVED_LEAVE) {
                         leave++;
                     }
                 }
@@ -222,7 +210,7 @@ public class ReportController {
 
         List<LeaveRequest> approvedLeaves = leaveRequestRepository.findByUserIdOrderByCreatedAtDesc(user.getId())
                 .stream()
-                .filter(l -> ApprovalStatus.fromValue(l.getStatus()) == ApprovalStatus.APPROVED
+                .filter(l -> l.getStatus() == ApprovalStatus.APPROVED
                         && LeaveRequestType.NGHI_PHEP.value().equals(l.getType()))
                 .filter(l -> !l.getStartDate().after(sqlLastDay) && !l.getEndDate().before(sqlFirstDay))
                 .toList();
@@ -289,24 +277,20 @@ public class ReportController {
             @RequestParam int year) {
 
         User loggedInUser = authenticatedUserService.getCurrentUser();
-        UserRole role = UserRole.fromValue(loggedInUser.getRole());
-
         java.util.Set<String> perms = rbacService.getPermissionsForUser(loggedInUser);
-        boolean canViewPayroll = perms.contains("payroll:read_all") || perms.contains("payroll:calculate")
-                || perms.contains("payroll:lock")
-                || role == UserRole.ADMIN || role == UserRole.EXECUTIVE || role == UserRole.MANAGER;
+        boolean canViewPayroll = perms.contains("payroll:read_all") || perms.contains("payroll:calculate");
         if (!canViewPayroll) {
             throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền xem bảng lương!");
         }
 
         com.attendance.dto.PayrollPeriodResponseDTO periodDetails = reportService.getPayrollPeriodDetails(
-                month, year, dataScopeService.currentTenantId(), dataScopeService.visibleUserIds());
+                month, year, dataScopeService.currentTenantId(), dataScopeService.visibleUserIds("payroll:read_all"));
 
         return ApiResponse.success(periodDetails);
     }
 
     @PostMapping("/payroll/lock")
-    @org.springframework.security.access.prepost.PreAuthorize("hasAnyAuthority('payroll:lock', 'ROLE_EXECUTIVE')")
+    @org.springframework.security.access.prepost.PreAuthorize("hasAuthority('payroll:sign_lock')")
     public ApiResponse<com.attendance.dto.PayrollPeriodResponseDTO> lockMonthlyPayroll(
             @RequestParam int month,
             @RequestParam int year) {
@@ -324,17 +308,14 @@ public class ReportController {
             @RequestParam int year) {
 
         User loggedInUser = authenticatedUserService.getCurrentUser();
-        UserRole role = UserRole.fromValue(loggedInUser.getRole());
-
         java.util.Set<String> perms = rbacService.getPermissionsForUser(loggedInUser);
-        boolean canExportPayroll = perms.contains("payroll:export") || perms.contains("payroll:approve")
-                || role == UserRole.ADMIN || role == UserRole.EXECUTIVE || role == UserRole.MANAGER;
+        boolean canExportPayroll = perms.contains("payroll:export") || perms.contains("payroll:approve");
         if (!canExportPayroll) {
             throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền xem bảng lương!");
         }
 
         List<PayrollResponseDTO> payrollList = reportService.generateMonthlyPayroll(
-                month, year, dataScopeService.currentTenantId(), dataScopeService.visibleUserIds());
+                month, year, dataScopeService.currentTenantId(), dataScopeService.visibleUserIds("payroll:read_all"));
 
         var stream = reportService.exportPayrollReport(payrollList, month, year);
 

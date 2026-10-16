@@ -1,0 +1,51 @@
+@startuml
+!include style.puml
+title SQ-05 — Lập, ký, xuất UNC và đối soát lệnh chi
+actor "Kế toán" as PayrollOfficer
+actor "Người ký\nđược ủy quyền" as Signer
+participant "Disbursement Module" as Payment
+participant "Authorization Module" as Authz
+participant "Signing Adapter" as Sign
+participant "UNC Export Adapter" as UNC
+database "MySQL" as DB
+participant "Evidence Module" as Evidence
+
+PayrollOfficer -> Payment: createOrder(approvedRun)
+Payment -> Authz: create + scope
+Payment -> DB: Kiểm approved revision, line.net; tạo obligation/item hold DRAFT
+Signer -> Payment: signOrder(order)
+Payment -> Authz: sign_approve + TENANT
+Payment -> DB: Kiểm mandate, SUM item.amount = order.total, hiệu lực và version
+alt Thiếu mandate/hạn mức hoặc order không DRAFT
+  Payment --> Signer: Từ chối; không ký
+else Hợp lệ
+  Payment -> Sign: Ký payload snapshot cố định
+  Sign --> Payment: Signature + key version
+  Payment -> DB: Ghi SIGNED + audit
+end
+PayrollOfficer -> Payment: exportUnc(order)
+Payment -> Authz: Quyền tạo/ký theo policy và scope
+Payment -> DB: Kiểm order SIGNED
+alt Chưa ký
+  Payment --> PayrollOfficer: Không xuất UNC thanh toán
+else Đã ký
+  Payment -> UNC: Tạo UNC từ snapshot order
+  UNC --> Payment: File reference
+  Payment -> DB: EXPORTED_PENDING_RECONCILIATION
+  Payment --> PayrollOfficer: UNC đã ký
+end
+PayrollOfficer -> Payment: reconcile(order, evidence)
+Payment -> Authz: reconcile_paid + scope
+Payment -> Evidence: Kiểm/lưu chứng từ ngân hàng
+Payment -> DB: Cập nhật từng item/evidence, obligation projection
+alt Có UNKNOWN hoặc PARTIALLY_PAID
+  Payment --> PayrollOfficer: Giữ hold; FAILED/RETURNED có evidence mới thay thế
+else Mọi obligation SUCCESS
+  Payment -> DB: Đánh dấu run PAID
+  Payment --> PayrollOfficer: Đối soát hoàn tất
+end
+note over Payment,DB
+UNKNOWN và RETURN_PENDING_EVIDENCE giữ hold.
+Replacement cùng obligation; đổi người nhận cần bank VERIFIED + duyệt độc lập.
+end note
+@enduml

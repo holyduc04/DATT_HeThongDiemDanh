@@ -1,6 +1,7 @@
 import axiosClient from './axiosClient';
 
 export const userApi = {
+  getUsersPaged: (params = {}) => axiosClient.get('/admin/users', { params }),
   getAllUsers: () => axiosClient.get('/admin/users/all'),
   createUser: (userData) => axiosClient.post('/admin/users', userData),
   updateUser: (id, userData) => axiosClient.put(`/admin/users/${id}`, userData),
@@ -13,3 +14,5 @@ export const userApi = {
   getAuditLogs: (params) => axiosClient.get('/admin/audit-logs', { params }),
   getDashboardSummary: () => axiosClient.get('/admin/dashboard/summary'),
 };
+
+export default userApi;

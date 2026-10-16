@@ -19,6 +19,8 @@ public class ShiftChangeRequestDTO {
     private Long id;
     private Long userId;
     private String userName;
+    private Long targetUserId;
+    private String targetUserName;
     private String employeeCode;
     private String department;
     private Date targetDate;
@@ -29,6 +31,8 @@ public class ShiftChangeRequestDTO {
     private String requestedShiftTime;
     private String reason;
     private String status;
+    private Boolean peerAccepted;
+    private Timestamp peerAcceptedAt;
     private String approverName;
     private String rejectionReason;
     private Timestamp createdAt;
@@ -49,6 +53,8 @@ public class ShiftChangeRequestDTO {
                 .id(entity.getId())
                 .userId(entity.getUser() != null ? entity.getUser().getId() : null)
                 .userName(entity.getUser() != null ? entity.getUser().getFullName() : null)
+                .targetUserId(entity.getTargetUser() != null ? entity.getTargetUser().getId() : null)
+                .targetUserName(entity.getTargetUser() != null ? entity.getTargetUser().getFullName() : null)
                 .employeeCode(entity.getUser() != null ? entity.getUser().getEmployeeCode() : null)
                 .department(entity.getUser() != null ? entity.getUser().getDepartment() : null)
                 .targetDate(entity.getTargetDate())
@@ -58,7 +64,9 @@ public class ShiftChangeRequestDTO {
                 .requestedShiftName(entity.getRequestedShift() != null ? entity.getRequestedShift().getShiftName() : null)
                 .requestedShiftTime(shiftTime)
                 .reason(entity.getReason())
-                .status(entity.getStatus())
+                .status(entity.getStatus().value())
+                .peerAccepted(entity.getPeerAccepted())
+                .peerAcceptedAt(entity.getPeerAcceptedAt())
                 .approverName(entity.getApprover() != null ? entity.getApprover().getFullName() : null)
                 .rejectionReason(entity.getRejectionReason())
                 .createdAt(entity.getCreatedAt())

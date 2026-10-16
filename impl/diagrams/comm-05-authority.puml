@@ -1,0 +1,26 @@
+@startuml
+!pragma layout smetana
+!include style.puml
+title COM-05 — Cộng tác cấp đặc quyền có phê duyệt
+object "requester: HR hoặc IT" as Requester
+object "approver: Lãnh đạo tenant" as Approver
+object "grant: Authorization Module" as Grant
+object "ticket: Permission request" as Ticket
+object "scope: Scope Registry" as Scope
+object "source: Authority source" as Source
+object "assignment: Permission grant" as Assignment
+object "audit: Audit Module" as Audit
+
+Requester --> Grant : 1: propose(role, scope, expiry, beneficiary)
+Grant --> Scope : 1.1: validate target thuộc tenant
+Grant --> Ticket : 1.2: lưu SUBMITTED payload revision
+Approver --> Grant : 2: approve(ticket)
+Grant --> Ticket : 2.1: kiểm nội dung/approver khác beneficiary
+Grant --> Source : 2.2: tạo source đã phê duyệt
+Grant --> Assignment : 2.3: FK item + source; scope/time là tập con ticket
+Grant --> Audit : 2.4: lưu provenance và decision
+note bottom of Grant
+Không lấy tích chéo danh sách quyền và scope.
+Thu hồi source chỉ vô hiệu grant sinh từ source đó; nguồn khác còn hiệu lực không bị xóa.
+end note
+@enduml

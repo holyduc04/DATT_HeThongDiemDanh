@@ -9,13 +9,12 @@ sequenceDiagram
     participant Repository as Scoped Repository
     participant DB as MySQL
     Client->>Auth: Gửi access token
-    Auth->>Scope: Current user + tenant
+    Auth->>Scope: Account + membership + tenant đã ký trong token
     Scope->>DB: Tính cây phòng ban/chi nhánh được quản lý
-    DB-->>Scope: visibleUserIds / visibleUnitIds
+    DB-->>Scope: visibleMembershipIds / visibleUnitIds
     Scope->>Service: AccessScope
-    Service->>Repository: Query có tenant + scope
+    Service->>Repository: Query theo tenant suy ra của actor/tài nguyên + scope
     Repository->>DB: SELECT giới hạn dữ liệu
     DB-->>Repository: Dữ liệu hợp lệ
     Repository-->>Client: Response không vượt scope
 ```
-

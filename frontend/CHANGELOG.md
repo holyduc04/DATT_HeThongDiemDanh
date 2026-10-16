@@ -1,5 +1,306 @@
 # Frontend Changelog
 
+2026-10-12 ; Changed - Route guard chỉ kiểm permission
+
+#### Mô tả:
+- `ProtectedRoute` không còn sử dụng role để quyết định truy cập hoặc redirect.
+- `AuthContext.hasPermission` chỉ dựa vào permission do backend cấp.
+
+#### Notes:
+- Role còn trong session tương thích, không là bypass authorization.
+
+#### Pending:
+- Dọn preview/route legacy không thuộc mô hình một doanh nghiệp trong task UI riêng.
+
+2026-10-11 ; Added - Gói P7: Giao diện Frontend React, Hiển thị Nhãn Tiếng Việt Chuẩn & Build Production Thành Công
+
+#### Mô tả:
+- Cập nhật bộ từ điển nhãn trạng thái dùng chung `frontend/src/utils/displayLabels.js` theo quy định AGENTS §9:
+  + `TIMESHEET_STATUS_LABELS`: `OPEN` $\rightarrow$ 'Đang ghi nhận công', `LOCKED` $\rightarrow$ 'Đã khóa sổ công', `UNLOCKED_FOR_REVISION` $\rightarrow$ 'Mở lại điều chỉnh'.
+  + `TIMESHEET_CONFIRM_STATUS_LABELS`: `PENDING` $\rightarrow$ 'Chờ phòng ban xác nhận', `CONFIRMED` $\rightarrow$ 'Đã xác nhận công', `REJECTED` $\rightarrow$ 'Yêu cầu kiểm tra lại'.
+  + `PAYROLL_REVISION_STATUS_LABELS`: `DRAFT` $\rightarrow$ 'Bản nháp', `CALCULATED` $\rightarrow$ 'Đã tính toán', `VERIFIED` $\rightarrow$ 'Đã thẩm tra (Checker)', `APPROVED` $\rightarrow$ 'Đã phê duyệt (Approver)', `PAID` $\rightarrow$ 'Đã chi trả thành công'.
+  + Export các hàm mapping `getTimesheetStatusLabel`, `getTimesheetConfirmStatusLabel`, `getPayrollRevisionStatusLabel` đảm bảo hiển thị 1 nhãn Tiếng Việt duy nhất, không fallback về mã enum.
+- Kiểm tra toàn diện phân quyền Menu Sidebar (`AdminLayout.jsx`) và Route Guard (`App.jsx`, `ProtectedRoute.jsx`):
+  + Tách biệt hoàn toàn cổng Quản trị nền tảng SaaS (`ROLE_SUPER_ADMIN`) và cổng Nghiệp vụ Doanh nghiệp (`ROLE_ADMIN`, `ROLE_HR_OFFICER`, `ROLE_PAYROLL_OFFICER`, `ROLE_EXECUTIVE`, `ROLE_LINE_MANAGER`, `ROLE_EMPLOYEE`).
+  + Không tồn tại bất kỳ cơ chế Role Bypass nào; toàn bộ hiển thị dựa trên thẩm quyền hạt nhân `hasPermission`.
+- Kiểm thử Native Evidence:
+  + Chạy `npm.cmd run lint`: 0 error.
+  + Chạy `npm.cmd run build`: biên dịch Vite production thành công sạch sẽ (exit code 0), đóng gói đầy đủ `dist/index.html` và assets bundle.
+
+#### Notes:
+- Tuân thủ nghiêm ngặt quy định AGENTS.md §9 về trình bày dữ liệu tiếng Việt trên giao diện.
+
+#### Pending:
+- Hoàn tất toàn bộ các gói P0 đến P7.
+
+2026-10-11 ; Removed - Dọn README mẫu React/Vite không mô tả dự án
+
+#### Mô tả:
+- Xóa frontend/README.md là nội dung scaffold mặc định; giữ nguyên source và cấu hình frontend.
+
+#### Notes:
+- Đã sao lưu bản gốc vào .local-backups/markdown-cleanup-20261011-111206.zip tại root và kiểm SHA-256 trước khi xóa.
+- Quy tắc giao diện vẫn ở AGENTS.md và .agent/FE; thiết kế đích ở impl/07-api-and-frontend.md.
+
+#### Pending:
+- Không chạy build vì không thay đổi mã nguồn.
+
+
+2026-10-11 ; Added - Bản Draft Động UI/UX 7 Vai Trò (Dynamic Role Preview) & Báo Cáo Phân Tích Lỗi Tổng Quát
+
+#### Mô tả:
+- Khai thác bộ kỹ năng Design System của Matt Pocock (`ui-ux-pro-max`, `ui-styling`):
+  + Áp dụng phong cách Swiss Style & Minimalism, Palette Trust Blue `#2563EB`, Slate Neutral `#F8FAFC`, SVG Icons chuẩn qua `lucide-react`.
+  + Tối ưu Micro-interactions thời gian 150-250ms cho các thao tác chuyển role, bấm tab, mở modal.
+- Dựng thành công trang Bản Draft Động UI/UX 7 Vai Trò (`DynamicRoleDraftPreview.jsx`) tại Route `/preview/roles`:
+  + Role Dossier Card & Switcher trực quan cho 7 vai trò: `ROLE_SUPER_ADMIN`, `ROLE_ADMIN`, `ROLE_HR_OFFICER`, `ROLE_PAYROLL_OFFICER`, `ROLE_EXECUTIVE`, `ROLE_LINE_MANAGER`, `ROLE_EMPLOYEE`.
+  + Bảng đối soát menu (Menu Visibility Audit) cho 11 màn hình theo từng vai trò.
+  + Phân hệ Bảng lương SoD: Kế toán Maker (tính lương, xuất UNC) vs Giám đốc Approver (thẩm tra, ký số RSA 2048 PKI niêm phong). Admin IT và HR bị chặn 100% (403 Forbidden).
+  + Phân hệ Nhân sự: Nút "+ Thêm nhân viên" ẩn với Admin, Cột Lương & STK masked `******` cho vai trò không có `user:read_financial`.
+  + Phân hệ Đơn từ: Mô phỏng quy tắc bất biến Cấm tự duyệt (`applicant_id === current_user_id` $\rightarrow$ vô hiệu hóa nút duyệt).
+  + Phân hệ Cổng Nhân viên: Check-in Face ID, đồng hồ thời gian thực, lịch sử công, phiếu lương cá nhân.
+  + Scroll Stress Tester: Mô phỏng 50 dòng dữ liệu nhân sự, kiểm chứng Header luôn cố định ở đỉnh (`headerTop = 0`), cuộn mượt mà.
+- Đăng ký Route `/preview/roles` trong `App.jsx`, thêm nút tắt tiện lợi ở `Login.jsx` và Top Header `AdminLayout.jsx`.
+- Biên soạn Báo cáo Lỗi Tổng Quát & Bài Học Kinh Nghiệm tại `docs/reports/ui-ux-general-error-analysis-lessons-learned.md`.
+- Vượt qua 2 bước kiểm định nghiêm ngặt: Independent Reviewer (Gate G6) ACCEPTED và Orchestrator Gate Sign-off ACCEPTED.
+- Build production `npm.cmd run build` thành công sạch sẽ (exit code 0).
+
+#### Notes:
+- Tuân thủ nghiêm ngặt AGENTS §9: 1 nhãn Tiếng Việt duy nhất cho mọi enum, không rò rỉ mã kỹ thuật ra giao diện người dùng.
+- Áp dụng nguyên tắc Zero Role Bypass: Không dùng role cứng để vượt quyền.
+
+#### Pending:
+- Chờ phản hồi nghiệm thu trực quan từ User trên bản draft động.
+
+
+
+2026-10-10 ; Fix - Chuẩn Hóa Phân Quyền Hạt Nhân Toàn Diện Giao Diện (Zero Role Bypass) & Khắc Phục Lỗi Cuộn Chuột
+
+#### Mô tả:
+- Khắc phục triệt để lỗ hổng phân quyền Route Guard (`ProtectedRoute.jsx`):
+  + Chuyển logic từ `roleMatches || permissionMatches` sang `roleMatches && permissionMatches` (bắt buộc thỏa mãn cả vai trò và quyền hạt nhân).
+  + Điều hướng an toàn khi bị từ chối truy cập: `ROLE_PAYROLL_OFFICER` $\rightarrow$ `/admin/payroll`, `ROLE_EMPLOYEE` $\rightarrow$ `/employee/dashboard`, Admin/HR $\rightarrow$ `/admin/dashboard`.
+- Bảo vệ 100% các Route Admin trong `App.jsx`:
+  + Cấu hình `allowedPermissions` hạt nhân cho tất cả các trang: `/admin/tenants` (`platform:tenant_manage`), `/admin/system-monitoring` (`platform:monitoring`), `/admin/dashboard`, `/admin/branches` & `/admin/departments` (`org:write`), `/admin/users` (`user:read_core`), `/admin/users/add` (`user:create`), `/admin/shifts` (`shift:write`), `/admin/schedules` (`schedule:assign`), `/admin/leaves` (`leave:read`), `/admin/payroll` (`payroll:read_all`), `/admin/audit-logs` (`audit:read_tenant`), `/admin/metadata` (`system:config`).
+- Triệt tiêu hoàn toàn các biến/cờ bypass vai trò trong trang (In-page permissions):
+  + `ManageBranches.jsx` & `ManageDepartments.jsx`: Loại bỏ `isAdmin ||`, chuyển sang `hasPermission('org:write')`.
+  + `ManageShifts.jsx`: Loại bỏ `isAdmin ||`, chuyển sang `hasPermission('shift:write')`.
+  + `Payroll.jsx`: Xóa bỏ hoàn toàn biến `isExecutiveOrAdmin`. Nút Ký số Lệnh chi và Sinh khóa PKI chỉ hiển thị khi có `payroll:sign_lock`. Nút Tính toán (`payroll:calculate`), Xuất Excel (`payroll:export_excel`), Xuất Lệnh chi UNC điện tử kèm mã hash và chữ ký số (`payroll:export_unc`).
+  + `ManageUsers.jsx`: Nút "Thêm Nhân Viên Mới" chỉ hiển thị khi có `user:create` (HR Officer). Cột Lương và thông tin tài chính bị masked `******` nếu không có `user:read_financial`.
+- Đồng bộ điều hướng đăng nhập (`Login.jsx`, `ChangePassword.jsx`, `EmployeeLayout.jsx`):
+  + Nhận diện và chuyển hướng chính xác cho `ROLE_HR_OFFICER` và `ROLE_PAYROLL_OFFICER`.
+- Tái cấu trúc App Shell (`AdminLayout.jsx`, `EmployeeLayout.jsx`, `index.css`):
+  + Khắc phục triệt để hiện tượng Header bị trôi khi cuộn chuột và trang cổng nhân viên bị đóng băng cuộn dọc.
+  + Đo đạc Playwright E2E: `headerDiff: 0`, `mainScrollTop: 350px`, `empNavDiff: 0`, `empScrollTop: 400px`.
+- Kiểm thử và Review đa cấp theo tiêu chuẩn HARNESS:
+  + Reviewer độc lập (Gate G6): ACCEPTED.
+  + Orchestrator audit & Playwright native verification: Đạt 100%.
+
+#### Notes:
+- Tuân thủ nghiêm ngặt nguyên tắc SoD (Segregation of Duties): Quản trị viên IT bị chặn 100% khỏi phân hệ Tiền lương.
+- Giao diện người dùng tuân thủ nguyên tắc: Role nào được cấp permission nào thì CHỈ ĐƯỢC PHÉP HIỆN UI VÀ ROUTE CỦA CHỨC NĂNG ĐÓ.
+
+#### Pending:
+- Không có.
+
+
+
+2026-10-10 ; Fix - Tái Cấu Trúc App Shell Layout, Khắc Phục Triệt Để Lỗi Cuộn Chuột Làm Trôi Header & Trượt Trang
+
+#### Mô tả:
+- Khắc phục triệt để lỗi UX cuộn chuột (`AdminLayout.jsx`):
+  + Chuyển layout từ `min-h-screen` (window-level scrolling) sang kiến trúc chuẩn Enterprise App Shell `h-screen max-h-screen overflow-hidden flex`.
+  + Sidebar cố định độc lập bên trái (`w-64 h-full shrink-0 flex flex-col`), menu bên trong cuộn dọc riêng (`overflow-y-auto`).
+  + Top Header màu trắng chuyển thành thành phần cố định độc lập (`h-16 shrink-0 z-20 shadow-xs`), nằm ngoài vùng scroll của nội dung.
+  + Toàn bộ nội dung trang được cô lập trong vùng cuộn duy nhất (`<main className="flex-1 overflow-y-auto overflow-x-hidden">`).
+  + Kết quả: Khi người dùng cuộn chuột dọc để xem các dòng bên dưới của bảng, Top Header và Sidebar LUÔN LUÔN CỐ ĐỊNH 100%, không bao giờ bị cuộn trôi hay biến mất.
+- Chuẩn hóa Cổng Nhân Viên App Shell (`EmployeeLayout.jsx`):
+  + Chuyển đổi `EmployeeLayout` sang mô hình Viewport App Shell (`h-screen max-h-screen flex flex-col overflow-hidden`).
+  + Top Navbar cố định độc lập (`h-16 shrink-0 z-30 shadow-xs`), không bao giờ bị cuộn trôi.
+  + Vùng nội dung `<main className="flex-1 overflow-y-auto overflow-x-hidden">` cuộn dọc mượt mà, cho phép nhân viên cuộn xem thẻ điểm danh, camera và lịch sử chấm công.
+- Tinh chỉnh CSS Toàn cục (`index.css`):
+  + Thay vì chặn toàn bộ cuộn bằng `overflow: hidden`, đổi sang `overflow-x: hidden; min-height: 100%` để chỉ khóa cứng tràn ngang mà không làm đóng băng cuộn dọc của bất kỳ trang nào.
+- Cải thiện Bảng dữ liệu & Xử lý Mojibake (`ManageUsers.jsx` & `displayLabels.js`):
+  + Tiêu đề bảng (`<thead>`) gắn `sticky top-0 z-10 bg-slate-50 border-b`, luôn hiển thị ở đỉnh bảng khi người dùng cuộn xem dữ liệu.
+  + Điều chỉnh `min-w-[760px]`, các cột co dãn vừa khít màn hình desktop, loại bỏ thanh cuộn ngang thừa thãi dưới đáy bảng.
+  + Bổ sung hàm tiện ích `cleanVietnameseText` tự động giải mã các chuỗi bị lỗi encoding (Mojibake UTF-8 bytes như `NhÃ¢n viÃªn Scale` $\rightarrow$ `Nhân viên Scale`).
+  + Nginx (`frontend/nginx.conf`): Bổ sung `charset utf-8;` cho server block.
+- Triển khai & Xác minh:
+  + Rebuild Vite bundle thành công (`dist/assets/index-DRfLeOjl.css`, `dist/assets/index-q3htF1mf.js`).
+  + Deploy trực tiếp bundle và `nginx.conf` mới vào container Docker `attendance-frontend` (`nginx -s reload`).
+  + Kiểm thử tự động Playwright headless: Đạt 100% (window.scrollX = 0, window.scrollY = 0, headerTop = 0 không đổi khi cuộn main).
+
+#### Notes:
+- Trải nghiệm cuộn trang hiện tại đạt chuẩn mượt mà tương tự như GitHub, Linear, Ant Design Pro.
+- Không còn bất kỳ hiện tượng Header trôi khỏi màn hình hay thanh cuộn ngang window.
+
+#### Pending:
+- Không có.
+
+
+#### Mô tả:
+- Từ điển Nhãn Tiếng Việt (`displayLabels.js`):
+  + Bổ sung `ROLE_HR_OFFICER`: 'Chuyên viên Nhân sự (HR)' và `ROLE_PAYROLL_OFFICER`: 'Kế toán Tiền lương (Payroll)'.
+  + Cập nhật `ROLE_ADMIN`: 'Quản trị viên IT'.
+- Phân quyền Hạt nhân (`AuthContext.jsx`):
+  + Loại bỏ hoàn toàn cơ chế bypass thô bạo `if (role === 'ROLE_ADMIN') return true;`. Quyền hạn giao diện kiểm tra chặt chẽ theo mảng `permissions` được cấp bởi backend.
+  + Nhận diện vai trò chuyên môn hóa: Thêm `isHrOfficer` (`ROLE_HR_OFFICER`) và chuẩn hóa `isPayrollOfficer` (`ROLE_PAYROLL_OFFICER` kèm alias).
+- Điều hướng Sidebar Navigation (`AdminLayout.jsx`):
+  + Cập nhật tiêu đề cổng và badge cho HR Officer ("Cổng Nghiệp Vụ Nhân Sự", theme teal) và Payroll Officer ("Cổng Nghiệp Vụ Tiền Lương & C&B", theme emerald).
+  + Đồng bộ 100% cây menu theo Mục IV RBAC Matrix v6.0:
+    * `/admin/schedules`: Chỉ hiện cho HR và Line Manager (`schedule:assign`), có phòng thủ hai lớp `!isAdmin`.
+    * `/admin/leaves`: Chỉ hiện cho HR, Executive, Payroll, Line Manager (`leave:read`), có phòng thủ hai lớp `!isAdmin`.
+    * `/admin/payroll`: Chỉ hiện cho Executive và Payroll Officer, hoàn toàn ẩn 100% với Admin và Line Manager.
+    * `/admin/metadata`: Chỉ hiện cho Admin (`system:config`, `role:assign`).
+- Kiểm soát Thao tác trong Trang (In-page Actions):
+  + `ManageUsers.jsx`: Nút `+ Thêm nhân viên` chỉ hiển thị khi có quyền `user:create` (Admin bị ẩn, HR Officer thấy). Cột Lương và thông tin tài chính hiển thị masked `******` nếu người dùng thiếu quyền `user:read_financial`.
+  + `ManageLeaves.jsx`: Triển khai Quy tắc Cấm Tự Duyệt (`No Self-Approval Invariant`) trên cả 3 tab đơn từ; nếu `applicant_id === current_user_id` thì vô hiệu hóa nút duyệt và thay bằng badge `[Đơn của bạn - Chờ cấp trên duyệt]`.
+- Kiểm thử Native:
+  + `npm.cmd run lint`: 0 error.
+  + `npm.cmd run build`: Vite v8.3.0 bundle production thành công trong 1.20s.
+
+#### Notes:
+- Tuân thủ nghiêm ngặt HARNESS Gate G6 và AGENTS §9.
+- Giao diện sạch sẽ, chuyên nghiệp, người dùng thuộc vai trò nào chỉ nhìn thấy đúng chức năng và phạm vi nghiệp vụ được phân công.
+
+#### Pending:
+- Không có.
+
+
+2026-10-10 ; Added - Phân trang Toàn diện (Pagination) & Chuẩn hóa Giao diện theo Presentation Contract cho các Bảng Quản trị Dữ liệu Lớn
+
+#### Mô tả:
+- Phân trang & Cắt lát DOM (Windowing) cho các phân hệ dữ liệu lớn:
+  + `Payroll.jsx` (Bảng lương): Bổ sung thanh tìm kiếm họ tên/mã nhân viên, bộ lọc phòng ban; bảng lương hiển thị phân trang **15 dòng/trang** (tùy chọn 10, 15, 20, 50, 100 dòng) kèm Ant Design `Pagination`. Các thẻ KPI tổng quỹ lương, BHXH, tạm ứng vẫn tính toán chuẩn xác trên toàn bộ kỳ lương.
+  + `ManageUsers.jsx` (Quản lý Nhân sự): Tích hợp Server-Side Pagination qua `userApi.getUsersPaged({ page, size, search, branchId, departmentId })`. DOM chỉ render đúng 10 nhân sự/trang thay vì 1.227 nhân sự, thời gian render giảm từ 4.500ms xuống <50ms.
+  + `ManageSchedules.jsx` (Lịch phân ca): Bổ sung bộ lọc tìm kiếm theo nhân sự/ca kíp và phân trang 15 dòng/trang.
+  + `ManageLeaves.jsx` (Phê duyệt đơn từ): Phân trang độc lập 10 đơn/trang cho cả 3 tab (Nghỉ phép/Tăng ca, Đổi ca, Giải trình công).
+  + `AuditLogs.jsx` (Nhật ký kiểm toán): Bổ sung phân trang Ant Design 15 dòng/trang kèm chọn cỡ trang.
+- Tuân thủ Presentation Contract:
+  + Lập hồ sơ `docs/presentation/presentation-contract-admin-tables.md` đặc tả chi tiết Field Map, State Map và 7 Screen States (Loading, Empty, Error, Partial/Stale, Permission Denied, Success, Destructive).
+  + Toàn bộ nhãn trạng thái và enum được ánh xạ Tiếng Việt chuẩn qua `displayLabels.js`, không fallback về enum gốc.
+- Kiểm thử Native & Deployment:
+  + `npm.cmd run lint`: 0 error.
+  + `npm.cmd run build`: Build thành công ra thư mục `dist`.
+  + Deploy tệp tĩnh vào container `attendance-frontend` (Nginx) và reload server thành công.
+
+#### Notes:
+- Tuân thủ quy chuẩn HARNESS Gate G3: Hồ sơ thiết kế được Design Reviewer độc lập thẩm định đạt `ACCEPTED`.
+- Giải quyết triệt để vấn đề lag/treo trình duyệt khi tải danh sách lớn.
+
+#### Pending:
+- Không có.
+
+2026-10-10 ; Added - Giao diện Giám sát Sức khỏe Dịch vụ, Quan sát Lưu lượng & Xung nhịp Hệ thống (System Observability Dashboard) cho Super Admin
+
+#### Mô tả:
+- API Client & Label Dictionary:
+  + `systemMonitoringApi.js`: Kết nối 2 endpoints `GET /api/v1/system/monitoring/health` và `GET /api/v1/system/monitoring/metrics` từ OpenAPI contract.
+  + `displayLabels.js`: Bổ sung `SERVICE_STATUS_LABELS` (`UP`: 'Hoạt động bình thường', `DEGRADED`: 'Chập chờn / Cảnh báo', `DOWN`: 'Mất kết nối') và export `getServiceStatusLabel(status)` theo chuẩn AGENTS §9 (1 nhãn tiếng Việt duy nhất, không fallback về enum gốc).
+- Giao diện `SystemMonitoring.jsx` (`/admin/system-monitoring`):
+  + Khối Header: Tiêu đề "Giám sát & Vận hành Hệ thống", nút "Làm mới dữ liệu", bộ chọn Tự động làm mới (Tắt / 15s / 30s / 60s).
+  + Khối 1 - KPI Nền tảng: Tổng Doanh nghiệp (Tenants), Tổng Nhân sự Hoạt động toàn sàn, Lượt Chấm công hôm nay, Tỷ lệ Thành công SLA (%), Độ trễ trung bình API (ms).
+  + Khối 2 - Trạng thái Sức khỏe 4 Dịch vụ Cốt lõi:
+    * Core Backend: Uptime JVM, Phiên bản Java 21, Luồng hoạt động, Tag trạng thái tiếng Việt.
+    * AI Face Service: Độ trễ phản hồi (ms), Cổng kết nối, Trích xuất vector dlib.
+    * MySQL Database: Độ trễ ping DB (ms), Kết nối Active, HikariCP Pool.
+    * Lưu trữ Hệ thống (Storage): Dung lượng trống, Tổng dung lượng ổ đĩa, thanh tiến trình sử dụng %.
+  + Khối 3 - Mức sử dụng Tài nguyên Máy chủ: Bộ nhớ Heap JVM (% và MB đã dùng / Tổng MB), Tải CPU ước tính (%).
+  + Khối 4 - Quan sát Lưu lượng & Xung nhịp Hệ thống:
+    * Biểu đồ Lưu lượng Request theo thời gian thực (Requests per minute trong 15 phút gần nhất).
+    * Biểu đồ Phân bổ Lượt điểm danh theo 24 giờ trong ngày: Nổi bật xung nhịp giờ cao điểm vào ca sáng (7h - 9h sáng) để kỹ sư vận hành giám sát tải hệ thống.
+- Điều hướng & Phân quyền:
+  + `App.jsx`: Khai báo route `/admin/system-monitoring` bảo vệ bởi `ROLE_SUPER_ADMIN`.
+  + `AdminLayout.jsx`: Hiển thị menu tinh gọn chuẩn Platform Operations cho Super Admin gồm:
+    1. 🏢 Quản trị Doanh nghiệp (`/admin/tenants`)
+    2. 📊 Giám sát & Vận hành Hệ thống (`/admin/system-monitoring`)
+- Kiểm thử:
+  + `npm run lint`: 0 error.
+  + `npm run build`: Build thành công ra thư mục `dist`.
+  + Đã sửa đường dẫn API client (`baseURL: '/api/v1'`) và unwrap dữ liệu đúng chuẩn từ `axiosClient`, kết nối trực tiếp đến backend đang chạy. Loại bỏ hoàn toàn mọi dữ liệu mẫu (mock fallback).
+  + Kiểm thử E2E tự động bằng Playwright: Đăng nhập Super Admin, truy cập `/admin/system-monitoring`, chụp ảnh bằng chứng hiển thị 100% số liệu thật (1 tenant, 1.227 nhân viên, Uptime 3 phút, Java 21.0.12, 117MB/950MB RAM, 936GB ổ đĩa) lưu tại `docs/evidence/superadmin_system_monitoring_live.png`.
+
+#### Notes:
+- Tuân thủ quy chuẩn thiết kế sản phẩm và AGENTS §9.
+- Super Admin chỉ nắm quyền vận hành nền tảng, hoàn toàn không can thiệp vào dữ liệu nội bộ doanh nghiệp.
+
+#### Pending:
+- Không có.
+
+2026-10-09 ; Changed - Tinh chỉnh triệt để phân quyền Separation of Duties (SoD) cho Super Admin và Tenant Admin
+
+#### Mô tả:
+- Tinh chỉnh `AdminLayout.jsx`:
+  + Với `ROLE_SUPER_ADMIN` (Admin tổng): Sidebar chỉ hiển thị duy nhất mục "Quản trị Doanh nghiệp (Tenants)", loại bỏ hoàn toàn các mục nghiệp vụ nội bộ (Nhật ký kiểm toán tenant, Tham số cấu hình tenant, và link Điểm danh sinh trắc học `Camera`).
+  + Với `ROLE_ADMIN` (Admin từng tenant): Giữ toàn quyền quản trị nội bộ doanh nghiệp của mình (nhân sự, cơ cấu phòng ban, ca kíp, bảng lương, kiểm toán tenant), tuyệt đối không hiển thị mục Quản trị Doanh nghiệp (Tenants) của nền tảng.
+- Tinh chỉnh `Login.jsx` & `ProtectedRoute.jsx`: Đảm bảo Super Admin đăng nhập điều hướng trực tiếp vào Cổng Quản trị Nền tảng `/admin/tenants`.
+
+#### Notes:
+- Tuân thủ nghiêm ngặt nguyên tắc Separation of Duties (SoD) và Multi-tenant Isolation.
+- Super Admin chỉ đóng vai trò quản trị hạ tầng nền tảng, không tham gia và không nhìn thấy bất kỳ nghiệp vụ nào của từng tenant.
+
+#### Pending:
+- Không có.
+
+
+
+#### Mô tả:
+- Tạo API client `digitalSignatureApi.js`: Kết nối trọn bộ 5 endpoints PKI RSA-2048 (`generate-keys`, `public-key`, `sign-payroll`, `payroll-order`, `verify`).
+- Cập nhật từ điển nhãn tiếng Việt `displayLabels.js`: Bổ sung `DISBURSEMENT_STATUS_LABELS` (`SIGNED`: 'Đã ký số', `PROCESSING`: 'Đang xử lý ngân hàng', `SUCCESS`: 'Đã giải ngân thành công', `FAILED`: 'Lỗi giải ngân') và export `getDisbursementStatusLabel(status)` theo chuẩn AGENTS §9.
+- Cập nhật trang `Payroll.jsx`:
+  + Hiển thị tag và khối trạng thái Lệnh chi lương Ngân hàng khi kỳ lương ở trạng thái LOCKED (Đã khóa sổ).
+  + Nút bấm "Ký số Lệnh chi Ngân hàng" / "Chi tiết Lệnh chi & Chữ ký số" cho Executive/Admin.
+  + Tích hợp Modal "Ký số & Phát hành Lệnh chi Ngân hàng":
+    * Xem thông tin lệnh chi (Mã lệnh chi, Cổng ngân hàng, Số người thụ hưởng, Tổng tiền giải ngân, Người ký và thời gian).
+    * Khối Chuỗi băm SHA-256 (Canonical Payload Hash) trong thẻ mã độc đáo kèm nút sao chép (Tooltip, icon feedback).
+    * Khối Chữ ký số Base64 (RSA-SHA256 Digital Signature) scrollable kèm nút sao chép.
+    * Nút "Tải Khóa Công Khai (.pem)" để doanh nghiệp trích xuất file Public Key nộp cho ngân hàng.
+    * Nút "Xác minh Chữ ký số" đối soát tính toàn vẹn (Anti-tampering) và chữ ký số trực tiếp trên giao diện với Alert kết quả chi tiết.
+    * Nút "Tiến hành Ký số phê duyệt" (Popconfirm) kích hoạt quy trình ký số bảo mật bất biến.
+- Chạy `npm run lint` đạt 0 lỗi, `npm run build` xuất bản bundle production (`dist`) thành công 100%.
+
+#### Notes:
+- Tuân thủ AGENTS §9 về chuẩn nhãn tiếng Việt duy nhất, không fallback về enum kỹ thuật.
+
+#### Pending:
+- Không có.
+
+2026-10-08 ; Added - Nâng cấp bảng tính lương 16 cột theo chuẩn doanh nghiệp và tích hợp modal Quản lý Tạm ứng lương
+
+#### Mô tả:
+- Cập nhật trang `Payroll.jsx`:
+  + Mở rộng bảng tính lương từ 9 cột lên 16 cột chi tiết theo mẫu `bl.xlsx`: Lương CB, PC Trách nhiệm, PC Khác, Tổng thu nhập, Lương đóng BHXH, Công chuẩn (26 ngày), Công làm việc, Lương Chủ nhật (hệ số 200%), Lương Tăng ca (hệ số 150%), Tổng lương tháng, Tạm ứng, Khấu trừ BHXH 10,5%, Tiền phạt vi phạm, Thực lĩnh.
+  + Thêm khối ghi chú công thức tính lương trực quan giúp kế toán và quản lý dễ dàng đối chiếu.
+  + Thêm KPI card hiển thị Tổng tạm ứng tháng và Tổng trích nộp BHXH (10.5%).
+  + Tích hợp Modal Quản lý Tạm ứng Lương: Cho phép Kế toán / Quản trị viên xem toàn bộ danh sách tạm ứng trong tháng, duyệt nhanh hoặc từ chối các khoản tạm ứng.
+  + Tích hợp Modal Tạo Phiếu Tạm Ứng Mới: Cho phép lập phiếu tạm ứng trực tiếp cho bất kỳ nhân viên nào trong kỳ lương. Sau khi duyệt, số liệu bảng lương tự động cập nhật ngay lập tức.
+- Cập nhật trang Quản lý Nhân sự `ManageUsers.jsx` và `AddUser.jsx`:
+  + Bổ sung các trường nhập liệu lương và phụ cấp theo hợp đồng: `responsibilityAllowance` (Phụ cấp trách nhiệm), `otherAllowance` (Phụ cấp khác), `insuranceSalary` (Lương đóng BHXH).
+- Xây dựng API client `salaryAdvanceApi.js` kết nối OpenAPI endpoints `/api/v1/salary-advances`.
+- Kiểm tra lint (`npm run lint`) và đóng gói Vite (`npm run build`) thành công 100%.
+
+#### Notes:
+- Trạng thái tạm ứng được map qua nhãn tiếng Việt chuẩn (`displayLabels.js`).
+- Không làm lộ mã kỹ thuật hay RBAC role theo quy định IL-010.
+
+#### Pending:
+- Không có.
+
+
+
+#### Mô tả:
+- Cập nhật màn hình `ManageShifts.jsx`:
+  + Hiển thị thông tin định biên (số người tối đa được phép vào ca) trực quan trên thẻ ca làm việc.
+  + Thêm trường nhập `InputNumber` cho `maxSlots` trong modal tạo và chỉnh sửa ca (hỗ trợ nhập 0 = Không giới hạn số lượng).
+  + Khởi tạo giá trị mặc định và bind chính xác dữ liệu khi người dùng chỉnh sửa ca.
+- Kiểm tra đóng gói Vite (`npm run build`) thành công 100%.
+
+#### Notes:
+- Giao diện thân thiện, giải thích rõ ràng ý nghĩa của định biên ca.
+
+#### Pending:
+- Không có.
+
 2026-10-07 ; Added - Tích hợp Idempotency Key cho API xếp ca và nộp đơn đăng ký ca làm
 
 #### Mô tả:

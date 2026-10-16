@@ -1,6 +1,6 @@
 package com.attendance.dto;
 
-import com.attendance.exception.ErrorCode;
+import com.attendance.enums.ErrorCode;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;

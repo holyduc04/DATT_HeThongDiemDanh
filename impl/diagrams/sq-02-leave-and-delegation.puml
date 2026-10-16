@@ -1,0 +1,45 @@
+@startuml
+!include style.puml
+title SQ-02 — Nộp và phê duyệt đơn theo scope hoặc ủy quyền
+actor "Nhân viên" as Employee
+actor "Người duyệt" as Approver
+participant "React" as FE
+participant "Requests Module" as Requests
+participant "Authorization Module" as Authz
+database "MySQL" as DB
+participant "Notification Module" as Notify
+
+Employee -> FE: Nộp đơn nghỉ / tăng ca / giải trình
+FE -> Requests: submit(type, time, reason, evidence)
+Requests -> Authz: authorize(submit_own, SELF)
+Authz -> DB: Kiểm tra tenant, employment và grant
+alt Không đủ điều kiện
+  Authz --> Requests: Deny
+  Requests --> FE: Từ chối, không tạo đơn
+else Hợp lệ
+  Requests -> DB: Lưu đơn PENDING + version + audit
+  Requests -> Notify: Thông báo người duyệt phù hợp
+  Requests --> FE: Xác nhận đã tiếp nhận
+end
+
+Approver -> FE: Chọn duyệt hoặc từ chối đơn
+FE -> Requests: decide(requestId, action, expectedVersion)
+Requests -> DB: Tải đơn theo tenant và version
+Requests -> Authz: authorize(action theo loại đơn, target)
+Authz -> DB: Kiểm permission, scope, source delegation còn hiệu lực
+alt Applicant là approver hoặc scope không bao phủ
+  Authz --> Requests: Deny
+  Requests --> FE: Không được tự duyệt / không có thẩm quyền
+else Trạng thái/version không còn PENDING
+  Requests --> FE: Conflict; tải lại dữ liệu
+else Hợp lệ
+  Requests -> DB: Lưu approval decision, đổi trạng thái, audit
+  Requests -> Notify: Thông báo nhân viên
+  Requests --> FE: Kết quả quyết định
+end
+note over Requests,Authz
+Permission được chọn theo type: nghỉ phép, tăng ca hoặc giải trình.
+Ủy quyền chỉ dùng allowlist, không mở quyền đọc hoặc scope rộng hơn nguồn.
+end note
+@enduml
+

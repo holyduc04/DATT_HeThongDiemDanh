@@ -1,7 +1,7 @@
 package com.attendance.statemachine;
 
 import com.attendance.model.Attendance;
-import com.attendance.model.AttendanceStatus;
+import com.attendance.enums.AttendanceStatus;
 import com.attendance.model.User;
 import com.attendance.repository.AttendanceRepository;
 import com.attendance.service.AttendanceService;

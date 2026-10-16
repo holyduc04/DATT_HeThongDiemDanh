@@ -2,15 +2,17 @@ package com.attendance.controller;
 
 import com.attendance.dto.ApiResponse;
 import com.attendance.exception.AppException;
-import com.attendance.exception.ErrorCode;
+import com.attendance.enums.ErrorCode;
 import com.attendance.model.Attendance;
 import com.attendance.model.AttendanceCorrection;
 import com.attendance.model.AuditLog;
 import com.attendance.model.User;
-import com.attendance.model.ApprovalStatus;
+import com.attendance.enums.ApprovalStatus;
+import com.attendance.model.ApprovalDecision;
 import com.attendance.repository.AttendanceCorrectionRepository;
 import com.attendance.repository.AttendanceRepository;
 import com.attendance.repository.AuditLogRepository;
+import com.attendance.repository.ApprovalDecisionRepository;
 import com.attendance.service.AuthenticatedUserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
@@ -30,6 +32,7 @@ public class CorrectionController {
     private final AttendanceCorrectionRepository correctionRepository;
     private final AttendanceRepository attendanceRepository;
     private final AuditLogRepository auditLogRepository;
+    private final ApprovalDecisionRepository approvalDecisionRepository;
     private final AuthenticatedUserService authenticatedUserService;
     private final com.attendance.service.AttendanceService attendanceService;
     private final com.attendance.service.DataScopeService dataScopeService;
@@ -79,7 +82,7 @@ public class CorrectionController {
                 .requestedCheckInTime(reqInTs)
                 .requestedCheckOutTime(reqOutTs)
                 .reason(reason)
-                .status(ApprovalStatus.PENDING.value())
+                .status(ApprovalStatus.PENDING)
                 .createdAt(new Timestamp(System.currentTimeMillis()))
                 .build();
 
@@ -108,13 +111,17 @@ public class CorrectionController {
         AttendanceCorrection correction = correctionRepository.findById(correctionId)
                 .orElseThrow(() -> new AppException(ErrorCode.REQ_NOT_FOUND, "Không tìm thấy yêu cầu chỉnh sửa công!"));
 
-        if (ApprovalStatus.fromValue(correction.getStatus()) != ApprovalStatus.PENDING) {
+        if (correction.getStatus() != ApprovalStatus.PENDING) {
             throw new AppException(ErrorCode.REQ_ALREADY_PROCESSED, "Yêu cầu này đã được xử lý trước đó!");
         }
 
         Attendance attendance = correction.getAttendance();
         if (attendance == null || attendance.getUser() == null) {
             throw new AppException(ErrorCode.VAL_INVALID_INPUT, "Bản ghi chấm công không hợp lệ!");
+        }
+
+        if (approver != null && attendance.getUser().getId().equals(approver.getId())) {
+            throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Quy tắc an toàn: Người nộp đơn không được tự phê duyệt yêu cầu sửa công của chính mình!");
         }
 
         if (!dataScopeService.canAccessUser(attendance.getUser().getId())) {
@@ -144,22 +151,33 @@ public class CorrectionController {
         }
 
         attendance.setNote(
-                "Đã được chỉnh sửa công bởi " + approver.getFullName() + ". Lý do: " + correction.getReason());
+                "Đã được chỉnh sửa công bởi " + (approver != null ? approver.getFullName() : "Quản trị viên") + ". Lý do: " + correction.getReason());
         attendanceRepository.save(attendance);
 
-        correction.setStatus(ApprovalStatus.APPROVED.value());
+        correction.setStatus(ApprovalStatus.APPROVED);
         correction.setApprover(approver);
         correctionRepository.save(correction);
+
+        if (approvalDecisionRepository != null && approver != null) {
+            approvalDecisionRepository.save(ApprovalDecision.builder()
+                    .tenantId(approver.getTenantId())
+                    .requestType("ATTENDANCE_CORRECTION")
+                    .requestId(correction.getId())
+                    .approverId(approver.getId())
+                    .decision(ApprovalStatus.APPROVED.value())
+                    .reason(correction.getReason())
+                    .build());
+        }
 
         String newValues = String.format("CheckIn: %s, CheckOut: %s, TotalHours: %s",
                 attendance.getCheckInTime(), attendance.getCheckOutTime(), attendance.getTotalHours());
 
         AuditLog log = AuditLog.builder()
-                .tenantId(approver.getTenantId())
+                .tenantId(approver != null ? approver.getTenantId() : attendance.getUser().getTenantId())
                 .action("APPROVE_TIME_CORRECTION")
                 .entityName("Attendance")
                 .entityId(attendance.getId())
-                .performedBy(approver.getEmail())
+                .performedBy(approver != null ? approver.getEmail() : "system")
                 .oldValues(oldValues)
                 .newValues(newValues)
                 .build();
@@ -174,7 +192,7 @@ public class CorrectionController {
         AttendanceCorrection correction = correctionRepository.findById(correctionId)
                 .orElseThrow(() -> new AppException(ErrorCode.REQ_NOT_FOUND, "Không tìm thấy yêu cầu chỉnh sửa công!"));
 
-        if (ApprovalStatus.fromValue(correction.getStatus()) != ApprovalStatus.PENDING) {
+        if (correction.getStatus() != ApprovalStatus.PENDING) {
             throw new AppException(ErrorCode.REQ_ALREADY_PROCESSED, "Yêu cầu này đã được xử lý trước đó!");
         }
 
@@ -183,13 +201,28 @@ public class CorrectionController {
             throw new AppException(ErrorCode.VAL_INVALID_INPUT, "Bản ghi chấm công không hợp lệ!");
         }
 
+        if (approver != null && attendance.getUser().getId().equals(approver.getId())) {
+            throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Quy tắc an toàn: Không được tự từ chối yêu cầu sửa công của chính mình!");
+        }
+
         if (!dataScopeService.canAccessUser(attendance.getUser().getId())) {
             throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền từ chối yêu cầu ngoài phòng ban của mình!");
         }
 
-        correction.setStatus(ApprovalStatus.REJECTED.value());
+        correction.setStatus(ApprovalStatus.REJECTED);
         correction.setApprover(approver);
         correctionRepository.save(correction);
+
+        if (approvalDecisionRepository != null && approver != null) {
+            approvalDecisionRepository.save(ApprovalDecision.builder()
+                    .tenantId(approver.getTenantId())
+                    .requestType("ATTENDANCE_CORRECTION")
+                    .requestId(correction.getId())
+                    .approverId(approver.getId())
+                    .decision(ApprovalStatus.REJECTED.value())
+                    .reason("Quản lý từ chối yêu cầu chỉnh sửa công")
+                    .build());
+        }
 
         return ApiResponse.success("Đã từ chối yêu cầu sửa công!", null);
     }
@@ -202,7 +235,6 @@ public class CorrectionController {
 
     @GetMapping("/pending")
     public ApiResponse<List<AttendanceCorrection>> getPendingCorrections() {
-        User user = authenticatedUserService.getCurrentUser();
         return ApiResponse.success(correctionRepository
                 .findByTenantIdAndStatusAndUserIdInOrderByCreatedAtDesc(
                         dataScopeService.currentTenantId(), ApprovalStatus.PENDING.value(), dataScopeService.visibleUserIds()));

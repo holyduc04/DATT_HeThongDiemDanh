@@ -25,7 +25,7 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
     // Tìm bản ghi điểm danh gần nhất của nhân viên (Dùng cho check-out ca đêm)
     Optional<Attendance> findTopByUserIdOrderByCheckInTimeDesc(Long userId);
 
-    @Query("SELECT a FROM Attendance a WHERE a.user.id = :userId AND a.checkOutTime IS NULL AND a.status IN (com.attendance.model.AttendanceStatus.ON_TIME, com.attendance.model.AttendanceStatus.LATE, com.attendance.model.AttendanceStatus.OUT_TIME) ORDER BY a.checkInTime DESC LIMIT 1")
+    @Query("SELECT a FROM Attendance a WHERE a.user.id = :userId AND a.checkOutTime IS NULL AND a.status IN (com.attendance.enums.AttendanceStatus.ON_TIME, com.attendance.enums.AttendanceStatus.LATE, com.attendance.enums.AttendanceStatus.OUT_TIME) ORDER BY a.checkInTime DESC LIMIT 1")
     Optional<Attendance> findActiveCheckInForCheckOut(@Param("userId") Long userId);
 
     // 1. Lấy toàn bộ lịch sử điểm danh của công ty theo ngày (Dành cho Admin)
@@ -47,7 +47,7 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
 
     @Query("SELECT COUNT(a) FROM Attendance a WHERE a.user.id = :userId " +
            "AND a.date >= :startDate AND a.date <= :endDate " +
-           "AND a.status IN (com.attendance.model.AttendanceStatus.ON_TIME, com.attendance.model.AttendanceStatus.LATE, com.attendance.model.AttendanceStatus.REMOTE)")
+           "AND a.status IN (com.attendance.enums.AttendanceStatus.ON_TIME, com.attendance.enums.AttendanceStatus.LATE, com.attendance.enums.AttendanceStatus.REMOTE)")
     long countWorkingDays(@Param("userId") Long userId, 
                           @Param("startDate") java.sql.Date startDate, 
                           @Param("endDate") java.sql.Date endDate);
@@ -63,10 +63,10 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
     List<com.attendance.model.Attendance> findByDateBetweenAndUser_Department(java.sql.Date startDate,
             java.sql.Date endDate, String department);
 
-    List<Attendance> findByStatusOrderByDateDesc(com.attendance.model.AttendanceStatus status);
+    List<Attendance> findByStatusOrderByDateDesc(com.attendance.enums.AttendanceStatus status);
 
     List<Attendance> findByTenantIdAndStatusOrderByDateDesc(Long tenantId,
-            com.attendance.model.AttendanceStatus status);
+            com.attendance.enums.AttendanceStatus status);
 
     @Modifying
     @Transactional

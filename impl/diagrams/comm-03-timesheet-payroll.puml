@@ -1,0 +1,36 @@
+@startuml
+!pragma layout smetana
+!include style.puml
+title COM-03 — Cộng tác chốt công và phê duyệt lương
+object "manager: Quản lý phòng" as Manager
+object "hr: Nhân sự" as HR
+object "maker: Kế toán Maker" as Maker
+object "checker: Kế toán Checker" as Checker
+object "approver: Lãnh đạo" as Approver
+object "timesheet: Timesheet Module" as Sheet
+object "period: Kỳ công / snapshot" as Period
+object "payroll: Payroll Module" as Payroll
+object "run: Payroll run/revision" as Run
+object "authorization: Authorization Module" as Authz
+
+Manager --> Sheet : 1: confirmDepartment(period)
+Sheet --> Authz : 1.1: kiểm scope quản lý
+Sheet --> Period : 1.2: CONFIRMED theo phòng/revision
+HR --> Sheet : 2: lockPeriod(period)
+Sheet --> Period : 2.1: kiểm đủ 100% phòng
+Sheet --> Period : 2.2: timesheet revision tenant LOCKED
+Maker --> Payroll : 3: calculate(period)
+Payroll --> Authz : 3.1: kiểm calculate/scope
+Payroll --> Period : 3.2: lấy snapshot LOCKED
+Payroll --> Run : 3.3: unique REGULAR tenant/kỳ; revision + allocations
+Checker --> Payroll : 4: verify(run)
+Payroll --> Run : 4.1: stage REVIEW, SoD profile; hash đúng
+Payroll --> Run : 4.2: VERIFIED
+Approver --> Payroll : 5: approve(run)
+Payroll --> Run : 5.1: từ VERIFIED, SoD và beneficiary guard
+Payroll --> Run : 5.2: APPROVED; unique approved_key
+note bottom of Run
+Một revision thay đổi sau 3.3 không được reuse quyết định 4.2/5.2.
+Run có obligation không được VOID/INVALIDATE revision.
+end note
+@enduml

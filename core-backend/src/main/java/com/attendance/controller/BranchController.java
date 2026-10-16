@@ -55,7 +55,7 @@ public class BranchController {
     }
 
     @PostMapping
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('org:write')")
     @Operation(summary = "Tạo mới chi nhánh doanh nghiệp (Chỉ ADMIN)")
     public ResponseEntity<ApiResponse<BranchResponseDTO>> createBranch(@RequestBody BranchRequestDTO request) {
         BranchResponseDTO created = branchService.createBranch(request);
@@ -63,7 +63,7 @@ public class BranchController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('org:write')")
     @Operation(summary = "Cập nhật thông tin chi nhánh (Chỉ ADMIN)")
     public ResponseEntity<ApiResponse<BranchResponseDTO>> updateBranch(
             @PathVariable("id") Long id,
@@ -73,7 +73,7 @@ public class BranchController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('org:write')")
     @Operation(summary = "Vô hiệu hóa chi nhánh (Chuyển sang INACTIVE)")
     public ResponseEntity<ApiResponse<Void>> deleteBranch(@PathVariable("id") Long id) {
         branchService.deleteBranch(id);

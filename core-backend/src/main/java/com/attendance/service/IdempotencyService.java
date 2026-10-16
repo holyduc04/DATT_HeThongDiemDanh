@@ -1,5 +1,6 @@
 package com.attendance.service;
 
+import com.attendance.enums.IdempotencyStatus;
 import lombok.Builder;
 import lombok.Getter;
 import org.slf4j.Logger;
@@ -25,15 +26,10 @@ public class IdempotencyService {
 
     private static final Logger logger = LoggerFactory.getLogger(IdempotencyService.class);
 
-    public enum Status {
-        IN_PROGRESS,
-        COMPLETED
-    }
-
     @Getter
     @Builder
     public static class IdempotencyRecord {
-        private final Status status;
+        private final IdempotencyStatus status;
         private final Object responseData;
         private final Instant createdAt;
         private final Instant expiresAt;
@@ -89,7 +85,7 @@ public class IdempotencyService {
             if (existing == null || existing.isExpired()) {
                 // Key mới hoặc đã hết hạn -> Cho phép chiếm quyền
                 return IdempotencyRecord.builder()
-                        .status(Status.IN_PROGRESS)
+                .status(IdempotencyStatus.IN_PROGRESS)
                         .responseData(null)
                         .createdAt(now)
                         .expiresAt(expiresAt)
@@ -99,12 +95,12 @@ public class IdempotencyService {
             return existing;
         });
 
-        if (current.getCreatedAt().equals(now) && current.getStatus() == Status.IN_PROGRESS) {
+        if (current.getCreatedAt().equals(now) && current.getStatus() == IdempotencyStatus.IN_PROGRESS) {
             logger.debug("[Idempotency] Key '{}' đã được cấp phát quyền xử lý (IN_PROGRESS)", key);
             return AcquireResult.acquired();
         }
 
-        if (current.getStatus() == Status.IN_PROGRESS) {
+        if (current.getStatus() == IdempotencyStatus.IN_PROGRESS) {
             logger.warn("[Idempotency] Phát hiện xung đột trùng lặp! Key '{}' đang được xử lý dở dang", key);
             return AcquireResult.inProgress();
         }
@@ -125,7 +121,7 @@ public class IdempotencyService {
         Instant expiresAt = now.plus(ttl != null ? ttl : Duration.ofMinutes(30));
 
         store.put(key, IdempotencyRecord.builder()
-                .status(Status.COMPLETED)
+                .status(IdempotencyStatus.COMPLETED)
                 .responseData(responseData)
                 .createdAt(now)
                 .expiresAt(expiresAt)

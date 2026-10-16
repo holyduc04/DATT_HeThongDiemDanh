@@ -1,0 +1,55 @@
+@startuml
+!include style.puml
+title SQ-01 — Chấm công khuôn mặt và vị trí
+actor "Nhân viên" as Employee
+participant "React ESS" as FE
+participant "HTTP Interface" as HTTP
+participant "Authorization Module" as Authz
+participant "Attendance Module" as Attendance
+database "MySQL" as DB
+participant "AI Adapter" as AiAdapter
+participant "AI Face Service" as AI
+participant "File Module" as Files
+
+Employee -> FE: Chọn chấm công vào / ra
+FE -> HTTP: Gửi ảnh, vị trí và idempotency key
+HTTP -> HTTP: Validate schema; lấy actor từ session
+HTTP -> Authz: authorize(attendance:checkin, SELF)
+Authz -> DB: Đọc grant, scope và trạng thái hiện hành
+DB --> Authz: Quyết định quyền
+alt Thiếu quyền, sai tenant hoặc tài khoản không hợp lệ
+  Authz --> HTTP: 403 / lỗi nghiệp vụ
+  HTTP --> FE: Hiển thị nhãn tiếng Việt, không tạo bản công
+else Được phép
+  HTTP -> Attendance: checkInOrOut(actor, evidence)
+  Attendance -> DB: Lấy lịch ca, enrollment và policy
+  alt Không có ca, ca đã kết thúc hoặc request lặp
+    DB --> Attendance: Không đủ precondition / trả receipt cũ
+    Attendance --> HTTP: Conflict hoặc kết quả idempotent
+    HTTP --> FE: Trạng thái phù hợp
+  else Có precondition
+    Attendance -> AiAdapter: verify(enrollment, ảnh)
+    AiAdapter -> AI: Liveness + nhận diện 1:1
+    alt AI unavailable hoặc ảnh không đạt
+      AI --> AiAdapter: Unavailable / reject
+      AiAdapter --> Attendance: Không tạo kết quả xác thực thành công
+      Attendance --> HTTP: Lỗi nghiệp vụ hoặc tạm thời
+      HTTP --> FE: Không ghi công thành công
+    else Kết quả hợp lệ
+      AI --> AiAdapter: Match + evidence tối thiểu
+      AiAdapter --> Attendance: Kết quả xác minh
+      Attendance -> DB: Kiểm lại revision ca; ghi attendance/event/audit
+      DB --> Attendance: Commit
+      Attendance -> Files: Lưu evidence có kiểm soát truy cập
+      Files --> Attendance: Reference evidence
+      Attendance --> HTTP: Lifecycle + quality result
+      HTTP --> FE: Hiển thị trạng thái tiếng Việt
+    end
+  end
+end
+note over DB,Files
+Ảnh/embedding không đi vào audit hoặc DTO hồ sơ chung.
+Lỗi upload evidence phải theo dõi riêng, không đổi một check-in đã commit thành face mismatch.
+end note
+@enduml
+

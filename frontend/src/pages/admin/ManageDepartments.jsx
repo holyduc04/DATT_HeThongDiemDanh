@@ -29,8 +29,8 @@ import { useAuth } from '../../context/AuthContext';
 
 export const ManageDepartments = () => {
   const { message } = App.useApp();
-  const { isAdmin, hasPermission } = useAuth();
-  const canWriteOrg = isAdmin || hasPermission('org:write');
+  const { hasPermission } = useAuth();
+  const canWriteOrg = hasPermission('org:write');
   const [searchParams, setSearchParams] = useSearchParams();
   const initialBranchId = searchParams.get('branchId') || 'ALL';
 
@@ -369,9 +369,9 @@ export const ManageDepartments = () => {
       </div>
 
       {/* Bảng danh sách phòng ban - Co giãn 100% không cuộn ngang */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden w-full max-w-full">
+        <div className="overflow-x-auto w-full max-w-full">
+          <table className="w-full min-w-[800px] text-left text-xs">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase tracking-wider text-[11px] font-semibold">
                 <th className="w-[22%] py-3 px-3 whitespace-nowrap">Tên phòng ban</th>
@@ -765,8 +765,8 @@ export const ManageDepartments = () => {
               Chưa có nhân sự nào được phân bổ vào phòng ban này.
             </div>
           ) : (
-            <div className="overflow-x-auto max-h-96">
-              <table className="w-full text-left text-xs">
+            <div className="overflow-x-auto max-h-96 w-full max-w-full">
+              <table className="w-full min-w-[450px] text-left text-xs">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase tracking-wider text-[10px] font-semibold">
                     <th className="py-2.5 px-3">Nhân sự</th>

@@ -1,0 +1,39 @@
+@startuml
+!pragma layout smetana
+!include style.puml
+title COM-04 — Cộng tác lệnh chi và đối soát
+object "payrollOfficer: Kế toán" as Officer
+object "signer: Người ký" as Signer
+object "payment: Disbursement Module" as Payment
+object "authorization: Authorization Module" as Authz
+object "run: Bảng lương APPROVED" as Run
+object "order: Lệnh chi / snapshot" as Order
+object "mandate: Ủy quyền tài khoản" as Mandate
+object "sign: Signing Adapter" as Sign
+object "unc: UNC Export Adapter" as UNC
+object "evidence: Chứng từ ngân hàng" as Evidence
+object "obligation: Nghĩa vụ chi" as Obligation
+
+Officer --> Payment : 1: createOrder(run)
+Payment --> Authz : 1.1: kiểm create/scope
+Payment --> Run : 1.2: kiểm APPROVED
+Payment --> Obligation : 1.3: item hold + snapshot
+Payment --> Order : 1.4: tạo DRAFT
+Signer --> Payment : 2: signOrder(order)
+Payment --> Authz : 2.1: kiểm sign_approve
+Payment --> Mandate : 2.2: kiểm hiệu lực/hạn mức và tổng item
+Payment --> Sign : 2.3: ký payload bất biến
+Payment --> Order : 2.4: SIGNED
+Officer --> Payment : 3: exportUnc(order)
+Payment --> UNC : 3.1: tạo file từ SIGNED snapshot
+Payment --> Order : 3.2: EXPORTED_PENDING_RECONCILIATION
+Officer --> Payment : 4: reconcile(order, evidence)
+Payment --> Evidence : 4.1: ghi/kiểm chứng từ
+Payment --> Obligation : 4.2: SUCCESS / FAILED / UNKNOWN
+Payment --> Run : 4.3: PAID khi mọi obligation thành công
+note bottom of Payment
+UNKNOWN/RETURN_PENDING_EVIDENCE giữ hold.
+FAILED_CONFIRMED/RETURNED có evidence mới được replacement cùng obligation.
+Xuất UNC không đồng nghĩa ngân hàng đã thanh toán.
+end note
+@enduml

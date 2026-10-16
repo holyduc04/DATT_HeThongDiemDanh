@@ -10,14 +10,14 @@ sequenceDiagram
     participant DB as MySQL
     U->>A: Request + Bearer token
     A->>C: Authenticated principal
-    C->>S: Resolve tenantId and visibleUserIds
+    C->>S: Đọc tenant membership trong token và visibleMembershipIds
     S->>DB: Read manager assignment and unit hierarchy
     DB-->>S: Direct department or branch subtree
     S-->>C: Scope decision
     alt Target outside scope
         C-->>U: 403 Forbidden
     else Target inside scope
-        C->>R: Query by tenant_id and scoped user IDs
+        C->>R: Query theo tenant của resource và scoped membership IDs
         R->>DB: Execute bounded query/update
         DB-->>R: Tenant-scoped result
         R-->>C: Result

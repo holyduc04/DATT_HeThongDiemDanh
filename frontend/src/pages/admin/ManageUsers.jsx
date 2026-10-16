@@ -14,19 +14,24 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { Modal, Form, Input, Select, InputNumber, App, Popconfirm, Tooltip } from 'antd';
-import { getAccountStatusLabel } from '../../utils/displayLabels';
+import { Modal, Form, Input, Select, InputNumber, App, Popconfirm, Tooltip, Pagination } from 'antd';
+import { getAccountStatusLabel, cleanVietnameseText } from '../../utils/displayLabels';
 
 export const ManageUsers = () => {
   const { message } = App.useApp();
-  const { hasPermission, isAdmin: isGlobalAdmin } = useAuth();
-  const isAdmin = isGlobalAdmin;
-  const canCreateUser = isGlobalAdmin || hasPermission('user:create');
-  const canUpdateUser = isGlobalAdmin || hasPermission('user:update');
-  const canDeleteUser = isGlobalAdmin || hasPermission('user:delete');
+  const { hasPermission } = useAuth();
+  const canCreateUser = hasPermission('user:create');
+  const canUpdateUser = hasPermission('user:update');
+  const canDeleteUser = hasPermission('user:delete') || hasPermission('user:lock');
+  const canResetPassword = hasPermission('user:reset_password');
+  const canReadFinancial = hasPermission('user:read_financial');
   const [users, setUsers] = useState([]);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
+  const [totalUsers, setTotalUsers] = useState(0);
   const [shifts, setShifts] = useState([]);
   const [branches, setBranches] = useState([]);
+  const [availableDepartments, setAvailableDepartments] = useState([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -62,12 +67,39 @@ export const ManageUsers = () => {
     setLoading(true);
     setLoadError('');
     try {
+      const params = {
+        page: currentPage - 1,
+        size: pageSize,
+      };
+      if (searchQuery.trim()) {
+        params.search = searchQuery.trim();
+      }
+      if (branchFilter !== 'ALL') {
+        params.branchId = Number(branchFilter);
+      }
+      if (deptFilter !== 'ALL') {
+        const foundDept = availableDepartments.find((d) => d.departmentName === deptFilter || String(d.id) === String(deptFilter));
+        if (foundDept) {
+          params.departmentId = foundDept.id;
+        }
+      }
+
       const [uRes, sRes, bRes] = await Promise.all([
-        userApi.getAllUsers(),
+        userApi.getUsersPaged(params),
         shiftApi.getAllShifts(),
         branchApi.getAllBranches(false),
       ]);
-      setUsers(uRes || []);
+
+      if (uRes && uRes.content) {
+        setUsers(uRes.content || []);
+        setTotalUsers(uRes.totalElements || 0);
+      } else if (Array.isArray(uRes)) {
+        setUsers(uRes);
+        setTotalUsers(uRes.length);
+      } else {
+        setUsers([]);
+        setTotalUsers(0);
+      }
       setShifts(sRes || []);
       setBranches(bRes || []);
     } catch (err) {
@@ -77,11 +109,30 @@ export const ManageUsers = () => {
     } finally {
       setLoading(false);
     }
-  }, [message]);
+  }, [currentPage, pageSize, searchQuery, branchFilter, deptFilter, availableDepartments, message]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  // Tải danh sách phòng ban khi chọn chi nhánh
+  useEffect(() => {
+    const fetchBranchDepts = async () => {
+      if (branchFilter !== 'ALL') {
+        try {
+          const depts = await branchApi.getBranchDepartments(branchFilter);
+          setAvailableDepartments(depts || []);
+        } catch {
+          setAvailableDepartments([]);
+        }
+      } else {
+        setAvailableDepartments([]);
+      }
+    };
+    fetchBranchDepts();
+    setDeptFilter('ALL');
+    setCurrentPage(1);
+  }, [branchFilter]);
 
   const handleEditClick = (user) => {
     setEditingUser(user);
@@ -93,6 +144,9 @@ export const ManageUsers = () => {
       departmentId: user.departmentId,
       department: user.department,
       baseSalary: user.baseSalary,
+      responsibilityAllowance: user.responsibilityAllowance,
+      otherAllowance: user.otherAllowance,
+      insuranceSalary: user.insuranceSalary,
       shiftId: user.shift?.id || user.shiftId,
     });
     if (bId) {
@@ -114,7 +168,10 @@ export const ManageUsers = () => {
         department: selectedDept ? selectedDept.departmentName : values.department,
         departmentEntity: values.departmentId ? { id: values.departmentId } : null,
         branch: values.branchId ? { id: values.branchId } : null,
-        baseSalary: values.baseSalary,
+        baseSalary: canReadFinancial ? values.baseSalary : editingUser?.baseSalary,
+        responsibilityAllowance: canReadFinancial ? values.responsibilityAllowance : editingUser?.responsibilityAllowance,
+        otherAllowance: canReadFinancial ? values.otherAllowance : editingUser?.otherAllowance,
+        insuranceSalary: canReadFinancial ? values.insuranceSalary : editingUser?.insuranceSalary,
         shift: values.shiftId ? { id: values.shiftId } : null,
       };
       await userApi.updateUser(editingUser.id, payload);
@@ -147,22 +204,15 @@ export const ManageUsers = () => {
     }
   };
 
-  // Filter users
-  const departments = ['ALL', ...new Set(users.map((u) => u.department).filter(Boolean))];
+  // Danh sách phòng ban phục vụ bộ lọc
+  const departments = [
+    'ALL',
+    ...(availableDepartments.length > 0
+      ? availableDepartments.map((d) => d.departmentName)
+      : Array.from(new Set(users.map((u) => u.department).filter(Boolean)))),
+  ];
 
-  const filteredUsers = users.filter((u) => {
-    const matchSearch =
-      !searchQuery.trim() ||
-      u.fullName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      u.email?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      u.employeeCode?.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchDept = deptFilter === 'ALL' || u.department === deptFilter;
-    const matchBranch =
-      branchFilter === 'ALL' ||
-      String(u.branchId) === String(branchFilter) ||
-      u.branchCode === branchFilter;
-    return matchSearch && matchDept && matchBranch;
-  });
+  const filteredUsers = users;
 
   return (
     <div className="space-y-6 pb-12">
@@ -174,7 +224,7 @@ export const ManageUsers = () => {
             <span>Quản Lý Hồ Sơ Nhân Sự</span>
           </h2>
           <p className="text-xs text-slate-500 mt-1">
-            Tổng số: <strong>{users.length}</strong> nhân sự trong toàn hệ thống.
+            Tổng số: <strong>{totalUsers}</strong> nhân sự trong toàn hệ thống.
           </p>
         </div>
 
@@ -257,18 +307,18 @@ export const ManageUsers = () => {
       )}
 
       {/* User Table */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase tracking-wider text-[11px] font-semibold">
-                <th className="w-[26%] py-3 px-2 sm:px-3 whitespace-nowrap">Nhân viên</th>
-                <th className="w-[17%] py-3 px-2 sm:px-3 whitespace-nowrap">Chi nhánh</th>
-                <th className="w-[16%] py-3 px-2 sm:px-3 whitespace-nowrap">Phòng ban</th>
-                <th className="w-[13%] py-3 px-2 sm:px-3 whitespace-nowrap">Ca làm</th>
-                <th className="w-[14%] py-3 px-2 sm:px-3 text-right whitespace-nowrap">Lương cơ bản</th>
-                <th className="w-[7%] py-3 px-2 sm:px-3 text-center whitespace-nowrap">Trạng thái</th>
-                <th className="w-[7%] py-3 px-2 sm:px-3 text-right whitespace-nowrap">Thao tác</th>
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden w-full max-w-full">
+        <div className="overflow-x-auto w-full max-w-full">
+          <table className="w-full min-w-[760px] text-left text-xs">
+            <thead className="sticky top-0 z-10 bg-slate-50 border-b border-slate-200 text-slate-600 uppercase tracking-wider text-[11px] font-semibold">
+              <tr>
+                <th className="w-[26%] py-3 px-3 sm:px-4 whitespace-nowrap">Nhân viên</th>
+                <th className="w-[17%] py-3 px-3 sm:px-4 whitespace-nowrap">Chi nhánh</th>
+                <th className="w-[16%] py-3 px-3 sm:px-4 whitespace-nowrap">Phòng ban</th>
+                <th className="w-[13%] py-3 px-3 sm:px-4 whitespace-nowrap">Ca làm</th>
+                <th className="w-[14%] py-3 px-3 sm:px-4 text-right whitespace-nowrap">Lương cơ bản</th>
+                <th className="w-[7%] py-3 px-3 sm:px-4 text-center whitespace-nowrap">Trạng thái</th>
+                <th className="w-[7%] py-3 px-3 sm:px-4 text-right whitespace-nowrap">Thao tác</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -289,87 +339,91 @@ export const ManageUsers = () => {
               ) : (
                 filteredUsers.map((u) => (
                   <tr key={u.id} className="hover:bg-slate-50/80 transition">
-                    <td className="py-3 px-2 sm:px-3 min-w-0">
+                    <td className="py-3 px-3 sm:px-4 min-w-0">
                       <div className="flex items-center gap-2">
                         {u.avatarPath ? (
                           <img
                             src={u.avatarPath}
-                            alt={`Ảnh đại diện của ${u.fullName || 'nhân viên'}`}
+                            alt={`Ảnh đại diện của ${cleanVietnameseText(u.fullName) || 'nhân viên'}`}
                             className="w-7 h-7 rounded-full object-cover border border-slate-200 flex-shrink-0"
                           />
                         ) : (
                           <div className="w-7 h-7 rounded-full bg-slate-200 flex items-center justify-center text-slate-600 font-bold text-xs flex-shrink-0">
-                            {u.fullName ? u.fullName.charAt(0).toUpperCase() : 'U'}
+                            {u.fullName ? cleanVietnameseText(u.fullName).charAt(0).toUpperCase() : 'U'}
                           </div>
                         )}
-<div className="min-w-0">
-                            <div className="font-semibold text-slate-900 text-xs truncate max-w-[140px] xl:max-w-none" title={u.fullName}>
-                              {u.fullName}
-                            </div>
-                            <div className="text-[10px] text-slate-400 truncate max-w-[140px] xl:max-w-none" title={u.email}>
-                              {u.email}
-                            </div>
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-900 text-xs truncate max-w-[140px] xl:max-w-none" title={cleanVietnameseText(u.fullName)}>
+                            {cleanVietnameseText(u.fullName)}
                           </div>
+                          <div className="text-[10px] text-slate-400 truncate max-w-[140px] xl:max-w-none" title={u.email}>
+                            {u.email}
+                          </div>
+                        </div>
                       </div>
                     </td>
-                    <td className="py-3 px-2 sm:px-3 min-w-0">
-                      <div className="font-medium text-slate-800 text-xs truncate" title={u.branchName || 'Chưa liên kết'}>
-                        {u.branchName || 'Chưa liên kết'}
+                    <td className="py-3 px-3 sm:px-4 min-w-0">
+                      <div className="font-medium text-slate-800 text-xs truncate" title={cleanVietnameseText(u.branchName) || 'Chưa liên kết'}>
+                        {cleanVietnameseText(u.branchName) || 'Chưa liên kết'}
                       </div>
                     </td>
-                    <td className="py-3 px-2 sm:px-3 min-w-0">
-                      <div className="text-slate-700 text-xs truncate" title={u.department || 'Chưa xếp'}>
-                        {u.department || 'Chưa xếp'}
+                    <td className="py-3 px-3 sm:px-4 min-w-0">
+                      <div className="text-slate-700 text-xs truncate" title={cleanVietnameseText(u.department) || 'Chưa xếp'}>
+                        {cleanVietnameseText(u.department) || 'Chưa xếp'}
                       </div>
                     </td>
-                    <td className="py-3 px-2 sm:px-3 text-slate-600 text-xs truncate whitespace-nowrap" title={u.shift ? u.shift.shiftName : 'Chưa gán'}>
-                      {u.shift ? u.shift.shiftName : 'Chưa gán'}
+                    <td className="py-3 px-3 sm:px-4 text-slate-600 text-xs truncate whitespace-nowrap" title={cleanVietnameseText(u.shift ? u.shift.shiftName : 'Chưa gán')}>
+                      {cleanVietnameseText(u.shift ? u.shift.shiftName : 'Chưa gán')}
                     </td>
-                    <td className="py-3 px-2 sm:px-3 text-right font-mono font-medium text-slate-800 text-xs whitespace-nowrap">
-                      {u.baseSalary === null || u.baseSalary === undefined
-                        ? <span className="text-slate-400 font-sans">Chưa cấu hình</span>
-                        : `${Number(u.baseSalary).toLocaleString('vi-VN')} đ`}
+                    <td className="py-3 px-3 sm:px-4 text-right font-mono font-medium text-slate-800 text-xs whitespace-nowrap">
+                      {!canReadFinancial ? (
+                        <span className="text-slate-400 font-mono tracking-widest font-semibold" title="Bảo mật thông tin tài chính">******</span>
+                      ) : u.baseSalary === null || u.baseSalary === undefined ? (
+                        <span className="text-slate-400 font-sans">Chưa cấu hình</span>
+                      ) : (
+                        `${Number(u.baseSalary).toLocaleString('vi-VN')} đ`
+                      )}
                     </td>
-                    <td className="py-3 px-2 sm:px-3 text-center whitespace-nowrap">
+                    <td className="py-3 px-3 sm:px-4 text-center whitespace-nowrap">
                       <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ${
                         u.status === 'ACTIVE' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'
                       }`}>
                         {getAccountStatusLabel(u.status)}
                       </span>
                     </td>
-                    <td className="py-3 px-2 sm:px-3 text-right whitespace-nowrap">
-                      {canUpdateUser || canDeleteUser ? (
+                    <td className="py-3 px-3 sm:px-4 text-right whitespace-nowrap">
+                      {canUpdateUser || canDeleteUser || canResetPassword ? (
                         <div className="flex items-center justify-end gap-1">
                           {canUpdateUser && (
-                            <>
-                              <Tooltip title="Chỉnh sửa thông tin">
+                            <Tooltip title="Chỉnh sửa thông tin">
+                              <button
+                                type="button"
+                                onClick={() => handleEditClick(u)}
+                                aria-label={`Chỉnh sửa thông tin ${u.fullName || 'nhân viên'}`}
+                                className="p-1 hover:bg-slate-100 text-slate-500 hover:text-indigo-600 rounded transition"
+                              >
+                                <Edit2 size={13} />
+                              </button>
+                            </Tooltip>
+                          )}
+                          {canResetPassword && (
+                            <Popconfirm
+                              title="Đặt lại mật khẩu?"
+                              description="Mật khẩu sẽ về 123456 và bắt buộc đổi pass khi đăng nhập."
+                              onConfirm={() => handleResetPassword(u.id)}
+                              okText="Đồng ý"
+                              cancelText="Hủy"
+                            >
+                              <Tooltip title="Đặt lại mật khẩu">
                                 <button
                                   type="button"
-                                  onClick={() => handleEditClick(u)}
-                                  aria-label={`Chỉnh sửa thông tin ${u.fullName || 'nhân viên'}`}
-                                  className="p-1 hover:bg-slate-100 text-slate-500 hover:text-indigo-600 rounded transition"
+                                  aria-label={`Đặt lại mật khẩu cho ${u.fullName || 'nhân viên'}`}
+                                  className="p-1 hover:bg-amber-50 text-slate-400 hover:text-amber-600 rounded transition"
                                 >
-                                  <Edit2 size={13} />
+                                  <KeyRound size={13} />
                                 </button>
                               </Tooltip>
-                              <Popconfirm
-                                title="Đặt lại mật khẩu?"
-                                description="Mật khẩu sẽ về 123456 và bắt buộc đổi pass khi đăng nhập."
-                                onConfirm={() => handleResetPassword(u.id)}
-                                okText="Đồng ý"
-                                cancelText="Hủy"
-                              >
-                                <Tooltip title="Đặt lại mật khẩu">
-                                  <button
-                                    type="button"
-                                    aria-label={`Đặt lại mật khẩu cho ${u.fullName || 'nhân viên'}`}
-                                    className="p-1 hover:bg-amber-50 text-slate-400 hover:text-amber-600 rounded transition"
-                                  >
-                                    <KeyRound size={13} />
-                                  </button>
-                                </Tooltip>
-                              </Popconfirm>
-                            </>
+                            </Popconfirm>
                           )}
                           {canDeleteUser && (
                             <Popconfirm
@@ -400,6 +454,27 @@ export const ManageUsers = () => {
               )}
             </tbody>
           </table>
+        </div>
+
+        {/* Footer Phân Trang Server-Side */}
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-4 bg-slate-50 border-t border-slate-200">
+          <div className="text-xs text-slate-500">
+            Hiển thị <strong>{users.length > 0 ? (currentPage - 1) * pageSize + 1 : 0}</strong> -{' '}
+            <strong>{Math.min(currentPage * pageSize, totalUsers)}</strong> trên tổng số{' '}
+            <strong>{totalUsers}</strong> nhân sự
+          </div>
+          <Pagination
+            current={currentPage}
+            pageSize={pageSize}
+            total={totalUsers}
+            showSizeChanger
+            pageSizeOptions={['10', '15', '20', '50']}
+            onChange={(p, size) => {
+              setCurrentPage(p);
+              setPageSize(size);
+            }}
+            size="small"
+          />
         </div>
       </div>
 
@@ -467,7 +542,7 @@ export const ManageUsers = () => {
             </Form.Item>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className={`grid grid-cols-1 ${canReadFinancial ? 'sm:grid-cols-2' : ''} gap-3`}>
             <Form.Item name="shiftId" label="Ca làm mặc định">
               <Select placeholder="Chọn ca">
                 {shifts.map((s) => (
@@ -478,14 +553,47 @@ export const ManageUsers = () => {
               </Select>
             </Form.Item>
 
-            <Form.Item name="baseSalary" label="Lương cơ bản (VNĐ)">
-              <InputNumber
-                className="w-full"
-                formatter={(value) => `${value}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
-                parser={(value) => value.replace(/\$\s?|(,*)/g, '')}
-              />
-            </Form.Item>
+            {canReadFinancial && (
+              <Form.Item name="baseSalary" label="Lương cơ bản (VNĐ)">
+                <InputNumber
+                  className="w-full"
+                  formatter={(value) => `${value}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
+                  parser={(value) => value.replace(/\$\s?|(,*)/g, '')}
+                />
+              </Form.Item>
+            )}
           </div>
+
+          {canReadFinancial && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <Form.Item name="responsibilityAllowance" label="Phụ cấp trách nhiệm (VNĐ)">
+                <InputNumber
+                  className="w-full"
+                  placeholder="0"
+                  formatter={(value) => `${value}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
+                  parser={(value) => value.replace(/\$\s?|(,*)/g, '')}
+                />
+              </Form.Item>
+
+              <Form.Item name="otherAllowance" label="Phụ cấp khác (VNĐ)">
+                <InputNumber
+                  className="w-full"
+                  placeholder="0"
+                  formatter={(value) => `${value}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
+                  parser={(value) => value.replace(/\$\s?|(,*)/g, '')}
+                />
+              </Form.Item>
+
+              <Form.Item name="insuranceSalary" label="Lương đóng BHXH (VNĐ)">
+                <InputNumber
+                  className="w-full"
+                  placeholder="0"
+                  formatter={(value) => `${value}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
+                  parser={(value) => value.replace(/\$\s?|(,*)/g, '')}
+                />
+              </Form.Item>
+            </div>
+          )}
 
           <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
             <button

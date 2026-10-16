@@ -2,10 +2,10 @@ package com.attendance.service;
 
 import com.attendance.dto.JobTitleDTO;
 import com.attendance.exception.AppException;
-import com.attendance.exception.ErrorCode;
+import com.attendance.enums.ErrorCode;
 import com.attendance.model.JobTitle;
-import com.attendance.model.UserRole;
-import com.attendance.model.AccountStatus;
+import com.attendance.enums.UserRole;
+import com.attendance.enums.AccountStatus;
 import com.attendance.repository.JobTitleRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -54,7 +54,7 @@ public class JobTitleService {
                         ? UserRole.fromValue(request.getDefaultRole()).value()
                         : UserRole.EMPLOYEE.value())
                 .description(request.getDescription())
-                .status(request.getStatus() != null ? AccountStatus.fromValue(request.getStatus()).value() : AccountStatus.ACTIVE.value())
+                .status(request.getStatus() != null ? AccountStatus.fromValue(request.getStatus()) : AccountStatus.ACTIVE)
                 .build();
 
         JobTitle saved = jobTitleRepository.save(jobTitle);
@@ -79,7 +79,7 @@ public class JobTitleService {
         }
         existing.setDescription(request.getDescription());
         if (request.getStatus() != null) {
-            existing.setStatus(AccountStatus.fromValue(request.getStatus()).value());
+            existing.setStatus(AccountStatus.fromValue(request.getStatus()));
         }
 
         JobTitle updated = jobTitleRepository.save(existing);
@@ -103,7 +103,7 @@ public class JobTitleService {
                 .level(entity.getLevel())
                 .defaultRole(entity.getDefaultRole())
                 .description(entity.getDescription())
-                .status(entity.getStatus())
+                .status(entity.getStatus().value())
                 .createdAt(entity.getCreatedAt())
                 .updatedAt(entity.getUpdatedAt())
                 .build();

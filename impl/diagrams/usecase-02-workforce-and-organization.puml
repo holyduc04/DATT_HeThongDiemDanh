@@ -1,0 +1,45 @@
+@startuml
+!pragma layout smetana
+!include style.puml
+left to right direction
+title UC-02 — Quản lý nhân sự, cơ cấu và điểm chấm công
+actor "Chuyên viên\nnhân sự" as HR
+actor "Lãnh đạo\ndoanh nghiệp" as Executive
+actor "Quản trị\nkỹ thuật" as Admin
+rectangle "Hệ thống chấm công" {
+  usecase "Tiếp nhận nhân sự\nvà lập hồ sơ" as Onboard
+  usecase "Cập nhật hồ sơ\nhành chính" as UpdateProfile
+  usecase "Xác minh đăng ký\nlại khuôn mặt" as VerifyFace
+  usecase "Đề xuất điều chỉnh\nlương hợp đồng" as SalaryProposal
+  usecase "Phê duyệt điều chỉnh\nlương hợp đồng" as SalaryApproval
+  usecase "Đề xuất thay đổi\ncơ cấu / chức danh" as OrgProposal
+  usecase "Phê duyệt ban hành\ncơ cấu" as OrgApproval
+  usecase "Khóa hoặc mở khóa\ntài khoản" as LockAccount
+  usecase "Hỗ trợ đặt lại\nmật khẩu" as ResetPassword
+  usecase "Cấu hình địa điểm\nđiểm danh" as Location
+}
+HR -- Onboard
+HR -- UpdateProfile
+HR -- VerifyFace
+HR -- SalaryProposal
+HR -- OrgProposal
+HR -- LockAccount
+HR -- ResetPassword
+Executive -- SalaryApproval
+Executive -- OrgApproval
+Admin -- LockAccount
+Admin -- ResetPassword
+Admin -- Location
+SalaryProposal .> SalaryApproval : <<được quyết định bởi>>
+OrgProposal .> OrgApproval : <<được quyết định bởi>>
+note bottom of SalaryApproval
+Không tự duyệt hoặc duyệt ngược cấp
+cho người hưởng lợi; ngoại lệ chủ sở hữu
+phải có nghị quyết được ghi nhận.
+end note
+note bottom of UpdateProfile
+Không sửa lương đã duyệt,
+không gán role hoặc scope.
+end note
+@enduml
+

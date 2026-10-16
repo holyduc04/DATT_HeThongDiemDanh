@@ -52,7 +52,7 @@ public class SystemMetadataController {
     }
 
     @PutMapping
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('system:config')")
     @Operation(summary = "Cập nhật giá trị một tham số cấu hình hệ thống (Chỉ ADMIN)")
     public ResponseEntity<ApiResponse<SystemMetadataDTO.Response>> updateMetadata(
             @Valid @RequestBody SystemMetadataDTO.UpdateRequest request) {
@@ -61,7 +61,7 @@ public class SystemMetadataController {
     }
 
     @PutMapping("/bulk")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('system:config')")
     @Operation(summary = "Cập nhật hàng loạt tham số cấu hình hệ thống cùng lúc (Chỉ ADMIN)")
     public ResponseEntity<ApiResponse<List<SystemMetadataDTO.Response>>> bulkUpdateMetadata(
             @Valid @RequestBody SystemMetadataDTO.BulkUpdateRequest request) {

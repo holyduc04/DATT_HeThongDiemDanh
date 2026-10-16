@@ -1,5 +1,6 @@
 package com.attendance.model;
 
+import com.attendance.enums.PayrollPeriodStatus;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
@@ -9,7 +10,7 @@ import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "payroll_periods", uniqueConstraints = {
-        @UniqueConstraint(name = "uk_tenant_payroll_period", columnNames = {"tenant_id", "month", "year"})
+        @UniqueConstraint(name = "uk_tenant_payroll_period", columnNames = {"tenant_id", "`month`", "`year`"})
 })
 @Getter
 @Setter
@@ -25,15 +26,16 @@ public class PayrollPeriod {
     @Column(name = "tenant_id", nullable = false)
     private Long tenantId;
 
-    @Column(name = "month", nullable = false)
+    @Column(name = "`month`", nullable = false)
     private Integer month;
 
-    @Column(name = "year", nullable = false)
+    @Column(name = "`year`", nullable = false)
     private Integer year;
 
     @Column(name = "status", nullable = false, length = 30)
     @Builder.Default
-    private String status = "DRAFT"; // DRAFT hoặc LOCKED
+    @Enumerated(EnumType.STRING)
+    private PayrollPeriodStatus status = PayrollPeriodStatus.DRAFT;
 
     @Column(name = "total_employees", nullable = false)
     @Builder.Default

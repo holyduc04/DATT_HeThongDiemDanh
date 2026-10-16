@@ -18,10 +18,16 @@ public class PayrollResponseDTO {
     private String department;
     
     private Long baseSalary;
+    private Long insuranceSalary; // Lương làm căn cứ đóng BHXH
+    private Long responsibilityAllowance; // Phụ cấp trách nhiệm
+    private Long otherAllowance; // Phụ cấp khác (xăng xe, ăn ca...)
+    private Long totalIncome; // Tổng thu nhập định mức = Lương CB + Phụ cấp trách nhiệm
     
     // Thống kê ngày công
-    private int standardDays; // Ngày công chuẩn trong tháng (mặc định 22)
+    private int standardDays; // Ngày công chuẩn trong tháng (26 ngày)
     private double paidDays; // Ngày tính lương (Đi làm + Đi muộn + Có phép)
+    private int sundayWorkDays; // Số ngày công làm việc vào Chủ nhật
+    private Long sundaySalary; // Tiền lương làm việc ngày Chủ nhật
     private int lateDays; // Số lần đi muộn / quên check-out
     private int earlyLeaveDays; // Số lần về sớm
     private int absentDays; // Số lần vắng mặt không phép
@@ -30,11 +36,13 @@ public class PayrollResponseDTO {
     private double totalOtHours; // Tổng số giờ tăng ca trong tháng
     private Long otSalary; // Tiền lương tăng ca
     
-    // Tiền tệ
+    // Tiền tệ & Giảm trừ
     private Long dailyRate;
-    private Long penaltyAmount; // Tổng tiền phạt
-    private Long actualSalary; // Lương trước phạt (lương công + lương OT)
-    private Long finalSalary; // Lương thực nhận
+    private Long penaltyAmount; // Tổng tiền phạt đi muộn/về sớm
+    private Long advanceAmount; // Số tiền đã tạm ứng trong tháng
+    private Long insuranceDeduction; // Tiền khấu trừ BHXH (10.5% lương đóng BHXH)
+    private Long actualSalary; // Tổng thu nhập / Tổng lương tháng trước khấu trừ
+    private Long finalSalary; // Thực lĩnh (Lương tháng - Tạm ứng - Khấu trừ 10.5% - Phạt)
 
     // Constructor tương thích ngược
     public PayrollResponseDTO(Long userId, String employeeCode, String fullName, String department,

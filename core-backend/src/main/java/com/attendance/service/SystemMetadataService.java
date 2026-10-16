@@ -2,7 +2,7 @@ package com.attendance.service;
 
 import com.attendance.dto.SystemMetadataDTO;
 import com.attendance.exception.AppException;
-import com.attendance.exception.ErrorCode;
+import com.attendance.enums.ErrorCode;
 import com.attendance.model.SystemMetadata;
 import com.attendance.repository.SystemMetadataRepository;
 import lombok.RequiredArgsConstructor;

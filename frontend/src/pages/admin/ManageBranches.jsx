@@ -262,8 +262,8 @@ const BranchMapPicker = ({ lat, lng, radius, onLocationChange }) => {
 };
 
 export const ManageBranches = () => {
-  const { isAdmin, hasPermission } = useAuth();
-  const canWriteOrg = isAdmin || hasPermission('org:write');
+  const { hasPermission } = useAuth();
+  const canWriteOrg = hasPermission('org:write');
   const [branches, setBranches] = useState([]);
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -835,8 +835,8 @@ export const ManageBranches = () => {
           </div>
 
           {/* Table Container */}
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+          <div className="overflow-x-auto w-full max-w-full">
+            <table className="w-full min-w-[850px] text-left text-xs">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase tracking-wider text-[11px] font-semibold">
                   <th className="w-[17%] py-3 px-2 sm:px-3 whitespace-nowrap">Chi nhánh</th>
@@ -1370,8 +1370,8 @@ export const ManageBranches = () => {
               Chi nhánh hiện tại chưa có phòng ban trực thuộc được cấu hình.
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+            <div className="overflow-x-auto w-full max-w-full">
+              <table className="w-full min-w-[550px] text-left text-xs">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase font-semibold">
                     <th className="py-2.5 px-3">Tên phòng ban</th>

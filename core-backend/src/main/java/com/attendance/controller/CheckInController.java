@@ -1,8 +1,9 @@
 package com.attendance.controller;
 
 import com.attendance.dto.ApiResponse;
+import com.attendance.enums.FaceVerifyResult;
 import com.attendance.exception.AppException;
-import com.attendance.exception.ErrorCode;
+import com.attendance.enums.ErrorCode;
 import com.attendance.model.Attendance;
 import com.attendance.model.AuditLog;
 import com.attendance.model.User;
@@ -75,7 +76,7 @@ public class CheckInController {
             // Buffer 3-frame: liveness truoc, verify 1:1 sau cho tung frame,
             // majority vote >=2/3 MATCH (khong luu snapshot khi fail).
             FramesResult framesResult = verifyFrames(frames, knownEncoding);
-            if (framesResult.result != FaceAiClient.FaceVerifyResult.MATCH) {
+            if (framesResult.result != FaceVerifyResult.MATCH) {
                 throwFaceErrorException(framesResult.result);
             }
 
@@ -142,7 +143,7 @@ public class CheckInController {
             // Buffer 3-frame: liveness truoc, verify 1:1 sau cho tung frame,
             // majority vote >=2/3 MATCH (khong luu snapshot khi fail).
             FramesResult framesResult = verifyFrames(frames, knownEncoding);
-            if (framesResult.result != FaceAiClient.FaceVerifyResult.MATCH) {
+            if (framesResult.result != FaceVerifyResult.MATCH) {
                 throwFaceErrorException(framesResult.result);
             }
 
@@ -257,10 +258,10 @@ public class CheckInController {
 
     /** Kết quả vote nhiều frame: verdict + frame MATCH đầu tiên (làm snapshot). */
     private static class FramesResult {
-        final FaceAiClient.FaceVerifyResult result;
+        final FaceVerifyResult result;
         final String bestFrame;
 
-        FramesResult(FaceAiClient.FaceVerifyResult result, String bestFrame) {
+        FramesResult(FaceVerifyResult result, String bestFrame) {
             this.result = result;
             this.bestFrame = bestFrame;
         }
@@ -303,36 +304,36 @@ public class CheckInController {
      */
     private FramesResult verifyFrames(List<String> frames, List<Double> knownEncoding) {
         if (frames.isEmpty()) {
-            return new FramesResult(FaceAiClient.FaceVerifyResult.NO_FACE, null);
+            return new FramesResult(FaceVerifyResult.NO_FACE, null);
         }
         if (frames.size() == 1) {
-            FaceAiClient.FaceVerifyResult r = faceAiClient.verifySinglePass(frames.get(0), knownEncoding);
-            return new FramesResult(r, r == FaceAiClient.FaceVerifyResult.MATCH ? frames.get(0) : null);
+            FaceVerifyResult r = faceAiClient.verifySinglePass(frames.get(0), knownEncoding);
+            return new FramesResult(r, r == FaceVerifyResult.MATCH ? frames.get(0) : null);
         }
 
         // Chạy song song frame 0 và frame 1 để giảm 50% thời gian chờ
-        java.util.concurrent.CompletableFuture<FaceAiClient.FaceVerifyResult> f0 =
+        java.util.concurrent.CompletableFuture<FaceVerifyResult> f0 =
                 java.util.concurrent.CompletableFuture.supplyAsync(() -> faceAiClient.verifySinglePass(frames.get(0), knownEncoding));
-        java.util.concurrent.CompletableFuture<FaceAiClient.FaceVerifyResult> f1 =
+        java.util.concurrent.CompletableFuture<FaceVerifyResult> f1 =
                 java.util.concurrent.CompletableFuture.supplyAsync(() -> faceAiClient.verifySinglePass(frames.get(1), knownEncoding));
 
         try {
-            FaceAiClient.FaceVerifyResult r0 = f0.get();
-            FaceAiClient.FaceVerifyResult r1 = f1.get();
+            FaceVerifyResult r0 = f0.get();
+            FaceVerifyResult r1 = f1.get();
 
-            if (r0 == FaceAiClient.FaceVerifyResult.MATCH && r1 == FaceAiClient.FaceVerifyResult.MATCH) {
-                return new FramesResult(FaceAiClient.FaceVerifyResult.MATCH, frames.get(0));
+            if (r0 == FaceVerifyResult.MATCH && r1 == FaceVerifyResult.MATCH) {
+                return new FramesResult(FaceVerifyResult.MATCH, frames.get(0));
             }
 
-            int match = (r0 == FaceAiClient.FaceVerifyResult.MATCH ? 1 : 0) + (r1 == FaceAiClient.FaceVerifyResult.MATCH ? 1 : 0);
-            String firstMatchFrame = r0 == FaceAiClient.FaceVerifyResult.MATCH ? frames.get(0) : (r1 == FaceAiClient.FaceVerifyResult.MATCH ? frames.get(1) : null);
-            FaceAiClient.FaceVerifyResult firstFailure = r0 != FaceAiClient.FaceVerifyResult.MATCH ? r0 : r1;
+            int match = (r0 == FaceVerifyResult.MATCH ? 1 : 0) + (r1 == FaceVerifyResult.MATCH ? 1 : 0);
+            String firstMatchFrame = r0 == FaceVerifyResult.MATCH ? frames.get(0) : (r1 == FaceVerifyResult.MATCH ? frames.get(1) : null);
+            FaceVerifyResult firstFailure = r0 != FaceVerifyResult.MATCH ? r0 : r1;
 
             if (frames.size() > 2 && match == 1) {
                 // Chỉ cần check frame thứ 3 khi tỷ số đang là 1 match / 1 fail
-                FaceAiClient.FaceVerifyResult r2 = faceAiClient.verifySinglePass(frames.get(2), knownEncoding);
-                if (r2 == FaceAiClient.FaceVerifyResult.MATCH) {
-                    return new FramesResult(FaceAiClient.FaceVerifyResult.MATCH, firstMatchFrame != null ? firstMatchFrame : frames.get(2));
+                FaceVerifyResult r2 = faceAiClient.verifySinglePass(frames.get(2), knownEncoding);
+                if (r2 == FaceVerifyResult.MATCH) {
+                    return new FramesResult(FaceVerifyResult.MATCH, firstMatchFrame != null ? firstMatchFrame : frames.get(2));
                 } else {
                     return new FramesResult(r2, null);
                 }
@@ -340,14 +341,14 @@ public class CheckInController {
 
             int required = frames.size() >= 3 ? 2 : frames.size();
             return match >= required
-                    ? new FramesResult(FaceAiClient.FaceVerifyResult.MATCH, firstMatchFrame)
+                    ? new FramesResult(FaceVerifyResult.MATCH, firstMatchFrame)
                     : new FramesResult(firstFailure, null);
         } catch (Exception e) {
-            return new FramesResult(FaceAiClient.FaceVerifyResult.AI_DOWN, null);
+            return new FramesResult(FaceVerifyResult.AI_DOWN, null);
         }
     }
 
-    private void throwFaceErrorException(FaceAiClient.FaceVerifyResult result) {
+    private void throwFaceErrorException(FaceVerifyResult result) {
         switch (result) {
             case NO_FACE:
                 throw new AppException(ErrorCode.FACE_NOT_DETECTED, "Không tìm thấy khuôn mặt trong ảnh! Vui lòng đưa mặt vào khung, đủ sáng rồi thử lại.");

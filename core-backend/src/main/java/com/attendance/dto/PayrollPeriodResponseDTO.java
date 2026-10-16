@@ -15,6 +15,7 @@ import java.util.List;
 @NoArgsConstructor
 @AllArgsConstructor
 public class PayrollPeriodResponseDTO {
+    private Long id;
     private Integer month;
     private Integer year;
     private String status; // DRAFT hoặc LOCKED

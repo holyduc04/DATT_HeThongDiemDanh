@@ -57,6 +57,6 @@ public class PublicHolidayDTO {
         private String description;
 
         @Builder.Default
-        private String status = com.attendance.model.AccountStatus.ACTIVE.value();
+        private String status = com.attendance.enums.AccountStatus.ACTIVE.value();
     }
 }

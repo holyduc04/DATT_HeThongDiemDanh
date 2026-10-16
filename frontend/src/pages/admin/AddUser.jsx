@@ -171,6 +171,9 @@ export const AddUser = () => {
         jobTitleEntity: selectedJobTitle ? { id: selectedJobTitle.id } : null,
         branch: values.branchId ? { id: values.branchId } : null,
         baseSalary: values.baseSalary,
+        responsibilityAllowance: values.responsibilityAllowance || 0,
+        otherAllowance: values.otherAllowance || 0,
+        insuranceSalary: values.insuranceSalary || values.baseSalary || 0,
         shift: values.shiftId ? { id: values.shiftId } : null,
         avatarBase64: previewImage || null,
       };
@@ -295,7 +298,45 @@ export const AddUser = () => {
                 name="baseSalary"
                 label="Lương cơ bản (VNĐ)"
                 initialValue={10000000}
-                rules={[{ required: true }]}
+                rules={[{ required: true, message: 'Vui lòng nhập lương cơ bản!' }]}
+              >
+                <InputNumber
+                  className="w-full"
+                  formatter={(val) => `${val}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
+                  parser={(val) => val.replace(/\$\s?|(,*)/g, '')}
+                />
+              </Form.Item>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <Form.Item
+                name="responsibilityAllowance"
+                label="Phụ cấp trách nhiệm (VNĐ)"
+                initialValue={0}
+              >
+                <InputNumber
+                  className="w-full"
+                  formatter={(val) => `${val}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
+                  parser={(val) => val.replace(/\$\s?|(,*)/g, '')}
+                />
+              </Form.Item>
+
+              <Form.Item
+                name="otherAllowance"
+                label="Phụ cấp khác (VNĐ)"
+                initialValue={0}
+              >
+                <InputNumber
+                  className="w-full"
+                  formatter={(val) => `${val}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
+                  parser={(val) => val.replace(/\$\s?|(,*)/g, '')}
+                />
+              </Form.Item>
+
+              <Form.Item
+                name="insuranceSalary"
+                label="Lương đóng BHXH (VNĐ)"
+                initialValue={5000000}
               >
                 <InputNumber
                   className="w-full"

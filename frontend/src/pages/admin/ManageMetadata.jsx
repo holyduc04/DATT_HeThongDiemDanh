@@ -922,6 +922,7 @@ export const ManageMetadata = () => {
                     dataSource={jobTitles}
                     rowKey="id"
                     loading={loadingJobs}
+                    scroll={{ x: 'max-content' }}
                     locale={{ emptyText: 'Chưa có chức danh nào. Bấm "Thêm chức danh" để tạo mới.' }}
                     pagination={{ pageSize: 10 }}
                     size="middle"
@@ -959,6 +960,7 @@ export const ManageMetadata = () => {
                     dataSource={holidays}
                     rowKey="id"
                     loading={loadingHolidays}
+                    scroll={{ x: 'max-content' }}
                     locale={{ emptyText: 'Chưa có ngày nghỉ lễ nào được khai báo.' }}
                     pagination={{ pageSize: 10 }}
                     size="middle"
@@ -996,6 +998,7 @@ export const ManageMetadata = () => {
                     dataSource={leaveTypes}
                     rowKey="id"
                     loading={loadingLeaveTypes}
+                    scroll={{ x: 'max-content' }}
                     locale={{ emptyText: 'Chưa có chính sách nghỉ phép nào. Bấm "Thêm loại nghỉ phép" để tạo mới.' }}
                     pagination={{ pageSize: 10 }}
                     size="middle"

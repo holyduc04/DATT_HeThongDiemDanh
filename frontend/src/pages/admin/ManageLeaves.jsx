@@ -6,14 +6,33 @@ import {
   AlertCircle,
   RefreshCw,
 } from 'lucide-react';
-import { App as AntdApp, Tabs, Modal, Input, Tooltip } from 'antd';
+import { App as AntdApp, Tabs, Modal, Input, Tooltip, Pagination } from 'antd';
 import { getLeaveRequestTypeLabel, getRequestStatusLabel, REQUEST_STATUS } from '../../utils/displayLabels';
 
 export const ManageLeaves = () => {
   const { message: uiMessage } = AntdApp.useApp();
-  const { hasPermission, isAdmin, isExecutive, isLineManager } = useAuth();
-  const canApproveLeaves = hasPermission('leave:approve') || isAdmin || isExecutive || isLineManager;
-  const canApproveCorrections = hasPermission('correction:approve') || isAdmin || isExecutive || isLineManager;
+  const { user, hasPermission, hasAnyPermission } = useAuth();
+  const currentUserId = user?.id ? String(user.id) : '';
+  const canApproveLeaves = hasAnyPermission(['leave:approve', 'leave:approve_ot']);
+  const canApproveCorrections = hasPermission('correction:approve');
+
+  const getApplicantId = (item) => {
+    return String(
+      item?.applicantId ??
+      item?.applicant_id ??
+      item?.userId ??
+      item?.user_id ??
+      item?.user?.id ??
+      ''
+    );
+  };
+
+  const isSelfRequest = (item) => {
+    const applicantId = getApplicantId(item);
+    if (currentUserId && applicantId && currentUserId === applicantId) return true;
+    if (user?.employeeCode && item?.employeeCode && user.employeeCode === item.employeeCode) return true;
+    return false;
+  };
 
   const [activeTab, setActiveTab] = useState('leaves');
   const [leaves, setLeaves] = useState([]);
@@ -21,6 +40,12 @@ export const ManageLeaves = () => {
   const [corrections, setCorrections] = useState([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
+
+  // Phân trang đơn từ
+  const [leavePage, setLeavePage] = useState(1);
+  const [shiftPage, setShiftPage] = useState(1);
+  const [corrPage, setCorrPage] = useState(1);
+  const LEAVES_PAGE_SIZE = 10;
 
   // Reject Modal State
   const [rejectModalOpen, setRejectModalOpen] = useState(false);
@@ -201,8 +226,8 @@ export const ManageLeaves = () => {
               key: 'leaves',
               label: `Nghỉ Phép & Tăng Ca (${leaves.filter((l) => l.status === REQUEST_STATUS.PENDING).length} chờ duyệt)`,
               children: (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
+                <div className="overflow-x-auto w-full max-w-full">
+                  <table className="w-full min-w-[750px] text-left text-xs">
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase tracking-wider text-[11px] font-semibold">
                         <th className="w-[22%] py-3 px-2 sm:px-3 whitespace-nowrap">Nhân viên</th>
@@ -230,7 +255,9 @@ export const ManageLeaves = () => {
                           </td>
                         </tr>
                       ) : (
-                        leaves.map((l) => (
+                        leaves
+                          .slice((leavePage - 1) * LEAVES_PAGE_SIZE, leavePage * LEAVES_PAGE_SIZE)
+                          .map((l) => (
                           <tr key={l.id} className="hover:bg-slate-50/80 transition">
                             <td className="py-3 px-2 sm:px-3 min-w-0">
                               <div className="font-semibold text-slate-800 text-xs truncate" title={l.employeeName}>{l.employeeName}</div>
@@ -263,7 +290,11 @@ export const ManageLeaves = () => {
                             </td>
                             <td className="py-3 px-2 sm:px-3 text-right whitespace-nowrap">
                               {l.status === REQUEST_STATUS.PENDING ? (
-                                canApproveLeaves ? (
+                                isSelfRequest(l) ? (
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-500 border border-slate-200" title="Cấm tự phê duyệt đơn của chính mình">
+                                    Đơn của bạn - Chờ cấp trên duyệt
+                                  </span>
+                                ) : canApproveLeaves ? (
                                   <div className="flex items-center justify-end gap-1.5">
                                     <button
                                       onClick={() => handleApproveLeave(l.id)}
@@ -290,6 +321,20 @@ export const ManageLeaves = () => {
                       )}
                     </tbody>
                   </table>
+                  {leaves.length > LEAVES_PAGE_SIZE && (
+                    <div className="flex items-center justify-between p-3 bg-slate-50 border-t border-slate-200 mt-2 rounded-b-xl">
+                      <span className="text-xs text-slate-500">
+                        Hiển thị {(leavePage - 1) * LEAVES_PAGE_SIZE + 1} - {Math.min(leavePage * LEAVES_PAGE_SIZE, leaves.length)} trên {leaves.length} đơn
+                      </span>
+                      <Pagination
+                        current={leavePage}
+                        pageSize={LEAVES_PAGE_SIZE}
+                        total={leaves.length}
+                        onChange={setLeavePage}
+                        size="small"
+                      />
+                    </div>
+                  )}
                 </div>
               ),
             },
@@ -297,8 +342,8 @@ export const ManageLeaves = () => {
               key: 'shift_changes',
               label: `Đổi Ca (${shiftChanges.filter((sc) => sc.status === REQUEST_STATUS.PENDING).length} chờ duyệt)`,
               children: (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
+                <div className="overflow-x-auto w-full max-w-full">
+                  <table className="w-full min-w-[750px] text-left text-xs">
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase tracking-wider text-[11px] font-semibold">
                         <th className="w-[22%] py-3 px-2 sm:px-3 whitespace-nowrap">Nhân viên</th>
@@ -326,7 +371,9 @@ export const ManageLeaves = () => {
                           </td>
                         </tr>
                       ) : (
-                        shiftChanges.map((sc) => (
+                        shiftChanges
+                          .slice((shiftPage - 1) * LEAVES_PAGE_SIZE, shiftPage * LEAVES_PAGE_SIZE)
+                          .map((sc) => (
                           <tr key={sc.id} className="hover:bg-slate-50/80 transition">
                             <td className="py-3 px-2 sm:px-3 min-w-0">
                               <div className="font-semibold text-slate-800 text-xs truncate" title={sc.employeeName}>{sc.employeeName}</div>
@@ -348,7 +395,11 @@ export const ManageLeaves = () => {
                             </td>
                             <td className="py-3 px-2 sm:px-3 text-right whitespace-nowrap">
                               {sc.status === REQUEST_STATUS.PENDING ? (
-                                canApproveLeaves ? (
+                                isSelfRequest(sc) ? (
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-500 border border-slate-200" title="Cấm tự phê duyệt đơn của chính mình">
+                                    Đơn của bạn - Chờ cấp trên duyệt
+                                  </span>
+                                ) : canApproveLeaves ? (
                                   <div className="flex items-center justify-end gap-1.5">
                                     <button
                                       onClick={() => handleApproveShiftChange(sc.id)}
@@ -375,6 +426,20 @@ export const ManageLeaves = () => {
                       )}
                     </tbody>
                   </table>
+                  {shiftChanges.length > LEAVES_PAGE_SIZE && (
+                    <div className="flex items-center justify-between p-3 bg-slate-50 border-t border-slate-200 mt-2 rounded-b-xl">
+                      <span className="text-xs text-slate-500">
+                        Hiển thị {(shiftPage - 1) * LEAVES_PAGE_SIZE + 1} - {Math.min(shiftPage * LEAVES_PAGE_SIZE, shiftChanges.length)} trên {shiftChanges.length} đơn
+                      </span>
+                      <Pagination
+                        current={shiftPage}
+                        pageSize={LEAVES_PAGE_SIZE}
+                        total={shiftChanges.length}
+                        onChange={setShiftPage}
+                        size="small"
+                      />
+                    </div>
+                  )}
                 </div>
               ),
             },
@@ -382,8 +447,8 @@ export const ManageLeaves = () => {
               key: 'corrections',
               label: `Giải Trình Công (${corrections.filter((c) => c.status === REQUEST_STATUS.PENDING).length} chờ duyệt)`,
               children: (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
+                <div className="overflow-x-auto w-full max-w-full">
+                  <table className="w-full min-w-[750px] text-left text-xs">
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase tracking-wider text-[11px] font-semibold">
                         <th className="w-[22%] py-3 px-2 sm:px-3 whitespace-nowrap">Nhân viên</th>
@@ -409,7 +474,9 @@ export const ManageLeaves = () => {
                           </td>
                         </tr>
                       ) : (
-                        corrections.map((c) => (
+                        corrections
+                          .slice((corrPage - 1) * LEAVES_PAGE_SIZE, corrPage * LEAVES_PAGE_SIZE)
+                          .map((c) => (
                           <tr key={c.id} className="hover:bg-slate-50/80 transition">
                             <td className="py-3 px-2 sm:px-3 min-w-0">
                               <div className="font-semibold text-slate-800 text-xs truncate" title={c.employeeName}>{c.employeeName}</div>
@@ -427,7 +494,11 @@ export const ManageLeaves = () => {
                             </td>
                             <td className="py-3 px-2 sm:px-3 text-right whitespace-nowrap">
                               {c.status === REQUEST_STATUS.PENDING ? (
-                                canApproveCorrections ? (
+                                isSelfRequest(c) ? (
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-500 border border-slate-200" title="Cấm tự phê duyệt đơn của chính mình">
+                                    Đơn của bạn - Chờ cấp trên duyệt
+                                  </span>
+                                ) : canApproveCorrections ? (
                                   <div className="flex items-center justify-end gap-1.5">
                                     <button
                                       onClick={() => handleApproveCorrection(c.id)}
@@ -454,6 +525,20 @@ export const ManageLeaves = () => {
                       )}
                     </tbody>
                   </table>
+                  {corrections.length > LEAVES_PAGE_SIZE && (
+                    <div className="flex items-center justify-between p-3 bg-slate-50 border-t border-slate-200 mt-2 rounded-b-xl">
+                      <span className="text-xs text-slate-500">
+                        Hiển thị {(corrPage - 1) * LEAVES_PAGE_SIZE + 1} - {Math.min(corrPage * LEAVES_PAGE_SIZE, corrections.length)} trên {corrections.length} đơn
+                      </span>
+                      <Pagination
+                        current={corrPage}
+                        pageSize={LEAVES_PAGE_SIZE}
+                        total={corrections.length}
+                        onChange={setCorrPage}
+                        size="small"
+                      />
+                    </div>
+                  )}
                 </div>
               ),
             },

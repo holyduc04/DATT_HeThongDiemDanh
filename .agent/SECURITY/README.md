@@ -13,8 +13,9 @@ Khung kiểm tra dựa trên [OWASP ASVS](https://owasp.org/www-project-applicat
 ## 2. Authorization
 
 - [ ] Kiểm tra quyền ở backend, không tin route guard frontend.
-- [ ] Phân biệt `ROLE_ADMIN`, `ROLE_EXECUTIVE`, `ROLE_MANAGER`, `ROLE_EMPLOYEE`.
-- [ ] Kiểm tra object ownership và branch/department scope.
+- [ ] Quyết định theo permission–scope, không bypass bằng tên role.
+- [ ] Tenant context lấy từ membership đã ký trong token; mọi FK nghiệp vụ tenant-aware dùng `(tenant_id, membership_id)`.
+- [ ] Kiểm tra object ownership, branch/department scope và SoD theo revision.
 - [ ] Endpoint nhạy cảm có audit log an toàn.
 
 ## 3. Input/data
@@ -24,6 +25,8 @@ Khung kiểm tra dựa trên [OWASP ASVS](https://owasp.org/www-project-applicat
 - [ ] File ảnh có giới hạn MIME/size, tên lưu an toàn, không thực thi.
 - [ ] Không log password, JWT, face encoding, raw image hoặc PII không cần thiết.
 - [ ] Dữ liệu cá nhân/biometric có retention và access policy.
+- [ ] CCCD/MST/BHXH và tài khoản ngân hàng lưu ciphertext kèm key_id; blind index chỉ dùng phát hiện trùng có kiểm soát.
+- [ ] Domain event, audit reference và operation receipt không được dùng để authorize hoặc tải tài nguyên hiện hành.
 
 ## 4. AI face security
 

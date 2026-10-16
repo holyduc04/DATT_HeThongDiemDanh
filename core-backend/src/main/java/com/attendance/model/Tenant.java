@@ -1,7 +1,10 @@
 package com.attendance.model;
 
+import com.attendance.enums.TenantStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -27,5 +30,6 @@ public class Tenant {
     private String tenantName;
 
     @Column(name = "status", nullable = false, length = 30)
-    private String status = AccountStatus.ACTIVE.value();
+    @Enumerated(EnumType.STRING)
+    private TenantStatus status = TenantStatus.ACTIVE;
 }

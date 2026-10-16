@@ -1,7 +1,8 @@
 package com.attendance.statemachine;
 
+import com.attendance.enums.AttendanceLifecycleState;
 import com.attendance.exception.AppException;
-import com.attendance.exception.ErrorCode;
+import com.attendance.enums.ErrorCode;
 import com.attendance.model.Attendance;
 
 /**

@@ -1,5 +1,6 @@
 package com.attendance.statemachine;
 
+import com.attendance.enums.AttendanceLifecycleState;
 import com.attendance.model.Attendance;
 import com.attendance.service.AttendanceService;
 

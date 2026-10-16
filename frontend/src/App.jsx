@@ -19,6 +19,7 @@ import { EmployeeLeaves } from './pages/employee/EmployeeLeaves';
 
 // Admin Pages
 import { AdminDashboard } from './pages/admin/AdminDashboard';
+import { ManageTenants } from './pages/admin/ManageTenants';
 import { ManageBranches } from './pages/admin/ManageBranches';
 import { ManageDepartments } from './pages/admin/ManageDepartments';
 import { ManageUsers } from './pages/admin/ManageUsers';
@@ -29,14 +30,28 @@ import { ManageLeaves } from './pages/admin/ManageLeaves';
 import { Payroll } from './pages/admin/Payroll';
 import { AuditLogs } from './pages/admin/AuditLogs';
 import { ManageMetadata } from './pages/admin/ManageMetadata';
+import { SystemMonitoring } from './pages/admin/SystemMonitoring';
+import { DynamicRoleDraftPreview } from './pages/preview/DynamicRoleDraftPreview';
 
 export default function App() {
-  const { isAuthenticated, mustChangePassword, hasAnyRole } = useAuth();
+  const { isAuthenticated, mustChangePassword, hasAnyPermission } = useAuth();
 
   const getDefaultRedirect = () => {
     if (!isAuthenticated) return <Navigate to="/login" replace />;
     if (mustChangePassword) return <Navigate to="/change-password" replace />;
-    if (hasAnyRole(['ROLE_ADMIN', 'ROLE_EXECUTIVE', 'ROLE_MANAGER', 'ROLE_LINE_MANAGER', 'ROLE_HR_PAYROLL'])) {
+    if (hasAnyPermission(['platform:tenant_manage', 'platform:monitoring'])) {
+      return <Navigate to="/admin/tenants" replace />;
+    }
+    if (hasAnyPermission(['payroll:calculate', 'payroll:read_all', 'payroll:sign_lock']) && !hasAnyPermission(['report:executive', 'report:department'])) {
+      return <Navigate to="/admin/payroll" replace />;
+    }
+    if (hasAnyPermission([
+      'report:executive', 'report:department',
+      'user:read_core', 'user:read', 'user:create',
+      'org:write', 'shift:write', 'schedule:assign',
+      'attendance:read', 'leave:read', 'leave:approve',
+      'audit:read_tenant', 'system:config'
+    ])) {
       return <Navigate to="/admin/dashboard" replace />;
     }
     return <Navigate to="/employee/dashboard" replace />;
@@ -53,6 +68,7 @@ export default function App() {
       <Route path="/reset-password" element={<ResetPassword />} />
       <Route path="/reset_password.html" element={<ResetPassword />} />
       <Route path="/reset_password" element={<ResetPassword />} />
+      <Route path="/preview/roles" element={<DynamicRoleDraftPreview />} />
 
       {/* Forced Change Password Route */}
       <Route
@@ -82,23 +98,141 @@ export default function App() {
       <Route
         path="/admin"
         element={
-          <ProtectedRoute allowedRoles={['ROLE_ADMIN', 'ROLE_EXECUTIVE', 'ROLE_MANAGER', 'ROLE_LINE_MANAGER', 'ROLE_HR_PAYROLL']}>
+          <ProtectedRoute allowedPermissions={[
+            'platform:tenant_manage', 'platform:monitoring',
+            'report:executive', 'report:department',
+            'user:read_core', 'user:read', 'user:create',
+            'org:write', 'shift:write', 'schedule:assign',
+            'attendance:read', 'leave:read', 'leave:approve',
+            'payroll:read_all', 'payroll:calculate', 'payroll:approve', 'payroll:sign_lock',
+            'audit:read_tenant', 'system:config'
+          ]}>
             <AdminLayout />
           </ProtectedRoute>
         }
       >
-        <Route index element={<Navigate to="/admin/dashboard" replace />} />
-        <Route path="dashboard" element={<AdminDashboard />} />
-        <Route path="branches" element={<ManageBranches />} />
-        <Route path="departments" element={<ManageDepartments />} />
-        <Route path="users" element={<ManageUsers />} />
-        <Route path="users/add" element={<AddUser />} />
-        <Route path="shifts" element={<ManageShifts />} />
-        <Route path="schedules" element={<ManageSchedules />} />
-        <Route path="leaves" element={<ManageLeaves />} />
-        <Route path="payroll" element={<Payroll />} />
-        <Route path="audit-logs" element={<AuditLogs />} />
-        <Route path="metadata" element={<ManageMetadata />} />
+        <Route
+          index
+          element={
+            hasAnyPermission(['platform:tenant_manage', 'platform:monitoring']) ? (
+              <Navigate to="/admin/tenants" replace />
+            ) : (hasAnyPermission(['payroll:calculate', 'payroll:read_all', 'payroll:sign_lock']) && !hasAnyPermission(['report:executive', 'report:department'])) ? (
+              <Navigate to="/admin/payroll" replace />
+            ) : (
+              <Navigate to="/admin/dashboard" replace />
+            )
+          }
+        />
+        <Route
+          path="tenants"
+          element={
+            <ProtectedRoute
+              allowedRoles={['ROLE_SUPER_ADMIN']}
+              allowedPermissions={['platform:tenant_manage', 'tenant:read_all']}
+            >
+              <ManageTenants />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="system-monitoring"
+          element={
+            <ProtectedRoute
+              allowedRoles={['ROLE_SUPER_ADMIN']}
+              allowedPermissions={['platform:monitoring', 'system:monitoring', 'system:config']}
+            >
+              <SystemMonitoring />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="dashboard"
+          element={
+            <ProtectedRoute allowedPermissions={['report:executive', 'report:department']}>
+              <AdminDashboard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="branches"
+          element={
+            <ProtectedRoute allowedPermissions={['org:write']}>
+              <ManageBranches />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="departments"
+          element={
+            <ProtectedRoute allowedPermissions={['org:write']}>
+              <ManageDepartments />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="users"
+          element={
+            <ProtectedRoute allowedPermissions={['user:read_core', 'user:read']}>
+              <ManageUsers />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="users/add"
+          element={
+            <ProtectedRoute allowedPermissions={['user:create']}>
+              <AddUser />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="shifts"
+          element={
+            <ProtectedRoute allowedPermissions={['shift:write']}>
+              <ManageShifts />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="schedules"
+          element={
+            <ProtectedRoute allowedPermissions={['schedule:assign']}>
+              <ManageSchedules />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="leaves"
+          element={
+            <ProtectedRoute allowedPermissions={['leave:read', 'leave:read_all', 'leave:approve', 'correction:approve']}>
+              <ManageLeaves />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="payroll"
+          element={
+            <ProtectedRoute allowedPermissions={['payroll:read_all', 'payroll:calculate', 'payroll:approve', 'payroll:sign_lock']}>
+              <Payroll />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="audit-logs"
+          element={
+            <ProtectedRoute allowedPermissions={['audit:read_tenant', 'audit:read_platform', 'audit:read']}>
+              <AuditLogs />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="metadata"
+          element={
+            <ProtectedRoute allowedPermissions={['system:config', 'role:assign', 'role:manage']}>
+              <ManageMetadata />
+            </ProtectedRoute>
+          }
+        />
       </Route>
 
       {/* Fallback */}

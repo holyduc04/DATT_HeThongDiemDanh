@@ -1,0 +1,51 @@
+@startuml
+!pragma layout smetana
+!include style.puml
+left to right direction
+title UC-05 — Quản trị doanh nghiệp và nền tảng SaaS
+actor "Quản trị\nkỹ thuật tenant" as Admin
+actor "Chuyên viên\nnhân sự" as HR
+actor "Kế toán\ntiền lương" as Payroll
+actor "Lãnh đạo\ndoanh nghiệp" as Executive
+actor "Quản trị viên\nnền tảng" as SuperAdmin
+rectangle "Quản trị doanh nghiệp" {
+  usecase "Xem báo cáo\nphòng / chi nhánh / điều hành" as Reports
+  usecase "Xem báo cáo\ntổng quỹ lương" as PayrollReport
+  usecase "Cấu hình kỹ thuật\ndoanh nghiệp" as Config
+  usecase "Cấp vai trò\ntiêu chuẩn" as StandardRole
+  usecase "Đề xuất cấp đặc quyền\nhoặc mở rộng scope" as ProposeGrant
+  usecase "Phê duyệt cấp\nđặc quyền" as ApproveGrant
+  usecase "Xem nhật ký\nkiểm toán tenant" as TenantAudit
+  usecase "Đề xuất cấu hình\nngân hàng nguồn" as ProposeBank
+  usecase "Phê duyệt cấu hình\nngân hàng nguồn" as ApproveBank
+}
+rectangle "Quản trị nền tảng SaaS" {
+  usecase "Khởi tạo, tra cứu,\nkhóa / kích hoạt tenant" as TenantAdmin
+  usecase "Bàn giao quản trị viên\nban đầu cho tenant" as Bootstrap
+  usecase "Giám sát sức khỏe\nhạ tầng" as Monitoring
+  usecase "Xem nhật ký\nnền tảng" as PlatformAudit
+}
+Admin -- Config
+Admin -- StandardRole
+Admin -- ProposeGrant
+Admin -- TenantAudit
+Admin -- ProposeBank
+HR -- Reports
+HR -- ProposeGrant
+Executive -- Reports
+Executive -- PayrollReport
+Executive -- ApproveGrant
+Executive -- TenantAudit
+Executive -- ApproveBank
+Payroll -- ProposeBank
+SuperAdmin -- TenantAdmin
+SuperAdmin -- Bootstrap
+SuperAdmin -- Monitoring
+SuperAdmin -- PlatformAudit
+ProposeGrant .> ApproveGrant : <<được quyết định bởi>>
+ProposeBank .> ApproveBank : <<được quyết định bởi>>
+note bottom of SuperAdmin
+Miền PLATFORM tách hoàn toàn;
+không có ESS hoặc dữ liệu nghiệp vụ tenant.
+end note
+@enduml

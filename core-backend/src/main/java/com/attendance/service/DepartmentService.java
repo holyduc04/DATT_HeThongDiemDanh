@@ -4,10 +4,10 @@ import com.attendance.dto.DepartmentRequestDTO;
 import com.attendance.dto.DepartmentResponseDTO;
 import com.attendance.dto.UserResponseDTO;
 import com.attendance.exception.AppException;
-import com.attendance.exception.ErrorCode;
+import com.attendance.enums.ErrorCode;
 import com.attendance.model.Branch;
 import com.attendance.model.Department;
-import com.attendance.model.AccountStatus;
+import com.attendance.enums.AccountStatus;
 import com.attendance.model.User;
 import com.attendance.repository.BranchRepository;
 import com.attendance.repository.DepartmentRepository;
@@ -109,7 +109,7 @@ public class DepartmentService {
                 .branch(branch)
                 .manager(manager)
                 .parent(parent)
-                .status(request.getStatus() != null ? AccountStatus.fromValue(request.getStatus()).value() : AccountStatus.ACTIVE.value())
+                .status(request.getStatus() != null ? AccountStatus.fromValue(request.getStatus()) : AccountStatus.ACTIVE)
                 .build();
 
         Department saved = departmentRepository.save(department);
@@ -161,7 +161,7 @@ public class DepartmentService {
         }
 
         if (request.getStatus() != null && !request.getStatus().isBlank()) {
-            department.setStatus(AccountStatus.fromValue(request.getStatus()).value());
+            department.setStatus(AccountStatus.fromValue(request.getStatus()));
         }
 
         Department updated = departmentRepository.save(department);
@@ -172,7 +172,7 @@ public class DepartmentService {
     @Transactional
     public void deleteDepartment(Long id) {
         Department department = getDepartmentEntityById(id);
-        department.setStatus(AccountStatus.INACTIVE.value());
+        department.setStatus(AccountStatus.INACTIVE);
         departmentRepository.save(department);
         log.info("Soft deleted department ID: {}", id);
     }
@@ -219,7 +219,7 @@ public class DepartmentService {
                 .parentId(dept.getParent() != null ? dept.getParent().getId() : null)
                 .parentName(dept.getParent() != null ? dept.getParent().getDepartmentName() : null)
                 .memberCount(memberCount)
-                .status(dept.getStatus())
+                .status(dept.getStatus().value())
                 .createdAt(dept.getCreatedAt())
                 .updatedAt(dept.getUpdatedAt())
                 .build();

@@ -1,0 +1,37 @@
+@startuml
+!include style.puml
+title SQ-06 — Cấp đặc quyền và khởi tạo tenant
+actor "HR hoặc IT" as Requester
+actor "Lãnh đạo tenant" as Executive
+actor "Super Admin" as PlatformAdmin
+participant "Authorization Module" as Authz
+participant "Platform Module" as Platform
+database "MySQL" as DB
+participant "Audit Module" as Audit
+
+Requester -> Authz: proposePrivilegedGrant(beneficiary, role, scope, expiry)
+Authz -> DB: Kiểm requester, tenant, scope và payload revision
+Authz -> DB: Tạo ticket SUBMITTED
+Executive -> Authz: approvePrivilegedGrant(ticket)
+Authz -> DB: Kiểm approver khác beneficiary và nội dung chưa đổi
+alt Không hợp lệ
+  Authz -> Audit: Ghi quyết định từ chối
+  Authz --> Executive: Không tạo grant
+else Hợp lệ
+  Authz -> DB: APPROVED; source/grants FK approval item; kiểm subset scope/time
+  Authz -> Audit: Ghi nguồn, scope và thời hạn
+  Authz --> Executive: Hoàn tất provisioning
+end
+
+PlatformAdmin -> Platform: createTenant(tenant data)
+Platform -> Authz: authorize(tenant:create, PLATFORM)
+Platform -> DB: Tạo tenant
+PlatformAdmin -> Platform: assignInitialAdmin(tenant, person)
+Platform -> Authz: authorize(tenant:assign_admin, PLATFORM)
+Platform -> DB: Tạo/bàn giao IT Admin ban đầu
+Platform -> Audit: Ghi audit platform
+note over Platform,DB
+Không tạo Executive hoặc quyền tài chính tự động.
+Bootstrap Executive là D01; platform không đọc dữ liệu nghiệp vụ tenant.
+end note
+@enduml

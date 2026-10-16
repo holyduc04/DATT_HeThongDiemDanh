@@ -1,5 +1,6 @@
 package com.attendance.model;
 
+import com.attendance.enums.AccountStatus;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -63,6 +64,11 @@ public class Shift {
     private Boolean isSplitShift = false;
 
     @Builder.Default
+    @Column(name = "max_slots")
+    private Integer maxSlots = 0; // 0: không giới hạn định biên
+
+    @Builder.Default
     @Column(name = "status", length = 50)
-    private String status = AccountStatus.ACTIVE.value();
+    @Enumerated(EnumType.STRING)
+    private AccountStatus status = AccountStatus.ACTIVE;
 }

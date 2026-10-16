@@ -1,4 +1,5 @@
 package com.attendance.model;
+import com.attendance.enums.AccountStatus;
 
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
@@ -23,13 +24,14 @@ public class User {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "tenant_id", nullable = false)
+    @Column(name = "tenant_id")
     private Long tenantId;
     private String fullName;
     private String email;
     @com.fasterxml.jackson.annotation.JsonIgnore
     private String password;
-    private String status;
+@Enumerated(EnumType.STRING)
+private AccountStatus status;
 
     @Builder.Default
     @Column(name = "must_change_password")
@@ -136,4 +138,28 @@ public class User {
     @Builder.Default
     @Column(name = "base_salary")
     private Long baseSalary = 10000000L; // Mặc định 10 triệu
+
+    @Column(name = "bank_account_number", length = 30)
+    private String bankAccountNumber;
+
+    @Column(name = "bank_account_name", length = 150)
+    private String bankAccountName;
+
+    @Column(name = "bank_name", length = 100)
+    private String bankName;
+
+    @Column(name = "bank_bin", length = 10)
+    private String bankBin;
+
+    @Builder.Default
+    @Column(name = "insurance_salary")
+    private Long insuranceSalary = 0L; // Mức lương làm căn cứ đóng BHXH
+
+    @Builder.Default
+    @Column(name = "responsibility_allowance")
+    private Long responsibilityAllowance = 0L; // Phụ cấp trách nhiệm
+
+    @Builder.Default
+    @Column(name = "other_allowance")
+    private Long otherAllowance = 0L; // Phụ cấp khác (xăng xe, ăn ca,...)
 }

@@ -1,5 +1,6 @@
 package com.attendance.model;
 
+import com.attendance.enums.AttendanceStatus;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;

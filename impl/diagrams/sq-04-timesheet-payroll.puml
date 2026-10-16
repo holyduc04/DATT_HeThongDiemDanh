@@ -1,0 +1,53 @@
+@startuml
+!include style.puml
+title SQ-04 — Xác nhận công đến phê duyệt bảng lương
+actor "Quản lý phòng" as Manager
+actor "Nhân sự" as HR
+actor "Kế toán Maker" as Maker
+actor "Kế toán Checker" as Checker
+actor "Lãnh đạo" as Approver
+participant "Timesheet Module" as Sheet
+participant "Payroll Module" as Payroll
+participant "Authorization Module" as Authz
+database "MySQL" as DB
+
+Manager -> Sheet: confirmDepartment(period, revision)
+Sheet -> Authz: confirm_dept + DEPT_DIRECT/UNIT_TREE
+Sheet -> DB: Lưu confirmation theo phòng/revision
+HR -> Sheet: lockPeriod(period)
+Sheet -> Authz: lock_company + scope
+Sheet -> DB: Kiểm mọi phòng bắt buộc đã CONFIRMED
+alt Chưa đủ confirmation
+  Sheet --> HR: Conflict; chỉ rõ trạng thái tổng hợp được phép xem
+else Đủ điều kiện
+  Sheet -> DB: Khóa timesheet revision cấp tenant + audit
+  Sheet --> HR: Kỳ công đã khóa
+end
+
+Maker -> Payroll: calculate(lockedPeriod)
+Payroll -> Authz: calculate + scope
+Payroll -> DB: Đọc snapshot công + hợp đồng/policy đúng phiên bản
+Payroll -> DB: Kiểm REGULAR tenant/kỳ; tạo revision + allocations + participant MAKER
+Checker -> Payroll: verify(run, revision)
+Payroll -> Authz: verify + scope
+Payroll -> DB: Kiểm stage assignment REVIEW, SoD và hash revision
+alt Maker trùng Checker hoặc revision thay đổi
+  Payroll --> Checker: Từ chối; không VERIFIED
+else Hợp lệ
+  Payroll -> DB: Lưu decision VERIFIED + source_grant_id
+end
+Approver -> Payroll: approve(run, revision)
+Payroll -> Authz: approve + TENANT
+Payroll -> DB: Kiểm VERIFIED, SoD profile và approved_key của run
+alt Không qua guard
+  Payroll --> Approver: Từ chối
+else Hợp lệ
+  Payroll -> DB: APPROVED + unique approved_key + decision grant
+  Payroll --> Approver: Bảng lương sẵn sàng lập lệnh chi
+end
+note over Payroll,DB
+Checker trả CALCULATED về DRAFT; Approver trả VERIFIED về CALCULATED/DRAFT.
+Tính lại tạo revision mới, không ghi đè lịch sử.
+Run có obligation không được VOID; revision có obligation không INVALIDATED.
+end note
+@enduml

@@ -2,11 +2,11 @@ package com.attendance.controller;
 
 import com.attendance.dto.ApiResponse;
 import com.attendance.exception.AppException;
-import com.attendance.exception.ErrorCode;
+import com.attendance.enums.ErrorCode;
 import com.attendance.model.Attendance;
 import com.attendance.model.AuditLog;
 import com.attendance.model.User;
-import com.attendance.model.ApprovalStatus;
+import com.attendance.enums.ApprovalStatus;
 import com.attendance.repository.AttendanceRepository;
 import com.attendance.repository.AuditLogRepository;
 import com.attendance.service.AuthenticatedUserService;
@@ -61,7 +61,7 @@ public class RemoteCheckInController {
                 .user(user)
                 .date(today)
                 .checkInTime(new Timestamp(System.currentTimeMillis()))
-                .status(com.attendance.model.AttendanceStatus.PENDING_REMOTE)
+                .status(com.attendance.enums.AttendanceStatus.PENDING_REMOTE)
                 .note("Lý do từ xa: " + reason)
                 .build();
 
@@ -76,7 +76,7 @@ public class RemoteCheckInController {
     public ApiResponse<List<Attendance>> getPendingRemote() {
         User user = authenticatedUserService.getCurrentUser();
         List<Attendance> pending = attendanceRepository.findByTenantIdAndStatusOrderByDateDesc(
-                dataScopeService.currentTenantId(), com.attendance.model.AttendanceStatus.PENDING_REMOTE)
+                dataScopeService.currentTenantId(), com.attendance.enums.AttendanceStatus.PENDING_REMOTE)
                 .stream()
                 .filter(a -> a.getUser() != null && dataScopeService.canAccessUser(a.getUser().getId()))
                 .toList();
@@ -92,13 +92,13 @@ public class RemoteCheckInController {
         if (att.getUser() == null || !dataScopeService.canAccessUser(att.getUser().getId())) {
             throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền duyệt yêu cầu này");
         }
-        com.attendance.model.AttendanceStatus oldStatus = att.getStatus();
+        com.attendance.enums.AttendanceStatus oldStatus = att.getStatus();
 
         if (ApprovalStatus.APPROVED.value().equalsIgnoreCase(action)) {
-            att.setStatus(com.attendance.model.AttendanceStatus.REMOTE);
+            att.setStatus(com.attendance.enums.AttendanceStatus.REMOTE);
             att.setNote(att.getNote() + " (Đã duyệt bởi " + approver.getFullName() + ")");
         } else {
-            att.setStatus(com.attendance.model.AttendanceStatus.REJECTED);
+            att.setStatus(com.attendance.enums.AttendanceStatus.REJECTED);
             att.setCheckInTime(null);
             att.setCheckOutTime(null);
             att.setNote(att.getNote() + " (Bị từ chối)");

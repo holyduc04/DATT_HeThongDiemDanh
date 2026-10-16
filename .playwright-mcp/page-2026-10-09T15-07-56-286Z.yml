@@ -1,0 +1,121 @@
+- generic [ref=f6e4]:
+  - complementary [ref=f6e5]:
+    - generic [ref=f6e7]:
+      - generic [ref=f6e8]: AI
+      - generic [ref=f6e9]:
+        - generic [ref=f6e10]: Hệ Thống Điểm Danh AI
+        - generic [ref=f6e11]: Cổng Quản Trị Hệ Thống
+    - navigation [ref=f6e12]:
+      - generic [ref=f6e13]:
+        - generic [ref=f6e14]: HỆ THỐNG & KIỂM TOÁN
+        - link "Tổng quan hệ thống" [ref=f6e15] [cursor=pointer]:
+          - /url: /admin/dashboard
+        - link "Nhật ký kiểm toán" [ref=f6e22] [cursor=pointer]:
+          - /url: /admin/audit-logs
+        - link "Tham số & Metadata hệ thống" [ref=f6e26] [cursor=pointer]:
+          - /url: /admin/metadata
+      - generic [ref=f6e29]:
+        - generic [ref=f6e30]: QUẢN TRỊ TÀI KHOẢN
+        - link "Hồ sơ nhân sự" [ref=f6e31] [cursor=pointer]:
+          - /url: /admin/users
+        - link "Tiếp nhận nhân sự" [ref=f6e38] [cursor=pointer]:
+          - /url: /admin/users/add
+      - generic [ref=f6e43]:
+        - generic [ref=f6e44]: HẠ TẦNG VẬN HÀNH
+        - link "Chi nhánh & Geofence" [ref=f6e45] [cursor=pointer]:
+          - /url: /admin/branches
+        - link "Cơ cấu phòng ban" [ref=f6e51] [cursor=pointer]:
+          - /url: /admin/departments
+        - link "Danh mục ca làm việc" [ref=f6e58] [cursor=pointer]:
+          - /url: /admin/shifts
+        - link "Phân công ca làm việc" [ref=f6e63] [cursor=pointer]:
+          - /url: /admin/schedules
+      - link "Điểm danh sinh trắc học" [ref=f6e68] [cursor=pointer]:
+        - /url: /employee/dashboard
+    - generic [ref=f6e73]:
+      - generic [ref=f6e79]:
+        - generic [ref=f6e80]: Quản Trị Viên Hệ Thống
+        - generic [ref=f6e81]: ADMIN01
+      - generic [ref=f6e82]:
+        - button "Đổi mật khẩu" [ref=f6e83]
+        - button "Đăng xuất khỏi hệ thống" [ref=f6e88]
+  - generic [ref=f6e92]:
+    - banner [ref=f6e93]:
+      - heading "Cổng Quản Trị Hệ Thống" [level=1] [ref=f6e95]
+      - generic [ref=f6e96]: Quản trị viên IT
+    - main [ref=f6e98]:
+      - generic [ref=f6e99]:
+        - generic [ref=f6e100]:
+          - generic [ref=f6e101]:
+            - generic [ref=f6e102]:
+              - heading "Bảng Tính Lương Doanh Nghiệp Tự Động Theo Chấm Công" [level=2] [ref=f6e103]
+              - generic [ref=f6e108]: BẢN NHÁP (ĐANG TÍNH)
+              - generic [ref=f6e114]: Chế độ xem giám sát
+            - paragraph [ref=f6e115]: "Mô hình tính lương chuẩn doanh nghiệp: Chuẩn 26 ngày công, đơn giá theo Tổng thu nhập, Chủ nhật x200%, OT x150%, khấu trừ BHXH 10.5%."
+          - generic [ref=f6e116]:
+            - generic [ref=f6e117] [cursor=pointer]:
+              - generic "Tháng 10" [ref=f6e118]:
+                - text: Tháng 10
+                - combobox "Chọn tháng xem bảng lương" [ref=f6e119]
+              - img "down" [ref=f6e121]
+            - generic [ref=f6e124] [cursor=pointer]:
+              - generic "2026" [ref=f6e125]:
+                - text: "2026"
+                - combobox "Chọn năm xem bảng lương" [ref=f6e126]
+              - img "down" [ref=f6e128]
+            - button "Quản lý tạm ứng (0)" [ref=f6e131] [cursor=pointer]
+        - generic [ref=f6e137]:
+          - generic [ref=f6e142]:
+            - generic [ref=f6e143]: Tổng quỹ thực lĩnh
+            - generic [ref=f6e144]: 0 đ
+          - generic [ref=f6e150]:
+            - generic [ref=f6e151]: Tổng tạm ứng tháng
+            - generic [ref=f6e152]: 0 đ
+          - generic [ref=f6e158]:
+            - generic [ref=f6e159]: Tổng trích BHXH (10.5%)
+            - generic [ref=f6e160]: 0 đ
+          - generic [ref=f6e166]:
+            - generic [ref=f6e167]: Tổng phạt vi phạm
+            - generic [ref=f6e168]: 0 đ
+          - generic [ref=f6e174]:
+            - generic [ref=f6e175]: Ngày công TB / người
+            - generic [ref=f6e176]: 0 ngày
+        - generic [ref=f6e177]:
+          - generic [ref=f6e178]: "Công thức tính lương biểu mẫu doanh nghiệp:"
+          - generic [ref=f6e182]:
+            - generic [ref=f6e183]:
+              - strong [ref=f6e184]: Tổng thu nhập (J)
+              - text: = Lương CB (D) + Phụ cấp trách nhiệm (F)
+            - generic [ref=f6e185]:
+              - strong [ref=f6e186]: Đơn giá ngày
+              - text: = J / 26 công chuẩn;
+              - strong [ref=f6e187]: Giờ
+              - text: = Ngày / 8
+            - generic [ref=f6e188]:
+              - strong [ref=f6e189]: Lương Chủ nhật (H)
+              - text: = Ngày CN × Đơn giá ngày × 2.0 (200%)
+            - generic [ref=f6e190]:
+              - strong [ref=f6e191]: Thực lĩnh (O)
+              - text: = Lương tháng (L) - Tạm ứng (M) - BHXH 10.5% (N) - Phạt
+        - table [ref=f6e194]:
+          - rowgroup [ref=f6e195]:
+            - row [ref=f6e196]:
+              - columnheader "Nhân viên" [ref=f6e197]
+              - columnheader "Phòng ban" [ref=f6e198]
+              - columnheader "Lương CB (D)" [ref=f6e199]
+              - columnheader "PC Trách nhiệm (F)" [ref=f6e200]
+              - columnheader "PC Khác (G)" [ref=f6e201]
+              - columnheader "Tổng thu nhập (J)" [ref=f6e202]
+              - columnheader "Lương BHXH (E)" [ref=f6e203]
+              - columnheader "Chuẩn" [ref=f6e204]
+              - columnheader "Công làm" [ref=f6e205]
+              - columnheader "Lương CN (H)" [ref=f6e206]
+              - columnheader "Lương OT (I)" [ref=f6e207]
+              - columnheader "Lương tháng (L)" [ref=f6e208]
+              - columnheader "Tạm ứng (M)" [ref=f6e209]
+              - columnheader "Trừ BHXH (N)" [ref=f6e210]
+              - columnheader "Phạt vi phạm" [ref=f6e211]
+              - columnheader "Thực lĩnh (O)" [ref=f6e212]
+          - rowgroup [ref=f6e213]:
+            - row [ref=f6e214]:
+              - cell "Đang tải bảng lương..." [ref=f6e215]

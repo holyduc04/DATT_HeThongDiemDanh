@@ -44,7 +44,7 @@ public class DataSeeder implements CommandLineRunner {
             com.attendance.model.Tenant t = new com.attendance.model.Tenant();
             t.setTenantCode("DEMO_CORP");
             t.setTenantName("Tập đoàn Demo");
-            t.setStatus(com.attendance.model.AccountStatus.ACTIVE.value());
+            t.setStatus(com.attendance.enums.TenantStatus.ACTIVE);
             return tenantRepository.save(t);
         });
     }
@@ -68,7 +68,7 @@ public class DataSeeder implements CommandLineRunner {
                     .allowedIpRanges("192.168.1.0/24, 14.241.23.102")
                     .verificationMode("GPS_OR_IP")
                     .isHeadquarters(true)
-                    .status(com.attendance.model.AccountStatus.ACTIVE.value())
+                    .status(com.attendance.enums.AccountStatus.ACTIVE)
                     .build());
             logger.info("Default headquarters branch HN-HQ created.");
         } else {
@@ -90,8 +90,8 @@ public class DataSeeder implements CommandLineRunner {
                 .fullName("Quan Tri Vien (He Thong)")
                 .email(seedAdminEmail)
                 .password(passwordEncoder.encode(seedAdminPassword))
-                .role(com.attendance.model.UserRole.ADMIN.value())
-                .status(com.attendance.model.AccountStatus.ACTIVE.value())
+                .role(com.attendance.enums.UserRole.ADMIN.value())
+                .status(com.attendance.enums.AccountStatus.ACTIVE)
                 .mustChangePassword(true)
                 .branch(hq)
                 .build();

@@ -1,5 +1,6 @@
 package com.attendance.statemachine;
 
+import com.attendance.enums.AttendanceLifecycleState;
 /**
  * Concrete State: Đang có yêu cầu làm việc từ xa chờ phê duyệt (Remote Pending).
  * Tạm thời chặn Check-in / Check-out tại văn phòng và không cho gửi thêm yêu cầu mới.

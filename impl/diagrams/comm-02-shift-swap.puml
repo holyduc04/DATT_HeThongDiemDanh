@@ -1,0 +1,37 @@
+@startuml
+!pragma layout smetana
+!include style.puml
+title COM-02 — Cộng tác đổi ca hai bên
+object "A: Nhân viên đề xuất" as A
+object "B: Nhân viên nhận đổi" as B
+object "manager: Người duyệt" as Manager
+object "swap: Scheduling Module" as Swap
+object "authorization: Authorization Module" as Authz
+object "scheduleA: Lịch A" as ScheduleA
+object "scheduleB: Lịch B" as ScheduleB
+object "request: Đơn đổi ca" as Request
+object "notify: Notification Module" as Notify
+
+A --> Swap : 1: proposeSwap(A, B)
+Swap --> Authz : 1.1: kiểm SELF / tenant
+Swap --> ScheduleA : 1.2: kiểm revision và khóa công
+Swap --> ScheduleB : 1.3: kiểm revision và khóa công
+Swap --> Request : 1.4: tạo PENDING_PEER_ACCEPT
+Swap --> Notify : 1.5: mời B phản hồi
+B --> Swap : 2: acceptOrReject(request)
+Swap --> Request : 2.1: PEER_REJECTED hoặc PENDING_MANAGER_APPROVE
+Swap --> Notify : 2.2: báo quản lý nếu B chấp thuận
+Manager --> Swap : 3: approveOrReject(request)
+Swap --> Authz : 3.1: kiểm action + scope của A/B
+Swap --> ScheduleA : 3.2: kiểm lại conflict
+Swap --> ScheduleB : 3.3: kiểm lại conflict
+Swap --> Request : 3.4: ghi decision/audit
+Swap --> ScheduleA : 3.5: đổi ca trong cùng transaction
+Swap --> ScheduleB : 3.6: đổi ca trong cùng transaction
+Swap --> Notify : 3.7: báo kết quả cho A/B
+note bottom of Swap
+Nếu 3.1–3.3 không đạt, không thực hiện 3.4–3.7 thành công.
+Không cập nhật một lịch riêng lẻ.
+end note
+@enduml
+

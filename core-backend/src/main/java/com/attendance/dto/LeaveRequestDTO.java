@@ -45,7 +45,7 @@ public class LeaveRequestDTO {
                 .startDate(entity.getStartDate())
                 .endDate(entity.getEndDate())
                 .reason(entity.getReason())
-                .status(entity.getStatus())
+                .status(entity.getStatus().value())
                 .createdAt(entity.getCreatedAt())
                 .attachmentPath(entity.getAttachmentPath())
                 .build();

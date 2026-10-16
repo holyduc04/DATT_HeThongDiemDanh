@@ -63,6 +63,6 @@ public class LeaveTypeDTO {
         private Integer approvalTiers = 1;
 
         @Builder.Default
-        private String status = com.attendance.model.AccountStatus.ACTIVE.value();
+        private String status = com.attendance.enums.AccountStatus.ACTIVE.value();
     }
 }

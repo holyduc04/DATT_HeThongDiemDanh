@@ -16,6 +16,11 @@ servers:
 security:
 - bearerAuth: []
 tags:
+- name: System Monitoring
+  description: "APIs giám sát sức khỏe, tài nguyên và lưu lượng hệ thống dành cho\
+    \ Quản trị viên"
+- name: Digital Signature & Bank Disbursement
+  description: Quản lý Chữ ký số PKI RSA-2048 & Lệnh chi lương Ngân hàng
 - name: Department Management
   description: APIs quản lý danh mục phòng ban & cơ cấu tổ chức doanh nghiệp
 - name: Leave Type Management
@@ -29,6 +34,78 @@ tags:
 - name: Job Title Management
   description: APIs quản lý danh mục chức danh & vị trí công việc doanh nghiệp
 paths:
+  /api/v1/system/tenants/{id}:
+    get:
+      tags:
+      - tenant-management-controller
+      operationId: getTenantById
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseTenantResponseDTO'
+    put:
+      tags:
+      - tenant-management-controller
+      operationId: updateTenant
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateTenantRequestDTO'
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseTenantResponseDTO'
+  /api/v1/system/tenants/{id}/status:
+    put:
+      tags:
+      - tenant-management-controller
+      operationId: updateTenantStatus
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateTenantStatusRequestDTO'
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseTenantResponseDTO'
   /api/v1/shifts/update/{id}:
     put:
       tags:
@@ -626,6 +703,143 @@ paths:
             '*/*':
               schema:
                 $ref: '#/components/schemas/ApiResponseVoid'
+  /api/v1/timesheets/periods/{periodId}/unlock:
+    post:
+      tags:
+      - timesheet-controller
+      operationId: unlock
+      parameters:
+      - name: periodId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseTimesheetPeriod'
+  /api/v1/timesheets/periods/{periodId}/lock:
+    post:
+      tags:
+      - timesheet-controller
+      operationId: lockCompany
+      parameters:
+      - name: periodId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseTimesheetPeriod'
+  /api/v1/timesheets/periods/{periodId}/departments/{departmentId}/reject:
+    post:
+      tags:
+      - timesheet-controller
+      operationId: rejectDepartment
+      parameters:
+      - name: periodId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: departmentId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseTimesheetDeptConfirmation'
+  /api/v1/timesheets/periods/{periodId}/departments/{departmentId}/confirm:
+    post:
+      tags:
+      - timesheet-controller
+      operationId: confirmDepartment
+      parameters:
+      - name: periodId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: departmentId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseTimesheetDeptConfirmation'
+  /api/v1/system/tenants:
+    get:
+      tags:
+      - tenant-management-controller
+      operationId: getAllTenants
+      parameters:
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+      - name: search
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponsePageTenantResponseDTO'
+    post:
+      tags:
+      - tenant-management-controller
+      operationId: createTenant
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTenantRequestDTO'
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseTenantResponseDTO'
   /api/v1/shifts/add:
     post:
       tags:
@@ -659,6 +873,25 @@ paths:
       - name: approverId
         in: query
         required: false
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseShiftChangeRequestDTO'
+  /api/v1/shift-requests/{id}/peer-accept:
+    post:
+      tags:
+      - shift-change-request-controller
+      operationId: peerAcceptShiftRequest
+      parameters:
+      - name: id
+        in: path
+        required: true
         schema:
           type: integer
           format: int64
@@ -792,6 +1025,86 @@ paths:
             '*/*':
               schema:
                 $ref: '#/components/schemas/ApiResponseVoid'
+  /api/v1/salary-advances:
+    get:
+      tags:
+      - salary-advance-controller
+      operationId: getAdvances
+      parameters:
+      - name: month
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+      - name: year
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseListSalaryAdvanceResponseDTO'
+    post:
+      tags:
+      - salary-advance-controller
+      operationId: createAdvance
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SalaryAdvanceRequestDTO'
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseSalaryAdvanceResponseDTO'
+  /api/v1/salary-advances/{id}/reject:
+    post:
+      tags:
+      - salary-advance-controller
+      operationId: rejectAdvance
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseSalaryAdvanceResponseDTO'
+  /api/v1/salary-advances/{id}/approve:
+    post:
+      tags:
+      - salary-advance-controller
+      operationId: approveAdvance
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseSalaryAdvanceResponseDTO'
   /api/v1/roles:
     get:
       tags:
@@ -884,6 +1197,102 @@ paths:
             '*/*':
               schema:
                 $ref: '#/components/schemas/ApiResponseResponse'
+  /api/v1/payroll/workflow/revisions/{id}/verify:
+    post:
+      tags:
+      - payroll-workflow-controller
+      operationId: verifyPayroll
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponsePayrollRevision'
+  /api/v1/payroll/workflow/revisions/{id}/checker-reject:
+    post:
+      tags:
+      - payroll-workflow-controller
+      operationId: rejectByChecker
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponsePayrollRevision'
+  /api/v1/payroll/workflow/revisions/{id}/approver-reject:
+    post:
+      tags:
+      - payroll-workflow-controller
+      operationId: rejectByApprover
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponsePayrollRevision'
+  /api/v1/payroll/workflow/revisions/{id}/approve:
+    post:
+      tags:
+      - payroll-workflow-controller
+      operationId: approvePayroll
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponsePayrollRevision'
+  /api/v1/payroll/workflow/calculate:
+    post:
+      tags:
+      - payroll-workflow-controller
+      operationId: calculatePayroll
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties:
+                type: object
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponsePayrollRevision'
   /api/v1/leaves/submit:
     post:
       tags:
@@ -1008,6 +1417,155 @@ paths:
             '*/*':
               schema:
                 $ref: '#/components/schemas/ApiResponseResponse'
+  /api/v1/disbursements/orders:
+    post:
+      tags:
+      - disbursement-workflow-controller
+      operationId: createOrder
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties:
+                type: object
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseBankDisbursementOrder'
+  /api/v1/disbursements/orders/{id}/sign:
+    post:
+      tags:
+      - disbursement-workflow-controller
+      operationId: signOrder
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseBankDisbursementOrder'
+  /api/v1/disbursements/orders/{id}/reconcile:
+    post:
+      tags:
+      - disbursement-workflow-controller
+      operationId: reconcile
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties:
+                type: object
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseBankDisbursementOrder'
+  /api/v1/disbursements/orders/{id}/export-unc:
+    post:
+      tags:
+      - disbursement-workflow-controller
+      operationId: exportUnc
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseBankDisbursementOrder'
+  /api/v1/digital-signature/verify:
+    post:
+      tags:
+      - Digital Signature & Bank Disbursement
+      summary: Xác thực tính hợp lệ của Chữ ký số
+      description: Kiểm tra tính toàn vẹn (Anti-tampering) và chữ ký số SHA256withRSA
+        của bảng lương.
+      operationId: verifySignature
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DigitalSignatureVerifyRequestDTO'
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseDigitalSignatureVerifyResponseDTO'
+  /api/v1/digital-signature/sign-payroll:
+    post:
+      tags:
+      - Digital Signature & Bank Disbursement
+      summary: Ký số Lệnh chi lương
+      description: "Chủ doanh nghiệp ký số bảng lương đã LOCKED bằng khóa bí mật RSA\
+        \ 2048-bit, tạo lệnh chi niêm phong bất biến."
+      operationId: signPayroll
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DigitalSignatureSignRequestDTO'
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseDisbursementOrderResponseDTO'
+  /api/v1/digital-signature/generate-keys:
+    post:
+      tags:
+      - Digital Signature & Bank Disbursement
+      summary: Khởi tạo cặp khóa PKI RSA-2048 cho Tenant
+      description: Tạo khóa bí mật (mã hóa AES-256) và khóa công khai PEM cho doanh
+        nghiệp.
+      operationId: generateKeys
+      parameters:
+      - name: bankProvider
+        in: query
+        required: false
+        schema:
+          type: string
+          default: VIETINBANK
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseDigitalSignatureKeyResponseDTO'
   /api/v1/departments:
     get:
       tags:
@@ -1358,6 +1916,54 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiResponseAttendance'
   /api/v1/admin/users:
+    get:
+      tags:
+      - admin-controller
+      operationId: getUsers
+      parameters:
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 10
+      - name: search
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: departmentId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+      - name: branchId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponsePageUserResponseDTO'
     post:
       tags:
       - admin-controller
@@ -1398,6 +2004,99 @@ paths:
             '*/*':
               schema:
                 $ref: '#/components/schemas/ApiResponseMapStringObject'
+  /api/v1/timesheets/periods/{periodId}/lines:
+    get:
+      tags:
+      - timesheet-controller
+      operationId: getLines
+      parameters:
+      - name: periodId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseListTimesheetLine'
+  /api/v1/timesheets/periods/{periodId}/confirmations:
+    get:
+      tags:
+      - timesheet-controller
+      operationId: getConfirmations
+      parameters:
+      - name: periodId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseListTimesheetDeptConfirmation'
+  /api/v1/timesheets/period:
+    get:
+      tags:
+      - timesheet-controller
+      operationId: getPeriod
+      parameters:
+      - name: month
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+      - name: year
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseTimesheetPeriod'
+  /api/v1/system/monitoring/metrics:
+    get:
+      tags:
+      - System Monitoring
+      summary: Thu thập số liệu lưu lượng và hiệu năng hệ thống (System Metrics)
+      description: "Trả về chỉ số requests hôm nay, tỷ lệ thành công, độ trễ, CPU/Memory,\
+        \ tenants, users, lưu lượng điểm danh theo giờ và theo từng phút"
+      operationId: getSystemMetrics
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseSystemMetricsResponseDTO'
+  /api/v1/system/monitoring/health:
+    get:
+      tags:
+      - System Monitoring
+      summary: Kiểm tra sức khỏe hệ thống (System Health Check)
+      description: "Trả về trạng thái hoạt động của Backend JVM, AI Face Service,\
+        \ Database và Ổ đĩa lưu trữ"
+      operationId: getSystemHealth
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseSystemHealthResponseDTO'
   /api/v1/shifts/all:
     get:
       tags:
@@ -1441,6 +2140,18 @@ paths:
             '*/*':
               schema:
                 $ref: '#/components/schemas/ApiResponseListShiftChangeRequestDTO'
+  /api/v1/salary-advances/my:
+    get:
+      tags:
+      - salary-advance-controller
+      operationId: getMyAdvances
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseListSalaryAdvanceResponseDTO'
   /api/v1/reports/personal-history:
     get:
       tags:
@@ -1617,6 +2328,44 @@ paths:
             '*/*':
               schema:
                 $ref: '#/components/schemas/ApiResponseListPermissionDTO'
+  /api/v1/payroll/workflow/runs/{runId}/revisions:
+    get:
+      tags:
+      - payroll-workflow-controller
+      operationId: getRevisions
+      parameters:
+      - name: runId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseListPayrollRevision'
+  /api/v1/payroll/workflow/revisions/{id}/lines:
+    get:
+      tags:
+      - payroll-workflow-controller
+      operationId: getLines_1
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseListPayrollLine'
   /api/v1/metadata/{key}:
     get:
       tags:
@@ -1693,6 +2442,74 @@ paths:
             '*/*':
               schema:
                 $ref: '#/components/schemas/ApiResponseListLeaveRequestDTO'
+  /api/v1/disbursements/orders/{id}/items:
+    get:
+      tags:
+      - disbursement-workflow-controller
+      operationId: getItems
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseListDisbursementItem'
+  /api/v1/digital-signature/public-key:
+    get:
+      tags:
+      - Digital Signature & Bank Disbursement
+      summary: Lấy Public Key PEM của Tenant
+      description: Tải về Khóa công khai chuẩn X.509 PEM dùng để chia sẻ cho Ngân
+        hàng hoặc bên thứ ba xác thực.
+      operationId: getPublicKey
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseDigitalSignatureKeyResponseDTO'
+  /api/v1/digital-signature/payroll-order:
+    get:
+      tags:
+      - Digital Signature & Bank Disbursement
+      summary: Lấy thông tin Lệnh chi và Chữ ký số
+      description: "Truy vấn trạng thái, băm dữ liệu và chữ ký số điện tử của một\
+        \ kỳ lương."
+      operationId: getPayrollOrder
+      parameters:
+      - name: periodId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+      - name: month
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+      - name: year
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseDisbursementOrderResponseDTO'
   /api/v1/departments/{id}/members:
     get:
       tags:
@@ -1839,13 +2656,26 @@ paths:
         required: false
         schema:
           type: string
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 15
       - name: limit
         in: query
         required: false
         schema:
           type: integer
           format: int32
-          default: 200
       responses:
         "200":
           description: OK
@@ -1874,6 +2704,64 @@ paths:
                 $ref: '#/components/schemas/ApiResponseVoid'
 components:
   schemas:
+    UpdateTenantRequestDTO:
+      required:
+      - tenantName
+      type: object
+      properties:
+        tenantName:
+          type: string
+    ApiResponseTenantResponseDTO:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          $ref: '#/components/schemas/TenantResponseDTO'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
+    TenantResponseDTO:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        tenantCode:
+          type: string
+        tenantName:
+          type: string
+        status:
+          type: string
+        adminEmail:
+          type: string
+        adminFullName:
+          type: string
+      description: Dữ liệu trả về (payload)
+    UpdateTenantStatusRequestDTO:
+      required:
+      - status
+      type: object
+      properties:
+        status:
+          type: string
     Branch:
       type: object
       properties:
@@ -1918,6 +2806,9 @@ components:
           type: boolean
         status:
           type: string
+          enum:
+          - ACTIVE
+          - INACTIVE
         createdAt:
           type: string
           format: date-time
@@ -1947,6 +2838,9 @@ components:
           $ref: '#/components/schemas/Department'
         status:
           type: string
+          enum:
+          - ACTIVE
+          - INACTIVE
         createdAt:
           type: string
           format: date-time
@@ -1977,6 +2871,9 @@ components:
             $ref: '#/components/schemas/Permission'
         status:
           type: string
+          enum:
+          - ACTIVE
+          - INACTIVE
         createdAt:
           type: string
           format: date-time
@@ -2048,8 +2945,14 @@ components:
           format: double
         isSplitShift:
           type: boolean
+        maxSlots:
+          type: integer
+          format: int32
         status:
           type: string
+          enum:
+          - ACTIVE
+          - INACTIVE
     SystemRole:
       type: object
       properties:
@@ -2093,6 +2996,9 @@ components:
           type: string
         status:
           type: string
+          enum:
+          - ACTIVE
+          - INACTIVE
         mustChangePassword:
           type: boolean
         leaveBalance:
@@ -2132,6 +3038,23 @@ components:
         shift:
           $ref: '#/components/schemas/Shift'
         baseSalary:
+          type: integer
+          format: int64
+        bankAccountNumber:
+          type: string
+        bankAccountName:
+          type: string
+        bankName:
+          type: string
+        bankBin:
+          type: string
+        insuranceSalary:
+          type: integer
+          format: int64
+        responsibilityAllowance:
+          type: integer
+          format: int64
+        otherAllowance:
           type: integer
           format: int64
         jobTitleId:
@@ -2730,6 +3653,23 @@ components:
         baseSalary:
           type: integer
           format: int64
+        insuranceSalary:
+          type: integer
+          format: int64
+        responsibilityAllowance:
+          type: integer
+          format: int64
+        otherAllowance:
+          type: integer
+          format: int64
+        bankAccountNumber:
+          type: string
+        bankAccountName:
+          type: string
+        bankName:
+          type: string
+        bankBin:
+          type: string
       description: Dữ liệu trả về (payload)
     UserRoleAssignmentDTO:
       type: object
@@ -2743,6 +3683,159 @@ components:
           items:
             type: integer
             format: int64
+    ApiResponseTimesheetPeriod:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          $ref: '#/components/schemas/TimesheetPeriod'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
+    TimesheetPeriod:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        tenantId:
+          type: integer
+          format: int64
+        month:
+          type: integer
+          format: int32
+        year:
+          type: integer
+          format: int32
+        status:
+          type: string
+          enum:
+          - OPEN
+          - LOCKED
+          - REOPENED
+          - ARCHIVED
+        currentRevision:
+          type: integer
+          format: int32
+        lockedAt:
+          type: string
+          format: date-time
+        lockedBy:
+          type: integer
+          format: int64
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      description: Dữ liệu trả về (payload)
+    ApiResponseTimesheetDeptConfirmation:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          $ref: '#/components/schemas/TimesheetDeptConfirmation'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
+    TimesheetDeptConfirmation:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        tenantId:
+          type: integer
+          format: int64
+        periodId:
+          type: integer
+          format: int64
+        revisionNumber:
+          type: integer
+          format: int32
+        departmentId:
+          type: integer
+          format: int64
+        status:
+          type: string
+          enum:
+          - PENDING
+          - CONFIRMED
+          - REJECTED
+        confirmedBy:
+          type: integer
+          format: int64
+        confirmedAt:
+          type: string
+          format: date-time
+        note:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      description: Dữ liệu trả về (payload)
+    CreateTenantRequestDTO:
+      required:
+      - adminEmail
+      - adminFullName
+      - tenantCode
+      - tenantName
+      type: object
+      properties:
+        tenantCode:
+          maxLength: 50
+          minLength: 2
+          type: string
+        tenantName:
+          maxLength: 255
+          minLength: 2
+          type: string
+        adminEmail:
+          type: string
+        adminFullName:
+          type: string
+        adminPassword:
+          type: string
     ApiResponseShiftChangeRequestDTO:
       type: object
       properties:
@@ -2781,6 +3874,11 @@ components:
           format: int64
         userName:
           type: string
+        targetUserId:
+          type: integer
+          format: int64
+        targetUserName:
+          type: string
         employeeCode:
           type: string
         department:
@@ -2804,6 +3902,11 @@ components:
           type: string
         status:
           type: string
+        peerAccepted:
+          type: boolean
+        peerAcceptedAt:
+          type: string
+          format: date-time
         approverName:
           type: string
         rejectionReason:
@@ -2877,6 +3980,97 @@ components:
         note:
           type: string
       description: Dữ liệu trả về (payload)
+    SalaryAdvanceRequestDTO:
+      required:
+      - amount
+      - month
+      - year
+      type: object
+      properties:
+        userId:
+          type: integer
+          format: int64
+        month:
+          minimum: 1
+          type: integer
+          format: int32
+        year:
+          minimum: 2020
+          type: integer
+          format: int32
+        amount:
+          minimum: 10000
+          type: integer
+          format: int64
+        reason:
+          type: string
+    ApiResponseSalaryAdvanceResponseDTO:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          $ref: '#/components/schemas/SalaryAdvanceResponseDTO'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
+    SalaryAdvanceResponseDTO:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        userId:
+          type: integer
+          format: int64
+        fullName:
+          type: string
+        employeeCode:
+          type: string
+        department:
+          type: string
+        month:
+          type: integer
+          format: int32
+        year:
+          type: integer
+          format: int32
+        amount:
+          type: integer
+          format: int64
+        status:
+          type: string
+        reason:
+          type: string
+        approvedBy:
+          type: integer
+          format: int64
+        approvedByName:
+          type: string
+        approvedAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+      description: Dữ liệu trả về (payload)
     ApiResponsePayrollPeriodResponseDTO:
       type: object
       properties:
@@ -2907,6 +4101,9 @@ components:
     PayrollPeriodResponseDTO:
       type: object
       properties:
+        id:
+          type: integer
+          format: int64
         month:
           type: integer
           format: int32
@@ -2949,12 +4146,30 @@ components:
         baseSalary:
           type: integer
           format: int64
+        insuranceSalary:
+          type: integer
+          format: int64
+        responsibilityAllowance:
+          type: integer
+          format: int64
+        otherAllowance:
+          type: integer
+          format: int64
+        totalIncome:
+          type: integer
+          format: int64
         standardDays:
           type: integer
           format: int32
         paidDays:
           type: number
           format: double
+        sundayWorkDays:
+          type: integer
+          format: int32
+        sundaySalary:
+          type: integer
+          format: int64
         lateDays:
           type: integer
           format: int32
@@ -2976,12 +4191,92 @@ components:
         penaltyAmount:
           type: integer
           format: int64
+        advanceAmount:
+          type: integer
+          format: int64
+        insuranceDeduction:
+          type: integer
+          format: int64
         actualSalary:
           type: integer
           format: int64
         finalSalary:
           type: integer
           format: int64
+    ApiResponsePayrollRevision:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          $ref: '#/components/schemas/PayrollRevision'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
+    PayrollRevision:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        tenantId:
+          type: integer
+          format: int64
+        runId:
+          type: integer
+          format: int64
+        revisionNumber:
+          type: integer
+          format: int32
+        state:
+          type: string
+          enum:
+          - DRAFT
+          - CALCULATED
+          - VERIFIED
+          - APPROVED
+          - PAID
+          - INVALIDATED
+        contentHash:
+          type: string
+        makerId:
+          type: integer
+          format: int64
+        checkerId:
+          type: integer
+          format: int64
+        approverId:
+          type: integer
+          format: int64
+        verifiedAt:
+          type: string
+          format: date-time
+        approvedAt:
+          type: string
+          format: date-time
+        rejectionReason:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+      description: Dữ liệu trả về (payload)
     ApiResponseLeaveRequestDTO:
       type: object
       properties:
@@ -3042,6 +4337,392 @@ components:
         employeeCode:
           type: string
       description: Dữ liệu trả về (payload)
+    ApiResponseBankDisbursementOrder:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          $ref: '#/components/schemas/BankDisbursementOrder'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
+    BankDisbursementOrder:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        tenantId:
+          type: integer
+          format: int64
+        periodId:
+          type: integer
+          format: int64
+        payrollRevisionId:
+          type: integer
+          format: int64
+        period:
+          $ref: '#/components/schemas/PayrollPeriod'
+        orderCode:
+          type: string
+        bankProvider:
+          type: string
+        totalAmount:
+          type: integer
+          format: int64
+        totalRecipients:
+          type: integer
+          format: int32
+        payloadHash:
+          type: string
+        signature:
+          type: string
+        createdByUserId:
+          type: integer
+          format: int64
+        signedByUserId:
+          type: integer
+          format: int64
+        signedByName:
+          type: string
+        signedAt:
+          type: string
+          format: date-time
+        bankTransactionId:
+          type: string
+        status:
+          type: string
+          enum:
+          - DRAFT
+          - SIGNED
+          - EXPORTED_PENDING_RECONCILIATION
+          - PROCESSING
+          - SUCCESS
+          - FAILED
+        errorDetails:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      description: Dữ liệu trả về (payload)
+    PayrollPeriod:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        tenantId:
+          type: integer
+          format: int64
+        month:
+          type: integer
+          format: int32
+        year:
+          type: integer
+          format: int32
+        status:
+          type: string
+          enum:
+          - DRAFT
+          - LOCKED
+        totalEmployees:
+          type: integer
+          format: int32
+        totalFund:
+          type: integer
+          format: int64
+        totalPenalty:
+          type: integer
+          format: int64
+        lockedByUserId:
+          type: integer
+          format: int64
+        lockedByName:
+          type: string
+        lockedAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    DigitalSignatureVerifyRequestDTO:
+      type: object
+      properties:
+        periodId:
+          type: integer
+          description: ID kỳ lương để tự động kiểm tra đối chiếu dữ liệu lưu trong
+            hệ thống
+          format: int64
+          example: 1
+        month:
+          type: integer
+          description: Tháng của kỳ lương (tùy chọn thay thế cho periodId)
+          format: int32
+          example: 10
+        year:
+          type: integer
+          description: Năm của kỳ lương (tùy chọn thay thế cho periodId)
+          format: int32
+          example: 2026
+        payload:
+          type: string
+          description: Nội dung Canonical Payload nếu kiểm tra trực tiếp (tùy chọn)
+        signature:
+          type: string
+          description: Chữ ký Base64 cần xác thực nếu kiểm tra trực tiếp (tùy chọn)
+        publicKeyPem:
+          type: string
+          description: Khóa công khai X.509 PEM cần đối chiếu nếu kiểm tra độc lập
+            ngoài hệ thống (tùy chọn)
+      description: Yêu cầu kiểm tra xác thực tính hợp lệ của chữ ký số
+    ApiResponseDigitalSignatureVerifyResponseDTO:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          $ref: '#/components/schemas/DigitalSignatureVerifyResponseDTO'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
+    DigitalSignatureVerifyResponseDTO:
+      type: object
+      properties:
+        valid:
+          type: boolean
+          description: "Kết quả xác thực (true: hợp lệ không bị giả mạo, false: chữ\
+            \ ký không khớp hoặc dữ liệu bị sửa đổi)"
+          example: true
+        orderCode:
+          type: string
+          description: Mã lệnh chi lương
+        payloadHash:
+          type: string
+          description: Mã băm SHA-256 đối chiếu
+        message:
+          type: string
+          description: Thông điệp diễn giải chi tiết
+      description: Kết quả xác thực tính toàn vẹn và chữ ký số
+    DigitalSignatureSignRequestDTO:
+      type: object
+      properties:
+        periodId:
+          type: integer
+          description: ID của kỳ lương đã LOCKED cần ký số
+          format: int64
+          example: 1
+        month:
+          type: integer
+          description: Tháng của kỳ lương (tùy chọn thay thế cho periodId)
+          format: int32
+          example: 10
+        year:
+          type: integer
+          description: Năm của kỳ lương (tùy chọn thay thế cho periodId)
+          format: int32
+          example: 2026
+        bankProvider:
+          type: string
+          description: Nhà cung cấp ngân hàng (mặc định lấy cấu hình mặc định của
+            Tenant)
+          example: VIETINBANK
+      description: Yêu cầu ký số bảng lương kỳ lương
+    ApiResponseDisbursementOrderResponseDTO:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          $ref: '#/components/schemas/DisbursementOrderResponseDTO'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
+    DisbursementOrderResponseDTO:
+      type: object
+      properties:
+        id:
+          type: integer
+          description: ID bản ghi lệnh chi
+          format: int64
+        tenantId:
+          type: integer
+          description: ID tổ chức (Tenant)
+          format: int64
+        periodId:
+          type: integer
+          description: ID kỳ lương
+          format: int64
+        month:
+          type: integer
+          description: Tháng của kỳ lương
+          format: int32
+        year:
+          type: integer
+          description: Năm của kỳ lương
+          format: int32
+        orderCode:
+          type: string
+          description: Mã định danh lệnh chi ngân hàng
+          example: DSB-1-10-2026-1728472938
+        bankProvider:
+          type: string
+          description: Ngân hàng thực hiện
+          example: VIETINBANK
+        totalAmount:
+          type: integer
+          description: Tổng số tiền chi lương (VNĐ)
+          format: int64
+          example: 250000000
+        totalRecipients:
+          type: integer
+          description: Tổng số người thụ hưởng
+          format: int32
+          example: 25
+        payloadHash:
+          type: string
+          description: Băm mật mã SHA-256 của bảng dữ liệu chi lương
+          example: a1b2c3d4...
+        signature:
+          type: string
+          description: Chữ ký số điện tử RSA-SHA256 Base64
+        signedByUserId:
+          type: integer
+          description: ID người thực hiện ký số
+          format: int64
+        signedByName:
+          type: string
+          description: Họ tên người ký số
+        signedAt:
+          type: string
+          description: Thời điểm ký số
+          format: date-time
+        bankTransactionId:
+          type: string
+          description: Mã giao dịch từ phía ngân hàng (FT Code)
+        status:
+          type: string
+          description: Trạng thái lệnh chi
+          example: SIGNED
+        errorDetails:
+          type: string
+          description: Chi tiết lỗi (nếu có)
+      description: Chi tiết Lệnh chi lương và Chữ ký số điện tử
+    ApiResponseDigitalSignatureKeyResponseDTO:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          $ref: '#/components/schemas/DigitalSignatureKeyResponseDTO'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
+    DigitalSignatureKeyResponseDTO:
+      type: object
+      properties:
+        tenantId:
+          type: integer
+          description: ID của tổ chức (Tenant)
+          format: int64
+          example: 1
+        bankProvider:
+          type: string
+          description: Nhà cung cấp dịch vụ ngân hàng
+          example: VIETINBANK
+        corporateAccountNo:
+          type: string
+          description: Số tài khoản doanh nghiệp
+          example: "112000123456"
+        corporateAccountName:
+          type: string
+          description: Tên chủ tài khoản doanh nghiệp
+          example: CONG TY TNHH CONG NGHE ATTENDANCE
+        publicKeyPem:
+          type: string
+          description: Khóa công khai định dạng RSA X.509 PEM
+        updatedAt:
+          type: string
+          description: Thời điểm cập nhật
+          format: date-time
+        message:
+          type: string
+          description: Thông báo trạng thái
+      description: Thông tin cặp khóa PKI và Public Key của Tenant
     ApiResponseAttendanceCorrection:
       type: object
       properties:
@@ -3185,6 +4866,10 @@ components:
           type: string
         status:
           type: string
+          enum:
+          - PENDING
+          - APPROVED
+          - REJECTED
         approver:
           $ref: '#/components/schemas/User'
         createdAt:
@@ -3249,6 +4934,399 @@ components:
           example: 2026-09-15T14:15:30.123Z
       description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
         thống
+    ApiResponseListTimesheetLine:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          type: array
+          description: Dữ liệu trả về (payload)
+          items:
+            $ref: '#/components/schemas/TimesheetLine'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
+    TimesheetLine:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        tenantId:
+          type: integer
+          format: int64
+        periodId:
+          type: integer
+          format: int64
+        revisionNumber:
+          type: integer
+          format: int32
+        userId:
+          type: integer
+          format: int64
+        departmentId:
+          type: integer
+          format: int64
+        standardHours:
+          type: number
+        actualHours:
+          type: number
+        lateMinutes:
+          type: integer
+          format: int32
+        earlyMinutes:
+          type: integer
+          format: int32
+        leaveDays:
+          type: number
+        otHours:
+          type: number
+        createdAt:
+          type: string
+          format: date-time
+      description: Dữ liệu trả về (payload)
+    ApiResponseListTimesheetDeptConfirmation:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          type: array
+          description: Dữ liệu trả về (payload)
+          items:
+            $ref: '#/components/schemas/TimesheetDeptConfirmation'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
+    ApiResponsePageTenantResponseDTO:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          $ref: '#/components/schemas/PageTenantResponseDTO'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
+    PageTenantResponseDTO:
+      type: object
+      properties:
+        totalPages:
+          type: integer
+          format: int32
+        totalElements:
+          type: integer
+          format: int64
+        size:
+          type: integer
+          format: int32
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/TenantResponseDTO'
+        number:
+          type: integer
+          format: int32
+        sort:
+          type: array
+          items:
+            $ref: '#/components/schemas/SortObject'
+        numberOfElements:
+          type: integer
+          format: int32
+        pageable:
+          $ref: '#/components/schemas/PageableObject'
+        first:
+          type: boolean
+        last:
+          type: boolean
+        empty:
+          type: boolean
+      description: Dữ liệu trả về (payload)
+    PageableObject:
+      type: object
+      properties:
+        offset:
+          type: integer
+          format: int64
+        sort:
+          type: array
+          items:
+            $ref: '#/components/schemas/SortObject'
+        paged:
+          type: boolean
+        unpaged:
+          type: boolean
+        pageSize:
+          type: integer
+          format: int32
+        pageNumber:
+          type: integer
+          format: int32
+    SortObject:
+      type: object
+      properties:
+        direction:
+          type: string
+        nullHandling:
+          type: string
+        ascending:
+          type: boolean
+        property:
+          type: string
+        ignoreCase:
+          type: boolean
+    ApiResponseSystemMetricsResponseDTO:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          $ref: '#/components/schemas/SystemMetricsResponseDTO'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
+    SystemMetricsResponseDTO:
+      type: object
+      properties:
+        totalRequestsToday:
+          type: integer
+          description: Tổng số yêu cầu nhận được trong ngày hôm nay
+          format: int64
+          example: 12450
+        successRatePercent:
+          type: number
+          description: Tỷ lệ xử lý thành công tính theo phần trăm (%)
+          format: double
+          example: 99.8
+        averageLatencyMs:
+          type: number
+          description: Thời gian xử lý trung bình của hệ thống (ms)
+          format: double
+          example: 35.2
+        cpuUsagePercent:
+          type: number
+          description: Mức độ sử dụng CPU hiện tại (%)
+          format: double
+          example: 12.5
+        memoryUsagePercent:
+          type: number
+          description: Mức độ sử dụng bộ nhớ JVM (%)
+          format: double
+          example: 45.0
+        totalTenants:
+          type: integer
+          description: Tổng số doanh nghiệp (tenants) trong hệ thống
+          format: int64
+          example: 15
+        totalActiveUsers:
+          type: integer
+          description: Tổng số người dùng đang hoạt động trong toàn hệ thống
+          format: int64
+          example: 350
+        totalCheckInsToday:
+          type: integer
+          description: Tổng số lượt điểm danh check-in thành công trong ngày hôm nay
+          format: int64
+          example: 280
+        hourlyAttendanceTraffic:
+          type: object
+          additionalProperties:
+            type: integer
+            description: Thống kê số lượt điểm danh check-in 24 giờ (từ 0h đến 23h)
+              trong ngày hôm nay
+            format: int64
+          description: Thống kê số lượt điểm danh check-in 24 giờ (từ 0h đến 23h)
+            trong ngày hôm nay
+        recentTrafficPerMinute:
+          type: array
+          description: Danh sách các điểm lưu lượng thời gian thực (rolling window
+            10-15 phút gần nhất)
+          items:
+            $ref: '#/components/schemas/TrafficPointDTO'
+      description: Chỉ số lưu lượng và hiệu năng hệ thống (System Metrics & Observability)
+    TrafficPointDTO:
+      type: object
+      properties:
+        minute:
+          type: string
+          description: Thời gian phút dạng HH:mm
+          example: 10:30
+        requestCount:
+          type: integer
+          description: Số lượng yêu cầu ghi nhận trong phút này
+          format: int64
+          example: 150
+      description: Điểm lưu lượng truy cập theo từng phút
+    ApiResponseSystemHealthResponseDTO:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          $ref: '#/components/schemas/SystemHealthResponseDTO'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
+    SystemHealthResponseDTO:
+      type: object
+      properties:
+        backendStatus:
+          type: string
+          description: "Trạng thái Backend core (UP, DEGRADED, DOWN)"
+          example: UP
+        backendUptimeSeconds:
+          type: integer
+          description: Thời gian hoạt động liên tục của backend tính bằng giây (Uptime)
+          format: int64
+          example: 86400
+        jvmHeapUsedBytes:
+          type: integer
+          description: Bộ nhớ JVM Heap đang sử dụng (Bytes)
+          format: int64
+          example: 104857600
+        jvmHeapMaxBytes:
+          type: integer
+          description: Bộ nhớ JVM Heap tối đa được cấp phát (Bytes)
+          format: int64
+          example: 536870912
+        activeThreads:
+          type: integer
+          description: Số luồng đang hoạt động (Active Threads)
+          format: int32
+          example: 42
+        javaVersion:
+          type: string
+          description: Phiên bản Java môi trường thực thi
+          example: 21.0.2
+        aiServiceStatus:
+          type: string
+          description: "Trạng thái AI Face Service (UP, DEGRADED, DOWN)"
+          example: UP
+        aiServiceResponseTimeMs:
+          type: integer
+          description: Thời gian phản hồi của AI Face Service (ms)
+          format: int64
+          example: 45
+        aiServiceUrl:
+          type: string
+          description: URL endpoint của AI Face Service
+          example: http://localhost:5000
+        databaseStatus:
+          type: string
+          description: "Trạng thái kết nối cơ sở dữ liệu Database (UP, DOWN)"
+          example: UP
+        databaseResponseTimeMs:
+          type: integer
+          description: Thời gian phản hồi truy vấn kiểm tra Database (ms)
+          format: int64
+          example: 5
+        databaseActiveConnections:
+          type: integer
+          description: Số kết nối database đang hoạt động (Active Connections)
+          format: int32
+          example: 3
+        storageStatus:
+          type: string
+          description: "Trạng thái ổ đĩa lưu trữ (UP, DEGRADED)"
+          example: UP
+        storageDiskFreeBytes:
+          type: integer
+          description: Dung lượng trống của ổ đĩa lưu trữ (Bytes)
+          format: int64
+          example: 50000000000
+        storageDiskTotalBytes:
+          type: integer
+          description: Tổng dung lượng của phân vùng ổ đĩa lưu trữ (Bytes)
+          format: int64
+          example: 100000000000
+      description: Thông tin tình trạng sức khỏe của toàn bộ hệ thống (System Health)
     ApiResponseListShift:
       type: object
       properties:
@@ -3329,6 +5407,36 @@ components:
           description: Dữ liệu trả về (payload)
           items:
             $ref: '#/components/schemas/ScheduleResponseDTO'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
+    ApiResponseListSalaryAdvanceResponseDTO:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          type: array
+          description: Dữ liệu trả về (payload)
+          items:
+            $ref: '#/components/schemas/SalaryAdvanceResponseDTO'
         errors:
           type: object
           description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
@@ -3448,6 +5556,97 @@ components:
         description:
           type: string
       description: Dữ liệu trả về (payload)
+    ApiResponseListPayrollRevision:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          type: array
+          description: Dữ liệu trả về (payload)
+          items:
+            $ref: '#/components/schemas/PayrollRevision'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
+    ApiResponseListPayrollLine:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          type: array
+          description: Dữ liệu trả về (payload)
+          items:
+            $ref: '#/components/schemas/PayrollLine'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
+    PayrollLine:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        tenantId:
+          type: integer
+          format: int64
+        payrollRevisionId:
+          type: integer
+          format: int64
+        userId:
+          type: integer
+          format: int64
+        baseSalary:
+          type: number
+        allowance:
+          type: number
+        otSalary:
+          type: number
+        deductions:
+          type: number
+        netSalary:
+          type: number
+        currency:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+      description: Dữ liệu trả về (payload)
     ApiResponseMapStringListResponse:
       type: object
       properties:
@@ -3511,6 +5710,66 @@ components:
           example: 2026-09-15T14:15:30.123Z
       description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
         thống
+    ApiResponseListDisbursementItem:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          type: array
+          description: Dữ liệu trả về (payload)
+          items:
+            $ref: '#/components/schemas/DisbursementItem'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
+    DisbursementItem:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        tenantId:
+          type: integer
+          format: int64
+        orderId:
+          type: integer
+          format: int64
+        obligationId:
+          type: integer
+          format: int64
+        amount:
+          type: number
+        currency:
+          type: string
+        status:
+          type: string
+          enum:
+          - RESERVED
+          - EXPORTED
+          - SUCCESS
+          - FAILED
+        createdAt:
+          type: string
+          format: date-time
+      description: Dữ liệu trả về (payload)
     ApiResponseListDepartmentResponseDTO:
       type: object
       properties:
@@ -3661,6 +5920,68 @@ components:
           example: 2026-09-15T14:15:30.123Z
       description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
         thống
+    ApiResponsePageUserResponseDTO:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          $ref: '#/components/schemas/PageUserResponseDTO'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
+    PageUserResponseDTO:
+      type: object
+      properties:
+        totalPages:
+          type: integer
+          format: int32
+        totalElements:
+          type: integer
+          format: int64
+        size:
+          type: integer
+          format: int32
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserResponseDTO'
+        number:
+          type: integer
+          format: int32
+        sort:
+          type: array
+          items:
+            $ref: '#/components/schemas/SortObject'
+        numberOfElements:
+          type: integer
+          format: int32
+        pageable:
+          $ref: '#/components/schemas/PageableObject'
+        first:
+          type: boolean
+        last:
+          type: boolean
+        empty:
+          type: boolean
+      description: Dữ liệu trả về (payload)
     ApiResponseListAuditLog:
       type: object
       properties:
