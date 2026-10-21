@@ -74,7 +74,6 @@ public class LeaveAndCorrectionApprovalTest {
     void setUp() {
         managerUser = User.builder()
                 .id(100L)
-                .tenantId(1L)
                 .fullName("Manager Nguyen")
                 .email("manager@example.com")
                 .role(UserRole.MANAGER.value())
@@ -82,7 +81,6 @@ public class LeaveAndCorrectionApprovalTest {
 
         employeeUser = User.builder()
                 .id(200L)
-                .tenantId(1L)
                 .fullName("Employee Tran")
                 .email("employee@example.com")
                 .role(UserRole.EMPLOYEE.value())
@@ -99,7 +97,6 @@ public class LeaveAndCorrectionApprovalTest {
     void testSelfApproval_LeaveRequest_Forbidden() throws Exception {
         LeaveRequest ownLeave = LeaveRequest.builder()
                 .id(1L)
-                .tenantId(1L)
                 .user(managerUser) // Người nộp là chính managerUser
                 .type(LeaveRequestType.NGHI_PHEP.value())
                 .startDate(Date.valueOf(LocalDate.now().plusDays(1)))
@@ -124,7 +121,6 @@ public class LeaveAndCorrectionApprovalTest {
     void testApprove_LeaveRequest_Success_RecordsDecision() throws Exception {
         LeaveRequest empLeave = LeaveRequest.builder()
                 .id(2L)
-                .tenantId(1L)
                 .user(employeeUser)
                 .type(LeaveRequestType.OT.value())
                 .startDate(Date.valueOf(LocalDate.now().plusDays(1)))
@@ -178,7 +174,6 @@ public class LeaveAndCorrectionApprovalTest {
 
         ShiftChangeRequest ownRequest = ShiftChangeRequest.builder()
                 .id(5L)
-                .tenantId(1L)
                 .user(managerUser) // Chính manager nộp
                 .currentShift(currentShift)
                 .requestedShift(reqShift)
@@ -187,7 +182,7 @@ public class LeaveAndCorrectionApprovalTest {
                 .peerAccepted(true)
                 .build();
 
-        when(shiftChangeRequestRepository.findByTenantIdAndId(1L, 5L)).thenReturn(Optional.of(ownRequest));
+        when(shiftChangeRequestRepository.findById(5L)).thenReturn(Optional.of(ownRequest));
 
         mockMvc.perform(post("/api/v1/shift-requests/5/approve"))
                 .andExpect(status().isForbidden())
@@ -203,7 +198,6 @@ public class LeaveAndCorrectionApprovalTest {
 
         ShiftChangeRequest swapRequest = ShiftChangeRequest.builder()
                 .id(6L)
-                .tenantId(1L)
                 .user(employeeUser)
                 .targetUser(User.builder().id(300L).fullName("Peer B").build())
                 .currentShift(currentShift)
@@ -213,7 +207,7 @@ public class LeaveAndCorrectionApprovalTest {
                 .peerAccepted(false) // Chưa chấp thuận
                 .build();
 
-        when(shiftChangeRequestRepository.findByTenantIdAndId(1L, 6L)).thenReturn(Optional.of(swapRequest));
+        when(shiftChangeRequestRepository.findById(6L)).thenReturn(Optional.of(swapRequest));
 
         mockMvc.perform(post("/api/v1/shift-requests/6/approve"))
                 .andExpect(status().isBadRequest())

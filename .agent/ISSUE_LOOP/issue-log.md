@@ -1,5 +1,198 @@
 # Issue Log
 
+## IL-036 — Gỡ multi tenant còn lệch test, seed, OpenAPI và migration
+
+- Status: Resolved (source; database cutover pending)
+- Severity: High
+- Module: core-backend / database / scripts / API contract
+- Tags: `single-organization`, `tenant-removal`, `flyway`, `openapi`, `test`, `seed`
+- First seen: 2026-10-21
+- Last seen: 2026-10-21
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom
+
+- Model đã bỏ `tenantId` nhưng 73 lời gọi builder `.tenantId(...)` còn trong test; ví dụ `AdminControllerCreateUserTest.java:56` và `TimesheetServiceTest.java:67`.
+- Script `seed_rich_enterprise_data.py` và `seed_roles_demo.py` còn ghi/truy vấn `tenant_id` mà V31 xóa.
+- OpenAPI vẫn khai báo `tenantId` trong 19 schema, ví dụ `User` và `Branch`.
+- V31 thêm FK `departments.branch_id` với `ON DELETE RESTRICT` dù V2 đã có FK cùng cột với `ON DELETE SET NULL`.
+
+### Root cause
+
+- Verified root cause: Việc dọn schema và model chưa được đồng bộ với test, script, API generated và FK lịch sử.
+
+### Resolution / workaround
+
+- Đã bỏ các builder `tenantId` trong test, sửa script seed và smoke, sinh lại OpenAPI từ backend, gỡ FK trùng khỏi V31.
+- Database vận hành chưa áp V31; cần backup mới và cutover có kiểm soát.
+
+### Prevention
+
+- Trước khi kết luận hoàn tất migration xóa cột: kiểm tra test compile, toàn bộ script ghi/truy vấn DB, OpenAPI generated và inventory FK/index trên schema đã áp; lưu bằng chứng rehearsal và backup.
+
+### Verification
+
+- `scripts/generate-openapi.ps1` thành công: biên dịch 14 nguồn test, chạy `OpenApiGeneratorTest` 1/1 pass; cả hai bản OpenAPI không còn `tenantId`.
+- Rehearsal MySQL 8.0.46 trên bản sao lưu trước V28: chạy V28, V29, V30 và V31 thành công; kiểm tra `information_schema` cho 0 cột `tenant_id`, 0 bảng tenant cũ, FK `fk_dept_branch` giữ `ON DELETE SET NULL`, còn 1.227 user.
+- `python -m py_compile` cho ba script pass; rà số placeholder SQL `%s` so với tuple đối số không phát hiện lệch.
+- Chưa áp V31 lên database vận hành; đây là giới hạn triển khai, không phải bằng chứng migration đã chạy ở môi trường đó.
+
+### History
+
+- 2026-10-21: ghi nhận sau rà soát working tree.
+- 2026-10-21: sửa bốn điểm trong source, sinh lại OpenAPI và rehearsal V31 trên bản sao; chờ cutover database vận hành.
+
+## IL-035 — Grant Admin lệch ma trận, mở dashboard điều hành
+
+- Status: Open
+- Severity: High
+- Module: core-backend / frontend
+- Tags: `rbac`, `permission-grant`, `ROLE_ADMIN`, `report:executive`, `sod`
+- First seen: 2026-10-20
+- Last seen: 2026-10-20
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom
+
+- Admin có grant `report:executive` nên menu và route `/admin/dashboard` cho truy cập, trái ranh giới SoD trong ma trận quyền phiên bản 11.1.
+
+### Root cause
+
+- Verified root cause: V19 thêm `report:executive` cho `ROLE_ADMIN`; V20 đổi ma trận bằng `INSERT IGNORE` nhưng không xóa mapping cũ. `role_permissions` và `permission_grants` của tài khoản Admin vẫn chứa quyền này; frontend hiển thị Dashboard theo đúng grant đang nhận.
+
+### Resolution / workaround
+
+- Chưa thu hồi grant trong đợt rà soát giao diện; cần migration có phạm vi rõ và kiểm tra các grant được cấp từ nguồn khác trước khi thu hồi.
+
+### Prevention
+
+- Đối chiếu `role_permissions` và grant active với ma trận SoD sau mỗi migration RBAC; kiểm tra âm rằng Admin không nhận `report:executive` và không vào được dashboard điều hành.
+
+### Verification
+
+- Truy vấn DB ngày 2026-10-20 xác nhận `ROLE_ADMIN` có mapping `report:executive` và tài khoản Admin có một grant active cho quyền này.
+- `AdminLayout.jsx` và `App.jsx` dùng `report:executive` để hiển thị/bảo vệ dashboard; ma trận tại `docs/presentation/rbac-presentation-matrix.md` cấm Admin truy cập dashboard điều hành.
+
+### History
+
+- 2026-10-20: phát hiện trong lần rà soát giao diện theo permission thực tế.
+
+## IL-034 — Menu bảng chấm công dẫn tới route chưa tồn tại
+
+- Status: Open
+- Severity: Medium
+- Module: frontend
+- Tags: `rbac`, `navigation`, `attendance`, `route`
+- First seen: 2026-10-20
+- Last seen: 2026-10-20
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom
+
+- Người có `attendance:read`, `attendance:read_all` hoặc `attendance:read_dept` thấy mục “Bảng chấm công”, nhưng mở `/admin/attendance` bị route `*` chuyển hướng.
+
+### Root cause
+
+- Verified root cause: `AdminLayout.jsx` thêm link `/admin/attendance`; `App.jsx` không khai báo route này và `pages/admin/` không có trang tương ứng.
+
+### Resolution / workaround
+
+- Chưa triển khai màn hình bảng chấm công; dữ liệu tổng quan và bản ghi ngày hiện có tại Dashboard cho người có `report:executive` hoặc `report:department`.
+
+### Prevention
+
+- Khi thêm menu, đối chiếu `to` với route trong `App.jsx` và kiểm tra điều hướng bằng tài khoản có đúng permission; chỉ hiển thị mục khi có trang thực sự.
+
+### Verification
+
+- Đối chiếu tĩnh `AdminLayout.jsx:198-199`, danh sách route `App.jsx` và danh sách file `frontend/src/pages/admin` ngày 2026-10-20.
+- DB hiện có Admin, Executive, Payroll Officer và hai Line Manager có grant đọc chấm công liên quan, nên lỗi có thể xuất hiện trong các giao diện này.
+
+### History
+
+- 2026-10-20: phát hiện khi rà soát giao diện theo quyền thực tế của 1.228 tài khoản.
+
+## IL-033 — Tạo user chưa cấp grant theo role
+
+- Status: Resolved
+- Severity: High
+- Module: core-backend
+- Tags: `user-create`, `rbac`, `permission-grant`, `role-assignment`
+- First seen: 2026-10-20
+- Last seen: 2026-10-20
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom
+
+- API tạo user trả thành công và ghi `users.role`, nhưng không có bản ghi `user_roles`/`permission_grants`; tài khoản mới không có quyền ESS khi đăng nhập.
+
+### Root cause
+
+- Verified root cause: `AdminController.createUser` chỉ lưu `User`; sau V28, `users.role` và `job_titles.default_role` không còn là nguồn quyền runtime.
+
+### Resolution / workaround
+
+- Đã gán `ROLE_EMPLOYEE` cho tài khoản vừa tạo qua API phân quyền, xác nhận có 20 grant active.
+- Sửa nguồn tạo user để luôn khởi đầu với `ROLE_EMPLOYEE` và gọi luồng gán role sau khi lưu user; role đặc quyền phải được gán riêng. Bọc thao tác database trong transaction.
+
+### Prevention
+
+- Test tạo user với role yêu cầu và chức danh mặc định là Admin phải xác nhận user vẫn là Nhân viên và `assignRolesToUser` được gọi cho role Nhân viên.
+- Mỗi lần tạo user thực tế phải kiểm cả `user_roles` và grant hiệu lực, không chỉ trường `users.role`.
+
+### Verification
+
+- Tài khoản mới tạo qua API đã được gán `ROLE_EMPLOYEE` và có 20 grant active; vector khuôn mặt lưu trong DB hợp lệ 128 chiều.
+- `mvn -q -Dtest=AdminControllerCreateUserTest test` pass; backend Docker build và khởi động thành công với nguồn sửa lỗi.
+- Đăng nhập tài khoản mới trên backend sau triển khai trả `ROLE_EMPLOYEE`, 20 permission và `mustChangePassword=true`.
+
+### History
+
+- 2026-10-20: phát hiện khi tạo tài khoản kèm ảnh nhận diện; sửa nguồn và backfill quyền cho tài khoản vừa tạo.
+
+## IL-032 — Admin không có quyền tạo tài khoản khi thiếu HR Officer
+
+- Status: Resolved
+- Severity: Medium
+- Module: core-backend / frontend
+- Tags: `rbac`, `user:create`, `ROLE_ADMIN`, `permission-grant`
+- First seen: 2026-10-20
+- Last seen: 2026-10-20
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom
+
+- Database có một Admin đang hoạt động nhưng không có tài khoản HR Officer; không tài khoản nào có grant `user:create` để thêm user.
+
+### Root cause
+
+- Verified root cause: V19 đã gỡ `user:create` khỏi bundle `ROLE_ADMIN`; V28 chỉ materialize các quyền còn trong bundle, nên Admin hiện tại không có grant hiệu lực.
+
+### Resolution / workaround
+
+- Theo yêu cầu mới của user, cấp `user:create` cho `ROLE_ADMIN` với `SCOPE_TENANT` trong V29 và backfill grant cho các Admin đã được gán role.
+- Áp cùng SQL vào database Docker đang chạy để Admin hiện tại dùng được ngay. Màn hình preview được đồng bộ theo quyền mới.
+
+### Prevention
+
+- Khi đổi quyền của role sau V28, phải cập nhật đồng thời `role_permissions`, `role_permission_scope_types` và `permission_grants` cho người đã được gán role; kiểm tra grant thực tế trong database.
+- Frontend phải kiểm `user:create` từ token, không dùng tên role để cho phép tạo user. Sau khi cấp quyền, đăng nhập lại để token nhận permission mới.
+
+### Verification
+
+- SQL V29 chạy thành công trên database Docker; `admin@congty.com` có `user:create`, `SCOPE_TENANT`, grant và authority source đều `ACTIVE`.
+- Flyway history ghi V29 success; đăng nhập Admin sau triển khai có permission `user:create`.
+- `git diff --check` sạch; `npm.cmd run build` pass.
+
+### History
+
+- 2026-10-20: phát hiện và xử lý theo yêu cầu cấp quyền tạo user cho Admin.
+
 ## IL-030 — Thiết kế đa tenant vượt nhu cầu một doanh nghiệp
 
 - Status: Resolved
@@ -7,8 +200,8 @@
 - Module: docs / core-backend / database
 - Tags: `architecture`, `single-organization`, `tenant`, `data-scope`, `flyway`
 - First seen: 2026-10-12
-- Last seen: 2026-10-12
-- Recurrence: 0
+- Last seen: 2026-10-20
+- Recurrence: 1 (task gỡ Super Admin ngày 2026-10-20: UI/API tenant và tài khoản nền tảng vẫn còn sau V27)
 
 ### Root cause
 
@@ -19,15 +212,18 @@
 - ADR-005 và memory hiện hành khóa định nghĩa: một doanh nghiệp vận hành, phạm vi dữ liệu theo đơn vị.
 - V27 dùng generated key duy nhất để DB từ chối doanh nghiệp thứ hai; `tenant_id` chỉ còn là khóa tương thích.
 - Không xóa V26 hay dữ liệu đã áp trong cùng thay đổi. Mọi purge/cắt schema phải có inventory dependency, backup và rehearsal riêng.
+- Gỡ route/menu/trang Super Admin và API tạo/quản lý tenant; chuyển giám sát hệ thống sang quyền `system:config` của Admin; V30 vô hiệu hóa tài khoản nền tảng và gỡ bundle role. Kiểm tra tĩnh sau mỗi lần đơn giản hóa kiến trúc: không còn route tạo tenant và không còn vai trò nền tảng có thể đăng nhập.
 
 ### Verification
 
 - Đã đối chiếu code: JWT/repository hiện vẫn phụ thuộc `tenant_id`, còn DataScopeService đã có cơ chế scope đơn vị.
 - Rehearsal V27 trên schema sao chép: tạo cột generated và unique index thành công; thử tạo doanh nghiệp thứ hai bị chặn bởi `uq_tenants_single_organization`.
 - Database Docker: Flyway V27 success, `tenants` có đúng một bản ghi và backend khởi động thành công.
+- 2026-10-20: frontend build, test giám sát/backend và test sinh OpenAPI pass; Flyway V30 success trên database Docker, tài khoản nền tảng `INACTIVE`, role và assignment nền tảng đều còn 0.
 
 ### History
 
+- 2026-10-20: recurrence do phần Super Admin của thiết kế cũ chưa được loại khỏi sản phẩm; bổ sung quy tắc kiểm tra route, role và tài khoản nền tảng sau cutover.
 - 2026-10-12: thay thế hướng cutover đa tenant trước khi chuyển writer runtime sang membership.
 - 2026-10-12: rehearsal và áp Flyway V27 thành công sau khi Docker sẵn sàng.
 

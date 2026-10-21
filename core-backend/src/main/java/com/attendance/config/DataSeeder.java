@@ -17,7 +17,6 @@ public class DataSeeder implements CommandLineRunner {
     private final UserRepository userRepository;
     private final com.attendance.repository.BranchRepository branchRepository;
     private final PasswordEncoder passwordEncoder;
-    private final com.attendance.repository.TenantRepository tenantRepository;
     private final boolean seedAdminEnabled;
     private final String seedAdminEmail;
     private final String seedAdminPassword;
@@ -26,27 +25,15 @@ public class DataSeeder implements CommandLineRunner {
             UserRepository userRepository,
             com.attendance.repository.BranchRepository branchRepository,
             PasswordEncoder passwordEncoder,
-            com.attendance.repository.TenantRepository tenantRepository,
             @Value("${attendance.seed-admin.enabled:true}") boolean seedAdminEnabled,
             @Value("${attendance.seed-admin.email:admin@congty.com}") String seedAdminEmail,
             @Value("${attendance.seed-admin.password:}") String seedAdminPassword) {
         this.userRepository = userRepository;
         this.branchRepository = branchRepository;
         this.passwordEncoder = passwordEncoder;
-        this.tenantRepository = tenantRepository;
         this.seedAdminEnabled = seedAdminEnabled;
         this.seedAdminEmail = seedAdminEmail;
         this.seedAdminPassword = seedAdminPassword;
-    }
-
-    private com.attendance.model.Tenant getOrCreateDefaultTenant() {
-        return tenantRepository.findById(1L).orElseGet(() -> {
-            com.attendance.model.Tenant t = new com.attendance.model.Tenant();
-            t.setTenantCode("DEMO_CORP");
-            t.setTenantName("Tập đoàn Demo");
-            t.setStatus(com.attendance.enums.TenantStatus.ACTIVE);
-            return tenantRepository.save(t);
-        });
     }
 
     @Override
@@ -54,9 +41,7 @@ public class DataSeeder implements CommandLineRunner {
         // Seed Trụ sở chính mặc định nếu chưa có
         com.attendance.model.Branch hq = null;
         if (branchRepository.count() == 0) {
-            com.attendance.model.Tenant defaultTenant = getOrCreateDefaultTenant();
             hq = branchRepository.save(com.attendance.model.Branch.builder()
-                    .tenantId(defaultTenant.getId())
                     .branchCode("HN-HQ")
                     .branchName("Trụ sở Chính - Hà Nội")
                     .address("Tòa nhà Công nghệ, Cầu Giấy, Hà Nội")
@@ -84,9 +69,7 @@ public class DataSeeder implements CommandLineRunner {
             return;
         }
 
-        com.attendance.model.Tenant defaultTenant = getOrCreateDefaultTenant();
         User admin = User.builder()
-                .tenantId(defaultTenant.getId())
                 .fullName("Quan Tri Vien (He Thong)")
                 .email(seedAdminEmail)
                 .password(passwordEncoder.encode(seedAdminPassword))

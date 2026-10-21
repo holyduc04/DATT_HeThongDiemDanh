@@ -9,7 +9,7 @@ import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "permission_approval_requests", indexes = {
-        @Index(name = "idx_perm_req_tenant_status", columnList = "tenant_id, status")
+        @Index(name = "idx_perm_req_tenant_status", columnList = "status")
 })
 @Getter
 @Setter
@@ -22,8 +22,6 @@ public class PermissionApprovalRequest {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "tenant_id", nullable = false)
-    private Long tenantId;
 
     @Column(name = "requester_id", nullable = false)
     private Long requesterId;

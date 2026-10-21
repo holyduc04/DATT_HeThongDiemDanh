@@ -60,12 +60,7 @@ public class DataScopeService {
     @Transactional(readOnly = true)
     public Set<Long> visibleUserIds(String permissionCode) {
         User current = authenticatedUserService.getCurrentUser();
-        Long tenantId = current.getTenantId();
-        if (tenantId == null) {
-            throw new AccessDeniedException("Tài khoản chưa thuộc doanh nghiệp vận hành");
-        }
-
-        return userRepository.findByTenantId(tenantId).stream()
+        return userRepository.findAll().stream()
                 .filter(target -> rbacService != null && rbacService.hasPermissionWithScope(
                         current.getId(), permissionCode, createResourceContext(target)))
                 .map(User::getId)
@@ -79,28 +74,22 @@ public class DataScopeService {
     public boolean canAccessUser(Long targetUserId, String permissionCode) {
         if (targetUserId == null) return false;
         User current = authenticatedUserService.getCurrentUser();
-        if (current.getTenantId() == null || rbacService == null) return false;
+        if (rbacService == null) return false;
         return userRepository.findById(targetUserId)
-                .filter(target -> current.getTenantId().equals(target.getTenantId()))
                 .map(target -> rbacService.hasPermissionWithScope(
                         current.getId(), permissionCode, createResourceContext(target)))
                 .orElse(false);
     }
 
     public Long currentTenantId() {
-        User current = authenticatedUserService.getCurrentUser();
-        Long tenantId = current.getTenantId();
-        if (tenantId == null) {
-            throw new IllegalStateException("Tài khoản chưa được gắn tenant");
-        }
-        return tenantId;
+        authenticatedUserService.getCurrentUser();
+        return 1L;
     }
 
     public ActorContext getActorContext() {
         User current = authenticatedUserService.getCurrentUser();
         return ActorContext.builder()
                 .accountId(current.getId())
-                .tenantId(current.getTenantId())
                 .roleCode(current.getRole())
                 .departmentId(current.getDepartmentEntity() != null ? current.getDepartmentEntity().getId() : null)
                 .branchId(current.getBranch() != null ? current.getBranch().getId() : null)
@@ -118,7 +107,6 @@ public class DataScopeService {
     public ResourceContext createResourceContext(User targetUser) {
         if (targetUser == null) return null;
         return ResourceContext.builder()
-                .tenantId(targetUser.getTenantId())
                 .resourceKind("USER")
                 .resourceId(targetUser.getId())
                 .ownerUserId(targetUser.getId())

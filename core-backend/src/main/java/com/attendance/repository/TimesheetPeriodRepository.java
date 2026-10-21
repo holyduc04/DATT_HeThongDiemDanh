@@ -10,9 +10,8 @@ import java.util.Optional;
 @Repository
 public interface TimesheetPeriodRepository extends JpaRepository<TimesheetPeriod, Long> {
 
-    Optional<TimesheetPeriod> findByTenantIdAndMonthAndYear(Long tenantId, Integer month, Integer year);
+    Optional<TimesheetPeriod> findByMonthAndYear(Integer month, Integer year);
 
-    Optional<TimesheetPeriod> findByTenantIdAndId(Long tenantId, Long id);
 
-    List<TimesheetPeriod> findByTenantIdOrderByYearDescMonthDesc(Long tenantId);
+    List<TimesheetPeriod> findAllByOrderByYearDescMonthDesc();
 }

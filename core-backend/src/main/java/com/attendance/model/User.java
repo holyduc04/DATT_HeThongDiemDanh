@@ -24,8 +24,6 @@ public class User {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "tenant_id")
-    private Long tenantId;
     private String fullName;
     private String email;
     @com.fasterxml.jackson.annotation.JsonIgnore

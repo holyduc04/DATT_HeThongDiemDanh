@@ -89,8 +89,7 @@ public class ReportController {
         }
         List<Attendance> records = visibleUserIds.isEmpty()
                 ? java.util.List.of()
-                : attendanceRepository.findByTenantIdAndDateAndUserIdIn(
-                        dataScopeService.currentTenantId(), sqlDate, visibleUserIds);
+                : attendanceRepository.findByDateAndUserIdIn(sqlDate, visibleUserIds);
 
         if (shiftIdParam != null && !shiftIdParam.trim().isEmpty() && !"undefined".equals(shiftIdParam)) {
             Long shiftId = Long.parseLong(shiftIdParam);
@@ -134,8 +133,7 @@ public class ReportController {
     @GetMapping("/monthly-stats")
     public ApiResponse<Map<String, Object>> getMonthlyStats() {
         User user = authenticatedUserService.getCurrentUser();
-        List<Attendance> records = attendanceRepository.findByTenantIdAndUserIdIn(
-                dataScopeService.currentTenantId(), java.util.Set.of(user.getId()));
+        List<Attendance> records = attendanceRepository.findByUserIdIn(java.util.Set.of(user.getId()));
 
         int present = 0;
         int leave = 0;

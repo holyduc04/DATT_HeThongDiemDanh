@@ -11,5 +11,4 @@ import java.util.List;
 public interface PayrollSnapshotRepository extends JpaRepository<PayrollSnapshot, Long> {
     List<PayrollSnapshot> findByPeriodId(Long periodId);
     List<PayrollSnapshot> findByPeriodIdAndUserIdIn(Long periodId, Collection<Long> userIds);
-    List<PayrollSnapshot> findByTenantIdAndPeriodId(Long tenantId, Long periodId);
 }

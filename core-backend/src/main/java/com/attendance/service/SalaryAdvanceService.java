@@ -37,7 +37,6 @@ public class SalaryAdvanceService {
         }
 
         SalaryAdvance advance = SalaryAdvance.builder()
-                .tenantId(targetUser.getTenantId() != null ? targetUser.getTenantId() : 1L)
                 .user(targetUser)
                 .month(request.getMonth())
                 .year(request.getYear())
@@ -82,13 +81,13 @@ public class SalaryAdvanceService {
 
     @Transactional(readOnly = true)
     public List<SalaryAdvanceResponseDTO> getAdvancesByMonthAndYear(Long tenantId, Integer month, Integer year) {
-        List<SalaryAdvance> list = salaryAdvanceRepository.findByTenantIdAndMonthAndYear(tenantId, month, year);
+        List<SalaryAdvance> list = salaryAdvanceRepository.findByMonthAndYear(month, year);
         return mapToDTOList(list);
     }
 
     @Transactional(readOnly = true)
     public List<SalaryAdvanceResponseDTO> getMyAdvances(Long tenantId, Long userId) {
-        List<SalaryAdvance> list = salaryAdvanceRepository.findByTenantIdAndUserIdOrderByCreatedAtDesc(tenantId, userId);
+        List<SalaryAdvance> list = salaryAdvanceRepository.findByUserIdOrderByCreatedAtDesc(userId);
         return mapToDTOList(list);
     }
 

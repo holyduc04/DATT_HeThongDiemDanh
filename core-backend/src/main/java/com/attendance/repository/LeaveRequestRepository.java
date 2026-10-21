@@ -16,7 +16,7 @@ public interface LeaveRequestRepository extends JpaRepository<LeaveRequest, Long
     // Tìm toàn bộ đơn của 1 nhân viên cụ thể (Sắp xếp mới nhất lên đầu)
     List<LeaveRequest> findByUserIdOrderByCreatedAtDesc(Long userId);
 
-    List<LeaveRequest> findByTenantIdAndUserIdInOrderByCreatedAtDesc(Long tenantId, java.util.Collection<Long> userIds);
+    List<LeaveRequest> findByUserIdInOrderByCreatedAtDesc(java.util.Collection<Long> userIds);
 
     // Tìm toàn bộ đơn của cả công ty cho Admin xem (Sắp xếp mới nhất lên đầu)
     List<LeaveRequest> findAllByOrderByCreatedAtDesc();

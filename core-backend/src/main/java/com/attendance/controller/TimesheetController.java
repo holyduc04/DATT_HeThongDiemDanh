@@ -49,11 +49,11 @@ public class TimesheetController {
     @GetMapping("/periods/{periodId}/confirmations")
     public ResponseEntity<ApiResponse<List<TimesheetDeptConfirmation>>> getConfirmations(@PathVariable Long periodId) {
         Long tenantId = dataScopeService.currentTenantId();
-        TimesheetPeriod period = periodRepository.findByTenantIdAndId(tenantId, periodId).orElse(null);
+        TimesheetPeriod period = periodRepository.findById(periodId).orElse(null);
         int rev = period != null ? period.getCurrentRevision() : 1;
 
         List<TimesheetDeptConfirmation> list = confirmationRepository
-                .findByTenantIdAndPeriodIdAndRevisionNumber(tenantId, periodId, rev);
+                .findByPeriodIdAndRevisionNumber(periodId, rev);
         return ResponseEntity.ok(ApiResponse.success(list));
     }
 
@@ -110,11 +110,11 @@ public class TimesheetController {
     @GetMapping("/periods/{periodId}/lines")
     public ResponseEntity<ApiResponse<List<TimesheetLine>>> getLines(@PathVariable Long periodId) {
         Long tenantId = dataScopeService.currentTenantId();
-        TimesheetPeriod period = periodRepository.findByTenantIdAndId(tenantId, periodId).orElse(null);
+        TimesheetPeriod period = periodRepository.findById(periodId).orElse(null);
         int rev = period != null ? period.getCurrentRevision() : 1;
 
         List<TimesheetLine> lines = lineRepository
-                .findByTenantIdAndPeriodIdAndRevisionNumber(tenantId, periodId, rev);
+                .findByPeriodIdAndRevisionNumber(periodId, rev);
         return ResponseEntity.ok(ApiResponse.success(lines));
     }
 }

@@ -25,9 +25,7 @@ export const Login = () => {
         navigate('/change-password');
       } else {
         const perms = result.permissions || [];
-        if (perms.includes('platform:tenant_manage') || perms.includes('platform:monitoring')) {
-          navigate('/admin/tenants');
-        } else if (
+        if (
           (perms.includes('payroll:calculate') || perms.includes('payroll:read_all') || perms.includes('payroll:sign_lock')) &&
           !perms.includes('report:executive') &&
           !perms.includes('report:department')

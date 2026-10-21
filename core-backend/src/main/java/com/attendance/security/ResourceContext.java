@@ -10,7 +10,6 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class ResourceContext {
-    private Long tenantId;
     private String resourceKind;
     private Long resourceId;
     private Long ownerUserId;

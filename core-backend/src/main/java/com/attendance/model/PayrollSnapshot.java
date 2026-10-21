@@ -25,8 +25,6 @@ public class PayrollSnapshot {
     @JoinColumn(name = "period_id", nullable = false)
     private PayrollPeriod period;
 
-    @Column(name = "tenant_id", nullable = false)
-    private Long tenantId;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id", nullable = false)

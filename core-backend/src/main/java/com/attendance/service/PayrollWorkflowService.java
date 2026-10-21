@@ -29,7 +29,7 @@ public class PayrollWorkflowService {
 
     @Transactional
     public PayrollRevision calculatePayroll(Long tenantId, Long timesheetPeriodId, String runType, User maker) {
-        TimesheetPeriod tsPeriod = timesheetPeriodRepository.findByTenantIdAndId(tenantId, timesheetPeriodId)
+        TimesheetPeriod tsPeriod = timesheetPeriodRepository.findById(timesheetPeriodId)
                 .orElseThrow(() -> new AppException(ErrorCode.REQ_NOT_FOUND, "Không tìm thấy kỳ bảng công"));
 
         if (!com.attendance.enums.TimesheetPeriodStatus.LOCKED.matches(tsPeriod.getStatus())) {
@@ -40,10 +40,9 @@ public class PayrollWorkflowService {
         String effectiveRunType = (runType != null && !runType.isBlank()) ? runType : "REGULAR";
 
         PayrollRun run = payrollRunRepository
-                .findByTenantIdAndTimesheetPeriodIdAndRunTypeAndRunNo(tenantId, timesheetPeriodId, effectiveRunType, 1)
+                .findByTimesheetPeriodIdAndRunTypeAndRunNo(timesheetPeriodId, effectiveRunType, 1)
                 .orElseGet(() -> {
                     PayrollRun newRun = PayrollRun.builder()
-                            .tenantId(tenantId)
                             .timesheetPeriodId(timesheetPeriodId)
                             .runType(effectiveRunType)
                             .runNo(1)
@@ -53,11 +52,10 @@ public class PayrollWorkflowService {
                 });
 
         List<PayrollRevision> existingRevs = payrollRevisionRepository
-                .findByTenantIdAndRunIdOrderByRevisionNumberDesc(tenantId, run.getId());
+                .findByRunIdOrderByRevisionNumberDesc(run.getId());
         int nextRevNo = existingRevs.isEmpty() ? 1 : existingRevs.get(0).getRevisionNumber() + 1;
 
         PayrollRevision revision = PayrollRevision.builder()
-                .tenantId(tenantId)
                 .runId(run.getId())
                 .revisionNumber(nextRevNo)
                 .state(com.attendance.enums.PayrollRevisionState.CALCULATED)
@@ -67,7 +65,7 @@ public class PayrollWorkflowService {
 
         // Đọc dữ liệu từ TimesheetLines của kỳ công đã khóa
         List<TimesheetLine> tsLines = timesheetLineRepository
-                .findByTenantIdAndPeriodIdAndRevisionNumber(tenantId, timesheetPeriodId, tsPeriod.getCurrentRevision());
+                .findByPeriodIdAndRevisionNumber(timesheetPeriodId, tsPeriod.getCurrentRevision());
 
         BigDecimal totalNet = BigDecimal.ZERO;
 
@@ -76,7 +74,7 @@ public class PayrollWorkflowService {
             BigDecimal allowance = BigDecimal.ZERO;
 
             Optional<ContractSalaryVersion> contractOpt = contractSalaryVersionRepository
-                    .findByTenantIdAndUserIdAndStatus(tenantId, line.getUserId(), com.attendance.enums.ContractSalaryVersionStatus.ACTIVE.value());
+                    .findByUserIdAndStatus(line.getUserId(), com.attendance.enums.ContractSalaryVersionStatus.ACTIVE.value());
 
             if (contractOpt.isPresent()) {
                 baseSalary = contractOpt.get().getBaseSalary() != null ? contractOpt.get().getBaseSalary() : BigDecimal.ZERO;
@@ -102,7 +100,6 @@ public class PayrollWorkflowService {
             totalNet = totalNet.add(netSalary);
 
             PayrollLine pLine = PayrollLine.builder()
-                    .tenantId(tenantId)
                     .payrollRevisionId(revision.getId())
                     .userId(line.getUserId())
                     .baseSalary(baseSalary)
@@ -126,7 +123,7 @@ public class PayrollWorkflowService {
 
     @Transactional
     public PayrollRevision verifyPayroll(Long tenantId, Long revisionId, User checker) {
-        PayrollRevision revision = payrollRevisionRepository.findByTenantIdAndId(tenantId, revisionId)
+        PayrollRevision revision = payrollRevisionRepository.findById(revisionId)
                 .orElseThrow(() -> new AppException(ErrorCode.REQ_NOT_FOUND, "Không tìm thấy bản sửa đổi bảng lương"));
 
         if (!com.attendance.enums.PayrollRevisionState.CALCULATED.matches(revision.getState())) {
@@ -153,7 +150,7 @@ public class PayrollWorkflowService {
 
     @Transactional
     public PayrollRevision rejectByChecker(Long tenantId, Long revisionId, User checker, String reason) {
-        PayrollRevision revision = payrollRevisionRepository.findByTenantIdAndId(tenantId, revisionId)
+        PayrollRevision revision = payrollRevisionRepository.findById(revisionId)
                 .orElseThrow(() -> new AppException(ErrorCode.REQ_NOT_FOUND, "Không tìm thấy bản sửa đổi bảng lương"));
 
         if (!com.attendance.enums.PayrollRevisionState.CALCULATED.matches(revision.getState())) {
@@ -177,7 +174,7 @@ public class PayrollWorkflowService {
 
     @Transactional
     public PayrollRevision approvePayroll(Long tenantId, Long revisionId, User approver) {
-        PayrollRevision revision = payrollRevisionRepository.findByTenantIdAndId(tenantId, revisionId)
+        PayrollRevision revision = payrollRevisionRepository.findById(revisionId)
                 .orElseThrow(() -> new AppException(ErrorCode.REQ_NOT_FOUND, "Không tìm thấy bản sửa đổi bảng lương"));
 
         // Ràng buộc nghiêm ngặt: Bắt buộc đã qua Checker (VERIFIED), cấm nhảy cóc từ CALCULATED -> APPROVED!
@@ -204,7 +201,7 @@ public class PayrollWorkflowService {
 
     @Transactional
     public PayrollRevision rejectByApprover(Long tenantId, Long revisionId, User approver, String reason) {
-        PayrollRevision revision = payrollRevisionRepository.findByTenantIdAndId(tenantId, revisionId)
+        PayrollRevision revision = payrollRevisionRepository.findById(revisionId)
                 .orElseThrow(() -> new AppException(ErrorCode.REQ_NOT_FOUND, "Không tìm thấy bản sửa đổi bảng lương"));
 
         if (!com.attendance.enums.PayrollRevisionState.VERIFIED.matches(revision.getState())) {

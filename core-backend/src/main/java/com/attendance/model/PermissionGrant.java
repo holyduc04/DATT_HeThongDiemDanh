@@ -11,7 +11,7 @@ import java.time.LocalDateTime;
 @Table(name = "permission_grants", uniqueConstraints = {
         @UniqueConstraint(name = "uq_perm_grant_src_perm_scope", columnNames = {"source_id", "permission_id", "scope_id"})
 }, indexes = {
-        @Index(name = "idx_perm_grant_eval", columnList = "tenant_id, subject_id, status")
+        @Index(name = "idx_perm_grant_eval", columnList = "subject_id, status")
 })
 @Getter
 @Setter
@@ -24,8 +24,6 @@ public class PermissionGrant {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "tenant_id")
-    private Long tenantId;
 
     @Column(name = "subject_id", nullable = false)
     private Long subjectId;

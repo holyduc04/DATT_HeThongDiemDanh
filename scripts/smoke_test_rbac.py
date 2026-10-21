@@ -70,7 +70,6 @@ def run_smoke_test():
     roles = payload.get("roles", [])
     perms = payload.get("permissions", [])
     print(f"✅ JWT Claims được cấp:")
-    print(f"   - Tenant ID: {payload.get('tenantId')}")
     print(f"   - Roles: {roles}")
     print(f"   - Số lượng Permissions trong JWT: {len(perms)}")
     print(f"   - Mẫu Permissions: {perms[:5]}...")

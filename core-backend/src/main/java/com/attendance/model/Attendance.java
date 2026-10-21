@@ -24,15 +24,6 @@ public class Attendance {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "tenant_id", nullable = false)
-    private Long tenantId;
-
-    @PrePersist
-    protected void setTenantFromUser() {
-        if (tenantId == null && user != null) {
-            tenantId = user.getTenantId();
-        }
-    }
 
     @ManyToOne
     @JoinColumn(name = "user_id", nullable = false)

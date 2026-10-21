@@ -72,6 +72,9 @@ public class SecurityConfig {
                         .requestMatchers("/uploads/**").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
 
+                        // Legacy SaaS endpoints are retired for the single-organization product.
+                        .requestMatchers("/api/v1/system/tenants", "/api/v1/system/tenants/**").denyAll()
+
                         // Permission management
                         .requestMatchers("/api/v1/permissions/**").hasAuthority("role:manage")
                         .requestMatchers("/api/v1/roles/**").hasAuthority("role:manage")

@@ -20,8 +20,6 @@ public class AuditLog {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "tenant_id")
-    private Long tenantId;
 
     private String action; // Ví dụ: "APPROVE_TIME_CORRECTION"
     private String entityName; // Tên bảng bị tác động (Ví dụ: "Attendance")

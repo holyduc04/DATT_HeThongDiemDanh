@@ -18,9 +18,7 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
     // Tìm kiếm lịch sử điểm danh của 1 nhân viên trong 1 ngày cụ thể
     Optional<Attendance> findByUserIdAndDate(Long userId, Date date);
 
-    Optional<Attendance> findByTenantIdAndUserIdAndDate(Long tenantId, Long userId, Date date);
 
-    Optional<Attendance> findByTenantIdAndId(Long tenantId, Long id);
 
     // Tìm bản ghi điểm danh gần nhất của nhân viên (Dùng cho check-out ca đêm)
     Optional<Attendance> findTopByUserIdOrderByCheckInTimeDesc(Long userId);
@@ -34,12 +32,10 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
     // 3. Dành cho EMPLOYEE: Chỉ lấy đúng lịch sử điểm danh của cá nhân nhân viên đó
     List<Attendance> findByDateAndUserId(java.sql.Date date, Long userId);
 
-    List<Attendance> findByTenantIdAndDateAndUserIdIn(Long tenantId, java.sql.Date date, java.util.Collection<Long> userIds);
+    List<Attendance> findByDateAndUserIdIn(java.sql.Date date, java.util.Collection<Long> userIds);
 
-    List<Attendance> findByTenantIdAndDateBetweenAndUserIdIn(Long tenantId, java.sql.Date startDate,
-            java.sql.Date endDate, java.util.Collection<Long> userIds);
+    List<Attendance> findByDateBetweenAndUserIdIn(java.sql.Date startDate, java.sql.Date endDate, java.util.Collection<Long> userIds);
 
-    List<Attendance> findByTenantIdAndDateBetween(Long tenantId, java.sql.Date startDate, java.sql.Date endDate);
 
     List<Attendance> findByDateBetweenOrderByDateAsc(java.sql.Date startDate, java.sql.Date endDate);
 
@@ -54,7 +50,7 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
 
     List<com.attendance.model.Attendance> findByUser(com.attendance.model.User user);
 
-    List<com.attendance.model.Attendance> findByTenantIdAndUserIdIn(Long tenantId, java.util.Collection<Long> userIds);
+    List<com.attendance.model.Attendance> findByUserIdIn(java.util.Collection<Long> userIds);
 
     // Lấy toàn công ty trong khoảng thời gian (Dành cho Admin)
     List<com.attendance.model.Attendance> findByDateBetween(java.sql.Date startDate, java.sql.Date endDate);
@@ -65,8 +61,6 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
 
     List<Attendance> findByStatusOrderByDateDesc(com.attendance.enums.AttendanceStatus status);
 
-    List<Attendance> findByTenantIdAndStatusOrderByDateDesc(Long tenantId,
-            com.attendance.enums.AttendanceStatus status);
 
     @Modifying
     @Transactional

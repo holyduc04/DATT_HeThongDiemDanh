@@ -11,23 +11,21 @@ import java.util.List;
 @Repository
 public interface SalaryAdvanceRepository extends JpaRepository<SalaryAdvance, Long> {
 
-    List<SalaryAdvance> findByTenantIdAndMonthAndYear(Long tenantId, Integer month, Integer year);
+    List<SalaryAdvance> findByMonthAndYear(Integer month, Integer year);
 
-    List<SalaryAdvance> findByTenantIdAndMonthAndYearAndStatus(Long tenantId, Integer month, Integer year, String status);
+    List<SalaryAdvance> findByMonthAndYearAndStatus(Integer month, Integer year, String status);
 
-    List<SalaryAdvance> findByTenantIdAndUserIdOrderByCreatedAtDesc(Long tenantId, Long userId);
+    List<SalaryAdvance> findByUserIdOrderByCreatedAtDesc(Long userId);
 
-    List<SalaryAdvance> findByTenantIdAndUserIdAndMonthAndYear(Long tenantId, Long userId, Integer month, Integer year);
+    List<SalaryAdvance> findByUserIdAndMonthAndYear(Long userId, Integer month, Integer year);
 
     @Query("SELECT sa.user.id AS userId, SUM(sa.amount) AS totalAmount " +
            "FROM SalaryAdvance sa " +
-           "WHERE sa.tenantId = :tenantId " +
-           "  AND sa.month = :month " +
+           "WHERE sa.month = :month " +
            "  AND sa.year = :year " +
            "  AND sa.status = 'APPROVED' " +
            "GROUP BY sa.user.id")
     List<Object[]> sumApprovedAmountGroupByUser(
-            @Param("tenantId") Long tenantId,
             @Param("month") Integer month,
             @Param("year") Integer year
     );

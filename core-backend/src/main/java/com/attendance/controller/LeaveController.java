@@ -129,7 +129,7 @@ public class LeaveController {
     public ResponseEntity<ApiResponse<List<LeaveRequestDTO>>> getAllRequests() {
         User user = authenticatedUserService.getCurrentUser();
         List<LeaveRequest> requests = leaveRequestRepository
-                .findByTenantIdAndUserIdInOrderByCreatedAtDesc(dataScopeService.currentTenantId(), dataScopeService.visibleUserIds());
+                .findByUserIdInOrderByCreatedAtDesc(dataScopeService.visibleUserIds());
 
         List<LeaveRequestDTO> list = requests.stream().map(LeaveRequestDTO::fromEntity).collect(Collectors.toList());
         return ResponseEntity.ok(ApiResponse.success(list));
@@ -205,7 +205,6 @@ public class LeaveController {
 
         if (approvalDecisionRepository != null) {
             approvalDecisionRepository.save(ApprovalDecision.builder()
-                    .tenantId(leave.getTenantId())
                     .requestType("LEAVE")
                     .requestId(leave.getId())
                     .approverId(approver.getId())

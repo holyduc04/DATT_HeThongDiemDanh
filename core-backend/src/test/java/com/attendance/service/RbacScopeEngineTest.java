@@ -72,13 +72,11 @@ class RbacScopeEngineTest {
     void setUp() {
         employeeUser = User.builder()
                 .id(101L)
-                .tenantId(1L)
                 .role("ROLE_EMPLOYEE")
                 .build();
 
         managerUser = User.builder()
                 .id(202L)
-                .tenantId(1L)
                 .role("ROLE_LINE_MANAGER")
                 .build();
 
@@ -106,7 +104,6 @@ class RbacScopeEngineTest {
 
         PermissionGrant selfGrant = PermissionGrant.builder()
                 .id(1L)
-                .tenantId(1L)
                 .subjectId(101L)
                 .permission(readBankPerm)
                 .scope(selfScope)
@@ -118,13 +115,13 @@ class RbacScopeEngineTest {
 
         // Tài nguyên thuộc chính mình
         ResourceContext ownResource = ResourceContext.builder()
-                .tenantId(1L)
+
                 .ownerUserId(101L)
                 .build();
 
         // Tài nguyên của người khác (ID 102)
         ResourceContext otherResource = ResourceContext.builder()
-                .tenantId(1L)
+
                 .ownerUserId(102L)
                 .build();
 
@@ -144,7 +141,6 @@ class RbacScopeEngineTest {
 
         PermissionGrant deptGrant = PermissionGrant.builder()
                 .id(2L)
-                .tenantId(1L)
                 .subjectId(202L)
                 .permission(approveLeavePerm)
                 .scope(deptScope)
@@ -156,13 +152,13 @@ class RbacScopeEngineTest {
 
         // Tài nguyên thuộc Department 10
         ResourceContext matchingDept = ResourceContext.builder()
-                .tenantId(1L)
+
                 .departmentId(10L)
                 .build();
 
         // Tài nguyên thuộc Department 20
         ResourceContext otherDept = ResourceContext.builder()
-                .tenantId(1L)
+
                 .departmentId(20L)
                 .build();
 
@@ -171,17 +167,16 @@ class RbacScopeEngineTest {
     }
 
     @Test
-    @DisplayName("SCOPE_TENANT: Phạm vi toàn doanh nghiệp bảo đảm cách ly liên Tenant")
-    void testScopeTenant_AllowsSameTenant_RejectsDifferentTenant() {
+    @DisplayName("SCOPE_TENANT: Phạm vi toàn doanh nghiệp không phụ thuộc mã tenant")
+    void testScopeTenant_AllowsCompanyResource() {
         AuthorizationScope tenantScope = AuthorizationScope.builder()
                 .id(3L)
                 .scopeType("SCOPE_TENANT")
-                .targetKey("TENANT:1")
+                .targetKey("TENANT")
                 .build();
 
         PermissionGrant tenantGrant = PermissionGrant.builder()
                 .id(3L)
-                .tenantId(1L)
                 .subjectId(202L)
                 .permission(approveLeavePerm)
                 .scope(tenantScope)
@@ -191,20 +186,11 @@ class RbacScopeEngineTest {
                 eq(202L), eq("leave:approve"), any(LocalDateTime.class)))
                 .thenReturn(List.of(tenantGrant));
 
-        // Tài nguyên cùng tenant 1
-        ResourceContext sameTenant = ResourceContext.builder()
-                .tenantId(1L)
+        ResourceContext companyResource = ResourceContext.builder()
                 .departmentId(99L)
                 .build();
 
-        // Tài nguyên tenant 2
-        ResourceContext differentTenant = ResourceContext.builder()
-                .tenantId(2L)
-                .departmentId(99L)
-                .build();
-
-        assertTrue(rbacService.hasPermissionWithScope(202L, "leave:approve", sameTenant));
-        assertFalse(rbacService.hasPermissionWithScope(202L, "leave:approve", differentTenant));
+        assertTrue(rbacService.hasPermissionWithScope(202L, "leave:approve", companyResource));
     }
 
     @Test
@@ -217,7 +203,7 @@ class RbacScopeEngineTest {
                 .targetKey("DEPARTMENT_TREE:10")
                 .build();
         PermissionGrant treeGrant = PermissionGrant.builder()
-                .tenantId(1L)
+
                 .subjectId(202L)
                 .permission(approveLeavePerm)
                 .scope(treeScope)
@@ -225,12 +211,12 @@ class RbacScopeEngineTest {
         when(permissionGrantRepository.findActiveGrantsForSubjectAndPermission(
                 eq(202L), eq("leave:approve"), any(LocalDateTime.class)))
                 .thenReturn(List.of(treeGrant));
-        when(departmentRepository.findSubtreeIds(1L, List.of(10L))).thenReturn(List.of(10L, 11L));
+        when(departmentRepository.findSubtreeIds(List.of(10L))).thenReturn(List.of(10L, 11L));
 
         assertTrue(rbacService.hasPermissionWithScope(202L, "leave:approve",
-                ResourceContext.builder().tenantId(1L).departmentId(11L).build()));
+                ResourceContext.builder().departmentId(11L).build()));
         assertFalse(rbacService.hasPermissionWithScope(202L, "leave:approve",
-                ResourceContext.builder().tenantId(1L).departmentId(12L).build()));
+                ResourceContext.builder().departmentId(12L).build()));
     }
 
     @Test

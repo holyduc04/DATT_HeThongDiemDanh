@@ -14,13 +14,13 @@ UPDATE users SET job_title_id = 8 WHERE id = 6;  -- OFFICIAL_STAFF (Employee)
 UPDATE job_titles SET default_role = 'ROLE_HR_PAYROLL' WHERE id = 64;
 
 -- 3. Tạo user Chuyên viên C&B (Maker)
-INSERT INTO users (tenant_id, full_name, email, password, role, job_title_id, branch_id, department_id, status, must_change_password, base_salary, leave_balance)
-VALUES (1, 'Nguyễn Văn Tuấn', 'cb.specialist@demo.local', '$2a$10$2x52U4LRFLl.M7m1vXil..HiCrLcLaHk9wRxv1dD3wDSXjf.QcjL6', 'ROLE_HR_PAYROLL', 65, 1, 1, 'ACTIVE', 0, 15000000, 12)
+INSERT INTO users (full_name, email, password, role, job_title_id, branch_id, department_id, status, must_change_password, base_salary, leave_balance)
+VALUES ('Nguyễn Văn Tuấn', 'cb.specialist@demo.local', '$2a$10$2x52U4LRFLl.M7m1vXil..HiCrLcLaHk9wRxv1dD3wDSXjf.QcjL6', 'ROLE_HR_PAYROLL', 65, 1, 1, 'ACTIVE', 0, 15000000, 12)
 ON DUPLICATE KEY UPDATE full_name = 'Nguyễn Văn Tuấn', job_title_id = 65, role = 'ROLE_HR_PAYROLL';
 
 -- 4. Tạo user Kế toán trưởng (Checker)
-INSERT INTO users (tenant_id, full_name, email, password, role, job_title_id, branch_id, department_id, status, must_change_password, base_salary, leave_balance)
-VALUES (1, 'Trần Thị Mai', 'chief.accountant@demo.local', '$2a$10$2x52U4LRFLl.M7m1vXil..HiCrLcLaHk9wRxv1dD3wDSXjf.QcjL6', 'ROLE_HR_PAYROLL', 64, 1, 1, 'ACTIVE', 0, 25000000, 12)
+INSERT INTO users (full_name, email, password, role, job_title_id, branch_id, department_id, status, must_change_password, base_salary, leave_balance)
+VALUES ('Trần Thị Mai', 'chief.accountant@demo.local', '$2a$10$2x52U4LRFLl.M7m1vXil..HiCrLcLaHk9wRxv1dD3wDSXjf.QcjL6', 'ROLE_HR_PAYROLL', 64, 1, 1, 'ACTIVE', 0, 25000000, 12)
 ON DUPLICATE KEY UPDATE full_name = 'Trần Thị Mai', job_title_id = 64, role = 'ROLE_HR_PAYROLL';
 """
 

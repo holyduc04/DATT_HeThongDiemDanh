@@ -9,6 +9,6 @@ import java.util.Optional;
 
 @Repository
 public interface ContractSalaryVersionRepository extends JpaRepository<ContractSalaryVersion, Long> {
-    Optional<ContractSalaryVersion> findByTenantIdAndUserIdAndStatus(Long tenantId, Long userId, String status);
-    List<ContractSalaryVersion> findByTenantIdAndUserIdOrderByVersionNumberDesc(Long tenantId, Long userId);
+    Optional<ContractSalaryVersion> findByUserIdAndStatus(Long userId, String status);
+    List<ContractSalaryVersion> findByUserIdOrderByVersionNumberDesc(Long userId);
 }

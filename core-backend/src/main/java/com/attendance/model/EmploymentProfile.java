@@ -11,9 +11,9 @@ import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "employment_profiles", uniqueConstraints = {
-        @UniqueConstraint(name = "uq_emp_profile_tenant_user", columnNames = {"tenant_id", "user_id"})
+        @UniqueConstraint(name = "uq_emp_profile_tenant_user", columnNames = {"user_id"})
 }, indexes = {
-        @Index(name = "idx_emp_profile_status", columnList = "tenant_id, employment_status"),
+        @Index(name = "idx_emp_profile_status", columnList = "employment_status"),
         @Index(name = "idx_emp_profile_user", columnList = "user_id")
 })
 @Getter
@@ -27,8 +27,6 @@ public class EmploymentProfile {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "tenant_id", nullable = false)
-    private Long tenantId;
 
     @Column(name = "user_id", nullable = false)
     private Long userId;

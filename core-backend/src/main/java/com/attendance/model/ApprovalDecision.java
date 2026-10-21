@@ -8,8 +8,8 @@ import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "approval_decisions", indexes = {
-        @Index(name = "idx_approval_decision_req", columnList = "tenant_id, request_type, request_id"),
-        @Index(name = "idx_approval_decision_approver", columnList = "tenant_id, approver_id")
+        @Index(name = "idx_approval_decision_req", columnList = "request_type, request_id"),
+        @Index(name = "idx_approval_decision_approver", columnList = "approver_id")
 })
 @Getter
 @Setter
@@ -22,8 +22,6 @@ public class ApprovalDecision {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "tenant_id", nullable = false)
-    private Long tenantId;
 
     @Column(name = "request_type", length = 32, nullable = false)
     private String requestType; // LEAVE, ATTENDANCE_CORRECTION, SHIFT_SWAP

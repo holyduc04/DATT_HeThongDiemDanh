@@ -1,5 +1,78 @@
 # Changelog
 
+2026-10-21 ; Changed - Đồng bộ script và hồ sơ kiến trúc sau khi gỡ multi tenant
+
+#### Mô tả:
+- Bỏ `tenant_id` khỏi hai script seed, bỏ chỉ số tenant khỏi script smoke RBAC.
+- Cập nhật Project Memory, ADR-005 và sequence diagram theo migration V31 và trạng thái triển khai thực tế.
+- Phạm vi: `scripts/`, `memory/`, `docs/adr/`, `.agent/SEQUENCE_DIAGRAM/` và Issue Loop IL-036.
+
+#### Notes:
+- Rehearsal V31 trên MySQL tạm dùng bản sao lưu trước V28; database vận hành chưa được thay đổi trong task này.
+
+#### Pending:
+- Áp V31 trên database vận hành sau khi có backup mới và kế hoạch cutover.
+
+2026-10-21 ; Changed - Ghi nhận các điểm chặn trong đợt gỡ multi tenant
+
+#### Mô tả:
+- Bổ sung IL-036 sau khi đọc thay đổi trong working tree và rà soát độc lập: test còn builder `tenantId`, script seed còn cột đã xóa, OpenAPI còn schema `tenantId`, V31 thêm FK chi nhánh mâu thuẫn hành vi cũ.
+- Phạm vi tài liệu: `.agent/ISSUE_LOOP/issue-log.md` và changelog gốc.
+
+#### Notes:
+- Đây là kết luận rà soát tĩnh; chưa chạy test hoặc rehearsal V31 và chưa xác nhận migration đã áp trên database dự án.
+
+#### Pending:
+- Đồng bộ test, script và OpenAPI; xác minh FK, backup và rehearsal V31 trước khi kết luận hoàn tất.
+
+2026-10-20 ; Changed - Hoàn tất hướng một doanh nghiệp ở giao diện và quyền nền tảng
+
+#### Mô tả:
+- Cập nhật Project Memory và Issue Loop IL-030 theo quyết định bỏ Super Admin và luồng quản lý nhiều doanh nghiệp.
+- Cập nhật ADR-005, sequence diagram một doanh nghiệp và sinh lại OpenAPI gốc từ backend sau khi loại API quản lý tenant.
+
+#### Notes:
+- `tenant_id` và dữ liệu lịch sử vẫn là khóa tương thích nội bộ.
+
+#### Pending:
+- Việc xóa vật lý schema tenant cần migration và kiểm kê phụ thuộc riêng.
+
+
+2026-10-20 ; Documentation - Ghi nhận kết quả rà soát giao diện theo permission
+
+#### Mô tả:
+- Bổ sung IL-034 cho mục “Bảng chấm công” xuất hiện theo permission nhưng thiếu route và trang tương ứng; IL-035 cho grant Admin mở dashboard điều hành trái ma trận SoD.
+- Đối chiếu route, menu với grant thực tế của các vai trò trong database.
+
+#### Notes:
+- Đây là kết quả kiểm tra tĩnh giao diện và database; chưa kiểm thử tương tác từng tài khoản trên trình duyệt.
+
+#### Pending:
+- Bổ sung trang bảng chấm công và route có guard tương ứng hoặc gỡ mục menu cho tới khi trang sẵn sàng.
+- Rà soát nguồn grant `report:executive` của Admin trước khi thu hồi bằng migration có kiểm soát.
+
+2026-10-20 ; Changed - Đồng bộ luồng tạo user và nhận diện khuôn mặt
+
+#### Mô tả:
+- Cập nhật Issue Loop, Project Memory, tài liệu authorization và case memory theo luồng cấp grant cho user mới và kết quả đăng ký khuôn mặt từ ảnh được cung cấp.
+
+#### Notes:
+- Trường role legacy/chức danh không tự cấp quyền runtime; tài khoản mới bắt đầu với role Nhân viên.
+
+#### Pending:
+- Chưa xác minh cùng người bằng ảnh chụp khác.
+
+2026-10-20 ; Changed - Ghi nhận quyền tạo user của Admin
+
+#### Mô tả:
+- Cập nhật Project Memory và Issue Loop cho quyết định cấp `user:create` cho Admin trong phạm vi doanh nghiệp.
+
+#### Notes:
+- Runtime đọc permission grant có scope; đổi bundle role đơn lẻ không đủ để cấp quyền cho tài khoản hiện hữu.
+
+#### Pending:
+- Không có thay đổi dữ liệu nhân sự ngoài grant quyền Admin.
+
 2026-10-12 ; Changed - Chuyển authorization runtime sang permission grant có scope
 
 #### Mô tả:

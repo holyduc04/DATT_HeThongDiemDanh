@@ -23,6 +23,6 @@ public class DigitalSignatureSignRequestDTO {
     @Schema(description = "Năm của kỳ lương (tùy chọn thay thế cho periodId)", example = "2026")
     private Integer year;
 
-    @Schema(description = "Nhà cung cấp ngân hàng (mặc định lấy cấu hình mặc định của Tenant)", example = "VIETINBANK")
+    @Schema(description = "Nhà cung cấp ngân hàng (mặc định lấy cấu hình mặc định của doanh nghiệp)", example = "VIETINBANK")
     private String bankProvider;
 }

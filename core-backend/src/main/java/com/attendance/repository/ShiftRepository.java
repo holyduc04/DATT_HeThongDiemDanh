@@ -9,7 +9,5 @@ import java.util.Optional;
 
 @Repository
 public interface ShiftRepository extends JpaRepository<Shift, Long> {
-    List<Shift> findByTenantId(Long tenantId);
 
-    Optional<Shift> findByTenantIdAndId(Long tenantId, Long id);
 }

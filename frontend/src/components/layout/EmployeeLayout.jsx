@@ -62,7 +62,6 @@ export const EmployeeLayout = () => {
             </NavLink>
 
             {hasAnyPermission([
-              'platform:tenant_manage', 'platform:monitoring',
               'report:executive', 'report:department',
               'user:read_core', 'user:read', 'user:create',
               'org:write', 'shift:write', 'schedule:assign',
@@ -72,9 +71,7 @@ export const EmployeeLayout = () => {
             ]) && (
               <NavLink
                 to={
-                  hasAnyPermission(['platform:tenant_manage', 'platform:monitoring'])
-                    ? '/admin/tenants'
-                    : (hasAnyPermission(['payroll:calculate', 'payroll:read_all', 'payroll:sign_lock']) && !hasAnyPermission(['report:executive', 'report:department']))
+                  (hasAnyPermission(['payroll:calculate', 'payroll:read_all', 'payroll:sign_lock']) && !hasAnyPermission(['report:executive', 'report:department']))
                     ? '/admin/payroll'
                     : '/admin/dashboard'
                 }

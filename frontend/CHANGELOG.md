@@ -1,5 +1,41 @@
 # Frontend Changelog
 
+2026-10-21 ; Changed - Đồng bộ tên tệp khóa công khai với một doanh nghiệp
+
+#### Mô tả:
+- Đổi tên tệp tải khóa công khai thành `company_public_key_*` và sửa chú thích API chữ ký số sang doanh nghiệp.
+- Phạm vi: trang Payroll và `digitalSignatureApi.js`.
+
+#### Notes:
+- Không đổi đường dẫn hoặc dữ liệu API.
+
+#### Pending:
+- Không có.
+
+2026-10-20 ; Removed - Gỡ cổng Super Admin và giao diện SaaS
+
+#### Mô tả:
+- Gỡ trang/route/menu quản lý tenant và vai trò Super Admin khỏi preview, nhãn, đăng nhập và điều hướng.
+- Chuyển trang giám sát hệ thống cho Admin có `system:config`; bỏ chỉ số số tenant khỏi màn hình.
+
+#### Notes:
+- Giữ sáu vai trò doanh nghiệp trong preview.
+
+#### Pending:
+- Không có.
+
+
+2026-10-20 ; Changed - Đồng bộ preview quyền tạo user của Admin
+
+#### Mô tả:
+- Preview vai trò Admin hiển thị quyền `user:create` và nút thêm nhân viên khi vai trò mô phỏng có quyền này.
+
+#### Notes:
+- Màn hình quản lý user thực tế đã kiểm quyền `user:create` từ phiên đăng nhập.
+
+#### Pending:
+- Không có.
+
 2026-10-12 ; Changed - Route guard chỉ kiểm permission
 
 #### Mô tả:

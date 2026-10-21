@@ -8,6 +8,5 @@ import java.util.Optional;
 
 @Repository
 public interface PayrollPeriodRepository extends JpaRepository<PayrollPeriod, Long> {
-    Optional<PayrollPeriod> findByTenantIdAndMonthAndYear(Long tenantId, Integer month, Integer year);
-    Optional<PayrollPeriod> findByIdAndTenantId(Long id, Long tenantId);
+    Optional<PayrollPeriod> findByMonthAndYear(Integer month, Integer year);
 }

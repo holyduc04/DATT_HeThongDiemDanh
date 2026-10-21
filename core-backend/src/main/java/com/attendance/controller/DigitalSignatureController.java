@@ -26,7 +26,7 @@ public class DigitalSignatureController {
 
     @PostMapping("/generate-keys")
     @PreAuthorize("hasAuthority('payroll:sign_lock')")
-    @Operation(summary = "Khởi tạo cặp khóa PKI RSA-2048 cho Tenant", description = "Tạo khóa bí mật (mã hóa AES-256) và khóa công khai PEM cho doanh nghiệp.")
+    @Operation(summary = "Khởi tạo cặp khóa PKI RSA-2048 cho doanh nghiệp", description = "Tạo khóa bí mật (mã hóa AES-256) và khóa công khai PEM cho doanh nghiệp.")
     public ApiResponse<DigitalSignatureKeyResponseDTO> generateKeys(
             @RequestParam(required = false, defaultValue = "VIETINBANK") String bankProvider) {
 
@@ -37,7 +37,7 @@ public class DigitalSignatureController {
 
     @GetMapping("/public-key")
     @PreAuthorize("hasAnyAuthority('payroll:sign_lock', 'payroll:read_all', 'payroll:export_unc')")
-    @Operation(summary = "Lấy Public Key PEM của Tenant", description = "Tải về Khóa công khai chuẩn X.509 PEM dùng để chia sẻ cho Ngân hàng hoặc bên thứ ba xác thực.")
+    @Operation(summary = "Lấy Public Key PEM của doanh nghiệp", description = "Tải về Khóa công khai chuẩn X.509 PEM dùng để chia sẻ cho Ngân hàng hoặc bên thứ ba xác thực.")
     public ApiResponse<DigitalSignatureKeyResponseDTO> getPublicKey() {
         Long tenantId = dataScopeService.currentTenantId();
         DigitalSignatureKeyResponseDTO response = digitalSignatureService.getTenantPublicKey(tenantId);

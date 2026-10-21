@@ -23,8 +23,6 @@ public class Branch {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "tenant_id", nullable = false)
-    private Long tenantId;
 
     @Column(name = "branch_code", unique = true, nullable = false, length = 50)
     private String branchCode;

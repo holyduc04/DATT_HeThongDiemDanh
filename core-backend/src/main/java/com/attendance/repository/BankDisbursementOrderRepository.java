@@ -10,9 +10,8 @@ import java.util.Optional;
 @Repository
 public interface BankDisbursementOrderRepository extends JpaRepository<BankDisbursementOrder, Long> {
 
-    Optional<BankDisbursementOrder> findByTenantIdAndPeriodId(Long tenantId, Long periodId);
+    Optional<BankDisbursementOrder> findByPeriodId(Long periodId);
 
     Optional<BankDisbursementOrder> findByOrderCode(String orderCode);
 
-    List<BankDisbursementOrder> findByTenantId(Long tenantId);
 }

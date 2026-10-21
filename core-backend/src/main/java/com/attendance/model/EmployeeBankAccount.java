@@ -10,7 +10,7 @@ import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "employee_bank_accounts", indexes = {
-        @Index(name = "idx_emp_bank_user", columnList = "tenant_id, user_id, is_primary")
+        @Index(name = "idx_emp_bank_user", columnList = "user_id, is_primary")
 })
 @Getter
 @Setter
@@ -23,8 +23,6 @@ public class EmployeeBankAccount {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "tenant_id", nullable = false)
-    private Long tenantId;
 
     @Column(name = "user_id", nullable = false)
     private Long userId;

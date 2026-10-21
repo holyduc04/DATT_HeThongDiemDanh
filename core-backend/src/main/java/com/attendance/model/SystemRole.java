@@ -24,8 +24,6 @@ public class SystemRole {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "tenant_id")
-    private Long tenantId;
 
     @Column(name = "role_code", nullable = false, length = 50)
     private String roleCode;

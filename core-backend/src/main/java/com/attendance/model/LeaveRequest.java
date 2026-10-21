@@ -23,8 +23,6 @@ public class LeaveRequest {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "tenant_id", nullable = false)
-    private Long tenantId;
 
     @ManyToOne
     @JoinColumn(name = "user_id", nullable = false)
@@ -56,8 +54,5 @@ public class LeaveRequest {
     @PrePersist
     protected void onCreate() {
         createdAt = new Timestamp(System.currentTimeMillis());
-        if (tenantId == null && user != null) {
-            tenantId = user.getTenantId();
-        }
     }
 }

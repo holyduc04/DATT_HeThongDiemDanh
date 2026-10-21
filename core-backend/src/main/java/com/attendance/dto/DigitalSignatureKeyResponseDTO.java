@@ -12,11 +12,8 @@ import java.time.LocalDateTime;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-@Schema(description = "Thông tin cặp khóa PKI và Public Key của Tenant")
+@Schema(description = "Thông tin cặp khóa PKI và Public Key của doanh nghiệp")
 public class DigitalSignatureKeyResponseDTO {
-
-    @Schema(description = "ID của tổ chức (Tenant)", example = "1")
-    private Long tenantId;
 
     @Schema(description = "Nhà cung cấp dịch vụ ngân hàng", example = "VIETINBANK")
     private String bankProvider;

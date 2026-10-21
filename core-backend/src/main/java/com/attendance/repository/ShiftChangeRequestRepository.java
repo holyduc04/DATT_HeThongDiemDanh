@@ -11,13 +11,10 @@ public interface ShiftChangeRequestRepository extends JpaRepository<ShiftChangeR
 
     List<ShiftChangeRequest> findByUserIdOrderByCreatedAtDesc(Long userId);
 
-    List<ShiftChangeRequest> findByTenantIdAndUserIdOrderByCreatedAtDesc(Long tenantId, Long userId);
 
     List<ShiftChangeRequest> findByStatusOrderByCreatedAtDesc(String status);
 
-    List<ShiftChangeRequest> findByTenantIdAndStatusOrderByCreatedAtDesc(Long tenantId, String status);
 
-    java.util.Optional<ShiftChangeRequest> findByTenantIdAndId(Long tenantId, Long id);
 
     List<ShiftChangeRequest> findAllByOrderByCreatedAtDesc();
 

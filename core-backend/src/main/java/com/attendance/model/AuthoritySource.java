@@ -9,7 +9,7 @@ import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "authority_sources", indexes = {
-        @Index(name = "idx_auth_src_subject", columnList = "tenant_id, subject_id, status"),
+        @Index(name = "idx_auth_src_subject", columnList = "subject_id, status"),
         @Index(name = "idx_auth_src_parent", columnList = "parent_source_id")
 })
 @Getter
@@ -23,8 +23,6 @@ public class AuthoritySource {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "tenant_id")
-    private Long tenantId;
 
     @Column(name = "subject_id", nullable = false)
     private Long subjectId;

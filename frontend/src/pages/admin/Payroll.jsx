@@ -203,7 +203,7 @@ export const Payroll = () => {
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.setAttribute('download', `tenant_public_key_${res.bankProvider || 'VIETINBANK'}.pem`);
+      link.setAttribute('download', `company_public_key_${res.bankProvider || 'VIETINBANK'}.pem`);
       document.body.appendChild(link);
       link.click();
       link.remove();

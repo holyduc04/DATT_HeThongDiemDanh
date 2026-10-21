@@ -9,7 +9,6 @@ import java.util.Optional;
 
 @Repository
 public interface AuthorizationScopeRepository extends JpaRepository<AuthorizationScope, Long> {
-    Optional<AuthorizationScope> findByTenantIdAndScopeTypeAndTargetKey(Long tenantId, String scopeType, String targetKey);
-    List<AuthorizationScope> findByTenantId(Long tenantId);
-    List<AuthorizationScope> findByTenantIdAndScopeType(Long tenantId, String scopeType);
+    Optional<AuthorizationScope> findByScopeTypeAndTargetKey(String scopeType, String targetKey);
+    List<AuthorizationScope> findByScopeType(String scopeType);
 }

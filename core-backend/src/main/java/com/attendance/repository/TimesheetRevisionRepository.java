@@ -10,7 +10,7 @@ import java.util.Optional;
 @Repository
 public interface TimesheetRevisionRepository extends JpaRepository<TimesheetRevision, Long> {
 
-    Optional<TimesheetRevision> findByTenantIdAndPeriodIdAndRevisionNumber(Long tenantId, Long periodId, Integer revisionNumber);
+    Optional<TimesheetRevision> findByPeriodIdAndRevisionNumber(Long periodId, Integer revisionNumber);
 
-    List<TimesheetRevision> findByTenantIdAndPeriodIdOrderByRevisionNumberDesc(Long tenantId, Long periodId);
+    List<TimesheetRevision> findByPeriodIdOrderByRevisionNumberDesc(Long periodId);
 }

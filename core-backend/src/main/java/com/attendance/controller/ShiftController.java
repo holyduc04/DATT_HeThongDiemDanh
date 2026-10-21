@@ -30,7 +30,7 @@ public class ShiftController {
     @GetMapping("/all")
     public ResponseEntity<ApiResponse<List<Shift>>> getAllShifts() {
         return ResponseEntity.ok(ApiResponse.success(
-                shiftRepository.findByTenantId(authenticatedUserService.getCurrentUser().getTenantId())));
+                shiftRepository.findAll()));
     }
 
     // 2. Thêm mới một Ca làm việc
@@ -41,7 +41,6 @@ public class ShiftController {
         }
 
         User operator = authenticatedUserService.getCurrentUser();
-        shift.setTenantId(operator.getTenantId());
         Shift savedShift = shiftRepository.save(shift);
         auditLogService.record(
                 "CREATE_SHIFT",
@@ -57,7 +56,7 @@ public class ShiftController {
     @PutMapping("/update/{id}")
     public ResponseEntity<ApiResponse<Shift>> updateShift(@PathVariable("id") Long id, @RequestBody Shift shiftDetails) {
         User operator = authenticatedUserService.getCurrentUser();
-        Optional<Shift> shiftOpt = shiftRepository.findByTenantIdAndId(operator.getTenantId(), id);
+        Optional<Shift> shiftOpt = shiftRepository.findById(id);
         if (shiftOpt.isEmpty()) {
             throw new AppException(ErrorCode.SHIFT_NOT_FOUND);
         }
@@ -69,7 +68,7 @@ public class ShiftController {
         existingShift.setEndTime(shiftDetails.getEndTime());
         if (shiftDetails.getMaxSlots() != null) {
             existingShift.setMaxSlots(shiftDetails.getMaxSlots());
-            shiftQuotaService.invalidateQuota(operator.getTenantId(), id, null);
+            shiftQuotaService.invalidateQuota(1L, id, null);
         }
 
         Shift updatedShift = shiftRepository.save(existingShift);
@@ -87,7 +86,7 @@ public class ShiftController {
     @DeleteMapping("/delete/{id}")
     public ResponseEntity<ApiResponse<Void>> deleteShift(@PathVariable("id") Long id) {
         User operator = authenticatedUserService.getCurrentUser();
-        Optional<Shift> shiftOpt = shiftRepository.findByTenantIdAndId(operator.getTenantId(), id);
+        Optional<Shift> shiftOpt = shiftRepository.findById(id);
         if (shiftOpt.isEmpty()) {
             throw new AppException(ErrorCode.SHIFT_NOT_FOUND);
         }
@@ -95,7 +94,7 @@ public class ShiftController {
         String oldValues = describeShift(shiftOpt.get());
         try {
             shiftRepository.deleteById(id);
-            shiftQuotaService.invalidateQuota(operator.getTenantId(), id, null);
+            shiftQuotaService.invalidateQuota(1L, id, null);
             auditLogService.record(
                     "DELETE_SHIFT",
                     "Shift",

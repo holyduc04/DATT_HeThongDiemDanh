@@ -10,6 +10,5 @@ import java.util.List;
 
 @Repository
 public interface PermissionApprovalRequestRepository extends JpaRepository<PermissionApprovalRequest, Long> {
-    List<PermissionApprovalRequest> findByTenantIdAndStatus(Long tenantId, String status);
-    Page<PermissionApprovalRequest> findByTenantId(Long tenantId, Pageable pageable);
+    List<PermissionApprovalRequest> findByStatus(String status);
 }

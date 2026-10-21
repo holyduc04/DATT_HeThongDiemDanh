@@ -14,17 +14,18 @@ Hệ thống được triển khai cho một doanh nghiệp. Nhu cầu thực t�
 
 Chọn phương án 3.
 
-- `tenants` được giữ như bản ghi doanh nghiệp vận hành duy nhất vì schema hiện hành đang tham chiếu nó. Migration V27 ngăn tạo bản ghi thứ hai.
-- `tenant_id` còn tồn tại trong schema legacy là khóa kỹ thuật nội bộ, không phải tenant do người dùng chọn và không phải đầu vào API/UI.
+- V27 từng giữ một bản ghi `tenants` để tương thích. V31 là migration độc lập xóa bảng này cùng các cột `tenant_id` sau khi kiểm kê phụ thuộc và rehearsal.
+- Không nhận hoặc công bố mã tenant qua API/UI/JWT.
 - Không phát triển tiếp P2–P7 theo `accounts` + `tenant_memberships`. V26 chỉ là expand migration và provenance đã áp; không phải writer hay nguồn phân quyền mới.
+- Gỡ vai trò Super Admin và API/UI quản lý tenant khỏi sản phẩm; chức năng giám sát hệ thống thuộc Admin doanh nghiệp với quyền `system:config`. Tài khoản nền tảng lịch sử được vô hiệu hóa; bản ghi user được giữ, còn bảng tenant do V31 xóa.
 - Scope dữ liệu dùng quan hệ người dùng – phòng ban – chi nhánh/cây đơn vị. Trưởng phòng chỉ phạm vi phòng trực tiếp; lãnh đạo có phạm vi cây đơn vị khi được gán permission/scope tương ứng.
-- Không xóa V26 hoặc dữ liệu đã áp trong ADR này. Việc purge vật lý là migration phá hủy độc lập, chỉ thực hiện sau khi kiểm kê mọi dependency.
+- Giữ các file migration lịch sử V1–V30; V31 xóa vật lý bảng/cột multi tenant trên database được áp migration. Database hiện hữu chỉ chuyển trạng thái sau khi Flyway áp V31.
 
 ## Consequences
 
 - Đăng nhập không mang tenant selector; mọi request thuộc doanh nghiệp vận hành duy nhất.
 - Cần đổi tên hiển thị và tài liệu từ “tenant” sang “doanh nghiệp vận hành” hoặc “đơn vị” theo đúng ngữ cảnh.
-- Các query hiện có vẫn giữ điều kiện `tenant_id` trong giai đoạn tương thích, đồng thời tiếp tục bắt buộc kiểm tra scope đơn vị để chống lộ dữ liệu ngang cấp.
+- Query hiện hành không dùng cột `tenant_id`; vẫn bắt buộc kiểm tra scope đơn vị để chống lộ dữ liệu ngang cấp.
 - Không được thêm endpoint, màn hình, luồng onboarding hoặc schema mới phục vụ nhiều tenant.
 
 ## Revisit

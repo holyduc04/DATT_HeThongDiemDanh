@@ -9,6 +9,6 @@ import java.util.Optional;
 
 @Repository
 public interface EmployeeBankAccountRepository extends JpaRepository<EmployeeBankAccount, Long> {
-    Optional<EmployeeBankAccount> findByTenantIdAndUserIdAndIsPrimaryTrue(Long tenantId, Long userId);
-    List<EmployeeBankAccount> findByTenantIdAndUserId(Long tenantId, Long userId);
+    Optional<EmployeeBankAccount> findByUserIdAndIsPrimaryTrue(Long userId);
+    List<EmployeeBankAccount> findByUserId(Long userId);
 }

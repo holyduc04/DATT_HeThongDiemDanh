@@ -14,7 +14,6 @@ import java.util.stream.Collectors;
 @AllArgsConstructor
 public class RoleDTO {
     private Long id;
-    private Long tenantId;
     private String roleCode;
     private String roleName;
     private String description;
@@ -31,7 +30,6 @@ public class RoleDTO {
 
         return RoleDTO.builder()
                 .id(role.getId())
-                .tenantId(role.getTenantId())
                 .roleCode(role.getRoleCode())
                 .roleName(role.getRoleName())
                 .description(role.getDescription())

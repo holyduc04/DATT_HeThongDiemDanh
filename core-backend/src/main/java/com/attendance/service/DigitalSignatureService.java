@@ -7,7 +7,7 @@ import com.attendance.model.*;
 import com.attendance.repository.BankDisbursementOrderRepository;
 import com.attendance.repository.PayrollPeriodRepository;
 import com.attendance.repository.PayrollSnapshotRepository;
-import com.attendance.repository.TenantBankConfigRepository;
+import com.attendance.repository.BankConfigRepository;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
@@ -32,7 +32,7 @@ import java.util.*;
 @RequiredArgsConstructor
 public class DigitalSignatureService {
 
-    private final TenantBankConfigRepository tenantBankConfigRepository;
+    private final BankConfigRepository bankConfigRepository;
     private final BankDisbursementOrderRepository bankDisbursementOrderRepository;
     private final PayrollPeriodRepository payrollPeriodRepository;
     private final PayrollSnapshotRepository payrollSnapshotRepository;
@@ -121,7 +121,7 @@ public class DigitalSignatureService {
 
     public PrivateKey getTenantPrivateKey(Long tenantId) {
         if (tenantId == null) return null;
-        TenantBankConfig config = tenantBankConfigRepository.findByTenantIdAndIsDefaultTrue(tenantId).orElse(null);
+        BankConfig config = bankConfigRepository.findByIsDefaultTrue().orElse(null);
         if (config == null || config.getPrivateKey() == null) return null;
         try {
             String pem = decryptAesGcm(config.getPrivateKey(), serverAesSecretKey);
@@ -267,7 +267,7 @@ public class DigitalSignatureService {
     public String buildCanonicalPayrollPayload(PayrollPeriod period, List<PayrollSnapshot> snapshots) {
         try {
             Map<String, Object> canonicalMap = new TreeMap<>();
-            canonicalMap.put("tenantId", period.getTenantId());
+            canonicalMap.put("tenantId", 1L);
             canonicalMap.put("periodId", period.getId());
             canonicalMap.put("month", period.getMonth());
             canonicalMap.put("year", period.getYear());
@@ -323,10 +323,9 @@ public class DigitalSignatureService {
 
         String encryptedPrivateKey = encryptAesGcm(privateKeyPem, serverAesSecretKey);
 
-        TenantBankConfig bankConfig = tenantBankConfigRepository.findByTenantIdAndBankProvider(tenantId, provider)
-                .orElseGet(() -> tenantBankConfigRepository.findByTenantIdAndIsDefaultTrue(tenantId)
-                        .orElse(TenantBankConfig.builder()
-                                .tenantId(tenantId)
+        BankConfig bankConfig = bankConfigRepository.findByBankProvider(provider)
+                .orElseGet(() -> bankConfigRepository.findByIsDefaultTrue()
+                        .orElse(BankConfig.builder()
                                 .bankProvider(provider)
                                 .isDefault(true)
                                 .build()));
@@ -335,12 +334,11 @@ public class DigitalSignatureService {
         bankConfig.setPublicKey(publicKeyPem);
         bankConfig.setPrivateKey(encryptedPrivateKey);
 
-        tenantBankConfigRepository.save(bankConfig);
+        bankConfigRepository.save(bankConfig);
 
         log.info("Đã sinh và lưu thành công cặp khóa RSA 2048-bit cho Tenant {}", tenantId);
 
         return DigitalSignatureKeyResponseDTO.builder()
-                .tenantId(tenantId)
                 .bankProvider(bankConfig.getBankProvider())
                 .corporateAccountNo(bankConfig.getCorporateAccountNo())
                 .corporateAccountName(bankConfig.getCorporateAccountName())
@@ -355,9 +353,9 @@ public class DigitalSignatureService {
      */
     @Transactional(readOnly = true)
     public DigitalSignatureKeyResponseDTO getTenantPublicKey(Long tenantId) {
-        TenantBankConfig bankConfig = tenantBankConfigRepository.findByTenantIdAndIsDefaultTrue(tenantId)
+        BankConfig bankConfig = bankConfigRepository.findByIsDefaultTrue()
                 .orElseGet(() -> {
-                    List<TenantBankConfig> configs = tenantBankConfigRepository.findByTenantId(tenantId);
+                    List<BankConfig> configs = bankConfigRepository.findAll();
                     if (!configs.isEmpty()) {
                         return configs.get(0);
                     }
@@ -369,7 +367,6 @@ public class DigitalSignatureService {
         }
 
         return DigitalSignatureKeyResponseDTO.builder()
-                .tenantId(tenantId)
                 .bankProvider(bankConfig.getBankProvider())
                 .corporateAccountNo(bankConfig.getCorporateAccountNo())
                 .corporateAccountName(bankConfig.getCorporateAccountName())
@@ -383,7 +380,7 @@ public class DigitalSignatureService {
     public DisbursementOrderResponseDTO signPayrollPeriod(Long periodId, Integer month, Integer year, Long tenantId, User signer) {
         if (periodId == null) {
             if (month != null && year != null) {
-                PayrollPeriod period = payrollPeriodRepository.findByTenantIdAndMonthAndYear(tenantId, month, year)
+                PayrollPeriod period = payrollPeriodRepository.findByMonthAndYear(month, year)
                         .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy kỳ lương Tháng " + month + "/" + year));
                 periodId = period.getId();
             } else {
@@ -402,16 +399,16 @@ public class DigitalSignatureService {
             throw new AppException(ErrorCode.INVALID_REQUEST, "Thiếu periodId hoặc tenantId");
         }
 
-        PayrollPeriod period = payrollPeriodRepository.findByIdAndTenantId(periodId, tenantId)
+        PayrollPeriod period = payrollPeriodRepository.findById(periodId)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy kỳ lương hợp lệ trong tổ chức!"));
 
         if (!com.attendance.enums.PayrollPeriodStatus.LOCKED.matches(period.getStatus())) {
             throw new AppException(ErrorCode.INVALID_REQUEST, "Bảng lương chưa được khóa sổ! Kỳ lương phải ở trạng thái LOCKED mới được phép ký số phát lệnh chi.");
         }
 
-        TenantBankConfig bankConfig = tenantBankConfigRepository.findByTenantIdAndIsDefaultTrue(tenantId)
+        BankConfig bankConfig = bankConfigRepository.findByIsDefaultTrue()
                 .orElseGet(() -> {
-                    List<TenantBankConfig> configs = tenantBankConfigRepository.findByTenantId(tenantId);
+                    List<BankConfig> configs = bankConfigRepository.findAll();
                     if (!configs.isEmpty()) {
                         return configs.get(0);
                     }
@@ -427,7 +424,7 @@ public class DigitalSignatureService {
         PrivateKey privateKey = parsePrivateKeyFromPem(privateKeyPem);
 
         // 2. Lấy danh sách snapshot chi tiết lương
-        List<PayrollSnapshot> snapshots = payrollSnapshotRepository.findByTenantIdAndPeriodId(tenantId, periodId);
+        List<PayrollSnapshot> snapshots = payrollSnapshotRepository.findByPeriodId(periodId);
         if (snapshots.isEmpty()) {
             throw new AppException(ErrorCode.INVALID_REQUEST, "Kỳ lương chưa có dữ liệu bảng lương snapshot!");
         }
@@ -440,9 +437,8 @@ public class DigitalSignatureService {
         String signature = signSha256WithRsa(canonicalPayload, privateKey);
 
         // 5. Chuẩn bị lưu bản ghi BankDisbursementOrder
-        BankDisbursementOrder order = bankDisbursementOrderRepository.findByTenantIdAndPeriodId(tenantId, periodId)
+        BankDisbursementOrder order = bankDisbursementOrderRepository.findByPeriodId(periodId)
                 .orElse(BankDisbursementOrder.builder()
-                        .tenantId(tenantId)
                         .periodId(periodId)
                         .orderCode("DSB-" + tenantId + "-" + period.getMonth() + period.getYear() + "-" + System.currentTimeMillis() / 1000)
                         .bankProvider(bankConfig.getBankProvider())
@@ -470,10 +466,10 @@ public class DigitalSignatureService {
      */
     @Transactional(readOnly = true)
     public DisbursementOrderResponseDTO getDisbursementOrderByPeriod(Long periodId, Long tenantId) {
-        BankDisbursementOrder order = bankDisbursementOrderRepository.findByTenantIdAndPeriodId(tenantId, periodId)
+        BankDisbursementOrder order = bankDisbursementOrderRepository.findByPeriodId(periodId)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Chưa tìm thấy lệnh chi lương ký số cho kỳ lương này!"));
 
-        PayrollPeriod period = payrollPeriodRepository.findByIdAndTenantId(periodId, tenantId).orElse(null);
+        PayrollPeriod period = payrollPeriodRepository.findById(periodId).orElse(null);
 
         return mapToDisbursementDTO(order, period);
     }
@@ -483,7 +479,7 @@ public class DigitalSignatureService {
      */
     @Transactional(readOnly = true)
     public DisbursementOrderResponseDTO getDisbursementOrderByMonthAndYear(Integer month, Integer year, Long tenantId) {
-        PayrollPeriod period = payrollPeriodRepository.findByTenantIdAndMonthAndYear(tenantId, month, year)
+        PayrollPeriod period = payrollPeriodRepository.findByMonthAndYear(month, year)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Chưa tìm thấy kỳ lương Tháng " + month + "/" + year));
         return getDisbursementOrderByPeriod(period.getId(), tenantId);
     }
@@ -496,7 +492,7 @@ public class DigitalSignatureService {
         // Trường hợp 1: Verify theo periodId (hoặc month/year) đã lưu trữ trong hệ thống
         Long periodId = request.getPeriodId();
         if (periodId == null && request.getMonth() != null && request.getYear() != null) {
-            PayrollPeriod p = payrollPeriodRepository.findByTenantIdAndMonthAndYear(tenantId, request.getMonth(), request.getYear())
+            PayrollPeriod p = payrollPeriodRepository.findByMonthAndYear(request.getMonth(), request.getYear())
                     .orElse(null);
             if (p != null) {
                 periodId = p.getId();
@@ -504,15 +500,15 @@ public class DigitalSignatureService {
         }
 
         if (periodId != null) {
-            BankDisbursementOrder order = bankDisbursementOrderRepository.findByTenantIdAndPeriodId(tenantId, periodId)
+            BankDisbursementOrder order = bankDisbursementOrderRepository.findByPeriodId(periodId)
                     .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Kỳ lương chưa có lệnh chi lương ký số để kiểm tra!"));
 
-            PayrollPeriod period = payrollPeriodRepository.findByIdAndTenantId(periodId, tenantId)
+            PayrollPeriod period = payrollPeriodRepository.findById(periodId)
                     .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy thông tin kỳ lương!"));
 
-            TenantBankConfig bankConfig = tenantBankConfigRepository.findByTenantIdAndIsDefaultTrue(tenantId)
+            BankConfig bankConfig = bankConfigRepository.findByIsDefaultTrue()
                     .orElseGet(() -> {
-                        List<TenantBankConfig> configs = tenantBankConfigRepository.findByTenantId(tenantId);
+                        List<BankConfig> configs = bankConfigRepository.findAll();
                         if (!configs.isEmpty()) return configs.get(0);
                         throw new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Chưa có Public Key để xác thực!");
                     });
@@ -523,7 +519,7 @@ public class DigitalSignatureService {
 
             PublicKey publicKey = parsePublicKeyFromPem(bankConfig.getPublicKey());
 
-            List<PayrollSnapshot> snapshots = payrollSnapshotRepository.findByTenantIdAndPeriodId(tenantId, periodId);
+            List<PayrollSnapshot> snapshots = payrollSnapshotRepository.findByPeriodId(periodId);
             String currentCanonicalPayload = buildCanonicalPayrollPayload(period, snapshots);
             String currentHash = sha256Hex(currentCanonicalPayload);
 
@@ -563,7 +559,7 @@ public class DigitalSignatureService {
         if (request.getPayload() != null && request.getSignature() != null) {
             String pem = request.getPublicKeyPem();
             if (pem == null || pem.isBlank()) {
-                TenantBankConfig bankConfig = tenantBankConfigRepository.findByTenantIdAndIsDefaultTrue(tenantId)
+                BankConfig bankConfig = bankConfigRepository.findByIsDefaultTrue()
                         .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy Public Key mặc định!"));
                 pem = bankConfig.getPublicKey();
             }
@@ -585,7 +581,6 @@ public class DigitalSignatureService {
     private DisbursementOrderResponseDTO mapToDisbursementDTO(BankDisbursementOrder order, PayrollPeriod period) {
         return DisbursementOrderResponseDTO.builder()
                 .id(order.getId())
-                .tenantId(order.getTenantId())
                 .periodId(order.getPeriodId())
                 .month(period != null ? period.getMonth() : null)
                 .year(period != null ? period.getYear() : null)

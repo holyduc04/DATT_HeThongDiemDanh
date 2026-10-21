@@ -77,7 +77,7 @@ public class DisbursementWorkflowController {
     @PreAuthorize("hasAuthority('payroll:read_all')")
     public ResponseEntity<ApiResponse<List<DisbursementItem>>> getItems(@PathVariable Long id) {
         Long tenantId = dataScopeService.currentTenantId();
-        List<DisbursementItem> items = disbursementItemRepository.findByTenantIdAndOrderId(tenantId, id);
+        List<DisbursementItem> items = disbursementItemRepository.findByOrderId(id);
         return ResponseEntity.ok(ApiResponse.success(items));
     }
 }

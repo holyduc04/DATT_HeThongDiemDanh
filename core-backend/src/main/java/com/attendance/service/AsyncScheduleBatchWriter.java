@@ -54,7 +54,6 @@ public class AsyncScheduleBatchWriter {
     @Data
     @Builder
     public static class ScheduleTask {
-        private Long tenantId;
         private Long userId;
         private String employeeCode;
         private String fullName;
@@ -96,7 +95,7 @@ public class AsyncScheduleBatchWriter {
     public Shift getCachedShift(Long tenantId, Long shiftId) {
         String key = tenantId + ":" + shiftId;
         return shiftCache.computeIfAbsent(key, k -> 
-            shiftRepository.findByTenantIdAndId(tenantId, shiftId).orElse(null)
+            shiftRepository.findById(shiftId).orElse(null)
         );
     }
 
@@ -134,7 +133,7 @@ public class AsyncScheduleBatchWriter {
             logger.error("[AsyncScheduleBatchWriter] Lỗi khi lưu đợt batch: {}", ex.getMessage(), ex);
             // Rollback quota cho các task bị lỗi trong đợt này
             for (ScheduleTask task : batch) {
-                shiftQuotaService.releaseSlot(task.getTenantId(), task.getShiftId(), task.getScheduleDate());
+                shiftQuotaService.releaseSlot(1L, task.getShiftId(), task.getScheduleDate());
             }
         }
     }
@@ -144,11 +143,9 @@ public class AsyncScheduleBatchWriter {
         List<UserShiftSchedule> entities = new ArrayList<>(batch.size());
 
         for (ScheduleTask task : batch) {
-            Optional<UserShiftSchedule> existingOpt = scheduleRepository.findByTenantIdAndUserIdAndScheduleDate(
-                    task.getTenantId(), task.getUserId(), task.getScheduleDate());
+            Optional<UserShiftSchedule> existingOpt = scheduleRepository.findByUserIdAndScheduleDate(task.getUserId(), task.getScheduleDate());
 
             UserShiftSchedule entity = existingOpt.orElseGet(() -> UserShiftSchedule.builder().build());
-            entity.setTenantId(task.getTenantId());
 
             // Thiết lập user qua proxy reference (không trigger SELECT)
             User userRef = new User();
@@ -156,7 +153,7 @@ public class AsyncScheduleBatchWriter {
             entity.setUser(userRef);
 
             // Thiết lập ca làm việc
-            Shift shiftRef = getCachedShift(task.getTenantId(), task.getShiftId());
+            Shift shiftRef = getCachedShift(1L, task.getShiftId());
             if (shiftRef == null) {
                 shiftRef = new Shift();
                 shiftRef.setId(task.getShiftId());

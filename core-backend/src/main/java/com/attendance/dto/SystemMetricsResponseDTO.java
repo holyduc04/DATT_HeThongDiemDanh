@@ -31,9 +31,6 @@ public class SystemMetricsResponseDTO {
     @Schema(description = "Mức độ sử dụng bộ nhớ JVM (%)", example = "45.0")
     private Double memoryUsagePercent;
 
-    @Schema(description = "Tổng số doanh nghiệp (tenants) trong hệ thống", example = "15")
-    private Long totalTenants;
-
     @Schema(description = "Tổng số người dùng đang hoạt động trong toàn hệ thống", example = "350")
     private Long totalActiveUsers;
 

@@ -35,7 +35,7 @@ public class SalaryAdvanceController {
         int targetYear = year != null ? year : LocalDate.now().getYear();
 
         List<SalaryAdvanceResponseDTO> data = salaryAdvanceService.getAdvancesByMonthAndYear(
-                currentUser.getTenantId() != null ? currentUser.getTenantId() : 1L,
+                1L,
                 targetMonth,
                 targetYear
         );
@@ -46,7 +46,7 @@ public class SalaryAdvanceController {
     public ResponseEntity<ApiResponse<List<SalaryAdvanceResponseDTO>>> getMyAdvances() {
         User currentUser = authenticatedUserService.getCurrentUser();
         List<SalaryAdvanceResponseDTO> data = salaryAdvanceService.getMyAdvances(
-                currentUser.getTenantId() != null ? currentUser.getTenantId() : 1L,
+                1L,
                 currentUser.getId()
         );
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách tạm ứng cá nhân thành công!", data));

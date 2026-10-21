@@ -1,5 +1,4 @@
 const ROLE_LABELS = {
-  ROLE_SUPER_ADMIN: 'Quản trị viên nền tảng (Super Admin)',
   ROLE_ADMIN: 'Quản trị viên IT',
   ROLE_HR_OFFICER: 'Chuyên viên Nhân sự (HR)',
   ROLE_PAYROLL_OFFICER: 'Kế toán Tiền lương (Payroll)',
@@ -8,12 +7,6 @@ const ROLE_LABELS = {
   ROLE_LINE_MANAGER: 'Trưởng phòng ban',
   ROLE_MANAGER: 'Quản lý',
   ROLE_EMPLOYEE: 'Nhân viên',
-};
-
-export const TENANT_STATUS_LABELS = {
-  ACTIVE: 'Đang hoạt động',
-  LOCKED: 'Đã tạm khóa',
-  INACTIVE: 'Ngừng kích hoạt',
 };
 
 const ACCOUNT_STATUS_LABELS = {
@@ -118,7 +111,6 @@ export const getAuditActionLabel = (value) => labelFrom(AUDIT_ACTION_LABELS, val
 export const getMetadataGroupLabel = (value) => labelFrom(METADATA_GROUP_LABELS, value);
 export const getLeaveRequestTypeLabel = (value) => labelFrom(LEAVE_REQUEST_TYPE_LABELS, value);
 export const getDisbursementStatusLabel = (value) => labelFrom(DISBURSEMENT_STATUS_LABELS, value);
-export const getTenantStatusLabel = (value) => labelFrom(TENANT_STATUS_LABELS, value);
 export const getServiceStatusLabel = (value) => labelFrom(SERVICE_STATUS_LABELS, value);
 export const getTimesheetStatusLabel = (value) => labelFrom(TIMESHEET_STATUS_LABELS, value);
 export const getTimesheetConfirmStatusLabel = (value) => labelFrom(TIMESHEET_CONFIRM_STATUS_LABELS, value);
@@ -126,7 +118,6 @@ export const getPayrollRevisionStatusLabel = (value) => labelFrom(PAYROLL_REVISI
 
 export const ROLE_OPTIONS = Object.entries(ROLE_LABELS).map(([value, label]) => ({ value, label }));
 export const ACCOUNT_STATUS_OPTIONS = Object.entries(ACCOUNT_STATUS_LABELS).map(([value, label]) => ({ value, label }));
-export const TENANT_STATUS_OPTIONS = Object.entries(TENANT_STATUS_LABELS).map(([value, label]) => ({ value, label }));
 export const REQUEST_STATUS_OPTIONS = Object.entries(REQUEST_STATUS_LABELS).map(([value, label]) => ({ value, label }));
 export const ATTENDANCE_STATUS_OPTIONS = Object.entries(ATTENDANCE_STATUS_LABELS).map(([value, label]) => ({ value, label }));
 export const AUDIT_ACTION_OPTIONS = Object.entries(AUDIT_ACTION_LABELS).map(([value, label]) => ({ value, label }));
@@ -140,7 +131,6 @@ export const SERVICE_STATUS_OPTIONS = Object.entries(SERVICE_STATUS_LABELS).map(
 
 export const hasRoleLabel = (value) => Object.prototype.hasOwnProperty.call(ROLE_LABELS, value);
 export const hasAccountStatusLabel = (value) => Object.prototype.hasOwnProperty.call(ACCOUNT_STATUS_LABELS, value);
-export const hasTenantStatusLabel = (value) => Object.prototype.hasOwnProperty.call(TENANT_STATUS_LABELS, value);
 export const hasRequestStatusLabel = (value) => Object.prototype.hasOwnProperty.call(REQUEST_STATUS_LABELS, value);
 export const hasAttendanceStatusLabel = (value) => Object.prototype.hasOwnProperty.call(ATTENDANCE_STATUS_LABELS, value);
 export const hasDisbursementStatusLabel = (value) => Object.prototype.hasOwnProperty.call(DISBURSEMENT_STATUS_LABELS, value);

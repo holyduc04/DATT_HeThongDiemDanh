@@ -11,7 +11,7 @@ import java.time.LocalDateTime;
 @Entity
 @Table(name = "bank_disbursement_orders", uniqueConstraints = {
         @UniqueConstraint(name = "uk_disbursement_order_code", columnNames = {"order_code"}),
-        @UniqueConstraint(name = "uk_disbursement_order_period", columnNames = {"tenant_id", "period_id"})
+        @UniqueConstraint(name = "uk_disbursement_order_period", columnNames = {"period_id"})
 })
 @Getter
 @Setter
@@ -24,8 +24,6 @@ public class BankDisbursementOrder {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "tenant_id", nullable = false)
-    private Long tenantId;
 
     @Column(name = "period_id", nullable = false)
     private Long periodId;

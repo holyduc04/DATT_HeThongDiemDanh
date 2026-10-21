@@ -9,7 +9,7 @@ import com.attendance.model.*;
 import com.attendance.repository.BankDisbursementOrderRepository;
 import com.attendance.repository.PayrollPeriodRepository;
 import com.attendance.repository.PayrollSnapshotRepository;
-import com.attendance.repository.TenantBankConfigRepository;
+import com.attendance.repository.BankConfigRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -34,7 +34,7 @@ import static org.mockito.Mockito.*;
 public class DigitalSignatureServiceTest {
 
     @Mock
-    private TenantBankConfigRepository tenantBankConfigRepository;
+    private BankConfigRepository bankConfigRepository;
 
     @Mock
     private BankDisbursementOrderRepository bankDisbursementOrderRepository;
@@ -143,25 +143,23 @@ public class DigitalSignatureServiceTest {
     }
 
     @Test
-    @DisplayName("5. Nghiệp vụ: Khởi tạo cặp khóa PKI và lưu trữ vào TenantBankConfig")
+    @DisplayName("5. Nghiệp vụ: Khởi tạo cặp khóa PKI và lưu trữ vào BankConfig")
     void testGenerateAndSaveTenantKeyPair() {
         Long tenantId = 1L;
-        when(tenantBankConfigRepository.findByTenantIdAndBankProvider(eq(tenantId), eq("VIETINBANK")))
+        when(bankConfigRepository.findByBankProvider(eq("VIETINBANK")))
                 .thenReturn(Optional.empty());
-        when(tenantBankConfigRepository.findByTenantIdAndIsDefaultTrue(eq(tenantId)))
+        when(bankConfigRepository.findByIsDefaultTrue())
                 .thenReturn(Optional.empty());
 
-        when(tenantBankConfigRepository.save(any(TenantBankConfig.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(bankConfigRepository.save(any(BankConfig.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         DigitalSignatureKeyResponseDTO response = digitalSignatureService.generateAndSaveTenantKeyPair(tenantId, "VIETINBANK");
 
         assertNotNull(response);
-        assertEquals(tenantId, response.getTenantId());
         assertEquals("VIETINBANK", response.getBankProvider());
         assertTrue(response.getPublicKeyPem().startsWith("-----BEGIN PUBLIC KEY-----"));
 
-        verify(tenantBankConfigRepository, times(1)).save(argThat(config ->
-                config.getTenantId().equals(tenantId) &&
+        verify(bankConfigRepository, times(1)).save(argThat(config ->
                 config.getPublicKey().startsWith("-----BEGIN PUBLIC KEY-----") &&
                 config.getPrivateKey() != null &&
                 !config.getPrivateKey().contains("BEGIN PRIVATE KEY") // Đã mã hóa AES-256
@@ -177,13 +175,12 @@ public class DigitalSignatureServiceTest {
 
         PayrollPeriod draftPeriod = PayrollPeriod.builder()
                 .id(periodId)
-                .tenantId(tenantId)
                 .month(10)
                 .year(2026)
                 .status(com.attendance.enums.PayrollPeriodStatus.DRAFT) // Chưa khóa sổ niêm phong
                 .build();
 
-        when(payrollPeriodRepository.findByIdAndTenantId(periodId, tenantId)).thenReturn(Optional.of(draftPeriod));
+        when(payrollPeriodRepository.findById(periodId)).thenReturn(Optional.of(draftPeriod));
 
         AppException ex = assertThrows(AppException.class, () -> {
             digitalSignatureService.signPayrollPeriod(periodId, tenantId, signer);
@@ -201,7 +198,6 @@ public class DigitalSignatureServiceTest {
 
         PayrollPeriod lockedPeriod = PayrollPeriod.builder()
                 .id(periodId)
-                .tenantId(tenantId)
                 .month(10)
                 .year(2026)
                 .status(com.attendance.enums.PayrollPeriodStatus.LOCKED)
@@ -213,8 +209,8 @@ public class DigitalSignatureServiceTest {
         String privPem = digitalSignatureService.exportPrivateKeyToPem(keyPair.getPrivate());
         String encPriv = digitalSignatureService.encryptAesGcm(privPem, TEST_SECRET_KEY);
 
-        TenantBankConfig bankConfig = TenantBankConfig.builder()
-                .tenantId(tenantId)
+        BankConfig bankConfig = BankConfig.builder()
+
                 .bankProvider("VIETINBANK")
                 .publicKey(pubPem)
                 .privateKey(encPriv)
@@ -233,17 +229,16 @@ public class DigitalSignatureServiceTest {
         PayrollSnapshot snapshot = PayrollSnapshot.builder()
                 .id(1L)
                 .period(lockedPeriod)
-                .tenantId(tenantId)
                 .user(emp)
                 .employeeCode("EMP001")
                 .fullName("Trần Thị B")
                 .finalSalary(25000000L)
                 .build();
 
-        when(payrollPeriodRepository.findByIdAndTenantId(periodId, tenantId)).thenReturn(Optional.of(lockedPeriod));
-        when(tenantBankConfigRepository.findByTenantIdAndIsDefaultTrue(tenantId)).thenReturn(Optional.of(bankConfig));
-        when(payrollSnapshotRepository.findByTenantIdAndPeriodId(tenantId, periodId)).thenReturn(List.of(snapshot));
-        when(bankDisbursementOrderRepository.findByTenantIdAndPeriodId(tenantId, periodId)).thenReturn(Optional.empty());
+        when(payrollPeriodRepository.findById(periodId)).thenReturn(Optional.of(lockedPeriod));
+        when(bankConfigRepository.findByIsDefaultTrue()).thenReturn(Optional.of(bankConfig));
+        when(payrollSnapshotRepository.findByPeriodId(periodId)).thenReturn(List.of(snapshot));
+        when(bankDisbursementOrderRepository.findByPeriodId(periodId)).thenReturn(Optional.empty());
         when(bankDisbursementOrderRepository.save(any(BankDisbursementOrder.class))).thenAnswer(invocation -> {
             BankDisbursementOrder order = invocation.getArgument(0);
             order.setId(55L);
@@ -274,7 +269,6 @@ public class DigitalSignatureServiceTest {
 
         PayrollPeriod lockedPeriod = PayrollPeriod.builder()
                 .id(periodId)
-                .tenantId(tenantId)
                 .month(10)
                 .year(2026)
                 .status(com.attendance.enums.PayrollPeriodStatus.LOCKED)
@@ -284,8 +278,8 @@ public class DigitalSignatureServiceTest {
         KeyPair keyPair = digitalSignatureService.generateRsaKeyPair();
         String pubPem = digitalSignatureService.exportPublicKeyToPem(keyPair.getPublic());
 
-        TenantBankConfig bankConfig = TenantBankConfig.builder()
-                .tenantId(tenantId)
+        BankConfig bankConfig = BankConfig.builder()
+
                 .publicKey(pubPem)
                 .isDefault(true)
                 .build();
@@ -294,7 +288,6 @@ public class DigitalSignatureServiceTest {
         PayrollSnapshot originalSnapshot = PayrollSnapshot.builder()
                 .id(1L)
                 .period(lockedPeriod)
-                .tenantId(tenantId)
                 .employeeCode("EMP001")
                 .fullName("Trần Thị B")
                 .finalSalary(25000000L)
@@ -306,7 +299,6 @@ public class DigitalSignatureServiceTest {
 
         BankDisbursementOrder order = BankDisbursementOrder.builder()
                 .id(55L)
-                .tenantId(tenantId)
                 .periodId(periodId)
                 .orderCode("DSB-TEST-001")
                 .payloadHash(originalHash)
@@ -317,16 +309,15 @@ public class DigitalSignatureServiceTest {
         PayrollSnapshot tamperedSnapshot = PayrollSnapshot.builder()
                 .id(1L)
                 .period(lockedPeriod)
-                .tenantId(tenantId)
                 .employeeCode("EMP001")
                 .fullName("Trần Thị B")
                 .finalSalary(50000000L) // Bị sửa
                 .build();
 
-        when(bankDisbursementOrderRepository.findByTenantIdAndPeriodId(tenantId, periodId)).thenReturn(Optional.of(order));
-        when(payrollPeriodRepository.findByIdAndTenantId(periodId, tenantId)).thenReturn(Optional.of(lockedPeriod));
-        when(tenantBankConfigRepository.findByTenantIdAndIsDefaultTrue(tenantId)).thenReturn(Optional.of(bankConfig));
-        when(payrollSnapshotRepository.findByTenantIdAndPeriodId(tenantId, periodId)).thenReturn(List.of(tamperedSnapshot));
+        when(bankDisbursementOrderRepository.findByPeriodId(periodId)).thenReturn(Optional.of(order));
+        when(payrollPeriodRepository.findById(periodId)).thenReturn(Optional.of(lockedPeriod));
+        when(bankConfigRepository.findByIsDefaultTrue()).thenReturn(Optional.of(bankConfig));
+        when(payrollSnapshotRepository.findByPeriodId(periodId)).thenReturn(List.of(tamperedSnapshot));
 
         DigitalSignatureVerifyRequestDTO request = DigitalSignatureVerifyRequestDTO.builder()
                 .periodId(periodId)

@@ -10,10 +10,8 @@ import java.util.Optional;
 @Repository
 public interface PayrollRevisionRepository extends JpaRepository<PayrollRevision, Long> {
 
-    Optional<PayrollRevision> findByTenantIdAndRunIdAndRevisionNumber(
-            Long tenantId, Long runId, Integer revisionNumber);
+    Optional<PayrollRevision> findByRunIdAndRevisionNumber(Long runId, Integer revisionNumber);
 
-    Optional<PayrollRevision> findByTenantIdAndId(Long tenantId, Long id);
 
-    List<PayrollRevision> findByTenantIdAndRunIdOrderByRevisionNumberDesc(Long tenantId, Long runId);
+    List<PayrollRevision> findByRunIdOrderByRevisionNumberDesc(Long runId);
 }

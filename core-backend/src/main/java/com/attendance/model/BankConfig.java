@@ -8,22 +8,20 @@ import org.hibernate.annotations.UpdateTimestamp;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "tenant_bank_configs", uniqueConstraints = {
-        @UniqueConstraint(name = "uk_tenant_bank_provider", columnNames = {"tenant_id", "bank_provider"})
+@Table(name = "bank_configs", uniqueConstraints = {
+        @UniqueConstraint(name = "uk_tenant_bank_provider", columnNames = {"bank_provider"})
 })
 @Getter
 @Setter
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-public class TenantBankConfig {
+public class BankConfig {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "tenant_id", nullable = false)
-    private Long tenantId;
 
     @Builder.Default
     @Column(name = "bank_provider", nullable = false, length = 30)

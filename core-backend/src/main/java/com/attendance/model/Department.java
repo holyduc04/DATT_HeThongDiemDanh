@@ -23,8 +23,6 @@ public class Department {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "tenant_id", nullable = false)
-    private Long tenantId;
 
     @Column(name = "department_code", unique = true, nullable = false, length = 50)
     private String departmentCode;

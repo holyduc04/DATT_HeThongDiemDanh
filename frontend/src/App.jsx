@@ -19,7 +19,6 @@ import { EmployeeLeaves } from './pages/employee/EmployeeLeaves';
 
 // Admin Pages
 import { AdminDashboard } from './pages/admin/AdminDashboard';
-import { ManageTenants } from './pages/admin/ManageTenants';
 import { ManageBranches } from './pages/admin/ManageBranches';
 import { ManageDepartments } from './pages/admin/ManageDepartments';
 import { ManageUsers } from './pages/admin/ManageUsers';
@@ -39,9 +38,6 @@ export default function App() {
   const getDefaultRedirect = () => {
     if (!isAuthenticated) return <Navigate to="/login" replace />;
     if (mustChangePassword) return <Navigate to="/change-password" replace />;
-    if (hasAnyPermission(['platform:tenant_manage', 'platform:monitoring'])) {
-      return <Navigate to="/admin/tenants" replace />;
-    }
     if (hasAnyPermission(['payroll:calculate', 'payroll:read_all', 'payroll:sign_lock']) && !hasAnyPermission(['report:executive', 'report:department'])) {
       return <Navigate to="/admin/payroll" replace />;
     }
@@ -99,7 +95,6 @@ export default function App() {
         path="/admin"
         element={
           <ProtectedRoute allowedPermissions={[
-            'platform:tenant_manage', 'platform:monitoring',
             'report:executive', 'report:department',
             'user:read_core', 'user:read', 'user:create',
             'org:write', 'shift:write', 'schedule:assign',
@@ -114,9 +109,7 @@ export default function App() {
         <Route
           index
           element={
-            hasAnyPermission(['platform:tenant_manage', 'platform:monitoring']) ? (
-              <Navigate to="/admin/tenants" replace />
-            ) : (hasAnyPermission(['payroll:calculate', 'payroll:read_all', 'payroll:sign_lock']) && !hasAnyPermission(['report:executive', 'report:department'])) ? (
+            (hasAnyPermission(['payroll:calculate', 'payroll:read_all', 'payroll:sign_lock']) && !hasAnyPermission(['report:executive', 'report:department'])) ? (
               <Navigate to="/admin/payroll" replace />
             ) : (
               <Navigate to="/admin/dashboard" replace />
@@ -124,23 +117,9 @@ export default function App() {
           }
         />
         <Route
-          path="tenants"
-          element={
-            <ProtectedRoute
-              allowedRoles={['ROLE_SUPER_ADMIN']}
-              allowedPermissions={['platform:tenant_manage', 'tenant:read_all']}
-            >
-              <ManageTenants />
-            </ProtectedRoute>
-          }
-        />
-        <Route
           path="system-monitoring"
           element={
-            <ProtectedRoute
-              allowedRoles={['ROLE_SUPER_ADMIN']}
-              allowedPermissions={['platform:monitoring', 'system:monitoring', 'system:config']}
-            >
+            <ProtectedRoute allowedPermissions={['system:config']}>
               <SystemMonitoring />
             </ProtectedRoute>
           }

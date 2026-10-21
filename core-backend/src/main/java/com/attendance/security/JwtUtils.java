@@ -41,7 +41,6 @@ public class JwtUtils {
         var builder = Jwts.builder()
                 .setSubject(user.getEmail())
                 .claim("id", user.getId())
-                .claim("tenantId", user.getTenantId())
                 .claim("role", user.getRole())
                 .claim("status", user.getStatus())
                 .claim("mustChangePassword", user.getMustChangePassword())
@@ -61,11 +60,6 @@ public class JwtUtils {
     public Long getIdFromToken(String token) {
         return Jwts.parserBuilder().setSigningKey(key).build()
                 .parseClaimsJws(token).getBody().get("id", Long.class);
-    }
-
-    public Long getTenantIdFromToken(String token) {
-        return Jwts.parserBuilder().setSigningKey(key).build()
-                .parseClaimsJws(token).getBody().get("tenantId", Long.class);
     }
 
     public String getRoleFromToken(String token) {

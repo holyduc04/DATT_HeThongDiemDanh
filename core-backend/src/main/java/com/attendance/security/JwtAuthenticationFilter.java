@@ -48,7 +48,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             String status = jwtUtils.getStatusFromToken(token);
             Boolean mustChangePassword = jwtUtils.getMustChangePasswordFromToken(token);
 
-            if (status == null || AccountStatus.fromValue(status) == AccountStatus.INACTIVE) {
+            // Từ chối cả token cũ của vai trò nền tảng đã ngừng sử dụng.
+            if (status == null || AccountStatus.fromValue(status) == AccountStatus.INACTIVE
+                    || "ROLE_SUPER_ADMIN".equals(role) || roles.contains("ROLE_SUPER_ADMIN")) {
                 response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
                 response.setContentType("application/json;charset=UTF-8");
                 response.getWriter().write("{\"error\": \"Tài khoản của bạn không tồn tại hoặc đã bị khóa!\"}");
@@ -82,10 +84,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             }
 
             // Tạo đối tượng User nhẹ (in-memory) từ thông tin Token để cấp cho SecurityContext
-            Long tenantId = jwtUtils.getTenantIdFromToken(token);
             User userPrincipal = User.builder()
                     .id(userId)
-                    .tenantId(tenantId)
                     .role(role)
                 .status(com.attendance.enums.AccountStatus.fromValue(status))
                     .mustChangePassword(mustChangePassword)

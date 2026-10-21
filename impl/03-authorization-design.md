@@ -79,7 +79,7 @@ DTO hành chính phải loại baseSalary, role, grants, tenant và bank raw kh�
 | --- | --- | --- |
 | ROLE_MANAGER | ROLE_LINE_MANAGER | Xác định DEPT_DIRECT/UNIT_TREE từ quyết định bổ nhiệm; mapping dữ liệu, không fallback runtime |
 | user:read | user:read_core | Chuyển sau khi DTO tách trường tài chính |
-| user:create / user:update | user:onboard / user:profile_update | Chỉ seed đúng HR; không giữ quyền ADMIN qua alias |
+| user:create / user:update | user:onboard / user:profile_update | Runtime hiện cấp `user:create` cho HR và Admin theo yêu cầu vận hành; không alias ngầm sang `user:onboard`. Matrix đích vẫn cần chốt riêng quyền onboarding. |
 | org:write | structure_propose, structure_approve, device_location_manage | Tách theo vai trò và use case; không map một quyền thành cả ba |
 | shift:write | shift:policy_propose / shift:policy_approve | Tách tác giả và người duyệt |
 | leave:submit / correction:submit | leave:submit_own | Typed request; các action approve vẫn tách riêng |

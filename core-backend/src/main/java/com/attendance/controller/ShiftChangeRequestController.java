@@ -110,16 +110,15 @@ public class ShiftChangeRequestController {
             if (!dataScopeService.canAccessUser(userId)) {
                 throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền gửi đơn cho nhân viên này");
             }
-            User user = userRepository.findByTenantIdAndIdIn(tenantId, List.of(userId)).stream().findFirst()
+            User user = userRepository.findByIdIn(List.of(userId)).stream().findFirst()
                     .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
 
-            Shift requestedShift = shiftRepository.findByTenantIdAndId(tenantId, requestedShiftId)
+            Shift requestedShift = shiftRepository.findById(requestedShiftId)
                     .orElseThrow(() -> new AppException(ErrorCode.SHIFT_NOT_FOUND));
 
             // Xác định ca hiện tại (xếp ca riêng hoặc ca mặc định của nhân viên)
             Shift currentShift = user.getShift();
-            Optional<UserShiftSchedule> existingSchedule = scheduleRepository.findByTenantIdAndUserIdAndScheduleDate(
-                    tenantId, userId, targetDate);
+            Optional<UserShiftSchedule> existingSchedule = scheduleRepository.findByUserIdAndScheduleDate(userId, targetDate);
             if (existingSchedule.isPresent()) {
                 currentShift = existingSchedule.get().getShift();
             }
@@ -129,12 +128,11 @@ public class ShiftChangeRequestController {
                 if (targetUserId.equals(userId)) {
                     throw new AppException(ErrorCode.VAL_INVALID_INPUT, "Không thể đổi ca với chính mình!");
                 }
-                targetUser = userRepository.findByTenantIdAndIdIn(tenantId, List.of(targetUserId)).stream().findFirst()
+                targetUser = userRepository.findByIdIn(List.of(targetUserId)).stream().findFirst()
                         .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND, "Không tìm thấy đồng nghiệp muốn đổi ca"));
             }
 
             ShiftChangeRequest request = ShiftChangeRequest.builder()
-                    .tenantId(user.getTenantId())
                     .user(user)
                     .targetUser(targetUser)
                     .targetDate(targetDate)
@@ -162,7 +160,7 @@ public class ShiftChangeRequestController {
     @PostMapping("/{id}/peer-accept")
     public ResponseEntity<ApiResponse<ShiftChangeRequestDTO>> peerAcceptShiftRequest(@PathVariable Long id) {
         User currentUser = authenticatedUserService.getCurrentUser();
-        ShiftChangeRequest request = shiftChangeRequestRepository.findByTenantIdAndId(dataScopeService.currentTenantId(), id)
+        ShiftChangeRequest request = shiftChangeRequestRepository.findById(id)
                 .orElseThrow(() -> new AppException(ErrorCode.SHIFT_REQUEST_NOT_FOUND));
 
         if (request.getTargetUser() == null || currentUser == null || !request.getTargetUser().getId().equals(currentUser.getId())) {
@@ -184,8 +182,7 @@ public class ShiftChangeRequestController {
     @GetMapping("/my-requests")
     public ResponseEntity<ApiResponse<List<ShiftChangeRequestDTO>>> getMyShiftRequests(@RequestParam(required = false) Long userId) {
         User current = authenticatedUserService.getCurrentUser();
-        List<ShiftChangeRequest> list = shiftChangeRequestRepository.findByTenantIdAndUserIdOrderByCreatedAtDesc(
-                dataScopeService.currentTenantId(), current.getId());
+        List<ShiftChangeRequest> list = shiftChangeRequestRepository.findByUserIdOrderByCreatedAtDesc(current.getId());
         List<ShiftChangeRequestDTO> dtos = list.stream()
                 .map(ShiftChangeRequestDTO::fromEntity)
                 .collect(Collectors.toList());
@@ -195,8 +192,7 @@ public class ShiftChangeRequestController {
     // 4. Admin / Manager lấy danh sách các đơn chờ duyệt
     @GetMapping("/pending")
     public ResponseEntity<ApiResponse<List<ShiftChangeRequestDTO>>> getPendingShiftRequests() {
-        List<ShiftChangeRequest> list = shiftChangeRequestRepository.findByTenantIdAndStatusOrderByCreatedAtDesc(
-                dataScopeService.currentTenantId(), ApprovalStatus.PENDING.value())
+        List<ShiftChangeRequest> list = shiftChangeRequestRepository.findByStatusOrderByCreatedAtDesc(ApprovalStatus.PENDING.value())
                 .stream()
                 .filter(request -> dataScopeService.canAccessUser(request.getUser().getId()))
                 .toList();
@@ -210,7 +206,7 @@ public class ShiftChangeRequestController {
     @PostMapping("/{id}/approve")
     @Transactional
     public ResponseEntity<ApiResponse<ShiftChangeRequestDTO>> approveShiftRequest(@PathVariable Long id, @RequestParam(required = false) Long approverId) {
-        ShiftChangeRequest request = shiftChangeRequestRepository.findByTenantIdAndId(dataScopeService.currentTenantId(), id)
+        ShiftChangeRequest request = shiftChangeRequestRepository.findById(id)
                 .orElseThrow(() -> new AppException(ErrorCode.SHIFT_REQUEST_NOT_FOUND));
 
         if (request.getStatus() != ApprovalStatus.PENDING) {
@@ -241,11 +237,9 @@ public class ShiftChangeRequestController {
         shiftChangeRequestRepository.save(request);
 
         // TỰ ĐỘNG CẬP NHẬT LỊCH XẾP CA (UserShiftSchedule) CHO PEER A
-        Optional<UserShiftSchedule> existingScheduleA = scheduleRepository.findByTenantIdAndUserIdAndScheduleDate(
-                request.getTenantId(), request.getUser().getId(), request.getTargetDate());
+        Optional<UserShiftSchedule> existingScheduleA = scheduleRepository.findByUserIdAndScheduleDate(request.getUser().getId(), request.getTargetDate());
 
         UserShiftSchedule scheduleA = existingScheduleA.orElseGet(() -> UserShiftSchedule.builder().build());
-        scheduleA.setTenantId(request.getTenantId());
         scheduleA.setUser(request.getUser());
         scheduleA.setShift(request.getRequestedShift());
         scheduleA.setScheduleDate(request.getTargetDate());
@@ -254,10 +248,8 @@ public class ShiftChangeRequestController {
 
         // NẾU LÀ ĐỔI CA 2 CHIỀU: CẬP NHẬT LỊCH CHO PEER B
         if (request.getTargetUser() != null && request.getCurrentShift() != null) {
-            Optional<UserShiftSchedule> existingScheduleB = scheduleRepository.findByTenantIdAndUserIdAndScheduleDate(
-                    request.getTenantId(), request.getTargetUser().getId(), request.getTargetDate());
+            Optional<UserShiftSchedule> existingScheduleB = scheduleRepository.findByUserIdAndScheduleDate(request.getTargetUser().getId(), request.getTargetDate());
             UserShiftSchedule scheduleB = existingScheduleB.orElseGet(() -> UserShiftSchedule.builder().build());
-            scheduleB.setTenantId(request.getTenantId());
             scheduleB.setUser(request.getTargetUser());
             scheduleB.setShift(request.getCurrentShift());
             scheduleB.setScheduleDate(request.getTargetDate());
@@ -268,7 +260,6 @@ public class ShiftChangeRequestController {
         // Lưu vết quyết định phê duyệt ApprovalDecision
         if (approvalDecisionRepository != null && approver != null) {
             approvalDecisionRepository.save(ApprovalDecision.builder()
-                    .tenantId(request.getTenantId())
                     .requestType("SHIFT_SWAP")
                     .requestId(request.getId())
                     .approverId(approver.getId())
@@ -294,7 +285,7 @@ public class ShiftChangeRequestController {
             @PathVariable Long id,
             @RequestParam(required = false) Long approverId,
             @RequestBody(required = false) Map<String, Object> body) {
-        ShiftChangeRequest request = shiftChangeRequestRepository.findByTenantIdAndId(dataScopeService.currentTenantId(), id)
+        ShiftChangeRequest request = shiftChangeRequestRepository.findById(id)
                 .orElseThrow(() -> new AppException(ErrorCode.SHIFT_REQUEST_NOT_FOUND));
 
         if (request.getStatus() != ApprovalStatus.PENDING) {
@@ -323,12 +314,11 @@ public class ShiftChangeRequestController {
         shiftChangeRequestRepository.save(request);
 
         // Giải phóng slot quota đã giữ trong RAM nếu đơn bị từ chối
-        shiftQuotaService.releaseSlot(request.getTenantId(), request.getRequestedShift().getId(), request.getTargetDate());
+        shiftQuotaService.releaseSlot(1L, request.getRequestedShift().getId(), request.getTargetDate());
 
         // Lưu vết quyết định từ chối ApprovalDecision
         if (approvalDecisionRepository != null && approver != null) {
             approvalDecisionRepository.save(ApprovalDecision.builder()
-                    .tenantId(request.getTenantId())
                     .requestType("SHIFT_SWAP")
                     .requestId(request.getId())
                     .approverId(approver.getId())

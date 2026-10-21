@@ -4,7 +4,6 @@ import com.attendance.dto.SystemHealthResponseDTO;
 import com.attendance.dto.SystemMetricsResponseDTO;
 import com.attendance.model.Attendance;
 import com.attendance.repository.AttendanceRepository;
-import com.attendance.repository.TenantRepository;
 import com.attendance.repository.UserRepository;
 import com.zaxxer.hikari.HikariDataSource;
 import lombok.RequiredArgsConstructor;
@@ -35,7 +34,6 @@ import java.util.*;
 public class SystemMonitoringService {
 
     private final DataSource dataSource;
-    private final TenantRepository tenantRepository;
     private final UserRepository userRepository;
     private final AttendanceRepository attendanceRepository;
     private final SystemTrafficMetricsCollector metricsCollector;
@@ -105,8 +103,7 @@ public class SystemMonitoringService {
         double memoryUsagePercent = calculateMemoryUsagePercent();
         double cpuUsagePercent = calculateCpuUsagePercent();
 
-        // 3. Nghiệp vụ: Tenants, Active Users, Check-in hôm nay
-        long totalTenants = tenantRepository.count();
+        // 3. Nghiệp vụ: nhân sự hoạt động và lượt chấm công hôm nay
         long totalActiveUsers = userRepository.countActiveUsers();
 
         Date today = Date.valueOf(LocalDate.now());
@@ -137,7 +134,6 @@ public class SystemMonitoringService {
                 .averageLatencyMs(averageLatencyMs)
                 .cpuUsagePercent(cpuUsagePercent)
                 .memoryUsagePercent(memoryUsagePercent)
-                .totalTenants(totalTenants)
                 .totalActiveUsers(totalActiveUsers)
                 .totalCheckInsToday(totalCheckInsToday)
                 .hourlyAttendanceTraffic(hourlyTraffic)

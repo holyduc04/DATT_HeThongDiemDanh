@@ -10,7 +10,7 @@ import java.util.Optional;
 @Repository
 public interface PayrollLineRepository extends JpaRepository<PayrollLine, Long> {
 
-    List<PayrollLine> findByTenantIdAndPayrollRevisionId(Long tenantId, Long payrollRevisionId);
+    List<PayrollLine> findByPayrollRevisionId(Long payrollRevisionId);
 
-    Optional<PayrollLine> findByTenantIdAndPayrollRevisionIdAndUserId(Long tenantId, Long payrollRevisionId, Long userId);
+    Optional<PayrollLine> findByPayrollRevisionIdAndUserId(Long payrollRevisionId, Long userId);
 }

@@ -10,7 +10,7 @@ import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "timesheet_periods", uniqueConstraints = {
-        @UniqueConstraint(name = "uk_timesheet_period_tenant_month_year", columnNames = {"tenant_id", "`month`", "`year`"})
+        @UniqueConstraint(name = "uk_timesheet_period_tenant_month_year", columnNames = {"`month`", "`year`"})
 })
 @Getter
 @Setter
@@ -23,8 +23,6 @@ public class TimesheetPeriod {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "tenant_id", nullable = false)
-    private Long tenantId;
 
     @Column(name = "`month`", nullable = false)
     private Integer month;

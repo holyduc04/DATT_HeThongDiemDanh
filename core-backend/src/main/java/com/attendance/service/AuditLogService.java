@@ -20,7 +20,7 @@ public class AuditLogService {
             String oldValues,
             String newValues) {
         return recordForTenant(
-                performedBy != null ? performedBy.getTenantId() : null,
+                performedBy != null ? 1L : null,
                 action,
                 entityName,
                 entityId,
@@ -48,7 +48,6 @@ public class AuditLogService {
             String oldValues,
             String newValues) {
         AuditLog log = AuditLog.builder()
-                .tenantId(tenantId)
                 .action(action)
                 .entityName(entityName)
                 .entityId(entityId)

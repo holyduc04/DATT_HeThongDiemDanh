@@ -10,9 +10,7 @@ import java.util.Optional;
 @Repository
 public interface TimesheetDeptConfirmationRepository extends JpaRepository<TimesheetDeptConfirmation, Long> {
 
-    Optional<TimesheetDeptConfirmation> findByTenantIdAndPeriodIdAndRevisionNumberAndDepartmentId(
-            Long tenantId, Long periodId, Integer revisionNumber, Long departmentId);
+    Optional<TimesheetDeptConfirmation> findByPeriodIdAndRevisionNumberAndDepartmentId(Long periodId, Integer revisionNumber, Long departmentId);
 
-    List<TimesheetDeptConfirmation> findByTenantIdAndPeriodIdAndRevisionNumber(
-            Long tenantId, Long periodId, Integer revisionNumber);
+    List<TimesheetDeptConfirmation> findByPeriodIdAndRevisionNumber(Long periodId, Integer revisionNumber);
 }

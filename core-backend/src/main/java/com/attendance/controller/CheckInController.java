@@ -216,7 +216,7 @@ public class CheckInController {
     @PostMapping("/manual-checkout/{id}")
     public ResponseEntity<ApiResponse<Void>> manualCheckout(@PathVariable Long id) {
         User operator = authenticatedUserService.getCurrentUser();
-        Attendance att = attendanceRepository.findByTenantIdAndId(dataScopeService.currentTenantId(), id).orElse(null);
+        Attendance att = attendanceRepository.findById(id).orElse(null);
         if (att == null) {
             throw new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy bản ghi điểm danh!");
         }
@@ -249,7 +249,6 @@ public class CheckInController {
                 .performedBy(operator.getEmail())
                 .oldValues(oldValues)
                 .newValues(describeAttendance(att))
-                .tenantId(dataScopeService.currentTenantId())
                 .build();
         auditLogRepository.save(log);
 

@@ -4,7 +4,6 @@ import com.attendance.dto.SystemHealthResponseDTO;
 import com.attendance.dto.SystemMetricsResponseDTO;
 import com.attendance.model.Attendance;
 import com.attendance.repository.AttendanceRepository;
-import com.attendance.repository.TenantRepository;
 import com.attendance.repository.UserRepository;
 import com.zaxxer.hikari.HikariDataSource;
 import com.zaxxer.hikari.HikariPoolMXBean;
@@ -38,9 +37,6 @@ public class SystemMonitoringServiceTest {
 
     @Mock
     private DataSource dataSource;
-
-    @Mock
-    private TenantRepository tenantRepository;
 
     @Mock
     private UserRepository userRepository;
@@ -111,7 +107,7 @@ public class SystemMonitoringServiceTest {
         when(mockConnection.isValid(anyInt())).thenReturn(true);
 
         SystemMonitoringService customService = new SystemMonitoringService(
-                hikariDataSource, tenantRepository, userRepository, attendanceRepository, metricsCollector
+                hikariDataSource, userRepository, attendanceRepository, metricsCollector
         );
         ReflectionTestUtils.setField(customService, "aiServiceUrl", "http://localhost:5000");
 
@@ -123,14 +119,13 @@ public class SystemMonitoringServiceTest {
     }
 
     @Test
-    @DisplayName("Kiểm tra System Metrics: lưu lượng, doanh nghiệp, người dùng và phân bổ điểm danh 24 giờ")
+    @DisplayName("Kiểm tra System Metrics: lưu lượng, người dùng và phân bổ điểm danh 24 giờ")
     void testGetSystemMetrics_Comprehensive() {
         // Giả lập traffic metrics
         metricsCollector.recordRequest(200, 20);
         metricsCollector.recordRequest(201, 30);
         metricsCollector.recordRequest(500, 100);
 
-        when(tenantRepository.count()).thenReturn(12L);
         when(userRepository.countActiveUsers()).thenReturn(350L);
 
         // Giả lập danh sách điểm danh hôm nay với các mốc giờ 8h, 8h, 9h, 14h
@@ -150,7 +145,6 @@ public class SystemMonitoringServiceTest {
         assertEquals(66.7, metrics.getSuccessRatePercent());
         assertEquals(50.0, metrics.getAverageLatencyMs());
 
-        assertEquals(12L, metrics.getTotalTenants());
         assertEquals(350L, metrics.getTotalActiveUsers());
         assertEquals(4L, metrics.getTotalCheckInsToday()); // Chỉ đếm các record có checkInTime != null
 

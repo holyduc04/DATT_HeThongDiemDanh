@@ -64,21 +64,21 @@ public class TimesheetServiceTest {
 
     @BeforeEach
     void setUp() {
-        operator = User.builder().id(1L).tenantId(10L).fullName("HR Lead").role(UserRole.HR_OFFICER.value()).build();
-        dept1 = Department.builder().id(101L).tenantId(10L).departmentName("Phòng Kỹ thuật").build();
-        dept2 = Department.builder().id(102L).tenantId(10L).departmentName("Phòng Kinh doanh").build();
+        operator = User.builder().id(1L).fullName("HR Lead").role(UserRole.HR_OFFICER.value()).build();
+        dept1 = Department.builder().id(101L).departmentName("Phòng Kỹ thuật").build();
+        dept2 = Department.builder().id(102L).departmentName("Phòng Kinh doanh").build();
     }
 
     @Test
     @DisplayName("Khởi tạo kỳ công mới: Tự động tạo TimesheetPeriod OPEN và tạo confirmations PENDING cho tất cả phòng ban")
     void testGetOrCreatePeriod_CreatesNewPeriodWithPendingDepts() {
-        when(periodRepository.findByTenantIdAndMonthAndYear(10L, 10, 2026)).thenReturn(Optional.empty());
+        when(periodRepository.findByMonthAndYear(10, 2026)).thenReturn(Optional.empty());
         when(periodRepository.save(any(TimesheetPeriod.class))).thenAnswer(inv -> {
             TimesheetPeriod p = inv.getArgument(0);
             p.setId(1L);
             return p;
         });
-        when(departmentRepository.findByTenantId(10L)).thenReturn(List.of(dept1, dept2));
+        when(departmentRepository.findAll()).thenReturn(List.of(dept1, dept2));
 
         TimesheetPeriod period = timesheetService.getOrCreatePeriod(10L, 10, 2026);
 
@@ -92,12 +92,12 @@ public class TimesheetServiceTest {
     @Test
     @DisplayName("Xác nhận phòng ban: Cập nhật trạng thái CONFIRMED và lưu audit log")
     void testConfirmDepartment_Success() {
-        TimesheetPeriod period = TimesheetPeriod.builder().id(1L).tenantId(10L).status(com.attendance.enums.TimesheetPeriodStatus.OPEN).currentRevision(1).build();
-        when(periodRepository.findByTenantIdAndId(10L, 1L)).thenReturn(Optional.of(period));
+        TimesheetPeriod period = TimesheetPeriod.builder().id(1L).status(com.attendance.enums.TimesheetPeriodStatus.OPEN).currentRevision(1).build();
+        when(periodRepository.findById(1L)).thenReturn(Optional.of(period));
 
         TimesheetDeptConfirmation existingConf = TimesheetDeptConfirmation.builder()
-                .id(5L).tenantId(10L).periodId(1L).revisionNumber(1).departmentId(101L).status(com.attendance.enums.TimesheetDeptConfirmationStatus.PENDING).build();
-        when(confirmationRepository.findByTenantIdAndPeriodIdAndRevisionNumberAndDepartmentId(10L, 1L, 1, 101L))
+                .id(5L).periodId(1L).revisionNumber(1).departmentId(101L).status(com.attendance.enums.TimesheetDeptConfirmationStatus.PENDING).build();
+        when(confirmationRepository.findByPeriodIdAndRevisionNumberAndDepartmentId(1L, 1, 101L))
                 .thenReturn(Optional.of(existingConf));
         when(confirmationRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
@@ -112,16 +112,16 @@ public class TimesheetServiceTest {
     @Test
     @DisplayName("Khóa bảng công toàn công ty: Thất bại khi còn phòng ban chưa xác nhận")
     void testLockCompany_FailsWhenDepartmentNotConfirmed() {
-        TimesheetPeriod period = TimesheetPeriod.builder().id(1L).tenantId(10L).status(com.attendance.enums.TimesheetPeriodStatus.OPEN).currentRevision(1).build();
-        when(periodRepository.findByTenantIdAndId(10L, 1L)).thenReturn(Optional.of(period));
-        when(departmentRepository.findByTenantId(10L)).thenReturn(List.of(dept1, dept2));
+        TimesheetPeriod period = TimesheetPeriod.builder().id(1L).status(com.attendance.enums.TimesheetPeriodStatus.OPEN).currentRevision(1).build();
+        when(periodRepository.findById(1L)).thenReturn(Optional.of(period));
+        when(departmentRepository.findAll()).thenReturn(List.of(dept1, dept2));
 
         TimesheetDeptConfirmation conf1 = TimesheetDeptConfirmation.builder()
                 .departmentId(101L).status(com.attendance.enums.TimesheetDeptConfirmationStatus.CONFIRMED).build();
         TimesheetDeptConfirmation conf2 = TimesheetDeptConfirmation.builder()
                 .departmentId(102L).status(com.attendance.enums.TimesheetDeptConfirmationStatus.PENDING).build(); // Dept 2 chưa duyệt
 
-        when(confirmationRepository.findByTenantIdAndPeriodIdAndRevisionNumber(10L, 1L, 1))
+        when(confirmationRepository.findByPeriodIdAndRevisionNumber(1L, 1))
                 .thenReturn(List.of(conf1, conf2));
 
         AppException ex = assertThrows(AppException.class, () -> timesheetService.lockCompany(10L, 1L, operator));
@@ -132,24 +132,24 @@ public class TimesheetServiceTest {
     @Test
     @DisplayName("Khóa bảng công toàn công ty: Thành công khi 100% phòng ban đã CONFIRMED và sinh TimesheetLines")
     void testLockCompany_Success_WhenAllDeptsConfirmed() {
-        TimesheetPeriod period = TimesheetPeriod.builder().id(1L).tenantId(10L).status(com.attendance.enums.TimesheetPeriodStatus.OPEN).currentRevision(1).month(10).year(2026).build();
-        when(periodRepository.findByTenantIdAndId(10L, 1L)).thenReturn(Optional.of(period));
-        when(departmentRepository.findByTenantId(10L)).thenReturn(List.of(dept1, dept2));
+        TimesheetPeriod period = TimesheetPeriod.builder().id(1L).status(com.attendance.enums.TimesheetPeriodStatus.OPEN).currentRevision(1).month(10).year(2026).build();
+        when(periodRepository.findById(1L)).thenReturn(Optional.of(period));
+        when(departmentRepository.findAll()).thenReturn(List.of(dept1, dept2));
 
         TimesheetDeptConfirmation conf1 = TimesheetDeptConfirmation.builder()
                 .departmentId(101L).status(com.attendance.enums.TimesheetDeptConfirmationStatus.CONFIRMED).build();
         TimesheetDeptConfirmation conf2 = TimesheetDeptConfirmation.builder()
                 .departmentId(102L).status(com.attendance.enums.TimesheetDeptConfirmationStatus.CONFIRMED).build();
 
-        when(confirmationRepository.findByTenantIdAndPeriodIdAndRevisionNumber(10L, 1L, 1))
+        when(confirmationRepository.findByPeriodIdAndRevisionNumber(1L, 1))
                 .thenReturn(List.of(conf1, conf2));
 
-        TimesheetRevision rev = TimesheetRevision.builder().id(10L).tenantId(10L).periodId(1L).revisionNumber(1).status(com.attendance.enums.TimesheetRevisionStatus.DRAFT).build();
-        when(revisionRepository.findByTenantIdAndPeriodIdAndRevisionNumber(10L, 1L, 1))
+        TimesheetRevision rev = TimesheetRevision.builder().id(10L).periodId(1L).revisionNumber(1).status(com.attendance.enums.TimesheetRevisionStatus.DRAFT).build();
+        when(revisionRepository.findByPeriodIdAndRevisionNumber(1L, 1))
                 .thenReturn(Optional.of(rev));
 
-        User emp = User.builder().id(50L).tenantId(10L).fullName("Staff").build();
-        when(userRepository.findByTenantId(10L)).thenReturn(List.of(emp));
+        User emp = User.builder().id(50L).fullName("Staff").build();
+        when(userRepository.findAll()).thenReturn(List.of(emp));
 
         TimesheetPeriod locked = timesheetService.lockCompany(10L, 1L, operator);
 
@@ -164,16 +164,16 @@ public class TimesheetServiceTest {
     @DisplayName("Mở lại bảng công: Thất bại khi tiền lương kỳ này đã giải ngân thành công")
     void testUnlock_FailsWhenPayrollDisbursed() {
         TimesheetPeriod period = TimesheetPeriod.builder()
-                .id(1L).tenantId(10L).status(com.attendance.enums.TimesheetPeriodStatus.LOCKED).currentRevision(1).month(10).year(2026).build();
-        when(periodRepository.findByTenantIdAndId(10L, 1L)).thenReturn(Optional.of(period));
+                .id(1L).status(com.attendance.enums.TimesheetPeriodStatus.LOCKED).currentRevision(1).month(10).year(2026).build();
+        when(periodRepository.findById(1L)).thenReturn(Optional.of(period));
 
-        PayrollPeriod payrollPeriod = PayrollPeriod.builder().id(99L).tenantId(10L).month(10).year(2026).build();
-        when(payrollPeriodRepository.findByTenantIdAndMonthAndYear(10L, 10, 2026))
+        PayrollPeriod payrollPeriod = PayrollPeriod.builder().id(99L).month(10).year(2026).build();
+        when(payrollPeriodRepository.findByMonthAndYear(10, 2026))
                 .thenReturn(Optional.of(payrollPeriod));
 
         BankDisbursementOrder order = BankDisbursementOrder.builder()
-                .id(100L).tenantId(10L).periodId(99L).status(com.attendance.enums.DisbursementOrderStatus.SUCCESS).build();
-        when(disbursementOrderRepository.findByTenantIdAndPeriodId(10L, 99L))
+                .id(100L).periodId(99L).status(com.attendance.enums.DisbursementOrderStatus.SUCCESS).build();
+        when(disbursementOrderRepository.findByPeriodId(99L))
                 .thenReturn(Optional.of(order));
 
         AppException ex = assertThrows(AppException.class, () -> timesheetService.unlock(10L, 1L, operator));
@@ -184,11 +184,11 @@ public class TimesheetServiceTest {
     @DisplayName("Mở lại bảng công: Thành công tăng Revision và reset các confirmations sang PENDING")
     void testUnlock_Success_IncrementsRevision() {
         TimesheetPeriod period = TimesheetPeriod.builder()
-                .id(1L).tenantId(10L).status(com.attendance.enums.TimesheetPeriodStatus.LOCKED).currentRevision(1).month(10).year(2026).build();
-        when(periodRepository.findByTenantIdAndId(10L, 1L)).thenReturn(Optional.of(period));
-        when(payrollPeriodRepository.findByTenantIdAndMonthAndYear(10L, 10, 2026))
+                .id(1L).status(com.attendance.enums.TimesheetPeriodStatus.LOCKED).currentRevision(1).month(10).year(2026).build();
+        when(periodRepository.findById(1L)).thenReturn(Optional.of(period));
+        when(payrollPeriodRepository.findByMonthAndYear(10, 2026))
                 .thenReturn(Optional.empty());
-        when(departmentRepository.findByTenantId(10L)).thenReturn(List.of(dept1, dept2));
+        when(departmentRepository.findAll()).thenReturn(List.of(dept1, dept2));
 
         TimesheetPeriod reopened = timesheetService.unlock(10L, 1L, operator);
 

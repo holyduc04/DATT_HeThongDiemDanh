@@ -80,12 +80,12 @@ public class ShiftQuotaService {
     public QuotaBucket getOrLoadBucket(Long tenantId, Long shiftId, Date scheduleDate, Long currentUserId) {
         String key = buildKey(tenantId, shiftId, scheduleDate);
         return quotaCache.computeIfAbsent(key, k -> {
-            Shift shift = shiftRepository.findByTenantIdAndId(tenantId, shiftId).orElse(null);
+            Shift shift = shiftRepository.findById(shiftId).orElse(null);
             int max = (shift != null && shift.getMaxSlots() != null) ? shift.getMaxSlots() : 0;
             if (max <= 0) {
                 return new QuotaBucket(tenantId, shiftId, scheduleDate, 0, 999999);
             }
-            long assigned = scheduleRepository.countAssignedSlots(tenantId, shiftId, scheduleDate, currentUserId);
+            long assigned = scheduleRepository.countAssignedSlots(shiftId, scheduleDate, currentUserId);
             int remaining = Math.max(0, max - (int) assigned);
             logger.info("[ShiftQuota] Nạp Quota RAM cho ca #{} ngày {}: max={}, đã gán={}, còn trống={}", 
                     shiftId, scheduleDate, max, assigned, remaining);

@@ -16,6 +16,7 @@ import com.attendance.repository.AuditLogRepository;
 import com.attendance.repository.LeaveRequestRepository;
 import com.attendance.repository.ShiftChangeRequestRepository;
 import com.attendance.repository.ShiftRepository;
+import com.attendance.repository.SystemRoleRepository;
 import com.attendance.repository.UserRepository;
 import com.attendance.service.AppUrlService;
 import com.attendance.service.AuditLogService;
@@ -24,6 +25,7 @@ import com.attendance.service.EmailService;
 import com.attendance.service.FaceAiClient;
 import com.attendance.service.FileStorageService;
 import com.attendance.service.PasswordResetTokenService;
+import com.attendance.service.RbacService;
 import com.attendance.security.ResourceContext;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
@@ -71,6 +73,8 @@ public class AdminController {
     private final com.attendance.repository.DepartmentRepository departmentRepository;
     private final com.attendance.repository.JobTitleRepository jobTitleRepository;
     private final com.attendance.service.DataScopeService dataScopeService;
+    private final SystemRoleRepository systemRoleRepository;
+    private final RbacService rbacService;
 
     @PostMapping("/face/extract")
     public ResponseEntity<ApiResponse<Map<String, Object>>> extractFace(@RequestParam("image") MultipartFile image) {
@@ -95,33 +99,24 @@ public class AdminController {
         int effectiveLimit = limit != null ? limit : size;
         int safeLimit = Math.max(1, Math.min(effectiveLimit, 500));
         int safePage = Math.max(0, page);
-        List<AuditLog> logs = auditLogRepository.searchAuditLogs(
-                dataScopeService.currentTenantId(),
-                normalizeFilter(action),
-                normalizeFilter(entityName),
-                normalizeFilter(performedBy),
-                PageRequest.of(safePage, safeLimit));
+        List<AuditLog> logs = auditLogRepository.searchAuditLogs(normalizeFilter(action), normalizeFilter(entityName), normalizeFilter(performedBy), PageRequest.of(safePage, safeLimit));
         return ResponseEntity.ok(ApiResponse.success(logs));
     }
 
     // API 1: Tạo mới nhân viên
+    @Transactional
     @PostMapping("/users")
     public ResponseEntity<ApiResponse<UserResponseDTO>> createUser(@RequestBody User user, HttpServletRequest request) {
         User operator = authenticatedUserService.getCurrentUser();
-        if (user.getTenantId() != null && !user.getTenantId().equals(operator.getTenantId())) {
-            throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Không được tạo người dùng sang tenant khác.");
-        }
-        user.setTenantId(operator.getTenantId());
         if (user.getEmail() != null) {
             user.setEmail(user.getEmail().trim().toLowerCase());
         }
         if (user.getEmail() != null && userRepository.findByEmailIgnoreCase(user.getEmail()).isPresent()) {
             throw new AppException(ErrorCode.USER_EMAIL_EXISTS);
         }
-        if (user.getRole() == null || user.getRole().isEmpty()) {
-            user.setRole(UserRole.EMPLOYEE.value());
-        }
-if (user.getStatus() == null) {
+        // Tài khoản mới chỉ nhận role cơ bản. Role đặc quyền phải đi qua luồng phân quyền riêng.
+        user.setRole(UserRole.EMPLOYEE.value());
+        if (user.getStatus() == null) {
             user.setStatus(AccountStatus.ACTIVE);
         }
 
@@ -145,24 +140,10 @@ if (user.getStatus() == null) {
         }
 
         if (user.getJobTitleEntity() != null && user.getJobTitleEntity().getId() != null) {
-            jobTitleRepository.findById(user.getJobTitleEntity().getId()).ifPresent(jt -> {
-                user.setJobTitleEntity(jt);
-                if (user.getRole() == null || user.getRole().isEmpty() || UserRole.fromValue(user.getRole()) == UserRole.EMPLOYEE) {
-                    if (jt.getDefaultRole() != null) {
-                        user.setRole(jt.getDefaultRole());
-                    }
-                }
-            });
+            jobTitleRepository.findById(user.getJobTitleEntity().getId()).ifPresent(user::setJobTitleEntity);
         } else if (user.getJobTitle() != null && !user.getJobTitle().isBlank()) {
             jobTitleRepository.findByTitleCode(user.getJobTitle().trim().toUpperCase())
-                    .ifPresent(jt -> {
-                        user.setJobTitleEntity(jt);
-                        if (user.getRole() == null || user.getRole().isEmpty() || UserRole.fromValue(user.getRole()) == UserRole.EMPLOYEE) {
-                            if (jt.getDefaultRole() != null) {
-                                user.setRole(jt.getDefaultRole());
-                            }
-                        }
-                    });
+                    .ifPresent(user::setJobTitleEntity);
         }
 
         // Mã hóa mật khẩu
@@ -198,6 +179,12 @@ if (user.getStatus() == null) {
         String resetToken = passwordResetTokenService.issueResetToken(user, Duration.ofDays(7));
 
         User savedUser = userRepository.save(user);
+        Long employeeRoleId = systemRoleRepository
+                .findByRoleCode(UserRole.EMPLOYEE.value())
+                .orElseThrow(() -> new AppException(ErrorCode.VALIDATION_FAILED,
+                        "Chưa cấu hình vai trò Nhân viên cho doanh nghiệp."))
+                .getId();
+        rbacService.assignRolesToUser(1L, savedUser.getId(), Set.of(employeeRoleId), operator);
 
         try {
             emailService.sendWelcomeEmail(
@@ -258,10 +245,8 @@ if (user.getStatus() == null) {
         Date today = Date.valueOf(LocalDate.now());
         java.util.Set<Long> visibleUserIds = dataScopeService.visibleUserIds();
         List<Attendance> todayLogs = visibleUserIds.isEmpty() ? List.of()
-                : attendanceRepository.findByTenantIdAndDateAndUserIdIn(
-                        dataScopeService.currentTenantId(), today, visibleUserIds);
-        long totalEmployees = userRepository.findByTenantIdAndIdIn(
-                dataScopeService.currentTenantId(), visibleUserIds).stream()
+                : attendanceRepository.findByDateAndUserIdIn(today, visibleUserIds);
+        long totalEmployees = userRepository.findByIdIn(visibleUserIds).stream()
                 .filter(u -> UserRole.fromValue(u.getRole()) == UserRole.EMPLOYEE)
                 .filter(u -> u.getStatus() != AccountStatus.INACTIVE).count();
         long checkedInCount = todayLogs.stream().filter(a -> a.getCheckInTime() != null).count();
@@ -295,14 +280,7 @@ if (user.getStatus() == null) {
             return ResponseEntity.ok(ApiResponse.success(Page.empty(pageable)));
         }
 
-        Page<User> usersPage = userRepository.findUsersPaged(
-                tenantId,
-                visibleUserIds,
-                normalizeFilter(search),
-                departmentId,
-                branchId,
-                normalizeFilter(status),
-                pageable);
+        Page<User> usersPage = userRepository.findUsersPaged(visibleUserIds, normalizeFilter(search), departmentId, branchId, normalizeFilter(status), pageable);
 
         User operator = getCurrentUserSafely();
         return ResponseEntity.ok(ApiResponse.success(usersPage.map(u -> toProjectedDTO(operator, u))));
@@ -312,8 +290,7 @@ if (user.getStatus() == null) {
     @GetMapping("/users/all")
     public ResponseEntity<ApiResponse<List<UserResponseDTO>>> getAllUsers() {
         User operator = getCurrentUserSafely();
-        List<User> employees = userRepository.findByTenantIdAndIdIn(
-                dataScopeService.currentTenantId(), dataScopeService.visibleUserIds());
+        List<User> employees = userRepository.findByIdIn(dataScopeService.visibleUserIds());
         List<UserResponseDTO> safeUsers = employees.stream()
                 .filter(u -> u.getStatus() != AccountStatus.INACTIVE)
                 .map(u -> toProjectedDTO(operator, u))

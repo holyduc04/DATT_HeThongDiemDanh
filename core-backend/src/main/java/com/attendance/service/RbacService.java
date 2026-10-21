@@ -134,12 +134,12 @@ public class RbacService {
 
         return switch (scopeType) {
             case SELF -> resource.getOwnerUserId() != null && resource.getOwnerUserId().equals(userId);
-            case TENANT -> resource.getTenantId() != null && resource.getTenantId().equals(grant.getTenantId());
+            case TENANT -> true;
             case DEPT_DIRECT -> resource.getDepartmentId() != null
                     && resource.getDepartmentId().equals(scope.getDepartmentId());
             case ASSIGNED_BRANCH -> resource.getBranchId() != null
                     && resource.getBranchId().equals(scope.getBranchId());
-            case UNIT_TREE -> isWithinUnitTree(grant.getTenantId(), scope.getDepartmentId(), resource.getDepartmentId());
+            case UNIT_TREE -> isWithinUnitTree(1L, scope.getDepartmentId(), resource.getDepartmentId());
         };
     }
 
@@ -147,7 +147,7 @@ public class RbacService {
         if (tenantId == null || rootDepartmentId == null || resourceDepartmentId == null || departmentRepository == null) {
             return false;
         }
-        return departmentRepository.findSubtreeIds(tenantId, List.of(rootDepartmentId)).contains(resourceDepartmentId);
+        return departmentRepository.findSubtreeIds(List.of(rootDepartmentId)).contains(resourceDepartmentId);
     }
 
     @Transactional(readOnly = true)
@@ -158,13 +158,13 @@ public class RbacService {
 
     @Transactional(readOnly = true)
     public List<RoleDTO> getRolesByTenant(Long tenantId) {
-        return systemRoleRepository.findByTenantIdWithPermissions(tenantId)
+        return systemRoleRepository.findAllWithPermissions()
                 .stream().map(RoleDTO::fromEntity).collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
     public RoleDTO getRoleById(Long tenantId, Long roleId) {
-        SystemRole role = systemRoleRepository.findByIdWithPermissions(tenantId, roleId)
+        SystemRole role = systemRoleRepository.findByIdWithPermissions(roleId)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy vai trò"));
         return RoleDTO.fromEntity(role);
     }
@@ -179,7 +179,7 @@ public class RbacService {
             formattedCode = "ROLE_" + formattedCode;
         }
 
-        if (systemRoleRepository.existsByTenantIdAndRoleCode(tenantId, formattedCode)) {
+        if (systemRoleRepository.existsByRoleCode(formattedCode)) {
             throw new AppException(ErrorCode.VALIDATION_FAILED, "Mã vai trò đã tồn tại trong doanh nghiệp");
         }
 
@@ -189,7 +189,6 @@ public class RbacService {
         }
 
         SystemRole newRole = SystemRole.builder()
-                .tenantId(tenantId)
                 .roleCode(formattedCode)
                 .roleName(request.getRoleName())
                 .description(request.getDescription())
@@ -206,7 +205,7 @@ public class RbacService {
 
     @Transactional
     public RoleDTO updateRole(Long tenantId, Long roleId, RoleRequestDTO request, User actor) {
-        SystemRole role = systemRoleRepository.findByIdWithPermissions(tenantId, roleId)
+        SystemRole role = systemRoleRepository.findByIdWithPermissions(roleId)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy vai trò"));
 
         String oldDesc = role.getRoleName() + " (" + role.getRoleCode() + ")";
@@ -232,7 +231,7 @@ public class RbacService {
 
     @Transactional
     public void deleteRole(Long tenantId, Long roleId, User actor) {
-        SystemRole role = systemRoleRepository.findByIdAndTenantId(roleId, tenantId)
+        SystemRole role = systemRoleRepository.findById(roleId)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy vai trò"));
 
         if (Boolean.TRUE.equals(role.getIsSystemDefault())) {
@@ -249,11 +248,11 @@ public class RbacService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
 
-        if (!Objects.equals(user.getTenantId(), tenantId)) {
+        if (!Objects.equals(1L, tenantId)) {
             throw new AppException(ErrorCode.UNAUTHORIZED, "Người dùng không thuộc doanh nghiệp này");
         }
 
-        List<SystemRole> roles = systemRoleRepository.findByTenantIdAndIdIn(tenantId, roleIds);
+        List<SystemRole> roles = systemRoleRepository.findByIdIn(roleIds);
         revokeRoleAppointmentSources(user);
         user.setSystemRoles(new HashSet<>(roles));
         userRepository.save(user);
@@ -286,7 +285,6 @@ public class RbacService {
                 .findFirstBySubjectIdAndSourceTypeAndRoleAssignmentRefAndStatus(
                         user.getId(), "ROLE_APPOINTMENT", reference, AuthoritySourceStatus.ACTIVE)
                 .orElseGet(() -> AuthoritySource.builder()
-                        .tenantId(user.getTenantId())
                         .subjectId(user.getId())
                         .sourceType("ROLE_APPOINTMENT")
                         .roleAssignmentRef(reference)
@@ -309,7 +307,6 @@ public class RbacService {
             }
             for (AuthorizationScope scope : resolveConcreteScopes(user, mapping.getScopeType())) {
                 permissionGrantRepository.save(PermissionGrant.builder()
-                        .tenantId(user.getTenantId())
                         .subjectId(user.getId())
                         .source(source)
                         .permission(permission)
@@ -330,28 +327,25 @@ public class RbacService {
         }
 
         return switch (scopeType) {
-            case SELF -> findScope(user.getTenantId(), scopeType, "SELF").stream().toList();
-            case TENANT -> findScope(user.getTenantId(), scopeType, "TENANT").stream().toList();
-            case DEPT_DIRECT, UNIT_TREE -> departmentRepository.findByTenantIdAndManagerId(user.getTenantId(), user.getId())
+            case SELF -> findScope(1L, scopeType, "SELF").stream().toList();
+            case TENANT -> findScope(1L, scopeType, "TENANT").stream().toList();
+            case DEPT_DIRECT, UNIT_TREE -> departmentRepository.findByManagerId(user.getId())
                     .stream()
-                    .map(department -> authorizationScopeRepository.findByTenantIdAndScopeTypeAndTargetKey(
-                            user.getTenantId(), scopeType.value(),
-                            scopeType == AuthorizationScopeType.UNIT_TREE
+                    .map(department -> authorizationScopeRepository.findByScopeTypeAndTargetKey(scopeType.value(), scopeType == AuthorizationScopeType.UNIT_TREE
                                     ? "DEPARTMENT_TREE:" + department.getId()
                                     : "DEPARTMENT:" + department.getId()))
                     .flatMap(Optional::stream)
                     .toList();
-            case ASSIGNED_BRANCH -> branchRepository.findByTenantIdAndManagerId(user.getTenantId(), user.getId())
+            case ASSIGNED_BRANCH -> branchRepository.findByManagerId(user.getId())
                     .stream()
-                    .map(branch -> authorizationScopeRepository.findByTenantIdAndScopeTypeAndTargetKey(
-                            user.getTenantId(), scopeType.value(), "BRANCH:" + branch.getId()))
+                    .map(branch -> authorizationScopeRepository.findByScopeTypeAndTargetKey(scopeType.value(), "BRANCH:" + branch.getId()))
                     .flatMap(Optional::stream)
                     .toList();
         };
     }
 
     private Optional<AuthorizationScope> findScope(Long tenantId, AuthorizationScopeType scopeType, String targetKey) {
-        return authorizationScopeRepository.findByTenantIdAndScopeTypeAndTargetKey(tenantId, scopeType.value(), targetKey);
+        return authorizationScopeRepository.findByScopeTypeAndTargetKey(scopeType.value(), targetKey);
     }
 
     private void requireProvisioningDependencies() {

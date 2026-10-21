@@ -1,5 +1,61 @@
 # Core Backend Changelog
 
+2026-10-21 ; Fix - Đồng bộ migration V31, test và OpenAPI với schema một doanh nghiệp
+
+#### Mô tả:
+- Gỡ FK trùng cho `departments.branch_id` khỏi V31, giữ hành vi `ON DELETE SET NULL` của V2.
+- Bỏ fixture `tenantId` đã lỗi thời trong test và sửa ca kiểm quyền toàn doanh nghiệp.
+- Sinh lại OpenAPI từ backend sau khi bỏ field `tenantId` và đổi mô tả chữ ký số sang doanh nghiệp.
+- Phạm vi: `src/main/resources/db/migration/V31__remove_multi_tenant_schema.sql`, test backend, controller/DTO chữ ký số và các bản OpenAPI generated.
+
+#### Notes:
+- Rehearsal MySQL 8 trên bản sao lưu trước V28, chạy lần lượt V28–V31: không còn bảng tenant cũ hoặc cột `tenant_id`; FK `fk_dept_branch` giữ `ON DELETE SET NULL`.
+- Bước sinh OpenAPI biên dịch toàn bộ 14 nguồn test và chạy `OpenApiGeneratorTest` thành công.
+
+#### Pending:
+- Chưa áp V31 lên database vận hành; cần backup mới và quy trình triển khai có kiểm soát.
+
+2026-10-20 ; Removed - Ngừng tài khoản và API Super Admin
+
+#### Mô tả:
+- Gỡ API/service/DTO quản lý tenant; V30 vô hiệu hóa tài khoản Super Admin cũ và gỡ role nền tảng.
+- Từ chối token cũ chứa `ROLE_SUPER_ADMIN`; bỏ số tenant khỏi metrics và giữ giám sát cho `system:config`.
+- Chặn rõ đường dẫn API tenant cũ ở security filter; sinh lại OpenAPI từ source để loại các endpoint và schema đã gỡ.
+
+#### Notes:
+- Không xóa dữ liệu user/tenant lịch sử hoặc khóa `tenant_id` để tránh phá khóa ngoại.
+
+#### Pending:
+- Xóa vật lý schema tương thích trong một migration đã kiểm kê riêng.
+
+
+2026-10-20 ; Changed - Cấp grant Nhân viên khi tạo user
+
+#### Mô tả:
+- `AdminController.createUser` khởi tạo user với `ROLE_EMPLOYEE`, gán role qua `RbacService` để materialize permission grant trong cùng transaction.
+- Tạo một tài khoản minh họa theo mẫu email `ten.ho`, lưu ảnh đại diện và vector khuôn mặt 128-D; gán role Nhân viên cho tài khoản này trong database hiện hành.
+- Thêm test chặn nâng quyền qua trường role trong request hoặc role mặc định của chức danh.
+
+#### Notes:
+- Role đặc quyền tiếp tục được gán qua API phân quyền riêng.
+- Ảnh kiểm tra lại khớp vector đã lưu; kiểm tra cùng ảnh không thay thế thử nghiệm với ảnh chụp mới.
+
+#### Pending:
+- Chưa thử xác minh khuôn mặt với ảnh chụp khác hoặc camera thật.
+
+2026-10-20 ; Changed - Cấp quyền tạo user cho Admin
+
+#### Mô tả:
+- Thêm Flyway V29 cấp `user:create` cho bundle `ROLE_ADMIN`, cấu hình `SCOPE_TENANT` và backfill grant cho Admin đã được gán role.
+- Áp SQL tương ứng vào database Docker đang chạy; tài khoản Admin hiện tại đã có grant hiệu lực.
+
+#### Notes:
+- Quyền tạo user vẫn được backend kiểm bằng permission `user:create`; các quyền nhân sự khác không đổi.
+- Token đã phát hành trước khi cấp quyền cần được thay bằng phiên đăng nhập mới.
+
+#### Pending:
+- Không có; Flyway V29 đã áp thành công trên database Docker.
+
 2026-10-12 ; Changed - Cắt authorization runtime sang permission grant
 
 #### Mô tả:

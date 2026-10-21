@@ -5,7 +5,7 @@ import { authApi } from '../../api/authApi';
 import { KeyRound, Lock, AlertCircle, CheckCircle2, ShieldAlert } from 'lucide-react';
 
 export const ChangePassword = () => {
-  const { mustChangePassword, markPasswordChanged, role, hasAnyPermission, logout } = useAuth();
+  const { mustChangePassword, markPasswordChanged, hasAnyPermission, logout } = useAuth();
   const navigate = useNavigate();
 
   const [currentPassword, setCurrentPassword] = useState('');
@@ -35,9 +35,7 @@ export const ChangePassword = () => {
       markPasswordChanged();
       setSuccessMsg('Đổi mật khẩu thành công! Đang chuyển hướng...');
       setTimeout(() => {
-        if (hasAnyPermission(['platform:tenant_manage', 'platform:monitoring'])) {
-          navigate('/admin/tenants');
-        } else if (
+        if (
           (hasAnyPermission(['payroll:calculate', 'payroll:read_all', 'payroll:sign_lock'])) &&
           !hasAnyPermission(['report:executive', 'report:department'])
         ) {

@@ -9,7 +9,7 @@ import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "timesheet_lines", uniqueConstraints = {
-        @UniqueConstraint(name = "uk_timesheet_line_rev_user", columnNames = {"tenant_id", "period_id", "revision_number", "user_id"})
+        @UniqueConstraint(name = "uk_timesheet_line_rev_user", columnNames = {"period_id", "revision_number", "user_id"})
 })
 @Getter
 @Setter
@@ -22,8 +22,6 @@ public class TimesheetLine {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "tenant_id", nullable = false)
-    private Long tenantId;
 
     @Column(name = "period_id", nullable = false)
     private Long periodId;

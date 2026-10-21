@@ -94,7 +94,7 @@ public class PayrollWorkflowController {
     public ResponseEntity<ApiResponse<List<PayrollRevision>>> getRevisions(@PathVariable Long runId) {
         Long tenantId = dataScopeService.currentTenantId();
         List<PayrollRevision> list = revisionRepository
-                .findByTenantIdAndRunIdOrderByRevisionNumberDesc(tenantId, runId);
+                .findByRunIdOrderByRevisionNumberDesc(runId);
         return ResponseEntity.ok(ApiResponse.success(list));
     }
 
@@ -102,7 +102,7 @@ public class PayrollWorkflowController {
     @PreAuthorize("hasAuthority('payroll:read_all')")
     public ResponseEntity<ApiResponse<List<PayrollLine>>> getLines(@PathVariable Long id) {
         Long tenantId = dataScopeService.currentTenantId();
-        List<PayrollLine> list = lineRepository.findByTenantIdAndPayrollRevisionId(tenantId, id);
+        List<PayrollLine> list = lineRepository.findByPayrollRevisionId(id);
         return ResponseEntity.ok(ApiResponse.success(list));
     }
 }

@@ -10,7 +10,7 @@ import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "disbursement_items", uniqueConstraints = {
-        @UniqueConstraint(name = "uk_disb_item_obligation", columnNames = {"tenant_id", "obligation_id"})
+        @UniqueConstraint(name = "uk_disb_item_obligation", columnNames = {"obligation_id"})
 })
 @Getter
 @Setter
@@ -23,8 +23,6 @@ public class DisbursementItem {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "tenant_id", nullable = false)
-    private Long tenantId;
 
     @Column(name = "order_id", nullable = false)
     private Long orderId;

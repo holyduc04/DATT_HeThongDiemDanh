@@ -25,22 +25,20 @@ public class BranchService {
 
     private Long getCurrentTenantId() {
         User user = authenticatedUserService.getCurrentUser();
-        if (user == null || user.getTenantId() == null) {
-            throw new IllegalStateException("Tài khoản chưa được gắn tenant");
-        }
-        return user.getTenantId();
+        if (user == null) throw new IllegalStateException("Tài khoản không hợp lệ");
+        return 1L;
     }
 
     public List<BranchResponseDTO> getAllBranches() {
         Long tenantId = getCurrentTenantId();
-        return branchRepository.findByTenantId(tenantId).stream()
+        return branchRepository.findAll().stream()
                 .map(BranchResponseDTO::fromEntity)
                 .collect(Collectors.toList());
     }
 
     public List<BranchResponseDTO> getActiveBranches() {
         Long tenantId = getCurrentTenantId();
-        return branchRepository.findByTenantIdAndStatus(tenantId, AccountStatus.ACTIVE.value()).stream()
+        return branchRepository.findByStatus(AccountStatus.ACTIVE.value()).stream()
                 .map(BranchResponseDTO::fromEntity)
                 .collect(Collectors.toList());
     }
@@ -52,21 +50,21 @@ public class BranchService {
 
     public Branch getBranchEntityById(Long id) {
         Long tenantId = getCurrentTenantId();
-        return branchRepository.findByIdAndTenantId(id, tenantId)
+        return branchRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy chi nhánh với ID: " + id));
     }
 
     @Transactional
     public BranchResponseDTO createBranch(BranchRequestDTO request) {
         Long tenantId = getCurrentTenantId();
-        if (request.getBranchCode() != null && branchRepository.existsByTenantIdAndBranchCode(tenantId, request.getBranchCode().trim())) {
+        if (request.getBranchCode() != null && branchRepository.existsByBranchCode(request.getBranchCode().trim())) {
             throw new RuntimeException("Mã chi nhánh đã tồn tại: " + request.getBranchCode());
         }
 
         User manager = null;
         if (request.getManagerId() != null) {
             manager = userRepository.findById(request.getManagerId())
-                    .filter(m -> Objects.equals(m.getTenantId(), tenantId))
+                    .filter(m -> Objects.equals(1L, tenantId))
                     .orElse(null);
         }
 
@@ -76,7 +74,6 @@ public class BranchService {
         }
 
         Branch branch = Branch.builder()
-                .tenantId(tenantId)
                 .branchCode(request.getBranchCode() != null ? request.getBranchCode().trim() : null)
                 .branchName(request.getBranchName() != null ? request.getBranchName().trim() : null)
                 .address(request.getAddress())
@@ -118,7 +115,7 @@ public class BranchService {
 
         if (request.getManagerId() != null) {
             User manager = userRepository.findById(request.getManagerId())
-                    .filter(m -> Objects.equals(m.getTenantId(), tenantId))
+                    .filter(m -> Objects.equals(1L, tenantId))
                     .orElse(null);
             branch.setManager(manager);
         }
@@ -147,7 +144,7 @@ public class BranchService {
 
     public List<BranchResponseDTO> getBranchTree() {
         Long tenantId = getCurrentTenantId();
-        List<Branch> allBranches = branchRepository.findByTenantId(tenantId);
+        List<Branch> allBranches = branchRepository.findAll();
         Map<Long, BranchResponseDTO> dtoMap = new HashMap<>();
         for (Branch b : allBranches) {
             BranchResponseDTO dto = BranchResponseDTO.fromEntity(b);

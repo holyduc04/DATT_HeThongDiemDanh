@@ -46,111 +46,6 @@
     "description" : "APIs quản lý danh mục chức danh & vị trí công việc doanh nghiệp"
   } ],
   "paths" : {
-    "/api/v1/system/tenants/{id}" : {
-      "get" : {
-        "tags" : [ "tenant-management-controller" ],
-        "operationId" : "getTenantById",
-        "parameters" : [ {
-          "name" : "id",
-          "in" : "path",
-          "required" : true,
-          "schema" : {
-            "type" : "integer",
-            "format" : "int64"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "description" : "OK",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseTenantResponseDTO"
-                }
-              }
-            }
-          }
-        }
-      },
-      "put" : {
-        "tags" : [ "tenant-management-controller" ],
-        "operationId" : "updateTenant",
-        "parameters" : [ {
-          "name" : "id",
-          "in" : "path",
-          "required" : true,
-          "schema" : {
-            "type" : "integer",
-            "format" : "int64"
-          }
-        } ],
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/UpdateTenantRequestDTO"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "200" : {
-            "description" : "OK",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseTenantResponseDTO"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/system/tenants/{id}/status" : {
-      "put" : {
-        "tags" : [ "tenant-management-controller" ],
-        "operationId" : "updateTenantStatus",
-        "parameters" : [ {
-          "name" : "id",
-          "in" : "path",
-          "required" : true,
-          "schema" : {
-            "type" : "integer",
-            "format" : "int64"
-          }
-        }, {
-          "name" : "status",
-          "in" : "query",
-          "required" : false,
-          "schema" : {
-            "type" : "string"
-          }
-        } ],
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/UpdateTenantStatusRequestDTO"
-              }
-            }
-          }
-        },
-        "responses" : {
-          "200" : {
-            "description" : "OK",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseTenantResponseDTO"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/shifts/update/{id}" : {
       "put" : {
         "tags" : [ "shift-controller" ],
@@ -1122,76 +1017,6 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ApiResponseTimesheetDeptConfirmation"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/system/tenants" : {
-      "get" : {
-        "tags" : [ "tenant-management-controller" ],
-        "operationId" : "getAllTenants",
-        "parameters" : [ {
-          "name" : "page",
-          "in" : "query",
-          "required" : false,
-          "schema" : {
-            "type" : "integer",
-            "format" : "int32",
-            "default" : 0
-          }
-        }, {
-          "name" : "size",
-          "in" : "query",
-          "required" : false,
-          "schema" : {
-            "type" : "integer",
-            "format" : "int32",
-            "default" : 20
-          }
-        }, {
-          "name" : "search",
-          "in" : "query",
-          "required" : false,
-          "schema" : {
-            "type" : "string"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "description" : "OK",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponsePageTenantResponseDTO"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post" : {
-        "tags" : [ "tenant-management-controller" ],
-        "operationId" : "createTenant",
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/CreateTenantRequestDTO"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "200" : {
-            "description" : "OK",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseTenantResponseDTO"
                 }
               }
             }
@@ -2221,7 +2046,7 @@
     "/api/v1/digital-signature/generate-keys" : {
       "post" : {
         "tags" : [ "Digital Signature & Bank Disbursement" ],
-        "summary" : "Khởi tạo cặp khóa PKI RSA-2048 cho Tenant",
+        "summary" : "Khởi tạo cặp khóa PKI RSA-2048 cho doanh nghiệp",
         "description" : "Tạo khóa bí mật (mã hóa AES-256) và khóa công khai PEM cho doanh nghiệp.",
         "operationId" : "generateKeys",
         "parameters" : [ {
@@ -2984,7 +2809,7 @@
       "get" : {
         "tags" : [ "System Monitoring" ],
         "summary" : "Thu thập số liệu lưu lượng và hiệu năng hệ thống (System Metrics)",
-        "description" : "Trả về chỉ số requests hôm nay, tỷ lệ thành công, độ trễ, CPU/Memory, tenants, users, lưu lượng điểm danh theo giờ và theo từng phút",
+        "description" : "Trả về chỉ số requests hôm nay, tỷ lệ thành công, độ trễ, CPU/Memory, nhân sự và lưu lượng điểm danh theo giờ và theo từng phút",
         "operationId" : "getSystemMetrics",
         "responses" : {
           "200" : {
@@ -3544,7 +3369,7 @@
     "/api/v1/digital-signature/public-key" : {
       "get" : {
         "tags" : [ "Digital Signature & Bank Disbursement" ],
-        "summary" : "Lấy Public Key PEM của Tenant",
+        "summary" : "Lấy Public Key PEM của doanh nghiệp",
         "description" : "Tải về Khóa công khai chuẩn X.509 PEM dùng để chia sẻ cho Ngân hàng hoặc bên thứ ba xác thực.",
         "operationId" : "getPublicKey",
         "responses" : {
@@ -3885,91 +3710,10 @@
   },
   "components" : {
     "schemas" : {
-      "UpdateTenantRequestDTO" : {
-        "required" : [ "tenantName" ],
-        "type" : "object",
-        "properties" : {
-          "tenantName" : {
-            "type" : "string"
-          }
-        }
-      },
-      "ApiResponseTenantResponseDTO" : {
-        "type" : "object",
-        "properties" : {
-          "success" : {
-            "type" : "boolean",
-            "description" : "Trạng thái thành công của yêu cầu",
-            "example" : true
-          },
-          "code" : {
-            "type" : "string",
-            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
-            "example" : "SUCCESS"
-          },
-          "message" : {
-            "type" : "string",
-            "description" : "Thông báo mô tả kết quả hoặc lỗi",
-            "example" : "Thao tác thành công"
-          },
-          "data" : {
-            "$ref" : "#/components/schemas/TenantResponseDTO"
-          },
-          "errors" : {
-            "type" : "object",
-            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
-          },
-          "timestamp" : {
-            "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
-            "format" : "date-time",
-            "example" : "2026-09-15T14:15:30.123Z"
-          }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
-      },
-      "TenantResponseDTO" : {
-        "type" : "object",
-        "properties" : {
-          "id" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "tenantCode" : {
-            "type" : "string"
-          },
-          "tenantName" : {
-            "type" : "string"
-          },
-          "status" : {
-            "type" : "string"
-          },
-          "adminEmail" : {
-            "type" : "string"
-          },
-          "adminFullName" : {
-            "type" : "string"
-          }
-        },
-        "description" : "Dữ liệu trả về (payload)"
-      },
-      "UpdateTenantStatusRequestDTO" : {
-        "required" : [ "status" ],
-        "type" : "object",
-        "properties" : {
-          "status" : {
-            "type" : "string"
-          }
-        }
-      },
       "Branch" : {
         "type" : "object",
         "properties" : {
           "id" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "tenantId" : {
             "type" : "integer",
             "format" : "int64"
           },
@@ -4038,10 +3782,6 @@
         "type" : "object",
         "properties" : {
           "id" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "tenantId" : {
             "type" : "integer",
             "format" : "int64"
           },
@@ -4174,10 +3914,6 @@
             "type" : "integer",
             "format" : "int64"
           },
-          "tenantId" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
           "branch" : {
             "$ref" : "#/components/schemas/Branch"
           },
@@ -4230,10 +3966,6 @@
             "type" : "integer",
             "format" : "int64"
           },
-          "tenantId" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
           "roleCode" : {
             "type" : "string"
           },
@@ -4267,10 +3999,6 @@
         "type" : "object",
         "properties" : {
           "id" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "tenantId" : {
             "type" : "integer",
             "format" : "int64"
           },
@@ -4470,10 +4198,6 @@
         "type" : "object",
         "properties" : {
           "id" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "tenantId" : {
             "type" : "integer",
             "format" : "int64"
           },
@@ -5246,10 +4970,6 @@
             "type" : "integer",
             "format" : "int64"
           },
-          "tenantId" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
           "month" : {
             "type" : "integer",
             "format" : "int32"
@@ -5326,10 +5046,6 @@
             "type" : "integer",
             "format" : "int64"
           },
-          "tenantId" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
           "periodId" : {
             "type" : "integer",
             "format" : "int64"
@@ -5367,31 +5083,6 @@
           }
         },
         "description" : "Dữ liệu trả về (payload)"
-      },
-      "CreateTenantRequestDTO" : {
-        "required" : [ "adminEmail", "adminFullName", "tenantCode", "tenantName" ],
-        "type" : "object",
-        "properties" : {
-          "tenantCode" : {
-            "maxLength" : 50,
-            "minLength" : 2,
-            "type" : "string"
-          },
-          "tenantName" : {
-            "maxLength" : 255,
-            "minLength" : 2,
-            "type" : "string"
-          },
-          "adminEmail" : {
-            "type" : "string"
-          },
-          "adminFullName" : {
-            "type" : "string"
-          },
-          "adminPassword" : {
-            "type" : "string"
-          }
-        }
       },
       "ApiResponseShiftChangeRequestDTO" : {
         "type" : "object",
@@ -5926,10 +5617,6 @@
             "type" : "integer",
             "format" : "int64"
           },
-          "tenantId" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
           "runId" : {
             "type" : "integer",
             "format" : "int64"
@@ -6097,10 +5784,6 @@
             "type" : "integer",
             "format" : "int64"
           },
-          "tenantId" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
           "periodId" : {
             "type" : "integer",
             "format" : "int64"
@@ -6172,10 +5855,6 @@
         "type" : "object",
         "properties" : {
           "id" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "tenantId" : {
             "type" : "integer",
             "format" : "int64"
           },
@@ -6340,7 +6019,7 @@
           },
           "bankProvider" : {
             "type" : "string",
-            "description" : "Nhà cung cấp ngân hàng (mặc định lấy cấu hình mặc định của Tenant)",
+            "description" : "Nhà cung cấp ngân hàng (mặc định lấy cấu hình mặc định của doanh nghiệp)",
             "example" : "VIETINBANK"
           }
         },
@@ -6386,11 +6065,6 @@
           "id" : {
             "type" : "integer",
             "description" : "ID bản ghi lệnh chi",
-            "format" : "int64"
-          },
-          "tenantId" : {
-            "type" : "integer",
-            "description" : "ID tổ chức (Tenant)",
             "format" : "int64"
           },
           "periodId" : {
@@ -6506,12 +6180,6 @@
       "DigitalSignatureKeyResponseDTO" : {
         "type" : "object",
         "properties" : {
-          "tenantId" : {
-            "type" : "integer",
-            "description" : "ID của tổ chức (Tenant)",
-            "format" : "int64",
-            "example" : 1
-          },
           "bankProvider" : {
             "type" : "string",
             "description" : "Nhà cung cấp dịch vụ ngân hàng",
@@ -6541,7 +6209,7 @@
             "description" : "Thông báo trạng thái"
           }
         },
-        "description" : "Thông tin cặp khóa PKI và Public Key của Tenant"
+        "description" : "Thông tin cặp khóa PKI và Public Key của doanh nghiệp"
       },
       "ApiResponseAttendanceCorrection" : {
         "type" : "object",
@@ -6581,10 +6249,6 @@
         "type" : "object",
         "properties" : {
           "id" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "tenantId" : {
             "type" : "integer",
             "format" : "int64"
           },
@@ -6694,10 +6358,6 @@
         "type" : "object",
         "properties" : {
           "id" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "tenantId" : {
             "type" : "integer",
             "format" : "int64"
           },
@@ -6850,10 +6510,6 @@
             "type" : "integer",
             "format" : "int64"
           },
-          "tenantId" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
           "periodId" : {
             "type" : "integer",
             "format" : "int64"
@@ -6935,139 +6591,6 @@
         },
         "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
       },
-      "ApiResponsePageTenantResponseDTO" : {
-        "type" : "object",
-        "properties" : {
-          "success" : {
-            "type" : "boolean",
-            "description" : "Trạng thái thành công của yêu cầu",
-            "example" : true
-          },
-          "code" : {
-            "type" : "string",
-            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
-            "example" : "SUCCESS"
-          },
-          "message" : {
-            "type" : "string",
-            "description" : "Thông báo mô tả kết quả hoặc lỗi",
-            "example" : "Thao tác thành công"
-          },
-          "data" : {
-            "$ref" : "#/components/schemas/PageTenantResponseDTO"
-          },
-          "errors" : {
-            "type" : "object",
-            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
-          },
-          "timestamp" : {
-            "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
-            "format" : "date-time",
-            "example" : "2026-09-15T14:15:30.123Z"
-          }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
-      },
-      "PageTenantResponseDTO" : {
-        "type" : "object",
-        "properties" : {
-          "totalPages" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "totalElements" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "size" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "content" : {
-            "type" : "array",
-            "items" : {
-              "$ref" : "#/components/schemas/TenantResponseDTO"
-            }
-          },
-          "number" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "sort" : {
-            "type" : "array",
-            "items" : {
-              "$ref" : "#/components/schemas/SortObject"
-            }
-          },
-          "numberOfElements" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "pageable" : {
-            "$ref" : "#/components/schemas/PageableObject"
-          },
-          "first" : {
-            "type" : "boolean"
-          },
-          "last" : {
-            "type" : "boolean"
-          },
-          "empty" : {
-            "type" : "boolean"
-          }
-        },
-        "description" : "Dữ liệu trả về (payload)"
-      },
-      "PageableObject" : {
-        "type" : "object",
-        "properties" : {
-          "offset" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "sort" : {
-            "type" : "array",
-            "items" : {
-              "$ref" : "#/components/schemas/SortObject"
-            }
-          },
-          "paged" : {
-            "type" : "boolean"
-          },
-          "unpaged" : {
-            "type" : "boolean"
-          },
-          "pageSize" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "pageNumber" : {
-            "type" : "integer",
-            "format" : "int32"
-          }
-        }
-      },
-      "SortObject" : {
-        "type" : "object",
-        "properties" : {
-          "direction" : {
-            "type" : "string"
-          },
-          "nullHandling" : {
-            "type" : "string"
-          },
-          "ascending" : {
-            "type" : "boolean"
-          },
-          "property" : {
-            "type" : "string"
-          },
-          "ignoreCase" : {
-            "type" : "boolean"
-          }
-        }
-      },
       "ApiResponseSystemMetricsResponseDTO" : {
         "type" : "object",
         "properties" : {
@@ -7134,12 +6657,6 @@
             "description" : "Mức độ sử dụng bộ nhớ JVM (%)",
             "format" : "double",
             "example" : 45.0
-          },
-          "totalTenants" : {
-            "type" : "integer",
-            "description" : "Tổng số doanh nghiệp (tenants) trong hệ thống",
-            "format" : "int64",
-            "example" : 15
           },
           "totalActiveUsers" : {
             "type" : "integer",
@@ -7689,10 +7206,6 @@
             "type" : "integer",
             "format" : "int64"
           },
-          "tenantId" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
           "payrollRevisionId" : {
             "type" : "integer",
             "format" : "int64"
@@ -7848,10 +7361,6 @@
         "type" : "object",
         "properties" : {
           "id" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "tenantId" : {
             "type" : "integer",
             "format" : "int64"
           },
@@ -8115,6 +7624,10 @@
             "type" : "integer",
             "format" : "int64"
           },
+          "numberOfElements" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
           "size" : {
             "type" : "integer",
             "format" : "int32"
@@ -8135,9 +7648,8 @@
               "$ref" : "#/components/schemas/SortObject"
             }
           },
-          "numberOfElements" : {
-            "type" : "integer",
-            "format" : "int32"
+          "last" : {
+            "type" : "boolean"
           },
           "pageable" : {
             "$ref" : "#/components/schemas/PageableObject"
@@ -8145,14 +7657,60 @@
           "first" : {
             "type" : "boolean"
           },
-          "last" : {
-            "type" : "boolean"
-          },
           "empty" : {
             "type" : "boolean"
           }
         },
         "description" : "Dữ liệu trả về (payload)"
+      },
+      "PageableObject" : {
+        "type" : "object",
+        "properties" : {
+          "offset" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "sort" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SortObject"
+            }
+          },
+          "pageSize" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "pageNumber" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "paged" : {
+            "type" : "boolean"
+          },
+          "unpaged" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "SortObject" : {
+        "type" : "object",
+        "properties" : {
+          "direction" : {
+            "type" : "string"
+          },
+          "nullHandling" : {
+            "type" : "string"
+          },
+          "ascending" : {
+            "type" : "boolean"
+          },
+          "property" : {
+            "type" : "string"
+          },
+          "ignoreCase" : {
+            "type" : "boolean"
+          }
+        }
       },
       "ApiResponseListAuditLog" : {
         "type" : "object",
@@ -8196,10 +7754,6 @@
         "type" : "object",
         "properties" : {
           "id" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "tenantId" : {
             "type" : "integer",
             "format" : "int64"
           },

@@ -56,15 +56,15 @@ public class DisbursementWorkflowTest {
 
     @BeforeEach
     void setUp() {
-        creator = User.builder().id(100L).tenantId(1L).fullName("Payroll Officer (Creator)").role(UserRole.PAYROLL_OFFICER.value()).build();
-        signer = User.builder().id(200L).tenantId(1L).fullName("CEO (Signer)").role(UserRole.EXECUTIVE.value()).build();
+        creator = User.builder().id(100L).fullName("Payroll Officer (Creator)").role(UserRole.PAYROLL_OFFICER.value()).build();
+        signer = User.builder().id(200L).fullName("CEO (Signer)").role(UserRole.EXECUTIVE.value()).build();
     }
 
     @Test
     @DisplayName("Tạo lệnh chi: Thất bại nếu bản tính lương chưa được Ban Giám Đốc phê duyệt (APPROVED)")
     void testCreateOrder_FailsWhenPayrollNotApproved() {
-        PayrollRevision rev = PayrollRevision.builder().id(50L).tenantId(1L).state(com.attendance.enums.PayrollRevisionState.VERIFIED).build();
-        when(payrollRevisionRepository.findByTenantIdAndId(1L, 50L)).thenReturn(Optional.of(rev));
+        PayrollRevision rev = PayrollRevision.builder().id(50L).state(com.attendance.enums.PayrollRevisionState.VERIFIED).build();
+        when(payrollRevisionRepository.findById(50L)).thenReturn(Optional.of(rev));
 
         AppException ex = assertThrows(AppException.class,
                 () -> workflowService.createDisbursementOrder(1L, 50L, creator));
@@ -74,15 +74,15 @@ public class DisbursementWorkflowTest {
     @Test
     @DisplayName("Tạo lệnh chi: Chống chi trùng (Double Disbursement) - Thất bại nếu nghĩa vụ đã bị RESERVED")
     void testCreateOrder_FailsWhenObligationAlreadyReserved() {
-        PayrollRevision rev = PayrollRevision.builder().id(50L).tenantId(1L).state(com.attendance.enums.PayrollRevisionState.APPROVED).build();
-        when(payrollRevisionRepository.findByTenantIdAndId(1L, 50L)).thenReturn(Optional.of(rev));
+        PayrollRevision rev = PayrollRevision.builder().id(50L).state(com.attendance.enums.PayrollRevisionState.APPROVED).build();
+        when(payrollRevisionRepository.findById(50L)).thenReturn(Optional.of(rev));
 
-        PayrollLine line = PayrollLine.builder().id(1L).tenantId(1L).payrollRevisionId(50L).userId(10L).netSalary(BigDecimal.valueOf(10000000)).build();
-        when(payrollLineRepository.findByTenantIdAndPayrollRevisionId(1L, 50L)).thenReturn(List.of(line));
+        PayrollLine line = PayrollLine.builder().id(1L).payrollRevisionId(50L).userId(10L).netSalary(BigDecimal.valueOf(10000000)).build();
+        when(payrollLineRepository.findByPayrollRevisionId(50L)).thenReturn(List.of(line));
 
         PaymentObligation reservedObl = PaymentObligation.builder()
-                .id(999L).tenantId(1L).payrollLineId(1L).payrollRevisionId(50L).status(com.attendance.enums.PaymentObligationStatus.RESERVED).amount(BigDecimal.valueOf(10000000)).build();
-        when(paymentObligationRepository.findByTenantIdAndPayrollLineIdAndPayrollRevisionId(1L, 1L, 50L))
+                .id(999L).payrollLineId(1L).payrollRevisionId(50L).status(com.attendance.enums.PaymentObligationStatus.RESERVED).amount(BigDecimal.valueOf(10000000)).build();
+        when(paymentObligationRepository.findByPayrollLineIdAndPayrollRevisionId(1L, 50L))
                 .thenReturn(Optional.of(reservedObl));
 
         AppException ex = assertThrows(AppException.class,
@@ -93,17 +93,17 @@ public class DisbursementWorkflowTest {
     @Test
     @DisplayName("Tạo lệnh chi: Thành công sinh lệnh chi DRAFT và chuyển nghĩa vụ thanh toán sang RESERVED")
     void testCreateOrder_Success_GeneratesDraftOrderAndItem() {
-        PayrollRevision rev = PayrollRevision.builder().id(50L).tenantId(1L).state(com.attendance.enums.PayrollRevisionState.APPROVED).build();
-        when(payrollRevisionRepository.findByTenantIdAndId(1L, 50L)).thenReturn(Optional.of(rev));
+        PayrollRevision rev = PayrollRevision.builder().id(50L).state(com.attendance.enums.PayrollRevisionState.APPROVED).build();
+        when(payrollRevisionRepository.findById(50L)).thenReturn(Optional.of(rev));
 
-        PayrollLine line = PayrollLine.builder().id(1L).tenantId(1L).payrollRevisionId(50L).userId(10L).netSalary(BigDecimal.valueOf(10000000)).build();
-        when(payrollLineRepository.findByTenantIdAndPayrollRevisionId(1L, 50L)).thenReturn(List.of(line));
+        PayrollLine line = PayrollLine.builder().id(1L).payrollRevisionId(50L).userId(10L).netSalary(BigDecimal.valueOf(10000000)).build();
+        when(payrollLineRepository.findByPayrollRevisionId(50L)).thenReturn(List.of(line));
 
-        when(paymentObligationRepository.findByTenantIdAndPayrollLineIdAndPayrollRevisionId(1L, 1L, 50L))
+        when(paymentObligationRepository.findByPayrollLineIdAndPayrollRevisionId(1L, 50L))
                 .thenReturn(Optional.empty());
 
         PaymentObligation savedObl = PaymentObligation.builder()
-                .id(1001L).tenantId(1L).payrollLineId(1L).payrollRevisionId(50L).amount(BigDecimal.valueOf(10000000)).status(com.attendance.enums.PaymentObligationStatus.PENDING).build();
+                .id(1001L).payrollLineId(1L).payrollRevisionId(50L).amount(BigDecimal.valueOf(10000000)).status(com.attendance.enums.PaymentObligationStatus.PENDING).build();
         when(paymentObligationRepository.save(any(PaymentObligation.class))).thenReturn(savedObl);
 
         when(disbursementOrderRepository.save(any(BankDisbursementOrder.class))).thenAnswer(inv -> {
@@ -127,7 +127,7 @@ public class DisbursementWorkflowTest {
     @DisplayName("Ký số lệnh chi: Vi phạm SoD nếu Người lập lệnh chi (Creator) tự ký số (Signer)")
     void testSignOrder_FailsWhenCreatorIsSigner_SoDViolation() {
         BankDisbursementOrder order = BankDisbursementOrder.builder()
-                .id(888L).tenantId(1L).status(com.attendance.enums.DisbursementOrderStatus.DRAFT).createdByUserId(creator.getId()).build();
+                .id(888L).status(com.attendance.enums.DisbursementOrderStatus.DRAFT).createdByUserId(creator.getId()).build();
         when(disbursementOrderRepository.findById(888L)).thenReturn(Optional.of(order));
 
         // Người gọi sign chính là creator
@@ -141,7 +141,7 @@ public class DisbursementWorkflowTest {
     @DisplayName("Ký số lệnh chi: Thành công khi Signer khác Creator -> Niêm phong chữ ký số SIGNED")
     void testSignOrder_Success_WhenDifferentSigner() {
         BankDisbursementOrder order = BankDisbursementOrder.builder()
-                .id(888L).tenantId(1L).orderCode("DISB-001").totalAmount(10000000L).totalRecipients(1)
+                .id(888L).orderCode("DISB-001").totalAmount(10000000L).totalRecipients(1)
                 .status(com.attendance.enums.DisbursementOrderStatus.DRAFT).createdByUserId(creator.getId()).build();
         when(disbursementOrderRepository.findById(888L)).thenReturn(Optional.of(order));
         when(digitalSignatureService.sha256Hex(anyString())).thenReturn("abc123hash");
@@ -163,7 +163,7 @@ public class DisbursementWorkflowTest {
     @DisplayName("Xuất UNC: Thất bại nếu lệnh chi chưa ký số SIGNED")
     void testExportUnc_FailsWhenOrderNotSigned() {
         BankDisbursementOrder draftOrder = BankDisbursementOrder.builder()
-                .id(888L).tenantId(1L).status(com.attendance.enums.DisbursementOrderStatus.DRAFT).build();
+                .id(888L).status(com.attendance.enums.DisbursementOrderStatus.DRAFT).build();
         when(disbursementOrderRepository.findById(888L)).thenReturn(Optional.of(draftOrder));
 
         AppException ex = assertThrows(AppException.class,
@@ -175,17 +175,17 @@ public class DisbursementWorkflowTest {
     @DisplayName("Đối soát thanh toán: Thành công cập nhật trạng thái PAID đồng bộ cả obligation và revision")
     void testReconcile_Success_UpdatesObligationAndRevisionToPaid() {
         BankDisbursementOrder order = BankDisbursementOrder.builder()
-                .id(888L).tenantId(1L).payrollRevisionId(50L).status(com.attendance.enums.DisbursementOrderStatus.EXPORTED_PENDING_RECONCILIATION).build();
+                .id(888L).payrollRevisionId(50L).status(com.attendance.enums.DisbursementOrderStatus.EXPORTED_PENDING_RECONCILIATION).build();
         when(disbursementOrderRepository.findById(888L)).thenReturn(Optional.of(order));
 
         DisbursementItem item = DisbursementItem.builder().id(1L).orderId(888L).obligationId(1001L).build();
-        when(disbursementItemRepository.findByTenantIdAndOrderId(1L, 888L)).thenReturn(List.of(item));
+        when(disbursementItemRepository.findByOrderId(888L)).thenReturn(List.of(item));
 
         PaymentObligation obl = PaymentObligation.builder().id(1001L).status(com.attendance.enums.PaymentObligationStatus.RESERVED).build();
         when(paymentObligationRepository.findById(1001L)).thenReturn(Optional.of(obl));
 
-        PayrollRevision rev = PayrollRevision.builder().id(50L).tenantId(1L).state(com.attendance.enums.PayrollRevisionState.APPROVED).build();
-        when(payrollRevisionRepository.findByTenantIdAndId(1L, 50L)).thenReturn(Optional.of(rev));
+        PayrollRevision rev = PayrollRevision.builder().id(50L).state(com.attendance.enums.PayrollRevisionState.APPROVED).build();
+        when(payrollRevisionRepository.findById(50L)).thenReturn(Optional.of(rev));
 
         when(disbursementOrderRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 

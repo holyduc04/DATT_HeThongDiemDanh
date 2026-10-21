@@ -55,7 +55,6 @@ public class AdminControllerPaginationTest {
         Department dept = Department.builder().id(2L).departmentName("CNTT").departmentCode("IT").build();
         User u1 = User.builder()
                 .id(10L)
-                .tenantId(1L)
                 .fullName("Nguyen Van A")
                 .email("a@example.com")
                 .employeeCode("NV001")
@@ -63,15 +62,7 @@ public class AdminControllerPaginationTest {
                 .status(com.attendance.enums.AccountStatus.ACTIVE)
                 .build();
 
-        when(userRepository.findUsersPaged(
-                eq(1L),
-                eq(Set.of(10L, 20L)),
-                eq("Nguyen"),
-                eq(2L),
-                isNull(),
-                eq("ACTIVE"),
-                any(Pageable.class)
-        )).thenReturn(new PageImpl<>(List.of(u1)));
+        when(userRepository.findUsersPaged(eq(Set.of(10L, 20L)), eq("Nguyen"), eq(2L), isNull(), eq("ACTIVE"), any(Pageable.class))).thenReturn(new PageImpl<>(List.of(u1)));
 
         mockMvc.perform(get("/api/v1/admin/users")
                         .param("page", "0")
@@ -110,20 +101,13 @@ public class AdminControllerPaginationTest {
 
         AuditLog log = AuditLog.builder()
                 .id(1L)
-                .tenantId(1L)
                 .action("CREATE_USER")
                 .entityName("User")
                 .performedBy("admin@test.com")
                 .timestamp(new Timestamp(System.currentTimeMillis()))
                 .build();
 
-        when(auditLogRepository.searchAuditLogs(
-                eq(1L),
-                isNull(),
-                isNull(),
-                isNull(),
-                any(Pageable.class)
-        )).thenReturn(List.of(log));
+        when(auditLogRepository.searchAuditLogs(isNull(), isNull(), isNull(), any(Pageable.class))).thenReturn(List.of(log));
 
         mockMvc.perform(get("/api/v1/admin/audit-logs")
                         .param("page", "0")

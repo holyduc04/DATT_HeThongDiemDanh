@@ -10,7 +10,6 @@ import java.util.Optional;
 @Repository
 public interface AuthoritySourceRepository extends JpaRepository<AuthoritySource, Long> {
     List<AuthoritySource> findBySubjectIdAndStatus(Long subjectId, String status);
-    List<AuthoritySource> findByTenantIdAndSubjectIdAndStatus(Long tenantId, Long subjectId, String status);
 
     List<AuthoritySource> findBySubjectIdAndSourceType(Long subjectId, String sourceType);
 

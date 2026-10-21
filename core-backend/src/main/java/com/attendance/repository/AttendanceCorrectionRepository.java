@@ -13,11 +13,11 @@ import java.util.List;
 public interface AttendanceCorrectionRepository extends JpaRepository<AttendanceCorrection, Long> {
     List<AttendanceCorrection> findByUserIdOrderByCreatedAtDesc(Long userId);
 
-    List<AttendanceCorrection> findByTenantIdAndUserIdInOrderByCreatedAtDesc(Long tenantId, java.util.Collection<Long> userIds);
+    List<AttendanceCorrection> findByUserIdInOrderByCreatedAtDesc(java.util.Collection<Long> userIds);
 
     List<AttendanceCorrection> findByStatusOrderByCreatedAtDesc(String status);
 
-    List<AttendanceCorrection> findByTenantIdAndStatusAndUserIdInOrderByCreatedAtDesc(Long tenantId, String status, java.util.Collection<Long> userIds);
+    List<AttendanceCorrection> findByStatusAndUserIdInOrderByCreatedAtDesc(String status, java.util.Collection<Long> userIds);
 
     @Modifying
     @Transactional

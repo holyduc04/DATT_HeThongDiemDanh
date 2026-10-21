@@ -160,7 +160,6 @@ public class CorrectionController {
 
         if (approvalDecisionRepository != null && approver != null) {
             approvalDecisionRepository.save(ApprovalDecision.builder()
-                    .tenantId(approver.getTenantId())
                     .requestType("ATTENDANCE_CORRECTION")
                     .requestId(correction.getId())
                     .approverId(approver.getId())
@@ -173,7 +172,6 @@ public class CorrectionController {
                 attendance.getCheckInTime(), attendance.getCheckOutTime(), attendance.getTotalHours());
 
         AuditLog log = AuditLog.builder()
-                .tenantId(approver != null ? approver.getTenantId() : attendance.getUser().getTenantId())
                 .action("APPROVE_TIME_CORRECTION")
                 .entityName("Attendance")
                 .entityId(attendance.getId())
@@ -215,7 +213,6 @@ public class CorrectionController {
 
         if (approvalDecisionRepository != null && approver != null) {
             approvalDecisionRepository.save(ApprovalDecision.builder()
-                    .tenantId(approver.getTenantId())
                     .requestType("ATTENDANCE_CORRECTION")
                     .requestId(correction.getId())
                     .approverId(approver.getId())
@@ -236,7 +233,6 @@ public class CorrectionController {
     @GetMapping("/pending")
     public ApiResponse<List<AttendanceCorrection>> getPendingCorrections() {
         return ApiResponse.success(correctionRepository
-                .findByTenantIdAndStatusAndUserIdInOrderByCreatedAtDesc(
-                        dataScopeService.currentTenantId(), ApprovalStatus.PENDING.value(), dataScopeService.visibleUserIds()));
+                .findByStatusAndUserIdInOrderByCreatedAtDesc(ApprovalStatus.PENDING.value(), dataScopeService.visibleUserIds()));
     }
 }

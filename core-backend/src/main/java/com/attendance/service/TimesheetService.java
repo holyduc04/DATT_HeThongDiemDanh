@@ -32,10 +32,9 @@ public class TimesheetService {
 
     @Transactional
     public TimesheetPeriod getOrCreatePeriod(Long tenantId, Integer month, Integer year) {
-        return periodRepository.findByTenantIdAndMonthAndYear(tenantId, month, year)
+        return periodRepository.findByMonthAndYear(month, year)
                 .orElseGet(() -> {
                     TimesheetPeriod period = TimesheetPeriod.builder()
-                            .tenantId(tenantId)
                             .month(month)
                             .year(year)
                             .status(com.attendance.enums.TimesheetPeriodStatus.OPEN)
@@ -44,7 +43,6 @@ public class TimesheetService {
                     period = periodRepository.save(period);
 
                     TimesheetRevision revision = TimesheetRevision.builder()
-                            .tenantId(tenantId)
                             .periodId(period.getId())
                             .revisionNumber(1)
                             .status(com.attendance.enums.TimesheetRevisionStatus.DRAFT)
@@ -52,10 +50,9 @@ public class TimesheetService {
                     revisionRepository.save(revision);
 
                     // Khởi tạo trạng thái xác nhận cho tất cả phòng ban
-                    List<Department> departments = departmentRepository.findByTenantId(tenantId);
+                    List<Department> departments = departmentRepository.findAll();
                     for (Department dept : departments) {
                         TimesheetDeptConfirmation conf = TimesheetDeptConfirmation.builder()
-                                .tenantId(tenantId)
                                 .periodId(period.getId())
                                 .revisionNumber(1)
                                 .departmentId(dept.getId())
@@ -70,7 +67,7 @@ public class TimesheetService {
 
     @Transactional
     public TimesheetDeptConfirmation confirmDepartment(Long tenantId, Long periodId, Long departmentId, User operator, String note) {
-        TimesheetPeriod period = periodRepository.findByTenantIdAndId(tenantId, periodId)
+        TimesheetPeriod period = periodRepository.findById(periodId)
                 .orElseThrow(() -> new AppException(ErrorCode.REQ_NOT_FOUND, "Không tìm thấy kỳ bảng công"));
 
         if (com.attendance.enums.TimesheetPeriodStatus.LOCKED.matches(period.getStatus())) {
@@ -78,9 +75,8 @@ public class TimesheetService {
         }
 
         TimesheetDeptConfirmation conf = confirmationRepository
-                .findByTenantIdAndPeriodIdAndRevisionNumberAndDepartmentId(tenantId, periodId, period.getCurrentRevision(), departmentId)
+                .findByPeriodIdAndRevisionNumberAndDepartmentId(periodId, period.getCurrentRevision(), departmentId)
                 .orElseGet(() -> TimesheetDeptConfirmation.builder()
-                        .tenantId(tenantId)
                         .periodId(periodId)
                         .revisionNumber(period.getCurrentRevision())
                         .departmentId(departmentId)
@@ -101,7 +97,7 @@ public class TimesheetService {
 
     @Transactional
     public TimesheetDeptConfirmation rejectDepartment(Long tenantId, Long periodId, Long departmentId, User operator, String note) {
-        TimesheetPeriod period = periodRepository.findByTenantIdAndId(tenantId, periodId)
+        TimesheetPeriod period = periodRepository.findById(periodId)
                 .orElseThrow(() -> new AppException(ErrorCode.REQ_NOT_FOUND, "Không tìm thấy kỳ bảng công"));
 
         if (com.attendance.enums.TimesheetPeriodStatus.LOCKED.matches(period.getStatus())) {
@@ -109,9 +105,8 @@ public class TimesheetService {
         }
 
         TimesheetDeptConfirmation conf = confirmationRepository
-                .findByTenantIdAndPeriodIdAndRevisionNumberAndDepartmentId(tenantId, periodId, period.getCurrentRevision(), departmentId)
+                .findByPeriodIdAndRevisionNumberAndDepartmentId(periodId, period.getCurrentRevision(), departmentId)
                 .orElseGet(() -> TimesheetDeptConfirmation.builder()
-                        .tenantId(tenantId)
                         .periodId(periodId)
                         .revisionNumber(period.getCurrentRevision())
                         .departmentId(departmentId)
@@ -132,16 +127,16 @@ public class TimesheetService {
 
     @Transactional
     public TimesheetPeriod lockCompany(Long tenantId, Long periodId, User operator) {
-        TimesheetPeriod period = periodRepository.findByTenantIdAndId(tenantId, periodId)
+        TimesheetPeriod period = periodRepository.findById(periodId)
                 .orElseThrow(() -> new AppException(ErrorCode.REQ_NOT_FOUND, "Không tìm thấy kỳ bảng công"));
 
         if (com.attendance.enums.TimesheetPeriodStatus.LOCKED.matches(period.getStatus())) {
             throw new AppException(ErrorCode.VAL_INVALID_INPUT, "Kỳ bảng công này đã được khóa trước đó!");
         }
 
-        List<Department> departments = departmentRepository.findByTenantId(tenantId);
+        List<Department> departments = departmentRepository.findAll();
         List<TimesheetDeptConfirmation> confirmations = confirmationRepository
-                .findByTenantIdAndPeriodIdAndRevisionNumber(tenantId, periodId, period.getCurrentRevision());
+                .findByPeriodIdAndRevisionNumber(periodId, period.getCurrentRevision());
 
         Map<Long, com.attendance.enums.TimesheetDeptConfirmationStatus> statusMap = new HashMap<>();
         for (TimesheetDeptConfirmation c : confirmations) {
@@ -168,9 +163,8 @@ public class TimesheetService {
         periodRepository.save(period);
 
         TimesheetRevision revision = revisionRepository
-                .findByTenantIdAndPeriodIdAndRevisionNumber(tenantId, periodId, period.getCurrentRevision())
+                .findByPeriodIdAndRevisionNumber(periodId, period.getCurrentRevision())
                 .orElseGet(() -> TimesheetRevision.builder()
-                        .tenantId(tenantId)
                         .periodId(periodId)
                         .revisionNumber(period.getCurrentRevision())
                         .build());
@@ -192,7 +186,7 @@ public class TimesheetService {
 
     @Transactional
     public TimesheetPeriod unlock(Long tenantId, Long periodId, User operator) {
-        TimesheetPeriod period = periodRepository.findByTenantIdAndId(tenantId, periodId)
+        TimesheetPeriod period = periodRepository.findById(periodId)
                 .orElseThrow(() -> new AppException(ErrorCode.REQ_NOT_FOUND, "Không tìm thấy kỳ bảng công"));
 
         if (!com.attendance.enums.TimesheetPeriodStatus.LOCKED.matches(period.getStatus())) {
@@ -200,11 +194,9 @@ public class TimesheetService {
         }
 
         // Kiểm tra xem kỳ này đã được chi trả tiền lương chưa
-        Optional<PayrollPeriod> payrollPeriodOpt = payrollPeriodRepository.findByTenantIdAndMonthAndYear(
-                tenantId, period.getMonth(), period.getYear());
+        Optional<PayrollPeriod> payrollPeriodOpt = payrollPeriodRepository.findByMonthAndYear(period.getMonth(), period.getYear());
         if (payrollPeriodOpt.isPresent()) {
-            Optional<BankDisbursementOrder> orderOpt = disbursementOrderRepository.findByTenantIdAndPeriodId(
-                    tenantId, payrollPeriodOpt.get().getId());
+            Optional<BankDisbursementOrder> orderOpt = disbursementOrderRepository.findByPeriodId(payrollPeriodOpt.get().getId());
             if (orderOpt.isPresent()) {
                 com.attendance.enums.DisbursementOrderStatus disbStatus = orderOpt.get().getStatus();
                 if (com.attendance.enums.DisbursementOrderStatus.SUCCESS.matches(disbStatus) || com.attendance.enums.DisbursementOrderStatus.PROCESSING.matches(disbStatus)) {
@@ -223,7 +215,6 @@ public class TimesheetService {
 
         // Tạo revision mới ở trạng thái DRAFT
         TimesheetRevision newRevision = TimesheetRevision.builder()
-                .tenantId(tenantId)
                 .periodId(periodId)
                 .revisionNumber(nextRevision)
                 .status(com.attendance.enums.TimesheetRevisionStatus.DRAFT)
@@ -231,10 +222,9 @@ public class TimesheetService {
         revisionRepository.save(newRevision);
 
         // Khởi tạo các bản ghi confirmation PENDING cho revision mới
-        List<Department> departments = departmentRepository.findByTenantId(tenantId);
+        List<Department> departments = departmentRepository.findAll();
         for (Department dept : departments) {
             TimesheetDeptConfirmation conf = TimesheetDeptConfirmation.builder()
-                    .tenantId(tenantId)
                     .periodId(periodId)
                     .revisionNumber(nextRevision)
                     .departmentId(dept.getId())
@@ -250,10 +240,9 @@ public class TimesheetService {
     }
 
     private void snapshotTimesheetLines(Long tenantId, Long periodId, Integer revisionNumber, Integer month, Integer year) {
-        List<User> users = userRepository.findByTenantId(tenantId);
+        List<User> users = userRepository.findAll();
         for (User u : users) {
             TimesheetLine line = TimesheetLine.builder()
-                    .tenantId(tenantId)
                     .periodId(periodId)
                     .revisionNumber(revisionNumber)
                     .userId(u.getId())

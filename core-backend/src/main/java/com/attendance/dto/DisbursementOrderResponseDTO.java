@@ -18,9 +18,6 @@ public class DisbursementOrderResponseDTO {
     @Schema(description = "ID bản ghi lệnh chi")
     private Long id;
 
-    @Schema(description = "ID tổ chức (Tenant)")
-    private Long tenantId;
-
     @Schema(description = "ID kỳ lương")
     private Long periodId;
 

@@ -49,7 +49,7 @@ class RbacMatrixV6Test {
     @Test
     @DisplayName("Quyền đăng nhập chỉ được lấy từ permission grant đang hiệu lực")
     void permissionsComeOnlyFromActiveGrants() {
-        User user = User.builder().id(101L).tenantId(1L).role("ROLE_ADMIN").build();
+        User user = User.builder().id(101L).role("ROLE_ADMIN").build();
         Permission readUser = Permission.builder().id(1L).code("user:read").build();
         Permission readOwn = Permission.builder().id(2L).code("payroll:read_own").build();
 
@@ -64,7 +64,7 @@ class RbacMatrixV6Test {
     @Test
     @DisplayName("Role legacy hoặc job title không tự cấp quyền khi không có grant")
     void legacyRoleAndJobTitleDoNotGrantPermissions() {
-        User user = User.builder().id(101L).tenantId(1L).role("ROLE_EXECUTIVE").build();
+        User user = User.builder().id(101L).role("ROLE_EXECUTIVE").build();
         when(permissionGrantRepository.findActiveGrantsForSubject(eq(101L), any(LocalDateTime.class)))
                 .thenReturn(List.of());
 

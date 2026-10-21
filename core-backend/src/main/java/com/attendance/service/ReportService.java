@@ -74,15 +74,14 @@ public class ReportService {
         // Lấy danh sách tất cả nhân viên (loại trừ INACTIVE)
         List<User> users = (tenantId == null
                 ? userRepository.findAll()
-                : userRepository.findByTenantIdAndIdIn(tenantId, visibleUserIds)).stream()
+                : userRepository.findByIdIn(visibleUserIds)).stream()
                 .filter(u -> u.getStatus() != AccountStatus.INACTIVE
                         && UserRole.fromValue(u.getRole()) != UserRole.ADMIN)
                 .collect(Collectors.toList());
 
         List<Attendance> monthlyAttendances = tenantId == null
                 ? attendanceRepository.findByDateBetween(startDate, endDate)
-                : attendanceRepository.findByTenantIdAndDateBetweenAndUserIdIn(
-                        tenantId, startDate, endDate, visibleUserIds);
+                : attendanceRepository.findByDateBetweenAndUserIdIn(startDate, endDate, visibleUserIds);
 
         Map<Long, List<Attendance>> attendanceByUser = monthlyAttendances.stream()
                 .filter(a -> a.getUser() != null)
@@ -103,7 +102,7 @@ public class ReportService {
         // Gom các khoản tạm ứng đã duyệt theo từng user trong kỳ tháng
         Map<Long, Long> advanceMap = new HashMap<>();
         Long effectiveTenantId = tenantId != null ? tenantId : 1L;
-        List<Object[]> advanceRows = salaryAdvanceRepository.sumApprovedAmountGroupByUser(effectiveTenantId, month, year);
+        List<Object[]> advanceRows = salaryAdvanceRepository.sumApprovedAmountGroupByUser(month, year);
         if (advanceRows != null) {
             for (Object[] row : advanceRows) {
                 if (row[0] != null && row[1] != null) {
@@ -252,13 +251,11 @@ public class ReportService {
 
         // 1. Lọc theo khoảng thời gian và Phòng ban (Phân quyền Admin/Manager)
         if (department != null && !department.isEmpty() && !"Tất cả".equals(department)) {
-            records = attendanceRepository.findByTenantIdAndDateBetweenAndUserIdIn(
-                    tenantId, startDate, endDate, visibleUserIds).stream()
+            records = attendanceRepository.findByDateBetweenAndUserIdIn(startDate, endDate, visibleUserIds).stream()
                     .filter(a -> a.getUser() != null && department.equals(a.getUser().getDepartment()))
                     .toList();
         } else {
-            records = attendanceRepository.findByTenantIdAndDateBetweenAndUserIdIn(
-                    tenantId, startDate, endDate, visibleUserIds);
+            records = attendanceRepository.findByDateBetweenAndUserIdIn(startDate, endDate, visibleUserIds);
         }
 
         // 2. Lọc tiếp theo Ca làm việc (Dùng Stream filter)
@@ -541,7 +538,7 @@ public class ReportService {
     }
 
     public com.attendance.dto.PayrollPeriodResponseDTO getPayrollPeriodDetails(int month, int year, Long tenantId, Collection<Long> visibleUserIds) {
-        var periodOpt = payrollPeriodRepository.findByTenantIdAndMonthAndYear(tenantId, month, year);
+        var periodOpt = payrollPeriodRepository.findByMonthAndYear(month, year);
         if (periodOpt.isPresent() && com.attendance.enums.PayrollPeriodStatus.LOCKED.matches(periodOpt.get().getStatus())) {
             var period = periodOpt.get();
             var snapshots = payrollSnapshotRepository.findByPeriodIdAndUserIdIn(period.getId(), visibleUserIds);
@@ -603,18 +600,17 @@ public class ReportService {
 
     @org.springframework.transaction.annotation.Transactional
     public com.attendance.dto.PayrollPeriodResponseDTO lockPayrollPeriod(int month, int year, Long tenantId, com.attendance.model.User lockedBy) {
-        var periodOpt = payrollPeriodRepository.findByTenantIdAndMonthAndYear(tenantId, month, year);
+        var periodOpt = payrollPeriodRepository.findByMonthAndYear(month, year);
         if (periodOpt.isPresent() && com.attendance.enums.PayrollPeriodStatus.LOCKED.matches(periodOpt.get().getStatus())) {
             throw new com.attendance.exception.AppException(com.attendance.enums.ErrorCode.INVALID_REQUEST, "Kỳ lương này đã được khóa sổ từ trước!");
         }
         // 1. Tính toán bảng lương toàn bộ nhân viên thuộc tenant
-        var allTenantUserIds = userRepository.findByTenantId(tenantId).stream().map(com.attendance.model.User::getId).toList();
+        var allTenantUserIds = userRepository.findAll().stream().map(com.attendance.model.User::getId).toList();
         var records = generateMonthlyPayroll(month, year, tenantId, allTenantUserIds);
         long totalFund = records.stream().mapToLong(r -> r.getFinalSalary() != null ? r.getFinalSalary() : 0L).sum();
         long totalPenalty = records.stream().mapToLong(r -> r.getPenaltyAmount() != null ? r.getPenaltyAmount() : 0L).sum();
 
         com.attendance.model.PayrollPeriod period = periodOpt.orElseGet(() -> com.attendance.model.PayrollPeriod.builder()
-                .tenantId(tenantId)
                 .month(month)
                 .year(year)
                 .build());
@@ -633,7 +629,6 @@ public class ReportService {
             if (u != null) {
                 var snapshot = com.attendance.model.PayrollSnapshot.builder()
                         .period(savedPeriod)
-                        .tenantId(tenantId)
                         .user(u)
                         .employeeCode(r.getEmployeeCode() != null ? r.getEmployeeCode() : "")
                         .fullName(r.getFullName())

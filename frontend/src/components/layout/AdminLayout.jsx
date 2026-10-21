@@ -20,7 +20,6 @@ import {
   Bell,
   User as UserIcon,
   Sliders,
-  Landmark,
   Activity,
 } from 'lucide-react';
 import { notification, Badge } from 'antd';
@@ -73,7 +72,6 @@ export const AdminLayout = () => {
     hasPermission,
     hasAnyPermission,
     hasAnyRole,
-    isSuperAdmin,
     isAdmin,
     isHrOfficer,
     isExecutive,
@@ -83,13 +81,6 @@ export const AdminLayout = () => {
   } = useAuth();
 
   const getRoleInfo = () => {
-    if (isSuperAdmin) {
-      return {
-        portalTitle: 'Cổng Quản Trị Nền Tảng (Super Admin)',
-        badgeText: 'Super Admin',
-        badgeClass: 'bg-purple-100 text-purple-700 border-purple-200',
-      };
-    }
     if (isAdmin) {
       return {
         portalTitle: 'Cổng Quản Trị Hệ Thống IT',
@@ -136,20 +127,7 @@ export const AdminLayout = () => {
 
   // Xây dựng danh mục phân nhóm Sidebar theo Hồ sơ Ma Trận Phân Quyền v6.0 (docs/presentation/rbac-presentation-matrix.md)
   const getNavSections = () => {
-    // 1. Phân hệ Nền tảng (Chỉ dành riêng cho Super Admin)
-    if (hasAnyPermission(['platform:tenant_manage', 'platform:monitoring'])) {
-      return [
-        {
-          title: 'QUẢN TRỊ NỀN TẢNG',
-          items: [
-            { to: '/admin/tenants', icon: Landmark, label: 'Quản trị Doanh nghiệp', highlight: true },
-            { to: '/admin/system-monitoring', icon: Activity, label: 'Giám sát & Vận hành Hệ thống' },
-          ],
-        },
-      ];
-    }
-
-    // 2. Danh mục Doanh nghiệp theo Mục IV Bảng Ánh Xạ UI của Matrix v6.0
+    // Danh mục nghiệp vụ của một doanh nghiệp.
     const sections = [];
 
     // Nhóm TỔNG QUAN: /admin/dashboard khi có report:executive hoặc report:department
@@ -224,6 +202,9 @@ export const AdminLayout = () => {
     }
     if (hasAnyPermission(['system:config', 'role:assign', 'role:manage'])) {
       systemItems.push({ to: '/admin/metadata', icon: Sliders, label: 'Cấu hình hệ thống', highlight: true });
+    }
+    if (hasPermission('system:config')) {
+      systemItems.push({ to: '/admin/system-monitoring', icon: Activity, label: 'Giám sát hệ thống' });
     }
     if (systemItems.length > 0) {
       sections.push({ title: 'HỆ THỐNG', items: systemItems });
@@ -302,8 +283,7 @@ export const AdminLayout = () => {
             </div>
           ))}
 
-          {!isSuperAdmin && (
-            <div className="pt-2 border-t border-slate-800">
+          <div className="pt-2 border-t border-slate-800">
               <NavLink
                 to="/employee/dashboard"
                 className="flex items-center gap-3 px-3.5 py-2 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition-all"
@@ -311,8 +291,7 @@ export const AdminLayout = () => {
                 <Camera size={17} className="text-indigo-400" />
                 <span>Điểm danh sinh trắc học</span>
               </NavLink>
-            </div>
-          )}
+          </div>
         </nav>
 
         {/* User Info & Logout */}
@@ -378,9 +357,9 @@ export const AdminLayout = () => {
             <Link
               to="/preview/roles"
               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 transition"
-              title="Xem trước giao diện động theo 7 vai trò"
+              title="Xem trước giao diện động theo 6 vai trò"
             >
-              <span>🎨 Draft 7 Roles</span>
+              <span>🎨 Draft 6 Roles</span>
             </Link>
             <span className={`hidden sm:inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium border ${roleInfo.badgeClass || 'bg-slate-100 text-slate-700 border-slate-200'}`}>
               {roleInfo.badgeText}

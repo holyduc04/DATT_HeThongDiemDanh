@@ -8,6 +8,5 @@ import java.util.Optional;
 
 @Repository
 public interface EmploymentProfileRepository extends JpaRepository<EmploymentProfile, Long> {
-    Optional<EmploymentProfile> findByTenantIdAndUserId(Long tenantId, Long userId);
     Optional<EmploymentProfile> findByUserId(Long userId);
 }

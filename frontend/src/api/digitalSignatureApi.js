@@ -2,13 +2,13 @@ import axiosClient from './axiosClient';
 
 export const digitalSignatureApi = {
   /**
-   * Khởi tạo hoặc tái tạo cặp khóa PKI RSA-2048 cho Tenant
+   * Khởi tạo hoặc tái tạo cặp khóa PKI RSA-2048 cho doanh nghiệp
    */
   generateKeys: (params) =>
     axiosClient.post('/digital-signature/generate-keys', null, { params }),
 
   /**
-   * Lấy Public Key X.509 PEM của Tenant
+   * Lấy Public Key X.509 PEM của doanh nghiệp
    */
   getPublicKey: () =>
     axiosClient.get('/digital-signature/public-key'),

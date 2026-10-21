@@ -65,15 +65,15 @@ for u in new_users:
         """, (full_name, emp_code, branch_id, dept_id, dept_name, title_id, title_name, salary, role, shift_id, uid))
     else:
         cursor.execute("""
-            INSERT INTO users (tenant_id, full_name, email, password, employee_code, branch_id, department_id, department,
+            INSERT INTO users (full_name, email, password, employee_code, branch_id, department_id, department,
                                job_title_id, job_title, base_salary, role, shift_id, status, leave_balance, must_change_password)
-            VALUES (1, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'ACTIVE', 12, 0)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'ACTIVE', 12, 0)
         """, (full_name, email, PASSWORD_HASH, emp_code, branch_id, dept_id, dept_name, title_id, title_name, salary, role, shift_id))
         uid = cursor.lastrowid
     created_user_ids.append(uid)
 
     # Gán vai trò trong bảng user_roles
-    cursor.execute("SELECT id FROM system_roles WHERE tenant_id=1 AND role_code=%s", (
+    cursor.execute("SELECT id FROM system_roles WHERE role_code=%s", (
         'ROLE_LINE_MANAGER' if role == 'ROLE_MANAGER' else 'ROLE_EMPLOYEE',
     ))
     sys_role_row = cursor.fetchone()
@@ -126,8 +126,8 @@ while cur_dt <= end_dt:
             
             # Xếp ca tự động (user_shift_schedules)
             cursor.execute("""
-                INSERT IGNORE INTO user_shift_schedules (tenant_id, user_id, schedule_date, shift_id, branch_id, note)
-                VALUES (1, %s, %s, %s, %s, 'Phân ca định kỳ tự động')
+                INSERT IGNORE INTO user_shift_schedules (user_id, schedule_date, shift_id, branch_id, note)
+                VALUES (%s, %s, %s, %s, 'Phân ca định kỳ tự động')
             """, (emp_id, cur_dt, s_id, b_id))
             schedule_records_count += 1
             
@@ -143,7 +143,7 @@ while cur_dt <= end_dt:
             dist = round(random.uniform(5.0, 30.0), 1)
             
             # Kiểm tra xem đã có bản ghi chấm công ngày này chưa
-            cursor.execute("SELECT id FROM attendances WHERE tenant_id=1 AND user_id=%s AND date=%s", (emp_id, cur_dt))
+            cursor.execute("SELECT id FROM attendances WHERE user_id=%s AND date=%s", (emp_id, cur_dt))
             if cursor.fetchone():
                 continue
                 
@@ -158,13 +158,13 @@ while cur_dt <= end_dt:
                 
                 cursor.execute("""
                     INSERT INTO attendances (
-                        tenant_id, user_id, shift_id, branch_id, date, status,
+                        user_id, shift_id, branch_id, date, status,
                         check_in_time, check_out_time, total_hours, overtime_minutes, night_hours,
                         verification_mode, actual_latitude, actual_longitude, actual_accuracy, actual_distance_meters, actual_ip,
                         check_out_latitude, check_out_longitude, check_out_accuracy, check_out_distance_meters, check_out_ip,
                         snapshot_path, snapshot_out_path, note
                     ) VALUES (
-                        1, %s, %s, %s, %s, 'ON_TIME',
+                        %s, %s, %s, %s, 'ON_TIME',
                         %s, %s, %s, %s, 0,
                         'GPS_OR_IP', %s, %s, %s, %s, %s,
                         %s, %s, %s, %s, %s,
@@ -183,13 +183,13 @@ while cur_dt <= end_dt:
                 
                 cursor.execute("""
                     INSERT INTO attendances (
-                        tenant_id, user_id, shift_id, branch_id, date, status,
+                        user_id, shift_id, branch_id, date, status,
                         check_in_time, check_out_time, total_hours, overtime_minutes, night_hours,
                         verification_mode, actual_latitude, actual_longitude, actual_accuracy, actual_distance_meters, actual_ip,
                         check_out_latitude, check_out_longitude, check_out_accuracy, check_out_distance_meters, check_out_ip,
                         snapshot_path, snapshot_out_path, note
                     ) VALUES (
-                        1, %s, %s, %s, %s, 'LATE',
+                        %s, %s, %s, %s, 'LATE',
                         %s, %s, %s, 0, 0,
                         'GPS_OR_IP', %s, %s, %s, %s, %s,
                         %s, %s, %s, %s, %s,
@@ -203,20 +203,20 @@ while cur_dt <= end_dt:
                 # Nghỉ phép có đơn hợp lệ
                 cursor.execute("""
                     INSERT IGNORE INTO leave_requests (
-                        tenant_id, user_id, start_date, end_date, type, status, reason, created_at
+                        user_id, start_date, end_date, type, status, reason, created_at
                     ) VALUES (
-                        1, %s, %s, %s, 'NGHI_PHEP', 'APPROVED', 'Nghỉ giải quyết việc gia đình / khám sức khỏe định kỳ', NOW()
+                        %s, %s, %s, 'NGHI_PHEP', 'APPROVED', 'Nghỉ giải quyết việc gia đình / khám sức khỏe định kỳ', NOW()
                     )
                 """, (emp_id, cur_dt, cur_dt))
             else:
                 # Vắng mặt không lý do (ABSENT)
                 cursor.execute("""
                     INSERT INTO attendances (
-                        tenant_id, user_id, shift_id, branch_id, date, status,
+                        user_id, shift_id, branch_id, date, status,
                         check_in_time, check_out_time, total_hours, overtime_minutes, night_hours,
                         verification_mode, note
                     ) VALUES (
-                        1, %s, %s, %s, %s, 'ABSENT',
+                        %s, %s, %s, %s, 'ABSENT',
                         NULL, NULL, 0, 0, 0,
                         'GPS_OR_IP', 'Vắng mặt không lý do'
                     )
@@ -241,8 +241,8 @@ leave_samples = [
 for l in leave_samples:
     uid, s_date, e_date, l_type, l_status, reason = l
     cursor.execute("""
-        INSERT INTO leave_requests (tenant_id, user_id, start_date, end_date, type, status, reason, created_at)
-        VALUES (1, %s, %s, %s, %s, %s, %s, NOW())
+        INSERT INTO leave_requests (user_id, start_date, end_date, type, status, reason, created_at)
+        VALUES (%s, %s, %s, %s, %s, %s, NOW())
     """, (uid, s_date, e_date, l_type, l_status, reason))
 
 print("✅ Đã sinh thêm các đơn nghỉ phép nghiệp vụ!")
@@ -257,8 +257,8 @@ correction_samples = [
 for c in correction_samples:
     uid, t_date, req_in, req_out, c_status, reason = c
     cursor.execute("""
-        INSERT INTO attendance_corrections (tenant_id, user_id, target_date, requested_check_in_time, requested_check_out_time, status, reason, created_at)
-        VALUES (1, %s, %s, %s, %s, %s, %s, NOW())
+        INSERT INTO attendance_corrections (user_id, target_date, requested_check_in_time, requested_check_out_time, status, reason, created_at)
+        VALUES (%s, %s, %s, %s, %s, %s, NOW())
     """, (uid, t_date, req_in, req_out, c_status, reason))
 
 print("✅ Đã sinh các đơn giải trình công (attendance_corrections)!")
@@ -273,8 +273,8 @@ trip_samples = [
 for t in trip_samples:
     code, uid, from_b, to_b, s_date, e_date, purpose, status = t
     cursor.execute("""
-        INSERT INTO business_trip_requests (tenant_id, request_code, user_id, from_branch_id, destination_branch_id, start_date, end_date, purpose, status, created_at)
-        VALUES (1, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
+        INSERT INTO business_trip_requests (request_code, user_id, from_branch_id, destination_branch_id, start_date, end_date, purpose, status, created_at)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NOW())
     """, (code, uid, from_b, to_b, s_date, e_date, purpose, status))
 
 print("✅ Đã sinh đơn công tác liên chi nhánh!")
@@ -293,8 +293,8 @@ audit_actions = [
 for a in audit_actions:
     act, ent_name, ent_id, detail, ip = a
     cursor.execute("""
-        INSERT INTO audit_logs (tenant_id, action, entity_name, entity_id, new_values, performed_by, branch_id, ip_address, timestamp)
-        VALUES (1, %s, %s, %s, %s, 'admin@congty.com', 1, %s, NOW() - INTERVAL FLOOR(RAND() * 72) HOUR)
+        INSERT INTO audit_logs (action, entity_name, entity_id, new_values, performed_by, branch_id, ip_address, timestamp)
+        VALUES (%s, %s, %s, %s, 'admin@congty.com', 1, %s, NOW() - INTERVAL FLOOR(RAND() * 72) HOUR)
     """, (act, ent_name, ent_id, detail, ip))
 
 print("✅ Đã bổ sung Audit Logs kiểm toán hệ thống!")

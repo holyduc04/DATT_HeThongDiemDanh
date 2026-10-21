@@ -35,7 +35,7 @@ public class SystemMonitoringController {
     @GetMapping("/metrics")
     @PreAuthorize("hasAuthority('system:config')")
     @Operation(summary = "Thu thập số liệu lưu lượng và hiệu năng hệ thống (System Metrics)",
-            description = "Trả về chỉ số requests hôm nay, tỷ lệ thành công, độ trễ, CPU/Memory, tenants, users, lưu lượng điểm danh theo giờ và theo từng phút")
+            description = "Trả về chỉ số requests hôm nay, tỷ lệ thành công, độ trễ, CPU/Memory, nhân sự và lưu lượng điểm danh theo giờ và theo từng phút")
     public ResponseEntity<ApiResponse<SystemMetricsResponseDTO>> getSystemMetrics() {
         SystemMetricsResponseDTO metrics = systemMonitoringService.getSystemMetrics();
         return ResponseEntity.ok(ApiResponse.success(metrics));

@@ -3,7 +3,7 @@
 > File ghi nhớ toàn bộ yêu cầu, trạng thái, kiến trúc, công nghệ, từng bước xử lý ảnh,
 > output mong muốn vs thực tế, và đề xuất cải thiện cho luồng xác minh khuôn mặt.
 > **Quy tắc:** mỗi khi một case đổi trạng thái (bắt đầu / xong / đổi phương án) phải cập nhật
-> bảng trạng thái và mục "Thực tế" tương ứng. Ngày cập nhật cuối: 2026-09-14.
+> bảng trạng thái và mục "Thực tế" tương ứng. Ngày cập nhật cuối: 2026-10-20.
 
 ## 5. Giới hạn đã biết: song sinh cùng trứng (ghi nhận 2026-09-12)
 
@@ -50,8 +50,9 @@ Browser (camera + GPS)
 
 **Yêu cầu:** Admin tải ảnh nhân viên → trích vector 128-D → lưu hồ sơ để chấm công về sau.
 
-**Kiến trúc:** `admin_add_user.html` → `POST /api/v1/admin/face/extract` (multipart file)
-→ `POST /api/v1/admin/users` (kèm `faceEncoding` JSON) → `users.face_encoding` (TEXT).
+**Kiến trúc hiện hành:** `AddUser.jsx` gọi `POST /api/v1/admin/face/extract` để xem trước kết quả,
+gửi `avatarBase64` qua `POST /api/v1/admin/users`; backend tự trích xuất lại vector 128-D và lưu
+`users.face_encoding` (TEXT). API còn chấp nhận trường `faceEncoding` theo OpenAPI.
 
 **Từng bước xử lý ảnh (tại sao):**
 1. FE upload file gốc (ảnh nét) — vì ảnh enroll càng nét, embedding gốc càng chuẩn.
@@ -60,7 +61,7 @@ Browser (camera + GPS)
 3. `get_single_face_encoding`: 0 mặt → `NO_FACE`; >1 mặt → `MULTI_FACE` (chỉ cho đúng 1 mặt để khỏi lẫn người khác vào hồ sơ).
 4. Trả `face_encoding` (128 số) + `cropped_face` (preview cho admin soi).
 
-**Output mong muốn:** mỗi user có đúng 1 vector chuẩn. **Thực tế:** đạt; chỉ enroll ảnh mặt trần (quy tắc đã chốt: không enroll bằng ảnh đeo khẩu trang vì dlib mất landmarks).
+**Output mong muốn:** mỗi user có đúng 1 vector chuẩn. **Thực tế:** đạt; chỉ enroll ảnh mặt trần (quy tắc đã chốt: không enroll bằng ảnh đeo khẩu trang vì dlib mất landmarks). Ngày 2026-10-20, ảnh chân dung do user cung cấp được trích một vector 128-D, lưu cùng avatar cho tài khoản mới; kiểm tra lại cùng ảnh cho kết quả khớp (`distance=0.0`). Đây là phép kiểm tra lưu/truy xuất, chưa đo khả năng nhận diện với ảnh chụp khác.
 
 ## CASE C2 — Check-in/out bằng mặt (F2.1/F2.2) — ✅ ĐÃ XONG
 

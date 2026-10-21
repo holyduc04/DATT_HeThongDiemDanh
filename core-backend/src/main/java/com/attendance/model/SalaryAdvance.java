@@ -23,8 +23,6 @@ public class SalaryAdvance {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "tenant_id", nullable = false)
-    private Long tenantId;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id", nullable = false)
@@ -64,9 +62,6 @@ public class SalaryAdvance {
         long now = System.currentTimeMillis();
         this.createdAt = new Timestamp(now);
         this.updatedAt = new Timestamp(now);
-        if (this.tenantId == null && this.user != null) {
-            this.tenantId = this.user.getTenantId();
-        }
     }
 
     @PreUpdate

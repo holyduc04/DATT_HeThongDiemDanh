@@ -1,7 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import {
-  Crown,
   Shield,
   Users,
   BadgeDollarSign,
@@ -40,39 +39,23 @@ import {
 } from 'lucide-react';
 import { Modal, Tag, Tooltip, Switch, notification } from 'antd';
 
-// DỮ LIỆU ĐẶC TẢ 7 VAI TRÒ CHUẨN MA TRẬN V6.0 (docs/presentation/rbac-presentation-matrix.md)
+// DỮ LIỆU ĐẶC TẢ 6 VAI TRÒ DOANH NGHIỆP (docs/presentation/rbac-presentation-matrix.md)
 const ROLES_SPEC = [
-  {
-    id: 'ROLE_SUPER_ADMIN',
-    name: 'Quản trị viên Nền tảng SaaS',
-    shortName: 'Super Admin',
-    tagText: 'SaaS Platform Admin',
-    icon: Crown,
-    badgeColor: 'bg-purple-100 text-purple-700 border-purple-200',
-    primaryColor: 'purple',
-    portalTitle: 'Cổng Quản Trị Nền Tảng SaaS',
-    scope: 'Sàn SaaS Đa Doanh nghiệp (tenant_id = NULL)',
-    sodRule: 'Cách ly 100% khỏi dữ liệu doanh nghiệp; không xem hồ sơ nhân sự, bảng lương khách hàng.',
-    allowedScreens: ['tenants', 'system-monitoring', 'audit-logs'],
-    forbiddenScreens: ['dashboard', 'users', 'branches', 'departments', 'schedules', 'shifts', 'attendance', 'leaves', 'payroll', 'metadata'],
-    permissionsCount: 5,
-    keyPermissions: ['platform:tenant_manage', 'platform:monitoring', 'platform:config', 'platform:break_glass', 'audit:read_platform'],
-  },
   {
     id: 'ROLE_ADMIN',
     name: 'Quản trị viên IT & Kỹ thuật Doanh nghiệp',
     shortName: 'IT Admin',
-    tagText: 'Tenant IT Admin',
+    tagText: 'IT Admin',
     icon: Shield,
     badgeColor: 'bg-blue-100 text-blue-700 border-blue-200',
     primaryColor: 'blue',
     portalTitle: 'Cổng Quản Trị Hệ Thống IT',
-    scope: 'Toàn Doanh nghiệp (tenant_id)',
-    sodRule: 'BỊ CHẶN 100% KHỎI BẢNG LƯƠNG (payroll:*). Không làm việc hành chính, không tạo nhân sự mới.',
-    allowedScreens: ['dashboard', 'users', 'branches', 'departments', 'shifts', 'attendance', 'audit-logs', 'metadata'],
-    forbiddenScreens: ['tenants', 'system-monitoring', 'schedules', 'leaves', 'payroll'],
-    permissionsCount: 22,
-    keyPermissions: ['system:config', 'role:assign', 'bank:config', 'audit:read_tenant', 'org:write', 'shift:write', 'user:read_core', 'attendance:read'],
+    scope: 'Toàn doanh nghiệp',
+    sodRule: 'BỊ CHẶN 100% KHỎI BẢNG LƯƠNG (payroll:*). Có quyền tạo tài khoản nhân sự.',
+    allowedScreens: ['dashboard', 'users', 'branches', 'departments', 'shifts', 'attendance', 'audit-logs', 'metadata', 'system-monitoring'],
+    forbiddenScreens: ['schedules', 'leaves', 'payroll'],
+    permissionsCount: 23,
+    keyPermissions: ['system:config', 'role:assign', 'bank:config', 'audit:read_tenant', 'org:write', 'shift:write', 'user:read_core', 'user:create', 'attendance:read'],
   },
   {
     id: 'ROLE_HR_OFFICER',
@@ -83,10 +66,10 @@ const ROLES_SPEC = [
     badgeColor: 'bg-teal-100 text-teal-700 border-teal-200',
     primaryColor: 'teal',
     portalTitle: 'Cổng Nghiệp Vụ Nhân Sự',
-    scope: 'Toàn Doanh nghiệp (tenant_id)',
+    scope: 'Toàn doanh nghiệp',
     sodRule: 'Toàn quyền Onboarding, Face ID, Ca kíp & Phép. BỊ CHẶN 100% KHỎI TÍNH LƯƠNG & XEM LƯƠNG.',
     allowedScreens: ['dashboard', 'users', 'branches', 'departments', 'schedules', 'shifts', 'attendance', 'leaves'],
-    forbiddenScreens: ['tenants', 'system-monitoring', 'payroll', 'audit-logs', 'metadata'],
+    forbiddenScreens: ['payroll', 'audit-logs', 'metadata'],
     permissionsCount: 28,
     keyPermissions: ['user:create', 'user:update', 'face:manage', 'schedule:assign', 'leave:approve', 'timesheet:lock_company', 'timesheet:unlock'],
   },
@@ -99,10 +82,10 @@ const ROLES_SPEC = [
     badgeColor: 'bg-emerald-100 text-emerald-700 border-emerald-200',
     primaryColor: 'emerald',
     portalTitle: 'Cổng Nghiệp Vụ Tiền Lương & C&B',
-    scope: 'Toàn Doanh nghiệp (tenant_id)',
+    scope: 'Toàn doanh nghiệp',
     sodRule: 'MAKER TÍNH LƯƠNG & NỘP UNC. Không có quyền Ký số PKI RSA (Approver), không cấu hình IT, không thêm nhân sự.',
     allowedScreens: ['users', 'attendance', 'leaves', 'payroll'],
-    forbiddenScreens: ['tenants', 'system-monitoring', 'dashboard', 'branches', 'departments', 'schedules', 'shifts', 'audit-logs', 'metadata'],
+    forbiddenScreens: ['system-monitoring', 'dashboard', 'branches', 'departments', 'schedules', 'shifts', 'audit-logs', 'metadata'],
     permissionsCount: 16,
     keyPermissions: ['payroll:calculate', 'payroll:read_all', 'payroll:export_unc', 'payroll:confirm_paid', 'user:read_financial', 'leave:read'],
   },
@@ -115,10 +98,10 @@ const ROLES_SPEC = [
     badgeColor: 'bg-amber-100 text-amber-700 border-amber-200',
     primaryColor: 'amber',
     portalTitle: 'Cổng Điều Hành Ban Lãnh Đạo',
-    scope: 'Toàn Doanh nghiệp (tenant_id)',
+    scope: 'Toàn doanh nghiệp',
     sodRule: 'CHECKER & APPROVER: Thẩm tra số liệu & Ký số PKI RSA 2048 niêm phong lệnh chi. Cấm tự tính lương (Maker != Checker).',
     allowedScreens: ['dashboard', 'users', 'attendance', 'leaves', 'payroll', 'audit-logs'],
-    forbiddenScreens: ['tenants', 'system-monitoring', 'branches', 'departments', 'schedules', 'shifts', 'metadata'],
+    forbiddenScreens: ['system-monitoring', 'branches', 'departments', 'schedules', 'shifts', 'metadata'],
     permissionsCount: 20,
     keyPermissions: ['payroll:approve', 'payroll:sign_lock', 'payroll:reopen', 'payroll:reject', 'user:read_financial', 'leave:approve', 'audit:read_tenant'],
   },
@@ -134,7 +117,7 @@ const ROLES_SPEC = [
     scope: 'Phòng ban phụ trách (department_id)',
     sodRule: 'Quản lý nhân sự, ca kíp và duyệt phép cấp phòng. CẤM TỰ DUYỆT ĐƠN CỦA CHÍNH MÌNH. Bị chặn xem lương công ty.',
     allowedScreens: ['dashboard', 'users', 'schedules', 'attendance', 'leaves'],
-    forbiddenScreens: ['tenants', 'system-monitoring', 'branches', 'departments', 'shifts', 'payroll', 'audit-logs', 'metadata'],
+    forbiddenScreens: ['system-monitoring', 'branches', 'departments', 'shifts', 'payroll', 'audit-logs', 'metadata'],
     permissionsCount: 18,
     keyPermissions: ['schedule:assign', 'timesheet:confirm_dept', 'leave:approve', 'attendance:read', 'user:read_core'],
   },
@@ -150,16 +133,15 @@ const ROLES_SPEC = [
     scope: 'Cá nhân (auth.user_id)',
     sodRule: 'Chấm công Face ID + GPS, xem lịch ca, nộp đơn, xem phiếu lương. Khóa đổi STK ngân hàng 3 ngày trước chốt lương.',
     allowedScreens: ['employee-portal'],
-    forbiddenScreens: ['tenants', 'system-monitoring', 'dashboard', 'users', 'branches', 'departments', 'schedules', 'shifts', 'attendance', 'leaves', 'payroll', 'audit-logs', 'metadata'],
+    forbiddenScreens: ['system-monitoring', 'dashboard', 'users', 'branches', 'departments', 'schedules', 'shifts', 'attendance', 'leaves', 'payroll', 'audit-logs', 'metadata'],
     permissionsCount: 12,
     keyPermissions: ['attendance:checkin', 'attendance:read_own', 'leave:submit_own', 'payroll:read_own', 'user:update_bank_own', 'face:register_own'],
   },
 ];
 
-// DANH MỤC 11 MÀN HÌNH QUẢN TRỊ TRONG HỆ THỐNG
+// DANH MỤC MÀN HÌNH NGHIỆP VỤ TRONG HỆ THỐNG
 const SCREENS_CATALOG = [
-  { id: 'tenants', name: 'Quản trị Doanh nghiệp (Tenants)', route: '/admin/tenants', reqPerm: 'platform:tenant_manage', group: 'NỀN TẢNG SAAS' },
-  { id: 'system-monitoring', name: 'Giám sát & Sức khỏe Hệ thống', route: '/admin/system-monitoring', reqPerm: 'platform:monitoring', group: 'NỀN TẢNG SAAS' },
+  { id: 'system-monitoring', name: 'Giám sát & Sức khỏe Hệ thống', route: '/admin/system-monitoring', reqPerm: 'system:config', group: 'HỆ THỐNG' },
   { id: 'dashboard', name: 'Dashboard Tổng quan', route: '/admin/dashboard', reqPerm: 'report:executive | report:department', group: 'TỔNG QUAN' },
   { id: 'users', name: 'Hồ sơ Nhân sự', route: '/admin/users', reqPerm: 'user:read_core', group: 'NHÂN SỰ' },
   { id: 'branches', name: 'Chi nhánh & Geofence GPS', route: '/admin/branches', reqPerm: 'org:write', group: 'NHÂN SỰ' },
@@ -182,7 +164,7 @@ export const DynamicRoleDraftPreview = () => {
   const [pkiModalVisible, setPkiModalVisible] = useState(false);
 
   const selectedRole = useMemo(() => {
-    return ROLES_SPEC.find((r) => r.id === selectedRoleId) || ROLES_SPEC[1];
+    return ROLES_SPEC.find((r) => r.id === selectedRoleId) || ROLES_SPEC[0];
   }, [selectedRoleId]);
 
   const hasScreenAccess = (screenId) => {
@@ -222,7 +204,7 @@ export const DynamicRoleDraftPreview = () => {
           </div>
         </div>
 
-        {/* ROLE SWITCHER PILLS (7 VAI TRÒ CHUYÊN MÔN HÓA) */}
+        {/* ROLE SWITCHER PILLS (6 VAI TRÒ DOANH NGHIỆP) */}
         <div className="max-w-7xl mx-auto mt-3 pt-3 border-t border-slate-800/80 overflow-x-auto pb-1 flex items-center gap-2 scrollbar-thin">
           <span className="text-xs font-semibold text-slate-400 whitespace-nowrap uppercase tracking-wider pr-1">
             Chọn Vai Trò Xem Thử:
@@ -237,8 +219,6 @@ export const DynamicRoleDraftPreview = () => {
                   setSelectedRoleId(roleItem.id);
                   if (roleItem.id === 'ROLE_EMPLOYEE') {
                     setActiveScreenTab('employee-portal');
-                  } else if (roleItem.id === 'ROLE_SUPER_ADMIN') {
-                    setActiveScreenTab('tenants');
                   } else if (roleItem.id === 'ROLE_PAYROLL_OFFICER') {
                     setActiveScreenTab('payroll');
                   } else {
@@ -705,10 +685,10 @@ export const DynamicRoleDraftPreview = () => {
                 </p>
               </div>
 
-              {/* NÚT THÊM NHÂN VIÊN CHỈ HIỂN THỊ CHO HR OFFICER */}
-              {selectedRoleId === 'ROLE_HR_OFFICER' ? (
+              {/* Nút tạo tài khoản dựa trên quyền được cấp cho vai trò đang mô phỏng. */}
+              {selectedRole.keyPermissions.includes('user:create') ? (
                 <button
-                  onClick={() => notification.success({ message: 'HR Officer có quyền user:create', description: 'Mở form thêm hồ sơ nhân sự mới!' })}
+                  onClick={() => notification.success({ message: `${selectedRole.shortName} có quyền tạo tài khoản`, description: 'Mở form thêm hồ sơ nhân sự mới!' })}
                   className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-xs flex items-center gap-1.5"
                 >
                   <Users size={14} />

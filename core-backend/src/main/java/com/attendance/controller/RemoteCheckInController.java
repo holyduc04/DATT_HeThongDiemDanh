@@ -50,8 +50,7 @@ public class RemoteCheckInController {
         String reason = payload.get("reason");
 
         java.sql.Date today = new java.sql.Date(System.currentTimeMillis());
-        Optional<Attendance> existing = attendanceRepository.findByTenantIdAndUserIdAndDate(
-                dataScopeService.currentTenantId(), user.getId(), today);
+        Optional<Attendance> existing = attendanceRepository.findByUserIdAndDate(user.getId(), today);
 
         if (existing.isPresent()) {
             throw new AppException(ErrorCode.ATT_ALREADY_CHECKED_IN, "Bạn đã có bản ghi điểm danh hoặc yêu cầu đang chờ duyệt trong hôm nay!");
@@ -75,8 +74,7 @@ public class RemoteCheckInController {
     @GetMapping("/pending-remote")
     public ApiResponse<List<Attendance>> getPendingRemote() {
         User user = authenticatedUserService.getCurrentUser();
-        List<Attendance> pending = attendanceRepository.findByTenantIdAndStatusOrderByDateDesc(
-                dataScopeService.currentTenantId(), com.attendance.enums.AttendanceStatus.PENDING_REMOTE)
+        List<Attendance> pending = attendanceRepository.findByStatusOrderByDateDesc(com.attendance.enums.AttendanceStatus.PENDING_REMOTE)
                 .stream()
                 .filter(a -> a.getUser() != null && dataScopeService.canAccessUser(a.getUser().getId()))
                 .toList();
@@ -86,7 +84,7 @@ public class RemoteCheckInController {
     @PostMapping("/approve-remote/{id}")
     public ApiResponse<Attendance> approveRemoteCheckIn(@PathVariable Long id,
             @RequestParam(required = false) String action) {
-        Attendance att = attendanceRepository.findByTenantIdAndId(dataScopeService.currentTenantId(), id)
+        Attendance att = attendanceRepository.findById(id)
                 .orElseThrow(() -> new AppException(ErrorCode.ATT_RECORD_NOT_FOUND, "Không tìm thấy bản ghi điểm danh"));
         User approver = authenticatedUserService.getCurrentUser();
         if (att.getUser() == null || !dataScopeService.canAccessUser(att.getUser().getId())) {
@@ -118,7 +116,6 @@ public class RemoteCheckInController {
                 .performedBy(approver.getEmail())
                 .oldValues("Trạng thái cũ: " + (oldStatus != null ? oldStatus.getDescription() : "N/A"))
                 .newValues("Trạng thái mới: " + (att.getStatus() != null ? att.getStatus().getDescription() : "N/A"))
-                .tenantId(dataScopeService.currentTenantId())
                 .build();
         auditLogRepository.save(log);
 

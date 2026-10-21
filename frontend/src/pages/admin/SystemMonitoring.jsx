@@ -12,7 +12,6 @@ import {
   AlertTriangle,
   XCircle,
   Users,
-  Building2,
   Zap,
   TrendingUp,
   BarChart3,
@@ -66,7 +65,7 @@ export const SystemMonitoring = () => {
       if (metricsRes.status === 'fulfilled' && metricsRes.value) {
         const val = metricsRes.value;
         const metricsData = val?.data?.data ?? val?.data ?? val;
-        if (metricsData && (metricsData.totalTenants !== undefined || metricsData.totalRequestsToday !== undefined)) {
+        if (metricsData && metricsData.totalRequestsToday !== undefined) {
           setMetrics(metricsData);
           hasSuccess = true;
         }
@@ -223,24 +222,7 @@ export const SystemMonitoring = () => {
       <Spin spinning={loading && !health}>
         {/* KPI Row (100% Real from DB & Metrics Collector) */}
         <Row gutter={[16, 16]}>
-          <Col xs={24} sm={12} lg={4}>
-            <Card className="shadow-xs border-slate-200 rounded-xl hover:shadow-md transition">
-              <div className="flex items-center justify-between">
-                <div>
-                  <div className="text-xs font-medium text-slate-500 uppercase">Doanh nghiệp</div>
-                  <div className="text-2xl font-bold text-slate-800 mt-1">
-                    {metrics?.totalTenants ?? '--'}
-                  </div>
-                  <div className="text-[11px] text-slate-400 mt-0.5">Số tenant trong CSDL</div>
-                </div>
-                <div className="w-10 h-10 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
-                  <Building2 size={20} />
-                </div>
-              </div>
-            </Card>
-          </Col>
-
-          <Col xs={24} sm={12} lg={5}>
+          <Col xs={24} sm={12} lg={6}>
             <Card className="shadow-xs border-slate-200 rounded-xl hover:shadow-md transition">
               <div className="flex items-center justify-between">
                 <div>
@@ -257,7 +239,7 @@ export const SystemMonitoring = () => {
             </Card>
           </Col>
 
-          <Col xs={24} sm={12} lg={5}>
+          <Col xs={24} sm={12} lg={6}>
             <Card className="shadow-xs border-slate-200 rounded-xl hover:shadow-md transition">
               <div className="flex items-center justify-between">
                 <div>
@@ -274,7 +256,7 @@ export const SystemMonitoring = () => {
             </Card>
           </Col>
 
-          <Col xs={24} sm={12} lg={5}>
+          <Col xs={24} sm={12} lg={6}>
             <Card className="shadow-xs border-slate-200 rounded-xl hover:shadow-md transition">
               <div className="flex items-center justify-between">
                 <div>
@@ -291,7 +273,7 @@ export const SystemMonitoring = () => {
             </Card>
           </Col>
 
-          <Col xs={24} sm={12} lg={5}>
+          <Col xs={24} sm={12} lg={6}>
             <Card className="shadow-xs border-slate-200 rounded-xl hover:shadow-md transition">
               <div className="flex items-center justify-between">
                 <div>

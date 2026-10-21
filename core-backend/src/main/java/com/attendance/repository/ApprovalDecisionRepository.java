@@ -8,6 +8,6 @@ import java.util.List;
 
 @Repository
 public interface ApprovalDecisionRepository extends JpaRepository<ApprovalDecision, Long> {
-    List<ApprovalDecision> findByTenantIdAndRequestTypeAndRequestId(Long tenantId, String requestType, Long requestId);
-    List<ApprovalDecision> findByTenantIdAndApproverId(Long tenantId, Long approverId);
+    List<ApprovalDecision> findByRequestTypeAndRequestId(String requestType, Long requestId);
+    List<ApprovalDecision> findByApproverId(Long approverId);
 }

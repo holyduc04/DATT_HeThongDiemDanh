@@ -41,8 +41,7 @@ public class ScheduleController {
 
     @GetMapping
     public ApiResponse<List<ScheduleResponseDTO>> getSchedules(@RequestParam Date startDate, @RequestParam Date endDate) {
-        List<UserShiftSchedule> schedules = scheduleRepository.findByTenantIdAndUserIdInAndScheduleDateBetween(
-                dataScopeService.currentTenantId(), dataScopeService.visibleUserIds(), startDate, endDate);
+        List<UserShiftSchedule> schedules = scheduleRepository.findByUserIdInAndScheduleDateBetween(dataScopeService.visibleUserIds(), startDate, endDate);
         
         List<ScheduleResponseDTO> response = schedules.stream().map(s -> ScheduleResponseDTO.builder()
                 .id(s.getId())
@@ -65,7 +64,7 @@ public class ScheduleController {
             @RequestBody ScheduleRequestDTO dto) {
 
         User operator = authenticatedUserService.getCurrentUser();
-        Long tenantId = operator.getTenantId();
+        Long tenantId = 1L;
 
         // 1. Xác định effectiveKey cho Idempotency Key (chống click đúp và spam)
         String effectiveKey = (idempotencyKey != null && !idempotencyKey.isBlank())
@@ -104,7 +103,7 @@ public class ScheduleController {
             // Lấy Shift từ Cache RAM
             Shift shift = asyncBatchWriter.getCachedShift(tenantId, dto.getShiftId());
             if (shift == null) {
-                shift = shiftRepository.findByTenantIdAndId(tenantId, dto.getShiftId())
+                shift = shiftRepository.findById(dto.getShiftId())
                         .orElseThrow(() -> new AppException(ErrorCode.SHIFT_NOT_FOUND));
             }
 
@@ -112,7 +111,6 @@ public class ScheduleController {
 
             // 3. Đẩy tác vụ ghi vào hàng đợi In-Memory Queue (Async Decoupling - Phản hồi trong < 15ms)
             AsyncScheduleBatchWriter.ScheduleTask task = AsyncScheduleBatchWriter.ScheduleTask.builder()
-                    .tenantId(tenantId)
                     .userId(dto.getUserId())
                     .shiftId(shift.getId())
                     .shiftName(shift.getShiftName())
@@ -154,8 +152,7 @@ public class ScheduleController {
             throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền xóa lịch của nhân viên này");
         }
         Long tenantId = dataScopeService.currentTenantId();
-        Optional<UserShiftSchedule> existing = scheduleRepository.findByTenantIdAndUserIdAndScheduleDate(
-                tenantId, userId, scheduleDate);
+        Optional<UserShiftSchedule> existing = scheduleRepository.findByUserIdAndScheduleDate(userId, scheduleDate);
         if (existing.isPresent()) {
             UserShiftSchedule sched = existing.get();
             Long shiftId = sched.getShift().getId();

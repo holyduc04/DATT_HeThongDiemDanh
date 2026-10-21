@@ -10,7 +10,7 @@ import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "payroll_runs", uniqueConstraints = {
-        @UniqueConstraint(name = "uk_payroll_run_period_type_no", columnNames = {"tenant_id", "timesheet_period_id", "run_type", "run_no"})
+        @UniqueConstraint(name = "uk_payroll_run_period_type_no", columnNames = {"timesheet_period_id", "run_type", "run_no"})
 })
 @Getter
 @Setter
@@ -23,8 +23,6 @@ public class PayrollRun {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "tenant_id", nullable = false)
-    private Long tenantId;
 
     @Column(name = "timesheet_period_id", nullable = false)
     private Long timesheetPeriodId;

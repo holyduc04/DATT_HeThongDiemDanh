@@ -31,7 +31,7 @@ public class DisbursementWorkflowService {
 
     @Transactional
     public BankDisbursementOrder createDisbursementOrder(Long tenantId, Long payrollRevisionId, User creator) {
-        PayrollRevision revision = payrollRevisionRepository.findByTenantIdAndId(tenantId, payrollRevisionId)
+        PayrollRevision revision = payrollRevisionRepository.findById(payrollRevisionId)
                 .orElseThrow(() -> new AppException(ErrorCode.REQ_NOT_FOUND, "Không tìm thấy bản sửa đổi bảng lương"));
 
         if (revision.getState() != com.attendance.enums.PayrollRevisionState.APPROVED) {
@@ -39,7 +39,7 @@ public class DisbursementWorkflowService {
                     "Bản tính lương chưa được Ban Giám Đốc phê duyệt (APPROVED), không thể tạo lệnh chi!");
         }
 
-        List<PayrollLine> lines = payrollLineRepository.findByTenantIdAndPayrollRevisionId(tenantId, payrollRevisionId);
+        List<PayrollLine> lines = payrollLineRepository.findByPayrollRevisionId(payrollRevisionId);
         if (lines.isEmpty()) {
             throw new AppException(ErrorCode.VAL_INVALID_INPUT, "Bản tính lương không có dòng dữ liệu nào!");
         }
@@ -54,10 +54,9 @@ public class DisbursementWorkflowService {
             }
 
             PaymentObligation obligation = paymentObligationRepository
-                    .findByTenantIdAndPayrollLineIdAndPayrollRevisionId(tenantId, line.getId(), payrollRevisionId)
+                    .findByPayrollLineIdAndPayrollRevisionId(line.getId(), payrollRevisionId)
                     .orElseGet(() -> {
                         PaymentObligation newObl = PaymentObligation.builder()
-                                .tenantId(tenantId)
                                 .payrollLineId(line.getId())
                                 .payrollRevisionId(payrollRevisionId)
                                 .userId(line.getUserId())
@@ -81,13 +80,12 @@ public class DisbursementWorkflowService {
             throw new AppException(ErrorCode.VAL_INVALID_INPUT, "Không có nghĩa vụ chi trả nào hợp lệ (thực lĩnh > 0)!");
         }
 
-        PayrollRun run = payrollRunRepository.findByTenantIdAndId(tenantId, revision.getRunId()).orElse(null);
+        PayrollRun run = payrollRunRepository.findById(revision.getRunId()).orElse(null);
         Long periodId = run != null ? run.getTimesheetPeriodId() : revision.getId();
 
         String orderCode = "DISB-" + tenantId + "-" + System.currentTimeMillis();
 
         BankDisbursementOrder order = BankDisbursementOrder.builder()
-                .tenantId(tenantId)
                 .periodId(periodId)
                 .payrollRevisionId(payrollRevisionId)
                 .orderCode(orderCode)
@@ -101,7 +99,6 @@ public class DisbursementWorkflowService {
         // Tạo DisbursementItem và chuyển obligation sang RESERVED
         for (PaymentObligation obl : obligations) {
             DisbursementItem item = DisbursementItem.builder()
-                    .tenantId(tenantId)
                     .orderId(order.getId())
                     .obligationId(obl.getId())
                     .amount(obl.getAmount())
@@ -179,7 +176,7 @@ public class DisbursementWorkflowService {
         order.setStatus(com.attendance.enums.DisbursementOrderStatus.EXPORTED_PENDING_RECONCILIATION);
         order = disbursementOrderRepository.save(order);
 
-        List<DisbursementItem> items = disbursementItemRepository.findByTenantIdAndOrderId(tenantId, orderId);
+        List<DisbursementItem> items = disbursementItemRepository.findByOrderId(orderId);
         for (DisbursementItem item : items) {
             item.setStatus(com.attendance.enums.DisbursementItemStatus.EXPORTED);
             disbursementItemRepository.save(item);
@@ -196,7 +193,7 @@ public class DisbursementWorkflowService {
         BankDisbursementOrder order = disbursementOrderRepository.findById(orderId)
                 .orElseThrow(() -> new AppException(ErrorCode.REQ_NOT_FOUND, "Không tìm thấy lệnh chi lương"));
 
-        List<DisbursementItem> items = disbursementItemRepository.findByTenantIdAndOrderId(tenantId, orderId);
+        List<DisbursementItem> items = disbursementItemRepository.findByOrderId(orderId);
 
         if (success) {
             order.setStatus(com.attendance.enums.DisbursementOrderStatus.SUCCESS);
@@ -213,7 +210,7 @@ public class DisbursementWorkflowService {
             }
 
             if (order.getPayrollRevisionId() != null) {
-                payrollRevisionRepository.findByTenantIdAndId(tenantId, order.getPayrollRevisionId()).ifPresent(rev -> {
+                payrollRevisionRepository.findById(order.getPayrollRevisionId()).ifPresent(rev -> {
                     rev.setState(com.attendance.enums.PayrollRevisionState.PAID);
                     payrollRevisionRepository.save(rev);
                 });

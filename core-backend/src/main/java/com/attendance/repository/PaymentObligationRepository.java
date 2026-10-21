@@ -10,10 +10,9 @@ import java.util.Optional;
 @Repository
 public interface PaymentObligationRepository extends JpaRepository<PaymentObligation, Long> {
 
-    List<PaymentObligation> findByTenantIdAndPayrollRevisionId(Long tenantId, Long payrollRevisionId);
+    List<PaymentObligation> findByPayrollRevisionId(Long payrollRevisionId);
 
-    Optional<PaymentObligation> findByTenantIdAndPayrollLineIdAndPayrollRevisionId(
-            Long tenantId, Long payrollLineId, Long payrollRevisionId);
+    Optional<PaymentObligation> findByPayrollLineIdAndPayrollRevisionId(Long payrollLineId, Long payrollRevisionId);
 
-    List<PaymentObligation> findByTenantIdAndStatus(Long tenantId, String status);
+    List<PaymentObligation> findByStatus(String status);
 }
