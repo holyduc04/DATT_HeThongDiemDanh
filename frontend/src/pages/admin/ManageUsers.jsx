@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { userApi } from '../../api/userApi';
-import { shiftApi } from '../../api/shiftApi';
 import { branchApi } from '../../api/branchApi';
 import {
   Users,
@@ -14,7 +13,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { Modal, Form, Input, Select, InputNumber, App, Popconfirm, Tooltip, Pagination } from 'antd';
+import { Modal, Form, Input, Select, App, Popconfirm, Tooltip, Pagination } from 'antd';
 import { getAccountStatusLabel, cleanVietnameseText } from '../../utils/displayLabels';
 
 export const ManageUsers = () => {
@@ -22,14 +21,13 @@ export const ManageUsers = () => {
   const { hasPermission } = useAuth();
   const canCreateUser = hasPermission('user:create');
   const canUpdateUser = hasPermission('user:update');
-  const canDeleteUser = hasPermission('user:delete') || hasPermission('user:lock');
+  const canDeleteUser = hasPermission('user:delete');
   const canResetPassword = hasPermission('user:reset_password');
-  const canReadFinancial = hasPermission('user:read_financial');
+  const canReadFinancial = hasPermission('contract:salary_read');
   const [users, setUsers] = useState([]);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(15);
   const [totalUsers, setTotalUsers] = useState(0);
-  const [shifts, setShifts] = useState([]);
   const [branches, setBranches] = useState([]);
   const [availableDepartments, setAvailableDepartments] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -84,9 +82,8 @@ export const ManageUsers = () => {
         }
       }
 
-      const [uRes, sRes, bRes] = await Promise.all([
+      const [uRes, bRes] = await Promise.all([
         userApi.getUsersPaged(params),
-        shiftApi.getAllShifts(),
         branchApi.getAllBranches(false),
       ]);
 
@@ -100,7 +97,6 @@ export const ManageUsers = () => {
         setUsers([]);
         setTotalUsers(0);
       }
-      setShifts(sRes || []);
       setBranches(bRes || []);
     } catch (err) {
       console.error('Lỗi tải danh sách nhân viên:', err);
@@ -143,11 +139,6 @@ export const ManageUsers = () => {
       branchId: bId,
       departmentId: user.departmentId,
       department: user.department,
-      baseSalary: user.baseSalary,
-      responsibilityAllowance: user.responsibilityAllowance,
-      otherAllowance: user.otherAllowance,
-      insuranceSalary: user.insuranceSalary,
-      shiftId: user.shift?.id || user.shiftId,
     });
     if (bId) {
       loadModalDepartments(bId);
@@ -168,11 +159,11 @@ export const ManageUsers = () => {
         department: selectedDept ? selectedDept.departmentName : values.department,
         departmentEntity: values.departmentId ? { id: values.departmentId } : null,
         branch: values.branchId ? { id: values.branchId } : null,
-        baseSalary: canReadFinancial ? values.baseSalary : editingUser?.baseSalary,
-        responsibilityAllowance: canReadFinancial ? values.responsibilityAllowance : editingUser?.responsibilityAllowance,
-        otherAllowance: canReadFinancial ? values.otherAllowance : editingUser?.otherAllowance,
-        insuranceSalary: canReadFinancial ? values.insuranceSalary : editingUser?.insuranceSalary,
-        shift: values.shiftId ? { id: values.shiftId } : null,
+        // OpenAPI chưa có luồng đề xuất/duyệt thay đổi lương; giữ nguyên số liệu khi sửa hồ sơ.
+        baseSalary: editingUser?.baseSalary,
+        responsibilityAllowance: editingUser?.responsibilityAllowance,
+        otherAllowance: editingUser?.otherAllowance,
+        insuranceSalary: editingUser?.insuranceSalary,
       };
       await userApi.updateUser(editingUser.id, payload);
       message.success('Cập nhật thông tin nhân viên thành công!');
@@ -542,58 +533,6 @@ export const ManageUsers = () => {
             </Form.Item>
           </div>
 
-          <div className={`grid grid-cols-1 ${canReadFinancial ? 'sm:grid-cols-2' : ''} gap-3`}>
-            <Form.Item name="shiftId" label="Ca làm mặc định">
-              <Select placeholder="Chọn ca">
-                {shifts.map((s) => (
-                  <Select.Option key={s.id} value={s.id}>
-                    {s.shiftName} ({s.startTime}-{s.endTime})
-                  </Select.Option>
-                ))}
-              </Select>
-            </Form.Item>
-
-            {canReadFinancial && (
-              <Form.Item name="baseSalary" label="Lương cơ bản (VNĐ)">
-                <InputNumber
-                  className="w-full"
-                  formatter={(value) => `${value}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
-                  parser={(value) => value.replace(/\$\s?|(,*)/g, '')}
-                />
-              </Form.Item>
-            )}
-          </div>
-
-          {canReadFinancial && (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <Form.Item name="responsibilityAllowance" label="Phụ cấp trách nhiệm (VNĐ)">
-                <InputNumber
-                  className="w-full"
-                  placeholder="0"
-                  formatter={(value) => `${value}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
-                  parser={(value) => value.replace(/\$\s?|(,*)/g, '')}
-                />
-              </Form.Item>
-
-              <Form.Item name="otherAllowance" label="Phụ cấp khác (VNĐ)">
-                <InputNumber
-                  className="w-full"
-                  placeholder="0"
-                  formatter={(value) => `${value}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
-                  parser={(value) => value.replace(/\$\s?|(,*)/g, '')}
-                />
-              </Form.Item>
-
-              <Form.Item name="insuranceSalary" label="Lương đóng BHXH (VNĐ)">
-                <InputNumber
-                  className="w-full"
-                  placeholder="0"
-                  formatter={(value) => `${value}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
-                  parser={(value) => value.replace(/\$\s?|(,*)/g, '')}
-                />
-              </Form.Item>
-            </div>
-          )}
 
           <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
             <button

@@ -15,8 +15,9 @@ import java.util.Optional;
 @Repository
 public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
 
-    // Tìm kiếm lịch sử điểm danh của 1 nhân viên trong 1 ngày cụ thể
-    Optional<Attendance> findByUserIdAndDate(Long userId, Date date);
+    List<Attendance> findByUserIdAndDateOrderByCheckInTimeDesc(Long userId, Date date);
+
+    Optional<Attendance> findByUserIdAndDateAndShiftId(Long userId, Date date, Long shiftId);
 
 
 

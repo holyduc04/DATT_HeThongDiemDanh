@@ -35,7 +35,7 @@ public class AwaitingCheckInState extends AttendanceState {
     @Override
     public Attendance handleCheckIn(AttendanceContext context, Object payload) {
         // Thực hiện lưu check-in
-        Attendance saved = attendanceService.saveCheckIn(context.getUser(), null);
+        Attendance saved = attendanceService.saveCheckIn(context.getUser(), null, payload instanceof Long ? (Long) payload : null);
         context.setAttendance(saved);
         // Chuyển sang trạng thái InShiftState
         context.transitionTo(new InShiftState(attendanceService));

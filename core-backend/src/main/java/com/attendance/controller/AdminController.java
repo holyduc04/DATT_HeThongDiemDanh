@@ -15,7 +15,6 @@ import com.attendance.repository.AttendanceRepository;
 import com.attendance.repository.AuditLogRepository;
 import com.attendance.repository.LeaveRequestRepository;
 import com.attendance.repository.ShiftChangeRequestRepository;
-import com.attendance.repository.ShiftRepository;
 import com.attendance.repository.SystemRoleRepository;
 import com.attendance.repository.UserRepository;
 import com.attendance.service.AppUrlService;
@@ -55,11 +54,11 @@ import java.util.Set;
 public class AdminController {
 
     private final UserRepository userRepository;
+    private final com.attendance.repository.UserShiftScheduleRepository scheduleRepository;
     private final AttendanceRepository attendanceRepository;
     private final LeaveRequestRepository leaveRequestRepository;
     private final AttendanceCorrectionRepository attendanceCorrectionRepository;
     private final ShiftChangeRequestRepository shiftChangeRequestRepository;
-    private final ShiftRepository shiftRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuditLogRepository auditLogRepository;
     private final AuditLogService auditLogService;
@@ -120,11 +119,8 @@ public class AdminController {
             user.setStatus(AccountStatus.ACTIVE);
         }
 
-        if (user.getShift() == null) {
-            com.attendance.model.Shift defaultShift = new com.attendance.model.Shift();
-            defaultShift.setId(1L);
-            user.setShift(defaultShift);
-        }
+        // Hồ sơ nhân sự không phải thao tác phân ca, kể cả khi client gửi shift.
+        user.setShift(null);
 
         if (user.getBranch() == null || user.getBranch().getId() == null) {
             branchRepository.findById(1L).ifPresent(user::setBranch);
@@ -321,6 +317,13 @@ public class AdminController {
             existingUser.setRole(UserRole.fromValue(userDetails.getRole()).value());
         }
         if (userDetails.getDepartmentEntity() != null && userDetails.getDepartmentEntity().getId() != null) {
+            Long nextDepartmentId = userDetails.getDepartmentEntity().getId();
+            if (!nextDepartmentId.equals(existingUser.getDepartmentId())
+                    && scheduleRepository.existsByUserIdAndScheduleDateGreaterThanEqual(
+                            existingUser.getId(), Date.valueOf(LocalDate.now()))) {
+                throw new AppException(ErrorCode.VALIDATION_FAILED,
+                        "Cần hủy hoặc phân lại các ca từ hôm nay trước khi chuyển phòng ban");
+            }
             departmentRepository.findById(userDetails.getDepartmentEntity().getId()).ifPresent(existingUser::setDepartmentEntity);
         } else if (userDetails.getDepartment() != null) {
             existingUser.setDepartment(userDetails.getDepartment());
@@ -369,12 +372,11 @@ public class AdminController {
             }
         }
 
-        if (userDetails.getShift() != null && userDetails.getShift().getId() != null) {
-            com.attendance.model.Shift updatedShift = shiftRepository.findById(userDetails.getShift().getId())
-                    .orElse(null);
-            if (updatedShift != null) {
-                existingUser.setShift(updatedShift);
-            }
+        if (userDetails.getShift() != null && userDetails.getShift().getId() != null
+                && (existingUser.getShift() == null
+                || !userDetails.getShift().getId().equals(existingUser.getShift().getId()))) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Phân ca phải thực hiện trong màn Phân công ca làm việc");
         }
         if (userDetails.getStatus() != null) {
             existingUser.setStatus(userDetails.getStatus());

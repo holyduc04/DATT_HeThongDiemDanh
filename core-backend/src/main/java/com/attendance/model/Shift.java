@@ -62,10 +62,6 @@ public class Shift {
     private Boolean isSplitShift = false;
 
     @Builder.Default
-    @Column(name = "max_slots")
-    private Integer maxSlots = 0; // 0: không giới hạn định biên
-
-    @Builder.Default
     @Column(name = "status", length = 50)
     @Enumerated(EnumType.STRING)
     private AccountStatus status = AccountStatus.ACTIVE;

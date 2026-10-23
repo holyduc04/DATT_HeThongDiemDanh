@@ -66,7 +66,7 @@ export const AuthProvider = ({ children }) => {
       setPermissions(userPermissions);
       setMustChangePassword(changePass);
 
-      return { success: true, role: userRole, permissions: userPermissions, mustChangePassword: changePass };
+      return { success: true, role: userRole, roles: userRoles, permissions: userPermissions, mustChangePassword: changePass };
     } catch (error) {
       const message = error.response?.data?.message || (typeof error.response?.data === 'string' ? error.response?.data : error.message) || 'Đăng nhập thất bại. Vui lòng kiểm tra lại!';
       return { success: false, message };

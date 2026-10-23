@@ -40,6 +40,7 @@ public class LeaveController {
 
     private final LeaveRequestRepository leaveRequestRepository;
     private final AttendanceRepository attendanceRepository;
+    private final com.attendance.repository.UserShiftScheduleRepository scheduleRepository;
     private final SimpMessagingTemplate messagingTemplate;
     private final AuthenticatedUserService authenticatedUserService;
     private final AuditLogService auditLogService;
@@ -184,16 +185,18 @@ public class LeaveController {
             while (!temp.isAfter(end)) {
                 if (workingDayService.isWorkingDay(temp)) {
                     Date loopDate = Date.valueOf(temp);
-                    Optional<Attendance> existing = attendanceRepository.findByUserIdAndDate(employee.getId(), loopDate);
-
-                    if (existing.isEmpty()) {
-                        Attendance autoLog = Attendance.builder()
-                                .user(employee)
-                                .date(loopDate)
-                                .status(com.attendance.enums.AttendanceStatus.APPROVED_LEAVE)
-                                .note("Nghỉ phép: " + leave.getReason())
-                                .build();
-                        attendanceRepository.save(autoLog);
+                    for (var schedule : scheduleRepository.findByUserIdAndScheduleDateOrderByShiftStartTimeAsc(employee.getId(), loopDate)) {
+                        boolean exists = attendanceRepository.findByUserIdAndDateAndShiftId(
+                                employee.getId(), loopDate, schedule.getShift().getId()).isPresent();
+                        if (!exists) {
+                            Attendance autoLog = Attendance.builder()
+                                    .user(employee).shift(schedule.getShift()).branch(employee.getBranch())
+                                    .date(loopDate)
+                                    .status(com.attendance.enums.AttendanceStatus.APPROVED_LEAVE)
+                                    .note("Nghỉ phép: " + leave.getReason())
+                                    .build();
+                            attendanceRepository.save(autoLog);
+                        }
                     }
                 }
                 temp = temp.plusDays(1);

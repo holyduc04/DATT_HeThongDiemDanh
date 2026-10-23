@@ -21,6 +21,7 @@ public class AttendanceStateFactory {
 
     private final AttendanceService attendanceService;
     private final AttendanceRepository attendanceRepository;
+    private final com.attendance.repository.UserShiftScheduleRepository scheduleRepository;
 
     /**
      * Khởi tạo Ngữ cảnh và Trạng thái hiện tại của User trong ngày hôm nay.
@@ -30,11 +31,30 @@ public class AttendanceStateFactory {
 
         // 1. Kiểm tra xem có ca làm nào đang mở check-in chưa check-out không (kể cả ca đêm bắt đầu từ hôm trước)
         Optional<Attendance> activeOpt = attendanceRepository.findActiveCheckInForCheckOut(user.getId());
-        Attendance attendance = activeOpt.orElseGet(() -> 
-                attendanceRepository.findByUserIdAndDate(user.getId(), today).orElse(null)
-        );
-
-        AttendanceState state = resolveState(attendance);
+        Attendance attendance = activeOpt.orElse(null);
+        AttendanceState state;
+        if (attendance != null) {
+            state = resolveState(attendance);
+        } else {
+            var records = attendanceRepository.findByUserIdAndDateOrderByCheckInTimeDesc(user.getId(), today);
+            var schedules = scheduleRepository.findByUserIdAndScheduleDateOrderByShiftStartTimeAsc(user.getId(), today);
+            Attendance pending = records.stream()
+                    .filter(record -> record.getStatus() == AttendanceStatus.PENDING_REMOTE)
+                    .findFirst().orElse(null);
+            if (schedules.stream().anyMatch(schedule -> records.stream()
+                    .noneMatch(record -> record.getShift() != null
+                            && record.getShift().getId().equals(schedule.getShift().getId())
+                            && record.getStatus() != AttendanceStatus.REJECTED))) {
+                attendance = null;
+                state = new AwaitingCheckInState(attendanceService);
+            } else if (pending != null) {
+                attendance = pending;
+                state = resolveState(pending);
+            } else {
+                attendance = records.stream().findFirst().orElse(null);
+                state = resolveState(attendance);
+            }
+        }
 
         return AttendanceContext.builder()
                 .user(user)

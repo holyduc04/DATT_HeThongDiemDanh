@@ -5,6 +5,8 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
 
 import java.util.Collection;
 import java.util.List;
@@ -34,6 +36,10 @@ public interface DepartmentRepository extends JpaRepository<Department, Long> {
 
 
     List<Department> findByManagerId(Long managerId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select d from Department d where d.id = :id")
+    Optional<Department> lockById(@Param("id") Long id);
 
     @Query(value = "WITH RECURSIVE tree AS (" +
             "SELECT id FROM departments WHERE id IN (:roots) " +

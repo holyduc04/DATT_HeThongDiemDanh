@@ -37,6 +37,10 @@ public class UserShiftSchedule {
     @JoinColumn(name = "branch_id")
     private Branch branch;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "department_id")
+    private Department department;
+
     @Column(name = "schedule_date", nullable = false)
     private Date scheduleDate;
 

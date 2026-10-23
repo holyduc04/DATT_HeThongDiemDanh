@@ -19,7 +19,6 @@ import com.attendance.service.AuditLogService;
 import com.attendance.service.AuthenticatedUserService;
 import com.attendance.service.DataScopeService;
 import com.attendance.service.IdempotencyService;
-import com.attendance.service.ShiftQuotaService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
@@ -48,7 +47,7 @@ public class ShiftChangeRequestController {
     private final AuthenticatedUserService authenticatedUserService;
     private final DataScopeService dataScopeService;
     private final IdempotencyService idempotencyService;
-    private final ShiftQuotaService shiftQuotaService;
+    private final com.attendance.service.DepartmentScheduleService departmentScheduleService;
 
     // 1. Nộp đơn xin đổi ca (Áp dụng Idempotency Key & In-Memory Quota Check chống quá tải định biên)
     @PostMapping("/submit")
@@ -98,16 +97,8 @@ public class ShiftChangeRequestController {
                 ? Long.valueOf(payload.get("targetUserId").toString())
                 : null;
 
-        // 2. Kiểm tra định biên suất ca trong RAM trước khi tạo đơn
-        ShiftQuotaService.QuotaReservationResult quotaResult = shiftQuotaService.tryReserveSlot(
-                tenantId, requestedShiftId, targetDate, userId);
-        if (!quotaResult.isSuccess()) {
-            idempotencyService.release(effectiveKey);
-            throw new AppException(ErrorCode.SHIFT_SLOT_FULL, quotaResult.getMessage());
-        }
-
         try {
-            if (!dataScopeService.canAccessUser(userId)) {
+            if (!dataScopeService.canAccessUser(userId, "shift:swap_propose")) {
                 throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền gửi đơn cho nhân viên này");
             }
             User user = userRepository.findByIdIn(List.of(userId)).stream().findFirst()
@@ -116,12 +107,17 @@ public class ShiftChangeRequestController {
             Shift requestedShift = shiftRepository.findById(requestedShiftId)
                     .orElseThrow(() -> new AppException(ErrorCode.SHIFT_NOT_FOUND));
 
-            // Xác định ca hiện tại (xếp ca riêng hoặc ca mặc định của nhân viên)
-            Shift currentShift = user.getShift();
-            Optional<UserShiftSchedule> existingSchedule = scheduleRepository.findByUserIdAndScheduleDate(userId, targetDate);
-            if (existingSchedule.isPresent()) {
-                currentShift = existingSchedule.get().getShift();
+            // Đơn đổi ca phải chỉ rõ ca gốc nếu ngày đó có nhiều ca gãy.
+            List<UserShiftSchedule> currentSchedules = scheduleRepository.findByUserIdAndScheduleDateOrderByShiftStartTimeAsc(userId, targetDate);
+            Long currentShiftId = payload.get("currentShiftId") == null ? null : Long.valueOf(payload.get("currentShiftId").toString());
+            if (currentShiftId == null && currentSchedules.size() != 1) {
+                throw new AppException(ErrorCode.VALIDATION_FAILED, "Hãy chọn ca hiện tại cần đổi trong ngày");
             }
+            UserShiftSchedule currentSchedule = currentSchedules.stream()
+                    .filter(s -> currentShiftId == null || s.getShift().getId().equals(currentShiftId))
+                    .findFirst()
+                    .orElseThrow(() -> new AppException(ErrorCode.VALIDATION_FAILED, "Ca hiện tại không thuộc lịch được phân công"));
+            Shift currentShift = currentSchedule.getShift();
 
             User targetUser = null;
             if (targetUserId != null) {
@@ -137,6 +133,7 @@ public class ShiftChangeRequestController {
                     .targetUser(targetUser)
                     .targetDate(targetDate)
                     .currentShift(currentShift)
+                    .targetScheduleId(currentSchedule.getId())
                     .requestedShift(requestedShift)
                     .reason(reason)
                     .status(ApprovalStatus.PENDING)
@@ -149,8 +146,6 @@ public class ShiftChangeRequestController {
             idempotencyService.complete(effectiveKey, response, ttl);
             return ResponseEntity.ok(response);
         } catch (Exception e) {
-            // Hoàn lại suất ca nếu lỗi
-            shiftQuotaService.releaseSlot(tenantId, requestedShiftId, targetDate);
             idempotencyService.release(effectiveKey);
             throw e;
         }
@@ -194,7 +189,7 @@ public class ShiftChangeRequestController {
     public ResponseEntity<ApiResponse<List<ShiftChangeRequestDTO>>> getPendingShiftRequests() {
         List<ShiftChangeRequest> list = shiftChangeRequestRepository.findByStatusOrderByCreatedAtDesc(ApprovalStatus.PENDING.value())
                 .stream()
-                .filter(request -> dataScopeService.canAccessUser(request.getUser().getId()))
+                .filter(request -> dataScopeService.canAccessUser(request.getUser().getId(), "shift:swap_approve"))
                 .toList();
         List<ShiftChangeRequestDTO> dtos = list.stream()
                 .map(ShiftChangeRequestDTO::fromEntity)
@@ -204,7 +199,7 @@ public class ShiftChangeRequestController {
 
     // 5. Admin / Manager phê duyệt đơn đổi ca
     @PostMapping("/{id}/approve")
-    @Transactional
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public ResponseEntity<ApiResponse<ShiftChangeRequestDTO>> approveShiftRequest(@PathVariable Long id, @RequestParam(required = false) Long approverId) {
         ShiftChangeRequest request = shiftChangeRequestRepository.findById(id)
                 .orElseThrow(() -> new AppException(ErrorCode.SHIFT_REQUEST_NOT_FOUND));
@@ -213,7 +208,7 @@ public class ShiftChangeRequestController {
             throw new AppException(ErrorCode.REQUEST_ALREADY_PROCESSED);
         }
 
-        if (!dataScopeService.canAccessUser(request.getUser().getId())) {
+        if (!dataScopeService.canAccessUser(request.getUser().getId(), "shift:swap_approve")) {
             throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền xử lý đơn ngoài phạm vi quản lý.");
         }
 
@@ -236,26 +231,10 @@ public class ShiftChangeRequestController {
         request.setApprover(approver);
         shiftChangeRequestRepository.save(request);
 
-        // TỰ ĐỘNG CẬP NHẬT LỊCH XẾP CA (UserShiftSchedule) CHO PEER A
-        Optional<UserShiftSchedule> existingScheduleA = scheduleRepository.findByUserIdAndScheduleDate(request.getUser().getId(), request.getTargetDate());
-
-        UserShiftSchedule scheduleA = existingScheduleA.orElseGet(() -> UserShiftSchedule.builder().build());
-        scheduleA.setUser(request.getUser());
-        scheduleA.setShift(request.getRequestedShift());
-        scheduleA.setScheduleDate(request.getTargetDate());
-        scheduleA.setNote("Đổi ca theo đơn được duyệt #" + request.getId());
-        scheduleRepository.save(scheduleA);
-
-        // NẾU LÀ ĐỔI CA 2 CHIỀU: CẬP NHẬT LỊCH CHO PEER B
-        if (request.getTargetUser() != null && request.getCurrentShift() != null) {
-            Optional<UserShiftSchedule> existingScheduleB = scheduleRepository.findByUserIdAndScheduleDate(request.getTargetUser().getId(), request.getTargetDate());
-            UserShiftSchedule scheduleB = existingScheduleB.orElseGet(() -> UserShiftSchedule.builder().build());
-            scheduleB.setUser(request.getTargetUser());
-            scheduleB.setShift(request.getCurrentShift());
-            scheduleB.setScheduleDate(request.getTargetDate());
-            scheduleB.setNote("Đổi chéo ca với " + request.getUser().getFullName() + " theo đơn #" + request.getId());
-            scheduleRepository.save(scheduleB);
-        }
+        // Kiểm định biên của cả hai phòng ban và ghi lịch trong cùng giao dịch.
+        departmentScheduleService.assignSwap(request.getUser(), request.getRequestedShift(), request.getCurrentShift(),
+                request.getTargetUser(), request.getCurrentShift(), request.getRequestedShift(),
+                request.getTargetDate(), approver, request.getId());
 
         // Lưu vết quyết định phê duyệt ApprovalDecision
         if (approvalDecisionRepository != null && approver != null) {
@@ -292,7 +271,7 @@ public class ShiftChangeRequestController {
             throw new AppException(ErrorCode.REQUEST_ALREADY_PROCESSED);
         }
 
-        if (!dataScopeService.canAccessUser(request.getUser().getId())) {
+        if (!dataScopeService.canAccessUser(request.getUser().getId(), "shift:swap_approve")) {
             throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền xử lý đơn ngoài phạm vi quản lý.");
         }
 
@@ -312,9 +291,6 @@ public class ShiftChangeRequestController {
         request.setApprover(approver);
         request.setRejectionReason(rejectionReason);
         shiftChangeRequestRepository.save(request);
-
-        // Giải phóng slot quota đã giữ trong RAM nếu đơn bị từ chối
-        shiftQuotaService.releaseSlot(1L, request.getRequestedShift().getId(), request.getTargetDate());
 
         // Lưu vết quyết định từ chối ApprovalDecision
         if (approvalDecisionRepository != null && approver != null) {

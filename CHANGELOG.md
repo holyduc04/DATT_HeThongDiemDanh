@@ -1,5 +1,191 @@
 # Changelog
 
+2026-10-24 ; Documentation - Kế hoạch chuyển phiên bản schema ca tương thích
+
+#### Mô tả:
+- Thêm `docs/deployment/shift-cutover.md` với trình tự dừng hẳn process/container backend cũ, kể cả scheduler, trước V33/V34; kiểm tra trước khi chuyển request và đường khôi phục cột legacy nếu phải rollback.
+- Cập nhật IL-040 với hai phát hiện review về ca gãy đang chờ từ xa và isolation khi đếm định biên.
+- Ghi rõ V33 đã áp trên DB local không được sửa checksum, chưa có migration xóa cột legacy khi còn cần rollback.
+
+#### Notes:
+- Tài liệu là kế hoạch triển khai; chưa thực hiện deploy.
+
+#### Pending:
+- Cần review và thực hiện cutover, xác minh quota cạnh tranh trên MySQL.
+
+2026-10-23 ; Documentation - Ghi luồng phân ca và giới hạn chuyển dữ liệu lịch sử
+
+#### Mô tả:
+- Thêm `.agent/SEQUENCE_DIAGRAM/department-scheduling.md` cho luồng quyền, khóa phòng ban, quota và ghi lịch; cập nhật `docs/database/data-dictionary-13-tables.md` về snapshot phòng ban và định biên.
+- Ghi quyết định snapshot phòng ban trên lịch trong `memory/permission-grant-runtime.md` và cập nhật IL-040.
+
+#### Notes:
+- V34 chưa áp dụng. Lịch cũ chỉ có thể backfill từ phòng ban hiện tại; không suy đoán phòng ban trong quá khứ.
+
+#### Pending:
+- Đã sinh OpenAPI từ Springdoc của backend mới trên H2 cô lập; chưa kiểm chứng API nghiệp vụ hoặc triển khai DB migration.
+
+2026-10-23 ; Changed - Ghi quyết định tách quyền ca và sự cố datasource khi sinh OpenAPI
+
+#### Mô tả:
+- Cập nhật `docs/reviews/role-ui-map.md`, `docs/reviews/permission-ui-matrix.md` và `memory/permission-grant-runtime.md`: Admin định nghĩa giờ ca, nhân sự/quản lý phân ca và định biên theo phòng ban.
+- Cập nhật IL-040 theo việc triển khai đang chờ review, bổ sung IL-041 về lần chạy Spring profile test đã vô tình áp V32/V33 lên MySQL local và thao tác phục hồi cột tương thích cho image cũ.
+
+#### Notes:
+- Không rollback DB hoặc sửa migration đã áp; cột legacy chỉ là cầu nối cho image cũ. Kiểm tra cấu hình datasource thật trước khi khởi động Spring là bắt buộc.
+
+#### Pending:
+- OpenAPI generated chưa cập nhật; cần môi trường cô lập để sinh từ Springdoc. Chưa deploy hay xác minh runtime bản mới.
+
+
+2026-10-23 ; Changed - Đồng bộ tên nhóm sidebar trong tài liệu
+
+#### Mô tả:
+- Cập nhật `docs/reviews/role-ui-map.md`, `docs/reviews/permission-ui-matrix.md`, `memory/permission-grant-runtime.md` và IL-037 theo bốn nhãn nhóm ngắn gọn; tăng `Recurrence` từ 8 lên 9.
+
+#### Notes:
+- Nhãn nhóm không làm thay đổi permission hoặc phạm vi dữ liệu.
+
+#### Pending:
+- Chưa xác minh trực quan bằng từng tài khoản demo.
+
+2026-10-23 ; Fix - Ghi quy tắc map nhóm UI theo permission
+
+#### Mô tả:
+- Đồng bộ `AGENTS.md`, `memory/permission-grant-runtime.md`, hai tài liệu rà soát role/permission và IL-037 với bốn nhóm tự phục vụ theo miền quyền.
+- Ghi nhận lỗi nhóm menu tái diễn và tăng `Recurrence` của IL-037 từ 7 lên 8.
+
+#### Notes:
+- Tên nhóm không cấp quyền; route và thao tác vẫn phụ thuộc grant hiệu lực. Đối chiếu tĩnh 49 mã permission trong catalogue với V20 và build frontend thành công.
+
+#### Pending:
+- Chưa xác minh trực quan theo tài khoản demo; các quyền thiếu workflow/API vẫn mở trong IL-037.
+
+2026-10-23 ; Changed - Ghi quy tắc nhóm sidebar từ bản đồ UI
+
+#### Mô tả:
+- Cập nhật `AGENTS.md`, `memory/permission-grant-runtime.md`, `docs/reviews/role-ui-map.md` và IL-037 để yêu cầu sidebar nhóm theo `UI_ROUTES.section`, mở nhóm chứa trang hiện tại và lọc theo grant.
+
+#### Notes:
+- Quy tắc áp dụng cho mọi role trong cùng `WorkspaceLayout.jsx`.
+
+#### Pending:
+- Chưa rà trực quan với từng tài khoản demo; các workflow thiếu UI/API vẫn theo IL-037.
+
+2026-10-23 ; Changed - Ghi quy tắc chọn ngân hàng chuẩn cho hồ sơ cá nhân
+
+#### Mô tả:
+- Bổ sung nguồn danh mục ngân hàng, cache và snapshot vào `memory/permission-grant-runtime.md`; cập nhật ma trận quyền và IL-037 sau khi thay trường nhập tên ngân hàng bằng danh sách chọn.
+
+#### Notes:
+- Tên và BIN của ngân hàng phải đến từ cùng một lựa chọn; không yêu cầu người dùng nhập mã kỹ thuật.
+
+#### Pending:
+- Chưa xác nhận runtime bằng tài khoản demo; các workflow tự phục vụ khác vẫn theo IL-037.
+
+2026-10-23 ; Changed - Đồng bộ hồ sơ tự phục vụ và bố cục sidebar cũ
+
+#### Mô tả:
+- Cập nhật `AGENTS.md`, `docs/reviews/role-ui-map.md`, `docs/reviews/permission-ui-matrix.md`, `memory/permission-grant-runtime.md`, sơ đồ `.agent/SEQUENCE_DIAGRAM/profile-self-service.md` và IL-037 cho route hồ sơ cá nhân, quyền sửa ngân hàng và vị trí Đăng xuất ở chân sidebar.
+- Sinh lại OpenAPI root từ backend sau khi bổ sung contract hồ sơ/ngân hàng.
+
+#### Notes:
+- Quyền đọc hồ sơ và sửa ngân hàng được tách riêng; dữ liệu ngân hàng trong response luôn che số tài khoản.
+
+#### Pending:
+- Chưa kiểm tra runtime với các tài khoản demo; những quyền tự phục vụ khác vẫn thiếu contract/UI.
+
+2026-10-23 ; Changed - Ghi quy tắc giao diện chung cho mọi vai trò
+
+#### Mô tả:
+- Cập nhật `AGENTS.md` và `memory/permission-grant-runtime.md`: mọi role dùng `WorkspaceLayout.jsx`; `UI_ROUTES` đăng ký component, menu, route và permission.
+- Cập nhật `docs/reviews/role-ui-map.md` theo kiến trúc giao diện chung và IL-037 sau phản hồi về hai layout khác nhau.
+
+#### Notes:
+- Các nhóm cá nhân/nghiệp vụ là nhóm chức năng trong cùng giao diện; permission grant vẫn quyết định lối vào thực tế.
+
+#### Pending:
+- Chưa xác nhận giao diện bằng từng tài khoản demo; các workflow còn thiếu tiếp tục theo dõi trong IL-037.
+
+2026-10-22 ; Changed - Chỉ định nguồn TSX cho bản đồ role và UI
+
+#### Mô tả:
+- Thêm quy tắc đọc `frontend/src/config/roleUiMap.tsx` vào `AGENTS.md` khi sửa role, permission, route hoặc menu.
+- Cập nhật `docs/reviews/role-ui-map.md`, `memory/permission-grant-runtime.md` và IL-037 để phân biệt nguồn runtime với tài liệu rà soát.
+
+#### Notes:
+- Tài liệu Markdown vẫn dùng để ghi khoảng trống; file TSX quyết định catalogue route/menu và ưu tiên trang đầu.
+
+#### Pending:
+- Chưa rà runtime theo bảy tài khoản demo; các workflow còn thiếu tiếp tục theo dõi trong IL-037.
+
+2026-10-22 ; Documentation - Lập bản đồ vai trò sang giao diện
+
+#### Mô tả:
+- Tạo `docs/reviews/role-ui-map.md` đối chiếu sáu vai trò với trang đầu, menu, route, permission và các workflow còn thiếu.
+- Liên kết bảng role → UI với `permission-ui-matrix.md`, cập nhật quy tắc đồng bộ trong `memory/permission-grant-runtime.md` và tăng Recurrence của IL-037.
+
+#### Notes:
+- Bản đồ là baseline từ migration V20/V29 và frontend source; quyền thực tế vẫn do grant hiệu lực quyết định.
+
+#### Pending:
+- Chưa kiểm tra đăng nhập và thao tác của từng tài khoản demo; IL-037 tiếp tục mở cho các quyền chưa có workflow/API.
+
+2026-10-21 ; Documentation - Đối chiếu giao diện với 104 permission trong ma trận RBAC
+
+#### Mô tả:
+- Thêm `docs/reviews/permission-ui-matrix.md` ghi route, thao tác và khoảng trống theo từng nhóm quyền.
+- Cập nhật audit UI và IL-037 sau khi nối thêm các workflow có OpenAPI contract.
+- Ghi quyết định phân quyền lương/khóa tài khoản vào `memory/permission-grant-runtime.md`.
+
+#### Notes:
+- IL-037 còn Open; ma trận nguồn V20 gồm cả quyền nền tảng/multi tenant legacy.
+
+#### Pending:
+- Làm rõ các API còn thiếu và rà runtime bằng tài khoản đại diện từng vai trò.
+
+2026-10-21 ; Changed - Thu gọn database local về bảy tài khoản demo
+
+#### Mô tả:
+- Sao lưu `attendance_sys` trước khi dọn, sau đó xóa 1.221 user và 1.220 account không thuộc bộ demo; xóa dữ liệu chấm công, đơn từ, lịch phân ca, bảng lương và các bảng nghiệp vụ phát sinh.
+- Giữ bảy tài khoản tên người Việt đại diện đủ sáu vai trò, chuẩn hóa role/grant HR và kế toán trưởng, giảm dữ liệu cơ cấu còn hai chi nhánh và bốn phòng ban liên quan.
+- Bổ sung `memory/demo-data-baseline.md`, cập nhật IL-038 và mở IL-039 cho constraint chức danh legacy.
+- Chặn script `seed_rich_enterprise_data.py` nạp dữ liệu lớn nếu chưa bật cờ `ALLOW_RICH_DEMO_SEED=1`; bỏ gán role theo ID cứng gây lệch quyền Checker.
+
+#### Notes:
+- Backup ở `D:\DATN\database-backups\attendance_sys_before_demo_cleanup_20261021_232811.sql` (3.886.605 byte). Giao dịch lỗi đầu tiên đã rollback; giao dịch sau commit và đối chiếu bảy account/role/grant.
+- V31 vẫn chưa áp trên database local; không thay đổi migration schema trong lần dọn này.
+
+#### Pending:
+- IL-039: cập nhật constraint `job_titles.default_role` bằng migration sau khi chốt schema; IL-035: thu hồi grant báo cáo điều hành của Admin theo ma trận SoD.
+
+
+2026-10-21 ; Documentation - Ghi nhận lệch role của tài khoản kế toán trưởng trong database
+
+#### Mô tả:
+- Mở IL-038 sau truy vấn đọc database: tài khoản kế toán trưởng có role assignment Executive dù trường role cũ ghi Payroll.
+- Ghi nhận chưa có tài khoản HR Officer trong dữ liệu hiện tại.
+
+#### Notes:
+- Không thay đổi dữ liệu database; nguyên nhân gán sai đang điều tra.
+
+#### Pending:
+- Xác định nguồn lệch, sửa role assignment và grant theo quy trình RBAC; tạo tài khoản HR Officer đại diện nếu cần kiểm tra UI.
+
+
+2026-10-21 ; Changed - Ghi nhận rà soát lối vào UI theo sáu vai trò
+
+#### Mô tả:
+- Cập nhật Issue Loop IL-034 thành Resolved và mở IL-037 cho quyền đã cấp nhưng chưa có workflow UI.
+- Thêm bảng rà soát `docs/reviews/ui-permission-entry-audit.md`; bổ sung quy tắc điều hướng theo grant vào Project Memory.
+
+#### Notes:
+- Rà soát source, migration và OpenAPI; chưa kiểm thử đăng nhập trên database vận hành.
+
+#### Pending:
+- Triển khai các workflow ghi trong bảng rà soát; xử lý grant Admin sai ma trận ở IL-035.
+
+
 2026-10-21 ; Changed - Đồng bộ script và hồ sơ kiến trúc sau khi gỡ multi tenant
 
 #### Mô tả:
@@ -2189,3 +2375,14 @@
 
 #### Pending:
 - Can hard refresh trinh duyet neu tab cu dang giu asset trong cache.
+2026-10-22 ; Changed - Cập nhật ma trận quyền và issue UI theo cổng nhân viên
+
+#### Mô tả:
+- Ghi nhận hai lối vào lịch sử công và lịch phân ca cá nhân trong `docs/reviews/permission-ui-matrix.md`.
+- Bổ sung nguyên nhân GET lịch cũ dùng sai permission và phạm vi còn thiếu vào `.agent/ISSUE_LOOP/issue-log.md` (IL-037).
+
+#### Notes:
+- IL-037 tiếp tục mở vì nhiều quyền đã cấp chưa có luồng thao tác đầy đủ.
+
+#### Pending:
+- Cần bổ sung các contract và UI còn thiếu trong ma trận, sau đó đối chiếu runtime từng vai trò.

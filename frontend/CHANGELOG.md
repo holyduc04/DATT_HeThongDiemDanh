@@ -1,5 +1,207 @@
 # Frontend Changelog
 
+2026-10-24 ; Fix - Hướng dẫn màn phân công ca theo lịch thực tế
+
+#### Mô tả:
+- Bỏ cả câu mô tả lẫn xác nhận xóa nhắc tới ca mặc định trên `ManageSchedules.jsx`; hướng dẫn phân ca trước khi nhân viên chấm công và nêu rõ tác động khi xóa ca.
+
+#### Notes:
+- Giữ bố cục và luồng màn phân công hiện có.
+
+#### Pending:
+- Chưa xem trực quan với backend mới.
+
+2026-10-23 ; Changed - Chọn đúng ca khi chấm công và đổi ca
+
+#### Mô tả:
+- Dashboard tải các ca được phân cho hôm nay; người dùng chọn ca trước khi chấm công camera hoặc từ xa. Trang lịch bỏ thông báo ca mặc định.
+- Đơn đổi ca chọn ngày rồi chọn ca gốc trong lịch của ngày đó; phân ca dùng endpoint ứng viên theo `schedule:assign`; xóa lịch gửi cả `shiftId` để hỗ trợ ca gãy.
+
+#### Notes:
+- `npm.cmd run build` thành công. Backend yêu cầu ca đã phân công; một ngày có thể có nhiều ca.
+
+#### Pending:
+- Chưa xem trực quan theo từng role với backend mới; OpenAPI đã sinh từ Springdoc H2 cô lập, chưa xác minh API nghiệp vụ.
+
+2026-10-23 ; Changed - Phân ca và định biên đúng vai trò
+
+#### Mô tả:
+- Chuyển route Khung giờ ca sang baseline Admin với `shift:write`, bỏ route này khỏi baseline nhân sự; quản lý đơn vị/nhân sự tiếp tục dùng Phân công ca với `schedule:assign`.
+- Thêm cấu hình định biên theo phòng ban × ca trong màn Phân công ca. Bỏ trường ca mặc định khỏi form tạo/sửa hồ sơ nhân viên, sửa API xóa lịch theo `userId` và `scheduleDate`.
+- Nút duyệt đổi ca chỉ hiện khi có cả `shift:swap_approve` và `schedule:assign`.
+
+#### Notes:
+- Dữ liệu gửi lên backend vẫn chịu kiểm scope; tên phòng ban/ca hiển thị bằng tên, không kèm mã kỹ thuật. Build Vite thành công.
+
+#### Pending:
+- Chưa kiểm tra trực quan theo từng role với backend mới; OpenAPI generated chưa được cập nhật từ endpoint mới.
+
+
+2026-10-23 ; Changed - Rút gọn nhãn nhóm tự phục vụ
+
+#### Mô tả:
+- Đổi nhóm sidebar thành `CHẤM CÔNG`, `LỊCH LÀM VIỆC`, `ĐƠN TỪ`, `CÁ NHÂN` trong `roleUiMap.tsx`; bỏ “của tôi” khỏi ba nhãn thừa.
+
+#### Notes:
+- Chỉ đổi nhãn nhóm; route, permission, thứ tự và layout chung giữ nguyên.
+
+#### Pending:
+- Chưa xác minh trực quan bằng từng tài khoản demo.
+
+2026-10-23 ; Fix - Nhóm sidebar theo miền permission đã định nghĩa
+
+#### Mô tả:
+- Tách các route tự phục vụ trong `roleUiMap.tsx` thành Chấm công của tôi, Lịch làm việc của tôi, Đơn từ của tôi và Cá nhân theo các permission `attendance:*`, `schedule:*`, `leave:*`/`correction:*`/`shift:swap_*`, `user:read_own`.
+- `WorkspaceLayout.jsx` nhóm theo cặp `portal:section` và đặt toàn bộ nhóm tự phục vụ sau nhóm nghiệp vụ khi tài khoản có grant quản lý.
+
+#### Notes:
+- Đã đối chiếu route tự phục vụ với bundle `ROLE_EMPLOYEE` trong V20; cả 49 mã permission của catalogue route đều có trong V20. `npm.cmd run build` thành công; quyền hiệu lực của tài khoản vẫn quyết định mục hiện ra.
+
+#### Pending:
+- Chưa xác minh trực quan bằng từng tài khoản demo; các workflow còn thiếu được giữ trong IL-037.
+
+2026-10-23 ; Changed - Nhóm sidebar theo chức năng cho mọi vai trò
+
+#### Mô tả:
+- Dùng `UI_ROUTES.section` để dựng các nhóm sidebar có thể mở/thu; chỉ nhóm các route có grant hiệu lực.
+- Tự mở nhóm chứa trang hiện tại, tô nổi mục đang xem; với role nghiệp vụ đặt nhóm Cá nhân sau các nhóm nghiệp vụ.
+- Giữ danh tính, Đổi mật khẩu và Đăng xuất ở chân sidebar.
+
+#### Notes:
+- `npm.cmd run build` thành công; Vite còn cảnh báo bundle lớn.
+
+#### Pending:
+- Chưa kiểm tra trực quan nhóm sidebar bằng từng tài khoản demo trên desktop/mobile.
+
+2026-10-23 ; Changed - Chọn ngân hàng từ danh mục thay cho nhập tên thủ công
+
+#### Mô tả:
+- Đổi trường ngân hàng trên `EmployeeProfile.jsx` thành danh sách tìm kiếm theo tên; lựa chọn tự điền `bankName` và `bankBin` vào request.
+- Thêm danh mục tại `src/data/bankDirectory.js` lấy từ VietQR, cache theo ngày và bản snapshot `src/data/banks.json` để sử dụng khi nguồn ngoài không sẵn sàng.
+
+#### Notes:
+- Form chỉ hiển thị tên ngân hàng, không hiển thị mã BIN cạnh tên; số tài khoản vẫn nhập riêng và được che sau khi lưu.
+- Nguồn danh mục: https://www.vietqr.io/api-bank; snapshot lấy ngày 2026-10-23.
+- `npm.cmd run build` thành công; Vite còn cảnh báo bundle lớn.
+
+#### Pending:
+- Chưa xác nhận thao tác chọn/lưu bằng từng tài khoản demo trên trình duyệt và database vận hành.
+
+2026-10-23 ; Added - Hồ sơ cá nhân và ngân hàng trong sidebar chung
+
+#### Mô tả:
+- Thêm `/employee/profile` vào `roleUiMap.tsx` cho mọi role có `user:read_own`; trang xem thông tin nhân sự và ngân hàng, chỉ mở form ngân hàng khi có `user:update_bank_own`.
+- Nối GET `/api/v1/profile` và PUT `/api/v1/profile/bank-account` theo OpenAPI; số tài khoản hiện dạng che bớt và phải nhập lại đầy đủ khi cập nhật.
+- Đưa danh tính, Đổi mật khẩu và Đăng xuất về chân sidebar theo thiết kế cũ; bỏ các nút tài khoản ở góc phải header.
+
+#### Notes:
+- Thông tin nhân sự khác chỉ đọc; trang dùng cùng card, màu và sidebar với các role còn lại.
+- `npm.cmd run build` thành công; Vite còn cảnh báo bundle lớn.
+
+#### Pending:
+- Chưa đăng nhập kiểm tra trực quan từng tài khoản demo; cập nhật liên hệ và các workflow khác vẫn theo dõi tại IL-037.
+
+2026-10-23 ; Refactor - Dùng một khung giao diện cho mọi vai trò
+
+#### Mô tả:
+- Thêm `src/components/layout/WorkspaceLayout.jsx` dùng chung sidebar, header, menu mobile, vùng nội dung và thông báo cho toàn bộ role; menu chỉ hiện route có permission grant.
+- Đăng ký component trực tiếp trong `src/config/roleUiMap.tsx` và dựng route từ catalogue này trong `src/App.jsx`, để menu, guard và trang cùng tham chiếu một entry.
+- Thu `AdminLayout.jsx` và `EmployeeLayout.jsx` về re-export tương thích, loại bỏ hai thiết kế điều hướng khác nhau.
+
+#### Notes:
+- Role chỉ ảnh hưởng trang đầu dự kiến; grant hiệu lực quyết định route và mục menu nhìn thấy.
+- `npm.cmd run build` thành công; Vite cảnh báo bundle lớn.
+
+#### Pending:
+- Chưa kiểm tra trực quan bằng từng tài khoản demo; các workflow/action/API chưa đủ vẫn theo dõi tại IL-037 và `docs/reviews/permission-ui-matrix.md`.
+
+2026-10-22 ; Refactor - Dùng file TSX chung cho bản đồ role và route UI
+
+#### Mô tả:
+- Tạo `src/config/roleUiMap.tsx` chứa role → trang đầu/UI dự kiến, route → nhãn/nhóm menu/permission và các workflow còn thiếu.
+- Chuyển menu nhân viên, menu nghiệp vụ, route guard và điều hướng sau đăng nhập/đổi mật khẩu sang cùng catalogue này; vẫn lọc theo grant hiệu lực.
+- Cập nhật `AuthContext.jsx`, `navigation.js`, `App.jsx`, `EmployeeLayout.jsx`, `AdminLayout.jsx`, `ProtectedRoute.jsx`, `Login.jsx`, `ChangePassword.jsx`.
+
+#### Notes:
+- Role chỉ ưu tiên trang đầu khi permission cho phép mở route; không dùng role làm bypass quyền.
+- `npm.cmd run build` thành công; Vite còn cảnh báo bundle lớn.
+
+#### Pending:
+- IL-037 vẫn mở cho các quyền chưa có workflow/API; chưa kiểm tra đăng nhập từng tài khoản demo trên database chấm công.
+
+2026-10-22 ; Changed - Ưu tiên trang đầu theo nghiệp vụ có grant
+
+#### Mô tả:
+- Đổi thứ tự `ADMIN_ENTRIES` để tài khoản Kế toán lương vào bảng lương và Quản trị IT vào giám sát hệ thống khi có grant tương ứng.
+- Vẫn chọn route theo permission hiệu lực; không dùng tên role để vượt guard.
+
+#### Notes:
+- Bản đồ role → UI và trang đầu dự kiến được ghi tại `docs/reviews/role-ui-map.md`.
+- `npm.cmd run build` thành công sau khi đổi ưu tiên điều hướng; Vite còn cảnh báo bundle lớn.
+
+#### Pending:
+- Chưa xác minh runtime bằng từng tài khoản demo; các workflow chưa hoàn chỉnh vẫn nằm trong IL-037.
+
+2026-10-22 ; Added - Mở lối vào lịch làm việc và lịch sử công ở cổng nhân viên
+
+#### Mô tả:
+- Thêm trang lịch phân ca theo tuần và trang 30 bản ghi chấm công gần nhất của chính người đăng nhập.
+- Bổ sung menu cuộn ngang trên màn hình nhỏ, guard route theo `schedule:read_own`/`attendance:read_own` và liên kết xem toàn bộ lịch sử từ dashboard.
+- Cập nhật `EmployeeLayout.jsx`, `EmployeeDashboard.jsx`, `App.jsx` và hai trang mới trong `src/pages/employee/`.
+
+#### Notes:
+- Dùng hai contract GET `/schedules` và GET `/reports/personal-history` đã có trong OpenAPI; backend quyết định phạm vi bản ghi lịch.
+- Trang lịch chỉ hiển thị ca phân công riêng; ca mặc định không nằm trong danh sách này.
+- `npm.cmd run build` thành công; Vite vẫn cảnh báo bundle lớn.
+
+#### Pending:
+- Hồ sơ tự phục vụ, phiếu lương và đăng ký khuôn mặt còn thiếu contract hoặc workflow; theo dõi tại `docs/reviews/permission-ui-matrix.md`.
+
+2026-10-21 ; Changed - Nối giao diện nghiệp vụ theo permission thực tế
+
+#### Mô tả:
+- Thêm bảng công kỳ với quyền đọc, xác nhận/trả công phòng ban và khóa/mở kỳ.
+- Thêm quản lý vai trò tùy chỉnh theo `role:manage`; route cấu hình không còn mở cho quyền role không liên quan.
+- Giới hạn tab ngày nghỉ/chính sách phép theo quyền tương ứng, và tách quyền duyệt đổi ca khỏi duyệt nghỉ phép.
+- Giới hạn nút, tab và API tải trên trang đơn từ cá nhân theo permission; thêm xác nhận đổi ca với đồng nghiệp.
+- Hiển thị lương nhân sự theo `contract:salary_read` và bỏ chỉnh lương trực tiếp khỏi form sửa hồ sơ khi chưa có API đề xuất/duyệt.
+- Nút xóa tài khoản chỉ hiện cho `user:delete`, không còn dùng `user:lock` thay thế.
+
+#### Notes:
+- Điều hướng/route chỉ kiểm grant; backend vẫn chịu trách nhiệm kiểm scope và chống tự duyệt.
+- Nguồn endpoint và schema là `openapi.yaml` generated.
+- `npm.cmd run build` thành công; Vite còn cảnh báo bundle lớn.
+
+#### Pending:
+- Các quyền chưa có workflow hoặc contract đầy đủ được ghi tại `docs/reviews/permission-ui-matrix.md`; chưa xác nhận runtime theo từng tài khoản.
+
+2026-10-21 ; Removed - Gỡ toàn bộ giao diện bản nháp vai trò
+
+#### Mô tả:
+- Xóa nút mở bản nháp ở trang đăng nhập và thanh quản trị.
+- Xóa route `/preview/roles` và trang `DynamicRoleDraftPreview.jsx`.
+
+#### Notes:
+- Giữ lại nhãn vai trò đang đăng nhập và liên kết đặt lại mật khẩu.
+
+#### Pending:
+- Không có.
+
+2026-10-21 ; Changed - Sửa lối vào nghiệp vụ theo permission và thêm bảng chấm công
+
+#### Mô tả:
+- Gom lựa chọn trang đầu theo permission cho đăng nhập, đổi mật khẩu, root, route guard và liên kết giữa hai cổng; hiển thị liên kết này trên màn hình nhỏ.
+- Thêm route/trang `/admin/attendance` đọc bản ghi ngày, xử lý yêu cầu chấm công từ xa theo `attendance:approve_remote`, và mục “Thêm nhân viên” cho `user:create`.
+- Đồng bộ menu/route cho các quyền đọc chấm công theo scope, đọc đơn theo scope và duyệt OT.
+
+#### Notes:
+- Dữ liệu trang chấm công gọi endpoint daily-records trong OpenAPI; backend vẫn quyết định scope và quyền truy cập thực tế.
+- Build frontend thành công; cảnh báo bundle lớn đã tồn tại.
+
+#### Pending:
+- Các workflow còn thiếu của quyền đã được cấp grant được liệt kê tại `docs/reviews/ui-permission-entry-audit.md`.
+
+
 2026-10-21 ; Changed - Đồng bộ tên tệp khóa công khai với một doanh nghiệp
 
 #### Mô tả:

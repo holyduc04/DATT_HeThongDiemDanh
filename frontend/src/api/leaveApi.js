@@ -16,6 +16,7 @@ export const leaveApi = {
       headers: idempotencyKey ? { 'X-Idempotency-Key': idempotencyKey } : {},
     }),
   getMyShiftChanges: () => axiosClient.get('/shift-requests/my-requests'),
+  acceptShiftSwap: (id) => axiosClient.post(`/shift-requests/${id}/peer-accept`),
   getAllShiftChanges: () => axiosClient.get('/shift-requests/pending'),
   updateShiftChangeStatus: (id, status, rejectionReason = '') =>
     status === 'APPROVED'

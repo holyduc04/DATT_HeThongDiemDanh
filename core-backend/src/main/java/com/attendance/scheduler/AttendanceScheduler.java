@@ -31,6 +31,7 @@ public class AttendanceScheduler {
     private final EmailService emailService;
     private final WorkingDayService workingDayService;
     private final AttendanceService attendanceService;
+    private final com.attendance.repository.UserShiftScheduleRepository scheduleRepository;
 
     // Tự động quét vào lúc 23:00 hàng ngày
     @Scheduled(cron = "${attendance.scheduler.cron:0 0 23 * * *}")
@@ -64,31 +65,20 @@ public class AttendanceScheduler {
                 continue;
             }
 
-            Shift effectiveShift = attendanceService.getEffectiveShift(user, today);
-            boolean isOvernight = effectiveShift != null && effectiveShift.getEndTime().isBefore(effectiveShift.getStartTime());
-
-            // Lọc tìm bản ghi điểm danh của User hiện tại trên RAM
-            Optional<Attendance> todayRecord = todayAttendances.stream()
-                    .filter(a -> a.getUser().getId().equals(user.getId()))
-                    .findFirst();
-
-            if (!isOvernight) {
-                if (todayRecord.isEmpty()) {
-                    // KHÔNG ĐI LÀM TRONG NGÀY (CHỐT VẮNG MẶT) - Chỉ áp dụng ca ngày
-                    Attendance absentRecord = Attendance.builder()
-                            .user(user)
-                            .date(today)
-                            .status(com.attendance.enums.AttendanceStatus.ABSENT)
-                            .note("Hệ thống tự động ghi nhận vắng mặt (Không check-in trong ngày).")
-                            .build();
-
-                    recordsToSave.add(absentRecord);
-
+            var schedules = scheduleRepository.findByUserIdAndScheduleDateOrderByShiftStartTimeAsc(user.getId(), today);
+            for (var schedule : schedules) {
+                Shift shift = schedule.getShift();
+                if (shift.getEndTime().isBefore(shift.getStartTime())) continue;
+                boolean present = todayAttendances.stream().anyMatch(a -> a.getUser().getId().equals(user.getId())
+                        && a.getShift() != null && a.getShift().getId().equals(shift.getId()));
+                if (!present) {
+                    recordsToSave.add(Attendance.builder().user(user).shift(shift).branch(user.getBranch())
+                            .date(today).status(com.attendance.enums.AttendanceStatus.ABSENT)
+                            .note("Hệ thống ghi nhận vắng mặt cho ca đã phân công.").build());
                     try {
                         emailService.sendAbsenceWarningEmail(user.getEmail(), user.getFullName(), dateStr);
-                        System.out.println("-> [VẮNG MẶT] Đã chốt và gửi Email cho: " + user.getFullName() + " [" + user.getEmployeeCode() + "]");
                     } catch (Exception e) {
-                        System.out.println("-> [LỖI MAIL] Đã chốt VẮNG MẶT nhưng lỗi gửi email: " + user.getFullName());
+                        System.out.println("Cannot send absence email: " + e.getMessage());
                     }
                 }
             }
@@ -101,7 +91,8 @@ public class AttendanceScheduler {
             if (activeCheckIn.isPresent()) {
                 Attendance active = activeCheckIn.get();
                 // Nếu ca mở là của hôm nay VÀ là ca đêm -> Chưa hết ca, bỏ qua
-                if (active.getDate().equals(today) && isOvernight) {
+                if (active.getDate().equals(today) && active.getShift() != null
+                        && active.getShift().getEndTime().isBefore(active.getShift().getStartTime())) {
                     continue;
                 }
 

@@ -1,5 +1,197 @@
 # Issue Log
 
+## IL-039 — Check constraint chức danh không nhận role HR/Payroll hiện hành
+
+- Status: Open
+- Severity: Medium
+- Module: core-backend / database
+- Tags: `rbac`, `job-title`, `schema-check`, `demo-account`
+- First seen: 2026-10-21
+- Last seen: 2026-10-21
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom
+- `job_titles.chk_job_title_role` chỉ nhận `ROLE_HR_PAYROLL` và các mã cũ, không nhận `ROLE_HR_OFFICER` hoặc `ROLE_PAYROLL_OFFICER`; cập nhật `default_role` theo role thực của bộ demo bị từ chối với MySQL 3819.
+
+### Reproduction
+- Truy vấn `SHOW CREATE TABLE job_titles` trên database V30; transaction dọn dữ liệu đầu tiên bị rollback khi thử cập nhật `default_role`.
+
+### Root cause
+- Verified root cause: constraint từ V4/V6 không được mở rộng khi V19/V20 bổ sung hai role chuẩn. `default_role` là metadata chức danh, không phải nguồn phân quyền runtime.
+
+### Resolution / workaround
+- Giữ nguyên mã legacy trong chức danh 64/65/66; role và grant thực tế của bảy tài khoản demo đã được chuẩn hóa độc lập trong `user_roles`/`permission_grants`.
+
+### Prevention
+- Migration RBAC thêm role mới phải cập nhật check constraint của mọi cột metadata chứa role; kiểm tra nhập vai trò mới vào chức danh trên bản sao schema trước khi áp.
+
+### Verification
+- `SHOW CREATE TABLE job_titles` ngày 2026-10-21 xác nhận thiếu hai mã role; transaction đầu rollback nguyên vẹn; transaction dọn lại thành công khi không đổi ba giá trị metadata này.
+
+### History
+- 2026-10-21: phát hiện khi chuẩn hóa bộ tài khoản demo.
+
+
+## IL-038 — Tài khoản kế toán trưởng nhận role Executive thay vì Payroll Officer
+
+- Status: Resolved (local database)
+- Severity: High
+- Module: database / core-backend / RBAC
+- Tags: `rbac`, `role-assignment`, `demo-account`, `payroll`, `sod`
+- First seen: 2026-10-21
+- Last seen: 2026-10-21
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom
+- Database local trong container `attendance-db` gán `chief.accountant@demo.local` vào `ROLE_EXECUTIVE` trong `user_roles`, trong khi `users.role` vẫn là `ROLE_HR_PAYROLL`; tài khoản có 54 grant ACTIVE giống nhóm Executive. Không có tài khoản nào được gán `ROLE_HR_OFFICER`.
+
+### Reproduction
+- Truy vấn đọc `users`, `user_roles`, `system_roles` và `permission_grants` sau khi khởi động riêng container `attendance-db`.
+
+### Root cause
+- Verified root cause: `scripts/seed_rich_enterprise_data.py` gán cứng `(user_id=11, role_id=2)` với chú thích "checker / executive scope". Role ID 2 thực tế là `ROLE_EXECUTIVE`; V28 materialize quyền từ assignment này thành grant.
+
+### Resolution / workaround
+- Sau backup, gỡ authority source/grant Executive và gán `ROLE_PAYROLL_OFFICER` cho tài khoản kế toán trưởng trên DB local; đồng thời thêm `ROLE_HR_OFFICER` cho tài khoản nhân sự demo. Bỏ hai câu gán role bằng ID cứng khỏi script seed dữ liệu lớn và yêu cầu cờ opt-in trước khi chạy script.
+
+### Prevention
+- Sau khi seed hoặc migration RBAC, đối chiếu role assignment và grant của tài khoản đại diện với ma trận SoD; kiểm tra âm rằng Checker không có quyền Executive.
+
+### Verification
+- Truy vấn đọc ngày 2026-10-21: `chief.accountant@demo.local` có `users.role=ROLE_HR_PAYROLL`, `user_roles=ROLE_EXECUTIVE`, 54 grant ACTIVE; `cb.specialist@demo.local` có `user_roles=ROLE_PAYROLL_OFFICER`, 40 grant ACTIVE. Không có assignment `ROLE_HR_OFFICER`.
+- Sau cleanup: Checker có đúng một `ROLE_PAYROLL_OFFICER`, 40 grant ACTIVE, không có `report:executive`; HR có đúng một `ROLE_HR_OFFICER`, 63 grant ACTIVE. Cả bảy tài khoản vẫn `ACTIVE` và hash mật khẩu demo khớp.
+
+### History
+- 2026-10-21: phát hiện khi kiểm tra tài khoản demo trực tiếp trên database.
+- 2026-10-21: xác định câu INSERT gán sai trong script seed, sửa dữ liệu local và ngăn script tự nạp lại dữ liệu lớn.
+
+
+## IL-040 — Tạo ca lỗi 500 do thiếu mã ca và định biên đặt sai phạm vi
+
+- Status: Investigating
+- Severity: High
+- Module: core-backend / frontend
+- Tags: `shift`, `shift_code`, `max_slots`, `capacity`, `unit-scope`
+- First seen: 2026-10-23
+- Last seen: 2026-10-23
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom
+- POST `/api/v1/shifts/add` từ form chỉ gửi tên và giờ, DB báo `Column 'shift_code' cannot be null` và UI nhận HTTP 500.
+- Form và thẻ ca cho nhập/hiện `maxSlots` chung cho ca; giới hạn này gộp mọi đơn vị tổ chức.
+
+### Root cause / Resolution
+- `shifts.shift_code` là NOT NULL/UNIQUE trong V1 nhưng form không gửi, `ShiftController` lưu entity trực tiếp mà không sinh mã.
+- `max_slots` được đặt trên mẫu ca trong V14 và `ShiftQuotaService` đếm lịch theo ca/ngày trên toàn doanh nghiệp, không có khóa đơn vị.
+- Đã chuyển việc sinh mã ca kỹ thuật sang server, bỏ định biên chung khỏi form và đưa maxSlots cũ về 0 ở V32. Định biên theo đơn vị cần chốt loại đơn vị và triển khai riêng trước khi coi hoàn tất.
+
+### Prevention
+- Mọi cột DB bắt buộc mà UI không nhập phải được server cấp giá trị trước khi lưu; đối chiếu schema và payload khi thêm form tạo entity.
+- Giới hạn nhân sự chỉ được chặn khi quota key và phép đếm cùng mang đúng đơn vị tổ chức; không dùng trường trên mẫu ca làm giới hạn toàn doanh nghiệp.
+
+### Verification
+- Chưa xác minh API tạo ca sau khi triển khai bản sửa; issue chưa Resolved.
+- 2026-10-23: V33 tách quyền định nghĩa ca (`shift:write`) khỏi phân ca (`schedule:assign`) và tạo `department_shift_capacities` theo phòng ban × ca. Backend dùng giao dịch DB khi phân ca/duyệt đổi ca; frontend có form định biên trong màn phân ca. `mvn.cmd -q -DskipTests compile` và `npm.cmd run build` thành công. Chưa chạy API với bản backend mới và chưa sinh lại OpenAPI; issue tiếp tục Investigating.
+- 2026-10-23: Rà ca gãy: giữ nhiều ca khác nhau mỗi ngày, yêu cầu ca cụ thể khi chấm công/đổi/xóa; cron và đơn nghỉ phép xử lý theo từng ca. V34 thêm snapshot phòng ban vào lịch và backfill theo hồ sơ hiện tại. Không tự chia giới hạn toàn cục cũ cho phòng ban vì thiếu quy tắc phân bổ; cấu hình mới mặc định chưa giới hạn cho tới khi đặt định biên. Chưa xác minh runtime hoặc triển khai V34 nên issue vẫn Investigating.
+- 2026-10-24: Review source phát hiện đơn từ xa đang chờ của một ca có thể chặn ca gãy khác; đã ưu tiên ca chưa chấm và kiểm đúng ca được chọn trước AI. Review cũng nêu khả năng phép đếm quota đọc snapshot cũ dưới MySQL `REPEATABLE_READ` sau khi chờ khóa; đổi boundary phân ca/định biên/duyệt sang `READ_COMMITTED`. Đây là suy luận chưa được kiểm chứng bằng giao dịch cạnh tranh trên MySQL; giữ Investigating.
+
+## IL-041 — Chạy Spring profile test nhưng chạm database local
+
+- Status: Resolved (mitigation vận hành; còn cần review triển khai)
+- Severity: High
+- Module: infrastructure / core-backend
+- Tags: `spring-profile`, `flyway`, `database`, `openapi-generation`
+- First seen: 2026-10-23
+- Last seen: 2026-10-23
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom
+- Khi chạy Spring Boot tạm để sinh OpenAPI, profile `test` được kích hoạt nhưng ứng dụng vẫn dùng datasource MySQL local và tự áp V32, V33 lên schema `attendance_sys`.
+
+### Root cause
+- Maven `spring-boot:run` đã không đưa `src/test/resources/application-test.yml` vào runtime classpath như giả định. Việc chỉ khai báo profile không chứng minh datasource đã cô lập.
+
+### Resolution / workaround
+- Dừng tiến trình tạm ngay khi thấy log datasource MySQL. Không rollback Flyway hoặc dữ liệu bằng suy đoán.
+- V32 đã đặt giới hạn ca toàn cục về 0, V33 đã tách quyền và bỏ cột `shifts.max_slots`. Do image backend Docker cũ còn đọc cột này, đã thêm lại riêng cột legacy `max_slots INT NOT NULL DEFAULT 0` trên DB local để duy trì tương thích; không đổi dữ liệu khác. Flyway vẫn ở v33. Chỉ được bỏ cột tạm sau khi bản backend mới được review và triển khai.
+
+### Prevention
+- Trước khi khởi động Spring phục vụ sinh tài liệu, truyền rõ URL/driver datasource cô lập và `spring.flyway.enabled=false`; xác minh các biến cấu hình hiệu lực hoặc dùng môi trường/container cô lập trước khi cho phép startup.
+- Không xem tên profile `test` là bằng chứng cô lập; kiểm tra log `Database:` và cổng kết nối trước mọi migration. Không khởi động backend chỉ để lấy OpenAPI khi chưa chứng minh được target database.
+
+### Verification
+- Log Flyway ghi current v31, V32/V33 success, v33; read-only SQL xác nhận cột legacy đã trở lại và Flyway v33 success. `docker compose ps backend` ghi backend image cũ vẫn running; cổng 18080 không có listener và không còn process Spring tạm.
+- Lần sinh OpenAPI sau đó dùng classpath có H2 và override rõ URL `jdbc:h2:mem:openapi_isolated_20261023`, driver H2, `spring.flyway.enabled=false`; log Hikari xác nhận kết nối H2 trước khi gọi Springdoc. Đã dừng tiến trình và xác nhận cổng 18080 không còn listener. Không dùng MySQL cho lần này.
+
+## IL-037 — Quyền nghiệp vụ có grant nhưng chưa có màn hình thao tác
+
+- Status: Open
+- Severity: Medium
+- Module: frontend / core-backend
+- Tags: `rbac`, `navigation`, `permission-grant`, `workflow`
+- First seen: 2026-10-21
+- Last seen: 2026-10-23
+- Recurrence: 9
+- Owner/agent: Codex
+
+### Symptom
+- Ma trận V11.1 và V20 cấp nhiều quyền hành động như `payroll:verify`, `role:assign_standard`, `user:update_contact_own`; UI hiện chưa có luồng thao tác tương ứng cho tất cả quyền. Hồ sơ và cập nhật ngân hàng đã có lối vào, còn một số trang khác chỉ hiển thị dữ liệu hoặc nút legacy.
+
+### Root cause
+- Verified root cause: phần cấp grant được triển khai rộng hơn bộ màn hình hiện hữu; trước task này các điều hướng sau đăng nhập còn giả định mọi tài khoản nghiệp vụ đều vào được `/admin/dashboard`.
+
+### Resolution / workaround
+- Đã sửa lối vào cho các màn hình hiện có, thêm bảng chấm công và duyệt công từ xa; các workflow chưa triển khai được liệt kê tại `docs/reviews/ui-permission-entry-audit.md`, không tạo menu dẫn tới trang giả.
+- Đợt 2026-10-21 tiếp theo: thêm bảng công kỳ theo năm/tháng, quản lý vai trò tùy chỉnh, mở tab ngày nghỉ/chính sách phép theo grant, tách quyền duyệt đổi ca khỏi duyệt phép và đối chiếu 104 mã quyền tại `docs/reviews/permission-ui-matrix.md`. Issue vẫn Open vì nhiều quyền chưa có UI hoặc OpenAPI contract đầy đủ.
+- Đợt 2026-10-22: bổ sung lối vào lịch sử công và lịch làm việc theo quyền ở cổng nhân viên. Sửa GET `/schedules` dùng phạm vi `schedule:read`/`schedule:assign` và chỉ thêm bản ghi của chính người đăng nhập nếu có `schedule:read_own`; trước đó endpoint dùng `user:read` khiến grant lịch cá nhân trả danh sách rỗng. Issue vẫn Open vì hồ sơ cá nhân, phiếu lương và một số workflow khác chưa có contract/UI.
+- Đợt rà soát tiếp theo 2026-10-22: tạo `docs/reviews/role-ui-map.md` đối chiếu sáu role mặc định với trang đầu, từng route/menu, permission và khoảng trống; phát hiện trang đầu của Payroll/IT bị chọn theo thứ tự menu chung, đã đổi ưu tiên route có grant phù hợp.
+- Đợt 2026-10-22 sau phản hồi của user: chuyển bản đồ role → UI vào `frontend/src/config/roleUiMap.tsx`; menu hai cổng, route guard và trang đầu dùng chung catalogue này. `AGENTS.md` chỉ rõ khi nào agent phải đọc/cập nhật file.
+- Đợt 2026-10-23: thêm component vào từng `UI_ROUTES`, dựng route từ catalogue trong `App.jsx` và thay hai layout khác nhau bằng `WorkspaceLayout.jsx` dùng chung cho mọi role. `AdminLayout.jsx`/`EmployeeLayout.jsx` chỉ còn là re-export tương thích. Menu nhóm theo chức năng và lọc bằng grant hiệu lực.
+- Đợt tiếp theo 2026-10-23: khôi phục khu vực tài khoản, Đổi mật khẩu và Đăng xuất ở chân sidebar theo thiết kế cũ cho mọi role; thêm `/employee/profile` và API hồ sơ/ngân hàng tự phục vụ với quyền riêng. Issue vẫn Open do cập nhật liên hệ và các workflow khác chưa có.
+- Đợt sửa form ngân hàng 2026-10-23: thay tên ngân hàng nhập tay bằng danh mục VietQR tìm kiếm được; một lựa chọn cấp đồng thời tên và BIN, có cache theo ngày cùng snapshot dự phòng. Issue vẫn Open cho các workflow khác.
+- Đợt nhóm sidebar 2026-10-23: chuyển các nhãn `UI_ROUTES.section` thành nhóm mở/thu trong `WorkspaceLayout.jsx`, tự mở nhóm chứa trang hiện tại và đưa Cá nhân xuống sau nhóm nghiệp vụ khi tài khoản có quyền; menu tiếp tục lọc theo grant.
+- Tái diễn 2026-10-23 sau task nhóm sidebar: gom Điểm danh, Lịch sử công, Lịch làm việc và Đơn từ vào `CÁ NHÂN` khiến bảng mô tả role che mất các miền quyền nhân viên. Đối chiếu lại bundle `ROLE_EMPLOYEE` trong V20 và tách nhóm theo `attendance:*`, `schedule:*`, `leave:*`/`correction:*`/`shift:swap_*`, `user:*`; khóa accordion theo `portal:section` để giữ thứ tự nhóm tự phục vụ sau nghiệp vụ.
+- Tái diễn 2026-10-23 sau bản mock trong chat: đặt nhãn “Chấm công của tôi”, “Lịch làm việc của tôi”, “Đơn từ của tôi” dù các route này vốn là tự phục vụ. Đổi nhãn runtime thành “Chấm công”, “Lịch làm việc”, “Đơn từ”; chỉ dùng permission và API để xác định chủ thể dữ liệu.
+
+### Prevention
+- Khi thêm quyền vào role, đối chiếu grant với route, menu, thao tác trên trang và endpoint OpenAPI; quyền chỉ có grant nhưng chưa có workflow phải ghi rõ trạng thái thiếu UI.
+- Trước khi mô tả cổng nhân viên là đủ, đối chiếu từng quyền tự phục vụ với một route có thật, liên kết menu, endpoint OpenAPI và kiểm tra API trả dữ liệu của chính tài khoản demo; thiếu bất kỳ mục nào thì giữ IL-037 ở trạng thái Open.
+- Mọi thay đổi role bundle, route hoặc menu phải cập nhật đồng thời `role-ui-map.md` và `permission-ui-matrix.md`; đối chiếu 6 role mặc định, vai trò alias và thứ tự trang đầu trước khi chốt UI. Mục có route nhưng thiếu action/API vẫn ghi “chưa hoàn chỉnh”.
+- Trước khi sửa route/menu, đối chiếu `UI_ROUTES` và `ROLE_UI_MAP` trong `frontend/src/config/roleUiMap.tsx`; mỗi route phải có component, nhãn, nhóm và permission trong một entry. `App.jsx` dựng route và `WorkspaceLayout.jsx` dựng menu từ catalogue; không thêm layout riêng theo role. Chỉ dùng `ROLE_UI_MAP` để chọn trang đầu sau khi xác nhận grant mở route.
+- Khi thay layout chung, đối chiếu vị trí thao tác của thiết kế cũ: danh tính, Đổi mật khẩu và Đăng xuất phải ở chân sidebar trên cả desktop và mobile; kiểm tra không xuất hiện bản sao ở header.
+- Form ngân hàng tự phục vụ phải chọn từ danh mục thay vì nhập tên thủ công; khi lưu phải gửi `bankName` và `bankBin` cùng nguồn lựa chọn, có phương án dùng được khi danh mục ngoài không tải được.
+- Khi thêm route vào sidebar, đặt `section` có ý nghĩa trong `UI_ROUTES`; kiểm tra nhóm đó mở/thu được, nhóm chứa route đang xem tự mở, mục hiện tại được đánh dấu và role không có grant không thấy route.
+- Khi báo cáo role hoặc đổi nhóm menu, lập đối chiếu từng route tự phục vụ với permission V20 và entry `UI_ROUTES`; kiểm tra nhân viên thấy riêng nhóm Chấm công, Lịch làm việc, Đơn từ và Cá nhân với grant mặc định. Không dùng nhãn Cá nhân làm nhóm bao trùm cho nghiệp vụ.
+- Kiểm tra tên nhóm trong mock và `UI_ROUTES.section` khớp nhau; không thêm “của tôi” vào nhãn nhóm tự phục vụ khi scope cá nhân đã được route/API xác định.
+
+### Verification
+- Đối chiếu tĩnh `V20__implement_authority_sources_and_scope_engine.sql`, `App.jsx`, `AdminLayout.jsx`, `EmployeeLayout.jsx` và trang nghiệp vụ; `npm.cmd run build` thành công ngày 2026-10-21.
+- Đợt bổ sung cùng ngày: `npm.cmd run build` thành công sau khi thêm bảng công kỳ, quản lý vai trò và tách guard quyền; chưa rà runtime theo từng tài khoản, nên issue vẫn Open.
+- Đợt 2026-10-22: `npm.cmd run build` và `mvn.cmd -q -DskipTests compile` thành công sau khi bổ sung lịch sử công, lịch cá nhân và guard API. Chưa rà runtime theo từng tài khoản; issue vẫn Open.
+- Đợt bản đồ role 2026-10-22: đọc sáu bundle V20 cùng V29, đối chiếu `ADMIN_ENTRIES` bằng script đọc mã nguồn; trang đầu lần lượt Employee → `/employee/dashboard`, Manager/HR/Executive → `/admin/dashboard`, Payroll → `/admin/payroll`, IT → `/admin/system-monitoring`. `npm.cmd run build` thành công. Chưa có container database chấm công đang chạy để xác nhận grant và UI runtime của bảy tài khoản demo.
+- Đợt giao diện chung 2026-10-23: `npm.cmd run build` thành công sau khi `App.jsx` dùng catalogue component và cả hai nhóm route dùng `WorkspaceLayout.jsx`. Chưa kiểm tra trực quan/đăng nhập theo từng tài khoản demo; issue vẫn Open vì nhiều workflow chưa đủ action/API.
+- Đợt hồ sơ 2026-10-23: biên dịch backend bằng `mvn.cmd -q -DskipTests test-compile`, sinh OpenAPI từ service chạy với profile test mà không chạy test suite; `npm.cmd run build` thành công. Chưa xác minh giao diện bằng tài khoản demo trên database vận hành.
+- Đợt danh mục ngân hàng 2026-10-23: đọc danh mục VietQR công khai (76 mục), xác nhận CORS cho frontend, `npm.cmd run build` thành công. Chưa xác nhận thao tác chọn/lưu trên trình duyệt với tài khoản demo.
+- Đợt nhóm sidebar 2026-10-23: `npm.cmd run build` thành công; chưa kiểm tra trực quan desktop/mobile với từng role demo.
+- Đợt tách nhóm theo permission 2026-10-23: đối chiếu bundle `ROLE_EMPLOYEE` trong V20 với 5 route cá nhân; toàn bộ 49 mã permission dùng trong `UI_ROUTES` đều có trong V20. `npm.cmd run build` thành công; chưa xác minh bằng grant và thao tác runtime của từng tài khoản demo.
+
+### History
+- 2026-10-21: phát hiện và ghi phạm vi còn thiếu khi rà soát từng role.
+- 2026-10-21: user yêu cầu đối chiếu từng permission với UI; bổ sung các workflow có contract và lập ma trận phần còn thiếu.
+- 2026-10-22: user chỉ ra cổng nhân viên còn thiếu; bổ sung lịch cá nhân, lịch sử công và cập nhật phạm vi đọc lịch ở backend.
+- Recurrence 1: task rà UI theo từng role ngày 2026-10-22 vẫn để cổng nhân viên chỉ có hai lối vào chính; ảnh `/employee/dashboard` của user là bằng chứng tái diễn.
+- Recurrence 2: task bổ sung hai lối vào nhân viên vẫn chưa tạo bản đồ role → UI như user yêu cầu; thiếu tài liệu chiều này khiến khó thấy trang đầu Payroll/IT và các workflow còn thiếu.
+- Recurrence 3: task trước tạo Markdown nhưng chưa có file `.tsx` được runtime sử dụng; user yêu cầu nguồn map có thể được agent/code đọc trực tiếp.
+- Recurrence 4: task chuyển sang file `.tsx` vẫn giữ hai layout và cách điều hướng khác nhau giữa cổng cá nhân/nghiệp vụ; user yêu cầu một thiết kế chung cho mọi role.
+- Recurrence 5: task gộp layout đã chuyển Đăng xuất và Đổi mật khẩu lên góc phải header, khác vị trí chân sidebar của thiết kế cũ; user yêu cầu bám sát bố cục ban đầu.
+- Recurrence 6: task thêm hồ sơ và ngân hàng vẫn để người dùng nhập tên ngân hàng thủ công, thiếu danh mục ngân hàng và dễ sai tên/BIN; user yêu cầu ô chọn ngân hàng có sẵn.
+- Recurrence 7: task gộp sidebar mới chỉ in nhãn nhóm tĩnh, thiếu khả năng mở/thu và thứ tự tương ứng với sidebar nghiệp vụ cũ; user yêu cầu phần nhóm rõ ràng cho sidebar.
+
+
 ## IL-036 — Gỡ multi tenant còn lệch test, seed, OpenAPI và migration
 
 - Status: Resolved (source; database cutover pending)
@@ -81,12 +273,12 @@
 
 ## IL-034 — Menu bảng chấm công dẫn tới route chưa tồn tại
 
-- Status: Open
+- Status: Resolved
 - Severity: Medium
 - Module: frontend
 - Tags: `rbac`, `navigation`, `attendance`, `route`
 - First seen: 2026-10-20
-- Last seen: 2026-10-20
+- Last seen: 2026-10-21
 - Recurrence: 0
 - Owner/agent: Codex
 
@@ -100,7 +292,7 @@
 
 ### Resolution / workaround
 
-- Chưa triển khai màn hình bảng chấm công; dữ liệu tổng quan và bản ghi ngày hiện có tại Dashboard cho người có `report:executive` hoặc `report:department`.
+- Đã thêm `/admin/attendance` với trang bảng chấm công theo ngày, sử dụng `/api/v1/reports/daily-records` trong OpenAPI. Route và menu cùng kiểm tra nhóm quyền đọc chấm công.
 
 ### Prevention
 
@@ -110,10 +302,12 @@
 
 - Đối chiếu tĩnh `AdminLayout.jsx:198-199`, danh sách route `App.jsx` và danh sách file `frontend/src/pages/admin` ngày 2026-10-20.
 - DB hiện có Admin, Executive, Payroll Officer và hai Line Manager có grant đọc chấm công liên quan, nên lỗi có thể xuất hiện trong các giao diện này.
+- 2026-10-21: `App.jsx` có route `/admin/attendance`, `AdminAttendance.jsx` tồn tại và frontend build thành công.
 
 ### History
 
 - 2026-10-20: phát hiện khi rà soát giao diện theo quyền thực tế của 1.228 tài khoản.
+- 2026-10-21: thêm trang và route tương ứng; chuyển Resolved.
 
 ## IL-033 — Tạo user chưa cấp grant theo role
 

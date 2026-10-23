@@ -3,6 +3,7 @@ package com.attendance.controller;
 import com.attendance.dto.ApiResponse;
 import com.attendance.dto.ScheduleRequestDTO;
 import com.attendance.dto.ScheduleResponseDTO;
+import com.attendance.dto.CapacityUpdateRequest;
 import com.attendance.exception.AppException;
 import com.attendance.enums.ErrorCode;
 import com.attendance.model.Shift;
@@ -11,17 +12,18 @@ import com.attendance.model.UserShiftSchedule;
 import com.attendance.service.AuthenticatedUserService;
 import com.attendance.service.DataScopeService;
 import com.attendance.service.IdempotencyService;
-import com.attendance.service.ShiftQuotaService;
-import com.attendance.service.AsyncScheduleBatchWriter;
 import com.attendance.repository.ShiftRepository;
 import com.attendance.repository.UserRepository;
 import com.attendance.repository.UserShiftScheduleRepository;
 import org.springframework.web.bind.annotation.*;
+import jakarta.validation.Valid;
 
 import java.sql.Date;
 import java.time.Duration;
 import java.util.List;
+import java.util.LinkedHashSet;
 import java.util.Optional;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import java.util.stream.Collectors;
 
@@ -36,12 +38,40 @@ public class ScheduleController {
     private final AuthenticatedUserService authenticatedUserService;
     private final DataScopeService dataScopeService;
     private final IdempotencyService idempotencyService;
-    private final ShiftQuotaService shiftQuotaService;
-    private final AsyncScheduleBatchWriter asyncBatchWriter;
+    private final com.attendance.service.DepartmentScheduleService departmentScheduleService;
+
+    @GetMapping("/assignable-users")
+    public ApiResponse<List<com.attendance.service.DepartmentScheduleService.AssignableUser>> assignableUsers() {
+        return ApiResponse.success(departmentScheduleService.assignableUsers());
+    }
+
+    @GetMapping("/assignable-departments")
+    public ApiResponse<List<com.attendance.service.DepartmentScheduleService.AssignableDepartment>> assignableDepartments() {
+        return ApiResponse.success(departmentScheduleService.assignableDepartments());
+    }
+
+    @GetMapping("/capacities")
+    public ApiResponse<List<com.attendance.service.DepartmentScheduleService.CapacityView>> getCapacities(
+            @RequestParam Long departmentId) {
+        return ApiResponse.success(departmentScheduleService.capacities(departmentId));
+    }
+
+    @PutMapping("/capacities/{departmentId}/{shiftId}")
+    public ApiResponse<com.attendance.service.DepartmentScheduleService.CapacityView> setCapacity(
+            @PathVariable Long departmentId, @PathVariable Long shiftId,
+            @Valid @RequestBody CapacityUpdateRequest request) {
+        return ApiResponse.success(departmentScheduleService.setCapacity(departmentId, shiftId, request.maxSlots()));
+    }
 
     @GetMapping
     public ApiResponse<List<ScheduleResponseDTO>> getSchedules(@RequestParam Date startDate, @RequestParam Date endDate) {
-        List<UserShiftSchedule> schedules = scheduleRepository.findByUserIdInAndScheduleDateBetween(dataScopeService.visibleUserIds(), startDate, endDate);
+        Set<Long> visibleUserIds = new LinkedHashSet<>(dataScopeService.visibleUserIds("schedule:read"));
+        visibleUserIds.addAll(dataScopeService.visibleUserIds("schedule:assign"));
+        Long currentUserId = authenticatedUserService.getCurrentUser().getId();
+        if (dataScopeService.canAccessUser(currentUserId, "schedule:read_own")) {
+            visibleUserIds.add(currentUserId);
+        }
+        List<UserShiftSchedule> schedules = scheduleRepository.findByUserIdInAndScheduleDateBetween(visibleUserIds, startDate, endDate);
         
         List<ScheduleResponseDTO> response = schedules.stream().map(s -> ScheduleResponseDTO.builder()
                 .id(s.getId())
@@ -65,6 +95,9 @@ public class ScheduleController {
 
         User operator = authenticatedUserService.getCurrentUser();
         Long tenantId = 1L;
+        if (!dataScopeService.canAccessUser(dto.getUserId(), "schedule:assign")) {
+            throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền phân ca cho nhân viên này");
+        }
 
         // 1. Xác định effectiveKey cho Idempotency Key (chống click đúp và spam)
         String effectiveKey = (idempotencyKey != null && !idempotencyKey.isBlank())
@@ -87,79 +120,40 @@ public class ScheduleController {
             return cached;
         }
 
-        // 2. Kiểm tra định biên ca trong RAM (In-Memory Atomic Quota Counter, < 1ms)
-        ShiftQuotaService.QuotaReservationResult quotaResult = shiftQuotaService.tryReserveSlot(
-                tenantId, dto.getShiftId(), dto.getScheduleDate(), dto.getUserId());
-        if (!quotaResult.isSuccess()) {
-            idempotencyService.release(effectiveKey);
-            throw new AppException(ErrorCode.SHIFT_SLOT_FULL, quotaResult.getMessage());
-        }
-
         try {
-            if (!dataScopeService.canAccessUser(dto.getUserId())) {
-                throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền thao tác lịch của nhân viên này");
-            }
-
-            // Lấy Shift từ Cache RAM
-            Shift shift = asyncBatchWriter.getCachedShift(tenantId, dto.getShiftId());
-            if (shift == null) {
-                shift = shiftRepository.findById(dto.getShiftId())
-                        .orElseThrow(() -> new AppException(ErrorCode.SHIFT_NOT_FOUND));
-            }
-
-            Long branchId = (operator.getBranch() != null) ? operator.getBranch().getId() : 1L;
-
-            // 3. Đẩy tác vụ ghi vào hàng đợi In-Memory Queue (Async Decoupling - Phản hồi trong < 15ms)
-            AsyncScheduleBatchWriter.ScheduleTask task = AsyncScheduleBatchWriter.ScheduleTask.builder()
-                    .userId(dto.getUserId())
-                    .shiftId(shift.getId())
-                    .shiftName(shift.getShiftName())
-                    .scheduleDate(dto.getScheduleDate())
-                    .note(dto.getNote())
-                    .branchId(branchId)
-                    .assignedByUserId(operator.getId())
-                    .build();
-
-            boolean queued = asyncBatchWriter.enqueue(task);
-            if (!queued) {
-                // Fallback nếu hàng đợi RAM quá tải
-                shiftQuotaService.releaseSlot(tenantId, dto.getShiftId(), dto.getScheduleDate());
-                idempotencyService.release(effectiveKey);
-                throw new AppException(ErrorCode.INTERNAL_SERVER_ERROR, "Hệ thống đang tiếp nhận lượng truy cập lớn, vui lòng thử lại sau giây lát.");
-            }
+            UserShiftSchedule saved = departmentScheduleService.assign(dto.getUserId(), dto.getShiftId(),
+                    dto.getScheduleDate(), dto.getNote(), operator);
 
             ScheduleResponseDTO res = ScheduleResponseDTO.builder()
+                    .id(saved.getId())
                     .userId(dto.getUserId())
-                    .shiftId(shift.getId())
-                    .shiftName(shift.getShiftName())
+                    .shiftId(saved.getShift().getId())
+                    .shiftName(saved.getShift().getShiftName())
                     .scheduleDate(dto.getScheduleDate())
                     .note(dto.getNote())
                     .build();
 
-            ApiResponse<ScheduleResponseDTO> response = ApiResponse.success("Lưu lịch xếp ca thành công (Đang đồng bộ)", res);
+            ApiResponse<ScheduleResponseDTO> response = ApiResponse.success("Lưu lịch xếp ca thành công", res);
             idempotencyService.complete(effectiveKey, response, ttl);
             return response;
         } catch (Exception e) {
-            shiftQuotaService.releaseSlot(tenantId, dto.getShiftId(), dto.getScheduleDate());
             idempotencyService.release(effectiveKey);
             throw e;
         }
     }
 
     @DeleteMapping
-    public ApiResponse<Void> deleteSchedule(@RequestParam Long userId, @RequestParam Date scheduleDate) {
-        if (!dataScopeService.canAccessUser(userId)) {
+    @org.springframework.transaction.annotation.Transactional
+    public ApiResponse<Void> deleteSchedule(@RequestParam Long userId, @RequestParam Date scheduleDate,
+                                            @RequestParam Long shiftId) {
+        if (!dataScopeService.canAccessUser(userId, "schedule:assign")) {
             throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền xóa lịch của nhân viên này");
         }
-        Long tenantId = dataScopeService.currentTenantId();
-        Optional<UserShiftSchedule> existing = scheduleRepository.findByUserIdAndScheduleDate(userId, scheduleDate);
+        Optional<UserShiftSchedule> existing = scheduleRepository.findByUserIdAndScheduleDateAndShiftId(userId, scheduleDate, shiftId);
         if (existing.isPresent()) {
             UserShiftSchedule sched = existing.get();
-            Long shiftId = sched.getShift().getId();
             scheduleRepository.delete(sched);
-            // Giải phóng slot và xóa cache RAM
-            shiftQuotaService.invalidateQuota(tenantId, shiftId, scheduleDate);
-            return ApiResponse.success("Xóa lịch xếp ca thành công (Nhân viên sẽ quay về ca mặc định)", null);
+            return ApiResponse.success("Xóa lịch xếp ca thành công", null);
         }
         throw new AppException(ErrorCode.SHIFT_NOT_FOUND, "Không tìm thấy lịch xếp ca đặc biệt trong ngày này.");
     }

@@ -1,5 +1,80 @@
 # Core Backend Changelog
 
+2026-10-24 ; Fix - Ca gãy đang chờ từ xa và đọc định biên sau khóa
+
+#### Mô tả:
+- Trạng thái chấm công ưu tiên ca khác chưa chấm trong ngày trước đơn từ xa đang chờ của một ca riêng; API camera từ chối chính ca đã có bản ghi trước khi gọi AI.
+- Giao dịch phân ca, cấu hình định biên và duyệt đổi ca dùng `READ_COMMITTED` để phép đếm sau khi chờ khóa phòng ban thấy dữ liệu giao dịch trước vừa commit; đặt isolation tại controller duyệt là ranh giới transaction ngoài.
+
+#### Notes:
+- Đây là sửa lỗi suy luận từ review source; chưa xác minh bằng kiểm thử cạnh tranh trên MySQL. V33 giữ nguyên checksum.
+
+#### Pending:
+- Chưa triển khai backend mới hoặc xác minh runtime các ca gãy và cạnh tranh. Xem `docs/deployment/shift-cutover.md` trước cutover.
+
+2026-10-23 ; Changed - Ghi lịch ca gãy và snapshot phòng ban khi phân công
+
+#### Mô tả:
+- Thêm V34 lưu `department_id` trên từng lịch và backfill từ phòng ban hiện tại; quota đếm theo snapshot để chuyển phòng sau này không làm chuyển lịch cũ sang bucket khác.
+- Chấm công camera/từ xa yêu cầu ca trong lịch ngày; mỗi ca tạo bản ghi riêng và lưu `shift_id`. Cron vắng mặt và đơn nghỉ phép xử lý theo từng ca. Đơn đổi ca xác định ca gốc; API xóa lịch yêu cầu `shiftId`.
+- Duyệt đổi ca khóa phòng ban đích rồi kiểm tổng số lịch thực tế sau khi thay cả hai ca trong cùng giao dịch; không bỏ sót ca gãy khác của hai người tham gia.
+- API trạng thái chấm công phản ánh ca đang mở hoặc ca gãy tiếp theo đang chờ, không lấy nhầm ca trước đã hoàn thành trong cùng ngày.
+- Bổ sung endpoint danh sách nhân viên có thể phân ca theo `schedule:assign`, không phụ thuộc `user:read`.
+
+#### Notes:
+- V34 chưa chạy trên DB local. Backfill lịch sử chỉ dùng phòng ban hiện tại do không có lịch sử điều chuyển. Không thay đổi V33 đã áp local.
+- Mẫu ca không còn là nguồn chấm công mặc định của user; người quản lý hoặc nhân sự phải phân ca trước. `mvn.cmd -q -DskipTests compile` thành công.
+- Giới hạn toàn cục cũ không thể phân bổ chính xác về từng phòng ban, nên cấu hình phòng ban mới để trống và hiểu là chưa giới hạn cho đến khi người có `schedule:assign` đặt định biên.
+
+#### Pending:
+- OpenAPI đã sinh từ Springdoc trên H2 cô lập; chưa chạy API nghiệp vụ trên backend mới hoặc triển khai V34.
+- Cần rà soát dữ liệu lịch sử có `shift_id` hoặc phòng ban trống và xếp lại ca tương lai khi điều chuyển phòng ban.
+
+2026-10-23 ; Changed - Tách định nghĩa giờ ca, phân ca và định biên phòng ban
+
+#### Mô tả:
+- V33 chuyển grant mặc định `shift:write` từ nhân sự sang Admin, giữ `schedule:assign` cho nhân sự và quản lý đơn vị; tạo bảng định biên theo phòng ban × ca và bỏ giới hạn toàn cục trên mẫu ca.
+- API mẫu ca sinh `shift_code` trên server, chỉ nhận tên và giờ; API phân ca và duyệt đổi ca kiểm `schedule:assign` theo nhân viên, khóa phòng ban và ghi lịch đồng bộ với kiểm định biên trong giao dịch DB. Đơn chờ duyệt không giữ suất.
+- API hồ sơ nhân viên không còn tự gán ca hoặc cho sửa ca qua hồ sơ; người chưa có lịch được báo cần phân ca trước khi chấm công. Bổ sung API lấy phòng ban được phân ca và đọc/ghi định biên; sửa HTTP guard cho phân ca và đổi ca.
+- Loại bỏ bộ quota RAM và hàng đợi ghi lịch bất đồng bộ vốn có thể trả thành công trước khi dữ liệu được lưu.
+
+#### Notes:
+- V33 đã được Flyway áp lên DB local do sự cố IL-041; cột `shifts.max_slots` được thêm lại tạm thời trên DB local để image Docker cũ còn hoạt động. Không sửa checksum V33.
+- Compile backend thành công; chưa deploy backend mới. Định biên mặc định 0 là không giới hạn khi chưa cấu hình.
+
+#### Pending:
+- Sinh lại OpenAPI từ Springdoc trong môi trường cô lập; hiện generated spec còn cũ.
+- Sau khi review/deploy bản mới, thêm migration điều kiện để bỏ cột legacy vừa phục hồi trên DB local. Chưa xác minh API/runtime bằng backend mới.
+
+
+2026-10-23 ; Added - API hồ sơ và ngân hàng tự phục vụ
+
+#### Mô tả:
+- Thêm GET `/api/v1/profile` chỉ đọc người đăng nhập với `user:read_own` và PUT `/api/v1/profile/bank-account` chỉ sửa ngân hàng của chính họ với `user:update_bank_own`.
+- Kiểm tra độ dài/định dạng dữ liệu ngân hàng; ghi audit không chứa số tài khoản. Response che số tài khoản và không trả các trường lương.
+- Sinh lại `openapi.yaml` và `openapi.json` ở root và core-backend từ Springdoc của backend chạy profile test.
+
+#### Notes:
+- Không dùng endpoint quản trị theo ID cho hồ sơ tự phục vụ; thông tin nhân sự khác vẫn chỉ đọc.
+- `mvn.cmd -q -DskipTests test-compile` thành công; không chạy test suite.
+
+#### Pending:
+- Chưa xác minh cập nhật với tài khoản demo trên database vận hành; cập nhật liên hệ và yêu cầu sửa thông tin chưa có contract.
+
+2026-10-22 ; Fix - Đọc lịch phân ca đúng phạm vi permission
+
+#### Mô tả:
+- GET `/api/v1/schedules` dùng grant `schedule:read` và `schedule:assign` để lấy nhân viên trong phạm vi, đồng thời cho phép xem lịch chính mình khi có `schedule:read_own`.
+- Yêu cầu một trong ba quyền này tại lớp HTTP security cho endpoint GET lịch; yêu cầu `attendance:read_own` cho GET lịch sử công cá nhân.
+- Cập nhật `ScheduleController.java` và `SecurityConfig.java`; cấu trúc API không đổi.
+
+#### Notes:
+- Không dùng `user:read` làm điều kiện đọc lịch; dữ liệu vẫn lọc tại backend theo người dùng được phép.
+- `mvn.cmd -q -DskipTests compile` thành công; không thay đổi contract OpenAPI.
+
+#### Pending:
+- Chưa kiểm tra runtime với từng tài khoản demo; các workflow tự phục vụ khác vẫn nằm trong issue IL-037.
+
 2026-10-21 ; Fix - Đồng bộ migration V31, test và OpenAPI với schema một doanh nghiệp
 
 #### Mô tả:

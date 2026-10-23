@@ -13,7 +13,11 @@ import java.util.Optional;
 @Repository
 public interface UserShiftScheduleRepository extends JpaRepository<UserShiftSchedule, Long> {
     
-    Optional<UserShiftSchedule> findByUserIdAndScheduleDate(Long userId, Date scheduleDate);
+    List<UserShiftSchedule> findByUserIdAndScheduleDateOrderByShiftStartTimeAsc(Long userId, Date scheduleDate);
+
+    Optional<UserShiftSchedule> findByUserIdAndScheduleDateAndShiftId(Long userId, Date scheduleDate, Long shiftId);
+
+    boolean existsByUserIdAndScheduleDateGreaterThanEqual(Long userId, Date fromDate);
 
     
     List<UserShiftSchedule> findByScheduleDateBetween(Date startDate, Date endDate);
@@ -28,4 +32,18 @@ public interface UserShiftScheduleRepository extends JpaRepository<UserShiftSche
                            @Param("shiftId") Long shiftId, 
                            @Param("scheduleDate") Date scheduleDate, 
                            @Param("excludeUserId") Long excludeUserId);
+
+    @Query("select count(distinct s.user.id) from UserShiftSchedule s where s.department.id = :departmentId " +
+            "and s.shift.id = :shiftId and s.scheduleDate = :scheduleDate and s.user.id not in :excludedUserIds")
+    long countDepartmentAssignedSlots(@Param("departmentId") Long departmentId,
+                                      @Param("shiftId") Long shiftId,
+                                      @Param("scheduleDate") Date scheduleDate,
+                                      @Param("excludedUserIds") java.util.Collection<Long> excludedUserIds);
+
+    @Query("select s.scheduleDate, count(distinct s.user.id) from UserShiftSchedule s " +
+            "where s.department.id = :departmentId and s.shift.id = :shiftId " +
+            "and s.scheduleDate >= :fromDate group by s.scheduleDate")
+    List<Object[]> countFutureDepartmentAssignmentsByDate(@Param("departmentId") Long departmentId,
+                                                           @Param("shiftId") Long shiftId,
+                                                           @Param("fromDate") Date fromDate);
 }

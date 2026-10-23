@@ -50,6 +50,7 @@ export class AwaitingCheckInState extends BaseAttendanceState {
         {FaceCameraComponent && (
           <FaceCameraComponent
             mode="check-in"
+            selectedShiftId={handlers.selectedShiftId}
             actionTitle={this.getActionTitle()}
             onSuccess={handlers.onSuccess}
           />

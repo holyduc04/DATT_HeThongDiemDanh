@@ -2,7 +2,7 @@ import React, { useRef, useState, useEffect, useCallback } from 'react';
 import { Camera, CheckCircle2, AlertTriangle, XCircle, RefreshCw, MapPin } from 'lucide-react';
 import { attendanceApi } from '../../api/attendanceApi';
 
-export const FaceCamera = ({ mode = 'check-in', actionTitle, onSuccess }) => {
+export const FaceCamera = ({ mode = 'check-in', actionTitle, onSuccess, selectedShiftId }) => {
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const [stream, setStream] = useState(null);
@@ -156,6 +156,10 @@ export const FaceCamera = ({ mode = 'check-in', actionTitle, onSuccess }) => {
   // 4. Thực hiện kiểm tra FIQA, chụp 3-frame buffer và gọi API
   const handleVerify = async () => {
     if (isProcessing) return;
+    if (mode === 'check-in' && !selectedShiftId) {
+      setVerdict({ type: 'warning', title: 'Chưa chọn ca', message: 'Vui lòng chọn ca được phân công trước khi chấm công.' });
+      return;
+    }
     setIsProcessing(true);
     setVerdict(null);
 
@@ -207,6 +211,7 @@ export const FaceCamera = ({ mode = 'check-in', actionTitle, onSuccess }) => {
 
       const payload = {
         frames,
+        shiftId: selectedShiftId,
         image_base64: frames[0],
         latitude: gps?.latitude || null,
         longitude: gps?.longitude || null,

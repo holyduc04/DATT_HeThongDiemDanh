@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { userApi } from '../../api/userApi';
-import { shiftApi } from '../../api/shiftApi';
 import { branchApi } from '../../api/branchApi';
 import { metadataApi } from '../../api/metadataApi';
 import {
@@ -17,7 +16,6 @@ import { Form, Input, Select, InputNumber, App } from 'antd';
 export const AddUser = () => {
   const { message } = App.useApp();
   const navigate = useNavigate();
-  const [shifts, setShifts] = useState([]);
   const [branches, setBranches] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [jobTitles, setJobTitles] = useState([]);
@@ -59,7 +57,6 @@ export const AddUser = () => {
   };
 
   useEffect(() => {
-    shiftApi.getAllShifts().then((res) => setShifts(res || []));
     metadataApi.getAllJobTitles(true).then((res) => setJobTitles(res || []));
     branchApi.getAllBranches(true).then((bList) => {
       setBranches(bList || []);
@@ -174,7 +171,6 @@ export const AddUser = () => {
         responsibilityAllowance: values.responsibilityAllowance || 0,
         otherAllowance: values.otherAllowance || 0,
         insuranceSalary: values.insuranceSalary || values.baseSalary || 0,
-        shift: values.shiftId ? { id: values.shiftId } : null,
         avatarBase64: previewImage || null,
       };
 
@@ -276,19 +272,6 @@ export const AddUser = () => {
                   {jobTitles.map((item) => (
                     <Select.Option key={item.id} value={item.id}>
                       {item.titleName}
-                    </Select.Option>
-                  ))}
-                </Select>
-              </Form.Item>
-              <Form.Item
-                name="shiftId"
-                label="Ca làm việc ban đầu (Tùy chọn - Trưởng phòng sẽ xếp tuần Onboarding)"
-                rules={[{ required: false }]}
-              >
-                <Select placeholder="Để trống để Trưởng phòng xếp ca Onboarding" allowClear>
-                  {shifts.map((s) => (
-                    <Select.Option key={s.id} value={s.id}>
-                      {s.shiftName} ({s.startTime}-{s.endTime})
                     </Select.Option>
                   ))}
                 </Select>

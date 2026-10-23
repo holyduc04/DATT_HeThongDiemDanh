@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { attendanceApi } from '../../api/attendanceApi';
 import { reportApi } from '../../api/reportApi';
+import { scheduleApi } from '../../api/scheduleApi';
 import { FaceCamera } from '../../components/camera/FaceCamera';
 import { createAttendanceContext } from '../../patterns/attendance';
 import {
@@ -15,15 +17,17 @@ import {
   Laptop,
   Calendar,
 } from 'lucide-react';
-import { Modal, Form, Input, App } from 'antd';
+import { Modal, Form, Input, Select, App } from 'antd';
 import { getAttendanceStatusLabel } from '../../utils/displayLabels';
 
 export const EmployeeDashboard = () => {
   const { message } = App.useApp();
-  const { user } = useAuth();
+  const { user, permissions, hasPermission } = useAuth();
   const [statusData, setStatusData] = useState(null);
   const [stats, setStats] = useState(null);
   const [history, setHistory] = useState([]);
+  const [todayShifts, setTodayShifts] = useState([]);
+  const [selectedShiftId, setSelectedShiftId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [attendanceContext, setAttendanceContext] = useState(null);
@@ -48,11 +52,19 @@ export const EmployeeDashboard = () => {
       const [statusRes, statsRes, histRes] = await Promise.all([
         attendanceApi.checkStatus(),
         reportApi.getMyStats(),
-        reportApi.getPersonalHistory(),
+        permissions.includes('attendance:read_own') ? reportApi.getPersonalHistory() : Promise.resolve([]),
       ]);
       setStatusData(statusRes);
       setStats(statsRes);
       setHistory(histRes || []);
+      if (hasPermission('schedule:read_own')) {
+        const date = new Date().toLocaleDateString('en-CA');
+        const scheduled = await scheduleApi.getSchedules(date, date);
+        const mine = Array.isArray(scheduled) ? scheduled.filter((item) => String(item.userId) === String(user?.id)) : [];
+        setTodayShifts(mine);
+        setSelectedShiftId((current) => mine.some((item) => item.shiftId === current) ? current : (mine.length === 1 ? mine[0].shiftId : null));
+      }
+
 
       // Khởi tạo State Pattern context điều phối hành vi tự động (Không dùng if-else)
       const context = createAttendanceContext(statusRes, () => {
@@ -64,18 +76,24 @@ export const EmployeeDashboard = () => {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [permissions, hasPermission, user?.id]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
 
   const handleRemoteSubmit = async (values) => {
+    if (!selectedShiftId) {
+      message.error('Vui lòng chọn ca được phân công trước khi chấm công từ xa.');
+      return;
+    }
     setRemoteSubmitting(true);
     try {
       await attendanceApi.remoteCheckIn({
         address: values.address,
         note: values.note,
+        reason: values.note,
+        shiftId: selectedShiftId,
       });
       message.success('Ghi nhận điểm danh làm từ xa thành công!');
       setRemoteModalOpen(false);
@@ -133,7 +151,7 @@ export const EmployeeDashboard = () => {
             </div>
 
             {/* Nút Chấm công từ xa - Chỉ hiển thị khi State cho phép */}
-            {attendanceContext?.canSubmitRemote() && (
+            {attendanceContext?.canSubmitRemote() && todayShifts.length > 0 && (
               <button
                 onClick={() => setRemoteModalOpen(true)}
                 className="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-sm transition"
@@ -206,12 +224,21 @@ export const EmployeeDashboard = () => {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Cột Trọng Tâm Hero - Ủy quyền trực tiếp cho State Pattern (Không if-else) */}
         <div className="lg:col-span-7 space-y-4">
+          {attendanceContext?.canCheckIn() && (
+            <div className="rounded-xl border border-slate-200 bg-white p-4">
+              <label className="mb-2 block text-sm font-semibold text-slate-700">Ca làm việc hôm nay</label>
+              <Select className="w-full" placeholder="Chọn ca cần chấm công" value={selectedShiftId}
+                onChange={setSelectedShiftId} options={todayShifts.map((item) => ({ value: item.shiftId, label: item.shiftName }))} />
+              {todayShifts.length === 0 && <p className="mt-2 text-sm text-amber-700">Bạn chưa được phân ca hôm nay. Vui lòng liên hệ quản lý hoặc nhân sự.</p>}
+            </div>
+          )}
           {attendanceContext ? (
             attendanceContext.renderHero({
               FaceCameraComponent: FaceCamera,
               onSuccess: loadData,
               onRefresh: loadData,
               onRemoteClick: () => setRemoteModalOpen(true),
+              selectedShiftId,
             })
           ) : (
             <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-slate-400">
@@ -281,6 +308,7 @@ export const EmployeeDashboard = () => {
             <h3 className="text-sm font-bold text-slate-800 mb-3 flex items-center gap-2">
               <History className="text-slate-600" size={16} />
               <span>Gần đây</span>
+              {hasPermission('attendance:read_own') && <Link to="/employee/history" className="ml-auto text-xs font-semibold text-indigo-600 hover:underline">Xem tất cả</Link>}
             </h3>
 
             <div className="divide-y divide-slate-100 max-h-64 overflow-y-auto">

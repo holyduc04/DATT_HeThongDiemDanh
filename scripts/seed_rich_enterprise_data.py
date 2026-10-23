@@ -1,9 +1,14 @@
 import sys
+import os
 import pymysql
 import random
 from datetime import datetime, date, timedelta
 
 sys.stdout.reconfigure(encoding='utf-8')
+
+# Dữ liệu vận hành lớn chỉ được nạp khi chủ động bật cờ; DB mặc định giữ bộ demo gọn.
+if os.environ.get('ALLOW_RICH_DEMO_SEED') != '1':
+    raise SystemExit('Bỏ qua seed dữ liệu lớn. Đặt ALLOW_RICH_DEMO_SEED=1 nếu thực sự cần nạp lại.')
 
 # Kết nối MySQL Docker container qua localhost:3306
 conn = pymysql.connect(
@@ -86,8 +91,8 @@ print(f"✅ Đã tạo/đồng bộ {len(created_user_ids)} nhân sự mẫu m�
 cursor.execute("UPDATE users SET department_id=3, department='Phòng Nhân Sự', branch_id=1, job_title_id=65, job_title='Chuyên Viên Tiền Lương & Phúc Lợi (C&B)', employee_code='HR_CB01' WHERE id=10")
 cursor.execute("UPDATE users SET department_id=4, department='Phòng Kế Toán - Tài Chính', branch_id=1, job_title_id=64, job_title='Kế Toán Trưởng', employee_code='ACC_CHIEF' WHERE id=11")
 cursor.execute("UPDATE users SET branch_id=1, department_id=1, department='Ban Giám Đốc', employee_code='ADMIN01' WHERE id=1 AND employee_code IS NULL")
-cursor.execute("INSERT IGNORE INTO user_roles (user_id, role_id) VALUES (10, 4)") # C&B -> ROLE_PAYROLL_OFFICER
-cursor.execute("INSERT IGNORE INTO user_roles (user_id, role_id) VALUES (11, 2)") # Kế toán trưởng -> checker / executive scope
+# Không gán role bằng ID cứng: sau V28 role phải đi kèm authority source và permission grant.
+# Đặc biệt, kế toán trưởng không được tự nhận ROLE_EXECUTIVE.
 
 conn.commit()
 

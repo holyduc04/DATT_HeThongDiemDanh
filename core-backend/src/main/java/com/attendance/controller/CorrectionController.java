@@ -145,7 +145,7 @@ public class CorrectionController {
         if (attendance.getCheckInTime() != null && attendance.getCheckOutTime() != null) {
             LocalDateTime in = attendance.getCheckInTime().toLocalDateTime();
             LocalDateTime out = attendance.getCheckOutTime().toLocalDateTime();
-            com.attendance.model.Shift effectiveShift = attendanceService.getEffectiveShift(attendance.getUser(), attendance.getDate());
+            com.attendance.model.Shift effectiveShift = attendance.getShift();
             int totalMinutes = attendanceService.calculateActualWorkingMinutes(in, out, effectiveShift, attendance.getUser(), attendance.getDate());
             attendance.setTotalHours(totalMinutes);
         }

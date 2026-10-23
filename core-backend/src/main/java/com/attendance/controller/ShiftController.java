@@ -1,6 +1,7 @@
 package com.attendance.controller;
 
 import com.attendance.dto.ApiResponse;
+import com.attendance.dto.ShiftDefinitionRequest;
 import com.attendance.exception.AppException;
 import com.attendance.enums.ErrorCode;
 import com.attendance.model.Shift;
@@ -14,6 +15,8 @@ import org.springframework.web.bind.annotation.*;
 import lombok.RequiredArgsConstructor;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
+import jakarta.validation.Valid;
 
 @RestController
 @RequestMapping("/api/v1/shifts")
@@ -24,7 +27,6 @@ public class ShiftController {
     private final ShiftRepository shiftRepository;
     private final AuditLogService auditLogService;
     private final AuthenticatedUserService authenticatedUserService;
-    private final com.attendance.service.ShiftQuotaService shiftQuotaService;
 
     // 1. Lấy danh sách toàn bộ các Ca làm việc
     @GetMapping("/all")
@@ -35,13 +37,18 @@ public class ShiftController {
 
     // 2. Thêm mới một Ca làm việc
     @PostMapping("/add")
-    public ResponseEntity<ApiResponse<Shift>> createShift(@RequestBody Shift shift) {
-        if (shift.getShiftName() == null || shift.getShiftName().isBlank()) {
-            throw new AppException(ErrorCode.VALIDATION_FAILED, "Tên ca làm việc không được để trống!");
-        }
+    public ResponseEntity<ApiResponse<Shift>> createShift(@Valid @RequestBody ShiftDefinitionRequest shift) {
 
         User operator = authenticatedUserService.getCurrentUser();
-        Shift savedShift = shiftRepository.save(shift);
+        // shift_code là mã kỹ thuật bắt buộc ở DB; form chỉ nhập tên và khung giờ.
+        // Sinh tại server để mọi client đều tạo được ca mà không phải tự quản lý mã.
+        Shift definition = Shift.builder()
+                .shiftCode("SHIFT_" + UUID.randomUUID().toString().replace("-", ""))
+                .shiftName(shift.shiftName().trim())
+                .startTime(shift.startTime())
+                .endTime(shift.endTime())
+                .build();
+        Shift savedShift = shiftRepository.save(definition);
         auditLogService.record(
                 "CREATE_SHIFT",
                 "Shift",
@@ -54,7 +61,7 @@ public class ShiftController {
 
     // 3. Sửa thông tin Ca làm việc
     @PutMapping("/update/{id}")
-    public ResponseEntity<ApiResponse<Shift>> updateShift(@PathVariable("id") Long id, @RequestBody Shift shiftDetails) {
+    public ResponseEntity<ApiResponse<Shift>> updateShift(@PathVariable("id") Long id, @Valid @RequestBody ShiftDefinitionRequest shiftDetails) {
         User operator = authenticatedUserService.getCurrentUser();
         Optional<Shift> shiftOpt = shiftRepository.findById(id);
         if (shiftOpt.isEmpty()) {
@@ -63,13 +70,9 @@ public class ShiftController {
 
         Shift existingShift = shiftOpt.get();
         String oldValues = describeShift(existingShift);
-        existingShift.setShiftName(shiftDetails.getShiftName());
-        existingShift.setStartTime(shiftDetails.getStartTime());
-        existingShift.setEndTime(shiftDetails.getEndTime());
-        if (shiftDetails.getMaxSlots() != null) {
-            existingShift.setMaxSlots(shiftDetails.getMaxSlots());
-            shiftQuotaService.invalidateQuota(1L, id, null);
-        }
+        existingShift.setShiftName(shiftDetails.shiftName().trim());
+        existingShift.setStartTime(shiftDetails.startTime());
+        existingShift.setEndTime(shiftDetails.endTime());
 
         Shift updatedShift = shiftRepository.save(existingShift);
         auditLogService.record(
@@ -94,7 +97,6 @@ public class ShiftController {
         String oldValues = describeShift(shiftOpt.get());
         try {
             shiftRepository.deleteById(id);
-            shiftQuotaService.invalidateQuota(1L, id, null);
             auditLogService.record(
                     "DELETE_SHIFT",
                     "Shift",
@@ -114,10 +116,9 @@ public class ShiftController {
         }
 
         return String.format(
-                "Name: %s, StartTime: %s, EndTime: %s, MaxSlots: %s",
+                "Name: %s, StartTime: %s, EndTime: %s",
                 shift.getShiftName(),
                 shift.getStartTime(),
-                shift.getEndTime(),
-                shift.getMaxSlots());
+                shift.getEndTime());
     }
 }

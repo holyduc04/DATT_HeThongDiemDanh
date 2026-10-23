@@ -203,3 +203,11 @@ Khi bắt đầu đề xuất, lập kế hoạch hoặc báo cáo thực hiện
 
 ## 10. HARNESS AGENTS (Bắt buộc)
 - Trước khi bắt đầu làm 1 feature bất kỳ đều phải đọc thư mục `.agent/HARNESS`
+
+## 11. Role → UI (bắt buộc khi sửa role, permission, route hoặc menu)
+
+- Đọc `frontend/src/config/roleUiMap.tsx` trước khi sửa giao diện theo vai trò. Cập nhật entry route, permission, `ROLE_UI_MAP`, menu và guard từ cùng file này; đối chiếu với `docs/reviews/permission-ui-matrix.md` để ghi phần còn thiếu.
+- Role trong map là baseline giao diện; chỉ permission grant hiệu lực của tài khoản mới mở được route và thao tác. Chỉ báo hoàn thành UI sau khi kiểm tra menu → route → action → API và phạm vi dữ liệu cho từng role liên quan.
+- Mọi role dùng chung `frontend/src/components/layout/WorkspaceLayout.jsx`. `UI_ROUTES` trong `roleUiMap.tsx` đăng ký component, nhãn, nhóm menu và permission; không tạo layout hoặc danh sách route riêng cho từng role.
+- Giữ bố cục sidebar cũ cho mọi role: danh tính, Đổi mật khẩu và Đăng xuất ở chân sidebar; không chuyển các thao tác tài khoản lên header khi chỉnh layout chung.
+- Sidebar phải hiển thị các nhóm chức năng từ `UI_ROUTES.section` dưới dạng phần có thể mở/thu, tự mở nhóm chứa route hiện tại và chỉ đưa vào nhóm những route có grant hiệu lực. Nhóm phải phản ánh đúng miền quyền đã định nghĩa: chấm công, lịch làm việc, đơn từ và hồ sơ tự phục vụ là các nhóm riêng; không gom tất cả vào `CÁ NHÂN`. Với role nghiệp vụ, các nhóm tự phục vụ đặt sau các nhóm nghiệp vụ. Khóa nhóm theo `portal` và `section` để không trộn route khác miền.

@@ -13,8 +13,18 @@ export const ManageLeaves = () => {
   const { message: uiMessage } = AntdApp.useApp();
   const { user, hasPermission, hasAnyPermission } = useAuth();
   const currentUserId = user?.id ? String(user.id) : '';
-  const canApproveLeaves = hasAnyPermission(['leave:approve', 'leave:approve_ot']);
+  const canApproveLeaveRequest = (item) => hasPermission('leave:approve') || (
+    hasPermission('leave:approve_ot') && ['TANG_CA', 'OVERTIME', 'OT'].includes(item?.type)
+  );
   const canApproveCorrections = hasPermission('correction:approve');
+  const canApproveShifts = hasPermission('shift:swap_approve');
+  const canAssignApprovedShift = canApproveShifts && hasPermission('schedule:assign');
+  const canViewLeaves = hasAnyPermission(['leave:read', 'leave:read_all', 'leave:read_scope', 'leave:approve', 'leave:approve_ot']);
+  const availableTabs = [
+    ...(canViewLeaves ? ['leaves'] : []),
+    ...(canApproveShifts ? ['shift_changes'] : []),
+    ...(canApproveCorrections ? ['corrections'] : []),
+  ];
 
   const getApplicantId = (item) => {
     return String(
@@ -66,9 +76,9 @@ export const ManageLeaves = () => {
     setLoadError('');
     try {
       const results = await Promise.allSettled([
-        leaveApi.getAllLeaves(),
-        leaveApi.getAllShiftChanges(),
-        leaveApi.getAllCorrections(),
+        canViewLeaves ? leaveApi.getAllLeaves() : Promise.resolve([]),
+        canApproveShifts ? leaveApi.getAllShiftChanges() : Promise.resolve([]),
+        canApproveCorrections ? leaveApi.getAllCorrections() : Promise.resolve([]),
       ]);
 
       const [leaveResult, shiftResult, correctionResult] = results;
@@ -89,7 +99,7 @@ export const ManageLeaves = () => {
     } finally {
       setLoading(false);
     }
-  }, [uiMessage]);
+  }, [uiMessage, canViewLeaves, canApproveShifts, canApproveCorrections]);
 
   useEffect(() => {
     loadData();
@@ -219,7 +229,7 @@ export const ManageLeaves = () => {
           </div>
         )}
         <Tabs
-          activeKey={activeTab}
+          activeKey={availableTabs.includes(activeTab) ? activeTab : availableTabs[0]}
           onChange={setActiveTab}
           items={[
             {
@@ -294,7 +304,7 @@ export const ManageLeaves = () => {
                                   <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-500 border border-slate-200" title="Cấm tự phê duyệt đơn của chính mình">
                                     Đơn của bạn - Chờ cấp trên duyệt
                                   </span>
-                                ) : canApproveLeaves ? (
+                                ) : canApproveLeaveRequest(l) ? (
                                   <div className="flex items-center justify-end gap-1.5">
                                     <button
                                       onClick={() => handleApproveLeave(l.id)}
@@ -399,14 +409,16 @@ export const ManageLeaves = () => {
                                   <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-500 border border-slate-200" title="Cấm tự phê duyệt đơn của chính mình">
                                     Đơn của bạn - Chờ cấp trên duyệt
                                   </span>
-                                ) : canApproveLeaves ? (
+                                ) : canApproveShifts ? (
                                   <div className="flex items-center justify-end gap-1.5">
-                                    <button
-                                      onClick={() => handleApproveShiftChange(sc.id)}
-                                      className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold shadow-xs transition"
-                                    >
-                                      Duyệt
-                                    </button>
+                                    {canAssignApprovedShift && (
+                                      <button
+                                        onClick={() => handleApproveShiftChange(sc.id)}
+                                        className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold shadow-xs transition"
+                                      >
+                                        Duyệt
+                                      </button>
+                                    )}
                                     <button
                                       onClick={() => openRejectModal('shift', sc.id)}
                                       className="px-2.5 py-1 bg-red-50 text-red-600 hover:bg-red-100 rounded-lg text-xs font-semibold transition"
@@ -542,7 +554,7 @@ export const ManageLeaves = () => {
                 </div>
               ),
             },
-          ]}
+          ].filter((item) => availableTabs.includes(item.key))}
         />
       </div>
 

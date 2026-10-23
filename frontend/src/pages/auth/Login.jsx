@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { getLandingPath } from '../../utils/navigation';
 import { Camera, Lock, Mail, AlertCircle, ArrowRight } from 'lucide-react';
 
 export const Login = () => {
@@ -24,22 +25,7 @@ export const Login = () => {
       if (result.mustChangePassword) {
         navigate('/change-password');
       } else {
-        const perms = result.permissions || [];
-        if (
-          (perms.includes('payroll:calculate') || perms.includes('payroll:read_all') || perms.includes('payroll:sign_lock')) &&
-          !perms.includes('report:executive') &&
-          !perms.includes('report:department')
-        ) {
-          navigate('/admin/payroll');
-        } else if (
-          perms.some((p) =>
-            ['report:executive', 'report:department', 'user:read_core', 'user:read', 'user:create', 'org:write', 'shift:write', 'schedule:assign', 'attendance:read', 'leave:read', 'audit:read_tenant', 'system:config'].includes(p)
-          )
-        ) {
-          navigate('/admin/dashboard');
-        } else {
-          navigate('/employee/dashboard');
-        }
+        navigate(getLandingPath(result.permissions || [], [result.role, ...(result.roles || [])]));
       }
     } else {
       setErrorMsg(typeof result.message === 'string' ? result.message : 'Sai email hoặc mật khẩu!');
@@ -140,20 +126,11 @@ export const Login = () => {
             </button>
           </form>
 
-          <div className="mt-6 pt-4 border-t border-slate-700/60 text-center text-xs text-slate-400 space-y-2">
+          <div className="mt-6 pt-4 border-t border-slate-700/60 text-center text-xs text-slate-400">
             <div>
               Vui lòng dùng tài khoản được cấp. Quên mật khẩu?{' '}
               <Link to="/forgot-password" className="font-medium text-indigo-400 hover:text-indigo-300 transition">
                 Đặt lại tại đây
-              </Link>
-            </div>
-            <div className="pt-2 border-t border-slate-700/40">
-              <Link
-                to="/preview/roles"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-950/60 text-indigo-300 hover:bg-indigo-900/80 hover:text-white border border-indigo-700/50 text-[11px] font-semibold transition"
-              >
-                <span>🎨 Xem Thử Bản Draft Động UI 7 Role (Matrix v6.0)</span>
-                <ArrowRight size={13} />
               </Link>
             </div>
           </div>

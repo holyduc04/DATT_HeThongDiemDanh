@@ -50,6 +50,7 @@ import {
 } from 'antd';
 import metadataApi from '../../api/metadataApi';
 import rbacApi from '../../api/rbacApi';
+import { useAuth } from '../../context/AuthContext';
 
 const PERMISSION_MODULE_LABELS = {
   USER: 'Quản lý Nhân sự & Hồ sơ',
@@ -66,6 +67,15 @@ const PERMISSION_MODULE_LABELS = {
 
 export const ManageMetadata = () => {
   const { message } = AntdApp.useApp();
+  const { hasPermission } = useAuth();
+  const canConfig = hasPermission('system:config');
+  const canManageHolidays = hasPermission('holiday:manage');
+  const canManageLeavePolicy = hasPermission('leave:policy_manage');
+  const availableTabs = [
+    ...(canConfig ? ['system_config', 'job_titles'] : []),
+    ...(canManageHolidays ? ['public_holidays'] : []),
+    ...(canManageLeavePolicy ? ['leave_types'] : []),
+  ];
   const [activeTab, setActiveTab] = useState('system_config');
   const [loading, setLoading] = useState(false);
 
@@ -422,10 +432,12 @@ export const ManageMetadata = () => {
 
   // Load all initial data on mount
   useEffect(() => {
-    loadMetadata();
-    loadJobTitles();
-    loadHolidays();
-    loadLeaveTypes();
+    if (canConfig) {
+      loadMetadata();
+      loadJobTitles();
+    }
+    if (canManageHolidays) loadHolidays();
+    if (canManageLeavePolicy) loadLeaveTypes();
   }, []);
 
   // Filtered metadata
@@ -744,10 +756,9 @@ export const ManageMetadata = () => {
           <Button
             icon={<RotateCcw size={15} />}
             onClick={() => {
-              loadMetadata();
-              loadJobTitles();
-              loadHolidays();
-              loadLeaveTypes();
+              if (canConfig) { loadMetadata(); loadJobTitles(); }
+              if (canManageHolidays) loadHolidays();
+              if (canManageLeavePolicy) loadLeaveTypes();
             }}
           >
             Làm mới
@@ -758,7 +769,7 @@ export const ManageMetadata = () => {
       {/* Main Tabs */}
       <Card className="shadow-sm rounded-2xl border-slate-200" styles={{ body: { padding: '20px' } }}>
         <Tabs
-          activeKey={activeTab}
+          activeKey={availableTabs.includes(activeTab) ? activeTab : availableTabs[0]}
           onChange={setActiveTab}
           type="card"
           size="middle"
@@ -1006,7 +1017,7 @@ export const ManageMetadata = () => {
                 </div>
               ),
             },
-          ]}
+          ].filter((item) => availableTabs.includes(item.key))}
         />
       </Card>
 

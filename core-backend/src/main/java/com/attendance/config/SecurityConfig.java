@@ -69,6 +69,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/change-password").authenticated()
                         .requestMatchers("/api/v1/auth/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/profile").hasAuthority("user:read_own")
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/profile/bank-account").hasAuthority("user:update_bank_own")
                         .requestMatchers("/uploads/**").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
 
@@ -91,12 +93,27 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/admin/**").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/reports/download")
                         .hasAuthority("report:export")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/reports/personal-history")
+                        .hasAuthority("attendance:read_own")
 
                         // Payroll reporting endpoints
                         .requestMatchers(HttpMethod.GET, "/api/v1/reports/payroll/export")
                         .hasAuthority("payroll:export")
                         .requestMatchers(HttpMethod.GET, "/api/v1/reports/payroll/**")
                         .hasAnyAuthority("payroll:read_all", "payroll:calculate", "payroll:approve")
+
+                        .requestMatchers(HttpMethod.GET, "/api/v1/schedules/capacities").hasAuthority("schedule:assign")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/schedules/assignable-departments").hasAuthority("schedule:assign")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/schedules/assignable-users").hasAuthority("schedule:assign")
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/schedules/capacities/**").hasAuthority("schedule:assign")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/schedules")
+                        .hasAnyAuthority("schedule:read", "schedule:assign", "schedule:read_own")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/schedules").hasAuthority("schedule:assign")
+                        .requestMatchers(HttpMethod.DELETE, "/api/v1/schedules").hasAuthority("schedule:assign")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/shift-requests/submit").hasAuthority("shift:swap_propose")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/shift-requests/*/peer-accept").hasAuthority("shift:swap_accept")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/shift-requests/*/approve").hasAuthority("shift:swap_approve")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/shift-requests/*/reject").hasAuthority("shift:swap_approve")
 
                         // Shift & Branch configuration
                         .requestMatchers(HttpMethod.POST, "/api/v1/shifts/**").hasAuthority("shift:write")

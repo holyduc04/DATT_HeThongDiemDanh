@@ -16,9 +16,12 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.Optional;
+import java.util.List;
 
 import com.attendance.model.Shift;
 import com.attendance.model.UserShiftSchedule;
+import com.attendance.exception.AppException;
+import com.attendance.enums.ErrorCode;
 import com.attendance.repository.UserShiftScheduleRepository;
 
 @Service
@@ -34,18 +37,35 @@ public class AttendanceService {
     private int gracePeriodMinutes;
 
     public Shift getEffectiveShift(User user, Date date) {
-        Optional<UserShiftSchedule> schedule = userShiftScheduleRepository.findByUserIdAndScheduleDate(user.getId(), date);
-        if (schedule.isPresent()) {
-            return schedule.get().getShift();
+        return getScheduledShift(user, date, null);
+    }
+
+    public Shift getScheduledShift(User user, Date date, Long shiftId) {
+        List<UserShiftSchedule> schedules = userShiftScheduleRepository
+                .findByUserIdAndScheduleDateOrderByShiftStartTimeAsc(user.getId(), date);
+        if (schedules.isEmpty()) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Bạn chưa được phân ca cho ngày này.");
         }
-        return user.getShift();
+        if (shiftId == null && schedules.size() != 1) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Ngày này có nhiều ca; vui lòng chọn ca cần chấm công.");
+        }
+        return schedules.stream()
+                .filter(schedule -> shiftId == null || schedule.getShift().getId().equals(shiftId))
+                .findFirst().map(UserShiftSchedule::getShift)
+                .orElseThrow(() -> new AppException(ErrorCode.VALIDATION_FAILED, "Ca được chọn không nằm trong lịch làm việc của bạn."));
     }
 
     @Transactional
     public Attendance saveCheckIn(User user, String snapshotPath) {
+        return saveCheckIn(user, snapshotPath, null);
+    }
+
+    @Transactional
+    public Attendance saveCheckIn(User user, String snapshotPath, Long shiftId) {
         Date today = Date.valueOf(LocalDate.now());
 
-        Optional<Attendance> existingRecord = attendanceRepository.findByUserIdAndDate(user.getId(), today);
+        Shift shift = getScheduledShift(user, today, shiftId);
+        Optional<Attendance> existingRecord = attendanceRepository.findByUserIdAndDateAndShiftId(user.getId(), today, shift.getId());
         if (existingRecord.isPresent()) {
             throw new RuntimeException("Bạn đã điểm danh trong ngày hôm nay rồi!");
         }
@@ -53,6 +73,8 @@ public class AttendanceService {
         LocalDateTime now = LocalDateTime.now();
         Attendance attendance = Attendance.builder()
                 .user(user)
+                .shift(shift)
+                .branch(user.getBranch())
                 .date(today)
                 .checkInTime(Timestamp.valueOf(now))
                 .snapshotPath(snapshotPath)
@@ -64,14 +86,9 @@ public class AttendanceService {
 
     public void calculateAndSetCheckInStatus(Attendance attendance, User user, LocalDateTime now, Date today) {
         LocalTime checkInTime = now.toLocalTime();
-        LocalTime workingStart = LocalTime.of(8, 0);
-        LocalTime workingEnd = LocalTime.of(17, 0);
-        
-        Shift effectiveShift = getEffectiveShift(user, today);
-        if (effectiveShift != null) {
-            workingStart = effectiveShift.getStartTime();
-            workingEnd = effectiveShift.getEndTime();
-        }
+        Shift effectiveShift = attendance.getShift();
+        LocalTime workingStart = effectiveShift.getStartTime();
+        LocalTime workingEnd = effectiveShift.getEndTime();
 
         LocalTime allowedLateTime = workingStart.plusMinutes(gracePeriodMinutes);
         boolean isOvernight = workingEnd.isBefore(workingStart);
@@ -123,8 +140,8 @@ public class AttendanceService {
         // Tính toán tổng thời gian làm việc (LƯU DƯỚI DẠNG PHÚT)
         LocalDateTime checkInTime = new java.sql.Timestamp(attendance.getCheckInTime().getTime()).toLocalDateTime();
         
-        Date today = Date.valueOf(now.toLocalDate());
-        Shift effectiveShift = getEffectiveShift(user, today);
+        Date today = attendance.getDate();
+        Shift effectiveShift = attendance.getShift();
         
         int totalMinutes = calculateActualWorkingMinutes(checkInTime, now, effectiveShift, user, today);
 
@@ -164,19 +181,14 @@ public class AttendanceService {
 
     public Optional<Attendance> getTodayAttendance(User user) {
         Date today = Date.valueOf(LocalDate.now());
-        return attendanceRepository.findByUserIdAndDate(user.getId(), today);
+        return attendanceRepository.findByUserIdAndDateOrderByCheckInTimeDesc(user.getId(), today).stream().findFirst();
     }
 
     public void calculateAndSetCheckOutStatus(Attendance attendance, User user, LocalDateTime now, Date today) {
         LocalTime checkOutTime = now.toLocalTime();
-        LocalTime workingEnd = LocalTime.of(17, 0);
-        LocalTime workingStart = LocalTime.of(8, 0);
-        
-        Shift effectiveShift = getEffectiveShift(user, today);
-        if (effectiveShift != null) {
-            workingEnd = effectiveShift.getEndTime();
-            workingStart = effectiveShift.getStartTime();
-        }
+        Shift effectiveShift = attendance.getShift();
+        LocalTime workingEnd = effectiveShift.getEndTime();
+        LocalTime workingStart = effectiveShift.getStartTime();
 
         boolean isEarly = false;
         if (!workingEnd.isBefore(workingStart)) {

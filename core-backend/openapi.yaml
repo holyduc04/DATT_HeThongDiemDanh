@@ -50,7 +50,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/Shift'
+              $ref: '#/components/schemas/ShiftDefinitionRequest'
         required: true
       responses:
         "200":
@@ -59,6 +59,37 @@ paths:
             '*/*':
               schema:
                 $ref: '#/components/schemas/ApiResponseShift'
+  /api/v1/schedules/capacities/{departmentId}/{shiftId}:
+    put:
+      tags:
+      - schedule-controller
+      operationId: setCapacity
+      parameters:
+      - name: departmentId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: shiftId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CapacityUpdateRequest'
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseCapacityView'
   /api/v1/roles/{id}:
     get:
       tags:
@@ -184,6 +215,24 @@ paths:
             '*/*':
               schema:
                 $ref: '#/components/schemas/ApiResponseVoid'
+  /api/v1/profile/bank-account:
+    put:
+      tags:
+      - profile-controller
+      operationId: updateBankAccount
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BankAccountUpdateRequest'
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseUserResponseDTO'
   /api/v1/metadata:
     get:
       tags:
@@ -728,7 +777,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/Shift'
+              $ref: '#/components/schemas/ShiftDefinitionRequest'
         required: true
       responses:
         "200":
@@ -897,6 +946,12 @@ paths:
         schema:
           type: string
           format: date-time
+      - name: shiftId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
       responses:
         "200":
           description: OK
@@ -2019,6 +2074,49 @@ paths:
             '*/*':
               schema:
                 $ref: '#/components/schemas/ApiResponseListShiftChangeRequestDTO'
+  /api/v1/schedules/capacities:
+    get:
+      tags:
+      - schedule-controller
+      operationId: getCapacities
+      parameters:
+      - name: departmentId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseListCapacityView'
+  /api/v1/schedules/assignable-users:
+    get:
+      tags:
+      - schedule-controller
+      operationId: assignableUsers
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseListAssignableUser'
+  /api/v1/schedules/assignable-departments:
+    get:
+      tags:
+      - schedule-controller
+      operationId: assignableDepartments
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseListAssignableDepartment'
   /api/v1/salary-advances/my:
     get:
       tags:
@@ -2195,6 +2293,18 @@ paths:
             '*/*':
               schema:
                 $ref: '#/components/schemas/ApiResponseListMapStringObject'
+  /api/v1/profile:
+    get:
+      tags:
+      - profile-controller
+      operationId: getProfile
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseUserResponseDTO'
   /api/v1/permissions:
     get:
       tags:
@@ -2583,6 +2693,61 @@ paths:
                 $ref: '#/components/schemas/ApiResponseVoid'
 components:
   schemas:
+    LocalTime:
+      type: object
+      properties:
+        hour:
+          type: integer
+          format: int32
+        minute:
+          type: integer
+          format: int32
+        second:
+          type: integer
+          format: int32
+        nano:
+          type: integer
+          format: int32
+    ShiftDefinitionRequest:
+      required:
+      - endTime
+      - shiftName
+      - startTime
+      type: object
+      properties:
+        shiftName:
+          type: string
+        startTime:
+          $ref: '#/components/schemas/LocalTime'
+        endTime:
+          $ref: '#/components/schemas/LocalTime'
+    ApiResponseShift:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          $ref: '#/components/schemas/Shift'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
     Branch:
       type: object
       properties:
@@ -2695,21 +2860,6 @@ components:
         updatedAt:
           type: string
           format: date-time
-    LocalTime:
-      type: object
-      properties:
-        hour:
-          type: integer
-          format: int32
-        minute:
-          type: integer
-          format: int32
-        second:
-          type: integer
-          format: int32
-        nano:
-          type: integer
-          format: int32
     Permission:
       type: object
       properties:
@@ -2757,14 +2907,12 @@ components:
           format: double
         isSplitShift:
           type: boolean
-        maxSlots:
-          type: integer
-          format: int32
         status:
           type: string
           enum:
           - ACTIVE
           - INACTIVE
+      description: Dữ liệu trả về (payload)
     SystemRole:
       type: object
       properties:
@@ -2869,7 +3017,16 @@ components:
         departmentId:
           type: integer
           format: int64
-    ApiResponseShift:
+    CapacityUpdateRequest:
+      required:
+      - maxSlots
+      type: object
+      properties:
+        maxSlots:
+          minimum: 0
+          type: integer
+          format: int32
+    ApiResponseCapacityView:
       type: object
       properties:
         success:
@@ -2885,7 +3042,7 @@ components:
           description: Thông báo mô tả kết quả hoặc lỗi
           example: Thao tác thành công
         data:
-          $ref: '#/components/schemas/Shift'
+          $ref: '#/components/schemas/CapacityView'
         errors:
           type: object
           description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
@@ -2896,6 +3053,19 @@ components:
           example: 2026-09-15T14:15:30.123Z
       description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
         thống
+    CapacityView:
+      type: object
+      properties:
+        departmentId:
+          type: integer
+          format: int64
+        shiftId:
+          type: integer
+          format: int64
+        maxSlots:
+          type: integer
+          format: int32
+      description: Dữ liệu trả về (payload)
     RoleRequestDTO:
       type: object
       properties:
@@ -3048,6 +3218,107 @@ components:
         updatedAt:
           type: string
           format: date-time
+      description: Dữ liệu trả về (payload)
+    BankAccountUpdateRequest:
+      type: object
+      properties:
+        bankAccountNumber:
+          type: string
+        bankAccountName:
+          type: string
+        bankName:
+          type: string
+        bankBin:
+          type: string
+    ApiResponseUserResponseDTO:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          $ref: '#/components/schemas/UserResponseDTO'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
+    UserResponseDTO:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        fullName:
+          type: string
+        email:
+          type: string
+        department:
+          type: string
+        departmentId:
+          type: integer
+          format: int64
+        departmentCode:
+          type: string
+        role:
+          type: string
+        jobTitle:
+          type: string
+        jobTitleId:
+          type: integer
+          format: int64
+        avatarPath:
+          type: string
+        shiftId:
+          type: integer
+          format: int64
+        shiftName:
+          type: string
+        branchId:
+          type: integer
+          format: int64
+        branchName:
+          type: string
+        branchCode:
+          type: string
+        status:
+          type: string
+        employeeCode:
+          type: string
+        baseSalary:
+          type: integer
+          format: int64
+        insuranceSalary:
+          type: integer
+          format: int64
+        responsibilityAllowance:
+          type: integer
+          format: int64
+        otherAllowance:
+          type: integer
+          format: int64
+        bankAccountNumber:
+          type: string
+        bankAccountName:
+          type: string
+        bankName:
+          type: string
+        bankBin:
+          type: string
       description: Dữ liệu trả về (payload)
     UpdateRequest:
       required:
@@ -3383,96 +3654,6 @@ components:
         updatedAt:
           type: string
           format: date-time
-      description: Dữ liệu trả về (payload)
-    ApiResponseUserResponseDTO:
-      type: object
-      properties:
-        success:
-          type: boolean
-          description: Trạng thái thành công của yêu cầu
-          example: true
-        code:
-          type: string
-          description: Mã kết quả hoặc mã lỗi chuẩn hóa
-          example: SUCCESS
-        message:
-          type: string
-          description: Thông báo mô tả kết quả hoặc lỗi
-          example: Thao tác thành công
-        data:
-          $ref: '#/components/schemas/UserResponseDTO'
-        errors:
-          type: object
-          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
-        timestamp:
-          type: string
-          description: Thời điểm phản hồi theo chuẩn ISO-8601
-          format: date-time
-          example: 2026-09-15T14:15:30.123Z
-      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
-        thống
-    UserResponseDTO:
-      type: object
-      properties:
-        id:
-          type: integer
-          format: int64
-        fullName:
-          type: string
-        email:
-          type: string
-        department:
-          type: string
-        departmentId:
-          type: integer
-          format: int64
-        departmentCode:
-          type: string
-        role:
-          type: string
-        jobTitle:
-          type: string
-        jobTitleId:
-          type: integer
-          format: int64
-        avatarPath:
-          type: string
-        shiftId:
-          type: integer
-          format: int64
-        shiftName:
-          type: string
-        branchId:
-          type: integer
-          format: int64
-        branchName:
-          type: string
-        branchCode:
-          type: string
-        status:
-          type: string
-        employeeCode:
-          type: string
-        baseSalary:
-          type: integer
-          format: int64
-        insuranceSalary:
-          type: integer
-          format: int64
-        responsibilityAllowance:
-          type: integer
-          format: int64
-        otherAllowance:
-          type: integer
-          format: int64
-        bankAccountNumber:
-          type: string
-        bankAccountName:
-          type: string
-        bankName:
-          type: string
-        bankBin:
-          type: string
       description: Dữ liệu trả về (payload)
     UserRoleAssignmentDTO:
       type: object
@@ -5065,6 +5246,119 @@ components:
           example: 2026-09-15T14:15:30.123Z
       description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
         thống
+    ApiResponseListCapacityView:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          type: array
+          description: Dữ liệu trả về (payload)
+          items:
+            $ref: '#/components/schemas/CapacityView'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
+    ApiResponseListAssignableUser:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          type: array
+          description: Dữ liệu trả về (payload)
+          items:
+            $ref: '#/components/schemas/AssignableUser'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
+    AssignableUser:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        fullName:
+          type: string
+        departmentId:
+          type: integer
+          format: int64
+        departmentName:
+          type: string
+      description: Dữ liệu trả về (payload)
+    ApiResponseListAssignableDepartment:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          type: array
+          description: Dữ liệu trả về (payload)
+          items:
+            $ref: '#/components/schemas/AssignableDepartment'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
+    AssignableDepartment:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+      description: Dữ liệu trả về (payload)
     ApiResponseListSalaryAdvanceResponseDTO:
       type: object
       properties:
@@ -5592,13 +5886,10 @@ components:
     PageUserResponseDTO:
       type: object
       properties:
-        totalPages:
-          type: integer
-          format: int32
         totalElements:
           type: integer
           format: int64
-        numberOfElements:
+        totalPages:
           type: integer
           format: int32
         size:
@@ -5615,12 +5906,15 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SortObject'
-        last:
-          type: boolean
-        pageable:
-          $ref: '#/components/schemas/PageableObject'
         first:
           type: boolean
+        last:
+          type: boolean
+        numberOfElements:
+          type: integer
+          format: int32
+        pageable:
+          $ref: '#/components/schemas/PageableObject'
         empty:
           type: boolean
       description: Dữ liệu trả về (payload)
@@ -5634,16 +5928,16 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SortObject'
+        paged:
+          type: boolean
+        unpaged:
+          type: boolean
         pageSize:
           type: integer
           format: int32
         pageNumber:
           type: integer
           format: int32
-        paged:
-          type: boolean
-        unpaged:
-          type: boolean
     SortObject:
       type: object
       properties:

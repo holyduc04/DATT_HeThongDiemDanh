@@ -28,6 +28,7 @@ import java.util.Optional;
 public class RemoteCheckInController {
 
     private final AttendanceRepository attendanceRepository;
+    private final com.attendance.service.AttendanceService attendanceService;
     private final AuthenticatedUserService authenticatedUserService;
     private final SimpMessagingTemplate messagingTemplate;
     private final AuditLogRepository auditLogRepository;
@@ -50,7 +51,9 @@ public class RemoteCheckInController {
         String reason = payload.get("reason");
 
         java.sql.Date today = new java.sql.Date(System.currentTimeMillis());
-        Optional<Attendance> existing = attendanceRepository.findByUserIdAndDate(user.getId(), today);
+        Long shiftId = payload.get("shiftId") == null ? null : Long.valueOf(payload.get("shiftId"));
+        com.attendance.model.Shift shift = attendanceService.getScheduledShift(user, today, shiftId);
+        Optional<Attendance> existing = attendanceRepository.findByUserIdAndDateAndShiftId(user.getId(), today, shift.getId());
 
         if (existing.isPresent()) {
             throw new AppException(ErrorCode.ATT_ALREADY_CHECKED_IN, "Bạn đã có bản ghi điểm danh hoặc yêu cầu đang chờ duyệt trong hôm nay!");
@@ -58,6 +61,8 @@ public class RemoteCheckInController {
 
         Attendance attendance = Attendance.builder()
                 .user(user)
+                .shift(shift)
+                .branch(user.getBranch())
                 .date(today)
                 .checkInTime(new Timestamp(System.currentTimeMillis()))
                 .status(com.attendance.enums.AttendanceStatus.PENDING_REMOTE)

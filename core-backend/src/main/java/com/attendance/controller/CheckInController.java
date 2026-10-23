@@ -69,6 +69,15 @@ public class CheckInController {
                 );
             }
 
+            java.sql.Date today = new java.sql.Date(System.currentTimeMillis());
+            Long shiftId = payload.get("shiftId") == null ? null : Long.valueOf(payload.get("shiftId").toString());
+            com.attendance.model.Shift shift = attendanceService.getScheduledShift(user, today, shiftId);
+            Optional<Attendance> optAtt = attendanceRepository.findByUserIdAndDateAndShiftId(user.getId(), today, shift.getId());
+            if (optAtt.isPresent() && optAtt.get().getStatus() != com.attendance.enums.AttendanceStatus.REJECTED) {
+                throw new AppException(ErrorCode.INVALID_ATTENDANCE_STATE,
+                        "Ca này đã có bản ghi chấm công hoặc đơn từ xa đang chờ duyệt.");
+            }
+
             List<Double> knownEncoding = objectMapper.readValue(
                     user.getFaceEncoding(), new TypeReference<List<Double>>() {
                     });
@@ -80,15 +89,11 @@ public class CheckInController {
                 throwFaceErrorException(framesResult.result);
             }
 
-            java.sql.Date today = new java.sql.Date(System.currentTimeMillis());
-            Optional<Attendance> optAtt = attendanceRepository.findByUserIdAndDate(user.getId(), today);
-
             Attendance savedAtt;
-            if (optAtt.isPresent() && "TỪ CHỐI".equals(optAtt.get().getStatus())) {
-                Attendance att = optAtt.get();
-                savedAtt = attendanceService.reCheckIn(att, user, null);
+            if (optAtt.isPresent() && optAtt.get().getStatus() == com.attendance.enums.AttendanceStatus.REJECTED) {
+                savedAtt = attendanceService.reCheckIn(optAtt.get(), user, null);
             } else {
-                savedAtt = attendanceContext.getCurrentState().handleCheckIn(attendanceContext, null);
+                savedAtt = attendanceContext.getCurrentState().handleCheckIn(attendanceContext, shift.getId());
             }
 
             // Async snapshot upload - non-blocking for client response (<100ms)
@@ -177,17 +182,11 @@ public class CheckInController {
         User user = authenticatedUserService.getCurrentUser();
 
         // Cố gắng tìm ca chưa check-out (có thể là ca đêm bắt đầu từ hôm qua)
-        Optional<Attendance> activeOpt = attendanceRepository.findActiveCheckInForCheckOut(user.getId());
-        Optional<Attendance> attendanceOpt;
-        if (activeOpt.isPresent()) {
-            attendanceOpt = activeOpt;
-        } else {
-            // Nếu không có ca đang mở, thì lấy ca của ngày hôm nay (có thể đã checkout hoặc chưa có)
-            attendanceOpt = attendanceService.getTodayAttendance(user);
-        }
-
         com.attendance.statemachine.AttendanceContext attendanceContext = attendanceStateFactory.createContextForUser(user);
         com.attendance.statemachine.AttendanceState currentState = attendanceContext.getCurrentState();
+        // The current shift may be awaiting check-in even when an earlier split shift
+        // on the same day is already completed.
+        Optional<Attendance> attendanceOpt = Optional.ofNullable(attendanceContext.getAttendance());
 
         Map<String, Object> statusMap = new HashMap<>();
         if (attendanceOpt.isPresent()) {

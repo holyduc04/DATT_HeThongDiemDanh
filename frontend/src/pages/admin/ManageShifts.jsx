@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { shiftApi } from '../../api/shiftApi';
-import { Clock, Plus, Edit2, Trash2, Moon, Sun, RefreshCw, AlertTriangle, Users } from 'lucide-react';
-import { Modal, Form, Input, TimePicker, App, Popconfirm, InputNumber } from 'antd';
+import { Clock, Plus, Edit2, Trash2, Moon, Sun, RefreshCw, AlertTriangle } from 'lucide-react';
+import { Modal, Form, Input, TimePicker, App, Popconfirm } from 'antd';
 import dayjs from 'dayjs';
 import { useAuth } from '../../context/AuthContext';
 
@@ -38,7 +38,6 @@ export const ManageShifts = () => {
   const handleCreateClick = () => {
     setEditingShift(null);
     form.resetFields();
-    form.setFieldsValue({ maxSlots: 0 });
     setModalOpen(true);
   };
 
@@ -48,7 +47,6 @@ export const ManageShifts = () => {
       shiftName: shift.shiftName,
       startTime: dayjs(`2000-01-01 ${shift.startTime}`),
       endTime: dayjs(`2000-01-01 ${shift.endTime}`),
-      maxSlots: shift.maxSlots || 0,
     });
     setModalOpen(true);
   };
@@ -60,7 +58,6 @@ export const ManageShifts = () => {
         shiftName: values.shiftName,
         startTime: values.startTime.format('HH:mm:ss'),
         endTime: values.endTime.format('HH:mm:ss'),
-        maxSlots: values.maxSlots ? Number(values.maxSlots) : 0,
       };
 
       if (editingShift) {
@@ -185,14 +182,6 @@ export const ManageShifts = () => {
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between px-3 py-2 bg-slate-50/70 rounded-xl text-xs mb-4">
-                    <span className="text-slate-500 flex items-center gap-1.5">
-                      <Users size={14} className="text-slate-400" /> Định biên ca:
-                    </span>
-                    <span className="font-semibold text-slate-700">
-                      {s.maxSlots && s.maxSlots > 0 ? `${s.maxSlots} người` : 'Không giới hạn'}
-                    </span>
-                  </div>
                 </div>
 
                 <div className="pt-3 border-t border-slate-100 flex justify-end gap-2 items-center">
@@ -265,14 +254,6 @@ export const ManageShifts = () => {
               <TimePicker className="w-full" format="HH:mm:ss" />
             </Form.Item>
           </div>
-
-          <Form.Item
-            name="maxSlots"
-            label="Định biên nhân sự (Số người tối đa trong ca)"
-            extra="Nhập 0 nếu không giới hạn số lượng người được đăng ký ca này."
-          >
-            <InputNumber min={0} max={10000} className="w-full" placeholder="0 = Không giới hạn" />
-          </Form.Item>
 
           <div className="p-3 bg-indigo-50/60 rounded-xl border border-indigo-100 text-xs text-indigo-800 mb-4">
             Nếu giờ kết thúc nhỏ hơn giờ bắt đầu (ví dụ: 22:00:00 → 06:00:00), hệ thống sẽ tự động nhận diện là <strong>Ca Đêm Xuyên Ngày</strong>.

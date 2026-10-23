@@ -553,6 +553,8 @@ Quy chuẩn chung cho toàn bộ 13 bảng:
 ---
 
 ### Bảng 4: `user_shift_schedules` — Lịch Phân Ca Làm Việc Chi Tiết
+
+> **Bổ sung V34 (2026-10-24):** `department_id BIGINT NULL` lưu phòng ban tại lúc phân công, FK tới `departments(id)` với `ON DELETE SET NULL` và index `(department_id, shift_id, schedule_date)`. Lịch có trước V34 được backfill từ phòng ban hiện tại của nhân viên; không có dữ liệu để khôi phục phòng ban lịch sử. Định biên mới nằm ở `department_shift_capacities(department_id, shift_id, max_slots)`; không còn giới hạn số người toàn hệ thống trên `shifts`.
 - **Tên logic:** Lịch phân ca nhân sự theo ngày và chi nhánh.
 - **Mục đích:** Quản lý kế hoạch làm việc thực tế của nhân viên theo từng ngày. Hỗ trợ phân nhiều ca trong cùng 1 ngày (Ca gãy) và phân công nhân viên làm việc tại chi nhánh khác (Luân chuyển cơ sở).
 

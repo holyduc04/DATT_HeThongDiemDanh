@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { leaveApi } from '../../api/leaveApi';
 import { shiftApi } from '../../api/shiftApi';
+import { scheduleApi } from '../../api/scheduleApi';
 import { reportApi } from '../../api/reportApi';
 import {
   FileText,
@@ -17,12 +18,26 @@ import {
 import { Modal, Form, Input, Select, DatePicker, TimePicker, Upload, App, Tabs, Tooltip } from 'antd';
 import dayjs from 'dayjs';
 import { getLeaveRequestTypeLabel, getRequestStatusLabel, LEAVE_REQUEST_TYPE_OPTIONS } from '../../utils/displayLabels';
+import { useAuth } from '../../context/AuthContext';
 
 export const EmployeeLeaves = () => {
   const { message } = App.useApp();
+  const { user, hasPermission, hasAnyPermission } = useAuth();
+  const canViewLeaves = hasAnyPermission(['leave:read_own', 'leave:submit', 'leave:submit_own']);
+  const canSubmitLeave = hasAnyPermission(['leave:submit', 'leave:submit_own']);
+  const canViewShiftChanges = hasAnyPermission(['shift:swap_propose', 'shift:swap_accept']);
+  const canSubmitShiftChange = hasPermission('shift:swap_propose');
+  const canSubmitCorrection = hasPermission('correction:submit');
+  const canAcceptShiftChange = hasPermission('shift:swap_accept');
+  const availableTabs = [
+    ...(canViewLeaves ? ['leaves'] : []),
+    ...(canViewShiftChanges ? ['shift_changes'] : []),
+    ...(canSubmitCorrection ? ['corrections'] : []),
+  ];
   const [activeTab, setActiveTab] = useState('leaves');
   const [leaves, setLeaves] = useState([]);
   const [shifts, setShifts] = useState([]);
+  const [currentSchedules, setCurrentSchedules] = useState([]);
   const [shiftChanges, setShiftChanges] = useState([]);
   const [corrections, setCorrections] = useState([]);
   const [attendanceHistory, setAttendanceHistory] = useState([]);
@@ -35,6 +50,19 @@ export const EmployeeLeaves = () => {
   const [correctionModalOpen, setCorrectionModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
+  const acceptShiftChange = async (id) => {
+    setSubmitting(true);
+    try {
+      await leaveApi.acceptShiftSwap(id);
+      message.success('Đã xác nhận đổi ca.');
+      await loadData();
+    } catch {
+      message.error('Không thể xác nhận đổi ca. Vui lòng thử lại.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const [leaveForm] = Form.useForm();
   const [shiftForm] = Form.useForm();
   const [correctionForm] = Form.useForm();
@@ -43,25 +71,29 @@ export const EmployeeLeaves = () => {
     setLoading(true);
     setLoadError('');
     try {
-      const [lRes, sRes, scRes, cRes, hRes] = await Promise.all([
-        leaveApi.getMyLeaves(),
-        shiftApi.getAllShifts(),
-        leaveApi.getMyShiftChanges(),
-        leaveApi.getMyCorrections(),
-        reportApi.getPersonalHistory(),
+      const [lRes, sRes, scRes, cRes, hRes] = await Promise.allSettled([
+        canViewLeaves ? leaveApi.getMyLeaves() : Promise.resolve([]),
+        canSubmitShiftChange ? shiftApi.getAllShifts() : Promise.resolve([]),
+        canViewShiftChanges ? leaveApi.getMyShiftChanges() : Promise.resolve([]),
+        canSubmitCorrection ? leaveApi.getMyCorrections() : Promise.resolve([]),
+        canSubmitCorrection ? reportApi.getPersonalHistory() : Promise.resolve([]),
       ]);
-      setLeaves(Array.isArray(lRes) ? lRes : (lRes?.records || []));
-      setShifts(Array.isArray(sRes) ? sRes : (sRes?.records || []));
-      setShiftChanges(Array.isArray(scRes) ? scRes : (scRes?.records || []));
-      setCorrections(Array.isArray(cRes) ? cRes : (cRes?.records || []));
-      setAttendanceHistory(Array.isArray(hRes) ? hRes : (hRes?.records || []));
+      const value = (result) => result.status === 'fulfilled' ? result.value : [];
+      setLeaves(Array.isArray(value(lRes)) ? value(lRes) : (value(lRes)?.records || []));
+      setShifts(Array.isArray(value(sRes)) ? value(sRes) : (value(sRes)?.records || []));
+      setShiftChanges(Array.isArray(value(scRes)) ? value(scRes) : (value(scRes)?.records || []));
+      setCorrections(Array.isArray(value(cRes)) ? value(cRes) : (value(cRes)?.records || []));
+      setAttendanceHistory(Array.isArray(value(hRes)) ? value(hRes) : (value(hRes)?.records || []));
+      if ([lRes, sRes, scRes, cRes, hRes].some((result) => result.status === 'rejected')) {
+        setLoadError('Một số dữ liệu chưa tải được. Vui lòng thử lại.');
+      }
     } catch {
       setLoadError('Không thể tải danh sách đơn từ. Vui lòng kiểm tra kết nối và thử lại.');
       message.error('Không thể tải danh sách đơn từ!');
     } finally {
       setLoading(false);
     }
-  }, [message]);
+  }, [message, canViewLeaves, canSubmitShiftChange, canViewShiftChanges, canSubmitCorrection]);
 
   useEffect(() => {
     loadData();
@@ -100,7 +132,9 @@ export const EmployeeLeaves = () => {
         ? crypto.randomUUID() 
         : `shift_req_${Date.now()}_${Math.random()}`;
       await leaveApi.submitShiftChange({
+        userId: user?.id,
         targetDate: values.targetDate.format('YYYY-MM-DD'),
+        currentShiftId: values.currentShiftId,
         requestedShiftId: values.requestedShiftId,
         reason: values.reason,
       }, idempotencyKey);
@@ -173,24 +207,24 @@ export const EmployeeLeaves = () => {
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <button
+          {canSubmitLeave && <button
             onClick={() => setLeaveModalOpen(true)}
             className="inline-flex items-center gap-2 px-3 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-xs transition"
           >
             <Plus size={15} /> Tạo Đơn Nghỉ / OT
-          </button>
-          <button
+          </button>}
+          {canSubmitShiftChange && <button
             onClick={() => setShiftModalOpen(true)}
             className="inline-flex items-center gap-2 px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold shadow-xs transition"
           >
             <Plus size={15} /> Đăng Ký / Đổi Ca Làm
-          </button>
-          <button
+          </button>}
+          {canSubmitCorrection && <button
             onClick={() => setCorrectionModalOpen(true)}
             className="inline-flex items-center gap-2 px-3 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-semibold shadow-xs transition"
           >
             <Plus size={15} /> Giải Trình Sai Giờ
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -214,7 +248,7 @@ export const EmployeeLeaves = () => {
           </div>
         )}
         <Tabs
-          activeKey={activeTab}
+          activeKey={availableTabs.includes(activeTab) ? activeTab : availableTabs[0]}
           onChange={setActiveTab}
           items={[
             {
@@ -325,7 +359,11 @@ export const EmployeeLeaves = () => {
                             </td>
                             <td className="py-3 px-2 sm:px-3 min-w-0 text-slate-700 truncate max-w-[200px]" title={sc.reason}>{sc.reason}</td>
                             <td className="py-3 px-2 sm:px-3 text-center whitespace-nowrap">{getStatusBadge(sc.status)}</td>
-                            <td className="py-3 px-2 sm:px-3 text-right min-w-0 text-slate-500 truncate max-w-[140px]" title={sc.rejectionReason || '—'}>{sc.rejectionReason || '—'}</td>
+                            <td className="py-3 px-2 sm:px-3 text-right min-w-0 text-slate-500 max-w-[140px]" title={sc.rejectionReason || ''}>
+                              {canAcceptShiftChange && Number(sc.targetUserId) === Number(user?.id) && !sc.peerAccepted && !['APPROVED', 'REJECTED'].includes(sc.status) ?
+                                <button type="button" disabled={submitting} onClick={() => acceptShiftChange(sc.id)} className="rounded-lg border border-indigo-300 px-2 py-1 font-medium text-indigo-700 disabled:opacity-50">Đồng ý đổi ca</button> :
+                                (sc.rejectionReason || '—')}
+                            </td>
                           </tr>
                         ))
                       )}
@@ -378,7 +416,7 @@ export const EmployeeLeaves = () => {
                 </div>
               ),
             },
-          ]}
+          ].filter((item) => availableTabs.includes(item.key))}
         />
       </div>
 
@@ -461,7 +499,28 @@ export const EmployeeLeaves = () => {
             rules={[{ required: true, message: 'Vui lòng chọn ngày!' }]}
             extra="Nhân viên có thể gửi đăng ký ca cho ngày làm việc tới trước khi vào ca."
           >
-            <DatePicker className="w-full" format="YYYY-MM-DD" />
+            <DatePicker className="w-full" format="YYYY-MM-DD" onChange={async (date) => {
+              shiftForm.setFieldValue('currentShiftId', undefined);
+              setCurrentSchedules([]);
+              if (!date) return;
+              try {
+                const day = date.format('YYYY-MM-DD');
+                const schedules = await scheduleApi.getSchedules(day, day);
+                setCurrentSchedules(Array.isArray(schedules)
+                  ? schedules.filter((item) => String(item.userId) === String(user?.id)) : []);
+              } catch {
+                message.error('Không tải được ca đã phân công cho ngày này.');
+              }
+            }} />
+          </Form.Item>
+
+          <Form.Item
+            name="currentShiftId"
+            label="Ca hiện tại cần đổi"
+            rules={[{ required: true, message: 'Vui lòng chọn ca hiện tại!' }]}
+          >
+            <Select placeholder="Chọn ca đã được phân công"
+              options={currentSchedules.map((item) => ({ value: item.shiftId, label: item.shiftName }))} />
           </Form.Item>
 
           <Form.Item

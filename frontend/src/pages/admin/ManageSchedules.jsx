@@ -1,9 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { scheduleApi } from '../../api/scheduleApi';
-import { userApi } from '../../api/userApi';
 import { shiftApi } from '../../api/shiftApi';
 import { Calendar, Plus, Trash2, RefreshCw, UserCheck, Search } from 'lucide-react';
-import { Modal, Form, Select, DatePicker, Input, App, Popconfirm, Tooltip, Pagination } from 'antd';
+import { Modal, Form, Select, DatePicker, Input, InputNumber, App, Popconfirm, Tooltip, Pagination } from 'antd';
 import dayjs from 'dayjs';
 import { useAuth } from '../../context/AuthContext';
 
@@ -14,6 +13,11 @@ export const ManageSchedules = () => {
   const [schedules, setSchedules] = useState([]);
   const [users, setUsers] = useState([]);
   const [shifts, setShifts] = useState([]);
+  const [departments, setDepartments] = useState([]);
+  const [capacityModalOpen, setCapacityModalOpen] = useState(false);
+  const [capacityDepartmentId, setCapacityDepartmentId] = useState(null);
+  const [capacities, setCapacities] = useState({});
+  const [capacityDraft, setCapacityDraft] = useState({});
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
 
@@ -40,14 +44,16 @@ export const ManageSchedules = () => {
     try {
       const start = dateRange[0].format('YYYY-MM-DD');
       const end = dateRange[1].format('YYYY-MM-DD');
-      const [schRes, uRes, shRes] = await Promise.all([
+      const [schRes, uRes, shRes, deptRes] = await Promise.all([
         scheduleApi.getSchedules(start, end),
-        userApi.getAllUsers(),
+        scheduleApi.getAssignableUsers(),
         shiftApi.getAllShifts(),
+        scheduleApi.getAssignableDepartments(),
       ]);
       setSchedules(schRes || []);
       setUsers(uRes || []);
       setShifts(shRes || []);
+      setDepartments(deptRes || []);
     } catch {
       setLoadError('Không thể tải lịch phân công ca. Vui lòng kiểm tra kết nối và thử lại.');
       message.error('Không thể tải lịch phân công ca!');
@@ -117,9 +123,9 @@ export const ManageSchedules = () => {
     }
   };
 
-  const handleDelete = async (id) => {
+  const handleDelete = async (userId, scheduleDate, shiftId) => {
     try {
-      await scheduleApi.deleteSchedule(id);
+      await scheduleApi.deleteSchedule(userId, scheduleDate, shiftId);
       message.success('Đã xóa phân công ca!');
       loadData();
     } catch (err) {
@@ -127,11 +133,39 @@ export const ManageSchedules = () => {
     }
   };
 
+  const loadCapacities = async (departmentId) => {
+    setCapacityDepartmentId(departmentId);
+    if (!departmentId) {
+      setCapacities({});
+      setCapacityDraft({});
+      return;
+    }
+    try {
+      const rows = await scheduleApi.getCapacities(departmentId);
+      const values = Object.fromEntries((rows || []).map((row) => [row.shiftId, row.maxSlots]));
+      setCapacities(values);
+      setCapacityDraft(values);
+    } catch {
+      message.error('Không thể tải định biên của phòng ban.');
+    }
+  };
+
+  const saveCapacity = async (shiftId) => {
+    try {
+      const maxSlots = capacityDraft[shiftId] ?? 0;
+      await scheduleApi.setCapacity(capacityDepartmentId, shiftId, maxSlots);
+      setCapacities((current) => ({ ...current, [shiftId]: maxSlots }));
+      message.success('Đã lưu định biên phòng ban.');
+    } catch (err) {
+      message.error(err.response?.data?.message || 'Không thể lưu định biên phòng ban.');
+    }
+  };
+
   const filteredSchedules = schedules.filter((s) => {
     if (!searchEmployee.trim()) return true;
     const term = searchEmployee.toLowerCase();
     return (
-      s.employeeName?.toLowerCase().includes(term) ||
+      s.fullName?.toLowerCase().includes(term) ||
       s.shiftName?.toLowerCase().includes(term) ||
       s.scheduleDate?.includes(term)
     );
@@ -151,12 +185,18 @@ export const ManageSchedules = () => {
             <span>Phân Công Ca Làm Việc</span>
           </h2>
           <p className="text-xs text-slate-500 mt-1">
-            Lịch phân công theo ngày sẽ được ưu tiên cao hơn ca mặc định của nhân viên.
+            Chọn ca, ngày và nhân viên để phân công. Nhân viên cần có lịch ca trước khi chấm công.
           </p>
         </div>
 
         {canAssignSchedule && (
           <div className="flex items-center gap-2 flex-wrap">
+            <button
+              onClick={() => setCapacityModalOpen(true)}
+              className="inline-flex items-center gap-2 px-3.5 py-2.5 border border-indigo-200 bg-indigo-50 text-indigo-700 rounded-xl text-xs font-semibold"
+            >
+              Định biên phòng ban
+            </button>
             <button
               onClick={() => {
                 onboardingForm.resetFields();
@@ -275,8 +315,8 @@ export const ManageSchedules = () => {
                       {s.scheduleDate}
                     </td>
                     <td className="py-3 px-2 sm:px-3 min-w-0">
-                      <div className="font-semibold text-slate-800 text-xs truncate max-w-[200px]" title={s.employeeName}>
-                        {s.employeeName}
+                      <div className="font-semibold text-slate-800 text-xs truncate max-w-[200px]" title={s.fullName}>
+                        {s.fullName}
                       </div>
                     </td>
                     <td className="py-3 px-2 sm:px-3 whitespace-nowrap">
@@ -291,8 +331,8 @@ export const ManageSchedules = () => {
                       {canAssignSchedule ? (
                         <Popconfirm
                           title="Hủy phân ca?"
-                          description="Nhân viên sẽ quay về ca mặc định vào ngày này."
-                          onConfirm={() => handleDelete(s.id)}
+                          description="Lịch của ca này sẽ bị xóa. Nếu không còn ca khác, nhân viên sẽ chưa có ca để chấm công ngày này."
+                          onConfirm={() => handleDelete(s.userId, s.scheduleDate, s.shiftId)}
                           okText="Xóa"
                           cancelText="Hủy"
                         >
@@ -334,6 +374,46 @@ export const ManageSchedules = () => {
           />
         </div>
       </div>
+
+      <Modal
+        title="Định biên ca theo phòng ban"
+        open={capacityModalOpen}
+        onCancel={() => setCapacityModalOpen(false)}
+        footer={null}
+      >
+        <p className="text-xs text-slate-500 mb-4">
+          Giới hạn áp dụng riêng cho từng phòng ban, ca và ngày. Giá trị 0 là không giới hạn.
+        </p>
+        <Select
+          className="w-full mb-4"
+          placeholder="Chọn phòng ban được phân ca"
+          value={capacityDepartmentId}
+          onChange={loadCapacities}
+          options={departments.map((department) => ({ value: department.id, label: department.name }))}
+        />
+        {capacityDepartmentId && shifts.map((shift) => (
+          <div key={shift.id} className="flex items-center justify-between gap-3 border-b border-slate-100 py-3">
+            <div className="min-w-0">
+              <div className="text-sm font-semibold text-slate-800" title={shift.shiftName}>{shift.shiftName}</div>
+              <div className="text-xs text-slate-500">{shift.startTime}–{shift.endTime}</div>
+            </div>
+            <InputNumber
+              min={0}
+              value={capacityDraft[shift.id] ?? 0}
+              onChange={(value) => setCapacityDraft((current) => ({ ...current, [shift.id]: value ?? 0 }))}
+              aria-label={`Định biên ca ${shift.shiftName}`}
+            />
+            <button
+              type="button"
+              disabled={(capacityDraft[shift.id] ?? 0) === (capacities[shift.id] ?? 0)}
+              onClick={() => saveCapacity(shift.id)}
+              className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold disabled:opacity-40"
+            >
+              Lưu
+            </button>
+          </div>
+        ))}
+      </Modal>
 
       {/* Modal Xếp ca */}
       <Modal
