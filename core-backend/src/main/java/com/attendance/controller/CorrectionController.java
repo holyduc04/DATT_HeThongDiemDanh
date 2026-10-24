@@ -148,6 +148,8 @@ public class CorrectionController {
             com.attendance.model.Shift effectiveShift = attendance.getShift();
             int totalMinutes = attendanceService.calculateActualWorkingMinutes(in, out, effectiveShift, attendance.getUser(), attendance.getDate());
             attendance.setTotalHours(totalMinutes);
+            attendance.setOvertimeMinutes(attendanceService.calculateApprovedOvertimeMinutes(
+                    effectiveShift, attendance.getUser(), attendance.getDate(), out, totalMinutes));
         }
 
         attendance.setNote(

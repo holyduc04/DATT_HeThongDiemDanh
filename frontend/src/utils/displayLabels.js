@@ -21,6 +21,24 @@ const REQUEST_STATUS_LABELS = {
   REJECTED: 'Bị từ chối',
 };
 
+const SALARY_DECISION_STATUS_LABELS = {
+  DRAFT: 'Bản nháp',
+  PENDING_APPROVAL: 'Chờ phê duyệt',
+  ACTIVE: 'Đang áp dụng',
+  SUPERSEDED: 'Đã thay thế',
+  CANCELLED: 'Đã hủy',
+};
+
+const CONTRACT_KIND_LABELS = {
+  LABOR_CONTRACT: 'Hợp đồng lao động',
+  SEPARATE_PROBATION: 'Hợp đồng thử việc riêng',
+};
+
+const CITIZENSHIP_LABELS = {
+  VIETNAMESE: 'Việt Nam',
+  FOREIGN: 'Nước ngoài',
+};
+
 
 export const REQUEST_STATUS = Object.freeze({
   PENDING: 'PENDING',
@@ -35,6 +53,13 @@ const DISBURSEMENT_STATUS_LABELS = {
   PROCESSING: 'Đang xử lý ngân hàng',
   SUCCESS: 'Đã giải ngân thành công',
   FAILED: 'Lỗi giải ngân',
+};
+
+const DISBURSEMENT_ITEM_STATUS_LABELS = {
+  RESERVED: 'Đã giữ tiền',
+  EXPORTED: 'Đã xuất lệnh',
+  SUCCESS: 'Đã chi trả',
+  FAILED: 'Chi trả thất bại',
 };
 
 export const TIMESHEET_STATUS_LABELS = {
@@ -95,23 +120,27 @@ const METADATA_GROUP_LABELS = {
 };
 
 const LEAVE_REQUEST_TYPE_LABELS = {
-  NGHI_PHEP: 'Nghỉ phép', TANG_CA: 'Làm thêm giờ', OVERTIME: 'Làm thêm giờ', OT: 'Làm thêm giờ',
+  NGHI_PHEP: 'Nghỉ phép', NGHI_KHONG_LUONG: 'Nghỉ không hưởng lương', TANG_CA: 'Làm thêm giờ', OVERTIME: 'Làm thêm giờ', OT: 'Làm thêm giờ',
 };
 
 // Giá trị chuẩn được phép chọn trong form (loại bỏ alias trùng nhãn khi hiển thị).
-const LEAVE_REQUEST_TYPE_CANONICAL = ['NGHI_PHEP', 'TANG_CA'];
+const LEAVE_REQUEST_TYPE_CANONICAL = ['NGHI_PHEP', 'NGHI_KHONG_LUONG', 'OT'];
 
 const labelFrom = (labels, value) => labels[value] || 'Chưa xác định';
 
 export const getRoleLabel = (value) => labelFrom(ROLE_LABELS, value);
 export const getAccountStatusLabel = (value) => labelFrom(ACCOUNT_STATUS_LABELS, value);
 export const getRequestStatusLabel = (value) => labelFrom(REQUEST_STATUS_LABELS, value);
+export const getSalaryDecisionStatusLabel = (value) => labelFrom(SALARY_DECISION_STATUS_LABELS, value);
+export const getContractKindLabel = (value) => labelFrom(CONTRACT_KIND_LABELS, value);
+export const getCitizenshipLabel = (value) => labelFrom(CITIZENSHIP_LABELS, value);
 export const getAttendanceStatusLabel = (value) => labelFrom(ATTENDANCE_STATUS_LABELS, value);
 export const getVerificationModeLabel = (value) => labelFrom(VERIFICATION_MODE_LABELS, value);
 export const getAuditActionLabel = (value) => labelFrom(AUDIT_ACTION_LABELS, value);
 export const getMetadataGroupLabel = (value) => labelFrom(METADATA_GROUP_LABELS, value);
 export const getLeaveRequestTypeLabel = (value) => labelFrom(LEAVE_REQUEST_TYPE_LABELS, value);
 export const getDisbursementStatusLabel = (value) => labelFrom(DISBURSEMENT_STATUS_LABELS, value);
+export const getDisbursementItemStatusLabel = (value) => labelFrom(DISBURSEMENT_ITEM_STATUS_LABELS, value);
 export const getServiceStatusLabel = (value) => labelFrom(SERVICE_STATUS_LABELS, value);
 export const getTimesheetStatusLabel = (value) => labelFrom(TIMESHEET_STATUS_LABELS, value);
 export const getTimesheetConfirmStatusLabel = (value) => labelFrom(TIMESHEET_CONFIRM_STATUS_LABELS, value);

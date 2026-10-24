@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
 import { userApi } from '../../api/userApi';
 import { branchApi } from '../../api/branchApi';
 import { metadataApi } from '../../api/metadataApi';
@@ -11,11 +12,12 @@ import {
   ArrowLeft,
   RefreshCw,
 } from 'lucide-react';
-import { Form, Input, Select, InputNumber, App } from 'antd';
+import { Form, Input, Select, App } from 'antd';
 
 export const AddUser = () => {
   const { message } = App.useApp();
   const navigate = useNavigate();
+  const { hasPermission } = useAuth();
   const [branches, setBranches] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [jobTitles, setJobTitles] = useState([]);
@@ -167,16 +169,23 @@ export const AddUser = () => {
         departmentEntity: values.departmentId ? { id: values.departmentId } : null,
         jobTitleEntity: selectedJobTitle ? { id: selectedJobTitle.id } : null,
         branch: values.branchId ? { id: values.branchId } : null,
-        baseSalary: values.baseSalary,
-        responsibilityAllowance: values.responsibilityAllowance || 0,
-        otherAllowance: values.otherAllowance || 0,
-        insuranceSalary: values.insuranceSalary || values.baseSalary || 0,
         avatarBase64: previewImage || null,
       };
 
-      await userApi.createUser(payload);
-      message.success('Thêm mới nhân viên thành công!');
-      navigate('/admin/users');
+      const createdUser = await userApi.createUser(payload);
+      if (createdUser?.id && (hasPermission('contract:salary_read') || hasPermission('contract:salary_propose') || hasPermission('insurance:enrollment_manage') || hasPermission('salary:change_approve'))) {
+        message.success('Đã tạo tài khoản. Tiếp tục thiết lập lương và chế độ.');
+        navigate('/admin/compensation', {
+          state: {
+            employee: { id: createdUser.id, fullName: createdUser.fullName || payload.fullName },
+            onboarding: true,
+            jobTitleId: selectedJobTitle?.id,
+          },
+        });
+      } else {
+        message.success('Đã tạo tài khoản. Cần thiết lập quyết định lương và hồ sơ bảo hiểm trong mục Lương & chế độ.');
+        navigate('/admin/users');
+      }
     } catch (err) {
       message.error(err.response?.data?.message || (typeof err.response?.data === 'string' ? err.response?.data : null) || 'Không thể tạo nhân viên. Vui lòng kiểm tra lại!');
     } finally {
@@ -206,7 +215,7 @@ export const AddUser = () => {
         {/* Left Column: Form Info */}
         <div className="lg:col-span-7 bg-white p-6 rounded-2xl border border-slate-200 shadow-xs">
           <h3 className="text-sm font-bold text-slate-800 pb-3 mb-4 border-b border-slate-100 uppercase tracking-wider">
-            1. Thông tin cá nhân & Hợp đồng
+            1. Thông tin nhân sự
           </h3>
 
           <Form form={form} layout="vertical" onFinish={handleFormSubmit}>
@@ -262,76 +271,27 @@ export const AddUser = () => {
               </Form.Item>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Form.Item
-                name="jobTitleId"
-                label="Chức vụ"
-                rules={[{ required: true, message: 'Vui lòng chọn chức vụ!' }]}
-              >
-                <Select placeholder="Chọn chức vụ" loading={jobTitles.length === 0}>
-                  {jobTitles.map((item) => (
-                    <Select.Option key={item.id} value={item.id}>
-                      {item.titleName}
-                    </Select.Option>
-                  ))}
-                </Select>
-              </Form.Item>
+            <Form.Item
+              name="jobTitleId"
+              label="Chức danh"
+              rules={[{ required: true, message: 'Vui lòng chọn chức danh!' }]}
+            >
+              <Select placeholder="Chọn chức danh" loading={jobTitles.length === 0}>
+                {jobTitles.map((item) => (
+                  <Select.Option key={item.id} value={item.id}>
+                    {item.titleName}
+                  </Select.Option>
+                ))}
+              </Select>
+            </Form.Item>
 
-              <Form.Item
-                name="baseSalary"
-                label="Lương cơ bản (VNĐ)"
-                initialValue={10000000}
-                rules={[{ required: true, message: 'Vui lòng nhập lương cơ bản!' }]}
-              >
-                <InputNumber
-                  className="w-full"
-                  formatter={(val) => `${val}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
-                  parser={(val) => val.replace(/\$\s?|(,*)/g, '')}
-                />
-              </Form.Item>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <Form.Item
-                name="responsibilityAllowance"
-                label="Phụ cấp trách nhiệm (VNĐ)"
-                initialValue={0}
-              >
-                <InputNumber
-                  className="w-full"
-                  formatter={(val) => `${val}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
-                  parser={(val) => val.replace(/\$\s?|(,*)/g, '')}
-                />
-              </Form.Item>
-
-              <Form.Item
-                name="otherAllowance"
-                label="Phụ cấp khác (VNĐ)"
-                initialValue={0}
-              >
-                <InputNumber
-                  className="w-full"
-                  formatter={(val) => `${val}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
-                  parser={(val) => val.replace(/\$\s?|(,*)/g, '')}
-                />
-              </Form.Item>
-
-              <Form.Item
-                name="insuranceSalary"
-                label="Lương đóng BHXH (VNĐ)"
-                initialValue={5000000}
-              >
-                <InputNumber
-                  className="w-full"
-                  formatter={(val) => `${val}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
-                  parser={(val) => val.replace(/\$\s?|(,*)/g, '')}
-                />
-              </Form.Item>
+            <div className="p-3 bg-indigo-50 rounded-xl border border-indigo-100 text-xs text-indigo-800">
+              Lương theo hợp đồng, phụ cấp chức danh và bảo hiểm được quản lý theo quyết định và chính sách có hiệu lực. Không nhập các khoản này khi tạo tài khoản.
             </div>
 
             <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs text-slate-500 space-y-1">
               <div>• Mật khẩu ban đầu mặc định: <strong className="font-mono text-slate-700">123456</strong></div>
-              <div>• Hệ thống sẽ tự động gửi email chào mừng kèm link kích hoạt và ép đổi mật khẩu lần đầu.</div>
+              <div>• Nhân viên cần đổi mật khẩu sau lần đăng nhập đầu tiên.</div>
             </div>
 
             <div className="mt-6 pt-4 border-t border-slate-100 flex justify-end gap-3">

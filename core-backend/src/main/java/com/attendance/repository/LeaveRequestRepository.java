@@ -13,6 +13,10 @@ import java.util.List;
 @Repository
 public interface LeaveRequestRepository extends JpaRepository<LeaveRequest, Long> {
 
+    @Query("SELECT l FROM LeaveRequest l WHERE l.startDate <= :endDate AND l.endDate >= :startDate")
+    List<LeaveRequest> findOverlappingPeriod(@Param("startDate") java.sql.Date startDate,
+                                            @Param("endDate") java.sql.Date endDate);
+
     // Tìm toàn bộ đơn của 1 nhân viên cụ thể (Sắp xếp mới nhất lên đầu)
     List<LeaveRequest> findByUserIdOrderByCreatedAtDesc(Long userId);
 
@@ -39,7 +43,7 @@ public interface LeaveRequestRepository extends JpaRepository<LeaveRequest, Long
 
     // Kiểm tra xem có đơn OT nào được duyệt trong ngày không
     @Query("SELECT COUNT(l) FROM LeaveRequest l WHERE l.user.id = :userId " +
-           "AND l.status = 'APPROVED' AND l.type = 'OT' " +
+           "AND l.status = 'APPROVED' AND l.type IN ('OT', 'TANG_CA', 'OVERTIME') " +
            "AND (l.startDate <= :date AND l.endDate >= :date)")
     long countApprovedOT(@Param("userId") Long userId, @Param("date") java.sql.Date date);
 

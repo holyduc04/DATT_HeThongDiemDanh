@@ -1,5 +1,198 @@
 # Changelog
 
+2026-10-24 ; Changed - Đồng bộ chứng cứ thử chi và phạm vi workflow lương
+
+#### Mô tả:
+- Cập nhật IL-052–IL-054 với bản sửa metadata/calculate theo full scope, retry lệnh thất bại và ký số fail closed; ghi bằng chứng compile và OpenAPI generated.
+- Cập nhật `memory/compensation-policy.md` cùng `.agent/SEQUENCE_DIAGRAM/compensation-onboarding.md` cho snapshot tạm ứng, V40 attempt history và quy tắc khóa ký tổ chức.
+
+#### Notes:
+- Lệnh chi FAILED được thử lại trên cùng order; chứng cứ attempt cũ lưu trước khi reset trạng thái.
+
+#### Pending:
+- Chưa áp V35–V40 lên MySQL hoặc xác minh với khóa ký/ngân hàng thật; frontend đang nối OpenAPI cuối.
+
+2026-10-24 ; Changed - Ghi nhận chữ ký lệnh chi và chứng cứ thử lại
+
+#### Mô tả:
+- Thêm IL-054 cho fallback RSA tạm không thể xác minh về sau và việc retry ghi đè chứng cứ lần chi thất bại.
+- Yêu cầu chặn ký khi thiếu khóa và lưu attempt trước khi reset lệnh.
+
+#### Notes:
+- Chứng cứ chi trả là dữ liệu cần giữ nguyên qua các lần thử lại.
+
+#### Pending:
+- Chờ bản sửa backend và xác minh với khóa/ngân hàng thật.
+
+2026-10-24 ; Changed - Ghi nhận bộ chọn nhân viên phải theo scope của thao tác
+
+#### Mô tả:
+- Tăng `Recurrence` IL-047 lên ba: selector nhân viên dùng union grant có thể hiển thị người ngoài phạm vi của thao tác hiện tại.
+- Bổ sung biện pháp kiểm selector và nút theo đúng grant action.
+
+#### Notes:
+- Backend vẫn chặn 403; đây là lỗ hổng lối vào UI và dễ gây hiểu sai quyền.
+
+#### Pending:
+- Chờ selector theo action và build cuối.
+
+2026-10-24 ; Changed - Ghi nhận lệnh chi thất bại bị kẹt và quyền xem khoản chi
+
+#### Mô tả:
+- Thêm IL-053 cho nhánh đối soát thất bại chưa có đường thử lại dưới ràng buộc một lệnh chi/revision.
+- Tăng `Recurrence` IL-047 lần hai vì UI khoản chi ẩn với các grant được API cho phép.
+
+#### Notes:
+- Quy trình thử lại cần giữ chứng cứ thất bại và chặn chi trùng.
+
+#### Pending:
+- Chờ bản sửa backend/UI và xác minh runtime.
+
+2026-10-24 ; Changed - Ghi nhận lỗ hổng phạm vi dữ liệu metadata bảng lương
+
+#### Mô tả:
+- Thêm IL-052 sau review độc lập: grant scope hẹp còn có thể xem metadata revision toàn công ty và gọi tính lương cho toàn kỳ.
+- Yêu cầu kiểm full scope trước thao tác và trước khi trả metadata toàn kỳ.
+
+#### Notes:
+- Tổng lương và người tham gia workflow cũng là dữ liệu cần kiểm scope.
+
+#### Pending:
+- Chờ backend sửa, compile và review lại; chưa xác minh runtime.
+
+2026-10-24 ; Changed - Cập nhật kết quả rà soát lương và sơ đồ chi trả
+
+#### Mô tả:
+- Cập nhật IL-045–IL-051 với bản sửa đã biên dịch, OpenAPI generated và frontend build; giữ trạng thái cần xác minh MySQL/runtime.
+- Mở rộng `.agent/SEQUENCE_DIAGRAM/compensation-onboarding.md` từ tiếp nhận nhân viên qua tạm ứng, revision lương, lệnh chi và đối soát.
+- Ghi nhận ma trận permission UI đã bổ sung phiếu lương cá nhân, lối vào tạm ứng/lệnh chi và quyền tính, thẩm tra, duyệt độc lập.
+
+#### Notes:
+- Mốc cutover lương do V35 ghi tại thời điểm migration; không cố định theo ngày viết mã.
+
+#### Pending:
+- Áp V35–V39 trên MySQL và xác minh toàn luồng bằng tài khoản có grant phù hợp.
+
+2026-10-24 ; Changed - Ghi nhận quyền workflow lương tách lẻ bị thiếu lối vào
+
+#### Mô tả:
+- Tăng `Recurrence` IL-047 và ghi trường hợp route/metadata kỳ lương thiếu grant tính, thẩm tra hoặc duyệt riêng.
+- Bổ sung biện pháp rà từ sidebar đến dữ liệu cần cho từng action grant.
+
+#### Notes:
+- Không giả định tài khoản có quyền thao tác đồng thời có quyền đọc bảng lương tổng hợp.
+
+#### Pending:
+- Chờ OpenAPI và frontend build cuối sau bản sửa quyền.
+
+2026-10-24 ; Changed - Đồng bộ kỳ cutover lương và ma trận quyền UI
+
+#### Mô tả:
+- Cập nhật `memory/compensation-policy.md`: kỳ lương mới bắt đầu từ tháng đầy đủ đầu tiên sau ngày V35 thực sự chạy; mốc lưu trong `payroll_revision_cutover` để tính lương và báo cáo cùng đọc.
+- Cập nhật `docs/reviews/permission-ui-matrix.md` cho phiếu lương cá nhân, tạm ứng và workflow chi trả theo từng grant.
+
+#### Notes:
+- Không suy diễn vị trí nhân viên cho phần đầu tháng áp migration khi chưa có chứng cứ.
+
+#### Pending:
+- Cần xác minh dữ liệu MySQL và giao diện runtime sau khi áp migration.
+
+2026-10-24 ; Changed - Ghi nhận lệch kỳ cutover lương và báo cáo
+
+#### Mô tả:
+- Thêm IL-051 cho việc ngày hiệu lực vị trí từ migration nằm giữa tháng nhưng báo cáo đã yêu cầu revision lương mới cho cả tháng đó; mốc cố định 11/2026 cũng không an toàn khi migration chưa áp trên MySQL.
+- Phạm vi: Issue Loop và quyết định cutover lương đang rà soát.
+
+#### Notes:
+- Không tạo lịch sử chức danh trước ngày migration khi không có chứng cứ.
+
+#### Pending:
+- Chờ backend đồng bộ kỳ cutover và báo cáo; chưa xác minh MySQL/runtime.
+
+2026-10-24 ; Changed - Ghi nhận thiếu ràng buộc SoD khi phê duyệt bảng lương
+
+#### Mô tả:
+- Thêm IL-050 cho trường hợp người lập bảng lương có thể tự phê duyệt sau bước thẩm tra.
+- Phạm vi: Issue Loop và luồng phê duyệt bảng lương đang sửa.
+
+#### Notes:
+- Đối chiếu ma trận RBAC/SoD hiện hành trước khi chốt quy tắc phê duyệt.
+
+#### Pending:
+- Chờ bản sửa backend và xác minh cuối; chưa xác minh runtime.
+
+2026-10-24 ; Changed - Ghi nhận rà soát lối vào tạm ứng và chi trả khi chuyển bảng lương
+
+#### Mô tả:
+- Thêm IL-049 trong Issue Loop cho việc màn workflow mới thiếu thao tác tạm ứng và lệnh chi, đồng thời bảng lương chưa khấu trừ tạm ứng đã duyệt.
+- Phạm vi: tài liệu Issue Loop và các luồng tiền lương đang được hoàn thiện.
+
+#### Notes:
+- Cần đối chiếu action và permission cũ trước khi thay route nghiệp vụ.
+
+#### Pending:
+- Chờ triển khai và xác minh cuối của backend, frontend; chưa xác minh MySQL/runtime.
+
+2026-10-24 ; Changed - Ghi nhận phát hiện review về bảng công, bảo hiểm và phân quyền
+
+#### Mô tả:
+- Thêm IL-045–IL-048 cho ca ngày nghỉ/lễ thiếu chính sách đơn giá, khoản BH vượt lương bị che, lối vào UI không khớp grant/API và ID chứng cứ tính lương thiếu FK.
+- Tăng `Recurrence` IL-043 do phiên bản snapshot theo ngày vẫn bỏ sót nhân viên đang làm việc nhưng chưa có nguồn công; bổ sung biện pháp kiểm tra từ hồ sơ việc làm giao kỳ.
+- Cập nhật bằng chứng IL-044 sau khi OpenAPI typed và frontend build thành công.
+
+#### Notes:
+- Các phát hiện đến từ hai lượt review độc lập theo chuẩn code và luồng nghiệp vụ; đang sửa theo từng module.
+
+#### Pending:
+- Chờ compile/build và rà lại các finding sau khi ghép bản sửa; chưa áp migration MySQL.
+
+2026-10-24 ; Fix - Ghi lỗi hợp đồng OpenAPI cho workflow lương
+
+#### Mô tả:
+- Thêm IL-044: request generic của thao tác tính lương/từ chối revision không sinh schema trường rõ ràng; backend chuyển sang DTO typed để frontend nối theo OpenAPI generated.
+
+#### Notes:
+- API contract generated là nguồn tham chiếu cho các action frontend; không suy đoán trường request từ mã backend.
+
+#### Pending:
+- Chờ generate OpenAPI và build frontend cuối sau khi nối thao tác tính lương.
+
+2026-10-24 ; Changed - Ghi quyết định về bảng lương theo phiên bản đã duyệt
+
+#### Mô tả:
+- Cập nhật `memory/compensation-policy.md` và `.agent/SEQUENCE_DIAGRAM/compensation-onboarding.md` cho V37/V38: chia lương theo ngày công, kê khai căn cứ BH khi đổi giữa kỳ và đọc báo cáo từ revision được duyệt.
+
+#### Notes:
+- Báo cáo lịch sử trước cutover giữ snapshot cũ; kỳ mới yêu cầu bản lương đã duyệt.
+
+#### Pending:
+- Chưa áp V35–V38 trên MySQL thực hoặc đối chiếu số liệu vận hành; chờ review độc lập.
+
+2026-10-24 ; Changed - Ghi nhận nguồn bảng công theo ngày cho chế độ lương
+
+#### Mô tả:
+- Thêm IL-043 về bản chụp bảng công gán cố định 176 giờ và cách trừ giờ nghỉ giữa ca không theo cấu hình; ghi hướng khắc phục bằng dữ liệu lịch ca, chấm công và đơn nghỉ theo ngày.
+- Liên kết việc xác định ngày nghỉ không lương với căn cứ đóng bảo hiểm theo tháng.
+
+#### Notes:
+- Dữ liệu công và căn cứ bảo hiểm phải có nguồn theo ngày, phiên bản kỳ công và quyết định có hiệu lực.
+
+#### Pending:
+- Chưa áp migration V36 trên MySQL hoặc xác minh bản chụp công với dữ liệu vận hành; chờ review độc lập cuối.
+
+2026-10-24 ; Changed - Ghi nhận vấn đề quy định lương và chế độ nhân viên
+
+#### Mô tả:
+- Thêm IL-042 về việc nhập trực tiếp lương, phụ cấp và bảo hiểm trên hồ sơ tài khoản và việc dùng công thức mặc định khi tính lương; ghi quyết định kiến trúc và nguồn pháp luật trong `memory/compensation-policy.md`, sơ đồ luồng trong `.agent/SEQUENCE_DIAGRAM/compensation-onboarding.md`.
+- Cập nhật `docs/reviews/permission-ui-matrix.md` cho trang `/admin/compensation`, API đề xuất/duyệt lương theo grant và khoảng trống phiếu lương cá nhân `payroll:read_own`.
+
+#### Notes:
+- Issue còn Investigating đến khi chính sách có căn cứ, migration và các luồng tính lương được xác minh trên môi trường thực.
+
+#### Pending:
+- Đối chiếu pháp luật và chạy kiểm tra dữ liệu bảo hiểm, phụ cấp, lương theo từng nhân viên và kỳ lương.
+
+
 2026-10-24 ; Documentation - Kế hoạch chuyển phiên bản schema ca tương thích
 
 #### Mô tả:

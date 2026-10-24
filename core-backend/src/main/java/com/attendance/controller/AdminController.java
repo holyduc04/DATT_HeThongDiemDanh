@@ -74,6 +74,8 @@ public class AdminController {
     private final com.attendance.service.DataScopeService dataScopeService;
     private final SystemRoleRepository systemRoleRepository;
     private final RbacService rbacService;
+    private final com.attendance.repository.EmploymentProfileRepository employmentProfileRepository;
+    private final com.attendance.service.CompensationAdministrationService compensationAdministrationService;
 
     @PostMapping("/face/extract")
     public ResponseEntity<ApiResponse<Map<String, Object>>> extractFace(@RequestParam("image") MultipartFile image) {
@@ -121,6 +123,11 @@ public class AdminController {
 
         // Hồ sơ nhân sự không phải thao tác phân ca, kể cả khi client gửi shift.
         user.setShift(null);
+        // Tài khoản không phải nơi xác lập lương, phụ cấp hoặc căn cứ đóng bảo hiểm.
+        user.setBaseSalary(null);
+        user.setInsuranceSalary(null);
+        user.setResponsibilityAllowance(null);
+        user.setOtherAllowance(null);
 
         if (user.getBranch() == null || user.getBranch().getId() == null) {
             branchRepository.findById(1L).ifPresent(user::setBranch);
@@ -175,6 +182,12 @@ public class AdminController {
         String resetToken = passwordResetTokenService.issueResetToken(user, Duration.ofDays(7));
 
         User savedUser = userRepository.save(user);
+        compensationAdministrationService.recordAssignment(savedUser, operator, LocalDate.now());
+        employmentProfileRepository.save(com.attendance.model.EmploymentProfile.builder()
+                .userId(savedUser.getId())
+                .employmentStatus(com.attendance.enums.EmploymentStatus.ACTIVE)
+                .startDate(LocalDate.now())
+                .build());
         Long employeeRoleId = systemRoleRepository
                 .findByRoleCode(UserRole.EMPLOYEE.value())
                 .orElseThrow(() -> new AppException(ErrorCode.VALIDATION_FAILED,
@@ -219,20 +232,16 @@ public class AdminController {
         }
         boolean isSelf = operator.getId() != null && operator.getId().equals(targetUser.getId());
 
-        boolean canViewSalary = isSelf;
         boolean canViewFullBank = isSelf;
 
         if (dataScopeService != null) {
             ResourceContext res = dataScopeService.createResourceContext(targetUser);
-            if (!canViewSalary) {
-                canViewSalary = dataScopeService.authorize("contract:salary_read", res);
-            }
             if (!canViewFullBank) {
                 canViewFullBank = dataScopeService.authorize("user:read_bank_details", res);
             }
         }
 
-        return UserResponseDTO.fromEntity(targetUser, canViewSalary, canViewFullBank);
+        return UserResponseDTO.fromEntity(targetUser, false, canViewFullBank);
     }
 
     // API 2: Lấy dữ liệu thống kê
@@ -295,6 +304,7 @@ public class AdminController {
     }
 
     // API 4: Cập nhật thông tin nhân viên
+    @Transactional
     @PutMapping("/users/{id}")
     public ResponseEntity<ApiResponse<UserResponseDTO>> updateUser(@PathVariable Long id, @RequestBody User userDetails) {
         User operator = authenticatedUserService.getCurrentUser();
@@ -304,6 +314,8 @@ public class AdminController {
         }
 
         User existingUser = userOpt.get();
+        Long oldTitleId = existingUser.getJobTitleEntity() == null ? null : existingUser.getJobTitleEntity().getId();
+        Long oldBranchId = existingUser.getBranch() == null ? null : existingUser.getBranch().getId();
         if (!dataScopeService.canAccessUser(existingUser.getId())) {
             throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền cập nhật nhân viên ngoài phạm vi quản lý!");
         }
@@ -337,23 +349,8 @@ public class AdminController {
             branchRepository.findById(userDetails.getBranch().getId()).ifPresent(existingUser::setBranch);
         }
 
-        boolean canEditSalary = dataScopeService.authorize("salary:change_approve", dataScopeService.createResourceContext(existingUser))
-                || dataScopeService.authorize("contract:salary_read", dataScopeService.createResourceContext(existingUser));
-
-        if (canEditSalary) {
-            if (userDetails.getBaseSalary() != null) {
-                existingUser.setBaseSalary(userDetails.getBaseSalary());
-            }
-            if (userDetails.getInsuranceSalary() != null) {
-                existingUser.setInsuranceSalary(userDetails.getInsuranceSalary());
-            }
-            if (userDetails.getResponsibilityAllowance() != null) {
-                existingUser.setResponsibilityAllowance(userDetails.getResponsibilityAllowance());
-            }
-            if (userDetails.getOtherAllowance() != null) {
-                existingUser.setOtherAllowance(userDetails.getOtherAllowance());
-            }
-        }
+        // Các trường tài chính legacy trong payload bị bỏ qua. Quyết định lương và
+        // chính sách phụ cấp/bảo hiểm có workflow độc lập và ngày hiệu lực riêng.
 
         boolean canEditBank = operator.getId().equals(existingUser.getId()) 
                 || dataScopeService.authorize("user:read_bank_details", dataScopeService.createResourceContext(existingUser));
@@ -383,6 +380,12 @@ public class AdminController {
         }
 
         User updatedUser = userRepository.save(existingUser);
+        Long newTitleId = updatedUser.getJobTitleEntity() == null ? null : updatedUser.getJobTitleEntity().getId();
+        Long newBranchId = updatedUser.getBranch() == null ? null : updatedUser.getBranch().getId();
+        if (!java.util.Objects.equals(oldTitleId, newTitleId)
+                || !java.util.Objects.equals(oldBranchId, newBranchId)) {
+            compensationAdministrationService.recordAssignment(updatedUser, operator, LocalDate.now());
+        }
         auditLogService.record(
                 "UPDATE_USER",
                 "User",

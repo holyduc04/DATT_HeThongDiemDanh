@@ -14,4 +14,5 @@ public interface PayrollRunRepository extends JpaRepository<PayrollRun, Long> {
 
 
     List<PayrollRun> findAllByOrderByCreatedAtDesc();
+    List<PayrollRun> findByTimesheetPeriodIdOrderByCreatedAtDesc(Long timesheetPeriodId);
 }

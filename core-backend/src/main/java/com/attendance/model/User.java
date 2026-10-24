@@ -133,9 +133,8 @@ private AccountStatus status;
     @JoinColumn(name = "shift_id")
     private Shift shift;
 
-    @Builder.Default
     @Column(name = "base_salary")
-    private Long baseSalary = 10000000L; // Mặc định 10 triệu
+    private Long baseSalary; // Legacy: salary is now resolved from approved contract versions.
 
     @Column(name = "bank_account_number", length = 30)
     private String bankAccountNumber;

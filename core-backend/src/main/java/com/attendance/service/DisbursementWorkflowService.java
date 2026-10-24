@@ -10,10 +10,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.security.KeyPair;
 import java.security.PrivateKey;
 import java.time.LocalDateTime;
 import java.util.*;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 @Slf4j
 @Service
@@ -28,6 +30,8 @@ public class DisbursementWorkflowService {
     private final PayrollRunRepository payrollRunRepository;
     private final DigitalSignatureService digitalSignatureService;
     private final AuditLogService auditLogService;
+    private final JdbcTemplate jdbc;
+    private final ObjectMapper objectMapper;
 
     @Transactional
     public BankDisbursementOrder createDisbursementOrder(Long tenantId, Long payrollRevisionId, User creator) {
@@ -79,17 +83,18 @@ public class DisbursementWorkflowService {
         if (obligations.isEmpty()) {
             throw new AppException(ErrorCode.VAL_INVALID_INPUT, "Không có nghĩa vụ chi trả nào hợp lệ (thực lĩnh > 0)!");
         }
-
-        PayrollRun run = payrollRunRepository.findById(revision.getRunId()).orElse(null);
-        Long periodId = run != null ? run.getTimesheetPeriodId() : revision.getId();
+        if (totalAmount.stripTrailingZeros().scale() > 0) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Tổng lệnh chi có phần lẻ VND; cần xử lý làm tròn trên bản lương trước khi lập lệnh chi");
+        }
 
         String orderCode = "DISB-" + tenantId + "-" + System.currentTimeMillis();
 
         BankDisbursementOrder order = BankDisbursementOrder.builder()
-                .periodId(periodId)
+                .periodId(null)
                 .payrollRevisionId(payrollRevisionId)
                 .orderCode(orderCode)
-                .totalAmount(totalAmount.longValue())
+                .totalAmount(totalAmount.longValueExact())
                 .totalRecipients(obligations.size())
                 .createdByUserId(creator != null ? creator.getId() : null)
                 .status(com.attendance.enums.DisbursementOrderStatus.DRAFT)
@@ -119,7 +124,7 @@ public class DisbursementWorkflowService {
 
     @Transactional
     public BankDisbursementOrder signDisbursementOrder(Long tenantId, Long orderId, User signer) {
-        BankDisbursementOrder order = disbursementOrderRepository.findById(orderId)
+        BankDisbursementOrder order = disbursementOrderRepository.findForUpdate(orderId)
                 .orElseThrow(() -> new AppException(ErrorCode.REQ_NOT_FOUND, "Không tìm thấy lệnh chi lương"));
 
         if (!com.attendance.enums.DisbursementOrderStatus.DRAFT.matches(order.getStatus())) {
@@ -139,13 +144,16 @@ public class DisbursementWorkflowService {
         String payloadHash = digitalSignatureService.sha256Hex(canonicalPayload);
         PrivateKey privateKey = digitalSignatureService.getTenantPrivateKey(tenantId);
 
-        String signature;
-        if (privateKey != null) {
-            signature = digitalSignatureService.signSha256WithRsa(canonicalPayload, privateKey);
-        } else {
-            // Fallback an toàn: sinh cặp khóa tạm để ký
-            KeyPair kp = digitalSignatureService.generateRsaKeyPair();
-            signature = digitalSignatureService.signSha256WithRsa(canonicalPayload, kp.getPrivate());
+        if (privateKey == null) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Chưa có khóa ký số tổ chức hợp lệ; không thể ký lệnh chi");
+        }
+        String signature = digitalSignatureService.signSha256WithRsa(canonicalPayload, privateKey);
+        String publicKeyPem = digitalSignatureService.getTenantPublicKey(tenantId).getPublicKeyPem();
+        if (!digitalSignatureService.verifySha256WithRsa(canonicalPayload, signature,
+                digitalSignatureService.parsePublicKeyFromPem(publicKeyPem))) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Khóa ký số tổ chức không khớp khóa công khai; không thể ký lệnh chi");
         }
 
         order.setPayloadHash(payloadHash);
@@ -165,7 +173,7 @@ public class DisbursementWorkflowService {
 
     @Transactional
     public BankDisbursementOrder exportUnc(Long tenantId, Long orderId, User exporter) {
-        BankDisbursementOrder order = disbursementOrderRepository.findById(orderId)
+        BankDisbursementOrder order = disbursementOrderRepository.findForUpdate(orderId)
                 .orElseThrow(() -> new AppException(ErrorCode.REQ_NOT_FOUND, "Không tìm thấy lệnh chi lương"));
 
         if (!com.attendance.enums.DisbursementOrderStatus.SIGNED.matches(order.getStatus())) {
@@ -190,14 +198,22 @@ public class DisbursementWorkflowService {
 
     @Transactional
     public BankDisbursementOrder reconcilePayment(Long tenantId, Long orderId, boolean success, String transactionId, User operator) {
-        BankDisbursementOrder order = disbursementOrderRepository.findById(orderId)
+        BankDisbursementOrder order = disbursementOrderRepository.findForUpdate(orderId)
                 .orElseThrow(() -> new AppException(ErrorCode.REQ_NOT_FOUND, "Không tìm thấy lệnh chi lương"));
+
+        if (!com.attendance.enums.DisbursementOrderStatus.EXPORTED_PENDING_RECONCILIATION.matches(order.getStatus())) {
+            throw new AppException(ErrorCode.VAL_INVALID_INPUT, "Chỉ đối soát lệnh chi đã xuất và đang chờ ngân hàng");
+        }
+        if (transactionId == null || transactionId.isBlank()) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Cần mã tham chiếu kết quả từ ngân hàng để đối soát chi trả");
+        }
 
         List<DisbursementItem> items = disbursementItemRepository.findByOrderId(orderId);
 
         if (success) {
             order.setStatus(com.attendance.enums.DisbursementOrderStatus.SUCCESS);
-            order.setBankTransactionId(transactionId != null ? transactionId : "FT" + System.currentTimeMillis());
+            order.setBankTransactionId(transactionId.trim());
 
             for (DisbursementItem item : items) {
                 item.setStatus(com.attendance.enums.DisbursementItemStatus.SUCCESS);
@@ -218,6 +234,7 @@ public class DisbursementWorkflowService {
         } else {
             order.setStatus(com.attendance.enums.DisbursementOrderStatus.FAILED);
             order.setErrorDetails("Đối soát ghi nhận giao dịch thất bại");
+            order.setBankTransactionId(transactionId.trim());
 
             for (DisbursementItem item : items) {
                 item.setStatus(com.attendance.enums.DisbursementItemStatus.FAILED);
@@ -230,6 +247,98 @@ public class DisbursementWorkflowService {
         auditLogService.record("RECONCILE_PAYMENT", "BankDisbursementOrder", order.getId(), operator,
                 "EXPORTED", order.getStatus().value());
 
+        return order;
+    }
+
+    @Transactional
+    public BankDisbursementOrder retryFailedOrder(Long orderId, String reason, User creator) {
+        if (reason == null || reason.isBlank() || reason.length() > 500) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Cần lý do lập lại lệnh chi");
+        }
+        BankDisbursementOrder order = disbursementOrderRepository.findForUpdate(orderId)
+                .orElseThrow(() -> new AppException(ErrorCode.REQ_NOT_FOUND, "Không tìm thấy lệnh chi"));
+        if (order.getStatus() != com.attendance.enums.DisbursementOrderStatus.FAILED
+                || order.getBankTransactionId() == null || order.getBankTransactionId().isBlank()) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Chỉ được lập lại lệnh chi có kết quả thất bại và mã tham chiếu ngân hàng");
+        }
+        PayrollRevision revision = payrollRevisionRepository.findById(order.getPayrollRevisionId())
+                .orElseThrow(() -> new AppException(ErrorCode.REQ_NOT_FOUND, "Không tìm thấy bản lương"));
+        if (revision.getState() != com.attendance.enums.PayrollRevisionState.APPROVED) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Chỉ lập lại lệnh chi cho bản lương đã duyệt và chưa chi trả");
+        }
+        List<DisbursementItem> items = disbursementItemRepository.findByOrderId(orderId);
+        if (items.isEmpty() || items.size() != order.getTotalRecipients()) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Lệnh chi thiếu dòng nghĩa vụ thanh toán");
+        }
+        BigDecimal amount = BigDecimal.ZERO;
+        List<Map<String, Object>> itemSnapshots = new ArrayList<>();
+        for (DisbursementItem item : items) {
+            PaymentObligation obligation = paymentObligationRepository.findById(item.getObligationId())
+                    .orElseThrow(() -> new AppException(ErrorCode.REQ_NOT_FOUND, "Không tìm thấy nghĩa vụ thanh toán"));
+            if (item.getStatus() != com.attendance.enums.DisbursementItemStatus.FAILED
+                    || obligation.getStatus() != com.attendance.enums.PaymentObligationStatus.RESERVED
+                    || item.getAmount().compareTo(obligation.getAmount()) != 0) {
+                throw new AppException(ErrorCode.VALIDATION_FAILED,
+                        "Dòng chi trả hoặc nghĩa vụ không còn ở trạng thái an toàn để lập lại");
+            }
+            amount = amount.add(item.getAmount());
+            Map<String, Object> snapshot = new LinkedHashMap<>();
+            snapshot.put("itemId", item.getId());
+            snapshot.put("obligationId", obligation.getId());
+            snapshot.put("userId", obligation.getUserId());
+            snapshot.put("itemStatus", item.getStatus().name());
+            snapshot.put("obligationStatus", obligation.getStatus().name());
+            snapshot.put("amount", item.getAmount());
+            snapshot.put("currency", item.getCurrency());
+            itemSnapshots.add(snapshot);
+        }
+        if (amount.compareTo(BigDecimal.valueOf(order.getTotalAmount())) != 0) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Tổng lệnh chi không khớp nghĩa vụ gốc");
+        }
+        String previousCode = order.getOrderCode();
+        String previousBankReference = order.getBankTransactionId();
+        Integer attemptNumber = jdbc.queryForObject(
+                "SELECT COALESCE(MAX(attempt_number), 0) + 1 FROM disbursement_attempt_history WHERE order_id = ?",
+                Integer.class, orderId);
+        try {
+            jdbc.update("""
+                    INSERT INTO disbursement_attempt_history
+                      (order_id, attempt_number, payroll_revision_id, order_code, status,
+                       total_amount, total_recipients, payload_hash, signature,
+                       created_by_user_id, signed_by_user_id, signed_by_name, signed_at,
+                       bank_transaction_id, error_details, items_snapshot,
+                       retry_reason, captured_by_user_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """, orderId, attemptNumber, order.getPayrollRevisionId(), previousCode,
+                    order.getStatus().name(), order.getTotalAmount(), order.getTotalRecipients(),
+                    order.getPayloadHash(), order.getSignature(), order.getCreatedByUserId(),
+                    order.getSignedByUserId(), order.getSignedByName(), order.getSignedAt(),
+                    previousBankReference, order.getErrorDetails(),
+                    objectMapper.writeValueAsString(itemSnapshots), reason.trim(), creator.getId());
+        } catch (JsonProcessingException e) {
+            throw new AppException(ErrorCode.INTERNAL_SERVER_ERROR,
+                    "Không thể lưu chứng cứ lần chi trả thất bại");
+        }
+        for (DisbursementItem item : items) {
+            item.setStatus(com.attendance.enums.DisbursementItemStatus.RESERVED);
+            disbursementItemRepository.save(item);
+        }
+        order.setOrderCode("DISB-R-" + order.getId() + "-" + System.currentTimeMillis());
+        order.setStatus(com.attendance.enums.DisbursementOrderStatus.DRAFT);
+        order.setCreatedByUserId(creator.getId());
+        order.setSignedByUserId(null);
+        order.setSignedByName(null);
+        order.setSignedAt(null);
+        order.setPayloadHash(null);
+        order.setSignature(null);
+        order.setBankTransactionId(null);
+        order.setErrorDetails(null);
+        order = disbursementOrderRepository.save(order);
+        auditLogService.record("RETRY_DISBURSEMENT_ORDER", "BankDisbursementOrder", orderId, creator,
+                "FAILED " + previousCode + " / " + previousBankReference,
+                "DRAFT " + order.getOrderCode() + "; reason=" + reason.trim());
         return order;
     }
 }

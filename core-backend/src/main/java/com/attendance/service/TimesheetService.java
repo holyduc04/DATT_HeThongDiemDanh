@@ -8,7 +8,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.LocalDateTime;
@@ -21,10 +20,8 @@ public class TimesheetService {
     private final TimesheetPeriodRepository periodRepository;
     private final TimesheetRevisionRepository revisionRepository;
     private final TimesheetDeptConfirmationRepository confirmationRepository;
-    private final TimesheetLineRepository lineRepository;
+    private final DailyTimesheetSnapshotService dailyTimesheetSnapshotService;
     private final DepartmentRepository departmentRepository;
-    private final UserRepository userRepository;
-    private final AttendanceRepository attendanceRepository;
     private final PayrollPeriodRepository payrollPeriodRepository;
     private final BankDisbursementOrderRepository disbursementOrderRepository;
     private final AuditLogService auditLogService;
@@ -240,22 +237,7 @@ public class TimesheetService {
     }
 
     private void snapshotTimesheetLines(Long tenantId, Long periodId, Integer revisionNumber, Integer month, Integer year) {
-        List<User> users = userRepository.findAll();
-        for (User u : users) {
-            TimesheetLine line = TimesheetLine.builder()
-                    .periodId(periodId)
-                    .revisionNumber(revisionNumber)
-                    .userId(u.getId())
-                    .departmentId(u.getDepartmentEntity() != null ? u.getDepartmentEntity().getId() : null)
-                    .standardHours(BigDecimal.valueOf(176.0))
-                    .actualHours(BigDecimal.valueOf(176.0))
-                    .lateMinutes(0)
-                    .earlyMinutes(0)
-                    .leaveDays(BigDecimal.ZERO)
-                    .otHours(BigDecimal.ZERO)
-                    .build();
-            lineRepository.save(line);
-        }
+        dailyTimesheetSnapshotService.snapshot(periodId, revisionNumber, month, year);
     }
 
     private String generateRevisionHash(Long tenantId, Long periodId, Integer revisionNumber) {

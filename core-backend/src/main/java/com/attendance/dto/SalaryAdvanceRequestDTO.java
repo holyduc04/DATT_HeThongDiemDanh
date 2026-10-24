@@ -1,6 +1,7 @@
 package com.attendance.dto;
 
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotNull;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -17,6 +18,7 @@ public class SalaryAdvanceRequestDTO {
 
     @NotNull(message = "Tháng tạm ứng không được để trống")
     @Min(value = 1, message = "Tháng phải từ 1 đến 12")
+    @Max(value = 12, message = "Tháng phải từ 1 đến 12")
     private Integer month;
 
     @NotNull(message = "Năm tạm ứng không được để trống")

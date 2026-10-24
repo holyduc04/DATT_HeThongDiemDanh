@@ -1,5 +1,100 @@
 # Core Backend Changelog
 
+2026-10-24 ; Fix - Giới hạn metadata bảng lương và mở lại lệnh chi thất bại
+
+#### Mô tả:
+- Danh sách kỳ/run/revision chỉ trả revision khi một grant của người gọi bao phủ mọi dòng lương trong revision; kỳ không đủ quyền chỉ nhận metadata rỗng. Tính lương đòi quyền trên toàn bộ nhân viên của bảng công trước khi tạo revision.
+- API chọn nhân viên yêu cầu query `permission` thuộc allowlist và chỉ trả nhân viên trong phạm vi của chính grant đã chọn.
+- Lệnh chi đối soát yêu cầu mã tham chiếu ngân hàng cho cả thành công và thất bại; `POST /disbursements/orders/{id}/retry` yêu cầu lý do, tái dùng order FAILED sau khi kiểm trạng thái nghĩa vụ và dòng chi, cấp mã lệnh mới, xóa chữ ký cũ và ghi audit. V40 lưu bất biến chứng cứ order, chữ ký, tham chiếu ngân hàng và các dòng chi của lần thất bại trước khi reset.
+- Ký số fail closed nếu thiếu khóa riêng tổ chức hoặc chữ ký không kiểm được bằng khóa công khai đã lưu; bỏ cặp khóa RSA tạm không có chứng cứ xác minh.
+
+#### Notes:
+- Retry chỉ dành cho kết quả thất bại có mã tham chiếu ngân hàng. Việc xác minh phản hồi ngân hàng bên ngoài hệ thống vẫn thuộc quy trình đối soát vận hành.
+- OpenAPI được sinh lại từ backend; response kỳ/run/revision giữ schema cũ nhưng lọc dữ liệu theo scope.
+
+#### Pending:
+- Chưa áp V40 và kiểm luồng retry với ngân hàng/MySQL thực. Lệnh FAILED cũ không có mã tham chiếu cần đối soát thủ công trước khi lập lại.
+
+2026-10-24 ; Fix - Khôi phục tạm ứng và chi trả trên bảng lương revision
+
+#### Mô tả:
+- V39 lưu khoản tạm ứng đã duyệt vào từng dòng lương, trừ đúng một lần khi tính thực nhận và giữ nguyên số đã duyệt trong báo cáo, phiếu lương, nghĩa vụ chi trả.
+- Chặn lương thực nhận âm, tạm ứng đổi sau khi tính lương, duyệt thêm revision cùng kỳ, tự phê duyệt bảng lương, và đối soát lệnh chi sai trạng thái.
+- Lệnh chi revision dùng khóa riêng thay vì nhầm timesheet period với payroll period cũ; API tạo/đối soát có request typed, có tra cứu lệnh theo revision và phiếu lương cá nhân đã duyệt.
+- Mở danh sách nhân viên và metadata kỳ theo đúng grant nghiệp vụ; truy vấn lương lịch sử nhận cả quyết định ACTIVE và SUPERSEDED có hiệu lực ở ngày cần tính.
+- V35 lưu mốc cutover động là ngày đầu tháng kế tiếp sau lúc áp migration; tính và báo cáo revision chỉ mở từ kỳ đầy đủ đầu tiên có lịch sử chức danh đáng tin.
+
+#### Notes:
+- Chỉ kỳ lương chính REGULAR được tính; kỳ điều chỉnh và xử lý lệnh chi thất bại cần quy trình đối trừ riêng để tránh chi trùng.
+- OpenAPI được sinh lại từ backend. Tạm ứng phát sinh sau khi bản lương đã duyệt bị từ chối cho kỳ đó.
+
+#### Pending:
+- Chưa áp V39 trên MySQL thực hoặc đối chiếu tạm ứng, ngân hàng với dữ liệu vận hành.
+- Các trường hợp ngoại lệ bảo hiểm/OT và chi trả điều chỉnh vẫn cần quy trình được phê duyệt.
+
+2026-10-24 ; Fix - Khép các lỗi review về công, bảo hiểm và chứng cứ lương
+
+#### Mô tả:
+- Bản chụp công xét mọi hồ sơ việc làm giao kỳ để không bỏ sót nhân viên thiếu lịch; chặn ca ngày nghỉ/lễ khi chưa có chính sách đơn giá; V36 ràng buộc giờ công không âm.
+- Bảng lương từ chối khi khoản BH phải khấu trừ vượt thu nhập, thay vì ép thực nhận về 0; xác định ngưỡng 14 ngày từ mọi ngày làm việc không hưởng lương trong tháng, gồm ngày ngoài khoảng hợp đồng.
+- Kỳ lương lịch sử chưa khóa không được tái tính bằng dữ liệu chính sách chỉ có từ cutover; kỳ đã khóa vẫn đọc snapshot cũ.
+- Thêm API chọn nhân viên theo scope quyền lương/BH, tên nhân viên trên dòng lương đúng phạm vi, và lịch sử phụ cấp theo các chức danh từng giữ.
+- V35/V37 bổ sung FK/CHECK cho ID và khoản tiền làm chứng cứ tính lương.
+
+#### Notes:
+- Trường hợp không có chính sách ngày nghỉ/lễ, OT hoặc BH đặc biệt được chặn rõ để tránh tạo số tiền thiếu căn cứ.
+- Căn cứ ngưỡng 14 ngày đã đối chiếu giải đáp của BHXH Việt Nam và Cổng Thông tin Chính phủ năm 2026.
+
+#### Pending:
+- Chưa áp V35–V38 trên MySQL thực, chưa đối soát payroll trên dữ liệu vận hành; chờ compile/OpenAPI cuối và tự review sau khi ghép code.
+
+2026-10-24 ; Changed - Tính lương theo dòng công và công bố bản lương đã duyệt
+
+#### Mô tả:
+- V37 lưu `payroll_line_segments` theo ngày, nguồn lương, nguồn phụ cấp và số tiền hưởng tương ứng; lương tháng dựa trên ngày công đã khóa và chia theo quyết định có hiệu lực.
+- V38 cấp quyền riêng cho ban hành phụ cấp, quản lý hồ sơ tham gia và xác nhận kê khai căn cứ BH tháng; hồ sơ kê khai ghi phiên bản nguồn và người duyệt, không nhận số tiền tùy nhập.
+- Thêm API tìm kỳ payroll theo tháng/năm và API tự xem quyết định lương, phụ cấp, tham gia BH, phiếu lương đã duyệt. Danh sách dòng lương lọc theo phạm vi grant.
+- Từ kỳ 10/2026, báo cáo và xuất lương đọc revision `APPROVED`/`PAID`; chặn khóa sổ theo luồng cũ.
+
+#### Notes:
+- Thay đổi căn cứ BH trong tháng phải có hồ sơ kê khai có tham chiếu; kỳ có OT nhưng chưa có chính sách đơn giá được chặn thay vì dùng hệ số mặc định.
+- Số liệu lịch sử trước cutover vẫn lấy snapshot cũ.
+
+#### Pending:
+- Chưa áp V35–V38 lên MySQL hoặc đối chiếu với dữ liệu vận hành. Cần chính sách OT và xử lý trường hợp BH đặc biệt trước khi mở những luồng này.
+
+2026-10-24 ; Fix - Lấy bảng công tháng từ dữ liệu theo ngày
+
+#### Mô tả:
+- V36 thêm bản chụp công theo ngày và các tổng giờ trả lương, chưa trả lương, ngày nghỉ không lương trong bảng công tháng.
+- Tổng hợp từ lịch ca, chấm công, đơn nghỉ đã duyệt và ngày bắt đầu/kết thúc làm việc; không còn gán 176 giờ chuẩn và thực tế cho mọi nhân viên.
+- Căn cứ giờ nghỉ giữa ca dùng cấu hình ca; mở đơn nghỉ không lương để xác định số ngày không hưởng lương khi tính bảo hiểm.
+
+#### Notes:
+- Thiếu lịch ca, giờ vào/ra hoặc nguồn đơn nghỉ nhất quán sẽ chặn chụp bảng công thay vì tự sinh giờ công.
+- Xem IL-043 cho nguyên nhân và biện pháp phòng ngừa.
+- `mvn.cmd -q -DskipTests compile` và `git diff --check` đã thành công sau thay đổi.
+
+#### Pending:
+- Chưa áp V36 trên MySQL thực hoặc đối chiếu bảng công với chứng từ vận hành; chờ vòng review độc lập.
+
+2026-10-24 ; Changed - Tách tiếp nhận tài khoản khỏi quyết định lương và chính sách chế độ
+
+#### Mô tả:
+- Form API tạo/sửa nhân viên không còn nhận các giá trị lương, phụ cấp và căn cứ đóng bảo hiểm nhập trực tiếp.
+- V35 thêm chính sách phụ cấp chức danh, quy tắc bảo hiểm, lương tối thiểu vùng theo chi nhánh, phiên bản chức danh/chi nhánh và hồ sơ tham gia bảo hiểm theo hợp đồng với ngày hiệu lực và tham chiếu văn bản; dòng bảng lương lưu ID phiên bản từng nguồn. Seed quyết định phụ cấp demo cho 14 chức danh có sẵn từ migration V4/V6/V12.
+- Khi tạo tài khoản, khởi tạo hồ sơ việc làm từ ngày tiếp nhận; lương và chế độ được xác lập trong workflow riêng.
+- Bổ sung API đề xuất/phê duyệt quyết định lương, ban hành chính sách phụ cấp và bảo hiểm; bảng lương lấy dữ liệu từ quyết định lương được duyệt và quy tắc có hiệu lực.
+
+#### Notes:
+- Seed tỷ lệ BH phổ thông thành hai phiên bản 2026 và mức vùng cho chi nhánh demo có địa chỉ được đối chiếu theo NĐ 293/2025; không mở API tự sửa quy tắc luật. Việc tính lương báo lỗi nếu thiếu chính sách thay vì dùng mặc định 10,5% hoặc lương 10 triệu.
+- Hồ sơ tham gia BH nhận loại hợp đồng, quốc tịch, tình trạng hưởng hưu và thời hạn hợp đồng; backend suy ra trạng thái tham gia cho trường hợp lao động Việt Nam thông thường. Trường hợp nước ngoài, hưởng hưu hoặc hợp đồng dưới một tháng bị từ chối để thẩm định riêng; API không nhận ba cờ tham gia tùy ý. Lịch sử quyết định lương cho phép người có quyền duyệt đọc theo đúng phạm vi grant.
+- Dữ liệu lương legacy giữ nguyên để đối chiếu, không tự coi là quyết định đã được phê duyệt. `mvn.cmd -q -DskipTests compile` thành công.
+
+#### Pending:
+- Cần ban hành mức vùng cho chi nhánh chưa có chính sách, hồ sơ tham gia BH và quyết định lương được duyệt; chưa chạy V35 trên DB thực. Kỳ trước cutover thiếu lịch sử chức danh đáng tin. Kỳ đổi căn cứ BH giữa tháng cần hồ sơ kê khai riêng.
+- Cần rà soát chi tiết điều kiện tham gia, lương tối thiểu theo vùng và biến động chính sách giữa kỳ trước khi chốt công thức bảo hiểm cho mọi trường hợp.
+
 2026-10-24 ; Fix - Ca gãy đang chờ từ xa và đọc định biên sau khóa
 
 #### Mô tả:

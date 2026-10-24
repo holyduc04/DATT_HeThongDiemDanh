@@ -1660,6 +1660,15 @@
             "format" : "int64"
           }
         } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RejectPayrollRequest"
+              }
+            }
+          }
+        },
         "responses" : {
           "200" : {
             "description" : "OK",
@@ -1687,6 +1696,15 @@
             "format" : "int64"
           }
         } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RejectPayrollRequest"
+              }
+            }
+          }
+        },
         "responses" : {
           "200" : {
             "description" : "OK",
@@ -1736,10 +1754,7 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "type" : "object",
-                "additionalProperties" : {
-                  "type" : "object"
-                }
+                "$ref" : "#/components/schemas/CalculatePayrollRequest"
               }
             }
           },
@@ -1947,10 +1962,7 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "type" : "object",
-                "additionalProperties" : {
-                  "type" : "object"
-                }
+                "$ref" : "#/components/schemas/CreateDisbursementOrderRequest"
               }
             }
           },
@@ -1997,6 +2009,43 @@
         }
       }
     },
+    "/api/v1/disbursements/orders/{id}/retry" : {
+      "post" : {
+        "tags" : [ "disbursement-workflow-controller" ],
+        "operationId" : "retryOrder",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RetryDisbursementRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseBankDisbursementOrder"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/disbursements/orders/{id}/reconcile" : {
       "post" : {
         "tags" : [ "disbursement-workflow-controller" ],
@@ -2014,10 +2063,7 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "type" : "object",
-                "additionalProperties" : {
-                  "type" : "object"
-                }
+                "$ref" : "#/components/schemas/ReconcileDisbursementRequest"
               }
             }
           },
@@ -2330,6 +2376,263 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ApiResponseAttendanceCorrection"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/compensation/salary-decisions/{id}/approve" : {
+      "post" : {
+        "tags" : [ "compensation-controller" ],
+        "operationId" : "approveSalary",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseContractSalaryVersion"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/compensation/job-titles/allowances" : {
+      "post" : {
+        "tags" : [ "compensation-controller" ],
+        "operationId" : "publishAllowance",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AllowancePolicy"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/compensation/employees/{userId}/salary-decisions" : {
+      "get" : {
+        "tags" : [ "compensation-controller" ],
+        "operationId" : "salaryHistory",
+        "parameters" : [ {
+          "name" : "userId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListContractSalaryVersion"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post" : {
+        "tags" : [ "compensation-controller" ],
+        "operationId" : "proposeSalary",
+        "parameters" : [ {
+          "name" : "userId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SalaryProposal"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseContractSalaryVersion"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/compensation/employees/{userId}/insurance-enrollments" : {
+      "get" : {
+        "tags" : [ "compensation-controller" ],
+        "operationId" : "enrollments",
+        "parameters" : [ {
+          "name" : "userId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListInsuranceEnrollmentView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post" : {
+        "tags" : [ "compensation-controller" ],
+        "operationId" : "publishEnrollment",
+        "parameters" : [ {
+          "name" : "userId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/InsuranceEnrollment"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/compensation/employees/{userId}/insurance-declarations" : {
+      "get" : {
+        "tags" : [ "compensation-controller" ],
+        "operationId" : "insuranceDeclarations",
+        "parameters" : [ {
+          "name" : "userId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "year",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }, {
+          "name" : "month",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListInsuranceDeclarationView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post" : {
+        "tags" : [ "compensation-controller" ],
+        "operationId" : "declareInsurance",
+        "parameters" : [ {
+          "name" : "userId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/InsuranceDeclarationRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseInsuranceDeclarationView"
                 }
               }
             }
@@ -3384,7 +3687,77 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseListPayrollLine"
+                  "$ref" : "#/components/schemas/ApiResponseListPayrollLineResponseDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payroll/workflow/periods" : {
+      "get" : {
+        "tags" : [ "payroll-workflow-controller" ],
+        "operationId" : "getPeriodWorkflow",
+        "parameters" : [ {
+          "name" : "month",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }, {
+          "name" : "year",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponsePeriodWorkflowView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payroll/workflow/my/payslips" : {
+      "get" : {
+        "tags" : [ "payroll-workflow-controller" ],
+        "operationId" : "getMyPayslips",
+        "parameters" : [ {
+          "name" : "month",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }, {
+          "name" : "year",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListPayrollLineResponseDTO"
                 }
               }
             }
@@ -3528,6 +3901,33 @@
         }
       }
     },
+    "/api/v1/disbursements/orders/by-revision/{revisionId}" : {
+      "get" : {
+        "tags" : [ "disbursement-workflow-controller" ],
+        "operationId" : "getOrderByRevision",
+        "parameters" : [ {
+          "name" : "revisionId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseBankDisbursementOrder"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/digital-signature/public-key" : {
       "get" : {
         "tags" : [ "Digital Signature & Bank Disbursement" ],
@@ -3650,6 +4050,122 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ApiResponseListAttendanceCorrection"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/compensation/me" : {
+      "get" : {
+        "tags" : [ "compensation-controller" ],
+        "operationId" : "ownCompensation",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseOwnCompensation"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/compensation/job-titles/{jobTitleId}/allowances" : {
+      "get" : {
+        "tags" : [ "compensation-controller" ],
+        "operationId" : "allowances",
+        "parameters" : [ {
+          "name" : "jobTitleId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListAllowanceRuleView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/compensation/insurance-rules" : {
+      "get" : {
+        "tags" : [ "compensation-controller" ],
+        "operationId" : "insuranceRules",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListInsuranceRuleView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/compensation/employees" : {
+      "get" : {
+        "tags" : [ "compensation-controller" ],
+        "operationId" : "employeeOptions",
+        "parameters" : [ {
+          "name" : "permission",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListEmployeeOption"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/compensation/branches/{branchId}/wage-rules" : {
+      "get" : {
+        "tags" : [ "compensation-controller" ],
+        "operationId" : "branchWageRules",
+        "parameters" : [ {
+          "name" : "branchId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListBranchWageRuleView"
                 }
               }
             }
@@ -4689,22 +5205,6 @@
           "employeeCode" : {
             "type" : "string"
           },
-          "baseSalary" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "insuranceSalary" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "responsibilityAllowance" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "otherAllowance" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
           "bankAccountNumber" : {
             "type" : "string"
           },
@@ -5543,6 +6043,7 @@
             "format" : "int64"
           },
           "month" : {
+            "maximum" : 12,
             "minimum" : 1,
             "type" : "integer",
             "format" : "int32"
@@ -5916,6 +6417,26 @@
         },
         "description" : "Dữ liệu trả về (payload)"
       },
+      "RejectPayrollRequest" : {
+        "type" : "object",
+        "properties" : {
+          "reason" : {
+            "type" : "string"
+          }
+        }
+      },
+      "CalculatePayrollRequest" : {
+        "type" : "object",
+        "properties" : {
+          "timesheetPeriodId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "runType" : {
+            "type" : "string"
+          }
+        }
+      },
       "ApiResponseLeaveRequestDTO" : {
         "type" : "object",
         "properties" : {
@@ -5996,6 +6517,16 @@
           }
         },
         "description" : "Dữ liệu trả về (payload)"
+      },
+      "CreateDisbursementOrderRequest" : {
+        "required" : [ "payrollRevisionId" ],
+        "type" : "object",
+        "properties" : {
+          "payrollRevisionId" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
       },
       "ApiResponseBankDisbursementOrder" : {
         "type" : "object",
@@ -6154,6 +6685,29 @@
           "updatedAt" : {
             "type" : "string",
             "format" : "date-time"
+          }
+        }
+      },
+      "RetryDisbursementRequest" : {
+        "required" : [ "reason" ],
+        "type" : "object",
+        "properties" : {
+          "reason" : {
+            "maxLength" : 500,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        }
+      },
+      "ReconcileDisbursementRequest" : {
+        "required" : [ "success" ],
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean"
+          },
+          "transactionId" : {
+            "type" : "string"
           }
         }
       },
@@ -6646,6 +7200,284 @@
         },
         "description" : "Dữ liệu trả về (payload)"
       },
+      "ApiResponseContractSalaryVersion" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/ContractSalaryVersion"
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "ContractSalaryVersion" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "userId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "versionNumber" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "baseSalary" : {
+            "type" : "number"
+          },
+          "allowance" : {
+            "type" : "number"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "DRAFT", "PENDING_APPROVAL", "ACTIVE", "SUPERSEDED", "CANCELLED" ]
+          },
+          "effectiveDate" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "approvedBy" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "proposedBy" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "decisionReference" : {
+            "type" : "string"
+          },
+          "approvedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "createdAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        },
+        "description" : "Dữ liệu trả về (payload)"
+      },
+      "AllowancePolicy" : {
+        "type" : "object",
+        "properties" : {
+          "jobTitleId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "monthlyAmount" : {
+            "type" : "number"
+          },
+          "effectiveFrom" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "decisionReference" : {
+            "type" : "string"
+          }
+        }
+      },
+      "SalaryProposal" : {
+        "type" : "object",
+        "properties" : {
+          "baseSalary" : {
+            "type" : "number"
+          },
+          "effectiveDate" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "decisionReference" : {
+            "type" : "string"
+          }
+        }
+      },
+      "InsuranceEnrollment" : {
+        "type" : "object",
+        "properties" : {
+          "userId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "effectiveFrom" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "contractKind" : {
+            "type" : "string",
+            "enum" : [ "LABOR_CONTRACT", "SEPARATE_PROBATION" ]
+          },
+          "citizenship" : {
+            "type" : "string",
+            "enum" : [ "VIETNAMESE", "FOREIGN" ]
+          },
+          "pensionRecipient" : {
+            "type" : "boolean"
+          },
+          "contractStartDate" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "contractEndDate" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "contractReference" : {
+            "type" : "string"
+          }
+        }
+      },
+      "InsuranceDeclarationRequest" : {
+        "type" : "object",
+        "properties" : {
+          "year" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "month" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "basisEffectiveDate" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "declarationReference" : {
+            "type" : "string"
+          }
+        }
+      },
+      "ApiResponseInsuranceDeclarationView" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/InsuranceDeclarationView"
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "InsuranceDeclarationView" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "userId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "year" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "month" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "versionNumber" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "basisEffectiveDate" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "insuranceBasis" : {
+            "type" : "number"
+          },
+          "employeeInsurance" : {
+            "type" : "number"
+          },
+          "employerInsurance" : {
+            "type" : "number"
+          },
+          "salaryVersionId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "allowanceRuleId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "assignmentVersionId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "insuranceRuleId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "branchWageRuleId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "insuranceEnrollmentId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "declarationReference" : {
+            "type" : "string"
+          },
+          "approvedBy" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        },
+        "description" : "Dữ liệu trả về (payload)"
+      },
       "ApiResponseMapStringObject" : {
         "type" : "object",
         "properties" : {
@@ -6785,6 +7617,20 @@
           },
           "actualHours" : {
             "type" : "number"
+          },
+          "paidHours" : {
+            "type" : "number"
+          },
+          "unpaidHours" : {
+            "type" : "number"
+          },
+          "unpaidLeaveWorkdays" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "nominalWorkdays" : {
+            "type" : "integer",
+            "format" : "int32"
           },
           "lateMinutes" : {
             "type" : "integer",
@@ -7562,7 +8408,7 @@
         },
         "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
       },
-      "ApiResponseListPayrollLine" : {
+      "ApiResponseListPayrollLineResponseDTO" : {
         "type" : "object",
         "properties" : {
           "success" : {
@@ -7584,7 +8430,7 @@
             "type" : "array",
             "description" : "Dữ liệu trả về (payload)",
             "items" : {
-              "$ref" : "#/components/schemas/PayrollLine"
+              "$ref" : "#/components/schemas/PayrollLineResponseDTO"
             }
           },
           "errors" : {
@@ -7600,7 +8446,7 @@
         },
         "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
       },
-      "PayrollLine" : {
+      "PayrollLineResponseDTO" : {
         "type" : "object",
         "properties" : {
           "id" : {
@@ -7615,6 +8461,9 @@
             "type" : "integer",
             "format" : "int64"
           },
+          "fullName" : {
+            "type" : "string"
+          },
           "baseSalary" : {
             "type" : "number"
           },
@@ -7627,15 +8476,142 @@
           "deductions" : {
             "type" : "number"
           },
+          "advanceAmount" : {
+            "type" : "number"
+          },
           "netSalary" : {
+            "type" : "number"
+          },
+          "insuranceBasis" : {
+            "type" : "number"
+          },
+          "employeeInsurance" : {
+            "type" : "number"
+          },
+          "employerInsurance" : {
             "type" : "number"
           },
           "currency" : {
             "type" : "string"
           },
+          "salaryVersionId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "allowanceRuleId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "branchWageRuleId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "insuranceEnrollmentId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "insuranceDeclarationId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "assignmentVersionId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "insuranceRuleId" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        },
+        "description" : "Dữ liệu trả về (payload)"
+      },
+      "ApiResponsePeriodWorkflowView" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/PeriodWorkflowView"
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "PayrollRun" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "timesheetPeriodId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "runType" : {
+            "type" : "string"
+          },
+          "runNo" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "OPEN", "LOCKED", "VOIDED" ]
+          },
           "createdAt" : {
             "type" : "string",
             "format" : "date-time"
+          },
+          "updatedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
+      "PeriodWorkflowView" : {
+        "type" : "object",
+        "properties" : {
+          "timesheetPeriodId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "timesheetStatus" : {
+            "type" : "string"
+          },
+          "runs" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PayrollRun"
+            }
+          },
+          "revisions" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PayrollRevision"
+            }
           }
         },
         "description" : "Dữ liệu trả về (payload)"
@@ -7904,6 +8880,564 @@
         },
         "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
       },
+      "AllowanceRuleView" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "jobTitleId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "monthlyAmount" : {
+            "type" : "number"
+          },
+          "includedInInsuranceBasis" : {
+            "type" : "boolean"
+          },
+          "effectiveFrom" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "effectiveTo" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "decisionReference" : {
+            "type" : "string"
+          },
+          "legalReference" : {
+            "type" : "string"
+          },
+          "approvedBy" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
+      "ApiResponseOwnCompensation" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/OwnCompensation"
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "InsuranceEnrollmentView" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "userId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "effectiveFrom" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "effectiveTo" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "contractKind" : {
+            "type" : "string",
+            "enum" : [ "LABOR_CONTRACT", "SEPARATE_PROBATION" ]
+          },
+          "citizenship" : {
+            "type" : "string",
+            "enum" : [ "VIETNAMESE", "FOREIGN" ]
+          },
+          "pensionRecipient" : {
+            "type" : "boolean"
+          },
+          "contractStartDate" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "contractEndDate" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "socialInsurance" : {
+            "type" : "boolean"
+          },
+          "healthInsurance" : {
+            "type" : "boolean"
+          },
+          "unemploymentInsurance" : {
+            "type" : "boolean"
+          },
+          "contractReference" : {
+            "type" : "string"
+          },
+          "legalReference" : {
+            "type" : "string"
+          },
+          "approvedBy" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
+      "OwnCompensation" : {
+        "type" : "object",
+        "properties" : {
+          "salaryDecisions" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ContractSalaryVersion"
+            }
+          },
+          "titleAllowances" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AllowanceRuleView"
+            }
+          },
+          "insuranceEnrollments" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/InsuranceEnrollmentView"
+            }
+          },
+          "approvedPayrollSlips" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PayrollSlipView"
+            }
+          }
+        },
+        "description" : "Dữ liệu trả về (payload)"
+      },
+      "PayrollSlipView" : {
+        "type" : "object",
+        "properties" : {
+          "year" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "month" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "revisionId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "baseSalary" : {
+            "type" : "number"
+          },
+          "allowance" : {
+            "type" : "number"
+          },
+          "overtimeSalary" : {
+            "type" : "number"
+          },
+          "deductions" : {
+            "type" : "number"
+          },
+          "employeeInsurance" : {
+            "type" : "number"
+          },
+          "netSalary" : {
+            "type" : "number"
+          },
+          "state" : {
+            "type" : "string"
+          }
+        }
+      },
+      "ApiResponseListAllowanceRuleView" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "array",
+            "description" : "Dữ liệu trả về (payload)",
+            "items" : {
+              "$ref" : "#/components/schemas/AllowanceRuleView"
+            }
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "ApiResponseListInsuranceRuleView" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "array",
+            "description" : "Dữ liệu trả về (payload)",
+            "items" : {
+              "$ref" : "#/components/schemas/InsuranceRuleView"
+            }
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "InsuranceRuleView" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "effectiveFrom" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "effectiveTo" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "employeeSocialRate" : {
+            "type" : "number"
+          },
+          "employeeHealthRate" : {
+            "type" : "number"
+          },
+          "employeeUnemploymentRate" : {
+            "type" : "number"
+          },
+          "employerSocialRate" : {
+            "type" : "number"
+          },
+          "employerHealthRate" : {
+            "type" : "number"
+          },
+          "employerUnemploymentRate" : {
+            "type" : "number"
+          },
+          "socialHealthMaximumBasis" : {
+            "type" : "number"
+          },
+          "legalReference" : {
+            "type" : "string"
+          },
+          "approvedBy" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        },
+        "description" : "Dữ liệu trả về (payload)"
+      },
+      "ApiResponseListEmployeeOption" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "array",
+            "description" : "Dữ liệu trả về (payload)",
+            "items" : {
+              "$ref" : "#/components/schemas/EmployeeOption"
+            }
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "EmployeeOption" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "fullName" : {
+            "type" : "string"
+          }
+        },
+        "description" : "Dữ liệu trả về (payload)"
+      },
+      "ApiResponseListContractSalaryVersion" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "array",
+            "description" : "Dữ liệu trả về (payload)",
+            "items" : {
+              "$ref" : "#/components/schemas/ContractSalaryVersion"
+            }
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "ApiResponseListInsuranceEnrollmentView" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "array",
+            "description" : "Dữ liệu trả về (payload)",
+            "items" : {
+              "$ref" : "#/components/schemas/InsuranceEnrollmentView"
+            }
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "ApiResponseListInsuranceDeclarationView" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "array",
+            "description" : "Dữ liệu trả về (payload)",
+            "items" : {
+              "$ref" : "#/components/schemas/InsuranceDeclarationView"
+            }
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "ApiResponseListBranchWageRuleView" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "array",
+            "description" : "Dữ liệu trả về (payload)",
+            "items" : {
+              "$ref" : "#/components/schemas/BranchWageRuleView"
+            }
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "BranchWageRuleView" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "branchId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "effectiveFrom" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "effectiveTo" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "minimumMonthlyWage" : {
+            "type" : "number"
+          },
+          "unemploymentMaximumBasis" : {
+            "type" : "number"
+          },
+          "legalReference" : {
+            "type" : "string"
+          },
+          "approvedBy" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        },
+        "description" : "Dữ liệu trả về (payload)"
+      },
       "ApiResponseListBranchResponseDTO" : {
         "type" : "object",
         "properties" : {
@@ -8017,13 +9551,13 @@
       "PageUserResponseDTO" : {
         "type" : "object",
         "properties" : {
-          "totalElements" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
           "totalPages" : {
             "type" : "integer",
             "format" : "int32"
+          },
+          "totalElements" : {
+            "type" : "integer",
+            "format" : "int64"
           },
           "size" : {
             "type" : "integer",
@@ -8045,10 +9579,10 @@
               "$ref" : "#/components/schemas/SortObject"
             }
           },
-          "first" : {
+          "last" : {
             "type" : "boolean"
           },
-          "last" : {
+          "first" : {
             "type" : "boolean"
           },
           "numberOfElements" : {
@@ -8077,12 +9611,6 @@
               "$ref" : "#/components/schemas/SortObject"
             }
           },
-          "paged" : {
-            "type" : "boolean"
-          },
-          "unpaged" : {
-            "type" : "boolean"
-          },
           "pageSize" : {
             "type" : "integer",
             "format" : "int32"
@@ -8090,6 +9618,12 @@
           "pageNumber" : {
             "type" : "integer",
             "format" : "int32"
+          },
+          "unpaged" : {
+            "type" : "boolean"
+          },
+          "paged" : {
+            "type" : "boolean"
           }
         }
       },

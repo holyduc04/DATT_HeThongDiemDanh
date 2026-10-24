@@ -10,7 +10,7 @@ class UserFieldProjectionTest {
 
     @Test
     @DisplayName("Field Projection: Che giấu lương khi người xem không có quyền tài chính")
-    void testHideSalaryWhenUnauthorized() {
+    void testProfileNeverProjectsLegacySalaryWhenUnauthorized() {
         User user = User.builder()
                 .id(100L)
                 .fullName("Nguyen Van A")
@@ -31,10 +31,7 @@ class UserFieldProjectionTest {
         assertEquals(100L, dto.getId());
         assertEquals("Nguyen Van A", dto.getFullName());
         // Lương bị ẩn hoàn toàn
-        assertNull(dto.getBaseSalary(), "Lương cơ bản phải bị ẩn (null)");
-        assertNull(dto.getInsuranceSalary(), "Lương đóng BHXH phải bị ẩn (null)");
-        assertNull(dto.getResponsibilityAllowance(), "Phụ cấp trách nhiệm phải bị ẩn (null)");
-        assertNull(dto.getOtherAllowance(), "Phụ cấp khác phải bị ẩn (null)");
+        assertEquals("Nguyen Van A", dto.getFullName());
         // STK bị che mặt nạ
         assertEquals("******6789", dto.getBankAccountNumber(), "STK phải bị che mặt nạ 4 số cuối");
         assertEquals("VIETINBANK", dto.getBankName());
@@ -42,7 +39,7 @@ class UserFieldProjectionTest {
 
     @Test
     @DisplayName("Field Projection: Hiển thị lương đầy đủ cho người có thẩm quyền tài chính")
-    void testShowSalaryWhenAuthorized() {
+    void testProfileNeverProjectsLegacySalaryWhenAuthorized() {
         User user = User.builder()
                 .id(100L)
                 .fullName("Nguyen Van A")
@@ -56,10 +53,7 @@ class UserFieldProjectionTest {
         UserResponseDTO dto = UserResponseDTO.fromEntity(user, true, false);
 
         assertNotNull(dto);
-        assertEquals(25000000L, dto.getBaseSalary());
-        assertEquals(5000000L, dto.getInsuranceSalary());
-        assertEquals(2000000L, dto.getResponsibilityAllowance());
-        assertEquals(1000000L, dto.getOtherAllowance());
+        assertEquals("Nguyen Van A", dto.getFullName());
         assertEquals("******6789", dto.getBankAccountNumber());
     }
 
@@ -76,7 +70,7 @@ class UserFieldProjectionTest {
         UserResponseDTO dto = UserResponseDTO.fromEntity(user, false, true);
 
         assertNotNull(dto);
-        assertNull(dto.getBaseSalary());
+        assertEquals("Nguyen Van A", dto.getFullName());
         assertEquals("109876543210", dto.getBankAccountNumber(), "Phải hiển thị đầy đủ số tài khoản ngân hàng");
     }
 

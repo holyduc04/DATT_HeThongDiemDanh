@@ -1,0 +1,133 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { Alert, App, Button, Form, Input, InputNumber, Select, Table } from 'antd';
+import dayjs from 'dayjs';
+import { compensationApi } from '../../api/compensationApi';
+import { salaryAdvanceApi } from '../../api/salaryAdvanceApi';
+import { payrollWorkflowApi } from '../../api/payrollWorkflowApi';
+import { getContractKindLabel, getPayrollRevisionStatusLabel, getRequestStatusLabel, getSalaryDecisionStatusLabel } from '../../utils/displayLabels';
+
+const money = (value) => `${Number(value || 0).toLocaleString('vi-VN')} đ`;
+const date = (value) => value ? dayjs(value).format('DD/MM/YYYY') : 'Chưa xác định';
+
+export const EmployeeCompensation = () => {
+  const { message } = App.useApp();
+  const [form] = Form.useForm();
+  const [data, setData] = useState(null);
+  const [advances, setAdvances] = useState([]);
+  const [slipMonth, setSlipMonth] = useState(dayjs().month() + 1);
+  const [slipYear, setSlipYear] = useState(dayjs().year());
+  const [slipLines, setSlipLines] = useState([]);
+  const [slipLoading, setSlipLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    const [compensation, ownAdvances] = await Promise.allSettled([compensationApi.getOwnCompensation(), salaryAdvanceApi.getMyAdvances()]);
+    if (compensation.status === 'fulfilled') setData(compensation.value);
+    if (ownAdvances.status === 'fulfilled') setAdvances(ownAdvances.value || []);
+    if (compensation.status === 'rejected' || ownAdvances.status === 'rejected') setError('Một phần thông tin lương hoặc tạm ứng chưa tải được. Vui lòng thử lại.');
+    setLoading(false);
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    let active = true;
+    setSlipLoading(true);
+    payrollWorkflowApi.getMyPayslips(slipMonth, slipYear)
+      .then((rows) => { if (active) setSlipLines(rows || []); })
+      .catch(() => { if (active) setSlipLines([]); })
+      .finally(() => { if (active) setSlipLoading(false); });
+    return () => { active = false; };
+  }, [slipMonth, slipYear]);
+
+  const salaryColumns = [
+    { title: 'Ngày hiệu lực', dataIndex: 'effectiveDate', key: 'effectiveDate', render: date },
+    { title: 'Lương hợp đồng', dataIndex: 'baseSalary', key: 'baseSalary', render: money },
+    { title: 'Trạng thái', dataIndex: 'status', key: 'status', render: getSalaryDecisionStatusLabel },
+    { title: 'Số quyết định', dataIndex: 'decisionReference', key: 'decisionReference', render: (value) => <span title={value}>{value || 'Chưa xác định'}</span> },
+  ];
+  const allowanceColumns = [
+    { title: 'Ngày hiệu lực', dataIndex: 'effectiveFrom', key: 'effectiveFrom', render: date },
+    { title: 'Phụ cấp cố định/tháng', dataIndex: 'monthlyAmount', key: 'monthlyAmount', render: money },
+    { title: 'Số quyết định', dataIndex: 'decisionReference', key: 'decisionReference', render: (value) => <span title={value}>{value || 'Chưa xác định'}</span> },
+  ];
+  const insuranceColumns = [
+    { title: 'Ngày hiệu lực', dataIndex: 'effectiveFrom', key: 'effectiveFrom', render: date },
+    { title: 'Hợp đồng', dataIndex: 'contractKind', key: 'contractKind', render: getContractKindLabel },
+    { title: 'BHXH', dataIndex: 'socialInsurance', key: 'socialInsurance', render: (value) => value ? 'Tham gia' : 'Không tham gia' },
+    { title: 'BHYT', dataIndex: 'healthInsurance', key: 'healthInsurance', render: (value) => value ? 'Tham gia' : 'Không tham gia' },
+    { title: 'BHTN', dataIndex: 'unemploymentInsurance', key: 'unemploymentInsurance', render: (value) => value ? 'Tham gia' : 'Không tham gia' },
+  ];
+  const slipColumns = [
+    { title: 'Kỳ', key: 'period', render: (_, row) => `${row.month}/${row.year}` },
+    { title: 'Lương hợp đồng', dataIndex: 'baseSalary', key: 'baseSalary', render: money },
+    { title: 'Phụ cấp', dataIndex: 'allowance', key: 'allowance', render: money },
+    { title: 'Lương làm thêm', dataIndex: 'overtimeSalary', key: 'overtimeSalary', render: money },
+    { title: 'Các khoản trừ', dataIndex: 'deductions', key: 'deductions', render: money },
+    { title: 'Bảo hiểm người lao động', dataIndex: 'employeeInsurance', key: 'employeeInsurance', render: money },
+    { title: 'Thực nhận', dataIndex: 'netSalary', key: 'netSalary', render: money },
+    { title: 'Trạng thái', dataIndex: 'state', key: 'state', render: getPayrollRevisionStatusLabel },
+  ];
+  const advanceColumns = [
+    { title: 'Kỳ', key: 'period', render: (_, row) => `${row.month}/${row.year}` },
+    { title: 'Số tiền', dataIndex: 'amount', key: 'amount', render: money },
+    { title: 'Lý do', dataIndex: 'reason', key: 'reason', render: (value) => <span title={value}>{value || 'Không có'}</span> },
+    { title: 'Trạng thái', dataIndex: 'status', key: 'status', render: getRequestStatusLabel },
+  ];
+  const slipDetailColumns = [
+    { title: 'Lương hợp đồng', dataIndex: 'baseSalary', key: 'baseSalary', render: money },
+    { title: 'Phụ cấp', dataIndex: 'allowance', key: 'allowance', render: money },
+    { title: 'Làm thêm', dataIndex: 'otSalary', key: 'otSalary', render: money },
+    { title: 'Khấu trừ', dataIndex: 'deductions', key: 'deductions', render: money },
+    { title: 'Tạm ứng', dataIndex: 'advanceAmount', key: 'advanceAmount', render: money },
+    { title: 'Bảo hiểm người lao động', dataIndex: 'employeeInsurance', key: 'employeeInsurance', render: money },
+    { title: 'Thực nhận', dataIndex: 'netSalary', key: 'netSalary', render: money },
+  ];
+  const requestAdvance = async (values) => {
+    setSaving(true);
+    try {
+      await salaryAdvanceApi.createAdvance({ month: values.month, year: values.year, amount: values.amount, reason: values.reason?.trim() || '' });
+      message.success('Đã gửi yêu cầu tạm ứng.');
+      form.resetFields();
+      setAdvances(await salaryAdvanceApi.getMyAdvances() || []);
+    } catch (err) { message.error(err?.response?.data?.message || 'Không thể gửi yêu cầu tạm ứng.'); }
+    finally { setSaving(false); }
+  };
+
+  return <div className="space-y-5 pb-12">
+    <header className="bg-white border border-slate-200 rounded-2xl p-5 flex items-center justify-between gap-4">
+      <div><h2 className="text-xl font-bold text-slate-800">Lương và bảo hiểm của tôi</h2><p className="text-sm text-slate-500 mt-1">Thông tin hợp đồng và các kỳ lương đã được phê duyệt.</p></div>
+      <Button onClick={load} loading={loading}>Tải lại</Button>
+    </header>
+    {error && <Alert type="error" showIcon message={error} />}
+    {[
+      ['Quyết định lương', 'salaryDecisions', salaryColumns],
+      ['Phụ cấp chức danh', 'titleAllowances', allowanceColumns],
+      ['Tham gia bảo hiểm', 'insuranceEnrollments', insuranceColumns],
+      ['Phiếu lương đã duyệt', 'approvedPayrollSlips', slipColumns],
+    ].map(([title, key, columns]) => <section key={key} className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+      <h3 className="font-bold text-slate-800">{title}</h3>
+      <Table rowKey={(row) => row.id || `${row.year}-${row.month}-${row.revisionId}`} loading={loading} columns={columns} dataSource={data?.[key] || []} pagination={{ pageSize: 5 }} scroll={{ x: 720 }} size="small" locale={{ emptyText: 'Chưa có dữ liệu' }} />
+    </section>)}
+    <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+      <div><h3 className="font-bold text-slate-800">Chi tiết phiếu lương theo kỳ</h3><p className="text-sm text-slate-500">Chỉ hiển thị bản lương đã được phê duyệt trong kỳ được chọn.</p></div>
+      <div className="flex flex-wrap gap-2"><Select aria-label="Chọn tháng phiếu lương" value={slipMonth} onChange={setSlipMonth} className="w-32" options={Array.from({ length: 12 }, (_, index) => ({ value: index + 1, label: `Tháng ${index + 1}` }))} /><Select aria-label="Chọn năm phiếu lương" value={slipYear} onChange={setSlipYear} className="w-28" options={Array.from({ length: 5 }, (_, index) => ({ value: dayjs().year() - 2 + index, label: String(dayjs().year() - 2 + index) }))} /></div>
+      <Table rowKey="id" loading={slipLoading} columns={slipDetailColumns} dataSource={slipLines} pagination={{ pageSize: 5 }} scroll={{ x: 820 }} size="small" locale={{ emptyText: 'Kỳ này chưa có phiếu lương được phê duyệt' }} />
+    </section>
+    <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+      <div><h3 className="font-bold text-slate-800">Tạm ứng lương của tôi</h3><p className="text-sm text-slate-500">Gửi yêu cầu cho kỳ lương và theo dõi trạng thái phê duyệt.</p></div>
+      <Table rowKey="id" loading={loading} columns={advanceColumns} dataSource={advances} pagination={{ pageSize: 5 }} scroll={{ x: 600 }} size="small" locale={{ emptyText: 'Chưa có yêu cầu tạm ứng' }} />
+      <Form form={form} layout="vertical" onFinish={requestAdvance} className="border-t border-slate-100 pt-4">
+        <h4 className="mb-3 font-semibold text-sm">Gửi yêu cầu mới</h4>
+        <div className="grid grid-cols-1 gap-x-4 md:grid-cols-3">
+          <Form.Item name="month" label="Tháng" rules={[{ required: true, message: 'Chọn tháng' }]} initialValue={dayjs().month() + 1}><Select options={Array.from({ length: 12 }, (_, index) => ({ value: index + 1, label: `Tháng ${index + 1}` }))} /></Form.Item>
+          <Form.Item name="year" label="Năm" rules={[{ required: true, message: 'Chọn năm' }]} initialValue={dayjs().year()}><InputNumber className="w-full" min={2020} max={dayjs().year() + 1} precision={0} /></Form.Item>
+          <Form.Item name="amount" label="Số tiền (đ)" rules={[{ required: true, message: 'Nhập số tiền' }]}><InputNumber className="w-full" min={10000} precision={0} /></Form.Item>
+        </div>
+        <Form.Item name="reason" label="Lý do"><Input.TextArea rows={2} maxLength={1000} /></Form.Item>
+        <Button type="primary" htmlType="submit" loading={saving}>Gửi yêu cầu tạm ứng</Button>
+      </Form>
+    </section>
+  </div>;
+};

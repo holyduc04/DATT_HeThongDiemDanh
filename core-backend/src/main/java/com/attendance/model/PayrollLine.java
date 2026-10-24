@@ -45,9 +45,46 @@ public class PayrollLine {
     @Builder.Default
     private BigDecimal deductions = BigDecimal.ZERO;
 
+    @Builder.Default
+    @Column(name = "advance_amount", precision = 15, scale = 2, nullable = false)
+    private BigDecimal advanceAmount = BigDecimal.ZERO;
+
     @Column(name = "net_salary", precision = 15, scale = 2, nullable = false)
     @Builder.Default
     private BigDecimal netSalary = BigDecimal.ZERO;
+
+    @Column(name = "salary_version_id")
+    private Long salaryVersionId;
+
+    @Column(name = "allowance_rule_id")
+    private Long allowanceRuleId;
+
+    @Column(name = "branch_wage_rule_id")
+    private Long branchWageRuleId;
+
+    @Column(name = "insurance_enrollment_id")
+    private Long insuranceEnrollmentId;
+
+    @Column(name = "insurance_declaration_id")
+    private Long insuranceDeclarationId;
+
+    @Column(name = "assignment_version_id")
+    private Long assignmentVersionId;
+
+    @Column(name = "insurance_rule_id")
+    private Long insuranceRuleId;
+
+    @Builder.Default
+    @Column(name = "insurance_basis", precision = 15, scale = 2, nullable = false)
+    private BigDecimal insuranceBasis = BigDecimal.ZERO;
+
+    @Builder.Default
+    @Column(name = "employee_insurance", precision = 15, scale = 2, nullable = false)
+    private BigDecimal employeeInsurance = BigDecimal.ZERO;
+
+    @Builder.Default
+    @Column(name = "employer_insurance", precision = 15, scale = 2, nullable = false)
+    private BigDecimal employerInsurance = BigDecimal.ZERO;
 
     @Column(name = "currency", length = 10, nullable = false)
     @Builder.Default

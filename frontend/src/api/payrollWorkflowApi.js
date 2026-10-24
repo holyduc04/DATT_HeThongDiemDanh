@@ -1,0 +1,12 @@
+import axiosClient from './axiosClient';
+
+export const payrollWorkflowApi = {
+  getPeriod: (month, year) => axiosClient.get('/payroll/workflow/periods', { params: { month, year } }),
+  getMyPayslips: (month, year) => axiosClient.get('/payroll/workflow/my/payslips', { params: { month, year } }),
+  getLines: (revisionId) => axiosClient.get(`/payroll/workflow/revisions/${revisionId}/lines`),
+  calculate: (payload) => axiosClient.post('/payroll/workflow/calculate', payload),
+  verify: (revisionId) => axiosClient.post(`/payroll/workflow/revisions/${revisionId}/verify`),
+  rejectByChecker: (revisionId, payload) => axiosClient.post(`/payroll/workflow/revisions/${revisionId}/checker-reject`, payload),
+  approve: (revisionId) => axiosClient.post(`/payroll/workflow/revisions/${revisionId}/approve`),
+  rejectByApprover: (revisionId, payload) => axiosClient.post(`/payroll/workflow/revisions/${revisionId}/approver-reject`, payload),
+};

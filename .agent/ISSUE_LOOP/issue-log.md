@@ -1,5 +1,304 @@
 # Issue Log
 
+## IL-054 — Ký lệnh chi bằng khóa tạm và mất chứng cứ khi thử lại
+
+- Status: Investigating
+- Severity: High
+- Module: core-backend / disbursement / audit
+- Tags: `disbursement`, `signature`, `retry`, `audit`
+- First seen: 2026-10-24
+- Last seen: 2026-10-24
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom / Root cause
+- Khi thiếu khóa ký đã cấu hình, service tự sinh cặp RSA tạm nhưng không giữ public key; chữ ký của lệnh chi không kiểm chứng lại được. Thử lại order FAILED ghi đè mã lệnh, chữ ký và tham chiếu ngân hàng cũ, làm mất chứng cứ lần thất bại.
+
+### Resolution / Prevention
+- Chặn ký nếu không có khóa cấu hình; lưu snapshot bất biến của attempt trước khi reset order để thử lại. Bất kỳ nhánh ký/thử lại nào cũng phải giữ đủ khóa xác minh, kết quả ngân hàng và chuỗi audit.
+
+### Verification
+- Service chặn ký khi thiếu khóa tổ chức và xác minh chữ ký với public key trước SIGNED; V40 lưu lịch sử attempt trước khi reset. Backend compile và OpenAPI generator thành công. Chưa áp V40 hoặc xác minh khóa/ngân hàng thật, giữ Investigating.
+
+## IL-053 — Lệnh chi thất bại không có đường thử lại
+
+- Status: Investigating
+- Severity: High
+- Module: core-backend / frontend / disbursement
+- Tags: `disbursement`, `retry`, `payment-obligation`, `ui`
+- First seen: 2026-10-24
+- Last seen: 2026-10-24
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom / Root cause
+- V39 giới hạn một order/revision, nhưng khi đối soát thất bại order thành FAILED còn nghĩa vụ vẫn RESERVED; create chỉ nhận PENDING. Revision không thể tạo lệnh mới và không có đường thử lại trên UI.
+
+### Resolution / Prevention
+- Cung cấp thao tác thử lại có kiểm quyền, trạng thái và audit trên cùng revision/order; đồng bộ trạng thái nghĩa vụ, tránh tạo khoản chi trùng. Rà đường lỗi sau khi thêm UNIQUE vào một workflow đã có nhánh FAILED.
+
+### Verification
+- Retry trên cùng order kiểm FAILED, mã giao dịch, revision APPROVED, nghĩa vụ RESERVED và tổng tiền; V40 lưu chứng cứ. Backend compile và OpenAPI generator thành công. Chưa áp V40 hoặc kiểm ngân hàng/MySQL runtime, giữ Investigating.
+
+## IL-052 — Scope hẹp có thể xem metadata và tạo revision lương toàn công ty
+
+- Status: Investigating
+- Severity: High
+- Module: core-backend / payroll / RBAC
+- Tags: `payroll`, `scope`, `metadata`, `calculate`
+- First seen: 2026-10-24
+- Last seen: 2026-10-24
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom / Root cause
+- Endpoint period/revisions trả metadata revision toàn kỳ cho grant có scope hẹp. Endpoint calculate chỉ kiểm authority, vẫn tính toàn bộ nhân viên trong kỳ và trả tổng revision.
+
+### Resolution / Prevention
+- Kiểm tra full scope trên tất cả dòng công của kỳ trước khi tính hoặc trả metadata revision toàn công ty; chỉ trả DTO giới hạn nếu có trường hợp chỉ đọc một phần. Rà cả metadata, không chỉ dữ liệu dòng chi tiết, khi thêm grant tách lẻ.
+
+### Verification
+- Period/revisions chỉ trả run và revision khi một grant bao phủ toàn bộ dòng lương; calculate kiểm scope tất cả dòng công trước khi tạo revision. Backend compile và OpenAPI generator thành công. Chưa thử grant scope hẹp tại runtime, giữ Investigating.
+
+## IL-051 — Ngày cutover lương mới nằm giữa tháng nhưng báo cáo chặn cả tháng
+
+- Status: Investigating
+- Severity: High
+- Module: core-backend / payroll / reporting
+- Tags: `payroll`, `cutover`, `migration`, `report`
+- First seen: 2026-10-24
+- Last seen: 2026-10-24
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom / Root cause
+- V35 chỉ ghi nhận vị trí hiện tại từ `CURRENT_DATE`, trong khi bản đầu báo cáo từ 10/2026 chỉ đọc revision mới; tháng áp migration không có lịch sử vị trí đầu tháng đáng tin. Dời cứng sang 11/2026 vẫn sai nếu MySQL áp migration sau tháng 10.
+
+### Resolution / Prevention
+- Ghi mốc cutover động bằng đầu tháng tiếp theo ngày migration thực tế; đồng bộ giới hạn tính lại và nguồn báo cáo theo cùng mốc. Trước khi thay nguồn báo cáo, đối chiếu thời điểm bắt đầu của từng dữ liệu migration.
+
+### Verification
+- V35 lưu `payroll_revision_cutover`, PayrollWorkflowService và ReportService cùng đọc mốc động; backend compile và OpenAPI generator thành công. Chưa áp V35 trên MySQL/runtime, giữ Investigating.
+
+## IL-050 — Maker có thể tự phê duyệt bảng lương sau Checker
+
+- Status: Investigating
+- Severity: High
+- Module: core-backend / payroll / authorization
+- Tags: `payroll`, `sod`, `approval`
+- First seen: 2026-10-24
+- Last seen: 2026-10-24
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom / Root cause
+- `PayrollWorkflowService.approvePayroll` chỉ kiểm revision đã `VERIFIED`, chưa chặn người lập bảng lương dùng quyền Approver để tự duyệt; trái với ma trận SoD tại `docs/presentation/rbac-presentation-matrix.md`.
+
+### Resolution / Prevention
+- Kiểm tra danh tính Maker khi duyệt và áp profile SoD có hiệu lực cho các vai trò phê duyệt. Khi thêm nhánh workflow tài chính, đối chiếu cả quyền cấp và quan hệ người tham gia giữa các bước.
+
+### Verification
+- Backend đã chặn Maker tự phê duyệt revision; `mvn -q -DskipTests compile` thành công. Chưa xác minh tài khoản nhiều grant tại runtime, giữ Investigating.
+
+## IL-049 — Thay màn bảng lương làm mất lối vào tạm ứng và chi trả
+
+- Status: Investigating
+- Severity: High
+- Module: core-backend / frontend / payroll
+- Tags: `payroll`, `advance`, `disbursement`, `permission`, `ui`
+- First seen: 2026-10-24
+- Last seen: 2026-10-24
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom / Root cause
+- Route `/admin/payroll` đổi sang workflow mới nhưng thao tác tạm ứng và lệnh chi ở màn cũ không còn lối vào, dù hệ thống vẫn có grant và API tương ứng; bảng lương mới cũng chưa khấu trừ tạm ứng đã duyệt.
+
+### Resolution / Prevention
+- Nối lại UI tạm ứng, chi trả qua các route và grant phù hợp; đưa tạm ứng đã duyệt vào dòng lương trước khi tạo lệnh chi. Khi thay trang nghiệp vụ, đối chiếu toàn bộ action và permission của trang cũ với map route mới.
+
+### Verification
+- V39 lưu `advance_amount` theo revision và ràng buộc một order/revision; backend compile, OpenAPI generator và frontend build thành công. Chưa áp V39 trên MySQL hay kiểm thao tác giao diện runtime, giữ Investigating.
+
+## IL-048 — ID căn cứ tính lương chưa được ràng buộc khóa ngoại
+
+- Status: Investigating
+- Severity: Medium
+- Module: core-backend / database
+- Tags: `payroll`, `migration`, `referential-integrity`
+- First seen: 2026-10-24
+- Last seen: 2026-10-24
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom / Root cause
+- V35 và V37 ghi ID quyết định lương, phụ cấp, phân công và quy tắc vào dòng lương nhưng chưa khai báo FK; dữ liệu có thể trỏ tới bản ghi nguồn không tồn tại.
+
+### Resolution / Prevention
+- Bổ sung FK và CHECK trước khi áp V35–V38 lên MySQL; mọi cột được dùng làm chứng cứ tính lương phải có ràng buộc cơ sở dữ liệu hoặc lý do ngoại lệ rõ ràng.
+
+### Verification
+- V35/V37/V38 đã thêm FK/CHECK cho các nguồn lương; backend compile và OpenAPI generator thành công. Chưa áp migration trên MySQL, giữ Investigating.
+
+## IL-047 — Quyền thao tác lương không khớp dữ liệu và nút trên UI
+
+- Status: Investigating
+- Severity: High
+- Module: core-backend / frontend / RBAC
+- Tags: `payroll`, `permission`, `scope`, `ui`
+- First seen: 2026-10-24
+- Last seen: 2026-10-24
+- Recurrence: 3
+- Owner/agent: Codex
+
+### Symptom / Root cause
+- Grant riêng đề xuất/duyệt lương hoặc quản lý BH mở trang chế độ nhưng bộ chọn nhân viên chỉ gọi API `user:read`; nút trả bảng lương kiểm `payroll:reject` trong khi API cần `payroll:verify` hoặc `payroll:approve`. Bảng lương lấy tên qua một trang nhân viên bị giới hạn 100 người.
+- Tái diễn khi bổ sung lệnh chi: route `/admin/payroll` và API metadata kỳ lương chỉ nhận `payroll:read_all`, khiến tài khoản chỉ có `payroll:calculate`, `payroll:verify` hoặc `payroll:approve` không vào được workflow.
+- Tái diễn trong review cuối: UI chi tiết khoản chi chỉ hiện với `payroll:read_all` dù API cho grant `disbursement:create`, `disbursement:sign_approve`, `payroll:export_unc` và `payroll:reconcile_paid`; xem IL-053 cho nhánh thất bại.
+- Tái diễn ở bộ chọn nhân viên dùng union nhiều grant: tài khoản có các scope khác nhau có thể chọn người nằm ngoài scope của action cụ thể và chỉ bị từ chối sau khi gửi form.
+
+### Resolution / Prevention
+- Cung cấp selector theo chính phạm vi grant nghiệp vụ, trả tên trên dòng lương theo quyền đọc lương; mỗi nút dùng đúng quyền mà endpoint yêu cầu. Đối chiếu menu → route → action → API cả với grant tách lẻ.
+- Prevention bổ sung: với mỗi action grant, kiểm tra có đường đi từ sidebar đến metadata và dòng chi tiết cần thiết; không mặc định grant đọc tổng hợp đi kèm grant thao tác.
+- Prevention bổ sung: bảng permission phải so cả điều kiện render từng cột/bảng chi tiết với danh sách grant của GET tương ứng.
+- Prevention bổ sung: selector và trạng thái nút phải được tính theo grant của thao tác sắp thực hiện, không dựa trên hợp phạm vi của mọi grant trong trang.
+
+### Verification
+- Selector, dòng lương và các action đã nối theo grant; route/period metadata mở cho calculate/verify/approve. Frontend build và backend compile thành công; chưa nhập vai từng grant tại runtime, giữ Investigating.
+
+### History
+- 2026-10-24: tái diễn trong task bổ sung tạm ứng/chi trả và chốt workflow lương; đã yêu cầu đồng bộ grant route và API metadata.
+- 2026-10-24: tái diễn trong review cuối của giao diện lệnh chi khi bảng chi tiết còn bị ràng buộc sai grant.
+- 2026-10-24: tái diễn khi review selector nhân viên dùng cho nhiều thao tác có scope khác nhau.
+
+## IL-046 — Khoản BH phải nộp bị che khi vượt lương phát sinh
+
+- Status: Investigating
+- Severity: High
+- Module: core-backend / payroll / insurance
+- Tags: `payroll`, `insurance`, `reconciliation`
+- First seen: 2026-10-24
+- Last seen: 2026-10-24
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom / Root cause
+- `PayrollWorkflowService` ép thực nhận âm thành 0 nhưng vẫn ghi toàn bộ BH người lao động là đã khấu trừ; trường hợp lương phát sinh thấp hơn BH tháng làm mất khoản cần thu/đối soát.
+
+### Resolution / Prevention
+- Chặn tính lương khi thiếu mô hình xử lý khoản chênh, hoặc lưu nghĩa vụ còn lại riêng; không âm thầm điều chỉnh số thực nhận.
+
+### Verification
+- Payroll từ chối revision có net âm thay vì ghi 0; backend compile thành công. Chưa kiểm dữ liệu MySQL/runtime, giữ Investigating.
+
+## IL-045 — Ca ngày nghỉ/lễ được tính như ngày thường
+
+- Status: Investigating
+- Severity: High
+- Module: core-backend / timesheet / payroll
+- Tags: `holiday`, `rest-day`, `overtime`, `payroll`
+- First seen: 2026-10-24
+- Last seen: 2026-10-24
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom / Root cause
+- Ngày nghỉ/lễ bị loại khỏi mẫu số công chuẩn nhưng dòng ca ngày đó vẫn có giờ trả lương; khi không ghi OT, payroll cộng thêm một ngày theo đơn giá thường dù chưa có chính sách ngày nghỉ/lễ.
+
+### Resolution / Prevention
+- Chặn chụp công/tính lương ca ngày nghỉ/lễ khi chưa có chính sách đơn giá đã phê duyệt; ngày loại khỏi mẫu số phải được phân loại rõ trước khi cộng tiền.
+
+### Verification
+- Daily snapshot chặn ca/chấm công ngày nghỉ/lễ khi thiếu chính sách; backend compile thành công. Chưa kiểm dữ liệu MySQL/runtime, giữ Investigating.
+
+## IL-044 — Workflow lương thiếu schema request trong OpenAPI
+
+- Status: Investigating
+- Severity: Medium
+- Module: core-backend / frontend / OpenAPI
+- Tags: `openapi`, `payroll`, `contract`, `frontend`
+- First seen: 2026-10-24
+- Last seen: 2026-10-24
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom
+- Frontend không thể nối thao tác tính lương và từ chối revision theo nguồn contract vì request của API là `Map` không mô tả cấu trúc trường trong OpenAPI.
+
+### Root cause / Resolution
+- Controller dùng request generic thay vì DTO có kiểu. Đổi sang `CalculatePayrollRequest` và `RejectPayrollRequest`, tạo lại OpenAPI từ backend và nối UI theo schema generated.
+
+### Prevention
+- Endpoint workflow mới phải có request/response typed; kiểm tra schema generated trước khi nối action trong frontend.
+
+### Verification
+- Backend compile và OpenAPI generated có DTO `CalculatePayrollRequest`/`RejectPayrollRequest`; frontend đã nối nút tính lương và `npm.cmd run build` thành công. Chưa xác minh API runtime, giữ Investigating.
+
+## IL-043 — Bảng công tháng tự gán 176 giờ thay vì lấy chứng từ theo ngày
+
+- Status: Investigating
+- Severity: Critical
+- Module: core-backend / timesheet / payroll
+- Tags: `timesheet`, `attendance`, `leave`, `payroll`, `daily-snapshot`
+- First seen: 2026-10-24
+- Last seen: 2026-10-24
+- Recurrence: 1
+- Owner/agent: Codex
+
+### Symptom
+- Bản chụp bảng công ghi giờ chuẩn và giờ thực tế 176 cho mọi nhân viên, nên người mới vào giữa tháng, vắng mặt hoặc có đơn nghỉ vẫn có thể được tính đủ lương tháng.
+
+### Root cause
+- `TimesheetService.snapshotTimesheetLines` dùng hằng số 176 giờ và không tổng hợp lịch ca, chấm công, đơn nghỉ đã duyệt theo từng ngày.
+- `AttendanceService` trừ mặc định 60 phút cho ca từ 4 giờ dù ca có thể không cấu hình giờ nghỉ, làm sai số giờ thực tế so với giờ ca.
+- Trong task thay snapshot theo ngày, `DailyTimesheetSnapshotService` chỉ gom nhân viên từ lương/lịch/chấm công/đơn nghỉ, bỏ sót người đang làm việc mà thiếu tất cả nguồn trên.
+
+### Resolution / workaround
+- V36 và `DailyTimesheetSnapshotService` lưu dòng công theo ngày với chứng từ lịch ca/chấm công/đơn nghỉ; bảng công tháng tổng hợp từ các dòng này. Thiếu hoặc xung đột nguồn thì chặn khóa công và tính lương.
+- Dùng thời lượng nghỉ của chính ca khi tính công; mở loại đơn nghỉ không lương để xác định số ngày nghỉ không hưởng lương cho bảo hiểm.
+
+### Prevention
+- Không tạo giờ công cố định thay dữ liệu nguồn. Mọi dòng lương phải truy được ngày công, chính sách có hiệu lực và phiên bản bảng công đã khóa.
+- Đối chiếu cách tính giờ nghỉ của ca ở Attendance và Timesheet khi sửa một trong hai luồng.
+- Tập ứng viên khóa công phải bắt đầu từ hồ sơ việc làm giao kỳ; review case nhân viên mới chưa có lịch/lương và xác nhận hệ thống báo thiếu nguồn.
+
+### Verification
+- `mvn.cmd -q -DskipTests compile` và `git diff --check` thành công sau V36; chưa áp V36 lên MySQL, chạy test, xác minh dữ liệu vận hành hoặc review độc lập cuối.
+
+### History
+- 2026-10-24: phát hiện khi tích hợp lương theo quyết định có hiệu lực và ngày công thực tế.
+- 2026-10-24: tái diễn trong task daily snapshot do tập ứng viên không bao gồm hồ sơ việc làm đang hiệu lực; bổ sung kiểm tra fail-closed cho người thiếu lịch/chứng từ.
+
+## IL-042 — Lương và chế độ bị nhập tùy ý khi tạo/sửa nhân viên
+
+- Status: Investigating
+- Severity: High
+- Module: core-backend / frontend / payroll
+- Tags: `onboarding`, `salary`, `allowance`, `insurance`, `payroll-policy`
+- First seen: 2026-10-24
+- Last seen: 2026-10-24
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom
+- Form thêm/sửa nhân viên cho nhập lương, phụ cấp và lương đóng BHXH; báo cáo lương dùng 10,5% và lương mặc định 10 triệu không theo quyết định có hiệu lực.
+
+### Root cause
+- Verified root cause: `AdminController` lưu các trường tài chính trực tiếp trên `users`; `ReportService` đọc lại và tính bảo hiểm từ hằng số; `PayrollWorkflowService` dự phòng từ `users.base_salary` khi thiếu phiên bản lương.
+
+### Resolution / workaround
+- Tách tài khoản khỏi lương và chế độ, thêm V35 cho phụ cấp chức danh, quy tắc BH, lương tối thiểu vùng theo chi nhánh và hồ sơ tham gia; chỉ tính từ quyết định và chính sách có ngày hiệu lực, duyệt và nguồn tham chiếu. Các giá trị legacy giữ để đối chiếu, không tự chuyển thành quyết định đã duyệt.
+
+### Prevention
+- Khi thêm trường tài chính, không nhận trên API tạo/sửa tài khoản; phải có workflow phê duyệt và bản ghi hiệu lực. Chặn tính lương nếu thiếu nguồn chính sách, không fallback sang giá trị mặc định.
+
+### Verification
+- Compile backend và OpenAPI generator trên H2 cô lập đã chạy; chưa áp V35 lên MySQL, chưa xác minh đầy đủ điều kiện tham gia BH theo từng loại hợp đồng và biến động giữa kỳ, giữ Investigating.
+- Kỳ lương trước cutover chưa khóa không được tái tính bằng chính sách V35 vì phân công chỉ có lịch sử từ ngày migration; cần báo không đủ chứng cứ thay vì suy diễn.
+
+### History
+- 2026-10-24: ghi nhận và triển khai bước tách nguồn lương/chế độ; chờ review độc lập và xác minh dữ liệu vận hành.
+
 ## IL-039 — Check constraint chức danh không nhận role HR/Payroll hiện hành
 
 - Status: Open

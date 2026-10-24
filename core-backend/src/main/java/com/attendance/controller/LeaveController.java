@@ -61,6 +61,13 @@ public class LeaveController {
 
         User user = authenticatedUserService.getCurrentUser();
 
+        LeaveRequestType requestType;
+        try {
+            requestType = LeaveRequestType.valueOf(type);
+        } catch (IllegalArgumentException | NullPointerException ex) {
+            throw new AppException(ErrorCode.VAL_INVALID_INPUT, "Loại đơn không hợp lệ");
+        }
+
         Date sqlStartDate;
         Date sqlEndDate;
         try {
@@ -79,7 +86,7 @@ public class LeaveController {
             throw new AppException(ErrorCode.LEAVE_DATE_OVERLAPPING);
         }
 
-        if (LeaveRequestType.NGHI_PHEP.value().equals(type)) {
+        if (requestType == LeaveRequestType.NGHI_PHEP) {
             long daysOff = 0;
             LocalDate temp = sqlStartDate.toLocalDate();
             LocalDate end = sqlEndDate.toLocalDate();
@@ -102,7 +109,7 @@ public class LeaveController {
 
         LeaveRequest request = LeaveRequest.builder()
                 .user(user)
-                .type(type)
+                .type(requestType.value())
                 .startDate(sqlStartDate)
                 .endDate(sqlEndDate)
                 .reason(reason)
@@ -111,7 +118,8 @@ public class LeaveController {
 
         LeaveRequest saved = leaveRequestRepository.save(request);
 
-        String thongBao = "🔔 Có đơn " + (LeaveRequestType.NGHI_PHEP.value().equals(type) ? "xin nghỉ phép" : "xin làm OT")
+        String thongBao = "🔔 Có đơn " + (requestType == LeaveRequestType.NGHI_PHEP ? "xin nghỉ phép"
+                : requestType == LeaveRequestType.NGHI_KHONG_LUONG ? "xin nghỉ không hưởng lương" : "xin làm OT")
                 + " mới từ: " + user.getFullName();
         messagingTemplate.convertAndSend("/topic/leaves", thongBao);
 
@@ -158,7 +166,8 @@ public class LeaveController {
 
         String oldValues = describeLeave(leave);
 
-        if (newStatus == ApprovalStatus.APPROVED && LeaveRequestType.NGHI_PHEP.value().equals(leave.getType())) {
+        if (newStatus == ApprovalStatus.APPROVED && (LeaveRequestType.NGHI_PHEP.value().equals(leave.getType())
+                || LeaveRequestType.NGHI_KHONG_LUONG.value().equals(leave.getType()))) {
             LocalDate start = leave.getStartDate().toLocalDate();
             LocalDate end = leave.getEndDate().toLocalDate();
 
@@ -172,7 +181,7 @@ public class LeaveController {
             }
 
             User employee = leave.getUser();
-            if (employee.getLeaveBalance() != null) {
+            if (LeaveRequestType.NGHI_PHEP.value().equals(leave.getType()) && employee.getLeaveBalance() != null) {
                 if (employee.getLeaveBalance() < daysOff) {
                     throw new AppException(ErrorCode.INSUFFICIENT_LEAVE_BALANCE,
                             "Quỹ phép của nhân viên không đủ (Chỉ còn " + employee.getLeaveBalance() + " ngày)!");
@@ -186,14 +195,21 @@ public class LeaveController {
                 if (workingDayService.isWorkingDay(temp)) {
                     Date loopDate = Date.valueOf(temp);
                     for (var schedule : scheduleRepository.findByUserIdAndScheduleDateOrderByShiftStartTimeAsc(employee.getId(), loopDate)) {
-                        boolean exists = attendanceRepository.findByUserIdAndDateAndShiftId(
-                                employee.getId(), loopDate, schedule.getShift().getId()).isPresent();
-                        if (!exists) {
+                        Optional<Attendance> existing = attendanceRepository.findByUserIdAndDateAndShiftId(
+                                employee.getId(), loopDate, schedule.getShift().getId());
+                        if (existing.isPresent() && existing.get().getStatus() == com.attendance.enums.AttendanceStatus.ABSENT) {
+                            existing.get().setStatus(com.attendance.enums.AttendanceStatus.APPROVED_LEAVE);
+                            existing.get().setNote("Nghỉ được duyệt: " + leave.getReason());
+                            attendanceRepository.save(existing.get());
+                        } else if (existing.isPresent() && existing.get().getStatus() != com.attendance.enums.AttendanceStatus.APPROVED_LEAVE) {
+                            throw new AppException(ErrorCode.VAL_INVALID_INPUT,
+                                    "Không thể duyệt nghỉ khi ca đã có chấm công ngày " + temp);
+                        } else if (existing.isEmpty()) {
                             Attendance autoLog = Attendance.builder()
                                     .user(employee).shift(schedule.getShift()).branch(employee.getBranch())
                                     .date(loopDate)
                                     .status(com.attendance.enums.AttendanceStatus.APPROVED_LEAVE)
-                                    .note("Nghỉ phép: " + leave.getReason())
+                                    .note("Nghỉ được duyệt: " + leave.getReason())
                                     .build();
                             attendanceRepository.save(autoLog);
                         }

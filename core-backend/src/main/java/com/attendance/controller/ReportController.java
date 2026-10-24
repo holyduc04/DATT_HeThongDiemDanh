@@ -312,8 +312,9 @@ public class ReportController {
             throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền xem bảng lương!");
         }
 
-        List<PayrollResponseDTO> payrollList = reportService.generateMonthlyPayroll(
-                month, year, dataScopeService.currentTenantId(), dataScopeService.visibleUserIds("payroll:read_all"));
+        List<PayrollResponseDTO> payrollList = reportService.getPayrollPeriodDetails(
+                month, year, dataScopeService.currentTenantId(),
+                dataScopeService.visibleUserIds("payroll:read_all")).getRecords();
 
         var stream = reportService.exportPayrollReport(payrollList, month, year);
 

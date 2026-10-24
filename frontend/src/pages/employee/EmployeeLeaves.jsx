@@ -99,7 +99,7 @@ export const EmployeeLeaves = () => {
     loadData();
   }, [loadData]);
 
-  // Submit Leave (Nghỉ phép / OT)
+  // Submit leave or overtime using the codes defined by the backend contract.
   const handleLeaveSubmit = async (values) => {
     setSubmitting(true);
     try {
@@ -202,7 +202,7 @@ export const EmployeeLeaves = () => {
         <div>
           <h2 className="text-xl font-bold text-slate-800">Quản Lý Đơn Từ Cá Nhân</h2>
           <p className="text-xs text-slate-500 mt-1">
-            Theo dõi và nộp đơn xin nghỉ phép, làm thêm giờ, đổi ca làm việc và giải trình giờ công.
+            Theo dõi và nộp đơn nghỉ phép, nghỉ không hưởng lương, làm thêm giờ, đổi ca và giải trình giờ công.
           </p>
         </div>
 
@@ -211,7 +211,7 @@ export const EmployeeLeaves = () => {
             onClick={() => setLeaveModalOpen(true)}
             className="inline-flex items-center gap-2 px-3 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-xs transition"
           >
-            <Plus size={15} /> Tạo Đơn Nghỉ / OT
+            <Plus size={15} /> Tạo đơn nghỉ / OT
           </button>}
           {canSubmitShiftChange && <button
             onClick={() => setShiftModalOpen(true)}
@@ -253,7 +253,7 @@ export const EmployeeLeaves = () => {
           items={[
             {
               key: 'leaves',
-              label: 'Nghỉ phép & làm thêm giờ',
+              label: 'Nghỉ phép, nghỉ không lương & OT',
               children: (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
@@ -280,7 +280,7 @@ export const EmployeeLeaves = () => {
                       ) : leaves.length === 0 ? (
                         <tr>
                           <td colSpan={7} className="py-6 text-center text-slate-400">
-                            {loadError ? 'Không tải được danh sách đơn. Vui lòng thử lại.' : 'Bạn chưa nộp đơn nghỉ phép hoặc tăng ca nào.'}
+                            {loadError ? 'Không tải được danh sách đơn. Vui lòng thử lại.' : 'Bạn chưa nộp đơn nghỉ hoặc làm thêm giờ nào.'}
                           </td>
                         </tr>
                       ) : (
@@ -420,9 +420,9 @@ export const EmployeeLeaves = () => {
         />
       </div>
 
-      {/* Modal 1: Đơn Nghỉ phép / OT */}
+      {/* Modal 1: Đơn nghỉ / OT */}
       <Modal
-        title="Tạo đơn nghỉ phép / làm thêm giờ"
+        title="Tạo đơn nghỉ / làm thêm giờ"
         open={leaveModalOpen}
         onCancel={() => setLeaveModalOpen(false)}
         footer={null}
@@ -434,6 +434,7 @@ export const EmployeeLeaves = () => {
             label="Loại đơn"
             initialValue="NGHI_PHEP"
             rules={[{ required: true, message: 'Vui lòng chọn loại đơn!' }]}
+            extra="Nghỉ không hưởng lương chỉ được ghi nhận khi đơn được duyệt; những ngày này có thể ảnh hưởng đến lương và bảo hiểm."
           >
             <Select options={LEAVE_REQUEST_TYPE_OPTIONS} />
           </Form.Item>

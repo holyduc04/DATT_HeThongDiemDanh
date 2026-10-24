@@ -3,7 +3,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity, BadgeDollarSign, Building2, CalendarDays, CalendarClock, Camera, ChevronDown,
   Clock, FileCheck, FileText, History, KeyRound, LayoutDashboard, LogOut,
-  Menu, Network, Shield, ShieldAlert, Sliders, UserPlus, UserRound, Users, X,
+  Menu, Network, Shield, ShieldAlert, Sliders, UserPlus, UserRound, Users, Wallet, X,
 } from 'lucide-react';
 import { notification } from 'antd';
 import { Client } from '@stomp/stompjs';
@@ -18,6 +18,7 @@ const icons = {
   '/employee/schedule': CalendarDays,
   '/employee/leaves': FileText,
   '/employee/profile': UserRound,
+  '/employee/compensation': Wallet,
   '/admin/dashboard': LayoutDashboard,
   '/admin/users': Users,
   '/admin/users/add': UserPlus,
@@ -29,6 +30,9 @@ const icons = {
   '/admin/timesheets': CalendarClock,
   '/admin/leaves': FileCheck,
   '/admin/payroll': BadgeDollarSign,
+  '/admin/advances': Wallet,
+  '/admin/disbursements': BadgeDollarSign,
+  '/admin/compensation': Wallet,
   '/admin/audit-logs': ShieldAlert,
   '/admin/metadata': Sliders,
   '/admin/system-monitoring': Activity,

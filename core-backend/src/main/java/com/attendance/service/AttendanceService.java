@@ -146,6 +146,7 @@ public class AttendanceService {
         int totalMinutes = calculateActualWorkingMinutes(checkInTime, now, effectiveShift, user, today);
 
         attendance.setTotalHours(totalMinutes); // Lưu số phút vào DB
+        attendance.setOvertimeMinutes(calculateApprovedOvertimeMinutes(effectiveShift, user, today, now, totalMinutes));
 
         calculateAndSetCheckOutStatus(attendance, user, now, today);
         return attendanceRepository.save(attendance);
@@ -208,9 +209,7 @@ public class AttendanceService {
         if (inTime == null || outTime == null || inTime.isAfter(outTime)) return 0;
 
         if (shift == null) {
-            int minutes = (int) java.time.Duration.between(inTime, outTime).toMinutes();
-            if (minutes >= 240) minutes -= 60; 
-            return Math.max(minutes, 0);
+            return Math.max((int) java.time.Duration.between(inTime, outTime).toMinutes(), 0);
         }
 
         LocalTime shiftStart = shift.getStartTime();
@@ -239,11 +238,33 @@ public class AttendanceService {
         if (validIn.isAfter(validOut)) return 0;
 
         int totalMinutes = (int) java.time.Duration.between(validIn, validOut).toMinutes();
-
-        if (totalMinutes >= 240) {
-            totalMinutes -= 60;
-        }
+        totalMinutes -= configuredBreakMinutes(shift, startCap, validIn, validOut);
 
         return Math.max(totalMinutes, 0);
+    }
+
+    private int configuredBreakMinutes(Shift shift, LocalDateTime shiftStart,
+                                       LocalDateTime validIn, LocalDateTime validOut) {
+        if (shift.getBreakStartTime() != null && shift.getBreakEndTime() != null) {
+            LocalDateTime breakStart = shiftStart.toLocalDate().atTime(shift.getBreakStartTime());
+            if (breakStart.isBefore(shiftStart)) breakStart = breakStart.plusDays(1);
+            LocalDateTime breakEnd = shiftStart.toLocalDate().atTime(shift.getBreakEndTime());
+            if (!breakEnd.isAfter(breakStart)) breakEnd = breakEnd.plusDays(1);
+            LocalDateTime overlapStart = validIn.isAfter(breakStart) ? validIn : breakStart;
+            LocalDateTime overlapEnd = validOut.isBefore(breakEnd) ? validOut : breakEnd;
+            return (int) Math.max(0, java.time.Duration.between(overlapStart, overlapEnd).toMinutes());
+        }
+        int configured = shift.getBreakDurationMinutes() == null ? 0 : shift.getBreakDurationMinutes();
+        if (configured < 0) throw new AppException(ErrorCode.VAL_INVALID_INPUT, "Thời gian nghỉ giữa ca không hợp lệ");
+        return Math.min(configured, (int) java.time.Duration.between(validIn, validOut).toMinutes());
+    }
+
+    public int calculateApprovedOvertimeMinutes(Shift shift, User user, Date workDate,
+                                                 LocalDateTime checkOut, int totalMinutes) {
+        if (shift == null || leaveRequestRepository.countApprovedOT(user.getId(), workDate) == 0) return 0;
+        LocalDateTime shiftEnd = workDate.toLocalDate().atTime(shift.getEndTime());
+        if (!shift.getEndTime().isAfter(shift.getStartTime())) shiftEnd = shiftEnd.plusDays(1);
+        return Math.min(totalMinutes, (int) Math.max(0,
+                java.time.Duration.between(shiftEnd, checkOut).toMinutes()));
     }
 }

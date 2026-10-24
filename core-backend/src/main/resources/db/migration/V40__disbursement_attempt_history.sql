@@ -1,0 +1,30 @@
+-- Immutable evidence of a failed bank submission before the logical order is
+-- reset for a new signing/export attempt. Application code only inserts here.
+CREATE TABLE disbursement_attempt_history (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    order_id BIGINT NOT NULL,
+    attempt_number INT NOT NULL,
+    payroll_revision_id BIGINT NOT NULL,
+    order_code VARCHAR(50) NOT NULL,
+    status VARCHAR(30) NOT NULL,
+    total_amount BIGINT NOT NULL,
+    total_recipients INT NOT NULL,
+    payload_hash VARCHAR(64) NULL,
+    signature TEXT NULL,
+    created_by_user_id BIGINT NULL,
+    signed_by_user_id BIGINT NULL,
+    signed_by_name VARCHAR(150) NULL,
+    signed_at DATETIME NULL,
+    bank_transaction_id VARCHAR(100) NOT NULL,
+    error_details TEXT NULL,
+    items_snapshot JSON NOT NULL,
+    retry_reason VARCHAR(500) NOT NULL,
+    captured_by_user_id BIGINT NOT NULL,
+    captured_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_disbursement_attempt_order FOREIGN KEY (order_id) REFERENCES bank_disbursement_orders(id),
+    CONSTRAINT fk_disbursement_attempt_revision FOREIGN KEY (payroll_revision_id) REFERENCES payroll_revisions(id),
+    CONSTRAINT uq_disbursement_attempt_number UNIQUE (order_id, attempt_number),
+    CONSTRAINT uq_disbursement_attempt_code UNIQUE (order_code),
+    CONSTRAINT chk_disbursement_attempt_number CHECK (attempt_number > 0),
+    CONSTRAINT chk_disbursement_attempt_total CHECK (total_amount >= 0 AND total_recipients > 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

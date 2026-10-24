@@ -1,5 +1,83 @@
 # Frontend Changelog
 
+2026-10-24 ; Changed - Khôi phục lối vào tạm ứng và chi trả trong giao diện lương mới
+
+#### Mô tả:
+- Thêm trang tạm ứng lương quản trị theo kỳ, hiển thị yêu cầu, form tạo hộ theo danh sách nhân viên scoped và thao tác duyệt/từ chối theo `payroll:adjustment_create`.
+- Trang lương của nhân viên hiển thị yêu cầu tạm ứng của chính mình, form gửi yêu cầu và chi tiết phiếu lương đã duyệt theo kỳ từ `/payroll/workflow/my/payslips`.
+- Thêm trang lệnh chi theo revision đã duyệt: xem order, tạo, ký, ghi nhận xuất UNC, đối soát và xem khoản chi theo grant tương ứng.
+- Cho các grant tạo/ký/xuất/đối soát xem khoản chi trong lệnh trước khi thao tác, theo quyền GET items của backend.
+- Khi backend lọc kỳ theo phạm vi, trang bảng lương/lệnh chi hiển thị trạng thái không có bản được phép xem thay vì khẳng định toàn kỳ chưa có dữ liệu.
+- Selector hồ sơ chế độ gọi `/compensation/employees?permission=<grant>` theo từng quyền và chỉ mở bảng/form tương ứng cho nhân viên nằm trong scope của grant đó; tránh chọn theo hợp scope rồi thao tác bị từ chối.
+- Tài khoản chỉ có quyền xử lý lương hoặc bảo hiểm mở thẳng tab nghiệp vụ, không thấy tab chính sách rỗng.
+- Thêm thao tác thử lại lệnh chi thất bại có lý do theo OpenAPI; đối soát yêu cầu mã tham chiếu ngân hàng ở cả kết quả thành công và thất bại.
+- Bảng lương quản trị và phiếu lương cá nhân hiển thị khoản tạm ứng được backend tính trong revision line.
+- Thêm menu tạm ứng/lệnh chi trong `roleUiMap.tsx` và icon trong sidebar dùng chung.
+
+#### Notes:
+- Dữ liệu tạm ứng lấy từ `/salary-advances` và `/salary-advances/my` theo OpenAPI; số tiền chưa duyệt không được coi là khoản đã khấu trừ.
+- API `export-unc` trả trạng thái order, không trả tệp tải xuống; UI ghi rõ đây là thao tác ghi nhận xuất.
+- `npm.cmd run build` thành công sau khi đối chiếu OpenAPI cuối (Vite 3530 modules).
+
+#### Pending:
+- Chưa kiểm tra trực quan với tài khoản demo hoặc chạy test.
+
+2026-10-24 ; Changed - Đồng bộ màn lương, bảo hiểm và bảng lương theo quy trình duyệt
+
+#### Mô tả:
+- Form tiếp nhận nhân viên không nhập tiền lương, phụ cấp hay mức bảo hiểm tùy ý; sau tạo tài khoản mở bước thiết lập chế độ theo quyền.
+- Trang `CompensationPolicies.jsx` nối OpenAPI mới cho quyết định lương, phụ cấp cố định theo chức danh, hồ sơ tham gia bảo hiểm suy ra từ hợp đồng và kê khai căn cứ bảo hiểm tháng. Mức bảo hiểm theo pháp luật và lương tối thiểu vùng chỉ đọc.
+- Thêm `EmployeeCompensation.jsx` và route tự phục vụ theo `payroll:read_own`: xem quyết định lương, phụ cấp, tham gia bảo hiểm và phiếu lương đã duyệt.
+- Route quản trị lương dùng `PayrollWorkflow.jsx` với kỳ và bản lương từ `/payroll/workflow/periods`, chi tiết từ revision line; tính lương, thẩm tra, phê duyệt và trả lại có lý do theo trạng thái và permission. Bản chưa duyệt hiện cảnh báo rõ.
+- Cập nhật `roleUiMap.tsx`, sidebar và nhãn enum tiếng Việt để menu, route và thao tác dùng grant mới của phụ cấp, bảo hiểm, lương.
+- Trang chế độ chọn nhân viên qua `GET /compensation/employees` đã lọc phạm vi, không phụ thuộc danh sách người dùng quản trị hay hiển thị người ngoài scope. Dòng bảng lương dùng tên từ `PayrollLineResponseDTO`, không tải danh sách 1000 tài khoản để ghép tên.
+- Nút trả lại ở bước thẩm tra dùng `payroll:verify`; bước phê duyệt dùng `payroll:approve`, đúng quyền của API tương ứng.
+
+#### Notes:
+- OpenAPI generated là nguồn hợp đồng API. Không gửi tỷ lệ bảo hiểm, mức lương vùng hay công tắc chọn bảo hiểm tùy ý; backend xác định mức đóng từ hồ sơ và quy định có hiệu lực.
+- `npm.cmd run build` thành công, Vite 3526 modules. Chưa chạy test hoặc xem trực quan với tài khoản demo.
+
+#### Pending:
+- Màn bảng lương cũ ở `Payroll.jsx` không còn được route sử dụng; các chức năng tạm ứng và lệnh chi cũ cần chuyển sang quy trình mới sau khi có contract phù hợp.
+
+2026-10-24 ; Changed - Mở đơn nghỉ không hưởng lương trong màn tự phục vụ
+
+#### Mô tả:
+- `EmployeeLeaves.jsx` cho nhân viên chọn nghỉ không hưởng lương trong loại đơn, sửa nhãn và hướng dẫn tác động đến lương, bảo hiểm.
+- `displayLabels.js` dùng mã OT chuẩn khi gửi đơn; giữ mã cũ để hiển thị lịch sử.
+
+#### Notes:
+- Đơn không hưởng lương chỉ ảnh hưởng kỳ công và lương sau khi được duyệt theo contract backend.
+
+#### Pending:
+- Chưa kiểm tra trực quan luồng gửi/duyệt đơn với backend mới.
+
+2026-10-24 ; Changed - Tách tiền lương và chế độ khỏi form tài khoản nhân viên
+
+#### Mô tả:
+- Bỏ các ô và payload nhập tùy ý lương cơ bản, phụ cấp và lương đóng bảo hiểm khỏi `AddUser.jsx`.
+- `ManageUsers.jsx` không gửi lại các số tiền tài chính cũ khi chỉnh sửa thông tin nhân sự; backend cần giữ nguyên dữ liệu đã có và xử lý chính sách theo luồng riêng.
+- Bỏ cột lương legacy khỏi danh sách nhân viên vì quyết định lương được quản lý bằng phiên bản hợp đồng mới, tránh hiển thị số lỗi thời.
+- Thêm nút mở trực tiếp lương và chế độ từ từng hồ sơ nhân viên khi tài khoản có quyền; trang đích chọn sẵn nhân viên theo điều hướng nội bộ.
+- Sau khi tạo tài khoản, chuyển đến bước lương và chế độ nếu có quyền; hiển thị trạng thái quyết định lương, hồ sơ tham gia bảo hiểm và quy định phụ cấp theo chức danh, cùng chỉ dẫn cho bước còn thiếu.
+- Sửa hướng dẫn trên form: việc tạo tài khoản không đồng thời thiết lập hợp đồng/chế độ; bỏ lời hứa gửi email khi SMTP chưa cấu hình.
+- Bỏ mô tả tỷ lệ bảo hiểm cố định 10,5% và công thức minh họa cứng trên `Payroll.jsx`; nhãn khoản khấu trừ phản ánh dữ liệu kỳ lương.
+- Thêm `CompensationPolicies.jsx` và `compensationApi.js` theo OpenAPI generated: xem/ban hành phụ cấp chức danh; chỉ đọc tỷ lệ và trần bảo hiểm theo văn bản pháp luật; xem/đề xuất/phê duyệt quyết định lương cá nhân theo grant.
+- Đồng bộ OpenAPI bản mới: chỉ đọc lương tối thiểu vùng theo từng chi nhánh, quản lý hồ sơ tham gia BHXH/BHYT/BHTN theo hợp đồng nhân viên; bỏ hai giới hạn bảo hiểm toàn cục không đúng phạm vi.
+- Đăng ký route trong `roleUiMap.tsx` cho HR, Payroll và Executive; thêm nhãn tiếng Việt cho trạng thái quyết định lương trong `displayLabels.js`.
+- Gỡ hai permission đã có luồng lương khỏi danh sách `pending` của HR/Executive; thêm icon riêng cho route chế độ trong sidebar dùng chung.
+- Quyền phê duyệt lương độc lập có thể xem đề xuất trong phạm vi được backend cho phép và thực hiện phê duyệt, không phụ thuộc grant đọc lương hợp đồng riêng.
+
+#### Notes:
+- `User` trong OpenAPI hiện chưa có trường required cho các khoản này; màn tạo nhân viên chỉ gửi thông tin nhân sự và ảnh.
+- Chức danh tiếp tục được chọn để xác định chính sách phụ cấp theo phiên bản có hiệu lực.
+- Giao diện quản trị thông thường không cho nhập tỷ lệ bảo hiểm hay lương vùng; các quy tắc pháp luật cần quy trình cập nhật phiên bản được kiểm soát riêng.
+- Phụ cấp chức danh cố định theo tháng luôn tính trong căn cứ bảo hiểm theo mô hình đã chốt; không có công tắc để người dùng tùy ý loại khỏi căn cứ.
+
+#### Pending:
+- Chưa kiểm tra UI trực quan với tài khoản demo; backend xác nhận danh mục chức danh, chi nhánh và danh sách nhân viên theo phạm vi đều đọc được bởi các role liên quan.
+- `npm.cmd run build` thành công sau phần bổ sung chỉ dẫn tiếp nhận (Vite 3526 modules); chưa kiểm tra trực quan với tài khoản demo.
+
 2026-10-24 ; Fix - Hướng dẫn màn phân công ca theo lịch thực tế
 
 #### Mô tả:

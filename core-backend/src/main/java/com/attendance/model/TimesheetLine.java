@@ -44,6 +44,22 @@ public class TimesheetLine {
     @Builder.Default
     private BigDecimal actualHours = BigDecimal.ZERO;
 
+    @Column(name = "paid_hours", precision = 10, scale = 2, nullable = false)
+    @Builder.Default
+    private BigDecimal paidHours = BigDecimal.ZERO;
+
+    @Column(name = "unpaid_hours", precision = 10, scale = 2, nullable = false)
+    @Builder.Default
+    private BigDecimal unpaidHours = BigDecimal.ZERO;
+
+    @Column(name = "unpaid_leave_workdays", nullable = false)
+    @Builder.Default
+    private Integer unpaidLeaveWorkdays = 0;
+
+    @Column(name = "nominal_workdays", nullable = false)
+    @Builder.Default
+    private Integer nominalWorkdays = 0;
+
     @Column(name = "late_minutes", nullable = false)
     @Builder.Default
     private Integer lateMinutes = 0;

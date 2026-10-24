@@ -435,7 +435,7 @@ export const Payroll = () => {
             )}
           </div>
           <p className="text-xs text-slate-500 mt-1">
-            Mô hình tính lương chuẩn doanh nghiệp: Chuẩn 26 ngày công, đơn giá theo Tổng thu nhập, Chủ nhật x200%, OT x150%, khấu trừ BHXH 10.5%.
+            Các khoản lương, phụ cấp và bảo hiểm được lấy từ dữ liệu kỳ lương và chính sách có hiệu lực.
           </p>
         </div>
 
@@ -574,7 +574,7 @@ export const Payroll = () => {
             <ShieldCheck size={24} />
           </div>
           <div>
-            <div className="text-xs text-slate-500 font-medium">Tổng trích BHXH (10.5%)</div>
+            <div className="text-xs text-slate-500 font-medium">Tổng bảo hiểm người lao động đóng</div>
             <div className="text-xl font-bold text-blue-700">
               {Number(totalInsuranceDeduction).toLocaleString('vi-VN')} <span className="text-xs font-normal text-slate-400">đ</span>
             </div>
@@ -602,28 +602,6 @@ export const Payroll = () => {
             <div className="text-xl font-bold text-emerald-700">
               {avgWorkDays} <span className="text-xs font-normal text-slate-400">ngày</span>
             </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Formula note */}
-      <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs text-slate-600 space-y-1">
-        <div className="font-semibold text-slate-700 flex items-center gap-1.5">
-          <Calculator size={14} className="text-indigo-600" />
-          <span>Công thức tính lương biểu mẫu doanh nghiệp:</span>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-2 text-[11px] pt-1">
-          <div className="bg-white p-2 rounded-lg border border-slate-200">
-            <strong>Tổng thu nhập (J)</strong> = Lương CB (D) + Phụ cấp trách nhiệm (F)
-          </div>
-          <div className="bg-white p-2 rounded-lg border border-slate-200">
-            <strong>Đơn giá ngày</strong> = J / 26 công chuẩn; <strong>Giờ</strong> = Ngày / 8
-          </div>
-          <div className="bg-white p-2 rounded-lg border border-slate-200">
-            <strong>Lương Chủ nhật (H)</strong> = Ngày CN × Đơn giá ngày × 2.0 (200%)
-          </div>
-          <div className="bg-white p-2 rounded-lg border border-slate-200">
-            <strong>Thực lĩnh (O)</strong> = Lương tháng (L) - Tạm ứng (M) - BHXH 10.5% (N) - Phạt
           </div>
         </div>
       </div>
@@ -755,7 +733,7 @@ export const Payroll = () => {
                 <th className="py-3 px-2 text-right whitespace-nowrap" title="Làm thêm giờ (hệ số x150%)">Lương OT (I)</th>
                 <th className="py-3 px-2 text-right whitespace-nowrap font-semibold" title="Tổng thu nhập theo công + các khoản lương phát sinh">Lương tháng (L)</th>
                 <th className="py-3 px-2 text-right whitespace-nowrap" title="Tiền đã tạm ứng trong tháng">Tạm ứng (M)</th>
-                <th className="py-3 px-2 text-right whitespace-nowrap text-blue-700" title="Khấu trừ BHXH, BHYT, BHTN 10,5%">Trừ BHXH (N)</th>
+                <th className="py-3 px-2 text-right whitespace-nowrap text-blue-700" title="Tổng bảo hiểm người lao động đóng theo chính sách của kỳ lương">Bảo hiểm NLĐ (N)</th>
                 <th className="py-3 px-2 text-right whitespace-nowrap text-red-600">Phạt vi phạm</th>
                 <th className="py-3 px-3 text-right whitespace-nowrap font-bold text-slate-900 sticky right-0 bg-slate-50 z-10">Thực lĩnh (O)</th>
               </tr>

@@ -25,7 +25,7 @@ public class BankDisbursementOrder {
     private Long id;
 
 
-    @Column(name = "period_id", nullable = false)
+    @Column(name = "period_id")
     private Long periodId;
 
     @Column(name = "payroll_revision_id")

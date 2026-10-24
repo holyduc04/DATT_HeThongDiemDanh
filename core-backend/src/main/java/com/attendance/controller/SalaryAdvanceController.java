@@ -6,6 +6,7 @@ import com.attendance.dto.SalaryAdvanceResponseDTO;
 import com.attendance.model.User;
 import com.attendance.service.AuthenticatedUserService;
 import com.attendance.service.SalaryAdvanceService;
+import com.attendance.service.DataScopeService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -23,9 +24,10 @@ public class SalaryAdvanceController {
 
     private final SalaryAdvanceService salaryAdvanceService;
     private final AuthenticatedUserService authenticatedUserService;
+    private final DataScopeService dataScopeService;
 
     @GetMapping
-    @PreAuthorize("hasAuthority('payroll:read_all')")
+    @PreAuthorize("hasAnyAuthority('payroll:read_all', 'payroll:adjustment_create')")
     public ResponseEntity<ApiResponse<List<SalaryAdvanceResponseDTO>>> getAdvances(
             @RequestParam(required = false) Integer month,
             @RequestParam(required = false) Integer year
@@ -34,11 +36,11 @@ public class SalaryAdvanceController {
         int targetMonth = month != null ? month : LocalDate.now().getMonthValue();
         int targetYear = year != null ? year : LocalDate.now().getYear();
 
+        java.util.Set<Long> visible = new java.util.LinkedHashSet<>();
+        visible.addAll(dataScopeService.visibleUserIds("payroll:read_all"));
+        visible.addAll(dataScopeService.visibleUserIds("payroll:adjustment_create"));
         List<SalaryAdvanceResponseDTO> data = salaryAdvanceService.getAdvancesByMonthAndYear(
-                1L,
-                targetMonth,
-                targetYear
-        );
+                1L, targetMonth, targetYear, visible);
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách tạm ứng lương thành công!", data));
     }
 
@@ -64,6 +66,7 @@ public class SalaryAdvanceController {
     @PostMapping("/{id}/approve")
     @PreAuthorize("hasAuthority('payroll:adjustment_create')")
     public ResponseEntity<ApiResponse<SalaryAdvanceResponseDTO>> approveAdvance(@PathVariable Long id) {
+        requireAdvanceScope(id);
         User currentUser = authenticatedUserService.getCurrentUser();
         SalaryAdvanceResponseDTO approved = salaryAdvanceService.approveAdvance(id, currentUser);
         return ResponseEntity.ok(ApiResponse.success("Phê duyệt đơn tạm ứng thành công!", approved));
@@ -72,8 +75,17 @@ public class SalaryAdvanceController {
     @PostMapping("/{id}/reject")
     @PreAuthorize("hasAuthority('payroll:adjustment_create')")
     public ResponseEntity<ApiResponse<SalaryAdvanceResponseDTO>> rejectAdvance(@PathVariable Long id) {
+        requireAdvanceScope(id);
         User currentUser = authenticatedUserService.getCurrentUser();
         SalaryAdvanceResponseDTO rejected = salaryAdvanceService.rejectAdvance(id, currentUser);
         return ResponseEntity.ok(ApiResponse.success("Đã từ chối đơn tạm ứng!", rejected));
+    }
+
+    private void requireAdvanceScope(Long advanceId) {
+        Long targetId = salaryAdvanceService.getUserId(advanceId);
+        if (!dataScopeService.canAccessUser(targetId, "payroll:adjustment_create")) {
+            throw new com.attendance.exception.AppException(
+                    com.attendance.enums.ErrorCode.AUTH_FORBIDDEN, "Không có quyền duyệt tạm ứng của nhân viên này");
+        }
     }
 }

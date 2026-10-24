@@ -39,6 +39,8 @@ public class ReportService {
     private final com.attendance.repository.PayrollPeriodRepository payrollPeriodRepository;
     private final com.attendance.repository.PayrollSnapshotRepository payrollSnapshotRepository;
     private final com.attendance.repository.SalaryAdvanceRepository salaryAdvanceRepository;
+    private final CompensationPolicyService compensationPolicyService;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     @Value("${attendance.policy.penalty-per-incident:50000}")
     private long penaltyPerIncident;
@@ -59,6 +61,13 @@ public class ReportService {
 
     public List<PayrollResponseDTO> generateMonthlyPayroll(int month, int year, Long tenantId,
             Collection<Long> visibleUserIds) {
+        if (usesRevisionPayroll(month, year)) {
+            return revisionPayroll(month, year, visibleUserIds);
+        }
+        if (!usesRevisionPayroll(month, year)) {
+            throw new com.attendance.exception.AppException(com.attendance.enums.ErrorCode.VALIDATION_FAILED,
+                    "Kỳ lương lịch sử chưa có snapshot đã khóa; không thể tái tính từ chính sách hiện hành");
+        }
         // Lấy ngày đầu và cuối của tháng
         Calendar cal = Calendar.getInstance();
         cal.set(year, month - 1, 1, 0, 0, 0);
@@ -177,10 +186,11 @@ public class ReportService {
             }
 
             // --- CÔNG THỨC CHUẨN TỪ BẢNG LƯƠNG MẪU bl.xlsx ---
-            Long baseSalary = u.getBaseSalary() != null ? u.getBaseSalary() : 10000000L;
-            Long insuranceSalary = u.getInsuranceSalary() != null ? u.getInsuranceSalary() : baseSalary;
-            Long responsibilityAllowance = u.getResponsibilityAllowance() != null ? u.getResponsibilityAllowance() : 0L;
-            Long otherAllowance = u.getOtherAllowance() != null ? u.getOtherAllowance() : 0L;
+            CompensationPolicyService.Compensation compensation = compensationPolicyService.resolve(u, endLocalDate);
+            Long baseSalary = compensation.baseSalary().longValueExact();
+            Long insuranceSalary = compensation.insuranceBasis().longValueExact();
+            Long responsibilityAllowance = compensation.allowance().longValueExact();
+            Long otherAllowance = 0L;
 
             // 1. Tổng thu nhập định mức (Cột J = Cột D Lương CB + Cột F Phụ cấp trách nhiệm)
             Long totalIncome = baseSalary + responsibilityAllowance;
@@ -201,14 +211,14 @@ public class ReportService {
             Long baseEarnedSalary = Math.round(dailyRateExact * paidDays);
             Long actualSalary = baseEarnedSalary + otherAllowance + sundaySalary + otSalary;
 
-            // 6. Khấu trừ BHXH 10,5% (Cột N = Lương đóng BHXH * 10.5%)
-            Long insuranceDeduction = Math.round(insuranceSalary * 0.105);
+            // Chỉ khấu trừ phần người lao động theo quy tắc có hiệu lực trong kỳ.
+            Long insuranceDeduction = compensation.employeeInsurance().longValueExact();
 
             // 7. Tiền phạt vi phạm nội quy & Tạm ứng (Cột M)
             Long penaltyAmount = (lateDays + earlyLeaveDays) * penaltyPerIncident;
             Long advanceAmount = advanceMap.getOrDefault(u.getId(), 0L); // Khoản tạm ứng đã duyệt trong kỳ tháng
 
-            // 8. Thực lĩnh (Cột O = Tổng lương tháng - Tạm ứng - Khấu trừ BHXH 10.5% - Phạt)
+            // 8. Thực lĩnh sau tạm ứng, phần bảo hiểm người lao động và khoản phạt.
             Long finalSalary = Math.max(0L, actualSalary - advanceAmount - insuranceDeduction - penaltyAmount);
 
             PayrollResponseDTO dto = PayrollResponseDTO.builder()
@@ -479,7 +489,7 @@ public class ReportService {
                 "STT", "Mã NV", "Họ và tên", "Phòng ban", "Lương cơ bản", "Lương đóng BHXH",
                 "PC Trách nhiệm", "Phụ cấp khác", "Lương Chủ nhật", "Lương Tăng ca",
                 "Tổng thu nhập", "Ngày công", "Tổng lương tháng", "Tạm ứng",
-                "Khấu trừ BHXH (10,5%)", "Tiền phạt", "Thực lĩnh"
+                "Khấu trừ bảo hiểm NLĐ", "Tiền phạt", "Thực lĩnh"
             };
 
             // Tiêu đề bảng biểu
@@ -538,6 +548,22 @@ public class ReportService {
     }
 
     public com.attendance.dto.PayrollPeriodResponseDTO getPayrollPeriodDetails(int month, int year, Long tenantId, Collection<Long> visibleUserIds) {
+        if (usesRevisionPayroll(month, year)) {
+            List<PayrollResponseDTO> records = revisionPayroll(month, year, visibleUserIds);
+            long total = records.stream().mapToLong(r -> r.getFinalSalary() == null ? 0 : r.getFinalSalary()).sum();
+            String state = jdbc.queryForObject("""
+                    SELECT r.state FROM payroll_revisions r
+                    JOIN payroll_runs run ON run.id = r.run_id
+                    JOIN timesheet_periods t ON t.id = run.timesheet_period_id
+                    WHERE t.`year` = ? AND t.`month` = ? AND run.run_type = 'REGULAR'
+                      AND r.state IN ('APPROVED', 'PAID')
+                    ORDER BY r.revision_number DESC LIMIT 1
+                    """, String.class, year, month);
+            return com.attendance.dto.PayrollPeriodResponseDTO.builder()
+                    .month(month).year(year).status(state)
+                    .totalEmployees(records.size()).totalFund(total).totalPenalty(0L)
+                    .records(records).build();
+        }
         var periodOpt = payrollPeriodRepository.findByMonthAndYear(month, year);
         if (periodOpt.isPresent() && com.attendance.enums.PayrollPeriodStatus.LOCKED.matches(periodOpt.get().getStatus())) {
             var period = periodOpt.get();
@@ -581,28 +607,23 @@ public class ReportService {
                     .records(dtos)
                     .build();
         }
-        // Nếu chưa khóa sổ (DRAFT), tính toán động theo dữ liệu chấm công
-        var records = generateMonthlyPayroll(month, year, tenantId, visibleUserIds);
-        long totalFund = records.stream().mapToLong(r -> r.getFinalSalary() != null ? r.getFinalSalary() : 0L).sum();
-        long totalPenalty = records.stream().mapToLong(r -> r.getPenaltyAmount() != null ? r.getPenaltyAmount() : 0L).sum();
-        return com.attendance.dto.PayrollPeriodResponseDTO.builder()
-                .month(month)
-                .year(year)
-                .status(com.attendance.enums.PayrollPeriodStatus.DRAFT.value())
-                .totalEmployees(records.size())
-                .totalFund(totalFund)
-                .totalPenalty(totalPenalty)
-                .lockedByName(null)
-                .lockedAt(null)
-                .records(records)
-                .build();
+        throw new com.attendance.exception.AppException(com.attendance.enums.ErrorCode.VALIDATION_FAILED,
+                "Kỳ lương lịch sử chưa có snapshot đã khóa; không thể tái tính từ chính sách hiện hành");
     }
 
     @org.springframework.transaction.annotation.Transactional
     public com.attendance.dto.PayrollPeriodResponseDTO lockPayrollPeriod(int month, int year, Long tenantId, com.attendance.model.User lockedBy) {
+        if (usesRevisionPayroll(month, year)) {
+            throw new com.attendance.exception.AppException(com.attendance.enums.ErrorCode.VALIDATION_FAILED,
+                    "Kỳ lương mới phải được thẩm tra, phê duyệt và ký khóa qua workflow payroll revision");
+        }
         var periodOpt = payrollPeriodRepository.findByMonthAndYear(month, year);
         if (periodOpt.isPresent() && com.attendance.enums.PayrollPeriodStatus.LOCKED.matches(periodOpt.get().getStatus())) {
             throw new com.attendance.exception.AppException(com.attendance.enums.ErrorCode.INVALID_REQUEST, "Kỳ lương này đã được khóa sổ từ trước!");
+        }
+        if (!usesRevisionPayroll(month, year)) {
+            throw new com.attendance.exception.AppException(com.attendance.enums.ErrorCode.VALIDATION_FAILED,
+                    "Không thể khóa kỳ lịch sử chưa có snapshot; cần đối chiếu dữ liệu gốc ngoài hệ thống");
         }
         // 1. Tính toán bảng lương toàn bộ nhân viên thuộc tenant
         var allTenantUserIds = userRepository.findAll().stream().map(com.attendance.model.User::getId).toList();
@@ -669,5 +690,61 @@ public class ReportService {
                 .lockedAt(savedPeriod.getLockedAt())
                 .records(records)
                 .build();
+    }
+
+    private boolean usesRevisionPayroll(int month, int year) {
+        Date cutover = jdbc.queryForObject(
+                "SELECT first_revision_period FROM payroll_revision_cutover WHERE id = 1", Date.class);
+        return cutover != null && !LocalDate.of(year, month, 1).isBefore(cutover.toLocalDate());
+    }
+
+    private List<PayrollResponseDTO> revisionPayroll(int month, int year, Collection<Long> visibleUserIds) {
+        List<Long> revisionIds = jdbc.queryForList("""
+                SELECT r.id FROM payroll_revisions r
+                JOIN payroll_runs run ON run.id = r.run_id
+                JOIN timesheet_periods t ON t.id = run.timesheet_period_id
+                WHERE t.`year` = ? AND t.`month` = ? AND run.run_type = 'REGULAR'
+                  AND r.state IN ('APPROVED', 'PAID')
+                ORDER BY r.revision_number DESC LIMIT 1
+                """, Long.class, year, month);
+        if (revisionIds.isEmpty()) {
+            throw new com.attendance.exception.AppException(com.attendance.enums.ErrorCode.VALIDATION_FAILED,
+                    "Kỳ này chưa có bảng lương được phê duyệt từ bảng công đã khóa");
+        }
+        if (visibleUserIds != null && visibleUserIds.isEmpty()) return List.of();
+        String scopeSql = visibleUserIds == null ? "" : " AND l.user_id IN ("
+                + String.join(",", java.util.Collections.nCopies(visibleUserIds.size(), "?")) + ")";
+        List<Object> queryArgs = new ArrayList<>();
+        queryArgs.add(revisionIds.get(0));
+        if (visibleUserIds != null) queryArgs.addAll(visibleUserIds);
+        return jdbc.query("""
+                SELECT l.user_id, u.employee_code, u.full_name, u.department,
+                       l.base_salary, l.allowance, l.insurance_basis, l.ot_salary,
+                       l.deductions, l.employee_insurance, l.net_salary, l.advance_amount,
+                       (SELECT COALESCE(SUM(s.paid_fraction), 0) FROM payroll_line_segments s
+                         WHERE s.payroll_line_id = l.id) AS paid_days,
+                       (SELECT MAX(tl.nominal_workdays) FROM timesheet_lines tl
+                         JOIN payroll_runs run2 ON run2.timesheet_period_id = tl.period_id
+                         JOIN payroll_revisions r2 ON r2.run_id = run2.id
+                         WHERE r2.id = l.payroll_revision_id AND tl.user_id = l.user_id) AS nominal_days
+                FROM payroll_lines l JOIN users u ON u.id = l.user_id
+                WHERE l.payroll_revision_id = ?
+                """ + scopeSql + " ORDER BY u.full_name", (rs, row) -> {
+                    Long userId = rs.getLong(1);
+                    long base = rs.getBigDecimal(5).longValue();
+                    long allowance = rs.getBigDecimal(6).longValue();
+                    long ot = rs.getBigDecimal(8).longValue();
+                    return PayrollResponseDTO.builder()
+                            .userId(userId).employeeCode(rs.getString(2)).fullName(rs.getString(3))
+                            .department(rs.getString(4)).baseSalary(base)
+                            .responsibilityAllowance(allowance).otherAllowance(0L)
+                            .insuranceSalary(rs.getBigDecimal(7).longValue())
+                            .totalIncome(base + allowance).standardDays(rs.getInt(14))
+                            .paidDays(rs.getDouble(13)).sundaySalary(0L).otSalary(ot)
+                            .totalOtHours(0).penaltyAmount(0L).advanceAmount(rs.getBigDecimal(12).longValue())
+                            .insuranceDeduction(rs.getBigDecimal(10).longValue())
+                            .actualSalary(base + allowance + ot)
+                            .finalSalary(rs.getBigDecimal(11).longValue()).build();
+                }, queryArgs.toArray());
     }
 }

@@ -11,6 +11,7 @@ import {
   Trash2,
   RefreshCw,
   AlertTriangle,
+  BadgeDollarSign,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { Modal, Form, Input, Select, App, Popconfirm, Tooltip, Pagination } from 'antd';
@@ -23,7 +24,7 @@ export const ManageUsers = () => {
   const canUpdateUser = hasPermission('user:update');
   const canDeleteUser = hasPermission('user:delete');
   const canResetPassword = hasPermission('user:reset_password');
-  const canReadFinancial = hasPermission('contract:salary_read');
+  const canOpenCompensation = hasPermission('contract:salary_read') || hasPermission('contract:salary_propose') || hasPermission('salary:change_approve') || hasPermission('insurance:enrollment_manage') || hasPermission('insurance:declaration_approve');
   const [users, setUsers] = useState([]);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(15);
@@ -159,11 +160,6 @@ export const ManageUsers = () => {
         department: selectedDept ? selectedDept.departmentName : values.department,
         departmentEntity: values.departmentId ? { id: values.departmentId } : null,
         branch: values.branchId ? { id: values.branchId } : null,
-        // OpenAPI chưa có luồng đề xuất/duyệt thay đổi lương; giữ nguyên số liệu khi sửa hồ sơ.
-        baseSalary: editingUser?.baseSalary,
-        responsibilityAllowance: editingUser?.responsibilityAllowance,
-        otherAllowance: editingUser?.otherAllowance,
-        insuranceSalary: editingUser?.insuranceSalary,
       };
       await userApi.updateUser(editingUser.id, payload);
       message.success('Cập nhật thông tin nhân viên thành công!');
@@ -307,7 +303,6 @@ export const ManageUsers = () => {
                 <th className="w-[17%] py-3 px-3 sm:px-4 whitespace-nowrap">Chi nhánh</th>
                 <th className="w-[16%] py-3 px-3 sm:px-4 whitespace-nowrap">Phòng ban</th>
                 <th className="w-[13%] py-3 px-3 sm:px-4 whitespace-nowrap">Ca làm</th>
-                <th className="w-[14%] py-3 px-3 sm:px-4 text-right whitespace-nowrap">Lương cơ bản</th>
                 <th className="w-[7%] py-3 px-3 sm:px-4 text-center whitespace-nowrap">Trạng thái</th>
                 <th className="w-[7%] py-3 px-3 sm:px-4 text-right whitespace-nowrap">Thao tác</th>
               </tr>
@@ -315,7 +310,7 @@ export const ManageUsers = () => {
             <tbody className="divide-y divide-slate-100">
               {loading && users.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-slate-400">
+                  <td colSpan={6} className="py-8 text-center text-slate-400">
                     <span className="inline-flex items-center gap-2">
                       <RefreshCw size={14} className="animate-spin" /> Đang tải danh sách nhân viên...
                     </span>
@@ -323,7 +318,7 @@ export const ManageUsers = () => {
                 </tr>
               ) : filteredUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-slate-400">
+                  <td colSpan={6} className="py-8 text-center text-slate-400">
                     {loadError ? 'Không tải được danh sách nhân viên. Vui lòng thử lại.' : 'Không tìm thấy nhân viên nào phù hợp.'}
                   </td>
                 </tr>
@@ -366,15 +361,6 @@ export const ManageUsers = () => {
                     <td className="py-3 px-3 sm:px-4 text-slate-600 text-xs truncate whitespace-nowrap" title={cleanVietnameseText(u.shift ? u.shift.shiftName : 'Chưa gán')}>
                       {cleanVietnameseText(u.shift ? u.shift.shiftName : 'Chưa gán')}
                     </td>
-                    <td className="py-3 px-3 sm:px-4 text-right font-mono font-medium text-slate-800 text-xs whitespace-nowrap">
-                      {!canReadFinancial ? (
-                        <span className="text-slate-400 font-mono tracking-widest font-semibold" title="Bảo mật thông tin tài chính">******</span>
-                      ) : u.baseSalary === null || u.baseSalary === undefined ? (
-                        <span className="text-slate-400 font-sans">Chưa cấu hình</span>
-                      ) : (
-                        `${Number(u.baseSalary).toLocaleString('vi-VN')} đ`
-                      )}
-                    </td>
                     <td className="py-3 px-3 sm:px-4 text-center whitespace-nowrap">
                       <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ${
                         u.status === 'ACTIVE' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'
@@ -383,8 +369,20 @@ export const ManageUsers = () => {
                       </span>
                     </td>
                     <td className="py-3 px-3 sm:px-4 text-right whitespace-nowrap">
-                      {canUpdateUser || canDeleteUser || canResetPassword ? (
+                      {canUpdateUser || canDeleteUser || canResetPassword || canOpenCompensation ? (
                         <div className="flex items-center justify-end gap-1">
+                          {canOpenCompensation && (
+                            <Tooltip title="Lương và chế độ">
+                              <button
+                                type="button"
+                                onClick={() => navigate('/admin/compensation', { state: { employee: { id: u.id, fullName: u.fullName } } })}
+                                aria-label={`Xem lương và chế độ của ${u.fullName || 'nhân viên'}`}
+                                className="p-1 hover:bg-indigo-50 text-slate-500 hover:text-indigo-600 rounded transition"
+                              >
+                                <BadgeDollarSign size={13} />
+                              </button>
+                            </Tooltip>
+                          )}
                           {canUpdateUser && (
                             <Tooltip title="Chỉnh sửa thông tin">
                               <button

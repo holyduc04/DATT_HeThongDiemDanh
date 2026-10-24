@@ -30,10 +30,6 @@ public class UserResponseDTO {
     private String branchCode;
     private String status;
     private String employeeCode;
-    private Long baseSalary;
-    private Long insuranceSalary;
-    private Long responsibilityAllowance;
-    private Long otherAllowance;
     private String bankAccountNumber;
     private String bankAccountName;
     private String bankName;
@@ -78,10 +74,6 @@ public class UserResponseDTO {
                 .avatarPath(user.getAvatarPath())
                 .status(user.getStatus() != null ? user.getStatus().value() : null)
                 .employeeCode(user.getEmployeeCode())
-                .baseSalary(canViewSalary ? user.getBaseSalary() : null)
-                .insuranceSalary(canViewSalary ? user.getInsuranceSalary() : null)
-                .responsibilityAllowance(canViewSalary ? user.getResponsibilityAllowance() : null)
-                .otherAllowance(canViewSalary ? user.getOtherAllowance() : null)
                 .bankAccountNumber(bankAcc)
                 .bankAccountName(user.getBankAccountName())
                 .bankName(user.getBankName())

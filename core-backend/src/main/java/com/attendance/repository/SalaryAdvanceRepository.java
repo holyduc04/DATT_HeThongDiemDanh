@@ -12,6 +12,7 @@ import java.util.List;
 public interface SalaryAdvanceRepository extends JpaRepository<SalaryAdvance, Long> {
 
     List<SalaryAdvance> findByMonthAndYear(Integer month, Integer year);
+    List<SalaryAdvance> findByMonthAndYearAndUserIdIn(Integer month, Integer year, java.util.Collection<Long> userIds);
 
     List<SalaryAdvance> findByMonthAndYearAndStatus(Integer month, Integer year, String status);
 

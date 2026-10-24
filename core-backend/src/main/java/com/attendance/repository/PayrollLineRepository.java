@@ -11,6 +11,9 @@ import java.util.Optional;
 public interface PayrollLineRepository extends JpaRepository<PayrollLine, Long> {
 
     List<PayrollLine> findByPayrollRevisionId(Long payrollRevisionId);
+    List<PayrollLine> findByPayrollRevisionIdAndUserIdIn(Long payrollRevisionId, java.util.Collection<Long> userIds);
 
     Optional<PayrollLine> findByPayrollRevisionIdAndUserId(Long payrollRevisionId, Long userId);
+    long countByPayrollRevisionId(Long payrollRevisionId);
+    long countByPayrollRevisionIdAndUserIdIn(Long payrollRevisionId, java.util.Collection<Long> userIds);
 }

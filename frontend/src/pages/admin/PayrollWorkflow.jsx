@@ -1,0 +1,145 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Alert, App, Button, Input, Modal, Popconfirm, Select, Table, Tag } from 'antd';
+import dayjs from 'dayjs';
+import { BadgeDollarSign, RefreshCw } from 'lucide-react';
+import { payrollWorkflowApi } from '../../api/payrollWorkflowApi';
+import { useAuth } from '../../context/AuthContext';
+import { getPayrollRevisionStatusLabel, getTimesheetStatusLabel } from '../../utils/displayLabels';
+
+const money = (value) => `${Number(value || 0).toLocaleString('vi-VN')} đ`;
+const approvedStates = ['APPROVED', 'PAID'];
+
+export const PayrollWorkflow = () => {
+  const { message } = App.useApp();
+  const { hasPermission } = useAuth();
+  const today = dayjs();
+  const [month, setMonth] = useState(today.month() + 1);
+  const [year, setYear] = useState(today.year());
+  const [period, setPeriod] = useState(null);
+  const [selectedRevisionId, setSelectedRevisionId] = useState(null);
+  const [lines, setLines] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [linesLoading, setLinesLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [rejectStage, setRejectStage] = useState(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [error, setError] = useState('');
+  const canVerify = hasPermission('payroll:verify');
+  const canApprove = hasPermission('payroll:approve');
+  const canCalculate = hasPermission('payroll:calculate');
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    setLines([]);
+    try {
+      const next = await payrollWorkflowApi.getPeriod(month, year);
+      setPeriod(next);
+      const latest = [...(next?.revisions || [])].sort((a, b) => (b.revisionNumber || 0) - (a.revisionNumber || 0))[0];
+      setSelectedRevisionId(latest?.id || null);
+    } catch {
+      setPeriod(null);
+      setSelectedRevisionId(null);
+      setError('Không tải được kỳ lương. Vui lòng kiểm tra quyền và thử lại.');
+    } finally { setLoading(false); }
+  }, [month, year]);
+
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    if (!selectedRevisionId) { setLines([]); return; }
+    let active = true;
+    setLinesLoading(true);
+    payrollWorkflowApi.getLines(selectedRevisionId)
+      .then((rows) => { if (active) setLines(rows || []); })
+      .catch(() => { if (active) { setLines([]); message.error('Không tải được chi tiết bản lương.'); } })
+      .finally(() => { if (active) setLinesLoading(false); });
+    return () => { active = false; };
+  }, [selectedRevisionId, message]);
+
+  const revisions = period?.revisions || [];
+  const selectedRevision = revisions.find((item) => item.id === selectedRevisionId);
+  const isApproved = approvedStates.includes(selectedRevision?.state);
+  const revisionOptions = useMemo(() => [...revisions]
+    .sort((a, b) => (b.revisionNumber || 0) - (a.revisionNumber || 0))
+    .map((item) => ({ value: item.id, label: `Lần ${item.revisionNumber || 1} · ${getPayrollRevisionStatusLabel(item.state)}` })), [revisions]);
+
+  const changeState = async (operation, success) => {
+    if (!selectedRevisionId) return;
+    setBusy(true);
+    try { await operation(selectedRevisionId); message.success(success); await load(); }
+    catch (err) { message.error(err?.response?.data?.message || 'Không thể xử lý bản lương.'); }
+    finally { setBusy(false); }
+  };
+
+  const reject = async () => {
+    const reason = rejectReason.trim();
+    if (!reason) { message.warning('Nhập lý do trả lại bản lương.'); return; }
+    setBusy(true);
+    try {
+      const operation = rejectStage === 'checker' ? payrollWorkflowApi.rejectByChecker : payrollWorkflowApi.rejectByApprover;
+      await operation(selectedRevisionId, { reason });
+      message.success('Đã trả lại bản lương.');
+      setRejectStage(null);
+      setRejectReason('');
+      await load();
+    } catch (err) { message.error(err?.response?.data?.message || 'Không thể trả lại bản lương.'); }
+    finally { setBusy(false); }
+  };
+
+  const calculate = async () => {
+    if (!period?.timesheetPeriodId) return;
+    setBusy(true);
+    try {
+      await payrollWorkflowApi.calculate({ timesheetPeriodId: period.timesheetPeriodId });
+      message.success('Đã tạo bản tính lương mới để thẩm tra.');
+      await load();
+    } catch (err) { message.error(err?.response?.data?.message || 'Không thể tính lương kỳ này.'); }
+    finally { setBusy(false); }
+  };
+
+  const columns = [
+    { title: 'Nhân viên', dataIndex: 'fullName', key: 'fullName', render: (value) => <span title={value}>{value || 'Chưa xác định'}</span> },
+    { title: 'Lương hợp đồng', dataIndex: 'baseSalary', key: 'baseSalary', render: money },
+    { title: 'Phụ cấp', dataIndex: 'allowance', key: 'allowance', render: money },
+    { title: 'Làm thêm', dataIndex: 'otSalary', key: 'otSalary', render: money },
+    { title: 'Khấu trừ', dataIndex: 'deductions', key: 'deductions', render: money },
+    { title: 'Tạm ứng', dataIndex: 'advanceAmount', key: 'advanceAmount', render: money },
+    { title: 'Bảo hiểm người lao động', dataIndex: 'employeeInsurance', key: 'employeeInsurance', render: money },
+    { title: 'Thực nhận', dataIndex: 'netSalary', key: 'netSalary', render: (value) => <strong>{money(value)}</strong> },
+  ];
+
+  return <div className="space-y-5 pb-12">
+    <header className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
+      <div><h2 className="flex items-center gap-2 text-xl font-bold text-slate-800"><BadgeDollarSign className="text-indigo-600" size={22} />Bảng lương theo kỳ</h2><p className="mt-1 text-sm text-slate-500">Số liệu lấy từ bản tính lương theo quy trình phê duyệt.</p></div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Select aria-label="Chọn tháng" value={month} onChange={setMonth} className="w-32" options={Array.from({ length: 12 }, (_, index) => ({ value: index + 1, label: `Tháng ${index + 1}` }))} />
+        <Select aria-label="Chọn năm" value={year} onChange={setYear} className="w-28" options={Array.from({ length: 5 }, (_, index) => ({ value: today.year() - 2 + index, label: String(today.year() - 2 + index) }))} />
+        <Button icon={<RefreshCw size={15} />} onClick={load} loading={loading}>Tải lại</Button>
+      </div>
+    </header>
+    {error && <Alert type="error" showIcon message={error} />}
+    <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
+      <div className="flex flex-wrap items-center gap-3">
+        <h3 className="font-bold text-slate-800">Bản lương</h3>
+        {period?.timesheetStatus && <Tag>{getTimesheetStatusLabel(period.timesheetStatus)}</Tag>}
+        <Select className="w-72 max-w-full" placeholder="Chọn bản lương" value={selectedRevisionId} onChange={setSelectedRevisionId} options={revisionOptions} />
+        {selectedRevision && <Tag color={isApproved ? 'success' : 'warning'}>{getPayrollRevisionStatusLabel(selectedRevision.state)}</Tag>}
+      </div>
+      {!selectedRevision && !loading && <Alert type="info" showIcon message="Không có bản lương trong phạm vi được xem của kỳ này. Chỉ bản đã phê duyệt mới là số liệu chốt." />}
+      {selectedRevision && !isApproved && <Alert type="warning" showIcon message="Bản lương đang xử lý, chưa được phê duyệt. Số tiền bên dưới chỉ dùng để thẩm tra." />}
+      {selectedRevision && isApproved && <Alert type="success" showIcon message="Bản lương đã được phê duyệt." />}
+      {selectedRevision && <p className="text-xs text-slate-500">Lần tính {selectedRevision.revisionNumber || 1}</p>}
+      <div className="flex flex-wrap gap-2">
+        {canCalculate && period?.timesheetPeriodId && period.timesheetStatus === 'LOCKED' && <Popconfirm title="Tạo bản tính lương mới từ kỳ công đã khóa?" onConfirm={calculate}><Button loading={busy}>Tính lương</Button></Popconfirm>}
+        {canVerify && selectedRevision?.state === 'CALCULATED' && <Popconfirm title="Xác nhận thẩm tra bản lương này?" onConfirm={() => changeState(payrollWorkflowApi.verify, 'Đã thẩm tra bản lương.')}><Button type="primary" loading={busy}>Thẩm tra</Button></Popconfirm>}
+        {canApprove && selectedRevision?.state === 'VERIFIED' && <Popconfirm title="Phê duyệt bản lương này?" onConfirm={() => changeState(payrollWorkflowApi.approve, 'Đã phê duyệt bản lương.')}><Button type="primary" loading={busy}>Phê duyệt</Button></Popconfirm>}
+        {canVerify && selectedRevision?.state === 'CALCULATED' && <Button danger loading={busy} onClick={() => setRejectStage('checker')}>Trả lại khi thẩm tra</Button>}
+        {canApprove && selectedRevision?.state === 'VERIFIED' && <Button danger loading={busy} onClick={() => setRejectStage('approver')}>Trả lại khi phê duyệt</Button>}
+      </div>
+      <Table rowKey="id" loading={linesLoading} columns={columns} dataSource={lines} pagination={{ pageSize: 15 }} scroll={{ x: 1100 }} locale={{ emptyText: selectedRevision ? 'Chưa có dòng lương trong phạm vi được xem' : 'Chọn bản lương để xem' }} />
+    </section>
+    <Modal title="Lý do trả lại bảng lương" open={Boolean(rejectStage)} onOk={reject} okText="Trả lại" okButtonProps={{ danger: true, loading: busy }} onCancel={() => { setRejectStage(null); setRejectReason(''); }}>
+      <Input.TextArea rows={4} value={rejectReason} onChange={(event) => setRejectReason(event.target.value)} placeholder="Nêu rõ nội dung cần kiểm tra hoặc tính lại" maxLength={1000} showCount />
+    </Modal>
+  </div>;
+};

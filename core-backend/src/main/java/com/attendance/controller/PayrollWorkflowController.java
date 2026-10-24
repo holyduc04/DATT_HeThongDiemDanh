@@ -1,11 +1,18 @@
 package com.attendance.controller;
 
 import com.attendance.dto.ApiResponse;
+import com.attendance.dto.PayrollLineResponseDTO;
 import com.attendance.model.PayrollLine;
 import com.attendance.model.PayrollRevision;
+import com.attendance.model.PayrollRun;
+import com.attendance.model.TimesheetPeriod;
 import com.attendance.model.User;
 import com.attendance.repository.PayrollLineRepository;
 import com.attendance.repository.PayrollRevisionRepository;
+import com.attendance.repository.PayrollRunRepository;
+import com.attendance.repository.TimesheetPeriodRepository;
+import com.attendance.repository.TimesheetLineRepository;
+import com.attendance.repository.UserRepository;
 import com.attendance.service.AuthenticatedUserService;
 import com.attendance.service.DataScopeService;
 import com.attendance.service.PayrollWorkflowService;
@@ -15,7 +22,6 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/payroll/workflow")
@@ -25,19 +31,67 @@ public class PayrollWorkflowController {
 
     private final PayrollWorkflowService workflowService;
     private final PayrollRevisionRepository revisionRepository;
+    private final PayrollRunRepository runRepository;
+    private final TimesheetPeriodRepository timesheetPeriodRepository;
+    private final TimesheetLineRepository timesheetLineRepository;
     private final PayrollLineRepository lineRepository;
+    private final UserRepository users;
     private final AuthenticatedUserService authenticatedUserService;
     private final DataScopeService dataScopeService;
 
+    public record PeriodWorkflowView(Long timesheetPeriodId, String timesheetStatus,
+            List<PayrollRun> runs, List<PayrollRevision> revisions) {}
+    public record CalculatePayrollRequest(Long timesheetPeriodId, String runType) {}
+    public record RejectPayrollRequest(String reason) {}
+    private static final List<String> METADATA_PERMISSIONS = List.of(
+            "payroll:read_all", "payroll:calculate", "payroll:verify", "payroll:approve",
+            "disbursement:create", "disbursement:sign_approve", "payroll:export_unc",
+            "payroll:reconcile_paid");
+
+    @GetMapping("/periods")
+    @PreAuthorize("hasAnyAuthority('payroll:read_all', 'payroll:calculate', 'payroll:verify', 'payroll:approve', 'disbursement:create', 'disbursement:sign_approve', 'payroll:export_unc', 'payroll:reconcile_paid')")
+    public ResponseEntity<ApiResponse<PeriodWorkflowView>> getPeriodWorkflow(
+            @RequestParam Integer month, @RequestParam Integer year) {
+        TimesheetPeriod period = timesheetPeriodRepository.findByMonthAndYear(month, year)
+                .orElseThrow(() -> new com.attendance.exception.AppException(
+                        com.attendance.enums.ErrorCode.REQ_NOT_FOUND, "Chưa có kỳ bảng công"));
+        List<PayrollRun> runs = runRepository.findByTimesheetPeriodIdOrderByCreatedAtDesc(period.getId());
+        java.util.Map<String, java.util.Set<Long>> metadataScopes = metadataScopes();
+        List<PayrollRevision> revisions = runs.stream()
+                .flatMap(run -> revisionRepository.findByRunIdOrderByRevisionNumberDesc(run.getId()).stream())
+                .filter(revision -> canViewRevisionMetadata(revision.getId(), metadataScopes))
+                .toList();
+        java.util.Set<Long> visibleRunIds = revisions.stream().map(PayrollRevision::getRunId)
+                .collect(java.util.stream.Collectors.toSet());
+        List<PayrollRun> scopedRuns = runs.stream()
+                .filter(run -> visibleRunIds.contains(run.getId())).toList();
+        boolean canStartCalculation = revisions.isEmpty() && canCalculateWholePeriod(period);
+        Long visiblePeriodId = canStartCalculation || !revisions.isEmpty() ? period.getId() : null;
+        String visibleStatus = visiblePeriodId == null ? null : period.getStatus().value();
+        return ResponseEntity.ok(ApiResponse.success(new PeriodWorkflowView(visiblePeriodId,
+                visibleStatus, scopedRuns, revisions)));
+    }
+
     @PostMapping("/calculate")
     @PreAuthorize("hasAuthority('payroll:calculate')")
-    public ResponseEntity<ApiResponse<PayrollRevision>> calculatePayroll(@RequestBody Map<String, Object> payload) {
+    public ResponseEntity<ApiResponse<PayrollRevision>> calculatePayroll(@RequestBody CalculatePayrollRequest payload) {
         Long tenantId = dataScopeService.currentTenantId();
         User maker = authenticatedUserService.getCurrentUser();
 
-        Long timesheetPeriodId = Long.valueOf(payload.get("timesheetPeriodId").toString());
-        String runType = payload.containsKey("runType") && payload.get("runType") != null
-                ? payload.get("runType").toString() : "REGULAR";
+        if (payload == null || payload.timesheetPeriodId() == null) {
+            throw new com.attendance.exception.AppException(com.attendance.enums.ErrorCode.VALIDATION_FAILED,
+                    "Cần chọn kỳ bảng công để tính lương");
+        }
+        Long timesheetPeriodId = payload.timesheetPeriodId();
+        TimesheetPeriod period = timesheetPeriodRepository.findById(timesheetPeriodId)
+                .orElseThrow(() -> new com.attendance.exception.AppException(
+                        com.attendance.enums.ErrorCode.REQ_NOT_FOUND, "Không tìm thấy kỳ bảng công"));
+        if (!canCalculateWholePeriod(period)) {
+            throw new com.attendance.exception.AppException(
+                    com.attendance.enums.ErrorCode.AUTH_FORBIDDEN,
+                    "Không có quyền tính lương cho toàn bộ nhân viên của kỳ công này");
+        }
+        String runType = payload.runType() == null || payload.runType().isBlank() ? "REGULAR" : payload.runType();
 
         PayrollRevision revision = workflowService.calculatePayroll(tenantId, timesheetPeriodId, runType, maker);
         return ResponseEntity.ok(ApiResponse.success("Tính toán bảng lương thành công! Bản ghi đã chuyển sang trạng thái CALCULATED.", revision));
@@ -46,6 +100,7 @@ public class PayrollWorkflowController {
     @PostMapping("/revisions/{id}/verify")
     @PreAuthorize("hasAuthority('payroll:verify')")
     public ResponseEntity<ApiResponse<PayrollRevision>> verifyPayroll(@PathVariable Long id) {
+        requireFullRevisionScope(id, "payroll:verify");
         Long tenantId = dataScopeService.currentTenantId();
         User checker = authenticatedUserService.getCurrentUser();
 
@@ -57,10 +112,11 @@ public class PayrollWorkflowController {
     @PreAuthorize("hasAuthority('payroll:verify')")
     public ResponseEntity<ApiResponse<PayrollRevision>> rejectByChecker(
             @PathVariable Long id,
-            @RequestBody(required = false) Map<String, String> body) {
+            @RequestBody(required = false) RejectPayrollRequest body) {
+        requireFullRevisionScope(id, "payroll:verify");
         Long tenantId = dataScopeService.currentTenantId();
         User checker = authenticatedUserService.getCurrentUser();
-        String reason = body != null ? body.get("reason") : "Không đạt yêu cầu thẩm tra";
+        String reason = body != null && body.reason() != null ? body.reason() : "Không đạt yêu cầu thẩm tra";
 
         PayrollRevision rejected = workflowService.rejectByChecker(tenantId, id, checker, reason);
         return ResponseEntity.ok(ApiResponse.success("Đã trả về bảng lương về trạng thái DRAFT!", rejected));
@@ -69,6 +125,7 @@ public class PayrollWorkflowController {
     @PostMapping("/revisions/{id}/approve")
     @PreAuthorize("hasAuthority('payroll:approve')")
     public ResponseEntity<ApiResponse<PayrollRevision>> approvePayroll(@PathVariable Long id) {
+        requireFullRevisionScope(id, "payroll:approve");
         Long tenantId = dataScopeService.currentTenantId();
         User approver = authenticatedUserService.getCurrentUser();
 
@@ -80,29 +137,101 @@ public class PayrollWorkflowController {
     @PreAuthorize("hasAuthority('payroll:approve')")
     public ResponseEntity<ApiResponse<PayrollRevision>> rejectByApprover(
             @PathVariable Long id,
-            @RequestBody(required = false) Map<String, String> body) {
+            @RequestBody(required = false) RejectPayrollRequest body) {
+        requireFullRevisionScope(id, "payroll:approve");
         Long tenantId = dataScopeService.currentTenantId();
         User approver = authenticatedUserService.getCurrentUser();
-        String reason = body != null ? body.get("reason") : "Không đạt yêu cầu phê duyệt";
+        String reason = body != null && body.reason() != null ? body.reason() : "Không đạt yêu cầu phê duyệt";
 
         PayrollRevision rejected = workflowService.rejectByApprover(tenantId, id, approver, reason);
         return ResponseEntity.ok(ApiResponse.success("Ban Giám Đốc đã từ chối bảng lương!", rejected));
     }
 
     @GetMapping("/runs/{runId}/revisions")
-    @PreAuthorize("hasAuthority('payroll:read_all')")
+    @PreAuthorize("hasAnyAuthority('payroll:read_all', 'payroll:calculate', 'payroll:verify', 'payroll:approve', 'disbursement:create', 'disbursement:sign_approve', 'payroll:export_unc', 'payroll:reconcile_paid')")
     public ResponseEntity<ApiResponse<List<PayrollRevision>>> getRevisions(@PathVariable Long runId) {
         Long tenantId = dataScopeService.currentTenantId();
+        java.util.Map<String, java.util.Set<Long>> scopes = metadataScopes();
         List<PayrollRevision> list = revisionRepository
-                .findByRunIdOrderByRevisionNumberDesc(runId);
+                .findByRunIdOrderByRevisionNumberDesc(runId).stream()
+                .filter(revision -> canViewRevisionMetadata(revision.getId(), scopes)).toList();
         return ResponseEntity.ok(ApiResponse.success(list));
     }
 
     @GetMapping("/revisions/{id}/lines")
-    @PreAuthorize("hasAuthority('payroll:read_all')")
-    public ResponseEntity<ApiResponse<List<PayrollLine>>> getLines(@PathVariable Long id) {
-        Long tenantId = dataScopeService.currentTenantId();
-        List<PayrollLine> list = lineRepository.findByPayrollRevisionId(id);
-        return ResponseEntity.ok(ApiResponse.success(list));
+    @PreAuthorize("hasAnyAuthority('payroll:read_all', 'payroll:calculate', 'payroll:verify', 'payroll:approve')")
+    public ResponseEntity<ApiResponse<List<PayrollLineResponseDTO>>> getLines(@PathVariable Long id) {
+        java.util.Set<Long> visible = new java.util.LinkedHashSet<>();
+        for (String permission : List.of("payroll:read_all", "payroll:calculate", "payroll:verify", "payroll:approve")) {
+            visible.addAll(dataScopeService.visibleUserIds(permission));
+        }
+        List<PayrollLine> list = visible.isEmpty() ? List.of()
+                : lineRepository.findByPayrollRevisionIdAndUserIdIn(id, visible);
+        java.util.Set<Long> userIds = list.stream().map(PayrollLine::getUserId)
+                .collect(java.util.stream.Collectors.toSet());
+        java.util.Map<Long, String> names = userIds.isEmpty() ? java.util.Map.of()
+                : users.findByIdIn(userIds).stream().collect(java.util.stream.Collectors.toMap(
+                        User::getId, User::getFullName));
+        return ResponseEntity.ok(ApiResponse.success(list.stream()
+                .map(line -> PayrollLineResponseDTO.from(line, names.get(line.getUserId())))
+                .toList()));
+    }
+
+    @GetMapping("/my/payslips")
+    @PreAuthorize("hasAuthority('payroll:read_own')")
+    public ResponseEntity<ApiResponse<List<PayrollLineResponseDTO>>> getMyPayslips(
+            @RequestParam Integer month, @RequestParam Integer year) {
+        User current = authenticatedUserService.getCurrentUser();
+        TimesheetPeriod period = timesheetPeriodRepository.findByMonthAndYear(month, year)
+                .orElseThrow(() -> new com.attendance.exception.AppException(
+                        com.attendance.enums.ErrorCode.REQ_NOT_FOUND, "Chưa có kỳ bảng công"));
+        List<PayrollLineResponseDTO> slips = runRepository.findByTimesheetPeriodIdOrderByCreatedAtDesc(period.getId())
+                .stream().filter(run -> "REGULAR".equals(run.getRunType()))
+                .flatMap(run -> revisionRepository.findByRunIdOrderByRevisionNumberDesc(run.getId()).stream())
+                .filter(revision -> revision.getState() == com.attendance.enums.PayrollRevisionState.APPROVED
+                        || revision.getState() == com.attendance.enums.PayrollRevisionState.PAID)
+                .findFirst().map(revision -> lineRepository.findByPayrollRevisionIdAndUserIdIn(
+                        revision.getId(), java.util.List.of(current.getId())).stream()
+                        .map(line -> PayrollLineResponseDTO.from(line, current.getFullName())).toList())
+                .orElse(List.of());
+        return ResponseEntity.ok(ApiResponse.success(slips));
+    }
+
+    private void requireFullRevisionScope(Long revisionId, String permission) {
+        java.util.Set<Long> visible = dataScopeService.visibleUserIds(permission);
+        List<PayrollLine> lines = lineRepository.findByPayrollRevisionId(revisionId);
+        if (lines.isEmpty() || lines.stream().anyMatch(line -> !visible.contains(line.getUserId()))) {
+            throw new com.attendance.exception.AppException(
+                    com.attendance.enums.ErrorCode.AUTH_FORBIDDEN,
+                    "Không có quyền xử lý toàn bộ nhân viên trong bản lương này");
+        }
+    }
+
+    private java.util.Map<String, java.util.Set<Long>> metadataScopes() {
+        java.util.Map<String, java.util.Set<Long>> scopes = new java.util.LinkedHashMap<>();
+        for (String permission : METADATA_PERMISSIONS) {
+            scopes.put(permission, dataScopeService.visibleUserIds(permission));
+        }
+        return scopes;
+    }
+
+    private boolean canCalculateWholePeriod(TimesheetPeriod period) {
+        List<com.attendance.model.TimesheetLine> periodLines = timesheetLineRepository
+                .findByPeriodIdAndRevisionNumber(period.getId(), period.getCurrentRevision());
+        return !periodLines.isEmpty() && periodLines.stream().allMatch(line ->
+                dataScopeService.canAccessUser(line.getUserId(), "payroll:calculate"));
+    }
+
+    private boolean canViewRevisionMetadata(Long revisionId,
+            java.util.Map<String, java.util.Set<Long>> scopes) {
+        long totalLines = lineRepository.countByPayrollRevisionId(revisionId);
+        if (totalLines == 0) return false;
+        for (java.util.Set<Long> visible : scopes.values()) {
+            if (!visible.isEmpty()
+                    && lineRepository.countByPayrollRevisionIdAndUserIdIn(revisionId, visible) == totalLines) {
+                return true;
+            }
+        }
+        return false;
     }
 }

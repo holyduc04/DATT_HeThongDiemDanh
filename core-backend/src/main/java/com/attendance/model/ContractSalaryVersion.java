@@ -52,6 +52,12 @@ public class ContractSalaryVersion {
     @Column(name = "approved_by")
     private Long approvedBy;
 
+    @Column(name = "proposed_by")
+    private Long proposedBy;
+
+    @Column(name = "decision_reference", length = 255)
+    private String decisionReference;
+
     @Column(name = "approved_at")
     private LocalDateTime approvedAt;
 
