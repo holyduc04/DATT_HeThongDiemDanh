@@ -17,7 +17,6 @@ import com.attendance.module.leave.model.LeaveRequest;
 import com.attendance.module.auth.model.User;
 import com.attendance.enums.ApprovalStatus;
 import com.attendance.enums.LeavePayPolicy;
-import com.attendance.enums.PersonalLeaveEvent;
 import com.attendance.module.attendance.repository.AttendanceRepository;
 import com.attendance.module.leave.repository.LeaveRequestRepository;
 import com.attendance.module.auth.repository.UserRepository;
@@ -76,10 +75,6 @@ public class LeaveController {
     private final LateRequestIntakeService lateRequestIntakeService;
     private final AttendanceService attendanceService;
     private final EntityManager entityManager;
-
-    private static final Set<LeavePayPolicy> SOCIAL_INSURANCE_POLICIES = Set.of(
-            LeavePayPolicy.NGHI_OM, LeavePayPolicy.CHAM_CON_OM,
-            LeavePayPolicy.THAI_SAN, LeavePayPolicy.DUONG_SUC);
 
     @Operation(summary = "Gửi đơn xin nghỉ hoặc đăng ký tăng ca",
             description = "Đơn tăng ca dùng requestKind=OVERTIME, reason là lý do tự nhập. "
@@ -172,8 +167,6 @@ public class LeaveController {
                 .attachmentPath(attachmentUrl)
                 .acceptUnpaidExcess(false)
                 .acceptUnpaidLeave(false)
-                .personalLeaveEvent(null)
-                .insuranceClaimStatus("NOT_APPLICABLE")
                 .otShiftId("OVERTIME".equals(kind) ? otShiftId : null)
                 .otStartAt("OVERTIME".equals(kind) ? otStartAt : null)
                 .otEndAt("OVERTIME".equals(kind) ? otEndAt : null)
@@ -417,7 +410,7 @@ public class LeaveController {
         return ResponseEntity.ok(ApiResponse.success(list));
     }
 
-    public record PayPolicyUpdate(String payPolicy, String personalLeaveEvent, String basis) { }
+    public record PayPolicyUpdate(String payPolicy, String basis) { }
 
     @PutMapping("/{id}/pay-policy")
     @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
@@ -446,19 +439,6 @@ public class LeaveController {
         } catch (IllegalArgumentException | NullPointerException ex) {
             throw new AppException(ErrorCode.VALIDATION_FAILED, "Chế độ tính công/lương không hợp lệ");
         }
-        PersonalLeaveEvent event = null;
-        if (policy == LeavePayPolicy.VIEC_RIENG_HUONG_LUONG) {
-            try {
-                event = PersonalLeaveEvent.valueOf(update.personalLeaveEvent());
-            } catch (IllegalArgumentException | NullPointerException ex) {
-                throw new AppException(ErrorCode.VALIDATION_FAILED, "Cần chọn sự kiện nghỉ việc riêng hưởng lương");
-            }
-            long calendarDays = java.time.temporal.ChronoUnit.DAYS.between(
-                    leave.getStartDate().toLocalDate(), leave.getEndDate().toLocalDate()) + 1;
-            if (calendarDays > event.maximumDays()) {
-                throw new AppException(ErrorCode.VALIDATION_FAILED, "Số ngày nghỉ vượt giới hạn của sự kiện đã chọn");
-            }
-        }
         String previous = leave.getPayPolicy();
         // Replacing a proposal must remove its old rows before inserting rows for
         // the same dates; otherwise the unique (request, date) key can fail.
@@ -469,9 +449,6 @@ public class LeaveController {
         leave.setAcceptUnpaidLeave(false);
         leave.setPayPolicy(policy.value());
         leave.setType(policy.value()); // Adapter for historical data and clients during migration.
-        leave.setPersonalLeaveEvent(event == null ? null : event.name());
-        leave.setInsuranceClaimStatus(SOCIAL_INSURANCE_POLICIES.contains(policy)
-                ? "DOCUMENTS_PENDING" : "NOT_APPLICABLE");
         // Keep proposed days visible while awaiting consent. They are not approved
         // leave and the approval gate below will reject an unconsented unpaid part.
         if (policy == LeavePayPolicy.NGHI_PHEP && !Boolean.TRUE.equals(leave.getAcceptUnpaidExcess())) {
@@ -486,7 +463,7 @@ public class LeaveController {
         }
         leaveRequestRepository.save(leave);
         employee.setLeaveBalance(Math.toIntExact(Math.max(0,
-                annualLeaveService.balance(employeeId, LocalDate.now().getYear()).availableDays())));
+                annualLeaveService.balance(employeeId, leave.getStartDate().toLocalDate().getYear()).availableDays())));
         userRepository.save(employee);
         auditLogService.record("UPDATE_LEAVE_PAY_POLICY", "LeaveRequest", id,
                 authenticatedUserService.getCurrentUser(), previous,
@@ -529,7 +506,7 @@ public class LeaveController {
         }
         leaveRequestRepository.save(leave);
         employee.setLeaveBalance(Math.toIntExact(Math.max(0,
-                annualLeaveService.balance(currentUserId, LocalDate.now().getYear()).availableDays())));
+                annualLeaveService.balance(currentUserId, leave.getStartDate().toLocalDate().getYear()).availableDays())));
         userRepository.save(employee);
         auditLogService.record("ACCEPT_UNPAID_LEAVE_EXCESS", "LeaveRequest", id,
                 employee, "false", "true");
@@ -599,7 +576,7 @@ public class LeaveController {
             throw new AppException(ErrorCode.REQUEST_ALREADY_PROCESSED);
         }
         String requiredPermission = isOvertime(leave) ? "leave:approve_ot"
-                : isStatutoryOrPersonalType(leave.getPayPolicy()) ? "leave:policy_manage" : "leave:approve";
+                : "leave:approve";
         if (!dataScopeService.canAccessUser(employee.getId(), requiredPermission)) {
             throw new AppException(ErrorCode.UNAUTHORIZED, "Bạn không có quyền duyệt đơn ngoài phòng ban của mình!");
         }
@@ -617,10 +594,6 @@ public class LeaveController {
                     && !Boolean.TRUE.equals(leave.getAcceptUnpaidLeave())) {
                 throw new AppException(ErrorCode.VALIDATION_FAILED,
                         "Nhân viên cần xác nhận đơn nghỉ không hưởng lương trước khi duyệt");
-            }
-            if (LeavePayPolicy.VIEC_RIENG_HUONG_LUONG.value().equals(leave.getPayPolicy())
-                    && (leave.getAttachmentPath() == null || leave.getAttachmentPath().isBlank())) {
-                throw new AppException(ErrorCode.VALIDATION_FAILED, "Cần chứng từ sự kiện trước khi xác nhận nghỉ việc riêng hưởng lương");
             }
         }
 
@@ -679,7 +652,7 @@ public class LeaveController {
 
         if (LeavePayPolicy.NGHI_PHEP.value().equals(leave.getPayPolicy())) {
             employee.setLeaveBalance(Math.toIntExact(Math.max(0,
-                    annualLeaveService.balance(employee.getId(), LocalDate.now().getYear()).availableDays())));
+                    annualLeaveService.balance(employee.getId(), leave.getStartDate().toLocalDate().getYear()).availableDays())));
             userRepository.save(employee);
         }
 
@@ -741,10 +714,6 @@ public class LeaveController {
                 throw new AppException(ErrorCode.VALIDATION_FAILED,
                         "Đơn cũ chưa có dấu vết hoàn nguyên công; HR cần xử lý điều chỉnh công trước khi hủy");
             }
-            if (Set.of("SUBMITTED", "APPROVED").contains(leave.getInsuranceClaimStatus())) {
-                throw new AppException(ErrorCode.VALIDATION_FAILED,
-                        "Hồ sơ bảo hiểm đã nộp hoặc được duyệt; HR cần điều chỉnh hồ sơ trước khi hủy đơn");
-            }
             if (!isOvertime(leave)) leaveAttendanceEffectService.reverse(id);
         }
         leave.setStatus(ApprovalStatus.CANCELLED);
@@ -760,7 +729,7 @@ public class LeaveController {
         }
         if (LeavePayPolicy.NGHI_PHEP.value().equals(leave.getPayPolicy())) {
             employee.setLeaveBalance(Math.toIntExact(Math.max(0,
-                    annualLeaveService.balance(employeeId, LocalDate.now().getYear()).availableDays())));
+                    annualLeaveService.balance(employeeId, leave.getStartDate().toLocalDate().getYear()).availableDays())));
             userRepository.save(employee);
         }
         approvalDecisionRepository.save(ApprovalDecision.builder()
@@ -800,8 +769,6 @@ public class LeaveController {
         }
     }
 
-    public record InsuranceClaimUpdate(String status, String reference, String note, Long benefitAmount) { }
-
     @PostMapping(value = "/{id}/attachment", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
     @Transactional
     public ResponseEntity<ApiResponse<LeaveRequestDTO>> supplementAttachment(
@@ -818,7 +785,7 @@ public class LeaveController {
         }
         if (file == null || file.isEmpty() || leave.getStatus() == ApprovalStatus.REJECTED
                 || leave.getStatus() == ApprovalStatus.CANCELLED
-                || "APPROVED".equals(leave.getInsuranceClaimStatus())) {
+                ) {
             throw new AppException(ErrorCode.VALIDATION_FAILED, "Không thể bổ sung chứng từ cho hồ sơ này");
         }
         String oldPath = leave.getAttachmentPath();
@@ -826,66 +793,6 @@ public class LeaveController {
         leaveRequestRepository.save(leave);
         auditLogService.record("SUPPLEMENT_LEAVE_ATTACHMENT", "LeaveRequest", id, actor, oldPath,
                 leave.getAttachmentPath());
-        return ResponseEntity.ok(ApiResponse.success(LeaveRequestDTO.fromEntity(leave)));
-    }
-
-    @PutMapping("/{id}/insurance-claim")
-    @Transactional
-    public ResponseEntity<ApiResponse<LeaveRequestDTO>> updateInsuranceClaim(
-            @PathVariable Long id, @RequestBody InsuranceClaimUpdate update) {
-        LeaveRequest leave = leaveRequestRepository.findById(id)
-                .orElseThrow(() -> new AppException(ErrorCode.LEAVE_REQUEST_NOT_FOUND));
-        userRepository.findByIdForLeaveUpdate(leave.getUser().getId())
-                .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
-        entityManager.refresh(leave);
-        if (!dataScopeService.canAccessUser(leave.getUser().getId(), "leave:policy_manage")) {
-            throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Không có quyền xử lý hồ sơ BHXH này");
-        }
-        if (!SOCIAL_INSURANCE_POLICIES.stream().anyMatch(type -> type.value().equals(leave.getPayPolicy()))) {
-            throw new AppException(ErrorCode.VALIDATION_FAILED, "Đơn này không thuộc chế độ BHXH");
-        }
-        if (leave.getStatus() != ApprovalStatus.APPROVED) {
-            throw new AppException(ErrorCode.VALIDATION_FAILED, "Chỉ xử lý hồ sơ BHXH sau khi đã xác nhận ngày nghỉ");
-        }
-        if (update.status() == null || !Set.of("DOCUMENTS_PENDING", "READY_TO_SUBMIT", "SUBMITTED",
-                "NEEDS_SUPPLEMENT", "APPROVED", "REJECTED").contains(update.status())) {
-            throw new AppException(ErrorCode.VALIDATION_FAILED, "Trạng thái hồ sơ BHXH không hợp lệ");
-        }
-        String currentClaimStatus = leave.getInsuranceClaimStatus();
-        Set<String> nextStatuses = switch (currentClaimStatus) {
-            case "DOCUMENTS_PENDING" -> Set.of("DOCUMENTS_PENDING", "READY_TO_SUBMIT");
-            case "READY_TO_SUBMIT" -> Set.of("READY_TO_SUBMIT", "DOCUMENTS_PENDING", "SUBMITTED");
-            case "SUBMITTED" -> Set.of("SUBMITTED", "NEEDS_SUPPLEMENT", "APPROVED", "REJECTED");
-            case "NEEDS_SUPPLEMENT" -> Set.of("NEEDS_SUPPLEMENT", "READY_TO_SUBMIT");
-            case "REJECTED" -> Set.of("REJECTED", "READY_TO_SUBMIT");
-            default -> Set.of();
-        };
-        if (!nextStatuses.contains(update.status())) {
-            throw new AppException(ErrorCode.VALIDATION_FAILED, "Bước chuyển hồ sơ BHXH không hợp lệ");
-        }
-        if (Set.of("SUBMITTED", "APPROVED", "REJECTED").contains(update.status())
-                && (update.reference() == null || update.reference().isBlank())) {
-            throw new AppException(ErrorCode.VALIDATION_FAILED, "Cần mã hồ sơ hoặc chứng cứ phản hồi BHXH");
-        }
-        if ((update.reference() != null && update.reference().length() > 100)
-                || (update.note() != null && update.note().length() > 500)) {
-            throw new AppException(ErrorCode.VALIDATION_FAILED, "Mã hoặc ghi chú hồ sơ BHXH quá dài");
-        }
-        if (Set.of("READY_TO_SUBMIT", "SUBMITTED").contains(update.status())
-                && (leave.getAttachmentPath() == null || leave.getAttachmentPath().isBlank())) {
-            throw new AppException(ErrorCode.VALIDATION_FAILED, "Cần bổ sung chứng từ trước khi nộp hồ sơ BHXH");
-        }
-        if (update.benefitAmount() != null && (update.benefitAmount() < 0 || !"APPROVED".equals(update.status()))) {
-            throw new AppException(ErrorCode.VALIDATION_FAILED, "Chỉ ghi số tiền trợ cấp khi hồ sơ đã được BHXH chấp thuận");
-        }
-        String previous = leave.getInsuranceClaimStatus();
-        leave.setInsuranceClaimStatus(update.status());
-        leave.setInsuranceClaimReference(update.reference());
-        leave.setInsuranceClaimNote(update.note());
-        leave.setInsuranceBenefitAmount(update.benefitAmount());
-        leaveRequestRepository.save(leave);
-        auditLogService.record("UPDATE_INSURANCE_CLAIM", "LeaveRequest", id,
-                authenticatedUserService.getCurrentUser(), previous, update.status());
         return ResponseEntity.ok(ApiResponse.success(LeaveRequestDTO.fromEntity(leave)));
     }
 
@@ -915,11 +822,6 @@ public class LeaveController {
 
     private boolean isOvertime(LeaveRequest leave) {
         return "OVERTIME".equals(leave.getRequestKind());
-    }
-
-    private boolean isStatutoryOrPersonalType(String type) {
-        return LeavePayPolicy.VIEC_RIENG_HUONG_LUONG.value().equals(type)
-                || SOCIAL_INSURANCE_POLICIES.stream().anyMatch(value -> value.value().equals(type));
     }
 
 }

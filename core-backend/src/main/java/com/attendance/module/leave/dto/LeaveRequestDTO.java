@@ -39,12 +39,7 @@ public class LeaveRequestDTO {
     private List<Day> days;
     private Long paidAnnualDays;
     private Long unpaidDays;
-    private String insuranceClaimStatus;
-    private String personalLeaveEvent;
     private String rejectionReason;
-    private String insuranceClaimReference;
-    private String insuranceClaimNote;
-    private Long insuranceBenefitAmount;
     private Long otShiftId;
     private LocalDateTime otStartAt;
     private LocalDateTime otEndAt;
@@ -81,12 +76,7 @@ public class LeaveRequestDTO {
                 .days(entity.getDays().stream().map(Day::fromEntity).toList())
                 .paidAnnualDays(entity.getDays().stream().filter(d -> "PAID_ANNUAL".equals(d.getPayType())).count())
                 .unpaidDays(entity.getDays().stream().filter(d -> "UNPAID".equals(d.getPayType())).count())
-                .insuranceClaimStatus(entity.getInsuranceClaimStatus())
-                .personalLeaveEvent(entity.getPersonalLeaveEvent())
                 .rejectionReason(entity.getRejectionReason())
-                .insuranceClaimReference(entity.getInsuranceClaimReference())
-                .insuranceClaimNote(entity.getInsuranceClaimNote())
-                .insuranceBenefitAmount(entity.getInsuranceBenefitAmount())
                 .otShiftId(entity.getOtShiftId())
                 .otStartAt(entity.getOtStartAt())
                 .otEndAt(entity.getOtEndAt())

@@ -1,5 +1,68 @@
 # Core Backend Changelog
 
+2026-10-28 ; Changed - Siết invariant các đơn tự phục vụ chấm công và lịch làm việc
+
+#### Mô tả:
+- Giải trình công nay khóa bản attendance, dùng ca thực tế, yêu cầu có thay đổi giờ và từ chối request `PENDING` thứ hai trên cùng bản công.
+- Điểm danh từ xa bắt buộc lý do; bản bị từ chối được phép nộp lại trên cùng hàng để giữ unique key và có audit riêng.
+- Đơn đổi ca bắt buộc lý do tối đa 500 ký tự.
+- Cache `users.leave_balance` được làm mới theo năm bắt đầu của đơn thay vì năm hiện tại.
+
+#### Notes:
+- Không thêm migration: khóa hàng attendance tuần tự hóa giải trình; điểm danh từ xa tái sử dụng hàng `REJECTED` vì bảng đã có unique key user/ngày/ca.
+- Không sửa các file OpenAPI generated trong thay đổi này.
+
+#### Pending:
+- Chưa chạy test/build theo yêu cầu task; cần compile và nghiệm thu API trước khi đóng IL-070.
+
+2026-10-28 ; Changed - Thu gọn chính sách đơn nghỉ về hai phương án
+
+#### Mô tả:
+- Giữ `reason` là văn bản tự do và thu `LeavePayPolicy` về `NGHI_PHEP`/`NGHI_KHONG_LUONG`.
+- Loại bỏ enum sự kiện cá nhân, nhánh hồ sơ BHXH và API cập nhật trạng thái BHXH khỏi luồng đơn nghỉ.
+- Thêm V68 lưu snapshot dữ liệu legacy vào `leave_policy_migration_audit`, trả đơn đang chờ về bước HR phân loại và chuẩn hóa đơn đã kết thúc.
+- Giữ quy tắc phép năm: phần trong quỹ hưởng lương, phần vượt quỹ chỉ được duyệt sau khi nhân viên xác nhận không hưởng lương.
+
+#### Notes:
+- Đây là thay đổi contract: endpoint `PUT /api/v1/leaves/{id}/insurance-claim` và các trường hồ sơ BHXH không còn thuộc DTO đơn nghỉ.
+- Chi tiết ngày của đơn lịch sử đã kết thúc được giữ nguyên để bảo toàn chứng cứ công/lương; V68 chỉ chuẩn hóa mã cấp cao.
+
+#### Pending:
+- V68 đã áp thành công trên MySQL; OpenAPI runtime đã sinh lại. Chưa nghiệm thu form bằng tài khoản demo trên trình duyệt.
+
+
+2026-10-28 ; Changed - Tách quyền Admin IT khỏi nghiệp vụ
+
+#### Mô tả:
+- Thêm migration V67 thu hồi các grant nghiệp vụ phát sinh từ bổ nhiệm `ROLE_ADMIN`.
+- Giữ cho Admin các quyền tạo tài khoản, trích xuất khuôn mặt khi onboarding, giám sát, audit và quản lý role.
+- Chuyển `shift:write` trở lại bundle HR và backfill grant cho các bổ nhiệm HR hiện hành.
+- Tài khoản mới nhận role mặc định của chức danh thay vì luôn bị gán `ROLE_EMPLOYEE`; alias legacy được chuẩn hóa sang role hiện hành.
+- Thêm V69 chuẩn hóa `job_titles.default_role`, sửa chức danh HR từ `ROLE_EMPLOYEE` sang `ROLE_HR_OFFICER` và thay alias payroll/manager bằng role canonical.
+
+#### Notes:
+- Chỉ thu hồi grant có nguồn `ROLE_APPOINTMENT` của `ROLE_ADMIN`; direct grant và grant từ vai trò nghiệp vụ khác không bị xóa.
+
+#### Pending:
+- V67 và V69 đã áp thành công; DB chỉ còn bảy permission trong bundle Admin, HR đã nhận `shift:write` và các chức danh dùng role canonical. Chưa nghiệm thu đăng nhập từng tài khoản demo trên trình duyệt.
+
+2026-10-28 ; Added - Khép nhánh thu hồi của kỳ điều chỉnh sau chi lương
+
+#### Mô tả:
+- Thêm migration V66 lưu số tiền, tiền tệ, thời điểm chứng từ và quyết định xác minh khoản thu hồi.
+- Thêm API xác minh/từ chối chứng từ theo cơ chế hai kế toán; chỉ chứng từ khớp nghĩa vụ và proof còn hiệu lực mới tất toán obligation/run.
+- Mở quyền đọc case/run đúng phạm vi cho các permission kế toán và trả tên nhân viên trong late intake, case và run.
+- Thêm API candidate có scope cho đơn nghỉ đã duyệt và revision lương so sánh, không yêu cầu UI tải danh sách dữ liệu rộng rồi nhập ID.
+
+#### Notes:
+- Chứng từ V63 legacy thiếu số tiền/thời điểm vẫn `UNVERIFIED`; hệ thống không suy diễn đã thu hồi.
+- Người ghi chứng từ không được tự xác minh hoặc tự từ chối.
+
+#### Pending:
+- V66 đã áp trên MySQL; OpenAPI runtime đã được sinh lại và chứa API candidate cùng quyết định chứng từ thu hồi.
+- Chưa nghiệm thu cạnh tranh giao dịch theo vai trò.
+- Chưa có tích hợp ngân hàng thật; nhánh chi vẫn cần phản hồi ngân hàng ký số.
+
 2026-10-28 ; Changed - Triển khai V61–V65 và sinh lại OpenAPI từ runtime
 
 #### Mô tả:
@@ -2004,3 +2067,30 @@ epository, dto, statemachine, scheduler).
 #### Pending:
 - Chưa chạy build/test/MySQL, chưa generate OpenAPI và chưa nối UI; cần reviewer độc lập kiểm lock order, quyền và luồng đủ vai trò.
 - OT nộp muộn chỉ nhận khoảng nằm trong cùng tháng của kỳ đã chi; OT qua ranh giới tháng cần cơ chế mở và đối chiếu hai kỳ, hiện dừng có kiểm soát.
+2026-10-28 ; Changed - Tách quyền nghiệp vụ tạm ứng lương
+
+#### Mô tả:
+- Bổ sung các quyền riêng cho tự nộp, xem, duyệt và lập đơn tạm ứng thay nhân viên.
+- Loại bỏ việc dùng `payroll:adjustment_create` làm quyền duyệt hoặc lập đơn tạm ứng.
+- Bổ sung migration V70 để cấp scope tự thân cho người lao động và scope công ty cho HR, kế toán, Ban Giám đốc theo trách nhiệm.
+
+#### Notes:
+- HR duyệt điều kiện và có thể lập đơn thay nhân viên; kế toán và Ban Giám đốc chỉ được xem ở bước nghiệp vụ liên quan nếu không có quyền duyệt.
+- Quyền chi và đối soát ngân hàng tiếp tục dùng permission lệnh chi hiện có.
+
+#### Pending:
+- Cần áp V70, sinh lại OpenAPI và nghiệm thu theo tài khoản demo.
+2026-10-28 ; Fixed - Hoàn thiện kỳ điều chỉnh cho kết quả tạm ứng đến muộn
+
+#### Mô tả:
+- Cho phép ghi nhận phản hồi ngân hàng ký số sau khi kỳ lương khóa mà không sửa bản lương đã chi.
+- Bổ sung bằng chứng ngân hàng riêng cho run điều chỉnh và bộ đối chiếu chỉ chấp nhận thay đổi đúng khoản tạm ứng.
+- Đồng bộ trạng thái case với tính chênh, từ chối, tất toán và trường hợp không phát sinh chênh lệch.
+- Bổ sung API candidate tạm ứng đã có sự kiện ngân hàng xác minh.
+
+#### Notes:
+- Migration V71 tách khóa ngoại quyết định đơn và bằng chứng ngân hàng.
+- Số tiền chênh lệch vẫn do engine tính từ hai revision, không cho nhập tay.
+
+#### Pending:
+- V70–V71 đã áp thành công và OpenAPI đã sinh từ runtime; còn nghiệm thu theo vai trò và chứng từ ngân hàng thật.

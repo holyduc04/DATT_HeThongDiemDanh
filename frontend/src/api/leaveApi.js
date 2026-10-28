@@ -21,18 +21,10 @@ export const leaveApi = {
   getAllLeaves: () => axiosClient.get('/leaves/all'),
   getOvertimePolicies: () => axiosClient.get('/leaves/overtime-policies'),
   createOvertimePolicy: (payload) => axiosClient.post('/leaves/overtime-policies', payload),
-  supplementAttachment: (id, file) => {
-    const formData = new FormData();
-    formData.append('file', file);
-    return axiosClient.post(`/leaves/${id}/attachment`, formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    });
-  },
   cancelOwnLeave: (id, reason) => axiosClient.put(`/leaves/${id}/cancel`, reason ? { reason } : {}),
   acceptUnpaidExcess: (id) => axiosClient.post(`/leaves/${id}/accept-unpaid-excess`),
   acceptUnpaidLeave: (id) => axiosClient.post(`/leaves/${id}/accept-unpaid-leave`),
   updatePayPolicy: (id, payload) => axiosClient.put(`/leaves/${id}/pay-policy`, payload),
-  updateInsuranceClaim: (id, payload) => axiosClient.put(`/leaves/${id}/insurance-claim`, payload),
   updateLeaveStatus: (id, status, rejectionReason) =>
     axiosClient.put(`/leaves/${id}/status`, {
       status,

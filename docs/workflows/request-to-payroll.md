@@ -75,37 +75,13 @@ Nhân viên gửi **một loại đơn xin nghỉ** với lý do tự viết. C�
 3. Bản công ghi giờ không được trả lương; bảng lương giảm phần lương tương ứng và áp dụng quy tắc bảo hiểm tháng dựa trên toàn bộ dữ liệu công/hồ sơ tham gia. Khi từ chối, không thay đổi công/lương.
 4. Đơn duyệt muộn sau khóa công phải mở kỳ và tạo bản công mới trước khi tính lại lương; sau khi chi tiền cần luồng điều chỉnh độc lập.
 
-### 3.3. Nghỉ chế độ và nghỉ việc riêng theo luật
+### 3.3. Lý do nghỉ và phạm vi xử lý
 
-**Phân loại.** Nghỉ ốm đau (gồm chăm con dưới 7 tuổi bị ốm), thai sản và dưỡng sức sau ốm đau/thai sản là các trường hợp xét hưởng BHXH nếu đáp ứng điều kiện. Nghỉ việc riêng hưởng nguyên lương (kết hôn, con kết hôn, thân nhân thuộc diện luật định qua đời) do doanh nghiệp trả lương theo Bộ luật Lao động. Ngày lễ, tết theo lịch pháp luật; tai nạn lao động/bệnh nghề nghiệp cần hồ sơ riêng. **Không loại nào tự động trừ quỹ phép năm.** Căn cứ: [Luật BHXH 41/2024/QH15](https://baohiemxahoi.gov.vn/vanban/Pages/default.aspx?ItemID=4973), [Bộ luật Lao động hợp nhất 2026, Điều 112 và 115](https://vanban.chinhphu.vn/?classid=0&docid=217002&pageid=27160).
-
-1. Nhân viên gửi một đơn xin nghỉ với khoảng ngày, lý do bằng văn bản tự do và chứng từ nếu có; không chọn mã lý do hay loại nghỉ chế độ. Có thể bổ sung chứng từ sau khi phát sinh đột xuất; trạng thái chờ bổ sung tách khỏi từ chối quyền nghỉ.
-2. HR kiểm điều kiện, thời gian tham gia BHXH, chứng từ và thời hạn theo quy định có hiệu lực lúc phát sinh; sau đó xác định `pay_policy` và ghi căn cứ riêng. Quản lý bố trí ca và bàn giao, không quyết định tùy nghi quyền nghỉ luật định. Nếu không đủ điều kiện trợ cấp, HR ghi lý do và xác định cách xử lý ngày nghỉ/lương theo căn cứ riêng.
-3. Bảng công ghi mã vắng mặt theo từng chế độ. Với nhóm hưởng BHXH, HR lập hồ sơ gửi cơ quan BHXH, theo dõi tiếp nhận, yêu cầu bổ sung và kết quả giải quyết. **Xác nhận nghỉ** và **giải quyết trợ cấp** có trạng thái độc lập. Với nghỉ việc riêng hưởng lương, HR xác minh sự kiện rồi ghi ngày doanh nghiệp trả lương; không gửi hồ sơ trợ cấp BHXH.
-4. Bảng lương tách lương doanh nghiệp, trợ cấp BHXH và khoản hỗ trợ thêm theo chính sách công ty nếu có. Chỉ ghi nhận trợ cấp theo kết quả cơ quan BHXH; không coi duyệt đơn là đã chi trợ cấp. Việc đóng bảo hiểm tháng phải xét trên toàn bộ hồ sơ công và quy định có hiệu lực.
-5. Hồ sơ bị yêu cầu bổ sung hoặc từ chối phải thông báo lý do và cho xử lý tiếp. Nếu kỳ công/lương đã khóa, điều chỉnh bằng phiên bản mới. Kết quả chi trợ cấp cần đối soát theo người, kỳ, loại chế độ và chứng từ.
-
-```mermaid
-sequenceDiagram
-    participant NV as Nhân viên
-    participant HR
-    participant QL as Quản lý
-    participant BH as Cơ quan BHXH
-    participant BC as Bảng công/lương
-    NV->>HR: Gửi ngày nghỉ, lý do tự nhập và chứng từ
-    HR->>HR: Kiểm hồ sơ, xác định chế độ tính công/lương và căn cứ
-    HR-->>QL: Thông báo bố trí công việc
-    HR->>BC: Ghi ngày nghỉ theo mã chế độ
-    alt Hưởng BHXH
-        HR->>BH: Nộp hồ sơ
-        BH-->>HR: Kết quả hoặc yêu cầu bổ sung
-        HR->>BC: Ghi trợ cấp riêng với lương
-    else Nghỉ việc riêng hưởng lương
-        HR->>BC: Ghi lương doanh nghiệp
-    end
-```
-
-**Hiện trạng:** API nhận `reason` là văn bản tự do; `requestKind` tách đơn xin nghỉ với đăng ký OT. HR có quyền `leave:policy_manage` xác định chế độ tính công/lương theo hồ sơ và căn cứ trước khi duyệt; đơn đang chờ có thể bổ sung chứng từ. Trạng thái hồ sơ BHXH hiện do HR cập nhật thủ công, chưa có kết nối xác minh hoặc chi trả trực tiếp với cơ quan BHXH.
+1. `reason` là văn bản tự do tối đa 500 ký tự. Không tạo enum cho nghỉ ốm, chăm con ốm, thai sản, dưỡng sức hoặc việc riêng.
+2. HR đọc lý do và căn cứ đi kèm, sau đó chỉ chọn một trong hai phương án tính công/lương: `NGHI_PHEP` hoặc `NGHI_KHONG_LUONG`. Nội dung lý do không tự động quyết định phương án.
+3. Với `NGHI_PHEP`, hệ thống phân bổ ngày hưởng lương theo quỹ phép năm đã được xác minh; phần vượt quỹ phải được nhân viên xác nhận là không hưởng lương trước khi duyệt. Với `NGHI_KHONG_LUONG`, toàn bộ ngày làm việc trong khoảng nghỉ là không hưởng lương và cũng cần xác nhận của nhân viên.
+4. Hồ sơ trợ cấp BHXH, nếu triển khai sau này, phải là quy trình độc lập tham chiếu đơn nghỉ và văn bản lý do. Không được thêm lại các mã lý do vào `LeavePayPolicy`, form xin nghỉ hoặc API đơn nghỉ.
+5. Migration V68 lưu bản chụp phân loại legacy vào `leave_policy_migration_audit`; đơn legacy đang chờ được trả về bước HR phân loại, còn đơn đã kết thúc giữ nguyên chi tiết ngày lịch sử và chỉ chuẩn hóa mã cấp cao.
 
 ### 3.4. Làm thêm giờ (OT)
 
@@ -145,18 +121,18 @@ sequenceDiagram
 2. Người có quyền trong scope duyệt/từ chối; không tự duyệt. **Duyệt chỉ tạo nghĩa vụ chi tạm ứng**, chưa xác nhận nhân viên đã nhận tiền.
 3. Kế toán lập yêu cầu chi sau khi tài khoản nhận đã được khai báo. Hệ thống chụp tên chủ tài khoản, ngân hàng, BIN và hash số tài khoản vào yêu cầu. Phản hồi có chữ ký ngân hàng phải khớp toàn bộ dữ liệu đó cùng đơn, người nhận, số tiền và mã yêu cầu chi. Sự kiện cũ hoặc `PENDING` sau `FAILED` không đảo trạng thái.
 4. Khi tính bảng lương, chỉ khấu trừ tạm ứng có phản hồi `SUCCESS` xác thực. Bước giám đốc duyệt bảng lương chặn nếu còn khoản chi tạm ứng `PROCESSING` hoặc `UNVERIFIED` trong kỳ và kiểm lại số đã chi dưới cùng khóa giao dịch. Sau khi bảng lương đã duyệt, không nhận `SUCCESS` cho kỳ đó hoặc sửa bản lương đã duyệt; trường hợp ngân hàng thực tế vẫn chuyển tiền muộn phải được đối soát và xử lý bằng quy trình điều chỉnh riêng có chứng cứ trước khi khấu trừ.
-5. **Trạng thái triển khai:** hạn mức lấy từ chính sách công ty; yêu cầu chi ở `PROCESSING` cho đến khi có kết quả ký số khớp snapshot tài khoản. Chưa tích hợp kênh ngân hàng thực hoặc quy trình điều chỉnh tự động cho giao dịch thành công sau khi kỳ lương đã duyệt. Yêu cầu chi cũ thiếu snapshot được cách ly để đối soát riêng.
+5. **Trạng thái triển khai:** hạn mức lấy từ chính sách công ty; yêu cầu chi ở `PROCESSING` cho đến khi có kết quả ký số khớp snapshot tài khoản. Nếu kết quả `SUCCESS` đến sau khi lương đã chi, hệ thống ghi nhận sự kiện bất biến rồi tạo kỳ điều chỉnh riêng: HR xác nhận → Giám đốc duyệt → Kế toán thu hồi. Yêu cầu chi cũ thiếu snapshot được cách ly để đối soát riêng. Kênh ngân hàng thật vẫn là tích hợp bên ngoài.
 
 ## 4. Cổng đóng kỳ và xử lý sau khóa
 
 1. Mọi đơn ảnh hưởng công có ngày thuộc kỳ phải được xử lý hoặc đưa vào danh sách ngoại lệ được giải quyết trước khi phòng ban xác nhận.
 2. Quản lý xác nhận công phòng ban; HR chỉ khóa công ty khi tất cả phòng ban đã xác nhận. Hệ thống tạo bản chụp ngày và tổng hợp theo phiên bản.
-3. Bản lương chỉ được tính từ kỳ công đã khóa. HR xác nhận bảng lương, giám đốc duyệt, kế toán chi và ngân hàng trả kết quả theo flow chi lương ? m?c 5.
-4. Khi phát hiện đơn/sai công sau khóa nhưng chưa chi, phải mở công, tạo phiên bản mới, tính bản lương mới và xin xác nhận/duyệt lại. Khi đã gửi hoặc đã chi, không sửa bản cũ; cần quy trình điều chỉnh với nghĩa vụ chi hoặc thu hồi riêng. Kỳ điều chỉnh chưa được backend hỗ trợ đầy đủ.
+3. Bản lương chỉ được tính từ kỳ công đã khóa. HR xác nhận bảng lương, giám đốc duyệt, kế toán chi và ngân hàng trả kết quả theo flow chi lương ở mục 5.
+4. Khi phát hiện đơn/sai công sau khóa nhưng chưa chi, phải mở công, tạo phiên bản mới, tính bản lương mới và xin xác nhận/duyệt lại. Khi đã gửi hoặc đã chi, không sửa bản cũ; dùng kỳ điều chỉnh riêng với nghĩa vụ chi hoặc thu hồi. Backend V61–V66 đã có transition nội bộ; vẫn cần áp migration, đồng bộ contract/UI và nghiệm thu runtime.
 
 ## 5. Quy trình xác nhận bảng lương và chi trả
 
-> Ph?m vi: m?t doanh nghi?p, m?t k? l??ng v? m?t b?n s?a ??i b?ng l??ng. ??y l? lu?ng m?c ti?u sau khi ??n t? v? b?ng c?ng ???c x? l?; c?c b??c ch?a ho?n t?t ???c ??i chi?u ? m?c 5.5.
+> Phạm vi: một doanh nghiệp, một kỳ lương và một bản sửa đổi bảng lương. Đây là luồng mục tiêu sau khi đơn từ và bảng công được xử lý; các bước chưa hoàn tất được đối chiếu ở mục 5.5.
 
 ### 5.1. Mục tiêu và ranh giới
 
@@ -273,11 +249,11 @@ Các API hiện có được tham chiếu từ [`openapi.yaml`](../../openapi.ya
 
 **Mở kỳ công sau chi lương (V64–V65):** HR có `timesheet:unlock` với phạm vi toàn công ty chỉ mở một revision công mới bằng `POST /api/v1/timesheets/periods/{periodId}/open-adjustment`. Yêu cầu chứa đúng một `caseId` của hồ sơ V61 hợp lệ hoặc `preIntakeId` của tiếp nhận đơn muộn đã được ủy quyền, kèm lý do. Với đơn mới sau chi lương, V65 tiếp nhận và ủy quyền trước, sau đó V64 mở revision công; người lao động nộp đơn đúng nhân viên, ngày và loại nguồn của tiếp nhận trong 48 giờ kể từ lúc mở, rồi V61 mới lập case khi nguồn PENDING tồn tại. Khi tiếp nhận đang `OPENED`, phòng ban và công ty chưa được xác nhận/khóa revision để tránh đóng kỳ trước khi có đơn. HR có đường từ chối tiếp nhận đã mở kèm lý do nếu người lao động không nộp. Mở kỳ lưu provenance có cấu trúc gắn revision mới với bản lương PAID gốc và căn cứ mở; không thay đổi revision lương gốc hoặc lệnh ngân hàng SUCCESS. Cổng mở kỳ thông thường từ chối kỳ đã có revision lương PAID. Mỗi kỳ chỉ mở tiếp khi không còn đợt điều chỉnh đang xử lý và lệnh chi lương thường đã đối soát `SUCCESS` có phản hồi ngân hàng ký số cho từng khoản; dữ liệu legacy thiếu chứng cứ phải đối soát riêng. Phòng ban phải xác nhận revision mới trước khi khóa công và tính bản lương so sánh.
 
-Khi revision gốc đã `PAID`, người lập có `payroll:adjustment_create` và quyền trên nhân viên chọn một revision so sánh do chính bộ tính lương tạo từ **bảng công đã khóa ở phiên bản mới hơn**. Hệ thống chỉ nhận đơn nghỉ/tăng ca hoặc giải trình đã có quyết định `APPROVED`, hay yêu cầu hủy đơn có quyết định `CANCELLED`, sau thời điểm tiếp nhận hồ sơ; revision so sánh phải được tính sau quyết định đó. Nguồn `LATE_BANK_RESULT` dừng ở hồ sơ tiếp nhận vì V61 chưa gắn từng event ID và phản hồi ký số vào hồ sơ; không lấy trạng thái đơn tạm ứng làm chứng cứ chuyển tiền.
+Khi revision gốc đã `PAID`, người lập có `payroll:adjustment_create` và quyền trên nhân viên chọn một revision so sánh do chính bộ tính lương tạo từ **bảng công đã khóa ở phiên bản mới hơn**. Hệ thống chỉ nhận đơn nghỉ/tăng ca hoặc giải trình đã có quyết định `APPROVED`, hay yêu cầu hủy đơn có quyết định `CANCELLED`, sau thời điểm tiếp nhận hồ sơ; revision so sánh phải được tính sau quyết định đó. Với `LATE_BANK_RESULT`, V71 gắn run trực tiếp với event `SUCCESS` có chữ ký đã xác minh và chỉ chấp nhận revision mới thay đổi đúng `advance_amount` cùng `net_salary`; mọi thành phần công/lương khác phải bất biến.
 
 Chênh lệch của đợt là `net_salary` trong revision so sánh trừ `net_salary` của revision đã chi và trừ tổng chênh lệch các đợt đã `SETTLED` trước đó. Không nhập số tiền. Mỗi lần tính lưu dòng lương gốc, dòng so sánh, phiên bản công, quyết định nguồn, hash nội dung và người lập. Kết quả bằng 0 không tạo đợt tiền. Nếu còn đợt trước chưa tất toán, phải xử lý xong trước khi mở đợt mới; revision so sánh của đợt sau phải mới hơn mọi đợt trước. Đợt bị từ chối giữ nguyên lịch sử và có thể tạo lần tính mới bằng revision mới.
 
-Trạng thái V62: `CALCULATED` → HR xác nhận `HR_CONFIRMED` → Giám đốc duyệt `APPROVED`. HR và Giám đốc có thể từ chối kèm lý do ở bước của mình. Người lập, HR, Giám đốc và người hưởng phải khác nhau; mỗi người phải có quyền trên nhân viên. V63 nhận duy nhất run `APPROVED` để tạo nghĩa vụ `PAY` hoặc `RECOVER` riêng; bản lương `REGULAR` đã chi giữ nguyên. `PAY` chỉ `SETTLED` sau phản hồi ngân hàng ký số; `RECOVER` chờ chứng từ thu hồi đáng tin, vì vậy có thể chặn đợt tiếp theo.
+Trạng thái V62: `CALCULATED` → HR xác nhận `HR_CONFIRMED` → Giám đốc duyệt `APPROVED`. HR và Giám đốc có thể từ chối kèm lý do ở bước của mình. Người lập, HR, Giám đốc và người hưởng phải khác nhau; mỗi người phải có quyền trên nhân viên. V63 nhận duy nhất run `APPROVED` để tạo nghĩa vụ `PAY` hoặc `RECOVER` riêng; bản lương `REGULAR` đã chi giữ nguyên. `PAY` chỉ `SETTLED` sau phản hồi ngân hàng ký số. Từ V66, `RECOVER` chỉ `SETTLED` sau khi một kế toán ghi chứng từ khớp nghĩa vụ và một kế toán khác xác minh; chứng từ chờ hoặc bị từ chối tiếp tục chặn đợt sau.
 
 **Giới hạn:** Một số kỳ đã chi qua lệnh ngân hàng legacy không thể mở lại bảng công vì cổng `TimesheetService.unlock` chặn lệnh `SUCCESS`/`PROCESSING`. V62 không tự bỏ cổng đó và không sinh khoản chênh khi chưa có snapshot công/lương mới. V62 đối chiếu từng ngày công, tham chiếu nguồn, phân đoạn tăng ca, phiên bản chính sách và lịch sử quyết định giữa snapshot nền với snapshot mới; nếu có nhiều nguồn đổi hoặc không chứng minh được đúng nguồn hồ sơ, hệ thống chặn tính/duyệt. Chưa có quy trình batch nhiều nguồn cho cùng một snapshot hoặc chính sách tách riêng chênh lệch BHXH/thuế ngoài kết quả engine hiện hành.
 
@@ -293,19 +269,27 @@ Snapshot mới còn chụp hash lịch/ngày lễ, hồ sơ việc làm và từ
 
 **Bước tiếp nhận sau chốt lương (V61):** Khi phát hiện đơn nghỉ/tăng ca đang chờ, đề nghị hủy đơn đã duyệt, đơn giải trình đang chờ hoặc nghi vấn kết quả tạm ứng đến muộn trong một kỳ đã có bảng lương `APPROVED`/`PAID`, người có `payroll:adjustment_create` trong phạm vi nhân viên có thể lập hồ sơ tại `/api/v1/payroll/adjustments`. Hồ sơ gắn bản lương gốc, dòng lương gốc nếu có, nguồn đơn, trạng thái nguồn lúc tiếp nhận, căn cứ và người lập; gửi lại **cùng nguồn và cùng loại sự kiện** trả hồ sơ cũ, còn sự kiện khác bản chất của cùng đơn có hồ sơ riêng. HR và người duyệt bảng lương chỉ xem hồ sơ trong phạm vi quyền của mình. Trạng thái `AWAITING_CALCULATION` có nghĩa **chưa xác định chênh lệch tiền và chưa có nghĩa vụ chi/thu hồi**; hồ sơ không sửa bản công, bảng lương, đơn gốc hoặc kết quả ngân hàng.
 
-V62–V63 đã có bộ tính chênh từ phiên bản công/lương mới và bước HR xác nhận → Giám đốc duyệt → tạo nghĩa vụ chi hoặc thu hồi. Chứng cứ ngân hàng ký số mới tất toán khoản chi; khoản thu hồi cần chứng từ đáng tin và hiện có thể còn chờ. Không nhập tay số tiền chênh. Kết quả ngân hàng tạm ứng đến muộn phải xác minh chữ ký, event và tài khoản nhận trước khi tính chênh; hồ sơ tiếp nhận tự nó không chứng minh tiền đã chuyển.
+V62–V66 đã có bộ tính chênh từ phiên bản công/lương mới và bước HR xác nhận → Giám đốc duyệt → tạo nghĩa vụ chi hoặc thu hồi. Chứng cứ ngân hàng ký số mới tất toán khoản chi; khoản thu hồi chỉ tất toán sau chứng từ khớp nghĩa vụ và quyết định độc lập của kế toán thứ hai. Không nhập tay số tiền chênh. Kết quả ngân hàng tạm ứng đến muộn phải xác minh chữ ký, event và tài khoản nhận trước khi tính chênh; hồ sơ tiếp nhận tự nó không chứng minh tiền đã chuyển.
 
 - **Đã có trong mã nguồn/API, chưa nghiệm thu toàn luồng:** V41–V59 đã nối nộp → phân loại/duyệt → tác động công hoặc lịch → khóa công → tính/duyệt lương cho các nhánh nghỉ, OT, đổi ca, giải trình, điểm danh từ xa và tạm ứng. Các lỗi P0 ban đầu về mã quyết định điểm danh từ xa, danh sách người được mời đổi ca, quyền duyệt OT/giải trình, tạm ứng trừ lương trước khi chi và đơn phép vượt quỹ đã có bản sửa. HR xác nhận bảng lương trước Giám đốc; đối soát chi lương theo từng khoản, giữ khoản đã trả khi thử lại; V59 chụp tài khoản nhận tạm ứng và chặn kết quả ngân hàng sai người nhận hoặc đến không đúng thứ tự.
 - **Chưa có bằng chứng nghiệm thu runtime đầy đủ:** cần đi qua từng vai trò với dữ liệu MySQL, kiểm grant/scope, cạnh tranh nộp đơn với xác nhận/khóa công, tính OT qua ngày/tháng, quỹ phép và kết quả tiền thực nhận. Mã nguồn đã triển khai không đồng nghĩa toàn bộ nghiệp vụ đã được nghiệm thu. Công ty vẫn cần ban hành hệ số OT `NIGHT`; thiếu chính sách hiệu lực thì dừng tính.
-- **Khoảng trống nội bộ còn lại:** V61–V65 đã có mã nguồn cho tiếp nhận đơn muộn, mở kỳ, tính chênh, xác nhận, duyệt và nghĩa vụ chi/thu hồi riêng; chưa nghiệm thu toàn luồng trên MySQL và theo từng vai trò. OT qua ranh giới tháng cần cơ chế mở, đối chiếu hai kỳ; nguồn ngân hàng đến muộn thiếu event ký số trong hồ sơ chưa được tính tiền. Phép chuyển kỳ và ngoại lệ bảo hiểm theo tháng nghỉ chế độ cần quy tắc riêng. Contract DTO của đổi ca, giải trình và điểm danh từ xa đã được khai báo trong backend nhưng OpenAPI generated và UI cần đồng bộ trước nghiệm thu.
+- **Khoảng trống nội bộ còn lại:** V61–V66 đã có mã nguồn cho tiếp nhận đơn muộn, mở kỳ, tính chênh, xác nhận, duyệt và nghĩa vụ chi/thu hồi riêng. V66 đã được áp dụng trên MySQL; OpenAPI generated và UI nghiệp vụ đã được đồng bộ. Phần còn phải nghiệm thu là toàn luồng theo từng vai trò, phạm vi grant và các giao dịch cạnh tranh. OT qua ranh giới tháng vẫn cần cơ chế mở và đối chiếu đồng thời hai kỳ; nguồn ngân hàng đến muộn chỉ được tính khi hồ sơ gắn đúng event ký số đã xác minh. Phép chuyển kỳ cần chính sách công ty riêng trước khi tự động hóa.
 - **Ranh giới hệ thống bên ngoài:** chưa có kênh gửi lệnh/biên nhận tiếp nhận từ ngân hàng, cũng chưa có ngân hàng thật cung cấp kết quả từng khoản ký số để đối soát; thiếu khóa tin cậy thì không xác nhận đã chi. Hồ sơ BHXH hiện được HR cập nhật thủ công, chưa có kênh tiếp nhận, xác minh, đối soát hoặc chi trợ cấp từ cơ quan BHXH. Các tích hợp này cần thông tin kết nối và chứng từ từ bên ngoài; không tự tạo kết quả thành công.
 
 | Ưu tiên | Hạng mục | Trạng thái và việc cần làm |
 | --- | --- | --- |
 | P0 lịch sử | Quyết định điểm danh từ xa; đồng nghiệp phản hồi đổi ca; quyền xử lý giải trình/OT; cổng đơn trước khóa công | Đã sửa trong mã nguồn. Cần nghiệm thu theo vai trò, grant/scope và giao dịch cạnh tranh trên MySQL. |
 | P0 lịch sử | Quỹ phép theo năm, phương án vượt quỹ và hai xác nhận nghỉ không lương; tạm ứng chỉ khấu trừ khi có kết quả chi xác thực | Đã triển khai các cổng nghiệp vụ. Cần đối chiếu số dư legacy, trường hợp qua kỳ và chứng từ ngân hàng thực tế. |
-| P1 nội bộ | Kỳ điều chỉnh sau khóa/đã chi, đơn/hủy đến muộn và tạm ứng thành công muộn | V61–V65 đã có đường xử lý trong mã nguồn cho LEAVE/CORRECTION và delta có chứng cứ; cần build, áp migration, sinh OpenAPI và nghiệm thu runtime. Tạm ứng thành công muộn thiếu event ký số gắn hồ sơ, OT qua hai kỳ và thu hồi chưa có chứng từ vẫn bị chặn. |
-| P1 nội bộ | Ngoại lệ bảo hiểm tháng nghỉ chế độ, phép chuyển kỳ và OpenAPI/UI cho đơn từ | Cần bổ sung quy tắc, nguồn dữ liệu, sinh OpenAPI generated từ DTO backend và nối UI trước khi nghiệm thu trọn luồng. |
+| P1 nội bộ | Kỳ điều chỉnh sau khóa/đã chi, đơn/hủy đến muộn và tạm ứng thành công muộn | V61–V66, migration, OpenAPI và UI đã có đường xử lý cho LEAVE/CORRECTION, delta có chứng cứ và thu hồi qua hai kế toán. Còn phải nghiệm thu theo vai trò; tạm ứng thành công muộn phải gắn event ký số đã xác minh; OT qua hai kỳ chưa được hỗ trợ. |
+| P1 nội bộ | Phép chuyển kỳ và nghiệm thu OpenAPI/UI cho đơn từ | OpenAPI generated và UI đã đồng bộ. Còn phải ban hành chính sách phép chuyển kỳ của công ty và nghiệm thu toàn luồng theo grant/scope thực tế. |
 | P1 bên ngoài | Gửi lệnh ngân hàng, biên nhận tiếp nhận và phản hồi ký số từng khoản; tiếp nhận và đối soát trợ cấp BHXH | Chưa tích hợp bên ngoài. Cần kênh, cấu hình và chứng từ thật; chỉ phản hồi được xác minh mới ghi đã chi. |
 
 Đối chiếu triển khai tại [`roleUiMap.tsx`](../../frontend/src/config/roleUiMap.tsx), [`permission-ui-matrix.md`](../reviews/permission-ui-matrix.md) và contract generated [`openapi.yaml`](../../openapi.yaml). Bảng ưu tiên cũ là danh sách lỗi P0 khi bắt đầu triển khai, không còn là danh sách việc chưa sửa. Trạng thái “đã có trong mã nguồn/API” khác với “đã nghiệm thu runtime” và “đã tích hợp ngân hàng/BHXH thật”.
+
+### Cập nhật V66 — xác minh khoản thu hồi của kỳ điều chỉnh
+
+Nhánh `RECOVER` không còn dừng vĩnh viễn ở chứng từ `UNVERIFIED`. Kế toán ghi nhận chứng từ kèm loại chứng từ, mã tham chiếu, SHA-256 tài liệu, đúng số tiền phải thu, tiền tệ và thời điểm phát sinh. Hệ thống chỉ nhận chứng từ khớp toàn bộ nghĩa vụ và không cho tồn tại đồng thời hai chứng từ đang chờ quyết định.
+
+Một kế toán khác có cùng quyền đối soát phải xác minh hoặc từ chối chứng từ, ghi rõ kết quả đối soát. Người ghi nhận không được tự xác minh hoặc tự từ chối. Chỉ quyết định `VERIFIED` trên chứng từ còn `UNVERIFIED`, khi run vẫn `APPROVED`, nghĩa vụ vẫn `PENDING` và proof kỳ điều chỉnh vẫn còn hiệu lực, mới chuyển đồng thời chứng từ sang `VERIFIED`, nghĩa vụ và run sang `SETTLED`. Quyết định `REJECTED` giữ công nợ mở để nộp chứng từ thay thế. Dữ liệu V63 cũ thiếu số tiền và thời điểm tiếp tục ở `UNVERIFIED`, không được suy diễn là đã thu.
+
+Các quyền kế toán lập nghĩa vụ, ký lệnh, xuất lệnh và đối soát được đọc case/run đúng phạm vi grant để đi từ bản Giám đốc duyệt tới bước chi hoặc thu hồi. Response case, run và tiếp nhận đơn muộn trả thêm tên nhân viên đã được backend lọc scope; UI không cần hiển thị ID hoặc tải danh sách nhân sự rộng hơn phạm vi để ghép tên.

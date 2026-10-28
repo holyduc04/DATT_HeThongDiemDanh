@@ -104,7 +104,13 @@ public class ShiftChangeRequestController {
         }
 
         Long requestedShiftId = payload.requestedShiftId();
-        String reason = payload.reason() == null ? "" : payload.reason();
+        String reason = payload.reason();
+        if (reason == null || reason.isBlank() || reason.trim().length() > 500) {
+            idempotencyService.release(effectiveKey);
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Cần nêu lý do đổi ca, tối đa 500 ký tự");
+        }
+        reason = reason.trim();
         Long targetUserId = payload.targetUserId();
 
         try {

@@ -12,8 +12,10 @@ import { ForgotPassword } from './pages/auth/ForgotPassword';
 import { ResetPassword } from './pages/auth/ResetPassword';
 import { ChangePassword } from './pages/auth/ChangePassword';
 
-import { ADMIN_ENTRIES, getLandingPath } from './utils/navigation';
+import { getLandingPath } from './utils/navigation';
 import { UI_ROUTES, getVisibleUiRoutes } from './config/roleUiMap';
+
+const PORTALS = ['employee', 'manager', 'hr', 'payroll', 'executive', 'admin'];
 
 export default function App() {
   const { isAuthenticated, mustChangePassword, permissions, role, roles } = useAuth();
@@ -46,21 +48,17 @@ export default function App() {
         }
       />
 
-      <Route path="/employee" element={<ProtectedRoute><WorkspaceLayout /></ProtectedRoute>}>
-        <Route index element={<Navigate to={getVisibleUiRoutes(permissions, 'employee')[0]?.path || getLandingPath(permissions, [role, ...roles])} replace />} />
-        {UI_ROUTES.filter((entry) => entry.portal === 'employee').map((entry) => {
-          const Page = entry.component;
-          return <Route key={entry.path} path={entry.path.slice('/employee/'.length)} element={<ProtectedRoute allowedPermissions={entry.permissions}><Page /></ProtectedRoute>} />;
-        })}
-      </Route>
-
-      <Route path="/admin" element={<ProtectedRoute allowedPermissions={[...new Set(ADMIN_ENTRIES.flatMap((entry) => entry.permissions))]}><WorkspaceLayout /></ProtectedRoute>}>
-        <Route index element={<Navigate to={getVisibleUiRoutes(permissions, 'admin')[0]?.path || getLandingPath(permissions, [role, ...roles])} replace />} />
-        {UI_ROUTES.filter((entry) => entry.portal === 'admin').map((entry) => {
-          const Page = entry.component;
-          return <Route key={entry.path} path={entry.path.slice('/admin/'.length)} element={<ProtectedRoute allowedPermissions={entry.permissions}><Page /></ProtectedRoute>} />;
-        })}
-      </Route>
+      {PORTALS.map((portal) => {
+        const portalEntries = UI_ROUTES.filter((entry) => entry.portal === portal);
+        const portalRoles = [...new Set(portalEntries.flatMap((entry) => entry.roles))];
+        return <Route key={portal} path={`/${portal}`} element={<ProtectedRoute allowedRoles={portalRoles}><WorkspaceLayout /></ProtectedRoute>}>
+          <Route index element={<Navigate to={getVisibleUiRoutes(permissions, [role, ...roles], portal)[0]?.path || getLandingPath(permissions, [role, ...roles])} replace />} />
+          {portalEntries.map((entry) => {
+            const Page = entry.component;
+            return <Route key={entry.path} path={entry.slug} element={<ProtectedRoute allowedRoles={entry.roles} allowedPermissions={entry.permissions}><Page /></ProtectedRoute>} />;
+          })}
+        </Route>;
+      })}
 
       {/* Fallback */}
       <Route path="*" element={getDefaultRedirect()} />

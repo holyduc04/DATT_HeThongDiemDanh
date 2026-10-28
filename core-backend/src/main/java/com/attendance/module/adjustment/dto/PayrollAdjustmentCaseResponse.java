@@ -8,6 +8,7 @@ public record PayrollAdjustmentCaseResponse(
         Long payrollRevisionId,
         Long payrollLineId,
         Long userId,
+        String userFullName,
         PayrollAdjustmentCaseRequest.SourceKind sourceKind,
         Long sourceId,
         PayrollAdjustmentCaseRequest.CaseKind caseKind,

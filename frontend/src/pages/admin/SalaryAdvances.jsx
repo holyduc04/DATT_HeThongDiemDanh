@@ -22,10 +22,12 @@ export const SalaryAdvances = () => {
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const canApprove = hasPermission('payroll:adjustment_create');
+  const canApprove = hasPermission('salary-advance:approve');
+  const canCreateForEmployee = hasPermission('salary-advance:create_for_employee');
   const canDisburse = hasPermission('disbursement:create');
+  const canReconcile = hasPermission('payroll:reconcile_paid');
   const canManagePolicy = hasPermission('salary-advance:policy_manage');
-  const canViewAdvances = hasPermission('payroll:read_all') || canApprove || canDisburse;
+  const canViewAdvances = hasPermission('salary-advance:read') || canApprove || canCreateForEmployee || canDisburse || canReconcile;
   const [currentPolicy, setCurrentPolicy] = useState(null);
   const [policies, setPolicies] = useState([]);
   const [policyLoading, setPolicyLoading] = useState(false);
@@ -63,17 +65,17 @@ export const SalaryAdvances = () => {
   }, [month, year, canManagePolicy, message]);
   useEffect(() => { loadPolicies(); }, [loadPolicies]);
   useEffect(() => {
-    if (!canApprove) return;
+    if (!canCreateForEmployee) return;
     let active = true;
-    compensationApi.getEmployeeOptions('payroll:adjustment_create').then((options) => { if (active) setEmployees(options || []); })
+    compensationApi.getEmployeeOptions('salary-advance:create_for_employee').then((options) => { if (active) setEmployees(options || []); })
       .catch(() => { if (active) setEmployees([]); });
     return () => { active = false; };
-  }, [canApprove]);
+  }, [canCreateForEmployee]);
 
   const decide = async (operation, id, success) => {
     setBusy(true);
     try { await operation(id); message.success(success); await load(); }
-    catch (err) { message.error(err?.response?.data?.message || 'Không thể xử lý yêu cầu tạm ứng.'); }
+    catch { message.error('Không thể xử lý yêu cầu tạm ứng. Vui lòng kiểm tra trạng thái và quyền thao tác.'); }
     finally { setBusy(false); }
   };
   const recordDisbursement = async (values) => {
@@ -84,8 +86,8 @@ export const SalaryAdvances = () => {
       setDisbursementId(null);
       disbursementForm.resetFields();
       await load();
-    } catch (err) {
-      message.error(err?.response?.data?.message || 'Không thể ghi nhận khoản chi tạm ứng.');
+    } catch {
+      message.error('Không thể ghi nhận khoản chi tạm ứng. Vui lòng kiểm tra trạng thái và thử lại.');
     } finally { setBusy(false); }
   };
   const readBankResultFile = async (file) => {
@@ -112,7 +114,7 @@ export const SalaryAdvances = () => {
       setBankResult(null);
       setBankFileName('');
       await load();
-    } catch (err) { message.error(err?.response?.data?.message || 'Không thể xác minh phản hồi ngân hàng.'); }
+    } catch { message.error('Không thể xác minh phản hồi ngân hàng. Vui lòng kiểm tra tệp và thử lại.'); }
     finally { setBusy(false); }
   };
   const rejectAdvance = async (values) => {
@@ -123,8 +125,8 @@ export const SalaryAdvances = () => {
       setRejectingAdvance(null);
       rejectionForm.resetFields();
       await load();
-    } catch (err) {
-      message.error(err?.response?.data?.message || 'Không thể từ chối yêu cầu tạm ứng.');
+    } catch {
+      message.error('Không thể từ chối yêu cầu tạm ứng. Vui lòng kiểm tra trạng thái và thử lại.');
     } finally { setBusy(false); }
   };
   const columns = [
@@ -145,7 +147,7 @@ export const SalaryAdvances = () => {
         <Button size="small" danger loading={busy} onClick={() => { setRejectingAdvance(row); rejectionForm.resetFields(); }}>Từ chối</Button>
       </>}
       {canDisburse && row.status === 'APPROVED' && ['PENDING', 'FAILED'].includes(row.disbursementStatus) && <Button size="small" onClick={() => setDisbursementId(row.id)}>{row.disbursementStatus === 'FAILED' ? 'Gửi lại lệnh chi' : 'Gửi lệnh chi'}</Button>}
-      {canDisburse && row.status === 'APPROVED' && row.disbursementStatus === 'PROCESSING' && <Button size="small" onClick={() => { setBankResultId(row.id); setBankResult(null); setBankFileName(''); }}>Nạp phản hồi ngân hàng</Button>}
+      {canReconcile && row.status === 'APPROVED' && row.disbursementStatus === 'PROCESSING' && <Button size="small" onClick={() => { setBankResultId(row.id); setBankResult(null); setBankFileName(''); }}>Nạp phản hồi ngân hàng</Button>}
     </div> },
   ];
   const createForEmployee = async (values) => {
@@ -156,7 +158,7 @@ export const SalaryAdvances = () => {
       message.success('Đã tạo yêu cầu tạm ứng cho nhân viên.');
       form.resetFields();
       await load();
-    } catch (err) { message.error(err?.response?.data?.message || 'Không thể tạo yêu cầu tạm ứng.'); }
+    } catch { message.error('Không thể tạo yêu cầu tạm ứng. Vui lòng kiểm tra hạn mức và thử lại.'); }
     finally { setBusy(false); }
   };
   const createPolicy = async (values) => {
@@ -173,7 +175,7 @@ export const SalaryAdvances = () => {
       setPolicyOpen(false);
       policyForm.resetFields();
       await loadPolicies();
-    } catch (err) { message.error(err?.response?.data?.message || 'Không thể ban hành chính sách tạm ứng.'); }
+    } catch { message.error('Không thể ban hành chính sách tạm ứng. Vui lòng kiểm tra thời gian hiệu lực và hạn mức.'); }
     finally { setBusy(false); }
   };
 
@@ -193,7 +195,7 @@ export const SalaryAdvances = () => {
     </section>
     {canViewAdvances && <section className="rounded-2xl border border-slate-200 bg-white p-5"><Table rowKey="id" loading={loading} columns={columns} dataSource={rows} pagination={{ pageSize: 15 }} scroll={{ x: 700 }} locale={{ emptyText: 'Chưa có yêu cầu tạm ứng' }} /></section>}
     {canManagePolicy && <section className="rounded-2xl border border-slate-200 bg-white p-5"><h3 className="mb-3 font-bold text-slate-800">Lịch sử chính sách</h3><Table rowKey="id" loading={policyLoading} dataSource={policies} pagination={{ pageSize: 10 }} columns={[{ title: 'Bắt đầu', dataIndex: 'effectiveFrom', key: 'from' }, { title: 'Kết thúc', dataIndex: 'effectiveTo', key: 'to', render: (value) => value || 'Chưa xác định' }, { title: 'Mỗi đơn', dataIndex: 'maxPerRequest', key: 'perRequest', render: money }, { title: 'Mỗi tháng', dataIndex: 'maxPerMonth', key: 'perMonth', render: money }, { title: 'Căn cứ', dataIndex: 'sourceNote', key: 'sourceNote', render: (value) => <span title={value}>{value}</span> }]} /></section>}
-    {canApprove && <section className="rounded-2xl border border-slate-200 bg-white p-5">
+    {canCreateForEmployee && <section className="rounded-2xl border border-slate-200 bg-white p-5">
       <h3 className="mb-3 font-bold text-slate-800">Tạo yêu cầu cho nhân viên</h3>
       <Form form={form} layout="vertical" onFinish={createForEmployee}>
         <div className="grid grid-cols-1 gap-x-4 md:grid-cols-2">

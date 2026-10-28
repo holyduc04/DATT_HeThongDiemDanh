@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { Modal, Form, Input, Select, DatePicker, TimePicker, Upload, App, Tabs, Tooltip, Alert } from 'antd';
 import dayjs from 'dayjs';
-import { getLeavePayPolicyLabel, getRequestKindLabel, getRequestStatusLabel, getInsuranceClaimStatusLabel, getLeavePayTypeLabel, getPersonalLeaveEventLabel } from '../../utils/displayLabels';
+import { getLeavePayPolicyLabel, getRequestKindLabel, getRequestStatusLabel, getLeavePayTypeLabel } from '../../utils/displayLabels';
 import { useAuth } from '../../context/AuthContext';
 
 export const EmployeeLeaves = () => {
@@ -61,8 +61,6 @@ export const EmployeeLeaves = () => {
   const [peerRejectId, setPeerRejectId] = useState(null);
   const [peerRejectReason, setPeerRejectReason] = useState('');
   const [otSchedules, setOtSchedules] = useState([]);
-  const [attachmentLeaveId, setAttachmentLeaveId] = useState(null);
-  const [attachmentFile, setAttachmentFile] = useState(null);
 
   const acceptShiftChange = async (id) => {
     setSubmitting(true);
@@ -207,8 +205,8 @@ export const EmployeeLeaves = () => {
       setLeaveModalOpen(false);
       leaveForm.resetFields();
       loadData();
-    } catch (err) {
-      message.error(err.response?.data?.message || (typeof err.response?.data === 'string' ? err.response?.data : null) || 'Không thể gửi đơn. Vui lòng kiểm tra lại!');
+    } catch {
+      message.error('Không thể gửi đơn. Vui lòng kiểm tra thời gian, nội dung và thử lại.');
     } finally {
       setSubmitting(false);
     }
@@ -229,9 +227,9 @@ export const EmployeeLeaves = () => {
       await loadData();
     } catch (err) {
       const status = err?.response?.status;
-      message.error(err?.response?.data?.message || ([409, 423].includes(status)
+      message.error([409, 423].includes(status)
         ? 'Kỳ công đã khóa hoặc đơn đã đổi trạng thái. Vui lòng tải lại danh sách.'
-        : 'Không thể hủy đơn này. Vui lòng kiểm tra trạng thái rồi thử lại.'));
+        : 'Không thể hủy đơn này. Vui lòng kiểm tra trạng thái rồi thử lại.');
     } finally {
       setSubmitting(false);
     }
@@ -253,7 +251,7 @@ export const EmployeeLeaves = () => {
           message.success('Đã ghi nhận xác nhận của bạn. Đơn tiếp tục chờ xét duyệt.');
           await loadData();
         } catch (err) {
-          message.error(err.response?.data?.message || 'Không thể xác nhận phương án nghỉ không hưởng lương.');
+          message.error('Không thể xác nhận phương án nghỉ không hưởng lương. Vui lòng tải lại đơn và thử lại.');
           throw err;
         }
       },
@@ -265,11 +263,9 @@ export const EmployeeLeaves = () => {
     const end = values.otEndTime;
     const startMinutes = start.hour() * 60 + start.minute();
     const endMinutes = end.hour() * 60 + end.minute();
-    const durationMinutes = (endMinutes - startMinutes + 24 * 60) % (24 * 60);
-    if (durationMinutes === 0 || durationMinutes > 4 * 60) {
-      message.error('Thời gian làm thêm phải lớn hơn 0 và không quá 4 giờ, kể cả khi qua nửa đêm.');
-      return;
-    }
+    const durationMinutes = endMinutes <= startMinutes
+      ? endMinutes + 24 * 60 - startMinutes
+      : endMinutes - startMinutes;
     const date = values.targetDate.format('YYYY-MM-DD');
     const endDate = endMinutes <= startMinutes ? values.targetDate.add(1, 'day').format('YYYY-MM-DD') : date;
     setSubmitting(true);
@@ -294,24 +290,7 @@ export const EmployeeLeaves = () => {
     }
   };
 
-  const supplementAttachment = async () => {
-    if (!attachmentFile) {
-      message.warning('Vui lòng chọn chứng từ trước khi tải lên.');
-      return;
-    }
-    setSubmitting(true);
-    try {
-      await leaveApi.supplementAttachment(attachmentLeaveId, attachmentFile);
-      message.success('Đã bổ sung chứng từ cho đơn.');
-      setAttachmentLeaveId(null);
-      setAttachmentFile(null);
-      await loadData();
-    } catch {
-      message.error('Không thể bổ sung chứng từ. Vui lòng kiểm tra tệp và thử lại.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
+
 
   // Submit Shift Change
   const handleShiftSubmit = async (values) => {
@@ -336,8 +315,8 @@ export const EmployeeLeaves = () => {
       setShiftModalOpen(false);
       shiftForm.resetFields();
       loadData();
-    } catch (err) {
-      message.error(err.response?.data?.message || (typeof err.response?.data === 'string' ? err.response?.data : null) || 'Gửi yêu cầu đổi ca thất bại!');
+    } catch {
+      message.error('Không thể gửi yêu cầu đổi ca. Vui lòng kiểm tra ca, đồng nghiệp và thử lại.');
     } finally {
       setSubmitting(false);
     }
@@ -364,8 +343,8 @@ export const EmployeeLeaves = () => {
       setCorrectionModalOpen(false);
       correctionForm.resetFields();
       loadData();
-    } catch (err) {
-      message.error(err.response?.data?.message || (typeof err.response?.data === 'string' ? err.response?.data : null) || 'Gửi giải trình thất bại!');
+    } catch {
+      message.error('Không thể gửi giải trình. Vui lòng kiểm tra bản chấm công và thử lại.');
     } finally {
       setSubmitting(false);
     }
@@ -497,8 +476,6 @@ export const EmployeeLeaves = () => {
                               <span className="text-blue-600">{getRequestKindLabel(l.requestKind || (l.type === 'OT' ? 'OVERTIME' : 'LEAVE'))}</span>
                               {(l.requestKind !== 'OVERTIME' && l.type !== 'OT') && <div className="mt-1 text-slate-500">Chế độ tính công/lương: {getLeavePayPolicyLabel(l.payPolicy || l.type)}</div>}
                               {l.requestKind === 'OVERTIME' && l.otStartAt && l.otEndAt && <div className="mt-1 text-slate-500">{dayjs(l.otStartAt).format('HH:mm')}–{dayjs(l.otEndAt).format('HH:mm')}</div>}
-                              {l.personalLeaveEvent && <div className="mt-1 text-slate-500">{getPersonalLeaveEventLabel(l.personalLeaveEvent)}</div>}
-                              {l.insuranceClaimStatus && l.insuranceClaimStatus !== 'NOT_APPLICABLE' && <div className="mt-1 text-slate-500">Hồ sơ BHXH: {getInsuranceClaimStatusLabel(l.insuranceClaimStatus)}</div>}
                               {(l.payPolicy || l.type) === 'NGHI_PHEP' && l.paidAnnualDays != null && (
                                 <div className="mt-1 text-slate-500">{l.paidAnnualDays} ngày có lương{l.unpaidDays > 0 ? ` · ${l.unpaidDays} ngày không lương` : ''}</div>
                               )}
@@ -527,7 +504,6 @@ export const EmployeeLeaves = () => {
                               {l.createdAt ? l.createdAt.substring(0, 10) : '—'}
                                {canCancelLeave && ['PENDING', 'APPROVED'].includes(l.status) && <div><button type="button" disabled={submitting} onClick={() => { setCancelLeaveItem(l); setCancelReason(''); }} className="mt-1 font-sans text-xs text-rose-700 underline disabled:opacity-50">{l.status === 'APPROVED' ? 'Hủy đơn đã duyệt' : 'Rút đơn'}</button></div>}
                                {l.status === 'PENDING' && l.unpaidDays > 0 && ((l.payPolicy === 'NGHI_PHEP' && !l.acceptUnpaidExcess) || (l.payPolicy === 'NGHI_KHONG_LUONG' && !l.acceptUnpaidLeave)) && <div><button type="button" disabled={submitting} onClick={() => confirmUnpaidLeave(l)} className="mt-1 font-sans text-xs text-amber-700 underline disabled:opacity-50">Xác nhận phần không lương</button></div>}
-                              {['DOCUMENTS_PENDING', 'NEEDS_SUPPLEMENT', 'REJECTED'].includes(l.insuranceClaimStatus) && ['PENDING', 'APPROVED'].includes(l.status) && <div><button type="button" onClick={() => { setAttachmentLeaveId(l.id); setAttachmentFile(null); }} className="mt-1 font-sans text-xs text-indigo-700 underline">Bổ sung chứng từ</button></div>}
                             </td>
                           </tr>
                         ))
@@ -741,7 +717,7 @@ export const EmployeeLeaves = () => {
             <Form.Item name="otStartTime" label="Bắt đầu lúc" rules={[{ required: true, message: 'Chọn giờ bắt đầu' }]}><TimePicker className="w-full" format="HH:mm" minuteStep={5} /></Form.Item>
             <Form.Item name="otEndTime" label="Kết thúc lúc" rules={[{ required: true, message: 'Chọn giờ kết thúc' }]}><TimePicker className="w-full" format="HH:mm" minuteStep={5} /></Form.Item>
           </div>
-          <p className="-mt-3 mb-4 text-xs text-slate-500">Nếu giờ kết thúc sớm hơn hoặc bằng giờ bắt đầu, hệ thống hiểu là ngày kế tiếp. Tối đa 4 giờ; chính sách ban ngày/ban đêm được kiểm theo từng đoạn.</p>
+          <p className="-mt-3 mb-4 text-xs text-slate-500">Nếu giờ kết thúc sớm hơn hoặc bằng giờ bắt đầu, hệ thống hiểu là ngày kế tiếp. Giới hạn thời lượng được kiểm theo chính sách có hiệu lực của từng đoạn ban ngày/ban đêm.</p>
           <Form.Item name="reason" label="Nội dung công việc làm thêm" rules={[{ required: true, whitespace: true, message: 'Nhập nội dung công việc làm thêm' }]}>
             <Input.TextArea rows={3} maxLength={1000} />
           </Form.Item>
@@ -752,12 +728,6 @@ export const EmployeeLeaves = () => {
         </Form>
       </Modal>
 
-      <Modal title="Bổ sung chứng từ nghỉ chế độ" open={attachmentLeaveId != null} onCancel={() => { setAttachmentLeaveId(null); setAttachmentFile(null); }} onOk={supplementAttachment} okText="Tải chứng từ" okButtonProps={{ disabled: submitting }} destroyOnHidden>
-        <p className="mb-3 text-sm text-slate-600">Chứng từ sẽ được gắn vào đơn đã gửi để HR kiểm tra hồ sơ hưởng chế độ.</p>
-        <Upload maxCount={1} beforeUpload={(file) => { setAttachmentFile(file); return false; }} onRemove={() => setAttachmentFile(null)}>
-          <button type="button" className="rounded-lg border border-slate-300 px-3 py-2 text-sm">Chọn chứng từ</button>
-        </Upload>
-      </Modal>
 
       {/* Modal 2: Đổi ca */}
       <Modal

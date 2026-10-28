@@ -34,7 +34,8 @@ public class LateRequestIntakeService {
                                 String requestKind, LocalDate startDate, LocalDate endDate,
                                 Long attendanceId, Long otShiftId, LocalDateTime otStartAt,
                                 LocalDateTime otEndAt, String reason) { }
-    public record Intake(Long id, Integer attemptNo, Long periodId, Long userId, String sourceKind, LocalDate startDate,
+    public record Intake(Long id, Integer attemptNo, Long periodId, Long userId, String userFullName,
+                         String sourceKind, LocalDate startDate,
                          LocalDate endDate, String requestKind, Long attendanceId, Long otShiftId,
                          LocalDateTime otStartAt, LocalDateTime otEndAt, String reason, String status,
                          Long authorizedBy, LocalDateTime expiresAt, Integer openedRevision,
@@ -72,13 +73,15 @@ public class LateRequestIntakeService {
 
     private Intake load(Long id, boolean forUpdate) {
         List<Intake> found = jdbc.query("""
-                SELECT id, attempt_no, period_id, user_id, source_kind, start_date, end_date, request_kind,
-                       attendance_id, ot_shift_id, ot_start_at, ot_end_at,
-                       reason, status, authorized_by, expires_at, opened_revision, source_id,
-                       adjustment_case_id
-                FROM timesheet_late_request_intakes WHERE id = ?
+                SELECT i.id, i.attempt_no, i.period_id, i.user_id, u.full_name AS user_full_name,
+                       i.source_kind, i.start_date, i.end_date, i.request_kind,
+                       i.attendance_id, i.ot_shift_id, i.ot_start_at, i.ot_end_at,
+                       i.reason, i.status, i.authorized_by, i.expires_at, i.opened_revision, i.source_id,
+                       i.adjustment_case_id
+                FROM timesheet_late_request_intakes i JOIN users u ON u.id=i.user_id WHERE i.id = ?
                 """ + (forUpdate ? " FOR UPDATE" : ""), (rs, n) -> new Intake(rs.getLong("id"), rs.getInt("attempt_no"),
                 rs.getLong("period_id"), rs.getLong("user_id"),
+                rs.getString("user_full_name"),
                 rs.getString("source_kind"), rs.getDate("start_date").toLocalDate(),
                 rs.getDate("end_date").toLocalDate(), rs.getString("request_kind"),
                 (Long) rs.getObject("attendance_id"), (Long) rs.getObject("ot_shift_id"),

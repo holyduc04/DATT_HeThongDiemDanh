@@ -1,5 +1,44 @@
 # Issue Log
 
+## IL-070 — Đơn tự phục vụ nhận dữ liệu rỗng, trùng và sai ca thực tế
+
+- Status: Investigating
+- Severity: High
+- Module: core-backend / attendance / schedule / leave
+- Tags: `correction`, `remote-check-in`, `shift-swap`, `leave-balance`, `concurrency`
+- First seen: 2026-10-28
+- Last seen: 2026-10-28
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom
+- Giải trình công có thể không thay đổi giờ nào, có nhiều bản `PENDING` cho cùng bản công và kiểm tra checkout qua đêm theo ca mặc định của user.
+- Điểm danh từ xa nhận lý do rỗng và không thể nộp lại sau khi bị từ chối; đổi ca nhận lý do rỗng hoặc quá dài.
+- Trường tương thích `users.leave_balance` được làm mới theo năm hiện tại dù đơn thuộc năm khác.
+
+### Root cause
+- Verified root cause: lúc nộp giải trình không khóa hàng attendance, không kiểm tra request đang chờ và dùng `user.shift` thay vì ca đã chụp trên attendance.
+- Verified root cause: điểm danh từ xa coi mọi attendance đã tồn tại là kết thúc, dù trạng thái `REJECTED`; validation lý do bị bỏ trống ở cả remote và đổi ca.
+- Verified root cause: bốn điểm cập nhật cache số dư phép gọi `LocalDate.now().getYear()` thay vì năm bắt đầu của đơn.
+
+### Resolution / workaround
+- Khóa bi quan attendance khi nộp giải trình, từ chối request no-op và request `PENDING` thứ hai; kiểm tra ca qua đêm từ `attendance.shift`.
+- Bắt buộc lý do remote/đổi ca; tái sử dụng đúng hàng attendance `REJECTED` khi nộp lại remote và ghi audit `RESUBMIT_REMOTE_CHECKIN` trước khi chuyển về `PENDING_REMOTE`.
+- Làm mới `users.leave_balance` theo năm bắt đầu của đơn ở bước phân loại, xác nhận phần không lương, duyệt và hủy.
+
+### Prevention
+- Mọi đơn tác động một bản công phải khóa hàng nguồn trước khi kiểm tra invariant và phải từ chối nhiều quyết định đang chờ trên cùng nguồn.
+- Validation lịch sử ca phải dùng ca gắn với bản công, không dùng ca mặc định hiện tại của nhân viên.
+- Khi tái sử dụng hàng do unique key nghiệp vụ, phải ghi audit chứa trạng thái/dữ liệu cũ trước khi đổi trạng thái.
+- Cache tương thích theo kỳ phải lấy kỳ từ chứng từ nguồn, không lấy đồng hồ hệ thống.
+
+### Verification
+- Đã đối chiếu tĩnh controller, repository, entity và unique key `(user_id, date, shift_id)`; không cần migration mới.
+- Theo yêu cầu task, chưa chạy test/build và chưa sinh lại OpenAPI; giữ trạng thái Investigating cho đến khi compile và nghiệm thu API.
+
+### History
+- 2026-10-28: ghi nhận nguyên nhân và triển khai guard/locking/audit trong mã nguồn.
+
 ## IL-063 — GET bảng công tạo kỳ và lộ dữ liệu ngoài phạm vi phòng ban
 
 - Status: Open
@@ -31,12 +70,12 @@
 
 ## IL-058 — Chưa có luồng nghỉ chế độ và tách nguồn chi BHXH/doanh nghiệp
 
-- Status: Open
+- Status: Obsolete
 - Severity: High
 - Module: core-backend / frontend / leave / timesheet / payroll / social-insurance
 - Tags: `statutory-leave`, `sick-leave`, `maternity`, `social-insurance`, `payroll`
 - First seen: 2026-10-24
-- Last seen: 2026-10-25
+- Last seen: 2026-10-28
 - Recurrence: 0
 - Owner/agent: Codex
 
@@ -56,6 +95,10 @@
 ### Verification
 - Backend đã biên dịch với `mvn -q -DskipTests compile`. Chưa áp V42 trên MySQL và chưa kiểm luồng thực tế; issue giữ Open.
 
+
+### C?p nh?t 2026-10-28
+- User ?? ch?t kh?ng m? h?nh h?a ngh? ?m, ch?m con ?m, thai s?n, d??ng s?c ho?c vi?c ri?ng th?nh lo?i ??n/ch? ?? trong lu?ng ??n ngh?. C?c n?i dung n?y ch? n?m trong `reason` t? do.
+- V68 l?u ph?n lo?i legacy v?o b?ng audit r?i thu active `pay_policy` v? `NGHI_PHEP`/`NGHI_KHONG_LUONG`; flow h? s? BHXH trong ??n ngh? b? lo?i b?. Issue n?y tr? th?nh Obsolete; n?u sau n?y c?n tr? c?p BHXH ph?i m? module ??c l?p tham chi?u ??n ngh?.
 
 ## IL-057 — Quỹ phép mặc định 12 ngày và không xử lý đơn vượt số dư theo từng phần
 
@@ -681,13 +724,13 @@
 
 ## IL-036 — Gỡ multi tenant còn lệch test, seed, OpenAPI và migration
 
-- Status: Resolved (source; database cutover pending)
+- Status: Resolved
 - Severity: High
 - Module: core-backend / database / scripts / API contract
 - Tags: `single-organization`, `tenant-removal`, `flyway`, `openapi`, `test`, `seed`
 - First seen: 2026-10-21
-- Last seen: 2026-10-21
-- Recurrence: 0
+- Last seen: 2026-10-28
+- Recurrence: 1
 - Owner/agent: Codex
 
 ### Symptom
@@ -704,7 +747,7 @@
 ### Resolution / workaround
 
 - Đã bỏ các builder `tenantId` trong test, sửa script seed và smoke, sinh lại OpenAPI từ backend, gỡ FK trùng khỏi V31.
-- Database vận hành chưa áp V31; cần backup mới và cutover có kiểm soát.
+- Database vận hành đã áp V31; schema hiện tại không còn cột `tenant_id`.
 
 ### Prevention
 
@@ -715,12 +758,13 @@
 - `scripts/generate-openapi.ps1` thành công: biên dịch 14 nguồn test, chạy `OpenApiGeneratorTest` 1/1 pass; cả hai bản OpenAPI không còn `tenantId`.
 - Rehearsal MySQL 8.0.46 trên bản sao lưu trước V28: chạy V28, V29, V30 và V31 thành công; kiểm tra `information_schema` cho 0 cột `tenant_id`, 0 bảng tenant cũ, FK `fk_dept_branch` giữ `ON DELETE SET NULL`, còn 1.227 user.
 - `python -m py_compile` cho ba script pass; rà số placeholder SQL `%s` so với tuple đối số không phát hiện lệch.
-- Chưa áp V31 lên database vận hành; đây là giới hạn triển khai, không phải bằng chứng migration đã chạy ở môi trường đó.
+- V70 từng tái dùng `authorization_scopes.tenant_id` và làm backend không khởi động. Migration đã được sửa theo canonical scope của hệ thống một doanh nghiệp; V70–V71 hiện có `success=1` trên MySQL.
 
 ### History
 
 - 2026-10-21: ghi nhận sau rà soát working tree.
 - 2026-10-21: sửa bốn điểm trong source, sinh lại OpenAPI và rehearsal V31 trên bản sao; chờ cutover database vận hành.
+- 2026-10-28: tái diễn ở V70 do dùng lại cột tenant đã xóa; đã sửa migration, bổ sung tính idempotent sau lỗi DDL và xác minh backend khởi động ở schema v71.
 
 ## IL-035 — Grant Admin lệch ma trận, mở dashboard điều hành
 
@@ -2004,8 +2048,8 @@
 - Module: core-backend / frontend / requests
 - Tags: `request-kind`, `reason-text`, `pay-policy`, `domain-model`
 - First seen: 2026-10-25
-- Last seen: 2026-10-26
-- Recurrence: 1
+- Last seen: 2026-10-28
+- Recurrence: 2
 - Owner/agent: Codex
 
 ### Symptom
@@ -2026,6 +2070,12 @@
 
 ### Verification
 - Đã rà source frontend/backend để loại bỏ `LeaveRequestType`, `leaveReason` và dropdown lý do; frontend build, backend compile và Flyway V48 trên MySQL Docker thành công. Chưa nghiệm thu UI nghiệp vụ, nên issue giữ Open.
+
+### C?p nh?t 2026-10-28
+- T?i di?n: `LeavePayPolicy`, API v? UI v?n ?? l? c?c m? ngh? ?m/ch?m con/thai s?n/d??ng s?c/vi?c ri?ng d? `reason` ?? l? text. T?ng Recurrence l?n 2.
+- Resolution: enum v? selector ch? c?n `NGHI_PHEP`/`NGHI_KHONG_LUONG`; x?a enum s? ki?n c? nh?n, nh?nh h? s? BHXH v? endpoint tr?ng th?i BHXH kh?i lu?ng ??n ngh?. V68 audit d? li?u legacy tr??c khi chu?n h?a.
+- Prevention: ki?m tra t?m ki?m to?n source cho m?i m? l? do legacy, ki?m enum backend, options frontend v? OpenAPI generated; l? do m?i ch? ???c ghi trong `reason`, kh?ng th?m v?o pay policy.
+- Verification: `mvn -q -DskipTests compile`, `npm.cmd run build` (3537 module) v? `git diff --check` th?nh c?ng; t?m ki?m source active kh?ng c?n m? l? do legacy ho?c endpoint BHXH. Ch?a ?p V68 runtime v? ch?a sinh l?i OpenAPI, n?n issue gi? Open.
 
 ## IL-060 — Docker build và Flyway dừng vì mã test cũ và DDL MySQL dang dở
 
@@ -2151,7 +2201,7 @@
 - Module: core-backend / payroll / requests
 - Tags: `payroll-adjustment`, `late-request`, `recovery`, `disbursement`
 - First seen: 2026-10-27
-- Last seen: 2026-10-27
+- Last seen: 2026-10-28
 - Recurrence: 0
 - Owner/agent: backend_v59_audit
 
@@ -2200,6 +2250,13 @@
 - Retry cùng nguồn/ngày sau khi HR từ chối cần attempt bất biến mới; unique không thể chỉ theo user/kỳ/ngày. V65 thêm `attempt_no`, tự ghi EXPIRED có audit cho hồ sơ chưa mở hết hạn, giữ nguyên hồ sơ cũ và chặn retry khi OPENED hoặc case còn xử lý.
 - Verification 2026-10-28: Docker build backend thành công; Flyway áp V61–V65 trên MySQL và ghi schema ở v65. Backend `/v3/api-docs` trả HTTP 200; OpenAPI generated đã chứa các route late request, open adjustment, payroll adjustment run và adjustment settlement. Chưa nghiệm thu UI theo từng vai trò hoặc ngân hàng thật nên IL-068 giữ Open.
 
+### IL-068 / Cập nhật V66
+- Rà soát backend phát hiện nhánh `RECOVER` chỉ ghi chứng từ `UNVERIFIED`, thiếu số tiền/thời điểm, không có quyết định xác minh hoặc từ chối và không có đường chuyển obligation/run sang `SETTLED`. Đồng thời bốn permission kế toán có thể vào API settlement nhưng bị chặn đọc case/run ở cả filter chain và service scope; người lập điều chỉnh phải dùng API nhân sự/đơn rộng hơn phạm vi để ghép tên và chọn nguồn.
+- V66 bổ sung số tiền, tiền tệ, thời điểm thu hồi, người/thời điểm/nội dung xác minh. Người báo chứng từ không được tự quyết định; chỉ chứng từ khớp nghĩa vụ, được người khác xác minh và có proof điều chỉnh còn hiệu lực mới chuyển evidence, obligation và run sang `SETTLED` trong cùng giao dịch. Từ chối giữ công nợ `PENDING`; dữ liệu legacy thiếu căn cứ không được tự nâng trạng thái.
+- Mở quyền đọc case/run đúng data scope cho các permission kế toán; response trả `userFullName`. Bổ sung endpoint candidate hẹp cho đơn nghỉ đã duyệt theo nhân viên/kỳ và revision so sánh hợp lệ theo case, thay vì mở endpoint nhân sự, đơn nghỉ hoặc workflow toàn công ty.
+- Prevention: với mỗi trạng thái kết thúc tiền, phải kiểm tra cả dữ liệu chứng minh, transition, separation of duties, quyền ở SecurityConfig/controller/service và đường đọc dữ liệu đầu vào cần thiết cho từng vai trò. Không coi việc ghi một mã chứng từ là bằng chứng tất toán.
+- Verification: `mvn -q -DskipTests compile` và Docker build backend/frontend thành công. Flyway áp V66 trên MySQL, `flyway_schema_history` ghi version 66 `success=1`; các cột số tiền, tiền tệ, thời điểm và verifier tồn tại. OpenAPI JSON/YAML được tải từ Springdoc runtime và chứa API candidate, verify/reject cùng schema mới. Frontend build thành công và `git diff --check` sạch. Không chạy test theo yêu cầu task; chưa nghiệm thu cạnh tranh hai kế toán hoặc ngân hàng thật nên issue tiếp tục Open.
+
 ### Phát hiện ngày 2026-10-27 — Lỗi biên dịch ambiguous overload của Spring JdbcTemplate.query với lambda
 - Symptom: mvn compile dừng ở lỗi biên dịch trong PayrollAdjustmentRunService.java do lambda
 s -> { ... } khớp cả hai overload (String, RowCallbackHandler, Object...) và (String, ResultSetExtractor, Object...).
@@ -2214,3 +2271,67 @@ s -> { ... } khớp cả hai overload (String, RowCallbackHandler, Object...) v�
 - Resolution: Bổ sung `@Mock private EmploymentProfileRepository employmentProfileRepository;` và `@Mock private CompensationAdministrationService compensationAdministrationService;`.
 - Prevention: Khi bổ sung dependency vào controller/service dùng `@RequiredArgsConstructor`, cần rà soát lại các test unit tương ứng có dùng `@InjectMocks` để khai báo đầy đủ mock.
 - Verification: Chạy kiểm thử mẫu trên test profile (H2 in-memory), kết quả `Tests run: 17, Failures: 0, Errors: 0, Skipped: 0` (BUILD SUCCESS).
+
+## IL-069 — Portal nghiệp vụ dùng chung tiền tố admin và route chỉ kiểm permission
+
+- Status: Resolved
+- Severity: High
+- Module: frontend / navigation / RBAC
+- Tags: `portal`, `role-ui`, `route-guard`, `admin`, `job-title`
+- First seen: 2026-10-28
+- Last seen: 2026-10-28
+- Recurrence: 0
+- Owner/agent: role_portal_audit
+
+### Symptom
+- HR, quản lý, kế toán và Ban Giám đốc đều đi qua URL `/admin/*`; sidebar còn hiển thị route theo permission mà không giao với baseline role. Admin IT có thể thấy chức năng nghiệp vụ nếu bị cấp nhầm grant.
+
+### Root cause
+- `UiRoute.portal` chỉ có `employee|admin`; `getVisibleUiRoutes` và `ProtectedRoute` chỉ lọc permission. `ROLE_UI_MAP.routes` tồn tại nhưng không tham gia quyết định runtime.
+
+### Resolution / workaround
+- Tách portal `/manager`, `/hr`, `/payroll`, `/executive`, `/admin`; các portal dùng chung component và `WorkspaceLayout`.
+- Route/menu/landing kiểm đồng thời baseline role và permission hiệu lực. Admin chỉ có tạo tài khoản, giám sát, audit và quản lý role; không có route công, đơn, lương, kỳ điều chỉnh hoặc lệnh chi.
+- Điều hướng nội bộ của trang nhân sự lấy portal hiện hành, không quay về `/admin/*` cố định.
+- V67 thu hồi các permission grant nghiệp vụ có nguồn bổ nhiệm Admin và chuyển `shift:write` về HR; do đó backend grant không còn mâu thuẫn với baseline UI.
+- Luồng tạo tài khoản gán system role theo `job_titles.default_role`; landing ưu tiên role nghiệp vụ trước role nhân viên legacy.
+- V69 chuẩn hóa mapping chức danh → role, bao gồm sửa `HR_OFFICER` khỏi role nhân viên và loại alias `ROLE_HR_PAYROLL`/`ROLE_LINE_MANAGER` khỏi dữ liệu chức danh.
+
+### Prevention
+- Mọi route mới phải khai báo portal, baseline role và permission trong `roleUiMap.tsx`; guard cha và guard route đều phải kiểm role. Không dùng tiền tố `/admin` làm tên chung cho nghiệp vụ.
+
+### Verification
+- `npm.cmd run build` thành công với Vite 8.3.0, 3536 module. `git diff --check` cần được parent chạy trên snapshot tích hợp cuối.
+## IL-071 — Kết quả tạm ứng thành công đến muộn không vào được kỳ điều chỉnh
+
+- Status: Resolved
+- Severity: Critical
+- Module: core-backend / payroll / adjustment
+- Tags: `salary-advance`, `late-bank-result`, `payroll-adjustment`, `state-machine`
+- First seen: 2026-10-28
+- Last seen: 2026-10-28
+- Recurrence: 0
+
+### Symptom
+- Phản hồi ngân hàng `SUCCESS` đến sau khi bảng lương đã duyệt hoặc đã chi bị cổng kỳ khóa từ chối.
+- Hồ sơ `SALARY_ADVANCE/LATE_BANK_RESULT` không nhận nguồn `DISBURSED`, bộ tính chặn nguồn tạm ứng và case không có trạng thái kết thúc.
+
+### Root cause
+- Trạng thái bên ngoài của ngân hàng bị xử lý như một thay đổi nghiệp vụ nội bộ trong kỳ mở.
+- Run chỉ tham chiếu `approval_decisions`, chưa có khóa ngoại riêng tới bằng chứng ngân hàng ký số.
+- State machine của case không được cập nhật cùng run và settlement.
+
+### Resolution / workaround
+- Luôn ghi nhận phản hồi ngân hàng ký số hợp lệ dù kỳ đã khóa; không sửa revision lương đã chi.
+- V71 cho run tham chiếu độc quyền một trong hai nguồn chứng cứ: quyết định đơn hoặc sự kiện ngân hàng.
+- Bộ chứng minh tạm ứng đối chiếu event `SUCCESS`, số tiền tạm ứng, phần tạm ứng/net salary và yêu cầu mọi đầu vào công cùng thành phần lương khác bất biến.
+- Case chuyển `IN_PROGRESS`, `SETTLED` hoặc `NO_CHANGE`; run chênh lệch 0 được lưu làm bằng chứng và đóng hồ sơ.
+
+### Prevention
+- Sự kiện bên ngoài đã xác minh phải được ghi nhận trước, sau đó mới tạo tác động tài chính qua workflow phiên bản hóa.
+- Mỗi loại nguồn điều chỉnh phải có khóa ngoại chứng cứ, phép so sánh bất biến và trạng thái kết thúc ở cả case lẫn run.
+
+### Verification
+- Backend compile và Docker package thành công; frontend build thành công với 3537 module.
+- Flyway đã áp V70 và V71 (`success=1`), schema có `source_bank_evidence_id`; OpenAPI runtime đã có API candidate tạm ứng và trường bằng chứng ngân hàng.
+- Chưa có dữ liệu ngân hàng ký số thật để nghiệm thu toàn bộ nhánh tiền.

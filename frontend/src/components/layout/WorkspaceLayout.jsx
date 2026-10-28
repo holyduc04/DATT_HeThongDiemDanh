@@ -13,43 +13,39 @@ import { getUiRoute, getVisibleUiRoutes } from '../../config/roleUiMap';
 import { getRoleLabel } from '../../utils/displayLabels';
 
 const icons = {
-  '/employee/dashboard': Camera,
-  '/employee/history': History,
-  '/employee/schedule': CalendarDays,
-  '/employee/leaves': FileText,
-  '/employee/late-requests': FileText,
-  '/employee/profile': UserRound,
-  '/employee/compensation': Wallet,
-  '/admin/dashboard': LayoutDashboard,
-  '/admin/users': Users,
-  '/admin/users/add': UserPlus,
-  '/admin/branches': Building2,
-  '/admin/departments': Network,
-  '/admin/schedules': CalendarDays,
-  '/admin/shifts': Clock,
-  '/admin/attendance': Clock,
-  '/admin/timesheets': CalendarClock,
-  '/admin/leaves': FileCheck,
-  '/admin/late-requests': FileCheck,
-  '/admin/payroll': BadgeDollarSign,
-  '/admin/payroll-adjustments': BadgeDollarSign,
-  '/admin/advances': Wallet,
-  '/admin/disbursements': BadgeDollarSign,
-  '/admin/compensation': Wallet,
-  '/admin/audit-logs': ShieldAlert,
-  '/admin/metadata': Sliders,
-  '/admin/system-monitoring': Activity,
-  '/admin/roles': Shield,
+  dashboard: LayoutDashboard,
+  history: History,
+  schedule: CalendarDays,
+  leaves: FileCheck,
+  'late-requests': FileText,
+  profile: UserRound,
+  compensation: Wallet,
+  users: Users,
+  'users/add': UserPlus,
+  branches: Building2,
+  departments: Network,
+  schedules: CalendarDays,
+  shifts: Clock,
+  attendance: Clock,
+  timesheets: CalendarClock,
+  payroll: BadgeDollarSign,
+  'payroll-adjustments': BadgeDollarSign,
+  advances: Wallet,
+  disbursements: BadgeDollarSign,
+  'audit-logs': ShieldAlert,
+  metadata: Sliders,
+  'system-monitoring': Activity,
+  roles: Shield,
 };
 
 export const WorkspaceLayout = () => {
-  const { user, role, permissions, logout } = useAuth();
+  const { user, role, roles, permissions, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [notify, notificationHolder] = notification.useNotification();
-  const visibleRoutes = getVisibleUiRoutes(permissions);
-  const hasBusinessAccess = visibleRoutes.some((entry) => entry.portal === 'admin');
+  const visibleRoutes = getVisibleUiRoutes(permissions, [role, ...roles]);
+  const hasBusinessAccess = visibleRoutes.some((entry) => !['employee', 'admin'].includes(entry.portal));
   const pageTitle = getUiRoute(location.pathname)?.label || 'Không gian làm việc';
   const sections = visibleRoutes.reduce((result, entry) => {
     const key = `${entry.portal}:${entry.section}`;
@@ -62,7 +58,7 @@ export const WorkspaceLayout = () => {
     return result;
   }, []);
   const orderedSections = hasBusinessAccess
-    ? [...sections.filter((section) => section.portal === 'admin'), ...sections.filter((section) => section.portal === 'employee')]
+    ? [...sections.filter((section) => section.portal !== 'employee'), ...sections.filter((section) => section.portal === 'employee')]
     : sections;
   const activeRoute = visibleRoutes.find((entry) => entry.path === location.pathname);
   const activeSection = activeRoute ? `${activeRoute.portal}:${activeRoute.section}` : orderedSections[0]?.key;
@@ -116,7 +112,7 @@ export const WorkspaceLayout = () => {
             <ChevronDown size={16} className={`shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
           </button>
           {isOpen && <div id={panelId} className="space-y-1 px-2 pb-2">{section.routes.map((entry) => {
-            const Icon = icons[entry.path] || LayoutDashboard;
+            const Icon = entry.portal === 'employee' && entry.slug === 'dashboard' ? Camera : (icons[entry.slug] || LayoutDashboard);
             return <NavLink key={entry.path} to={entry.path} end onClick={() => setSidebarOpen(false)} className={({ isActive }) => `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition ${isActive ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white'}`}>
               <Icon size={18} className="shrink-0" /><span className="truncate" title={entry.label}>{entry.label}</span>
             </NavLink>;

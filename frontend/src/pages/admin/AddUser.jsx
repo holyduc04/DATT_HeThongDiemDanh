@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { userApi } from '../../api/userApi';
 import { branchApi } from '../../api/branchApi';
@@ -17,7 +17,11 @@ import { Form, Input, Select, App } from 'antd';
 export const AddUser = () => {
   const { message } = App.useApp();
   const navigate = useNavigate();
+  const location = useLocation();
   const { hasPermission } = useAuth();
+  const portal = location.pathname.split('/')[1];
+  const listPath = portal === 'admin' ? '/' : `/${portal}/users`;
+  const compensationPath = portal === 'hr' ? '/hr/compensation' : null;
   const [branches, setBranches] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [jobTitles, setJobTitles] = useState([]);
@@ -109,8 +113,8 @@ export const AddUser = () => {
           setCroppedFace(res.cropped_face);
         }
         message.success('Trích xuất đặc trưng khuôn mặt 128-D thành công!');
-      } catch (err) {
-        message.error(err.response?.data?.message || (typeof err.response?.data === 'string' ? err.response?.data : null) || 'Không tìm thấy khuôn mặt hợp lệ trong ảnh!');
+      } catch {
+        message.error('Không tìm thấy khuôn mặt hợp lệ trong ảnh. Vui lòng chọn ảnh rõ mặt và thử lại.');
         setExtractedFaceData(null);
         setCroppedFace(null);
       } finally {
@@ -145,8 +149,8 @@ export const AddUser = () => {
           setCroppedFace(res.cropped_face);
         }
         message.success('Trích xuất đặc trưng khuôn mặt 128-D thành công!');
-      } catch (err) {
-        message.error(err.response?.data?.message || (typeof err.response?.data === 'string' ? err.response?.data : null) || 'Không tìm thấy khuôn mặt!');
+      } catch {
+        message.error('Không tìm thấy khuôn mặt hợp lệ. Vui lòng chụp lại trong điều kiện đủ sáng.');
         setExtractedFaceData(null);
         setCroppedFace(null);
       } finally {
@@ -173,9 +177,9 @@ export const AddUser = () => {
       };
 
       const createdUser = await userApi.createUser(payload);
-      if (createdUser?.id && (hasPermission('contract:salary_read') || hasPermission('contract:salary_propose') || hasPermission('insurance:enrollment_manage') || hasPermission('salary:change_approve'))) {
+      if (createdUser?.id && compensationPath && (hasPermission('contract:salary_read') || hasPermission('contract:salary_propose') || hasPermission('insurance:enrollment_manage') || hasPermission('salary:change_approve'))) {
         message.success('Đã tạo tài khoản. Tiếp tục thiết lập lương và chế độ.');
-        navigate('/admin/compensation', {
+        navigate(compensationPath, {
           state: {
             employee: { id: createdUser.id, fullName: createdUser.fullName || payload.fullName },
             onboarding: true,
@@ -184,10 +188,10 @@ export const AddUser = () => {
         });
       } else {
         message.success('Đã tạo tài khoản. Cần thiết lập quyết định lương và hồ sơ bảo hiểm trong mục Lương & chế độ.');
-        navigate('/admin/users');
+        navigate(listPath);
       }
-    } catch (err) {
-      message.error(err.response?.data?.message || (typeof err.response?.data === 'string' ? err.response?.data : null) || 'Không thể tạo nhân viên. Vui lòng kiểm tra lại!');
+    } catch {
+      message.error('Không thể tạo nhân viên. Vui lòng kiểm tra thông tin và thử lại.');
     } finally {
       setSubmitting(false);
     }
@@ -199,10 +203,10 @@ export const AddUser = () => {
       <div className="flex items-center justify-between bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
         <div>
           <button
-            onClick={() => navigate('/admin/users')}
+            onClick={() => navigate(listPath)}
             className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-800 mb-1"
           >
-            <ArrowLeft size={14} /> Quay lại danh sách
+            <ArrowLeft size={14} /> Quay lại
           </button>
           <h2 className="text-xl font-bold text-slate-800 flex items-center gap-2">
             <UserPlus className="text-indigo-600" size={22} />
@@ -297,7 +301,7 @@ export const AddUser = () => {
             <div className="mt-6 pt-4 border-t border-slate-100 flex justify-end gap-3">
               <button
                 type="button"
-                onClick={() => navigate('/admin/users')}
+                onClick={() => navigate(listPath)}
                 className="px-5 py-2.5 border border-slate-300 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-50 transition"
               >
                 Hủy bỏ

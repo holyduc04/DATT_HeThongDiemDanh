@@ -5,12 +5,15 @@ import { compensationApi } from '../../api/compensationApi';
 import { salaryAdvanceApi } from '../../api/salaryAdvanceApi';
 import { payrollWorkflowApi } from '../../api/payrollWorkflowApi';
 import { getContractKindLabel, getPayrollRevisionStatusLabel, getRequestStatusLabel, getSalaryDecisionStatusLabel, getAdvanceDisbursementStatusLabel } from '../../utils/displayLabels';
+import { useAuth } from '../../context/AuthContext';
 
 const money = (value) => `${Number(value || 0).toLocaleString('vi-VN')} đ`;
 const date = (value) => value ? dayjs(value).format('DD/MM/YYYY') : 'Chưa xác định';
 
 export const EmployeeCompensation = () => {
   const { message } = App.useApp();
+  const { hasPermission } = useAuth();
+  const canSubmitAdvance = hasPermission('salary-advance:submit_own');
   const [form] = Form.useForm();
   const [data, setData] = useState(null);
   const [advances, setAdvances] = useState([]);
@@ -114,7 +117,7 @@ export const EmployeeCompensation = () => {
       message.success('Đã gửi yêu cầu tạm ứng.');
       form.resetFields();
       setAdvances(await salaryAdvanceApi.getMyAdvances() || []);
-    } catch (err) { message.error(err?.response?.data?.message || 'Không thể gửi yêu cầu tạm ứng.'); }
+    } catch { message.error('Không thể gửi yêu cầu tạm ứng. Vui lòng kiểm tra hạn mức và thử lại.'); }
     finally { setSaving(false); }
   };
 
@@ -141,7 +144,7 @@ export const EmployeeCompensation = () => {
     <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
       <div><h3 className="font-bold text-slate-800">Tạm ứng lương của tôi</h3><p className="text-sm text-slate-500">Gửi yêu cầu cho kỳ lương, theo dõi phê duyệt và kết quả chuyển tiền từ ngân hàng.</p></div>
       <Table rowKey="id" loading={loading} columns={advanceColumns} dataSource={advances} pagination={{ pageSize: 5 }} scroll={{ x: 600 }} size="small" locale={{ emptyText: 'Chưa có yêu cầu tạm ứng' }} />
-      <Form form={form} layout="vertical" onFinish={requestAdvance} className="border-t border-slate-100 pt-4">
+      {canSubmitAdvance && <Form form={form} layout="vertical" onFinish={requestAdvance} className="border-t border-slate-100 pt-4">
         <h4 className="mb-3 font-semibold text-sm">Gửi yêu cầu mới</h4>
         <div className="grid grid-cols-1 gap-x-4 md:grid-cols-3">
           <Form.Item name="month" label="Tháng" rules={[{ required: true, message: 'Chọn tháng' }]} initialValue={dayjs().month() + 1}><Select options={Array.from({ length: 12 }, (_, index) => ({ value: index + 1, label: `Tháng ${index + 1}` }))} /></Form.Item>
@@ -151,7 +154,7 @@ export const EmployeeCompensation = () => {
         {policyLoading ? <p className="mb-3 text-sm text-slate-500">Đang tải chính sách tạm ứng của kỳ...</p> : policyError ? <Alert className="mb-3" type="error" showIcon message={policyError} /> : advancePolicy ? <div className="mb-3 rounded-lg border border-indigo-100 bg-indigo-50 p-3 text-sm text-slate-700"><p>Hạn mức mỗi đơn: <strong>{money(advancePolicy.maxPerRequest)}</strong> · Tối đa mỗi tháng: <strong>{money(advancePolicy.maxPerMonth)}</strong></p><p className="mt-1 break-words" title={advancePolicy.sourceNote}>Căn cứ: {advancePolicy.sourceNote}</p></div> : <Alert className="mb-3" type="warning" showIcon message="Kỳ này chưa có chính sách tạm ứng. Chưa thể gửi yêu cầu." />}
         <Form.Item name="reason" label="Lý do"><Input.TextArea rows={2} maxLength={1000} /></Form.Item>
         <Button type="primary" htmlType="submit" loading={saving} disabled={!advancePolicy || policyLoading}>Gửi yêu cầu tạm ứng</Button>
-      </Form>
+      </Form>}
     </section>
   </div>;
 };

@@ -6,6 +6,9 @@ import com.attendance.module.attendance.service.TimesheetRequestGateService;
 
 import com.attendance.module.adjustment.dto.PayrollAdjustmentCaseRequest;
 import com.attendance.module.adjustment.dto.PayrollAdjustmentCaseResponse;
+import com.attendance.module.adjustment.dto.PayrollAdjustmentLeaveCandidateResponse;
+import com.attendance.module.adjustment.dto.PayrollAdjustmentComparisonRevisionResponse;
+import com.attendance.module.adjustment.dto.PayrollAdjustmentSalaryAdvanceCandidateResponse;
 import com.attendance.enums.ApprovalStatus;
 import com.attendance.enums.ErrorCode;
 import com.attendance.exception.AppException;
@@ -49,6 +52,7 @@ public class PayrollAdjustmentCaseService {
     private static final RowMapper<PayrollAdjustmentCaseResponse> CASE_MAPPER = (rs, row) ->
             new PayrollAdjustmentCaseResponse(rs.getLong("id"), rs.getLong("payroll_revision_id"),
                     nullableLong(rs, "payroll_line_id"), rs.getLong("user_id"),
+                    rs.getString("user_full_name"),
                     PayrollAdjustmentCaseRequest.SourceKind.valueOf(rs.getString("source_kind")),
                     rs.getLong("source_id"),
                     PayrollAdjustmentCaseRequest.CaseKind.valueOf(rs.getString("case_kind")),
@@ -222,22 +226,115 @@ public class PayrollAdjustmentCaseService {
         Set<Long> visible = dataScopeService.visibleUserIds("payroll:adjustment_create");
         visible.addAll(dataScopeService.visibleUserIds("payroll:hr_confirm"));
         visible.addAll(dataScopeService.visibleUserIds("payroll:approve"));
+        visible.addAll(dataScopeService.visibleUserIds("disbursement:create"));
+        visible.addAll(dataScopeService.visibleUserIds("disbursement:sign_approve"));
+        visible.addAll(dataScopeService.visibleUserIds("payroll:export_unc"));
+        visible.addAll(dataScopeService.visibleUserIds("payroll:reconcile_paid"));
         if (visible.isEmpty()) return List.of();
         String placeholders = String.join(",", java.util.Collections.nCopies(visible.size(), "?"));
-        return jdbc.query("SELECT * FROM payroll_adjustment_cases WHERE user_id IN (" + placeholders
-                        + ") ORDER BY created_at DESC, id DESC", CASE_MAPPER, visible.toArray());
+        return jdbc.query("SELECT c.*,u.full_name AS user_full_name FROM payroll_adjustment_cases c "
+                        + "JOIN users u ON u.id=c.user_id WHERE c.user_id IN (" + placeholders
+                        + ") ORDER BY c.created_at DESC,c.id DESC", CASE_MAPPER, visible.toArray());
+    }
+
+    @Transactional(readOnly = true)
+    public List<PayrollAdjustmentSalaryAdvanceCandidateResponse> salaryAdvanceCandidates(
+            Long userId, Integer month, Integer year) {
+        if (userId == null || month == null || year == null || month < 1 || month > 12) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Cần chọn nhân viên và kỳ hợp lệ");
+        }
+        if (!dataScopeService.canAccessUser(userId, "payroll:adjustment_create")) {
+            throw new AppException(ErrorCode.AUTH_FORBIDDEN,
+                    "Không có quyền lập điều chỉnh cho nhân viên này");
+        }
+        return jdbc.query("""
+                SELECT a.id,a.user_id,u.full_name,a.`month`,a.`year`,a.amount,
+                       a.bank_event_id,a.bank_verified_at
+                FROM salary_advances a JOIN users u ON u.id=a.user_id
+                WHERE a.user_id=? AND a.`month`=? AND a.`year`=?
+                  AND a.status='APPROVED' AND a.disbursement_status='DISBURSED'
+                  AND a.bank_event_id IS NOT NULL AND a.bank_verified_at IS NOT NULL
+                  AND EXISTS (
+                    SELECT 1 FROM salary_advance_bank_result_evidence e
+                    WHERE e.advance_id=a.id AND e.event_id=a.bank_event_id
+                      AND e.bank_provider=a.bank_provider AND e.status='SUCCESS'
+                  )
+                ORDER BY a.bank_verified_at DESC,a.id DESC
+                """, (rs, n) -> new PayrollAdjustmentSalaryAdvanceCandidateResponse(
+                rs.getLong("id"), rs.getLong("user_id"), rs.getString("full_name"),
+                rs.getInt("month"), rs.getInt("year"), rs.getLong("amount"),
+                rs.getString("bank_event_id"), rs.getTimestamp("bank_verified_at").toLocalDateTime()),
+                userId, month, year);
+    }
+
+    @Transactional(readOnly = true)
+    public List<PayrollAdjustmentLeaveCandidateResponse> leaveCandidates(Long userId, Integer month, Integer year) {
+        if (userId == null || userId <= 0 || month == null || month < 1 || month > 12
+                || year == null || year < 2000 || year > 9999) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Cần chọn nhân viên và kỳ hợp lệ");
+        }
+        if (!dataScopeService.canAccessUser(userId, "payroll:adjustment_create")) {
+            throw new AppException(ErrorCode.AUTH_FORBIDDEN,
+                    "Không có quyền xem đơn nguồn của nhân viên này");
+        }
+        YearMonth period = YearMonth.of(year, month);
+        return jdbc.query("""
+                SELECT l.id,l.user_id,u.full_name,l.request_kind,l.start_date,l.end_date,l.reason,l.status
+                FROM leave_requests l JOIN users u ON u.id=l.user_id
+                WHERE l.user_id=? AND l.status='APPROVED'
+                  AND l.start_date<=? AND l.end_date>=?
+                ORDER BY l.start_date DESC,l.id DESC
+                """, (rs, ignored) -> new PayrollAdjustmentLeaveCandidateResponse(
+                rs.getLong("id"), rs.getLong("user_id"), rs.getString("full_name"),
+                rs.getString("request_kind"), rs.getDate("start_date").toLocalDate(),
+                rs.getDate("end_date").toLocalDate(), rs.getString("reason"), rs.getString("status")),
+                userId, java.sql.Date.valueOf(period.atEndOfMonth()), java.sql.Date.valueOf(period.atDay(1)));
+    }
+
+    @Transactional(readOnly = true)
+    public List<PayrollAdjustmentComparisonRevisionResponse> comparisonRevisions(Long caseId) {
+        PayrollAdjustmentCaseResponse adjustmentCase = findRaw(caseId);
+        if (!dataScopeService.canAccessUser(adjustmentCase.userId(), "payroll:adjustment_create")) {
+            throw new AppException(ErrorCode.AUTH_FORBIDDEN,
+                    "Không có quyền xem bản lương so sánh của nhân viên này");
+        }
+        return jdbc.query("""
+                SELECT candidate.id,candidate.revision_number,candidate.timesheet_revision_number,
+                       candidate.state,candidate.created_at
+                FROM payroll_adjustment_cases c
+                JOIN payroll_revisions original ON original.id=c.payroll_revision_id
+                JOIN payroll_revisions candidate ON candidate.run_id=original.run_id
+                JOIN payroll_runs run ON run.id=candidate.run_id
+                JOIN timesheet_periods p ON p.id=run.timesheet_period_id
+                WHERE c.id=? AND candidate.state='CALCULATED'
+                  AND candidate.revision_number>original.revision_number
+                  AND candidate.timesheet_revision_number IS NOT NULL
+                  AND original.timesheet_revision_number IS NOT NULL
+                  AND candidate.timesheet_revision_number>original.timesheet_revision_number
+                  AND candidate.timesheet_revision_number=p.current_revision
+                  AND p.status='LOCKED' AND candidate.created_at>c.created_at
+                  AND EXISTS (SELECT 1 FROM payroll_lines line
+                              WHERE line.payroll_revision_id=candidate.id AND line.user_id=c.user_id)
+                ORDER BY candidate.revision_number DESC,candidate.id DESC
+                """, (rs, ignored) -> new PayrollAdjustmentComparisonRevisionResponse(
+                rs.getLong("id"), rs.getInt("revision_number"),
+                rs.getInt("timesheet_revision_number"), rs.getString("state"),
+                rs.getTimestamp("created_at").toLocalDateTime()), caseId);
     }
 
     private PayrollAdjustmentCaseResponse findRaw(Long id) {
         if (id == null || id <= 0) throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
         List<PayrollAdjustmentCaseResponse> rows = jdbc.query(
-                "SELECT * FROM payroll_adjustment_cases WHERE id = ?", CASE_MAPPER, id);
+                "SELECT c.*,u.full_name AS user_full_name FROM payroll_adjustment_cases c "
+                        + "JOIN users u ON u.id=c.user_id WHERE c.id=?", CASE_MAPPER, id);
         if (rows.isEmpty()) throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
         return rows.get(0);
     }
 
     private boolean canRead(Long userId) {
-        for (String permission : List.of("payroll:adjustment_create", "payroll:hr_confirm", "payroll:approve")) {
+        for (String permission : List.of("payroll:adjustment_create", "payroll:hr_confirm", "payroll:approve",
+                "disbursement:create", "disbursement:sign_approve", "payroll:export_unc",
+                "payroll:reconcile_paid")) {
             if (dataScopeService.canAccessUser(userId, permission)) return true;
         }
         return false;
@@ -278,7 +375,8 @@ public class PayrollAdjustmentCaseService {
                         && source.getMonth().equals(request.month()) && source.getYear().equals(request.year())
                         && request.caseKind() == PayrollAdjustmentCaseRequest.CaseKind.LATE_BANK_RESULT
                         && source.getStatus() == ApprovalStatus.APPROVED
-                        && Set.of("FAILED", "UNVERIFIED").contains(source.getDisbursementStatus())) {
+                        && "DISBURSED".equals(source.getDisbursementStatus())
+                        && source.getBankEventId() != null && source.getBankVerifiedAt() != null) {
                     return source.getDisbursementStatus();
                 }
             }

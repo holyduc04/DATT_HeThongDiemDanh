@@ -55,28 +55,12 @@ public class LeaveRequest {
     @Column(name = "accept_unpaid_leave", nullable = false)
     private Boolean acceptUnpaidLeave = false;
 
-    @Column(name = "personal_leave_event")
-    private String personalLeaveEvent;
-
     @Column(name = "rejection_reason", length = 500)
     private String rejectionReason;
 
     @Builder.Default
     @Column(name = "approval_effects_recorded", nullable = false)
     private Boolean approvalEffectsRecorded = false;
-
-    @Builder.Default
-    @Column(name = "insurance_claim_status", nullable = false)
-    private String insuranceClaimStatus = "NOT_APPLICABLE";
-
-    @Column(name = "insurance_claim_reference")
-    private String insuranceClaimReference;
-
-    @Column(name = "insurance_claim_note")
-    private String insuranceClaimNote;
-
-    @Column(name = "insurance_benefit_amount")
-    private Long insuranceBenefitAmount;
 
     @Column(name = "ot_shift_id")
     private Long otShiftId;

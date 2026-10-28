@@ -59,7 +59,7 @@ public class SalaryAdvanceService {
         requireOpenPayrollPeriod(request.getMonth(), request.getYear());
         User targetUser;
         if (request.getUserId() != null && !request.getUserId().equals(currentUser.getId())) {
-            if (!dataScopeService.canAccessUser(request.getUserId(), "payroll:adjustment_create")) {
+            if (!dataScopeService.canAccessUser(request.getUserId(), "salary-advance:create_for_employee")) {
                 throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Không có quyền tạo tạm ứng cho nhân viên này");
             }
             targetUser = userRepository.findById(request.getUserId())
@@ -296,9 +296,9 @@ public class SalaryAdvanceService {
             throw new AppException(ErrorCode.VALIDATION_FAILED,
                     "Trạng thái chờ không thể thay thế kết quả thất bại đã nhận");
         }
-        if ("SUCCESS".equals(result.status())) {
-            requireOpenPayrollPeriod(advance.getMonth(), advance.getYear());
-        }
+        // A signed bank result is an external fact and must still be recorded
+        // after payroll is locked. Any monetary difference is handled by the
+        // post-payroll adjustment workflow; the paid revision is immutable.
         Integer seen = jdbc.queryForObject("""
                 SELECT COUNT(*) FROM salary_advance_bank_result_evidence
                 WHERE bank_provider = ? AND event_id = ?

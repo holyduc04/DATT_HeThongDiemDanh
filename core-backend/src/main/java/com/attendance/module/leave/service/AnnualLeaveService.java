@@ -299,11 +299,6 @@ public class AnnualLeaveService {
                     }
                 } else if (LeavePayPolicy.NGHI_KHONG_LUONG.value().equals(leave.getPayPolicy())) {
                     payType = "UNPAID";
-                } else if (LeavePayPolicy.VIEC_RIENG_HUONG_LUONG.value().equals(leave.getPayPolicy())) {
-                    payType = "PAID_PERSONAL";
-                } else if (Set.of(LeavePayPolicy.NGHI_OM.value(), LeavePayPolicy.CHAM_CON_OM.value(),
-                        LeavePayPolicy.THAI_SAN.value(), LeavePayPolicy.DUONG_SUC.value()).contains(leave.getPayPolicy())) {
-                    payType = "SOCIAL_INSURANCE";
                 } else {
                     throw new AppException(ErrorCode.VALIDATION_FAILED, "Loại ngày nghỉ chưa có quy tắc phân bổ");
                 }

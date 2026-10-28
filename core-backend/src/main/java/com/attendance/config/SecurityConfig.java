@@ -107,8 +107,13 @@ public class SecurityConfig {
                         .hasAnyAuthority("payroll:read_all", "payroll:calculate", "payroll:approve")
                         .requestMatchers(HttpMethod.POST, "/api/v1/payroll/adjustments")
                         .hasAuthority("payroll:adjustment_create")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/payroll/adjustments/candidates/leaves",
+                                "/api/v1/payroll/adjustments/*/comparison-revisions")
+                        .hasAuthority("payroll:adjustment_create")
                         .requestMatchers(HttpMethod.GET, "/api/v1/payroll/adjustments", "/api/v1/payroll/adjustments/*")
-                        .hasAnyAuthority("payroll:adjustment_create", "payroll:hr_confirm", "payroll:approve")
+                        .hasAnyAuthority("payroll:adjustment_create", "payroll:hr_confirm", "payroll:approve",
+                                "disbursement:create", "disbursement:sign_approve", "payroll:export_unc",
+                                "payroll:reconcile_paid")
                         .requestMatchers(HttpMethod.POST, "/api/v1/payroll/adjustments/*/calculate")
                         .hasAuthority("payroll:adjustment_create")
                         .requestMatchers(HttpMethod.POST, "/api/v1/payroll/adjustments/runs/*/hr-confirm",
@@ -119,7 +124,9 @@ public class SecurityConfig {
                         .hasAuthority("payroll:approve")
                         .requestMatchers(HttpMethod.GET, "/api/v1/payroll/adjustments/*/runs",
                                 "/api/v1/payroll/adjustments/runs/*")
-                        .hasAnyAuthority("payroll:adjustment_create", "payroll:hr_confirm", "payroll:approve")
+                        .hasAnyAuthority("payroll:adjustment_create", "payroll:hr_confirm", "payroll:approve",
+                                "disbursement:create", "disbursement:sign_approve", "payroll:export_unc",
+                                "payroll:reconcile_paid")
 
                         .requestMatchers(HttpMethod.GET, "/api/v1/timesheets/period",
                                 "/api/v1/timesheets/periods/*/confirmations",
@@ -181,8 +188,6 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/v1/leaves/overtime-policies")
                         .hasAuthority("leave:policy_manage")
                         .requestMatchers(HttpMethod.GET, "/api/v1/leaves/overtime-policies")
-                        .hasAuthority("leave:policy_manage")
-                        .requestMatchers(HttpMethod.PUT, "/api/v1/leaves/*/insurance-claim")
                         .hasAuthority("leave:policy_manage")
                         .requestMatchers(HttpMethod.POST, "/api/v1/leaves/*/attachment")
                         .hasAnyAuthority("leave:submit", "leave:submit_own", "leave:policy_manage")

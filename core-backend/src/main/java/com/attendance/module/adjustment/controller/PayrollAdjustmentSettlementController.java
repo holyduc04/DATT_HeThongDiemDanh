@@ -6,6 +6,7 @@ import com.attendance.exception.AppException;
 import com.attendance.module.system.dto.ApiResponse;
 import com.attendance.module.adjustment.dto.PayrollAdjustmentSettlementResponse;
 import com.attendance.module.adjustment.dto.PayrollAdjustmentRecoveryEvidenceRequest;
+import com.attendance.module.adjustment.dto.PayrollAdjustmentRecoveryEvidenceDecisionRequest;
 import com.attendance.module.adjustment.dto.PayrollAdjustmentRecoveryEvidenceResponse;
 import com.attendance.module.payroll.dto.RetryDisbursementRequest;
 import com.attendance.module.payroll.dto.SignedBankDisbursementResultRequest;
@@ -104,5 +105,23 @@ public class PayrollAdjustmentSettlementController {
             if (exception.getErrorCode() != com.attendance.enums.ErrorCode.AUTH_FORBIDDEN) throw exception;
             return ResponseEntity.ok(ApiResponse.success(settlements.recoveryEvidence(runId, "payroll:reconcile_paid")));
         }
+    }
+
+    @PostMapping("/{runId}/recovery-evidence/{evidenceId}/verify")
+    @PreAuthorize("hasAuthority('payroll:reconcile_paid')")
+    public ResponseEntity<ApiResponse<PayrollAdjustmentSettlementResponse>> verifyRecoveryEvidence(
+            @PathVariable long runId, @PathVariable long evidenceId,
+            @Valid @RequestBody PayrollAdjustmentRecoveryEvidenceDecisionRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(settlements.verifyRecoveryEvidence(runId, evidenceId,
+                request.note(), authenticatedUsers.getCurrentUser())));
+    }
+
+    @PostMapping("/{runId}/recovery-evidence/{evidenceId}/reject")
+    @PreAuthorize("hasAuthority('payroll:reconcile_paid')")
+    public ResponseEntity<ApiResponse<PayrollAdjustmentSettlementResponse>> rejectRecoveryEvidence(
+            @PathVariable long runId, @PathVariable long evidenceId,
+            @Valid @RequestBody PayrollAdjustmentRecoveryEvidenceDecisionRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(settlements.rejectRecoveryEvidence(runId, evidenceId,
+                request.note(), authenticatedUsers.getCurrentUser())));
     }
 }

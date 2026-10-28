@@ -38,6 +38,8 @@ public class SalaryAdvanceController {
     private final DataScopeService dataScopeService;
 
     @GetMapping("/policies/current")
+    @PreAuthorize("hasAnyAuthority('salary-advance:submit_own', 'salary-advance:read', "
+            + "'salary-advance:approve', 'salary-advance:create_for_employee', 'salary-advance:policy_manage')")
     public ResponseEntity<ApiResponse<SalaryAdvancePolicyResponse>> currentPolicy(
             @RequestParam Integer month, @RequestParam Integer year) {
         return ResponseEntity.ok(ApiResponse.success(salaryAdvancePolicyService.resolve(month, year)));
@@ -58,7 +60,8 @@ public class SalaryAdvanceController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAnyAuthority('payroll:read_all', 'payroll:adjustment_create', 'disbursement:create')")
+    @PreAuthorize("hasAnyAuthority('salary-advance:read', 'salary-advance:approve', "
+            + "'salary-advance:create_for_employee', 'disbursement:create')")
     public ResponseEntity<ApiResponse<List<SalaryAdvanceResponseDTO>>> getAdvances(
             @RequestParam(required = false) Integer month,
             @RequestParam(required = false) Integer year
@@ -68,8 +71,9 @@ public class SalaryAdvanceController {
         int targetYear = year != null ? year : LocalDate.now().getYear();
 
         java.util.Set<Long> visible = new java.util.LinkedHashSet<>();
-        visible.addAll(dataScopeService.visibleUserIds("payroll:read_all"));
-        visible.addAll(dataScopeService.visibleUserIds("payroll:adjustment_create"));
+        visible.addAll(dataScopeService.visibleUserIds("salary-advance:read"));
+        visible.addAll(dataScopeService.visibleUserIds("salary-advance:approve"));
+        visible.addAll(dataScopeService.visibleUserIds("salary-advance:create_for_employee"));
         visible.addAll(dataScopeService.visibleUserIds("disbursement:create"));
         List<SalaryAdvanceResponseDTO> data = salaryAdvanceService.getAdvancesByMonthAndYear(
                 1L, targetMonth, targetYear, visible);
@@ -77,6 +81,7 @@ public class SalaryAdvanceController {
     }
 
     @GetMapping("/my")
+    @PreAuthorize("hasAuthority('salary-advance:submit_own')")
     public ResponseEntity<ApiResponse<List<SalaryAdvanceResponseDTO>>> getMyAdvances() {
         User currentUser = authenticatedUserService.getCurrentUser();
         List<SalaryAdvanceResponseDTO> data = salaryAdvanceService.getMyAdvances(
@@ -87,6 +92,7 @@ public class SalaryAdvanceController {
     }
 
     @PostMapping
+    @PreAuthorize("hasAnyAuthority('salary-advance:submit_own', 'salary-advance:create_for_employee')")
     public ResponseEntity<ApiResponse<SalaryAdvanceResponseDTO>> createAdvance(
             @Valid @RequestBody SalaryAdvanceRequestDTO request
     ) {
@@ -96,7 +102,7 @@ public class SalaryAdvanceController {
     }
 
     @PostMapping("/{id}/approve")
-    @PreAuthorize("hasAuthority('payroll:adjustment_create')")
+    @PreAuthorize("hasAuthority('salary-advance:approve')")
     public ResponseEntity<ApiResponse<SalaryAdvanceResponseDTO>> approveAdvance(@PathVariable Long id) {
         requireAdvanceScope(id);
         User currentUser = authenticatedUserService.getCurrentUser();
@@ -105,7 +111,7 @@ public class SalaryAdvanceController {
     }
 
     @PostMapping("/{id}/reject")
-    @PreAuthorize("hasAuthority('payroll:adjustment_create')")
+    @PreAuthorize("hasAuthority('salary-advance:approve')")
     public ResponseEntity<ApiResponse<SalaryAdvanceResponseDTO>> rejectAdvance(
             @PathVariable Long id, @Valid @RequestBody RejectSalaryAdvanceRequest request) {
         requireAdvanceScope(id);
@@ -144,7 +150,7 @@ public class SalaryAdvanceController {
 
     private void requireAdvanceScope(Long advanceId) {
         Long targetId = salaryAdvanceService.getUserId(advanceId);
-        if (!dataScopeService.canAccessUser(targetId, "payroll:adjustment_create")) {
+        if (!dataScopeService.canAccessUser(targetId, "salary-advance:approve")) {
             throw new com.attendance.exception.AppException(
                     com.attendance.enums.ErrorCode.AUTH_FORBIDDEN, "Không có quyền duyệt tạm ứng của nhân viên này");
         }

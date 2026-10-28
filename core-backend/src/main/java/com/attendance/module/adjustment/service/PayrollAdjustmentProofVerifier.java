@@ -81,7 +81,7 @@ public class PayrollAdjustmentProofVerifier {
     }
 
     public void requireOpenCase(CaseSource source) {
-        if (!"AWAITING_CALCULATION".equals(source.status())) {
+        if (!Set.of("AWAITING_CALCULATION", "IN_PROGRESS").contains(source.status())) {
             invalid("Hồ sơ điều chỉnh đã đóng hoặc bị từ chối; không được tính hay duyệt nghĩa vụ tiền");
         }
     }
@@ -134,6 +134,20 @@ public class PayrollAdjustmentProofVerifier {
     }
 
     public Decision latestDecision(CaseSource source) {
+        if ("SALARY_ADVANCE".equals(source.sourceKind())) {
+            List<Decision> evidence = jdbc.query("""
+                    SELECT e.id, e.status, e.received_at
+                    FROM salary_advance_bank_result_evidence e
+                    JOIN salary_advances a ON a.id=e.advance_id
+                    WHERE e.advance_id=? AND e.status='SUCCESS'
+                      AND e.event_id=a.bank_event_id AND e.bank_provider=a.bank_provider
+                      AND a.disbursement_status='DISBURSED'
+                    ORDER BY e.received_at DESC, e.id DESC LIMIT 1
+                    """, (rs, n) -> new Decision(rs.getLong("id"), rs.getString("status"),
+                    rs.getTimestamp("received_at").toLocalDateTime()), source.sourceId());
+            if (evidence.size() != 1) invalid("Thiếu sự kiện ngân hàng thành công đã xác minh của tạm ứng");
+            return evidence.get(0);
+        }
         String type = "LEAVE".equals(source.sourceKind()) ? "LEAVE" : "ATTENDANCE_CORRECTION";
         String table = "LEAVE".equals(source.sourceKind()) ? "leave_requests" : "attendance_corrections";
         List<String> statuses = jdbc.queryForList("SELECT status FROM " + table + " WHERE id = ?", String.class, source.sourceId());
@@ -154,9 +168,16 @@ public class PayrollAdjustmentProofVerifier {
         if (periods.size() != 1) invalid("Thiếu kỳ bảng công gốc");
         requestGate.lockMonth(periods.get(0)[0], periods.get(0)[1]);
         jdbc.queryForObject("SELECT id FROM timesheet_periods WHERE id = ? FOR UPDATE", Long.class, original.periodId());
+        if ("SALARY_ADVANCE".equals(source.sourceKind())) {
+            jdbc.queryForObject("SELECT id FROM salary_advances WHERE id=? FOR UPDATE", Long.class, source.sourceId());
+            Decision evidence = latestDecision(source);
+            jdbc.queryForObject("SELECT id FROM salary_advance_bank_result_evidence WHERE id=? FOR UPDATE",
+                    Long.class, evidence.id());
+            return;
+        }
         String table = "LEAVE".equals(source.sourceKind()) ? "leave_requests"
                 : "ATTENDANCE_CORRECTION".equals(source.sourceKind()) ? "attendance_corrections" : null;
-        if (table == null) invalid("Nguồn ngân hàng chưa có chứng cứ sự kiện để tính điều chỉnh");
+        if (table == null) invalid("Nguồn điều chỉnh chưa có chứng cứ sự kiện");
         jdbc.queryForObject("SELECT id FROM " + table + " WHERE id = ? FOR UPDATE", Long.class, source.sourceId());
     }
 
@@ -175,7 +196,9 @@ public class PayrollAdjustmentProofVerifier {
         Long expectedBaseline = priorRuns.stream().filter(prior -> "SETTLED".equals(prior.state()))
                 .map(PayrollAdjustmentRunResponse::comparisonRevisionId).reduce((first, second) -> second)
                 .orElse(original.id());
-        if (!Objects.equals(run.sourceDecisionId(), decision.id())
+        Long recordedEvidence = "SALARY_ADVANCE".equals(source.sourceKind())
+                ? run.sourceBankEvidenceId() : run.sourceDecisionId();
+        if (!Objects.equals(recordedEvidence, decision.id())
                 || !Objects.equals(run.baselineRevisionId(), expectedBaseline)
                 || run.baselineNetSalary().compareTo(oldLine.net().add(settledBefore)) != 0
                 || run.deltaAmount().compareTo(newLine.net().subtract(run.baselineNetSalary())) != 0
@@ -213,6 +236,10 @@ public class PayrollAdjustmentProofVerifier {
     public void verifySingleSourceDiff(CaseSource source, Revision baseline, Revision comparison,
                                        Line originalLine, Line comparisonLine) {
         Line baselineLine = line(baseline.id(), source.userId());
+        if ("SALARY_ADVANCE".equals(source.sourceKind())) {
+            verifySalaryAdvanceDiff(source, baseline, comparison, baselineLine, comparisonLine);
+            return;
+        }
         if (!baseline.periodId().equals(comparison.periodId())
                 || baseline.timesheetRevision() == null || comparison.timesheetRevision() == null
                 || !baselineLine.policyFingerprint().equals(comparisonLine.policyFingerprint())) {
@@ -378,6 +405,58 @@ public class PayrollAdjustmentProofVerifier {
         if (changed == 0 || !markerChanged) {
             invalid("Không thấy tác động đơn nguồn trong hai bản công");
         }
+    }
+
+    private void verifySalaryAdvanceDiff(CaseSource source, Revision baseline, Revision comparison,
+                                         Line baselineLine, Line comparisonLine) {
+        List<Long> amounts = jdbc.queryForList("""
+                SELECT amount FROM salary_advances
+                WHERE id=? AND user_id=? AND status='APPROVED' AND disbursement_status='DISBURSED'
+                  AND bank_event_id IS NOT NULL AND bank_verified_at IS NOT NULL
+                """, Long.class, source.sourceId(), source.userId());
+        if (amounts.size() != 1) invalid("Tạm ứng chưa có kết quả ngân hàng thành công đã xác minh");
+        BigDecimal amount = BigDecimal.valueOf(amounts.get(0));
+        if (!baseline.periodId().equals(comparison.periodId())
+                || baseline.timesheetRevision() == null || comparison.timesheetRevision() == null
+                || !baselineLine.policyFingerprint().equals(comparisonLine.policyFingerprint())
+                || comparisonLine.advanceAmount().subtract(baselineLine.advanceAmount()).compareTo(amount) != 0
+                || comparisonLine.net().subtract(baselineLine.net()).compareTo(amount.negate()) != 0) {
+            invalid("Chênh lệch bảng lương không khớp khoản tạm ứng ngân hàng đến muộn");
+        }
+        if (!payrollInvariant(baseline.id(), source.userId())
+                .equals(payrollInvariant(comparison.id(), source.userId()))
+                || !days(baseline.periodId(), baseline.timesheetRevision(), source.userId())
+                .equals(days(comparison.periodId(), comparison.timesheetRevision(), source.userId()))
+                || !attendanceInputs(baseline, source.userId()).equals(attendanceInputs(comparison, source.userId()))
+                || !overtimeSegments(baseline, source.userId(), null)
+                .equals(overtimeSegments(comparison, source.userId(), null))) {
+            invalid("Bảng công hoặc thành phần lương khác đã thay đổi ngoài khoản tạm ứng nguồn");
+        }
+    }
+
+    private String payrollInvariant(Long revisionId, Long userId) {
+        List<String> rows = jdbc.query("""
+                SELECT base_salary, allowance, ot_salary, deductions, insurance_basis,
+                       employee_insurance, employer_insurance, salary_version_id,
+                       allowance_rule_id, branch_wage_rule_id, insurance_enrollment_id,
+                       insurance_declaration_id, assignment_version_id, insurance_rule_id, currency
+                FROM payroll_lines WHERE payroll_revision_id=? AND user_id=?
+                """, (rs, n) -> String.join("|",
+                rs.getBigDecimal("base_salary").toPlainString(), rs.getBigDecimal("allowance").toPlainString(),
+                rs.getBigDecimal("ot_salary").toPlainString(), rs.getBigDecimal("deductions").toPlainString(),
+                rs.getBigDecimal("insurance_basis").toPlainString(),
+                rs.getBigDecimal("employee_insurance").toPlainString(),
+                rs.getBigDecimal("employer_insurance").toPlainString(),
+                Objects.toString(rs.getObject("salary_version_id"), ""),
+                Objects.toString(rs.getObject("allowance_rule_id"), ""),
+                Objects.toString(rs.getObject("branch_wage_rule_id"), ""),
+                Objects.toString(rs.getObject("insurance_enrollment_id"), ""),
+                Objects.toString(rs.getObject("insurance_declaration_id"), ""),
+                Objects.toString(rs.getObject("assignment_version_id"), ""),
+                Objects.toString(rs.getObject("insurance_rule_id"), ""), rs.getString("currency")),
+                revisionId, userId);
+        if (rows.size() != 1) invalid("Thiếu dòng lương để đối chiếu tạm ứng");
+        return rows.get(0);
     }
 
     private Map<LocalDate, Day> days(Long periodId, Integer revision, Long userId) {

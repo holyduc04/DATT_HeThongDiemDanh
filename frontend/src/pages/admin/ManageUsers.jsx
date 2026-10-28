@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { userApi } from '../../api/userApi';
 import { branchApi } from '../../api/branchApi';
 import {
@@ -19,12 +19,14 @@ import { getAccountStatusLabel, cleanVietnameseText } from '../../utils/displayL
 
 export const ManageUsers = () => {
   const { message } = App.useApp();
+  const location = useLocation();
+  const portalBase = `/${location.pathname.split('/')[1]}`;
   const { hasPermission } = useAuth();
-  const canCreateUser = hasPermission('user:create');
+  const canCreateUser = hasPermission('user:create') && portalBase === '/hr';
   const canUpdateUser = hasPermission('user:update');
   const canDeleteUser = hasPermission('user:delete');
   const canResetPassword = hasPermission('user:reset_password');
-  const canOpenCompensation = hasPermission('contract:salary_read') || hasPermission('contract:salary_propose') || hasPermission('salary:change_approve') || hasPermission('insurance:enrollment_manage') || hasPermission('insurance:declaration_approve');
+  const canOpenCompensation = ['/hr', '/payroll', '/executive'].includes(portalBase) && (hasPermission('contract:salary_read') || hasPermission('contract:salary_propose') || hasPermission('salary:change_approve') || hasPermission('insurance:enrollment_manage') || hasPermission('insurance:declaration_approve'));
   const [users, setUsers] = useState([]);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(15);
@@ -218,7 +220,7 @@ export const ManageUsers = () => {
         {canCreateUser && (
           <div className="flex flex-wrap gap-2">
             <button
-              onClick={() => navigate('/admin/users/add')}
+              onClick={() => navigate(`${portalBase}/users/add`)}
               className="inline-flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-xs transition"
             >
               <UserPlus size={16} />
@@ -375,7 +377,7 @@ export const ManageUsers = () => {
                             <Tooltip title="Lương và chế độ">
                               <button
                                 type="button"
-                                onClick={() => navigate('/admin/compensation', { state: { employee: { id: u.id, fullName: u.fullName } } })}
+                                onClick={() => navigate(`${portalBase}/compensation`, { state: { employee: { id: u.id, fullName: u.fullName } } })}
                                 aria-label={`Xem lương và chế độ của ${u.fullName || 'nhân viên'}`}
                                 className="p-1 hover:bg-indigo-50 text-slate-500 hover:text-indigo-600 rounded transition"
                               >

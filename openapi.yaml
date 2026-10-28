@@ -335,31 +335,6 @@ paths:
             '*/*':
               schema:
                 $ref: '#/components/schemas/ApiResponseLeaveRequestDTO'
-  /api/v1/leaves/{id}/insurance-claim:
-    put:
-      tags:
-      - leave-controller
-      operationId: updateInsuranceClaim
-      parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: integer
-          format: int64
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/InsuranceClaimUpdate'
-        required: true
-      responses:
-        "200":
-          description: OK
-          content:
-            '*/*':
-              schema:
-                $ref: '#/components/schemas/ApiResponseLeaveRequestDTO'
   /api/v1/leaves/{id}/cancel:
     put:
       tags:
@@ -1950,6 +1925,68 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/PayrollAdjustmentRecoveryEvidenceRequest'
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponsePayrollAdjustmentSettlementResponse'
+  /api/v1/payroll/adjustment-settlements/{runId}/recovery-evidence/{evidenceId}/verify:
+    post:
+      tags:
+      - payroll-adjustment-settlement-controller
+      operationId: verifyRecoveryEvidence
+      parameters:
+      - name: runId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: evidenceId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PayrollAdjustmentRecoveryEvidenceDecisionRequest'
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponsePayrollAdjustmentSettlementResponse'
+  /api/v1/payroll/adjustment-settlements/{runId}/recovery-evidence/{evidenceId}/reject:
+    post:
+      tags:
+      - payroll-adjustment-settlement-controller
+      operationId: rejectRecoveryEvidence
+      parameters:
+      - name: runId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: evidenceId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PayrollAdjustmentRecoveryEvidenceDecisionRequest'
         required: true
       responses:
         "200":
@@ -3632,6 +3669,25 @@ paths:
             '*/*':
               schema:
                 $ref: '#/components/schemas/ApiResponsePayrollAdjustmentCaseResponse'
+  /api/v1/payroll/adjustments/{id}/comparison-revisions:
+    get:
+      tags:
+      - payroll-adjustment-case-controller
+      operationId: comparisonRevisions
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseListPayrollAdjustmentComparisonRevisionResponse'
   /api/v1/payroll/adjustments/{caseId}/runs:
     get:
       tags:
@@ -3670,6 +3726,68 @@ paths:
             '*/*':
               schema:
                 $ref: '#/components/schemas/ApiResponsePayrollAdjustmentRunResponse'
+  /api/v1/payroll/adjustments/candidates/salary-advances:
+    get:
+      tags:
+      - payroll-adjustment-case-controller
+      operationId: salaryAdvanceCandidates
+      parameters:
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: month
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int32
+      - name: year
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseListPayrollAdjustmentSalaryAdvanceCandidateResponse'
+  /api/v1/payroll/adjustments/candidates/leaves:
+    get:
+      tags:
+      - payroll-adjustment-case-controller
+      operationId: leaveCandidates
+      parameters:
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: month
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int32
+      - name: year
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseListPayrollAdjustmentLeaveCandidateResponse'
   /api/v1/payroll/adjustment-settlements/{runId}:
     get:
       tags:
@@ -4865,8 +4983,6 @@ components:
       properties:
         payPolicy:
           type: string
-        personalLeaveEvent:
-          type: string
         basis:
           type: string
     ApiResponseLeaveRequestDTO:
@@ -4957,19 +5073,8 @@ components:
         unpaidDays:
           type: integer
           format: int64
-        insuranceClaimStatus:
-          type: string
-        personalLeaveEvent:
-          type: string
         rejectionReason:
           type: string
-        insuranceClaimReference:
-          type: string
-        insuranceClaimNote:
-          type: string
-        insuranceBenefitAmount:
-          type: integer
-          format: int64
         otShiftId:
           type: integer
           format: int64
@@ -4980,18 +5085,6 @@ components:
           type: string
           format: date-time
       description: Dữ liệu trả về (payload)
-    InsuranceClaimUpdate:
-      type: object
-      properties:
-        status:
-          type: string
-        reference:
-          type: string
-        note:
-          type: string
-        benefitAmount:
-          type: integer
-          format: int64
     LeaveCancellationRequest:
       type: object
       properties:
@@ -5689,6 +5782,8 @@ components:
         userId:
           type: integer
           format: int64
+        userFullName:
+          type: string
         sourceKind:
           type: string
         startDate:
@@ -6441,6 +6536,8 @@ components:
         userId:
           type: integer
           format: int64
+        userFullName:
+          type: string
         sourceKind:
           type: string
           enum:
@@ -6530,10 +6627,15 @@ components:
         userId:
           type: integer
           format: int64
+        userFullName:
+          type: string
         sourceTimesheetRevision:
           type: integer
           format: int32
         sourceDecisionId:
+          type: integer
+          format: int64
+        sourceBankEvidenceId:
           type: integer
           format: int64
         originalNetSalary:
@@ -6667,8 +6769,11 @@ components:
           type: string
     PayrollAdjustmentRecoveryEvidenceRequest:
       required:
+      - currency
       - documentSha256
       - kind
+      - occurredAt
+      - recoveredAmount
       - referenceCode
       type: object
       properties:
@@ -6684,6 +6789,24 @@ components:
         documentSha256:
           pattern: "[0-9a-fA-F]{64}"
           type: string
+        recoveredAmount:
+          type: number
+        currency:
+          maxLength: 10
+          minLength: 0
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
+        note:
+          maxLength: 500
+          minLength: 0
+          type: string
+    PayrollAdjustmentRecoveryEvidenceDecisionRequest:
+      required:
+      - note
+      type: object
+      properties:
         note:
           maxLength: 500
           minLength: 0
@@ -8584,6 +8707,54 @@ components:
           example: 2026-09-15T14:15:30.123Z
       description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
         thống
+    ApiResponseListPayrollAdjustmentComparisonRevisionResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          type: array
+          description: Dữ liệu trả về (payload)
+          items:
+            $ref: '#/components/schemas/PayrollAdjustmentComparisonRevisionResponse'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
+    PayrollAdjustmentComparisonRevisionResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        revisionNumber:
+          type: integer
+          format: int32
+        timesheetRevisionNumber:
+          type: integer
+          format: int32
+        state:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+      description: Dữ liệu trả về (payload)
     ApiResponseListPayrollAdjustmentRunResponse:
       type: object
       properties:
@@ -8614,6 +8785,116 @@ components:
           example: 2026-09-15T14:15:30.123Z
       description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
         thống
+    ApiResponseListPayrollAdjustmentSalaryAdvanceCandidateResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          type: array
+          description: Dữ liệu trả về (payload)
+          items:
+            $ref: '#/components/schemas/PayrollAdjustmentSalaryAdvanceCandidateResponse'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
+    PayrollAdjustmentSalaryAdvanceCandidateResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        userId:
+          type: integer
+          format: int64
+        userFullName:
+          type: string
+        month:
+          type: integer
+          format: int32
+        year:
+          type: integer
+          format: int32
+        amount:
+          type: integer
+          format: int64
+        bankEventId:
+          type: string
+        bankVerifiedAt:
+          type: string
+          format: date-time
+      description: Dữ liệu trả về (payload)
+    ApiResponseListPayrollAdjustmentLeaveCandidateResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          type: array
+          description: Dữ liệu trả về (payload)
+          items:
+            $ref: '#/components/schemas/PayrollAdjustmentLeaveCandidateResponse'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
+    PayrollAdjustmentLeaveCandidateResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        userId:
+          type: integer
+          format: int64
+        userFullName:
+          type: string
+        requestKind:
+          type: string
+        startDate:
+          type: string
+          format: date
+        endDate:
+          type: string
+          format: date
+        reason:
+          type: string
+        status:
+          type: string
+      description: Dữ liệu trả về (payload)
     ApiResponseListPayrollAdjustmentRecoveryEvidenceResponse:
       type: object
       properties:
@@ -8656,6 +8937,13 @@ components:
           type: string
         documentSha256:
           type: string
+        recoveredAmount:
+          type: number
+        currency:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
         note:
           type: string
         status:
@@ -8666,6 +8954,14 @@ components:
         reportedAt:
           type: string
           format: date-time
+        verifiedBy:
+          type: integer
+          format: int64
+        verifiedAt:
+          type: string
+          format: date-time
+        verificationNote:
+          type: string
       description: Dữ liệu trả về (payload)
     ApiResponseMapStringListResponse:
       type: object
@@ -9521,10 +9817,6 @@ components:
           format: int64
         pageable:
           $ref: '#/components/schemas/PageableObject'
-        first:
-          type: boolean
-        last:
-          type: boolean
         size:
           type: integer
           format: int32
@@ -9539,6 +9831,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SortObject'
+        first:
+          type: boolean
+        last:
+          type: boolean
         numberOfElements:
           type: integer
           format: int32

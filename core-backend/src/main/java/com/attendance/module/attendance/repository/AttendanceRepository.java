@@ -7,6 +7,7 @@ import com.attendance.module.attendance.model.Attendance;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,6 +18,16 @@ import java.util.Optional;
 
 @Repository
 public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
+
+    @Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT a FROM Attendance a WHERE a.id = :id")
+    Optional<Attendance> findByIdForUpdate(@Param("id") Long id);
+
+    @Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT a FROM Attendance a WHERE a.user.id = :userId AND a.date = :date AND a.shift.id = :shiftId")
+    Optional<Attendance> findByUserIdAndDateAndShiftIdForUpdate(@Param("userId") Long userId,
+                                                                 @Param("date") Date date,
+                                                                 @Param("shiftId") Long shiftId);
 
     List<Attendance> findByUserIdAndDateOrderByCheckInTimeDesc(Long userId, Date date);
 

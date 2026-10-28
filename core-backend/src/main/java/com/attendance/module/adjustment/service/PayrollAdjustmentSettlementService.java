@@ -52,10 +52,12 @@ public class PayrollAdjustmentSettlementService {
     @Value("${BANK_RECONCILIATION_PROVIDER:}")
     private String trustedProvider;
 
-    private record Run(Long id, Long userId, BigDecimal delta, String currency, String state,
-                       String contentHash, Long makerId, Long approverId) { }
+    private record Run(Long id, Long caseId, Long userId, BigDecimal delta, String currency, String state,
+                       String contentHash, Long makerId, Long hrConfirmerId, Long approverId) { }
     private record Obligation(Long id, Long runId, String direction, BigDecimal amount,
-                              String currency, String state) { }
+                              String currency, String state, Instant createdAt) { }
+    private record RecoveryEvidence(Long id, Long obligationId, BigDecimal amount, String currency,
+                                    Instant occurredAt, String status, Long reportedBy) { }
     private record Order(Long id, Long obligationId, int attempt, String code, String provider,
                          String status, String name, String accountName, String bankName,
                          String last4, String accountHash, BigDecimal amount, String currency,
@@ -63,22 +65,23 @@ public class PayrollAdjustmentSettlementService {
 
     private Run run(long id) {
         List<Run> rows = jdbc.query("""
-                SELECT id,user_id,delta_amount,currency,state,content_hash,maker_id,approver_id
+                SELECT id,case_id,user_id,delta_amount,currency,state,content_hash,maker_id,hr_confirmer_id,approver_id
                 FROM payroll_adjustment_runs WHERE id = ?
-                """, (rs, row) -> new Run(rs.getLong("id"), rs.getLong("user_id"),
+                """, (rs, row) -> new Run(rs.getLong("id"), rs.getLong("case_id"), rs.getLong("user_id"),
                 rs.getBigDecimal("delta_amount"), rs.getString("currency"), rs.getString("state"),
-                rs.getString("content_hash"), rs.getLong("maker_id"), rs.getLong("approver_id")), id);
+                rs.getString("content_hash"), rs.getLong("maker_id"),
+                rs.getObject("hr_confirmer_id", Long.class), rs.getObject("approver_id", Long.class)), id);
         if (rows.isEmpty()) throw new AppException(ErrorCode.REQ_NOT_FOUND, "Không tìm thấy kỳ điều chỉnh");
         return rows.get(0);
     }
 
     private Obligation obligation(long runId) {
         List<Obligation> rows = jdbc.query("""
-                SELECT id,run_id,direction,amount,currency,state
+                SELECT id,run_id,direction,amount,currency,state,created_at
                 FROM payroll_adjustment_obligations WHERE run_id = ?
                 """, (rs, row) -> new Obligation(rs.getLong("id"), rs.getLong("run_id"),
                 rs.getString("direction"), rs.getBigDecimal("amount"), rs.getString("currency"),
-                rs.getString("state")), runId);
+                rs.getString("state"), rs.getTimestamp("created_at").toInstant()), runId);
         return rows.isEmpty() ? null : rows.get(0);
     }
 
@@ -175,12 +178,18 @@ public class PayrollAdjustmentSettlementService {
             throw new AppException(ErrorCode.VAL_INVALID_INPUT, "Kỳ điều chỉnh không có công nợ thu hồi");
         }
         return jdbc.query("""
-                SELECT id,evidence_kind,reference_code,document_sha256,note,status,reported_by,reported_at
+                SELECT id,evidence_kind,reference_code,document_sha256,recovered_amount,currency,
+                       occurred_at,note,status,reported_by,reported_at,verified_by,verified_at,verification_note
                 FROM payroll_adjustment_recovery_evidence WHERE obligation_id=? ORDER BY id
                 """, (rs, ignored) -> new PayrollAdjustmentRecoveryEvidenceResponse(
                 rs.getLong("id"), rs.getString("evidence_kind"), rs.getString("reference_code"),
-                rs.getString("document_sha256"), rs.getString("note"), rs.getString("status"),
-                rs.getLong("reported_by"), rs.getTimestamp("reported_at").toLocalDateTime()), obligation.id());
+                rs.getString("document_sha256"), rs.getBigDecimal("recovered_amount"), rs.getString("currency"),
+                rs.getTimestamp("occurred_at") == null ? null : rs.getTimestamp("occurred_at").toLocalDateTime(),
+                rs.getString("note"), rs.getString("status"), rs.getLong("reported_by"),
+                rs.getTimestamp("reported_at").toLocalDateTime(),
+                rs.getObject("verified_by", Long.class),
+                rs.getTimestamp("verified_at") == null ? null : rs.getTimestamp("verified_at").toLocalDateTime(),
+                rs.getString("verification_note")), obligation.id());
     }
 
     @Transactional
@@ -189,6 +198,11 @@ public class PayrollAdjustmentSettlementService {
         Run run = scopedRun(runId, "disbursement:create");
         if (!"APPROVED".equals(run.state()) || run.delta().signum() == 0) {
             throw new AppException(ErrorCode.VAL_INVALID_INPUT, "Chỉ lập nghĩa vụ cho điều chỉnh có chênh lệch đã duyệt");
+        }
+        if (actor.getId().equals(run.userId()) || actor.getId().equals(run.makerId())
+                || actor.getId().equals(run.hrConfirmerId()) || actor.getId().equals(run.approverId())) {
+            throw new AppException(ErrorCode.AUTH_FORBIDDEN,
+                    "Kế toán lập nghĩa vụ phải khác người hưởng, người lập, HR và người duyệt");
         }
         Obligation obligation = obligation(runId);
         if (obligation != null) return response(run, obligation, latestOrder(obligation.id()));
@@ -407,6 +421,8 @@ public class PayrollAdjustmentSettlementService {
                     UPDATE payroll_adjustment_runs SET state='SETTLED' WHERE id=? AND state='APPROVED'
                     """, run.id());
             if (changed != 1) throw new AppException(ErrorCode.VAL_INVALID_INPUT, "Kỳ điều chỉnh đã thay đổi trạng thái");
+            jdbc.update("UPDATE payroll_adjustment_cases SET status='SETTLED' WHERE id=? AND status='IN_PROGRESS'",
+                    run.caseId());
         }
         audit.record("RECONCILE_ADJUSTMENT_BANK_RESULT", "PayrollAdjustmentBankOrder", order.id(), actor,
                 "EXPORTED", event.status() + "; event=" + event.eventId());
@@ -447,8 +463,12 @@ public class PayrollAdjustmentSettlementService {
         if (request == null || request.kind() == null || request.referenceCode() == null
                 || request.referenceCode().isBlank() || request.referenceCode().trim().length() > 150
                 || request.documentSha256() == null
-                || !request.documentSha256().matches("[0-9a-fA-F]{64}")) {
-            throw new AppException(ErrorCode.VALIDATION_FAILED, "Chứng từ thu hồi thiếu mã và dấu vân tay tài liệu");
+                || !request.documentSha256().matches("[0-9a-fA-F]{64}")
+                || request.recoveredAmount() == null || request.recoveredAmount().signum() <= 0
+                || request.currency() == null || request.currency().isBlank()
+                || request.occurredAt() == null) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Chứng từ thu hồi thiếu mã, số tiền, thời điểm hoặc dấu vân tay tài liệu");
         }
         lockPolicy();
         Run run = scopedRun(runId, "payroll:reconcile_paid");
@@ -457,15 +477,150 @@ public class PayrollAdjustmentSettlementService {
                 || !"PENDING".equals(obligation.state()) || !"APPROVED".equals(run.state())) {
             throw new AppException(ErrorCode.VAL_INVALID_INPUT, "Không có công nợ điều chỉnh đang chờ đối soát");
         }
+        if (actor.getId().equals(run.userId()) || actor.getId().equals(run.makerId())
+                || actor.getId().equals(run.hrConfirmerId()) || actor.getId().equals(run.approverId())) {
+            throw new AppException(ErrorCode.AUTH_FORBIDDEN,
+                    "Kế toán ghi chứng từ phải khác người hưởng, người lập, HR và người duyệt");
+        }
+        Instant occurredAt = request.occurredAt().toInstant();
+        if (request.recoveredAmount().compareTo(obligation.amount()) != 0
+                || !request.currency().trim().equalsIgnoreCase(obligation.currency())
+                || occurredAt.isBefore(obligation.createdAt()) || occurredAt.isAfter(Instant.now())) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Chứng từ không khớp số tiền, tiền tệ hoặc thời gian của công nợ");
+        }
+        Integer pendingEvidence = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM payroll_adjustment_recovery_evidence
+                WHERE obligation_id=? AND status='UNVERIFIED'
+                """, Integer.class, obligation.id());
+        if (pendingEvidence != null && pendingEvidence > 0) {
+            throw new AppException(ErrorCode.VAL_INVALID_INPUT,
+                    "Công nợ đang có chứng từ chờ xác minh; cần quyết định chứng từ đó trước");
+        }
         jdbc.update("""
                 INSERT INTO payroll_adjustment_recovery_evidence
-                  (obligation_id,evidence_kind,reference_code,document_sha256,note,status,reported_by)
-                VALUES (?,?,?,?,?,'UNVERIFIED',?)
+                  (obligation_id,evidence_kind,reference_code,document_sha256,recovered_amount,
+                   currency,occurred_at,note,status,reported_by)
+                VALUES (?,?,?,?,?,?,?,?,'UNVERIFIED',?)
                 """, obligation.id(), request.kind().name(), request.referenceCode().trim(),
                 request.documentSha256().toLowerCase(java.util.Locale.ROOT),
+                request.recoveredAmount(), obligation.currency(), java.sql.Timestamp.from(occurredAt),
                 request.note() == null ? null : request.note().trim(), actor.getId());
         audit.record("REPORT_ADJUSTMENT_RECOVERY_EVIDENCE", "PayrollAdjustmentObligation",
                 obligation.id(), actor, "PENDING", "UNVERIFIED document=" + request.referenceCode().trim());
+        return response(run, obligation, null);
+    }
+
+    private RecoveryEvidence recoveryEvidenceForUpdate(long evidenceId) {
+        List<RecoveryEvidence> rows = jdbc.query("""
+                SELECT id,obligation_id,recovered_amount,currency,occurred_at,status,reported_by
+                FROM payroll_adjustment_recovery_evidence WHERE id=? FOR UPDATE
+                """, (rs, ignored) -> new RecoveryEvidence(rs.getLong("id"), rs.getLong("obligation_id"),
+                rs.getBigDecimal("recovered_amount"), rs.getString("currency"),
+                rs.getTimestamp("occurred_at") == null ? null : rs.getTimestamp("occurred_at").toInstant(),
+                rs.getString("status"), rs.getLong("reported_by")), evidenceId);
+        if (rows.isEmpty()) {
+            throw new AppException(ErrorCode.REQ_NOT_FOUND, "Không tìm thấy chứng từ thu hồi");
+        }
+        return rows.get(0);
+    }
+
+    private void validateRecoveryDecision(String note) {
+        if (note == null || note.isBlank() || note.trim().length() > 500) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Cần ghi kết quả đối soát tối đa 500 ký tự");
+        }
+    }
+
+    @Transactional
+    public PayrollAdjustmentSettlementResponse verifyRecoveryEvidence(long runId, long evidenceId,
+            String note, User actor) {
+        validateRecoveryDecision(note);
+        lockPolicy();
+        Run run = scopedRun(runId, "payroll:reconcile_paid");
+        Obligation obligation = obligation(runId);
+        RecoveryEvidence evidence = recoveryEvidenceForUpdate(evidenceId);
+        if (obligation == null || !"RECOVER".equals(obligation.direction())
+                || !"PENDING".equals(obligation.state()) || !"APPROVED".equals(run.state())
+                || !Objects.equals(evidence.obligationId(), obligation.id())
+                || !"UNVERIFIED".equals(evidence.status())) {
+            throw new AppException(ErrorCode.VAL_INVALID_INPUT,
+                    "Chứng từ không thuộc công nợ đang chờ xác minh");
+        }
+        if (actor.getId().equals(evidence.reportedBy())) {
+            throw new AppException(ErrorCode.AUTH_FORBIDDEN,
+                    "Người ghi nhận chứng từ không được tự xác minh");
+        }
+        if (actor.getId().equals(run.userId()) || actor.getId().equals(run.makerId())
+                || actor.getId().equals(run.hrConfirmerId()) || actor.getId().equals(run.approverId())) {
+            throw new AppException(ErrorCode.AUTH_FORBIDDEN,
+                    "Kế toán xác minh phải khác người hưởng, người lập, HR và người duyệt");
+        }
+        if (evidence.amount() == null || evidence.amount().compareTo(obligation.amount()) != 0
+                || !Objects.equals(evidence.currency(), obligation.currency())
+                || evidence.occurredAt() == null || evidence.occurredAt().isBefore(obligation.createdAt())
+                || evidence.occurredAt().isAfter(Instant.now())) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Chứng từ không khớp nghĩa vụ thu hồi đã duyệt");
+        }
+        adjustmentRuns.assertApprovedCurrentForSettlement(runId);
+        int evidenceChanged = jdbc.update("""
+                UPDATE payroll_adjustment_recovery_evidence
+                SET status='VERIFIED',verified_by=?,verified_at=CURRENT_TIMESTAMP(6),verification_note=?
+                WHERE id=? AND status='UNVERIFIED'
+                """, actor.getId(), note.trim(), evidenceId);
+        int obligationChanged = jdbc.update("""
+                UPDATE payroll_adjustment_obligations SET state='SETTLED',settled_at=CURRENT_TIMESTAMP(6)
+                WHERE id=? AND state='PENDING'
+                """, obligation.id());
+        int runChanged = jdbc.update("""
+                UPDATE payroll_adjustment_runs SET state='SETTLED' WHERE id=? AND state='APPROVED'
+                """, run.id());
+        if (evidenceChanged != 1 || obligationChanged != 1 || runChanged != 1) {
+            throw new AppException(ErrorCode.VAL_INVALID_INPUT,
+                    "Công nợ điều chỉnh đã thay đổi trạng thái");
+        }
+        jdbc.update("UPDATE payroll_adjustment_cases SET status='SETTLED' WHERE id=? AND status='IN_PROGRESS'",
+                run.caseId());
+        audit.record("VERIFY_ADJUSTMENT_RECOVERY_EVIDENCE", "PayrollAdjustmentRecoveryEvidence",
+                evidenceId, actor, "UNVERIFIED", "VERIFIED; obligation=" + obligation.id());
+        return response(run(runId), obligation(runId), null);
+    }
+
+    @Transactional
+    public PayrollAdjustmentSettlementResponse rejectRecoveryEvidence(long runId, long evidenceId,
+            String note, User actor) {
+        validateRecoveryDecision(note);
+        lockPolicy();
+        Run run = scopedRun(runId, "payroll:reconcile_paid");
+        Obligation obligation = obligation(runId);
+        RecoveryEvidence evidence = recoveryEvidenceForUpdate(evidenceId);
+        if (obligation == null || !"RECOVER".equals(obligation.direction())
+                || !"PENDING".equals(obligation.state()) || !"APPROVED".equals(run.state())
+                || !Objects.equals(evidence.obligationId(), obligation.id())
+                || !"UNVERIFIED".equals(evidence.status())) {
+            throw new AppException(ErrorCode.VAL_INVALID_INPUT,
+                    "Chứng từ không thuộc công nợ đang chờ xác minh");
+        }
+        if (actor.getId().equals(evidence.reportedBy())) {
+            throw new AppException(ErrorCode.AUTH_FORBIDDEN,
+                    "Người ghi nhận chứng từ không được tự từ chối");
+        }
+        if (actor.getId().equals(run.userId()) || actor.getId().equals(run.makerId())
+                || actor.getId().equals(run.hrConfirmerId()) || actor.getId().equals(run.approverId())) {
+            throw new AppException(ErrorCode.AUTH_FORBIDDEN,
+                    "Kế toán quyết định phải khác người hưởng, người lập, HR và người duyệt");
+        }
+        int changed = jdbc.update("""
+                UPDATE payroll_adjustment_recovery_evidence
+                SET status='REJECTED',verified_by=?,verified_at=CURRENT_TIMESTAMP(6),verification_note=?
+                WHERE id=? AND status='UNVERIFIED'
+                """, actor.getId(), note.trim(), evidenceId);
+        if (changed != 1) {
+            throw new AppException(ErrorCode.VAL_INVALID_INPUT, "Chứng từ đã thay đổi trạng thái");
+        }
+        audit.record("REJECT_ADJUSTMENT_RECOVERY_EVIDENCE", "PayrollAdjustmentRecoveryEvidence",
+                evidenceId, actor, "UNVERIFIED", "REJECTED; obligation=" + obligation.id());
         return response(run, obligation, null);
     }
 }

@@ -36,13 +36,15 @@ public class PayrollAdjustmentRunController {
     }
 
     @GetMapping("/{caseId}/runs")
-    @PreAuthorize("hasAnyAuthority('payroll:adjustment_create', 'payroll:hr_confirm', 'payroll:approve')")
+    @PreAuthorize("hasAnyAuthority('payroll:adjustment_create','payroll:hr_confirm','payroll:approve',"
+            + "'disbursement:create','disbursement:sign_approve','payroll:export_unc','payroll:reconcile_paid')")
     public ResponseEntity<ApiResponse<List<PayrollAdjustmentRunResponse>>> list(@PathVariable Long caseId) {
         return ResponseEntity.ok(ApiResponse.success(service.list(caseId)));
     }
 
     @GetMapping("/runs/{id}")
-    @PreAuthorize("hasAnyAuthority('payroll:adjustment_create', 'payroll:hr_confirm', 'payroll:approve')")
+    @PreAuthorize("hasAnyAuthority('payroll:adjustment_create','payroll:hr_confirm','payroll:approve',"
+            + "'disbursement:create','disbursement:sign_approve','payroll:export_unc','payroll:reconcile_paid')")
     public ResponseEntity<ApiResponse<PayrollAdjustmentRunResponse>> get(@PathVariable Long id) {
         return ResponseEntity.ok(ApiResponse.success(service.get(id)));
     }

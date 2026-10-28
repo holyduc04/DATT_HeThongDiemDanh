@@ -1,0 +1,27 @@
+import axiosClient from './axiosClient';
+
+export const payrollAdjustmentApi = {
+  listCases: () => axiosClient.get('/payroll/adjustments'),
+  getCase: (id) => axiosClient.get(`/payroll/adjustments/${id}`),
+  createCase: (payload) => axiosClient.post('/payroll/adjustments', payload),
+  listLeaveCandidates: (userId, month, year) => axiosClient.get('/payroll/adjustments/candidates/leaves', { params: { userId, month, year } }),
+  listSalaryAdvanceCandidates: (userId, month, year) => axiosClient.get('/payroll/adjustments/candidates/salary-advances', { params: { userId, month, year } }),
+  listComparisonRevisions: (caseId) => axiosClient.get(`/payroll/adjustments/${caseId}/comparison-revisions`),
+  listRuns: (caseId) => axiosClient.get(`/payroll/adjustments/${caseId}/runs`),
+  getRun: (id) => axiosClient.get(`/payroll/adjustments/runs/${id}`),
+  calculate: (caseId, comparisonRevisionId) => axiosClient.post(`/payroll/adjustments/${caseId}/calculate`, { comparisonRevisionId }),
+  hrConfirm: (id) => axiosClient.post(`/payroll/adjustments/runs/${id}/hr-confirm`),
+  hrReject: (id, reason) => axiosClient.post(`/payroll/adjustments/runs/${id}/hr-reject`, { reason }),
+  approve: (id) => axiosClient.post(`/payroll/adjustments/runs/${id}/approve`),
+  directorReject: (id, reason) => axiosClient.post(`/payroll/adjustments/runs/${id}/director-reject`, { reason }),
+  getSettlement: (runId) => axiosClient.get(`/payroll/adjustment-settlements/${runId}`),
+  createObligation: (runId) => axiosClient.post(`/payroll/adjustment-settlements/${runId}/obligation`),
+  sign: (runId) => axiosClient.post(`/payroll/adjustment-settlements/${runId}/sign`),
+  exportUnc: (runId) => axiosClient.post(`/payroll/adjustment-settlements/${runId}/export-unc`),
+  retry: (runId, reason) => axiosClient.post(`/payroll/adjustment-settlements/${runId}/retry`, { reason }),
+  receiveBankResult: (runId, payload, signature) => axiosClient.post(`/payroll/adjustment-settlements/${runId}/bank-result`, { payload, signature }),
+  listRecoveryEvidence: (runId) => axiosClient.get(`/payroll/adjustment-settlements/${runId}/recovery-evidence`),
+  reportRecoveryEvidence: (runId, payload) => axiosClient.post(`/payroll/adjustment-settlements/${runId}/recovery-evidence`, payload),
+  verifyRecoveryEvidence: (runId, evidenceId, note) => axiosClient.post(`/payroll/adjustment-settlements/${runId}/recovery-evidence/${evidenceId}/verify`, { note }),
+  rejectRecoveryEvidence: (runId, evidenceId, note) => axiosClient.post(`/payroll/adjustment-settlements/${runId}/recovery-evidence/${evidenceId}/reject`, { note }),
+};

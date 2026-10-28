@@ -1,5 +1,88 @@
 # Changelog
 
+2026-10-28 ; Changed - Ghi nhận invariant đơn tự phục vụ trong Issue Loop
+
+#### Mô tả:
+- Thêm IL-070 cho lỗi giải trình trùng/no-op, ca qua đêm sai nguồn, lý do đơn không hợp lệ, nộp lại remote và cache số dư phép sai năm.
+- Ghi biện pháp phòng ngừa về khóa hàng nguồn, dùng snapshot ca thực tế, audit khi tái sử dụng hàng và lấy kỳ từ chứng từ.
+
+#### Notes:
+- Mã sửa nằm trong `core-backend`; root chỉ thay đổi Issue Loop và changelog.
+
+#### Pending:
+- IL-070 giữ `Investigating` vì task không chạy test/build hoặc nghiệm thu API.
+
+2026-10-28 ; Changed - Đồng bộ tài liệu quyền cho luồng tạm ứng và đơn nghỉ
+
+#### Mô tả:
+- Cập nhật ma trận permission → UI theo bốn quyền tạm ứng chuyên biệt cho gửi đơn, xem, duyệt và tạo hộ nhân viên.
+- Bỏ mô tả hồ sơ nghỉ chế độ cũ; ghi đúng mô hình lý do tự do và hai chính sách tính công/lương đang hoạt động.
+- Phạm vi: `docs/reviews/permission-ui-matrix.md`.
+
+#### Notes:
+- Quyền tạm ứng không còn được mô tả bằng permission bảng lương hoặc kỳ điều chỉnh không cùng nghĩa nghiệp vụ.
+
+#### Pending:
+- Chưa chạy test hoặc build theo yêu cầu của task; cần đối chiếu runtime sau khi grant backend mới được áp dụng.
+
+2026-10-28 ; Changed - Chốt mô hình lý do và chính sách đơn nghỉ
+
+#### Mô tả:
+- Cập nhật IL-058/IL-059, memory và tài liệu workflow theo quyết định: lý do nghỉ là text tự do, active pay policy chỉ có nghỉ phép và nghỉ không hưởng lương.
+- Ghi rõ hồ sơ BHXH nếu cần trong tương lai phải là quy trình độc lập tham chiếu đơn nghỉ, không tạo lại enum lý do.
+- Ghi chiến lược migration V68 có bảng audit cho dữ liệu phân loại legacy.
+
+#### Notes:
+- Đơn phép vượt quỹ vẫn tách phần hưởng lương theo quỹ và phần không hưởng lương cần người lao động xác nhận.
+
+#### Pending:
+- V67–V69 đã áp thành công; OpenAPI JSON/YAML đã sinh lại từ runtime và đồng bộ hai vị trí. Chưa nghiệm thu form trên trình duyệt theo từng role.
+
+
+2026-10-28 ; Changed - Phân tách portal UI theo vai trò nghiệp vụ
+
+#### Mô tả:
+- Cập nhật ma trận role → UI và Issue Loop IL-069 cho việc tách portal HR, quản lý, kế toán, Ban Giám đốc và admin IT.
+- Ghi nhận nguyên tắc role là baseline, permission grant là điều kiện mở route/action; admin IT không nhận chức năng nghiệp vụ ngoài tạo tài khoản.
+- Bổ sung V67 để thu hồi grant nghiệp vụ từ bundle Admin và trả quyền định nghĩa ca cho HR.
+- Bổ sung V69 để chức danh HR, kế toán và quản lý gán đúng role canonical khi tạo tài khoản.
+- Đồng bộ hai bản OpenAPI generated ở root và `core-backend/`.
+
+#### Notes:
+- Thay đổi frontend dùng chung layout và component, chỉ tách URL, baseline role và route guard.
+
+#### Pending:
+- Chưa nghiệm thu browser theo từng tài khoản demo.
+
+2026-10-28 ; Changed - Hoàn thiện backend thu hồi kỳ điều chỉnh V66
+
+#### Mô tả:
+- Bổ sung transition xác minh hoặc từ chối chứng từ thu hồi, cơ chế hai người và tất toán nguyên tử evidence/obligation/run.
+- Đồng bộ quyền đọc cho kế toán ở SecurityConfig, controller và data scope service.
+- Bổ sung response tên nhân viên và API candidate hẹp để UI chọn nguồn/revision theo đúng phạm vi grant.
+- Cập nhật tài liệu luồng, memory và IL-068 với nguyên nhân cùng biện pháp phòng ngừa.
+
+#### Notes:
+- OpenAPI JSON/YAML đã được tải trực tiếp từ Springdoc của backend mới; không chỉnh nội dung generated thủ công.
+- Docker build backend/frontend và compile backend không chạy test đều thành công.
+
+#### Pending:
+- Flyway V66 đã áp thành công trên MySQL và schema history ghi `success=1`.
+- Chưa nghiệm thu cạnh tranh hai kế toán hoặc phản hồi ngân hàng thật theo từng tài khoản demo.
+
+2026-10-28 ; Changed - Đồng bộ ma trận quyền với kỳ điều chỉnh lương và thu hồi
+
+#### Mô tả:
+- Ghi nhận lối vào `/admin/payroll-adjustments` cho các quyền tạo, xác nhận, phê duyệt, ký, xuất và đối soát.
+- Mô tả luồng maker-checker của chứng từ thu hồi: kế toán ghi nhận, kế toán khác xác minh hoặc từ chối trước khi tất toán.
+- Phạm vi: `docs/reviews/permission-ui-matrix.md`.
+
+#### Notes:
+- Chứng từ thu hồi chỉ sử dụng số tiền và loại tiền từ nghĩa vụ đã duyệt.
+
+#### Pending:
+- Chưa nghiệm thu theo từng tài khoản demo và dữ liệu MySQL thực tế.
+
 2026-10-28 ; Changed - Áp V61–V65 và đồng bộ OpenAPI generated
 
 #### Mô tả:
@@ -3139,3 +3222,28 @@
 
 #### Pending:
 - Chưa nghiệm thu V65 trên MySQL, OpenAPI, UI và luồng thao tác từng vai trò.
+2026-10-28 ; Documentation - Đồng bộ trạng thái triển khai luồng đơn từ và kỳ điều chỉnh
+
+#### Mô tả:
+- Cập nhật tài liệu workflow theo trạng thái runtime hiện tại: V66 đã áp dụng trên MySQL, OpenAPI generated và UI nghiệp vụ đã đồng bộ.
+- Tách rõ phần còn phải nghiệm thu theo vai trò với các giới hạn thực sự còn mở như OT qua hai kỳ, event ngân hàng ký số và chính sách phép chuyển kỳ.
+- Phạm vi: `docs/workflows/request-to-payroll.md`.
+
+#### Notes:
+- Không thay đổi API hoặc nghiệp vụ trong cập nhật tài liệu này.
+
+#### Pending:
+- Nghiệm thu toàn luồng theo role/grant/scope và xử lý các khoảng trống được nêu trong tài liệu.
+2026-10-28 ; Fixed - Khép kín luồng đơn từ tới kỳ điều chỉnh
+
+#### Mô tả:
+- Tách quyền tạm ứng khỏi quyền kỳ điều chỉnh lương và đồng bộ lối vào theo vai trò.
+- Hoàn thiện nhánh kết quả tạm ứng ngân hàng đến muộn, trạng thái kết thúc của hồ sơ điều chỉnh và trường hợp chênh lệch bằng 0.
+- Sửa invariant của giải trình công, điểm danh từ xa, đổi ca và số dư phép legacy.
+- Cập nhật tài liệu workflow, permission matrix và Issue Loop IL-070/IL-071.
+
+#### Notes:
+- Phản hồi ngân hàng là sự kiện bên ngoài được ghi nhận bất biến; tác động tiền đi qua kỳ điều chỉnh HR → Giám đốc → Kế toán.
+
+#### Pending:
+- V70–V71 đã áp thành công; OpenAPI JSON/YAML đã sinh từ runtime và đồng bộ. Còn nghiệm thu thao tác theo tài khoản demo.

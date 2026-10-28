@@ -26,6 +26,7 @@ import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Service managing post-payment payroll adjustment runs.
@@ -45,7 +46,9 @@ public class PayrollAdjustmentRunService {
             new PayrollAdjustmentRunResponse(rs.getLong("id"), rs.getLong("case_id"), rs.getInt("attempt_no"),
                     rs.getLong("original_revision_id"), rs.getLong("baseline_revision_id"),
                     rs.getLong("comparison_revision_id"), rs.getLong("user_id"),
-                    rs.getInt("source_timesheet_revision"), rs.getLong("source_decision_id"),
+                    rs.getString("user_full_name"),
+                    rs.getInt("source_timesheet_revision"), nullableId(rs, "source_decision_id"),
+                    nullableId(rs, "source_bank_evidence_id"),
                     rs.getBigDecimal("original_net_salary"), rs.getBigDecimal("baseline_net_salary"),
                     rs.getBigDecimal("comparison_net_salary"), rs.getBigDecimal("delta_amount"),
                     rs.getString("currency"), rs.getString("content_hash"), rs.getString("state"),
@@ -73,9 +76,6 @@ public class PayrollAdjustmentRunService {
         authorize(source.userId(), "payroll:adjustment_create");
         verifier.lockEvidence(source);
         if (source.userId().equals(actor.getId())) forbidden("Không được tự lập điều chỉnh lương cho bản thân");
-        if ("SALARY_ADVANCE".equals(source.sourceKind())) {
-            invalid("Kết quả tạm ứng đến muộn chưa gắn sự kiện ngân hàng có chữ ký; cần đối soát chứng cứ trước khi tính điều chỉnh");
-        }
         Revision original = verifier.revision(source.originalRevisionId());
         Revision comparison = verifier.revision(comparisonId);
         if (!"PAID".equals(original.state()) || !"CALCULATED".equals(comparison.state())
@@ -92,9 +92,12 @@ public class PayrollAdjustmentRunService {
                 "SELECT MAX(revision_number) FROM payroll_revisions WHERE run_id = ?", Integer.class, original.runId());
         if (!comparison.revisionNumber().equals(latestRevision)) invalid("Bản lương so sánh đã cũ; cần tính lại từ bảng công mới nhất");
         Decision decision = verifier.latestDecision(source);
-        String required = "CANCEL_APPROVED".equals(source.caseKind()) ? "CANCELLED" : "APPROVED";
-        if (!required.equals(decision.decision())
-                || decision.createdAt().isBefore(source.createdAt().truncatedTo(ChronoUnit.SECONDS))
+        String required = "SALARY_ADVANCE".equals(source.sourceKind()) ? "SUCCESS"
+                : "CANCEL_APPROVED".equals(source.caseKind()) ? "CANCELLED" : "APPROVED";
+        boolean decisionTimingInvalid = "SALARY_ADVANCE".equals(source.sourceKind())
+                ? decision.createdAt().isAfter(source.createdAt())
+                : decision.createdAt().isBefore(source.createdAt().truncatedTo(ChronoUnit.SECONDS));
+        if (!required.equals(decision.decision()) || decisionTimingInvalid
                 || !comparison.createdAt().isAfter(decision.createdAt())) {
             invalid("Nguồn đơn chưa được xử lý hoặc bản lương so sánh được tính trước quyết định đơn");
         }
@@ -112,7 +115,7 @@ public class PayrollAdjustmentRunService {
         if (previous.stream().anyMatch(run -> run.caseId().equals(caseId) && "SETTLED".equals(run.state()))) {
             invalid("Hồ sơ này đã tất toán; sự kiện mới phải lập hồ sơ nguồn riêng");
         }
-        if (previous.stream().anyMatch(run -> !"SETTLED".equals(run.state()) && !"REJECTED".equals(run.state()))) {
+        if (previous.stream().anyMatch(run -> !Set.of("SETTLED", "REJECTED", "NO_CHANGE").contains(run.state()))) {
             invalid("Còn kỳ điều chỉnh trước chưa tất toán; cần chi hoặc thu hồi xong trước khi lập kỳ tiếp theo");
         }
         for (PayrollAdjustmentRunResponse run : previous) {
@@ -131,7 +134,6 @@ public class PayrollAdjustmentRunService {
         verifier.verifySingleSourceDiff(source, baselineRevision, comparison, oldLine, newLine);
         BigDecimal baseline = oldLine.net().add(settled);
         BigDecimal delta = newLine.net().subtract(baseline);
-        if (delta.signum() == 0) invalid("Bản so sánh không tạo chênh lệch lương; không lập nghĩa vụ tiền bằng 0");
         int attempt = previous.stream().filter(run -> run.caseId().equals(caseId))
                 .mapToInt(PayrollAdjustmentRunResponse::attemptNo).max().orElse(0) + 1;
         String hash = verifier.proof(source, original, baselineRevision, comparison, oldLine, newLine, decision, baseline, delta);
@@ -139,16 +141,27 @@ public class PayrollAdjustmentRunService {
                 INSERT INTO payroll_adjustment_runs
                   (case_id, attempt_no, original_revision_id, baseline_revision_id,
                    comparison_revision_id, user_id,
-                   original_line_id, comparison_line_id, source_timesheet_revision, source_decision_id,
+                   original_line_id, comparison_line_id, source_timesheet_revision,
+                   source_decision_id, source_bank_evidence_id,
                    source_status_at_calculation, original_net_salary, baseline_net_salary,
                    comparison_net_salary, delta_amount, currency, content_hash, maker_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'VND', ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'VND', ?, ?)
                 """, caseId, attempt, original.id(), baselineRevisionId, comparison.id(), source.userId(), oldLine.id(),
-                newLine.id(), comparison.timesheetRevision(), decision.id(), decision.decision(),
+                newLine.id(), comparison.timesheetRevision(),
+                "SALARY_ADVANCE".equals(source.sourceKind()) ? null : decision.id(),
+                "SALARY_ADVANCE".equals(source.sourceKind()) ? decision.id() : null, decision.decision(),
                 oldLine.net(), baseline, newLine.net(), delta, hash, actor.getId());
         Long id = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
-        audit.record("CALCULATE_PAYROLL_ADJUSTMENT", "PayrollAdjustmentRun", id, actor, null,
-                "case=" + caseId + "; comparison=" + comparisonId + "; delta=" + delta);
+        if (delta.signum() == 0) {
+            jdbc.update("UPDATE payroll_adjustment_runs SET state='NO_CHANGE' WHERE id=?", id);
+            jdbc.update("UPDATE payroll_adjustment_cases SET status='NO_CHANGE' WHERE id=? AND status='AWAITING_CALCULATION'", caseId);
+            audit.record("CLOSE_ZERO_PAYROLL_ADJUSTMENT", "PayrollAdjustmentCase", caseId, actor,
+                    "AWAITING_CALCULATION", "NO_CHANGE; comparison=" + comparisonId);
+        } else {
+            jdbc.update("UPDATE payroll_adjustment_cases SET status='IN_PROGRESS' WHERE id=? AND status='AWAITING_CALCULATION'", caseId);
+            audit.record("CALCULATE_PAYROLL_ADJUSTMENT", "PayrollAdjustmentRun", id, actor, null,
+                    "case=" + caseId + "; comparison=" + comparisonId + "; delta=" + delta);
+        }
         return raw(id);
     }
 
@@ -202,6 +215,8 @@ public class PayrollAdjustmentRunService {
                 || director && actor.getId().equals(run.hrConfirmerId())) forbidden("Không được tự từ chối bản điều chỉnh của mình");
         jdbc.update("UPDATE payroll_adjustment_runs SET state = 'REJECTED', rejected_by = ?, rejection_reason = ? WHERE id = ?",
                 actor.getId(), reason.trim(), id);
+        jdbc.update("UPDATE payroll_adjustment_cases SET status='AWAITING_CALCULATION' WHERE id=? AND status='IN_PROGRESS'",
+                run.caseId());
         audit.record("REJECT_PAYROLL_ADJUSTMENT", "PayrollAdjustmentRun", id, actor, run.state(), reason.trim());
         return raw(id);
     }
@@ -217,7 +232,8 @@ public class PayrollAdjustmentRunService {
     public List<PayrollAdjustmentRunResponse> list(Long caseId) {
         CaseSource source = verifier.source(caseId);
         if (!canRead(source.userId())) forbidden("Không có quyền xem hồ sơ này");
-        return jdbc.query("SELECT * FROM payroll_adjustment_runs WHERE case_id = ? ORDER BY attempt_no", RUN_MAPPER, caseId);
+        return jdbc.query("SELECT r.*,u.full_name AS user_full_name FROM payroll_adjustment_runs r "
+                + "JOIN users u ON u.id=r.user_id WHERE r.case_id=? ORDER BY r.attempt_no", RUN_MAPPER, caseId);
     }
 
     private void verifyProof(PayrollAdjustmentRunResponse run) {
@@ -228,14 +244,17 @@ public class PayrollAdjustmentRunService {
 
     private List<PayrollAdjustmentRunResponse> runsForOriginal(Long revisionId, Long userId) {
         return jdbc.query("""
-                SELECT * FROM payroll_adjustment_runs WHERE original_revision_id = ? AND user_id = ? ORDER BY id
+                SELECT r.*,u.full_name AS user_full_name FROM payroll_adjustment_runs r
+                JOIN users u ON u.id=r.user_id
+                WHERE r.original_revision_id = ? AND r.user_id = ? ORDER BY r.id
                 """, RUN_MAPPER, revisionId, userId);
     }
 
     private PayrollAdjustmentRunResponse raw(Long id) {
         if (id == null || id <= 0) throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
         List<PayrollAdjustmentRunResponse> rows = jdbc.query(
-                "SELECT * FROM payroll_adjustment_runs WHERE id = ?", RUN_MAPPER, id);
+                "SELECT r.*,u.full_name AS user_full_name FROM payroll_adjustment_runs r "
+                        + "JOIN users u ON u.id=r.user_id WHERE r.id=?", RUN_MAPPER, id);
         if (rows.isEmpty()) throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
         return rows.get(0);
     }
@@ -249,7 +268,9 @@ public class PayrollAdjustmentRunService {
     }
 
     private boolean canRead(Long userId) {
-        return List.of("payroll:adjustment_create", "payroll:hr_confirm", "payroll:approve")
+        return List.of("payroll:adjustment_create", "payroll:hr_confirm", "payroll:approve",
+                        "disbursement:create", "disbursement:sign_approve", "payroll:export_unc",
+                        "payroll:reconcile_paid")
                 .stream().anyMatch(permission -> scope.canAccessUser(userId, permission));
     }
 

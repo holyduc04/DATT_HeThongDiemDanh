@@ -13,6 +13,8 @@ import java.util.List;
 
 @Repository
 public interface AttendanceCorrectionRepository extends JpaRepository<AttendanceCorrection, Long> {
+    boolean existsByAttendanceIdAndStatus(Long attendanceId, ApprovalStatus status);
+
     List<AttendanceCorrection> findByStatusAndTargetDateBetween(
             com.attendance.enums.ApprovalStatus status, java.sql.Date first, java.sql.Date last);
     List<AttendanceCorrection> findByUserIdOrderByCreatedAtDesc(Long userId);

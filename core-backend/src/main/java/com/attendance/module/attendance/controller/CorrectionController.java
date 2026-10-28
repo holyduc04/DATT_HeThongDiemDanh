@@ -62,15 +62,20 @@ public class CorrectionController {
         String reqCheckInStr = payload.requestedCheckIn();
         String reqCheckOutStr = payload.requestedCheckOut();
         String reason = payload.reason();
-        if (reason == null || reason.isBlank()) {
-            throw new AppException(ErrorCode.VALIDATION_FAILED, "Cần nêu lý do giải trình chấm công");
+        if (reason == null || reason.isBlank() || reason.trim().length() > 500) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Cần nêu lý do giải trình chấm công, tối đa 500 ký tự");
         }
 
-        Attendance attendance = attendanceRepository.findById(attendanceId)
+        // Khóa bản công để hai request đồng thời không cùng vượt qua kiểm tra PENDING.
+        Attendance attendance = attendanceRepository.findByIdForUpdate(attendanceId)
                 .orElseThrow(() -> new AppException(ErrorCode.ATT_RECORD_NOT_FOUND, "Không tìm thấy bản ghi chấm công cần sửa"));
 
         if (attendance.getUser() == null || !attendance.getUser().getId().equals(user.getId())) {
             throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền gửi yêu cầu sửa công cho bản ghi này!");
+        }
+        if (correctionRepository.existsByAttendanceIdAndStatus(attendanceId, ApprovalStatus.PENDING)) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Bản chấm công đã có một giải trình đang chờ xử lý");
         }
 
         DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
@@ -96,6 +101,11 @@ public class CorrectionController {
         if (reqInTs != null && reqOutTs != null && reqOutTs.before(reqInTs)) {
             throw new AppException(ErrorCode.VAL_INVALID_INPUT, "Giờ ra phải diễn ra sau giờ vào!");
         }
+        if (java.util.Objects.equals(reqInTs, attendance.getCheckInTime())
+                && java.util.Objects.equals(reqOutTs, attendance.getCheckOutTime())) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Giải trình phải thay đổi ít nhất giờ vào hoặc giờ ra");
+        }
 
         AttendanceCorrection correction = AttendanceCorrection.builder()
                 .user(user)
@@ -103,7 +113,7 @@ public class CorrectionController {
                 .targetDate(attendance.getDate())
                 .requestedCheckInTime(reqInTs)
                 .requestedCheckOutTime(reqOutTs)
-                .reason(reason)
+                .reason(reason.trim())
                 .status(ApprovalStatus.PENDING)
                 .createdAt(new Timestamp(System.currentTimeMillis()))
                 .build();
@@ -114,7 +124,8 @@ public class CorrectionController {
 
         if (reqOut != null && !reqOut.toLocalDate().equals(attendance.getDate().toLocalDate())) {
             // Cho phép qua ngày nếu ca làm việc qua đêm
-            if (user.getShift() != null && user.getShift().getEndTime().isBefore(user.getShift().getStartTime())) {
+            if (attendance.getShift() != null
+                    && attendance.getShift().getEndTime().isBefore(attendance.getShift().getStartTime())) {
                 if (!reqOut.toLocalDate().equals(attendance.getDate().toLocalDate().plusDays(1))) {
                     throw new AppException(ErrorCode.VAL_INVALID_INPUT, "Ngày Check-out yêu cầu sửa không hợp lệ cho ca qua đêm!");
                 }

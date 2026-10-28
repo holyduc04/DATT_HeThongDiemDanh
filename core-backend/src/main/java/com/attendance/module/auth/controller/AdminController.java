@@ -128,7 +128,7 @@ public class AdminController {
         if (user.getEmail() != null && userRepository.findByEmailIgnoreCase(user.getEmail()).isPresent()) {
             throw new AppException(ErrorCode.USER_EMAIL_EXISTS);
         }
-        // Tài khoản mới chỉ nhận role cơ bản. Role đặc quyền phải đi qua luồng phân quyền riêng.
+        // Fallback an toàn khi chức danh không có role mặc định hợp lệ.
         user.setRole(UserRole.EMPLOYEE.value());
         if (user.getStatus() == null) {
             user.setStatus(AccountStatus.ACTIVE);
@@ -161,6 +161,17 @@ public class AdminController {
             jobTitleRepository.findByTitleCode(user.getJobTitle().trim().toUpperCase())
                     .ifPresent(user::setJobTitleEntity);
         }
+
+        String defaultRole = user.getJobTitleEntity() != null
+                ? user.getJobTitleEntity().getDefaultRole()
+                : UserRole.EMPLOYEE.value();
+        String normalizedDefaultRole = defaultRole == null ? UserRole.EMPLOYEE.value() : defaultRole.trim().toUpperCase();
+        String legacyRole = switch (normalizedDefaultRole) {
+            case "ROLE_LINE_MANAGER" -> UserRole.MANAGER.value();
+            case "ROLE_HR_PAYROLL" -> UserRole.PAYROLL_OFFICER.value();
+            default -> UserRole.fromValue(normalizedDefaultRole).value();
+        };
+        user.setRole(legacyRole);
 
         // Mã hóa mật khẩu
         if (user.getPassword() == null || user.getPassword().isEmpty()) {
@@ -201,12 +212,15 @@ public class AdminController {
                 .employmentStatus(com.attendance.enums.EmploymentStatus.ACTIVE)
                 .startDate(LocalDate.now())
                 .build());
-        Long employeeRoleId = systemRoleRepository
-                .findByRoleCode(UserRole.EMPLOYEE.value())
+        String assignmentRoleCode = UserRole.MANAGER.value().equals(legacyRole)
+                ? "ROLE_LINE_MANAGER"
+                : legacyRole;
+        Long initialRoleId = systemRoleRepository
+                .findByRoleCode(assignmentRoleCode)
                 .orElseThrow(() -> new AppException(ErrorCode.VALIDATION_FAILED,
-                        "Chưa cấu hình vai trò Nhân viên cho doanh nghiệp."))
+                        "Chưa cấu hình vai trò mặc định của chức danh."))
                 .getId();
-        rbacService.assignRolesToUser(1L, savedUser.getId(), Set.of(employeeRoleId), operator);
+        rbacService.assignRolesToUser(1L, savedUser.getId(), Set.of(initialRoleId), operator);
 
         try {
             emailService.sendWelcomeEmail(

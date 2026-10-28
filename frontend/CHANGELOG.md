@@ -1,5 +1,84 @@
 # Frontend Changelog
 
+2026-10-28 ; Changed - Tách quyền UI cho luồng tạm ứng lương
+
+#### Mô tả:
+- Guard thao tác gửi, xem, duyệt, tạo hộ và đối soát tạm ứng bằng các permission chuyên biệt `salary-advance:*` cùng quyền chi/đối soát tương ứng.
+- Loại việc dùng `payroll:adjustment_create` và `payroll:hr_confirm` để mở hoặc xử lý đơn tạm ứng.
+- Không hiển thị trực tiếp thông báo lỗi backend trên các màn đơn từ, lương cá nhân và tạm ứng.
+- Phạm vi: `src/config/roleUiMap.tsx`, `src/pages/employee/EmployeeCompensation.jsx`, `src/pages/employee/EmployeeLeaves.jsx`, `src/pages/admin/SalaryAdvances.jsx`.
+
+#### Notes:
+- Quyền xem lương cá nhân không còn tự mở action gửi tạm ứng; từng action được kiểm tra theo grant hiệu lực.
+- Nút nạp phản hồi ngân hàng dùng `payroll:reconcile_paid`, tách khỏi quyền lập lệnh chi.
+
+#### Pending:
+- Chưa chạy test hoặc build theo yêu cầu của task; cần nghiệm thu từng role sau khi migration quyền backend được áp dụng.
+
+2026-10-28 ; Changed - Đồng bộ UI đơn nghỉ với hai phương án tính công lương
+
+#### Mô tả:
+- Selector của HR chỉ còn Nghỉ phép và Nghỉ không hưởng lương.
+- Xóa hiển thị, nút và modal nghỉ ốm, chăm con ốm, thai sản, dưỡng sức, việc riêng và hồ sơ BHXH khỏi trang đơn nghỉ.
+- Form nhân viên tiếp tục nhập lý do tự do; quy tắc xác nhận phần vượt quỹ hoặc toàn bộ nghỉ không lương được giữ nguyên.
+
+#### Notes:
+- Không thêm enum lý do ở frontend; mã kỹ thuật chỉ dùng cho hai chính sách tính công/lương.
+
+#### Pending:
+- Docker build frontend thành công với 3537 module; chưa nghiệm thu UI trên trình duyệt bằng tài khoản demo.
+
+
+2026-10-28 ; Changed - Tách portal theo vai trò và khóa admin khỏi nghiệp vụ
+
+#### Mô tả:
+- Tách route nghiệp vụ thành `/manager`, `/hr`, `/payroll` và `/executive`; giữ `/admin` cho vận hành kỹ thuật và tạo tài khoản.
+- Áp dụng đồng thời baseline role và permission hiệu lực cho menu, trang đầu, guard portal và guard route.
+- ROLE_ADMIN không còn lối vào chấm công, đơn từ, bảng công, bảng lương, kỳ điều chỉnh hoặc lệnh chi; vẫn có form thêm tài khoản theo `user:create`.
+- Đồng bộ điều hướng trang nhân sự theo portal hiện hành và giữ chung `WorkspaceLayout`/component.
+- Không hiển thị trực tiếp thông báo lỗi backend trên màn tiếp nhận đơn muộn và kỳ điều chỉnh.
+
+#### Notes:
+- Chức danh quyết định role/grant từ backend; frontend không suy chức năng trực tiếp từ tên chức danh.
+- Build production thành công với 3536 module.
+
+#### Pending:
+- Chưa nghiệm thu đăng nhập trực tiếp từng tài khoản demo trên trình duyệt.
+
+2026-10-28 ; Changed - Hoàn thiện giao diện quản trị đơn muộn và kỳ điều chỉnh lương
+
+#### Mô tả:
+- Bổ sung chuỗi xử lý hồ sơ đến muộn `REQUESTED → AUTHORIZED → OPENED → SUBMITTED`, gồm cho phép, mở kỳ công điều chỉnh và từ chối có lý do.
+- Bổ sung chuỗi tính, xác nhận, phê duyệt và tất toán khoản điều chỉnh; các thao tác chỉ xuất hiện theo trạng thái và permission hiệu lực.
+- Bổ sung maker-checker cho thu hồi: chứng từ lấy số tiền/loại tiền từ nghĩa vụ, ghi thời điểm thu hồi và chờ một kế toán khác xác minh hoặc từ chối.
+- Thay trường nhập ID người lao động, đơn nguồn và bản lương so sánh bằng selector hiển thị họ tên, nội dung đơn, kỳ và lần tính.
+- Mở route kỳ điều chỉnh cho các quyền ký lệnh, xuất lệnh và đối soát để từng vai trò có đúng lối vào thao tác.
+- Lọc loại đơn phát sinh của nhân viên theo `leave:submit`/`leave:submit_own` và `correction:submit`; không mở biểu mẫu khi tài khoản không có loại đơn hợp lệ.
+- Phạm vi: `src/pages/admin/LateRequestIntakes.jsx`, `src/pages/admin/PayrollAdjustments.jsx`, `src/api/lateRequestAdminApi.js`, `src/api/payrollAdjustmentApi.js`.
+
+#### Notes:
+- Đơn đến muộn sinh hồ sơ điều chỉnh từ luồng tiếp nhận; form tạo thủ công dùng endpoint candidate chuyên biệt và chỉ liệt kê đơn đang ở trạng thái đã duyệt để mở đường hủy.
+- Hồ sơ tạm ứng đến muộn chưa cho tính chênh lệch khi chưa có sự kiện ngân hàng ký số gắn với hồ sơ.
+- UI sử dụng contract trong OpenAPI generated và utility nhãn dùng chung; không sửa OpenAPI thủ công.
+
+#### Pending:
+- Chưa nghiệm thu theo từng tài khoản demo và dữ liệu MySQL thực tế.
+
+2026-10-28 ; Changed - Thay mã kỹ thuật bằng lựa chọn buổi công và ca làm việc trong đơn phát sinh
+
+#### Mô tả:
+- Form đơn phát sinh sau kỳ lương tải lịch sử chấm công cá nhân để người dùng chọn theo ngày, giờ vào và giờ ra; `attendanceId` chỉ còn là giá trị gửi API.
+- Form làm thêm giờ tải ca đã phân theo ngày bắt đầu, hiển thị tên ca và khung giờ; `otShiftId` chỉ còn là giá trị gửi API.
+- Ngày giải trình được suy ra từ buổi công đã chọn và gửi đồng nhất ở `startDate`/`endDate`; lý do giới hạn 500 ký tự theo ràng buộc nghiệp vụ.
+- Phạm vi: `src/pages/employee/EmployeeLateRequests.jsx`.
+
+#### Notes:
+- Nguồn dữ liệu selector dùng các endpoint generated OpenAPI: `/reports/personal-history`, `/schedules`, `/shifts/all`.
+- Không thay đổi API contract hoặc file OpenAPI generated.
+
+#### Pending:
+- Chưa nghiệm thu thao tác form bằng tài khoản demo và dữ liệu MySQL thực tế.
+
 2026-10-27 ; Changed - Triển khai giao diện đơn từ sau khi áp V60
 
 #### Mô tả:
@@ -1467,3 +1546,15 @@ equestedCheckOutTime), kiểm tra giờ ra sau giờ vào và buộc lý do có 
 
 #### Pending:
 - Bổ sung test component cho ba shape response của các endpoint đơn.
+2026-10-28 ; Changed - Mở luồng kỳ điều chỉnh cho tạm ứng ngân hàng đến muộn
+
+#### Mô tả:
+- Cho phép chọn khoản tạm ứng đã có sự kiện ngân hàng xác minh làm nguồn điều chỉnh.
+- Hiển thị và xử lý các trạng thái case `IN_PROGRESS`, `NO_CHANGE`, `SETTLED`.
+- Cho phép tính revision so sánh cho nguồn tạm ứng và hướng dẫn đúng chuỗi HR → Giám đốc → Kế toán thu hồi.
+
+#### Notes:
+- UI không cho nhập số tiền chênh lệch hoặc ID nguồn thủ công.
+
+#### Pending:
+- Frontend đã build thành công và OpenAPI đã sinh lại; còn nghiệm thu thao tác theo tài khoản demo.

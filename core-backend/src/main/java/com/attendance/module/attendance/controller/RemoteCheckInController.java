@@ -63,25 +63,51 @@ public class RemoteCheckInController {
             );
         }
         String reason = payload == null ? null : payload.reason();
+        if (reason == null || reason.isBlank() || reason.trim().length() > 350) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Cần nêu lý do điểm danh từ xa, tối đa 350 ký tự");
+        }
 
         java.sql.Date today = new java.sql.Date(System.currentTimeMillis());
         Long shiftId = payload == null ? null : payload.shiftId();
         com.attendance.module.schedule.model.Shift shift = attendanceService.getScheduledShift(user, today, shiftId);
-        Optional<Attendance> existing = attendanceRepository.findByUserIdAndDateAndShiftId(user.getId(), today, shift.getId());
+        Optional<Attendance> existing = attendanceRepository.findByUserIdAndDateAndShiftIdForUpdate(
+                user.getId(), today, shift.getId());
 
-        if (existing.isPresent()) {
+        if (existing.isPresent() && existing.get().getStatus() != AttendanceStatus.REJECTED) {
             throw new AppException(ErrorCode.ATT_ALREADY_CHECKED_IN, "Bạn đã có bản ghi điểm danh hoặc yêu cầu đang chờ duyệt trong hôm nay!");
         }
 
-        Attendance attendance = Attendance.builder()
-                .user(user)
-                .shift(shift)
-                .branch(user.getBranch())
-                .date(today)
-                .checkInTime(new Timestamp(System.currentTimeMillis()))
-                .status(com.attendance.enums.AttendanceStatus.PENDING_REMOTE)
-                .note("Lý do từ xa: " + reason)
-                .build();
+        boolean resubmission = existing.isPresent();
+        Attendance attendance;
+        if (resubmission) {
+            attendance = existing.get();
+            String previousNote = attendance.getNote();
+            Timestamp previousCheckIn = attendance.getCheckInTime();
+            attendance.setCheckInTime(new Timestamp(System.currentTimeMillis()));
+            attendance.setCheckOutTime(null);
+            attendance.setStatus(AttendanceStatus.PENDING_REMOTE);
+            attendance.setNote("Lý do từ xa: " + reason.trim());
+            auditLogRepository.save(AuditLog.builder()
+                    .action("RESUBMIT_REMOTE_CHECKIN")
+                    .entityName("Attendance")
+                    .entityId(attendance.getId())
+                    .performedBy(user.getEmail())
+                    .oldValues("status=REJECTED; checkIn=" + previousCheckIn + "; note=" + previousNote)
+                    .newValues("status=PENDING_REMOTE; checkIn=" + attendance.getCheckInTime()
+                            + "; note=" + attendance.getNote())
+                    .build());
+        } else {
+            attendance = Attendance.builder()
+                    .user(user)
+                    .shift(shift)
+                    .branch(user.getBranch())
+                    .date(today)
+                    .checkInTime(new Timestamp(System.currentTimeMillis()))
+                    .status(AttendanceStatus.PENDING_REMOTE)
+                    .note("Lý do từ xa: " + reason.trim())
+                    .build();
+        }
 
         requestGate.assertOpenForRequest(today.toLocalDate(), today.toLocalDate(), user.getDepartmentId());
         Attendance saved = attendanceRepository.save(attendance);
@@ -94,7 +120,9 @@ public class RemoteCheckInController {
                     }
                 });
 
-        return ApiResponse.success("Đã gửi yêu cầu làm từ xa thành công. Vui lòng chờ duyệt!", saved);
+        return ApiResponse.success(resubmission
+                ? "Đã gửi lại yêu cầu làm từ xa. Vui lòng chờ duyệt!"
+                : "Đã gửi yêu cầu làm từ xa thành công. Vui lòng chờ duyệt!", saved);
     }
 
     @GetMapping("/pending-remote")
