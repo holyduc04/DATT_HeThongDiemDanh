@@ -1,11 +1,19 @@
 package com.attendance.service;
 
-import com.attendance.dto.PayrollResponseDTO;
-import com.attendance.model.Attendance;
+import com.attendance.module.leave.service.WorkingDayService;
+import com.attendance.module.system.service.ReportService;
+
+import com.attendance.enums.AccountStatus;
+import com.attendance.module.payroll.repository.PayrollPeriodRepository;
+import com.attendance.module.payroll.repository.PayrollSnapshotRepository;
+import com.attendance.module.payroll.repository.SalaryAdvanceRepository;
+
+import com.attendance.module.payroll.dto.PayrollResponseDTO;
+import com.attendance.module.attendance.model.Attendance;
 import com.attendance.enums.AttendanceStatus;
-import com.attendance.model.User;
-import com.attendance.repository.AttendanceRepository;
-import com.attendance.repository.UserRepository;
+import com.attendance.module.auth.model.User;
+import com.attendance.module.attendance.repository.AttendanceRepository;
+import com.attendance.module.auth.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -22,6 +30,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -37,13 +46,22 @@ public class ReportServiceTest {
     private WorkingDayService workingDayService;
 
     @Mock
-    private com.attendance.repository.PayrollPeriodRepository payrollPeriodRepository;
+    private com.attendance.module.payroll.repository.PayrollPeriodRepository payrollPeriodRepository;
 
     @Mock
-    private com.attendance.repository.PayrollSnapshotRepository payrollSnapshotRepository;
+    private com.attendance.module.payroll.repository.PayrollSnapshotRepository payrollSnapshotRepository;
 
     @Mock
-    private com.attendance.repository.SalaryAdvanceRepository salaryAdvanceRepository;
+    private com.attendance.module.payroll.repository.SalaryAdvanceRepository salaryAdvanceRepository;
+
+    @Mock
+    private com.attendance.module.payroll.service.CompensationPolicyService compensationPolicyService;
+
+    @Mock
+    private com.attendance.module.system.service.ExcelExportService excelExportService;
+
+    @Mock
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     @InjectMocks
     private ReportService reportService;
@@ -55,6 +73,7 @@ public class ReportServiceTest {
         ReflectionTestUtils.setField(reportService, "penaltyPerIncident", 50000L);
         ReflectionTestUtils.setField(reportService, "standardWorkHoursPerDay", 8);
         ReflectionTestUtils.setField(reportService, "otMultiplier", 1.5);
+        when(jdbc.queryForObject(any(String.class), eq(Date.class))).thenReturn(null);
 
         mockUser = User.builder()
                 .id(1L)

@@ -1,10 +1,13 @@
 package com.attendance.service;
 
-import com.attendance.dto.SystemHealthResponseDTO;
-import com.attendance.dto.SystemMetricsResponseDTO;
-import com.attendance.model.Attendance;
-import com.attendance.repository.AttendanceRepository;
-import com.attendance.repository.UserRepository;
+import com.attendance.module.system.service.SystemMonitoringService;
+import com.attendance.module.system.service.SystemTrafficMetricsCollector;
+
+import com.attendance.module.system.dto.SystemHealthResponseDTO;
+import com.attendance.module.system.dto.SystemMetricsResponseDTO;
+import com.attendance.module.attendance.model.Attendance;
+import com.attendance.module.attendance.repository.AttendanceRepository;
+import com.attendance.module.auth.repository.UserRepository;
 import com.zaxxer.hikari.HikariDataSource;
 import com.zaxxer.hikari.HikariPoolMXBean;
 import org.junit.jupiter.api.BeforeEach;

@@ -1,7 +1,7 @@
 package com.attendance.security;
 
 import com.attendance.enums.AccountStatus;
-import com.attendance.model.User;
+import com.attendance.module.auth.model.User;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;

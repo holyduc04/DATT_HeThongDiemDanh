@@ -1,13 +1,25 @@
 package com.attendance.controller;
 
+import com.attendance.module.attendance.model.Attendance;
+import com.attendance.module.attendance.model.AttendanceCorrection;
+import com.attendance.module.attendance.repository.AttendanceCorrectionRepository;
+import com.attendance.module.attendance.repository.AttendanceRepository;
+import com.attendance.module.auth.model.User;
+import com.attendance.module.auth.repository.UserRepository;
+import com.attendance.module.leave.model.ApprovalDecision;
+import com.attendance.module.leave.model.LeaveRequest;
+import com.attendance.module.leave.repository.ApprovalDecisionRepository;
+import com.attendance.module.leave.repository.LeaveRequestRepository;
+import com.attendance.module.schedule.model.Shift;
+import com.attendance.module.schedule.model.ShiftChangeRequest;
+import com.attendance.module.schedule.repository.ShiftChangeRequestRepository;
+
 import com.attendance.enums.ApprovalStatus;
-import com.attendance.enums.LeaveRequestType;
+import com.attendance.enums.LeavePayPolicy;
 import com.attendance.enums.UserRole;
-import com.attendance.model.*;
-import com.attendance.repository.*;
-import com.attendance.service.AuthenticatedUserService;
-import com.attendance.service.DataScopeService;
-import com.attendance.service.WorkingDayService;
+import com.attendance.module.auth.service.AuthenticatedUserService;
+import com.attendance.module.auth.service.DataScopeService;
+import com.attendance.module.leave.service.WorkingDayService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -98,7 +110,7 @@ public class LeaveAndCorrectionApprovalTest {
         LeaveRequest ownLeave = LeaveRequest.builder()
                 .id(1L)
                 .user(managerUser) // Người nộp là chính managerUser
-                .type(LeaveRequestType.NGHI_PHEP.value())
+                .type(LeavePayPolicy.NGHI_PHEP.value())
                 .startDate(Date.valueOf(LocalDate.now().plusDays(1)))
                 .endDate(Date.valueOf(LocalDate.now().plusDays(2)))
                 .status(ApprovalStatus.PENDING)
@@ -122,7 +134,7 @@ public class LeaveAndCorrectionApprovalTest {
         LeaveRequest empLeave = LeaveRequest.builder()
                 .id(2L)
                 .user(employeeUser)
-                .type(LeaveRequestType.OT.value())
+                .type("OT")
                 .startDate(Date.valueOf(LocalDate.now().plusDays(1)))
                 .endDate(Date.valueOf(LocalDate.now().plusDays(1)))
                 .status(ApprovalStatus.PENDING)

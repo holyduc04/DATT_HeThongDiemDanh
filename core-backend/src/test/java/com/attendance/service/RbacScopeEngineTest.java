@@ -1,10 +1,24 @@
 package com.attendance.service;
 
-import com.attendance.model.AuthorizationScope;
-import com.attendance.model.Permission;
-import com.attendance.model.PermissionGrant;
-import com.attendance.model.User;
-import com.attendance.repository.*;
+import com.attendance.module.auth.repository.AuthoritySourceRepository;
+import com.attendance.module.auth.repository.AuthorizationScopeRepository;
+import com.attendance.module.auth.repository.BranchRepository;
+import com.attendance.module.auth.repository.DepartmentRepository;
+import com.attendance.module.auth.repository.JobTitleRepository;
+import com.attendance.module.auth.repository.PermissionGrantRepository;
+import com.attendance.module.auth.repository.PermissionRepository;
+import com.attendance.module.auth.repository.RolePermissionScopeTypeRepository;
+import com.attendance.module.auth.repository.SystemRoleRepository;
+import com.attendance.module.auth.repository.UserRepository;
+import com.attendance.module.auth.service.RbacService;
+import com.attendance.module.system.service.AuditLogService;
+
+import com.attendance.module.auth.model.Department;
+
+import com.attendance.module.auth.model.AuthorizationScope;
+import com.attendance.module.auth.model.Permission;
+import com.attendance.module.auth.model.PermissionGrant;
+import com.attendance.module.auth.model.User;
 import com.attendance.security.ResourceContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;

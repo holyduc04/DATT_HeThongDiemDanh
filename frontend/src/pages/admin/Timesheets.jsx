@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { App as AntdApp, Popconfirm, Select } from 'antd';
+import { App as AntdApp, Input, Modal, Popconfirm, Select } from 'antd';
 import { CalendarClock, RefreshCw } from 'lucide-react';
 import { timesheetApi } from '../../api/timesheetApi';
 import { departmentApi } from '../../api/departmentApi';
@@ -27,6 +27,11 @@ export const Timesheets = () => {
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [rejectedDepartment, setRejectedDepartment] = useState(null);
+  const [rejectionReason, setRejectionReason] = useState('');
+  const [draftDepartment, setDraftDepartment] = useState(null);
+  const [draft, setDraft] = useState(null);
+  const [draftLoading, setDraftLoading] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -80,10 +85,37 @@ export const Timesheets = () => {
       await action();
       message.success(successText);
       await load();
+      return true;
     } catch {
       message.error('Không thể xử lý kỳ công. Vui lòng kiểm tra điều kiện nghiệp vụ và thử lại.');
+      return false;
     } finally {
       setBusy(false);
+    }
+  };
+
+  const openDraft = async (item) => {
+    setDraftDepartment(item);
+    setDraft(null);
+    setDraftLoading(true);
+    try {
+      setDraft(await timesheetApi.getDepartmentDraft(period.id, item.departmentId));
+    } catch {
+      message.error('Không tải được số liệu công nháp của phòng ban.');
+    } finally {
+      setDraftLoading(false);
+    }
+  };
+
+  const rejectDepartment = async () => {
+    const note = rejectionReason.trim();
+    if (!note) {
+      message.warning('Vui lòng nhập lý do trả bảng công.');
+      return;
+    }
+    if (await runAction(() => timesheetApi.rejectDepartment(period.id, rejectedDepartment.departmentId, note), 'Đã trả lại bảng công phòng ban.')) {
+      setRejectedDepartment(null);
+      setRejectionReason('');
     }
   };
 
@@ -110,7 +142,10 @@ export const Timesheets = () => {
     </header>
 
     {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</p>}
-    {!loading && !error && !period && <p className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">Chưa có bảng công cho kỳ đã chọn.</p>}
+    {!loading && !error && !period && <div className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">
+      <p>Chưa có bảng công cho kỳ đã chọn.</p>
+      {canLock && <button type="button" disabled={busy} onClick={() => runAction(() => timesheetApi.createPeriod(month, year), 'Đã tạo kỳ công.')} className="mt-3 rounded-lg bg-indigo-600 px-3 py-2 font-medium text-white disabled:opacity-50">Tạo kỳ công</button>}
+    </div>}
 
     {period && <section className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
       <div className="p-5"><h2 className="font-semibold text-slate-800">Xác nhận theo phòng ban</h2></div>
@@ -121,14 +156,54 @@ export const Timesheets = () => {
           <td className="px-4 py-3">{getTimesheetConfirmStatusLabel(item.status)}</td>
           <td className="max-w-64 truncate px-4 py-3" title={item.note || ''}>{item.note || '—'}</td>
           <td className="px-4 py-3"><div className="flex gap-2">
-            {canConfirm && item.status !== 'CONFIRMED' && period.status !== 'LOCKED' && <Popconfirm title="Xác nhận công phòng ban này?" onConfirm={() => runAction(() => timesheetApi.confirmDepartment(period.id, item.departmentId), 'Đã xác nhận công phòng ban.')}><button type="button" disabled={busy} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-white disabled:opacity-50">Xác nhận</button></Popconfirm>}
-            {canReject && item.status !== 'REJECTED' && period.status !== 'LOCKED' && <Popconfirm title="Trả lại bảng công phòng ban này?" onConfirm={() => runAction(() => timesheetApi.rejectDepartment(period.id, item.departmentId), 'Đã trả lại bảng công phòng ban.')}><button type="button" disabled={busy} className="rounded-lg border border-rose-300 px-3 py-1.5 text-rose-700 disabled:opacity-50">Trả lại</button></Popconfirm>}
+            <button type="button" disabled={draftLoading} onClick={() => openDraft(item)} className="rounded-lg border border-indigo-300 px-3 py-1.5 text-indigo-700 disabled:opacity-50">Xem số liệu</button>
+            {canReject && item.status !== 'REJECTED' && period.status !== 'LOCKED' && <button type="button" disabled={busy} onClick={() => { setRejectedDepartment(item); setRejectionReason(''); }} className="rounded-lg border border-rose-300 px-3 py-1.5 text-rose-700 disabled:opacity-50">Trả lại</button>}
             {!canConfirm && !canReject && '—'}
           </div></td>
         </tr>)}</tbody>
       </table>
       {confirmations.length === 0 && <p className="p-5 text-sm text-slate-500">Chưa có phòng ban cần xác nhận trong kỳ này.</p>}
     </section>}
+
+    <Modal
+      title="Trả lại bảng công phòng ban"
+      open={rejectedDepartment !== null}
+      onCancel={() => { if (!busy) { setRejectedDepartment(null); setRejectionReason(''); } }}
+      okText="Xác nhận trả lại"
+      onOk={rejectDepartment}
+      confirmLoading={busy}
+      okButtonProps={{ disabled: !rejectionReason.trim() || busy }}
+      destroyOnHidden
+    >
+      <p className="mb-3 text-sm text-slate-600">Phòng ban: {getDepartmentName(rejectedDepartment?.departmentId)}</p>
+      <label htmlFor="timesheet-rejection-reason" className="mb-2 block text-sm font-medium text-slate-700">Lý do trả lại</label>
+      <Input.TextArea id="timesheet-rejection-reason" rows={4} maxLength={500} showCount value={rejectionReason} onChange={(event) => setRejectionReason(event.target.value)} placeholder="Nêu rõ số liệu hoặc chứng từ cần rà soát" />
+    </Modal>
+
+    <Modal
+      title={`Số liệu công nháp: ${getDepartmentName(draftDepartment?.departmentId)}`}
+      open={draftDepartment !== null}
+      onCancel={() => { if (!busy) { setDraftDepartment(null); setDraft(null); } }}
+      footer={draft && canConfirm && draftDepartment?.status !== 'CONFIRMED' && period?.status !== 'LOCKED' ? <button type="button" disabled={busy} onClick={async () => { if (await runAction(() => timesheetApi.confirmDepartment(period.id, draftDepartment.departmentId), 'Đã xác nhận công phòng ban.')) { setDraftDepartment(null); setDraft(null); } }} className="rounded-lg bg-emerald-600 px-4 py-2 text-white disabled:opacity-50">Xác nhận bảng công</button> : null}
+      destroyOnHidden
+    >
+      {draftLoading && <p className="text-sm text-slate-500">Đang tải số liệu công nháp...</p>}
+      {!draftLoading && !draft && <p className="text-sm text-rose-700">Không tải được số liệu. Vui lòng thử lại.</p>}
+      {draft && <div className="grid grid-cols-2 gap-3 text-sm text-slate-700">
+        <p>Ngày tổng hợp: {draft.asOfDate || 'Chưa xác định'}</p>
+        <p>Phiên bản: {draft.revisionNumber ?? '—'}</p>
+        <p>Ca đã phân: {draft.scheduledShifts ?? 0}</p>
+        <p>Ca có chấm công: {draft.recordedShifts ?? 0}</p>
+        <p>Ca nghỉ đã duyệt: {draft.approvedLeaveShifts ?? 0}</p>
+        <p>Ca vắng: {draft.absentShifts ?? 0}</p>
+        <p>Ca chưa giải quyết: {draft.unresolvedShifts ?? 0}</p>
+        <p>Chấm công chưa khớp ca: {draft.unmatchedAttendances ?? 0}</p>
+        <p>Giờ theo lịch: {draft.scheduledHours ?? 0}</p>
+        <p>Giờ đã ghi nhận: {draft.recordedHours ?? 0}</p>
+        <p>Giờ làm thêm: {draft.overtimeHours ?? 0}</p>
+      </div>}
+      {draft && <p className="mt-4 text-xs text-slate-500">Đây là số liệu tạm tại thời điểm xem, chưa phải bảng công đã khóa.</p>}
+    </Modal>
 
     {period && canReadLines && <section className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
       <div className="p-5"><h2 className="font-semibold text-slate-800">Số liệu công theo phòng ban</h2></div>

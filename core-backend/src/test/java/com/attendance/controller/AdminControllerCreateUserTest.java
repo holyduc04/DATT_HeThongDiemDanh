@@ -1,20 +1,22 @@
 package com.attendance.controller;
 
+import com.attendance.module.auth.controller.AdminController;
+
 import com.attendance.enums.UserRole;
-import com.attendance.model.JobTitle;
-import com.attendance.model.SystemRole;
-import com.attendance.model.User;
-import com.attendance.repository.JobTitleRepository;
-import com.attendance.repository.BranchRepository;
-import com.attendance.repository.SystemRoleRepository;
-import com.attendance.repository.UserRepository;
-import com.attendance.service.AppUrlService;
-import com.attendance.service.AuditLogService;
-import com.attendance.service.AuthenticatedUserService;
-import com.attendance.service.DataScopeService;
-import com.attendance.service.EmailService;
-import com.attendance.service.PasswordResetTokenService;
-import com.attendance.service.RbacService;
+import com.attendance.module.auth.model.JobTitle;
+import com.attendance.module.auth.model.SystemRole;
+import com.attendance.module.auth.model.User;
+import com.attendance.module.auth.repository.JobTitleRepository;
+import com.attendance.module.auth.repository.BranchRepository;
+import com.attendance.module.auth.repository.SystemRoleRepository;
+import com.attendance.module.auth.repository.UserRepository;
+import com.attendance.module.system.service.AppUrlService;
+import com.attendance.module.system.service.AuditLogService;
+import com.attendance.module.auth.service.AuthenticatedUserService;
+import com.attendance.module.auth.service.DataScopeService;
+import com.attendance.module.system.service.EmailService;
+import com.attendance.module.auth.service.PasswordResetTokenService;
+import com.attendance.module.auth.service.RbacService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -49,6 +51,8 @@ class AdminControllerCreateUserTest {
     @Mock private AuditLogService auditLogService;
     @Mock private DataScopeService dataScopeService;
     @Mock private RbacService rbacService;
+    @Mock private com.attendance.module.payroll.repository.EmploymentProfileRepository employmentProfileRepository;
+    @Mock private com.attendance.module.payroll.service.CompensationAdministrationService compensationAdministrationService;
     @Mock private HttpServletRequest request;
 
     @Test

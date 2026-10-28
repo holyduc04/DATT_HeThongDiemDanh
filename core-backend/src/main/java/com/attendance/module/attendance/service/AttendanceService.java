@@ -1,0 +1,275 @@
+package com.attendance.module.attendance.service;
+
+import com.attendance.module.leave.service.OvertimePolicyService;
+import com.attendance.module.system.service.FileStorageService;
+
+import com.attendance.module.attendance.model.Attendance;
+import com.attendance.enums.AttendanceStatus;
+import com.attendance.module.auth.model.User;
+import com.attendance.module.attendance.repository.AttendanceRepository;
+import com.attendance.module.leave.repository.LeaveRequestRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.sql.Date;
+import java.sql.Timestamp;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.util.Optional;
+import java.util.List;
+
+import com.attendance.module.schedule.model.Shift;
+import com.attendance.module.schedule.model.UserShiftSchedule;
+import com.attendance.exception.AppException;
+import com.attendance.enums.ErrorCode;
+import com.attendance.module.schedule.repository.UserShiftScheduleRepository;
+
+@Service
+@RequiredArgsConstructor
+public class AttendanceService {
+
+    private final AttendanceRepository attendanceRepository;
+    private final UserShiftScheduleRepository userShiftScheduleRepository;
+    private final LeaveRequestRepository leaveRequestRepository;
+    private final OvertimePolicyService overtimePolicyService;
+    private final FileStorageService fileStorageService;
+
+    @Value("${attendance.policy.grace-period-minutes:5}")
+    private int gracePeriodMinutes;
+
+    public Shift getEffectiveShift(User user, Date date) {
+        return getScheduledShift(user, date, null);
+    }
+
+    public Shift getScheduledShift(User user, Date date, Long shiftId) {
+        List<UserShiftSchedule> schedules = userShiftScheduleRepository
+                .findByUserIdAndScheduleDateOrderByShiftStartTimeAsc(user.getId(), date);
+        if (schedules.isEmpty()) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Bạn chưa được phân ca cho ngày này.");
+        }
+        if (shiftId == null && schedules.size() != 1) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Ngày này có nhiều ca; vui lòng chọn ca cần chấm công.");
+        }
+        return schedules.stream()
+                .filter(schedule -> shiftId == null || schedule.getShift().getId().equals(shiftId))
+                .findFirst().map(UserShiftSchedule::getShift)
+                .orElseThrow(() -> new AppException(ErrorCode.VALIDATION_FAILED, "Ca được chọn không nằm trong lịch làm việc của bạn."));
+    }
+
+    @Transactional
+    public Attendance saveCheckIn(User user, String snapshotPath) {
+        return saveCheckIn(user, snapshotPath, null);
+    }
+
+    @Transactional
+    public Attendance saveCheckIn(User user, String snapshotPath, Long shiftId) {
+        Date today = Date.valueOf(LocalDate.now());
+
+        Shift shift = getScheduledShift(user, today, shiftId);
+        Optional<Attendance> existingRecord = attendanceRepository.findByUserIdAndDateAndShiftId(user.getId(), today, shift.getId());
+        if (existingRecord.isPresent()) {
+            throw new RuntimeException("Bạn đã điểm danh trong ngày hôm nay rồi!");
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        Attendance attendance = Attendance.builder()
+                .user(user)
+                .shift(shift)
+                .branch(user.getBranch())
+                .date(today)
+                .checkInTime(Timestamp.valueOf(now))
+                .snapshotPath(snapshotPath)
+                .build();
+        
+        calculateAndSetCheckInStatus(attendance, user, now, today);
+        return attendanceRepository.save(attendance);
+    }
+
+    public void calculateAndSetCheckInStatus(Attendance attendance, User user, LocalDateTime now, Date today) {
+        LocalTime checkInTime = now.toLocalTime();
+        Shift effectiveShift = attendance.getShift();
+        LocalTime workingStart = effectiveShift.getStartTime();
+        LocalTime workingEnd = effectiveShift.getEndTime();
+
+        LocalTime allowedLateTime = workingStart.plusMinutes(gracePeriodMinutes);
+        boolean isOvernight = workingEnd.isBefore(workingStart);
+
+        if (!isOvernight) {
+            if (checkInTime.isAfter(workingEnd)) {
+                attendance.setStatus(AttendanceStatus.OUT_TIME);
+            } else if (checkInTime.isAfter(allowedLateTime)) {
+                attendance.setStatus(AttendanceStatus.LATE);
+            } else {
+                attendance.setStatus(AttendanceStatus.ON_TIME);
+            }
+        } else {
+            if (checkInTime.isAfter(workingEnd) && checkInTime.isBefore(workingStart)) {
+                attendance.setStatus(AttendanceStatus.OUT_TIME);
+            } else {
+                if (checkInTime.isAfter(allowedLateTime) || checkInTime.isBefore(workingEnd) || checkInTime.equals(workingEnd)) {
+                    attendance.setStatus(AttendanceStatus.LATE);
+                } else {
+                    attendance.setStatus(AttendanceStatus.ON_TIME);
+                }
+            }
+        }
+    }
+
+    @Transactional
+    public Attendance reCheckIn(Attendance attendance, User user, String snapshotPath) {
+        LocalDateTime now = LocalDateTime.now();
+        attendance.setCheckInTime(Timestamp.valueOf(now));
+        attendance.setSnapshotPath(snapshotPath);
+        attendance.setNote("Đã check-in lại bằng camera sau khi bị từ chối đơn từ xa");
+        calculateAndSetCheckInStatus(attendance, user, now, Date.valueOf(now.toLocalDate()));
+        return attendanceRepository.save(attendance);
+    }
+
+    @Transactional
+    public Attendance saveCheckOutRecord(User user, String snapshotPath) {
+        Attendance attendance = attendanceRepository.findActiveCheckInForCheckOut(user.getId())
+                .orElseThrow(() -> new RuntimeException("Bạn chưa Check-in cho ca làm việc mới, hoặc đơn chờ đã kết thúc!"));
+
+        if (attendance.getCheckOutTime() != null) {
+            throw new RuntimeException("Bạn chưa Check-in cho ca làm mới, hoặc đã Check-out kết thúc ca làm việc trước đó rồi!");
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        attendance.setCheckOutTime(Timestamp.valueOf(now));
+        attendance.setSnapshotOutPath(snapshotPath);
+
+        // Tính toán tổng thời gian làm việc (LƯU DƯỚI DẠNG PHÚT)
+        LocalDateTime checkInTime = new java.sql.Timestamp(attendance.getCheckInTime().getTime()).toLocalDateTime();
+        
+        Date today = attendance.getDate();
+        Shift effectiveShift = attendance.getShift();
+        
+        int totalMinutes = calculateActualWorkingMinutes(checkInTime, now, effectiveShift, user, today);
+
+        attendance.setTotalHours(totalMinutes); // Lưu số phút vào DB
+        attendance.setOvertimeMinutes(calculateApprovedOvertimeMinutes(effectiveShift, user, today, checkInTime, now));
+
+        calculateAndSetCheckOutStatus(attendance, user, now, today);
+        return attendanceRepository.save(attendance);
+    }
+
+    public String saveCheckOut(User user, String snapshotPath) {
+        Attendance attendance = saveCheckOutRecord(user, snapshotPath);
+        int totalMinutes = attendance.getTotalHours() != null ? attendance.getTotalHours() : 0;
+        long hours = totalMinutes / 60;
+        long mins = totalMinutes % 60;
+        return String.format("Check-out thành công! Tổng thời gian: %d giờ %d phút.", hours, mins);
+    }
+
+    @org.springframework.scheduling.annotation.Async("snapshotExecutor")
+    public void uploadAndAttachSnapshotAsync(Long attendanceId, boolean isCheckOut, String frameBase64, Long userId) {
+        if (frameBase64 == null || frameBase64.isBlank() || attendanceId == null) {
+            return;
+        }
+        try {
+            String prefix = isCheckOut ? "snapshot_out" : "checkin";
+            String url = fileStorageService.saveSnapshot(frameBase64, prefix, userId);
+            if (url != null) {
+                if (isCheckOut) {
+                    attendanceRepository.updateSnapshotOutPath(attendanceId, url);
+                } else {
+                    attendanceRepository.updateSnapshotPath(attendanceId, url);
+                }
+            }
+        } catch (Exception e) {
+            System.err.println("Async snapshot upload failed for attendance ID " + attendanceId + ": " + e.getMessage());
+        }
+    }
+
+    public Optional<Attendance> getTodayAttendance(User user) {
+        Date today = Date.valueOf(LocalDate.now());
+        return attendanceRepository.findByUserIdAndDateOrderByCheckInTimeDesc(user.getId(), today).stream().findFirst();
+    }
+
+    public void calculateAndSetCheckOutStatus(Attendance attendance, User user, LocalDateTime now, Date today) {
+        LocalTime checkOutTime = now.toLocalTime();
+        Shift effectiveShift = attendance.getShift();
+        LocalTime workingEnd = effectiveShift.getEndTime();
+        LocalTime workingStart = effectiveShift.getStartTime();
+
+        boolean isEarly = false;
+        if (!workingEnd.isBefore(workingStart)) {
+            if (checkOutTime.isBefore(workingEnd)) isEarly = true;
+        } else {
+            if (checkOutTime.isAfter(workingStart)) isEarly = true;
+        }
+
+        if (isEarly && attendance.getStatus() == AttendanceStatus.ON_TIME) {
+            attendance.setStatus(AttendanceStatus.EARLY_LEAVE);
+        } else if (isEarly && attendance.getStatus() == AttendanceStatus.LATE) {
+            attendance.setStatus(AttendanceStatus.LATE_AND_EARLY_LEAVE);
+        }
+    }
+
+    public int calculateActualWorkingMinutes(LocalDateTime inTime, LocalDateTime outTime, com.attendance.module.schedule.model.Shift shift, User user, Date today) {
+        if (inTime == null || outTime == null || inTime.isAfter(outTime)) return 0;
+
+        if (shift == null) {
+            return Math.max((int) java.time.Duration.between(inTime, outTime).toMinutes(), 0);
+        }
+
+        LocalTime shiftStart = shift.getStartTime();
+        LocalTime shiftEnd = shift.getEndTime();
+        boolean isOvernight = shiftEnd.isBefore(shiftStart);
+
+        LocalDateTime startCap = inTime.toLocalDate().atTime(shiftStart);
+        LocalDateTime endCap = inTime.toLocalDate().atTime(shiftEnd);
+        
+        if (isOvernight) {
+            endCap = endCap.plusDays(1);
+            if (inTime.toLocalTime().isBefore(shiftEnd)) {
+                startCap = startCap.minusDays(1);
+                endCap = endCap.minusDays(1);
+            }
+        }
+
+        int regularMinutes = 0;
+        if ("WORKDAY".equals(overtimePolicyService.dayType(today.toLocalDate()))) {
+            LocalDateTime validIn = inTime.isBefore(startCap) ? startCap : inTime;
+            LocalDateTime validOut = outTime.isAfter(endCap) ? endCap : outTime;
+            if (validOut.isAfter(validIn)) {
+                regularMinutes = (int) java.time.Duration.between(validIn, validOut).toMinutes()
+                        - configuredBreakMinutes(shift, startCap, validIn, validOut);
+            }
+        }
+        return Math.max(regularMinutes, 0)
+                + calculateApprovedOvertimeMinutes(shift, user, today, inTime, outTime);
+    }
+
+    private int configuredBreakMinutes(Shift shift, LocalDateTime shiftStart,
+                                       LocalDateTime validIn, LocalDateTime validOut) {
+        if (shift.getBreakStartTime() != null && shift.getBreakEndTime() != null) {
+            LocalDateTime breakStart = shiftStart.toLocalDate().atTime(shift.getBreakStartTime());
+            if (breakStart.isBefore(shiftStart)) breakStart = breakStart.plusDays(1);
+            LocalDateTime breakEnd = shiftStart.toLocalDate().atTime(shift.getBreakEndTime());
+            if (!breakEnd.isAfter(breakStart)) breakEnd = breakEnd.plusDays(1);
+            LocalDateTime overlapStart = validIn.isAfter(breakStart) ? validIn : breakStart;
+            LocalDateTime overlapEnd = validOut.isBefore(breakEnd) ? validOut : breakEnd;
+            return (int) Math.max(0, java.time.Duration.between(overlapStart, overlapEnd).toMinutes());
+        }
+        int configured = shift.getBreakDurationMinutes() == null ? 0 : shift.getBreakDurationMinutes();
+        if (configured < 0) throw new AppException(ErrorCode.VAL_INVALID_INPUT, "Thời gian nghỉ giữa ca không hợp lệ");
+        return Math.min(configured, (int) java.time.Duration.between(validIn, validOut).toMinutes());
+    }
+
+    public int calculateApprovedOvertimeMinutes(Shift shift, User user, Date workDate,
+                                                 LocalDateTime checkIn, LocalDateTime checkOut) {
+        if (shift == null || checkIn == null || checkOut == null || !checkOut.isAfter(checkIn)) return 0;
+        int minutes = 0;
+        for (var request : leaveRequestRepository.findApprovedOvertimeForShift(user.getId(), workDate, shift.getId())) {
+            if (request.getOtStartAt() == null || request.getOtEndAt() == null) continue;
+            LocalDateTime start = checkIn.isAfter(request.getOtStartAt()) ? checkIn : request.getOtStartAt();
+            LocalDateTime end = checkOut.isBefore(request.getOtEndAt()) ? checkOut : request.getOtEndAt();
+            if (end.isAfter(start)) minutes += (int) java.time.Duration.between(start, end).toMinutes();
+        }
+        return minutes;
+    }
+}

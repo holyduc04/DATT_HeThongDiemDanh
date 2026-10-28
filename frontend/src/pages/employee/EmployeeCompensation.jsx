@@ -4,7 +4,7 @@ import dayjs from 'dayjs';
 import { compensationApi } from '../../api/compensationApi';
 import { salaryAdvanceApi } from '../../api/salaryAdvanceApi';
 import { payrollWorkflowApi } from '../../api/payrollWorkflowApi';
-import { getContractKindLabel, getPayrollRevisionStatusLabel, getRequestStatusLabel, getSalaryDecisionStatusLabel } from '../../utils/displayLabels';
+import { getContractKindLabel, getPayrollRevisionStatusLabel, getRequestStatusLabel, getSalaryDecisionStatusLabel, getAdvanceDisbursementStatusLabel } from '../../utils/displayLabels';
 
 const money = (value) => `${Number(value || 0).toLocaleString('vi-VN')} đ`;
 const date = (value) => value ? dayjs(value).format('DD/MM/YYYY') : 'Chưa xác định';
@@ -14,6 +14,11 @@ export const EmployeeCompensation = () => {
   const [form] = Form.useForm();
   const [data, setData] = useState(null);
   const [advances, setAdvances] = useState([]);
+  const [advancePolicy, setAdvancePolicy] = useState(null);
+  const [policyLoading, setPolicyLoading] = useState(false);
+  const [policyError, setPolicyError] = useState('');
+  const selectedAdvanceMonth = Form.useWatch('month', form) || dayjs().month() + 1;
+  const selectedAdvanceYear = Form.useWatch('year', form) || dayjs().year();
   const [slipMonth, setSlipMonth] = useState(dayjs().month() + 1);
   const [slipYear, setSlipYear] = useState(dayjs().year());
   const [slipLines, setSlipLines] = useState([]);
@@ -31,6 +36,17 @@ export const EmployeeCompensation = () => {
     setLoading(false);
   }, []);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    let active = true;
+    setPolicyLoading(true);
+    setPolicyError('');
+    setAdvancePolicy(null);
+    salaryAdvanceApi.getCurrentPolicy(selectedAdvanceMonth, selectedAdvanceYear)
+      .then((policy) => { if (active) setAdvancePolicy(policy?.id ? policy : null); })
+      .catch(() => { if (active) { setAdvancePolicy(null); setPolicyError('Không tải được chính sách tạm ứng của kỳ. Vui lòng thử lại.'); } })
+      .finally(() => { if (active) setPolicyLoading(false); });
+    return () => { active = false; };
+  }, [selectedAdvanceMonth, selectedAdvanceYear]);
   useEffect(() => {
     let active = true;
     setSlipLoading(true);
@@ -73,7 +89,14 @@ export const EmployeeCompensation = () => {
     { title: 'Kỳ', key: 'period', render: (_, row) => `${row.month}/${row.year}` },
     { title: 'Số tiền', dataIndex: 'amount', key: 'amount', render: money },
     { title: 'Lý do', dataIndex: 'reason', key: 'reason', render: (value) => <span title={value}>{value || 'Không có'}</span> },
-    { title: 'Trạng thái', dataIndex: 'status', key: 'status', render: getRequestStatusLabel },
+    { title: 'Trạng thái', key: 'status', render: (_, row) => <div>{getRequestStatusLabel(row.status)}{row.rejectionReason && <div className="mt-1 max-w-52 whitespace-normal text-xs text-rose-700" title={row.rejectionReason}>Lý do từ chối: {row.rejectionReason}</div>}</div> },
+    { title: 'Chi tạm ứng', key: 'disbursement', render: (_, row) => <div className="space-y-1">
+      <div>{row.status === 'APPROVED' ? getAdvanceDisbursementStatusLabel(row.disbursementStatus) : 'Chưa đến bước chi'}</div>
+      {row.disbursementReference && <div className="text-xs text-slate-600" title={row.disbursementReference}>Tham chiếu lệnh chi: {row.disbursementReference}</div>}
+      {row.bankTransactionId && <div className="text-xs text-slate-600" title={row.bankTransactionId}>Giao dịch ngân hàng: {row.bankTransactionId}</div>}
+      {row.bankEvidenceReference && <div className="text-xs text-slate-600" title={row.bankEvidenceReference}>Chứng từ ngân hàng: {row.bankEvidenceReference}</div>}
+      {row.disbursementFailureReason && <div className="text-xs text-rose-700" title={row.disbursementFailureReason}>{row.disbursementFailureReason}</div>}
+    </div> },
   ];
   const slipDetailColumns = [
     { title: 'Lương hợp đồng', dataIndex: 'baseSalary', key: 'baseSalary', render: money },
@@ -116,17 +139,18 @@ export const EmployeeCompensation = () => {
       <Table rowKey="id" loading={slipLoading} columns={slipDetailColumns} dataSource={slipLines} pagination={{ pageSize: 5 }} scroll={{ x: 820 }} size="small" locale={{ emptyText: 'Kỳ này chưa có phiếu lương được phê duyệt' }} />
     </section>
     <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
-      <div><h3 className="font-bold text-slate-800">Tạm ứng lương của tôi</h3><p className="text-sm text-slate-500">Gửi yêu cầu cho kỳ lương và theo dõi trạng thái phê duyệt.</p></div>
+      <div><h3 className="font-bold text-slate-800">Tạm ứng lương của tôi</h3><p className="text-sm text-slate-500">Gửi yêu cầu cho kỳ lương, theo dõi phê duyệt và kết quả chuyển tiền từ ngân hàng.</p></div>
       <Table rowKey="id" loading={loading} columns={advanceColumns} dataSource={advances} pagination={{ pageSize: 5 }} scroll={{ x: 600 }} size="small" locale={{ emptyText: 'Chưa có yêu cầu tạm ứng' }} />
       <Form form={form} layout="vertical" onFinish={requestAdvance} className="border-t border-slate-100 pt-4">
         <h4 className="mb-3 font-semibold text-sm">Gửi yêu cầu mới</h4>
         <div className="grid grid-cols-1 gap-x-4 md:grid-cols-3">
           <Form.Item name="month" label="Tháng" rules={[{ required: true, message: 'Chọn tháng' }]} initialValue={dayjs().month() + 1}><Select options={Array.from({ length: 12 }, (_, index) => ({ value: index + 1, label: `Tháng ${index + 1}` }))} /></Form.Item>
           <Form.Item name="year" label="Năm" rules={[{ required: true, message: 'Chọn năm' }]} initialValue={dayjs().year()}><InputNumber className="w-full" min={2020} max={dayjs().year() + 1} precision={0} /></Form.Item>
-          <Form.Item name="amount" label="Số tiền (đ)" rules={[{ required: true, message: 'Nhập số tiền' }]}><InputNumber className="w-full" min={10000} precision={0} /></Form.Item>
+          <Form.Item name="amount" label="Số tiền (đ)" rules={[{ required: true, message: 'Nhập số tiền' }, { validator: (_, value) => value && advancePolicy && value > advancePolicy.maxPerRequest ? Promise.reject(new Error('Số tiền vượt hạn mức mỗi đơn.')) : Promise.resolve() }]}><InputNumber className="w-full" min={1} max={advancePolicy?.maxPerRequest} precision={0} disabled={!advancePolicy} /></Form.Item>
         </div>
+        {policyLoading ? <p className="mb-3 text-sm text-slate-500">Đang tải chính sách tạm ứng của kỳ...</p> : policyError ? <Alert className="mb-3" type="error" showIcon message={policyError} /> : advancePolicy ? <div className="mb-3 rounded-lg border border-indigo-100 bg-indigo-50 p-3 text-sm text-slate-700"><p>Hạn mức mỗi đơn: <strong>{money(advancePolicy.maxPerRequest)}</strong> · Tối đa mỗi tháng: <strong>{money(advancePolicy.maxPerMonth)}</strong></p><p className="mt-1 break-words" title={advancePolicy.sourceNote}>Căn cứ: {advancePolicy.sourceNote}</p></div> : <Alert className="mb-3" type="warning" showIcon message="Kỳ này chưa có chính sách tạm ứng. Chưa thể gửi yêu cầu." />}
         <Form.Item name="reason" label="Lý do"><Input.TextArea rows={2} maxLength={1000} /></Form.Item>
-        <Button type="primary" htmlType="submit" loading={saving}>Gửi yêu cầu tạm ứng</Button>
+        <Button type="primary" htmlType="submit" loading={saving} disabled={!advancePolicy || policyLoading}>Gửi yêu cầu tạm ứng</Button>
       </Form>
     </section>
   </div>;

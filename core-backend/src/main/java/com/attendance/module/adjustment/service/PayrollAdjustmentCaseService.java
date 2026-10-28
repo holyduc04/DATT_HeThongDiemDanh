@@ -1,0 +1,289 @@
+package com.attendance.module.adjustment.service;
+
+import com.attendance.module.system.service.AuditLogService;
+import com.attendance.module.auth.service.DataScopeService;
+import com.attendance.module.attendance.service.TimesheetRequestGateService;
+
+import com.attendance.module.adjustment.dto.PayrollAdjustmentCaseRequest;
+import com.attendance.module.adjustment.dto.PayrollAdjustmentCaseResponse;
+import com.attendance.enums.ApprovalStatus;
+import com.attendance.enums.ErrorCode;
+import com.attendance.exception.AppException;
+import com.attendance.module.attendance.model.AttendanceCorrection;
+import com.attendance.module.leave.model.LeaveRequest;
+import com.attendance.module.payroll.model.SalaryAdvance;
+import com.attendance.module.auth.model.User;
+import com.attendance.module.attendance.repository.AttendanceCorrectionRepository;
+import com.attendance.module.leave.repository.LeaveRequestRepository;
+import com.attendance.module.payroll.repository.SalaryAdvanceRepository;
+import com.attendance.module.auth.repository.UserRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
+
+import java.math.BigDecimal;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.YearMonth;
+import java.util.List;
+import java.util.Set;
+
+/** Intake only: no payroll revision, payable, receivable or bank status is mutated. */
+@Service
+@RequiredArgsConstructor
+public class PayrollAdjustmentCaseService {
+    private final JdbcTemplate jdbc;
+    private final DataScopeService dataScopeService;
+    private final LeaveRequestRepository leaveRepository;
+    private final AttendanceCorrectionRepository correctionRepository;
+    private final SalaryAdvanceRepository advanceRepository;
+    private final UserRepository userRepository;
+    private final TimesheetRequestGateService requestGate;
+    private final AuditLogService auditLogService;
+
+    private record Origin(Long revisionId, Long lineId, String contentHash, BigDecimal netSalary) { }
+
+    private static final RowMapper<PayrollAdjustmentCaseResponse> CASE_MAPPER = (rs, row) ->
+            new PayrollAdjustmentCaseResponse(rs.getLong("id"), rs.getLong("payroll_revision_id"),
+                    nullableLong(rs, "payroll_line_id"), rs.getLong("user_id"),
+                    PayrollAdjustmentCaseRequest.SourceKind.valueOf(rs.getString("source_kind")),
+                    rs.getLong("source_id"),
+                    PayrollAdjustmentCaseRequest.CaseKind.valueOf(rs.getString("case_kind")),
+                    rs.getString("source_status_at_intake"), rs.getString("original_revision_hash"),
+                    rs.getBigDecimal("original_net_salary"), rs.getString("reason"),
+                    rs.getString("status"), rs.getLong("created_by"),
+                    rs.getTimestamp("created_at").toLocalDateTime());
+
+    private static Long nullableLong(ResultSet rs, String column) throws SQLException {
+        long value = rs.getLong(column);
+        return rs.wasNull() ? null : value;
+    }
+
+    @Transactional
+    public PayrollAdjustmentCaseResponse create(PayrollAdjustmentCaseRequest request, User actor) {
+        return createChecked(request, actor, false);
+    }
+
+    /** Called only inside the source submission transaction after an authorized paid-period opening. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public PayrollAdjustmentCaseResponse createAuthorizedLateIntake(Long preIntakeId, Long sourceId,
+                                                                     User submitter) {
+        jdbc.queryForObject("SELECT id FROM compensation_policy_locks WHERE id = 1 FOR UPDATE", Long.class);
+        List<Object[]> periodRows = jdbc.query("""
+                SELECT p.id,p.`month`,p.`year` FROM timesheet_late_request_intakes i
+                JOIN timesheet_periods p ON p.id=i.period_id WHERE i.id=?
+                """, (rs, n) -> new Object[] {rs.getLong(1), rs.getInt(2), rs.getInt(3)}, preIntakeId);
+        if (periodRows.size() != 1) throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
+        Object[] period = periodRows.get(0);
+        requestGate.lockMonth((Integer) period[1], (Integer) period[2]);
+        jdbc.queryForObject("SELECT id FROM timesheet_periods WHERE id=? FOR UPDATE", Long.class, period[0]);
+        List<Object[]> rows = jdbc.query("""
+                SELECT i.user_id,i.source_kind,i.authorized_by,p.`month`,p.`year`,i.reason
+                FROM timesheet_late_request_intakes i
+                JOIN timesheet_periods p ON p.id=i.period_id
+                WHERE i.id=? AND i.status='OPENED' AND i.submitted_by=?
+                  AND i.user_id=? AND i.authorized_by IS NOT NULL
+                  AND i.authorized_by<>i.user_id AND i.expires_at>NOW(6)
+                  AND i.opened_revision=p.current_revision AND p.status='REOPENED'
+                FOR UPDATE
+                """, (rs, n) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getLong(3),
+                rs.getInt(4), rs.getInt(5), rs.getString(6)}, preIntakeId, submitter.getId(), submitter.getId());
+        if (rows.size() != 1) throw new AppException(ErrorCode.VALIDATION_FAILED,
+                "Hồ sơ nộp muộn chưa được ủy quyền hoặc kỳ điều chỉnh đã đóng");
+        Object[] row = rows.get(0);
+        User authorizer = userRepository.findById((Long) row[2])
+                .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
+        PayrollAdjustmentCaseRequest request = new PayrollAdjustmentCaseRequest((Long) row[0],
+                (Integer) row[3], (Integer) row[4],
+                PayrollAdjustmentCaseRequest.SourceKind.valueOf((String) row[1]), sourceId,
+                PayrollAdjustmentCaseRequest.CaseKind.LATE_REQUEST, (String) row[5]);
+        return createChecked(request, authorizer, true);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void closeRejectedLateSource(PayrollAdjustmentCaseRequest.SourceKind kind,
+                                        Long sourceId, User actor) {
+        if (kind != PayrollAdjustmentCaseRequest.SourceKind.LEAVE
+                && kind != PayrollAdjustmentCaseRequest.SourceKind.ATTENDANCE_CORRECTION) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED);
+        }
+        String table = kind == PayrollAdjustmentCaseRequest.SourceKind.LEAVE
+                ? "leave_requests" : "attendance_corrections";
+        List<String> statuses = jdbc.queryForList("SELECT status FROM " + table + " WHERE id=? FOR UPDATE",
+                String.class, sourceId);
+        if (statuses.size() != 1 || !Set.of("REJECTED", "CANCELLED").contains(statuses.get(0))) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Nguồn chưa bị từ chối hoặc hủy");
+        }
+        List<Long> ids = jdbc.queryForList("""
+                SELECT id FROM payroll_adjustment_cases
+                WHERE source_kind=? AND source_id=? AND case_kind='LATE_REQUEST'
+                  AND status='AWAITING_CALCULATION' FOR UPDATE
+                """, Long.class, kind.name(), sourceId);
+        for (Long id : ids) {
+            Long runs = jdbc.queryForObject("SELECT COUNT(*) FROM payroll_adjustment_runs WHERE case_id=?",
+                    Long.class, id);
+            if (runs != null && runs > 0) {
+                throw new AppException(ErrorCode.VALIDATION_FAILED,
+                        "Hồ sơ đã có đợt điều chỉnh, không thể đóng như đơn chưa tính");
+            }
+            jdbc.update("UPDATE payroll_adjustment_cases SET status='REJECTED' WHERE id=?", id);
+            auditLogService.record("CLOSE_REJECTED_LATE_REQUEST", "PayrollAdjustmentCase", id,
+                    actor, "AWAITING_CALCULATION", "REJECTED; source=" + kind + ":" + sourceId);
+        }
+    }
+
+    private PayrollAdjustmentCaseResponse createChecked(PayrollAdjustmentCaseRequest request, User actor,
+                                                         boolean authorizedLateIntake) {
+        if (request == null || request.userId() == null || request.userId() <= 0
+                || request.sourceId() == null || request.sourceId() <= 0
+                || request.sourceKind() == null || request.caseKind() == null
+                || request.month() == null || request.year() == null
+                || request.month() < 1 || request.month() > 12
+                || request.year() < 2000 || request.year() > 9999
+                || request.reason() == null || request.reason().isBlank()
+                || request.reason().trim().length() > 500) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Cần nguồn, kỳ, nhân viên và căn cứ điều chỉnh hợp lệ");
+        }
+        if (!authorizedLateIntake && !dataScopeService.canAccessUser(request.userId(), "payroll:adjustment_create")) {
+            throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Không có quyền lập hồ sơ điều chỉnh cho nhân viên này");
+        }
+        // Serialize intake against payroll approval and advance reconciliation.
+        jdbc.queryForObject("SELECT id FROM compensation_policy_locks WHERE id = 1 FOR UPDATE", Long.class);
+        YearMonth period = YearMonth.of(request.year(), request.month());
+        // Hold the source row through the intake snapshot so its status cannot change
+        // between validation and INSERT. Table names are constants from the enum.
+        String sourceTable = switch (request.sourceKind()) {
+            case LEAVE -> "leave_requests";
+            case ATTENDANCE_CORRECTION -> "attendance_corrections";
+            case SALARY_ADVANCE -> "salary_advances";
+        };
+        List<Long> sourceRows = jdbc.queryForList(
+                "SELECT id FROM " + sourceTable + " WHERE id = ? FOR UPDATE", Long.class, request.sourceId());
+        if (sourceRows.isEmpty()) throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
+        String sourceStatus = validateSource(request, period);
+        List<Origin> origins = jdbc.query("""
+                SELECT r.id AS revision_id, r.content_hash, l.id AS line_id, l.net_salary
+                FROM payroll_revisions r
+                JOIN payroll_runs run ON run.id = r.run_id
+                JOIN timesheet_periods p ON p.id = run.timesheet_period_id
+                LEFT JOIN payroll_lines l ON l.payroll_revision_id = r.id AND l.user_id = ?
+                WHERE p.`month` = ? AND p.`year` = ? AND run.run_type = 'REGULAR'
+                  AND (r.state = 'PAID' OR (r.state = 'APPROVED' AND ? = 0
+                      AND NOT EXISTS (
+                          SELECT 1 FROM payroll_revisions paid
+                          JOIN payroll_runs paid_run ON paid_run.id = paid.run_id
+                          WHERE paid_run.timesheet_period_id = p.id
+                            AND paid_run.run_type = 'REGULAR' AND paid.state = 'PAID'
+                      )))
+                """, (rs, row) -> new Origin(rs.getLong("revision_id"), nullableLong(rs, "line_id"),
+                        rs.getString("content_hash"), rs.getBigDecimal("net_salary")),
+                request.userId(), request.month(), request.year(), authorizedLateIntake ? 1 : 0);
+        if (origins.size() != 1) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Kỳ chưa có đúng một bản lương đã duyệt/đã chi; cần xử lý công và tính lương theo quy trình kỳ mở");
+        }
+        Origin origin = origins.get(0);
+        List<Long> existing = jdbc.queryForList("""
+                SELECT id FROM payroll_adjustment_cases
+                WHERE payroll_revision_id = ? AND user_id = ? AND source_kind = ?
+                  AND source_id = ? AND case_kind = ?
+                """, Long.class, origin.revisionId(), request.userId(), request.sourceKind().name(),
+                request.sourceId(), request.caseKind().name());
+        if (!existing.isEmpty()) return findRaw(existing.get(0));
+        jdbc.update("""
+                INSERT INTO payroll_adjustment_cases
+                  (payroll_revision_id, payroll_line_id, user_id, source_kind, source_id,
+                   case_kind, source_status_at_intake, original_revision_hash,
+                   original_net_salary, reason, created_by)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, origin.revisionId(), origin.lineId(), request.userId(),
+                request.sourceKind().name(), request.sourceId(), request.caseKind().name(),
+                sourceStatus, origin.contentHash(), origin.netSalary(), request.reason().trim(), actor.getId());
+        Long id = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+        if (id == null) throw new AppException(ErrorCode.DATABASE_ERROR);
+        auditLogService.record("INTAKE_PAYROLL_ADJUSTMENT", "PayrollAdjustmentCase", id, actor,
+                null, "revisionId=" + origin.revisionId() + "; source=" + request.sourceKind()
+                        + ":" + request.sourceId() + "; status=AWAITING_CALCULATION");
+        return findRaw(id);
+    }
+
+    @Transactional(readOnly = true)
+    public PayrollAdjustmentCaseResponse get(Long id) {
+        PayrollAdjustmentCaseResponse result = findRaw(id);
+        if (!canRead(result.userId())) throw new AppException(ErrorCode.AUTH_FORBIDDEN);
+        return result;
+    }
+
+    @Transactional(readOnly = true)
+    public List<PayrollAdjustmentCaseResponse> list() {
+        Set<Long> visible = dataScopeService.visibleUserIds("payroll:adjustment_create");
+        visible.addAll(dataScopeService.visibleUserIds("payroll:hr_confirm"));
+        visible.addAll(dataScopeService.visibleUserIds("payroll:approve"));
+        if (visible.isEmpty()) return List.of();
+        String placeholders = String.join(",", java.util.Collections.nCopies(visible.size(), "?"));
+        return jdbc.query("SELECT * FROM payroll_adjustment_cases WHERE user_id IN (" + placeholders
+                        + ") ORDER BY created_at DESC, id DESC", CASE_MAPPER, visible.toArray());
+    }
+
+    private PayrollAdjustmentCaseResponse findRaw(Long id) {
+        if (id == null || id <= 0) throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
+        List<PayrollAdjustmentCaseResponse> rows = jdbc.query(
+                "SELECT * FROM payroll_adjustment_cases WHERE id = ?", CASE_MAPPER, id);
+        if (rows.isEmpty()) throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
+        return rows.get(0);
+    }
+
+    private boolean canRead(Long userId) {
+        for (String permission : List.of("payroll:adjustment_create", "payroll:hr_confirm", "payroll:approve")) {
+            if (dataScopeService.canAccessUser(userId, permission)) return true;
+        }
+        return false;
+    }
+
+    private String validateSource(PayrollAdjustmentCaseRequest request, YearMonth period) {
+        switch (request.sourceKind()) {
+            case LEAVE -> {
+                LeaveRequest source = leaveRepository.findById(request.sourceId())
+                        .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy đơn nghỉ/tăng ca"));
+                if (!source.getUser().getId().equals(request.userId())
+                        || source.getStartDate().toLocalDate().isAfter(period.atEndOfMonth())
+                        || source.getEndDate().toLocalDate().isBefore(period.atDay(1))) {
+                    throw new AppException(ErrorCode.VALIDATION_FAILED, "Đơn không thuộc nhân viên hoặc kỳ điều chỉnh");
+                }
+                if (request.caseKind() == PayrollAdjustmentCaseRequest.CaseKind.LATE_REQUEST
+                        && source.getStatus() == ApprovalStatus.PENDING
+                        || request.caseKind() == PayrollAdjustmentCaseRequest.CaseKind.CANCEL_APPROVED
+                        && source.getStatus() == ApprovalStatus.APPROVED) {
+                    return source.getStatus().value();
+                }
+            }
+            case ATTENDANCE_CORRECTION -> {
+                AttendanceCorrection source = correctionRepository.findById(request.sourceId())
+                        .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy đơn giải trình"));
+                if (source.getUser() != null && source.getUser().getId().equals(request.userId())
+                        && source.getTargetDate() != null
+                        && YearMonth.from(source.getTargetDate().toLocalDate()).equals(period)
+                        && request.caseKind() == PayrollAdjustmentCaseRequest.CaseKind.LATE_REQUEST
+                        && source.getStatus() == ApprovalStatus.PENDING) {
+                    return source.getStatus().value();
+                }
+            }
+            case SALARY_ADVANCE -> {
+                SalaryAdvance source = advanceRepository.findById(request.sourceId())
+                        .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy đơn tạm ứng"));
+                if (source.getUser().getId().equals(request.userId())
+                        && source.getMonth().equals(request.month()) && source.getYear().equals(request.year())
+                        && request.caseKind() == PayrollAdjustmentCaseRequest.CaseKind.LATE_BANK_RESULT
+                        && source.getStatus() == ApprovalStatus.APPROVED
+                        && Set.of("FAILED", "UNVERIFIED").contains(source.getDisbursementStatus())) {
+                    return source.getDisbursementStatus();
+                }
+            }
+        }
+        throw new AppException(ErrorCode.VALIDATION_FAILED,
+                "Nguồn hoặc trạng thái đơn không phù hợp với loại hồ sơ điều chỉnh");
+    }
+}

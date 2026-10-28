@@ -1,25 +1,40 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { leaveApi } from '../../api/leaveApi';
+import { AnnualEntitlementPanel } from './AnnualEntitlementPanel';
 import { useAuth } from '../../context/AuthContext';
 import {
   FileCheck,
   AlertCircle,
   RefreshCw,
 } from 'lucide-react';
-import { App as AntdApp, Tabs, Modal, Input, Tooltip, Pagination } from 'antd';
-import { getLeaveRequestTypeLabel, getRequestStatusLabel, REQUEST_STATUS } from '../../utils/displayLabels';
+import { App as AntdApp, Tabs, Modal, Input, InputNumber, Select, Form, DatePicker, Tooltip, Pagination } from 'antd';
+import { getLeavePayPolicyLabel, getRequestKindLabel, getRequestStatusLabel, getInsuranceClaimStatusLabel, getOvertimeDayTypeLabel, getOvertimeTimeBandLabel, getPersonalLeaveEventLabel, LEAVE_PAY_POLICY_OPTIONS, PERSONAL_LEAVE_EVENT_OPTIONS, OVERTIME_DAY_TYPE_OPTIONS, OVERTIME_TIME_BAND_OPTIONS, REQUEST_STATUS } from '../../utils/displayLabels';
+
+const INSURANCE_LEAVE_TYPES = ['NGHI_OM', 'CHAM_CON_OM', 'THAI_SAN', 'DUONG_SUC'];
+const CLAIM_TRANSITIONS = {
+  DOCUMENTS_PENDING: ['READY_TO_SUBMIT'],
+  READY_TO_SUBMIT: ['SUBMITTED', 'DOCUMENTS_PENDING'],
+  SUBMITTED: ['NEEDS_SUPPLEMENT', 'APPROVED', 'REJECTED'],
+  NEEDS_SUPPLEMENT: ['READY_TO_SUBMIT'],
+  REJECTED: ['READY_TO_SUBMIT'],
+};
 
 export const ManageLeaves = () => {
   const { message: uiMessage } = AntdApp.useApp();
   const { user, hasPermission, hasAnyPermission } = useAuth();
   const currentUserId = user?.id ? String(user.id) : '';
-  const canApproveLeaveRequest = (item) => hasPermission('leave:approve') || (
-    hasPermission('leave:approve_ot') && ['TANG_CA', 'OVERTIME', 'OT'].includes(item?.type)
-  );
+  const canApproveLeaveRequest = (item) => {
+    if (item?.requestKind === 'OVERTIME' || ['TANG_CA', 'OVERTIME', 'OT'].includes(item?.type)) return hasPermission('leave:approve_ot');
+    if (['NGHI_OM', 'CHAM_CON_OM', 'THAI_SAN', 'DUONG_SUC', 'VIEC_RIENG_HUONG_LUONG'].includes(item?.payPolicy || item?.type)) {
+      return hasPermission('leave:policy_manage');
+    }
+    return hasPermission('leave:approve');
+  };
   const canApproveCorrections = hasPermission('correction:approve');
   const canApproveShifts = hasPermission('shift:swap_approve');
-  const canAssignApprovedShift = canApproveShifts && hasPermission('schedule:assign');
-  const canViewLeaves = hasAnyPermission(['leave:read', 'leave:read_all', 'leave:read_scope', 'leave:approve', 'leave:approve_ot']);
+  const canApplyShiftChange = canApproveShifts && hasPermission('schedule:assign');
+  const canManagePolicy = hasPermission('leave:policy_manage');
+  const canViewLeaves = hasAnyPermission(['leave:read', 'leave:read_all', 'leave:read_scope', 'leave:approve', 'leave:approve_ot', 'leave:policy_manage']);
   const availableTabs = [
     ...(canViewLeaves ? ['leaves'] : []),
     ...(canApproveShifts ? ['shift_changes'] : []),
@@ -62,6 +77,113 @@ export const ManageLeaves = () => {
   const [rejectingItem, setRejectingItem] = useState(null); // { type, id }
   const [rejectionReason, setRejectionReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [claimItem, setClaimItem] = useState(null);
+  const [claimForm] = Form.useForm();
+  const [policyForm] = Form.useForm();
+  const [policies, setPolicies] = useState([]);
+  const [policyError, setPolicyError] = useState('');
+  const [policyModalOpen, setPolicyModalOpen] = useState(false);
+  const [attachmentItem, setAttachmentItem] = useState(null);
+  const [attachmentFile, setAttachmentFile] = useState(null);
+  const [payPolicyItem, setPayPolicyItem] = useState(null);
+  const [payPolicyForm] = Form.useForm();
+  const selectedPayPolicy = Form.useWatch('payPolicy', payPolicyForm);
+  const selectedClaimStatus = Form.useWatch('status', claimForm);
+
+  const loadPolicies = useCallback(async () => {
+    try {
+      setPolicies(await leaveApi.getOvertimePolicies() || []);
+      setPolicyError('');
+    } catch {
+      setPolicyError('Không tải được chính sách làm thêm giờ.');
+    }
+  }, []);
+
+  useEffect(() => { if (canManagePolicy) loadPolicies(); }, [canManagePolicy, loadPolicies]);
+
+  const savePolicy = async (values) => {
+    setSubmitting(true);
+    try {
+      await leaveApi.createOvertimePolicy({
+        dayType: values.dayType,
+        timeBand: values.timeBand,
+        multiplier: values.multiplier,
+        effectiveFrom: values.effectiveFrom.format('YYYY-MM-DD'),
+        effectiveTo: values.effectiveTo?.format('YYYY-MM-DD') || null,
+        sourceNote: values.sourceNote?.trim() || null,
+      });
+      uiMessage.success('Đã ban hành chính sách làm thêm giờ.');
+      setPolicyModalOpen(false);
+      policyForm.resetFields();
+      await loadPolicies();
+    } catch {
+      uiMessage.error('Không thể ban hành chính sách. Vui lòng kiểm tra hệ số và ngày hiệu lực.');
+    } finally { setSubmitting(false); }
+  };
+
+  const openClaim = (item) => {
+    setClaimItem(item);
+    claimForm.setFieldsValue({
+      status: undefined,
+      reference: item.insuranceClaimReference || '',
+      note: item.insuranceClaimNote || '',
+      benefitAmount: undefined,
+    });
+  };
+
+  const saveClaim = async (values) => {
+    setSubmitting(true);
+    try {
+      await leaveApi.updateInsuranceClaim(claimItem.id, {
+        status: values.status,
+        reference: values.reference?.trim() || null,
+        note: values.note?.trim() || null,
+        benefitAmount: values.status === 'APPROVED' ? values.benefitAmount ?? null : null,
+      });
+      uiMessage.success('Đã cập nhật hồ sơ chế độ.');
+      setClaimItem(null);
+      claimForm.resetFields();
+      await loadData();
+    } catch {
+      uiMessage.error('Không thể cập nhật hồ sơ chế độ. Vui lòng kiểm tra chứng từ và trạng thái.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const savePayPolicy = async (values) => {
+    setSubmitting(true);
+    try {
+      await leaveApi.updatePayPolicy(payPolicyItem.id, {
+        payPolicy: values.payPolicy,
+        personalLeaveEvent: values.payPolicy === 'VIEC_RIENG_HUONG_LUONG' ? values.personalLeaveEvent : null,
+        basis: values.basis.trim(),
+      });
+      uiMessage.success('Đã xác định chế độ tính công/lương cho đơn nghỉ.');
+      setPayPolicyItem(null);
+      payPolicyForm.resetFields();
+      await loadData();
+    } catch {
+      uiMessage.error('Không thể xác định chế độ nghỉ. Vui lòng kiểm tra căn cứ và số ngày.');
+    } finally { setSubmitting(false); }
+  };
+
+  const uploadAttachment = async () => {
+    if (!attachmentFile) {
+      uiMessage.warning('Vui lòng chọn chứng từ.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await leaveApi.supplementAttachment(attachmentItem.id, attachmentFile);
+      uiMessage.success('Đã bổ sung chứng từ.');
+      setAttachmentItem(null);
+      setAttachmentFile(null);
+      await loadData();
+    } catch {
+      uiMessage.error('Không thể bổ sung chứng từ cho đơn.');
+    } finally { setSubmitting(false); }
+  };
 
   const normalizeRequest = (item) => ({
     ...item,
@@ -156,7 +278,7 @@ export const ManageLeaves = () => {
     try {
       const { type, id } = rejectingItem;
       if (type === 'leave') {
-        await leaveApi.updateLeaveStatus(id, REQUEST_STATUS.REJECTED);
+        await leaveApi.updateLeaveStatus(id, REQUEST_STATUS.REJECTED, rejectionReason.trim());
       } else if (type === 'shift') {
         await leaveApi.updateShiftChangeStatus(id, REQUEST_STATUS.REJECTED, rejectionReason);
       } else if (type === 'correction') {
@@ -187,6 +309,9 @@ export const ManageLeaves = () => {
         </Tooltip>
       );
     }
+    if (status !== REQUEST_STATUS.PENDING) {
+      return <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">{getRequestStatusLabel(status)}</span>;
+    }
     return (
       <Tooltip title="Chờ phê duyệt">
         <span className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-700">{getRequestStatusLabel(status)}</span>
@@ -208,6 +333,23 @@ export const ManageLeaves = () => {
           </p>
         </div>
       </div>
+
+      {canManagePolicy && <AnnualEntitlementPanel />}
+      {canManagePolicy && <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><h3 className="text-sm font-semibold text-slate-800">Chính sách hệ số làm thêm giờ</h3><p className="mt-1 text-xs text-slate-500">Áp dụng theo loại ngày và thời gian hiệu lực; hệ thống kiểm tra chính sách khi tính lương.</p></div>
+          <button type="button" onClick={() => setPolicyModalOpen(true)} className="rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white">Ban hành chính sách</button>
+        </div>
+        {policyError && <p role="alert" className="mt-3 text-xs text-rose-700">{policyError}</p>}
+        <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+          {policies.map((policy) => <div key={policy.id} className="rounded-lg border border-slate-200 p-3 text-xs text-slate-700">
+            <div className="font-semibold">{getOvertimeDayTypeLabel(policy.dayType)} · {getOvertimeTimeBandLabel(policy.timeBand)} · {policy.multiplier} lần</div>
+            <div className="mt-1">Hiệu lực: {policy.effectiveFrom} → {policy.effectiveTo || 'Không giới hạn'}</div>
+            {policy.sourceNote && <div className="mt-1 break-words" title={policy.sourceNote}>{policy.sourceNote}</div>}
+          </div>)}
+          {!policyError && policies.length === 0 && <p className="text-xs text-slate-500">Chưa có chính sách làm thêm giờ được ban hành.</p>}
+        </div>
+      </section>}
 
       {/* Tabs */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5">
@@ -234,7 +376,7 @@ export const ManageLeaves = () => {
           items={[
             {
               key: 'leaves',
-              label: `Nghỉ Phép & Tăng Ca (${leaves.filter((l) => l.status === REQUEST_STATUS.PENDING).length} chờ duyệt)`,
+              label: `Đơn xin nghỉ và làm thêm (${leaves.filter((l) => l.status === REQUEST_STATUS.PENDING).length} chờ duyệt)`,
               children: (
                 <div className="overflow-x-auto w-full max-w-full">
                   <table className="w-full min-w-[750px] text-left text-xs">
@@ -243,7 +385,7 @@ export const ManageLeaves = () => {
                         <th className="w-[22%] py-3 px-2 sm:px-3 whitespace-nowrap">Nhân viên</th>
                         <th className="w-[12%] py-3 px-2 sm:px-3 whitespace-nowrap">Loại đơn</th>
                         <th className="w-[22%] py-3 px-2 sm:px-3 whitespace-nowrap">Thời gian</th>
-                        <th className="w-[24%] py-3 px-2 sm:px-3 whitespace-nowrap">Lý do</th>
+                        <th className="w-[24%] py-3 px-2 sm:px-3 whitespace-nowrap">Lý do / xác nhận</th>
                         <th className="w-[8%] py-3 px-2 sm:px-3 text-center whitespace-nowrap">Tài liệu</th>
                         <th className="w-[6%] py-3 px-2 sm:px-3 text-center whitespace-nowrap">Trạng thái</th>
                         <th className="w-[6%] py-3 px-2 sm:px-3 text-right whitespace-nowrap">Hành động</th>
@@ -273,10 +415,15 @@ export const ManageLeaves = () => {
                               <div className="font-semibold text-slate-800 text-xs truncate" title={l.employeeName}>{l.employeeName}</div>
                             </td>
                             <td className="py-3 px-2 sm:px-3 whitespace-nowrap font-medium">
-                              <span className="text-blue-600">{getLeaveRequestTypeLabel(l.type)}</span>
+                              <span className="text-blue-600">{getRequestKindLabel(l.requestKind || (l.type === 'OT' ? 'OVERTIME' : 'LEAVE'))}</span>
+                              {(l.requestKind !== 'OVERTIME' && l.type !== 'OT') && <div className="text-[11px] text-slate-500">Chế độ tính công/lương: {getLeavePayPolicyLabel(l.payPolicy || l.type)}</div>}
+                              {l.personalLeaveEvent && <div className="text-[11px] text-slate-500">{getPersonalLeaveEventLabel(l.personalLeaveEvent)}</div>}
+                              {(l.payPolicy || l.type) === 'NGHI_PHEP' && l.paidAnnualDays != null && <div className="text-[11px] text-slate-500">{l.paidAnnualDays} ngày có lương{l.unpaidDays > 0 ? ` · ${l.unpaidDays} ngày không lương` : ''}</div>}
+                              {INSURANCE_LEAVE_TYPES.includes(l.payPolicy || l.type) && <div className="text-[11px] text-slate-500">{getInsuranceClaimStatusLabel(l.insuranceClaimStatus)}</div>}
                             </td>
                             <td className="py-3 px-2 sm:px-3 whitespace-nowrap text-slate-700 text-xs font-mono">
                               {l.startDate} → {l.endDate}
+                              {l.requestKind === 'OVERTIME' && l.otStartAt && l.otEndAt && <div className="text-[11px] text-slate-500">{l.otStartAt.substring(11, 16)}–{l.otEndAt.substring(11, 16)}</div>}
                             </td>
                             <td className="py-3 px-2 sm:px-3 min-w-0 text-slate-700 text-xs truncate max-w-[200px]" title={l.reason}>
                               {l.reason}
@@ -294,9 +441,12 @@ export const ManageLeaves = () => {
                               ) : (
                                 <span className="text-slate-300">—</span>
                               )}
+                              {canManagePolicy && INSURANCE_LEAVE_TYPES.includes(l.payPolicy || l.type) && ['DOCUMENTS_PENDING', 'NEEDS_SUPPLEMENT', 'REJECTED'].includes(l.insuranceClaimStatus) && <div><button type="button" onClick={() => setAttachmentItem(l)} className="mt-1 text-xs text-indigo-700 underline">Bổ sung</button></div>}
+                              {canManagePolicy && l.status === REQUEST_STATUS.PENDING && l.requestKind !== 'OVERTIME' && l.type !== 'OT' && <div><button type="button" onClick={() => { setPayPolicyItem(l); payPolicyForm.setFieldsValue({ payPolicy: l.payPolicy || l.type, personalLeaveEvent: l.personalLeaveEvent || undefined, basis: '' }); }} className="mt-1 text-xs text-indigo-700 underline">Xác định chế độ</button></div>}
                             </td>
                             <td className="py-3 px-2 sm:px-3 text-center whitespace-nowrap">
                               {renderStatusBadge(l.status)}
+                              {l.rejectionReason && <div className="mt-1 text-[11px] text-rose-700" title={l.rejectionReason}>{l.rejectionReason}</div>}
                             </td>
                             <td className="py-3 px-2 sm:px-3 text-right whitespace-nowrap">
                               {l.status === REQUEST_STATUS.PENDING ? (
@@ -322,9 +472,9 @@ export const ManageLeaves = () => {
                                 ) : (
                                   <span className="text-amber-600 text-[11px] font-medium">Chờ duyệt</span>
                                 )
-                              ) : (
-                                <span className="text-slate-400 text-[11px]">Đã xử lý</span>
-                              )}
+                              ) : INSURANCE_LEAVE_TYPES.includes(l.payPolicy || l.type) && l.status === REQUEST_STATUS.APPROVED && hasPermission('leave:policy_manage') && CLAIM_TRANSITIONS[l.insuranceClaimStatus]?.length ? (
+                                <button type="button" onClick={() => openClaim(l)} className="rounded-lg border border-indigo-300 px-2 py-1 text-xs font-medium text-indigo-700">Hồ sơ BHXH</button>
+                              ) : <span className="text-slate-400 text-[11px]">Đã xử lý</span>}
                             </td>
                           </tr>
                         ))
@@ -397,8 +547,11 @@ export const ManageLeaves = () => {
                             <td className="py-3 px-2 sm:px-3 whitespace-nowrap font-medium text-indigo-600">
                               {sc.requestedShiftName}
                             </td>
-                            <td className="py-3 px-2 sm:px-3 min-w-0 text-slate-700 text-xs truncate max-w-[200px]" title={sc.reason}>
-                              {sc.reason}
+                             <td className="py-3 px-2 sm:px-3 min-w-0 text-slate-700 text-xs truncate max-w-[200px]" title={sc.reason}>
+                               {sc.reason}
+                               {sc.targetUserId && <div className="mt-1 font-medium text-slate-500" title={sc.targetUserName || ''}>
+                                 {sc.targetUserName || 'Đồng nghiệp được mời'}: {sc.peerAccepted ? 'Đã xác nhận' : 'Chưa xác nhận'}
+                               </div>}
                             </td>
                             <td className="py-3 px-2 sm:px-3 text-center whitespace-nowrap">
                               {renderStatusBadge(sc.status)}
@@ -409,16 +562,14 @@ export const ManageLeaves = () => {
                                   <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-500 border border-slate-200" title="Cấm tự phê duyệt đơn của chính mình">
                                     Đơn của bạn - Chờ cấp trên duyệt
                                   </span>
-                                ) : canApproveShifts ? (
+                                ) : canApplyShiftChange && (!sc.targetUserId || sc.peerAccepted) ? (
                                   <div className="flex items-center justify-end gap-1.5">
-                                    {canAssignApprovedShift && (
-                                      <button
-                                        onClick={() => handleApproveShiftChange(sc.id)}
-                                        className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold shadow-xs transition"
-                                      >
-                                        Duyệt
-                                      </button>
-                                    )}
+                                    <button
+                                      onClick={() => handleApproveShiftChange(sc.id)}
+                                      className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold shadow-xs transition"
+                                    >
+                                      Duyệt
+                                    </button>
                                     <button
                                       onClick={() => openRejectModal('shift', sc.id)}
                                       className="px-2.5 py-1 bg-red-50 text-red-600 hover:bg-red-100 rounded-lg text-xs font-semibold transition"
@@ -427,7 +578,10 @@ export const ManageLeaves = () => {
                                     </button>
                                   </div>
                                 ) : (
-                                  <span className="text-amber-600 text-[11px] font-medium">Chờ duyệt</span>
+                                  <div className="flex flex-col items-end gap-1">
+                                    <span className="text-amber-600 text-[11px] font-medium">{sc.targetUserId && !sc.peerAccepted ? 'Chờ đồng nghiệp xác nhận' : 'Chờ người có quyền phân ca duyệt'}</span>
+                                    {canApproveShifts && <button type="button" onClick={() => openRejectModal('shift', sc.id)} className="text-xs font-medium text-rose-700 underline">Từ chối</button>}
+                                  </div>
                                 )
                               ) : (
                                 <span className="text-slate-400 text-[11px]">Đã xử lý</span>
@@ -503,6 +657,7 @@ export const ManageLeaves = () => {
                             </td>
                             <td className="py-3 px-2 sm:px-3 text-center whitespace-nowrap">
                               {renderStatusBadge(c.status)}
+                              {c.rejectionReason && <div className="mt-1 max-w-[180px] whitespace-normal text-rose-700" title={c.rejectionReason}>{c.rejectionReason}</div>}
                             </td>
                             <td className="py-3 px-2 sm:px-3 text-right whitespace-nowrap">
                               {c.status === REQUEST_STATUS.PENDING ? (
@@ -592,6 +747,42 @@ export const ManageLeaves = () => {
             </button>
           </div>
         </div>
+      </Modal>
+      <Modal title="Cập nhật hồ sơ hưởng BHXH" open={claimItem != null} onCancel={() => { setClaimItem(null); claimForm.resetFields(); }} footer={null} destroyOnHidden>
+        <p className="mb-3 text-sm text-slate-600">Trạng thái hồ sơ không xác nhận khoản trợ cấp đã được chuyển tiền.</p>
+        <Form form={claimForm} layout="vertical" onFinish={saveClaim}>
+          <Form.Item name="status" label="Bước xử lý" rules={[{ required: true, message: 'Chọn bước xử lý hồ sơ' }]}>
+            <Select options={(CLAIM_TRANSITIONS[claimItem?.insuranceClaimStatus] || []).map((value) => ({ value, label: getInsuranceClaimStatusLabel(value) }))} />
+          </Form.Item>
+          <Form.Item name="reference" label="Mã hồ sơ / số tham chiếu" rules={['SUBMITTED', 'APPROVED', 'REJECTED'].includes(selectedClaimStatus) ? [{ required: true, whitespace: true, message: 'Nhập mã tham chiếu hồ sơ' }] : []}><Input maxLength={255} /></Form.Item>
+          <Form.Item name="note" label="Ghi chú hồ sơ"><Input.TextArea rows={3} maxLength={1000} /></Form.Item>
+          {selectedClaimStatus === 'APPROVED' && <Form.Item name="benefitAmount" label="Mức trợ cấp được giải quyết (nếu đã có)"><InputNumber className="w-full" min={0} precision={0} /></Form.Item>}
+          <button type="submit" disabled={submitting} className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">Lưu trạng thái hồ sơ</button>
+        </Form>
+      </Modal>
+      <Modal title="Xác định chế độ tính công/lương" open={payPolicyItem != null} onCancel={() => { setPayPolicyItem(null); payPolicyForm.resetFields(); }} footer={null} destroyOnHidden>
+        <p className="mb-3 text-sm text-slate-600">Lý do nhân viên nhập: {payPolicyItem?.reason}</p>
+        <Form form={payPolicyForm} layout="vertical" onFinish={savePayPolicy}>
+          <Form.Item name="payPolicy" label="Chế độ tính công/lương" rules={[{ required: true, message: 'Chọn chế độ theo hồ sơ' }]}><Select options={LEAVE_PAY_POLICY_OPTIONS} /></Form.Item>
+          {selectedPayPolicy === 'VIEC_RIENG_HUONG_LUONG' && <Form.Item name="personalLeaveEvent" label="Sự kiện nghỉ việc riêng" rules={[{ required: true, message: 'Chọn sự kiện theo hồ sơ' }]}><Select options={PERSONAL_LEAVE_EVENT_OPTIONS} /></Form.Item>}
+          <Form.Item name="basis" label="Căn cứ xác định" rules={[{ required: true, whitespace: true, message: 'Ghi căn cứ xác định chế độ' }]}><Input.TextArea rows={3} maxLength={500} /></Form.Item>
+          <button type="submit" disabled={submitting} className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">Lưu chế độ</button>
+        </Form>
+      </Modal>
+      <Modal title="Ban hành hệ số làm thêm giờ" open={policyModalOpen} onCancel={() => { setPolicyModalOpen(false); policyForm.resetFields(); }} footer={null} destroyOnHidden>
+        <Form form={policyForm} layout="vertical" onFinish={savePolicy}>
+          <Form.Item name="dayType" label="Loại ngày" rules={[{ required: true, message: 'Chọn loại ngày' }]}><Select options={OVERTIME_DAY_TYPE_OPTIONS} /></Form.Item>
+          <Form.Item name="timeBand" label="Khung giờ" rules={[{ required: true, message: 'Chọn khung giờ' }]}><Select options={OVERTIME_TIME_BAND_OPTIONS} /></Form.Item>
+          <Form.Item name="multiplier" label="Hệ số trả lương" rules={[{ required: true, message: 'Nhập hệ số trả lương' }]}><InputNumber className="w-full" min={1} precision={2} /></Form.Item>
+          <Form.Item name="effectiveFrom" label="Hiệu lực từ ngày" rules={[{ required: true, message: 'Chọn ngày hiệu lực' }]}><DatePicker className="w-full" format="YYYY-MM-DD" /></Form.Item>
+          <Form.Item name="effectiveTo" label="Đến ngày (nếu có)"><DatePicker className="w-full" format="YYYY-MM-DD" /></Form.Item>
+          <Form.Item name="sourceNote" label="Căn cứ quyết định / ghi chú"><Input.TextArea rows={2} maxLength={1000} /></Form.Item>
+          <button type="submit" disabled={submitting} className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">Lưu chính sách</button>
+        </Form>
+      </Modal>
+      <Modal title="Bổ sung chứng từ nghỉ chế độ" open={attachmentItem != null} onCancel={() => { setAttachmentItem(null); setAttachmentFile(null); }} onOk={uploadAttachment} okText="Tải chứng từ" okButtonProps={{ disabled: submitting }} destroyOnHidden>
+        <p className="mb-3 text-sm text-slate-600">Chứng từ được gắn vào đơn để tiếp tục xử lý hồ sơ BHXH.</p>
+        <input type="file" aria-label="Chọn chứng từ" onChange={(event) => setAttachmentFile(event.target.files?.[0] || null)} className="block w-full text-sm" />
       </Modal>
     </div>
   );

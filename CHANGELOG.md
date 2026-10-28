@@ -1,5 +1,543 @@
 # Changelog
 
+2026-10-28 ; Changed - Áp V61–V65 và đồng bộ OpenAPI generated
+
+#### Mô tả:
+- Build image backend từ worktree hiện tại và khởi động trên MySQL Docker.
+- Flyway áp thành công V61–V65 cho luồng tiếp nhận đơn muộn, mở kỳ điều chỉnh, tính chênh lệch và nghĩa vụ chi/thu hồi.
+- Sinh lại `openapi.json` và `openapi.yaml` từ `/v3/api-docs`, đồng bộ bản root với `core-backend/`.
+
+#### Notes:
+- Backend `/v3/api-docs` trả HTTP 200; schema hiện ở Flyway v65.
+- JSON và YAML ở root có SHA-256 trùng bản tương ứng trong `core-backend/`.
+
+#### Pending:
+- Frontend V61–V65 mới có route và khung màn hình, chưa tích hợp các thao tác theo contract generated.
+- OT muộn qua hai kỳ và xác minh thu hồi vẫn cần luồng bổ sung.
+
+2026-10-28 ; Refactor - Tách ExcelExportService từ ReportService theo nguyên tắc SRP và hoàn thiện Unit Test
+
+#### Mô tả:
+- Tách `ExcelExportService` ra khỏi `ReportService` trong module `system` để phân định rõ ràng giữa nghiệp vụ tổng hợp báo cáo và việc sinh file Excel nhị phân Apache POI.
+- Bổ sung mock cho `AdminControllerCreateUserTest` để bao phủ đầy đủ các phụ thuộc của `AdminController`.
+- Kiểm thử đơn vị 17/17 tests PASS, build Maven thành công (compile và test-compile exit code 0).
+
+#### Notes:
+- Tuân thủ nghiêm ngặt nguyên tắc SOLID (SRP).
+
+#### Pending:
+- Tiếp tục rà soát các module khác.
+
+
+2026-10-27 ; Refactor - Chuyển đổi toàn bộ cấu trúc source code backend sang kiến trúc Module hóa (Package-by-Feature)
+
+#### Mô tả:
+- Tái cấu trúc triệt để toàn bộ source code backend sang 7 module nghiệp vụ độc lập nằm trong com.attendance.module.* (uth, ttendance, schedule, leave, payroll, djustment, system).
+- Mỗi module sở hữu trọn vẹn controller, service, model, repository và dto của mình.
+- Dọn sạch các thư mục phẳng cũ.
+
+#### Notes:
+- mvn compile và mvn test-compile biên dịch thành công 100%.
+
+#### Pending:
+- Theo dõi tích hợp toàn diện.
+
+
+2026-10-27 ; Refactor - Tách PayrollAdjustmentProofVerifier và chuẩn hóa import module V62
+
+#### Mô tả:
+- Tách engine đối soát chứng cứ bất biến PayrollAdjustmentProofVerifier ra khỏi PayrollAdjustmentRunService.
+- Thu gọn PayrollAdjustmentRunService còn ~200 dòng, dọn sạch import và đảm bảo Single Responsibility Principle.
+
+#### Notes:
+- Build backend compile thành công.
+- Không thay đổi schema DB hay API contract.
+
+#### Pending:
+- Hoàn thiện tích hợp luồng điều chỉnh lương sau chi.
+
+
+2026-10-27 ; Fix - Sửa kiểu gọi tường minh RowCallbackHandler cho JdbcTemplate trong V62
+
+#### Mô tả:
+- Sửa kiểu gọi lambda của JdbcTemplate.query trong PayrollAdjustmentRunService.java thành (RowCallbackHandler) rs -> { ... }.
+- Cập nhật issue log IL-068 ghi nhận nguyên nhân ambiguous overload và biện pháp phòng ngừa.
+
+#### Notes:
+- Backend mvn -q -DskipTests compile biên dịch thành công.
+- Migration V62 chưa áp, schema DB và dữ liệu không bị tác động.
+
+#### Pending:
+- Chờ tích hợp và nghiệm thu tổng thể luồng V62–V65.
+
+
+2026-10-27 ; Changed - Ghi nhận cổng chứng cứ V62 và đường mở công V64
+
+#### Mô tả:
+- Cập nhật IL-068 và sơ đồ tuần tự với nguyên tắc đối chiếu từng đầu vào chấm công/chính sách của kỳ điều chỉnh, tiếp nhận muộn V65 và đường mở revision công riêng V64 sau khi đã chi.
+
+#### Notes:
+- Bản lương và kết quả ngân hàng đã tất toán giữ nguyên; nguồn thiếu chứng cứ lịch sử bị chặn.
+
+#### Pending:
+- Chưa review độc lập bản vá cuối hoặc nghiệm thu MySQL/runtime.
+
+2026-10-27 ; Changed - Ghi quy trình mở kỳ công điều chỉnh sau chi lương V64–V65
+
+#### Mô tả:
+- Cập nhật tài liệu workflow và memory về căn cứ mở kỳ PAID, tiếp nhận đơn muộn trước khi nguồn PENDING tồn tại, thứ tự khóa và provenance revision.
+- Ghi nguyên tắc chỉ mở kỳ khi lệnh chi gắn revision gốc có phản hồi ngân hàng ký số thành công cho từng khoản; dữ liệu legacy thiếu chứng cứ phải đối soát.
+- Làm rõ khoản thành công ở lần chi trước vẫn được tính theo nghĩa vụ `PAID` dù attempt hiện tại đã khác; không xóa lịch sử retry.
+- Cập nhật quy trình V65: trạng thái tiếp nhận, lần nộp lại có `attempt_no`, đóng case khi source bị từ chối, đồng bộ phút OT sau checkout và giới hạn OT qua hai tháng.
+
+#### Notes:
+- Bản lương và lệnh ngân hàng đã tất toán giữ nguyên; đơn muộn phải gắn tiếp nhận được ủy quyền và case V61.
+
+#### Pending:
+- Chưa kiểm chứng runtime, OpenAPI hoặc UI; V65 đã được rà độc lập trên mã nguồn, chờ build và triển khai.
+
+2026-10-27 ; Changed - Ghi quy trình kỳ điều chỉnh sau chi lương V62
+
+#### Mô tả:
+- Cập nhật tài liệu flow, Issue Loop, memory và sơ đồ tuần tự về chênh lệch từ bản công/lương mới, HR xác nhận, Giám đốc duyệt và bàn giao nghĩa vụ cho kế toán.
+- Ghi ràng buộc provenance ca làm việc: Shift ID không chứng minh giờ ca bất biến; kỳ công cũ thiếu hash ca không được backfill giả để tính tiền.
+- Ghi ràng buộc provenance lịch lễ, hồ sơ việc làm, attendance và chính sách lương theo ngày; nguồn legacy thiếu snapshot được cách ly.
+
+#### Notes:
+- Kỳ gốc đã chi được giữ nguyên; chênh lệch nhiều đợt cộng dồn theo các đợt đã tất toán. Nguồn ngân hàng đến muộn thiếu event ID và kỳ có lệnh legacy chặn mở công vẫn được cách ly.
+
+#### Pending:
+- Chưa nghiệm thu MySQL, OpenAPI, UI hoặc kênh ngân hàng thật; cần chứng từ thu hồi để tất toán delta âm.
+
+2026-10-27 ; Changed - Ghi nguyên tắc nghĩa vụ điều chỉnh sau chi lương
+
+#### Mô tả:
+- Cập nhật `memory/compensation-policy.md` và IL-068 về delta dương phải chi, delta âm phải thu, chữ ký đối soát ngân hàng, kiểm lại snapshot trước lập lệnh và trạng thái chưa thu hồi.
+
+#### Notes:
+- Bản lương thường đã trả không đổi khi chi bổ sung; xuất UNC nội bộ không chứng minh ngân hàng đã chuyển tiền.
+
+#### Pending:
+- Chưa có kênh xác minh thu hồi thực tế; nghĩa vụ thu giữ trạng thái chờ và chặn đợt điều chỉnh tiếp theo.
+
+2026-10-27 ; Changed - Triển khai V60 và giao diện đơn từ trên Docker
+
+#### Mô tả:
+- Build và triển khai backend V60, frontend hiện tại; xác nhận Flyway repair bản ghi V60 failed rồi áp V60 thành công.
+- Đối chiếu OpenAPI live V60 với hai bản generated ở root và `core-backend/`; hash JSON/YAML trùng nhau và không có thay đổi contract so với bản đã sinh.
+- Cập nhật IL-065 bằng bằng chứng Flyway history và HTTP sau triển khai.
+
+#### Notes:
+- Backend `/v3/api-docs` và frontend `/` đều trả HTTP 200. Không chạy test hoặc sửa bảng nghiệp vụ bằng tay.
+
+#### Pending:
+- Chưa nghiệm thu luồng tài khoản demo, dữ liệu legacy và kết quả ngân hàng thật.
+
+2026-10-27 ; Changed - Ghi nhận lỗi collation khi triển khai V60
+
+#### Mô tả:
+- Cập nhật IL-065 với lỗi MySQL 1267 khi JOIN hai bảng tạm ứng/chứng cứ có default collation khác nhau; tăng Recurrence và thêm biện pháp so khớp mã định danh với collation rõ ràng.
+
+#### Notes:
+- Lỗi nằm ở migration V60 chưa áp thành công; không sửa DB trực tiếp hoặc thay V59 đã áp.
+
+#### Pending:
+- Reviewer độc lập kiểm V60 đã sửa; deploy agent xử lý Flyway state và áp lại migration.
+
+2026-10-27 ; Changed - Ghi quy tắc đối soát tạm ứng V60
+
+#### Mô tả:
+- Cập nhật IL-065 và `memory/compensation-policy.md` cho việc mở retry chỉ với thất bại ngân hàng đã xác minh, kiểm người thiếu dòng lương và kết quả cuối cùng cùng thời điểm với sự kiện chờ.
+
+#### Notes:
+- Không xem `UNVERIFIED` là thất bại hoặc thành công đã được ngân hàng xác nhận; không sửa V59 đã áp.
+
+#### Pending:
+- Cần áp V60, review độc lập và nghiệm thu runtime với phản hồi ngân hàng thật.
+
+2026-10-27 ; Changed - Sinh lại OpenAPI từ backend V59 đang chạy
+
+#### Mô tả:
+- Tải `/v3/api-docs` và `/v3/api-docs.yaml` từ backend Docker, đồng bộ `openapi.json` và `openapi.yaml` ở root và `core-backend/`.
+- Contract mô tả rõ ngày neo ca và ngày kết thúc thực của OT qua nửa đêm.
+
+#### Notes:
+- Chỉ dùng đầu ra generated của backend; không chỉnh sửa OpenAPI bằng tay. Backend API trả HTTP 200 và Flyway đã áp V59.
+
+#### Pending:
+- Rà và sửa việc V59 chuyển các khoản tạm ứng FAILED cũ sang UNVERIFIED; cần migration bù và sinh lại OpenAPI sau bản sửa.
+
+2026-10-27 ; Documentation - Phân biệt tiến độ mã nguồn với nghiệm thu luồng đơn từ
+
+#### Mô tả:
+- Cập nhật `docs/workflows/request-to-payroll.md` đến V59; đánh dấu các lỗi P0 lịch sử đã có bản sửa thay vì tiếp tục liệt kê như việc chưa làm.
+- Tách phần nghiệp vụ nội bộ còn thiếu sau khóa/đã chi khỏi kết nối ngân hàng và BHXH bên ngoài.
+
+#### Notes:
+- Việc có endpoint hoặc mã nguồn chưa chứng minh luồng đã được nghiệm thu trên MySQL, theo từng vai trò hoặc với chứng từ thật.
+
+#### Pending:
+- Cần nghiệm thu runtime, bổ sung kỳ điều chỉnh và contract typed cho các đơn còn dùng `Map`; tích hợp ngân hàng/BHXH phụ thuộc thông tin kết nối bên ngoài.
+
+2026-10-27 ; Documentation - Đồng bộ trạng thái triển khai luồng đơn từ và chi trả
+
+#### Mô tả:
+- Cập nhật `docs/workflows/request-to-payroll.md` theo V52/V56/V58: chính sách hạn mức tạm ứng, phản hồi ngân hàng ký số và phân đoạn OT theo ngày lịch/khung DAY-NIGHT.
+- Ghi rõ lệnh chi đã chụp thông tin người thụ hưởng trước khi ký.
+
+#### Notes:
+- Trạng thái trong tài liệu phản ánh mã nguồn hiện tại, không xác nhận đã kết nối ngân hàng thật hoặc nghiệm thu nghiệp vụ trên MySQL.
+
+#### Pending:
+- Cần ngân hàng thật cung cấp biên nhận/kết quả ký số, công ty ban hành hệ số OT ban đêm và nghiệm thu các luồng với dữ liệu thực tế.
+
+2026-10-27 ; Changed - Ghi nhận quyền HR hủy đơn và contract ngày OT
+
+#### Mô tả:
+- Cập nhật IL-064/IL-066 và memory để ghi rõ quyền route so với scope nhân viên và cách mô tả ngày neo ca của OT trong OpenAPI generated.
+
+#### Notes:
+- API contract được sửa tại source annotation; file OpenAPI generated cần sinh lại từ backend.
+
+#### Pending:
+- Chưa kiểm tra OpenAPI sau generate hoặc xác nhận quyền bằng runtime.
+
+
+2026-10-27 ; Changed - Ghi quy tắc đối soát tạm ứng trước chốt bảng lương
+
+#### Mô tả:
+- Cập nhật flow tạm ứng, IL-065 và memory về snapshot tài khoản nhận, thứ tự sự kiện ngân hàng và cổng chặn `PROCESSING` trước duyệt lương.
+
+#### Notes:
+- Bảng lương đã duyệt là bất biến; kết quả ngân hàng muộn phải được xử lý bằng chứng từ và kỳ điều chỉnh riêng.
+
+#### Pending:
+- Chưa có kênh ngân hàng thật hoặc quy trình kỳ điều chỉnh tự động cho giao dịch đến muộn.
+
+
+2026-10-27 ; Documentation - Ghi nhận lỗi build frontend tạm thời hết bộ nhớ
+
+#### Mô tả:
+- Thêm IL-067 vào Issue Loop với dấu hiệu build Vite/Rolldown hết bộ nhớ và lần build lại thành công sau khi host hồi phục.
+
+#### Notes:
+- Chưa xác minh tiến trình gây cạn tài nguyên; không quy lỗi cho mã frontend.
+
+#### Pending:
+- Nếu tái diễn, đo tài nguyên host và tiến trình đồng thời để xác định nguyên nhân.
+
+
+2026-10-27 ; Changed - Cập nhật ma trận UI theo luồng đơn từ và chi trả V58
+
+#### Mô tả:
+- Cập nhật `docs/reviews/permission-ui-matrix.md` cho hủy đơn đã duyệt, chính sách OT DAY/NIGHT, chi tạm ứng có phản hồi ngân hàng và thử lại phần chi thất bại.
+
+#### Notes:
+- Không thay route/menu; các thao tác vẫn chịu grant và kiểm tra trạng thái/scope ở API.
+
+#### Pending:
+- Chưa nghiệm thu runtime theo từng vai trò và phản hồi ngân hàng thật.
+
+
+2026-10-27 ; Changed - Ghi quy tắc phân đoạn OT ở bản công và bảng lương
+
+#### Mô tả:
+- Bổ sung IL-066 và memory về nguồn OT theo ngày lịch, phút xác thực, khung DAY/NIGHT, chính sách hiệu lực và xử lý phần qua tháng.
+- Ghi yêu cầu cách ly bảng công cũ đã trả toàn bộ OT ở ngày neo để không chi hai lần.
+
+#### Notes:
+- Mã nguồn và V58 được ghi trong `core-backend/CHANGELOG.md`; tài liệu luồng OT nằm ở `docs/workflows/request-to-payroll.md` §3.4.
+
+#### Pending:
+- Cần build tuần tự, áp V58, kiểm trên MySQL và bổ sung cấu hình hệ số NIGHT do công ty ban hành.
+
+2026-10-27 ; Changed - Định nghĩa OT qua ngày theo thời điểm thực và khung chính sách
+
+#### Mô tả:
+- Cập nhật flow và memory về ngày neo lịch ca, tách OT theo ngày lịch và khung DAY/NIGHT, chính sách hiệu lực và xử lý giờ sang tháng sau.
+- Ghi IL-066 cho giới hạn cũ chặn OT đêm/qua ngày và nguy cơ dùng sai hệ số cả ngày neo.
+
+#### Notes:
+- Không seed hệ số đêm; thiếu chính sách hiệu lực thì dừng duyệt hoặc tính lương.
+
+#### Pending:
+- Cần hoàn thiện phân đoạn ở snapshot/payroll, OpenAPI, UI và kiểm tra runtime.
+
+
+2026-10-27 ; Changed - Ghi quy tắc xử lý chi lương thành công một phần
+
+#### Mô tả:
+- Cập nhật flow đơn từ đến bảng lương, Issue Loop và memory cho retry chỉ phần còn nợ, bảo toàn khoản đã trả và xác minh lại chữ ký lệnh.
+- Bổ sung biến cấu hình ngân hàng dạng trống trong `docker-compose.yml` và `.env.example`; không thêm khóa giả hay tự đánh dấu đã chi.
+
+#### Notes:
+- File khóa công khai ngân hàng thật phải được gắn vào container backend qua cấu hình triển khai riêng; thiếu khóa sẽ dừng đối soát.
+- Mã nguồn và V55 được ghi riêng trong `core-backend/CHANGELOG.md`.
+
+#### Pending:
+- Chưa cấu hình ngân hàng thật hoặc nghiệm thu đối soát runtime; cần áp V55 và sinh lại OpenAPI.
+
+2026-10-27 ; Fix - Ghi nhận rủi ro tạm ứng khấu trừ trước kết quả ngân hàng
+
+#### Mô tả:
+- Thêm IL-065 cho đường ghi chi tạm ứng bằng chứng từ nhập tay và báo cáo trừ cả khoản mới duyệt.
+- Cập nhật memory về nguồn xác nhận ngân hàng ký số, cách ly dữ liệu chi cũ và cùng nguồn khấu trừ cho bảng lương/báo cáo.
+
+#### Notes:
+- Chi tiết API, migration V56 và thay đổi tính báo cáo được ghi trong `core-backend/CHANGELOG.md`.
+
+#### Pending:
+- Chưa kiểm runtime với ngân hàng thật hoặc áp V56 trên MySQL; còn đối soát lịch sử và điều chỉnh khi kết quả đến sau khi bảng lương đã duyệt.
+
+2026-10-26 ; Changed - Ghi quy tắc hủy đơn nghỉ đã duyệt
+
+#### Mô tả:
+- Cập nhật flow đơn từ, memory và Issue Loop cho việc lưu dấu vết công, hoàn quỹ phép, giới hạn kỳ công và hồ sơ bảo hiểm khi hủy đơn đã duyệt.
+
+#### Notes:
+- Bản công/lương đã xác nhận, khóa, duyệt hoặc chi cần revision hay kỳ điều chỉnh riêng; không ghi đè.
+
+#### Pending:
+- Chưa có quy trình tự động điều chỉnh đơn cũ và bảng lương đã chi.
+
+2026-10-26 ; Changed - Đồng bộ ma trận lối vào chính sách tạm ứng và đối soát ngân hàng
+
+#### Mô tả:
+- Cập nhật `docs/reviews/permission-ui-matrix.md` cho quyền `salary-advance:policy_manage`, lối vào của HR và thao tác nạp phản hồi ngân hàng có chữ ký.
+
+#### Notes:
+- Ma trận mô tả UI theo OpenAPI V53; grant hiệu lực và scope vẫn do backend kiểm tra.
+
+#### Pending:
+- Chưa nghiệm thu màn hình bằng tài khoản demo và phản hồi ngân hàng thật.
+
+
+2026-10-26 ; Added - Ghi nhận quy tắc hạn mức tạm ứng của công ty
+
+#### Mô tả:
+- Ghi IL-061 cho việc đơn tạm ứng trước đây chưa bị kiểm hạn mức ở bước nộp và duyệt.
+- Cập nhật memory về chính sách có hiệu lực, quyền ban hành, cách cộng khoản chờ/đã duyệt và yêu cầu không đặt số tiền mặc định.
+
+#### Notes:
+- Mã nguồn và migration V52 được ghi riêng trong `core-backend/CHANGELOG.md`.
+
+#### Pending:
+- Cần áp migration trên MySQL và cấu hình chính sách công ty trước khi nhận đơn tạm ứng.
+
+2026-10-26 ; Changed - Ghi nhận ranh giới xác thực kết quả chi lương
+
+#### Mô tả:
+- Cập nhật `docs/workflows/request-to-payroll.md`, IL-055 và `memory/compensation-policy.md`: kết quả khoản chi chỉ được ghi sau khi xác minh phản hồi ký số từ khóa công khai ngân hàng tin cậy.
+- Ghi contract phản hồi từng khoản và giới hạn chưa có kết nối ngân hàng thật.
+
+#### Notes:
+- Việc nạp chứng từ ký số không đồng nghĩa hệ thống đã gửi lệnh hoặc nhận biên nhận từ ngân hàng.
+
+#### Pending:
+- Cấu hình khóa xác minh thực tế, tích hợp kênh ngân hàng, nghiệm thu luồng đối soát trên MySQL và bổ sung cơ chế lệnh chi thành công một phần.
+
+2026-10-26 ; Fix - Ghi nhận rủi ro GET bảng công lộ ngoài phạm vi
+
+#### Mô tả:
+- Thêm IL-063 về GET kỳ công có tác dụng tạo dữ liệu và GET xác nhận/dòng công thiếu lọc scope.
+- Ghi biện pháp phòng ngừa tách command khỏi query, kiểm grant theo phòng ban và phân biệt bản nháp với snapshot đã khóa.
+- Cập nhật `memory/permission-grant-runtime.md` về quy tắc quyền đọc bảng công và nguồn tính lương.
+
+#### Notes:
+- Mã nguồn backend và hợp đồng dự kiến được ghi trong changelog module.
+- Dùng IL-063 cho vấn đề bảng công để giữ IL-060 đã có từ trước cho sự cố Docker/Flyway.
+
+#### Pending:
+- Chưa nghiệm thu scope với tài khoản demo hoặc sinh lại OpenAPI.
+
+
+2026-10-26 ; Fix - Ghi nhận lỗi quyết định đơn vượt cổng xác nhận bảng công
+
+#### Mô tả:
+- Cập nhật IL-056 với nguyên nhân bước duyệt/từ chối giải trình, điểm danh từ xa và đổi ca thiếu khóa tháng/phòng ban chung với xác nhận bảng công.
+- Tăng Recurrence và bổ sung biện pháp phòng tránh kiểm đủ approve, reject và phản hồi đồng nghiệp.
+
+#### Notes:
+- Mã nguồn backend tương ứng được ghi trong `core-backend/CHANGELOG.md`; issue vẫn mở đến khi kiểm cạnh tranh thực tế.
+
+#### Pending:
+- Chưa kiểm runtime MySQL hoặc chạy test theo phạm vi task được giao.
+
+2026-10-26 ; Fix - Ghi nhận riêng sự đồng ý nghỉ không lương toàn phần
+
+#### Mô tả:
+- Cập nhật IL-057 với phát hiện từ review độc lập: nghỉ không lương toàn phần thiếu bước người lao động xác nhận.
+- Ghi biện pháp phòng ngừa kiểm hai loại xác nhận tách biệt và thu hồi consent khi HR phân loại lại.
+- Cập nhật `memory/compensation-policy.md` để ghi hai xác nhận riêng sau bước HR, thay quy tắc cũ xác nhận ngay lúc nộp.
+
+#### Notes:
+- Mã nguồn và migration V51 được ghi trong changelog backend; chưa coi issue đã resolved.
+
+#### Pending:
+- Chưa nghiệm thu hai nhánh xác nhận trên MySQL và UI.
+
+2026-10-26 ; Fix - Ghi nhận lỗi phương án đơn phép năm vượt quỹ bị xóa trước bước xác nhận
+
+#### Mô tả:
+- Cập nhật IL-057, tăng Recurrence cho lỗi tái diễn trong task tách lý do và HR phân loại; ghi nguyên nhân DTO không báo số ngày vượt quỹ, cách giữ phương án và chặn duyệt khi thiếu xác nhận của người lao động.
+
+#### Notes:
+- Issue tiếp tục mở cho đến khi kiểm chứng luồng trên MySQL và tài khoản nghiệp vụ.
+
+#### Pending:
+- Chưa kiểm thử runtime hoặc đối soát tính công thực tế cho trường hợp qua nhiều kỳ phép.
+
+2026-10-26 ; Fix - Ghi nhận thiếu kiểm tra scope khi xử lý bảng công phòng ban
+
+#### Mô tả:
+- Cập nhật IL-056 về nguyên nhân API xác nhận/trả bảng công trước đây chỉ kiểm mã quyền mà chưa xét grant trên phòng ban đích.
+- Ghi biện pháp phòng ngừa cho mọi lệnh nhận ID đơn vị từ URL, gồm trường hợp phòng ban chưa có nhân viên.
+
+#### Notes:
+- Mã nguồn kiểm scope được ghi ở `core-backend/CHANGELOG.md`; issue vẫn Open đến khi nghiệm thu runtime.
+
+#### Pending:
+- Chưa kiểm thử tài khoản có grant giới hạn phòng ban trên MySQL trong task rà soát này.
+
+2026-10-25 ; Fix - Ghi nhận lỗi dựng Docker và migration V42 dở dang
+
+#### Mô tả:
+- Ghi IL-060 về build backend bị chặn ở fixture kiểu dữ liệu và Flyway V42 giả định CHECK không tồn tại trên DB hiện hành.
+- Ghi thêm trường hợp V48 phải gỡ CHECK tham chiếu cột cũ trước khi đổi `leave_reason` thành `pay_policy` trên MySQL.
+
+#### Notes:
+- Giữ nguyên dữ liệu quỹ phép được tạo trước khi migration lỗi; tiếp tục migration bằng câu lệnh có kiểm tra trạng thái schema.
+
+#### Pending:
+- Đã xác nhận frontend và backend trả HTTP 200, Flyway thành công đến V48; chưa nghiệm thu nghiệp vụ bằng tài khoản demo.
+
+
+2026-10-25 ; Changed - Sửa mô hình lý do đơn nghỉ theo phản hồi người dùng
+
+#### Mô tả:
+- Cập nhật IL-059, memory và tài liệu flow: lý do là text tự do, chế độ tính công/lương do HR xác định riêng; nghỉ không phép là trạng thái công.
+
+#### Notes:
+- IL-059 tăng Recurrence do lần tách loại đơn trước vẫn giữ enum lý do.
+
+#### Pending:
+- Chưa xác nhận migration và UI runtime trên MySQL.
+
+2026-10-25 ; Changed - Ghi quyết định đối soát ngân hàng theo từng khoản chi
+
+#### Mô tả:
+- Cập nhật IL-055, tài liệu flow và memory theo hướng chụp người thụ hưởng lúc tạo lệnh, ghi kết quả ngân hàng kèm bằng chứng cho từng khoản chi.
+
+#### Notes:
+- Không backfill snapshot lệnh lịch sử từ hồ sơ ngân hàng hiện tại; dữ liệu hiện tại không chứng minh giao dịch cũ.
+
+#### Pending:
+- Chưa nghiệm thu migration V47 và kết quả đối soát trên MySQL; chưa có kết nối nhận phản hồi trực tiếp từ ngân hàng.
+
+
+2026-10-25 ; Changed - Ghi quyết định HR xác nhận bảng lương trước khi duyệt
+
+#### Mô tả:
+- Cập nhật IL-055 và memory về cổng HR xác nhận bản lương đã được Checker thẩm tra, dấu vân tay nội dung và điều kiện Giám đốc duyệt.
+
+#### Notes:
+- Bản lương bị trả phải tính revision mới; dấu vân tay bảng lương chưa thay thế snapshot tài khoản nhận tiền của lệnh chi.
+
+#### Pending:
+- Chưa kiểm runtime MySQL và chưa có kết quả ngân hàng theo từng khoản.
+
+2026-10-25 ; Changed - Cập nhật Issue Loop cho quyền phép năm có căn cứ
+
+#### Mô tả:
+- Cập nhật IL-057 với phát hiện số dư 12 ngày mặc định ở dữ liệu cũ và cách ly số dư chờ HR đối chiếu tại V44.
+- Ghi tiến độ tính định mức 12/14/16, thâm niên, tháng đủ điều kiện và bằng chứng biên dịch backend.
+
+#### Notes:
+- IL-057 vẫn mở vì chưa áp migration trên MySQL hoặc xác minh dữ liệu nhân sự thật.
+
+#### Pending:
+- Đối chiếu số dư legacy và chứng từ HR, kiểm luồng sử dụng quỹ trên cơ sở dữ liệu vận hành.
+
+2026-10-25 ; Changed - Ghi quy tắc đồng bộ đơn từ và kỳ công
+
+#### Mô tả:
+- Cập nhật IL-056 và memory về khóa giao dịch theo tháng giữa nộp đơn, xác nhận phòng ban và khóa bảng công; cập nhật tài liệu flow và ma trận quyền UI theo V44/V45.
+
+#### Notes:
+- Quy tắc dùng chung áp dụng cho các đường ghi đơn ảnh hưởng bảng công.
+
+#### Pending:
+- Cần xác minh migration V45 và giao dịch đồng thời trên MySQL.
+
+
+2026-10-25 ; Changed - Ghi nhận tiến độ triển khai luồng đơn từ
+
+#### Mô tả:
+- Cập nhật IL-056, IL-057 và IL-058 theo các thay đổi nghỉ phép, nghỉ chế độ, đổi ca, giải trình, điểm danh từ xa, tạm ứng và cổng chặn đơn trước khi khóa công.
+- Ghi IL-059 và làm rõ trong tài liệu/memory rằng các mã nghỉ là lý do hoặc chế độ trong một đơn xin nghỉ; OT là đơn làm thêm giờ riêng.
+- Đồng bộ tài liệu quyết định nghiệp vụ với trạng thái triển khai thực tế và các giới hạn còn mở.
+
+#### Notes:
+- Quỹ phép năm chưa tự tính theo điều kiện lao động/thâm niên; khoản trợ cấp BHXH chưa có xác nhận từ cơ quan bảo hiểm; ghi nhận tạm ứng đã chi hiện dựa trên chứng từ do kế toán nhập.
+
+#### Pending:
+- Kiểm migration và luồng thực tế trên MySQL, xử lý cạnh tranh nộp đơn/khóa công, OT đêm/qua ngày và hoàn thiện các điều kiện pháp lý còn thiếu.
+
+2026-10-25 ; Changed - Gộp tài liệu quy trình và ma trận role/permission
+
+#### Mô tả:
+- Nhập toàn bộ phần xác nhận bảng lương, phê duyệt, lệnh chi, ngân hàng và đối soát từ `docs/workflows/payroll-approval-disbursement.md` vào mục 5 của `docs/workflows/request-to-payroll.md`; bỏ file tách riêng và cập nhật liên kết nội bộ.
+- Nhập bảng role → trang đầu → route từ `docs/reviews/role-ui-map.md` vào `docs/reviews/permission-ui-matrix.md`; bỏ file role map tài liệu và bản rà soát UI cũ `docs/reviews/ui-permission-entry-audit.md` đã được ma trận thay thế.
+- Cập nhật liên kết trong issue IL-037/IL-055, rút gọn `memory/compensation-policy.md`, cập nhật `memory/permission-grant-runtime.md` và ghi quy ước tài liệu chuẩn ở `memory/agent-documentation-structure.md`.
+
+#### Notes:
+- Tài liệu kiến trúc lịch sử về đa tenant và đa ngân hàng giữ riêng vì là thiết kế kiến trúc khác phạm vi; tài liệu quy trình hiện hành nằm tại `docs/workflows/request-to-payroll.md`.
+- `frontend/src/config/roleUiMap.tsx` vẫn là nguồn cấu hình chạy thật; ma trận Markdown là tài liệu đối chiếu và chưa được rà lại bằng tài khoản demo trong lần gộp này.
+
+#### Pending:
+- Các khoảng trống triển khai đã liệt kê trong tài liệu quy trình vẫn chưa được xử lý bằng mã nguồn.
+
+
+2026-10-24 ; Changed - Bổ sung luồng nghỉ chế độ và phân biệt nguồn chi
+
+#### Mô tả:
+- Bổ sung vào `docs/workflows/request-to-payroll.md` flow nghỉ ốm/chăm con ốm, thai sản, dưỡng sức và nghỉ việc riêng hưởng lương; nêu điều kiện, chứng từ, xác minh HR, tác động công/lương, hồ sơ BHXH và sơ đồ tuần tự.
+- Cập nhật `memory/compensation-policy.md` và issue IL-058 về thiếu mã đơn và quy trình giải quyết trợ cấp.
+
+#### Notes:
+- Nghỉ chế độ không tự trừ phép năm; trợ cấp BHXH và lương doanh nghiệp là hai nguồn chi riêng. Đây là thiết kế mục tiêu, chưa phải tính năng đã triển khai.
+
+#### Pending:
+- Chưa triển khai loại đơn, chứng từ, trạng thái, tích hợp BHXH, bảng công và payroll tương ứng; chưa kiểm runtime.
+
+
+2026-10-24 ; Changed - Làm rõ quỹ phép năm và đơn nghỉ vượt số dư
+
+#### Mô tả:
+- Bổ sung vào `docs/workflows/request-to-payroll.md` căn cứ phép năm, cách theo dõi quỹ theo kỳ, xử lý đơn nghỉ vượt quỹ bằng phương án nhân viên xác nhận phần có lương/không lương, ví dụ 3/5 ngày và các trường hợp cạnh tranh, hủy, qua kỳ.
+- Cập nhật `memory/compensation-policy.md` và issue IL-057 về mô hình `leaveBalance` hiện tại chưa đáp ứng flow mục tiêu.
+
+#### Notes:
+- Không tự chuyển ngày vượt quỹ thành nghỉ không lương; việc đó cần người lao động đồng ý và người có quyền duyệt. Đây là đặc tả mục tiêu, chưa sửa nghiệp vụ đang chạy.
+
+#### Pending:
+- Chưa triển khai sổ phép theo kỳ, cách tính quyền lợi theo từng nhân viên, đơn nghỉ hỗn hợp, UI xác nhận và tính lại công/lương tương ứng.
+
+
+2026-10-24 ; Added - Đặc tả toàn bộ luồng đơn từ đến chi trả lương
+
+#### Mô tả:
+- Thêm `docs/workflows/request-to-payroll.md` cho nghỉ phép, nghỉ không lương, OT, đổi ca, giải trình, điểm danh từ xa, tạm ứng, khóa công và tác động lương.
+- Thêm `docs/workflows/payroll-approval-disbursement.md` cho HR xác nhận bảng lương, giám đốc duyệt, kế toán lập/gửi lệnh, ngân hàng phản hồi và đối soát; có sơ đồ tuần tự, trạng thái, nhánh lỗi và tiêu chí nghiệm thu.
+- Ghi quyết định nghiệp vụ vào `memory/compensation-policy.md` và issue IL-055–IL-056 cho các phần chưa triển khai.
+
+#### Notes:
+- Tách rõ chức năng hiện có khỏi trạng thái mục tiêu ở từng loại đơn; thao tác `export-unc` hiện không gửi tiền sang ngân hàng.
+
+#### Pending:
+- Chưa sửa các lỗi/gap từng loại đơn, xác nhận bảng lương riêng của HR, tích hợp ngân hàng và đối soát kết quả từng khoản; còn phải chốt kênh ngân hàng và phương án ký lệnh.
+
+
 2026-10-24 ; Changed - Đồng bộ chứng cứ thử chi và phạm vi workflow lương
 
 #### Mô tả:
@@ -2579,3 +3117,25 @@
 
 #### Pending:
 - Cần bổ sung các contract và UI còn thiếu trong ma trận, sau đó đối chiếu runtime từng vai trò.
+
+2026-10-27 ; Documentation - Ghi ranh giới hồ sơ điều chỉnh sau chốt lương
+
+#### Mô tả:
+- Cập nhật docs/workflows/request-to-payroll.md, memory/compensation-policy.md và IL-068 về hồ sơ tiếp nhận V61, nguồn chứng cứ và giới hạn chưa tính được nghĩa vụ tiền.
+
+#### Notes:
+- Không suy diễn số tiền chi/thu hồi từ lý do đơn hoặc tệp chưa được đối soát; giữ nguyên bảng lương đã duyệt/đã trả.
+
+#### Pending:
+- Cần thiết kế và triển khai bản tính chênh có phiên bản, phê duyệt độc lập và đối soát nghĩa vụ sau khi quyết định chính sách được chốt.
+
+2026-10-27 ; Changed - Ghi quy tắc tiếp nhận đơn đến muộn sau kỳ lương đã chi
+
+#### Mô tả:
+- Bổ sung IL-068 và memory/compensation-policy.md về pre-intake V65, người ủy quyền, hạn nộp, cổng đặc cách và liên kết source PENDING với hồ sơ điều chỉnh.
+
+#### Notes:
+- Mở lại bảng công chỉ tạo revision mới; không sửa bảng lương hoặc kết quả ngân hàng đã trả.
+
+#### Pending:
+- Chưa nghiệm thu V65 trên MySQL, OpenAPI, UI và luồng thao tác từng vai trò.

@@ -1,16 +1,18 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, App, Button, Form, Input, InputNumber, Popconfirm, Select, Table, Tag } from 'antd';
+import { Alert, App, Button, DatePicker, Form, Input, InputNumber, Modal, Popconfirm, Select, Table, Tag } from 'antd';
 import dayjs from 'dayjs';
 import { salaryAdvanceApi } from '../../api/salaryAdvanceApi';
 import { compensationApi } from '../../api/compensationApi';
 import { useAuth } from '../../context/AuthContext';
-import { getRequestStatusLabel } from '../../utils/displayLabels';
+import { getRequestStatusLabel, getAdvanceDisbursementStatusLabel } from '../../utils/displayLabels';
 
 const money = (value) => `${Number(value || 0).toLocaleString('vi-VN')} đ`;
 
 export const SalaryAdvances = () => {
   const { message } = App.useApp();
   const [form] = Form.useForm();
+  const [disbursementForm] = Form.useForm();
+  const [policyForm] = Form.useForm();
   const { hasPermission } = useAuth();
   const today = dayjs();
   const [month, setMonth] = useState(today.month() + 1);
@@ -21,15 +23,45 @@ export const SalaryAdvances = () => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const canApprove = hasPermission('payroll:adjustment_create');
+  const canDisburse = hasPermission('disbursement:create');
+  const canManagePolicy = hasPermission('salary-advance:policy_manage');
+  const canViewAdvances = hasPermission('payroll:read_all') || canApprove || canDisburse;
+  const [currentPolicy, setCurrentPolicy] = useState(null);
+  const [policies, setPolicies] = useState([]);
+  const [policyLoading, setPolicyLoading] = useState(false);
+  const [policyError, setPolicyError] = useState('');
+  const [policyOpen, setPolicyOpen] = useState(false);
+  const [disbursementId, setDisbursementId] = useState(null);
+  const [bankResultId, setBankResultId] = useState(null);
+  const [bankResult, setBankResult] = useState(null);
+  const [bankFileName, setBankFileName] = useState('');
+  const [rejectingAdvance, setRejectingAdvance] = useState(null);
+  const [rejectionForm] = Form.useForm();
 
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
-    try { setRows(await salaryAdvanceApi.getAdvances(month, year) || []); }
+    try { setRows(canViewAdvances ? await salaryAdvanceApi.getAdvances(month, year) || [] : []); }
     catch { setRows([]); setError('Không tải được danh sách tạm ứng trong phạm vi được xem.'); }
     finally { setLoading(false); }
-  }, [month, year]);
+  }, [month, year, canViewAdvances]);
   useEffect(() => { load(); }, [load]);
+  const loadPolicies = useCallback(async () => {
+    setPolicyLoading(true);
+    setPolicyError('');
+    setCurrentPolicy(null);
+    try {
+      const [currentResult, historyResult] = await Promise.allSettled([
+        salaryAdvanceApi.getCurrentPolicy(month, year),
+        canManagePolicy ? salaryAdvanceApi.getPolicies() : Promise.resolve([]),
+      ]);
+      if (currentResult.status === 'fulfilled') setCurrentPolicy(currentResult.value?.id ? currentResult.value : null);
+      else { setCurrentPolicy(null); setPolicyError('Không tải được chính sách tạm ứng của kỳ. Vui lòng thử lại.'); }
+      if (historyResult.status === 'fulfilled') setPolicies(Array.isArray(historyResult.value) ? historyResult.value : []);
+      else { setPolicies([]); message.error('Không tải được lịch sử chính sách tạm ứng.'); }
+    } finally { setPolicyLoading(false); }
+  }, [month, year, canManagePolicy, message]);
+  useEffect(() => { loadPolicies(); }, [loadPolicies]);
   useEffect(() => {
     if (!canApprove) return;
     let active = true;
@@ -44,17 +76,80 @@ export const SalaryAdvances = () => {
     catch (err) { message.error(err?.response?.data?.message || 'Không thể xử lý yêu cầu tạm ứng.'); }
     finally { setBusy(false); }
   };
+  const recordDisbursement = async (values) => {
+    setBusy(true);
+    try {
+      await salaryAdvanceApi.recordDisbursement(disbursementId, values.reference.trim(), values.evidence.trim());
+      message.success('Đã gửi yêu cầu chi tạm ứng. Đang chờ phản hồi ngân hàng.');
+      setDisbursementId(null);
+      disbursementForm.resetFields();
+      await load();
+    } catch (err) {
+      message.error(err?.response?.data?.message || 'Không thể ghi nhận khoản chi tạm ứng.');
+    } finally { setBusy(false); }
+  };
+  const readBankResultFile = async (file) => {
+    setBankResult(null);
+    setBankFileName('');
+    if (!file) return;
+    try {
+      const parsed = JSON.parse((await file.text()).replace(/^\uFEFF/, ''));
+      if (typeof parsed.payload !== 'string' || !parsed.payload || parsed.payload.length > 10000
+        || typeof parsed.signature !== 'string' || !parsed.signature.trim() || parsed.signature.length > 2000) {
+        throw new Error('Tệp cần chứa payload và signature hợp lệ.');
+      }
+      setBankResult({ payload: parsed.payload, signature: parsed.signature });
+      setBankFileName(file.name);
+    } catch (err) { message.error(err.message || 'Không đọc được phản hồi ngân hàng.'); }
+  };
+  const receiveBankResult = async () => {
+    if (!bankResultId || !bankResult) return;
+    setBusy(true);
+    try {
+      await salaryAdvanceApi.receiveSignedBankResult(bankResultId, bankResult.payload, bankResult.signature);
+      message.success('Đã xác minh và ghi nhận kết quả ngân hàng.');
+      setBankResultId(null);
+      setBankResult(null);
+      setBankFileName('');
+      await load();
+    } catch (err) { message.error(err?.response?.data?.message || 'Không thể xác minh phản hồi ngân hàng.'); }
+    finally { setBusy(false); }
+  };
+  const rejectAdvance = async (values) => {
+    setBusy(true);
+    try {
+      await salaryAdvanceApi.rejectAdvance(rejectingAdvance.id, values.reason.trim());
+      message.success('Đã từ chối tạm ứng.');
+      setRejectingAdvance(null);
+      rejectionForm.resetFields();
+      await load();
+    } catch (err) {
+      message.error(err?.response?.data?.message || 'Không thể từ chối yêu cầu tạm ứng.');
+    } finally { setBusy(false); }
+  };
   const columns = [
     { title: 'Nhân viên', dataIndex: 'fullName', key: 'fullName', render: (value) => <span title={value}>{value || 'Chưa xác định'}</span> },
     { title: 'Số tiền', dataIndex: 'amount', key: 'amount', render: money },
     { title: 'Lý do', dataIndex: 'reason', key: 'reason', render: (value) => <span title={value}>{value || 'Không có'}</span> },
-    { title: 'Trạng thái', dataIndex: 'status', key: 'status', render: (value) => <Tag>{getRequestStatusLabel(value)}</Tag> },
-    { title: 'Thao tác', key: 'action', render: (_, row) => canApprove && row.status === 'PENDING' && <div className="flex gap-2">
-      <Popconfirm title="Phê duyệt khoản tạm ứng này?" onConfirm={() => decide(salaryAdvanceApi.approveAdvance, row.id, 'Đã phê duyệt tạm ứng.')}><Button size="small" loading={busy}>Duyệt</Button></Popconfirm>
-      <Popconfirm title="Từ chối khoản tạm ứng này?" onConfirm={() => decide(salaryAdvanceApi.rejectAdvance, row.id, 'Đã từ chối tạm ứng.')}><Button size="small" danger loading={busy}>Từ chối</Button></Popconfirm>
+    { title: 'Trạng thái', key: 'status', render: (_, row) => <div><Tag>{getRequestStatusLabel(row.status)}</Tag>{row.rejectionReason && <div className="mt-1 max-w-52 whitespace-normal text-xs text-rose-700" title={row.rejectionReason}>Lý do từ chối: {row.rejectionReason}</div>}</div> },
+    { title: 'Chi tạm ứng', key: 'disbursement', render: (_, row) => <div className="space-y-1">
+      <Tag>{row.status === 'APPROVED' ? getAdvanceDisbursementStatusLabel(row.disbursementStatus) : 'Chưa đến bước chi'}</Tag>
+      {row.disbursementReference && <div className="text-xs text-slate-600" title={row.disbursementReference}>Tham chiếu lệnh chi: {row.disbursementReference}</div>}
+      {row.bankTransactionId && <div className="text-xs text-slate-600" title={row.bankTransactionId}>Giao dịch ngân hàng: {row.bankTransactionId}</div>}
+      {row.bankEvidenceReference && <div className="text-xs text-slate-600" title={row.bankEvidenceReference}>Chứng từ ngân hàng: {row.bankEvidenceReference}</div>}
+      {row.disbursementFailureReason && <div className="text-xs text-rose-700" title={row.disbursementFailureReason}>{row.disbursementFailureReason}</div>}
+    </div> },
+    { title: 'Thao tác', key: 'action', render: (_, row) => <div className="flex flex-wrap gap-2">
+      {canApprove && row.status === 'PENDING' && <>
+        <Popconfirm title="Phê duyệt khoản tạm ứng này?" onConfirm={() => decide(salaryAdvanceApi.approveAdvance, row.id, 'Đã phê duyệt tạm ứng.')}><Button size="small" loading={busy}>Duyệt</Button></Popconfirm>
+        <Button size="small" danger loading={busy} onClick={() => { setRejectingAdvance(row); rejectionForm.resetFields(); }}>Từ chối</Button>
+      </>}
+      {canDisburse && row.status === 'APPROVED' && ['PENDING', 'FAILED'].includes(row.disbursementStatus) && <Button size="small" onClick={() => setDisbursementId(row.id)}>{row.disbursementStatus === 'FAILED' ? 'Gửi lại lệnh chi' : 'Gửi lệnh chi'}</Button>}
+      {canDisburse && row.status === 'APPROVED' && row.disbursementStatus === 'PROCESSING' && <Button size="small" onClick={() => { setBankResultId(row.id); setBankResult(null); setBankFileName(''); }}>Nạp phản hồi ngân hàng</Button>}
     </div> },
   ];
   const createForEmployee = async (values) => {
+    if (!currentPolicy || policyLoading) return;
     setBusy(true);
     try {
       await salaryAdvanceApi.createAdvance({ userId: values.userId, month, year, amount: values.amount, reason: values.reason?.trim() || '' });
@@ -64,6 +159,23 @@ export const SalaryAdvances = () => {
     } catch (err) { message.error(err?.response?.data?.message || 'Không thể tạo yêu cầu tạm ứng.'); }
     finally { setBusy(false); }
   };
+  const createPolicy = async (values) => {
+    setBusy(true);
+    try {
+      await salaryAdvanceApi.createPolicy({
+        effectiveFrom: values.effectiveFrom.format('YYYY-MM-DD'),
+        effectiveTo: values.effectiveTo?.format('YYYY-MM-DD') || null,
+        maxPerRequest: values.maxPerRequest,
+        maxPerMonth: values.maxPerMonth,
+        sourceNote: values.sourceNote.trim(),
+      });
+      message.success('Đã ban hành chính sách tạm ứng.');
+      setPolicyOpen(false);
+      policyForm.resetFields();
+      await loadPolicies();
+    } catch (err) { message.error(err?.response?.data?.message || 'Không thể ban hành chính sách tạm ứng.'); }
+    finally { setBusy(false); }
+  };
 
   return <div className="space-y-5 pb-12">
     <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5">
@@ -71,21 +183,59 @@ export const SalaryAdvances = () => {
       <div className="flex flex-wrap gap-2">
         <Select aria-label="Chọn tháng" value={month} onChange={setMonth} className="w-32" options={Array.from({ length: 12 }, (_, index) => ({ value: index + 1, label: `Tháng ${index + 1}` }))} />
         <Select aria-label="Chọn năm" value={year} onChange={setYear} className="w-28" options={Array.from({ length: 5 }, (_, index) => ({ value: today.year() - 2 + index, label: String(today.year() - 2 + index) }))} />
-        <Button onClick={load} loading={loading}>Tải lại</Button>
+        <Button onClick={() => { load(); loadPolicies(); }} loading={loading || policyLoading}>Tải lại</Button>
       </div>
     </header>
     {error && <Alert type="error" showIcon message={error} />}
-    <section className="rounded-2xl border border-slate-200 bg-white p-5"><Table rowKey="id" loading={loading} columns={columns} dataSource={rows} pagination={{ pageSize: 15 }} scroll={{ x: 700 }} locale={{ emptyText: 'Chưa có yêu cầu tạm ứng' }} /></section>
+    <section className="rounded-2xl border border-slate-200 bg-white p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="font-bold text-slate-800">Chính sách tạm ứng kỳ {month}/{year}</h3>{canManagePolicy && <Button type="primary" onClick={() => setPolicyOpen(true)}>Ban hành chính sách</Button>}</div>
+      {policyLoading ? <p className="mt-3 text-sm text-slate-500">Đang tải chính sách...</p> : policyError ? <Alert className="mt-3" type="error" showIcon message={policyError} /> : currentPolicy ? <div className="mt-3 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4"><p>Tối đa mỗi đơn: <strong>{money(currentPolicy.maxPerRequest)}</strong></p><p>Tối đa mỗi tháng: <strong>{money(currentPolicy.maxPerMonth)}</strong></p><p>Hiệu lực: <strong>{currentPolicy.effectiveFrom} → {currentPolicy.effectiveTo || 'Chưa xác định'}</strong></p><p className="break-words" title={currentPolicy.sourceNote}>Căn cứ: <strong>{currentPolicy.sourceNote}</strong></p></div> : <Alert className="mt-3" type="warning" showIcon message="Kỳ này chưa có chính sách tạm ứng được ban hành." />}
+    </section>
+    {canViewAdvances && <section className="rounded-2xl border border-slate-200 bg-white p-5"><Table rowKey="id" loading={loading} columns={columns} dataSource={rows} pagination={{ pageSize: 15 }} scroll={{ x: 700 }} locale={{ emptyText: 'Chưa có yêu cầu tạm ứng' }} /></section>}
+    {canManagePolicy && <section className="rounded-2xl border border-slate-200 bg-white p-5"><h3 className="mb-3 font-bold text-slate-800">Lịch sử chính sách</h3><Table rowKey="id" loading={policyLoading} dataSource={policies} pagination={{ pageSize: 10 }} columns={[{ title: 'Bắt đầu', dataIndex: 'effectiveFrom', key: 'from' }, { title: 'Kết thúc', dataIndex: 'effectiveTo', key: 'to', render: (value) => value || 'Chưa xác định' }, { title: 'Mỗi đơn', dataIndex: 'maxPerRequest', key: 'perRequest', render: money }, { title: 'Mỗi tháng', dataIndex: 'maxPerMonth', key: 'perMonth', render: money }, { title: 'Căn cứ', dataIndex: 'sourceNote', key: 'sourceNote', render: (value) => <span title={value}>{value}</span> }]} /></section>}
     {canApprove && <section className="rounded-2xl border border-slate-200 bg-white p-5">
       <h3 className="mb-3 font-bold text-slate-800">Tạo yêu cầu cho nhân viên</h3>
       <Form form={form} layout="vertical" onFinish={createForEmployee}>
         <div className="grid grid-cols-1 gap-x-4 md:grid-cols-2">
           <Form.Item name="userId" label="Nhân viên" rules={[{ required: true, message: 'Chọn nhân viên' }]}><Select showSearch optionFilterProp="label" options={employees.map((item) => ({ value: item.id, label: item.fullName }))} placeholder="Chọn nhân viên trong phạm vi quản lý" /></Form.Item>
-          <Form.Item name="amount" label="Số tiền (đ)" rules={[{ required: true, message: 'Nhập số tiền' }]}><InputNumber className="w-full" min={10000} precision={0} /></Form.Item>
+          <Form.Item name="amount" label="Số tiền (đ)" rules={[{ required: true, message: 'Nhập số tiền' }, { validator: (_, value) => value && currentPolicy && value > currentPolicy.maxPerRequest ? Promise.reject(new Error('Số tiền vượt hạn mức mỗi đơn.')) : Promise.resolve() }]}><InputNumber className="w-full" min={1} max={currentPolicy?.maxPerRequest} precision={0} disabled={!currentPolicy || policyLoading} /></Form.Item>
         </div>
         <Form.Item name="reason" label="Lý do"><Input.TextArea rows={2} maxLength={1000} /></Form.Item>
-        <Button type="primary" htmlType="submit" loading={busy}>Tạo yêu cầu tạm ứng</Button>
+        <Button type="primary" htmlType="submit" loading={busy} disabled={!currentPolicy || policyLoading}>Tạo yêu cầu tạm ứng</Button>
       </Form>
     </section>}
+    <Modal title="Ban hành chính sách tạm ứng" open={policyOpen} onCancel={() => { if (!busy) { setPolicyOpen(false); policyForm.resetFields(); } }} footer={null} destroyOnHidden>
+      <Form form={policyForm} layout="vertical" onFinish={createPolicy}>
+        <div className="grid grid-cols-1 gap-x-3 sm:grid-cols-2">
+          <Form.Item name="effectiveFrom" label="Áp dụng từ ngày" rules={[{ required: true, message: 'Chọn ngày bắt đầu' }]}><DatePicker className="w-full" format="DD/MM/YYYY" /></Form.Item>
+          <Form.Item name="effectiveTo" label="Đến ngày (để trống nếu chưa xác định)"><DatePicker className="w-full" format="DD/MM/YYYY" /></Form.Item>
+          <Form.Item name="maxPerRequest" label="Tối đa mỗi đơn (đ)" rules={[{ required: true, message: 'Nhập hạn mức mỗi đơn' }]}><InputNumber className="w-full" min={1} precision={0} /></Form.Item>
+          <Form.Item name="maxPerMonth" label="Tối đa mỗi tháng (đ)" rules={[{ required: true, message: 'Nhập hạn mức tháng' }]}><InputNumber className="w-full" min={1} precision={0} /></Form.Item>
+        </div>
+        <Form.Item name="sourceNote" label="Căn cứ ban hành" rules={[{ required: true, whitespace: true, message: 'Nhập căn cứ ban hành' }]}><Input.TextArea rows={3} maxLength={1000} showCount /></Form.Item>
+        <Button type="primary" htmlType="submit" loading={busy}>Ban hành</Button>
+      </Form>
+    </Modal>
+    <Modal title="Từ chối tạm ứng" open={rejectingAdvance != null} onCancel={() => { if (!busy) { setRejectingAdvance(null); rejectionForm.resetFields(); } }} footer={null} destroyOnHidden>
+      <p className="mb-3 text-sm text-slate-600">Nhân viên: {rejectingAdvance?.fullName || 'Chưa xác định'}</p>
+      <Form form={rejectionForm} layout="vertical" onFinish={rejectAdvance}>
+        <Form.Item name="reason" label="Lý do từ chối" rules={[{ required: true, whitespace: true, message: 'Nhập lý do từ chối' }]}><Input.TextArea rows={4} maxLength={500} showCount placeholder="Nêu rõ căn cứ từ chối tạm ứng" /></Form.Item>
+        <Button danger htmlType="submit" loading={busy}>Xác nhận từ chối</Button>
+      </Form>
+    </Modal>
+    <Modal title="Gửi lệnh chi tạm ứng" open={disbursementId != null} onCancel={() => { if (!busy) { setDisbursementId(null); disbursementForm.resetFields(); } }} footer={null} destroyOnHidden>
+      <p className="mb-3 text-sm text-slate-600">Bước này chỉ chuyển khoản tạm ứng sang trạng thái chờ kết quả ngân hàng; chưa khấu trừ bảng lương.</p>
+      <Form form={disbursementForm} layout="vertical" onFinish={recordDisbursement}>
+        <Form.Item name="reference" label="Mã tham chiếu lệnh chi" rules={[{ required: true, whitespace: true, message: 'Nhập mã tham chiếu lệnh chi' }]}><Input maxLength={255} /></Form.Item>
+        <Form.Item name="evidence" label="Chứng từ gửi lệnh / thông tin đối chiếu" rules={[{ required: true, whitespace: true, message: 'Nhập chứng từ gửi lệnh' }]}><Input.TextArea rows={3} maxLength={1000} /></Form.Item>
+        <Button type="primary" htmlType="submit" loading={busy}>Gửi lệnh chi</Button>
+      </Form>
+    </Modal>
+    <Modal title="Nạp phản hồi chi tạm ứng từ ngân hàng" open={bankResultId != null} onCancel={() => { if (!busy) { setBankResultId(null); setBankResult(null); setBankFileName(''); } }} onOk={receiveBankResult} okText="Xác minh kết quả" okButtonProps={{ disabled: !bankResult, loading: busy }} destroyOnHidden>
+      <Alert type="info" showIcon className="mb-3" message="Tệp JSON chứa payload gốc và signature do ngân hàng ký. Chỉ kết quả xác minh thành công mới được ghi nhận là đã chi." />
+      <label htmlFor="advance-bank-result" className="mb-2 block text-sm font-medium text-slate-700">Tệp phản hồi ngân hàng</label>
+      <input id="advance-bank-result" type="file" accept=".json,application/json" onChange={(event) => readBankResultFile(event.target.files?.[0])} className="block w-full text-sm text-slate-700" />
+      {bankFileName && <p className="mt-2 break-words text-sm text-slate-600" title={bankFileName}>Đã chọn: {bankFileName}</p>}
+    </Modal>
   </div>;
 };

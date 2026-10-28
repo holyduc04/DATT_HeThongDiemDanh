@@ -15,16 +15,17 @@ import {
   Paperclip,
   RefreshCw,
 } from 'lucide-react';
-import { Modal, Form, Input, Select, DatePicker, TimePicker, Upload, App, Tabs, Tooltip } from 'antd';
+import { Modal, Form, Input, Select, DatePicker, TimePicker, Upload, App, Tabs, Tooltip, Alert } from 'antd';
 import dayjs from 'dayjs';
-import { getLeaveRequestTypeLabel, getRequestStatusLabel, LEAVE_REQUEST_TYPE_OPTIONS } from '../../utils/displayLabels';
+import { getLeavePayPolicyLabel, getRequestKindLabel, getRequestStatusLabel, getInsuranceClaimStatusLabel, getLeavePayTypeLabel, getPersonalLeaveEventLabel } from '../../utils/displayLabels';
 import { useAuth } from '../../context/AuthContext';
 
 export const EmployeeLeaves = () => {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const { user, hasPermission, hasAnyPermission } = useAuth();
   const canViewLeaves = hasAnyPermission(['leave:read_own', 'leave:submit', 'leave:submit_own']);
   const canSubmitLeave = hasAnyPermission(['leave:submit', 'leave:submit_own']);
+  const canCancelLeave = hasPermission('leave:cancel_own');
   const canViewShiftChanges = hasAnyPermission(['shift:swap_propose', 'shift:swap_accept']);
   const canSubmitShiftChange = hasPermission('shift:swap_propose');
   const canSubmitCorrection = hasPermission('correction:submit');
@@ -46,9 +47,22 @@ export const EmployeeLeaves = () => {
 
   // Modals
   const [leaveModalOpen, setLeaveModalOpen] = useState(false);
+  const [cancelLeaveItem, setCancelLeaveItem] = useState(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [otModalOpen, setOtModalOpen] = useState(false);
   const [shiftModalOpen, setShiftModalOpen] = useState(false);
   const [correctionModalOpen, setCorrectionModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [annualPreview, setAnnualPreview] = useState(null);
+  const [annualBalance, setAnnualBalance] = useState(null);
+  const [annualPreviewError, setAnnualPreviewError] = useState('');
+  const [availablePeers, setAvailablePeers] = useState([]);
+  const [peersLoading, setPeersLoading] = useState(false);
+  const [peerRejectId, setPeerRejectId] = useState(null);
+  const [peerRejectReason, setPeerRejectReason] = useState('');
+  const [otSchedules, setOtSchedules] = useState([]);
+  const [attachmentLeaveId, setAttachmentLeaveId] = useState(null);
+  const [attachmentFile, setAttachmentFile] = useState(null);
 
   const acceptShiftChange = async (id) => {
     setSubmitting(true);
@@ -63,9 +77,89 @@ export const EmployeeLeaves = () => {
     }
   };
 
+  const rejectShiftChange = async () => {
+    if (!peerRejectReason.trim()) {
+      message.warning('Vui lòng nhập lý do không nhận đổi ca.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await leaveApi.rejectShiftSwap(peerRejectId, peerRejectReason.trim());
+      message.success('Đã phản hồi đề nghị đổi ca.');
+      setPeerRejectId(null);
+      setPeerRejectReason('');
+      await loadData();
+    } catch {
+      message.error('Không thể phản hồi đề nghị đổi ca. Vui lòng thử lại.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const [leaveForm] = Form.useForm();
+  const [otForm] = Form.useForm();
   const [shiftForm] = Form.useForm();
   const [correctionForm] = Form.useForm();
+  const selectedLeaveDates = Form.useWatch('dateRange', leaveForm);
+  const selectedOtDate = Form.useWatch('targetDate', otForm);
+  const selectedShiftDate = Form.useWatch('targetDate', shiftForm);
+  const selectedRequestedShift = Form.useWatch('requestedShiftId', shiftForm);
+
+  useEffect(() => {
+    otForm.setFieldValue('otShiftId', undefined);
+    if (!otModalOpen || !selectedOtDate) {
+      setOtSchedules([]);
+      return;
+    }
+    let active = true;
+    const date = selectedOtDate.format('YYYY-MM-DD');
+    scheduleApi.getSchedules(date, date)
+      .then((rows) => {
+        if (active) setOtSchedules(Array.isArray(rows) ? rows.filter((item) => String(item.userId) === String(user?.id)) : []);
+      })
+      .catch(() => { if (active) { setOtSchedules([]); message.warning('Không tải được ca đã phân cho ngày làm thêm.'); } });
+    return () => { active = false; };
+  }, [otModalOpen, selectedOtDate, otForm, user?.id, message]);
+
+  useEffect(() => {
+    shiftForm.setFieldValue('targetUserId', undefined);
+    if (!shiftModalOpen || !selectedShiftDate || !selectedRequestedShift) {
+      setAvailablePeers([]);
+      return;
+    }
+    let active = true;
+    setPeersLoading(true);
+    leaveApi.getAvailablePeers(selectedShiftDate.format('YYYY-MM-DD'), selectedRequestedShift)
+      .then((peers) => { if (active) setAvailablePeers(Array.isArray(peers) ? peers : []); })
+      .catch(() => { if (active) { setAvailablePeers([]); message.warning('Không tải được đồng nghiệp phù hợp cho ca này.'); } })
+      .finally(() => { if (active) setPeersLoading(false); });
+    return () => { active = false; };
+  }, [shiftModalOpen, selectedShiftDate, selectedRequestedShift, shiftForm, message]);
+
+  useEffect(() => {
+    if (!selectedLeaveDates?.[0] || !selectedLeaveDates?.[1]) {
+      setAnnualPreview(null);
+      setAnnualBalance(null);
+      setAnnualPreviewError('');
+      return;
+    }
+    let active = true;
+    setAnnualPreview(null);
+    setAnnualPreviewError('');
+    const startDate = selectedLeaveDates[0].format('YYYY-MM-DD');
+    const endDate = selectedLeaveDates[1].format('YYYY-MM-DD');
+    Promise.all([
+      leaveApi.previewAnnualLeave(startDate, endDate),
+      leaveApi.getMyBalance(selectedLeaveDates[0].year()),
+    ]).then(([preview, balance]) => {
+      if (!active) return;
+      setAnnualPreview(preview);
+      setAnnualBalance(balance);
+    }).catch(() => {
+      if (active) setAnnualPreviewError('Không tính được số ngày phép cho khoảng thời gian này. Vui lòng chọn lại hoặc thử lại sau.');
+    });
+    return () => { active = false; };
+  }, [selectedLeaveDates]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -99,21 +193,17 @@ export const EmployeeLeaves = () => {
     loadData();
   }, [loadData]);
 
-  // Submit leave or overtime using the codes defined by the backend contract.
+  // The employee supplies a free-text reason; HR determines the pay policy later.
   const handleLeaveSubmit = async (values) => {
     setSubmitting(true);
     try {
-      const formData = new FormData();
-      formData.append('type', values.type);
-      formData.append('startDate', values.dateRange[0].format('YYYY-MM-DD'));
-      formData.append('endDate', values.dateRange[1].format('YYYY-MM-DD'));
-      formData.append('reason', values.reason);
-      if (values.file?.file?.originFileObj) {
-        formData.append('file', values.file.file.originFileObj);
-      }
-
-      await leaveApi.submitLeave(formData);
-      message.success('Gửi đơn thành công! Đang chờ Quản lý duyệt.');
+      await leaveApi.submitLeave({
+        requestKind: 'LEAVE',
+        startDate: values.dateRange[0].format('YYYY-MM-DD'),
+        endDate: values.dateRange[1].format('YYYY-MM-DD'),
+        reason: values.reason.trim(),
+      }, values.file?.file?.originFileObj);
+      message.success('Đã gửi đơn. Đơn đang chờ người có thẩm quyền xử lý.');
       setLeaveModalOpen(false);
       leaveForm.resetFields();
       loadData();
@@ -124,8 +214,111 @@ export const EmployeeLeaves = () => {
     }
   };
 
+  const cancelLeave = async () => {
+    if (!cancelLeaveItem) return;
+    if (cancelLeaveItem.status === 'APPROVED' && !cancelReason.trim()) {
+      message.warning('Đơn đã duyệt cần nêu lý do hủy.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await leaveApi.cancelOwnLeave(cancelLeaveItem.id, cancelReason.trim());
+      message.success(cancelLeaveItem.status === 'APPROVED' ? 'Đã hủy đơn được duyệt và cập nhật công liên quan.' : 'Đã rút đơn đang chờ duyệt.');
+      setCancelLeaveItem(null);
+      setCancelReason('');
+      await loadData();
+    } catch (err) {
+      const status = err?.response?.status;
+      message.error(err?.response?.data?.message || ([409, 423].includes(status)
+        ? 'Kỳ công đã khóa hoặc đơn đã đổi trạng thái. Vui lòng tải lại danh sách.'
+        : 'Không thể hủy đơn này. Vui lòng kiểm tra trạng thái rồi thử lại.'));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const confirmUnpaidLeave = (leave) => {
+    const isAnnualExcess = leave.payPolicy === 'NGHI_PHEP';
+    const action = isAnnualExcess ? leaveApi.acceptUnpaidExcess : leaveApi.acceptUnpaidLeave;
+    modal.confirm({
+      title: 'Xác nhận ngày nghỉ không hưởng lương',
+      content: isAnnualExcess
+        ? `Đơn có ${leave.unpaidDays} ngày vượt quỹ phép năm. Bạn đồng ý phần này được xét là nghỉ không hưởng lương?`
+        : `Đơn có ${leave.unpaidDays} ngày nghỉ không hưởng lương. Bạn đồng ý phương án này?`,
+      okText: 'Tôi đồng ý',
+      cancelText: 'Để sau',
+      async onOk() {
+        try {
+          await action(leave.id);
+          message.success('Đã ghi nhận xác nhận của bạn. Đơn tiếp tục chờ xét duyệt.');
+          await loadData();
+        } catch (err) {
+          message.error(err.response?.data?.message || 'Không thể xác nhận phương án nghỉ không hưởng lương.');
+          throw err;
+        }
+      },
+    });
+  };
+
+  const handleOtSubmit = async (values) => {
+    const start = values.otStartTime;
+    const end = values.otEndTime;
+    const startMinutes = start.hour() * 60 + start.minute();
+    const endMinutes = end.hour() * 60 + end.minute();
+    const durationMinutes = (endMinutes - startMinutes + 24 * 60) % (24 * 60);
+    if (durationMinutes === 0 || durationMinutes > 4 * 60) {
+      message.error('Thời gian làm thêm phải lớn hơn 0 và không quá 4 giờ, kể cả khi qua nửa đêm.');
+      return;
+    }
+    const date = values.targetDate.format('YYYY-MM-DD');
+    const endDate = endMinutes <= startMinutes ? values.targetDate.add(1, 'day').format('YYYY-MM-DD') : date;
+    setSubmitting(true);
+    try {
+      await leaveApi.submitLeave({
+        requestKind: 'OVERTIME',
+        startDate: date,
+        endDate,
+        otShiftId: values.otShiftId,
+        otStartAt: `${date}T${start.format('HH:mm:ss')}`,
+        otEndAt: `${endDate}T${end.format('HH:mm:ss')}`,
+        reason: values.reason.trim(),
+      });
+      message.success('Đã gửi đăng ký làm thêm giờ, đang chờ duyệt.');
+      setOtModalOpen(false);
+      otForm.resetFields();
+      await loadData();
+    } catch {
+      message.error('Không thể gửi đăng ký làm thêm giờ. Vui lòng kiểm tra ca và chính sách áp dụng.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const supplementAttachment = async () => {
+    if (!attachmentFile) {
+      message.warning('Vui lòng chọn chứng từ trước khi tải lên.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await leaveApi.supplementAttachment(attachmentLeaveId, attachmentFile);
+      message.success('Đã bổ sung chứng từ cho đơn.');
+      setAttachmentLeaveId(null);
+      setAttachmentFile(null);
+      await loadData();
+    } catch {
+      message.error('Không thể bổ sung chứng từ. Vui lòng kiểm tra tệp và thử lại.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   // Submit Shift Change
   const handleShiftSubmit = async (values) => {
+    if (values.currentShiftId === values.requestedShiftId && !values.targetUserId) {
+      message.warning('Vui lòng chọn ca khác hoặc chọn đồng nghiệp cần đổi ca.');
+      return;
+    }
     setSubmitting(true);
     try {
       const idempotencyKey = typeof crypto !== 'undefined' && crypto.randomUUID 
@@ -136,6 +329,7 @@ export const EmployeeLeaves = () => {
         targetDate: values.targetDate.format('YYYY-MM-DD'),
         currentShiftId: values.currentShiftId,
         requestedShiftId: values.requestedShiftId,
+        ...(values.targetUserId ? { targetUserId: values.targetUserId } : {}),
         reason: values.reason,
       }, idempotencyKey);
       message.success('Gửi yêu cầu đổi ca thành công!');
@@ -151,6 +345,10 @@ export const EmployeeLeaves = () => {
 
   // Submit Correction
   const handleCorrectionSubmit = async (values) => {
+    if (!values.requestedCheckOut.isAfter(values.requestedCheckIn)) {
+      message.warning('Giờ ra đề xuất phải sau giờ vào đề xuất.');
+      return;
+    }
     setSubmitting(true);
     try {
       const idempotencyKey = typeof crypto !== 'undefined' && crypto.randomUUID 
@@ -188,6 +386,9 @@ export const EmployeeLeaves = () => {
         </Tooltip>
       );
     }
+    if (status !== 'PENDING') {
+      return <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">{getRequestStatusLabel(status)}</span>;
+    }
     return (
       <Tooltip title="Chờ phê duyệt">
         <span className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-700">{getRequestStatusLabel(status)}</span>
@@ -211,13 +412,19 @@ export const EmployeeLeaves = () => {
             onClick={() => setLeaveModalOpen(true)}
             className="inline-flex items-center gap-2 px-3 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-xs transition"
           >
-            <Plus size={15} /> Tạo đơn nghỉ / OT
+            <Plus size={15} /> Xin nghỉ
+          </button>}
+          {canSubmitLeave && <button
+            onClick={() => setOtModalOpen(true)}
+            className="inline-flex items-center gap-2 px-3 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-xs transition"
+          >
+            <Plus size={15} /> Đăng ký làm thêm
           </button>}
           {canSubmitShiftChange && <button
             onClick={() => setShiftModalOpen(true)}
             className="inline-flex items-center gap-2 px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold shadow-xs transition"
           >
-            <Plus size={15} /> Đăng Ký / Đổi Ca Làm
+            <Plus size={15} /> Đề nghị đổi ca
           </button>}
           {canSubmitCorrection && <button
             onClick={() => setCorrectionModalOpen(true)}
@@ -253,13 +460,13 @@ export const EmployeeLeaves = () => {
           items={[
             {
               key: 'leaves',
-              label: 'Nghỉ phép, nghỉ không lương & OT',
+              label: 'Đơn xin nghỉ và làm thêm',
               children: (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase tracking-wider text-[11px] font-semibold">
-                        <th className="w-[15%] py-3 px-2 sm:px-3 whitespace-nowrap">Loại đơn</th>
+                        <th className="w-[15%] py-3 px-2 sm:px-3 whitespace-nowrap">Yêu cầu</th>
                         <th className="w-[14%] py-3 px-2 sm:px-3 whitespace-nowrap">Từ ngày</th>
                         <th className="w-[14%] py-3 px-2 sm:px-3 whitespace-nowrap">Đến ngày</th>
                         <th className="w-[27%] py-3 px-2 sm:px-3 whitespace-nowrap">Lý do</th>
@@ -287,7 +494,14 @@ export const EmployeeLeaves = () => {
                         leaves.map((l) => (
                           <tr key={l.id} className="hover:bg-slate-50/80 transition">
                             <td className="py-3 px-2 sm:px-3 whitespace-nowrap font-medium text-slate-800">
-                              <span className="text-blue-600">{getLeaveRequestTypeLabel(l.type)}</span>
+                              <span className="text-blue-600">{getRequestKindLabel(l.requestKind || (l.type === 'OT' ? 'OVERTIME' : 'LEAVE'))}</span>
+                              {(l.requestKind !== 'OVERTIME' && l.type !== 'OT') && <div className="mt-1 text-slate-500">Chế độ tính công/lương: {getLeavePayPolicyLabel(l.payPolicy || l.type)}</div>}
+                              {l.requestKind === 'OVERTIME' && l.otStartAt && l.otEndAt && <div className="mt-1 text-slate-500">{dayjs(l.otStartAt).format('HH:mm')}–{dayjs(l.otEndAt).format('HH:mm')}</div>}
+                              {l.personalLeaveEvent && <div className="mt-1 text-slate-500">{getPersonalLeaveEventLabel(l.personalLeaveEvent)}</div>}
+                              {l.insuranceClaimStatus && l.insuranceClaimStatus !== 'NOT_APPLICABLE' && <div className="mt-1 text-slate-500">Hồ sơ BHXH: {getInsuranceClaimStatusLabel(l.insuranceClaimStatus)}</div>}
+                              {(l.payPolicy || l.type) === 'NGHI_PHEP' && l.paidAnnualDays != null && (
+                                <div className="mt-1 text-slate-500">{l.paidAnnualDays} ngày có lương{l.unpaidDays > 0 ? ` · ${l.unpaidDays} ngày không lương` : ''}</div>
+                              )}
                             </td>
                             <td className="py-3 px-2 sm:px-3 whitespace-nowrap font-mono text-slate-700">{l.startDate}</td>
                             <td className="py-3 px-2 sm:px-3 whitespace-nowrap font-mono text-slate-700">{l.endDate}</td>
@@ -306,9 +520,14 @@ export const EmployeeLeaves = () => {
                                 <span className="text-slate-300">—</span>
                               )}
                             </td>
-                            <td className="py-3 px-2 sm:px-3 text-center whitespace-nowrap">{getStatusBadge(l.status)}</td>
+                            <td className="py-3 px-2 sm:px-3 text-center">{getStatusBadge(l.status)}
+                              {l.rejectionReason && <div className="mt-1 max-w-[180px] text-rose-700" title={l.rejectionReason}>{l.rejectionReason}</div>}
+                            </td>
                             <td className="py-3 px-2 sm:px-3 text-slate-400 font-mono text-right whitespace-nowrap">
                               {l.createdAt ? l.createdAt.substring(0, 10) : '—'}
+                               {canCancelLeave && ['PENDING', 'APPROVED'].includes(l.status) && <div><button type="button" disabled={submitting} onClick={() => { setCancelLeaveItem(l); setCancelReason(''); }} className="mt-1 font-sans text-xs text-rose-700 underline disabled:opacity-50">{l.status === 'APPROVED' ? 'Hủy đơn đã duyệt' : 'Rút đơn'}</button></div>}
+                               {l.status === 'PENDING' && l.unpaidDays > 0 && ((l.payPolicy === 'NGHI_PHEP' && !l.acceptUnpaidExcess) || (l.payPolicy === 'NGHI_KHONG_LUONG' && !l.acceptUnpaidLeave)) && <div><button type="button" disabled={submitting} onClick={() => confirmUnpaidLeave(l)} className="mt-1 font-sans text-xs text-amber-700 underline disabled:opacity-50">Xác nhận phần không lương</button></div>}
+                              {['DOCUMENTS_PENDING', 'NEEDS_SUPPLEMENT', 'REJECTED'].includes(l.insuranceClaimStatus) && ['PENDING', 'APPROVED'].includes(l.status) && <div><button type="button" onClick={() => { setAttachmentLeaveId(l.id); setAttachmentFile(null); }} className="mt-1 font-sans text-xs text-indigo-700 underline">Bổ sung chứng từ</button></div>}
                             </td>
                           </tr>
                         ))
@@ -329,7 +548,7 @@ export const EmployeeLeaves = () => {
                         <th className="w-[16%] py-3 px-2 sm:px-3 whitespace-nowrap">Ngày xin đổi</th>
                         <th className="w-[16%] py-3 px-2 sm:px-3 whitespace-nowrap">Ca hiện tại</th>
                         <th className="w-[18%] py-3 px-2 sm:px-3 whitespace-nowrap">Ca mong muốn</th>
-                        <th className="w-[26%] py-3 px-2 sm:px-3 whitespace-nowrap">Lý do</th>
+                        <th className="w-[26%] py-3 px-2 sm:px-3 whitespace-nowrap">Lý do / đồng nghiệp</th>
                         <th className="w-[8%] py-3 px-2 sm:px-3 text-center whitespace-nowrap">Trạng thái</th>
                         <th className="w-[16%] py-3 px-2 sm:px-3 text-right whitespace-nowrap">Phản hồi</th>
                       </tr>
@@ -357,12 +576,20 @@ export const EmployeeLeaves = () => {
                             <td className="py-3 px-2 sm:px-3 whitespace-nowrap font-medium text-indigo-600">
                               {sc.requestedShiftName}
                             </td>
-                            <td className="py-3 px-2 sm:px-3 min-w-0 text-slate-700 truncate max-w-[200px]" title={sc.reason}>{sc.reason}</td>
+                            <td className="py-3 px-2 sm:px-3 min-w-0 text-slate-700 max-w-[200px]">
+                              <div className="truncate" title={sc.reason}>{sc.reason}</div>
+                              {sc.targetUserId && <div className="mt-1 truncate text-slate-500" title={sc.targetUserName || ''}>
+                                {sc.targetUserName || 'Đồng nghiệp được mời'}: {sc.peerAccepted ? 'Đã xác nhận' : 'Chưa xác nhận'}
+                              </div>}
+                            </td>
                             <td className="py-3 px-2 sm:px-3 text-center whitespace-nowrap">{getStatusBadge(sc.status)}</td>
                             <td className="py-3 px-2 sm:px-3 text-right min-w-0 text-slate-500 max-w-[140px]" title={sc.rejectionReason || ''}>
-                              {canAcceptShiftChange && Number(sc.targetUserId) === Number(user?.id) && !sc.peerAccepted && !['APPROVED', 'REJECTED'].includes(sc.status) ?
-                                <button type="button" disabled={submitting} onClick={() => acceptShiftChange(sc.id)} className="rounded-lg border border-indigo-300 px-2 py-1 font-medium text-indigo-700 disabled:opacity-50">Đồng ý đổi ca</button> :
-                                (sc.rejectionReason || '—')}
+                              {canAcceptShiftChange && Number(sc.targetUserId) === Number(user?.id) && !sc.peerAccepted && sc.status === 'PENDING' ?
+                                <div className="flex flex-wrap justify-end gap-1">
+                                  <button type="button" disabled={submitting} onClick={() => acceptShiftChange(sc.id)} className="rounded-lg border border-indigo-300 px-2 py-1 font-medium text-indigo-700 disabled:opacity-50">Đồng ý</button>
+                                  <button type="button" disabled={submitting} onClick={() => setPeerRejectId(sc.id)} className="rounded-lg border border-rose-300 px-2 py-1 font-medium text-rose-700 disabled:opacity-50">Từ chối</button>
+                                </div> :
+                                (sc.rejectionReason || (sc.targetUserId && !sc.peerAccepted && sc.status === 'PENDING' ? 'Chờ đồng nghiệp xác nhận' : '—'))}
                             </td>
                           </tr>
                         ))
@@ -404,10 +631,12 @@ export const EmployeeLeaves = () => {
                       ) : (
                         corrections.map((c) => (
                           <tr key={c.id} className="hover:bg-slate-50/80 transition">
-                            <td className="py-3 px-2 sm:px-3 whitespace-nowrap font-mono text-emerald-700">{c.requestedCheckIn}</td>
-                            <td className="py-3 px-2 sm:px-3 whitespace-nowrap font-mono text-indigo-700">{c.requestedCheckOut}</td>
+                            <td className="py-3 px-2 sm:px-3 whitespace-nowrap font-mono text-emerald-700">{c.requestedCheckInTime || '—'}</td>
+                            <td className="py-3 px-2 sm:px-3 whitespace-nowrap font-mono text-indigo-700">{c.requestedCheckOutTime || '—'}</td>
                             <td className="py-3 px-2 sm:px-3 min-w-0 text-slate-700 truncate max-w-[260px]" title={c.reason}>{c.reason}</td>
-                            <td className="py-3 px-2 sm:px-3 text-center whitespace-nowrap">{getStatusBadge(c.status)}</td>
+                            <td className="py-3 px-2 sm:px-3 text-center">{getStatusBadge(c.status)}
+                              {c.rejectionReason && <div className="mt-1 max-w-[180px] text-rose-700" title={c.rejectionReason}>{c.rejectionReason}</div>}
+                            </td>
                           </tr>
                         ))
                       )}
@@ -420,25 +649,15 @@ export const EmployeeLeaves = () => {
         />
       </div>
 
-      {/* Modal 1: Đơn nghỉ / OT */}
+      {/* Đơn xin nghỉ */}
       <Modal
-        title="Tạo đơn nghỉ / làm thêm giờ"
+        title="Gửi đơn xin nghỉ"
         open={leaveModalOpen}
         onCancel={() => setLeaveModalOpen(false)}
         footer={null}
         destroyOnHidden
       >
         <Form form={leaveForm} layout="vertical" onFinish={handleLeaveSubmit} className="mt-4">
-          <Form.Item
-            name="type"
-            label="Loại đơn"
-            initialValue="NGHI_PHEP"
-            rules={[{ required: true, message: 'Vui lòng chọn loại đơn!' }]}
-            extra="Nghỉ không hưởng lương chỉ được ghi nhận khi đơn được duyệt; những ngày này có thể ảnh hưởng đến lương và bảo hiểm."
-          >
-            <Select options={LEAVE_REQUEST_TYPE_OPTIONS} />
-          </Form.Item>
-
           <Form.Item
             name="dateRange"
             label="Khoảng thời gian (Từ ngày - Đến ngày)"
@@ -447,12 +666,30 @@ export const EmployeeLeaves = () => {
             <DatePicker.RangePicker className="w-full" format="YYYY-MM-DD" />
           </Form.Item>
 
+          {selectedLeaveDates?.[0] && selectedLeaveDates?.[1] && (
+            <div className="mb-4" aria-live="polite">
+              {annualPreviewError ? <Alert type="info" showIcon message="Chưa xem được quỹ phép năm. Bạn vẫn có thể gửi đơn để HR xem xét chế độ phù hợp." /> : annualPreview ? (
+                <Alert type={annualPreview.unpaidDays > 0 ? 'warning' : 'info'} showIcon message={
+                  <span>Nếu HR xác định đơn thuộc phép năm: {annualPreview.requestedWorkingDays} ngày làm việc, quỹ còn {annualBalance?.availableDays ?? '—'} ngày trong năm {annualBalance?.year ?? selectedLeaveDates[0].year()}, dự kiến {annualPreview.paidAnnualDays} ngày hưởng lương và {annualPreview.unpaidDays} ngày vượt quỹ. HR sẽ xác định chế độ theo lý do và hồ sơ của bạn.</span>
+                } />
+              ) : <p className="text-xs text-slate-500">Đang tham khảo quỹ phép năm; bạn vẫn có thể gửi đơn.</p>}
+            </div>
+          )}
+          {annualPreview?.days?.length > 0 && (
+            <details className="mb-4 rounded-lg border border-slate-200 p-3 text-xs text-slate-600">
+              <summary className="cursor-pointer font-medium">Xem phân bổ giả định theo phép năm</summary>
+              <ul className="mt-2 max-h-36 space-y-1 overflow-y-auto">
+                {annualPreview.days.map((day) => <li key={day.date}>{day.date}: {getLeavePayTypeLabel(day.payType)} · kỳ phép {day.leaveYear}</li>)}
+              </ul>
+            </details>
+          )}
+          {annualPreview?.unpaidDays > 0 && <p className="mb-4 text-xs text-amber-800">Sau khi HR xác định chế độ, bạn sẽ được yêu cầu xác nhận riêng phần nghỉ không hưởng lương trước khi đơn được duyệt.</p>}
           <Form.Item
             name="reason"
-            label="Lý do chi tiết"
-            rules={[{ required: true, message: 'Vui lòng nhập lý do!' }]}
+            label="Lý do xin nghỉ"
+            rules={[{ required: true, whitespace: true, message: 'Vui lòng nhập lý do!' }]}
           >
-            <Input.TextArea rows={3} placeholder="Mô tả lý do nghỉ hoặc nội dung công việc OT..." />
+            <Input.TextArea rows={3} maxLength={500} showCount placeholder="Mô tả lý do xin nghỉ..." />
           </Form.Item>
 
           <Form.Item name="file" label="Tài liệu / Ảnh đính kèm (nếu có)">
@@ -485,9 +722,46 @@ export const EmployeeLeaves = () => {
         </Form>
       </Modal>
 
+      <Modal title={cancelLeaveItem?.status === 'APPROVED' ? 'Hủy đơn đã duyệt' : 'Rút đơn đang chờ'} open={cancelLeaveItem !== null} onCancel={() => { if (!submitting) { setCancelLeaveItem(null); setCancelReason(''); } }} onOk={cancelLeave} okText="Xác nhận hủy" okButtonProps={{ danger: true, loading: submitting, disabled: cancelLeaveItem?.status === 'APPROVED' && !cancelReason.trim() }} destroyOnHidden>
+        <p className="mb-3 text-sm text-slate-600">{cancelLeaveItem?.status === 'APPROVED' ? 'Việc hủy đơn được duyệt sẽ cập nhật ngày công liên quan nếu kỳ công còn mở.' : 'Đơn đang chờ xử lý sẽ được rút khỏi danh sách xét duyệt.'}</p>
+        <label htmlFor="leave-cancel-reason" className="mb-2 block text-sm font-medium text-slate-700">Lý do hủy {cancelLeaveItem?.status === 'APPROVED' ? '(bắt buộc)' : '(nếu có)'}</label>
+        <Input.TextArea id="leave-cancel-reason" rows={3} maxLength={500} showCount value={cancelReason} onChange={(event) => setCancelReason(event.target.value)} />
+      </Modal>
+
+      <Modal title="Đăng ký làm thêm giờ" open={otModalOpen} onCancel={() => setOtModalOpen(false)} footer={null} destroyOnHidden>
+        <Form form={otForm} layout="vertical" onFinish={handleOtSubmit} className="mt-4">
+          <Form.Item name="targetDate" label="Ngày làm thêm" rules={[{ required: true, message: 'Chọn ngày làm thêm' }]}>
+            <DatePicker className="w-full" format="YYYY-MM-DD" />
+          </Form.Item>
+          <Form.Item name="otShiftId" label="Ca đã phân" rules={[{ required: true, message: 'Chọn ca đã phân trong ngày' }]}>
+            <Select placeholder={selectedOtDate ? 'Chọn ca đã phân' : 'Chọn ngày trước'} options={otSchedules.map((item) => ({ value: item.shiftId, label: item.shiftName }))} />
+          </Form.Item>
+          {selectedOtDate && otSchedules.length === 0 && <Alert type="warning" showIcon className="mb-4" message="Ngày này chưa có ca được phân hoặc chưa tải được lịch. Cần có ca hợp lệ trước khi đăng ký làm thêm." />}
+          <div className="grid grid-cols-1 gap-x-3 sm:grid-cols-2">
+            <Form.Item name="otStartTime" label="Bắt đầu lúc" rules={[{ required: true, message: 'Chọn giờ bắt đầu' }]}><TimePicker className="w-full" format="HH:mm" minuteStep={5} /></Form.Item>
+            <Form.Item name="otEndTime" label="Kết thúc lúc" rules={[{ required: true, message: 'Chọn giờ kết thúc' }]}><TimePicker className="w-full" format="HH:mm" minuteStep={5} /></Form.Item>
+          </div>
+          <p className="-mt-3 mb-4 text-xs text-slate-500">Nếu giờ kết thúc sớm hơn hoặc bằng giờ bắt đầu, hệ thống hiểu là ngày kế tiếp. Tối đa 4 giờ; chính sách ban ngày/ban đêm được kiểm theo từng đoạn.</p>
+          <Form.Item name="reason" label="Nội dung công việc làm thêm" rules={[{ required: true, whitespace: true, message: 'Nhập nội dung công việc làm thêm' }]}>
+            <Input.TextArea rows={3} maxLength={1000} />
+          </Form.Item>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setOtModalOpen(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold">Hủy</button>
+            <button type="submit" disabled={submitting || otSchedules.length === 0} className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">Gửi đăng ký</button>
+          </div>
+        </Form>
+      </Modal>
+
+      <Modal title="Bổ sung chứng từ nghỉ chế độ" open={attachmentLeaveId != null} onCancel={() => { setAttachmentLeaveId(null); setAttachmentFile(null); }} onOk={supplementAttachment} okText="Tải chứng từ" okButtonProps={{ disabled: submitting }} destroyOnHidden>
+        <p className="mb-3 text-sm text-slate-600">Chứng từ sẽ được gắn vào đơn đã gửi để HR kiểm tra hồ sơ hưởng chế độ.</p>
+        <Upload maxCount={1} beforeUpload={(file) => { setAttachmentFile(file); return false; }} onRemove={() => setAttachmentFile(null)}>
+          <button type="button" className="rounded-lg border border-slate-300 px-3 py-2 text-sm">Chọn chứng từ</button>
+        </Upload>
+      </Modal>
+
       {/* Modal 2: Đổi ca */}
       <Modal
-        title="Tạo Yêu Cầu Xin Đổi Ca Làm Việc"
+        title="Đề nghị đổi ca làm việc"
         open={shiftModalOpen}
         onCancel={() => setShiftModalOpen(false)}
         footer={null}
@@ -496,9 +770,9 @@ export const EmployeeLeaves = () => {
         <Form form={shiftForm} layout="vertical" onFinish={handleShiftSubmit} className="mt-4">
           <Form.Item
             name="targetDate"
-            label="Ngày muốn đổi / đăng ký ca làm"
+            label="Ngày muốn đổi ca"
             rules={[{ required: true, message: 'Vui lòng chọn ngày!' }]}
-            extra="Nhân viên có thể gửi đăng ký ca cho ngày làm việc tới trước khi vào ca."
+            extra="Chọn ngày đã có ca được phân công để đề nghị đổi."
           >
             <DatePicker className="w-full" format="YYYY-MM-DD" onChange={async (date) => {
               shiftForm.setFieldValue('currentShiftId', undefined);
@@ -538,12 +812,16 @@ export const EmployeeLeaves = () => {
             </Select>
           </Form.Item>
 
+          <Form.Item name="targetUserId" label="Đồng nghiệp đổi ca (nếu có)" extra="Chỉ hiện đồng nghiệp cùng phòng ban có ca phù hợp. Người được mời cần xác nhận trước khi quản lý duyệt.">
+            <Select allowClear showSearch optionFilterProp="label" loading={peersLoading} placeholder="Không chọn nếu chỉ đề nghị đổi ca của mình" options={availablePeers.map((peer) => ({ value: peer.id, label: peer.fullName }))} />
+          </Form.Item>
+
           <Form.Item
             name="reason"
             label="Lý do đổi ca"
-            rules={[{ required: true, message: 'Vui lòng nhập lý do!' }]}
+            rules={[{ required: true, whitespace: true, message: 'Vui lòng nhập lý do!' }]}
           >
-            <Input.TextArea rows={3} placeholder="Ví dụ: Bận việc gia đình, đổi ca với đồng nghiệp..." />
+            <Input.TextArea rows={3} maxLength={500} placeholder="Ví dụ: Bận việc gia đình, đổi ca với đồng nghiệp..." />
           </Form.Item>
 
           <div className="flex justify-end gap-2 pt-2">
@@ -563,6 +841,11 @@ export const EmployeeLeaves = () => {
             </button>
           </div>
         </Form>
+      </Modal>
+
+      <Modal title="Từ chối đề nghị đổi ca" open={peerRejectId != null} onCancel={() => { setPeerRejectId(null); setPeerRejectReason(''); }} onOk={rejectShiftChange} okText="Gửi phản hồi" okButtonProps={{ disabled: submitting }} destroyOnHidden>
+        <label className="mb-2 block text-sm font-medium" htmlFor="peer-reject-reason">Lý do từ chối</label>
+        <Input.TextArea id="peer-reject-reason" rows={3} value={peerRejectReason} onChange={(event) => setPeerRejectReason(event.target.value)} maxLength={1000} />
       </Modal>
 
       {/* Modal 3: Giải trình sai giờ */}
@@ -610,9 +893,9 @@ export const EmployeeLeaves = () => {
           <Form.Item
             name="reason"
             label="Lý do giải trình"
-            rules={[{ required: true, message: 'Vui lòng nêu rõ lý do!' }]}
+            rules={[{ required: true, whitespace: true, message: 'Vui lòng nêu rõ lý do!' }]}
           >
-            <Input.TextArea rows={3} placeholder="Ví dụ: Camera không nhận diện do thiếu sáng, quên bấm nút..." />
+            <Input.TextArea rows={3} maxLength={500} placeholder="Ví dụ: Camera không nhận diện do thiếu sáng, quên bấm nút..." />
           </Form.Item>
 
           <div className="flex justify-end gap-2 pt-2">

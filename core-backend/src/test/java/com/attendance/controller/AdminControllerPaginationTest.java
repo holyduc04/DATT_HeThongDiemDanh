@@ -1,11 +1,13 @@
 package com.attendance.controller;
 
-import com.attendance.model.AuditLog;
-import com.attendance.model.Department;
-import com.attendance.model.User;
-import com.attendance.repository.AuditLogRepository;
-import com.attendance.repository.UserRepository;
-import com.attendance.service.DataScopeService;
+import com.attendance.enums.AccountStatus;
+
+import com.attendance.module.system.model.AuditLog;
+import com.attendance.module.auth.model.Department;
+import com.attendance.module.auth.model.User;
+import com.attendance.module.system.repository.AuditLogRepository;
+import com.attendance.module.auth.repository.UserRepository;
+import com.attendance.module.auth.service.DataScopeService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;

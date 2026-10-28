@@ -1,5 +1,9 @@
 package com.attendance.config;
 
+import com.attendance.module.auth.model.Branch;
+import com.attendance.module.auth.model.Permission;
+import com.attendance.module.schedule.model.Shift;
+
 import com.attendance.security.JwtAuthenticationFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -101,6 +105,39 @@ public class SecurityConfig {
                         .hasAuthority("payroll:export")
                         .requestMatchers(HttpMethod.GET, "/api/v1/reports/payroll/**")
                         .hasAnyAuthority("payroll:read_all", "payroll:calculate", "payroll:approve")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/payroll/adjustments")
+                        .hasAuthority("payroll:adjustment_create")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/payroll/adjustments", "/api/v1/payroll/adjustments/*")
+                        .hasAnyAuthority("payroll:adjustment_create", "payroll:hr_confirm", "payroll:approve")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/payroll/adjustments/*/calculate")
+                        .hasAuthority("payroll:adjustment_create")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/payroll/adjustments/runs/*/hr-confirm",
+                                "/api/v1/payroll/adjustments/runs/*/hr-reject")
+                        .hasAuthority("payroll:hr_confirm")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/payroll/adjustments/runs/*/approve",
+                                "/api/v1/payroll/adjustments/runs/*/director-reject")
+                        .hasAuthority("payroll:approve")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/payroll/adjustments/*/runs",
+                                "/api/v1/payroll/adjustments/runs/*")
+                        .hasAnyAuthority("payroll:adjustment_create", "payroll:hr_confirm", "payroll:approve")
+
+                        .requestMatchers(HttpMethod.GET, "/api/v1/timesheets/period",
+                                "/api/v1/timesheets/periods/*/confirmations",
+                                "/api/v1/timesheets/periods/*/lines")
+                        .hasAnyAuthority("timesheet:confirm_dept", "timesheet:reject_dept",
+                                "timesheet:lock_company", "timesheet:unlock", "timesheet:read_locked")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/timesheets/periods/*/departments/*/draft")
+                        .hasAnyAuthority("timesheet:confirm_dept", "timesheet:reject_dept",
+                                "timesheet:lock_company", "timesheet:unlock")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/timesheets/periods")
+                        .hasAuthority("timesheet:lock_company")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/timesheets/late-requests")
+                        .hasAnyAuthority("leave:submit", "leave:submit_own", "correction:submit")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/timesheets/late-requests")
+                        .hasAnyAuthority("leave:submit", "leave:submit_own", "correction:submit", "timesheet:unlock")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/timesheets/late-requests/*/authorize",
+                                "/api/v1/timesheets/late-requests/*/reject")
+                        .hasAuthority("timesheet:unlock")
 
                         .requestMatchers(HttpMethod.GET, "/api/v1/schedules/capacities").hasAuthority("schedule:assign")
                         .requestMatchers(HttpMethod.GET, "/api/v1/schedules/assignable-departments").hasAuthority("schedule:assign")
@@ -124,12 +161,37 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/branches/**").hasAuthority("org:write")
 
                         // Approval queues
+                        .requestMatchers(HttpMethod.POST, "/api/v1/leaves/submit")
+                        .hasAnyAuthority("leave:submit", "leave:submit_own")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/leaves/my-requests", "/api/v1/leaves/my-balance")
+                        .hasAnyAuthority("leave:read_own", "leave:submit", "leave:submit_own")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/leaves/preview")
+                        .hasAnyAuthority("leave:submit", "leave:submit_own")
                         .requestMatchers(HttpMethod.GET, "/api/v1/leaves/all")
-                        .hasAnyAuthority("leave:read_all", "leave:read_scope", "leave:approve")
+                        .hasAnyAuthority("leave:read_all", "leave:read_scope", "leave:approve", "leave:approve_ot", "leave:policy_manage")
                         .requestMatchers(HttpMethod.PUT, "/api/v1/leaves/*/status")
-                        .hasAuthority("leave:approve")
+                        .hasAnyAuthority("leave:approve", "leave:approve_ot", "leave:policy_manage")
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/leaves/*/pay-policy")
+                        .hasAuthority("leave:policy_manage")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/leaves/*/accept-unpaid-excess",
+                                "/api/v1/leaves/*/accept-unpaid-leave")
+                        .hasAnyAuthority("leave:submit", "leave:submit_own")
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/leaves/annual-balance/**")
+                        .hasAuthority("leave:policy_manage")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/leaves/overtime-policies")
+                        .hasAuthority("leave:policy_manage")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/leaves/overtime-policies")
+                        .hasAuthority("leave:policy_manage")
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/leaves/*/insurance-claim")
+                        .hasAuthority("leave:policy_manage")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/leaves/*/attachment")
+                        .hasAnyAuthority("leave:submit", "leave:submit_own", "leave:policy_manage")
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/leaves/*/cancel")
+                        .hasAnyAuthority("leave:cancel_own", "leave:policy_manage")
                         .requestMatchers(HttpMethod.GET, "/api/v1/corrections/pending")
                         .hasAuthority("correction:approve")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/corrections/submit")
+                        .hasAuthority("correction:submit")
                         .requestMatchers(HttpMethod.POST, "/api/v1/corrections/*/approve")
                         .hasAuthority("correction:approve")
                         .requestMatchers(HttpMethod.POST, "/api/v1/attendance/manual-checkout/**")

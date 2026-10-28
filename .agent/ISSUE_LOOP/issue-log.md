@@ -1,5 +1,191 @@
 # Issue Log
 
+## IL-063 — GET bảng công tạo kỳ và lộ dữ liệu ngoài phạm vi phòng ban
+
+- Status: Open
+- Severity: High
+- Module: core-backend / timesheet / RBAC / frontend
+- Tags: `timesheet`, `scope`, `read`, `draft`, `period`
+- First seen: 2026-10-26
+- Last seen: 2026-10-26
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom
+- GET kỳ công tự tạo kỳ, revision và xác nhận cho mọi phòng ban; GET xác nhận/dòng công theo `periodId` trả toàn bộ công ty dù tài khoản chỉ có scope một phòng ban. Trước khi khóa kỳ chưa có số liệu nháp để trưởng phòng đối chiếu.
+
+### Root cause
+- Verified root cause: `TimesheetController` không kiểm grant/scope trên ba GET, gọi `getOrCreatePeriod` ngay ở GET và đọc repository theo kỳ mà không lọc `departmentId`. Dòng công chỉ được snapshot lúc khóa kỳ.
+
+### Resolution / workaround
+- GET kỳ nay chỉ đọc metadata tối thiểu, không tạo dữ liệu. POST tạo kỳ riêng yêu cầu `timesheet:lock_company` bao phủ mọi phòng ban. GET xác nhận và dòng công chỉ trả phòng ban thuộc ít nhất một grant đọc bảng công có scope hiệu lực.
+- Quyền `timesheet:read_locked` chỉ cho đọc kỳ đã khóa, không mở metadata/xác nhận của kỳ nháp.
+- GET nháp theo một phòng ban trả tổng lịch ca, công đã ghi, nghỉ được duyệt và số bản ghi chưa đối soát; không ghi snapshot và không được dùng tính lương.
+
+### Prevention
+- Mọi GET theo `periodId` hoặc `departmentId` phải kiểm quyền lẫn scope trên đơn vị đích trước khi trả dữ liệu. Không tạo entity từ GET; dữ liệu nháp phải được ghi rõ là tạm thời và không lấy làm nguồn payroll.
+
+### Verification
+- Đã rà mã nguồn controller, service, grant và repository; `mvn -q -DskipTests compile` thành công và `git diff --check` sạch. Chưa chạy test, chưa sinh lại OpenAPI hoặc nghiệm thu với tài khoản scope hẹp trên MySQL; issue giữ Open.
+
+
+## IL-058 — Chưa có luồng nghỉ chế độ và tách nguồn chi BHXH/doanh nghiệp
+
+- Status: Open
+- Severity: High
+- Module: core-backend / frontend / leave / timesheet / payroll / social-insurance
+- Tags: `statutory-leave`, `sick-leave`, `maternity`, `social-insurance`, `payroll`
+- First seen: 2026-10-24
+- Last seen: 2026-10-25
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom
+- Form danh mục UI gợi ý `SICK` và `MATERNITY` nhưng API gửi đơn chỉ nhận `NGHI_PHEP`, `NGHI_KHONG_LUONG`, `OT`. Chưa có cách nộp và theo dõi hồ sơ nghỉ ốm, thai sản, dưỡng sức hay nghỉ việc riêng hưởng lương mà vẫn giữ đúng quỹ phép và nguồn chi.
+
+### Root cause
+- Trong phạm vi enum/controller đã xác minh: `LeaveRequestType` chỉ định nghĩa ba mã và `LeaveController` chuyển đầu vào bằng `LeaveRequestType.valueOf`. Chưa có mô hình chế độ, chứng từ BHXH, trạng thái giải quyết trợ cấp và mã công/lương theo nguồn chi.
+
+### Resolution / workaround
+- Bổ sung flow mục tiêu và căn cứ pháp lý tại `docs/workflows/request-to-payroll.md` §3.3. Không dùng phép năm hoặc nghỉ không lương làm mã thay thế.
+- V42 bổ sung mã nghỉ chế độ, ngày nghỉ phân loại nguồn chi và trạng thái hồ sơ trợ cấp; bảng công tách ngày doanh nghiệp trả lương và ngày thuộc BHXH. Chưa có tích hợp tiếp nhận/đối soát kết quả BHXH và chưa xử lý đầy đủ ngoại lệ nghĩa vụ bảo hiểm của tháng nghỉ chế độ.
+
+### Prevention
+- Khi triển khai, kiểm từng chế độ: điều kiện theo thời điểm phát sinh, chứng từ, ngày công, không trừ phép năm, người trả, hồ sơ BHXH, kết quả trợ cấp, kỳ lương khóa và trường hợp bổ sung/từ chối. Đối chiếu enum/API/UI/payroll trong cùng một luồng.
+
+### Verification
+- Backend đã biên dịch với `mvn -q -DskipTests compile`. Chưa áp V42 trên MySQL và chưa kiểm luồng thực tế; issue giữ Open.
+
+
+## IL-057 — Quỹ phép mặc định 12 ngày và không xử lý đơn vượt số dư theo từng phần
+
+- Status: Open
+- Severity: High
+- Module: core-backend / frontend / leave / timesheet / payroll
+- Tags: `annual-leave`, `leave-balance`, `unpaid-leave`, `payroll`, `policy`
+- First seen: 2026-10-24
+- Last seen: 2026-10-26
+- Recurrence: 1
+- Owner/agent: Codex
+
+### Symptom
+- `User.leaveBalance` là số nguyên mặc định 12, không có kỳ phép hoặc nguồn phát sinh. Đơn nghỉ phép vượt số dư bị từ chối toàn bộ, không có phương án nhân viên đồng ý tách phần còn phép có lương và phần vượt không lương; `null` còn làm bước kiểm quỹ bị bỏ qua.
+
+### Root cause
+- Verified root cause: `LeaveController` kiểm trực tiếp số ngày theo `WorkingDayService` chung với một trường `leaveBalance`; mô hình đơn chỉ lưu một `type` cho cả khoảng ngày. Chưa có sổ phép theo kỳ, quy tắc hưởng theo thâm niên/thời gian làm việc và cấu trúc ngày nghỉ hỗn hợp.
+
+### Resolution / workaround
+- Ghi flow mục tiêu, ví dụ vượt quỹ và nguồn pháp lý tại `docs/workflows/request-to-payroll.md` §3.1.
+- V42 bổ sung quỹ phép theo năm, phân bổ từng ngày có lương/không lương và yêu cầu nhân viên xác nhận phần vượt quỹ. Khi chưa có quyết định cấp phép năm có căn cứ, hệ thống dừng ở số dư 0; chưa suy diễn tự động định mức 12/14/16, thâm niên hoặc tỷ lệ năm chưa đủ.
+- V44 ghi ngày bắt đầu tính thâm niên và nhóm quyền phép do HR xác minh, kèm người/thời điểm/căn cứ. HR xác nhận số tháng đủ điều kiện theo năm; server tính định mức 12/14/16, thêm 1 ngày cho mỗi 5 năm, áp tỷ lệ tháng/12 và làm tròn lên theo đơn vị ngày mà hệ thống hỗ trợ. Giữ kết quả phần lẻ để đối soát.
+- V44 cách ly `opening_days` V42 vốn lấy từ `users.leave_balance` mặc định; lưu bản gốc ở `legacy_unverified_opening_days`, đưa số dư khả dụng về 0. HR phải xác minh `verifiedLegacyRemainingDays` cho kỳ đã chuyển đổi; không cộng định mức mới chồng lên số dư cũ không rõ nguồn.
+- Khi HR phân loại đơn chưa có chế độ thành phép năm, giữ phương án ngày có lương/ngày vượt quỹ trong đơn chờ để người lao động thấy số ngày cần xác nhận. API xác nhận tính lại dưới khóa nhân viên, từ chối nếu số ngày vượt quỹ đã thay đổi; duyệt đơn bị chặn nếu còn ngày không lương chưa được đồng ý.
+- Review độc lập phát hiện chính sách nghỉ không lương toàn phần trước đó vẫn được duyệt mà không cần người lao động đồng ý. V51 tách `accept_unpaid_leave` khỏi `accept_unpaid_excess`; chỉ người nộp xác nhận sau HR phân loại, và cổng duyệt kiểm đúng cờ theo từng chính sách.
+
+### Prevention
+- Trước khi triển khai, kiểm kịch bản đủ quỹ, thiếu quỹ, quỹ bằng 0, đơn chờ đồng thời, qua hai kỳ phép, người làm chưa đủ năm, ngày nghỉ/ca đặc biệt và hủy sau duyệt; kiểm riêng xác nhận của nhân viên đối với ngày không lương.
+- Sau khi tách lý do khỏi chính sách, kiểm qua API và UI rằng đơn chưa phân loại vẫn nộp được, DTO báo số ngày vượt quỹ sau HR, chỉ endpoint sau phân loại được ghi đồng ý, và cổng duyệt từ chối nếu thiếu đồng ý.
+- Kiểm riêng hai tình huống: nghỉ không lương toàn phần phải dùng `acceptUnpaidLeave`, còn phép năm vượt quỹ phải dùng `acceptUnpaidExcess`; hai endpoint không được xác nhận thay cho nhau hoặc giữ consent sau khi HR phân loại lại.
+
+### Verification
+- Backend đã biên dịch với `mvn -q -DskipTests compile` sau V44. Chưa áp V42–V44 trên MySQL, chưa đối chiếu số dư legacy và chưa kiểm tranh chấp nhiều đơn đồng thời; issue giữ Open.
+- Rà source backend ngày 2026-10-26: phát hiện phân loại phép năm vượt quỹ đã xóa toàn bộ ngày đề xuất, khiến DTO báo `unpaidDays=0` và bước xác nhận không có lối vào; đã sửa giữ phương án và thêm cổng duyệt. Chưa chạy test hoặc nghiệm thu MySQL cho thay đổi này; issue giữ Open.
+- Review độc lập ngày 2026-10-26: xác nhận được nhánh `NGHI_KHONG_LUONG` thiếu cổng đồng ý của người lao động; đã bổ sung cờ, endpoint và chặn duyệt riêng. Chưa chạy test hoặc áp V51 trên MySQL.
+
+### History
+- 2026-10-26: Tái diễn trong task tách lý do text và HR phân loại: bước nộp còn ghi đồng ý trước khi biết phương án, còn phương án vượt quỹ sau HR bị xóa. Tăng Recurrence lên 1; kiểm lại toàn hành trình nộp → phân loại → xác nhận → duyệt.
+
+
+## IL-056 — Các bước đơn từ chưa khép kín trước khi khóa công và tính lương
+
+- Status: Open
+- Severity: High
+- Module: core-backend / frontend / requests / timesheet / payroll
+- Tags: `leave`, `overtime`, `shift-swap`, `correction`, `remote-checkin`, `advance`, `workflow`
+- First seen: 2026-10-24
+- Last seen: 2026-10-26
+- Recurrence: 1
+- Owner/agent: Codex
+
+### Symptom
+- UI duyệt điểm danh từ xa gửi `APPROVE` nhưng backend chỉ nhận `APPROVED`, nên duyệt thành từ chối. Đơn đổi ca nhắm tới đồng nghiệp không xuất hiện trong danh sách cá nhân của người được mời. Quyền duyệt OT riêng không gọi được API chỉ nhận `leave:approve`; lý do từ chối giải trình không được lưu; tạm ứng duyệt nhưng chưa chi vẫn được khấu trừ.
+
+### Root cause
+- Verified root cause: Các lối gửi/duyệt, danh sách người nhận, quyền API, quyết định sau duyệt và dữ liệu đưa vào payroll được nối theo từng phần, chưa có hợp đồng trạng thái xuyên suốt. Chi tiết và nguồn đối chiếu trong `docs/workflows/request-to-payroll.md`.
+
+### Resolution / workaround
+- Đặc tả trạng thái mục tiêu và phân biệt rõ chức năng hiện có.
+- Đã sửa quyết định điểm danh từ xa, danh sách người được mời đổi ca, quyền từ chối giải trình, quyền duyệt OT, cổng chặn đơn còn chờ trước xác nhận/khóa công, và tách duyệt tạm ứng khỏi ghi nhận đã chi. Payroll chỉ khấu trừ khoản đã ghi nhận chi có chứng từ tham chiếu.
+- V41 mở ràng buộc trạng thái DB cho giải trình/đổi ca/điểm danh; giải trình ghi `target_date` bắt buộc. Còn rủi ro nộp đơn đồng thời khi khóa kỳ vì chưa dùng khóa giao dịch chung.
+
+- V45: transaction gate per month now serializes request submission, department confirmation, and company timesheet lock. Submission checks period/department status under the gate. MySQL concurrency verification remains pending.
+
+### Prevention
+- Trước khi đánh dấu hoàn tất từng loại đơn, đi đủ chuỗi người gửi → người duyệt → tác động công/lịch → phiên bản bảng công → khoản lương/chi thực tế; kiểm action/grant/API và trạng thái cạnh tranh ở mỗi bước.
+
+### Verification
+- Đã biên dịch backend không chạy test. Chưa áp migration MySQL, chưa kiểm luồng với tài khoản demo hoặc chứng từ ngân hàng; issue giữ Open.
+
+
+### Phát hiện ngày 2026-10-26 — Scope bảng công phòng ban
+- Symptom: API xác nhận/trả bảng công chỉ kiểm mã quyền; `departmentId` trong URL chưa được đối chiếu với phạm vi grant. Tài khoản có quyền giới hạn phòng ban có thể tác động phòng ban khác.
+- Verified root cause: `TimesheetService.confirmDepartment/rejectDepartment` trước đó không đánh giá `ResourceContext` của phòng ban đích; `@PreAuthorize` chỉ chứng minh tài khoản có mã quyền.
+- Resolution: Thêm `DataScopeService.canAccessDepartment` và chặn hai thao tác khi grant không bao phủ phòng ban đích, kể cả phòng ban chưa có nhân viên.
+- Prevention: Với mọi lệnh chứa ID đơn vị trong URL, kiểm scope trên chính đơn vị đích tại service; kiểm trường hợp phòng ban có và chưa có nhân viên.
+- Verification: Mới đối chiếu tĩnh controller → service → `ResourceContext`; chưa chạy test hoặc kiểm runtime. Issue vẫn Open.
+
+### Tái diễn ngày 2026-10-26 — Quyết định đơn vượt qua xác nhận bảng công
+- Symptom: Duyệt/từ chối giải trình công, điểm danh từ xa và đổi ca chỉ kiểm kỳ chưa khóa; quyết định vẫn có thể đổi công/lịch sau khi phòng ban đã xác nhận nhưng trước khi khóa kỳ.
+- Verified root cause: V45 đặt khóa tháng chung ở bước nộp đơn và xác nhận bảng công, còn các bước xử lý đơn vẫn dùng kiểm trạng thái kỳ cũ hoặc không kiểm gate.
+- Resolution: Cho quyết định giải trình, điểm danh từ xa và đổi ca (kể cả phản hồi của đồng nghiệp) đi qua `TimesheetRequestGateService.assertOpenForRequest` trong giao dịch; sau khóa tháng đọc lại trạng thái đơn trước khi ghi. Đổi ca xét cả phòng ban của người được mời nếu khác phòng ban.
+- Prevention: Với mọi action xử lý đơn có thể tác động công/lịch hoặc giải phóng đơn chờ, kiểm cùng gate tháng và phòng ban với bước nộp đơn, làm mới trạng thái sau khi lấy khóa; rà cả approve, reject và peer response.
+- Verification: Đã đối chiếu tĩnh từng action và `git diff --check`; chưa chạy test hoặc kiểm cạnh tranh trên MySQL. Issue vẫn Open.
+- History: 2026-10-26: Tăng Recurrence lên 1 trong task hoàn thiện flow đơn từ do thiếu gate tại bước quyết định sau V45.
+
+## IL-055 — Thiếu xác nhận bảng lương của HR và bằng chứng chuyển tiền ngân hàng
+
+- Status: Open
+- Severity: High
+- Module: core-backend / frontend / payroll / disbursement
+- Tags: `payroll`, `hr-confirmation`, `bank`, `reconciliation`, `workflow`
+- First seen: 2026-10-24
+- Last seen: 2026-10-24
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom
+- Luồng nghiệp vụ được chốt yêu cầu HR xác nhận bảng lương trước giám đốc, rồi kế toán gửi lệnh và ngân hàng chuyển tiền. Hiện HR chỉ khóa bảng công; `payroll:verify` thuộc Checker lương. `export-unc` chỉ đổi trạng thái nội bộ; `reconcile` nhận kết quả do người vận hành nhập cho cả lệnh.
+
+### Root cause
+- Verified root cause: Chưa có quyết định HR xác nhận riêng trên payroll revision và chưa có kênh gửi/biên nhận/kết quả ngân hàng theo từng khoản. OpenAPI hiện chỉ có verify/approve payroll và create/sign/export/reconcile order.
+
+### Resolution / workaround
+- Đặc tả luồng mục tiêu và trạng thái hiện tại tại `docs/workflows/request-to-payroll.md` mục 5. Chưa coi phê duyệt, xuất UNC hoặc đối soát nhập tay là bằng chứng ngân hàng chuyển thành công.
+- V46 thêm bước HR xác nhận/trả lại bản lương sau Checker, grant riêng `payroll:hr_confirm` theo phạm vi toàn bộ dòng lương, người xác nhận/thời điểm/dấu vân tay nội dung. Giám đốc chỉ duyệt bản `HR_CONFIRMED` còn nguyên nội dung và bản công nguồn; bản bị trả trở thành `INVALIDATED` để tính revision mới. Bước ngân hàng vẫn chưa được xử lý.
+- V47 chuyển đối soát từ toàn lệnh sang từng dòng người nhận. Mỗi dòng cần mã giao dịch, tham chiếu chứng từ và người/thời điểm ghi nhận; dòng thất bại cần lý do. Lệnh và payroll revision chỉ `SUCCESS`/`PAID` khi toàn bộ dòng thành công. Bản chụp người nhận và ngân hàng được lưu lúc lập lệnh, đưa vào dấu vân tay ký; lệnh cũ thiếu bản chụp bị chặn ký/đối soát tự động.
+
+### Prevention
+- Khi triển khai, kiểm từng cổng trạng thái theo actor, grant, revision/hash và chứng từ; không cho chuyển `PAID` nếu thiếu kết quả ngân hàng đã xác minh cho tất cả khoản phải trả.
+
+### Verification
+- Đối chiếu OpenAPI generated, `PayrollWorkflowController`, `DisbursementWorkflowController`, các service tương ứng và ma trận RBAC. Chưa chạy ngân hàng/runtime; issue giữ Open.
+- Backend V46 đã biên dịch bằng `mvn -q -DskipTests clean compile`; OpenAPI đã sinh lại và frontend build thành công. Chưa áp migration trên MySQL hoặc kiểm luồng với dữ liệu demo; issue giữ Open.
+- Backend V47 biên dịch bằng `mvn -q -DskipTests compile`; chưa chạy test hoặc áp migration lên MySQL. Chưa tích hợp kênh xác thực kết quả từ ngân hàng, nên chứng từ hiện là tham chiếu do người có quyền nhập. Lệnh cũ đã xuất nhưng thiếu bản chụp phải được đối chiếu trực tiếp với ngân hàng và xử lý dữ liệu có kiểm soát; không lấy hồ sơ tài khoản hiện tại làm chứng cứ lịch sử. Trường hợp một số dòng thành công, một số thất bại vẫn cần luồng lập lệnh bù chỉ cho khoản chưa trả; không tự thử lại toàn bộ lệnh.
+
+
+### Cập nhật 2026-10-26 (V53)
+- Bỏ đường đối soát do người vận hành tự khai thành công. Chỉ chấp nhận phản hồi từng khoản có chữ ký RSA-SHA256 xác minh bằng khóa công khai ngân hàng cấu hình ngoài ứng dụng; đối chiếu lệnh, số tiền, tiền tệ và tài khoản nhận trước khi đổi trạng thái.
+- Lưu nguyên văn payload/chữ ký/dấu vân tay khóa, chặn `eventId` xử lý lặp. Nếu thiếu cấu hình hoặc chứng từ ký thật, dừng fail-closed, không ghi `PAID`.
+- Verification: đối chiếu source controller/service/migration V53; `mvn -q '-Dmaven.test.skip=true' compile` thành công sau khi nhánh song song ổn định. Chưa chạy test hoặc MySQL migration. Issue giữ Open do chưa có kênh ngân hàng thật và luồng thành công một phần chưa xử lý hoàn chỉnh.
+- Prevention: API `payroll:reconcile_paid` chỉ được chấp nhận signed payload do khóa ngân hàng kiểm soát; không thêm lại body tự khai `success`/`bankTransactionId` để đổi `PAID`.
+
+### Cập nhật 2026-10-27 (V55)
+- Root cause đã xác minh: lệnh có cả `SUCCESS` và `FAILED` chuyển `FAILED`, nhưng retry cũ buộc mọi dòng `FAILED`; khoản còn nợ không có đường chi tiếp. Export/đối soát chỉ so hash với DB mà chưa xác minh lại chữ ký lệnh.
+- Retry nay lưu snapshot cũ, giữ khoản `SUCCESS/PAID`, chỉ đưa khoản `FAILED/RESERVED` vào lần ký/xuất tiếp theo; chỉ ghi revision `PAID` khi mọi nghĩa vụ đều `PAID`.
+- Export, retry và đối soát xác minh lại chữ ký lệnh cùng hash; V55 ghi `active_attempt` để tách dòng lịch sử khỏi payload lần mới.
+- Verification: `mvn -q '-Dmaven.test.skip=true' compile` thành công; chưa chạy test hay áp V55 lên MySQL. Issue giữ Open vì chưa có kênh gửi/nhận ngân hàng thật và chưa nghiệm thu runtime.
+- Prevention: trong mỗi nhánh retry phải rà cả trường hợp toàn bộ thất bại và thành công một phần; tổng lệnh mới chỉ gồm nghĩa vụ chưa trả, còn kiểm `PAID` phải bao phủ mọi lần chi.
+
 ## IL-054 — Ký lệnh chi bằng khóa tạm và mất chứng cứ khi thử lại
 
 - Status: Investigating
@@ -19,6 +205,7 @@
 
 ### Verification
 - Service chặn ký khi thiếu khóa tổ chức và xác minh chữ ký với public key trước SIGNED; V40 lưu lịch sử attempt trước khi reset. Backend compile và OpenAPI generator thành công. Chưa áp V40 hoặc xác minh khóa/ngân hàng thật, giữ Investigating.
+- 2026-10-27: V55 xác minh lại chữ ký/hash khi export, retry và đối soát; backend compile thành công. Chưa thử với khóa thật hoặc xoay khóa, giữ Investigating.
 
 ## IL-053 — Lệnh chi thất bại không có đường thử lại
 
@@ -39,6 +226,7 @@
 
 ### Verification
 - Retry trên cùng order kiểm FAILED, mã giao dịch, revision APPROVED, nghĩa vụ RESERVED và tổng tiền; V40 lưu chứng cứ. Backend compile và OpenAPI generator thành công. Chưa áp V40 hoặc kiểm ngân hàng/MySQL runtime, giữ Investigating.
+- 2026-10-27: V55 tách `active_attempt`; retry partial chỉ giữ khoản thất bại, bảo toàn `SUCCESS/PAID` và snapshot. Backend compile thành công; chưa áp V55 hoặc kiểm MySQL/runtime, giữ Investigating.
 
 ## IL-052 — Scope hẹp có thể xem metadata và tạo revision lương toàn công ty
 
@@ -444,10 +632,10 @@
 - Verified root cause: phần cấp grant được triển khai rộng hơn bộ màn hình hiện hữu; trước task này các điều hướng sau đăng nhập còn giả định mọi tài khoản nghiệp vụ đều vào được `/admin/dashboard`.
 
 ### Resolution / workaround
-- Đã sửa lối vào cho các màn hình hiện có, thêm bảng chấm công và duyệt công từ xa; các workflow chưa triển khai được liệt kê tại `docs/reviews/ui-permission-entry-audit.md`, không tạo menu dẫn tới trang giả.
+- Đã sửa lối vào cho các màn hình hiện có, thêm bảng chấm công và duyệt công từ xa; các workflow chưa triển khai được liệt kê tại `docs/reviews/permission-ui-matrix.md`, không tạo menu dẫn tới trang giả.
 - Đợt 2026-10-21 tiếp theo: thêm bảng công kỳ theo năm/tháng, quản lý vai trò tùy chỉnh, mở tab ngày nghỉ/chính sách phép theo grant, tách quyền duyệt đổi ca khỏi duyệt phép và đối chiếu 104 mã quyền tại `docs/reviews/permission-ui-matrix.md`. Issue vẫn Open vì nhiều quyền chưa có UI hoặc OpenAPI contract đầy đủ.
 - Đợt 2026-10-22: bổ sung lối vào lịch sử công và lịch làm việc theo quyền ở cổng nhân viên. Sửa GET `/schedules` dùng phạm vi `schedule:read`/`schedule:assign` và chỉ thêm bản ghi của chính người đăng nhập nếu có `schedule:read_own`; trước đó endpoint dùng `user:read` khiến grant lịch cá nhân trả danh sách rỗng. Issue vẫn Open vì hồ sơ cá nhân, phiếu lương và một số workflow khác chưa có contract/UI.
-- Đợt rà soát tiếp theo 2026-10-22: tạo `docs/reviews/role-ui-map.md` đối chiếu sáu role mặc định với trang đầu, từng route/menu, permission và khoảng trống; phát hiện trang đầu của Payroll/IT bị chọn theo thứ tự menu chung, đã đổi ưu tiên route có grant phù hợp.
+- Đợt rà soát tiếp theo 2026-10-22: đối chiếu sáu role mặc định với trang đầu, từng route/menu, permission và khoảng trống; kết quả nay được gộp tại `docs/reviews/permission-ui-matrix.md`. Phát hiện trang đầu của Payroll/IT bị chọn theo thứ tự menu chung, đã đổi ưu tiên route có grant phù hợp.
 - Đợt 2026-10-22 sau phản hồi của user: chuyển bản đồ role → UI vào `frontend/src/config/roleUiMap.tsx`; menu hai cổng, route guard và trang đầu dùng chung catalogue này. `AGENTS.md` chỉ rõ khi nào agent phải đọc/cập nhật file.
 - Đợt 2026-10-23: thêm component vào từng `UI_ROUTES`, dựng route từ catalogue trong `App.jsx` và thay hai layout khác nhau bằng `WorkspaceLayout.jsx` dùng chung cho mọi role. `AdminLayout.jsx`/`EmployeeLayout.jsx` chỉ còn là re-export tương thích. Menu nhóm theo chức năng và lọc bằng grant hiệu lực.
 - Đợt tiếp theo 2026-10-23: khôi phục khu vực tài khoản, Đổi mật khẩu và Đăng xuất ở chân sidebar theo thiết kế cũ cho mọi role; thêm `/employee/profile` và API hồ sơ/ngân hàng tự phục vụ với quyền riêng. Issue vẫn Open do cập nhật liên hệ và các workflow khác chưa có.
@@ -459,7 +647,7 @@
 ### Prevention
 - Khi thêm quyền vào role, đối chiếu grant với route, menu, thao tác trên trang và endpoint OpenAPI; quyền chỉ có grant nhưng chưa có workflow phải ghi rõ trạng thái thiếu UI.
 - Trước khi mô tả cổng nhân viên là đủ, đối chiếu từng quyền tự phục vụ với một route có thật, liên kết menu, endpoint OpenAPI và kiểm tra API trả dữ liệu của chính tài khoản demo; thiếu bất kỳ mục nào thì giữ IL-037 ở trạng thái Open.
-- Mọi thay đổi role bundle, route hoặc menu phải cập nhật đồng thời `role-ui-map.md` và `permission-ui-matrix.md`; đối chiếu 6 role mặc định, vai trò alias và thứ tự trang đầu trước khi chốt UI. Mục có route nhưng thiếu action/API vẫn ghi “chưa hoàn chỉnh”.
+- Mọi thay đổi role bundle, route hoặc menu phải cập nhật `docs/reviews/permission-ui-matrix.md` theo cả hai chiều role → route và permission → UI; đối chiếu 6 role mặc định, vai trò alias và thứ tự trang đầu trước khi chốt UI. Mục có route nhưng thiếu action/API vẫn ghi “chưa hoàn chỉnh”.
 - Trước khi sửa route/menu, đối chiếu `UI_ROUTES` và `ROLE_UI_MAP` trong `frontend/src/config/roleUiMap.tsx`; mỗi route phải có component, nhãn, nhóm và permission trong một entry. `App.jsx` dựng route và `WorkspaceLayout.jsx` dựng menu từ catalogue; không thêm layout riêng theo role. Chỉ dùng `ROLE_UI_MAP` để chọn trang đầu sau khi xác nhận grant mở route.
 - Khi thay layout chung, đối chiếu vị trí thao tác của thiết kế cũ: danh tính, Đổi mật khẩu và Đăng xuất phải ở chân sidebar trên cả desktop và mobile; kiểm tra không xuất hiện bản sao ở header.
 - Form ngân hàng tự phục vụ phải chọn từ danh mục thay vì nhập tên thủ công; khi lưu phải gửi `bankName` và `bankBin` cùng nguồn lựa chọn, có phương án dùng được khi danh mục ngoài không tải được.
@@ -1738,3 +1926,291 @@
 - Rà soát resource-level authorization cho toàn bộ command/query theo matrix và bổ sung test âm theo scope.
 - Bổ sung cấu hình permission-scope cho custom role; dọn API/bảng Job Title permission legacy bằng migration riêng.
 - Chốt permission chuyên biệt cho luồng tạm ứng lương thay vì mapping chuyển tiếp.
+
+## IL-065 — Ghi chi tạm ứng bằng chứng từ nhập tay và báo cáo trừ tiền trước khi ngân hàng xác nhận
+
+- Status: Open
+- Severity: Critical
+- Module: core-backend / salary-advance / reports
+- Tags: `bank-result`, `salary-advance`, `payroll`, `report`, `replay`
+- First seen: 2026-10-27
+- Last seen: 2026-10-27
+- Recurrence: 2
+- Owner/agent: salary_policy_finish
+
+### Symptom
+- API `/salary-advances/{id}/disburse` từng nhận mã/chứng từ do người vận hành nhập và đổi ngay sang `DISBURSED`; payroll trừ khoản này, còn báo cáo legacy trừ mọi khoản `APPROVED` kể cả chưa chi.
+
+### Root cause
+- Trạng thái yêu cầu chi và xác nhận ngân hàng bị gộp; ReportService dùng nguồn khác PayrollWorkflowService.
+
+### Resolution / workaround
+- V56 tách `PROCESSING` khỏi `DISBURSED`, lưu phản hồi ngân hàng ký RSA-SHA256 bất biến theo event ID, kiểm đơn/người/số tiền/tiền tệ/mã yêu cầu chi, chống replay. Chỉ `SUCCESS` có giao dịch và chứng từ ngân hàng mới chuyển `DISBURSED`; `PENDING`/`FAILED` không bị khấu trừ.
+- Dữ liệu `DISBURSED` nhập tay trước đây đổi thành `UNVERIFIED` để giữ chứng từ nhưng loại khỏi khấu trừ tự động. ReportService và payroll cùng đọc tổng khoản đã chi có xác minh.
+- Rà soát bổ sung: trước V59, duyệt bảng lương vẫn có thể đi qua khi chi tạm ứng `PROCESSING`; kết quả `SUCCESS` đến sau sẽ không có trong dòng lương đã duyệt. Phản hồi cũng chưa đối chiếu tài khoản nhận và `PENDING` cũ có thể đảo `FAILED`.
+- V59 chụp hash số tài khoản, tên chủ, ngân hàng/BIN và thời điểm lúc lập chi; phản hồi ký số bắt buộc khớp snapshot, không trước lúc lập chi và `occurredAt` tăng dần. `PENDING` không đảo `FAILED`; lần gửi lại phải có mã mới. Duyệt lương chặn khi còn khoản `PROCESSING` hoặc `UNVERIFIED` dưới cùng khóa giao dịch; `SUCCESS` sau kỳ đã duyệt bị từ chối, cần đối soát và kỳ điều chỉnh riêng nếu ngân hàng đã chuyển thực tế. Yêu cầu chi cũ thiếu snapshot được cách ly `UNVERIFIED`.
+- Rà soát độc lập sau V59 phát hiện ba mép luồng: V59 cách ly cả `FAILED` đã có phản hồi ký số nên không retry được; bước duyệt lương chỉ so tạm ứng theo những nhân viên đã có dòng lương nên bỏ sót người thiếu dòng; hai sự kiện `PENDING` và kết quả cuối cùng cùng `occurredAt` bị từ chối dù có event ID khác.
+- V60 chỉ đưa `UNVERIFIED` trở về `FAILED` khi mã sự kiện hiện tại khớp bản ghi `FAILED` đã ký/xác minh; dữ liệu không chứng minh được thất bại giữ `UNVERIFIED`. Duyệt lương chặn nếu còn người có tạm ứng `DISBURSED` nhưng không có dòng lương. Cho phép kết quả cuối cùng cùng thời điểm với `PENDING` trước đó chỉ khi có bằng chứng sự kiện chờ khớp; các trường hợp lặp/cũ/đảo trạng thái tiếp tục bị chặn.
+- Lần triển khai V60 đầu tiên bị MySQL 1267 khi JOIN `bank_provider`/`event_id` giữa bảng tạm ứng và bảng chứng cứ: các cột `utf8mb4` có collation mặc định khác nhau (`utf8mb4_0900_ai_ci` và `utf8mb4_unicode_ci`). Vì V60 chưa áp thành công, sửa trực tiếp V60 để ép cả hai vế mã định danh về `utf8mb4_0900_bin`; không sửa dữ liệu hay migration đã áp.
+
+### Prevention
+- Không thêm endpoint cho phép người vận hành tự khai `DISBURSED`; mọi nguồn khấu trừ phải kiểm trạng thái ngân hàng thành công và dấu xác minh. Phản hồi ngân hàng phải có chữ ký, event ID duy nhất và dữ liệu khớp lệnh gốc.
+- Trước duyệt bảng lương phải kiểm mọi khoản chi tạm ứng `PROCESSING`/`UNVERIFIED` của kỳ và tổng `DISBURSED` trong cùng khóa giao dịch; phản hồi ngân hàng phải khớp snapshot tài khoản nhận, tăng thời điểm và không đảo trạng thái cuối bằng sự kiện chờ.
+- Kiểm hai chiều tập người có tạm ứng đã chi với tập dòng lương, không chỉ so tiền trên dòng đã tồn tại. Khi migration cách ly dữ liệu cũ, giữ đường retry cho `FAILED` có sự kiện ký số cuối cùng và không tự suy diễn trạng thái cho dữ liệu thiếu chứng cứ. Với timestamp bằng nhau, chỉ chuyển từ sự kiện `PENDING` đã lưu sang kết quả cuối có event ID mới.
+- Trước khi deploy migration JOIN cột text từ hai bảng tạo ở các phiên bản khác nhau, đối chiếu charset/collation thực tế và ghi rõ cùng một collation phân biệt hoa thường ở cả hai vế; không phụ thuộc database default. Kiểm cả `bank_provider` lẫn `event_id` và chỉ cho migration đánh dấu thất bại khi chứng cứ khớp chính xác.
+
+### Verification
+- Đối chiếu source service/controller/repository/migration V56 và `git diff --check`. Chưa chạy test, build hoặc MySQL migration; issue giữ Open đến khi kiểm runtime với khóa và phản hồi ngân hàng thật.
+- Đối chiếu source V59 và contract chuyển trạng thái; chưa chạy build/test hoặc áp V59 trên MySQL. Chưa có quy trình điều chỉnh tự động cho chuyển tiền thực tế muộn, nên giữ Open.
+- V60 và hai cổng service được đối chiếu tĩnh; chưa chạy test/build hoặc áp V60 trên MySQL. V59 đã áp, không sửa migration cũ. Issue giữ Open đến khi nghiệm thu runtime và có quy trình kỳ điều chỉnh cho tiền đến muộn.
+- Observed: deploy agent ghi nhận Flyway V60 thất bại tại MySQL 1267 (illegal mix of collations) ở JOIN mã ngân hàng/mã sự kiện. Đã sửa điều kiện JOIN, chưa chạy lại build/test/Docker; deploy agent xử lý trạng thái Flyway và áp lại sau review độc lập.
+- 2026-10-27: Build Docker backend sau bản sửa thành công; `FlywayConfig` chạy `repair()` để bỏ marker V60 failed rồi áp V60 thành công. Truy vấn `flyway_schema_history` xác nhận V60 `success=1`, checksum `52197767`; backend `/v3/api-docs` HTTP 200, frontend `/` HTTP 200 sau build. Chưa chạy test nghiệp vụ hoặc nhận phản hồi ngân hàng thật, issue giữ Open.
+
+### History
+- 2026-10-27: Tăng Recurrence lên 1 khi rà soát V59 trong task hoàn thiện luồng đơn từ; bổ sung phòng ngừa cho migration cách ly, người thiếu dòng lương và hai sự kiện ngân hàng cùng timestamp.
+- 2026-10-27: Tăng Recurrence lên 2 trong task deploy V60 do JOIN cột text khác collation; thêm biện pháp đối chiếu collation và so khớp mã định danh phân biệt hoa thường.
+
+## IL-061 — Đơn tạm ứng chưa bị ràng buộc bởi hạn mức do công ty ban hành
+
+- Status: Open
+- Severity: High
+- Module: core-backend / salary-advance
+- Tags: `salary-advance`, `policy`, `limit`, `approval`
+- First seen: 2026-10-26
+- Last seen: 2026-10-26
+- Recurrence: 0
+- Owner/agent: salary_policy_finish
+
+### Symptom
+- Trước V52, người nộp có thể nhập số tiền dương bất kỳ; người duyệt không đối chiếu hạn mức từng đơn và tổng tháng.
+
+### Root cause
+- Chưa có bảng chính sách hạn mức hiệu lực theo kỳ; API nộp/duyệt chỉ kiểm trạng thái và kỳ lương.
+
+### Resolution / workaround
+- V52 lưu mức tối đa từng đơn/tháng và căn cứ công ty, không seed số tiền mặc định; chỉ người có `salary-advance:policy_manage` được ban hành.
+- Khi nộp và duyệt, giữ khóa giao dịch chung, tra đúng chính sách tháng, tính cả khoản chờ và đã duyệt để chặn vượt hạn mức. Lưu ID chính sách dùng ở mỗi bước và audit quyết định.
+
+### Prevention
+- Mọi thay đổi hạn mức phải có kỳ hiệu lực, căn cứ, kiểm tra trùng kỳ và grant ban hành. Bước nộp và duyệt đều phải kiểm cùng giới hạn dưới khóa; không hard-code mức tiền trong DTO hay UI.
+
+### Verification
+- `mvn -q -DskipTests compile` thành công. Chưa áp V52 trên MySQL hoặc kiểm cạnh tranh bằng runtime; giữ issue Open tới khi có bằng chứng đó.
+
+## IL-059 — Trộn loại đơn, lý do tự nhập và chế độ tính công/lương
+
+- Status: Open
+- Severity: High
+- Module: core-backend / frontend / requests
+- Tags: `request-kind`, `reason-text`, `pay-policy`, `domain-model`
+- First seen: 2026-10-25
+- Last seen: 2026-10-26
+- Recurrence: 1
+- Owner/agent: Codex
+
+### Symptom
+- `LeaveRequestType` từng chứa cả các trường hợp nghỉ và OT như các loại đơn.
+- Task tách `requestKind` trước đó vẫn tạo dropdown enum `leaveReason`; người dùng phải nhắc lại rằng lý do là văn bản tự do.
+
+### Root cause
+- Đã tách loại đơn nhưng vẫn gộp lời giải thích của nhân viên với phân loại tính công/lương do HR quyết định.
+
+### Resolution / workaround
+- Form nhân viên chỉ nhập `reason` tự do, ngày nghỉ và chứng từ. `requestKind` chỉ phân biệt đơn nghỉ với OT.
+- Đổi tên trường phân loại nội bộ thành `pay_policy`; HR xác định riêng với căn cứ và audit. Nghỉ không phép là trạng thái công khi vắng mặt không có đơn được duyệt.
+- V48 đổi tên cột `leave_reason` thành `pay_policy`, giữ dữ liệu lịch sử.
+
+### Prevention
+- Khi thêm lý do xin nghỉ, kiểm tra form/API không có enum hoặc select `leaveReason`; `reason` phải là text dài tối đa 500 ký tự.
+- Kiểm tra `requestKind`, `reason`, `payPolicy` độc lập trên DTO, UI, database và flow duyệt trước khi công bố hoàn tất.
+
+### Verification
+- Đã rà source frontend/backend để loại bỏ `LeaveRequestType`, `leaveReason` và dropdown lý do; frontend build, backend compile và Flyway V48 trên MySQL Docker thành công. Chưa nghiệm thu UI nghiệp vụ, nên issue giữ Open.
+
+## IL-060 — Docker build và Flyway dừng vì mã test cũ và DDL MySQL dang dở
+
+- Status: Resolved
+- Severity: High
+- Module: core-backend / infrastructure
+- Tags: `docker`, `testCompile`, `flyway`, `mysql`, `migration-recovery`
+- First seen: 2026-10-25
+- Last seen: 2026-10-26
+- Recurrence: 1
+- Owner/agent: Codex
+
+### Symptom
+- `docker compose up -d --build` dừng ở bước Maven `testCompile`: fixture `BankDisbursementOrder.totalAmount` truyền `BigDecimal` trong khi model nhận `Long`.
+- Sau khi sửa build, backend dừng ở Flyway V42: CHECK `chk_leave_status` không có trên DB. MySQL đã tạo `annual_leave_periods`, 7 dòng quỹ phép và nhóm cột mới trước khi báo lỗi; lần khởi động sau báo bảng đã tồn tại.
+
+### Root cause
+- Dockerfile dùng `-DskipTests`, tùy chọn này bỏ chạy test nhưng vẫn biên dịch test.
+- V42 giả định CHECK cũ luôn tồn tại và không xét DDL MySQL không rollback khi migration lỗi.
+- V48 đổi tên cột khi CHECK từ V43 vẫn tham chiếu tên cũ; MySQL từ chối đổi tên cột trong trường hợp này.
+
+### Resolution / workaround
+- Sửa fixture `totalAmount(10L)`.
+- V42 kiểm tra bảng/cột hiện hữu và bỏ qua insert trùng; chỉ bỏ CHECK nếu có, chuyển ENUM trạng thái cũ sang VARCHAR rồi áp CHECK mới. Giữ nguyên dữ liệu quỹ phép đã tạo.
+- V48 gỡ CHECK tham chiếu `leave_reason` trước khi đổi tên cột rồi tạo lại CHECK tham chiếu `pay_policy`.
+
+### Prevention
+- Trước khi dựng image backend, bảo đảm `mvn -DskipTests package` biên dịch được mã test; không coi `compile` là đủ cho Dockerfile này.
+- Migration MySQL phải kiểm tra schema hiện hành và khả năng chạy lại sau DDL thành công một phần; không DROP dữ liệu để xử lý lỗi migration khi chưa xác minh nguồn gốc và số dòng.
+- Khi đổi tên hoặc xóa cột MySQL, kiểm tra CHECK, khóa ngoại và index đang tham chiếu trước khi chạy DDL.
+
+### Verification
+- Image backend đóng gói thành công; Flyway V42–V48 đều ghi `success=1` trên MySQL Docker. Bảy dòng quỹ phép được giữ nguyên. Backend `/v3/api-docs` và frontend `/` đều trả HTTP 200 qua cổng máy host; DB, AI và MinIO báo healthy. Không chạy test nghiệp vụ trong task này.
+## IL-064 — Hủy đơn nghỉ đã duyệt thiếu dấu vết tác động chấm công
+
+- Status: Open
+- Severity: High
+- Module: core-backend / leave
+- Tags: `leave`, `cancellation`, `attendance`, `timesheet`, `annual-leave`
+- First seen: 2026-10-26
+- Last seen: 2026-10-27
+- Recurrence: 0
+- Owner/agent: approved_leave_cancellation
+
+### Symptom
+- Trước V54, API chỉ hủy đơn đang chờ. Đơn đã duyệt giữ quỹ phép và đổi/tạo công `APPROVED_LEAVE`, nhưng không biết bản công nào do đơn tạo hay trạng thái cũ của bản có sẵn.
+- Review độc lập phát hiện SecurityConfig chỉ cho `leave:cancel_own` đi vào API hủy; HR chỉ có `leave:policy_manage` bị chặn trước khi controller kiểm scope.
+
+### Root cause
+- Quyết định duyệt không ghi provenance từng bản chấm công, nên hoàn nguyên dựa vào trạng thái hiện tại có thể xóa hoặc đổi công của luồng khác.
+
+### Resolution / workaround
+- V54 lưu dấu vết tác động công và cờ ghi dấu vết khi duyệt. Hủy đơn đã duyệt yêu cầu lý do, kiểm khóa nhân viên/kỳ công, đối chiếu dấu vết, đảo công và đổi trạng thái để hoàn quỹ phép.
+- Matcher của API hủy chấp nhận `leave:cancel_own` hoặc `leave:policy_manage`; controller tiếp tục giới hạn chủ đơn hoặc HR có quyền trên nhân viên đích.
+- Chặn đơn cũ chưa có dấu vết, công đã sửa, kỳ đã xác nhận/khóa, hoặc hồ sơ bảo hiểm đã nộp/duyệt; chuyển HR sang quy trình điều chỉnh có lịch sử.
+
+### Prevention
+- Mọi thao tác duyệt ảnh hưởng công phải lưu trạng thái trước/sau theo bản ghi và kiểm tra phiên bản trước khi đảo. Không dùng `APPROVED_LEAVE` hoặc ghi chú làm căn cứ duy nhất để suy đoán chủ sở hữu tác động.
+- Khi thêm đường xử lý HR trong controller, đối chiếu SecurityConfig matcher cùng grant thực tế và kiểm tra scope tại controller; không suy ra quyền route từ quyền nghiệp vụ.
+- Không ghi đè bản công/lương đã chốt; cần revision hoặc kỳ điều chỉnh mới.
+
+### Verification
+- `mvn -q -DskipTests compile` thành công. Chưa áp V54 trên MySQL, sinh lại OpenAPI hoặc chạy test nghiệp vụ; giữ issue Open đến khi có xác minh runtime.
+## IL-066 — OT qua nửa đêm bị chặn và một hệ số ngày neo có thể trả sai
+
+- Status: Open
+- Severity: High
+- Module: core-backend / overtime / timesheet / payroll
+- Tags: `overtime`, `overnight`, `time-band`, `timesheet`, `payroll`
+- First seen: 2026-10-27
+- Last seen: 2026-10-27
+- Recurrence: 0
+- Owner/agent: approved_leave_cancellation, salary_policy_finish
+
+### Symptom
+- `validateOvertime` chặn mọi ca qua đêm và giờ trước 06:00/sau 22:00. Bản công lưu một `overtimePolicyId/dayType` cho ngày neo ca; payroll không tách ngày lịch hoặc khung đêm.
+
+### Root cause
+- Contract OT ban đầu giả định một ngày, một hệ số; chưa lưu phân đoạn theo 00:00, 06:00, 22:00 và chưa có chính sách NIGHT hiệu lực.
+
+### Resolution / workaround
+- Đơn OT dùng ngày neo lịch ca cùng giờ thực; kiểm trùng và kỳ công của cả khoảng, giới hạn tối đa 4 giờ, yêu cầu chính sách DAY/NIGHT từng đoạn trước khi nộp/duyệt.
+- Bổ sung mô tả `startDate` là ngày neo ca, `endDate` là ngày của `otEndAt` và thời điểm OT chính xác đến phút ngay trên annotation `/leaves/submit` để OpenAPI generated mang đúng contract.
+- V58 lưu `time_band` của chính sách và từng phân đoạn OT nguồn trong bản công, bỏ giả định một policy/ngày; payroll tính tiền theo ngày lịch, phút chính xác, khung DAY/NIGHT, chính sách và lương hiệu lực từng đoạn. Phần qua tháng thuộc kỳ sau; nếu bảng công cũ đã ghi toàn bộ OT vào ngày neo thì chặn kỳ mới để đối soát, tránh chi hai lần. Thiếu chính sách NIGHT thì dừng, không suy hệ số.
+
+### Prevention
+- Mọi logic OT phải lấy `otStartAt/otEndAt` thực, tách ở ranh giới ngày và khung đêm, rồi chọn chính sách theo từng đoạn. Không dùng ngày neo ca làm ngày trả hệ số cho toàn bộ OT.
+- Khi đổi cách hiểu một field API, cập nhật annotation nguồn và sinh lại OpenAPI trước khi frontend tích hợp; không sửa OpenAPI generated bằng tay.
+- Kiểm cả phần qua tháng và ngày nghỉ/lễ; không ghi đè kỳ đã khóa.
+
+### Verification
+- Đã đối chiếu source `OvertimeSnapshotService`, `DailyTimesheetSnapshotService`, `PayrollWorkflowService` và V58; `git diff --check` không báo lỗi nội dung. Chưa chạy build/test/runtime trong nhánh này theo điều phối build tuần tự của parent. Giữ Open tới khi V58, ranh giới tháng và từng khung DAY/NIGHT được xác minh trên MySQL.
+
+## IL-067 — Build frontend tạm thời hết bộ nhớ khi host đang chạy nhiều tiến trình
+
+- Status: Workaround
+- Severity: Low
+- Module: infrastructure / frontend
+- Tags: `vite`, `rolldown`, `memory`, `build`
+- First seen: 2026-10-27
+- Last seen: 2026-10-27
+- Recurrence: 0
+- Owner/agent: frontend_requests_finish
+
+### Symptom
+- `npm.cmd run build` dừng tại bước `transforming` với lỗi cấp phát 151176 byte; ngay sau đó PowerShell không khởi tạo được một số lệnh. Build lại sau khi chờ tài nguyên hồi phục thì thành công.
+
+### Root cause
+- Chưa xác minh được tiến trình cụ thể chiếm bộ nhớ. Dấu hiệu phù hợp với tình trạng tài nguyên host tạm thời cạn khi nhiều tiến trình cùng chạy; chưa có bằng chứng lỗi mã frontend.
+
+### Resolution / workaround
+- Không chạy nhiều build nặng đồng thời. Chờ host hồi phục rồi build lại một lần; không sửa source để xử lý lỗi môi trường chưa xác minh.
+
+### Prevention
+- Khi build báo lỗi cấp phát bộ nhớ, kiểm tài nguyên và các tiến trình build đang chạy trước khi retry; không lặp build liên tục. Phân biệt kết quả build thất bại vì môi trường với lỗi biên dịch mã.
+
+### Verification
+- Lần build tiếp theo trên cùng worktree thành công (`vite v8.3.0`, 3531 module), `git diff --check` không báo lỗi nội dung. Chưa xác minh nguyên nhân tài nguyên gốc nên giữ Workaround.
+## IL-068 — Đơn đến muộn sau chi lương chưa có căn cứ tính chênh và nghĩa vụ điều chỉnh
+
+- Status: Open
+- Severity: High
+- Module: core-backend / payroll / requests
+- Tags: `payroll-adjustment`, `late-request`, `recovery`, `disbursement`
+- First seen: 2026-10-27
+- Last seen: 2026-10-27
+- Recurrence: 0
+- Owner/agent: backend_v59_audit
+
+### Symptom
+- Đơn đến muộn, đề nghị hủy đơn đã duyệt hoặc kết quả ngân hàng tạm ứng đến sau khi bảng lương đã trả không có đường xử lý khoản chênh; sửa trực tiếp bản đã trả sẽ làm mất dấu vết và có nguy cơ chi/thu hồi sai.
+
+### Root cause
+- Tài liệu mới xác định nguyên tắc phải tạo kỳ điều chỉnh riêng, chưa định nghĩa công thức tính chênh từ phiên bản công/lương, xử lý bảo hiểm/thuế, thỏa thuận thu hồi và quy trình chi bổ sung qua ngân hàng.
+
+### Resolution / workaround
+- V61 lưu hồ sơ tiếp nhận bất biến gắn revision và dòng lương gốc, nguồn đơn, trạng thái nguồn, căn cứ và người lập; giới hạn quyền theo nhân viên và chống tạo trùng theo `(revision, user, source_kind, source_id, case_kind)`. Cùng đơn có thể phát sinh sự kiện khác bản chất ở thời điểm khác. Khóa bản ghi nguồn khi chụp trạng thái và dùng khóa ngoại ghép bảo đảm dòng lương thuộc đúng revision/người. Hồ sơ luôn `AWAITING_CALCULATION`, không ghi số tiền hoặc đổi bản lương/nguồn chi đã trả.
+- Chưa có nghĩa vụ chi/thu hồi tự động; không cho nhập số tiền tùy ý làm căn cứ thanh toán.
+
+### Prevention
+- Chỉ tạo khoản phải chi/thu hồi khi bộ tính chênh chứng minh được phiên bản công/lương mới, chính sách hiệu lực và chênh so với bản đã trả; bắt buộc HR xác nhận, giám đốc duyệt, tách người lập/duyệt và đối soát ngân hàng hoặc thỏa thuận thu hồi có chứng cứ.
+- Kết quả tạm ứng đến muộn phải xác minh chữ ký, tài khoản nhận và mã lệnh; hồ sơ tiếp nhận không được coi là bằng chứng đã chuyển tiền.
+
+### Verification
+- Đối chiếu tĩnh migration V61, DTO/API typed, scope và logic nguồn; chưa chạy build/test, chưa áp MySQL và chưa nghiệm thu UI. Issue giữ Open cho đến khi luồng tính chênh và thực hiện nghĩa vụ được triển khai và nghiệm thu.
+
+### IL-068 / Cập nhật V62
+- V62 lưu phiên bản công của revision lương, tính delta từ hai dòng lương do engine tạo và trừ toàn bộ delta của các đợt đã tất toán. Run có attempt riêng để lưu lần bị từ chối mà vẫn cho tính lại bằng revision mới. Chỉ nhận quyết định nguồn có lịch sử sau intake; hash ràng buộc nguồn, hai revision, hai dòng, quyết định và baseline. HR xác nhận, Giám đốc duyệt theo scope và phân tách người lập/người hưởng.
+- Tiền tạm ứng đến muộn thiếu event ID/chữ ký theo từng hồ sơ nên V62 chặn tính; không suy diễn tiền từ trạng thái đơn. Lệnh legacy SUCCESS/PROCESSING có thể chặn mở bảng công, do đó một số kỳ đã chi chưa tạo được snapshot so sánh. Giữ issue Open cho nhánh này và chứng cứ thu hồi; không tạo số tiền thủ công.
+- Verification: đối chiếu tĩnh V62 migration, API, permission và công thức; chưa chạy build/test/MySQL hoặc nghiệm thu UI. Reviewer độc lập cần xác nhận trước triển khai.
+
+### IL-068 / Cập nhật V63
+- V63 tách nghĩa vụ điều chỉnh khỏi nghĩa vụ lương thường, unique theo run; delta dương có lệnh chi và các lần thử riêng, delta âm là công nợ chờ thu. Mã lệnh, snapshot tài khoản, hash và chữ ký cố định theo từng attempt. Chỉ phản hồi `SUCCESS` của ngân hàng đã xác minh chữ ký, đúng lệnh/hash/số tiền/tài khoản mới tất toán run; `FAILED` đã ký mới mở thử lại. Không đổi revision lương gốc thành `PAID` lần nữa.
+- Chứng từ thu hồi do kế toán báo cáo chỉ lưu tham chiếu/hash ở `UNVERIFIED`; không tất toán công nợ hoặc mở run kế vì chưa có kênh xác minh tiền về/đối trừ. Vẫn cần tích hợp ngân hàng, chứng từ thu hồi đáng tin và nghiệm thu quy trình.
+- Prevention: không dùng `export-unc`, số tiền nhập tay hoặc chứng từ tự khai làm bằng chứng thành công; đối chiếu event ID duy nhất và giữ bản ghi attempt/evidence bất biến.
+- Verification: đối chiếu tĩnh migration và service/controller V63; chưa chạy build/test/MySQL hoặc nghiệm thu với ngân hàng. Issue tiếp tục Open.
+- Bổ sung V63: trước lập nghĩa vụ, ký, xuất hoặc thử lại lệnh, gọi gate chứng cứ V62 trong cùng giao dịch khóa toàn cục và kỳ công để chặn bản so sánh đã cũ. Chưa nghiệm thu cạnh tranh giao dịch runtime.
+- Sau review độc lập V62, chặn lỗi P0 gán toàn bộ delta của snapshot cho một case: snapshot công mới ghi thêm correction:id; cổng tính đối chiếu toàn bộ ngày công của nhân viên giữa baseline đã tất toán và bản mới, chỉ chấp nhận thay đổi trong ngày nguồn và tham chiếu nguồn đúng ID, đồng thời loại trừ quyết định đơn khác, thay đổi phân đoạn OT khác và thay đổi ID chính sách. Nguồn không chứng minh đơn lẻ bị từ chối; không bàn giao run cho V63. Khóa tháng, hàng kỳ công và hàng nguồn trong cùng giao dịch; kiểm bản lương so sánh mới nhất lại ở HR/Giám đốc. Chưa chạy build/test/MySQL.
+- Review V62 phát hiện Shift ID không bất biến vì ShiftController cho sửa giờ ca tại chỗ. Từ V62, mỗi dòng công mới chụp SHA-256 của lịch ca và định nghĩa giờ ca; proof điều chỉnh yêu cầu cả bản nền lẫn bản mới có hash giống nhau trên mọi ngày. Dòng legacy thiếu hash không được backfill bằng ca hiện tại, vì như vậy sẽ tạo chứng cứ lịch sử giả. Chưa chạy build/test/MySQL.
+- Rà thêm V62: snapshot ghi fingerprint lịch/ngày lễ, hồ sơ việc làm, chuỗi chính sách lương/bảo hiểm/OT từng ngày và từng bản chấm công đầu vào. Giải trình chỉ được đổi giờ vào/ra đúng đơn và tổng phút được bộ công xác thực; tăng ca chỉ được đổi phút OT và phân đoạn đúng khoảng đơn; nghỉ phép chỉ nhận hiệu ứng chấm công có dấu vết. Dữ liệu cũ thiếu fingerprint bị từ chối, không suy từ trạng thái hiện tại. Chưa chạy build/test/MySQL; reviewer cần kiểm độc lập.
+
+### IL-068 / Cập nhật V64
+- Chỉ mở revision công của kỳ đã chi bằng hồ sơ V61 hoặc tiếp nhận muộn V65 được ủy quyền, có provenance gắn bản PAID gốc và người mở. Giữ nguyên bản lương PAID và kết quả ngân hàng SUCCESS; cổng mở thông thường chặn kỳ PAID, cổng điều chỉnh chặn run đang hoạt động hoặc lệnh chi chưa đối soát. Tiếp nhận muộn OPENED giữ kỳ chưa được xác nhận/khóa cho tới khi nộp hoặc bị từ chối. Chưa build/test/MySQL; cần reviewer độc lập và kiểm cạnh tranh runtime.
+- Review V64 chặn PAID legacy không có chứng cứ ngân hàng: khi mở revision điều chỉnh, phải có lệnh chi SUCCESS gắn đúng payroll revision gốc, chữ ký/hash payload và từng disbursement item SUCCESS có signed result evidence JSON. Thiếu bằng chứng thì dừng ở hồ sơ đối soát, không suy PAID là đã chuyển tiền.
+
+### IL-068 / Cập nhật V65
+- Đơn LEAVE/CORRECTION gửi sau kỳ PAID trước đây bị cổng khóa kỳ từ chối trước khi có source ID cho V61; mở kỳ trước lại cho phép các loại đơn khác đi qua cổng chung. V65 thêm hồ sơ REQUESTED→AUTHORIZED→OPENED→SUBMITTED theo một nhân viên, loại nguồn và ngày, HR có `timesheet:unlock` đúng scope ủy quyền, khác người hưởng, giới hạn 7 ngày trước mở và 48 giờ sau mở. Employee chỉ nộp đúng hồ sơ của mình; source PENDING và V61 case được tạo trong cùng giao dịch, audit mọi chuyển trạng thái. Cổng chung chặn mọi tháng có REGULAR PAID kể cả REOPENED; cổng đặc cách chỉ nhận source gắn intake. OPENED có thể bị HR từ chối để tránh kẹt khóa kỳ. Chưa build/test/MySQL hoặc nghiệm thu UI, giữ issue Open.
+- Phát hiện intake V61 cũ quét mọi revision APPROVED/PAID của kỳ: sau lần điều chỉnh thứ nhất, comparison APPROVED làm nguồn gốc thành nhiều dòng và chặn đợt muộn thứ hai. Chọn duy nhất revision REGULAR PAID nếu có; chỉ nhận APPROVED regular khi kỳ chưa có PAID. Không coi comparison APPROVED là bản lương gốc. Chưa nghiệm thu runtime.
+- OT duyệt/hủy sau checkout phải đồng bộ lại `attendance.overtime_minutes` từ các đơn OT APPROVED thực tế, có khóa và audit; nếu không bản công so sánh không khớp nguồn. OT qua ranh giới hai tháng hiện chặn tại pre-intake V65 vì cần mở/đối chiếu đồng thời hai kỳ; đây là giới hạn đang mở, không suy tiền một kỳ từ nửa còn lại.
+- Đơn muộn bị từ chối từng để V61 case ở `AWAITING_CALCULATION`; V65 đóng case `REJECTED` cùng transaction sau khi source REJECTED, audit và chặn nếu đã có run. V62 chỉ nhận case đang mở để tính/duyệt. Chưa nghiệm thu runtime.
+- Đơn PENDING tự hủy trong kỳ đã chi cũng phải đi qua cổng đúng source và đóng case no-money; không cho hủy tùy ý khi kỳ PAID/REOPENED.
+- Retry cùng nguồn/ngày sau khi HR từ chối cần attempt bất biến mới; unique không thể chỉ theo user/kỳ/ngày. V65 thêm `attempt_no`, tự ghi EXPIRED có audit cho hồ sơ chưa mở hết hạn, giữ nguyên hồ sơ cũ và chặn retry khi OPENED hoặc case còn xử lý.
+- Verification 2026-10-28: Docker build backend thành công; Flyway áp V61–V65 trên MySQL và ghi schema ở v65. Backend `/v3/api-docs` trả HTTP 200; OpenAPI generated đã chứa các route late request, open adjustment, payroll adjustment run và adjustment settlement. Chưa nghiệm thu UI theo từng vai trò hoặc ngân hàng thật nên IL-068 giữ Open.
+
+### Phát hiện ngày 2026-10-27 — Lỗi biên dịch ambiguous overload của Spring JdbcTemplate.query với lambda
+- Symptom: mvn compile dừng ở lỗi biên dịch trong PayrollAdjustmentRunService.java do lambda
+s -> { ... } khớp cả hai overload (String, RowCallbackHandler, Object...) và (String, ResultSetExtractor, Object...).
+- Verified root cause: Khi truyền lambda 1 tham số kèm varargs Object... args, javac không thể phân biệt giữa SAM RowCallbackHandler (oid processRow(ResultSet)) và ResultSetExtractor (T extractData(ResultSet)).
+- Resolution: Ép kiểu tường minh (RowCallbackHandler) rs -> { ... } và chuẩn hóa import RowMapper, RowCallbackHandler.
+- Prevention: Luôn ép kiểu tường minh hoặc khai báo biến/hằng kiểu RowMapper<T> / RowCallbackHandler khi gọi các overload varargs của Spring JdbcTemplate.
+- Verification: mvn -q -DskipTests compile biên dịch thành công (exit code 0).
+
+### Phát hiện ngày 2026-10-28 — Bổ sung mock cho AdminControllerCreateUserTest sau khi cập nhật phụ thuộc V42/V44
+- Symptom: Unit test `AdminControllerCreateUserTest` ném `NullPointerException` tại `compensationAdministrationService` và `employmentProfileRepository`.
+- Verified root cause: Các nghiệp vụ V42 (hồ sơ việc làm) và V44 (gán lương khi tạo nhân viên mới) đã thêm 2 dependency mới vào `AdminController`, nhưng test class mockito sử dụng `@InjectMocks` chưa khai báo `@Mock` cho 2 service/repo này.
+- Resolution: Bổ sung `@Mock private EmploymentProfileRepository employmentProfileRepository;` và `@Mock private CompensationAdministrationService compensationAdministrationService;`.
+- Prevention: Khi bổ sung dependency vào controller/service dùng `@RequiredArgsConstructor`, cần rà soát lại các test unit tương ứng có dùng `@InjectMocks` để khai báo đầy đủ mock.
+- Verification: Chạy kiểm thử mẫu trên test profile (H2 in-memory), kết quả `Tests run: 17, Failures: 0, Errors: 0, Skipped: 0` (BUILD SUCCESS).

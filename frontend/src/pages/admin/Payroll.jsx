@@ -57,6 +57,8 @@ export const Payroll = () => {
   const [createAdvModalOpen, setCreateAdvModalOpen] = useState(false);
   const [submittingAdv, setSubmittingAdv] = useState(false);
   const [advForm] = Form.useForm();
+  const [rejectingAdvance, setRejectingAdvance] = useState(null);
+  const [rejectAdvanceForm] = Form.useForm();
 
   // Quản lý Chữ ký số & Lệnh chi Ngân hàng
   const [signatureModalOpen, setSignatureModalOpen] = useState(false);
@@ -324,10 +326,12 @@ export const Payroll = () => {
     }
   };
 
-  const handleRejectAdvance = async (id) => {
+  const handleRejectAdvance = async (values) => {
     try {
-      await salaryAdvanceApi.rejectAdvance(id);
+      await salaryAdvanceApi.rejectAdvance(rejectingAdvance.id, values.reason.trim());
       message.success('Đã từ chối yêu cầu tạm ứng!');
+      setRejectingAdvance(null);
+      rejectAdvanceForm.resetFields();
       loadAdvances();
       loadPayroll();
     } catch {
@@ -894,7 +898,7 @@ export const Payroll = () => {
       >
         <div className="mt-4 space-y-3">
           <p className="text-xs text-slate-500">
-            Các khoản tạm ứng được phê duyệt (Đã phê duyệt) sẽ tự động được khấu trừ trực tiếp vào bảng lương tháng {month}/{year}.
+            Chỉ khoản tạm ứng đã ghi nhận chi thực tế mới được khấu trừ vào bảng lương tháng {month}/{year}.
           </p>
 
           <div className="border border-slate-200 rounded-xl overflow-hidden w-full max-w-full">
@@ -927,7 +931,6 @@ export const Payroll = () => {
                     <tr key={adv.id} className="hover:bg-slate-50/80">
                       <td className="py-2.5 px-3 font-medium text-slate-800">
                         <div>{adv.fullName}</div>
-                        <div className="text-[10px] text-slate-400 font-mono">{adv.employeeCode}</div>
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono font-bold text-amber-700 whitespace-nowrap">
                         {Number(adv.amount).toLocaleString('vi-VN')} đ
@@ -939,6 +942,7 @@ export const Payroll = () => {
                         <Tag color={adv.status === 'APPROVED' ? 'success' : adv.status === 'REJECTED' ? 'error' : 'warning'}>
                           {getRequestStatusLabel(adv.status)}
                         </Tag>
+                        {adv.rejectionReason && <div className="mt-1 max-w-[160px] whitespace-normal text-xs text-rose-700" title={adv.rejectionReason}>Lý do từ chối: {adv.rejectionReason}</div>}
                       </td>
                       <td className="py-2.5 px-3 text-right whitespace-nowrap">
                         {adv.status === 'PENDING' && periodInfo.status !== 'LOCKED' ? (
@@ -957,20 +961,14 @@ export const Payroll = () => {
                                 <Check size={15} />
                               </button>
                             </Popconfirm>
-                            <Popconfirm
-                              title="Xác nhận từ chối đơn tạm ứng?"
-                              onConfirm={() => handleRejectAdvance(adv.id)}
-                              okText="Từ chối"
-                              cancelText="Hủy"
+                            <button
+                              type="button"
+                              onClick={() => { setRejectingAdvance(adv); rejectAdvanceForm.resetFields(); }}
+                              className="p-1 text-red-600 hover:bg-red-50 rounded"
+                              title="Từ chối"
                             >
-                              <button
-                                type="button"
-                                className="p-1 text-red-600 hover:bg-red-50 rounded"
-                                title="Từ chối"
-                              >
-                                <X size={15} />
-                              </button>
-                            </Popconfirm>
+                              <X size={15} />
+                            </button>
                           </div>
                         ) : (
                           <span className="text-[11px] text-slate-400">
@@ -986,6 +984,22 @@ export const Payroll = () => {
             </div>
           </div>
         </div>
+      </Modal>
+
+      <Modal
+        title="Từ chối tạm ứng"
+        open={rejectingAdvance !== null}
+        onCancel={() => { setRejectingAdvance(null); rejectAdvanceForm.resetFields(); }}
+        footer={null}
+        destroyOnHidden
+      >
+        <p className="mb-3 text-sm text-slate-600">Nhân viên: {rejectingAdvance?.fullName || 'Chưa xác định'}</p>
+        <Form form={rejectAdvanceForm} layout="vertical" onFinish={handleRejectAdvance}>
+          <Form.Item name="reason" label="Lý do từ chối" rules={[{ required: true, whitespace: true, message: 'Nhập lý do từ chối' }]}>
+            <Input.TextArea rows={4} maxLength={500} showCount />
+          </Form.Item>
+          <Button danger htmlType="submit">Xác nhận từ chối</Button>
+        </Form>
       </Modal>
 
       {/* Modal Tạo Phiếu Tạm Ứng */}

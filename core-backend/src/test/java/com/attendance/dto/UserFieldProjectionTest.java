@@ -1,6 +1,8 @@
 package com.attendance.dto;
 
-import com.attendance.model.User;
+import com.attendance.module.auth.dto.UserResponseDTO;
+
+import com.attendance.module.auth.model.User;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 

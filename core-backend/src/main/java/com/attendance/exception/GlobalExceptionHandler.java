@@ -1,7 +1,7 @@
 package com.attendance.exception;
 
 import com.attendance.enums.ErrorCode;
-import com.attendance.dto.ApiResponse;
+import com.attendance.module.system.dto.ApiResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;

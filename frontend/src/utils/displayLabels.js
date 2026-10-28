@@ -15,10 +15,17 @@ const ACCOUNT_STATUS_LABELS = {
   LOCKED: 'Đã khóa',
 };
 
+const ANNUAL_LEAVE_CATEGORY_LABELS = {
+  NORMAL: 'Điều kiện bình thường: 12 ngày',
+  MINOR_OR_DISABLED_OR_HAZARDOUS: 'Chưa thành niên, khuyết tật hoặc công việc nặng nhọc: 14 ngày',
+  ESPECIALLY_HAZARDOUS: 'Công việc đặc biệt nặng nhọc: 16 ngày',
+};
+
 const REQUEST_STATUS_LABELS = {
   PENDING: 'Chờ phê duyệt',
   APPROVED: 'Đã phê duyệt',
   REJECTED: 'Bị từ chối',
+  CANCELLED: 'Đã rút đơn',
 };
 
 const SALARY_DECISION_STATUS_LABELS = {
@@ -44,6 +51,7 @@ export const REQUEST_STATUS = Object.freeze({
   PENDING: 'PENDING',
   APPROVED: 'APPROVED',
   REJECTED: 'REJECTED',
+  CANCELLED: 'CANCELLED',
 });
 
 const DISBURSEMENT_STATUS_LABELS = {
@@ -79,6 +87,7 @@ export const PAYROLL_REVISION_STATUS_LABELS = {
   DRAFT: 'Bản nháp',
   CALCULATED: 'Đã tính toán',
   VERIFIED: 'Đã thẩm tra',
+  HR_CONFIRMED: 'Nhân sự đã xác nhận',
   APPROVED: 'Đã phê duyệt',
   PAID: 'Đã chi trả',
   INVALIDATED: 'Đã hủy hiệu lực',
@@ -119,17 +128,64 @@ const METADATA_GROUP_LABELS = {
   PAYROLL_POLICIES: 'Lương & Phúc lợi', GEOFENCE_GPS: 'Định vị GPS',
 };
 
-const LEAVE_REQUEST_TYPE_LABELS = {
+const LEAVE_PAY_POLICY_LABELS = {
   NGHI_PHEP: 'Nghỉ phép', NGHI_KHONG_LUONG: 'Nghỉ không hưởng lương', TANG_CA: 'Làm thêm giờ', OVERTIME: 'Làm thêm giờ', OT: 'Làm thêm giờ',
+  NGHI_OM: 'Nghỉ ốm', CHAM_CON_OM: 'Nghỉ chăm con ốm', THAI_SAN: 'Nghỉ thai sản',
+  DUONG_SUC: 'Nghỉ dưỡng sức', VIEC_RIENG_HUONG_LUONG: 'Nghỉ việc riêng hưởng lương',
+};
+const REQUEST_KIND_LABELS = { LEAVE: 'Đơn xin nghỉ', OVERTIME: 'Đăng ký làm thêm giờ' };
+
+const PERSONAL_LEAVE_EVENT_LABELS = {
+  SELF_MARRIAGE: 'Bản thân kết hôn', CHILD_MARRIAGE: 'Con kết hôn',
+  PARENT_SPOUSE_CHILD_DEATH: 'Cha, mẹ, vợ, chồng hoặc con qua đời',
 };
 
-// Giá trị chuẩn được phép chọn trong form (loại bỏ alias trùng nhãn khi hiển thị).
-const LEAVE_REQUEST_TYPE_CANONICAL = ['NGHI_PHEP', 'NGHI_KHONG_LUONG', 'OT'];
+const LEAVE_PAY_TYPE_LABELS = {
+  PAID_ANNUAL: 'Phép năm hưởng lương', UNPAID: 'Nghỉ không hưởng lương',
+  PAID_PERSONAL: 'Nghỉ việc riêng hưởng lương', SOCIAL_INSURANCE: 'Nghỉ theo chế độ BHXH',
+};
+
+const INSURANCE_CLAIM_STATUS_LABELS = {
+  NOT_APPLICABLE: 'Không áp dụng', DOCUMENTS_PENDING: 'Chờ chứng từ',
+  READY_TO_SUBMIT: 'Hồ sơ đủ điều kiện nộp', SUBMITTED: 'Đã nộp hồ sơ',
+  NEEDS_SUPPLEMENT: 'Cần bổ sung hồ sơ', APPROVED: 'Đã giải quyết trợ cấp',
+  REJECTED: 'Hồ sơ bị từ chối',
+};
+
+const ADVANCE_DISBURSEMENT_STATUS_LABELS = {
+  PENDING: 'Chưa gửi chi', PROCESSING: 'Chờ kết quả ngân hàng',
+  DISBURSED: 'Đã chi thành công', FAILED: 'Chi trả thất bại',
+};
+
+const LATE_REQUEST_STATUS_LABELS = {
+  REQUESTED: 'Chờ nhân sự xem xét', AUTHORIZED: 'Đã cho phép nộp',
+  OPENED: 'Đã mở kỳ để nộp', SUBMITTED: 'Đã nộp đơn',
+  REJECTED: 'Bị từ chối', EXPIRED: 'Đã hết hạn',
+};
+
+const PAYROLL_ADJUSTMENT_STATUS_LABELS = {
+  AWAITING_CALCULATION: 'Chờ tính chênh lệch', CALCULATED: 'Đã tính chênh lệch',
+  HR_CONFIRMED: 'Nhân sự đã xác nhận', APPROVED: 'Đã phê duyệt',
+  REJECTED: 'Bị từ chối', SETTLED: 'Đã tất toán',
+};
+
+const PAYROLL_ADJUSTMENT_DIRECTION_LABELS = {
+  PAY: 'Chi bổ sung', RECOVER: 'Thu hồi',
+};
+
+const OVERTIME_TIME_BAND_LABELS = {
+  DAY: 'Ban ngày', NIGHT: 'Ban đêm',
+};
+
+const OVERTIME_DAY_TYPE_LABELS = {
+  WORKDAY: 'Ngày làm việc', REST_DAY: 'Ngày nghỉ hằng tuần', HOLIDAY: 'Ngày lễ, tết',
+};
 
 const labelFrom = (labels, value) => labels[value] || 'Chưa xác định';
 
 export const getRoleLabel = (value) => labelFrom(ROLE_LABELS, value);
 export const getAccountStatusLabel = (value) => labelFrom(ACCOUNT_STATUS_LABELS, value);
+export const getAnnualLeaveCategoryLabel = (value) => labelFrom(ANNUAL_LEAVE_CATEGORY_LABELS, value);
 export const getRequestStatusLabel = (value) => labelFrom(REQUEST_STATUS_LABELS, value);
 export const getSalaryDecisionStatusLabel = (value) => labelFrom(SALARY_DECISION_STATUS_LABELS, value);
 export const getContractKindLabel = (value) => labelFrom(CONTRACT_KIND_LABELS, value);
@@ -138,7 +194,23 @@ export const getAttendanceStatusLabel = (value) => labelFrom(ATTENDANCE_STATUS_L
 export const getVerificationModeLabel = (value) => labelFrom(VERIFICATION_MODE_LABELS, value);
 export const getAuditActionLabel = (value) => labelFrom(AUDIT_ACTION_LABELS, value);
 export const getMetadataGroupLabel = (value) => labelFrom(METADATA_GROUP_LABELS, value);
-export const getLeaveRequestTypeLabel = (value) => labelFrom(LEAVE_REQUEST_TYPE_LABELS, value);
+export const getLeavePayPolicyLabel = (value) => labelFrom(LEAVE_PAY_POLICY_LABELS, value);
+export const LEAVE_PAY_POLICY_OPTIONS = [
+  'NGHI_PHEP', 'NGHI_KHONG_LUONG', 'NGHI_OM', 'CHAM_CON_OM',
+  'THAI_SAN', 'DUONG_SUC', 'VIEC_RIENG_HUONG_LUONG',
+].map((value) => ({ value, label: LEAVE_PAY_POLICY_LABELS[value] }));
+export const getRequestKindLabel = (value) => labelFrom(REQUEST_KIND_LABELS, value);
+export const getPersonalLeaveEventLabel = (value) => labelFrom(PERSONAL_LEAVE_EVENT_LABELS, value);
+export const getLeavePayTypeLabel = (value) => labelFrom(LEAVE_PAY_TYPE_LABELS, value);
+export const getInsuranceClaimStatusLabel = (value) => labelFrom(INSURANCE_CLAIM_STATUS_LABELS, value);
+export const getAdvanceDisbursementStatusLabel = (value) => labelFrom(ADVANCE_DISBURSEMENT_STATUS_LABELS, value);
+export const getLateRequestStatusLabel = (value) => labelFrom(LATE_REQUEST_STATUS_LABELS, value);
+export const getPayrollAdjustmentStatusLabel = (value) => labelFrom(PAYROLL_ADJUSTMENT_STATUS_LABELS, value);
+export const getPayrollAdjustmentDirectionLabel = (value) => labelFrom(PAYROLL_ADJUSTMENT_DIRECTION_LABELS, value);
+export const getOvertimeTimeBandLabel = (value) => labelFrom(OVERTIME_TIME_BAND_LABELS, value);
+export const OVERTIME_TIME_BAND_OPTIONS = Object.entries(OVERTIME_TIME_BAND_LABELS).map(([value, label]) => ({ value, label }));
+export const getOvertimeDayTypeLabel = (value) => labelFrom(OVERTIME_DAY_TYPE_LABELS, value);
+export const OVERTIME_DAY_TYPE_OPTIONS = Object.entries(OVERTIME_DAY_TYPE_LABELS).map(([value, label]) => ({ value, label }));
 export const getDisbursementStatusLabel = (value) => labelFrom(DISBURSEMENT_STATUS_LABELS, value);
 export const getDisbursementItemStatusLabel = (value) => labelFrom(DISBURSEMENT_ITEM_STATUS_LABELS, value);
 export const getServiceStatusLabel = (value) => labelFrom(SERVICE_STATUS_LABELS, value);
@@ -148,13 +220,11 @@ export const getPayrollRevisionStatusLabel = (value) => labelFrom(PAYROLL_REVISI
 
 export const ROLE_OPTIONS = Object.entries(ROLE_LABELS).map(([value, label]) => ({ value, label }));
 export const ACCOUNT_STATUS_OPTIONS = Object.entries(ACCOUNT_STATUS_LABELS).map(([value, label]) => ({ value, label }));
+export const ANNUAL_LEAVE_CATEGORY_OPTIONS = Object.entries(ANNUAL_LEAVE_CATEGORY_LABELS).map(([value, label]) => ({ value, label }));
 export const REQUEST_STATUS_OPTIONS = Object.entries(REQUEST_STATUS_LABELS).map(([value, label]) => ({ value, label }));
 export const ATTENDANCE_STATUS_OPTIONS = Object.entries(ATTENDANCE_STATUS_LABELS).map(([value, label]) => ({ value, label }));
 export const AUDIT_ACTION_OPTIONS = Object.entries(AUDIT_ACTION_LABELS).map(([value, label]) => ({ value, label }));
-export const LEAVE_REQUEST_TYPE_OPTIONS = LEAVE_REQUEST_TYPE_CANONICAL.map((value) => ({
-  value,
-  label: LEAVE_REQUEST_TYPE_LABELS[value],
-}));
+export const PERSONAL_LEAVE_EVENT_OPTIONS = Object.entries(PERSONAL_LEAVE_EVENT_LABELS).map(([value, label]) => ({ value, label }));
 export const METADATA_GROUP_OPTIONS = Object.entries(METADATA_GROUP_LABELS).map(([value, label]) => ({ value, label }));
 export const DISBURSEMENT_STATUS_OPTIONS = Object.entries(DISBURSEMENT_STATUS_LABELS).map(([value, label]) => ({ value, label }));
 export const SERVICE_STATUS_OPTIONS = Object.entries(SERVICE_STATUS_LABELS).map(([value, label]) => ({ value, label }));

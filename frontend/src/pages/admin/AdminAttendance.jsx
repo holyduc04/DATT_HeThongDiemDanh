@@ -51,7 +51,7 @@ export const AdminAttendance = () => {
     setSubmittingId(id);
     try {
       await attendanceApi.approveRemote(id, action);
-      message.success(action === 'APPROVE' ? 'Đã duyệt yêu cầu.' : 'Đã từ chối yêu cầu.');
+      message.success(action === 'APPROVED' ? 'Đã duyệt yêu cầu.' : 'Đã từ chối yêu cầu.');
       await loadPending();
       if (canRead) await load();
     } catch {
@@ -82,7 +82,7 @@ export const AdminAttendance = () => {
         {!pendingError && pending.length === 0 && <p className="mt-3 text-sm text-slate-500">Không có yêu cầu chờ duyệt.</p>}
         <div className="mt-3 divide-y divide-slate-100">{pending.map((item) => <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
           <div><p className="font-medium text-slate-800" title={item.user?.fullName}>{item.user?.fullName || 'Chưa xác định'}</p><p className="text-slate-500" title={item.note}>{item.note || 'Không có ghi chú'}</p></div>
-          <div className="flex gap-2"><Popconfirm title="Duyệt yêu cầu này?" onConfirm={() => decideRemote(item.id, 'APPROVE')}><button type="button" disabled={submittingId === item.id} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-white disabled:opacity-50">Duyệt</button></Popconfirm><Popconfirm title="Từ chối yêu cầu này?" onConfirm={() => decideRemote(item.id, 'REJECT')}><button type="button" disabled={submittingId === item.id} className="rounded-lg border border-red-300 px-3 py-1.5 text-red-700 disabled:opacity-50">Từ chối</button></Popconfirm></div>
+          <div className="flex gap-2"><Popconfirm title="Duyệt yêu cầu này?" onConfirm={() => decideRemote(item.id, 'APPROVED')}><button type="button" disabled={submittingId === item.id} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-white disabled:opacity-50">Duyệt</button></Popconfirm><Popconfirm title="Từ chối yêu cầu này?" onConfirm={() => decideRemote(item.id, 'REJECTED')}><button type="button" disabled={submittingId === item.id} className="rounded-lg border border-red-300 px-3 py-1.5 text-red-700 disabled:opacity-50">Từ chối</button></Popconfirm></div>
         </div>)}</div>
       </section>}
       {canRead && <>

@@ -1,5 +1,11 @@
 package com.attendance.enums;
 
+import com.attendance.module.attendance.statemachine.AwaitingCheckInState;
+import com.attendance.module.attendance.statemachine.InShiftState;
+import com.attendance.module.attendance.statemachine.RemoteInShiftState;
+import com.attendance.module.attendance.statemachine.RemotePendingState;
+import com.attendance.module.attendance.statemachine.ShiftCompletedState;
+
 import com.fasterxml.jackson.annotation.JsonValue;
 
 /**

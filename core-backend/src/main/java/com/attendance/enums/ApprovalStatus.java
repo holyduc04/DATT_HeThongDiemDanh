@@ -6,7 +6,8 @@ import java.util.Arrays;
 public enum ApprovalStatus implements PersistedStatus {
     PENDING("PENDING"),
     APPROVED("APPROVED"),
-    REJECTED("REJECTED");
+    REJECTED("REJECTED"),
+    CANCELLED("CANCELLED");
 
     public static final String PENDING_CODE = "PENDING";
     public static final String APPROVED_CODE = "APPROVED";

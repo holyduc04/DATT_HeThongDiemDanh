@@ -1,5 +1,182 @@
 # Frontend Changelog
 
+2026-10-27 ; Changed - Triển khai giao diện đơn từ sau khi áp V60
+
+#### Mô tả:
+- Build image frontend từ mã hiện tại, gồm form OT gửi `endDate` theo ngày lịch của `otEndAt`, rồi khởi động container.
+- Kiểm tra cổng frontend trả HTTP 200.
+
+#### Notes:
+- Build Vite thành công; chưa chạy test hoặc thao tác form bằng tài khoản demo.
+
+#### Pending:
+- Cần nghiệm thu UI theo vai trò và ca OT qua nửa đêm trên dữ liệu thực tế.
+
+2026-10-27 ; Fix - Đồng bộ ngày kết thúc OT qua đêm với OpenAPI V59
+
+#### Mô tả:
+- Form đăng ký tăng ca gửi `endDate` bằng ngày lịch của `otEndAt`, kể cả khi tăng ca kết thúc vào ngày kế tiếp.
+- Phạm vi: `src/pages/employee/EmployeeLeaves.jsx`.
+
+#### Notes:
+- OpenAPI generated của `/api/v1/leaves/submit` xác định `startDate` là ngày neo lịch ca và `endDate` là ngày lịch của `otEndAt`.
+- API nạp kết quả ngân hàng tạm ứng vẫn nhận nguyên văn `payload` và `signature`; frontend không chỉnh sửa nội dung đã ký.
+
+#### Pending:
+- Chưa nghiệm thu biểu mẫu OT qua đêm và tệp phản hồi ngân hàng thật trên môi trường chạy.
+
+2026-10-27 ; Changed - Đồng bộ đơn từ, tạm ứng và lệnh chi theo OpenAPI V58
+
+#### Mô tả:
+- Nhân viên rút đơn chờ hoặc hủy đơn đã duyệt; trường hợp đã duyệt phải nhập lý do, hiển thị lỗi khi kỳ công khóa/trạng thái thay đổi.
+- Tạm ứng chỉ chuyển sang chờ kết quả ngân hàng khi gửi lệnh chi; thêm nạp phản hồi có `payload` và `signature`, hiển thị giao dịch/chứng từ ngân hàng và trạng thái thất bại.
+- Lệnh chi có thể thử lại các khoản `FAILED` thuộc lần chi đang hoạt động (`activeAttempt`); hiển thị riêng dòng lịch sử để không hiểu là chi lại các khoản `SUCCESS`.
+- Form chính sách OT chọn DAY/NIGHT; form nhân viên cho đăng ký OT qua nửa đêm trong giới hạn bốn giờ.
+
+#### Notes:
+- Tính hợp lệ chữ ký, điều kiện hủy đơn đã duyệt và phạm vi khoản chi được backend quyết định. UI dùng request/response trong OpenAPI generated.
+
+#### Pending:
+- Chưa nghiệm thu với tài khoản demo, dữ liệu MySQL và tệp phản hồi ký số thật.
+
+
+2026-10-26 ; Changed - Nối chính sách tạm ứng và phản hồi chi trả có chữ ký
+
+#### Mô tả:
+- Thêm API và UI xem chính sách tạm ứng theo tháng, ban hành lịch sử hiệu lực/căn cứ bằng grant `salary-advance:policy_manage`; nhân viên và HR xem hạn mức kỳ chọn trước khi gửi đơn.
+- Mở lối `/admin/advances` trong baseline HR và cho grant quản lý chính sách vào route guard/menu chung.
+- Thay form tự nhập đối soát từng khoản bằng nạp tệp JSON chứa `payload` và `signature`, gửi tới API `/disbursements/orders/{id}/bank-result` để backend xác minh chữ ký.
+
+#### Notes:
+- Frontend chỉ kiểm cấu trúc tệp; kết quả chi trả và chữ ký ngân hàng do backend xác minh. Hạn mức cuối cùng được backend kiểm tra dưới khóa giao dịch.
+
+#### Pending:
+- Chưa nghiệm thu với tài khoản có grant trên MySQL và phản hồi ký số thật của ngân hàng.
+
+
+2026-10-26 ; Fix - Đồng bộ lý do từ chối tạm ứng ở lối gọi cũ
+
+#### Mô tả:
+- Form tạm ứng trong trang `Payroll.jsx` yêu cầu nhập lý do từ chối và gửi body `{ reason }` đúng OpenAPI generated, đồng thời hiển thị lý do đã lưu.
+- Sửa diễn giải khấu trừ: chỉ tạm ứng đã ghi nhận chi thực tế mới đưa vào bảng lương; chỉ hiện tên nhân viên trong danh sách.
+
+#### Notes:
+- Route bảng lương hiện dùng `PayrollWorkflow.jsx`; màn `Payroll.jsx` cũ vẫn còn trong source nên cập nhật call site để không gọi API từ chối thiếu body nếu được tái sử dụng.
+
+#### Pending:
+- Chưa nghiệm thu UI tạm ứng bằng tài khoản thực và MySQL; OpenAPI hiện chưa chứa API chính sách hạn mức V52.
+
+2026-10-26 ; Fix - Không buộc người nộp đơn nghỉ chấp nhận vượt quỹ phép năm trước khi HR phân loại
+
+#### Mô tả:
+- Cho gửi đơn nghỉ với lý do văn bản tự do ngay cả khi chưa tải được bản xem trước quỹ phép năm.
+- Bản xem trước và phân bổ ngày được ghi rõ chỉ là giả định nếu HR áp dụng phép năm, không phải kết luận chế độ cho mọi lý do nghỉ.
+- Giữ ô đồng ý phần vượt quỹ ở dạng tự nguyện; chỉ gửi `acceptUnpaidExcess=true` khi người lao động chọn.
+
+#### Notes:
+- Xác nhận vượt quỹ phải được kiểm tra khi thực sự áp chính sách phép năm. UI không tự suy ra lý do nghỉ từ mã chế độ.
+
+#### Pending:
+- Backend cần cho phép đơn chờ HR phân loại khi người nộp chưa đồng ý phần vượt quỹ; nếu HR chọn phép năm có phần vượt quỹ thì cần luồng xin xác nhận bổ sung trước khi duyệt.
+
+2026-10-26 ; Fix - Hoàn thiện lối vào đổi ca và giải trình công
+
+#### Mô tả:
+- Hiển thị đồng nghiệp được mời và trạng thái xác nhận trong danh sách đổi ca của nhân viên, quản lý.
+- Chỉ hiện thao tác duyệt đổi ca khi có cả quyền duyệt đổi ca, quyền phân ca và đồng nghiệp được mời đã xác nhận; vẫn cho người có quyền từ chối đơn không đủ điều kiện.
+- Đọc đúng trường thời gian giải trình theo OpenAPI (
+equestedCheckInTime,
+equestedCheckOutTime), kiểm tra giờ ra sau giờ vào và buộc lý do có nội dung.
+- Hiển thị lý do từ chối giải trình cho người xử lý.
+
+#### Notes:
+- API danh sách đổi ca và giải trình được đối chiếu với OpenAPI generated; phạm vi lịch và phê duyệt vẫn do backend quyết định.
+
+#### Pending:
+- OpenAPI hiện chưa khai báo request body cho thao tác từ chối đổi ca và giải trình, trong khi UI gửi lý do; backend cần công bố hợp đồng rõ để bảo đảm lý do được lưu.
+- Chưa nghiệm thu luồng với tài khoản demo trên MySQL.
+
+2026-10-26 ; Changed - Đối soát lệnh chi theo từng người nhận
+
+#### Mô tả:
+- Thay API đối soát cả lệnh đã bị bỏ bằng endpoint đối soát từng khoản chi theo OpenAPI generated.
+- Bảng khoản chi hiển thị người nhận, tài khoản được che, trạng thái, mã giao dịch, tham chiếu chứng từ và lý do thất bại.
+- Mỗi khoản đang chờ đối soát có thao tác riêng; form yêu cầu mã giao dịch, chứng từ và lý do khi chi trả thất bại.
+- Chỉ mở thao tác thử lại toàn lệnh khi tất cả khoản chi đều thất bại; cảnh báo khi có khoản đã chi thành công để tránh chuyển tiền trùng.
+
+#### Notes:
+- Kết quả ngân hàng vẫn được người có quyền nhập sau khi đối chiếu chứng từ; hệ thống chưa tích hợp xác thực tự động từ ngân hàng.
+
+#### Pending:
+- Chưa nghiệm thu với tài khoản có quyền đối soát và dữ liệu ngân hàng trên MySQL.
+- Cần luồng lập lệnh bù riêng cho các khoản thất bại khi lệnh có khoản đã chi thành công.
+
+2026-10-25 ; Fix - Nhập lý do xin nghỉ bằng văn bản tự do
+
+#### Mô tả:
+- Bỏ dropdown lý do enum ở form nhân viên; giữ ô lý do tự nhập và xem trước phân bổ phép năm.
+- Danh sách đơn hiển thị lý do nguyên văn; HR có thao tác riêng để xác định chế độ tính công/lương kèm căn cứ.
+
+#### Notes:
+- Nhãn mã chế độ nội bộ lấy từ `displayLabels.js`; không dùng mã đó làm lý do người lao động.
+
+#### Pending:
+- Chưa nghiệm thu UI với tài khoản demo và MySQL đã migrate V48.
+
+2026-10-25 ; Changed - Hiển thị bước HR xác nhận bảng lương
+
+#### Mô tả:
+- Thêm nút Nhân sự xác nhận/trả lại sau thẩm tra; Giám đốc chỉ thấy nút phê duyệt khi bản lương ở trạng thái HR đã xác nhận.
+- Danh sách đơn hiển thị loại đơn xin nghỉ/làm thêm riêng, còn lý do hoặc chế độ nghỉ ở dòng phụ; tránh gọi từng lý do nghỉ là một loại đơn.
+- Mở route bảng lương cho vai trò HR khi có grant `payroll:hr_confirm`; map nhãn tiếng Việt cho trạng thái mới.
+
+#### Notes:
+- Tích hợp theo OpenAPI generated từ backend; quyền thực tế vẫn kiểm ở API.
+
+#### Pending:
+- Chưa nghiệm thu với tài khoản HR/Giám đốc trên MySQL đã migrate V46.
+
+
+2026-10-25 ; Added - Màn HR xác nhận quyền phép năm
+
+#### Mô tả:
+- Trong trang quản lý đơn từ, người có `leave:policy_manage` chọn nhân viên và năm, xem số dư legacy chưa xác minh, nhập căn cứ lao động và xác nhận quyền phép theo OpenAPI V44.
+- Hiển thị định mức, ngày thâm niên và số quyền tối thiểu trước khi chốt; số dư cũ phải nhập lại kể cả khi bằng 0.
+
+#### Notes:
+- Chỉ dùng `name` trong danh sách nhân viên; mã nhân viên không hiển thị cạnh tên. API nhận ID ở value.
+
+#### Pending:
+- Cần nghiệm thu với tài khoản HR và dữ liệu MySQL đã migrate V44.
+
+
+2026-10-25 ; Fix - Đồng bộ mã duyệt chấm công từ xa và truyền lý do từ chối đơn nghỉ
+
+#### Mô tả:
+- Nút duyệt/từ chối điểm danh từ xa gửi `APPROVED`/`REJECTED` theo hợp đồng trạng thái backend thay vì `APPROVE`/`REJECT`.
+- Form từ chối đơn nghỉ chuyển lý do đã nhập vào body cập nhật trạng thái để backend lưu cùng quyết định.
+- Nút duyệt đổi ca dùng đúng grant `shift:swap_approve`; không đòi thêm `schedule:assign` ngoài contract của endpoint.
+- Form đổi ca gọi đúng tên nghiệp vụ đổi ca vì hiện yêu cầu ca đã phân công; không còn hứa chức năng đăng ký ca độc lập từ màn này.
+- Form nghỉ phép gọi preview/quỹ phép theo ngày, hiển thị số ngày có lương và vượt quỹ; người lao động phải tự xác nhận phần không lương trước khi gửi. Thêm loại nghỉ chế độ, sự kiện nghỉ việc riêng và thao tác rút đơn chờ duyệt.
+- Form đổi ca chọn đồng nghiệp từ danh sách cùng phòng ban có ca phù hợp; người được mời có thể chấp nhận hoặc từ chối kèm lý do.
+- HR xem và cập nhật trạng thái hồ sơ BHXH sau duyệt; UI tách trạng thái giải quyết hồ sơ khỏi việc đã chi trợ cấp.
+- Màn tạm ứng thêm chứng từ ghi nhận đã chi, trạng thái giải ngân và route cho quyền `disbursement:create`.
+- Trang lương cá nhân hiển thị trạng thái chi và chứng từ tạm ứng từ response của chính người lao động.
+- Nộp đơn nghỉ truyền các tham số ngày/loại/lý do theo query contract OpenAPI, file riêng dạng multipart; danh sách cho phép xem phân bổ từng ngày nghỉ và lý do từ chối khi API trả về.
+- Tách một form xin nghỉ với mục chọn lý do/chế độ và một form đăng ký làm thêm giờ; gửi `requestKind`/`leaveReason` thay `type` cũ, lấy ca đã phân và khung giờ OT theo OpenAPI mới.
+- Nhân viên bổ sung chứng từ cho đơn nghỉ chế độ qua API multipart sau khi đã nộp; trang danh sách hiển thị giờ OT riêng và trạng thái hồ sơ.
+- HR có thể bổ sung chứng từ hồ sơ BHXH, xem/ban hành chính sách hệ số OT theo loại ngày và ngày hiệu lực khi có `leave:policy_manage`.
+
+- Bỏ `leave:cancel_own` khỏi danh sách quyền UI còn thiếu của nhân viên sau khi đã có thao tác rút đơn chờ duyệt.
+
+#### Notes:
+- Các field mới được nối theo OpenAPI sinh từ backend ngày 2026-10-25; quyền thao tác vẫn được kiểm lại ở backend.
+- `npm.cmd run build` thành công sau khi tích hợp; Vite báo cảnh báo kích thước chunk hiện có.
+
+#### Pending:
+- Chưa kiểm tra runtime với tài khoản demo; chưa chạy test theo phạm vi yêu cầu hiện tại.
+- Nhân viên không xem bảng hệ số OT vì GET chính sách yêu cầu `leave:policy_manage`; backend kiểm tra chính sách lúc duyệt/tính công.
+
 2026-10-24 ; Changed - Khôi phục lối vào tạm ứng và chi trả trong giao diện lương mới
 
 #### Mô tả:

@@ -1,8 +1,8 @@
 package com.attendance.controller;
 
-import com.attendance.dto.SystemHealthResponseDTO;
-import com.attendance.dto.SystemMetricsResponseDTO;
-import com.attendance.service.SystemMonitoringService;
+import com.attendance.module.system.dto.SystemHealthResponseDTO;
+import com.attendance.module.system.dto.SystemMetricsResponseDTO;
+import com.attendance.module.system.service.SystemMonitoringService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;

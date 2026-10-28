@@ -1,19 +1,47 @@
 package com.attendance.service;
 
+import com.attendance.module.auth.model.User;
+import com.attendance.module.system.service.AuditLogService;
+import com.attendance.module.system.service.DigitalSignatureService;
+
+import com.attendance.enums.DisbursementItemStatus;
+import com.attendance.enums.DisbursementOrderStatus;
+import com.attendance.enums.PaymentObligationStatus;
+import com.attendance.enums.PayrollRevisionState;
+import com.attendance.module.payroll.model.BankDisbursementOrder;
+import com.attendance.module.payroll.model.DisbursementItem;
+import com.attendance.module.payroll.model.PaymentObligation;
+import com.attendance.module.payroll.model.PayrollLine;
+import com.attendance.module.payroll.model.PayrollRevision;
+import com.attendance.module.payroll.repository.BankDisbursementOrderRepository;
+import com.attendance.module.payroll.repository.DisbursementItemRepository;
+import com.attendance.module.payroll.repository.PaymentObligationRepository;
+import com.attendance.module.payroll.repository.PayrollLineRepository;
+import com.attendance.module.payroll.repository.PayrollRevisionRepository;
+import com.attendance.module.payroll.repository.PayrollRunRepository;
+import com.attendance.module.payroll.service.DisbursementWorkflowService;
+
 import com.attendance.enums.UserRole;
+import com.attendance.module.payroll.dto.SignedBankDisbursementResultRequest;
 import com.attendance.exception.AppException;
-import com.attendance.model.*;
-import com.attendance.repository.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.util.ReflectionTestUtils;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
 import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.nio.file.Path;
+import java.nio.file.Files;
 import java.util.List;
 import java.util.Optional;
 
@@ -47,6 +75,12 @@ public class DisbursementWorkflowTest {
 
     @Mock
     private AuditLogService auditLogService;
+
+    @Mock
+    private JdbcTemplate jdbc;
+
+    @Spy
+    private ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
 
     @InjectMocks
     private DisbursementWorkflowService workflowService;
@@ -173,15 +207,24 @@ public class DisbursementWorkflowTest {
 
     @Test
     @DisplayName("Đối soát thanh toán: Thành công cập nhật trạng thái PAID đồng bộ cả obligation và revision")
-    void testReconcile_Success_UpdatesObligationAndRevisionToPaid() {
+    void testReconcile_Success_UpdatesObligationAndRevisionToPaid(@TempDir Path tempDir) throws Exception {
         BankDisbursementOrder order = BankDisbursementOrder.builder()
-                .id(888L).payrollRevisionId(50L).status(com.attendance.enums.DisbursementOrderStatus.EXPORTED_PENDING_RECONCILIATION).build();
-        when(disbursementOrderRepository.findById(888L)).thenReturn(Optional.of(order));
+                .id(888L).payrollRevisionId(50L).orderCode("UNC-888")
+                .totalAmount(10L).totalRecipients(1)
+                .payloadHash("signed-payload")
+                .status(com.attendance.enums.DisbursementOrderStatus.EXPORTED_PENDING_RECONCILIATION).build();
+        when(disbursementOrderRepository.findForUpdate(888L)).thenReturn(Optional.of(order));
+        when(digitalSignatureService.sha256Hex(anyString())).thenReturn("signed-payload");
 
-        DisbursementItem item = DisbursementItem.builder().id(1L).orderId(888L).obligationId(1001L).build();
+        DisbursementItem item = DisbursementItem.builder().id(1L).orderId(888L).obligationId(1001L)
+                .amount(java.math.BigDecimal.TEN).status(com.attendance.enums.DisbursementItemStatus.EXPORTED)
+                .recipientUserId(10L).recipientName("Nguyễn Văn An")
+                .recipientAccountName("NGUYEN VAN AN").recipientBankName("Ngân hàng mẫu")
+                .recipientAccountHash("a".repeat(64)).recipientAccountLast4("1234").build();
         when(disbursementItemRepository.findByOrderId(888L)).thenReturn(List.of(item));
 
-        PaymentObligation obl = PaymentObligation.builder().id(1001L).status(com.attendance.enums.PaymentObligationStatus.RESERVED).build();
+        PaymentObligation obl = PaymentObligation.builder().id(1001L).amount(java.math.BigDecimal.TEN)
+                .status(com.attendance.enums.PaymentObligationStatus.RESERVED).build();
         when(paymentObligationRepository.findById(1001L)).thenReturn(Optional.of(obl));
 
         PayrollRevision rev = PayrollRevision.builder().id(50L).state(com.attendance.enums.PayrollRevisionState.APPROVED).build();
@@ -189,12 +232,27 @@ public class DisbursementWorkflowTest {
 
         when(disbursementOrderRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        BankDisbursementOrder reconciled = workflowService.reconcilePayment(1L, 888L, true, "FT998877", creator);
+        Path bankKeyFile = tempDir.resolve("bank-public.pem");
+        Files.writeString(bankKeyFile, "bank-public-key-fixture");
+        ReflectionTestUtils.setField(workflowService, "bankResultPublicKeyPath", bankKeyFile.toString());
+        ReflectionTestUtils.setField(workflowService, "trustedBankProvider", "VIETINBANK");
+        KeyPair keyPair = KeyPairGenerator.getInstance("RSA").generateKeyPair();
+        when(digitalSignatureService.parsePublicKeyFromPem(anyString())).thenReturn(keyPair.getPublic());
+        when(digitalSignatureService.verifySha256WithRsa(anyString(), anyString(), any())).thenReturn(true);
+        when(jdbc.queryForObject(anyString(), eq(Integer.class), eq("VIETINBANK"), eq("evt-1"))).thenReturn(0);
+        String bankPayload = """
+                {"eventId":"evt-1","bankProvider":"VIETINBANK","orderCode":"UNC-888",
+                "orderPayloadHash":"signed-payload","itemId":1,"amount":10,"currency":"VND",
+                "recipientAccountHash":"%s","status":"SUCCESS","bankTransactionId":"FT998877",
+                "evidenceReference":"SAO-KE-001","occurredAt":"2026-10-26T12:00:00+07:00"}
+                """.formatted("a".repeat(64));
+        BankDisbursementOrder reconciled = workflowService.applySignedBankResult(1L, 888L,
+                new SignedBankDisbursementResultRequest(bankPayload, "signature"), creator);
 
         assertEquals(com.attendance.enums.DisbursementOrderStatus.SUCCESS, reconciled.getStatus());
-        assertEquals("FT998877", reconciled.getBankTransactionId());
+        assertEquals("FT998877", item.getBankTransactionId());
         assertEquals(com.attendance.enums.PaymentObligationStatus.PAID, obl.getStatus());
         assertEquals(com.attendance.enums.PayrollRevisionState.PAID, rev.getState());
-        verify(auditLogService, times(1)).record(eq("RECONCILE_PAYMENT"), any(), any(), any(User.class), any(), any());
+        verify(auditLogService, times(1)).record(eq("RECONCILE_DISBURSEMENT_ITEM"), any(), any(), any(User.class), any(), any());
     }
 }

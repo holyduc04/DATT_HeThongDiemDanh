@@ -6,6 +6,7 @@ export const disbursementApi = {
   retry: (orderId, reason) => axiosClient.post(`/disbursements/orders/${orderId}/retry`, { reason }),
   sign: (orderId) => axiosClient.post(`/disbursements/orders/${orderId}/sign`),
   exportUnc: (orderId) => axiosClient.post(`/disbursements/orders/${orderId}/export-unc`),
-  reconcile: (orderId, payload) => axiosClient.post(`/disbursements/orders/${orderId}/reconcile`, payload),
+  receiveSignedBankResult: (orderId, payload, signature) =>
+    axiosClient.post(`/disbursements/orders/${orderId}/bank-result`, { payload, signature }),
   getItems: (orderId) => axiosClient.get(`/disbursements/orders/${orderId}/items`),
 };

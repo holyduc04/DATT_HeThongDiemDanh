@@ -1,5 +1,628 @@
 # Core Backend Changelog
 
+2026-10-28 ; Changed - Triển khai V61–V65 và sinh lại OpenAPI từ runtime
+
+#### Mô tả:
+- Build backend thành công bằng Docker từ cấu trúc package-by-feature hiện tại.
+- Flyway áp liên tiếp V61, V62, V63, V64 và V65 trên MySQL; schema đạt phiên bản 65.
+- Tải OpenAPI JSON/YAML trực tiếp từ backend đang chạy và đồng bộ với bản generated ở root.
+
+#### Notes:
+- `/v3/api-docs` trả HTTP 200 và chứa API late request, open adjustment, payroll adjustment run và adjustment settlement.
+- Không chỉnh sửa thủ công nội dung OpenAPI.
+
+#### Pending:
+- Chưa nghiệm thu nghiệp vụ xuyên suốt theo từng vai trò trên UI.
+- Nhánh thu hồi mới lưu chứng từ `UNVERIFIED`; OT muộn qua ranh giới tháng vẫn fail closed.
+
+2026-10-28 ; Refactor - Tách ExcelExportService từ ReportService theo nguyên tắc SRP và hoàn thiện Unit Test
+
+#### Mô tả:
+- Tách `ExcelExportService` ra khỏi `ReportService` (module `system`):
+  + `ExcelExportService`: Chuyên trách logic xuất file Excel qua Apache POI (báo cáo chấm công, bảng lương).
+  + `ReportService`: Chỉ giữ vai trò tổng hợp số liệu báo cáo, gọi ủy quyền sang `ExcelExportService` khi cần tải file.
+- Bổ sung mock `CompensationAdministrationService` và `EmploymentProfileRepository` vào `AdminControllerCreateUserTest` nhằm tương thích với các nghiệp vụ tạo user mới.
+- Biên dịch thành công và kiểm thử tự động toàn bộ bộ test mẫu trên H2 in-memory DB: 17/17 tests PASS.
+
+#### Notes:
+- Tuân thủ nguyên tắc Single Responsibility Principle (SRP) trong SOLID.
+- Không thay đổi contract API báo cáo xuất Excel.
+
+#### Pending:
+- Tiếp tục rà soát các service lớn khác nếu cần áp dụng OCP/DIP tiếp theo.
+
+
+2026-10-27 ; Refactor - Chuyển đổi toàn bộ cấu trúc source code backend sang kiến trúc Module hóa (Package-by-Feature)
+
+#### Mô tả:
+- Tái cấu trúc toàn bộ 268+ file mã nguồn Java của backend từ mô hình layer phẳng sang 7 module nghiệp vụ độc lập:
+  + module.auth: User, Role, Permission, DataScope, Auth, Branch, Department, JobTitle.
+  + module.attendance: Attendance, Face Verification Client, GPS, Timesheet, Daily Snapshot, Timesheet Request Gate, Statemachine, Scheduler.
+  + module.schedule: Shift, Schedule, Department Capacity, Shift Change Request.
+  + module.leave: Leave Request, Annual Leave, Statutory Leave, Overtime Policy & Snapshot, Public Holiday, Working Day.
+  + module.payroll: Payroll Run & Revision, Compensation Policies, Contract Salary, Salary Advance, Bank Disbursement, Disbursement Reconciliation.
+  + module.adjustment: Post-Payroll Adjustment (V61-V65: Intake, Case, Run, Settlement, Proof Verifier).
+  + module.system: Metadata, Monitoring, Traffic Collector, Digital Signature, Report, Audit Log, Common DTOs.
+- Mỗi module bao bọc trọn gói controller, service, model, repository và dto của riêng mình.
+- Dọn sạch các thư mục phẳng cũ (controller, service, model,
+epository, dto, statemachine, scheduler).
+- Giữ nguyên enums/ dùng chung (com.attendance.enums) theo chuẩn memory/backend-enum-convention.md, cùng các cấu hình cốt lõi (config/, exception/, security/).
+
+#### Notes:
+- Không thay đổi database schema hay API contracts.
+- Cả mvn compile và mvn test-compile đều pass 100% (exit code 0).
+
+#### Pending:
+- Tiếp tục theo dõi tích hợp runtime và test suite.
+
+
+2026-10-27 ; Refactor - Tách PayrollAdjustmentProofVerifier và chuẩn hóa import module V62
+
+#### Mô tả:
+- Tách class monolith PayrollAdjustmentRunService (>740 dòng) thành 2 thành phần độc lập:
+  + PayrollAdjustmentProofVerifier: Engine chuyên trách đối soát snapshot chấm công, phút tăng ca/giải trình, hash SHA-256 và bằng chứng bất biến.
+  + PayrollAdjustmentRunService: Thu gọn còn ~200 dòng, chuyên trách workflow tính delta, xác nhận HR, phê duyệt giám đốc và quản lý lần thử (attempt).
+- Chuẩn hóa toàn bộ import theo 3 tầng (Domain -> Framework -> JDK), dọn sạch các kiểu gọi inline rườm rà.
+
+#### Notes:
+- Không thay đổi API contract hoặc nghiệp vụ tính delta.
+- Backend mvn compile thành công 100%.
+
+#### Pending:
+- Tiếp tục theo dõi tích hợp với các phân hệ khác.
+
+
+2026-10-27 ; Fix - Sửa kiểu gọi tường minh RowCallbackHandler cho JdbcTemplate trong V62
+
+#### Mô tả:
+- Khai báo import tường minh RowCallbackHandler và RowMapper trong PayrollAdjustmentRunService.java.
+- Ép kiểu tường minh (RowCallbackHandler) rs -> { ... } cho các truy vấn jdbc.query xử lý leaveEffectAttendances và ttendanceInputs.
+- Loại bỏ lỗi biên dịch ambiguous overload giữa RowCallbackHandler và ResultSetExtractor của Spring JdbcTemplate.
+
+#### Notes:
+- Không thay đổi logic truy vấn hoặc business logic.
+- Migration V62 chưa áp, schema DB và dữ liệu không bị tác động.
+
+#### Pending:
+- Chạy review và tích hợp hoàn chỉnh luồng V62–V65.
+
+
+2026-10-27 ; Fix - Khóa chứng cứ đầu vào cho kỳ điều chỉnh V62
+
+#### Mô tả:
+- Chụp trường nguồn của từng bản chấm công theo revision để đối chiếu chính xác giờ vào/ra, trạng thái, tổng phút, phút tăng ca và các trường ngữ cảnh.
+- Chụp thêm bản chấm công ngày cuối tháng trước làm nguồn tăng ca qua đêm trong ngày đầu kỳ; kỳ nền cũ không có snapshot này tiếp tục bị chặn.
+- Chỉ cho giải trình đổi giờ đúng nội dung đơn; chỉ cho tăng ca đổi phút OT và phân đoạn nguồn, kể cả khi hủy đơn. So hash lịch ca, lịch/ngày lễ, hồ sơ việc làm và chuỗi chính sách tính lương trên toàn kỳ.
+- Bổ sung cổng chặn nguồn khác hoặc dữ liệu legacy thiếu chứng cứ; không sinh khoản tiền từ nguồn không thể chứng minh.
+
+#### Notes:
+- Migration V62 chưa áp; bổ sung cột chứng cứ vào V62 trước khi triển khai. Bản lương PAID và lệnh chi cũ giữ nguyên.
+
+#### Pending:
+- Chưa build/test/MySQL hoặc review độc lập bản vá cuối; trường hợp dữ liệu legacy thiếu fingerprint phải xử lý đối soát riêng.
+
+2026-10-27 ; Added - Mở revision công riêng cho điều chỉnh sau khi chi lương V64
+
+#### Mô tả:
+- Thêm API mở kỳ công đã PAID bằng hồ sơ V61 hoặc tiếp nhận đơn muộn V65 được ủy quyền, có kiểm quyền toàn công ty và phạm vi nhân viên.
+- Tạo revision DRAFT và xác nhận phòng ban PENDING mới; lưu bảng provenance gắn revision mới với bản lương PAID, căn cứ, lý do và người mở.
+- Giữ tiếp nhận đơn muộn ở `OPENED` trong 48 giờ; chặn xác nhận/khóa công khi tiếp nhận này chưa nộp hoặc chưa được từ chối.
+- Chặn mở kỳ thường khi đã có revision PAID; chặn mở điều chỉnh nếu còn run điều chỉnh hoạt động hoặc lệnh chi lương thường chưa SUCCESS.
+- Sau review, yêu cầu lệnh `SUCCESS` gắn đúng revision PAID và chứng cứ ngân hàng ký số `SUCCESS` cho từng khoản; bản legacy thiếu chứng cứ được dừng để đối soát.
+- Điều chỉnh kiểm chứng theo từng nghĩa vụ `PAID` của revision gốc; chấp nhận khoản `SUCCESS` đã hoàn tất ở lần chi trước và giữ lịch sử retry, đồng thời yêu cầu mọi khoản active hiện tại thành công.
+
+#### Notes:
+- Giữ nguyên bản công cũ, bản lương PAID và lệnh chi SUCCESS. V64 và V65 phải được áp cùng đợt vì nhánh tiếp nhận đơn muộn dùng bảng/cột V65.
+
+#### Pending:
+- Chưa build/test/MySQL/OpenAPI theo điều phối chung; cần review độc lập và kiểm chứng sau khi V65 hoàn tất.
+
+2026-10-27 ; Added - Tính và phê duyệt kỳ điều chỉnh lương sau chi V62
+
+#### Mô tả:
+- Lưu phiên bản bảng công trong revision lương; tạo run điều chỉnh riêng với dòng gốc, dòng so sánh, quyết định đơn, chênh lệch có dấu và hash chứng cứ.
+- Bổ sung API typed tính chênh, HR xác nhận, Giám đốc duyệt hoặc từ chối, và xem run theo phạm vi nhân viên.
+- Ghi `correction:id` vào snapshot công mới; đối chiếu ngày công, nguồn, phân đoạn tăng ca, lịch sử quyết định và ID chính sách để chặn snapshot có nhiều thay đổi không quy được về một hồ sơ.
+- Chụp hash định nghĩa ca theo từng ngày công và yêu cầu hai snapshot có cùng hash; dữ liệu legacy thiếu hash bị chặn thay vì suy từ ca hiện tại.
+- Bổ sung hash lịch/ngày lễ, hồ sơ việc làm, từng bản chấm công đầu vào và toàn bộ chính sách lương/bảo hiểm/OT theo kỳ; chặn biến động tạm ứng ngoài đơn, chỉ cho phút OT của attendance nguồn thay đổi.
+- Khóa tháng/kỳ công/nguồn khi kiểm chứng, kiểm revision so sánh mới nhất lại ở bước HR và Giám đốc.
+- Cho phép nhiều đợt nối tiếp khi đợt trước đã tất toán; lần từ chối được giữ lịch sử và tính lại bằng revision mới.
+
+#### Notes:
+- Không sửa bản lương đã chi, không nhập tay số tiền. Bản so sánh phải do engine tính từ bảng công khóa mới hơn; tạm ứng ngân hàng đến muộn chưa có event ID ký số nên chưa được tính.
+- Phân tách người lập, HR, Giám đốc và người hưởng; V63 nhận run đã APPROVED để xử lý nghĩa vụ riêng.
+
+#### Pending:
+- Chưa chạy build/test/MySQL hoặc sinh OpenAPI; cần reviewer độc lập và nghiệm thu runtime.
+- Lệnh chi legacy có thể chặn mở công kỳ đã trả; nhánh này chưa có snapshot so sánh an toàn. Thu hồi tiền vẫn cần chứng từ đáng tin.
+
+2026-10-27 ; Added - Nghĩa vụ chi và thu hồi riêng cho kỳ điều chỉnh V63
+
+#### Mô tả:
+- Tạo nghĩa vụ duy nhất theo run đã duyệt và delta có dấu; `PAY` sinh lệnh chi riêng, `RECOVER` ghi công nợ chờ thu và lịch sử chứng từ do kế toán nộp ở trạng thái `UNVERIFIED`.
+- Bổ sung ký lệnh có phân tách người lập/người ký, xuất lệnh chờ ngân hàng, đối soát phản hồi ký số và thử lại lệnh thất bại với lịch sử lần thử bất biến.
+- Chỉ chuyển nghĩa vụ và run `PAY` sang `SETTLED` sau phản hồi `SUCCESS` xác thực; không cập nhật revision lương thường đã trả.
+- Trước lập nghĩa vụ, ký, xuất hoặc thử lại lệnh, gọi gate chứng cứ V62 dưới cùng giao dịch khóa để từ chối bản công/bản lương so sánh đã cũ.
+
+#### Notes:
+- V63 dùng bảng nghĩa vụ, lệnh và chứng cứ riêng để không xung đột unique của lương thường. Payload ngân hàng dùng `itemId` bằng ID lệnh điều chỉnh vì mỗi lệnh chỉ có một người nhận.
+- Chưa có kênh gửi UNC/nhận phản hồi ngân hàng thật; cấu hình khóa công khai ngân hàng vẫn bắt buộc khi đối soát.
+
+#### Pending:
+- Chưa chạy build/test/Docker hoặc sinh lại OpenAPI; reviewer độc lập cần kiểm V63 và API trước triển khai.
+- Chưa có chứng từ thu hồi đáng tin nên `RECOVER` ở `PENDING`; run sau vẫn bị chặn. Cần quy trình thu hồi/đối trừ có chứng cứ và nghiệm thu với ngân hàng thật.
+
+2026-10-27 ; Changed - Khai báo request có kiểu cho ba luồng đơn tự phục vụ
+
+#### Mô tả:
+- Thay body `Map` của nộp đơn đổi ca, giải trình chấm công và điểm danh từ xa bằng `SubmitShiftChangeRequest`, `SubmitAttendanceCorrectionRequest` và `RemoteCheckInRequest`.
+- Mô tả trường ngày/giờ, ca và đối tượng trong schema; liệt kê `APPROVE`, `APPROVED`, `REJECT`, `REJECTED` cho tham số quyết định điểm danh từ xa.
+- Khai báo `action` bắt buộc trên API xử lý điểm danh từ xa vì backend từ chối giá trị thiếu.
+
+#### Notes:
+- Giữ route, permission, trạng thái và logic xử lý hiện có. Hai mã có hậu tố `-ED` vẫn được chấp nhận để tương thích.
+- OpenAPI là file generated; cần sinh lại từ backend sau khi reviewer kiểm, không sửa trực tiếp.
+
+#### Pending:
+- Chưa chạy build/test/Docker hoặc sinh lại OpenAPI trong task này; frontend cần đối chiếu schema generated trước khi cập nhật integration.
+
+2026-10-27 ; Changed - Xác nhận Flyway V60 trên MySQL Docker
+
+#### Mô tả:
+- Build image backend sau bản sửa collation V60; `FlywayConfig` chạy repair cho marker failed rồi áp V60 thành công.
+- Kiểm tra history chỉ còn V60 success=1; `/v3/api-docs` trả HTTP 200 sau khi frontend Compose dựng lại backend.
+
+#### Notes:
+- OpenAPI live V60 trùng hash với file generated đã lưu; không sửa spec bằng tay. Không chạy test hoặc chỉnh dữ liệu thủ công.
+
+#### Pending:
+- Cần nghiệm thu tác động của V60 với dữ liệu legacy và phản hồi ngân hàng đã ký trong quy trình thực tế.
+
+2026-10-27 ; Fix - Chỉ định collation khi V60 đối chiếu chứng cứ ngân hàng
+
+#### Mô tả:
+- Sửa JOIN trong V60: so khớp `bank_provider` và `event_id` ở cả hai bảng bằng cùng `utf8mb4_0900_bin` để tránh MySQL 1267 khi default collation khác nhau.
+
+#### Notes:
+- V60 chưa áp thành công nên được sửa trước khi deploy lại; V59 và dữ liệu MySQL không bị chỉnh trực tiếp.
+- Collation phân biệt hoa thường giữ yêu cầu khớp chính xác mã định danh ngân hàng/sự kiện.
+
+#### Pending:
+- Deploy agent cần xử lý trạng thái Flyway sau lần thất bại và áp lại V60; chưa chạy test/build/Docker trong nhánh sửa này.
+
+2026-10-27 ; Fix - Khóa các mép luồng tạm ứng và duyệt bảng lương sau V59
+
+#### Mô tả:
+- Thêm V60: chỉ phục hồi trạng thái `FAILED` cho tạm ứng legacy có sự kiện `FAILED` ký số khớp mã sự kiện hiện tại, để lập yêu cầu chi mới với tài khoản nhận được chụp lại.
+- Chặn duyệt bảng lương khi có tạm ứng `DISBURSED` của nhân viên không có dòng lương trong revision.
+- Cho phép `SUCCESS`/`FAILED` cùng thời điểm với `PENDING` trước đó khi sự kiện chờ đã lưu có bằng chứng và event ID mới; giữ cổng chặn replay/thứ tự cũ.
+
+#### Notes:
+- V59 đã áp DB nên không sửa; V60 không chuyển bất kỳ khoản nào sang `DISBURSED` hoặc suy diễn tiền đã chuyển.
+- Các thao tác ngân hàng và duyệt lương tiếp tục đi qua khóa giao dịch chung.
+
+#### Pending:
+- Chưa chạy test/build hoặc áp V60 trên MySQL trong task này; cần review độc lập và nghiệm thu dữ liệu legacy.
+- Chưa có quy trình công nợ/kỳ điều chỉnh cho tạm ứng đã chi nhưng không có dòng lương.
+
+2026-10-27 ; Changed - Áp Flyway V59 và đồng bộ OpenAPI generated
+
+#### Mô tả:
+- Build image backend trong Docker, khởi động container và áp migration V59 trên MySQL hiện tại.
+- Sinh lại `core-backend/openapi.json` và `core-backend/openapi.yaml` từ hai endpoint tài liệu của backend đang chạy.
+
+#### Notes:
+- Flyway báo áp V59 thành công; `/v3/api-docs` trả HTTP 200. Không chạy test và không sửa dữ liệu bằng tay.
+
+#### Pending:
+- Reviewer phát hiện V59 có thể chuyển các khoản FAILED hợp lệ cũ sang UNVERIFIED; cần xác nhận, sửa bằng migration tiếp theo và kiểm lại dữ liệu lịch sử.
+
+2026-10-27 ; Fix - Mở đúng quyền HR hủy đơn và mô tả ngày OT trong API
+
+#### Mô tả:
+- SecurityConfig cho `leave:cancel_own` hoặc `leave:policy_manage` qua route hủy đơn; LeaveController vẫn kiểm chủ đơn hoặc scope HR trên nhân viên.
+- Thêm annotation OpenAPI tại `/api/v1/leaves/submit` để giải thích `startDate` là ngày neo ca và `endDate` là ngày `otEndAt` đối với OT qua ngày, cùng giới hạn 4 giờ và độ chính xác đến phút.
+
+#### Notes:
+- Không chỉnh sửa OpenAPI generated bằng tay.
+
+#### Pending:
+- Parent sinh lại OpenAPI và build tuần tự; chưa kiểm runtime grant HR trong nhánh này.
+
+
+2026-10-27 ; Changed - Khóa chi tạm ứng đang chờ trước khi duyệt lương và đối chiếu tài khoản nhận
+
+#### Mô tả:
+- V59 lưu snapshot hash tài khoản, tên chủ, ngân hàng, BIN và thời điểm sự kiện ngân hàng cho từng yêu cầu chi tạm ứng; cách ly yêu cầu cũ thiếu snapshot ở `UNVERIFIED`.
+- Phản hồi ký số phải khớp snapshot người nhận, chỉ nhận sự kiện mới hơn và không cho `PENDING` đảo `FAILED`.
+- Giám đốc không duyệt bảng lương khi còn khoản chi tạm ứng `PROCESSING` hoặc `UNVERIFIED`; `SUCCESS` sau khi duyệt bị chặn khỏi thay đổi kỳ lương cũ.
+
+#### Notes:
+- Cùng khóa `compensation_policy_locks` điều phối ghi chi/kết quả ngân hàng và duyệt lương. Yêu cầu cũ thiếu snapshot cần đối soát riêng với chứng từ gốc.
+
+#### Pending:
+- Chưa chạy build/test hoặc áp V59 trên MySQL. Chưa có luồng điều chỉnh tự động cho chuyển tiền ngân hàng thực tế đến muộn sau kỳ đã duyệt.
+
+
+2026-10-27 ; Changed - Phân đoạn OT theo ngày và khung giờ trong bảng công, bảng lương
+
+#### Mô tả:
+- V58 thêm `time_band` DAY/NIGHT cho chính sách OT, bảng nguồn `timesheet_overtime_segments` theo phút và cho phép nhiều dòng OT cùng ngày trong `payroll_overtime_segments`; chính sách cũ thuộc DAY, không seed NIGHT.
+- Bản công lấy giao thời gian đơn OT đã duyệt với chấm công, tách ở 00:00, 06:00, 22:00, lưu ngày lịch, ngày neo, ID đơn/chấm công/chính sách. Phút qua tháng sau chỉ đưa vào kỳ sau.
+- Payroll tính mỗi phân đoạn theo lương và chính sách hiệu lực tại ngày lịch của đoạn; đối chiếu tổng phút với bản công ngày, dừng khi thiếu hoặc lệch nguồn.
+- Chặn cộng lại OT lịch sử khi bảng công cũ đã ghi trọn OT qua tháng vào ngày neo mà chưa có nguồn phân đoạn.
+
+#### Notes:
+- Chính sách NIGHT phải do công ty ban hành; không suy mức trả đêm từ DAY hoặc đặt hệ số cố định. Mã đăng ký/duyệt OT dùng `OvertimePolicyService.resolve(date,timeBand)` của nhánh song song.
+
+#### Pending:
+- Chưa chạy Maven/test/runtime theo điều phối build tuần tự; cần áp V58 trên MySQL và đối chiếu ca qua 00:00, 06:00, 22:00, cuối tháng và ngày nghỉ/lễ.
+
+2026-10-27 ; Changed - Nhận và duyệt OT qua nửa đêm theo ca và khung chính sách
+
+#### Mô tả:
+- Đơn OT giữ ngày neo lịch ca nhưng lưu giờ thực và ngày kết thúc thực; kiểm khoảng tối đa 4 giờ, trùng đơn nghỉ/OT, ca khác và kỳ công trước khi duyệt.
+- Kiểm đủ chính sách theo từng ngày và khung DAY/NIGHT; API cấu hình chính sách nhận `timeBand`, mặc định DAY để tương thích yêu cầu cũ.
+- Chính sách có `resolve(date, timeBand)`; không tự tạo mức phụ trội NIGHT.
+
+#### Notes:
+- Cần V58 của nhánh phân đoạn công/lương để bổ sung cột `time_band`; mã mới chưa tương thích schema cũ.
+- `startDate` là ngày neo lịch ca, `endDate` là ngày lịch `otEndAt`.
+
+#### Pending:
+- Chờ nhánh phân đoạn công/lương, sinh lại OpenAPI, tích hợp UI, áp V58 và kiểm tra runtime. Không chạy Maven/test song song theo điều phối của parent.
+
+
+2026-10-27 ; Fixed - Thử lại khoản chi thất bại và kiểm chữ ký lệnh chi
+
+#### Mô tả:
+- V55 thêm `active_attempt` cho từng dòng chi. Retry lệnh có kết quả một phần chỉ đưa các dòng `FAILED/RESERVED` sang lần chi mới; giữ nguyên `SUCCESS/PAID`, chứng từ và ảnh chụp lần trước.
+- Tổng tiền và số người nhận của lần chi mới chỉ gồm phần chưa trả. Bản lương chỉ `PAID` khi mọi nghĩa vụ đều được xác nhận đã trả.
+- Xác minh lại hash và chữ ký RSA của lệnh khi xuất UNC, thử lại và nhận phản hồi ngân hàng.
+
+#### Notes:
+- Không đổi endpoint HTTP; `GET /orders/{id}/items` có thêm thuộc tính `activeAttempt` từ entity. Khóa công khai ngân hàng vẫn cần được cung cấp bởi ngân hàng thật.
+- `mvn -q '-Dmaven.test.skip=true' compile` thành công; không chạy test.
+
+#### Pending:
+- Áp V55 trên MySQL, sinh lại OpenAPI và nghiệm thu các lần chi thành công một phần với phản hồi ngân hàng ký thật.
+- Cần chính sách lưu khóa công khai lịch sử khi xoay khóa ký doanh nghiệp để xác minh lệnh cũ.
+
+2026-10-27 ; Fix - Xác minh kết quả ngân hàng trước khi khấu trừ tạm ứng
+
+#### Mô tả:
+- V56 lưu phản hồi ngân hàng ký số theo event ID và chuyển khoản chi nhập tay trước đây sang `UNVERIFIED` để đối soát riêng.
+- `/salary-advances/{id}/disburse` chỉ lập yêu cầu chi `PROCESSING`; endpoint mới `/salary-advances/{id}/bank-result` xác minh chữ ký RSA-SHA256, nhà cung cấp, đơn, người hưởng, số tiền, VND, mã yêu cầu chi và chống phát lại event ID.
+- Chỉ phản hồi `SUCCESS` đủ mã giao dịch và chứng từ ngân hàng mới đặt `DISBURSED`; `PENDING` và `FAILED` không bị khấu trừ. Lưu payload/chữ ký/chìa khóa xác minh và audit từng lần đối soát.
+- ReportService chuyển sang cùng nguồn tạm ứng đã chi có dấu xác minh như PayrollWorkflowService.
+
+#### Notes:
+- Dùng `BANK_RECONCILIATION_PUBLIC_KEY_PATH` và `BANK_RECONCILIATION_PROVIDER` như luồng chi lương; thiếu cấu hình thì từ chối đối soát.
+- API lập yêu cầu chi chưa tự gửi ngân hàng. Kết quả ký số do người có `payroll:reconcile_paid` và scope nhân viên nộp vào hệ thống.
+
+#### Pending:
+- Chưa chạy test, build hoặc migration MySQL theo yêu cầu phối hợp; cần kiểm với khóa và phản hồi ngân hàng thật. Khoản `UNVERIFIED` cần quy trình đối soát lịch sử; kết quả đến sau khi bảng lương đã duyệt cần xử lý điều chỉnh riêng.
+
+2026-10-26 ; Added - Hủy đơn nghỉ đã duyệt có hoàn nguyên công và quỹ phép
+
+#### Mô tả:
+- V54 ghi nhận dấu vết từng bản chấm công được tạo hoặc đổi khi duyệt đơn nghỉ; API hủy đơn nhận lý do khi đơn đã duyệt.
+- Chặn hủy khi kỳ công đã xác nhận/khóa, hồ sơ bảo hiểm đã nộp/duyệt, dấu vết đơn cũ chưa có hoặc bản chấm công đã bị thay đổi.
+- Hoàn trạng thái công, giải phóng ngày phép theo từng năm qua trạng thái đơn, ghi quyết định và audit.
+
+#### Notes:
+- Bản chấm công được tạo khi duyệt chuyển sang `ABSENT` khi hủy để giữ lịch sử; bản `ABSENT` có sẵn được trả lại ghi chú cũ.
+- Không sửa trực tiếp bản công/lương đã chốt. `mvn -q -DskipTests compile` thành công; chưa chạy test theo yêu cầu của phiên làm việc.
+
+#### Pending:
+- Sinh lại OpenAPI từ backend; tích hợp màn hủy đơn đã duyệt ở frontend.
+- Áp V54 trên MySQL và kiểm tra runtime; đơn duyệt trước V54 cần HR điều chỉnh thủ công.
+
+2026-10-26 ; Added - Chính sách hạn mức tạm ứng theo kỳ do công ty ban hành
+
+#### Mô tả:
+- V52 tạo chính sách hạn mức từng đơn và tổng tháng, kỳ hiệu lực, căn cứ và người ban hành; không tạo số tiền mặc định. Khi ban hành kỳ mới, chốt chính sách mở cũ ở cuối tháng trước và lưu audit.
+- Thêm API xem chính sách hiện hành/lịch sử và ban hành chính sách với quyền `salary-advance:policy_manage` cấp cho vai trò lãnh đạo.
+- Khi nộp và duyệt tạm ứng, kiểm chính sách có hiệu lực, giữ khóa chung, cộng khoản chờ/đã duyệt, lưu ID chính sách đã áp dụng và audit quyết định.
+- Sửa audit ghi nhận chi tạm ứng đặt nhầm biến ngoài phạm vi; bổ sung audit nộp, duyệt, từ chối và ghi chi.
+
+#### Notes:
+- Ban hành chính sách yêu cầu căn cứ, ngày hiệu lực trọn tháng và khoảng hiệu lực không chồng lấn. Đơn bị chặn nếu chưa có chính sách cho kỳ.
+- Quyền ban hành khác quyền xử lý đơn; hạn mức là quyết định của công ty, không suy từ lương hoặc đặt số mặc định.
+
+#### Pending:
+- `mvn -q -DskipTests compile` thành công; chưa áp V52 trên MySQL, sinh lại OpenAPI hoặc kiểm thử cạnh tranh. Cần cấu hình chính sách thật trước khi nộp đơn.
+
+2026-10-26 ; Changed - Chỉ đối soát lệnh chi bằng phản hồi ngân hàng đã xác thực
+
+#### Mô tả:
+- Bỏ API và DTO cho người vận hành tự nhập kết quả thành công/thất bại của khoản chi. Thêm API nạp phản hồi từng khoản có chữ ký RSA-SHA256, xác minh bằng khóa công khai ngân hàng cấu hình ngoài ứng dụng.
+- Đối chiếu mã lệnh, dấu vân tay lệnh ký, mã khoản chi, số tiền, tiền tệ và dấu vân tay tài khoản nhận trước khi chuyển khoản chi sang `SUCCESS`/`FAILED`.
+- V53 lưu payload, chữ ký, dấu vân tay khóa, người nạp và mã sự kiện duy nhất để truy vết và chống xử lý lặp.
+
+#### Notes:
+- `BANK_RECONCILIATION_PUBLIC_KEY_PATH` và `BANK_RECONCILIATION_PROVIDER` phải được cấu hình bằng khóa/mã thực do ngân hàng cung cấp; khóa doanh nghiệp dùng ký lệnh chi không được sử dụng ở đây.
+- Chưa có kết nối gửi lệnh, biên nhận tiếp nhận hoặc nguồn phản hồi ngân hàng tự động. Thiếu phản hồi ký thật thì không được đánh dấu đã chi.
+
+#### Pending:
+- Sinh lại OpenAPI generated, cập nhật UI theo contract mới, triển khai kết nối ngân hàng thực tế và xử lý lệnh chi thành công một phần.
+- `mvn -q '-Dmaven.test.skip=true' compile` thành công. Lần `test-compile` chạy trên thư mục `target` dùng chung báo class file khác bị truncated trong lúc các nhánh đang build đồng thời; cần biên dịch lại tuần tự. Chưa chạy test hoặc áp V53 lên MySQL.
+
+2026-10-26 ; Fix - Giới hạn GET bảng công và cung cấp số liệu nháp theo phòng ban
+
+#### Mô tả:
+- GET kỳ công chỉ đọc metadata tối thiểu; POST tạo kỳ riêng cần quyền khóa công bao phủ toàn bộ phòng ban.
+- GET xác nhận và dòng công lọc phòng ban theo grant có scope hiệu lực; periodId không tồn tại trả lỗi rõ ràng.
+- Grant `timesheet:read_locked` chỉ mở các GET của kỳ đã khóa; kỳ nháp cần grant xác nhận/trả/khóa/mở phù hợp.
+- Thêm GET nháp chỉ đọc cho từng phòng ban gồm lịch ca, công đã ghi, nghỉ được duyệt và bản ghi chưa đối soát; không ghi snapshot bảng công.
+- SecurityConfig kiểm authority tại URL cho các GET và POST tạo kỳ.
+
+#### Notes:
+- Bản nháp là dữ liệu vận hành đang thay đổi; payroll vẫn chỉ dùng snapshot của kỳ đã khóa.
+- Frontend cần đọc OpenAPI generated sau khi backend được build để nối route tạo kỳ/nháp.
+
+#### Pending:
+- `mvn -q -DskipTests compile` thành công. Chưa chạy test, chưa sinh lại OpenAPI hoặc nghiệm thu tài khoản có grant scope hẹp trên MySQL.
+
+
+2026-10-26 ; Fix - Khóa kỳ công tại mọi quyết định đơn làm thay đổi công và lịch
+
+#### Mô tả:
+- Duyệt/từ chối giải trình, điểm danh từ xa và đổi ca dùng cùng gate khóa tháng/phòng ban với bước nộp đơn và xác nhận bảng công.
+- Phản hồi chấp nhận/từ chối của đồng nghiệp trong đơn đổi ca cũng kiểm gate; đọc lại trạng thái đơn sau khi lấy khóa để tránh xử lý lặp.
+- Duyệt đổi ca xét grant trên cả nhân viên được mời trước khi đổi lịch của hai bên.
+
+#### Notes:
+- Nếu phòng ban đã xác nhận bảng công, cần trả/mở xác nhận trước khi xử lý đơn còn tồn.
+- Không thay đổi hợp đồng API hoặc migration.
+
+#### Pending:
+- Chưa chạy test hoặc kiểm cạnh tranh trên MySQL theo phạm vi task được giao.
+
+2026-10-26 ; Fix - Tách xác nhận nghỉ không lương toàn phần khỏi phần phép năm vượt quỹ
+
+#### Mô tả:
+- Thêm `accept_unpaid_leave` qua V51 và trường `acceptUnpaidLeave` trong DTO; HR phân loại lại sẽ thu hồi cả hai trạng thái đồng ý cũ.
+- Thêm `POST /leaves/{id}/accept-unpaid-leave` cho người nộp đơn xác nhận chính sách nghỉ không lương toàn phần sau khi HR phân loại.
+- Chặn duyệt đơn `NGHI_KHONG_LUONG` nếu chưa có xác nhận tương ứng; giữ endpoint `accept-unpaid-excess` chỉ cho phép năm vượt quỹ.
+- Đặt quyền truy cập tường minh cho cả hai endpoint xác nhận và vẫn kiểm người nộp đơn ở controller.
+
+#### Notes:
+- Không suy diễn đồng ý nghỉ không lương toàn phần từ `acceptUnpaidExcess` và không gán đồng ý lịch sử khi chạy migration.
+
+#### Pending:
+- Cần sinh lại OpenAPI, nối UI xác nhận riêng theo từng chính sách và nghiệm thu dữ liệu MySQL.
+
+2026-10-26 ; Fix - Giữ phương án vượt quỹ để người lao động xác nhận trước khi duyệt
+
+#### Mô tả:
+- Khi HR phân loại phép năm vượt quỹ, giữ phân bổ ngày đề xuất trong đơn chờ duyệt để API trả đúng số ngày không lương cần xác nhận.
+- Không nhận xác nhận vượt quỹ tại bước nộp đơn; chỉ người nộp được xác nhận sau khi HR công bố phương án, mọi lần phân loại lại đều thu hồi đồng ý cũ.
+- Chặn phê duyệt nếu còn ngày không lương mà người lao động chưa đồng ý; xác nhận lại phân bổ dưới khóa nhân viên và từ chối khi số ngày vượt quỹ đã thay đổi.
+- Xóa các dòng phân bổ cũ trước khi lập phương án mới nhằm tránh trùng khóa ngày nghỉ; kiểm cổng kỳ công khi phân loại và duyệt, xét quyền duyệt sau khi đọc lại chính sách dưới khóa.
+
+#### Notes:
+- Ngày phép năm có lương trong đơn chờ được giữ chỗ theo quỹ; ngày vượt quỹ chỉ là phương án, chưa được duyệt hoặc đưa vào bảng công.
+
+#### Pending:
+- Cần kiểm chứng runtime với MySQL và tài khoản nhiều vai trò; chưa chạy test theo phạm vi task.
+
+2026-10-26 ; Fix - Giới hạn xác nhận bảng công theo grant phòng ban
+
+#### Mô tả:
+- `TimesheetService` kiểm quyền theo đúng phòng ban đích trước khi xác nhận hoặc trả bảng công.
+- `DataScopeService` đánh giá grant trên `ResourceContext` của phòng ban, gồm cả phòng ban chưa có nhân viên.
+
+#### Notes:
+- Mã quyền xác nhận là `timesheet:confirm_dept`; thao tác trả chấp nhận `timesheet:reject_dept` hoặc `timesheet:confirm_dept` nếu grant có scope phù hợp.
+
+#### Pending:
+- Chưa chạy kiểm thử theo phạm vi task được giao; cần kiểm tra tài khoản có grant ngoài phạm vi phòng ban sau khi triển khai.
+
+2026-10-26 ; Changed - Chờ HR phân loại đơn nghỉ và lưu lý do xử lý đơn
+
+#### Mô tả:
+- Đơn nghỉ mới chỉ lưu lý do tự do; HR xác định chế độ tính công/lương trước khi duyệt. Nếu HR áp dụng phép năm vượt quỹ, nhân viên xác nhận phần không hưởng lương qua API riêng rồi mới có thể duyệt.
+- V50 cho phép đơn nghỉ đang chờ chưa có chế độ; vẫn yêu cầu chế độ với đơn đã duyệt. DTO trả trạng thái đồng ý phần vượt phép.
+- V49 lưu lý do từ chối tạm ứng; API và service bắt buộc lý do tối đa 500 ký tự, chặn người gửi tự từ chối.
+- API trả bảng công phòng ban bắt buộc lý do tối đa 500 ký tự và lưu vào xác nhận/audit.
+
+#### Notes:
+- Bảng công chỉ nhận ngày nghỉ sau khi đơn được duyệt; ngày phép năm có lương được giữ chỗ khi HR phân loại, còn phần vượt quỹ cần người lao động xác nhận trước khi duyệt.
+- OpenAPI được sinh từ backend sau khi build; không chỉnh file generated thủ công.
+
+#### Pending:
+- Cần nối giao diện xác nhận phần vượt phép và lý do từ chối tạm ứng/trả bảng công với OpenAPI mới.
+- Chưa nghiệm thu các bước nghiệp vụ với tài khoản demo trên MySQL.
+
+
+2026-10-26 ; Fix - Bắt buộc lý do khi từ chối đổi ca và giải trình công
+
+#### Mô tả:
+- Chuẩn hóa payload từ chối của quản lý đổi ca, đồng nghiệp được mời đổi ca và người duyệt giải trình thành `{ "reason": "..." }`.
+- API yêu cầu lý do không trống, tối đa 500 ký tự theo giới hạn cột; lưu bản đã chuẩn hóa vào đơn và quyết định duyệt.
+- Áp dụng tại `ShiftChangeRequestController`, `CorrectionController` và `RequestRejectionReason`.
+
+#### Notes:
+- Các client đang gửi JSON `reason` không cần đổi cấu trúc request.
+- Cần sinh lại OpenAPI từ backend; không chỉnh file generated thủ công.
+
+#### Pending:
+- Chưa chạy kiểm thử theo phạm vi task được giao; cần kiểm tra từ chối đổi ca và giải trình qua API sau khi tích hợp.
+
+2026-10-25 ; Fix - Đổi tên cột chính sách nghỉ khi có CHECK MySQL
+
+#### Mô tả:
+- V48 gỡ `chk_leave_request_kind` trước khi đổi `leave_reason` thành `pay_policy`, sau đó tạo lại CHECK theo cột mới.
+
+#### Notes:
+- Các câu DDL cho phép chạy tiếp nếu lần trước dừng sau bước gỡ CHECK hoặc đổi tên cột.
+
+#### Pending:
+- Chưa nghiệm thu thao tác HR xác định chế độ trên dữ liệu nghiệp vụ thật.
+
+
+2026-10-25 ; Fix - Cho phép V42 tiếp tục sau DDL MySQL dang dở
+
+#### Mô tả:
+- V42 kiểm tra bảng và nhóm cột đã tạo, chỉ thêm phần còn thiếu; tránh chèn trùng quỹ phép và dòng ngày nghỉ.
+- Chỉ bỏ CHECK `chk_leave_status` khi tồn tại; chuyển cột trạng thái từ ENUM cũ sang VARCHAR trước khi áp CHECK mới.
+
+#### Notes:
+- MySQL không rollback DDL khi Flyway dừng giữa migration. DB hiện có 7 dòng quỹ phép do lần chạy V42 lỗi; các dòng này được giữ nguyên.
+
+#### Pending:
+- Chưa chạy kiểm thử nghiệp vụ; chỉ xác nhận Flyway đến V48 và backend HTTP 200.
+
+
+2026-10-25 ; Fix - Sửa fixture biên dịch trong Docker backend
+
+#### Mô tả:
+- Đồng bộ `DisbursementWorkflowTest` với kiểu `Long` của `BankDisbursementOrder.totalAmount` để bước Maven `package` trong Docker biên dịch được.
+
+#### Notes:
+- Dockerfile dùng `-DskipTests`, vẫn biên dịch mã test; task này không chạy test.
+
+#### Pending:
+- Chưa chạy test; Docker chỉ biên dịch mã test trong bước đóng gói.
+
+
+2026-10-25 ; Fix - Tách lý do xin nghỉ dạng văn bản khỏi chế độ tính công/lương
+
+#### Mô tả:
+- Bỏ `LeaveRequestType` và tham số enum lý do ở API nộp đơn; `reason` là văn bản tự do, `requestKind` chỉ phân biệt đơn nghỉ với OT.
+- V48 đổi cột `leave_reason` thành `pay_policy`; thêm API để HR xác định chế độ theo hồ sơ và căn cứ trước khi duyệt.
+- Cho phép đơn nghỉ có phần vượt quỹ phép không hưởng lương khi nhân viên xác nhận rõ, kể cả khi toàn bộ ngày xin nghỉ vượt quỹ.
+
+#### Notes:
+- Các mã chế độ chỉ dùng nội bộ để phân bổ công/lương và BHXH; `type` cũ còn là adapter dữ liệu lịch sử.
+
+#### Pending:
+- V48 đã áp trên MySQL Docker; chưa nghiệm thu luồng HR với dữ liệu thật.
+
+2026-10-25 ; Changed - Đồng bộ mã kiểm chứng cũ với API đối soát từng khoản
+
+#### Mô tả:
+- Cập nhật lời gọi trong `DisbursementWorkflowTest` từ API đối soát cả lệnh đã bỏ sang API đối soát từng khoản, cùng dữ liệu snapshot cần thiết để mã kiểm chứng biên dịch.
+
+#### Notes:
+- Chỉ biên dịch source; không chạy test trong task này.
+
+#### Pending:
+- Cần chạy và hoàn thiện kiểm chứng sau khi được yêu cầu nghiệm thu.
+
+
+2026-10-25 ; Changed - Đối soát từng khoản lương theo kết quả ngân hàng
+
+#### Mô tả:
+- V47 lưu bản chụp tên người nhận, tên chủ tài khoản, ngân hàng và bốn số cuối tài khoản lúc lập lệnh; lưu mã giao dịch, tham chiếu chứng từ, lý do thất bại, người và thời điểm đối soát cho từng dòng.
+- Thay API đối soát toàn lệnh bằng `POST /api/v1/disbursements/orders/{id}/items/{itemId}/reconcile`. Chỉ cập nhật nghĩa vụ của dòng thành công; cả lệnh và bản lương chỉ hoàn tất khi tất cả dòng thành công.
+- Nội dung ký của lệnh bao gồm các bản chụp người nhận và dấu băm số tài khoản. Ký, xuất và đối soát lệnh thiếu bản chụp hoặc có nội dung đổi sau ký bị từ chối; ghi chứng cứ từng dòng vào lịch sử trước khi thử lại lệnh thất bại toàn bộ.
+
+#### Notes:
+- `evidenceReference` là tham chiếu chứng từ do người có quyền nhập, chưa phải phản hồi có xác thực từ hệ thống ngân hàng. Dữ liệu cũ trước V47 không được tự backfill từ hồ sơ hiện tại vì không phản ánh thông tin tại thời điểm lập lệnh.
+- `mvn -q -DskipTests compile` thành công; không chạy test.
+
+#### Pending:
+- Chưa áp V47 trên MySQL hoặc đối soát với dữ liệu và chứng từ ngân hàng thật. Lệnh cũ đã xuất cần quy trình đối chiếu có kiểm soát; khoản chi thành công một phần cần luồng lập lệnh bù riêng cho các khoản thất bại.
+
+2026-10-25 ; Added - HR xác nhận bảng lương trước bước giám đốc phê duyệt
+
+#### Mô tả:
+- V46 lưu người, thời điểm và dấu vân tay của bản lương được HR xác nhận; cấp quyền `payroll:hr_confirm` cho HR cùng grant hiện hữu theo phạm vi công ty.
+- API xác nhận/trả lại của HR chỉ xử lý bản đã được Checker thẩm tra; người lập và Checker không tự xác nhận HR. Giám đốc chỉ duyệt bản HR đã xác nhận và còn khớp dòng lương/bản công; bản bị trả phải tính revision mới.
+
+#### Notes:
+- Dấu vân tay bao gồm dòng lương và revision bảng công, chưa bao gồm tài khoản nhận tiền. Tài khoản phải được chụp và kiểm riêng ở lệnh chi.
+- `mvn -q -DskipTests compile` thành công; không chạy test.
+
+#### Pending:
+- Chưa áp V46 trên MySQL hoặc nghiệm thu bằng tài khoản HR/Giám đốc. OpenAPI generated và UI đã đồng bộ; chưa có bằng chứng ngân hàng trả kết quả từng khoản.
+
+2026-10-25 ; Changed - Xác minh căn cứ và định mức nghỉ phép năm theo hồ sơ nhân sự
+
+#### Mô tả:
+- V44 bổ sung ngày bắt đầu tính thâm niên, nhóm quyền phép 12/14/16 và chứng cứ HR xác minh; không lấy ngày `start_date` được backfill tại V21 làm căn cứ tự động.
+- API xác minh hồ sơ phép và số tháng đủ điều kiện theo năm; server tính thêm một ngày cho mỗi 5 năm cùng người sử dụng lao động và tỷ lệ tháng làm việc, lưu số ngày luật định có phần lẻ và cấp theo ngày nguyên làm tròn lên có lợi cho nhân viên.
+- Cách ly số dư `users.leave_balance` đã chuyển ở V42 thành giá trị chờ đối chiếu; HR phải xác nhận số dư còn lại của kỳ cũ trước khi mở dùng. Quỹ phép hiện hành và trường tương thích trên `users` được đồng bộ theo số ngày khả dụng sau gửi/rút/duyệt đơn.
+- Đơn xin nghỉ và OT lấy khóa kỳ công trước khi lưu, ngăn nộp vào kỳ đã khóa hoặc phòng ban đã xác nhận.
+
+#### Notes:
+- V44 không tự gán điều kiện lao động từ chức danh/phòng ban. HR phải ghi ngày thâm niên, nhóm quyền, số tháng đủ điều kiện và căn cứ; tháng đủ điều kiện là số đã được HR thẩm định, không tự suy từ số ngày lịch.
+- Với dữ liệu trước V44, `legacyUnverifiedOpeningDays` chỉ để đối chiếu, chưa được chi tiêu; `verifiedLegacyRemainingDays` phải được HR xác nhận có căn cứ. Phần lẻ quyền phép được giữ trong hồ sơ để đối soát, số ngày dùng trong đơn là ngày nguyên.
+- Backend biên dịch thành công bằng `mvn -q -DskipTests compile`; không chạy test.
+
+#### Pending:
+- Chưa chạy V44 trên MySQL thật hoặc xác nhận hồ sơ HR và lịch sử phép của từng nhân viên. Quy tắc tháng đủ điều kiện và số dư legacy cần HR đối chiếu chứng từ thật.
+- Chưa nghiệm thu luồng bằng tài khoản có quyền và dữ liệu ca/công thực tế; OpenAPI generated và UI HR đã đồng bộ API mới ở mức mã nguồn.
+
+2026-10-25 ; Fix - Chặn nộp đơn cùng lúc xác nhận và khóa bảng công
+
+#### Mô tả:
+- V45 thêm khóa giao dịch theo tháng công. Nộp đơn nghỉ/OT, đổi ca, giải trình và điểm danh từ xa giữ cùng khóa khi ghi đơn; xác nhận phòng ban và khóa/mở kỳ công cũng dùng khóa đó.
+- Từ chối đơn tác động đến kỳ công đã khóa hoặc phòng ban đã xác nhận; kiểm tra lại trạng thái sau khi lấy khóa với mức cô lập READ_COMMITTED. Thông báo điểm danh từ xa chỉ gửi sau khi giao dịch lưu đơn commit.
+
+#### Notes:
+- Các đơn trải qua nhiều tháng khóa tháng theo thứ tự tăng dần để hạn chế deadlock. Khóa chỉ bảo vệ khi mọi đường ghi đơn đều gọi `TimesheetRequestGateService`.
+
+#### Pending:
+- Chưa áp dụng V45 và kiểm tra cạnh tranh giao dịch trên MySQL thực; cần rà soát các đường import/ghi công ngoài luồng đơn nếu có.
+
+
+2026-10-25 ; Changed - Phân biệt đơn xin nghỉ và đơn tăng ca, đối soát giờ và tính lương tăng ca
+
+#### Mô tả:
+- V43 backfill `request_kind` (LEAVE/OVERTIME) và `leave_reason`; `type` cũ chỉ phục vụ tương thích dữ liệu/API. Đơn OT ghi ca và khoảng giờ bắt đầu/kết thúc; đơn nghỉ giữ lý do/chế độ trong cùng một loại đơn.
+- Đơn OT kiểm tra lịch ca, khoảng giờ, loại ngày và chính sách có hiệu lực; giờ chấm công được giao với khoảng OT đã duyệt trước khi vào bản công. Bản công lưu loại ngày và ID chính sách, bảng lương ghi số tiền OT cùng nguồn chính sách theo ngày.
+- Thêm API xem và ban hành chính sách OT có căn cứ, ngày hiệu lực và sàn hệ số. Chặn OT ban đêm/qua ngày cho tới khi có quy tắc phụ trội; chặn tính lương khi thiếu nguồn chính sách hoặc giờ công chuẩn.
+
+#### Notes:
+- Sàn hệ số ngày thường 1,50; ngày nghỉ tuần 2,00; ngày lễ 4,00 vì bảng lương hiện không cộng riêng tiền lương ngày lễ. Căn cứ Điều 98 Bộ luật Lao động 2019, mức ngày lễ 3,00 chưa gồm tiền lương ngày lễ.
+- Chính sách không được tự seed; người có quyền `leave:policy_manage` phải ban hành với nguồn và hiệu lực. API cũ dùng `type` vẫn nhận qua adapter, API mới dùng `requestKind` và `leaveReason`.
+- Biên dịch `mvn -q -DskipTests compile`; không chạy test theo yêu cầu phiên làm việc.
+
+#### Pending:
+- Chưa chạy V43 trên MySQL thật hoặc xác minh vận hành với dữ liệu chấm công; OpenAPI và giao diện OT/chính sách đã được đồng bộ ở mức mã nguồn.
+- Cần quy tắc công đêm, OT qua ngày và giới hạn OT theo tháng/năm để mở các trường hợp hiện đang chặn.
+
+2026-10-25 ; Added - Ghi nhận phép năm theo kỳ và phân bổ ngày nghỉ theo nguồn chi
+
+#### Mô tả:
+- V42 tạo quỹ phép theo năm từ số dư hiện có, lưu phân bổ từng ngày nghỉ có phép, không lương, nghỉ việc riêng hưởng lương hoặc nghỉ thuộc hồ sơ BHXH; đồng bộ CHECK trạng thái đơn với JPA.
+- API nộp đơn khai rõ `multipart/form-data` để OpenAPI mô tả đúng trường tệp đính kèm và các tham số form.
+- API đơn nghỉ có xem trước số ngày hưởng lương/phần vượt, xác nhận rõ phần vượt không lương, cấp quỹ phép theo năm kèm căn cứ và giới hạn theo sự kiện nghỉ việc riêng; hỗ trợ rút đơn đang chờ, bổ sung chứng từ sau khi nộp, ghi nhận hồ sơ BHXH tách khỏi duyệt ngày nghỉ.
+- Quyền duyệt OT sử dụng `leave:approve_ot`, đơn phép thông thường dùng `leave:approve`, còn HR xác minh nghỉ chế độ/việc riêng bằng `leave:policy_manage`; quyết định từ chối cần lý do, bước duyệt khóa hồ sơ nhân viên và kiểm lại quỹ phép.
+- Bản chụp công đọc phân bổ ngày nghỉ để tách ngày doanh nghiệp trả lương, ngày không lương và ngày thuộc hồ sơ BHXH; giữ duyệt OT trên ngày không có ca thường. OpenAPI được sinh trực tiếp từ ứng dụng chạy với H2 cô lập, đồng bộ bản root và core-backend.
+
+#### Notes:
+- Ngày hưởng lương công ty và ngày theo BHXH là hai nguồn khác nhau. Duyệt đơn không tự xác nhận hoặc chi trợ cấp BHXH.
+- Quỹ năm mới chưa tự sinh định mức vì hồ sơ hiện thiếu dữ liệu xác định mức 12/14/16 và các điều kiện thâm niên, tỷ lệ năm đầu; HR phải ghi grant có căn cứ trước khi dùng. `users.leave_balance` được duy trì như trường tương thích.
+- Biên dịch backend bằng `mvn -q -DskipTests compile`; không chạy test. Script sinh OpenAPI hiện gọi Maven test nên bản generated được lấy trực tiếp từ `/v3/api-docs` và `/v3/api-docs.yaml` của ứng dụng chạy với H2 cô lập.
+
+#### Pending:
+- Bổ sung chính sách phép năm có hiệu lực và dữ liệu điều kiện lao động để tính đúng 12/14/16, thâm niên, tỷ lệ năm đầu; xác nhận chứng từ và hồ sơ BHXH theo quy trình vận hành thực tế.
+- Chưa áp V42 trên MySQL thật và chưa xác minh luồng đơn với dữ liệu vận hành.
+
+2026-10-25 ; Changed - Khép các bước xử lý đổi ca, giải trình, điểm danh từ xa và tạm ứng
+
+#### Mô tả:
+- Danh sách đơn đổi ca cá nhân gồm cả lời mời từ đồng nghiệp; thêm chọn đồng nghiệp có ca phù hợp cùng phòng ban và từ chối lời mời có lý do. Kiểm tra lịch của người được mời trước khi nhận đơn.
+- Duyệt điểm danh từ xa nhận đúng mã APPROVE/APPROVED, từ chối mã khác, chỉ xử lý trạng thái chờ, kiểm quyền theo scope và cấm tự duyệt. Bản ghi REMOTE có thể được tìm cho bước check-out.
+- Duyệt/từ chối giải trình dùng quyền correction:approve đúng phạm vi; lưu lý do từ chối vào bản ghi và quyết định duyệt. Chặn duyệt giải trình/đổi ca/điểm danh từ xa khi kỳ công đã khóa.
+- Tách duyệt tạm ứng khỏi ghi nhận đã chi: V41 thêm trạng thái chi, mã giao dịch, chứng từ, người và thời điểm ghi nhận; API chi yêu cầu quyền disbursement:create. Truy vấn lương chỉ cộng khoản APPROVED và DISBURSED, PayrollWorkflowService tính và duyệt bảng lương theo truy vấn này.
+- GET danh sách tạm ứng nhận quyền disbursement:create và lọc theo chính scope grant để kế toán nhìn thấy khoản cần ghi chi.
+- Cổng xác nhận phòng ban và khóa công đếm đơn nghỉ/OT giao kỳ, đổi ca theo ngày (cả phòng ban người được mời), giải trình theo ngày công gốc và điểm danh từ xa đang chờ. Còn đơn thì giao dịch xác nhận/khóa dừng trước khi ghi trạng thái.
+- Đồng bộ giải trình với cột target_date bắt buộc của DB; V41 mở các CHECK trạng thái legacy cho đơn PENDING và điểm danh PENDING_REMOTE/REJECTED để các yêu cầu mới có thể được lưu.
+
+#### Notes:
+- Chứng từ chi tạm ứng hiện do người vận hành nhập; chưa có xác thực kết quả chuyển tiền từ ngân hàng. Đơn được duyệt không đồng nghĩa đã chi.
+- API thay đổi cần sinh lại OpenAPI generated và đồng bộ UI.
+
+#### Pending:
+- Chưa áp V41 trên MySQL hoặc kiểm luồng runtime. Chưa có chính sách hạn mức tạm ứng và tích hợp ngân hàng thật.
+- Chưa xử lý đầy đủ hủy/sửa đơn sau duyệt, điều chỉnh sau khi đã chi lương và việc gửi lại yêu cầu điểm danh từ xa bị từ chối trên cùng ca.
+- Cổng đóng kỳ hiện kiểm dữ liệu chờ đã commit; cần ràng buộc đồng bộ giao dịch nộp đơn với khóa kỳ để loại bỏ race giữa nộp đơn và khóa công.
+
 2026-10-24 ; Fix - Giới hạn metadata bảng lương và mở lại lệnh chi thất bại
 
 #### Mô tả:
@@ -1337,3 +1960,47 @@
 
 #### Pending:
 - Tiep tuc audit cac endpoint cu con dang dung findAll.
+
+2026-10-27 ; Added - Tiếp nhận hồ sơ điều chỉnh sau khi bảng lương đã duyệt
+
+#### Mô tả:
+- V61 lưu hồ sơ nguồn đơn đến muộn hoặc đề nghị hủy, gắn revision và dòng lương gốc cùng trạng thái nguồn lúc tiếp nhận.
+- Thêm API typed lập, xem danh sách và xem chi tiết hồ sơ; kiểm quyền và phạm vi nhân viên, chống tạo trùng, ghi audit.
+- Không thay đổi bản lương, công, đơn hoặc trạng thái chuyển tiền đã chốt.
+
+#### Notes:
+- Hồ sơ chỉ ở trạng thái AWAITING_CALCULATION; không nhận số tiền chênh do người dùng nhập và không tạo lệnh chi giả.
+- API hỗ trợ nguồn LEAVE, ATTENDANCE_CORRECTION và SALARY_ADVANCE trong các trạng thái đã giới hạn.
+
+#### Pending:
+- Chưa có bộ tính chênh, HR xác nhận, giám đốc duyệt nghĩa vụ, xử lý BHXH/thuế, chi bổ sung hoặc thu hồi có chứng từ.
+- Chưa chạy build/test, áp V61 trên MySQL hoặc nghiệm thu API theo vai trò.
+
+2026-10-27 ; Fix - Khóa nguồn và ràng buộc dòng gốc của hồ sơ điều chỉnh V61
+
+#### Mô tả:
+- Giữ khóa hàng của đơn nguồn khi kiểm trạng thái và lưu hồ sơ tiếp nhận.
+- Khóa ngoại ghép bảo đảm dòng lương gốc thuộc đúng revision và nhân viên của hồ sơ.
+
+#### Notes:
+- Khóa duy nhất giữ `case_kind` để cùng đơn có thể phát sinh hai sự kiện khác bản chất; gửi lại cùng sự kiện trả hồ sơ cũ.
+
+#### Pending:
+- Reviewer độc lập cần kiểm lại V61; chưa chạy build/test hoặc áp migration.
+
+2026-10-27 ; Added - Tiếp nhận đơn nghỉ và giải trình đến muộn cho kỳ lương đã chi
+
+#### Mô tả:
+- V65 lưu pre-intake có người nộp, người ủy quyền, loại nguồn, ngày, hạn, revision được mở và liên kết source/case; chặn hồ sơ trùng.
+- Mỗi lần nộp lại có `attempt_no` riêng: hồ sơ hết hạn hoặc source bị từ chối không bị ghi đè; hồ sơ còn mở/đang xử lý chặn tạo trùng.
+- Thêm API tạo/xem/ủy quyền/từ chối pre-intake; submit LEAVE/CORRECTION chỉ nhận đúng pre-intake đã mở và ghi source PENDING cùng V61 case trong một giao dịch.
+- Cổng đơn chung chặn tháng có lương thường PAID kể cả bảng công REOPENED; xử lý nguồn đã gắn pre-intake dùng cổng riêng.
+
+#### Notes:
+- HR phải có `timesheet:unlock` đúng scope và khác người hưởng. Hồ sơ hết hạn sau 7 ngày trước mở, sau mở có 48 giờ để nộp.
+- Bảng lương PAID và kết quả ngân hàng gốc giữ bất biến.
+- OT duyệt/hủy sau checkout tính lại phút tăng ca lưu trên attendance từ các đơn APPROVED, có audit; nguồn nộp muộn bị từ chối đóng V61 case ở trạng thái REJECTED, không tạo nghĩa vụ tiền.
+
+#### Pending:
+- Chưa chạy build/test/MySQL, chưa generate OpenAPI và chưa nối UI; cần reviewer độc lập kiểm lock order, quyền và luồng đủ vai trò.
+- OT nộp muộn chỉ nhận khoảng nằm trong cùng tháng của kỳ đã chi; OT qua ranh giới tháng cần cơ chế mở và đối chiếu hai kỳ, hiện dừng có kiểm soát.

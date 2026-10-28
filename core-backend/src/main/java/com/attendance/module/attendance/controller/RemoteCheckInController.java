@@ -1,0 +1,167 @@
+package com.attendance.module.attendance.controller;
+
+import com.attendance.enums.AttendanceStatus;
+import com.attendance.module.schedule.model.Shift;
+import com.attendance.module.attendance.service.AttendanceService;
+import com.attendance.module.attendance.service.TimesheetRequestGateService;
+import com.attendance.module.attendance.statemachine.AttendanceContext;
+import com.attendance.module.attendance.statemachine.AttendanceStateFactory;
+
+import com.attendance.module.system.dto.ApiResponse;
+import com.attendance.module.attendance.dto.RemoteCheckInRequest;
+import com.attendance.exception.AppException;
+import com.attendance.enums.ErrorCode;
+import com.attendance.module.attendance.model.Attendance;
+import com.attendance.module.system.model.AuditLog;
+import com.attendance.module.auth.model.User;
+import com.attendance.enums.ApprovalStatus;
+import com.attendance.module.attendance.repository.AttendanceRepository;
+import com.attendance.module.system.repository.AuditLogRepository;
+import com.attendance.module.auth.service.AuthenticatedUserService;
+import com.attendance.module.system.service.EmailService;
+import com.attendance.module.auth.service.DataScopeService;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.transaction.annotation.Transactional;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Schema;
+
+import java.sql.Timestamp;
+import java.util.List;
+import lombok.RequiredArgsConstructor;
+import java.util.Optional;
+
+@RestController
+@RequestMapping("/api/v1/attendance")
+@CrossOrigin(origins = "${app.cors.allowed-origins:http://localhost:5173,http://localhost:3000,http://localhost:8080}")
+@RequiredArgsConstructor
+public class RemoteCheckInController {
+
+    private final AttendanceRepository attendanceRepository;
+    private final com.attendance.module.attendance.service.AttendanceService attendanceService;
+    private final AuthenticatedUserService authenticatedUserService;
+    private final SimpMessagingTemplate messagingTemplate;
+    private final AuditLogRepository auditLogRepository;
+    private final EmailService emailService;
+    private final DataScopeService dataScopeService;
+    private final com.attendance.module.attendance.statemachine.AttendanceStateFactory attendanceStateFactory;
+    private final com.attendance.module.attendance.service.TimesheetRequestGateService requestGate;
+    private final jakarta.persistence.EntityManager entityManager;
+
+    @PostMapping("/remote-check-in")
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    public ApiResponse<Attendance> remoteCheckIn(@RequestBody RemoteCheckInRequest payload) {
+        User user = authenticatedUserService.getCurrentUser();
+
+        // State Machine Guard cho hành động gửi yêu cầu làm từ xa
+        com.attendance.module.attendance.statemachine.AttendanceContext attendanceContext = attendanceStateFactory.createContextForUser(user);
+        if (!attendanceContext.getCurrentState().canSubmitRemote()) {
+            throw new AppException(
+                    ErrorCode.INVALID_ATTENDANCE_STATE,
+                    String.format("Không thể gửi yêu cầu làm việc từ xa! Trạng thái hiện tại: %s", attendanceContext.getCurrentState().getLifecycleState().getDescription())
+            );
+        }
+        String reason = payload == null ? null : payload.reason();
+
+        java.sql.Date today = new java.sql.Date(System.currentTimeMillis());
+        Long shiftId = payload == null ? null : payload.shiftId();
+        com.attendance.module.schedule.model.Shift shift = attendanceService.getScheduledShift(user, today, shiftId);
+        Optional<Attendance> existing = attendanceRepository.findByUserIdAndDateAndShiftId(user.getId(), today, shift.getId());
+
+        if (existing.isPresent()) {
+            throw new AppException(ErrorCode.ATT_ALREADY_CHECKED_IN, "Bạn đã có bản ghi điểm danh hoặc yêu cầu đang chờ duyệt trong hôm nay!");
+        }
+
+        Attendance attendance = Attendance.builder()
+                .user(user)
+                .shift(shift)
+                .branch(user.getBranch())
+                .date(today)
+                .checkInTime(new Timestamp(System.currentTimeMillis()))
+                .status(com.attendance.enums.AttendanceStatus.PENDING_REMOTE)
+                .note("Lý do từ xa: " + reason)
+                .build();
+
+        requestGate.assertOpenForRequest(today.toLocalDate(), today.toLocalDate(), user.getDepartmentId());
+        Attendance saved = attendanceRepository.save(attendance);
+        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                new org.springframework.transaction.support.TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        messagingTemplate.convertAndSend("/topic/leaves",
+                                "🔔 Yêu cầu check-in từ xa mới từ: " + user.getFullName());
+                    }
+                });
+
+        return ApiResponse.success("Đã gửi yêu cầu làm từ xa thành công. Vui lòng chờ duyệt!", saved);
+    }
+
+    @GetMapping("/pending-remote")
+    @PreAuthorize("hasAuthority('attendance:approve_remote')")
+    public ApiResponse<List<Attendance>> getPendingRemote() {
+        User user = authenticatedUserService.getCurrentUser();
+        List<Attendance> pending = attendanceRepository.findByStatusOrderByDateDesc(com.attendance.enums.AttendanceStatus.PENDING_REMOTE)
+                .stream()
+                .filter(a -> a.getUser() != null && dataScopeService.canAccessUser(a.getUser().getId(), "attendance:approve_remote"))
+                .toList();
+        return ApiResponse.success(pending);
+    }
+
+    @PostMapping("/approve-remote/{id}")
+    @PreAuthorize("hasAuthority('attendance:approve_remote')")
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    public ApiResponse<Attendance> approveRemoteCheckIn(@PathVariable Long id,
+            @Parameter(description = "Duyệt: APPROVE; từ chối: REJECT. Hai mã APPROVED/REJECTED vẫn được chấp nhận để tương thích.",
+                    schema = @Schema(allowableValues = {"APPROVE", "APPROVED", "REJECT", "REJECTED"}))
+            @RequestParam(required = true) String action) {
+        Attendance att = attendanceRepository.findById(id)
+                .orElseThrow(() -> new AppException(ErrorCode.ATT_RECORD_NOT_FOUND, "Không tìm thấy bản ghi điểm danh"));
+        User approver = authenticatedUserService.getCurrentUser();
+        if (att.getUser() == null || !dataScopeService.canAccessUser(att.getUser().getId(), "attendance:approve_remote")
+                || att.getUser().getId().equals(approver.getId())) {
+            throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền duyệt yêu cầu này");
+        }
+        java.time.LocalDate date = att.getDate().toLocalDate();
+        requestGate.assertOpenForRequest(date, date, att.getUser().getDepartmentId());
+        entityManager.refresh(att);
+        if (att.getStatus() != com.attendance.enums.AttendanceStatus.PENDING_REMOTE) {
+            throw new AppException(ErrorCode.REQ_ALREADY_PROCESSED, "Yêu cầu từ xa đã được xử lý");
+        }
+        if (action == null || (!"APPROVE".equalsIgnoreCase(action) && !"APPROVED".equalsIgnoreCase(action)
+                && !"REJECT".equalsIgnoreCase(action) && !"REJECTED".equalsIgnoreCase(action))) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Hành động phải là APPROVE hoặc REJECT");
+        }
+        com.attendance.enums.AttendanceStatus oldStatus = att.getStatus();
+
+        if ("APPROVE".equalsIgnoreCase(action) || ApprovalStatus.APPROVED.value().equalsIgnoreCase(action)) {
+            att.setStatus(com.attendance.enums.AttendanceStatus.REMOTE);
+            att.setNote(att.getNote() + " (Đã duyệt bởi " + approver.getFullName() + ")");
+        } else {
+            att.setStatus(com.attendance.enums.AttendanceStatus.REJECTED);
+            att.setCheckInTime(null);
+            att.setCheckOutTime(null);
+            att.setNote(att.getNote() + " (Bị từ chối)");
+        }
+        Attendance saved = attendanceRepository.save(att);
+
+        try {
+            emailService.sendRemoteWorkStatusEmail(att.getUser().getEmail(), att.getUser().getFullName(), action);
+        } catch (Exception e) {
+            System.out.println("Lỗi gửi thông báo duyệt đơn: " + e.getMessage());
+        }
+
+        AuditLog log = AuditLog.builder()
+                .action("APPROVE_REMOTE_CHECKIN")
+                .entityName("Attendance")
+                .entityId(att.getId())
+                .performedBy(approver.getEmail())
+                .oldValues("Trạng thái cũ: " + (oldStatus != null ? oldStatus.getDescription() : "N/A"))
+                .newValues("Trạng thái mới: " + (att.getStatus() != null ? att.getStatus().getDescription() : "N/A"))
+                .build();
+        auditLogRepository.save(log);
+
+        return ApiResponse.success("Xử lý yêu cầu làm từ xa thành công!", saved);
+    }
+
+}

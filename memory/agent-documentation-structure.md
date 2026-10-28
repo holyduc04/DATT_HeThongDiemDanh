@@ -16,6 +16,8 @@ Tách tài liệu theo concern giúp task chỉ đọc đúng phạm vi, giảm 
 
 Mọi thay đổi module, contract, flow hoặc security phải cập nhật tài liệu `.agent` tương ứng cùng changelog; quyết định lâu dài cập nhật memory.
 
+Với cùng một quy trình nghiệp vụ xuyên suốt, dùng một tài liệu chuẩn chứa các bước và liên kết từ memory/issue log tới đúng mục. Không tách riêng một chặng của cùng luồng chỉ để lặp lại bối cảnh, trạng thái và quyết định. Tài liệu kiến trúc lịch sử hoặc ADR có mục đích khác vẫn giữ riêng và phải ghi rõ phạm vi áp dụng.
+
 ## Sequence diagram rule
 
 Module lớn chỉ được đánh dấu hoàn thành khi sequence diagram tương ứng đã được cập nhật, bao gồm main flow và các nhánh lỗi/quyền truy cập liên quan.

@@ -2,10 +2,12 @@ import axiosClient from './axiosClient';
 
 export const timesheetApi = {
   getPeriod: (month, year) => axiosClient.get('/timesheets/period', { params: { month, year } }),
+  createPeriod: (month, year) => axiosClient.post('/timesheets/periods', null, { params: { month, year } }),
   getLines: (periodId) => axiosClient.get(`/timesheets/periods/${periodId}/lines`),
   getConfirmations: (periodId) => axiosClient.get(`/timesheets/periods/${periodId}/confirmations`),
+  getDepartmentDraft: (periodId, departmentId) => axiosClient.get(`/timesheets/periods/${periodId}/departments/${departmentId}/draft`),
   confirmDepartment: (periodId, departmentId) => axiosClient.post(`/timesheets/periods/${periodId}/departments/${departmentId}/confirm`),
-  rejectDepartment: (periodId, departmentId) => axiosClient.post(`/timesheets/periods/${periodId}/departments/${departmentId}/reject`),
+  rejectDepartment: (periodId, departmentId, note) => axiosClient.post(`/timesheets/periods/${periodId}/departments/${departmentId}/reject`, { note }),
   lockCompany: (periodId) => axiosClient.post(`/timesheets/periods/${periodId}/lock`),
   unlock: (periodId) => axiosClient.post(`/timesheets/periods/${periodId}/unlock`),
 };

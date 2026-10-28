@@ -22,11 +22,11 @@ export const Disbursements = () => {
   const [orderLoading, setOrderLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [reconcileOpen, setReconcileOpen] = useState(false);
+  const [bankResultOpen, setBankResultOpen] = useState(false);
+  const [bankResult, setBankResult] = useState(null);
+  const [bankFileName, setBankFileName] = useState('');
   const [retryOpen, setRetryOpen] = useState(false);
   const [retryReason, setRetryReason] = useState('');
-  const [reconcileSuccess, setReconcileSuccess] = useState(true);
-  const [transactionId, setTransactionId] = useState('');
   const canCreate = hasPermission('disbursement:create');
   const canSign = hasPermission('disbursement:sign_approve');
   const canExport = hasPermission('payroll:export_unc');
@@ -78,10 +78,29 @@ export const Disbursements = () => {
     } catch (err) { message.error(err?.response?.data?.message || 'Không thể xử lý lệnh chi.'); return false; }
     finally { setBusy(false); }
   };
-  const reconcile = async () => {
-    if (!transactionId.trim()) { message.warning('Nhập mã tham chiếu từ ngân hàng.'); return; }
-    const completed = await execute(() => disbursementApi.reconcile(order.id, { success: reconcileSuccess, transactionId: transactionId.trim() || null }), 'Đã ghi nhận kết quả đối soát.');
-    if (completed) { setReconcileOpen(false); setTransactionId(''); }
+  const readBankResultFile = async (file) => {
+    setBankResult(null);
+    setBankFileName('');
+    if (!file) return;
+    try {
+      const parsed = JSON.parse((await file.text()).replace(/^\uFEFF/, ''));
+      if (typeof parsed.payload !== 'string' || !parsed.payload || parsed.payload.length > 10000
+        || typeof parsed.signature !== 'string' || !parsed.signature.trim() || parsed.signature.length > 2000) {
+        throw new Error('Tệp cần chứa payload và signature hợp lệ theo hợp đồng phản hồi ngân hàng.');
+      }
+      setBankResult({ payload: parsed.payload, signature: parsed.signature });
+      setBankFileName(file.name);
+    } catch (err) { message.error(err.message || 'Không đọc được tệp phản hồi ngân hàng.'); }
+  };
+  const receiveBankResult = async () => {
+    if (!bankResult || !order) return;
+    const completed = await execute(() => disbursementApi.receiveSignedBankResult(order.id, bankResult.payload, bankResult.signature), 'Đã xác minh và ghi nhận phản hồi ngân hàng.');
+    if (completed) closeBankResult();
+  };
+  const closeBankResult = () => {
+    setBankResultOpen(false);
+    setBankResult(null);
+    setBankFileName('');
   };
   const retry = async () => {
     if (!retryReason.trim()) { message.warning('Nhập lý do thử lại lệnh chi.'); return; }
@@ -90,9 +109,16 @@ export const Disbursements = () => {
   };
 
   const itemColumns = [
+    { title: 'Người nhận', key: 'recipient', render: (_, item) => <div><div className="font-medium" title={item.recipientName}>{item.recipientName || 'Chưa xác định'}</div><div className="text-xs text-slate-500" title={item.recipientAccountName}>{item.recipientAccountName || 'Chưa xác định'}</div></div> },
+    { title: 'Tài khoản nhận', key: 'account', render: (_, item) => <div><div title={item.recipientBankName}>{item.recipientBankName || 'Chưa xác định'}</div><div className="text-xs text-slate-500" title={item.recipientMaskedAccountNumber}>{item.recipientMaskedAccountNumber || (item.recipientAccountLast4 ? `•••• ${item.recipientAccountLast4}` : 'Chưa xác định')}</div></div> },
     { title: 'Số tiền', dataIndex: 'amount', key: 'amount', render: money },
+    { title: 'Lần chi', dataIndex: 'activeAttempt', key: 'activeAttempt', render: (value) => value ? 'Đang xử lý' : 'Lịch sử' },
     { title: 'Trạng thái', dataIndex: 'status', key: 'status', render: getDisbursementItemStatusLabel },
+    { title: 'Chứng từ đối soát', key: 'evidence', render: (_, item) => <div className="max-w-56 break-words text-xs"><div title={item.bankTransactionId}>{item.bankTransactionId || 'Chưa có mã giao dịch'}</div><div title={item.evidenceReference}>{item.evidenceReference || 'Chưa có chứng từ'}</div>{item.failureReason && <div className="text-red-600" title={item.failureReason}>{item.failureReason}</div>}</div> },
   ];
+  const activeItems = items.filter((item) => item.activeAttempt === true);
+  const failedActiveItems = activeItems.filter((item) => item.status === 'FAILED');
+  const canRetryOrder = canCreate && order?.status === 'FAILED' && failedActiveItems.length > 0 && failedActiveItems.length === activeItems.length;
   return <div className="space-y-5 pb-12">
     <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5">
       <div><h2 className="text-xl font-bold text-slate-800">Lệnh chi lương</h2><p className="mt-1 text-sm text-slate-500">Tạo, ký và theo dõi xuất, đối soát lệnh chi từ bản lương đã duyệt.</p></div>
@@ -119,19 +145,25 @@ export const Disbursements = () => {
       </div>}
       <div className="flex flex-wrap gap-2">
         {canCreate && selectedRevision && !order && !orderLoading && <Popconfirm title="Tạo lệnh chi từ bản lương đã duyệt?" onConfirm={() => execute(() => disbursementApi.create(revisionId), 'Đã tạo lệnh chi.')}><Button type="primary" loading={busy}>Tạo lệnh chi</Button></Popconfirm>}
-        {canCreate && order?.status === 'FAILED' && order.bankTransactionId && <Button onClick={() => setRetryOpen(true)} loading={busy}>Thử lại lệnh chi</Button>}
+        {canRetryOrder && <Button onClick={() => setRetryOpen(true)} loading={busy}>Thử lại khoản chưa chi</Button>}
         {canSign && order?.status === 'DRAFT' && <Popconfirm title="Ký lệnh chi này?" onConfirm={() => execute(() => disbursementApi.sign(order.id), 'Đã ký lệnh chi.')}><Button type="primary" loading={busy}>Ký lệnh chi</Button></Popconfirm>}
         {canExport && order?.status === 'SIGNED' && <Popconfirm title="Ghi nhận lệnh chi đã xuất cho ngân hàng?" onConfirm={() => execute(() => disbursementApi.exportUnc(order.id), 'Đã ghi nhận xuất lệnh chi.')}><Button loading={busy}>Ghi nhận xuất UNC</Button></Popconfirm>}
-        {canReconcile && ['EXPORTED_PENDING_RECONCILIATION', 'PROCESSING'].includes(order?.status) && <Button onClick={() => setReconcileOpen(true)} loading={busy}>Đối soát chi trả</Button>}
+        {canReconcile && ['EXPORTED_PENDING_RECONCILIATION', 'PROCESSING'].includes(order?.status) && <Button onClick={() => setBankResultOpen(true)} loading={busy}>Nạp phản hồi ngân hàng ký số</Button>}
       </div>
+      {order?.status === 'FAILED' && items.some((item) => item.status === 'SUCCESS' && item.activeAttempt === false) && <Alert type="info" showIcon message="Các khoản chi thành công ở lần trước được giữ nguyên. Lần thử lại chỉ gồm khoản thất bại chưa chi." />}
       {order?.errorDetails && <Alert type="error" showIcon message={<span title={order.errorDetails}>{order.errorDetails}</span>} />}
       {canReadItems && order && <div className="border-t border-slate-100 pt-4"><h4 className="mb-3 font-semibold text-sm">Khoản chi trong lệnh</h4><Table rowKey="id" columns={itemColumns} dataSource={items} pagination={{ pageSize: 10 }} size="small" /></div>}
     </section>
-    <Modal title="Đối soát lệnh chi" open={reconcileOpen} okText="Ghi nhận" okButtonProps={{ loading: busy }} onOk={reconcile} onCancel={() => { setReconcileOpen(false); setTransactionId(''); }}>
-      <div className="space-y-4"><Select className="w-full" value={reconcileSuccess} onChange={setReconcileSuccess} options={[{ value: true, label: 'Chi trả thành công' }, { value: false, label: 'Chi trả thất bại' }]} /><Input value={transactionId} onChange={(event) => setTransactionId(event.target.value)} placeholder="Mã tham chiếu từ ngân hàng" maxLength={255} /></div>
+    <Modal title="Nạp phản hồi ngân hàng ký số" open={bankResultOpen} okText="Xác minh và ghi nhận" okButtonProps={{ loading: busy, disabled: !bankResult }} onOk={receiveBankResult} onCancel={() => { if (!busy) closeBankResult(); }} destroyOnHidden>
+      <div className="space-y-4">
+        <Alert type="info" showIcon message="Tệp JSON phải chứa payload gốc và signature do ngân hàng ký. Hệ thống xác minh chữ ký trước khi cập nhật từng khoản chi." />
+        <label htmlFor="signed-bank-result" className="block text-sm font-medium text-slate-700">Tệp phản hồi ngân hàng</label>
+        <input id="signed-bank-result" type="file" accept=".json,application/json" onChange={(event) => readBankResultFile(event.target.files?.[0])} className="block w-full text-sm text-slate-700" />
+        {bankFileName && <p className="break-words text-sm text-slate-600" title={bankFileName}>Đã chọn: {bankFileName}</p>}
+      </div>
     </Modal>
-    <Modal title="Thử lại lệnh chi thất bại" open={retryOpen} okText="Thử lại" okButtonProps={{ loading: busy }} onOk={retry} onCancel={() => { setRetryOpen(false); setRetryReason(''); }}>
-      <p className="mb-3 text-sm text-slate-500">Chỉ thử lại sau khi đã đối chiếu giao dịch thất bại với ngân hàng.</p>
+    <Modal title="Thử lại khoản chi thất bại" open={retryOpen} okText="Thử lại" okButtonProps={{ loading: busy }} onOk={retry} onCancel={() => { setRetryOpen(false); setRetryReason(''); }}>
+      <p className="mb-3 text-sm text-slate-500">Thử lại {failedActiveItems.length} khoản chưa chi, tổng {money(failedActiveItems.reduce((sum, item) => sum + Number(item.amount || 0), 0))}. Các khoản đã chi thành công vẫn giữ nguyên.</p>
       <Input.TextArea rows={3} value={retryReason} onChange={(event) => setRetryReason(event.target.value)} placeholder="Lý do thử lại" maxLength={500} showCount />
     </Modal>
   </div>;

@@ -1,6 +1,6 @@
 package com.attendance.security;
 
-import com.attendance.model.User;
+import com.attendance.module.auth.model.User;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.SignatureAlgorithm;
 import io.jsonwebtoken.security.Keys;

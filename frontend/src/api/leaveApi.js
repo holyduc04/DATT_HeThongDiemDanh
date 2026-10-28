@@ -2,13 +2,42 @@ import axiosClient from './axiosClient';
 
 export const leaveApi = {
   // Đơn nghỉ phép & OT
-  submitLeave: (formData) =>
-    axiosClient.post('/leaves/submit', formData, {
+  submitLeave: (params, file) => {
+    const formData = new FormData();
+    if (file) formData.append('file', file);
+    return axiosClient.post('/leaves/submit', formData, {
+      params,
       headers: { 'Content-Type': 'multipart/form-data' },
-    }),
+    });
+  },
   getMyLeaves: () => axiosClient.get('/leaves/my-requests'),
+  getMyBalance: (year) => axiosClient.get('/leaves/my-balance', { params: { year } }),
+  getEntitlementProfile: (userId) => axiosClient.get(`/leaves/annual-entitlement/profile/${userId}`),
+  saveEntitlementProfile: (userId, payload) => axiosClient.put(`/leaves/annual-entitlement/profile/${userId}`, payload),
+  getAnnualEntitlement: (userId, year) => axiosClient.get(`/leaves/annual-entitlement/${userId}/${year}`),
+  certifyAnnualEntitlement: (userId, year, payload) => axiosClient.put(`/leaves/annual-entitlement/${userId}/${year}`, payload),
+  previewAnnualLeave: (startDate, endDate) =>
+    axiosClient.get('/leaves/preview', { params: { startDate, endDate } }),
   getAllLeaves: () => axiosClient.get('/leaves/all'),
-  updateLeaveStatus: (id, status) => axiosClient.put(`/leaves/${id}/status`, { status }),
+  getOvertimePolicies: () => axiosClient.get('/leaves/overtime-policies'),
+  createOvertimePolicy: (payload) => axiosClient.post('/leaves/overtime-policies', payload),
+  supplementAttachment: (id, file) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return axiosClient.post(`/leaves/${id}/attachment`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+  },
+  cancelOwnLeave: (id, reason) => axiosClient.put(`/leaves/${id}/cancel`, reason ? { reason } : {}),
+  acceptUnpaidExcess: (id) => axiosClient.post(`/leaves/${id}/accept-unpaid-excess`),
+  acceptUnpaidLeave: (id) => axiosClient.post(`/leaves/${id}/accept-unpaid-leave`),
+  updatePayPolicy: (id, payload) => axiosClient.put(`/leaves/${id}/pay-policy`, payload),
+  updateInsuranceClaim: (id, payload) => axiosClient.put(`/leaves/${id}/insurance-claim`, payload),
+  updateLeaveStatus: (id, status, rejectionReason) =>
+    axiosClient.put(`/leaves/${id}/status`, {
+      status,
+      ...(rejectionReason ? { rejectionReason } : {}),
+    }),
 
   // Đơn đổi ca (Hỗ trợ X-Idempotency-Key chống spam nộp đơn)
   submitShiftChange: (payload, idempotencyKey) =>
@@ -16,7 +45,10 @@ export const leaveApi = {
       headers: idempotencyKey ? { 'X-Idempotency-Key': idempotencyKey } : {},
     }),
   getMyShiftChanges: () => axiosClient.get('/shift-requests/my-requests'),
+  getAvailablePeers: (date, shiftId) =>
+    axiosClient.get('/shift-requests/peers', { params: { date, shiftId } }),
   acceptShiftSwap: (id) => axiosClient.post(`/shift-requests/${id}/peer-accept`),
+  rejectShiftSwap: (id, reason) => axiosClient.post(`/shift-requests/${id}/peer-reject`, { reason }),
   getAllShiftChanges: () => axiosClient.get('/shift-requests/pending'),
   updateShiftChangeStatus: (id, status, rejectionReason = '') =>
     status === 'APPROVED'
