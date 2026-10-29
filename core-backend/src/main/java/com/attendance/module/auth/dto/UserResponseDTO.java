@@ -34,6 +34,12 @@ public class UserResponseDTO {
     private String bankAccountName;
     private String bankName;
     private String bankBin;
+    private String personalEmail;
+    private String phoneNumber;
+    private String citizenId;
+    private java.time.LocalDate dateOfBirth;
+    private String gender;
+    private Boolean hasFaceEnrolled;
 
     public static String maskBankAccount(String accountNumber) {
         if (accountNumber == null || accountNumber.isBlank()) {
@@ -83,6 +89,12 @@ public class UserResponseDTO {
                 .branchId(user.getBranch() != null ? user.getBranch().getId() : null)
                 .branchName(user.getBranch() != null ? user.getBranch().getBranchName() : null)
                 .branchCode(user.getBranch() != null ? user.getBranch().getBranchCode() : null)
+                .personalEmail(user.getPersonalEmail())
+                .phoneNumber(user.getPhoneNumber())
+                .citizenId(user.getCitizenId())
+                .dateOfBirth(user.getDateOfBirth())
+                .gender(user.getGender())
+                .hasFaceEnrolled(user.getFaceEncoding() != null && !user.getFaceEncoding().isBlank())
                 .build();
     }
 }

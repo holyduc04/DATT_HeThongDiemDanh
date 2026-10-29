@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { Modal, Form, Input, Select, App, Popconfirm, Tooltip, Pagination } from 'antd';
-import { getAccountStatusLabel, cleanVietnameseText } from '../../utils/displayLabels';
+import { getAccountStatusLabel, cleanVietnameseText, GENDER_OPTIONS } from '../../utils/displayLabels';
 
 export const ManageUsers = () => {
   const { message } = App.useApp();
@@ -139,6 +139,10 @@ export const ManageUsers = () => {
     editForm.setFieldsValue({
       fullName: user.fullName,
       email: user.email,
+      personalEmail: user.personalEmail,
+      phoneNumber: user.phoneNumber,
+      citizenId: user.citizenId,
+      gender: user.gender,
       branchId: bId,
       departmentId: user.departmentId,
       department: user.department,
@@ -159,6 +163,10 @@ export const ManageUsers = () => {
       const payload = {
         fullName: values.fullName?.trim(),
         email: values.email?.trim()?.toLowerCase(),
+        personalEmail: values.personalEmail?.trim()?.toLowerCase() || null,
+        phoneNumber: values.phoneNumber?.trim() || null,
+        citizenId: values.citizenId?.trim() || null,
+        gender: values.gender || null,
         department: selectedDept ? selectedDept.departmentName : values.department,
         departmentEntity: values.departmentId ? { id: values.departmentId } : null,
         branch: values.branchId ? { id: values.branchId } : null,
@@ -347,6 +355,17 @@ export const ManageUsers = () => {
                           <div className="text-[10px] text-slate-400 truncate max-w-[140px] xl:max-w-none" title={u.email}>
                             {u.email}
                           </div>
+                          <div className="flex items-center gap-1 mt-0.5">
+                            {u.hasFaceEnrolled ? (
+                              <span className="inline-flex items-center text-[9px] font-medium text-emerald-700 bg-emerald-50 px-1.5 py-0.2 rounded">
+                                Face ID ✓
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center text-[9px] font-medium text-amber-700 bg-amber-50 px-1.5 py-0.2 rounded">
+                                Chưa Face ID
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
                     </td>
@@ -486,13 +505,48 @@ export const ManageUsers = () => {
             <Input />
           </Form.Item>
 
-          <Form.Item
-            name="email"
-            label="Email"
-            rules={[{ required: true, type: 'email', message: 'Vui lòng nhập email hợp lệ!' }]}
-          >
-            <Input />
-          </Form.Item>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Form.Item
+              name="email"
+              label="Email công vụ"
+              rules={[{ required: true, type: 'email', message: 'Vui lòng nhập email hợp lệ!' }]}
+            >
+              <Input />
+            </Form.Item>
+
+            <Form.Item
+              name="personalEmail"
+              label="Email cá nhân"
+              rules={[{ type: 'email', message: 'Email không hợp lệ!' }]}
+            >
+              <Input placeholder="nguyenvana@gmail.com" />
+            </Form.Item>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <Form.Item
+              name="citizenId"
+              label="Số CCCD"
+              rules={[{ pattern: /^[0-9]{9,12}$/, message: '9-12 chữ số' }]}
+            >
+              <Input placeholder="001201012345" maxLength={12} />
+            </Form.Item>
+
+            <Form.Item
+              name="phoneNumber"
+              label="Số điện thoại"
+              rules={[{ pattern: /^[0-9]{10,11}$/, message: '10-11 chữ số' }]}
+            >
+              <Input placeholder="0912345678" maxLength={11} />
+            </Form.Item>
+
+            <Form.Item
+              name="gender"
+              label="Giới tính"
+            >
+              <Select placeholder="Giới tính" options={GENDER_OPTIONS} allowClear />
+            </Form.Item>
+          </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Form.Item

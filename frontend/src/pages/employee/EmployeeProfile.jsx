@@ -6,7 +6,7 @@ import { getErrorMessage } from '../../api/axiosClient';
 import { useAuth } from '../../context/AuthContext';
 import bankSnapshot from '../../data/banks.json';
 import { findBank, loadBankDirectory } from '../../data/bankDirectory';
-import { getAccountStatusLabel, getRoleLabel } from '../../utils/displayLabels';
+import { getAccountStatusLabel, getRoleLabel, getGenderLabel } from '../../utils/displayLabels';
 
 const emptyBankForm = { bankAccountNumber: '', bankAccountName: '', bankBin: '' };
 const display = (value) => value || 'Chưa cập nhật';
@@ -114,7 +114,12 @@ export const EmployeeProfile = () => {
         <div className="flex items-center gap-2 border-b border-slate-100 px-5 py-4 text-indigo-700"><UserRound size={19} /><h2 className="font-semibold text-slate-900">Hồ sơ nhân viên</h2></div>
         <dl className="grid gap-x-5 px-5 py-2 sm:grid-cols-2">
           <Detail label="Họ và tên" value={profile.fullName} />
-          <Detail label="Email đăng nhập" value={profile.email} />
+          <Detail label="Email công vụ" value={profile.email} />
+          <Detail label="Email cá nhân" value={profile.personalEmail} />
+          <Detail label="Số điện thoại" value={profile.phoneNumber} />
+          <Detail label="Số CCCD" value={profile.citizenId} />
+          <Detail label="Ngày sinh" value={profile.dateOfBirth} />
+          <Detail label="Giới tính" value={getGenderLabel(profile.gender)} />
           <Detail label="Chức danh" value={profile.jobTitle} />
           <Detail label="Vai trò" value={getRoleLabel(profile.role)} />
           <Detail label="Chi nhánh" value={profile.branchName} />

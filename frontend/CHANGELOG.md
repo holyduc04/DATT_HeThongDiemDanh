@@ -1,5 +1,28 @@
 # Frontend Changelog
 
+2026-10-29 ; Added - Bổ sung thông tin cá nhân và chuẩn hóa luồng cấp phát tài khoản trên UI
+
+#### Mô tả:
+- Cập nhật `displayLabels.js`: bổ sung mapping enum tiếng Việt cho giới tính (`GENDER_OPTIONS`) và trạng thái hợp đồng (`EMPLOYMENT_STATUS_OPTIONS`).
+- Cập nhật Form `AddUser.jsx`:
+  + Bổ sung các trường thông tin cá nhân: Số CCCD, Ngày sinh (DatePicker), Giới tính (Select), Số điện thoại cá nhân, Email cá nhân.
+  + Bổ sung thông tin hợp đồng: Loại hợp đồng (Select), Ngày bắt đầu làm việc (DatePicker).
+  + Bỏ trường nhập email công ty thủ công; bổ sung ghi chú về việc hệ thống tự động cấp phát hòm thư công vụ và gửi tài khoản về email cá nhân.
+  + Tách đăng ký Face ID thành tùy chọn linh hoạt, không bắt buộc tải/chụp ảnh để tạo tài khoản.
+- Cập nhật `ManageUsers.jsx`:
+  + Hiển thị trạng thái đăng ký Face ID (`hasFaceEnrolled`) trên từng hàng nhân viên.
+  + Cập nhật Modal chỉnh sửa thông tin nhân viên: cho phép xem/sửa Email công vụ, Email cá nhân, Số CCCD, Số điện thoại và Giới tính.
+- Cập nhật `EmployeeProfile.jsx`:
+  + Bổ sung hiển thị thông tin hồ sơ nhân sự: Số CCCD, Ngày sinh, Giới tính, Số điện thoại, Email cá nhân.
+
+#### Notes:
+- Tuân thủ quy chuẩn hiển thị nhãn tiếng Việt duy nhất, không hiển thị mã kỹ thuật.
+- Vite build production hoàn tất thành công (3537 modules).
+
+#### Pending:
+- Chưa kiểm tra e2e trên trình duyệt thật với tài khoản HR.
+
+
 2026-10-28 ; Changed - Tách quyền UI cho luồng tạm ứng lương
 
 #### Mô tả:

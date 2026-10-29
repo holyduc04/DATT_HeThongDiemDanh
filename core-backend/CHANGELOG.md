@@ -1,5 +1,23 @@
 # Core Backend Changelog
 
+2026-10-29 ; Added - Bổ sung thông tin hồ sơ nhân sự, tách kênh email và tích hợp cấp phát hòm thư Mail.tm
+
+#### Mô tả:
+- Thêm migration V72 bổ sung các cột `personal_email`, `phone_number`, `citizen_id`, `date_of_birth`, `gender` vào bảng `users`.
+- Tạo mới `MailProvisioningService` tự động sinh email công vụ dựa trên tên không dấu, tích hợp API `Mail.tm` với thuật toán xử lý trùng lặp và fallback nội bộ an toàn.
+- Cập nhật `AdminController.createUser`: nhận diện thông tin cá nhân mới, cấp phát email công vụ tự động, nhận ngày vào làm và loại hợp đồng cho `EmploymentProfile`, không bắt buộc Face ID khi tạo mới.
+- Bổ sung `sendOnboardingWelcomeEmail` trong `EmailService`, gửi thông tin tài khoản công vụ và link kích hoạt về email cá nhân qua background task bất đồng bộ.
+- Cập nhật `UserResponseDTO` bổ sung các trường thông tin cá nhân và cờ `hasFaceEnrolled`.
+- Sinh lại tài liệu OpenAPI specification (`openapi.yaml`, `openapi.json`).
+
+#### Notes:
+- Hệ thống có cơ chế fault-tolerance: nếu mạng hoặc Mail.tm lỗi, user vẫn được tạo thành công với email fallback nội bộ `company.local`.
+- Đã kiểm tra unit test `AdminControllerCreateUserTest` và `MailProvisioningServiceTest` thành công.
+
+#### Pending:
+- Chưa tích hợp dịch vụ đọc hộp thư API tự động trên mobile app.
+
+
 2026-10-28 ; Changed - Siết invariant các đơn tự phục vụ chấm công và lịch làm việc
 
 #### Mô tả:

@@ -34,6 +34,10 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     boolean existsByEmployeeCode(String employeeCode);
 
+    boolean existsByCitizenId(String citizenId);
+
+    java.util.Optional<User> findByCitizenId(String citizenId);
+
     java.util.Optional<User> findByEmployeeCode(String employeeCode);
 
     // Lấy ra user cuối cùng có mã bắt đầu bằng một chuỗi cụ thể (Ví dụ: Tìm user

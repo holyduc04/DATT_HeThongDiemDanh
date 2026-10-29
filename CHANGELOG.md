@@ -1,5 +1,21 @@
 # Changelog
 
+2026-10-29 ; Added - Bổ sung thông tin cá nhân hồ sơ nhân sự và tự động cấp phát hòm thư công vụ
+
+#### Mô tả:
+- Core Backend: Migration V72 bổ sung các cột thông tin cá nhân (CCCD, ngày sinh, giới tính, SĐT, email cá nhân) vào bảng `users`. Thêm dịch vụ `MailProvisioningService` tự sinh email và cấp hòm thư Mail.tm kèm fallback offline `@company.local`. Bổ sung gửi thư chào mừng vào email cá nhân qua `EmailService`.
+- Frontend: Cập nhật `AddUser.jsx`, `ManageUsers.jsx`, `EmployeeProfile.jsx` hiển thị và quản lý thông tin cá nhân, tách Face ID thành tùy chọn, tự động điều hướng sang onboarding lương/chế độ. Cập nhật `displayLabels.js` cho giới tính và loại hợp đồng.
+- Cập nhật OpenAPI specification (`openapi.yaml`, `openapi.json`).
+
+#### Notes:
+- Không bắt buộc chụp ảnh khuôn mặt khi tạo tài khoản; nhân viên có thể đăng ký sau.
+- Mail provisioning tự động xử lý trùng lặp và có cơ chế fallback không làm gián đoạn luồng thêm nhân viên.
+
+#### Pending:
+- Chưa tích hợp dịch vụ đọc hộp thư API tự động trên ứng dụng di động.
+
+
+
 2026-10-28 ; Changed - Ghi nhận invariant đơn tự phục vụ trong Issue Loop
 
 #### Mô tả:

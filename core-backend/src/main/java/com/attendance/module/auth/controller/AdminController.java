@@ -89,6 +89,7 @@ public class AdminController {
     private final RbacService rbacService;
     private final com.attendance.module.payroll.repository.EmploymentProfileRepository employmentProfileRepository;
     private final com.attendance.module.payroll.service.CompensationAdministrationService compensationAdministrationService;
+    private final com.attendance.module.system.service.MailProvisioningService mailProvisioningService;
 
     @PostMapping("/face/extract")
     public ResponseEntity<ApiResponse<Map<String, Object>>> extractFace(@RequestParam("image") MultipartFile image) {
@@ -122,7 +123,38 @@ public class AdminController {
     @PostMapping("/users")
     public ResponseEntity<ApiResponse<UserResponseDTO>> createUser(@RequestBody User user, HttpServletRequest request) {
         User operator = authenticatedUserService.getCurrentUser();
-        if (user.getEmail() != null) {
+
+        // Kiểm tra số CCCD/Định danh trùng lặp
+        if (user.getCitizenId() != null && !user.getCitizenId().isBlank()) {
+            String trimmedCitizenId = user.getCitizenId().trim();
+            user.setCitizenId(trimmedCitizenId);
+            if (userRepository.existsByCitizenId(trimmedCitizenId)) {
+                throw new AppException(ErrorCode.VALIDATION_FAILED, "Số CCCD/Định danh đã tồn tại trong hệ thống!");
+            }
+        } else {
+            user.setCitizenId(null);
+        }
+
+        if (user.getPersonalEmail() != null) {
+            user.setPersonalEmail(user.getPersonalEmail().trim().toLowerCase());
+        }
+        if (user.getPhoneNumber() != null) {
+            user.setPhoneNumber(user.getPhoneNumber().trim());
+        }
+        if (user.getGender() != null) {
+            user.setGender(user.getGender().trim().toUpperCase());
+        }
+
+        // GẮN MÃ THÔNG MINH CHO USER TRƯỚC ĐỂ PHỤC VỤ CẤP PHÁT EMAIL
+        String newSmartCode = generateSmartEmployeeCode(user.getDepartment());
+        user.setEmployeeCode(newSmartCode);
+
+        // Tự động cấp phát Email công ty nếu không truyền thủ công
+        if (user.getEmail() == null || user.getEmail().isBlank()) {
+            com.attendance.module.system.service.MailProvisioningService.ProvisionResult mailResult =
+                    mailProvisioningService.provisionMailbox(user.getFullName(), newSmartCode);
+            user.setEmail(mailResult.getAssignedEmail());
+        } else {
             user.setEmail(user.getEmail().trim().toLowerCase());
         }
         if (user.getEmail() != null && userRepository.findByEmailIgnoreCase(user.getEmail()).isPresent()) {
@@ -200,17 +232,20 @@ public class AdminController {
                 System.out.println("Lỗi khi lưu ảnh Avatar hoặc trích xuất khuôn mặt: " + e.getMessage());
             }
         }
-        // GẮN MÃ THÔNG MINH CHO USER
-        String newSmartCode = generateSmartEmployeeCode(user.getDepartment());
-        user.setEmployeeCode(newSmartCode);
         String resetToken = passwordResetTokenService.issueResetToken(user, Duration.ofDays(7));
 
         User savedUser = userRepository.save(user);
-        compensationAdministrationService.recordAssignment(savedUser, operator, LocalDate.now());
+
+        LocalDate effectiveStartDate = user.getStartDate() != null ? user.getStartDate() : LocalDate.now();
+        com.attendance.enums.EmploymentStatus effectiveStatus = user.getEmploymentStatus() != null
+                ? user.getEmploymentStatus()
+                : com.attendance.enums.EmploymentStatus.ACTIVE;
+
+        compensationAdministrationService.recordAssignment(savedUser, operator, effectiveStartDate);
         employmentProfileRepository.save(com.attendance.module.payroll.model.EmploymentProfile.builder()
                 .userId(savedUser.getId())
-                .employmentStatus(com.attendance.enums.EmploymentStatus.ACTIVE)
-                .startDate(LocalDate.now())
+                .employmentStatus(effectiveStatus)
+                .startDate(effectiveStartDate)
                 .build());
         String assignmentRoleCode = UserRole.MANAGER.value().equals(legacyRole)
                 ? "ROLE_LINE_MANAGER"
@@ -222,16 +257,30 @@ public class AdminController {
                 .getId();
         rbacService.assignRolesToUser(1L, savedUser.getId(), Set.of(initialRoleId), operator);
 
-        try {
-            emailService.sendWelcomeEmail(
-                    savedUser.getEmail(),
-                    savedUser.getFullName(),
-                    resetToken,
-                    appUrlService.resolveBaseUrl(request));
-            System.out.println("-> Đã gửi thư chào mừng thành công tới: " + savedUser.getEmail());
-        } catch (Exception e) {
-            System.out.println("-> Tạo tài khoản thành công nhưng gửi email bị lỗi: " + e.getMessage());
-        }
+        String appBaseUrl = appUrlService.resolveBaseUrl(request);
+        java.util.concurrent.CompletableFuture.runAsync(() -> {
+            try {
+                if (savedUser.getPersonalEmail() != null && !savedUser.getPersonalEmail().isBlank()) {
+                    emailService.sendOnboardingWelcomeEmail(
+                            savedUser.getPersonalEmail(),
+                            savedUser.getFullName(),
+                            savedUser.getEmail(),
+                            "123456",
+                            resetToken,
+                            appBaseUrl);
+                    System.out.println("-> Đã gửi thư chào mừng onboarding thành công tới email cá nhân: " + savedUser.getPersonalEmail());
+                } else {
+                    emailService.sendWelcomeEmail(
+                            savedUser.getEmail(),
+                            savedUser.getFullName(),
+                            resetToken,
+                            appBaseUrl);
+                    System.out.println("-> Đã gửi thư chào mừng thành công tới email công vụ: " + savedUser.getEmail());
+                }
+            } catch (Exception e) {
+                System.out.println("-> Tạo tài khoản thành công nhưng gửi email bị lỗi: " + e.getMessage());
+            }
+        });
 
         auditLogService.record(
                 "CREATE_USER",
@@ -350,6 +399,27 @@ public class AdminController {
         existingUser.setFullName(userDetails.getFullName());
         if (userDetails.getEmail() != null) {
             existingUser.setEmail(userDetails.getEmail().trim().toLowerCase());
+        }
+        if (userDetails.getPersonalEmail() != null) {
+            existingUser.setPersonalEmail(userDetails.getPersonalEmail().trim().toLowerCase());
+        }
+        if (userDetails.getPhoneNumber() != null) {
+            existingUser.setPhoneNumber(userDetails.getPhoneNumber().trim());
+        }
+        if (userDetails.getCitizenId() != null && !userDetails.getCitizenId().isBlank()) {
+            String trimmedCitizenId = userDetails.getCitizenId().trim();
+            if (!trimmedCitizenId.equals(existingUser.getCitizenId()) && userRepository.existsByCitizenId(trimmedCitizenId)) {
+                throw new AppException(ErrorCode.VALIDATION_FAILED, "Số CCCD/Định danh đã tồn tại trong hệ thống!");
+            }
+            existingUser.setCitizenId(trimmedCitizenId);
+        } else if (userDetails.getCitizenId() != null) {
+            existingUser.setCitizenId(null);
+        }
+        if (userDetails.getDateOfBirth() != null) {
+            existingUser.setDateOfBirth(userDetails.getDateOfBirth());
+        }
+        if (userDetails.getGender() != null) {
+            existingUser.setGender(userDetails.getGender().trim().toUpperCase());
         }
 
         if (userDetails.getRole() != null && !userDetails.getRole().isEmpty()) {

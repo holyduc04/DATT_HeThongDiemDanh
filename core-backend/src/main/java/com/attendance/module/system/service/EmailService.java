@@ -59,7 +59,7 @@ public class EmailService {
 
             boolean approved = ApprovalStatus.fromValue(status) == ApprovalStatus.APPROVED;
             String statusText = approved ? "ĐÃ ĐƯỢC DUYỆT" : "BỊ TỪ CHỐI";
-            String color = approved ? "#16a34a" : "#dc2626"; // Xanh lá hoặc Đỏ
+            String color = approved ? "#16a34a" : "#dc2626";
 
             helper.setSubject("🔔 Kết quả xét duyệt đơn làm từ xa");
 
@@ -118,7 +118,6 @@ public class EmailService {
             helper.setTo(toEmail);
             helper.setSubject("⚠️ [AttendanceSys] Cảnh báo quên Check-out ngày " + dateStr);
 
-            // Nội dung Email viết bằng HTML để hiển thị đẹp mắt
             String htmlContent = "<div style='font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e5e7eb; rounded-xl: 12px;'>"
                     + "<h2 style='color: #ef4444; margin-bottom: 16px;'>Cảnh Báo Quên Quẹt Thẻ Ra!</h2>"
                     + "<p>Xin chào <strong>" + fullName + "</strong>,</p>"
@@ -143,7 +142,7 @@ public class EmailService {
         }
     }
 
-    // 5. KỊCH BẢN 5: GỬI EMAIL ĐẶT LẠI MẬT KHẨU
+    // 5. KỊCH BẢN 5: GỬI EMAIL THIẾT LẬP MẬT KHẨU BAN ĐẦU
     public void sendWelcomeEmail(String toEmail, String fullName, String resetToken) {
         sendWelcomeEmail(toEmail, fullName, resetToken, null);
     }
@@ -207,6 +206,47 @@ public class EmailService {
             mailSender.send(message);
         } catch (Exception e) {
             System.out.println("Loi gui email dat lai mat khau: " + e.getMessage());
+        }
+    }
+
+    // 7. KỊCH BẢN 7: GỬI THƯ CHÀO MỪNG ONBOARDING ĐẾN EMAIL CÁ NHÂN
+    public void sendOnboardingWelcomeEmail(
+            String personalEmail,
+            String fullName,
+            String companyEmail,
+            String defaultPassword,
+            String resetToken,
+            String baseUrl) {
+        if (personalEmail == null || personalEmail.isBlank()) {
+            return;
+        }
+        try {
+            String resetUrl = buildResetUrl(resetToken, baseUrl);
+            MimeMessage message = mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+
+            helper.setTo(personalEmail);
+            helper.setSubject("🎉 Chào mừng bạn gia nhập công ty - Thông tin tài khoản AttendanceSys");
+
+            String htmlMsg = "<div style='font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 620px;'>"
+                    + "<h2 style='color: #4f46e5;'>Chào mừng " + escapeHtml(fullName) + " gia nhập công ty!</h2>"
+                    + "<p>Tài khoản nhân sự của bạn trên hệ thống AttendanceSys đã được khởi tạo thành công.</p>"
+                    + "<div style='background-color: #f3f4f6; padding: 16px; border-radius: 8px; margin: 16px 0;'>"
+                    + "  <p style='margin: 4px 0;'><b>Email công vụ (Tên đăng nhập):</b> <span style='color: #4f46e5; font-weight: bold;'>" + escapeHtml(companyEmail) + "</span></p>"
+                    + "  <p style='margin: 4px 0;'><b>Mật khẩu ban đầu:</b> <span style='color: #e11d48; font-weight: bold;'>" + escapeHtml(defaultPassword != null ? defaultPassword : "123456") + "</span></p>"
+                    + "</div>"
+                    + "<p>⚠️ <i>Vì lý do bảo mật, vui lòng đăng nhập hoặc bấm nút bên dưới để thiết lập mật khẩu riêng ngay trong lần sử dụng đầu tiên:</i></p>"
+                    + "<p><a href='" + resetUrl
+                    + "' style='display:inline-block;background:#4f46e5;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:bold;'>Thiết lập mật khẩu</a></p>"
+                    + "<p style='font-size:13px;color:#6b7280;'>Nếu nút không hoạt động, hãy copy đường dẫn sau vào trình duyệt:<br>"
+                    + "<span style='word-break:break-all;'>" + resetUrl + "</span></p>"
+                    + "<p>Trân trọng,<br><b>Ban Quản Trị Hệ Thống & Bộ phận Nhân sự</b></p>"
+                    + "</div>";
+
+            helper.setText(htmlMsg, true);
+            mailSender.send(message);
+        } catch (Exception e) {
+            System.out.println("Lỗi gửi email onboarding: " + e.getMessage());
         }
     }
 

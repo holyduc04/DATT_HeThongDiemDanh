@@ -161,4 +161,25 @@ private AccountStatus status;
     @Builder.Default
     @Column(name = "other_allowance")
     private Long otherAllowance = 0L; // Phụ cấp khác (xăng xe, ăn ca,...)
+
+    @Column(name = "personal_email", length = 150)
+    private String personalEmail;
+
+    @Column(name = "phone_number", length = 15)
+    private String phoneNumber;
+
+    @Column(name = "citizen_id", length = 20, unique = true)
+    private String citizenId;
+
+    @Column(name = "date_of_birth")
+    private java.time.LocalDate dateOfBirth;
+
+    @Column(name = "gender", length = 10)
+    private String gender;
+
+    @Transient
+    private java.time.LocalDate startDate;
+
+    @Transient
+    private com.attendance.enums.EmploymentStatus employmentStatus;
 }

@@ -12,7 +12,8 @@ import {
   ArrowLeft,
   RefreshCw,
 } from 'lucide-react';
-import { Form, Input, Select, App } from 'antd';
+import { Form, Input, Select, App, DatePicker } from 'antd';
+import { GENDER_OPTIONS, EMPLOYMENT_STATUS_OPTIONS } from '../../utils/displayLabels';
 
 export const AddUser = () => {
   const { message } = App.useApp();
@@ -164,11 +165,15 @@ export const AddUser = () => {
     try {
       const selectedDept = departments.find((d) => d.id === values.departmentId);
       const selectedJobTitle = jobTitles.find((item) => item.id === values.jobTitleId);
-      // OpenAPI `User` không đánh dấu required field nào; vai trò hệ thống và chức danh
-      // là dữ liệu kỹ thuật nên không gửi từ form nhân sự (xem IL-010).
       const payload = {
         fullName: values.fullName?.trim(),
-        email: values.email?.trim()?.toLowerCase(),
+        citizenId: values.citizenId?.trim() || null,
+        dateOfBirth: values.dateOfBirth ? values.dateOfBirth.format('YYYY-MM-DD') : null,
+        gender: values.gender || null,
+        phoneNumber: values.phoneNumber?.trim() || null,
+        personalEmail: values.personalEmail?.trim()?.toLowerCase() || null,
+        startDate: values.startDate ? values.startDate.format('YYYY-MM-DD') : null,
+        employmentStatus: values.employmentStatus || 'ACTIVE',
         department: selectedDept ? selectedDept.departmentName : null,
         departmentEntity: values.departmentId ? { id: values.departmentId } : null,
         jobTitleEntity: selectedJobTitle ? { id: selectedJobTitle.id } : null,
@@ -178,7 +183,7 @@ export const AddUser = () => {
 
       const createdUser = await userApi.createUser(payload);
       if (createdUser?.id && compensationPath && (hasPermission('contract:salary_read') || hasPermission('contract:salary_propose') || hasPermission('insurance:enrollment_manage') || hasPermission('salary:change_approve'))) {
-        message.success('Đã tạo tài khoản. Tiếp tục thiết lập lương và chế độ.');
+        message.success('Đã tạo tài khoản và tự động cấp email công vụ. Tiếp tục thiết lập lương và chế độ.');
         navigate(compensationPath, {
           state: {
             employee: { id: createdUser.id, fullName: createdUser.fullName || payload.fullName },
@@ -187,11 +192,12 @@ export const AddUser = () => {
           },
         });
       } else {
-        message.success('Đã tạo tài khoản. Cần thiết lập quyết định lương và hồ sơ bảo hiểm trong mục Lương & chế độ.');
+        message.success('Đã tạo tài khoản và tự động cấp email công vụ. Thông tin đăng nhập đã được gửi về email cá nhân.');
         navigate(listPath);
       }
-    } catch {
-      message.error('Không thể tạo nhân viên. Vui lòng kiểm tra thông tin và thử lại.');
+    } catch (err) {
+      const errorMsg = err?.response?.data?.message || 'Không thể tạo nhân viên. Vui lòng kiểm tra thông tin và thử lại.';
+      message.error(errorMsg);
     } finally {
       setSubmitting(false);
     }
@@ -210,7 +216,7 @@ export const AddUser = () => {
           </button>
           <h2 className="text-xl font-bold text-slate-800 flex items-center gap-2">
             <UserPlus className="text-indigo-600" size={22} />
-            <span>Thêm Mới Nhân Viên & Đăng Ký Khuôn Mặt</span>
+            <span>Thêm Mới Nhân Viên & Thiết Lập Tài Khoản</span>
           </h2>
         </div>
       </div>
@@ -219,10 +225,15 @@ export const AddUser = () => {
         {/* Left Column: Form Info */}
         <div className="lg:col-span-7 bg-white p-6 rounded-2xl border border-slate-200 shadow-xs">
           <h3 className="text-sm font-bold text-slate-800 pb-3 mb-4 border-b border-slate-100 uppercase tracking-wider">
-            1. Thông tin nhân sự
+            1. Thông tin cá nhân & định danh
           </h3>
 
-          <Form form={form} layout="vertical" onFinish={handleFormSubmit}>
+          <Form
+            form={form}
+            layout="vertical"
+            initialValues={{ employmentStatus: 'ACTIVE', gender: 'MALE' }}
+            onFinish={handleFormSubmit}
+          >
             <Form.Item
               name="fullName"
               label="Họ và tên nhân viên"
@@ -231,15 +242,64 @@ export const AddUser = () => {
               <Input placeholder="Ví dụ: Nguyễn Văn A" />
             </Form.Item>
 
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Form.Item
+                name="citizenId"
+                label="Số CCCD / Mã định danh"
+                rules={[
+                  { required: true, message: 'Vui lòng nhập số CCCD!' },
+                  { pattern: /^[0-9]{9,12}$/, message: 'Số CCCD gồm 9 đến 12 chữ số!' },
+                ]}
+              >
+                <Input placeholder="001201012345" maxLength={12} />
+              </Form.Item>
+
+              <Form.Item
+                name="gender"
+                label="Giới tính"
+                rules={[{ required: true, message: 'Vui lòng chọn giới tính!' }]}
+              >
+                <Select placeholder="Chọn giới tính" options={GENDER_OPTIONS} />
+              </Form.Item>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Form.Item
+                name="dateOfBirth"
+                label="Ngày sinh"
+                rules={[{ required: true, message: 'Vui lòng chọn ngày sinh!' }]}
+              >
+                <DatePicker className="w-full" format="DD/MM/YYYY" placeholder="Chọn ngày sinh" />
+              </Form.Item>
+
+              <Form.Item
+                name="phoneNumber"
+                label="Số điện thoại cá nhân"
+                rules={[
+                  { required: true, message: 'Vui lòng nhập số điện thoại!' },
+                  { pattern: /^[0-9]{10,11}$/, message: 'Số điện thoại gồm 10 đến 11 chữ số!' },
+                ]}
+              >
+                <Input placeholder="0912345678" maxLength={11} />
+              </Form.Item>
+            </div>
+
             <Form.Item
-              name="email"
-              label="Email đăng nhập"
-              rules={[{ required: true, type: 'email', message: 'Vui lòng nhập email hợp lệ!' }]}
+              name="personalEmail"
+              label="Email cá nhân (Nhận tài khoản & link kích hoạt)"
+              rules={[
+                { required: true, type: 'email', message: 'Vui lòng nhập email cá nhân hợp lệ!' },
+              ]}
+              extra="Hệ thống sẽ gửi thông tin tài khoản công ty và hướng dẫn kích hoạt mật khẩu tới email này."
             >
-              <Input placeholder="nguyenvana@company.com" />
+              <Input placeholder="nguyenvana@gmail.com" />
             </Form.Item>
 
-            <div className="grid grid-cols-2 gap-4">
+            <h3 className="text-sm font-bold text-slate-800 pb-2 pt-2 mb-3 border-b border-slate-100 uppercase tracking-wider">
+              2. Vị trí công tác & Quan hệ lao động
+            </h3>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Form.Item
                 name="branchId"
                 label="Chi nhánh làm việc"
@@ -275,27 +335,45 @@ export const AddUser = () => {
               </Form.Item>
             </div>
 
-            <Form.Item
-              name="jobTitleId"
-              label="Chức danh"
-              rules={[{ required: true, message: 'Vui lòng chọn chức danh!' }]}
-            >
-              <Select placeholder="Chọn chức danh" loading={jobTitles.length === 0}>
-                {jobTitles.map((item) => (
-                  <Select.Option key={item.id} value={item.id}>
-                    {item.titleName}
-                  </Select.Option>
-                ))}
-              </Select>
-            </Form.Item>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Form.Item
+                name="jobTitleId"
+                label="Chức danh"
+                rules={[{ required: true, message: 'Vui lòng chọn chức danh!' }]}
+              >
+                <Select placeholder="Chọn chức danh" loading={jobTitles.length === 0}>
+                  {jobTitles.map((item) => (
+                    <Select.Option key={item.id} value={item.id}>
+                      {item.titleName}
+                    </Select.Option>
+                  ))}
+                </Select>
+              </Form.Item>
 
-            <div className="p-3 bg-indigo-50 rounded-xl border border-indigo-100 text-xs text-indigo-800">
-              Lương theo hợp đồng, phụ cấp chức danh và bảo hiểm được quản lý theo quyết định và chính sách có hiệu lực. Không nhập các khoản này khi tạo tài khoản.
+              <Form.Item
+                name="employmentStatus"
+                label="Loại hợp đồng"
+                rules={[{ required: true, message: 'Vui lòng chọn loại hợp đồng!' }]}
+              >
+                <Select placeholder="Chọn loại hợp đồng" options={EMPLOYMENT_STATUS_OPTIONS} />
+              </Form.Item>
             </div>
 
-            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs text-slate-500 space-y-1">
-              <div>• Mật khẩu ban đầu mặc định: <strong className="font-mono text-slate-700">123456</strong></div>
-              <div>• Nhân viên cần đổi mật khẩu sau lần đăng nhập đầu tiên.</div>
+            <Form.Item
+              name="startDate"
+              label="Ngày bắt đầu làm việc"
+              rules={[{ required: true, message: 'Vui lòng chọn ngày bắt đầu làm việc!' }]}
+            >
+              <DatePicker className="w-full" format="DD/MM/YYYY" placeholder="Chọn ngày vào làm" />
+            </Form.Item>
+
+            <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200 text-xs text-emerald-800 space-y-1">
+              <div>• <strong>Email công vụ:</strong> Hệ thống tự động cấp phát hòm thư công ty (theo quy tắc tên định danh) và gửi thông tin đăng nhập về email cá nhân.</div>
+              <div>• <strong>Mật khẩu mặc định:</strong> <span className="font-mono font-bold text-emerald-900">123456</span> (Bắt buộc đổi sau lần đăng nhập đầu tiên).</div>
+            </div>
+
+            <div className="p-3 bg-indigo-50 rounded-xl border border-indigo-100 text-xs text-indigo-800 mt-2">
+              Lương theo hợp đồng, phụ cấp chức danh và bảo hiểm được quản lý theo quyết định và chính sách có hiệu lực. Không nhập các khoản này khi tạo tài khoản.
             </div>
 
             <div className="mt-6 pt-4 border-t border-slate-100 flex justify-end gap-3">
@@ -311,7 +389,7 @@ export const AddUser = () => {
                 disabled={submitting}
                 className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-500 rounded-xl text-xs font-semibold text-white shadow-md shadow-indigo-500/20 disabled:opacity-50 transition"
               >
-                {submitting ? 'Đang tạo nhân viên...' : 'Hoàn tất & Tạo tài khoản'}
+                {submitting ? 'Đang tạo nhân viên & cấp email...' : 'Hoàn tất & Tạo tài khoản'}
               </button>
             </div>
           </Form>
@@ -320,7 +398,10 @@ export const AddUser = () => {
         {/* Right Column: Face Enrollment */}
         <div className="lg:col-span-5 bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
           <h3 className="text-sm font-bold text-slate-800 pb-3 border-b border-slate-100 uppercase tracking-wider flex items-center justify-between">
-            <span>2. Đăng ký nhận diện khuôn mặt (Face ID)</span>
+            <div className="flex flex-col">
+              <span>3. Đăng ký nhận diện (Face ID)</span>
+              <span className="text-[11px] font-normal text-slate-500 mt-0.5 normal-case">Tùy chọn - Có thể bổ sung khi nhân sự nhận việc</span>
+            </div>
             {extractedFaceData && (
               <span className="text-[11px] text-emerald-600 font-semibold flex items-center gap-1">
                 <CheckCircle2 size={13} /> Đã trích xuất

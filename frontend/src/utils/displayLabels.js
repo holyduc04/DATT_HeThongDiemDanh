@@ -46,6 +46,19 @@ const CITIZENSHIP_LABELS = {
   FOREIGN: 'Nước ngoài',
 };
 
+const GENDER_LABELS = {
+  MALE: 'Nam',
+  FEMALE: 'Nữ',
+  OTHER: 'Khác',
+};
+
+const EMPLOYMENT_STATUS_LABELS = {
+  ACTIVE: 'Chính thức',
+  PROBATION: 'Thử việc',
+  INTERN: 'Thực tập',
+  TERMINATED: 'Đã nghỉ việc',
+};
+
 
 export const REQUEST_STATUS = Object.freeze({
   PENDING: 'PENDING',
@@ -203,6 +216,10 @@ export const getRequestStatusLabel = (value) => labelFrom(REQUEST_STATUS_LABELS,
 export const getSalaryDecisionStatusLabel = (value) => labelFrom(SALARY_DECISION_STATUS_LABELS, value);
 export const getContractKindLabel = (value) => labelFrom(CONTRACT_KIND_LABELS, value);
 export const getCitizenshipLabel = (value) => labelFrom(CITIZENSHIP_LABELS, value);
+export const getGenderLabel = (value) => labelFrom(GENDER_LABELS, value);
+export const GENDER_OPTIONS = Object.entries(GENDER_LABELS).map(([value, label]) => ({ value, label }));
+export const getEmploymentStatusLabel = (value) => labelFrom(EMPLOYMENT_STATUS_LABELS, value);
+export const EMPLOYMENT_STATUS_OPTIONS = Object.entries(EMPLOYMENT_STATUS_LABELS).map(([value, label]) => ({ value, label }));
 export const getAttendanceStatusLabel = (value) => labelFrom(ATTENDANCE_STATUS_LABELS, value);
 export const getVerificationModeLabel = (value) => labelFrom(VERIFICATION_MODE_LABELS, value);
 export const getAuditActionLabel = (value) => labelFrom(AUDIT_ACTION_LABELS, value);

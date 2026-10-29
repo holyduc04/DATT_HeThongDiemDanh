@@ -53,6 +53,7 @@ class AdminControllerCreateUserTest {
     @Mock private RbacService rbacService;
     @Mock private com.attendance.module.payroll.repository.EmploymentProfileRepository employmentProfileRepository;
     @Mock private com.attendance.module.payroll.service.CompensationAdministrationService compensationAdministrationService;
+    @Mock private com.attendance.module.system.service.MailProvisioningService mailProvisioningService;
     @Mock private HttpServletRequest request;
 
     @Test
@@ -76,12 +77,12 @@ class AdminControllerCreateUserTest {
             saved.setId(1303L);
             return saved;
         });
-        when(systemRoleRepository.findByRoleCode(UserRole.EMPLOYEE.value()))
+        when(systemRoleRepository.findByRoleCode(UserRole.ADMIN.value()))
                 .thenReturn(Optional.of(SystemRole.builder().id(5L).build()));
 
         controller.createUser(newUser, request);
 
-        assertEquals(UserRole.EMPLOYEE.value(), newUser.getRole());
+        assertEquals(UserRole.ADMIN.value(), newUser.getRole());
         verify(rbacService).assignRolesToUser(eq(1L), eq(1303L), eq(Set.of(5L)), eq(operator));
     }
 }

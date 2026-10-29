@@ -4606,10 +4606,31 @@ components:
         otherAllowance:
           type: integer
           format: int64
-        departmentId:
+        personalEmail:
+          type: string
+        phoneNumber:
+          type: string
+        citizenId:
+          type: string
+        dateOfBirth:
+          type: string
+          format: date
+        gender:
+          type: string
+        startDate:
+          type: string
+          format: date
+        employmentStatus:
+          type: string
+          enum:
+          - ACTIVE
+          - PROBATION
+          - SUSPENDED
+          - TERMINATED
+        jobTitleId:
           type: integer
           format: int64
-        jobTitleId:
+        departmentId:
           type: integer
           format: int64
     CapacityUpdateRequest:
@@ -4902,6 +4923,19 @@ components:
           type: string
         bankBin:
           type: string
+        personalEmail:
+          type: string
+        phoneNumber:
+          type: string
+        citizenId:
+          type: string
+        dateOfBirth:
+          type: string
+          format: date
+        gender:
+          type: string
+        hasFaceEnrolled:
+          type: boolean
       description: Dữ liệu trả về (payload)
     UpdateRequest:
       required:
@@ -9809,14 +9843,12 @@ components:
     PageUserResponseDTO:
       type: object
       properties:
-        totalPages:
-          type: integer
-          format: int32
         totalElements:
           type: integer
           format: int64
-        pageable:
-          $ref: '#/components/schemas/PageableObject'
+        totalPages:
+          type: integer
+          format: int32
         size:
           type: integer
           format: int32
@@ -9831,25 +9863,21 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SortObject'
-        first:
-          type: boolean
         last:
+          type: boolean
+        first:
           type: boolean
         numberOfElements:
           type: integer
           format: int32
+        pageable:
+          $ref: '#/components/schemas/PageableObject'
         empty:
           type: boolean
       description: Dữ liệu trả về (payload)
     PageableObject:
       type: object
       properties:
-        pageNumber:
-          type: integer
-          format: int32
-        pageSize:
-          type: integer
-          format: int32
         offset:
           type: integer
           format: int64
@@ -9861,6 +9889,12 @@ components:
           type: boolean
         unpaged:
           type: boolean
+        pageNumber:
+          type: integer
+          format: int32
+        pageSize:
+          type: integer
+          format: int32
     SortObject:
       type: object
       properties:
