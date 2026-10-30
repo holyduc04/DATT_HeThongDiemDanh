@@ -44,8 +44,8 @@ Bộ demo hiện có bảy tài khoản đại diện sáu role: `admin@congty.c
 | Tổng quan `/{manager|hr|executive}/dashboard` | `report:executive` / `report:department` | — | Có | Có | — | Có | — |
 | Hồ sơ nhân sự `/{manager|hr|payroll|executive}/users` | `user:read_core` / `user:read` | — | Có | Có | Có | Có | — |
 | Thêm nhân viên `/hr/users/add`, `/admin/users/add` | `user:create` | — | — | Có | — | — | Có* |
-| Chi nhánh `/hr/branches` | `org:write` | — | — | Có | — | — | — |
-| Phòng ban `/hr/departments` | `org:write` | — | — | Có | — | — | — |
+| Chi nhánh `/{hr|admin}/branches` | `org:read` / `org:write` | — | — | Có (chỉ xem) | — | — | Có (toàn quyền) |
+| Phòng ban `/{hr|admin}/departments` | `org:read` / `org:write` | — | — | Có (chỉ xem) | — | — | Có (toàn quyền) |
 | Phân công ca `/{manager|hr}/schedules` | `schedule:assign` | — | Có | Có | — | — | — |
 | Khung giờ ca `/hr/shifts` | `shift:write` | — | — | Có | — | — | — |
 | Bảng chấm công `/{manager|hr|payroll|executive}/attendance` | `attendance:read*` theo route hoặc `attendance:approve_remote` | — | Có | Có | Có | Có | — |
@@ -55,7 +55,7 @@ Bộ demo hiện có bảy tài khoản đại diện sáu role: `admin@congty.c
 | Kỳ điều chỉnh `/{hr|payroll|executive}/payroll-adjustments` | quyền lập, HR xác nhận, Giám đốc duyệt, kế toán chi/thu hồi | — | — | Có | Có | Có | — |
 | Tạm ứng lương `/{hr|payroll|executive}/advances` | `salary-advance:read` / `salary-advance:approve` / `salary-advance:create_for_employee` / `disbursement:create` / `payroll:reconcile_paid` / `salary-advance:policy_manage` | — | — | Có | Có | Có | — |
 | Nhật ký `/{manager|executive|admin}/audit-logs` | `audit:read` / `audit:read_tenant` / `audit:read_platform` | — | Có | — | — | Có | Có |
-| Chính sách `/{hr|executive}/metadata` | `holiday:manage` / `leave:policy_manage` | — | — | Có | — | Có | — |
+| Cấu hình & Master data `/{admin|executive}/metadata` | `system:config` / `holiday:manage` / `leave:policy_manage` | — | — | — | — | Có | Có |
 | Vai trò `/admin/roles` | `role:manage` | — | — | — | — | — | Có |
 | Giám sát `/admin/system-monitoring` | `system:config` | — | — | — | — | — | Có |
 
@@ -72,11 +72,11 @@ Bộ demo hiện có bảy tài khoản đại diện sáu role: `admin@congty.c
 | `audit:read`, `audit:read_tenant`, `audit:read_platform` | Route `audit-logs` trong portal của role; `/admin/audit-logs` dành cho Admin IT | Có UI xem; tên quyền legacy `read_tenant` cần rà sau gỡ tenant. |
 | `correction:submit` | `/employee/leaves` | Có UI giải trình. |
 | `correction:approve` | Route `leaves` trong portal nghiệp vụ của role | Có UI duyệt/từ chối. |
-| `holiday:manage` | `/hr/metadata` hoặc `/executive/metadata` → Ngày nghỉ lễ | Có UI; tab và API chỉ tải khi có grant. |
+| `holiday:manage` | `/admin/metadata` hoặc `/executive/metadata` → Ngày nghỉ lễ | Admin quản lý danh mục ngày lễ; tab và API chỉ tải khi có grant. |
 | `leave:submit`, `leave:submit_own`, `leave:read_own` | `/employee/leaves` | Có UI tạo/xem đơn, đăng ký OT qua nửa đêm theo ngày giờ thực; backend kiểm thời lượng tối đa từ chính sách hiệu lực của từng đoạn. |
 | `leave:read`, `leave:read_all`, `leave:read_scope`, `leave:approve`, `leave:approve_ot` | Route `leaves` trong portal nghiệp vụ của role | Có UI đọc/duyệt; nút duyệt OT chỉ hiện với `requestKind=OVERTIME` và grant tương ứng. Backend vẫn phải kiểm scope. |
 | `leave:cancel_own` | `/employee/leaves` | Có thao tác rút đơn chờ hoặc hủy đơn đã duyệt; hủy đơn đã duyệt yêu cầu lý do. UI báo lỗi khi kỳ công đã khóa hoặc trạng thái đã đổi; chưa nghiệm thu với dữ liệu thật. |
-| `leave:policy_manage` | `/hr/metadata`, `/executive/metadata`; route `leaves` tương ứng | Có UI xác minh quyền phép năm, phân loại tính công/lương thành nghỉ phép hoặc nghỉ không hưởng lương và quản lý chính sách OT theo grant. Lý do nghỉ vẫn là văn bản tự do. |
+| `leave:policy_manage` | `/admin/metadata`, `/executive/metadata`; route `leaves` tương ứng | Admin quản lý cấu hình loại phép; UI xác minh quyền phép năm và phân loại tính công/lương theo grant. |
 | `payroll:hr_confirm` | `/hr/payroll` → Nhân sự xác nhận/trả lại bảng lương | Nút chỉ hiện sau thẩm tra, trước khi Giám đốc phê duyệt. Chưa nghiệm thu runtime. |
 | `salary-advance:submit_own` | `/employee/compensation` | Nhân viên có grant được gửi yêu cầu tạm ứng của chính mình; quyền xem lương `payroll:read_own` không tự mở action gửi đơn. |
 | `salary-advance:read`, `salary-advance:approve`, `salary-advance:create_for_employee` | Route `advances` trong portal được phép | Tách riêng quyền xem danh sách, duyệt/từ chối và tạo hộ nhân viên; không dùng `payroll:adjustment_create` hoặc `payroll:hr_confirm` thay thế. |
@@ -88,13 +88,13 @@ Bộ demo hiện có bảy tài khoản đại diện sáu role: `admin@congty.c
 | `shift:write` | `/hr/shifts` | HR định nghĩa tên và giờ ca; không có thao tác phân công hoặc định biên. Admin IT không có route nghiệp vụ này. |
 | `schedule:assign` | `/manager/schedules`, `/hr/schedules` | Quản lý đơn vị/nhân sự phân ca và đặt định biên theo phòng ban × ca; API kiểm scope từng phòng ban/nhân viên. Đơn đổi ca chỉ kiểm định biên khi duyệt. |
 | `timesheet:confirm_dept`, `timesheet:reject_dept`, `timesheet:lock_company`, `timesheet:unlock`, `timesheet:read_locked` | Route `timesheets` trong portal nghiệp vụ của role | Có UI kỳ công, xác nhận/trả phòng ban, khóa/mở và xem số liệu. Cần kiểm scope thực tế theo tài khoản. |
-| `org:write` | `/hr/branches`, `/hr/departments` | Có UI quản lý cơ cấu; Admin IT không tham gia nghiệp vụ tổ chức. |
+| `org:read`, `org:write` | `/{hr|admin}/branches`, `/{hr|admin}/departments` | Admin quản lý thêm/sửa/xóa cơ cấu và Geofence; HR có quyền xem danh sách và cơ cấu phòng ban (chỉ đọc). |
 | `org:read` | Chưa có route đọc riêng | Một phần: dữ liệu tổ chức xuất hiện trong nhiều form nhưng chưa có trang chỉ đọc. |
 | `user:read`, `user:read_core`, `user:update`, `user:delete`, `user:reset_password` | Route `users` trong portal nghiệp vụ | Có UI quản lý hồ sơ theo role và grant. `user:create` dùng `/hr/users/add` hoặc `/admin/users/add`; admin không có danh sách hồ sơ nghiệp vụ. |
 | `user:read_own`, `user:update_bank_own` | `/employee/profile` | Có trang xem hồ sơ cá nhân và cập nhật ngân hàng của chính người đăng nhập. Ngân hàng được chọn từ danh mục VietQR, gửi cả tên và BIN; GET `/api/v1/profile` và PUT `/api/v1/profile/bank-account` kiểm quyền riêng, số tài khoản trả về được che bớt. Chưa xác nhận runtime bằng tài khoản demo. |
 | `user:lock`, `user:reset_pwd_tech` | Chưa có thao tác riêng | Một phần: đã bỏ quyền khóa khỏi nút xóa. Cần endpoint khóa và reset kỹ thuật riêng để nối UI đúng nghĩa. |
 | `role:manage` | `/admin/roles` | Có UI tạo/sửa/xóa vai trò tùy chỉnh và chọn quyền. |
-| `system:config` | `/admin/system-monitoring` | Có UI giám sát kỹ thuật; không dùng quyền này để mở chính sách nghiệp vụ. |
+| `system:config` | `/admin/system-monitoring`, `/admin/metadata` | Giám sát kỹ thuật và cấu hình tham số hệ thống & metadata tập trung. |
 | `report:executive`, `report:department`, `report:export` | Route `dashboard` trong portal quản lý/HR/điều hành | Một phần: dashboard chung, chưa tách báo cáo theo scope; nút xuất phụ thuộc `report:export`. |
 | `payroll:read_all`, `payroll:calculate`, `payroll:verify`, `payroll:approve`, `payroll:export_unc`, `disbursement:create`, `disbursement:sign_approve` | Route `payroll`/`disbursements` trong portal HR, kế toán hoặc điều hành | Bảng lương dùng kỳ/revision theo phạm vi; lệnh chi tách action theo quyền. |
 

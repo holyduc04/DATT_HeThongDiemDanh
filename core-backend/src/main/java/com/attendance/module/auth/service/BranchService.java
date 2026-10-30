@@ -38,7 +38,7 @@ public class BranchService {
 
     public List<BranchResponseDTO> getActiveBranches() {
         Long tenantId = getCurrentTenantId();
-        return branchRepository.findByStatus(AccountStatus.ACTIVE.value()).stream()
+        return branchRepository.findByStatus(AccountStatus.ACTIVE).stream()
                 .map(BranchResponseDTO::fromEntity)
                 .collect(Collectors.toList());
     }

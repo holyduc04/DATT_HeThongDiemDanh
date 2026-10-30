@@ -6,9 +6,12 @@ import java.util.Arrays;
 public enum UserRole {
     ADMIN("ROLE_ADMIN"),
     EXECUTIVE("ROLE_EXECUTIVE"),
+    DIRECTOR("ROLE_DIRECTOR"),
     HR_OFFICER("ROLE_HR_OFFICER"),
     PAYROLL_OFFICER("ROLE_PAYROLL_OFFICER"),
     MANAGER("ROLE_MANAGER"),
+    SPECIALIST("ROLE_SPECIALIST"),
+    STAFF("ROLE_STAFF"),
     EMPLOYEE("ROLE_EMPLOYEE");
 
     private final String authority;

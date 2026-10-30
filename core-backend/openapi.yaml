@@ -4171,6 +4171,18 @@ paths:
             '*/*':
               schema:
                 $ref: '#/components/schemas/ApiResponseListBranchResponseDTO'
+  /api/v1/auth/me:
+    get:
+      tags:
+      - auth-controller
+      operationId: getCurrentUserSession
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseMapStringObject'
   /api/v1/attendance/pending-remote:
     get:
       tags:
@@ -4403,6 +4415,8 @@ components:
           type: string
         departmentName:
           type: string
+        domain:
+          type: string
         description:
           type: string
         branch:
@@ -4625,12 +4639,13 @@ components:
           enum:
           - ACTIVE
           - PROBATION
+          - INTERN
           - SUSPENDED
           - TERMINATED
-        jobTitleId:
+        departmentId:
           type: integer
           format: int64
-        departmentId:
+        jobTitleId:
           type: integer
           format: int64
     CapacityUpdateRequest:
@@ -5368,6 +5383,10 @@ components:
           maxLength: 255
           minLength: 0
           type: string
+        domain:
+          maxLength: 50
+          minLength: 0
+          type: string
         description:
           maxLength: 500
           minLength: 0
@@ -5419,6 +5438,8 @@ components:
         departmentCode:
           type: string
         departmentName:
+          type: string
+        domain:
           type: string
         description:
           type: string
@@ -9843,12 +9864,12 @@ components:
     PageUserResponseDTO:
       type: object
       properties:
-        totalElements:
-          type: integer
-          format: int64
         totalPages:
           type: integer
           format: int32
+        totalElements:
+          type: integer
+          format: int64
         size:
           type: integer
           format: int32
@@ -9863,15 +9884,15 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SortObject'
-        last:
-          type: boolean
+        pageable:
+          $ref: '#/components/schemas/PageableObject'
         first:
+          type: boolean
+        last:
           type: boolean
         numberOfElements:
           type: integer
           format: int32
-        pageable:
-          $ref: '#/components/schemas/PageableObject'
         empty:
           type: boolean
       description: Dữ liệu trả về (payload)
@@ -9885,16 +9906,16 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SortObject'
+        pageSize:
+          type: integer
+          format: int32
+        pageNumber:
+          type: integer
+          format: int32
         paged:
           type: boolean
         unpaged:
           type: boolean
-        pageNumber:
-          type: integer
-          format: int32
-        pageSize:
-          type: integer
-          format: int32
     SortObject:
       type: object
       properties:

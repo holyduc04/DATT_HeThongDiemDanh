@@ -30,6 +30,9 @@ public class Department {
     @Column(name = "department_name", nullable = false)
     private String departmentName;
 
+    @Column(name = "domain", length = 50)
+    private String domain;
+
     @Column(name = "description", length = 500)
     private String description;
 

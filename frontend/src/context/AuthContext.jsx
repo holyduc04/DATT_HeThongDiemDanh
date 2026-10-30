@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState } from 'react';
+import React, { createContext, useContext, useState, useEffect } from 'react';
 import { authApi } from '../api/authApi';
 
 const AuthContext = createContext(null);
@@ -34,6 +34,36 @@ export const AuthProvider = ({ children }) => {
     () => localStorage.getItem('must_change_password') === 'true'
   );
   const [loading, setLoading] = useState(false);
+
+  // Tự động đồng bộ permissions và thông tin người dùng từ backend khi mở app
+  useEffect(() => {
+    if (!token) return;
+    authApi.getMe().then((res) => {
+      // res: { user, roles, permissions, employeeCode, mustChangePassword }
+      if (!res) return;
+      const userData = res.user || {};
+      const userRoles = Array.isArray(res.roles) ? res.roles : (userData.role ? [userData.role] : []);
+      const userPermissions = Array.isArray(res.permissions) ? res.permissions : [];
+      const userRole = userRoles[0] || userData.role || role;
+
+      if (userData.id) localStorage.setItem('user_id', userData.id);
+      if (userData.fullName) localStorage.setItem('user_name', userData.fullName);
+      if (userRole) localStorage.setItem('user_role', userRole);
+      localStorage.setItem('user_roles', JSON.stringify(userRoles));
+      localStorage.setItem('user_permissions', JSON.stringify(userPermissions));
+      if (userData.avatarPath) localStorage.setItem('user_avatar', userData.avatarPath);
+
+      setUser((prev) => ({ ...prev, ...userData }));
+      setRole(userRole);
+      setRoles(userRoles);
+      setPermissions(userPermissions);
+      if (res.mustChangePassword !== undefined) {
+        setMustChangePassword(Boolean(res.mustChangePassword));
+      }
+    }).catch((err) => {
+      console.warn('Lỗi đồng bộ phiên đăng nhập:', err);
+    });
+  }, [token]);
 
   const login = async (credentials) => {
     setLoading(true);

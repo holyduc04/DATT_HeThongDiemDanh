@@ -20,6 +20,9 @@ public class DepartmentRequestDTO {
     @Size(max = 255, message = "Tên phòng ban tối đa 255 ký tự")
     private String departmentName;
 
+    @Size(max = 50, message = "Miền nhiệm vụ tối đa 50 ký tự")
+    private String domain;
+
     @Size(max = 500, message = "Mô tả tối đa 500 ký tự")
     private String description;
 

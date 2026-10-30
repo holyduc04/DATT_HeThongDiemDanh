@@ -51,8 +51,8 @@ const personalSpecs: readonly RouteSpec[] = [
 const dashboard = route('dashboard', AdminDashboard, 'Tổng quan', 'TỔNG QUAN', ['report:executive', 'report:department']);
 const users = route('users', ManageUsers, 'Hồ sơ nhân sự', 'NHÂN SỰ', ['user:read_core', 'user:read']);
 const addUser = route('users/add', AddUser, 'Thêm nhân viên', 'NHÂN SỰ', ['user:create']);
-const branches = route('branches', ManageBranches, 'Chi nhánh & Geofence', 'NHÂN SỰ', ['org:write']);
-const departments = route('departments', ManageDepartments, 'Cơ cấu phòng ban', 'NHÂN SỰ', ['org:write']);
+const branches = route('branches', ManageBranches, 'Chi nhánh & Geofence', 'TỔ CHỨC', ['org:read', 'org:write']);
+const departments = route('departments', ManageDepartments, 'Cơ cấu phòng ban', 'TỔ CHỨC', ['org:read', 'org:write']);
 const schedules = route('schedules', ManageSchedules, 'Phân công ca làm việc', 'CA KÍP', ['schedule:assign']);
 const shifts = route('shifts', ManageShifts, 'Khung giờ ca', 'CA KÍP', ['shift:write']);
 const attendance = route('attendance', AdminAttendance, 'Bảng chấm công', 'CHẤM CÔNG & ĐƠN TỪ', ['attendance:read', 'attendance:read_all', 'attendance:read_dept', 'attendance:read_scope', 'attendance:approve_remote']);
@@ -65,7 +65,7 @@ const advances = route('advances', SalaryAdvances, 'Tạm ứng lương', 'TIỀ
 const disbursements = route('disbursements', Disbursements, 'Lệnh chi lương', 'TIỀN LƯƠNG', ['disbursement:create', 'disbursement:sign_approve', 'payroll:export_unc', 'payroll:reconcile_paid', 'payroll:read_all']);
 const compensation = route('compensation', CompensationPolicies, 'Lương & chế độ', 'TIỀN LƯƠNG', ['contract:salary_read', 'contract:salary_propose', 'payroll:read_all', 'salary:change_approve', 'allowance:policy_approve', 'insurance:enrollment_manage', 'insurance:declaration_approve']);
 const auditLogs = route('audit-logs', AuditLogs, 'Nhật ký kiểm toán', 'HỆ THỐNG', ['audit:read_tenant', 'audit:read_platform', 'audit:read']);
-const metadata = route('metadata', ManageMetadata, 'Chính sách & danh mục', 'CHÍNH SÁCH', ['holiday:manage', 'leave:policy_manage']);
+const metadata = route('metadata', ManageMetadata, 'Cấu hình & Danh mục', 'HỆ THỐNG', ['system:config', 'holiday:manage', 'leave:policy_manage']);
 const monitoring = route('system-monitoring', SystemMonitoring, 'Giám sát hệ thống', 'HỆ THỐNG', ['system:config']);
 const roleManagement = route('roles', ManageRoles, 'Quản lý vai trò', 'HỆ THỐNG', ['role:manage']);
 const portalRoutes = (portal: UiPortal, allowedRoles: readonly string[], specs: readonly RouteSpec[]): UiRoute[] => specs.map((spec) => ({ ...spec, path: `/${portal}/${spec.slug}`, portal, roles: allowedRoles }));
@@ -74,11 +74,11 @@ const portalRoutes = (portal: UiPortal, allowedRoles: readonly string[], specs: 
 export const UI_ROUTES: readonly UiRoute[] = [
   ...portalRoutes('employee', PERSONAL_ROLES, personalSpecs),
   ...portalRoutes('manager', MANAGER_ROLES, [dashboard, users, schedules, attendance, timesheets, leaves, auditLogs]),
-  ...portalRoutes('hr', HR_ROLES, [dashboard, users, addUser, branches, departments, schedules, shifts, attendance, timesheets, leaves, lateRequests, payroll, payrollAdjustments, advances, compensation, metadata]),
+  ...portalRoutes('hr', HR_ROLES, [dashboard, users, addUser, branches, departments, schedules, shifts, attendance, timesheets, leaves, lateRequests, payroll, payrollAdjustments, advances, compensation]),
   ...portalRoutes('payroll', PAYROLL_ROLES, [payroll, payrollAdjustments, advances, disbursements, compensation, users, attendance, timesheets, leaves]),
   ...portalRoutes('executive', EXECUTIVE_ROLES, [dashboard, users, attendance, timesheets, leaves, payroll, payrollAdjustments, advances, disbursements, compensation, auditLogs, metadata]),
-  // Admin IT được tạo tài khoản và vận hành kỹ thuật, không xử lý công/đơn/lương/lệnh chi.
-  ...portalRoutes('admin', ADMIN_ROLES, [addUser, monitoring, auditLogs, roleManagement]),
+  // Admin IT quản lý hạ tầng tổ chức (chi nhánh, phòng ban), cấu hình/master data, tài khoản kỹ thuật và giám sát.
+  ...portalRoutes('admin', ADMIN_ROLES, [branches, departments, users, addUser, metadata, monitoring, auditLogs, roleManagement]),
 ];
 
 const paths = (portal: UiPortal) => UI_ROUTES.filter((entry) => entry.portal === portal).map((entry) => entry.path);
@@ -92,7 +92,7 @@ export const ROLE_UI_MAP: Readonly<Record<string, RoleUiDefinition>> = {
   ROLE_PAYROLL_OFFICER: { landing: '/payroll/payroll', routes: [...PERSONAL, ...paths('payroll')], pending: ['payroll:confirm_paid', 'payroll:dispute_handle', 'report:payroll_summary'] },
   ROLE_HR_PAYROLL: { landing: '/payroll/payroll', routes: [...PERSONAL, ...paths('payroll')], pending: ['payroll:confirm_paid', 'payroll:dispute_handle', 'report:payroll_summary'] },
   ROLE_EXECUTIVE: { landing: '/executive/dashboard', routes: [...PERSONAL, ...paths('executive')], pending: ['org:structure_approve', 'payroll:reopen', 'role:assign_privileged_approve'] },
-  ROLE_ADMIN: { landing: '/admin/system-monitoring', routes: paths('admin'), pending: ['user:lock', 'user:reset_pwd_tech', 'role:assign_standard', 'org:device_location_manage', 'bank:config', 'system:config'] },
+  ROLE_ADMIN: { landing: '/admin/system-monitoring', routes: paths('admin'), pending: ['user:lock', 'user:reset_pwd_tech', 'role:assign_standard', 'bank:config'] },
 };
 
 export const getUiRoute = (path: string): UiRoute | undefined => UI_ROUTES.find((entry) => entry.path === path);

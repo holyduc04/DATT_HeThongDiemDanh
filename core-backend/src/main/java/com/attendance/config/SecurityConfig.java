@@ -80,6 +80,7 @@ public class SecurityConfig {
 
                         // Legacy SaaS endpoints are retired for the single-organization product.
                         .requestMatchers("/api/v1/system/tenants", "/api/v1/system/tenants/**").denyAll()
+                        .requestMatchers("/api/v1/system/monitoring/**").hasAuthority("system:config")
 
                         // Permission management
                         .requestMatchers("/api/v1/permissions/**").hasAuthority("role:manage")

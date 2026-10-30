@@ -22,6 +22,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -95,6 +96,26 @@ public class AuthController {
         }
 
         throw new AppException(ErrorCode.INVALID_CREDENTIALS);
+    }
+
+    @GetMapping("/me")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> getCurrentUserSession() {
+        try {
+            User user = authenticatedUserService.getCurrentUser();
+            java.util.Set<String> roles = rbacService.getRoleCodesForUser(user);
+            java.util.Set<String> permissions = rbacService.getPermissionsForUser(user);
+
+            Map<String, Object> responseObj = new HashMap<>();
+            responseObj.put("user", UserResponseDTO.fromEntity(user));
+            responseObj.put("employeeCode", user.getEmployeeCode());
+            responseObj.put("mustChangePassword", Boolean.TRUE.equals(user.getMustChangePassword()));
+            responseObj.put("roles", roles);
+            responseObj.put("permissions", permissions);
+
+            return ResponseEntity.ok(ApiResponse.success(responseObj));
+        } catch (Exception ex) {
+            throw new AppException(ErrorCode.UNAUTHORIZED, "Phiên đăng nhập không hợp lệ hoặc đã hết hạn!");
+        }
     }
 
     @PostMapping("/change-password")

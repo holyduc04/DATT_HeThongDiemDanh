@@ -29,7 +29,7 @@ public class JobTitleService {
     }
 
     public List<JobTitleDTO.Response> getActiveJobTitles() {
-        return jobTitleRepository.findByStatusOrderByLevelDesc(AccountStatus.ACTIVE.value()).stream()
+        return jobTitleRepository.findByStatusOrderByLevelDesc(AccountStatus.ACTIVE).stream()
                 .map(this::fromEntity)
                 .collect(Collectors.toList());
     }

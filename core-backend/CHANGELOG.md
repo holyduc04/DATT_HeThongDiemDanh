@@ -1,5 +1,144 @@
 # Core Backend Changelog
 
+2026-10-30 ; Added - Triển khai Động cơ Phân quyền Đa chiều MDO-RBAC Engine và Migration Flyway V76
+
+#### Mô tả:
+- Database Migration (`V76__org_domain_mapping_and_role_levels.sql`):
+  + Thêm cột `domain VARCHAR(50)` vào bảng `departments`, cập nhật đúng miền nhiệm vụ chuẩn cho các phòng ban hiện có:
+    * Ban Giám đốc: `GENERAL`
+    * Phòng Nhân sự: `HR`
+    * Phòng Kế toán - Tài chính: `PAYROLL`
+    * Phòng Kinh doanh, Vận hành & Kinh doanh: `BUSINESS`
+    * Phòng Kỹ thuật & Triển khai, CNTT: `TECH`
+  + Tạo bảng ánh xạ miền nhiệm vụ và quyền chuyên môn `domain_permissions` (`id`, `domain`, `permission_id`, `description`, `created_at`).
+  + Gán quyền chuyên môn cho các miền:
+    * `HR`: `schedule:assign`, `user:onboard`, `face:manage`, `attendance:export`
+    * `PAYROLL`: `payroll:calculate`, `payroll:verify`, `disbursement:create`, `insurance:enrollment_manage`, `payroll:export`
+    * `TECH`: `org:device_location_manage`, `system:config`
+    * `BUSINESS`: `report:department`, `report:export`, `org:read`
+  + Chuẩn hóa bảng `job_titles` với cú pháp `INSERT INTO ... ON DUPLICATE KEY UPDATE` đảm bảo tính lũy thoái (idempotency):
+    * `CEO` (Tổng Giám đốc): Role `ROLE_DIRECTOR`, Level 2, không bắt buộc phòng ban
+    * `DIRECTOR` (Giám đốc Chi nhánh): Role `ROLE_DIRECTOR`, Level 1, không bắt buộc phòng ban
+    * `DEPT_HEAD` (Trưởng phòng): Role `ROLE_MANAGER`, Level 1, bắt buộc phòng ban
+    * `SPECIALIST` (Chuyên viên): Role `ROLE_SPECIALIST`, Level 1, bắt buộc phòng ban
+    * `OFFICIAL_STAFF` (Nhân viên): Role `ROLE_STAFF`, Level 1, bắt buộc phòng ban
+  + Kế thừa 100% Base Permissions cho tất cả các role và chức danh trên trong `job_title_permissions`, `role_permissions` và `role_permission_scope_types`, đồng thời đồng bộ `authority_sources` và `permission_grants` cho các tài khoản người dùng gắn role mới.
+- Core Backend Code:
+  + `UserRole.java`: Bổ sung `DIRECTOR("ROLE_DIRECTOR")`, `SPECIALIST("ROLE_SPECIALIST")`, `STAFF("ROLE_STAFF")`.
+  + `JobTitle.java`: Chuẩn hóa defaultRole = `ROLE_STAFF`, bổ sung các phương thức tiện ích `isDirector()`, `isManager()`, `isSpecialist()`, `isStaff()`, `requiresDepartment()`.
+  + Entity & DTO `Department`: Bổ sung trường `domain` vào `Department.java`, `DepartmentRequestDTO.java`, `DepartmentResponseDTO.java`, và đồng bộ xử lý trong `DepartmentService.java`.
+  + Entity & Repository: Tạo mới `DomainPermission.java` và `DomainPermissionRepository.java`.
+  + Service `OrganizationPermissionMappingEngine.java`:
+    * Hàm `derivePermissions(User user, JobTitle jobTitle, Department department)`: Cấp 100% Base Permissions (ESS); cấp quyền quản lý theo Level (Level 2 Tổng GĐ toàn công ty, Level 1 Giám đốc chi nhánh, Level 1 Trưởng phòng); tự động cấp quyền chuyên môn theo `department.getDomain()`, khóa quyền Lương đối với phòng ban khác Kế toán, khóa quyền Nhân sự đối với phòng ban khác Nhân sự. Hỗ trợ tự động suy diễn JobTitle từ `user.getJobTitle()` và `user.getRole()` khi entity null.
+    * Kiểm tra ràng buộc cơ cấu tổ chức: Giám đốc cho phép `department = null`; Trưởng phòng/CV/NV bắt buộc có phòng ban hợp lệ thuộc đúng chi nhánh của nhân viên.
+    * Logic chặn duyệt ngang hàng & ngược cấp (*Strict Level & Scope Gatekeeper*):
+      - Cấm tự duyệt chính mình.
+      - Chặn tuyệt đối 403 Forbidden nếu cấp bằng nhau (`approverLevel == submitterLevel` - cấm duyệt ngang hàng) hoặc cấp dưới duyệt cấp trên (`approverLevel < submitterLevel` - cấm duyệt ngược cấp).
+      - Rà soát thẩm quyền quản lý: Yêu cầu người duyệt phải đạt cấp Quản lý trở lên (`approverLevel >= 3`); triệt tiêu lỗ hổng Chuyên viên (Rank 2) có thể duyệt Nhân viên (Rank 1).
+      - Scope Gatekeeper an toàn (null-safe): Bắt buộc kiểm tra `departmentId != null` và `branchId != null` khớp nhau, loại bỏ hoàn toàn nguy cơ bypass khi giá trị null.
+      - Hỗ trợ fallback tự động phân giải thứ bậc phê duyệt qua `user.getJobTitle()`, `user.getRole()`, `user.getSystemRoles()` khi `user.getJobTitleEntity()` chưa được nạp.
+- Unit Tests:
+  + Cập nhật và mở rộng Unit Test `MdoRbacEngineTest.java` bao phủ 16 kịch bản toàn diện (thêm kiểm thử Chuyên viên không có quyền duyệt Nhân viên, Chuyên viên duyệt Chuyên viên bị chặn, Phân giải fallback khi jobTitleEntity = null, Scope Gatekeeper an toàn trước null).
+  + Toàn bộ 16/16 unit tests PASS 100%.
+
+#### Notes:
+- Khắc phục rủi ro check constraint `chk_job_title_role` theo bài học kinh nghiệm từ IL-039.
+- OpenAPI specification đã được sinh lại và đồng bộ tự động.
+
+#### Pending:
+- Áp Flyway migration V76 trên môi trường runtime / database MySQL production khi deploy.
+
+2026-10-30 ; Changed - Chuẩn hóa phân cấp chức danh, kế thừa 100% Base Permissions cho mọi vai trò & người dùng, khắc phục lỗi font tiếng Việt và bảo vệ Telemetry
+
+#### Mô tả:
+- Database (`V74`, `V75__inherit_all_base_permissions_across_all_roles_and_users.sql`):
+  + Chuẩn hóa triệt để bảng mã Unicode tiếng Việt utf8mb4 cho `branches`, `departments`, `job_titles`, loại bỏ hoàn toàn các ký tự lỗi hỏi chấm `?`.
+  + Thêm 2 phòng ban mẫu trực thuộc Chi nhánh Hà Nội (`branch_id = 4`): `Phòng Vận hành & Kinh doanh` (`HN-OPS`), `Phòng Kỹ thuật & Triển khai` (`HN-TECH`).
+  + Chuẩn hóa 4 chức danh nòng cốt theo mô hình phân cấp:
+    * `DIRECTOR` (Level 3 - Giám đốc): Lãnh đạo cao nhất đơn vị, quản lý Trưởng phòng, không bắt buộc thuộc phòng ban (`department_id = null`).
+    * `DEPT_HEAD` (Level 2 - Trưởng phòng): Quản lý phòng ban, quản lý cả Nhân viên và Chuyên viên trong phòng ban của mình, bắt buộc thuộc phòng ban.
+    * `SPECIALIST` (Level 1 - Chuyên viên): Chuyên môn, bắt buộc thuộc phòng ban.
+    * `OFFICIAL_STAFF` (Level 1 - Nhân viên): Tác nghiệp, bắt buộc thuộc phòng ban. Nhân viên và Chuyên viên ngang hàng (Level 1), không ai quản lý ai.
+  + Kế thừa 100% Base Permissions tự phục vụ cá nhân (`attendance:checkin`, `attendance:read_own`, `leave:submit_own`, `leave:read_own`, `leave:cancel_own`, `leave:submit`, `correction:submit`, `schedule:read_own`, `payroll:read_own`, `user:read_own`, `user:update_contact_own`, `user:update_bank_own`, `face:register_first`, `face:request_reregister`, `schedule:read`, `shift:read`) cho:
+    * 100% các vai trò (`ROLE_ADMIN`, `ROLE_EXECUTIVE`, `ROLE_LINE_MANAGER`, `ROLE_EMPLOYEE`, `ROLE_HR_OFFICER`, `ROLE_PAYROLL_OFFICER`) trong `role_permissions` và `role_permission_scope_types` (gán `SCOPE_SELF`). Khắc phục lỗi Quản trị viên `ROLE_ADMIN` bị thiếu `user:read_own` dẫn đến lỗi HTTP 403 khi truy cập hồ sơ cá nhân `/api/v1/profile`.
+    * 100% các chức danh trong `job_title_permissions`.
+    * Cấp phát trực tiếp 100% Base Permissions với `SCOPE_SELF` vào `permission_grants` cho toàn bộ tài khoản nhân sự hiện có trong hệ thống.
+- Backend Code:
+  + `AdminController.java`:
+    * Hỗ trợ chức danh Giám đốc (`DIRECTOR` / `CEO`) tạo tài khoản không cần phòng ban (`departmentEntity = null`, `department = null`), tự động sinh mã nhân viên bắt đầu bằng `GD...`.
+    * Bắt buộc phòng ban đối với các chức danh nòng cốt khác (`DEPT_HEAD`, `SPECIALIST`, `OFFICIAL_STAFF`), ném ngoại lệ `AppException(ErrorCode.VALIDATION_FAILED, "Nhân sự thuộc chức danh này bắt buộc phải thuộc một phòng ban của chi nhánh!")` khi thiếu phòng ban.
+    * Tự động đồng bộ tên phòng ban `user.setDepartment(user.getDepartmentEntity().getDepartmentName())` khi client truyền entity phòng ban, đảm bảo sinh mã thông minh chính xác theo phòng ban (`VH` cho Vận hành, `KT` cho Kỹ thuật, `NS` cho Nhân sự, `KD` cho Kinh doanh, `TC` cho Kế toán - Tài chính).
+    * Kiểm tra tính hợp lệ về mối quan hệ phân cấp: Ném ngoại lệ HTTP 400 nếu phòng ban được chọn không thuộc chi nhánh làm việc đã chọn.
+  + `SecurityConfig.java`:
+    * Cấu hình tường minh `.requestMatchers("/api/v1/system/monitoring/**").hasAuthority("system:config")` để bảo vệ và mở quyền truy cập telemetry giám sát hệ thống cho Quản trị viên IT.
+  + Unit Tests:
+    * Bổ sung 5 test case trong `AdminControllerCreateUserTest.java` (tạo admin, tạo giám đốc không phòng ban, kiểm tra bắt buộc phòng ban, kiểm tra phòng ban sai chi nhánh, kiểm tra sinh mã thông minh theo phòng ban).
+    * Bổ sung `SystemMonitoringControllerSecurityTest.java` xác minh phân quyền endpoint telemetry. Toàn bộ 17/17 tests PASS 100%.
+
+#### Notes:
+- Đã build lại Docker image `attendance-core-backend` và nghiệm thu runtime qua API:
+  + Đăng nhập Admin thành công, truy cập `/api/v1/profile` trả về HTTP 200 OK.
+  + Toàn bộ người dùng trong DB có 0 missing base permissions.
+  + API `/api/v1/system/monitoring/health` và `/api/v1/system/monitoring/metrics` trả HTTP 200 kèm đầy đủ telemetry hệ thống.
+  + Tạo Giám đốc không phòng ban thành công (`GD26002`, `department = null`).
+  + Tạo Nhân viên không phòng ban bị chặn chính xác với HTTP 400.
+  + Tạo Nhân viên chọn phòng ban khác chi nhánh bị chặn chính xác với HTTP 400.
+  + Tạo Nhân viên chọn đúng phòng ban chi nhánh thành công (`VH26001`, `department = Phòng Vận hành & Kinh doanh`).
+
+#### Pending:
+- Không có.
+
+2026-10-29 ; Fix - Sửa lỗi Type Mismatch AccountStatus Enum trong Repositories và bổ sung API session /me
+
+#### Mô tả:
+- Sửa lỗi nghiêm trọng `InvalidDataAccessApiUsageException: Argument [ACTIVE] of type String did not match parameter type AccountStatus` trong:
+  + `BranchRepository.findByStatus` và `BranchService.getActiveBranches`
+  + `DepartmentRepository.findByStatus`, `findByBranchIdAndStatus` và `DepartmentService.getActiveDepartments`
+  + `JobTitleRepository.findByStatusOrderByLevelDesc` và `JobTitleService.getActiveJobTitles`
+  Chuyển toàn bộ tham số sang enum chuẩn `AccountStatus` thay vì chuỗi String `value()`, loại bỏ hoàn toàn lỗi HTTP 500 khi frontend gọi `?activeOnly=true`.
+- Bổ sung endpoint `GET /api/v1/auth/me` trong `AuthController`: trả về `{ user, roles, permissions, employeeCode, mustChangePassword }` của người dùng hiện hành từ DB để frontend đồng bộ quyền tự động khi reload.
+- Build lại container Docker `attendance-core-backend` và xác minh toàn bộ các endpoint 200 OK.
+
+#### Notes:
+- Đã kiểm tra trực tiếp qua API thật: `GET /auth/me`, `GET /branches?activeOnly=true` (2 chi nhánh), `GET /departments?activeOnly=true` (4 phòng ban), `GET /job-titles?activeOnly=true` (7 chức danh) đều trả về HTTP 200 kèm dữ liệu đầy đủ.
+
+#### Pending:
+- Không có.
+
+
+2026-10-29 ; Fix - Khắc phục fallback lấy danh sách phòng ban và cấp quyền đọc cơ cấu cho HR
+
+#### Mô tả:
+- Cập nhật `DepartmentService.getDepartmentsByBranch`: tự động fallback trả về toàn bộ phòng ban hoạt động của công ty khi chi nhánh chưa có phòng ban trực thuộc riêng, ngăn chặn việc trả về danh sách rỗng.
+- Cập nhật migration V73: bổ sung quyền `user:read`, `user:read_core` cho `ROLE_ADMIN` để đảm bảo Admin có thể tải danh sách nhân sự khi bổ nhiệm trưởng phòng trong `ManageDepartments`.
+- Khẳng định quyền `org:read` cho cả `ROLE_ADMIN` và `ROLE_HR_OFFICER` phục vụ đọc dữ liệu chi nhánh/phòng ban trên toàn hệ thống.
+
+#### Notes:
+- API đọc `GET /api/v1/departments` và `GET /api/v1/branches` hoạt động trơn tru cho mọi role có quyền `org:read`.
+- Unit test passed 100%.
+
+#### Pending:
+- Chưa kiểm thử trường hợp chi nhánh có hơn 100 phòng ban con.
+
+
+
+2026-10-29 ; Changed - Chuyển giao quyền quản lý chi nhánh, phòng ban và metadata sang ROLE_ADMIN
+
+#### Mô tả:
+- Tạo mới migration V73:
+  + Cấp lại quyền `org:read`, `org:write`, `org:structure_approve`, `org:device_location_manage`, `holiday:manage`, `leave:policy_manage` cho `ROLE_ADMIN`.
+  + Thu hồi quyền `org:write`, `holiday:manage`, `leave:policy_manage` khỏi `ROLE_HR_OFFICER` (HR chỉ giữ `org:read` để phục vụ xem danh sách chi nhánh/phòng ban khi xếp ca và tạo nhân viên).
+- Cập nhật các bản ghi trong `role_permissions`, `role_permission_scope_types` và `permission_grants` đồng bộ cho toàn bộ tài khoản Admin.
+
+#### Notes:
+- Đảm bảo Admin chịu trách nhiệm thiết lập hạ tầng chi nhánh (tọa độ GPS, Geofence, dải IP Wi-Fi) và quản lý master data toàn hệ thống.
+- Migration tuân thủ cấu trúc phân quyền RBAC và Fine-grained Authority Grants.
+
+#### Pending:
+- Chưa chạy nghiệm thu runtime trên môi trường production có replication database.
+
+
+
 2026-10-29 ; Added - Bổ sung thông tin hồ sơ nhân sự, tách kênh email và tích hợp cấp phát hòm thư Mail.tm
 
 #### Mô tả:

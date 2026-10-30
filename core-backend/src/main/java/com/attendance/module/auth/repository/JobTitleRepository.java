@@ -18,7 +18,7 @@ public interface JobTitleRepository extends JpaRepository<JobTitle, Long> {
 
     boolean existsByTitleCodeAndIdNot(String titleCode, Long id);
 
-    List<JobTitle> findByStatusOrderByLevelDesc(String status);
+    List<JobTitle> findByStatusOrderByLevelDesc(com.attendance.enums.AccountStatus status);
 
     List<JobTitle> findAllByOrderByLevelDesc();
 

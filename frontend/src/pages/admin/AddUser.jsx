@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { userApi } from '../../api/userApi';
 import { branchApi } from '../../api/branchApi';
+import { departmentApi } from '../../api/departmentApi';
 import { metadataApi } from '../../api/metadataApi';
 import {
   UserPlus,
@@ -29,6 +30,28 @@ export const AddUser = () => {
   const [loadingDepts, setLoadingDepts] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [form] = Form.useForm();
+  const selectedBranchId = Form.useWatch('branchId', form);
+  const selectedJobTitleId = Form.useWatch('jobTitleId', form);
+  const employmentStatus = Form.useWatch('employmentStatus', form);
+
+  // Phân tích chức danh được chọn
+  const selectedJobTitle = jobTitles.find((item) => item.id === selectedJobTitleId);
+  const isDirector = Boolean(
+    selectedJobTitle && (
+      selectedJobTitle.titleCode === 'DIRECTOR' ||
+      selectedJobTitle.titleCode === 'CEO' ||
+      selectedJobTitle.level === 3 ||
+      (selectedJobTitle.titleName && selectedJobTitle.titleName.toLowerCase().includes('giám đốc'))
+    )
+  );
+  const isFlexibleCheckInEligible = employmentStatus === 'PROBATION' || employmentStatus === 'INTERN';
+
+  // Khi chọn Giám đốc: Tự động gỡ phòng ban và gán null
+  useEffect(() => {
+    if (isDirector) {
+      form.setFieldsValue({ departmentId: undefined });
+    }
+  }, [isDirector, form]);
 
   // Face Enroll state
   const [enrollMode, setEnrollMode] = useState('upload'); // 'upload' | 'camera'
@@ -43,35 +66,79 @@ export const AddUser = () => {
   const [stream, setStream] = useState(null);
 
   const loadBranchDepartments = async (branchId) => {
-    if (!branchId) {
-      setDepartments([]);
-      return;
-    }
     setLoadingDepts(true);
     try {
-      const depts = await branchApi.getBranchDepartments(branchId);
+      let depts = [];
+      if (branchId) {
+        const res = await departmentApi.getAllDepartments(true, branchId);
+        depts = Array.isArray(res) ? res : (res?.data || []);
+      }
+      // Nếu chi nhánh chưa có phòng ban riêng hoặc chưa chọn chi nhánh, fallback tải toàn bộ phòng ban
+      if (!depts || depts.length === 0) {
+        const allDepts = await departmentApi.getAllDepartments(true);
+        const list = Array.isArray(allDepts) ? allDepts : (allDepts?.data || []);
+        depts = branchId ? list.filter((d) => d.branchId === branchId || d.branch?.id === branchId) : list;
+        if (depts.length === 0 && !branchId) {
+          depts = list;
+        }
+      }
       setDepartments(depts || []);
-      if (depts && depts.length > 0) {
-        form.setFieldsValue({ departmentId: depts[0].id });
+      if (isDirector) {
+        form.setFieldsValue({ departmentId: undefined });
+      } else if (depts && depts.length > 0) {
+        const currentDeptId = form.getFieldValue('departmentId');
+        if (!currentDeptId || !depts.some((d) => d.id === currentDeptId)) {
+          form.setFieldsValue({ departmentId: depts[0].id });
+        }
       } else {
-        form.setFieldsValue({ departmentId: null });
+        form.setFieldsValue({ departmentId: undefined });
       }
     } catch (err) {
       console.error('Lỗi tải phòng ban theo chi nhánh:', err);
+      try {
+        const fallbackDepts = await departmentApi.getAllDepartments(true);
+        const list = Array.isArray(fallbackDepts) ? fallbackDepts : (fallbackDepts?.data || []);
+        setDepartments(list || []);
+      } catch {
+        setDepartments([]);
+      }
     } finally {
       setLoadingDepts(false);
     }
   };
 
-  useEffect(() => {
-    metadataApi.getAllJobTitles(true).then((res) => setJobTitles(res || []));
-    branchApi.getAllBranches(true).then((bList) => {
-      setBranches(bList || []);
-      if (bList && bList.length > 0) {
-        form.setFieldsValue({ branchId: bList[0].id });
-        loadBranchDepartments(bList[0].id);
+  const fetchJobTitles = async () => {
+    try {
+      const res = await metadataApi.getAllJobTitles(true);
+      const list = Array.isArray(res) ? res : (res?.data || []);
+      const activeList = list.filter((j) => j.status === 'ACTIVE' || !j.status);
+      activeList.sort((a, b) => (b.level || 1) - (a.level || 1));
+      setJobTitles(activeList);
+      if (activeList.length > 0 && !form.getFieldValue('jobTitleId')) {
+        form.setFieldsValue({ jobTitleId: activeList[0].id });
       }
-    });
+    } catch (err) {
+      console.error('Lỗi tải chức danh:', err);
+    }
+  };
+
+  const fetchBranches = async () => {
+    try {
+      const bList = await branchApi.getAllBranches(true);
+      const list = Array.isArray(bList) ? bList : (bList?.data || []);
+      setBranches(list);
+      if (list.length > 0 && !form.getFieldValue('branchId')) {
+        form.setFieldsValue({ branchId: list[0].id });
+        loadBranchDepartments(list[0].id);
+      }
+    } catch (err) {
+      console.error('Lỗi tải chi nhánh:', err);
+    }
+  };
+
+  useEffect(() => {
+    fetchJobTitles();
+    fetchBranches();
   }, []);
 
   // Bật/tắt camera khi đổi tab
@@ -163,8 +230,17 @@ export const AddUser = () => {
   const handleFormSubmit = async (values) => {
     setSubmitting(true);
     try {
-      const selectedDept = departments.find((d) => d.id === values.departmentId);
-      const selectedJobTitle = jobTitles.find((item) => item.id === values.jobTitleId);
+      const selectedJobTitleObj = jobTitles.find((item) => item.id === values.jobTitleId);
+      const isDirectorUser = Boolean(
+        selectedJobTitleObj && (
+          selectedJobTitleObj.titleCode === 'DIRECTOR' ||
+          selectedJobTitleObj.titleCode === 'CEO' ||
+          selectedJobTitleObj.level === 3 ||
+          (selectedJobTitleObj.titleName && selectedJobTitleObj.titleName.toLowerCase().includes('giám đốc'))
+        )
+      );
+      const selectedDept = isDirectorUser ? null : departments.find((d) => d.id === values.departmentId);
+
       const payload = {
         fullName: values.fullName?.trim(),
         citizenId: values.citizenId?.trim() || null,
@@ -174,9 +250,9 @@ export const AddUser = () => {
         personalEmail: values.personalEmail?.trim()?.toLowerCase() || null,
         startDate: values.startDate ? values.startDate.format('YYYY-MM-DD') : null,
         employmentStatus: values.employmentStatus || 'ACTIVE',
-        department: selectedDept ? selectedDept.departmentName : null,
-        departmentEntity: values.departmentId ? { id: values.departmentId } : null,
-        jobTitleEntity: selectedJobTitle ? { id: selectedJobTitle.id } : null,
+        department: isDirectorUser ? null : (selectedDept ? selectedDept.departmentName : null),
+        departmentEntity: isDirectorUser ? null : (values.departmentId ? { id: values.departmentId } : null),
+        jobTitleEntity: selectedJobTitleObj ? { id: selectedJobTitleObj.id } : null,
         branch: values.branchId ? { id: values.branchId } : null,
         avatarBase64: previewImage || null,
       };
@@ -299,6 +375,7 @@ export const AddUser = () => {
               2. Vị trí công tác & Quan hệ lao động
             </h3>
 
+            {/* Phân cấp: Chi nhánh -> Chức danh */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Form.Item
                 name="branchId"
@@ -307,47 +384,84 @@ export const AddUser = () => {
               >
                 <Select
                   placeholder="Chọn chi nhánh"
+                  showSearch
+                  optionFilterProp="label"
                   onChange={(val) => loadBranchDepartments(val)}
-                >
-                  {branches.map((b) => (
-                    <Select.Option key={b.id} value={b.id}>
-                      {b.branchName}
-                    </Select.Option>
-                  ))}
-                </Select>
+                  onDropdownVisibleChange={(open) => {
+                    if (open && branches.length === 0) fetchBranches();
+                  }}
+                  options={branches.map((b) => ({
+                    value: b.id,
+                    label: b.branchName || b.name,
+                  }))}
+                />
               </Form.Item>
 
-              <Form.Item
-                name="departmentId"
-                label="Phòng ban trực thuộc"
-                rules={[{ required: true, message: 'Vui lòng chọn phòng ban!' }]}
-              >
-                <Select
-                  placeholder={loadingDepts ? 'Đang tải phòng ban...' : 'Chọn phòng ban'}
-                  loading={loadingDepts}
-                >
-                  {departments.map((d) => (
-                    <Select.Option key={d.id} value={d.id}>
-                      {d.departmentName}
-                    </Select.Option>
-                  ))}
-                </Select>
-              </Form.Item>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Form.Item
                 name="jobTitleId"
                 label="Chức danh"
                 rules={[{ required: true, message: 'Vui lòng chọn chức danh!' }]}
               >
-                <Select placeholder="Chọn chức danh" loading={jobTitles.length === 0}>
-                  {jobTitles.map((item) => (
-                    <Select.Option key={item.id} value={item.id}>
-                      {item.titleName}
-                    </Select.Option>
-                  ))}
-                </Select>
+                <Select
+                  placeholder="Chọn chức danh"
+                  showSearch
+                  optionFilterProp="label"
+                  loading={jobTitles.length === 0}
+                  onDropdownVisibleChange={(open) => {
+                    if (open && jobTitles.length === 0) fetchJobTitles();
+                  }}
+                  options={jobTitles.map((item) => ({
+                    value: item.id,
+                    label: item.titleName || item.name || item.titleCode,
+                  }))}
+                />
+              </Form.Item>
+            </div>
+
+            {/* Phân cấp tiếp theo: Phòng ban (ràng buộc theo chức danh) & Loại hợp đồng */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Form.Item
+                name="departmentId"
+                label="Phòng ban trực thuộc"
+                rules={
+                  isDirector
+                    ? []
+                    : [{ required: true, message: 'Vui lòng chọn phòng ban của chi nhánh!' }]
+                }
+                extra={
+                  isDirector ? (
+                    <span className="text-indigo-600 font-medium text-xs">
+                      * Chức danh Giám đốc thuộc Ban Lãnh đạo cao nhất đơn vị, quản lý Trưởng phòng, không trực thuộc phòng ban nào.
+                    </span>
+                  ) : (
+                    <span className="text-slate-500 text-xs">
+                      * Bắt buộc thuộc một phòng ban của chi nhánh đã chọn.
+                    </span>
+                  )
+                }
+              >
+                <Select
+                  disabled={isDirector}
+                  placeholder={
+                    isDirector
+                      ? '(Không áp dụng - Ban Lãnh đạo)'
+                      : loadingDepts
+                      ? 'Đang tải phòng ban...'
+                      : 'Chọn phòng ban của chi nhánh'
+                  }
+                  loading={loadingDepts}
+                  showSearch
+                  optionFilterProp="label"
+                  onDropdownVisibleChange={(open) => {
+                    if (open && departments.length === 0) {
+                      loadBranchDepartments(form.getFieldValue('branchId'));
+                    }
+                  }}
+                  options={departments.map((d) => ({
+                    value: d.id,
+                    label: d.departmentName,
+                  }))}
+                />
               </Form.Item>
 
               <Form.Item
@@ -358,6 +472,18 @@ export const AddUser = () => {
                 <Select placeholder="Chọn loại hợp đồng" options={EMPLOYMENT_STATUS_OPTIONS} />
               </Form.Item>
             </div>
+
+            {isFlexibleCheckInEligible && (
+              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 flex items-start gap-2 -mt-1 mb-4">
+                <CheckCircle2 size={16} className="text-emerald-600 shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-semibold text-emerald-900">
+                    Chính sách {employmentStatus === 'INTERN' ? 'Thực tập sinh' : 'Thử việc'}:
+                  </span>{' '}
+                  Tự động kích hoạt quyền check-in / check-out linh hoạt trước khi hết ca.
+                </div>
+              </div>
+            )}
 
             <Form.Item
               name="startDate"

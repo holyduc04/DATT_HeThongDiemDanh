@@ -13,6 +13,7 @@ public class DepartmentResponseDTO {
     private Long id;
     private String departmentCode;
     private String departmentName;
+    private String domain;
     private String description;
 
     private Long branchId;

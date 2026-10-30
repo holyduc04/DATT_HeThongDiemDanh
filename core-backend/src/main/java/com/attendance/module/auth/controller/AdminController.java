@@ -145,8 +145,66 @@ public class AdminController {
             user.setGender(user.getGender().trim().toUpperCase());
         }
 
+        // Hồ sơ nhân sự không phải thao tác phân ca, kể cả khi client gửi shift.
+        user.setShift(null);
+        // Tài khoản không phải nơi xác lập lương, phụ cấp hoặc căn cứ đóng bảo hiểm.
+        user.setBaseSalary(null);
+        user.setInsuranceSalary(null);
+        user.setResponsibilityAllowance(null);
+        user.setOtherAllowance(null);
+
+        // 1. Phân giải Chi nhánh
+        if (user.getBranch() == null || user.getBranch().getId() == null) {
+            branchRepository.findById(1L).ifPresent(user::setBranch);
+        } else {
+            branchRepository.findById(user.getBranch().getId()).ifPresent(user::setBranch);
+        }
+
+        // 2. Phân giải Chức danh
+        if (user.getJobTitleEntity() != null && user.getJobTitleEntity().getId() != null) {
+            jobTitleRepository.findById(user.getJobTitleEntity().getId()).ifPresent(user::setJobTitleEntity);
+        } else if (user.getJobTitle() != null && !user.getJobTitle().isBlank()) {
+            jobTitleRepository.findByTitleCode(user.getJobTitle().trim().toUpperCase())
+                    .ifPresent(user::setJobTitleEntity);
+        }
+
+        // 3. Phân giải Phòng ban theo mô hình phân cấp:
+        // Giám đốc (DIRECTOR/CEO) KHÔNG cần thuộc phòng ban nào (department_id = null)
+        boolean isDirector = user.getJobTitleEntity() != null && (
+                "DIRECTOR".equalsIgnoreCase(user.getJobTitleEntity().getTitleCode())
+                || "CEO".equalsIgnoreCase(user.getJobTitleEntity().getTitleCode())
+                || (user.getJobTitleEntity().getTitleName() != null && user.getJobTitleEntity().getTitleName().toLowerCase().contains("giám đốc"))
+        );
+
+        if (isDirector) {
+            user.setDepartmentEntity(null);
+            user.setDepartment(null);
+        } else {
+            if (user.getDepartmentEntity() != null && user.getDepartmentEntity().getId() != null) {
+                departmentRepository.findById(user.getDepartmentEntity().getId()).ifPresent(user::setDepartmentEntity);
+            } else if (user.getDepartment() != null && !user.getDepartment().isBlank()) {
+                departmentRepository.findByDepartmentCode(user.getDepartment().trim().toUpperCase())
+                        .ifPresent(user::setDepartmentEntity);
+            }
+            if (user.getDepartmentEntity() != null) {
+                user.setDepartment(user.getDepartmentEntity().getDepartmentName());
+                if (user.getBranch() != null && user.getDepartmentEntity().getBranch() != null
+                        && !user.getDepartmentEntity().getBranch().getId().equals(user.getBranch().getId())) {
+                    throw new AppException(ErrorCode.VALIDATION_FAILED, "Phòng ban được chọn không thuộc chi nhánh làm việc!");
+                }
+            }
+            boolean isStandardTitle = user.getJobTitleEntity() != null && (
+                    "DEPT_HEAD".equalsIgnoreCase(user.getJobTitleEntity().getTitleCode())
+                    || "SPECIALIST".equalsIgnoreCase(user.getJobTitleEntity().getTitleCode())
+                    || "OFFICIAL_STAFF".equalsIgnoreCase(user.getJobTitleEntity().getTitleCode())
+            );
+            if (isStandardTitle && user.getDepartmentEntity() == null) {
+                throw new AppException(ErrorCode.VALIDATION_FAILED, "Nhân sự thuộc chức danh này bắt buộc phải thuộc một phòng ban của chi nhánh!");
+            }
+        }
+
         // GẮN MÃ THÔNG MINH CHO USER TRƯỚC ĐỂ PHỤC VỤ CẤP PHÁT EMAIL
-        String newSmartCode = generateSmartEmployeeCode(user.getDepartment());
+        String newSmartCode = generateSmartEmployeeCode(user.getDepartment(), user.getJobTitleEntity());
         user.setEmployeeCode(newSmartCode);
 
         // Tự động cấp phát Email công ty nếu không truyền thủ công
@@ -164,34 +222,6 @@ public class AdminController {
         user.setRole(UserRole.EMPLOYEE.value());
         if (user.getStatus() == null) {
             user.setStatus(AccountStatus.ACTIVE);
-        }
-
-        // Hồ sơ nhân sự không phải thao tác phân ca, kể cả khi client gửi shift.
-        user.setShift(null);
-        // Tài khoản không phải nơi xác lập lương, phụ cấp hoặc căn cứ đóng bảo hiểm.
-        user.setBaseSalary(null);
-        user.setInsuranceSalary(null);
-        user.setResponsibilityAllowance(null);
-        user.setOtherAllowance(null);
-
-        if (user.getBranch() == null || user.getBranch().getId() == null) {
-            branchRepository.findById(1L).ifPresent(user::setBranch);
-        } else {
-            branchRepository.findById(user.getBranch().getId()).ifPresent(user::setBranch);
-        }
-
-        if (user.getDepartmentEntity() != null && user.getDepartmentEntity().getId() != null) {
-            departmentRepository.findById(user.getDepartmentEntity().getId()).ifPresent(user::setDepartmentEntity);
-        } else if (user.getDepartment() != null && !user.getDepartment().isBlank()) {
-            departmentRepository.findByDepartmentCode(user.getDepartment().trim().toUpperCase())
-                    .ifPresent(user::setDepartmentEntity);
-        }
-
-        if (user.getJobTitleEntity() != null && user.getJobTitleEntity().getId() != null) {
-            jobTitleRepository.findById(user.getJobTitleEntity().getId()).ifPresent(user::setJobTitleEntity);
-        } else if (user.getJobTitle() != null && !user.getJobTitle().isBlank()) {
-            jobTitleRepository.findByTitleCode(user.getJobTitle().trim().toUpperCase())
-                    .ifPresent(user::setJobTitleEntity);
         }
 
         String defaultRole = user.getJobTitleEntity() != null
@@ -242,10 +272,15 @@ public class AdminController {
                 : com.attendance.enums.EmploymentStatus.ACTIVE;
 
         compensationAdministrationService.recordAssignment(savedUser, operator, effectiveStartDate);
+        String policyNotes = (effectiveStatus == com.attendance.enums.EmploymentStatus.PROBATION 
+                || effectiveStatus == com.attendance.enums.EmploymentStatus.INTERN)
+                ? "CHÍNH SÁCH ĐẶC BIỆT: Kích hoạt quyền check-in/out linh hoạt trước khi hết ca"
+                : null;
         employmentProfileRepository.save(com.attendance.module.payroll.model.EmploymentProfile.builder()
                 .userId(savedUser.getId())
                 .employmentStatus(effectiveStatus)
                 .startDate(effectiveStartDate)
+                .notes(policyNotes)
                 .build());
         String assignmentRoleCode = UserRole.MANAGER.value().equals(legacyRole)
                 ? "ROLE_LINE_MANAGER"
@@ -547,15 +582,25 @@ public class AdminController {
         return ResponseEntity.ok(ApiResponse.successMessage("Đã xóa nhân viên và dọn dẹp toàn bộ dữ liệu thành công!"));
     }
 
-    private String generateSmartEmployeeCode(String department) {
+    private String generateSmartEmployeeCode(String department, com.attendance.module.auth.model.JobTitle jobTitle) {
         String deptPrefix = "NV";
-        if (department != null) {
-            if (department.equalsIgnoreCase("Phòng Kĩ Thuật"))
+        if (jobTitle != null && (
+                "DIRECTOR".equalsIgnoreCase(jobTitle.getTitleCode())
+                || "CEO".equalsIgnoreCase(jobTitle.getTitleCode())
+                || (jobTitle.getTitleName() != null && jobTitle.getTitleName().toLowerCase().contains("giám đốc")))) {
+            deptPrefix = "GD";
+        } else if (department != null) {
+            String norm = department.toLowerCase();
+            if (norm.contains("vận hành"))
+                deptPrefix = "VH";
+            else if (norm.contains("kỹ thuật") || norm.contains("kĩ thuật"))
                 deptPrefix = "KT";
-            else if (department.equalsIgnoreCase("Phòng Nhân sự"))
+            else if (norm.contains("nhân sự"))
                 deptPrefix = "NS";
-            else if (department.equalsIgnoreCase("Phòng Kinh doanh"))
+            else if (norm.contains("kinh doanh"))
                 deptPrefix = "KD";
+            else if (norm.contains("kế toán") || norm.contains("tài chính"))
+                deptPrefix = "TC";
         }
 
         String yearSuffix = String.valueOf(java.time.Year.now().getValue()).substring(2);

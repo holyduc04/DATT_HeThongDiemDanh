@@ -211,3 +211,14 @@ Khi bắt đầu đề xuất, lập kế hoạch hoặc báo cáo thực hiện
 - Mọi role dùng chung `frontend/src/components/layout/WorkspaceLayout.jsx`. `UI_ROUTES` trong `roleUiMap.tsx` đăng ký component, nhãn, nhóm menu và permission; không tạo layout hoặc danh sách route riêng cho từng role.
 - Giữ bố cục sidebar cũ cho mọi role: danh tính, Đổi mật khẩu và Đăng xuất ở chân sidebar; không chuyển các thao tác tài khoản lên header khi chỉnh layout chung.
 - Sidebar phải hiển thị các nhóm chức năng từ `UI_ROUTES.section` dưới dạng phần có thể mở/thu, tự mở nhóm chứa route hiện tại và chỉ đưa vào nhóm những route có grant hiệu lực. Nhóm phải phản ánh đúng miền quyền đã định nghĩa: chấm công, lịch làm việc, đơn từ và hồ sơ tự phục vụ là các nhóm riêng; không gom tất cả vào `CÁ NHÂN`. Với role nghiệp vụ, các nhóm tự phục vụ đặt sau các nhóm nghiệp vụ. Khóa nhóm theo `portal` và `section` để không trộn route khác miền.
+
+## 12. Quy tắc Làm rõ Yêu cầu & Xác nhận Output (Bắt buộc trước khi triển khai)
+
+- **Mỗi lần nhận yêu cầu từ người dùng, Agent BẮT BUỘC phải hỏi rõ lại yêu cầu và xác định output mong muốn của người dùng là gì trước khi triển khai.**
+- **TUYỆT ĐỐI KHÔNG** được vội vã lao đầu vào sửa code hay thực hiện ngay khi chưa làm rõ:
+  1. Yêu cầu chi tiết và bài toán thực tế cần giải quyết.
+  2. Output cụ thể mong muốn (giao diện hiển thị gì, API xử lý ra sao, dữ liệu thay đổi thế nào).
+  3. Các ràng buộc hoặc edge-case có thể phát sinh.
+- **Quy tắc xác nhận kế hoạch trước khi code:** Sau khi đã thống nhất nội dung triển khai, Agent **BẮT BUỘC** phải tóm tắt lại cho người dùng toàn bộ danh sách các hạng mục cụ thể cần triển khai (những gì sẽ làm, file/module nào sẽ thay đổi). **CHỈ KHI NGƯỜI DÙNG XÁC NHẬN ĐỒNG Ý MỚI ĐƯỢC PHÉP BẮT TAY VÀO TRIỂN KHAI.**
+
+

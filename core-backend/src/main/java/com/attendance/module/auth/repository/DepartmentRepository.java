@@ -23,9 +23,9 @@ public interface DepartmentRepository extends JpaRepository<Department, Long> {
 
     List<Department> findByBranchId(Long branchId);
 
-    List<Department> findByBranchIdAndStatus(Long branchId, String status);
+    List<Department> findByBranchIdAndStatus(Long branchId, com.attendance.enums.AccountStatus status);
 
-    List<Department> findByStatus(String status);
+    List<Department> findByStatus(com.attendance.enums.AccountStatus status);
 
     List<Department> findByParentId(Long parentId);
 

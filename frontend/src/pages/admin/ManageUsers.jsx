@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { userApi } from '../../api/userApi';
 import { branchApi } from '../../api/branchApi';
+import { departmentApi } from '../../api/departmentApi';
 import {
   Users,
   UserPlus,
@@ -49,16 +50,24 @@ export const ManageUsers = () => {
   const [editForm] = Form.useForm();
 
   const loadModalDepartments = async (branchId) => {
-    if (!branchId) {
-      setModalDepartments([]);
-      return;
-    }
     setLoadingModalDepts(true);
     try {
-      const depts = await branchApi.getBranchDepartments(branchId);
+      let depts = [];
+      if (branchId) {
+        depts = await departmentApi.getAllDepartments(false, branchId);
+      }
+      if (!depts || depts.length === 0) {
+        depts = await departmentApi.getAllDepartments(false);
+      }
       setModalDepartments(depts || []);
     } catch (err) {
       console.error('Lỗi tải phòng ban cho modal edit:', err);
+      try {
+        const fallbackDepts = await departmentApi.getAllDepartments(false);
+        setModalDepartments(fallbackDepts || []);
+      } catch {
+        setModalDepartments([]);
+      }
     } finally {
       setLoadingModalDepts(false);
     }
@@ -117,15 +126,21 @@ export const ManageUsers = () => {
   // Tải danh sách phòng ban khi chọn chi nhánh
   useEffect(() => {
     const fetchBranchDepts = async () => {
-      if (branchFilter !== 'ALL') {
-        try {
-          const depts = await branchApi.getBranchDepartments(branchFilter);
+      try {
+        if (branchFilter !== 'ALL') {
+          const depts = await departmentApi.getAllDepartments(false, Number(branchFilter));
           setAvailableDepartments(depts || []);
+        } else {
+          const depts = await departmentApi.getAllDepartments(false);
+          setAvailableDepartments(depts || []);
+        }
+      } catch {
+        try {
+          const fallbackDepts = await departmentApi.getAllDepartments(false);
+          setAvailableDepartments(fallbackDepts || []);
         } catch {
           setAvailableDepartments([]);
         }
-      } else {
-        setAvailableDepartments([]);
       }
     };
     fetchBranchDepts();
@@ -276,6 +291,11 @@ export const ManageUsers = () => {
             onChange={setDeptFilter}
             className="w-full"
             aria-label="Lọc theo phòng ban"
+            onDropdownVisibleChange={(open) => {
+              if (open && availableDepartments.length === 0) {
+                departmentApi.getAllDepartments(false).then((res) => setAvailableDepartments(res || []));
+              }
+            }}
             options={departments.map((d) => ({
               label: d === 'ALL' ? 'Tất cả phòng ban' : d,
               value: d,
@@ -577,13 +597,16 @@ export const ManageUsers = () => {
               <Select
                 placeholder={loadingModalDepts ? 'Đang tải phòng ban...' : 'Chọn phòng ban'}
                 loading={loadingModalDepts}
-              >
-                {modalDepartments.map((d) => (
-                  <Select.Option key={d.id} value={d.id}>
-                    {d.departmentName}
-                  </Select.Option>
-                ))}
-              </Select>
+                onDropdownVisibleChange={(open) => {
+                  if (open && modalDepartments.length === 0) {
+                    loadModalDepartments(editForm.getFieldValue('branchId'));
+                  }
+                }}
+                options={modalDepartments.map((d) => ({
+                  value: d.id,
+                  label: d.departmentName,
+                }))}
+              />
             </Form.Item>
           </div>
 

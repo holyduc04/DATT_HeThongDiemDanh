@@ -1,5 +1,88 @@
 # Frontend Changelog
 
+2026-10-30 ; Changed - Tối ưu form Thêm nhân viên theo luồng phân cấp và hỗ trợ quyền check-in linh hoạt
+
+#### Mô tả:
+- `AddUser.jsx`:
+  + Sắp xếp lại thứ tự trường theo đúng phân cấp tổ chức: Chi nhánh làm việc -> Chức danh -> Phòng ban trực thuộc -> Loại hợp đồng.
+  + Tích hợp `Form.useWatch` theo dõi thời gian thực các trường `branchId`, `jobTitleId`, `employmentStatus`.
+  + Tự động khóa và disabled ô chọn Phòng ban khi chức danh là Giám đốc (`DIRECTOR`, `CEO`, Level 3), hiển thị nhãn *(Không áp dụng - Ban Lãnh đạo)* nhờ gán `departmentId: undefined` chuẩn Ant Design, gỡ bỏ validate bắt buộc và gửi `departmentId: null, department: null`.
+  + Bắt buộc chọn phòng ban trực thuộc chi nhánh đã chọn khi chức danh là Trưởng phòng, Chuyên viên hoặc Nhân viên.
+  + Bổ sung gợi ý tự động kích hoạt quyền check-in linh hoạt trước khi hết ca khi chọn Loại hợp đồng là Thử việc (`PROBATION`) hoặc Thực tập (`INTERN`).
+  + Khắc phục triệt để lỗi ô Select bị hiển thị "Trống" bằng cách chuẩn hóa giải nén dữ liệu API (`Array.isArray(res) ? res : (res?.data || [])`), bật `showSearch`, `optionFilterProp="label"` và cơ chế fallback nạp dữ liệu.
+- Build Docker:
+  + Đóng gói thành công Docker image `attendance-frontend` (`index-BcyZDFa7.js`, 3537 modules).
+  + Xác minh cổng 5173 trả về HTTP 200 và giao diện hoạt động chuẩn xác.
+
+#### Notes:
+- Tuân thủ quy chuẩn Rule 9: toàn bộ nhãn chức danh, chi nhánh, phòng ban chỉ hiển thị tên tiếng Việt thuần, không hiển thị mã kỹ thuật.
+- Không thay đổi layout chung `WorkspaceLayout`.
+
+#### Pending:
+- Không có.
+
+2026-10-29 ; Fix - Tự động đồng bộ quyền người dùng khi reload, mở route Hồ sơ nhân sự cho Admin và sửa dropdown
+
+#### Mô tả:
+- Cập nhật `AuthContext.jsx`: tích hợp `useEffect` tự động gọi `authApi.getMe()` khi app khởi chạy hoặc reload (F5). Đồng bộ tức thời quyền mới từ database vào state và `localStorage`, giải quyết dứt điểm tình trạng bị kẹt quyền cũ khiến menu không hiển thị.
+- Cập nhật `roleUiMap.tsx`: bổ sung `users` (Hồ sơ nhân sự) vào danh mục route của Admin (`/admin/users`), đảm bảo Admin có đường vào tra cứu, quản lý và phân quyền nhân sự.
+- Cập nhật `AddUser.jsx`:
+  + Chuyển Select Chức danh sang sử dụng `options` với nhãn `item.titleName || item.name || item.titleCode`.
+  + Gắn sự kiện `onDropdownVisibleChange` cho ô Select Chi nhánh, Phòng ban và Chức danh, đảm bảo click vào ô Select sẽ luôn kích hoạt API nạp dữ liệu nếu danh sách đang rỗng.
+- Build lại container Docker `attendance-frontend` (`index-Bj_FTqfD.js`), phục vụ gói tĩnh mới nhất lên cổng 5173.
+
+#### Notes:
+- Sau khi reload trang, Admin thấy đầy đủ cả 3 nhóm chức năng: `TỔ CHỨC` (Chi nhánh, Phòng ban), `NHÂN SỰ` (Hồ sơ nhân sự, Thêm nhân viên) và `HỆ THỐNG`.
+- Đã xác minh dropdown nạp đầy đủ dữ liệu từ backend (2 chi nhánh, 4 phòng ban, 7 chức danh).
+
+#### Pending:
+- Không có.
+
+
+2026-10-29 ; Fix - Sửa lỗi dropdown phòng ban không tải dữ liệu và mở quyền xem cơ cấu cho HR
+
+#### Mô tả:
+- Cập nhật `roleUiMap.tsx`:
+  + Cấu hình route `branches` và `departments` chấp nhận cả `org:read` và `org:write`.
+  + Mở lại 2 route `branches` và `departments` trên HR Portal (`/hr/branches`, `/hr/departments`) ở chế độ chỉ xem (`org:read`), chỉ Admin mới có các nút hành động thêm/sửa/xóa (`org:write`).
+- Cập nhật `AddUser.jsx`:
+  + Tích hợp `departmentApi.getAllDepartments(true)` tải trước danh sách phòng ban ngay khi khởi tạo form.
+  + Thêm sự kiện `onDropdownVisibleChange` trên Select phòng ban, chi nhánh và chức danh: tự động kích hoạt API nạp dữ liệu ngay khi click mở dropdown nếu danh sách đang rỗng.
+  + Chuyển Select sang cấu hình `options` chuẩn Ant Design.
+- Cập nhật `ManageUsers.jsx`:
+  + Sửa lỗi bộ lọc phòng ban rỗng khi `branchFilter === 'ALL'`: gọi `departmentApi.getAllDepartments(false)` thay vì gán mảng rỗng.
+  + Cập nhật Modal chỉnh sửa nhân viên: fallback tải phòng ban và bổ sung `onDropdownVisibleChange`.
+- Cập nhật `ManageDepartments.jsx`:
+  + Bổ sung `.catch(() => [])` khi tải danh sách người dùng, tránh lỗi phân quyền chặn việc hiển thị bảng cơ cấu phòng ban.
+
+#### Notes:
+- Đảm bảo mọi component Select/Dropdown trên giao diện đều hoạt động và tự động gọi API khi tương tác.
+- Build hoàn tất thành công.
+
+#### Pending:
+- Chưa kiểm tra runtime với tài khoản HR thực tế trên trình duyệt.
+
+
+
+2026-10-29 ; Changed - Chuyển quản lý Chi nhánh, Phòng ban và Metadata/Master data về Portal Admin
+
+#### Mô tả:
+- Cập nhật `roleUiMap.tsx`:
+  + Đưa `branches` (`/admin/branches`) và `departments` (`/admin/departments`) vào portal Admin thuộc nhóm menu `TỔ CHỨC`.
+  + Đưa `metadata` (`/admin/metadata`) vào portal Admin thuộc nhóm menu `HỆ THỐNG` với bộ quyền `['system:config', 'holiday:manage', 'leave:policy_manage']`.
+  + Gỡ bỏ hoàn toàn `branches`, `departments`, `metadata` khỏi portal của HR (`ROLE_HR_OFFICER`).
+  + Cập nhật `ROLE_UI_MAP` cho `ROLE_ADMIN`, loại bỏ cờ pending cho cấu hình vị trí thiết bị.
+- Cập nhật tài liệu ma trận phân quyền: `docs/reviews/permission-ui-matrix.md`.
+
+#### Notes:
+- Tuân thủ quy tắc Role -> UI: không tạo layout riêng, sử dụng chung `WorkspaceLayout`.
+- Vite build production hoàn tất thành công.
+
+#### Pending:
+- Chưa kiểm thử runtime tương tác UI với tài khoản Admin và HR trên môi trường staging.
+
+
+
 2026-10-29 ; Added - Bổ sung thông tin cá nhân và chuẩn hóa luồng cấp phát tài khoản trên UI
 
 #### Mô tả:

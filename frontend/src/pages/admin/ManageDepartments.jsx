@@ -72,7 +72,7 @@ export const ManageDepartments = () => {
       const [deptRes, branchRes, userRes] = await Promise.all([
         departmentApi.getAllDepartments(false),
         branchApi.getAllBranches(false),
-        userApi.getAllUsers(),
+        userApi.getAllUsers().catch(() => []),
       ]);
       setDepartments(deptRes || []);
       setBranches(branchRes || []);

@@ -46,7 +46,7 @@ public class DepartmentService {
 
     public List<DepartmentResponseDTO> getActiveDepartments() {
         Long tenantId = getCurrentTenantId();
-        return departmentRepository.findByStatus(AccountStatus.ACTIVE.value()).stream()
+        return departmentRepository.findByStatus(AccountStatus.ACTIVE).stream()
                 .map(this::fromEntity)
                 .collect(Collectors.toList());
     }
@@ -56,7 +56,8 @@ public class DepartmentService {
         branchRepository.findById(branchId)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy chi nhánh với ID: " + branchId));
 
-        return departmentRepository.findByBranchId(branchId).stream()
+        List<Department> list = branchId != null ? departmentRepository.findByBranchIdAndStatus(branchId, AccountStatus.ACTIVE) : List.of();
+        return list.stream()
                 .map(this::fromEntity)
                 .collect(Collectors.toList());
     }
@@ -102,6 +103,7 @@ public class DepartmentService {
         Department department = Department.builder()
                 .departmentCode(request.getDepartmentCode().trim().toUpperCase())
                 .departmentName(request.getDepartmentName().trim())
+                .domain(request.getDomain() != null ? request.getDomain().trim().toUpperCase() : null)
                 .description(request.getDescription())
                 .branch(branch)
                 .manager(manager)
@@ -133,6 +135,10 @@ public class DepartmentService {
 
         if (request.getDescription() != null) {
             department.setDescription(request.getDescription().trim());
+        }
+
+        if (request.getDomain() != null) {
+            department.setDomain(request.getDomain().trim().toUpperCase());
         }
 
         if (request.getBranchId() != null) {
@@ -206,6 +212,7 @@ public class DepartmentService {
                 .id(dept.getId())
                 .departmentCode(dept.getDepartmentCode())
                 .departmentName(dept.getDepartmentName())
+                .domain(dept.getDomain())
                 .description(dept.getDescription())
                 .branchId(dept.getBranch() != null ? dept.getBranch().getId() : null)
                 .branchCode(dept.getBranch() != null ? dept.getBranch().getBranchCode() : null)

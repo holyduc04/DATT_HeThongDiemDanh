@@ -1,5 +1,162 @@
 # Changelog
 
+2026-10-30 ; Added - Triển khai Động cơ Phân quyền Đa chiều MDO-RBAC Engine và Migration Flyway V76
+
+#### Mô tả:
+- Database Migration (`V76__org_domain_mapping_and_role_levels.sql`):
+  + Thêm cột `domain VARCHAR(50)` vào bảng `departments`, ánh xạ đúng miền nhiệm vụ chuẩn cho các phòng ban hiện có (`GENERAL`, `HR`, `PAYROLL`, `BUSINESS`, `TECH`).
+  + Tạo bảng ánh xạ miền nhiệm vụ và quyền chuyên môn `domain_permissions`.
+  + Gán quyền chuyên môn: `HR` (quản lý ca kíp, tiếp nhận nhân sự, face ID, xuất bảng công), `PAYROLL` (tính lương, duyệt lương, lệnh chi, BHXH, xuất file lương), `TECH` (thiết bị/địa điểm điểm danh, cấu hình hệ thống), `BUSINESS` (báo cáo phòng ban/xuất báo cáo).
+  + Chuẩn hóa bảng `job_titles`: `CEO` (Level 2, ROLE_DIRECTOR), `DIRECTOR` (Level 1, ROLE_DIRECTOR), `DEPT_HEAD` (Level 1, ROLE_MANAGER), `SPECIALIST` (Level 1, ROLE_SPECIALIST), `OFFICIAL_STAFF` (Level 1, ROLE_STAFF).
+  + Kế thừa 100% Base Permissions cho tất cả các role và chức danh trên trong `job_title_permissions`, `role_permissions` và `role_permission_scope_types`.
+- Core Backend Code:
+  + Bổ sung enum `DIRECTOR`, `SPECIALIST`, `STAFF` trong `UserRole.java`.
+  + Cập nhật `Department.java`, `DepartmentRequestDTO.java`, `DepartmentResponseDTO.java`, `DepartmentService.java` hỗ trợ trường `domain`.
+  + Tạo mới Entity `DomainPermission.java` và Repository `DomainPermissionRepository.java`.
+  + Xây dựng Service `OrganizationPermissionMappingEngine.java` với hàm `derivePermissions`, kiểm tra ràng buộc tổ chức và bộ lọc duyệt nghiêm ngặt (*Strict Level & Scope Gatekeeper*).
+- Unit Tests:
+  + Viết Unit Test `MdoRbacEngineTest.java` kiểm thử đầy đủ 16 kịch bản phân quyền đa chiều, chặn duyệt ngang hàng, chặn duyệt ngược cấp, chặn Chuyên viên duyệt Nhân viên, xử lý an toàn Scope null và kiểm tra phạm vi (scope).
+  + Chạy `mvn test` vượt qua 100% (16/16 tests PASS).
+
+#### Notes:
+- Đảm bảo tính tương thích ngược với các check constraint và schema hiện có.
+- Triệt tiêu hoàn toàn rủi ro Chuyên viên (Rank 2) duyệt Nhân viên (Rank 1).
+
+#### Pending:
+- Áp Flyway migration V76 trên môi trường runtime / database MySQL production khi deploy.
+
+2026-10-30 ; Added - Cai dat va cau hinh Global Chrome DevTools MCP Server
+
+#### Mo ta:
+- Cai dat toan cuc package npm: chrome-devtools-mcp vao he thong Node.js.
+- Cap nhat cau hinh MCP toan cuc tai C:\Users\Admin\.gemini\config\mcp_config.json, bo sung MCP server chrome-devtools chay che do --headless voi D:\NodeJS\node.exe.
+- Cho phep bat ky subagent va agent nao trong he thong deu co the su dung cac cong cu Chrome DevTools de tu dong hoa trinh duyet, kiem tra hieu nang, phan tich DOM va debug ung dung web.
+
+#### Notes:
+- Cau hinh ap dung toan cuc cho moi agent session.
+
+#### Pending:
+- Khong co.
+
+2026-10-30 ; Changed - Chuẩn hóa phân cấp chức danh, kế thừa 100% Base Permissions cho mọi vai trò & người dùng, khắc phục lỗi font tiếng Việt và bảo vệ Telemetry
+
+#### Mô tả:
+- Database (`V74`, `V75__inherit_all_base_permissions_across_all_roles_and_users.sql`):
+  + Chuẩn hóa triệt để bảng mã Unicode tiếng Việt utf8mb4 cho `branches`, `departments`, `job_titles`, loại bỏ hoàn toàn các ký tự lỗi hỏi chấm `?`.
+  + Thêm 2 phòng ban mẫu trực thuộc Chi nhánh Hà Nội (`branch_id = 4`): `Phòng Vận hành & Kinh doanh` (`HN-OPS`), `Phòng Kỹ thuật & Triển khai` (`HN-TECH`).
+  + Chuẩn hóa 4 chức danh nòng cốt theo mô hình phân cấp:
+    * `DIRECTOR` (Level 3 - Giám đốc): Lãnh đạo cao nhất đơn vị, quản lý Trưởng phòng, không bắt buộc thuộc phòng ban (`department_id = null`).
+    * `DEPT_HEAD` (Level 2 - Trưởng phòng): Quản lý phòng ban, quản lý cả Nhân viên và Chuyên viên trong phòng ban của mình, bắt buộc thuộc phòng ban.
+    * `SPECIALIST` (Level 1 - Chuyên viên): Chuyên môn, bắt buộc thuộc phòng ban.
+    * `OFFICIAL_STAFF` (Level 1 - Nhân viên): Tác nghiệp, bắt buộc thuộc phòng ban. Nhân viên và Chuyên viên ngang hàng (Level 1), không ai quản lý ai.
+  + Kế thừa 100% Base Permissions tự phục vụ cá nhân (`attendance:checkin`, `attendance:read_own`, `leave:submit_own`, `leave:read_own`, `leave:cancel_own`, `leave:submit`, `correction:submit`, `schedule:read_own`, `payroll:read_own`, `user:read_own`, `user:update_contact_own`, `user:update_bank_own`, `face:register_first`, `face:request_reregister`, `schedule:read`, `shift:read`) cho:
+    * 100% các vai trò (`ROLE_ADMIN`, `ROLE_EXECUTIVE`, `ROLE_LINE_MANAGER`, `ROLE_EMPLOYEE`, `ROLE_HR_OFFICER`, `ROLE_PAYROLL_OFFICER`) trong `role_permissions` và `role_permission_scope_types` (gán `SCOPE_SELF`). Khắc phục lỗi Quản trị viên `ROLE_ADMIN` bị thiếu `user:read_own` dẫn đến lỗi HTTP 403 khi truy cập hồ sơ cá nhân `/api/v1/profile`.
+    * 100% các chức danh trong `job_title_permissions`.
+    * Cấp phát trực tiếp 100% Base Permissions với `SCOPE_SELF` vào `permission_grants` cho toàn bộ tài khoản nhân sự hiện có trong hệ thống.
+- Backend Code:
+  + `AdminController.java`:
+    * Hỗ trợ chức danh Giám đốc (`DIRECTOR` / `CEO`) tạo tài khoản không cần phòng ban (`departmentEntity = null`, `department = null`), tự động sinh mã nhân viên bắt đầu bằng `GD...`.
+    * Bắt buộc phòng ban đối với các chức danh nòng cốt khác (`DEPT_HEAD`, `SPECIALIST`, `OFFICIAL_STAFF`), ném ngoại lệ `AppException(ErrorCode.VALIDATION_FAILED, "Nhân sự thuộc chức danh này bắt buộc phải thuộc một phòng ban của chi nhánh!")` khi thiếu phòng ban.
+    * Tự động đồng bộ tên phòng ban `user.setDepartment(user.getDepartmentEntity().getDepartmentName())` khi client truyền entity phòng ban, đảm bảo sinh mã thông minh chính xác theo phòng ban (`VH` cho Vận hành, `KT` cho Kỹ thuật, `NS` cho Nhân sự, `KD` cho Kinh doanh, `TC` cho Kế toán - Tài chính).
+    * Kiểm tra tính hợp lệ về mối quan hệ phân cấp: Ném ngoại lệ HTTP 400 nếu phòng ban được chọn không thuộc chi nhánh làm việc đã chọn.
+  + `SecurityConfig.java`:
+    * Cấu hình tường minh `.requestMatchers("/api/v1/system/monitoring/**").hasAuthority("system:config")` để bảo vệ và mở quyền truy cập telemetry giám sát hệ thống cho Quản trị viên IT.
+  + Unit Tests:
+    * Bổ sung 5 test case trong `AdminControllerCreateUserTest.java` (tạo admin, tạo giám đốc không phòng ban, kiểm tra bắt buộc phòng ban, kiểm tra phòng ban sai chi nhánh, kiểm tra sinh mã thông minh theo phòng ban).
+    * Bổ sung `SystemMonitoringControllerSecurityTest.java` xác minh phân quyền endpoint telemetry. Toàn bộ 17/17 tests PASS 100%.
+- Frontend (`AddUser.jsx`):
+  + Phân cấp luồng chọn: Chi nhánh làm việc -> Chức danh -> Phòng ban trực thuộc -> Loại hợp đồng.
+  + Khóa mờ ô Phòng ban khi chọn Giám đốc, hiển thị *(Không áp dụng - Ban Lãnh đạo)* với `departmentId: undefined`, gỡ validate bắt buộc.
+  + Bắt buộc chọn phòng ban của chi nhánh đối với Trưởng phòng, Chuyên viên, Nhân viên.
+  + Tự động hiển thị chính sách kích hoạt check-in linh hoạt trước khi hết ca khi chọn Thử việc (`PROBATION`) hoặc Thực tập (`INTERN`).
+
+#### Notes:
+- Đã build lại Docker images `attendance-core-backend` và `attendance-frontend`, nghiệm thu runtime qua API:
+  + Đăng nhập Admin thành công, truy cập `/api/v1/profile` trả về HTTP 200 OK.
+  + Toàn bộ người dùng trong DB có 0 missing base permissions.
+  + API `/api/v1/system/monitoring/health` và `/api/v1/system/monitoring/metrics` trả HTTP 200 kèm đầy đủ telemetry hệ thống.
+  + Tạo Giám đốc không phòng ban thành công (`GD26002`, `department = null`).
+  + Tạo Nhân viên không phòng ban bị chặn chính xác với HTTP 400.
+  + Tạo Nhân viên chọn phòng ban khác chi nhánh bị chặn chính xác với HTTP 400.
+  + Tạo Nhân viên chọn đúng phòng ban chi nhánh thành công (`VH26001`, `department = Phòng Vận hành & Kinh doanh`).
+
+#### Pending:
+- Không có.
+
+2026-10-29 ; Added - Bo sung quy tac bat buoc xac nhan danh sach trien khai truoc khi code vao AGENTS.md
+
+#### Mo ta:
+- Cap nhat AGENTS.md bo sung Muc 12: Bat buoc Agent phai hoi ro yeu cau, output mong muon; sau khi thong nhat, phai tom tat lai danh sach cac hang muc can trien khai, chi khi user dong y moi duoc phep bat tay vao trien khai.
+
+#### Notes:
+- Ap dung ngay lap tuc cho moi task.
+
+#### Pending:
+- Khong co.
+
+2026-10-29 ; Added - Bo sung quy tac bat buoc lam ro yeu cau va xac nhan output vao AGENTS.md
+
+#### Mo ta:
+- Cap nhat AGENTS.md bo sung Muc 12: Bat buoc Agent phai hoi ro lai yeu cau va output mong muon cua nguoi dung truoc khi trien khai bat ky ma nguon nao, tuyet doi khong duoc lao dau vao lam ngay.
+
+#### Notes:
+- Ap dung ngay cho moi tuong tac va cac task tiep theo.
+
+#### Pending:
+- Khong co.
+
+2026-10-29 ; Fix - Sửa lỗi 500 Type Mismatch Enum AccountStatus, đồng bộ quyền tự động và build lại Docker toàn hệ thống
+
+#### Mô tả:
+- Backend:
+  + Sửa triệt để lỗi `InvalidDataAccessApiUsageException: Argument [ACTIVE] of type String did not match parameter type AccountStatus` trên các Repository (`BranchRepository`, `DepartmentRepository`, `JobTitleRepository`) và Service tương ứng. Đảm bảo các API `GET /api/v1/branches?activeOnly=true`, `GET /api/v1/departments?activeOnly=true`, `GET /api/v1/job-titles?activeOnly=true` không còn bị HTTP 500 và trả về 100% dữ liệu hoạt động.
+  + Bổ sung endpoint `GET /api/v1/auth/me` phục vụ đồng bộ tức thời quyền của người dùng đang đăng nhập từ database.
+- Frontend:
+  + Cập nhật `AuthContext.jsx`: tự động gọi `/api/v1/auth/me` khi mở ứng dụng/F5, cập nhật ngay quyền mới vào `localStorage` và React state mà không yêu cầu người dùng phải đăng xuất.
+  + Cập nhật `roleUiMap.tsx`: bổ sung route `/admin/users` (Hồ sơ nhân sự) vào menu Admin, cùng với `/admin/branches` và `/admin/departments`.
+  + Cập nhật `AddUser.jsx`: chuẩn hóa dữ liệu các ô Select (Chức danh, Chi nhánh, Phòng ban) với cơ chế tự động kích hoạt API nạp khi click mở dropdown.
+- DevOps / Build:
+  + Biên dịch Maven và Vite build production.
+  + Build lại hoàn chỉnh Docker image cho cả `frontend` (`attendance-frontend`) và `backend` (`attendance-core-backend`).
+  + Khởi động lại các container và kiểm thử tự động (verification) qua API thật.
+
+#### Notes:
+- Đã kiểm tra kết quả qua API thật: Đăng nhập thành công, session `/me` lấy đúng 15 quyền của Admin, nạp 2 chi nhánh, 4 phòng ban và 7 chức danh không còn lỗi 500.
+
+#### Pending:
+- Không có.
+
+
+2026-10-29 ; Fix - Khắc phục gọi API nạp phòng ban và mở quyền xem cơ cấu tổ chức cho HR
+
+#### Mô tả:
+- Backend: Cập nhật `DepartmentService.getDepartmentsByBranch` fallback danh sách phòng ban hoạt động; hoàn thiện migration V73 cấp quyền đọc/ghi phù hợp.
+- Frontend: Cập nhật `roleUiMap.tsx` cho phép HR xem chi nhánh và phòng ban (`org:read`), Admin toàn quyền cấu hình (`org:write`). Sửa lỗi các Select phòng ban trong `AddUser.jsx` và `ManageUsers.jsx` không kích hoạt API khi click.
+- Tài liệu: Đồng bộ `permission-ui-matrix.md`.
+
+#### Notes:
+- Toàn bộ component Select trên UI đều có cơ chế tải trước và kích hoạt nạp API khi click mở dropdown.
+
+#### Pending:
+- Chưa kiểm thử runtime chuyển đổi vai trò trực tiếp trên trình duyệt.
+
+
+
+2026-10-29 ; Changed - Chuyển giao quản lý Chi nhánh, Phòng ban và Master data cho Admin IT
+
+#### Mô tả:
+- Core Backend: Migration V73 cấp lại `org:read`, `org:write`, `org:structure_approve`, `org:device_location_manage`, `holiday:manage`, `leave:policy_manage` cho `ROLE_ADMIN`; thu hồi `org:write`, `holiday:manage`, `leave:policy_manage` khỏi `ROLE_HR_OFFICER`.
+- Frontend: Cập nhật `roleUiMap.tsx` chuyển route `/admin/branches`, `/admin/departments` vào nhóm `TỔ CHỨC` và `/admin/metadata` vào nhóm `HỆ THỐNG` cho Admin; gỡ bỏ 3 route này khỏi portal của HR.
+- Tài liệu: Cập nhật ma trận phân quyền `docs/reviews/permission-ui-matrix.md`.
+
+#### Notes:
+- HR tập trung vào nghiệp vụ nhân sự/vận hành, Admin chịu trách nhiệm quản lý cơ cấu tổ chức, hạ tầng chi nhánh (Geofence, IP) và dữ liệu danh mục/metadata tập trung.
+
+#### Pending:
+- Chưa kiểm thử trình duyệt thực tế khi chuyển đổi qua lại giữa tài khoản Admin và HR.
+
+
+
 2026-10-29 ; Added - Bổ sung thông tin cá nhân hồ sơ nhân sự và tự động cấp phát hòm thư công vụ
 
 #### Mô tả:

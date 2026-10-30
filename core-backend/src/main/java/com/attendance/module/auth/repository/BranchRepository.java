@@ -13,7 +13,7 @@ import java.util.Optional;
 @Repository
 public interface BranchRepository extends JpaRepository<Branch, Long> {
     Optional<Branch> findByBranchCode(String branchCode);
-    List<Branch> findByStatus(String status);
+    List<Branch> findByStatus(com.attendance.enums.AccountStatus status);
     Optional<Branch> findByIsHeadquartersTrue();
     boolean existsByBranchCode(String branchCode);
 
