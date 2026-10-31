@@ -34,6 +34,7 @@ const icons = {
   disbursements: BadgeDollarSign,
   'audit-logs': ShieldAlert,
   metadata: Sliders,
+  policies: FileText,
   'system-monitoring': Activity,
   roles: Shield,
 };

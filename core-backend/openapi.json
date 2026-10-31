@@ -30,6 +30,9 @@
     "name" : "Department Management",
     "description" : "APIs quản lý danh mục phòng ban & cơ cấu tổ chức doanh nghiệp"
   }, {
+    "name" : "Policy Catalog",
+    "description" : "Danh mục chính sách công khai và giới hạn theo quyền"
+  }, {
     "name" : "Leave Type Management",
     "description" : "APIs quản lý danh mục chính sách & loại nghỉ phép"
   }, {
@@ -326,6 +329,96 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ApiResponseUserResponseDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/policies/{id}" : {
+      "get" : {
+        "tags" : [ "Policy Catalog" ],
+        "summary" : "Xem chi tiết chính sách trong phạm vi được cấp quyền",
+        "operationId" : "get",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put" : {
+        "tags" : [ "Policy Catalog" ],
+        "summary" : "Cập nhật chính sách",
+        "operationId" : "update",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Request"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete" : {
+        "tags" : [ "Policy Catalog" ],
+        "summary" : "Ngừng áp dụng chính sách",
+        "operationId" : "deactivate",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
                 }
               }
             }
@@ -2245,6 +2338,52 @@
         }
       }
     },
+    "/api/v1/policies" : {
+      "get" : {
+        "tags" : [ "Policy Catalog" ],
+        "summary" : "Lấy chính sách đang hiệu lực trong phạm vi người dùng được xem",
+        "operationId" : "list_1",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post" : {
+        "tags" : [ "Policy Catalog" ],
+        "summary" : "Tạo chính sách",
+        "operationId" : "create",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Request"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/payroll/workflow/revisions/{id}/verify" : {
       "post" : {
         "tags" : [ "payroll-workflow-controller" ],
@@ -2465,7 +2604,7 @@
     "/api/v1/payroll/adjustments" : {
       "get" : {
         "tags" : [ "payroll-adjustment-case-controller" ],
-        "operationId" : "list_1",
+        "operationId" : "list_2",
         "responses" : {
           "200" : {
             "description" : "OK",
@@ -2481,7 +2620,7 @@
       },
       "post" : {
         "tags" : [ "payroll-adjustment-case-controller" ],
-        "operationId" : "create",
+        "operationId" : "create_1",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -2890,7 +3029,7 @@
     "/api/v1/payroll/adjustment-settlements/{runId}/obligation" : {
       "post" : {
         "tags" : [ "payroll-adjustment-settlement-controller" ],
-        "operationId" : "create_1",
+        "operationId" : "create_2",
         "parameters" : [ {
           "name" : "runId",
           "in" : "path",
@@ -5118,6 +5257,44 @@
         }
       }
     },
+    "/api/v1/policies/permissions" : {
+      "get" : {
+        "tags" : [ "Policy Catalog" ],
+        "summary" : "Lấy danh sách quyền để giới hạn chính sách riêng tư",
+        "operationId" : "permissions",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListPermissionOption"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/policies/departments" : {
+      "get" : {
+        "tags" : [ "Policy Catalog" ],
+        "summary" : "Lấy danh sách phòng ban để giới hạn phạm vi chính sách riêng tư",
+        "operationId" : "departments",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListDepartmentOption"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/permissions" : {
       "get" : {
         "tags" : [ "rbac-controller" ],
@@ -5263,7 +5440,7 @@
     "/api/v1/payroll/adjustments/{id}" : {
       "get" : {
         "tags" : [ "payroll-adjustment-case-controller" ],
-        "operationId" : "get",
+        "operationId" : "get_1",
         "parameters" : [ {
           "name" : "id",
           "in" : "path",
@@ -5317,7 +5494,7 @@
     "/api/v1/payroll/adjustments/{caseId}/runs" : {
       "get" : {
         "tags" : [ "payroll-adjustment-run-controller" ],
-        "operationId" : "list_2",
+        "operationId" : "list_3",
         "parameters" : [ {
           "name" : "caseId",
           "in" : "path",
@@ -5344,7 +5521,7 @@
     "/api/v1/payroll/adjustments/runs/{id}" : {
       "get" : {
         "tags" : [ "payroll-adjustment-run-controller" ],
-        "operationId" : "get_1",
+        "operationId" : "get_2",
         "parameters" : [ {
           "name" : "id",
           "in" : "path",
@@ -5457,7 +5634,7 @@
     "/api/v1/payroll/adjustment-settlements/{runId}" : {
       "get" : {
         "tags" : [ "payroll-adjustment-settlement-controller" ],
-        "operationId" : "get_2",
+        "operationId" : "get_3",
         "parameters" : [ {
           "name" : "runId",
           "in" : "path",
@@ -6405,6 +6582,18 @@
           "updatedAt" : {
             "type" : "string",
             "format" : "date-time"
+          },
+          "director" : {
+            "type" : "boolean"
+          },
+          "manager" : {
+            "type" : "boolean"
+          },
+          "staff" : {
+            "type" : "boolean"
+          },
+          "specialist" : {
+            "type" : "boolean"
           }
         }
       },
@@ -11648,6 +11837,110 @@
         },
         "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
       },
+      "ApiResponseListPermissionOption" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "array",
+            "description" : "Dữ liệu trả về (payload)",
+            "items" : {
+              "$ref" : "#/components/schemas/PermissionOption"
+            }
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "PermissionOption" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "module" : {
+            "type" : "string"
+          }
+        },
+        "description" : "Dữ liệu trả về (payload)"
+      },
+      "ApiResponseListDepartmentOption" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "array",
+            "description" : "Dữ liệu trả về (payload)",
+            "items" : {
+              "$ref" : "#/components/schemas/DepartmentOption"
+            }
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "DepartmentOption" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "description" : "Dữ liệu trả về (payload)"
+      },
       "ApiResponseListPermissionDTO" : {
         "type" : "object",
         "properties" : {
@@ -13435,13 +13728,13 @@
       "PageUserResponseDTO" : {
         "type" : "object",
         "properties" : {
-          "totalPages" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
           "totalElements" : {
             "type" : "integer",
             "format" : "int64"
+          },
+          "totalPages" : {
+            "type" : "integer",
+            "format" : "int32"
           },
           "size" : {
             "type" : "integer",
@@ -13463,9 +13756,6 @@
               "$ref" : "#/components/schemas/SortObject"
             }
           },
-          "pageable" : {
-            "$ref" : "#/components/schemas/PageableObject"
-          },
           "first" : {
             "type" : "boolean"
           },
@@ -13475,6 +13765,9 @@
           "numberOfElements" : {
             "type" : "integer",
             "format" : "int32"
+          },
+          "pageable" : {
+            "$ref" : "#/components/schemas/PageableObject"
           },
           "empty" : {
             "type" : "boolean"

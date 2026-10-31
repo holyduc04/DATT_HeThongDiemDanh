@@ -86,6 +86,18 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/permissions/**").hasAuthority("role:manage")
                         .requestMatchers("/api/v1/roles/**").hasAuthority("role:manage")
 
+                        // Policy catalog: public visibility still requires an authenticated account and policy:read.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/policies/permissions", "/api/v1/policies/departments")
+                        .hasAnyAuthority("policy:manage", "system:config")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/policies", "/api/v1/policies/*")
+                        .hasAuthority("policy:read")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/policies")
+                        .hasAnyAuthority("policy:manage", "system:config")
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/policies/*")
+                        .hasAnyAuthority("policy:manage", "system:config")
+                        .requestMatchers(HttpMethod.DELETE, "/api/v1/policies/*")
+                        .hasAnyAuthority("policy:manage", "system:config")
+
                         .requestMatchers(HttpMethod.POST, "/api/v1/admin/face/**").hasAuthority("face:manage")
                         .requestMatchers(HttpMethod.POST, "/api/v1/admin/users/**").hasAuthority("user:create")
                         .requestMatchers(HttpMethod.PUT, "/api/v1/admin/users/**").hasAuthority("user:update")
@@ -189,7 +201,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/v1/leaves/overtime-policies")
                         .hasAuthority("leave:policy_manage")
                         .requestMatchers(HttpMethod.GET, "/api/v1/leaves/overtime-policies")
-                        .hasAuthority("leave:policy_manage")
+                        .hasAnyAuthority("leave:policy_manage", "leave:read_own", "policy:read")
                         .requestMatchers(HttpMethod.POST, "/api/v1/leaves/*/attachment")
                         .hasAnyAuthority("leave:submit", "leave:submit_own", "leave:policy_manage")
                         .requestMatchers(HttpMethod.PUT, "/api/v1/leaves/*/cancel")
