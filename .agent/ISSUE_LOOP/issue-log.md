@@ -1,5 +1,77 @@
 # Issue Log
 
+## IL-073 — Chưa có danh mục chính sách tách biệt và kiểm soát quyền xem
+
+- Status: Resolved
+- Severity: High
+- Module: core-backend / frontend / RBAC / database
+- Tags: `policy-catalog`, `PUBLIC`, `PRIVATE`, `permission-scope`, `privacy`
+- First seen: 2026-10-31
+- Last seen: 2026-10-31
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom
+- Hệ thống mới có `system_metadata` cho tham số cấu hình, chưa có kho văn bản chính sách có mức hiển thị và giới hạn đối tượng đọc.
+
+### Reproduction
+- Không có bảng chính sách hoặc API/UI danh mục riêng; metadata đang được dùng cho cấu hình kỹ thuật/nghiệp vụ.
+
+### Root cause
+- Verified root cause: mô hình dữ liệu và contract hiện tại chỉ biểu diễn cấu hình dạng key/value, không biểu diễn văn bản, audience, quyền đọc hoặc phạm vi phòng ban.
+
+### Resolution / workaround
+- Thêm V79 và module policy riêng; PUBLIC/PRIVATE, required permission, tùy chọn department scope, API authz và trang xem/quản lý.
+
+### Prevention
+- Không dùng `system_metadata` làm kho nội dung chính sách; PRIVATE phải được lọc ở backend theo grant hiệu lực và scope lưu trên policy.
+
+### Verification
+- Unit test kiểm tra quyền permission/phòng ban và ẩn metadata access cho người đọc thường: 2/2 pass.
+- Flyway V79 áp thành công trên MySQL Docker; xác nhận role mapping và user grants (`policy:read`: 11 tài khoản; `policy:manage`: 4 tài khoản).
+- OpenAPI generator, frontend production build/lint thành công; API danh sách không token trả 403.
+- Chưa chạy luồng UI/API với token từng role; không kết luận nghiệm thu toàn bộ theo tài khoản demo.
+
+### History
+- 2026-10-31: triển khai danh mục riêng, xác minh migration, API boundary và quyền đọc; còn thiếu nghiệm thu phiên đăng nhập từng role.
+
+## IL-072 — Miền GENERAL chưa có quyền duyệt cấp công ty hiệu lực
+
+- Status: Resolved
+- Severity: High
+- Module: core-backend / RBAC / database
+- Tags: `MDO-RBAC`, `GENERAL`, `permission-grant`, `approval-scope`
+- First seen: 2026-10-31
+- Last seen: 2026-10-31
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom
+- Ban Giám đốc có trách nhiệm duyệt hồ sơ chuyển cấp từ các đơn vị nhưng miền `GENERAL` chưa có mapping quyền trong `domain_permissions`.
+- Chỉ thêm mapping domain không đủ làm quyền có hiệu lực; role bundle và grant đang chạy cũng phải có permission cùng scope.
+
+### Reproduction
+- Trước V78, truy vấn `domain_permissions` không có `GENERAL`; Flyway ở V77.
+
+### Root cause
+- Verified root cause: V76 tạo bảng và mapping cho HR, Payroll, Tech, Business nhưng bỏ `GENERAL`; ROLE_EXECUTIVE chưa được đồng bộ như một bundle quyền duyệt cấp công ty thống nhất.
+
+### Resolution / workaround
+- V78 thêm 15 quyền phê duyệt/giám sát cho domain `GENERAL`, đồng bộ vào `ROLE_EXECUTIVE` với `SCOPE_TENANT` và materialize grant cho các tài khoản đang mang role này.
+- Engine chỉ suy diễn quyền `GENERAL` cho CEO/ROLE_EXECUTIVE/Director cấp công ty; không cấp theo phòng ban cho Admin IT hoặc nhân viên khác.
+
+### Prevention
+- Khi thêm domain permission, đồng bộ mapping, role bundle, scope mapping và grant hiện hữu; không coi bảng domain mapping là bằng chứng grant runtime.
+- Quyền domain cấp công ty chỉ được gắn vào role lãnh đạo và phải dùng scope toàn công ty có chủ đích.
+
+### Verification
+- Backend/frontend Docker build thành công; Flyway áp V78 thành công.
+- Đã truy vấn DB xác nhận mapping `GENERAL` có 15 quyền và ba tài khoản `ROLE_EXECUTIVE` có đủ grant `SCOPE_TENANT`.
+- `ROLE_ADMIN` không nhận thêm grant từ V78; hai quyền giao nhau (`leave:policy_manage`, `org:structure_approve`) vốn đã tồn tại từ role assignment Admin trước migration và không bị thay đổi trong task này.
+
+### History
+- 2026-10-31: ghi nhận và xử lý thiếu quyền phê duyệt cấp công ty của miền GENERAL.
+
 ## IL-070 — Đơn tự phục vụ nhận dữ liệu rỗng, trùng và sai ca thực tế
 
 - Status: Investigating

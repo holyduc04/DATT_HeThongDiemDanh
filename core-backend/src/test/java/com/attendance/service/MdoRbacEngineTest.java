@@ -653,4 +653,67 @@ class MdoRbacEngineTest {
         assertEquals(ErrorCode.FORBIDDEN, ex2.getErrorCode());
         assertTrue(ex2.getMessage().contains("ngoài chi nhánh"));
     }
+
+    private static final Set<String> SELF_SERVICE_CROSS_DOMAIN = Set.of(
+            "payroll:read_own", "compensation:read_own", "insurance:read_own",
+            "salary-advance:read_own", "salary-advance:submit_own",
+            "leave:read_own", "leave:submit_own", "attendance:read_own",
+            "schedule:read_own", "user:read_own", "user:update_bank_own", "policy:read");
+
+    @Test
+    @DisplayName("17. Nhân viên phòng Kỹ thuật xem được quyền lợi cá nhân ở mọi miền nhưng không có quyền quản lý miền khác")
+    void testTechStaff_HasCrossDomainSelfService_NoForeignDomainManagement() {
+        User techStaff = User.builder().id(1001L).fullName("Nhân viên Kỹ thuật")
+                .jobTitleEntity(staffTitle).departmentEntity(techDept).branch(hqBranch).build();
+
+        Set<String> permissions = engine.derivePermissions(techStaff, staffTitle, techDept);
+
+        assertTrue(permissions.containsAll(SELF_SERVICE_CROSS_DOMAIN), "Thiếu quyền lợi cá nhân xuyên miền");
+        assertFalse(permissions.contains("payroll:read_all"), "Không được xem lương người khác");
+        assertFalse(permissions.contains("payroll:calculate"), "Không được tính lương");
+        assertFalse(permissions.contains("insurance:enrollment_manage"), "Không được quản lý bảo hiểm");
+        assertFalse(permissions.contains("salary-advance:read"), "Không được xem tạm ứng người khác");
+    }
+
+    @Test
+    @DisplayName("18. Nhân viên & Chuyên viên chỉ xem lịch ca của mình; Trưởng phòng trở lên xem được lịch ca phòng")
+    void testScheduleRead_OnlyDeptHeadAndAbove() {
+        User staff = User.builder().id(1101L).jobTitleEntity(staffTitle).departmentEntity(salesDept).branch(hqBranch).build();
+        User specialist = User.builder().id(1102L).jobTitleEntity(specialistTitle).departmentEntity(hrDept).branch(hqBranch).build();
+        User deptHead = User.builder().id(1103L).jobTitleEntity(deptHeadTitle).departmentEntity(salesDept).branch(hqBranch).build();
+        User director = User.builder().id(1104L).jobTitleEntity(directorTitle).branch(hqBranch).build();
+        User ceo = User.builder().id(1105L).jobTitleEntity(ceoTitle).branch(hqBranch).build();
+
+        Set<String> staffPerms = engine.derivePermissions(staff, staffTitle, salesDept);
+        Set<String> specialistPerms = engine.derivePermissions(specialist, specialistTitle, hrDept);
+        assertTrue(staffPerms.contains("schedule:read_own"));
+        assertFalse(staffPerms.contains("schedule:read"), "Nhân viên không được xem lịch ca phòng");
+        assertTrue(specialistPerms.contains("schedule:read_own"));
+        assertFalse(specialistPerms.contains("schedule:read"), "Chuyên viên (kể cả phòng Nhân sự) không được xem lịch ca phòng");
+
+        assertTrue(engine.derivePermissions(deptHead, deptHeadTitle, salesDept).contains("schedule:read"));
+        assertTrue(engine.derivePermissions(director, directorTitle, null).contains("schedule:read"));
+        assertTrue(engine.derivePermissions(ceo, ceoTitle, null).contains("schedule:read"));
+
+        assertFalse(engine.canViewDepartmentSchedule(staff));
+        assertFalse(engine.canViewDepartmentSchedule(specialist));
+        assertTrue(engine.canViewDepartmentSchedule(deptHead));
+        assertTrue(engine.canViewDepartmentSchedule(director));
+        assertTrue(engine.canViewDepartmentSchedule(ceo));
+    }
+
+    @Test
+    @DisplayName("19. Tách 2 lớp quyền: tự phục vụ xuyên miền và quản lý/chuyên môn theo miền")
+    void testLayeredPermissions_SplitSelfServiceAndDomain() {
+        User accountant = User.builder().id(1201L).jobTitleEntity(specialistTitle).departmentEntity(accDept).branch(hqBranch).build();
+
+        OrganizationPermissionMappingEngine.LayeredPermissions layered =
+                engine.deriveLayeredPermissions(accountant, specialistTitle, accDept);
+
+        assertTrue(layered.selfServicePermissions().containsAll(SELF_SERVICE_CROSS_DOMAIN));
+        assertTrue(layered.domainPermissions().contains("payroll:calculate"));
+        assertFalse(layered.domainPermissions().contains("payroll:read_own"));
+        assertFalse(layered.managementPermissions().contains("schedule:read"));
+        assertTrue(layered.effectivePermissions().containsAll(layered.selfServicePermissions()));
+    }
 }

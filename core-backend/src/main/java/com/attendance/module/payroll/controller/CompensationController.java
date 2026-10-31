@@ -62,7 +62,7 @@ public class CompensationController {
             List<CompensationAdministrationService.PayrollSlipView> approvedPayrollSlips) {}
 
     @GetMapping("/me")
-    @PreAuthorize("hasAuthority('payroll:read_own')")
+    @PreAuthorize("hasAnyAuthority('payroll:read_own', 'compensation:read_own', 'insurance:read_own')")
     public ResponseEntity<ApiResponse<OwnCompensation>> ownCompensation() {
         User user = authenticatedUsers.getCurrentUser();
         return ResponseEntity.ok(ApiResponse.success(new OwnCompensation(

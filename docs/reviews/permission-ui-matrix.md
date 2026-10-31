@@ -100,6 +100,8 @@ Bộ demo hiện có bảy tài khoản đại diện sáu role: `admin@congty.c
 
 | `payroll:adjustment_create`, `payroll:hr_confirm`, `payroll:approve`, `disbursement:create`, `disbursement:sign_approve`, `payroll:export_unc`, `payroll:reconcile_paid` | `/{hr|payroll|executive}/payroll-adjustments` | Có UI theo từng bước của đúng role; chỉ chứng từ thu hồi đã được người kế toán khác xác minh mới tất toán. |
 
+| `policy:read`, `policy:manage` | `/employee/policies`; `/admin/policies` | Có danh mục tách biệt PUBLIC/PRIVATE. PRIVATE yêu cầu permission hiệu lực, tùy chọn giới hạn phòng ban; HR/Executive quản lý bằng `policy:manage`, Admin bằng `system:config`. |
+
 ### Quyền chưa có workflow hoàn chỉnh
 
 | Nhóm quyền | Permission | Rào cản hiện tại |

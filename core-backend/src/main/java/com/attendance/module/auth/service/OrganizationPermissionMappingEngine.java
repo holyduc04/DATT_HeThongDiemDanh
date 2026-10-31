@@ -32,7 +32,8 @@ public class OrganizationPermissionMappingEngine {
 
     private final DomainPermissionRepository domainPermissionRepository;
 
-    // 1. 100% Base Permissions (Cổng Tự Phục Vụ Nhân Viên - ESS)
+    // 1. 100% Base Permissions (Quyền lợi cá nhân tự phục vụ xuyên miền - ESS)
+    // Lưu ý: chỉ gồm schedule:read_own (lịch cá nhân), KHÔNG gồm schedule:read (lịch cả phòng)
     public static final Set<String> BASE_PERMISSIONS = Collections.unmodifiableSet(new LinkedHashSet<>(Arrays.asList(
             "attendance:checkin",
             "attendance:read_own",
@@ -42,8 +43,11 @@ public class OrganizationPermissionMappingEngine {
             "leave:submit",
             "correction:submit",
             "schedule:read_own",
-            "schedule:read",
             "payroll:read_own",
+            "compensation:read_own",
+            "insurance:read_own",
+            "salary-advance:read_own",
+            "salary-advance:submit_own",
             "user:read_own",
             "user:update_contact_own",
             "user:update_bank_own",
@@ -52,7 +56,7 @@ public class OrganizationPermissionMappingEngine {
             "shift:read",
             "shift:swap_propose",
             "shift:swap_accept",
-            "salary-advance:submit_own"
+            "policy:read"
     )));
 
     // 2. Quyền quản lý cấp Tổng Giám đốc (CEO - Level 2)
@@ -65,6 +69,7 @@ public class OrganizationPermissionMappingEngine {
             "leave:approve_ot",
             "leave:policy_manage",
             "correction:approve",
+            "schedule:read",
             "schedule:assign",
             "timesheet:unlock",
             "payroll:read_all",
@@ -99,6 +104,7 @@ public class OrganizationPermissionMappingEngine {
             "leave:approve",
             "leave:approve_ot",
             "correction:approve",
+            "schedule:read",
             "schedule:assign",
             "timesheet:unlock",
             "report:branch",
@@ -119,6 +125,7 @@ public class OrganizationPermissionMappingEngine {
             "leave:approve",
             "leave:approve_ot",
             "correction:approve",
+            "schedule:read",
             "schedule:assign",
             "shift:swap_approve",
             "user:read",
@@ -153,6 +160,24 @@ public class OrganizationPermissionMappingEngine {
             "report:department",
             "report:export",
             "org:read"
+    )));
+
+    public static final Set<String> GENERAL_DOMAIN_PERMISSIONS = Collections.unmodifiableSet(new LinkedHashSet<>(Arrays.asList(
+            "attendance:read_scope",
+            "leave:read_scope",
+            "leave:approve",
+            "leave:approve_ot",
+            "correction:approve",
+            "report:executive",
+            "salary:change_approve",
+            "payroll:read_all",
+            "payroll:approve",
+            "payroll:reject",
+            "disbursement:sign_approve",
+            "allowance:policy_approve",
+            "insurance:declaration_approve",
+            "leave:policy_manage",
+            "org:structure_approve"
     )));
 
     public OrganizationPermissionMappingEngine() {
@@ -194,6 +219,9 @@ public class OrganizationPermissionMappingEngine {
         String titleCode = jobTitle.getTitleCode() != null ? jobTitle.getTitleCode().trim().toUpperCase() : "";
         String defaultRole = jobTitle.getDefaultRole() != null ? jobTitle.getDefaultRole().trim().toUpperCase() : "";
         Integer level = jobTitle.getLevel();
+        boolean isGeneralLeadership = "CEO".equals(titleCode)
+                || "ROLE_EXECUTIVE".equals(defaultRole)
+                || ("ROLE_DIRECTOR".equals(defaultRole) && level != null && level >= 2);
 
         // 1. Phân quyền quản lý theo Level & Chức danh
         if ("CEO".equals(titleCode) || (level != null && level >= 2 && ("ROLE_DIRECTOR".equals(defaultRole) || "ROLE_EXECUTIVE".equals(defaultRole)))) {
@@ -211,7 +239,9 @@ public class OrganizationPermissionMappingEngine {
         if (department != null && department.getDomain() != null) {
             String domain = department.getDomain().trim().toUpperCase();
             Set<String> domainPerms = resolveDomainPermissions(domain);
-            permissions.addAll(domainPerms);
+            if (!"GENERAL".equals(domain) || isGeneralLeadership) {
+                permissions.addAll(domainPerms);
+            }
         }
 
         // Đảm bảo nguyên tắc phân lập nghiệp vụ:
@@ -224,7 +254,9 @@ public class OrganizationPermissionMappingEngine {
 
         // Nếu không thuộc phòng Nhân sự (Domain HR) và không phải Manager/Director -> Không có quyền tuyển dụng/onboard/face ID nhân sự
         boolean isHrDept = department != null && "HR".equalsIgnoreCase(department.getDomain());
-        boolean isManagerOrAbove = isCeo || "DIRECTOR".equals(titleCode) || "DEPT_HEAD".equals(titleCode);
+        boolean isManagerOrAbove = isCeo || "DIRECTOR".equals(titleCode) || "DEPT_HEAD".equals(titleCode)
+                || "ROLE_DIRECTOR".equals(defaultRole) || "ROLE_EXECUTIVE".equals(defaultRole)
+                || "ROLE_MANAGER".equals(defaultRole) || "ROLE_LINE_MANAGER".equals(defaultRole);
         if (!isHrDept && !isManagerOrAbove) {
             permissions.remove("user:onboard");
             permissions.remove("face:manage");
@@ -232,7 +264,58 @@ public class OrganizationPermissionMappingEngine {
             permissions.remove("attendance:export");
         }
 
+        // Khóa chặt quyền xem lịch ca của phòng (schedule:read):
+        // Chỉ Trưởng phòng (DEPT_HEAD - Rank 3) hoặc cấp cao hơn như Giám đốc (DIRECTOR, CEO - Rank 4, 5) mới được xem lịch ca của phòng.
+        // Nhân viên & Chuyên viên chỉ được xem lịch ca của chính mình (schedule:read_own).
+        if (!isManagerOrAbove) {
+            permissions.remove("schedule:read");
+        }
+
         return Collections.unmodifiableSet(permissions);
+    }
+
+    public record LayeredPermissions(
+            Set<String> selfServicePermissions,
+            Set<String> managementPermissions,
+            Set<String> domainPermissions,
+            Set<String> effectivePermissions
+    ) {}
+
+    public Set<String> getSelfServicePermissions() {
+        return BASE_PERMISSIONS;
+    }
+
+    public LayeredPermissions deriveLayeredPermissions(User user, JobTitle jobTitle, Department department) {
+        Set<String> effective = derivePermissions(user, jobTitle, department);
+        Set<String> selfService = new LinkedHashSet<>(BASE_PERMISSIONS);
+        Set<String> domainPerms = new LinkedHashSet<>();
+        if (department != null && department.getDomain() != null) {
+            domainPerms.addAll(resolveDomainPermissions(department.getDomain()));
+            domainPerms.retainAll(effective);
+        }
+        Set<String> managementPerms = new LinkedHashSet<>(effective);
+        managementPerms.removeAll(selfService);
+        managementPerms.removeAll(domainPerms);
+        return new LayeredPermissions(
+                Collections.unmodifiableSet(selfService),
+                Collections.unmodifiableSet(managementPerms),
+                Collections.unmodifiableSet(domainPerms),
+                effective
+        );
+    }
+
+    /**
+     * Kiểm tra tài khoản có thẩm quyền xem lịch ca của phòng ban hay không.
+     * Chỉ Trưởng phòng (Rank 3) hoặc cấp cao hơn như Giám đốc Chi nhánh (Rank 4), Tổng Giám đốc (Rank 5) mới có quyền.
+     */
+    public boolean canViewDepartmentSchedule(User user) {
+        if (user == null) {
+            return false;
+        }
+        if ("ROLE_ADMIN".equalsIgnoreCase(user.getRole())) {
+            return true;
+        }
+        return resolveApprovalLevel(user) >= 3;
     }
 
     /**
@@ -264,6 +347,7 @@ public class OrganizationPermissionMappingEngine {
             case "PAYROLL" -> PAYROLL_DOMAIN_PERMISSIONS;
             case "TECH" -> TECH_DOMAIN_PERMISSIONS;
             case "BUSINESS" -> BUSINESS_DOMAIN_PERMISSIONS;
+            case "GENERAL" -> GENERAL_DOMAIN_PERMISSIONS;
             default -> Collections.emptySet();
         };
     }

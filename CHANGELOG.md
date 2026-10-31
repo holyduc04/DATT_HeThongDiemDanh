@@ -1,5 +1,37 @@
 # Changelog
 
+2026-10-31 ; Added - Tạo danh mục chính sách riêng với kiểm soát PUBLIC/PRIVATE
+
+#### Mô tả:
+- Tạo bảng `policies` tách khỏi `system_metadata`, hỗ trợ nội dung, nhóm, hiệu lực, PUBLIC/PRIVATE, permission xem và giới hạn phòng ban.
+- Bổ sung API và trang tra cứu/quản lý; backend lọc PRIVATE theo permission grant và phòng ban, không dựa vào ẩn UI.
+- Cấp quyền `policy:read` cho role chuẩn; `policy:manage` cho HR/Executive, Admin quản lý qua `system:config`.
+
+#### Notes:
+- Chính sách mới mặc định PRIVATE; PUBLIC chỉ dành cho người dùng đã đăng nhập có `policy:read`.
+- Không chuyển các cấu hình kỹ thuật trong `system_metadata` thành chính sách hiển thị.
+
+#### Pending:
+- Flyway V79 đã áp trên DB Docker; OpenAPI đã generate từ backend.
+- Chưa nghiệm thu end-to-end bằng phiên đăng nhập/tài khoản có role thực tế.
+- Chưa có vòng đời đề xuất/phê duyệt chính sách; đây là danh mục và kiểm soát đọc/biên tập cơ bản.
+
+2026-10-31 ; Changed - Cấp bộ quyền phê duyệt cấp công ty cho miền GENERAL
+
+#### Mô tả:
+- Bổ sung mapping miền `GENERAL` cho quyền duyệt đơn, chấm công, lương, lệnh chi, chính sách, báo cáo điều hành và cơ cấu tổ chức.
+- Cấp các quyền này cho `ROLE_EXECUTIVE` với scope `SCOPE_TENANT`, đồng bộ grant cho tài khoản lãnh đạo hiện có qua Flyway V78.
+- Giới hạn suy diễn quyền `GENERAL` trong engine cho lãnh đạo cấp công ty; không cấp quyền này cho Admin IT hoặc nhân sự khác chỉ vì thuộc đơn vị Ban Giám đốc.
+- Ghi nhận và xử lý IL-072 trong Issue Loop.
+
+#### Notes:
+- Không thêm quyền duyệt đổi ca vào bộ này; quyền đó cần quyết định workflow riêng.
+- V78 không thu hồi các grant cùng mã quyền đã được cấp độc lập từ role khác trước đó.
+- Bộ quyền cấp công ty vẫn phải qua kiểm tra authorization và scope ở từng endpoint.
+
+#### Pending:
+- Chưa nghiệm thu từng luồng duyệt bằng tài khoản `ROLE_EXECUTIVE` trên UI/API.
+
 2026-10-30 ; Added - Triển khai Động cơ Phân quyền Đa chiều MDO-RBAC Engine và Migration Flyway V76
 
 #### Mô tả:

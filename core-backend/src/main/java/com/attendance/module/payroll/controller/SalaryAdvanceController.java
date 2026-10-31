@@ -38,7 +38,7 @@ public class SalaryAdvanceController {
     private final DataScopeService dataScopeService;
 
     @GetMapping("/policies/current")
-    @PreAuthorize("hasAnyAuthority('salary-advance:submit_own', 'salary-advance:read', "
+    @PreAuthorize("hasAnyAuthority('salary-advance:submit_own', 'salary-advance:read_own', 'policy:read', 'salary-advance:read', "
             + "'salary-advance:approve', 'salary-advance:create_for_employee', 'salary-advance:policy_manage')")
     public ResponseEntity<ApiResponse<SalaryAdvancePolicyResponse>> currentPolicy(
             @RequestParam Integer month, @RequestParam Integer year) {
@@ -81,7 +81,7 @@ public class SalaryAdvanceController {
     }
 
     @GetMapping("/my")
-    @PreAuthorize("hasAuthority('salary-advance:submit_own')")
+    @PreAuthorize("hasAnyAuthority('salary-advance:submit_own', 'salary-advance:read_own')")
     public ResponseEntity<ApiResponse<List<SalaryAdvanceResponseDTO>>> getMyAdvances() {
         User currentUser = authenticatedUserService.getCurrentUser();
         List<SalaryAdvanceResponseDTO> data = salaryAdvanceService.getMyAdvances(

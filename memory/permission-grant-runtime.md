@@ -11,6 +11,7 @@
 - Mọi role dùng cùng `WorkspaceLayout.jsx`; `UI_ROUTES` còn đăng ký component của từng màn hình. `App.jsx` dựng route từ catalogue này; menu cùng đọc catalogue và lọc theo grant. Không duy trì hai khung giao diện hoặc hai danh sách route riêng cho cổng cá nhân và nghiệp vụ.
 - Sidebar chung nhóm các route theo cặp `UI_ROUTES.portal` và `UI_ROUTES.section`, chỉ hiển thị entry có grant hiệu lực. Nhóm phải tương ứng với miền permission: Chấm công, Lịch làm việc, Đơn từ và Cá nhân; không gộp mọi quyền của người dùng vào một nhóm Cá nhân hoặc thêm “của tôi” vào tên nhóm tự phục vụ. Nhóm có thể mở/thu, nhóm chứa trang đang xem tự mở; với role có route nghiệp vụ, các nhóm tự phục vụ ở sau các nhóm nghiệp vụ. Danh tính, Đổi mật khẩu và Đăng xuất giữ ở chân sidebar.
 - `ROLE_ADMIN` được cấp `user:create` trong phạm vi `SCOPE_TENANT` để quản trị viên có thể tạo tài khoản nhân sự. Đây là quyền cụ thể, không mở rộng Admin thành toàn quyền nhân sự hoặc bảng lương.
+- Miền `GENERAL` biểu diễn bộ quyền phê duyệt cấp công ty của Ban Giám đốc. Bộ quyền gồm đọc hồ sơ chấm công/đơn trong phạm vi, duyệt nghỉ/OT và giải trình, duyệt lương và lệnh chi, duyệt chính sách và cơ cấu tổ chức. V78 đồng bộ bộ quyền này vào `ROLE_EXECUTIVE` với `SCOPE_TENANT`; người thuộc phòng Ban Giám đốc không tự nhận quyền điều hành chỉ từ domain. Các role khác có thể còn grant cùng mã quyền được cấp độc lập trước đó; migration GENERAL không tự thu hồi các grant đó.
 - Admin mặc định có `shift:write` để định nghĩa tên và khung giờ ca; không có `schedule:assign`. Nhân sự và quản lý trực tiếp dùng `schedule:assign` theo scope hiệu lực để phân ca và đặt định biên theo phòng ban × mẫu ca. Mẫu ca không chứa giới hạn nhân sự toàn doanh nghiệp; giới hạn 0 nghĩa là không giới hạn. Phân ca và kiểm định biên phải ghi đồng bộ trong cùng giao dịch DB, khóa hàng phòng ban trước khi đếm; đơn đổi ca đang chờ không giữ suất.
 - Tạo user chỉ khởi tạo `ROLE_EMPLOYEE` và materialize permission grant của role này. `users.role` hoặc `job_titles.default_role` không được tự nâng quyền cho tài khoản mới; cấp role cao hơn qua luồng phân quyền riêng.
 - `contract:salary_read` chỉ cho UI xem lương; form sửa hồ sơ không được dùng `user:update` để sửa trực tiếp số liệu lương khi chưa có contract đề xuất/duyệt thay đổi lương.
@@ -29,6 +30,13 @@
 - Không thêm fallback quyền từ enum role, `users.role` hoặc Job Title.
 - Mỗi grant phải có scope concrete; scope không hợp lệ bị từ chối.
 - `DEPT_DIRECT` chỉ khớp phòng trực tiếp; `UNIT_TREE` duyệt cây đơn vị.
+
+## Policy catalog visibility
+
+- Policy documents live in a dedicated `policies` catalog, not `system_metadata`; metadata remains key/value runtime configuration.
+- `PUBLIC` means visible to authenticated users with `policy:read`, not anonymous internet access.
+- `PRIVATE` requires a configured permission that exists in RBAC. Backend filters the document by effective authority and optionally by the reader's department; frontend visibility is not authorization.
+- Policy management requires `policy:manage` or `system:config`; content is audit-logged by metadata, not copied into audit values.
 
 ## Impact
 

@@ -1,5 +1,34 @@
 # Core Backend Changelog
 
+2026-10-31 ; Added - Tạo API danh mục chính sách và phân quyền đọc PRIVATE
+
+#### Mô tả:
+- Thêm migration V79, entity/repository/service/controller cho văn bản chính sách tách biệt khỏi `system_metadata`.
+- Thêm API tra cứu, tạo, cập nhật, ngừng áp dụng; PRIVATE yêu cầu permission hợp lệ và có thể giới hạn theo phòng ban.
+- Materialize grant `policy:read` cho role chuẩn và `policy:manage` cho HR/Executive; `system:config` cũng được quản lý.
+
+#### Notes:
+- Mọi API yêu cầu xác thực; PUBLIC chỉ lọc quyền xem nội dung, không phải truy cập ẩn danh.
+- Ghi audit metadata thay đổi, không ghi toàn bộ nội dung tài liệu vào audit.
+
+#### Pending:
+- Flyway V79 đã áp trên MySQL Docker; OpenAPI generator đã chạy thành công.
+- Chưa nghiệm thu API bằng token của từng role trên runtime.
+- Quy trình đề xuất/phê duyệt và phiên bản bất biến chưa thuộc phạm vi.
+
+2026-10-31 ; Changed - Cấp quyền phê duyệt cấp công ty cho miền GENERAL
+
+#### Mô tả:
+- Thêm Flyway V78 để lưu 15 quyền phê duyệt/giám sát của `GENERAL`, gán bundle và materialize grant `SCOPE_TENANT` cho tài khoản `ROLE_EXECUTIVE` hiện có.
+- Mở rộng `OrganizationPermissionMappingEngine` với bộ quyền `GENERAL`; chỉ CEO/ROLE_EXECUTIVE/Director cấp công ty được suy diễn quyền này.
+
+#### Notes:
+- Không thay đổi grant của Admin IT và không đưa quyền đổi ca vào miền `GENERAL`.
+- Nếu role khác đã có cùng mã quyền từ trước, V78 không thu hồi grant độc lập đó.
+
+#### Pending:
+- Chưa nghiệm thu từng API duyệt theo tài khoản trên runtime.
+
 2026-10-30 ; Added - Triển khai Động cơ Phân quyền Đa chiều MDO-RBAC Engine và Migration Flyway V76
 
 #### Mô tả:

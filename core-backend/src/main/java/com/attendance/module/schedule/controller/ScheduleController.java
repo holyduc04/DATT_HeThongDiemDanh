@@ -67,9 +67,13 @@ public class ScheduleController {
 
     @GetMapping
     public ApiResponse<List<ScheduleResponseDTO>> getSchedules(@RequestParam Date startDate, @RequestParam Date endDate) {
+        User currentUser = authenticatedUserService.getCurrentUser();
+        Long currentUserId = currentUser.getId();
+        // Lịch ca của phòng chỉ mở qua grant schedule:read (Trưởng phòng trở lên) hoặc schedule:assign (người phân ca).
+        // Nhân viên/Chuyên viên chỉ có schedule:read_own nên chỉ nhận lịch của chính mình. Không authorize theo Job Title.
         Set<Long> visibleUserIds = new LinkedHashSet<>(dataScopeService.visibleUserIds("schedule:read"));
         visibleUserIds.addAll(dataScopeService.visibleUserIds("schedule:assign"));
-        Long currentUserId = authenticatedUserService.getCurrentUser().getId();
+
         if (dataScopeService.canAccessUser(currentUserId, "schedule:read_own")) {
             visibleUserIds.add(currentUserId);
         }
