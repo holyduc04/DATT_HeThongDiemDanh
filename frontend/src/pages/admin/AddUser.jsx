@@ -14,7 +14,24 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { Form, Input, Select, App, DatePicker } from 'antd';
-import { GENDER_OPTIONS, EMPLOYMENT_STATUS_OPTIONS } from '../../utils/displayLabels';
+import { GENDER_OPTIONS, EMPLOYMENT_STATUS_OPTIONS, getDepartmentDomainLabel, getPermissionLabel } from '../../utils/displayLabels';
+import { buildPermissionPreview } from '../../utils/permissionPreview';
+
+const PermissionGroup = ({ title, hint, codes, tone }) => (
+  <div className={`rounded-xl border p-3 ${tone}`}>
+    <div className="text-xs font-semibold">{title}</div>
+    <div className="mt-0.5 text-[11px] opacity-80">{hint}</div>
+    {codes.length ? (
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {codes.map((code) => (
+          <span key={code} className="rounded-md bg-white/80 px-2 py-0.5 text-[11px] font-medium" title={getPermissionLabel(code)}>
+            {getPermissionLabel(code)}
+          </span>
+        ))}
+      </div>
+    ) : <div className="mt-2 text-[11px] italic opacity-70">Không có</div>}
+  </div>
+);
 
 export const AddUser = () => {
   const { message } = App.useApp();
@@ -45,6 +62,9 @@ export const AddUser = () => {
     )
   );
   const isFlexibleCheckInEligible = employmentStatus === 'PROBATION' || employmentStatus === 'INTERN';
+  const selectedDepartmentId = Form.useWatch('departmentId', form);
+  const selectedDepartment = isDirector ? null : departments.find((d) => d.id === selectedDepartmentId);
+  const permissionPreview = selectedJobTitle ? buildPermissionPreview(selectedJobTitle, selectedDepartment) : null;
 
   // Khi chọn Giám đốc: Tự động gỡ phòng ban và gán null
   useEffect(() => {
@@ -482,6 +502,38 @@ export const AddUser = () => {
                   </span>{' '}
                   Tự động kích hoạt quyền check-in / check-out linh hoạt trước khi hết ca.
                 </div>
+              </div>
+            )}
+
+            {permissionPreview && (
+              <div className="mb-4 space-y-2 rounded-2xl border border-slate-200 bg-slate-50 p-3">
+                <div className="text-xs font-bold text-slate-800">
+                  Xem trước quyền hạn
+                  {selectedDepartment?.domain && (
+                    <span className="ml-2 font-normal text-slate-500">
+                      Miền nhiệm vụ: {getDepartmentDomainLabel(selectedDepartment.domain)}
+                    </span>
+                  )}
+                </div>
+                <PermissionGroup
+                  title="Lớp 1 – Quyền lợi cá nhân (mọi nhân sự đều có)"
+                  hint="Chỉ xem và thao tác trên dữ liệu của chính mình, áp dụng cho mọi miền nghiệp vụ."
+                  codes={permissionPreview.selfService}
+                  tone="border-emerald-200 bg-emerald-50 text-emerald-900"
+                />
+                <PermissionGroup
+                  title="Lớp 2a – Quyền quản lý theo cấp bậc"
+                  hint="Trưởng phòng trở lên mới được xem lịch ca và duyệt đơn trong phạm vi quản lý."
+                  codes={permissionPreview.management}
+                  tone="border-indigo-200 bg-indigo-50 text-indigo-900"
+                />
+                <PermissionGroup
+                  title="Lớp 2b – Quyền chuyên môn theo miền phòng ban"
+                  hint="Cố định theo miền nhiệm vụ của phòng ban; phòng khác không có."
+                  codes={permissionPreview.domain}
+                  tone="border-amber-200 bg-amber-50 text-amber-900"
+                />
+                <div className="text-[11px] text-slate-500">Quyền hiệu lực thực tế do hệ thống cấp khi tạo tài khoản.</div>
               </div>
             )}
 

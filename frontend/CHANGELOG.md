@@ -1,5 +1,29 @@
 # Frontend Changelog
 
+2026-10-31 ; Added - Xem trước quyền hiệu lực khi tạo nhân viên
+
+#### Mô tả:
+- Hiển thị quyền tự phục vụ, quyền quản lý theo cấp bậc và quyền chuyên môn theo miền phòng ban trong form tạo nhân viên.
+- Bổ sung nhãn tiếng Việt cho role, miền phòng ban và permission trong phần xem trước.
+
+#### Notes:
+- Đây là bản xem trước theo chức danh/phòng ban; quyền hiệu lực được backend cấp khi tạo tài khoản.
+
+#### Pending:
+- Chưa nghiệm thu UI với tài khoản/role thực tế.
+
+2026-10-31 ; Added - Thêm trang Chính sách và quy chế PUBLIC/PRIVATE
+
+#### Mô tả:
+- Thêm route dùng chung cho nhân viên và trang Admin, cho phép xem chính sách theo quyền backend trả về.
+- HR/Executive và người có `system:config` được tạo/sửa/ngừng chính sách; PRIVATE có thể gắn permission và giới hạn phòng ban.
+
+#### Notes:
+- Enum hiển thị qua `displayLabels`; nội dung chính sách render dạng text an toàn.
+
+#### Pending:
+- Chưa nghiệm thu thao tác UI bằng tài khoản có role/grant thực tế.
+
 2026-10-30 ; Changed - Tối ưu form Thêm nhân viên theo luồng phân cấp và hỗ trợ quyền check-in linh hoạt
 
 #### Mô tả:

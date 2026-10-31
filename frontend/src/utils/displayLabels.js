@@ -4,9 +4,101 @@ const ROLE_LABELS = {
   ROLE_PAYROLL_OFFICER: 'Kế toán Tiền lương (Payroll)',
   ROLE_HR_PAYROLL: 'Kế toán Tiền lương (Payroll)',
   ROLE_EXECUTIVE: 'Ban Giám Đốc',
+  ROLE_DIRECTOR: 'Giám đốc',
   ROLE_LINE_MANAGER: 'Trưởng phòng ban',
   ROLE_MANAGER: 'Quản lý',
+  ROLE_SPECIALIST: 'Chuyên viên',
+  ROLE_STAFF: 'Nhân viên',
   ROLE_EMPLOYEE: 'Nhân viên',
+};
+
+const DEPARTMENT_DOMAIN_LABELS = {
+  GENERAL: 'Điều hành chung',
+  HR: 'Quản trị nhân sự',
+  PAYROLL: 'Tiền lương và phúc lợi',
+  BUSINESS: 'Kinh doanh và vận hành',
+  TECH: 'Kỹ thuật và công nghệ',
+};
+
+const POLICY_VISIBILITY_LABELS = {
+  PUBLIC: 'Công khai',
+  PRIVATE: 'Giới hạn quyền xem',
+};
+
+const PERMISSION_LABELS = {
+  'attendance:checkin': 'Chấm công vào/ra',
+  'attendance:read_own': 'Xem lịch sử công của mình',
+  'leave:submit_own': 'Gửi đơn nghỉ phép',
+  'leave:submit': 'Gửi đơn từ',
+  'leave:read_own': 'Xem đơn và số dư phép của mình',
+  'leave:cancel_own': 'Rút đơn chưa duyệt',
+  'correction:submit': 'Gửi giải trình công',
+  'schedule:read_own': 'Xem lịch ca của mình',
+  'schedule:read': 'Xem lịch ca của phòng/đơn vị',
+  'schedule:assign': 'Phân công ca làm việc',
+  'payroll:read_own': 'Xem phiếu lương của mình',
+  'compensation:read_own': 'Xem lương hợp đồng và phụ cấp của mình',
+  'insurance:read_own': 'Xem bảo hiểm của mình',
+  'salary-advance:read_own': 'Xem tạm ứng của mình',
+  'salary-advance:submit_own': 'Gửi yêu cầu tạm ứng',
+  'user:read_own': 'Xem hồ sơ cá nhân',
+  'user:update_contact_own': 'Cập nhật thông tin liên hệ',
+  'user:update_bank_own': 'Cập nhật tài khoản nhận lương',
+  'face:register_first': 'Đăng ký khuôn mặt lần đầu',
+  'face:request_reregister': 'Yêu cầu đăng ký lại khuôn mặt',
+  'shift:read': 'Xem danh mục khung giờ ca',
+  'shift:swap_propose': 'Đề xuất đổi ca',
+  'shift:swap_accept': 'Đồng ý đổi ca',
+  'shift:swap_approve': 'Duyệt đổi ca',
+  'policy:read': 'Xem chính sách và quy chế chung',
+  'policy:manage': 'Quản lý chính sách',
+  'attendance:read_all': 'Xem công toàn công ty',
+  'attendance:read_scope': 'Xem công trong phạm vi quản lý',
+  'attendance:read_dept': 'Xem công của phòng',
+  'attendance:approve_remote': 'Duyệt chấm công từ xa',
+  'attendance:manual_checkout': 'Chốt giờ ra thủ công',
+  'attendance:export': 'Xuất bảng công',
+  'leave:read_all': 'Xem đơn toàn công ty',
+  'leave:read_scope': 'Xem đơn trong phạm vi quản lý',
+  'leave:approve': 'Duyệt đơn nghỉ',
+  'leave:approve_ot': 'Duyệt làm thêm giờ',
+  'leave:policy_manage': 'Quản lý chính sách nghỉ',
+  'correction:approve': 'Duyệt giải trình công',
+  'timesheet:unlock': 'Mở khóa bảng công',
+  'timesheet:confirm_dept': 'Xác nhận bảng công phòng',
+  'payroll:read_all': 'Xem bảng lương toàn công ty',
+  'payroll:calculate': 'Tính lương',
+  'payroll:verify': 'Thẩm tra bảng lương',
+  'payroll:approve': 'Phê duyệt bảng lương',
+  'payroll:lock': 'Khóa bảng lương',
+  'payroll:export': 'Xuất bảng lương',
+  'payroll:export_unc': 'Xuất ủy nhiệm chi',
+  'payroll:reconcile_paid': 'Đối soát chi lương',
+  'payroll:reject': 'Từ chối bảng lương',
+  'payroll:reopen': 'Mở lại bảng lương',
+  'payroll:sign_lock': 'Ký khóa sổ lương',
+  'disbursement:create': 'Lập lệnh chi',
+  'insurance:enrollment_manage': 'Quản lý tham gia bảo hiểm',
+  'insurance:declaration_approve': 'Duyệt khai báo bảo hiểm',
+  'salary-advance:read': 'Xem tạm ứng của nhân viên',
+  'salary-advance:policy_manage': 'Quản lý chính sách tạm ứng',
+  'salary:change_approve': 'Duyệt thay đổi lương',
+  'allowance:policy_approve': 'Duyệt chính sách phụ cấp',
+  'audit:read': 'Xem nhật ký kiểm toán',
+  'audit:read_tenant': 'Xem nhật ký toàn công ty',
+  'report:executive': 'Báo cáo điều hành',
+  'report:payroll_summary': 'Báo cáo tổng hợp lương',
+  'report:branch': 'Báo cáo chi nhánh',
+  'report:department': 'Báo cáo phòng ban',
+  'report:export': 'Xuất báo cáo',
+  'org:read': 'Xem cơ cấu tổ chức',
+  'org:structure_approve': 'Duyệt cơ cấu tổ chức',
+  'org:device_location_manage': 'Quản lý thiết bị và địa điểm chấm công',
+  'system:config': 'Cấu hình hệ thống',
+  'user:read': 'Xem hồ sơ nhân sự',
+  'user:read_core': 'Xem thông tin cơ bản nhân sự',
+  'user:onboard': 'Tiếp nhận nhân sự mới',
+  'face:manage': 'Quản lý dữ liệu khuôn mặt',
 };
 
 const ACCOUNT_STATUS_LABELS = {
@@ -210,6 +302,10 @@ const OVERTIME_DAY_TYPE_LABELS = {
 const labelFrom = (labels, value) => labels[value] || 'Chưa xác định';
 
 export const getRoleLabel = (value) => labelFrom(ROLE_LABELS, value);
+export const getDepartmentDomainLabel = (value) => labelFrom(DEPARTMENT_DOMAIN_LABELS, value);
+export const getPolicyVisibilityLabel = (value) => labelFrom(POLICY_VISIBILITY_LABELS, value);
+export const getPermissionLabel = (value) => labelFrom(PERMISSION_LABELS, value);
+export const DEPARTMENT_DOMAIN_OPTIONS = Object.entries(DEPARTMENT_DOMAIN_LABELS).map(([value, label]) => ({ value, label }));
 export const getAccountStatusLabel = (value) => labelFrom(ACCOUNT_STATUS_LABELS, value);
 export const getAnnualLeaveCategoryLabel = (value) => labelFrom(ANNUAL_LEAVE_CATEGORY_LABELS, value);
 export const getRequestStatusLabel = (value) => labelFrom(REQUEST_STATUS_LABELS, value);
