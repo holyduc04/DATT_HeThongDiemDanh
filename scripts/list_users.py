@@ -1,7 +1,8 @@
+import os
 import urllib.request
 import json
 
-req = urllib.request.Request('http://localhost:8080/api/v1/auth/login', data=json.dumps({'email':'admin@congty.com','password':'dung1409'}).encode(), headers={'Content-Type':'application/json'})
+req = urllib.request.Request('http://localhost:8080/api/v1/auth/login', data=json.dumps({'email':'admin@congty.com','password':os.environ["ATTENDANCE_AUDIT_PASSWORD"]}).encode(), headers={'Content-Type':'application/json'})
 res = urllib.request.urlopen(req)
 token = json.loads(res.read())['data']['token']
 

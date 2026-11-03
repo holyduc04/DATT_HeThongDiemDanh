@@ -26,3 +26,24 @@ ai-face-service/testbench/manifest_results.jsonl
 Thumbs.db
 
 .playwright-mcp/
+
+# Local databases, archives and browser session artifacts
+.local-backups/
+.tmp-playwright/
+docs/evidence/system-audit-20261103/
+
+# Machine-specific Docker volume/database; keep local runtime intact
+/docker-compose.override.yml
+
+# Reproducible dependencies and extracted build artifacts
+.venv/
+node_modules/
+core-backend/temp_extract/
+*.log
+
+# Downloaded tools and accidental Windows cache paths
+/ngrok.exe
+/%SystemDrive%/
+
+# Browser/API authentication output
+/ai-face-service/testbench/token*.txt

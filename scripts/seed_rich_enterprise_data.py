@@ -52,7 +52,7 @@ new_users = [
     ("Hồ Khánh Vân", "van.hk@demo.local", "EMP_HCMS01", 3, 9, "Phòng Kinh Doanh Miền Nam", 8, "Nhân Viên Chính Thức", 14000000, "ROLE_EMPLOYEE", 1)
 ]
 
-# Chuẩn hash BCrypt cho mật khẩu mặc định "dung1409"
+# Hash BCrypt của bộ tài khoản demo; không ghi mật khẩu vào source.
 PASSWORD_HASH = "$2a$10$2x52U4LRFLl.M7m1vXil..HiCrLcLaHk9wRxv1dD3wDSXjf.QcjL6"
 
 created_user_ids = []

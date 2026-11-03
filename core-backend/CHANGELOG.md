@@ -1,5 +1,19 @@
 # Core Backend Changelog
 
+2026-11-03 ; Removed - Bỏ theo dõi artifact build giải nén và crash log trên Git
+
+#### Mô tả:
+- Bỏ `temp_extract/` và crash log khỏi chỉ mục Git, giữ bản cục bộ để đối chiếu.
+- Dùng source, pom.xml và Dockerfile làm đầu vào build; không thay đổi mã ứng dụng hay migration.
+- Compose không còn mật khẩu seed admin mặc định ghi cứng; đọc `SEED_ADMIN_PASSWORD` do người vận hành cung cấp. Cấu hình seed trên máy hiện tại được giữ trong `.env` ngoài Git.
+
+#### Notes:
+- Docker build tạo JAR trong stage Maven, không phụ thuộc thư mục giải nén.
+- Các file artifact trong lịch sử commit cũ vẫn còn; không rewrite history.
+
+#### Pending:
+- Các lỗi runtime đã ghi trong báo cáo kiểm thử chưa được sửa trong task đồng bộ GitHub.
+
 2026-11-03 ; Changed - Siết xác thực buffer nhiều frame chống ảnh tĩnh phát lại
 
 #### Mô tả:

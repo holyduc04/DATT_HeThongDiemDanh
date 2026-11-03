@@ -1,5 +1,394 @@
 # Issue Log
 
+## IL-086 — Mật khẩu demo đang sử dụng và JWT được lưu trong source
+
+- Status: Workaround
+- Severity: High
+- Module: infrastructure / scripts / tests / credentials
+- Tags: `github`, `secret-scan`, `jwt`, `password`, `environment`
+- First seen: 2026-11-03
+- Last seen: 2026-11-03
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom / Root cause
+- Verified: preflight trước push phát hiện mật khẩu demo đang sử dụng trong fallback Compose, nhiều script và changelog; `ai-face-service/testbench/token_user4.txt` chứa JWT có cấu trúc hợp lệ. Các file đã tồn tại ở remote baseline, không do đợt audit mới sinh ra.
+- Không lưu giá trị credential trong issue hoặc kết quả scan; các marker PEM trong code xử lý khóa không phải bằng chứng có private key thật.
+
+### Resolution / workaround
+- Script đọc `ATTENDANCE_AUDIT_PASSWORD`; Compose bỏ fallback mật khẩu admin. Giữ cấu hình seed tương đương trong `.env` ngoài Git và xóa giá trị khỏi changelog.
+- Bỏ theo dõi file token, thêm ignore output token. Không xóa file cục bộ hoặc tự đổi mật khẩu tài khoản.
+- Boundary: lịch sử remote cũ vẫn có dữ liệu đã công bố; cần chủ hệ thống đánh giá thay/thu hồi credential. Không coi việc xóa khỏi tip là thu hồi token hoặc xử lý hết lịch sử.
+
+### Prevention / Verification
+- Scan file Git theo dõi bằng chữ ký token/private-key và so với secret local nhưng chỉ xuất tên file/loại phát hiện. Phân biệt email chứa cùng chuỗi với mật khẩu thật và marker xử lý PEM với key payload.
+- Kiểm tra cú pháp script sau thay thế, xác minh Compose giữ giá trị seed của runtime và không còn token/secret mới trong index trước commit.
+- Kết quả: parse AST 10 script Python và `node --check` 5 file JavaScript thành công; Compose config hợp lệ, giá trị seed khớp backend đang chạy. Scan 749 file text được theo dõi không còn khớp với secret local hoặc chữ ký JWT/private-key payload đã kiểm tra; không có file thêm/sửa vượt 50 MiB. Đây là kiểm tra có mục tiêu, không thay thế audit bảo mật toàn repo/lịch sử.
+
+## IL-085 — Git theo dõi backup database và artifact của máy phát triển
+
+- Status: Workaround
+- Severity: High
+- Module: infrastructure / Git / repository hygiene
+- Tags: `github`, `gitignore`, `backup`, `artifact`, `privacy`
+- First seen: 2026-11-03
+- Last seen: 2026-11-03
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom / Root cause
+- Verified: nhánh remote tại `316da7f` đã theo dõi 2 file `.local-backups/`, 1.927 file `.venv/`, 262 file `temp_extract/`, cùng log/cache và binary công cụ. `.gitignore` thiếu một số nhóm này, và rule ignore không tác động lên file đã có trong index.
+- Workspace ban đầu không có metadata `.git`; phải lấy lịch sử remote và đặt lại index theo `origin/verify_face` với reset mixed, không ghi đè source cục bộ.
+
+### Resolution / workaround
+- Thêm ignore và bỏ theo dõi bằng `git rm --cached`; giữ backup, dependency và cấu hình runtime hiện tại trên đĩa.
+- Không đưa override Docker gắn volume riêng của máy hoặc evidence thô có thông tin nhân viên vào commit mới. Báo cáo tổng hợp vẫn được chia sẻ.
+- Boundary còn lại: file đã commit trong quá khứ vẫn có trong lịch sử remote; chưa rewrite history, không đánh dấu xử lý hoàn toàn.
+
+### Prevention
+- Trước commit kiểm tra `git ls-files -ci --exclude-standard`, danh sách file stage, kích thước blob và credential/JWT; không chỉ kiểm `.gitignore` bằng mắt.
+- Không đưa database dump, môi trường cài dependency hoặc session trình duyệt vào Git. Chỉ publish fixture được chuẩn bị và dữ liệu tổng hợp không chứa secret.
+
+### Verification
+- Inventory bằng `git ls-files` và `git ls-tree` trên remote baseline. Kiểm tra index cuối trước commit, scan credential và diff whitespace được thực hiện trong task push trực tiếp `verify_face`.
+- Kết quả: 0 ignored path còn tracked; model AI và migration V80 vẫn trong index; backup SQL, `.venv`, JAR giải nén, token và override vẫn còn trên đĩa. Môi trường Python cũ không chạy vì trỏ bản Python 3.10 không còn trên máy, xác nhận không nên version control `.venv`; kiểm tra cú pháp được thực hiện bằng Python 3.11 trong container AI.
+
+## IL-084 — Audit mobile ghi kích thước yêu cầu mà chưa đo viewport thực tế
+
+- Status: Resolved
+- Severity: Medium
+- Module: tooling / QA
+- Tags: `chrome-devtools`, `viewport`, `evidence`, `mobile`
+- First seen: 2026-11-03
+- Last seen: 2026-11-03
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom / Root cause
+- Driver audit dùng `resize_page(390,844)` và ghi cứng kích thước mong muốn. Ảnh ban đầu rộng hơn 390 px; Chrome có thể giới hạn kích thước cửa sổ. Assertion ban đầu chỉ chứng minh không tràn ngang ở viewport đã mở, chưa chứng minh đúng viewport yêu cầu.
+
+### Resolution / Prevention
+- Chuyển sang `emulate --viewport 390x844x1,mobile,touch`; đo `innerWidth`, `innerHeight` và chiều rộng document. Chỉ PASS khi viewport thực tế khớp và không tràn ngang.
+- Giữ kết quả cũ để truy vết; dùng `chrome-devtools-mobile-probes.mjs` kiểm tra lại 5 trang đại diện và ảnh `*-mobile-exact.png` làm bằng chứng thay thế. Mọi kiểm thử viewport phải lưu giá trị thực đo.
+
+### Verification
+- `docs/evidence/system-audit-20261103/mobile-exact-probes.json`: 5 trang đúng 390×844, documentWidth=390, không tràn ngang. Ảnh cũ không dùng để kết luận kích thước 390 px.
+
+## IL-082 — Trang giám sát hiển thị mã trạng thái ACTIVE
+
+- Status: Open
+- Severity: Medium
+- Module: frontend
+- Tags: `display-labels`, `monitoring`, `chrome-devtools`
+- First seen: 2026-11-03
+- Last seen: 2026-11-03
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom / Reproduction
+- Đăng nhập Admin, mở `/admin/system-monitoring`: thẻ thống kê hiển thị `NHÂN SỰ ACTIVE`, trái quy định một nhãn tiếng Việt cho enum.
+
+### Root cause
+- Observed: mã trạng thái xuất hiện trong nội dung render; snapshot và screenshot xác nhận. Chưa rà source để xác định vị trí hard-code/mapping.
+
+### Resolution / Prevention
+- Chưa sửa ứng dụng trong task kiểm thử. Khi xử lý, dùng nhãn chung từ `displayLabels.js`; kiểm tra cả tiêu đề thống kê và badge, không chỉ dữ liệu trong bảng.
+
+### Verification
+- `docs/evidence/system-audit-20261103/admin-admin-system-monitoring.json` và ảnh cùng tên `.png`; đã xem ảnh trực tiếp.
+
+## IL-083 — Database phục hồi thiếu dữ liệu tiền đề cho kiểm thử bảng lương và tạm ứng
+
+- Status: Open
+- Severity: Medium
+- Module: database / QA
+- Tags: `test-fixture`, `payroll`, `timesheet`, `salary-advance`, `restore`
+- First seen: 2026-11-03
+- Last seen: 2026-11-03
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom / Reproduction
+- Các trang thu nhập, bảng lương, tạm ứng và lệnh chi không tải được kỳ hiện tại. API workflow kỳ tháng 10 và 11/2026 trả 404 `Chưa có kỳ bảng công`; chính sách tạm ứng tháng 11 trả 400 vì chưa có chính sách có hiệu lực.
+
+### Root cause
+- Verified: trên `attendance_current`, `timesheet_periods` và `salary_advance_policies` đều có 0 dòng. Migration schema thành công không cung cấp fixture cho các workflow này.
+- Boundary: dữ liệu kiểm thử sau restore; chưa có bằng chứng để kết luận đây là lỗi tính lương hoặc lỗi migration.
+
+### Resolution / Prevention
+- Đánh dấu BLOCKED cho các luồng phụ thuộc dữ liệu, không tính HTTP 400/404 này như lỗi logic đã xác minh.
+- Trước lần kiểm thử nghiệp vụ tiếp theo, chuẩn bị kỳ công, dữ liệu chấm công, hợp đồng/chính sách và chuỗi phê duyệt trên database thử nghiệm; kiểm tra prerequisite trước khi chạy.
+
+### Verification
+- `docs/evidence/system-audit-20261103/functional-probes.json`: 4 kiểm tra prerequisite bị chặn, có mã HTTP/thông báo.
+- `docs/evidence/system-audit-20261103/database-readiness.txt`: truy vấn đọc xác nhận số dòng tiền đề.
+
+## IL-080 — Marketplace Chrome DevTools có tên plugin không khớp manifest
+
+- Status: Workaround
+- Severity: Medium
+- Module: tooling / Codex / marketplace
+- Tags: `chrome-devtools`, `mcp`, `marketplace`, `plugin-install`
+- First seen: 2026-11-03
+- Last seen: 2026-11-03
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom / Root cause
+- User yêu cầu dùng Chrome DevTools qua Marketplace. `codex plugin marketplace add ChromeDevTools/chrome-devtools-mcp --json` thành công, nhưng `codex plugin add chrome-devtools-mcp@chrome-devtools-plugins --json` thất bại.
+- Verified: catalog `.claude-plugin/marketplace.json` đặt tên `chrome-devtools-mcp`, manifest portable `plugin.json` ở cùng nguồn đặt tên `chrome-devtools`. CLI báo tên không khớp; chưa có plugin được cài.
+- Boundary: catalog/manifest upstream và quy tắc kiểm tra tên của Codex. Không tự chỉnh cache upstream hoặc tạo catalog thay thế rồi tuyên bố đã cài plugin chính chủ.
+
+### Resolution / workaround
+- Cấu hình MCP thủ công được thêm trước khi user làm rõ Marketplace đã được gỡ bằng `codex mcp remove chrome-devtools`; CLI daemon thử nghiệm đã dừng. Package/runtime tải thử vẫn giữ tại thư mục công cụ local, không phải plugin Marketplace đã cài.
+- Node hệ thống 22.11.0 không đạt yêu cầu package 1.12.0 (`^20.19.0 || ^22.12.0 || >=23`); runtime Node 22.23.4 riêng đã được chuẩn bị, không thay Node hệ thống.
+- Chờ user xác định Marketplace Plugins của Codex hay Extensions của VS Code để tiếp tục đúng bề mặt.
+
+### Prevention
+- Làm rõ client/Marketplace trước khi cài; kiểm tra tên catalog/manifest và Node engines. Không coi thêm marketplace hoặc cài npm là bằng chứng plugin đã được cài/nạp.
+
+### Verification
+- `codex mcp list`: không có MCP thủ công. `codex plugin list --marketplace chrome-devtools-plugins --json`: installed rỗng.
+- CLI Chrome DevTools chạy MCP daemon đã mở trang login, snapshot/Network/screenshot thành công trước khi dừng; đây là kiểm chứng công cụ standalone, không phải kiểm chứng plugin Marketplace.
+
+### Cập nhật sau xác nhận Marketplace Plugins của Codex (2026-11-03)
+- User chọn Marketplace Plugins của Codex. Tạo catalog cục bộ `chrome-devtools-codex-local` tại `~/.codex/marketplaces/chrome-devtools-codex-local/.agents/plugins/marketplace.json`, tên entry `chrome-devtools` khớp manifest; source trỏ trực tiếp Git chính chủ và pin SHA `92fc3399649ad06b363d62bae2f3a0926a7d8ad2`. Đây là catalog cục bộ tương thích, không phải entry trong public directory hoặc catalog upstream đã sửa.
+- `codex plugin add chrome-devtools@chrome-devtools-codex-local --json` thành công, phiên bản 1.12.0. `codex plugin list` xác nhận installed=true, enabled=true; `codex mcp get` nhận MCP do plugin cung cấp cùng PLUGIN_ROOT/PLUGIN_DATA. Không tạo đăng ký MCP thủ công.
+- Đã bỏ source marketplace `chrome-devtools-plugins` bị lỗi do task thêm trước đó, tránh chọn nhầm entry. Giữ nguyên manifest và mcp.json của plugin đã cài từ Git.
+- Node hệ thống vẫn 22.11.0. Chạy đúng lệnh npx của plugin trong process có PATH ưu tiên runtime Node 22.23.4 riêng trả version 1.12.0 thành công. Chuẩn bị package/runtime trong PLUGIN_DATA không đủ để lệnh npx dùng Node mới; không tuyên bố đã khắc phục runtime cho mọi process.
+- Workaround khi mở phiên Codex: prepend `~/.codex/tools/chrome-devtools-mcp/node_modules/node/bin` vào PATH của terminal rồi khởi động Codex từ terminal đó. Chưa thay PATH/Node toàn hệ thống.
+- Phiên chat hiện tại chưa nạp native tools của plugin mới; cần phiên Codex mới với runtime phù hợp. Chưa nghiệm thu luồng nghiệp vụ qua plugin.
+
+## IL-081 — Chrome DevTools báo thiếu liên kết label và autocomplete trên form đăng nhập
+
+- Status: Investigating
+- Severity: Low
+- Module: frontend / accessibility
+- Tags: `chrome-devtools`, `login`, `label`, `autocomplete`
+- First seen: 2026-11-03
+- Last seen: 2026-11-03
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom / Root cause
+- Observed: Chrome DevTools tại `/login` báo `No label associated with a form field` (2 phần tử) và thiếu `autocomplete`, gợi ý `current-password` cho input mật khẩu. Chưa rà source để xác minh nguyên nhân chi tiết.
+
+### Resolution / Prevention
+- Chưa sửa frontend trong task cài công cụ. Khi xử lý, kiểm tra label/input có liên kết và autocomplete đúng ngữ nghĩa, sau đó xác minh lại bằng DevTools.
+
+### Verification
+- Snapshot form login thành công, cả 6 request ban đầu HTTP 200, không có console JavaScript error trong kết quả đã thu. Screenshot: `docs/evidence/chrome-devtools-20261103/login.png`.
+- Chưa thử đăng nhập hoặc nghiệm thu các chức năng nghiệp vụ.
+
+## IL-078 — Ngrok từ chối mã xác thực với ERR_NGROK_105
+
+- Status: Resolved
+- Severity: Medium
+- Module: infrastructure / ngrok
+- Tags: `ngrok`, `authtoken`, `authentication`, `public-tunnel`
+- First seen: 2026-11-03
+- Last seen: 2026-11-03
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom / Root cause
+- Sau khi user xác nhận công khai frontend/API/WebSocket tại domain đã cấu hình, ngrok được khởi động nhưng trả `ERR_NGROK_105`: giá trị cung cấp không đúng định dạng ngrok Authtoken.
+- Boundary: credential cấu hình ngrok; không phải lỗi backend, Docker build hoặc database. Không lưu giá trị credential vào issue log.
+
+### Resolution / workaround
+- Đã lưu mã trong `.env` được `.gitignore` loại trừ; log kiểm tra đã che credential trước khi hiển thị.
+- Dừng riêng `attendance-ngrok` để ngắt vòng lặp restart; các dịch vụ local tiếp tục chạy.
+- Cần thay `NGROK_AUTH_TOKEN` bằng toàn bộ giá trị tại trang Your Authtoken của tài khoản ngrok, rồi khởi động lại profile `public-tunnel`.
+
+### Prevention
+- Phân biệt Authtoken với ID hoặc các mã khác; kiểm tra kết quả xác thực thực tế trước khi báo tunnel thành công.
+- Quyền công khai domain/phạm vi đã được user xác nhận trong phiên; không yêu cầu xác nhận lại cùng phạm vi khi chỉ thay credential hợp lệ.
+
+### Verification
+- `docker compose --profile public-tunnel config --quiet` pass; container tạo thành công nhưng log trả ERR_NGROK_105 và restart count 8.
+- `docker compose --profile public-tunnel stop ngrok` thành công. Chưa có tunnel hoạt động hoặc bằng chứng truy cập công khai thành công.
+
+### Cập nhật sau khi user thay Authtoken (2026-11-03)
+- Recreate container để nạp `.env` mới. Ngrok không còn báo ERR_NGROK_105; đã xác thực tài khoản nhưng bị từ chối domain với ERR_NGROK_320 (IL-079). Lỗi định dạng credential đã được khắc phục; chưa đồng nghĩa tunnel hoạt động.
+
+## IL-079 — Domain ngrok thuộc tài khoản khác với Authtoken
+
+- Status: Resolved
+- Severity: Medium
+- Module: infrastructure / ngrok
+- Tags: `ngrok`, `domain`, `account`, `public-tunnel`, `ERR_NGROK_320`
+- First seen: 2026-11-03
+- Last seen: 2026-11-03
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom / Root cause
+- Sau khi user cập nhật Authtoken đúng định dạng, log trả ERR_NGROK_320: domain trong `ngrok-config.yml` đã được dành cho tài khoản khác.
+- Boundary: quyền sở hữu domain của tài khoản ngrok. Không ghi credential hoặc danh tính tài khoản vào issue log.
+
+### Resolution / workaround
+- Dừng riêng ngrok để ngắt restart loop; stack local tiếp tục hoạt động.
+- Đã hỏi user chọn domain miễn phí của tài khoản mới hoặc giữ domain cũ và cung cấp credential đúng tài khoản sở hữu. Chưa thay domain khi chưa có lựa chọn.
+
+### Prevention
+- Domain cấu hình phải thuộc tài khoản của Authtoken đang dùng.
+- Không coi HTTP 200 ở domain cấu hình là bằng chứng tunnel của instance local đã hoạt động: domain đó có thể đang phục vụ endpoint khác. Phải đối chiếu trạng thái/log agent và upstream.
+
+### Verification
+- Log đã che token xác nhận ERR_NGROK_320 và container restart; sau `stop ngrok` trạng thái exited, các service local vẫn running.
+- Domain cũ trả HTTP 200 nhưng agent local không đăng ký được tunnel; không kết luận nội dung ở đó là ứng dụng local.
+
+### Xử lý và xác minh sau lựa chọn domain mới (2026-11-03)
+- User chọn dùng domain miễn phí của tài khoản mới và mở frontend/API/WebSocket. Bỏ dòng domain cố định trong `ngrok-config.yml`, giữ upstream `attendance-frontend:80`, recreate service ngrok.
+- API agent tại `127.0.0.1:4040/api/tunnels` trong namespace mạng container xác nhận tunnel `attendance`, URL `https://tricky-unsorted-diaphragm.ngrok-free.dev`, upstream `http://attendance-frontend:80`.
+- Container running, restart count 0; không còn lỗi domain. Public frontend HTTP 200 và nội dung HTML khớp localhost; JavaScript bundle HTTP 200 đúng content-type; public API qua proxy trả 403 khi chưa xác thực.
+- Đóng issue theo bằng chứng domain mới hoạt động. Chưa kiểm thử đăng nhập, camera thật hoặc WebSocket qua tunnel.
+
+## IL-074 — Compose còn tồn tại sau khi build AI bị hủy
+
+- Status: Workaround
+- Severity: Medium
+- Module: infrastructure / ai-face-service
+- Tags: `docker`, `compose`, `buildkit`, `context-canceled`, `pip`
+- First seen: 2026-11-03
+- Last seen: 2026-11-03
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom
+- Task kiểm tra lệnh upload Docker bị đứng: thực tế tiến trình chạy `docker compose up --build -d`; Docker Engine phản hồi nhưng không có container, Compose vẫn tồn tại sau khi build AI kết thúc.
+
+### Reproduction
+- Quan sát phiên Compose bắt đầu lúc 20:24:47 ngày 2026-11-03; ba build bắt đầu lúc 20:25:28. Chưa chủ động tái hiện hoặc chạy build mới.
+
+### Root cause
+- Observed: build AI `ge21v0t5qvl913lojm97d6817` kết thúc sau 7 phút 47 giây với `Canceled: context canceled`, ở bước tạo wheel `face-recognition-models`. Wheel `dlib` trước đó đã tạo thành công.
+- Chưa xác minh tác nhân hủy build hoặc nguyên nhân Compose chưa thoát; boundary cần điều tra là Docker Desktop/Compose/BuildKit và môi trường host.
+- Hypothesis: áp lực bộ nhớ có thể góp phần; host còn khoảng 421 MiB RAM trống trên tổng 7,6 GiB lúc kiểm tra, nhưng truy vấn dmesg không trả dấu hiệu OOM kill. Không coi đây là tái diễn IL-067 khi chưa có bằng chứng nguyên nhân chung.
+
+### Resolution / workaround
+- Đề xuất thoát lệnh Compose cũ rồi build riêng AI với `docker compose --progress plain build ai-face-service`; chỉ khởi động stack sau khi build thành công. Chưa thực hiện trong task kiểm tra.
+
+### Prevention
+- Khi terminal im lâu, đối chiếu `docker buildx history ls`, inspect/logs của build và tiến trình CLI trước khi kết luận vẫn build hoặc đã hết RAM.
+- Không chạy chồng build mới khi phiên cũ chưa được xử lý; giữ cache để tái sử dụng các bước đã hoàn tất.
+
+### Verification
+- `docker version`: Engine phản hồi; `docker ps -a`: không có container trong context `desktop-linux`.
+- Inspect hai build còn lại: backend hoàn tất sau 3 phút 17 giây; frontend hoàn tất sau 1 phút 4 giây. Image của hai service hiện hữu; image AI chưa có.
+- Hai lần đọc build history không thấy build đang chạy; tiến trình docker/Compose PID 6760/13940 vẫn tồn tại.
+- Chỉ kiểm tra đọc; chưa dừng tiến trình, restart Docker, sửa cấu hình hay chạy lại build.
+
+### History
+- 2026-11-03: ghi nhận bằng chứng build bị hủy và Compose còn tồn tại; giữ Investigating chờ lần chạy có log plain và xác minh tác nhân hủy.
+- 2026-11-03, task build dự án lên Docker: phiên Compose cũ đã thoát trước khi thao tác. `docker compose --progress plain --parallel 1 build` exit 0; backend/frontend dùng cache, AI hoàn tất cả hai wheel và xuất image. BuildKit vẫn dùng Bake với các target xen kẽ; không coi `--parallel 1` là bằng chứng build từng service tuần tự. Không tái diễn hủy build; chuyển Workaround vì tác nhân hủy ban đầu vẫn chưa xác minh.
+- AI container healthy và cả bốn worker pre-warm model thành công. Việc khởi động toàn stack gặp lỗi riêng IL-075/IL-076.
+
+## IL-075 — Cổng MySQL Docker trùng dịch vụ MySQL trên Windows
+
+- Status: Resolved
+- Severity: Medium
+- Module: infrastructure
+- Tags: `docker`, `mysql`, `port`, `windows`
+- First seen: 2026-11-03
+- Last seen: 2026-11-03
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom / Root cause
+- Compose không khởi động được db vì bind cổng 3306 thất bại. Windows có dịch vụ MySQL92 đang chạy và listener trên 3306; đây là xung đột tài nguyên host.
+
+### Resolution / workaround
+- Chạy Compose trong process có `$env:MYSQL_PORT='3307'`. Backend vẫn dùng địa chỉ nội bộ `db:3306`; không dừng hoặc sửa MySQL92.
+- Workspace không có `.env`; override chỉ áp dụng process chạy lệnh, chưa lưu cấu hình cho terminal mới.
+
+### Prevention
+- Kiểm tra listener trước khi up; các lần tạo lại container phải truyền `MYSQL_PORT=3307` hoặc cấu hình cổng đã được thống nhất.
+
+### Verification
+- `docker compose ps`: attendance-db healthy với ánh xạ `3307:3306`; log MySQL báo ready for connections.
+- Compose tạo volume mới `datt_hethongdiemdanh-verify_face_mysql-data`; không dùng hoặc xóa volume cũ `attendance-system-mvp_mysql-data`.
+
+### Cập nhật cấu hình cuối (2026-11-03)
+- Sau khi user chấp thuận chạy MySQL trên cổng riêng hoặc nâng cấp DB cũ, lưu `docker-compose.override.yml` thay thế toàn bộ mapping port bằng `127.0.0.1:3308:3306` và trỏ volume external `attendance-verify-mysql-20261103`.
+- `docker compose config` xác nhận chỉ có mapping 3308, `docker compose ps` xác nhận DB healthy; không cần truyền override process 3307 nữa. MySQL92 và volume cũ nguyên trạng.
+- Prevention: giữ cấu hình local đã lưu; kiểm tra merged config và datasource trước mỗi lần đổi project/volume.
+
+## IL-076 — Khởi tạo database mới dừng ở V7 vì CHECK role không khớp dữ liệu seed
+
+- Status: Workaround
+- Severity: High
+- Module: core-backend / database
+- Tags: `flyway`, `mysql`, `fresh-install`, `role`, `partial-ddl`
+- First seen: 2026-11-03
+- Last seen: 2026-11-03
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom
+- Task build dự án lên Docker: image backend build thành công nhưng ứng dụng thoát khi chạy migration trên volume mới; frontend trả HTTP 200 nhưng API không phản hồi.
+
+### Root cause
+- Verified: V1 tạo `chk_users_role` chỉ chấp nhận ROLE_ADMIN, ROLE_HR_PAYROLL, ROLE_LINE_MANAGER, ROLE_EMPLOYEE. V6 sửa CHECK của job_titles nhưng không sửa CHECK của users; V7 chèn ROLE_EXECUTIVE và ROLE_MANAGER.
+- Lỗi đầu tiên: MySQL 3819, `Check constraint 'chk_users_role' is violated`, V7 dòng 104. Các lần sau: MySQL 1060, `Duplicate column name 'tenant_id'`.
+- V7 đã áp một phần DDL không rollback; FlywayConfig tự `repair()` rồi `migrate()` khi khởi động, trong khi các ALTER ADD của V7 không kiểm tra tồn tại. Cùng cơ chế DDL dang dở cần đề phòng như IL-060, nhưng nguồn lỗi CHECK ở V7 là phát hiện mới.
+
+### Resolution / workaround
+- Dừng riêng backend để ngắt vòng lặp restart/repair. Giữ DB, AI, MinIO và frontend chạy; không xóa dữ liệu, không sửa lịch sử Flyway hoặc bỏ qua V7.
+- Chưa sửa source/migration; cần xác nhận phạm vi sửa theo quy tắc 12 AGENTS.md.
+
+### Prevention
+- Kiểm thử chuỗi migration từ schema trống và từ trạng thái V7 chạy dở; CHECK role phải tương thích dữ liệu seed trước khi INSERT/UPDATE.
+- `compose up --wait` không chứng minh Spring sẵn sàng khi backend không khai báo healthcheck; phải kiểm log startup và HTTP API.
+
+### Verification
+- Log ghi Empty Schema, V1–V6 chạy qua rồi V7 thất bại; đối chiếu V1/V6/V7 và FlywayConfig xác nhận cơ chế nêu trên.
+- Frontend `http://localhost:5173/` HTTP 200; backend `/v3/api-docs` không nhận được HTTP response. Trạng thái cuối backend Exited (1), ba service có healthcheck đều healthy.
+
+### Pending
+- Sửa tương thích role và khả năng phục hồi V7, kiểm thử trên schema cô lập rồi build/khởi động lại backend. Chưa nghiệm thu toàn hệ thống.
+
+### Đính chính phương án sau phản hồi user (2026-11-03)
+- User xác nhận đã bỏ multi-tenant và migration trên máy khác chạy bình thường. `memory/single-organization-unit-scope.md` cùng ADR-005 yêu cầu giữ nguyên V1–V30; V31 xóa schema tenant. Sự tồn tại của V7 không chứng minh sản phẩm hiện tại dùng multi-tenant.
+- Lần chạy này không có `.env`, backend nhận URL mặc định `jdbc:mysql://db:3306/attendance_sys...`, Compose tạo volume mới `datt_hethongdiemdanh-verify_face_mysql-data`. Volume cũ `attendance-system-mvp_mysql-data` vẫn tồn tại; `.env.example` lại trỏ backend tới `host.docker.internal:3306`.
+- Thu hồi đề xuất sửa trực tiếp V6/V7 nêu trước đó. Bước tiếp theo là xác nhận database đích, đối chiếu lịch sử Flyway/schema của database được chọn và cấu hình datasource. Chưa có bằng chứng về trạng thái hoặc phiên bản database trên máy khác; không kết luận migration ở đó có lỗi.
+- Lỗi khởi tạo mới vẫn có bằng chứng riêng tại V7, nhưng không được dùng nó làm lý do khôi phục kiến trúc multi-tenant hoặc tự sửa migration lịch sử. Chưa chuyển datasource, gắn volume cũ hay sửa source.
+
+### Khôi phục vận hành theo lựa chọn user (2026-11-03)
+- Volume Docker gốc được sao chép khi không có container sử dụng; MySQL Windows và bản sao volume đều chỉ có 8 bảng legacy, chưa có Flyway history. Không tự baseline chúng thành phiên bản mới.
+- Phục hồi `.local-backups/attendance_sys_pre_v28_20261012.sql` vào schema mới `attendance_current` trên volume riêng. Xác nhận V27 và 1.227 tài khoản trước nâng cấp.
+- Backend áp thành công 52 migration tới V80 trên bản phục hồi, không chỉnh migration/source. SQL xác nhận 0 migration failed, 1.227 tài khoản, 0 cột `tenant_id`, không còn bảng `tenants`, `tenant_memberships`, `accounts`.
+- Cấu hình Hibernate `update` hiện hữu cho backend khởi động và OpenAPI HTTP 200; frontend HTTP 200, proxy API 403 khi chưa xác thực, DB/AI/MinIO healthy và backend restart count 0. Khác biệt validate được ghi riêng IL-077.
+- Đưa database đã nâng cấp vào stack chính qua `docker-compose.override.yml`, cổng MySQL 3308. Chuyển Workaround vì lỗi khởi tạo từ schema trống ở V7 vẫn chưa sửa; không coi việc phục hồi backup là sửa lỗi chuỗi fresh install.
+- Pending hiện tại: nghiệm thu nghiệp vụ/camera, xử lý fresh install theo phương án được duyệt nếu cần; không còn pending khởi động stack trên bản phục hồi.
+
+## IL-077 — Hibernate validate không chấp nhận kiểu trạng thái sau Flyway V80
+
+- Status: Workaround
+- Severity: Medium
+- Module: core-backend / database
+- Tags: `hibernate`, `schema-validation`, `enum`, `flyway`
+- First seen: 2026-11-03
+- Last seen: 2026-11-03
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom / Root cause
+- Trên backup V27 vừa nâng lên V80, chạy backend với override `HIBERNATE_DDL_AUTO=validate` thất bại: `leave_requests.status` là VARCHAR nhưng Hibernate kỳ vọng ENUM của PENDING/APPROVED/REJECTED/CANCELLED.
+- Đây là khác biệt giữa schema do migration tạo và mapping Hibernate, không phải Flyway migration thất bại. Chưa rà hết các khác biệt schema khác.
+
+### Resolution / workaround
+- Chạy lại trên cùng bản sao với cấu hình `update` vốn có trong Compose. Không sửa source hoặc migration và không thay đổi convention của dự án.
+
+### Prevention
+- Khi muốn đổi sang validate, kiểm thử schema sau migration từ backup trước; đối chiếu các mapping enum/VARCHAR và đưa thay đổi qua migration có rehearsal.
+- Không tuyên bố Flyway tự tạo đầy đủ schema runtime khi còn cần Hibernate update.
+
+### Verification
+- Log xác nhận 52 migration thành công tới V80 trước khi validate báo sai kiểu.
+- Với update, backend khởi động thành công, OpenAPI HTTP 200; SQL sau startup xác nhận `leave_requests.status` là `enum('PENDING','APPROVED','REJECTED','CANCELLED')` và tổng tài khoản vẫn 1.227.
+- Chưa chạy lại toàn bộ validate sau update hoặc kiểm thử đầy đủ luồng đơn nghỉ; giữ Workaround.
+
 ## IL-073 — Chưa có danh mục chính sách tách biệt và kiểm soát quyền xem
 
 - Status: Resolved
@@ -641,13 +1030,13 @@
 
 ## IL-038 — Tài khoản kế toán trưởng nhận role Executive thay vì Payroll Officer
 
-- Status: Resolved (local database)
+- Status: Recurring
 - Severity: High
 - Module: database / core-backend / RBAC
 - Tags: `rbac`, `role-assignment`, `demo-account`, `payroll`, `sod`
 - First seen: 2026-10-21
-- Last seen: 2026-10-21
-- Recurrence: 0
+- Last seen: 2026-11-03
+- Recurrence: 1
 - Owner/agent: Codex
 
 ### Symptom
@@ -672,6 +1061,8 @@
 ### History
 - 2026-10-21: phát hiện khi kiểm tra tài khoản demo trực tiếp trên database.
 - 2026-10-21: xác định câu INSERT gán sai trong script seed, sửa dữ liệu local và ngăn script tự nạp lại dữ liệu lớn.
+- 2026-11-03, task kiểm thử hệ thống bằng Chrome DevTools: tái diễn trên `attendance_current` phục hồi từ backup trước đợt cleanup 2026-10-21. Truy vấn đọc xác nhận tài khoản Checker vẫn mang ROLE_EXECUTIVE, tài khoản HR demo mang ROLE_EMPLOYEE; không có tài khoản active gán ROLE_HR_OFFICER. Không sửa role/grant trong lúc kiểm thử.
+- Prevention bổ sung: sau mọi lần restore backup, chạy inventory `users` → `user_roles` → `system_roles` và đối chiếu grant của bộ demo trước nghiệm thu. Migration V80 thành công không chứng minh các sửa dữ liệu local ngoài migration đã được tái áp dụng.
 
 
 ## IL-040 — Tạo ca lỗi 500 do thiếu mã ca và định biên đặt sai phạm vi
@@ -1442,13 +1833,13 @@
 
 ## IL-001 — API đơn từ trả HTTP 500 khi audit Frontend
 
-- Status: Open
+- Status: Recurring
 - Severity: High
 - Module: `core-backend`, `frontend`
 - Tags: `leave-api`, `http-500`, `playwright`, `runtime`
 - First seen: 2026-10-02
-- Last seen: 2026-10-02
-- Recurrence: 0
+- Last seen: 2026-11-03
+- Recurrence: 1
 - Owner/agent: TBD
 
 ### Symptom
@@ -1482,6 +1873,10 @@
 ### History
 
 - 2026-10-02: ghi nhận trong Playwright audit; chờ backend điều tra.
+- 2026-11-03, task kiểm thử hệ thống bằng Chrome DevTools: `/manager/leaves` nhận 500 từ `/api/v1/shift-requests/pending` và `/api/v1/corrections/pending`; `/executive/leaves` nhận 500 từ corrections/pending. Evidence: `manager-manager-leaves.json`, `executive-executive-leaves.json` dưới `docs/evidence/system-audit-20261103/`.
+- Phát hiện mới đã xác minh từ log runtime: bind String `PENDING` vào `ApprovalStatus` (IL-018), và `HttpMessageNotWritableException` do JSON đệ quy `Department.manager` ↔ `User.departmentEntity`. Log rút gọn lưu tại `backend-errors.txt`. Chưa gắn từng stack trace vào request ID nên không quy kết riêng từng nguyên nhân cho từng endpoint.
+- Kiểm tra bổ sung `/api/v1/leaves/all` bằng Manager/Payroll/Executive đều trả 200 và JSON hoàn chỉnh; không mở rộng kết luận lỗi serialization sang mọi endpoint đơn từ.
+- Prevention bổ sung: test query với enum typed, kiểm tra JSON hoàn chỉnh và giới hạn kích thước response, dùng DTO không có vòng tham chiếu ở boundary API; cần runtime fixture có quan hệ phòng ban/người quản lý. Trang render được không đồng nghĩa API đã tải dữ liệu thành công.
 
 ## IL-002 — Camera không được hỗ trợ trong Playwright headless
 
@@ -1924,13 +2319,13 @@
 
 ## IL-018 - Status nghiệp vụ bị hard-code bằng chuỗi
 
-- Status: Resolved
+- Status: Recurring
 - Severity: High
 - Module: core-backend
 - Tags: enum, status, authorization, maintainability
 - First seen: 2026-10-04
-- Last seen: 2026-10-11
-- Recurrence: 1
+- Last seen: 2026-11-03
+- Recurrence: 2
 
 ### Resolution / Prevention
 
@@ -1953,6 +2348,8 @@
 - 2026-10-11: Phát hiện enum phân tán ở `model`, `exception`, `statemachine` và enum lồng trong service; nguyên nhân là chưa có namespace chung bắt buộc.
 - Prevention: enum mới phải đặt trong `com.attendance.enums`; kiểm tra bằng `rg` không để khai báo `enum` ở package backend khác, trừ enum nội bộ có lý do được ghi nhận.
 - 2026-10-11: Chuyển toàn bộ field trạng thái entity sang enum + `EnumType.STRING`; DTO/API chỉ dùng chuỗi ở boundary.
+- 2026-11-03, task kiểm thử hệ thống bằng Chrome DevTools: API lấy đơn chờ duyệt trả 500; log runtime ghi `QueryArgumentException: Argument [PENDING] of type [java.lang.String] did not match parameter type [com.attendance.enums.ApprovalStatus]`. Đây là boundary query còn truyền String vào tham số enum; chưa định vị/sửa source trong task audit. Bằng chứng: `docs/evidence/system-audit-20261103/backend-errors.txt`, liên quan IL-001.
+- Prevention bổ sung: kiểm thử integration các truy vấn trạng thái chờ duyệt trên Hibernate/MySQL runtime, kiểm tra bind parameter đúng enum; compile và kiểm tra namespace enum không đủ chứng minh query chạy được.
 
 ## IL-015 - Mot so luong van hanh con query ngoai tenant/scope
 

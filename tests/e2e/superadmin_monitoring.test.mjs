@@ -13,7 +13,7 @@ async function testSystemMonitoring() {
   console.log('2. Logging in as Super Admin...');
   await page.waitForSelector('input[type="email"], input#email');
   await page.fill('input[type="email"], input#email', 'superadmin@platform.local');
-  await page.fill('input[type="password"], input#password', 'dung1409');
+  await page.fill('input[type="password"], input#password', process.env.ATTENDANCE_AUDIT_PASSWORD);
   await page.click('button[type="submit"]');
 
   await page.waitForTimeout(2500);

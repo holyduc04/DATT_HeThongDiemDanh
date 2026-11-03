@@ -1,3 +1,4 @@
+import os
 import sys
 import pymysql
 import bcrypt
@@ -8,10 +9,10 @@ sys.stdout.reconfigure(encoding='utf-8')
 def main():
     print("=== STARTING DATABASE RESET ===")
     
-    # Generate BCrypt hash for dung1409
-    raw_password = "dung1409"
+    # Generate BCrypt hash for configured demo password
+    raw_password = os.environ["ATTENDANCE_AUDIT_PASSWORD"]
     hashed = bcrypt.hashpw(raw_password.encode('utf-8'), bcrypt.gensalt(10, prefix=b'2a')).decode('utf-8')
-    print(f"Generated BCrypt hash for '{raw_password}': {hashed}")
+    print("Generated BCrypt hash for the configured password.")
     assert bcrypt.checkpw(raw_password.encode('utf-8'), hashed.encode('utf-8')), "BCrypt verification failed!"
     print("BCrypt hash verified successfully.")
 
@@ -122,7 +123,7 @@ def main():
                 is_valid = bcrypt.checkpw(raw_password.encode('utf-8'), pwd_hash.encode('utf-8'))
                 print(f"  ID: {u[0]}, Email: {u[1]}, Name: {u[2]}, Role: {u[3]}, Status: {u[4]}, MustChangePwd: {u[5]}, BranchId: {u[6]}")
                 print(f"  Password Hash: {pwd_hash}")
-                print(f"  Password 'dung1409' Match: {is_valid}")
+                print(f"  Configured password match: {is_valid}")
 
             print("\nBranches Table Content:")
             cur.execute("SELECT id, branch_code, branch_name, manager_id FROM branches;")

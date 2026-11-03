@@ -1,3 +1,4 @@
+import os
 import urllib.request
 import json
 import sys
@@ -17,7 +18,7 @@ for email, desc in accounts:
     try:
         req = urllib.request.Request(
             'http://localhost:8080/api/v1/auth/login',
-            data=json.dumps({'email': email, 'password': 'dung1409'}).encode(),
+            data=json.dumps({'email': email, 'password': os.environ["ATTENDANCE_AUDIT_PASSWORD"]}).encode(),
             headers={'Content-Type': 'application/json'}
         )
         res = urllib.request.urlopen(req)

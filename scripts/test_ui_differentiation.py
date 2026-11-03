@@ -6,7 +6,7 @@ from playwright.sync_api import sync_playwright
 sys.stdout.reconfigure(encoding='utf-8')
 
 FRONTEND_URL = "http://localhost:5173"
-PASSWORD = "dung1409"
+PASSWORD = os.environ["ATTENDANCE_AUDIT_PASSWORD"]
 
 def test_admin_portal(page):
     print("\n" + "="*50)

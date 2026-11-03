@@ -6,6 +6,9 @@
 ---
 
 ## 📌 Bảng Mục Lục
+
+**Khi đồng bộ/chạy trên máy khác:** tạo `.env` từ `.env.example` và tự cấu hình credential; `SEED_ADMIN_PASSWORD` không có mật khẩu mặc định trong Compose. Các script kiểm thử cần biến `ATTENDANCE_AUDIT_PASSWORD` được export trong shell và không tự đọc `.env`. Backup database, môi trường `.venv`, cấu hình Docker override của máy hiện tại và bằng chứng kiểm thử thô được giữ cục bộ, không nằm trong source Git. Xem [quy tắc đồng bộ repository](memory/repository-publishing.md).
+
 - [Giới Thiệu](#-giới-thiệu)
 - [Tính Năng Nổi Bật](#-tính-năng-nổi-bật)
 - [Kiến Trúc Hệ Thống & Công Nghệ](#-kiến-trúc-hệ-thống--công-nghệ)

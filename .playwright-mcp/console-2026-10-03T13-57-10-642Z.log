@@ -1,9 +1,0 @@
-[   42857ms] [VERBOSE] [DOM] Input elements should have autocomplete attributes (suggested: "current-password"): (More info: https://goo.gl/9p2vKq) %o @ http://localhost:5173/login:0
-[   54947ms] [VERBOSE] [DOM] Input elements should have autocomplete attributes (suggested: "current-password"): (More info: https://goo.gl/9p2vKq) %o @ http://localhost:5173/login:0
-[  248038ms] [ERROR] Camera error: NotAllowedError: Permission dismissed @ http://localhost:5173/assets/index-qN9ctk9U.js:380
-[  256999ms] [WARNING] GPS error: GeolocationPositionError @ http://localhost:5173/assets/index-qN9ctk9U.js:380
-[  273119ms] [ERROR] Failed to load resource: the server responded with a status of 400 () @ http://localhost:5173/api/v1/attendance/face-check-in:0
-[  273124ms] [ERROR] Verify error: AxiosError: Request failed with status code 400
-    at gY (http://localhost:5173/assets/index-qN9ctk9U.js:367:11921)
-    at XMLHttpRequest._ (http://localhost:5173/assets/index-qN9ctk9U.js:367:19026) @ http://localhost:5173/assets/index-qN9ctk9U.js:380
-[  316310ms] [ERROR] Failed to load resource: the server responded with a status of 500 () @ http://localhost:5173/api/v1/shift-requests/my-requests:0

@@ -5,4 +5,3 @@ tunnels:
   attendance:
     proto: http
     addr: attendance-frontend:80
-    domain: subadjacent-shirlene-caenogenetically.ngrok-free.dev

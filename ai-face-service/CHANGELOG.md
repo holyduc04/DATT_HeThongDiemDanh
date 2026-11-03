@@ -1,5 +1,19 @@
 # AI Face Service Changelog
 
+2026-11-03 ; Removed - Bỏ theo dõi môi trường Python cục bộ trên Git
+
+#### Mô tả:
+- Bỏ `.venv/` khỏi chỉ mục Git và thêm quy tắc ignore chung, giữ môi trường đang có trên máy.
+- Giữ nguyên requirements, source và model trong `models/` để cài đặt/build lại bằng Docker.
+- Bỏ theo dõi token JWT được lưu trong `testbench/token_user4.txt`; ignore các file token đầu ra tiếp theo, giữ bản cục bộ.
+
+#### Notes:
+- Không thay đổi pipeline nhận diện hoặc chống giả mạo.
+- Dependency trong lịch sử Git cũ không được xóa bằng thao tác này.
+
+#### Pending:
+- Chưa nghiệm thu camera/liveness thật; không coi việc push GitHub là bằng chứng kiểm thử AI.
+
 2026-11-03 ; Changed - Cho phép xác thực có khẩu trang/kính và giữ anti-spoof theo single-pass
 
 #### Mô tả:

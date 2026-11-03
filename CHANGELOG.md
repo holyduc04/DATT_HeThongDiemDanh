@@ -1,5 +1,188 @@
 # Changelog
 
+2026-11-03 ; Changed - Chuẩn bị đồng bộ trực tiếp nhánh verify_face lên GitHub
+
+#### Mô tả:
+- Kết nối workspace với lịch sử nhánh `verify_face` hiện có; chuẩn bị commit trên nền commit `316da7f`, không tạo lịch sử mới hoặc force push.
+- Bổ sung `.gitignore` và bỏ theo dõi backup, môi trường Python, JAR giải nén, log/cache trình duyệt, ngrok binary và cache Windows; giữ file cục bộ nguyên trạng.
+- Giữ riêng `docker-compose.override.yml` gắn external volume trên máy hiện tại và evidence thô có dữ liệu nhân viên. Đưa báo cáo tổng hợp, driver kiểm thử, project memory và thay đổi ngrok không pin domain vào phiên bản mới.
+- Ghi IL-085 và quy tắc xuất bản repository; cập nhật changelog của hai module có artifact được bỏ theo dõi.
+- Bỏ JWT lưu sẵn khỏi Git; thay mật khẩu demo ghi cứng trong script Python/E2E bằng `ATTENDANCE_AUDIT_PASSWORD`, xóa giá trị mật khẩu khỏi tài liệu và bỏ fallback mật khẩu seed admin trong Compose. Giữ giá trị seed hiện tại trong `.env` cục bộ để không đổi cấu hình đang chạy.
+- Thêm biến mẫu cho script kiểm thử và hướng dẫn cấu hình ngoài Git; ghi IL-086 về credential đã tồn tại trong lịch sử.
+- Script reset không in mật khẩu/hash ra console; chỉ kiểm tra cú pháp, không chạy reset hoặc seed database trong task này.
+
+#### Notes:
+- `.gitignore` không tự bỏ file đã được Git theo dõi; thao tác dùng `git rm --cached`, không xóa dữ liệu làm việc.
+- Model phục vụ AI trong `ai-face-service/models/` và migration SQL vẫn được giữ. Docker cài dependency từ requirements và build JAR từ source.
+- Backup/artifact đã tồn tại trong lịch sử Git cũ vẫn có thể truy cập ở commit trước. Đợt đồng bộ này chỉ làm sạch cây file hiện tại, không viết lại lịch sử.
+- Không đổi mật khẩu tài khoản hoặc thu hồi token đang hoạt động; credential xuất hiện trong lịch sử cũ cần được chủ hệ thống đánh giá và thay/thu hồi riêng.
+- Verification: AST 10 script Python bằng Python 3.11 trong container, `node --check` 5 file JavaScript, Compose config và so credential seed với runtime đều đạt; rà 749 file text theo signature/secret local, kiểm tra index không còn file ignore và diff whitespace với CRLF được chấp nhận đều đạt. Không chạy script reset/seed hoặc nghiệp vụ ghi dữ liệu.
+
+#### Pending:
+- Chưa xử lý các lỗi nghiệp vụ trong báo cáo kiểm thử. Việc làm sạch lịch sử Git cũ là phạm vi riêng nếu chủ repo yêu cầu.
+
+2026-11-03 ; Added - Kiểm thử hệ thống bằng Chrome DevTools và ghi báo cáo thực tế
+
+#### Mô tả:
+- Thêm driver `scripts/testing/chrome-devtools-audit.mjs` dùng CLI chính thức của Chrome DevTools MCP: đăng nhập qua UI, rà route theo vai trò, Console/Network, route guard và viewport di động.
+- Driver nhận mật khẩu qua biến môi trường, không ghi credential/JWT vào evidence. Kết quả và ảnh lưu dưới `docs/evidence/system-audit-20261103/`.
+- Tăng Recurrence IL-038 sau khi inventory database phục hồi xác nhận lại assignment sai của HR và Checker.
+- Thêm `chrome-devtools-functional-probes.mjs` kiểm tra form/tìm kiếm/quyền API/khách/tunnel và `chrome-devtools-integrity-probes.mjs` xác minh JSON, phạm vi phòng ban trực tiếp và quyền bảng lương.
+- Ghi báo cáo `docs/reviews/system-test-2026-11-03.md`: 7 tài khoản đăng nhập, 45 route thuộc 5 vai trò; 105 checkpoint gồm 87 đạt, 5 lỗi, 13 bị chặn sau phân loại dữ liệu tiền đề. Checkpoint gồm kiểm tra lặp/xác minh, không đồng nghĩa 105 chức năng riêng biệt.
+- Tăng Recurrence IL-001/IL-018 từ lỗi API 500/log enum runtime; thêm IL-082 về nhãn ACTIVE và IL-083 về dữ liệu kỳ công/chính sách còn thiếu. Cập nhật memory kiểm thử sau restore.
+- Sửa phương pháp đo viewport của driver, thêm `chrome-devtools-mobile-probes.mjs` và kiểm tra lại 5 trang đúng 390×844; ghi IL-084 với evidence thay thế. Kiểm tra cú pháp các driver, link báo cáo và rà credential/JWT trong evidence.
+
+#### Notes:
+- Chưa submit form nghiệp vụ hoặc thay role/quyền của database. Bộ kiểm thử hiện nhắm luồng đọc và phân quyền; chưa chứng minh nghiệp vụ tạo/sửa/duyệt.
+- Native tools của plugin chưa được nạp trong chat; CLI dùng cùng Chrome DevTools MCP daemon với Chrome headless, profile tách riêng và telemetry tắt.
+- Giữ nguyên kết quả máy ban đầu; báo cáo phân loại lại 7 route thiếu dữ liệu thành BLOCKED dựa trên phản hồi API và truy vấn đọc database. Không sửa mã ứng dụng, role hoặc dữ liệu nghiệp vụ trong đợt kiểm thử.
+
+#### Pending:
+- Chưa xử lý lỗi ứng dụng; chưa kiểm thử HR/Checker đúng role, submit/phê duyệt/hủy/CRUD, camera/liveness thật, toàn bộ chuỗi công–lương–chi trả, SMTP/ngân hàng, tải và đồng thời. Các bước tiếp theo được ghi rõ trong báo cáo.
+
+2026-11-03 ; Changed - Cài Chrome DevTools qua Marketplace Plugins của Codex
+
+#### Mô tả:
+- Theo lựa chọn user, tạo catalog local tương thích `chrome-devtools-codex-local` trỏ plugin Git chính chủ, pin SHA và dùng tên `chrome-devtools` khớp portable manifest.
+- Cài plugin 1.12.0 bằng `codex plugin add`; xác minh installed=true, enabled=true và Codex nhận MCP đi kèm plugin.
+- Bỏ source marketplace lỗi đã thêm trước đó; cập nhật workaround IL-080 và hướng dẫn mở Codex với runtime Node riêng tại `memory/browser-testing.md`.
+
+#### Notes:
+- Catalog local không phải public/curated entry. Plugin source/manifest/mcp.json giữ nguyên; không thêm MCP thủ công, không thay Node hoặc PATH toàn hệ thống.
+- Lệnh npx của plugin trả version thành công khi PATH process ưu tiên Node 22.23.4. Node hệ thống 22.11.0 vẫn không tương thích; cần mở Codex từ terminal theo hướng dẫn.
+
+#### Pending:
+- Mở phiên Codex mới với runtime phù hợp để nạp native tools và kiểm thử nghiệp vụ. Phiên chat hiện tại chưa có công cụ plugin vừa cài.
+
+2026-11-03 ; Changed - Chuyển hướng cài Chrome DevTools sang Marketplace theo yêu cầu
+
+#### Mô tả:
+- Kiểm tra công cụ bằng CLI chính thức của Chrome DevTools MCP 1.12.0 với Node 22.23.4 riêng; lưu ảnh login tại `docs/evidence/chrome-devtools-20261103/login.png`.
+- Sau khi user xác nhận muốn Marketplace, đã dừng daemon thử và gỡ MCP thủ công. Thêm marketplace upstream nhưng lệnh cài plugin bị chặn do tên catalog khác manifest.
+- Thêm IL-080 về lỗi cài Marketplace, IL-081 về cảnh báo label/autocomplete quan sát ở login; ghi yêu cầu cách cài tại `memory/browser-testing.md`.
+
+#### Notes:
+- Plugin Marketplace chưa được cài hoặc nạp vào phiên. Không thay đổi Node hệ thống hay source ứng dụng; package/runtime local và bản sao cấu hình trước thử nghiệm vẫn được giữ.
+- Smoke check login qua standalone CLI: snapshot và screenshot thành công, 6 request HTTP 200; chưa đăng nhập hoặc test nghiệp vụ.
+
+#### Pending:
+- Xác định Marketplace Codex hay VS Code theo lựa chọn user và hoàn tất cài đặt tương thích.
+- Kiểm thử chức năng theo role sau khi công cụ sẵn sàng và chuẩn bị tài khoản; xử lý cảnh báo accessibility riêng nếu được triển khai.
+
+2026-11-03 ; Changed - Mở tunnel bằng domain ngrok miễn phí của tài khoản hiện tại
+
+#### Mô tả:
+- Theo lựa chọn của user, bỏ domain cũ cố định trong `ngrok-config.yml` để ngrok cấp domain thuộc tài khoản của Authtoken hiện tại.
+- Recreate service ngrok; xác nhận URL `https://tricky-unsorted-diaphragm.ngrok-free.dev` chuyển tới `attendance-frontend:80` qua API agent.
+- Đóng IL-079 và cập nhật domain/cách vận hành tunnel tại `memory/docker-local-runtime.md`.
+
+#### Notes:
+- Container ngrok running, restart count 0. Public HTML HTTP 200 khớp localhost, JavaScript bundle HTTP 200, API chưa xác thực qua tunnel HTTP 403.
+- Không ghi credential vào tài liệu. Các service local tiếp tục hoạt động; phạm vi công khai frontend/API/WebSocket đã được user chấp thuận.
+
+#### Pending:
+- Chưa nghiệm thu đăng nhập, camera thật hoặc WebSocket qua tunnel; kết quả hiện tại là smoke check kết nối.
+
+2026-11-03 ; Changed - Xác minh Authtoken mới và phát hiện domain ngrok khác tài khoản
+
+#### Mô tả:
+- Recreate ngrok để nạp mã user cập nhật; xác nhận không còn lỗi định dạng ERR_NGROK_105, đóng IL-078.
+- Thêm IL-079 vì domain cấu hình thuộc tài khoản khác, agent trả ERR_NGROK_320; dừng ngrok để ngắt restart loop.
+- Bổ sung quy tắc xác minh agent/upstream và quyền sở hữu domain vào memory vận hành Docker.
+
+#### Notes:
+- HTTP 200 từ domain cũ không chứng minh instance local đã mở tunnel; agent local chưa đăng ký thành công.
+- Không thay domain hoặc credential, không ghi bí mật/danh tính tài khoản vào tài liệu. Stack local tiếp tục chạy.
+
+#### Pending:
+- Chờ lựa chọn domain miễn phí của tài khoản mới hoặc credential của tài khoản sở hữu domain cũ; sau đó khởi động và kiểm tra tunnel.
+
+2026-11-03 ; Changed - Kiểm tra ngrok sau xác nhận công khai và ghi lỗi Authtoken
+
+#### Mô tả:
+- User xác nhận công khai frontend, API và WebSocket tại domain ngrok đã cấu hình; đã khởi động riêng service ngrok.
+- Ghi IL-078: ngrok trả ERR_NGROK_105 vì mã cung cấp không đúng định dạng Authtoken.
+
+#### Notes:
+- Đã che credential khi đọc log, không ghi secret vào tài liệu; `.env` được gitignore.
+- Đã dừng ngrok để ngắt restart loop. Stack local giữ nguyên; tunnel chưa hoạt động.
+
+#### Pending:
+- Thay `NGROK_AUTH_TOKEN` trong `.env` bằng Authtoken hợp lệ, khởi động lại và xác minh URL công khai. Phạm vi công khai đã được user chấp thuận.
+
+2026-11-03 ; Added - Lưu cấu hình xác thực ngrok cục bộ
+
+#### Mô tả:
+- Tạo `.env` chứa `NGROK_AUTH_TOKEN` do user cung cấp; `.gitignore` đã loại trừ file này. Không ghi giá trị bí mật vào tài liệu.
+- Kiểm tra `docker compose --profile public-tunnel config --quiet` thành công.
+
+#### Notes:
+- Chưa xác minh mã được ngrok chấp nhận. Cấu hình tunnel trỏ frontend cùng API/WebSocket qua domain đã có trong `ngrok-config.yml`.
+- Bộ xét duyệt tự động từ chối khởi động tunnel do chưa có xác nhận rõ phạm vi công khai ứng dụng/API; không có container ngrok được tạo và stack local tiếp tục chạy.
+
+#### Pending:
+- Chờ user xác nhận công khai frontend/API/WebSocket tới domain ngrok đã cấu hình, sau đó mới khởi động và kiểm tra kết nối.
+
+2026-11-03 ; Changed - Chạy Docker với bản phục hồi V27 nâng cấp lên V80 trên MySQL 3308
+
+#### Mô tả:
+- Phục hồi backup `attendance_sys_pre_v28_20261012.sql` vào schema riêng `attendance_current`, áp 52 migration tới V80 và chuyển stack chính sang database đã kiểm chứng.
+- Thêm `docker-compose.override.yml`: MySQL `127.0.0.1:3308`, volume external `attendance-verify-mysql-20261103`, datasource nội bộ `db:3306/attendance_current`, ngrok tùy chọn qua profile `public-tunnel`.
+- Ghi cấu hình vận hành vào `memory/docker-local-runtime.md`; cập nhật IL-075/IL-076 và thêm IL-077 về khác biệt Hibernate validate.
+
+#### Notes:
+- Không chỉnh source hoặc migration lịch sử; database Windows, volume gốc và backup SQL giữ nguyên. Dữ liệu đang chạy lấy từ backup ngày 2026-10-12, không phải bản mới nhất từ máy khác.
+- SQL xác nhận V80, 0 migration failed, 1.227 tài khoản, không còn cột `tenant_id` và ba bảng multi-tenant đã bỏ.
+- Backend chạy với Hibernate update vốn có; frontend và OpenAPI HTTP 200, API qua proxy trả 403 khi chưa xác thực, DB/AI/MinIO healthy, backend restart count 0.
+- Đã xóa ba container kiểm chứng do task tạo sau khi dừng; không xóa volume. Override là cấu hình local cần volume external được chuẩn bị trước trên máy khác.
+
+#### Pending:
+- Chưa nghiệm thu toàn bộ nghiệp vụ/camera. Lỗi fresh install V7 và khác biệt validate VARCHAR/ENUM vẫn được theo dõi riêng.
+- Ngrok cần token và profile `public-tunnel` nếu muốn truy cập công khai.
+
+2026-11-03 ; Changed - Đính chính chẩn đoán database đích khi chạy Docker
+
+#### Mô tả:
+- Bổ sung IL-076 để phân biệt migration multi-tenant lịch sử với quyết định một doanh nghiệp hiện hành; V31 thực hiện gỡ schema tenant.
+- Xác minh lần chạy thiếu `.env` đã dùng database Docker mới, trong khi `.env.example` trỏ về MySQL host và volume Docker cũ vẫn còn.
+
+#### Notes:
+- Thu hồi đề xuất sửa trực tiếp V6/V7; tuân thủ memory và ADR-005 giữ nguyên migration V1–V30.
+- Chưa kiểm chứng database máy khác; không thay đổi datasource hoặc dữ liệu hiện có.
+
+#### Pending:
+- Xác nhận database đích với user, kiểm tra lịch sử Flyway/schema của database đó rồi hoàn tất khởi động backend.
+
+2026-11-03 ; Changed - Ghi nhận build Docker thành công và lỗi khởi tạo backend
+
+#### Mô tả:
+- Cập nhật IL-074 với bằng chứng cả ba image build thành công; AI vượt qua bước đóng gói từng bị hủy và container healthy.
+- Thêm IL-075 về cổng 3306 bị MySQL92 chiếm; chạy MySQL Docker bằng override process `MYSQL_PORT=3307`.
+- Thêm IL-076 về lỗi CHECK role ở V7 trên database mới và lỗi trùng cột khi tự retry sau DDL dang dở.
+
+#### Notes:
+- Frontend HTTP 200; DB, AI, MinIO healthy. Backend đã dừng để ngắt vòng lặp migration lỗi, chưa có API hoạt động.
+- Dùng volume mới theo project Compose hiện tại; không thay đổi MySQL Windows hoặc volume cũ. Không sửa source, Dockerfile hay cấu hình được lưu.
+- Ngrok chưa khởi động vì thiếu `NGROK_AUTH_TOKEN`; cổng MySQL 3307 chỉ được truyền trong process chạy Compose.
+
+#### Pending:
+- Cần xác nhận sửa migration backend, kiểm thử schema trống/trạng thái chạy dở và khởi động lại để nghiệm thu API.
+- Các lần chạy Compose mới cần truyền `MYSQL_PORT=3307`; ngrok cần token nếu muốn truy cập công khai.
+
+2026-11-03 ; Added - Ghi nhận Compose còn tồn tại sau khi build AI bị hủy
+
+#### Mô tả:
+- Thêm IL-074 tại `.agent/ISSUE_LOOP/issue-log.md` với bằng chứng Docker build history, trạng thái container, image và tiến trình host.
+- Xác nhận backend/frontend build thành công, AI bị `context canceled` khi đóng gói `face-recognition-models`.
+
+#### Notes:
+- Chưa xác minh tác nhân hủy; RAM trống thấp không đủ chứng minh OOM, truy vấn kernel không trả dấu hiệu OOM kill.
+- Chỉ thay đổi tài liệu chẩn đoán; chưa sửa mã nguồn/cấu hình hoặc can thiệp phiên Compose đang tồn tại.
+
+#### Pending:
+- Thoát phiên Compose cũ, build riêng AI với log plain và xác minh khởi động stack sau khi build thành công.
+- Điều tra tác nhân hủy build nếu tái diễn.
+
 2026-11-03 ; Fix - Thay nguồn image MinIO để Docker build/pull được
 
 #### Mô tả:
@@ -2250,7 +2433,7 @@
 - Kiểm thử tự động E2E Playwright trên toàn bộ 6 vai trò chạy mượt mà 100% PASS.
 
 #### Notes:
-- Toàn bộ tài khoản có mật khẩu chuẩn đăng nhập: `dung1409`.
+- Toàn bộ tài khoản có mật khẩu chuẩn đăng nhập: `[mật khẩu cấu hình ngoài Git]`.
 - Dữ liệu điểm danh phong phú giúp tính toán bảng lương (Milestone 4) và các biểu đồ KPI hiển thị sống động, thực tế.
 
 #### Pending:
@@ -2928,23 +3111,23 @@
 #### Pending:
 - Triển khai kịch bản Flyway Migration V2 cho các bảng mới khi bắt đầu sprint phát triển.
 
-2026-09-28 ; Changed - Reset toàn bộ dữ liệu nghiệp vụ, giữ lại duy nhất tài khoản Quản trị viên và đổi mật khẩu admin thành dung1409
+2026-09-28 ; Changed - Reset toàn bộ dữ liệu nghiệp vụ, giữ lại duy nhất tài khoản Quản trị viên và đổi mật khẩu admin thành [mật khẩu cấu hình ngoài Git]
 
 #### Mô tả:
 - Thực hiện dọn dẹp và reset toàn bộ dữ liệu nghiệp vụ/giao dịch trong cơ sở dữ liệu MySQL `attendance_sys`:
   + Truncate toàn bộ các bảng nghiệp vụ: `attendances`, `attendance_corrections`, `audit_logs`, `business_trip_requests`, `leave_requests`, `shift_change_requests`, `payroll_adjustments`, `payroll_snapshots`, `payroll_periods`, `user_shift_schedules`.
   + Gỡ bỏ toàn bộ liên kết `manager_id` trong bảng `branches` về `NULL`.
   + Xóa toàn bộ 7 tài khoản người dùng thử nghiệm, chỉ giữ lại duy nhất 1 tài khoản quản trị hệ thống (`admin@congty.com`).
-  + Cập nhật tài khoản `admin@congty.com`: thiết lập mật khẩu mới `dung1409` mã hóa chuẩn BCrypt ($2a$10$), đặt `must_change_password = 0`, xóa avatar và face_encoding cũ, gán về Trụ sở chính (`branch_id = 1`).
+  + Cập nhật tài khoản `admin@congty.com`: thiết lập mật khẩu mới `[mật khẩu cấu hình ngoài Git]` mã hóa chuẩn BCrypt ($2a$10$), đặt `must_change_password = 0`, xóa avatar và face_encoding cũ, gán về Trụ sở chính (`branch_id = 1`).
 - Đồng bộ cấu hình môi trường:
-  + Cập nhật `.env`: `SEED_ADMIN_PASSWORD=dung1409`.
-  + Cập nhật `docker-compose.yml`: `SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-dung1409}`.
+  + Cập nhật `.env`: `SEED_ADMIN_PASSWORD=[mật khẩu cấu hình ngoài Git]`.
+  + Cập nhật `docker-compose.yml`: `SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-[mật khẩu cấu hình ngoài Git]}`.
   + Bổ sung kịch bản `scripts/reset_database.py` phục vụ bảo trì và reset nhanh.
 - Các file/module liên quan: `scripts/reset_database.py`, `.env`, `docker-compose.yml`, MySQL DB `attendance_sys`.
 
 #### Notes:
 - Toàn bộ bảng danh mục cấu trúc (`branches`, `shifts`, `flyway_schema_history`) được giữ nguyên toàn vẹn.
-- Mật khẩu đăng nhập mới của quản trị viên: `dung1409` cho email `admin@congty.com`.
+- Mật khẩu đăng nhập mới của quản trị viên: `[mật khẩu cấu hình ngoài Git]` cho email `admin@congty.com`.
 
 #### Pending:
 - Không còn hạng mục tồn đọng.

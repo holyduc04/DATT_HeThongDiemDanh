@@ -1,3 +1,4 @@
+import os
 import urllib.request
 import urllib.error
 import json
@@ -53,7 +54,7 @@ def run_smoke_test():
     print("\n=== 2. KIỂM TRA ĐĂNG NHẬP ADMIN & JWT CLAIMS ===")
     status, res = make_request("POST", "/auth/login", {"email": "admin@congty.com", "password": "admin123"})
     if status != 200:
-        status, res = make_request("POST", "/auth/login", {"email": "admin@congty.com", "password": "dung1409"})
+        status, res = make_request("POST", "/auth/login", {"email": "admin@congty.com", "password": os.environ["ATTENDANCE_AUDIT_PASSWORD"]})
     
     if status != 200:
         print(f"❌ Đăng nhập thất bại: Status {status}, Response: {res}")
