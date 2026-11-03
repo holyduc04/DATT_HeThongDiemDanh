@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { App as AntdApp, Button, Form, Input, Modal, Popconfirm, Select, Table, Tag } from 'antd';
 import { Plus, RefreshCw, Shield } from 'lucide-react';
 import rbacApi from '../../api/rbacApi';
+import { AUTHORIZATION_SCOPE_OPTIONS } from '../../utils/displayLabels';
 
 export const ManageRoles = () => {
   const { message } = AntdApp.useApp();
@@ -13,6 +14,7 @@ export const ManageRoles = () => {
   const [editing, setEditing] = useState(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [error, setError] = useState('');
+  const selectedPermissionCodes = Form.useWatch('permissionCodes', form) || [];
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -38,14 +40,15 @@ export const ManageRoles = () => {
   };
   const openEdit = (role) => {
     setEditing(role);
-    form.setFieldsValue({ roleCode: role.roleCode, roleName: role.roleName, description: role.description, permissionCodes: role.permissionCodes || [] });
+    form.setFieldsValue({ roleCode: role.roleCode, roleName: role.roleName, description: role.description, permissionCodes: role.permissionCodes || [], permissionScopeTypes: role.permissionScopeTypes || {} });
     setModalOpen(true);
   };
   const save = async (values) => {
     setSaving(true);
     try {
-      if (editing) await rbacApi.updateRole(editing.id, values);
-      else await rbacApi.createRole(values);
+      const request = { ...values, permissionScopeTypes: Object.fromEntries((values.permissionCodes || []).map((code) => [code, values.permissionScopeTypes?.[code]])) };
+      if (editing) await rbacApi.updateRole(editing.id, request);
+      else await rbacApi.createRole(request);
       message.success(editing ? 'Đã cập nhật vai trò.' : 'Đã tạo vai trò.');
       setModalOpen(false);
       await load();
@@ -83,6 +86,10 @@ export const ManageRoles = () => {
         <Form.Item name="roleName" label="Tên vai trò" rules={[{ required: true, message: 'Nhập tên vai trò.' }]}><Input /></Form.Item>
         <Form.Item name="description" label="Mô tả"><Input.TextArea rows={2} /></Form.Item>
         <Form.Item name="permissionCodes" label="Quyền được cấp" initialValue={[]}><Select mode="multiple" showSearch optionFilterProp="label" options={permissions.map((item) => ({ value: item.code, label: item.name || 'Chưa xác định' }))} placeholder="Chọn quyền" /></Form.Item>
+        {selectedPermissionCodes.length > 0 && <section className="space-y-3 rounded-xl border border-slate-200 p-3"><h3 className="text-sm font-semibold text-slate-700">Phạm vi dữ liệu cho từng quyền</h3>{selectedPermissionCodes.map((code) => {
+          const permission = permissions.find((item) => item.code === code);
+          return <Form.Item key={code} name={['permissionScopeTypes', code]} label={permission?.name || 'Chưa xác định'} rules={[{ required: true, message: 'Chọn phạm vi dữ liệu.' }]}><Select options={AUTHORIZATION_SCOPE_OPTIONS} placeholder="Chọn phạm vi" /></Form.Item>;
+        })}</section>}
       </Form>
     </Modal>
   </div>;

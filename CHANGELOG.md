@@ -1,5 +1,82 @@
 # Changelog
 
+2026-11-03 ; Fix - Thay nguồn image MinIO để Docker build/pull được
+
+#### Mô tả:
+- Chuyển service `minio` trong `docker-compose.yml` từ `quay.io/minio/minio:latest` sang `pgsty/minio:latest`.
+- Giữ nguyên command, biến môi trường, port và volume `minio-data`.
+
+#### Notes:
+- Registry Quay trả HTTP 401 khi pull image MinIO; Docker Hub `minio/minio` cũng không còn pull anonymous được trong môi trường hiện tại.
+- `pgsty/minio:latest` đã pull thành công; đây là image cộng đồng tương thích layout MinIO.
+
+#### Pending:
+- Không còn pending trong phạm vi thay đổi image; stack đã smoke test thành công.
+
+2026-11-03 ; Changed - Điều chỉnh luồng xác thực khuôn mặt theo yêu cầu phụ kiện và anti-replay
+
+#### Mô tả:
+- Cập nhật AI verify để chấp nhận khẩu trang/kính mắt và backend để loại buffer frame tĩnh trùng lặp.
+- Đồng bộ thông báo frontend và ghi nhận giới hạn kiểm chứng trong memory/changelog module.
+
+#### Notes:
+- Không chỉnh OpenAPI thủ công; bộ test generator đã tái sinh các file OpenAPI do thay đổi backend tồn tại trong workspace, không phát sinh endpoint face mới.
+- Verification mới ở mức compile/syntax/build; cần kiểm thử runtime bằng camera thật.
+
+#### Pending:
+- Đo FAR/FRR và spoof detection rate với bộ dữ liệu mới.
+
+2026-11-03 ; Changed - Đồng bộ bằng chứng và trạng thái IL-039/IL-040
+
+#### Mô tả:
+- Giữ IL-039 và IL-040 ở `Investigating` theo giới hạn bằng chứng hiện có.
+- Phân biệt kiểm tra tĩnh/compile và unit regression với xác minh MySQL runtime, UI browser và cạnh tranh quota.
+
+#### Notes:
+- Không chỉnh sửa thủ công OpenAPI; không claim runtime proof chưa chạy.
+
+#### Pending:
+- Cần môi trường Docker/MySQL và browser để hoàn tất các kiểm tra còn thiếu.
+
+2026-11-03 ; Changed - Ghi nhận tái diễn IL-067 khi chạy test suite/build dưới giới hạn tài nguyên
+
+#### Mô tả:
+- Chạy toàn bộ backend test suite làm JVM fork thất bại ở native memory allocation; retry không fork bị chặn vì parent POM chưa có trong local Maven cache và Maven Central không truy cập được.
+- Frontend Vite build bị treo sau khi transform 3.540 module và phải dừng thủ công.
+- Cập nhật Issue Loop IL-067 `Recurrence: 2` và bổ sung prevention cho chế độ test không fork/giới hạn heap khi host thiếu tài nguyên.
+
+#### Notes:
+- Đây là giới hạn môi trường build; chưa có bằng chứng lỗi assertion của mã nguồn.
+- Đã xóa các crash dump JVM được sinh trong `core-backend` sau lần chạy thất bại.
+
+#### Pending:
+- Cần khôi phục dependency Maven hoặc mạng nội bộ để chạy lại suite không fork và hoàn tất kiểm chứng.
+
+2026-11-03 ; Changed - Phân loại lại IL-040 về Investigating
+
+#### Mô tả:
+- Giữ regression test backend làm bằng chứng mức unit/service.
+- Chuyển IL-040 từ `Resolved` về `Investigating` vì chưa có smoke test MySQL/Docker, UI browser và kiểm thử cạnh tranh quota.
+- Bổ sung mục Pending để tách bằng chứng đã đạt khỏi giới hạn runtime chưa kiểm chứng.
+
+#### Notes:
+- Điều chỉnh trạng thái theo bằng chứng hiện có, không hoàn tác phần sửa mã.
+
+#### Pending:
+- Chạy các kiểm thử runtime còn thiếu trước khi chuyển IL-040 về `Resolved`.
+
+2026-10-31 ; Changed - Cấu hình scope permission cho vai trò tùy chỉnh
+
+#### Mô tả:
+- Nối form quản lý vai trò với backend mapping `role_permission_scope_types`; bổ sung ghi nhận cho IL-031/IL-037 và ma trận quyền.
+- Cập nhật project memory về quy tắc fail-closed cho scope của custom role.
+
+#### Notes:
+- Mỗi permission cần đúng một scope hợp lệ; không mặc định thành phạm vi toàn công ty.
+
+#### Pending:
+- Chưa tái sinh OpenAPI, chưa kiểm tra runtime; các khoảng trống workflow khác ở IL-037 vẫn còn.
+
 2026-10-31 ; Added - Tạo danh mục chính sách riêng với kiểm soát PUBLIC/PRIVATE
 
 #### Mô tả:
@@ -3452,3 +3529,47 @@
 
 #### Pending:
 - V70–V71 đã áp thành công; OpenAPI JSON/YAML đã sinh từ runtime và đồng bộ. Còn nghiệm thu thao tác theo tài khoản demo.
+2026-11-03 ; Changed - Cập nhật bằng chứng bounded cho IL-040
+
+#### Mô tả:
+- Ghi nhận regression tests cho luồng tạo ca không gửi mã kỹ thuật và các nhánh capacity bounded theo khóa phòng ban × ca.
+- Giữ Issue Loop IL-040 ở `Investigating` vì chưa có bằng chứng runtime Docker/MySQL, UI browser hoặc cạnh tranh quota.
+
+#### Notes:
+- Không chỉnh sửa file OpenAPI generated.
+- Không claim runtime proof; test chỉ là bằng chứng unit/service deterministic.
+
+#### Pending:
+- Chạy smoke test tích hợp, UI browser và kiểm thử cạnh tranh khi môi trường runtime khả dụng.
+2026-11-03 ; Added - Nghiên cứu nguồn dữ liệu cho face verification và anti-spoofing
+
+#### Mô tả:
+- Bổ sung `docs/face-verification-dataset-research.md` với các nguồn CelebA-Spoof, OULU-NPU, CASIA-SURF và MaskedFace-Net.
+- Phân tách dữ liệu PAD khỏi dữ liệu robust verification khi đeo khẩu trang/kính.
+
+#### Notes:
+- Không tải hoặc đưa dữ liệu khuôn mặt nhạy cảm vào repository; chỉ ghi nhận nguồn, điều khoản và kế hoạch xử lý.
+
+#### Pending:
+- Chưa tải dữ liệu do cần xác nhận phạm vi sử dụng và dung lượng lưu trữ.
+- Chưa có bộ quay nội bộ theo đúng webcam triển khai.
+2026-11-03 ; Added - Chuẩn bị subset dữ liệu face anti-spoofing
+
+#### Mô tả:
+- Bổ sung hướng dẫn lưu dữ liệu ngoài repository và manifest thử nghiệm.
+
+#### Notes:
+- Không commit ảnh/video khuôn mặt vào Git.
+
+#### Pending:
+- Chưa có nhãn tin cậy để huấn luyện; subset hiện tại chỉ phục vụ smoke-test.
+2026-11-03 ; Added - Công cụ smoke-test subset face anti-spoofing
+
+#### Mô tả:
+- Bổ sung script test manifest ảnh/video qua AI liveness endpoint.
+
+#### Notes:
+- Chỉ phục vụ kiểm tra tích hợp, chưa thay đổi model hoặc ngưỡng quyết định.
+
+#### Pending:
+- Chưa đo được kết quả thực tế nếu AI service chưa chạy.

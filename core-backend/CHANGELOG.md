@@ -1,5 +1,69 @@
 # Core Backend Changelog
 
+2026-11-03 ; Changed - Siết xác thực buffer nhiều frame chống ảnh tĩnh phát lại
+
+#### Mô tả:
+- Không cho phép buffer 3 frame trùng nhau vượt qua xác thực.
+- Luôn đánh giá frame thứ ba trước khi áp dụng majority vote, đồng thời ưu tiên verdict spoof khi không đủ match.
+- Đổi thông báo `OCCLUDED` sang hướng dẫn căn chỉnh khẩu trang/kính thay vì bắt tháo phụ kiện.
+
+#### Notes:
+- Không chỉnh sửa thủ công OpenAPI; test generator đã tái sinh file generated, public attendance contract giữ nguyên.
+- Đây là lớp chống replay bổ sung, vẫn phụ thuộc PAD model và kiểm thử thực tế.
+
+#### Pending:
+- Chưa chạy smoke test Docker/MySQL và chưa có video replay mới để đo tỷ lệ phát hiện.
+
+2026-11-03 ; Changed - Giữ IL-039 ở Investigating sau kiểm tra tĩnh V80
+
+#### Mô tả:
+- Đối chiếu migration V80 với các version constraint trước đó và ghi nhận bằng chứng compile.
+
+#### Notes:
+- Không tuyên bố migration đã chạy trên MySQL runtime; Docker engine hiện không khả dụng.
+
+#### Pending:
+- Cần áp V80 trên MySQL runtime và kiểm tra dữ liệu tương thích trước khi chuyển IL-039 sang Resolved.
+
+2026-11-03 ; Changed - Bổ sung regression test bounded cho IL-040
+
+#### Mô tả:
+- Bổ sung `ShiftControllerTest` xác nhận server sinh `shiftCode` bắt buộc khi payload form chỉ có tên và khung giờ.
+- Mở rộng `DepartmentScheduleServiceTest` cho success, capacity bằng 0, capacity chưa cấu hình, cách ly phòng ban/ca và cập nhật assignment trùng theo khóa duy nhất.
+
+#### Notes:
+- Logic sửa sẵn trong V33 được khóa bằng test bounded; không chỉnh OpenAPI generated.
+- Các test không chứng minh cạnh tranh nhiều request trên database thật.
+
+#### Pending:
+- IL-040 vẫn `Investigating`; cần chạy smoke test API/UI trên môi trường runtime mới và kiểm thử cạnh tranh khi Docker/MySQL khả dụng.
+
+2026-11-03 ; Fix - Sửa check constraint chức danh tương thích role RBAC hiện hành
+
+#### Mô tả:
+- Thêm Flyway V80 để chuẩn hóa alias `ROLE_HR_PAYROLL`/`ROLE_LINE_MANAGER` trước khi tạo lại `job_titles.chk_job_title_role`.
+- Cho phép các role canonical hiện hành gồm `ROLE_HR_OFFICER` và `ROLE_PAYROLL_OFFICER`, đồng thời giữ các role chức danh đang dùng bởi dữ liệu demo.
+
+#### Notes:
+- Migration chỉ thay metadata `job_titles.default_role`; không thay đổi `user_roles` hoặc `permission_grants` runtime.
+- Có bước drop constraint có điều kiện để tương thích database đã áp dụng các phiên bản schema khác nhau.
+
+#### Pending:
+- Chưa áp V80 trên MySQL runtime trong task này.
+
+2026-10-31 ; Changed - Cấu hình scope tường minh cho permission của custom role
+
+#### Mô tả:
+- Thêm `permissionScopeTypes` vào request/response vai trò và lưu mapping theo từng permission trong `role_permission_scope_types`.
+- Từ chối tập permission thiếu/thừa mã hoặc scope không hợp lệ; không tự cấp scope mặc định.
+
+#### Notes:
+- Một scope mapping cho mỗi cặp role-permission theo khóa hiện tại của bảng.
+
+#### Pending:
+- Chưa tái sinh OpenAPI vì script dự án chạy Maven test.
+- Chưa xác minh thao tác và cấp grant trên runtime; IL-031 tiếp tục ở Workaround.
+
 2026-10-31 ; Added - Tạo API danh mục chính sách và phân quyền đọc PRIVATE
 
 #### Mô tả:

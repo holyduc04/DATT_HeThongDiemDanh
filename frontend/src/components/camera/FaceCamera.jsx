@@ -239,11 +239,11 @@ export const FaceCamera = ({ mode = 'check-in', actionTitle, onSuccess, selected
       let msg = typeof data === 'string' ? data : data?.message || 'Xác thực thất bại!';
 
       // Phân loại thông điệp lỗi trực quan theo ErrorCode hoặc text match
-      if (code === 'ATT_004' && (msg.includes('che') || msg.includes('khẩu trang') || msg.includes('OCCLUDED'))) {
+      if (code === 'ATT_005' && (msg.includes('che') || msg.includes('khẩu trang') || msg.includes('OCCLUDED') || msg.includes('kính'))) {
         setVerdict({
           type: 'warning',
-          title: 'Khuôn Mặt Bị Che Phủ',
-          message: 'Hệ thống phát hiện khẩu trang, kính râm hoặc tay che mặt. Vui lòng tháo ra và thử lại!',
+          title: 'Chưa Nhận Đủ Khuôn Mặt',
+          message: 'Vui lòng điều chỉnh vị trí, khẩu trang hoặc kính để mắt và khuôn mặt nằm rõ trong khung hình.',
         });
       } else if (code === 'ATT_004' || msg.includes('giả mạo') || msg.includes('SPOOF')) {
         setVerdict({

@@ -18,7 +18,7 @@ Test tung case:
     MISMATCH   : nhan V khi dua mat nguoi khac -> expect match=False
     NO_FACE    : chup tuong tran / tay che kin cam -> expect NO_FACE
     MULTI_FACE : 2 nguoi vao khung -> expect MULTI_FACE
-    OCCLUDED   : deo khau trang / kinh ram -> expect OCCLUDED
+    MASK/GLASSES: deo khau trang / kinh -> expect verification to continue
 """
 
 from __future__ import annotations

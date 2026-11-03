@@ -129,7 +129,12 @@ def preprocess_pil_image(image: Image.Image) -> Image.Image:
     return ImageOps.exif_transpose(image).convert("RGB")
 
 
-def check_occlusion(image_np: np.ndarray, location, tolerate_mouth: bool = False) -> tuple[float, float, bool]:
+def check_occlusion(
+    image_np: np.ndarray,
+    location,
+    tolerate_mouth: bool = False,
+    tolerate_eyes: bool = False,
+) -> tuple[float, float, bool]:
     """Kiểm tra che mặt trước khi encode (case C8).
 
     Raise FaceError(OCCLUDED) kèm region + score để backend/FE báo đúng bệnh.
@@ -154,7 +159,7 @@ def check_occlusion(image_np: np.ndarray, location, tolerate_mouth: bool = False
         "Occlusion check: mouth_score=%.4f eyes_score=%.4f threshold=%.2f tolerate_mouth=%s",
         mouth_score, eyes_score, OCCLUSION_THRESHOLD, tolerate_mouth,
     )
-    if eyes_score >= OCCLUSION_THRESHOLD:
+    if eyes_score >= OCCLUSION_THRESHOLD and not tolerate_eyes:
         raise FaceError(
             OCCLUDED,
             "Face is occluded (sunglasses/covered eyes). Please remove them and retry",
@@ -168,7 +173,9 @@ def check_occlusion(image_np: np.ndarray, location, tolerate_mouth: bool = False
             "Face is occluded (mask/hand over mouth). Please remove it and retry",
             400,
         )
-    return mouth_score, eyes_score, False
+    return mouth_score, eyes_score, bool(
+        mouth_score >= OCCLUSION_THRESHOLD or eyes_score >= OCCLUSION_THRESHOLD
+    )
 
 
 def skin_ratio(image_np: np.ndarray) -> float:
@@ -247,7 +254,12 @@ def get_single_face_encoding(image_np: np.ndarray, allow_masked: bool = False):
             "Multiple faces found. Please ensure only one face is in frame",
             400,
         )
-    _, _, masked = check_occlusion(image_np, locations[0], tolerate_mouth=allow_masked)
+    _, _, masked = check_occlusion(
+        image_np,
+        locations[0],
+        tolerate_mouth=allow_masked,
+        tolerate_eyes=allow_masked,
+    )
     encodings = face_recognition.face_encodings(image_np, locations)
     if len(encodings) == 0:
         raise FaceError(NO_FACE, "No face found", 400)
@@ -318,8 +330,8 @@ def verify_face():
         return jsonify({"error": "Invalid image_base64"}), 400
 
     try:
-        # Verify KHONG cho mask (allow_masked=False): giu reject nhu cu.
-        unknown_encoding, _, _ = get_single_face_encoding(unknown_image)
+        # Verify cho phep khau trang/kinh; enroll van mac dinh yeu cau mat ro.
+        unknown_encoding, _, _ = get_single_face_encoding(unknown_image, allow_masked=True)
     except FaceError as e:
         return jsonify({"match": False, "error": e.code, "message": str(e)}), e.http_status
     known_encoding_array = np.array(known_encoding)
@@ -514,7 +526,9 @@ def verify():
 
     # 4. Kiem tra che khuat (Texture loss: kinh ram, khau trang ho, tay che)
     try:
-        check_occlusion(image_np, face_loc, tolerate_mouth=False)
+        mouth_score, eyes_score, occluded = check_occlusion(
+            image_np, face_loc, tolerate_mouth=True, tolerate_eyes=True
+        )
     except FaceError as e:
         logger.warning("Single-pass verify: Occlusion detected (%s)", e.code)
         return jsonify({
@@ -548,6 +562,7 @@ def verify():
             "error": "SPOOF_SUSPECTED",
             "is_real": False,
             "liveness_score": liveness_score,
+            "occlusion": {"mouth_score": float(mouth_score), "eyes_score": float(eyes_score), "detected": bool(occluded)},
             "message": "Spoof attack suspected (printed photo or screen replay)",
         }), 200
 
@@ -571,6 +586,7 @@ def verify():
             "tolerance": float(tol),
             "is_real": True,
             "liveness_score": liveness_score,
+            "occlusion": {"mouth_score": float(mouth_score), "eyes_score": float(eyes_score), "detected": bool(occluded)},
             "message": "Face matched successfully" if is_match else "Face did not match",
         }), 200
 

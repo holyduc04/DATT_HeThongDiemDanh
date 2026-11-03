@@ -28,6 +28,8 @@ import org.springframework.web.bind.annotation.*;
 
 import java.sql.Timestamp;
 import java.time.Duration;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -314,6 +316,9 @@ public class CheckInController {
         if (frames.isEmpty()) {
             return new FramesResult(FaceVerifyResult.NO_FACE, null);
         }
+        if (frames.size() >= 3 && distinctFrameCount(frames) < 3) {
+            return new FramesResult(FaceVerifyResult.SPOOF, null);
+        }
         if (frames.size() == 1) {
             FaceVerifyResult r = faceAiClient.verifySinglePass(frames.get(0), knownEncoding);
             return new FramesResult(r, r == FaceVerifyResult.MATCH ? frames.get(0) : null);
@@ -329,31 +334,48 @@ public class CheckInController {
             FaceVerifyResult r0 = f0.get();
             FaceVerifyResult r1 = f1.get();
 
-            if (r0 == FaceVerifyResult.MATCH && r1 == FaceVerifyResult.MATCH) {
-                return new FramesResult(FaceVerifyResult.MATCH, frames.get(0));
-            }
-
             int match = (r0 == FaceVerifyResult.MATCH ? 1 : 0) + (r1 == FaceVerifyResult.MATCH ? 1 : 0);
             String firstMatchFrame = r0 == FaceVerifyResult.MATCH ? frames.get(0) : (r1 == FaceVerifyResult.MATCH ? frames.get(1) : null);
             FaceVerifyResult firstFailure = r0 != FaceVerifyResult.MATCH ? r0 : r1;
 
-            if (frames.size() > 2 && match == 1) {
-                // Chỉ cần check frame thứ 3 khi tỷ số đang là 1 match / 1 fail
+            if (frames.size() > 2) {
                 FaceVerifyResult r2 = faceAiClient.verifySinglePass(frames.get(2), knownEncoding);
                 if (r2 == FaceVerifyResult.MATCH) {
-                    return new FramesResult(FaceVerifyResult.MATCH, firstMatchFrame != null ? firstMatchFrame : frames.get(2));
-                } else {
-                    return new FramesResult(r2, null);
+                    match++;
+                    if (firstMatchFrame == null) firstMatchFrame = frames.get(2);
+                } else if (firstFailure == FaceVerifyResult.MATCH) {
+                    firstFailure = r2;
+                } else if (firstFailure == FaceVerifyResult.MISMATCH && r2 != FaceVerifyResult.MISMATCH) {
+                    firstFailure = r2;
                 }
             }
 
             int required = frames.size() >= 3 ? 2 : frames.size();
+            if (match < required && (r0 == FaceVerifyResult.SPOOF || r1 == FaceVerifyResult.SPOOF)) {
+                return new FramesResult(FaceVerifyResult.SPOOF, null);
+            }
             return match >= required
                     ? new FramesResult(FaceVerifyResult.MATCH, firstMatchFrame)
                     : new FramesResult(firstFailure, null);
         } catch (Exception e) {
             return new FramesResult(FaceVerifyResult.AI_DOWN, null);
         }
+    }
+
+    /** Static frame replay should not pass the multi-frame confirmation. */
+    private int distinctFrameCount(List<String> frames) {
+        return (int) frames.stream().filter(java.util.Objects::nonNull)
+                .map(frame -> {
+                    try {
+                        return MessageDigest.getInstance("SHA-256")
+                                .digest(frame.getBytes(StandardCharsets.UTF_8));
+                    } catch (Exception e) {
+                        return frame.getBytes(StandardCharsets.UTF_8);
+                    }
+                })
+                .map(java.util.Arrays::toString)
+                .distinct()
+                .count();
     }
 
     private void throwFaceErrorException(FaceVerifyResult result) {
@@ -363,7 +385,7 @@ public class CheckInController {
             case MULTI_FACE:
                 throw new AppException(ErrorCode.MULTIPLE_FACES_DETECTED, "Ảnh có nhiều hơn 1 khuôn mặt! Vui lòng chỉ để 1 người trong khung rồi thử lại.");
             case OCCLUDED:
-                throw new AppException(ErrorCode.FACE_SPOOF_DETECTED, "Khuôn mặt đang bị che (khẩu trang/kính râm/tay che)! Vui lòng bỏ ra, đưa mặt vào khung rồi thử lại.");
+                throw new AppException(ErrorCode.FACE_NOT_DETECTED, "Không nhận đủ khuôn mặt. Vui lòng chỉnh khẩu trang/kính để mắt và khuôn mặt nằm rõ trong khung.");
             case SPOOF:
                 throw new AppException(ErrorCode.FACE_SPOOF_DETECTED, "Phát hiện ảnh/video giả mạo! Vui lòng đưa mặt thật trước camera rồi thử lại.");
             case MISMATCH:

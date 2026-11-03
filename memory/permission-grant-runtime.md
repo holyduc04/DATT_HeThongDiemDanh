@@ -41,3 +41,16 @@
 ## Impact
 
 V28 đã backfill role assignment thành permission grant. Các controller legacy còn cần rà soát resource-level authorization theo action.
+# Custom role permission scope configuration
+
+## Context
+Role assignments materialize permission grants from `role_permission_scope_types`. A custom role with permissions but no mapping cannot be provisioned safely.
+
+## Decision
+The role management API accepts one explicit `permissionScopeTypes` value for every selected permission. Supported values are the persisted `AuthorizationScopeType` values. Creating or changing a permission set with a missing, extra, unknown, or invalid scope mapping fails closed.
+
+## Reason
+The mapping table key allows one default scope per role and permission. Silently defaulting to company-wide scope would broaden access; leaving stale mappings could also grant scope to removed permissions.
+
+## Impact
+Role management UI must collect one scope per selected permission. API DTO changes require regenerating OpenAPI; runtime authorization still depends on grant provisioning and endpoint resource checks.

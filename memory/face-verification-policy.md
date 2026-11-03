@@ -1,0 +1,22 @@
+# Chính sách xác thực khuôn mặt
+
+## Context
+
+Luồng điểm danh dùng webcam RGB, dlib/FaceEmbedder và MiniFASNetV2 + Random Forest. Người dùng cần được xác thực khi có khẩu trang, kính mắt hoặc thay đổi diện mạo, đồng thời phải giảm nguy cơ qua mặt bằng ảnh và video replay.
+
+## Decision
+
+- Verification được phép tiếp tục khi heuristic phát hiện occlusion ở vùng miệng/mắt, nhưng vẫn trả điểm occlusion để audit.
+- Enrollment vẫn yêu cầu ảnh khuôn mặt rõ, không biến ảnh khẩu trang thành template chính.
+- Attendance phải dùng buffer nhiều frame; tối thiểu 3 frame phải khác nhau ở tầng request và majority vote phải đánh giá toàn bộ frame.
+- PAD model là verdict server-side cho ảnh/màn hình/video; frontend không được tự quyết định liveness.
+
+## Rationale
+
+Heuristic texture không đủ tin cậy để phân biệt kính/khẩu trang hợp lệ với che phủ xấu trong mọi điều kiện. Từ chối mọi occlusion gây false reject; bỏ hoàn toàn quality/PAD lại làm yếu anti-spoof. Vì vậy chỉ nới lỏng occlusion ở verify, giữ detector, single-face gate, PAD và nhiều frame.
+
+## Constraints
+
+- Ngưỡng FAR/FRR và liveness phải được đo lại bằng dữ liệu thật trước khi chốt vận hành.
+- Webcam RGB không cung cấp bảo đảm tuyệt đối trước deepfake tinh vi hoặc tấn công có thiết bị chuyên dụng.
+- Thay đổi API public phải bắt đầu từ backend source rồi regenerate OpenAPI; không sửa OpenAPI thủ công.

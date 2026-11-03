@@ -1,5 +1,19 @@
 # AI Face Service Changelog
 
+2026-11-03 ; Changed - Cho phép xác thực có khẩu trang/kính và giữ anti-spoof theo single-pass
+
+#### Mô tả:
+- Cho phép pipeline verify tiếp tục với khẩu trang hoặc kính mắt; vẫn ghi nhận điểm che phủ để audit.
+- Giữ quality gate detector, một mặt/nhiều mặt và MiniFASNetV2 + Random Forest để từ chối ảnh/video giả mạo.
+- Bổ sung metadata `occlusion` trong response verify để theo dõi tác động của phụ kiện.
+
+#### Notes:
+- Luồng đăng ký ảnh vẫn mặc định yêu cầu khuôn mặt rõ; chỉ verify được nới lỏng occlusion hợp lệ.
+- Chưa tuyên bố chống tuyệt đối deepfake tinh vi khi chỉ dùng webcam RGB.
+
+#### Pending:
+- Cần chạy lại testbench bằng dữ liệu thật có khẩu trang/kính và video replay để hiệu chỉnh FAR/FRR.
+
 2026-09-28 ; Changed - Tối ưu hóa Siêu tốc Pipeline Core AI (Dynamic Downsampling, n_jobs=1, Fast Bincount và Worker Prewarming)
 
 #### Mô tả:
@@ -80,3 +94,29 @@
 
 #### Pending:
 - Thu thập dữ liệu thử nghiệm người Việt để tinh chỉnh ngưỡng đối chuẩn (Milestone 7).
+2026-11-03 ; Added - Tải subset dữ liệu anti-spoofing để smoke-test
+
+#### Mô tả:
+- Tải cục bộ 2 ảnh và 1 video từ mirror công khai CelebA-Spoof trên Hugging Face.
+- Bổ sung manifest và hướng dẫn tại `ai-face-service/data/external/`.
+
+#### Notes:
+- Dữ liệu bị loại khỏi Git bằng `.gitignore`.
+- Nhãn mẫu để `UNKNOWN` vì mirror không cung cấp nhãn đầy đủ theo từng file; chưa dùng để train hoặc đo FAR/FRR.
+
+#### Pending:
+- Cần lấy subset có nhãn PAD chính thức hoặc tự quay dữ liệu print/replay.
+- OULU-NPU vẫn cần hoàn tất quy trình EULA trước khi tải.
+2026-11-03 ; Added - Script đánh giá manifest ảnh/video qua liveness API
+
+#### Mô tả:
+- Thêm `testbench/evaluate_manifest.py` để đọc CSV, lấy frame từ ảnh/video và gọi `/api/v1/liveness`.
+- Ghi kết quả theo từng frame ra JSONL để kiểm tra score, RF verdict, lỗi và độ trễ.
+
+#### Notes:
+- Không dùng mẫu `UNKNOWN` để train hoặc tính FAR/FRR.
+- Kết quả runtime bị loại khỏi Git.
+
+#### Pending:
+- Cần chạy khi AI service đang hoạt động và có đủ model liveness.
+- Cần manifest có nhãn chính thức trước khi train lại RF.

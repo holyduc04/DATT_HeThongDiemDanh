@@ -1,5 +1,40 @@
 # Frontend Changelog
 
+2026-11-03 ; Changed - Cập nhật thông báo xác thực khi dùng khẩu trang/kính
+
+#### Mô tả:
+- Không còn hướng dẫn người dùng tháo khẩu trang/kính khi lỗi thuộc nhóm khuôn mặt chưa nằm rõ trong khung.
+- Giữ thông báo riêng cho cảnh báo ảnh/video giả mạo.
+
+#### Notes:
+- Không thay đổi API payload hoặc layout camera.
+
+#### Pending:
+- Chưa kiểm thử browser thực tế với nhiều loại kính và khẩu trang.
+
+2026-11-03 ; Changed - Đồng bộ trạng thái IL-039/IL-040 theo bằng chứng hiện có
+
+#### Mô tả:
+- Ghi rõ các thay đổi backend/migration và regression test chưa phải bằng chứng UI hoặc runtime của frontend.
+
+#### Notes:
+- IL-039 và IL-040 không được mô tả là đã nghiệm thu ở frontend; không có thay đổi mã frontend trong task này.
+
+#### Pending:
+- Chưa kiểm thử browser cho IL-040; migration IL-039 cần được xác minh trên MySQL runtime.
+
+2026-10-31 ; Changed - Bổ sung cấu hình phạm vi dữ liệu theo quyền của vai trò
+
+#### Mô tả:
+- Form quản lý vai trò yêu cầu chọn một scope cho mỗi permission được chọn.
+- Thêm nhãn tiếng Việt dùng chung cho các scope authorization.
+
+#### Notes:
+- Gửi scope enum nguyên bản trong request; chỉ nhãn tiếng Việt được hiển thị.
+
+#### Pending:
+- Chưa build frontend hoặc xác minh UI bằng tài khoản có grant `role:manage`.
+
 2026-10-31 ; Added - Xem trước quyền hiệu lực khi tạo nhân viên
 
 #### Mô tả:
@@ -1688,3 +1723,24 @@ equestedCheckOutTime), kiểm tra giờ ra sau giờ vào và buộc lý do có 
 
 #### Pending:
 - Frontend đã build thành công và OpenAPI đã sinh lại; còn nghiệm thu thao tác theo tài khoản demo.
+2026-11-03 ; Changed - Đồng bộ trạng thái bằng chứng IL-040 cho form quản lý ca
+
+#### Mô tả:
+- Đối chiếu `ManageShifts` và `shiftApi` với contract: form chỉ gửi tên/giờ; định biên được quản lý riêng theo phòng ban trong màn hình phân lịch.
+- Giữ IL-040 ở `Investigating`; test backend bounded không thay thế kiểm thử UI browser/runtime.
+
+#### Notes:
+- Không thay đổi mã frontend trong task này; hành vi hiện tại phù hợp với API V33. Không claim đã kiểm chứng browser.
+
+#### Pending:
+- Chưa chạy kiểm thử UI browser/runtime API trong môi trường triển khai.
+2026-11-03 ; Changed - Ghi nhận tái diễn giới hạn tài nguyên build/test IL-067
+
+#### Mô tả:
+- Ghi nhận host cạn native memory khi test suite chạy JVM fork; không thay đổi source frontend.
+
+#### Notes:
+- Giữ workaround không chạy đồng thời nhiều build/test nặng.
+
+#### Pending:
+- Cần chạy lại trên host đủ tài nguyên để xác minh ổn định.

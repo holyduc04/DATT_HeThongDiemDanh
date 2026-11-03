@@ -1,0 +1,195 @@
+package com.attendance.module.schedule.service;
+
+import com.attendance.exception.AppException;
+import com.attendance.module.auth.model.Department;
+import com.attendance.module.auth.model.User;
+import com.attendance.module.auth.repository.DepartmentRepository;
+import com.attendance.module.auth.repository.UserRepository;
+import com.attendance.module.auth.service.DataScopeService;
+import com.attendance.module.schedule.model.DepartmentShiftCapacity;
+import com.attendance.module.schedule.model.Shift;
+import com.attendance.module.schedule.model.UserShiftSchedule;
+import com.attendance.module.schedule.repository.DepartmentShiftCapacityRepository;
+import com.attendance.module.schedule.repository.ShiftRepository;
+import com.attendance.module.schedule.repository.UserShiftScheduleRepository;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.sql.Date;
+import java.util.List;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class DepartmentScheduleServiceTest {
+    @Mock private DepartmentShiftCapacityRepository capacityRepository;
+    @Mock private UserShiftScheduleRepository scheduleRepository;
+    @Mock private UserRepository userRepository;
+    @Mock private ShiftRepository shiftRepository;
+    @Mock private DepartmentRepository departmentRepository;
+    @Mock private DataScopeService dataScopeService;
+    @InjectMocks private DepartmentScheduleService service;
+
+    @Test
+    void assignChecksCapacityForEmployeesDepartmentAndShiftOnly() {
+        Department department = Department.builder().id(11L).departmentName("Engineering").build();
+        User user = User.builder().id(23L).build();
+        user.setDepartmentEntity(department);
+        Shift shift = Shift.builder().id(5L).shiftName("Sáng").build();
+        DepartmentShiftCapacity capacity = new DepartmentShiftCapacity();
+        capacity.setDepartment(department);
+        capacity.setShift(shift);
+        capacity.setMaxSlots(1);
+
+        when(dataScopeService.canAccessUser(23L, "schedule:assign")).thenReturn(true);
+        when(userRepository.findById(23L)).thenReturn(Optional.of(user));
+        when(shiftRepository.findById(5L)).thenReturn(Optional.of(shift));
+        when(departmentRepository.lockById(11L)).thenReturn(Optional.of(department));
+        when(capacityRepository.lockByDepartmentAndShift(11L, 5L)).thenReturn(Optional.of(capacity));
+        when(scheduleRepository.countDepartmentAssignedSlots(eq(11L), eq(5L), any(Date.class), anyList())).thenReturn(1L);
+
+        assertThatThrownBy(() -> service.assign(23L, 5L, Date.valueOf("2026-11-03"), null, User.builder().id(99L).build()))
+                .isInstanceOf(AppException.class);
+        verify(scheduleRepository).countDepartmentAssignedSlots(eq(11L), eq(5L), any(Date.class), anyList());
+        verify(scheduleRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void assignWithinDepartmentCapacitySavesSchedule() {
+        Department department = department(11L);
+        User user = user(23L, department);
+        Shift shift = shift(5L);
+        Date date = Date.valueOf("2026-11-03");
+        User operator = User.builder().id(99L).build();
+
+        givenAccessibleUser(user);
+        when(shiftRepository.findById(5L)).thenReturn(Optional.of(shift));
+        when(departmentRepository.lockById(11L)).thenReturn(Optional.of(department));
+        when(capacityRepository.lockByDepartmentAndShift(11L, 5L)).thenReturn(Optional.of(capacity(department, shift, 2)));
+        when(scheduleRepository.countDepartmentAssignedSlots(11L, 5L, date, List.of(23L))).thenReturn(1L);
+        when(scheduleRepository.findByUserIdAndScheduleDateAndShiftId(23L, date, 5L)).thenReturn(Optional.empty());
+        when(scheduleRepository.saveAndFlush(any(UserShiftSchedule.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        UserShiftSchedule saved = service.assign(23L, 5L, date, "planned", operator);
+
+        assertThat(saved.getUser()).isSameAs(user);
+        assertThat(saved.getShift()).isSameAs(shift);
+        assertThat(saved.getDepartment()).isSameAs(department);
+        verify(scheduleRepository).saveAndFlush(any(UserShiftSchedule.class));
+    }
+
+    @Test
+    void assignWithZeroCapacityTreatsCapacityAsUnlimited() {
+        Department department = department(11L);
+        User user = user(23L, department);
+        Shift shift = shift(5L);
+        Date date = Date.valueOf("2026-11-03");
+        givenAccessibleUser(user);
+        when(shiftRepository.findById(5L)).thenReturn(Optional.of(shift));
+        when(departmentRepository.lockById(11L)).thenReturn(Optional.of(department));
+        when(capacityRepository.lockByDepartmentAndShift(11L, 5L)).thenReturn(Optional.of(capacity(department, shift, 0)));
+        when(scheduleRepository.findByUserIdAndScheduleDateAndShiftId(23L, date, 5L)).thenReturn(Optional.empty());
+        when(scheduleRepository.saveAndFlush(any(UserShiftSchedule.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        service.assign(23L, 5L, date, null, User.builder().id(99L).build());
+
+        verify(scheduleRepository, never()).countDepartmentAssignedSlots(anyLong(), anyLong(), any(Date.class), anyList());
+        verify(scheduleRepository).saveAndFlush(any(UserShiftSchedule.class));
+    }
+
+    @Test
+    void assignWithoutConfiguredCapacityStillSavesSchedule() {
+        Department department = department(11L);
+        User user = user(23L, department);
+        Shift shift = shift(5L);
+        Date date = Date.valueOf("2026-11-03");
+        givenAccessibleUser(user);
+        when(shiftRepository.findById(5L)).thenReturn(Optional.of(shift));
+        when(departmentRepository.lockById(11L)).thenReturn(Optional.of(department));
+        when(capacityRepository.lockByDepartmentAndShift(11L, 5L)).thenReturn(Optional.empty());
+        when(scheduleRepository.findByUserIdAndScheduleDateAndShiftId(23L, date, 5L)).thenReturn(Optional.empty());
+        when(scheduleRepository.saveAndFlush(any(UserShiftSchedule.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        service.assign(23L, 5L, date, null, User.builder().id(99L).build());
+
+        verify(scheduleRepository, never()).countDepartmentAssignedSlots(anyLong(), anyLong(), any(Date.class), anyList());
+        verify(scheduleRepository).saveAndFlush(any(UserShiftSchedule.class));
+    }
+
+    @Test
+    void assignCountsOnlyTargetDepartmentAndShift() {
+        Department target = department(22L);
+        User user = user(23L, target);
+        Shift shift = shift(5L);
+        Date date = Date.valueOf("2026-11-03");
+        givenAccessibleUser(user);
+        when(shiftRepository.findById(5L)).thenReturn(Optional.of(shift));
+        when(departmentRepository.lockById(22L)).thenReturn(Optional.of(target));
+        when(capacityRepository.lockByDepartmentAndShift(22L, 5L)).thenReturn(Optional.of(capacity(target, shift, 1)));
+        when(scheduleRepository.countDepartmentAssignedSlots(22L, 5L, date, List.of(23L))).thenReturn(0L);
+        when(scheduleRepository.findByUserIdAndScheduleDateAndShiftId(23L, date, 5L)).thenReturn(Optional.empty());
+        when(scheduleRepository.saveAndFlush(any(UserShiftSchedule.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        service.assign(23L, 5L, date, null, User.builder().id(99L).build());
+
+        verify(capacityRepository).lockByDepartmentAndShift(22L, 5L);
+        verify(scheduleRepository).countDepartmentAssignedSlots(22L, 5L, date, List.of(23L));
+        verify(capacityRepository, never()).lockByDepartmentAndShift(11L, 5L);
+    }
+
+    @Test
+    void duplicateAssignmentUpdatesExistingUniqueScheduleInsteadOfCreatingAnother() {
+        Department department = department(11L);
+        User user = user(23L, department);
+        Shift shift = shift(5L);
+        Date date = Date.valueOf("2026-11-03");
+        UserShiftSchedule existing = UserShiftSchedule.builder().id(70L).user(user).shift(shift).scheduleDate(date).build();
+        givenAccessibleUser(user);
+        when(shiftRepository.findById(5L)).thenReturn(Optional.of(shift));
+        when(departmentRepository.lockById(11L)).thenReturn(Optional.of(department));
+        when(capacityRepository.lockByDepartmentAndShift(11L, 5L)).thenReturn(Optional.of(capacity(department, shift, 1)));
+        when(scheduleRepository.countDepartmentAssignedSlots(11L, 5L, date, List.of(23L))).thenReturn(0L);
+        when(scheduleRepository.findByUserIdAndScheduleDateAndShiftId(23L, date, 5L)).thenReturn(Optional.of(existing));
+        when(scheduleRepository.saveAndFlush(existing)).thenReturn(existing);
+
+        UserShiftSchedule saved = service.assign(23L, 5L, date, "updated", User.builder().id(99L).build());
+
+        assertThat(saved).isSameAs(existing);
+        assertThat(saved.getNote()).isEqualTo("updated");
+        verify(scheduleRepository).saveAndFlush(existing);
+    }
+
+    private void givenAccessibleUser(User user) {
+        when(dataScopeService.canAccessUser(user.getId(), "schedule:assign")).thenReturn(true);
+        when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
+    }
+
+    private static Department department(Long id) {
+        return Department.builder().id(id).departmentName("Department " + id).build();
+    }
+
+    private static User user(Long id, Department department) {
+        User user = User.builder().id(id).build();
+        user.setDepartmentEntity(department);
+        return user;
+    }
+
+    private static Shift shift(Long id) {
+        return Shift.builder().id(id).shiftName("Morning").build();
+    }
+
+    private static DepartmentShiftCapacity capacity(Department department, Shift shift, int maxSlots) {
+        DepartmentShiftCapacity capacity = new DepartmentShiftCapacity();
+        capacity.setDepartment(department);
+        capacity.setShift(shift);
+        capacity.setMaxSlots(maxSlots);
+        return capacity;
+    }
+}

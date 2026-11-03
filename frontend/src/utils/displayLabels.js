@@ -25,6 +25,14 @@ const POLICY_VISIBILITY_LABELS = {
   PRIVATE: 'Giới hạn quyền xem',
 };
 
+const AUTHORIZATION_SCOPE_LABELS = {
+  SCOPE_SELF: 'Chính người dùng',
+  SCOPE_DEPT_DIRECT: 'Phòng ban trực tiếp',
+  SCOPE_UNIT_TREE: 'Đơn vị và cấp dưới',
+  SCOPE_ASSIGNED_BRANCH: 'Chi nhánh được phân công',
+  SCOPE_TENANT: 'Toàn công ty',
+};
+
 const PERMISSION_LABELS = {
   'attendance:checkin': 'Chấm công vào/ra',
   'attendance:read_own': 'Xem lịch sử công của mình',
@@ -349,6 +357,8 @@ export const getServiceStatusLabel = (value) => labelFrom(SERVICE_STATUS_LABELS,
 export const getTimesheetStatusLabel = (value) => labelFrom(TIMESHEET_STATUS_LABELS, value);
 export const getTimesheetConfirmStatusLabel = (value) => labelFrom(TIMESHEET_CONFIRM_STATUS_LABELS, value);
 export const getPayrollRevisionStatusLabel = (value) => labelFrom(PAYROLL_REVISION_STATUS_LABELS, value);
+export const getAuthorizationScopeLabel = (value) => labelFrom(AUTHORIZATION_SCOPE_LABELS, value);
+export const AUTHORIZATION_SCOPE_OPTIONS = Object.entries(AUTHORIZATION_SCOPE_LABELS).map(([value, label]) => ({ value, label }));
 
 export const ROLE_OPTIONS = Object.entries(ROLE_LABELS).map(([value, label]) => ({ value, label }));
 export const ACCOUNT_STATUS_OPTIONS = Object.entries(ACCOUNT_STATUS_LABELS).map(([value, label]) => ({ value, label }));

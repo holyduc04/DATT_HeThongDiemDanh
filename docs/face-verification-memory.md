@@ -271,6 +271,16 @@ message riêng ("Vui lòng bỏ khẩu trang/kính và thử lại").
   Detection → (0 mặt: `skin_ratio` → `OCCLUDED`) → (1 mặt: `check_occlusion` → `OCCLUDED`) → Liveness PAD → Embedding.
   Bảo đảm 100% người đeo khẩu trang/kính râm được thông báo đúng mã lỗi `OCCLUDED` ("Vui lòng tháo khẩu trang/kính râm") trước khi vào tầng liveness. Đã tích hợp `FaceAiClient.verifySinglePass` và Frontend `FaceCamera.jsx`.
 
+## CẬP NHẬT 2026-11-03 — Verify phụ kiện và frame replay
+
+**Trạng thái:** Đã sửa code, đang chờ kiểm thử camera thật.
+
+- Verify AI không còn từ chối mặc định khẩu trang/kính mắt; các điểm `mouth_score` và `eyes_score` vẫn được trả trong metadata để audit.
+- Enroll ảnh vẫn mặc định yêu cầu khuôn mặt rõ, không dùng ảnh che phủ làm template chính.
+- Backend buộc buffer 3 frame phải khác nhau và luôn đánh giá frame thứ ba trước majority vote; frame tĩnh trùng lặp bị trả `SPOOF`.
+- PAD MiniFASNetV2 + Random Forest vẫn là lớp quyết định ảnh/màn hình/video; chưa có bằng chứng đủ để kết luận chống deepfake tinh vi.
+- Đã xác minh syntax Python, Maven compile và frontend build; chưa có e2e camera thật cho mask/kính/video replay.
+
 ## CASE C9 — QR động chống sai tầng — ❌ BỎ (không có tablet)
 
 Lý do bỏ: cần màn hình ở cửa hiện QR xoay 30s (HMAC `floorId|timestamp|nonce`, single-use).

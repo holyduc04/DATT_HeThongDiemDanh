@@ -4592,13 +4592,13 @@ components:
         updatedAt:
           type: string
           format: date-time
-        director:
+        specialist:
           type: boolean
-        manager:
+        director:
           type: boolean
         staff:
           type: boolean
-        specialist:
+        manager:
           type: boolean
     Permission:
       type: object
@@ -4773,10 +4773,10 @@ components:
           - INTERN
           - SUSPENDED
           - TERMINATED
-        departmentId:
+        jobTitleId:
           type: integer
           format: int64
-        jobTitleId:
+        departmentId:
           type: integer
           format: int64
     CapacityUpdateRequest:
@@ -4842,6 +4842,10 @@ components:
           type: array
           items:
             type: string
+        permissionScopeTypes:
+          type: object
+          additionalProperties:
+            type: string
     ApiResponseRoleDTO:
       type: object
       properties:
@@ -4887,6 +4891,10 @@ components:
           uniqueItems: true
           type: array
           items:
+            type: string
+        permissionScopeTypes:
+          type: object
+          additionalProperties:
             type: string
       description: Dữ liệu trả về (payload)
     Request:
@@ -10074,12 +10082,12 @@ components:
     PageUserResponseDTO:
       type: object
       properties:
-        totalElements:
-          type: integer
-          format: int64
         totalPages:
           type: integer
           format: int32
+        totalElements:
+          type: integer
+          format: int64
         size:
           type: integer
           format: int32
@@ -10094,15 +10102,15 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SortObject'
-        first:
-          type: boolean
         last:
           type: boolean
+        first:
+          type: boolean
+        pageable:
+          $ref: '#/components/schemas/PageableObject'
         numberOfElements:
           type: integer
           format: int32
-        pageable:
-          $ref: '#/components/schemas/PageableObject'
         empty:
           type: boolean
       description: Dữ liệu trả về (payload)
@@ -10116,16 +10124,16 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SortObject'
+        unpaged:
+          type: boolean
+        paged:
+          type: boolean
         pageSize:
           type: integer
           format: int32
         pageNumber:
           type: integer
           format: int32
-        paged:
-          type: boolean
-        unpaged:
-          type: boolean
     SortObject:
       type: object
       properties:

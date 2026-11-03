@@ -604,12 +604,12 @@
 
 ## IL-039 — Check constraint chức danh không nhận role HR/Payroll hiện hành
 
-- Status: Open
+- Status: Investigating
 - Severity: Medium
 - Module: core-backend / database
 - Tags: `rbac`, `job-title`, `schema-check`, `demo-account`
 - First seen: 2026-10-21
-- Last seen: 2026-10-21
+- Last seen: 2026-11-03
 - Recurrence: 0
 - Owner/agent: Codex
 
@@ -623,16 +623,20 @@
 - Verified root cause: constraint từ V4/V6 không được mở rộng khi V19/V20 bổ sung hai role chuẩn. `default_role` là metadata chức danh, không phải nguồn phân quyền runtime.
 
 ### Resolution / workaround
-- Giữ nguyên mã legacy trong chức danh 64/65/66; role và grant thực tế của bảy tài khoản demo đã được chuẩn hóa độc lập trong `user_roles`/`permission_grants`.
+- Thêm Flyway V80 để chuẩn hóa alias legacy `ROLE_HR_PAYROLL`/`ROLE_LINE_MANAGER` sang role canonical trước khi tái tạo check constraint; cho phép `ROLE_HR_OFFICER` và `ROLE_PAYROLL_OFFICER` cùng các role chức danh hiện hành.
+- Không thay đổi nguồn phân quyền runtime trong `user_roles`/`permission_grants`.
 
 ### Prevention
 - Migration RBAC thêm role mới phải cập nhật check constraint của mọi cột metadata chứa role; kiểm tra nhập vai trò mới vào chức danh trên bản sao schema trước khi áp.
 
 ### Verification
-- `SHOW CREATE TABLE job_titles` ngày 2026-10-21 xác nhận thiếu hai mã role; transaction đầu rollback nguyên vẹn; transaction dọn lại thành công khi không đổi ba giá trị metadata này.
+- Đã kiểm tra V4/V6/V69/V76: các phiên bản trước có tập role check không đồng nhất; V80 drop check có điều kiện, chuẩn hóa alias rồi tạo lại constraint với toàn bộ role canonical hiện hành.
+- `mvn.cmd -q -DskipTests compile` thành công trên snapshot sau migration; Docker daemon không khả dụng (`dockerDesktopLinuxEngine` pipe không tồn tại), nên chưa áp V80 trên MySQL runtime và issue chưa đủ bằng chứng để chuyển Resolved.
 
 ### History
 - 2026-10-21: phát hiện khi chuẩn hóa bộ tài khoản demo.
+- 2026-11-03: thêm V80 sửa constraint và migration compatibility; giữ Investigating chờ verify Flyway trên MySQL.
+- 2026-11-03: rà soát độc lập giữ nguyên Investigating; kiểm tra tĩnh V80 không thay thế được bằng chứng áp migration trên MySQL runtime.
 
 
 ## IL-038 — Tài khoản kế toán trưởng nhận role Executive thay vì Payroll Officer
@@ -677,9 +681,20 @@
 - Module: core-backend / frontend
 - Tags: `shift`, `shift_code`, `max_slots`, `capacity`, `unit-scope`
 - First seen: 2026-10-23
-- Last seen: 2026-10-23
+- Last seen: 2026-11-03
 - Recurrence: 0
 - Owner/agent: Codex
+
+### Pending (2026-11-03)
+- Chưa smoke test API tạo ca/phân ca trên backend mới với MySQL/Docker runtime.
+- Chưa kiểm thử UI trình duyệt cho form ca và màn hình định biên.
+- Chưa kiểm thử cạnh tranh nhiều request để xác nhận không vượt quota.
+- Giữ `Investigating` cho đến khi có các bằng chứng runtime trên.
+
+### Verification update (2026-11-03)
+- `mvn.cmd -q '-Dtest=ShiftControllerTest,DepartmentScheduleServiceTest' test` thành công; test xác nhận form không gửi `shiftCode` vẫn được server sinh mã `SHIFT_` và service có các case bounded success, capacity 0/chưa cấu hình, isolation phòng ban/ca, assignment trùng.
+- OpenAPI xác nhận request tạo ca chỉ yêu cầu tên/giờ; capacity dùng endpoint riêng theo `departmentId`/`shiftId`.
+- Chưa chạy Docker/MySQL runtime hoặc kiểm thử UI browser; chưa có bằng chứng cạnh tranh nhiều request trên database thật.
 
 ### Symptom
 - POST `/api/v1/shifts/add` từ form chỉ gửi tên và giờ, DB báo `Column 'shift_code' cannot be null` và UI nhận HTTP 500.
@@ -759,7 +774,9 @@
 - Tái diễn 2026-10-23 sau task nhóm sidebar: gom Điểm danh, Lịch sử công, Lịch làm việc và Đơn từ vào `CÁ NHÂN` khiến bảng mô tả role che mất các miền quyền nhân viên. Đối chiếu lại bundle `ROLE_EMPLOYEE` trong V20 và tách nhóm theo `attendance:*`, `schedule:*`, `leave:*`/`correction:*`/`shift:swap_*`, `user:*`; khóa accordion theo `portal:section` để giữ thứ tự nhóm tự phục vụ sau nghiệp vụ.
 - Tái diễn 2026-10-23 sau bản mock trong chat: đặt nhãn “Chấm công của tôi”, “Lịch làm việc của tôi”, “Đơn từ của tôi” dù các route này vốn là tự phục vụ. Đổi nhãn runtime thành “Chấm công”, “Lịch làm việc”, “Đơn từ”; chỉ dùng permission và API để xác định chủ thể dữ liệu.
 
-### Prevention
+  - 2026-10-31: Bổ sung scope-permission cho UI quản lý role; còn thiếu contract OpenAPI generated, GET assignment hiện tại, workflow đề xuất/duyệt role đặc quyền và nhiều action/API khác nên issue giữ Open.
+
+  ### Prevention
 - Khi thêm quyền vào role, đối chiếu grant với route, menu, thao tác trên trang và endpoint OpenAPI; quyền chỉ có grant nhưng chưa có workflow phải ghi rõ trạng thái thiếu UI.
 - Trước khi mô tả cổng nhân viên là đủ, đối chiếu từng quyền tự phục vụ với một route có thật, liên kết menu, endpoint OpenAPI và kiểm tra API trả dữ liệu của chính tài khoản demo; thiếu bất kỳ mục nào thì giữ IL-037 ở trạng thái Open.
 - Mọi thay đổi role bundle, route hoặc menu phải cập nhật `docs/reviews/permission-ui-matrix.md` theo cả hai chiều role → route và permission → UI; đối chiếu 6 role mặc định, vai trò alias và thứ tự trang đầu trước khi chốt UI. Mục có route nhưng thiếu action/API vẫn ghi “chưa hoàn chỉnh”.
@@ -2042,6 +2059,7 @@
 - Rà soát resource-level authorization cho toàn bộ command/query theo matrix và bổ sung test âm theo scope.
 - Bổ sung cấu hình permission-scope cho custom role; dọn API/bảng Job Title permission legacy bằng migration riêng.
 - Chốt permission chuyên biệt cho luồng tạm ứng lương thay vì mapping chuyển tiếp.
+- 2026-10-31: Thêm permissionScopeTypes vào DTO custom role; backend yêu cầu đúng một scope hợp lệ cho mỗi permission, UI cấu hình scope khi tạo/sửa. Chưa tái sinh OpenAPI và chưa kiểm tra runtime; IL-031 tiếp tục ở Workaround.
 
 ## IL-065 — Ghi chi tạm ứng bằng chứng từ nhập tay và báo cáo trừ tiền trước khi ngân hàng xác nhận
 
@@ -2248,9 +2266,14 @@
 - Module: infrastructure / frontend
 - Tags: `vite`, `rolldown`, `memory`, `build`
 - First seen: 2026-10-27
-- Last seen: 2026-10-27
-- Recurrence: 0
+- Last seen: 2026-11-03
+- Recurrence: 2
 - Owner/agent: frontend_requests_finish
+
+### Recurrence update (2026-11-03)
+- Toàn bộ Maven test tái diễn lỗi JVM fork `native memory allocation`; đã ghi nhận đây là giới hạn tài nguyên host, không phải assertion failure.
+- Prevention bổ sung: chạy suite theo chế độ không fork và giới hạn heap khi host thiếu tài nguyên; không chạy song song nhiều build/test nặng.
+- Frontend Vite build tiếp tục bị treo sau khi transform 3.540 module và phải dừng thủ công; không có lỗi mã nguồn được báo. Tăng Recurrence lên 2 và giữ Workaround.
 
 ### Symptom
 - `npm.cmd run build` dừng tại bước `transforming` với lỗi cấp phát 151176 byte; ngay sau đó PowerShell không khởi tạo được một số lệnh. Build lại sau khi chờ tài nguyên hồi phục thì thành công.
@@ -2407,3 +2430,63 @@ s -> { ... } khớp cả hai overload (String, RowCallbackHandler, Object...) v�
 - Backend compile và Docker package thành công; frontend build thành công với 3537 module.
 - Flyway đã áp V70 và V71 (`success=1`), schema có `source_bank_evidence_id`; OpenAPI runtime đã có API candidate tạm ứng và trường bằng chứng ngân hàng.
 - Chưa có dữ liệu ngân hàng ký số thật để nghiệm thu toàn bộ nhánh tiền.
+## IL-072 — Verify từ chối phụ kiện hợp lệ và cho phép buffer frame tĩnh
+
+- Status: Investigating
+- Severity: High
+- Module: ai-face-service / core-backend / frontend
+- Tags: `face-verification`, `mask`, `glasses`, `anti-spoof`, `frame-replay`
+- First seen: 2026-11-03
+- Last seen: 2026-11-03
+- Recurrence: 0
+- Owner/agent: coordinator
+
+### Symptom
+- AI trước đây trả `OCCLUDED` cho khẩu trang/kính trước khi match.
+- Backend majority vote có thể kết thúc sớm sau hai frame MATCH và không kiểm tra frame thứ ba; frame tĩnh trùng lặp chưa bị chặn riêng.
+
+### Root cause
+- `check_occlusion` dùng heuristic texture như hard reject cho verify.
+- `verifyFrames` có early-exit và không kiểm tra tính khác nhau của buffer.
+
+### Resolution / workaround
+- Nới lỏng occlusion ở verify nhưng giữ quality gate/PAD; giữ enrollment mặt rõ.
+- Bắt buộc buffer 3 frame khác nhau và đánh giá frame thứ ba trước vote.
+
+### Prevention
+- Bổ sung test camera thật cho mask, kính, ảnh in, màn hình và video replay.
+- Không chốt threshold mới nếu chưa có FAR/FRR và spoof detection rate.
+
+### Verification
+- Python syntax pass; Maven compile pass; frontend Vite build pass.
+- Chưa có e2e camera thật nên issue vẫn `Investigating`.
+## IL-073 — Compose không pull được image MinIO từ registry công khai
+
+- Status: Resolved
+- Severity: High
+- Module: infrastructure / core-backend
+- Tags: `docker`, `compose`, `minio`, `registry`, `pull`
+- First seen: 2026-11-03
+- Last seen: 2026-11-03
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom
+- `docker pull quay.io/minio/minio:latest` trả HTTP 401 Unauthorized; service MinIO không thể build/start trên host sạch.
+
+### Root cause
+- Registry/image upstream không còn cho anonymous pull theo tag đang dùng; đây là boundary bên ngoài repository.
+
+### Resolution / workaround
+- Đổi image compose sang `pgsty/minio:latest`, giữ nguyên volume `minio-data`, command và contract endpoint S3.
+
+### Prevention
+- Pin image MinIO vào registry/tag đã được smoke test trong CI hoặc mirror nội bộ; không dùng registry upstream chưa kiểm chứng anonymous pull.
+
+### Verification
+- `docker pull pgsty/minio:latest` thành công, digest `sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372`.
+- `docker compose config` nhận đúng `pgsty/minio:latest`; `docker compose up -d minio` tạo và khởi động `attendance-minio` thành công.
+- `docker compose ps minio` báo `Up (healthy)`; volume `datt_hethongdiemdanh_minio-data` vẫn được mount tại `/data`.
+
+### History
+- 2026-11-03: ghi nhận 401 từ Quay, thay nguồn image và pull thành công.

@@ -113,7 +113,7 @@ Bộ demo hiện có bảy tài khoản đại diện sáu role: `admin@congty.c
 | Lệnh chi | `disbursement:create`, `disbursement:sign_approve`, `payroll:export_unc`, `payroll:reconcile_paid` | `/payroll/disbursements` hoặc `/executive/disbursements` theo role và grant; admin không có route này. |
 | Cơ cấu/chính sách | `org:device_location_manage`, `org:structure_propose`, `org:structure_approve`, `shift:policy_propose`, `shift:policy_approve`, `approval:delegate` | Chưa có contract đề xuất/phê duyệt/ủy quyền riêng. |
 | Báo cáo chuyên biệt | `report:branch`, `report:payroll_summary` | OpenAPI chưa có endpoint báo cáo chuyên biệt tương ứng. |
-| Role assignment | `role:assign_standard`, `role:assign_privileged_propose`, `role:assign_privileged_approve` | Chỉ có POST gán danh sách role; thiếu GET role assignment hiện tại để tránh ghi đè và thiếu luồng đề xuất/duyệt. |
+| Role assignment | `role:assign_standard`, `role:assign_privileged_propose`, `role:assign_privileged_approve` | UI đã cấu hình scope cho từng permission khi tạo/sửa role tùy chỉnh; backend lưu `permissionScopeTypes` và từ chối scope thiếu/sai. Vẫn thiếu GET role assignment hiện tại và workflow đề xuất/duyệt gán role đặc quyền; OpenAPI generated cần tái sinh và chưa xác minh runtime. |
 | Cấu hình ngân hàng | `bank:config`, `bank:config_propose`, `bank:config_approve` | Chưa có endpoint theo quyền. |
 | Legacy nền tảng | `platform:break_glass`, `platform:monitoring`, `tenant:create`, `tenant:read_all`, `tenant:update`, `tenant:update_status`, `tenant:assign_admin` | Còn trong migration V20; không có UI sau quyết định một doanh nghiệp, cần dọn nguồn RBAC riêng. |
 

@@ -176,15 +176,23 @@ public class RbacService {
 
     @Transactional(readOnly = true)
     public List<RoleDTO> getRolesByTenant(Long tenantId) {
-        return systemRoleRepository.findAllWithPermissions()
-                .stream().map(RoleDTO::fromEntity).collect(Collectors.toList());
+        List<SystemRole> roles = systemRoleRepository.findAllWithPermissions();
+        Set<Long> roleIds = roles.stream().map(SystemRole::getId).collect(Collectors.toSet());
+        Map<Long, String> permissionCodes = permissionRepository.findAll().stream()
+                .collect(Collectors.toMap(Permission::getId, Permission::getCode));
+        Map<Long, Map<String, String>> scopesByRole = rolePermissionScopeTypeRepository.findByRoleIdIn(roleIds).stream()
+                .collect(Collectors.groupingBy(RolePermissionScopeType::getRoleId,
+                        Collectors.toMap(mapping -> permissionCodes.getOrDefault(mapping.getPermissionId(), ""),
+                                RolePermissionScopeType::getScopeType)));
+        return roles.stream().map(role -> RoleDTO.fromEntity(role, scopesByRole.getOrDefault(role.getId(), Collections.emptyMap())))
+                .collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
     public RoleDTO getRoleById(Long tenantId, Long roleId) {
         SystemRole role = systemRoleRepository.findByIdWithPermissions(roleId)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy vai trò"));
-        return RoleDTO.fromEntity(role);
+        return toRoleDTO(role);
     }
 
     @Transactional
@@ -204,6 +212,9 @@ public class RbacService {
         Set<Permission> permissions = new HashSet<>();
         if (request.getPermissionCodes() != null && !request.getPermissionCodes().isEmpty()) {
             permissions.addAll(permissionRepository.findByCodeIn(request.getPermissionCodes()));
+            if (permissions.size() != request.getPermissionCodes().size()) {
+                throw new AppException(ErrorCode.VALIDATION_FAILED, "Danh sách quyền có mã không hợp lệ");
+            }
         }
 
         SystemRole newRole = SystemRole.builder()
@@ -215,10 +226,11 @@ public class RbacService {
                 .build();
 
         SystemRole saved = systemRoleRepository.save(newRole);
+        savePermissionScopes(saved, permissions, request.getPermissionScopeTypes());
 
         auditLogService.record("CREATE_ROLE", "SystemRole", saved.getId(), actor, null, saved.getRoleCode());
 
-        return RoleDTO.fromEntity(saved);
+        return toRoleDTO(saved);
     }
 
     @Transactional
@@ -237,14 +249,54 @@ public class RbacService {
 
         if (request.getPermissionCodes() != null) {
             Set<Permission> perms = new HashSet<>(permissionRepository.findByCodeIn(request.getPermissionCodes()));
+            if (perms.size() != request.getPermissionCodes().size()) {
+                throw new AppException(ErrorCode.VALIDATION_FAILED, "Danh sách quyền có mã không hợp lệ");
+            }
             role.setPermissions(perms);
+            if (request.getPermissionScopeTypes() == null) {
+                Map<String, String> existingScopes = rolePermissionScopeTypeRepository.findByRoleId(roleId).stream()
+                        .collect(Collectors.toMap(mapping -> permissionRepository.findById(mapping.getPermissionId())
+                                .map(Permission::getCode).orElse(""), RolePermissionScopeType::getScopeType));
+                savePermissionScopes(role, perms, existingScopes);
+            } else {
+                savePermissionScopes(role, perms, request.getPermissionScopeTypes());
+            }
         }
 
         SystemRole updated = systemRoleRepository.save(role);
 
         auditLogService.record("UPDATE_ROLE", "SystemRole", updated.getId(), actor, oldDesc, updated.getRoleName());
 
-        return RoleDTO.fromEntity(updated);
+        return toRoleDTO(updated);
+    }
+
+    private RoleDTO toRoleDTO(SystemRole role) {
+        Map<Long, String> permissionCodes = permissionRepository.findAll().stream()
+                .collect(Collectors.toMap(Permission::getId, Permission::getCode));
+        Map<String, String> scopes = rolePermissionScopeTypeRepository.findByRoleId(role.getId()).stream()
+                .collect(Collectors.toMap(mapping -> permissionCodes.getOrDefault(mapping.getPermissionId(), ""),
+                        RolePermissionScopeType::getScopeType));
+        return RoleDTO.fromEntity(role, scopes);
+    }
+
+    private void savePermissionScopes(SystemRole role, Set<Permission> permissions, Map<String, String> requested) {
+        Map<String, String> scopes = requested == null ? Collections.emptyMap() : requested;
+        Set<String> selectedCodes = permissions.stream().map(Permission::getCode).collect(Collectors.toSet());
+        if (!scopes.keySet().equals(selectedCodes)) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Mỗi quyền được chọn phải có đúng một phạm vi dữ liệu");
+        }
+        rolePermissionScopeTypeRepository.deleteByRoleId(role.getId());
+        for (Permission permission : permissions) {
+            String scopeValue = scopes.get(permission.getCode());
+            try {
+                AuthorizationScopeType.fromValue(scopeValue);
+            } catch (RuntimeException exception) {
+                throw new AppException(ErrorCode.VALIDATION_FAILED, "Phạm vi dữ liệu không hợp lệ");
+            }
+            rolePermissionScopeTypeRepository.save(RolePermissionScopeType.builder()
+                    .roleId(role.getId()).permissionId(permission.getId()).scopeType(scopeValue).build());
+        }
     }
 
     @Transactional
