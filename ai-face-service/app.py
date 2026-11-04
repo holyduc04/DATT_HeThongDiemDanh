@@ -140,10 +140,10 @@ def check_occlusion(
     Raise FaceError(OCCLUDED) kèm region + score để backend/FE báo đúng bệnh.
     Chạy TRƯỚC face_encodings để ảnh che không tốn công encode và không sinh
     vector rác lúc enroll.
-    tolerate_mouth=True (chỉ enroll khi admin cho phép): miệng che nhưng mắt rõ
-    thì KHÔNG raise mà trả masked=True để caller gắn cờ template. Mắt che thì
-    luôn raise vì mất vùng phân biệt quan trọng nhất.
-    Trả về (mouth_score, eyes_score, masked).
+    Ở verify, một vùng bị che vẫn được thử PAD và so khớp. Nếu cả vùng mắt và
+    miệng đều bị che thì không còn đủ vùng quan sát: yêu cầu tháo phụ kiện.
+    Enroll mặc định vẫn từ chối vùng bị che. Trả về (mouth_score, eyes_score,
+    occluded).
     """
     top, right, bottom, left = location
     if bottom - top < 60 or right - left < 60:
@@ -156,9 +156,20 @@ def check_occlusion(
     )
     mouth_score, eyes_score = occlusion_scores(gray)
     logger.info(
-        "Occlusion check: mouth_score=%.4f eyes_score=%.4f threshold=%.2f tolerate_mouth=%s",
-        mouth_score, eyes_score, OCCLUSION_THRESHOLD, tolerate_mouth,
+        "Occlusion check: mouth_score=%.4f eyes_score=%.4f threshold=%.2f tolerate_mouth=%s tolerate_eyes=%s",
+        mouth_score, eyes_score, OCCLUSION_THRESHOLD, tolerate_mouth, tolerate_eyes,
     )
+    if (
+        tolerate_mouth
+        and tolerate_eyes
+        and mouth_score >= OCCLUSION_THRESHOLD
+        and eyes_score >= OCCLUSION_THRESHOLD
+    ):
+        raise FaceError(
+            OCCLUDED,
+            "Not enough visible facial detail. Please remove your mask or glasses and retry",
+            400,
+        )
     if eyes_score >= OCCLUSION_THRESHOLD and not tolerate_eyes:
         raise FaceError(
             OCCLUDED,
@@ -578,6 +589,19 @@ def verify():
 
         logger.info("Single-pass verify: completed match=%s distance=%.4f (tol=%.2f) liveness_score=%.4f embedder=%s",
                     is_match, distance_val, tol, liveness_score, embedder.__class__.__name__)
+
+        if not is_match and occluded:
+            return jsonify({
+                "match": False,
+                "status": OCCLUDED,
+                "error": OCCLUDED,
+                "distance": float(distance_val),
+                "tolerance": float(tol),
+                "is_real": True,
+                "liveness_score": liveness_score,
+                "occlusion": {"mouth_score": float(mouth_score), "eyes_score": float(eyes_score), "detected": True},
+                "message": "Face could not be matched while partly covered. Please remove your mask or glasses and retry",
+            }), 400
 
         return jsonify({
             "match": is_match,

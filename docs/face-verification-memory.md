@@ -279,6 +279,9 @@ message riêng ("Vui lòng bỏ khẩu trang/kính và thử lại").
 - Enroll ảnh vẫn mặc định yêu cầu khuôn mặt rõ, không dùng ảnh che phủ làm template chính.
 - Backend buộc buffer 3 frame phải khác nhau và luôn đánh giá frame thứ ba trước majority vote; frame tĩnh trùng lặp bị trả `SPOOF`.
 - PAD MiniFASNetV2 + Random Forest vẫn là lớp quyết định ảnh/màn hình/video; chưa có bằng chứng đủ để kết luận chống deepfake tinh vi.
+- Bổ sung điều kiện dừng: nếu đồng thời `mouth_score` và `eyes_score` đạt ngưỡng che phủ, ảnh không đủ vùng quan sát để xác thực; AI trả `OCCLUDED` trước PAD và so khớp. Backend/camera hướng dẫn tháo khẩu trang hoặc kính che mắt rồi chụp lại. Một vùng bị che vẫn được thử so khớp với PAD. Đây là heuristic, chưa phải bằng chứng định lượng rằng mọi tổ hợp khẩu trang/kính đều nhận diện được.
+- Nếu một vùng bị che và PAD đạt nhưng dlib không khớp, AI trả `OCCLUDED` để hướng dẫn tháo phụ kiện và thử lại; vẫn từ chối check-in. Backend ưu tiên `SPOOF` từ bất kỳ frame nào của buffer, kể cả frame thứ ba khi hai frame đầu khớp.
+- Kiểm thử tự động: 6/6 test AI trong Docker pass (gồm route verify và thứ tự PAD), 1/1 test bỏ phiếu backend pass. Chưa có ảnh/camera thật đủ nhãn để đo độ chính xác dưới phụ kiện hoặc video replay.
 - Đã xác minh syntax Python, Maven compile và frontend build; chưa có e2e camera thật cho mask/kính/video replay.
 
 ## CASE C9 — QR động chống sai tầng — ❌ BỎ (không có tablet)
@@ -383,3 +386,30 @@ Local disk: không dùng (dù Dockerfile tạo `/app/uploads`). Cloudinary lỗi
   - Concurrency 20: RPS = 44.5 req/s, P50 = 372.7 ms, Success = 100%
   - Concurrency 50: RPS = 39.7 req/s, P50 = 1186.3 ms, Success = 100%
   - Concurrency 100: RPS = 19.4 req/s, Success = 96.3%
+
+## CẬP NHẬT 2026-11-03 — Smoke-test subset PAD qua Docker
+
+**Trạng thái:** Đã chạy được batch test qua `ai-face-service` Docker.
+
+**Thực tế:**
+- Container load thành công MiniFASNetV2 và Random Forest liveness.
+- Manifest gồm 2 ảnh và 1 video; script lấy tổng cộng 5 mẫu/frame.
+- 4/5 request trả HTTP 200; 1 frame video trả `NO_FACE`.
+- 4 frame hợp lệ đều có `live=true`, `rf_live=true`, `rf_proba` trong khoảng 0.678--0.766.
+- Đây chưa phải kết luận dữ liệu spoof bị nhận nhầm thành live vì subset mirror chưa có nhãn `LIVE/SPOOF` đáng tin cậy.
+
+**Kết luận:** pipeline gọi API, encode frame và ghi kết quả hoạt động; chưa đủ dữ liệu có nhãn để train hoặc đo FAR/FRR. Cần subset PAD chính thức hoặc dữ liệu tự quay có ground truth.
+## CẬP NHẬT 2026-11-03 — Model zoo PAD
+
+**Trạng thái:** Đã thêm pipeline train, chưa có model mới được train thành công.
+
+**Thực tế:** `testbench/train_pad_model_zoo.py` hỗ trợ Random Forest, Extra Trees, HistGradientBoosting, Logistic Regression và soft-voting ensemble. Lần chạy kiểm tra dừng với mã 2 vì thiếu dataset có nhãn tại `dataset/_celeba_full/CelebA_Spoof/Data/test`; đây là hành vi fail-safe, không dùng subset `UNKNOWN`.
+
+**Quyết định:** Giữ MiniFASNetV2 + RF hiện tại làm production baseline. Chỉ tích hợp model zoo sau khi có ground truth và đo được FAR/FRR/APCER/BPCER trên split theo người/thiết bị.
+## CẬP NHẬT 2026-11-03 — Điều chỉnh ngưỡng liveness
+
+**Trạng thái:** Đã điều chỉnh cấu hình, chưa hiệu chuẩn bằng ground truth.
+
+**Thực tế:** Ngưỡng RF mặc định đổi từ `0.65` lên `0.70`; MiniFASNet giữ `0.50`. RF vẫn là verdict chính của endpoint liveness. Có thể override bằng `RF_LIVENESS_THRESHOLD` khi chạy Docker.
+
+**Đánh đổi:** Ưu tiên giảm false accept ảnh/video giả, nhưng có thể tăng false reject người thật; cần đo FAR/FRR sau khi có dữ liệu có nhãn.

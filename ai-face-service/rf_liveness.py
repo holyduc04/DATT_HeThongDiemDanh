@@ -3,7 +3,7 @@
 Model `models/liveness_rf.pkl` train tren CelebA-Spoof (4232 mau, accuracy 94%):
 input 59 features tay (MiniFASNet score + Laplacian + occlusion + histogram RGB +
 brightness/contrast + face_ratio), output proba live. Verdict: proba >=
-RF_LIVENESS_THRESHOLD (default 0.65 -> FAR 0.8% / FRR 15% tren tap train).
+RF_LIVENESS_THRESHOLD (default 0.70; 0.65 la baseline da train tren tap cu).
 
 Features tai tao bang numpy/PIL thuan (khong them opencv vao container):
 - gray = 0.299R+0.587G+0.114B, DUNG cong thuc cv2.BGR2GRAY nen khop train.
@@ -27,7 +27,7 @@ from liveness import laplacian_variance, occlusion_scores
 logger = logging.getLogger("ai-face-service")
 
 RF_MODEL_PATH = os.getenv("RF_MODEL_PATH", "models/liveness_rf.pkl")
-RF_THRESHOLD = float(os.getenv("RF_LIVENESS_THRESHOLD", "0.65"))
+RF_THRESHOLD = float(os.getenv("RF_LIVENESS_THRESHOLD", "0.70"))
 
 _bundle = None
 
