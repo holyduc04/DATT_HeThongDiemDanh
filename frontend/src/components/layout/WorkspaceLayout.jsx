@@ -23,6 +23,7 @@ const icons = {
   users: Users,
   'users/add': UserPlus,
   branches: Building2,
+  organization: Network,
   departments: Network,
   schedules: CalendarDays,
   shifts: Clock,

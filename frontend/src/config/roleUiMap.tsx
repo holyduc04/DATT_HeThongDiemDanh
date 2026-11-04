@@ -27,6 +27,8 @@ import { ManageRoles } from '../pages/admin/ManageRoles';
 import { LateRequestIntakes } from '../pages/admin/LateRequestIntakes';
 import { PayrollAdjustments } from '../pages/admin/PayrollAdjustments';
 import { EmployeePolicies } from '../pages/employee/EmployeePolicies';
+import { ShiftCatalog } from '../pages/employee/ShiftCatalog';
+import { OrganizationCatalog } from '../pages/employee/OrganizationCatalog';
 
 export type UiPortal = 'employee' | 'manager' | 'hr' | 'payroll' | 'executive' | 'admin';
 export type UiRoute = { path: string; slug: string; label: string; section: string; portal: UiPortal; component: ComponentType; permissions: readonly string[]; roles: readonly string[] };
@@ -44,6 +46,8 @@ const personalSpecs: readonly RouteSpec[] = [
   route('dashboard', EmployeeDashboard, 'Điểm danh', 'CHẤM CÔNG', ['attendance:checkin', 'attendance:read_own']),
   route('history', EmployeeAttendanceHistory, 'Lịch sử công', 'CHẤM CÔNG', ['attendance:read_own']),
   route('schedule', EmployeeSchedule, 'Lịch làm việc', 'LỊCH LÀM VIỆC', ['schedule:read_own']),
+  route('shifts', ShiftCatalog, 'Khung giờ ca', 'LỊCH LÀM VIỆC', ['shift:read']),
+  route('organization', OrganizationCatalog, 'Danh mục tổ chức', 'TỔ CHỨC', ['org:read']),
   route('leaves', EmployeeLeaves, 'Đơn từ', 'ĐƠN TỪ', ['leave:read_own', 'leave:submit', 'leave:submit_own', 'shift:swap_propose', 'shift:swap_accept', 'correction:submit']),
   route('late-requests', EmployeeLateRequests, 'Đơn sau kỳ lương', 'ĐƠN TỪ', ['leave:submit', 'leave:submit_own', 'correction:submit']),
   route('profile', EmployeeProfile, 'Thông tin cá nhân', 'CÁ NHÂN', ['user:read_own']),
@@ -75,7 +79,7 @@ const portalRoutes = (portal: UiPortal, allowedRoles: readonly string[], specs: 
 
 /** Role là baseline portal; permission grant hiệu lực mới mở route/action trong baseline đó. */
 export const UI_ROUTES: readonly UiRoute[] = [
-  ...portalRoutes('employee', PERSONAL_ROLES, personalSpecs),
+  ...portalRoutes('employee', PERSONAL_ROLES, personalSpecs).map((entry) => ['profile', 'organization'].includes(entry.slug) ? { ...entry, roles: [...entry.roles, ...ADMIN_ROLES] } : entry),
   ...portalRoutes('manager', MANAGER_ROLES, [dashboard, users, schedules, attendance, timesheets, leaves, auditLogs]),
   ...portalRoutes('hr', HR_ROLES, [dashboard, users, addUser, branches, departments, schedules, shifts, attendance, timesheets, leaves, lateRequests, payroll, payrollAdjustments, advances, compensation]),
   ...portalRoutes('payroll', PAYROLL_ROLES, [payroll, payrollAdjustments, advances, disbursements, compensation, users, attendance, timesheets, leaves]),
@@ -88,17 +92,17 @@ const paths = (portal: UiPortal) => UI_ROUTES.filter((entry) => entry.portal ===
 const PERSONAL = paths('employee');
 export type RoleUiDefinition = { landing: string; routes: readonly string[]; pending: readonly string[] };
 export const ROLE_UI_MAP: Readonly<Record<string, RoleUiDefinition>> = {
-  ROLE_EMPLOYEE: { landing: '/employee/dashboard', routes: PERSONAL, pending: ['user:update_contact_own', 'face:register_first', 'face:request_reregister', 'shift:read'] },
-  ROLE_STAFF: { landing: '/employee/dashboard', routes: PERSONAL, pending: ['user:update_contact_own', 'face:register_first', 'face:request_reregister', 'shift:read'] },
-  ROLE_SPECIALIST: { landing: '/employee/dashboard', routes: PERSONAL, pending: ['user:update_contact_own', 'face:register_first', 'face:request_reregister', 'shift:read'] },
+  ROLE_EMPLOYEE: { landing: '/employee/dashboard', routes: PERSONAL, pending: ['face:register_first', 'face:request_reregister'] },
+  ROLE_STAFF: { landing: '/employee/dashboard', routes: PERSONAL, pending: ['face:register_first', 'face:request_reregister'] },
+  ROLE_SPECIALIST: { landing: '/employee/dashboard', routes: PERSONAL, pending: ['face:register_first', 'face:request_reregister'] },
   ROLE_DIRECTOR: { landing: '/manager/dashboard', routes: [...PERSONAL, ...paths('manager')], pending: ['approval:delegate', 'report:branch'] },
-  ROLE_LINE_MANAGER: { landing: '/manager/dashboard', routes: [...PERSONAL, ...paths('manager')], pending: ['approval:delegate', 'org:read', 'shift:read'] },
-  ROLE_MANAGER: { landing: '/manager/dashboard', routes: [...PERSONAL, ...paths('manager')], pending: ['approval:delegate', 'org:read', 'shift:read'] },
+  ROLE_LINE_MANAGER: { landing: '/manager/dashboard', routes: [...PERSONAL, ...paths('manager')], pending: ['approval:delegate'] },
+  ROLE_MANAGER: { landing: '/manager/dashboard', routes: [...PERSONAL, ...paths('manager')], pending: ['approval:delegate'] },
   ROLE_HR_OFFICER: { landing: '/hr/dashboard', routes: [...PERSONAL, ...paths('hr')], pending: ['user:import', 'user:onboard', 'face:verify_manage', 'org:structure_propose', 'shift:policy_propose'] },
   ROLE_PAYROLL_OFFICER: { landing: '/payroll/payroll', routes: [...PERSONAL, ...paths('payroll')], pending: ['payroll:confirm_paid', 'payroll:dispute_handle', 'report:payroll_summary'] },
   ROLE_HR_PAYROLL: { landing: '/payroll/payroll', routes: [...PERSONAL, ...paths('payroll')], pending: ['payroll:confirm_paid', 'payroll:dispute_handle', 'report:payroll_summary'] },
   ROLE_EXECUTIVE: { landing: '/executive/dashboard', routes: [...PERSONAL, ...paths('executive')], pending: ['org:structure_approve', 'payroll:reopen', 'role:assign_privileged_approve'] },
-  ROLE_ADMIN: { landing: '/admin/system-monitoring', routes: paths('admin'), pending: ['user:lock', 'user:reset_pwd_tech', 'role:assign_standard', 'bank:config'] },
+  ROLE_ADMIN: { landing: '/admin/system-monitoring', routes: [...paths('admin'), '/employee/profile', '/employee/organization'], pending: ['user:lock', 'user:reset_pwd_tech', 'role:assign_standard', 'bank:config'] },
 };
 
 export const getUiRoute = (path: string): UiRoute | undefined => UI_ROUTES.find((entry) => entry.path === path);

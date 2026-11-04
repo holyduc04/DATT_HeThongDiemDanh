@@ -3,6 +3,8 @@ package com.attendance.module.auth.controller;
 import com.attendance.module.system.dto.ApiResponse;
 import com.attendance.module.payroll.dto.BankAccountUpdateRequest;
 import com.attendance.module.auth.dto.UserResponseDTO;
+import com.attendance.module.auth.dto.ContactUpdateRequest;
+import com.attendance.module.auth.dto.ContactUpdateResponse;
 import com.attendance.enums.ErrorCode;
 import com.attendance.exception.AppException;
 import com.attendance.module.auth.model.User;
@@ -17,11 +19,16 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.regex.Pattern;
 
 @RestController
 @RequestMapping("/api/v1/profile")
 @RequiredArgsConstructor
 public class ProfileController {
+    private static final Pattern PHONE = Pattern.compile("\\+?[0-9]{9,15}");
+    private static final Pattern EMAIL = Pattern.compile("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$");
     private final AuthenticatedUserService authenticatedUserService;
     private final UserRepository userRepository;
     private final AuditLogService auditLogService;
@@ -31,6 +38,33 @@ public class ProfileController {
     public ResponseEntity<ApiResponse<UserResponseDTO>> getProfile() {
         User user = authenticatedUserService.getCurrentUser();
         return ResponseEntity.ok(ApiResponse.success(UserResponseDTO.fromEntity(user, false, false)));
+    }
+
+    @PutMapping("/contact")
+    @PreAuthorize("hasAuthority('user:update_contact_own')")
+    @Transactional
+    public ResponseEntity<ApiResponse<ContactUpdateResponse>> updateContact(@RequestBody ContactUpdateRequest request) {
+        if (request == null || request.phoneNumber() == null || request.personalEmail() == null || request.hasUnknownFields()) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Vui lòng nhập số điện thoại và email cá nhân.");
+        }
+        String phone = trim(request.phoneNumber());
+        String email = trim(request.personalEmail());
+        if (!phone.isEmpty() && (phone.length() > 15 || !PHONE.matcher(phone).matches())) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Số điện thoại phải gồm 9 đến 15 ký tự và chỉ chứa chữ số, có thể bắt đầu bằng +.");
+        }
+        if (!email.isEmpty() && (email.length() > 150 || !EMAIL.matcher(email).matches())) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Email cá nhân không hợp lệ hoặc dài quá 150 ký tự.");
+        }
+
+        User user = authenticatedUserService.getCurrentUser();
+        boolean phoneChanged = !java.util.Objects.equals(user.getPhoneNumber(), phone.isEmpty() ? null : phone);
+        boolean emailChanged = !java.util.Objects.equals(user.getPersonalEmail(), email.isEmpty() ? null : email);
+        user.setPhoneNumber(phone.isEmpty() ? null : phone);
+        user.setPersonalEmail(email.isEmpty() ? null : email);
+        User updated = userRepository.save(user);
+        auditLogService.record("UPDATE_OWN_CONTACT", "User", updated.getId(), updated,
+                null, "phoneChanged=" + phoneChanged + ",personalEmailChanged=" + emailChanged);
+        return ResponseEntity.ok(ApiResponse.success(new ContactUpdateResponse(updated.getPhoneNumber(), updated.getPersonalEmail())));
     }
 
     @PutMapping("/bank-account")

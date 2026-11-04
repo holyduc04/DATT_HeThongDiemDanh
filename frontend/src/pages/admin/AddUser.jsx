@@ -2,8 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { userApi } from '../../api/userApi';
-import { branchApi } from '../../api/branchApi';
-import { departmentApi } from '../../api/departmentApi';
+import { organizationApi } from '../../api/organizationApi';
 import { metadataApi } from '../../api/metadataApi';
 import {
   UserPlus,
@@ -88,21 +87,11 @@ export const AddUser = () => {
   const loadBranchDepartments = async (branchId) => {
     setLoadingDepts(true);
     try {
-      let depts = [];
-      if (branchId) {
-        const res = await departmentApi.getAllDepartments(true, branchId);
-        depts = Array.isArray(res) ? res : (res?.data || []);
-      }
-      // Nếu chi nhánh chưa có phòng ban riêng hoặc chưa chọn chi nhánh, fallback tải toàn bộ phòng ban
-      if (!depts || depts.length === 0) {
-        const allDepts = await departmentApi.getAllDepartments(true);
-        const list = Array.isArray(allDepts) ? allDepts : (allDepts?.data || []);
-        depts = branchId ? list.filter((d) => d.branchId === branchId || d.branch?.id === branchId) : list;
-        if (depts.length === 0 && !branchId) {
-          depts = list;
-        }
-      }
-      setDepartments(depts || []);
+      const catalog = await organizationApi.getCatalog();
+      const depts = (catalog.departments || []).filter((dept) =>
+        dept.status === 'ACTIVE' && (!branchId || dept.branchId === Number(branchId))
+      );
+      setDepartments(depts);
       if (isDirector) {
         form.setFieldsValue({ departmentId: undefined });
       } else if (depts && depts.length > 0) {
@@ -115,13 +104,8 @@ export const AddUser = () => {
       }
     } catch (err) {
       console.error('Lỗi tải phòng ban theo chi nhánh:', err);
-      try {
-        const fallbackDepts = await departmentApi.getAllDepartments(true);
-        const list = Array.isArray(fallbackDepts) ? fallbackDepts : (fallbackDepts?.data || []);
-        setDepartments(list || []);
-      } catch {
-        setDepartments([]);
-      }
+      setDepartments([]);
+      form.setFieldsValue({ departmentId: undefined });
     } finally {
       setLoadingDepts(false);
     }
@@ -144,8 +128,8 @@ export const AddUser = () => {
 
   const fetchBranches = async () => {
     try {
-      const bList = await branchApi.getAllBranches(true);
-      const list = Array.isArray(bList) ? bList : (bList?.data || []);
+      const catalog = await organizationApi.getCatalog();
+      const list = (catalog.branches || []).filter((branch) => branch.status === 'ACTIVE');
       setBranches(list);
       if (list.length > 0 && !form.getFieldValue('branchId')) {
         form.setFieldsValue({ branchId: list[0].id });

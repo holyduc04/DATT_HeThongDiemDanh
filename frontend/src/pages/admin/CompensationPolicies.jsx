@@ -3,7 +3,7 @@ import { Alert, App, Button, DatePicker, Form, Input, InputNumber, Select, Switc
 import dayjs from 'dayjs';
 import { useLocation } from 'react-router-dom';
 import { compensationApi } from '../../api/compensationApi';
-import { branchApi } from '../../api/branchApi';
+import { organizationApi } from '../../api/organizationApi';
 import { metadataApi } from '../../api/metadataApi';
 import { useAuth } from '../../context/AuthContext';
 import { getCitizenshipLabel, getContractKindLabel, getSalaryDecisionStatusLabel } from '../../utils/displayLabels';
@@ -175,8 +175,8 @@ export const CompensationPolicies = () => {
         setJobTitles(titles);
         if (titles.length) setJobTitleId((current) => current || titles[0].id);
       }).catch(() => message.error('Không tải được danh sách chức vụ.')),
-      (canReadInsurancePolicy ? branchApi.getAllBranches(true) : Promise.resolve([])).then((items) => {
-        const activeBranches = items || [];
+      (canReadInsurancePolicy ? organizationApi.getCatalog().then((catalog) => catalog.branches) : Promise.resolve([])).then((items) => {
+        const activeBranches = (items || []).filter((item) => item.status === 'ACTIVE');
         setBranches(activeBranches);
         if (activeBranches.length) setBranchId(activeBranches[0].id);
       }).catch(() => message.error('Không tải được danh sách chi nhánh.')),

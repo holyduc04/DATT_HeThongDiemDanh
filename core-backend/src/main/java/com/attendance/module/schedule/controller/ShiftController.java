@@ -2,6 +2,7 @@ package com.attendance.module.schedule.controller;
 
 import com.attendance.module.system.dto.ApiResponse;
 import com.attendance.module.schedule.dto.ShiftDefinitionRequest;
+import com.attendance.module.schedule.dto.ShiftCatalogItem;
 import com.attendance.exception.AppException;
 import com.attendance.enums.ErrorCode;
 import com.attendance.module.schedule.model.Shift;
@@ -10,6 +11,7 @@ import com.attendance.module.schedule.repository.ShiftRepository;
 import com.attendance.module.system.service.AuditLogService;
 import com.attendance.module.auth.service.AuthenticatedUserService;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import lombok.RequiredArgsConstructor;
@@ -30,9 +32,10 @@ public class ShiftController {
 
     // 1. Lấy danh sách toàn bộ các Ca làm việc
     @GetMapping("/all")
-    public ResponseEntity<ApiResponse<List<Shift>>> getAllShifts() {
+    @PreAuthorize("hasAnyAuthority('shift:read', 'shift:write')")
+    public ResponseEntity<ApiResponse<List<ShiftCatalogItem>>> getAllShifts() {
         return ResponseEntity.ok(ApiResponse.success(
-                shiftRepository.findAll()));
+                shiftRepository.findAll().stream().map(ShiftCatalogItem::from).toList()));
     }
 
     // 2. Thêm mới một Ca làm việc

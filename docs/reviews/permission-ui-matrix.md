@@ -1,6 +1,6 @@
 # Ma trận vai trò → route → permission → giao diện
 
-Cập nhật: 2026-10-28. **Nguồn chạy thật:** `frontend/src/config/roleUiMap.tsx` (role, component, route, menu, permission, trang đầu). Tài liệu này ghi kết quả rà soát và khoảng trống; chưa phải xác nhận đăng nhập từng tài khoản demo.
+Cập nhật: 2026-11-03. **Nguồn chạy thật:** `frontend/src/config/roleUiMap.tsx` (role, component, route, menu, permission, trang đầu). Tài liệu này ghi kết quả rà soát và khoảng trống; chưa phải xác nhận đăng nhập từng tài khoản demo.
 
 Ngày hợp nhất tài liệu: 2026-10-25. Bảng role, route và permission cùng nằm ở đây; thay đổi UI/quyền cần sửa một ma trận này. Dữ liệu rà soát nguồn vẫn mang mốc 2026-10-23 cho đến khi được kiểm chứng lại.
 
@@ -15,14 +15,14 @@ Ngày hợp nhất tài liệu: 2026-10-25. Bảng role, route và permission c�
 
 | Role | Trang đầu theo grant mặc định | Cổng cá nhân | Cổng nghiệp vụ / quản trị |
 | --- | --- | --- | --- |
-| `ROLE_EMPLOYEE` | `/employee/dashboard` | Điểm danh, Lịch sử công, Lịch làm việc, Đơn từ, Đơn sau kỳ lương, Thông tin cá nhân, Lương và bảo hiểm của tôi | Không có |
-| `ROLE_LINE_MANAGER` / `ROLE_MANAGER` | `/manager/dashboard` | Bảy mục cá nhân | Portal `/manager`: Tổng quan; Hồ sơ nhân sự; Phân công ca; Bảng chấm công; Bảng công kỳ; Phê duyệt đơn từ; Nhật ký kiểm toán |
-| `ROLE_HR_OFFICER` | `/hr/dashboard` | Bảy mục cá nhân | Portal `/hr`: nhân sự, tổ chức, ca, chấm công, đơn từ, tiếp nhận đơn muộn, phần HR trong bảng lương/kỳ điều chỉnh, tạm ứng, lương chế độ và chính sách |
-| `ROLE_PAYROLL_OFFICER` / `ROLE_HR_PAYROLL` | `/payroll/payroll` | Bảy mục cá nhân | Portal `/payroll`: bảng lương, kỳ điều chỉnh, tạm ứng, lệnh chi, lương chế độ và các màn đối chiếu nhân sự/công/đơn theo grant |
-| `ROLE_EXECUTIVE` | `/executive/dashboard` | Bảy mục cá nhân | Portal `/executive`: tổng quan, phê duyệt công/đơn/lương/kỳ điều chỉnh, ký lệnh chi, chính sách và kiểm toán theo grant |
-| `ROLE_ADMIN` | `/admin/system-monitoring` | Không có | Portal `/admin`: thêm tài khoản, giám sát hệ thống, nhật ký kỹ thuật và quản lý vai trò. Không có chấm công, duyệt đơn, bảng lương, kỳ điều chỉnh hoặc lệnh chi. |
+| `ROLE_EMPLOYEE` | `/employee/dashboard` | Điểm danh, Lịch sử công, Lịch làm việc, Khung giờ ca, Đơn từ, Đơn sau kỳ lương, Thông tin cá nhân, Lương và bảo hiểm của tôi, Chính sách và quy chế | Không có |
+| `ROLE_LINE_MANAGER` / `ROLE_MANAGER` | `/manager/dashboard` | Mười mục cá nhân theo grant | Portal `/manager`: Tổng quan; Hồ sơ nhân sự; Phân công ca; Bảng chấm công; Bảng công kỳ; Phê duyệt đơn từ; Nhật ký kiểm toán |
+| `ROLE_HR_OFFICER` | `/hr/dashboard` | Mười mục cá nhân theo grant | Portal `/hr`: nhân sự, tổ chức, ca, chấm công, đơn từ, tiếp nhận đơn muộn, phần HR trong bảng lương/kỳ điều chỉnh, tạm ứng, lương chế độ và chính sách |
+| `ROLE_PAYROLL_OFFICER` / `ROLE_HR_PAYROLL` | `/payroll/payroll` | Mười mục cá nhân theo grant | Portal `/payroll`: bảng lương, kỳ điều chỉnh, tạm ứng, lệnh chi, lương chế độ và các màn đối chiếu nhân sự/công/đơn theo grant |
+| `ROLE_EXECUTIVE` | `/executive/dashboard` | Mười mục cá nhân theo grant | Portal `/executive`: tổng quan, phê duyệt công/đơn/lương/kỳ điều chỉnh, ký lệnh chi, chính sách và kiểm toán theo grant |
+| `ROLE_ADMIN` | `/admin/system-monitoring` | Chỉ `/employee/profile` khi có `user:read_own` và `/employee/organization` khi có `org:read` | Portal `/admin`: thêm tài khoản, giám sát hệ thống, nhật ký kỹ thuật và quản lý vai trò. Không có chấm công, duyệt đơn, bảng lương, kỳ điều chỉnh hoặc lệnh chi. |
 
-**Bảy mục cá nhân** là các route `/employee/*`: điểm danh, lịch sử công, lịch làm việc, đơn từ, đơn sau kỳ lương, thông tin cá nhân, lương và bảo hiểm của tôi. Admin IT không nhận baseline tự phục vụ vì đây là tài khoản kỹ thuật. Khi tạo tài khoản, chức danh gán role mặc định; runtime dùng role đó làm baseline portal và grant hiệu lực tiếp tục lọc menu, route, action. Cấp nhầm grant nghiệp vụ cho admin không làm xuất hiện chức năng nghiệp vụ.
+**Mười mục cá nhân** là các route `/employee/*`: điểm danh, lịch sử công, lịch làm việc, khung giờ ca, danh mục tổ chức, đơn từ, đơn sau kỳ lương, thông tin cá nhân, lương và bảo hiểm của tôi, chính sách và quy chế. Từng mục cần grant tương ứng. Admin IT chỉ nhận baseline cho hồ sơ của chính mình và danh mục tổ chức, không nhận các route cá nhân khác. Khi tạo tài khoản, chức danh gán role mặc định; runtime dùng role đó làm baseline portal và grant hiệu lực tiếp tục lọc menu, route, action. Cấp nhầm grant nghiệp vụ cho admin không làm xuất hiện chức năng nghiệp vụ ngoài hai route này.
 
 Các component có thể dùng chung giữa các portal để đồng bộ thiết kế, nhưng URL không dùng chung `/admin`: quản lý dùng `/manager/*`, HR dùng `/hr/*`, kế toán dùng `/payroll/*`, Ban Giám đốc dùng `/executive/*`. Guard kiểm tra đồng thời role baseline và permission.
 
@@ -37,15 +37,17 @@ Bộ demo hiện có bảy tài khoản đại diện sáu role: `admin@congty.c
 | Điểm danh `/employee/dashboard` | `attendance:checkin` hoặc `attendance:read_own` ở menu và route | Có | Có | Có | Có | Có | — |
 | Lịch sử `/employee/history` | `attendance:read_own` | Có | Có | Có | Có | Có | — |
 | Lịch làm việc `/employee/schedule` | `schedule:read_own` / `schedule:read` / `schedule:assign` | Có | Có | Có | Có | Có | — |
+| Khung giờ ca `/employee/shifts` | `shift:read` | Có | Có | Có | Có | Có | — |
+| Danh mục tổ chức `/employee/organization` | `org:read` | — | Có | Có | Có | Có | Có |
 | Đơn từ `/employee/leaves` | `leave:read_own` / `leave:submit` / `leave:submit_own` / `shift:swap_propose` / `shift:swap_accept` / `correction:submit` | Có | Có | Có | Có | Có | — |
 | Đơn sau kỳ lương `/employee/late-requests` | `leave:submit` / `leave:submit_own` / `correction:submit` | Có | Có | Có | Có | Có | — |
-| Thông tin cá nhân `/employee/profile` | `user:read_own`; sửa ngân hàng cần thêm `user:update_bank_own` | Có | Có | Có | Có | Có | — |
+| Thông tin cá nhân `/employee/profile` | `user:read_own`; sửa ngân hàng cần `user:update_bank_own`, sửa liên hệ cần `user:update_contact_own` | Có | Có | Có | Có | Có | Có |
 | Lương và bảo hiểm của tôi `/employee/compensation` | `payroll:read_own`; gửi tạm ứng cần thêm `salary-advance:submit_own` | Có | Có | Có | Có | Có | — |
 | Tổng quan `/{manager|hr|executive}/dashboard` | `report:executive` / `report:department` | — | Có | Có | — | Có | — |
 | Hồ sơ nhân sự `/{manager|hr|payroll|executive}/users` | `user:read_core` / `user:read` | — | Có | Có | Có | Có | — |
 | Thêm nhân viên `/hr/users/add`, `/admin/users/add` | `user:create` | — | — | Có | — | — | Có* |
-| Chi nhánh `/{hr|admin}/branches` | `org:read` / `org:write` | — | — | Có (chỉ xem) | — | — | Có (toàn quyền) |
-| Phòng ban `/{hr|admin}/departments` | `org:read` / `org:write` | — | — | Có (chỉ xem) | — | — | Có (toàn quyền) |
+| Chi nhánh `/{hr|admin}/branches` | `org:read` / `org:write` | — | — | Có (catalog chỉ xem) | — | — | Có (cấu hình theo `org:write`) |
+| Phòng ban `/{hr|admin}/departments` | `org:read` / `org:write` | — | — | Có (catalog chỉ xem) | — | — | Có (cấu hình theo `org:write`) |
 | Phân công ca `/{manager|hr}/schedules` | `schedule:assign` | — | Có | Có | — | — | — |
 | Khung giờ ca `/hr/shifts` | `shift:write` | — | — | Có | — | — | — |
 | Bảng chấm công `/{manager|hr|payroll|executive}/attendance` | `attendance:read*` theo route hoặc `attendance:approve_remote` | — | Có | Có | Có | Có | — |
@@ -84,14 +86,15 @@ Bộ demo hiện có bảy tài khoản đại diện sáu role: `admin@congty.c
 | `shift:swap_propose` | `/employee/leaves` | Có form gửi yêu cầu; schema submit trong OpenAPI chỉ khai báo map tổng quát, cần làm rõ hợp đồng request. |
 | `shift:swap_accept` | `/employee/leaves` | Có nút xác nhận/từ chối và API danh sách lời mời đồng nghiệp; chưa kiểm runtime. |
 | `shift:swap_approve` | Route `leaves` trong portal nghiệp vụ của role | Có UI từ chối theo quyền duyệt; nút duyệt và ghi lịch còn cần `schedule:assign` đúng scope của cả hai nhân viên. |
-| `schedule:read_own`, `schedule:read`, `schedule:assign` | `/employee/schedule`; route `schedules` trong portal `/manager` hoặc `/hr` cho quyền phân ca | Có trang lịch tuần cá nhân. Backend lọc theo phạm vi `schedule:read`/`schedule:assign` hoặc chính chủ với `schedule:read_own`; UI chỉ hiển thị bản ghi của người đăng nhập. `shift:read` vẫn chưa có trang danh mục ca chỉ đọc. |
+| `schedule:read_own`, `schedule:read`, `schedule:assign` | `/employee/schedule`; route `schedules` trong portal `/manager` hoặc `/hr` cho quyền phân ca | Có trang lịch tuần cá nhân. Backend lọc theo phạm vi `schedule:read`/`schedule:assign` hoặc chính chủ với `schedule:read_own`; UI chỉ hiển thị bản ghi của người đăng nhập. |
+| `shift:read` | `/employee/shifts` | Danh mục ca chỉ đọc, không có thao tác quản lý; GET `/api/v1/shifts/all` nhận `shift:read` hoặc `shift:write` ở HTTP và method guard. Chưa nghiệm thu với tài khoản demo. |
 | `shift:write` | `/hr/shifts` | HR định nghĩa tên và giờ ca; không có thao tác phân công hoặc định biên. Admin IT không có route nghiệp vụ này. |
 | `schedule:assign` | `/manager/schedules`, `/hr/schedules` | Quản lý đơn vị/nhân sự phân ca và đặt định biên theo phòng ban × ca; API kiểm scope từng phòng ban/nhân viên. Đơn đổi ca chỉ kiểm định biên khi duyệt. |
 | `timesheet:confirm_dept`, `timesheet:reject_dept`, `timesheet:lock_company`, `timesheet:unlock`, `timesheet:read_locked` | Route `timesheets` trong portal nghiệp vụ của role | Có UI kỳ công, xác nhận/trả phòng ban, khóa/mở và xem số liệu. Cần kiểm scope thực tế theo tài khoản. |
-| `org:read`, `org:write` | `/{hr|admin}/branches`, `/{hr|admin}/departments` | Admin quản lý thêm/sửa/xóa cơ cấu và Geofence; HR có quyền xem danh sách và cơ cấu phòng ban (chỉ đọc). |
-| `org:read` | Chưa có route đọc riêng | Một phần: dữ liệu tổ chức xuất hiện trong nhiều form nhưng chưa có trang chỉ đọc. |
+| `org:read`, `org:write` | `/{hr|admin}/branches`, `/{hr|admin}/departments` | Admin quản lý thêm/sửa/xóa cơ cấu và Geofence qua GET DTO rộng với `org:write`; HR chỉ đọc catalog tối thiểu, không gọi GET cấu hình. |
+| `org:read` | `/employee/organization` | Có trang danh mục chi nhánh/phòng ban chỉ đọc qua GET `/api/v1/organization/catalog` với ID, tên, quan hệ, trạng thái và `domain` phòng ban cho xem trước quyền AddUser. UI trang chỉ hiển thị tên; GET legacy được guard `org:write`, theo dõi IL-076 và phạm vi danh sách thành viên. |
 | `user:read`, `user:read_core`, `user:update`, `user:delete`, `user:reset_password` | Route `users` trong portal nghiệp vụ | Có UI quản lý hồ sơ theo role và grant. `user:create` dùng `/hr/users/add` hoặc `/admin/users/add`; admin không có danh sách hồ sơ nghiệp vụ. |
-| `user:read_own`, `user:update_bank_own` | `/employee/profile` | Có trang xem hồ sơ cá nhân và cập nhật ngân hàng của chính người đăng nhập. Ngân hàng được chọn từ danh mục VietQR, gửi cả tên và BIN; GET `/api/v1/profile` và PUT `/api/v1/profile/bank-account` kiểm quyền riêng, số tài khoản trả về được che bớt. Chưa xác nhận runtime bằng tài khoản demo. |
+| `user:read_own`, `user:update_bank_own`, `user:update_contact_own` | `/employee/profile` | Có trang xem hồ sơ và form cập nhật ngân hàng/liên hệ của chính người đăng nhập theo từng grant, gồm Admin IT có grant. PUT `/api/v1/profile/contact` chỉ nhận và trả số điện thoại/email cá nhân; không đòi quyền đọc hồ sơ để cập nhật. Email công vụ và dữ liệu nhân sự chỉ đọc. GET `/api/v1/profile` và PUT `/api/v1/profile/bank-account` tiếp tục kiểm quyền riêng, số tài khoản trả về được che bớt. Chưa xác nhận runtime bằng tài khoản demo. |
 | `user:lock`, `user:reset_pwd_tech` | Chưa có thao tác riêng | Một phần: đã bỏ quyền khóa khỏi nút xóa. Cần endpoint khóa và reset kỹ thuật riêng để nối UI đúng nghĩa. |
 | `role:manage` | `/admin/roles` | Có UI tạo/sửa/xóa vai trò tùy chỉnh và chọn quyền. |
 | `system:config` | `/admin/system-monitoring`, `/admin/metadata` | Giám sát kỹ thuật và cấu hình tham số hệ thống & metadata tập trung. |
@@ -106,7 +109,7 @@ Bộ demo hiện có bảy tài khoản đại diện sáu role: `admin@congty.c
 
 | Nhóm quyền | Permission | Rào cản hiện tại |
 | --- | --- | --- |
-| Hồ sơ tự phục vụ còn thiếu | `user:update_contact_own`, `user:request_info_change`, `user:read_bank_details` | Hồ sơ và cập nhật ngân hàng đã có; chưa có dữ liệu/contract cập nhật liên hệ, yêu cầu sửa thông tin hoặc xem đầy đủ số tài khoản theo quyền riêng. |
+| Hồ sơ tự phục vụ còn thiếu | `user:request_info_change`, `user:read_bank_details` | Cập nhật liên hệ theo `user:update_contact_own` đã có API và form; còn thiếu yêu cầu sửa thông tin nhân sự và xem đầy đủ số tài khoản theo quyền riêng. |
 | Nhân sự nâng cao | `user:import`, `user:onboard`, `user:profile_update`, `face:manage`, `face:verify_manage`, `face:register_first`, `face:request_reregister` | Chỉ có endpoint trích xuất ảnh quản trị; thiếu contract luồng xác minh/onboarding và tự đăng ký. |
 | Lương cá nhân và hợp đồng | `payroll:read_own`, `contract:salary_read`, `contract:salary_propose`, `salary:change_approve` | Route `compensation` trong portal HR/kế toán/điều hành xử lý theo grant; `/employee/compensation` chỉ xem dữ liệu của chính người đăng nhập. |
 | Workflow lương | `payroll:verify`, `payroll:approve`, `payroll:reopen`, `payroll:adjustment_create`, `payroll:confirm_paid`, `payroll:dispute_handle`, `payroll:reconcile_paid`, `disbursement:create` | Route `payroll` xử lý bảng lương và kỳ điều chỉnh theo grant. Route `advances` dùng các quyền `salary-advance:*` chuyên biệt, kết hợp quyền chi và đối soát ở đúng bước. |

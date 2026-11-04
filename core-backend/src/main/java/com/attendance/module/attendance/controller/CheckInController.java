@@ -338,8 +338,9 @@ public class CheckInController {
             String firstMatchFrame = r0 == FaceVerifyResult.MATCH ? frames.get(0) : (r1 == FaceVerifyResult.MATCH ? frames.get(1) : null);
             FaceVerifyResult firstFailure = r0 != FaceVerifyResult.MATCH ? r0 : r1;
 
+            FaceVerifyResult r2 = null;
             if (frames.size() > 2) {
-                FaceVerifyResult r2 = faceAiClient.verifySinglePass(frames.get(2), knownEncoding);
+                r2 = faceAiClient.verifySinglePass(frames.get(2), knownEncoding);
                 if (r2 == FaceVerifyResult.MATCH) {
                     match++;
                     if (firstMatchFrame == null) firstMatchFrame = frames.get(2);
@@ -351,7 +352,9 @@ public class CheckInController {
             }
 
             int required = frames.size() >= 3 ? 2 : frames.size();
-            if (match < required && (r0 == FaceVerifyResult.SPOOF || r1 == FaceVerifyResult.SPOOF)) {
+            // Một frame bị PAD xác định giả mạo phải chặn cả buffer, kể cả khi
+            // hai frame còn lại MATCH (tránh majority vote bỏ qua tín hiệu spoof).
+            if (r0 == FaceVerifyResult.SPOOF || r1 == FaceVerifyResult.SPOOF || r2 == FaceVerifyResult.SPOOF) {
                 return new FramesResult(FaceVerifyResult.SPOOF, null);
             }
             return match >= required
@@ -385,7 +388,7 @@ public class CheckInController {
             case MULTI_FACE:
                 throw new AppException(ErrorCode.MULTIPLE_FACES_DETECTED, "Ảnh có nhiều hơn 1 khuôn mặt! Vui lòng chỉ để 1 người trong khung rồi thử lại.");
             case OCCLUDED:
-                throw new AppException(ErrorCode.FACE_NOT_DETECTED, "Không nhận đủ khuôn mặt. Vui lòng chỉnh khẩu trang/kính để mắt và khuôn mặt nằm rõ trong khung.");
+                throw new AppException(ErrorCode.FACE_NOT_DETECTED, "Không đủ vùng mặt để xác thực. Vui lòng tháo khẩu trang hoặc kính che mắt, đưa mặt vào khung hình rồi thử lại.");
             case SPOOF:
                 throw new AppException(ErrorCode.FACE_SPOOF_DETECTED, "Phát hiện ảnh/video giả mạo! Vui lòng đưa mặt thật trước camera rồi thử lại.");
             case MISMATCH:

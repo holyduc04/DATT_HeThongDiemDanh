@@ -1,8 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { userApi } from '../../api/userApi';
-import { branchApi } from '../../api/branchApi';
-import { departmentApi } from '../../api/departmentApi';
+import { organizationApi } from '../../api/organizationApi';
 import {
   Users,
   UserPlus,
@@ -52,22 +51,11 @@ export const ManageUsers = () => {
   const loadModalDepartments = async (branchId) => {
     setLoadingModalDepts(true);
     try {
-      let depts = [];
-      if (branchId) {
-        depts = await departmentApi.getAllDepartments(false, branchId);
-      }
-      if (!depts || depts.length === 0) {
-        depts = await departmentApi.getAllDepartments(false);
-      }
-      setModalDepartments(depts || []);
+      const catalog = await organizationApi.getCatalog();
+      setModalDepartments((catalog.departments || []).filter((dept) => !branchId || dept.branchId === Number(branchId)));
     } catch (err) {
       console.error('Lỗi tải phòng ban cho modal edit:', err);
-      try {
-        const fallbackDepts = await departmentApi.getAllDepartments(false);
-        setModalDepartments(fallbackDepts || []);
-      } catch {
-        setModalDepartments([]);
-      }
+      setModalDepartments([]);
     } finally {
       setLoadingModalDepts(false);
     }
@@ -94,9 +82,9 @@ export const ManageUsers = () => {
         }
       }
 
-      const [uRes, bRes] = await Promise.all([
+      const [uRes, catalog] = await Promise.all([
         userApi.getUsersPaged(params),
-        branchApi.getAllBranches(false),
+        organizationApi.getCatalog(),
       ]);
 
       if (uRes && uRes.content) {
@@ -109,7 +97,7 @@ export const ManageUsers = () => {
         setUsers([]);
         setTotalUsers(0);
       }
-      setBranches(bRes || []);
+      setBranches(catalog.branches || []);
     } catch (err) {
       console.error('Lỗi tải danh sách nhân viên:', err);
       setLoadError('Không thể tải danh sách nhân viên. Vui lòng thử lại.');
@@ -127,20 +115,10 @@ export const ManageUsers = () => {
   useEffect(() => {
     const fetchBranchDepts = async () => {
       try {
-        if (branchFilter !== 'ALL') {
-          const depts = await departmentApi.getAllDepartments(false, Number(branchFilter));
-          setAvailableDepartments(depts || []);
-        } else {
-          const depts = await departmentApi.getAllDepartments(false);
-          setAvailableDepartments(depts || []);
-        }
+        const catalog = await organizationApi.getCatalog();
+        setAvailableDepartments((catalog.departments || []).filter((dept) => branchFilter === 'ALL' || dept.branchId === Number(branchFilter)));
       } catch {
-        try {
-          const fallbackDepts = await departmentApi.getAllDepartments(false);
-          setAvailableDepartments(fallbackDepts || []);
-        } catch {
-          setAvailableDepartments([]);
-        }
+        setAvailableDepartments([]);
       }
     };
     fetchBranchDepts();
@@ -293,7 +271,7 @@ export const ManageUsers = () => {
             aria-label="Lọc theo phòng ban"
             onDropdownVisibleChange={(open) => {
               if (open && availableDepartments.length === 0) {
-                departmentApi.getAllDepartments(false).then((res) => setAvailableDepartments(res || []));
+                organizationApi.getCatalog().then((catalog) => setAvailableDepartments((catalog.departments || []).filter((dept) => branchFilter === 'ALL' || dept.branchId === Number(branchFilter)))).catch(() => setAvailableDepartments([]));
               }
             }}
             options={departments.map((d) => ({

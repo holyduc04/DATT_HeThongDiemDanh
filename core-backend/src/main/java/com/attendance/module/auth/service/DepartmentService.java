@@ -1,5 +1,6 @@
 package com.attendance.module.auth.service;
 
+import com.attendance.module.auth.dto.DepartmentMemberItem;
 import com.attendance.module.auth.dto.DepartmentRequestDTO;
 import com.attendance.module.auth.dto.DepartmentResponseDTO;
 import com.attendance.module.auth.dto.UserResponseDTO;
@@ -12,6 +13,7 @@ import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.repository.BranchRepository;
 import com.attendance.module.auth.repository.DepartmentRepository;
 import com.attendance.module.auth.repository.UserRepository;
+import com.attendance.module.auth.service.DataScopeService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -30,6 +32,7 @@ public class DepartmentService {
     private final BranchRepository branchRepository;
     private final UserRepository userRepository;
     private final AuthenticatedUserService authenticatedUserService;
+    private final DataScopeService dataScopeService;
 
     private Long getCurrentTenantId() {
         User user = authenticatedUserService.getCurrentUser();
@@ -193,11 +196,23 @@ public class DepartmentService {
         return fromEntity(saved);
     }
 
-    public List<UserResponseDTO> getDepartmentMembers(Long departmentId) {
+    public List<DepartmentMemberItem> getDepartmentMembers(Long departmentId) {
         getDepartmentEntityById(departmentId); // verify exists and belongs to tenant
-        Long tenantId = getCurrentTenantId();
+        java.util.Set<Long> visibleUserIds = dataScopeService != null
+                ? dataScopeService.visibleUserIds("user:read")
+                : java.util.Collections.emptySet();
+        if (visibleUserIds == null || visibleUserIds.isEmpty()) {
+            return java.util.Collections.emptyList();
+        }
         return userRepository.findByDepartmentEntityIdIn(List.of(departmentId)).stream()
-                .map(UserResponseDTO::fromEntity)
+                .filter(u -> visibleUserIds.contains(u.getId()))
+                .map(u -> DepartmentMemberItem.builder()
+                        .id(u.getId())
+                        .fullName(u.getFullName())
+                        .email(u.getEmail())
+                        .shiftName(u.getShift() != null ? u.getShift().getShiftName() : null)
+                        .status(u.getStatus() != null ? u.getStatus().value() : null)
+                        .build())
                 .collect(Collectors.toList());
     }
 

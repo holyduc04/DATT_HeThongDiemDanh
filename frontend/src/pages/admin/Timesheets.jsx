@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { App as AntdApp, Input, Modal, Popconfirm, Select } from 'antd';
 import { CalendarClock, RefreshCw } from 'lucide-react';
 import { timesheetApi } from '../../api/timesheetApi';
-import { departmentApi } from '../../api/departmentApi';
+import { organizationApi } from '../../api/organizationApi';
 import { useAuth } from '../../context/AuthContext';
 import { getTimesheetStatusLabel, getTimesheetConfirmStatusLabel } from '../../utils/displayLabels';
 
@@ -47,7 +47,7 @@ export const Timesheets = () => {
       const [nextConfirmations, nextLines, nextDepartments] = await Promise.all([
         timesheetApi.getConfirmations(nextPeriod.id),
         canReadLines ? timesheetApi.getLines(nextPeriod.id) : Promise.resolve([]),
-        departmentApi.getAllDepartments().catch(() => []),
+        organizationApi.getCatalog().then((catalog) => catalog.departments).catch(() => []),
       ]);
       setConfirmations(Array.isArray(nextConfirmations) ? nextConfirmations : []);
       setLines(Array.isArray(nextLines) ? nextLines : []);

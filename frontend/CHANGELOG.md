@@ -14,6 +14,134 @@
 
 #### Pending:
 - IL-089 ghi quan sát nút Làm mới của toolbar mobile chạm/cắt mép phải, chưa xác minh root cause hoặc before-mobile và chưa sửa trong task nhãn. Chưa commit/push.
+2026-11-04 ; Fix - Khép lại IL-076: Cập nhật modal danh sách nhân sự phòng ban theo DTO allowlist
+
+#### Mô tả:
+- Cập nhật `ManageDepartments.jsx`: modal thành viên phòng ban hiển thị `shiftName` an toàn từ DTO allowlist (`m.shiftName || m.shift?.shiftName || '—'`).
+- Tương thích hoàn toàn với response kiểu mới của endpoint `GET /api/v1/departments/{id}/members`.
+
+#### Notes:
+- Không còn phụ thuộc vào các trường dữ liệu nhạy cảm đã bị loại bỏ.
+- `npm run build` thành công 100% không cảnh báo/lỗi mới.
+
+#### Pending:
+- Không có.
+
+2026-11-03 ; Changed - Chuyển màn tổ chức HR sang catalog theo quyền (IL-076 phase 2)
+
+#### Mô tả:
+- `ManageBranches.jsx` và `ManageDepartments.jsx` dùng catalog tối thiểu khi chỉ có `org:read`; tài khoản có `org:write` tiếp tục dùng GET cấu hình và thao tác quản trị.
+- Màn chỉ đọc không gọi GET thành viên hoặc GET chi nhánh/phòng ban DTO rộng; đường xem thành viên của màn quản trị cần thêm `user:read`.
+
+#### Notes:
+- Phân nhánh theo grant hiệu lực, không dựa vào mã role. Lint hai trang đạt 0 lỗi, còn 4 cảnh báo hiện hữu.
+
+#### Pending:
+- Backend cần siết các GET legacy ở HTTP/method và kiểm test quyền; build tích hợp chạy sau khi ghép mọi consumer.
+
+2026-11-03 ; Changed - Chuyển AddUser sang danh mục tổ chức an toàn (IL-076 phase 1)
+
+#### Mô tả:
+- `AddUser.jsx` lấy chi nhánh và phòng ban từ `organizationApi.getCatalog()`, chỉ dùng bản ghi ACTIVE và lọc phòng ban theo `branchId`.
+- Giữ giá trị ID trong form, tên phòng ban trong payload, bản xem trước quyền chuyên môn và nhãn miền nhiệm vụ từ `DepartmentItem.domain`.
+
+#### Notes:
+- Chỉ triển khai sau khi `core-backend/openapi.yaml` generated khai báo `DepartmentItem.domain`; không suy đoán miền từ tên phòng ban.
+- Khi không tải được catalog, xóa lựa chọn phòng ban để tránh gửi ID cũ không còn được xác thực.
+- `npm.cmd run lint -- src/pages/admin/AddUser.jsx` và `npm.cmd run build` đạt; lint còn 5 warning có sẵn về hook và biến chưa dùng.
+
+#### Pending:
+- Chưa nghiệm thu runtime với tài khoản có grant `org:read`; các consumer ngoài `AddUser.jsx` thuộc task khác.
+
+2026-11-03 ; Changed - Chuyển ba consumer danh mục tổ chức sang catalog tối thiểu (IL-076 phase 1)
+
+#### Mô tả:
+- `CompensationPolicies.jsx` lấy chi nhánh từ `organizationApi.getCatalog()`, chỉ giữ bản ghi ACTIVE như bộ lọc cũ.
+- `ManageUsers.jsx` lấy chi nhánh và phòng ban từ catalog, giữ ID cho form và lọc phòng ban theo `branchId`.
+- `Timesheets.jsx` dùng tên phòng ban từ catalog để hiển thị bảng công kỳ.
+
+#### Notes:
+- Theo `core-backend/openapi.yaml` generated, catalog cung cấp ID, tên, quan hệ cha, trạng thái và miền phòng ban; không dùng DTO legacy rộng ở ba consumer đã chuyển.
+- `AddUser.jsx` được chuyển ở entry tiếp theo sau khi contract catalog bổ sung `department.domain`; không suy diễn miền quyền từ tên phòng ban.
+- `npm.cmd run build` đạt; lint targeted ba trang đã chuyển đạt 0 lỗi, còn warning hook/biến chưa dùng vốn có trong các trang.
+
+#### Pending:
+- `ManageBranches.jsx` và `ManageDepartments.jsx` được chuyển trong phase 2 riêng; API legacy cần guard tương ứng.
+
+2026-11-03 ; Added - Danh mục tổ chức chỉ đọc cho quyền org:read
+
+#### Mô tả:
+- Thêm `/employee/organization` với cây chi nhánh và phòng ban, hiển thị tên và quan hệ cha từ GET `/api/v1/organization/catalog`.
+- Đăng ký menu và route theo grant `org:read` trong `roleUiMap.tsx`, gồm Admin khi có grant; giữ các route quản trị HR hiện có.
+
+#### Notes:
+- Trang chỉ dùng dữ liệu catalog tối thiểu, không hiển thị mã định danh hoặc trạng thái và không có thao tác ghi.
+- `axiosClient` giải bọc `ApiResponse`; API helper chỉ gọi endpoint catalog.
+- `npm.cmd run build` đạt; lint các file liên quan đạt, còn cảnh báo hook của trang mới và layout hiện có.
+
+#### Pending:
+- Chưa nghiệm thu giao diện với tài khoản thực; không thực hiện live acceptance trong task này.
+- Các route quản trị HR cũ vẫn dùng GET legacy theo IL-076; việc chuyển consumer và siết dữ liệu là phần việc riêng.
+
+2026-11-03 ; Changed - Đồng bộ danh mục ca với response tối thiểu
+
+#### Mô tả:
+- Xác nhận trang danh mục ca, đơn từ và trang phân công chỉ dùng ID, tên ca, giờ bắt đầu/kết thúc từ OpenAPI generated mới; không cần đổi mã frontend.
+
+#### Notes:
+- Backend không còn gửi mã ca, phụ cấp đêm và quan hệ chi nhánh trong GET danh mục.
+- `npm.cmd run build` đạt với 3.541 module sau khi OpenAPI được sinh lại; còn cảnh báo kích thước bundle, không phải lỗi build.
+
+#### Pending:
+- Chưa nghiệm thu giao diện bằng tài khoản demo; hai review độc lập đã chấp nhận contract mới.
+
+2026-11-03 ; Added - Danh mục khung giờ ca chỉ đọc
+
+#### Mô tả:
+- Thêm `/employee/shifts` với menu theo `shift:read`, hiển thị tên và giờ ca qua API hiện có; xóa quyền này khỏi danh sách pending của các role cá nhân và quản lý.
+
+#### Notes:
+- Trang đọc không có thao tác tạo, sửa, xóa; `/hr/shifts` tiếp tục dùng `shift:write`.
+
+#### Pending:
+- Chưa nghiệm thu giao diện bằng tài khoản demo.
+
+2026-11-03 ; Fix - Giữ hồ sơ khi lưu liên hệ và mở hồ sơ cho Admin IT
+
+#### Mô tả:
+- Ghép hai trường response liên hệ vào hồ sơ đang hiển thị, không thay toàn bộ hồ sơ bằng response hẹp.
+- Cho `ROLE_ADMIN` mở đúng `/employee/profile` theo grant, không mở các route nhân viên khác.
+
+#### Notes:
+- Route hồ sơ vẫn có một entry trong `UI_ROUTES`; menu dùng layout chung.
+
+#### Pending:
+- Chưa kiểm tra trực quan bằng tài khoản Admin demo.
+
+2026-11-03 ; Added - Form liên hệ tự phục vụ trên hồ sơ cá nhân
+
+#### Mô tả:
+- Thêm form cập nhật số điện thoại/email cá nhân có điều kiện theo grant `user:update_contact_own` và gọi PUT `/api/v1/profile/contact` theo OpenAPI generated.
+- Xóa grant liên hệ khỏi danh sách pending của các role nhân viên; giữ email công vụ và dữ liệu nhân sự chỉ đọc.
+
+#### Notes:
+- Trường để trống được gửi thành chuỗi rỗng để xóa giá trị; backend chuẩn hóa thành null.
+
+#### Pending:
+- Chưa nghiệm thu trực quan bằng tài khoản demo.
+
+2026-11-03 ; Changed - Hiển thị hướng dẫn tháo phụ kiện khi mặt không đủ vùng quan sát
+
+#### Mô tả:
+- Camera hiển thị hướng dẫn tháo khẩu trang hoặc kính che mắt khi backend trả lỗi che mặt.
+
+#### Notes:
+- Không đổi giao diện camera hoặc payload gửi API.
+- `oxlint` trên `FaceCamera.jsx` không có lỗi; còn hai warning hook hiện hữu ở dòng 60.
+- Đã build và cập nhật container frontend; trang trả HTTP 200.
+
+#### Pending:
+- Cần xác nhận nội dung cảnh báo trên camera thật.
 
 2026-11-03 ; Changed - Cập nhật thông báo xác thực khi dùng khẩu trang/kính
 
