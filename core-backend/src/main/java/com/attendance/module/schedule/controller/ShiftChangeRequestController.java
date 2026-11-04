@@ -258,8 +258,9 @@ public class ShiftChangeRequestController {
 
     // 4. Admin / Manager lấy danh sách các đơn chờ duyệt
     @GetMapping("/pending")
+    @Transactional(readOnly = true)
     public ResponseEntity<ApiResponse<List<ShiftChangeRequestDTO>>> getPendingShiftRequests() {
-        List<ShiftChangeRequest> list = shiftChangeRequestRepository.findByStatusOrderByCreatedAtDesc(ApprovalStatus.PENDING.value())
+        List<ShiftChangeRequest> list = shiftChangeRequestRepository.findByStatusOrderByCreatedAtDesc(ApprovalStatus.PENDING)
                 .stream()
                 .filter(request -> dataScopeService.canAccessUser(request.getUser().getId(), "shift:swap_approve"))
                 .toList();

@@ -8,6 +8,7 @@ import com.attendance.module.attendance.service.TimesheetRequestGateService;
 
 import com.attendance.module.system.dto.ApiResponse;
 import com.attendance.module.system.dto.RequestRejectionReason;
+import com.attendance.module.attendance.dto.AttendanceCorrectionResponseDTO;
 import com.attendance.module.attendance.dto.SubmitAttendanceCorrectionRequest;
 import com.attendance.exception.AppException;
 import com.attendance.enums.ErrorCode;
@@ -296,9 +297,13 @@ public class CorrectionController {
 
     @GetMapping("/pending")
     @PreAuthorize("hasAuthority('correction:approve')")
-    public ApiResponse<List<AttendanceCorrection>> getPendingCorrections() {
+    @Transactional(readOnly = true)
+    public ApiResponse<List<AttendanceCorrectionResponseDTO>> getPendingCorrections() {
         return ApiResponse.success(correctionRepository
-                .findByStatusAndUserIdInOrderByCreatedAtDesc(ApprovalStatus.PENDING.value(), dataScopeService.visibleUserIds("correction:approve")));
+                .findByStatusAndUserIdInOrderByCreatedAtDesc(ApprovalStatus.PENDING, dataScopeService.visibleUserIds("correction:approve"))
+                .stream()
+                .map(AttendanceCorrectionResponseDTO::fromEntity)
+                .toList());
     }
 
 }

@@ -1,5 +1,266 @@
 # Issue Log
 
+## IL-095 — Helper đổi mật khẩu dừng sau ghi thành công do cố định HTTP401 cho sai mật khẩu
+
+- Status: Workaround
+- Severity: Medium
+- Module: test-tooling / local credential operation
+- Tags: `password-change`, `negative-auth`, `http-status-assumption`, `post-write-verification`
+- First seen: 2026-11-04
+- Last seen: 2026-11-04
+- Recurrence: 0
+- Owner/agent: test-tooling owner; implementer password_change, reviewer password_review
+
+### Symptom / Root cause
+- Task CHANGE-DEMO-PASSWORD-20261104 đã đổi13 mật khẩu qua API200 và kiểm13 đăng nhập mới đúng danh tính; helper dừng trước cập nhật file credential bàn giao vì negative cũ không phải HTTP401.
+- Probe chỉ đọc và QA độc lập xác nhận response thực HTTP400, `AUTH_003`, success=false, thông báo sai email/mật khẩu và không có token. Nguyên nhân là assertion status cứng trong helper một lần; không phải backend lỗi đổi mật khẩu hay credential cũ còn dùng được. Khác cơ chế lộ secret IL-086, không tăng recurrence của issue đó.
+
+### Resolution / boundary
+- Giữ helper/progress/stopped nguyên; không chạy lại13 thao tác, không rollback hoặc sửa production API/policy. Root chấp nhận QA độc lập13 login/me và negative rõ nghĩa rồi cấp completion-only sao chép private credential hiện hành, giữ bản cũ private và ghi completion sidecar.
+- Đây là workaround cho công cụ vận hành một lần; helper nguyên bản vẫn có kỳ vọng401 và không được chạy lại trên cohort đã đổi.
+
+### Prevention
+- Khi kiểm sai credential, đối chiếu mã lỗi đúng mục đích, success=false, không có token/danh tính xác thực và status được contract/hành vi đã kiểm hỗ trợ; không coi mọi400 là đạt hoặc tự đoán401.
+- Phân biệt stage đã ghi và stage verification; giữ journal13 changed/verified để phục hồi bàn giao theo root gate, không retry mutation sau lỗi hậu kiểm. Trước dùng lại công cụ phải review lại assertion theo contract và kết quả negative thực.
+
+### Verification
+- `.local-backups/change-demo-password-20261104/stopped.json` giữ13 changed/13 verified và lỗi kỳ vọng401; `old-password-classification.json` ghi400/AUTH_003/successfalse/noToken. `completion.json` SHA863da19a1f40bcdf99c61999b9de7fd6875d3800751a46162e5c244c7f1f6da9 liên kết bằng chứng gốc và completion-only; không ghi secret.
+- `.local-backups/change-demo-password-qa-20261104/qa-result.json` PASS13 login/me qua5173 đúngid/email,13/16/12/haiOPEN11pending và7 digest nghiệp vụ/runtime không đổi; `old-rejection.json` xác nhận mã/nội dung lỗi sai credential, không token. Chưa sửa hoặc chạy lại helper; không đánh dấu Resolved.
+
+## IL-094 — Public origin ngrok mới bị CORS từ chối dù đăng nhập local hoạt động
+
+- Status: Open
+- Severity: Medium
+- Module: infrastructure / core-backend CORS / local runtime
+- Tags: `cors`, `origin-allowlist`, `ngrok`, `public-tunnel`, `runtime-config`
+- First seen: 2026-11-04
+- Last seen: 2026-11-04
+- Recurrence: 0
+- Owner/agent: runtime configuration/core-backend owner; QA reset_data_qa
+
+### Symptom / Reproduction
+- Origin công khai lấy từ agent ngrok thực trước maintenance trả HTTP403 `Invalid CORS request` qua direct8080, proxy5173 và biến thể Host công khai; không có Access-Control-Allow-Origin. Cùng actor đăng nhập local qua direct/proxy nhận200.
+- Tunnel hiện dừng; probe truyền Origin vào instance local, không phải bằng chứng đã truy cập công khai thành công hoặc agent ngrok lỗi.
+
+### Root cause / boundary
+- Verified: runtime `APP_CORS_ALLOWED_ORIGINS` có localhost5173 nhưng không chứa public origin agent đã dùng. `SecurityConfig` đọc `app.cors.allowed-origins`; Compose có default public hostname cũ. Vì vậy Origin mới không được allowlist chấp nhận; đổi Host không vượt được CORS.
+- Đã tra IssueLoop theo CORS/origin/ngrok: IL-078 là token định dạng sai, IL-079 là quyền sở hữu domain. Hai cơ chế đó đã xử lý trước đây, không phải recurrence của CORS allowlist; không tăng Recurrence hoặc mở lại chúng.
+
+### Resolution / boundary
+- User chọn “Bàn giao dữ liệu, giữ tunnel dừng”; chưa duyệt sửa CORS, `.env` hoặc production code trong task reset. Giữ local hoạt động và ngrok STOPPED, issue Open.
+- Khi có phạm vi mới: đồng bộ allowlist theo public origin được duyệt, recreate đúng backend để áp cấu hình rồi kiểm preflight/login từ trình duyệt; không mở wildcard/credentials tùy tiện hoặc suy thành công từ HTTP200 không có Origin.
+
+### Prevention
+- Trước mở tunnel, đối chiếu exact origin từ agent với allowlist runtime và kiểm local-origin/public-origin tại direct/proxy. Phân biệt token/domain registration/upstream/CORS thành các boundary riêng.
+- Không chép token, mật khẩu hoặc toàn bộ environment vào evidence; ghi kết quả membership và status/header cần thiết.
+
+### Verification
+- `.local-backups/reset-demo-qa-20261104/runtime-exposure-origin-qa.json` SHA `04ba42cb24365a189227200a3f7b27a2d64af00abc53313f548d7ad20bc20ce1` ghi local200 và ba public-Origin403, không có config change/business write.
+- SELECT/config inspection chỉ đọc sau bàn giao xác nhận public origin không có trong allowlist runtime; chưa có fix hoặc retest sau fix. Ngrok tiếp tục dừng theo user.
+
+## IL-093 — Tiện ích sửa mojibake làm hỏng chuỗi Unicode tiếng Việt hợp lệ
+
+- Status: Open
+- Severity: Medium
+- Module: frontend / utility / nhân sự
+- Tags: `unicode`, `mojibake`, `cleanVietnameseText`, `display-labels`, `data-presentation`
+- First seen: 2026-11-04
+- Last seen: 2026-11-04
+- Recurrence: 0
+- Owner/agent: frontend utility/rendering owner; browser QA độc lập
+
+### Symptom / Reproduction
+- Admin users DOM/ảnh hiển thị hỏng5 ký tự ở hai giá trị tên/phòng tiếng Việt, trong khi proposal/Chrome Network response đúng. Helper source tái hiện với từ `Lâm` thành ký tự thay thế U+FFFD; chuỗi mojibake legacy được sửa đúng nên không thể chỉ bỏ utility mà không kiểm hồi quy.
+- Không sửa dataset để che lỗi trình bày; API/DB không phải nguyên nhân đã kiểm trong chuỗi này.
+
+### Root cause
+- Verified: `frontend/src/utils/displayLabels.js:380` coi `â` hợp lệ là dấu hiệu mojibake; dòng387 cắt mọi codepoint bằng `charCodeAt(0) & 0xff`. Codepoint ngoài byte range mất dữ liệu, còn TextDecoder ở dòng388 không fatal chấp nhận byte UTF8 lỗi bằng U+FFFD.
+- `ManageUsers.jsx` gọi utility cho tên/phòng và title nên tooltip cũng có thể hỏng. IL-020 từng bổ sung utility để xử lý mojibake trong case layout/charset; phát hiện hiện tại là helper làm hỏng Unicode đúng, cơ chế khác, không tăng Recurrence của lỗi layout đã đóng.
+
+### Resolution / boundary
+- User nhận dữ liệu local và không chọn sửa3finding lúc này. `displayLabels.js` thuộc14source được bảo vệ, giữ nguyên; issue Open, không tuyên bố toàn bộ nhãn UI đạt.
+- Phương án cần review trong phạm vi mới: chỉ thử decode khi toàn bộ codepoint hợp lệ trong byte range, decode fatal và giữ original khi invalid/không có lợi; kiểm chuỗi Việt chuẩn, legacy mojibake và mixed Unicode trước build/redeploy.
+
+### Prevention
+- Tiện ích phục hồi encoding phải giữ nguyên mọi chuỗi Unicode đã đúng và không tạo U+FFFD mới. Test cả dữ liệu không lỗi lẫn dữ liệu legacy, so codepoint API→DOM và tooltip, không chỉ screenshot đẹp hoặc một ví dụ mojibake thành công.
+
+### Verification
+- Browser report `.local-backups/reset-demo-browser-qa-20261104/result.md` SHA `23bb0c79e80f111b338b11bac091a193acf5eb7e2ef153a6f88578d094effab7` có ảnh, DOM codepoints, Network đối chứng và vị trí source380/387/388.
+- `encoding-repro.json` cùng thư mục SHA `196eaaa752da21a762ee84beba2a919b784a18efe0581e79646e0e92b08bd72f` tái hiện3chuỗi Việt hợp lệ hỏng, một chuỗi đúng không đổi và một legacy decode đúng. Chưa có fix/test hồi quy sau fix.
+
+## IL-092 — Quyền quản lý chính sách nghỉ mở danh sách đơn của nhân viên khác
+
+- Status: Open
+- Severity: High
+- Module: core-backend / RBAC / leave
+- Tags: `permission-coupling`, `policy-vs-request-read`, `data-scope`, `admin-it`, `runtime-audit`
+- First seen: 2026-11-04
+- Last seen: 2026-11-04
+- Recurrence: 0
+- Owner/agent: core-backend / phân quyền dữ liệu; reviewer reset_plan_review, QA reset_data_qa
+
+### Symptom / Reproduction
+- Trong task RESET-DEMO-DATA-20261104, đăng nhập bằng Admin IT của fixture rồi GET `/api/v1/leaves/all` trả HTTP 200 cùng bốn đơn PENDING của nhân viên khác; cả bốn dòng không thuộc Admin. Không có submit/approve hoặc thay đổi quyền trong probe.
+- QA xác nhận response thực có các trường định danh/tên/mã nhân viên, phòng ban, lý do, đường dẫn đính kèm, ngày nghỉ/giờ OT và chế độ tính công. Chỉ ghi tên nhóm trường; không sao chép giá trị DTO vào tài liệu.
+- Hai probe GET `/api/v1/shift-requests/pending` bằng Employee và Admin trả 200 với mảng rỗng: đây là kết quả lọc queue theo scope, không phải bằng chứng rò dữ liệu và cũng không phải negative HTTP 403 đã đạt.
+- OpenAPI xác nhận hai GET và DTO; contract không xác định đặc quyền Admin vượt quyền đọc. AGENTS §11 và `docs/reviews/permission-ui-matrix.md` yêu cầu kiểm grant/phạm vi dữ liệu; baseline Admin IT không có cổng đơn từ nghiệp vụ.
+
+### Root cause
+- Verified bằng SELECT chỉ đọc, kiểm cả authority source và grant ACTIVE cùng khoảng hiệu lực: Admin có `leave:policy_manage` với `SCOPE_TENANT`, `leave:read_own` với `SCOPE_SELF`; không có `leave:read_all`, `leave:read_scope`, `leave:approve`, `leave:approve_ot` hoặc `shift:swap_approve`.
+- `SecurityConfig.java` matcher GET `/api/v1/leaves/all` chấp nhận `leave:policy_manage`; `LeaveController.getAllRequests()` tiếp tục hợp nhất `visibleUserIds("leave:policy_manage")` vào phạm vi đọc đơn. `DataScopeService` và `RbacService` đánh giá grant được lưu nên scope TENANT mở dữ liệu toàn công ty.
+- Đây là coupling quyền cấu hình chính sách với đọc hồ sơ đơn, không phải role bypass hoặc seed gán nhầm role. IL-072 đã ghi grant `leave:policy_manage` của Admin tồn tại trước V78; giữ nguyên catalog trong reset không khắc phục coupling này. IL-021 về role bypass frontend là cơ chế khác, không tăng recurrence của issue đó.
+
+### Resolution / boundary
+- Chưa sửa production code, catalog, grant, schema, UI hoặc API trong phát hiện này; owner chịu trách nhiệm là core-backend. Không đánh dấu probe đọc đơn của Admin là đã bị chặn.
+- Phương án tối thiểu cần được duyệt riêng: bỏ `leave:policy_manage` khỏi matcher GET danh sách và khỏi union phạm vi đọc trong `LeaveController`; giữ nguyên các writer/chính sách và cấp quyền hiện hữu. Bổ sung test GET với Admin/policy-only bị chặn, HR/read hợp lệ, Manager giới hạn phòng ban và OT-only chỉ nhận OT trong scope.
+- Không đổi endpoint/request/response DTO hoặc sửa OpenAPI bằng tay; nếu phần contract được bổ sung thì phải sinh lại bằng quy trình generated. Bộ 14 file đã được bảo vệ của task reset phải tiếp tục giữ nguyên khi chưa có phạm vi mới.
+
+### Prevention
+- Kiểm riêng quyền cấu hình chính sách, đọc hồ sơ và duyệt đơn ở cả HTTP guard và truy vấn phạm vi; không dùng quyền policy làm quyền đọc dự phòng.
+- Test âm bằng actor chỉ có quyền policy khi vẫn tồn tại đơn của người khác; đối chiếu HTTP status, owner/kind của từng dòng và scope grant, không chỉ kiểm menu hoặc mảng rỗng.
+- Khi audit quyền, danh sách permission được chụp phải bao gồm mọi permission của matcher và union scope; filter chỉ `read`/`approve` đã bỏ sót `policy_manage` trong attempt ban đầu.
+
+### Verification
+- `.local-backups/reset-demo-qa-20261104/api-acceptance-2026-11-04T104712475Z.json`: ba assertion HTTP 403 chưa đạt; giữ nguyên raw attempt, không đổi thành PASS chung.
+- `.local-backups/reset-demo-qa-20261104/runtime-read-denial-classification.json`: Admin đọc bốn dòng không sở hữu; hai shift queue rỗng; Employee GET danh sách nghỉ bị 403. Artifact không chứa mật khẩu/token hoặc hồ sơ người thật.
+- `.local-backups/reset-demo-qa-20261104/source-runtime-db-scope-qa.json` SHA `560c1b1fa6fe2499bbde4e43ffb0275f0b5c6706c40dc8d4185a7c0503506fb0`: grant policy TENANT và read-own SELF trên đúng source; khớp SELECT độc lập của reviewer.
+- `.local-backups/reset-demo-qa-20261104/runtime-exposure-origin-qa.json` SHA `04ba42cb24365a189227200a3f7b27a2d64af00abc53313f548d7ad20bc20ce1`: bốn dòng non-owned và tên trường response thực; raw DTO chỉ lưu private, không đưa vào Git hoặc tài liệu công khai.
+- Reviewer kiểm độc lập SELECT grant/source hiệu lực và đối chiếu `SecurityConfig.java:190`, `LeaveController.java:392`, `DataScopeService.java:61`, `RbacService.java:126`; chưa có fix hoặc test hồi quy sau fix.
+
+### History
+- 2026-11-04: ghi nhận cơ chế mới khi nghiệm thu runtime sau reset; chỉ cập nhật tài liệu và chuyển owner để duyệt phạm vi xử lý, không thay quyền để làm audit đạt.
+
+## IL-091 — ENUM payroll_revisions.state thiếu HR_CONFIRMED chặn xác nhận lương của HR
+
+- Status: Open
+- Severity: High
+- Module: core-backend / database / payroll workflow
+- Tags: `reset-demo`, `payroll`, `hr-confirmation`, `enum-schema`, `restore`, `boundary`
+- First seen: 2026-11-04
+- Last seen: 2026-11-04
+- Recurrence: 0
+- Owner/agent: core-backend/schema owner; phát hiện bởi reset_data_implementation, QA độc lập đang kiểm
+
+### Symptom / Reproduction
+- Workflow rehearsal trên MySQL clone phục hồi từ full dump V80 đi qua head confirmation, khóa tháng 10, tính và thẩm tra; fixture đã qua QA 378/378. `PayrollWorkflowService.confirmByHr` thất bại với `Data truncated for column 'state' at row 1`; wrapper nonzero và journal failure class `JpaSystemException`.
+- Chưa gọi workflow hoặc sửa schema/dữ liệu trên server nguồn. Không chèn trạng thái hoặc nới validation để vượt lỗi.
+
+### Root cause
+- Verified: `schema-inventory.json` đã pin và DDL full dump định nghĩa `payroll_revisions.state` là ENUM(DRAFT, CALCULATED, VERIFIED, APPROVED, PAID, INVALIDATED), không chứa HR_CONFIRMED.
+- `PayrollRevisionState` và `PayrollWorkflowService.confirmByHr` dùng HR_CONFIRMED. V46 thêm cột/permission HR confirmation nhưng không ALTER enum state; tìm migration hiện có không thấy bổ sung HR_CONFIRMED. Đây là lỗi tương thích schema và engine, liên quan IL-077 nhưng là hazard ghi trạng thái mới riêng.
+
+### Resolution / boundary
+- Tiến độ nguồn: root đã cấp V81 và reset-seed sau fresh80/fresh81 exact restore proof. QA source minimaldelta/cross-lineage đạt; source seed actual1/skip0/error0, journal SHA828e6207...15dacd. Chờ runtime acceptance trước đóng issue; ghi chú chưa migrate bên dưới là lịch sử thời điểm trước phase nguồn.
+- User đã xác nhận “Đồng ý bổ sung V81 và tiếp tục”. V81 forward chỉ append enum label cuối, giữ old6/attrs/ordinal, no-op exact-compatible và fail-closed drift; không sửa lịch sử hoặc fake state.
+- Root cấp clone migration/no-op, QA xác minh exact old80 history/data/schema delta. Seed/workflow v3 đạt QA379/379 và493/493; producer ghi đúng AUTH_FORBIDDEN/SoD và actual controller AccessDenied, state/audit bất biến. Nguồn chưa migrate nên chưa đóng issue.
+
+### Prevention
+- Khi thêm trạng thái enum runtime, kiểm schema MySQL sau restore có chứa đầy đủ giá trị; test state transition thật đến HR_CONFIRMED trên MySQL, không chỉ mock/H2 hoặc dựa vào Flyway success.
+- Expected-negative của harness phải ghi/so errorCode và lý do cụ thể; hiện v2 Maker chỉ assert AppException class và Checker chỉ kiểm grant=false, chưa chứng minh actual HTTP denial. Không gọi booleans này là proof exception reason.
+
+### Verification
+- `.local-backups/reset-demo-implementation-20261104/prototype-october-workflow-v2.json` và private log cùng tên ghi lỗi thực tại `confirmByHr`; source harness v2/helper giữ nguyên hash đã review. QA được giao đọc partial state và tổng tiền, chưa có workflow APPROVED pass.
+- V3: `v81-after-initial-qa.json`, `v81-after-idempotent-qa.json`, `positive-seed-qa-v3-corrected.json` và `october-workflow-v3-qa.json` trong QA private xác minh migration/no-op và APPROVED đúng actor/12line/net244563000.24. Giữ evidence lỗi v2; kết quả v3 không xóa giới hạn proof v2. Chưa có source/runtime acceptance.
+
+## IL-090 — Network internal của MySQL rehearsal không công bố được cổng host trên Docker Desktop
+
+- Status: Workaround
+- Severity: Medium
+- Module: infrastructure / Docker Desktop / test tooling
+- Tags: `reset-demo`, `isolated-mysql`, `docker-network`, `port-publishing`, `boundary`
+- First seen: 2026-11-04
+- Last seen: 2026-11-04
+- Recurrence: 0
+- Owner/agent: reset_data_qa / reset_data_implementation
+
+### Symptom / Root cause
+- Observed: container MySQL rehearsal mới chạy và SQL qua docker exec đã sẵn sàng, nhưng `NetworkSettings.Ports['3306/tcp']` rỗng dù HostConfig bind `127.0.0.1:13308` trên network bridge `--internal`. Vì vậy chưa có proof JDBC host truy cập được clone.
+- Boundary được xác minh: hạ tầng test Docker Desktop/network publishing tại máy này; chưa kết luận là lỗi ứng dụng hoặc hành vi của mọi bản Docker. Không có restore/seed hoặc thao tác database nguồn trong attempt lỗi.
+
+### Resolution / workaround
+- Root cho phép QA chỉ dựng lại container/network test thành bridge riêng non-internal, giữ empty test volume và password riêng; không gắn network hay volume ứng dụng nguồn. QA đã xác minh TCP và authenticated Java JDBC SELECT trên host `127.0.0.1:13308`, schema rỗng, FK-on/event-scheduler-off và UUID khác source. Chưa có restore/seed trong phase hạ tầng.
+
+### Prevention
+- Không suy diễn port reachable từ HostConfig hoặc container healthy: đọc NetworkSettings, kiểm TCP và JDBC `DATABASE()/@@server_uuid` thực. Gate thất bại phải giữ evidence của attempt trước; không tự bỏ kiểm port/JDBC để chạy seed.
+
+### Verification
+- `.local-backups/reset-demo-qa-20261104/isolated-mysql-port-gate-failed.json` lưu source/clone container IDs, image/volume/network và port bind thực của attempt đầu; giữ nguyên evidence lỗi.
+- `.local-backups/reset-demo-qa-20261104/isolated-mysql-manifest.json`: workaround non-internal riêng đã PASS TCP/JDBC; source DB/backend/ngrok IDs và uptime giữ nguyên. Workaround chỉ áp hạ tầng máy hiện tại, không phải sửa ứng dụng hay nghiệm thu reset dữ liệu.
+
+
+## IL-089 — Nút Làm mới trên toolbar giám sát chạm hoặc bị cắt ở mép phải mobile
+
+- Status: Open
+- Severity: Low
+- Module: frontend
+- Tags: `monitoring`, `mobile`, `toolbar`, `clipping`
+- First seen: 2026-11-04
+- Last seen: 2026-11-04
+- Recurrence: 0
+- Owner/agent: pending_requests_design_review
+
+### Symptom / Root cause
+- Observed: reviewer độc lập xem ảnh `/admin/system-monitoring` tại viewport 390×844 sau fix IL-082 thấy nút Làm mới trên toolbar chạm/có phần bị cắt ở mép phải.
+- Chưa có ảnh mobile trước sửa nhãn hoặc phép đo bounds toolbar để so sánh. Chưa xác minh root cause, chưa kết luận lỗi tồn tại trước task hoặc do thay đổi nhãn gây ra; chưa kiểm chứng ảnh hưởng thao tác bấm.
+- Đã đối chiếu IL-020: issue đó liên quan app-shell/header cuộn và window pan, khác quan sát cục bộ của toolbar này.
+
+### Resolution / Prevention
+- Chưa sửa trong FIX-MONITORING-ACTIVE-20261104; tách khỏi phạm vi nhãn/thẻ KPI đã được accepted.
+- Khi xử lý riêng, đo bounds nút/toolbar tại viewport mobile và kiểm tra hành vi bấm. `documentWidth=390` không đủ chứng minh mọi control không bị cắt bởi container.
+
+### Verification
+- Evidence quan sát: `docs/evidence/system-audit-20261103/monitoring-active-20261104/after/mobile.png`; source JSX `6959c528...`, frontend image `8d319a1bb31307ed2feef2d0d0f115788b28ad16b91ee56fb03673cb1f055e1c`. Chưa có before-mobile hoặc verification sau sửa toolbar.
+
+## IL-088 — Artifact class cục bộ chứa diagnostic compiler khác trước khi chạy Maven test
+
+- Status: Workaround
+- Severity: Medium
+- Module: infrastructure / Java build tools
+- Tags: `maven`, `target`, `incremental-compiler`, `java21`
+- First seen: 2026-11-04
+- Last seen: 2026-11-04
+- Recurrence: 0
+- Owner/agent: pending_requests_diagnosis
+
+### Symptom / Root cause
+- Observed: sau một lượt Maven test đã chạy được controller, lượt incremental tiếp theo fail khi khởi tạo CorrectionController với `java.lang.Error: Unresolved compilation problems` và diagnostic Flexible Constructor Bodies yêu cầu source 25. Source controller dùng Lombok RequiredArgsConstructor và không thêm tính năng constructor Java 25.
+- Hypothesis: compiler incremental của IDE ghi artifact lỗi vào `target/classes`, sau đó Maven coi timestamp là cập nhật nên không biên dịch lại class. Chưa xác minh process đã ghi file; không coi đây là lỗi Java source hoặc nguyên nhân đã chứng minh của IDE.
+
+### Resolution / Prevention
+- Giữ source nguyên trạng, chạy `mvn clean` từ đúng thư mục backend để chỉ tái tạo output build bằng Maven/JDK 21. Không tắt test hoặc đổi Java language level để né diagnostic trong artifact.
+- Khi class runtime ném unresolved compilation diagnostic, đối chiếu nguồn, compiler thực và output build trước khi kết luận lỗi ứng dụng. Log trước clean phải được giữ ngoài target.
+
+### Verification
+- Log lỗi: `.local-backups/pending-500-final-focused-generator.log`; clean rerun `.local-backups/pending-500-final-clean-focused-generator.log` đạt 16/16, package đạt. Docker build Java 21 độc lập và readiness/runtime QA cũng đạt trên cùng source snapshot.
+- Chưa xác minh process ghi class lỗi hoặc sửa cấu hình IDE; chỉ xác minh clean Maven loại được artifact không hợp lệ. Vì vậy giữ Workaround, không đánh dấu nguyên nhân IDE đã được xử lý.
+
+## IL-087 — Fixture controller approval chưa cập nhật boundary permission và khóa kỳ
+
+- Status: Resolved
+- Severity: Medium
+- Module: core-backend / tests
+- Tags: `test-fixture`, `mock`, `permission`, `entity-manager`, `h2`
+- First seen: 2026-11-04
+- Last seen: 2026-11-04
+- Recurrence: 0
+- Owner/agent: pending_requests_diagnosis
+
+### Symptom / Root cause
+- Baseline task FIX-PENDING-500-20261104, trước sửa source: `LeaveAndCorrectionApprovalTest` có 4/5 assertion fail. Query pending chưa được test trong class này; lỗi ở đây là fixture cũ, tách biệt với IL-001.
+- Verified: mock `canAccessUser(Long)` không khớp overload hiện dùng có permission, làm test đổi ca bị chặn ở scope trước điều kiện nghiệp vụ muốn kiểm.
+- Verified: LateRequestIntakeService thật đi vào bảng lock chỉ có qua migration, trong khi profile H2 tắt Flyway và repository mock trả entity detached. Log ghi bảng `COMPENSATION_POLICY_LOCKS` không tồn tại; việc refresh entity giả cũng cần boundary test thích hợp.
+- Fixture success leave dùng OT nhưng chưa cung cấp lịch ca, giờ OT, permission đúng và locked-user lookup của workflow hiện tại. Sau review, giữ branch OT và bổ sung fixture đầy đủ thay vì chuyển sang loại đơn khác để làm test xanh.
+
+### Resolution / Prevention
+- Cập nhật fixture/mocks đúng boundary của controller, giữ assertions self-approval 403, peer-not-accepted 400 và ghi ApprovalDecision. Kiểm thử query pending thực dùng class integration riêng, không mock repository.
+- Khi đổi dependency, permission overload hoặc yêu cầu khóa/đọc lại entity, rà các test controller cũ và giữ rõ nghiệp vụ từng assertion. Không tự coi failure fixture là product bug hoặc nới assertions.
+
+### Verification
+- Baseline: `.local-backups/pending-500-existing-approval-baseline.log`, 5 test / 4 failure. Sau sửa fixture và review độc lập, 5/5 test controller đạt; trạng thái Resolved chỉ áp dụng fixture controller trong entry này.
+- Sau cập nhật fixture, class controller 5/5 đạt, giữ assertions tự duyệt 403/peer chưa chấp thuận 400 và tăng assertions ApprovalDecision. EntityManager mock chỉ thay bean injection AWC của context test đang mock repository; class integration query dùng EntityManager/repository thực.
+- Full suite có 104 test, 7 failure và 9 error trong DisbursementWorkflowTest/PayrollWorkflowSoDTest/TimesheetServiceTest. Control export từ commit `24442f3` chạy riêng 19 test của ba class có cùng 16 testcase fail, loại exception và message đã normalize; bằng chứng `.local-backups/pending-500-suite-comparison.json` và log `pending-500-unrelated-baseline.log`. Những failure này tồn tại trước task, chưa sửa ngoài scope công/lương/chi trả.
+- Reviewer độc lập đã kiểm từng testcase/category/message của control và xác nhận assertions OT/ApprovalDecision, self-approval/peer acceptance vẫn được giữ. Các failure full suite ngoài scope ở dòng trên vẫn là pending riêng, không được tính đã sửa theo trạng thái của fixture controller này.
+
 ## IL-086 — Mật khẩu demo đang sử dụng và JWT được lưu trong source
 
 - Status: Workaround
@@ -21,6 +282,7 @@
 - Boundary: lịch sử remote cũ vẫn có dữ liệu đã công bố; cần chủ hệ thống đánh giá thay/thu hồi credential. Không coi việc xóa khỏi tip là thu hồi token hoặc xử lý hết lịch sử.
 
 ### Prevention / Verification
+- RESET-DEMO-DATA-20261104 bổ sung prevention cho cùng occurrence: fixture secret-free, password mới chỉ qua private env, wrapper không in SQL/credential và evidence thô nằm trong `.local-backups/`. Reset account không thu hồi được JWT có claim quyền cũ; gate bàn giao phải xoay JWT local, recreate backend và kiểm old-token-negative trước mở tunnel. Chưa thực hiện rotation/login trong phase chuẩn bị tooling; không coi scan source là bằng chứng credential đã bị thu hồi.
 - Scan file Git theo dõi bằng chữ ký token/private-key và so với secret local nhưng chỉ xuất tên file/loại phát hiện. Phân biệt email chứa cùng chuỗi với mật khẩu thật và marker xử lý PEM với key payload.
 - Kiểm tra cú pháp script sau thay thế, xác minh Compose giữ giá trị seed của runtime và không còn token/secret mới trong index trước commit.
 - Kết quả: parse AST 10 script Python và `node --check` 5 file JavaScript thành công; Compose config hợp lệ, giá trị seed khớp backend đang chạy. Scan 749 file text được theo dõi không còn khớp với secret local hoặc chữ ký JWT/private-key payload đã kiểm tra; không có file thêm/sửa vượt 50 MiB. Đây là kiểm tra có mục tiêu, không thay thế audit bảo mật toàn repo/lịch sử.
@@ -76,12 +338,12 @@
 
 ## IL-082 — Trang giám sát hiển thị mã trạng thái ACTIVE
 
-- Status: Open
+- Status: Resolved
 - Severity: Medium
 - Module: frontend
 - Tags: `display-labels`, `monitoring`, `chrome-devtools`
 - First seen: 2026-11-03
-- Last seen: 2026-11-03
+- Last seen: 2026-11-04
 - Recurrence: 0
 - Owner/agent: Codex
 
@@ -89,13 +351,18 @@
 - Đăng nhập Admin, mở `/admin/system-monitoring`: thẻ thống kê hiển thị `NHÂN SỰ ACTIVE`, trái quy định một nhãn tiếng Việt cho enum.
 
 ### Root cause
-- Observed: mã trạng thái xuất hiện trong nội dung render; snapshot và screenshot xác nhận. Chưa rà source để xác định vị trí hard-code/mapping.
+- Verified root cause: SystemMonitoring.jsx ghi cứng `Nhân sự Active` ở tiêu đề KPI; CSS `uppercase` làm UI hiển thị `NHÂN SỰ ACTIVE`. Đây là literal bỏ qua utility, không phải enum mới hoặc lỗi dữ liệu API. Mapping account `ACTIVE → Đang hoạt động` đã có trong displayLabels.js.
 
 ### Resolution / Prevention
-- Chưa sửa ứng dụng trong task kiểm thử. Khi xử lý, dùng nhãn chung từ `displayLabels.js`; kiểm tra cả tiêu đề thống kê và badge, không chỉ dữ liệu trong bảng.
+- FIX-MONITORING-ACTIVE-20261104 thay literal bằng `getAccountStatusLabel('ACTIVE')`, giữ mapping dùng chung, số KPI, request và lịch refresh. QA đạt và reviewer độc lập đã xem hai ảnh, accepted source/runtime/visual của nhãn và thẻ KPI; trạng thái Resolved chỉ áp dụng IL-082.
+- Khi xử lý enum UI, kiểm tra cả tiêu đề thống kê và badge, không chỉ dữ liệu trong bảng; không tạo nhãn địa phương mới khi utility đã có nhãn đúng miền tài khoản.
 
 ### Verification
 - `docs/evidence/system-audit-20261103/admin-admin-system-monitoring.json` và ảnh cùng tên `.png`; đã xem ảnh trực tiếp.
+- Source change gồm hai dòng import/render; Docker build frontend và QA Chrome độc lập đạt. Recurrence giữ 0 vì đang xử lý occurrence đã phát hiện, không phải tái diễn sau sửa.
+- QA desktop 1280×900: nhãn mới xuống 2 dòng, cao 32px, nằm trọn trong thẻ; mobile 390×844: nhãn một dòng, documentWidth 390. Nhãn/thẻ KPI không clip/ellipsis/tràn; số KPI `1.226` khớp API `1226`; health/metrics 200, key response giữ nguyên, Console/HTTP error 0 và không còn ACTIVE trong nội dung/title/tooltip.
+- Evidence `docs/evidence/system-audit-20261103/monitoring-active-20261104/after/{summary.json,source-snapshot-after.json,desktop.png,mobile.png}`; frontend image `8d319a1bb31307ed2feef2d0d0f115788b28ad16b91ee56fb03673cb1f055e1c`. JSX `6959c528...`, utility `ca3ba240...` và 12 hash backend `01fca499...` giữ nguyên; chưa commit/push.
+- Quan sát toolbar mobile ngoài phạm vi nhãn được ghi riêng ở IL-089, chưa sửa và không được tính đã pass theo việc đóng IL-082.
 
 ## IL-083 — Database phục hồi thiếu dữ liệu tiền đề cho kiểm thử bảng lương và tạm ứng
 
@@ -116,6 +383,7 @@
 - Boundary: dữ liệu kiểm thử sau restore; chưa có bằng chứng để kết luận đây là lỗi tính lương hoặc lỗi migration.
 
 ### Resolution / Prevention
+- RESET-DEMO-DATA-20261104 chuẩn bị fixture đã duyệt cho 12 đối tượng lương: employment/assignment/salary qua engine, allowance/enrollment/declaration và schedule/attendance đủ kỳ; hai kỳ OPEN và policy tạm ứng/OT có hiệu lực. Harness opt-in có action workflow chỉ chạy trên clone, không chèn trạng thái LOCKED/APPROVED/PAID. Đây là công cụ đang review, chưa là dữ liệu đã nạp; IL-083 giữ Open đến khi rehearsal và source acceptance có bằng chứng.
 - Đánh dấu BLOCKED cho các luồng phụ thuộc dữ liệu, không tính HTTP 400/404 này như lỗi logic đã xác minh.
 - Trước lần kiểm thử nghiệp vụ tiếp theo, chuẩn bị kỳ công, dữ liệu chấm công, hợp đồng/chính sách và chuỗi phê duyệt trên database thử nghiệm; kiểm tra prerequisite trước khi chạy.
 
@@ -338,10 +606,12 @@
 - Chưa sửa source/migration; cần xác nhận phạm vi sửa theo quy tắc 12 AGENTS.md.
 
 ### Prevention
+- Khi dùng full dump để rehearsal reset tại chỗ, kiểm CREATE DATABASE/USE trước restore. Dump hiện tại có `USE attendance_current`: `mysql -D candidate` trên cùng server vẫn có thể ghi nguồn. Wrapper mới kiểm server UUID/container/volume khác source trước action restore-isolated; Node test đã chứng minh từ chối cùng UUID, container hoặc volume, chưa chạy restore thực trong phase chuẩn bị.
 - Kiểm thử chuỗi migration từ schema trống và từ trạng thái V7 chạy dở; CHECK role phải tương thích dữ liệu seed trước khi INSERT/UPDATE.
 - `compose up --wait` không chứng minh Spring sẵn sàng khi backend không khai báo healthcheck; phải kiểm log startup và HTTP API.
 
 ### Verification
+- RESET-DEMO-DATA-20261104 prototype: restore full backup cũ trên server riêng đã qua QA canonical 79 DDL/count/next-ID theo dump, 89 CHECK, FK/Flyway và 10 catalog digest; rollback injection sau DELETE 69 bảng nhưng trước commit giữ nguyên 79 row digest/schema/next-ID. Evidence `prior-restore-qa-v2.json` và `delete-rollback-qa.json` trong thư mục QA private. Không phải sửa fresh-install V7 hoặc fresh backup gate: backup cũ thiếu checksum business rows tại lúc dump; còn cần positive staged seed/workflow/recovery và fresh proof sau source quiescence.
 - Log ghi Empty Schema, V1–V6 chạy qua rồi V7 thất bại; đối chiếu V1/V6/V7 và FlywayConfig xác nhận cơ chế nêu trên.
 - Frontend `http://localhost:5173/` HTTP 200; backend `/v3/api-docs` không nhận được HTTP response. Trạng thái cuối backend Exited (1), ba service có healthcheck đều healthy.
 
@@ -381,6 +651,7 @@
 - Chạy lại trên cùng bản sao với cấu hình `update` vốn có trong Compose. Không sửa source hoặc migration và không thay đổi convention của dự án.
 
 ### Prevention
+- Workflow rehearsal RESET-DEMO-DATA-20261104 phát hiện thêm enum có đủ kiểu nhưng thiếu giá trị HR_CONFIRMED ở payroll_revisions.state (IL-091). Giữ issue riêng vì chặn transition ghi của engine; không coi startup/update hoặc Flyway V80 thành công là proof toàn bộ enum value tương thích.
 - Khi muốn đổi sang validate, kiểm thử schema sau migration từ backup trước; đối chiếu các mapping enum/VARCHAR và đưa thay đổi qua migration có rehearsal.
 - Không tuyên bố Flyway tự tạo đầy đủ schema runtime khi còn cần Hibernate update.
 
@@ -1052,6 +1323,7 @@
 - Sau backup, gỡ authority source/grant Executive và gán `ROLE_PAYROLL_OFFICER` cho tài khoản kế toán trưởng trên DB local; đồng thời thêm `ROLE_HR_OFFICER` cho tài khoản nhân sự demo. Bỏ hai câu gán role bằng ID cứng khỏi script seed dữ liệu lớn và yêu cầu cờ opt-in trước khi chạy script.
 
 ### Prevention
+- RESET-DEMO-DATA-20261104 thêm fixture lookup role theo code, tạo scope/head trước `assignRolesToUser` và kiểm toàn bộ 16 role assignment; Checker có PAYROLL_OFFICER + LINE_MANAGER ở phòng mình, không có EXECUTIVE, Maker khác Checker. Safe compile/guard tests chưa thay kiểm runtime; vẫn chờ rehearsal/QA. Đây là xử lý occurrence đã biết sau restore, không tăng Recurrence lần nữa khi chuẩn bị tooling.
 - Sau khi seed hoặc migration RBAC, đối chiếu role assignment và grant của tài khoản đại diện với ma trận SoD; kiểm tra âm rằng Checker không có quyền Executive.
 
 ### Verification
@@ -1833,12 +2105,12 @@
 
 ## IL-001 — API đơn từ trả HTTP 500 khi audit Frontend
 
-- Status: Recurring
+- Status: Resolved
 - Severity: High
 - Module: `core-backend`, `frontend`
 - Tags: `leave-api`, `http-500`, `playwright`, `runtime`
 - First seen: 2026-10-02
-- Last seen: 2026-11-03
+- Last seen: 2026-11-04
 - Recurrence: 1
 - Owner/agent: TBD
 
@@ -1854,12 +2126,14 @@
 
 ### Root cause
 
-- Verified root cause: chưa xác định; cần kiểm tra log backend và contract OpenAPI.
-- Hypothesis: lỗi runtime hoặc dữ liệu backend, không kết luận từ riêng UI.
+- Verified root cause cho occurrence GET pending ngày 03–04/11: hai caller truyền String `PENDING` vào ba signature repository trong khi field entity là `ApprovalStatus`. QA map riêng từng request baseline vào `QueryArgumentException`; lỗi query xảy ra trước serialization.
+- Hazard riêng: correction pending trả graph entity có vòng Department–User; projection DTO với fixture vòng/null xác minh response hữu hạn. Không quy kết lỗi serialization từ log cũ cho mọi endpoint đơn từ.
 
 ### Resolution / workaround
 
 - Frontend hiển thị trạng thái không có dữ liệu và thông báo lỗi thay vì làm hỏng toàn bộ page.
+- FIX-PENDING-500-20261104 sửa query sang enum typed và dùng AttendanceCorrectionResponseDTO riêng cho correction pending. Giữ user.id/fullName cho UI, không nới grant/scope hoặc sửa production POST.
+- Phạm vi Resolved: GET `/api/v1/shift-requests/pending` và `/api/v1/corrections/pending` của occurrence được tái hiện trong task này. Không kết luận các route/API cũ từ audit tháng 10, submit/my-requests hoặc mọi workflow phê duyệt đều đã được nghiệm thu.
 
 ### Prevention
 
@@ -1868,11 +2142,18 @@
 
 ### Verification
 
-- Playwright xác nhận route không rỗng, không redirect và không tràn ngang; lỗi 500 vẫn tái hiện.
+- Bằng chứng audit cũ tháng 10: Playwright xác nhận route không rỗng, không redirect và không tràn ngang; tại thời điểm đó lỗi 500 vẫn tái hiện.
+- 2026-11-04: coder bàn giao snapshot 12 source/test/generated file SHA256 `01fca499bb2af4113c17485d18dac5326813af944ae6ede08069fb3d551a62c3`; clean focused+generator 16/16 đạt, package đạt. Reviewer độc lập accepted đúng snapshot, QA build backend image `3e0879e7259f6e77f063aebcbf5ae5ad2c6e471bfcbf8c0d5d9f1f570e59d49d` và xác minh 11 checkpoint đạt.
+- Cả 5 request baseline 500 nay 200 với JSON hoàn chỉnh; Employee correction vẫn 403. Executive correction trả 3 đơn PENDING, đúng tên người nộp trên UI, không chứa key nhạy cảm hoặc vòng tham chiếu. Manager hai queue rỗng phù hợp dữ liệu hiện tại.
+- QA xác minh negative scope: pending thuộc phòng 6/10 không lọt grant trực tiếp phòng 5. Positive DeptDirect trên runtime chưa có fixture; proof query có dữ liệu trong scope nằm ở integration Hibernate/H2, không ghi runtime positive đã pass.
+- Database live không có đơn đổi ca, nên cả ba actor nhận danh sách rỗng cho shift pending. Positive đổi ca được chứng minh bằng integration Hibernate/H2, chưa có live request để xác minh hàng dữ liệu thực.
+- Hai trang Manager/Executive hiển thị dữ liệu/empty state tương ứng API, Console 0 lỗi; cửa sổ log sau sửa không có enum/serialization exception. Deployed OpenAPI khớp DTO và 4 enum của generated contract. Evidence: `docs/evidence/system-audit-20261103/pending-fix-baseline-20261104/` và `pending-fix-after-20261104/`; báo cáo QA `docs/reviews/pending-approval-500-fix-2026-11-04.md`.
 
 ### History
 
 - 2026-10-02: ghi nhận trong Playwright audit; chờ backend điều tra.
+- 2026-11-04, task FIX-PENDING-500-20261104: đã xác định caller/repository của cả hai GET pending truyền `ApprovalStatus.PENDING.value()` vào tham số `String`, trong khi entity là `ApprovalStatus`. QA độc lập tái hiện từng request Manager và log `QueryArgumentException` tương ứng trên baseline `24442f3`; sửa đang triển khai, chưa đánh dấu Resolved. Đây là lần xử lý occurrence đã ghi ngày 03/11, không tăng Recurrence lần nữa.
+- Phạm vi sửa được user xác nhận: typed enum query và DTO riêng cho correction pending, giữ `user.id/fullName`, không nới grant/scope và không trả graph JPA. Serialization chưa đi tới trên baseline GET pending vì query thất bại trước; regression graph vòng sẽ kiểm chứng hazard độc lập.
 - 2026-11-03, task kiểm thử hệ thống bằng Chrome DevTools: `/manager/leaves` nhận 500 từ `/api/v1/shift-requests/pending` và `/api/v1/corrections/pending`; `/executive/leaves` nhận 500 từ corrections/pending. Evidence: `manager-manager-leaves.json`, `executive-executive-leaves.json` dưới `docs/evidence/system-audit-20261103/`.
 - Phát hiện mới đã xác minh từ log runtime: bind String `PENDING` vào `ApprovalStatus` (IL-018), và `HttpMessageNotWritableException` do JSON đệ quy `Department.manager` ↔ `User.departmentEntity`. Log rút gọn lưu tại `backend-errors.txt`. Chưa gắn từng stack trace vào request ID nên không quy kết riêng từng nguyên nhân cho từng endpoint.
 - Kiểm tra bổ sung `/api/v1/leaves/all` bằng Manager/Payroll/Executive đều trả 200 và JSON hoàn chỉnh; không mở rộng kết luận lỗi serialization sang mọi endpoint đơn từ.
@@ -2319,12 +2600,12 @@
 
 ## IL-018 - Status nghiệp vụ bị hard-code bằng chuỗi
 
-- Status: Recurring
+- Status: Resolved
 - Severity: High
 - Module: core-backend
 - Tags: enum, status, authorization, maintainability
 - First seen: 2026-10-04
-- Last seen: 2026-11-03
+- Last seen: 2026-11-04
 - Recurrence: 2
 
 ### Resolution / Prevention
@@ -2338,10 +2619,12 @@
 - `mvn -q -DskipTests compile` pass sau khi chuẩn hóa enum vào package trung tâm.
 - `mvn -q -Dtest=DisbursementWorkflowTest,TimesheetServiceTest test` pass sau khi chuyển entity, fixture và matcher sang enum typed.
 - `mvn -q test` pass: 14 test suite, 72 test, 0 failure, 0 error.
+- Bằng chứng trên là lịch sử chuẩn hóa enum năm 2026-10-11. Verification hiện tại ngày 2026-11-04: clean focused+generator 16/16 đạt và QA Docker xác minh năm GET từng lỗi bind enum nay 200; full suite hiện có 16 testcase cũ ngoài scope chưa xử lý, không lấy kết quả lịch sử để báo full suite hiện tại xanh.
 
 ### Pending
 
 - Tiếp tục bổ sung test âm cho enum mới khi thêm trạng thái nghiệp vụ mới.
+- Trạng thái Resolved của occurrence tháng 11 chỉ xác nhận ba signature/hai caller pending đã sửa và được QA runtime kiểm lại; không có nghĩa toàn bộ query khác của dự án đã được kiểm toán trong task này. Full suite còn 16 testcase cũ ngoài phạm vi, xem IL-087 và control baseline.
 
 ### Recurrence history
 
@@ -2349,6 +2632,8 @@
 - Prevention: enum mới phải đặt trong `com.attendance.enums`; kiểm tra bằng `rg` không để khai báo `enum` ở package backend khác, trừ enum nội bộ có lý do được ghi nhận.
 - 2026-10-11: Chuyển toàn bộ field trạng thái entity sang enum + `EnumType.STRING`; DTO/API chỉ dùng chuỗi ở boundary.
 - 2026-11-03, task kiểm thử hệ thống bằng Chrome DevTools: API lấy đơn chờ duyệt trả 500; log runtime ghi `QueryArgumentException: Argument [PENDING] of type [java.lang.String] did not match parameter type [com.attendance.enums.ApprovalStatus]`. Đây là boundary query còn truyền String vào tham số enum; chưa định vị/sửa source trong task audit. Bằng chứng: `docs/evidence/system-audit-20261103/backend-errors.txt`, liên quan IL-001.
+- 2026-11-04, task FIX-PENDING-500-20261104: xác minh ba signature còn nhận `String` trong ShiftChangeRequestRepository/AttendanceCorrectionRepository và hai caller GET pending dùng `.value()`. Chuyển sang tham số `ApprovalStatus`, dùng Hibernate/H2 thực và QA runtime để kiểm chứng. Giữ Recurrence 2 vì đây là fix cùng occurrence, không phải lỗi mới sau bản sửa.
+- 2026-11-04: reviewer accepted snapshot `01fca499...`; integration thực xác minh PENDING-only, userIds scope và tập rỗng; QA trên Docker xác minh cả 5 request từng có lỗi enum nay 200, log không còn mismatch. Evidence và giới hạn scope/runtime positive ghi tại IL-001; không tăng Recurrence khi xác minh cùng bản sửa.
 - Prevention bổ sung: kiểm thử integration các truy vấn trạng thái chờ duyệt trên Hibernate/MySQL runtime, kiểm tra bind parameter đúng enum; compile và kiểm tra namespace enum không đủ chứng minh query chạy được.
 
 ## IL-015 - Mot so luong van hanh con query ngoai tenant/scope

@@ -21,9 +21,9 @@ public interface AttendanceCorrectionRepository extends JpaRepository<Attendance
 
     List<AttendanceCorrection> findByUserIdInOrderByCreatedAtDesc(java.util.Collection<Long> userIds);
 
-    List<AttendanceCorrection> findByStatusOrderByCreatedAtDesc(String status);
+    List<AttendanceCorrection> findByStatusOrderByCreatedAtDesc(ApprovalStatus status);
 
-    List<AttendanceCorrection> findByStatusAndUserIdInOrderByCreatedAtDesc(String status, java.util.Collection<Long> userIds);
+    List<AttendanceCorrection> findByStatusAndUserIdInOrderByCreatedAtDesc(ApprovalStatus status, java.util.Collection<Long> userIds);
 
     @Modifying
     @Transactional

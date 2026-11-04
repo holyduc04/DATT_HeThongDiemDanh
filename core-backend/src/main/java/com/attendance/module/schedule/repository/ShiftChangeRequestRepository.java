@@ -1,5 +1,6 @@
 package com.attendance.module.schedule.repository;
 
+import com.attendance.enums.ApprovalStatus;
 import com.attendance.module.schedule.model.ShiftChangeRequest;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
@@ -17,7 +18,7 @@ public interface ShiftChangeRequestRepository extends JpaRepository<ShiftChangeR
     List<ShiftChangeRequest> findVisibleToPeer(@Param("userId") Long userId);
 
 
-    List<ShiftChangeRequest> findByStatusOrderByCreatedAtDesc(String status);
+    List<ShiftChangeRequest> findByStatusOrderByCreatedAtDesc(ApprovalStatus status);
 
 
 

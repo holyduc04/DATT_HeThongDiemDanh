@@ -17,3 +17,5 @@ Enum backend từng nằm rải rác ở `model`, `exception`, `statemachine` v�
 - `mvn -q -DskipTests compile` phải pass.
 - Dò nguồn không được có khai báo `enum` bên ngoài `com.attendance.enums`, trừ ngoại lệ đã ghi nhận.
 - Dò entity không được còn `String status`, `String state` hoặc `String employmentStatus`.
+- Repository derived query theo field enum cũng phải nhận đúng enum, và caller truyền enum trực tiếp. Không dùng `.value()` để bind JPQL/derived query trên field enum; `.value()` chỉ dùng ở boundary chuỗi như response/audit/native SQL có contract phù hợp.
+- Kiểm tra namespace/compile không bắt được derived query nhận nhầm `String`: cần test Hibernate thực với dữ liệu PENDING/APPROVED và điều kiện scope, gồm tập user ID rỗng (IL-001/IL-018).

@@ -31,7 +31,7 @@ import {
   message,
 } from 'antd';
 import systemMonitoringApi from '../../api/systemMonitoringApi';
-import { getServiceStatusLabel } from '../../utils/displayLabels';
+import { getAccountStatusLabel, getServiceStatusLabel } from '../../utils/displayLabels';
 
 export const SystemMonitoring = () => {
   const [health, setHealth] = useState(null);
@@ -226,7 +226,7 @@ export const SystemMonitoring = () => {
             <Card className="shadow-xs border-slate-200 rounded-xl hover:shadow-md transition">
               <div className="flex items-center justify-between">
                 <div>
-                  <div className="text-xs font-medium text-slate-500 uppercase">Nhân sự Active</div>
+                  <div className="text-xs font-medium text-slate-500 uppercase">Nhân sự {getAccountStatusLabel('ACTIVE')}</div>
                   <div className="text-2xl font-bold text-indigo-600 mt-1">
                     {metrics?.totalActiveUsers !== undefined ? metrics.totalActiveUsers.toLocaleString('vi-VN') : '--'}
                   </div>

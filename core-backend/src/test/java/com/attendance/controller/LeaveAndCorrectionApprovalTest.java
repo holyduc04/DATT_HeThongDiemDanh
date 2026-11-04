@@ -13,6 +13,12 @@ import com.attendance.module.leave.repository.LeaveRequestRepository;
 import com.attendance.module.schedule.model.Shift;
 import com.attendance.module.schedule.model.ShiftChangeRequest;
 import com.attendance.module.schedule.repository.ShiftChangeRequestRepository;
+import com.attendance.module.schedule.model.UserShiftSchedule;
+import com.attendance.module.schedule.repository.UserShiftScheduleRepository;
+import com.attendance.module.adjustment.service.LateRequestIntakeService;
+import com.attendance.module.attendance.service.TimesheetRequestGateService;
+import com.attendance.module.leave.service.OvertimePolicyService;
+import jakarta.persistence.EntityManager;
 
 import com.attendance.enums.ApprovalStatus;
 import com.attendance.enums.LeavePayPolicy;
@@ -35,6 +41,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.sql.Date;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.List;
 import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -79,6 +86,24 @@ public class LeaveAndCorrectionApprovalTest {
     @MockBean
     private WorkingDayService workingDayService;
 
+    @MockBean
+    private LateRequestIntakeService lateRequestIntakeService;
+
+    @MockBean
+    private TimesheetRequestGateService timesheetRequestGateService;
+
+    @MockBean
+    private UserShiftScheduleRepository scheduleRepository;
+
+    @MockBean
+    private OvertimePolicyService overtimePolicyService;
+
+    // Only replace the EntityManager intended for ordinary bean injection. Spring
+    // Data's separately qualified repository EntityManager is not replaced.
+    // PendingApprovalReadIntegrationTest uses neither this mock nor mocked repos.
+    @MockBean(name = "jpaSharedEM_AWC_entityManagerFactory")
+    private EntityManager controllerEntityManager;
+
     private User managerUser;
     private User employeeUser;
 
@@ -100,7 +125,8 @@ public class LeaveAndCorrectionApprovalTest {
 
         when(authenticatedUserService.getCurrentUser()).thenReturn(managerUser);
         when(dataScopeService.currentTenantId()).thenReturn(1L);
-        when(dataScopeService.canAccessUser(anyLong())).thenReturn(true);
+        when(dataScopeService.canAccessUser(employeeUser.getId(), "leave:approve_ot")).thenReturn(true);
+        when(dataScopeService.canAccessUser(anyLong(), eq("shift:swap_approve"))).thenReturn(true);
     }
 
     @Test
@@ -129,18 +155,37 @@ public class LeaveAndCorrectionApprovalTest {
 
     @Test
     @DisplayName("Duyệt đơn nghỉ phép của nhân viên khác thành công và ghi nhận ApprovalDecision")
-    @WithMockUser(authorities = {"leave:approve"})
+    @WithMockUser(authorities = {"leave:approve_ot"})
     void testApprove_LeaveRequest_Success_RecordsDecision() throws Exception {
+        LocalDate overtimeDate = LocalDate.of(2026, 11, 5);
+        Shift assignedShift = Shift.builder().id(1L).shiftName("Synthetic Shift")
+                .startTime(LocalTime.of(8, 0)).endTime(LocalTime.of(17, 0)).build();
+        UserShiftSchedule assignedSchedule = UserShiftSchedule.builder().id(30L)
+                .user(employeeUser).shift(assignedShift).scheduleDate(Date.valueOf(overtimeDate)).build();
         LeaveRequest empLeave = LeaveRequest.builder()
                 .id(2L)
                 .user(employeeUser)
                 .type("OT")
-                .startDate(Date.valueOf(LocalDate.now().plusDays(1)))
-                .endDate(Date.valueOf(LocalDate.now().plusDays(1)))
+                .requestKind("OVERTIME")
+                .startDate(Date.valueOf(overtimeDate))
+                .endDate(Date.valueOf(overtimeDate))
+                .otShiftId(assignedShift.getId())
+                .otStartAt(overtimeDate.atTime(17, 0))
+                .otEndAt(overtimeDate.atTime(19, 0))
                 .status(ApprovalStatus.PENDING)
                 .build();
 
         when(leaveRequestRepository.findById(2L)).thenReturn(Optional.of(empLeave));
+        when(userRepository.findByIdForLeaveUpdate(employeeUser.getId())).thenReturn(Optional.of(employeeUser));
+        when(scheduleRepository.findByUserIdAndScheduleDateAndShiftId(
+                employeeUser.getId(), Date.valueOf(overtimeDate), assignedShift.getId()))
+                .thenReturn(Optional.of(assignedSchedule));
+        when(scheduleRepository.findByUserIdAndScheduleDateBetween(eq(employeeUser.getId()), any(), any()))
+                .thenReturn(List.of(assignedSchedule));
+        when(overtimePolicyService.dayType(overtimeDate)).thenReturn("WORKDAY");
+        when(attendanceRepository.findByUserIdAndDateAndShiftId(
+                employeeUser.getId(), Date.valueOf(overtimeDate), assignedShift.getId()))
+                .thenReturn(Optional.empty());
 
         mockMvc.perform(put("/api/v1/leaves/2/status")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -148,7 +193,16 @@ public class LeaveAndCorrectionApprovalTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true));
 
-        verify(approvalDecisionRepository, times(1)).save(any(ApprovalDecision.class));
+        var decisionCaptor = org.mockito.ArgumentCaptor.forClass(ApprovalDecision.class);
+        verify(approvalDecisionRepository).save(decisionCaptor.capture());
+        var decision = decisionCaptor.getValue();
+        org.junit.jupiter.api.Assertions.assertEquals("LEAVE", decision.getRequestType());
+        org.junit.jupiter.api.Assertions.assertEquals(2L, decision.getRequestId());
+        org.junit.jupiter.api.Assertions.assertEquals(managerUser.getId(), decision.getApproverId());
+        org.junit.jupiter.api.Assertions.assertEquals("APPROVED", decision.getDecision());
+        org.junit.jupiter.api.Assertions.assertEquals(ApprovalStatus.APPROVED, empLeave.getStatus());
+        verify(leaveRequestRepository).save(empLeave);
+        verify(dataScopeService).canAccessUser(employeeUser.getId(), "leave:approve_ot");
     }
 
     @Test

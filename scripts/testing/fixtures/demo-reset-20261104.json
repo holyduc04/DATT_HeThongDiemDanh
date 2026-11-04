@@ -1,0 +1,619 @@
+{
+  "schemaVersion": 1,
+  "task": "RESET-DEMO-DATA-20261104",
+  "planSha256": "8131b36956a49169b9557b078d442dbdabd30b6282afa859946b4c6cb0195c61",
+  "datasetSha256": "c011e7701066bffa8d1e633fee8321d2d1223fa0a0fec4896dca7ae9c9b83a6b",
+  "actionsSha256": "4d8e6f3aed69cf1e75c0d44ce9aa6cf966c9a7f24cda0919c6e9af25a31f8605",
+  "preserveTables": [
+    "compensation_policy_locks",
+    "domain_permissions",
+    "flyway_schema_history",
+    "leave_types",
+    "permissions",
+    "public_holidays",
+    "role_permission_scope_types",
+    "role_permissions",
+    "system_metadata",
+    "system_roles"
+  ],
+  "deleteOrder": [
+    "annual_leave_periods",
+    "attendance_corrections",
+    "audit_logs",
+    "bank_configs",
+    "bank_disbursement_result_evidence",
+    "business_trip_requests",
+    "department_shift_capacities",
+    "disbursement_attempt_history",
+    "employee_bank_accounts",
+    "employment_profiles",
+    "job_title_permissions",
+    "leave_approval_attendance_effects",
+    "leave_policy_migration_audit",
+    "leave_request_days",
+    "payment_obligations",
+    "payroll_adjustment_bank_evidence",
+    "payroll_adjustment_recovery_evidence",
+    "payroll_adjustments",
+    "payroll_line_segments",
+    "payroll_overtime_segments",
+    "payroll_revision_cutover",
+    "payroll_runs",
+    "payroll_snapshots",
+    "permission_approval_requests",
+    "permission_grants",
+    "policies",
+    "shift_change_requests",
+    "timesheet_adjustment_openings",
+    "timesheet_attendance_inputs",
+    "timesheet_daily_lines",
+    "timesheet_dept_confirmations",
+    "timesheet_lines",
+    "timesheet_request_gates",
+    "user_roles",
+    "user_shift_schedules",
+    "disbursement_items",
+    "bank_disbursement_orders",
+    "payroll_adjustment_bank_orders",
+    "timesheet_overtime_segments",
+    "authorization_scopes",
+    "authority_sources",
+    "departments",
+    "timesheet_late_request_intakes",
+    "timesheet_revisions",
+    "payroll_periods",
+    "payroll_adjustment_obligations",
+    "overtime_rate_policies",
+    "leave_requests",
+    "attendances",
+    "timesheet_periods",
+    "payroll_adjustment_runs",
+    "salary_advance_bank_result_evidence",
+    "payroll_adjustment_cases",
+    "approval_decisions",
+    "salary_advances",
+    "payroll_lines",
+    "payroll_revisions",
+    "salary_advance_policies",
+    "insurance_monthly_declarations",
+    "job_title_allowance_rules",
+    "employment_assignment_versions",
+    "employee_insurance_enrollments",
+    "statutory_insurance_rules",
+    "contract_salary_versions",
+    "branch_wage_rules",
+    "users",
+    "job_titles",
+    "branches",
+    "shifts"
+  ],
+  "marker": {
+    "migrationDate": "2026-09-30",
+    "firstRevisionPeriod": "2026-10-01",
+    "preserveCheckAndRealFlywayHistory": true
+  },
+  "branches": [
+    {
+      "key": "DEMO_HN",
+      "name": "Chi nhánh Hà Nội thử nghiệm",
+      "wageTemplateBranchCode": "CNHN",
+      "geofenceRule": "Sao chép cấu hình vị trí/IP đã được duyệt từ địa điểm tham chiếu, không tự tắt GPS/IP hoặc bịa chứng cứ vị trí."
+    },
+    {
+      "key": "DEMO_HCM",
+      "name": "Chi nhánh Hồ Chí Minh thử nghiệm",
+      "wageTemplateBranchCode": "CNHCM",
+      "geofenceRule": "Sao chép cấu hình vị trí/IP đã được duyệt từ địa điểm tham chiếu, không tự tắt GPS/IP hoặc bịa chứng cứ vị trí."
+    }
+  ],
+  "departments": [
+    {
+      "key": "DEMO_GENERAL",
+      "name": "Điều hành thử nghiệm",
+      "branch": "DEMO_HN",
+      "domain": "GENERAL",
+      "parent": null,
+      "headEmail": "ceo@demo.local"
+    },
+    {
+      "key": "DEMO_TECH",
+      "name": "Kỹ thuật thử nghiệm",
+      "branch": "DEMO_HN",
+      "domain": "TECH",
+      "parent": null,
+      "headEmail": "manager.tech@demo.local"
+    },
+    {
+      "key": "DEMO_HR",
+      "name": "Nhân sự thử nghiệm",
+      "branch": "DEMO_HN",
+      "domain": "HR",
+      "parent": null,
+      "headEmail": "nhung.dh@demo.local"
+    },
+    {
+      "key": "DEMO_PAYROLL",
+      "name": "Tiền lương thử nghiệm",
+      "branch": "DEMO_HN",
+      "domain": "PAYROLL",
+      "parent": null,
+      "headEmail": "chief.accountant@demo.local"
+    },
+    {
+      "key": "DEMO_OPERATIONS_HN",
+      "name": "Vận hành Hà Nội thử nghiệm",
+      "branch": "DEMO_HN",
+      "domain": "BUSINESS",
+      "parent": null,
+      "headEmail": "manager.hn@demo.local"
+    },
+    {
+      "key": "DEMO_SUPPORT_HN",
+      "name": "Nhóm hỗ trợ Hà Nội thử nghiệm",
+      "branch": "DEMO_HN",
+      "domain": "BUSINESS",
+      "parent": "DEMO_OPERATIONS_HN",
+      "headEmail": "manager.child@demo.local"
+    },
+    {
+      "key": "DEMO_OPERATIONS_HCM",
+      "name": "Vận hành Hồ Chí Minh thử nghiệm",
+      "branch": "DEMO_HCM",
+      "domain": "BUSINESS",
+      "parent": null,
+      "headEmail": "manager.hcm@demo.local"
+    }
+  ],
+  "jobTitles": [
+    {
+      "key": "DEMO_ADMIN_IT",
+      "name": "Quản trị hệ thống",
+      "level": 2,
+      "defaultRoleMetadata": "ROLE_ADMIN",
+      "primaryRuntimeRole": "ROLE_ADMIN"
+    },
+    {
+      "key": "DEMO_CEO",
+      "name": "Tổng giám đốc",
+      "level": 4,
+      "defaultRoleMetadata": "ROLE_EXECUTIVE",
+      "primaryRuntimeRole": "ROLE_EXECUTIVE"
+    },
+    {
+      "key": "DEMO_HR_HEAD",
+      "name": "Trưởng phòng Nhân sự",
+      "level": 3,
+      "defaultRoleMetadata": "ROLE_HR_OFFICER",
+      "primaryRuntimeRole": "ROLE_HR_OFFICER"
+    },
+    {
+      "key": "DEMO_PAYROLL_MAKER",
+      "name": "Chuyên viên Tiền lương",
+      "level": 2,
+      "defaultRoleMetadata": "ROLE_PAYROLL_OFFICER",
+      "primaryRuntimeRole": "ROLE_PAYROLL_OFFICER"
+    },
+    {
+      "key": "DEMO_PAYROLL_HEAD",
+      "name": "Trưởng bộ phận Tiền lương",
+      "level": 3,
+      "defaultRoleMetadata": "ROLE_PAYROLL_OFFICER",
+      "primaryRuntimeRole": "ROLE_PAYROLL_OFFICER"
+    },
+    {
+      "key": "DEMO_UNIT_MANAGER",
+      "name": "Quản lý đơn vị",
+      "level": 3,
+      "defaultRoleMetadata": "ROLE_MANAGER",
+      "primaryRuntimeRole": "ROLE_LINE_MANAGER",
+      "metadataCompatibilityNote": "V80 chuẩn hóa default_role LINE_MANAGER thành MANAGER để thỏa CHECK; alias metadata không tự cấp role hoặc grant."
+    },
+    {
+      "key": "DEMO_EMPLOYEE",
+      "name": "Nhân viên vận hành",
+      "level": 1,
+      "defaultRoleMetadata": "ROLE_EMPLOYEE",
+      "primaryRuntimeRole": "ROLE_EMPLOYEE"
+    }
+  ],
+  "accounts": [
+    {
+      "email": "admin@congty.com",
+      "syntheticFullName": "Nguyễn Minh An",
+      "department": "DEMO_TECH",
+      "jobTitle": "DEMO_ADMIN_IT",
+      "primaryRole": "ROLE_ADMIN",
+      "additionalRoles": [],
+      "salaryGroup": null,
+      "payrollSubject": false
+    },
+    {
+      "email": "ceo@demo.local",
+      "syntheticFullName": "Trần Quang Bình",
+      "department": "DEMO_GENERAL",
+      "jobTitle": "DEMO_CEO",
+      "primaryRole": "ROLE_EXECUTIVE",
+      "additionalRoles": [
+        "ROLE_LINE_MANAGER"
+      ],
+      "salaryGroup": "CEO",
+      "payrollSubject": true
+    },
+    {
+      "email": "nhung.dh@demo.local",
+      "syntheticFullName": "Lê Thị Chi",
+      "department": "DEMO_HR",
+      "jobTitle": "DEMO_HR_HEAD",
+      "primaryRole": "ROLE_HR_OFFICER",
+      "additionalRoles": [
+        "ROLE_LINE_MANAGER"
+      ],
+      "salaryGroup": "HEAD",
+      "payrollSubject": true
+    },
+    {
+      "email": "cb.specialist@demo.local",
+      "syntheticFullName": "Phạm Minh Dương",
+      "department": "DEMO_PAYROLL",
+      "jobTitle": "DEMO_PAYROLL_MAKER",
+      "primaryRole": "ROLE_PAYROLL_OFFICER",
+      "additionalRoles": [],
+      "salaryGroup": "MAKER",
+      "payrollSubject": true
+    },
+    {
+      "email": "chief.accountant@demo.local",
+      "syntheticFullName": "Hoàng Thu Hà",
+      "department": "DEMO_PAYROLL",
+      "jobTitle": "DEMO_PAYROLL_HEAD",
+      "primaryRole": "ROLE_PAYROLL_OFFICER",
+      "additionalRoles": [
+        "ROLE_LINE_MANAGER"
+      ],
+      "salaryGroup": "HEAD",
+      "payrollSubject": true
+    },
+    {
+      "email": "manager.tech@demo.local",
+      "syntheticFullName": "Đỗ Minh Khôi",
+      "department": "DEMO_TECH",
+      "jobTitle": "DEMO_UNIT_MANAGER",
+      "primaryRole": "ROLE_LINE_MANAGER",
+      "additionalRoles": [],
+      "salaryGroup": "HEAD",
+      "payrollSubject": true
+    },
+    {
+      "email": "manager.hn@demo.local",
+      "syntheticFullName": "Vũ Thanh Lâm",
+      "department": "DEMO_OPERATIONS_HN",
+      "jobTitle": "DEMO_UNIT_MANAGER",
+      "primaryRole": "ROLE_LINE_MANAGER",
+      "additionalRoles": [],
+      "salaryGroup": "HEAD",
+      "payrollSubject": true
+    },
+    {
+      "email": "manager.child@demo.local",
+      "syntheticFullName": "Bùi Minh Nam",
+      "department": "DEMO_SUPPORT_HN",
+      "jobTitle": "DEMO_UNIT_MANAGER",
+      "primaryRole": "ROLE_LINE_MANAGER",
+      "additionalRoles": [],
+      "salaryGroup": "HEAD",
+      "payrollSubject": true
+    },
+    {
+      "email": "manager.hcm@demo.local",
+      "syntheticFullName": "Phan Thị Ngọc",
+      "department": "DEMO_OPERATIONS_HCM",
+      "jobTitle": "DEMO_UNIT_MANAGER",
+      "primaryRole": "ROLE_LINE_MANAGER",
+      "additionalRoles": [],
+      "salaryGroup": "HEAD",
+      "payrollSubject": true
+    },
+    {
+      "email": "employee.hn@demo.local",
+      "syntheticFullName": "Ngô Minh Phúc",
+      "department": "DEMO_OPERATIONS_HN",
+      "jobTitle": "DEMO_EMPLOYEE",
+      "primaryRole": "ROLE_EMPLOYEE",
+      "additionalRoles": [],
+      "salaryGroup": "EMPLOYEE",
+      "payrollSubject": true
+    },
+    {
+      "email": "employee.peer@demo.local",
+      "syntheticFullName": "Dương Thu Quỳnh",
+      "department": "DEMO_OPERATIONS_HN",
+      "jobTitle": "DEMO_EMPLOYEE",
+      "primaryRole": "ROLE_EMPLOYEE",
+      "additionalRoles": [],
+      "salaryGroup": "EMPLOYEE",
+      "payrollSubject": true
+    },
+    {
+      "email": "employee.child@demo.local",
+      "syntheticFullName": "Trịnh Minh Sơn",
+      "department": "DEMO_SUPPORT_HN",
+      "jobTitle": "DEMO_EMPLOYEE",
+      "primaryRole": "ROLE_EMPLOYEE",
+      "additionalRoles": [],
+      "salaryGroup": "EMPLOYEE",
+      "payrollSubject": true
+    },
+    {
+      "email": "employee.hcm@demo.local",
+      "syntheticFullName": "Đinh Thu Trang",
+      "department": "DEMO_OPERATIONS_HCM",
+      "jobTitle": "DEMO_EMPLOYEE",
+      "primaryRole": "ROLE_EMPLOYEE",
+      "additionalRoles": [],
+      "salaryGroup": "EMPLOYEE",
+      "payrollSubject": true
+    }
+  ],
+  "financialFixtureConfig": {
+    "currency": "VND",
+    "classification": "SYNTHETIC_TEST_INPUTS_FOR_USER_APPROVAL_NOT_REAL_COMPANY_POLICY_OR_LEGAL_ATTESTATION",
+    "salaryAndAllowanceGroups": {
+      "CEO": {
+        "persons": 1,
+        "monthlyBaseSalary": 50000000,
+        "monthlyAllowance": 3000000
+      },
+      "HEAD": {
+        "persons": 6,
+        "monthlyBaseSalary": 25000000,
+        "monthlyAllowance": 2000000
+      },
+      "MAKER": {
+        "persons": 1,
+        "monthlyBaseSalary": 15000000,
+        "monthlyAllowance": 1000000
+      },
+      "EMPLOYEE": {
+        "persons": 4,
+        "monthlyBaseSalary": 10000000,
+        "monthlyAllowance": 500000
+      }
+    },
+    "salaryProvenance": "Các nhóm số 10/15/25/50 triệu và phụ cấp 0.5/1/2/3 triệu đều tồn tại trong grouped baseline. Gán mới theo nhóm fixture, không sao chép hồ sơ cá nhân hoặc approved_by.",
+    "effectiveFrom": "2026-10-01",
+    "allowanceIncludedInInsuranceBasis": true,
+    "salaryWorkflow": "HR tạo proposal, Executive khác người tạo thực hiện approveSalary qua engine; không SQL trạng thái ACTIVE/APPROVED.",
+    "statutoryInsuranceReference": {
+      "templateSource": {
+        "table": "statutory_insurance_rules",
+        "templateEffectiveFrom": "2026-07-01",
+        "observation": "Readonly DB template; không tuyên bố đã xác minh pháp luật ngoài dự án."
+      },
+      "employeeSocialRate": 0.08,
+      "employeeHealthRate": 0.015,
+      "employeeUnemploymentRate": 0.01,
+      "employerSocialRate": 0.175,
+      "employerHealthRate": 0.03,
+      "employerUnemploymentRate": 0.01,
+      "socialHealthMaximumBasis": 50600000,
+      "newEffectiveFrom": "2026-10-01",
+      "approvalMetadata": "Tạo cấu hình mới với nguồn/audit được review; không copy approved_by hoặc timestamp phê duyệt từ template."
+    },
+    "branchWageReference": {
+      "templateSource": {
+        "table": "branch_wage_rules",
+        "branchCodes": [
+          "CNHN",
+          "CNHCM"
+        ],
+        "templateEffectiveFrom": "2026-01-01"
+      },
+      "minimumMonthlyWage": 5310000,
+      "unemploymentMaximumBasis": 106200000,
+      "newEffectiveFrom": "2026-10-01",
+      "binding": "Bind bằng ID hai branch DEMO mới; không copy approved_by hoặc khóa ký cũ."
+    },
+    "enrollments": {
+      "persons": 12,
+      "effectiveFrom": "2026-10-01",
+      "contractKind": "LABOR_CONTRACT",
+      "citizenship": "VIETNAMESE",
+      "pensionRecipient": false,
+      "contractStartDate": "2026-10-01",
+      "contractEndDate": null,
+      "insuranceFlags": "Do publishEnrollment tính theo input; không tự ghi cờ tham gia.",
+      "octoberDeclarations": 12
+    },
+    "overtimePolicy": {
+      "dayType": "WORKDAY",
+      "timeBand": "DAY",
+      "multiplier": 1.5,
+      "effectiveFrom": "2026-10-01",
+      "effectiveTo": "2026-11-30",
+      "provenance": "OvertimePolicyService.create floor WORKDAY=1.50; fixture không tự thêm NIGHT/REST/HOLIDAY.",
+      "writer": "OvertimePolicyService.create với actor mới và sourceNote synthetic."
+    },
+    "advancePolicy": {
+      "maxPerRequest": 1000000,
+      "maxPerMonth": 2000000,
+      "effectiveFrom": "2026-10-01",
+      "effectiveTo": "2026-11-30",
+      "provenance": "Đề xuất fixture synthetic mới để user duyệt; baseline không có policy. Không tuyên bố là hạn mức công ty thực.",
+      "writer": "SalaryAdvancePolicyService.create; ngày hiệu lực trọn tháng và perRequest<=perMonth.",
+      "pendingExampleAmount": 500000
+    },
+    "existingWriters": [
+      "CompensationAdministrationService.proposeSalary",
+      "CompensationAdministrationService.approveSalary",
+      "CompensationAdministrationService.recordAssignment",
+      "CompensationAdministrationService.publishAllowance",
+      "CompensationAdministrationService.publishEnrollment",
+      "CompensationAdministrationService.declareInsuranceMonth",
+      "OvertimePolicyService.create",
+      "SalaryAdvancePolicyService.create"
+    ],
+    "narrowReferenceImporterRequired": {
+      "tables": [
+        "statutory_insurance_rules",
+        "branch_wage_rules"
+      ],
+      "reason": "Hiện chỉ có public reader/history, không có API/public publish writer cho hai bảng này. Implementation cần đường import cấu hình được kiểm tra quyền/nguồn/hiệu lực/duy nhất/audit; không giả đã có API publish hoặc blind-rebind approver.",
+      "workflowStateBypassForbidden": true
+    }
+  },
+  "shifts": [
+    {
+      "key": "DEMO_DAY",
+      "name": "Ca ngày thử nghiệm",
+      "startTime": "08:00:00",
+      "endTime": "16:00:00"
+    },
+    {
+      "key": "DEMO_LATE",
+      "name": "Ca muộn thử nghiệm",
+      "startTime": "09:00:00",
+      "endTime": "17:00:00"
+    }
+  ],
+  "pendingNovemberFixtures": {
+    "corrections": [
+      {
+        "applicant": "employee.hn@demo.local",
+        "targetDate": "2026-11-02",
+        "status": "PENDING",
+        "scopeCase": "trong phòng Manager HN"
+      },
+      {
+        "applicant": "employee.child@demo.local",
+        "targetDate": "2026-11-02",
+        "status": "PENDING",
+        "scopeCase": "phòng con không tự thuộc DEPT_DIRECT Manager HN"
+      },
+      {
+        "applicant": "employee.hcm@demo.local",
+        "targetDate": "2026-11-02",
+        "status": "PENDING",
+        "scopeCase": "ngoài chi nhánh Manager HN"
+      }
+    ],
+    "leaveRequests": [
+      {
+        "applicant": "employee.hn@demo.local",
+        "date": "2026-11-05",
+        "status": "PENDING"
+      },
+      {
+        "applicant": "employee.child@demo.local",
+        "date": "2026-11-05",
+        "status": "PENDING"
+      },
+      {
+        "applicant": "employee.hcm@demo.local",
+        "date": "2026-11-05",
+        "status": "PENDING"
+      }
+    ],
+    "leaveEntitlementRule": "HR xác minh cơ sở/quỹ phép qua engine nếu chọn loại phép năm; không tự gán leave_balance hoặc bịa chứng từ chế độ để nộp đơn.",
+    "overtimeRequests": [
+      {
+        "applicant": "employee.peer@demo.local",
+        "date": "2026-11-06",
+        "assignedShift": "DEMO_LATE",
+        "startTime": "17:00:00",
+        "endTime": "19:00:00",
+        "status": "PENDING"
+      }
+    ],
+    "shiftRequests": [
+      {
+        "applicant": "employee.hn@demo.local",
+        "date": "2026-11-09",
+        "currentShift": "DEMO_DAY",
+        "requestedShift": "DEMO_LATE",
+        "targetUser": null,
+        "status": "PENDING"
+      },
+      {
+        "applicant": "employee.peer@demo.local",
+        "date": "2026-11-10",
+        "currentShift": "DEMO_LATE",
+        "requestedShift": "DEMO_DAY",
+        "targetUser": "employee.hn@demo.local",
+        "peerAccepted": false,
+        "status": "PENDING"
+      },
+      {
+        "applicant": "employee.child@demo.local",
+        "date": "2026-11-09",
+        "currentShift": "DEMO_DAY",
+        "requestedShift": "DEMO_LATE",
+        "targetUser": null,
+        "status": "PENDING"
+      }
+    ],
+    "advanceRequests": [
+      {
+        "applicant": "employee.peer@demo.local",
+        "year": 2026,
+        "month": 11,
+        "amount": 500000,
+        "status": "PENDING"
+      }
+    ],
+    "preparationRule": "Tên state ở đây là output dự kiến của submit/engine; không INSERT state để bỏ qua validation. Lịch ca/attendance nguồn phải tồn tại, ngày không xung đột và phạm vi đúng trước submit. Nếu engine từ chối thì báo blocker và sửa fixture hợp lệ, không bỏ guard."
+  },
+  "periods": {
+    "currentObservedCutover": {
+      "firstRevisionPeriod": "2026-12-01",
+      "observation": "Không thể chỉ đổi first_revision_period về tháng 10 vì CHECK first_revision_period > migration_date."
+    },
+    "proposedDemoBusinessMarkerPair": {
+      "migrationDate": "2026-09-30",
+      "firstRevisionPeriod": "2026-10-01",
+      "requiresExplicitUserApproval": true,
+      "onlyCleanCandidate": true,
+      "keepCheckConstraint": true,
+      "keepRealFlywayHistory": true,
+      "meaning": "Mốc lịch sử nghiệp vụ synthetic để mô phỏng test, không khẳng định Flyway đã chạy tháng 9."
+    },
+    "october": {
+      "year": 2026,
+      "month": 10,
+      "deliveryState": "OPEN",
+      "employmentAndSalaryStart": "2026-10-01",
+      "persons": 12,
+      "coverage": "Đủ lịch và chấm công synthetic trên mọi ngày làm việc theo WorkingDayService và public_holidays; không hard-code 22/26 ngày.",
+      "pendingWorkAffectingPeriod": 0,
+      "userActions": [
+        "7 head xác nhận từng phòng",
+        "HR khóa kỳ qua engine",
+        "Maker tính lương",
+        "Checker verify khác Maker",
+        "HR xác nhận",
+        "Executive duyệt"
+      ]
+    },
+    "november": {
+      "year": 2026,
+      "month": 11,
+      "deliveryState": "OPEN",
+      "initialScheduleDates": [
+        "2026-11-02",
+        "2026-11-03",
+        "2026-11-04",
+        "2026-11-05",
+        "2026-11-06"
+      ],
+      "additionalSwapDates": [
+        "2026-11-09",
+        "2026-11-10"
+      ],
+      "completedSyntheticAttendanceDates": [
+        "2026-11-02",
+        "2026-11-03"
+      ],
+      "closeRestriction": "Không khóa/tính kỳ tháng 11 trước khi tháng kết thúc; không đổi clock hoặc seed trạng thái LOCKED để lách."
+    },
+    "rehearsalRule": "Chạy xác nhận/khóa/tính/kiểm tra/duyệt trên rehearsal clone riêng để không tiêu thụ pending hoặc đóng kỳ của candidate bàn giao. Mọi state được tạo bằng engine, không raw SQL LOCKED/APPROVED/PAID."
+  }
+}

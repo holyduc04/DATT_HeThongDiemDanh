@@ -1,5 +1,20 @@
 # Frontend Changelog
 
+2026-11-04 ; Changed - Dùng nhãn tiếng Việt chung cho nhân sự đang hoạt động trên trang giám sát
+
+#### Mô tả:
+- Thay literal `Nhân sự Active` trong SystemMonitoring bằng nhãn `ACTIVE` lấy qua `getAccountStatusLabel` của utility displayLabels dùng chung.
+- Giữ cách trình bày uppercase hiện có; tiêu đề hiển thị `NHÂN SỰ ĐANG HOẠT ĐỘNG`.
+
+#### Notes:
+- Giữ nguyên mapping, giá trị KPI, subtitle, API/request, lịch refresh và quyền/route/menu.
+- Không thêm dependency hoặc unit test cho thay đổi nhãn nhỏ; kiểm tra build và trình duyệt do QA độc lập thực hiện.
+- Docker frontend build đạt; QA desktop 1280×900 và mobile 390×844 hiển thị đúng nhãn, nhãn/thẻ KPI không clip/tràn, không còn ACTIVE ở nội dung/title/tooltip. KPI `1.226` khớp API `1226`; health/metrics 200, Console/HTTP error 0.
+- Reviewer đã xem trực tiếp hai ảnh và accepted source/runtime/visual của nhãn/thẻ KPI; IL-082 được đóng theo phạm vi này.
+
+#### Pending:
+- IL-089 ghi quan sát nút Làm mới của toolbar mobile chạm/cắt mép phải, chưa xác minh root cause hoặc before-mobile và chưa sửa trong task nhãn. Chưa commit/push.
+
 2026-11-03 ; Changed - Cập nhật thông báo xác thực khi dùng khẩu trang/kính
 
 #### Mô tả:

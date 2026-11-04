@@ -1,5 +1,137 @@
 # Changelog
 
+2026-11-04 ; Changed - Đổi mật khẩu chung của13 tài khoản demo theo yêu cầu user
+
+#### Mô tả:
+- Đổi đủ13 tài khoản hiện hành trong attendance_current qua API tự phục vụ theo allowlist fixture;13 đăng nhập mới đúng danh tính. QA độc lập kiểm lại13 login/me qua proxy5173 và mật khẩu cũ bị từ chối HTTP400/AUTH_003, không có token.
+- Cập nhật hướng dẫn kiểm thử và memory baseline; file common credential private hiện chứa giá trị user chọn, giữ bản cũ private. Counts13/16/12/haiOPEN11pending,7 digest nghiệp vụ và runtime được QA xác nhận không đổi; ngrok dừng.
+- Bổ sung Issue Loop IL-095 cho assertion HTTP401 của helper vận hành một lần; ghi đúng boundary test-tooling, bằng chứng HTTP400/AUTH_003 và prevention không retry mutation sau hậu kiểm lỗi.
+
+#### Notes:
+- Không ghi giá trị mật khẩu vào Git/tài liệu; helper/evidence nằm trong thư mục ignored .local-backups/change-demo-password-20261104 và change-demo-password-qa-20261104. Không thay production code, policy, reset tool, JWT, cấu hình hoặc restart dịch vụ.
+- Helper dừng sau13 thay đổi và13 login thành công vì kỳ vọng cứng HTTP401; QA xác nhận HTTP400/AUTH_003 là sai thông tin đăng nhập. Giữ stopped/progress gốc; root cấp completion-only cập nhật file credential và completion.json, không chạy lại API đổi mật khẩu. Báo cáo/hash trước đó vẫn là lịch sử reset.
+
+#### Pending:
+- Không còn hạng mục đổi mật khẩu; IL-092/IL-093/IL-094 tiếp tục mở ngoài phạm vi, không mở tunnel.
+
+2026-11-04 ; Changed - Chốt bàn giao dữ liệu demo local và giữ tunnel dừng theo user
+
+#### Mô tả:
+- Bàn giao nguồn13 tài khoản/16 gán vai trò/12 đối tượng lương, cơ cấu2 chi nhánh/7 phòng/7 chức danh/2 ca; QA nguồn380/380 đạt, tháng10/11 OPEN và11 pending giữ nguyên.
+- Backend immutablebf93 hoạt động sau JWT-only rotation;13 login/me/profile qua direct/proxy, token cũ còn hạn bị từ chối. Proxy chỉ nginx test/reload theo gate, frontend ID/StartedAt nguyên; không recreate stack.
+- Chốt memory demo/runtime, backend changelog, sơ đồ reset/recovery và hai báo cáo/hướng dẫn QA theo bằng chứng thực; credential/freshbackup/config phục hồi tiếp tục private/ignored.
+- Bổ sung IssueLoop IL-093 về utility làm hỏng Unicode đúng và IL-094 về public-origin thiếu allowlist CORS, sau tra cứu IL-020/IL-078/IL-079 để phân biệt cơ chế; cả hai Open, không fake recurrence hoặc sửa source/config.
+
+#### Notes:
+- User chọn “Bàn giao dữ liệu, giữ tunnel dừng”. Browser7 actor là kiểm đại diện, chưa toàn bộ route/action/mobile; quyền đọc đơn Admin, Unicode UI và public-origin CORS403 còn mở, không tuyên bố toàn bộ security/UI/public PASS.
+- Không sửa ba finding,14 source được bảo vệ hoặc cấu hình CORS/SEED/AES/NGROK; không chạy workflow nguồn, không commit/push. Event originalON đã khôi phục theo cleanup-only gate với toàn server0event/FK1/cohort nguyên; không mở tunnel. Clone MySQL test đã dừng sau kiểm đúng UUID/volume, giữ container/volume/backups/evidence.
+
+#### Pending:
+- Ngrok giữ STOPPED theo user. Ba finding cần phạm vi xử lý mới, không thuộc reset dữ liệu đã bàn giao; không còn cleanup nguồn cần thực thi trong task này.
+
+
+2026-11-04 ; Changed - Ghi nhận coupling quyền chính sách với đọc đơn nghỉ ngoài phạm vi
+
+#### Mô tả:
+- Bổ sung Issue Loop IL-092 cho runtime GET `/api/v1/leaves/all`: Admin có quyền quản lý chính sách phạm vi công ty nhưng thiếu quyền đọc/duyệt đơn vẫn nhận bốn đơn của nhân viên khác.
+- Đối chiếu độc lập grant/source hiệu lực, OpenAPI, ma trận UI và HTTP guard/union scope; phân loại đúng coupling `leave:policy_manage` với đọc hồ sơ, không gán nguyên nhân role bypass hoặc seed sai quyền.
+- Ghi rõ hai shift queue HTTP 200 rỗng không phải rò dữ liệu và giữ nguyên artifact các assertion chưa đạt.
+
+#### Notes:
+- Thay đổi chỉ ở `.agent/ISSUE_LOOP/issue-log.md` và root changelog; không sửa production code, catalog, grant, schema, UI, OpenAPI hoặc 14 file đã được bảo vệ.
+- IL-072 đã ghi grant policy của Admin có từ trước V78; phát hiện read-scope này là cơ chế riêng, chưa được sửa và không tăng recurrence của issue frontend khác.
+
+#### Pending:
+- Owner core-backend xác nhận và triển khai phương án tách quyền GET/read scope sau khi phạm vi mới được duyệt; cần test policy-only bị chặn và các scope đọc hợp lệ không hồi quy.
+- Chưa nghiệm thu lại boundary đọc đơn của Admin; không công bố toàn bộ kiểm tra phân quyền API đã đạt.
+
+2026-11-04 ; Changed - Thực thi V81 và reset dữ liệu demo nguồn sau fresh recovery proof
+
+#### Mô tả:
+- Source V81 đã migrate theo root gate; QA minimaldelta giữ old80 history và cross-lineage full79 đạt. FreshV81 backup f22a167...2724a/4,645,210B được exact restore/QA toàn79 bảng kể cả row81 trước DELETE.
+- Source reset-seed actual1/skip0/error0 hoàn tất, journal828e6207...15dacd; cập nhật IssueLoop IL-091 và memory demo/runtime theo tiến độ thực, giữ các evidence prototype/failure/recovery.
+- Bổ sung sơ đồ `.agent/SEQUENCE_DIAGRAM/demo-reset-recovery.md` mô tả fresh backup/restore, V81, stage commit, QA và runtime gate riêng.
+
+#### Notes:
+- Root runtime gate đã cấp: đổi riêng JWT_SECRET bằng private random64bytes, giữ SEED_ADMIN_PASSWORD/AES/NGROK/các bytes cấu hình khác; backend recreate exact imagebf93, runtime key khớp private mới và khác key cũ qua fingerprint. Poststartup cohort13/16/12, cơ cấu2/7/7/2, Flyway81/haiOPEN/FK1/eventOFF đúng; không DataSeeder thêm branch/admin. Startup ERROR0, ngrok vẫn dừng; chờ QA API/UI.
+- QA nguồn cuối đạt380/380, `source-final-positive-qa.json` SHA6bd1ae40...51ecc: 13/16/12, hai kỳ OPEN/11 pending, catalog/schema/FK/grants/amount/source14 đều đúng.
+- FK1/eventOFF, không workflow duyệt trên nguồn. Không thay business fixture/14 source đã accepted hoặc tạo commit.
+
+#### Pending tại thời điểm thực thi reset (lịch sử):
+- Login13 direct/proxy, old-token-negative và kiểm browser7actor sau đó đã hoàn tất;3finding còn mở được ghi ở entry bàn giao mới nhất. User chọn giữ tunnel dừng, không có bước mở tunnel còn thiếu trong phạm vi bàn giao.
+
+
+2026-11-04 ; Added - Bổ sung V81 tương thích trạng thái HR và kiểm chứng reset demo v3
+
+#### Mô tả:
+- Theo xác nhận “Đồng ý bổ sung V81 và tiếp tục”, thêm migration forward chỉ append HR_CONFIRMED vào ENUM hiện hành; giữ thứ tự sáu giá trị cũ, charset/collation/NOT NULL/no-default. No-op đúng shape mới, fail-closed khi drift, không sửa migration lịch sử hoặc gán trạng thái nghiệp vụ bằng SQL.
+- Guard v3 kiểm đúng attendance-core-backend, schema version theo action và pin authority extension; fixture chỉ đổi pin, toàn bộ 13 account/role/amount/date giữ nguyên.
+- Harness dùng production controller method-security với quyền từ grant DB để kiểm actual Checker denial; Maker xác nhận đúng AUTH_FORBIDDEN/lý do SoD, state/audit bất biến. November ghi đúng pending guard đầu tiên và giữ OPEN/pending/audit, không suy guard ngày tháng.
+- Chuẩn bị source maintenance/fresh backup/recovery helpers riêng ngoài Git, ghi event originalON→OFF và dùng image ID bất biến để rollback; cập nhật IL-091, memory và hai báo cáo/hướng dẫn QA.
+
+#### Notes:
+- Node guard 8/8; compile/default-disabled test đạt; V81 clone migration/no-op qua QA exact data/history/attrs/ordinal. QA seed v3 379/379 và workflow 493/493 đạt: 7 head, 12 payroll/Admin0, APPROVED qua engine, net244563000.24, ba negative đúng lý do, Nov11pending nguyên.
+- Image bf93dcc2...8522314 đã build, runtime JAR chứa đúng V81 SHA787167...128b4; old backend3e0879...9d49d và frontend8d319a...55e1c được giữ theo ID; 14 source đã accepted còn nguyên. Chưa recreate backend nguồn.
+- Source maintenance đã được root cấp: chỉ backend/ngrok dừng, event scheduler OFF sau kiểm toàn server0event, source UUID/FK/TZ/0writer/trx xác minh; private config/image snapshot đã lưu. Fresh V80 backup51d204e8...962e19,4,645,057B/footer và QA trước/sau FULL79 bất biến đã đạt; chưa source V81 hoặc DELETE.
+
+#### Pending tại thời điểm chuẩn bị v3 (lịch sử):
+- Fresh lineage/V81/restore/reset/JWT/login đã hoàn tất như entry bàn giao phía trên; giữ nội dung phase chuẩn bị để phân biệt với bằng chứng thực thi. Ngrok không mở theo quyết định cuối của user,3finding chưa được sửa.
+
+
+2026-11-04 ; Added - Chuẩn bị công cụ reset bộ demo tại chỗ có guard và rehearsal cô lập
+
+#### Mô tả:
+- Thêm wrapper `scripts/testing/reset_demo_data.mjs`, guard thuần, 8 nhóm kiểm thử guard và fixture secret-free theo ba SHA proposal đã được user duyệt cho RESET-DEMO-DATA-20261104.
+- Phân loại đúng 79 bảng: DELETE 69 bảng theo thứ tự FK, giữ 10 catalog; không dùng TRUNCATE/DDL hoặc tắt FK trong đường reset. Mặc định dry-run, kiểm database/server UUID/container/volume và SHA trước mọi mutation.
+- Thêm JVM harness opt-in riêng trong test scope; cập nhật memory về reset/restore, Issue Loop IL-038/IL-076/IL-083/IL-086, ghi boundary hạ tầng network rehearsal IL-090 và schema payroll IL-091, báo cáo QA `docs/reviews/demo-reset-2026-11-04.md` và hướng dẫn `docs/testing/demo-data-2026-11-04.md`.
+
+#### Notes:
+- User đã xác nhận reset tại chỗ nhưng source chỉ được ghi sau review tooling, dừng writer, fresh backup, restore/rehearsal và QA độc lập. Full dump có CREATE DATABASE/USE nên rehearsal bắt buộc khác server UUID/container/volume; không dùng `mysql -D candidate` trên server nguồn.
+- Safe checks hiện tại: Node guard 8/8 pass; Maven selected harness exit 0, một test skipped khi không có env opt-in. Các test này chỉ chứng minh guard và mặc định tắt. Rehearsal chỉ kiểm writer trên clone, không buộc dừng backend/ngrok nguồn; apply vẫn bắt buộc maintenance nguồn.
+- Root đã cấp riêng phase inspect/restore-isolated: full backup discovery cũ pin SHA được phục hồi thành công (SQL exit 0) lên MySQL riêng ở host loopback 13308, UUID/container/volume khác nguồn. QA canonical đạt 79 DDL/count/next-ID theo chính dump, 89 CHECK, Flyway/FK và orphan 0; 10 catalog digest đồng nhất theo epoch timestamp. Evidence `prototype-prior-restore-v2.json` trong `.local-backups/reset-demo-implementation-20261104/` và `prior-restore-qa-v2.json` trong thư mục QA.
+- Backup cũ không có checksum từng bảng tại lúc dump, nên kết quả chỉ là prototype có giới hạn, không phải fresh backup gate cho DELETE nguồn. Sau reviewer chấp nhận, harness opt-in đã khởi tạo context offline và chạy delete-before-commit injection trên clone: nonzero đúng dự kiến, có marker chính xác `Injected delete rollback` sau kiểm 69 bảng rỗng/catalog bất biến trong giao dịch. QA độc lập xác nhận toàn bộ 79 canonical row digest/count/DDL/AUTO_INCREMENT, 89 CHECK, FK và Flyway giữ nguyên trước/sau (`delete-rollback-qa.json`). Không dừng/ghi service/database nguồn trong prototype.
+- QA đã đồng bộ timezone riêng clone về +07:00 theo phase root cấp, kiểm SQL/JDBC mới và 79 canonical digest/schema/count bất biến; ghi `timezone-parity-manifest.json`. GLOBAL timezone cần verify lại sau restart. Đây là cấu hình clone phục vụ parity DATETIME với JVM, giữ nguyên clock/ngày nghiệp vụ/source.
+- Phép thử lỗi sau commit organization trên clone đã dừng đúng `Injected stage failure: organization`. QA xác minh partial state commit đúng 13 user/2 branch/7 department/7 title/2 shift/12 profile/18 scope, role/grant rỗng. Sau root cấp phase riêng, restore full dump trở lại clone đạt SQL exit 0; QA xác nhận toàn bộ 79 canonical row digest/count/DDL/next-ID và catalog/Flyway về baseline, 173 kiểm FK/soft-ref không orphan (`organization-partial-qa.json`, `postcommit-recovery-qa.json`).
+- Positive seed trên clone đạt actual Surefire 1 executed/0 skipped/0 failure/0 error, journal `passed` sau đủ stage và data assertions: 13 account/16 role assignment/12 profile-salary-enrollment-declaration, 348 attendance/408 schedule và 11 đơn chờ; 10 catalog digest giữ nguyên. QA độc lập đã đạt 378/378 kiểm role/grant/scope, tiền/bảo hiểm/provenance, coverage/pending, integrity và source protection (`positive-seed-qa-v2.json`). Chưa API/login hoặc thao tác source.
+- Workflow tháng 10 thực bị chặn tại HR confirm bởi ENUM thiếu HR_CONFIRMED (IL-091). QA xác minh partial state VERIFIED, HR/CEO null; daily 372/monthly 12/attendance input 324/payroll line 12/segment 324, tổng net theo engine `244563000.24`, tháng 11 và 11 đơn chờ nguyên; schema/catalog/source không bị đổi. Chưa có APPROVED workflow acceptance; chỉ chuẩn bị draft compatibility ngoài Git để root/user review.
+- Seed gồm nhiều stage commit qua service thật; recovery full dump có DDL implicit commit, không được tuyên bố SQL rollback toàn bộ. Không sửa production source, API/OpenAPI, UI, migration hay catalog role; không commit/push.
+
+#### Pending tại thời điểm prototype v2 (lịch sử):
+- Blocker HR_CONFIRM của dumpV80 và negative v2 được giải quyết theo phạm vi V81/harnessv3 đã duyệt sau đó; raw failure v2 được giữ. Rehearsal APPROVED493/493 và source reset380/380/login13 được ghi ở các entry sau, không gán ngược PASS cho attempt v2.
+
+
+2026-11-04 ; Changed - Chuẩn hóa nhãn ACTIVE trên thẻ nhân sự của trang giám sát
+
+#### Mô tả:
+- Theo xác nhận của user, SystemMonitoring render trạng thái tài khoản bằng utility `getAccountStatusLabel` hiện có thay literal tiếng Anh.
+- Cập nhật IL-082 với nguyên nhân literal cộng CSS uppercase; ghi frontend changelog tương ứng.
+
+#### Notes:
+- Phạm vi code chỉ gồm import và tiêu đề KPI. Toàn bộ source/test/OpenAPI của task pending500 đã accepted được giữ nguyên.
+- QA build riêng frontend và xác minh desktop/mobile đạt: nhãn tiếng Việt nằm trọn trong thẻ, KPI khớp API, không có ACTIVE trong nội dung/title/tooltip và không có lỗi Console/HTTP. Evidence: `docs/evidence/system-audit-20261103/monitoring-active-20261104/after/`.
+- Reviewer xem hai ảnh và accepted nhãn/thẻ KPI; đóng IL-082. Phát hiện visual riêng của toolbar mobile được ghi IL-089, không gán nguyên nhân cho thay đổi nhãn.
+
+#### Pending:
+- IL-089: khảo sát riêng nút Làm mới mobile sát/cắt mép phải; chưa có before-mobile hoặc root cause được xác minh, chưa sửa ngoài phạm vi nhãn. Chưa commit/push.
+
+2026-11-04 ; Changed - Triển khai sửa lỗi 500 danh sách đơn chờ duyệt
+
+#### Mô tả:
+- Theo phương án đầy đủ đã được user xác nhận, sửa typed enum query trong backend và giới hạn response correction pending bằng DTO an toàn.
+- Cập nhật IL-001/IL-018 với nguyên nhân từ source và log request do QA tái hiện; không đếm lại recurrence của cùng occurrence.
+- Đồng bộ memory enum/DTO và OpenAPI generated; thêm test hồi quy backend.
+- Ghi IL-087 về fixture test cũ và IL-088 về artifact compiler cục bộ. Sửa fixture controller trong scope; giữ branch OT và assertions nghiệp vụ, không sửa POST để làm test xanh.
+- Sau reviewer accepted snapshot 12 file và QA runtime đạt 11 checkpoint, cập nhật verification IL-001/IL-018 sang Resolved theo phạm vi hai GET pending. Fixture controller IL-087 đã được kiểm lại; IL-088 giữ Workaround vì mới xác minh clean Maven loại được artifact lỗi.
+
+#### Notes:
+- Không sửa UI, AI, migration hoặc quyền/scope. Orchestrator giao coder và QA/reviewer khác nhau.
+- Evidence runtime có dữ liệu nhân viên vẫn giữ trong thư mục bị Git ignore.
+- Full suite còn 16 testcase fail ngoài phạm vi, đã đối chiếu control cùng Java/Maven trên baseline theo từng testcase/category/message. Log/control giữ ngoài target để bảo toàn sau clean.
+- Clean focused+generator 16/16 và package đạt. QA xác minh năm request trước 500 nay 200, Employee correction giữ 403, Executive 3 đơn PENDING hữu hạn/no sensitive key, UI khớp API và log không có enum/serialization error. Báo cáo QA: `docs/reviews/pending-approval-500-fix-2026-11-04.md`.
+
+#### Pending:
+- Positive DeptDirect và đổi ca có dữ liệu chưa được kiểm trên runtime vì fixture live của Manager rỗng và database không có đơn đổi ca; đã có proof integration và runtime negative scope. Các lỗi full suite cũ, workflow ghi dữ liệu và những hạng mục audit khác vẫn ngoài phạm vi. Chưa commit/push.
+
 2026-11-03 ; Changed - Chuẩn bị đồng bộ trực tiếp nhánh verify_face lên GitHub
 
 #### Mô tả:

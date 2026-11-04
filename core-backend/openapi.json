@@ -5986,7 +5986,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseListAttendanceCorrection"
+                  "$ref" : "#/components/schemas/ApiResponseListAttendanceCorrectionResponseDTO"
                 }
               }
             }
@@ -6583,10 +6583,10 @@
             "type" : "string",
             "format" : "date-time"
           },
-          "specialist" : {
+          "director" : {
             "type" : "boolean"
           },
-          "director" : {
+          "specialist" : {
             "type" : "boolean"
           },
           "staff" : {
@@ -13031,6 +13031,122 @@
         },
         "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
       },
+      "ApiResponseListAttendanceCorrectionResponseDTO" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "array",
+            "description" : "Dữ liệu trả về (payload)",
+            "items" : {
+              "$ref" : "#/components/schemas/AttendanceCorrectionResponseDTO"
+            }
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "AttendanceCorrectionResponseDTO" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "user" : {
+            "$ref" : "#/components/schemas/CorrectionUserSummary"
+          },
+          "attendance" : {
+            "$ref" : "#/components/schemas/CorrectionAttendanceSummary"
+          },
+          "targetDate" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "requestedCheckInTime" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "requestedCheckOutTime" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "PENDING", "APPROVED", "REJECTED", "CANCELLED" ]
+          },
+          "approver" : {
+            "$ref" : "#/components/schemas/CorrectionUserSummary"
+          },
+          "rejectionReason" : {
+            "type" : "string"
+          },
+          "createdAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        },
+        "description" : "Dữ liệu trả về (payload)"
+      },
+      "CorrectionAttendanceSummary" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "date" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "checkInTime" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "checkOutTime" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
+      "CorrectionUserSummary" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "fullName" : {
+            "type" : "string"
+          }
+        }
+      },
       "ApiResponseListAttendanceCorrection" : {
         "type" : "object",
         "properties" : {
@@ -13768,18 +13884,18 @@
               "$ref" : "#/components/schemas/SortObject"
             }
           },
-          "last" : {
-            "type" : "boolean"
+          "numberOfElements" : {
+            "type" : "integer",
+            "format" : "int32"
           },
           "first" : {
             "type" : "boolean"
           },
+          "last" : {
+            "type" : "boolean"
+          },
           "pageable" : {
             "$ref" : "#/components/schemas/PageableObject"
-          },
-          "numberOfElements" : {
-            "type" : "integer",
-            "format" : "int32"
           },
           "empty" : {
             "type" : "boolean"
@@ -13800,19 +13916,19 @@
               "$ref" : "#/components/schemas/SortObject"
             }
           },
-          "unpaged" : {
-            "type" : "boolean"
-          },
-          "paged" : {
-            "type" : "boolean"
+          "pageNumber" : {
+            "type" : "integer",
+            "format" : "int32"
           },
           "pageSize" : {
             "type" : "integer",
             "format" : "int32"
           },
-          "pageNumber" : {
-            "type" : "integer",
-            "format" : "int32"
+          "unpaged" : {
+            "type" : "boolean"
+          },
+          "paged" : {
+            "type" : "boolean"
           }
         }
       },

@@ -1,5 +1,74 @@
 # Core Backend Changelog
 
+2026-11-04 ; Changed - Bàn giao dữ liệu demo nguồn V81 và backend local, giữ tunnel dừng
+
+#### Mô tả:
+- V81 nguồn và QA minimaldelta/cross-lineage đạt; freshV81 full backup/exact restore được kiểm độc lập trước reset.
+- Harness source reset-seed thực thi1/skip0/error0, journal828e6207...15dacd; QA nguồn cuối380/380 đạt. Nguồn13accounts/16roles/12subjects giữ tháng10/11 OPEN và11pending, không gọi workflow duyệt trên nguồn.
+
+#### Notes:
+- Backend nguồn exact V81 imagebf93 đã recreate sau JWT-only rotation, giữ cấu hình còn lại; Started/8080/Flyway81, ERROR0, cohort13/16/12 và haiOPEN không đổi.13 tài khoản login/me/profile qua direct/proxy và token cũ còn hạn bị từ chối đã kiểm. Proxy nginx chỉ test/reload theo root grant, frontend ID/StartedAt nguyên.
+- Browser7 actor là kiểm đại diện, chưa toàn bộ route/action/mobile. IL-092 quyền đọc đơn Admin, IL-093 Unicode UI và IL-094 public CORS403 còn Open; user chọn bàn giao dữ liệu local, giữ tunnel dừng, không sửa các finding trong task này. Không tuyên bố toàn bộ security/UI/public PASS.
+- Ngrok vẫn dừng; không sửa production semantics hoặc 14 source đã accepted. Seed theo stage commit, không tuyên bố rollback xuyên DDL/stage.
+
+#### Pending:
+- IL-092/IL-093/IL-094 còn Open theo lựa chọn của user, cần phạm vi sửa mới. Bàn giao reset local đã xong; ngrok giữ STOPPED, event originalON đã khôi phục và clone test dừng riêng/giữ volume. Full suite16 lỗi cũ ngoài phạm vi không thuộc việc bàn giao này; không commit/push hoặc đưa private credential/backups vào Git.
+
+
+2026-11-04 ; Added - V81 bổ sung trạng thái HR_CONFIRMED và harness kiểm chứng v3
+
+#### Mô tả:
+- Thêm V81__add_payroll_hr_confirmed_state.sql theo scope user đã duyệt: append cuối ENUM, bảo toàn attributes/ordinal cũ, no-op đúng target và từ chối schema drift trước ALTER; không routine/DML business/migration-history edits.
+- Harness có guarded Flyway80→81 và SQL no-op probe; kiểm exact old80 history (baseline0+79SQL, V57 absent lịch sử), payroll data và chín catalog khác không đổi. Source/classpath migration hash phải khớp.
+- Bổ sung production PayrollWorkflowController proxy/method-security, authorities từ active grants; ghi exact Maker AUTH_FORBIDDEN/SoD và Checker AccessDenied tại HR_CONFIRMED, persisted revision/audit không đổi. November ghi actual VALIDATION_FAILED pending reason và không chạm dữ liệu.
+
+#### Notes:
+- Node8/8, compile và default-disabled pass; runtime clone Flyway/no-op QA exact đạt. QA positive v3 379/379 và workflow493/493 đạt; APPROVED/12line/net244563000.24 qua writer thật, 11 pending tháng11 giữ nguyên. Không claim HTTP denial từ method-security-level test.
+- V81 runtime image đã build/kiểm JAR, chưa deploy nguồn. Không sửa production authentication/service/UI/OpenAPI, V1–V80 hoặc 14 source đã accepted. IL-091 chưa đóng vì nguồn chưa migrate/accept runtime.
+
+#### Pending tại thời điểm chuẩn bị (lịch sử):
+- Khi ghi entry này chưa thực thi source; các gate lineage/V81/reset/JWT/login sau đó đã hoàn tất như entry bàn giao phía trên. Không dùng ghi chú chưa deploy/chưa migrate của phase chuẩn bị làm hiện trạng; full suite16 lỗi cũ ngoài phạm vi chưa sửa.
+
+
+2026-11-04 ; Added - Harness offline opt-in để reset và tạo bộ dữ liệu demo sạch
+
+#### Mô tả:
+- Thêm `src/test/java/com/attendance/testing/DemoDataResetHarnessTest.java` với context bean/repository tường minh, không scan ứng dụng chính, DataSeeder, scheduler, HTTP server, mail hoặc object-storage/bank client.
+- Kiểm DATABASE(), server UUID, MySQL 8.0.46 và FK-on độc lập qua JDBC trước context; pin fixture, task, gate review và tooling hash. DELETE 69 bảng trong một giao dịch InnoDB rồi seed theo stage; tạo scope và department head trước RbacService, lookup role theo code.
+- Gọi writer hiện có cho salary proposal/approval, assignment, allowance, enrollment, declaration, policy, schedule và các đơn submit; attendance lịch sử gắn SYNTHETIC_DEMO, không giả ảnh hoặc GPS/IP. Hai reference table có importer test-only ghi nguồn/audit mới.
+- Có action workflow chỉ cho clone: 7 head xác nhận, HR khóa, Maker tính, Checker khác người, HR xác nhận, Executive duyệt; kiểm âm Maker tự Checker và tháng 11 còn mở.
+
+#### Notes:
+- Harness chỉ chạy khi chọn test và bật private environment; Maven selected test đã biên dịch thành công và skipped 1/1 khi opt-in vắng mặt. Prototype clone đã khởi tạo context offline thực và đạt điểm fault injection trong transaction DELETE sau assert 69 bảng rỗng/catalog bất biến, rồi ném `Injected delete rollback` trước commit; expected Maven error/nonzero được ghi đúng, chưa tính là positive seed/workflow pass.
+- Lần thử organization post-commit đạt đúng điểm injection: context và stage DELETE/organization hoàn tất, rồi expected error `Injected stage failure: organization`. QA xác minh 13 user và cơ cấu/scope mới đã commit, chưa có role/grant. Full dump recovery trên clone đã được root cấp riêng và QA xác nhận cả 79 bảng/schema/next-ID/Flyway/canonical digest về baseline; đây là proof phục hồi nhiều stage commit, chưa là full seed/workflow pass.
+- Positive full seed clone đã chạy thực 1 test/0 skip/0 failure/0 error, journal `passed` với stage cuối pending-submissions và mọi data assertion. Đạt 13 user/16 role assignment/12 đối tượng lương và đủ 11 pending case; 10 catalog digest và column schema bất biến. QA độc lập 378/378 kiểm RBAC/scope, tiền/chế độ/provenance, coverage/pending và integrity đạt; chưa API/login hoặc ghi source.
+- Lần workflow actual 1 test/0 skip kết thúc error tại HR confirm, không được tính pass. QA độc lập xác minh 488 kiểm partial state/tổng tiền đạt: revision VERIFIED, HR/CEO null, 12 dòng lương và total net `244563000.24`, Nov OPEN cùng 11 pending nguyên, schema/source bảo toàn. Lỗi IL-091 cần schema compatibility riêng; chưa gọi workflow trên source.
+- Không thay semantics production, normal startup, migration, API hoặc OpenAPI; 16 failure/error full suite cũ ngoài phạm vi không được tính đã sửa.
+
+#### Pending tại thời điểm prototype v2 (lịch sử):
+- Blocker enum/negative yếu của prototype được xử lý theo V81 và harness v3 ở các entry sau; vẫn giữ raw failure để không biến attempt v2 thành PASS. Workflow v3 có proof controller proxy/service, không nhận là HTTP denial. Source migration/reset/JWT/login đã hoàn tất như entry bàn giao trên.
+
+
+2026-11-04 ; Changed - Sửa truy vấn đơn đổi ca và giải trình chờ duyệt
+
+#### Mô tả:
+- Chuẩn hóa tham số trạng thái của repository/caller pending sang `ApprovalStatus` để không bind String vào enum Hibernate.
+- Correction pending dùng DTO cục bộ có user/attendance/approver summary, giữ danh tính người nộp cho UI và không serialize graph JPA.
+- Bổ sung regression truy vấn Hibernate/H2 thực, quyền/phạm vi và JSON với quan hệ vòng; sinh lại OpenAPI bằng generator chính thức.
+- Cập nhật mock/fixture controller approval cho permission overload, gate/late-intake, EntityManager của entity detached và dữ liệu OT hợp lệ; giữ nguyên logic production POST và tăng assertions quyết định duyệt.
+- Clean focused+generator đạt 16/16, package đạt; OpenAPI chỉ thay ref của correction pending và thêm bốn schema, status giữ bốn enum; root/backend JSON và YAML giống từng byte.
+- QA độc lập rebuild backend và xác minh 11 checkpoint trên Docker: năm request từng 500 nay 200, quyền correction 403 của nhân viên giữ nguyên, UI tên/empty state khớp API, không có enum/serialization exception trong log kiểm thử.
+
+#### Notes:
+- Chỉ thay GET pending; không sửa dữ liệu, migration, vai trò, menu hoặc quy tắc phê duyệt.
+- Không dùng JsonIgnore toàn cục trên entity. Schema response correction pending được cập nhật để phản ánh DTO, các field UI dùng vẫn giữ.
+- Full suite 104 test có 7 failure/9 error ở ba class công/lương/chi trả ngoài task; control baseline xác nhận khớp từng testcase và exception/message. Không báo full suite xanh hoặc sửa logic nghiệp vụ ngoài phạm vi.
+- Reviewer accepted đúng snapshot source/test/generated `01fca499bb2af4113c17485d18dac5326813af944ae6ede08069fb3d551a62c3`; QA runtime image `3e0879e7259f6e77f063aebcbf5ae5ad2c6e471bfcbf8c0d5d9f1f570e59d49d` giữ nguyên 12 hash. IL-001/IL-018 được đóng theo phạm vi hai GET pending đã xác minh.
+
+#### Pending:
+- Runtime chưa có pending trong phòng ban trực tiếp của Manager và chưa có đơn đổi ca trong database; kiểm tra positive scope/đổi ca có dữ liệu dựa trên integration Hibernate/H2. Runtime đã kiểm empty và negative scope ngoài phòng ban.
+- Chưa sửa 16 testcase full suite cũ ngoài task hoặc nghiệm thu submit/approve toàn workflow, camera/liveness, HR/Checker. Không commit/push trong task này.
+
 2026-11-03 ; Removed - Bỏ theo dõi artifact build giải nén và crash log trên Git
 
 #### Mô tả:
