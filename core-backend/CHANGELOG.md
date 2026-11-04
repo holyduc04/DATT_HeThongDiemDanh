@@ -1,5 +1,20 @@
 # Core Backend Changelog
 
+2026-11-04 ; Added - Đồng bộ quy chế chấm công, đi muộn, làm thêm giờ vào Database và cấu hình động (V82)
+
+#### Mô tả:
+- Tạo migration V82__seed_attendance_rules_and_policy_document.sql bổ sung metadata cấu hình đi muộn, làm thêm giờ, chuẩn giờ làm việc và văn bản quy chế chính thức vào bảng system_metadata và policies.
+- Mở rộng SystemMetadataService hỗ trợ getIntConfig, getLongConfig, getDoubleConfig để đọc cấu hình kiểu số linh hoạt từ DB với fallback giá trị mặc định.
+- Chuyển đổi AttendanceService đọc động attendance_grace_period_late_minutes từ database thay vì giá trị mặc định tĩnh.
+- Chuyển đổi ReportService đọc động attendance_penalty_per_incident, attendance_standard_work_hours_per_day, payroll_ot_rate_normal từ database thay vì hardcode.
+
+#### Notes:
+- Không làm gián đoạn API contract hiện tại; đảm bảo tính toàn vẹn và động hóa quy chế chấm công phục vụ tra cứu chính sách và AI chatbot.
+- Test compile backend đạt thành công với Java 21.
+
+#### Pending:
+- Tích hợp vector search / RAG service cho tài liệu quy chế trong policies table.
+
 2026-11-04 ; Changed - Bàn giao dữ liệu demo nguồn V81 và backend local, giữ tunnel dừng
 
 #### Mô tả:

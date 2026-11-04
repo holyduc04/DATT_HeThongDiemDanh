@@ -2,6 +2,7 @@ package com.attendance.module.attendance.service;
 
 import com.attendance.module.leave.service.OvertimePolicyService;
 import com.attendance.module.system.service.FileStorageService;
+import com.attendance.module.system.service.SystemMetadataService;
 
 import com.attendance.module.attendance.model.Attendance;
 import com.attendance.enums.AttendanceStatus;
@@ -36,9 +37,17 @@ public class AttendanceService {
     private final LeaveRequestRepository leaveRequestRepository;
     private final OvertimePolicyService overtimePolicyService;
     private final FileStorageService fileStorageService;
+    private final SystemMetadataService systemMetadataService;
 
     @Value("${attendance.policy.grace-period-minutes:5}")
     private int gracePeriodMinutes;
+
+    public int getEffectiveGracePeriodMinutes() {
+        if (systemMetadataService != null) {
+            return systemMetadataService.getIntConfig("attendance_grace_period_late_minutes", gracePeriodMinutes);
+        }
+        return gracePeriodMinutes;
+    }
 
     public Shift getEffectiveShift(User user, Date date) {
         return getScheduledShift(user, date, null);
@@ -94,7 +103,7 @@ public class AttendanceService {
         LocalTime workingStart = effectiveShift.getStartTime();
         LocalTime workingEnd = effectiveShift.getEndTime();
 
-        LocalTime allowedLateTime = workingStart.plusMinutes(gracePeriodMinutes);
+        LocalTime allowedLateTime = workingStart.plusMinutes(getEffectiveGracePeriodMinutes());
         boolean isOvernight = workingEnd.isBefore(workingStart);
 
         if (!isOvernight) {

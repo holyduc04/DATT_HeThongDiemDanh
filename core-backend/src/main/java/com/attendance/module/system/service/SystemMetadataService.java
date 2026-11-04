@@ -51,6 +51,36 @@ public class SystemMetadataService {
                 .orElse(defaultValue);
     }
 
+    public int getIntConfig(String key, int defaultValue) {
+        try {
+            String val = getConfigValue(key, null);
+            return val != null ? Integer.parseInt(val.trim()) : defaultValue;
+        } catch (Exception e) {
+            log.warn("Loi doc tham so int [{}], dung default {}: {}", key, defaultValue, e.getMessage());
+            return defaultValue;
+        }
+    }
+
+    public long getLongConfig(String key, long defaultValue) {
+        try {
+            String val = getConfigValue(key, null);
+            return val != null ? Long.parseLong(val.trim()) : defaultValue;
+        } catch (Exception e) {
+            log.warn("Loi doc tham so long [{}], dung default {}: {}", key, defaultValue, e.getMessage());
+            return defaultValue;
+        }
+    }
+
+    public double getDoubleConfig(String key, double defaultValue) {
+        try {
+            String val = getConfigValue(key, null);
+            return val != null ? Double.parseDouble(val.trim()) : defaultValue;
+        } catch (Exception e) {
+            log.warn("Loi doc tham so double [{}], dung default {}: {}", key, defaultValue, e.getMessage());
+            return defaultValue;
+        }
+    }
+
     @Transactional
     public SystemMetadataDTO.Response updateMetadata(SystemMetadataDTO.UpdateRequest request) {
         SystemMetadata item = metadataRepository.findByConfigKey(request.getConfigKey())

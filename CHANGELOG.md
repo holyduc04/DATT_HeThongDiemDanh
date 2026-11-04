@@ -1,5 +1,17 @@
 # Changelog
 
+2026-11-04 ; Added - Đồng bộ quy chế chấm công, đi muộn, làm thêm giờ vào Database và cấu hình động (V82)
+
+#### Mô tả:
+- Bổ sung cấu hình động cho các tham số quy chế chấm công và làm thêm giờ (phạt đi muộn 50.000 VNĐ, ân hạn 5 phút, chuẩn 8h/ngày, hệ số OT 1.5) vào bảng system_metadata và văn bản quy chế chính thức vào bảng policies (V82).
+- Cập nhật core-backend (SystemMetadataService, AttendanceService, ReportService) đọc trực tiếp từ cấu hình cơ sở dữ liệu thay vì hardcode.
+
+#### Notes:
+- Không thay đổi API contract hoặc phá vỡ cấu trúc nghiệp vụ hiện tại.
+
+#### Pending:
+- Xây dựng chatbot AI tư vấn chính sách và thông tin nhân viên theo kế hoạch chi tiết.
+
 2026-11-04 ; Changed - Đổi mật khẩu chung của13 tài khoản demo theo yêu cầu user
 
 #### Mô tả:

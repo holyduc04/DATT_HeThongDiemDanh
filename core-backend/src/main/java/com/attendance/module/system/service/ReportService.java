@@ -54,6 +54,7 @@ public class ReportService {
     private final CompensationPolicyService compensationPolicyService;
     private final ExcelExportService excelExportService;
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+    private final SystemMetadataService systemMetadataService;
 
     @Value("${attendance.policy.penalty-per-incident:50000}")
     private long penaltyPerIncident;
@@ -63,6 +64,27 @@ public class ReportService {
 
     @Value("${attendance.policy.ot-multiplier:1.5}")
     private double otMultiplier;
+
+    public long getEffectivePenaltyPerIncident() {
+        if (systemMetadataService != null) {
+            return systemMetadataService.getLongConfig("attendance_penalty_per_incident", penaltyPerIncident);
+        }
+        return penaltyPerIncident;
+    }
+
+    public int getEffectiveStandardWorkHoursPerDay() {
+        if (systemMetadataService != null) {
+            return systemMetadataService.getIntConfig("attendance_standard_work_hours_per_day", standardWorkHoursPerDay);
+        }
+        return standardWorkHoursPerDay;
+    }
+
+    public double getEffectiveOtMultiplier() {
+        if (systemMetadataService != null) {
+            return systemMetadataService.getDoubleConfig("payroll_ot_rate_normal", otMultiplier);
+        }
+        return otMultiplier;
+    }
 
     /**
      * Compatibility entry point for existing unit tests/internal callers.
@@ -192,7 +214,7 @@ public class ReportService {
                 }
 
                 // Tính toán giờ làm thêm (OT) tích lũy trong tháng
-                int standardMinutes = standardWorkHoursPerDay * 60;
+                int standardMinutes = getEffectiveStandardWorkHoursPerDay() * 60;
                 if (record.getTotalHours() != null && record.getTotalHours() > standardMinutes) {
                     totalOtMinutes += (record.getTotalHours() - standardMinutes);
                 }
@@ -232,21 +254,21 @@ public class ReportService {
             // 2. Đơn giá công ngày (chuẩn 26 ngày công theo mẫu bl.xlsx)
             double dailyRateExact = (double) totalIncome / standardDays;
             Long dailyRate = Math.round(dailyRateExact);
-            double hourlyRate = dailyRateExact / standardWorkHoursPerDay;
+            double hourlyRate = dailyRateExact / getEffectiveStandardWorkHoursPerDay();
 
             // 3. Tiền công làm ngày Chủ nhật (Cột H: tính 200% đơn giá ngày công theo luật lao động)
             Long sundaySalary = Math.round(sundayWorkDays * dailyRateExact * 2.0);
 
             // 4. Tiền lương tăng ca (Cột I)
             double totalOtHours = Math.round((totalOtMinutes / 60.0) * 10.0) / 10.0;
-            Long otSalary = Math.round(totalOtHours * hourlyRate * otMultiplier);
+            Long otSalary = Math.round(totalOtHours * hourlyRate * getEffectiveOtMultiplier());
 
             // 5. Tổng lương tháng (Cột L: (Tổng thu nhập / 26) * Ngày công + Phụ cấp khác + Lương CN + Lương OT)
             Long baseEarnedSalary = Math.round(dailyRateExact * paidDays);
             Long actualSalary = baseEarnedSalary + otherAllowance + sundaySalary + otSalary;
 
             // 7. Tiền phạt vi phạm nội quy & Tạm ứng (Cột M)
-            Long penaltyAmount = (lateDays + earlyLeaveDays) * penaltyPerIncident;
+            Long penaltyAmount = (lateDays + earlyLeaveDays) * getEffectivePenaltyPerIncident();
             Long advanceAmount = advanceMap.getOrDefault(u.getId(), 0L); // Khoản tạm ứng đã chi trong kỳ tháng
 
             // 8. Thực lĩnh sau tạm ứng, phần bảo hiểm người lao động và khoản phạt.
