@@ -1,5 +1,20 @@
 # Core Backend Changelog
 
+2026-11-05 ; Changed - Bổ sung Adversarial Test Suite và Vá lỗi Regex thụt lề, Ngôn ngữ chat ngắn cho Chatbot RAG
+
+#### Mô tả:
+- Xây dựng bộ kiểm thử đối kháng `AdversarialDocumentParserTest` với 5 kịch bản thực tế phức tạp (số gây nhiễu, văn phong chat tự nhiên, văn bản thưa thớt, thụt lề cấu trúc La Mã, bảo toàn cấu hình hệ thống).
+- Phát hiện và vá 2 điểm yếu thực tế:
+  1. `PolicyChunkingService`: Thêm `^\s*` vào các biểu thức Regex tiêu đề (`HIGH_LEVEL_HEADER_PATTERN`, `MD_HEADER_PATTERN`, `SECTION_HEADER_PATTERN`) để hỗ trợ tài liệu thụt lề khoảng trắng / tab.
+  2. `DocumentParserService`: Bổ sung từ khóa `bị phạt, phạt, mức phạt` vào `QUERY_PENALTY`, tinh chỉnh ngưỡng mock `0.05` và bổ sung cơ chế fallback trực tiếp cho văn bản ngắn (<= 2 phân đoạn) khi độ tương đồng dương.
+- Toàn bộ 23/23 tests liên quan đến Chatbot RAG (bao gồm 5 adversarial tests) đạt 100% PASS.
+
+#### Notes:
+- Đảm bảo tính chống chịu (robustness) của hệ thống trước văn phong tự do và văn bản thực tế của người dùng.
+
+#### Pending:
+- Không có.
+
 2026-11-05 ; Added - Vector Semantic Evaluation và Dynamic Config Fallback cho Chatbot RAG
 
 #### Mô tả:

@@ -1,5 +1,20 @@
 # Changelog
 
+2026-11-05 ; Changed - Quy chuẩn Tự sinh Test Case Độc lập cho Agent Review và Adversarial Test Suite
+
+#### Mô tả:
+- Cập nhật `AGENTS.md` (Mục 13), `.agent/HARNESS/agents/code-reviewer.md`, `.agent/HARNESS/playbooks/code-review.md` và `.agent/RULE/README.md`.
+- Quy định bắt buộc: Agent Review khi thẩm định code KHÔNG ĐƯỢC chỉ chạy lại test của coder mà phải tự sinh 2 nhóm test case độc lập:
+  1. 5 - 10 test case THEO script coder viết (Verification luồng chuẩn).
+  2. 5 - 10 test case VƯỢT RA NGOÀI script coder viết (Adversarial/Edge-cases/Distractors).
+- Bổ sung bộ kiểm thử đối kháng `AdversarialDocumentParserTest` (5 kịch bản vượt ra ngoài script coding) và vá lỗi xử lý văn bản thụt lề, văn phong chat ngắn trong RAG.
+
+#### Notes:
+- Nâng cao tiêu chuẩn chất lượng và tính độc lập của quy trình pair programming đa tác tử.
+
+#### Pending:
+- Không có.
+
 2026-11-05 ; Added - Vector Semantic Evaluation và Dynamic Config Fallback cho Chatbot RAG
 
 #### Mô tả:

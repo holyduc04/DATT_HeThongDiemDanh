@@ -26,6 +26,7 @@ Understand -> Inspect contract -> Plan scope -> Change -> Verify -> Document -> 
 - Search code ưu tiên CodeGraph/codebase-memory nếu có; fallback `rg` cho literal/config.
 - Chẩn đoán không tự ý sửa nếu user chỉ yêu cầu phân tích.
 - Task thay đổi phải test/build tương xứng rủi ro.
+- Agent Review khi đánh giá bắt buộc phải tự sinh 2 nhóm test case độc lập: 5-10 test case theo script của coder và 5-10 test case vượt ra ngoài script (adversarial/edge-case).
 - Bảo vệ thay đổi có sẵn của user; không reset/checkout destructive.
 
 ## Definition of Done
@@ -35,7 +36,7 @@ Understand -> Inspect contract -> Plan scope -> Change -> Verify -> Document -> 
 - [ ] UI không lộ enum kỹ thuật; label map tiếng Việt.
 - [ ] UI không ghép mã với tên; entity có mã và tên chỉ hiển thị tên trong danh sách/select/chi tiết.
 - [ ] Security/access control đã kiểm tra.
-- [ ] Test/lint/build phù hợp đã chạy.
+- [ ] Test/lint/build phù hợp đã chạy; Agent Review có bằng chứng 5-10 test case ngoài script đạt 100% PASS.
 - [ ] Sequence/architecture docs cập nhật nếu flow/boundary thay đổi.
 - [ ] Changelog và memory đã cập nhật khi cần.
 - [ ] Báo rõ file, verification và pending.

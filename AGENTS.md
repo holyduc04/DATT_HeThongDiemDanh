@@ -221,4 +221,18 @@ Khi bắt đầu đề xuất, lập kế hoạch hoặc báo cáo thực hiện
   3. Các ràng buộc hoặc edge-case có thể phát sinh.
 - **Quy tắc xác nhận kế hoạch trước khi code:** Sau khi đã thống nhất nội dung triển khai, Agent **BẮT BUỘC** phải tóm tắt lại cho người dùng toàn bộ danh sách các hạng mục cụ thể cần triển khai (những gì sẽ làm, file/module nào sẽ thay đổi). **CHỈ KHI NGƯỜI DÙNG XÁC NHẬN ĐỒNG Ý MỚI ĐƯỢC PHÉP BẮT TAY VÀO TRIỂN KHAI.**
 
+## 13. Quy chuẩn Kiểm thử & Tự sinh Test Case của Agent Review (Bắt buộc)
+
+- **Nguyên tắc độc lập tuyệt đối:** Agent Review KHÔNG ĐƯỢC chỉ chạy lại hoặc phụ thuộc thụ động vào các test case / script mà Agent Coding đã viết.
+- **Bắt buộc tự thiết kế và thực thi 2 nhóm test case độc lập trong mỗi đợt review:**
+  1. **5 - 10 test case THEO script mà Agent Coding viết:** Nhằm kiểm chứng (Verification) lại các kịch bản chuẩn, hợp đồng API và happy-path mà coder đã công bố.
+  2. **5 - 10 test case VƯỢT RA NGOÀI script mà Agent Coding viết (Adversarial / Out-of-the-box Tests):** Reviewer phải chủ động sáng tạo các kịch bản đối kháng để tìm lỗ hổng hoặc điểm gãy của giải pháp:
+     - Dữ liệu gây nhiễu thực tế (distractor numbers, thông tin không liên quan dễ gây hiểu nhầm).
+     - Ngôn ngữ tự nhiên phi chuẩn (văn phong chat, từ lóng, viết tắt, văn bản thưa chỉ có 1 tham số).
+     - Dị biệt về định dạng (thụt lề thụt dòng, ký tự La Mã, phân cấp sâu `Mục`, `Khoản`, `Chương`).
+     - Bảo vệ trạng thái hệ thống: Giữ nguyên cấu hình hiện hành khi văn bản thiếu thông tin, không tự ý reset về default.
+     - Kiểm tra biên ranh giới (boundary cases, concurrency, race conditions, edge-case null/blank).
+- **Điều kiện chấp thuận:** Chỉ khi Agent Review cung cấp đầy đủ bằng chứng thực thi thực tế (log lệnh test, tỷ lệ PASS 100%) của cả 2 nhóm test case trên thì mới được xác nhận hợp lệ.
+
+
 

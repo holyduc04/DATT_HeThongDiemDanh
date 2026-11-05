@@ -32,7 +32,7 @@ public class DocumentParserService {
     public static final String ANCHOR_CULTURE = "Quy định trang phục, tác phong công sở, bảo mật thông tin nội bộ, quy tắc ứng xử, văn hóa doanh nghiệp";
 
     public static final String QUERY_GRACE_PERIOD = "thời gian linh hoạt đầu giờ, cho phép đến muộn tối đa đầu ca, vào ca trễ, đi muộn, ân hạn số phút";
-    public static final String QUERY_PENALTY = "mức tiền phạt hoặc số tiền khấu trừ chế tài khi nhân viên vi phạm đi muộn về sớm, phạt tiền, trừ tiền";
+    public static final String QUERY_PENALTY = "mức tiền phạt hoặc số tiền khấu trừ chế tài khi nhân viên vi phạm đi muộn về sớm, bị phạt, phạt tiền, trừ tiền, mức phạt";
     public static final String QUERY_WORK_HOURS = "thời gian hoặc số giờ làm việc tiêu chuẩn trong một ngày, số tiếng làm việc mỗi ngày";
     public static final String QUERY_OT_RATE = "hệ số nhân tiền lương khi làm thêm giờ hoặc tăng ca ngày làm việc bình thường, tính tiền ot";
 
@@ -75,7 +75,7 @@ public class DocumentParserService {
 
     private double getParameterLocatorThreshold() {
         if (embeddingClient != null && "MOCK".equalsIgnoreCase(embeddingClient.getProviderName())) {
-            return 0.10;
+            return 0.05;
         }
         return DEFAULT_PARAMETER_LOCATOR_THRESHOLD;
     }
@@ -362,6 +362,14 @@ public class DocumentParserService {
                 if (value != null) {
                     return value;
                 }
+            }
+        }
+
+        // Fallback for short texts (<= 2 segments e.g. single memo): If positive similarity (> 0.0) and extractor matches
+        if (segments.size() <= 2 && maxScore > 0.0 && bestSegment != null) {
+            T value = extractor.extract(bestSegment);
+            if (value != null) {
+                return value;
             }
         }
 

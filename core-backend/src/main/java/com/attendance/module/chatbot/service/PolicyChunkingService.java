@@ -17,15 +17,15 @@ import java.util.regex.Pattern;
 public class PolicyChunkingService {
 
     private static final Pattern HIGH_LEVEL_HEADER_PATTERN = Pattern.compile(
-            "^(?:#{1,4}\\s+)?((?:Điều|Dieu|Chương|Chuong|Phần|Phan)\\s+[IVXLCDM\\d]+[.:]?\\s*[^\\r\\n]*)",
+            "^\\s*(?:#{1,4}\\s+)?((?:Điều|Dieu|Chương|Chuong|Phần|Phan)\\s+[IVXLCDM\\d]+[.:]?\\s*[^\\r\\n]*)",
             Pattern.MULTILINE | Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
     private static final Pattern MD_HEADER_PATTERN = Pattern.compile(
-            "^(#{1,4}\\s+[^\\r\\n]+)",
+            "^\\s*(#{1,4}\\s+[^\\r\\n]+)",
             Pattern.MULTILINE);
 
     private static final Pattern SECTION_HEADER_PATTERN = Pattern.compile(
-            "^(?:#{1,4}\\s+)?((?:(?:Mục|Muc|Khoản|Khoan)\\s+[IVXLCDM\\d]+(?:\\.\\d+)*[.:]?|\\d+(?:\\.\\d+)*\\.|[A-Z]\\.)\\s*[^\\r\\n]+)",
+            "^\\s*(?:#{1,4}\\s+)?((?:(?:Mục|Muc|Khoản|Khoan)\\s+[IVXLCDM\\d]+(?:\\.\\d+)*[.:]?|\\d+(?:\\.\\d+)*\\.|[A-Z]\\.)\\s*[^\\r\\n]+)",
             Pattern.MULTILINE | Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
     @Getter
