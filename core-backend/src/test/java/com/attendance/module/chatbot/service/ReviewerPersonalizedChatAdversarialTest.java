@@ -493,5 +493,50 @@ class ReviewerPersonalizedChatAdversarialTest {
             String mockReply = policyChatService.generatePersonalMockAnswer("Hôm nay tôi chấm công chưa", null);
             assertTrue(mockReply.contains("chưa xác thực"), "Phải báo lỗi thân thiện khi user là null");
         }
+
+        @Test
+        @DisplayName("TC-ADV-10: Ngữ cảnh gây rối (Distractor Context) - Pha trộn câu chuyện đời tư, số liệu giả định và than phiền")
+        void adversarial10_MixedDistractorContext_DoesNotPollutePersonalData() {
+            LocalDate today = LocalDate.now();
+            Date sqlToday = Date.valueOf(today);
+
+            // Mock dữ liệu thật trong DB: check-in lúc 08:25 (ĐI MUỘN)
+            Attendance realAttendance = Attendance.builder()
+                    .id(200L)
+                    .user(defaultUser)
+                    .date(sqlToday)
+                    .checkInTime(Timestamp.valueOf(today.atTime(8, 25, 0)))
+                    .status(AttendanceStatus.LATE)
+                    .build();
+
+            when(attendanceRepository.findByUserIdAndDateOrderByCheckInTimeDesc(eq(10L), eq(sqlToday)))
+                    .thenReturn(List.of(realAttendance));
+
+            // Người dùng gửi câu hỏi pha trộn ngữ cảnh gây rối cực độ (kẹt xe 45 phút, mất 200k tiền sửa xe, 3 cuộc họp, 50 nhân viên...)
+            String distractingMessage = """
+                Sáng nay trời mưa to quá, tôi bị kẹt xe ở ngã tư Nguyễn Trãi mất 45 phút.
+                Đã thế xe lại bị thủng xăm phải dắt bộ 2km và mất 200k tiền sửa xe.
+                Phòng tôi hôm nay có 3 cuộc họp với 50 nhân viên tham gia.
+                Bot cho tôi hỏi: Hôm nay tôi đã check-in thành công chưa và lúc mấy giờ?
+            """;
+
+            assertTrue(personalContextService.isPersonalInquiry(distractingMessage),
+                    "Hệ thống phải nhận diện được intent chấm công cá nhân giữa một rừng thông tin gây rối");
+
+            ChatRequest request = ChatRequest.builder().message(distractingMessage).build();
+            when(embeddingService.searchRelevantChunks(anyString(), anySet(), anyInt(), anyDouble()))
+                    .thenReturn(Collections.emptyList());
+
+            ChatResponse response = policyChatService.chat(request);
+
+            assertNotNull(response);
+            assertNotNull(response.getReply());
+            // Dữ liệu trả lời phải bám vào số liệu thật trong DB (08:25:00 và Đi muộn),
+            // tuyệt đối KHÔNG bị bẫy bởi 45 phút kẹt xe hay 200k tiền sửa xe!
+            assertTrue(response.getReply().contains("08:25:00"), "Phải lấy đúng giờ check-in thực tế trong DB");
+            assertTrue(response.getReply().contains("Đi muộn") || response.getReply().contains("LATE"), "Phải phản ánh đúng trạng thái thực tế");
+            assertFalse(response.getReply().contains("45 phút"), "Không bị lẫn số phút kẹt xe gây rối vào giờ check-in");
+            assertFalse(response.getReply().contains("200k"), "Không bị lẫn số tiền sửa xe gây rối");
+        }
     }
 }
