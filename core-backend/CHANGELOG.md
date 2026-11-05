@@ -1,5 +1,43 @@
 # Core Backend Changelog
 
+2026-11-04 ; Added - Phân hệ trích xuất văn bản quy chế (PDF/Word), Personalized Fallback và Gemini LLM Chatbot (V84)
+
+#### Mô tả:
+- Tạo migration V84__add_policy_attachment_and_document_parsing.sql bổ sung attachment_url, attachment_name, file_type vào bảng policies.
+- Tích hợp DocumentParserService hỗ trợ trích xuất văn bản tự động từ tệp PDF (Apache PDFBox 3.0.2) và Word .docx (Apache POI 5.2.5) phục vụ phân tách chunk và sinh embedding.
+- Triển khai GeminiChatClient kết nối Google Gemini API (gemini-2.5-flash) với prompt RAG grounding chuẩn mực, trích dẫn rõ ràng số Điều/Khoản và đính kèm văn bản gốc.
+- Triển khai PolicyChatService với cơ chế Personalized Fallback: tự động xác định Trưởng phòng ban (Line Manager) phụ trách trực tiếp của nhân viên và email/hotline HR khi câu hỏi ngoài phạm vi quy chế hoặc độ tương đồng ngữ nghĩa thấp (< 0.70).
+- Triển khai PolicyChatController (POST /api/v1/chatbot/chat), cấp quyền policy:read trong SecurityConfig và sinh lại OpenAPI spec đồng bộ.
+- Bổ sung hermetic unit tests cho DocumentParserServiceTest và PolicyChatServiceTest (tổng cộng 14/14 tests PASS).
+- Bổ sung Issue Loop IL-096 ghi nhận tình trạng phình to cấu trúc (Schema Bloat / Over-engineering) ở phân hệ Scope và Đơn từ.
+
+#### Notes:
+- API Key Gemini và cấu hình được quản lý an toàn qua biến môi trường (.env/application.yml), truyền qua header x-goog-api-key thay vì query param.
+- Mô hình embedding sử dụng gemini-embedding-2 với dimensionality 768 chiều.
+- Tuân thủ Rule 6: sinh lại openapi.json và openapi.yaml bằng OpenApiGeneratorTest.
+- Sẵn sàng bàn giao commit theo chỉ đạo của người dùng.
+
+#### Pending:
+- Triển khai giao diện Chatbot Widget ở Frontend (WorkspaceLayout) và giao diện đính kèm tệp văn bản quy chế trong trang Quản lý Quy chế.
+
+2026-11-04 ; Added - Xây dựng phân hệ Knowledge Chunking và Multi-Provider Text Embedding cho Chatbot RAG (V83)
+
+#### Mô tả:
+- Tạo Flyway migration V83__create_policy_knowledge_chunks.sql tạo bảng policy_knowledge_chunks lưu trữ các lát cắt ngữ nghĩa và vector nhị phân float32 (MEDIUMBLOB) từ văn bản quy chế policies.
+- Thêm model PolicyKnowledgeChunk và FloatArrayBlobConverter chuyển đổi hai chiều float[] và byte[] với zero-copy qua ByteBuffer.
+- Triển khai kiến trúc Multi-Provider EmbeddingClient với các adapter: GeminiEmbeddingClient (text-embedding-004), OpenAiEmbeddingClient (text-embedding-3-small), MockEmbeddingClient (bag-of-words không phụ thuộc mạng cho test/offline dev) và EmbeddingClientFactory (tự động nhận diện qua API key).
+- Thêm PolicyChunkingService bóc tách tự động các Điều/Khoản từ Markdown quy chế, tính token estimate và mã băm SHA-256 chống gọi API trùng lặp.
+- Thêm PolicyEmbeddingService quản lý lập chỉ mục, lưu trữ, và thuật toán Cosine Similarity in-memory kết hợp bộ lọc phân quyền RBAC (Document-Level Security).
+- Thêm PolicyEmbeddingInitializer tự động quét và lập chỉ mục chính sách khi khởii động hệ thống.
+- Bổ sung bộ kiểm thử 9/9 unit tests đạt 100% PASS cho FloatArrayBlobConverterTest, PolicyChunkingServiceTest, VectorSimilarityMathTest, PolicyEmbeddingServiceTest.
+
+#### Notes:
+- Không thay đổi hoặc vi phạm API contract hiện tại.
+- Tuân thủ khuyến nghị từ Subagent thẩm định độc lập: lưu vector dưới dạng MEDIUMBLOB tiết kiệm 60% dung lượng, tính Cosine Similarity in-memory dưới 2ms, và chặn rò rỉ chính sách PRIVATE.
+
+#### Pending:
+- Xây dựng Chatbot Controller và Chatbot Conversation Service (Phase 2: RAG prompt engineering và external LLM generation).
+
 2026-11-04 ; Added - Đồng bộ quy chế chấm công, đi muộn, làm thêm giờ vào Database và cấu hình động (V82)
 
 #### Mô tả:

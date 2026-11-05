@@ -1,5 +1,31 @@
 # Issue Log
 
+## IL-096 — Schema Database bị phân mảnh quá mức (Over-engineering) ở phân hệ Scope và Đơn từ
+
+- Status: Open
+- Severity: Medium
+- Module: database-schema / architecture
+- Tags: schema-bloat, over-engineering, scope-engine, 
+equest-tables-fragmentation
+- First seen: 2026-11-05
+- Last seen: 2026-11-05
+- Recurrence: 0
+- Owner/agent: database architecture / core-backend
+
+### Symptom / Root cause
+- Database hiện tại có 79 bảng đang hoạt động qua 84 bản migration, xuất hiện tình trạng phình to cấu trúc (Schema Bloat) do chia tách quá nhỏ ở 2 phân hệ cốt lõi:
+  1. Phân hệ Scope: Tách ra 5-6 bảng quan hệ (uthority_sources, uthorization_scopes, permission_grants, 
+ole_permission_scope_types, domain_permissions) để xử lý bài toán phạm vi dữ liệu, trong khi bản chất nghiệp vụ chỉ gồm 4 cấp độ cố định (SELF, DEPARTMENT, BRANCH, GLOBAL) hoàn toàn có thể tối ưu bằng ENUM kết hợp thuộc tính sẵn có của tài khoản.
+  2. Phân hệ Đơn từ: Phân mảnh thành nhiều bảng riêng biệt (leave_requests, shift_change_requests, usiness_trip_requests, ttendance_corrections, permission_approval_requests...) mặc dù chia sẻ hơn 80% cấu trúc chung (user_id, status, reason, approver_id, approved_at, rejection_reason), gây khó khăn cho việc xây dựng Hộp thư phê duyệt tập trung (Unified Approval Inbox) và từng dẫn đến lỗi lệch DTO như IL-001/IL-018.
+
+### Resolution / Roadmap
+- Ghi nhận technical debt vào Issue Loop theo phản ánh của người dùng.
+- Định hướng refactor dài hạn:
+  1. Hợp nhất các bảng đơn từ về mô hình Single Table Inheritance (STI) hoặc Generic Request (
+equests với 
+equest_type ENUM và JSON payload).
+  2. Đơn giản hóa cơ chế Scope thành ENUM trên Role/User để giảm số lượng bảng trung gian và tăng tốc độ truy vấn SQL.
+
 ## IL-095 — Helper đổi mật khẩu dừng sau ghi thành công do cố định HTTP401 cho sai mật khẩu
 
 - Status: Workaround

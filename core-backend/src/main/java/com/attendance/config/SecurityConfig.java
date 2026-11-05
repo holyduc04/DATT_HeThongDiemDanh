@@ -100,6 +100,10 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/policies/*")
                         .hasAnyAuthority("policy:manage", "system:config")
 
+                        // Policy AI Chatbot
+                        .requestMatchers(HttpMethod.POST, "/api/v1/chatbot/chat")
+                        .hasAuthority("policy:read")
+
                         .requestMatchers(HttpMethod.POST, "/api/v1/admin/face/**").hasAuthority("face:manage")
                         .requestMatchers(HttpMethod.POST, "/api/v1/admin/users/**").hasAuthority("user:create")
                         .requestMatchers(HttpMethod.PUT, "/api/v1/admin/users/**").hasAuthority("user:update")

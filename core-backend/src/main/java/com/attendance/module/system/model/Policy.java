@@ -36,6 +36,15 @@ public class Policy {
     @Column(nullable = false, columnDefinition = "MEDIUMTEXT")
     private String content;
 
+    @Column(name = "attachment_url", length = 500)
+    private String attachmentUrl;
+
+    @Column(name = "attachment_name", length = 255)
+    private String attachmentName;
+
+    @Column(name = "file_type", length = 50)
+    private String fileType;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 10)
     private PolicyVisibility visibility;

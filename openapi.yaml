@@ -21,6 +21,8 @@ tags:
     \ Quản trị viên"
 - name: Digital Signature & Bank Disbursement
   description: Quản lý Chữ ký số PKI RSA-2048 & Lệnh chi lương Ngân hàng
+- name: Policy Chatbot
+  description: "Trợ lý AI hỏi đáp quy chế, thời gian làm việc và chính sách nội bộ"
 - name: Department Management
   description: APIs quản lý danh mục phòng ban & cơ cấu tổ chức doanh nghiệp
 - name: Policy Catalog
@@ -31,6 +33,8 @@ tags:
   description: APIs quản lý danh mục chi nhánh & kiểm soát vị trí đa cơ sở
 - name: Public Holiday Management
   description: APIs quản lý danh mục lịch nghỉ Lễ / Tết toàn quốc
+- name: Organization Catalog
+  description: Danh mục cơ cấu tổ chức tối thiểu
 - name: System Metadata Management
   description: APIs quản lý cấu hình tham số hệ thống & metadata tập trung
 - name: Job Title Management
@@ -217,6 +221,24 @@ paths:
             '*/*':
               schema:
                 $ref: '#/components/schemas/ApiResponseVoid'
+  /api/v1/profile/contact:
+    put:
+      tags:
+      - profile-controller
+      operationId: updateContact
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContactUpdateRequest'
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseContactUpdateResponse'
   /api/v1/profile/bank-account:
     put:
       tags:
@@ -2890,6 +2912,25 @@ paths:
             '*/*':
               schema:
                 $ref: '#/components/schemas/ApiResponseInsuranceDeclarationView'
+  /api/v1/chatbot/chat:
+    post:
+      tags:
+      - Policy Chatbot
+      summary: Gửi câu hỏi tới Trợ lý AI hỏi đáp quy chế
+      operationId: chat
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatRequest'
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseChatResponse'
   /api/v1/branches:
     get:
       tags:
@@ -3334,7 +3375,7 @@ paths:
           content:
             '*/*':
               schema:
-                $ref: '#/components/schemas/ApiResponseListShift'
+                $ref: '#/components/schemas/ApiResponseListShiftCatalogItem'
   /api/v1/shift-requests/pending:
     get:
       tags:
@@ -3930,6 +3971,19 @@ paths:
             '*/*':
               schema:
                 $ref: '#/components/schemas/ApiResponsePayrollAdjustmentSettlementResponse'
+  /api/v1/organization/catalog:
+    get:
+      tags:
+      - Organization Catalog
+      summary: "Lấy ID, tên và quan hệ cha của chi nhánh, phòng ban"
+      operationId: getCatalog
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseOrganizationCatalogDTO'
   /api/v1/metadata/{key}:
     get:
       tags:
@@ -4156,7 +4210,7 @@ paths:
           content:
             '*/*':
               schema:
-                $ref: '#/components/schemas/ApiResponseListUserResponseDTO'
+                $ref: '#/components/schemas/ApiResponseListDepartmentMemberItem'
   /api/v1/corrections/pending:
     get:
       tags:
@@ -4592,13 +4646,13 @@ components:
         updatedAt:
           type: string
           format: date-time
-        director:
-          type: boolean
-        specialist:
-          type: boolean
         staff:
           type: boolean
         manager:
+          type: boolean
+        specialist:
+          type: boolean
+        director:
           type: boolean
     Permission:
       type: object
@@ -4773,10 +4827,10 @@ components:
           - INTERN
           - SUSPENDED
           - TERMINATED
-        jobTitleId:
+        departmentId:
           type: integer
           format: int64
-        departmentId:
+        jobTitleId:
           type: integer
           format: int64
     CapacityUpdateRequest:
@@ -4988,6 +5042,57 @@ components:
         updatedAt:
           type: string
           format: date-time
+      description: Dữ liệu trả về (payload)
+    ContactUpdateRequest:
+      required:
+      - personalEmail
+      - phoneNumber
+      type: object
+      properties:
+        phoneNumber:
+          maxLength: 15
+          type: string
+          description: "Để trống để xóa; nếu có giá trị, gồm 9-15 chữ số, có thể bắ\
+            t đầu bằng + nhưng tối đa 15 ký tự"
+        personalEmail:
+          maxLength: 150
+          type: string
+          description: "Để trống để xóa; nếu có giá trị, phải là email cá nhân hợ\
+            p lệ"
+    ApiResponseContactUpdateResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          $ref: '#/components/schemas/ContactUpdateResponse'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
+    ContactUpdateResponse:
+      type: object
+      properties:
+        phoneNumber:
+          type: string
+        personalEmail:
+          type: string
       description: Dữ liệu trả về (payload)
     BankAccountUpdateRequest:
       type: object
@@ -7795,6 +7900,73 @@ components:
           type: integer
           format: int64
       description: Dữ liệu trả về (payload)
+    ChatRequest:
+      required:
+      - message
+      type: object
+      properties:
+        message:
+          type: string
+    ApiResponseChatResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          $ref: '#/components/schemas/ChatResponse'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
+    ChatResponse:
+      type: object
+      properties:
+        reply:
+          type: string
+        fallback:
+          type: boolean
+        contactAdvice:
+          type: string
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/SourceItem'
+      description: Dữ liệu trả về (payload)
+    SourceItem:
+      type: object
+      properties:
+        policyId:
+          type: integer
+          format: int64
+        policyTitle:
+          type: string
+        sectionCode:
+          type: string
+        sectionTitle:
+          type: string
+        attachmentUrl:
+          type: string
+        attachmentName:
+          type: string
+        score:
+          type: number
+          format: double
     ApiResponseMapStringObject:
       type: object
       properties:
@@ -8313,7 +8485,7 @@ components:
           format: int64
           example: 100000000000
       description: Thông tin tình trạng sức khỏe của toàn bộ hệ thống (System Health)
-    ApiResponseListShift:
+    ApiResponseListShiftCatalogItem:
       type: object
       properties:
         success:
@@ -8332,7 +8504,7 @@ components:
           type: array
           description: Dữ liệu trả về (payload)
           items:
-            $ref: '#/components/schemas/Shift'
+            $ref: '#/components/schemas/ShiftCatalogItem'
         errors:
           type: object
           description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
@@ -8343,6 +8515,19 @@ components:
           example: 2026-09-15T14:15:30.123Z
       description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
         thống
+    ShiftCatalogItem:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        shiftName:
+          type: string
+        startTime:
+          $ref: '#/components/schemas/LocalTime'
+        endTime:
+          $ref: '#/components/schemas/LocalTime'
+      description: Dữ liệu trả về (payload)
     ApiResponseListShiftChangeRequestDTO:
       type: object
       properties:
@@ -9236,6 +9421,76 @@ components:
         verificationNote:
           type: string
       description: Dữ liệu trả về (payload)
+    ApiResponseOrganizationCatalogDTO:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          $ref: '#/components/schemas/OrganizationCatalogDTO'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
+    BranchItem:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        branchName:
+          type: string
+        parentId:
+          type: integer
+          format: int64
+        status:
+          type: string
+    DepartmentItem:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        departmentName:
+          type: string
+        branchId:
+          type: integer
+          format: int64
+        parentId:
+          type: integer
+          format: int64
+        status:
+          type: string
+        domain:
+          type: string
+    OrganizationCatalogDTO:
+      type: object
+      properties:
+        branches:
+          type: array
+          items:
+            $ref: '#/components/schemas/BranchItem'
+        departments:
+          type: array
+          items:
+            $ref: '#/components/schemas/DepartmentItem'
+      description: Dữ liệu trả về (payload)
     ApiResponseMapStringListResponse:
       type: object
       properties:
@@ -9511,7 +9766,7 @@ components:
           example: 2026-09-15T14:15:30.123Z
       description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
         thống
-    ApiResponseListUserResponseDTO:
+    ApiResponseListDepartmentMemberItem:
       type: object
       properties:
         success:
@@ -9530,7 +9785,7 @@ components:
           type: array
           description: Dữ liệu trả về (payload)
           items:
-            $ref: '#/components/schemas/UserResponseDTO'
+            $ref: '#/components/schemas/DepartmentMemberItem'
         errors:
           type: object
           description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
@@ -9541,6 +9796,21 @@ components:
           example: 2026-09-15T14:15:30.123Z
       description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
         thống
+    DepartmentMemberItem:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        fullName:
+          type: string
+        email:
+          type: string
+        shiftName:
+          type: string
+        status:
+          type: string
+      description: Dữ liệu trả về (payload)
     ApiResponseListAttendanceCorrectionResponseDTO:
       type: object
       properties:
@@ -10191,11 +10461,11 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SortObject'
+        first:
+          type: boolean
         numberOfElements:
           type: integer
           format: int32
-        first:
-          type: boolean
         last:
           type: boolean
         pageable:
@@ -10219,9 +10489,9 @@ components:
         pageSize:
           type: integer
           format: int32
-        unpaged:
-          type: boolean
         paged:
+          type: boolean
+        unpaged:
           type: boolean
     SortObject:
       type: object
@@ -10236,6 +10506,36 @@ components:
           type: string
         ignoreCase:
           type: boolean
+    ApiResponseListUserResponseDTO:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          type: array
+          description: Dữ liệu trả về (payload)
+          items:
+            $ref: '#/components/schemas/UserResponseDTO'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
     ApiResponseListAuditLog:
       type: object
       properties:

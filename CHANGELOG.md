@@ -1,5 +1,34 @@
 # Changelog
 
+2026-11-04 ; Added - Phân hệ trích xuất văn bản quy chế (PDF/Word), Personalized Fallback và Gemini LLM Chatbot (V84)
+
+#### Mô tả:
+- Bổ sung trường đính kèm tệp văn bản quy chế chính thức (PDF/Word) vào bảng policies và tích hợp dịch vụ trích xuất nội dung DocumentParserService.
+- Xây dựng PolicyChatService và GeminiChatClient hỗ trợ tra cứu RAG thông minh kèm tính năng Smart Fallback chỉ dẫn Trưởng phòng ban trực tiếp và HR khi quy chế không đề cập.
+- Mở API POST /api/v1/chatbot/chat và cập nhật tài liệu OpenAPI generated.
+- Kiểm thử thành công 21 kịch bản thực tế với Google Gemini AI và 14/14 unit tests hermetic.
+- Bổ sung Issue Loop IL-096 ghi nhận tình trạng phình to cấu trúc (Schema Bloat / Over-engineering) ở phân hệ Scope và Đơn từ.
+
+#### Notes:
+- Sẵn sàng bàn giao commit theo chỉ đạo của người dùng.
+
+#### Pending:
+- Xây dựng giao diện Chatbot Widget trên Frontend và UI upload văn bản đính kèm cho HR.
+
+2026-11-04 ; Added - Triển khai phân hệ Knowledge Chunking và Multi-Provider Vector Embedding cho Chatbot RAG (V83)
+
+#### Mô tả:
+- Khởi tạo bảng policy_knowledge_chunks (V83) lưu trữ các lát cắt tri thức quy chế nhân sự kèm vector nhị phân float32 (MEDIUMBLOB).
+- Phát triển adapter đa nhà cung cấp embedding (Google Gemini, OpenAI, Generic API, Mock offline) với cơ chế tự động nhận diện (auto-routing) và cache mã băm SHA-256.
+- Cài đặt dịch vụ phân tách điều khoản quy chế và tìm kiếm tương đồng Cosine Similarity in-memory trên Java 21 có bảo vệ phân quyền RBAC.
+- Cập nhật cấu hình môi trường .env.example và application.yml.
+
+#### Notes:
+- Hệ thống kiểm thử hermetic 9/9 unit tests PASS hoàn toàn không phụ thuộc internet.
+
+#### Pending:
+- Triển khai luồng hội thoại Chatbot và tích hợp LLM chat model ở bước tiếp theo.
+
 2026-11-04 ; Added - Đồng bộ quy chế chấm công, đi muộn, làm thêm giờ vào Database và cấu hình động (V82)
 
 #### Mô tả:

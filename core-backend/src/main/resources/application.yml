@@ -30,6 +30,27 @@ attendance:
     lng: ${GEOFENCE_LNG:105.80957065556404}
     radius-meters: ${GEOFENCE_RADIUS_METERS:100.0}
     required: ${GEOFENCE_REQUIRED:true}
+  chatbot:
+    embedding:
+      provider: ${AI_EMBEDDING_PROVIDER:auto}
+      connect-timeout-ms: ${AI_EMBEDDING_CONNECT_TIMEOUT_MS:5000}
+      read-timeout-ms: ${AI_EMBEDDING_READ_TIMEOUT_MS:15000}
+      max-batch-size: ${AI_EMBEDDING_MAX_BATCH_SIZE:50}
+      auto-init: ${AI_EMBEDDING_AUTO_INIT:true}
+      gemini:
+        api-key: ${GEMINI_API_KEY:}
+        model: ${GEMINI_EMBEDDING_MODEL:gemini-embedding-2}
+        base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com/v1beta}
+      openai:
+        api-key: ${OPENAI_API_KEY:}
+        model: ${OPENAI_EMBEDDING_MODEL:text-embedding-3-small}
+        dimensions: ${OPENAI_EMBEDDING_DIMENSIONS:1536}
+        base-url: ${OPENAI_BASE_URL:https://api.openai.com/v1}
+      generic:
+        api-key: ${GENERIC_LLM_API_KEY:}
+        model: ${GENERIC_EMBEDDING_MODEL:text-embedding-3-small}
+        base-url: ${GENERIC_EMBEDDING_BASE_URL:}
+        dimensions: ${GENERIC_EMBEDDING_DIMENSIONS:1536}
 
 spring:
   threads:
