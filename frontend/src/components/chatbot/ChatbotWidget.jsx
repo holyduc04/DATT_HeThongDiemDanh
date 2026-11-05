@@ -6,7 +6,7 @@ const QUICK_PROMPTS = [
   'Đi muộn 5 phút có bị phạt tiền không?',
   'Cách tính lương làm thêm giờ (OT)?',
   'Quên chấm công thì phải làm sao?',
-  'Quy định ân hạn chấm công công ty?',
+  'Quy định thời gian linh hoạt đầu giờ công ty?',
 ];
 
 export const ChatbotWidget = () => {
@@ -16,7 +16,7 @@ export const ChatbotWidget = () => {
     {
       id: 'welcome',
       sender: 'bot',
-      text: 'Xin chào! Bạn có thắc mắc gì về chấm công, ân hạn đi muộn, làm thêm giờ (OT) hay quy chế công ty không?',
+      text: 'Xin chào! Bạn có thắc mắc gì về chấm công, linh hoạt đầu giờ đi muộn, làm thêm giờ (OT) hay quy chế công ty không?',
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     },
   ]);

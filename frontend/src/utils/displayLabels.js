@@ -25,6 +25,17 @@ const POLICY_VISIBILITY_LABELS = {
   PRIVATE: 'Giới hạn quyền xem',
 };
 
+const POLICY_CATEGORY_LABELS = {
+  'CHẤM CÔNG': 'Chấm công và thời gian làm việc',
+  'NGHỈ PHÉP': 'Nghỉ phép và chế độ nghỉ',
+  'TIỀN LƯƠNG': 'Tiền lương và phúc lợi',
+  'VĂN HÓA DOANH NGHIỆP': 'Văn hóa và tác phong doanh nghiệp',
+  'QUY CHẾ CHUNG': 'Quy chế chung',
+  'CHẾ TÀI & XỬ PHẠT': 'Chế tài và xử phạt',
+  'LÀM THÊM GIỜ (OT)': 'Làm thêm giờ',
+  'NỘI QUY CHUNG': 'Nội quy chung',
+};
+
 const AUTHORIZATION_SCOPE_LABELS = {
   SCOPE_SELF: 'Chính người dùng',
   SCOPE_DEPT_DIRECT: 'Phòng ban trực tiếp',
@@ -312,6 +323,14 @@ const labelFrom = (labels, value) => labels[value] || 'Chưa xác định';
 export const getRoleLabel = (value) => labelFrom(ROLE_LABELS, value);
 export const getDepartmentDomainLabel = (value) => labelFrom(DEPARTMENT_DOMAIN_LABELS, value);
 export const getPolicyVisibilityLabel = (value) => labelFrom(POLICY_VISIBILITY_LABELS, value);
+export const getPolicyCategoryLabel = (value) => labelFrom(POLICY_CATEGORY_LABELS, value);
+export const POLICY_CATEGORY_OPTIONS = [
+  { value: 'CHẤM CÔNG', label: 'Chấm công và thời gian làm việc' },
+  { value: 'NGHỈ PHÉP', label: 'Nghỉ phép và chế độ nghỉ' },
+  { value: 'TIỀN LƯƠNG', label: 'Tiền lương và phúc lợi' },
+  { value: 'VĂN HÓA DOANH NGHIỆP', label: 'Văn hóa và tác phong doanh nghiệp' },
+  { value: 'QUY CHẾ CHUNG', label: 'Quy chế chung' },
+];
 export const getPermissionLabel = (value) => labelFrom(PERMISSION_LABELS, value);
 export const DEPARTMENT_DOMAIN_OPTIONS = Object.entries(DEPARTMENT_DOMAIN_LABELS).map(([value, label]) => ({ value, label }));
 export const getAccountStatusLabel = (value) => labelFrom(ACCOUNT_STATUS_LABELS, value);

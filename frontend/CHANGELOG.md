@@ -1,5 +1,22 @@
 # Frontend Changelog
 
+2026-11-05 ; Changed - Chuẩn hóa thuật ngữ linh hoạt đầu giờ và hiển thị nguồn gốc tham số quy chế
+
+#### Mô tả:
+- Cập nhật `EmployeePolicies.jsx`:
+  + Thay toàn bộ thuật ngữ "ân hạn" bằng "Thời gian linh hoạt đầu giờ" / "Linh hoạt đầu giờ".
+  + Hiển thị tag phân biệt trực quan cạnh từng ô tham số: Màu xanh lá (`success`) "Trích xuất từ tài liệu" khi tham số bóc tách được từ văn bản (`is...FromDocument === true`) và Màu xanh dương nhạt / Slate (`default`) "Giữ nguyên cấu hình hiện tại" khi sử dụng cấu hình hệ thống đang chạy (`is...FromDocument === false`).
+  + Giữ nguyên cơ chế kiểm soát của HR: chỉ khi HR chủ động tích chọn "Xác nhận đồng bộ vào Cấu hình hệ thống" (`syncOperationalParameters`) thì backend mới thực hiện cập nhật `system_metadata`.
+- Bổ sung `getPolicyCategoryLabel` và `POLICY_CATEGORY_OPTIONS` vào `displayLabels.js` tuân thủ nghiêm ngặt Rule 9 (nhãn thuần tiếng Việt, không mã enum, không tiếng Anh).
+- Chuẩn hóa gợi ý câu hỏi trong `ChatbotWidget.jsx` về thời gian linh hoạt đầu giờ.
+- Kiểm tra toàn bộ mã nguồn frontend: `oxlint` đạt 0 errors, `vite build` thành công 100%.
+
+#### Notes:
+- Đảm bảo quyền quản lý `policy:manage` không cấp cho Admin IT theo đúng nguyên tắc MDO-RBAC.
+
+#### Pending:
+- Không có.
+
 2026-11-04 ; Changed - Dùng nhãn tiếng Việt chung cho nhân sự đang hoạt động trên trang giám sát
 
 #### Mô tả:

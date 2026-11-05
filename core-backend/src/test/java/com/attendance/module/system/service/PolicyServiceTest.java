@@ -122,6 +122,11 @@ class PolicyServiceTest {
         user.setId(1L);
         when(authenticatedUserService.getCurrentUser()).thenReturn(user);
 
+        when(systemMetadataService.getIntConfig("attendance_grace_period_late_minutes", 5)).thenReturn(5);
+        when(systemMetadataService.getLongConfig("attendance_penalty_per_incident", 50000L)).thenReturn(50000L);
+        when(systemMetadataService.getDoubleConfig("attendance_standard_work_hours_per_day", 8.0)).thenReturn(8.0);
+        when(systemMetadataService.getDoubleConfig("payroll_ot_rate_normal", 1.5)).thenReturn(1.5);
+
         org.springframework.web.multipart.MultipartFile file = mock(org.springframework.web.multipart.MultipartFile.class);
         when(file.isEmpty()).thenReturn(false);
         when(file.getOriginalFilename()).thenReturn("QuyChe2026.pdf");
@@ -137,6 +142,71 @@ class PolicyServiceTest {
         org.junit.jupiter.api.Assertions.assertEquals("QuyChe2026.pdf", res.getFileName());
         org.junit.jupiter.api.Assertions.assertEquals("PDF", res.getFileType());
         org.junit.jupiter.api.Assertions.assertEquals("Điều 1. Phạm vi áp dụng...", res.getExtractedText());
+        org.junit.jupiter.api.Assertions.assertEquals(10, res.getSuggestedGracePeriodMinutes());
+        org.junit.jupiter.api.Assertions.assertEquals(100000L, res.getSuggestedPenaltyAmount());
+        org.junit.jupiter.api.Assertions.assertEquals(8.0, res.getSuggestedStandardWorkHours());
+        org.junit.jupiter.api.Assertions.assertEquals(1.5, res.getSuggestedOtRateNormal());
+        org.junit.jupiter.api.Assertions.assertTrue(res.getIsGracePeriodFromDocument());
+        org.junit.jupiter.api.Assertions.assertTrue(res.getIsPenaltyAmountFromDocument());
+        org.junit.jupiter.api.Assertions.assertTrue(res.getIsStandardWorkHoursFromDocument());
+        org.junit.jupiter.api.Assertions.assertTrue(res.getIsOtRateNormalFromDocument());
+    }
+
+    @Test
+    void uploadDocumentFallbackToSystemMetadataWhenParametersMissing() throws Exception {
+        User user = new User();
+        user.setId(1L);
+        when(authenticatedUserService.getCurrentUser()).thenReturn(user);
+
+        when(systemMetadataService.getIntConfig("attendance_grace_period_late_minutes", 5)).thenReturn(15);
+        when(systemMetadataService.getLongConfig("attendance_penalty_per_incident", 50000L)).thenReturn(75000L);
+        when(systemMetadataService.getDoubleConfig("attendance_standard_work_hours_per_day", 8.0)).thenReturn(7.5);
+        when(systemMetadataService.getDoubleConfig("payroll_ot_rate_normal", 1.5)).thenReturn(2.0);
+
+        org.springframework.web.multipart.MultipartFile file = mock(org.springframework.web.multipart.MultipartFile.class);
+        when(file.isEmpty()).thenReturn(false);
+        when(file.getOriginalFilename()).thenReturn("ThongBaoChung.pdf");
+        when(file.getBytes()).thenReturn("sample pdf content".getBytes());
+        when(fileStorageService.uploadFile(any(), anyString(), anyLong())).thenReturn("http://localhost:9000/attendance/ThongBaoChung.pdf");
+        when(documentParserService.extractText(any(), anyString())).thenReturn("Nội quy chung không có số...");
+        when(documentParserService.extractParameters(any())).thenReturn(new com.attendance.module.chatbot.service.DocumentParserService.ExtractedParameters("NỘI QUY CHUNG", null, null, null, null));
+
+        PolicyDTO.DocumentUploadResponse res = policyService.uploadDocument(file);
+
+        org.junit.jupiter.api.Assertions.assertNotNull(res);
+        org.junit.jupiter.api.Assertions.assertEquals(15, res.getSuggestedGracePeriodMinutes());
+        org.junit.jupiter.api.Assertions.assertEquals(75000L, res.getSuggestedPenaltyAmount());
+        org.junit.jupiter.api.Assertions.assertEquals(7.5, res.getSuggestedStandardWorkHours());
+        org.junit.jupiter.api.Assertions.assertEquals(2.0, res.getSuggestedOtRateNormal());
+        org.junit.jupiter.api.Assertions.assertFalse(res.getIsGracePeriodFromDocument());
+        org.junit.jupiter.api.Assertions.assertFalse(res.getIsPenaltyAmountFromDocument());
+        org.junit.jupiter.api.Assertions.assertFalse(res.getIsStandardWorkHoursFromDocument());
+        org.junit.jupiter.api.Assertions.assertFalse(res.getIsOtRateNormalFromDocument());
+    }
+
+    @Test
+    void extractParametersFromTextReturnsExtractedAndFallbackCorrectly() {
+        when(systemMetadataService.getIntConfig("attendance_grace_period_late_minutes", 5)).thenReturn(12);
+        when(systemMetadataService.getLongConfig("attendance_penalty_per_incident", 50000L)).thenReturn(80000L);
+        when(systemMetadataService.getDoubleConfig("attendance_standard_work_hours_per_day", 8.0)).thenReturn(8.0);
+        when(systemMetadataService.getDoubleConfig("payroll_ot_rate_normal", 1.5)).thenReturn(1.5);
+
+        when(documentParserService.extractParameters("Văn bản thử nghiệm")).thenReturn(
+                new com.attendance.module.chatbot.service.DocumentParserService.ExtractedParameters("CHẾ TÀI & XỬ PHẠT", null, 120000L, 7.0, null)
+        );
+
+        PolicyDTO.ExtractParametersResponse res = policyService.extractParametersFromText("Văn bản thử nghiệm");
+
+        org.junit.jupiter.api.Assertions.assertNotNull(res);
+        org.junit.jupiter.api.Assertions.assertEquals("CHẾ TÀI & XỬ PHẠT", res.getDetectedCategory());
+        org.junit.jupiter.api.Assertions.assertEquals(12, res.getSuggestedGracePeriodMinutes());
+        org.junit.jupiter.api.Assertions.assertFalse(res.getIsGracePeriodFromDocument());
+        org.junit.jupiter.api.Assertions.assertEquals(120000L, res.getSuggestedPenaltyAmount());
+        org.junit.jupiter.api.Assertions.assertTrue(res.getIsPenaltyAmountFromDocument());
+        org.junit.jupiter.api.Assertions.assertEquals(7.0, res.getSuggestedStandardWorkHours());
+        org.junit.jupiter.api.Assertions.assertTrue(res.getIsStandardWorkHoursFromDocument());
+        org.junit.jupiter.api.Assertions.assertEquals(1.5, res.getSuggestedOtRateNormal());
+        org.junit.jupiter.api.Assertions.assertFalse(res.getIsOtRateNormalFromDocument());
     }
 
     @Test

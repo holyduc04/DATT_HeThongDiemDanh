@@ -1,5 +1,20 @@
 # Changelog
 
+2026-11-05 ; Added - Vector Semantic Evaluation và Dynamic Config Fallback cho Chatbot RAG
+
+#### Mô tả:
+- Hoàn thiện phân hệ Vector Semantic Anchor và Semantic Locator cho việc nhận diện cấu trúc quy chế và trích xuất tham số chấm công / lương.
+- Tích hợp Dynamic Config Fallback trong `PolicyService`: bảo toàn cấu hình hệ thống đang chạy (`system_metadata`) khi tài liệu tải lên không chứa tham số tương ứng, kèm theo cờ xác định nguồn gốc `is...FromDocument`.
+- Tái cấu trúc giao diện `EmployeePolicies.jsx`: chuẩn hóa nhãn "Thời gian linh hoạt đầu giờ", bổ sung tag trực quan nguồn gốc tham số (Trích xuất từ tài liệu / Giữ nguyên cấu hình hiện tại).
+- Cập nhật `displayLabels.js` bổ sung danh mục nhóm quy chế thuần tiếng Việt chuẩn Rule 9.
+- Đồng bộ OpenAPI contract và vượt qua 100% kiểm thử backend (18/18 tests PASS) và frontend build thành công.
+
+#### Notes:
+- Giữ vững cấu trúc phân quyền MDO-RBAC 4 vai trò cốt lõi.
+
+#### Pending:
+- Không có.
+
 2026-11-04 ; Added - Phân hệ trích xuất văn bản quy chế (PDF/Word), Personalized Fallback và Gemini LLM Chatbot (V84)
 
 #### Mô tả:

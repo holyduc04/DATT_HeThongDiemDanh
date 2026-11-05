@@ -106,4 +106,32 @@ class DocumentParserServiceTest {
         assertEquals(150000L, p3.suggestedPenaltyAmount());
     }
 
+    @Test
+    @DisplayName("Nên trả về null cho các tham số không được đề cập trong văn bản")
+    void shouldReturnNullForMissingParameters() {
+        String cultureDoc = """
+            QUY ĐỊNH VĂN HÓA DOANH NGHIỆP VÀ TÁC PHONG CÔNG SỞ
+            Điều 1. Trang phục công sở: Toàn thể nhân viên mặc áo sơ mi trắng, quần âu tối màu.
+            Điều 2. Tác phong làm việc văn minh, hòa nhã và bảo mật thông tin nội bộ công ty.
+        """;
+        var params = parser.extractParameters(cultureDoc);
+        assertEquals("VĂN HÓA DOANH NGHIỆP", params.detectedCategory());
+        assertNull(params.suggestedGracePeriodMinutes(), "Không được có thời gian linh hoạt trong quy định văn hóa");
+        assertNull(params.suggestedPenaltyAmount(), "Không được có mức phạt trong quy định văn hóa");
+        assertNull(params.suggestedStandardWorkHours(), "Không được có giờ làm chuẩn trong quy định văn hóa");
+        assertNull(params.suggestedOtRateNormal(), "Không được có hệ số OT trong quy định văn hóa");
+    }
+
+    @Test
+    @DisplayName("Nên phân loại chính xác các danh mục quy chế bằng Vector Semantic Anchors")
+    void shouldClassifyCategoriesBySemanticAnchors() {
+        String leaveDoc = "Chính sách nghỉ phép năm, chế độ nghỉ ốm đau thai sản và nghỉ việc riêng có hưởng lương.";
+        assertEquals("NGHỈ PHÉP", parser.detectCategoryBySemanticAnchors(leaveDoc));
+
+        String payrollDoc = "Quy định về thang bảng lương, phụ cấp chức vụ, tiền thưởng hiệu quả công việc và đóng bảo hiểm xã hội.";
+        assertEquals("TIỀN LƯƠNG", parser.detectCategoryBySemanticAnchors(payrollDoc));
+
+        String cultureDoc = "Quy tắc ứng xử nội bộ, chuẩn mực tác phong công sở, trang phục đi làm và bảo mật thông tin.";
+        assertEquals("VĂN HÓA DOANH NGHIỆP", parser.detectCategoryBySemanticAnchors(cultureDoc));
+    }
 }

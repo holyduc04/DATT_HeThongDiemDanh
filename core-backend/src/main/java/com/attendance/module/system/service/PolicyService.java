@@ -156,12 +156,26 @@ public class PolicyService {
 
         DocumentParserService.ExtractedParameters extractedParams = documentParserService.extractParameters(extractedText);
 
+        int currentGrace = systemMetadataService.getIntConfig("attendance_grace_period_late_minutes", 5);
+        long currentPenalty = systemMetadataService.getLongConfig("attendance_penalty_per_incident", 50000L);
+        double currentWorkHours = systemMetadataService.getDoubleConfig("attendance_standard_work_hours_per_day", 8.0);
+        double currentOtRate = systemMetadataService.getDoubleConfig("payroll_ot_rate_normal", 1.5);
+
+        boolean isGraceDoc = extractedParams.suggestedGracePeriodMinutes() != null;
+        boolean isPenaltyDoc = extractedParams.suggestedPenaltyAmount() != null;
+        boolean isWorkHoursDoc = extractedParams.suggestedStandardWorkHours() != null;
+        boolean isOtRateDoc = extractedParams.suggestedOtRateNormal() != null;
+
         PolicyDTO.DocumentUploadResponse response = new PolicyDTO.DocumentUploadResponse();
         response.setDetectedCategory(extractedParams.detectedCategory());
-        response.setSuggestedGracePeriodMinutes(extractedParams.suggestedGracePeriodMinutes());
-        response.setSuggestedPenaltyAmount(extractedParams.suggestedPenaltyAmount());
-        response.setSuggestedStandardWorkHours(extractedParams.suggestedStandardWorkHours());
-        response.setSuggestedOtRateNormal(extractedParams.suggestedOtRateNormal());
+        response.setSuggestedGracePeriodMinutes(isGraceDoc ? extractedParams.suggestedGracePeriodMinutes() : currentGrace);
+        response.setSuggestedPenaltyAmount(isPenaltyDoc ? extractedParams.suggestedPenaltyAmount() : currentPenalty);
+        response.setSuggestedStandardWorkHours(isWorkHoursDoc ? extractedParams.suggestedStandardWorkHours() : currentWorkHours);
+        response.setSuggestedOtRateNormal(isOtRateDoc ? extractedParams.suggestedOtRateNormal() : currentOtRate);
+        response.setIsGracePeriodFromDocument(isGraceDoc);
+        response.setIsPenaltyAmountFromDocument(isPenaltyDoc);
+        response.setIsStandardWorkHoursFromDocument(isWorkHoursDoc);
+        response.setIsOtRateNormalFromDocument(isOtRateDoc);
         response.setFileUrl(fileUrl);
         response.setFileName(originalFilename);
         response.setFileType(fileType);
@@ -172,12 +186,27 @@ public class PolicyService {
     @Transactional(readOnly = true)
     public PolicyDTO.ExtractParametersResponse extractParametersFromText(String text) {
         DocumentParserService.ExtractedParameters extractedParams = documentParserService.extractParameters(text);
+
+        int currentGrace = systemMetadataService.getIntConfig("attendance_grace_period_late_minutes", 5);
+        long currentPenalty = systemMetadataService.getLongConfig("attendance_penalty_per_incident", 50000L);
+        double currentWorkHours = systemMetadataService.getDoubleConfig("attendance_standard_work_hours_per_day", 8.0);
+        double currentOtRate = systemMetadataService.getDoubleConfig("payroll_ot_rate_normal", 1.5);
+
+        boolean isGraceDoc = extractedParams.suggestedGracePeriodMinutes() != null;
+        boolean isPenaltyDoc = extractedParams.suggestedPenaltyAmount() != null;
+        boolean isWorkHoursDoc = extractedParams.suggestedStandardWorkHours() != null;
+        boolean isOtRateDoc = extractedParams.suggestedOtRateNormal() != null;
+
         PolicyDTO.ExtractParametersResponse response = new PolicyDTO.ExtractParametersResponse();
         response.setDetectedCategory(extractedParams.detectedCategory());
-        response.setSuggestedGracePeriodMinutes(extractedParams.suggestedGracePeriodMinutes());
-        response.setSuggestedPenaltyAmount(extractedParams.suggestedPenaltyAmount());
-        response.setSuggestedStandardWorkHours(extractedParams.suggestedStandardWorkHours());
-        response.setSuggestedOtRateNormal(extractedParams.suggestedOtRateNormal());
+        response.setSuggestedGracePeriodMinutes(isGraceDoc ? extractedParams.suggestedGracePeriodMinutes() : currentGrace);
+        response.setSuggestedPenaltyAmount(isPenaltyDoc ? extractedParams.suggestedPenaltyAmount() : currentPenalty);
+        response.setSuggestedStandardWorkHours(isWorkHoursDoc ? extractedParams.suggestedStandardWorkHours() : currentWorkHours);
+        response.setSuggestedOtRateNormal(isOtRateDoc ? extractedParams.suggestedOtRateNormal() : currentOtRate);
+        response.setIsGracePeriodFromDocument(isGraceDoc);
+        response.setIsPenaltyAmountFromDocument(isPenaltyDoc);
+        response.setIsStandardWorkHoursFromDocument(isWorkHoursDoc);
+        response.setIsOtRateNormalFromDocument(isOtRateDoc);
         return response;
     }
 

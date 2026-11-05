@@ -187,6 +187,10 @@ export const EmployeePolicies = () => {
           penalty: res.suggestedPenaltyAmount,
           workHours: res.suggestedStandardWorkHours,
           ot: res.suggestedOtRateNormal,
+          isGraceDoc: Boolean(res.isGracePeriodFromDocument),
+          isPenaltyDoc: Boolean(res.isPenaltyAmountFromDocument),
+          isWorkHoursDoc: Boolean(res.isStandardWorkHoursFromDocument),
+          isOtRateDoc: Boolean(res.isOtRateNormalFromDocument),
         });
       }
     } catch (err) {
@@ -232,6 +236,10 @@ export const EmployeePolicies = () => {
           penalty: res.suggestedPenaltyAmount,
           workHours: res.suggestedStandardWorkHours,
           ot: res.suggestedOtRateNormal,
+          isGraceDoc: Boolean(res.isGracePeriodFromDocument),
+          isPenaltyDoc: Boolean(res.isPenaltyAmountFromDocument),
+          isWorkHoursDoc: Boolean(res.isStandardWorkHoursFromDocument),
+          isOtRateDoc: Boolean(res.isOtRateNormalFromDocument),
         });
         message.success('AI đã phân tích nội dung và trích xuất thành công các tham số!');
       } else {
@@ -714,9 +722,19 @@ export const EmployeePolicies = () => {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
                 <div>
-                  <Text type="secondary" className="text-xs block mb-1">
-                    Linh hoạt đầu giờ:
-                  </Text>
+                  <div className="flex items-center justify-between gap-1 mb-1">
+                    <Text type="secondary" className="text-xs">
+                      Linh hoạt đầu giờ:
+                    </Text>
+                    {extractedInfo && (
+                      <Tag
+                        color={extractedInfo.isGraceDoc ? 'success' : 'default'}
+                        className="text-[10px] leading-tight px-1.5 py-0 mr-0"
+                      >
+                        {extractedInfo.isGraceDoc ? 'Trích xuất từ tài liệu' : 'Giữ nguyên cấu hình hiện tại'}
+                      </Tag>
+                    )}
+                  </div>
                   <Form.Item name="gracePeriodMinutes" noStyle>
                     <InputNumber
                       placeholder="Chưa có"
@@ -728,9 +746,19 @@ export const EmployeePolicies = () => {
                   </Form.Item>
                 </div>
                 <div>
-                  <Text type="secondary" className="text-xs block mb-1">
-                    Mức phạt đi muộn:
-                  </Text>
+                  <div className="flex items-center justify-between gap-1 mb-1">
+                    <Text type="secondary" className="text-xs">
+                      Mức phạt đi muộn:
+                    </Text>
+                    {extractedInfo && (
+                      <Tag
+                        color={extractedInfo.isPenaltyDoc ? 'success' : 'default'}
+                        className="text-[10px] leading-tight px-1.5 py-0 mr-0"
+                      >
+                        {extractedInfo.isPenaltyDoc ? 'Trích xuất từ tài liệu' : 'Giữ nguyên cấu hình hiện tại'}
+                      </Tag>
+                    )}
+                  </div>
                   <Form.Item name="penaltyAmount" noStyle>
                     <InputNumber
                       placeholder="Chưa có"
@@ -744,9 +772,19 @@ export const EmployeePolicies = () => {
                   </Form.Item>
                 </div>
                 <div>
-                  <Text type="secondary" className="text-xs block mb-1">
-                    Giờ làm chuẩn:
-                  </Text>
+                  <div className="flex items-center justify-between gap-1 mb-1">
+                    <Text type="secondary" className="text-xs">
+                      Giờ làm chuẩn:
+                    </Text>
+                    {extractedInfo && (
+                      <Tag
+                        color={extractedInfo.isWorkHoursDoc ? 'success' : 'default'}
+                        className="text-[10px] leading-tight px-1.5 py-0 mr-0"
+                      >
+                        {extractedInfo.isWorkHoursDoc ? 'Trích xuất từ tài liệu' : 'Giữ nguyên cấu hình hiện tại'}
+                      </Tag>
+                    )}
+                  </div>
                   <Form.Item name="standardWorkHours" noStyle>
                     <InputNumber
                       placeholder="Chưa có"
@@ -759,9 +797,19 @@ export const EmployeePolicies = () => {
                   </Form.Item>
                 </div>
                 <div>
-                  <Text type="secondary" className="text-xs block mb-1">
-                    Hệ số OT thường:
-                  </Text>
+                  <div className="flex items-center justify-between gap-1 mb-1">
+                    <Text type="secondary" className="text-xs">
+                      Hệ số OT thường:
+                    </Text>
+                    {extractedInfo && (
+                      <Tag
+                        color={extractedInfo.isOtRateDoc ? 'success' : 'default'}
+                        className="text-[10px] leading-tight px-1.5 py-0 mr-0"
+                      >
+                        {extractedInfo.isOtRateDoc ? 'Trích xuất từ tài liệu' : 'Giữ nguyên cấu hình hiện tại'}
+                      </Tag>
+                    )}
+                  </div>
                   <Form.Item name="otRateNormal" noStyle>
                     <InputNumber
                       placeholder="Chưa có"

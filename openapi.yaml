@@ -1676,6 +1676,49 @@ paths:
             '*/*':
               schema:
                 $ref: '#/components/schemas/ApiResponseResponse'
+  /api/v1/policies/upload-document:
+    post:
+      tags:
+      - Policy Catalog
+      summary: Tải lên tài liệu chính sách (PDF/DOCX) và tự động bóc tách nội dung
+      operationId: uploadDocument
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              required:
+              - file
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseDocumentUploadResponse'
+  /api/v1/policies/extract-parameters:
+    post:
+      tags:
+      - Policy Catalog
+      summary: Phân tích nội dung văn bản để tự động trích xuất các tham số vận hành
+      operationId: extractParameters
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExtractParametersRequest'
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseExtractParametersResponse'
   /api/v1/payroll/workflow/revisions/{id}/verify:
     post:
       tags:
@@ -4646,13 +4689,13 @@ components:
         updatedAt:
           type: string
           format: date-time
-        staff:
-          type: boolean
         manager:
           type: boolean
-        specialist:
+        staff:
           type: boolean
         director:
+          type: boolean
+        specialist:
           type: boolean
     Permission:
       type: object
@@ -6668,6 +6711,127 @@ components:
         finalSalary:
           type: integer
           format: int64
+    ApiResponseDocumentUploadResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          $ref: '#/components/schemas/DocumentUploadResponse'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
+    DocumentUploadResponse:
+      type: object
+      properties:
+        fileUrl:
+          type: string
+        fileName:
+          type: string
+        fileType:
+          type: string
+        extractedText:
+          type: string
+        detectedCategory:
+          type: string
+        suggestedGracePeriodMinutes:
+          type: integer
+          format: int32
+        suggestedPenaltyAmount:
+          type: integer
+          format: int64
+        suggestedStandardWorkHours:
+          type: number
+          format: double
+        suggestedOtRateNormal:
+          type: number
+          format: double
+        isGracePeriodFromDocument:
+          type: boolean
+        isPenaltyAmountFromDocument:
+          type: boolean
+        isStandardWorkHoursFromDocument:
+          type: boolean
+        isOtRateNormalFromDocument:
+          type: boolean
+      description: Dữ liệu trả về (payload)
+    ExtractParametersRequest:
+      required:
+      - text
+      type: object
+      properties:
+        text:
+          type: string
+    ApiResponseExtractParametersResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          $ref: '#/components/schemas/ExtractParametersResponse'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
+    ExtractParametersResponse:
+      type: object
+      properties:
+        detectedCategory:
+          type: string
+        suggestedGracePeriodMinutes:
+          type: integer
+          format: int32
+        suggestedPenaltyAmount:
+          type: integer
+          format: int64
+        suggestedStandardWorkHours:
+          type: number
+          format: double
+        suggestedOtRateNormal:
+          type: number
+          format: double
+        isGracePeriodFromDocument:
+          type: boolean
+        isPenaltyAmountFromDocument:
+          type: boolean
+        isStandardWorkHoursFromDocument:
+          type: boolean
+        isOtRateNormalFromDocument:
+          type: boolean
+      description: Dữ liệu trả về (payload)
     ApiResponsePayrollRevision:
       type: object
       properties:
@@ -10461,13 +10625,13 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SortObject'
+        last:
+          type: boolean
         first:
           type: boolean
         numberOfElements:
           type: integer
           format: int32
-        last:
-          type: boolean
         pageable:
           $ref: '#/components/schemas/PageableObject'
         empty:
@@ -10489,9 +10653,9 @@ components:
         pageSize:
           type: integer
           format: int32
-        paged:
-          type: boolean
         unpaged:
+          type: boolean
+        paged:
           type: boolean
     SortObject:
       type: object

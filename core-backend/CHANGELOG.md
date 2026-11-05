@@ -1,5 +1,21 @@
 # Core Backend Changelog
 
+2026-11-05 ; Added - Vector Semantic Evaluation và Dynamic Config Fallback cho Chatbot RAG
+
+#### Mô tả:
+- Cập nhật `PolicyService`: Tích hợp cơ chế fallback động về cấu hình hệ thống hiện hành từ `SystemMetadataService` cho 4 tham số vận hành (`attendance_grace_period_late_minutes`, `attendance_penalty_per_incident`, `attendance_standard_work_hours_per_day`, `payroll_ot_rate_normal`) trong cả `uploadDocument` và `extractParametersFromText`.
+- Thiết lập cờ trạng thái nguồn gốc tham số (`isGracePeriodFromDocument`, `isPenaltyAmountFromDocument`, `isStandardWorkHoursFromDocument`, `isOtRateNormalFromDocument`): Gán `true` khi trích xuất được từ văn bản và `false` khi fallback về cấu hình hiện hành của hệ thống.
+- Tuyệt đối không hardcode đè giá trị mặc định làm mất cấu hình đang chạy của doanh nghiệp.
+- Cập nhật và bổ sung unit tests trong `PolicyServiceTest` xác nhận hoạt động của cờ nguồn gốc và fallback chính xác (18/18 tests trong toàn bộ suite Policy PASS 100%).
+- Tái sinh và đồng bộ OpenAPI contract (`openapi.json` và `openapi.yaml`) thông qua `OpenApiGeneratorTest`.
+
+#### Notes:
+- Tuân thủ Rule 4 và Rule 6: sinh lại OpenAPI bằng kiểm thử tự động, đồng bộ trực tiếp vào `core-backend/`.
+- Không có breaking changes đối với API contracts hiện hành.
+
+#### Pending:
+- Tiếp tục tối ưu hóa độ chính xác của Semantic Anchors khi tài liệu chứa nhiều bảng biểu phức tạp.
+
 2026-11-04 ; Added - Phân hệ trích xuất văn bản quy chế (PDF/Word), Personalized Fallback và Gemini LLM Chatbot (V84)
 
 #### Mô tả:

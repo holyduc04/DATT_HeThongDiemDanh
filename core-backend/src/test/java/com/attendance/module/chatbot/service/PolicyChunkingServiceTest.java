@@ -81,4 +81,64 @@ class PolicyChunkingServiceTest {
         assertEquals("SEC_1", chunks.get(0).getSectionCode());
         assertEquals("SEC_2", chunks.get(1).getSectionCode());
     }
+
+    @Test
+    @DisplayName("Nên bóc tách cấu trúc Chương, Mục, Khoản và Phân cấp số (1., 1.1.)")
+    void shouldExtractHierarchicalAndAdministrativeStructures() {
+        String docWithChapters = """
+                # Chương I. Quy định Chung
+                Nội dung quy định chung của công ty.
+                
+                # Chương II. Quyền hạn và Nghĩa vụ
+                Nội dung quyền hạn và nghĩa vụ của người lao động.
+                """;
+
+        List<PolicyChunkingService.RawChunk> chunks = service.splitIntoChunks(
+                "Nội quy Lao động 2026",
+                docWithChapters,
+                "MOCK",
+                "default"
+        );
+
+        assertEquals(2, chunks.size());
+        assertEquals("CHUONG_I", chunks.get(0).getSectionCode());
+        assertEquals("CHUONG_II", chunks.get(1).getSectionCode());
+        assertTrue(chunks.get(0).getEnrichedContent().contains("[Nội quy: Nội quy Lao động 2026]"));
+
+        String docWithNumbering = """
+                1. Thời gian làm việc và nghỉ ngơi
+                Toàn bộ nhân viên làm việc 8 giờ mỗi ngày.
+                
+                1.1. Thời gian linh hoạt đầu giờ
+                Cho phép linh hoạt 15 phút đầu ca.
+                
+                2. Chế độ lương và phụ cấp
+                Thực hiện chi trả lương vào ngày 05 hàng tháng.
+                """;
+
+        List<PolicyChunkingService.RawChunk> chunksNum = service.splitIntoChunks(
+                "Chính sách Nhân sự",
+                docWithNumbering,
+                "MOCK",
+                "default"
+        );
+
+        assertEquals(3, chunksNum.size());
+        assertEquals("MUC_1", chunksNum.get(0).getSectionCode());
+        assertEquals("MUC_1_1", chunksNum.get(1).getSectionCode());
+        assertEquals("MUC_2", chunksNum.get(2).getSectionCode());
+        assertTrue(chunksNum.get(0).getEnrichedContent().contains("[Chính sách: Chính sách Nhân sự]"));
+    }
+
+    @Test
+    @DisplayName("Nên nhận diện đúng prefix động cho từng loại văn bản")
+    void shouldResolveDynamicPrefixCorrectly() {
+        assertEquals("Nội quy", service.resolveDocumentPrefix("Nội quy lao động năm 2026"));
+        assertEquals("Chính sách", service.resolveDocumentPrefix("Chính sách làm việc từ xa"));
+        assertEquals("Quyết định", service.resolveDocumentPrefix("Quyết định ban hành phụ cấp"));
+        assertEquals("Quy chế", service.resolveDocumentPrefix("Quy chế tài chính"));
+        assertEquals("Quy định", service.resolveDocumentPrefix("Quy định bảo mật"));
+        assertEquals("Thông báo", service.resolveDocumentPrefix("Thông báo lịch nghỉ lễ"));
+        assertEquals("Văn bản", service.resolveDocumentPrefix("Tài liệu hướng dẫn"));
+    }
 }
