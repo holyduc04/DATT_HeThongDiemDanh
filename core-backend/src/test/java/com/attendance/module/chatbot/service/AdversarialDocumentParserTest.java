@@ -154,4 +154,42 @@ class AdversarialDocumentParserTest {
         assertEquals(2.0, response.getSuggestedOtRateNormal(), "Phải giữ nguyên hệ số 2.0 cấu hình hiện tại, không được reset về 1.5");
         assertFalse(response.getIsOtRateNormalFromDocument());
     }
+
+    @Test
+    @DisplayName("Kịch bản 6: Dùng các từ đồng nghĩa và biến thể nghiệp vụ HR (Dung sai, Cấn trừ, Định mức, Phụ trội)")
+    void shouldExtractParametersUsingSynonymsAndNearSynonyms() {
+        String synonymDoc = """
+            QUY ĐỊNH VẬN HÀNH CA KÍP MỚI
+            1. Dung sai đi muộn cho phép là 10 min đầu ca.
+            2. Vượt quá mức trên, nhân viên sẽ bị cấn trừ 200 ngàn đồng mỗi lần.
+            3. Định mức làm việc chuẩn là 8 tiếng mỗi ngày.
+            4. Tăng ca phụ trội ngày thường hưởng hệ số 2.0.
+        """;
+
+        var params = parser.extractParameters(synonymDoc);
+
+        assertEquals("CHẤM CÔNG", params.detectedCategory());
+        assertEquals(10, params.suggestedGracePeriodMinutes(), "Phải nhận diện 'dung sai đi muộn 10 min'");
+        assertEquals(200000L, params.suggestedPenaltyAmount(), "Phải nhận diện 'cấn trừ 200 ngàn đồng'");
+        assertEquals(8.0, params.suggestedStandardWorkHours(), "Phải nhận diện 'định mức làm việc chuẩn là 8 tiếng'");
+        assertEquals(2.0, params.suggestedOtRateNormal(), "Phải nhận diện 'tăng ca phụ trội hưởng hệ số 2.0'");
+    }
+
+    @Test
+    @DisplayName("Kịch bản 7: Từ ngữ khẩu ngữ thực tế (Xê dịch đầu giờ, Trừ tiền chuyên cần, Tính tiền OT 150%)")
+    void shouldExtractParametersUsingColloquialAndAlternativePhrasings() {
+        String colloquialDoc = """
+            Thông báo điều chỉnh nội bộ:
+            - Chấp nhận xê dịch tối đa 12 phút đầu ca sáng.
+            - Vi phạm sẽ bị trừ 50k vào tiền chuyên cần cuối tháng.
+            - Đi làm tăng ca ngoài giờ tính tiền OT 150% lương.
+        """;
+
+        var params = parser.extractParameters(colloquialDoc);
+
+        assertEquals(12, params.suggestedGracePeriodMinutes(), "Phải nhận diện 'xê dịch tối đa 12 phút'");
+        assertEquals(50000L, params.suggestedPenaltyAmount(), "Phải nhận diện 'trừ 50k vào tiền chuyên cần'");
+        assertEquals(1.5, params.suggestedOtRateNormal(), "Phải nhận diện 'OT 150% lương' -> 1.5");
+        assertNull(params.suggestedStandardWorkHours(), "Không nói giờ chuẩn -> null");
+    }
 }
