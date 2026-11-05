@@ -1,5 +1,33 @@
 # Changelog
 
+2026-11-05 ; Added - Tra cứu thông tin cá nhân và dữ liệu thời gian thực của nhân viên qua Chatbot AI (Personalized Inquiry)
+
+#### Mô tả:
+- Triển khai `UserPersonalContextService` trong `core-backend`:
+  + Thu thập và tổng hợp dữ liệu cá nhân theo thời gian thực của nhân viên đang đăng nhập (`currentUser`):
+    * Chấm công hôm nay: giờ check-in, giờ check-out, trạng thái chuẩn hóa tiếng Việt (Đúng giờ, Đi muộn, Làm từ xa...).
+    * Thống kê tháng hiện tại: số ngày làm việc thực tế, số lần đi muộn.
+    * Quỹ phép năm: số ngày phép khả dụng, số ngày phép đã đăng ký/giữ chỗ từ `AnnualLeaveService.balance` (kèm fallback an toàn về `user.leaveBalance`).
+    * Thông tin tổ chức: Phòng ban và đích danh Trưởng phòng quản lý trực tiếp (Line Manager) kèm email liên hệ.
+  + Phương thức `isPersonalInquiry`: Nhận diện thông minh các câu hỏi về thông tin cá nhân của nhân viên (hôm nay đã chấm công chưa, còn bao nhiêu ngày phép, tháng này đi muộn mấy lần, trưởng phòng của tôi là ai...).
+  + Phương thức `formatContextForPrompt`: Định dạng khối dữ liệu chuẩn hóa để nạp vào prompt của LLM.
+  + Phương thức `formatAttendanceStatus`: Ánh xạ toàn bộ danh mục trạng thái điểm danh sang tiếng Việt theo Rule 9.
+- Nâng cấp `PolicyChatService`:
+  + Tích hợp khối thông tin cá nhân thời gian thực vào System Instruction và Prompt của Gemini Chatbot khi người dùng gửi câu hỏi cá nhân hoặc câu hỏi kết hợp chính sách.
+  + Cài đặt `generatePersonalMockAnswer`: Trả lời trực tiếp bằng số liệu cá nhân chính xác khi Gemini LLM bận, ngoại tuyến hoặc chưa cấu hình API Key.
+  + Bảo mật dữ liệu tuyệt đối: Chỉ truy xuất thông tin của chính `currentUser` từ Spring Security context, không cho phép can thiệp userId từ bên ngoài.
+- Bổ sung bộ Unit Tests toàn diện:
+  + `UserPersonalContextServiceTest`: 5 test cases kiểm thử tổng hợp dữ liệu chấm công hôm nay, thống kê tháng, fallback phép năm, format prompt và nhận diện ý định câu hỏi.
+  + `PolicyChatServiceTest`: Mở rộng lên 8 test cases kiểm thử phản hồi câu hỏi chấm công hôm nay, ngày phép năm, số lần đi muộn tháng này, thông tin line manager, LLM grounding và kiểm soát bảo mật danh tính.
+  + Toàn bộ 59/59 unit tests trong suite chatbot & policy đạt tỷ lệ PASS 100%.
+
+#### Notes:
+- Tuân thủ nghiêm ngặt Clean Architecture và nguyên tắc bảo vệ quyền riêng tư cá nhân.
+- Không thay đổi API contract hay DB schema.
+
+#### Pending:
+- Không có.
+
 2026-11-05 ; Changed - Quy chuẩn Tự sinh Test Case Độc lập cho Agent Review và Adversarial Test Suite
 
 #### Mô tả:

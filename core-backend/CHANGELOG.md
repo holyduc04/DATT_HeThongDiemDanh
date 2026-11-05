@@ -1,5 +1,64 @@
 # Core Backend Changelog
 
+2026-11-05 ; Added - Thẩm định độc lập & Kiểm thử đối kháng (Adversarial Tests) cho tính năng Tra cứu cá nhân qua Chatbot
+
+#### Mô tả:
+- Thiết kế và triển khai bộ kiểm thử đối kháng độc lập của QA Reviewer `ReviewerPersonalizedChatAdversarialTest`:
+  + Nhóm 1 (7 Verification Tests theo script Coder):
+    * TC-VERIFY-01: Happy-path điểm danh check-in và check-out hôm nay khi đã hoàn thành điểm danh (Đúng giờ).
+    * TC-VERIFY-02: Happy-path tra cứu số ngày phép năm khả dụng và giữ chỗ từ `AnnualLeaveService.Balance`.
+    * TC-VERIFY-03: Happy-path thống kê ngày làm việc thực tế và số lần đi muộn trong tháng.
+    * TC-VERIFY-04: Happy-path tra cứu danh tính Trưởng phòng quản lý trực tiếp (Line Manager) kèm email.
+    * TC-VERIFY-05: Happy-path định dạng khối `Personal Context Prompt` cấu trúc chuẩn mực cho LLM.
+    * TC-VERIFY-06: Happy-path ủy quyền và tiêm Personal Context vào Gemini LLM Prompt khi LLM khả dụng.
+    * TC-VERIFY-07: Happy-path kích hoạt fallback hướng dẫn liên hệ Trưởng phòng/HR khi câu hỏi ngoài phạm vi.
+  + Nhóm 2 (9 Adversarial & Security Tests vượt ngoài script Coder):
+    * TC-ADV-01 (Edge case 1): Nhân viên mới vào làm, hoàn toàn chưa có bản ghi chấm công (hôm nay rỗng, tháng rỗng) -> hệ thống xử lý an toàn, nhắc nhở chấm công, không phát sinh NPE.
+    * TC-ADV-02 (Edge case 2): Phòng ban chưa gán Trưởng phòng (manager = null) hoặc user chưa có phòng ban -> fallback báo thông tin chưa cấu hình, khuyên liên hệ HR.
+    * TC-ADV-03 (Edge case 3): `AnnualLeaveService` ném Exception -> fallback mượt mà sang `user.getLeaveBalance()`, xử lý an toàn cả khi `leaveBalance == null`.
+    * TC-ADV-04 (Edge case 4): Nhân viên check-in nhiều lần trong ngày (ca sáng/ca chiều) -> lấy chính xác bản ghi check-in mới nhất theo `checkInTime desc`.
+    * TC-ADV-05 (Adversarial Language 5): Kiểm tra câu hỏi khẩu ngữ/thân mật tiếng Việt ("Hôm nay mình check-in chưa?", "quỹ ngày phép của em còn mấy ngày?", "sếp của mình là ai") và câu từ lóng/viết tắt ("hôm nay t checkin chưa", "quỹ nghỉ của tao còn nhiêu ngày") -> nhận diện chuẩn và fallback an toàn không gây exception.
+    * TC-ADV-06 (Security & Privacy 6): Chống tấn công khai thác chéo thông tin (Cross-user query / IDOR) -> Chatbot chỉ đọc dữ liệu của `currentUser` từ Spring Security context, tuyệt đối không truy vấn DB theo ID ngoài luồng do user hỏi.
+    * TC-ADV-07 (Edge case 7): Xử lý an toàn tin nhắn rỗng, khoảng trắng, ký tự đặc biệt, XSS payload và SQL Injection.
+    * TC-ADV-08 (Edge case 8): Phòng ban có `DepartmentEntity` nhưng tên phòng ban là chuỗi rỗng/khoảng trắng -> fallback về "Chưa phân bổ".
+    * TC-ADV-09 (Robustness 9): Xử lý an toàn trường hợp `User` là `null` trong cả Service và Chat Mock mà không bị crash.
+- Kết quả kiểm thử thực tế độc lập: 16/16 tests PASS 100% qua `mvn test "-Dtest=ReviewerPersonalizedChatAdversarialTest"`.
+
+#### Notes:
+- Tuân thủ nghiêm ngặt Rule 13 (AGENTS.md) về kiểm thử độc kháng độc lập đối với tính năng AI Chatbot.
+- Không sửa mã nguồn sản phẩm (Read-only trên production code).
+
+#### Pending:
+- Không có.
+
+2026-11-05 ; Added - Tra cứu thông tin cá nhân và dữ liệu thời gian thực của nhân viên qua Chatbot AI (Personalized Inquiry)
+
+#### Mô tả:
+- Triển khai `UserPersonalContextService`:
+  + Thu thập và tổng hợp dữ liệu cá nhân theo thời gian thực của nhân viên đang đăng nhập (`currentUser`):
+    * Chấm công hôm nay: giờ check-in, giờ check-out, trạng thái chuẩn hóa tiếng Việt (Đúng giờ, Đi muộn, Làm từ xa...).
+    * Thống kê tháng hiện tại: số ngày làm việc thực tế, số lần đi muộn.
+    * Quỹ phép năm: số ngày phép khả dụng, số ngày phép đã đăng ký/giữ chỗ từ `AnnualLeaveService.balance` (kèm fallback an toàn về `user.leaveBalance`).
+    * Thông tin tổ chức: Phòng ban và đích danh Trưởng phòng quản lý trực tiếp (Line Manager) kèm email liên hệ.
+  + Phương thức `isPersonalInquiry`: Nhận diện thông minh các câu hỏi về thông tin cá nhân của nhân viên (hôm nay đã chấm công chưa, còn bao nhiêu ngày phép, tháng này đi muộn mấy lần, trưởng phòng của tôi là ai...).
+  + Phương thức `formatContextForPrompt`: Định dạng khối dữ liệu chuẩn hóa để nạp vào prompt của LLM.
+  + Phương thức `formatAttendanceStatus`: Ánh xạ toàn bộ danh mục trạng thái điểm danh sang tiếng Việt theo Rule 9.
+- Nâng cấp `PolicyChatService`:
+  + Tích hợp khối thông tin cá nhân thời gian thực vào System Instruction và Prompt của Gemini Chatbot khi người dùng gửi câu hỏi cá nhân hoặc câu hỏi kết hợp chính sách.
+  + Cài đặt `generatePersonalMockAnswer`: Trả lời trực tiếp bằng số liệu cá nhân chính xác khi Gemini LLM bận, ngoại tuyến hoặc chưa cấu hình API Key.
+  + Bảo mật dữ liệu tuyệt đối: Chỉ truy xuất thông tin của chính `currentUser` từ Spring Security context, không cho phép can thiệp userId từ bên ngoài.
+- Bổ sung bộ Unit Tests toàn diện:
+  + `UserPersonalContextServiceTest`: 5 test cases kiểm thử tổng hợp dữ liệu chấm công hôm nay, thống kê tháng, fallback phép năm, format prompt và nhận diện ý định câu hỏi.
+  + `PolicyChatServiceTest`: Mở rộng lên 8 test cases kiểm thử phản hồi câu hỏi chấm công hôm nay, ngày phép năm, số lần đi muộn tháng này, thông tin line manager, LLM grounding và kiểm soát bảo mật danh tính.
+  + Toàn bộ 59/59 unit tests trong suite chatbot & policy đạt tỷ lệ PASS 100%.
+
+#### Notes:
+- Tuân thủ nghiêm ngặt Clean Architecture và nguyên tắc bảo vệ quyền riêng tư cá nhân.
+- Không thay đổi API contract hay DB schema.
+
+#### Pending:
+- Không có.
+
 2026-11-05 ; Changed - Bổ sung Adversarial Test Suite và Vá lỗi Regex thụt lề, Ngôn ngữ chat ngắn cho Chatbot RAG
 
 #### Mô tả:

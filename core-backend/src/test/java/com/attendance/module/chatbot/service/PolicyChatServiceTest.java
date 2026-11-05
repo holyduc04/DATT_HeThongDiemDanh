@@ -40,6 +40,9 @@ class PolicyChatServiceTest {
     @Mock
     private AuthenticatedUserService authenticatedUserService;
 
+    @Mock
+    private UserPersonalContextService userPersonalContextService;
+
     private PolicyChatService chatService;
 
     private User currentUser;
@@ -66,6 +69,7 @@ class PolicyChatServiceTest {
                 .fullName("Trần Nhân Viên")
                 .email("nhanvien@congty.com")
                 .departmentEntity(department)
+                .leaveBalance(12)
                 .build();
 
         policy1 = Policy.builder()
@@ -80,8 +84,15 @@ class PolicyChatServiceTest {
         when(authenticatedUserService.getCurrentUser()).thenReturn(currentUser);
         when(policyRepository.findAllByIsActiveTrueOrderByUpdatedAtDesc()).thenReturn(List.of(policy1));
         when(policyRepository.findAllById(anySet())).thenReturn(List.of(policy1));
+        when(userPersonalContextService.formatContextForPrompt(any())).thenReturn("");
 
-        chatService = new PolicyChatService(embeddingService, chatClient, policyRepository, authenticatedUserService);
+        chatService = new PolicyChatService(
+                embeddingService,
+                chatClient,
+                policyRepository,
+                authenticatedUserService,
+                userPersonalContextService
+        );
     }
 
     @Test
@@ -89,6 +100,7 @@ class PolicyChatServiceTest {
     void shouldTriggerPersonalizedFallbackWhenOutOfScope() {
         when(embeddingService.searchRelevantChunks(anyString(), anySet(), anyInt(), anyDouble()))
                 .thenReturn(Collections.emptyList());
+        when(userPersonalContextService.isPersonalInquiry(anyString())).thenReturn(false);
 
         ChatRequest request = ChatRequest.builder().message("Thời tiết ngày mai thế nào?").build();
         ChatResponse response = chatService.chat(request);
@@ -117,6 +129,7 @@ class PolicyChatServiceTest {
 
         when(embeddingService.searchRelevantChunks(anyString(), anySet(), anyInt(), anyDouble()))
                 .thenReturn(List.of(scoredChunk));
+        when(userPersonalContextService.isPersonalInquiry(anyString())).thenReturn(false);
 
         when(chatClient.isAvailable()).thenReturn(true);
         when(chatClient.generateResponse(anyString(), anyString()))
@@ -150,6 +163,7 @@ class PolicyChatServiceTest {
 
         when(embeddingService.searchRelevantChunks(anyString(), anySet(), anyInt(), anyDouble()))
                 .thenReturn(List.of(scoredChunk));
+        when(userPersonalContextService.isPersonalInquiry(anyString())).thenReturn(false);
 
         when(chatClient.isAvailable()).thenReturn(true);
         // LLM trả về null do timeout hoặc 503
@@ -164,5 +178,137 @@ class PolicyChatServiceTest {
         assertTrue(response.getReply().contains("150% ngày thường"));
         assertEquals(1, response.getSources().size());
         assertEquals("DIEU_5", response.getSources().get(0).getSectionCode());
+    }
+
+    @Test
+    @DisplayName("CÂU HỎI CÁ NHÂN: Nhân viên hỏi chấm công hôm nay -> Trả lời đúng giờ check-in và trạng thái")
+    void shouldAnswerTodayCheckInWhenEmployeeAsksPersonalAttendance() {
+        String userMsg = "Hôm nay tôi đã chấm công chưa?";
+        when(userPersonalContextService.isPersonalInquiry(userMsg)).thenReturn(true);
+        when(embeddingService.searchRelevantChunks(eq(userMsg), anySet(), anyInt(), anyDouble()))
+                .thenReturn(Collections.emptyList());
+
+        UserPersonalContextService.UserPersonalSummary summary = new UserPersonalContextService.UserPersonalSummary(
+                5L, "Trần Nhân Viên", "nhanvien@congty.com",
+                "Phòng Kỹ Thuật", "Nguyễn Văn Trưởng", "truong.nv@congty.com",
+                "Đúng giờ", "08:15:30", "Chưa check-out",
+                12, 0, 10, 1
+        );
+        when(userPersonalContextService.getPersonalSummary(currentUser)).thenReturn(summary);
+        when(chatClient.isAvailable()).thenReturn(false);
+
+        ChatRequest request = ChatRequest.builder().message(userMsg).build();
+        ChatResponse response = chatService.chat(request);
+
+        assertFalse(response.isFallback(), "Không được đánh dấu fallback");
+        assertTrue(response.getSources().isEmpty(), "Không trích dẫn nhầm policy");
+        assertNotNull(response.getReply());
+        assertTrue(response.getReply().contains("Trần Nhân Viên"));
+        assertTrue(response.getReply().contains("08:15:30"));
+        assertTrue(response.getReply().contains("Đúng giờ"));
+        assertTrue(response.getReply().contains("chưa check-out"));
+    }
+
+    @Test
+    @DisplayName("CÂU HỎI CÁ NHÂN: Nhân viên hỏi ngày phép -> Trả lời đúng số ngày phép khả dụng")
+    void shouldAnswerRemainingLeaveDaysWhenEmployeeAsksLeaveBalance() {
+        String userMsg = "Tôi còn bao nhiêu ngày phép?";
+        when(userPersonalContextService.isPersonalInquiry(userMsg)).thenReturn(true);
+        when(embeddingService.searchRelevantChunks(eq(userMsg), anySet(), anyInt(), anyDouble()))
+                .thenReturn(Collections.emptyList());
+
+        UserPersonalContextService.UserPersonalSummary summary = new UserPersonalContextService.UserPersonalSummary(
+                5L, "Trần Nhân Viên", "nhanvien@congty.com",
+                "Phòng Kỹ Thuật", "Nguyễn Văn Trưởng", "truong.nv@congty.com",
+                "Đúng giờ", "08:15:30", "17:30:00",
+                14, 1, 11, 2
+        );
+        when(userPersonalContextService.getPersonalSummary(currentUser)).thenReturn(summary);
+        when(chatClient.isAvailable()).thenReturn(false);
+
+        ChatRequest request = ChatRequest.builder().message(userMsg).build();
+        ChatResponse response = chatService.chat(request);
+
+        assertFalse(response.isFallback());
+        assertNotNull(response.getReply());
+        assertTrue(response.getReply().contains("11 ngày"));
+        assertTrue(response.getReply().contains("2 ngày"));
+    }
+
+    @Test
+    @DisplayName("CÂU HỎI CÁ NHÂN: Nhân viên hỏi thống kê đi muộn tháng này -> Trả lời đúng số lần đi muộn")
+    void shouldAnswerLateStatisticsWhenEmployeeAsksLateCount() {
+        String userMsg = "Tháng này tôi đi muộn mấy lần?";
+        when(userPersonalContextService.isPersonalInquiry(userMsg)).thenReturn(true);
+        when(embeddingService.searchRelevantChunks(eq(userMsg), anySet(), anyInt(), anyDouble()))
+                .thenReturn(Collections.emptyList());
+
+        UserPersonalContextService.UserPersonalSummary summary = new UserPersonalContextService.UserPersonalSummary(
+                5L, "Trần Nhân Viên", "nhanvien@congty.com",
+                "Phòng Kỹ Thuật", "Nguyễn Văn Trưởng", "truong.nv@congty.com",
+                "Đúng giờ", "08:15:30", "17:30:00",
+                18, 3, 9, 0
+        );
+        when(userPersonalContextService.getPersonalSummary(currentUser)).thenReturn(summary);
+        when(chatClient.isAvailable()).thenReturn(false);
+
+        ChatRequest request = ChatRequest.builder().message(userMsg).build();
+        ChatResponse response = chatService.chat(request);
+
+        assertFalse(response.isFallback());
+        assertNotNull(response.getReply());
+        assertTrue(response.getReply().contains("18 ngày"));
+        assertTrue(response.getReply().contains("3 lần"));
+    }
+
+    @Test
+    @DisplayName("CÂU HỎI CÁ NHÂN: Nhân viên hỏi Trưởng phòng của mình -> Trả lời đích danh Quản lý trực tiếp")
+    void shouldAnswerLineManagerWhenEmployeeAsksManager() {
+        String userMsg = "Trưởng phòng của tôi là ai?";
+        when(userPersonalContextService.isPersonalInquiry(userMsg)).thenReturn(true);
+        when(embeddingService.searchRelevantChunks(eq(userMsg), anySet(), anyInt(), anyDouble()))
+                .thenReturn(Collections.emptyList());
+
+        UserPersonalContextService.UserPersonalSummary summary = new UserPersonalContextService.UserPersonalSummary(
+                5L, "Trần Nhân Viên", "nhanvien@congty.com",
+                "Phòng Kỹ Thuật", "Nguyễn Văn Trưởng", "truong.nv@congty.com",
+                "Đúng giờ", "08:15:30", "17:30:00",
+                18, 1, 9, 0
+        );
+        when(userPersonalContextService.getPersonalSummary(currentUser)).thenReturn(summary);
+        when(chatClient.isAvailable()).thenReturn(false);
+
+        ChatRequest request = ChatRequest.builder().message(userMsg).build();
+        ChatResponse response = chatService.chat(request);
+
+        assertFalse(response.isFallback());
+        assertNotNull(response.getReply());
+        assertTrue(response.getReply().contains("Nguyễn Văn Trưởng"));
+        assertTrue(response.getReply().contains("truong.nv@congty.com"));
+    }
+
+    @Test
+    @DisplayName("BẢO MẬT & GROUNDING: LLM nhận được khối THÔNG TIN CÁ NHÂN của chính currentUser đang đăng nhập")
+    void shouldGroundPersonalDataIntoLlmPromptWhenLlmIsAvailable() {
+        String userMsg = "Hôm nay tôi đã chấm công chưa?";
+        when(userPersonalContextService.isPersonalInquiry(userMsg)).thenReturn(true);
+        when(embeddingService.searchRelevantChunks(eq(userMsg), anySet(), anyInt(), anyDouble()))
+                .thenReturn(Collections.emptyList());
+
+        String personalContextText = "=== THÔNG TIN CÁ NHÂN VÀ DỮ LIỆU HIỆN HÀNH CỦA NHÂN VIÊN ĐANG HỎI ===\n- Họ và tên: Trần Nhân Viên";
+        when(userPersonalContextService.formatContextForPrompt(currentUser)).thenReturn(personalContextText);
+
+        when(chatClient.isAvailable()).thenReturn(true);
+        when(chatClient.generateResponse(anyString(), contains("THÔNG TIN CÁ NHÂN VÀ DỮ LIỆU HIỆN HÀNH")))
+                .thenReturn("Chào anh Trần Nhân Viên, hôm nay anh đã check-in lúc 08:15:30 đúng giờ rồi nhé!");
+
+        ChatRequest request = ChatRequest.builder().message(userMsg).build();
+        ChatResponse response = chatService.chat(request);
+
+        assertFalse(response.isFallback());
+        assertEquals("Chào anh Trần Nhân Viên, hôm nay anh đã check-in lúc 08:15:30 đúng giờ rồi nhé!", response.getReply());
+
+        // Đảm bảo chỉ gọi với currentUser từ token/session, không nhận ID ngoài luồng
+        verify(userPersonalContextService).formatContextForPrompt(currentUser);
     }
 }
