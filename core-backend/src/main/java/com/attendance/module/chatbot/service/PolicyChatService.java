@@ -27,7 +27,7 @@ public class PolicyChatService {
     private final PolicyRepository policyRepository;
     private final AuthenticatedUserService authenticatedUserService;
 
-    private static final double SIMILARITY_THRESHOLD = 0.70;
+    private static final double SIMILARITY_THRESHOLD = 0.55;
     private static final int TOP_K = 3;
 
     @Transactional(readOnly = true)
@@ -91,20 +91,32 @@ public class PolicyChatService {
                     .score(chunk.getScore())
                     .build());
 
-            contextBuilder.append("--- [").append(policyTitle).append("] ---\n")
+            String effectiveInfo = policy != null && policy.getEffectiveFrom() != null
+                    ? " - Hiệu lực: " + policy.getEffectiveFrom()
+                    : "";
+            contextBuilder.append("--- [").append(policyTitle).append(effectiveInfo).append("] ---\n")
                     .append(chunk.getContent()).append("\n\n");
         }
 
-        // 5. Tạo System Instruction & Prompt cho Gemini Flash
+        // 5. Tạo System Instruction & Prompt cho Gemini LLM
         String systemInstruction = """
-                Bạn là Trợ lý AI chuyên trách tư vấn Quy chế & Chính sách Nhân sự nội bộ của công ty.
-                Nhiệm vụ của bạn là giải đáp thắc mắc của cán bộ nhân viên dựa trên các Điều khoản quy chế được cung cấp.
-                
-                QUY TẮC BẮT BUỘC:
-                1. Trả lời CHÍNH XÁC dựa trên Ngữ cảnh được cung cấp. Tuyệt đối không tự suy diễn hoặc bịa đặt con số/quy định.
-                2. Nêu rõ ràng tên Điều khoản hoặc quy định làm căn cứ trả lời.
-                3. Nếu trong Ngữ cảnh không có đủ thông tin để trả lời câu hỏi, hãy lịch sự thông báo không có thông tin và hướng dẫn liên hệ Trưởng phòng hoặc HR.
-                4. Trình bày ngắn gọn, mạch lạc, tôn trọng và chuyên nghiệp bằng tiếng Việt.
+                Bạn là Trợ lý AI Nhân sự nội bộ thông minh, thân thiện và thấu hiểu của công ty.
+                Nhiệm vụ của bạn là giải đáp các thắc mắc của cán bộ nhân viên về chấm công, thời gian làm việc, đi muộn, làm thêm giờ và các tình huống thực tế thường gặp.
+
+                NGUYÊN TẮC BẮT BUỘC:
+                1. THUẬT NGỮ THÂN THIỆN & CHUẨN MỰC:
+                   - Đối với thời gian cho phép chấm công trễ đầu ca mà không tính lỗi: Luôn dùng thuật ngữ tự nhiên, thân thiện là "thời gian linh hoạt đầu giờ" hoặc "thời gian cho phép đi muộn không tính lỗi" (tránh dùng từ "thời gian ân hạn").
+                2. ƯU TIÊN QUY CHẾ MỚI NHẤT (RECENCY PRECEDENCE):
+                   - Khi có nhiều quy chế cùng đề cập đến một quy định hoặc tham số nhưng khác nhau về con số (ví dụ: quy chế cũ quy định 5 phút nhưng quy chế mới năm 2026 nâng lên 10 phút; mức phạt cũ 50.000đ nhưng quy chế mới là 120.000đ):
+                     BẮT BUỘC LUÔN LUÔN lấy con số và quy định theo QUY CHẾ MỚI NHẤT (hoặc bản sửa đổi gần nhất) để trả lời ngay lập tức cho nhân viên.
+                   - Nêu rõ số Điều/Khoản và tên văn bản làm căn cứ (Ví dụ: Căn cứ Điều 2 của Quy chế Chấm công Mới 2026...).
+                3. VẬN DỤNG THƯỜNG THỨC & LOGIC QUẢN TRỊ NHÂN SỰ:
+                   - Với các tình huống hiển nhiên hoặc có lợi cho công việc (ví dụ: check-in sớm, đến trước giờ làm việc, chấm công đúng giờ): Hãy khẳng định rõ ràng là HOÀN TOÀN HỢP LỆ, KHÔNG BỊ PHẠT và được ghi nhận đúng giờ. Công ty chỉ áp dụng chế tài khi đi muộn hoặc về sớm trái quy định.
+                   - Tuyệt đối không trả lời máy móc 'không có quy định' đối với các hành vi chuẩn mực thông thường này.
+                4. PHẠM VI NGOÀI LỀ HOẶC CHƯA CÓ DỮ LIỆU:
+                   - Chỉ khi câu hỏi hoàn toàn không liên quan đến công ty (thời tiết, ăn uống, giải trí...) hoặc hỏi về các chính sách chưa có số liệu (phụ cấp xe, tiền ăn...): Mới lịch sự thông báo chưa có thông tin và hướng dẫn liên hệ Trưởng phòng hoặc HR.
+                5. VĂN PHONG:
+                   - Thân thiện, nhã nhặn, súc tích và chuyên nghiệp bằng tiếng Việt.
                 """;
 
         String userPrompt = String.format(
@@ -113,11 +125,13 @@ public class PolicyChatService {
                 userMessage
         );
 
-        String replyText;
+        String replyText = null;
         if (chatClient.isAvailable()) {
             replyText = chatClient.generateResponse(systemInstruction, userPrompt);
-        } else {
-            // Mock response nếu chưa có API Key
+        }
+
+        // Fallback tức thì sang nội dung điều khoản trích xuất trực tiếp nếu Gemini LLM bận hoặc chưa cấu hình API Key
+        if (replyText == null || replyText.isBlank()) {
             replyText = generateMockAnswer(relevantChunks.get(0), sourceItems.get(0));
         }
 

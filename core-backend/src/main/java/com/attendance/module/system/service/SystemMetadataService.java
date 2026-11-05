@@ -120,6 +120,21 @@ public class SystemMetadataService {
         }
     }
 
+    
+    @Transactional
+    public void updateConfigValue(String configKey, String configValue) {
+        if (configKey == null || configValue == null) {
+            return;
+        }
+        SystemMetadata item = metadataRepository.findByConfigKey(configKey).orElse(null);
+        if (item != null) {
+            validateValueFormat(configValue, item.getDataType(), item.getConfigKey());
+            item.setConfigValue(configValue.trim());
+            metadataRepository.save(item);
+            log.info("Tự động đồng bộ tham số hệ thống [{}] = {}", configKey, configValue);
+        }
+    }
+
     public SystemMetadataDTO.Response fromEntity(SystemMetadata entity) {
         return SystemMetadataDTO.Response.builder()
                 .id(entity.getId())

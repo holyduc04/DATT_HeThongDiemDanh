@@ -24,14 +24,14 @@ public class GeminiChatClient {
 
     public GeminiChatClient(
             @Value("${attendance.chatbot.embedding.gemini.api-key:}") String apiKey,
-            @Value("${attendance.chatbot.chat.model:gemini-2.5-flash}") String chatModel,
+            @Value("${attendance.chatbot.chat.model:gemini-flash-lite-latest}") String chatModel,
             @Value("${attendance.chatbot.embedding.gemini.base-url:https://generativelanguage.googleapis.com/v1beta}") String baseUrl,
             @Value("${attendance.chatbot.embedding.connect-timeout-ms:5000}") int connectTimeoutMs,
             @Value("${attendance.chatbot.embedding.read-timeout-ms:20000}") int readTimeoutMs,
             RestTemplateBuilder restTemplateBuilder,
             ObjectMapper objectMapper) {
         this.apiKey = apiKey != null ? apiKey.trim() : "";
-        this.chatModel = chatModel != null ? chatModel.trim() : "gemini-2.5-flash";
+        this.chatModel = chatModel != null ? chatModel.trim() : "gemini-flash-lite-latest";
         this.baseUrl = baseUrl != null ? baseUrl.trim() : "https://generativelanguage.googleapis.com/v1beta";
         this.restTemplate = restTemplateBuilder
                 .setConnectTimeout(Duration.ofMillis(connectTimeoutMs))
@@ -46,14 +46,25 @@ public class GeminiChatClient {
 
     /**
      * Generate grounded response using Gemini Flash LLM.
+     * Tự động chuyển đổi giữa các candidate models (gemini-flash-lite-latest, gemini-3.1-flash-lite, gemini-3.8-flash)
+     * nếu gặp sự cố quá tải quota hoặc HTTP 503.
      */
     public String generateResponse(String systemInstruction, String userPrompt) {
         if (!isAvailable()) {
-            return "Chế độ AI ngoại vi chưa cấu hình API Key. Đây là phản hồi giả lập dựa trên dữ liệu hệ thống.";
+            return null;
         }
 
-        String fullModel = chatModel.startsWith("models/") ? chatModel : "models/" + chatModel;
-        String url = String.format("%s/%s:generateContent", baseUrl, fullModel);
+        List<String> modelCandidates = new ArrayList<>();
+        modelCandidates.add(chatModel);
+        if (!modelCandidates.contains("gemini-flash-lite-latest")) {
+            modelCandidates.add("gemini-flash-lite-latest");
+        }
+        if (!modelCandidates.contains("gemini-3.1-flash-lite")) {
+            modelCandidates.add("gemini-3.1-flash-lite");
+        }
+        if (!modelCandidates.contains("gemini-3.8-flash")) {
+            modelCandidates.add("gemini-3.8-flash");
+        }
 
         Map<String, Object> payload = new HashMap<>();
 
@@ -67,9 +78,10 @@ public class GeminiChatClient {
                 Map.of("role", "user", "parts", List.of(Map.of("text", userPrompt)))
         ));
 
+        // Tối ưu token và độ trễ phản hồi dưới 2s, tương thích với toàn bộ các dòng model
         payload.put("generationConfig", Map.of(
                 "temperature", 0.2,
-                "maxOutputTokens", 1024
+                "maxOutputTokens", 2048
         ));
 
         HttpHeaders headers = new HttpHeaders();
@@ -77,18 +89,31 @@ public class GeminiChatClient {
         headers.set("x-goog-api-key", apiKey);
         HttpEntity<Map<String, Object>> entity = new HttpEntity<>(payload, headers);
 
-        try {
-            ResponseEntity<String> response = restTemplate.postForEntity(url, entity, String.class);
-            JsonNode root = objectMapper.readTree(response.getBody());
-            JsonNode candidate = root.path("candidates").path(0);
-            JsonNode parts = candidate.path("content").path("parts");
-            if (parts.isArray() && !parts.isEmpty()) {
-                return parts.get(0).path("text").asText();
+        for (String candidateModel : modelCandidates) {
+            String fullModel = candidateModel.startsWith("models/") ? candidateModel : "models/" + candidateModel;
+            String url = String.format("%s/%s:generateContent", baseUrl, fullModel);
+
+            try {
+                ResponseEntity<String> response = restTemplate.postForEntity(url, entity, String.class);
+                JsonNode root = objectMapper.readTree(response.getBody());
+                JsonNode candidate = root.path("candidates").path(0);
+                JsonNode parts = candidate.path("content").path("parts");
+                if (parts.isArray() && !parts.isEmpty()) {
+                    StringBuilder sb = new StringBuilder();
+                    for (JsonNode p : parts) {
+                        String text = p.path("text").asText("");
+                        if (!text.isEmpty()) {
+                            sb.append(text);
+                        }
+                    }
+                    if (!sb.isEmpty()) {
+                        return sb.toString();
+                    }
+                }
+            } catch (Exception e) {
+                log.warn("Gemini candidate [{}] call failed: {}. Trying next candidate...", candidateModel, e.getMessage());
             }
-            return "Không thể nhận phản hồi từ mô hình AI.";
-        } catch (Exception e) {
-            log.error("Failed to generate chat response from Gemini: {}", e.getMessage());
-            return "Hệ thống AI đang tạm thời gián đoạn kết nối. Vui lòng thử lại sau giây lát.";
         }
+        return null;
     }
 }

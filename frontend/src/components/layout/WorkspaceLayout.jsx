@@ -11,6 +11,7 @@ import SockJS from 'sockjs-client';
 import { useAuth } from '../../context/AuthContext';
 import { getUiRoute, getVisibleUiRoutes } from '../../config/roleUiMap';
 import { getRoleLabel } from '../../utils/displayLabels';
+import { ChatbotWidget } from '../chatbot/ChatbotWidget';
 
 const icons = {
   dashboard: LayoutDashboard,
@@ -148,5 +149,6 @@ export const WorkspaceLayout = () => {
         <div className="mx-auto w-full max-w-7xl p-4 sm:p-6"><Outlet /></div>
       </main>
     </div>
+    <ChatbotWidget />
   </div>;
 };

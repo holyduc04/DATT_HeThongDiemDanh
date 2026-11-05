@@ -1,12 +1,45 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, App, Button, Card, DatePicker, Empty, Form, Input, Modal, Popconfirm, Select, Space, Switch, Table, Tag, Typography } from 'antd';
+import {
+  Alert,
+  App,
+  Button,
+  Card,
+  Checkbox,
+  DatePicker,
+  Empty,
+  Form,
+  Input,
+  InputNumber,
+  Modal,
+  Popconfirm,
+  Select,
+  Space,
+  Spin,
+  Switch,
+  Table,
+  Tag,
+  Tooltip,
+  Typography,
+  Upload,
+} from 'antd';
 import dayjs from 'dayjs';
-import { FileText, Plus, ShieldCheck } from 'lucide-react';
+import {
+  Download,
+  FileCheck,
+  FileText,
+  Inbox,
+  Plus,
+  Search,
+  ShieldCheck,
+  Sliders,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
 import { policyApi } from '../../api/policyApi';
 import { useAuth } from '../../context/AuthContext';
-import { getPolicyVisibilityLabel } from '../../utils/displayLabels';
+import { getPolicyCategoryLabel, getPolicyVisibilityLabel, POLICY_CATEGORY_OPTIONS } from '../../utils/displayLabels';
 
-const { Text, Title } = Typography;
+const { Text, Title, Paragraph } = Typography;
 
 export const EmployeePolicies = () => {
   const { message } = App.useApp();
@@ -17,17 +50,25 @@ export const EmployeePolicies = () => {
   const [departmentOptions, setDepartmentOptions] = useState([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [uploadingDoc, setUploadingDoc] = useState(false);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const [searchText, setSearchText] = useState('');
+  const [attachment, setAttachment] = useState(null);
+  const [extractedInfo, setExtractedInfo] = useState(null);
+  const [scanningText, setScanningText] = useState(false);
+
   const visibility = Form.useWatch('visibility', form);
-  const canManage = hasPermission('policy:manage') || hasPermission('system:config');
+  const syncOperational = Form.useWatch('syncOperationalParameters', form);
+  const canManage = hasPermission('policy:manage');
 
   const loadPolicies = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      setPolicies(await policyApi.list() || []);
+      const data = await policyApi.list();
+      setPolicies(Array.isArray(data) ? data : []);
     } catch {
       setPolicies([]);
       setError('Không tải được danh sách chính sách trong phạm vi tài khoản được xem.');
@@ -36,24 +77,171 @@ export const EmployeePolicies = () => {
     }
   }, []);
 
-  useEffect(() => { loadPolicies(); }, [loadPolicies]);
+  useEffect(() => {
+    loadPolicies();
+  }, [loadPolicies]);
 
   const openCreate = () => {
     setEditing(null);
+    setAttachment(null);
+    setExtractedInfo(null);
     form.resetFields();
-    form.setFieldsValue({ visibility: 'PRIVATE', active: true });
+    form.setFieldsValue({
+      visibility: 'PUBLIC',
+      active: true,
+      category: 'CHẤM CÔNG',
+      syncOperationalParameters: false,
+      gracePeriodMinutes: null,
+      penaltyAmount: null,
+      standardWorkHours: null,
+      otRateNormal: null,
+    });
     setModalOpen(true);
   };
 
   const openEdit = (policy) => {
     setEditing(policy);
+    setExtractedInfo(null);
+    setAttachment(
+      policy.attachmentUrl
+        ? {
+            url: policy.attachmentUrl,
+            name: policy.attachmentName || 'Tài liệu đính kèm',
+            type: policy.fileType || 'Văn bản',
+          }
+        : null
+    );
     form.setFieldsValue({
       ...policy,
       active: policy.active,
+      syncOperationalParameters: false,
+      gracePeriodMinutes: policy.gracePeriodMinutes ?? null,
+      penaltyAmount: policy.penaltyAmount ?? null,
+      standardWorkHours: policy.standardWorkHours ?? null,
+      otRateNormal: policy.otRateNormal ?? null,
       effectiveFrom: policy.effectiveFrom ? dayjs(policy.effectiveFrom) : null,
       effectiveTo: policy.effectiveTo ? dayjs(policy.effectiveTo) : null,
     });
     setModalOpen(true);
+  };
+
+  const handleDocumentUpload = async (file) => {
+    const validExtensions = ['.pdf', '.doc', '.docx'];
+    const fileName = file.name.toLowerCase();
+    const isValid = validExtensions.some((ext) => fileName.endsWith(ext));
+    if (!isValid) {
+      message.error('Vui lòng chỉ tải lên tệp PDF hoặc tài liệu Word (.docx, .doc).');
+      return false;
+    }
+
+    if (file.size > 20 * 1024 * 1024) {
+      message.error('Dung lượng tệp không được vượt quá 20MB.');
+      return false;
+    }
+
+    setUploadingDoc(true);
+    try {
+      const res = await policyApi.uploadDocument(file);
+      message.success('Đã tải lên và bóc tách nội dung văn bản thành công!');
+
+      setAttachment({
+        url: res.fileUrl,
+        name: res.fileName,
+        type: res.fileType,
+      });
+
+      // Auto populate fields
+      const currentValues = form.getFieldsValue();
+      if (!currentValues.title) {
+        const cleanName = res.fileName.replace(/\.[^/.]+$/, '').replace(/[_-]/g, ' ');
+        form.setFieldValue('title', cleanName);
+      }
+      if (res.detectedCategory) {
+        form.setFieldValue('category', res.detectedCategory);
+      }
+      if (res.extractedText) {
+        form.setFieldValue('content', res.extractedText);
+        if (!currentValues.summary) {
+          const firstPara = res.extractedText.slice(0, 200).replace(/\s+/g, ' ').trim();
+          form.setFieldValue('summary', firstPara ? `${firstPara}...` : '');
+        }
+      }
+
+      // Populate detected parameters
+      const hasDetected = res.suggestedGracePeriodMinutes != null ||
+                          res.suggestedPenaltyAmount != null ||
+                          res.suggestedStandardWorkHours != null ||
+                          res.suggestedOtRateNormal != null;
+
+      if (hasDetected) {
+        form.setFieldsValue({
+          gracePeriodMinutes: res.suggestedGracePeriodMinutes ?? null,
+          penaltyAmount: res.suggestedPenaltyAmount ?? null,
+          standardWorkHours: res.suggestedStandardWorkHours ?? null,
+          otRateNormal: res.suggestedOtRateNormal ?? null,
+          syncOperationalParameters: false,
+        });
+        setExtractedInfo({
+          category: res.detectedCategory,
+          grace: res.suggestedGracePeriodMinutes,
+          penalty: res.suggestedPenaltyAmount,
+          workHours: res.suggestedStandardWorkHours,
+          ot: res.suggestedOtRateNormal,
+        });
+      }
+    } catch (err) {
+      message.error(err.response?.data?.message || err.message || 'Không thể trích xuất tệp tài liệu.');
+    } finally {
+      setUploadingDoc(false);
+    }
+    return false;
+  };
+
+  const handleRemoveAttachment = () => {
+    setAttachment(null);
+  };
+
+  const handleScanText = async () => {
+    const text = form.getFieldValue('content');
+    if (!text || !text.trim()) {
+      message.warning('Vui lòng nhập nội dung quy chế trước khi quét tham số.');
+      return;
+    }
+    setScanningText(true);
+    try {
+      const res = await policyApi.extractParameters(text);
+      if (res.detectedCategory) {
+        form.setFieldValue('category', res.detectedCategory);
+      }
+      const hasDetected = res.suggestedGracePeriodMinutes != null ||
+                          res.suggestedPenaltyAmount != null ||
+                          res.suggestedStandardWorkHours != null ||
+                          res.suggestedOtRateNormal != null;
+
+      if (hasDetected) {
+        form.setFieldsValue({
+          gracePeriodMinutes: res.suggestedGracePeriodMinutes ?? null,
+          penaltyAmount: res.suggestedPenaltyAmount ?? null,
+          standardWorkHours: res.suggestedStandardWorkHours ?? null,
+          otRateNormal: res.suggestedOtRateNormal ?? null,
+          syncOperationalParameters: false,
+        });
+        setExtractedInfo({
+          category: res.detectedCategory,
+          grace: res.suggestedGracePeriodMinutes,
+          penalty: res.suggestedPenaltyAmount,
+          workHours: res.suggestedStandardWorkHours,
+          ot: res.suggestedOtRateNormal,
+        });
+        message.success('AI đã phân tích nội dung và trích xuất thành công các tham số!');
+      } else {
+        message.info('Không phát hiện thấy tham số chấm công hoặc mức phạt trong đoạn văn bản này.');
+      }
+    } catch (err) {
+      message.error(err.response?.data?.message || 'Lỗi khi phân tích nội dung văn bản.');
+    } finally {
+      setScanningText(false);
+    }
   };
 
   const save = async (values) => {
@@ -61,14 +249,34 @@ export const EmployeePolicies = () => {
     try {
       const payload = {
         ...values,
+        syncOperationalParameters: Boolean(values.syncOperationalParameters),
+        gracePeriodMinutes: values.gracePeriodMinutes != null ? Number(values.gracePeriodMinutes) : null,
+        penaltyAmount: values.penaltyAmount != null ? Number(values.penaltyAmount) : null,
+        standardWorkHours: values.standardWorkHours != null ? Number(values.standardWorkHours) : null,
+        otRateNormal: values.otRateNormal != null ? Number(values.otRateNormal) : null,
+        attachmentUrl: attachment?.url || null,
+        attachmentName: attachment?.name || null,
+        fileType: attachment?.type || null,
         effectiveFrom: values.effectiveFrom?.format('YYYY-MM-DD') || null,
         effectiveTo: values.effectiveTo?.format('YYYY-MM-DD') || null,
         requiredPermission: values.visibility === 'PRIVATE' ? values.requiredPermission : null,
         departmentId: values.visibility === 'PRIVATE' ? values.departmentId || null : null,
       };
-      if (editing) await policyApi.update(editing.id, payload);
-      else await policyApi.create(payload);
-      message.success(editing ? 'Đã cập nhật chính sách.' : 'Đã tạo chính sách.');
+
+      if (editing) {
+        await policyApi.update(editing.id, payload);
+      } else {
+        await policyApi.create(payload);
+      }
+
+      const syncNotice = payload.syncOperationalParameters
+        ? ' và tự động cập nhật Cấu hình hệ thống (Linh hoạt đầu giờ, Tiền phạt)'
+        : '';
+      message.success(
+        editing
+          ? `Đã cập nhật chính sách${syncNotice}.`
+          : `Đã tạo chính sách${syncNotice} và lập chỉ mục AI.`
+      );
       setModalOpen(false);
       await loadPolicies();
     } catch (saveError) {
@@ -101,47 +309,545 @@ export const EmployeePolicies = () => {
     }
   };
 
+  const filteredPolicies = policies.filter((p) => {
+    if (!searchText) return true;
+    const query = searchText.toLowerCase();
+    return (
+      p.title?.toLowerCase().includes(query) ||
+      p.category?.toLowerCase().includes(query) ||
+      p.summary?.toLowerCase().includes(query)
+    );
+  });
+
   const columns = [
-    { title: 'Chính sách', dataIndex: 'title', key: 'title', render: (value) => <Text strong title={value}>{value}</Text> },
-    { title: 'Nhóm', dataIndex: 'category', key: 'category', render: (value) => <Text title={value}>{value}</Text> },
-    { title: 'Tóm tắt', dataIndex: 'summary', key: 'summary', render: (value) => <Text ellipsis={{ tooltip: value || '' }}>{value || '—'}</Text> },
-    { title: 'Hiển thị', dataIndex: 'visibility', key: 'visibility', render: (value) => <Tag color={value === 'PUBLIC' ? 'green' : 'gold'}>{getPolicyVisibilityLabel(value)}</Tag> },
-    ...(canManage ? [{ title: 'Thao tác', key: 'actions', render: (_, policy) => <Space><Button size="small" onClick={() => openEdit(policy)}>Sửa</Button><Popconfirm title="Ngừng áp dụng chính sách này?" onConfirm={() => deactivate(policy.id)}><Button size="small" danger>Ngừng</Button></Popconfirm></Space> }] : []),
+    {
+      title: 'Tên chính sách & Nhóm',
+      key: 'title',
+      width: 280,
+      render: (_, policy) => (
+        <div className="space-y-1">
+          <Text strong className="text-slate-800 text-sm block">
+            {policy.title}
+          </Text>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Tag color="blue" className="text-xs font-normal">
+              {getPolicyCategoryLabel(policy.category)}
+            </Tag>
+            {policy.active ? (
+              <Tag color="success" className="text-xs font-normal">
+                Áp dụng
+              </Tag>
+            ) : (
+              <Tag color="default" className="text-xs font-normal">
+                Tạm ngừng
+              </Tag>
+            )}
+          </div>
+        </div>
+      ),
+    },
+    {
+      title: 'Tóm tắt nội dung',
+      dataIndex: 'summary',
+      key: 'summary',
+      width: 320,
+      render: (value) => (
+        <Paragraph
+          ellipsis={{ rows: 2, tooltip: value || '' }}
+          className="!mb-0 text-slate-600 text-xs"
+        >
+          {value || 'Chưa có tóm tắt'}
+        </Paragraph>
+      ),
+    },
+    {
+      title: 'Tài liệu đính kèm',
+      key: 'attachment',
+      width: 200,
+      render: (_, policy) => {
+        if (!policy.attachmentUrl) {
+          return <Text type="secondary" className="text-xs italic">Không có</Text>;
+        }
+        const isPdf = policy.fileType?.includes('pdf') || policy.attachmentName?.endsWith('.pdf');
+        return (
+          <Button
+            type="link"
+            size="small"
+            className="p-0 flex items-center gap-1.5 text-blue-600 hover:text-blue-800"
+            onClick={() => window.open(policy.attachmentUrl, '_blank')}
+            icon={<Download size={14} />}
+          >
+            <span className="truncate max-w-[140px]" title={policy.attachmentName || 'Tải tài liệu'}>
+              {policy.attachmentName || (isPdf ? 'Văn bản PDF' : 'Tài liệu đính kèm')}
+            </span>
+          </Button>
+        );
+      },
+    },
+    {
+      title: 'Phạm vi',
+      dataIndex: 'visibility',
+      key: 'visibility',
+      width: 130,
+      render: (value) => (
+        <Tag color={value === 'PUBLIC' ? 'green' : 'gold'}>
+          {getPolicyVisibilityLabel(value)}
+        </Tag>
+      ),
+    },
+    {
+      title: 'Hiệu lực',
+      key: 'validity',
+      width: 170,
+      render: (_, policy) => {
+        if (!policy.effectiveFrom && !policy.effectiveTo) {
+          return <Text type="secondary" className="text-xs">Không thời hạn</Text>;
+        }
+        return (
+          <Text className="text-xs text-slate-600">
+            {policy.effectiveFrom ? dayjs(policy.effectiveFrom).format('DD/MM/YYYY') : '—'}
+            {' → '}
+            {policy.effectiveTo ? dayjs(policy.effectiveTo).format('DD/MM/YYYY') : 'Vô thời hạn'}
+          </Text>
+        );
+      },
+    },
+    ...(canManage
+      ? [
+          {
+            title: 'Thao tác',
+            key: 'actions',
+            width: 140,
+            fixed: 'right',
+            render: (_, policy) => (
+              <Space orientation="horizontal" size="small">
+                <Button size="small" onClick={() => { openEdit(policy); openManagement(); }}>
+                  Sửa
+                </Button>
+                <Popconfirm
+                  title="Ngừng áp dụng chính sách này?"
+                  description="AI Chatbot sẽ không trích dẫn chính sách này nữa."
+                  okText="Ngừng áp dụng"
+                  cancelText="Hủy"
+                  okButtonProps={{ danger: true }}
+                  onConfirm={() => deactivate(policy.id)}
+                >
+                  <Button size="small" danger>
+                    Ngừng
+                  </Button>
+                </Popconfirm>
+              </Space>
+            ),
+          },
+        ]
+      : []),
   ];
 
-  return <div className="mx-auto max-w-6xl space-y-5 p-4 sm:p-6">
-    <div className="flex flex-wrap items-start justify-between gap-4">
-      <div><Title level={2} className="!mb-1">Chính sách và quy chế</Title><Text type="secondary">Chỉ hiển thị nội dung công khai hoặc chính sách mà tài khoản có quyền xem.</Text></div>
-      {canManage && <Button type="primary" icon={<Plus size={16} />} onClick={() => { openCreate(); openManagement(); }}>Tạo chính sách</Button>}
+  return (
+    <div className="mx-auto max-w-7xl space-y-5 p-4 sm:p-6">
+      {/* Header bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <Title level={3} className="!mb-1">
+            Chính sách & Quy chế Công ty
+          </Title>
+          <Text type="secondary" className="text-xs sm:text-sm">
+            Quản lý văn bản quy chế, tự động bóc tách tham số và đồng bộ cấu hình chấm công & AI Chatbot.
+          </Text>
+        </div>
+        <div className="flex items-center gap-2">
+          <Input
+            placeholder="Tìm theo tên hoặc nhóm..."
+            prefix={<Search size={16} className="text-slate-400" />}
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+            allowClear
+            className="w-64"
+          />
+          {canManage && (
+            <Button
+              type="primary"
+              icon={<Plus size={16} />}
+              onClick={() => {
+                openCreate();
+                openManagement();
+              }}
+            >
+              Tạo chính sách
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {error && <Alert type="error" showIcon message={error} />}
+
+      {/* Main Table Card */}
+      <Card className="shadow-sm border-slate-200" bodyStyle={{ padding: 0 }}>
+        {policies.length === 0 && !loading ? (
+          <div className="py-12">
+            <Empty
+              image={<FileText size={48} className="mx-auto text-slate-300" />}
+              description="Chưa có chính sách hoặc quy chế nào khả dụng"
+            />
+          </div>
+        ) : (
+          <Table
+            rowKey="id"
+            loading={loading}
+            columns={columns}
+            dataSource={filteredPolicies}
+            scroll={{ x: 1080 }}
+            pagination={{
+              pageSize: 10,
+              showSizeChanger: true,
+              pageSizeOptions: ['10', '20', '50'],
+              showTotal: (total) => `Tổng cộng ${total} chính sách`,
+            }}
+            expandable={{
+              expandedRowRender: (policy) => (
+                <div className="bg-slate-50 p-4 rounded-md border border-slate-200 space-y-3">
+                  <div className="flex items-center justify-between border-b pb-2 border-slate-200">
+                    <Text strong className="text-slate-700">
+                      Nội dung chi tiết quy chế / chính sách:
+                    </Text>
+                    {policy.attachmentUrl && (
+                      <Button
+                        type="link"
+                        size="small"
+                        icon={<Download size={14} />}
+                        onClick={() => window.open(policy.attachmentUrl, '_blank')}
+                      >
+                        Tải văn bản gốc ({policy.attachmentName || 'Tài liệu'})
+                      </Button>
+                    )}
+                  </div>
+                  <div
+                    className="whitespace-pre-wrap break-words text-slate-700 text-sm leading-relaxed max-h-96 overflow-y-auto"
+                    aria-label={`Nội dung ${policy.title}`}
+                  >
+                    {policy.content || 'Chưa có nội dung văn bản.'}
+                  </div>
+                </div>
+              ),
+            }}
+          />
+        )}
+      </Card>
+
+      {canManage && (
+        <Card size="small" className="border-indigo-100 bg-indigo-50/50">
+          <Space>
+            <ShieldCheck size={18} className="text-indigo-600 flex-shrink-0" />
+            <Text type="secondary" className="text-xs">
+              Mỗi khi thêm hoặc cập nhật chính sách, hệ thống tự động bóc tách các tham số vận hành (linh hoạt đầu giờ, tiền phạt) để cập nhật logic chấm công và tạo Vector Embedding cho trợ lý AI giải đáp theo thời gian thực.
+            </Text>
+          </Space>
+        </Card>
+      )}
+
+      {/* Create / Edit Modal */}
+      <Modal
+        title={editing ? 'Cập nhật chính sách & quy chế' : 'Thêm mới chính sách & quy chế'}
+        open={modalOpen}
+        onCancel={() => setModalOpen(false)}
+        onOk={() => form.submit()}
+        confirmLoading={saving}
+        okText="Lưu & Áp dụng chính sách"
+        cancelText="Hủy"
+        destroyOnHidden
+        width={780}
+      >
+        <Form form={form} layout="vertical" onFinish={save}>
+          {/* Document Upload Area */}
+          <div className="mb-4 p-4 border border-dashed border-indigo-200 bg-indigo-50/30 rounded-lg">
+            <Text strong className="text-slate-700 block mb-1">
+              Đính kèm tệp văn bản quy chế (PDF hoặc Word):
+            </Text>
+            <Text type="secondary" className="text-xs block mb-3">
+              Tải lên tài liệu chính sách (.pdf, .docx, .doc). Hệ thống sẽ tự động bóc tách nội dung văn bản, nhận diện nhóm và trích xuất các tham số chấm công bên dưới.
+            </Text>
+
+            {attachment ? (
+              <div className="flex items-center justify-between p-3 bg-white border border-slate-200 rounded-md">
+                <div className="flex items-center gap-2 overflow-hidden">
+                  <FileCheck size={20} className="text-emerald-600 flex-shrink-0" />
+                  <div className="truncate">
+                    <Text strong className="text-sm block truncate">
+                      {attachment.name}
+                    </Text>
+                    <Text type="secondary" className="text-xs">
+                      Đã trích xuất nội dung và sẵn sàng lưu trữ
+                    </Text>
+                  </div>
+                </div>
+                <Space>
+                  <Button
+                    type="link"
+                    size="small"
+                    icon={<Download size={14} />}
+                    onClick={() => window.open(attachment.url, '_blank')}
+                  >
+                    Xem
+                  </Button>
+                  <Tooltip title="Xóa tệp đính kèm">
+                    <Button
+                      type="text"
+                      danger
+                      size="small"
+                      icon={<Trash2 size={14} />}
+                      onClick={handleRemoveAttachment}
+                    />
+                  </Tooltip>
+                </Space>
+              </div>
+            ) : (
+              <Spin spinning={uploadingDoc} tip="Đang tải lên và trích xuất nội dung văn bản...">
+                <Upload.Dragger
+                  name="file"
+                  multiple={false}
+                  showUploadList={false}
+                  beforeUpload={handleDocumentUpload}
+                  accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                  className="bg-white hover:border-indigo-400"
+                >
+                  <p className="ant-upload-drag-icon text-indigo-500 mb-2">
+                    <Inbox size={36} className="mx-auto" />
+                  </p>
+                  <p className="ant-upload-text text-sm font-medium text-slate-700">
+                    Kéo thả tệp PDF hoặc Word vào đây, hoặc nhấn để duyệt tệp
+                  </p>
+                  <p className="ant-upload-hint text-xs text-slate-400">
+                    Hỗ trợ tệp định dạng .PDF, .DOCX, dung lượng tối đa 20MB
+                  </p>
+                </Upload.Dragger>
+              </Spin>
+            )}
+
+          </div>
+
+          <Form.Item
+            name="title"
+            label="Tên chính sách"
+            rules={[{ required: true, whitespace: true, message: 'Vui lòng nhập tên chính sách.' }]}
+          >
+            <Input maxLength={200} showCount placeholder="Ví dụ: Quy chế Kiểm soát Thời gian Làm việc, Đi muộn và Làm thêm giờ (OT)" />
+          </Form.Item>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Form.Item
+              name="category"
+              label="Nhóm chính sách"
+              rules={[{ required: true, message: 'Vui lòng chọn nhóm chính sách.' }]}
+            >
+              <Select
+                options={POLICY_CATEGORY_OPTIONS}
+                placeholder="Chọn nhóm chính sách"
+              />
+            </Form.Item>
+
+            <Form.Item
+              name="visibility"
+              label="Phạm vi hiển thị"
+              rules={[{ required: true }]}
+            >
+              <Select
+                options={[
+                  { value: 'PUBLIC', label: getPolicyVisibilityLabel('PUBLIC') },
+                  { value: 'PRIVATE', label: getPolicyVisibilityLabel('PRIVATE') },
+                ]}
+              />
+            </Form.Item>
+          </div>
+
+          <Form.Item name="summary" label="Tóm tắt ngắn gọn">
+            <Input.TextArea
+              rows={2}
+              maxLength={500}
+              showCount
+              placeholder="Tóm tắt nội dung chính để hiển thị nhanh trên bảng danh sách..."
+            />
+          </Form.Item>
+
+          <div className="flex items-center justify-between mb-1">
+            <span className="font-semibold text-slate-700 text-sm">
+              <span className="text-rose-500 mr-1">*</span>Nội dung chi tiết quy chế:
+            </span>
+            <Button
+              type="dashed"
+              size="small"
+              icon={<Sparkles size={14} className="text-indigo-600" />}
+              loading={scanningText}
+              onClick={handleScanText}
+              className="border-indigo-300 text-indigo-700 hover:text-indigo-800 hover:border-indigo-500 text-xs"
+            >
+              AI Quét tham số từ văn bản
+            </Button>
+          </div>
+          <Form.Item
+            name="content"
+            noStyle
+            rules={[{ required: true, whitespace: true, message: 'Nội dung quy chế không được để trống.' }]}
+          >
+            <Input.TextArea
+              rows={7}
+              placeholder="Nhập hoặc dán nội dung chi tiết quy chế tại đây, hoặc tải tệp PDF/Word ở trên để tự động điền..."
+            />
+          </Form.Item>
+          <div className="text-[11px] text-slate-400 mt-1 mb-3">
+            Nội dung này được dùng để huấn luyện và trả lời thắc mắc của nhân viên qua AI Chatbot.
+          </div>
+
+          {/* Hộp xác nhận tham số AI đề xuất (Human-in-the-Loop) */}
+          {(extractedInfo || editing?.gracePeriodMinutes != null || editing?.penaltyAmount != null) && (
+            <div className="my-4 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 shadow-sm">
+              <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center gap-2">
+                  <Sparkles size={18} className="text-indigo-600" />
+                  <Text strong className="text-slate-800 text-sm">
+                    Tham số chấm công & chế tài được phát hiện
+                  </Text>
+                </div>
+                <Tag color="blue" className="text-xs">
+                  AI Đề xuất
+                </Tag>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
+                <div>
+                  <Text type="secondary" className="text-xs block mb-1">
+                    Linh hoạt đầu giờ:
+                  </Text>
+                  <Form.Item name="gracePeriodMinutes" noStyle>
+                    <InputNumber
+                      placeholder="Chưa có"
+                      addonAfter="phút"
+                      min={0}
+                      max={120}
+                      className="w-full"
+                    />
+                  </Form.Item>
+                </div>
+                <div>
+                  <Text type="secondary" className="text-xs block mb-1">
+                    Mức phạt đi muộn:
+                  </Text>
+                  <Form.Item name="penaltyAmount" noStyle>
+                    <InputNumber
+                      placeholder="Chưa có"
+                      addonAfter="VNĐ"
+                      min={0}
+                      step={10000}
+                      formatter={(value) => `${value}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
+                      parser={(value) => value.replace(/\$\s?|(,*)/g, '')}
+                      className="w-full"
+                    />
+                  </Form.Item>
+                </div>
+                <div>
+                  <Text type="secondary" className="text-xs block mb-1">
+                    Giờ làm chuẩn:
+                  </Text>
+                  <Form.Item name="standardWorkHours" noStyle>
+                    <InputNumber
+                      placeholder="Chưa có"
+                      addonAfter="giờ/ngày"
+                      min={1}
+                      max={24}
+                      step={0.5}
+                      className="w-full"
+                    />
+                  </Form.Item>
+                </div>
+                <div>
+                  <Text type="secondary" className="text-xs block mb-1">
+                    Hệ số OT thường:
+                  </Text>
+                  <Form.Item name="otRateNormal" noStyle>
+                    <InputNumber
+                      placeholder="Chưa có"
+                      addonAfter="x"
+                      min={1}
+                      max={5}
+                      step={0.1}
+                      className="w-full"
+                    />
+                  </Form.Item>
+                </div>
+              </div>
+
+              {/* Human confirmation toggle */}
+              <div className="pt-2 border-t border-indigo-100 flex items-start gap-3">
+                <Form.Item name="syncOperationalParameters" valuePropName="checked" noStyle>
+                  <Checkbox className="mt-0.5">
+                    <span className="font-semibold text-slate-800 text-xs">
+                      Xác nhận đồng bộ các giá trị này vào Cấu hình hệ thống (system_metadata)
+                    </span>
+                  </Checkbox>
+                </Form.Item>
+              </div>
+              <p className="text-[11px] text-slate-500 mt-1 pl-6">
+                Nếu không tích chọn, tham số chỉ lưu để tham khảo trong nội dung quy chế này và không làm thay đổi logic tính công của hệ thống.
+              </p>
+            </div>
+          )}
+
+          {visibility === 'PRIVATE' && (
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-md mb-4 space-y-3">
+              <Form.Item
+                name="requiredPermission"
+                label="Quyền cần có để xem"
+                rules={[{ required: true, message: 'Chọn quyền được phép xem chính sách này.' }]}
+                className="!mb-2"
+              >
+                <Select
+                  showSearch
+                  optionFilterProp="label"
+                  options={permissionOptions.map((option) => ({
+                    value: option.code,
+                    label: option.name,
+                  }))}
+                  placeholder="Chọn quyền để xem"
+                />
+              </Form.Item>
+              <Form.Item
+                name="departmentId"
+                label="Giới hạn phòng ban (không bắt buộc)"
+                className="!mb-0"
+              >
+                <Select
+                  allowClear
+                  showSearch
+                  optionFilterProp="label"
+                  options={departmentOptions.map((option) => ({
+                    value: option.id,
+                    label: option.name,
+                  }))}
+                  placeholder="Để trống nếu áp dụng cho mọi phòng ban có quyền"
+                />
+              </Form.Item>
+            </div>
+          )}
+
+          <div className="grid gap-4 sm:grid-cols-3 items-center">
+            <Form.Item name="effectiveFrom" label="Có hiệu lực từ" className="!mb-0">
+              <DatePicker className="w-full" format="DD/MM/YYYY" placeholder="Chọn ngày" />
+            </Form.Item>
+            <Form.Item name="effectiveTo" label="Có hiệu lực đến" className="!mb-0">
+              <DatePicker className="w-full" format="DD/MM/YYYY" placeholder="Không thời hạn" />
+            </Form.Item>
+            <Form.Item
+              name="active"
+              label="Trạng thái áp dụng"
+              valuePropName="checked"
+              className="!mb-0"
+            >
+              <Switch checkedChildren="Áp dụng" unCheckedChildren="Tạm ngừng" />
+            </Form.Item>
+          </div>
+        </Form>
+      </Modal>
     </div>
-    {error && <Alert type="error" showIcon message={error} />}
-    {policies.length === 0 && !loading ? <Card><Empty image={<FileText size={36} className="text-slate-300" />} description="Chưa có chính sách khả dụng" /></Card> : <Table rowKey="id" loading={loading} columns={columns} dataSource={policies} pagination={{ pageSize: 10, showSizeChanger: false }} expandable={{ expandedRowRender: (policy) => <div className="whitespace-pre-wrap break-words text-slate-700" aria-label={`Nội dung ${policy.title}`}>{policy.content}</div> }} />}
-    {canManage && <Card size="small" className="border-indigo-100"><Space><ShieldCheck size={17} className="text-indigo-600" /><Text type="secondary">Chính sách riêng chỉ hiện khi tài khoản có quyền yêu cầu; nếu giới hạn phòng ban, chỉ thành viên phòng ban đó được xem.</Text></Space></Card>}
-    <Modal title={editing ? 'Cập nhật chính sách' : 'Tạo chính sách'} open={modalOpen} onCancel={() => setModalOpen(false)} onOk={() => form.submit()} confirmLoading={saving} okText="Lưu" cancelText="Hủy" destroyOnHidden width={720}>
-      <Form form={form} layout="vertical" onFinish={save}>
-        <Form.Item name="title" label="Tên chính sách" rules={[{ required: true, whitespace: true }]}><Input maxLength={200} showCount /></Form.Item>
-        <Form.Item name="category" label="Nhóm chính sách" rules={[{ required: true, whitespace: true }]}><Input maxLength={80} placeholder="Ví dụ: Phúc lợi, Chấm công, Kỹ thuật" /></Form.Item>
-        <Form.Item name="summary" label="Tóm tắt"><Input.TextArea rows={2} maxLength={500} showCount /></Form.Item>
-        <Form.Item name="content" label="Nội dung" rules={[{ required: true, whitespace: true }]}><Input.TextArea rows={8} /></Form.Item>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Form.Item name="visibility" label="Phạm vi hiển thị" rules={[{ required: true }]}><Select options={[{ value: 'PUBLIC', label: getPolicyVisibilityLabel('PUBLIC') }, { value: 'PRIVATE', label: getPolicyVisibilityLabel('PRIVATE') }]} /></Form.Item>
-          <Form.Item name="active" label="Đang áp dụng" valuePropName="checked"><Switch checkedChildren="Có" unCheckedChildren="Không" /></Form.Item>
-        </div>
-        {visibility === 'PRIVATE' && <>
-          <Form.Item name="requiredPermission" label="Quyền cần có để xem" rules={[{ required: true, message: 'Chọn quyền được phép xem chính sách này.' }]}>
-            <Select showSearch optionFilterProp="label" options={permissionOptions.map((option) => ({ value: option.code, label: option.name }))} placeholder="Chọn quyền" />
-          </Form.Item>
-          <Form.Item name="departmentId" label="Giới hạn phòng ban (không bắt buộc)">
-            <Select allowClear showSearch optionFilterProp="label" options={departmentOptions.map((option) => ({ value: option.id, label: option.name }))} placeholder="Để trống nếu áp dụng cho mọi người có quyền" />
-          </Form.Item>
-        </>}
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Form.Item name="effectiveFrom" label="Có hiệu lực từ"><DatePicker className="w-full" format="DD/MM/YYYY" /></Form.Item>
-          <Form.Item name="effectiveTo" label="Có hiệu lực đến"><DatePicker className="w-full" format="DD/MM/YYYY" /></Form.Item>
-        </div>
-      </Form>
-    </Modal>
-  </div>;
+  );
 };
 
 export default EmployeePolicies;

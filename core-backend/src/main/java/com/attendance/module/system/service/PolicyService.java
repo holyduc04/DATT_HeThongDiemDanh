@@ -9,21 +9,26 @@ import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.repository.DepartmentRepository;
 import com.attendance.module.auth.repository.PermissionRepository;
 import com.attendance.module.auth.service.AuthenticatedUserService;
+import com.attendance.module.chatbot.service.DocumentParserService;
+import com.attendance.module.chatbot.service.PolicyEmbeddingService;
 import com.attendance.module.system.dto.PolicyDTO;
 import com.attendance.module.system.model.Policy;
 import com.attendance.module.system.model.PolicyVisibility;
 import com.attendance.module.system.repository.PolicyRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class PolicyService {
@@ -33,6 +38,10 @@ public class PolicyService {
     private final DepartmentRepository departmentRepository;
     private final AuthenticatedUserService authenticatedUserService;
     private final AuditLogService auditLogService;
+    private final FileStorageService fileStorageService;
+    private final DocumentParserService documentParserService;
+    private final PolicyEmbeddingService policyEmbeddingService;
+    private final SystemMetadataService systemMetadataService;
 
     @Transactional(readOnly = true)
     public List<PolicyDTO.Response> listVisible(Authentication authentication) {
@@ -43,7 +52,7 @@ public class PolicyService {
         boolean canManage = canManage(authorities);
         LocalDate today = LocalDate.now();
         return policyRepository.findAllByIsActiveTrueOrderByUpdatedAtDesc().stream()
-                .filter(policy -> isEffective(policy, today))
+                .filter(policy -> canManage || isEffective(policy, today))
                 .filter(policy -> canView(policy, authorities, currentUser.getDepartmentId()))
                 .map(policy -> toResponse(policy, canManage))
                 .toList();
@@ -55,12 +64,15 @@ public class PolicyService {
         Set<String> authorities = authentication.getAuthorities().stream()
                 .map(GrantedAuthority::getAuthority)
                 .collect(Collectors.toSet());
+        boolean canManage = canManage(authorities);
         Policy policy = getPolicy(id);
-        if (!policy.getIsActive() || !isEffective(policy, LocalDate.now())
-                || !canView(policy, authorities, currentUser.getDepartmentId())) {
-            throw new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy chính sách");
+        if (!canManage) {
+            if (!policy.getIsActive() || !isEffective(policy, LocalDate.now())
+                    || !canView(policy, authorities, currentUser.getDepartmentId())) {
+                throw new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy chính sách");
+            }
         }
-        return toResponse(policy, canManage(authorities));
+        return toResponse(policy, canManage);
     }
 
     @Transactional
@@ -68,9 +80,15 @@ public class PolicyService {
         User actor = authenticatedUserService.getCurrentUser();
         Policy policy = new Policy();
         applyRequest(policy, request);
+        syncOperationalParameters(request);
         policy.setCreatedBy(actor);
         policy.setUpdatedBy(actor);
         Policy saved = policyRepository.save(policy);
+        try {
+            policyEmbeddingService.indexPolicy(saved);
+        } catch (Exception e) {
+            log.warn("Không thể lập chỉ mục embedding cho chính sách id={}: {}", saved.getId(), e.getMessage());
+        }
         auditLogService.record("CREATE_POLICY", "Policy", saved.getId(), actor,
                 null, auditValue(saved));
         return toResponse(saved, true);
@@ -82,8 +100,14 @@ public class PolicyService {
         Policy policy = getPolicy(id);
         String oldValue = auditValue(policy);
         applyRequest(policy, request);
+        syncOperationalParameters(request);
         policy.setUpdatedBy(actor);
         Policy saved = policyRepository.save(policy);
+        try {
+            policyEmbeddingService.indexPolicy(saved);
+        } catch (Exception e) {
+            log.warn("Không thể lập chỉ mục embedding cho chính sách id={}: {}", saved.getId(), e.getMessage());
+        }
         auditLogService.record("UPDATE_POLICY", "Policy", saved.getId(), actor,
                 oldValue, auditValue(saved));
         return toResponse(saved, true);
@@ -96,8 +120,65 @@ public class PolicyService {
         policy.setIsActive(false);
         policy.setUpdatedBy(actor);
         policyRepository.save(policy);
+        try {
+            policyEmbeddingService.indexPolicy(policy);
+        } catch (Exception e) {
+            log.warn("Không thể cập nhật chỉ mục embedding khi ngừng chính sách id={}: {}", policy.getId(), e.getMessage());
+        }
         auditLogService.record("DEACTIVATE_POLICY", "Policy", id, actor,
                 auditValue(policy), "active=false");
+    }
+
+    @Transactional
+    public PolicyDTO.DocumentUploadResponse uploadDocument(MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Tệp tải lên không được để trống");
+        }
+        String originalFilename = file.getOriginalFilename();
+        String lowerName = originalFilename != null ? originalFilename.toLowerCase() : "";
+        if (!lowerName.endsWith(".pdf") && !lowerName.endsWith(".docx") && !lowerName.endsWith(".txt")) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Chỉ hỗ trợ tệp định dạng .pdf, .docx hoặc .txt");
+        }
+
+        User actor = authenticatedUserService.getCurrentUser();
+        String fileUrl = fileStorageService.uploadFile(file, "policy", actor.getId());
+        if (fileUrl == null) {
+            throw new AppException(ErrorCode.FILE_STORAGE_ERROR, "Không thể lưu tệp vào hệ thống lưu trữ");
+        }
+
+        String fileType = lowerName.endsWith(".pdf") ? "PDF" : (lowerName.endsWith(".docx") ? "DOCX" : "TXT");
+        String extractedText = "";
+        try {
+            extractedText = documentParserService.extractText(file.getBytes(), originalFilename);
+        } catch (Exception e) {
+            log.warn("Không thể bóc tách nội dung từ tệp {}: {}", originalFilename, e.getMessage());
+        }
+
+        DocumentParserService.ExtractedParameters extractedParams = documentParserService.extractParameters(extractedText);
+
+        PolicyDTO.DocumentUploadResponse response = new PolicyDTO.DocumentUploadResponse();
+        response.setDetectedCategory(extractedParams.detectedCategory());
+        response.setSuggestedGracePeriodMinutes(extractedParams.suggestedGracePeriodMinutes());
+        response.setSuggestedPenaltyAmount(extractedParams.suggestedPenaltyAmount());
+        response.setSuggestedStandardWorkHours(extractedParams.suggestedStandardWorkHours());
+        response.setSuggestedOtRateNormal(extractedParams.suggestedOtRateNormal());
+        response.setFileUrl(fileUrl);
+        response.setFileName(originalFilename);
+        response.setFileType(fileType);
+        response.setExtractedText(extractedText);
+        return response;
+    }
+
+    @Transactional(readOnly = true)
+    public PolicyDTO.ExtractParametersResponse extractParametersFromText(String text) {
+        DocumentParserService.ExtractedParameters extractedParams = documentParserService.extractParameters(text);
+        PolicyDTO.ExtractParametersResponse response = new PolicyDTO.ExtractParametersResponse();
+        response.setDetectedCategory(extractedParams.detectedCategory());
+        response.setSuggestedGracePeriodMinutes(extractedParams.suggestedGracePeriodMinutes());
+        response.setSuggestedPenaltyAmount(extractedParams.suggestedPenaltyAmount());
+        response.setSuggestedStandardWorkHours(extractedParams.suggestedStandardWorkHours());
+        response.setSuggestedOtRateNormal(extractedParams.suggestedOtRateNormal());
+        return response;
     }
 
     @Transactional(readOnly = true)
@@ -143,6 +224,9 @@ public class PolicyService {
         policy.setCategory(request.getCategory().trim());
         policy.setSummary(trimToNull(request.getSummary()));
         policy.setContent(request.getContent().trim());
+        policy.setAttachmentUrl(trimToNull(request.getAttachmentUrl()));
+        policy.setAttachmentName(trimToNull(request.getAttachmentName()));
+        policy.setFileType(trimToNull(request.getFileType()));
         policy.setVisibility(request.getVisibility());
         policy.setRequiredPermission(requiredPermission);
         policy.setDepartment(department);
@@ -165,7 +249,7 @@ public class PolicyService {
     }
 
     private boolean canManage(Set<String> authorities) {
-        return authorities.contains("policy:manage") || authorities.contains("system:config");
+        return authorities.contains("policy:manage");
     }
 
     private boolean isEffective(Policy policy, LocalDate today) {
@@ -178,6 +262,24 @@ public class PolicyService {
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy chính sách"));
     }
 
+    
+    private void syncOperationalParameters(PolicyDTO.Request request) {
+        if (Boolean.TRUE.equals(request.getSyncOperationalParameters())) {
+            if (request.getGracePeriodMinutes() != null && request.getGracePeriodMinutes() >= 0) {
+                systemMetadataService.updateConfigValue("attendance_grace_period_late_minutes", String.valueOf(request.getGracePeriodMinutes()));
+            }
+            if (request.getPenaltyAmount() != null && request.getPenaltyAmount() >= 0) {
+                systemMetadataService.updateConfigValue("attendance_penalty_per_incident", String.valueOf(request.getPenaltyAmount()));
+            }
+            if (request.getStandardWorkHours() != null && request.getStandardWorkHours() > 0) {
+                systemMetadataService.updateConfigValue("attendance_standard_work_hours_per_day", String.valueOf(request.getStandardWorkHours()));
+            }
+            if (request.getOtRateNormal() != null && request.getOtRateNormal() > 0) {
+                systemMetadataService.updateConfigValue("payroll_ot_rate_normal", String.valueOf(request.getOtRateNormal()));
+            }
+        }
+    }
+
     private PolicyDTO.Response toResponse(Policy policy, boolean includeAccessMetadata) {
         PolicyDTO.Response response = new PolicyDTO.Response();
         response.setId(policy.getId());
@@ -185,6 +287,9 @@ public class PolicyService {
         response.setCategory(policy.getCategory());
         response.setSummary(policy.getSummary());
         response.setContent(policy.getContent());
+        response.setAttachmentUrl(policy.getAttachmentUrl());
+        response.setAttachmentName(policy.getAttachmentName());
+        response.setFileType(policy.getFileType());
         response.setVisibility(policy.getVisibility());
         if (includeAccessMetadata) {
             response.setRequiredPermission(policy.getRequiredPermission() == null ? null : policy.getRequiredPermission().getCode());
@@ -207,3 +312,4 @@ public class PolicyService {
         return value == null || value.isBlank() ? null : value.trim();
     }
 }
+

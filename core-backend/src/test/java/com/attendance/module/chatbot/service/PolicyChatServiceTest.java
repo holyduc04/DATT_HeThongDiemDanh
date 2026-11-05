@@ -135,4 +135,34 @@ class PolicyChatServiceTest {
         assertEquals("QuyChe2026.pdf", source.getAttachmentName());
         assertEquals("http://localhost:9000/attendance/QuyChe2026.pdf", source.getAttachmentUrl());
     }
+
+    @Test
+    @DisplayName("TỰ ĐỘNG DỰ PHÒNG: Khi LLM gặp sự cố hoặc trả về null, trích xuất trực tiếp nội dung điều khoản để trả lời")
+    void shouldFallbackToExtractedChunkWhenLlmReturnsNull() {
+        PolicyEmbeddingService.ScoredChunk scoredChunk = PolicyEmbeddingService.ScoredChunk.builder()
+                .chunkId(102L)
+                .policyId(1L)
+                .sectionCode("DIEU_5")
+                .title("Điều 5. Chế độ làm thêm giờ (Overtime - OT)")
+                .content("Mức lương làm thêm giờ: 150% ngày thường, 200% ngày nghỉ")
+                .score(0.88)
+                .build();
+
+        when(embeddingService.searchRelevantChunks(anyString(), anySet(), anyInt(), anyDouble()))
+                .thenReturn(List.of(scoredChunk));
+
+        when(chatClient.isAvailable()).thenReturn(true);
+        // LLM trả về null do timeout hoặc 503
+        when(chatClient.generateResponse(anyString(), anyString())).thenReturn(null);
+
+        ChatRequest request = ChatRequest.builder().message("Lương làm thêm giờ tính thế nào?").build();
+        ChatResponse response = chatService.chat(request);
+
+        assertFalse(response.isFallback(), "Không đánh dấu fallback vì đã tìm thấy đúng quy chế");
+        assertNotNull(response.getReply());
+        assertTrue(response.getReply().contains("Điều 5. Chế độ làm thêm giờ (Overtime - OT)"));
+        assertTrue(response.getReply().contains("150% ngày thường"));
+        assertEquals(1, response.getSources().size());
+        assertEquals("DIEU_5", response.getSources().get(0).getSectionCode());
+    }
 }

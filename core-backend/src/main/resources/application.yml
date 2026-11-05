@@ -31,6 +31,8 @@ attendance:
     radius-meters: ${GEOFENCE_RADIUS_METERS:100.0}
     required: ${GEOFENCE_REQUIRED:true}
   chatbot:
+    chat:
+      model: ${CHATBOT_CHAT_MODEL:gemini-flash-lite-latest}
     embedding:
       provider: ${AI_EMBEDDING_PROVIDER:auto}
       connect-timeout-ms: ${AI_EMBEDDING_CONNECT_TIMEOUT_MS:5000}

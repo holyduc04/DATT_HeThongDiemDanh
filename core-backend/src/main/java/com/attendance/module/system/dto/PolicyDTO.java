@@ -34,6 +34,20 @@ public class PolicyDTO {
         private LocalDate effectiveFrom;
         private LocalDate effectiveTo;
         private Boolean active = true;
+
+        @Size(max = 500)
+        private String attachmentUrl;
+
+        @Size(max = 255)
+        private String attachmentName;
+
+        @Size(max = 50)
+        private String fileType;
+        private Boolean syncOperationalParameters = false;
+        private Integer gracePeriodMinutes;
+        private Long penaltyAmount;
+        private Double standardWorkHours;
+        private Double otRateNormal;
     }
 
     @Data
@@ -43,6 +57,9 @@ public class PolicyDTO {
         private String category;
         private String summary;
         private String content;
+        private String attachmentUrl;
+        private String attachmentName;
+        private String fileType;
         private PolicyVisibility visibility;
         private String requiredPermission;
         private Long departmentId;
@@ -50,6 +67,38 @@ public class PolicyDTO {
         private LocalDate effectiveFrom;
         private LocalDate effectiveTo;
         private Boolean active;
+        private Integer gracePeriodMinutes;
+        private Long penaltyAmount;
+        private Double standardWorkHours;
+        private Double otRateNormal;
+    }
+
+    @Data
+    public static class DocumentUploadResponse {
+        private String fileUrl;
+        private String fileName;
+        private String fileType;
+        private String extractedText;
+        private String detectedCategory;
+        private Integer suggestedGracePeriodMinutes;
+        private Long suggestedPenaltyAmount;
+        private Double suggestedStandardWorkHours;
+        private Double suggestedOtRateNormal;
+    }
+
+    @Data
+    public static class ExtractParametersRequest {
+        @NotBlank
+        private String text;
+    }
+
+    @Data
+    public static class ExtractParametersResponse {
+        private String detectedCategory;
+        private Integer suggestedGracePeriodMinutes;
+        private Long suggestedPenaltyAmount;
+        private Double suggestedStandardWorkHours;
+        private Double suggestedOtRateNormal;
     }
 
     @Data
