@@ -1,5 +1,35 @@
 # Issue Log
 
+## IL-097 — Bùng nổ tổ hợp Intent rời rạc & lỗ hổng suy luận/khớp rỗng trong Condition Engine của Chatbot AI
+
+- Status: Resolved
+- Severity: High
+- Module: core-backend / chatbot / RBAC
+- Tags: `chatbot`, `condition-engine`, `relational-pipeline`, `rbac`, `inference-attack`, `unaccented-nlu`
+- First seen: 2026-11-06
+- Last seen: 2026-11-06
+- Recurrence: 0
+- Owner/agent: Orchestrator / domain-refactor-implementer / independent-qa-reviewer
+
+### Symptom / Root cause
+- Thiết kế cũ biểu diễn ngữ cảnh truy vấn bằng các enum Intent phẳng (`ScheduleIntent`, `AttendanceIntent`, `PersonalIntent`...), gây bùng nổ tổ hợp cấp số nhân khi người dùng ghép chuỗi $>2$ quan hệ cơ cấu tổ chức (*"nhân viên trong phòng của quản lý của Nguyễn Văn A"*) và lọc giao/hợp/phủ định xuyên nhiều miền nghiệp vụ.
+- Qua kiểm toán Orchestrator Heartbeat và Kiểm thử Đối kháng (`ReviewerConditionEngineAdversarialTest`), phát hiện thêm các lỗi biên:
+  1. `ConditionTreeEvaluator` (`NotNode`): khi lấy hiệu tập hợp `candidateUserIds - childMatching`, nếu không loại trừ `unauthorizedCollector` sẽ làm lộ nhân sự không có quyền xem qua phép phủ định (`NOT(BASE_SALARY > 30M)`).
+  2. `SubjectPipelineResolver`: khi `SeedSpec.nameFilter` rỗng hoặc chỉ chứa khoảng trắng/ký tự đặc biệt, `normalizeText(filter)` thành `""` làm `.contains("") == true` khớp toàn bộ nhân sự/phòng ban trong DB.
+  3. `SemanticConditionCompiler`: tách prefix chuỗi quan hệ bị lỗi khi tên thực thể viết không dấu; số chỉ vị trí (`tầng 3`, `khu B2`) gây nhiễu việc trích xuất ngưỡng số lần đi muộn/ngày phép; mệnh đề `VERIFY` cá nhân bị biến nhầm thành điều kiện lọc tập hợp.
+
+### Resolution / workaround
+- Xóa bỏ 100% các enum Intent rời rạc (`com.attendance.module.chatbot.context.intent.*`, `PersonalIntent`).
+- Xây dựng Core Compositional Condition & Relational Engine (`com.attendance.module.chatbot.engine.*`) gồm `SubjectPipelineResolver` ($N$ bước nhảy bắc cầu, `MAX_HOPS = 5`), `ConditionTreeEvaluator` (`LogicalGroupNode`, `NotNode`, `AtomicPredicateNode`), `SemanticConditionCompiler` (Gemini Structured JSON + Vector Cosine Similarity) và `QueryPlanExecutor` (Phân quyền 2 tầng `PUBLIC` vs `PROTECTED` qua `DataScopeService` cho từng `ProjectionClause`).
+- Loại bỏ `unauthorizedCollector` khỏi kết quả `NotNode`, kiểm tra `!filter.isBlank()` tại `SubjectPipelineResolver`, hỗ trợ tách prefix không dấu và lọc số vị trí gây nhiễu `DISTRACTOR_LOC_PATTERN`.
+
+### Prevention
+- Cấm tạo lại các `Intent Enum` rời rạc hoặc dùng `String.contains()` hardcode từ khóa phân loại câu hỏi; mọi thuộc tính mới khai báo tại `AttributeKey` kèm `VisibilityTier` và `permissionCodes`.
+- Mọi phép phủ định trên tập hợp phải luôn loại trừ tập `unauthorizedUserIds` trước khi trả kết quả.
+
+### Verification
+- Thực thi độc lập bộ test `ReviewerConditionEngineAdversarialTest` (16 test cases: `VC-01..VC-08` và `ADV-01..ADV-08`) cùng toàn bộ test suite Chatbot & Engine: **129/129 test cases PASS 100%**.
+
 ## IL-096 — Schema Database bị phân mảnh quá mức (Over-engineering) ở phân hệ Scope và Đơn từ
 
 - Status: Open

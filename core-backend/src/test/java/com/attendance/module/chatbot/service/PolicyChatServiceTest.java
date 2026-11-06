@@ -5,6 +5,7 @@ import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.service.AuthenticatedUserService;
 import com.attendance.module.chatbot.dto.ChatRequest;
 import com.attendance.module.chatbot.dto.ChatResponse;
+import com.attendance.module.chatbot.engine.model.AttributeKey;
 import com.attendance.module.chatbot.service.client.GeminiChatClient;
 import com.attendance.module.system.model.Policy;
 import com.attendance.module.system.model.PolicyVisibility;
@@ -85,6 +86,16 @@ class PolicyChatServiceTest {
         when(policyRepository.findAllByIsActiveTrueOrderByUpdatedAtDesc()).thenReturn(List.of(policy1));
         when(policyRepository.findAllById(anySet())).thenReturn(List.of(policy1));
         when(userPersonalContextService.formatContextForPrompt(any())).thenReturn("");
+        when(userPersonalContextService.detectTargetAttribute(anyString())).thenAnswer(inv -> {
+            String msg = (String) inv.getArgument(0);
+            if (msg == null) return null;
+            String lower = msg.toLowerCase();
+            if (lower.contains("phép")) return AttributeKey.LEAVE_BALANCE;
+            if (lower.contains("muộn")) return AttributeKey.MONTHLY_LATE_COUNT;
+            if (lower.contains("trưởng phòng") || lower.contains("quản lý")) return AttributeKey.LINE_MANAGER;
+            if (lower.contains("chấm công") || lower.contains("check-in") || lower.contains("check in")) return AttributeKey.TODAY_CHECKIN_STATUS;
+            return AttributeKey.USER_FULL_NAME;
+        });
 
         chatService = new PolicyChatService(
                 embeddingService,

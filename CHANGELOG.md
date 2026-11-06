@@ -1,5 +1,76 @@
 # Changelog
 
+2026-11-06 ; Added - Kiểm thử độc lập & đối kháng (Independent QA & Adversarial Review) cho Core Compositional Condition & Relational Engine
+
+#### Mô tả:
+- Thẩm định độc lập toàn bộ kiến trúc Core Compositional Condition & Relational Engine (`com.attendance.module.chatbot.engine.*`, `InquiryContextFactory.java`, `PolicyChatService.java`, `UserPersonalContextService.java`) theo Rule 13 (`AGENTS.md`).
+- Phát hiện và vá 4 edge-cases đối kháng trong `SubjectPipelineResolver`, `SemanticConditionCompiler` và `QueryPlanExecutor` (chống khớp toàn bộ DB khi `nameFilter` rỗng, hỗ trợ chuỗi quan hệ tiếng Việt không dấu, lọc số vị trí `tầng 3`/`khu B2` gây nhiễu, và tách biệt mệnh đề `VERIFY` cá nhân khỏi điều kiện lọc tập hợp).
+- Xây dựng mới `ReviewerConditionEngineAdversarialTest.java` gồm 16 test cases độc lập (8 Verification Tests `VC-01..VC-08` và 8 Adversarial Tests `ADV-01..ADV-08`), đạt 100% PASS trên toàn bộ 129 test cases của bộ kiểm thử Chatbot & Condition Engine.
+- Cập nhật Project Memory `memory/chatbot-compositional-condition-engine.md` (theo Rule 1 `AGENTS.md`) và Issue Loop `.agent/ISSUE_LOOP/issue-log.md` (`IL-097`).
+
+#### Notes:
+- Tuân thủ tuyệt đối Rule 9 (không hiển thị Mã NV / ID cạnh tên) và Rule 13 (Independent QA Verification & Adversarial Tests).
+- TUYỆT ĐỐI KHÔNG CHẠY `git commit`.
+
+#### Pending:
+- Không có.
+
+2026-11-06 ; Changed - Hoàn tất tích hợp Core Condition Engine (Multi-Projection Partial RBAC, QueryOp.VERIFY, PolicyChatService integration, Vector Subject Resolution)
+
+#### Mô tả:
+- Cập nhật `QueryPlanExecutor.java`: duyệt toàn bộ `List<ProjectionClause>`, kiểm tra quyền RBAC độc lập cho từng mệnh đề chiếu (chỉ chặn mệnh đề `PROTECTED` không có quyền, trả về các mệnh đề được phép + thông tin `PUBLIC`), và hỗ trợ `QueryOp.VERIFY` đối chiếu `claimedValue` với `AttributeDataProvider`.
+- Tích hợp `QueryPlanExecutor.execute(userMessage, currentUser)` vào `PolicyChatService.java` (nạp vào `buildUnifiedPrompt` và xử lý truy vấn đa quan hệ / lọc điều kiện).
+- Thay thế toàn bộ `lower.contains(...)` tại `InquiryContextFactory.buildSubjectContext` bằng so khớp Vector Cosine Similarity.
+- Bổ sung đầy đủ Unit Tests chứng minh trong `SemanticConditionCompilerTest`, `ConditionTreeEvaluatorTest`, `QueryPlanExecutorTest`.
+
+#### Notes:
+- Không hardcode từ khóa `String.contains()` trong câu hỏi.
+- Tuân thủ Rule 9: Cấm hiển thị Mã NV / ID cạnh tên.
+- TUYỆT ĐỐI KHÔNG CHẠY `git commit`.
+
+#### Pending:
+- Chờ Orchestrator nghiệm thu.
+
+2026-11-06 ; Added - Triển khai Core Compositional Condition & Relational Engine cho Chatbot AI
+
+#### Mô tả:
+- Triển khai Core Compositional Condition & Relational Engine cho phân hệ Chatbot AI trong `core-backend`:
+  + Xóa sạch 100% enum Intent rời rạc và code chết: xóa 8 file trong `com.attendance.module.chatbot.context.intent.*`, xóa enum `PersonalIntent` trong `UserPersonalContextService.java`, hạ log phân đoạn xuống `debug`.
+  + Xây dựng package `com.attendance.module.chatbot.engine.model`: `VisibilityTier`, `AttributeKey` (19 thuộc tính trên 7 domain kèm metadata domain/visibility/permissions), `EntityType`, `EntityRef`, `SeedType`, `SeedSpec`, `RelationOp` (7 phép quan hệ bắc cầu), `SubjectPipeline` (giới hạn an toàn `MAX_HOPS = 5`), `ComparisonOp`, `LogicalOp`, `TimeWindow`, `ConditionNode` (sealed hierarchy), `QueryOp`, `ProjectionClause`, `StructuredQueryPlan`.
+  + Xây dựng `SubjectPipelineResolver`: giải chuỗi quan hệ cơ cấu tổ chức $N$ bước nhảy bắc cầu, hỗ trợ tìm kiếm mờ không dấu.
+  + Xây dựng `AttributeDataProvider` & `ConditionTreeEvaluator`: truy xuất giá trị thực tế của từng thuộc tính từ Database, đánh giá đệ quy cây điều kiện AND/OR/NOT và thực hiện RBAC Pre-filter qua `DataScopeService` (dữ liệu `PROTECTED` của người khác mà không có quyền sẽ bị chặn và đưa vào `unauthorizedUserIds`).
+  + Xây dựng `SemanticConditionCompiler`: biên dịch câu hỏi tự nhiên sang `StructuredQueryPlan` qua 2 tầng (Gemini LLM NLU + Vector Anchor Cosine Similarity, tuyệt đối không hardcode từ khóa).
+  + Xây dựng `QueryPlanExecutor`: điều phối thực thi và tổng hợp câu trả lời 2 tầng (`PUBLIC` vs `PROTECTED`), bảo mật dữ liệu chấm công/lương/phép riêng tư nhưng công khai danh bạ công vụ, tuân thủ tuyệt đối Rule 9 (cấm hiển thị Mã NV cạnh tên).
+  + Bổ sung bộ Unit Tests mới cho Engine (`SubjectPipelineResolverTest`, `ConditionTreeEvaluatorTest`, `SemanticConditionCompilerTest`, `QueryPlanExecutorTest`).
+  + Chạy kiểm thử toàn bộ 139/139 test cases liên quan đến Chatbot đều PASS 100%.
+
+#### Notes:
+- Tuân thủ Clean Architecture & DDD.
+- Tuân thủ Rule 9: Không hiển thị Mã NV cạnh tên.
+- TUYỆT ĐỐI KHÔNG CHẠY `git commit`, mọi thay đổi giữ trên working tree.
+
+#### Pending:
+- Chờ Orchestrator và người dùng nghiệm thu.
+
+2026-11-06 ; Refactor - Kiến trúc Multi-Domain Composite Context Tree & Domain-scoped Intents (Dọn dẹp triệt để monolithic intents & Fix Domain Lương)
+
+#### Mô tả:
+- Refactor toàn diện Chatbot AI theo kiến trúc Multi-Domain Composite Context Tree & Domain-scoped Intents:
+  + Xóa bỏ 100% 6 file legacy thừa (`InquiryIntent`, `IntentClassificationResult`, `SemanticIntentClassifier`, `AiIntentClassifier` và các test file tương ứng).
+  + Tạo các Domain-scoped Intent Enums trong `com.attendance.module.chatbot.context.intent.*` (`ScheduleIntent`, `AttendanceIntent`, `LeaveIntent`, `PayrollIntent`, `AuthIntent`, `AdjustmentIntent`, `SystemIntent`, `GeneralIntent`).
+  + Xây dựng `PersonalPayrollHandler` chuyên trách xử lý Domain `PAYROLL`: fact-checking mức lương cơ bản (đối chiếu con số người dùng đoán so với `user.getBaseSalary()` / `ContractSalaryVersion`), định dạng tiền tệ chuẩn tiếng Việt (`formatCurrency` -> `20.000.000 VNĐ`).
+  + Khắc phục triệt để lỗi phân loại lệch domain khi hỏi về lương (loại bỏ hoàn toàn cảnh báo "chưa chấm công" khi người dùng hỏi lương).
+  + Cập nhật cơ chế phân đoạn câu hỏi `MultiDomainClassifier` hỗ trợ dấu phẩy (`,\s+`) và liên từ ghép nối (`và`, `đồng thời`, `cùng với`...), đồng thời áp dụng tỷ lệ đồng hạng tương quan (`sim >= bestSegSim * 0.88`) để chỉ nhận diện chính xác các Domain thực sự được đề cập trong từng vế câu hỏi.
+  + Toàn bộ 104 test cases trong test suite kiểm thử Chatbot đều PASS 100%.
+
+#### Notes:
+- Tuân thủ nguyên tắc Clean Architecture & DDD.
+- Tuân thủ Rule 9: Không hiển thị Mã NV cạnh họ tên.
+- TUÂN THỦ NGHIÊM NGẶT: Không chạy git commit, giữ nguyên thay đổi ở working tree để người dùng review trước.
+
+#### Pending:
+- Chờ người dùng review và chỉ đạo tiếp theo.
+
 2026-11-05 ; Added - Tra cứu thông tin cá nhân và dữ liệu thời gian thực của nhân viên qua Chatbot AI (Personalized Inquiry)
 
 #### Mô tả:

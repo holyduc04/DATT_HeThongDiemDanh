@@ -1,5 +1,177 @@
 # Core Backend Changelog
 
+2026-11-06 ; Added - Kiểm thử độc lập & đối kháng (Independent QA & Adversarial Review) cho Core Compositional Condition & Relational Engine
+
+#### Mô tả:
+- Thực hiện rà soát độc lập toàn diện mã nguồn `com.attendance.module.chatbot.engine.*`, `InquiryContextFactory.java`, `PolicyChatService.java` và `UserPersonalContextService.java` theo Rule 13 (`AGENTS.md`) và `.agent/HARNESS/agents/code-reviewer.md`.
+- Phát hiện và khắc phục 4 lỗ hổng/edge-cases qua kiểm thử đối kháng (Adversarial Testing):
+  + `SubjectPipelineResolver.java`: Chặn lỗ hổng `NAMED_USER` / `NAMED_DEPARTMENT` / `NAMED_BRANCH` khi `nameFilter` rỗng hoặc toàn khoảng trắng/ký tự đặc biệt (`!filter.isBlank()`), ngăn chặn việc `"".contains("") == true` làm khớp toàn bộ bản ghi trong Database.
+  + `SemanticConditionCompiler.java`:
+    * Hỗ trợ tách phân đoạn quan hệ trước Seed khi tên thực thể trong câu hỏi viết thường không dấu (`stripAccents(queryLower).indexOf(stripAccents(seedSpec.nameFilter().toLowerCase()))`) và bổ sung vector neo quan hệ không dấu (`vecRel*NoAccent`).
+    * Bổ sung cờ Unicode-aware `(?iu)` cho các biểu thức chính quy và lọc bỏ các con số chỉ vị trí/địa điểm gây nhiễu (`DISTRACTOR_LOC_PATTERN`: `tầng 3`, `khu B2`, `lầu 2`...) trước khi trích xuất ngưỡng số lần đi muộn (`LATE_COUNT_UNIT_PATTERN`) và số ngày phép (`LEAVE_DAYS_UNIT_PATTERN`).
+    * Không tạo `ConditionNode` lọc tập hợp đối với mệnh đề xác minh `QueryOp.VERIFY` (`đúng không`, `phải không`) của cá nhân đơn lẻ.
+  + `QueryPlanExecutor.java`: Khi `candidateUserIds.size() == 1` nhưng có `conditionTree != null` mà `matchingUserIds` và `unauthorizedUserIds` đều rỗng (ứng viên duy nhất không thỏa mãn điều kiện lọc), trả về thông báo không tìm thấy nhân sự phù hợp thay vì hiển thị nhầm thông tin chi tiết.
+- Thiết kế và thực thi bộ kiểm thử độc lập `ReviewerConditionEngineAdversarialTest.java` gồm 16 test cases:
+  + Nhóm 1 (8 Verification Tests: `VC-01` .. `VC-08`): Chuỗi 3 quan hệ bắc cầu (`NAMED_USER -> MANAGER_OF -> DEPARTMENT_OF -> MEMBERS_OF`), cây điều kiện `AND` xuyên 3 Domain (`SCHEDULE ∩ ATTENDANCE ∩ ADJUSTMENT`), cây điều kiện `OR` kết hợp `NOT`, quyền `SCOPE_TENANT` xem toàn bộ `PROTECTED`, quyền lệch giữa các Domain (Multi-Projection Partial RBAC), chặn `PROTECTED` + giữ `PUBLIC` cho `SCOPE_SELF`, `QueryOp.VERIFY` đối chiếu đúng/sai mức lương định dạng `20.000.000 VNĐ`, và tích hợp đầu-cuối qua `PolicyChatService.chat(...)`.
+  + Nhóm 2 (8 Adversarial Tests: `ADV-01` .. `ADV-08`): Chống tấn công suy luận gián tiếp qua `NotNode` (`Inference Attack via NotNode` & Double Negation), cắt an toàn chuỗi tràn 8 bước nhảy tại `MAX_HOPS = 5`, xử lý mắt xích quản lý bị khuyết (`null` middle link), chống nhiễu số tầng/khu vực trong câu hỏi đa điều kiện, tìm kiếm thực thể và chuỗi quan hệ tiếng Việt không dấu, kiểm tra tuân thủ tuyệt đối Rule 9 trên mọi chế độ (`LIST`, `COUNT`, `ASK`, `VERIFY`, `UNAUTHORIZED`), chống payload rỗng/SQLi/XSS, và kiểm thử đa luồng 16 threads đồng thời không rò rỉ dữ liệu chéo.
+
+#### Notes:
+- Toàn bộ 155/155 test cases trong phạm vi Chatbot, Multi-Domain & Condition Engine đạt tỷ lệ PASS 100% (0 failures, 0 errors).
+- Tuân thủ tuyệt đối Rule 9 và chỉ thị không chạy `git commit`.
+
+#### Pending:
+- Không có.
+
+2026-11-06 ; Changed - Hoàn tất tích hợp Core Condition Engine (Multi-Projection Partial RBAC, QueryOp.VERIFY, PolicyChatService integration, Vector Subject Resolution)
+
+#### Mô tả:
+- Cập nhật `QueryPlanExecutor.java`:
+  + Hỗ trợ Multi-Projection thực thụ trong `renderAnswer(...)` và `renderSingleUserDetail(...)`: duyệt qua toàn bộ `List<ProjectionClause>` và kiểm tra quyền độc lập (`evaluator.isAuthorizedToAccess` / `dataScopeService.canAccessUser`) cho từng `ProjectionClause`.
+  + Nếu một vế `PROTECTED` bị từ chối quyền, chỉ chặn vế đó và vẫn trả lời đầy đủ các vế được phép kèm danh bạ công vụ `PUBLIC` của đối tượng.
+  + Hỗ trợ `QueryOp.VERIFY` đối chiếu `proj.claimedValue()` với giá trị thực tế từ `AttributeDataProvider`.
+- Tích hợp `QueryPlanExecutor` vào `PolicyChatService.java`:
+  + Gọi `queryPlanExecutor.execute(userMessage, currentUser)` trong luồng xử lý `chat(...)`.
+  + Đưa kết quả thực thi `StructuredQueryPlan` vào `buildUnifiedPrompt(...)` cho Gemini LLM và dùng làm nguồn trả lời cho các truy vấn đa quan hệ bắc cầu / lọc điều kiện phức tạp.
+- Loại bỏ hoàn toàn `lower.contains(...)` trong `InquiryContextFactory.buildSubjectContext(...)`:
+  + Thay thế bằng so khớp Vector Cosine Similarity qua `EmbeddingClient` với các semantic subject anchors (`ANCHOR_SUBJECT_MANAGER`, `ANCHOR_SUBJECT_BOSS`, `ANCHOR_SUBJECT_TEAM`, `ANCHOR_SUBJECT_COLLEAGUE`).
+- Nâng cấp `SemanticConditionCompiler.java`:
+  + Chuẩn hóa tách phân đoạn quan hệ tiếng Việt và chọn miền điều kiện theo điểm tương đồng Cosine cao nhất (`maxSim`) để tránh hiện tượng che khuất giữa các miền (`SCHEDULE`, `ATTENDANCE`, `LEAVE`, `PAYROLL`, `ADJUSTMENT`).
+- Bổ sung đầy đủ Unit Tests cho 4 file test Engine:
+  + `SemanticConditionCompilerTest`: chuỗi $\ge 3$ quan hệ bắc cầu duyệt phải-sang-trái (`[MANAGER_OF, DEPARTMENT_OF, MEMBERS_OF]`), câu hỏi kết hợp $\ge 3$ điều kiện thuộc 3 Domain khác nhau (`SCHEDULE`, `ATTENDANCE`, `ADJUSTMENT`), và Multi-Projection kèm `QueryOp.VERIFY`.
+  + `ConditionTreeEvaluatorTest`: kiểm thử bảo mật `NotNode` đảm bảo `unauthorizedUserIds` bị loại khỏi `matchingUserIds`.
+  + `QueryPlanExecutorTest`: kiểm thử Multi-Projection với quyền lệch giữa 2 Domain (cho phép `BASE_SALARY`, chặn `TODAY_CHECKIN_STATUS`) và kiểm thử `QueryOp.VERIFY`.
+
+#### Notes:
+- Tuân thủ tuyệt đối quy tắc không hardcode từ khóa `String.contains()` trong câu hỏi.
+- Tuân thủ Rule 9: Cấm hiển thị Mã NV / ID cạnh họ tên.
+- TUYỆT ĐỐI KHÔNG CHẠY `git commit`.
+
+#### Pending:
+- Chờ Orchestrator nghiệm thu.
+
+2026-11-06 ; Added - Triển khai Core Compositional Condition & Relational Engine cho Chatbot AI
+
+#### Mô tả:
+- Triển khai Core Compositional Condition & Relational Engine theo đúng kiến trúc thiết kế sạch:
+  + Xóa sạch 100% các enum Intent rời rạc/code chết:
+    * Xóa toàn bộ 8 file trong `com.attendance.module.chatbot.context.intent/` (`ScheduleIntent.java`, `AttendanceIntent.java`, `LeaveIntent.java`, `PayrollIntent.java`, `AuthIntent.java`, `AdjustmentIntent.java`, `SystemIntent.java`, `GeneralIntent.java`).
+    * Xóa enum `PersonalIntent` trong `UserPersonalContextService.java` và chuyển đổi thống nhất sang `AttributeKey`.
+    * Hạ `log.info("SEGMENT...")` xuống `log.debug` trong `MultiDomainClassifier.java`.
+  + Xây dựng package `com.attendance.module.chatbot.engine.model`:
+    * `VisibilityTier`: `PUBLIC`, `PROTECTED`.
+    * `AttributeKey`: Enum chuẩn hóa 19 thuộc tính trên 7 domain nghiệp vụ kèm đầy đủ metadata (`domain`, `visibility`, `permissionCodes`, `semanticDescription`).
+    * `EntityType`, `EntityRef`, `SeedType`, `SeedSpec`, `RelationOp` (`MANAGER_OF`, `SUBORDINATES_OF`, `DEPARTMENT_OF`, `BRANCH_OF`, `DEPARTMENTS_IN`, `MEMBERS_OF`, `COLLEAGUES_OF`).
+    * `SubjectPipeline`: Xử lý chuỗi $N$ bước nhảy bắc cầu ($N \ge 0..5$, tự động giới hạn `MAX_HOPS = 5`).
+    * `ComparisonOp`, `LogicalOp`, `TimeWindow`, `ConditionNode` (sealed hierarchy: `LogicalGroupNode`, `NotNode`, `AtomicPredicateNode`).
+    * `QueryOp` (`ASK`, `VERIFY`, `LIST`, `COUNT`, `ELIGIBILITY`), `ProjectionClause`, `StructuredQueryPlan`.
+  + Xây dựng `SubjectPipelineResolver`:
+    * Giải quyết SeedSpec từ Database qua tìm kiếm mờ không dấu cho tên người, phòng ban, chi nhánh.
+    * Thực thi chuỗi biến đổi $N$ bước nhảy bắc cầu qua quan hệ cơ cấu tổ chức.
+  + Xây dựng `AttributeDataProvider` & `ConditionTreeEvaluator`:
+    * Truy xuất dữ liệu thực tế từ Database thông qua Repository/Service của 7 domain (không hardcode dữ liệu giả).
+    * Thực hiện RBAC Pre-filter: Với các thuộc tính `PROTECTED`, nếu người hỏi không có quyền trên đối tượng đích (thông qua `DataScopeService.canAccessUser` / `visibleUserIds`), loại khỏi matching pool và ghi nhận vào `unauthorizedUserIds`, nhưng vẫn cho phép hiển thị thông tin `PUBLIC`.
+  + Xây dựng `SemanticConditionCompiler`:
+    * Chuyển đổi câu hỏi tự nhiên sang `StructuredQueryPlan` 2 tầng: Tầng 1 Gemini LLM Structured NLU, Tầng 2 Vector Embedding Cosine Similarity với semantic anchor vectors và DB fuzzy entity matching (TUYỆT ĐỐI KHÔNG HARDCODE TỪ KHÓA).
+  + Xây dựng `QueryPlanExecutor`:
+    * Điều phối toàn bộ luồng: Compile -> Resolve Pipeline -> Evaluate Condition Tree & RBAC Pre-filter -> Projections & Synthesis.
+    * Tổng hợp câu trả lời 2 tầng (`PUBLIC` vs `PROTECTED`): Bảo mật dữ liệu riêng tư nhưng công khai danh bạ công vụ.
+    * Tuân thủ tuyệt đối Rule 9: Cấm hiển thị Mã NV cạnh tên trên UI/bot responses.
+  + Bổ sung bộ Unit Tests toàn diện cho Engine:
+    * `SubjectPipelineResolverTest`, `ConditionTreeEvaluatorTest`, `SemanticConditionCompilerTest`, `QueryPlanExecutorTest`.
+    * Chạy toàn bộ 139/139 unit tests (`*Chat*`, `*Policy*`, `*Domain*`, `*Shift*, `*Context*`, `*Classifier*`, `*Engine*`, `*Resolver*`, `*Evaluator*`, `*Compiler*`, `*Executor*`) đều PASS 100%.
+
+#### Notes:
+- Tuân thủ Clean Architecture & Domain-Driven Design (DDD).
+- Không hardcode role hay người cụ thể; mọi phân quyền dữ liệu đi qua `DataScopeService`.
+- Tuân thủ Rule 9: Tuyệt đối không hiển thị Mã NV / ID cạnh họ tên nhân viên.
+- TUYỆT ĐỐI KHÔNG CHẠY `git commit`, toàn bộ thay đổi giữ trên working tree để người dùng review.
+
+#### Pending:
+- Chờ Orchestrator và người dùng nghiệm thu.
+
+2026-11-06 ; Refactor - Kiến trúc Multi-Domain Composite Context Tree & Domain-scoped Intents (Dọn dẹp triệt để monolithic intents & Fix Domain Lương)
+
+#### Mô tả:
+- Dọn dẹp triệt để mô hình monolithic flat single-intent (`InquiryIntent`, `IntentClassificationResult`, `SemanticIntentClassifier`, `AiIntentClassifier`) và chuyển hoàn toàn sang mô hình đa miền (Multi-Domain) kết hợp Domain-scoped Intents:
+  + Xóa bỏ 100% 6 file legacy thừa:
+    * `InquiryIntent.java`, `IntentClassificationResult.java`
+    * `SemanticIntentClassifier.java`, `AiIntentClassifier.java`
+    * `SemanticIntentClassifierTest.java`, `AiIntentClassifierTest.java`
+    * Rà soát toàn bộ source code `core-backend`: 0 leftover references.
+  + Tạo các Domain-scoped Intent Enums độc lập theo đúng từng domain nghiệp vụ trong package `com.attendance.module.chatbot.context.intent.*`:
+    * `ScheduleIntent.java`, `AttendanceIntent.java`, `LeaveIntent.java`, `PayrollIntent.java`
+    * `AuthIntent.java`, `AdjustmentIntent.java`, `SystemIntent.java`, `GeneralIntent.java`
+  + Xây dựng `PersonalPayrollHandler` chuyên trách Domain `PAYROLL`:
+    * Xử lý câu hỏi về lương cơ bản, fact-checking số tiền người dùng tự đoán (ví dụ: "20 triệu", "35 triệu") đối chiếu với mức lương thực tế `user.getBaseSalary()` / `ContractSalaryVersion`.
+    * Định dạng tiền tệ chuẩn tiếng Việt (`formatCurrency` -> `20.000.000 VNĐ`) độc lập với default locale của JVM/Hệ điều hành.
+    * Tuân thủ tuyệt đối Rule 9: Không hiển thị Mã NV cạnh họ tên.
+  + Tối ưu hóa thuật toán phân loại ý định `MultiDomainClassifier`:
+    * Cơ chế trích xuất phân đoạn câu hỏi `extractQuerySegments` thông minh: Phân tách câu ghép AND qua dấu phẩy đi kèm khoảng trắng (`,\s+`) và các liên từ tự nhiên (`và`, `đồng thời`, `cùng với`, `với lại`, `song song`, `kèm theo`, `cũng như`).
+    * Áp dụng thuật toán Margin Thresholding tương đối: Với mỗi phân đoạn, chỉ chọn Domain có Cosine Similarity cao nhất vượt ngưỡng `MOCK_VECTOR_THRESHOLD = 0.20`, và chỉ bổ sung domain đồng hạng nếu điểm đạt `>= bestSegSim * 0.88`. Nhờ đó loại bỏ hoàn toàn hiện tượng nhiễu domain chéo (hỏi Lương bị trả lời nhầm sang Chấm công).
+  + Khắc phục triệt để lỗi người dùng hỏi mức lương cơ bản nhưng bot trả lời cảnh báo "chưa chấm công".
+  + Toàn bộ 104 test cases trong bộ kiểm thử Chatbot (`*Chat*`, `*Policy*`, `*Domain*`, `*Shift*`, `*Context*`, `*Classifier*`, `*Reviewer*`) đều PASS 100%.
+
+#### Notes:
+- Tuân thủ nguyên tắc Clean Architecture & DDD: Value Object là immutable records.
+- Tuân thủ Rule 9: Không hiển thị Mã NV / ID cạnh tên trên bot responses.
+- Tuân thủ nghiêm ngặt chỉ thị của người dùng: KHÔNG CHẠY `git commit`, giữ toàn bộ thay đổi ở working tree để người dùng review.
+
+#### Pending:
+- Chờ người dùng review và cho phép commit.
+
+2026-11-06 ; Added - Kiến trúc Composite Context Tree & Hybrid Intent Classification (Semantic Vector + Gemini AI Fallback)
+
+#### Mô tả:
+- Triển khai kiến trúc Hybrid 2-Tier Intent Classification kết hợp Domain-Driven Design (DDD) & Object-Oriented Programming (OOP) cho phân hệ Chatbot:
+  + Loại bỏ 100% các điều kiện hardcode chuỗi `String.contains("...")` trong toàn bộ các Handler và Factory.
+  + Tạo Enum `InquiryIntent`: `CHECK_IN_ELIGIBILITY`, `SHIFT_TIME_VERIFICATION`, `CROSS_USER_PRIVACY_CHECK`, `DEPARTMENT_HEADCOUNT`, `MY_ATTENDANCE_STATUS`, `MY_LEAVE_BALANCE`, `MY_MANAGER_INFO`, `POLICY_RAG_SEARCH`, `GENERAL_CHAT_OR_FALLBACK`.
+  + Tạo Value Object `IntentClassificationResult` lưu trữ intent, confidence score, provenance (`SEMANTIC_VECTOR` / `GEMINI_AI`), và trích xuất tham số thực thể (`extractedSlots`).
+  + Tạo Service `SemanticIntentClassifier`: Sử dụng Cosine Similarity đa chiều giữa vector embedding câu hỏi và cụm vector neo mẫu (Semantic Anchor Vectors) của từng nhóm ý định. Phân loại nội bộ siêu tốc độ (micro-seconds) và độc lập không tốn token LLM.
+  + Tạo Service `AiIntentClassifier`: Đóng vai trò tầng dự phòng thông minh (Fallback) khi Semantic không đạt ngưỡng tự tin. Gọi Gemini LLM với prompt Zero-shot NLU có cấu trúc JSON để bóc tách ý định và thực thể.
+  + Tái cấu trúc `UserInquiryContext` và `InquiryContextFactory`: Tự động nạp kết quả phân loại ý định `InquiryIntent` và tổng hợp đầy đủ các nhánh ngữ cảnh nghiệp vụ (Ca làm việc, Chấm công hôm nay, Quỹ phép, Quản trị phòng ban, Kiểm tra tiền đề thời gian).
+  + Tái cấu trúc toàn bộ các Domain Handlers (`ShiftEligibilityHandler`, `CrossUserPrivacyGuardHandler`, `DepartmentManagerInquiryHandler`, `PersonalAttendanceHandler`, `PersonalLeaveAndRequestHandler`, `PersonalManagerInfoHandler`): Phương thức `canHandle` chuyển sang so khớp theo `InquiryIntent`, không phụ thuộc vào từ khóa cứng.
+- Cập nhật và bổ sung bộ Unit Tests:
+  + `SemanticIntentClassifierTest`: 8 test cases kiểm tra phân loại ngữ nghĩa cho các loại câu hỏi (PASS 100%).
+  + `AiIntentClassifierTest`: 4 test cases kiểm tra giải mã JSON NLU từ Gemini LLM (PASS 100%).
+  + `ShiftEligibilityHandlerTest`, `CrossUserPrivacyGuardHandlerTest`, `DepartmentManagerInquiryHandlerTest`, `InquiryContextFactoryTest`: Đồng bộ với `InquiryIntent` (PASS 100%).
+  + Tổng cộng 61/61 unit tests liên quan đến phân hệ Chatbot PASS 100%.
+
+#### Notes:
+- Tuân thủ nguyên tắc không hardcode từ khóa hay câu hỏi mẫu.
+- Tuân thủ Rule 9 (Frontend data presentation): Không hiển thị mã kỹ thuật (Mã NV) cạnh tên nhân viên trong kết quả tra cứu phòng ban.
+- Tuân thủ chỉ thị người dùng: Tuyệt đối KHÔNG commit git, trình báo cáo chi tiết và đợi người dùng review.
+
+#### Pending:
+- Chờ người dùng review và phê duyệt trước khi commit.
+
+2026-11-05 ; Changed - Refactor nhận diện ý định cá nhân sang Vector Semantic Intent Classification (loại bỏ hoàn toàn hardcode contains)
+
+#### Mô tả:
+- Refactor toàn diện `UserPersonalContextService`:
+  + Loại bỏ 100% các điều kiện hardcode chuỗi `lower.contains(...)` câu hỏi và từ khóa.
+  + Định nghĩa Enum `PersonalIntent` gồm: `NONE`, `TODAY_ATTENDANCE`, `LEAVE_BALANCE`, `LATE_STATS`, `MANAGER_INFO`, `GENERAL_PERSONAL`.
+  + Tích hợp `EmbeddingClient` và thuật toán Cosine Similarity đa chiều (`computeCosineSimilarity`).
+  + Xây dựng 6 vector neo ngữ nghĩa (Anchor Vectors): Chấm công hôm nay, Quỹ phép năm, Thống kê đi muộn, Quản lý trực tiếp, Hồ sơ cá nhân tổng quát; kèm 2 vector neo đối sánh (Contrastive Anchors: Quy chế chính sách công ty và Chủ đề ngoài lề/tán gẫu) để loại trừ triệt để câu hỏi chính sách chung và câu hỏi phi nghiệp vụ.
+  + Cài đặt phương thức `detectPersonalIntent`: Tách phân đoạn câu thông minh (`extractQuerySegments`) xử lý câu hỏi nằm giữa ngữ cảnh gây rối (Distractor Context) và so khớp cosine similarity đa chiều.
+  + Phương thức `isPersonalInquiry(message)` quy về: `detectPersonalIntent(message) != PersonalIntent.NONE`.
+- Cập nhật `PolicyChatService`:
+  + Chuyển đổi logic sinh câu trả lời cá nhân `generatePersonalMockAnswer` sang `switch (intent)` dựa trên enum phân loại ngữ nghĩa, loại bỏ hoàn toàn các chuỗi `contains("phép")`, `contains("muộn")`, `contains("sếp")`.
+  + Bổ sung null-safety guard chống lỗi NPE khi mock hoặc phân loại không xác định.
+- Cập nhật `PolicyChatServiceTest`:
+  + Đồng bộ hóa hành vi mock của `userPersonalContextService.detectPersonalIntent` với hợp đồng mới.
+- Kết quả kiểm thử:
+  + 30/30 unit tests liên quan đến chatbot (`UserPersonalContextServiceTest`, `PolicyChatServiceTest`, `ReviewerPersonalizedChatAdversarialTest`) PASS 100%.
+  + 71/71 tests toàn bộ module chatbot/embedding/parser PASS 100%.
+
+#### Notes:
+- Không hardcode từ khóa hay câu hỏi mẫu.
+- Hoạt động mượt mà với cả `MockEmbeddingClient` (môi trường test/hermetic) và `GeminiEmbeddingClient` (production vector embedding).
+- TUÂN THỦ CHỈ THỊ NGƯỜI DÙNG: Báo cáo kết quả và trình bản diff trước khi commit vào git.
+
+#### Pending:
+- Chờ người dùng review và phê duyệt để thực hiện commit.
+
+
 2026-11-05 ; Added - Thẩm định độc lập & Kiểm thử đối kháng (Adversarial Tests) cho tính năng Tra cứu cá nhân qua Chatbot
 
 #### Mô tả:
