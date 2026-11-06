@@ -9,6 +9,8 @@ import com.attendance.module.chatbot.dto.ChatResponse;
 import com.attendance.module.chatbot.engine.executor.QueryPlanExecutor;
 import com.attendance.module.chatbot.engine.model.AttributeKey;
 import com.attendance.module.chatbot.service.client.GeminiChatClient;
+import com.attendance.module.chatbot.service.client.ChatModelClient;
+import com.attendance.module.chatbot.service.client.ChatModelClientFactory;
 import com.attendance.module.chatbot.service.handler.InquiryDomainHandler;
 import com.attendance.module.leave.model.LeaveRequest;
 import com.attendance.module.schedule.model.Shift;
@@ -29,7 +31,7 @@ import java.util.stream.Collectors;
 
 /**
  * Service điều phối Chatbot AI theo kiến trúc Multi-Domain Composite Context Tree.
- * Nạp Ground-Truth Contexts từ các Domain nghiệp vụ vào Prompt của Gemini LLM,
+ * Nạp Ground-Truth Contexts từ các Domain nghiệp vụ vào prompt của chat model,
  * hỗ trợ trả lời trọn vẹn mọi vế của câu hỏi ghép AND đa miền.
  */
 @Slf4j
@@ -37,7 +39,7 @@ import java.util.stream.Collectors;
 public class PolicyChatService {
 
     private final PolicyEmbeddingService embeddingService;
-    private final GeminiChatClient chatClient;
+    private ChatModelClient chatClient;
     private final PolicyRepository policyRepository;
     private final AuthenticatedUserService authenticatedUserService;
     private final UserPersonalContextService userPersonalContextService;
@@ -51,7 +53,6 @@ public class PolicyChatService {
     private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm");
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
-    @Autowired
     public PolicyChatService(
             PolicyEmbeddingService embeddingService,
             GeminiChatClient chatClient,
@@ -75,6 +76,24 @@ public class PolicyChatService {
                 ? securityPrivacyInterceptor
                 : new SecurityPrivacyInterceptor();
         this.queryPlanExecutor = queryPlanExecutor;
+    }
+
+    @Autowired
+    public PolicyChatService(
+            PolicyEmbeddingService embeddingService,
+            GeminiChatClient geminiChatClient,
+            PolicyRepository policyRepository,
+            AuthenticatedUserService authenticatedUserService,
+            UserPersonalContextService userPersonalContextService,
+            @Autowired(required = false) InquiryContextFactory inquiryContextFactory,
+            @Autowired(required = false) List<InquiryDomainHandler> domainHandlers,
+            @Autowired(required = false) SecurityPrivacyInterceptor securityPrivacyInterceptor,
+            @Autowired(required = false) QueryPlanExecutor queryPlanExecutor,
+            ChatModelClientFactory chatModelClientFactory) {
+        this(embeddingService, geminiChatClient, policyRepository, authenticatedUserService,
+                userPersonalContextService, inquiryContextFactory, domainHandlers,
+                securityPrivacyInterceptor, queryPlanExecutor);
+        this.chatClient = chatModelClientFactory.getClient();
     }
 
     public PolicyChatService(
@@ -128,6 +147,15 @@ public class PolicyChatService {
             }
         }
 
+        if (queryExecution != null && queryExecution.status() != QueryPlanExecutor.ResolutionStatus.ANSWER) {
+            return ChatResponse.builder()
+                    .reply(queryExecution.renderedAnswer())
+                    .fallback(false)
+                    .contactAdvice(contactAdvice)
+                    .sources(Collections.emptyList())
+                    .build();
+        }
+
         // 2. Chốt chặn bảo mật phân quyền RBAC (SecurityPrivacyInterceptor)
         if (inquiryContext != null && securityPrivacyInterceptor != null) {
             SecurityPrivacyInterceptor.InterceptionResult privacy = securityPrivacyInterceptor.inspect(inquiryContext);
@@ -141,7 +169,7 @@ public class PolicyChatService {
                     String reply = privacy.noticeMessage();
                     if (privacy.publicDirectoryInfo().isPresent()) {
                         reply += "\n\n" + privacy.publicDirectoryInfo().get()
-                                + "\n\n👉 Nếu bạn cần trao đổi công việc hoặc cần phê duyệt đơn từ, vui lòng liên hệ trực tiếp nhé!";
+                                + "\n\n👉 Bạn có thể dùng email công vụ trên để trao đổi trực tiếp khi cần.";
                     }
                     return ChatResponse.builder()
                             .reply(reply)
@@ -155,7 +183,18 @@ public class PolicyChatService {
 
         boolean isStructuredRelationalOrFilterQuery = isComplexStructuredQuery(queryExecution);
 
-        // 3. Nếu là truy vấn đa quan hệ bắc cầu / tra cứu phòng ban / lọc điều kiện phức tạp và không có Gemini LLM -> dùng kết quả từ QueryPlanExecutor trước Domain Handlers
+        // Danh bạ đã được truy vấn và kiểm quyền là nguồn sự thật. Model chỉ phân tích câu hỏi,
+        // không được phủ định phòng ban hoặc nhân sự công vụ đã tìm thấy.
+        if (isAuthoritativeDirectoryQuery(queryExecution)) {
+            return ChatResponse.builder()
+                    .reply(queryExecution.renderedAnswer())
+                    .fallback(false)
+                    .contactAdvice(contactAdvice)
+                    .sources(Collections.emptyList())
+                    .build();
+        }
+
+        // 3. Nếu là truy vấn đa quan hệ bắc cầu / tra cứu phòng ban / lọc điều kiện phức tạp và không có chat model -> dùng kết quả từ QueryPlanExecutor trước Domain Handlers
         if ((chatClient == null || !chatClient.isAvailable()) && isStructuredRelationalOrFilterQuery
                 && queryExecution.renderedAnswer() != null && !queryExecution.renderedAnswer().isBlank()) {
             return ChatResponse.builder()
@@ -166,7 +205,7 @@ public class PolicyChatService {
                     .build();
         }
 
-        // 3.5. Xử lý qua Domain Handlers nếu chỉ có 1 domain đơn lẻ và không có Gemini LLM
+        // 3.5. Xử lý qua Domain Handlers nếu chỉ có 1 domain đơn lẻ và không có chat model
         if ((chatClient == null || !chatClient.isAvailable()) && inquiryContext != null && domainHandlers != null && !domainHandlers.isEmpty()) {
             if (inquiryContext.activeDomains().size() == 1 && !inquiryContext.activeDomains().contains(BusinessDomain.SYSTEM)) {
                 for (InquiryDomainHandler handler : domainHandlers) {
@@ -255,7 +294,7 @@ public class PolicyChatService {
             }
         }
 
-        // 7. OFFLINE / TEST SYNTHESIS: Khi Gemini LLM không khả dụng (máy local không API key hoặc Mock LLM)
+        // 7. OFFLINE / TEST SYNTHESIS: Khi chat model không khả dụng (máy local không API key hoặc Mock LLM)
         String offlineReply;
         if (isStructuredRelationalOrFilterQuery && queryExecution.renderedAnswer() != null && !queryExecution.renderedAnswer().isBlank()) {
             offlineReply = queryExecution.renderedAnswer();
@@ -306,6 +345,19 @@ public class PolicyChatService {
             }
         }
         return false;
+    }
+
+    private boolean isAuthoritativeDirectoryQuery(QueryPlanExecutor.ExecutionResult execution) {
+        if (execution == null || execution.plan() == null || execution.renderedAnswer() == null
+                || execution.renderedAnswer().isBlank()) return false;
+        var plan = execution.plan();
+        if (plan.conditionTree() != null || plan.projections() == null || plan.projections().isEmpty()) return false;
+        if (plan.projections().stream().anyMatch(p -> p.attribute() == null
+                || p.attribute().domain() != BusinessDomain.AUTH || !p.attribute().isPublic())) return false;
+        // USER_FULL_NAME là projection mặc định của compiler: chỉ dùng trực tiếp khi đã chỉ rõ
+        // thực thể khác bản thân hoặc có thuộc tính danh bạ cụ thể.
+        return isComplexStructuredQuery(execution)
+                || plan.projections().stream().anyMatch(p -> p.attribute() != AttributeKey.USER_FULL_NAME);
     }
 
     private String buildUnifiedPrompt(
@@ -426,12 +478,13 @@ public class PolicyChatService {
             if (dept.getManager() != null) {
                 User manager = dept.getManager();
                 return String.format(
-                        "Bạn vui lòng liên hệ trực tiếp với Trưởng phòng của bạn (anh/chị %s - %s) hoặc gửi email tới Phòng Nhân sự (hr@congty.com) để được giải đáp chi tiết nhé!",
-                        manager.getFullName(), manager.getEmail()
+                        "Bạn có thể liên hệ quản lý trực tiếp (anh/chị %s - %s), hoặc hỏi mình thông tin liên hệ Phòng Nhân sự trong danh bạ công vụ.",
+                        manager.getFullName() != null ? manager.getFullName() : "Chưa cập nhật",
+                        manager.getEmail() != null ? manager.getEmail() : "Chưa cập nhật"
                 );
             }
         }
-        return "Bạn vui lòng trao đổi trực tiếp với Trưởng phòng bộ phận hoặc gửi email tới Phòng Nhân sự (hr@congty.com) để được giải đáp chi tiết nhé!";
+        return "Bạn có thể hỏi mình thông tin liên hệ của bộ phận phụ trách trong danh bạ công vụ.";
     }
 
     private Set<Long> resolveAuthorizedPolicyIds(User user) {
@@ -460,9 +513,10 @@ public class PolicyChatService {
                 3. THUẬT NGỮ LINH HOẠT & THÂN THIỆN:
                    - Dùng thuật ngữ "thời gian linh hoạt đầu giờ" hoặc "thời gian cho phép đi muộn không tính lỗi" (tránh dùng từ "thời gian ân hạn").
                 4. BẢO MẬT & PHÂN QUYỀN (RBAC):
-                   - Nếu câu hỏi vi phạm bảo mật phân quyền (hỏi chấm công người khác mà không có quyền): Chặn dữ liệu chấm công riêng tư, nhưng BẢO LƯU danh bạ công vụ công khai (Họ tên, Email công ty, Phòng ban) của họ nếu có trong bối cảnh.
+                   - Nếu câu hỏi vi phạm bảo mật phân quyền: chặn công, phép, lương, đơn từ và thông tin riêng tư; vẫn có thể cung cấp họ tên, email công vụ, chức danh, phòng ban, chi nhánh và quản lý từ danh bạ công vụ đã tra.
+                   - Không tự gán quản lý trực tiếp là người phê duyệt đơn hoặc gán Phòng Nhân sự xử lý đơn khi không có quy chế/workflow xác nhận. Nếu chưa rõ loại đơn, hỏi lại loại đơn cần tra cứu.
                 5. TUÂN THỦ RULE 9:
-                   - TUYỆT ĐỐI KHÔNG hiển thị Mã nhân viên / ID cạnh tên trên câu trả lời (chỉ hiển thị Họ tên, Email, Phòng ban).
+                   - TUYỆT ĐỐI KHÔNG hiển thị Mã nhân viên / ID cạnh tên trên câu trả lời. Chỉ dùng các trường danh bạ công vụ đã được tra cứu.
                 6. VĂN PHONG:
                    - Thân thiện, nhã nhặn, chuyên nghiệp bằng tiếng Việt chuẩn mực.
                 """;
@@ -550,6 +604,12 @@ public class PolicyChatService {
                     multi.append(String.format("👤 **Quản lý trực tiếp:** %s (%s)\n", mgrName, mgrEmail));
                 }
 
+                if (domains.contains(BusinessDomain.ADJUSTMENT)) {
+                    multi.append("📝 **Quên chấm công / thiếu công:** Hệ thống không tự động trừ vào quỹ phép năm của bạn. "
+                            + "Bạn hãy tạo **Đơn giải trình chấm công (bổ sung công)** trong vòng 48 giờ để Trưởng phòng xem xét; "
+                            + "nếu không xử lý, ngày công đó có thể bị ghi nhận thiếu công.\n");
+                }
+
                 return multi.toString().trim();
             }
 
@@ -560,7 +620,7 @@ public class PolicyChatService {
 
                 if (baseSalaryOpt.isEmpty()) {
                     return String.format(
-                            "Chào %s,\n\nHiện tại thông tin mức lương cơ bản của bạn chưa được thiết lập trên hệ thống. Bạn vui lòng liên hệ Phòng Nhân sự (hr@congty.com) để được hỗ trợ nhé!",
+                            "Chào %s,\n\nHiện tại thông tin mức lương cơ bản của bạn chưa được thiết lập trên hệ thống. Bạn có thể tra cứu đầu mối Phòng Nhân sự trong danh bạ công vụ để được hỗ trợ.",
                             fullName
                     );
                 }
@@ -606,11 +666,13 @@ public class PolicyChatService {
                 );
             }
 
-            // 1.4 Câu hỏi đơn miền AUTH
-            if (domains.contains(BusinessDomain.AUTH)) {
+            // 1.4 Câu hỏi đơn miền AUTH: chỉ trả Trưởng phòng khi người dùng thực sự hỏi về quản lý của mình
+            if (domains.contains(BusinessDomain.AUTH)
+                    && userPersonalContextService != null
+                    && userPersonalContextService.detectTargetAttribute(userMessage) == AttributeKey.LINE_MANAGER) {
                 if ("Chưa cập nhật".equals(mgrName)) {
                     return String.format(
-                            "Chào %s, hiện tại thông tin Trưởng phòng quản lý trực tiếp tại bộ phận %s chưa được cấu hình trên hệ thống. Bạn vui lòng liên hệ Phòng Nhân sự (hr@congty.com) để được hỗ trợ nhé!",
+                            "Chào %s, hiện tại thông tin Trưởng phòng quản lý trực tiếp tại bộ phận %s chưa được cấu hình trên hệ thống. Bạn có thể tra cứu đầu mối Phòng Nhân sự trong danh bạ công vụ để được hỗ trợ.",
                             fullName, deptName
                     );
                 }
@@ -618,7 +680,7 @@ public class PolicyChatService {
                         "Chào %s,\n\nQuản lý trực tiếp (Trưởng phòng) của bạn tại **%s** là:\n"
                                 + "- **Họ và tên:** %s\n"
                                 + "- **Email liên hệ:** %s\n\n"
-                                + "Bạn có thể gửi email hoặc trao đổi trực tiếp với Trưởng phòng khi có thắc mắc hoặc cần phê duyệt đơn từ nhé!",
+                                + "Bạn có thể dùng email công vụ trên để trao đổi trực tiếp với Trưởng phòng.",
                         fullName, deptName, mgrName, mgrEmail
                 );
             }
@@ -709,7 +771,7 @@ public class PolicyChatService {
         if (targetAttr == AttributeKey.LINE_MANAGER) {
             if ("Chưa cập nhật".equals(mgrName)) {
                 return String.format(
-                        "Chào %s, hiện tại thông tin Trưởng phòng quản lý trực tiếp tại bộ phận %s chưa được cấu hình trên hệ thống. Bạn vui lòng liên hệ Phòng Nhân sự (hr@congty.com) để được hỗ trợ nhé!",
+                        "Chào %s, hiện tại thông tin Trưởng phòng quản lý trực tiếp tại bộ phận %s chưa được cấu hình trên hệ thống. Bạn có thể tra cứu đầu mối Phòng Nhân sự trong danh bạ công vụ để được hỗ trợ.",
                         fullName, deptName
                 );
             }
@@ -717,7 +779,7 @@ public class PolicyChatService {
                     "Chào %s,\n\nQuản lý trực tiếp (Trưởng phòng) của bạn tại **%s** là:\n"
                             + "- **Họ và tên:** %s\n"
                             + "- **Email liên hệ:** %s\n\n"
-                            + "Bạn có thể gửi email hoặc trao đổi trực tiếp với Trưởng phòng khi có thắc mắc hoặc cần phê duyệt đơn từ nhé!",
+                            + "Bạn có thể dùng email công vụ trên để trao đổi trực tiếp với Trưởng phòng.",
                     fullName, deptName, mgrName, mgrEmail
             );
         }

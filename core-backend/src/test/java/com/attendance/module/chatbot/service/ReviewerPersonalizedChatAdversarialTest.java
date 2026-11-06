@@ -257,7 +257,8 @@ class ReviewerPersonalizedChatAdversarialTest {
             assertTrue(response.isFallback());
             assertTrue(response.getSources().isEmpty());
             assertTrue(response.getReply().contains("Đặng Quản Lý"));
-            assertTrue(response.getReply().contains("hr@congty.com"));
+            assertTrue(response.getReply().contains("Phòng Nhân sự"));
+            assertFalse(response.getReply().contains("hr@congty.com"));
         }
     }
 
@@ -318,7 +319,8 @@ class ReviewerPersonalizedChatAdversarialTest {
 
             String reply = policyChatService.generatePersonalMockAnswer("Trưởng phòng của tôi là ai?", userNoMgr);
             assertTrue(reply.contains("chưa được cấu hình trên hệ thống"));
-            assertTrue(reply.contains("hr@congty.com"));
+            assertTrue(reply.contains("tra cứu đầu mối Phòng Nhân sự"));
+            assertFalse(reply.contains("hr@congty.com"));
         }
 
         @Test

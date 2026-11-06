@@ -2,6 +2,7 @@
 
 - [Phạm vi dữ liệu một doanh nghiệp, nhiều đơn vị](single-organization-unit-scope.md) — kiến trúc hiện hành sau khi dừng mô hình đa tenant.
 - [Cấp và kiểm tra quyền theo permission grant](permission-grant-authorization.md).
+- [Chatbot phân tích câu hỏi đa model](chatbot-multimodel-query.md).
 
 Hồ sơ **luồng mục tiêu, chưa triển khai**: [impl/06-sequence-diagrams.md](../../impl/06-sequence-diagrams.md) và [bộ sơ đồ PlantUML](../../impl/diagrams/README.md). Không dùng các sơ đồ đề xuất này làm bằng chứng runtime; khi triển khai module phải đối chiếu và cập nhật sơ đồ tương ứng theo quy định bên dưới.
 

@@ -123,7 +123,8 @@ class PolicyChatServiceTest {
         // Khẳng định có thông tin đích danh Trưởng phòng
         assertTrue(response.getReply().contains("Nguyễn Văn Trưởng"));
         assertTrue(response.getReply().contains("truong.nv@congty.com"));
-        assertTrue(response.getReply().contains("hr@congty.com"));
+        assertTrue(response.getReply().contains("Phòng Nhân sự"));
+        assertFalse(response.getReply().contains("hr@congty.com"), "Không được tự đặt email phòng ban");
     }
 
     @Test

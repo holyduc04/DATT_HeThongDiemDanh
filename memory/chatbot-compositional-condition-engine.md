@@ -20,13 +20,16 @@ $$\text{Result} = \text{Project\_And\_Operate}\Big(\text{Filter}\big(R_n(\dots R
    - Đánh giá đệ quy cây điều kiện đa miền dựa trên dữ liệu thực tế từ `AttributeDataProvider`.
    - Áp dụng **RBAC Pre-filter** thông qua `DataScopeService.canAccessUser(targetUserId, permissionCode)` và `DataScopeService.visibleUserIds(permissionCode)`.
    - Tại `NotNode`, bắt buộc loại bỏ `unauthorizedUserIds` khỏi tập kết quả phủ định (`negatedMatching.removeAll(unauthorizedCollector)`) để chặn tấn công suy luận gián tiếp (Inference Attack).
-3. **`SemanticConditionCompiler` (2-Tier NLU: Gemini Structured JSON + Vector Cosine Similarity):**
+3. **`SemanticConditionCompiler` (2-Tier NLU: model được cấu hình + Vector Cosine Similarity):**
    - Biên dịch câu hỏi ngôn ngữ tự nhiên sang `StructuredQueryPlan` mà không dùng `String.contains(...)` hardcode phân loại câu hỏi.
    - Tự động ép kiểu bước nhảy quan hệ bắc cầu (Type Coercion) khi duyệt chuỗi quan hệ từ phải sang trái.
+   - `ChatModelClientFactory` chọn Gemini, OpenAI hoặc Anthropic theo `CHATBOT_CHAT_PROVIDER`; cùng một `ChatModelClient` phục vụ phân tích câu hỏi, phân loại miền, đọc quy chế và diễn đạt câu trả lời. Cấu hình `auto` chọn provider đầu tiên có khóa theo thứ tự Gemini → OpenAI → Anthropic; provider chỉ định nhưng thiếu khóa đi vào nhánh offline.
+   - `StructuredQueryPlanDecoder` kiểm tra JSON từ mọi provider theo cùng schema cây `AND`/`OR`/`NOT`, `TimeWindow` và nhiều `ProjectionClause`. JSON thiếu chủ thể, thiếu đầu ra, sai enum/ngày hoặc vượt giới hạn quan hệ/cây bị từ chối; `SemanticConditionCompiler` sau đó dùng vector fallback. Không tự điền `SELF` hay thuộc tính mặc định cho phản hồi model thiếu trường.
 4. **Cơ chế Phân quyền 2 Tầng (`VisibilityTier.PUBLIC` vs `VisibilityTier.PROTECTED`) trong `QueryPlanExecutor`:**
    - **Không bao giờ gắn cứng tên Role (`DIRECTOR`, `MANAGER`...) hay người dùng cụ thể trong code.** Bất kỳ ai hỏi cũng được đánh giá động theo `DataScopeService` (`SCOPE_SELF`, `SCOPE_DEPT_DIRECT`, `SCOPE_UNIT_TREE`, `SCOPE_ASSIGNED_BRANCH`, `SCOPE_TENANT`).
-   - Thuộc tính `PUBLIC` (`USER_FULL_NAME`, `USER_EMAIL`, `DEPARTMENT_NAME`, `BRANCH_NAME`, `LINE_MANAGER`, `SHIFT_STANDARD_HOURS`, `STANDARD_WORKING_DAYS`) được phép hiển thị xuyên các domain như danh bạ công vụ.
+   - Danh bạ `AUTH/PUBLIC` gồm họ tên, email công vụ, chức danh, phòng ban, chi nhánh, quản lý trực tiếp và người phụ trách chi nhánh (`USER_FULL_NAME`, `USER_EMAIL`, `JOB_TITLE`, `DEPARTMENT_NAME`, `BRANCH_NAME`, `LINE_MANAGER`, `BRANCH_MANAGER`). Mọi nhân viên có thể tra cứu các trường này xuyên phòng ban. `COMPANY_CEO` là đầu mối công khai cấp công ty, chỉ xác định qua mã chức danh `CEO` được gán cho nhân sự; không suy từ `ROLE_DIRECTOR` hay chức danh giám đốc chi nhánh. `SHIFT_STANDARD_HOURS` và `STANDARD_WORKING_DAYS` là thông tin chung công khai.
    - Thuộc tính `PROTECTED` (`ASSIGNED_SHIFT`, `TODAY_CHECKIN_STATUS`, `CHECKIN_TIME`, `CHECKOUT_TIME`, `MONTHLY_WORKING_DAYS`, `MONTHLY_LATE_COUNT`, `LEAVE_BALANCE`, `LEAVE_REQUESTS`, `BASE_SALARY`, `PAYSLIP_SUMMARY`, `ADJUSTMENT_REQUESTS`) được kiểm tra quyền độc lập trên từng `ProjectionClause`. Nếu bị chặn, vẫn trả lời các `ProjectionClause` được phép kèm thông tin `PUBLIC` và thông báo giới hạn quyền rõ ràng.
+   - Số điện thoại cá nhân, địa chỉ, ngày sinh, dữ liệu công, phép, lương và đơn từ không nằm trong danh bạ công khai. Không mở quyền các trường này chỉ vì người hỏi có thể xem danh bạ.
 
 ## Rules
 - **Cấm tạo lại các file `Intent Enum` rời rạc** để biểu diễn tổ hợp chủ thể + điều kiện + câu hỏi. Khi mở rộng nghiệp vụ mới, chỉ cần bổ sung `AttributeKey` (kèm `domain`, `visibility`, `permissionCodes`, `semanticDescription`) và mở rộng `AttributeDataProvider`.
@@ -39,6 +42,21 @@ $$\text{Result} = \text{Project\_And\_Operate}\Big(\text{Filter}\big(R_n(\dots R
   - Luôn thực hiện RBAC Pre-filter (`isAuthorizedForAttribute`) **trước** khi xếp hạng để chống tấn công suy luận cực trị trái phép (Unauthorized Extremum Inference Attack).
   - Sau khi xếp hạng, cập nhật `ConversationEntityMemory` với `winnerUserIds` để lượt hội thoại kế tiếp (*"Hôm nay người đó đã chấm công chưa?"*) tự động trỏ đúng vào nhân sự đạt cực trị.
 - **Tuân thủ Rule 9 (`AGENTS.md`):** Đầu ra của Chatbot tuyệt đối không hiển thị `Mã NV`, `ID:` cạnh họ tên hoặc mã enum kỹ thuật.
+- **Ranh giới model:** Model chỉ đề xuất kế hoạch; `SubjectPipelineResolver`, `ConditionTreeEvaluator`, `QueryPlanExecutor` vẫn quyết định dữ liệu và quyền. Không cache kế hoạch theo riêng văn bản câu hỏi vì đại từ và phép chiếu có thể phụ thuộc người dùng cùng ngữ cảnh lượt trước.
+
+## Ranh giới câu trả lời danh bạ và model
+- Với kế hoạch tra cứu chỉ có các projection `AUTH/PUBLIC` và không có điều kiện, `PolicyChatService` trả trực tiếp nội dung do `QueryPlanExecutor` kết xuất sau kiểm quyền, ngay cả khi chat model đang chạy. Trường `USER_FULL_NAME` mặc định chỉ đi đường này nếu câu hỏi đã chỉ rõ thực thể/quan hệ; tránh biến câu chào thành thông tin hồ sơ.
+- LLM từ Gemini, OpenAI hoặc Anthropic có thể đề xuất kế hoạch theo cùng schema; không được quyết định rằng phòng ban/người phụ trách “không tồn tại” khi engine đã tra được. Câu hỏi nhiều vế về lãnh đạo trả lời từng đầu mối riêng; thiếu bản ghi CEO không được kéo theo phủ nhận giám đốc chi nhánh.
+- Nếu model xuất JSON hợp lệ nhưng chọn chủ thể không khớp tên người/phòng/chi nhánh đã nêu rõ trong câu hỏi, `SemanticConditionCompiler` từ chối kế hoạch đó và phân tích vector lại. Kiểm tra này dùng tên thực thể trong DB, không suy quyền từ model.
+- Quy trình xử lý đơn từ cần nguồn quy chế hoặc workflow xác nhận. Prompt yêu cầu không tự gán quản lý trực tiếp/Phòng Nhân sự làm người phê duyệt; chất lượng xử lý các câu hỏi mơ hồ về đơn từ vẫn cần kiểm thử và nguồn workflow riêng.
+
+## Chiến lược phân tích truy vấn hội thoại
+- Mỗi lượt được biên dịch thành `StructuredQueryPlan` gồm chủ thể, quan hệ, điều kiện, thời gian và projection; JSON model phải qua decoder, kiểm tra tên thực thể, sau đó mới resolver/evaluator thực thi.
+- Chuẩn hóa kế hoạch trước khi render: loại bỏ projection trùng, bỏ quan hệ thành viên không được câu hỏi yêu cầu, và sửa quan hệ hai bước tự tham chiếu kiểu “trưởng phòng của tôi” thành truy vấn quản lý trực tiếp.
+- Khi thiếu chủ thể, có nhiều alias khớp, hoặc câu tiếp nối dùng ngữ cảnh không rõ ràng, trả câu hỏi làm rõ có trạng thái riêng. Không chuyển câu hỏi làm rõ sang LLM để LLM đoán tiếp.
+- Nếu dữ liệu tổ chức mâu thuẫn (ví dụ người được gán làm quản lý của chính mình), báo xung đột thay vì tự loại trùng rồi trình bày như sự thật.
+- Với danh bạ nhân viên, `User.branch` là chi nhánh được gán trực tiếp và được ưu tiên hơn chi nhánh mặc định từ `Department.branch`; cùng một thứ tự được dùng khi phân giải quan hệ, hiển thị thuộc tính và lưu ngữ cảnh.
+- Các luật ngôn ngữ trong executor chỉ dùng để phát hiện ranh giới mơ hồ hoặc loại bỏ bước suy diễn không được yêu cầu; không chọn nhân sự/phòng ban thay cho dữ liệu DB. Bổ sung case theo nhóm bất biến và tổ hợp projection, không thêm nhánh riêng theo từng tên người.
 
 ## Impact
 Mọi tính năng truy vấn ngôn ngữ tự nhiên trong `com.attendance.module.chatbot` phải đi qua `SemanticConditionCompiler` $\to$ `SubjectPipelineResolver` $\to$ `ConditionTreeEvaluator` $\to$ `QueryPlanExecutor` và tuân thủ kiểm soát quyền `DataScopeService`.

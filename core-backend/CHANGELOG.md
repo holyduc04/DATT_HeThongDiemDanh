@@ -1,5 +1,68 @@
 # Core Backend Changelog
 
+2026-11-06 ; Fix - Chuẩn hóa chiến lược truy vấn hội thoại và làm rõ chủ thể mơ hồ
+
+#### Mô tả:
+- Chuẩn hóa `StructuredQueryPlan` trước render để bỏ projection trùng, tránh quan hệ thành viên không được hỏi và ngăn bước truy vấn quản lý bị nhảy thêm một cấp.
+- Bổ sung trạng thái làm rõ/xung đột để câu hỏi thiếu chủ thể hoặc dữ liệu tổ chức tự mâu thuẫn không bị chuyển sang LLM đoán tiếp.
+- Dùng chi nhánh được gán trực tiếp trên người dùng làm nguồn ưu tiên khi phân giải và hiển thị danh bạ.
+- Bổ sung kiểm thử cho alias trùng, câu hỏi lãnh đạo mơ hồ, tổ hợp trường danh bạ, xung đột tự quản lý và chi nhánh gán trực tiếp.
+
+#### Notes:
+- Không thay đổi hợp đồng OpenAPI hoặc phạm vi dữ liệu riêng tư.
+- Suite chatbot liên quan chạy thành công; Docker runtime chưa được xác minh trong lượt này.
+
+#### Pending:
+- Chưa kiểm thử độ chính xác NLU với API key của Gemini/OpenAI/Anthropic hoặc dữ liệu runtime mới.
+
+2026-11-06 ; Fix - Trả lời danh bạ công vụ theo dữ liệu đã kiểm quyền
+
+#### Mô tả:
+- `PolicyChatService` ưu tiên kết quả `QueryPlanExecutor` cho truy vấn chỉ gồm trường danh bạ công khai, kể cả khi model Gemini/OpenAI/Anthropic sẵn sàng; bỏ địa chỉ email HR ghi cứng trong các lời đáp chatbot và lời gợi ý.
+- `PersonalPayrollHandler`, `PersonalManagerInfoHandler` và `CrossUserPrivacyGuardHandler` không tự đưa email HR không có trong dữ liệu hoặc mặc định quản lý trực tiếp là người phê duyệt đơn.
+- `AttributeKey`, `AttributeDataProvider`, `QueryPlanExecutor`, `SemanticConditionCompiler` và `StructuredQueryPlanDecoder` bổ sung chức danh, người phụ trách chi nhánh, CEO; câu hỏi nhiều vế trả từng mục và không suy CEO từ giám đốc chi nhánh. Kế hoạch model bỏ qua tên người/phòng/chi nhánh đã nêu rõ trong câu hỏi bị từ chối để phân tích vector lại.
+- Bổ sung regression test với model cố tình phủ nhận phòng HR, kiểm tra danh bạ xuyên phòng ban, bảo vệ lương và lãnh đạo có/không có bản ghi.
+
+#### Notes:
+- CEO chỉ xác định từ `job_titles.title_code = CEO`; không đổi API contract, schema DB hay quyền xem dữ liệu riêng tư.
+- Suite chatbot liên quan 135/135 PASS; hai bài test tái hiện lỗi HR (model trả lời sai và model chọn sai chủ thể) đều fail 1/1 trước sửa rồi PASS sau sửa. Docker backend build và khởi động thành công trên port 8080.
+
+#### Pending:
+- Chưa thử với API key/model bên ngoài; câu hỏi quy trình duyệt đơn thiếu nguồn workflow vẫn cần luồng xác minh riêng.
+
+2026-11-06 ; Changed - Phân tích câu hỏi chatbot qua Gemini, OpenAI hoặc Claude với kế hoạch truy vấn được kiểm tra
+
+#### Mô tả:
+- Thêm `ChatModelClient`, `ChatModelClientFactory`, adapter OpenAI Responses và Anthropic Messages; các nhánh phân loại, biên dịch truy vấn, đọc quy chế và tạo câu trả lời dùng provider được cấu hình.
+- Thêm `StructuredQueryPlanDecoder` cho cây AND/OR/NOT, khoảng thời gian từng vế và nhiều projection; phản hồi model thiếu hoặc sai trường chuyển sang vector fallback.
+- Bổ sung cấu hình chat provider/model/key và test decoder, chọn provider, request/response HTTP; sửa nhánh từ chối chấm công đồng nghiệp để kèm email công vụ khi có.
+
+#### Notes:
+- `CHATBOT_CHAT_PROVIDER=auto` chọn Gemini → OpenAI → Anthropic theo khóa sẵn có; có thể chỉ định `gemini`, `openai`, `anthropic` hoặc `claude`.
+- Không thay đổi API contract hoặc quyền thực thi truy vấn; kết quả từ model vẫn đi qua `QueryPlanExecutor` và `DataScopeService`.
+- Bộ test chatbot liên quan: 129/129 PASS.
+
+#### Pending:
+- Chưa kiểm thử trực tiếp với API key/model bên ngoài hoặc benchmark độ chính xác trên dữ liệu thật.
+- Cần đo chất lượng RAG và ngưỡng cosine riêng cho provider embedding trước khi khẳng định độ chính xác câu trả lời quy chế.
+
+2026-11-06 ; Changed - Nâng cấp `MockEmbeddingClient` nhận biết khái niệm nghiệp vụ, thêm câu mẫu ngắn cho `MultiDomainClassifier`, siết nhánh AUTH của `PolicyChatService`
+
+#### Mô tả:
+- `MockEmbeddingClient.java`: giữ nguyên phần băm unigram/bigram như cũ, cộng thêm 64 chiều khái niệm (Lương/Kế toán, Nhân sự, Kỹ thuật, Kinh doanh, Chấm công, Đi muộn, Quên chấm công/Giải trình, Nghỉ phép, Quản lý, Ca làm, Quy chế, OT...). Từ đồng nghĩa nghiệp vụ (đã bỏ dấu) cùng kích hoạt một chiều nên "bộ phận tính lương" gần "Phòng Kế toán - Tài chính" dù khác mặt chữ.
+- `MultiDomainClassifier.java`: thêm `SHORT_ANCHORS` (Multi-Prototype, điểm domain = max cosine giữa anchor dài và các câu mẫu ngắn) cho `ADJUSTMENT` (quên chấm công, bổ sung công, giải trình) và `LEAVE` (có bị trừ phép không), tránh vector anchor dài làm loãng vế câu ngắn.
+- `PolicyChatService.java`: nhánh đơn miền `AUTH` chỉ trả Trưởng phòng khi `detectTargetAttribute == LINE_MANAGER`, không còn dùng `AUTH` làm phễu mặc định; câu trả lời đa miền bổ sung vế `ADJUSTMENT` (hướng dẫn tạo đơn giải trình công, không tự trừ quỹ phép năm).
+- `MockEmbeddingClientSemanticTest.java`: test mới (đồng nghĩa gần hơn không liên quan, biến thể có/không dấu, câu "quên chấm công, có bị trừ phép không" kích hoạt nhiều miền).
+
+#### Notes:
+- Lần thử đầu bỏ từ dừng + bỏ dấu toàn bộ làm lệch ngưỡng 8 test cũ nên đã chuyển sang hướng chỉ cộng thêm chiều khái niệm. Câu mẫu ngắn của `ATTENDANCE`/`PAYROLL` đã bỏ vì lấn át `SCHEDULE`.
+- 153/153 test chatbot PASS.
+- `docker-compose.yml` truyền thêm `GEMINI_API_KEY`, `AI_EMBEDDING_PROVIDER`, `CHATBOT_CHAT_MODEL` (ghi ở changelog gốc).
+
+#### Pending:
+- Chưa kiểm thử trực tiếp trên UI sau khi build lại container.
+- Nhánh `PersonalAttendanceHandler` vẫn có thể trả lời đơn miền nếu vế thứ hai không đủ điểm vector.
+
 2026-11-06 ; Fix - Khắc phục lỗi tra cứu danh bạ Phòng ban bị chặn bởi `PersonalManagerInfoHandler` và bổ sung nhận diện Phòng ban theo chức năng phụ trách (`Department.description` / `domain`)
 
 #### Mô tả:

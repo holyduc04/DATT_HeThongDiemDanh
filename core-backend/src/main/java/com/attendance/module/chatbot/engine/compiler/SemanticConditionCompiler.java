@@ -11,9 +11,10 @@ import com.attendance.module.chatbot.engine.context.ConversationEntityMemory;
 import com.attendance.module.chatbot.engine.model.*;
 import com.attendance.module.chatbot.service.client.EmbeddingClient;
 import com.attendance.module.chatbot.service.client.EmbeddingClientFactory;
+import com.attendance.module.chatbot.service.client.ChatModelClient;
+import com.attendance.module.chatbot.service.client.ChatModelClientFactory;
 import com.attendance.module.chatbot.service.client.GeminiChatClient;
 import com.attendance.module.chatbot.service.client.MockEmbeddingClient;
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -32,14 +33,20 @@ import java.util.regex.Pattern;
 public class SemanticConditionCompiler {
 
     private final EmbeddingClient embeddingClient;
-    private final GeminiChatClient geminiChatClient;
-    private final ObjectMapper objectMapper;
+    private final ChatModelClient chatClient;
+    private final StructuredQueryPlanDecoder planDecoder;
     private final UserRepository userRepository;
     private final DepartmentRepository departmentRepository;
     private final BranchRepository branchRepository;
     private ConversationEntityMemory conversationEntityMemory;
 
     private static final Pattern DIACRITICS = Pattern.compile("\\p{InCombiningDiacriticalMarks}+");
+    private static final Pattern DEPARTMENT_CUE_PATTERN = Pattern.compile(
+            "(?iu)(?:\\s|^)(?:phòng|phong|bộ phận|bo phan|bộ phần|ban|đơn vị|don vi|bên|ben)(?=\\s|[?!.,;:]|$)"
+    );
+    private static final Pattern BRANCH_CUE_PATTERN = Pattern.compile(
+            "(?iu)(?:\\s|^)(?:chi nhánh|chi nhanh|cơ sở|co so)(?=\\s|[?!.,;:]|$)"
+    );
     private static final Pattern MONEY_MILLION_PATTERN = Pattern.compile("(?iu)(\\d+(?:[.,]\\d+)?)\\s*(?:triệu|trieu|tr|m|củ|cu)\\b");
     private static final Pattern MONEY_RAW_PATTERN = Pattern.compile("(?iu)(\\d{1,3}(?:[.,]\\d{3})+)\\s*(?:vnđ|vnd|đ|d)?\\b");
     private static final Pattern TIME_PATTERN = Pattern.compile("(?iu)\\b(\\d{1,2})(?:[h:](?:(\\d{1,2}))?)\\b");
@@ -148,7 +155,6 @@ public class SemanticConditionCompiler {
         this(embeddingClientFactory, geminiChatClient, objectMapper, userRepository, departmentRepository, branchRepository, new ConversationEntityMemory());
     }
 
-    @Autowired
     public SemanticConditionCompiler(
             @Autowired(required = false) EmbeddingClientFactory embeddingClientFactory,
             @Autowired(required = false) GeminiChatClient geminiChatClient,
@@ -157,9 +163,37 @@ public class SemanticConditionCompiler {
             DepartmentRepository departmentRepository,
             BranchRepository branchRepository,
             @Autowired(required = false) ConversationEntityMemory conversationEntityMemory) {
+        this(embeddingClientFactory, (ChatModelClient) geminiChatClient, objectMapper, userRepository,
+                departmentRepository, branchRepository, conversationEntityMemory,
+                new StructuredQueryPlanDecoder(objectMapper != null ? objectMapper : new ObjectMapper()));
+    }
+
+    @Autowired
+    public SemanticConditionCompiler(
+            @Autowired(required = false) EmbeddingClientFactory embeddingClientFactory,
+            ChatModelClientFactory chatModelClientFactory,
+            ObjectMapper objectMapper,
+            UserRepository userRepository,
+            DepartmentRepository departmentRepository,
+            BranchRepository branchRepository,
+            @Autowired(required = false) ConversationEntityMemory conversationEntityMemory,
+            StructuredQueryPlanDecoder planDecoder) {
+        this(embeddingClientFactory, chatModelClientFactory.getClient(), objectMapper, userRepository,
+                departmentRepository, branchRepository, conversationEntityMemory, planDecoder);
+    }
+
+    private SemanticConditionCompiler(
+            EmbeddingClientFactory embeddingClientFactory,
+            ChatModelClient chatClient,
+            ObjectMapper objectMapper,
+            UserRepository userRepository,
+            DepartmentRepository departmentRepository,
+            BranchRepository branchRepository,
+            ConversationEntityMemory conversationEntityMemory,
+            StructuredQueryPlanDecoder planDecoder) {
         this.embeddingClient = (embeddingClientFactory != null) ? embeddingClientFactory.getClient() : new MockEmbeddingClient();
-        this.geminiChatClient = geminiChatClient;
-        this.objectMapper = (objectMapper != null) ? objectMapper : new ObjectMapper();
+        this.chatClient = chatClient;
+        this.planDecoder = planDecoder;
         this.userRepository = userRepository;
         this.departmentRepository = departmentRepository;
         this.branchRepository = branchRepository;
@@ -186,11 +220,11 @@ public class SemanticConditionCompiler {
             );
         }
 
-        // Tầng 1: Nếu Gemini LLM có sẵn, thử parse structured JSON NLU
-        if (geminiChatClient != null && geminiChatClient.isAvailable()) {
-            StructuredQueryPlan planFromGemini = tryCompileWithGemini(rawQuery);
-            if (planFromGemini != null) {
-                return planFromGemini;
+        // Tầng 1: Model được cấu hình chỉ phân tích cú pháp; plan phải qua validator chung.
+        if (chatClient != null && chatClient.isAvailable()) {
+            StructuredQueryPlan modelPlan = tryCompileWithModel(rawQuery);
+            if (modelPlan != null) {
+                return modelPlan;
             }
         }
 
@@ -198,100 +232,104 @@ public class SemanticConditionCompiler {
         return compileWithVectorNlu(rawQuery, currentUser);
     }
 
-    private StructuredQueryPlan tryCompileWithGemini(String rawQuery) {
+    private StructuredQueryPlan tryCompileWithModel(String rawQuery) {
         try {
-            String systemInstruction = """
-                    Bạn là Semantic Query Plan Compiler cho hệ thống quản trị nhân sự và chấm công.
-                    Phân tích câu hỏi của người dùng và dịch sang định dạng JSON theo schema:
-                    {
-                      "seedType": "SELF" | "NAMED_USER" | "NAMED_DEPARTMENT" | "NAMED_BRANCH" | "MY_AUTHORIZED_SCOPE" | "ALL_TENANT" | "CONTEXT_USER" | "CONTEXT_DEPARTMENT" | "CONTEXT_BRANCH",
-                      "seedName": string hoặc null,
-                      "pipelineSteps": ["MANAGER_OF" | "SUBORDINATES_OF" | "DEPARTMENT_OF" | "BRANCH_OF" | "DEPARTMENTS_IN" | "MEMBERS_OF" | "COLLEAGUES_OF"],
-                      "conditions": [
-                        {
-                          "attribute": "TODAY_CHECKIN_STATUS" | "CHECKIN_TIME" | "CHECKOUT_TIME" | "MONTHLY_LATE_COUNT" | "LEAVE_BALANCE" | "BASE_SALARY" | "ASSIGNED_SHIFT" | "LEAVE_REQUESTS" | "ADJUSTMENT_REQUESTS",
-                          "operator": "EQ" | "NEQ" | "GT" | "GTE" | "LT" | "LTE" | "IS_EMPTY" | "IS_NOT_EMPTY",
-                          "targetValue": string | number | null
-                        }
-                      ],
-                      "conditionLogicalOp": "AND" | "OR",
-                      "projections": [
-                        {
-                          "attribute": "TODAY_CHECKIN_STATUS" | "USER_FULL_NAME" | "LEAVE_BALANCE" | "USER_EMAIL" | "BASE_SALARY" | "CHECKIN_TIME" | "LINE_MANAGER" | "MONTHLY_LATE_COUNT" | "MONTHLY_WORKING_DAYS",
-                          "queryOp": "ASK" | "VERIFY" | "LIST" | "COUNT" | "ELIGIBILITY" | "MAX" | "MIN",
-                          "claimedValue": string | number | null,
-                          "topLimit": number
-                        }
-                      ]
-                    }
-                    Chỉ trả về JSON thuần túy, không có markdown hoặc giải thích nào khác.
-                    """;
-
-            String response = geminiChatClient.generateResponse(systemInstruction, rawQuery);
-            if (response != null && !response.isBlank()) {
-                String cleanJson = response.trim();
-                if (cleanJson.startsWith("```json")) {
-                    cleanJson = cleanJson.substring(7);
-                } else if (cleanJson.startsWith("```")) {
-                    cleanJson = cleanJson.substring(3);
-                }
-                if (cleanJson.endsWith("```")) {
-                    cleanJson = cleanJson.substring(0, cleanJson.length() - 3);
-                }
-                cleanJson = cleanJson.trim();
-
-                JsonNode root = objectMapper.readTree(cleanJson);
-                SeedType seedType = SeedType.valueOf(root.path("seedType").asText("SELF"));
-                String seedName = root.path("seedName").isNull() ? null : root.path("seedName").asText(null);
-
-                List<RelationOp> steps = new ArrayList<>();
-                if (root.has("pipelineSteps") && root.get("pipelineSteps").isArray()) {
-                    for (JsonNode stepNode : root.get("pipelineSteps")) {
-                        steps.add(RelationOp.valueOf(stepNode.asText()));
-                    }
-                }
-
-                ConditionNode conditionTree = null;
-                if (root.has("conditions") && root.get("conditions").isArray() && !root.get("conditions").isEmpty()) {
-                    List<ConditionNode> predicates = new ArrayList<>();
-                    for (JsonNode cond : root.get("conditions")) {
-                        AttributeKey attr = AttributeKey.valueOf(cond.path("attribute").asText("TODAY_CHECKIN_STATUS"));
-                        ComparisonOp op = ComparisonOp.valueOf(cond.path("operator").asText("EQ"));
-                        Object val = cond.has("targetValue") ? cond.get("targetValue").asText() : null;
-                        predicates.add(new ConditionNode.AtomicPredicateNode(attr, op, val, null));
-                    }
-                    LogicalOp logicalOp = LogicalOp.valueOf(root.path("conditionLogicalOp").asText("AND"));
-                    conditionTree = (predicates.size() == 1) ? predicates.get(0) : new ConditionNode.LogicalGroupNode(logicalOp, predicates);
-                }
-
-                List<ProjectionClause> projections = new ArrayList<>();
-                if (root.has("projections") && root.get("projections").isArray()) {
-                    for (JsonNode pNode : root.get("projections")) {
-                        AttributeKey pAttr = AttributeKey.valueOf(pNode.path("attribute").asText("USER_FULL_NAME"));
-                        QueryOp pOp = QueryOp.valueOf(pNode.path("queryOp").asText("ASK"));
-                        Object claimedVal = pNode.has("claimedValue") && !pNode.get("claimedValue").isNull()
-                                ? pNode.get("claimedValue").asText() : null;
-                        int topLimit = pNode.path("topLimit").asInt(1);
-                        projections.add(new ProjectionClause(pAttr, pOp, claimedVal, null, topLimit));
-                    }
-                }
-                if (projections.isEmpty()) {
-                    projections.add(new ProjectionClause(AttributeKey.USER_FULL_NAME, QueryOp.ASK, null, null));
-                }
-
-                return new StructuredQueryPlan(
-                        rawQuery,
-                        new SubjectPipeline(new SeedSpec(seedType, seedName), steps),
-                        conditionTree,
-                        projections
-                );
+            String response = chatClient.generateResponse(planDecoder.instruction(), rawQuery);
+            StructuredQueryPlan plan = planDecoder.decode(response, rawQuery);
+            if (plan != null && !isConsistentWithNamedEntities(rawQuery, plan)) {
+                log.debug("{} query plan lost an explicitly named directory entity; using vector compiler", chatClient.getProviderName());
+                return null;
             }
+            if (plan == null) {
+                log.debug("Invalid {} query plan; using vector compiler", chatClient.getProviderName());
+            }
+            return plan;
         } catch (Exception e) {
-            log.debug("Gemini NLU compile failed: {}, falling back to Vector Compiler", e.getMessage());
+            log.debug("{} NLU compile failed; using vector compiler: {}", chatClient.getProviderName(), e.getMessage());
+            return null;
+        }
+    }
+
+    private boolean isConsistentWithNamedEntities(String rawQuery, StructuredQueryPlan plan) {
+        if (rawQuery == null || plan.subjectPipeline() == null || plan.subjectPipeline().seed() == null) return true;
+        String normalizedQuery = stripAccents(rawQuery.toLowerCase());
+        SeedSpec seed = plan.subjectPipeline().seed();
+        String normalizedSeedName = seed.nameFilter() != null
+                ? stripAccents(seed.nameFilter().toLowerCase()) : "";
+        List<SeedSpec> named = new ArrayList<>();
+
+        if (userRepository != null) {
+            List<User> users = userRepository.findAll();
+            if (users != null) for (User user : users) {
+                addExplicitName(named, normalizedQuery, SeedType.NAMED_USER, user.getFullName());
+            }
+        }
+        if (departmentRepository != null) {
+            List<Department> departments = departmentRepository.findAll();
+            if (departments != null) for (Department department : departments) {
+                addExplicitName(named, normalizedQuery, SeedType.NAMED_DEPARTMENT, department.getDepartmentName());
+                String alias = mentionedDepartmentAlias(rawQuery, department);
+                if (alias != null) {
+                    named.add(new SeedSpec(SeedType.NAMED_DEPARTMENT, alias));
+                    named.add(new SeedSpec(SeedType.NAMED_DEPARTMENT, department.getDepartmentName()));
+                }
+            }
+        }
+        if (branchRepository != null) {
+            List<Branch> branches = branchRepository.findAll();
+            if (branches != null) for (Branch branch : branches) {
+                addExplicitName(named, normalizedQuery, SeedType.NAMED_BRANCH, branch.getBranchName());
+                if (isCodeAliasMentioned(rawQuery, branch.getBranchCode(), BRANCH_CUE_PATTERN)) {
+                    named.add(new SeedSpec(SeedType.NAMED_BRANCH, branch.getBranchCode()));
+                    named.add(new SeedSpec(SeedType.NAMED_BRANCH, branch.getBranchName()));
+                }
+            }
+        }
+        // Một tên do model tự tạo không được xem là thực thể đã được người hỏi chỉ định.
+        // Truy vấn theo chức năng (ví dụ bộ phận phụ trách lương) chuyển sang compiler
+        // dự phòng để đối chiếu với dữ liệu phòng ban hiện có.
+        if (named.isEmpty()) {
+            if (seed.type() == SeedType.NAMED_USER || seed.type() == SeedType.NAMED_DEPARTMENT
+                    || seed.type() == SeedType.NAMED_BRANCH) {
+                return !normalizedSeedName.isBlank() && normalizedQuery.contains(normalizedSeedName);
+            }
+            return true;
+        }
+        return named.stream().anyMatch(explicit -> explicit.type() == seed.type()
+                && (stripAccents(explicit.nameFilter().toLowerCase()).contains(normalizedSeedName)
+                || normalizedSeedName.contains(stripAccents(explicit.nameFilter().toLowerCase()))));
+    }
+
+    private void addExplicitName(List<SeedSpec> matches, String normalizedQuery, SeedType type, String name) {
+        if (name == null || name.length() < 3) return;
+        String normalizedName = stripAccents(name.toLowerCase());
+        if (normalizedQuery.contains(normalizedName)) {
+            matches.add(new SeedSpec(type, name));
+        }
+    }
+
+    private boolean isDepartmentCodeAliasMentioned(String rawQuery, Department department) {
+        return mentionedDepartmentAlias(rawQuery, department) != null;
+    }
+
+    private String mentionedDepartmentAlias(String rawQuery, Department department) {
+        if (department == null) return null;
+        if (isCodeAliasMentioned(rawQuery, department.getDomain(), DEPARTMENT_CUE_PATTERN)) {
+            return department.getDomain();
+        }
+        if (isCodeAliasMentioned(rawQuery, department.getDepartmentCode(), DEPARTMENT_CUE_PATTERN)) {
+            return department.getDepartmentCode();
         }
         return null;
     }
 
+    private boolean isCodeAliasMentioned(String rawQuery, String alias, Pattern cue) {
+        if (rawQuery == null || alias == null || alias.isBlank() || !cue.matcher(rawQuery).find()) return false;
+        String normalizedQuery = stripAccents(rawQuery.toLowerCase());
+        String code = stripAccents(alias.toLowerCase());
+        return Pattern.compile("(?<![a-z0-9])" + Pattern.quote(code) + "(?![a-z0-9])")
+                .matcher(normalizedQuery).find();
+    }
     private synchronized void ensureVectors() {
         if (attributeVectors == null) {
             Map<AttributeKey, float[]> map = new EnumMap<>(AttributeKey.class);
@@ -346,14 +384,16 @@ public class SemanticConditionCompiler {
         // 1. Nhận diện Seed qua Fuzzy Entity DB Lookup, Đại từ ngữ cảnh (Context Pronouns) và Vector Neo
         SeedSpec seedSpec = detectSeed(rawQuery, queryVec, currentUser);
 
+        // Các chức danh lãnh đạo là thuộc tính danh bạ của chủ thể, không phải phép nhảy tới trưởng phòng.
+        List<ProjectionClause> projections = detectProjections(rawQuery, queryVec, seedSpec, currentUser);
+        boolean leadershipDirectory = projections.stream().anyMatch(p -> p.attribute() == AttributeKey.BRANCH_MANAGER
+                || p.attribute() == AttributeKey.COMPANY_CEO);
+
         // 2. Nhận diện chuỗi quan hệ bắc cầu RelationOp steps (hỗ trợ N bước nhảy duyệt từ phải sang trái)
-        List<RelationOp> steps = detectRelationSteps(rawQuery, queryVec, seedSpec);
+        List<RelationOp> steps = leadershipDirectory ? List.of() : detectRelationSteps(rawQuery, queryVec, seedSpec);
 
         // 3. Nhận diện Điều kiện lọc ConditionNode (đa mệnh đề AND, OR, NOT xuyên qua các Domain)
         ConditionNode conditionNode = detectConditions(rawQuery, seedSpec, steps);
-
-        // 4. Nhận diện Multi-Projection, cực trị MAX/MIN/TOP_N, câu hỏi lược giản và claimedValue cho VERIFY
-        List<ProjectionClause> projections = detectProjections(rawQuery, queryVec, seedSpec, currentUser);
 
         return new StructuredQueryPlan(
                 rawQuery,
@@ -391,6 +431,12 @@ public class SemanticConditionCompiler {
                         }
                     }
                 }
+                for (Department d : departments) {
+                    String alias = mentionedDepartmentAlias(rawQuery, d);
+                    if (alias != null) {
+                        return new SeedSpec(SeedType.NAMED_DEPARTMENT, alias);
+                    }
+                }
                 Department functionalDept = matchDepartmentByFunctionOrAlias(rawQuery, normalizedQuery, departments);
                 if (functionalDept != null) {
                     return new SeedSpec(SeedType.NAMED_DEPARTMENT, functionalDept.getDepartmentName());
@@ -407,6 +453,9 @@ public class SemanticConditionCompiler {
                     if (normalizedQuery.contains(normBranch)) {
                         return new SeedSpec(SeedType.NAMED_BRANCH, b.getBranchName());
                     }
+                }
+                if (isCodeAliasMentioned(rawQuery, b.getBranchCode(), BRANCH_CUE_PATTERN)) {
+                    return new SeedSpec(SeedType.NAMED_BRANCH, b.getBranchCode());
                 }
             }
         }
@@ -469,7 +518,7 @@ public class SemanticConditionCompiler {
             return null;
         }
         // Kiểm tra xem câu hỏi có nhắc tới từ chỉ đơn vị tổ chức (kể cả lỗi gõ phím phổ biến như "bộ phần")
-        boolean hasDeptCue = rawQuery.matches("(?iu).*(?:\\s|^)(?:phòng|phong|bộ phận|bo phan|bộ phần|bo phan|ban|đơn vị|don vi|bên|ben)(?:\\s|$).*");
+        boolean hasDeptCue = DEPARTMENT_CUE_PATTERN.matcher(rawQuery).find();
         if (!hasDeptCue) {
             return null;
         }
@@ -1029,7 +1078,7 @@ public class SemanticConditionCompiler {
         int globalTopLimit = extractTopLimit(rawQuery);
 
         // Phân tách câu hỏi theo liên từ để tìm các vế chiếu
-        String[] parts = rawQuery.split("(?i)\\s+(?:và|đồng thời|cùng với|với lại)\\s+");
+        String[] parts = rawQuery.split("(?i)\\s+(?:và|hoặc|đồng thời|cùng với|với lại)\\s+");
 
         for (String part : parts) {
             String trimmed = part.trim();

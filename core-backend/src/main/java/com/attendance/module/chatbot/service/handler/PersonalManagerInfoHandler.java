@@ -50,7 +50,7 @@ public class PersonalManagerInfoHandler implements InquiryDomainHandler {
         if ("Chưa cập nhật".equals(mgrName)) {
             reply = String.format(
                     "Chào %s, hiện tại thông tin Trưởng phòng quản lý trực tiếp tại bộ phận %s chưa được cấu hình trên hệ thống. "
-                            + "Bạn vui lòng liên hệ Phòng Nhân sự (hr@congty.com) để được hỗ trợ nhé!",
+                            + "Bạn có thể tra cứu đầu mối Phòng Nhân sự trong danh bạ công vụ để được hỗ trợ.",
                     user.getFullName(), deptName
             );
         } else {
@@ -58,7 +58,7 @@ public class PersonalManagerInfoHandler implements InquiryDomainHandler {
                     "Chào %s,\n\nQuản lý trực tiếp (Trưởng phòng) của bạn tại **%s** là:\n"
                             + "- **Họ và tên:** %s\n"
                             + "- **Email liên hệ:** %s\n\n"
-                            + "Bạn có thể gửi email hoặc trao đổi trực tiếp với Trưởng phòng khi có thắc mắc hoặc cần phê duyệt đơn từ nhé!",
+                            + "Bạn có thể dùng email công vụ trên để trao đổi trực tiếp với Trưởng phòng.",
                     user.getFullName(), deptName, mgrName, mgrEmail
             );
         }

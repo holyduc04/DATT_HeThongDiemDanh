@@ -1,5 +1,81 @@
 # Changelog
 
+2026-11-06 ; Fix - Hoàn tất truy vấn chatbot theo chủ thể, ngữ cảnh và projection
+
+#### Mô tả:
+- Ghi nhận xử lý IL-100: chuẩn hóa kế hoạch chung, hỏi lại khi chủ thể mơ hồ/alias trùng và trả xung đột dữ liệu có trạng thái riêng.
+- Cập nhật project memory và sequence diagram cho luồng model phân tích, executor kiểm tra, làm rõ hoặc thực thi.
+
+#### Notes:
+- Danh bạ công khai vẫn tuân thủ ranh giới đã chốt; dữ liệu công, phép, lương và đơn từ vẫn được bảo vệ.
+
+#### Pending:
+- Chưa xác minh Docker runtime hoặc độ chính xác trực tiếp với provider LLM bên ngoài.
+
+2026-11-06 ; Changed - Mở lại IL-100 sau lỗi tra cứu alias HR và lặp hồ sơ trưởng phòng
+
+#### Mô tả:
+- Tăng Recurrence của IL-100 lên 2 và ghi nhận hai câu hỏi người dùng tái hiện trực tiếp sau lần triển khai trước.
+
+#### Notes:
+- Nguyên nhân và bản sửa sẽ được bổ sung sau kiểm thử hồi quy.
+
+#### Pending:
+- Phân giải alias phòng ban và kết xuất mỗi hồ sơ công vụ một lần; kiểm tra lại backend runtime.
+
+2026-11-06 ; Fix - Ghi nhận ranh giới danh bạ công khai và sửa lỗi model phủ nhận dữ liệu công vụ
+
+#### Mô tả:
+- Cập nhật IL-100 trong `.agent/ISSUE_LOOP/issue-log.md`: ghi nhận tái diễn ở câu hỏi lãnh đạo, tăng Recurrence lên 1 và bổ sung bằng chứng kiểm thử sau sửa.
+- Cập nhật `memory/chatbot-compositional-condition-engine.md` với danh sách trường công khai/được bảo vệ do người dùng xác nhận và quy tắc trả lời danh bạ; cập nhật sơ đồ `.agent/SEQUENCE_DIAGRAM/chatbot-multimodel-query.md`.
+- Thay đổi mã nguồn và kiểm thử backend được ghi trong `core-backend/CHANGELOG.md`.
+
+#### Notes:
+- Không thay đổi hợp đồng OpenAPI hoặc quyền xem công, phép, lương, đơn từ.
+- Container backend đã build lại và khởi động thành công; Docker Compose cũng tạo lại service AI Face phụ thuộc, service này đã ở trạng thái healthy.
+
+#### Pending:
+- Chưa nghiệm thu với khóa LLM thật; quy trình duyệt đơn thiếu nguồn xác minh cần xử lý riêng.
+
+2026-11-06 ; Documentation - Ghi nhận lỗi chatbot phủ nhận danh bạ công vụ khi chat model khả dụng
+
+#### Mô tả:
+- Thêm IL-100 vào `.agent/ISSUE_LOOP/issue-log.md` với bằng chứng test tái hiện và truy vấn đếm DB runtime.
+- Cập nhật `memory/chatbot-compositional-condition-engine.md` về ranh giới giữa kết quả danh bạ đã kiểm quyền và lời diễn đạt của model.
+
+#### Notes:
+- Chẩn đoán chỉ đọc đối với dữ liệu runtime; chưa thay đổi logic chatbot hoặc API.
+
+#### Pending:
+- Sửa đường trả lời danh bạ khi model khả dụng và bổ sung regression test lâu dài; kiểm riêng hội thoại nhiều lượt và căn cứ quy trình đơn từ.
+
+2026-11-06 ; Changed - Cấu hình nhiều chat model và ghi nhận quyết định NLU chatbot
+
+#### Mô tả:
+- `docker-compose.yml` và `.env.example` bổ sung cấu hình provider/model/khóa cho Gemini, OpenAI và Anthropic.
+- `memory/chatbot-compositional-condition-engine.md` cập nhật ranh giới model và quy tắc kiểm tra kế hoạch truy vấn.
+- `.agent/SEQUENCE_DIAGRAM/chatbot-multimodel-query.md` mô tả luồng chat đa model; `.agent/ISSUE_LOOP/issue-log.md` ghi IL-098 và IL-099.
+
+#### Notes:
+- Không chỉnh sửa OpenAPI generated; hợp đồng `/api/v1/chatbot/chat` giữ nguyên.
+- Các thay đổi đã có sẵn trong workspace trước task được giữ lại.
+
+#### Pending:
+- Chưa kiểm tra end-to-end với khóa API thật và frontend runtime.
+
+2026-11-06 ; Changed - Truyền `GEMINI_API_KEY` vào container backend và nâng cấp mock embedding chatbot
+
+#### Mô tả:
+- `docker-compose.yml`: service `backend` nhận thêm `GEMINI_API_KEY`, `AI_EMBEDDING_PROVIDER`, `CHATBOT_CHAT_MODEL`. Trước đó các biến này có trong `.env` nhưng không được truyền vào container nên chatbot luôn chạy offline bằng mock.
+- Chi tiết nâng cấp `MockEmbeddingClient`, `MultiDomainClassifier`, `PolicyChatService` xem `core-backend/CHANGELOG.md`.
+
+#### Notes:
+- Cần chạy `docker compose up -d --build backend` để áp dụng.
+- Nếu `GEMINI_API_KEY` trong `.env` hết hạn hoặc hết quota, hệ thống tự rơi về chế độ offline.
+
+#### Pending:
+- Chưa kiểm thử trên UI sau khi build lại.
+
 2026-11-06 ; Fix - Khắc phục lỗi tra cứu danh bạ Phòng ban bị chặn bởi `PersonalManagerInfoHandler` và bổ sung nhận diện Phòng ban theo chức năng phụ trách (`Department.description` / `domain`)
 
 #### Mô tả:

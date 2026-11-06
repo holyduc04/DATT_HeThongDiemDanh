@@ -1,0 +1,88 @@
+package com.attendance.module.chatbot.engine.compiler;
+
+import com.attendance.module.chatbot.engine.model.*;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class StructuredQueryPlanDecoderTest {
+    private final StructuredQueryPlanDecoder decoder = new StructuredQueryPlanDecoder(new ObjectMapper());
+
+    @Test
+    void decodesNestedBooleanTreeAndIndependentTimeWindows() {
+        String json = """
+                {"seedType":"NAMED_DEPARTMENT","seedName":"Phòng Kỹ thuật",
+                 "pipelineSteps":["MEMBERS_OF"],
+                 "conditionTree":{"kind":"AND","children":[
+                   {"kind":"PREDICATE","attribute":"MONTHLY_LATE_COUNT","operator":"GT","targetValue":3,
+                    "timeWindow":{"scope":"MONTH","date":"2026-10-31"}},
+                   {"kind":"NOT","child":{"kind":"PREDICATE","attribute":"LEAVE_REQUESTS","operator":"IS_NOT_EMPTY","targetValue":null,
+                    "timeWindow":{"scope":"SPECIFIC","date":"2026-10-15"}}}]},
+                 "projections":[{"attribute":"USER_FULL_NAME","queryOp":"LIST","claimedValue":null,"topLimit":1,"timeWindow":null},
+                                {"attribute":"MONTHLY_LATE_COUNT","queryOp":"ASK","claimedValue":null,"topLimit":1,
+                                 "timeWindow":{"scope":"MONTH","date":"2026-10-31"}}]}
+                """;
+        StructuredQueryPlan plan = decoder.decode(json, "Ai đi muộn hơn 3 lần và không có đơn?");
+        assertNotNull(plan);
+        assertEquals(SeedType.NAMED_DEPARTMENT, plan.subjectPipeline().seed().type());
+        assertEquals("Phòng Kỹ thuật", plan.subjectPipeline().seed().nameFilter());
+        assertEquals(1, plan.subjectPipeline().steps().size());
+        assertEquals(2, plan.projections().size());
+        assertInstanceOf(ConditionNode.LogicalGroupNode.class, plan.conditionTree());
+        ConditionNode.LogicalGroupNode group = (ConditionNode.LogicalGroupNode) plan.conditionTree();
+        assertInstanceOf(ConditionNode.NotNode.class, group.children().get(1));
+        ConditionNode.AtomicPredicateNode predicate = (ConditionNode.AtomicPredicateNode) group.children().get(0);
+        assertEquals(3, predicate.targetValue());
+        assertEquals("2026-10-31", predicate.timeWindow().date().toString());
+        assertEquals("2026-10-31", plan.projections().get(1).timeWindow().date().toString());
+    }
+
+    @Test
+    void rejectsMissingSubjectInsteadOfDefaultingToSelf() {
+        assertNull(decoder.decode("{\"pipelineSteps\":[],\"conditionTree\":null,\"projections\":[{\"attribute\":\"USER_FULL_NAME\",\"queryOp\":\"ASK\"}]}", "q"));
+    }
+
+    @Test
+    void rejectsMissingProjectionInsteadOfInventingAnswerTarget() {
+        assertNull(decoder.decode("{\"seedType\":\"SELF\",\"pipelineSteps\":[],\"conditionTree\":null,\"projections\":[]}", "q"));
+    }
+
+    @Test
+    void rejectsBrokenNotAndMissingClaim() {
+        String prefix = "{\"seedType\":\"SELF\",\"pipelineSteps\":[],";
+        String projection = "\"projections\":[{\"attribute\":\"USER_FULL_NAME\",\"queryOp\":\"ASK\"}]}";
+        assertNull(decoder.decode(prefix + "\"conditionTree\":{\"kind\":\"NOT\"}," + projection, "q"));
+        assertNull(decoder.decode(prefix + "\"conditionTree\":null,\"projections\":[{\"attribute\":\"BASE_SALARY\",\"queryOp\":\"VERIFY\"}]}", "q"));
+    }
+
+    @Test
+    void rejectsMoreThanFiveRelationHopsAndInvalidDates() {
+        String base = "{\"seedType\":\"SELF\",\"pipelineSteps\":[\"MANAGER_OF\",\"MANAGER_OF\",\"MANAGER_OF\",\"MANAGER_OF\",\"MANAGER_OF\",\"MANAGER_OF\"],\"conditionTree\":null,\"projections\":[{\"attribute\":\"USER_FULL_NAME\",\"queryOp\":\"ASK\"}]}";
+        assertNull(decoder.decode(base, "q"));
+        String invalidDate = "{\"seedType\":\"SELF\",\"pipelineSteps\":[],\"conditionTree\":null,\"projections\":[{\"attribute\":\"CHECKIN_TIME\",\"queryOp\":\"ASK\",\"timeWindow\":{\"scope\":\"SPECIFIC\",\"date\":\"2026-02-30\"}}]}";
+        assertNull(decoder.decode(invalidDate, "q"));
+    }
+
+    @Test
+    void acceptsFencedJsonButRejectsExplanatoryText() {
+        String json = "{\"seedType\":\"SELF\",\"pipelineSteps\":[],\"conditionTree\":null,\"projections\":[{\"attribute\":\"LEAVE_BALANCE\",\"queryOp\":\"ASK\"}]}";
+        assertNotNull(decoder.decode("```json\n" + json + "\n```", "phép của tôi"));
+        assertNull(decoder.decode("Đây là kết quả: " + json, "phép của tôi"));
+    }
+
+    @Test
+    void decodesSeparateCeoAndBranchManagerProjections() {
+        String json = """
+                {"seedType":"SELF","seedName":null,"pipelineSteps":[],"conditionTree":null,
+                 "projections":[{"attribute":"COMPANY_CEO","queryOp":"ASK"},
+                                {"attribute":"BRANCH_MANAGER","queryOp":"ASK"}]}
+                """;
+        StructuredQueryPlan plan = decoder.decode(json, "Tổng giám đốc hoặc giám đốc chi nhánh của tôi?");
+        assertNotNull(plan);
+        assertEquals(2, plan.projections().size());
+        assertEquals(AttributeKey.COMPANY_CEO, plan.projections().get(0).attribute());
+        assertEquals(AttributeKey.BRANCH_MANAGER, plan.projections().get(1).attribute());
+        assertTrue(decoder.instruction().contains("Phân biệt LINE_MANAGER"));
+    }
+}

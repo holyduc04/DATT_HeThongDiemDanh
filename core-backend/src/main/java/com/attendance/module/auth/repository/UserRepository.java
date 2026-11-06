@@ -20,6 +20,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     Optional<User> findByEmailIgnoreCase(String email);
 
+    java.util.List<User> findByJobTitleEntity_TitleCodeIgnoreCase(String titleCode);
+
     Optional<User> findByResetToken(String resetToken);
 
     @Query("SELECT COUNT(u) FROM User u WHERE u.role = :role AND u.status != 'INACTIVE'")

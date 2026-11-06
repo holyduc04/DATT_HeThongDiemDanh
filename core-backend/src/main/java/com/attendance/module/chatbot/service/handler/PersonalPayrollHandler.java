@@ -63,7 +63,7 @@ public class PersonalPayrollHandler implements InquiryDomainHandler {
         String reply;
         if (baseSalaryOpt.isEmpty()) {
             reply = String.format(
-                    "Chào %s,\n\nHiện tại thông tin mức lương cơ bản của bạn chưa được thiết lập trên hệ thống. Bạn vui lòng liên hệ Phòng Nhân sự (hr@congty.com) để được cập nhật và hỗ trợ nhé!",
+                    "Chào %s,\n\nHiện tại thông tin mức lương cơ bản của bạn chưa được thiết lập trên hệ thống. Bạn có thể tra cứu đầu mối Phòng Nhân sự trong danh bạ công vụ để được hỗ trợ.",
                     fullName
             );
         } else {

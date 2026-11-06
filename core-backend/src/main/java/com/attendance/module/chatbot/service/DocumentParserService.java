@@ -3,6 +3,8 @@ package com.attendance.module.chatbot.service;
 import com.attendance.module.chatbot.service.client.EmbeddingClient;
 import com.attendance.module.chatbot.service.client.EmbeddingClientFactory;
 import com.attendance.module.chatbot.service.client.GeminiChatClient;
+import com.attendance.module.chatbot.service.client.ChatModelClient;
+import com.attendance.module.chatbot.service.client.ChatModelClientFactory;
 import com.attendance.module.chatbot.service.client.MockEmbeddingClient;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -39,7 +41,7 @@ public class DocumentParserService {
     public static final double DEFAULT_CATEGORY_THRESHOLD = 0.40;
     public static final double DEFAULT_PARAMETER_LOCATOR_THRESHOLD = 0.50;
 
-    private final GeminiChatClient geminiChatClient;
+    private ChatModelClient chatClient;
     private final ObjectMapper objectMapper;
     private final EmbeddingClient embeddingClient;
 
@@ -47,12 +49,11 @@ public class DocumentParserService {
         this(null, new ObjectMapper(), new MockEmbeddingClient());
     }
 
-    @Autowired
     public DocumentParserService(
             @Autowired(required = false) GeminiChatClient geminiChatClient,
             @Autowired(required = false) ObjectMapper objectMapper,
             @Autowired(required = false) EmbeddingClientFactory embeddingClientFactory) {
-        this.geminiChatClient = geminiChatClient;
+        this.chatClient = geminiChatClient;
         this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper();
         this.embeddingClient = embeddingClientFactory != null ? embeddingClientFactory.getClient() : new MockEmbeddingClient();
     }
@@ -61,9 +62,19 @@ public class DocumentParserService {
             GeminiChatClient geminiChatClient,
             ObjectMapper objectMapper,
             EmbeddingClient embeddingClient) {
-        this.geminiChatClient = geminiChatClient;
+        this.chatClient = geminiChatClient;
         this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper();
         this.embeddingClient = embeddingClient != null ? embeddingClient : new MockEmbeddingClient();
+    }
+
+    @Autowired
+    public DocumentParserService(
+            GeminiChatClient geminiChatClient,
+            ObjectMapper objectMapper,
+            @Autowired(required = false) EmbeddingClientFactory embeddingClientFactory,
+            ChatModelClientFactory chatModelClientFactory) {
+        this(geminiChatClient, objectMapper, embeddingClientFactory);
+        this.chatClient = chatModelClientFactory.getClient();
     }
 
     private double getCategoryThreshold() {
@@ -137,8 +148,8 @@ public class DocumentParserService {
             return new ExtractedParameters("QUY CHẾ CHUNG", null, null, null, null);
         }
 
-        // 1. Ưu tiên mô hình LLM (Gemini Flash) nếu có sẵn
-        if (geminiChatClient != null && geminiChatClient.isAvailable()) {
+        // 1. Ưu tiên chat model đã cấu hình nếu có sẵn
+        if (chatClient != null && chatClient.isAvailable()) {
             try {
                 ExtractedParameters llmResult = extractWithLlm(text);
                 if (llmResult != null) {
@@ -168,7 +179,7 @@ public class DocumentParserService {
             }
             """;
         String sampleText = text.length() > 4000 ? text.substring(0, 4000) : text;
-        String response = geminiChatClient.generateResponse(systemInstruction, sampleText);
+        String response = chatClient.generateResponse(systemInstruction, sampleText);
         if (response == null || response.isBlank()) {
             return null;
         }

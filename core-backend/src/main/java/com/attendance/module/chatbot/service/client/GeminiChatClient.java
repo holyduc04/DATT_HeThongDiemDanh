@@ -14,7 +14,7 @@ import java.util.*;
 
 @Slf4j
 @Component
-public class GeminiChatClient {
+public class GeminiChatClient implements ChatModelClient {
 
     private final String apiKey;
     private final String chatModel;
@@ -42,6 +42,11 @@ public class GeminiChatClient {
 
     public boolean isAvailable() {
         return apiKey != null && !apiKey.isBlank();
+    }
+
+    @Override
+    public String getProviderName() {
+        return "GEMINI";
     }
 
     /**

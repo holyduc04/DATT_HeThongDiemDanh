@@ -151,7 +151,9 @@ public class SubjectPipelineResolver {
                     List<Department> allDepts = departmentRepository.findAll();
                     if (allDepts != null) {
                         for (Department d : allDepts) {
-                            if (d.getDepartmentName() != null && normalizeText(d.getDepartmentName()).contains(filter)) {
+                            if ((d.getDepartmentName() != null && normalizeText(d.getDepartmentName()).contains(filter))
+                                    || (d.getDomain() != null && normalizeText(d.getDomain()).equals(filter))
+                                    || (d.getDepartmentCode() != null && normalizeText(d.getDepartmentCode()).equals(filter))) {
                                 result.add(EntityRef.department(d.getId(), d.getDepartmentName()));
                             }
                         }
@@ -165,7 +167,8 @@ public class SubjectPipelineResolver {
                     List<Branch> allBranches = branchRepository.findAll();
                     if (allBranches != null) {
                         for (Branch b : allBranches) {
-                            if (b.getBranchName() != null && normalizeText(b.getBranchName()).contains(filter)) {
+                            if ((b.getBranchName() != null && normalizeText(b.getBranchName()).contains(filter))
+                                    || (b.getBranchCode() != null && normalizeText(b.getBranchCode()).equals(filter))) {
                                 result.add(EntityRef.branch(b.getId(), b.getBranchName()));
                             }
                         }
@@ -230,13 +233,19 @@ public class SubjectPipelineResolver {
 
     private Set<EntityRef> applyRelation(Set<EntityRef> sourceEntities, RelationOp op) {
         Set<EntityRef> next = new LinkedHashSet<>();
-        List<User> allUsers = userRepository.findAll();
+        // Các quan hệ từ một ID đã biết đọc trực tiếp bản ghi đích. Chỉ các phép
+        // duyệt tập hợp (members/subordinates/colleagues) mới cần quét tập người.
+        boolean membersOfDepartments = op == RelationOp.MEMBERS_OF
+                && sourceEntities.stream().allMatch(ref -> ref.type() == EntityType.DEPARTMENT);
+        List<User> allUsers = (op == RelationOp.MANAGER_OF || op == RelationOp.DEPARTMENT_OF
+                || op == RelationOp.BRANCH_OF || op == RelationOp.DEPARTMENTS_IN || membersOfDepartments)
+                ? Collections.emptyList() : userRepository.findAll();
 
         for (EntityRef ref : sourceEntities) {
             switch (op) {
                 case MANAGER_OF -> {
                     if (ref.type() == EntityType.USER) {
-                        User u = findUserById(allUsers, ref.id());
+                        User u = userRepository.findById(ref.id()).orElse(null);
                         if (u != null && u.getDepartmentEntity() != null && u.getDepartmentEntity().getManager() != null) {
                             User mgr = u.getDepartmentEntity().getManager();
                             next.add(EntityRef.user(mgr.getId(), mgr.getFullName()));
@@ -251,17 +260,7 @@ public class SubjectPipelineResolver {
                                 foundMgr = true;
                             }
                         }
-                        if (!foundMgr && allUsers != null) {
-                            for (User u : allUsers) {
-                                if (u.getDepartmentEntity() != null
-                                        && Objects.equals(u.getDepartmentEntity().getId(), ref.id())
-                                        && u.getDepartmentEntity().getManager() != null) {
-                                    User mgr = u.getDepartmentEntity().getManager();
-                                    next.add(EntityRef.user(mgr.getId(), mgr.getFullName()));
-                                    break;
-                                }
-                            }
-                        }
+                        if (!foundMgr) log.debug("Department {} has no assigned manager", ref.id());
                     }
                 }
 
@@ -306,7 +305,7 @@ public class SubjectPipelineResolver {
 
                 case DEPARTMENT_OF -> {
                     if (ref.type() == EntityType.USER) {
-                        User u = findUserById(allUsers, ref.id());
+                        User u = userRepository.findById(ref.id()).orElse(null);
                         if (u != null && u.getDepartmentEntity() != null) {
                             Department d = u.getDepartmentEntity();
                             next.add(EntityRef.department(d.getId(), d.getDepartmentName()));
@@ -316,9 +315,12 @@ public class SubjectPipelineResolver {
 
                 case BRANCH_OF -> {
                     if (ref.type() == EntityType.USER) {
-                        User u = findUserById(allUsers, ref.id());
-                        if (u != null && u.getDepartmentEntity() != null && u.getDepartmentEntity().getBranch() != null) {
-                            Branch b = u.getDepartmentEntity().getBranch();
+                        User u = userRepository.findById(ref.id()).orElse(null);
+                        Branch b = u == null ? null : u.getBranch();
+                        if (b == null && u != null && u.getDepartmentEntity() != null) {
+                            b = u.getDepartmentEntity().getBranch();
+                        }
+                        if (b != null) {
                             next.add(EntityRef.branch(b.getId(), b.getBranchName()));
                         }
                     } else if (ref.type() == EntityType.DEPARTMENT) {
@@ -342,7 +344,9 @@ public class SubjectPipelineResolver {
 
                 case MEMBERS_OF -> {
                     if (ref.type() == EntityType.DEPARTMENT) {
-                        for (User u : allUsers) {
+                        List<User> members = userRepository.findByDepartmentEntityId(ref.id());
+                        if (members == null || members.isEmpty()) members = userRepository.findAll();
+                        for (User u : members) {
                             if (u.getDepartmentEntity() != null && Objects.equals(u.getDepartmentEntity().getId(), ref.id())) {
                                 next.add(EntityRef.user(u.getId(), u.getFullName()));
                             }
@@ -380,22 +384,29 @@ public class SubjectPipelineResolver {
 
     private Set<Long> extractUserIds(Set<EntityRef> entities) {
         Set<Long> userIds = new LinkedHashSet<>();
-        List<User> allUsers = userRepository.findAll();
 
         for (EntityRef ref : entities) {
             if (ref.type() == EntityType.USER) {
                 userIds.add(ref.id());
             } else if (ref.type() == EntityType.DEPARTMENT) {
-                allUsers.stream()
+                List<User> members = userRepository.findByDepartmentEntityId(ref.id());
+                if (members == null || members.isEmpty()) members = userRepository.findAll();
+                members.stream()
                         .filter(u -> u.getDepartmentEntity() != null && Objects.equals(u.getDepartmentEntity().getId(), ref.id()))
                         .forEach(u -> userIds.add(u.getId()));
             } else if (ref.type() == EntityType.BRANCH) {
-                allUsers.stream()
-                        .filter(u -> u.getDepartmentEntity() != null && u.getDepartmentEntity().getBranch() != null
-                                && Objects.equals(u.getDepartmentEntity().getBranch().getId(), ref.id()))
-                        .forEach(u -> userIds.add(u.getId()));
+                List<User> branchUsers = userRepository.findByBranchId(ref.id());
+                if (branchUsers != null && !branchUsers.isEmpty()) {
+                    branchUsers.forEach(u -> userIds.add(u.getId()));
+                } else {
+                    userRepository.findAll().stream()
+                            .filter(u -> (u.getBranch() != null && Objects.equals(u.getBranch().getId(), ref.id()))
+                                    || (u.getDepartmentEntity() != null && u.getDepartmentEntity().getBranch() != null
+                                    && Objects.equals(u.getDepartmentEntity().getBranch().getId(), ref.id())))
+                            .forEach(u -> userIds.add(u.getId()));
+                }
             } else if (ref.type() == EntityType.TENANT) {
-                allUsers.forEach(u -> userIds.add(u.getId()));
+                userRepository.findAll().forEach(u -> userIds.add(u.getId()));
             }
         }
         return userIds;

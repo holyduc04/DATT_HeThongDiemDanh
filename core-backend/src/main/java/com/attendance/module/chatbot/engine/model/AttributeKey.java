@@ -24,6 +24,12 @@ public enum AttributeKey {
             List.of("user:read"),
             "Email công ty hòm thư điện tử công vụ"
     ),
+    JOB_TITLE(
+            BusinessDomain.AUTH,
+            VisibilityTier.PUBLIC,
+            List.of("user:read"),
+            "Chức danh chức vụ vị trí công việc của nhân sự"
+    ),
     DEPARTMENT_NAME(
             BusinessDomain.AUTH,
             VisibilityTier.PUBLIC,
@@ -41,6 +47,18 @@ public enum AttributeKey {
             VisibilityTier.PUBLIC,
             List.of("user:read"),
             "Người quản lý trực tiếp lãnh đạo trưởng phòng"
+    ),
+    BRANCH_MANAGER(
+            BusinessDomain.AUTH,
+            VisibilityTier.PUBLIC,
+            List.of("user:read"),
+            "Giám đốc chi nhánh người quản lý phụ trách chi nhánh của nhân sự"
+    ),
+    COMPANY_CEO(
+            BusinessDomain.AUTH,
+            VisibilityTier.PUBLIC,
+            List.of("user:read"),
+            "Tổng giám đốc CEO người điều hành cao nhất công ty"
     ),
 
     // === SCHEDULE DOMAIN ===

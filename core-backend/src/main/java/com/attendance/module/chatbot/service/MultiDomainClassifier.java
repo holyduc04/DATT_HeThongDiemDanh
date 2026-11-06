@@ -3,6 +3,8 @@ package com.attendance.module.chatbot.service;
 import com.attendance.module.chatbot.context.BusinessDomain;
 import com.attendance.module.chatbot.service.client.EmbeddingClient;
 import com.attendance.module.chatbot.service.client.EmbeddingClientFactory;
+import com.attendance.module.chatbot.service.client.ChatModelClient;
+import com.attendance.module.chatbot.service.client.ChatModelClientFactory;
 import com.attendance.module.chatbot.service.client.GeminiChatClient;
 import com.attendance.module.chatbot.service.client.MockEmbeddingClient;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -18,7 +20,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Bộ phân loại đa miền (Multi-Domain Classifier) dựa trên Semantic Vector Embedding kết hợp Gemini AI NLU.
+ * Bộ phân loại đa miền dựa trên vector embedding và chat model được cấu hình.
  * TUYỆT ĐỐI KHÔNG HARDCODE TỪ KHÓA HAY STRING.CONTAINS("...") trong câu hỏi để phân loại ý định.
  * Hỗ trợ Multi-Label nhận diện quan hệ AND giữa các domain nghiệp vụ.
  */
@@ -27,7 +29,7 @@ import java.util.regex.Pattern;
 public class MultiDomainClassifier {
 
     private final EmbeddingClient embeddingClient;
-    private final GeminiChatClient chatClient;
+    private final ChatModelClient chatClient;
     private final ObjectMapper objectMapper;
 
     private final Map<BusinessDomain, float[]> anchorVectors = new EnumMap<>(BusinessDomain.class);
@@ -61,6 +63,20 @@ public class MultiDomainClassifier {
             "xin chào buổi sáng chào bạn bạn là ai thời tiết hôm nay thế nào trò chuyện tán gẫu ngoài lề cảm ơn bạn rất nhiều hello hi"
     );
 
+    /**
+     * Câu mẫu ngắn bổ sung (Multi-Prototype): điểm của domain = max(cosine với anchor dài, cosine với từng câu mẫu ngắn),
+     * tránh hiện tượng vector anchor dài làm loãng độ tương đồng với các vế câu hỏi ngắn.
+     */
+    private static final Map<BusinessDomain, List<String>> SHORT_ANCHORS = Map.of(
+            BusinessDomain.ADJUSTMENT, List.of(
+                    "quên chấm công", "quên check in", "quên check out", "quên điểm danh",
+                    "bổ sung công", "đơn giải trình chấm công", "thiếu công cần giải trình"),
+            BusinessDomain.LEAVE, List.of(
+                    "có bị trừ phép không", "trừ vào ngày phép năm")
+    );
+
+    private final Map<BusinessDomain, List<float[]>> shortAnchorVectors = new EnumMap<>(BusinessDomain.class);
+
     private static final Pattern TIME_PATTERN = Pattern.compile("(?i)\\b(\\d{1,2})(?:[h:](?:(\\d{1,2}))?)\\b");
 
     public record DomainClassificationResult(
@@ -74,10 +90,10 @@ public class MultiDomainClassifier {
     @Autowired
     public MultiDomainClassifier(
             @Autowired(required = false) EmbeddingClientFactory factory,
-            @Autowired(required = false) GeminiChatClient chatClient,
+            ChatModelClientFactory chatModelClientFactory,
             ObjectMapper objectMapper) {
         this.embeddingClient = (factory != null) ? factory.getClient() : new MockEmbeddingClient();
-        this.chatClient = chatClient;
+        this.chatClient = chatModelClientFactory.getClient();
         this.objectMapper = (objectMapper != null) ? objectMapper : new ObjectMapper();
     }
 
@@ -97,6 +113,13 @@ public class MultiDomainClassifier {
             for (Map.Entry<BusinessDomain, String> entry : DOMAIN_ANCHORS.entrySet()) {
                 float[] vec = embeddingClient.embedQuery(entry.getValue());
                 anchorVectors.put(entry.getKey(), vec);
+            }
+            for (Map.Entry<BusinessDomain, List<String>> entry : SHORT_ANCHORS.entrySet()) {
+                List<float[]> vecs = new ArrayList<>();
+                for (String phrase : entry.getValue()) {
+                    vecs.add(embeddingClient.embedQuery(phrase));
+                }
+                shortAnchorVectors.put(entry.getKey(), vecs);
             }
             log.info("MultiDomainClassifier: Đã khởi tạo Semantic Anchor Vectors cho {} domains", anchorVectors.size());
         } catch (Exception e) {
@@ -139,6 +162,12 @@ public class MultiDomainClassifier {
             for (Map.Entry<BusinessDomain, float[]> entry : anchorVectors.entrySet()) {
                 BusinessDomain domain = entry.getKey();
                 double sim = computeCosineSimilarity(segVec, entry.getValue());
+                List<float[]> shorts = shortAnchorVectors.get(domain);
+                if (shorts != null) {
+                    for (float[] shortVec : shorts) {
+                        sim = Math.max(sim, computeCosineSimilarity(segVec, shortVec));
+                    }
+                }
                 maxScores.merge(domain, sim, Math::max);
                 segScores.put(domain, sim);
 
@@ -180,9 +209,9 @@ public class MultiDomainClassifier {
             );
         }
 
-        // Tầng AI Fallback: Khi Vector Embedding không đủ tự tin -> Gọi Gemini NLU
+        // Tầng AI Fallback: Khi Vector Embedding không đủ tự tin -> gọi chat model đã chọn.
         if (chatClient != null && chatClient.isAvailable()) {
-            DomainClassificationResult aiResult = callGeminiNluFallback(message, claimedTime);
+            DomainClassificationResult aiResult = callModelNluFallback(message, claimedTime);
             if (aiResult != null && !aiResult.activeDomains().isEmpty()) {
                 return aiResult;
             }
@@ -202,7 +231,7 @@ public class MultiDomainClassifier {
         );
     }
 
-    private DomainClassificationResult callGeminiNluFallback(String userMessage, Optional<LocalTime> claimedTime) {
+    private DomainClassificationResult callModelNluFallback(String userMessage, Optional<LocalTime> claimedTime) {
         try {
             String systemPrompt = """
                     Bạn là bộ phân tích ý định đa miền (Multi-Domain NLU Classifier) cho hệ thống Chấm công & Quản trị Nhân sự.
@@ -254,10 +283,10 @@ public class MultiDomainClassifier {
             }
 
             if (!domains.isEmpty()) {
-                return new DomainClassificationResult(domains, Map.of(), "GEMINI_AI", conf, aiClaimedTime);
+                return new DomainClassificationResult(domains, Map.of(), chatClient.getProviderName() + "_AI", conf, aiClaimedTime);
             }
         } catch (Exception e) {
-            log.warn("Gemini AI NLU Fallback failed: {}", e.getMessage());
+            log.warn("Chat model NLU fallback failed: {}", e.getMessage());
         }
         return null;
     }

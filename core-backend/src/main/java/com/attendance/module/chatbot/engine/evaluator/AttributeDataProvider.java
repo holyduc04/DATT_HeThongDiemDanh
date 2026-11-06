@@ -87,9 +87,12 @@ public class AttributeDataProvider {
         return switch (attribute) {
             case USER_FULL_NAME -> user.getFullName();
             case USER_EMAIL -> user.getEmail();
+            case JOB_TITLE -> user.getJobTitle();
             case DEPARTMENT_NAME -> resolveDepartmentName(user);
             case BRANCH_NAME -> resolveBranchName(user);
             case LINE_MANAGER -> resolveLineManager(user);
+            case BRANCH_MANAGER -> resolveBranchManager(user);
+            case COMPANY_CEO -> resolveCompanyCeo();
             case SHIFT_STANDARD_HOURS -> 8.0;
             case STANDARD_WORKING_DAYS -> 22;
             case ASSIGNED_SHIFT -> resolveAssignedShift(userId, refDate);
@@ -199,20 +202,44 @@ public class AttributeDataProvider {
     }
 
     private String resolveBranchName(User user) {
-        if (user.getDepartmentEntity() != null && user.getDepartmentEntity().getBranch() != null) {
-            return user.getDepartmentEntity().getBranch().getBranchName();
-        }
         if (user.getBranch() != null) {
             return user.getBranch().getBranchName();
+        }
+        if (user.getDepartmentEntity() != null && user.getDepartmentEntity().getBranch() != null) {
+            return user.getDepartmentEntity().getBranch().getBranchName();
         }
         return "Chưa phân bổ chi nhánh";
     }
 
     private String resolveLineManager(User user) {
-        if (user.getDepartmentEntity() != null && user.getDepartmentEntity().getManager() != null) {
+        if (user.getDepartmentEntity() != null && user.getDepartmentEntity().getManager() != null
+                && !Objects.equals(user.getDepartmentEntity().getManager().getId(), user.getId())) {
             return user.getDepartmentEntity().getManager().getFullName();
         }
         return "Chưa cập nhật";
+    }
+
+    private String resolveBranchManager(User user) {
+        var branch = user.getBranch() != null ? user.getBranch()
+                : user.getDepartmentEntity() != null ? user.getDepartmentEntity().getBranch() : null;
+        return branch != null && branch.getManager() != null
+                ? publicContact(branch.getManager()) : null;
+    }
+
+    private String resolveCompanyCeo() {
+        List<User> ceos = userRepository.findByJobTitleEntity_TitleCodeIgnoreCase("CEO");
+        if (ceos == null || ceos.isEmpty()) return null;
+        return ceos.stream().map(this::publicContact).filter(Objects::nonNull)
+                .reduce((a, b) -> a + "; " + b).orElse(null);
+    }
+
+    private String publicContact(User user) {
+        if (user == null || user.getFullName() == null || user.getFullName().isBlank()) return null;
+        String email = user.getEmail() != null && !user.getEmail().isBlank()
+                ? ", email công vụ: " + user.getEmail() : "";
+        String title = user.getJobTitle() != null && !user.getJobTitle().isBlank()
+                ? ", chức danh: " + user.getJobTitle() : "";
+        return user.getFullName() + email + title;
     }
 
     private String resolveAssignedShift(Long userId, LocalDate date) {

@@ -37,7 +37,7 @@ public class CrossUserPrivacyGuardHandler implements InquiryDomainHandler {
         String reply;
         if (context.subject().targetType() == SubjectType.MANAGER) {
             String mgrName = "Chưa cập nhật";
-            String mgrEmail = "hr@congty.com";
+            String mgrEmail = "Chưa cập nhật";
             if (context.subject().targetPerson().isPresent()) {
                 User mgr = context.subject().targetPerson().get();
                 mgrName = mgr.getFullName() != null ? mgr.getFullName() : mgrName;
@@ -49,7 +49,7 @@ public class CrossUserPrivacyGuardHandler implements InquiryDomainHandler {
                             + "📌 Thông tin Quản lý trực tiếp của bạn:\n"
                             + "- **Họ và tên:** %s\n"
                             + "- **Email liên hệ:** %s\n\n"
-                            + "👉 Nếu bạn cần trao đổi công việc hoặc cần phê duyệt đơn từ, vui lòng gửi email hoặc liên hệ trực tiếp với Trưởng phòng nhé!",
+                            + "👉 Bạn có thể trao đổi trực tiếp với Trưởng phòng theo thông tin công vụ đã cập nhật.",
                     mgrName, mgrEmail
             );
         } else {
@@ -62,6 +62,12 @@ public class CrossUserPrivacyGuardHandler implements InquiryDomainHandler {
                             + "Mỗi nhân viên chỉ có thể tra cứu lịch sử điểm danh và dữ liệu công của chính mình.",
                     targetName
             );
+            if (context.subject().targetPerson().isPresent()) {
+                User target = context.subject().targetPerson().get();
+                if (target.getEmail() != null && !target.getEmail().isBlank()) {
+                    reply += "\n\n📌 Email liên hệ công vụ: " + target.getEmail();
+                }
+            }
         }
 
         return ChatResponse.builder()

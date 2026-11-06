@@ -1,5 +1,107 @@
 # Issue Log
 
+## IL-100 — Câu trả lời model phủ nhận dữ liệu danh bạ công vụ đã tra được
+
+- Status: Resolved
+- Severity: High
+- Module: core-backend / chatbot
+- Tags: `chatbot`, `directory`, `llm`, `grounding`, `accuracy`
+- First seen: 2026-11-06
+- Last seen: 2026-11-06
+- Recurrence: 2
+- Owner/agent: Codex
+
+### Symptom
+- Chatbot nói không có thông tin Phòng Nhân sự và chuyển người hỏi sang quản lý trực tiếp, dù dữ liệu phòng HR tồn tại ở môi trường đang chạy.
+- Lượt hỏi tiếp về đơn từ và lượt phản biện không sửa được thông tin sai, tiếp tục suy diễn quy trình và lặp thông tin quản lý.
+- Tái diễn khi hỏi Tổng giám đốc hoặc giám đốc chi nhánh: chatbot chỉ nêu trưởng phòng và phủ nhận thông tin lãnh đạo, dù chi nhánh của người hỏi có `manager_id`.
+- Sau lần sửa trước, câu "tôi muốn xin thông tin về bộ phận hr" trả "Không tìm thấy nhân sự nào phù hợp"; câu "cho t xin thông tin của trưởng phòng" lặp cùng một hồ sơ công vụ 4 lần và tự liệt kê trưởng phòng là quản lý trực tiếp của chính mình.
+
+### Reproduction
+- DB runtime có một bản ghi `departments.domain = 'HR'` (truy vấn chỉ đọc, kết quả đếm là 1).
+- Kiểm thử tạm tại `ReviewerConditionEngineAdversarialTest#vc14_shouldResolveDepartmentByNameAndByFunctionalDomainWithoutBeingInterceptedByPersonalManagerHandler`: fixture có Phòng Nhân sự; model mock trả lời sai rằng không có; kết quả chat vẫn theo model. Lệnh Maven chạy 1 test, fail 1. Kiểm thử tạm đã được gỡ sau chẩn đoán để không để lại suite đỏ.
+
+### Root cause
+- Verified: `PolicyChatService` chỉ trả trực tiếp `QueryPlanExecutor.renderedAnswer()` cho truy vấn danh bạ khi chat model không khả dụng. Khi model khả dụng, service đưa kết quả vào prompt rồi trả nguyên văn model response mà không đối chiếu với kết quả danh bạ đã tra. Vì vậy model có thể phủ nhận dữ liệu công vụ hiện có.
+- Follow-up limitation: `ChatRequest` hiện chỉ có `message`; bộ nhớ hiện tại lưu thực thể/projection, không lưu vấn đề đang tranh luận hoặc câu trả lời cần sửa. Cần xác minh riêng nhánh xử lý hội thoại nhiều lượt trước khi quy kết toàn bộ lời đáp tiếp theo cho nguyên nhân này.
+
+### Resolution / workaround
+- Truy vấn chỉ có các projection AUTH/PUBLIC không điều kiện được `PolicyChatService` trả bằng kết quả `QueryPlanExecutor` đã kiểm quyền, kể cả khi model sẵn sàng; tránh model phủ định dữ liệu đã tra.
+- `SemanticConditionCompiler` từ chối kế hoạch model bỏ qua tên nhân sự/phòng ban/chi nhánh đã được nêu rõ trong câu hỏi, rồi dùng bộ phân tích vector dự phòng.
+- Thêm `JOB_TITLE`, `BRANCH_MANAGER`, `COMPANY_CEO`; CEO chỉ lấy theo mã chức danh `CEO`, không suy từ giám đốc chi nhánh hay role. Câu hỏi nhiều vế trả từng mục, phần thiếu bản ghi được nói riêng.
+- Bỏ email HR ghi cứng trong lời gợi ý; hướng người dùng tra danh bạ thực. Prompt cấm suy đoán đơn vị phê duyệt khi thiếu quy chế/workflow.
+
+- Normalize plans before execution: duplicate projections render once, unrequested member relations are removed, and missing or ambiguous leadership targets trigger clarification.
+- Return CLARIFICATION and DATA_CONFLICT directly so an LLM cannot overwrite clarification or invent organizational facts.
+- Prefer User.branch for the person assigned branch; use Department.branch only when the user has no direct branch assignment.
+
+### Prevention
+- Thêm regression test cho cả đường model khả dụng và không khả dụng: khi phòng ban công vụ tồn tại, câu trả lời không được khẳng định không tồn tại hoặc chỉ chuyển người hỏi sang quản lý trực tiếp.
+- Với câu về quy trình đơn từ, yêu cầu nguồn quy chế hoặc dữ liệu workflow trước khi phát biểu đơn vị chịu trách nhiệm/phê duyệt.
+- Regression phải có model mock trả thông tin trái DB, model chọn sai chủ thể dù JSON hợp lệ và truy vấn lãnh đạo nhiều vế; cần kiểm tra danh bạ xuyên phòng ban và dữ liệu lương vẫn bị chặn.
+- Tái diễn lần 2: kiểm thử alias phòng ban (`HR`, tên tiếng Việt, câu hỏi không dấu), department không có nhân sự và nhiều projection cùng mô tả một hồ sơ; mỗi hồ sơ chỉ được kết xuất một lần, không gán quản lý trực tiếp bằng chính nhân sự đó.
+
+- Docker runtime was not verified in this turn; Resolved refers to the reproduced logic defect and test verification, not the currently running image.
+### Verification
+- Trước sửa: test model mock phủ nhận HR và test model chọn sai chủ thể đều fail 1/1. Sau sửa: suite chatbot chạy 148/148 PASS, 0 failure/error/skipped; có regression cho alias, làm rõ chủ thể, không lặp hồ sơ, bảo vệ trường riêng tư và chi nhánh gán trực tiếp.
+- `docker compose up -d --build backend` build và tạo lại container thành công; log ghi `Started AttendanceApplication in 45.112 seconds` tại port 8080.
+- Docker runtime chưa được xác minh sau các thay đổi mới trong lượt này; trạng thái Resolved áp dụng cho lỗi logic đã tái hiện và kiểm chứng bằng test.
+- Chưa có API key thật để xác nhận chất lượng NLU của provider bên ngoài. Luồng phân loại ý định quy trình đơn từ chưa có kiểm chứng workflow toàn diện; không coi prompt là bằng chứng bảo đảm quy trình.
+
+### History
+- 2026-11-06: closed after plan normalization, clarification/conflict handling, model override protection, and chatbot suite verification.
+- 2026-11-06: tái diễn ở câu hỏi về CEO/giám đốc chi nhánh, tăng Recurrence lên 1; bổ sung projection lãnh đạo và chặn model ghi đè danh bạ.
+- 2026-11-06: người dùng tái hiện alias HR không được phân giải và hồ sơ trưởng phòng lặp 4 lần; tăng Recurrence lên 2, mở lại để sửa và kiểm thử bằng chính hai câu hỏi runtime.
+
+## IL-099 — Nhánh từ chối tra cứu đồng nghiệp thiếu email công vụ
+
+- Status: Resolved
+- Severity: Medium
+- Module: core-backend / chatbot
+- Tags: `chatbot`, `privacy`, `directory`, `accuracy`
+- First seen: 2026-11-06
+- Last seen: 2026-11-06
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom / Root cause
+- Bộ test `CrossUserPrivacyGuardHandlerTest.testEmployeeInquiringAboutColleagueAttendance` thất bại: câu từ chối không chứa email công vụ dù đã biết nhân sự đích.
+- Verified root cause: nhánh `SubjectType.MANAGER` của `CrossUserPrivacyGuardHandler` xuất email, nhánh đồng nghiệp chỉ xuất lời từ chối. `SecurityPrivacyInterceptor` đã hỗ trợ cung cấp email công vụ, nên hai đường trả lời không nhất quán.
+
+### Resolution / workaround
+- Khi `targetPerson` có email, nhánh từ chối đồng nghiệp bổ sung email liên hệ công vụ mà vẫn không xuất dữ liệu chấm công hoặc ID.
+
+### Prevention
+- Kiểm thử cả hai đường từ chối dữ liệu riêng tư của quản lý và đồng nghiệp, xác nhận chỉ dữ liệu danh bạ công vụ được xuất.
+
+### Verification
+- Bộ test chatbot 129/129 PASS sau thay đổi (lần chạy trước 128/129, thất bại đúng test trên).
+
+## IL-098 — JSON NLU phụ thuộc Gemini và tự điền trường thiếu thành kế hoạch sai
+
+- Status: Resolved
+- Severity: High
+- Module: core-backend / chatbot / NLU
+- Tags: `chatbot`, `llm`, `structured-query-plan`, `multi-provider`, `accuracy`
+- First seen: 2026-11-06
+- Last seen: 2026-11-06
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom / Root cause
+- `SemanticConditionCompiler` chỉ gọi `GeminiChatClient`; schema Gemini là danh sách điều kiện phẳng, thiếu cây phủ định và thời gian của từng vế.
+- Verified root cause: parser cũ mặc định `seedType=SELF`, `attribute=TODAY_CHECKIN_STATUS` và `projection=USER_FULL_NAME` khi JSON thiếu trường. Kế hoạch sai có thể được thực thi thay vì chuyển sang fallback.
+
+### Resolution / workaround
+- Tạo `ChatModelClient` và factory chọn Gemini/OpenAI/Anthropic theo cấu hình; dùng cùng provider cho các bước chat của module.
+- Dùng `StructuredQueryPlanDecoder` để kiểm tra schema cây điều kiện, từng time window và projection trước khi thực thi. JSON thiếu/sai bị từ chối và chuyển sang phân tích vector.
+
+### Prevention
+- Thêm test cho cây AND/NOT, nhiều projection và thời gian; từ chối JSON thiếu chủ thể/đầu ra, sai ngày, thiếu giá trị VERIFY và vượt 5 bước quan hệ. Kiểm thử chọn provider cùng hình dạng HTTP response của OpenAI/Anthropic.
+
+### Verification
+- `mvn.cmd -q -Dtest=*Chat*,*Classifier*,*Condition*,*QueryPlan*,*InquiryContext*,*Resolver*,*Embedding*,*Privacy*,*DocumentParser* test`: 129/129 PASS. Chưa có API key thật để kiểm tra độ chính xác của phản hồi từ provider bên ngoài.
+
 ## IL-097 — Bùng nổ tổ hợp Intent rời rạc & lỗ hổng suy luận/khớp rỗng trong Condition Engine của Chatbot AI
 
 - Status: Resolved
