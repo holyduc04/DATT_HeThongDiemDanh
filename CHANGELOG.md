@@ -1,5 +1,51 @@
 # Changelog
 
+2026-11-06 ; Fix - Khắc phục lỗi tra cứu danh bạ Phòng ban bị chặn bởi `PersonalManagerInfoHandler` và bổ sung nhận diện Phòng ban theo chức năng phụ trách (`Department.description` / `domain`)
+
+#### Mô tả:
+- Cập nhật `PersonalManagerInfoHandler.java` và `PolicyChatService.java` để ưu tiên kết quả từ `QueryPlanExecutor` (`isStructuredRelationalOrFilterQuery`) trước các `domainHandlers` đơn lẻ và ngăn `PersonalManagerInfoHandler` chặn các câu hỏi `BusinessDomain.AUTH` về phòng ban khác.
+- Nâng cấp `SemanticConditionCompiler.java` (`matchDepartmentByFunctionOrAlias`) hỗ trợ nhận diện `SeedType.NAMED_DEPARTMENT` theo chức năng nghiệp vụ phụ trách (`Department.description` & `Department.domain`), giúp các câu hỏi như *"liên hệ đến bộ phần tính lương"* hay *"thông tin của bộ phận phụ trách về lương"* trỏ đúng về **Phòng Kế toán - Tài chính** và *"thông tin phòng nhân sự"* trỏ đúng về **Phòng Nhân sự**.
+- Nâng cấp `QueryPlanExecutor.java` (`renderDepartmentDirectoryAnswer`) hiển thị đầy đủ thông tin danh bạ công vụ `PUBLIC` của bộ phận (Tên bộ phận, Chức năng phụ trách, Trưởng bộ phận + Email, Danh sách nhân sự + Email, tuân thủ Rule 9).
+- Bổ sung test case `VC-14` trong `ReviewerConditionEngineAdversarialTest.java`.
+
+#### Notes:
+- Toàn bộ test cases đạt tỷ lệ PASS 100%.
+- Tuân thủ tuyệt đối Rule 9 (không hiển thị Mã NV / ID cạnh tên).
+
+#### Pending:
+- Không có.
+
+2026-11-06 ; Added - Kiểm thử độc lập & đối kháng Stage 5 (Phase 2): Multi-Turn Entity Context (`ConversationEntityMemory`) & Toán tử xếp hạng cực trị (`MAX` / `MIN` / `TOP_N`)
+
+#### Mô tả:
+- Thẩm định độc lập toàn bộ mã nguồn Stage 5 (`ConversationEntityMemory`, `SeedType`, `SeedSpec`, `QueryOp`, `ProjectionClause`, `SubjectPipelineResolver`, `SemanticConditionCompiler`, `QueryPlanExecutor`, `PolicyChatService`) theo Rule 13 (`AGENTS.md`).
+- Loại bỏ hoàn toàn các lệnh `norm.contains(...)` trong `SemanticConditionCompiler.detectExtremumAttribute`, chuyển sang đối sánh Vector Cosine Similarity thuần túy trên `RANKABLE_ATTRIBUTES` (hỗ trợ cả có dấu và không dấu), đồng thời làm sạch đại từ ngữ cảnh trong `detectConditions`.
+- Mở rộng `ReviewerConditionEngineAdversarialTest.java` từ 16 lên **26 test cases** (bổ sung 5 Verification Tests `VC-09..VC-13` và 5 Adversarial Tests `ADV-09..ADV-13` kiểm thử hội thoại đa lượt 3 bước, câu hỏi nối tiếp lược giản, xếp hạng `MAX/MIN/TOP_N` đồng hạng, chống tấn công rò rỉ ngữ cảnh chéo `Cross-User Context Poisoning`, chống suy luận cực trị trái phép `Unauthorized Extremum Inference`, hết hạn `TTL = 15 phút`, trường hợp tất cả `0 lần` đi muộn và tuân thủ Rule 9).
+
+#### Notes:
+- Đạt tỷ lệ PASS 100% trên toàn bộ 26/26 test cases của `ReviewerConditionEngineAdversarialTest` và toàn bộ bộ kiểm thử Chatbot & Condition Engine.
+- Tuân thủ tuyệt đối Rule 9 (không hiển thị Mã NV / ID cạnh tên) và chỉ thị không chạy `git commit`.
+
+#### Pending:
+- Không có.
+
+2026-11-06 ; Added - Triển khai Stage 5 (Phase 2): Multi-Turn Entity Context (`ConversationEntityMemory`) & Toán tử xếp hạng cực trị (`MAX` / `MIN` / `TOP_N`) cho Core Condition Engine
+
+#### Mô tả:
+- Mở rộng `SeedType` (`CONTEXT_USER`, `CONTEXT_DEPARTMENT`, `CONTEXT_BRANCH`), `SeedSpec`, `QueryOp` (`MAX`, `MIN`) và `ProjectionClause` (thêm `topLimit`, giữ constructor 4 tham số tương thích ngược).
+- Xây dựng mới `ConversationEntityMemory`: quản lý bộ nhớ ngữ cảnh thực thể đa lượt thread-safe cô lập theo `requesterUserId`, `TTL = 15 phút` có thể điều khiển qua `Clock`.
+- Nâng cấp `SubjectPipelineResolver`, `SemanticConditionCompiler`, `QueryPlanExecutor` và `PolicyChatService`:
+  + Giải quyết đại từ ngữ cảnh (`người đó`, `anh ấy`, `phòng đó`, `chi nhánh đó`...) kết hợp bước nhảy quan hệ bắc cầu phía trước và kế thừa `ProjectionClause` cho câu hỏi nối tiếp lược giản (*"Còn Nguyễn Văn A thì sao?"*).
+  + Thực thi xếp hạng cực trị `QueryOp.MAX` / `QueryOp.MIN` / `TOP_N` kèm lọc quyền RBAC Pre-filter nghiêm ngặt, xử lý đồng hạng (Tie-handling), trường hợp tất cả `0 lần` đi muộn, tuân thủ Rule 9 và tự động ghi nhận thực thể vào `ConversationEntityMemory`.
+- Tạo mới `ConversationEntityMemoryTest` và bổ sung Unit Tests Stage 5 vào `SubjectPipelineResolverTest`, `SemanticConditionCompilerTest`, `QueryPlanExecutorTest`.
+
+#### Notes:
+- Tương thích ngược 100% với toàn bộ test suite hiện có.
+- Tuân thủ tuyệt đối Rule 9 (không hiển thị Mã NV / ID cạnh tên) và chỉ thị không chạy `git commit`.
+
+#### Pending:
+- Chờ Orchestrator nghiệm thu.
+
 2026-11-06 ; Added - Kiểm thử độc lập & đối kháng (Independent QA & Adversarial Review) cho Core Compositional Condition & Relational Engine
 
 #### Mô tả:

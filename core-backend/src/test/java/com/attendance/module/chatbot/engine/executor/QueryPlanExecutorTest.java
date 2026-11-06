@@ -240,4 +240,129 @@ class QueryPlanExecutorTest {
         assertTrue(answer.contains("20.000.000 VNĐ"), "Phải nêu giá trị thực tế");
         assertTrue(answer.contains("30.000.000 VNĐ"), "Phải nêu giá trị người dùng khẳng định sai");
     }
+
+    @Test
+    @DisplayName("CONTEXT EXPIRED / EMPTY (STAGE 5): Hỏi đại từ ngữ cảnh khi bộ nhớ rỗng trả về thông báo hướng dẫn thân thiện")
+    void shouldReturnFriendlyGuidanceWhenContextIsEmptyOrExpired() {
+        StructuredQueryPlan plan = new StructuredQueryPlan(
+                "Sáng nay người đó check-in lúc mấy giờ?",
+                new SubjectPipeline(SeedSpec.contextUser(), List.of()),
+                null,
+                List.of(ProjectionClause.ask(AttributeKey.CHECKIN_TIME))
+        );
+
+        when(resolver.resolve(any(), eq(currentUser)))
+                .thenReturn(new SubjectPipelineResolver.PipelineResolutionResult(
+                        plan.subjectPipeline(),
+                        Set.of(),
+                        Set.of(),
+                        Set.of(),
+                        "Đối tượng truy vấn"
+                ));
+
+        var result = executor.execute(plan, currentUser);
+        assertTrue(result.candidateUserIds().isEmpty());
+        assertTrue(result.matchingUserIds().isEmpty());
+        assertTrue(result.renderedAnswer().contains("Hiện chưa có ngữ cảnh đối tượng hoặc phòng ban từ câu hỏi trước đó"));
+    }
+
+    @Test
+    @DisplayName("EXTREMUM RANKING & RBAC PRE-FILTER & TIE-HANDLING (STAGE 5): Xếp hạng MAX loại trừ người ngoài quyền hạn, hỗ trợ đồng hạng và cập nhật Memory")
+    void shouldExecuteMaxRankingWithRbacPreFilterTieHandlingAndMemoryUpdate() {
+        User dev2 = User.builder()
+                .id(100L)
+                .fullName("Phạm Đồng Hạng")
+                .email("pham@congty.com")
+                .departmentEntity(dept)
+                .build();
+        User directorSecret = User.builder()
+                .id(200L)
+                .fullName("Vũ Giám Đốc")
+                .email("vu@congty.com")
+                .departmentEntity(dept)
+                .build();
+        when(userRepository.findById(100L)).thenReturn(Optional.of(dev2));
+        when(userRepository.findById(200L)).thenReturn(Optional.of(directorSecret));
+
+        // Ứng viên gồm: 1L (4 lần muộn), 99L (2 lần muộn), 100L (4 lần muộn - đồng hạng với 1L), 200L (10 lần muộn nhưng KHÔNG có quyền xem!)
+        Set<Long> candidates = Set.of(1L, 99L, 100L, 200L);
+
+        StructuredQueryPlan maxPlan = new StructuredQueryPlan(
+                "Trong phòng Kế Toán tháng này ai đi muộn nhiều nhất?",
+                new SubjectPipeline(new SeedSpec(SeedType.NAMED_DEPARTMENT, "Phòng Kế Toán"), List.of(RelationOp.MEMBERS_OF)),
+                null,
+                List.of(ProjectionClause.max(AttributeKey.MONTHLY_LATE_COUNT, 1))
+        );
+
+        when(resolver.resolve(any(), eq(currentUser)))
+                .thenReturn(new SubjectPipelineResolver.PipelineResolutionResult(
+                        maxPlan.subjectPipeline(),
+                        Set.of(EntityRef.department(10L, "Phòng Kế Toán")),
+                        Set.of(),
+                        candidates,
+                        "Phòng Kế Toán"
+                ));
+
+        when(evaluator.evaluate(any(), eq(candidates), eq(currentUser)))
+                .thenReturn(new ConditionTreeEvaluator.EvaluationResult(candidates, Set.of(), java.util.Map.of()));
+
+        // Cấp quyền xem 1L, 99L, 100L nhưng CHẶN quyền xem 200L
+        when(evaluator.isAuthorizedToAccess(eq(1L), eq(AttributeKey.MONTHLY_LATE_COUNT), eq(currentUser))).thenReturn(true);
+        when(evaluator.isAuthorizedToAccess(eq(99L), eq(AttributeKey.MONTHLY_LATE_COUNT), eq(currentUser))).thenReturn(true);
+        when(evaluator.isAuthorizedToAccess(eq(100L), eq(AttributeKey.MONTHLY_LATE_COUNT), eq(currentUser))).thenReturn(true);
+        when(evaluator.isAuthorizedToAccess(eq(200L), eq(AttributeKey.MONTHLY_LATE_COUNT), eq(currentUser))).thenReturn(false);
+        when(dataScopeService.canAccessUser(eq(200L), any())).thenReturn(false);
+
+        when(dataProvider.getAttributeValue(eq(1L), eq(AttributeKey.MONTHLY_LATE_COUNT), any())).thenReturn(4);
+        when(dataProvider.getAttributeValue(eq(99L), eq(AttributeKey.MONTHLY_LATE_COUNT), any())).thenReturn(2);
+        when(dataProvider.getAttributeValue(eq(100L), eq(AttributeKey.MONTHLY_LATE_COUNT), any())).thenReturn(4);
+        when(dataProvider.getAttributeValue(eq(200L), eq(AttributeKey.MONTHLY_LATE_COUNT), any())).thenReturn(10);
+
+        var result = executor.execute(maxPlan, currentUser);
+
+        // 1. Kết quả winners chỉ gồm 1L và 100L (đồng hạng 4 lần), tuyệt đối KHÔNG lộ 200L (10 lần)
+        assertEquals(Set.of(1L, 100L), result.matchingUserIds());
+        assertTrue(result.unauthorizedUserIds().contains(200L));
+        assertTrue(result.renderedAnswer().contains("Trần Nhân Viên"));
+        assertTrue(result.renderedAnswer().contains("Phạm Đồng Hạng"));
+        assertTrue(result.renderedAnswer().contains("4 lần"));
+        assertFalse(result.renderedAnswer().contains("Vũ Giám Đốc"), "Cấm lộ tên người ngoài quyền hạn trong danh sách đạt cực trị");
+        assertFalse(result.renderedAnswer().contains("10 lần"), "Cấm lộ số liệu của người ngoài quyền hạn");
+
+        // 2. Kiểm tra ConversationEntityMemory đã cập nhật resolvedUsers = [1L, 100L] và resolvedDepartment = Phòng Kế Toán
+        var snapOpt = executor.getConversationEntityMemory().getSnapshot(currentUser.getId());
+        assertTrue(snapOpt.isPresent());
+        assertEquals(2, snapOpt.get().resolvedUsers().size());
+        assertNotNull(snapOpt.get().resolvedDepartment());
+        assertEquals("Phòng Kế Toán", snapOpt.get().resolvedDepartment().displayName());
+    }
+
+    @Test
+    @DisplayName("EXTREMUM ALL-ZERO LATE COUNT (STAGE 5): Khi tất cả có 0 lần đi muộn -> Trả lời không có ai vi phạm đi muộn")
+    void shouldReturnNoViolationMessageWhenAllCandidatesHaveZeroLateCount() {
+        StructuredQueryPlan maxPlan = new StructuredQueryPlan(
+                "Trong phòng Kế Toán tháng này ai đi muộn nhiều nhất?",
+                new SubjectPipeline(new SeedSpec(SeedType.NAMED_DEPARTMENT, "Phòng Kế Toán"), List.of(RelationOp.MEMBERS_OF)),
+                null,
+                List.of(ProjectionClause.max(AttributeKey.MONTHLY_LATE_COUNT, 1))
+        );
+
+        when(resolver.resolve(any(), eq(currentUser)))
+                .thenReturn(new SubjectPipelineResolver.PipelineResolutionResult(
+                        maxPlan.subjectPipeline(),
+                        Set.of(EntityRef.department(10L, "Phòng Kế Toán")),
+                        Set.of(),
+                        Set.of(1L, 99L),
+                        "Phòng Kế Toán"
+                ));
+        when(evaluator.evaluate(any(), eq(Set.of(1L, 99L)), eq(currentUser)))
+                .thenReturn(new ConditionTreeEvaluator.EvaluationResult(Set.of(1L, 99L), Set.of(), java.util.Map.of()));
+        when(evaluator.isAuthorizedToAccess(any(), eq(AttributeKey.MONTHLY_LATE_COUNT), eq(currentUser))).thenReturn(true);
+        when(dataProvider.getAttributeValue(eq(1L), eq(AttributeKey.MONTHLY_LATE_COUNT), any())).thenReturn(0);
+        when(dataProvider.getAttributeValue(eq(99L), eq(AttributeKey.MONTHLY_LATE_COUNT), any())).thenReturn(0);
+
+        var result = executor.execute(maxPlan, currentUser);
+        assertTrue(result.matchingUserIds().isEmpty());
+        assertTrue(result.renderedAnswer().contains("Không có nhân sự nào vi phạm đi muộn"));
+    }
 }

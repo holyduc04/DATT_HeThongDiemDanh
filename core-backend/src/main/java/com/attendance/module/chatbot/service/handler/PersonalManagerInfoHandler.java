@@ -18,7 +18,16 @@ public class PersonalManagerInfoHandler implements InquiryDomainHandler {
 
     @Override
     public boolean canHandle(UserInquiryContext context) {
-        return context.activeDomains().contains(BusinessDomain.AUTH) && !context.departmentMgmt().isManager();
+        if (context == null || context.activeDomains() == null || !context.activeDomains().contains(BusinessDomain.AUTH)) {
+            return false;
+        }
+        if (context.departmentMgmt() != null && context.departmentMgmt().isManager()) {
+            return false;
+        }
+        String raw = context.rawMessage() != null ? context.rawMessage() : "";
+        boolean asksMyManager = raw.matches("(?iu).*(?:trưởng phòng|quản lý|sếp|lãnh đạo|truong phong|quan ly|sep|lanh dao).*")
+                && raw.matches("(?iu).*(?:\\s|^)(?:của tôi|của mình|của em|tôi|mình|em|cua toi|cua minh|cua em)(?:\\s|[?!.,;:]|$).*");
+        return asksMyManager;
     }
 
     @Override

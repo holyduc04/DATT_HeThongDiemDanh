@@ -1,5 +1,84 @@
 # Core Backend Changelog
 
+2026-11-06 ; Fix - Khắc phục lỗi tra cứu danh bạ Phòng ban bị chặn bởi `PersonalManagerInfoHandler` và bổ sung nhận diện Phòng ban theo chức năng phụ trách (`Department.description` / `domain`)
+
+#### Mô tả:
+- `PersonalManagerInfoHandler.java`: Siết chặt điều kiện `canHandle` để chỉ xử lý khi câu hỏi thực sự hỏi về Quản lý trực tiếp / Trưởng phòng của chính bản thân người hỏi (`của tôi`, `của mình`, `của em`...), tuyệt đối không chặn các câu hỏi `BusinessDomain.AUTH` tra cứu thông tin phòng ban khác hoặc nhân sự khác.
+- `PolicyChatService.java`: Đưa bước kiểm tra và trả về kết quả từ `QueryPlanExecutor` (`isStructuredRelationalOrFilterQuery`) lên trước vòng lặp `domainHandlers` khi chạy ở chế độ offline / không có Gemini API key, đảm bảo mọi truy vấn có chủ thể `NAMED_DEPARTMENT`, `NAMED_USER`, `CONTEXT_*`, chuỗi quan hệ hoặc điều kiện lọc đều được thực thi chính xác qua Core Condition Engine.
+- `SemanticConditionCompiler.java`:
+  + Bổ sung hàm `matchDepartmentByFunctionOrAlias(...)` trong `detectSeed`: ngoài việc tìm theo tên phòng ban đầy đủ, hỗ trợ đối sánh tên cốt lõi và đối sánh ngữ nghĩa / từ khóa chức năng phụ trách với `Department.description` và `Department.domain` khi câu hỏi có từ chỉ bộ phận (`phòng`, `bộ phận`, `bộ phần`, `ban`, `đơn vị`, `bên`...). Ví dụ: *"bộ phận phụ trách về lương"*, *"bộ phần tính lương"* tự động phân giải chính xác về `NAMED_DEPARTMENT("Phòng Kế toán - Tài chính")`.
+  + Tách chính xác `prefixBeforeSeed` khi câu hỏi gọi phòng ban theo chức năng và ngăn `detectConditions` sinh nhầm điều kiện lọc từ mô tả chức năng khi câu hỏi chỉ yêu cầu thông tin liên hệ của phòng ban.
+- `QueryPlanExecutor.java` & `SubjectPipelineResolver.java`:
+  + Bổ sung `isDepartmentDirectoryInquiry` và `renderDepartmentDirectoryAnswer`: khi người dùng hỏi thông tin / đầu mối liên hệ của một phòng ban (`SeedType.NAMED_DEPARTMENT` hoặc `CONTEXT_DEPARTMENT`), kết xuất đầy đủ danh bạ công vụ `PUBLIC` gồm: Tên bộ phận, Chức năng phụ trách (`description`), Trưởng bộ phận kèm Email liên hệ, và Danh sách nhân sự trực thuộc bộ phận kèm Email (tuân thủ tuyệt đối Rule 9 — không hiển thị Mã NV / ID).
+- `ReviewerConditionEngineAdversarialTest.java`: Bổ sung kịch bản kiểm thử `VC-14` xác minh trọn vẹn 4 câu hỏi thực tế của người dùng (*"cho t xin thông tin của trưởng phòng của tôi"*, *"tôi đang có 1 vài nội dung cần liên hệ đến bộ phần tính lương"*, *"bạn có thể cho tôi thông tin của bộ phận phụ trách về lương không ?"*, *"cho tôi xin thông tin phòng nhân sự"*).
+
+#### Notes:
+- Toàn bộ test suite Chatbot & Condition Engine đạt PASS 100%.
+- Tuân thủ tuyệt đối Rule 9 (không hiển thị Mã NV / ID cạnh tên).
+
+#### Pending:
+- Không có.
+
+2026-11-06 ; Added - Kiểm thử độc lập & đối kháng Stage 5 (Phase 2): Multi-Turn Entity Context (`ConversationEntityMemory`) & Toán tử xếp hạng cực trị (`MAX` / `MIN` / `TOP_N`)
+
+#### Mô tả:
+- Thực hiện rà soát độc lập mã nguồn Stage 5 (`ConversationEntityMemory`, `SeedType`, `SeedSpec`, `QueryOp`, `ProjectionClause`, `SubjectPipelineResolver`, `SemanticConditionCompiler`, `QueryPlanExecutor`, `PolicyChatService`) theo Rule 13 (`AGENTS.md`) và `.agent/HARNESS/agents/code-reviewer.md`.
+- Phát hiện và khắc phục vi phạm hardcode từ khóa `norm.contains(...)` trong `SemanticConditionCompiler.detectExtremumAttribute(String clause)`:
+  + Thay thế hoàn toàn các câu lệnh `norm.contains("luong")`, `norm.contains("phep")`, `norm.contains("muon")`... bằng so khớp Vector Cosine Similarity thuần túy trên tập `RANKABLE_ATTRIBUTES` (`attributeVectors` có dấu kết hợp `attributeVectorsNoAccent` không dấu).
+  + Nâng cấp `detectAttributeForKey` và `getMaxAttributeSimilarity` kiểm tra đồng thời vector có dấu và không dấu để nhận diện chính xác các câu hỏi nối tiếp tiếng Việt không dấu.
+  + Lọc bỏ các đại từ ngữ cảnh (`CONTEXT_USER_PATTERN`, `CONTEXT_DEPT_PATTERN`, `CONTEXT_BRANCH_PATTERN`) và tiền tố quan hệ trong `cleanedForVec` của `detectConditions` để trích xuất điều kiện lọc chính xác trong hội thoại đa lượt.
+- Mở rộng bộ kiểm thử độc lập `ReviewerConditionEngineAdversarialTest.java` thêm 10 test cases mới cho Stage 5 (nâng tổng số lên **26 test cases**: `VC-01..VC-13` và `ADV-01..ADV-13`):
+  + **Nhóm Verification Stage 5 (`VC-09` .. `VC-13`):**
+    * `VC-09`: Hội thoại đa lượt 3 bước liên tiếp (Lượt 1: hỏi trưởng phòng của Nguyễn Văn A -> Lượt 2: hỏi *"Hôm nay người đó đã chấm công chưa và lương cơ bản bao nhiêu?"* -> Lượt 3: hỏi *"Thế nhân viên của người đó có ai đi muộn không?"*).
+    * `VC-10`: Câu hỏi nối tiếp lược giản (Elliptical follow-up): Lượt 1 hỏi lương cơ bản và số ngày phép của Nguyễn Văn A -> Lượt 2 hỏi *"Thế còn Trần Thị B thì sao?"* tự động kế thừa cả 2 `ProjectionClause` của lượt 1.
+    * `VC-11`: Toán tử `QueryOp.MAX` & `QueryOp.MIN` xử lý đồng hạng (Tie-handling) và giới hạn `Top N` (`topLimit = 2`).
+    * `VC-12`: Kết hợp Xếp hạng cực trị + Hội thoại đa lượt: Lượt 1 hỏi *"Trong phòng Kỹ thuật ai có mức lương cơ bản cao nhất?"* -> Lượt 2 hỏi tiếp *"Hôm nay người đó check-in lúc mấy giờ?"* tự động trỏ đúng vào người đạt `MAX` ở lượt 1.
+    * `VC-13`: Tích hợp đầu-cuối đa lượt qua `PolicyChatService.chat(...)` với đại từ chỉ phòng ban (*"Trong phòng đó hôm nay có ai đi muộn không?"*).
+  + **Nhóm Adversarial Stage 5 (`ADV-09` .. `ADV-13`):**
+    * `ADV-09` (Cross-User Context Poisoning / Leakage Attack): 2 người dùng `User A` và `User B` chat đan xen đồng thời, xác minh `User B` hỏi *"Lương của người đó bao nhiêu?"* tuyệt đối không đọc được ngữ cảnh `ConversationEntityMemory` của `User A`.
+    * `ADV-10` (Unauthorized Extremum Inference Attack): Người hỏi chỉ có quyền xem lương của 1 đồng nghiệp (`40 triệu`) nhưng không có quyền xem lương của Giám đốc (`80 triệu`) khi hỏi *"Ai có mức lương cơ bản cao nhất công ty?"* -> Hệ thống thực hiện RBAC Pre-filter trước khi xếp hạng, tuyệt đối không làm lộ Giám đốc là người lương cao nhất và cảnh báo rõ số nhân sự bị ẩn do giới hạn phân quyền.
+    * `ADV-11` (Stale Context After 15-Minute TTL Expiry): Giả lập `Clock` trôi qua 16 phút (> `TTL = 15 phút`), xác minh câu hỏi *"Hôm nay người đó đi làm chưa?"* không sử dụng ngữ cảnh cũ đã hết hạn và không tự ý fallback về `currentUser`.
+    * `ADV-12` (Zero-Violation Extremum Edge Case): Khi toàn bộ nhân viên trong phòng đều có `0 lần` đi muộn mà hỏi *"Trong phòng Kỹ thuật ai đi muộn nhiều nhất tháng này?"* -> Trả về thông báo rõ ràng tất cả đều có `0 lần` đi muộn thay vì liệt kê sai mọi nhân viên là người vi phạm nhiều nhất.
+    * `ADV-13` (Unaccented Slang Multi-Turn + Rule 9 Audit on Extremum Output): Hội thoại đa lượt tiếng Việt không dấu kết hợp xếp hạng cực trị, quét regex xác minh đầu ra `MAX` / `MIN` / `TOP_N` không chứa bất kỳ Mã NV (`NV001`, `(ID: ...)`) hay mã enum kỹ thuật nào (tuân thủ tuyệt đối Rule 9).
+
+#### Notes:
+- Toàn bộ 26/26 test cases trong `ReviewerConditionEngineAdversarialTest` và toàn bộ test suite Chatbot & Condition Engine đạt tỷ lệ PASS 100% (0 failures, 0 errors).
+- Tuân thủ tuyệt đối Rule 9 và chỉ thị không chạy `git commit`.
+
+#### Pending:
+- Không có.
+
+2026-11-06 ; Added - Triển khai Stage 5 (Phase 2): Multi-Turn Entity Context (`ConversationEntityMemory`) & Toán tử xếp hạng cực trị (`MAX` / `MIN` / `TOP_N`) cho Core Condition Engine
+
+#### Mô tả:
+- Mở rộng Model (`com.attendance.module.chatbot.engine.model`):
+  + `SeedType` & `SeedSpec`: Bổ sung `CONTEXT_USER`, `CONTEXT_DEPARTMENT`, `CONTEXT_BRANCH` và các factory methods `SeedSpec.contextUser()`, `SeedSpec.contextDepartment()`, `SeedSpec.contextBranch()`.
+  + `QueryOp` & `ProjectionClause`: Bổ sung `MAX`, `MIN` vào `QueryOp`; mở rộng `ProjectionClause` hỗ trợ tham số `topLimit` (mặc định `1` khi `topLimit <= 0`, giữ nguyên constructor 4 tham số tương thích ngược) cùng các factory methods `ProjectionClause.max(...)` và `ProjectionClause.min(...)`.
+- Tạo mới `ConversationEntityMemory` (`com.attendance.module.chatbot.engine.context.ConversationEntityMemory`):
+  + Lưu trữ ngữ cảnh thực thể đa lượt thread-safe (`ConcurrentHashMap<Long, TurnSnapshot>`) cô lập tuyệt đối theo `requesterUserId`.
+  + Lưu trữ `resolvedUsers`, `resolvedDepartment`, `resolvedBranch`, `projections` của lượt trước với `TTL = Duration.ofMinutes(15)` và hỗ trợ inject `Clock` phục vụ kiểm thử hết hạn.
+- Nâng cấp `SubjectPipelineResolver`:
+  + Giải quyết `CONTEXT_USER`, `CONTEXT_DEPARTMENT`, `CONTEXT_BRANCH` từ `ConversationEntityMemory` theo `currentUser.getId()` và tiếp tục duyệt chuỗi bước nhảy quan hệ bắc cầu `RelationOp` phía sau.
+  + Không tự động fallback về `currentUser` khi ngữ cảnh rỗng hoặc đã hết hạn TTL.
+- Nâng cấp `SemanticConditionCompiler`:
+  + Nhận diện đại từ ngữ cảnh chỉ người (`người đó`, `anh ấy`, `chị ấy`, `trưởng phòng đó`, `họ`...), phòng ban (`phòng đó`, `bộ phận đó`...), chi nhánh (`chi nhánh đó`, `cơ sở đó`...) ở cả tiếng Việt có dấu và không dấu, đồng thời tách prefix phía trước đại từ để giải chuỗi quan hệ bắc cầu (`nhân viên của người đó` -> `SUBORDINATES_OF`, `trưởng phòng của người đó` -> `MANAGER_OF`, `trong phòng đó` -> `MEMBERS_OF`).
+  + Hỗ trợ câu hỏi nối tiếp lược giản (*"Còn Nguyễn Văn A thì sao?"*, *"Thế còn người đó?"*) tự động kế thừa `List<ProjectionClause>` từ lượt hội thoại trước.
+  + Nhận diện toán tử xếp hạng cực trị `QueryOp.MAX` (`nhiều nhất`, `cao nhất`, `muộn nhất`...) và `QueryOp.MIN` (`ít nhất`, `thấp nhất`, `sớm nhất`...) cùng trích xuất `topLimit` (`Top N` / `N người ... nhất`, giới hạn `1..20`).
+- Nâng cấp `QueryPlanExecutor` & `PolicyChatService`:
+  + Khi ngữ cảnh `CONTEXT_USER` / `CONTEXT_DEPARTMENT` / `CONTEXT_BRANCH` rỗng hoặc hết hạn TTL, trả về thông báo hướng dẫn thân thiện yêu cầu nêu rõ họ tên hoặc phòng ban.
+  + Thực thi `QueryOp.MAX` và `QueryOp.MIN` có kiểm tra bảo mật RBAC Pre-filter nghiêm ngặt (chỉ xếp hạng trong `authorizedPool`, đẩy người không có quyền vào `unauthorizedUserIds`, tuyệt đối không làm lộ thứ hạng của dữ liệu `PROTECTED` ngoài phạm vi quyền hạn).
+  + Hỗ trợ xử lý đồng hạng (Tie-handling), giới hạn `topLimit`, trường hợp tất cả có `0 lần` đi muộn, tuân thủ tuyệt đối Rule 9 (không hiển thị Mã NV / ID cạnh tên), và tự động ghi nhận kết quả thực thể (`winnerUserIds`, `resolvedDepartment`, `resolvedBranch`, `projections`) vào `ConversationEntityMemory`.
+- Bổ sung bộ Unit Tests cho Stage 5:
+  + Tạo mới `ConversationEntityMemoryTest`.
+  + Bổ sung test cases Stage 5 vào `SubjectPipelineResolverTest`, `SemanticConditionCompilerTest`, `QueryPlanExecutorTest`.
+
+#### Notes:
+- Giữ tương thích ngược 100% với toàn bộ constructor và bộ kiểm thử hiện có (`ReviewerConditionEngineAdversarialTest`, `PolicyChatServiceTest`,...).
+- Tuân thủ tuyệt đối Rule 9 và chỉ thị không chạy `git commit`.
+
+#### Pending:
+- Chờ Orchestrator và Reviewer nghiệm thu Stage 5.
+
 2026-11-06 ; Added - Kiểm thử độc lập & đối kháng (Independent QA & Adversarial Review) cho Core Compositional Condition & Relational Engine
 
 #### Mô tả:

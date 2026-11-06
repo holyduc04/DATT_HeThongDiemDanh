@@ -5,5 +5,7 @@ public enum QueryOp {
     VERIFY,
     LIST,
     COUNT,
-    ELIGIBILITY
+    ELIGIBILITY,
+    MAX,
+    MIN
 }

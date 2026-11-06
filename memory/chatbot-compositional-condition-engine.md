@@ -32,6 +32,12 @@ $$\text{Result} = \text{Project\_And\_Operate}\Big(\text{Filter}\big(R_n(\dots R
 - **Cấm tạo lại các file `Intent Enum` rời rạc** để biểu diễn tổ hợp chủ thể + điều kiện + câu hỏi. Khi mở rộng nghiệp vụ mới, chỉ cần bổ sung `AttributeKey` (kèm `domain`, `visibility`, `permissionCodes`, `semanticDescription`) và mở rộng `AttributeDataProvider`.
 - **Cấm hardcode Role hoặc `String.contains()`** để phân loại câu hỏi/chủ thể trong Chatbot.
 - **Bảo mật `NotNode` và `SeedSpec`:** Không bao giờ để phép phủ định `NOT` làm lộ danh tính nhân sự không có quyền xem (`unauthorizedUserIds`), và luôn kiểm tra `!filter.isBlank()` trước khi tìm kiếm thực thể mờ trong DB.
+- **Bảo mật Ngữ cảnh Hội thoại Đa lượt (`ConversationEntityMemory`):**
+  - Phải cô lập tuyệt đối theo `requesterUserId` (`ConcurrentHashMap<Long, TurnSnapshot>`) và áp dụng thời gian tự hủy `TTL = 15 phút`.
+  - Khi `SeedType` là `CONTEXT_USER` / `CONTEXT_DEPARTMENT` / `CONTEXT_BRANCH` nhưng bộ nhớ rỗng hoặc đã hết hạn TTL, tuyệt đối không fallback nhầm về `currentUser`; phải trả về thông báo yêu cầu người dùng nêu rõ tên nhân sự hoặc phòng ban.
+- **Bảo mật Toán tử Xếp hạng Cực trị (`QueryOp.MAX` / `QueryOp.MIN` / `TOP_N`):**
+  - Luôn thực hiện RBAC Pre-filter (`isAuthorizedForAttribute`) **trước** khi xếp hạng để chống tấn công suy luận cực trị trái phép (Unauthorized Extremum Inference Attack).
+  - Sau khi xếp hạng, cập nhật `ConversationEntityMemory` với `winnerUserIds` để lượt hội thoại kế tiếp (*"Hôm nay người đó đã chấm công chưa?"*) tự động trỏ đúng vào nhân sự đạt cực trị.
 - **Tuân thủ Rule 9 (`AGENTS.md`):** Đầu ra của Chatbot tuyệt đối không hiển thị `Mã NV`, `ID:` cạnh họ tên hoặc mã enum kỹ thuật.
 
 ## Impact

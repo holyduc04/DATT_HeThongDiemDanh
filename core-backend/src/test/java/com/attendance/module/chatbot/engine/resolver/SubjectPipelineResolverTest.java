@@ -7,7 +7,10 @@ import com.attendance.module.auth.repository.BranchRepository;
 import com.attendance.module.auth.repository.DepartmentRepository;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.auth.service.DataScopeService;
+import com.attendance.module.chatbot.engine.context.ConversationEntityMemory;
+import com.attendance.module.chatbot.engine.model.AttributeKey;
 import com.attendance.module.chatbot.engine.model.EntityRef;
+import com.attendance.module.chatbot.engine.model.ProjectionClause;
 import com.attendance.module.chatbot.engine.model.RelationOp;
 import com.attendance.module.chatbot.engine.model.SeedSpec;
 import com.attendance.module.chatbot.engine.model.SeedType;
@@ -152,5 +155,42 @@ class SubjectPipelineResolverTest {
         );
 
         assertEquals(SubjectPipeline.MAX_HOPS, pipeline.steps().size(), "Phải tự động giới hạn tối đa MAX_HOPS = 5");
+    }
+
+    @Test
+    @DisplayName("RESOLVER (STAGE 5): Giải ngữ cảnh CONTEXT_USER -> SUBORDINATES_OF và CONTEXT_DEPARTMENT -> MEMBERS_OF")
+    void shouldResolveContextUserAndContextDepartmentFromMemory() {
+        when(userRepository.findAll()).thenReturn(List.of(userSelf, managerBob, devAlice));
+        when(departmentRepository.findAll()).thenReturn(List.of(techDept));
+
+        ConversationEntityMemory memory = resolver.getConversationEntityMemory();
+        memory.recordTurn(
+                userSelf.getId(),
+                List.of(EntityRef.user(managerBob.getId(), managerBob.getFullName())),
+                EntityRef.department(techDept.getId(), techDept.getDepartmentName()),
+                EntityRef.branch(hqBranch.getId(), hqBranch.getBranchName()),
+                List.of(ProjectionClause.ask(AttributeKey.USER_FULL_NAME))
+        );
+
+        // 1. CONTEXT_USER (managerBob - 20L) -> SUBORDINATES_OF -> trả về userSelf (1L) và devAlice (30L)
+        SubjectPipeline userCtxPipeline = new SubjectPipeline(
+                SeedSpec.contextUser(),
+                List.of(RelationOp.SUBORDINATES_OF)
+        );
+        var userCtxRes = resolver.resolve(userCtxPipeline, userSelf);
+        assertEquals(Set.of(1L, 30L), userCtxRes.resolvedUserIds());
+
+        // 2. CONTEXT_DEPARTMENT (techDept - 10L) -> MEMBERS_OF -> trả về cả 3 thành viên (1L, 20L, 30L)
+        SubjectPipeline deptCtxPipeline = new SubjectPipeline(
+                SeedSpec.contextDepartment(),
+                List.of(RelationOp.MEMBERS_OF)
+        );
+        var deptCtxRes = resolver.resolve(deptCtxPipeline, userSelf);
+        assertEquals(Set.of(1L, 20L, 30L), deptCtxRes.resolvedUserIds());
+
+        // 3. Khi xóa memory (hoặc hết hạn TTL), CONTEXT_USER trả về tập rỗng, KHÔNG fallback về userSelf
+        memory.clear(userSelf.getId());
+        var emptyCtxRes = resolver.resolve(new SubjectPipeline(SeedSpec.contextUser(), List.of()), userSelf);
+        assertTrue(emptyCtxRes.resolvedUserIds().isEmpty());
     }
 }

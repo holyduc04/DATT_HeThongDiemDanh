@@ -68,7 +68,7 @@ public enum AttributeKey {
             BusinessDomain.ATTENDANCE,
             VisibilityTier.PROTECTED,
             List.of("attendance:read", "timesheet:confirm_dept"),
-            "Giờ check-in điểm danh vào ca hôm nay"
+            "Giờ check-in điểm danh vào ca đến sớm đến muộn hôm nay sáng nay"
     ),
     CHECKOUT_TIME(
             BusinessDomain.ATTENDANCE,
@@ -80,13 +80,13 @@ public enum AttributeKey {
             BusinessDomain.ATTENDANCE,
             VisibilityTier.PROTECTED,
             List.of("attendance:read", "timesheet:confirm_dept"),
-            "Số ngày công làm việc thực tế trong tháng"
+            "Số ngày công làm việc đi làm thực tế trong tháng"
     ),
     MONTHLY_LATE_COUNT(
             BusinessDomain.ATTENDANCE,
             VisibilityTier.PROTECTED,
             List.of("attendance:read", "timesheet:confirm_dept"),
-            "Số lần vi phạm đi muộn trong tháng"
+            "Số lần vi phạm đi muộn đi trễ trong tháng"
     ),
 
     // === LEAVE DOMAIN (PROTECTED) ===
@@ -94,7 +94,7 @@ public enum AttributeKey {
             BusinessDomain.LEAVE,
             VisibilityTier.PROTECTED,
             List.of("leave:read", "leave:policy_manage"),
-            "Số ngày phép năm khả dụng số dư quỹ nghỉ phép"
+            "Số ngày phép năm khả dụng số dư quỹ nghỉ phép còn phép"
     ),
     LEAVE_REQUESTS(
             BusinessDomain.LEAVE,
@@ -114,7 +114,7 @@ public enum AttributeKey {
             BusinessDomain.PAYROLL,
             VisibilityTier.PROTECTED,
             List.of("payroll:read", "compensation:read"),
-            "Mức lương cơ bản theo hợp đồng lao động"
+            "Mức lương cơ bản tiền lương thu nhập theo hợp đồng lao động"
     ),
     PAYSLIP_SUMMARY(
             BusinessDomain.PAYROLL,

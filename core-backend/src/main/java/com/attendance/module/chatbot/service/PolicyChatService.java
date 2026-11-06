@@ -155,7 +155,18 @@ public class PolicyChatService {
 
         boolean isStructuredRelationalOrFilterQuery = isComplexStructuredQuery(queryExecution);
 
-        // 3. Xử lý qua Domain Handlers nếu chỉ có 1 domain đơn lẻ và không có Gemini LLM
+        // 3. Nếu là truy vấn đa quan hệ bắc cầu / tra cứu phòng ban / lọc điều kiện phức tạp và không có Gemini LLM -> dùng kết quả từ QueryPlanExecutor trước Domain Handlers
+        if ((chatClient == null || !chatClient.isAvailable()) && isStructuredRelationalOrFilterQuery
+                && queryExecution.renderedAnswer() != null && !queryExecution.renderedAnswer().isBlank()) {
+            return ChatResponse.builder()
+                    .reply(queryExecution.renderedAnswer())
+                    .fallback(false)
+                    .contactAdvice(contactAdvice)
+                    .sources(Collections.emptyList())
+                    .build();
+        }
+
+        // 3.5. Xử lý qua Domain Handlers nếu chỉ có 1 domain đơn lẻ và không có Gemini LLM
         if ((chatClient == null || !chatClient.isAvailable()) && inquiryContext != null && domainHandlers != null && !domainHandlers.isEmpty()) {
             if (inquiryContext.activeDomains().size() == 1 && !inquiryContext.activeDomains().contains(BusinessDomain.SYSTEM)) {
                 for (InquiryDomainHandler handler : domainHandlers) {
@@ -168,17 +179,6 @@ public class PolicyChatService {
                     }
                 }
             }
-        }
-
-        // 3.5. Nếu là truy vấn đa quan hệ bắc cầu / lọc điều kiện phức tạp và không có Gemini LLM -> dùng kết quả từ QueryPlanExecutor
-        if ((chatClient == null || !chatClient.isAvailable()) && isStructuredRelationalOrFilterQuery
-                && queryExecution.renderedAnswer() != null && !queryExecution.renderedAnswer().isBlank()) {
-            return ChatResponse.builder()
-                    .reply(queryExecution.renderedAnswer())
-                    .fallback(false)
-                    .contactAdvice(contactAdvice)
-                    .sources(Collections.emptyList())
-                    .build();
         }
 
         // 4. Tìm kiếm vector quy chế (RAG Retrieval) nếu câu hỏi có liên quan đến chính sách/quy chế hoặc không có context cá nhân
@@ -298,7 +298,9 @@ public class PolicyChatService {
         if (plan.projections() != null) {
             for (var p : plan.projections()) {
                 if (p.queryOp() == com.attendance.module.chatbot.engine.model.QueryOp.COUNT
-                        || p.queryOp() == com.attendance.module.chatbot.engine.model.QueryOp.LIST) {
+                        || p.queryOp() == com.attendance.module.chatbot.engine.model.QueryOp.LIST
+                        || p.queryOp() == com.attendance.module.chatbot.engine.model.QueryOp.MAX
+                        || p.queryOp() == com.attendance.module.chatbot.engine.model.QueryOp.MIN) {
                     return true;
                 }
             }

@@ -7,6 +7,7 @@ import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.repository.BranchRepository;
 import com.attendance.module.auth.repository.DepartmentRepository;
 import com.attendance.module.auth.repository.UserRepository;
+import com.attendance.module.chatbot.engine.context.ConversationEntityMemory;
 import com.attendance.module.chatbot.engine.model.*;
 import com.attendance.module.chatbot.service.client.EmbeddingClient;
 import com.attendance.module.chatbot.service.client.EmbeddingClientFactory;
@@ -36,6 +37,7 @@ public class SemanticConditionCompiler {
     private final UserRepository userRepository;
     private final DepartmentRepository departmentRepository;
     private final BranchRepository branchRepository;
+    private ConversationEntityMemory conversationEntityMemory;
 
     private static final Pattern DIACRITICS = Pattern.compile("\\p{InCombiningDiacriticalMarks}+");
     private static final Pattern MONEY_MILLION_PATTERN = Pattern.compile("(?iu)(\\d+(?:[.,]\\d+)?)\\s*(?:triệu|trieu|tr|m|củ|cu)\\b");
@@ -45,6 +47,32 @@ public class SemanticConditionCompiler {
     private static final Pattern LEAVE_DAYS_UNIT_PATTERN = Pattern.compile("(?iu)\\b(\\d+(?:[.,]\\d+)?)\\s*(?:ngày|ngay|buổi|buoi|phép|phep)\\b");
     private static final Pattern DISTRACTOR_LOC_PATTERN = Pattern.compile("(?iu)\\b(?:tầng|tang|lầu|lau|khu|tòa|toa|nhà|nha|quận|quan|phường|phuong|đường|duong|ngõ|ngo|hẻm|hem|số|so)\\s*[a-zA-Z]*\\d+[a-zA-Z0-9-]*\\b");
     private static final Pattern NUMBER_PATTERN = Pattern.compile("(?iu)\\b(\\d+(?:[.,]\\d+)?)\\s*(?:lần|ngày|người|h|tiếng)?\\b");
+
+    // Contextual Pronoun Patterns (Accented & Unaccented Vietnamese)
+    private static final Pattern CONTEXT_DEPT_PATTERN = Pattern.compile(
+            "(?iu)(?:\\s|^)(phòng ban đó|bộ phận đó|phòng đó|đơn vị đó|phòng ấy|bộ phận ấy|phong ban do|bo phan do|phong do|don vi do|phong ay|bo phan ay)(?=\\s|[?!.,;:]|$)"
+    );
+    private static final Pattern CONTEXT_BRANCH_PATTERN = Pattern.compile(
+            "(?iu)(?:\\s|^)(chi nhánh đó|cơ sở đó|chi nhánh ấy|chi nhanh do|co so do|chi nhanh ay)(?=\\s|[?!.,;:]|$)"
+    );
+    private static final Pattern CONTEXT_USER_PATTERN = Pattern.compile(
+            "(?iu)(?:\\s|^)(những người đó|các bạn đó|trưởng phòng đó|nhân viên đó|quản lý đó|người đó|người này|anh ấy|chị ấy|ông ấy|bà ấy|bạn ấy|bạn đó|anh đó|chị đó|sếp đó|họ|nhung nguoi do|cac ban do|truong phong do|nhan vien do|quan ly do|nguoi do|nguoi nay|anh ay|chi ay|ong ay|ba ay|ban ay|ban do|anh do|chi do|sep do)(?=\\s|[?!.,;:]|$)"
+    );
+
+    // Elliptical Follow-up Pattern
+    private static final Pattern ELLIPTICAL_PATTERN = Pattern.compile(
+            "(?iu)(?:^\\s*(?:thế còn|vậy còn|còn|the con|vay con|con)(?:\\s+|$).*|.*(?:\\s+|^)(?:thì sao|thế nào|ra sao|thi sao|the nao|ra sao)\\s*[?!.]*$)"
+    );
+
+    // Extremum Ranking Patterns (MAX / MIN / TOP_N)
+    private static final Pattern MAX_CUE_PATTERN = Pattern.compile(
+            "(?iu)(?:\\s|^)(?:nhiều(?:\\s+\\S+){0,2}\\s+nhất|cao(?:\\s+\\S+){0,2}\\s+nhất|lớn(?:\\s+\\S+){0,2}\\s+nhất|muộn\\s+nhất|trễ\\s+nhất|dài\\s+nhất|lâu\\s+nhất|nhieu(?:\\s+\\S+){0,2}\\s+nhat|cao(?:\\s+\\S+){0,2}\\s+nhat|lon(?:\\s+\\S+){0,2}\\s+nhat|muon\\s+nhat|tre\\s+nhat|dai\\s+nhat|lau\\s+nhat)(?=\\s|[?!.,;:]|$)"
+    );
+    private static final Pattern MIN_CUE_PATTERN = Pattern.compile(
+            "(?iu)(?:\\s|^)(?:(?:ít(?:\\s+\\S+){0,2}\\s+nhất|it(?:\\s+\\S+){0,2}\\s+nhat)(?!\\s*\\d)|thấp(?:\\s+\\S+){0,2}\\s+nhất|nhỏ(?:\\s+\\S+){0,2}\\s+nhất|sớm\\s+nhất|ngắn\\s+nhất|thap(?:\\s+\\S+){0,2}\\s+nhat|nho(?:\\s+\\S+){0,2}\\s+nhat|som\\s+nhat|ngan\\s+nhat)(?=\\s|[?!.,;:]|$)"
+    );
+    private static final Pattern TOP_N_PATTERN_1 = Pattern.compile("(?iu)(?:\\s|^)top\\s*(\\d+)\\b");
+    private static final Pattern TOP_N_PATTERN_2 = Pattern.compile("(?iu)(?:\\s|^)(\\d+)\\s*(?:người|nguoi|nhân viên|nhan vien|nhân sự|nhan su|cán bộ|can bo|thành viên|thanh vien)\\b.*(?:nhất|nhat)(?=\\s|[?!.,;:]|$)");
 
     // Semantic Vector Anchors
     private static final String ANCHOR_SELF = "tôi bản thân của tôi của mình chính tôi thông tin cá nhân của em";
@@ -76,6 +104,7 @@ public class SemanticConditionCompiler {
     private static final String ANCHOR_COND_ADJUSTMENT = "đơn giải trình chấm công bổ sung công quên check-in giải trình";
 
     private volatile Map<AttributeKey, float[]> attributeVectors;
+    private volatile Map<AttributeKey, float[]> attributeVectorsNoAccent;
     private volatile float[] vecSelf;
     private volatile float[] vecScope;
     private volatile float[] vecAll;
@@ -109,6 +138,16 @@ public class SemanticConditionCompiler {
     private volatile float[] vecCondSalary;
     private volatile float[] vecCondAdjustment;
 
+    public SemanticConditionCompiler(
+            EmbeddingClientFactory embeddingClientFactory,
+            GeminiChatClient geminiChatClient,
+            ObjectMapper objectMapper,
+            UserRepository userRepository,
+            DepartmentRepository departmentRepository,
+            BranchRepository branchRepository) {
+        this(embeddingClientFactory, geminiChatClient, objectMapper, userRepository, departmentRepository, branchRepository, new ConversationEntityMemory());
+    }
+
     @Autowired
     public SemanticConditionCompiler(
             @Autowired(required = false) EmbeddingClientFactory embeddingClientFactory,
@@ -116,13 +155,25 @@ public class SemanticConditionCompiler {
             ObjectMapper objectMapper,
             UserRepository userRepository,
             DepartmentRepository departmentRepository,
-            BranchRepository branchRepository) {
+            BranchRepository branchRepository,
+            @Autowired(required = false) ConversationEntityMemory conversationEntityMemory) {
         this.embeddingClient = (embeddingClientFactory != null) ? embeddingClientFactory.getClient() : new MockEmbeddingClient();
         this.geminiChatClient = geminiChatClient;
         this.objectMapper = (objectMapper != null) ? objectMapper : new ObjectMapper();
         this.userRepository = userRepository;
         this.departmentRepository = departmentRepository;
         this.branchRepository = branchRepository;
+        this.conversationEntityMemory = conversationEntityMemory != null ? conversationEntityMemory : new ConversationEntityMemory();
+    }
+
+    public ConversationEntityMemory getConversationEntityMemory() {
+        return conversationEntityMemory;
+    }
+
+    public void setConversationEntityMemory(ConversationEntityMemory conversationEntityMemory) {
+        if (conversationEntityMemory != null) {
+            this.conversationEntityMemory = conversationEntityMemory;
+        }
     }
 
     public StructuredQueryPlan compile(String rawQuery, User currentUser) {
@@ -153,7 +204,7 @@ public class SemanticConditionCompiler {
                     Bạn là Semantic Query Plan Compiler cho hệ thống quản trị nhân sự và chấm công.
                     Phân tích câu hỏi của người dùng và dịch sang định dạng JSON theo schema:
                     {
-                      "seedType": "SELF" | "NAMED_USER" | "NAMED_DEPARTMENT" | "NAMED_BRANCH" | "MY_AUTHORIZED_SCOPE" | "ALL_TENANT",
+                      "seedType": "SELF" | "NAMED_USER" | "NAMED_DEPARTMENT" | "NAMED_BRANCH" | "MY_AUTHORIZED_SCOPE" | "ALL_TENANT" | "CONTEXT_USER" | "CONTEXT_DEPARTMENT" | "CONTEXT_BRANCH",
                       "seedName": string hoặc null,
                       "pipelineSteps": ["MANAGER_OF" | "SUBORDINATES_OF" | "DEPARTMENT_OF" | "BRANCH_OF" | "DEPARTMENTS_IN" | "MEMBERS_OF" | "COLLEAGUES_OF"],
                       "conditions": [
@@ -166,9 +217,10 @@ public class SemanticConditionCompiler {
                       "conditionLogicalOp": "AND" | "OR",
                       "projections": [
                         {
-                          "attribute": "TODAY_CHECKIN_STATUS" | "USER_FULL_NAME" | "LEAVE_BALANCE" | "USER_EMAIL" | "BASE_SALARY" | "CHECKIN_TIME" | "LINE_MANAGER",
-                          "queryOp": "ASK" | "VERIFY" | "LIST" | "COUNT" | "ELIGIBILITY",
-                          "claimedValue": string | number | null
+                          "attribute": "TODAY_CHECKIN_STATUS" | "USER_FULL_NAME" | "LEAVE_BALANCE" | "USER_EMAIL" | "BASE_SALARY" | "CHECKIN_TIME" | "LINE_MANAGER" | "MONTHLY_LATE_COUNT" | "MONTHLY_WORKING_DAYS",
+                          "queryOp": "ASK" | "VERIFY" | "LIST" | "COUNT" | "ELIGIBILITY" | "MAX" | "MIN",
+                          "claimedValue": string | number | null,
+                          "topLimit": number
                         }
                       ]
                     }
@@ -219,7 +271,8 @@ public class SemanticConditionCompiler {
                         QueryOp pOp = QueryOp.valueOf(pNode.path("queryOp").asText("ASK"));
                         Object claimedVal = pNode.has("claimedValue") && !pNode.get("claimedValue").isNull()
                                 ? pNode.get("claimedValue").asText() : null;
-                        projections.add(new ProjectionClause(pAttr, pOp, claimedVal, null));
+                        int topLimit = pNode.path("topLimit").asInt(1);
+                        projections.add(new ProjectionClause(pAttr, pOp, claimedVal, null, topLimit));
                     }
                 }
                 if (projections.isEmpty()) {
@@ -242,10 +295,13 @@ public class SemanticConditionCompiler {
     private synchronized void ensureVectors() {
         if (attributeVectors == null) {
             Map<AttributeKey, float[]> map = new EnumMap<>(AttributeKey.class);
+            Map<AttributeKey, float[]> mapNoAccent = new EnumMap<>(AttributeKey.class);
             for (AttributeKey key : AttributeKey.values()) {
                 map.put(key, embeddingClient.embedQuery(key.semanticDescription()));
+                mapNoAccent.put(key, embeddingClient.embedQuery(stripAccents(key.semanticDescription())));
             }
             this.attributeVectors = map;
+            this.attributeVectorsNoAccent = mapNoAccent;
 
             this.vecSelf = embeddingClient.embedQuery(ANCHOR_SELF);
             this.vecScope = embeddingClient.embedQuery(ANCHOR_SCOPE);
@@ -287,8 +343,8 @@ public class SemanticConditionCompiler {
 
         float[] queryVec = embeddingClient.embedQuery(rawQuery);
 
-        // 1. Nhận diện Seed qua Fuzzy Entity DB Lookup và Vector Neo
-        SeedSpec seedSpec = detectSeed(rawQuery, queryVec);
+        // 1. Nhận diện Seed qua Fuzzy Entity DB Lookup, Đại từ ngữ cảnh (Context Pronouns) và Vector Neo
+        SeedSpec seedSpec = detectSeed(rawQuery, queryVec, currentUser);
 
         // 2. Nhận diện chuỗi quan hệ bắc cầu RelationOp steps (hỗ trợ N bước nhảy duyệt từ phải sang trái)
         List<RelationOp> steps = detectRelationSteps(rawQuery, queryVec, seedSpec);
@@ -296,8 +352,8 @@ public class SemanticConditionCompiler {
         // 3. Nhận diện Điều kiện lọc ConditionNode (đa mệnh đề AND, OR, NOT xuyên qua các Domain)
         ConditionNode conditionNode = detectConditions(rawQuery, seedSpec, steps);
 
-        // 4. Nhận diện Multi-Projection và trích xuất claimedValue cho VERIFY
-        List<ProjectionClause> projections = detectProjections(rawQuery, queryVec);
+        // 4. Nhận diện Multi-Projection, cực trị MAX/MIN/TOP_N, câu hỏi lược giản và claimedValue cho VERIFY
+        List<ProjectionClause> projections = detectProjections(rawQuery, queryVec, seedSpec, currentUser);
 
         return new StructuredQueryPlan(
                 rawQuery,
@@ -307,7 +363,7 @@ public class SemanticConditionCompiler {
         );
     }
 
-    private SeedSpec detectSeed(String rawQuery, float[] queryVec) {
+    private SeedSpec detectSeed(String rawQuery, float[] queryVec, User currentUser) {
         String normalizedQuery = stripAccents(rawQuery.toLowerCase());
 
         // A. Thử tìm tên User cụ thể trong DB
@@ -323,15 +379,21 @@ public class SemanticConditionCompiler {
             }
         }
 
-        // B. Thử tìm tên Department cụ thể trong DB
+        // B. Thử tìm tên Department cụ thể trong DB (khớp tên chính xác hoặc khớp theo chức năng/nghiệp vụ phụ trách)
         if (departmentRepository != null) {
             List<Department> departments = departmentRepository.findAll();
-            for (Department d : departments) {
-                if (d.getDepartmentName() != null && d.getDepartmentName().length() >= 3) {
-                    String normDept = stripAccents(d.getDepartmentName().toLowerCase());
-                    if (normalizedQuery.contains(normDept)) {
-                        return new SeedSpec(SeedType.NAMED_DEPARTMENT, d.getDepartmentName());
+            if (departments != null) {
+                for (Department d : departments) {
+                    if (d.getDepartmentName() != null && d.getDepartmentName().length() >= 3) {
+                        String normDept = stripAccents(d.getDepartmentName().toLowerCase());
+                        if (normalizedQuery.contains(normDept)) {
+                            return new SeedSpec(SeedType.NAMED_DEPARTMENT, d.getDepartmentName());
+                        }
                     }
+                }
+                Department functionalDept = matchDepartmentByFunctionOrAlias(rawQuery, normalizedQuery, departments);
+                if (functionalDept != null) {
+                    return new SeedSpec(SeedType.NAMED_DEPARTMENT, functionalDept.getDepartmentName());
                 }
             }
         }
@@ -349,7 +411,35 @@ public class SemanticConditionCompiler {
             }
         }
 
-        // D. So sánh Vector Neo
+        // D. Kiểm tra Đại từ ngữ cảnh lượt trước (CONTEXT_DEPARTMENT, CONTEXT_BRANCH, CONTEXT_USER)
+        if (CONTEXT_DEPT_PATTERN.matcher(rawQuery).find()) {
+            return SeedSpec.contextDepartment();
+        }
+        if (CONTEXT_BRANCH_PATTERN.matcher(rawQuery).find()) {
+            return SeedSpec.contextBranch();
+        }
+        if (CONTEXT_USER_PATTERN.matcher(rawQuery).find()) {
+            return SeedSpec.contextUser();
+        }
+
+        // E. Nếu là câu hỏi lược giản nối tiếp ("Thế còn số ngày phép thì sao?") không có chủ ngữ mới và không nhắc "tôi/mình/em"
+        boolean hasSelfWord = rawQuery.matches("(?iu).*(?:\\s|^)(?:tôi|mình|em|cá nhân|toi|minh|ca nhan)(?:\\s|[?!.,;:]|$).*");
+        if (!hasSelfWord && ELLIPTICAL_PATTERN.matcher(rawQuery).matches()
+                && conversationEntityMemory != null && currentUser != null) {
+            var snapOpt = conversationEntityMemory.getSnapshot(currentUser.getId());
+            if (snapOpt.isPresent()) {
+                var snap = snapOpt.get();
+                if (!snap.resolvedUsers().isEmpty()) {
+                    return SeedSpec.contextUser();
+                } else if (snap.resolvedDepartment() != null) {
+                    return SeedSpec.contextDepartment();
+                } else if (snap.resolvedBranch() != null) {
+                    return SeedSpec.contextBranch();
+                }
+            }
+        }
+
+        // F. So sánh Vector Neo
         double simSelf = cosine(queryVec, vecSelf);
         double simScope = cosine(queryVec, vecScope);
         double simAll = cosine(queryVec, vecAll);
@@ -361,8 +451,109 @@ public class SemanticConditionCompiler {
             return new SeedSpec(SeedType.ALL_TENANT, null);
         }
 
+        // Nếu câu hỏi xếp hạng cực trị (MAX / MIN / TOP N) mà không chỉ định cá nhân -> Mặc định xét toàn công ty (ALL_TENANT)
+        if (!hasSelfWord && (MAX_CUE_PATTERN.matcher(rawQuery).find() || MIN_CUE_PATTERN.matcher(rawQuery).find())) {
+            return SeedSpec.allTenant();
+        }
+
         // Mặc định là SELF
         return new SeedSpec(SeedType.SELF, null);
+    }
+
+    /**
+     * Đối chiếu thông minh tên gọi tắt hoặc chức năng nghiệp vụ phụ trách (description / domain) của phòng ban
+     * khi câu hỏi đề cập đến "bộ phận / phòng / ban / đơn vị / bên ...".
+     */
+    private Department matchDepartmentByFunctionOrAlias(String rawQuery, String normalizedQuery, List<Department> departments) {
+        if (rawQuery == null || departments == null || departments.isEmpty()) {
+            return null;
+        }
+        // Kiểm tra xem câu hỏi có nhắc tới từ chỉ đơn vị tổ chức (kể cả lỗi gõ phím phổ biến như "bộ phần")
+        boolean hasDeptCue = rawQuery.matches("(?iu).*(?:\\s|^)(?:phòng|phong|bộ phận|bo phan|bộ phần|bo phan|ban|đơn vị|don vi|bên|ben)(?:\\s|$).*");
+        if (!hasDeptCue) {
+            return null;
+        }
+        // Nếu đang hỏi đại từ ngữ cảnh "phòng đó / bộ phận đó / phòng mình / phòng tôi" thì để bước sau xử lý
+        if (CONTEXT_DEPT_PATTERN.matcher(rawQuery).find()
+                || rawQuery.matches("(?iu).*(?:phòng mình|phòng tôi|bộ phận mình|bộ phận của tôi|phong minh|phong toi).*")) {
+            return null;
+        }
+
+        // 1. Thử khớp tên cốt lõi của phòng ban (bỏ tiền tố "phòng / ban / bộ phận")
+        for (Department d : departments) {
+            if (d.getDepartmentName() == null) continue;
+            String coreName = stripAccents(d.getDepartmentName().toLowerCase())
+                    .replaceAll("^(?:phong|ban|bo phan|don vi)\\s+", "")
+                    .trim();
+            if (coreName.length() >= 4 && normalizedQuery.contains(coreName)) {
+                return d;
+            }
+            // Nếu tên phòng có dấu "-" hoặc "&" (ví dụ: "Kế toán - Tài chính"), tách từng vế chính
+            String[] subParts = coreName.split("\\s*[-&/]+\\s*");
+            for (String part : subParts) {
+                String cleanPart = part.trim();
+                if (cleanPart.length() >= 5 && normalizedQuery.contains(cleanPart)) {
+                    return d;
+                }
+            }
+        }
+
+        // 2. Đối chiếu ngữ nghĩa và từ khóa nghiệp vụ với description + domain + departmentName của từng phòng ban
+        Set<String> stopWords = Set.of(
+                "cho", "toi", "minh", "em", "xin", "hoi", "thong", "tin", "cua", "ve", "bo", "phan", "phong", "ban",
+                "don", "vi", "ben", "phu", "trach", "lien", "he", "den", "voi", "mot", "vai", "noi", "dung", "can",
+                "dang", "co", "khong", "la", "ai", "nhung", "nao", "o", "tai", "trong", "thuoc", "cong", "ty", "the"
+        );
+        String[] queryTokens = normalizedQuery.replaceAll("[^a-z0-9\\s]", " ").trim().split("\\s+");
+        List<String> meaningfulTokens = new ArrayList<>();
+        for (String tk : queryTokens) {
+            if (tk.length() >= 3 && !stopWords.contains(tk)) {
+                meaningfulTokens.add(tk);
+            }
+        }
+        if (meaningfulTokens.isEmpty()) {
+            return null;
+        }
+
+        Department bestDept = null;
+        double bestScore = 0.0;
+
+        for (Department d : departments) {
+            String desc = d.getDescription() != null ? d.getDescription() : "";
+            String dom = d.getDomain() != null ? d.getDomain() : "";
+            String domainKeywords = switch (dom.toUpperCase()) {
+                case "PAYROLL" -> "tính lương bảng lương tiền lương kế toán tài chính thu nhập hạch toán thuế";
+                case "HR" -> "nhân sự tuyển dụng chấm công phúc lợi hợp đồng lao động bảo hiểm nghỉ phép";
+                case "TECH" -> "kỹ thuật công nghệ thông tin phần mềm hệ thống mạng triển khai it";
+                case "BUSINESS" -> "kinh doanh bán hàng chăm sóc khách hàng thị trường vận hành sales";
+                case "GENERAL" -> "ban giám đốc điều hành lãnh đạo tổng giám đốc";
+                default -> "";
+            };
+
+            String combinedDoc = (d.getDepartmentName() != null ? d.getDepartmentName() : "")
+                    + " " + desc + " " + domainKeywords;
+            String normDoc = stripAccents(combinedDoc.toLowerCase());
+
+            int matchedTokenCount = 0;
+            for (String tk : meaningfulTokens) {
+                if (normDoc.matches(".*\\b" + Pattern.quote(tk) + "\\b.*")) {
+                    matchedTokenCount++;
+                }
+            }
+
+            float[] docVec = embeddingClient.embedDocument(combinedDoc);
+            float[] docVecNoAccent = embeddingClient.embedDocument(normDoc);
+            float[] qVec = embeddingClient.embedQuery(String.join(" ", meaningfulTokens));
+            double vecSim = Math.max(cosine(qVec, docVec), cosine(qVec, docVecNoAccent));
+
+            double totalScore = (matchedTokenCount * 0.35) + vecSim;
+            if (totalScore > bestScore && (matchedTokenCount >= 1 || vecSim >= 0.28)) {
+                bestScore = totalScore;
+                bestDept = d;
+            }
+        }
+
+        return bestDept;
     }
 
     /**
@@ -380,8 +571,34 @@ public class SemanticConditionCompiler {
             String normQueryLower = stripAccents(queryLower);
             String normSeedFilter = stripAccents(seedSpec.nameFilter().toLowerCase());
             int seedIdx = normQueryLower.indexOf(normSeedFilter);
-            if (seedIdx > 0 && seedIdx <= queryLower.length()) {
+            if (seedIdx >= 0 && seedIdx <= queryLower.length()) {
                 prefixBeforeSeed = queryLower.substring(0, seedIdx);
+            } else if (seedSpec.type() == SeedType.NAMED_DEPARTMENT) {
+                Matcher deptCue = Pattern.compile("(?iu)(?:\\s|^)(phòng|phong|bộ phận|bo phan|bộ phần|ban|đơn vị|don vi|bên|ben)(?:\\s|$)").matcher(queryLower);
+                if (deptCue.find()) {
+                    prefixBeforeSeed = queryLower.substring(0, deptCue.start(1));
+                }
+            }
+        } else if (seedSpec.type() == SeedType.CONTEXT_DEPARTMENT) {
+            Matcher m = CONTEXT_DEPT_PATTERN.matcher(queryLower);
+            if (m.find() && m.start(1) > 0) {
+                prefixBeforeSeed = queryLower.substring(0, m.start(1));
+            } else if (m.find(0) && m.start(1) == 0) {
+                prefixBeforeSeed = "";
+            }
+        } else if (seedSpec.type() == SeedType.CONTEXT_BRANCH) {
+            Matcher m = CONTEXT_BRANCH_PATTERN.matcher(queryLower);
+            if (m.find() && m.start(1) > 0) {
+                prefixBeforeSeed = queryLower.substring(0, m.start(1));
+            } else if (m.find(0) && m.start(1) == 0) {
+                prefixBeforeSeed = "";
+            }
+        } else if (seedSpec.type() == SeedType.CONTEXT_USER) {
+            Matcher m = CONTEXT_USER_PATTERN.matcher(queryLower);
+            if (m.find() && m.start(1) > 0) {
+                prefixBeforeSeed = queryLower.substring(0, m.start(1));
+            } else if (m.find(0) && m.start(1) == 0) {
+                prefixBeforeSeed = "";
             }
         } else if (seedSpec.type() == SeedType.SELF) {
             int selfIdx = queryLower.lastIndexOf("tôi");
@@ -396,15 +613,15 @@ public class SemanticConditionCompiler {
         String[] rawSegments = prefixBeforeSeed.split("(?i)(?:\\s+|^)(?:của|cua|trong|thuộc|thuoc|ở|o|tại|tai)(?:\\s+|$)");
         List<String> segments = new ArrayList<>();
         for (String seg : rawSegments) {
-            String s = seg.trim();
+            String s = seg.replaceAll("(?iu)^(?:thế còn|vậy còn|thế thì|vậy thì|thế|vậy|còn|cho hỏi|cho tôi hỏi|the con|vay con|the thi|vay thi|the|vay|con)\\s+", "").trim();
             if (s.length() >= 2) {
                 segments.add(s);
             }
         }
 
         EntityType currentType = switch (seedSpec.type()) {
-            case NAMED_DEPARTMENT -> EntityType.DEPARTMENT;
-            case NAMED_BRANCH -> EntityType.BRANCH;
+            case NAMED_DEPARTMENT, CONTEXT_DEPARTMENT -> EntityType.DEPARTMENT;
+            case NAMED_BRANCH, CONTEXT_BRANCH -> EntityType.BRANCH;
             case ALL_TENANT -> EntityType.TENANT;
             default -> EntityType.USER;
         };
@@ -422,10 +639,16 @@ public class SemanticConditionCompiler {
             // Type Coercion: Đảm bảo chuyển tiếp thực thể hợp lệ
             if (currentType == EntityType.USER) {
                 if (matchedOp == RelationOp.MEMBERS_OF) {
-                    // USER không có members, chèn DEPARTMENT_OF trước
-                    steps.add(RelationOp.DEPARTMENT_OF);
-                    steps.add(RelationOp.MEMBERS_OF);
-                    currentType = EntityType.USER;
+                    if (seedSpec.type() == SeedType.CONTEXT_USER && steps.isEmpty()) {
+                        // Ví dụ: "nhân viên của người đó" -> SUBORDINATES_OF
+                        steps.add(RelationOp.SUBORDINATES_OF);
+                        currentType = EntityType.USER;
+                    } else {
+                        // USER không có members, chèn DEPARTMENT_OF trước
+                        steps.add(RelationOp.DEPARTMENT_OF);
+                        steps.add(RelationOp.MEMBERS_OF);
+                        currentType = EntityType.USER;
+                    }
                 } else if (matchedOp == RelationOp.DEPARTMENTS_IN) {
                     steps.add(RelationOp.BRANCH_OF);
                     steps.add(RelationOp.DEPARTMENTS_IN);
@@ -461,6 +684,15 @@ public class SemanticConditionCompiler {
 
             if (steps.size() >= SubjectPipeline.MAX_HOPS) {
                 break;
+            }
+        }
+
+        // Nếu Seed là CONTEXT_DEPARTMENT / CONTEXT_BRANCH mà chưa có bước chuyển sang USER khi hỏi về nhân sự trong phòng/chi nhánh đó
+        if (steps.isEmpty() && (seedSpec.type() == SeedType.CONTEXT_DEPARTMENT || seedSpec.type() == SeedType.CONTEXT_BRANCH)) {
+            if (!rawQuery.matches("(?iu).*(?:trưởng phòng|quản lý|truong phong|quan ly).*")) {
+                steps.add(RelationOp.MEMBERS_OF);
+            } else {
+                steps.add(RelationOp.MANAGER_OF);
             }
         }
 
@@ -505,9 +737,21 @@ public class SemanticConditionCompiler {
      * SCHEDULE, ATTENDANCE, LEAVE, PAYROLL, ADJUSTMENT.
      */
     private ConditionNode detectConditions(String rawQuery, SeedSpec seedSpec, List<RelationOp> steps) {
-        if (seedSpec != null && seedSpec.type() == SeedType.SELF && (steps == null || steps.isEmpty())) {
-            boolean hasPluralFilterCue = rawQuery.matches("(?i).*(?:những ai|có ai|danh sách|liệt kê|bao nhiêu người|mấy người).*");
+        if (seedSpec != null
+                && (seedSpec.type() == SeedType.SELF || seedSpec.type() == SeedType.NAMED_USER || seedSpec.type() == SeedType.CONTEXT_USER)
+                && (steps == null || steps.isEmpty())) {
+            boolean hasPluralFilterCue = rawQuery.matches("(?iu).*(?:những ai|có ai|danh sách|liệt kê|bao nhiêu người|mấy người|trong số họ|nhung ai|co ai|danh sach|liet ke|bao nhieu nguoi|may nguoi|trong so ho).*");
             if (!hasPluralFilterCue) {
+                return null;
+            }
+        }
+
+        // Nếu câu hỏi đang yêu cầu thông tin tổng quan / liên hệ của chính phòng ban (không lọc theo nhân sự) -> không sinh điều kiện lọc từ mô tả chức năng
+        if (seedSpec != null
+                && (seedSpec.type() == SeedType.NAMED_DEPARTMENT || seedSpec.type() == SeedType.CONTEXT_DEPARTMENT)
+                && (steps == null || steps.isEmpty())) {
+            boolean hasFilterCue = rawQuery.matches("(?iu).*(?:những ai|có ai|ai đã|ai chưa|ai đi|ai có|ai đang|danh sách|liệt kê|bao nhiêu người|mấy người|nhân viên nào|người nào|trên|dưới|hơn|quá|nhung ai|co ai|ai da|ai chua|ai di|ai co|ai dang|danh sach|liet ke|bao nhieu nguoi|may nguoi|nhan vien nao|nguoi nao).*");
+            if (!hasFilterCue) {
                 return null;
             }
         }
@@ -524,19 +768,28 @@ public class SemanticConditionCompiler {
 
             // Nếu mệnh đề là câu hỏi xác minh VERIFY (đúng không / phải không) cho 1 cá nhân -> không tạo điều kiện lọc
             if (trimmed.matches("(?i).*(?:\\s|^)(?:đúng không|phải không|có phải|đúng chưa)(?:\\s|[?!.]|$).*")
-                    && seedSpec != null && (seedSpec.type() == SeedType.SELF || seedSpec.type() == SeedType.NAMED_USER)
+                    && seedSpec != null && (seedSpec.type() == SeedType.SELF || seedSpec.type() == SeedType.NAMED_USER || seedSpec.type() == SeedType.CONTEXT_USER)
                     && (steps == null || steps.isEmpty())) {
                 continue;
             }
 
-            // Loại bỏ các cụm vị trí gây nhiễu, tên Seed, số lượng và từ đệm so sánh/thời gian để vector điều kiện hội tụ chính xác
+            // Nếu mệnh đề là mệnh đề xếp hạng cực trị (MAX / MIN) -> xử lý ở ProjectionClause, không biến thành điều kiện lọc cứng
+            if (MAX_CUE_PATTERN.matcher(trimmed).find() || MIN_CUE_PATTERN.matcher(trimmed).find()) {
+                continue;
+            }
+
+            // Loại bỏ các cụm vị trí gây nhiễu, đại từ ngữ cảnh, tên Seed, số lượng và từ đệm so sánh/thời gian để vector điều kiện hội tụ chính xác
             String cleanedForVec = DISTRACTOR_LOC_PATTERN.matcher(trimmed).replaceAll(" ");
+            cleanedForVec = CONTEXT_USER_PATTERN.matcher(cleanedForVec).replaceAll(" ");
+            cleanedForVec = CONTEXT_DEPT_PATTERN.matcher(cleanedForVec).replaceAll(" ");
+            cleanedForVec = CONTEXT_BRANCH_PATTERN.matcher(cleanedForVec).replaceAll(" ");
             if (seedSpec != null && seedSpec.nameFilter() != null) {
-                cleanedForVec = cleanedForVec.replaceAll("(?i)" + Pattern.quote(seedSpec.nameFilter()), " ");
+                cleanedForVec = cleanedForVec.replaceAll("(?iu)" + Pattern.quote(seedSpec.nameFilter()), " ");
             }
             cleanedForVec = cleanedForVec
-                    .replaceAll("(?iu)(?:\\s|^)(?:ở|tại|trong|thuộc|có ai|những ai|ai|danh sách|liệt kê|trên|dưới|hơn|quá|tháng này|năm nay|hôm nay|sáng nay|không)(?=\\s|$)", " ")
+                    .replaceAll("(?iu)(?:\\s|^)(?:thế|vậy|nhân viên|cấp dưới|trưởng phòng|quản lý|đồng nghiệp|của|ở|tại|trong|thuộc|có ai|những ai|ai|danh sách|liệt kê|trên|dưới|hơn|quá|tháng này|năm nay|hôm nay|sáng nay|không)(?=\\s|[?!.,;:]|$)", " ")
                     .replaceAll("\\b\\d+(?:[.,]\\d+)?\\b", " ")
+                    .replaceAll("[?!.,;:]+", " ")
                     .replaceAll("\\s+", " ")
                     .trim();
             if (cleanedForVec.length() < 2) {
@@ -544,7 +797,7 @@ public class SemanticConditionCompiler {
             }
 
             float[] clauseVec = embeddingClient.embedQuery(cleanedForVec);
-            boolean isNegated = trimmed.matches("(?i).*(?:\\s|^)(?:không|chưa|chưa từng|không phải)(?:\\s|$).*");
+            boolean isNegated = trimmed.matches("(?iu).*(?:\\s|^)(?:chưa|chưa từng|không phải|không có|chua|chua tung|khong phai|khong co)(?:\\s|$).*");
 
             double simLate = cosine(clauseVec, vecCondLate);
             double simNotCheckedIn = cosine(clauseVec, vecCondNotCheckedIn);
@@ -737,12 +990,43 @@ public class SemanticConditionCompiler {
     }
 
     /**
-     * Hỗ trợ Multi-Projection và trích xuất claimedValue cho QueryOp.VERIFY.
+     * Hỗ trợ Multi-Projection, toán tử xếp hạng cực trị (MAX / MIN / TOP_N),
+     * kế thừa thuộc tính cho câu hỏi lược giản nối tiếp ("Còn Nguyễn Văn B thì sao?")
+     * và trích xuất claimedValue cho QueryOp.VERIFY.
      */
-    private List<ProjectionClause> detectProjections(String rawQuery, float[] queryVec) {
+    private List<ProjectionClause> detectProjections(String rawQuery, float[] queryVec, SeedSpec seedSpec, User currentUser) {
         List<ProjectionClause> projections = new ArrayList<>();
 
+        // 1. Kiểm tra câu hỏi lược giản nối tiếp (Elliptical Follow-up): "Còn Nguyễn Văn B thì sao?", "Thế còn người đó?"
+        if (ELLIPTICAL_PATTERN.matcher(rawQuery).matches() && conversationEntityMemory != null && currentUser != null) {
+            String stripped = rawQuery;
+            if (seedSpec != null && seedSpec.nameFilter() != null) {
+                stripped = stripped.replaceAll("(?iu)" + Pattern.quote(seedSpec.nameFilter()), " ");
+            }
+            stripped = CONTEXT_USER_PATTERN.matcher(stripped).replaceAll(" ");
+            stripped = CONTEXT_DEPT_PATTERN.matcher(stripped).replaceAll(" ");
+            stripped = CONTEXT_BRANCH_PATTERN.matcher(stripped).replaceAll(" ");
+            stripped = stripped.replaceAll("(?iu)(?:^|\\s+)(?:thế còn|vậy còn|còn|thì sao|thế nào|ra sao|như thế nào|the con|vay con|con|thi sao|the nao)(?=\\s|[?!.,;:]|$)", " ")
+                    .replaceAll("[?!.,;:]+", " ")
+                    .trim();
+
+            boolean hasExplicitAttribute = false;
+            if (stripped.length() >= 3) {
+                float[] strippedVec = embeddingClient.embedQuery(stripped);
+                double maxSim = getMaxAttributeSimilarity(strippedVec);
+                hasExplicitAttribute = (maxSim >= 0.25);
+            }
+
+            if (!hasExplicitAttribute) {
+                var snapOpt = conversationEntityMemory.getSnapshot(currentUser.getId());
+                if (snapOpt.isPresent() && !snapOpt.get().projections().isEmpty()) {
+                    return new ArrayList<>(snapOpt.get().projections());
+                }
+            }
+        }
+
         QueryOp globalOp = detectQueryOp(queryVec);
+        int globalTopLimit = extractTopLimit(rawQuery);
 
         // Phân tách câu hỏi theo liên từ để tìm các vế chiếu
         String[] parts = rawQuery.split("(?i)\\s+(?:và|đồng thời|cùng với|với lại)\\s+");
@@ -750,6 +1034,21 @@ public class SemanticConditionCompiler {
         for (String part : parts) {
             String trimmed = part.trim();
             if (trimmed.length() < 3) continue;
+
+            boolean isMax = MAX_CUE_PATTERN.matcher(trimmed).find();
+            boolean isMin = !isMax && MIN_CUE_PATTERN.matcher(trimmed).find();
+
+            if (isMax || isMin) {
+                QueryOp extOp = isMax ? QueryOp.MAX : QueryOp.MIN;
+                int topLimit = extractTopLimit(trimmed);
+                if (topLimit == 1 && globalTopLimit > 1) {
+                    topLimit = globalTopLimit;
+                }
+                AttributeKey extAttr = detectExtremumAttribute(trimmed);
+                TimeWindow extWindow = resolveExtremumTimeWindow(extAttr, trimmed);
+                projections.add(new ProjectionClause(extAttr, extOp, null, extWindow, topLimit));
+                continue;
+            }
 
             float[] partVec = embeddingClient.embedQuery(trimmed);
             AttributeKey attr = detectAttributeForKey(partVec);
@@ -772,6 +1071,98 @@ public class SemanticConditionCompiler {
         }
 
         return projections;
+    }
+
+    private int extractTopLimit(String text) {
+        if (text == null) return 1;
+        Matcher m1 = TOP_N_PATTERN_1.matcher(text);
+        if (m1.find()) {
+            try {
+                int n = Integer.parseInt(m1.group(1));
+                return Math.max(1, Math.min(20, n));
+            } catch (NumberFormatException ignored) {}
+        }
+        Matcher m2 = TOP_N_PATTERN_2.matcher(text);
+        if (m2.find()) {
+            try {
+                int n = Integer.parseInt(m2.group(1));
+                return Math.max(1, Math.min(20, n));
+            } catch (NumberFormatException ignored) {}
+        }
+        return 1;
+    }
+
+    private static final List<AttributeKey> RANKABLE_ATTRIBUTES = List.of(
+            AttributeKey.BASE_SALARY,
+            AttributeKey.LEAVE_BALANCE,
+            AttributeKey.MONTHLY_LATE_COUNT,
+            AttributeKey.MONTHLY_WORKING_DAYS,
+            AttributeKey.CHECKIN_TIME,
+            AttributeKey.CHECKOUT_TIME
+    );
+
+    private AttributeKey detectExtremumAttribute(String clause) {
+        String cleaned = MAX_CUE_PATTERN.matcher(clause).replaceAll(" ");
+        cleaned = MIN_CUE_PATTERN.matcher(cleaned).replaceAll(" ");
+        cleaned = TOP_N_PATTERN_1.matcher(cleaned).replaceAll(" ");
+        cleaned = TOP_N_PATTERN_2.matcher(cleaned).replaceAll(" ");
+        cleaned = CONTEXT_DEPT_PATTERN.matcher(cleaned).replaceAll(" ");
+        cleaned = CONTEXT_BRANCH_PATTERN.matcher(cleaned).replaceAll(" ");
+        cleaned = CONTEXT_USER_PATTERN.matcher(cleaned).replaceAll(" ");
+        cleaned = cleaned
+                .replaceAll("(?iu)(?:\\s|^)(?:trong|ở|tại|thuộc|của|phòng|ban|bộ phận|chi nhánh|ai|những ai|người nào|nhân viên nào|nhân sự nào|có|là|tháng này|năm nay|công ty|toàn công ty|trong|o|tai|thuoc|cua|phong|bo phan|chi nhanh|nguoi nao|nhan vien nao|co|la|thang nay|nam nay)(?=\\s|[?!.,;:]|$)", " ")
+                .replaceAll("[?!.,;:]+", " ")
+                .replaceAll("\\s+", " ")
+                .trim();
+
+        float[] vec = embeddingClient.embedQuery(cleaned.isEmpty() ? clause : cleaned);
+        AttributeKey bestRankable = AttributeKey.MONTHLY_LATE_COUNT;
+        double bestSim = -1.0;
+
+        for (AttributeKey candidate : RANKABLE_ATTRIBUTES) {
+            double simAccent = cosine(vec, attributeVectors.get(candidate));
+            double simNoAccent = attributeVectorsNoAccent != null ? cosine(vec, attributeVectorsNoAccent.get(candidate)) : 0.0;
+            double sim = Math.max(simAccent, simNoAccent);
+            if (sim > bestSim) {
+                bestSim = sim;
+                bestRankable = candidate;
+            }
+        }
+
+        // Nếu mệnh đề có nhắc tới hôm nay/sáng nay kèm muộn/sớm thì ưu tiên CHECKIN_TIME
+        float[] fullVec = embeddingClient.embedQuery(clause);
+        double simCheckIn = Math.max(
+                cosine(fullVec, attributeVectors.get(AttributeKey.CHECKIN_TIME)),
+                attributeVectorsNoAccent != null ? cosine(fullVec, attributeVectorsNoAccent.get(AttributeKey.CHECKIN_TIME)) : 0.0
+        );
+        if (bestRankable == AttributeKey.MONTHLY_LATE_COUNT && simCheckIn > bestSim) {
+            return AttributeKey.CHECKIN_TIME;
+        }
+
+        return bestRankable;
+    }
+
+    private TimeWindow resolveExtremumTimeWindow(AttributeKey attr, String clause) {
+        if (attr == AttributeKey.MONTHLY_LATE_COUNT || attr == AttributeKey.MONTHLY_WORKING_DAYS) {
+            return new TimeWindow("MONTH", LocalDate.now(), null);
+        }
+        if (attr == AttributeKey.CHECKIN_TIME || attr == AttributeKey.CHECKOUT_TIME) {
+            return new TimeWindow("TODAY", LocalDate.now(), null);
+        }
+        return null;
+    }
+
+    private double getMaxAttributeSimilarity(float[] vec) {
+        double maxSim = -1.0;
+        for (Map.Entry<AttributeKey, float[]> entry : attributeVectors.entrySet()) {
+            double simAccent = cosine(vec, entry.getValue());
+            double simNoAccent = attributeVectorsNoAccent != null ? cosine(vec, attributeVectorsNoAccent.get(entry.getKey())) : 0.0;
+            double sim = Math.max(simAccent, simNoAccent);
+            if (sim > maxSim) {
+                maxSim = sim;
+            }
+        }
+        return maxSim;
     }
 
     private Object extractClaimedValue(String text, AttributeKey attr) {
@@ -844,7 +1235,9 @@ public class SemanticConditionCompiler {
         double maxSim = -1.0;
 
         for (Map.Entry<AttributeKey, float[]> entry : attributeVectors.entrySet()) {
-            double sim = cosine(vec, entry.getValue());
+            double simAccent = cosine(vec, entry.getValue());
+            double simNoAccent = attributeVectorsNoAccent != null ? cosine(vec, attributeVectorsNoAccent.get(entry.getKey())) : 0.0;
+            double sim = Math.max(simAccent, simNoAccent);
             if (sim > maxSim) {
                 maxSim = sim;
                 bestKey = entry.getKey();

@@ -30,4 +30,16 @@ public record SeedSpec(
     public static SeedSpec allTenant() {
         return new SeedSpec(SeedType.ALL_TENANT, null);
     }
+
+    public static SeedSpec contextUser() {
+        return new SeedSpec(SeedType.CONTEXT_USER, null);
+    }
+
+    public static SeedSpec contextDepartment() {
+        return new SeedSpec(SeedType.CONTEXT_DEPARTMENT, null);
+    }
+
+    public static SeedSpec contextBranch() {
+        return new SeedSpec(SeedType.CONTEXT_BRANCH, null);
+    }
 }

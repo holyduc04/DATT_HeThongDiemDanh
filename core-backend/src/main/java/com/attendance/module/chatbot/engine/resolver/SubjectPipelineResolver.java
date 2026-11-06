@@ -7,6 +7,7 @@ import com.attendance.module.auth.repository.BranchRepository;
 import com.attendance.module.auth.repository.DepartmentRepository;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.auth.service.DataScopeService;
+import com.attendance.module.chatbot.engine.context.ConversationEntityMemory;
 import com.attendance.module.chatbot.engine.model.*;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,6 +29,7 @@ public class SubjectPipelineResolver {
     private final DepartmentRepository departmentRepository;
     private final BranchRepository branchRepository;
     private final DataScopeService dataScopeService;
+    private ConversationEntityMemory conversationEntityMemory;
 
     public record PipelineResolutionResult(
             SubjectPipeline pipeline,
@@ -37,16 +39,40 @@ public class SubjectPipelineResolver {
             String scopeDescription
     ) {}
 
+    public SubjectPipelineResolver(
+            UserRepository userRepository,
+            DepartmentRepository departmentRepository,
+            BranchRepository branchRepository,
+            DataScopeService dataScopeService) {
+        this(userRepository, departmentRepository, branchRepository, dataScopeService, new ConversationEntityMemory());
+    }
+
     @Autowired
     public SubjectPipelineResolver(
             UserRepository userRepository,
             @Autowired(required = false) DepartmentRepository departmentRepository,
             @Autowired(required = false) BranchRepository branchRepository,
-            @Autowired(required = false) DataScopeService dataScopeService) {
+            @Autowired(required = false) DataScopeService dataScopeService,
+            @Autowired(required = false) ConversationEntityMemory conversationEntityMemory) {
         this.userRepository = userRepository;
         this.departmentRepository = departmentRepository;
         this.branchRepository = branchRepository;
         this.dataScopeService = dataScopeService;
+        this.conversationEntityMemory = conversationEntityMemory != null ? conversationEntityMemory : new ConversationEntityMemory();
+    }
+
+    public ConversationEntityMemory getConversationEntityMemory() {
+        return conversationEntityMemory;
+    }
+
+    public DepartmentRepository getDepartmentRepository() {
+        return departmentRepository;
+    }
+
+    public void setConversationEntityMemory(ConversationEntityMemory conversationEntityMemory) {
+        if (conversationEntityMemory != null) {
+            this.conversationEntityMemory = conversationEntityMemory;
+        }
     }
 
     public PipelineResolutionResult resolve(SubjectPipeline pipeline, User currentUser) {
@@ -164,9 +190,39 @@ public class SubjectPipelineResolver {
             case ALL_TENANT -> {
                 result.add(EntityRef.tenant(1L, "Toàn công ty"));
             }
+
+            case CONTEXT_USER -> {
+                if (conversationEntityMemory != null && currentUser != null) {
+                    conversationEntityMemory.getSnapshot(currentUser.getId())
+                            .map(ConversationEntityMemory.TurnSnapshot::resolvedUsers)
+                            .ifPresent(result::addAll);
+                }
+            }
+
+            case CONTEXT_DEPARTMENT -> {
+                if (conversationEntityMemory != null && currentUser != null) {
+                    conversationEntityMemory.getSnapshot(currentUser.getId())
+                            .map(ConversationEntityMemory.TurnSnapshot::resolvedDepartment)
+                            .ifPresent(result::add);
+                }
+            }
+
+            case CONTEXT_BRANCH -> {
+                if (conversationEntityMemory != null && currentUser != null) {
+                    conversationEntityMemory.getSnapshot(currentUser.getId())
+                            .map(ConversationEntityMemory.TurnSnapshot::resolvedBranch)
+                            .ifPresent(result::add);
+                }
+            }
         }
 
-        if (result.isEmpty() && seed.type() != SeedType.NAMED_USER && seed.type() != SeedType.NAMED_DEPARTMENT) {
+        if (result.isEmpty()
+                && seed.type() != SeedType.NAMED_USER
+                && seed.type() != SeedType.NAMED_DEPARTMENT
+                && seed.type() != SeedType.NAMED_BRANCH
+                && seed.type() != SeedType.CONTEXT_USER
+                && seed.type() != SeedType.CONTEXT_DEPARTMENT
+                && seed.type() != SeedType.CONTEXT_BRANCH) {
             result.add(EntityRef.user(currentUser.getId(), currentUser.getFullName()));
         }
         return result;
@@ -186,12 +242,25 @@ public class SubjectPipelineResolver {
                             next.add(EntityRef.user(mgr.getId(), mgr.getFullName()));
                         }
                     } else if (ref.type() == EntityType.DEPARTMENT) {
+                        boolean foundMgr = false;
                         if (departmentRepository != null) {
-                            departmentRepository.findById(ref.id()).ifPresent(d -> {
-                                if (d.getManager() != null) {
-                                    next.add(EntityRef.user(d.getManager().getId(), d.getManager().getFullName()));
+                            Optional<Department> dOpt = departmentRepository.findById(ref.id());
+                            if (dOpt.isPresent() && dOpt.get().getManager() != null) {
+                                User mgr = dOpt.get().getManager();
+                                next.add(EntityRef.user(mgr.getId(), mgr.getFullName()));
+                                foundMgr = true;
+                            }
+                        }
+                        if (!foundMgr && allUsers != null) {
+                            for (User u : allUsers) {
+                                if (u.getDepartmentEntity() != null
+                                        && Objects.equals(u.getDepartmentEntity().getId(), ref.id())
+                                        && u.getDepartmentEntity().getManager() != null) {
+                                    User mgr = u.getDepartmentEntity().getManager();
+                                    next.add(EntityRef.user(mgr.getId(), mgr.getFullName()));
+                                    break;
                                 }
-                            });
+                            }
                         }
                     }
                 }
@@ -201,15 +270,29 @@ public class SubjectPipelineResolver {
                         // Tìm các phòng ban do User này làm Trưởng phòng
                         Set<Long> managedDeptIds = new HashSet<>();
                         if (departmentRepository != null) {
-                            departmentRepository.findAll().stream()
-                                    .filter(d -> d.getManager() != null && Objects.equals(d.getManager().getId(), ref.id()))
-                                    .forEach(d -> managedDeptIds.add(d.getId()));
+                            List<Department> depts = departmentRepository.findAll();
+                            if (depts != null) {
+                                depts.stream()
+                                        .filter(d -> d.getManager() != null && Objects.equals(d.getManager().getId(), ref.id()))
+                                        .forEach(d -> managedDeptIds.add(d.getId()));
+                            }
+                        }
+                        if (allUsers != null) {
+                            for (User u : allUsers) {
+                                if (u.getDepartmentEntity() != null
+                                        && u.getDepartmentEntity().getManager() != null
+                                        && Objects.equals(u.getDepartmentEntity().getManager().getId(), ref.id())) {
+                                    managedDeptIds.add(u.getDepartmentEntity().getId());
+                                }
+                            }
                         }
                         // Toàn bộ nhân sự thuộc các phòng ban này (trừ chính manager)
-                        for (User u : allUsers) {
-                            if (u.getDepartmentEntity() != null && managedDeptIds.contains(u.getDepartmentEntity().getId())
-                                    && !Objects.equals(u.getId(), ref.id())) {
-                                next.add(EntityRef.user(u.getId(), u.getFullName()));
+                        if (allUsers != null) {
+                            for (User u : allUsers) {
+                                if (u.getDepartmentEntity() != null && managedDeptIds.contains(u.getDepartmentEntity().getId())
+                                        && !Objects.equals(u.getId(), ref.id())) {
+                                    next.add(EntityRef.user(u.getId(), u.getFullName()));
+                                }
                             }
                         }
                     } else if (ref.type() == EntityType.DEPARTMENT) {

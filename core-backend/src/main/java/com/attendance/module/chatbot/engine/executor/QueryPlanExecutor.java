@@ -1,9 +1,12 @@
 package com.attendance.module.chatbot.engine.executor;
 
+import com.attendance.module.auth.model.Branch;
+import com.attendance.module.auth.model.Department;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.auth.service.DataScopeService;
 import com.attendance.module.chatbot.engine.compiler.SemanticConditionCompiler;
+import com.attendance.module.chatbot.engine.context.ConversationEntityMemory;
 import com.attendance.module.chatbot.engine.evaluator.AttributeDataProvider;
 import com.attendance.module.chatbot.engine.evaluator.ConditionTreeEvaluator;
 import com.attendance.module.chatbot.engine.model.*;
@@ -13,6 +16,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 
@@ -26,8 +30,11 @@ public class QueryPlanExecutor {
     private final AttributeDataProvider dataProvider;
     private final UserRepository userRepository;
     private final DataScopeService dataScopeService;
+    private ConversationEntityMemory conversationEntityMemory;
 
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+    private static final String EXPIRED_CONTEXT_MESSAGE =
+            "Hiện chưa có ngữ cảnh đối tượng hoặc phòng ban từ câu hỏi trước đó (hoặc phiên hội thoại đã hết hạn). Vui lòng nêu rõ họ tên nhân sự hoặc tên phòng ban cần tra cứu.";
 
     public record ExecutionResult(
             StructuredQueryPlan plan,
@@ -37,6 +44,30 @@ public class QueryPlanExecutor {
             String renderedAnswer
     ) {}
 
+    private record RankedCandidate(Long userId, Object rawValue) {}
+
+    public QueryPlanExecutor(
+            SemanticConditionCompiler compiler,
+            SubjectPipelineResolver resolver,
+            ConditionTreeEvaluator evaluator,
+            AttributeDataProvider dataProvider,
+            UserRepository userRepository,
+            DataScopeService dataScopeService) {
+        this(
+                compiler,
+                resolver,
+                evaluator,
+                dataProvider,
+                userRepository,
+                dataScopeService,
+                (resolver != null && resolver.getConversationEntityMemory() != null)
+                        ? resolver.getConversationEntityMemory()
+                        : (compiler != null && compiler.getConversationEntityMemory() != null
+                                ? compiler.getConversationEntityMemory()
+                                : new ConversationEntityMemory())
+        );
+    }
+
     @Autowired
     public QueryPlanExecutor(
             SemanticConditionCompiler compiler,
@@ -44,13 +75,37 @@ public class QueryPlanExecutor {
             ConditionTreeEvaluator evaluator,
             AttributeDataProvider dataProvider,
             UserRepository userRepository,
-            @Autowired(required = false) DataScopeService dataScopeService) {
+            @Autowired(required = false) DataScopeService dataScopeService,
+            @Autowired(required = false) ConversationEntityMemory conversationEntityMemory) {
         this.compiler = compiler;
         this.resolver = resolver;
         this.evaluator = evaluator;
         this.dataProvider = dataProvider;
         this.userRepository = userRepository;
         this.dataScopeService = dataScopeService;
+        this.conversationEntityMemory = conversationEntityMemory != null ? conversationEntityMemory : new ConversationEntityMemory();
+        if (this.compiler != null) {
+            this.compiler.setConversationEntityMemory(this.conversationEntityMemory);
+        }
+        if (this.resolver != null) {
+            this.resolver.setConversationEntityMemory(this.conversationEntityMemory);
+        }
+    }
+
+    public ConversationEntityMemory getConversationEntityMemory() {
+        return conversationEntityMemory;
+    }
+
+    public void setConversationEntityMemory(ConversationEntityMemory conversationEntityMemory) {
+        if (conversationEntityMemory != null) {
+            this.conversationEntityMemory = conversationEntityMemory;
+            if (this.compiler != null) {
+                this.compiler.setConversationEntityMemory(conversationEntityMemory);
+            }
+            if (this.resolver != null) {
+                this.resolver.setConversationEntityMemory(conversationEntityMemory);
+            }
+        }
     }
 
     public ExecutionResult execute(String rawQuery, User currentUser) {
@@ -65,21 +120,327 @@ public class QueryPlanExecutor {
 
         // 1. Resolve pipeline subjects
         SubjectPipelineResolver.PipelineResolutionResult resolvedTarget = resolver.resolve(plan.subjectPipeline(), currentUser);
-        Set<Long> candidateUserIds = resolvedTarget.resolvedUserIds();
+        Set<Long> candidateUserIds = resolvedTarget != null && resolvedTarget.resolvedUserIds() != null
+                ? resolvedTarget.resolvedUserIds()
+                : Collections.emptySet();
+        Set<EntityRef> initialSeeds = resolvedTarget != null && resolvedTarget.initialSeedEntities() != null
+                ? resolvedTarget.initialSeedEntities()
+                : Collections.emptySet();
+
+        // 1b. Kiểm tra nếu Seed là đại từ ngữ cảnh (CONTEXT_USER / CONTEXT_DEPARTMENT / CONTEXT_BRANCH) nhưng bộ nhớ rỗng hoặc đã hết hạn TTL
+        if (plan.subjectPipeline() != null && plan.subjectPipeline().seed() != null) {
+            SeedType seedType = plan.subjectPipeline().seed().type();
+            if ((seedType == SeedType.CONTEXT_USER || seedType == SeedType.CONTEXT_DEPARTMENT || seedType == SeedType.CONTEXT_BRANCH)
+                    && initialSeeds.isEmpty() && candidateUserIds.isEmpty()) {
+                return new ExecutionResult(
+                        plan,
+                        Collections.emptySet(),
+                        Collections.emptySet(),
+                        Collections.emptySet(),
+                        EXPIRED_CONTEXT_MESSAGE
+                );
+            }
+        }
 
         // 2. Evaluate condition tree with RBAC Pre-filter
         ConditionTreeEvaluator.EvaluationResult evalResult = evaluator.evaluate(plan.conditionTree(), candidateUserIds, currentUser);
-        Set<Long> matchingUserIds = evalResult.matchingUserIds();
-        Set<Long> unauthorizedUserIds = evalResult.unauthorizedUserIds();
+        Set<Long> matchingUserIds = evalResult != null && evalResult.matchingUserIds() != null
+                ? new LinkedHashSet<>(evalResult.matchingUserIds())
+                : new LinkedHashSet<>(candidateUserIds);
+        Set<Long> unauthorizedUserIds = evalResult != null && evalResult.unauthorizedUserIds() != null
+                ? new LinkedHashSet<>(evalResult.unauthorizedUserIds())
+                : new LinkedHashSet<>();
 
-        // 3. Render Answer with Two-Tier Visibility & Rule 9 compliance
-        String renderedAnswer = renderAnswer(plan, candidateUserIds, matchingUserIds, unauthorizedUserIds, currentUser);
+        List<ProjectionClause> projections = (plan.projections() != null && !plan.projections().isEmpty())
+                ? plan.projections()
+                : List.of(new ProjectionClause(AttributeKey.USER_FULL_NAME, QueryOp.ASK, null, null));
+        ProjectionClause primaryProj = projections.get(0);
+
+        // 3. Nếu là truy vấn Xếp hạng cực trị (QueryOp.MAX hoặc QueryOp.MIN)
+        if (primaryProj.queryOp() == QueryOp.MAX || primaryProj.queryOp() == QueryOp.MIN) {
+            Set<Long> poolToRank = (plan.conditionTree() != null) ? matchingUserIds : candidateUserIds;
+            return executeExtremumRanking(plan, resolvedTarget, candidateUserIds, poolToRank, unauthorizedUserIds, primaryProj, projections, currentUser);
+        }
+
+        // 4. Render Answer with Two-Tier Visibility & Rule 9 compliance
+        String renderedAnswer = renderAnswer(plan, resolvedTarget, candidateUserIds, matchingUserIds, unauthorizedUserIds, currentUser);
+
+        // 5. Ghi nhận ngữ cảnh thực thể vào ConversationEntityMemory cho lượt hội thoại kế tiếp
+        Set<Long> memoryTargetIds = (plan.conditionTree() != null
+                || primaryProj.queryOp() == QueryOp.LIST
+                || primaryProj.queryOp() == QueryOp.COUNT)
+                ? (!matchingUserIds.isEmpty() ? matchingUserIds : candidateUserIds)
+                : candidateUserIds;
+        recordTurnContext(currentUser, resolvedTarget, memoryTargetIds, projections);
 
         return new ExecutionResult(plan, candidateUserIds, matchingUserIds, unauthorizedUserIds, renderedAnswer);
     }
 
+    private ExecutionResult executeExtremumRanking(
+            StructuredQueryPlan plan,
+            SubjectPipelineResolver.PipelineResolutionResult resolvedTarget,
+            Set<Long> candidateUserIds,
+            Set<Long> poolToRank,
+            Set<Long> baseUnauthorizedIds,
+            ProjectionClause primaryProj,
+            List<ProjectionClause> allProjections,
+            User currentUser) {
+
+        AttributeKey attr = primaryProj.attribute() != null ? primaryProj.attribute() : AttributeKey.MONTHLY_LATE_COUNT;
+        QueryOp op = primaryProj.queryOp();
+        int topLimit = Math.max(1, primaryProj.topLimit());
+
+        Set<Long> authorizedPool = new LinkedHashSet<>();
+        Set<Long> unauthorizedOnRanking = new LinkedHashSet<>(baseUnauthorizedIds);
+
+        for (Long uid : poolToRank) {
+            if (isAuthorizedForAttribute(uid, attr, currentUser)) {
+                authorizedPool.add(uid);
+            } else {
+                unauthorizedOnRanking.add(uid);
+            }
+        }
+
+        if (authorizedPool.isEmpty()) {
+            if (!unauthorizedOnRanking.isEmpty()) {
+                StringBuilder sb = new StringBuilder();
+                sb.append(String.format("Bạn không có quyền truy cập dữ liệu riêng tư để xếp hạng **%s** của các nhân sự trong phạm vi này.\n",
+                        attr.semanticDescription()));
+                sb.append("\nThông tin công vụ công khai của các nhân sự trong phạm vi:");
+                for (Long uid : unauthorizedOnRanking) {
+                    appendPublicUserLine(sb, uid);
+                }
+                sb.append("\n*(Dữ liệu ").append(attr.semanticDescription())
+                        .append(" được bảo mật theo chính sách phân quyền)*");
+                recordTurnContext(currentUser, resolvedTarget, Collections.emptySet(), allProjections);
+                return new ExecutionResult(plan, candidateUserIds, Collections.emptySet(), unauthorizedOnRanking, sb.toString().trim());
+            }
+            return new ExecutionResult(plan, candidateUserIds, Collections.emptySet(), unauthorizedOnRanking,
+                    "Không tìm thấy nhân sự nào phù hợp để xếp hạng.");
+        }
+
+        List<RankedCandidate> candidatesWithValues = new ArrayList<>();
+        for (Long uid : authorizedPool) {
+            Object val = dataProvider.getAttributeValue(uid, attr, primaryProj.timeWindow());
+            if (val != null) {
+                candidatesWithValues.add(new RankedCandidate(uid, val));
+            }
+        }
+
+        if (candidatesWithValues.isEmpty()) {
+            return new ExecutionResult(
+                    plan,
+                    candidateUserIds,
+                    Collections.emptySet(),
+                    unauthorizedOnRanking,
+                    String.format("Hiện chưa có dữ liệu **%s** của các nhân sự trong phạm vi tra cứu để xếp hạng.", attr.semanticDescription())
+            );
+        }
+
+        // Trường hợp đặc biệt: hỏi ai đi muộn nhiều nhất (MAX MONTHLY_LATE_COUNT) nhưng tất cả đều = 0
+        if (attr == AttributeKey.MONTHLY_LATE_COUNT && op == QueryOp.MAX) {
+            boolean allZero = candidatesWithValues.stream()
+                    .allMatch(c -> {
+                        double d = toDouble(c.rawValue());
+                        return !Double.isNaN(d) && d <= 0.0;
+                    });
+            if (allZero) {
+                recordTurnContext(currentUser, resolvedTarget, Collections.emptySet(), allProjections);
+                return new ExecutionResult(
+                        plan,
+                        candidateUserIds,
+                        Collections.emptySet(),
+                        unauthorizedOnRanking,
+                        "Không có nhân sự nào vi phạm đi muộn trong phạm vi tra cứu (tất cả đều có **0 lần** đi muộn)."
+                );
+            }
+        }
+
+        // Sắp xếp theo toán tử MAX (giảm dần) hoặc MIN (tăng dần)
+        candidatesWithValues.sort((a, b) -> {
+            int cmp = compareValuesForRanking(a.rawValue(), b.rawValue());
+            return (op == QueryOp.MAX) ? -cmp : cmp;
+        });
+
+        // Lựa chọn kết quả có xử lý đồng hạng (Tie-handling) và giới hạn topLimit
+        List<RankedCandidate> winners = new ArrayList<>();
+        if (topLimit == 1) {
+            Object bestVal = candidatesWithValues.get(0).rawValue();
+            for (RankedCandidate rc : candidatesWithValues) {
+                if (compareValuesForRanking(rc.rawValue(), bestVal) == 0) {
+                    winners.add(rc);
+                } else {
+                    break;
+                }
+            }
+        } else {
+            int cutoffIdx = Math.min(topLimit, candidatesWithValues.size()) - 1;
+            Object cutoffVal = candidatesWithValues.get(cutoffIdx).rawValue();
+            for (int i = 0; i < candidatesWithValues.size(); i++) {
+                RankedCandidate rc = candidatesWithValues.get(i);
+                if (i <= cutoffIdx || compareValuesForRanking(rc.rawValue(), cutoffVal) == 0) {
+                    winners.add(rc);
+                } else {
+                    break;
+                }
+            }
+        }
+
+        Set<Long> winnerUserIds = new LinkedHashSet<>();
+        for (RankedCandidate w : winners) {
+            winnerUserIds.add(w.userId());
+        }
+
+        String opLabel = resolveExtremumLabel(attr, op, topLimit);
+        StringBuilder sb = new StringBuilder();
+        sb.append(String.format("Kết quả xếp hạng **%s** (%s):", attr.semanticDescription(), opLabel));
+
+        for (RankedCandidate w : winners) {
+            appendPublicUserLine(sb, w.userId());
+            sb.append(": **").append(formatRankedValueWithUnit(attr, w.rawValue())).append("**");
+        }
+
+        if (!unauthorizedOnRanking.isEmpty()) {
+            sb.append(String.format("\n\n*(Lưu ý: Có %d nhân sự nằm ngoài phạm vi quyền hạn của bạn nên không được đưa vào bảng xếp hạng này)*",
+                    unauthorizedOnRanking.size()));
+        }
+
+        // Cập nhật ngữ cảnh thực thể với danh sách những người đạt cực trị (winnerUserIds)
+        recordTurnContext(currentUser, resolvedTarget, winnerUserIds, allProjections);
+
+        return new ExecutionResult(plan, candidateUserIds, winnerUserIds, unauthorizedOnRanking, sb.toString().trim());
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private int compareValuesForRanking(Object v1, Object v2) {
+        if (v1 == null && v2 == null) return 0;
+        if (v1 == null) return -1;
+        if (v2 == null) return 1;
+
+        double d1 = toDouble(v1);
+        double d2 = toDouble(v2);
+        if (!Double.isNaN(d1) && !Double.isNaN(d2) && !(v1 instanceof LocalTime) && !(v2 instanceof LocalTime)) {
+            return Double.compare(d1, d2);
+        }
+
+        if (v1 instanceof LocalTime t1 && v2 instanceof LocalTime t2) {
+            return t1.compareTo(t2);
+        }
+
+        if (v1 instanceof Comparable c1 && v2 instanceof Comparable c2 && c1.getClass().isInstance(c2)) {
+            return c1.compareTo(c2);
+        }
+
+        return v1.toString().compareToIgnoreCase(v2.toString());
+    }
+
+    private String resolveExtremumLabel(AttributeKey attr, QueryOp op, int topLimit) {
+        String base;
+        if (attr == AttributeKey.CHECKIN_TIME || attr == AttributeKey.CHECKOUT_TIME) {
+            base = (op == QueryOp.MAX) ? "muộn nhất" : "sớm nhất";
+        } else if (attr == AttributeKey.BASE_SALARY) {
+            base = (op == QueryOp.MAX) ? "cao nhất" : "thấp nhất";
+        } else {
+            base = (op == QueryOp.MAX) ? "nhiều nhất" : "ít nhất";
+        }
+        return topLimit > 1 ? ("Top " + topLimit + " " + base) : base;
+    }
+
+    private String formatRankedValueWithUnit(AttributeKey attr, Object val) {
+        if (val == null) return "Chưa có thông tin";
+        if (attr == AttributeKey.BASE_SALARY && val instanceof Number num) {
+            return com.attendance.module.chatbot.service.handler.PersonalPayrollHandler.formatCurrency(num.doubleValue());
+        }
+        if (attr == AttributeKey.MONTHLY_LATE_COUNT && val instanceof Number num) {
+            return formatNumberClean(num.doubleValue()) + " lần";
+        }
+        if ((attr == AttributeKey.LEAVE_BALANCE || attr == AttributeKey.MONTHLY_WORKING_DAYS || attr == AttributeKey.STANDARD_WORKING_DAYS)
+                && val instanceof Number num) {
+            return formatNumberClean(num.doubleValue()) + " ngày";
+        }
+        return formatAttributeValue(attr, val);
+    }
+
+    private String formatNumberClean(double d) {
+        if (d == Math.floor(d) && !Double.isInfinite(d)) {
+            return String.valueOf((long) d);
+        }
+        return String.valueOf(d);
+    }
+
+    private void recordTurnContext(
+            User currentUser,
+            SubjectPipelineResolver.PipelineResolutionResult resolvedTarget,
+            Set<Long> targetUserIds,
+            List<ProjectionClause> projections) {
+        if (conversationEntityMemory == null || currentUser == null || currentUser.getId() == null) {
+            return;
+        }
+
+        List<EntityRef> userRefs = new ArrayList<>();
+        EntityRef inferredDept = null;
+        EntityRef inferredBranch = null;
+
+        if (resolvedTarget != null) {
+            if (resolvedTarget.initialSeedEntities() != null) {
+                for (EntityRef ref : resolvedTarget.initialSeedEntities()) {
+                    if (ref.type() == EntityType.DEPARTMENT && inferredDept == null) {
+                        inferredDept = ref;
+                    } else if (ref.type() == EntityType.BRANCH && inferredBranch == null) {
+                        inferredBranch = ref;
+                    }
+                }
+            }
+            if (resolvedTarget.finalEntities() != null) {
+                for (EntityRef ref : resolvedTarget.finalEntities()) {
+                    if (ref.type() == EntityType.DEPARTMENT && inferredDept == null) {
+                        inferredDept = ref;
+                    } else if (ref.type() == EntityType.BRANCH && inferredBranch == null) {
+                        inferredBranch = ref;
+                    }
+                }
+            }
+        }
+
+        if (targetUserIds != null && userRepository != null) {
+            for (Long uid : targetUserIds) {
+                User u = userRepository.findById(uid).orElse(null);
+                if (u != null) {
+                    userRefs.add(EntityRef.user(u.getId(), u.getFullName()));
+                    if (inferredDept == null && u.getDepartmentEntity() != null) {
+                        Department d = u.getDepartmentEntity();
+                        inferredDept = EntityRef.department(d.getId(), d.getDepartmentName());
+                    }
+                    if (inferredBranch == null) {
+                        if (u.getDepartmentEntity() != null && u.getDepartmentEntity().getBranch() != null) {
+                            Branch b = u.getDepartmentEntity().getBranch();
+                            inferredBranch = EntityRef.branch(b.getId(), b.getBranchName());
+                        } else if (u.getBranch() != null) {
+                            Branch b = u.getBranch();
+                            inferredBranch = EntityRef.branch(b.getId(), b.getBranchName());
+                        }
+                    }
+                }
+            }
+        }
+
+        var prevSnap = conversationEntityMemory.getSnapshot(currentUser.getId());
+        if (inferredDept == null && prevSnap.isPresent()) {
+            inferredDept = prevSnap.get().resolvedDepartment();
+        }
+        if (inferredBranch == null && prevSnap.isPresent()) {
+            inferredBranch = prevSnap.get().resolvedBranch();
+        }
+        if (userRefs.isEmpty() && prevSnap.isPresent()) {
+            userRefs = prevSnap.get().resolvedUsers();
+        }
+
+        conversationEntityMemory.recordTurn(currentUser.getId(), userRefs, inferredDept, inferredBranch, projections);
+    }
+
     private String renderAnswer(
             StructuredQueryPlan plan,
+            SubjectPipelineResolver.PipelineResolutionResult resolvedTarget,
             Set<Long> candidateUserIds,
             Set<Long> matchingUserIds,
             Set<Long> unauthorizedUserIds,
@@ -91,6 +452,11 @@ public class QueryPlanExecutor {
 
         ProjectionClause primaryProj = projections.get(0);
         QueryOp op = primaryProj.queryOp();
+
+        // A0. Nếu câu hỏi đang tra cứu thông tin / đầu mối liên hệ của một Phòng ban (Department Directory Inquiry)
+        if (op == QueryOp.ASK && plan.conditionTree() == null && isDepartmentDirectoryInquiry(plan, resolvedTarget)) {
+            return renderDepartmentDirectoryAnswer(plan, resolvedTarget, candidateUserIds, currentUser);
+        }
 
         StringBuilder sb = new StringBuilder();
 
@@ -318,13 +684,140 @@ public class QueryPlanExecutor {
 
         if (attr == AttributeKey.LINE_MANAGER) {
             Object mgr = dataProvider.getAttributeValue(targetUserId, AttributeKey.LINE_MANAGER, window);
+            User u = userRepository.findById(targetUserId).orElse(null);
+            User mgrEntity = (u != null && u.getDepartmentEntity() != null) ? u.getDepartmentEntity().getManager() : null;
+            String mgrName = (mgrEntity != null && mgrEntity.getFullName() != null)
+                    ? mgrEntity.getFullName()
+                    : (mgr != null ? mgr.toString() : "Chưa cập nhật");
+            String mgrEmail = (mgrEntity != null && mgrEntity.getEmail() != null && !mgrEntity.getEmail().isBlank())
+                    ? mgrEntity.getEmail()
+                    : "";
+            if (!mgrEmail.isEmpty()) {
+                return String.format("Quản lý trực tiếp (Trưởng phòng) của **%s** tại **%s** là:\n- **Họ và tên:** %s\n- **Email liên hệ:** %s",
+                        fullName, deptName, mgrName, mgrEmail);
+            }
             return String.format("Quản lý trực tiếp (Trưởng phòng) của **%s** tại **%s** là: **%s**.",
-                    fullName, deptName, mgr != null ? mgr.toString() : "Chưa cập nhật");
+                    fullName, deptName, mgrName);
+        }
+
+        if (attr == AttributeKey.USER_FULL_NAME || attr == AttributeKey.USER_EMAIL || attr == AttributeKey.DEPARTMENT_NAME) {
+            User u = userRepository.findById(targetUserId).orElse(null);
+            String email = (u != null && u.getEmail() != null && !u.getEmail().isBlank()) ? u.getEmail() : "Chưa cập nhật";
+            return String.format("Thông tin danh bạ công vụ của **%s**:\n- **Họ và tên:** %s\n- **Email liên hệ:** %s\n- **Phòng ban:** %s",
+                    fullName, fullName, email, deptName);
         }
 
         Object val = dataProvider.getAttributeValue(targetUserId, attr, window);
         return String.format("Thông tin **%s** của **%s**:\n**%s**",
                 attr.semanticDescription(), fullName, val != null ? formatAttributeValue(attr, val) : "Chưa có thông tin");
+    }
+
+    private boolean isDepartmentDirectoryInquiry(
+            StructuredQueryPlan plan,
+            SubjectPipelineResolver.PipelineResolutionResult resolvedTarget) {
+        if (plan == null || plan.subjectPipeline() == null) {
+            return false;
+        }
+        List<RelationOp> steps = plan.subjectPipeline().steps() != null ? plan.subjectPipeline().steps() : Collections.emptyList();
+        if (steps.contains(RelationOp.MANAGER_OF) || steps.contains(RelationOp.SUBORDINATES_OF) || steps.contains(RelationOp.COLLEAGUES_OF)) {
+            return false;
+        }
+        boolean hasDeptEntity = false;
+        if (resolvedTarget != null) {
+            if (resolvedTarget.finalEntities() != null) {
+                hasDeptEntity = resolvedTarget.finalEntities().stream().anyMatch(e -> e.type() == EntityType.DEPARTMENT);
+            }
+            if (!hasDeptEntity && resolvedTarget.initialSeedEntities() != null && steps.isEmpty()) {
+                hasDeptEntity = resolvedTarget.initialSeedEntities().stream().anyMatch(e -> e.type() == EntityType.DEPARTMENT);
+            }
+        }
+        if (!hasDeptEntity) {
+            SeedType st = plan.subjectPipeline().seed() != null ? plan.subjectPipeline().seed().type() : null;
+            hasDeptEntity = (st == SeedType.NAMED_DEPARTMENT || st == SeedType.CONTEXT_DEPARTMENT) && steps.isEmpty();
+        }
+        return hasDeptEntity;
+    }
+
+    private String renderDepartmentDirectoryAnswer(
+            StructuredQueryPlan plan,
+            SubjectPipelineResolver.PipelineResolutionResult resolvedTarget,
+            Set<Long> candidateUserIds,
+            User currentUser) {
+        Department dept = null;
+        Long deptId = null;
+        String deptName = null;
+
+        if (resolvedTarget != null) {
+            Set<EntityRef> entities = (resolvedTarget.finalEntities() != null && !resolvedTarget.finalEntities().isEmpty())
+                    ? resolvedTarget.finalEntities()
+                    : resolvedTarget.initialSeedEntities();
+            if (entities != null) {
+                for (EntityRef ref : entities) {
+                    if (ref.type() == EntityType.DEPARTMENT) {
+                        deptId = ref.id();
+                        deptName = ref.displayName();
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (deptId != null && resolver != null && resolver.getDepartmentRepository() != null) {
+            dept = resolver.getDepartmentRepository().findById(deptId).orElse(null);
+        }
+        if (dept == null && candidateUserIds != null && userRepository != null) {
+            for (Long uid : candidateUserIds) {
+                User u = userRepository.findById(uid).orElse(null);
+                if (u != null && u.getDepartmentEntity() != null) {
+                    dept = u.getDepartmentEntity();
+                    break;
+                }
+            }
+        }
+
+        if (dept != null && dept.getDepartmentName() != null) {
+            deptName = dept.getDepartmentName();
+        } else if (deptName == null && plan.subjectPipeline() != null && plan.subjectPipeline().seed() != null) {
+            deptName = plan.subjectPipeline().seed().nameFilter();
+        }
+        if (deptName == null || deptName.isBlank()) {
+            deptName = "Phòng ban";
+        }
+
+        String greetingName = (currentUser != null && currentUser.getFullName() != null && !currentUser.getFullName().isBlank())
+                ? currentUser.getFullName()
+                : "bạn";
+
+        StringBuilder sb = new StringBuilder();
+        sb.append(String.format("Chào %s,\n\nThông tin danh bạ công vụ của **%s**:\n", greetingName, deptName));
+        sb.append(String.format("- **Tên bộ phận:** %s\n", deptName));
+
+        if (dept != null && dept.getDescription() != null && !dept.getDescription().isBlank()) {
+            sb.append(String.format("- **Chức năng phụ trách:** %s\n", dept.getDescription().trim()));
+        }
+
+        User mgr = (dept != null) ? dept.getManager() : null;
+        if (mgr != null && mgr.getFullName() != null) {
+            String mgrEmail = (mgr.getEmail() != null && !mgr.getEmail().isBlank()) ? mgr.getEmail() : "Chưa cập nhật";
+            sb.append(String.format("- **Trưởng bộ phận (Người phụ trách):** **%s** (Email: %s)\n", mgr.getFullName(), mgrEmail));
+        } else {
+            sb.append("- **Trưởng bộ phận (Người phụ trách):** Chưa cập nhật\n");
+        }
+
+        if (candidateUserIds != null && !candidateUserIds.isEmpty() && userRepository != null) {
+            sb.append("\n**Nhân sự liên hệ trực thuộc bộ phận:**");
+            for (Long uid : candidateUserIds) {
+                User u = userRepository.findById(uid).orElse(null);
+                if (u != null) {
+                    String name = u.getFullName() != null ? u.getFullName() : "Cán bộ nhân viên";
+                    String email = (u.getEmail() != null && !u.getEmail().isBlank()) ? u.getEmail() : "Chưa cập nhật";
+                    sb.append(String.format("\n- **%s** (Email: %s)", name, email));
+                }
+            }
+        }
+
+        sb.append("\n\nBạn có thể gửi email hoặc liên hệ trực tiếp với Trưởng bộ phận / nhân sự phụ trách để được hỗ trợ nhé!");
+        return sb.toString();
     }
 
     private String renderVerifyClause(Long targetUserId, String fullName, AttributeKey attr, ProjectionClause proj) {

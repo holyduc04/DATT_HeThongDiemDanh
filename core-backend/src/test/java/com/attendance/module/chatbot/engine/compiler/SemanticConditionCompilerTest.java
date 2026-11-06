@@ -152,4 +152,97 @@ class SemanticConditionCompilerTest {
         ProjectionClause second = projections.get(1);
         assertEquals(AttributeKey.LEAVE_BALANCE, second.attribute());
     }
+
+    @Test
+    @DisplayName("COMPILER (STAGE 5): Nhận diện đại từ ngữ cảnh CONTEXT_USER, CONTEXT_DEPARTMENT và tách bước quan hệ phía trước")
+    void shouldCompileContextPronounsAndPrefixRelationSteps() {
+        // 1. "Thế nhân viên của người đó có ai đi muộn không?" -> CONTEXT_USER + [SUBORDINATES_OF] + điều kiện đi muộn
+        StructuredQueryPlan plan1 = compiler.compile(
+                "Thế nhân viên của người đó có ai đi muộn không?",
+                currentUser
+        );
+        assertEquals(SeedType.CONTEXT_USER, plan1.subjectPipeline().seed().type());
+        assertTrue(
+                plan1.subjectPipeline().steps().contains(RelationOp.SUBORDINATES_OF)
+                        || plan1.subjectPipeline().steps().contains(RelationOp.MEMBERS_OF),
+                "Phải tách được bước nhảy quan hệ nhân viên trước 'người đó'"
+        );
+        assertNotNull(plan1.conditionTree(), "Phải bóc tách được điều kiện đi muộn");
+
+        // 2. "Trưởng phòng của người đó là ai?" -> CONTEXT_USER + [MANAGER_OF]
+        StructuredQueryPlan plan2 = compiler.compile(
+                "Trưởng phòng của người đó là ai?",
+                currentUser
+        );
+        assertEquals(SeedType.CONTEXT_USER, plan2.subjectPipeline().seed().type());
+        assertEquals(List.of(RelationOp.MANAGER_OF), plan2.subjectPipeline().steps());
+
+        // 3. "Trong phòng đó có ai đi muộn không?" -> CONTEXT_DEPARTMENT + [MEMBERS_OF]
+        StructuredQueryPlan plan3 = compiler.compile(
+                "Trong phòng đó có ai đi muộn không?",
+                currentUser
+        );
+        assertEquals(SeedType.CONTEXT_DEPARTMENT, plan3.subjectPipeline().seed().type());
+        assertEquals(List.of(RelationOp.MEMBERS_OF), plan3.subjectPipeline().steps());
+    }
+
+    @Test
+    @DisplayName("COMPILER (STAGE 5): Câu hỏi lược giản nối tiếp ('Còn Nguyễn Văn A thì sao?') kế thừa ProjectionClause từ lượt trước")
+    void shouldInheritProjectionForEllipticalFollowUpQuery() {
+        User targetA = User.builder().id(50L).fullName("Nguyễn Văn A").email("a@congty.com").build();
+        when(userRepository.findAll()).thenReturn(List.of(currentUser, targetA));
+
+        compiler.getConversationEntityMemory().recordTurn(
+                currentUser.getId(),
+                List.of(EntityRef.user(1L, "Nguyễn Văn Tôi")),
+                null,
+                null,
+                List.of(ProjectionClause.ask(AttributeKey.BASE_SALARY))
+        );
+
+        StructuredQueryPlan plan = compiler.compile("Còn Nguyễn Văn A thì sao?", currentUser);
+        assertEquals(SeedType.NAMED_USER, plan.subjectPipeline().seed().type());
+        assertEquals("Nguyễn Văn A", plan.subjectPipeline().seed().nameFilter());
+        assertFalse(plan.projections().isEmpty());
+        assertEquals(AttributeKey.BASE_SALARY, plan.projections().get(0).attribute(),
+                "Phải kế thừa thuộc tính BASE_SALARY từ lượt hội thoại trước");
+    }
+
+    @Test
+    @DisplayName("COMPILER (STAGE 5): Nhận diện toán tử xếp hạng cực trị MAX, MIN và giới hạn TOP N")
+    void shouldCompileExtremumMaxMinAndTopLimitProjections() {
+        Department techDept = Department.builder().id(10L).departmentName("Phòng Kỹ thuật").build();
+        when(departmentRepository.findAll()).thenReturn(List.of(techDept));
+
+        // 1. MAX đi muộn tháng này (topLimit = 1)
+        StructuredQueryPlan maxLatePlan = compiler.compile(
+                "Trong phòng Kỹ thuật tháng này ai đi muộn nhiều nhất?",
+                currentUser
+        );
+        assertEquals(SeedType.NAMED_DEPARTMENT, maxLatePlan.subjectPipeline().seed().type());
+        assertNull(maxLatePlan.conditionTree(), "Mệnh đề cực trị không được biến thành điều kiện lọc cứng");
+        ProjectionClause proj1 = maxLatePlan.projections().get(0);
+        assertEquals(QueryOp.MAX, proj1.queryOp());
+        assertEquals(AttributeKey.MONTHLY_LATE_COUNT, proj1.attribute());
+        assertEquals(1, proj1.topLimit());
+
+        // 2. Top 3 người đi muộn nhiều nhất tháng này (topLimit = 3)
+        StructuredQueryPlan top3Plan = compiler.compile(
+                "Top 3 người đi muộn nhiều nhất tháng này",
+                currentUser
+        );
+        ProjectionClause proj2 = top3Plan.projections().get(0);
+        assertEquals(QueryOp.MAX, proj2.queryOp());
+        assertEquals(AttributeKey.MONTHLY_LATE_COUNT, proj2.attribute());
+        assertEquals(3, proj2.topLimit());
+
+        // 3. MIN giờ check-in hôm nay ("sớm nhất")
+        StructuredQueryPlan minCheckinPlan = compiler.compile(
+                "Hôm nay ai check-in sớm nhất?",
+                currentUser
+        );
+        ProjectionClause proj3 = minCheckinPlan.projections().get(0);
+        assertEquals(QueryOp.MIN, proj3.queryOp());
+        assertEquals(AttributeKey.CHECKIN_TIME, proj3.attribute());
+    }
 }
