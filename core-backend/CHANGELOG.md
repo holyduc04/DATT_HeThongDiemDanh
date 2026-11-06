@@ -1,5 +1,16 @@
 # Core Backend Changelog
 
+2026-11-06 ; Documentation - Cập nhật tham chiếu quy tắc review
+
+#### Mô tả:
+- Sửa comment trong hai test chatbot để trỏ tới `.agent/RULE/README.md` sau khi gỡ tài liệu HARNESS mẫu.
+
+#### Notes:
+- Chỉ cập nhật chú thích, không thay đổi logic hoặc assertion.
+
+#### Pending:
+- Không chạy test cho thay đổi comment.
+
 2026-11-06 ; Fix - Chuẩn hóa chiến lược truy vấn hội thoại và làm rõ chủ thể mơ hồ
 
 #### Mô tả:

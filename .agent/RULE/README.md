@@ -1,49 +1,25 @@
-# Project Working Rules
+# Quy tắc làm việc và review
 
-## Issue Loop bắt buộc
+## Thực hiện task
 
-- Trước mọi task có coding, đọc `.agent/ISSUE_LOOP/README.md` và `.agent/ISSUE_LOOP/issue-log.md`.
-- Tra cứu issue theo module/tag trước khi lập kế hoạch; không lặp lại workaround hoặc lỗi đã biết.
-- Khi gặp issue mới hoặc issue tái diễn, cập nhật issue log ngay trong task; nếu tái diễn phải tăng `Recurrence` và bổ sung prevention.
-- Definition of Done phải có bằng chứng verification và changelog cho thay đổi issue log.
+- Mỗi thay đổi phải bám yêu cầu, giữ các thay đổi sẵn có và có kiểm tra phù hợp rủi ro.
+- Phân biệt chẩn đoán với sửa lỗi: nếu người dùng chỉ yêu cầu tìm nguyên nhân, báo bằng chứng và chưa sửa.
+- API integration dựa trên OpenAPI hiện hành. Trước khi sinh lại contract, tìm script cấu hình generator để biết file output; không sửa file generated bằng tay.
+- Backend chịu trách nhiệm authorization. Kiểm tra tenant, membership, scope, ownership và SoD tại server boundary.
+- Thay đổi role/permission/route/menu phải đối chiếu map role, grant hiệu lực, route, action, API và phạm vi dữ liệu.
+- Lỗi mạng/model không được diễn giải thành thành công nghiệp vụ hoặc dữ kiện đã xác minh.
 
-## Bắt buộc
+## Review
 
-1. Mọi phản hồi với user bằng tiếng Việt.
-2. Đọc `AGENTS.md`, `memory/memory-required.md` và tài liệu `.agent` liên quan trước khi làm.
-3. Mọi thay đổi code/tài liệu phải cập nhật changelog đúng module và root nếu là convention chung.
-4. Không sửa `openapi.yaml/json` thủ công.
-5. Không commit/PR nếu changelog chưa cập nhật.
-6. Không ghi secret, token, password, face encoding hoặc PII thật vào repo.
-7. Khi thay đổi architectural decision, convention, security constraint hoặc flow quan trọng: cập nhật `memory/`.
+Khi task là review độc lập, reviewer tự kiểm tra thay đổi và bằng chứng thực thi; không chỉ dựa vào test do người viết thay đổi cung cấp. Với review thay đổi logic quan trọng, kiểm tra cả luồng chuẩn lẫn tình huống đối kháng phù hợp: input thiếu/sai, dữ liệu gây nhiễu, quyền vượt scope, null/blank, concurrency và giữ nguyên trạng thái khi thiếu dữ liệu. Ghi lệnh/kết quả thật; không tuyên bố PASS nếu chưa chạy.
 
-## Quy trình task
+## Giao diện
 
-```text
-Understand -> Inspect contract -> Plan scope -> Change -> Verify -> Document -> Handoff
-```
+- Enum backend hiển thị qua `frontend/src/utils/displayLabels.js`; label duy nhất bằng tiếng Việt, giá trị chưa map là `Chưa xác định`.
+- Entity có mã và tên hiển thị tên; không ghép mã cạnh tên ngoài input kỹ thuật được yêu cầu.
+- Nội dung tự do dài có cách xem đầy đủ; enum không được ellipsis.
+- Role UI dùng `frontend/src/config/roleUiMap.tsx` và layout chung; chỉ route có permission grant hiệu lực mới khả dụng.
 
-- Search code ưu tiên CodeGraph/codebase-memory nếu có; fallback `rg` cho literal/config.
-- Chẩn đoán không tự ý sửa nếu user chỉ yêu cầu phân tích.
-- Task thay đổi phải test/build tương xứng rủi ro.
-- Agent Review khi đánh giá bắt buộc phải tự sinh 2 nhóm test case độc lập: 5-10 test case theo script của coder và 5-10 test case vượt ra ngoài script (adversarial/edge-case).
-- Bảo vệ thay đổi có sẵn của user; không reset/checkout destructive.
+## An toàn dữ liệu
 
-## Definition of Done
-
-- [ ] Chức năng đúng scope.
-- [ ] API contract không bị suy diễn hoặc sửa tay.
-- [ ] UI không lộ enum kỹ thuật; label map tiếng Việt.
-- [ ] UI không ghép mã với tên; entity có mã và tên chỉ hiển thị tên trong danh sách/select/chi tiết.
-- [ ] Security/access control đã kiểm tra.
-- [ ] Test/lint/build phù hợp đã chạy; Agent Review có bằng chứng 5-10 test case ngoài script đạt 100% PASS.
-- [ ] Sequence/architecture docs cập nhật nếu flow/boundary thay đổi.
-- [ ] Changelog và memory đã cập nhật khi cần.
-- [ ] Báo rõ file, verification và pending.
-
-## Không làm
-
-- Không hardcode API contract trong nhiều page.
-- Không dùng raw backend error/enum làm UI label.
-- Không coi lỗi AI/network là xác minh thành công.
-- Không xóa dữ liệu/migration/schema nếu chưa xác định target và khả năng khôi phục.
+Không ghi secret, token, password, dữ liệu khuôn mặt hoặc PII thật vào repository/log. Không nới phạm vi dữ liệu cá nhân để giải quyết lỗi hiển thị danh bạ công khai.

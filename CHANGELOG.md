@@ -1,5 +1,33 @@
 # Changelog
 
+2026-11-06 ; Documentation - Tái cấu trúc hướng dẫn agent và memory
+
+#### Mô tả:
+- Rút gọn AGENTS.md thành điểm vào và định tuyến theo phạm vi; làm mới CLAUDE.md để bỏ thông tin kiến trúc, test và graph đã lỗi thời.
+- Tạo memory/README.md làm danh mục và quy trình đọc, sửa, gộp, xóa memory; bỏ hai memory trùng với hướng dẫn agent/Issue Loop.
+- Rút gọn playbook, quy tắc review và Issue Loop; sửa liên kết kiến trúc, đổi `.agent/DESGIN` thành `.agent/DESIGN`.
+- Gỡ bộ HARNESS mẫu không được runtime sử dụng và cập nhật tham chiếu trong test; giữ quy tắc review cần thiết trong `.agent/RULE/README.md`.
+
+#### Notes:
+- Không thay đổi quy tắc nghiệp vụ, quyền dữ liệu hoặc lịch sử changelog/issue log.
+- Hướng dẫn được đọc theo nhánh task; không yêu cầu nạp toàn bộ memory/HARNESS.
+
+#### Pending:
+- Chưa chạy test vì thay đổi chỉ là tài liệu và comment test.
+
+2026-11-06 ; Documentation - Rút gọn chatbot memory và cập nhật kiến trúc hiện hành
+
+#### Mô tả:
+- Gộp quyết định phân tích truy vấn, đa model, làm rõ chủ thể, ranh giới dữ liệu và ngữ cảnh hội thoại vào memory chatbot hiện có.
+- Bỏ phần mô tả kiến trúc cũ dài dòng khỏi memory; giữ lại changelog để bảo toàn lịch sử thay đổi.
+
+#### Notes:
+- Đã rà soát tài liệu chatbot và memory; không có bản chatbot trùng khác để xóa an toàn.
+- Giữ sequence diagram vì quy ước module lớn yêu cầu sơ đồ luồng; giữ các changelog lịch sử nguyên trạng.
+
+#### Pending:
+- Không còn hạng mục dọn tài liệu chatbot trong phạm vi rà soát này.
+
 2026-11-06 ; Fix - Hoàn tất truy vấn chatbot theo chủ thể, ngữ cảnh và projection
 
 #### Mô tả:

@@ -54,7 +54,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.when;
 
 /**
- * Bộ kiểm thử độc lập của Reviewer (Theo Rule 13 AGENTS.md & .agent/HARNESS/agents/code-reviewer.md):
+ * Bộ kiểm thử độc lập của Reviewer (theo quy tắc review trong .agent/RULE/README.md):
  * - Nhóm 1 (VC-01 .. VC-08): 8 Test Cases xác minh kịch bản chuẩn (Verification Tests).
  * - Nhóm 2 (ADV-01 .. ADV-08): 8 Test Cases đối kháng vượt kịch bản (Adversarial / Out-of-the-box Tests).
  */

@@ -44,7 +44,7 @@ import static org.mockito.Mockito.*;
 
 /**
  * BỘ KIỂM THỬ ĐỘC LẬP TỔNG THỂ (INDEPENDENT REVIEWER QA SUITE) - MULTI-DOMAIN NLU CHATBOT
- * Tuân thủ nghiêm ngặt Rule 13 và HARNESS/agents/code-reviewer.md:
+ * Tuân thủ quy tắc review trong .agent/RULE/README.md:
  * - Nhóm 1: Verification Tests (Theo hợp đồng & kịch bản chuẩn của Coder: TC1 -> TC8)
  * - Nhóm 2: Adversarial & Edge Cases (Kịch bản đối kháng ngoài script: TC-ADV-01 -> TC-ADV-07)
  */
