@@ -445,4 +445,67 @@ class PropositionalLogicQueryPlanTest {
         assertTrue(result.renderedAnswer().contains("Danh sách ở câu hỏi trước có 3 nhân sự"));
         assertTrue(result.renderedAnswer().contains("Bạn muốn tra cứu thông tin của 2 nhân sự cụ thể nào?"));
     }
+
+    @Test
+    @DisplayName("TEMPORAL ROOT: Hỏi hôm qua phải trả về nhãn 'Hôm qua', không bị hardcode 'Hôm nay'")
+    void testTemporalCheckin_yesterday_usesYesterdayLabel() {
+        TimeWindow yesterdayWindow = TimeWindow.yesterday();
+        StructuredQueryPlan plan = new StructuredQueryPlan(
+                "hôm qua tôi đã checkin chưa",
+                SubjectPipeline.self(),
+                null,
+                List.of(ProjectionClause.ask(AttributeKey.CHECKIN_STATUS, yesterdayWindow)),
+                QuantifierType.INDIVIDUAL_LIST
+        );
+
+        when(resolver.resolve(any(), eq(currentUser)))
+                .thenReturn(new SubjectPipelineResolver.PipelineResolutionResult(
+                        plan.subjectPipeline(),
+                        Set.of(EntityRef.user(1L, "Trần Quản Lý")),
+                        Set.of(EntityRef.user(1L, "Trần Quản Lý")),
+                        Set.of(1L),
+                        "Bản thân"
+                ));
+
+        when(attributeDataProvider.getAttributeValue(eq(1L), eq(AttributeKey.TODAY_CHECKIN_STATUS), eq(yesterdayWindow)))
+                .thenReturn(com.attendance.enums.AttendanceStatus.ON_TIME);
+        when(attributeDataProvider.getAttributeValue(eq(1L), eq(AttributeKey.CHECKIN_TIME), eq(yesterdayWindow)))
+                .thenReturn(java.time.LocalTime.of(8, 25));
+
+        var result = executor.execute(plan, currentUser);
+
+        assertTrue(result.renderedAnswer().contains("Hôm qua ("), "Câu trả lời phải có nhãn Hôm qua");
+        assertFalse(result.renderedAnswer().contains("Hôm nay ("), "Không được hardcode Hôm nay khi hỏi hôm qua");
+        assertTrue(result.renderedAnswer().contains("08:25"));
+    }
+
+    @Test
+    @DisplayName("TEMPORAL FUTURE: Hỏi ngày mai chưa diễn ra phải giải thích và gợi ý ca làm việc")
+    void testTemporalCheckin_future_rendersShiftSuggestion() {
+        TimeWindow tomorrowWindow = TimeWindow.tomorrow();
+        StructuredQueryPlan plan = new StructuredQueryPlan(
+                "ngày mai tôi đã checkin chưa",
+                SubjectPipeline.self(),
+                null,
+                List.of(ProjectionClause.ask(AttributeKey.CHECKIN_STATUS, tomorrowWindow)),
+                QuantifierType.INDIVIDUAL_LIST
+        );
+
+        when(resolver.resolve(any(), eq(currentUser)))
+                .thenReturn(new SubjectPipelineResolver.PipelineResolutionResult(
+                        plan.subjectPipeline(),
+                        Set.of(EntityRef.user(1L, "Trần Quản Lý")),
+                        Set.of(EntityRef.user(1L, "Trần Quản Lý")),
+                        Set.of(1L),
+                        "Bản thân"
+                ));
+
+        when(attributeDataProvider.getAttributeValue(eq(1L), eq(AttributeKey.ASSIGNED_SHIFT), eq(tomorrowWindow)))
+                .thenReturn("Ca hành chính (08:00 - 17:30)");
+
+        var result = executor.execute(plan, currentUser);
+
+        assertTrue(result.renderedAnswer().contains("chưa diễn ra nên bạn chưa thể điểm danh"), "Phải nhận diện ngày mai chưa diễn ra");
+        assertTrue(result.renderedAnswer().contains("Ca hành chính (08:00 - 17:30)"), "Phải gợi ý ca làm việc tương lai");
+    }
 }

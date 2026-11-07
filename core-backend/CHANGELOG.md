@@ -1,5 +1,22 @@
 # Core Backend Changelog
 
+2026-11-07 ; Fixed - Tái cấu trúc Chatbot Engine theo nguyên tắc Khái niệm Gốc, Tách biệt Chiều Thời gian và Phạm vi Quyền hạn (Scope-Aware)
+
+#### Mô tả:
+- **Tách biệt Thuộc tính Gốc và Chiều Thời gian:**
+  - Bổ sung thuộc tính chuẩn tắc `CHECKIN_STATUS` vào `AttributeKey` (giữ `TODAY_CHECKIN_STATUS` làm alias tương thích ngược).
+  - Nâng cấp `TimeWindow` thành chiều trực giao đầy đủ (`yesterday()`, `tomorrow()`, `today()`, `at(date, time)`), hỗ trợ `isFuture()`, `isPast()`, `isToday()` và tự động sinh nhãn mô tả thời gian chuẩn xác (`describeDateLabel()`).
+  - Thay thế việc hardcode "Hôm nay (%s)" trong `QueryPlanExecutor` bằng nhãn thời gian động (`"Hôm qua (06/11/2026)"`, `"Hôm nay (07/11/2026)"`, `"Ngày 05/11/2026"`).
+- **Logic Thời gian Tương lai ($t > \text{now}$):**
+  - Ngăn chặn việc truy vấn chấm công cho các ngày tương lai; giải thích rõ ngày chưa diễn ra và tự động gợi ý lịch phân ca hợp lệ (`ASSIGNED_SHIFT`) nếu có.
+- **Khử nhập nhằng từ loại và Nhận diện đại từ sở hữu:**
+  - Bổ sung `DEPARTMENT_POSSESSIVE_PATTERN` nhận diện trọn vẹn các cấu trúc sở hữu (`"phòng của tôi"`, `"phòng mình"`, `"bộ phận của tôi"`) và ưu tiên anchor về `SeedType.SELF`.
+  - Phân định rõ: khi từ `"nhân sự / nhân viên"` đi kèm giới từ `"trong / của / thuộc"` phòng ban, luôn xác định là quan hệ thành viên `RelationOp.MEMBERS`, ngăn chặn việc tóm nhầm thành tên `Phòng Nhân sự`.
+- **Kế thừa ngữ cảnh thông minh & Nhận biết Phạm vi quyền hạn (Scope-Aware):**
+  - Đại từ tập hợp (`"mọi người"`, `"tất cả mọi người"`) ưu tiên kế thừa từ Active Context (`CONTEXT_DEPARTMENT` / `CONTEXT_USER`). Khi không có ngữ cảnh, tự động đối chiếu theo quyền hạn của người hỏi (Quản lý phòng ban mặc định tra cứu phòng ban của mình).
+  - Tinh chỉnh phản hồi lượng từ toàn thể (`UNIVERSAL_ALL`): Nhân viên thông thường (`ROLE_EMPLOYEE`) được báo cáo trực tiếp trạng thái của bản thân và giải thích ranh giới quyền hạn; triệt tiêu hoàn toàn các thông báo toán học vô nghĩa như `"Còn 0 nhân sự chưa thỏa mãn:"`.
+- **Xác minh kiểm thử:** Bộ kiểm thử `PropositionalLogicQueryPlanTest` đạt 14/14 tests PASS; toàn bộ regression suite Chatbot đạt 100% PASS.
+
 2026-11-07 ; Added - Bổ sung ràng buộc lực lượng tập hợp (exact cardinality constraint) cho truy vấn ngữ cảnh chatbot
 
 #### Mô tả:

@@ -28,6 +28,10 @@ public record ProjectionClause(
         return new ProjectionClause(attr, QueryOp.ASK, null, TimeWindow.today(), 1);
     }
 
+    public static ProjectionClause ask(AttributeKey attr, TimeWindow timeWindow) {
+        return new ProjectionClause(attr, QueryOp.ASK, null, timeWindow, 1);
+    }
+
     public static ProjectionClause verify(AttributeKey attr, Object claimed) {
         return new ProjectionClause(attr, QueryOp.VERIFY, claimed, TimeWindow.today(), 1);
     }

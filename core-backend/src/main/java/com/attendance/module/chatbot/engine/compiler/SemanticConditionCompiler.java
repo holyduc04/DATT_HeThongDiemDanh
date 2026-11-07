@@ -61,6 +61,9 @@ public class SemanticConditionCompiler {
     private static final Pattern CONTEXT_DEPT_PATTERN = Pattern.compile(
             "(?iu)(?:\\s|^)(phòng ban đó|bộ phận đó|phòng đó|đơn vị đó|phòng ấy|bộ phận ấy|phong ban do|bo phan do|phong do|don vi do|phong ay|bo phan ay)(?=\\s|[?!.,;:]|$)"
     );
+    private static final Pattern DEPARTMENT_POSSESSIVE_PATTERN = Pattern.compile(
+            "(?iu)(?:\\s|^)(?:phòng|bộ phận|ban|đơn vị)\\s*(?:của\\s*)?(?:tôi|mình|em|anh|chị|chúng tôi|chúng mình|ca nhan|cá nhân)(?=\\s|[?!.,;:]|$)"
+    );
     private static final Pattern CONTEXT_BRANCH_PATTERN = Pattern.compile(
             "(?iu)(?:\\s|^)(chi nhánh đó|cơ sở đó|chi nhánh ấy|chi nhanh do|co so do|chi nhanh ay)(?=\\s|[?!.,;:]|$)"
     );
@@ -536,6 +539,11 @@ public class SemanticConditionCompiler {
     private SeedSpec detectSeed(String rawQuery, float[] queryVec, User currentUser) {
         String normalizedQuery = stripAccents(rawQuery.toLowerCase());
 
+        // Ưu tiên cao nhất: Đại từ sở hữu phòng ban ("phòng của tôi", "phòng mình", "bộ phận của tôi") -> SELF
+        if (DEPARTMENT_POSSESSIVE_PATTERN.matcher(rawQuery).find()) {
+            return SeedSpec.self();
+        }
+
         // A. Thử tìm tên User cụ thể trong DB
         if (userRepository != null) {
             List<User> users = userRepository.findAll();
@@ -604,6 +612,29 @@ public class SemanticConditionCompiler {
             return SeedSpec.contextUser();
         }
 
+        // D2. Kiểm tra Đại từ tập hợp ("mọi người", "tất cả mọi người", "các bạn")
+        boolean isAllPeopleCue = rawQuery.matches("(?iu).*(?:mọi người|moi nguoi|tất cả mọi người|tat ca moi nguoi|các bạn|cac ban).*");
+        boolean isExplicitCompany = rawQuery.matches("(?iu).*(?:toàn công ty|toan cong ty|toàn thể công ty|toan the cong ty|cả công ty|ca cong ty|toàn hệ thống|toan he thong).*");
+        if (isAllPeopleCue && !isExplicitCompany) {
+            if (conversationEntityMemory != null && currentUser != null) {
+                var snapOpt = conversationEntityMemory.getSnapshot(currentUser.getId());
+                if (snapOpt.isPresent()) {
+                    var snap = snapOpt.get();
+                    if (snap.resolvedDepartment() != null) {
+                        return SeedSpec.contextDepartment();
+                    } else if (!snap.resolvedUsers().isEmpty()) {
+                        return SeedSpec.contextUser();
+                    } else if (snap.resolvedBranch() != null) {
+                        return SeedSpec.contextBranch();
+                    }
+                }
+            }
+            // Nếu không có ngữ cảnh nhưng người hỏi là Quản lý -> Scope tự nhiên là phòng ban mình quản lý
+            if (currentUser != null && "ROLE_MANAGER".equalsIgnoreCase(currentUser.getRole())) {
+                return SeedSpec.self();
+            }
+        }
+
         // E. Nếu là câu hỏi lược giản nối tiếp ("Thế còn số ngày phép thì sao?") không có chủ ngữ mới và không nhắc "tôi/mình/em"
         boolean hasSelfWord = rawQuery.matches("(?iu).*(?:\\s|^)(?:tôi|mình|em|cá nhân|toi|minh|ca nhan)(?:\\s|[?!.,;:]|$).*");
         if (!hasSelfWord && ELLIPTICAL_PATTERN.matcher(rawQuery).matches()
@@ -655,18 +686,24 @@ public class SemanticConditionCompiler {
         if (!hasDeptCue) {
             return null;
         }
-        // Nếu đang hỏi đại từ ngữ cảnh "phòng đó / bộ phận đó / phòng mình / phòng tôi" thì để bước sau xử lý
+        // Nếu đang hỏi đại từ ngữ cảnh hoặc đại từ sở hữu "phòng của tôi / phòng mình" thì để bước sau xử lý
         if (CONTEXT_DEPT_PATTERN.matcher(rawQuery).find()
-                || rawQuery.matches("(?iu).*(?:phòng mình|phòng tôi|bộ phận mình|bộ phận của tôi|phong minh|phong toi).*")) {
+                || DEPARTMENT_POSSESSIVE_PATTERN.matcher(rawQuery).find()
+                || rawQuery.matches("(?iu).*(?:phòng|bộ phận|ban|đơn vị)\\s*(?:của\\s*)?(?:tôi|mình|em|anh|chị|chúng tôi|chúng mình).*")
+                || rawQuery.matches("(?iu).*(?:phong|bo phan|ban|don vi)\\s*(?:cua\\s*)?(?:toi|minh|em|anh|chi).*")) {
             return null;
         }
 
         // 1. Thử khớp tên cốt lõi của phòng ban (bỏ tiền tố "phòng / ban / bộ phận")
+        boolean isMembershipReference = rawQuery.matches("(?iu).*(?:nhân sự|nhan su|nhân viên|nhan vien|thành viên|thanh vien)\\s+(?:trong|ở|tại|thuộc|của|o|tai|thuoc|cua)\\s+.*");
         for (Department d : departments) {
             if (d.getDepartmentName() == null) continue;
             String coreName = stripAccents(d.getDepartmentName().toLowerCase())
                     .replaceAll("^(?:phong|ban|bo phan|don vi)\\s+", "")
                     .trim();
+            if (isMembershipReference && (coreName.equals("nhan su") || coreName.equals("nhân sự"))) {
+                continue; // "nhân sự trong phòng..." là từ chỉ quan hệ thành viên, không phải Phòng Nhân sự
+            }
             if (coreName.length() >= 4 && normalizedQuery.contains(coreName)) {
                 return d;
             }
@@ -999,6 +1036,7 @@ public class SemanticConditionCompiler {
             }
 
             // 1. ATTENDANCE DOMAIN
+            TimeWindow attTimeWindow = extractTimeWindow(trimmed.isEmpty() ? rawQuery : trimmed);
             if (maxSim == simLate) {
                 String cleanClause = DISTRACTOR_LOC_PATTERN.matcher(trimmed).replaceAll(" ");
                 Matcher unitMatcher = LATE_COUNT_UNIT_PATTERN.matcher(cleanClause);
@@ -1020,37 +1058,37 @@ public class SemanticConditionCompiler {
                         ));
                     } catch (Exception ignored) {
                         predicates.add(new ConditionNode.AtomicPredicateNode(
-                                AttributeKey.TODAY_CHECKIN_STATUS,
+                                AttributeKey.CHECKIN_STATUS,
                                 ComparisonOp.EQ,
                                 AttendanceStatus.LATE.name(),
-                                new TimeWindow("TODAY", LocalDate.now(), null)
+                                attTimeWindow
                         ));
                     }
                 } else {
                     predicates.add(new ConditionNode.AtomicPredicateNode(
-                            AttributeKey.TODAY_CHECKIN_STATUS,
+                            AttributeKey.CHECKIN_STATUS,
                             ComparisonOp.EQ,
                             AttendanceStatus.LATE.name(),
-                            new TimeWindow("TODAY", LocalDate.now(), null)
+                            attTimeWindow
                     ));
                 }
                 continue;
             }
             if (maxSim == simNotCheckedIn) {
                 predicates.add(new ConditionNode.AtomicPredicateNode(
-                        AttributeKey.TODAY_CHECKIN_STATUS,
+                        AttributeKey.CHECKIN_STATUS,
                         ComparisonOp.IS_EMPTY,
                         null,
-                        new TimeWindow("TODAY", LocalDate.now(), null)
+                        attTimeWindow
                 ));
                 continue;
             }
             if (maxSim == simOnTime && simOnTime > 0.30) {
                 predicates.add(new ConditionNode.AtomicPredicateNode(
-                        AttributeKey.TODAY_CHECKIN_STATUS,
+                        AttributeKey.CHECKIN_STATUS,
                         ComparisonOp.EQ,
                         AttendanceStatus.ON_TIME.name(),
-                        new TimeWindow("TODAY", LocalDate.now(), null)
+                        attTimeWindow
                 ));
                 continue;
             }
@@ -1249,7 +1287,8 @@ public class SemanticConditionCompiler {
                 claimedValue = extractClaimedValue(trimmed, attr);
             }
 
-            projections.add(new ProjectionClause(attr, clauseOp, claimedValue, null));
+            TimeWindow projWindow = extractTimeWindow(trimmed.isEmpty() ? rawQuery : trimmed);
+            projections.add(new ProjectionClause(attr, clauseOp, claimedValue, projWindow));
         }
 
         if (projections.isEmpty()) {
@@ -1333,9 +1372,46 @@ public class SemanticConditionCompiler {
             return new TimeWindow("MONTH", LocalDate.now(), null);
         }
         if (attr == AttributeKey.CHECKIN_TIME || attr == AttributeKey.CHECKOUT_TIME) {
-            return new TimeWindow("TODAY", LocalDate.now(), null);
+            return extractTimeWindow(clause);
         }
         return null;
+    }
+
+    public TimeWindow extractTimeWindow(String text) {
+        if (text == null || text.isBlank()) return TimeWindow.today();
+        String lower = text.toLowerCase(Locale.ROOT);
+
+        // 1. Hôm qua
+        if (lower.matches("(?iu).*(?:\\s|^)(?:hôm qua|hom qua|ngay hom qua|ngày hôm qua)(?:\\s|[?!.,;:]|$).*")) {
+            return TimeWindow.yesterday();
+        }
+        // 2. Ngày mai
+        if (lower.matches("(?iu).*(?:\\s|^)(?:ngày mai|ngay mai|sáng mai|chiều mai|toi mai|tối mai)(?:\\s|[?!.,;:]|$).*")) {
+            return TimeWindow.tomorrow();
+        }
+        // 3. Ngày cụ thể (dd/MM/yyyy hoặc dd/MM hoặc dd-MM)
+        Matcher dateMatcher = Pattern.compile("(?i)(?:ngày|ngay)\\s+(\\d{1,2})[/-](\\d{1,2})(?:[/-](\\d{4}))?").matcher(text);
+        if (dateMatcher.find()) {
+            try {
+                int day = Integer.parseInt(dateMatcher.group(1));
+                int month = Integer.parseInt(dateMatcher.group(2));
+                int year = dateMatcher.group(3) != null ? Integer.parseInt(dateMatcher.group(3)) : LocalDate.now().getYear();
+                return TimeWindow.at(LocalDate.of(year, month, day), null);
+            } catch (Exception ignored) {}
+        }
+        // 4. Tháng
+        if (lower.matches("(?iu).*(?:\\s|^)(?:tháng này|thang nay|trong tháng)(?:\\s|[?!.,;:]|$).*")) {
+            return TimeWindow.thisMonth();
+        }
+        Matcher monthMatcher = Pattern.compile("(?i)(?:tháng|thang)\\s+(\\d{1,2})(?:[/-](\\d{4}))?").matcher(text);
+        if (monthMatcher.find()) {
+            try {
+                int month = Integer.parseInt(monthMatcher.group(1));
+                int year = monthMatcher.group(2) != null ? Integer.parseInt(monthMatcher.group(2)) : LocalDate.now().getYear();
+                return new TimeWindow("MONTH", LocalDate.of(year, month, 1), null);
+            } catch (Exception ignored) {}
+        }
+        return TimeWindow.today();
     }
 
     private double getMaxAttributeSimilarity(float[] vec) {

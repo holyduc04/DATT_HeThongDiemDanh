@@ -96,7 +96,7 @@ public class AttributeDataProvider {
             case SHIFT_STANDARD_HOURS -> 8.0;
             case STANDARD_WORKING_DAYS -> 22;
             case ASSIGNED_SHIFT -> resolveAssignedShift(userId, refDate);
-            case TODAY_CHECKIN_STATUS -> resolveTodayStatus(userId, refDate);
+            case CHECKIN_STATUS, TODAY_CHECKIN_STATUS -> resolveTodayStatus(userId, refDate);
             case CHECKIN_TIME -> resolveCheckInTime(userId, refDate);
             case CHECKOUT_TIME -> resolveCheckOutTime(userId, refDate);
             case MONTHLY_WORKING_DAYS -> resolveMonthlyWorkingDays(userId, refDate);

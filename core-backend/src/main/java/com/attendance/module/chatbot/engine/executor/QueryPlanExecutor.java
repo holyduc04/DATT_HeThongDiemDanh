@@ -770,21 +770,37 @@ public class QueryPlanExecutor {
             notMatching.removeAll(matchingUserIds);
             notMatching.removeAll(unauthorizedUserIds);
 
-            if (notMatching.isEmpty() && unauthorizedUserIds.isEmpty()) {
-                sb.append(String.format("Đúng vậy, **tất cả** nhân sự trong nhóm (%d người) đều thỏa mãn điều kiện:\n", candidateUserIds.size()));
-                for (Long uid : candidateUserIds) {
-                    appendPublicUserLine(sb, uid);
+            boolean isRegularEmployee = currentUser != null && "ROLE_EMPLOYEE".equalsIgnoreCase(currentUser.getRole());
+            if (isRegularEmployee && !unauthorizedUserIds.isEmpty()) {
+                if (matchingUserIds.contains(currentUser.getId())) {
+                    return "Bạn đã check-in đúng giờ. Dữ liệu chấm công của các đồng nghiệp còn lại trong danh sách được bảo mật do bạn không có quyền quản lý.";
+                } else {
+                    return "Dữ liệu chấm công của nhóm này được bảo mật. Với vai trò Nhân viên, bạn chỉ có thể tra cứu thông tin chấm công của chính mình.";
+                }
+            }
+
+            if (notMatching.isEmpty()) {
+                if (unauthorizedUserIds.isEmpty()) {
+                    sb.append(String.format("Đúng vậy, **tất cả** nhân sự trong nhóm (%d người) đều thỏa mãn điều kiện:\n", candidateUserIds.size()));
+                    for (Long uid : candidateUserIds) {
+                        appendPublicUserLine(sb, uid);
+                    }
+                } else {
+                    sb.append(String.format("Trong phạm vi bạn có quyền xem (%d nhân sự), tất cả đều thỏa mãn điều kiện:\n", matchingUserIds.size()));
+                    for (Long uid : matchingUserIds) {
+                        appendPublicUserLine(sb, uid);
+                    }
+                    sb.append(String.format("\n*(Lưu ý: Có %d nhân sự không thể xác minh do nằm ngoài phạm vi quyền hạn của bạn)*", unauthorizedUserIds.size()));
                 }
             } else {
                 sb.append(String.format("Chưa đủ. Hiện tại có **%d/%d** nhân sự thỏa mãn điều kiện. Còn **%d** nhân sự chưa thỏa mãn:\n",
-                        matchingUserIds.size(), candidateUserIds.size(), notMatching.size()));
+                        matchingUserIds.size(), candidateUserIds.size() - unauthorizedUserIds.size(), notMatching.size()));
                 for (Long uid : notMatching) {
                     appendPublicUserLine(sb, uid);
                 }
-            }
-            if (!unauthorizedUserIds.isEmpty()) {
-                sb.append("\n*(Lưu ý: Có ").append(unauthorizedUserIds.size())
-                        .append(" nhân sự không thể xác minh do nằm ngoài phạm vi quyền hạn của bạn)*");
+                if (!unauthorizedUserIds.isEmpty()) {
+                    sb.append(String.format("\n*(Lưu ý: Có %d nhân sự không thể xác minh do nằm ngoài phạm vi quyền hạn của bạn)*", unauthorizedUserIds.size()));
+                }
             }
             return sb.toString().trim();
         }
@@ -1057,11 +1073,31 @@ public class QueryPlanExecutor {
             AttributeKey attr,
             ProjectionClause proj) {
 
-        LocalDate today = (proj != null && proj.timeWindow() != null && proj.timeWindow().date() != null)
+        LocalDate queryDate = (proj != null && proj.timeWindow() != null && proj.timeWindow().date() != null)
                 ? proj.timeWindow().date() : LocalDate.now();
         TimeWindow window = proj != null ? proj.timeWindow() : null;
+        String dateLabel = window != null ? window.describeDateLabel() : ("Ngày " + queryDate.format(DATE_FMT));
 
-        if (attr == AttributeKey.TODAY_CHECKIN_STATUS || attr == AttributeKey.CHECKIN_TIME || attr == AttributeKey.CHECKOUT_TIME) {
+        if (attr == AttributeKey.CHECKIN_STATUS || attr == AttributeKey.TODAY_CHECKIN_STATUS
+                || attr == AttributeKey.CHECKIN_TIME || attr == AttributeKey.CHECKOUT_TIME) {
+
+            // Temporal Reasoning: Nếu ngày được hỏi là tương lai (> hôm nay)
+            if (queryDate.isAfter(LocalDate.now())) {
+                Object shiftObj = dataProvider.getAttributeValue(targetUserId, AttributeKey.ASSIGNED_SHIFT, window);
+                if (isSelf) {
+                    if (shiftObj != null && !"Không có ca".equals(shiftObj.toString())) {
+                        return String.format("Chào %s,\n\n%s chưa diễn ra nên bạn chưa thể điểm danh. Theo lịch phân ca, bạn được phân công: **%s**. Bạn nhớ check-in đúng giờ nha!",
+                                fullName, dateLabel, shiftObj);
+                    } else {
+                        return String.format("Chào %s,\n\n%s chưa diễn ra nên chưa có dữ liệu điểm danh. Hệ thống cũng chưa ghi nhận ca làm việc nào được phân công cho bạn vào ngày này.",
+                                fullName, dateLabel);
+                    }
+                } else {
+                    return String.format("%s chưa diễn ra nên chưa có dữ liệu điểm danh của **%s**.",
+                            dateLabel, fullName);
+                }
+            }
+
             Object statusObj = dataProvider.getAttributeValue(targetUserId, AttributeKey.TODAY_CHECKIN_STATUS, window);
             Object inObj = dataProvider.getAttributeValue(targetUserId, AttributeKey.CHECKIN_TIME, window);
             Object outObj = dataProvider.getAttributeValue(targetUserId, AttributeKey.CHECKOUT_TIME, window);
@@ -1074,29 +1110,34 @@ public class QueryPlanExecutor {
 
             if (isSelf) {
                 if ("Chưa chấm công".equals(statusStr) || "Chưa check-in".equals(inStr)) {
-                    return String.format("Chào %s,\n\nHôm nay (%s), hệ thống ghi nhận bạn **chưa chấm công** (chưa check-in). Hãy nhớ điểm danh đúng quy định nhé!",
-                            fullName, today.format(DATE_FMT));
+                    if (queryDate.equals(LocalDate.now())) {
+                        return String.format("Chào %s,\n\n%s, hệ thống ghi nhận bạn **chưa chấm công** (chưa check-in). Hãy nhớ điểm danh đúng quy định nhé!",
+                                fullName, dateLabel);
+                    } else {
+                        return String.format("Chào %s,\n\n%s, hệ thống ghi nhận bạn **không có dữ liệu chấm công** (chưa điểm danh hoặc vắng mặt).",
+                                fullName, dateLabel);
+                    }
                 }
-                return String.format("Chào %s,\n\nHôm nay (%s), bạn đã check-in lúc **%s** (Trạng thái: **%s**)%s.",
-                        fullName, today.format(DATE_FMT), inStr, statusStr,
+                return String.format("Chào %s,\n\n%s, bạn đã check-in lúc **%s** (Trạng thái: **%s**)%s.",
+                        fullName, dateLabel, inStr, statusStr,
                         !"Chưa check-out".equals(outStr) ? " và check-out lúc **" + outStr + "**" : " (hiện tại bạn **chưa check-out**)");
             } else {
-                return String.format("Thông tin điểm danh ngày %s của **%s**:\n- Trạng thái: **%s**\n- Giờ vào: **%s**\n- Giờ ra: **%s**",
-                        today.format(DATE_FMT), fullName, statusStr, inStr, outStr);
+                return String.format("Thông tin điểm danh %s của **%s**:\n- Trạng thái: **%s**\n- Giờ vào: **%s**\n- Giờ ra: **%s**",
+                        dateLabel, fullName, statusStr, inStr, outStr);
             }
         }
 
         if (attr == AttributeKey.LEAVE_BALANCE) {
             Object balance = dataProvider.getAttributeValue(targetUserId, AttributeKey.LEAVE_BALANCE, window);
             return String.format("Dữ liệu quản lý phép năm %d của **%s**:\n- Số ngày phép năm khả dụng: **%s ngày**",
-                    today.getYear(), fullName, balance != null ? balance.toString() : "0");
+                    queryDate.getYear(), fullName, balance != null ? balance.toString() : "0");
         }
 
         if (attr == AttributeKey.MONTHLY_LATE_COUNT || attr == AttributeKey.MONTHLY_WORKING_DAYS) {
             Object lateCount = dataProvider.getAttributeValue(targetUserId, AttributeKey.MONTHLY_LATE_COUNT, window);
             Object workDays = dataProvider.getAttributeValue(targetUserId, AttributeKey.MONTHLY_WORKING_DAYS, window);
             return String.format("Thống kê chấm công tháng %d/%d của **%s**:\n- Số ngày đã đi làm: **%s ngày**\n- Số lần đi muộn: **%s lần**",
-                    today.getMonthValue(), today.getYear(), fullName, workDays, lateCount);
+                    queryDate.getMonthValue(), queryDate.getYear(), fullName, workDays, lateCount);
         }
 
         if (attr == AttributeKey.LINE_MANAGER) {

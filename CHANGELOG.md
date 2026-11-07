@@ -1,5 +1,12 @@
 # Changelog
 
+2026-11-07 ; Fixed - Tái cấu trúc Chatbot Engine theo Khái niệm Gốc, Chiều Thời gian và Phạm vi Quyền hạn
+
+#### Mô tả:
+- Chuẩn hóa thuộc tính gốc `CHECKIN_STATUS` tách biệt với chiều thời gian `TimeWindow` (hôm qua, hôm nay, ngày mai, ngày cụ thể), khắc phục lỗi hardcode nhãn ngày và hỗ trợ logic thời gian tương lai.
+- Khử nhập nhằng từ loại giữa quan hệ thành viên và tên phòng ban; nhận diện đại từ sở hữu ("phòng của tôi") và kế thừa ngữ cảnh ("mọi người").
+- Phản hồi lượng từ nhận biết vai trò (Scope-Aware): báo cáo đúng quyền hạn và xóa bỏ các thông báo số học máy móc.
+
 2026-11-07 ; Added - Ràng buộc lực lượng tập hợp đối tượng ngữ cảnh trong Chatbot Engine
 
 #### Mô tả:

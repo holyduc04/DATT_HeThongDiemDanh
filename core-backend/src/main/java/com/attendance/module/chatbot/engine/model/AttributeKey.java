@@ -76,6 +76,12 @@ public enum AttributeKey {
     ),
 
     // === ATTENDANCE DOMAIN (PROTECTED) ===
+    CHECKIN_STATUS(
+            BusinessDomain.ATTENDANCE,
+            VisibilityTier.PROTECTED,
+            List.of("attendance:read", "timesheet:confirm_dept", "attendance:approve_remote"),
+            "Trạng thái điểm danh chấm công đúng giờ đi muộn vắng mặt vào ca"
+    ),
     TODAY_CHECKIN_STATUS(
             BusinessDomain.ATTENDANCE,
             VisibilityTier.PROTECTED,
