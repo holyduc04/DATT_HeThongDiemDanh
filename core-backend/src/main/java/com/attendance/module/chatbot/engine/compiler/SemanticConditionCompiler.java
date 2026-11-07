@@ -273,8 +273,9 @@ public class SemanticConditionCompiler {
 
     private void logParsedPlan(String source, String rawQuery, StructuredQueryPlan plan) {
         SubjectPipeline pipeline = plan.subjectPipeline();
-        log.info("CHATBOT_PARSE source={} query={} seed={} steps={} conditions={} projections={}",
-                source, oneLine(rawQuery), pipeline != null ? pipeline.seed() : null,
+        log.info("CHATBOT_PARSE source={} query={} quantifier={} targetCardinality={} seed={} steps={} conditions={} projections={}",
+                source, oneLine(rawQuery), plan.quantifier(), plan.targetCardinality(),
+                pipeline != null ? pipeline.seed() : null,
                 pipeline != null ? pipeline.steps() : null, plan.conditionTree(), plan.projections());
     }
 

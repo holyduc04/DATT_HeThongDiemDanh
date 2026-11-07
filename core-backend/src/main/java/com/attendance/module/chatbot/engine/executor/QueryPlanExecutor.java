@@ -190,8 +190,9 @@ public class QueryPlanExecutor {
         }
         StructuredQueryPlan parsedPlan = plan;
         plan = normalizePlan(plan);
-        log.info("CHATBOT_EXECUTION_PLAN normalized={} seed={} steps={} conditions={} projections={}",
-                !plan.equals(parsedPlan), plan.subjectPipeline() != null ? plan.subjectPipeline().seed() : null,
+        log.info("CHATBOT_EXECUTION_PLAN normalized={} query={} quantifier={} targetCardinality={} seed={} steps={} conditions={} projections={}",
+                !plan.equals(parsedPlan), oneLine(plan.rawQuery()), plan.quantifier(), plan.targetCardinality(),
+                plan.subjectPipeline() != null ? plan.subjectPipeline().seed() : null,
                 plan.subjectPipeline() != null ? plan.subjectPipeline().steps() : null,
                 plan.conditionTree(), plan.projections());
         if (plan.subjectPipeline() == null) {
@@ -317,6 +318,10 @@ public class QueryPlanExecutor {
         Set<Long> unauthorizedUserIds = evalResult != null && evalResult.unauthorizedUserIds() != null
                 ? new LinkedHashSet<>(evalResult.unauthorizedUserIds())
                 : new LinkedHashSet<>();
+
+        log.info("CHATBOT_LOGIC_EVAL candidates={} matching={} unauthorized={} quantifier={} targetCardinality={}",
+                candidateUserIds.size(), matchingUserIds.size(), unauthorizedUserIds.size(),
+                plan.quantifier(), plan.targetCardinality());
 
         List<ProjectionClause> projections = (plan.projections() != null && !plan.projections().isEmpty())
                 ? plan.projections()
@@ -451,6 +456,12 @@ public class QueryPlanExecutor {
         return Normalizer.normalize(text != null ? text.toLowerCase(Locale.ROOT).replace('đ', 'd') : "",
                 Normalizer.Form.NFD).replaceAll("\\p{InCombiningDiacriticalMarks}+", "")
                 .replaceAll("\\s+", " ").trim();
+    }
+
+    private String oneLine(String text) {
+        if (text == null) return null;
+        String cleaned = text.replaceAll("[\\r\\n\\t]+", " ");
+        return cleaned.length() <= 500 ? cleaned : cleaned.substring(0, 500) + "…";
     }
 
     private boolean hasConflictingDirectorTitle(User user) {

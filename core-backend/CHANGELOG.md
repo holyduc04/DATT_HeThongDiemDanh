@@ -9,6 +9,7 @@
   - Thiếu đối tượng (ngữ cảnh chỉ có 1 nhưng hỏi 2): gửi câu hỏi làm rõ người dùng muốn tra cứu thêm ai, tuyệt đối không suy diễn.
   - Thừa đối tượng (ngữ cảnh có 3 nhưng hỏi 2): yêu cầu người dùng xác định rõ 2 nhân sự cụ thể nào, ngăn chặn việc tự ý chọn 2 người gần nhất.
 - Bổ sung 3 unit tests nâng cao trong `PropositionalLogicQueryPlanTest` xác minh đầy đủ các kịch bản khớp đúng, thiếu và thừa đối tượng. Toàn bộ test suite Chatbot đạt 100% PASS.
+- Bổ sung log có cấu trúc từ truy vấn gốc (query) đến logic mệnh đề và đánh giá tập hợp: `CHATBOT_PARSE` và `CHATBOT_EXECUTION_PLAN` bổ sung `quantifier`, `targetCardinality`; thêm `CHATBOT_LOGIC_EVAL` ghi lại kích thước tập `candidates`, `matching`, `unauthorized` và lượng từ thực thi.
 
 2026-11-07 ; Added - Nâng cấp mô hình logic mệnh đề, đại số tập hợp và lượng từ truy vấn chatbot
 
