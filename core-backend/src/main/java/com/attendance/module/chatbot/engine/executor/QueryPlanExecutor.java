@@ -154,7 +154,7 @@ public class QueryPlanExecutor {
                 return new StructuredQueryPlan(plan.rawQuery(), pipeline, null,
                         List.of(new ProjectionClause(AttributeKey.USER_FULL_NAME, original.queryOp(), null,
                                 original.timeWindow(), original.topLimit())),
-                        plan.quantifier());
+                        plan.quantifier(), plan.targetCardinality());
             }
         }
         if (pipeline.seed() != null && (pipeline.seed().type() == SeedType.NAMED_DEPARTMENT
@@ -168,7 +168,7 @@ public class QueryPlanExecutor {
         }
         List<ProjectionClause> original = plan.projections();
         if (original == null || original.isEmpty()) {
-            return new StructuredQueryPlan(plan.rawQuery(), pipeline, plan.conditionTree(), original, plan.quantifier());
+            return new StructuredQueryPlan(plan.rawQuery(), pipeline, plan.conditionTree(), original, plan.quantifier(), plan.targetCardinality());
         }
         boolean managerIsAlreadyTarget = !steps.isEmpty() && steps.get(steps.size() - 1) == RelationOp.MANAGER;
         LinkedHashSet<ProjectionClause> canonical = new LinkedHashSet<>();
@@ -181,7 +181,7 @@ public class QueryPlanExecutor {
                 canonical.add(projection);
             }
         }
-        return new StructuredQueryPlan(plan.rawQuery(), pipeline, plan.conditionTree(), List.copyOf(canonical), plan.quantifier());
+        return new StructuredQueryPlan(plan.rawQuery(), pipeline, plan.conditionTree(), List.copyOf(canonical), plan.quantifier(), plan.targetCardinality());
     }
 
     public ExecutionResult execute(StructuredQueryPlan plan, User currentUser) {
@@ -282,6 +282,33 @@ public class QueryPlanExecutor {
             }
         }
 
+        // 1c. Kiểm tra ràng buộc số lượng đối tượng quy chiếu (Exact Cardinality Constraint: "2 người này", "cả hai")
+        if (plan.targetCardinality() != null && plan.subjectPipeline() != null && plan.subjectPipeline().seed() != null
+                && (plan.subjectPipeline().seed().type() == SeedType.CONTEXT_USER || plan.subjectPipeline().seed().type() == SeedType.CONTEXT_DEPARTMENT)) {
+            int requestedK = plan.targetCardinality();
+            int actualCount = candidateUserIds.size();
+
+            if (actualCount != requestedK && actualCount > 0) {
+                String cardinalityClarification;
+                String existingNames = getNamesString(candidateUserIds);
+                if (actualCount < requestedK) {
+                    cardinalityClarification = String.format("Trong ngữ cảnh câu hỏi trước chỉ có %d nhân sự (%s). Bạn muốn tra cứu thêm thông tin của nhân sự nào nữa?",
+                            actualCount, existingNames);
+                } else {
+                    cardinalityClarification = String.format("Danh sách ở câu hỏi trước có %d nhân sự (%s). Bạn muốn tra cứu thông tin của %d nhân sự cụ thể nào?",
+                            actualCount, existingNames, requestedK);
+                }
+                return new ExecutionResult(
+                        plan,
+                        Collections.emptySet(),
+                        Collections.emptySet(),
+                        Collections.emptySet(),
+                        cardinalityClarification,
+                        ResolutionStatus.CLARIFICATION
+                );
+            }
+        }
+
         // 2. Evaluate condition tree with RBAC Pre-filter
         ConditionTreeEvaluator.EvaluationResult evalResult = evaluator.evaluate(plan.conditionTree(), candidateUserIds, currentUser);
         Set<Long> matchingUserIds = evalResult != null && evalResult.matchingUserIds() != null
@@ -370,6 +397,9 @@ public class QueryPlanExecutor {
             return "Có nhiều đối tượng phù hợp. Bạn vui lòng cho biết tên đầy đủ hoặc chi nhánh của người/phòng ban cần tra cứu.";
         }
         if (seeds.size() > 1 && seed.type() == SeedType.CONTEXT_USER
+                && plan.targetCardinality() == null
+                && plan.quantifier() != QuantifierType.UNIVERSAL_ALL
+                && plan.quantifier() != QuantifierType.EXISTS_ANY
                 && plan.projections().stream().anyMatch(p -> p.queryOp() == QueryOp.ASK)) {
             return "Câu trước có nhiều nhân sự. Bạn muốn hỏi người nào? Vui lòng nêu tên cụ thể.";
         }
@@ -1362,6 +1392,18 @@ public class QueryPlanExecutor {
             sb.append("Bạn muốn kiểm tra thông tin cho nhóm nhân sự nào (ví dụ: phòng ban, chi nhánh của bạn hay một bộ phận cụ thể)?");
         }
         return sb.toString();
+    }
+
+    private String getNamesString(Set<Long> userIds) {
+        if (userIds == null || userIds.isEmpty()) return "";
+        List<String> names = new ArrayList<>();
+        for (Long uid : userIds) {
+            User u = userRepository.findById(uid).orElse(null);
+            if (u != null && u.getFullName() != null && !u.getFullName().isBlank()) {
+                names.add(u.getFullName());
+            }
+        }
+        return String.join(", ", names);
     }
 
     private void appendPublicUserLine(StringBuilder sb, Long userId) {

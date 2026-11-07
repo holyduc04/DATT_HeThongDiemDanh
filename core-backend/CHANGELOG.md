@@ -1,5 +1,15 @@
 # Core Backend Changelog
 
+2026-11-07 ; Added - Bổ sung ràng buộc lực lượng tập hợp (exact cardinality constraint) cho truy vấn ngữ cảnh chatbot
+
+#### Mô tả:
+- Thêm trường `targetCardinality` vào `StructuredQueryPlan`, `StructuredQueryPlanDecoder` và `SemanticConditionCompiler` nhằm hỗ trợ các câu hỏi tham chiếu đại từ chỉ định kèm số lượng (ví dụ: *"2 người này có chức vụ gì?"*, *"cả 2 người đó"*).
+- Tích hợp kiểm tra lực lượng tập hợp chặt chẽ trong `QueryPlanExecutor`:
+  - Khớp đúng số lượng: thực thi phép chiếu thuộc tính và hiển thị chi tiết cho từng cá nhân trong tập hợp.
+  - Thiếu đối tượng (ngữ cảnh chỉ có 1 nhưng hỏi 2): gửi câu hỏi làm rõ người dùng muốn tra cứu thêm ai, tuyệt đối không suy diễn.
+  - Thừa đối tượng (ngữ cảnh có 3 nhưng hỏi 2): yêu cầu người dùng xác định rõ 2 nhân sự cụ thể nào, ngăn chặn việc tự ý chọn 2 người gần nhất.
+- Bổ sung 3 unit tests nâng cao trong `PropositionalLogicQueryPlanTest` xác minh đầy đủ các kịch bản khớp đúng, thiếu và thừa đối tượng. Toàn bộ test suite Chatbot đạt 100% PASS.
+
 2026-11-07 ; Added - Nâng cấp mô hình logic mệnh đề, đại số tập hợp và lượng từ truy vấn chatbot
 
 #### Mô tả:

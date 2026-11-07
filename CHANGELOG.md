@@ -1,5 +1,11 @@
 # Changelog
 
+2026-11-07 ; Added - Ràng buộc lực lượng tập hợp đối tượng ngữ cảnh trong Chatbot Engine
+
+#### Mô tả:
+- Bổ sung `targetCardinality` vào mô hình truy vấn có cấu trúc để xử lý chính xác đại từ kèm số lượng ("2 người này có chức vụ gì?").
+- Kiểm soát ngữ cảnh nghiêm ngặt: yêu cầu người dùng làm rõ khi số lượng đối tượng trong ngữ cảnh trước không khớp với yêu cầu (thiếu hoặc thừa người), không tự ý chọn bừa đối tượng.
+
 2026-11-07 ; Added - Nâng cấp mô hình logic mệnh đề và lượng từ truy vấn chatbot
 
 #### Mô tả:

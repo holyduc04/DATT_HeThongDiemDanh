@@ -12,7 +12,8 @@ public record StructuredQueryPlan(
         SubjectPipeline subjectPipeline,
         ConditionNode conditionTree,
         List<ProjectionClause> projections,
-        QuantifierType quantifier
+        QuantifierType quantifier,
+        Integer targetCardinality
 ) {
     public StructuredQueryPlan {
         if (projections == null) {
@@ -27,8 +28,18 @@ public record StructuredQueryPlan(
             String rawQuery,
             SubjectPipeline subjectPipeline,
             ConditionNode conditionTree,
+            List<ProjectionClause> projections,
+            QuantifierType quantifier
+    ) {
+        this(rawQuery, subjectPipeline, conditionTree, projections, quantifier, null);
+    }
+
+    public StructuredQueryPlan(
+            String rawQuery,
+            SubjectPipeline subjectPipeline,
+            ConditionNode conditionTree,
             List<ProjectionClause> projections
     ) {
-        this(rawQuery, subjectPipeline, conditionTree, projections, QuantifierType.INDIVIDUAL_LIST);
+        this(rawQuery, subjectPipeline, conditionTree, projections, QuantifierType.INDIVIDUAL_LIST, null);
     }
 }

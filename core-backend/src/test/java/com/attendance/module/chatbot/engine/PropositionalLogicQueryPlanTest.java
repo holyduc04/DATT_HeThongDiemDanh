@@ -352,4 +352,97 @@ class PropositionalLogicQueryPlanTest {
         assertTrue(result.candidateUserIds().isEmpty());
         assertTrue(result.renderedAnswer().contains("Hiện chưa có ngữ cảnh đối tượng hoặc phòng ban từ câu hỏi trước đó (hoặc phiên hội thoại đã hết hạn)"));
     }
+
+    @Test
+    @DisplayName("CARDINALITY EXACT MATCH (Khớp đúng 2 người): '2 người này có chức vụ gì?' ánh xạ chức vụ từng người")
+    void testExactCardinality_matchesContext_rendersBoth() {
+        dev1.setJobTitle("Kỹ sư phần mềm");
+        dev2.setJobTitle("Kiểm thử viên");
+        when(userRepository.findById(101L)).thenReturn(Optional.of(dev1));
+        when(userRepository.findById(102L)).thenReturn(Optional.of(dev2));
+        when(attributeDataProvider.getAttributeValue(eq(101L), eq(AttributeKey.JOB_TITLE), any())).thenReturn("Kỹ sư phần mềm");
+        when(attributeDataProvider.getAttributeValue(eq(102L), eq(AttributeKey.JOB_TITLE), any())).thenReturn("Kiểm thử viên");
+
+        StructuredQueryPlan plan = new StructuredQueryPlan(
+                "2 người này có chức vụ gì?",
+                SubjectPipeline.of(SeedSpec.contextUser()),
+                null,
+                List.of(ProjectionClause.ask(AttributeKey.JOB_TITLE)),
+                QuantifierType.INDIVIDUAL_LIST,
+                2
+        );
+
+        when(resolver.resolve(eq(plan.subjectPipeline()), eq(currentUser)))
+                .thenReturn(new SubjectPipelineResolver.PipelineResolutionResult(
+                        plan.subjectPipeline(),
+                        Set.of(EntityRef.user(101L, "Nguyễn Dev Một"), EntityRef.user(102L, "Lê Dev Hai")),
+                        Set.of(EntityRef.user(101L, "Nguyễn Dev Một"), EntityRef.user(102L, "Lê Dev Hai")),
+                        Set.of(101L, 102L),
+                        "2 nhân sự từ ngữ cảnh"
+                ));
+
+        var result = executor.execute(plan, currentUser);
+
+        assertEquals(Set.of(101L, 102L), result.candidateUserIds());
+        assertEquals(QueryPlanExecutor.ResolutionStatus.ANSWER, result.status());
+        assertTrue(result.renderedAnswer().contains("Nguyễn Dev Một"));
+        assertTrue(result.renderedAnswer().contains("Kỹ sư phần mềm"));
+        assertTrue(result.renderedAnswer().contains("Lê Dev Hai"));
+        assertTrue(result.renderedAnswer().contains("Kiểm thử viên"));
+    }
+
+    @Test
+    @DisplayName("CARDINALITY UNDER-SPECIFIED (Ngữ cảnh chỉ có 1 người mà hỏi 2 người): Hỏi làm rõ, không đoán mò")
+    void testExactCardinality_underSpecified_asksClarification() {
+        StructuredQueryPlan plan = new StructuredQueryPlan(
+                "2 người này có chức vụ gì?",
+                SubjectPipeline.of(SeedSpec.contextUser()),
+                null,
+                List.of(ProjectionClause.ask(AttributeKey.JOB_TITLE)),
+                QuantifierType.INDIVIDUAL_LIST,
+                2
+        );
+
+        when(resolver.resolve(eq(plan.subjectPipeline()), eq(currentUser)))
+                .thenReturn(new SubjectPipelineResolver.PipelineResolutionResult(
+                        plan.subjectPipeline(),
+                        Set.of(EntityRef.user(101L, "Nguyễn Dev Một")),
+                        Set.of(EntityRef.user(101L, "Nguyễn Dev Một")),
+                        Set.of(101L),
+                        "1 nhân sự từ ngữ cảnh"
+                ));
+
+        var result = executor.execute(plan, currentUser);
+
+        assertEquals(QueryPlanExecutor.ResolutionStatus.CLARIFICATION, result.status());
+        assertTrue(result.renderedAnswer().contains("Trong ngữ cảnh câu hỏi trước chỉ có 1 nhân sự (Nguyễn Dev Một). Bạn muốn tra cứu thêm thông tin của nhân sự nào nữa?"));
+    }
+
+    @Test
+    @DisplayName("CARDINALITY OVER-SPECIFIED (Ngữ cảnh có 3 người mà hỏi 2 người): Hỏi rõ chọn 2 người nào, không tự ý chọn 2 người gần nhất")
+    void testExactCardinality_overSpecified_asksClarification() {
+        StructuredQueryPlan plan = new StructuredQueryPlan(
+                "2 người này có chức vụ gì?",
+                SubjectPipeline.of(SeedSpec.contextUser()),
+                null,
+                List.of(ProjectionClause.ask(AttributeKey.JOB_TITLE)),
+                QuantifierType.INDIVIDUAL_LIST,
+                2
+        );
+
+        when(resolver.resolve(eq(plan.subjectPipeline()), eq(currentUser)))
+                .thenReturn(new SubjectPipelineResolver.PipelineResolutionResult(
+                        plan.subjectPipeline(),
+                        Set.of(EntityRef.user(101L, "Nguyễn Dev Một"), EntityRef.user(102L, "Lê Dev Hai"), EntityRef.user(201L, "Phạm Sales Một")),
+                        Set.of(EntityRef.user(101L, "Nguyễn Dev Một"), EntityRef.user(102L, "Lê Dev Hai"), EntityRef.user(201L, "Phạm Sales Một")),
+                        Set.of(101L, 102L, 201L),
+                        "3 nhân sự từ ngữ cảnh"
+                ));
+
+        var result = executor.execute(plan, currentUser);
+
+        assertEquals(QueryPlanExecutor.ResolutionStatus.CLARIFICATION, result.status());
+        assertTrue(result.renderedAnswer().contains("Danh sách ở câu hỏi trước có 3 nhân sự"));
+        assertTrue(result.renderedAnswer().contains("Bạn muốn tra cứu thông tin của 2 nhân sự cụ thể nào?"));
+    }
 }

@@ -67,6 +67,9 @@ public class SemanticConditionCompiler {
     private static final Pattern CONTEXT_USER_PATTERN = Pattern.compile(
             "(?iu)(?:\\s|^)(những người đó|các bạn đó|trưởng phòng đó|nhân viên đó|quản lý đó|người đó|người này|anh ấy|chị ấy|ông ấy|bà ấy|bạn ấy|bạn đó|anh đó|chị đó|sếp đó|họ|nhung nguoi do|cac ban do|truong phong do|nhan vien do|quan ly do|nguoi do|nguoi nay|anh ay|chi ay|ong ay|ba ay|ban ay|ban do|anh do|chi do|sep do)(?=\\s|[?!.,;:]|$)"
     );
+    private static final Pattern CARDINALITY_ANAPHORA_PATTERN = Pattern.compile(
+            "(?iu)(?:^|\\s)(?:(?:cả\\s+hai|hai|2)\\s+(?:người|bạn|nhân\\s+viên|nhân\\s+sự)|(\\d+)\\s+(?:người|bạn|nhân\\s+viên|nhân\\s+sự))\\s+(?:này|đó|ấy)(?=\\s|[?!.,;:]|$)"
+    );
     private static final Pattern EXPLICIT_CHECKIN = Pattern.compile("(?iu)(?:^|\\W)check[\\s_-]*in(?=\\W|$)");
     private static final Pattern EXPLICIT_CHECKOUT = Pattern.compile("(?iu)(?:^|\\W)check[\\s_-]*out(?=\\W|$)");
 
@@ -240,17 +243,22 @@ public class SemanticConditionCompiler {
         if (chatClient != null && chatClient.isAvailable()) {
             StructuredQueryPlan modelPlan = tryCompileWithModel(rawQuery);
             if (modelPlan != null) {
-                if (modelPlan.quantifier() == QuantifierType.INDIVIDUAL_LIST) {
-                    QuantifierType detected = detectQuantifier(rawQuery);
-                    if (detected != QuantifierType.INDIVIDUAL_LIST) {
-                        modelPlan = new StructuredQueryPlan(
-                                modelPlan.rawQuery(),
-                                modelPlan.subjectPipeline(),
-                                modelPlan.conditionTree(),
-                                modelPlan.projections(),
-                                detected
-                        );
-                    }
+                Integer detectedCardinality = extractTargetCardinality(rawQuery);
+                QuantifierType detected = detectQuantifier(rawQuery);
+                QuantifierType finalQuantifier = modelPlan.quantifier() != QuantifierType.INDIVIDUAL_LIST
+                        ? modelPlan.quantifier() : detected;
+                Integer finalCardinality = modelPlan.targetCardinality() != null
+                        ? modelPlan.targetCardinality() : detectedCardinality;
+
+                if (finalQuantifier != modelPlan.quantifier() || !Objects.equals(finalCardinality, modelPlan.targetCardinality())) {
+                    modelPlan = new StructuredQueryPlan(
+                            modelPlan.rawQuery(),
+                            modelPlan.subjectPipeline(),
+                            modelPlan.conditionTree(),
+                            modelPlan.projections(),
+                            finalQuantifier,
+                            finalCardinality
+                    );
                 }
                 logParsedPlan("MODEL:" + chatClient.getProviderName(), rawQuery, modelPlan);
                 return modelPlan;
@@ -478,14 +486,34 @@ public class SemanticConditionCompiler {
         // 3. Nhận diện Điều kiện lọc ConditionNode (đa mệnh đề AND, OR, NOT xuyên qua các Domain)
         ConditionNode conditionNode = detectConditions(rawQuery, seedSpec, steps);
         QuantifierType quantifier = detectQuantifier(rawQuery);
+        Integer targetCardinality = extractTargetCardinality(rawQuery);
 
         return new StructuredQueryPlan(
                 rawQuery,
                 new SubjectPipeline(seedSpec, steps),
                 conditionNode,
                 projections,
-                quantifier
+                quantifier,
+                targetCardinality
         );
+    }
+
+    private Integer extractTargetCardinality(String rawQuery) {
+        if (rawQuery == null || rawQuery.isBlank()) return null;
+        Matcher m = CARDINALITY_ANAPHORA_PATTERN.matcher(rawQuery);
+        if (m.find()) {
+            String digitGroup = m.group(1);
+            if (digitGroup != null && !digitGroup.isBlank()) {
+                try {
+                    return Integer.parseInt(digitGroup.trim());
+                } catch (Exception ignored) {}
+            }
+            String matched = m.group().toLowerCase();
+            if (matched.contains("cả hai") || matched.contains("hai") || matched.contains(" 2 ") || matched.startsWith("2 ")) {
+                return 2;
+            }
+        }
+        return null;
     }
 
     private QuantifierType detectQuantifier(String rawQuery) {
@@ -562,6 +590,9 @@ public class SemanticConditionCompiler {
         }
 
         // D. Kiểm tra Đại từ ngữ cảnh lượt trước (CONTEXT_DEPARTMENT, CONTEXT_BRANCH, CONTEXT_USER)
+        if (CARDINALITY_ANAPHORA_PATTERN.matcher(rawQuery).find()) {
+            return SeedSpec.contextUser();
+        }
         if (CONTEXT_DEPT_PATTERN.matcher(rawQuery).find()) {
             return SeedSpec.contextDepartment();
         }

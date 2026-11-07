@@ -29,6 +29,7 @@ public class StructuredQueryPlanDecoder {
                 {"seedType":"SELF|NAMED_USER|NAMED_DEPARTMENT|NAMED_BRANCH|MY_AUTHORIZED_SCOPE|ALL_TENANT|CONTEXT_USER|CONTEXT_DEPARTMENT|CONTEXT_BRANCH",
                  "seedName":null hoặc tên nguyên văn,
                  "quantifier":"INDIVIDUAL_LIST|COUNT|EXISTS_ANY|UNIVERSAL_ALL",
+                 "targetCardinality":null hoặc số nguyên (ví dụ: 2 khi có "2 người này", "cả hai"),
                  "relationConditions":[{"fromType":"USER|DEPARTMENT|BRANCH|TENANT","operator":"OF|IN","relation":"MANAGER|SUBORDINATES|DEPARTMENT|BRANCH|DEPARTMENTS|MEMBERS|COLLEAGUES|BRANCH_MANAGER","toType":"USER|DEPARTMENT|BRANCH|TENANT"}],
                  "conditionTree":null hoặc node,
                  "projections":[{"attribute":"AttributeKey enum", "queryOp":"ASK|VERIFY|LIST|COUNT|ELIGIBILITY|MAX|MIN",
@@ -125,7 +126,14 @@ public class StructuredQueryPlanDecoder {
                 } catch (Exception ignored) {}
             }
 
-            return new StructuredQueryPlan(rawQuery, pipeline, condition, projections, quantifier);
+            Integer targetCardinality = null;
+            if (root.hasNonNull("targetCardinality")) {
+                try {
+                    targetCardinality = root.get("targetCardinality").asInt();
+                } catch (Exception ignored) {}
+            }
+
+            return new StructuredQueryPlan(rawQuery, pipeline, condition, projections, quantifier, targetCardinality);
         } catch (Exception ignored) {
             return null;
         }
