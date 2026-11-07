@@ -19,10 +19,10 @@ tags:
 - name: System Monitoring
   description: "APIs giám sát sức khỏe, tài nguyên và lưu lượng hệ thống dành cho\
     \ Quản trị viên"
-- name: Digital Signature & Bank Disbursement
-  description: Quản lý Chữ ký số PKI RSA-2048 & Lệnh chi lương Ngân hàng
 - name: Policy Chatbot
   description: "Trợ lý AI hỏi đáp quy chế, thời gian làm việc và chính sách nội bộ"
+- name: Digital Signature & Bank Disbursement
+  description: Quản lý Chữ ký số PKI RSA-2048 & Lệnh chi lương Ngân hàng
 - name: Department Management
   description: APIs quản lý danh mục phòng ban & cơ cấu tổ chức doanh nghiệp
 - name: Policy Catalog
@@ -4358,6 +4358,25 @@ paths:
             '*/*':
               schema:
                 $ref: '#/components/schemas/ApiResponseListBranchWageRuleView'
+  /api/v1/chatbot/conversations/{conversationId}/turns:
+    get:
+      tags:
+      - Policy Chatbot
+      summary: Lấy lịch sử một cuộc trò chuyện của người đang đăng nhập
+      operationId: history
+      parameters:
+      - name: conversationId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseListChatTurnItem'
   /api/v1/branches/{id}/departments:
     get:
       tags:
@@ -4691,11 +4710,11 @@ components:
           format: date-time
         manager:
           type: boolean
-        staff:
-          type: boolean
         director:
           type: boolean
         specialist:
+          type: boolean
+        staff:
           type: boolean
     Permission:
       type: object
@@ -8071,6 +8090,8 @@ components:
       properties:
         message:
           type: string
+        conversationId:
+          type: string
     ApiResponseChatResponse:
       type: object
       properties:
@@ -8101,6 +8122,8 @@ components:
     ChatResponse:
       type: object
       properties:
+        conversationId:
+          type: string
         reply:
           type: string
         fallback:
@@ -10515,6 +10538,47 @@ components:
           type: integer
           format: int64
       description: Dữ liệu trả về (payload)
+    ApiResponseListChatTurnItem:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          type: array
+          description: Dữ liệu trả về (payload)
+          items:
+            $ref: '#/components/schemas/ChatTurnItem'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
+    ChatTurnItem:
+      type: object
+      properties:
+        userMessage:
+          type: string
+        botReply:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+      description: Dữ liệu trả về (payload)
     ApiResponseListBranchResponseDTO:
       type: object
       properties:
@@ -10625,15 +10689,15 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SortObject'
-        last:
-          type: boolean
         first:
           type: boolean
+        last:
+          type: boolean
+        pageable:
+          $ref: '#/components/schemas/PageableObject'
         numberOfElements:
           type: integer
           format: int32
-        pageable:
-          $ref: '#/components/schemas/PageableObject'
         empty:
           type: boolean
       description: Dữ liệu trả về (payload)
@@ -10647,16 +10711,16 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SortObject'
-        pageNumber:
-          type: integer
-          format: int32
+        paged:
+          type: boolean
+        unpaged:
+          type: boolean
         pageSize:
           type: integer
           format: int32
-        unpaged:
-          type: boolean
-        paged:
-          type: boolean
+        pageNumber:
+          type: integer
+          format: int32
     SortObject:
       type: object
       properties:

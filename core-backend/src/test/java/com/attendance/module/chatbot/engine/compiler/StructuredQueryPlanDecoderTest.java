@@ -13,7 +13,7 @@ class StructuredQueryPlanDecoderTest {
     void decodesNestedBooleanTreeAndIndependentTimeWindows() {
         String json = """
                 {"seedType":"NAMED_DEPARTMENT","seedName":"Phòng Kỹ thuật",
-                 "pipelineSteps":["MEMBERS_OF"],
+                 "pipelineSteps":["MEMBERS"],
                  "conditionTree":{"kind":"AND","children":[
                    {"kind":"PREDICATE","attribute":"MONTHLY_LATE_COUNT","operator":"GT","targetValue":3,
                     "timeWindow":{"scope":"MONTH","date":"2026-10-31"}},
@@ -58,7 +58,7 @@ class StructuredQueryPlanDecoderTest {
 
     @Test
     void rejectsMoreThanFiveRelationHopsAndInvalidDates() {
-        String base = "{\"seedType\":\"SELF\",\"pipelineSteps\":[\"MANAGER_OF\",\"MANAGER_OF\",\"MANAGER_OF\",\"MANAGER_OF\",\"MANAGER_OF\",\"MANAGER_OF\"],\"conditionTree\":null,\"projections\":[{\"attribute\":\"USER_FULL_NAME\",\"queryOp\":\"ASK\"}]}";
+        String base = "{\"seedType\":\"SELF\",\"pipelineSteps\":[\"MANAGER\",\"MANAGER\",\"MANAGER\",\"MANAGER\",\"MANAGER\",\"MANAGER\"],\"conditionTree\":null,\"projections\":[{\"attribute\":\"USER_FULL_NAME\",\"queryOp\":\"ASK\"}]}";
         assertNull(decoder.decode(base, "q"));
         String invalidDate = "{\"seedType\":\"SELF\",\"pipelineSteps\":[],\"conditionTree\":null,\"projections\":[{\"attribute\":\"CHECKIN_TIME\",\"queryOp\":\"ASK\",\"timeWindow\":{\"scope\":\"SPECIFIC\",\"date\":\"2026-02-30\"}}]}";
         assertNull(decoder.decode(invalidDate, "q"));
@@ -84,5 +84,25 @@ class StructuredQueryPlanDecoderTest {
         assertEquals(AttributeKey.COMPANY_CEO, plan.projections().get(0).attribute());
         assertEquals(AttributeKey.BRANCH_MANAGER, plan.projections().get(1).attribute());
         assertTrue(decoder.instruction().contains("Phân biệt LINE_MANAGER"));
+    }
+
+    @Test
+    void keepsOfSeparateFromAttributeConditionsAndValidatesEdgeTypes() {
+        String valid = """
+                {"seedType":"SELF","relationConditions":[
+                  {"fromType":"USER","operator":"OF","relation":"BRANCH","toType":"BRANCH"},
+                  {"fromType":"BRANCH","operator":"OF","relation":"BRANCH_MANAGER","toType":"USER"}],
+                 "conditionTree":null,"projections":[{"attribute":"USER_FULL_NAME","queryOp":"ASK"}]}
+                """;
+        StructuredQueryPlan plan = decoder.decode(valid, "Giám đốc chi nhánh của tôi là ai?");
+        assertNotNull(plan);
+        assertEquals(2, plan.subjectPipeline().relationConditions().size());
+        assertEquals(RelationOperator.OF, plan.subjectPipeline().relationConditions().get(1).operator());
+        assertNull(plan.conditionTree());
+
+        assertNull(decoder.decode(valid.replace("\"fromType\":\"BRANCH\",\"operator\":\"OF\",\"relation\":\"BRANCH_MANAGER\"",
+                "\"fromType\":\"USER\",\"operator\":\"OF\",\"relation\":\"BRANCH_MANAGER\""), "q"));
+        assertNull(decoder.decode(valid.replace("\"operator\":\"OF\",\"relation\":\"BRANCH_MANAGER\"",
+                "\"operator\":\"IN\",\"relation\":\"BRANCH_MANAGER\""), "q"));
     }
 }

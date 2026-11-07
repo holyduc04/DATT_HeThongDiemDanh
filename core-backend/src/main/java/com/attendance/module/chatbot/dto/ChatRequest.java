@@ -14,4 +14,9 @@ public class ChatRequest {
 
     @NotBlank(message = "Nội dung câu hỏi không được để trống")
     private String message;
+    private String conversationId;
+
+    public ChatRequest(String message) {
+        this.message = message;
+    }
 }

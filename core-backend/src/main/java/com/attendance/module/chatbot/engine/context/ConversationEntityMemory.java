@@ -22,7 +22,8 @@ public class ConversationEntityMemory {
 
     public static final Duration TTL = Duration.ofMinutes(15);
 
-    private final ConcurrentHashMap<Long, TurnSnapshot> memoryStore = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, TurnSnapshot> memoryStore = new ConcurrentHashMap<>();
+    private final ThreadLocal<String> conversationScope = new ThreadLocal<>();
     private volatile Clock clock;
 
     public record TurnSnapshot(
@@ -81,20 +82,41 @@ public class ConversationEntityMemory {
                 ? projections
                 : (existing != null ? existing.projections() : Collections.emptyList());
 
-        memoryStore.put(requesterUserId, new TurnSnapshot(nextUsers, nextDept, nextBranch, nextProjections, now));
+        memoryStore.put(key(requesterUserId), new TurnSnapshot(nextUsers, nextDept, nextBranch, nextProjections, now));
+    }
+
+    public enum MemoryStatus {
+        COLD_START,
+        ACTIVE,
+        EXPIRED
+    }
+
+    public MemoryStatus getStatus(Long requesterUserId) {
+        if (requesterUserId == null) {
+            return MemoryStatus.COLD_START;
+        }
+        TurnSnapshot snapshot = memoryStore.get(key(requesterUserId));
+        if (snapshot == null) {
+            return MemoryStatus.COLD_START;
+        }
+        Instant now = clock.instant();
+        if (Duration.between(snapshot.updatedAt(), now).compareTo(TTL) > 0) {
+            return MemoryStatus.EXPIRED;
+        }
+        return MemoryStatus.ACTIVE;
     }
 
     public Optional<TurnSnapshot> getSnapshot(Long requesterUserId) {
         if (requesterUserId == null) {
             return Optional.empty();
         }
-        TurnSnapshot snapshot = memoryStore.get(requesterUserId);
+        TurnSnapshot snapshot = memoryStore.get(key(requesterUserId));
         if (snapshot == null) {
             return Optional.empty();
         }
         Instant now = clock.instant();
         if (Duration.between(snapshot.updatedAt(), now).compareTo(TTL) > 0) {
-            memoryStore.remove(requesterUserId, snapshot);
+            memoryStore.remove(key(requesterUserId), snapshot);
             return Optional.empty();
         }
         return Optional.of(snapshot);
@@ -102,11 +124,28 @@ public class ConversationEntityMemory {
 
     public void clear(Long requesterUserId) {
         if (requesterUserId != null) {
-            memoryStore.remove(requesterUserId);
+            memoryStore.remove(key(requesterUserId));
         }
     }
 
     public void clearAll() {
         memoryStore.clear();
+    }
+
+    public void useConversation(String conversationId) {
+        if (conversationId == null) conversationScope.remove();
+        else conversationScope.set(conversationId);
+    }
+
+    public void restore(Long requesterUserId, TurnSnapshot snapshot) {
+        if (requesterUserId != null && snapshot != null && snapshot.updatedAt() != null
+                && Duration.between(snapshot.updatedAt(), clock.instant()).compareTo(TTL) <= 0) {
+            memoryStore.put(key(requesterUserId), snapshot);
+        }
+    }
+
+    private String key(Long requesterUserId) {
+        String conversationId = conversationScope.get();
+        return requesterUserId + ":" + (conversationId == null ? "legacy" : conversationId);
     }
 }

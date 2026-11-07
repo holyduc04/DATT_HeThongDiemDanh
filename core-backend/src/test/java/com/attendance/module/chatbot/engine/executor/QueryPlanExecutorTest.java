@@ -289,7 +289,7 @@ class QueryPlanExecutorTest {
 
         StructuredQueryPlan maxPlan = new StructuredQueryPlan(
                 "Trong phòng Kế Toán tháng này ai đi muộn nhiều nhất?",
-                new SubjectPipeline(new SeedSpec(SeedType.NAMED_DEPARTMENT, "Phòng Kế Toán"), List.of(RelationOp.MEMBERS_OF)),
+                new SubjectPipeline(new SeedSpec(SeedType.NAMED_DEPARTMENT, "Phòng Kế Toán"), List.of(RelationOp.MEMBERS)),
                 null,
                 List.of(ProjectionClause.max(AttributeKey.MONTHLY_LATE_COUNT, 1))
         );
@@ -342,7 +342,7 @@ class QueryPlanExecutorTest {
     void shouldReturnNoViolationMessageWhenAllCandidatesHaveZeroLateCount() {
         StructuredQueryPlan maxPlan = new StructuredQueryPlan(
                 "Trong phòng Kế Toán tháng này ai đi muộn nhiều nhất?",
-                new SubjectPipeline(new SeedSpec(SeedType.NAMED_DEPARTMENT, "Phòng Kế Toán"), List.of(RelationOp.MEMBERS_OF)),
+                new SubjectPipeline(new SeedSpec(SeedType.NAMED_DEPARTMENT, "Phòng Kế Toán"), List.of(RelationOp.MEMBERS)),
                 null,
                 List.of(ProjectionClause.max(AttributeKey.MONTHLY_LATE_COUNT, 1))
         );

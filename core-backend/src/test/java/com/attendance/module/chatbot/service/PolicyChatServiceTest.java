@@ -107,7 +107,17 @@ class PolicyChatServiceTest {
     }
 
     @Test
-    @DisplayName("KÍCH HOẠT FALLBACK: Khi câu hỏi ngoài phạm vi, chỉ dẫn liên hệ đích danh Trưởng phòng và HR")
+    @DisplayName("LƯỢT HỘI THOẠI: lời chào không gọi embedding hoặc model")
+    void shouldRespondToGreetingWithoutCallingAiServices() {
+        ChatResponse response = chatService.chat(ChatRequest.builder().message("chào bạn").build());
+
+        assertTrue(response.getReply().contains("Bạn đang cần hỗ trợ việc gì?"));
+        assertFalse(response.isFallback());
+        verifyNoInteractions(embeddingService, chatClient);
+    }
+
+    @Test
+    @DisplayName("KÍCH HOẠT FALLBACK: Khi câu hỏi ngoài phạm vi, hỏi rõ nhu cầu thay vì tự chèn đầu mối liên hệ")
     void shouldTriggerPersonalizedFallbackWhenOutOfScope() {
         when(embeddingService.searchRelevantChunks(anyString(), anySet(), anyInt(), anyDouble()))
                 .thenReturn(Collections.emptyList());
@@ -120,10 +130,9 @@ class PolicyChatServiceTest {
         assertTrue(response.getSources().isEmpty(), "Không được có source trích dẫn sai");
         assertNotNull(response.getContactAdvice());
 
-        // Khẳng định có thông tin đích danh Trưởng phòng
-        assertTrue(response.getReply().contains("Nguyễn Văn Trưởng"));
-        assertTrue(response.getReply().contains("truong.nv@congty.com"));
-        assertTrue(response.getReply().contains("Phòng Nhân sự"));
+        assertTrue(response.getReply().contains("bạn đang cần hỗ trợ vấn đề nào?"));
+        assertFalse(response.getReply().contains("Nguyễn Văn Trưởng"));
+        assertFalse(response.getReply().contains("truong.nv@congty.com"));
         assertFalse(response.getReply().contains("hr@congty.com"), "Không được tự đặt email phòng ban");
     }
 

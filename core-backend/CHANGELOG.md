@@ -1,5 +1,72 @@
 # Core Backend Changelog
 
+2026-11-07 ; Added - Nâng cấp mô hình logic mệnh đề, đại số tập hợp và lượng từ truy vấn chatbot
+
+#### Mô tả:
+- Thêm `QuantifierType` (`INDIVIDUAL_LIST`, `COUNT`, `EXISTS_ANY`, `UNIVERSAL_ALL`) vào `StructuredQueryPlan` hỗ trợ các câu hỏi lượng từ vị từ ("tất cả đã check-in chưa", "có ai đi muộn không", "bao nhiêu người").
+- Bổ sung `ConditionNode.RelationPredicateNode` vào cây logic `conditionTree`, cho phép biểu diễn các vị từ quan hệ tổ chức lồng ghép trực tiếp với AND/OR/NOT (ví dụ: hợp nhân sự hai phòng ban `OR(IT, Sales)` hoặc giao thoa quan hệ với điều kiện chấm công `AND(IT, LATE)`).
+- Phân biệt rõ ràng trạng thái hội thoại rỗng `COLD_START` với phiên hết hạn `EXPIRED` trong `ConversationEntityMemory` và `QueryPlanExecutor`. Khi người dùng mở đầu ngay bằng đại từ ngữ cảnh ("họ đã check-in chưa?"), hệ thống trả lời câu hỏi làm rõ thân thiện và gợi ý phòng ban/chi nhánh của chính người dùng.
+- Tinh chỉnh bộ nhận diện `COUNT_PATTERN` trong `SemanticConditionCompiler` để phân biệt đếm số người/nhân sự với câu hỏi giá trị số thuộc tính (lương, ngày phép).
+- Bổ sung test suite độc lập `PropositionalLogicQueryPlanTest` với 9 test case xác minh trọn vẹn các phép toán vị từ tập hợp, lượng từ và luồng làm rõ mở đầu. Toàn bộ test suite Chatbot (168/168 tests) đạt 100% PASS.
+
+#### Notes:
+- Duy trì 100% khả năng tương thích ngược và nguyên tắc phân quyền RBAC 2 tầng (`PUBLIC` vs `PROTECTED`).
+- Không làm thay đổi API contract hoặc schema cơ sở dữ liệu.
+
+
+2026-11-07 ; Added - Lưu cuộc trò chuyện chatbot theo người dùng
+
+#### Mô tả:
+- Thêm Flyway V85 và entity/repository cho cuộc trò chuyện, lượt hỏi đáp, focus thực thể có cấu trúc. API nhận/trả `conversationId`, kiểm owner trước khi đọc/ghi; thêm endpoint đọc lịch sử theo cuộc trò chuyện.
+- Ngữ cảnh 15 phút được cô lập theo `userId + conversationId` và khôi phục từ DB sau khi backend khởi động lại. Không dùng lịch sử trả lời để thay dữ liệu nghiệp vụ hoặc quyền truy cập.
+- Query plan có chủ thể rõ mở focus mới; chỉ seed ngữ cảnh được nối focus trước đó.
+- Kiểm thử tách focus hai cuộc trò chuyện, từ chối truy cập chéo và lưu/khôi phục focus.
+- Chạy bộ regression chatbot và test sinh OpenAPI thành công; Docker Desktop chưa khả dụng nên chưa xác minh migration trên MySQL runtime.
+
+2026-11-07 ; Fixed - Giữ đúng người được nhắc khi hỏi tiếp dữ liệu chấm công
+
+#### Mô tả:
+- Khi trả lời Tổng Giám đốc/người phụ trách chi nhánh, bộ nhớ hội thoại ghi người thực sự được nêu thay vì seed của người hỏi. Parser từ chối plan model biến “người này” thành `SELF` hoặc đổi check-in thành check-out; vector fallback ưu tiên từ check-in/check-out được nêu rõ.
+- Truy vấn dữ liệu riêng tư của người khác trả trực tiếp kết quả executor đã kiểm quyền, không để model viết lại thành dữ liệu của người hỏi. Bổ sung regression hai lượt và mock model trả câu sai.
+- Cập nhật hai assertion cũ về lời chào/fallback để khớp hành vi hội thoại hiện hành. Bộ kiểm thử chatbot 156/156 đạt; Docker build/recreate backend thành công, `/v3/api-docs` trả 200 và proxy xác thực trả 403 khi chưa đăng nhập.
+
+2026-11-07 ; Changed - Trả lời chatbot tự nhiên hơn theo từng lượt hội thoại
+
+#### Mô tả:
+- Thêm `ConversationReplyComposer` cho kết quả danh bạ, câu hỏi làm rõ và xung đột đã được engine kiểm quyền; bỏ lời chào lặp lại và diễn đạt xung đột giám đốc chi nhánh bằng câu ngắn, không suy đoán người thay thế.
+- Lời chào/cảm ơn ngắn được phản hồi trực tiếp, không gọi embedding/model. Câu hỏi ngoài phạm vi được hỏi lại về nhu cầu thay vì tự chèn tên/email quản lý; prompt cho các câu có model yêu cầu trả lời như người hỗ trợ, không lặp lời chào.
+- Cập nhật test cho các lượt xã giao, dữ kiện danh bạ và fallback.
+- Bỏ cặp dấu Markdown `**` trong `ChatResponse.reply` ở API boundary để mọi nguồn trả lời hiển thị văn bản thuần trên widget; bổ sung test controller.
+
+#### Notes:
+- Không thay đổi truy vấn, quyền dữ liệu hoặc API contract. Kết quả engine vẫn là nguồn sự thật.
+- 56 test trong `PolicyChatControllerTest`, `ConversationReplyComposerTest`, `PolicyChatServiceTest` và `ReviewerConditionEngineAdversarialTest` đạt; Docker đã build/recreate riêng backend và log xác nhận khởi động. `/v3/api-docs` trả 200, endpoint chatbot không xác thực trả 403 cả trực tiếp lẫn qua frontend.
+
+2026-11-07 ; Changed - Ghi log kế hoạch phân tích chatbot
+
+#### Mô tả:
+- Mỗi lượt phân tích ghi nguồn model hoặc vector dự phòng, câu hỏi một dòng, seed, các bước quan hệ, cây điều kiện và projections.
+- Ghi kế hoạch sau chuẩn hóa, các cạnh quan hệ đã kiểm tra và lý do từ chối quan hệ sai kiểu; ghi sự kiện model plan bị từ chối trước khi chạy nhánh dự phòng.
+
+#### Notes:
+- Log chạy ở mức INFO/WARN trong backend; câu hỏi có thể chứa dữ liệu người dùng nên chỉ cấp quyền xem log cho người vận hành phù hợp.
+- Không thay đổi API hoặc cách trả lời của chatbot.
+- `mvn.cmd -q -DskipTests package` và test `SemanticConditionCompilerTest,QueryPlanExecutorTest` đều thành công; `docker compose up -d --build --no-deps backend` đã recreate backend, log xác nhận `Started AttendanceApplication` trên port 8080.
+
+2026-11-07 ; Changed - Tách toán tử OF khỏi quan hệ và kiểm tra đường truy vấn chatbot
+
+#### Mô tả:
+- Đổi quan hệ truy vấn sang tên không có hậu tố `_OF`; thêm `RelationCondition` với toán tử `OF`/`IN`, kiểu nguồn và kiểu đích riêng khỏi cây điều kiện thuộc tính.
+- Decoder kiểm tra chuỗi cạnh theo schema; executor từ chối đường quan hệ sai kiểu. Truy vấn giám đốc chi nhánh đi qua chi nhánh tới bản ghi người được gán phụ trách, không nhảy sang quản lý phòng; chức danh gán trái vai trò giám đốc được báo xung đột.
+- Bổ sung test plan sai kiểu/sai toán tử, model chọn sai quản lý phòng, chi nhánh thiếu/có người phụ trách.
+
+#### Notes:
+- Không thay đổi API contract, schema DB hoặc quyền xem dữ liệu cá nhân.
+- Bộ test chatbot liên quan chạy 151/151 PASS; chưa xác minh dữ liệu `branches.manager_id` trên runtime.
+
+#### Pending:
+- Cần đối chiếu bản ghi gán người phụ trách và chức danh thực tế trên môi trường chạy; vòng học từ bản phân tích được xác nhận chưa triển khai.
+
 2026-11-06 ; Documentation - Cập nhật tham chiếu quy tắc review
 
 #### Mô tả:

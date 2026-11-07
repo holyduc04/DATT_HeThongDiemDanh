@@ -256,8 +256,8 @@ class ReviewerPersonalizedChatAdversarialTest {
 
             assertTrue(response.isFallback());
             assertTrue(response.getSources().isEmpty());
-            assertTrue(response.getReply().contains("Đặng Quản Lý"));
-            assertTrue(response.getReply().contains("Phòng Nhân sự"));
+            assertTrue(response.getReply().contains("Mình chưa có đủ thông tin"));
+            assertTrue(response.getReply().contains("bạn đang cần hỗ trợ vấn đề nào?"));
             assertFalse(response.getReply().contains("hr@congty.com"));
         }
     }
@@ -446,12 +446,12 @@ class ReviewerPersonalizedChatAdversarialTest {
             // 7a: Tin nhắn null
             ChatResponse respNull = policyChatService.chat(ChatRequest.builder().message(null).build());
             assertNotNull(respNull);
-            assertTrue(respNull.getReply().contains("Xin chào!"));
+            assertTrue(respNull.getReply().contains("Bạn đang cần hỗ trợ việc gì?"));
 
             // 7b: Tin nhắn chỉ khoảng trắng
             ChatResponse respBlank = policyChatService.chat(ChatRequest.builder().message("   \t\n  ").build());
             assertNotNull(respBlank);
-            assertTrue(respBlank.getReply().contains("Xin chào!"));
+            assertTrue(respBlank.getReply().contains("Bạn đang cần hỗ trợ việc gì?"));
 
             // 7c: XSS Payload
             String xssMsg = "<script>alert('xss');</script>";

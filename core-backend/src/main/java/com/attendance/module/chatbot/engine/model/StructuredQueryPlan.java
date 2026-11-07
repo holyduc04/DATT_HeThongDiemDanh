@@ -11,11 +11,24 @@ public record StructuredQueryPlan(
         String rawQuery,
         SubjectPipeline subjectPipeline,
         ConditionNode conditionTree,
-        List<ProjectionClause> projections
+        List<ProjectionClause> projections,
+        QuantifierType quantifier
 ) {
     public StructuredQueryPlan {
         if (projections == null) {
             projections = Collections.emptyList();
         }
+        if (quantifier == null) {
+            quantifier = QuantifierType.INDIVIDUAL_LIST;
+        }
+    }
+
+    public StructuredQueryPlan(
+            String rawQuery,
+            SubjectPipeline subjectPipeline,
+            ConditionNode conditionTree,
+            List<ProjectionClause> projections
+    ) {
+        this(rawQuery, subjectPipeline, conditionTree, projections, QuantifierType.INDIVIDUAL_LIST);
     }
 }

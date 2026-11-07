@@ -5,10 +5,16 @@ Chatbot xử lý câu hỏi về quy chế và dữ liệu nhân sự. Database 
 
 ## Decision
 - Mọi truy vấn ngôn ngữ tự nhiên đi qua `SemanticConditionCompiler` → `SubjectPipelineResolver` → `ConditionTreeEvaluator` → `QueryPlanExecutor`.
-- Kế hoạch truy vấn có cấu trúc gồm chủ thể, quan hệ, điều kiện, khoảng thời gian và các trường cần trả lời. `StructuredQueryPlanDecoder` kiểm tra phản hồi từ model trước khi thực thi; dữ liệu thiếu hoặc sai không được tự điền thành chủ thể/thuộc tính mặc định.
+- Kế hoạch truy vấn có cấu trúc gồm chủ thể, quan hệ, cây điều kiện logic mệnh đề, các trường cần trả lời và lượng từ logic tập hợp (`QuantifierType`: `INDIVIDUAL_LIST`, `COUNT`, `EXISTS_ANY`, `UNIVERSAL_ALL`). `StructuredQueryPlanDecoder` kiểm tra phản hồi từ model trước khi thực thi; dữ liệu thiếu hoặc sai không được tự điền thành chủ thể/thuộc tính mặc định.
+- Cây logic `conditionTree` hỗ trợ cả vị từ thuộc tính (`AtomicPredicateNode`) và vị từ quan hệ (`RelationPredicateNode`), cho phép thực hiện các phép đại số tập hợp: hợp nhiều phòng ban/nhánh quan hệ (`OR`), giao thoa giữa quan hệ và điều kiện chấm công/lương/phép (`AND`), và phần bù an toàn RBAC (`NOT` luôn loại trừ `unauthorizedUserIds`).
+- Lượng từ tập hợp: `UNIVERSAL_ALL` xác nhận toàn bộ nhân sự thỏa mãn điều kiện hoặc chỉ ra danh sách người chưa đạt; `EXISTS_ANY` xác định có ít nhất một người thỏa mãn; `COUNT` đếm tổng số lượng nhân sự.
+- Quan hệ thực thể là `relationConditions` gồm kiểu nguồn, toán tử `OF`/`IN`, loại quan hệ và kiểu đích. Tên quan hệ không chứa hậu tố `_OF`; decoder và executor kiểm tra từng cạnh theo schema kiểu trước khi đọc dữ liệu.
+- “Giám đốc chi nhánh” và “người phụ trách chi nhánh” cùng là quan hệ `Branch → BRANCH_MANAGER → User`, lấy từ bản ghi gán người phụ trách của chi nhánh. `MANAGER` là quan hệ quản lý phòng riêng; không dùng làm đường thay thế. Khi thiếu bản ghi quan hệ, trả lời chưa xác định được, không chèn người khác.
+- Nếu bản ghi người phụ trách có chức danh xác định nhưng trái vai trò giám đốc, báo xung đột dữ liệu để xác minh thay vì gọi người đó là giám đốc.
 - `ChatModelClientFactory` cung cấp một giao diện dùng chung cho Gemini, OpenAI và Anthropic. `CHATBOT_CHAT_PROVIDER=auto` chọn Gemini → OpenAI → Anthropic theo khóa khả dụng; nhánh offline vẫn dùng khi không có provider phù hợp.
 - Khi model không khả dụng hoặc kế hoạch bị từ chối, compiler dùng bộ phân tích vector dự phòng; kế hoạch dự phòng vẫn phải qua cùng resolver, evaluator và executor.
 - Resolver đối chiếu thực thể với dữ liệu hệ thống. Evaluator và executor đọc dữ liệu mới nhất, kiểm tra quyền trên từng trường và quyết định nội dung có thể trả lời.
+- Phân biệt rõ hai trạng thái thiếu ngữ cảnh: lượt đầu tiên mở đầu bằng đại từ ngữ cảnh (`COLD_START`) trả câu hỏi làm rõ thân thiện gợi ý phòng ban/chi nhánh của người dùng; chỉ khi phiên trước đó đã từng có đối tượng nhưng quá TTL (`EXPIRED`) mới thông báo phiên hết hạn.
 - Thiếu chủ thể, alias khớp nhiều thực thể hoặc ngữ cảnh hội thoại không đủ rõ thì trả câu hỏi làm rõ. Dữ liệu tổ chức mâu thuẫn thì báo xung đột. Hai kết quả này không được gửi qua LLM để đoán lại.
 
 ## Data boundary
@@ -20,8 +26,13 @@ Chatbot xử lý câu hỏi về quy chế và dữ liệu nhân sự. Database 
 ## Rules
 - Không khôi phục các intent enum rời rạc để phân loại câu hỏi. Mở rộng truy vấn bằng `AttributeKey`, metadata quyền và xử lý thuộc tính tương ứng.
 - Model chỉ đề xuất kế hoạch. Không dùng câu trả lời model để phủ nhận dữ liệu đã tra từ database hoặc nới phạm vi quyền.
+- Kết quả danh bạ và trạng thái làm rõ/xung đột được diễn đạt qua lớp phản hồi tất định sau khi kiểm quyền; model không viết lại các dữ kiện này. Lời chào/cảm ơn ngắn được trả trực tiếp. Với câu hỏi thiếu nguồn, hỏi rõ một vấn đề cụ thể thay vì tự chèn người liên hệ.
 - Chỉ dùng ngữ cảnh lượt trước khi câu hỏi có tham chiếu rõ như “người đó”, “phòng ấy”; bộ nhớ phải cô lập theo người hỏi và hết hạn sau 15 phút.
+- Lịch sử hội thoại lưu theo `conversationId` thuộc về người dùng đã xác thực; focus thực thể tách theo cặp người dùng/cuộc trò chuyện và chỉ có hiệu lực 15 phút. Lịch sử lâu dài không tự biến câu hỏi độc lập thành câu hỏi tiếp nối. Mỗi câu vẫn truy vấn dữ liệu hiện hành và kiểm quyền lại.
+- Query plan có seed rõ (`SELF`, thực thể được gọi tên hoặc phạm vi được nêu) mở focus mới trước khi thực thi. Chỉ seed `CONTEXT_USER`, `CONTEXT_DEPARTMENT`, `CONTEXT_BRANCH` được đọc focus cũ; thiếu hoặc mơ hồ thì hỏi lại.
+- Bộ nhớ chủ thể lưu người thực sự xuất hiện trong câu trả lời đã tra, không lưu seed `SELF` dùng để bắt đầu truy vấn. Plan model chọn `SELF` cho câu có đại từ chỉ người trước đó phải bị từ chối; dữ liệu riêng tư về người khác dùng kết quả executor đã kiểm quyền làm câu trả lời cuối.
 - Không cache kế hoạch chỉ theo văn bản câu hỏi: chủ thể và ngữ cảnh có thể phụ thuộc lượt hội thoại.
+- Không tự dùng câu trả lời đã sinh làm nhãn huấn luyện. Nếu bổ sung học từ phản hồi, chỉ dùng bản phân tích đã được xác nhận và đánh giá trên tập câu hỏi độc lập trước khi áp dụng.
 - Câu hỏi về đơn vị xử lý/phê duyệt đơn từ cần nguồn quy chế hoặc workflow đã xác nhận; không suy ra từ chức danh quản lý.
 
 ## Impact

@@ -53,6 +53,8 @@ public class SemanticConditionCompiler {
     private static final Pattern LATE_COUNT_UNIT_PATTERN = Pattern.compile("(?iu)\\b(\\d+(?:[.,]\\d+)?)\\s*(?:lần|lan|buổi|buoi)\\b");
     private static final Pattern LEAVE_DAYS_UNIT_PATTERN = Pattern.compile("(?iu)\\b(\\d+(?:[.,]\\d+)?)\\s*(?:ngày|ngay|buổi|buoi|phép|phep)\\b");
     private static final Pattern DISTRACTOR_LOC_PATTERN = Pattern.compile("(?iu)\\b(?:tầng|tang|lầu|lau|khu|tòa|toa|nhà|nha|quận|quan|phường|phuong|đường|duong|ngõ|ngo|hẻm|hem|số|so)\\s*[a-zA-Z]*\\d+[a-zA-Z0-9-]*\\b");
+    private static final Pattern BRANCH_DIRECTOR_CUE = Pattern.compile("(?iu)(?:^|\\W)(?:giám đốc chi nhánh|giam doc chi nhanh|người phụ trách chi nhánh|nguoi phu trach chi nhanh|lãnh đạo chi nhánh|lanh dao chi nhanh)(?=\\W|$)");
+    private static final Pattern COMPANY_CEO_CUE = Pattern.compile("(?iu)(?:^|\\W)(?:tổng giám đốc|tong giam doc|ceo)(?=\\W|$)");
     private static final Pattern NUMBER_PATTERN = Pattern.compile("(?iu)\\b(\\d+(?:[.,]\\d+)?)\\s*(?:lần|ngày|người|h|tiếng)?\\b");
 
     // Contextual Pronoun Patterns (Accented & Unaccented Vietnamese)
@@ -65,6 +67,8 @@ public class SemanticConditionCompiler {
     private static final Pattern CONTEXT_USER_PATTERN = Pattern.compile(
             "(?iu)(?:\\s|^)(những người đó|các bạn đó|trưởng phòng đó|nhân viên đó|quản lý đó|người đó|người này|anh ấy|chị ấy|ông ấy|bà ấy|bạn ấy|bạn đó|anh đó|chị đó|sếp đó|họ|nhung nguoi do|cac ban do|truong phong do|nhan vien do|quan ly do|nguoi do|nguoi nay|anh ay|chi ay|ong ay|ba ay|ban ay|ban do|anh do|chi do|sep do)(?=\\s|[?!.,;:]|$)"
     );
+    private static final Pattern EXPLICIT_CHECKIN = Pattern.compile("(?iu)(?:^|\\W)check[\\s_-]*in(?=\\W|$)");
+    private static final Pattern EXPLICIT_CHECKOUT = Pattern.compile("(?iu)(?:^|\\W)check[\\s_-]*out(?=\\W|$)");
 
     // Elliptical Follow-up Pattern
     private static final Pattern ELLIPTICAL_PATTERN = Pattern.compile(
@@ -80,6 +84,16 @@ public class SemanticConditionCompiler {
     );
     private static final Pattern TOP_N_PATTERN_1 = Pattern.compile("(?iu)(?:\\s|^)top\\s*(\\d+)\\b");
     private static final Pattern TOP_N_PATTERN_2 = Pattern.compile("(?iu)(?:\\s|^)(\\d+)\\s*(?:người|nguoi|nhân viên|nhan vien|nhân sự|nhan su|cán bộ|can bo|thành viên|thanh vien)\\b.*(?:nhất|nhat)(?=\\s|[?!.,;:]|$)");
+
+    private static final Pattern ALL_PATTERN = Pattern.compile(
+            "(?iu)(?:\\s|^)(?:tất\\s+cả|toàn\\s+bộ|toàn\\s+thể|mọi\\s+người|mọi\\s+nhân\\s+viên|tat\\s+ca|toan\\s+bo|moi\\s+nguoi|moi\\s+nhan\\s+vien)\\b"
+    );
+    private static final Pattern ANY_PATTERN = Pattern.compile(
+            "(?iu)(?:\\s|^)(?:có\\s+ai|co\\s+ai|có\\s+người\\s+nào|co\\s+nguoi\\s+nao|có\\s+nhân\\s+viên\\s+nào|co\\s+nhan\\s+vien\\s+nao)\\b"
+    );
+    private static final Pattern COUNT_PATTERN = Pattern.compile(
+            "(?iu)(?:\\s|^)(?:(?:có\\s+)?bao\\s+nhiêu\\s+(?:người|nhân\\s+viên|nhân\\s+sự|cán\\s+bộ|thành\\s+viên|bạn|đồng\\s+nghiệp)|mấy\\s+người|mấy\\s+nhân\\s+viên|đếm\\s+(?:số|nhân\\s+viên|người)|tổng\\s+số\\s+(?:người|nhân\\s+viên|nhân\\s+sự)|(?:co\\s+)?bao\\s+nhieu\\s+(?:nguoi|nhan\\s+vien|nhan\\s+su|can\\s+bo|thanh\\s+vien|ban|dong\\s+nghiep)|may\\s+nguoi|dem\\s+(?:so|nhan\\s+vien|nguoi)|tong\\s+so\\s+(?:nguoi|nhan\\s+vien|nhan\\s+su))\\b"
+    );
 
     // Semantic Vector Anchors
     private static final String ANCHOR_SELF = "tôi bản thân của tôi của mình chính tôi thông tin cá nhân của em";
@@ -212,42 +226,101 @@ public class SemanticConditionCompiler {
 
     public StructuredQueryPlan compile(String rawQuery, User currentUser) {
         if (rawQuery == null || rawQuery.isBlank()) {
-            return new StructuredQueryPlan(
+            StructuredQueryPlan emptyPlan = new StructuredQueryPlan(
                     "",
                     new SubjectPipeline(new SeedSpec(SeedType.SELF, null), List.of()),
                     null,
                     List.of(new ProjectionClause(AttributeKey.USER_FULL_NAME, QueryOp.ASK, null, null))
             );
+            logParsedPlan("EMPTY", rawQuery, emptyPlan);
+            return emptyPlan;
         }
 
         // Tầng 1: Model được cấu hình chỉ phân tích cú pháp; plan phải qua validator chung.
         if (chatClient != null && chatClient.isAvailable()) {
             StructuredQueryPlan modelPlan = tryCompileWithModel(rawQuery);
             if (modelPlan != null) {
+                if (modelPlan.quantifier() == QuantifierType.INDIVIDUAL_LIST) {
+                    QuantifierType detected = detectQuantifier(rawQuery);
+                    if (detected != QuantifierType.INDIVIDUAL_LIST) {
+                        modelPlan = new StructuredQueryPlan(
+                                modelPlan.rawQuery(),
+                                modelPlan.subjectPipeline(),
+                                modelPlan.conditionTree(),
+                                modelPlan.projections(),
+                                detected
+                        );
+                    }
+                }
+                logParsedPlan("MODEL:" + chatClient.getProviderName(), rawQuery, modelPlan);
                 return modelPlan;
             }
         }
 
         // Tầng 2: Semantic Vector Parser
-        return compileWithVectorNlu(rawQuery, currentUser);
+        StructuredQueryPlan vectorPlan = compileWithVectorNlu(rawQuery, currentUser);
+        logParsedPlan("VECTOR_FALLBACK", rawQuery, vectorPlan);
+        return vectorPlan;
+    }
+
+    private void logParsedPlan(String source, String rawQuery, StructuredQueryPlan plan) {
+        SubjectPipeline pipeline = plan.subjectPipeline();
+        log.info("CHATBOT_PARSE source={} query={} seed={} steps={} conditions={} projections={}",
+                source, oneLine(rawQuery), pipeline != null ? pipeline.seed() : null,
+                pipeline != null ? pipeline.steps() : null, plan.conditionTree(), plan.projections());
+    }
+
+    private String oneLine(String text) {
+        if (text == null) return null;
+        String cleaned = text.replaceAll("[\\r\\n\\t]+", " ");
+        return cleaned.length() <= 500 ? cleaned : cleaned.substring(0, 500) + "…";
     }
 
     private StructuredQueryPlan tryCompileWithModel(String rawQuery) {
         try {
             String response = chatClient.generateResponse(planDecoder.instruction(), rawQuery);
             StructuredQueryPlan plan = planDecoder.decode(response, rawQuery);
-            if (plan != null && !isConsistentWithNamedEntities(rawQuery, plan)) {
-                log.debug("{} query plan lost an explicitly named directory entity; using vector compiler", chatClient.getProviderName());
+            if (plan != null && (!isConsistentWithNamedEntities(rawQuery, plan)
+                    || !isConsistentWithRequestedRoles(rawQuery, plan)
+                    || !isConsistentWithContextAndAttendance(rawQuery, plan))) {
+                log.info("CHATBOT_PARSE_REJECTED provider={} reason=QUERY_PLAN_MISMATCH seed={} steps={} conditions={} projections={}",
+                        chatClient.getProviderName(), plan.subjectPipeline().seed(), plan.subjectPipeline().steps(),
+                        plan.conditionTree(), plan.projections());
                 return null;
             }
             if (plan == null) {
-                log.debug("Invalid {} query plan; using vector compiler", chatClient.getProviderName());
+                log.info("CHATBOT_PARSE_REJECTED provider={} reason=INVALID_MODEL_PLAN", chatClient.getProviderName());
             }
             return plan;
         } catch (Exception e) {
-            log.debug("{} NLU compile failed; using vector compiler: {}", chatClient.getProviderName(), e.getMessage());
+            log.warn("CHATBOT_PARSE_REJECTED provider={} reason=MODEL_ERROR errorType={}",
+                    chatClient.getProviderName(), e.getClass().getSimpleName());
             return null;
         }
+    }
+
+    private boolean isConsistentWithRequestedRoles(String rawQuery, StructuredQueryPlan plan) {
+        if (rawQuery == null) return true;
+        boolean hasBranchRole = (plan.projections().stream().anyMatch(p -> p.attribute() == AttributeKey.BRANCH_MANAGER)
+                && plan.subjectPipeline().steps().isEmpty())
+                || plan.subjectPipeline().steps().contains(RelationOp.BRANCH_MANAGER);
+        boolean hasCeoRole = plan.projections().stream().anyMatch(p -> p.attribute() == AttributeKey.COMPANY_CEO);
+        return (!BRANCH_DIRECTOR_CUE.matcher(rawQuery).find() || hasBranchRole)
+                && (!COMPANY_CEO_CUE.matcher(rawQuery).find() || hasCeoRole);
+    }
+
+    private boolean isConsistentWithContextAndAttendance(String rawQuery, StructuredQueryPlan plan) {
+        if (rawQuery == null || plan.subjectPipeline() == null || plan.subjectPipeline().seed() == null) return true;
+        SeedType seedType = plan.subjectPipeline().seed().type();
+        if (CONTEXT_USER_PATTERN.matcher(rawQuery).find()
+                && seedType != SeedType.CONTEXT_USER && seedType != SeedType.NAMED_USER) return false;
+        boolean asksCheckIn = EXPLICIT_CHECKIN.matcher(rawQuery).find();
+        boolean asksCheckOut = EXPLICIT_CHECKOUT.matcher(rawQuery).find();
+        if (asksCheckIn != asksCheckOut) {
+            AttributeKey opposite = asksCheckIn ? AttributeKey.CHECKOUT_TIME : AttributeKey.CHECKIN_TIME;
+            return plan.projections().stream().noneMatch(p -> p.attribute() == opposite);
+        }
+        return true;
     }
 
     private boolean isConsistentWithNamedEntities(String rawQuery, StructuredQueryPlan plan) {
@@ -390,17 +463,45 @@ public class SemanticConditionCompiler {
                 || p.attribute() == AttributeKey.COMPANY_CEO);
 
         // 2. Nhận diện chuỗi quan hệ bắc cầu RelationOp steps (hỗ trợ N bước nhảy duyệt từ phải sang trái)
-        List<RelationOp> steps = leadershipDirectory ? List.of() : detectRelationSteps(rawQuery, queryVec, seedSpec);
+        List<RelationOp> steps;
+        if (projections.size() == 1 && projections.get(0).attribute() == AttributeKey.BRANCH_MANAGER) {
+            steps = switch (seedSpec.type()) {
+                case NAMED_BRANCH, CONTEXT_BRANCH -> List.of(RelationOp.BRANCH_MANAGER);
+                case NAMED_DEPARTMENT, CONTEXT_DEPARTMENT -> List.of(RelationOp.BRANCH, RelationOp.BRANCH_MANAGER);
+                default -> List.of(RelationOp.BRANCH, RelationOp.BRANCH_MANAGER);
+            };
+            projections = List.of(new ProjectionClause(AttributeKey.USER_FULL_NAME, QueryOp.ASK, null, null));
+        } else {
+            steps = leadershipDirectory ? List.of() : detectRelationSteps(rawQuery, queryVec, seedSpec);
+        }
 
         // 3. Nhận diện Điều kiện lọc ConditionNode (đa mệnh đề AND, OR, NOT xuyên qua các Domain)
         ConditionNode conditionNode = detectConditions(rawQuery, seedSpec, steps);
+        QuantifierType quantifier = detectQuantifier(rawQuery);
 
         return new StructuredQueryPlan(
                 rawQuery,
                 new SubjectPipeline(seedSpec, steps),
                 conditionNode,
-                projections
+                projections,
+                quantifier
         );
+    }
+
+    private QuantifierType detectQuantifier(String rawQuery) {
+        if (rawQuery == null || rawQuery.isBlank()) {
+            return QuantifierType.INDIVIDUAL_LIST;
+        }
+        if (ALL_PATTERN.matcher(rawQuery).find()) {
+            return QuantifierType.UNIVERSAL_ALL;
+        }
+        if (ANY_PATTERN.matcher(rawQuery).find()) {
+            return QuantifierType.EXISTS_ANY;
+        }
+        if (COUNT_PATTERN.matcher(rawQuery).find()) {
+            return QuantifierType.COUNT;
+        }
+        return QuantifierType.INDIVIDUAL_LIST;
     }
 
     private SeedSpec detectSeed(String rawQuery, float[] queryVec, User currentUser) {
@@ -687,43 +788,43 @@ public class SemanticConditionCompiler {
 
             // Type Coercion: Đảm bảo chuyển tiếp thực thể hợp lệ
             if (currentType == EntityType.USER) {
-                if (matchedOp == RelationOp.MEMBERS_OF) {
+                if (matchedOp == RelationOp.MEMBERS) {
                     if (seedSpec.type() == SeedType.CONTEXT_USER && steps.isEmpty()) {
-                        // Ví dụ: "nhân viên của người đó" -> SUBORDINATES_OF
-                        steps.add(RelationOp.SUBORDINATES_OF);
+                        // Ví dụ: "nhân viên của người đó" -> SUBORDINATES
+                        steps.add(RelationOp.SUBORDINATES);
                         currentType = EntityType.USER;
                     } else {
-                        // USER không có members, chèn DEPARTMENT_OF trước
-                        steps.add(RelationOp.DEPARTMENT_OF);
-                        steps.add(RelationOp.MEMBERS_OF);
+                        // USER không có members, chèn DEPARTMENT trước
+                        steps.add(RelationOp.DEPARTMENT);
+                        steps.add(RelationOp.MEMBERS);
                         currentType = EntityType.USER;
                     }
-                } else if (matchedOp == RelationOp.DEPARTMENTS_IN) {
-                    steps.add(RelationOp.BRANCH_OF);
-                    steps.add(RelationOp.DEPARTMENTS_IN);
+                } else if (matchedOp == RelationOp.DEPARTMENTS) {
+                    steps.add(RelationOp.BRANCH);
+                    steps.add(RelationOp.DEPARTMENTS);
                     currentType = EntityType.DEPARTMENT;
                 } else {
                     steps.add(matchedOp);
                     currentType = resolveNextType(matchedOp, currentType);
                 }
             } else if (currentType == EntityType.DEPARTMENT) {
-                if (matchedOp == RelationOp.MANAGER_OF) {
-                    steps.add(RelationOp.MANAGER_OF);
+                if (matchedOp == RelationOp.MANAGER) {
+                    steps.add(RelationOp.MANAGER);
                     currentType = EntityType.USER;
-                } else if (matchedOp == RelationOp.MEMBERS_OF) {
-                    steps.add(RelationOp.MEMBERS_OF);
+                } else if (matchedOp == RelationOp.MEMBERS) {
+                    steps.add(RelationOp.MEMBERS);
                     currentType = EntityType.USER;
-                } else if (matchedOp == RelationOp.BRANCH_OF) {
-                    steps.add(RelationOp.BRANCH_OF);
+                } else if (matchedOp == RelationOp.BRANCH) {
+                    steps.add(RelationOp.BRANCH);
                     currentType = EntityType.BRANCH;
                 } else {
                     steps.add(matchedOp);
                     currentType = resolveNextType(matchedOp, currentType);
                 }
             } else if (currentType == EntityType.BRANCH) {
-                if (matchedOp == RelationOp.MANAGER_OF) {
-                    steps.add(RelationOp.DEPARTMENTS_IN);
-                    steps.add(RelationOp.MANAGER_OF);
+                if (matchedOp == RelationOp.MANAGER) {
+                    steps.add(RelationOp.DEPARTMENTS);
+                    steps.add(RelationOp.MANAGER);
                     currentType = EntityType.USER;
                 } else {
                     steps.add(matchedOp);
@@ -739,9 +840,9 @@ public class SemanticConditionCompiler {
         // Nếu Seed là CONTEXT_DEPARTMENT / CONTEXT_BRANCH mà chưa có bước chuyển sang USER khi hỏi về nhân sự trong phòng/chi nhánh đó
         if (steps.isEmpty() && (seedSpec.type() == SeedType.CONTEXT_DEPARTMENT || seedSpec.type() == SeedType.CONTEXT_BRANCH)) {
             if (!rawQuery.matches("(?iu).*(?:trưởng phòng|quản lý|truong phong|quan ly).*")) {
-                steps.add(RelationOp.MEMBERS_OF);
+                steps.add(RelationOp.MEMBERS);
             } else {
-                steps.add(RelationOp.MANAGER_OF);
+                steps.add(RelationOp.MANAGER);
             }
         }
 
@@ -764,20 +865,20 @@ public class SemanticConditionCompiler {
             return null;
         }
 
-        if (maxSim == simManager) return RelationOp.MANAGER_OF;
-        if (maxSim == simSubordinates) return RelationOp.SUBORDINATES_OF;
-        if (maxSim == simColleagues) return RelationOp.COLLEAGUES_OF;
-        if (maxSim == simDept) return RelationOp.DEPARTMENT_OF;
-        if (maxSim == simBranch) return RelationOp.BRANCH_OF;
-        if (maxSim == simDeptIn) return RelationOp.DEPARTMENTS_IN;
-        return RelationOp.MEMBERS_OF;
+        if (maxSim == simManager) return RelationOp.MANAGER;
+        if (maxSim == simSubordinates) return RelationOp.SUBORDINATES;
+        if (maxSim == simColleagues) return RelationOp.COLLEAGUES;
+        if (maxSim == simDept) return RelationOp.DEPARTMENT;
+        if (maxSim == simBranch) return RelationOp.BRANCH;
+        if (maxSim == simDeptIn) return RelationOp.DEPARTMENTS;
+        return RelationOp.MEMBERS;
     }
 
     private EntityType resolveNextType(RelationOp op, EntityType current) {
         return switch (op) {
-            case MANAGER_OF, SUBORDINATES_OF, COLLEAGUES_OF, MEMBERS_OF -> EntityType.USER;
-            case DEPARTMENT_OF, DEPARTMENTS_IN -> EntityType.DEPARTMENT;
-            case BRANCH_OF -> EntityType.BRANCH;
+            case MANAGER, SUBORDINATES, COLLEAGUES, MEMBERS, BRANCH_MANAGER -> EntityType.USER;
+            case DEPARTMENT, DEPARTMENTS -> EntityType.DEPARTMENT;
+            case BRANCH -> EntityType.BRANCH;
         };
     }
 
@@ -1100,7 +1201,11 @@ public class SemanticConditionCompiler {
             }
 
             float[] partVec = embeddingClient.embedQuery(trimmed);
-            AttributeKey attr = detectAttributeForKey(partVec);
+            boolean asksCheckIn = EXPLICIT_CHECKIN.matcher(trimmed).find();
+            boolean asksCheckOut = EXPLICIT_CHECKOUT.matcher(trimmed).find();
+            AttributeKey attr = asksCheckIn != asksCheckOut
+                    ? (asksCheckIn ? AttributeKey.CHECKIN_TIME : AttributeKey.CHECKOUT_TIME)
+                    : detectAttributeForKey(partVec);
 
             QueryOp clauseOp = globalOp;
             Object claimedValue = null;

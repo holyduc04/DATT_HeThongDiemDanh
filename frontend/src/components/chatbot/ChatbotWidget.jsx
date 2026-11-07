@@ -10,6 +10,7 @@ const QUICK_PROMPTS = [
 ];
 
 export const ChatbotWidget = () => {
+  const storageKey = `chatbot_conversation_${localStorage.getItem('user_id') || 'unknown'}`;
   const [isOpen, setIsOpen] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
   const [messages, setMessages] = useState([
@@ -22,9 +23,10 @@ export const ChatbotWidget = () => {
   ]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
-  const [conversationId, setConversationId] = useState(null);
+  const [conversationId, setConversationId] = useState(() => localStorage.getItem(storageKey));
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
+  const conversationGenerationRef = useRef(0);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -37,9 +39,32 @@ export const ChatbotWidget = () => {
     }
   }, [messages, isOpen, isMinimized]);
 
+  useEffect(() => {
+    if (!conversationId) return undefined;
+    let cancelled = false;
+    chatbotApi.history(conversationId).then((turns) => {
+      if (cancelled) return;
+      const restored = turns.flatMap((turn, index) => {
+        const timestamp = new Date(turn.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        return [
+          { id: `history-user-${index}`, sender: 'user', text: turn.userMessage, timestamp },
+          { id: `history-bot-${index}`, sender: 'bot', text: turn.botReply, timestamp },
+        ];
+      });
+      setMessages((current) => current.length === 1 ? [...current, ...restored] : current);
+    }).catch((error) => {
+      if (!cancelled && [403, 404].includes(error?.response?.status)) {
+        localStorage.removeItem(storageKey);
+        setConversationId(null);
+      }
+    });
+    return () => { cancelled = true; };
+  }, []);
+
   const handleSend = async (textToSend) => {
     const query = (textToSend || input).trim();
     if (!query || loading) return;
+    const generation = conversationGenerationRef.current;
 
     const userMessage = {
       id: `user-${Date.now()}`,
@@ -58,8 +83,11 @@ export const ChatbotWidget = () => {
         conversationId: conversationId || undefined,
       });
 
+      if (generation !== conversationGenerationRef.current) return;
+
       if (res?.conversationId) {
         setConversationId(res.conversationId);
+        localStorage.setItem(storageKey, res.conversationId);
       }
 
       const botMessage = {
@@ -73,6 +101,7 @@ export const ChatbotWidget = () => {
 
       setMessages((prev) => [...prev, botMessage]);
     } catch {
+      if (generation !== conversationGenerationRef.current) return;
       const errorMessage = {
         id: `err-${Date.now()}`,
         sender: 'bot',
@@ -81,7 +110,7 @@ export const ChatbotWidget = () => {
       };
       setMessages((prev) => [...prev, errorMessage]);
     } finally {
-      setLoading(false);
+      if (generation === conversationGenerationRef.current) setLoading(false);
     }
   };
 
@@ -93,7 +122,10 @@ export const ChatbotWidget = () => {
   };
 
   const handleReset = () => {
+    conversationGenerationRef.current += 1;
+    localStorage.removeItem(storageKey);
     setConversationId(null);
+    setLoading(false);
     setMessages([
       {
         id: 'welcome-reset',

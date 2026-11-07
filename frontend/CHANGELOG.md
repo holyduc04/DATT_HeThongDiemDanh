@@ -1,5 +1,11 @@
 # Frontend Changelog
 
+2026-11-07 ; Added - Khôi phục lịch sử chatbot theo cuộc trò chuyện
+
+#### Mô tả:
+- Widget giữ `conversationId` theo tài khoản, tải lại các lượt đã lưu khi mở lại và bắt đầu phiên mới bằng ID mới khi bấm reset.
+- `npm.cmd run build` và `npm.cmd run lint` thành công; lint còn các warning sẵn có ngoài widget.
+
 2026-11-07 ; Fixed - Giữ nguyên tiếng Việt hợp lệ khi phục hồi chuỗi mojibake
 
 #### Mô tả:

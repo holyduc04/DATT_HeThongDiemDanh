@@ -236,7 +236,7 @@ class ReviewerConditionEngineAdversarialTest {
     // =========================================================================
 
     @Test
-    @DisplayName("VC-01: Chuỗi 3 quan hệ bắc cầu (NAMED_USER -> MANAGER_OF -> DEPARTMENT_OF -> MEMBERS_OF)")
+    @DisplayName("VC-01: Chuỗi 3 quan hệ bắc cầu (NAMED_USER -> MANAGER -> DEPARTMENT -> MEMBERS)")
     void vc01_shouldResolveThreeHopTransitiveRelationChain() {
         String query = "nhân viên trong phòng của quản lý của Nguyễn Văn A";
         StructuredQueryPlan plan = compiler.compile(query, directorUser);
@@ -244,7 +244,7 @@ class ReviewerConditionEngineAdversarialTest {
         assertEquals(SeedType.NAMED_USER, plan.subjectPipeline().seed().type());
         assertEquals("Nguyễn Văn A", plan.subjectPipeline().seed().nameFilter());
         assertEquals(
-                List.of(RelationOp.MANAGER_OF, RelationOp.DEPARTMENT_OF, RelationOp.MEMBERS_OF),
+                List.of(RelationOp.MANAGER, RelationOp.DEPARTMENT, RelationOp.MEMBERS),
                 plan.subjectPipeline().steps()
         );
 
@@ -493,14 +493,14 @@ class ReviewerConditionEngineAdversarialTest {
     @DisplayName("ADV-02 (Chain Overflow >5 Hops): Chuỗi 8 bước nhảy quan hệ liên tiếp tự động cắt an toàn ở MAX_HOPS = 5")
     void adv02_shouldSafelyTruncateExcessiveRelationChainAtMaxHops() {
         List<RelationOp> eightHops = List.of(
-                RelationOp.MANAGER_OF,
-                RelationOp.DEPARTMENT_OF,
-                RelationOp.BRANCH_OF,
-                RelationOp.DEPARTMENTS_IN,
-                RelationOp.MEMBERS_OF,
-                RelationOp.COLLEAGUES_OF,
-                RelationOp.MANAGER_OF,
-                RelationOp.SUBORDINATES_OF
+                RelationOp.MANAGER,
+                RelationOp.DEPARTMENT,
+                RelationOp.BRANCH,
+                RelationOp.DEPARTMENTS,
+                RelationOp.MEMBERS,
+                RelationOp.COLLEAGUES,
+                RelationOp.MANAGER,
+                RelationOp.SUBORDINATES
         );
 
         SubjectPipeline pipeline = new SubjectPipeline(
@@ -511,18 +511,18 @@ class ReviewerConditionEngineAdversarialTest {
         assertEquals(SubjectPipeline.MAX_HOPS, pipeline.steps().size(), "SubjectPipeline phải cắt cứng ở MAX_HOPS = 5");
         assertEquals(
                 List.of(
-                        RelationOp.MANAGER_OF,
-                        RelationOp.DEPARTMENT_OF,
-                        RelationOp.BRANCH_OF,
-                        RelationOp.DEPARTMENTS_IN,
-                        RelationOp.MEMBERS_OF
+                        RelationOp.MANAGER,
+                        RelationOp.DEPARTMENT,
+                        RelationOp.BRANCH,
+                        RelationOp.DEPARTMENTS,
+                        RelationOp.MEMBERS
                 ),
                 pipeline.steps()
         );
 
         var resolved = assertDoesNotThrow(() -> resolver.resolve(pipeline, directorUser));
         assertNotNull(resolved);
-        // Sau 5 bước (MANAGER_OF -> DEPARTMENT_OF -> BRANCH_OF -> DEPARTMENTS_IN -> MEMBERS_OF):
+        // Sau 5 bước (MANAGER -> DEPARTMENT -> BRANCH -> DEPARTMENTS -> MEMBERS):
         // Tất cả các nhân viên thuộc các phòng ban trong Chi nhánh Hà Nội đều được tìm thấy an toàn
         assertFalse(resolved.resolvedUserIds().isEmpty());
     }
@@ -531,15 +531,15 @@ class ReviewerConditionEngineAdversarialTest {
     @DisplayName("ADV-03 (Broken Middle Link in Relation Chain): Mắt xích quản lý ở giữa bị null -> Kết thúc sớm an toàn, trả về tập rỗng")
     void adv03_shouldTerminateCleanlyWhenMiddleRelationLinkIsNull() {
         // userOrphanDept (50L) thuộc Phòng Dự Án Mới (unstaffedMgrDept) chưa bổ nhiệm Trưởng phòng (manager == null)
-        // Hỏi: "đồng nghiệp của trưởng phòng của Đặng Cô Đơn" -> [MANAGER_OF, COLLEAGUES_OF]
+        // Hỏi: "đồng nghiệp của trưởng phòng của Đặng Cô Đơn" -> [MANAGER, COLLEAGUES]
         SubjectPipeline brokenPipeline = new SubjectPipeline(
                 new SeedSpec(SeedType.NAMED_USER, "Đặng Cô Đơn"),
-                List.of(RelationOp.MANAGER_OF, RelationOp.COLLEAGUES_OF)
+                List.of(RelationOp.MANAGER, RelationOp.COLLEAGUES)
         );
 
         var resolution = assertDoesNotThrow(() -> resolver.resolve(brokenPipeline, directorUser));
         assertNotNull(resolution);
-        assertTrue(resolution.finalEntities().isEmpty(), "Khi mắt xích MANAGER_OF trả về rỗng, chuỗi phải dừng sớm và trả về tập rỗng");
+        assertTrue(resolution.finalEntities().isEmpty(), "Khi mắt xích MANAGER trả về rỗng, chuỗi phải dừng sớm và trả về tập rỗng");
         assertTrue(resolution.resolvedUserIds().isEmpty());
 
         StructuredQueryPlan plan = new StructuredQueryPlan(
@@ -601,7 +601,7 @@ class ReviewerConditionEngineAdversarialTest {
         assertEquals(SeedType.NAMED_USER, planUser.subjectPipeline().seed().type());
         assertEquals("Nguyễn Văn A", planUser.subjectPipeline().seed().nameFilter());
         assertEquals(
-                List.of(RelationOp.MANAGER_OF, RelationOp.DEPARTMENT_OF, RelationOp.MEMBERS_OF),
+                List.of(RelationOp.MANAGER, RelationOp.DEPARTMENT, RelationOp.MEMBERS),
                 planUser.subjectPipeline().steps(),
                 "Dù câu hỏi không dấu vẫn phải tách đúng prefix trước 'nguyen van a' và sinh đủ 3 bước nhảy"
         );
@@ -614,7 +614,7 @@ class ReviewerConditionEngineAdversarialTest {
         StructuredQueryPlan planDept = compiler.compile(unaccentedDeptQuery, directorUser);
         assertEquals(SeedType.NAMED_DEPARTMENT, planDept.subjectPipeline().seed().type());
         assertEquals("Phòng Kỹ thuật", planDept.subjectPipeline().seed().nameFilter());
-        assertTrue(planDept.subjectPipeline().steps().contains(RelationOp.MANAGER_OF));
+        assertTrue(planDept.subjectPipeline().steps().contains(RelationOp.MANAGER));
 
         var resolvedDeptChain = resolver.resolve(planDept.subjectPipeline(), directorUser);
         assertEquals(Set.of(10L), resolvedDeptChain.resolvedUserIds(), "Trưởng phòng Kỹ thuật là Hoàng Trưởng Phòng (10L)");
@@ -637,14 +637,14 @@ class ReviewerConditionEngineAdversarialTest {
                 // 1. LIST với cả authorized (20L) và unauthorized (30L)
                 new StructuredQueryPlan(
                         "Liệt kê trạng thái chấm công phòng Kỹ thuật",
-                        new SubjectPipeline(new SeedSpec(SeedType.NAMED_DEPARTMENT, "Phòng Kỹ thuật"), List.of(RelationOp.MEMBERS_OF)),
+                        new SubjectPipeline(new SeedSpec(SeedType.NAMED_DEPARTMENT, "Phòng Kỹ thuật"), List.of(RelationOp.MEMBERS)),
                         ConditionNode.AtomicPredicateNode.eq(AttributeKey.TODAY_CHECKIN_STATUS, "LATE_AND_EARLY_LEAVE"),
                         List.of(ProjectionClause.list(AttributeKey.TODAY_CHECKIN_STATUS))
                 ),
                 // 2. COUNT
                 new StructuredQueryPlan(
                         "Đếm số người",
-                        new SubjectPipeline(new SeedSpec(SeedType.NAMED_DEPARTMENT, "Phòng Kỹ thuật"), List.of(RelationOp.MEMBERS_OF)),
+                        new SubjectPipeline(new SeedSpec(SeedType.NAMED_DEPARTMENT, "Phòng Kỹ thuật"), List.of(RelationOp.MEMBERS)),
                         ConditionNode.AtomicPredicateNode.eq(AttributeKey.TODAY_CHECKIN_STATUS, "LATE_AND_EARLY_LEAVE"),
                         List.of(ProjectionClause.count(AttributeKey.TODAY_CHECKIN_STATUS))
                 ),
@@ -815,7 +815,7 @@ class ReviewerConditionEngineAdversarialTest {
         // Lượt 3: Chuỗi quan hệ trên đại từ ngữ cảnh "Thế nhân viên của người đó có ai đi muộn không?"
         var turn3 = executor.execute("Thế nhân viên của người đó có ai đi muộn không?", directorUser);
         assertEquals(SeedType.CONTEXT_USER, turn3.plan().subjectPipeline().seed().type());
-        assertTrue(turn3.plan().subjectPipeline().steps().contains(RelationOp.SUBORDINATES_OF));
+        assertTrue(turn3.plan().subjectPipeline().steps().contains(RelationOp.SUBORDINATES));
         assertEquals(Set.of(20L), turn3.matchingUserIds(), "Lượt 3 phải lọc đúng Nguyễn Văn A (20L) đi muộn trong các nhân viên của 10L");
         assertTrue(turn3.renderedAnswer().contains("Nguyễn Văn A"));
         assertFalse(turn3.renderedAnswer().contains("Trần Thị B"));
@@ -1217,6 +1217,37 @@ class ReviewerConditionEngineAdversarialTest {
     }
 
     @Test
+    void branchDirectorUsesAssignedBranchRelationAndNeverDepartmentManager() {
+        StructuredQueryPlan plan = new StructuredQueryPlan("Giám đốc chi nhánh của tôi là ai?",
+                new SubjectPipeline(SeedSpec.self(), List.of(RelationOp.BRANCH, RelationOp.BRANCH_MANAGER)),
+                null, List.of(new ProjectionClause(AttributeKey.USER_FULL_NAME, QueryOp.ASK, null, null)));
+
+        var missing = executor.execute(plan, userNguyenVanA);
+        assertTrue(missing.renderedAnswer().contains("chưa có bản ghi xác định giám đốc chi nhánh"), missing.renderedAnswer());
+        assertFalse(missing.renderedAnswer().contains("Hoàng Trưởng Phòng"), missing.renderedAnswer());
+
+        managerTech.setJobTitle("Trưởng phòng");
+        hqBranch.setManager(managerTech);
+        var conflicting = executor.execute(plan, userNguyenVanA);
+        assertEquals(QueryPlanExecutor.ResolutionStatus.DATA_CONFLICT, conflicting.status());
+        assertFalse(conflicting.renderedAnswer().contains("Hoàng Trưởng Phòng"), conflicting.renderedAnswer());
+        StructuredQueryPlan mixed = new StructuredQueryPlan("Tổng giám đốc hoặc giám đốc chi nhánh của tôi?",
+                SubjectPipeline.self(), null,
+                List.of(ProjectionClause.ask(AttributeKey.COMPANY_CEO),
+                        ProjectionClause.ask(AttributeKey.BRANCH_MANAGER)));
+        var mixedConflict = executor.execute(mixed, userNguyenVanA);
+        assertTrue(mixedConflict.renderedAnswer().contains("chức danh không khớp"), mixedConflict.renderedAnswer());
+        assertFalse(mixedConflict.renderedAnswer().contains("Hoàng Trưởng Phòng"), mixedConflict.renderedAnswer());
+
+        hqBranch.setManager(directorUser);
+        directorUser.setJobTitle("Giám đốc Chi nhánh");
+        var assigned = executor.execute(plan, userNguyenVanA);
+        assertTrue(assigned.renderedAnswer().contains("Phạm Giám Đốc"), assigned.renderedAnswer());
+        assertTrue(assigned.renderedAnswer().contains("director@congty.com"), assigned.renderedAnswer());
+        assertFalse(assigned.renderedAnswer().contains("Hoàng Trưởng Phòng"), assigned.renderedAnswer());
+    }
+
+    @Test
     void companyCeoRequiresCanonicalTitleCode() {
         hqBranch.setManager(directorUser);
         directorUser.setJobTitle("Giám đốc Chi nhánh");
@@ -1234,6 +1265,58 @@ class ReviewerConditionEngineAdversarialTest {
         assertTrue(present.renderedAnswer().contains("Phạm Giám Đốc"), present.renderedAnswer());
         assertTrue(present.renderedAnswer().contains("director@congty.com"), present.renderedAnswer());
     }
+
+    @Test
+    void publicLeaderFollowUpMustNotAnswerWithTheQuestionersAttendance() {
+        hqBranch.setBranchCode("TSC");
+        hqBranch.setBranchName("Trụ sở chính");
+        directorUser.setJobTitleEntity(com.attendance.module.auth.model.JobTitle.builder()
+                .titleCode("CEO").titleName("Tổng Giám đốc").build());
+        when(userRepository.findByJobTitleEntity_TitleCodeIgnoreCase("CEO")).thenReturn(List.of(directorUser));
+        executor.getConversationEntityMemory().clearAll();
+
+        var leader = executor.execute("Tổng giám đốc của công ty là ai", userNguyenVanA);
+        assertTrue(leader.renderedAnswer().contains("Phạm Giám Đốc"), leader.renderedAnswer());
+
+        var attendance = executor.execute("người này hôm nay đã checkin chưa", userNguyenVanA);
+        assertEquals(SeedType.CONTEXT_USER, attendance.plan().subjectPipeline().seed().type());
+        assertEquals(AttributeKey.CHECKIN_TIME, attendance.plan().projections().get(0).attribute());
+        assertEquals(Set.of(directorUser.getId()), attendance.candidateUserIds());
+        assertFalse(attendance.renderedAnswer().contains("bạn chưa chấm công"), attendance.renderedAnswer());
+    }
+
+    @Test
+    void modelMustNotReplaceProtectedContextUserAnswerWithSelfAttendance() {
+        directorUser.setJobTitleEntity(com.attendance.module.auth.model.JobTitle.builder()
+                .titleCode("CEO").titleName("Tổng Giám đốc").build());
+        when(userRepository.findByJobTitleEntity_TitleCodeIgnoreCase("CEO")).thenReturn(List.of(directorUser));
+        PolicyRepository policyRepo = Mockito.mock(PolicyRepository.class);
+        when(policyRepo.findAllByIsActiveTrueOrderByUpdatedAtDesc()).thenReturn(List.of());
+
+        AuthenticatedUserService authService = Mockito.mock(AuthenticatedUserService.class);
+        when(authService.getCurrentUser()).thenReturn(userNguyenVanA);
+        PolicyEmbeddingService embeddingService = Mockito.mock(PolicyEmbeddingService.class);
+        when(embeddingService.searchRelevantChunks(anyString(), anySet(), anyInt(), anyDouble()))
+                .thenReturn(List.of());
+        com.attendance.module.chatbot.service.client.GeminiChatClient model =
+                Mockito.mock(com.attendance.module.chatbot.service.client.GeminiChatClient.class);
+        when(model.isAvailable()).thenReturn(true);
+        when(model.generateResponse(anyString(), anyString())).thenReturn("Hôm nay bạn chưa chấm công.");
+        PolicyChatService service = new PolicyChatService(embeddingService, model, policyRepo,
+                authService, new UserPersonalContextService(attendanceRepository, annualLeaveService),
+                null, Collections.emptyList(), new SecurityPrivacyInterceptor(), executor);
+
+        ChatRequest first = new ChatRequest();
+        first.setMessage("Tổng giám đốc của công ty là ai");
+        assertTrue(service.chat(first).getReply().contains("Phạm Giám Đốc"));
+        ChatRequest second = new ChatRequest();
+        second.setMessage("người này hôm nay đã checkin chưa");
+        String reply = service.chat(second).getReply();
+        assertTrue(reply.contains("Phạm Giám Đốc"), reply);
+        assertTrue(reply.contains("không có quyền"), reply);
+        assertFalse(reply.contains("bạn chưa chấm công"), reply);
+    }
+
 
     @Test
     void publicDirectoryCrossDepartmentDoesNotUnlockProtectedSalary() {
@@ -1263,7 +1346,7 @@ class ReviewerConditionEngineAdversarialTest {
         assertFalse(modelResult.renderedAnswer().contains("Không tìm thấy nhân sự nào"), modelResult.renderedAnswer());
 
         var membersPlan = new StructuredQueryPlan("danh sách nhân viên phòng HR",
-                new SubjectPipeline(new SeedSpec(SeedType.NAMED_DEPARTMENT, "HR"), List.of(RelationOp.MEMBERS_OF)), null,
+                new SubjectPipeline(new SeedSpec(SeedType.NAMED_DEPARTMENT, "HR"), List.of(RelationOp.MEMBERS)), null,
                 List.of(new ProjectionClause(AttributeKey.USER_FULL_NAME, QueryOp.LIST, null, null)));
         var membersResult = executor.execute(membersPlan, userNguyenVanA);
         assertTrue(membersResult.renderedAnswer().contains("Tìm thấy **1** nhân sự"), membersResult.renderedAnswer());
@@ -1273,7 +1356,7 @@ class ReviewerConditionEngineAdversarialTest {
     @Test
     void repeatedPublicProjectionsRenderOneManagerProfileWithoutSelfManager() {
         var plan = new StructuredQueryPlan("cho t xin thông tin của trưởng phòng của tôi",
-                new SubjectPipeline(SeedSpec.self(), List.of(RelationOp.MANAGER_OF)), null,
+                new SubjectPipeline(SeedSpec.self(), List.of(RelationOp.MANAGER)), null,
                 List.of(new ProjectionClause(AttributeKey.USER_FULL_NAME, QueryOp.ASK, null, null),
                         new ProjectionClause(AttributeKey.USER_EMAIL, QueryOp.ASK, null, null),
                         new ProjectionClause(AttributeKey.JOB_TITLE, QueryOp.ASK, null, null),
@@ -1310,7 +1393,7 @@ class ReviewerConditionEngineAdversarialTest {
                 }
             }
             var plan = new StructuredQueryPlan("thông tin trưởng phòng của tôi",
-                    SubjectPipeline.of(SeedSpec.self(), RelationOp.MANAGER_OF), null, projections);
+                    SubjectPipeline.of(SeedSpec.self(), RelationOp.MANAGER), null, projections);
             String answer = executor.execute(plan, userNguyenVanA).renderedAnswer();
             assertEquals(1, answer.split(Pattern.quote(heading), -1).length - 1,
                     "mask=" + mask + ": " + answer);
@@ -1325,12 +1408,12 @@ class ReviewerConditionEngineAdversarialTest {
                 naturalLanguage);
 
         var vague = new StructuredQueryPlan("cho tôi thông tin lãnh đạo đơn vị",
-                SubjectPipeline.of(SeedSpec.contextDepartment(), RelationOp.MANAGER_OF), null,
+                SubjectPipeline.of(SeedSpec.contextDepartment(), RelationOp.MANAGER), null,
                 List.of(new ProjectionClause(AttributeKey.USER_FULL_NAME, QueryOp.ASK, null, null)));
         assertTrue(executor.execute(vague, userNguyenVanA).renderedAnswer().contains("Vui lòng nêu rõ đơn vị"));
 
         var unspecifiedManager = new StructuredQueryPlan("cho t xin thông tin trưởng phòng",
-                SubjectPipeline.of(SeedSpec.self(), RelationOp.MANAGER_OF), null,
+                SubjectPipeline.of(SeedSpec.self(), RelationOp.MANAGER), null,
                 List.of(new ProjectionClause(AttributeKey.USER_FULL_NAME, QueryOp.ASK, null, null)));
         assertTrue(executor.execute(unspecifiedManager, userNguyenVanA).renderedAnswer().contains("Vui lòng nêu rõ đơn vị"));
 
@@ -1368,12 +1451,12 @@ class ReviewerConditionEngineAdversarialTest {
     void explicitContextReferencesUsePreviousDepartmentButNeverGuessImplicitContext() {
         executor.execute("thông tin phòng nhân sự", userNguyenVanA);
         var explicit = new StructuredQueryPlan("người phụ trách phòng đó",
-                SubjectPipeline.of(SeedSpec.contextDepartment(), RelationOp.MANAGER_OF), null,
+                SubjectPipeline.of(SeedSpec.contextDepartment(), RelationOp.MANAGER), null,
                 List.of(new ProjectionClause(AttributeKey.USER_FULL_NAME, QueryOp.ASK, null, null)));
         assertTrue(executor.execute(explicit, userNguyenVanA).renderedAnswer().contains("Phạm Giám Đốc"));
 
         var implicit = new StructuredQueryPlan("lãnh đạo đơn vị",
-                SubjectPipeline.of(SeedSpec.contextDepartment(), RelationOp.MANAGER_OF), null,
+                SubjectPipeline.of(SeedSpec.contextDepartment(), RelationOp.MANAGER), null,
                 List.of(new ProjectionClause(AttributeKey.USER_FULL_NAME, QueryOp.ASK, null, null)));
         assertTrue(executor.execute(implicit, userNguyenVanA).renderedAnswer().contains("Vui lòng nêu rõ đơn vị"));
     }
@@ -1381,7 +1464,7 @@ class ReviewerConditionEngineAdversarialTest {
     @Test
     void conflictingManagerRecordsAreReportedWithoutSelfReference() {
         var selfManager = new StructuredQueryPlan("quản lý của Hoàng Trưởng Phòng",
-                SubjectPipeline.of(SeedSpec.namedUser("Hoàng Trưởng Phòng"), RelationOp.MANAGER_OF), null,
+                SubjectPipeline.of(SeedSpec.namedUser("Hoàng Trưởng Phòng"), RelationOp.MANAGER), null,
                 List.of(new ProjectionClause(AttributeKey.USER_FULL_NAME, QueryOp.ASK, null, null)));
         assertTrue(executor.execute(selfManager, userNguyenVanA).renderedAnswer()
                 .contains("quản lý của chính mình"));
@@ -1425,7 +1508,7 @@ class ReviewerConditionEngineAdversarialTest {
         when(userRepository.findById(userNguyenVanA.getId())).thenReturn(Optional.of(userNguyenVanA));
 
         var branchPlan = new StructuredQueryPlan("chi nhánh của Nguyễn Văn A",
-                SubjectPipeline.of(SeedSpec.namedUser("Nguyễn Văn A"), RelationOp.BRANCH_OF), null,
+                SubjectPipeline.of(SeedSpec.namedUser("Nguyễn Văn A"), RelationOp.BRANCH), null,
                 List.of(new ProjectionClause(AttributeKey.BRANCH_NAME, QueryOp.ASK, null, null)));
 
         assertEquals("Chi nhánh Đà Nẵng",

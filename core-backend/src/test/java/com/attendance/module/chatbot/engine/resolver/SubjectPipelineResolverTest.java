@@ -103,12 +103,12 @@ class SubjectPipelineResolverTest {
         when(departmentRepository.findById(10L)).thenReturn(Optional.of(techDept));
 
         // Chuỗi 3 bước: Bắt đầu từ USER (userSelf)
-        // Bước 1: DEPARTMENT_OF -> Phòng Công Nghệ
-        // Bước 2: BRANCH_OF -> Trụ sở Hà Nội
-        // Bước 3: MEMBERS_OF -> Các thành viên thuộc chi nhánh
+        // Bước 1: DEPARTMENT -> Phòng Công Nghệ
+        // Bước 2: BRANCH -> Trụ sở Hà Nội
+        // Bước 3: MEMBERS -> Các thành viên thuộc chi nhánh
         SubjectPipeline pipeline = new SubjectPipeline(
                 new SeedSpec(SeedType.SELF, null),
-                List.of(RelationOp.DEPARTMENT_OF, RelationOp.BRANCH_OF, RelationOp.MEMBERS_OF)
+                List.of(RelationOp.DEPARTMENT, RelationOp.BRANCH, RelationOp.MEMBERS)
         );
 
         var result = resolver.resolve(pipeline, userSelf);
@@ -140,13 +140,13 @@ class SubjectPipelineResolverTest {
 
         // 7 bước nhảy liên tiếp
         List<RelationOp> excessiveSteps = List.of(
-                RelationOp.COLLEAGUES_OF,
-                RelationOp.COLLEAGUES_OF,
-                RelationOp.COLLEAGUES_OF,
-                RelationOp.COLLEAGUES_OF,
-                RelationOp.COLLEAGUES_OF,
-                RelationOp.COLLEAGUES_OF,
-                RelationOp.COLLEAGUES_OF
+                RelationOp.COLLEAGUES,
+                RelationOp.COLLEAGUES,
+                RelationOp.COLLEAGUES,
+                RelationOp.COLLEAGUES,
+                RelationOp.COLLEAGUES,
+                RelationOp.COLLEAGUES,
+                RelationOp.COLLEAGUES
         );
 
         SubjectPipeline pipeline = new SubjectPipeline(
@@ -158,7 +158,7 @@ class SubjectPipelineResolverTest {
     }
 
     @Test
-    @DisplayName("RESOLVER (STAGE 5): Giải ngữ cảnh CONTEXT_USER -> SUBORDINATES_OF và CONTEXT_DEPARTMENT -> MEMBERS_OF")
+    @DisplayName("RESOLVER (STAGE 5): Giải ngữ cảnh CONTEXT_USER -> SUBORDINATES và CONTEXT_DEPARTMENT -> MEMBERS")
     void shouldResolveContextUserAndContextDepartmentFromMemory() {
         when(userRepository.findAll()).thenReturn(List.of(userSelf, managerBob, devAlice));
         when(departmentRepository.findAll()).thenReturn(List.of(techDept));
@@ -172,18 +172,18 @@ class SubjectPipelineResolverTest {
                 List.of(ProjectionClause.ask(AttributeKey.USER_FULL_NAME))
         );
 
-        // 1. CONTEXT_USER (managerBob - 20L) -> SUBORDINATES_OF -> trả về userSelf (1L) và devAlice (30L)
+        // 1. CONTEXT_USER (managerBob - 20L) -> SUBORDINATES -> trả về userSelf (1L) và devAlice (30L)
         SubjectPipeline userCtxPipeline = new SubjectPipeline(
                 SeedSpec.contextUser(),
-                List.of(RelationOp.SUBORDINATES_OF)
+                List.of(RelationOp.SUBORDINATES)
         );
         var userCtxRes = resolver.resolve(userCtxPipeline, userSelf);
         assertEquals(Set.of(1L, 30L), userCtxRes.resolvedUserIds());
 
-        // 2. CONTEXT_DEPARTMENT (techDept - 10L) -> MEMBERS_OF -> trả về cả 3 thành viên (1L, 20L, 30L)
+        // 2. CONTEXT_DEPARTMENT (techDept - 10L) -> MEMBERS -> trả về cả 3 thành viên (1L, 20L, 30L)
         SubjectPipeline deptCtxPipeline = new SubjectPipeline(
                 SeedSpec.contextDepartment(),
-                List.of(RelationOp.MEMBERS_OF)
+                List.of(RelationOp.MEMBERS)
         );
         var deptCtxRes = resolver.resolve(deptCtxPipeline, userSelf);
         assertEquals(Set.of(1L, 20L, 30L), deptCtxRes.resolvedUserIds());

@@ -13,6 +13,7 @@ import java.util.List;
 @AllArgsConstructor
 public class ChatResponse {
 
+    private String conversationId;
     private String reply;
     private boolean fallback;
     private String contactAdvice;

@@ -28,20 +28,26 @@ public class StructuredQueryPlanDecoder {
                 Schema:
                 {"seedType":"SELF|NAMED_USER|NAMED_DEPARTMENT|NAMED_BRANCH|MY_AUTHORIZED_SCOPE|ALL_TENANT|CONTEXT_USER|CONTEXT_DEPARTMENT|CONTEXT_BRANCH",
                  "seedName":null hoặc tên nguyên văn,
-                 "pipelineSteps":["MANAGER_OF|SUBORDINATES_OF|DEPARTMENT_OF|BRANCH_OF|DEPARTMENTS_IN|MEMBERS_OF|COLLEAGUES_OF"],
+                 "quantifier":"INDIVIDUAL_LIST|COUNT|EXISTS_ANY|UNIVERSAL_ALL",
+                 "relationConditions":[{"fromType":"USER|DEPARTMENT|BRANCH|TENANT","operator":"OF|IN","relation":"MANAGER|SUBORDINATES|DEPARTMENT|BRANCH|DEPARTMENTS|MEMBERS|COLLEAGUES|BRANCH_MANAGER","toType":"USER|DEPARTMENT|BRANCH|TENANT"}],
                  "conditionTree":null hoặc node,
                  "projections":[{"attribute":"AttributeKey enum", "queryOp":"ASK|VERIFY|LIST|COUNT|ELIGIBILITY|MAX|MIN",
                                  "claimedValue":null hoặc giá trị người hỏi khẳng định,"timeWindow":null hoặc timeWindow,"topLimit":1}]}
                 node = {"kind":"AND|OR","children":[node,node,...]}
                     hoặc {"kind":"NOT","child":node}
+                    hoặc {"kind":"RELATION","seedType":"...","seedName":null hoặc tên,"relationConditions":[...]}
                     hoặc {"kind":"PREDICATE","attribute":"AttributeKey enum",
                            "operator":"EQ|NEQ|GT|GTE|LT|LTE|IN|IS_EMPTY|IS_NOT_EMPTY",
                            "targetValue":null hoặc giá trị,"timeWindow":null hoặc timeWindow}
                 timeWindow = {"scope":"TODAY|THIS_MONTH|MONTH|SPECIFIC","date":"YYYY-MM-DD","time":null hoặc "HH:mm"}.
                 Dùng ngày cuối tháng cho truy vấn tháng đã qua; ngày hôm nay cho tháng hiện tại.
                 Thuộc tính hợp lệ: %s
-                Phân biệt LINE_MANAGER (quản lý trực tiếp/trưởng phòng), BRANCH_MANAGER (giám đốc hoặc người phụ trách chi nhánh), COMPANY_CEO (Tổng giám đốc/CEO).
-                Câu hỏi "Tổng giám đốc hoặc giám đốc chi nhánh của tôi" cần hai projections COMPANY_CEO và BRANCH_MANAGER, seed SELF, pipelineSteps rỗng.
+                quantifier mặc định là INDIVIDUAL_LIST. Dùng UNIVERSAL_ALL khi câu hỏi có "tất cả/toàn bộ... đã... chưa", EXISTS_ANY khi hỏi "có ai... không", COUNT khi hỏi "bao nhiêu người".
+                relationConditions là chuỗi quan hệ có kiểu; operator OF/IN đứng riêng, không nằm trong tên relation.
+                conditionTree chỉ chứa AND/OR/NOT và thuộc tính lọc.
+                Phân biệt LINE_MANAGER (quản lý trực tiếp/trưởng phòng), BRANCH_MANAGER (giám đốc/người phụ trách/lãnh đạo chi nhánh), COMPANY_CEO (Tổng giám đốc/CEO).
+                Câu hỏi "Giám đốc chi nhánh của tôi là ai" có seed SELF, relationConditions USER-OF-BRANCH-BRANCH rồi BRANCH-OF-BRANCH_MANAGER-USER, projection USER_FULL_NAME.
+                Câu hỏi "Tổng giám đốc hoặc giám đốc chi nhánh của tôi" cần hai projections COMPANY_CEO và BRANCH_MANAGER, seed SELF, relationConditions rỗng.
                 Không suy diễn CEO từ chức danh giám đốc chi nhánh hoặc từ quyền ROLE_DIRECTOR.
                 Ngày hiện tại: %s. Giữ nguyên mọi điều kiện AND/OR/NOT và từng vế cần trả lời.
                 Nếu không hiểu chắc cấu trúc, trả về JSON {"cannotParse":true}.
@@ -65,10 +71,32 @@ public class StructuredQueryPlanDecoder {
             if (isNamed(seedType) && (seedName == null || seedName.isBlank())) return null;
             if (seedName != null && seedName.length() > 200) return null;
 
-            JsonNode stepsNode = root.get("pipelineSteps");
+            JsonNode stepsNode = root.has("relationConditions") ? root.get("relationConditions") : root.get("pipelineSteps");
             if (stepsNode == null || !stepsNode.isArray() || stepsNode.size() > SubjectPipeline.MAX_HOPS) return null;
             List<RelationOp> steps = new ArrayList<>();
-            for (JsonNode step : stepsNode) steps.add(RelationOp.valueOf(step.asText()));
+            for (JsonNode step : stepsNode) {
+                if (root.has("relationConditions")) {
+                    if (!step.isObject()) return null;
+                    EntityType from = requiredEnum(step, "fromType", EntityType.class);
+                    RelationOperator operator = requiredEnum(step, "operator", RelationOperator.class);
+                    RelationOp relation = requiredEnum(step, "relation", RelationOp.class);
+                    EntityType to = requiredEnum(step, "toType", EntityType.class);
+                    new RelationCondition(from, operator, relation, to);
+                    steps.add(relation);
+                } else {
+                    steps.add(RelationOp.valueOf(step.asText()));
+                }
+            }
+            SubjectPipeline pipeline = new SubjectPipeline(new SeedSpec(seedType, seedName), steps);
+            List<RelationCondition> typedRelations = pipeline.relationConditions();
+            if (root.has("relationConditions")) {
+                for (int i = 0; i < typedRelations.size(); i++) {
+                    JsonNode edge = stepsNode.get(i);
+                    if (typedRelations.get(i).fromType() != requiredEnum(edge, "fromType", EntityType.class)
+                            || typedRelations.get(i).operator() != requiredEnum(edge, "operator", RelationOperator.class)
+                            || typedRelations.get(i).toType() != requiredEnum(edge, "toType", EntityType.class)) return null;
+                }
+            }
 
             JsonNode conditionNode = root.get("conditionTree");
             if (conditionNode == null) return null;
@@ -89,8 +117,15 @@ public class StructuredQueryPlanDecoder {
                 if (topLimit < 1 || topLimit > 100) return null;
                 projections.add(new ProjectionClause(attr, op, claim, readWindow(p.get("timeWindow")), topLimit));
             }
-            return new StructuredQueryPlan(rawQuery, new SubjectPipeline(new SeedSpec(seedType, seedName), steps),
-                    condition, projections);
+
+            QuantifierType quantifier = QuantifierType.INDIVIDUAL_LIST;
+            if (root.has("quantifier") && !root.get("quantifier").isNull()) {
+                try {
+                    quantifier = requiredEnum(root, "quantifier", QuantifierType.class);
+                } catch (Exception ignored) {}
+            }
+
+            return new StructuredQueryPlan(rawQuery, pipeline, condition, projections, quantifier);
         } catch (Exception ignored) {
             return null;
         }
@@ -110,6 +145,22 @@ public class StructuredQueryPlanDecoder {
             List<ConditionNode> parsed = new ArrayList<>();
             for (JsonNode child : children) parsed.add(readCondition(child, depth + 1, count));
             return new ConditionNode.LogicalGroupNode(LogicalOp.valueOf(kind), parsed);
+        }
+        if ("RELATION".equals(kind)) {
+            SeedType seedType = requiredEnum(node, "seedType", SeedType.class);
+            String seedName = nullableText(node, "seedName");
+            List<RelationOp> steps = new ArrayList<>();
+            JsonNode stepsNode = node.has("relationConditions") ? node.get("relationConditions") : node.get("pipelineSteps");
+            if (stepsNode != null && stepsNode.isArray()) {
+                for (JsonNode step : stepsNode) {
+                    if (node.has("relationConditions")) {
+                        steps.add(requiredEnum(step, "relation", RelationOp.class));
+                    } else {
+                        steps.add(RelationOp.valueOf(step.asText()));
+                    }
+                }
+            }
+            return new ConditionNode.RelationPredicateNode(new SubjectPipeline(new SeedSpec(seedType, seedName), steps));
         }
         if (!"PREDICATE".equals(kind)) throw new IllegalArgumentException("Unknown condition kind");
         AttributeKey attr = requiredEnum(node, "attribute", AttributeKey.class);

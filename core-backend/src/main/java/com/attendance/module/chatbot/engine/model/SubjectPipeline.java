@@ -28,4 +28,22 @@ public record SubjectPipeline(
     public static SubjectPipeline self() {
         return new SubjectPipeline(SeedSpec.self(), Collections.emptyList());
     }
+
+    /** Validate and expose traversal separately from Boolean attribute conditions. */
+    public List<RelationCondition> relationConditions() {
+        if (seed == null || seed.type() == null) throw new IllegalArgumentException("Missing seed");
+        EntityType current = switch (seed.type()) {
+            case NAMED_DEPARTMENT, CONTEXT_DEPARTMENT -> EntityType.DEPARTMENT;
+            case NAMED_BRANCH, CONTEXT_BRANCH -> EntityType.BRANCH;
+            case ALL_TENANT -> EntityType.TENANT;
+            default -> EntityType.USER;
+        };
+        java.util.ArrayList<RelationCondition> relations = new java.util.ArrayList<>();
+        for (RelationOp step : steps) {
+            RelationCondition relation = new RelationCondition(current, step.operator(), step, step.targetType());
+            relations.add(relation);
+            current = relation.toType();
+        }
+        return List.copyOf(relations);
+    }
 }

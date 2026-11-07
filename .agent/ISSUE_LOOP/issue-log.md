@@ -1,5 +1,29 @@
 # Issue Log
 
+## IL-103 — Hỏi tiếp về chấm công lãnh đạo bị trả bằng chấm công của người hỏi
+
+- Status: Resolved
+- Severity: High
+- Module: core-backend / chatbot
+- Tags: `chatbot`, `coreference`, `attendance`, `privacy`, `llm`
+- First seen: 2026-11-07
+- Last seen: 2026-11-07
+- Recurrence: 0
+
+### Symptom
+- Sau khi bot nêu Tổng Giám đốc, câu “người này hôm nay đã checkin chưa” lại trả “bạn chưa chấm công”.
+
+### Root cause
+- Verified: projection `COMPANY_CEO` đọc CEO từ DB nhưng kế hoạch có seed `SELF`; executor ghi seed người hỏi vào `ConversationEntityMemory`, nên `CONTEXT_USER` ở lượt sau trỏ sai. Vector fallback còn chọn `CHECKOUT_TIME` cho từ “checkin”.
+- Verified: khi chat model khả dụng, `PolicyChatService` cho phép model viết lại kết quả chấm công của người khác đã kiểm quyền; test mock model trả dữ liệu người hỏi đã tái hiện lỗi. Model parser cũng chấp nhận kế hoạch `SELF` cho câu có “người này”.
+
+### Resolution
+- Ghi người lãnh đạo thực sự được trả lời vào ngữ cảnh; phân biệt rõ check-in/check-out khi người hỏi nêu tường minh; từ chối plan model đổi đại từ ngữ cảnh thành bản thân. Với dữ liệu riêng tư của người/nhóm khác, trả trực tiếp kết quả executor đã kiểm quyền, không để model thay chủ thể.
+
+### Prevention / Verification
+- Test hai lượt xác nhận `CONTEXT_USER` trỏ CEO, projection là `CHECKIN_TIME`, phản hồi không lấy công của người hỏi. Test với mock model trả câu sai xác nhận phản hồi cuối vẫn từ chối dữ liệu riêng tư đúng người. Test model plan `SELF`/`CHECKOUT_TIME` cho cùng câu phải bị loại.
+- Bộ kiểm thử chatbot 156/156 đạt sau khi cập nhật hai kỳ vọng lời chào/fallback lỗi thời; Docker build/recreate backend thành công, `/v3/api-docs` trực tiếp trả 200 và API qua frontend proxy trả 403 khi chưa đăng nhập. Chưa chạy lại hội thoại thật bằng tài khoản trong UI.
+
 ## IL-102 — Dữ liệu mẫu gán người phụ trách lệch chức danh và chi nhánh
 
 - Status: Resolved
@@ -24,15 +48,43 @@
 - Kiểm tra người phụ trách chi nhánh có chức danh `DIRECTOR` và thuộc cùng chi nhánh; người phụ trách phòng có chức danh quản lý; không coi ký tự hỏng ở terminal là bằng chứng DB hỏng khi `HEX()` đúng.
 - Đã đối chiếu sau cập nhật: 2/2 chi nhánh đạt, 4/4 phòng có người phụ trách đạt, không còn tên/email `Test`, không có U+FFFD trong các cột văn bản.
 
-## IL-100 — Câu trả lời model phủ nhận dữ liệu danh bạ công vụ đã tra được
+## IL-101 — nginx giữ IP backend cũ sau khi container được tạo lại
 
 - Status: Resolved
+- Severity: High
+- Module: infrastructure / frontend proxy
+- Tags: `docker`, `nginx`, `proxy`, `502`
+- First seen: 2026-11-07
+- Last seen: 2026-11-07
+- Recurrence: 0
+
+### Symptom
+- Trang frontend trả 200 nhưng API qua `localhost:5173/api/` trả 502; gọi trực tiếp backend trên cổng 8080 vẫn có phản hồi.
+
+### Reproduction
+- `curl` tới `/api/v1/auth/me`: proxy trả 502, backend trực tiếp trả 403 khi chưa xác thực.
+
+### Root cause
+- Verified: log nginx ghi `connect() failed (111: Connection refused)` tới upstream `172.20.0.2:8080`; Docker DNS và container backend hiện trỏ tới `172.20.0.6`. nginx đã giữ địa chỉ được phân giải trước khi backend được tạo lại.
+
+### Resolution / workaround
+- `nginx -t` thành công; chạy `docker exec attendance-frontend nginx -s reload`. Không recreate frontend hoặc thay đổi cấu hình.
+
+### Prevention
+- Sau khi recreate backend, kiểm đồng thời API trực tiếp và qua frontend proxy. Nếu chỉ proxy trả 502 và log nginx trỏ IP backend cũ, kiểm `nginx -t` rồi reload nginx; không suy từ 502 rằng backend hoặc database đang hỏng.
+
+### Verification
+- Sau reload, cùng endpoint qua proxy và trực tiếp đều trả 403 khi chưa xác thực. Frontend giữ nguyên container ID và thời điểm khởi động.
+
+## IL-100 — Câu trả lời model phủ nhận dữ liệu danh bạ công vụ đã tra được
+
+- Status: Recurring
 - Severity: High
 - Module: core-backend / chatbot
 - Tags: `chatbot`, `directory`, `llm`, `grounding`, `accuracy`
 - First seen: 2026-11-06
-- Last seen: 2026-11-06
-- Recurrence: 2
+- Last seen: 2026-11-07
+- Recurrence: 4
 - Owner/agent: Codex
 
 ### Symptom
@@ -40,6 +92,8 @@
 - Lượt hỏi tiếp về đơn từ và lượt phản biện không sửa được thông tin sai, tiếp tục suy diễn quy trình và lặp thông tin quản lý.
 - Tái diễn khi hỏi Tổng giám đốc hoặc giám đốc chi nhánh: chatbot chỉ nêu trưởng phòng và phủ nhận thông tin lãnh đạo, dù chi nhánh của người hỏi có `manager_id`.
 - Sau lần sửa trước, câu "tôi muốn xin thông tin về bộ phận hr" trả "Không tìm thấy nhân sự nào phù hợp"; câu "cho t xin thông tin của trưởng phòng" lặp cùng một hồ sơ công vụ 4 lần và tự liệt kê trưởng phòng là quản lý trực tiếp của chính mình.
+- Tái diễn trong phân tích câu hỏi giám đốc chi nhánh: kế hoạch model có thể chọn `MANAGER` (quản lý phòng) làm đích dù câu hỏi yêu cầu người phụ trách chi nhánh; trường `BRANCH_MANAGER` trước đó chỉ là projection đọc từ một nhân sự trung gian.
+- Tái diễn ở hội thoại hỏi phòng HR rồi hỏi trưởng phòng: lượt không nêu đơn vị trả về trưởng phòng của người hỏi; lượt đính chính rõ “trưởng phòng của bộ phận hr” trả thông báo quan hệ không xác định.
 
 ### Reproduction
 - DB runtime có một bản ghi `departments.domain = 'HR'` (truy vấn chỉ đọc, kết quả đếm là 1).
@@ -48,6 +102,8 @@
 ### Root cause
 - Verified: `PolicyChatService` chỉ trả trực tiếp `QueryPlanExecutor.renderedAnswer()` cho truy vấn danh bạ khi chat model không khả dụng. Khi model khả dụng, service đưa kết quả vào prompt rồi trả nguyên văn model response mà không đối chiếu với kết quả danh bạ đã tra. Vì vậy model có thể phủ nhận dữ liệu công vụ hiện có.
 - Follow-up limitation: `ChatRequest` hiện chỉ có `message`; bộ nhớ hiện tại lưu thực thể/projection, không lưu vấn đề đang tranh luận hoặc câu trả lời cần sửa. Cần xác minh riêng nhánh xử lý hội thoại nhiều lượt trước khi quy kết toàn bộ lời đáp tiếp theo cho nguyên nhân này.
+- Verified recurrence: decoder cũ chỉ kiểm tra enum/JSON, không xác minh kiểu nguồn/đích của từng bước quan hệ; `MANAGER` và `BRANCH_MANAGER` là hai đường có nghĩa khác nhau nhưng thiếu kiểm tra vai trò được hỏi so với plan. Bộ kiểm thử model chọn `MANAGER` đã được bổ sung.
+- Verified recurrence 4: thông báo quan hệ không xác định phát ra ở `QueryPlanExecutor` khi `SubjectPipeline.relationConditions()` bác một cạnh sai kiểu, trước khi resolver đọc dữ liệu. Kế hoạch cụ thể của request runtime chưa được ghi nên chưa xác minh được cạnh nào gây lỗi. Giả thuyết: vector parser coi “bộ phận” đứng trước alias HR là một bước `DEPARTMENT` dù seed đã là phòng ban.
 
 ### Resolution / workaround
 - Truy vấn chỉ có các projection AUTH/PUBLIC không điều kiện được `PolicyChatService` trả bằng kết quả `QueryPlanExecutor` đã kiểm quyền, kể cả khi model sẵn sàng; tránh model phủ định dữ liệu đã tra.
@@ -58,24 +114,31 @@
 - Normalize plans before execution: duplicate projections render once, unrequested member relations are removed, and missing or ambiguous leadership targets trigger clarification.
 - Return CLARIFICATION and DATA_CONFLICT directly so an LLM cannot overwrite clarification or invent organizational facts.
 - Prefer User.branch for the person assigned branch; use Department.branch only when the user has no direct branch assignment.
+- Bổ sung `relationConditions` có toán tử `OF`/`IN` riêng và kiểm tra kiểu cạnh; đổi tên relation enum để bỏ hậu tố `_OF`. Với câu hỏi một giám đốc chi nhánh, đi từ người/phòng ban được nêu tới chi nhánh rồi tới `Branch.manager`; không dùng `Department.manager`. Từ chối plan model thay vai trò được hỏi bằng quan hệ khác.
 
 ### Prevention
 - Thêm regression test cho cả đường model khả dụng và không khả dụng: khi phòng ban công vụ tồn tại, câu trả lời không được khẳng định không tồn tại hoặc chỉ chuyển người hỏi sang quản lý trực tiếp.
 - Với câu về quy trình đơn từ, yêu cầu nguồn quy chế hoặc dữ liệu workflow trước khi phát biểu đơn vị chịu trách nhiệm/phê duyệt.
 - Regression phải có model mock trả thông tin trái DB, model chọn sai chủ thể dù JSON hợp lệ và truy vấn lãnh đạo nhiều vế; cần kiểm tra danh bạ xuyên phòng ban và dữ liệu lương vẫn bị chặn.
 - Tái diễn lần 2: kiểm thử alias phòng ban (`HR`, tên tiếng Việt, câu hỏi không dấu), department không có nhân sự và nhiều projection cùng mô tả một hồ sơ; mỗi hồ sơ chỉ được kết xuất một lần, không gán quản lý trực tiếp bằng chính nhân sự đó.
+- Tái diễn lần 3: kiểm thử plan có cạnh sai kiểu/sai toán tử, model chọn quản lý phòng thay giám đốc chi nhánh, chi nhánh chưa gán người phụ trách và bản ghi người phụ trách có chức danh Trưởng phòng; câu trả lời thiếu hoặc xung đột dữ liệu không được chèn quản lý phòng.
 
 - Docker runtime was not verified in this turn; Resolved refers to the reproduced logic defect and test verification, not the currently running image.
+- Ghi log ở compiler và executor cho từng kế hoạch để lần tái hiện tiếp theo xác định được seed, từng bước quan hệ và cạnh sai kiểu từ runtime.
 ### Verification
 - Trước sửa: test model mock phủ nhận HR và test model chọn sai chủ thể đều fail 1/1. Sau sửa: suite chatbot chạy 148/148 PASS, 0 failure/error/skipped; có regression cho alias, làm rõ chủ thể, không lặp hồ sơ, bảo vệ trường riêng tư và chi nhánh gán trực tiếp.
 - `docker compose up -d --build backend` build và tạo lại container thành công; log ghi `Started AttendanceApplication in 45.112 seconds` tại port 8080.
 - Docker runtime chưa được xác minh sau các thay đổi mới trong lượt này; trạng thái Resolved áp dụng cho lỗi logic đã tái hiện và kiểm chứng bằng test.
+- 2026-11-07, recurrence 4: parser/executor tests thành công; Docker build/recreate riêng backend thành công và log xác nhận ứng dụng khởi động. Chưa có request chat mới để lấy kế hoạch runtime của câu HR bị lỗi; việc thêm log là công cụ chẩn đoán, chưa coi là sửa lỗi phân tích.
 - Chưa có API key thật để xác nhận chất lượng NLU của provider bên ngoài. Luồng phân loại ý định quy trình đơn từ chưa có kiểm chứng workflow toàn diện; không coi prompt là bằng chứng bảo đảm quy trình.
+- 2026-11-07: `mvn.cmd -q -Dtest=*Chat*,*Classifier*,*Condition*,*QueryPlan*,*InquiryContext*,*Resolver*,*Embedding*,*Privacy*,*DocumentParser* -DforkCount=0 test` chạy 151/151 PASS, 0 failure/error/skipped sau khi tách quan hệ `OF`/`IN`. Test mới bao gồm model chọn nhầm `MANAGER`, cạnh sai kiểu/toán tử, chi nhánh có/không có người phụ trách và trường hợp chức danh Trưởng phòng gây xung đột ở cả câu hỏi đơn lẫn nhiều vế. Docker không trả trạng thái trong lần kiểm tra, nên chưa xác minh DB/runtime; trạng thái giữ `Recurring`.
 
 ### History
 - 2026-11-06: closed after plan normalization, clarification/conflict handling, model override protection, and chatbot suite verification.
 - 2026-11-06: tái diễn ở câu hỏi về CEO/giám đốc chi nhánh, tăng Recurrence lên 1; bổ sung projection lãnh đạo và chặn model ghi đè danh bạ.
 - 2026-11-06: người dùng tái hiện alias HR không được phân giải và hồ sơ trưởng phòng lặp 4 lần; tăng Recurrence lên 2, mở lại để sửa và kiểm thử bằng chính hai câu hỏi runtime.
+- 2026-11-07: người dùng yêu cầu tách `OF` khỏi tên quan hệ và sửa đường truy vấn giám đốc chi nhánh; tăng Recurrence lên 3. Kiểm thử mã nguồn đã qua, runtime và dữ liệu gán người phụ trách trên môi trường chạy chưa được xác minh.
+- 2026-11-07: người dùng báo hội thoại phòng HR → trưởng phòng → đính chính HR vẫn sai; tăng Recurrence lên 4. Thêm log phân tích và kiểm tra kế hoạch để chẩn đoán request runtime.
 
 ## IL-099 — Nhánh từ chối tra cứu đồng nghiệp thiếu email công vụ
 

@@ -139,18 +139,38 @@ public class QueryPlanExecutor {
         SubjectPipeline pipeline = plan.subjectPipeline();
         if (pipeline == null) return plan;
         List<RelationOp> steps = pipeline.steps();
+        if (pipeline.seed() != null && plan.conditionTree() == null
+                && plan.projections() != null && plan.projections().size() == 1
+                && plan.projections().get(0).attribute() == AttributeKey.BRANCH_MANAGER && steps.isEmpty()) {
+            List<RelationOp> branchPath = switch (pipeline.seed().type()) {
+                case NAMED_BRANCH, CONTEXT_BRANCH -> List.of(RelationOp.BRANCH_MANAGER);
+                case NAMED_DEPARTMENT, CONTEXT_DEPARTMENT -> List.of(RelationOp.BRANCH, RelationOp.BRANCH_MANAGER);
+                case SELF, NAMED_USER, CONTEXT_USER -> List.of(RelationOp.BRANCH, RelationOp.BRANCH_MANAGER);
+                default -> List.of();
+            };
+            if (!branchPath.isEmpty()) {
+                pipeline = new SubjectPipeline(pipeline.seed(), branchPath);
+                ProjectionClause original = plan.projections().get(0);
+                return new StructuredQueryPlan(plan.rawQuery(), pipeline, null,
+                        List.of(new ProjectionClause(AttributeKey.USER_FULL_NAME, original.queryOp(), null,
+                                original.timeWindow(), original.topLimit())),
+                        plan.quantifier());
+            }
+        }
         if (pipeline.seed() != null && (pipeline.seed().type() == SeedType.NAMED_DEPARTMENT
                 || pipeline.seed().type() == SeedType.CONTEXT_DEPARTMENT)
-                && steps.equals(List.of(RelationOp.MEMBERS_OF))
+                && steps.equals(List.of(RelationOp.MEMBERS))
+                && plan.conditionTree() == null
+                && (plan.quantifier() == null || plan.quantifier() == QuantifierType.INDIVIDUAL_LIST)
                 && !DIRECTORY_MEMBER_REFERENCE.matcher(plan.rawQuery() != null ? plan.rawQuery() : "").find()) {
             pipeline = new SubjectPipeline(pipeline.seed(), List.of());
             steps = pipeline.steps();
         }
         List<ProjectionClause> original = plan.projections();
         if (original == null || original.isEmpty()) {
-            return new StructuredQueryPlan(plan.rawQuery(), pipeline, plan.conditionTree(), original);
+            return new StructuredQueryPlan(plan.rawQuery(), pipeline, plan.conditionTree(), original, plan.quantifier());
         }
-        boolean managerIsAlreadyTarget = !steps.isEmpty() && steps.get(steps.size() - 1) == RelationOp.MANAGER_OF;
+        boolean managerIsAlreadyTarget = !steps.isEmpty() && steps.get(steps.size() - 1) == RelationOp.MANAGER;
         LinkedHashSet<ProjectionClause> canonical = new LinkedHashSet<>();
         for (ProjectionClause projection : original) {
             if (managerIsAlreadyTarget && projection.attribute() == AttributeKey.LINE_MANAGER
@@ -161,14 +181,41 @@ public class QueryPlanExecutor {
                 canonical.add(projection);
             }
         }
-        return new StructuredQueryPlan(plan.rawQuery(), pipeline, plan.conditionTree(), List.copyOf(canonical));
+        return new StructuredQueryPlan(plan.rawQuery(), pipeline, plan.conditionTree(), List.copyOf(canonical), plan.quantifier());
     }
 
     public ExecutionResult execute(StructuredQueryPlan plan, User currentUser) {
         if (plan == null) {
             return new ExecutionResult(null, Collections.emptySet(), Collections.emptySet(), Collections.emptySet(), "Không có kế hoạch truy vấn.");
         }
+        StructuredQueryPlan parsedPlan = plan;
         plan = normalizePlan(plan);
+        log.info("CHATBOT_EXECUTION_PLAN normalized={} seed={} steps={} conditions={} projections={}",
+                !plan.equals(parsedPlan), plan.subjectPipeline() != null ? plan.subjectPipeline().seed() : null,
+                plan.subjectPipeline() != null ? plan.subjectPipeline().steps() : null,
+                plan.conditionTree(), plan.projections());
+        if (plan.subjectPipeline() == null) {
+            return new ExecutionResult(plan, Collections.emptySet(), Collections.emptySet(), Collections.emptySet(),
+                    "Không xác định được đối tượng cần tra cứu từ câu hỏi này.", ResolutionStatus.CLARIFICATION);
+        }
+        try {
+            log.info("CHATBOT_RELATIONS edges={}", plan.subjectPipeline().relationConditions());
+        } catch (IllegalArgumentException invalidRelation) {
+            log.warn("CHATBOT_RELATIONS_REJECTED seed={} steps={} reason={}",
+                    plan.subjectPipeline().seed(), plan.subjectPipeline().steps(), invalidRelation.getMessage());
+            return new ExecutionResult(plan, Collections.emptySet(), Collections.emptySet(), Collections.emptySet(),
+                    "Không xác định được quan hệ cần tra cứu từ câu hỏi này.", ResolutionStatus.CLARIFICATION);
+        }
+
+        // Một chủ thể được nêu rõ mở ngữ cảnh mới. Chỉ seed CONTEXT_* được phép nối focus lượt trước.
+        if (conversationEntityMemory != null && currentUser != null && currentUser.getId() != null
+                && plan.subjectPipeline().seed() != null) {
+            SeedType seedType = plan.subjectPipeline().seed().type();
+            if (seedType != SeedType.CONTEXT_USER && seedType != SeedType.CONTEXT_DEPARTMENT
+                    && seedType != SeedType.CONTEXT_BRANCH) {
+                conversationEntityMemory.clear(currentUser.getId());
+            }
+        }
 
         // 1. Resolve pipeline subjects
         SubjectPipelineResolver.PipelineResolutionResult resolvedTarget = resolver.resolve(plan.subjectPipeline(), currentUser);
@@ -184,7 +231,20 @@ public class QueryPlanExecutor {
             return new ExecutionResult(plan, Collections.emptySet(), Collections.emptySet(),
                     Collections.emptySet(), clarification, ResolutionStatus.CLARIFICATION);
         }
-        if (plan.subjectPipeline() != null && plan.subjectPipeline().steps().contains(RelationOp.MANAGER_OF)
+        if (plan.subjectPipeline().steps().contains(RelationOp.BRANCH_MANAGER)
+                && resolvedTarget != null && resolvedTarget.finalEntities() != null
+                && resolvedTarget.finalEntities().size() == 1) {
+            EntityRef person = resolvedTarget.finalEntities().iterator().next();
+            User assigned = person.type() == EntityType.USER
+                    ? userRepository.findById(person.id()).orElse(null) : null;
+            if (assigned != null && hasConflictingDirectorTitle(assigned)) {
+                return new ExecutionResult(plan, Collections.emptySet(), Collections.emptySet(),
+                        Collections.emptySet(),
+                        "Dữ liệu chi nhánh đang gán người phụ trách có chức danh không khớp giám đốc chi nhánh. Chưa thể xác định giám đốc; cần xác minh dữ liệu tổ chức.",
+                        ResolutionStatus.DATA_CONFLICT);
+            }
+        }
+        if (plan.subjectPipeline() != null && plan.subjectPipeline().steps().contains(RelationOp.MANAGER)
                 && initialSeeds.size() == 1 && resolvedTarget != null
                 && resolvedTarget.finalEntities() != null && resolvedTarget.finalEntities().size() == 1) {
             EntityRef source = initialSeeds.iterator().next();
@@ -203,12 +263,21 @@ public class QueryPlanExecutor {
             SeedType seedType = plan.subjectPipeline().seed().type();
             if ((seedType == SeedType.CONTEXT_USER || seedType == SeedType.CONTEXT_DEPARTMENT || seedType == SeedType.CONTEXT_BRANCH)
                     && initialSeeds.isEmpty() && candidateUserIds.isEmpty()) {
+                ConversationEntityMemory.MemoryStatus memStatus = conversationEntityMemory != null
+                        ? conversationEntityMemory.getStatus(currentUser != null ? currentUser.getId() : null)
+                        : ConversationEntityMemory.MemoryStatus.COLD_START;
+
+                String message = (memStatus == ConversationEntityMemory.MemoryStatus.EXPIRED)
+                        ? EXPIRED_CONTEXT_MESSAGE
+                        : renderColdStartClarification(currentUser);
+
                 return new ExecutionResult(
                         plan,
                         Collections.emptySet(),
                         Collections.emptySet(),
                         Collections.emptySet(),
-                        EXPIRED_CONTEXT_MESSAGE
+                        message,
+                        ResolutionStatus.CLARIFICATION
                 );
             }
         }
@@ -243,6 +312,34 @@ public class QueryPlanExecutor {
                 || primaryProj.queryOp() == QueryOp.COUNT)
                 ? (!matchingUserIds.isEmpty() ? matchingUserIds : candidateUserIds)
                 : candidateUserIds;
+        boolean mentionsCeo = projections.stream().anyMatch(p -> p.attribute() == AttributeKey.COMPANY_CEO);
+        boolean mentionsBranchManager = projections.stream().anyMatch(p -> p.attribute() == AttributeKey.BRANCH_MANAGER);
+        if (plan.conditionTree() == null && (mentionsCeo || mentionsBranchManager)) {
+            Set<Long> mentionedLeaders = new LinkedHashSet<>();
+            if (mentionsCeo) {
+                List<User> ceos = userRepository.findByJobTitleEntity_TitleCodeIgnoreCase("CEO");
+                if (ceos != null) {
+                    for (User ceo : ceos) {
+                        if (ceo != null && ceo.getId() != null && ceo.getFullName() != null
+                                && !ceo.getFullName().isBlank()) mentionedLeaders.add(ceo.getId());
+                    }
+                }
+            }
+            if (mentionsBranchManager) {
+                for (Long id : candidateUserIds) {
+                    User candidate = userRepository.findById(id).orElse(null);
+                    Branch branch = candidate == null ? null : candidate.getBranch() != null
+                            ? candidate.getBranch() : candidate.getDepartmentEntity() != null
+                            ? candidate.getDepartmentEntity().getBranch() : null;
+                    if (branch != null && branch.getManager() != null
+                            && branch.getManager().getId() != null
+                            && !hasConflictingDirectorTitle(branch.getManager())) {
+                        mentionedLeaders.add(branch.getManager().getId());
+                    }
+                }
+            }
+            memoryTargetIds = mentionedLeaders;
+        }
         recordTurnContext(currentUser, resolvedTarget, memoryTargetIds, projections);
 
         return new ExecutionResult(plan, candidateUserIds, matchingUserIds, unauthorizedUserIds, renderedAnswer);
@@ -278,7 +375,7 @@ public class QueryPlanExecutor {
         }
 
         boolean hasRelation = !plan.subjectPipeline().steps().isEmpty();
-        boolean asksLeader = hasRelation && plan.subjectPipeline().steps().contains(RelationOp.MANAGER_OF)
+        boolean asksLeader = hasRelation && plan.subjectPipeline().steps().contains(RelationOp.MANAGER)
                 || plan.projections().stream().anyMatch(p -> p.attribute() == AttributeKey.LINE_MANAGER
                         || p.attribute() == AttributeKey.BRANCH_MANAGER)
                 || (LEADERSHIP_REFERENCE.matcher(query).find()
@@ -324,6 +421,12 @@ public class QueryPlanExecutor {
         return Normalizer.normalize(text != null ? text.toLowerCase(Locale.ROOT).replace('đ', 'd') : "",
                 Normalizer.Form.NFD).replaceAll("\\p{InCombiningDiacriticalMarks}+", "")
                 .replaceAll("\\s+", " ").trim();
+    }
+
+    private boolean hasConflictingDirectorTitle(User user) {
+        if (user.getJobTitleEntity() != null) return !user.getJobTitleEntity().isDirector();
+        String title = normalizeDirectoryText(user.getJobTitle());
+        return !title.isBlank() && !title.contains("giam doc") && !title.contains("phu trach chi nhanh");
     }
 
     private ExecutionResult executeExtremumRanking(
@@ -617,8 +720,57 @@ public class QueryPlanExecutor {
 
         StringBuilder sb = new StringBuilder();
 
+        // 0. UNIVERSAL_ALL ("tất cả... đã... chưa?")
+        if (plan.quantifier() == QuantifierType.UNIVERSAL_ALL) {
+            if (candidateUserIds.isEmpty()) {
+                return "Không tìm thấy nhân sự nào thuộc phạm vi tra cứu.";
+            }
+            Set<Long> notMatching = new LinkedHashSet<>(candidateUserIds);
+            notMatching.removeAll(matchingUserIds);
+            notMatching.removeAll(unauthorizedUserIds);
+
+            if (notMatching.isEmpty() && unauthorizedUserIds.isEmpty()) {
+                sb.append(String.format("Đúng vậy, **tất cả** nhân sự trong nhóm (%d người) đều thỏa mãn điều kiện:\n", candidateUserIds.size()));
+                for (Long uid : candidateUserIds) {
+                    appendPublicUserLine(sb, uid);
+                }
+            } else {
+                sb.append(String.format("Chưa đủ. Hiện tại có **%d/%d** nhân sự thỏa mãn điều kiện. Còn **%d** nhân sự chưa thỏa mãn:\n",
+                        matchingUserIds.size(), candidateUserIds.size(), notMatching.size()));
+                for (Long uid : notMatching) {
+                    appendPublicUserLine(sb, uid);
+                }
+            }
+            if (!unauthorizedUserIds.isEmpty()) {
+                sb.append("\n*(Lưu ý: Có ").append(unauthorizedUserIds.size())
+                        .append(" nhân sự không thể xác minh do nằm ngoài phạm vi quyền hạn của bạn)*");
+            }
+            return sb.toString().trim();
+        }
+
+        // 0b. EXISTS_ANY ("có ai... không?")
+        if (plan.quantifier() == QuantifierType.EXISTS_ANY) {
+            if (matchingUserIds.isEmpty()) {
+                if (unauthorizedUserIds.isEmpty()) {
+                    return "Không có nhân sự nào trong nhóm thỏa mãn điều kiện.";
+                } else {
+                    return String.format("Không phát hiện nhân sự nào thỏa mãn điều kiện trong số các nhân sự bạn có quyền xem (có %d người ngoài phạm vi quyền).",
+                            unauthorizedUserIds.size());
+                }
+            }
+            sb.append(String.format("Có, hiện có **%d** nhân sự thỏa mãn điều kiện:\n", matchingUserIds.size()));
+            for (Long uid : matchingUserIds) {
+                appendPublicUserLine(sb, uid);
+            }
+            if (!unauthorizedUserIds.isEmpty()) {
+                sb.append("\n*(Lưu ý: Có ").append(unauthorizedUserIds.size())
+                        .append(" nhân sự khác nằm ngoài phạm vi quyền hạn của bạn)*");
+            }
+            return sb.toString().trim();
+        }
+
         // A. COUNT
-        if (op == QueryOp.COUNT) {
+        if (op == QueryOp.COUNT || plan.quantifier() == QuantifierType.COUNT) {
             sb.append(String.format("Có tổng cộng **%d** nhân sự thỏa mãn điều kiện.", matchingUserIds.size()));
             if (!matchingUserIds.isEmpty()) {
                 sb.append("\n\nDanh sách:");
@@ -681,7 +833,23 @@ public class QueryPlanExecutor {
                 return "Không tìm thấy nhân sự nào phù hợp với yêu cầu.";
             }
             Long targetUserId = candidateUserIds.iterator().next();
+            if (plan.subjectPipeline().steps().contains(RelationOp.BRANCH_MANAGER)
+                    && projections.size() == 1 && projections.get(0).attribute() == AttributeKey.USER_FULL_NAME) {
+                User director = userRepository.findById(targetUserId).orElse(null);
+                if (director == null) return "Hệ thống chưa có bản ghi xác định giám đốc chi nhánh này.";
+                String email = director.getEmail() != null && !director.getEmail().isBlank()
+                        ? director.getEmail() : "Chưa cập nhật";
+                String title = director.getJobTitle() != null && !director.getJobTitle().isBlank()
+                        ? director.getJobTitle() : "Chưa cập nhật";
+                return "**Giám đốc chi nhánh:** " + director.getFullName()
+                        + "\n- **Email công vụ:** " + email + "\n- **Chức danh:** " + title;
+            }
             return renderSingleUserDetail(targetUserId, projections, currentUser);
+        }
+
+        if (plan.subjectPipeline().steps().contains(RelationOp.BRANCH_MANAGER)
+                && candidateUserIds.isEmpty()) {
+            return "Hệ thống chưa có bản ghi xác định giám đốc chi nhánh này.";
         }
 
         // Trường hợp nhiều ứng viên nhưng truy vấn ASK / VERIFY thông thường
@@ -748,6 +916,16 @@ public class QueryPlanExecutor {
             } else if (representativeId == null) {
                 answer.append("Chưa xác định được chi nhánh cần tra cứu người phụ trách.");
             } else {
+                User representative = userRepository.findById(representativeId).orElse(null);
+                Branch branch = representative == null ? null : representative.getBranch() != null
+                        ? representative.getBranch()
+                        : representative.getDepartmentEntity() != null
+                        ? representative.getDepartmentEntity().getBranch() : null;
+                if (branch != null && branch.getManager() != null
+                        && hasConflictingDirectorTitle(branch.getManager())) {
+                    answer.append("Dữ liệu chi nhánh đang gán người phụ trách có chức danh không khớp giám đốc chi nhánh. Chưa thể xác định giám đốc; cần xác minh dữ liệu tổ chức.");
+                    continue;
+                }
                 Object manager = dataProvider.getAttributeValue(representativeId, AttributeKey.BRANCH_MANAGER, null);
                 answer.append(manager != null ? "**Người phụ trách chi nhánh:** " + manager
                         : "Hệ thống chưa có bản ghi người phụ trách chi nhánh này.");
@@ -933,7 +1111,7 @@ public class QueryPlanExecutor {
             return false;
         }
         List<RelationOp> steps = plan.subjectPipeline().steps() != null ? plan.subjectPipeline().steps() : Collections.emptyList();
-        if (steps.contains(RelationOp.MANAGER_OF) || steps.contains(RelationOp.SUBORDINATES_OF) || steps.contains(RelationOp.COLLEAGUES_OF)) {
+        if (steps.contains(RelationOp.MANAGER) || steps.contains(RelationOp.SUBORDINATES) || steps.contains(RelationOp.COLLEAGUES)) {
             return false;
         }
         if (!steps.isEmpty()) return false;
@@ -1034,7 +1212,6 @@ public class QueryPlanExecutor {
             }
         }
 
-        sb.append("\n\nBạn có thể gửi email hoặc liên hệ trực tiếp với Trưởng bộ phận / nhân sự phụ trách để được hỗ trợ nhé!");
         return sb.toString();
     }
 
@@ -1172,6 +1349,19 @@ public class QueryPlanExecutor {
                 sb.append(" (").append(branchManager.getEmail()).append(")");
             }
         }
+    }
+
+    private String renderColdStartClarification(User currentUser) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("Hiện chưa có ngữ cảnh đối tượng hoặc phòng ban từ câu hỏi trước đó. ");
+        if (currentUser != null && currentUser.getDepartmentEntity() != null
+                && currentUser.getDepartmentEntity().getDepartmentName() != null) {
+            String deptName = currentUser.getDepartmentEntity().getDepartmentName();
+            sb.append(String.format("Bạn muốn kiểm tra thông tin cho nhóm nhân sự nào (ví dụ: các đồng nghiệp trong **%s** hay một phòng ban/chi nhánh cụ thể)?", deptName));
+        } else {
+            sb.append("Bạn muốn kiểm tra thông tin cho nhóm nhân sự nào (ví dụ: phòng ban, chi nhánh của bạn hay một bộ phận cụ thể)?");
+        }
+        return sb.toString();
     }
 
     private void appendPublicUserLine(StringBuilder sb, Long userId) {

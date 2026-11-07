@@ -1,10 +1,65 @@
 # Changelog
 
+2026-11-07 ; Added - Nâng cấp mô hình logic mệnh đề và lượng từ truy vấn chatbot
+
+#### Mô tả:
+- Mở rộng kế hoạch truy vấn cấu trúc với lượng từ tập hợp (`QuantifierType`) và vị từ quan hệ lồng ghép trong cây logic (`RelationPredicateNode`).
+- Phân biệt xử lý đại từ mở đầu khi chưa có ngữ cảnh (`COLD_START`) với phiên hết hạn (`EXPIRED`), cập nhật memory và bổ sung kiểm thử hồi quy 168/168 tests đạt.
+
+
+2026-11-07 ; Added - Bộ nhớ hội thoại chatbot theo phiên
+
+#### Mô tả:
+- Backend lưu cuộc trò chuyện và focus theo phiên trong MySQL, frontend khôi phục lịch sử; cập nhật contract OpenAPI, quy tắc memory và sơ đồ luồng.
+
+2026-11-07 ; Fixed - Chatbot giữ đúng chủ thể qua câu hỏi tiếp nối
+
+#### Mô tả:
+- Sửa bộ nhớ chủ thể, kiểm tra kế hoạch model và đường trả lời dữ liệu riêng tư để câu “người này” không chuyển sang chấm công của người hỏi. Cập nhật IL-103, memory và sơ đồ luồng chatbot; kiểm thử backend ghi ở changelog module.
+
 2026-11-07 ; Fixed - Chuẩn hóa dữ liệu tổ chức giả lập trong MySQL và hiển thị tiếng Việt
 
 #### Mô tả:
 - Sao lưu `attendance_sys`, sửa chức danh của người phụ trách HR/Kế toán, gán giám đốc đúng chức danh cho hai chi nhánh, đồng bộ phòng Kinh doanh với chi nhánh Hà Nội và thay tên/email mẫu lộ chữ `Test` bằng danh tính giả lập tự nhiên. Lưu SQL cập nhật có điều kiện tại `scripts/testing/repair_demo_org_directory_20261107.sql`.
 - Đối chiếu UTF-8 của dữ liệu và quét các cột văn bản: không thấy ký tự thay thế U+FFFD trong DB; sửa helper frontend làm hỏng Unicode đúng. Cập nhật IL-102, IL-093 và ghi chú phân biệt dữ liệu container hiện hành với baseline lịch sử.
+
+2026-11-07 ; Documentation - Ghi nhận lớp diễn đạt hội thoại chatbot
+
+#### Mô tả:
+- Cập nhật memory và sequence diagram: kết quả danh bạ/làm rõ/xung đột đi qua lớp diễn đạt tất định; lời chào và cảm ơn ngắn không cần gọi AI.
+
+#### Notes:
+- Chi tiết thay đổi backend và xác minh nằm ở core-backend/CHANGELOG.md.
+
+2026-11-07 ; Documentation - Ghi nhận chatbot tái diễn và khả năng xem kế hoạch truy vấn
+
+#### Mô tả:
+- Cập nhật IL-100 cho hội thoại Phòng Nhân sự → trưởng phòng → đính chính HR; phân biệt lỗi đã xác minh ở bước kiểm tra quan hệ với giả thuyết về cách parser tách câu.
+- Ghi nhận log kế hoạch theo từng lượt chat để truy nguyên seed, quan hệ, điều kiện và projection trên runtime.
+
+#### Notes:
+- Thay đổi mã và Docker backend được ghi ở core-backend/CHANGELOG.md; log chưa sửa logic phân tích câu hỏi.
+
+2026-11-07 ; Fixed - Khôi phục API qua nginx sau khi backend đổi IP
+
+#### Mô tả:
+- Ghi nhận IL-101: nginx giữ IP backend cũ sau khi container backend được tạo lại, khiến API qua frontend trả 502.
+- Kiểm cú pháp và reload nginx trong container frontend; API proxy trở lại phản hồi 403 khi chưa xác thực, khớp backend trực tiếp.
+
+#### Notes:
+- Chỉ thay đổi trạng thái runtime và tài liệu; không sửa source hoặc recreate frontend.
+
+2026-11-07 ; Changed - Ghi nhận kiến trúc quan hệ chatbot và lỗi tái diễn
+
+#### Mô tả:
+- Cập nhật memory chatbot và sequence diagram cho `relationConditions` tách `OF`/`IN` khỏi quan hệ và cây `AND/OR/NOT`.
+- Cập nhật IL-100: ghi nguyên nhân plan chọn quản lý phòng thay giám đốc chi nhánh, tăng Recurrence và biện pháp kiểm thử phòng ngừa.
+
+#### Notes:
+- Đây là thay đổi tài liệu/issue log đi kèm thay đổi mã nguồn core-backend.
+
+#### Pending:
+- Chưa đối chiếu dữ liệu gán người phụ trách chi nhánh trên runtime.
 
 2026-11-06 ; Documentation - Tái cấu trúc hướng dẫn agent và memory
 

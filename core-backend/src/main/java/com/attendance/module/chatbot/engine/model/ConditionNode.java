@@ -8,7 +8,8 @@ import java.util.List;
 public sealed interface ConditionNode permits
         ConditionNode.LogicalGroupNode,
         ConditionNode.NotNode,
-        ConditionNode.AtomicPredicateNode {
+        ConditionNode.AtomicPredicateNode,
+        ConditionNode.RelationPredicateNode {
 
     record LogicalGroupNode(LogicalOp operator, List<ConditionNode> children) implements ConditionNode {
         public static LogicalGroupNode and(ConditionNode... nodes) {
@@ -58,6 +59,18 @@ public sealed interface ConditionNode permits
 
         public static AtomicPredicateNode in(AttributeKey attr, Object val) {
             return new AtomicPredicateNode(attr, ComparisonOp.IN, val, TimeWindow.today());
+        }
+    }
+
+    record RelationPredicateNode(
+            SubjectPipeline pipeline
+    ) implements ConditionNode {
+        public static RelationPredicateNode of(SubjectPipeline pipeline) {
+            return new RelationPredicateNode(pipeline);
+        }
+
+        public static RelationPredicateNode of(SeedSpec seed, RelationOp... ops) {
+            return new RelationPredicateNode(SubjectPipeline.of(seed, ops));
         }
     }
 }

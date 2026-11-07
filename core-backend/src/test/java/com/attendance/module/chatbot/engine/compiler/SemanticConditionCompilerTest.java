@@ -7,6 +7,7 @@ import com.attendance.module.auth.repository.DepartmentRepository;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.chatbot.context.BusinessDomain;
 import com.attendance.module.chatbot.engine.model.*;
+import com.attendance.module.chatbot.service.client.GeminiChatClient;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -61,6 +62,39 @@ class SemanticConditionCompilerTest {
     }
 
     @Test
+    void rejectsModelPlanThatSubstitutesDepartmentManagerForBranchDirector() {
+        GeminiChatClient model = Mockito.mock(GeminiChatClient.class);
+        when(model.isAvailable()).thenReturn(true);
+        when(model.generateResponse(Mockito.anyString(), Mockito.anyString())).thenReturn("""
+                {"seedType":"SELF","pipelineSteps":["MANAGER"],"conditionTree":null,
+                 "projections":[{"attribute":"USER_FULL_NAME","queryOp":"ASK"}]}
+                """);
+        SemanticConditionCompiler withModel = new SemanticConditionCompiler(null, model,
+                new ObjectMapper(), userRepository, departmentRepository, branchRepository);
+
+        StructuredQueryPlan plan = withModel.compile("Giám đốc chi nhánh của tôi là ai?", currentUser);
+        assertEquals(List.of(RelationOp.BRANCH, RelationOp.BRANCH_MANAGER),
+                plan.subjectPipeline().steps(), plan.toString());
+        assertFalse(plan.subjectPipeline().steps().contains(RelationOp.MANAGER));
+    }
+
+    @Test
+    void rejectsModelPlanThatTurnsContextPersonIntoSelf() {
+        GeminiChatClient model = Mockito.mock(GeminiChatClient.class);
+        when(model.isAvailable()).thenReturn(true);
+        when(model.generateResponse(Mockito.anyString(), Mockito.anyString())).thenReturn("""
+                {"seedType":"SELF","pipelineSteps":[],"conditionTree":null,
+                 "projections":[{"attribute":"CHECKOUT_TIME","queryOp":"ASK"}]}
+                """);
+        SemanticConditionCompiler withModel = new SemanticConditionCompiler(null, model,
+                new ObjectMapper(), userRepository, departmentRepository, branchRepository);
+
+        StructuredQueryPlan plan = withModel.compile("người này hôm nay đã checkin chưa", currentUser);
+        assertEquals(SeedType.CONTEXT_USER, plan.subjectPipeline().seed().type(), plan.toString());
+        assertEquals(AttributeKey.CHECKIN_TIME, plan.projections().get(0).attribute());
+    }
+
+    @Test
     @DisplayName("COMPILER: Câu hỏi nhắc tên phòng ban -> Nhận diện Seed là NAMED_DEPARTMENT")
     void shouldCompileNamedDepartmentInquiry() {
         Department itDept = Department.builder().id(10L).departmentName("Phòng Công Nghệ").build();
@@ -74,7 +108,7 @@ class SemanticConditionCompilerTest {
     }
 
     @Test
-    @DisplayName("COMPILER: Chuỗi >= 3 quan hệ bắc cầu duyệt phải-sang-trái -> Sinh [MANAGER_OF, DEPARTMENT_OF, MEMBERS_OF]")
+    @DisplayName("COMPILER: Chuỗi >= 3 quan hệ bắc cầu duyệt phải-sang-trái -> Sinh [MANAGER, DEPARTMENT, MEMBERS]")
     void shouldCompileMultiHopTransitiveRelationsRightToLeft() {
         User targetA = User.builder().id(50L).fullName("Nguyễn Văn A").email("a@congty.com").build();
         when(userRepository.findAll()).thenReturn(List.of(currentUser, targetA));
@@ -92,7 +126,7 @@ class SemanticConditionCompilerTest {
         assertNotNull(steps);
         assertTrue(steps.size() >= 3, "Phải sinh ra ít nhất 3 bước nhảy quan hệ bắc cầu");
         assertEquals(
-                List.of(RelationOp.MANAGER_OF, RelationOp.DEPARTMENT_OF, RelationOp.MEMBERS_OF),
+                List.of(RelationOp.MANAGER, RelationOp.DEPARTMENT, RelationOp.MEMBERS),
                 steps
         );
     }
@@ -156,34 +190,34 @@ class SemanticConditionCompilerTest {
     @Test
     @DisplayName("COMPILER (STAGE 5): Nhận diện đại từ ngữ cảnh CONTEXT_USER, CONTEXT_DEPARTMENT và tách bước quan hệ phía trước")
     void shouldCompileContextPronounsAndPrefixRelationSteps() {
-        // 1. "Thế nhân viên của người đó có ai đi muộn không?" -> CONTEXT_USER + [SUBORDINATES_OF] + điều kiện đi muộn
+        // 1. "Thế nhân viên của người đó có ai đi muộn không?" -> CONTEXT_USER + [SUBORDINATES] + điều kiện đi muộn
         StructuredQueryPlan plan1 = compiler.compile(
                 "Thế nhân viên của người đó có ai đi muộn không?",
                 currentUser
         );
         assertEquals(SeedType.CONTEXT_USER, plan1.subjectPipeline().seed().type());
         assertTrue(
-                plan1.subjectPipeline().steps().contains(RelationOp.SUBORDINATES_OF)
-                        || plan1.subjectPipeline().steps().contains(RelationOp.MEMBERS_OF),
+                plan1.subjectPipeline().steps().contains(RelationOp.SUBORDINATES)
+                        || plan1.subjectPipeline().steps().contains(RelationOp.MEMBERS),
                 "Phải tách được bước nhảy quan hệ nhân viên trước 'người đó'"
         );
         assertNotNull(plan1.conditionTree(), "Phải bóc tách được điều kiện đi muộn");
 
-        // 2. "Trưởng phòng của người đó là ai?" -> CONTEXT_USER + [MANAGER_OF]
+        // 2. "Trưởng phòng của người đó là ai?" -> CONTEXT_USER + [MANAGER]
         StructuredQueryPlan plan2 = compiler.compile(
                 "Trưởng phòng của người đó là ai?",
                 currentUser
         );
         assertEquals(SeedType.CONTEXT_USER, plan2.subjectPipeline().seed().type());
-        assertEquals(List.of(RelationOp.MANAGER_OF), plan2.subjectPipeline().steps());
+        assertEquals(List.of(RelationOp.MANAGER), plan2.subjectPipeline().steps());
 
-        // 3. "Trong phòng đó có ai đi muộn không?" -> CONTEXT_DEPARTMENT + [MEMBERS_OF]
+        // 3. "Trong phòng đó có ai đi muộn không?" -> CONTEXT_DEPARTMENT + [MEMBERS]
         StructuredQueryPlan plan3 = compiler.compile(
                 "Trong phòng đó có ai đi muộn không?",
                 currentUser
         );
         assertEquals(SeedType.CONTEXT_DEPARTMENT, plan3.subjectPipeline().seed().type());
-        assertEquals(List.of(RelationOp.MEMBERS_OF), plan3.subjectPipeline().steps());
+        assertEquals(List.of(RelationOp.MEMBERS), plan3.subjectPipeline().steps());
     }
 
     @Test

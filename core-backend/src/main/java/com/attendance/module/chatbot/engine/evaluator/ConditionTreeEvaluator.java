@@ -6,6 +6,7 @@ import com.attendance.module.chatbot.engine.model.AttributeKey;
 import com.attendance.module.chatbot.engine.model.ConditionNode;
 import com.attendance.module.chatbot.engine.model.LogicalOp;
 import com.attendance.module.chatbot.engine.model.VisibilityTier;
+import com.attendance.module.chatbot.engine.resolver.SubjectPipelineResolver;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -18,6 +19,7 @@ public class ConditionTreeEvaluator {
 
     private final AttributeDataProvider attributeDataProvider;
     private final DataScopeService dataScopeService;
+    private final SubjectPipelineResolver resolver;
 
     public record EvaluationResult(
             Set<Long> matchingUserIds,
@@ -28,9 +30,17 @@ public class ConditionTreeEvaluator {
     @Autowired
     public ConditionTreeEvaluator(
             AttributeDataProvider attributeDataProvider,
-            @Autowired(required = false) DataScopeService dataScopeService) {
+            @Autowired(required = false) DataScopeService dataScopeService,
+            @Autowired(required = false) SubjectPipelineResolver resolver) {
         this.attributeDataProvider = attributeDataProvider;
         this.dataScopeService = dataScopeService;
+        this.resolver = resolver;
+    }
+
+    public ConditionTreeEvaluator(
+            AttributeDataProvider attributeDataProvider,
+            DataScopeService dataScopeService) {
+        this(attributeDataProvider, dataScopeService, null);
     }
 
     public EvaluationResult evaluate(ConditionNode node, Set<Long> candidateUserIds, User currentUser) {
@@ -118,6 +128,20 @@ public class ConditionTreeEvaluator {
                 if (matches) {
                     matching.add(userId);
                 }
+            }
+            return matching;
+        }
+
+        if (node instanceof ConditionNode.RelationPredicateNode relNode) {
+            if (resolver == null) {
+                return new LinkedHashSet<>(candidates);
+            }
+            SubjectPipelineResolver.PipelineResolutionResult relResult = resolver.resolve(relNode.pipeline(), currentUser);
+            Set<Long> matching = new LinkedHashSet<>(candidates);
+            if (relResult != null && relResult.resolvedUserIds() != null) {
+                matching.retainAll(relResult.resolvedUserIds());
+            } else {
+                matching.clear();
             }
             return matching;
         }

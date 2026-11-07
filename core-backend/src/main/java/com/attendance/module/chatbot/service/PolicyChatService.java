@@ -7,6 +7,7 @@ import com.attendance.module.chatbot.context.*;
 import com.attendance.module.chatbot.dto.ChatRequest;
 import com.attendance.module.chatbot.dto.ChatResponse;
 import com.attendance.module.chatbot.engine.executor.QueryPlanExecutor;
+import com.attendance.module.chatbot.engine.context.ConversationEntityMemory;
 import com.attendance.module.chatbot.engine.model.AttributeKey;
 import com.attendance.module.chatbot.service.client.GeminiChatClient;
 import com.attendance.module.chatbot.service.client.ChatModelClient;
@@ -47,6 +48,10 @@ public class PolicyChatService {
     private final List<InquiryDomainHandler> domainHandlers;
     private final SecurityPrivacyInterceptor securityPrivacyInterceptor;
     private final QueryPlanExecutor queryPlanExecutor;
+    @Autowired(required = false)
+    private ChatConversationService chatConversationService;
+    @Autowired(required = false)
+    private ConversationEntityMemory conversationEntityMemory;
 
     private static final double SIMILARITY_THRESHOLD = 0.55;
     private static final int TOP_K = 3;
@@ -118,15 +123,43 @@ public class PolicyChatService {
         this(embeddingService, chatClient, policyRepository, authenticatedUserService, userPersonalContextService, null, null, null, null);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public ChatResponse chat(ChatRequest request) {
+        User owner = resolveCurrentUser();
+        if (owner == null || owner.getId() == null || chatConversationService == null || conversationEntityMemory == null) {
+            return chatInternal(request);
+        }
+        String conversationId = chatConversationService.open(request.getConversationId(), owner.getId());
+        conversationEntityMemory.useConversation(conversationId);
+        try {
+            if (conversationEntityMemory.getSnapshot(owner.getId()).isEmpty()) {
+                conversationEntityMemory.restore(owner.getId(), chatConversationService.loadFocus(conversationId, owner.getId()));
+            }
+            ChatResponse response = chatInternal(request);
+            response.setConversationId(conversationId);
+            chatConversationService.append(conversationId, owner.getId(), request.getMessage(), response.getReply());
+            conversationEntityMemory.getSnapshot(owner.getId())
+                    .ifPresent(focus -> chatConversationService.saveFocus(conversationId, owner.getId(), focus));
+            return response;
+        } finally {
+            conversationEntityMemory.useConversation(null);
+        }
+    }
+
+    private ChatResponse chatInternal(ChatRequest request) {
         String userMessage = request.getMessage() != null ? request.getMessage().trim() : "";
         if (userMessage.isBlank()) {
             return ChatResponse.builder()
-                    .reply("Xin chào! Tôi có thể giúp gì cho bạn về các quy chế, thời gian làm việc hoặc chính sách công ty?")
+                    .reply("Mình có thể giúp bạn tra cứu chấm công, quy chế hoặc thông tin công vụ. Bạn đang cần hỗ trợ việc gì?")
                     .fallback(false)
                     .sources(Collections.emptyList())
                     .build();
+        }
+
+        String socialReply = ConversationReplyComposer.socialReply(userMessage);
+        if (socialReply != null) {
+            return ChatResponse.builder().reply(socialReply).fallback(false)
+                    .sources(Collections.emptyList()).build();
         }
 
         User currentUser = resolveCurrentUser();
@@ -149,7 +182,7 @@ public class PolicyChatService {
 
         if (queryExecution != null && queryExecution.status() != QueryPlanExecutor.ResolutionStatus.ANSWER) {
             return ChatResponse.builder()
-                    .reply(queryExecution.renderedAnswer())
+                    .reply(ConversationReplyComposer.compose(queryExecution))
                     .fallback(false)
                     .contactAdvice(contactAdvice)
                     .sources(Collections.emptyList())
@@ -181,13 +214,24 @@ public class PolicyChatService {
             }
         }
 
+        // Kết quả dữ liệu riêng tư của một người/nhóm khác đã được executor kiểm quyền.
+        // Không để model viết lại câu trả lời bằng dữ liệu cá nhân của người đang hỏi.
+        if (isAuthoritativeProtectedQuery(queryExecution)) {
+            return ChatResponse.builder()
+                    .reply(ConversationReplyComposer.compose(queryExecution))
+                    .fallback(false)
+                    .contactAdvice(contactAdvice)
+                    .sources(Collections.emptyList())
+                    .build();
+        }
+
         boolean isStructuredRelationalOrFilterQuery = isComplexStructuredQuery(queryExecution);
 
         // Danh bạ đã được truy vấn và kiểm quyền là nguồn sự thật. Model chỉ phân tích câu hỏi,
         // không được phủ định phòng ban hoặc nhân sự công vụ đã tìm thấy.
         if (isAuthoritativeDirectoryQuery(queryExecution)) {
             return ChatResponse.builder()
-                    .reply(queryExecution.renderedAnswer())
+                    .reply(ConversationReplyComposer.compose(queryExecution))
                     .fallback(false)
                     .contactAdvice(contactAdvice)
                     .sources(Collections.emptyList())
@@ -198,7 +242,7 @@ public class PolicyChatService {
         if ((chatClient == null || !chatClient.isAvailable()) && isStructuredRelationalOrFilterQuery
                 && queryExecution.renderedAnswer() != null && !queryExecution.renderedAnswer().isBlank()) {
             return ChatResponse.builder()
-                    .reply(queryExecution.renderedAnswer())
+                    .reply(ConversationReplyComposer.compose(queryExecution))
                     .fallback(false)
                     .contactAdvice(contactAdvice)
                     .sources(Collections.emptyList())
@@ -265,11 +309,10 @@ public class PolicyChatService {
         // 5. Nếu không có chunk quy chế VÀ không có câu hỏi cá nhân -> Smart Fallback
         if (relevantChunks.isEmpty() && !isPersonal) {
             log.info("No matching policy chunks for query: '{}'. Triggering smart fallback.", userMessage);
-            String fallbackReply = String.format(
-                    "Rất tiếc, trong các quy chế hiện hành của công ty chưa có quy định cụ thể về vấn đề này.\n\n"
-                            + "👉 Gợi ý hỗ trợ: %s",
-                    contactAdvice
-            );
+            boolean policyQuestion = userMessage.matches("(?iu).*(?:quy chế|quy định|nội quy|chính sách|điều khoản|quy che|quy dinh|noi quy|chinh sach|dieu khoan).*");
+            String fallbackReply = policyQuestion
+                    ? "Mình chưa tìm được quy định phù hợp để trả lời chắc chắn. Bạn có thể nêu rõ vấn đề hoặc tên quy chế muốn hỏi không?"
+                    : "Mình chưa có đủ thông tin để trả lời câu này. Mình có thể giúp tra cứu chấm công, quy chế và thông tin công vụ; bạn đang cần hỗ trợ vấn đề nào?";
             return ChatResponse.builder()
                     .reply(fallbackReply)
                     .fallback(true)
@@ -297,7 +340,7 @@ public class PolicyChatService {
         // 7. OFFLINE / TEST SYNTHESIS: Khi chat model không khả dụng (máy local không API key hoặc Mock LLM)
         String offlineReply;
         if (isStructuredRelationalOrFilterQuery && queryExecution.renderedAnswer() != null && !queryExecution.renderedAnswer().isBlank()) {
-            offlineReply = queryExecution.renderedAnswer();
+            offlineReply = ConversationReplyComposer.compose(queryExecution);
         } else if (isPersonal) {
             offlineReply = generatePersonalMockAnswer(userMessage, currentUser, inquiryContext);
         } else if (!relevantChunks.isEmpty()) {
@@ -345,6 +388,16 @@ public class PolicyChatService {
             }
         }
         return false;
+    }
+
+    private boolean isAuthoritativeProtectedQuery(QueryPlanExecutor.ExecutionResult execution) {
+        if (execution == null || execution.plan() == null || execution.renderedAnswer() == null
+                || execution.renderedAnswer().isBlank()) return false;
+        var plan = execution.plan();
+        return plan.subjectPipeline() != null && plan.subjectPipeline().seed() != null
+                && plan.subjectPipeline().seed().type() != com.attendance.module.chatbot.engine.model.SeedType.SELF
+                && plan.projections() != null
+                && plan.projections().stream().anyMatch(p -> p.attribute() != null && !p.attribute().isPublic());
     }
 
     private boolean isAuthoritativeDirectoryQuery(QueryPlanExecutor.ExecutionResult execution) {
@@ -518,7 +571,10 @@ public class PolicyChatService {
                 5. TUÂN THỦ RULE 9:
                    - TUYỆT ĐỐI KHÔNG hiển thị Mã nhân viên / ID cạnh tên trên câu trả lời. Chỉ dùng các trường danh bạ công vụ đã được tra cứu.
                 6. VĂN PHONG:
-                   - Thân thiện, nhã nhặn, chuyên nghiệp bằng tiếng Việt chuẩn mực.
+                   - Trả lời như một người hỗ trợ đang trò chuyện: đi thẳng vào ý người hỏi, dùng câu ngắn và tự nhiên; không mở đầu bằng lời chào hoặc gọi đầy đủ họ tên ở mọi lượt.
+                   - Với câu hỏi tiếp nối hoặc đính chính, thừa nhận phần người hỏi vừa làm rõ rồi trả lời theo dữ liệu hiện có. Không lấy câu trước làm lý do để bỏ qua chủ thể được nêu rõ ở câu mới.
+                   - Khi thiếu thông tin để xác định đối tượng hoặc quy trình, chỉ hỏi một câu làm rõ cụ thể. Khi dữ liệu mâu thuẫn, nói rõ chưa thể xác nhận; không đoán người thay thế.
+                   - Không lặp nguyên văn các nhãn kỹ thuật, danh sách dài hoặc câu chúc kết thúc nếu một câu trả lời ngắn đã đủ. Không thay đổi số liệu, tên, email hay kết luận của kết quả đã tra cứu.
                 """;
     }
 
