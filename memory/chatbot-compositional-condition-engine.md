@@ -24,6 +24,11 @@ Chatbot xử lý câu hỏi về quy chế và dữ liệu nhân sự. Database 
 - Với danh bạ một nhân viên, `User.branch` là chi nhánh gán trực tiếp; chỉ dùng `Department.branch` làm dự phòng khi `User.branch` trống.
 
 ## Rules
+- **Nguyên tắc quy về Khái niệm Gốc (Canonical Root Abstraction):** Mọi khái niệm nghiệp vụ phải được bóc tách về bản chất gốc; các trường hợp cụ thể (thời gian, đối tượng, vai trò) chỉ là tham số/nhánh phát triển. Xử lý chuẩn ở tầng gốc để toàn bộ các nhánh đều hoạt động chính xác, không dùng vá víu chắp vá (ad-hoc patches).
+  - *Tách biệt Thuộc tính gốc và Chiều thời gian:* Trạng thái điểm danh là `CHECKIN_STATUS` độc lập với thời gian. `TimeWindow` là chiều trực giao ($t = \text{hôm nay}$, $t = \text{hôm qua}$, $t = \text{ngày cụ thể}$). Lớp diễn đạt tự động sinh nhãn thời gian theo $t$, không gắn cứng chữ "hôm nay".
+  - *Logic thời gian tương lai ($t > \text{now}$):* Hành động điểm danh không thể diễn ra trong tương lai. Khi người dùng hỏi check-in tương lai, hệ thống giải thích thời điểm chưa diễn ra và chuyển hướng gợi ý thông tin kế hoạch hợp lệ (lịch ca làm việc `ASSIGNED_SHIFT`, đơn nghỉ phép).
+  - *Phân quyền theo Thẩm quyền thực tế (Scope-Aware AI):* Câu hỏi lượng từ phiếm chỉ ("mọi người đã check-in chưa") phải căn cứ theo Scope của người hỏi: `ROLE_EMPLOYEE` (chỉ kiểm tra chính mình và giải thích quyền), `ROLE_MANAGER` (mặc định kiểm tra phòng ban trực tiếp quản lý), `ROLE_DIRECTOR` (chi nhánh), `ADMIN/HR` (toàn công ty). Triệt tiêu hoàn toàn các công thức vô nghĩa như `Còn 0 nhân sự chưa thỏa mãn`.
+  - *Diễn đạt tự nhiên, đúng mực văn phòng:* Lớp `ConversationReplyComposer` diễn đạt như người trợ lý nhân sự lịch thiệp, dễ hiểu; tuyệt đối loại bỏ các từ ngữ cơ sở dữ liệu/toán học khô cứng như "thỏa mãn điều kiện", "0 nhân sự", "dữ liệu chuyên sâu".
 - Không khôi phục các intent enum rời rạc để phân loại câu hỏi. Mở rộng truy vấn bằng `AttributeKey`, metadata quyền và xử lý thuộc tính tương ứng.
 - Model chỉ đề xuất kế hoạch. Không dùng câu trả lời model để phủ nhận dữ liệu đã tra từ database hoặc nới phạm vi quyền.
 - Kết quả danh bạ và trạng thái làm rõ/xung đột được diễn đạt qua lớp phản hồi tất định sau khi kiểm quyền; model không viết lại các dữ kiện này. Lời chào/cảm ơn ngắn được trả trực tiếp. Với câu hỏi thiếu nguồn, hỏi rõ một vấn đề cụ thể thay vì tự chèn người liên hệ.
