@@ -1,5 +1,11 @@
 # Changelog
 
+2026-11-07 ; Fixed - Chuẩn hóa dữ liệu tổ chức giả lập trong MySQL và hiển thị tiếng Việt
+
+#### Mô tả:
+- Sao lưu `attendance_sys`, sửa chức danh của người phụ trách HR/Kế toán, gán giám đốc đúng chức danh cho hai chi nhánh, đồng bộ phòng Kinh doanh với chi nhánh Hà Nội và thay tên/email mẫu lộ chữ `Test` bằng danh tính giả lập tự nhiên. Lưu SQL cập nhật có điều kiện tại `scripts/testing/repair_demo_org_directory_20261107.sql`.
+- Đối chiếu UTF-8 của dữ liệu và quét các cột văn bản: không thấy ký tự thay thế U+FFFD trong DB; sửa helper frontend làm hỏng Unicode đúng. Cập nhật IL-102, IL-093 và ghi chú phân biệt dữ liệu container hiện hành với baseline lịch sử.
+
 2026-11-06 ; Documentation - Tái cấu trúc hướng dẫn agent và memory
 
 #### Mô tả:

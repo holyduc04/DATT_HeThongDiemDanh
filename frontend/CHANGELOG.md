@@ -1,5 +1,11 @@
 # Frontend Changelog
 
+2026-11-07 ; Fixed - Giữ nguyên tiếng Việt hợp lệ khi phục hồi chuỗi mojibake
+
+#### Mô tả:
+- `cleanVietnameseText` chỉ thử giải mã chuỗi có dấu hiệu mojibake khi toàn bộ codepoint nằm trong byte range; dùng UTF-8 decoder fatal và giữ bản gốc khi đầu vào không hợp lệ.
+- Xác minh 6 trường hợp Unicode đúng/legacy/trộn; `npm.cmd run lint` và `npm.cmd run build` thành công. Theo dõi DOM thực tế ở IL-093.
+
 2026-11-05 ; Changed - Chuẩn hóa thuật ngữ linh hoạt đầu giờ và hiển thị nguồn gốc tham số quy chế
 
 #### Mô tả:

@@ -1,5 +1,11 @@
 # Bộ tài khoản demo gọn cho database local
 
+## Ghi chú về container `attendance_sys` ngày 2026-11-07
+
+- Container Docker hiện dùng schema `attendance_sys` với 11 tài khoản, 2 chi nhánh, 6 phòng và 5 chức danh; khác bộ `attendance_current` 13 tài khoản được ghi lại ở mốc 2026-11-04 bên dưới. Không dùng số liệu lịch sử đó để suy ra trạng thái của container này.
+- Dữ liệu của container là giả lập nhưng tên hiển thị và quan hệ tổ chức phải tự nhiên, nhất quán: trưởng phòng Nhân sự và Kế toán mang chức danh Trưởng phòng; người gán phụ trách chi nhánh mang chức danh Giám đốc Chi nhánh và thuộc chính chi nhánh đó. Chức danh không tự thay đổi `users.role`, `user_roles` hoặc grant.
+- Bản sao lưu trước chỉnh sửa nằm trong `.local-backups/org-demo-repair-20261107/` (ignored); SQL cập nhật có điều kiện ở `scripts/testing/repair_demo_org_directory_20261107.sql`. Không thay thế dữ liệu thật, thông tin riêng tư hoặc quyền truy cập bằng tên/chức danh mẫu.
+
 ## Trạng thái thực thi 2026-11-04
 
 - User chốt “Bàn giao dữ liệu, giữ tunnel dừng”. Nguồn hiện có13 tài khoản/16 role assignment/12 đối tượng lương,2 chi nhánh/7 phòng/7 chức danh/2 ca. QA dữ liệu nguồn380/380 đạt (`source-final-positive-qa.json` SHA6bd1ae40...51ecc), tháng10/11 vẫn OPEN và11 pending; không chạy workflow duyệt trên nguồn.

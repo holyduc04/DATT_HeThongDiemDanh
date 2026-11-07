@@ -399,13 +399,14 @@ export const hasServiceStatusLabel = (value) => Object.prototype.hasOwnProperty.
 export const cleanVietnameseText = (str) => {
   if (!str) return '';
   if (typeof str !== 'string') return str;
-  if (!str.includes('Ã') && !str.includes('Â') && !str.includes('â') && !str.includes('¢') && !str.includes('áº')) {
+  if (!str.includes('Ã') && !str.includes('Â') && !str.includes('áº') && !str.includes('á»')) {
     return str;
   }
   try {
-    const bytes = Uint8Array.from([...str].map((c) => c.charCodeAt(0) & 0xff));
-    const decoded = new TextDecoder('utf-8').decode(bytes);
-    return decoded;
+    const codePoints = [...str].map((c) => c.codePointAt(0));
+    if (codePoints.some((codePoint) => codePoint > 0xff)) return str;
+    const decoded = new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(codePoints));
+    return decoded.includes('�') ? str : decoded;
   } catch (e) {
     return str;
   }

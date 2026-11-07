@@ -1,5 +1,29 @@
 # Issue Log
 
+## IL-102 — Dữ liệu mẫu gán người phụ trách lệch chức danh và chi nhánh
+
+- Status: Resolved
+- Severity: Medium
+- Module: database / chatbot directory
+- Tags: `demo-data`, `organization`, `directory`, `unicode`
+- First seen: 2026-11-07
+- Last seen: 2026-11-07
+- Recurrence: 0
+
+### Symptom
+- Chatbot cảnh báo người phụ trách HR là nhân viên và không xác định được giám đốc chi nhánh vì chi nhánh Hà Nội gán một trưởng phòng. Một số tài khoản demo còn tên/email chứa `Test`.
+
+### Root cause
+- Verified: `departments.manager_id=19` nhưng người 19 mang chức danh `OFFICIAL_STAFF`; `branches.id=4` trỏ người 3 mang chức danh `DEPT_HEAD`; người 1306 đã có chức danh `DIRECTOR` nhưng thuộc trụ sở. Phòng Kinh doanh id 5 thuộc trụ sở trong khi nhân sự thuộc chi nhánh Hà Nội.
+- Các trường tên/chức danh/phòng ban liên quan lưu UTF-8 đúng; quét tất cả cột văn bản không thấy U+FFFD. Lỗi ký tự tiếng Việt trên UI thuộc IL-093.
+
+### Resolution
+- Sao lưu toàn bộ DB; sửa chức danh người đang phụ trách HR và Kế toán, gán giám đốc phù hợp cho hai chi nhánh, đồng bộ Phòng Kinh doanh với chi nhánh Hà Nội và thay các danh tính demo có chữ `Test`/tên vai trò giả bằng danh tính giả lập tự nhiên. Giữ nguyên quyền runtime và dữ liệu chấm công/lương/đơn từ.
+
+### Prevention / Verification
+- Kiểm tra người phụ trách chi nhánh có chức danh `DIRECTOR` và thuộc cùng chi nhánh; người phụ trách phòng có chức danh quản lý; không coi ký tự hỏng ở terminal là bằng chứng DB hỏng khi `HEX()` đúng.
+- Đã đối chiếu sau cập nhật: 2/2 chi nhánh đạt, 4/4 phòng có người phụ trách đạt, không còn tên/email `Test`, không có U+FFFD trong các cột văn bản.
+
 ## IL-100 — Câu trả lời model phủ nhận dữ liệu danh bạ công vụ đã tra được
 
 - Status: Resolved
@@ -218,12 +242,12 @@ equest_type ENUM và JSON payload).
 
 ## IL-093 — Tiện ích sửa mojibake làm hỏng chuỗi Unicode tiếng Việt hợp lệ
 
-- Status: Open
+- Status: Investigating
 - Severity: Medium
 - Module: frontend / utility / nhân sự
 - Tags: `unicode`, `mojibake`, `cleanVietnameseText`, `display-labels`, `data-presentation`
 - First seen: 2026-11-04
-- Last seen: 2026-11-04
+- Last seen: 2026-11-07
 - Recurrence: 0
 - Owner/agent: frontend utility/rendering owner; browser QA độc lập
 
@@ -238,6 +262,7 @@ equest_type ENUM và JSON payload).
 ### Resolution / boundary
 - User nhận dữ liệu local và không chọn sửa3finding lúc này. `displayLabels.js` thuộc14source được bảo vệ, giữ nguyên; issue Open, không tuyên bố toàn bộ nhãn UI đạt.
 - Phương án cần review trong phạm vi mới: chỉ thử decode khi toàn bộ codepoint hợp lệ trong byte range, decode fatal và giữ original khi invalid/không có lợi; kiểm chuỗi Việt chuẩn, legacy mojibake và mixed Unicode trước build/redeploy.
+- 2026-11-07: đã sửa helper theo phương án trên; trường hợp UTF-8 lỗi giữ nguyên chuỗi thay vì tạo U+FFFD. Chờ đối chiếu DOM thực tế để đóng issue.
 
 ### Prevention
 - Tiện ích phục hồi encoding phải giữ nguyên mọi chuỗi Unicode đã đúng và không tạo U+FFFD mới. Test cả dữ liệu không lỗi lẫn dữ liệu legacy, so codepoint API→DOM và tooltip, không chỉ screenshot đẹp hoặc một ví dụ mojibake thành công.
@@ -245,6 +270,7 @@ equest_type ENUM và JSON payload).
 ### Verification
 - Browser report `.local-backups/reset-demo-browser-qa-20261104/result.md` SHA `23bb0c79e80f111b338b11bac091a193acf5eb7e2ef153a6f88578d094effab7` có ảnh, DOM codepoints, Network đối chứng và vị trí source380/387/388.
 - `encoding-repro.json` cùng thư mục SHA `196eaaa752da21a762ee84beba2a919b784a18efe0581e79646e0e92b08bd72f` tái hiện3chuỗi Việt hợp lệ hỏng, một chuỗi đúng không đổi và một legacy decode đúng. Chưa có fix/test hồi quy sau fix.
+- 2026-11-07: 6 trường hợp trực tiếp qua Node đạt, gồm Unicode đúng, mojibake legacy và chuỗi trộn; frontend lint thành công và Vite build thành công. Chưa kiểm DOM/tooltip bằng trình duyệt.
 
 ## IL-092 — Quyền quản lý chính sách nghỉ mở danh sách đơn của nhân viên khác
 
