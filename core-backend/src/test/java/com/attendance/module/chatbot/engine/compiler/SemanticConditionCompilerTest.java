@@ -6,7 +6,12 @@ import com.attendance.module.auth.repository.BranchRepository;
 import com.attendance.module.auth.repository.DepartmentRepository;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.chatbot.context.BusinessDomain;
-import com.attendance.module.chatbot.engine.model.*;
+import com.attendance.module.chatbot.engine.subject.*;
+import com.attendance.module.chatbot.engine.relation.*;
+import com.attendance.module.chatbot.engine.temporal.*;
+import com.attendance.module.chatbot.engine.logic.*;
+import com.attendance.module.chatbot.engine.ast.*;
+import com.attendance.module.chatbot.engine.security.*;
 import com.attendance.module.chatbot.service.client.GeminiChatClient;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -278,5 +283,39 @@ class SemanticConditionCompilerTest {
         ProjectionClause proj3 = minCheckinPlan.projections().get(0);
         assertEquals(QueryOp.MIN, proj3.queryOp());
         assertEquals(AttributeKey.CHECKIN_TIME, proj3.attribute());
+    }
+
+    @Test
+    @DisplayName("COMPILER: Câu hỏi thời gian tương lai 'ngày mai tôi checkin chưa' -> Seed là SELF, steps rỗng, timeWindow là TOMORROW")
+    void shouldCompileTomorrowSelfCheckInQuery() {
+        StructuredQueryPlan plan = compiler.compile("ngày mai tôi checkin chưa", currentUser);
+
+        assertNotNull(plan);
+        assertEquals(SeedType.SELF, plan.subjectPipeline().seed().type());
+        assertTrue(plan.subjectPipeline().steps().isEmpty(), "Không được gán nhầm trạng ngữ thời gian thành bước quan hệ: " + plan.subjectPipeline().steps());
+        assertNull(plan.conditionTree(), "Câu hỏi cá nhân không được sinh filter condition");
+        assertFalse(plan.projections().isEmpty());
+        ProjectionClause p = plan.projections().get(0);
+        assertEquals(AttributeKey.CHECKIN_TIME, p.attribute());
+        assertNotNull(p.timeWindow());
+        assertEquals("TOMORROW", p.timeWindow().scope());
+    }
+
+    @Test
+    @DisplayName("COMPILER: Câu hỏi ngày cụ thể quá khứ 'ngày 06/11 tôi checkin chưa' -> Seed là SELF, steps rỗng, timeWindow là SPECIFIC 06/11")
+    void shouldCompilePastSpecificDateSelfCheckInQuery() {
+        StructuredQueryPlan plan = compiler.compile("ngày 06/11 tôi checkin chưa", currentUser);
+
+        assertNotNull(plan);
+        assertEquals(SeedType.SELF, plan.subjectPipeline().seed().type());
+        assertTrue(plan.subjectPipeline().steps().isEmpty(), "Không được gán nhầm 'ngày 06/11' thành bước quan hệ: " + plan.subjectPipeline().steps());
+        assertNull(plan.conditionTree(), "Câu hỏi cá nhân không được sinh filter condition");
+        assertFalse(plan.projections().isEmpty());
+        ProjectionClause p = plan.projections().get(0);
+        assertEquals(AttributeKey.CHECKIN_TIME, p.attribute());
+        assertNotNull(p.timeWindow());
+        assertEquals("SPECIFIC", p.timeWindow().scope());
+        assertEquals(6, p.timeWindow().date().getDayOfMonth());
+        assertEquals(11, p.timeWindow().date().getMonthValue());
     }
 }

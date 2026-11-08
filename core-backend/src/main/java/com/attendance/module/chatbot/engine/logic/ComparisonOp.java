@@ -1,5 +1,8 @@
-package com.attendance.module.chatbot.engine.model;
+package com.attendance.module.chatbot.engine.logic;
 
+/**
+ * Toán tử so sánh vị từ.
+ */
 public enum ComparisonOp {
     EQ,
     NEQ,

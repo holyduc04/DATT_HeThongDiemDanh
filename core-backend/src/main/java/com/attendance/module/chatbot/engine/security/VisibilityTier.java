@@ -1,4 +1,4 @@
-package com.attendance.module.chatbot.engine.model;
+package com.attendance.module.chatbot.engine.security;
 
 /**
  * Hai tầng hiển thị trên mỗi Domain:

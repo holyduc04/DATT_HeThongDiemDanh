@@ -1,4 +1,9 @@
-package com.attendance.module.chatbot.engine.model;
+package com.attendance.module.chatbot.engine.logic;
+
+import com.attendance.module.chatbot.engine.relation.RelationOp;
+import com.attendance.module.chatbot.engine.relation.SubjectPipeline;
+import com.attendance.module.chatbot.engine.subject.SeedSpec;
+import com.attendance.module.chatbot.engine.temporal.TimeWindow;
 
 import java.util.List;
 

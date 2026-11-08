@@ -1,7 +1,7 @@
 package com.attendance.module.chatbot.service;
 
 import com.attendance.module.chatbot.engine.executor.QueryPlanExecutor;
-import com.attendance.module.chatbot.engine.model.RelationOp;
+import com.attendance.module.chatbot.engine.relation.RelationOp;
 
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;

@@ -1,6 +1,11 @@
 package com.attendance.module.chatbot.engine.compiler;
 
-import com.attendance.module.chatbot.engine.model.*;
+import com.attendance.module.chatbot.engine.subject.*;
+import com.attendance.module.chatbot.engine.relation.*;
+import com.attendance.module.chatbot.engine.temporal.*;
+import com.attendance.module.chatbot.engine.logic.*;
+import com.attendance.module.chatbot.engine.ast.*;
+import com.attendance.module.chatbot.engine.security.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Component;
@@ -73,24 +78,26 @@ public class StructuredQueryPlanDecoder {
             if (seedName != null && seedName.length() > 200) return null;
 
             JsonNode stepsNode = root.has("relationConditions") ? root.get("relationConditions") : root.get("pipelineSteps");
-            if (stepsNode == null || !stepsNode.isArray() || stepsNode.size() > SubjectPipeline.MAX_HOPS) return null;
             List<RelationOp> steps = new ArrayList<>();
-            for (JsonNode step : stepsNode) {
-                if (root.has("relationConditions")) {
-                    if (!step.isObject()) return null;
-                    EntityType from = requiredEnum(step, "fromType", EntityType.class);
-                    RelationOperator operator = requiredEnum(step, "operator", RelationOperator.class);
-                    RelationOp relation = requiredEnum(step, "relation", RelationOp.class);
-                    EntityType to = requiredEnum(step, "toType", EntityType.class);
-                    new RelationCondition(from, operator, relation, to);
-                    steps.add(relation);
-                } else {
-                    steps.add(RelationOp.valueOf(step.asText()));
+            if (stepsNode != null && stepsNode.isArray()) {
+                if (stepsNode.size() > SubjectPipeline.MAX_HOPS) return null;
+                for (JsonNode step : stepsNode) {
+                    if (root.has("relationConditions")) {
+                        if (!step.isObject()) return null;
+                        EntityType from = requiredEnum(step, "fromType", EntityType.class);
+                        RelationOperator operator = requiredEnum(step, "operator", RelationOperator.class);
+                        RelationOp relation = requiredEnum(step, "relation", RelationOp.class);
+                        EntityType to = requiredEnum(step, "toType", EntityType.class);
+                        new RelationCondition(from, operator, relation, to);
+                        steps.add(relation);
+                    } else {
+                        steps.add(RelationOp.valueOf(step.asText()));
+                    }
                 }
             }
             SubjectPipeline pipeline = new SubjectPipeline(new SeedSpec(seedType, seedName), steps);
             List<RelationCondition> typedRelations = pipeline.relationConditions();
-            if (root.has("relationConditions")) {
+            if (root.has("relationConditions") && stepsNode != null && stepsNode.isArray()) {
                 for (int i = 0; i < typedRelations.size(); i++) {
                     JsonNode edge = stepsNode.get(i);
                     if (typedRelations.get(i).fromType() != requiredEnum(edge, "fromType", EntityType.class)
@@ -100,9 +107,8 @@ public class StructuredQueryPlanDecoder {
             }
 
             JsonNode conditionNode = root.get("conditionTree");
-            if (conditionNode == null) return null;
             int[] nodeCount = {0};
-            ConditionNode condition = conditionNode.isNull() ? null : readCondition(conditionNode, 0, nodeCount);
+            ConditionNode condition = (conditionNode == null || conditionNode.isNull()) ? null : readCondition(conditionNode, 0, nodeCount);
 
             JsonNode projectionsNode = root.get("projections");
             if (projectionsNode == null || !projectionsNode.isArray()

@@ -1,7 +1,7 @@
 package com.attendance.module.chatbot.service;
 
 import com.attendance.module.chatbot.engine.context.ConversationEntityMemory;
-import com.attendance.module.chatbot.engine.model.EntityRef;
+import com.attendance.module.chatbot.engine.subject.EntityRef;
 import com.attendance.module.chatbot.model.ChatConversation;
 import com.attendance.module.chatbot.repository.ChatConversationRepository;
 import com.attendance.module.chatbot.repository.ChatTurnRepository;

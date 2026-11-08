@@ -1,4 +1,9 @@
-package com.attendance.module.chatbot.engine.model;
+package com.attendance.module.chatbot.engine.ast;
+
+import com.attendance.module.chatbot.engine.logic.ConditionNode;
+import com.attendance.module.chatbot.engine.logic.ProjectionClause;
+import com.attendance.module.chatbot.engine.logic.QuantifierType;
+import com.attendance.module.chatbot.engine.relation.SubjectPipeline;
 
 import java.util.Collections;
 import java.util.List;

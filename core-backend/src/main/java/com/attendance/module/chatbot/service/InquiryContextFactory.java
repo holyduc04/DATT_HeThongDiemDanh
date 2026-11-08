@@ -112,18 +112,19 @@ public class InquiryContextFactory {
 
         // 1. Phân tích thời gian và đối chiếu Fact-check (TemporalFactCheckContext)
         TemporalFactCheckContext temporal = buildTemporalContext(userMessage, domainResult != null ? domainResult.claimedTime() : Optional.empty(), now);
+        LocalDate targetDate = temporal.claimedDate().orElse(now.toLocalDate());
 
         // 2. Phân tích chủ thể và quyền hạn (SubjectContext)
         SubjectContext subject = buildSubjectContext(userMessage, currentUser);
 
         // 3. Nạp dữ liệu ca kíp nếu activeDomains chứa SCHEDULE
         ShiftScheduleContext shift = activeDomains.contains(BusinessDomain.SCHEDULE)
-                ? buildShiftContext(currentUser, now.toLocalDate())
+                ? buildShiftContext(currentUser, targetDate)
                 : ShiftScheduleContext.empty();
 
         // 4. Nạp dữ liệu chấm công nếu activeDomains chứa ATTENDANCE
         AttendanceSummaryContext attendance = activeDomains.contains(BusinessDomain.ATTENDANCE)
-                ? buildAttendanceContext(currentUser, now.toLocalDate())
+                ? buildAttendanceContext(currentUser, targetDate)
                 : AttendanceSummaryContext.empty();
 
         // 5. Nạp dữ liệu nghỉ phép nếu activeDomains chứa LEAVE
@@ -196,7 +197,34 @@ public class InquiryContextFactory {
         Optional<LocalTime> claimedTime = classifierClaimedTime.isPresent()
                 ? classifierClaimedTime
                 : extractTimeFromMessage(message);
-        return TemporalFactCheckContext.of(now, claimedTime, Optional.of(now.toLocalDate()));
+        Optional<LocalDate> claimedDate = extractDateFromMessage(message, now.toLocalDate());
+        return TemporalFactCheckContext.of(now, claimedTime, claimedDate);
+    }
+
+    private Optional<LocalDate> extractDateFromMessage(String message, LocalDate today) {
+        if (message == null || message.isBlank()) {
+            return Optional.of(today);
+        }
+        String lower = message.toLowerCase(Locale.ROOT);
+        if (lower.matches("(?iu).*(?:\\s|^)(?:hôm qua|hom qua|ngay hom qua|ngày hôm qua)(?:\\s|[?!.,;:]|$).*")) {
+            return Optional.of(today.minusDays(1));
+        }
+        if (lower.matches("(?iu).*(?:\\s|^)(?:ngày mai|ngay mai|sáng mai|chiều mai|toi mai|tối mai)(?:\\s|[?!.,;:]|$).*")) {
+            return Optional.of(today.plusDays(1));
+        }
+        if (lower.matches("(?iu).*(?:\\s|^)(?:hôm nay|hom nay)(?:\\s|[?!.,;:]|$).*")) {
+            return Optional.of(today);
+        }
+        Matcher dateMatcher = Pattern.compile("(?i)(?:ngày|ngay)\\s+(\\d{1,2})[/-](\\d{1,2})(?:[/-](\\d{4}))?").matcher(message);
+        if (dateMatcher.find()) {
+            try {
+                int day = Integer.parseInt(dateMatcher.group(1));
+                int month = Integer.parseInt(dateMatcher.group(2));
+                int year = dateMatcher.group(3) != null ? Integer.parseInt(dateMatcher.group(3)) : today.getYear();
+                return Optional.of(LocalDate.of(year, month, day));
+            } catch (Exception ignored) {}
+        }
+        return Optional.of(today);
     }
 
     private Optional<LocalTime> extractTimeFromMessage(String message) {
@@ -318,6 +346,14 @@ public class InquiryContextFactory {
                     todayCheckOut = today.getCheckOutTime().toLocalDateTime().format(DateTimeFormatter.ofPattern("HH:mm:ss"));
                 }
                 todayStatus = formatAttendanceStatus(today.getStatus());
+            } else if (date.isAfter(LocalDate.now())) {
+                todayStatus = "Chưa đến ngày làm việc";
+                todayCheckIn = "Chưa diễn ra";
+                todayCheckOut = "Chưa diễn ra";
+            } else if (date.isBefore(LocalDate.now())) {
+                todayStatus = "Không có dữ liệu chấm công (chưa điểm danh hoặc vắng mặt)";
+                todayCheckIn = "Không có";
+                todayCheckOut = "Không có";
             }
 
             LocalDate firstDayOfMonth = date.withDayOfMonth(1);

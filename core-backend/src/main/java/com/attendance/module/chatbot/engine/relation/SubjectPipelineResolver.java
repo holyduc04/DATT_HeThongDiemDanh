@@ -1,4 +1,4 @@
-package com.attendance.module.chatbot.engine.resolver;
+package com.attendance.module.chatbot.engine.relation;
 
 import com.attendance.module.auth.model.Branch;
 import com.attendance.module.auth.model.Department;
@@ -8,7 +8,7 @@ import com.attendance.module.auth.repository.DepartmentRepository;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.auth.service.DataScopeService;
 import com.attendance.module.chatbot.engine.context.ConversationEntityMemory;
-import com.attendance.module.chatbot.engine.model.*;
+import com.attendance.module.chatbot.engine.subject.*;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -18,7 +18,7 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 /**
- * Bộ giải chuỗi quan hệ bắc cầu SubjectPipeline:
+ * Bộ giải chuỗi quan hệ bắc cầu SubjectPipeline trong đồ thị tổ chức nhân sự:
  * Thực thi biến đổi tập hợp S_0 -> S_1 -> ... -> S_n (hỗ trợ N bước nhảy, tối đa MAX_HOPS = 5).
  */
 @Slf4j
@@ -130,63 +130,52 @@ public class SubjectPipelineResolver {
             return result;
         }
 
-        switch (seed.type()) {
+        // Phân giải theo 2 trục trực giao GỐC: SeedOrigin & EntityType
+        switch (seed.origin()) {
             case SELF -> result.add(EntityRef.user(currentUser.getId(), currentUser.getFullName()));
 
-            case NAMED_USER -> {
+            case EXPLICIT_NAME -> {
                 String filter = normalizeText(seed.nameFilter());
-                if (!filter.isBlank() && userRepository != null) {
-                    List<User> all = userRepository.findAll();
-                    if (all != null) {
-                        for (User u : all) {
-                            if (u.getFullName() != null && normalizeText(u.getFullName()).contains(filter)) {
-                                result.add(EntityRef.user(u.getId(), u.getFullName()));
+                if (!filter.isBlank()) {
+                    if (seed.targetType() == EntityType.USER && userRepository != null) {
+                        List<User> all = userRepository.findAll();
+                        if (all != null) {
+                            for (User u : all) {
+                                if (u.getFullName() != null && normalizeText(u.getFullName()).contains(filter)) {
+                                    result.add(EntityRef.user(u.getId(), u.getFullName()));
+                                }
                             }
                         }
-                    }
-                }
-                if (result.isEmpty()) {
-                    // Nếu không tìm thấy ai khớp tên -> để rỗng
-                    log.debug("NAMED_USER không tìm thấy đối tượng khớp: {}", seed.nameFilter());
-                }
-            }
-
-            case NAMED_DEPARTMENT -> {
-                String filter = normalizeText(seed.nameFilter());
-                if (!filter.isBlank() && departmentRepository != null) {
-                    List<Department> allDepts = departmentRepository.findAll();
-                    if (allDepts != null) {
-                        for (Department d : allDepts) {
-                            if ((d.getDepartmentName() != null && normalizeText(d.getDepartmentName()).contains(filter))
-                                    || (d.getDomain() != null && normalizeText(d.getDomain()).equals(filter))
-                                    || (d.getDepartmentCode() != null && normalizeText(d.getDepartmentCode()).equals(filter))) {
-                                result.add(EntityRef.department(d.getId(), d.getDepartmentName()));
+                    } else if (seed.targetType() == EntityType.DEPARTMENT && departmentRepository != null) {
+                        List<Department> allDepts = departmentRepository.findAll();
+                        if (allDepts != null) {
+                            for (Department d : allDepts) {
+                                if ((d.getDepartmentName() != null && normalizeText(d.getDepartmentName()).contains(filter))
+                                        || (d.getDomain() != null && normalizeText(d.getDomain()).equals(filter))
+                                        || (d.getDepartmentCode() != null && normalizeText(d.getDepartmentCode()).equals(filter))) {
+                                    result.add(EntityRef.department(d.getId(), d.getDepartmentName()));
+                                }
                             }
                         }
-                    }
-                }
-            }
-
-            case NAMED_BRANCH -> {
-                String filter = normalizeText(seed.nameFilter());
-                if (!filter.isBlank() && branchRepository != null) {
-                    List<Branch> allBranches = branchRepository.findAll();
-                    if (allBranches != null) {
-                        for (Branch b : allBranches) {
-                            if ((b.getBranchName() != null && normalizeText(b.getBranchName()).contains(filter))
-                                    || (b.getBranchCode() != null && normalizeText(b.getBranchCode()).equals(filter))) {
-                                result.add(EntityRef.branch(b.getId(), b.getBranchName()));
+                    } else if (seed.targetType() == EntityType.BRANCH && branchRepository != null) {
+                        List<Branch> allBranches = branchRepository.findAll();
+                        if (allBranches != null) {
+                            for (Branch b : allBranches) {
+                                if ((b.getBranchName() != null && normalizeText(b.getBranchName()).contains(filter))
+                                        || (b.getBranchCode() != null && normalizeText(b.getBranchCode()).equals(filter))) {
+                                    result.add(EntityRef.branch(b.getId(), b.getBranchName()));
+                                }
                             }
                         }
                     }
                 }
             }
 
-            case MY_AUTHORIZED_SCOPE -> {
+            case AUTHORIZED_SCOPE -> {
                 if (dataScopeService != null) {
                     try {
                         Set<Long> visible = dataScopeService.visibleUserIds("user:read");
-                        if (visible != null && !visible.isEmpty()) {
+                        if (visible != null && !visible.isEmpty() && userRepository != null) {
                             userRepository.findAllById(visible).forEach(u ->
                                     result.add(EntityRef.user(u.getId(), u.getFullName())));
                         }
@@ -196,42 +185,32 @@ public class SubjectPipelineResolver {
                 }
             }
 
-            case ALL_TENANT -> {
+            case ALL -> {
                 result.add(EntityRef.tenant(1L, "Toàn công ty"));
             }
 
-            case CONTEXT_USER -> {
+            case CONVERSATION_CONTEXT -> {
                 if (conversationEntityMemory != null && currentUser != null) {
-                    conversationEntityMemory.getSnapshot(currentUser.getId())
-                            .map(ConversationEntityMemory.TurnSnapshot::resolvedUsers)
-                            .ifPresent(result::addAll);
-                }
-            }
-
-            case CONTEXT_DEPARTMENT -> {
-                if (conversationEntityMemory != null && currentUser != null) {
-                    conversationEntityMemory.getSnapshot(currentUser.getId())
-                            .map(ConversationEntityMemory.TurnSnapshot::resolvedDepartment)
-                            .ifPresent(result::add);
-                }
-            }
-
-            case CONTEXT_BRANCH -> {
-                if (conversationEntityMemory != null && currentUser != null) {
-                    conversationEntityMemory.getSnapshot(currentUser.getId())
-                            .map(ConversationEntityMemory.TurnSnapshot::resolvedBranch)
-                            .ifPresent(result::add);
+                    if (seed.targetType() == EntityType.DEPARTMENT) {
+                        conversationEntityMemory.getSnapshot(currentUser.getId())
+                                .map(ConversationEntityMemory.TurnSnapshot::resolvedDepartment)
+                                .ifPresent(result::add);
+                    } else if (seed.targetType() == EntityType.BRANCH) {
+                        conversationEntityMemory.getSnapshot(currentUser.getId())
+                                .map(ConversationEntityMemory.TurnSnapshot::resolvedBranch)
+                                .ifPresent(result::add);
+                    } else {
+                        conversationEntityMemory.getSnapshot(currentUser.getId())
+                                .map(ConversationEntityMemory.TurnSnapshot::resolvedUsers)
+                                .ifPresent(result::addAll);
+                    }
                 }
             }
         }
 
         if (result.isEmpty()
-                && seed.type() != SeedType.NAMED_USER
-                && seed.type() != SeedType.NAMED_DEPARTMENT
-                && seed.type() != SeedType.NAMED_BRANCH
-                && seed.type() != SeedType.CONTEXT_USER
-                && seed.type() != SeedType.CONTEXT_DEPARTMENT
-                && seed.type() != SeedType.CONTEXT_BRANCH) {
+                && seed.origin() != SeedOrigin.EXPLICIT_NAME
+                && seed.origin() != SeedOrigin.CONVERSATION_CONTEXT) {
             result.add(EntityRef.user(currentUser.getId(), currentUser.getFullName()));
         }
         return result;
@@ -239,19 +218,17 @@ public class SubjectPipelineResolver {
 
     private Set<EntityRef> applyRelation(Set<EntityRef> sourceEntities, RelationOp op) {
         Set<EntityRef> next = new LinkedHashSet<>();
-        // Các quan hệ từ một ID đã biết đọc trực tiếp bản ghi đích. Chỉ các phép
-        // duyệt tập hợp (members/subordinates/colleagues) mới cần quét tập người.
         boolean membersOfDepartments = op == RelationOp.MEMBERS
                 && sourceEntities.stream().allMatch(ref -> ref.type() == EntityType.DEPARTMENT);
         List<User> allUsers = (op == RelationOp.MANAGER || op == RelationOp.BRANCH_MANAGER
                 || op == RelationOp.DEPARTMENT
                 || op == RelationOp.BRANCH || op == RelationOp.DEPARTMENTS || membersOfDepartments)
-                ? Collections.emptyList() : userRepository.findAll();
+                ? Collections.emptyList() : (userRepository != null ? userRepository.findAll() : Collections.emptyList());
 
         for (EntityRef ref : sourceEntities) {
             switch (op) {
                 case MANAGER -> {
-                    if (ref.type() == EntityType.USER) {
+                    if (ref.type() == EntityType.USER && userRepository != null) {
                         User u = userRepository.findById(ref.id()).orElse(null);
                         if (u != null && u.getDepartmentEntity() != null && u.getDepartmentEntity().getManager() != null) {
                             User mgr = u.getDepartmentEntity().getManager();
@@ -273,7 +250,6 @@ public class SubjectPipelineResolver {
 
                 case SUBORDINATES -> {
                     if (ref.type() == EntityType.USER) {
-                        // Tìm các phòng ban do User này làm Trưởng phòng
                         Set<Long> managedDeptIds = new HashSet<>();
                         if (departmentRepository != null) {
                             List<Department> depts = departmentRepository.findAll();
@@ -292,7 +268,6 @@ public class SubjectPipelineResolver {
                                 }
                             }
                         }
-                        // Toàn bộ nhân sự thuộc các phòng ban này (trừ chính manager)
                         if (allUsers != null) {
                             for (User u : allUsers) {
                                 if (u.getDepartmentEntity() != null && managedDeptIds.contains(u.getDepartmentEntity().getId())
@@ -302,16 +277,18 @@ public class SubjectPipelineResolver {
                             }
                         }
                     } else if (ref.type() == EntityType.DEPARTMENT) {
-                        for (User u : allUsers) {
-                            if (u.getDepartmentEntity() != null && Objects.equals(u.getDepartmentEntity().getId(), ref.id())) {
-                                next.add(EntityRef.user(u.getId(), u.getFullName()));
+                        if (allUsers != null) {
+                            for (User u : allUsers) {
+                                if (u.getDepartmentEntity() != null && Objects.equals(u.getDepartmentEntity().getId(), ref.id())) {
+                                    next.add(EntityRef.user(u.getId(), u.getFullName()));
+                                }
                             }
                         }
                     }
                 }
 
                 case DEPARTMENT -> {
-                    if (ref.type() == EntityType.USER) {
+                    if (ref.type() == EntityType.USER && userRepository != null) {
                         User u = userRepository.findById(ref.id()).orElse(null);
                         if (u != null && u.getDepartmentEntity() != null) {
                             Department d = u.getDepartmentEntity();
@@ -321,7 +298,7 @@ public class SubjectPipelineResolver {
                 }
 
                 case BRANCH -> {
-                    if (ref.type() == EntityType.USER) {
+                    if (ref.type() == EntityType.USER && userRepository != null) {
                         User u = userRepository.findById(ref.id()).orElse(null);
                         Branch b = u == null ? null : u.getBranch();
                         if (b == null && u != null && u.getDepartmentEntity() != null) {
@@ -362,22 +339,28 @@ public class SubjectPipelineResolver {
 
                 case MEMBERS -> {
                     if (ref.type() == EntityType.DEPARTMENT) {
-                        List<User> members = userRepository.findByDepartmentEntityId(ref.id());
-                        if (members == null || members.isEmpty()) members = userRepository.findAll();
-                        for (User u : members) {
-                            if (u.getDepartmentEntity() != null && Objects.equals(u.getDepartmentEntity().getId(), ref.id())) {
-                                next.add(EntityRef.user(u.getId(), u.getFullName()));
+                        List<User> members = userRepository != null ? userRepository.findByDepartmentEntityId(ref.id()) : null;
+                        if ((members == null || members.isEmpty()) && userRepository != null) members = userRepository.findAll();
+                        if (members != null) {
+                            for (User u : members) {
+                                if (u.getDepartmentEntity() != null && Objects.equals(u.getDepartmentEntity().getId(), ref.id())) {
+                                    next.add(EntityRef.user(u.getId(), u.getFullName()));
+                                }
                             }
                         }
                     } else if (ref.type() == EntityType.BRANCH) {
-                        for (User u : allUsers) {
-                            if (u.getDepartmentEntity() != null && u.getDepartmentEntity().getBranch() != null
-                                    && Objects.equals(u.getDepartmentEntity().getBranch().getId(), ref.id())) {
-                                next.add(EntityRef.user(u.getId(), u.getFullName()));
+                        if (allUsers != null) {
+                            for (User u : allUsers) {
+                                if (u.getDepartmentEntity() != null && u.getDepartmentEntity().getBranch() != null
+                                        && Objects.equals(u.getDepartmentEntity().getBranch().getId(), ref.id())) {
+                                    next.add(EntityRef.user(u.getId(), u.getFullName()));
+                                }
                             }
                         }
                     } else if (ref.type() == EntityType.TENANT) {
-                        allUsers.forEach(u -> next.add(EntityRef.user(u.getId(), u.getFullName())));
+                        if (allUsers != null) {
+                            allUsers.forEach(u -> next.add(EntityRef.user(u.getId(), u.getFullName())));
+                        }
                     }
                 }
 
@@ -407,16 +390,18 @@ public class SubjectPipelineResolver {
             if (ref.type() == EntityType.USER) {
                 userIds.add(ref.id());
             } else if (ref.type() == EntityType.DEPARTMENT) {
-                List<User> members = userRepository.findByDepartmentEntityId(ref.id());
-                if (members == null || members.isEmpty()) members = userRepository.findAll();
-                members.stream()
-                        .filter(u -> u.getDepartmentEntity() != null && Objects.equals(u.getDepartmentEntity().getId(), ref.id()))
-                        .forEach(u -> userIds.add(u.getId()));
+                List<User> members = userRepository != null ? userRepository.findByDepartmentEntityId(ref.id()) : null;
+                if ((members == null || members.isEmpty()) && userRepository != null) members = userRepository.findAll();
+                if (members != null) {
+                    members.stream()
+                            .filter(u -> u.getDepartmentEntity() != null && Objects.equals(u.getDepartmentEntity().getId(), ref.id()))
+                            .forEach(u -> userIds.add(u.getId()));
+                }
             } else if (ref.type() == EntityType.BRANCH) {
-                List<User> branchUsers = userRepository.findByBranchId(ref.id());
+                List<User> branchUsers = userRepository != null ? userRepository.findByBranchId(ref.id()) : null;
                 if (branchUsers != null && !branchUsers.isEmpty()) {
                     branchUsers.forEach(u -> userIds.add(u.getId()));
-                } else {
+                } else if (userRepository != null) {
                     userRepository.findAll().stream()
                             .filter(u -> (u.getBranch() != null && Objects.equals(u.getBranch().getId(), ref.id()))
                                     || (u.getDepartmentEntity() != null && u.getDepartmentEntity().getBranch() != null
@@ -424,14 +409,16 @@ public class SubjectPipelineResolver {
                             .forEach(u -> userIds.add(u.getId()));
                 }
             } else if (ref.type() == EntityType.TENANT) {
-                userRepository.findAll().forEach(u -> userIds.add(u.getId()));
+                if (userRepository != null) {
+                    userRepository.findAll().forEach(u -> userIds.add(u.getId()));
+                }
             }
         }
         return userIds;
     }
 
     private User findUserById(List<User> users, Long id) {
-        if (id == null) return null;
+        if (id == null || users == null) return null;
         for (User u : users) {
             if (id.equals(u.getId())) return u;
         }
@@ -439,7 +426,7 @@ public class SubjectPipelineResolver {
     }
 
     private String describePipeline(SubjectPipeline pipeline, Set<EntityRef> currentEntities) {
-        if (pipeline.steps().isEmpty() && pipeline.seed().type() == SeedType.SELF) {
+        if (pipeline.steps().isEmpty() && pipeline.seed().origin() == SeedOrigin.SELF) {
             return "Bản thân";
         }
         if (pipeline.steps().contains(RelationOp.MANAGER)) {
@@ -454,10 +441,10 @@ public class SubjectPipelineResolver {
         if (pipeline.steps().contains(RelationOp.COLLEAGUES)) {
             return "Đồng nghiệp cùng phòng ban";
         }
-        if (pipeline.seed().type() == SeedType.ALL_TENANT) {
+        if (pipeline.seed().origin() == SeedOrigin.ALL) {
             return "Toàn bộ nhân sự công ty";
         }
-        if (pipeline.seed().type() == SeedType.NAMED_DEPARTMENT) {
+        if (pipeline.seed().origin() == SeedOrigin.EXPLICIT_NAME && pipeline.seed().targetType() == EntityType.DEPARTMENT) {
             return "Nhân sự phòng " + pipeline.seed().nameFilter();
         }
         if (!currentEntities.isEmpty()) {

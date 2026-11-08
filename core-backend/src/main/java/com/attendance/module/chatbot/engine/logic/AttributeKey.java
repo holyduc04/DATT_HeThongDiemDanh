@@ -1,13 +1,14 @@
-package com.attendance.module.chatbot.engine.model;
+package com.attendance.module.chatbot.engine.logic;
 
 import com.attendance.module.chatbot.context.BusinessDomain;
+import com.attendance.module.chatbot.engine.security.VisibilityTier;
 import lombok.Getter;
 
 import java.util.Collections;
 import java.util.List;
 
 /**
- * Danh mục thuộc tính chuẩn hóa thuộc 7 Domain nghiệp vụ kèm metadata phân quyền và định danh ngữ nghĩa.
+ * Danh mục thuộc tính vị từ chuẩn hóa thuộc 7 Domain nghiệp vụ kèm metadata phân quyền và định danh ngữ nghĩa.
  */
 @Getter
 public enum AttributeKey {
@@ -100,11 +101,23 @@ public enum AttributeKey {
             List.of("attendance:read", "timesheet:confirm_dept"),
             "Giờ check-out kết thúc ca ra về hôm nay"
     ),
+    WORKING_DAYS(
+            BusinessDomain.ATTENDANCE,
+            VisibilityTier.PROTECTED,
+            List.of("attendance:read", "timesheet:confirm_dept"),
+            "Số ngày công làm việc đi làm thực tế trong khoảng thời gian khảo sát"
+    ),
     MONTHLY_WORKING_DAYS(
             BusinessDomain.ATTENDANCE,
             VisibilityTier.PROTECTED,
             List.of("attendance:read", "timesheet:confirm_dept"),
             "Số ngày công làm việc đi làm thực tế trong tháng"
+    ),
+    LATE_COUNT(
+            BusinessDomain.ATTENDANCE,
+            VisibilityTier.PROTECTED,
+            List.of("attendance:read", "timesheet:confirm_dept"),
+            "Số lần vi phạm đi muộn đi trễ trong khoảng thời gian khảo sát"
     ),
     MONTHLY_LATE_COUNT(
             BusinessDomain.ATTENDANCE,

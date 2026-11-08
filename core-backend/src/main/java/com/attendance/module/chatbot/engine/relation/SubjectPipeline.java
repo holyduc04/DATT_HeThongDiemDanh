@@ -1,4 +1,7 @@
-package com.attendance.module.chatbot.engine.model;
+package com.attendance.module.chatbot.engine.relation;
+
+import com.attendance.module.chatbot.engine.subject.EntityType;
+import com.attendance.module.chatbot.engine.subject.SeedSpec;
 
 import java.util.Collections;
 import java.util.List;
@@ -29,15 +32,10 @@ public record SubjectPipeline(
         return new SubjectPipeline(SeedSpec.self(), Collections.emptyList());
     }
 
-    /** Validate and expose traversal separately from Boolean attribute conditions. */
+    /** Kiểm tra tính hợp lệ và xuất danh sách các quan hệ giữa các thực thể */
     public List<RelationCondition> relationConditions() {
-        if (seed == null || seed.type() == null) throw new IllegalArgumentException("Missing seed");
-        EntityType current = switch (seed.type()) {
-            case NAMED_DEPARTMENT, CONTEXT_DEPARTMENT -> EntityType.DEPARTMENT;
-            case NAMED_BRANCH, CONTEXT_BRANCH -> EntityType.BRANCH;
-            case ALL_TENANT -> EntityType.TENANT;
-            default -> EntityType.USER;
-        };
+        if (seed == null || seed.targetType() == null) throw new IllegalArgumentException("Missing seed");
+        EntityType current = seed.targetType();
         java.util.ArrayList<RelationCondition> relations = new java.util.ArrayList<>();
         for (RelationOp step : steps) {
             RelationCondition relation = new RelationCondition(current, step.operator(), step, step.targetType());

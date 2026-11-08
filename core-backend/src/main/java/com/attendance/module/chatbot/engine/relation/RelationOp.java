@@ -1,5 +1,6 @@
-package com.attendance.module.chatbot.engine.model;
+package com.attendance.module.chatbot.engine.relation;
 
+import com.attendance.module.chatbot.engine.subject.EntityType;
 import lombok.Getter;
 import java.util.Set;
 

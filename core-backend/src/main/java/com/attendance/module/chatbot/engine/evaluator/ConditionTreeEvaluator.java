@@ -2,11 +2,11 @@ package com.attendance.module.chatbot.engine.evaluator;
 
 import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.service.DataScopeService;
-import com.attendance.module.chatbot.engine.model.AttributeKey;
-import com.attendance.module.chatbot.engine.model.ConditionNode;
-import com.attendance.module.chatbot.engine.model.LogicalOp;
-import com.attendance.module.chatbot.engine.model.VisibilityTier;
-import com.attendance.module.chatbot.engine.resolver.SubjectPipelineResolver;
+import com.attendance.module.chatbot.engine.logic.AttributeKey;
+import com.attendance.module.chatbot.engine.logic.ConditionNode;
+import com.attendance.module.chatbot.engine.logic.LogicalOp;
+import com.attendance.module.chatbot.engine.relation.SubjectPipelineResolver;
+import com.attendance.module.chatbot.engine.security.VisibilityTier;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;

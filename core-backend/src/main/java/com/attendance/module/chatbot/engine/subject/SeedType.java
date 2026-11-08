@@ -1,7 +1,7 @@
-package com.attendance.module.chatbot.engine.model;
+package com.attendance.module.chatbot.engine.subject;
 
 /**
- * Loại hạt giống khởi tạo cho chuỗi quan hệ SubjectPipeline.
+ * Loại hạt giống khởi tạo cho chuỗi quan hệ SubjectPipeline (Tương thích ngược).
  */
 public enum SeedType {
     SELF,

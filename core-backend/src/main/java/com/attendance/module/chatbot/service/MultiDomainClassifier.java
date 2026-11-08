@@ -48,7 +48,7 @@ public class MultiDomainClassifier {
             "tôi còn bao nhiêu ngày phép năm quỹ nghỉ phép năm nay của tôi còn mấy ngày số ngày phép khả dụng đơn xin nghỉ phép của tôi đã được duyệt chưa tiến trình đơn từ của tôi đến đâu rồi đăng ký nghỉ ốm nghỉ phép thai sản đơn nghỉ phép ngày nghỉ phép",
 
             BusinessDomain.AUTH,
-            "danh bạ nhân sự công ty thông tin email liên hệ của đồng nghiệp ai là quản lý trực tiếp của tôi trưởng phòng của tôi là ai liên hệ phòng ban nhân sự thông tin nhân sự sếp trực tiếp số điện thoại công vụ phòng ban hôm nay trưởng phòng trực tiếp của t đã điểm danh chưa hôm nay sếp tôi đã check in chưa",
+            "danh bạ nhân sự công ty thông tin email liên hệ của đồng nghiệp ai là quản lý trực tiếp của tôi trưởng phòng của tôi là ai liên hệ phòng ban nhân sự thông tin nhân sự sếp trực tiếp số điện thoại công vụ phòng ban",
 
             BusinessDomain.PAYROLL,
             "bảng lương tháng này của tôi tính lương như thế nào số ngày công chuẩn trong tháng tra cứu phiếu lương tiền lương làm thêm giờ mức lương cơ bản phụ cấp tạm ứng lương quyết toán lương mức lương cơ bản của tôi là bao nhiêu mức lương cơ bản của t là 20 triệu đúng không tiền lương cơ bản của mình lương cứng hiện tại tra cứu mức lương của em mức lương cơ bản của tôi là 35 triệu đúng không",
@@ -283,7 +283,8 @@ public class MultiDomainClassifier {
             }
 
             if (!domains.isEmpty()) {
-                return new DomainClassificationResult(domains, Map.of(), chatClient.getProviderName() + "_AI", conf, aiClaimedTime);
+                String provider = (chatClient != null && chatClient.getProviderName() != null) ? chatClient.getProviderName() : "GEMINI";
+                return new DomainClassificationResult(domains, Map.of(), provider + "_AI", conf, aiClaimedTime);
             }
         } catch (Exception e) {
             log.warn("Chat model NLU fallback failed: {}", e.getMessage());

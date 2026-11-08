@@ -1,5 +1,27 @@
 # Changelog
 
+2026-11-08 ; Fixed - Khắc phục triệt để lỗi phân tích sai trạng ngữ thời gian thành quan hệ và chuẩn hóa phản hồi thời gian quá khứ/tương lai trong Chatbot
+
+#### Mô tả:
+- Khắc phục lỗi phân tích trong `SemanticConditionCompiler`: loại bỏ trạng ngữ chỉ thời gian (`"hôm nay"`, `"ngày mai"`, `"ngày 06/11"`, `"hôm qua"`) đứng trước chủ thể cá nhân, ngăn chặn việc gán nhầm thành quan hệ `steps=[COLLEAGUES]` và biến từ nghi vấn `"chưa"` thành điều kiện lọc `CHECKIN_STATUS IS_EMPTY`.
+- Chuẩn hóa `InquiryContextFactory`: trích xuất chính xác ngày được hỏi và nạp đúng dữ liệu chấm công của ngày mục tiêu (`targetDate`) thay vì luôn cố định ngày hôm nay.
+- Chuẩn hóa `PolicyChatService`: ưu tiên câu trả lời chuẩn xác đã được `QueryPlanExecutor` đối chiếu trực tiếp từ cơ sở dữ liệu (`isAuthoritativeTemporalOrAttendanceQuery`); loại bỏ hiện tượng LLM chèn thừa thông tin ngày hôm nay hoặc suy diễn sai lệch ("hệ thống không lưu trữ lịch sử chấm công", "tạo đơn giải trình bổ sung công").
+- Bổ sung nguyên tắc thứ 7 về **Suy luận Thời gian & Đối tượng** trong chỉ dẫn hệ thống của trợ lý AI.
+- Xác minh kiểm thử toàn diện: 134/134 unit và integration tests của phân hệ Chatbot đạt 100% PASS.
+
+2026-11-08 ; Refactored - Tái cấu trúc toàn diện thư mục Chatbot Engine theo mô hình Hình thức Logic Vị từ, Mệnh đề và 3 Trục Trực giao
+
+#### Mô tả:
+- Tái phân rã package `com.attendance.module.chatbot.engine` thành các miền chuyên biệt theo đúng lý thuyết hình thức: `subject`, `relation`, `temporal`, `logic`, `ast`, `security`.
+- Giải quyết triệt để các nhánh bị coi là gốc:
+  + Tách `SeedType` (tích Đề-các) thành `SeedOrigin` và `EntityType`.
+  + Nâng cấp `SubjectContext` với `SubjectForm` (Đơn thể/Tập thể) và `RelationOp` (Quan hệ).
+  + Khử bỏ hardcode "hôm nay" trong `UserPersonalContextService`, trỏ về thuộc tính gốc `CHECKIN_STATUS`.
+  + Xóa bỏ phân biệt đối xử trong `CrossUserPrivacyGuardHandler`: dữ liệu đời tư từ chối, danh bạ công vụ luôn xuất thẻ công khai theo Rule 1.
+  + Chuẩn hóa `MultiDomainClassifier`: đưa câu hỏi chấm công của Sếp về đúng miền gốc `ATTENDANCE`.
+- Chuẩn hóa thuộc tính vị từ gốc `WORKING_DAYS`, `LATE_COUNT` trong `AttributeKey`, xóa bỏ package phẳng `engine/model/`.
+- Xác minh kiểm thử toàn diện: 117/117 unit và integration tests của phân hệ Chatbot đạt 100% PASS.
+
 2026-11-07 ; Fixed - Tái cấu trúc Chatbot Engine theo Khái niệm Gốc, Chiều Thời gian và Phạm vi Quyền hạn
 
 #### Mô tả:

@@ -34,44 +34,34 @@ public class CrossUserPrivacyGuardHandler implements InquiryDomainHandler {
 
     @Override
     public ChatResponse handle(UserInquiryContext context) {
-        String reply;
-        if (context.subject().targetType() == SubjectType.MANAGER) {
-            String mgrName = "Chưa cập nhật";
-            String mgrEmail = "Chưa cập nhật";
-            if (context.subject().targetPerson().isPresent()) {
-                User mgr = context.subject().targetPerson().get();
-                mgrName = mgr.getFullName() != null ? mgr.getFullName() : mgrName;
-                mgrEmail = mgr.getEmail() != null ? mgr.getEmail() : mgrEmail;
-            }
+        String targetName = context.subject().targetName() != null && !context.subject().targetName().isBlank()
+                ? context.subject().targetName()
+                : (context.subject().targetType() == SubjectType.MANAGER ? "Quản lý / Trưởng phòng" : "nhân sự khác");
 
-            reply = String.format(
-                    "Theo chính sách phân quyền và bảo mật thông tin nhân sự, bạn **không có quyền tra cứu dữ liệu chấm công cá nhân của Quản lý / Trưởng phòng**.\n\n"
-                            + "📌 Thông tin Quản lý trực tiếp của bạn:\n"
-                            + "- **Họ và tên:** %s\n"
-                            + "- **Email liên hệ:** %s\n\n"
-                            + "👉 Bạn có thể trao đổi trực tiếp với Trưởng phòng theo thông tin công vụ đã cập nhật.",
-                    mgrName, mgrEmail
-            );
-        } else {
-            String targetName = context.subject().targetName() != null && !context.subject().targetName().isBlank()
-                    ? context.subject().targetName()
-                    : "nhân sự khác";
+        String notice = (context.subject().targetType() == SubjectType.MANAGER)
+                ? "Theo chính sách phân quyền và bảo mật thông tin nhân sự, bạn **không có quyền tra cứu dữ liệu chấm công cá nhân của Quản lý / Trưởng phòng**."
+                : String.format("Theo chính sách phân quyền và bảo mật thông tin nhân sự, bạn **không có quyền xem dữ liệu chấm công cá nhân của %s**. Mỗi nhân viên chỉ có thể tra cứu lịch sử điểm danh và dữ liệu công của chính mình.", targetName);
 
-            reply = String.format(
-                    "Theo chính sách phân quyền và bảo mật thông tin nhân sự, bạn **không có quyền xem dữ liệu chấm công cá nhân của %s**.\n\n"
-                            + "Mỗi nhân viên chỉ có thể tra cứu lịch sử điểm danh và dữ liệu công của chính mình.",
-                    targetName
-            );
-            if (context.subject().targetPerson().isPresent()) {
-                User target = context.subject().targetPerson().get();
-                if (target.getEmail() != null && !target.getEmail().isBlank()) {
-                    reply += "\n\n📌 Email liên hệ công vụ: " + target.getEmail();
-                }
+        StringBuilder sb = new StringBuilder(notice);
+
+        if (context.subject().targetPerson().isPresent()) {
+            User p = context.subject().targetPerson().get();
+            sb.append("\n\n📌 Thông tin liên hệ công vụ công khai:\n")
+                    .append("- **Họ và tên:** ").append(p.getFullName()).append("\n")
+                    .append("- **Email liên hệ:** ").append(p.getEmail() != null ? p.getEmail() : "Chưa cập nhật");
+            if (p.getDepartmentEntity() != null && p.getDepartmentEntity().getDepartmentName() != null) {
+                sb.append("\n- **Phòng ban:** ").append(p.getDepartmentEntity().getDepartmentName());
             }
+            sb.append("\n\n👉 Bạn có thể trao đổi trực tiếp theo thông tin công vụ trên khi cần.");
+        } else if (context.directory() != null && context.directory().managerName() != null && !"Chưa cập nhật".equals(context.directory().managerName())) {
+            sb.append("\n\n📌 Thông tin Quản lý trực tiếp của bạn:\n")
+                    .append("- **Họ và tên:** ").append(context.directory().managerName()).append("\n")
+                    .append("- **Email liên hệ:** ").append(context.directory().managerEmail()).append("\n\n")
+                    .append("👉 Bạn có thể trao đổi trực tiếp với Trưởng phòng theo thông tin công vụ đã cập nhật.");
         }
 
         return ChatResponse.builder()
-                .reply(reply)
+                .reply(sb.toString().trim())
                 .fallback(false)
                 .sources(Collections.emptyList())
                 .build();

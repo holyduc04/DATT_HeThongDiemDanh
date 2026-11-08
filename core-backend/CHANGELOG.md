@@ -1,5 +1,40 @@
 # Core Backend Changelog
 
+2026-11-08 ; Fixed - Khắc phục triệt để lỗi phân tích sai trạng ngữ thời gian thành bước quan hệ và chuẩn hóa phản hồi thời gian quá khứ/tương lai
+
+#### Mô tả:
+- **Khắc phục lỗi phân tích quan hệ trong SemanticConditionCompiler:**
+  - Nhận diện và bóc tách triệt để các trạng ngữ chỉ thời gian (`"hôm nay"`, `"ngày mai"`, `"ngày 06/11"`, `"hôm qua"`, `"sáng nay"`, v.v.) đứng trước chủ thể (`SeedType.SELF`), ngăn chặn việc tóm nhầm trạng ngữ thời gian thành bước quan hệ `steps=[COLLEAGUES]`.
+  - Bổ sung `RELATION_CUE_PATTERN` xác thực các từ ngữ quan hệ nghiệp vụ thực thụ (`trưởng phòng`, `quản lý`, `sếp`, `cấp dưới`, `đồng nghiệp`, `thành viên`, `phòng ban`, `chi nhánh`, `giám đốc`) trước khi sinh bước quan hệ chuyển tiếp.
+  - Ngăn chặn việc từ nghi vấn `"chưa"` ở cuối câu hỏi tự thân (`"ngày mai tôi checkin chưa"`, `"ngày 06/11 tôi checkin chưa"`) bị biến sai lệch thành điều kiện lọc tập thể `CHECKIN_STATUS IS_EMPTY`.
+- **Chuẩn hóa giải mã StructuredQueryPlanDecoder:**
+  - Hỗ trợ xử lý mềm dẻo các trường tùy chọn từ Chat Model (`relationConditions` / `pipelineSteps` rỗng, `conditionTree` null) mà không bị từ chối oan uổng.
+- **Tối ưu hóa thời gian trong InquiryContextFactory & PolicyChatService:**
+  - `InquiryContextFactory`: Bổ sung `extractDateFromMessage` trích xuất chính xác ngày được hỏi (`targetDate`), nạp đúng bản ghi chấm công của ngày đó vào `AttendanceSummaryContext` thay vì luôn cố định ngày hiện tại (`today`).
+  - `PolicyChatService`: Tích hợp `isAuthoritativeTemporalOrAttendanceQuery` ưu tiên câu trả lời đã được `QueryPlanExecutor` xác minh chuẩn xác từ cơ sở dữ liệu đối với các câu hỏi thời gian quá khứ/tương lai hoặc chấm công bản thân; loại bỏ hiện tượng model LLM chèn thừa trạng thái "hôm nay" hoặc sinh câu thoại ảo tưởng ("hệ thống không lưu trữ lịch sử chấm công", "tạo đơn giải trình bổ sung công").
+  - `getSystemInstruction`: Bổ sung nguyên tắc thứ 7 về **Suy luận Thời gian & Đối tượng (Temporal Reasoning)**, nghiêm cấm việc coi tương lai là quá khứ hay chèn dữ liệu ngày hôm nay vào câu hỏi về ngày khác.
+- **Xác minh kiểm thử:** Bộ kiểm thử Chatbot Engine & Service (134 tests) đạt 100% PASS (0 failure, 0 error).
+
+2026-11-08 ; Refactored - Tái cấu trúc toàn diện thư mục Chatbot Engine theo mô hình Hình thức Logic Vị từ, Mệnh đề và 3 Trục Trực giao
+
+#### Mô tả:
+- **Tái phân rã cấu trúc Package chuẩn hóa:**
+  - `engine.subject`: Quản lý Vũ trụ thực thể và Nguồn định vị hạt giống (`EntityType`, `SubjectForm`, `EntityRef`, `SeedOrigin`, `SeedSpec`, `SeedType`).
+  - `engine.relation`: Quản lý Phép toán quan hệ bắc cầu và Bộ giải đồ thị (`RelationOp`, `RelationOperator`, `RelationCondition`, `SubjectPipeline`, `SubjectPipelineResolver`).
+  - `engine.temporal`: Quản lý Chiều thời gian trực giao độc lập (`TimeWindow`).
+  - `engine.logic`: Quản lý Vị từ nguyên tử, Liên từ mệnh đề và Lượng từ (`AttributeKey`, `ComparisonOp`, `QueryOp`, `LogicalOp`, `QuantifierType`, `ProjectionClause`, `ConditionNode`).
+  - `engine.ast`: Cây kế hoạch truy vấn hình thức hoàn chỉnh (`StructuredQueryPlan`).
+  - `engine.security`: Quản lý Phân cấp hiển thị dữ liệu (`VisibilityTier`).
+- **Giải quyết triệt để các nhánh bị coi là gốc trong Service & Context:**
+  - `SubjectContext`: Bổ sung 2 trục trừu tượng gốc `SubjectForm` (`INDIVIDUAL` vs `COLLECTIVE`) và `RelationOp` (`Optional<RelationOp>`), hỗ trợ `isSinglePerson()`, `isCollective()` giúp phân định lực lượng đối tượng độc lập với loại thực thể.
+  - `UserPersonalContextService`: Khử bỏ hoàn toàn nhãn "hôm nay" trong anchor chấm công; chuyển `detectTargetAttribute` từ nhánh cụ thể `TODAY_CHECKIN_STATUS` về thuộc tính chuẩn tắc `AttributeKey.CHECKIN_STATUS`.
+  - `CrossUserPrivacyGuardHandler`: Xóa bỏ sự phân biệt đối xử cứng nhắc giữa Sếp và Đồng nghiệp; quy về cơ chế chung theo Rule 1 (từ chối truy cập dữ liệu đời tư cá nhân và luôn cung cấp thẻ danh bạ công vụ công khai gồm Họ tên, Email, Phòng ban cho bất kỳ ai).
+  - `MultiDomainClassifier`: Loại bỏ câu vá chắp `"hôm nay trưởng phòng trực tiếp của t đã điểm danh chưa"` khỏi `BusinessDomain.AUTH`, đảm bảo câu hỏi chấm công quay về đúng miền gốc `ATTENDANCE` và để chốt chặn RBAC xử lý.
+- **Thuộc tính Vị từ Gốc:**
+  - Bổ sung `WORKING_DAYS` và `LATE_COUNT` chuẩn tắc vào `AttributeKey`, đồng bộ trong `AttributeDataProvider`.
+  - Khử bỏ package phẳng `engine/model/`, chuyển toàn bộ mã nguồn và kiểm thử sang các package chuyên biệt.
+- **Xác minh kiểm thử:** Toàn bộ 117 tests trong bộ kiểm thử Chatbot Engine & Service đạt 100% PASS (0 failure, 0 error).
+
 2026-11-07 ; Fixed - Tái cấu trúc Chatbot Engine theo nguyên tắc Khái niệm Gốc, Tách biệt Chiều Thời gian và Phạm vi Quyền hạn (Scope-Aware)
 
 #### Mô tả:

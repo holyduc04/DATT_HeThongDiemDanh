@@ -8,7 +8,12 @@ import com.attendance.module.chatbot.dto.ChatRequest;
 import com.attendance.module.chatbot.dto.ChatResponse;
 import com.attendance.module.chatbot.engine.executor.QueryPlanExecutor;
 import com.attendance.module.chatbot.engine.context.ConversationEntityMemory;
-import com.attendance.module.chatbot.engine.model.AttributeKey;
+import com.attendance.module.chatbot.engine.subject.*;
+import com.attendance.module.chatbot.engine.relation.*;
+import com.attendance.module.chatbot.engine.temporal.*;
+import com.attendance.module.chatbot.engine.logic.*;
+import com.attendance.module.chatbot.engine.ast.*;
+import com.attendance.module.chatbot.engine.security.*;
 import com.attendance.module.chatbot.service.client.GeminiChatClient;
 import com.attendance.module.chatbot.service.client.ChatModelClient;
 import com.attendance.module.chatbot.service.client.ChatModelClientFactory;
@@ -238,6 +243,17 @@ public class PolicyChatService {
                     .build();
         }
 
+        // Kết quả tra cứu dữ liệu thời gian cụ thể (hôm qua, ngày mai, ngày cụ thể) hoặc chấm công / ca kíp cá nhân
+        // đã được executor đối chiếu trực tiếp từ cơ sở dữ liệu. Trả lời ngay, không để model viết lại hay suy diễn sai.
+        if (isAuthoritativeTemporalOrAttendanceQuery(queryExecution)) {
+            return ChatResponse.builder()
+                    .reply(ConversationReplyComposer.compose(queryExecution))
+                    .fallback(false)
+                    .contactAdvice(contactAdvice)
+                    .sources(Collections.emptyList())
+                    .build();
+        }
+
         // 3. Nếu là truy vấn đa quan hệ bắc cầu / tra cứu phòng ban / lọc điều kiện phức tạp và không có chat model -> dùng kết quả từ QueryPlanExecutor trước Domain Handlers
         if ((chatClient == null || !chatClient.isAvailable()) && isStructuredRelationalOrFilterQuery
                 && queryExecution.renderedAnswer() != null && !queryExecution.renderedAnswer().isBlank()) {
@@ -373,16 +389,16 @@ public class PolicyChatService {
                 return true;
             }
             if (plan.subjectPipeline().seed() != null
-                    && plan.subjectPipeline().seed().type() != com.attendance.module.chatbot.engine.model.SeedType.SELF) {
+                    && plan.subjectPipeline().seed().type() != SeedType.SELF) {
                 return true;
             }
         }
         if (plan.projections() != null) {
             for (var p : plan.projections()) {
-                if (p.queryOp() == com.attendance.module.chatbot.engine.model.QueryOp.COUNT
-                        || p.queryOp() == com.attendance.module.chatbot.engine.model.QueryOp.LIST
-                        || p.queryOp() == com.attendance.module.chatbot.engine.model.QueryOp.MAX
-                        || p.queryOp() == com.attendance.module.chatbot.engine.model.QueryOp.MIN) {
+                if (p.queryOp() == QueryOp.COUNT
+                        || p.queryOp() == QueryOp.LIST
+                        || p.queryOp() == QueryOp.MAX
+                        || p.queryOp() == QueryOp.MIN) {
                     return true;
                 }
             }
@@ -395,7 +411,7 @@ public class PolicyChatService {
                 || execution.renderedAnswer().isBlank()) return false;
         var plan = execution.plan();
         return plan.subjectPipeline() != null && plan.subjectPipeline().seed() != null
-                && plan.subjectPipeline().seed().type() != com.attendance.module.chatbot.engine.model.SeedType.SELF
+                && plan.subjectPipeline().seed().type() != SeedType.SELF
                 && plan.projections() != null
                 && plan.projections().stream().anyMatch(p -> p.attribute() != null && !p.attribute().isPublic());
     }
@@ -413,6 +429,35 @@ public class PolicyChatService {
                 || plan.projections().stream().anyMatch(p -> p.attribute() != AttributeKey.USER_FULL_NAME);
     }
 
+    private boolean isAuthoritativeTemporalOrAttendanceQuery(QueryPlanExecutor.ExecutionResult execution) {
+        if (execution == null || execution.plan() == null || execution.renderedAnswer() == null
+                || execution.renderedAnswer().isBlank()) return false;
+        var plan = execution.plan();
+        if (plan.projections() == null || plan.projections().isEmpty()) return false;
+
+        // 1. Nếu câu hỏi có TimeWindow cụ thể không phải ngày hôm nay (ví dụ: ngày mai, hôm qua, ngày 06/11...)
+        boolean hasNonTodayTimeWindow = plan.projections().stream().anyMatch(p ->
+                p.timeWindow() != null && p.timeWindow().date() != null
+                        && !p.timeWindow().date().equals(LocalDate.now()));
+        if (hasNonTodayTimeWindow) {
+            return true;
+        }
+
+        // 2. Nếu là câu hỏi chấm công hoặc ca kíp đơn lẻ của bản thân (SELF, không quan hệ nhảy, không điều kiện phức tạp)
+        if (plan.subjectPipeline() != null && plan.subjectPipeline().seed() != null
+                && plan.subjectPipeline().seed().type() == SeedType.SELF
+                && (plan.subjectPipeline().steps() == null || plan.subjectPipeline().steps().isEmpty())
+                && plan.conditionTree() == null) {
+            return plan.projections().stream().allMatch(p ->
+                    p.attribute() == AttributeKey.CHECKIN_TIME
+                    || p.attribute() == AttributeKey.CHECKOUT_TIME
+                    || p.attribute() == AttributeKey.CHECKIN_STATUS
+                    || p.attribute() == AttributeKey.TODAY_CHECKIN_STATUS
+                    || p.attribute() == AttributeKey.ASSIGNED_SHIFT);
+        }
+        return false;
+    }
+
     private String buildUnifiedPrompt(
             String userMessage,
             UserInquiryContext ctx,
@@ -421,9 +466,14 @@ public class PolicyChatService {
             User currentUser) {
         StringBuilder sb = new StringBuilder();
         if (currentUser != null && userPersonalContextService != null) {
-            String personalContext = userPersonalContextService.formatContextForPrompt(currentUser);
-            if (personalContext != null && !personalContext.isBlank()) {
-                sb.append(personalContext).append("\n\n");
+            // Chỉ đính kèm tóm tắt hôm nay nếu người dùng không hỏi về một ngày cụ thể khác trong quá khứ/tương lai
+            boolean isSpecificNonTodayDate = (ctx != null && ctx.temporal().claimedDate().isPresent()
+                    && !ctx.temporal().claimedDate().get().equals(LocalDate.now()));
+            if (!isSpecificNonTodayDate) {
+                String personalContext = userPersonalContextService.formatContextForPrompt(currentUser);
+                if (personalContext != null && !personalContext.isBlank()) {
+                    sb.append(personalContext).append("\n\n");
+                }
             }
         }
         sb.append("=== BỐI CẢNH NGUYÊN BẢN (GROUND-TRUTH CONTEXTS TỪ HỆ THỐNG) ===\n");
@@ -463,8 +513,12 @@ public class PolicyChatService {
             // Domain ATTENDANCE
             if (ctx.activeDomains().contains(BusinessDomain.ATTENDANCE)) {
                 AttendanceSummaryContext att = ctx.attendance();
-                sb.append(String.format("- [CHẤM CÔNG CÁ NHÂN]: Hôm nay (%s): Trạng thái: %s | Check-in: %s | Check-out: %s. Tháng này: Đã đi làm %d ngày, đi muộn %d lần.\n",
-                        ctx.temporal().systemNow().format(DATE_FMT),
+                LocalDate targetDate = ctx.temporal().claimedDate().orElse(ctx.temporal().systemNow().toLocalDate());
+                String dateLabel = targetDate.equals(ctx.temporal().systemNow().toLocalDate())
+                        ? "Hôm nay (" + targetDate.format(DATE_FMT) + ")"
+                        : "Ngày " + targetDate.format(DATE_FMT);
+                sb.append(String.format("- [CHẤM CÔNG CÁ NHÂN]: %s: Trạng thái: %s | Check-in: %s | Check-out: %s. Tháng này: Đã đi làm %d ngày, đi muộn %d lần.\n",
+                        dateLabel,
                         att.todayStatus(), att.todayCheckIn(), att.todayCheckOut(),
                         att.monthWorkingDays(), att.monthLateCount()));
             }
@@ -575,6 +629,10 @@ public class PolicyChatService {
                    - Với câu hỏi tiếp nối hoặc đính chính, thừa nhận phần người hỏi vừa làm rõ rồi trả lời theo dữ liệu hiện có. Không lấy câu trước làm lý do để bỏ qua chủ thể được nêu rõ ở câu mới.
                    - Khi thiếu thông tin để xác định đối tượng hoặc quy trình, chỉ hỏi một câu làm rõ cụ thể. Khi dữ liệu mâu thuẫn, nói rõ chưa thể xác nhận; không đoán người thay thế.
                    - Không lặp nguyên văn các nhãn kỹ thuật, danh sách dài hoặc câu chúc kết thúc nếu một câu trả lời ngắn đã đủ. Không thay đổi số liệu, tên, email hay kết luận của kết quả đã tra cứu.
+                7. SUY LUẬN THỜI GIAN & ĐỐI TƯỢNG (TEMPORAL REASONING):
+                   - Khi câu hỏi nhắm vào một ngày cụ thể (ví dụ: ngày mai, hôm qua, ngày 06/11...): CHỈ trả lời đúng trọng tâm ngày được hỏi. TUYỆT ĐỐI KHÔNG tự động chèn thêm trạng thái của "Hôm nay" nếu người dùng không hỏi về hôm nay.
+                   - Với thời điểm TƯƠNG LAI (ngày mai, tuần sau...): Khẳng định rõ ngày đó chưa diễn ra nên chưa thể điểm danh hoặc phát sinh dữ liệu chấm công; tuyệt đối không nói "hệ thống chưa có bản ghi" như thể đã quên chấm công.
+                   - Ưu tiên tuyệt đối kết quả từ "KẾT QUẢ THỰC THI STRUCTURED QUERY PLAN ENGINE" vì đó là dữ liệu chuẩn xác được truy vấn trực tiếp từ cơ sở dữ liệu.
                 """;
     }
 
@@ -787,7 +845,7 @@ public class PolicyChatService {
                 ? userPersonalContextService.detectTargetAttribute(userMessage)
                 : null;
 
-        if (targetAttr == AttributeKey.TODAY_CHECKIN_STATUS || targetAttr == AttributeKey.CHECKIN_TIME || targetAttr == AttributeKey.CHECKOUT_TIME) {
+        if (targetAttr == AttributeKey.TODAY_CHECKIN_STATUS || targetAttr == AttributeKey.CHECKIN_STATUS || targetAttr == AttributeKey.CHECKIN_TIME || targetAttr == AttributeKey.CHECKOUT_TIME) {
             if ("Chưa chấm công".equals(todayStatus) || "Chưa check-in".equals(todayCheckIn)) {
                 return String.format(
                         "Chào %s,\n\nHôm nay (%s), hệ thống ghi nhận bạn **chưa chấm công** (chưa check-in). Hãy nhớ điểm danh đúng quy định nhé!",

@@ -8,7 +8,12 @@ import com.attendance.module.auth.repository.BranchRepository;
 import com.attendance.module.auth.repository.DepartmentRepository;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.chatbot.engine.context.ConversationEntityMemory;
-import com.attendance.module.chatbot.engine.model.*;
+import com.attendance.module.chatbot.engine.subject.*;
+import com.attendance.module.chatbot.engine.relation.*;
+import com.attendance.module.chatbot.engine.temporal.*;
+import com.attendance.module.chatbot.engine.logic.*;
+import com.attendance.module.chatbot.engine.ast.*;
+import com.attendance.module.chatbot.engine.security.*;
 import com.attendance.module.chatbot.service.client.EmbeddingClient;
 import com.attendance.module.chatbot.service.client.EmbeddingClientFactory;
 import com.attendance.module.chatbot.service.client.ChatModelClient;
@@ -775,6 +780,12 @@ public class SemanticConditionCompiler {
         return bestDept;
     }
 
+    private static final Pattern RELATION_CUE_PATTERN = Pattern.compile(
+            "(?iu)(?:trưởng phòng|truong phong|quản lý|quan ly|sếp|sep|cấp dưới|cap duoi|thuộc cấp|thuoc cap|"
+            + "đồng nghiệp|dong nghiep|cùng phòng|cung phong|bạn làm chung|phòng ban|phong ban|bộ phận|bo phan|phòng|phong|"
+            + "chi nhánh|chi nhanh|thành viên|thanh vien|nhân sự|nhan su|nhân viên|nhan vien|giám đốc|giam doc|lãnh đạo|lanh dao|ceo)"
+    );
+
     /**
      * Tách cụm quan hệ theo giới từ/từ nối và duyệt TỪ PHẢI SANG TRÁI (từ Seed gốc hướng ra ngoài).
      * Hỗ trợ tự động chèn bước chuyển đổi thực thể (Entity Type Coercion) để sinh chuỗi N bước nhảy chuẩn xác.
@@ -828,12 +839,21 @@ public class SemanticConditionCompiler {
             }
         }
 
-        // Tách các phân đoạn quan hệ theo các giới từ tiếng Việt (hỗ trợ cả có dấu và không dấu)
+        // 1. Loại bỏ các trạng ngữ chỉ thời gian đứng trước chủ thể (ví dụ: "hôm nay tôi...", "ngày mai tôi...", "ngày 06/11 tôi...", "hôm qua...")
+        prefixBeforeSeed = prefixBeforeSeed.replaceAll(
+                "(?iu)(?:^|\\s+)(?:hôm nay|hom nay|hôm qua|hom qua|ngày mai|ngay mai|sáng nay|sang nay|chiều nay|chieu nay|tối nay|toi nay|sáng mai|sang mai|chiều mai|chieu mai|tối mai|toi mai"
+                        + "|ngày\\s+\\d{1,2}[/-]\\d{1,2}(?:[/-]\\d{4})?|ngay\\s+\\d{1,2}[/-]\\d{1,2}(?:[/-]\\d{4})?"
+                        + "|tháng\\s+\\d{1,2}(?:[/-]\\d{4})?|thang\\s+\\d{1,2}(?:[/-]\\d{4})?"
+                        + "|tuần này|tuan nay|tuần trước|tuan truoc|tuần sau|tuan sau)(?=\\s+|$)",
+                " "
+        ).trim();
+
+        // 2. Tách các phân đoạn quan hệ theo các giới từ tiếng Việt (hỗ trợ cả có dấu và không dấu)
         String[] rawSegments = prefixBeforeSeed.split("(?i)(?:\\s+|^)(?:của|cua|trong|thuộc|thuoc|ở|o|tại|tai)(?:\\s+|$)");
         List<String> segments = new ArrayList<>();
         for (String seg : rawSegments) {
-            String s = seg.replaceAll("(?iu)^(?:thế còn|vậy còn|thế thì|vậy thì|thế|vậy|còn|cho hỏi|cho tôi hỏi|the con|vay con|the thi|vay thi|the|vay|con)\\s+", "").trim();
-            if (s.length() >= 2) {
+            String s = seg.replaceAll("(?iu)^(?:thế còn|vậy còn|thế thì|vậy thì|thế|vậy|còn|cho hỏi|cho tôi hỏi|cho em hỏi|bác cho hỏi|ad cho hỏi|bot cho hỏi|the con|vay con|the thi|vay thi|the|vay|con)\\s+", "").trim();
+            if (s.length() >= 2 && RELATION_CUE_PATTERN.matcher(s).find()) {
                 segments.add(s);
             }
         }

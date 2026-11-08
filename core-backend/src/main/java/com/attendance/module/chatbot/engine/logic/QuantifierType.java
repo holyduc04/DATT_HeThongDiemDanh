@@ -1,4 +1,4 @@
-package com.attendance.module.chatbot.engine.model;
+package com.attendance.module.chatbot.engine.logic;
 
 /**
  * Lượng từ logic tập hợp trong câu hỏi truy vấn:

@@ -5,7 +5,7 @@ import com.attendance.module.attendance.model.Attendance;
 import com.attendance.module.attendance.repository.AttendanceRepository;
 import com.attendance.module.auth.model.Department;
 import com.attendance.module.auth.model.User;
-import com.attendance.module.chatbot.engine.model.AttributeKey;
+import com.attendance.module.chatbot.engine.logic.AttributeKey;
 import com.attendance.module.chatbot.service.client.EmbeddingClient;
 import com.attendance.module.chatbot.service.client.EmbeddingClientFactory;
 import com.attendance.module.chatbot.service.client.MockEmbeddingClient;

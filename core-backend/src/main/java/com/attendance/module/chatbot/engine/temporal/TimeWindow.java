@@ -1,9 +1,13 @@
-package com.attendance.module.chatbot.engine.model;
+package com.attendance.module.chatbot.engine.temporal;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 
+/**
+ * Cửa sổ thời gian trực giao (Orthogonal Temporal Dimension):
+ * Tách biệt hoàn toàn thời gian khảo sát khỏi định nghĩa vị từ thuộc tính.
+ */
 public record TimeWindow(
         String scope,
         LocalDate date,

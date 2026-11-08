@@ -1,6 +1,11 @@
 package com.attendance.module.chatbot.engine.compiler;
 
-import com.attendance.module.chatbot.engine.model.*;
+import com.attendance.module.chatbot.engine.subject.*;
+import com.attendance.module.chatbot.engine.relation.*;
+import com.attendance.module.chatbot.engine.temporal.*;
+import com.attendance.module.chatbot.engine.logic.*;
+import com.attendance.module.chatbot.engine.ast.*;
+import com.attendance.module.chatbot.engine.security.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 

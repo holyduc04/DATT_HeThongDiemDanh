@@ -1,8 +1,8 @@
 package com.attendance.module.chatbot.engine.context;
 
-import com.attendance.module.chatbot.engine.model.AttributeKey;
-import com.attendance.module.chatbot.engine.model.EntityRef;
-import com.attendance.module.chatbot.engine.model.ProjectionClause;
+import com.attendance.module.chatbot.engine.logic.AttributeKey;
+import com.attendance.module.chatbot.engine.subject.EntityRef;
+import com.attendance.module.chatbot.engine.logic.ProjectionClause;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 

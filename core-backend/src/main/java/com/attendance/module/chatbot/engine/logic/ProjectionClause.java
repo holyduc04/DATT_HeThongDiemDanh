@@ -1,4 +1,6 @@
-package com.attendance.module.chatbot.engine.model;
+package com.attendance.module.chatbot.engine.logic;
+
+import com.attendance.module.chatbot.engine.temporal.TimeWindow;
 
 /**
  * Mệnh đề trích xuất / đối chiếu dữ liệu của câu truy vấn.

@@ -5,7 +5,7 @@ import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.service.AuthenticatedUserService;
 import com.attendance.module.chatbot.dto.ChatRequest;
 import com.attendance.module.chatbot.dto.ChatResponse;
-import com.attendance.module.chatbot.engine.model.AttributeKey;
+import com.attendance.module.chatbot.engine.logic.AttributeKey;
 import com.attendance.module.chatbot.service.client.GeminiChatClient;
 import com.attendance.module.system.model.Policy;
 import com.attendance.module.system.model.PolicyVisibility;
