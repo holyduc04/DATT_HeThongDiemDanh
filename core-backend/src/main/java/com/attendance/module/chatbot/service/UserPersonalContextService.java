@@ -184,8 +184,8 @@ public class UserPersonalContextService {
                 annualLeaveReservedDays = (int) balance.reservedDays();
             }
         } catch (Exception e) {
-            log.debug("User {} chưa có kỳ phép năm {}, dùng leaveBalance mặc định: {}", user.getId(), today.getYear(), e.getMessage());
-            annualLeaveAvailableDays = user.getLeaveBalance() != null ? user.getLeaveBalance() : 0;
+            log.debug("User {} chưa có kỳ phép năm {}: {}", user.getId(), today.getYear(), e.getMessage());
+            annualLeaveAvailableDays = 0;
             annualLeaveReservedDays = 0;
         }
 

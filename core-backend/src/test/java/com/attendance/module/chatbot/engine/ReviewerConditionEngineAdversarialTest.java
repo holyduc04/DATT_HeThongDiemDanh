@@ -116,7 +116,6 @@ class ReviewerConditionEngineAdversarialTest {
                 .fullName("Phạm Giám Đốc")
                 .email("director@congty.com")
                 .baseSalary(80_000_000L)
-                .leaveBalance(15)
                 .branch(hqBranch)
                 .build();
 
@@ -125,7 +124,6 @@ class ReviewerConditionEngineAdversarialTest {
                 .fullName("Hoàng Trưởng Phòng")
                 .email("hoang.tp@congty.com")
                 .baseSalary(40_000_000L)
-                .leaveBalance(12)
                 .branch(hqBranch)
                 .build();
 
@@ -163,7 +161,6 @@ class ReviewerConditionEngineAdversarialTest {
                 .departmentEntity(techDept)
                 .branch(hqBranch)
                 .baseSalary(20_000_000L)
-                .leaveBalance(10)
                 .build();
 
         userTranThiB = User.builder()
@@ -173,7 +170,6 @@ class ReviewerConditionEngineAdversarialTest {
                 .departmentEntity(techDept)
                 .branch(hqBranch)
                 .baseSalary(25_000_000L)
-                .leaveBalance(8)
                 .build();
 
         userLeVanC = User.builder()
@@ -183,7 +179,6 @@ class ReviewerConditionEngineAdversarialTest {
                 .departmentEntity(hrDept)
                 .branch(hqBranch)
                 .baseSalary(35_000_000L)
-                .leaveBalance(0)
                 .build();
 
         userOrphanDept = User.builder()
@@ -193,7 +188,6 @@ class ReviewerConditionEngineAdversarialTest {
                 .departmentEntity(unstaffedMgrDept)
                 .branch(hqBranch)
                 .baseSalary(18_000_000L)
-                .leaveBalance(5)
                 .build();
 
         List<User> allUsers = List.of(directorUser, managerTech, userNguyenVanA, userTranThiB, userLeVanC, userOrphanDept);
@@ -1536,3 +1530,4 @@ class ReviewerConditionEngineAdversarialTest {
         assertFalse(answer.contains("35.000.000"), answer);
     }
 }
+

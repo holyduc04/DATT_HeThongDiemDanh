@@ -89,7 +89,6 @@ class ReviewerPersonalizedChatAdversarialTest {
                 .fullName("Vũ Lập Trình Viên")
                 .email("vudev@congty.com")
                 .departmentEntity(defaultDept)
-                .leaveBalance(15)
                 .build();
 
         defaultPolicy = Policy.builder()
@@ -324,32 +323,16 @@ class ReviewerPersonalizedChatAdversarialTest {
         }
 
         @Test
-        @DisplayName("TC-ADV-03: Edge Case 3 - AnnualLeaveService ném Exception -> Fallback an toàn sang user.getLeaveBalance()")
-        void adversarial03_AnnualLeaveServiceException_FallbackToLeaveBalance() {
+        @DisplayName("TC-ADV-03: Edge Case 3 - AnnualLeaveService ném Exception -> An toàn trả về 0 ngày phép")
+        void adversarial03_AnnualLeaveServiceException_SafeZero() {
             LocalDate today = LocalDate.now();
-            // Case 3a: user.leaveBalance = 15, service throw exception
             when(annualLeaveService.balance(10L, today.getYear()))
                     .thenThrow(new RuntimeException("DB Connection Timeout / Record Not Found"));
 
             UserPersonalContextService.UserPersonalSummary summary = personalContextService.getPersonalSummary(defaultUser);
             assertNotNull(summary);
-            assertEquals(15, summary.annualLeaveAvailableDays(), "Phải fallback an toàn sang user.getLeaveBalance() = 15");
+            assertEquals(0, summary.annualLeaveAvailableDays(), "Phải an toàn trả về 0 khi AnnualLeaveService lỗi hoặc chưa có kỳ phép");
             assertEquals(0, summary.annualLeaveReservedDays());
-
-            // Case 3b: user.leaveBalance cũng là null
-            User userWithoutBalance = User.builder()
-                    .id(30L)
-                    .fullName("Phạm Văn Không Phép")
-                    .leaveBalance(null)
-                    .build();
-
-            when(annualLeaveService.balance(30L, today.getYear()))
-                    .thenThrow(new IllegalStateException("No leave period"));
-
-            UserPersonalContextService.UserPersonalSummary summaryNull = personalContextService.getPersonalSummary(userWithoutBalance);
-            assertNotNull(summaryNull);
-            assertEquals(0, summaryNull.annualLeaveAvailableDays(), "Nếu leaveBalance null thì phải trả về 0 an toàn");
-            assertEquals(0, summaryNull.annualLeaveReservedDays());
         }
 
         @Test
@@ -542,3 +525,5 @@ class ReviewerPersonalizedChatAdversarialTest {
         }
     }
 }
+
+

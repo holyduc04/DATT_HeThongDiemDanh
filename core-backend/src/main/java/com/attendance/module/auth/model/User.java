@@ -1,5 +1,8 @@
 package com.attendance.module.auth.model;
 
+import com.attendance.module.chatbot.engine.schema.EntitySchema;
+import com.attendance.module.chatbot.engine.schema.SchemaField;
+import com.attendance.module.chatbot.engine.subject.EntityType;
 import com.attendance.module.schedule.model.Shift;
 import com.attendance.enums.AccountStatus;
 
@@ -21,25 +24,30 @@ import java.util.Set;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
+@EntitySchema(
+        type = EntityType.USER,
+        name = "Nhân sự",
+        aliases = {"nhân sự", "nhan su", "nhân viên", "nhan vien", "đồng nghiệp", "dong nghiep"}
+)
 public class User {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @SchemaField(label = "Họ và tên", aliases = {"tên", "họ tên", "họ và tên"}, isPublic = true)
     private String fullName;
+
+    @SchemaField(label = "Email công vụ", aliases = {"email", "hòm thư"}, isPublic = true)
     private String email;
     @com.fasterxml.jackson.annotation.JsonIgnore
     private String password;
-@Enumerated(EnumType.STRING)
-private AccountStatus status;
+    
+    @Enumerated(EnumType.STRING)
+    private AccountStatus status;
 
     @Builder.Default
     @Column(name = "must_change_password")
     private Boolean mustChangePassword = false;
-
-    @Builder.Default
-    @Column(name = "leave_balance")
-    private Integer leaveBalance = 12;
 
     @Column(name = "password_updated_at")
     private Timestamp passwordUpdatedAt;
@@ -57,6 +65,7 @@ private AccountStatus status;
     @Column(name = "department")
     private String department;
 
+    @SchemaField(label = "Phòng ban", aliases = {"phòng ban", "bộ phận", "thuộc phòng"}, isPublic = true)
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "department_id")
     private Department departmentEntity;
@@ -91,6 +100,7 @@ private AccountStatus status;
     @Builder.Default
     private Set<SystemRole> systemRoles = new HashSet<>();
 
+    @SchemaField(label = "Chức danh", aliases = {"chức vụ", "vị trí", "chức danh"}, isPublic = true)
     @Column(name = "job_title")
     private String jobTitle;
 
@@ -127,6 +137,7 @@ private AccountStatus status;
     @Transient
     private String avatarBase64;
 
+    @SchemaField(label = "Chi nhánh", aliases = {"chi nhánh", "cơ sở làm việc", "thuộc chi nhánh"}, isPublic = true)
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "branch_id")
     private Branch branch;
@@ -135,6 +146,7 @@ private AccountStatus status;
     @JoinColumn(name = "shift_id")
     private Shift shift;
 
+    @SchemaField(label = "Lương cơ bản", aliases = {"lương", "tiền lương", "mức lương"}, isPublic = false)
     @Column(name = "base_salary")
     private Long baseSalary; // Legacy: salary is now resolved from approved contract versions.
 
@@ -165,6 +177,7 @@ private AccountStatus status;
     @Column(name = "personal_email", length = 150)
     private String personalEmail;
 
+    @SchemaField(label = "Số điện thoại cá nhân", aliases = {"sđt", "điện thoại", "số điện thoại"}, isPublic = false)
     @Column(name = "phone_number", length = 15)
     private String phoneNumber;
 

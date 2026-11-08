@@ -415,7 +415,7 @@ class DemoDataResetHarnessTest {
             Department d=bean(DepartmentRepository.class).getReferenceById(departmentIds.get(text(item,"department")));
             String role=text(item,"primaryRole");
             User u=User.builder().email(text(item,"email")).fullName(text(item,"syntheticFullName"))
-                    .password(passwords.encode(env("RESET_DEMO_PASSWORD"))).status(AccountStatus.ACTIVE).leaveBalance(0)
+                    .password(passwords.encode(env("RESET_DEMO_PASSWORD"))).status(AccountStatus.ACTIVE)
                     .role("ROLE_LINE_MANAGER".equals(role)?"ROLE_MANAGER":role).employeeCode("DEMO%03d".formatted(++index))
                     .branch(d.getBranch()).passwordUpdatedAt(Timestamp.from(Instant.now())).build();
             u.setDepartmentEntity(d); u.setJobTitleEntity(bean(JobTitleRepository.class).getReferenceById(titleIds.get(text(item,"jobTitle"))));
@@ -685,3 +685,4 @@ class DemoDataResetHarnessTest {
         Files.writeString(output,JSON.writerWithDefaultPrettyPrinter().writeValueAsString(evidence)+"\n",StandardCharsets.UTF_8);
     }
 }
+

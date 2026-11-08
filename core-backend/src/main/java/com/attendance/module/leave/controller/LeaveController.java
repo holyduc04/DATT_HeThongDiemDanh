@@ -278,14 +278,10 @@ public class LeaveController {
         User actor = authenticatedUserService.getCurrentUser();
         User employee = userRepository.findByIdForLeaveUpdate(userId)
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
-        int beforeAvailable = employee.getLeaveBalance() == null ? 0 : employee.getLeaveBalance();
+        int beforeAvailable = (int) Math.max(0, annualLeaveService.balance(userId, year).availableDays());
         var result = annualLeaveService.certifyEntitlement(userId, year, request.qualifyingMonths(),
                 request.verifiedLegacyRemainingDays(), request.basis(), actor.getId());
         AnnualLeaveService.Balance after = annualLeaveService.balance(userId, year);
-        if (year == LocalDate.now().getYear()) {
-            employee.setLeaveBalance(Math.toIntExact(Math.max(0, after.availableDays())));
-            userRepository.save(employee);
-        }
         auditLogService.record("CERTIFY_ANNUAL_LEAVE_ENTITLEMENT", "AnnualLeavePeriod", userId,
                 actor, Integer.toString(beforeAvailable), result.toString());
         return ResponseEntity.ok(ApiResponse.success(result));
@@ -377,10 +373,6 @@ public class LeaveController {
         annualLeaveService.setPeriod(userId, year, policy.grantedDays(), policy.carryoverDays(),
                 policy.adjustmentDays(), policy.sourceNote());
         AnnualLeaveService.Balance after = annualLeaveService.balance(userId, year);
-        if (year == LocalDate.now().getYear()) {
-            employee.setLeaveBalance(Math.toIntExact(Math.max(0, after.availableDays())));
-            userRepository.save(employee);
-        }
         auditLogService.record("UPDATE_ANNUAL_LEAVE_PERIOD", "AnnualLeavePeriod", userId,
                 authenticatedUserService.getCurrentUser(),
                 year + ": " + before.grantedDays() + "/" + before.carryoverDays() + "/" + before.adjustmentDays(),
@@ -462,9 +454,6 @@ public class LeaveController {
             annualLeaveService.allocate(leave);
         }
         leaveRequestRepository.save(leave);
-        employee.setLeaveBalance(Math.toIntExact(Math.max(0,
-                annualLeaveService.balance(employeeId, leave.getStartDate().toLocalDate().getYear()).availableDays())));
-        userRepository.save(employee);
         auditLogService.record("UPDATE_LEAVE_PAY_POLICY", "LeaveRequest", id,
                 authenticatedUserService.getCurrentUser(), previous,
                 policy.value() + "; căn cứ: " + update.basis().trim());
@@ -505,9 +494,6 @@ public class LeaveController {
                     "Quỹ phép đã thay đổi; HR cần cập nhật số ngày vượt quỹ để nhân viên xác nhận lại");
         }
         leaveRequestRepository.save(leave);
-        employee.setLeaveBalance(Math.toIntExact(Math.max(0,
-                annualLeaveService.balance(currentUserId, leave.getStartDate().toLocalDate().getYear()).availableDays())));
-        userRepository.save(employee);
         auditLogService.record("ACCEPT_UNPAID_LEAVE_EXCESS", "LeaveRequest", id,
                 employee, "false", "true");
         return ResponseEntity.ok(ApiResponse.success("Đã xác nhận phần nghỉ không hưởng lương", LeaveRequestDTO.fromEntity(leave)));
@@ -650,12 +636,6 @@ public class LeaveController {
             synchronizeOvertimeAttendance(leave, approver);
         }
 
-        if (LeavePayPolicy.NGHI_PHEP.value().equals(leave.getPayPolicy())) {
-            employee.setLeaveBalance(Math.toIntExact(Math.max(0,
-                    annualLeaveService.balance(employee.getId(), leave.getStartDate().toLocalDate().getYear()).availableDays())));
-            userRepository.save(employee);
-        }
-
         if (approvalDecisionRepository != null) {
             approvalDecisionRepository.save(ApprovalDecision.builder()
                     .requestType("LEAVE")
@@ -726,11 +706,6 @@ public class LeaveController {
         if (isOvertime(leave) && previousStatus == ApprovalStatus.APPROVED) {
             leaveRequestRepository.flush();
             synchronizeOvertimeAttendance(leave, actor);
-        }
-        if (LeavePayPolicy.NGHI_PHEP.value().equals(leave.getPayPolicy())) {
-            employee.setLeaveBalance(Math.toIntExact(Math.max(0,
-                    annualLeaveService.balance(employeeId, leave.getStartDate().toLocalDate().getYear()).availableDays())));
-            userRepository.save(employee);
         }
         approvalDecisionRepository.save(ApprovalDecision.builder()
                 .requestType("LEAVE").requestId(id).approverId(actor.getId())

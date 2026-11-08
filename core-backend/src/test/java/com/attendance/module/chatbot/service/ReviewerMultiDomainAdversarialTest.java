@@ -164,7 +164,6 @@ class ReviewerMultiDomainAdversarialTest {
                 .fullName("Trần Nhân Viên")
                 .email("nhanvien@congty.com")
                 .departmentEntity(department)
-                .leaveBalance(12)
                 .build();
 
         colleague = User.builder()
@@ -686,3 +685,4 @@ class ReviewerMultiDomainAdversarialTest {
         assertTrue(reply.contains("Mức lương cơ bản") || reply.contains("20.000.000 VNĐ"), "Phải trả lời vế lương cơ bản");
     }
 }
+

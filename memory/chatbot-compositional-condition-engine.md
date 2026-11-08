@@ -43,6 +43,15 @@ Chatbot xử lý câu hỏi về quy chế và dữ liệu nhân sự. Database 
   - Có ca và không nghỉ: Nhắc nhở điểm danh kèm đích danh tên ca làm việc được phân công.
   - Các nghiệp vụ khác tự động làm giàu ngữ cảnh qua companion links (Đi muộn gắn với Đơn giải trình; Phép năm gắn với Đơn chờ duyệt; Lương cơ bản gắn với Ngày công thực tế/chuẩn).
 - Model chỉ đề xuất kế hoạch. Không dùng câu trả lời model để phủ nhận dữ liệu đã tra từ database hoặc nới phạm vi quyền.
+- **Kiến trúc Annotation-Driven Entity Schema & Tra cứu Thực thể Tổ chức:**
+  - Các JPA Entity (`Branch`, `Department`, `User`) tự mô tả metadata thông qua `@EntitySchema` (cấp class) và `@SchemaField` (cấp field).
+  - Spring Bean [`EntitySchemaRegistry`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/schema/EntitySchemaRegistry.java) tự động scan, lập chỉ mục và cung cấp khả năng khớp trường theo ngôn ngữ tự nhiên (`matchField`), kết xuất thông tin chi tiết (`renderEntityDetail`) và câu trả lời trường đơn lẻ (`renderSingleFieldAnswer`).
+  - Khi người dùng hỏi thông tin tổ chức (ví dụ: *"địa chỉ của TSC"*, *"thông tin phòng ban"*), `QueryPlanExecutor` kết xuất trực tiếp từ DB thực tế thay vì đổ ra danh sách nhân sự hay trôi sang RAG policy.
+  - Câu hỏi tỉnh lược (*"địa chỉ đâu"*) tiếp nối chính xác tiêu điểm thực thể từ `ConversationEntityMemory`.
+- **Bóc tách Triệt để Phép năm (Annual Leave Decoupling):**
+  - Nghiệp vụ Phép năm tuân thủ Domain-Driven Design (DDD): Single Source of Truth duy nhất là bảng riêng `annual_leave_periods` ([`AnnualLeavePeriod`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/leave/model/AnnualLeavePeriod.java)) phân theo từng năm (`leave_year`), thâm niên và các đơn nghỉ đã duyệt qua [`AnnualLeaveService`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/leave/service/AnnualLeaveService.java).
+  - Entity `User` chỉ đại diện cho Identity / Profile nhân sự (`fullName`, `email`, `jobTitle`, `departmentEntity`, `branch`, `phoneNumber`); tuyệt đối không chứa cột hay thuộc tính `leaveBalance`.
+  - Cắt bỏ toàn bộ fallback ảo sang `User.leaveBalance` trong Chatbot: nếu nhân sự chưa có kỳ phép được HR phê duyệt định mức, số phép khả dụng trả về `0` an toàn thay vì gán số mặc định 12.
 - Kết quả danh bạ và trạng thái làm rõ/xung đột được diễn đạt qua lớp phản hồi tất định sau khi kiểm quyền; model không viết lại các dữ kiện này. Lời chào/cảm ơn ngắn được trả trực tiếp. Với câu hỏi thiếu nguồn, hỏi rõ một vấn đề cụ thể thay vì tự chèn người liên hệ.
 - Chỉ dùng ngữ cảnh lượt trước khi câu hỏi có tham chiếu rõ như “người đó”, “phòng ấy”; bộ nhớ phải cô lập theo người hỏi và hết hạn sau 15 phút.
 - Lịch sử hội thoại lưu theo `conversationId` thuộc về người dùng đã xác thực; focus thực thể tách theo cặp người dùng/cuộc trò chuyện và chỉ có hiệu lực 15 phút. Lịch sử lâu dài không tự biến câu hỏi độc lập thành câu hỏi tiếp nối. Mỗi câu vẫn truy vấn dữ liệu hiện hành và kiểm quyền lại.

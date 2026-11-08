@@ -94,7 +94,6 @@ public class SelfServiceRequestValidationTest {
                 .fullName("Nguyen Van A")
                 .departmentEntity(department)
                 .branch(defaultBranch)
-                .leaveBalance(12)
                 .build();
     }
 
@@ -635,7 +634,7 @@ public class SelfServiceRequestValidationTest {
         }
 
         @Test
-        @DisplayName("Leave Approval: Cập nhật leaveBalance dựa trên năm của ngày bắt đầu nghỉ (startDate.year = 2027)")
+        @DisplayName("Leave Approval: Phê duyệt đơn nghỉ phép cấp phát quỹ phép qua AnnualLeaveService")
         void updateStatus_Approved_CalculatesBalanceUsingStartDateYear() {
             Long leaveId = 501L;
             LocalDate startDate = LocalDate.of(2027, 2, 10);
@@ -656,20 +655,16 @@ public class SelfServiceRequestValidationTest {
             when(leaveRequestRepository.findById(leaveId)).thenReturn(Optional.of(leave));
             when(userRepository.findByIdForLeaveUpdate(currentUser.getId())).thenReturn(Optional.of(currentUser));
             when(dataScopeService.canAccessUser(currentUser.getId(), "leave:approve")).thenReturn(true);
-            when(annualLeaveService.balance(currentUser.getId(), 2027))
-                    .thenReturn(new AnnualLeaveService.Balance(2027, 12, 0, 0, 0, 0, 9));
 
             leaveController.updateStatus(leaveId, Map.of("status", "APPROVED"));
 
-            // Xác minh balance được gọi đúng năm 2027 của startDate
-            verify(annualLeaveService, times(1)).balance(currentUser.getId(), 2027);
-            // Xác minh số dư phép của nhân viên được gán theo availableDays của năm 2027
-            assertThat(currentUser.getLeaveBalance()).isEqualTo(9);
-            verify(userRepository).save(currentUser);
+            // Xác minh allocate và verifyAllocationAtApproval được gọi trên AnnualLeaveService
+            verify(annualLeaveService, times(1)).allocate(leave);
+            verify(annualLeaveService, times(1)).verifyAllocationAtApproval(leave);
         }
 
         @Test
-        @DisplayName("Leave Cancel: Hủy đơn nghỉ phép cập nhật lại leaveBalance cũng dựa trên năm của startDate")
+        @DisplayName("Leave Cancel: Hủy đơn nghỉ phép hoàn nguyên công qua LeaveAttendanceEffectService")
         void cancelOwn_ApprovedLeave_CalculatesBalanceUsingStartDateYear() {
             Long leaveId = 502L;
             LocalDate startDate = LocalDate.of(2027, 8, 1);
@@ -691,14 +686,10 @@ public class SelfServiceRequestValidationTest {
             when(leaveRequestRepository.findById(leaveId)).thenReturn(Optional.of(leave));
             when(userRepository.findByIdForLeaveUpdate(currentUser.getId())).thenReturn(Optional.of(currentUser));
             when(dataScopeService.canAccessUser(currentUser.getId(), "leave:policy_manage")).thenReturn(true);
-            when(annualLeaveService.balance(currentUser.getId(), 2027))
-                    .thenReturn(new AnnualLeaveService.Balance(2027, 12, 0, 0, 0, 0, 12));
 
             leaveController.cancelOwn(leaveId, new LeaveController.LeaveCancellationRequest("Hủy do đổi lịch công tác"));
 
-            verify(annualLeaveService, times(1)).balance(currentUser.getId(), 2027);
-            assertThat(currentUser.getLeaveBalance()).isEqualTo(12);
-            verify(userRepository).save(currentUser);
+            verify(leaveAttendanceEffectService, times(1)).reverse(leaveId);
         }
     }
 }

@@ -69,6 +69,10 @@ public class SubjectPipelineResolver {
         return departmentRepository;
     }
 
+    public BranchRepository getBranchRepository() {
+        return branchRepository;
+    }
+
     public void setConversationEntityMemory(ConversationEntityMemory conversationEntityMemory) {
         if (conversationEntityMemory != null) {
             this.conversationEntityMemory = conversationEntityMemory;

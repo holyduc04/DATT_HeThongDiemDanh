@@ -401,14 +401,12 @@ public class InquiryContextFactory {
                 if (balance != null) {
                     availableDays = (int) balance.availableDays();
                     reservedDays = (int) balance.reservedDays();
-                } else if (user.getLeaveBalance() != null) {
-                    availableDays = user.getLeaveBalance();
                 }
-            } else if (user.getLeaveBalance() != null) {
-                availableDays = user.getLeaveBalance();
             }
         } catch (Exception e) {
-            availableDays = (user.getLeaveBalance() != null) ? user.getLeaveBalance() : 0;
+            log.debug("User {} leave balance inquiry failed for year {}: {}", user.getId(), year, e.getMessage());
+            availableDays = 0;
+            reservedDays = 0;
         }
 
         List<LeaveRequest> recentRequests = Collections.emptyList();

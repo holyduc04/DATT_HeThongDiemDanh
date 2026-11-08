@@ -1,5 +1,24 @@
 # Core Backend Changelog
 
+2026-11-08 ; Feature & Refactored - Triển khai Annotation-Driven Entity Schema & Bóc tách Triệt để Phép năm ra khỏi Entity User
+
+#### Mô tả:
+- **Triển khai Kiến trúc Annotation-Driven Entity Schema cho Chatbot Engine:**
+  - Định nghĩa `@EntitySchema` (cấp class) và `@SchemaField` (cấp field) cho phép JPA Entity tự mô tả thông tin định danh, nhãn hiển thị tiếng Việt, các bí danh (aliases), tính chất công khai (`isPublic`) và quyền hạn yêu cầu (`requiredPermission`).
+  - Xây dựng Spring Bean [`EntitySchemaRegistry`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/schema/EntitySchemaRegistry.java) tự động scan và lập chỉ mục metadata cho các thực thể tổ chức: `Branch` (Chi nhánh / Trụ sở), `Department` (Phòng ban), và `User` (Hồ sơ nhân sự).
+  - Tích hợp vào [`QueryPlanExecutor`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/executor/QueryPlanExecutor.java): Khi người dùng hỏi thông tin tổ chức (ví dụ: *"cho tôi xin thông tin, địa chỉ của TSC"* hoặc câu hỏi tỉnh lược *"địa chỉ đâu"*), hệ thống tự động tra cứu trực tiếp từ bảng cơ sở dữ liệu (`branches`) thông qua `EntitySchemaRegistry`, phản hồi chính xác địa chỉ Keangnam Landmark 72 thay vì đổ ra danh sách nhân sự hay trôi sang RAG policy cũ.
+- **Bóc tách Triệt để Phép năm (Annual Leave) ra khỏi Entity User:**
+  - Xác nhận Single Source of Truth duy nhất cho nghiệp vụ Phép năm là bảng riêng `annual_leave_periods` (`AnnualLeavePeriod`) và `AnnualLeaveService`, tuân thủ Domain-Driven Design (DDD).
+  - Gỡ bỏ hoàn toàn thuộc tính legacy `leaveBalance` khỏi [`User.java`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/auth/model/User.java).
+  - Loại bỏ các lệnh sync ngược `employee.setLeaveBalance(...)` trong [`LeaveController.java`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/leave/controller/LeaveController.java).
+  - Loại bỏ toàn bộ logic fallback sang `user.getLeaveBalance()` trong Chatbot (`LeaveDomainAttributeProvider`, `InquiryContextFactory`, `UserPersonalContextService`, `PolicyChatService`), đảm bảo không còn tình trạng báo số ngày phép ảo khi nhân sự chưa được HR xác nhận định mức.
+  - Bổ sung Flyway Migration `V86__drop_legacy_user_leave_balance.sql` để loại bỏ cột `leave_balance` khỏi bảng `users` trên MySQL một cách an toàn và idempotent.
+- **Xác minh kiểm thử toàn diện:**
+  - Bổ sung test suite [`EntitySchemaRegistryTest`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/test/java/com/attendance/module/chatbot/engine/schema/EntitySchemaRegistryTest.java) kiểm thử: Schema scanning, Natural language field matching, Single field rendering, Two-tier privacy protection.
+  - Bổ sung 2 bài test trong `QueryPlanExecutorTest` kiểm thử tra cứu chi nhánh TSC và tiếp nối ngữ cảnh địa chỉ câu hỏi tỉnh lược.
+  - Cập nhật toàn bộ các test case liên quan (`SelfServiceRequestValidationTest`, `ReviewerPersonalizedChatAdversarialTest`, `UserPersonalContextServiceTest`, `PolicyChatServiceTest`, etc.).
+  - Toàn bộ 72/72 tests trong test suite đều đạt 100% BUILD SUCCESS & PASS.
+
 2026-11-08 ; Feature & Refactored - Mở rộng Cạnh Liên kết Ngữ cảnh (Precondition & Companion Links) trên Đồ thị Năng lực cho Đa Miền Nghiệp vụ
 
 #### Mô tả:

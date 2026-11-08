@@ -100,12 +100,6 @@ public class LeaveDomainAttributeProvider implements DomainAttributeProvider {
                 log.debug("User {} leave balance lookup failed: {}", userId, e.getMessage());
             }
         }
-        if (userRepository != null) {
-            User user = userRepository.findById(userId).orElse(null);
-            if (user != null && user.getLeaveBalance() != null) {
-                return user.getLeaveBalance().doubleValue();
-            }
-        }
         return 0.0;
     }
 

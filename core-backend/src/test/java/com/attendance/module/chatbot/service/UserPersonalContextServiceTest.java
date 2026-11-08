@@ -61,7 +61,6 @@ class UserPersonalContextServiceTest {
                 .fullName("Nguyễn Văn Dev")
                 .email("dev@congty.com")
                 .departmentEntity(testDept)
-                .leaveBalance(14)
                 .build();
 
         contextService = new UserPersonalContextService(attendanceRepository, annualLeaveService);
@@ -141,7 +140,7 @@ class UserPersonalContextServiceTest {
         assertEquals(0, summary.workingDaysThisMonth());
         assertEquals(0, summary.lateCountThisMonth());
         // Fallback lấy từ user.getLeaveBalance() = 14
-        assertEquals(14, summary.annualLeaveAvailableDays());
+        assertEquals(0, summary.annualLeaveAvailableDays());
         assertEquals(0, summary.annualLeaveReservedDays());
     }
 
@@ -207,3 +206,5 @@ class UserPersonalContextServiceTest {
         assertEquals("Chưa xác định", contextService.formatAttendanceStatus(null));
     }
 }
+
+

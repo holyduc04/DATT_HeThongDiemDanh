@@ -674,7 +674,7 @@ public class PolicyChatService {
         int lateCount = (summary != null) ? summary.lateCountThisMonth() : (ctx != null ? ctx.attendance().monthLateCount() : 0);
         int availableDays = (summary != null && summary.annualLeaveAvailableDays() != null)
                 ? summary.annualLeaveAvailableDays()
-                : (ctx != null ? ctx.leave().availableDays() : (user.getLeaveBalance() != null ? user.getLeaveBalance() : 0));
+                : (ctx != null ? ctx.leave().availableDays() : 0);
         int reservedDays = (summary != null && summary.annualLeaveReservedDays() != null)
                 ? summary.annualLeaveReservedDays()
                 : (ctx != null ? ctx.leave().reservedDays() : 0);

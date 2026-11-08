@@ -70,7 +70,6 @@ class PolicyChatServiceTest {
                 .fullName("Trần Nhân Viên")
                 .email("nhanvien@congty.com")
                 .departmentEntity(department)
-                .leaveBalance(12)
                 .build();
 
         policy1 = Policy.builder()
@@ -333,3 +332,4 @@ class PolicyChatServiceTest {
         verify(userPersonalContextService).formatContextForPrompt(currentUser);
     }
 }
+

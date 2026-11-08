@@ -14,6 +14,10 @@ import com.attendance.module.chatbot.engine.logic.*;
 import com.attendance.module.chatbot.engine.ast.*;
 import com.attendance.module.chatbot.engine.security.*;
 import com.attendance.module.chatbot.engine.relation.SubjectPipelineResolver;
+import com.attendance.module.auth.model.Branch;
+import com.attendance.module.auth.repository.BranchRepository;
+import com.attendance.module.chatbot.engine.context.ConversationEntityMemory;
+import com.attendance.module.chatbot.engine.schema.EntitySchemaRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -42,6 +46,11 @@ class QueryPlanExecutorTest {
     private User targetOther;
     private Department dept;
 
+    private BranchRepository branchRepository;
+    private EntitySchemaRegistry entitySchemaRegistry;
+    private ConversationEntityMemory memory;
+    private Branch tscBranch;
+
     @BeforeEach
     void setUp() {
         compiler = Mockito.mock(SemanticConditionCompiler.class);
@@ -50,6 +59,7 @@ class QueryPlanExecutorTest {
         dataProvider = Mockito.mock(AttributeDataProvider.class);
         userRepository = Mockito.mock(UserRepository.class);
         dataScopeService = Mockito.mock(DataScopeService.class);
+        branchRepository = Mockito.mock(BranchRepository.class);
 
         dept = Department.builder().id(10L).departmentName("Phòng Kế Toán").build();
 
@@ -67,8 +77,25 @@ class QueryPlanExecutorTest {
                 .departmentEntity(dept)
                 .build();
 
+        tscBranch = Branch.builder()
+                .id(100L)
+                .branchCode("TSC")
+                .branchName("Trụ sở chính")
+                .address("Tầng 10, Tòa nhà Keangnam Landmark 72, Nam Từ Liêm, Hà Nội")
+                .radiusMeters(150.0)
+                .isHeadquarters(true)
+                .build();
+
         when(userRepository.findById(1L)).thenReturn(Optional.of(currentUser));
         when(userRepository.findById(99L)).thenReturn(Optional.of(targetOther));
+        when(resolver.getBranchRepository()).thenReturn(branchRepository);
+        when(branchRepository.findById(100L)).thenReturn(Optional.of(tscBranch));
+        when(branchRepository.findAll()).thenReturn(List.of(tscBranch));
+
+        entitySchemaRegistry = new EntitySchemaRegistry(branchRepository, null, userRepository, dataScopeService);
+        entitySchemaRegistry.init();
+
+        memory = new ConversationEntityMemory();
 
         executor = new QueryPlanExecutor(
                 compiler,
@@ -76,7 +103,9 @@ class QueryPlanExecutorTest {
                 evaluator,
                 dataProvider,
                 userRepository,
-                dataScopeService
+                dataScopeService,
+                memory,
+                entitySchemaRegistry
         );
     }
 
@@ -535,5 +564,66 @@ class QueryPlanExecutorTest {
         assertNotNull(result.renderedAnswer());
         assertTrue(result.renderedAnswer().contains("Ca sáng"), "Phải nhắc ca làm việc Ca sáng: " + result.renderedAnswer());
         assertTrue(result.renderedAnswer().contains("chưa chấm công"), "Phải nhắc nhở chưa chấm công: " + result.renderedAnswer());
+    }
+
+    @Test
+    @DisplayName("BRANCH DIRECTORY: Tra cứu thông tin trụ sở TSC kết xuất qua EntitySchemaRegistry thay vì danh sách nhân viên")
+    void shouldRenderBranchDirectoryUsingSchemaRegistryWithoutDumpingEmployeeList() {
+        StructuredQueryPlan plan = new StructuredQueryPlan(
+                "cho tôi xin thông tin, địa chỉ của TSC",
+                new SubjectPipeline(new SeedSpec(SeedType.NAMED_BRANCH, "TSC"), List.of()),
+                null,
+                List.of()
+        );
+
+        when(resolver.resolve(any(), eq(currentUser)))
+                .thenReturn(new SubjectPipelineResolver.PipelineResolutionResult(
+                        plan.subjectPipeline(),
+                        Set.of(EntityRef.branch(100L, "Trụ sở chính")),
+                        Set.of(EntityRef.branch(100L, "Trụ sở chính")),
+                        Set.of(),
+                        "Chi nhánh TSC"
+                ));
+
+        var result = executor.execute(plan, currentUser);
+        assertNotNull(result.renderedAnswer());
+        assertTrue(result.renderedAnswer().contains("Tầng 10, Tòa nhà Keangnam Landmark 72, Nam Từ Liêm, Hà Nội"),
+                "Phải chứa địa chỉ chuẩn từ DB: " + result.renderedAnswer());
+        assertTrue(result.renderedAnswer().contains("Trụ sở chính"));
+
+        // Kiểm tra memory đã ghi nhận Branch tiêu điểm
+        var snapOpt = memory.getSnapshot(currentUser.getId());
+        assertTrue(snapOpt.isPresent());
+        assertNotNull(snapOpt.get().resolvedBranch());
+        assertEquals(100L, snapOpt.get().resolvedBranch().id());
+    }
+
+    @Test
+    @DisplayName("ELLIPTICAL FOLLOW-UP: Câu hỏi tỉnh lược 'địa chỉ đâu' tiếp tục ngữ cảnh Branch từ lượt trước")
+    void shouldResolveEllipticalFollowUpUsingStoredBranchContext() {
+        // Giả lập lượt 1 đã lưu Trụ sở chính vào memory
+        memory.recordTurn(currentUser.getId(), List.of(), null, EntityRef.branch(100L, "Trụ sở chính"), List.of());
+
+        // Lượt 2: Người dùng hỏi tiếp "địa chỉ đâu"
+        StructuredQueryPlan plan = new StructuredQueryPlan(
+                "địa chỉ đâu",
+                new SubjectPipeline(new SeedSpec(SeedType.CONTEXT_BRANCH, null), List.of()),
+                null,
+                List.of()
+        );
+
+        when(resolver.resolve(any(), eq(currentUser)))
+                .thenReturn(new SubjectPipelineResolver.PipelineResolutionResult(
+                        plan.subjectPipeline(),
+                        Set.of(EntityRef.branch(100L, "Trụ sở chính")),
+                        Set.of(EntityRef.branch(100L, "Trụ sở chính")),
+                        Set.of(),
+                        "Ngữ cảnh chi nhánh"
+                ));
+
+        var result = executor.execute(plan, currentUser);
+        assertNotNull(result.renderedAnswer());
+        assertTrue(result.renderedAnswer().contains("Tầng 10, Tòa nhà Keangnam Landmark 72, Nam Từ Liêm, Hà Nội"),
+                "Phải trả lời đúng địa chỉ của Branch từ ngữ cảnh trước đó: " + result.renderedAnswer());
     }
 }

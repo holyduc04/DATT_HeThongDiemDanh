@@ -1,6 +1,9 @@
 package com.attendance.module.auth.model;
 
 import com.attendance.enums.AccountStatus;
+import com.attendance.module.chatbot.engine.schema.EntitySchema;
+import com.attendance.module.chatbot.engine.schema.SchemaField;
+import com.attendance.module.chatbot.engine.subject.EntityType;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.persistence.*;
 import lombok.*;
@@ -17,6 +20,11 @@ import java.sql.Timestamp;
 @NoArgsConstructor
 @AllArgsConstructor
 @JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
+@EntitySchema(
+        type = EntityType.BRANCH,
+        name = "Chi nhánh / Trụ sở",
+        aliases = {"chi nhánh", "chi nhanh", "trụ sở", "tru so", "trụ sở chính", "tru so chinh", "tsc", "cơ sở", "co so", "văn phòng", "van phong"}
+)
 public class Branch {
 
     @Id
@@ -24,12 +32,15 @@ public class Branch {
     private Long id;
 
 
+    @SchemaField(label = "Mã chi nhánh", aliases = {"mã", "ký hiệu", "code", "mã chi nhánh"}, isPublic = true)
     @Column(name = "branch_code", unique = true, nullable = false, length = 50)
     private String branchCode;
 
+    @SchemaField(label = "Tên chi nhánh", aliases = {"tên", "tên chi nhánh", "trụ sở", "tên cơ sở"}, isPublic = true)
     @Column(name = "branch_name", nullable = false)
     private String branchName;
 
+    @SchemaField(label = "Địa chỉ", aliases = {"địa chỉ", "dia chi", "ở đâu", "o dau", "vị trí", "vi tri", "nơi làm việc", "tọa lạc", "chỗ nào"}, isPublic = true)
     @Column(name = "address", nullable = false, length = 500)
     private String address;
 
@@ -39,6 +50,7 @@ public class Branch {
     @Column(name = "longitude", nullable = false)
     private Double longitude;
 
+    @SchemaField(label = "Bán kính chấm công cho phép", aliases = {"bán kính", "khoảng cách"}, isPublic = true)
     @Builder.Default
     @Column(name = "radius_meters", nullable = false)
     private Double radiusMeters = 100.0;
@@ -61,6 +73,7 @@ public class Branch {
     @Column(name = "verification_mode", nullable = false, length = 50)
     private String verificationMode = "GPS_OR_IP";
 
+    @SchemaField(label = "Người phụ trách", aliases = {"người phụ trách", "nguoi phu trach", "giám đốc", "giam doc", "lãnh đạo", "sếp"}, isPublic = true)
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "manager_id")
     private User manager;

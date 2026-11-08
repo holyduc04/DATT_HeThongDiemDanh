@@ -83,7 +83,7 @@ public class SemanticConditionCompiler {
 
     // Elliptical Follow-up Pattern
     private static final Pattern ELLIPTICAL_PATTERN = Pattern.compile(
-            "(?iu)(?:^\\s*(?:thế còn|vậy còn|còn|the con|vay con|con)(?:\\s+|$).*|.*(?:\\s+|^)(?:thì sao|thế nào|ra sao|thi sao|the nao|ra sao)\\s*[?!.]*$)"
+            "(?iu)(?:^\\s*(?:thế còn|vậy còn|còn|the con|vay con|con)(?:\\s+|$).*|.*(?:\\s+|^)(?:thì sao|thế nào|ra sao|thi sao|the nao|ra sao|đâu|ở đâu|o dau|dau|chỗ nào|cho nao|mấy|bao nhiêu)\\s*[?!.]*$)"
     );
 
     // Extremum Ranking Patterns (MAX / MIN / TOP_N)
@@ -640,14 +640,17 @@ public class SemanticConditionCompiler {
             }
         }
 
-        // E. Nếu là câu hỏi lược giản nối tiếp ("Thế còn số ngày phép thì sao?") không có chủ ngữ mới và không nhắc "tôi/mình/em"
+        // E. Nếu là câu hỏi lược giản nối tiếp ("Thế còn số ngày phép thì sao?", "địa chỉ đâu", "ở đâu") không có chủ ngữ mới và không nhắc "tôi/mình/em"
         boolean hasSelfWord = rawQuery.matches("(?iu).*(?:\\s|^)(?:tôi|mình|em|cá nhân|toi|minh|ca nhan)(?:\\s|[?!.,;:]|$).*");
         if (!hasSelfWord && ELLIPTICAL_PATTERN.matcher(rawQuery).matches()
                 && conversationEntityMemory != null && currentUser != null) {
             var snapOpt = conversationEntityMemory.getSnapshot(currentUser.getId());
             if (snapOpt.isPresent()) {
                 var snap = snapOpt.get();
-                if (!snap.resolvedUsers().isEmpty()) {
+                boolean asksLocation = rawQuery.matches("(?iu).*(?:địa chỉ|dia chi|ở đâu|o dau|vị trí|vi tri|chỗ nào|cho nao|trụ sở|tọa lạc).*");
+                if (asksLocation && snap.resolvedBranch() != null) {
+                    return SeedSpec.contextBranch();
+                } else if (!snap.resolvedUsers().isEmpty()) {
                     return SeedSpec.contextUser();
                 } else if (snap.resolvedDepartment() != null) {
                     return SeedSpec.contextDepartment();

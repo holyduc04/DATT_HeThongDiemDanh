@@ -1,5 +1,17 @@
 # Changelog
 
+2026-11-08 ; Feature & Refactored - Triển khai Annotation-Driven Entity Schema & Bóc tách Triệt để Phép năm ra khỏi Entity User
+
+#### Mô tả:
+- Triển khai Kiến trúc Annotation-Driven Entity Schema (`@EntitySchema`, `@SchemaField`, `EntitySchemaRegistry`): Cho phép các JPA Entity (`Branch`, `Department`, `User`) tự mô tả trường thông tin công vụ và thuộc tính riêng tư. `QueryPlanExecutor` tra cứu và kết xuất trực tiếp thông tin tổ chức/trụ sở (địa chỉ TSC, người phụ trách, mã chi nhánh) từ cơ sở dữ liệu MySQL thay vì đổ ra danh sách nhân viên hoặc trôi sang RAG policy cũ.
+- Bóc tách Triệt để Phép năm ra khỏi Entity User:
+  + Chuyển 100% nghiệp vụ phép năm về Single Source of Truth là bảng riêng `annual_leave_periods` (`AnnualLeavePeriod`) và `AnnualLeaveService`.
+  + Gỡ bỏ hoàn toàn thuộc tính `leaveBalance` khỏi `User.java`.
+  + Bỏ các lệnh sync ngược `employee.setLeaveBalance(...)` trong `LeaveController`.
+  + Bỏ fallback ảo `user.getLeaveBalance()` trong Chatbot (`LeaveDomainAttributeProvider`, `InquiryContextFactory`, `UserPersonalContextService`, `PolicyChatService`).
+  + Bổ sung Flyway Migration `V86__drop_legacy_user_leave_balance.sql` để drop cột `leave_balance` trên MySQL.
+- Kiểm thử xác minh: Bổ sung `EntitySchemaRegistryTest` và 2 bài test tra cứu chi nhánh trong `QueryPlanExecutorTest`; cập nhật các unit test liên quan; toàn bộ test suite đạt 100% BUILD SUCCESS & PASS.
+
 2026-11-08 ; Feature & Refactored - Mở rộng Cạnh Liên kết Ngữ cảnh (Precondition & Companion Links) trên Đồ thị Năng lực cho Đa Miền Nghiệp vụ
 
 #### Mô tả:
