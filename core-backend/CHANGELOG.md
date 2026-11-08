@@ -1,5 +1,26 @@
 # Core Backend Changelog
 
+2026-11-08 ; Feature - Triển khai Cơ chế Tự Làm Giàu Giải Pháp (Dynamic Solution Enrichment) và Dynamic Few-Shot Prompting theo Mô hình Solution Set Expansion của Duolingo
+
+#### Mô tả:
+- **Khởi tạo Kho Tri Thức Giải Pháp Động (`chatbot_exemplars`):**
+  - Bổ sung Flyway Migration `V87__create_chatbot_exemplars.sql` tạo bảng `chatbot_exemplars` lưu trữ: câu hỏi gốc (`natural_query`), miền nghiệp vụ (`domain`), nhãn ý định (`intent_label`), cấu trúc Query Plan JSON chuẩn (`query_plan_json`), vector embedding 1536 chiều (`embedding_vector`), số lần giải thành công (`usage_count`) và điểm đánh giá (`positive_feedback`).
+  - Xây dựng Entity `ChatbotExemplar` kết hợp `@Convert(converter = FloatArrayBlobConverter.class)` và `ChatbotExemplarRepository`.
+- **Triển khai Dịch vụ Tự Làm Giàu Tri Thức (`ChatbotExemplarService`):**
+  - **Tự động làm giàu (Auto Solution Enrichment):** Khi bất kỳ câu hỏi mới nào được giải thành công qua Model NLU hoặc Vector NLU, hệ thống tự động lưu cặp `(câu hỏi, query plan json)` vào CSDL (hoặc tăng `usage_count` nếu đã tồn tại) mà không cần lập trình viên sửa code.
+  - **Tìm kiếm tương đồng ngữ nghĩa (Cosine Similarity Retrieval):** Tính vector câu hỏi mới và quét Top-K giải pháp tương đồng nhất từ CSDL.
+  - **Lắp ghép Dynamic Few-Shot Prompt:** Định dạng các giải pháp tương đồng thành khối ví dụ trực quan chèn vào prompt của LLM.
+  - **Tự khởi tạo hạt giống (Seed Canonical Exemplars):** Tự động nạp sẵn 5 mẫu chuẩn (Lịch làm việc dải ngày, thông tin trụ sở, các phòng ban trong này, chấm công hôm nay, câu hỏi cộc lốc).
+- **Mở rộng Hai Chiều trong `StructuredQueryPlanDecoder`:**
+  - Bổ sung hàm `encode(StructuredQueryPlan plan)` chuyển đổi kế hoạch Java AST thành chuỗi JSON chuẩn.
+  - Cập nhật `instruction(TurnSnapshot focus, String dynamicExemplarsBlock)` tiếp nhận các ví dụ động được trích xuất từ CSDL.
+- **Tích hợp Tự động vào `SemanticConditionCompiler`:**
+  - Khi người dùng gửi câu hỏi mới: tự động trích xuất các ví dụ tương đồng từ CSDL và đưa vào prompt gửi cho Gemini.
+  - Khi câu hỏi được biên dịch thành công: tự động gọi `recordSolutionEnrichment` để bồi đắp kho tri thức.
+- **Xác minh kiểm thử:**
+  - Bổ sung bài test toàn diện `ChatbotExemplarServiceTest` (4 unit tests); toàn bộ 52 tests trong test suite đạt 100% BUILD SUCCESS & PASS.
+
+
 2026-11-08 ; Feature & BugFix - Nâng cấp Few-Shot Examples cho LLM Prompt Decoder, Hỗ trợ Dải ngày RANGE và Tích hợp Tầng Tổng hợp Ngôn ngữ Tự nhiên (LLM Answer Synthesizer)
 
 #### Mô tả:

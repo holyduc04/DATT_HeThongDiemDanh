@@ -255,6 +255,13 @@ public class SemanticConditionCompiler {
         }
     }
 
+    @Autowired(required = false)
+    private com.attendance.module.chatbot.service.ChatbotExemplarService chatbotExemplarService;
+
+    public void setChatbotExemplarService(com.attendance.module.chatbot.service.ChatbotExemplarService chatbotExemplarService) {
+        this.chatbotExemplarService = chatbotExemplarService;
+    }
+
     public StructuredQueryPlan compile(String rawQuery, User currentUser) {
         if (rawQuery == null || rawQuery.isBlank()) {
             StructuredQueryPlan emptyPlan = new StructuredQueryPlan(
@@ -302,6 +309,7 @@ public class SemanticConditionCompiler {
                     );
                 }
                 logParsedPlan("MODEL:" + chatClient.getProviderName(), rawQuery, modelPlan);
+                recordSolutionEnrichment(rawQuery, modelPlan, "MODEL_COMPILED");
                 return modelPlan;
             }
         }
@@ -309,6 +317,7 @@ public class SemanticConditionCompiler {
         // Tầng 2: Semantic Vector Parser
         StructuredQueryPlan vectorPlan = compileWithVectorNlu(rawQuery, currentUser);
         logParsedPlan("VECTOR_FALLBACK", rawQuery, vectorPlan);
+        recordSolutionEnrichment(rawQuery, vectorPlan, "VECTOR_COMPILED");
         return vectorPlan;
     }
 
@@ -326,6 +335,31 @@ public class SemanticConditionCompiler {
         return cleaned.length() <= 500 ? cleaned : cleaned.substring(0, 500) + "…";
     }
 
+    private void recordSolutionEnrichment(String rawQuery, StructuredQueryPlan plan, String intentLabel) {
+        if (chatbotExemplarService != null && plan != null && rawQuery != null && !rawQuery.isBlank()) {
+            try {
+                String planJson = planDecoder.encode(plan);
+                if (planJson != null) {
+                    String domain = detectDomain(plan);
+                    chatbotExemplarService.recordOrEnrichSolution(rawQuery, planJson, domain, intentLabel);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private String detectDomain(StructuredQueryPlan plan) {
+        if (plan == null) return "GENERAL";
+        if (plan.projections() != null && !plan.projections().isEmpty()) {
+            for (var p : plan.projections()) {
+                if (p.attribute() != null && p.attribute().domain() != null) {
+                    return p.attribute().domain().name();
+                }
+            }
+        }
+        return "GENERAL";
+    }
+
     private StructuredQueryPlan tryCompileWithModel(String rawQuery, User currentUser) {
         try {
             com.attendance.module.chatbot.engine.context.ConversationEntityMemory.TurnSnapshot focus = null;
@@ -333,7 +367,12 @@ public class SemanticConditionCompiler {
                 var snapOpt = conversationEntityMemory.getSnapshot(currentUser.getId());
                 focus = snapOpt.orElse(null);
             }
-            String instruction = planDecoder.instruction(focus);
+            String dynamicExemplarsBlock = "";
+            if (chatbotExemplarService != null) {
+                var similar = chatbotExemplarService.findSimilarExemplars(rawQuery, 2, 0.55);
+                dynamicExemplarsBlock = chatbotExemplarService.formatExemplarsForPrompt(similar);
+            }
+            String instruction = planDecoder.instruction(focus, dynamicExemplarsBlock);
             String response = chatClient.generateResponse(instruction, rawQuery);
             log.info("GEMINI_RAW_RESPONSE query='{}' response='{}'", rawQuery, response);
             StructuredQueryPlan plan = planDecoder.decode(response, rawQuery);

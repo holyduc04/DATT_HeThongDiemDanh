@@ -27,10 +27,16 @@ public class StructuredQueryPlanDecoder {
     }
 
     public String instruction() {
-        return instruction(null);
+        return instruction(null, null);
     }
 
     public String instruction(com.attendance.module.chatbot.engine.context.ConversationEntityMemory.TurnSnapshot focus) {
+        return instruction(focus, null);
+    }
+
+    public String instruction(
+            com.attendance.module.chatbot.engine.context.ConversationEntityMemory.TurnSnapshot focus,
+            String dynamicExemplarsBlock) {
         String base = """
                 Bạn là bộ phân tích câu hỏi nhân sự. Chỉ xuất một JSON object, không markdown.
                 Không đoán dữ liệu hoặc quyền của người hỏi. Chỉ phân tích cú pháp câu hỏi.
@@ -74,40 +80,42 @@ public class StructuredQueryPlanDecoder {
                 Nếu không hiểu chắc cấu trúc, trả về JSON {"cannotParse":true}.
                 """.formatted(java.util.Arrays.toString(AttributeKey.values()), LocalDate.now(), LocalDate.now());
 
-        if (focus == null) {
-            return base;
-        }
-
         StringBuilder sb = new StringBuilder(base);
-        sb.append("\n=== TIÊU ĐIỂM NGỮ CẢNH HỘI THOẠI HIỆN TẠI (CONVERSATION FOCUS) ===\n");
-        if (focus.resolvedBranch() != null) {
-            sb.append("- Chi nhánh tiêu điểm gần nhất: ")
-              .append(focus.resolvedBranch().displayName() != null ? focus.resolvedBranch().displayName() : "Chi nhánh")
-              .append(" (ID: ").append(focus.resolvedBranch().id()).append(") -> Sử dụng cho CONTEXT_BRANCH\n");
-        }
-        if (focus.resolvedDepartment() != null) {
-            sb.append("- Phòng ban tiêu điểm gần nhất: ")
-              .append(focus.resolvedDepartment().displayName() != null ? focus.resolvedDepartment().displayName() : "Phòng ban")
-              .append(" (ID: ").append(focus.resolvedDepartment().id()).append(") -> Sử dụng cho CONTEXT_DEPARTMENT\n");
-        }
-        if (focus.resolvedUsers() != null && !focus.resolvedUsers().isEmpty()) {
-            sb.append("- Nhân sự tiêu điểm gần nhất: ")
-              .append(focus.resolvedUsers().get(0).displayName() != null ? focus.resolvedUsers().get(0).displayName() : "Nhân sự")
-              .append(" (ID: ").append(focus.resolvedUsers().get(0).id()).append(") -> Sử dụng cho CONTEXT_USER\n");
-        }
-        sb.append("""
-        QUY TẮC BẮT BUỘC KHI CÂU HỎI CÓ ĐẠI TỪ CHỈ ĐỊNH / NỐI TIẾP:
-        1. Nếu câu hỏi dùng đại từ chỉ địa điểm ("trong này", "ở đây", "tại đây", "bên trong nó", "trong đó", "ở đó", "tại đó", "của nó", "chi nhánh này/đó/ấy"...) mà có Chi nhánh tiêu điểm: BẮT BUỘC dùng seedType = "CONTEXT_BRANCH". TUYỆT ĐỐI KHÔNG dùng ALL_TENANT.
-        2. Khi hỏi các phòng ban trực thuộc chi nhánh tiêu điểm ("các phòng ban", "phòng ban trong này", "phòng ban bên trong nó", "danh sách phòng ban", hoặc câu hỏi cụt: "phòng ban ??", "chi nhánh ?"):
-           seedType = "CONTEXT_BRANCH",
-           relationConditions = [{"fromType":"BRANCH","operator":"IN","relation":"DEPARTMENTS","toType":"DEPARTMENT"}],
-           projections = [{"attribute":"DEPARTMENT_NAME","queryOp":"LIST"}]
-        3. Nếu câu hỏi dùng đại từ chỉ phòng ban ("phòng này", "phòng đó", "bộ phận này"...): dùng seedType = "CONTEXT_DEPARTMENT".
-        4. Nếu câu hỏi dùng đại từ chỉ người ("người này", "người đó", "anh ấy", "chị ấy"...): dùng seedType = "CONTEXT_USER".
+        if (focus != null) {
+            sb.append("\n=== TIÊU ĐIỂM NGỮ CẢNH HỘI THOẠI HIỆN TẠI (CONVERSATION FOCUS) ===\n");
+            if (focus.resolvedBranch() != null) {
+                sb.append("- Chi nhánh tiêu điểm gần nhất: ")
+                  .append(focus.resolvedBranch().displayName() != null ? focus.resolvedBranch().displayName() : "Chi nhánh")
+                  .append(" (ID: ").append(focus.resolvedBranch().id()).append(") -> Sử dụng cho CONTEXT_BRANCH\n");
+            }
+            if (focus.resolvedDepartment() != null) {
+                sb.append("- Phòng ban tiêu điểm gần nhất: ")
+                  .append(focus.resolvedDepartment().displayName() != null ? focus.resolvedDepartment().displayName() : "Phòng ban")
+                  .append(" (ID: ").append(focus.resolvedDepartment().id()).append(") -> Sử dụng cho CONTEXT_DEPARTMENT\n");
+            }
+            if (focus.resolvedUsers() != null && !focus.resolvedUsers().isEmpty()) {
+                sb.append("- Nhân sự tiêu điểm gần nhất: ")
+                  .append(focus.resolvedUsers().get(0).displayName() != null ? focus.resolvedUsers().get(0).displayName() : "Nhân sự")
+                  .append(" (ID: ").append(focus.resolvedUsers().get(0).id()).append(") -> Sử dụng cho CONTEXT_USER\n");
+            }
+            sb.append("""
+            QUY TẮC BẮT BUỘC KHI CÂU HỎI CÓ ĐẠI TỪ CHỈ ĐỊNH / NỐI TIẾP:
+            1. Nếu câu hỏi dùng đại từ chỉ địa điểm ("trong này", "ở đây", "tại đây", "bên trong nó", "trong đó", "ở đó", "tại đó", "của nó", "chi nhánh này/đó/ấy"...) mà có Chi nhánh tiêu điểm: BẮT BUỘC dùng seedType = "CONTEXT_BRANCH". TUYỆT ĐỐI KHÔNG dùng ALL_TENANT.
+            2. Khi hỏi các phòng ban trực thuộc chi nhánh tiêu điểm ("các phòng ban", "phòng ban trong này", "phòng ban bên trong nó", "danh sách phòng ban", hoặc câu hỏi cụt: "phòng ban ??", "chi nhánh ?"):
+               seedType = "CONTEXT_BRANCH",
+               relationConditions = [{"fromType":"BRANCH","operator":"IN","relation":"DEPARTMENTS","toType":"DEPARTMENT"}],
+               projections = [{"attribute":"DEPARTMENT_NAME","queryOp":"LIST"}]
+            3. Nếu câu hỏi dùng đại từ chỉ phòng ban ("phòng này", "phòng đó", "bộ phận này"...): dùng seedType = "CONTEXT_DEPARTMENT".
+            4. Nếu câu hỏi dùng đại từ chỉ người ("người này", "người đó", "anh ấy", "chị ấy"...): dùng seedType = "CONTEXT_USER".
 
-        Ví dụ nối tiếp: Người hỏi nói "thông tin các phòng ban trong này" hoặc "phòng ban ??"
-        JSON: {"seedType":"CONTEXT_BRANCH","seedName":null,"quantifier":"INDIVIDUAL_LIST","relationConditions":[{"fromType":"BRANCH","operator":"IN","relation":"DEPARTMENTS","toType":"DEPARTMENT"}],"conditionTree":null,"projections":[{"attribute":"DEPARTMENT_NAME","queryOp":"LIST","claimedValue":null,"timeWindow":null,"topLimit":10}]}
-        """);
+            Ví dụ nối tiếp: Người hỏi nói "thông tin các phòng ban trong này" hoặc "phòng ban ??"
+            JSON: {"seedType":"CONTEXT_BRANCH","seedName":null,"quantifier":"INDIVIDUAL_LIST","relationConditions":[{"fromType":"BRANCH","operator":"IN","relation":"DEPARTMENTS","toType":"DEPARTMENT"}],"conditionTree":null,"projections":[{"attribute":"DEPARTMENT_NAME","queryOp":"LIST","claimedValue":null,"timeWindow":null,"topLimit":10}]}
+            """);
+        }
+
+        if (dynamicExemplarsBlock != null && !dynamicExemplarsBlock.isBlank()) {
+            sb.append("\n").append(dynamicExemplarsBlock).append("\n");
+        }
         return sb.toString();
     }
 
@@ -260,6 +268,68 @@ public class StructuredQueryPlanDecoder {
         if (date == null) throw new IllegalArgumentException("Missing reference date");
         LocalTime time = node.hasNonNull("time") ? LocalTime.parse(node.get("time").asText()) : null;
         return new TimeWindow(scope, date, time);
+    }
+
+    public String encode(StructuredQueryPlan plan) {
+        if (plan == null || plan.subjectPipeline() == null || plan.subjectPipeline().seed() == null) {
+            return null;
+        }
+        try {
+            var root = objectMapper.createObjectNode();
+            root.put("seedType", plan.subjectPipeline().seed().type().name());
+            if (plan.subjectPipeline().seed().nameFilter() != null) {
+                root.put("seedName", plan.subjectPipeline().seed().nameFilter());
+            } else {
+                root.putNull("seedName");
+            }
+            root.put("quantifier", plan.quantifier() != null ? plan.quantifier().name() : QuantifierType.INDIVIDUAL_LIST.name());
+            if (plan.targetCardinality() != null) {
+                root.put("targetCardinality", plan.targetCardinality());
+            } else {
+                root.putNull("targetCardinality");
+            }
+
+            var stepsNode = root.putArray("relationConditions");
+            var relations = plan.subjectPipeline().relationConditions();
+            if (relations != null) {
+                for (var r : relations) {
+                    var rNode = stepsNode.addObject();
+                    rNode.put("fromType", r.fromType().name());
+                    rNode.put("operator", r.operator().name());
+                    rNode.put("relation", r.relation().name());
+                    rNode.put("toType", r.toType().name());
+                }
+            }
+
+            root.putNull("conditionTree");
+
+            var projArray = root.putArray("projections");
+            if (plan.projections() != null) {
+                for (var p : plan.projections()) {
+                    var pNode = projArray.addObject();
+                    pNode.put("attribute", p.attribute().name());
+                    pNode.put("queryOp", p.queryOp().name());
+                    if (p.claimedValue() != null) {
+                        pNode.put("claimedValue", String.valueOf(p.claimedValue()));
+                    } else {
+                        pNode.putNull("claimedValue");
+                    }
+                    if (p.timeWindow() != null) {
+                        var twNode = pNode.putObject("timeWindow");
+                        twNode.put("scope", p.timeWindow().scope());
+                        if (p.timeWindow().date() != null) twNode.put("date", p.timeWindow().date().toString());
+                        if (p.timeWindow().startDate() != null) twNode.put("startDate", p.timeWindow().startDate().toString());
+                        if (p.timeWindow().endDate() != null) twNode.put("endDate", p.timeWindow().endDate().toString());
+                    } else {
+                        pNode.putNull("timeWindow");
+                    }
+                    pNode.put("topLimit", p.topLimit());
+                }
+            }
+            return objectMapper.writeValueAsString(root);
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private static boolean isNamed(SeedType type) {
