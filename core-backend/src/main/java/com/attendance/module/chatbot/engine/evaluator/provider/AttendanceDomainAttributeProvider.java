@@ -11,8 +11,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.sql.Date;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Set;
 
@@ -54,7 +56,7 @@ public class AttendanceDomainAttributeProvider implements DomainAttributeProvide
                         "Trạng thái check-in hoặc chấm công trong ngày của nhân viên",
                         List.of(AttributeKey.ASSIGNED_SHIFT, AttributeKey.LEAVE_REQUESTS),
                         List.of(),
-                        (userId, window) -> resolveTodayStatus(userId, extractDate(window))
+                        (userId, window) -> (window != null && window.isRange()) ? resolveRangeStatus(userId, window) : resolveTodayStatus(userId, extractDate(window))
                 ),
                 new AttributeDescriptor(
                         AttributeKey.TODAY_CHECKIN_STATUS,
@@ -64,7 +66,7 @@ public class AttendanceDomainAttributeProvider implements DomainAttributeProvide
                         "Trạng thái check-in hôm nay",
                         List.of(AttributeKey.ASSIGNED_SHIFT, AttributeKey.LEAVE_REQUESTS),
                         List.of(),
-                        (userId, window) -> resolveTodayStatus(userId, extractDate(window))
+                        (userId, window) -> (window != null && window.isRange()) ? resolveRangeStatus(userId, window) : resolveTodayStatus(userId, extractDate(window))
                 ),
                 new AttributeDescriptor(
                         AttributeKey.CHECKIN_TIME,
@@ -146,6 +148,80 @@ public class AttendanceDomainAttributeProvider implements DomainAttributeProvide
             return null;
         }
         return list.get(0).getStatus();
+    }
+
+    private String resolveRangeStatus(Long userId, TimeWindow window) {
+        if (attendanceRepository == null || window == null || !window.isRange()) return null;
+        List<Attendance> attendances = attendanceRepository.findByDateBetweenAndUserIdIn(
+                Date.valueOf(window.startDate()), Date.valueOf(window.endDate()), List.of(userId)
+        );
+        java.util.Map<LocalDate, Attendance> byDate = new java.util.HashMap<>();
+        if (attendances != null) {
+            for (Attendance a : attendances) {
+                if (a.getDate() != null) {
+                    byDate.put(a.getDate().toLocalDate(), a);
+                }
+            }
+        }
+
+        DateTimeFormatter dayFmt = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+        DateTimeFormatter timeFmt = DateTimeFormatter.ofPattern("HH:mm");
+        StringBuilder sb = new StringBuilder();
+        LocalDate cur = window.startDate();
+        LocalDate today = LocalDate.now();
+
+        while (!cur.isAfter(window.endDate())) {
+            if (!sb.isEmpty()) sb.append("\n");
+            String dayName = formatDayOfWeek(cur.getDayOfWeek());
+            sb.append(String.format("- **%s (%s):** ", dayName, cur.format(dayFmt)));
+
+            if (cur.isAfter(today)) {
+                sb.append("Chưa diễn ra");
+            } else {
+                Attendance a = byDate.get(cur);
+                if (a != null) {
+                    String stDesc = formatAttendanceStatus(a.getStatus());
+                    String inTime = a.getCheckInTime() != null ? a.getCheckInTime().toLocalDateTime().toLocalTime().format(timeFmt) : "Chưa có";
+                    String outTime = a.getCheckOutTime() != null ? a.getCheckOutTime().toLocalDateTime().toLocalTime().format(timeFmt) : "Chưa có";
+                    sb.append(String.format("%s (Vào: %s - Ra: %s)", stDesc, inTime, outTime));
+                } else {
+                    sb.append("Chưa có dữ liệu điểm danh");
+                }
+            }
+            cur = cur.plusDays(1);
+        }
+        return sb.toString();
+    }
+
+    private String formatAttendanceStatus(AttendanceStatus status) {
+        if (status == null) return "Chưa chấm công";
+        return switch (status) {
+            case ON_TIME -> "Đúng giờ";
+            case LATE -> "Đi muộn";
+            case EARLY_LEAVE -> "Về sớm";
+            case LATE_AND_EARLY_LEAVE -> "Muộn & về sớm";
+            case HALF_DAY -> "Nửa ngày";
+            case FORGOT_CHECKOUT -> "Quên check-out";
+            case ABSENT -> "Vắng mặt";
+            case APPROVED_LEAVE -> "Có phép";
+            case REMOTE -> "Làm từ xa";
+            case PENDING_REMOTE -> "Chờ duyệt từ xa";
+            case OUT_TIME -> "Ngoài giờ";
+            case REJECTED -> "Từ chối";
+            default -> status.getDescription() != null ? status.getDescription() : status.name();
+        };
+    }
+
+    private String formatDayOfWeek(DayOfWeek dow) {
+        return switch (dow) {
+            case MONDAY -> "Thứ Hai";
+            case TUESDAY -> "Thứ Ba";
+            case WEDNESDAY -> "Thứ Tư";
+            case THURSDAY -> "Thứ Năm";
+            case FRIDAY -> "Thứ Sáu";
+            case SATURDAY -> "Thứ Bảy";
+            case SUNDAY -> "Chủ Nhật";
+        };
     }
 
     private LocalTime resolveCheckInTime(Long userId, LocalDate date) {

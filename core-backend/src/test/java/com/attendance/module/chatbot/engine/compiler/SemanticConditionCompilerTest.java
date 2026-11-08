@@ -2,6 +2,7 @@ package com.attendance.module.chatbot.engine.compiler;
 
 import com.attendance.module.auth.model.Department;
 import com.attendance.module.auth.model.User;
+import com.attendance.module.auth.model.Branch;
 import com.attendance.module.auth.repository.BranchRepository;
 import com.attendance.module.auth.repository.DepartmentRepository;
 import com.attendance.module.auth.repository.UserRepository;
@@ -64,6 +65,101 @@ class SemanticConditionCompilerTest {
 
         assertNotNull(plan);
         assertEquals(SeedType.SELF, plan.subjectPipeline().seed().type());
+    }
+
+    @Test
+    @DisplayName("LIVE TEST: Compiler phân tích câu 'hôm nay tôi chưa điểm danh phải không'")
+    void testCompileTodayAttendanceVerification() {
+        String query = "hôm nay tôi chưa điểm danh phải không";
+        StructuredQueryPlan plan = compiler.compile(query, currentUser);
+
+        System.out.println("\n========================================================");
+        System.out.println("[LOG TEST LIVE - SEMANTIC CONDITION COMPILER]");
+        System.out.println("Query đầu vào: '" + query + "'");
+        System.out.println("- SeedSpec: " + plan.subjectPipeline().seed());
+        System.out.println("- PipelineSteps: " + plan.subjectPipeline().steps());
+        System.out.println("- ConditionTree: " + plan.conditionTree());
+        System.out.println("- Projections: " + plan.projections());
+        System.out.println("========================================================\n");
+
+        assertNotNull(plan);
+        assertEquals(SeedType.SELF, plan.subjectPipeline().seed().type());
+        assertNull(plan.conditionTree(), "Câu hỏi cá nhân VERIFY không được sinh conditionTree lọc");
+    }
+
+    @Test
+    @DisplayName("LIVE TEST: Compiler phân biệt 'tôi muốn xin địa chỉ trụ sở chính' vs 'tôi muốn xin nghỉ phép'")
+    void testCompileXinDiaChiVsXinNghiPhep() {
+        Branch hq = Branch.builder().id(1L).branchName("Trụ sở chính").branchCode("HN_HQ").address("Tầng 5 Detech").build();
+        when(branchRepository.findAll()).thenReturn(List.of(hq));
+
+        String q1 = "tôi muốn xin địa chỉ trụ sở chính";
+        StructuredQueryPlan plan1 = compiler.compile(q1, currentUser);
+
+        String q2 = "tôi muốn xin nghỉ phép";
+        StructuredQueryPlan plan2 = compiler.compile(q2, currentUser);
+
+        System.out.println("\n========================================================");
+        System.out.println("[COMPILER LOG - SO SÁNH 2 CÂU]");
+        System.out.println("CÂU 1: '" + q1 + "'");
+        System.out.println("- SeedType: " + plan1.subjectPipeline().seed().type());
+        System.out.println("- TargetName: " + plan1.subjectPipeline().seed().nameFilter());
+        System.out.println("- ConditionTree: " + plan1.conditionTree());
+        System.out.println("- Projections: " + plan1.projections());
+
+        System.out.println("\nCÂU 2: '" + q2 + "'");
+        System.out.println("- SeedType: " + plan2.subjectPipeline().seed().type());
+        System.out.println("- ConditionTree: " + plan2.conditionTree());
+        System.out.println("- Projections: " + plan2.projections());
+        System.out.println("========================================================\n");
+
+        assertEquals(SeedType.NAMED_BRANCH, plan1.subjectPipeline().seed().type());
+        assertNull(plan1.conditionTree(), "Câu xin địa chỉ chi nhánh KHÔNG được sinh conditionTree");
+
+        assertEquals(SeedType.SELF, plan2.subjectPipeline().seed().type());
+        assertNull(plan2.conditionTree(), "Câu xin nghỉ phép cá nhân KHÔNG được sinh conditionTree lọc tập thể");
+    }
+
+    @Test
+    @DisplayName("LIVE TEST: Biên dịch câu ghép hỏi nhiều vế đồng thời (Compound Query)")
+    void testCompoundSentenceCompilation() {
+        String query = "Cho tôi xem mức lương cơ bản và trạng thái chấm công hôm nay";
+        StructuredQueryPlan plan = compiler.compile(query, currentUser);
+
+        System.out.println("\n========================================================");
+        System.out.println("[COMPILER LOG - CÂU GHÉP ĐA MỆNH ĐỀ / MULTI-PROJECTION]");
+        System.out.println("Query câu ghép: '" + query + "'");
+        System.out.println("- SeedSpec: " + plan.subjectPipeline().seed());
+        System.out.println("- Số lượng vế chiếu (Projections): " + plan.projections().size());
+        for (int i = 0; i < plan.projections().size(); i++) {
+            System.out.println("  + Vế " + (i + 1) + ": " + plan.projections().get(i).attribute() + " (Op: " + plan.projections().get(i).queryOp() + ")");
+        }
+        System.out.println("========================================================\n");
+
+        assertNotNull(plan);
+        assertTrue(plan.projections().size() >= 2, "Câu ghép phải bóc tách thành nhiều Projection Clauses");
+    }
+
+    @Test
+    @DisplayName("LIVE TEST: Câu ghép có 2 SUBJECT khác nhau")
+    void testCompoundSentenceWithTwoDifferentSubjects() {
+        Department tech = Department.builder().id(2L).departmentName("Phòng Kỹ thuật").build();
+        when(departmentRepository.findAll()).thenReturn(List.of(tech));
+
+        Branch hq = Branch.builder().id(1L).branchName("Trụ sở chính").branchCode("HN_HQ").address("Tầng 5 Detech").build();
+        when(branchRepository.findAll()).thenReturn(List.of(hq));
+
+        String query = "Trụ sở chính ở đâu và phòng Kỹ thuật phụ trách mảng gì";
+        StructuredQueryPlan plan = compiler.compile(query, currentUser);
+
+        System.out.println("\n========================================================");
+        System.out.println("[TEST MULTI-SUBJECT COMPOUND QUERY]");
+        System.out.println("Query: '" + query + "'");
+        System.out.println("Seed: " + plan.subjectPipeline().seed());
+        System.out.println("Steps: " + plan.subjectPipeline().steps());
+        System.out.println("Condition: " + plan.conditionTree());
+        System.out.println("Projections: " + plan.projections());
+        System.out.println("========================================================\n");
     }
 
     @Test

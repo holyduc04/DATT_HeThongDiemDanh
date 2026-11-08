@@ -7,13 +7,16 @@ import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.repository.BranchRepository;
 import com.attendance.module.auth.repository.DepartmentRepository;
 import com.attendance.module.auth.repository.UserRepository;
-import com.attendance.module.chatbot.engine.context.ConversationEntityMemory;
-import com.attendance.module.chatbot.engine.subject.*;
-import com.attendance.module.chatbot.engine.relation.*;
-import com.attendance.module.chatbot.engine.temporal.*;
-import com.attendance.module.chatbot.engine.logic.*;
 import com.attendance.module.chatbot.engine.ast.*;
+import com.attendance.module.chatbot.engine.context.ConversationEntityMemory;
+import com.attendance.module.chatbot.engine.grammar.GrammaticalFrame;
+import com.attendance.module.chatbot.engine.grammar.GrammaticalQueryAnalyzer;
+import com.attendance.module.chatbot.engine.logic.*;
+import com.attendance.module.chatbot.engine.relation.*;
+import com.attendance.module.chatbot.engine.schema.EntitySchemaRegistry;
 import com.attendance.module.chatbot.engine.security.*;
+import com.attendance.module.chatbot.engine.subject.*;
+import com.attendance.module.chatbot.engine.temporal.*;
 import com.attendance.module.chatbot.service.client.EmbeddingClient;
 import com.attendance.module.chatbot.service.client.EmbeddingClientFactory;
 import com.attendance.module.chatbot.service.client.ChatModelClient;
@@ -44,6 +47,10 @@ public class SemanticConditionCompiler {
     private final DepartmentRepository departmentRepository;
     private final BranchRepository branchRepository;
     private ConversationEntityMemory conversationEntityMemory;
+    @Autowired(required = false)
+    private EntitySchemaRegistry entitySchemaRegistry;
+    @Autowired(required = false)
+    private GrammaticalQueryAnalyzer grammaticalQueryAnalyzer = new GrammaticalQueryAnalyzer();
 
     private static final Pattern DIACRITICS = Pattern.compile("\\p{InCombiningDiacriticalMarks}+");
     private static final Pattern DEPARTMENT_CUE_PATTERN = Pattern.compile(
@@ -70,7 +77,7 @@ public class SemanticConditionCompiler {
             "(?iu)(?:\\s|^)(?:phòng|bộ phận|ban|đơn vị)\\s*(?:của\\s*)?(?:tôi|mình|em|anh|chị|chúng tôi|chúng mình|ca nhan|cá nhân)(?=\\s|[?!.,;:]|$)"
     );
     private static final Pattern CONTEXT_BRANCH_PATTERN = Pattern.compile(
-            "(?iu)(?:\\s|^)(chi nhánh đó|cơ sở đó|chi nhánh ấy|chi nhanh do|co so do|chi nhanh ay)(?=\\s|[?!.,;:]|$)"
+            "(?iu)(?:\\s|^)(chi nhánh đó|cơ sở đó|chi nhánh ấy|trụ sở đó|trụ sở ấy|bên trong nó|trong đó|bên trong đó|ở đó|tại đó|của nó|thuộc đó|trong này|bên trong này|ở đây|tại đây|chi nhanh do|co so do|chi nhanh ay|tru so do|tru so ay|ben trong no|trong do|ben trong do|o do|tai do|cua no|thuoc do|trong nay|ben trong nay|o day|tai day)(?=\\s|[?!.,;:]|$)"
     );
     private static final Pattern CONTEXT_USER_PATTERN = Pattern.compile(
             "(?iu)(?:\\s|^)(những người đó|các bạn đó|trưởng phòng đó|nhân viên đó|quản lý đó|người đó|người này|anh ấy|chị ấy|ông ấy|bà ấy|bạn ấy|bạn đó|anh đó|chị đó|sếp đó|họ|nhung nguoi do|cac ban do|truong phong do|nhan vien do|quan ly do|nguoi do|nguoi nay|anh ay|chi ay|ong ay|ba ay|ban ay|ban do|anh do|chi do|sep do)(?=\\s|[?!.,;:]|$)"
@@ -84,6 +91,9 @@ public class SemanticConditionCompiler {
     // Elliptical Follow-up Pattern
     private static final Pattern ELLIPTICAL_PATTERN = Pattern.compile(
             "(?iu)(?:^\\s*(?:thế còn|vậy còn|còn|the con|vay con|con)(?:\\s+|$).*|.*(?:\\s+|^)(?:thì sao|thế nào|ra sao|thi sao|the nao|ra sao|đâu|ở đâu|o dau|dau|chỗ nào|cho nao|mấy|bao nhiêu)\\s*[?!.]*$)"
+    );
+    private static final Pattern SHORT_ENTITY_INQUIRY_PATTERN = Pattern.compile(
+            "(?iu)^\\s*(?:phòng|phòng ban|bộ phận|ban|chi nhánh|trụ sở|địa chỉ|chức danh|quy chế|ca làm việc|phong|phong ban|bo phan|chi nhanh|tru so|dia chi|chuc danh|quy che|ca lam viec)\\s*[?!.]*$"
     );
 
     // Extremum Ranking Patterns (MAX / MIN / TOP_N)
@@ -131,7 +141,7 @@ public class SemanticConditionCompiler {
     private static final String ANCHOR_COND_ON_TIME = "đúng giờ điểm danh chuẩn giờ";
     private static final String ANCHOR_COND_SCHEDULE = "ca làm việc ca sáng ca chiều ca hành chính ca tối ca kíp";
     private static final String ANCHOR_COND_LEAVE_DAYS = "số ngày phép còn lại quỹ phép khả dụng ngày phép năm còn phép hết phép còn ngày phép";
-    private static final String ANCHOR_COND_LEAVE_REQ = "đơn xin nghỉ phép đơn nghỉ việc riêng có đơn nghỉ";
+    private static final String ANCHOR_COND_LEAVE_REQ = "nghỉ phép xin nghỉ việc nghỉ không lương nghỉ chế độ đơn nghỉ phép đăng ký vắng mặt";
     private static final String ANCHOR_COND_SALARY = "mức lương cơ bản tiền lương lương triệu thu nhập thực nhận triệu vnđ";
     private static final String ANCHOR_COND_ADJUSTMENT = "đơn giải trình chấm công bổ sung công quên check-in giải trình";
 
@@ -235,6 +245,16 @@ public class SemanticConditionCompiler {
         }
     }
 
+    public void setEntitySchemaRegistry(EntitySchemaRegistry entitySchemaRegistry) {
+        this.entitySchemaRegistry = entitySchemaRegistry;
+    }
+
+    public void setGrammaticalQueryAnalyzer(GrammaticalQueryAnalyzer grammaticalQueryAnalyzer) {
+        if (grammaticalQueryAnalyzer != null) {
+            this.grammaticalQueryAnalyzer = grammaticalQueryAnalyzer;
+        }
+    }
+
     public StructuredQueryPlan compile(String rawQuery, User currentUser) {
         if (rawQuery == null || rawQuery.isBlank()) {
             StructuredQueryPlan emptyPlan = new StructuredQueryPlan(
@@ -249,7 +269,7 @@ public class SemanticConditionCompiler {
 
         // Tầng 1: Model được cấu hình chỉ phân tích cú pháp; plan phải qua validator chung.
         if (chatClient != null && chatClient.isAvailable()) {
-            StructuredQueryPlan modelPlan = tryCompileWithModel(rawQuery);
+            StructuredQueryPlan modelPlan = tryCompileWithModel(rawQuery, currentUser);
             if (modelPlan != null) {
                 Integer detectedCardinality = extractTargetCardinality(rawQuery);
                 QuantifierType detected = detectQuantifier(rawQuery);
@@ -258,12 +278,25 @@ public class SemanticConditionCompiler {
                 Integer finalCardinality = modelPlan.targetCardinality() != null
                         ? modelPlan.targetCardinality() : detectedCardinality;
 
-                if (finalQuantifier != modelPlan.quantifier() || !Objects.equals(finalCardinality, modelPlan.targetCardinality())) {
+                TimeWindow expectedWindow = extractTimeWindow(rawQuery);
+                boolean hasExplicitTime = !expectedWindow.isToday()
+                        || rawQuery.matches("(?iu).*(?:\\s|^)(?:hôm nay|hom nay|sáng nay|chiều nay|tối nay)(?:\\s|[?!.,;:]|$).*");
+                List<ProjectionClause> alignedProjections = modelPlan.projections();
+                if (hasExplicitTime && modelPlan.projections() != null) {
+                    alignedProjections = new ArrayList<>();
+                    for (ProjectionClause p : modelPlan.projections()) {
+                        alignedProjections.add(new ProjectionClause(p.attribute(), p.queryOp(), p.claimedValue(), expectedWindow, p.topLimit()));
+                    }
+                }
+
+                if (alignedProjections != modelPlan.projections()
+                        || finalQuantifier != modelPlan.quantifier()
+                        || !Objects.equals(finalCardinality, modelPlan.targetCardinality())) {
                     modelPlan = new StructuredQueryPlan(
                             modelPlan.rawQuery(),
                             modelPlan.subjectPipeline(),
                             modelPlan.conditionTree(),
-                            modelPlan.projections(),
+                            alignedProjections,
                             finalQuantifier,
                             finalCardinality
                     );
@@ -293,13 +326,20 @@ public class SemanticConditionCompiler {
         return cleaned.length() <= 500 ? cleaned : cleaned.substring(0, 500) + "…";
     }
 
-    private StructuredQueryPlan tryCompileWithModel(String rawQuery) {
+    private StructuredQueryPlan tryCompileWithModel(String rawQuery, User currentUser) {
         try {
-            String response = chatClient.generateResponse(planDecoder.instruction(), rawQuery);
+            com.attendance.module.chatbot.engine.context.ConversationEntityMemory.TurnSnapshot focus = null;
+            if (conversationEntityMemory != null && currentUser != null && currentUser.getId() != null) {
+                var snapOpt = conversationEntityMemory.getSnapshot(currentUser.getId());
+                focus = snapOpt.orElse(null);
+            }
+            String instruction = planDecoder.instruction(focus);
+            String response = chatClient.generateResponse(instruction, rawQuery);
+            log.info("GEMINI_RAW_RESPONSE query='{}' response='{}'", rawQuery, response);
             StructuredQueryPlan plan = planDecoder.decode(response, rawQuery);
             if (plan != null && (!isConsistentWithNamedEntities(rawQuery, plan)
                     || !isConsistentWithRequestedRoles(rawQuery, plan)
-                    || !isConsistentWithContextAndAttendance(rawQuery, plan))) {
+                    || !isConsistentWithContextAndAttendance(rawQuery, plan, focus))) {
                 log.info("CHATBOT_PARSE_REJECTED provider={} reason=QUERY_PLAN_MISMATCH seed={} steps={} conditions={} projections={}",
                         chatClient.getProviderName(), plan.subjectPipeline().seed(), plan.subjectPipeline().steps(),
                         plan.conditionTree(), plan.projections());
@@ -326,11 +366,35 @@ public class SemanticConditionCompiler {
                 && (!COMPANY_CEO_CUE.matcher(rawQuery).find() || hasCeoRole);
     }
 
-    private boolean isConsistentWithContextAndAttendance(String rawQuery, StructuredQueryPlan plan) {
+    private boolean isConsistentWithContextAndAttendance(
+            String rawQuery,
+            StructuredQueryPlan plan,
+            com.attendance.module.chatbot.engine.context.ConversationEntityMemory.TurnSnapshot focus) {
         if (rawQuery == null || plan.subjectPipeline() == null || plan.subjectPipeline().seed() == null) return true;
         SeedType seedType = plan.subjectPipeline().seed().type();
         if (CONTEXT_USER_PATTERN.matcher(rawQuery).find()
                 && seedType != SeedType.CONTEXT_USER && seedType != SeedType.NAMED_USER) return false;
+
+        // Nếu câu hỏi có đại từ chi nhánh ("trong này", "trong đó", "bên trong nó",...) mà model lại gán ALL_TENANT hoặc SELF
+        if (CONTEXT_BRANCH_PATTERN.matcher(rawQuery).find()
+                && (seedType == SeedType.ALL_TENANT || seedType == SeedType.SELF)) {
+            return false;
+        }
+
+        // Nếu câu hỏi có đại từ phòng ban ("phòng đó", "phòng này",...) mà model lại gán ALL_TENANT
+        if (CONTEXT_DEPT_PATTERN.matcher(rawQuery).find()
+                && seedType == SeedType.ALL_TENANT) {
+            return false;
+        }
+
+        // Nếu là câu hỏi lược giản nối tiếp (ELLIPTICAL) hoặc câu hỏi rút gọn (SHORT_ENTITY_INQUIRY) không có từ chỉ bản thân mà model lại gán SELF
+        // và bộ nhớ hội thoại đang có thực thể tiêu điểm (Branch, Department, User)
+        boolean hasSelfWord = rawQuery.matches("(?iu).*(?:\\s|^)(?:tôi|mình|em|cá nhân|toi|minh|ca nhan)(?:\\s|[?!.,;:]|$).*");
+        boolean isEllipticalOrShort = ELLIPTICAL_PATTERN.matcher(rawQuery).matches() || SHORT_ENTITY_INQUIRY_PATTERN.matcher(rawQuery).matches();
+        if (!hasSelfWord && isEllipticalOrShort && seedType == SeedType.SELF && focus != null) {
+            return false;
+        }
+
         boolean asksCheckIn = EXPLICIT_CHECKIN.matcher(rawQuery).find();
         boolean asksCheckOut = EXPLICIT_CHECKOUT.matcher(rawQuery).find();
         if (asksCheckIn != asksCheckOut) {
@@ -369,6 +433,17 @@ public class SemanticConditionCompiler {
             List<Branch> branches = branchRepository.findAll();
             if (branches != null) for (Branch branch : branches) {
                 addExplicitName(named, normalizedQuery, SeedType.NAMED_BRANCH, branch.getBranchName());
+                if (branch.getBranchName() != null) {
+                    String coreBranch = stripAccents(branch.getBranchName().toLowerCase()).replaceAll("\\s*\\(.*\\)", "").trim();
+                    if (!coreBranch.isEmpty() && normalizedQuery.contains(coreBranch)) {
+                        named.add(new SeedSpec(SeedType.NAMED_BRANCH, branch.getBranchName()));
+                    }
+                }
+                if (Boolean.TRUE.equals(branch.getIsHeadquarters())) {
+                    if (normalizedQuery.contains("tru so chinh") || normalizedQuery.contains("tsc") || normalizedQuery.contains("tru so")) {
+                        named.add(new SeedSpec(SeedType.NAMED_BRANCH, branch.getBranchName()));
+                    }
+                }
                 if (isCodeAliasMentioned(rawQuery, branch.getBranchCode(), BRANCH_CUE_PATTERN)) {
                     named.add(new SeedSpec(SeedType.NAMED_BRANCH, branch.getBranchCode()));
                     named.add(new SeedSpec(SeedType.NAMED_BRANCH, branch.getBranchName()));
@@ -549,7 +624,22 @@ public class SemanticConditionCompiler {
             return SeedSpec.self();
         }
 
-        // A. Thử tìm tên User cụ thể trong DB
+        // A. Tra cứu Thực thể đích danh thông qua EntitySchemaRegistry tổng quát (hỗ trợ Branch, Department, User, Shift, LeaveType...)
+        if (entitySchemaRegistry != null) {
+            var lookupOpt = entitySchemaRegistry.findEntity(rawQuery);
+            if (lookupOpt.isPresent()) {
+                var res = lookupOpt.get();
+                SeedType st = switch (res.type()) {
+                    case BRANCH -> SeedType.NAMED_BRANCH;
+                    case DEPARTMENT -> SeedType.NAMED_DEPARTMENT;
+                    case USER -> SeedType.NAMED_USER;
+                    default -> SeedType.NAMED_USER;
+                };
+                return new SeedSpec(st, res.displayName());
+            }
+        }
+
+        // B. Thử tìm tên User cụ thể trong DB (Fallback)
         if (userRepository != null) {
             List<User> users = userRepository.findAll();
             for (User u : users) {
@@ -590,15 +680,23 @@ public class SemanticConditionCompiler {
         // C. Thử tìm tên Branch cụ thể trong DB
         if (branchRepository != null) {
             List<Branch> branches = branchRepository.findAll();
-            for (Branch b : branches) {
-                if (b.getBranchName() != null && b.getBranchName().length() >= 3) {
-                    String normBranch = stripAccents(b.getBranchName().toLowerCase());
-                    if (normalizedQuery.contains(normBranch)) {
-                        return new SeedSpec(SeedType.NAMED_BRANCH, b.getBranchName());
+            if (branches != null) {
+                for (Branch b : branches) {
+                    if (b.getBranchName() != null && b.getBranchName().length() >= 3) {
+                        String normBranch = stripAccents(b.getBranchName().toLowerCase());
+                        String coreBranch = normBranch.replaceAll("\\s*\\(.*\\)", "").trim();
+                        if (normalizedQuery.contains(normBranch) || (!coreBranch.isEmpty() && normalizedQuery.contains(coreBranch))) {
+                            return new SeedSpec(SeedType.NAMED_BRANCH, b.getBranchName());
+                        }
                     }
-                }
-                if (isCodeAliasMentioned(rawQuery, b.getBranchCode(), BRANCH_CUE_PATTERN)) {
-                    return new SeedSpec(SeedType.NAMED_BRANCH, b.getBranchCode());
+                    if (Boolean.TRUE.equals(b.getIsHeadquarters())) {
+                        if (normalizedQuery.contains("tru so chinh") || normalizedQuery.contains("tsc") || normalizedQuery.contains("tru so")) {
+                            return new SeedSpec(SeedType.NAMED_BRANCH, b.getBranchName());
+                        }
+                    }
+                    if (isCodeAliasMentioned(rawQuery, b.getBranchCode(), BRANCH_CUE_PATTERN)) {
+                        return new SeedSpec(SeedType.NAMED_BRANCH, b.getBranchCode());
+                    }
                 }
             }
         }
@@ -640,15 +738,19 @@ public class SemanticConditionCompiler {
             }
         }
 
-        // E. Nếu là câu hỏi lược giản nối tiếp ("Thế còn số ngày phép thì sao?", "địa chỉ đâu", "ở đâu") không có chủ ngữ mới và không nhắc "tôi/mình/em"
+        // E. Nếu là câu hỏi lược giản nối tiếp ("Thế còn số ngày phép thì sao?", "địa chỉ đâu", "ở đâu", "phòng ban ??") không có chủ ngữ mới và không nhắc "tôi/mình/em"
         boolean hasSelfWord = rawQuery.matches("(?iu).*(?:\\s|^)(?:tôi|mình|em|cá nhân|toi|minh|ca nhan)(?:\\s|[?!.,;:]|$).*");
-        if (!hasSelfWord && ELLIPTICAL_PATTERN.matcher(rawQuery).matches()
+        boolean isEllipticalOrShort = ELLIPTICAL_PATTERN.matcher(rawQuery).matches() || SHORT_ENTITY_INQUIRY_PATTERN.matcher(rawQuery).matches();
+        if (!hasSelfWord && isEllipticalOrShort
                 && conversationEntityMemory != null && currentUser != null) {
             var snapOpt = conversationEntityMemory.getSnapshot(currentUser.getId());
             if (snapOpt.isPresent()) {
                 var snap = snapOpt.get();
                 boolean asksLocation = rawQuery.matches("(?iu).*(?:địa chỉ|dia chi|ở đâu|o dau|vị trí|vi tri|chỗ nào|cho nao|trụ sở|tọa lạc).*");
+                boolean asksDepts = rawQuery.matches("(?iu).*(?:phòng|phòng ban|bộ phận|ban|phong|phong ban|bo phan).*");
                 if (asksLocation && snap.resolvedBranch() != null) {
+                    return SeedSpec.contextBranch();
+                } else if (asksDepts && snap.resolvedBranch() != null) {
                     return SeedSpec.contextBranch();
                 } else if (!snap.resolvedUsers().isEmpty()) {
                     return SeedSpec.contextUser();
@@ -698,7 +800,8 @@ public class SemanticConditionCompiler {
         if (CONTEXT_DEPT_PATTERN.matcher(rawQuery).find()
                 || DEPARTMENT_POSSESSIVE_PATTERN.matcher(rawQuery).find()
                 || rawQuery.matches("(?iu).*(?:phòng|bộ phận|ban|đơn vị)\\s*(?:của\\s*)?(?:tôi|mình|em|anh|chị|chúng tôi|chúng mình).*")
-                || rawQuery.matches("(?iu).*(?:phong|bo phan|ban|don vi)\\s*(?:cua\\s*)?(?:toi|minh|em|anh|chi).*")) {
+                || rawQuery.matches("(?iu).*(?:phong|bo phan|ban|don vi)\\s*(?:cua\\s*)?(?:toi|minh|em|anh|chi).*")
+                || rawQuery.matches("(?iu).*(?:các|những|danh sách|tất cả|liệt kê|toàn bộ|cac|nhung|danh sach|tat ca|liet ke|toan bo)\\s+(?:các\\s+)?(?:phòng|phòng ban|bộ phận|ban|đơn vị|phong|phong ban|bo phan|don vi).*")) {
             return null;
         }
 
@@ -914,10 +1017,12 @@ public class SemanticConditionCompiler {
                     currentType = resolveNextType(matchedOp, currentType);
                 }
             } else if (currentType == EntityType.BRANCH) {
-                if (matchedOp == RelationOp.MANAGER) {
-                    steps.add(RelationOp.DEPARTMENTS);
-                    steps.add(RelationOp.MANAGER);
+                if (matchedOp == RelationOp.MANAGER || matchedOp == RelationOp.BRANCH_MANAGER) {
+                    steps.add(RelationOp.BRANCH_MANAGER);
                     currentType = EntityType.USER;
+                } else if (matchedOp == RelationOp.DEPARTMENT || matchedOp == RelationOp.DEPARTMENTS) {
+                    steps.add(RelationOp.DEPARTMENTS);
+                    currentType = EntityType.DEPARTMENT;
                 } else {
                     steps.add(matchedOp);
                     currentType = resolveNextType(matchedOp, currentType);
@@ -929,12 +1034,17 @@ public class SemanticConditionCompiler {
             }
         }
 
-        // Nếu Seed là CONTEXT_DEPARTMENT / CONTEXT_BRANCH mà chưa có bước chuyển sang USER khi hỏi về nhân sự trong phòng/chi nhánh đó
-        if (steps.isEmpty() && (seedSpec.type() == SeedType.CONTEXT_DEPARTMENT || seedSpec.type() == SeedType.CONTEXT_BRANCH)) {
-            if (!rawQuery.matches("(?iu).*(?:trưởng phòng|quản lý|truong phong|quan ly).*")) {
-                steps.add(RelationOp.MEMBERS);
-            } else {
+        // Nếu Seed là CONTEXT_DEPARTMENT / CONTEXT_BRANCH / NAMED_BRANCH mà người dùng hỏi về thành viên / người phụ trách / phòng ban
+        boolean asksMembers = rawQuery.matches("(?iu).*(?:nhân sự|nhan su|nhân viên|nhan vien|thành viên|thanh vien|quân số|\\bai\\b|những ai|nhung ai).*");
+        boolean asksManager = rawQuery.matches("(?iu).*(?:trưởng phòng|quản lý|truong phong|quan ly|phụ trách|phu trach|giám đốc|giam doc).*");
+        boolean asksDepartments = rawQuery.matches("(?iu).*(?:các|những|danh sách|tất cả|liệt kê|toàn bộ|cac|nhung|danh sach|tat ca|liet ke|toan bo)?\\s*(?:phòng|phòng ban|bộ phận|ban|đơn vị|phong|phong ban|bo phan|don vi).*");
+        if (steps.isEmpty() && (seedSpec.type() == SeedType.CONTEXT_DEPARTMENT || seedSpec.type() == SeedType.CONTEXT_BRANCH || seedSpec.type() == SeedType.NAMED_BRANCH)) {
+            if (asksManager) {
                 steps.add(RelationOp.MANAGER);
+            } else if (asksMembers) {
+                steps.add(RelationOp.MEMBERS);
+            } else if (asksDepartments && (seedSpec.type() == SeedType.CONTEXT_BRANCH || seedSpec.type() == SeedType.NAMED_BRANCH)) {
+                steps.add(RelationOp.DEPARTMENTS);
             }
         }
 
@@ -979,23 +1089,14 @@ public class SemanticConditionCompiler {
      * SCHEDULE, ATTENDANCE, LEAVE, PAYROLL, ADJUSTMENT.
      */
     private ConditionNode detectConditions(String rawQuery, SeedSpec seedSpec, List<RelationOp> steps) {
-        if (seedSpec != null
-                && (seedSpec.type() == SeedType.SELF || seedSpec.type() == SeedType.NAMED_USER || seedSpec.type() == SeedType.CONTEXT_USER)
-                && (steps == null || steps.isEmpty())) {
-            boolean hasPluralFilterCue = rawQuery.matches("(?iu).*(?:những ai|có ai|danh sách|liệt kê|bao nhiêu người|mấy người|trong số họ|nhung ai|co ai|danh sach|liet ke|bao nhieu nguoi|may nguoi|trong so ho).*");
-            if (!hasPluralFilterCue) {
-                return null;
-            }
+        // Áp dụng Bộ Phân tích Cú pháp & Ngữ dụng Tổng quát S-V-O:
+        // Nếu Hành động là INQUIRY / VERIFY trên Chủ thể đơn lẻ -> Cây điều kiện (ConditionNode) là NULL!
+        if (grammaticalQueryAnalyzer == null) {
+            grammaticalQueryAnalyzer = new GrammaticalQueryAnalyzer();
         }
-
-        // Nếu câu hỏi đang yêu cầu thông tin tổng quan / liên hệ của chính phòng ban (không lọc theo nhân sự) -> không sinh điều kiện lọc từ mô tả chức năng
-        if (seedSpec != null
-                && (seedSpec.type() == SeedType.NAMED_DEPARTMENT || seedSpec.type() == SeedType.CONTEXT_DEPARTMENT)
-                && (steps == null || steps.isEmpty())) {
-            boolean hasFilterCue = rawQuery.matches("(?iu).*(?:những ai|có ai|ai đã|ai chưa|ai đi|ai có|ai đang|danh sách|liệt kê|bao nhiêu người|mấy người|nhân viên nào|người nào|trên|dưới|hơn|quá|nhung ai|co ai|ai da|ai chua|ai di|ai co|ai dang|danh sach|liet ke|bao nhieu nguoi|may nguoi|nhan vien nao|nguoi nao).*");
-            if (!hasFilterCue) {
-                return null;
-            }
+        var frame = grammaticalQueryAnalyzer.analyze(rawQuery, seedSpec, steps);
+        if (!frame.requiresConditionTree()) {
+            return null;
         }
 
         // Tách các mệnh đề điều kiện theo liên từ logic
@@ -1029,7 +1130,7 @@ public class SemanticConditionCompiler {
                 cleanedForVec = cleanedForVec.replaceAll("(?iu)" + Pattern.quote(seedSpec.nameFilter()), " ");
             }
             cleanedForVec = cleanedForVec
-                    .replaceAll("(?iu)(?:\\s|^)(?:thế|vậy|nhân viên|cấp dưới|trưởng phòng|quản lý|đồng nghiệp|của|ở|tại|trong|thuộc|có ai|những ai|ai|danh sách|liệt kê|trên|dưới|hơn|quá|tháng này|năm nay|hôm nay|sáng nay|không)(?=\\s|[?!.,;:]|$)", " ")
+                    .replaceAll("(?iu)(?:\\s|^)(?:thế|vậy|nhân viên|cấp dưới|trưởng phòng|quản lý|đồng nghiệp|của|ở|tại|trong|thuộc|tháng này|năm nay|hôm nay|sáng nay|không)(?=\\s|[?!.,;:]|$)", " ")
                     .replaceAll("\\b\\d+(?:[.,]\\d+)?\\b", " ")
                     .replaceAll("[?!.,;:]+", " ")
                     .replaceAll("\\s+", " ")
@@ -1061,6 +1162,9 @@ public class SemanticConditionCompiler {
             // 1. ATTENDANCE DOMAIN
             TimeWindow attTimeWindow = extractTimeWindow(trimmed.isEmpty() ? rawQuery : trimmed);
             if (maxSim == simLate) {
+                if (!trimmed.matches("(?iu).*(?:đi muộn|đi trễ|di muon|di tre|muộn|trễ).*")) {
+                    continue;
+                }
                 String cleanClause = DISTRACTOR_LOC_PATTERN.matcher(trimmed).replaceAll(" ");
                 Matcher unitMatcher = LATE_COUNT_UNIT_PATTERN.matcher(cleanClause);
                 Matcher numMatcher = NUMBER_PATTERN.matcher(cleanClause);
@@ -1098,6 +1202,9 @@ public class SemanticConditionCompiler {
                 continue;
             }
             if (maxSim == simNotCheckedIn) {
+                if (!trimmed.matches("(?iu).*(?:chưa chấm công|chưa điểm danh|chưa check|chua cham cong|chua diem danh|chua check).*")) {
+                    continue;
+                }
                 predicates.add(new ConditionNode.AtomicPredicateNode(
                         AttributeKey.CHECKIN_STATUS,
                         ComparisonOp.IS_EMPTY,
@@ -1107,6 +1214,9 @@ public class SemanticConditionCompiler {
                 continue;
             }
             if (maxSim == simOnTime && simOnTime > 0.30) {
+                if (!trimmed.matches("(?iu).*(?:đúng giờ|dung gio|chuẩn giờ|chuan gio).*")) {
+                    continue;
+                }
                 predicates.add(new ConditionNode.AtomicPredicateNode(
                         AttributeKey.CHECKIN_STATUS,
                         ComparisonOp.EQ,
@@ -1118,6 +1228,9 @@ public class SemanticConditionCompiler {
 
             // 2. SCHEDULE DOMAIN
             if (maxSim == simSchedule) {
+                if (!trimmed.matches("(?iu).*(?:ca\\s+(?:sáng|chiều|tối|đêm|hành chính|làm)|lịch làm|phân ca).*")) {
+                    continue;
+                }
                 String shiftName = "Ca hành chính";
                 if (trimmed.matches("(?i).*ca sáng.*")) shiftName = "Ca sáng";
                 else if (trimmed.matches("(?i).*ca chiều.*")) shiftName = "Ca chiều";
@@ -1179,6 +1292,11 @@ public class SemanticConditionCompiler {
                 continue;
             }
             if (maxSim == simLeaveReq) {
+                // Động từ trong mệnh đề điều kiện phải đi kèm ngữ nghĩa nghỉ phép/vắng mặt
+                boolean hasLeaveSemantics = trimmed.matches("(?iu).*(?:nghỉ|nghi|phép|phep|vắng|vang).*");
+                if (!hasLeaveSemantics) {
+                    continue;
+                }
                 ComparisonOp op = isNegated ? ComparisonOp.IS_EMPTY : ComparisonOp.IS_NOT_EMPTY;
                 predicates.add(new ConditionNode.AtomicPredicateNode(
                         AttributeKey.LEAVE_REQUESTS,
@@ -1270,7 +1388,11 @@ public class SemanticConditionCompiler {
 
         QueryOp globalOp = detectQueryOp(queryVec);
         boolean hasExplicitListCue = rawQuery.matches("(?iu).*(?:danh sách|liệt kê|những ai|nhung ai|danh sach|liet ke|các ai).*");
-        if (seedSpec != null && (seedSpec.origin() == SeedOrigin.SELF || seedSpec.origin() == SeedOrigin.EXPLICIT_NAME)) {
+        boolean hasExplicitCountCue = rawQuery.matches("(?iu).*(?:bao nhiêu|mấy|số lượng|tổng số|đếm|bao nhieu|may|so luong|tong so|dem).*");
+        if (globalOp == QueryOp.COUNT && !hasExplicitCountCue) {
+            globalOp = QueryOp.ASK;
+        }
+        if (seedSpec != null && (seedSpec.origin() == SeedOrigin.SELF || seedSpec.origin() == SeedOrigin.EXPLICIT_NAME || seedSpec.origin() == SeedOrigin.CONVERSATION_CONTEXT)) {
             if (globalOp == QueryOp.LIST && !hasExplicitListCue) {
                 globalOp = QueryOp.ASK;
             }
@@ -1302,9 +1424,16 @@ public class SemanticConditionCompiler {
             float[] partVec = embeddingClient.embedQuery(trimmed);
             boolean asksCheckIn = EXPLICIT_CHECKIN.matcher(trimmed).find();
             boolean asksCheckOut = EXPLICIT_CHECKOUT.matcher(trimmed).find();
-            AttributeKey attr = asksCheckIn != asksCheckOut
-                    ? (asksCheckIn ? AttributeKey.CHECKIN_TIME : AttributeKey.CHECKOUT_TIME)
-                    : detectAttributeForKey(partVec);
+            boolean asksSchedule = trimmed.matches("(?iu).*(?:lịch|lich|ca làm việc|ca lam viec|phân ca|phan ca).*")
+                    && !trimmed.matches("(?iu).*(?:phép|nghỉ phép|phep|nghi phep|đơn|don).*");
+            AttributeKey attr;
+            if (asksCheckIn != asksCheckOut) {
+                attr = asksCheckIn ? AttributeKey.CHECKIN_TIME : AttributeKey.CHECKOUT_TIME;
+            } else if (asksSchedule) {
+                attr = AttributeKey.ASSIGNED_SHIFT;
+            } else {
+                attr = detectAttributeForKey(partVec);
+            }
 
             QueryOp clauseOp = globalOp;
             Object claimedValue = null;
@@ -1410,6 +1539,17 @@ public class SemanticConditionCompiler {
         if (text == null || text.isBlank()) return TimeWindow.today();
         String lower = text.toLowerCase(Locale.ROOT);
 
+        // 0. Tuần này / Tuần sau / Tuần trước
+        if (lower.matches("(?iu).*(?:\\s|^)(?:tuần này|tuan nay|trong tuần này|trong tuan nay|tuần hiện tại)(?:\\s|[?!.,;:]|$).*")) {
+            return TimeWindow.thisWeek();
+        }
+        if (lower.matches("(?iu).*(?:\\s|^)(?:tuần sau|tuan sau|tuần tới|tuan toi|tuần kế tiếp)(?:\\s|[?!.,;:]|$).*")) {
+            return TimeWindow.nextWeek();
+        }
+        if (lower.matches("(?iu).*(?:\\s|^)(?:tuần trước|tuan truoc|tuần vừa rồi)(?:\\s|[?!.,;:]|$).*")) {
+            return TimeWindow.lastWeek();
+        }
+
         // 1. Hôm qua
         if (lower.matches("(?iu).*(?:\\s|^)(?:hôm qua|hom qua|ngay hom qua|ngày hôm qua)(?:\\s|[?!.,;:]|$).*")) {
             return TimeWindow.yesterday();
@@ -1418,7 +1558,27 @@ public class SemanticConditionCompiler {
         if (lower.matches("(?iu).*(?:\\s|^)(?:ngày mai|ngay mai|sáng mai|chiều mai|toi mai|tối mai)(?:\\s|[?!.,;:]|$).*")) {
             return TimeWindow.tomorrow();
         }
-        // 3. Ngày cụ thể (dd/MM/yyyy hoặc dd/MM hoặc dd-MM)
+
+        // 3a. Dải ngày cụ thể: "từ ngày 01/11 đến ngày 08/11/2026", "từ 01/11 đến 08/11/2026", "01/11/2026 - 08/11/2026"
+        Matcher rangeMatcher = Pattern.compile("(?iu)(?:từ|tu)?\\s*(?:ngày|ngay)?\\s*(\\d{1,2})[/-](\\d{1,2})(?:[/-](\\d{4}))?\\s*(?:đến|den|tới|toi|-)\\s*(?:ngày|ngay)?\\s*(\\d{1,2})[/-](\\d{1,2})(?:[/-](\\d{4}))?").matcher(text);
+        if (rangeMatcher.find()) {
+            try {
+                int day1 = Integer.parseInt(rangeMatcher.group(1));
+                int month1 = Integer.parseInt(rangeMatcher.group(2));
+                int day2 = Integer.parseInt(rangeMatcher.group(4));
+                int month2 = Integer.parseInt(rangeMatcher.group(5));
+                int year2 = rangeMatcher.group(6) != null ? Integer.parseInt(rangeMatcher.group(6)) : LocalDate.now().getYear();
+                int year1 = rangeMatcher.group(3) != null ? Integer.parseInt(rangeMatcher.group(3)) : year2;
+                LocalDate d1 = LocalDate.of(year1, month1, day1);
+                LocalDate d2 = LocalDate.of(year2, month2, day2);
+                if (d1.isAfter(d2)) {
+                    LocalDate tmp = d1; d1 = d2; d2 = tmp;
+                }
+                return TimeWindow.range("RANGE", d1, d2);
+            } catch (Exception ignored) {}
+        }
+
+        // 3b. Ngày cụ thể (dd/MM/yyyy hoặc dd/MM hoặc dd-MM)
         Matcher dateMatcher = Pattern.compile("(?i)(?:ngày|ngay)\\s+(\\d{1,2})[/-](\\d{1,2})(?:[/-](\\d{4}))?").matcher(text);
         if (dateMatcher.find()) {
             try {

@@ -27,7 +27,11 @@ public class StructuredQueryPlanDecoder {
     }
 
     public String instruction() {
-        return """
+        return instruction(null);
+    }
+
+    public String instruction(com.attendance.module.chatbot.engine.context.ConversationEntityMemory.TurnSnapshot focus) {
+        String base = """
                 Bạn là bộ phân tích câu hỏi nhân sự. Chỉ xuất một JSON object, không markdown.
                 Không đoán dữ liệu hoặc quyền của người hỏi. Chỉ phân tích cú pháp câu hỏi.
                 Schema:
@@ -45,8 +49,8 @@ public class StructuredQueryPlanDecoder {
                     hoặc {"kind":"PREDICATE","attribute":"AttributeKey enum",
                            "operator":"EQ|NEQ|GT|GTE|LT|LTE|IN|IS_EMPTY|IS_NOT_EMPTY",
                            "targetValue":null hoặc giá trị,"timeWindow":null hoặc timeWindow}
-                timeWindow = {"scope":"TODAY|THIS_MONTH|MONTH|SPECIFIC","date":"YYYY-MM-DD","time":null hoặc "HH:mm"}.
-                Dùng ngày cuối tháng cho truy vấn tháng đã qua; ngày hôm nay cho tháng hiện tại.
+                timeWindow = {"scope":"TODAY|YESTERDAY|TOMORROW|THIS_WEEK|NEXT_WEEK|LAST_WEEK|THIS_MONTH|MONTH|SPECIFIC","date":"YYYY-MM-DD","time":null hoặc "HH:mm"}.
+                Dùng THIS_WEEK cho "tuần này", NEXT_WEEK cho "tuần sau/tuần tới", LAST_WEEK cho "tuần trước". Dùng ngày cuối tháng cho truy vấn tháng đã qua; ngày hôm nay cho tháng hiện tại.
                 Thuộc tính hợp lệ: %s
                 quantifier mặc định là INDIVIDUAL_LIST. Dùng UNIVERSAL_ALL khi câu hỏi có "tất cả/toàn bộ... đã... chưa", EXISTS_ANY khi hỏi "có ai... không", COUNT khi hỏi "bao nhiêu người".
                 relationConditions là chuỗi quan hệ có kiểu; operator OF/IN đứng riêng, không nằm trong tên relation.
@@ -58,6 +62,39 @@ public class StructuredQueryPlanDecoder {
                 Ngày hiện tại: %s. Giữ nguyên mọi điều kiện AND/OR/NOT và từng vế cần trả lời.
                 Nếu không hiểu chắc cấu trúc, trả về JSON {"cannotParse":true}.
                 """.formatted(java.util.Arrays.toString(AttributeKey.values()), LocalDate.now());
+
+        if (focus == null) {
+            return base;
+        }
+
+        StringBuilder sb = new StringBuilder(base);
+        sb.append("\n=== TIÊU ĐIỂM NGỮ CẢNH HỘI THOẠI HIỆN TẠI (CONVERSATION FOCUS) ===\n");
+        if (focus.resolvedBranch() != null) {
+            sb.append("- Chi nhánh tiêu điểm gần nhất: ")
+              .append(focus.resolvedBranch().displayName() != null ? focus.resolvedBranch().displayName() : "Chi nhánh")
+              .append(" (ID: ").append(focus.resolvedBranch().id()).append(") -> Sử dụng cho CONTEXT_BRANCH\n");
+        }
+        if (focus.resolvedDepartment() != null) {
+            sb.append("- Phòng ban tiêu điểm gần nhất: ")
+              .append(focus.resolvedDepartment().displayName() != null ? focus.resolvedDepartment().displayName() : "Phòng ban")
+              .append(" (ID: ").append(focus.resolvedDepartment().id()).append(") -> Sử dụng cho CONTEXT_DEPARTMENT\n");
+        }
+        if (focus.resolvedUsers() != null && !focus.resolvedUsers().isEmpty()) {
+            sb.append("- Nhân sự tiêu điểm gần nhất: ")
+              .append(focus.resolvedUsers().get(0).displayName() != null ? focus.resolvedUsers().get(0).displayName() : "Nhân sự")
+              .append(" (ID: ").append(focus.resolvedUsers().get(0).id()).append(") -> Sử dụng cho CONTEXT_USER\n");
+        }
+        sb.append("""
+        QUY TẮC BẮT BUỘC KHI CÂU HỎI CÓ ĐẠI TỪ CHỈ ĐỊNH / NỐI TIẾP:
+        1. Nếu câu hỏi dùng đại từ chỉ địa điểm ("trong này", "ở đây", "tại đây", "bên trong nó", "trong đó", "ở đó", "tại đó", "của nó", "chi nhánh này/đó/ấy"...) mà có Chi nhánh tiêu điểm: BẮT BUỘC dùng seedType = "CONTEXT_BRANCH". TUYỆT ĐỐI KHÔNG dùng ALL_TENANT.
+        2. Khi hỏi các phòng ban trực thuộc chi nhánh tiêu điểm ("các phòng ban", "phòng ban trong này", "phòng ban bên trong nó", "danh sách phòng ban"), dùng:
+           seedType = "CONTEXT_BRANCH",
+           relationConditions = [{"fromType":"BRANCH","operator":"IN","relation":"DEPARTMENTS","toType":"DEPARTMENT"}],
+           projections = [{"attribute":"DEPARTMENT_NAME","queryOp":"LIST"}]
+        3. Nếu câu hỏi dùng đại từ chỉ phòng ban ("phòng này", "phòng đó", "bộ phận này"...): dùng seedType = "CONTEXT_DEPARTMENT".
+        4. Nếu câu hỏi dùng đại từ chỉ người ("người này", "người đó", "anh ấy", "chị ấy"...): dùng seedType = "CONTEXT_USER".
+        """);
+        return sb.toString();
     }
 
     public StructuredQueryPlan decode(String response, String rawQuery) {
@@ -190,7 +227,14 @@ public class StructuredQueryPlanDecoder {
         if (node == null || node.isNull()) return null;
         if (!node.isObject()) throw new IllegalArgumentException("Invalid time window");
         String scope = requiredText(node, "scope");
-        if (!List.of("TODAY", "THIS_MONTH", "MONTH", "SPECIFIC").contains(scope)) throw new IllegalArgumentException("Unknown time scope");
+        if (!List.of("TODAY", "YESTERDAY", "TOMORROW", "THIS_MONTH", "MONTH", "SPECIFIC", "THIS_WEEK", "NEXT_WEEK", "LAST_WEEK").contains(scope)) throw new IllegalArgumentException("Unknown time scope");
+        if ("THIS_WEEK".equalsIgnoreCase(scope)) return TimeWindow.thisWeek();
+        if ("NEXT_WEEK".equalsIgnoreCase(scope)) return TimeWindow.nextWeek();
+        if ("LAST_WEEK".equalsIgnoreCase(scope)) return TimeWindow.lastWeek();
+        if ("THIS_MONTH".equalsIgnoreCase(scope)) return TimeWindow.thisMonth();
+        if ("YESTERDAY".equalsIgnoreCase(scope)) return TimeWindow.yesterday();
+        if ("TOMORROW".equalsIgnoreCase(scope)) return TimeWindow.tomorrow();
+        if ("TODAY".equalsIgnoreCase(scope)) return TimeWindow.today();
         LocalDate date = node.hasNonNull("date") ? LocalDate.parse(node.get("date").asText()) : null;
         if (date == null) throw new IllegalArgumentException("Missing reference date");
         LocalTime time = node.hasNonNull("time") ? LocalTime.parse(node.get("time").asText()) : null;

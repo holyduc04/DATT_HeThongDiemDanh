@@ -36,7 +36,7 @@ public class Branch {
     @Column(name = "branch_code", unique = true, nullable = false, length = 50)
     private String branchCode;
 
-    @SchemaField(label = "Tên chi nhánh", aliases = {"tên", "tên chi nhánh", "trụ sở", "tên cơ sở"}, isPublic = true)
+    @SchemaField(label = "Tên chi nhánh", aliases = {"tên", "tên chi nhánh", "tên cơ sở", "tên trụ sở"}, isPublic = true)
     @Column(name = "branch_name", nullable = false)
     private String branchName;
 

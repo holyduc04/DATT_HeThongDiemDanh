@@ -1,5 +1,85 @@
 # Core Backend Changelog
 
+2026-11-08 ; Feature & BugFix - Bổ sung Nhận diện Dải Ngày Tùy biến (Date Range), Tiêu điểm Ngữ cảnh Đa lượt vào LLM Prompt và Ánh xạ Lịch làm việc
+
+#### Mô tả:
+- **Bổ sung Bộ nhận diện Dải ngày Tùy biến (Arbitrary Date Range Parser):**
+  - Trong [`SemanticConditionCompiler.extractTimeWindow`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/compiler/SemanticConditionCompiler.java): Bổ sung regex bóc tách dải ngày đa dạng (`"từ (ngày) dd/MM đến (ngày) dd/MM/yyyy"`, `"dd/MM - dd/MM/yyyy"`), trả về `TimeWindow.range("RANGE", d1, d2)` thay vì bị cắt cụt về ngày đầu tiên.
+  - Phối hợp với [`ScheduleDomainAttributeProvider`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/provider/ScheduleDomainAttributeProvider.java) và [`QueryPlanExecutor`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/executor/QueryPlanExecutor.java) để duyệt và báo cáo chi tiết từng ngày trong khoảng thời gian người dùng yêu cầu.
+- **Ánh xạ Ưu tiên Thuộc tính Lịch phân ca (`ASSIGNED_SHIFT`):**
+  - Trong `SemanticConditionCompiler.detectProjections`: Khi câu hỏi chứa từ khóa phân ca/lịch làm việc (*"lịch"*, *"lịch làm"*, *"lịch là"*, *"phân ca"*) mà không chứa từ khóa nghỉ phép, hệ thống ưu tiên tuyệt đối thuộc tính `ASSIGNED_SHIFT`, triệt tiêu hoàn toàn việc từ ngữ lịch sự (*"cho tôi xin..."*) kéo nhầm vector về miền `LEAVE_BALANCE`.
+- **Truyền Tiêu điểm Ngữ cảnh Đa lượt (Active Focus Context) sang Tầng 1 LLM:**
+  - Trong [`StructuredQueryPlanDecoder`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/compiler/StructuredQueryPlanDecoder.java): Cung cấp `instruction(TurnSnapshot focus)` đưa các thực thể tiêu điểm gần nhất (`resolvedBranch`, `resolvedDepartment`, `resolvedUsers`) vào prompt của LLM.
+  - Bổ sung quy tắc bắt buộc cho LLM: khi người dùng dùng đại từ chỉ địa điểm/đối tượng (*"trong này"*, *"ở đây"*, *"tại đây"*, *"bên trong nó"*), bắt buộc gán `seedType = CONTEXT_BRANCH` thay vì `ALL_TENANT`.
+- **Bổ sung Nhận diện Câu hỏi Rút gọn / Cụt (`SHORT_ENTITY_INQUIRY_PATTERN`):**
+  - Trong `SemanticConditionCompiler`: Hỗ trợ các câu hỏi cụt chỉ có tên thực thể kèm dấu hỏi (*"phòng ban ??"*, *"chi nhánh ?"*), kế thừa ngay tiêu điểm thực thể tổ chức từ `ConversationEntityMemory`.
+
+2026-11-08 ; Feature & BugFix - Mở rộng Thực thi Đa Mệnh đề N Câu, Báo cáo Lịch & Điểm danh Từng ngày theo Tuần, và Phân định Danh sách Phòng ban
+
+#### Mô tả:
+- **Khắc phục và Tổng quát hóa Thực thi Đa Mệnh đề (Arbitrary $N$ Multi-clause Subqueries):**
+  - Trong [`QueryPlanExecutor`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/executor/QueryPlanExecutor.java): Thay thế giới hạn so sánh 2 kế hoạch (`plan0` vs `plan1`) bằng thuật toán chia nhỏ và thực thi đa mệnh đề tùy ý ($N$ câu). Phân tách các mệnh đề độc lập qua các liên từ kết hợp (*"và"*, *"đồng thời"*, *"còn"*, dấu chấm phẩy, xuống dòng), xử lý tuần tự từng mệnh đề và nối kết quả trả lời liền mạch, chính xác.
+- **Báo cáo Lịch làm việc và Điểm danh Chi tiết Từng Ngày (Day-by-Day Breakdown for Weekly Windows):**
+  - Trong [`ScheduleDomainAttributeProvider`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/provider/ScheduleDomainAttributeProvider.java): Khi phạm vi thời gian là dải ngày (`THIS_WEEK`, `NEXT_WEEK`, `LAST_WEEK`), lặp tuần tự từng ngày từ Thứ Hai đến Chủ Nhật (`startDate` đến `endDate`) và báo cáo chi tiết:
+    + Tên ngày và ngày dương lịch: e.g. `- **Thứ Hai (09/11/2026):** Ca sáng (08:00 - 12:00)`.
+    + Nếu ngày không có ca: hiển thị rõ `- **Thứ Bảy (14/11/2026):** Nghỉ (Không có ca làm việc)`.
+  - Trong [`AttendanceDomainAttributeProvider`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/provider/AttendanceDomainAttributeProvider.java): Cung cấp hàm `resolveRangeStatus` liệt kê trạng thái điểm danh từng ngày trong tuần (Đúng giờ, Đi muộn, Về sớm, Vắng mặt, Chưa đến ngày hoặc Không có ca).
+  - Khắc phục lỗi lặp từ ngày như `"Hôm nay (Hôm nay (08/11/2026))"`.
+- **Phân định Rõ ràng Thuộc tính Thực thể vs Danh sách Nhân sự & Liệt kê Phòng ban:**
+  - Trong [`EntitySchemaRegistry`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/schema/EntitySchemaRegistry.java) và [`QueryPlanExecutor`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/executor/QueryPlanExecutor.java):
+    + Khi người dùng chỉ hỏi thông tin chung hoặc thuộc tính đơn lẻ (địa chỉ, số điện thoại, người quản lý, mô tả) của chi nhánh hoặc phòng ban, KHÔNG tự ý append danh sách tất cả nhân sự trực thuộc (Directory Member dump).
+    + Chỉ hiển thị danh sách nhân sự khi câu hỏi thực sự hỏi về thành viên/nhân viên (`DIRECTORY_MEMBER_REFERENCE`).
+    + Bổ sung xử lý `RelationOp.DEPARTMENTS` (`renderDepartmentsOfBranch`): Khi câu hỏi hỏi về *"các phòng ban bên trong nó"*, tra cứu toàn bộ danh sách phòng ban trực thuộc chi nhánh kèm thông tin mã, tên và trưởng phòng (nếu có).
+- **Đồng bộ Định thời LLM NLU với Deterministic Projection TimeWindow:**
+  - Trong [`StructuredQueryPlanDecoder`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/compiler/StructuredQueryPlanDecoder.java) và [`SemanticConditionCompiler`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/compiler/SemanticConditionCompiler.java):
+    + Định nghĩa tường minh các token thời gian tuần (`THIS_WEEK`, `NEXT_WEEK`, `LAST_WEEK`) trong prompt instruction của Model Gemini.
+    + Khắc phục triệt để việc LLM tự ý thu gọn câu hỏi tuần về một ngày đơn lẻ (ví dụ Chủ Nhật 15/11 hay 09/11) bằng cách đồng bộ hóa projection time window với bộ phân tích thời gian tất định (`extractTimeWindow`).
+
+2026-11-08 ; Feature & Refactored - Chuẩn hóa Khung Ngữ pháp S-V-O Tổng quát & Universal Dynamic Entity Schema Dispatcher
+
+#### Mô tả:
+- **Chuẩn hóa Khung Ngữ pháp Tổng quát S-V-O & Hành động Ngữ dụng (Generalized S-V-O & Pragmatic Action Frame):**
+  - Xây dựng [`GrammaticalFrame`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/grammar/GrammaticalFrame.java) và [`GrammaticalQueryAnalyzer`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/grammar/GrammaticalQueryAnalyzer.java) phân loại bản chất mọi câu truy vấn theo cấu trúc ngôn ngữ học:
+    + **Chủ ngữ (Subject - S)**: Phân biệt `INDIVIDUAL` (Cá nhân, Chi nhánh, Phòng ban, Ca làm việc...) vs `COLLECTIVE` (Tập hợp nhân sự, Toàn công ty).
+    + **Hành động Ngữ dụng (Verb / Action - V)**: Phân loại mục đích phát ngôn (`INQUIRY` tra cứu/hỏi thông tin, `VERIFY` xác minh đúng/sai, `FILTER` lọc tập hợp, `COUNT` đếm, `RANK` xếp hạng cực trị).
+    + **Định lý Ngữ pháp Cốt lõi (The Grammatical Principle)**: Khi câu hỏi là `INQUIRY` hoặc `VERIFY` trên một Chủ thể đơn lẻ (`requiresConditionTree() == false`), CÂY ĐIỀU KIỆN (`ConditionNode`) BẮT BUỘC BẰNG `NULL`.
+    + Loại bỏ triệt để 100% việc từ "xin" trong câu hỏi lịch sự (*"cho tôi xin thông tin..."*, *"cho mình xin địa chỉ..."*) bị vector nhầm lẫn với *"đơn xin nghỉ phép"*, xóa bỏ toàn bộ các regex blacklist chắp vá.
+- **Universal Dynamic Entity Lookup & Dispatcher trong `EntitySchemaRegistry`:**
+  - Trong [`EntitySchemaRegistry`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/schema/EntitySchemaRegistry.java):
+    + Mở rộng `EntitySchemaDescriptor` với generic `allEntitiesProvider`.
+    + Bổ sung cơ chế tra cứu động tổng quát: `findEntity(EntityType, String)` và `findEntity(String)` tự động so khớp tên, mã, và các bí danh (aliases) của mọi Entity (`Branch`, `Department`, `Shift`, `LeaveType`, `Policy`, `JobTitle`, `User`) theo nguyên tắc *Longest Match Wins*.
+    + Bổ sung hàm kết xuất tổng quát `renderEntityAnswer(type, id, query, currentUser)` tự động điều phối giữa câu hỏi trường thuộc tính cụ thể (`matchField`) và câu hỏi tổng quan (`renderEntityDetail`).
+- **Loại bỏ Hoàn toàn Phân mảnh Hardcode trong `QueryPlanExecutor`:**
+  - Trong [`QueryPlanExecutor`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/executor/QueryPlanExecutor.java):
+    + Xóa bỏ toàn bộ các nhánh rẽ và phương thức riêng lẻ `isBranchDirectoryInquiry`, `renderBranchDirectoryAnswer`, `isDepartmentDirectoryInquiry`, `renderDepartmentDirectoryAnswer`.
+    + Thay thế bằng phương thức đa hình duy nhất: `canHandleWithEntitySchema` và `renderEntitySchemaAnswer` thông qua `EntitySchemaRegistry.renderEntityAnswer`.
+- **Kiểm thử xác minh:**
+  - Bổ sung test suite [`GrammaticalFrameworkTest`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/test/java/com/attendance/module/chatbot/engine/grammar/GrammaticalFrameworkTest.java) xác minh cả 7 tình huống S-V-O và tra cứu tổng quát đa thực thể.
+  - Toàn bộ 51/51 tests chatbot đạt BUILD SUCCESS & PASS.
+
+2026-11-08 ; BugFix & Refactored - Khắc phục Lỗi Hibernate Proxy Reflection và Chuẩn hóa Chuỗi Ngữ cảnh Đa lượt Đa miền
+
+#### Mô tả:
+- **Khắc phục Lỗi Reflection Đọc Trực tiếp Field trên Hibernate Proxy:**
+  - Trong [`EntitySchemaRegistry`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/schema/EntitySchemaRegistry.java): Bổ sung cơ chế unwrap proxy `unproxy(Object entity)` (`Hibernate.unproxy`) và dynamic method invocation (`getX()`, `isX()`) thay vì dùng `field.get(target)`. Giải quyết triệt để lỗi ByteBuddy Proxy trả về `null` cho các trường đối tượng/chuỗi (`branchCode`, `branchName`, `address`, `manager`) trên toàn bộ 8 Entity Schemas.
+  - Mở rộng hàm `formatFieldValue` và `resolveDisplayName` tự động unwrap proxy và format các kiểu dữ liệu thực thể nghiệp vụ (`Shift`, `LeaveType`, `JobTitle`, `Policy`).
+- **Khắc phục Đứt gãy Chuỗi Hội thoại Ngữ cảnh Đa lượt (Multi-turn Context Chain):**
+  - Trong [`SemanticConditionCompiler`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/compiler/SemanticConditionCompiler.java):
+    + Bổ sung cơ chế phân tích mục đích ngữ nghĩa (Semantic Intent Validation): Động từ *"xin"* chỉ được coi là điều kiện đơn nghỉ phép (`LEAVE_REQUESTS`) khi mục đích đằng sau thực sự là nghỉ phép (*"xin nghỉ"*, *"đơn xin nghỉ"*, *"nghỉ phép"*), loại bỏ hoàn toàn việc vector embedding bắt nhầm các câu hỏi giao tiếp lịch sự (*"cho tôi xin thông tin"*, *"cho mình xin địa chỉ"*).
+    + Khắc phục Stage 1 Model Parser tự tiện gán `seed: SELF` cho câu hỏi lược giản nối tiếp (`ELLIPTICAL_PATTERN` như *"địa chỉ đâu"*, *"ở đâu"*). Chuyển giao sang Stage 2 Vector NLU để kế thừa chính xác `CONTEXT_BRANCH`, `CONTEXT_DEPARTMENT` hoặc `CONTEXT_USER` từ `ConversationEntityMemory`.
+  - Trong [`QueryPlanExecutor`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/executor/QueryPlanExecutor.java): Đảm bảo khi kế thừa thực thể ngữ cảnh từ `ConversationEntityMemory`, hệ thống tra cứu lại thông tin thực thể từ DB và kết xuất chính xác qua `EntitySchemaRegistry`.
+- **Mở rộng Chiều Thời gian Trực giao (Orthogonal TimeWindow) cho Khoảng Tuần/Tháng:**
+  - Mở rộng [`TimeWindow`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/temporal/TimeWindow.java) hỗ trợ Date Range (`startDate`, `endDate`, `isRange()`) và các factory methods: `thisWeek()`, `nextWeek()`, `lastWeek()`, `thisMonth()`.
+  - Cập nhật [`ScheduleDomainAttributeProvider`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/provider/ScheduleDomainAttributeProvider.java) và [`QueryPlanExecutor`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/executor/QueryPlanExecutor.java): Hỗ trợ truy vấn lịch phân ca theo tuần (`findByUserIdAndScheduleDateBetween`). Khi không có ca làm việc nào trong tuần, trả lời rõ ràng khoảng ngày không có ca thay vì rơi vào fallback rỗng.
+- **Phân luồng Single Source of Truth & Đóng luồng sớm (Direct Return):**
+  - Trong [`PolicyChatService`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/service/PolicyChatService.java): Mở rộng `isAuthoritativeDirectoryQuery` và `isAuthoritativeTemporalOrAttendanceQuery` đóng luồng sớm cho toàn bộ các thuộc tính nghiệp vụ đã được DB đối chiếu (`MONTHLY_LATE_COUNT`, `MONTHLY_WORKING_DAYS`, `LEAVE_BALANCE`, `BASE_SALARY`, và các truy vấn chi nhánh/phòng ban), loại bỏ hoàn toàn việc model Gemini LLM tự ý viết lại hay bịa đặt địa chỉ.
+- **Xác minh kiểm thử:**
+  - Bổ sung test suite [`EntitySchemaRegistryProxyAndMultiTurnTest`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/test/java/com/attendance/module/chatbot/engine/schema/EntitySchemaRegistryProxyAndMultiTurnTest.java) xác nhận:
+    + Đọc địa chỉ Keangnam từ `Branch` qua getter method chính xác 100%.
+    + Chuỗi hội thoại 2 lượt: *"cho tôi xin thông tin của TSC"* -> *"địa chỉ đâu"* kế thừa `CONTEXT_BRANCH` chuẩn xác.
+    + Nhận diện `TimeWindow.thisWeek()` và `TimeWindow.nextWeek()` từ Thứ Hai đến Chủ Nhật.
+  - Toàn bộ test suite chatbot (43/43 tests) đều đạt BUILD SUCCESS & PASS.
+
 2026-11-08 ; Feature & Refactored - Mở rộng Toàn diện Annotation-Driven Entity Schema sang Ca làm việc, Nghỉ phép, Quy chế và Chức danh
 
 #### Mô tả:

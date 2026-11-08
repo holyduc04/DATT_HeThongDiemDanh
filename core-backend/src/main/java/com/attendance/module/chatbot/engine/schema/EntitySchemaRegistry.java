@@ -21,6 +21,7 @@ import com.attendance.module.system.repository.PolicyRepository;
 import jakarta.annotation.PostConstruct;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
+import org.hibernate.proxy.HibernateProxy;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -34,6 +35,8 @@ import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
+import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 /**
  * Registry trung tâm quản lý Đồ thị Thực thể Động (Dynamic Entity-Schema Graph)
@@ -85,6 +88,13 @@ public class EntitySchemaRegistry {
         this(branchRepository, departmentRepository, userRepository, null, null, null, null, null, dataScopeService);
     }
 
+    public record EntityLookupResult(
+            EntityType type,
+            Long id,
+            String displayName,
+            String matchedAlias
+    ) {}
+
     @Getter
     public static class EntitySchemaDescriptor {
         private final EntityType entityType;
@@ -93,14 +103,22 @@ public class EntitySchemaRegistry {
         private final List<String> aliases;
         private final Map<String, FieldDescriptor> fieldsByName = new LinkedHashMap<>();
         private final Function<Long, Object> entityFinder;
+        private final Supplier<List<?>> allEntitiesProvider;
 
         public EntitySchemaDescriptor(EntityType entityType, Class<?> entityClass, String typeName,
-                                      List<String> aliases, Function<Long, Object> entityFinder) {
+                                      List<String> aliases, Function<Long, Object> entityFinder,
+                                      Supplier<List<?>> allEntitiesProvider) {
             this.entityType = entityType;
             this.entityClass = entityClass;
             this.typeName = typeName;
             this.aliases = aliases;
             this.entityFinder = entityFinder;
+            this.allEntitiesProvider = allEntitiesProvider != null ? allEntitiesProvider : Collections::emptyList;
+        }
+
+        public EntitySchemaDescriptor(EntityType entityType, Class<?> entityClass, String typeName,
+                                      List<String> aliases, Function<Long, Object> entityFinder) {
+            this(entityType, entityClass, typeName, aliases, entityFinder, Collections::emptyList);
         }
 
         public void addField(FieldDescriptor descriptor) {
@@ -138,25 +156,62 @@ public class EntitySchemaRegistry {
 
     @PostConstruct
     public void init() {
-        registerClass(Branch.class, EntityType.BRANCH, id -> branchRepository != null ? branchRepository.findById(id).orElse(null) : null);
-        registerClass(Department.class, EntityType.DEPARTMENT, id -> departmentRepository != null ? departmentRepository.findById(id).orElse(null) : null);
-        registerClass(User.class, EntityType.USER, id -> userRepository != null ? userRepository.findById(id).orElse(null) : null);
-        registerClass(Shift.class, EntityType.SHIFT, id -> shiftRepository != null ? shiftRepository.findById(id).orElse(null) : null);
-        registerClass(LeaveType.class, EntityType.LEAVE_TYPE, id -> leaveTypeRepository != null ? leaveTypeRepository.findById(id).orElse(null) : null);
-        registerClass(Policy.class, EntityType.POLICY, id -> policyRepository != null ? policyRepository.findById(id).orElse(null) : null);
-        registerClass(JobTitle.class, EntityType.JOB_TITLE, id -> jobTitleRepository != null ? jobTitleRepository.findById(id).orElse(null) : null);
-        registerClass(AnnualLeavePeriod.class, EntityType.ANNUAL_LEAVE_PERIOD, id -> annualLeavePeriodRepository != null ? annualLeavePeriodRepository.findById(id).orElse(null) : null);
+        registerClass(Branch.class, EntityType.BRANCH,
+                id -> branchRepository != null ? branchRepository.findById(id).orElse(null) : null,
+                () -> branchRepository != null ? branchRepository.findAll() : Collections.emptyList());
+
+        registerClass(Department.class, EntityType.DEPARTMENT,
+                id -> departmentRepository != null ? departmentRepository.findById(id).orElse(null) : null,
+                () -> departmentRepository != null ? departmentRepository.findAll() : Collections.emptyList());
+
+        registerClass(User.class, EntityType.USER,
+                id -> userRepository != null ? userRepository.findById(id).orElse(null) : null,
+                () -> userRepository != null ? userRepository.findAll() : Collections.emptyList());
+
+        registerClass(Shift.class, EntityType.SHIFT,
+                id -> shiftRepository != null ? shiftRepository.findById(id).orElse(null) : null,
+                () -> shiftRepository != null ? shiftRepository.findAll() : Collections.emptyList());
+
+        registerClass(LeaveType.class, EntityType.LEAVE_TYPE,
+                id -> leaveTypeRepository != null ? leaveTypeRepository.findById(id).orElse(null) : null,
+                () -> leaveTypeRepository != null ? leaveTypeRepository.findAll() : Collections.emptyList());
+
+        registerClass(Policy.class, EntityType.POLICY,
+                id -> policyRepository != null ? policyRepository.findById(id).orElse(null) : null,
+                () -> policyRepository != null ? policyRepository.findAll() : Collections.emptyList());
+
+        registerClass(JobTitle.class, EntityType.JOB_TITLE,
+                id -> jobTitleRepository != null ? jobTitleRepository.findById(id).orElse(null) : null,
+                () -> jobTitleRepository != null ? jobTitleRepository.findAll() : Collections.emptyList());
+
+        registerClass(AnnualLeavePeriod.class, EntityType.ANNUAL_LEAVE_PERIOD,
+                id -> annualLeavePeriodRepository != null ? annualLeavePeriodRepository.findById(id).orElse(null) : null,
+                () -> annualLeavePeriodRepository != null ? annualLeavePeriodRepository.findAll() : Collections.emptyList());
 
         log.info("EntitySchemaRegistry: Đã khởi tạo thành công {} Entity Schemas cho Chatbot Engine.", schemaRegistry.size());
     }
 
+    public static Object unproxy(Object entity) {
+        if (entity == null) {
+            return null;
+        }
+        if (entity instanceof HibernateProxy proxy) {
+            return proxy.getHibernateLazyInitializer().getImplementation();
+        }
+        return entity;
+    }
+
     private void registerClass(Class<?> clazz, EntityType defaultType, Function<Long, Object> finder) {
+        registerClass(clazz, defaultType, finder, Collections::emptyList);
+    }
+
+    private void registerClass(Class<?> clazz, EntityType defaultType, Function<Long, Object> finder, Supplier<List<?>> allEntitiesProvider) {
         EntitySchema classAnnotation = clazz.getAnnotation(EntitySchema.class);
         EntityType type = classAnnotation != null ? classAnnotation.type() : defaultType;
         String typeName = classAnnotation != null ? classAnnotation.name() : clazz.getSimpleName();
         List<String> typeAliases = classAnnotation != null ? Arrays.asList(classAnnotation.aliases()) : Collections.emptyList();
 
-        EntitySchemaDescriptor descriptor = new EntitySchemaDescriptor(type, clazz, typeName, typeAliases, finder);
+        EntitySchemaDescriptor descriptor = new EntitySchemaDescriptor(type, clazz, typeName, typeAliases, finder, allEntitiesProvider);
 
         // Duyệt toàn bộ các fields trong class và class cha
         Class<?> current = clazz;
@@ -171,9 +226,29 @@ public class EntitySchemaRegistry {
                     boolean isPublic = schemaField.isPublic();
                     String permission = schemaField.requiredPermission();
 
-                    Function<Object, Object> getter = target -> {
+                    // Ưu tiên tìm getter method (getX / isX) trên class để dynamic dispatch / Hibernate Proxy hoạt động đúng
+                    String cap = Character.toUpperCase(fieldName.charAt(0)) + fieldName.substring(1);
+                    Method getterMethod = null;
+                    try {
+                        getterMethod = clazz.getMethod("get" + cap);
+                    } catch (NoSuchMethodException e) {
                         try {
-                            return field.get(target);
+                            getterMethod = clazz.getMethod("is" + cap);
+                        } catch (NoSuchMethodException ignored) {}
+                    }
+                    final Method resolvedMethod = getterMethod;
+                    if (resolvedMethod != null) {
+                        resolvedMethod.setAccessible(true);
+                    }
+
+                    Function<Object, Object> getter = target -> {
+                        if (target == null) return null;
+                        Object unwrapped = unproxy(target);
+                        try {
+                            if (resolvedMethod != null) {
+                                return resolvedMethod.invoke(unwrapped);
+                            }
+                            return field.get(unwrapped);
                         } catch (Exception e) {
                             return null;
                         }
@@ -195,8 +270,10 @@ public class EntitySchemaRegistry {
                     String permission = schemaField.requiredPermission();
 
                     Function<Object, Object> getter = target -> {
+                        if (target == null) return null;
+                        Object unwrapped = unproxy(target);
                         try {
-                            return method.invoke(target);
+                            return method.invoke(unwrapped);
                         } catch (Exception e) {
                             return null;
                         }
@@ -290,6 +367,8 @@ public class EntitySchemaRegistry {
         for (FieldDescriptor field : fieldsToRender) {
             Object rawValue = field.getGetter().apply(entity);
             String formattedValue = formatFieldValue(rawValue);
+            log.info("[SCHEMA_REGISTRY] Entity [{}] Field '{}' (Label: '{}'): rawValue={}, formattedValue='{}'",
+                    type, field.getFieldName(), field.getLabel(), rawValue, formattedValue);
 
             if (field.isPublic()) {
                 if (formattedValue != null && !formattedValue.isBlank()) {
@@ -323,6 +402,8 @@ public class EntitySchemaRegistry {
         String entityDisplayName = resolveDisplayName(entity, type);
         Object rawValue = field.getGetter().apply(entity);
         String formattedValue = formatFieldValue(rawValue);
+        log.info("[SCHEMA_REGISTRY] SingleField Entity [{}] Field '{}' (Label: '{}'): rawValue={}, formattedValue='{}'",
+                type, field.getFieldName(), field.getLabel(), rawValue, formattedValue);
 
         if (!field.isPublic() && !isAuthorized(type, entityId, field, currentUser)) {
             return String.format("Thông tin **%s** của %s được bảo mật theo chính sách quyền hạn của bạn.", field.getLabel(), entityDisplayName);
@@ -350,6 +431,8 @@ public class EntitySchemaRegistry {
     }
 
     private String resolveDisplayName(Object entity, EntityType type) {
+        if (entity == null) return "";
+        entity = unproxy(entity);
         if (entity instanceof Branch b) {
             return b.getBranchName() != null ? b.getBranchName() : (b.getBranchCode() != null ? b.getBranchCode() : "Chi nhánh");
         }
@@ -379,6 +462,7 @@ public class EntitySchemaRegistry {
 
     private String formatFieldValue(Object value) {
         if (value == null) return "";
+        value = unproxy(value);
         if (value instanceof Boolean b) {
             return b ? "Có" : "Không";
         }
@@ -402,6 +486,18 @@ public class EntitySchemaRegistry {
         if (value instanceof Department d) {
             return d.getDepartmentName();
         }
+        if (value instanceof Shift s) {
+            return s.getShiftName() != null ? s.getShiftName() : s.getShiftCode();
+        }
+        if (value instanceof LeaveType lt) {
+            return lt.getTypeName() != null ? lt.getTypeName() : lt.getTypeCode();
+        }
+        if (value instanceof JobTitle jt) {
+            return jt.getTitleName() != null ? jt.getTitleName() : jt.getTitleCode();
+        }
+        if (value instanceof Policy p) {
+            return p.getTitle();
+        }
         if (value instanceof Number n) {
             if (value instanceof Double || value instanceof Float) {
                 return String.format("%,.1f", n.doubleValue()).replace(".0", "");
@@ -422,6 +518,161 @@ public class EntitySchemaRegistry {
             return dataScopeService.canAccessUser(entityId, perm);
         }
         return false;
+    }
+
+    public Optional<EntityLookupResult> findEntity(EntityType type, String naturalQuery) {
+        if (type == null || naturalQuery == null || naturalQuery.isBlank()) {
+            return Optional.empty();
+        }
+        EntitySchemaDescriptor schema = schemaRegistry.get(type);
+        if (schema == null || schema.getAllEntitiesProvider() == null) {
+            return Optional.empty();
+        }
+
+        String normQuery = stripAccents(naturalQuery.toLowerCase());
+        List<?> entities;
+        try {
+            entities = schema.getAllEntitiesProvider().get();
+        } catch (Exception e) {
+            return Optional.empty();
+        }
+        if (entities == null || entities.isEmpty()) {
+            return Optional.empty();
+        }
+
+        EntityLookupResult bestResult = null;
+        int maxMatchedLength = 0;
+
+        for (Object rawEntity : entities) {
+            Object entity = unproxy(rawEntity);
+            Long id = extractEntityId(entity);
+            if (id == null) continue;
+            String displayName = resolveDisplayName(entity, type);
+
+            for (String alias : extractEntitySearchAliases(entity, type)) {
+                String normAlias = stripAccents(alias.toLowerCase()).trim();
+                if (normAlias.length() < 2) continue;
+
+                if (normQuery.matches(".*\\b" + Pattern.quote(normAlias) + "\\b.*")
+                        || (normAlias.length() >= 4 && normQuery.contains(normAlias))) {
+                    if (normAlias.length() > maxMatchedLength) {
+                        maxMatchedLength = normAlias.length();
+                        bestResult = new EntityLookupResult(type, id, displayName, alias);
+                    }
+                }
+            }
+        }
+
+        return Optional.ofNullable(bestResult);
+    }
+
+    public Optional<EntityLookupResult> findEntity(String naturalQuery) {
+        if (naturalQuery == null || naturalQuery.isBlank()) {
+            return Optional.empty();
+        }
+        EntityLookupResult bestResult = null;
+        int maxMatchedLength = 0;
+
+        for (EntityType type : schemaRegistry.keySet()) {
+            var opt = findEntity(type, naturalQuery);
+            if (opt.isPresent()) {
+                EntityLookupResult res = opt.get();
+                int len = res.matchedAlias() != null ? res.matchedAlias().length() : 0;
+                if (len > maxMatchedLength) {
+                    maxMatchedLength = len;
+                    bestResult = res;
+                }
+            }
+        }
+
+        return Optional.ofNullable(bestResult);
+    }
+
+    public Long resolveEntityId(EntityType type, String naturalQuery) {
+        return findEntity(type, naturalQuery).map(EntityLookupResult::id).orElse(null);
+    }
+
+    public String renderEntityAnswer(EntityType type, Long entityId, String naturalQuery, User currentUser) {
+        EntitySchemaDescriptor schema = schemaRegistry.get(type);
+        if (schema == null || entityId == null) {
+            return "Hệ thống chưa tìm thấy thông tin đối tượng được yêu cầu.";
+        }
+        Optional<FieldDescriptor> matchedField = matchField(type, naturalQuery);
+        if (matchedField.isPresent()) {
+            FieldDescriptor field = matchedField.get();
+            boolean isGeneralQuery = isGeneralInfoQuery(naturalQuery);
+            boolean isNameField = isIdentityOrNameField(field.getFieldName());
+            if (isGeneralQuery && isNameField) {
+                return renderEntityDetail(type, entityId, null, currentUser);
+            }
+            return renderSingleFieldAnswer(type, entityId, field, currentUser);
+        }
+        return renderEntityDetail(type, entityId, null, currentUser);
+    }
+
+    private boolean isGeneralInfoQuery(String naturalQuery) {
+        if (naturalQuery == null) return false;
+        String norm = stripAccents(naturalQuery.toLowerCase());
+        return norm.matches(".*\\b(?:thong tin|chi tiet|tong quan|gioi thieu|ho so)\\b.*");
+    }
+
+    private boolean isIdentityOrNameField(String fieldName) {
+        if (fieldName == null) return false;
+        return switch (fieldName) {
+            case "branchName", "departmentName", "fullName", "shiftName", "typeName" -> true;
+            default -> false;
+        };
+    }
+
+    private Long extractEntityId(Object entity) {
+        if (entity == null) return null;
+        try {
+            Method m = entity.getClass().getMethod("getId");
+            Object idVal = m.invoke(entity);
+            if (idVal instanceof Long l) return l;
+            if (idVal instanceof Number n) return n.longValue();
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    private List<String> extractEntitySearchAliases(Object rawEntity, EntityType type) {
+        Object entity = unproxy(rawEntity);
+        if (entity == null) return Collections.emptyList();
+        List<String> aliases = new ArrayList<>();
+        String displayName = resolveDisplayName(entity, type);
+        if (!displayName.isBlank()) {
+            aliases.add(displayName);
+            String core = displayName.replaceAll("\\s*\\(.*\\)", "").trim();
+            if (!core.isEmpty() && !core.equalsIgnoreCase(displayName)) {
+                aliases.add(core);
+            }
+        }
+
+        if (entity instanceof Branch b) {
+            if (b.getBranchCode() != null) aliases.add(b.getBranchCode());
+            if (Boolean.TRUE.equals(b.getIsHeadquarters())) {
+                aliases.addAll(List.of("trụ sở chính", "tru so chinh", "tsc", "trụ sở"));
+            }
+        } else if (entity instanceof Department d) {
+            if (d.getDepartmentCode() != null) aliases.add(d.getDepartmentCode());
+            if (d.getDomain() != null) aliases.add(d.getDomain());
+            if (d.getDepartmentName() != null) {
+                String core = d.getDepartmentName().replaceAll("^(?iu)(?:phòng|ban|bộ phận|bo phan)\\s+", "").trim();
+                if (!core.isEmpty()) aliases.add(core);
+            }
+        } else if (entity instanceof Shift s) {
+            if (s.getShiftCode() != null) aliases.add(s.getShiftCode());
+        } else if (entity instanceof LeaveType lt) {
+            if (lt.getTypeCode() != null) aliases.add(lt.getTypeCode());
+        } else if (entity instanceof Policy p) {
+            if (p.getCategory() != null) aliases.add(p.getCategory());
+        } else if (entity instanceof JobTitle jt) {
+            if (jt.getTitleCode() != null) aliases.add(jt.getTitleCode());
+        } else if (entity instanceof User u) {
+            if (u.getEmail() != null) aliases.add(u.getEmail());
+        }
+
+        return aliases;
     }
 
     private String stripAccents(String s) {

@@ -1,5 +1,139 @@
 # Issue Log
 
+## IL-107 — Dải ngày tùy biến bị cắt cụt về ngày đầu tiên và từ ngữ lịch sự kéo nhầm vector về miền quỹ phép
+
+- Status: Resolved
+- Severity: High
+- Module: core-backend / chatbot
+- Tags: `chatbot`, `date-range`, `schedule-attribution`, `llm-focus-context`, `elliptical-followup`
+- First seen: 2026-11-08
+- Last seen: 2026-11-08
+- Recurrence: 0
+
+### Symptom
+- Người dùng hỏi "cho tôi xin lịch làm từ ngày 01/11 đến ngày 08/11/2026": Bot chỉ trả lời duy nhất ngày 01/11/2026 ("Ngày 01/11/2026 bạn không có ca làm việc nào được phân công trên hệ thống").
+- Người dùng gõ "cho tôi xin lịch là từ ngày 01/11 đến ngày 08/11/2026": Bot trả về số ngày phép năm khả dụng (LEAVE_BALANCE) thay vì lịch phân ca làm việc.
+- Người dùng hỏi nối tiếp "thông tin các phòng ban trong này" hoặc câu hỏi cụt "phòng ban ??": LLM không có ngữ cảnh tiêu điểm của lượt trước nên tự ý gán ALL_TENANT (quét 11 nhân sự công ty) hoặc rơi về mặc định phòng ban cá nhân của người đăng nhập.
+
+### Root cause
+- Verified: `extractTimeWindow` chỉ có regex tìm ngày đơn lẻ (`ngày dd/MM`), không có regex cho mẫu dải ngày (`từ ngày dd/MM đến ngày dd/MM/yyyy`). Do đó khi gặp dải ngày, hệ thống chỉ lấy ngày đầu tiên `01/11/2026` và bỏ qua ngày kết thúc.
+- Verified: `detectProjections` thiếu quy tắc ưu tiên cho các từ khóa lịch làm việc (*"lịch"*, *"lịch làm"*, *"lịch là"*, *"phân ca"*), khiến từ *"xin"* kéo vector embedding sang `LEAVE_BALANCE`.
+- Verified: Tầng 1 LLM Model Decoder (`tryCompileWithModel`) chỉ truyền câu hỏi trần trụi và instruction tĩnh, không truyền tiêu điểm hội thoại (`TurnSnapshot focus`) từ `ConversationEntityMemory`.
+
+### Resolution
+- Trong `SemanticConditionCompiler.extractTimeWindow`: Bổ sung regex bóc tách dải ngày (`"từ (ngày) dd/MM đến (ngày) dd/MM/yyyy"`), trả về `TimeWindow.range("RANGE", d1, d2)`.
+- Trong `SemanticConditionCompiler.detectProjections`: Ánh xạ ưu tiên `asksSchedule` cho các câu hỏi có từ khóa *"lịch"*, *"ca làm việc"* thành `AttributeKey.ASSIGNED_SHIFT`.
+- Trong `StructuredQueryPlanDecoder`: Bổ sung `instruction(TurnSnapshot focus)` đưa `resolvedBranch`, `resolvedDepartment`, `resolvedUsers` vào prompt của LLM kèm quy tắc bắt buộc cho các đại từ chỉ định (*"trong này"*, *"ở đây"*, *"tại đây"*).
+- Trong `SemanticConditionCompiler`: Bổ sung `SHORT_ENTITY_INQUIRY_PATTERN` kế thừa tiêu điểm thực thể tổ chức cho các câu hỏi rút gọn/cụt (*"phòng ban ??"*).
+
+### Prevention / Verification
+- Unit test `SemanticConditionCompilerTest` và `QueryPlanExecutorTest` đạt BUILD SUCCESS 35/35 tests.
+- Rebuild và deploy Docker backend container `attendance-core-backend`.
+
+## IL-106 — Phạm vi thời gian tuần bị co về một ngày đơn lẻ, thiếu báo cáo phân rã từng ngày và đổ xô danh bạ nhân sự ngoài ý muốn
+
+- Status: Resolved
+- Severity: High
+- Module: core-backend / chatbot
+- Tags: `chatbot`, `temporal-window`, `day-by-day-schedule`, `multi-clause`, `directory-suppression`, `relation-coercion`
+- First seen: 2026-11-08
+- Last seen: 2026-11-08
+- Recurrence: 0
+
+### Symptom
+- Người dùng hỏi "cho tôi xin lịch làm việc tuần sau" hoặc "tuần này, trạng thái chấm công của tôi như nào": Bot chỉ trả lời về một ngày duy nhất (ví dụ: ngày 15/11/2026 hoặc 09/11/2026 không có ca) thay vì liệt kê chi tiết từng ngày trong tuần.
+- Nhãn ngày bị lặp từ kỳ lạ: `"Hôm nay (Hôm nay (08/11/2026))"`.
+- Người dùng hỏi "địa chỉ của trụ sở chính": Bot trả lời địa chỉ nhưng lại tự ý append danh sách tất cả nhân sự trực thuộc trụ sở chính.
+- Câu ghép có nhiều mệnh đề ($N$ mệnh đề) bị giới hạn bởi logic so sánh cứng 2 kế hoạch (`plan0` vs `plan1`).
+- Câu hỏi "các phòng ban bên trong nó" khi chủ thể là Chi nhánh bị báo lỗi: `Không xác định được quan hệ cần tra cứu từ câu hỏi này` do `RelationCondition` từ chối `RelationOp.DEPARTMENT` (singular) trên chủ thể `EntityType.BRANCH`.
+
+### Root cause
+- Verified: Prompt của Stage 1 Model Decoder thiếu các định danh tuần (`THIS_WEEK`, `NEXT_WEEK`, `LAST_WEEK`), khiến LLM tự ý chọn một ngày cụ thể (Chủ Nhật hoặc Thứ Hai) làm `SPECIFIC date`. Cần đồng bộ dải ngày với bộ phân tích thời gian tất định (`extractTimeWindow`).
+- Verified: `ScheduleDomainAttributeProvider` và `AttendanceDomainAttributeProvider` chỉ kết xuất một câu tóm tắt đơn cho cả dải ngày, thiếu vòng lặp phân rã chi tiết từng ngày từ Thứ Hai đến Chủ Nhật.
+- Verified: `QueryPlanExecutor` tự động append danh sách nhân sự ứng viên (`candidateUserIds`) mỗi khi tra cứu `BRANCH` hoặc `DEPARTMENT` ngay cả khi người dùng chỉ hỏi thuộc tính (địa chỉ, mô tả, thông tin chung).
+- Verified: Khi chủ thể là `BRANCH`, vector quan hệ có thể nhận diện từ "phòng ban" thành `RelationOp.DEPARTMENT` (vốn chỉ áp dụng cho chủ thể `USER`), trong khi quan hệ hợp lệ từ `BRANCH` đến danh sách phòng ban là `RelationOp.DEPARTMENTS`.
+
+### Resolution
+- Trong `StructuredQueryPlanDecoder` và `SemanticConditionCompiler`: Đồng bộ hóa token tuần `THIS_WEEK`, `NEXT_WEEK`, `LAST_WEEK` và đồng bộ projection time window với bộ phân tích thời gian tất định.
+- Trong `ScheduleDomainAttributeProvider` và `AttendanceDomainAttributeProvider`: Khi `window.isRange()`, lặp tuần tự từng ngày từ `startDate` đến `endDate` (Thứ Hai đến Chủ Nhật) và kết xuất danh sách dạng gạch đầu dòng chi tiết cho từng ngày (ca làm việc cụ thể hoặc "Nghỉ (Không có ca làm việc)"; trạng thái điểm danh cụ thể hoặc "Chưa có dữ liệu điểm danh").
+- Trong `QueryPlanExecutor`:
+  + Tổng quát hóa thực thi đa mệnh đề cho $N$ câu tùy ý (`MULTI_SUBQUERY_SPLIT_PATTERN`).
+  + Chỉ bổ sung danh sách nhân sự liên hệ khi câu hỏi thực sự hỏi về thành viên/nhân viên (`DIRECTORY_MEMBER_REFERENCE`).
+  + Chuẩn hóa ép kiểu quan hệ (Type Coercion): khi chủ thể là `BRANCH`, tự động ép `RelationOp.DEPARTMENT` thành `RelationOp.DEPARTMENTS` trong `detectRelationSteps` và `normalizePlan`.
+  + Bổ sung `renderDepartmentsOfBranch` kết xuất danh sách các phòng ban trực thuộc chi nhánh (kèm mã và trưởng phòng).
+  + Sửa lỗi lặp từ ngày `"Hôm nay (Hôm nay (...))"`.
+
+### Prevention / Verification
+- Unit test `SemanticConditionCompilerTest` và `QueryPlanExecutorTest` đạt BUILD SUCCESS 35/35 tests.
+- Kiểm thử tích hợp trực tiếp qua API container:
+  + `cho tôi xin thông tin của trụ sở chính và các phòng ban bên trong nó` -> Trả về thẻ thông tin TSC (không kèm nhân sự) + Danh sách đầy đủ 3 phòng ban trực thuộc.
+  + `địa chỉ của trụ sở chính` -> Trả về duy nhất địa chỉ Keangnam, không kèm nhân viên.
+  + `cho tôi xin lịch làm việc tuần sau` -> Liệt kê đầy đủ 7 ngày từ Thứ Hai (09/11) đến Chủ Nhật (15/11).
+  + `tuần này, trạng thái chấm công của tôi như nào` -> Liệt kê đầy đủ 7 ngày từ Thứ Hai (02/11) đến Chủ Nhật (08/11), nhãn ngày chuẩn xác.
+
+## IL-105 — Hardcode so khớp từ ngữ riêng lẻ và phân mảnh xử lý rẽ nhánh cho từng loại thực thể
+
+- Status: Resolved
+- Severity: High
+- Module: core-backend / chatbot
+- Tags: `chatbot`, `generalization`, `svo-grammar`, `entity-schema-registry`, `zero-hardcoding`
+- First seen: 2026-11-08
+- Last seen: 2026-11-08
+- Recurrence: 0
+
+### Symptom
+- Việc so khớp từ ngữ cục bộ (ví dụ: regex blacklist `xin thông tin`, `xin địa chỉ`...) và xử lý riêng rẽ từng loại thực thể (`isBranchDirectoryInquiry`, `isDepartmentDirectoryInquiry`) dẫn đến tình trạng chắp vá hardcode, dễ lỗi khi có câu hỏi mới hoặc thực thể mới.
+- Câu hỏi tra cứu thuộc tính thực thể đơn lẻ (ví dụ: "cho tôi xin thông tin của trụ sở chính") bị bộ điều kiện lọc hiểu nhầm thành điều kiện lọc nhân viên nộp đơn nghỉ phép do từ "xin" bị so khớp từ riêng lẻ với anchor `đơn xin nghỉ phép`.
+- `QueryPlanExecutor` phải duy trì các hàm render riêng rẽ cho từng loại thực thể thay vì đa hình tổng quát.
+
+### Root cause
+- Verified: Hệ thống thiếu Khung phân tích Cú pháp & Ngữ dụng Tổng quát (S-V-O & Pragmatic Action Frame). Không phân biệt được mục đích hành động chính (Pragmatic Action) giữa `INQUIRY` (tra cứu thông tin thuộc tính của 1 đối tượng) với `FILTER` (lọc tập hợp theo vị ngữ điều kiện).
+- Verified: `EntitySchemaRegistry` chưa có bộ chỉ mục và tra cứu động tổng quát cho toàn bộ thực thể (`Branch`, `Department`, `Shift`, `LeaveType`, `Policy`, `JobTitle`, `User`), dẫn đến việc `detectSeed` và `QueryPlanExecutor` phải viết mã tra cứu và render riêng cho từng entity type.
+
+### Resolution
+- Xây dựng Khung Ngữ pháp Tổng quát S-V-O (`GrammaticalFrame` và `GrammaticalQueryAnalyzer`):
+  + Phân loại rõ Subject Role (`INDIVIDUAL` vs `COLLECTIVE`) và Pragmatic Action (`INQUIRY`, `VERIFY`, `FILTER`, `COUNT`, `RANK`).
+  + Thiết lập Định lý Ngữ pháp Cốt lõi: Khi hành động là `INQUIRY` hoặc `VERIFY` trên một Chủ thể đơn lẻ (`requiresConditionTree() == false`), Cây điều kiện (`ConditionNode`) bắt buộc bằng `null`.
+  + Triệt tiêu hoàn toàn sự lẫn lộn giữa động từ yêu cầu thông tin ("xin") và đơn nghỉ phép ("nghỉ").
+- Xây dựng Universal Dynamic Entity Lookup & Dispatcher trong `EntitySchemaRegistry`:
+  + Cung cấp `findEntity(String)` và `findEntity(EntityType, String)` tra cứu động mọi thực thể trong DB theo tên, mã và bí danh (Longest Match Wins).
+  + Cung cấp `renderEntityAnswer(type, id, query, currentUser)` đa hình hóa việc hiển thị trường cụ thể hoặc chi tiết tổng thể.
+- Xóa bỏ toàn bộ các phương thức hardcode riêng rẽ `isBranchDirectoryInquiry`, `renderBranchDirectoryAnswer`, `isDepartmentDirectoryInquiry`, `renderDepartmentDirectoryAnswer` trong `QueryPlanExecutor`.
+
+### Prevention / Verification
+- Test `GrammaticalFrameworkTest` xác minh đầy đủ 7 kịch bản ngữ pháp S-V-O và tra cứu đa thực thể tổng quát. 51/51 tests chatbot đạt PASS.
+
+## IL-104 — ByteBuddy Hibernate Proxy Reflection khiến thuộc tính tổ chức bị Null và làm đứt chuỗi hội thoại đa lượt
+
+- Status: Resolved
+- Severity: High
+- Module: core-backend / chatbot
+- Tags: `chatbot`, `hibernate-proxy`, `reflection`, `multi-turn-memory`, `single-source-of-truth`
+- First seen: 2026-11-08
+- Last seen: 2026-11-08
+- Recurrence: 0
+
+### Symptom
+- Người dùng hỏi "cho tôi xin thông tin của TSC", bot chỉ in mỗi "- Bán kính chấm công cho phép: 100", các trường mã, tên, địa chỉ, người phụ trách đều bị thiếu.
+- Câu hỏi lược giản nối tiếp "địa chỉ đâu" bị mất ngữ cảnh, bot hỏi ngược lại "Bạn đang hỏi về địa chỉ của ai?".
+- Khi hỏi lại "cho tôi xin địa chỉ của trụ sở chính", bot trả lời 2 địa chỉ sai khác nhau ở 2 lần (Viettel CMT8, Viwaseen Tố Hữu), hoặc trả lời "chưa có thông tin trong hệ thống tra cứu".
+
+### Root cause
+- Verified: `EntitySchemaRegistry` dùng reflection đọc trực tiếp `field.get(target)`. Khi thực thể JPA được tải qua proxy ByteBuddy, các trường đối tượng đều bằng `null`, chỉ có trường nguyên thủy có giá trị default (`radiusMeters = 100.0`) được đọc ra.
+- Khi dữ liệu DB trả về rỗng, hệ thống không đóng luồng mà chuyển tiếp sang Gemini LLM (Đường 2). Do Vector Store không có văn bản chứa địa chỉ Keangnam, Gemini tự ý suy diễn (hallucination) ra địa chỉ Viwaseen và Viettel.
+- Stage 1 Model Parser nhận câu "địa chỉ đâu" cô lập không có ngữ cảnh, tự tiện gán `seed: SELF`, bỏ qua Stage 2 và `ConversationEntityMemory`.
+
+### Resolution
+- Trong `EntitySchemaRegistry`: Thêm unwrap proxy `Hibernate.unproxy(target)` và ưu tiên invoke JavaBean getter (`getX()`, `isX()`).
+- Trong `SemanticConditionCompiler`:
+  + Phân tích mục đích ngữ nghĩa của động từ *"xin"*: Tách biệt cụm từ đệm giao tiếp (*"cho tôi xin thông tin"*, *"xin địa chỉ"*) khỏi mục đích đơn nghỉ phép (*"xin nghỉ"*, *"đơn xin nghỉ phép"*).
+  + Từ chối plan Stage 1 gán `SELF` khi câu hỏi khớp `ELLIPTICAL_PATTERN` và memory đang lưu thực thể tiêu điểm; chuyển sang Stage 2 kế thừa `CONTEXT_BRANCH` / `CONTEXT_DEPARTMENT` / `CONTEXT_USER`.
+- Trong `PolicyChatService`: Mở rộng `isAuthoritativeDirectoryQuery` và `isAuthoritativeTemporalOrAttendanceQuery` đóng luồng sớm trực tiếp từ DB, không gửi sang LLM đối với dữ liệu thực thể / nghiệp vụ cá nhân đã có từ DB.
+- Mở rộng `TimeWindow` hỗ trợ khoảng tuần (`thisWeek()`, `nextWeek()`) cho `ScheduleDomainAttributeProvider`.
+
+### Prevention / Verification
+- Test `EntitySchemaRegistryProxyAndMultiTurnTest` xác nhận đọc địa chỉ Keangnam chuẩn xác, câu hỏi rút gọn "địa chỉ đâu" kế thừa đúng `CONTEXT_BRANCH`, và `TimeWindow` phân tách tuần từ Thứ Hai đến Chủ Nhật. 43/43 tests chatbot đạt PASS.
+
 ## IL-103 — Hỏi tiếp về chấm công lãnh đạo bị trả bằng chấm công của người hỏi
 
 - Status: Resolved

@@ -1,5 +1,46 @@
 # Changelog
 
+2026-11-08 ; Feature & BugFix - Bổ sung Nhận diện Dải Ngày Tùy biến (Date Range), Tiêu điểm Ngữ cảnh Đa lượt vào LLM Prompt và Ánh xạ Lịch làm việc
+
+#### Mô tả:
+- **Bổ sung Bộ nhận diện Dải ngày Tùy biến (Arbitrary Date Range Parser):**
+  - Trong `SemanticConditionCompiler.extractTimeWindow`: Bổ sung regex bóc tách dải ngày đa dạng (`"từ (ngày) dd/MM đến (ngày) dd/MM/yyyy"`, `"dd/MM - dd/MM/yyyy"`), trả về `TimeWindow.range("RANGE", d1, d2)` thay vì bị cắt cụt về ngày đầu tiên.
+  - Phối hợp với `ScheduleDomainAttributeProvider` và `QueryPlanExecutor` để duyệt và báo cáo chi tiết từng ngày trong khoảng thời gian người dùng yêu cầu.
+- **Ánh xạ Ưu tiên Thuộc tính Lịch phân ca (`ASSIGNED_SHIFT`):**
+  - Trong `SemanticConditionCompiler.detectProjections`: Khi câu hỏi chứa từ khóa phân ca/lịch làm việc (*"lịch"*, *"lịch làm"*, *"lịch là"*, *"phân ca"*) mà không chứa từ khóa nghỉ phép, hệ thống ưu tiên tuyệt đối thuộc tính `ASSIGNED_SHIFT`, triệt tiêu hoàn toàn việc từ ngữ lịch sự (*"cho tôi xin..."*) kéo nhầm vector về miền `LEAVE_BALANCE`.
+- **Truyền Tiêu điểm Ngữ cảnh Đa lượt (Active Focus Context) sang Tầng 1 LLM:**
+  - Trong `StructuredQueryPlanDecoder`: Cung cấp `instruction(TurnSnapshot focus)` đưa các thực thể tiêu điểm gần nhất (`resolvedBranch`, `resolvedDepartment`, `resolvedUsers`) vào prompt của LLM.
+  - Bổ sung quy tắc bắt buộc cho LLM: khi người dùng dùng đại từ chỉ địa điểm/đối tượng (*"trong này"*, *"ở đây"*, *"tại đây"*, *"bên trong nó"*), bắt buộc gán `seedType = CONTEXT_BRANCH` thay vì `ALL_TENANT`.
+- **Bổ sung Nhận diện Câu hỏi Rút gọn / Cụt (`SHORT_ENTITY_INQUIRY_PATTERN`):**
+  - Trong `SemanticConditionCompiler`: Hỗ trợ các câu hỏi cụt chỉ có tên thực thể kèm dấu hỏi (*"phòng ban ??"*, *"chi nhánh ?"*), kế thừa ngay tiêu điểm thực thể tổ chức từ `ConversationEntityMemory`.
+
+2026-11-08 ; Feature & BugFix - Mở rộng Thực thi Đa Mệnh đề N Câu, Báo cáo Lịch & Điểm danh Từng ngày theo Tuần, và Phân định Danh sách Phòng ban
+
+#### Mô tả:
+- **Khắc phục và Tổng quát hóa Thực thi Đa Mệnh đề (Arbitrary $N$ Multi-clause Subqueries):**
+  - Trong `QueryPlanExecutor`: Thay thế giới hạn so sánh 2 kế hoạch bằng thuật toán chia nhỏ và thực thi đa mệnh đề tùy ý ($N$ câu). Phân tách các mệnh đề độc lập qua các liên từ kết hợp (*"và"*, *"đồng thời"*, *"còn"*, dấu chấm phẩy, xuống dòng), xử lý tuần tự từng mệnh đề và nối kết quả trả lời liền mạch, chính xác.
+- **Báo cáo Lịch làm việc và Điểm danh Chi tiết Từng Ngày (Day-by-Day Breakdown for Weekly Windows):**
+  - Trong `ScheduleDomainAttributeProvider`: Khi phạm vi thời gian là dải ngày (`THIS_WEEK`, `NEXT_WEEK`, `LAST_WEEK`), lặp tuần tự từng ngày từ Thứ Hai đến Chủ Nhật và báo cáo chi tiết từng ngày có ca hay không có ca làm việc.
+  - Trong `AttendanceDomainAttributeProvider`: Hỗ trợ báo cáo điểm danh từng ngày cho toàn bộ tuần/tháng.
+- **Phân định Chuẩn xác Truy vấn Danh sách Phòng ban theo Chi nhánh:**
+  - Hỗ trợ quan hệ `RelationOp.DEPARTMENTS` trong `QueryPlanExecutor` khi truy vấn danh sách phòng ban của chi nhánh/trụ sở, kết xuất đầy đủ mã phòng, tên phòng và trưởng phòng thay vì đổ ra danh sách nhân viên.
+
+2026-11-08 ; Feature & BugFix - Khắc phục Hibernate Proxy Reflection và Chuẩn hóa Chuỗi Ngữ cảnh Đa lượt Đa miền
+
+#### Mô tả:
+- **Khắc phục Lỗi Reflection Đọc Trực tiếp Field trên Hibernate Proxy:**
+  - Trong `EntitySchemaRegistry`: Bổ sung cơ chế unwrap proxy `unproxy(Object entity)` (`Hibernate.unproxy`) và dynamic method invocation (`getX()`, `isX()`) thay vì dùng `field.get(target)`. Giải quyết triệt để lỗi ByteBuddy Proxy trả về `null` cho các trường đối tượng/chuỗi (`branchCode`, `branchName`, `address`, `manager`) trên toàn bộ 8 Entity Schemas.
+- **Khắc phục Đứt gãy Chuỗi Hội thoại Ngữ cảnh Đa lượt (Multi-turn Context Chain):**
+  - Trong `SemanticConditionCompiler`: Bổ sung cơ chế phân tích mục đích ngữ nghĩa (Semantic Intent Validation), loại bỏ hoàn toàn việc vector embedding bắt nhầm các câu hỏi giao tiếp lịch sự (*"cho tôi xin thông tin"*).
+  - Khắc phục Stage 1 Model Parser tự tiện gán `seed: SELF` cho câu hỏi lược giản nối tiếp (`ELLIPTICAL_PATTERN`). Kế thừa chính xác `CONTEXT_BRANCH`, `CONTEXT_DEPARTMENT` hoặc `CONTEXT_USER` từ `ConversationEntityMemory`.
+- **Mở rộng Chiều Thời gian Trực giao (Orthogonal TimeWindow) cho Khoảng Tuần/Tháng:**
+  - Mở rộng `TimeWindow` hỗ trợ Date Range (`startDate`, `endDate`, `isRange()`) và các factory methods: `thisWeek()`, `nextWeek()`, `lastWeek()`, `thisMonth()`.
+- **Phân luồng Single Source of Truth & Đóng luồng sớm (Direct Return):**
+  - Trong `PolicyChatService`: Mở rộng `isAuthoritativeDirectoryQuery` và `isAuthoritativeTemporalOrAttendanceQuery` đóng luồng sớm cho toàn bộ các thuộc tính nghiệp vụ đã được DB đối chiếu, loại bỏ hoàn toàn việc model Gemini LLM tự ý viết lại hay bịa đặt địa chỉ.
+- **Xác minh kiểm thử:**
+  - Bổ sung test suite `EntitySchemaRegistryProxyAndMultiTurnTest` xác nhận unwrap proxy, multi-turn 2 lượt và dải ngày tuần.
+
+
 2026-11-08 ; Feature & Refactored - Mở rộng Toàn diện Annotation-Driven Entity Schema sang Ca làm việc, Nghỉ phép, Quy chế và Chức danh
 
 #### Mô tả:

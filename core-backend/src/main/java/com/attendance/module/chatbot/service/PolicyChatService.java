@@ -179,13 +179,19 @@ public class PolicyChatService {
         QueryPlanExecutor.ExecutionResult queryExecution = null;
         if (queryPlanExecutor != null && currentUser != null) {
             try {
+                log.info("\n======================================================\n[DUONG_1_DATABASE_ENGINE] BẮT ĐẦU THỰC THI TRUY VẤN CSDL\n- Người hỏi: {} (ID: {})\n- Câu hỏi: '{}'\n======================================================",
+                        currentUser.getEmail(), currentUser.getId(), userMessage);
                 queryExecution = queryPlanExecutor.execute(userMessage, currentUser);
+                log.info("[DUONG_1_DATABASE_ENGINE] KẾT QUẢ THỰC THI: Status={}, RenderedAnswer='{}'",
+                        queryExecution != null ? queryExecution.status() : "null",
+                        queryExecution != null ? queryExecution.renderedAnswer() : "null");
             } catch (Exception e) {
-                log.debug("QueryPlanExecutor execution skipped: {}", e.getMessage());
+                log.warn("[DUONG_1_DATABASE_ENGINE] BỎ QUA DO LỖI: {}", e.getMessage());
             }
         }
 
         if (queryExecution != null && queryExecution.status() != QueryPlanExecutor.ResolutionStatus.ANSWER) {
+            log.info("[DUONG_1_DATABASE_ENGINE] Trả về trực tiếp trạng thái đặc biệt: {}", queryExecution.status());
             return ChatResponse.builder()
                     .reply(ConversationReplyComposer.compose(queryExecution))
                     .fallback(false)
@@ -235,6 +241,7 @@ public class PolicyChatService {
         // Danh bạ đã được truy vấn và kiểm quyền là nguồn sự thật. Model chỉ phân tích câu hỏi,
         // không được phủ định phòng ban hoặc nhân sự công vụ đã tìm thấy.
         if (isAuthoritativeDirectoryQuery(queryExecution)) {
+            log.info("[DUONG_1_DATABASE_ENGINE] ĐÓNG LUỒNG SỚM (DIRECT RETURN): Khớp truy vấn danh bạ chuẩn xác, bỏ qua Đường 2 RAG/LLM.");
             return ChatResponse.builder()
                     .reply(ConversationReplyComposer.compose(queryExecution))
                     .fallback(false)
@@ -246,6 +253,7 @@ public class PolicyChatService {
         // Kết quả tra cứu dữ liệu thời gian cụ thể (hôm qua, ngày mai, ngày cụ thể) hoặc chấm công / ca kíp cá nhân
         // đã được executor đối chiếu trực tiếp từ cơ sở dữ liệu. Trả lời ngay, không để model viết lại hay suy diễn sai.
         if (isAuthoritativeTemporalOrAttendanceQuery(queryExecution)) {
+            log.info("[DUONG_1_DATABASE_ENGINE] ĐÓNG LUỒNG SỚM (DIRECT RETURN): Khớp truy vấn thời gian/chấm công chuẩn xác, bỏ qua Đường 2 RAG/LLM.");
             return ChatResponse.builder()
                     .reply(ConversationReplyComposer.compose(queryExecution))
                     .fallback(false)
@@ -282,9 +290,12 @@ public class PolicyChatService {
 
         // 4. Tìm kiếm vector quy chế (RAG Retrieval) nếu câu hỏi có liên quan đến chính sách/quy chế hoặc không có context cá nhân
         Set<Long> authorizedPolicyIds = resolveAuthorizedPolicyIds(currentUser);
+        log.info("\n======================================================\n[DUONG_2_VECTOR_RAG_LLM] BẮT ĐẦU TÌM KIẾM VECTOR QUY CHẾ\n- Câu hỏi: '{}'\n- AuthorizedPolicyIds: {}\n======================================================",
+                userMessage, authorizedPolicyIds);
         List<PolicyEmbeddingService.ScoredChunk> relevantChunks = (embeddingService != null)
                 ? embeddingService.searchRelevantChunks(userMessage, authorizedPolicyIds, TOP_K, SIMILARITY_THRESHOLD)
                 : Collections.emptyList();
+        log.info("[DUONG_2_VECTOR_RAG_LLM] Số chunk quy chế tìm thấy: {}", relevantChunks.size());
 
         List<ChatResponse.SourceItem> sourceItems = new ArrayList<>();
         StringBuilder policyContextBuilder = new StringBuilder();
@@ -341,7 +352,9 @@ public class PolicyChatService {
         if (chatClient != null && chatClient.isAvailable()) {
             String systemInstruction = getSystemInstruction();
             String userPrompt = buildUnifiedPrompt(userMessage, inquiryContext, queryExecution, policyContextBuilder.toString(), currentUser);
+            log.info("\n======================================================\n[DUONG_2_VECTOR_RAG_LLM] GỬI PROMPT ĐẾN GEMINI LLM:\n{}\n======================================================", userPrompt);
             String replyText = chatClient.generateResponse(systemInstruction, userPrompt);
+            log.info("[DUONG_2_VECTOR_RAG_LLM] KẾT QUẢ TRẢ VỀ TỪ GEMINI LLM:\n{}", replyText);
 
             if (replyText != null && !replyText.isBlank()) {
                 return ChatResponse.builder()
@@ -420,7 +433,18 @@ public class PolicyChatService {
         if (execution == null || execution.plan() == null || execution.renderedAnswer() == null
                 || execution.renderedAnswer().isBlank()) return false;
         var plan = execution.plan();
-        if (plan.conditionTree() != null || plan.projections() == null || plan.projections().isEmpty()) return false;
+        if (plan.conditionTree() != null) return false;
+
+        // Nếu là truy vấn chi nhánh / trụ sở / phòng ban đã được kết xuất từ DB
+        if (plan.subjectPipeline() != null && plan.subjectPipeline().seed() != null) {
+            SeedType st = plan.subjectPipeline().seed().type();
+            if (st == SeedType.NAMED_BRANCH || st == SeedType.CONTEXT_BRANCH
+                    || st == SeedType.NAMED_DEPARTMENT || st == SeedType.CONTEXT_DEPARTMENT) {
+                return true;
+            }
+        }
+
+        if (plan.projections() == null || plan.projections().isEmpty()) return false;
         if (plan.projections().stream().anyMatch(p -> p.attribute() == null
                 || p.attribute().domain() != BusinessDomain.AUTH || !p.attribute().isPublic())) return false;
         // USER_FULL_NAME là projection mặc định của compiler: chỉ dùng trực tiếp khi đã chỉ rõ
@@ -435,15 +459,15 @@ public class PolicyChatService {
         var plan = execution.plan();
         if (plan.projections() == null || plan.projections().isEmpty()) return false;
 
-        // 1. Nếu câu hỏi có TimeWindow cụ thể không phải ngày hôm nay (ví dụ: ngày mai, hôm qua, ngày 06/11...)
+        // 1. Nếu câu hỏi có TimeWindow cụ thể không phải ngày hôm nay (ví dụ: ngày mai, hôm qua, ngày 06/11, tuần này, tuần sau...)
         boolean hasNonTodayTimeWindow = plan.projections().stream().anyMatch(p ->
-                p.timeWindow() != null && p.timeWindow().date() != null
-                        && !p.timeWindow().date().equals(LocalDate.now()));
+                p.timeWindow() != null && (p.timeWindow().isRange()
+                        || (p.timeWindow().date() != null && !p.timeWindow().date().equals(LocalDate.now()))));
         if (hasNonTodayTimeWindow) {
             return true;
         }
 
-        // 2. Nếu là câu hỏi chấm công hoặc ca kíp đơn lẻ của bản thân (SELF, không quan hệ nhảy, không điều kiện phức tạp)
+        // 2. Nếu là câu hỏi chấm công, ca kíp, ngày phép, ngày công, đi muộn, lương cá nhân của bản thân (SELF, không quan hệ nhảy, không điều kiện phức tạp)
         if (plan.subjectPipeline() != null && plan.subjectPipeline().seed() != null
                 && plan.subjectPipeline().seed().type() == SeedType.SELF
                 && (plan.subjectPipeline().steps() == null || plan.subjectPipeline().steps().isEmpty())
@@ -453,7 +477,13 @@ public class PolicyChatService {
                     || p.attribute() == AttributeKey.CHECKOUT_TIME
                     || p.attribute() == AttributeKey.CHECKIN_STATUS
                     || p.attribute() == AttributeKey.TODAY_CHECKIN_STATUS
-                    || p.attribute() == AttributeKey.ASSIGNED_SHIFT);
+                    || p.attribute() == AttributeKey.ASSIGNED_SHIFT
+                    || p.attribute() == AttributeKey.MONTHLY_LATE_COUNT
+                    || p.attribute() == AttributeKey.LATE_COUNT
+                    || p.attribute() == AttributeKey.MONTHLY_WORKING_DAYS
+                    || p.attribute() == AttributeKey.WORKING_DAYS
+                    || p.attribute() == AttributeKey.LEAVE_BALANCE
+                    || p.attribute() == AttributeKey.BASE_SALARY);
         }
         return false;
     }

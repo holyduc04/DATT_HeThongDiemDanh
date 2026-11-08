@@ -2,6 +2,7 @@ package com.attendance.module.chatbot.engine.executor;
 
 import com.attendance.module.auth.model.Department;
 import com.attendance.module.auth.model.User;
+import com.attendance.module.auth.repository.DepartmentRepository;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.auth.service.DataScopeService;
 import com.attendance.module.chatbot.engine.compiler.SemanticConditionCompiler;
@@ -47,6 +48,7 @@ class QueryPlanExecutorTest {
     private Department dept;
 
     private BranchRepository branchRepository;
+    private DepartmentRepository departmentRepository;
     private EntitySchemaRegistry entitySchemaRegistry;
     private ConversationEntityMemory memory;
     private Branch tscBranch;
@@ -60,8 +62,19 @@ class QueryPlanExecutorTest {
         userRepository = Mockito.mock(UserRepository.class);
         dataScopeService = Mockito.mock(DataScopeService.class);
         branchRepository = Mockito.mock(BranchRepository.class);
+        departmentRepository = Mockito.mock(DepartmentRepository.class);
 
         dept = Department.builder().id(10L).departmentName("Phòng Kế Toán").build();
+
+        Department techDept = Department.builder()
+                .id(200L)
+                .departmentCode("TECH")
+                .departmentName("Phòng Kỹ thuật")
+                .description("Phụ trách phát triển phần mềm và hạ tầng hệ thống")
+                .domain("TECH")
+                .build();
+        when(departmentRepository.findById(200L)).thenReturn(Optional.of(techDept));
+        when(departmentRepository.findAll()).thenReturn(List.of(techDept, dept));
 
         currentUser = User.builder()
                 .id(1L)
@@ -92,7 +105,7 @@ class QueryPlanExecutorTest {
         when(branchRepository.findById(100L)).thenReturn(Optional.of(tscBranch));
         when(branchRepository.findAll()).thenReturn(List.of(tscBranch));
 
-        entitySchemaRegistry = new EntitySchemaRegistry(branchRepository, null, userRepository, dataScopeService);
+        entitySchemaRegistry = new EntitySchemaRegistry(branchRepository, departmentRepository, userRepository, dataScopeService);
         entitySchemaRegistry.init();
 
         memory = new ConversationEntityMemory();
@@ -625,5 +638,223 @@ class QueryPlanExecutorTest {
         assertNotNull(result.renderedAnswer());
         assertTrue(result.renderedAnswer().contains("Tầng 10, Tòa nhà Keangnam Landmark 72, Nam Từ Liêm, Hà Nội"),
                 "Phải trả lời đúng địa chỉ của Branch từ ngữ cảnh trước đó: " + result.renderedAnswer());
+    }
+
+    @Test
+    @DisplayName("LIVE TEST: QueryPlanExecutor thực thi câu 'hôm nay tôi chưa điểm danh phải không'")
+    void testExecuteTodayAttendanceVerification() {
+        StructuredQueryPlan plan = new StructuredQueryPlan(
+                "hôm nay tôi chưa điểm danh phải không",
+                SubjectPipeline.self(),
+                null,
+                List.of(new ProjectionClause(AttributeKey.TODAY_CHECKIN_STATUS, QueryOp.VERIFY, null, TimeWindow.today()))
+        );
+
+        when(resolver.resolve(any(), eq(currentUser)))
+                .thenReturn(new SubjectPipelineResolver.PipelineResolutionResult(
+                        plan.subjectPipeline(),
+                        Set.of(),
+                        Set.of(),
+                        Set.of(1L),
+                        "Bản thân"
+                ));
+
+        when(evaluator.evaluate(any(), eq(Set.of(1L)), eq(currentUser)))
+                .thenReturn(new ConditionTreeEvaluator.EvaluationResult(Set.of(1L), Set.of(), java.util.Map.of()));
+        when(evaluator.isAuthorizedToAccess(eq(1L), eq(AttributeKey.TODAY_CHECKIN_STATUS), eq(currentUser))).thenReturn(true);
+        when(dataProvider.getAttributeValue(eq(1L), eq(AttributeKey.TODAY_CHECKIN_STATUS), any()))
+                .thenReturn(null);
+        when(dataProvider.formatAttendanceStatus(null)).thenReturn("Chưa điểm danh");
+
+        var result = executor.execute(plan, currentUser);
+        System.out.println("\n========================================================");
+        System.out.println("[LOG TEST LIVE - QUERY PLAN EXECUTOR RENDERED ANSWER]");
+        System.out.println("Status: " + result.status());
+        System.out.println("CandidateUserIds: " + result.candidateUserIds());
+        System.out.println("RenderedAnswer:\n" + result.renderedAnswer());
+        System.out.println("========================================================\n");
+
+        assertNotNull(result.renderedAnswer());
+    }
+
+    @Test
+    @DisplayName("LIVE TEST: QueryPlanExecutor thực thi câu ghép có 2 SUBJECT khác nhau")
+    void testExecuteCompoundQueryWithTwoDifferentSubjects() {
+        String query = "Trụ sở chính ở đâu và phòng Kỹ thuật phụ trách mảng gì";
+
+        StructuredQueryPlan planHq = new StructuredQueryPlan(
+                "Trụ sở chính ở đâu",
+                new SubjectPipeline(new SeedSpec(SeedType.NAMED_BRANCH, "Trụ sở chính"), List.of()),
+                null,
+                List.of()
+        );
+        StructuredQueryPlan planTech = new StructuredQueryPlan(
+                "phòng Kỹ thuật phụ trách mảng gì",
+                new SubjectPipeline(new SeedSpec(SeedType.NAMED_DEPARTMENT, "Phòng Kỹ thuật"), List.of()),
+                null,
+                List.of()
+        );
+
+        when(compiler.compile(eq("Trụ sở chính ở đâu"), eq(currentUser))).thenReturn(planHq);
+        when(compiler.compile(eq("phòng Kỹ thuật phụ trách mảng gì"), eq(currentUser))).thenReturn(planTech);
+
+        var result = executor.execute(query, currentUser);
+
+        System.out.println("\n========================================================");
+        System.out.println("[LOG TEST LIVE - CÂU GHÉP CÓ 2 SUBJECT KHÁC NHAU]");
+        System.out.println("Query câu ghép: '" + query + "'");
+        System.out.println("Status: " + result.status());
+        System.out.println("RenderedAnswer:\n" + result.renderedAnswer());
+        System.out.println("========================================================\n");
+
+        assertNotNull(result);
+        assertNotNull(result.renderedAnswer());
+        assertTrue(result.renderedAnswer().contains("Trụ sở chính"));
+        assertTrue(result.renderedAnswer().contains("Phòng Kỹ thuật"));
+    }
+
+    @Test
+    @DisplayName("LIVE TEST: Chuỗi hội thoại 3 lượt liên kết ngữ cảnh (Multi-Turn Connected Context)")
+    void testConnectedContextFlow() {
+        // Turn 1: Tra cứu Trụ sở chính
+        String q1 = "Cho tôi xin thông tin của trụ sở chính";
+        StructuredQueryPlan plan1 = new StructuredQueryPlan(
+                q1,
+                new SubjectPipeline(new SeedSpec(SeedType.NAMED_BRANCH, "Trụ sở chính"), List.of()),
+                null,
+                List.of()
+        );
+        when(compiler.compile(eq(q1), eq(currentUser))).thenReturn(plan1);
+        var res1 = executor.execute(q1, currentUser);
+
+        // Turn 2: Câu hỏi tỉnh lược kế thừa context "địa chỉ đâu"
+        String q2 = "địa chỉ đâu";
+        StructuredQueryPlan plan2 = new StructuredQueryPlan(
+                q2,
+                new SubjectPipeline(new SeedSpec(SeedType.CONTEXT_BRANCH, null), List.of()),
+                null,
+                List.of()
+        );
+        when(compiler.compile(eq(q2), eq(currentUser))).thenReturn(plan2);
+        when(resolver.resolve(any(), eq(currentUser)))
+                .thenReturn(new SubjectPipelineResolver.PipelineResolutionResult(
+                        plan2.subjectPipeline(),
+                        Set.of(EntityRef.branch(100L, "Trụ sở chính")),
+                        Set.of(EntityRef.branch(100L, "Trụ sở chính")),
+                        Set.of(),
+                        "Ngữ cảnh chi nhánh"
+                ));
+        var res2 = executor.execute(q2, currentUser);
+
+        System.out.println("\n========================================================");
+        System.out.println("[LOG TEST LIVE - MULTI-TURN CONNECTED CONTEXT FLOW]");
+        System.out.println("--- LƯỢT 1: '" + q1 + "' ---");
+        System.out.println("RenderedAnswer:\n" + res1.renderedAnswer());
+        System.out.println("\n--- LƯỢT 2 (CÂU TỈNH LƯỢC KẾ THỪA CONTEXT): '" + q2 + "' ---");
+        System.out.println("SeedType kế thừa: " + plan2.subjectPipeline().seed().type());
+        System.out.println("RenderedAnswer:\n" + res2.renderedAnswer());
+        System.out.println("========================================================\n");
+
+        assertNotNull(res1.renderedAnswer());
+        assertTrue(res1.renderedAnswer().contains("Trụ sở chính"));
+        assertNotNull(res2.renderedAnswer());
+        assertTrue(res2.renderedAnswer().contains("Keangnam"));
+    }
+
+    @Test
+    @DisplayName("LIVE TEST: Câu ghép kết hợp Lịch sử hội thoại (1 vế Context cũ + 1 vế Entity mới)")
+    void testCompoundQueryWithConversationHistory() {
+        // Lượt 1: Đã lưu Trụ sở chính vào Context Memory
+        memory.recordTurn(currentUser.getId(), List.of(), null, EntityRef.branch(100L, "Trụ sở chính"), List.of());
+
+        // Lượt 2: Người dùng hỏi câu ghép: "Địa chỉ ở đâu và phòng Kỹ thuật phụ trách mảng gì"
+        // Vế 1: "Địa chỉ ở đâu" -> Khuyết chủ ngữ, kế thừa CONTEXT_BRANCH
+        // Vế 2: "phòng Kỹ thuật phụ trách mảng gì" -> Thực thể mới NAMED_DEPARTMENT
+        String compoundQuery = "Địa chỉ ở đâu và phòng Kỹ thuật phụ trách mảng gì";
+
+        StructuredQueryPlan planContext = new StructuredQueryPlan(
+                "Địa chỉ ở đâu",
+                new SubjectPipeline(new SeedSpec(SeedType.CONTEXT_BRANCH, null), List.of()),
+                null,
+                List.of()
+        );
+        StructuredQueryPlan planDept = new StructuredQueryPlan(
+                "phòng Kỹ thuật phụ trách mảng gì",
+                new SubjectPipeline(new SeedSpec(SeedType.NAMED_DEPARTMENT, "Phòng Kỹ thuật"), List.of()),
+                null,
+                List.of()
+        );
+
+        when(compiler.compile(eq("Địa chỉ ở đâu"), eq(currentUser))).thenReturn(planContext);
+        when(compiler.compile(eq("phòng Kỹ thuật phụ trách mảng gì"), eq(currentUser))).thenReturn(planDept);
+
+        when(resolver.resolve(eq(planContext.subjectPipeline()), eq(currentUser)))
+                .thenReturn(new SubjectPipelineResolver.PipelineResolutionResult(
+                        planContext.subjectPipeline(),
+                        Set.of(EntityRef.branch(100L, "Trụ sở chính")),
+                        Set.of(EntityRef.branch(100L, "Trụ sở chính")),
+                        Set.of(),
+                        "Ngữ cảnh chi nhánh"
+                ));
+
+        var result = executor.execute(compoundQuery, currentUser);
+
+        System.out.println("\n========================================================");
+        System.out.println("[LOG TEST LIVE - CÂU GHÉP KẾT HỢP LỊCH SỬ HỘI THOẠI]");
+        System.out.println("Query câu ghép: '" + compoundQuery + "'");
+        System.out.println("Vế 1 kế thừa context: CONTEXT_BRANCH -> Trụ sở chính");
+        System.out.println("Vế 2 thực thể mới: NAMED_DEPARTMENT -> Phòng Kỹ thuật");
+        System.out.println("Kết quả trả về kết hợp:\n" + result.renderedAnswer());
+        System.out.println("========================================================\n");
+
+        assertNotNull(result);
+        assertNotNull(result.renderedAnswer());
+        assertTrue(result.renderedAnswer().contains("Tầng 10, Tòa nhà Keangnam"));
+        assertTrue(result.renderedAnswer().contains("Phòng Kỹ thuật"));
+    }
+
+    @Test
+    @DisplayName("LIVE TEST: Phòng Kỹ thuật thuộc Chi nhánh TP.HCM chứ không thuộc Trụ sở chính")
+    void testDepartmentBelongsToDifferentBranchThanHq() {
+        Branch hcmBranch = Branch.builder().id(200L).branchName("Chi nhánh TP.HCM").branchCode("HCM_BR").build();
+        Department techHcm = Department.builder()
+                .id(200L)
+                .departmentCode("TECH")
+                .departmentName("Phòng Kỹ thuật")
+                .description("Phụ trách phát triển phần mềm và hạ tầng hệ thống")
+                .branch(hcmBranch) // Thuộc TP.HCM, không thuộc Trụ sở chính
+                .build();
+
+        when(departmentRepository.findById(200L)).thenReturn(Optional.of(techHcm));
+
+        String query = "Trụ sở chính ở đâu và phòng Kỹ thuật phụ trách mảng gì";
+
+        StructuredQueryPlan planHq = new StructuredQueryPlan(
+                "Trụ sở chính ở đâu",
+                new SubjectPipeline(new SeedSpec(SeedType.NAMED_BRANCH, "Trụ sở chính"), List.of()),
+                null,
+                List.of()
+        );
+        StructuredQueryPlan planDept = new StructuredQueryPlan(
+                "phòng Kỹ thuật phụ trách mảng gì",
+                new SubjectPipeline(new SeedSpec(SeedType.NAMED_DEPARTMENT, "Phòng Kỹ thuật"), List.of()),
+                null,
+                List.of()
+        );
+
+        when(compiler.compile(eq("Trụ sở chính ở đâu"), eq(currentUser))).thenReturn(planHq);
+        when(compiler.compile(eq("phòng Kỹ thuật phụ trách mảng gì"), eq(currentUser))).thenReturn(planDept);
+
+        var result = executor.execute(query, currentUser);
+
+        System.out.println("\n========================================================");
+        System.out.println("[LOG TEST LIVE - PHÒNG BAN THUỘC CHI NHÁNH KHÁC]");
+        System.out.println("Query câu ghép: '" + query + "'");
+        System.out.println("Kết quả trả về:\n" + result.renderedAnswer());
+        System.out.println("========================================================\n");
+
+        assertNotNull(result.renderedAnswer());
+        assertTrue(result.renderedAnswer().contains("Trụ sở chính"));
+        assertTrue(result.renderedAnswer().contains("Chi nhánh TP.HCM"), "Phải nêu rõ phòng Kỹ thuật thuộc Chi nhánh TP.HCM");
     }
 }
