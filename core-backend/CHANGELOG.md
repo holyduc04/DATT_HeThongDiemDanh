@@ -1,5 +1,21 @@
 # Core Backend Changelog
 
+2026-11-08 ; Feature & Refactored - Mở rộng Toàn diện Annotation-Driven Entity Schema sang Ca làm việc, Nghỉ phép, Quy chế và Chức danh
+
+#### Mô tả:
+- **Mở rộng Đồ thị Schema sang 5 Miền Thực thể Mới:**
+  - `Shift` (Ca làm việc): Đánh dấu `@EntitySchema(type = EntityType.SHIFT, name = "Ca làm việc")` và `@SchemaField` trên `shiftCode`, `shiftName`, `startTime`, `endTime`, `breakStartTime`, `breakEndTime`, `branch`. Hỗ trợ trả lời trực tiếp giờ vào ca, tan ca, giờ nghỉ trưa.
+  - `LeaveType` (Chế độ nghỉ phép): Đánh dấu `@EntitySchema(type = EntityType.LEAVE_TYPE, name = "Chế độ nghỉ phép")` và `@SchemaField` trên `typeCode`, `typeName`, `isPaid`, `salaryRate`, `maxDaysAllowed`, `deductAnnualLeave`. Hỗ trợ trả lời số ngày nghỉ tối đa, chế độ hưởng lương, tỷ lệ lương.
+  - `Policy` (Quy định / Quy chế công ty): Đánh dấu `@EntitySchema(type = EntityType.POLICY, name = "Quy định / Quy chế công ty")` và `@SchemaField` trên `title`, `category`, `summary`, `effectiveFrom`.
+  - `JobTitle` (Chức danh chuyên môn): Đánh dấu `@EntitySchema(type = EntityType.JOB_TITLE, name = "Chức danh")` và `@SchemaField` trên `titleCode`, `titleName`, `description`.
+  - `AnnualLeavePeriod` (Kỳ phép năm): Đánh dấu `@EntitySchema(type = EntityType.ANNUAL_LEAVE_PERIOD, name = "Kỳ phép năm")` và `@SchemaField` trên `leaveYear`, `grantedDays`, `carryoverDays`, `adjustmentDays`, `openingDays`.
+- **Tối ưu hóa Thuật toán Khớp Ngôn ngữ Tự nhiên (Longest Match Wins):**
+  - Cải tiến hàm `matchField` trong [`EntitySchemaRegistry`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/schema/EntitySchemaRegistry.java): Tự động tính toán độ dài chuỗi alias khớp (`maxMatchedLength`), ưu tiên các alias dài và cụ thể hơn (ví dụ: *"vào lúc mấy giờ"*, *"giờ bắt đầu"*) trước các từ khóa ngắn chung chung.
+  - Mở rộng hàm `resolveDisplayName` và `formatFieldValue` cho các kiểu dữ liệu thời gian (`LocalTime` -> `HH:mm`, `LocalDate` -> `dd/MM/yyyy`, `BigDecimal` -> `XX%`, `Boolean` -> `Có/Không`).
+- **Xác minh kiểm thử:**
+  - Bổ sung kiểm thử nạp đầy đủ 8 Entity Schemas và so khớp thuộc tính tự nhiên đa miền trong [`EntitySchemaRegistryTest`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/test/java/com/attendance/module/chatbot/engine/schema/EntitySchemaRegistryTest.java).
+  - Toàn bộ 72/72 tests trong test suite đều đạt 100% BUILD SUCCESS & PASS.
+
 2026-11-08 ; Feature & Refactored - Triển khai Annotation-Driven Entity Schema & Bóc tách Triệt để Phép năm ra khỏi Entity User
 
 #### Mô tả:

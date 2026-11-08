@@ -2,12 +2,22 @@ package com.attendance.module.chatbot.engine.schema;
 
 import com.attendance.module.auth.model.Branch;
 import com.attendance.module.auth.model.Department;
+import com.attendance.module.auth.model.JobTitle;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.repository.BranchRepository;
 import com.attendance.module.auth.repository.DepartmentRepository;
+import com.attendance.module.auth.repository.JobTitleRepository;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.auth.service.DataScopeService;
 import com.attendance.module.chatbot.engine.subject.EntityType;
+import com.attendance.module.leave.model.AnnualLeavePeriod;
+import com.attendance.module.leave.model.LeaveType;
+import com.attendance.module.leave.repository.AnnualLeavePeriodRepository;
+import com.attendance.module.leave.repository.LeaveTypeRepository;
+import com.attendance.module.schedule.model.Shift;
+import com.attendance.module.schedule.repository.ShiftRepository;
+import com.attendance.module.system.model.Policy;
+import com.attendance.module.system.repository.PolicyRepository;
 import jakarta.annotation.PostConstruct;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
@@ -16,7 +26,11 @@ import org.springframework.stereotype.Component;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.math.BigDecimal;
 import java.text.Normalizer;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
@@ -32,6 +46,11 @@ public class EntitySchemaRegistry {
     private final BranchRepository branchRepository;
     private final DepartmentRepository departmentRepository;
     private final UserRepository userRepository;
+    private final ShiftRepository shiftRepository;
+    private final LeaveTypeRepository leaveTypeRepository;
+    private final PolicyRepository policyRepository;
+    private final JobTitleRepository jobTitleRepository;
+    private final AnnualLeavePeriodRepository annualLeavePeriodRepository;
     private final DataScopeService dataScopeService;
 
     private final Map<EntityType, EntitySchemaDescriptor> schemaRegistry = new ConcurrentHashMap<>();
@@ -41,11 +60,29 @@ public class EntitySchemaRegistry {
             @Autowired(required = false) BranchRepository branchRepository,
             @Autowired(required = false) DepartmentRepository departmentRepository,
             @Autowired(required = false) UserRepository userRepository,
+            @Autowired(required = false) ShiftRepository shiftRepository,
+            @Autowired(required = false) LeaveTypeRepository leaveTypeRepository,
+            @Autowired(required = false) PolicyRepository policyRepository,
+            @Autowired(required = false) JobTitleRepository jobTitleRepository,
+            @Autowired(required = false) AnnualLeavePeriodRepository annualLeavePeriodRepository,
             @Autowired(required = false) DataScopeService dataScopeService) {
         this.branchRepository = branchRepository;
         this.departmentRepository = departmentRepository;
         this.userRepository = userRepository;
+        this.shiftRepository = shiftRepository;
+        this.leaveTypeRepository = leaveTypeRepository;
+        this.policyRepository = policyRepository;
+        this.jobTitleRepository = jobTitleRepository;
+        this.annualLeavePeriodRepository = annualLeavePeriodRepository;
         this.dataScopeService = dataScopeService;
+    }
+
+    public EntitySchemaRegistry(
+            BranchRepository branchRepository,
+            DepartmentRepository departmentRepository,
+            UserRepository userRepository,
+            DataScopeService dataScopeService) {
+        this(branchRepository, departmentRepository, userRepository, null, null, null, null, null, dataScopeService);
     }
 
     @Getter
@@ -104,6 +141,11 @@ public class EntitySchemaRegistry {
         registerClass(Branch.class, EntityType.BRANCH, id -> branchRepository != null ? branchRepository.findById(id).orElse(null) : null);
         registerClass(Department.class, EntityType.DEPARTMENT, id -> departmentRepository != null ? departmentRepository.findById(id).orElse(null) : null);
         registerClass(User.class, EntityType.USER, id -> userRepository != null ? userRepository.findById(id).orElse(null) : null);
+        registerClass(Shift.class, EntityType.SHIFT, id -> shiftRepository != null ? shiftRepository.findById(id).orElse(null) : null);
+        registerClass(LeaveType.class, EntityType.LEAVE_TYPE, id -> leaveTypeRepository != null ? leaveTypeRepository.findById(id).orElse(null) : null);
+        registerClass(Policy.class, EntityType.POLICY, id -> policyRepository != null ? policyRepository.findById(id).orElse(null) : null);
+        registerClass(JobTitle.class, EntityType.JOB_TITLE, id -> jobTitleRepository != null ? jobTitleRepository.findById(id).orElse(null) : null);
+        registerClass(AnnualLeavePeriod.class, EntityType.ANNUAL_LEAVE_PERIOD, id -> annualLeavePeriodRepository != null ? annualLeavePeriodRepository.findById(id).orElse(null) : null);
 
         log.info("EntitySchemaRegistry: Đã khởi tạo thành công {} Entity Schemas cho Chatbot Engine.", schemaRegistry.size());
     }
@@ -198,22 +240,31 @@ public class EntitySchemaRegistry {
 
         String normQuery = stripAccents(naturalQuery.toLowerCase());
 
-        // 1. So khớp chính xác theo alias của từng trường
+        FieldDescriptor bestField = null;
+        int maxMatchedLength = 0;
+
+        // Ưu tiên so khớp alias dài nhất và cụ thể nhất (Longest Match Wins)
         for (FieldDescriptor field : schema.getFields()) {
             for (String alias : field.getAliases()) {
                 String normAlias = stripAccents(alias.toLowerCase());
                 if (normQuery.matches(".*\\b" + java.util.regex.Pattern.quote(normAlias) + "\\b.*")) {
-                    return Optional.of(field);
+                    if (normAlias.length() > maxMatchedLength) {
+                        maxMatchedLength = normAlias.length();
+                        bestField = field;
+                    }
                 }
             }
             // Khớp với label tiếng Việt
             String normLabel = stripAccents(field.getLabel().toLowerCase());
             if (normQuery.matches(".*\\b" + java.util.regex.Pattern.quote(normLabel) + "\\b.*")) {
-                return Optional.of(field);
+                if (normLabel.length() > maxMatchedLength) {
+                    maxMatchedLength = normLabel.length();
+                    bestField = field;
+                }
             }
         }
 
-        return Optional.empty();
+        return Optional.ofNullable(bestField);
     }
 
     /**
@@ -308,11 +359,38 @@ public class EntitySchemaRegistry {
         if (entity instanceof User u) {
             return u.getFullName() != null ? u.getFullName() : (u.getEmail() != null ? u.getEmail() : "Nhân sự");
         }
+        if (entity instanceof Shift s) {
+            return s.getShiftName() != null ? s.getShiftName() : (s.getShiftCode() != null ? s.getShiftCode() : "Ca làm việc");
+        }
+        if (entity instanceof LeaveType lt) {
+            return lt.getTypeName() != null ? lt.getTypeName() : (lt.getTypeCode() != null ? lt.getTypeCode() : "Chế độ nghỉ phép");
+        }
+        if (entity instanceof Policy p) {
+            return p.getTitle() != null ? p.getTitle() : "Quy định / Quy chế";
+        }
+        if (entity instanceof JobTitle jt) {
+            return jt.getTitleName() != null ? jt.getTitleName() : (jt.getTitleCode() != null ? jt.getTitleCode() : "Chức danh");
+        }
+        if (entity instanceof AnnualLeavePeriod alp) {
+            return "Năm " + alp.getLeaveYear();
+        }
         return String.valueOf(entity);
     }
 
     private String formatFieldValue(Object value) {
         if (value == null) return "";
+        if (value instanceof Boolean b) {
+            return b ? "Có" : "Không";
+        }
+        if (value instanceof LocalTime lt) {
+            return lt.format(DateTimeFormatter.ofPattern("HH:mm"));
+        }
+        if (value instanceof LocalDate ld) {
+            return ld.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+        }
+        if (value instanceof BigDecimal bd) {
+            return bd.stripTrailingZeros().toPlainString() + "%";
+        }
         if (value instanceof User u) {
             String name = u.getFullName() != null ? u.getFullName() : "Chưa cập nhật";
             String email = u.getEmail() != null ? " (" + u.getEmail() + ")" : "";

@@ -7,5 +7,10 @@ public enum EntityType {
     USER,
     DEPARTMENT,
     BRANCH,
-    TENANT
+    TENANT,
+    SHIFT,
+    LEAVE_TYPE,
+    POLICY,
+    JOB_TITLE,
+    ANNUAL_LEAVE_PERIOD
 }

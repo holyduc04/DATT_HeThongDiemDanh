@@ -1,5 +1,12 @@
 # Changelog
 
+2026-11-08 ; Feature & Refactored - Mở rộng Toàn diện Annotation-Driven Entity Schema sang Ca làm việc, Nghỉ phép, Quy chế và Chức danh
+
+#### Mô tả:
+- Mở rộng Đồ thị Schema sang 5 Miền Thực thể Mới: Gắn `@EntitySchema` và `@SchemaField` lên `Shift` (Ca làm việc), `LeaveType` (Chế độ nghỉ phép), `Policy` (Quy định / Quy chế công ty), `JobTitle` (Chức danh chuyên môn) và `AnnualLeavePeriod` (Kỳ phép năm).
+- Nâng cấp Thuật toán Khớp Ngôn ngữ Tự nhiên (`Longest Match Wins`): `EntitySchemaRegistry` tự động ưu tiên so khớp các alias cụ thể và dài hơn trước các từ khóa ngắn, định dạng thông minh các trường dữ liệu thời gian (`HH:mm`, `dd/MM/yyyy`, `%`, `Có/Không`).
+- Kiểm thử xác minh: Cập nhật `EntitySchemaRegistryTest` kiểm thử đầy đủ 8 Entity Schemas; toàn bộ test suite đạt 100% BUILD SUCCESS & PASS.
+
 2026-11-08 ; Feature & Refactored - Triển khai Annotation-Driven Entity Schema & Bóc tách Triệt để Phép năm ra khỏi Entity User
 
 #### Mô tả:

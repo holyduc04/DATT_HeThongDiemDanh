@@ -87,7 +87,7 @@ class EntitySchemaRegistryTest {
     }
 
     @Test
-    @DisplayName("Registry quét và nạp đầy đủ annotation @EntitySchema và @SchemaField")
+    @DisplayName("Registry quét và nạp đầy đủ annotation @EntitySchema và @SchemaField cho toàn bộ các miền nghiệp vụ")
     void testRegistryInitialization() {
         var branchSchema = registry.getSchema(EntityType.BRANCH);
         assertNotNull(branchSchema);
@@ -106,10 +106,38 @@ class EntitySchemaRegistryTest {
         assertNotNull(userSchema.getField("fullName"));
         assertNotNull(userSchema.getField("baseSalary"));
         assertFalse(userSchema.getField("baseSalary").isPublic());
+
+        var shiftSchema = registry.getSchema(EntityType.SHIFT);
+        assertNotNull(shiftSchema);
+        assertEquals("Ca làm việc", shiftSchema.getTypeName());
+        assertNotNull(shiftSchema.getField("startTime"));
+        assertNotNull(shiftSchema.getField("endTime"));
+        assertNotNull(shiftSchema.getField("breakStartTime"));
+
+        var leaveTypeSchema = registry.getSchema(EntityType.LEAVE_TYPE);
+        assertNotNull(leaveTypeSchema);
+        assertEquals("Chế độ nghỉ phép", leaveTypeSchema.getTypeName());
+        assertNotNull(leaveTypeSchema.getField("isPaid"));
+        assertNotNull(leaveTypeSchema.getField("maxDaysAllowed"));
+
+        var policySchema = registry.getSchema(EntityType.POLICY);
+        assertNotNull(policySchema);
+        assertNotNull(policySchema.getField("title"));
+        assertNotNull(policySchema.getField("summary"));
+
+        var jobTitleSchema = registry.getSchema(EntityType.JOB_TITLE);
+        assertNotNull(jobTitleSchema);
+        assertNotNull(jobTitleSchema.getField("titleName"));
+        assertNotNull(jobTitleSchema.getField("description"));
+
+        var alpSchema = registry.getSchema(EntityType.ANNUAL_LEAVE_PERIOD);
+        assertNotNull(alpSchema);
+        assertNotNull(alpSchema.getField("leaveYear"));
+        assertNotNull(alpSchema.getField("grantedDays"));
     }
 
     @Test
-    @DisplayName("Khớp trường thuộc tính theo ngôn ngữ tự nhiên (Field Matching)")
+    @DisplayName("Khớp trường thuộc tính theo ngôn ngữ tự nhiên (Field Matching) đa miền")
     void testFieldMatching() {
         var addrField = registry.matchField(EntityType.BRANCH, "cho tôi xin địa chỉ của TSC ở đâu");
         assertTrue(addrField.isPresent());
@@ -122,6 +150,26 @@ class EntitySchemaRegistryTest {
         var salaryField = registry.matchField(EntityType.USER, "mức lương cơ bản của tôi");
         assertTrue(salaryField.isPresent());
         assertEquals("baseSalary", salaryField.get().getFieldName());
+
+        var shiftStartField = registry.matchField(EntityType.SHIFT, "ca sáng vào lúc mấy giờ");
+        assertTrue(shiftStartField.isPresent());
+        assertEquals("startTime", shiftStartField.get().getFieldName());
+
+        var breakStartField = registry.matchField(EntityType.SHIFT, "giờ nghỉ trưa từ mấy giờ");
+        assertTrue(breakStartField.isPresent());
+        assertEquals("breakStartTime", breakStartField.get().getFieldName());
+
+        var leaveDaysField = registry.matchField(EntityType.LEAVE_TYPE, "nghỉ kết hôn được mấy ngày");
+        assertTrue(leaveDaysField.isPresent());
+        assertEquals("maxDaysAllowed", leaveDaysField.get().getFieldName());
+
+        var leavePaidField = registry.matchField(EntityType.LEAVE_TYPE, "nghỉ ốm có được trả lương không");
+        assertTrue(leavePaidField.isPresent());
+        assertEquals("isPaid", leavePaidField.get().getFieldName());
+
+        var policySummaryField = registry.matchField(EntityType.POLICY, "tóm tắt nội dung quy chế làm việc");
+        assertTrue(policySummaryField.isPresent());
+        assertEquals("summary", policySummaryField.get().getFieldName());
     }
 
     @Test

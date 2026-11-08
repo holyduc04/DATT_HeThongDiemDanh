@@ -1,5 +1,8 @@
 package com.attendance.module.leave.model;
 
+import com.attendance.module.chatbot.engine.schema.EntitySchema;
+import com.attendance.module.chatbot.engine.schema.SchemaField;
+import com.attendance.module.chatbot.engine.subject.EntityType;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
@@ -11,19 +14,34 @@ import java.time.LocalDate;
 @Table(name = "annual_leave_periods")
 @Getter
 @Setter
+@EntitySchema(
+        type = EntityType.ANNUAL_LEAVE_PERIOD,
+        name = "Kỳ phép năm",
+        aliases = {"kỳ phép", "quỹ phép năm", "định mức phép"}
+)
 public class AnnualLeavePeriod {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
     @Column(name = "user_id", nullable = false)
     private Long userId;
+
+    @SchemaField(label = "Năm phép", aliases = {"năm", "năm áp dụng"}, isPublic = true)
     @Column(name = "leave_year", nullable = false)
     private Integer leaveYear;
+
+    @SchemaField(label = "Số ngày phép được cấp trong năm", aliases = {"ngày cấp", "phép được cấp", "tiêu chuẩn"}, isPublic = false)
     @Column(name = "granted_days", nullable = false)
     private Integer grantedDays = 0;
+
+    @SchemaField(label = "Số ngày phép tồn năm trước", aliases = {"phép chuyển", "phép tồn năm ngoái"}, isPublic = false)
     @Column(name = "carryover_days", nullable = false)
     private Integer carryoverDays = 0;
+
+    @SchemaField(label = "Số ngày phép điều chỉnh", aliases = {"ngày điều chỉnh", "thưởng phép"}, isPublic = false)
     @Column(name = "adjustment_days", nullable = false)
     private Integer adjustmentDays = 0;
+
+    @SchemaField(label = "Số dư phép đầu kỳ", aliases = {"đầu kỳ", "số dư ban đầu"}, isPublic = false)
     @Column(name = "opening_days", nullable = false)
     private Integer openingDays = 0;
     @Column(name = "legacy_unverified_opening_days")
