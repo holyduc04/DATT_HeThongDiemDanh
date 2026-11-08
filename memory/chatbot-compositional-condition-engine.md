@@ -30,6 +30,18 @@ Chatbot xử lý câu hỏi về quy chế và dữ liệu nhân sự. Database 
   - *Phân quyền theo Thẩm quyền thực tế (Scope-Aware AI):* Câu hỏi lượng từ phiếm chỉ ("mọi người đã check-in chưa") phải căn cứ theo Scope của người hỏi: `ROLE_EMPLOYEE` (chỉ kiểm tra chính mình và giải thích quyền), `ROLE_MANAGER` (mặc định kiểm tra phòng ban trực tiếp quản lý), `ROLE_DIRECTOR` (chi nhánh), `ADMIN/HR` (toàn công ty). Triệt tiêu hoàn toàn các công thức vô nghĩa như `Còn 0 nhân sự chưa thỏa mãn`.
   - *Diễn đạt tự nhiên, đúng mực văn phòng:* Lớp `ConversationReplyComposer` diễn đạt như người trợ lý nhân sự lịch thiệp, dễ hiểu; tuyệt đối loại bỏ các từ ngữ cơ sở dữ liệu/toán học khô cứng như "thỏa mãn điều kiện", "0 nhân sự", "dữ liệu chuyên sâu".
 - Không khôi phục các intent enum rời rạc để phân loại câu hỏi. Mở rộng truy vấn bằng `AttributeKey`, metadata quyền và xử lý thuộc tính tương ứng.
+- **Đồ thị Năng lực Ngữ nghĩa (DomainCapabilityGraph) & Kiến trúc SPI Plugin:**
+  - Tầng trích xuất thuộc tính tổ chức theo Service Provider Interface (`DomainAttributeProvider`) phân rã theo miền nghiệp vụ (`Attendance`, `Payroll`, `Schedule`, `Leave`, `Adjustment`, `Auth`), bảo đảm nguyên tắc Open-Closed (OCP).
+  - Siêu dữ liệu thuộc tính mô tả qua [`AttributeDescriptor`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/provider/AttributeDescriptor.java) gồm hàm xử lý functional method reference (`AttributeResolverHandler`), alias ngôn ngữ tự nhiên và danh sách liên kết ngữ cảnh:
+    + `preconditionKeys`: Liên kết điều kiện tiên quyết đối soát trước khi ra kết luận (Precondition Links).
+    + `companionKeys`: Liên kết đồng hành tự động nạp để làm giàu ngữ cảnh câu trả lời (Companion Links).
+  - [`DomainCapabilityGraph`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/graph/DomainCapabilityGraph.java) liên kết đồ thị hai tầng (Domain Node và Satellite Capability Node), giải quyết liên kết đa chiều mà không gây phụ thuộc chéo giữa các Provider.
+- **Cây Quyết định Nghiệp vụ Liên miền (Cross-Domain Decision Tree):**
+  - Chấm công (`CHECKIN_STATUS`/`CHECKIN_TIME`) tuân thủ chuỗi phụ thuộc 3 tầng: `Lịch phân ca (Schedule) -> Đơn nghỉ phép (Leave) -> Bản ghi điểm danh (Attendance)`.
+  - Không có ca phân công: Giải thích nhân viên không có ca làm việc trên hệ thống và không cần thực hiện chấm công/check-in (tránh phán xét máy móc gây hoang mang).
+  - Đang nghỉ phép đã duyệt: Giải thích nhân viên đang trong lịch nghỉ phép được phê duyệt và không cần check-in.
+  - Có ca và không nghỉ: Nhắc nhở điểm danh kèm đích danh tên ca làm việc được phân công.
+  - Các nghiệp vụ khác tự động làm giàu ngữ cảnh qua companion links (Đi muộn gắn với Đơn giải trình; Phép năm gắn với Đơn chờ duyệt; Lương cơ bản gắn với Ngày công thực tế/chuẩn).
 - Model chỉ đề xuất kế hoạch. Không dùng câu trả lời model để phủ nhận dữ liệu đã tra từ database hoặc nới phạm vi quyền.
 - Kết quả danh bạ và trạng thái làm rõ/xung đột được diễn đạt qua lớp phản hồi tất định sau khi kiểm quyền; model không viết lại các dữ kiện này. Lời chào/cảm ơn ngắn được trả trực tiếp. Với câu hỏi thiếu nguồn, hỏi rõ một vấn đề cụ thể thay vì tự chèn người liên hệ.
 - Chỉ dùng ngữ cảnh lượt trước khi câu hỏi có tham chiếu rõ như “người đó”, “phòng ấy”; bộ nhớ phải cô lập theo người hỏi và hết hạn sau 15 phút.
