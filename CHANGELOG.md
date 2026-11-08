@@ -1,5 +1,12 @@
 # Changelog
 
+2026-11-08 ; Refactored - Tách tầng trích xuất thuộc tính thành DomainAttributeProvider SPI Plugin theo Clean Architecture
+
+#### Mô tả:
+- Áp dụng mô hình Service Provider Interface (SPI / Plugin Pattern): Tách khối switch-case monolithic trong `AttributeDataProvider` thành 6 Domain Provider độc lập (`AuthDomainAttributeProvider`, `AttendanceDomainAttributeProvider`, `ScheduleDomainAttributeProvider`, `LeaveDomainAttributeProvider`, `PayrollDomainAttributeProvider`, `AdjustmentDomainAttributeProvider`).
+- Tuân thủ triệt để Open-Closed Principle (OCP): Khi thêm module/domain mới vào hệ thống, chỉ cần khai báo Provider tương ứng mà không phải can thiệp hay sửa đổi bất kỳ dòng mã nào trong Chatbot Engine.
+- Bổ sung kiểm thử `DomainAttributeProviderSpiTest` xác minh cơ chế điều phối tự động và khả năng mở rộng domain không xâm lấn; toàn bộ test suite đạt 100% PASS.
+
 2026-11-08 ; Fixed - Khắc phục triệt để lỗi phân tích sai trạng ngữ thời gian thành quan hệ và chuẩn hóa phản hồi thời gian quá khứ/tương lai trong Chatbot
 
 #### Mô tả:

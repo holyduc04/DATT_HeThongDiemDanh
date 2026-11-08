@@ -1,5 +1,22 @@
 # Core Backend Changelog
 
+2026-11-08 ; Refactored - Tách tầng trích xuất thuộc tính thành DomainAttributeProvider SPI Plugin theo Clean Architecture
+
+#### Mô tả:
+- **Áp dụng mô hình Service Provider Interface (SPI / Plugin Pattern):**
+  - Định nghĩa interface trừu tượng [`DomainAttributeProvider`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/provider/DomainAttributeProvider.java) đại diện cho khả năng cung cấp dữ liệu của từng Domain nghiệp vụ độc lập.
+  - Phân rã toàn bộ logic truy vấn Repository từ monolithic `AttributeDataProvider` thành 6 Domain Provider độc lập:
+    + [`AuthDomainAttributeProvider`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/provider/AuthDomainAttributeProvider.java): Phụ trách thông tin nhân sự, chức danh, phòng ban, chi nhánh, quản lý trực tiếp, giám đốc, CEO.
+    + [`AttendanceDomainAttributeProvider`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/provider/AttendanceDomainAttributeProvider.java): Phụ trách trạng thái chấm công, giờ vào/ra, số ngày đi làm, số lần đi muộn trong tháng.
+    + [`ScheduleDomainAttributeProvider`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/provider/ScheduleDomainAttributeProvider.java): Phụ trách ca làm việc phân công, số giờ tiêu chuẩn.
+    + [`LeaveDomainAttributeProvider`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/provider/LeaveDomainAttributeProvider.java): Phụ trách số dư phép năm, danh sách đơn xin nghỉ phép.
+    + [`PayrollDomainAttributeProvider`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/provider/PayrollDomainAttributeProvider.java): Phụ trách mức lương cơ bản hợp đồng, tóm tắt phiếu lương, ngày công chuẩn.
+    + [`AdjustmentDomainAttributeProvider`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/provider/AdjustmentDomainAttributeProvider.java): Phụ trách đơn giải trình bổ sung công.
+- **Tuân thủ Open-Closed Principle (OCP):**
+  - [`AttributeDataProvider`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/AttributeDataProvider.java) trở thành điều phối viên nhẹ (`Coordinator`), tự động thu thập `List<DomainAttributeProvider>` do Spring Boot scan mà không cần tiêm trực tiếp bất kỳ Repository nào.
+  - Khi thêm một domain nghiệp vụ mới (ví dụ: Bảo hiểm, Khen thưởng, Đánh giá KPI...), lập trình viên chỉ cần tạo thêm Provider mới mà không phải sửa đổi mã nguồn cốt lõi của Chatbot.
+- **Xác minh kiểm thử:** Bổ sung `DomainAttributeProviderSpiTest` (2 tests) xác thực cơ chế phân phối truy vấn và khả năng mở rộng domain mới; toàn bộ test suite đạt 100% PASS.
+
 2026-11-08 ; Fixed - Khắc phục triệt để lỗi phân tích sai trạng ngữ thời gian thành bước quan hệ và chuẩn hóa phản hồi thời gian quá khứ/tương lai
 
 #### Mô tả:
