@@ -1120,18 +1120,50 @@ public class QueryPlanExecutor {
 
             if (isSelf) {
                 if ("Chưa chấm công".equals(statusStr) || "Chưa check-in".equals(inStr)) {
+                    // CÂY QUYẾT ĐỊNH LIÊN MIỀN (CROSS-DOMAIN DECISION TREE):
+                    // 1. Kiểm tra Lịch phân ca (SCHEDULE)
+                    Object shiftObj = dataProvider.getAttributeValue(targetUserId, AttributeKey.ASSIGNED_SHIFT, window);
+                    boolean hasShift = shiftObj != null && !"Không có ca".equals(shiftObj.toString());
+
+                    // 2. Kiểm tra Đơn nghỉ phép (LEAVE)
+                    Object leaveObj = dataProvider.getAttributeValue(targetUserId, AttributeKey.LEAVE_REQUESTS, window);
+                    boolean onLeave = isUserOnApprovedLeave(leaveObj, queryDate);
+
+                    if (!hasShift) {
+                        if (queryDate.equals(LocalDate.now())) {
+                            return String.format("Chào %s,\n\nHôm nay (%s) bạn không có ca làm việc được phân công trên hệ thống, nên chưa phát sinh dữ liệu chấm công và không cần thực hiện check-in.",
+                                    fullName, dateLabel);
+                        } else {
+                            return String.format("Chào %s,\n\n%s bạn không có ca làm việc được phân công trên hệ thống, nên không có dữ liệu chấm công.",
+                                    fullName, dateLabel);
+                        }
+                    }
+
+                    if (onLeave) {
+                        return String.format("Chào %s,\n\n%s bạn đang trong lịch nghỉ phép đã được phê duyệt, nên không cần thực hiện check-in.",
+                                fullName, dateLabel);
+                    }
+
                     if (queryDate.equals(LocalDate.now())) {
-                        return String.format("Chào %s,\n\n%s, hệ thống ghi nhận bạn **chưa chấm công** (chưa check-in). Hãy nhớ điểm danh đúng quy định nhé!",
-                                fullName, dateLabel);
+                        return String.format("Chào %s,\n\nHôm nay (%s), bạn được phân công ca làm việc **%s** nhưng hệ thống ghi nhận bạn **chưa chấm công** (chưa check-in). Hãy nhớ điểm danh đúng quy định nhé!",
+                                fullName, dateLabel, shiftObj);
                     } else {
-                        return String.format("Chào %s,\n\n%s, hệ thống ghi nhận bạn **không có dữ liệu chấm công** (chưa điểm danh hoặc vắng mặt).",
-                                fullName, dateLabel);
+                        return String.format("Chào %s,\n\n%s, bạn có ca làm việc **%s** nhưng hệ thống ghi nhận **chưa chấm công** (chưa điểm danh hoặc vắng mặt).",
+                                fullName, dateLabel, shiftObj);
                     }
                 }
                 return String.format("Chào %s,\n\n%s, bạn đã check-in lúc **%s** (Trạng thái: **%s**)%s.",
                         fullName, dateLabel, inStr, statusStr,
                         !"Chưa check-out".equals(outStr) ? " và check-out lúc **" + outStr + "**" : " (hiện tại bạn **chưa check-out**)");
             } else {
+                if ("Chưa chấm công".equals(statusStr) || "Chưa check-in".equals(inStr)) {
+                    Object shiftObj = dataProvider.getAttributeValue(targetUserId, AttributeKey.ASSIGNED_SHIFT, window);
+                    boolean hasShift = shiftObj != null && !"Không có ca".equals(shiftObj.toString());
+                    if (!hasShift) {
+                        return String.format("%s, **%s** không có ca làm việc được phân công trên hệ thống.",
+                                dateLabel, fullName);
+                    }
+                }
                 return String.format("Thông tin điểm danh %s của **%s**:\n- Trạng thái: **%s**\n- Giờ vào: **%s**\n- Giờ ra: **%s**",
                         dateLabel, fullName, statusStr, inStr, outStr);
             }
@@ -1480,5 +1512,24 @@ public class QueryPlanExecutor {
             // RULE 9: TUYỆT ĐỐI KHÔNG HIỂN THỊ MÃ NV HOẶC ID CẠNH TÊN
             sb.append(String.format("\n- **%s** (%s - %s)", name, email, dept));
         }
+    }
+
+    private boolean isUserOnApprovedLeave(Object leaveObj, LocalDate queryDate) {
+        if (!(leaveObj instanceof List<?> list) || list.isEmpty() || queryDate == null) {
+            return false;
+        }
+        for (Object item : list) {
+            if (item instanceof com.attendance.module.leave.model.LeaveRequest req) {
+                if (req.getStatus() == com.attendance.enums.ApprovalStatus.APPROVED
+                        && req.getStartDate() != null && req.getEndDate() != null) {
+                    LocalDate start = req.getStartDate().toLocalDate();
+                    LocalDate end = req.getEndDate().toLocalDate();
+                    if (!queryDate.isBefore(start) && !queryDate.isAfter(end)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 }

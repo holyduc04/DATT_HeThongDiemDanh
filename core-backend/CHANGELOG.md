@@ -1,5 +1,21 @@
 # Core Backend Changelog
 
+2026-11-08 ; Feature & Refactored - Tích hợp Cây Quyết định Liên miền (Cross-Domain Decision Tree: Schedule -> Leave -> Attendance)
+
+#### Mô tả:
+- **Xây dựng Cây Quyết định Nghiệp vụ Liên miền (Cross-Domain Decision Tree):**
+  - Khắc phục triệt để hiện tượng Bot phán xét máy móc *"chưa chấm công, hãy nhớ điểm danh"* vào các ngày không có ca làm việc, ngày nghỉ cuối tuần hoặc khi nhân viên đang trong lịch nghỉ phép được phê duyệt.
+  - Thiết lập chuỗi phụ thuộc nghiệp vụ 3 tầng:
+    1. **Tầng 1 (Schedule):** Kiểm tra Lịch làm việc/Phân ca (`ASSIGNED_SHIFT`). Nếu không có ca được phân công -> Phản hồi rõ ràng nhân viên không có ca làm việc và không cần thực hiện chấm công / check-in.
+    2. **Tầng 2 (Leave):** Kiểm tra Đơn nghỉ phép (`LEAVE_REQUESTS`). Nếu nhân viên đang trong lịch nghỉ phép đã được duyệt (`APPROVED`) -> Phản hồi nhân viên đang nghỉ phép và không cần check-in.
+    3. **Tầng 3 (Attendance):** Chỉ khi có ca làm việc và không nghỉ phép, hệ thống mới kiểm tra bản ghi chấm công thực tế, nhắc nhở điểm danh kèm theo đích danh ca làm việc được phân công.
+- **Chuẩn hóa tại Executor & Service:**
+  - Cập nhật [`QueryPlanExecutor.java`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/executor/QueryPlanExecutor.java) và [`PolicyChatService.java`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/service/PolicyChatService.java) tuân thủ luồng cây quyết định liên miền.
+  - Bổ sung helper `isOnLeaveToday()` và `isOnLeaveOn(date)` trong [`LeaveSummaryContext.java`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/context/LeaveSummaryContext.java).
+- **Xác minh kiểm thử:**
+  - Bổ sung 3 unit tests mới trong `QueryPlanExecutorTest`: `shouldExplainNoShiftAssignedWhenUserHasNoShiftToday`, `shouldExplainOnLeaveWhenUserIsOnApprovedLeaveToday`, `shouldRemindCheckInWithShiftNameWhenUserHasShiftAndNotCheckedIn`.
+  - Toàn bộ test suite kiểm thử Chatbot đạt 100% PASS.
+
 2026-11-08 ; Feature & Refactored - Triển khai Đồ thị Năng lực Ngữ nghĩa (DomainCapabilityGraph) & Functional Attribute Handlers theo mô hình MCP
 
 #### Mô tả:

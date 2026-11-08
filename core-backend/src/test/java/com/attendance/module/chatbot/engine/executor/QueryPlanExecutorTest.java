@@ -428,4 +428,112 @@ class QueryPlanExecutorTest {
         assertTrue(result.renderedAnswer().contains("chưa diễn ra"));
         assertFalse(result.renderedAnswer().contains("Tìm thấy 1 nhân sự phù hợp"));
     }
+
+    @Test
+    @DisplayName("DECISION TREE: Hôm nay không có ca làm việc -> Giải thích không có ca và không cần check-in")
+    void shouldExplainNoShiftAssignedWhenUserHasNoShiftToday() {
+        StructuredQueryPlan plan = new StructuredQueryPlan(
+                "hôm nay tôi checkin chưa",
+                new SubjectPipeline(new SeedSpec(SeedType.SELF, null), List.of()),
+                null,
+                List.of(new ProjectionClause(AttributeKey.TODAY_CHECKIN_STATUS, QueryOp.ASK, null, TimeWindow.today()))
+        );
+
+        when(resolver.resolve(any(), eq(currentUser)))
+                .thenReturn(new SubjectPipelineResolver.PipelineResolutionResult(
+                        plan.subjectPipeline(),
+                        Set.of(EntityRef.user(1L, "Nguyễn Văn Tôi")),
+                        Set.of(),
+                        Set.of(1L),
+                        null
+                ));
+        when(evaluator.evaluate(any(), eq(Set.of(1L)), eq(currentUser)))
+                .thenReturn(new ConditionTreeEvaluator.EvaluationResult(Set.of(1L), Set.of(), java.util.Map.of()));
+        when(evaluator.isAuthorizedToAccess(eq(1L), eq(AttributeKey.TODAY_CHECKIN_STATUS), eq(currentUser))).thenReturn(true);
+        when(dataProvider.getAttributeValue(eq(1L), eq(AttributeKey.TODAY_CHECKIN_STATUS), any())).thenReturn(null);
+        when(dataProvider.getAttributeValue(eq(1L), eq(AttributeKey.CHECKIN_TIME), any())).thenReturn(null);
+        when(dataProvider.getAttributeValue(eq(1L), eq(AttributeKey.CHECKOUT_TIME), any())).thenReturn(null);
+        when(dataProvider.getAttributeValue(eq(1L), eq(AttributeKey.ASSIGNED_SHIFT), any())).thenReturn("Không có ca");
+        when(dataProvider.getAttributeValue(eq(1L), eq(AttributeKey.LEAVE_REQUESTS), any())).thenReturn(List.of());
+
+        var result = executor.execute(plan, currentUser);
+        assertNotNull(result.renderedAnswer());
+        assertTrue(result.renderedAnswer().contains("không có ca làm việc được phân công trên hệ thống"),
+                "Phải giải thích rõ không có ca làm việc: " + result.renderedAnswer());
+        assertTrue(result.renderedAnswer().contains("không cần thực hiện check-in"),
+                "Phải khẳng định không cần check-in: " + result.renderedAnswer());
+    }
+
+    @Test
+    @DisplayName("DECISION TREE: Hôm nay đang nghỉ phép được duyệt -> Giải thích đang nghỉ phép và không cần check-in")
+    void shouldExplainOnLeaveWhenUserIsOnApprovedLeaveToday() {
+        StructuredQueryPlan plan = new StructuredQueryPlan(
+                "hôm nay tôi checkin chưa",
+                new SubjectPipeline(new SeedSpec(SeedType.SELF, null), List.of()),
+                null,
+                List.of(new ProjectionClause(AttributeKey.TODAY_CHECKIN_STATUS, QueryOp.ASK, null, TimeWindow.today()))
+        );
+
+        when(resolver.resolve(any(), eq(currentUser)))
+                .thenReturn(new SubjectPipelineResolver.PipelineResolutionResult(
+                        plan.subjectPipeline(),
+                        Set.of(EntityRef.user(1L, "Nguyễn Văn Tôi")),
+                        Set.of(),
+                        Set.of(1L),
+                        null
+                ));
+        when(evaluator.evaluate(any(), eq(Set.of(1L)), eq(currentUser)))
+                .thenReturn(new ConditionTreeEvaluator.EvaluationResult(Set.of(1L), Set.of(), java.util.Map.of()));
+        when(evaluator.isAuthorizedToAccess(eq(1L), eq(AttributeKey.TODAY_CHECKIN_STATUS), eq(currentUser))).thenReturn(true);
+        when(dataProvider.getAttributeValue(eq(1L), eq(AttributeKey.TODAY_CHECKIN_STATUS), any())).thenReturn(null);
+        when(dataProvider.getAttributeValue(eq(1L), eq(AttributeKey.CHECKIN_TIME), any())).thenReturn(null);
+        when(dataProvider.getAttributeValue(eq(1L), eq(AttributeKey.CHECKOUT_TIME), any())).thenReturn(null);
+        when(dataProvider.getAttributeValue(eq(1L), eq(AttributeKey.ASSIGNED_SHIFT), any())).thenReturn("Ca hành chính");
+
+        com.attendance.module.leave.model.LeaveRequest approvedLeave = com.attendance.module.leave.model.LeaveRequest.builder()
+                .status(com.attendance.enums.ApprovalStatus.APPROVED)
+                .startDate(java.sql.Date.valueOf(java.time.LocalDate.now().minusDays(1)))
+                .endDate(java.sql.Date.valueOf(java.time.LocalDate.now().plusDays(1)))
+                .build();
+        when(dataProvider.getAttributeValue(eq(1L), eq(AttributeKey.LEAVE_REQUESTS), any())).thenReturn(List.of(approvedLeave));
+
+        var result = executor.execute(plan, currentUser);
+        assertNotNull(result.renderedAnswer());
+        assertTrue(result.renderedAnswer().contains("đang trong lịch nghỉ phép đã được phê duyệt"),
+                "Phải giải thích rõ đang nghỉ phép: " + result.renderedAnswer());
+        assertTrue(result.renderedAnswer().contains("không cần thực hiện check-in"));
+    }
+
+    @Test
+    @DisplayName("DECISION TREE: Có ca làm việc nhưng chưa check-in -> Nhắc nhở check-in kèm theo tên ca")
+    void shouldRemindCheckInWithShiftNameWhenUserHasShiftAndNotCheckedIn() {
+        StructuredQueryPlan plan = new StructuredQueryPlan(
+                "hôm nay tôi checkin chưa",
+                new SubjectPipeline(new SeedSpec(SeedType.SELF, null), List.of()),
+                null,
+                List.of(new ProjectionClause(AttributeKey.TODAY_CHECKIN_STATUS, QueryOp.ASK, null, TimeWindow.today()))
+        );
+
+        when(resolver.resolve(any(), eq(currentUser)))
+                .thenReturn(new SubjectPipelineResolver.PipelineResolutionResult(
+                        plan.subjectPipeline(),
+                        Set.of(EntityRef.user(1L, "Nguyễn Văn Tôi")),
+                        Set.of(),
+                        Set.of(1L),
+                        null
+                ));
+        when(evaluator.evaluate(any(), eq(Set.of(1L)), eq(currentUser)))
+                .thenReturn(new ConditionTreeEvaluator.EvaluationResult(Set.of(1L), Set.of(), java.util.Map.of()));
+        when(evaluator.isAuthorizedToAccess(eq(1L), eq(AttributeKey.TODAY_CHECKIN_STATUS), eq(currentUser))).thenReturn(true);
+        when(dataProvider.getAttributeValue(eq(1L), eq(AttributeKey.TODAY_CHECKIN_STATUS), any())).thenReturn(null);
+        when(dataProvider.getAttributeValue(eq(1L), eq(AttributeKey.CHECKIN_TIME), any())).thenReturn(null);
+        when(dataProvider.getAttributeValue(eq(1L), eq(AttributeKey.CHECKOUT_TIME), any())).thenReturn(null);
+        when(dataProvider.getAttributeValue(eq(1L), eq(AttributeKey.ASSIGNED_SHIFT), any())).thenReturn("Ca sáng");
+        when(dataProvider.getAttributeValue(eq(1L), eq(AttributeKey.LEAVE_REQUESTS), any())).thenReturn(List.of());
+
+        var result = executor.execute(plan, currentUser);
+        assertNotNull(result.renderedAnswer());
+        assertTrue(result.renderedAnswer().contains("Ca sáng"), "Phải nhắc ca làm việc Ca sáng: " + result.renderedAnswer());
+        assertTrue(result.renderedAnswer().contains("chưa chấm công"), "Phải nhắc nhở chưa chấm công: " + result.renderedAnswer());
+    }
 }

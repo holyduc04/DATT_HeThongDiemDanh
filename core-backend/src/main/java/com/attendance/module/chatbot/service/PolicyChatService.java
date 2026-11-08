@@ -825,9 +825,25 @@ public class PolicyChatService {
                     );
                 }
                 if ("Chưa chấm công".equals(todayStatus) || "Chưa check-in".equals(todayCheckIn)) {
+                    // Cây quyết định liên miền: 1. Schedule -> 2. Leave -> 3. Attendance
+                    if (ctx.shift() != null && !ctx.shift().hasShift()) {
+                        return String.format(
+                                "Chào %s,\n\nHôm nay (%s) bạn không có ca làm việc được phân công trên hệ thống, nên chưa phát sinh dữ liệu chấm công và không cần thực hiện check-in.",
+                                fullName, today.format(DATE_FMT)
+                        );
+                    }
+                    if (ctx.leave() != null && ctx.leave().isOnLeaveToday()) {
+                        return String.format(
+                                "Chào %s,\n\nHôm nay (%s) bạn đang trong lịch nghỉ phép đã được phê duyệt, nên không cần thực hiện check-in.",
+                                fullName, today.format(DATE_FMT)
+                        );
+                    }
+                    String shiftDesc = (ctx.shift() != null && ctx.shift().shift() != null)
+                            ? ("ca làm việc **" + ctx.shift().shift().getShiftName() + "**")
+                            : "ca làm việc";
                     return String.format(
-                            "Chào %s,\n\nHôm nay (%s), hệ thống ghi nhận bạn **chưa chấm công** (chưa check-in). Hãy nhớ điểm danh đúng quy định nhé!",
-                            fullName, today.format(DATE_FMT)
+                            "Chào %s,\n\nHôm nay (%s), bạn được phân công %s nhưng hệ thống ghi nhận bạn **chưa chấm công** (chưa check-in). Hãy nhớ điểm danh đúng quy định nhé!",
+                            fullName, today.format(DATE_FMT), shiftDesc
                     );
                 }
                 String checkOutInfo = !"Chưa check-out".equals(todayCheckOut)

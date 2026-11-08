@@ -1,5 +1,12 @@
 # Changelog
 
+2026-11-08 ; Feature & Refactored - Tích hợp Cây Quyết định Liên miền (Cross-Domain Decision Tree: Schedule -> Leave -> Attendance)
+
+#### Mô tả:
+- Xây dựng Cây Quyết định Liên miền (Cross-Domain Decision Tree): Chấm công phụ thuộc vào Lịch phân ca (Schedule) và Đơn nghỉ phép (Leave). Khi người dùng hỏi check-in vào ngày không có ca hoặc ngày đang nghỉ phép đã duyệt, Bot giải thích rõ ràng và xác nhận không cần điểm danh thay vì máy móc phán xét vi phạm chấm công.
+- Chuẩn hóa điều phối tại `QueryPlanExecutor` và `PolicyChatService`: Tự động tra cứu chuỗi phụ thuộc Schedule -> Leave -> Attendance để đưa ra phản hồi chính xác, đồng thời nhắc nhở điểm danh kèm tên ca làm việc cụ thể khi có ca phân công.
+- Bổ sung 3 unit tests mới trong `QueryPlanExecutorTest` xác minh đầy đủ các nhánh cây quyết định (Không có ca, Đang nghỉ phép, Có ca chưa check-in); toàn bộ test suite đạt 100% PASS.
+
 2026-11-08 ; Feature & Refactored - Triển khai Đồ thị Năng lực Ngữ nghĩa (DomainCapabilityGraph) & Functional Attribute Handlers theo mô hình MCP
 
 #### Mô tả:
