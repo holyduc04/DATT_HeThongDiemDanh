@@ -49,6 +49,8 @@ public class ScheduleDomainAttributeProvider implements DomainAttributeProvider 
                         "Ca làm việc phân công",
                         List.of("ca làm việc", "ca làm", "lịch làm", "phân ca"),
                         "Ca làm việc được phân công cho nhân viên trong ngày",
+                        List.of(),
+                        List.of(AttributeKey.LEAVE_REQUESTS),
                         (userId, window) -> resolveAssignedShift(userId, extractDate(window))
                 ),
                 new AttributeDescriptor(

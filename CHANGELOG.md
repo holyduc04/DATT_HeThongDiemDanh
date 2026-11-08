@@ -1,5 +1,18 @@
 # Changelog
 
+2026-11-08 ; Feature & Refactored - Mở rộng Cạnh Liên kết Ngữ cảnh (Precondition & Companion Links) trên Đồ thị Năng lực cho Đa Miền Nghiệp vụ
+
+#### Mô tả:
+- Thiết kế & Tích hợp Cạnh Liên kết Ngữ cảnh trên Đồ thị (`AttributeDescriptor`, `DomainCapabilityGraph`): Bổ sung `preconditionKeys` (cạnh tiên quyết) và `companionKeys` (cạnh đồng hành) cho phép các năng lực tự động liên kết đa chiều mà không gây phụ thuộc chéo giữa các Provider.
+- Khai báo liên kết liên miền:
+  + Chấm công (`CHECKIN_STATUS`) liên kết tiên quyết với Ca làm việc (`ASSIGNED_SHIFT`) và Nghỉ phép (`LEAVE_REQUESTS`).
+  + Đi muộn (`MONTHLY_LATE_COUNT`) liên kết đồng hành với Đơn giải trình (`ADJUSTMENT_REQUESTS`).
+  + Lịch ca (`ASSIGNED_SHIFT`) liên kết đồng hành với Đơn nghỉ phép (`LEAVE_REQUESTS`).
+  + Phép năm (`LEAVE_BALANCE`) liên kết đồng hành với Đơn chờ duyệt (`LEAVE_REQUESTS`).
+  + Lương cơ bản (`BASE_SALARY`) liên kết đồng hành với Ngày công thực tế (`WORKING_DAYS`) và Ngày công chuẩn (`STANDARD_WORKING_DAYS`).
+- Làm giàu câu trả lời đa chiều tại `QueryPlanExecutor`: Tự động tra cứu và bổ sung thông tin giải thích thông minh, logic cho toàn bộ các nghiệp vụ nhân sự.
+- Kiểm thử xác minh: Bổ sung bài test liên kết trong `DomainCapabilityGraphTest`; toàn bộ test suite đạt 100% PASS.
+
 2026-11-08 ; Feature & Refactored - Tích hợp Cây Quyết định Liên miền (Cross-Domain Decision Tree: Schedule -> Leave -> Attendance)
 
 #### Mô tả:

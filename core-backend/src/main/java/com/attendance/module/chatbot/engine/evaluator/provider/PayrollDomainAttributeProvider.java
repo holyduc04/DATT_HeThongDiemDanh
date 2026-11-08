@@ -55,6 +55,8 @@ public class PayrollDomainAttributeProvider implements DomainAttributeProvider {
                         "Lương cơ bản",
                         List.of("lương cơ bản", "mức lương", "lương cứng", "lương thỏa thuận", "thu nhập"),
                         "Mức lương cơ bản thỏa thuận ghi trên hợp đồng lao động",
+                        List.of(),
+                        List.of(AttributeKey.WORKING_DAYS, AttributeKey.STANDARD_WORKING_DAYS),
                         (userId, window) -> resolveBaseSalary(userId, extractDate(window))
                 ),
                 new AttributeDescriptor(

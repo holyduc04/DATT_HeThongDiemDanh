@@ -192,4 +192,72 @@ class DomainCapabilityGraphTest {
         Object score = graph.execute("kpi_score", 42L, TimeWindow.today());
         assertEquals(9.5, score);
     }
+
+    @Test
+    @DisplayName("Graph Links: Tự động phát hiện và kích hoạt Preconditions & Companions qua các Provider khác nhau")
+    void shouldResolvePreconditionsAndCompanionsAcrossGraph() {
+        DomainAttributeProvider shiftProvider = new DomainAttributeProvider() {
+            @Override
+            public BusinessDomain domain() {
+                return BusinessDomain.SCHEDULE;
+            }
+
+            @Override
+            public List<AttributeDescriptor> getDescriptors() {
+                return List.of(
+                        new AttributeDescriptor(
+                                AttributeKey.ASSIGNED_SHIFT,
+                                domain(),
+                                "Ca làm việc",
+                                List.of("ca làm"),
+                                "Ca làm việc",
+                                (userId, window) -> "Ca sáng"
+                        )
+                );
+            }
+        };
+
+        DomainAttributeProvider attendanceProvider = new DomainAttributeProvider() {
+            @Override
+            public BusinessDomain domain() {
+                return BusinessDomain.ATTENDANCE;
+            }
+
+            @Override
+            public List<AttributeDescriptor> getDescriptors() {
+                return List.of(
+                        new AttributeDescriptor(
+                                AttributeKey.CHECKIN_STATUS,
+                                domain(),
+                                "Trạng thái check-in",
+                                List.of("checkin"),
+                                "Trạng thái check-in",
+                                List.of(AttributeKey.ASSIGNED_SHIFT), // Precondition sang Schedule
+                                List.of(AttributeKey.LATE_COUNT),    // Companion
+                                (userId, window) -> "ON_TIME"
+                        ),
+                        new AttributeDescriptor(
+                                AttributeKey.LATE_COUNT,
+                                domain(),
+                                "Số lần đi muộn",
+                                List.of("muộn"),
+                                "Số lần muộn",
+                                (userId, window) -> 1
+                        )
+                );
+            }
+        };
+
+        DomainCapabilityGraph graph = new DomainCapabilityGraph(List.of(shiftProvider, attendanceProvider));
+
+        // 1. Kiểm tra Preconditions
+        var preconditions = graph.resolvePreconditions(AttributeKey.CHECKIN_STATUS, 10L, TimeWindow.today());
+        assertEquals(1, preconditions.size());
+        assertEquals("Ca sáng", preconditions.get(AttributeKey.ASSIGNED_SHIFT));
+
+        // 2. Kiểm tra Companions
+        var companions = graph.resolveCompanions(AttributeKey.CHECKIN_STATUS, 10L, TimeWindow.today());
+        assertEquals(1, companions.size());
+        assertEquals(1, companions.get(AttributeKey.LATE_COUNT));
+    }
 }

@@ -152,6 +152,42 @@ public class DomainCapabilityGraph {
         return null;
     }
 
+    /**
+     * Tra cứu và kích hoạt các Companion Links (Cạnh Đồng hành) gắn với thuộc tính chính để làm giàu ngữ cảnh
+     */
+    public Map<AttributeKey, Object> resolveCompanions(AttributeKey mainKey, Long userId, TimeWindow window) {
+        if (mainKey == null || userId == null) return Collections.emptyMap();
+        SatelliteCapabilityNode node = attrKeyToNode.get(mainKey);
+        if (node == null || node.getCompanionKeys().isEmpty()) return Collections.emptyMap();
+
+        Map<AttributeKey, Object> map = new EnumMap<>(AttributeKey.class);
+        for (AttributeKey companionKey : node.getCompanionKeys()) {
+            Object val = execute(companionKey, userId, window);
+            if (val != null) {
+                map.put(companionKey, val);
+            }
+        }
+        return Collections.unmodifiableMap(map);
+    }
+
+    /**
+     * Tra cứu và kích hoạt các Precondition Links (Cạnh Tiên quyết) gắn với thuộc tính chính
+     */
+    public Map<AttributeKey, Object> resolvePreconditions(AttributeKey mainKey, Long userId, TimeWindow window) {
+        if (mainKey == null || userId == null) return Collections.emptyMap();
+        SatelliteCapabilityNode node = attrKeyToNode.get(mainKey);
+        if (node == null || node.getPreconditionKeys().isEmpty()) return Collections.emptyMap();
+
+        Map<AttributeKey, Object> map = new EnumMap<>(AttributeKey.class);
+        for (AttributeKey preKey : node.getPreconditionKeys()) {
+            Object val = execute(preKey, userId, window);
+            if (val != null) {
+                map.put(preKey, val);
+            }
+        }
+        return Collections.unmodifiableMap(map);
+    }
+
     private String normalizeAlias(String raw) {
         if (raw == null) return "";
         String lower = raw.trim().toLowerCase();

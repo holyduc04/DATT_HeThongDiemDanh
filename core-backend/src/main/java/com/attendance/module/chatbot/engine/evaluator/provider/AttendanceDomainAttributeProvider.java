@@ -52,6 +52,8 @@ public class AttendanceDomainAttributeProvider implements DomainAttributeProvide
                         "Trạng thái check-in",
                         List.of("checkin", "check in", "điểm danh", "trạng thái chấm công", "chấm công"),
                         "Trạng thái check-in hoặc chấm công trong ngày của nhân viên",
+                        List.of(AttributeKey.ASSIGNED_SHIFT, AttributeKey.LEAVE_REQUESTS),
+                        List.of(),
                         (userId, window) -> resolveTodayStatus(userId, extractDate(window))
                 ),
                 new AttributeDescriptor(
@@ -60,6 +62,8 @@ public class AttendanceDomainAttributeProvider implements DomainAttributeProvide
                         "Trạng thái check-in hôm nay",
                         List.of("checkin hôm nay", "chấm công hôm nay"),
                         "Trạng thái check-in hôm nay",
+                        List.of(AttributeKey.ASSIGNED_SHIFT, AttributeKey.LEAVE_REQUESTS),
+                        List.of(),
                         (userId, window) -> resolveTodayStatus(userId, extractDate(window))
                 ),
                 new AttributeDescriptor(
@@ -68,6 +72,8 @@ public class AttendanceDomainAttributeProvider implements DomainAttributeProvide
                         "Giờ check-in",
                         List.of("giờ checkin", "giờ vào ca", "thời gian checkin"),
                         "Thời điểm ghi nhận check-in thực tế của nhân viên",
+                        List.of(AttributeKey.ASSIGNED_SHIFT, AttributeKey.LEAVE_REQUESTS),
+                        List.of(),
                         (userId, window) -> resolveCheckInTime(userId, extractDate(window))
                 ),
                 new AttributeDescriptor(
@@ -76,6 +82,8 @@ public class AttendanceDomainAttributeProvider implements DomainAttributeProvide
                         "Giờ check-out",
                         List.of("giờ checkout", "giờ về", "thời gian checkout"),
                         "Thời điểm ghi nhận check-out thực tế của nhân viên",
+                        List.of(AttributeKey.ASSIGNED_SHIFT, AttributeKey.LEAVE_REQUESTS),
+                        List.of(),
                         (userId, window) -> resolveCheckOutTime(userId, extractDate(window))
                 ),
                 new AttributeDescriptor(
@@ -100,6 +108,8 @@ public class AttendanceDomainAttributeProvider implements DomainAttributeProvide
                         "Số lần đi muộn",
                         List.of("đi muộn", "đi trễ", "số lần muộn"),
                         "Số lần đi làm muộn ghi nhận trong tháng",
+                        List.of(),
+                        List.of(AttributeKey.ADJUSTMENT_REQUESTS),
                         (userId, window) -> resolveMonthlyLateCount(userId, extractDate(window))
                 ),
                 new AttributeDescriptor(
@@ -108,6 +118,8 @@ public class AttendanceDomainAttributeProvider implements DomainAttributeProvide
                         "Số lần đi muộn trong tháng",
                         List.of("muộn tháng này", "trễ tháng này"),
                         "Số lần đi làm muộn trong tháng",
+                        List.of(),
+                        List.of(AttributeKey.ADJUSTMENT_REQUESTS),
                         (userId, window) -> resolveMonthlyLateCount(userId, extractDate(window))
                 )
         );

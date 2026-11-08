@@ -60,6 +60,8 @@ public class LeaveDomainAttributeProvider implements DomainAttributeProvider {
                         "Số ngày phép còn lại",
                         List.of("phép năm", "ngày phép", "phép còn lại", "nghỉ phép", "ngày nghỉ"),
                         "Số ngày phép năm khả dụng còn lại của nhân viên",
+                        List.of(),
+                        List.of(AttributeKey.LEAVE_REQUESTS),
                         (userId, window) -> resolveLeaveBalance(userId, extractDate(window))
                 ),
                 new AttributeDescriptor(

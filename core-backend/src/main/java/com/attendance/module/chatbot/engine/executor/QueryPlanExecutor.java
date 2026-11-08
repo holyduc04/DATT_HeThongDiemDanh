@@ -1169,17 +1169,88 @@ public class QueryPlanExecutor {
             }
         }
 
+        if (attr == AttributeKey.ASSIGNED_SHIFT) {
+            Object shift = dataProvider.getAttributeValue(targetUserId, AttributeKey.ASSIGNED_SHIFT, window);
+            Object leaveObj = dataProvider.getAttributeValue(targetUserId, AttributeKey.LEAVE_REQUESTS, window);
+            boolean onLeave = isUserOnApprovedLeave(leaveObj, queryDate);
+
+            String shiftDesc = shift != null ? shift.toString() : "Không có ca";
+            if (isSelf) {
+                if ("Không có ca".equals(shiftDesc)) {
+                    return String.format("Chào %s,\n\n%s bạn không có ca làm việc được phân công trên hệ thống.",
+                            fullName, dateLabel);
+                }
+                if (onLeave) {
+                    return String.format("Chào %s,\n\nTheo lịch phân ca, %s bạn được phân công: **%s**. Tuy nhiên, bạn đang trong lịch nghỉ phép đã được phê duyệt nên không phải đi làm.",
+                            fullName, dateLabel, shiftDesc);
+                }
+                return String.format("Chào %s,\n\nTheo lịch phân ca, %s bạn được phân công: **%s**.",
+                        fullName, dateLabel, shiftDesc);
+            } else {
+                if (onLeave) {
+                    return String.format("%s, **%s** được phân công ca **%s** nhưng đang trong lịch nghỉ phép đã được phê duyệt.",
+                            dateLabel, fullName, shiftDesc);
+                }
+                return String.format("%s, ca làm việc của **%s** là: **%s**.",
+                        dateLabel, fullName, shiftDesc);
+            }
+        }
+
         if (attr == AttributeKey.LEAVE_BALANCE) {
             Object balance = dataProvider.getAttributeValue(targetUserId, AttributeKey.LEAVE_BALANCE, window);
-            return String.format("Dữ liệu quản lý phép năm %d của **%s**:\n- Số ngày phép năm khả dụng: **%s ngày**",
-                    queryDate.getYear(), fullName, balance != null ? balance.toString() : "0");
+            Object leaveObj = dataProvider.getAttributeValue(targetUserId, AttributeKey.LEAVE_REQUESTS, window);
+            int pendingDays = countPendingLeaveDays(leaveObj, queryDate.getYear());
+
+            String balStr = balance != null ? balance.toString() : "0";
+            StringBuilder sb = new StringBuilder();
+            sb.append(String.format("Dữ liệu quản lý phép năm %d của **%s**:\n- Số ngày phép năm khả dụng: **%s ngày**",
+                    queryDate.getYear(), fullName, balStr));
+            if (pendingDays > 0) {
+                sb.append(String.format("\n- Số ngày đang giữ chỗ (chờ duyệt): **%d ngày**", pendingDays));
+            }
+            return sb.toString();
         }
 
         if (attr == AttributeKey.MONTHLY_LATE_COUNT || attr == AttributeKey.MONTHLY_WORKING_DAYS) {
             Object lateCount = dataProvider.getAttributeValue(targetUserId, AttributeKey.MONTHLY_LATE_COUNT, window);
             Object workDays = dataProvider.getAttributeValue(targetUserId, AttributeKey.MONTHLY_WORKING_DAYS, window);
-            return String.format("Thống kê chấm công tháng %d/%d của **%s**:\n- Số ngày đã đi làm: **%s ngày**\n- Số lần đi muộn: **%s lần**",
-                    queryDate.getMonthValue(), queryDate.getYear(), fullName, workDays, lateCount);
+            Object adjObj = dataProvider.getAttributeValue(targetUserId, AttributeKey.ADJUSTMENT_REQUESTS, window);
+
+            int lateNum = lateCount instanceof Number n ? n.intValue() : 0;
+            StringBuilder sb = new StringBuilder();
+            sb.append(String.format("Thống kê chấm công tháng %d/%d của **%s**:\n- Số ngày đã đi làm: **%s ngày**\n- Số lần đi muộn: **%s lần**",
+                    queryDate.getMonthValue(), queryDate.getYear(), fullName, workDays != null ? workDays : "0", lateCount != null ? lateCount : "0"));
+
+            if (lateNum > 0 && adjObj instanceof List<?> list && !list.isEmpty()) {
+                int approvedAdj = 0;
+                int pendingAdj = 0;
+                for (Object item : list) {
+                    if (item instanceof com.attendance.module.attendance.model.AttendanceCorrection corr) {
+                        if (corr.getStatus() == com.attendance.enums.ApprovalStatus.APPROVED) approvedAdj++;
+                        else if (corr.getStatus() == com.attendance.enums.ApprovalStatus.PENDING) pendingAdj++;
+                    }
+                }
+                if (approvedAdj > 0 || pendingAdj > 0) {
+                    sb.append(String.format(" *(Trong đó: %d đơn giải trình đã duyệt, %d đơn đang chờ duyệt)*",
+                            approvedAdj, pendingAdj));
+                }
+            }
+            return sb.toString();
+        }
+
+        if (attr == AttributeKey.BASE_SALARY) {
+            Object salary = dataProvider.getAttributeValue(targetUserId, AttributeKey.BASE_SALARY, window);
+            Object workDays = dataProvider.getAttributeValue(targetUserId, AttributeKey.MONTHLY_WORKING_DAYS, window);
+            Object standardDays = dataProvider.getAttributeValue(targetUserId, AttributeKey.STANDARD_WORKING_DAYS, window);
+
+            if (salary != null) {
+                String salStr = formatAttributeValue(AttributeKey.BASE_SALARY, salary);
+                int std = standardDays instanceof Number n ? n.intValue() : 22;
+                String wd = workDays != null ? workDays.toString() : "0";
+                return String.format("Thông tin lương cơ bản theo hợp đồng của **%s**:\n- Mức lương hợp đồng: **%s**\n- Tiến độ ngày công tháng %d/%d: **%s/%d ngày công chuẩn**.",
+                        fullName, salStr, queryDate.getMonthValue(), queryDate.getYear(), wd, std);
+            }
+            return String.format("Chưa có thông tin mức lương cơ bản của **%s**.", fullName);
         }
 
         if (attr == AttributeKey.LINE_MANAGER) {
@@ -1531,5 +1602,24 @@ public class QueryPlanExecutor {
             }
         }
         return false;
+    }
+
+    private int countPendingLeaveDays(Object leaveObj, int year) {
+        if (!(leaveObj instanceof List<?> list) || list.isEmpty()) return 0;
+        int total = 0;
+        for (Object item : list) {
+            if (item instanceof com.attendance.module.leave.model.LeaveRequest req) {
+                if (req.getStatus() == com.attendance.enums.ApprovalStatus.PENDING
+                        && req.getStartDate() != null && req.getEndDate() != null) {
+                    LocalDate start = req.getStartDate().toLocalDate();
+                    LocalDate end = req.getEndDate().toLocalDate();
+                    if (start.getYear() == year || end.getYear() == year) {
+                        long days = java.time.temporal.ChronoUnit.DAYS.between(start, end) + 1;
+                        total += (int) Math.max(1, days);
+                    }
+                }
+            }
+        }
+        return total;
     }
 }

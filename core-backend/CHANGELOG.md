@@ -1,5 +1,29 @@
 # Core Backend Changelog
 
+2026-11-08 ; Feature & Refactored - Mở rộng Cạnh Liên kết Ngữ cảnh (Precondition & Companion Links) trên Đồ thị Năng lực cho Đa Miền Nghiệp vụ
+
+#### Mô tả:
+- **Thiết kế & Tích hợp Cạnh Liên kết Ngữ cảnh trên Đồ thị (Contextual Graph Links):**
+  - Mở rộng bản ghi [`AttributeDescriptor`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/provider/AttributeDescriptor.java) với 2 loại cạnh liên kết:
+    + `preconditionKeys`: Các liên kết điều kiện tiên quyết cần đối soát trước khi ra kết luận (Precondition Links).
+    + `companionKeys`: Các liên kết đồng hành tự động kéo theo để làm giàu ngữ cảnh câu trả lời (Companion Links).
+  - Bổ sung các phương thức điều phối `resolvePreconditions` và `resolveCompanions` trong [`DomainCapabilityGraph`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/graph/DomainCapabilityGraph.java).
+- **Khai báo Liên kết Ngữ cảnh tại các Domain Provider:**
+  - `AttendanceDomainAttributeProvider`:
+    + `CHECKIN_STATUS`, `TODAY_CHECKIN_STATUS`, `CHECKIN_TIME`, `CHECKOUT_TIME`: Khai báo Preconditions tới `ASSIGNED_SHIFT` (Schedule) và `LEAVE_REQUESTS` (Leave).
+    + `MONTHLY_LATE_COUNT`, `LATE_COUNT`: Khai báo Companion Link tới `ADJUSTMENT_REQUESTS` (Adjustment) để đối soát số đơn giải trình đã duyệt / chờ duyệt.
+  - `ScheduleDomainAttributeProvider`:
+    + `ASSIGNED_SHIFT`: Khai báo Companion Link tới `LEAVE_REQUESTS` (Leave) để đối soát xem ca phân công có trùng với lịch nghỉ phép đã phê duyệt không.
+  - `LeaveDomainAttributeProvider`:
+    + `LEAVE_BALANCE`: Khai báo Companion Link tới `LEAVE_REQUESTS` để đối soát số ngày phép khả dụng với số ngày phép đang giữ chỗ chờ duyệt.
+  - `PayrollDomainAttributeProvider`:
+    + `BASE_SALARY`: Khai báo Companion Links tới `WORKING_DAYS` và `STANDARD_WORKING_DAYS` để gắn liền mức lương với tiến độ ngày công thực tế trong tháng.
+- **Làm giàu phản hồi đa chiều tại `QueryPlanExecutor`:**
+  - Tự động đối soát và kết xuất thông tin ngữ cảnh đầy đủ cho mọi câu hỏi về Lịch phân ca, Phép năm, Đi muộn/Giải trình và Lương bổng.
+- **Xác minh kiểm thử:**
+  - Bổ sung bài kiểm thử `shouldResolvePreconditionsAndCompanionsAcrossGraph` trong `DomainCapabilityGraphTest` kiểm chứng cơ chế tự động duyệt Preconditions & Companions qua các Provider khác nhau.
+  - Toàn bộ test suite kiểm thử Chatbot đạt 100% PASS.
+
 2026-11-08 ; Feature & Refactored - Tích hợp Cây Quyết định Liên miền (Cross-Domain Decision Tree: Schedule -> Leave -> Attendance)
 
 #### Mô tả:

@@ -54,6 +54,14 @@ public class SatelliteCapabilityNode {
         return descriptor.description();
     }
 
+    public List<AttributeKey> getPreconditionKeys() {
+        return descriptor.preconditionKeys();
+    }
+
+    public List<AttributeKey> getCompanionKeys() {
+        return descriptor.companionKeys();
+    }
+
     /**
      * Kích hoạt hàm xử lý gắn trên Node (Invocation Edge)
      */
