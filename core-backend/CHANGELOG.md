@@ -1,5 +1,21 @@
 # Core Backend Changelog
 
+2026-11-08 ; Feature & Refactored - Triển khai Đồ thị Năng lực Ngữ nghĩa (DomainCapabilityGraph) & Functional Attribute Handlers theo mô hình MCP
+
+#### Mô tả:
+- **Xây dựng Đồ thị Năng lực Ngữ nghĩa (Domain Capability Graph):**
+  - Tạo cấu trúc đồ thị hai tầng gồm các Node Gốc ([`DomainNode`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/graph/DomainNode.java)) đại diện cho từng Domain nghiệp vụ và các Node Vệ tinh ([`SatelliteCapabilityNode`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/graph/SatelliteCapabilityNode.java)) đại diện cho từng thuộc tính/khả năng trích xuất dữ liệu.
+  - Tạo Bean trung tâm [`DomainCapabilityGraph`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/graph/DomainCapabilityGraph.java) tự động thu thập toàn bộ các Provider, thiết lập chỉ mục đa chiều (Key định danh, AttributeKey, Alias tiếng Việt có dấu/không dấu) và định tuyến trực tiếp đến hàm xử lý.
+- **Áp dụng Functional Handler & Siêu dữ liệu tự mô tả (AttributeDescriptor):**
+  - Định nghĩa Functional Interface [`AttributeResolverHandler`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/provider/AttributeResolverHandler.java) và bản ghi siêu dữ liệu [`AttributeDescriptor`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/provider/AttributeDescriptor.java).
+  - Nâng cấp toàn bộ 6 Provider (`Attendance`, `Payroll`, `Schedule`, `Leave`, `Adjustment`, `Auth`) khai báo `getDescriptors()` gắn liền với Java Method Reference (`this::getBaseSalary`, `this::resolveTodayStatus`,...), xóa bỏ hoàn toàn các cấu trúc `switch-case` thủ công.
+- **Tích hợp vào Coordinator & Hỗ trợ Dynamic Plug & Play:**
+  - [`AttributeDataProvider`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/AttributeDataProvider.java) tiêm trực tiếp `DomainCapabilityGraph`, ủy quyền thực thi cho Graph.
+  - Cho phép các Provider mới trong tương lai mở rộng thuộc tính bằng String key tự do mà không cần chỉnh sửa bất kỳ Enum hay lớp lõi nào của Chatbot.
+- **Xác minh kiểm thử:**
+  - Bổ sung `DomainCapabilityGraphTest` (4 tests) kiểm chứng khởi tạo đồ thị, tra cứu alias tiếng Việt, kích hoạt hàm xử lý trực tiếp và khả năng plug & play dynamic provider.
+  - Toàn bộ test suite kiểm thử Chatbot đạt 100% PASS.
+
 2026-11-08 ; Refactored - Tách tầng trích xuất thuộc tính thành DomainAttributeProvider SPI Plugin theo Clean Architecture
 
 #### Mô tả:

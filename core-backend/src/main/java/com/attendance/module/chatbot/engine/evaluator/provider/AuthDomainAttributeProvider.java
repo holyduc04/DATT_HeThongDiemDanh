@@ -49,32 +49,89 @@ public class AuthDomainAttributeProvider implements DomainAttributeProvider {
     }
 
     @Override
+    public List<AttributeDescriptor> getDescriptors() {
+        return List.of(
+                new AttributeDescriptor(
+                        AttributeKey.USER_FULL_NAME,
+                        domain(),
+                        "Họ và tên",
+                        List.of("họ tên", "tên", "danh tính"),
+                        "Họ và tên đầy đủ của nhân sự",
+                        (userId, window) -> resolveUserProperty(userId, User::getFullName)
+                ),
+                new AttributeDescriptor(
+                        AttributeKey.USER_EMAIL,
+                        domain(),
+                        "Email công vụ",
+                        List.of("email", "hòm thư", "mail công ty"),
+                        "Địa chỉ email công vụ của nhân sự",
+                        (userId, window) -> resolveUserProperty(userId, User::getEmail)
+                ),
+                new AttributeDescriptor(
+                        AttributeKey.JOB_TITLE,
+                        domain(),
+                        "Chức danh / Vị trí",
+                        List.of("chức vụ", "vị trí", "chức danh", "công việc"),
+                        "Chức danh hoặc vị trí công việc của nhân sự",
+                        (userId, window) -> resolveUserProperty(userId, User::getJobTitle)
+                ),
+                new AttributeDescriptor(
+                        AttributeKey.DEPARTMENT_NAME,
+                        domain(),
+                        "Phòng ban",
+                        List.of("phòng ban", "bộ phận", "đơn vị", "team"),
+                        "Tên phòng ban hoặc bộ phận trực thuộc của nhân sự",
+                        (userId, window) -> resolveUserProperty(userId, this::resolveDepartmentName)
+                ),
+                new AttributeDescriptor(
+                        AttributeKey.BRANCH_NAME,
+                        domain(),
+                        "Chi nhánh",
+                        List.of("chi nhánh", "cơ sở", "văn phòng"),
+                        "Chi nhánh làm việc của nhân sự",
+                        (userId, window) -> resolveUserProperty(userId, this::resolveBranchName)
+                ),
+                new AttributeDescriptor(
+                        AttributeKey.LINE_MANAGER,
+                        domain(),
+                        "Quản lý trực tiếp",
+                        List.of("quản lý", "sếp", "trưởng phòng", "leader"),
+                        "Người quản lý hoặc trưởng phòng trực tiếp của nhân sự",
+                        (userId, window) -> resolveUserProperty(userId, this::resolveLineManager)
+                ),
+                new AttributeDescriptor(
+                        AttributeKey.BRANCH_MANAGER,
+                        domain(),
+                        "Giám đốc chi nhánh",
+                        List.of("giám đốc chi nhánh", "người phụ trách chi nhánh", "lãnh đạo chi nhánh"),
+                        "Người đứng đầu hoặc giám đốc phụ trách chi nhánh",
+                        (userId, window) -> resolveUserProperty(userId, this::resolveBranchManager)
+                ),
+                new AttributeDescriptor(
+                        AttributeKey.COMPANY_CEO,
+                        domain(),
+                        "Tổng giám đốc",
+                        List.of("tổng giám đốc", "ceo", "lãnh đạo công ty"),
+                        "Tổng giám đốc điều hành công ty",
+                        (userId, window) -> resolveCompanyCeo()
+                )
+        );
+    }
+
+    private Object resolveUserProperty(Long userId, java.util.function.Function<User, Object> extractor) {
+        if (userId == null || userRepository == null) return null;
+        User user = userRepository.findById(userId).orElse(null);
+        return user != null ? extractor.apply(user) : null;
+    }
+
+    @Override
     public Set<AttributeKey> supportedAttributes() {
         return SUPPORTED;
     }
 
     @Override
     public Object resolveAttribute(Long userId, AttributeKey attribute, TimeWindow window) {
-        if (userId == null || userRepository == null) {
-            return null;
-        }
-
-        User user = userRepository.findById(userId).orElse(null);
-        if (user == null) {
-            return null;
-        }
-
-        return switch (attribute) {
-            case USER_FULL_NAME -> user.getFullName();
-            case USER_EMAIL -> user.getEmail();
-            case JOB_TITLE -> user.getJobTitle();
-            case DEPARTMENT_NAME -> resolveDepartmentName(user);
-            case BRANCH_NAME -> resolveBranchName(user);
-            case LINE_MANAGER -> resolveLineManager(user);
-            case BRANCH_MANAGER -> resolveBranchManager(user);
-            case COMPANY_CEO -> resolveCompanyCeo();
-            default -> null;
-        };
+        return DomainAttributeProvider.super.resolveAttribute(userId, attribute, window);
     }
 
     private String resolveDepartmentName(User user) {

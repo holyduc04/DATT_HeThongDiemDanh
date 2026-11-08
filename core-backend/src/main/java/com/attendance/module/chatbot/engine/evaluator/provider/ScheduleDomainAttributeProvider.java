@@ -41,23 +41,39 @@ public class ScheduleDomainAttributeProvider implements DomainAttributeProvider 
     }
 
     @Override
+    public List<AttributeDescriptor> getDescriptors() {
+        return List.of(
+                new AttributeDescriptor(
+                        AttributeKey.ASSIGNED_SHIFT,
+                        domain(),
+                        "Ca làm việc phân công",
+                        List.of("ca làm việc", "ca làm", "lịch làm", "phân ca"),
+                        "Ca làm việc được phân công cho nhân viên trong ngày",
+                        (userId, window) -> resolveAssignedShift(userId, extractDate(window))
+                ),
+                new AttributeDescriptor(
+                        AttributeKey.SHIFT_STANDARD_HOURS,
+                        domain(),
+                        "Số giờ chuẩn của ca",
+                        List.of("giờ ca", "thời lượng ca"),
+                        "Thời lượng chuẩn của một ca làm việc (8.0 giờ)",
+                        (userId, window) -> 8.0
+                )
+        );
+    }
+
+    private LocalDate extractDate(TimeWindow window) {
+        return (window != null && window.date() != null) ? window.date() : LocalDate.now();
+    }
+
+    @Override
     public Set<AttributeKey> supportedAttributes() {
         return SUPPORTED;
     }
 
     @Override
     public Object resolveAttribute(Long userId, AttributeKey attribute, TimeWindow window) {
-        if (userId == null) {
-            return null;
-        }
-
-        LocalDate refDate = (window != null && window.date() != null) ? window.date() : LocalDate.now();
-
-        return switch (attribute) {
-            case ASSIGNED_SHIFT -> resolveAssignedShift(userId, refDate);
-            case SHIFT_STANDARD_HOURS -> 8.0;
-            default -> null;
-        };
+        return DomainAttributeProvider.super.resolveAttribute(userId, attribute, window);
     }
 
     private String resolveAssignedShift(Long userId, LocalDate date) {

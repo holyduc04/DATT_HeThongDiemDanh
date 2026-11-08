@@ -44,26 +44,87 @@ public class AttendanceDomainAttributeProvider implements DomainAttributeProvide
     }
 
     @Override
+    public List<AttributeDescriptor> getDescriptors() {
+        return List.of(
+                new AttributeDescriptor(
+                        AttributeKey.CHECKIN_STATUS,
+                        domain(),
+                        "Trạng thái check-in",
+                        List.of("checkin", "check in", "điểm danh", "trạng thái chấm công", "chấm công"),
+                        "Trạng thái check-in hoặc chấm công trong ngày của nhân viên",
+                        (userId, window) -> resolveTodayStatus(userId, extractDate(window))
+                ),
+                new AttributeDescriptor(
+                        AttributeKey.TODAY_CHECKIN_STATUS,
+                        domain(),
+                        "Trạng thái check-in hôm nay",
+                        List.of("checkin hôm nay", "chấm công hôm nay"),
+                        "Trạng thái check-in hôm nay",
+                        (userId, window) -> resolveTodayStatus(userId, extractDate(window))
+                ),
+                new AttributeDescriptor(
+                        AttributeKey.CHECKIN_TIME,
+                        domain(),
+                        "Giờ check-in",
+                        List.of("giờ checkin", "giờ vào ca", "thời gian checkin"),
+                        "Thời điểm ghi nhận check-in thực tế của nhân viên",
+                        (userId, window) -> resolveCheckInTime(userId, extractDate(window))
+                ),
+                new AttributeDescriptor(
+                        AttributeKey.CHECKOUT_TIME,
+                        domain(),
+                        "Giờ check-out",
+                        List.of("giờ checkout", "giờ về", "thời gian checkout"),
+                        "Thời điểm ghi nhận check-out thực tế của nhân viên",
+                        (userId, window) -> resolveCheckOutTime(userId, extractDate(window))
+                ),
+                new AttributeDescriptor(
+                        AttributeKey.WORKING_DAYS,
+                        domain(),
+                        "Số ngày đi làm",
+                        List.of("ngày công", "số ngày làm việc", "tổng công"),
+                        "Tổng số ngày công thực tế đã đi làm trong tháng",
+                        (userId, window) -> resolveMonthlyWorkingDays(userId, extractDate(window))
+                ),
+                new AttributeDescriptor(
+                        AttributeKey.MONTHLY_WORKING_DAYS,
+                        domain(),
+                        "Số ngày công tháng",
+                        List.of("công tháng", "ngày công trong tháng"),
+                        "Tổng số ngày công trong tháng",
+                        (userId, window) -> resolveMonthlyWorkingDays(userId, extractDate(window))
+                ),
+                new AttributeDescriptor(
+                        AttributeKey.LATE_COUNT,
+                        domain(),
+                        "Số lần đi muộn",
+                        List.of("đi muộn", "đi trễ", "số lần muộn"),
+                        "Số lần đi làm muộn ghi nhận trong tháng",
+                        (userId, window) -> resolveMonthlyLateCount(userId, extractDate(window))
+                ),
+                new AttributeDescriptor(
+                        AttributeKey.MONTHLY_LATE_COUNT,
+                        domain(),
+                        "Số lần đi muộn trong tháng",
+                        List.of("muộn tháng này", "trễ tháng này"),
+                        "Số lần đi làm muộn trong tháng",
+                        (userId, window) -> resolveMonthlyLateCount(userId, extractDate(window))
+                )
+        );
+    }
+
+    private LocalDate extractDate(TimeWindow window) {
+        return (window != null && window.date() != null) ? window.date() : LocalDate.now();
+    }
+
+    @Override
     public Set<AttributeKey> supportedAttributes() {
         return SUPPORTED;
     }
 
     @Override
     public Object resolveAttribute(Long userId, AttributeKey attribute, TimeWindow window) {
-        if (userId == null) {
-            return null;
-        }
-
-        LocalDate refDate = (window != null && window.date() != null) ? window.date() : LocalDate.now();
-
-        return switch (attribute) {
-            case CHECKIN_STATUS, TODAY_CHECKIN_STATUS -> resolveTodayStatus(userId, refDate);
-            case CHECKIN_TIME -> resolveCheckInTime(userId, refDate);
-            case CHECKOUT_TIME -> resolveCheckOutTime(userId, refDate);
-            case WORKING_DAYS, MONTHLY_WORKING_DAYS -> resolveMonthlyWorkingDays(userId, refDate);
-            case LATE_COUNT, MONTHLY_LATE_COUNT -> resolveMonthlyLateCount(userId, refDate);
-            default -> null;
-        };
+        return DomainAttributeProvider.super.resolveAttribute(userId, attribute, window);
     }
 
     private AttendanceStatus resolveTodayStatus(Long userId, LocalDate date) {

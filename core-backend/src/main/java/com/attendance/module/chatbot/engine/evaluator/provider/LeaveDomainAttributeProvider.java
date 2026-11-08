@@ -52,23 +52,39 @@ public class LeaveDomainAttributeProvider implements DomainAttributeProvider {
     }
 
     @Override
+    public List<AttributeDescriptor> getDescriptors() {
+        return List.of(
+                new AttributeDescriptor(
+                        AttributeKey.LEAVE_BALANCE,
+                        domain(),
+                        "Số ngày phép còn lại",
+                        List.of("phép năm", "ngày phép", "phép còn lại", "nghỉ phép", "ngày nghỉ"),
+                        "Số ngày phép năm khả dụng còn lại của nhân viên",
+                        (userId, window) -> resolveLeaveBalance(userId, extractDate(window))
+                ),
+                new AttributeDescriptor(
+                        AttributeKey.LEAVE_REQUESTS,
+                        domain(),
+                        "Đơn nghỉ phép",
+                        List.of("đơn xin nghỉ", "đơn phép", "yêu cầu nghỉ phép"),
+                        "Danh sách các đơn xin nghỉ phép của nhân viên",
+                        (userId, window) -> resolveLeaveRequests(userId)
+                )
+        );
+    }
+
+    private LocalDate extractDate(TimeWindow window) {
+        return (window != null && window.date() != null) ? window.date() : LocalDate.now();
+    }
+
+    @Override
     public Set<AttributeKey> supportedAttributes() {
         return SUPPORTED;
     }
 
     @Override
     public Object resolveAttribute(Long userId, AttributeKey attribute, TimeWindow window) {
-        if (userId == null) {
-            return null;
-        }
-
-        LocalDate refDate = (window != null && window.date() != null) ? window.date() : LocalDate.now();
-
-        return switch (attribute) {
-            case LEAVE_BALANCE -> resolveLeaveBalance(userId, refDate);
-            case LEAVE_REQUESTS -> resolveLeaveRequests(userId);
-            default -> null;
-        };
+        return DomainAttributeProvider.super.resolveAttribute(userId, attribute, window);
     }
 
     private Double resolveLeaveBalance(Long userId, LocalDate date) {

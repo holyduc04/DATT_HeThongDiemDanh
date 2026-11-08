@@ -1,5 +1,13 @@
 # Changelog
 
+2026-11-08 ; Feature & Refactored - Triển khai Đồ thị Năng lực Ngữ nghĩa (DomainCapabilityGraph) & Functional Attribute Handlers theo mô hình MCP
+
+#### Mô tả:
+- Xây dựng Đồ thị Năng lực Ngữ nghĩa (`DomainCapabilityGraph`): cấu trúc đồ thị hai tầng với các Node Gốc (`DomainNode`) và Node Vệ tinh (`SatelliteCapabilityNode`) quản lý thuộc tính, siêu dữ liệu và hàm xử lý của từng miền nghiệp vụ.
+- Áp dụng Functional Handler & Siêu dữ liệu tự mô tả (`AttributeDescriptor`): Toàn bộ 6 Provider nghiệp vụ (`Attendance`, `Payroll`, `Schedule`, `Leave`, `Adjustment`, `Auth`) tự khai báo năng lực và gắn liền với Java Method Reference, xóa bỏ hoàn toàn switch-case thủ công.
+- Tích hợp điều phối đồ thị: `AttributeDataProvider` ủy quyền thực thi trực tiếp cho `DomainCapabilityGraph`, hỗ trợ tra cứu đa chiều (Key, Enum, Alias tiếng Việt có dấu/không dấu) và mở rộng dynamic plugin không xâm lấn (Plug & Play).
+- Xác minh kiểm thử: Bổ sung 4 unit test trong `DomainCapabilityGraphTest` và toàn bộ test suite Chatbot đạt 100% PASS.
+
 2026-11-08 ; Refactored - Tách tầng trích xuất thuộc tính thành DomainAttributeProvider SPI Plugin theo Clean Architecture
 
 #### Mô tả:

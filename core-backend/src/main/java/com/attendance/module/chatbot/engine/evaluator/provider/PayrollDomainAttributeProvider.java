@@ -47,24 +47,47 @@ public class PayrollDomainAttributeProvider implements DomainAttributeProvider {
     }
 
     @Override
+    public List<AttributeDescriptor> getDescriptors() {
+        return List.of(
+                new AttributeDescriptor(
+                        AttributeKey.BASE_SALARY,
+                        domain(),
+                        "Lương cơ bản",
+                        List.of("lương cơ bản", "mức lương", "lương cứng", "lương thỏa thuận", "thu nhập"),
+                        "Mức lương cơ bản thỏa thuận ghi trên hợp đồng lao động",
+                        (userId, window) -> resolveBaseSalary(userId, extractDate(window))
+                ),
+                new AttributeDescriptor(
+                        AttributeKey.PAYSLIP_SUMMARY,
+                        domain(),
+                        "Tóm tắt phiếu lương",
+                        List.of("phiếu lương", "bảng lương", "tổng lương", "thu nhập tháng"),
+                        "Tóm tắt tổng quan phiếu lương của nhân viên",
+                        (userId, window) -> resolvePayslipSummary(userId, extractDate(window))
+                ),
+                new AttributeDescriptor(
+                        AttributeKey.STANDARD_WORKING_DAYS,
+                        domain(),
+                        "Ngày công chuẩn",
+                        List.of("ngày công chuẩn", "công chuẩn", "chuẩn công tháng"),
+                        "Số ngày công chuẩn quy định trong tháng (22 ngày)",
+                        (userId, window) -> 22
+                )
+        );
+    }
+
+    private LocalDate extractDate(TimeWindow window) {
+        return (window != null && window.date() != null) ? window.date() : LocalDate.now();
+    }
+
+    @Override
     public Set<AttributeKey> supportedAttributes() {
         return SUPPORTED;
     }
 
     @Override
     public Object resolveAttribute(Long userId, AttributeKey attribute, TimeWindow window) {
-        if (userId == null) {
-            return null;
-        }
-
-        LocalDate refDate = (window != null && window.date() != null) ? window.date() : LocalDate.now();
-
-        return switch (attribute) {
-            case BASE_SALARY -> resolveBaseSalary(userId, refDate);
-            case PAYSLIP_SUMMARY -> resolvePayslipSummary(userId, refDate);
-            case STANDARD_WORKING_DAYS -> 22;
-            default -> null;
-        };
+        return DomainAttributeProvider.super.resolveAttribute(userId, attribute, window);
     }
 
     private BigDecimal resolveBaseSalary(Long userId, LocalDate date) {

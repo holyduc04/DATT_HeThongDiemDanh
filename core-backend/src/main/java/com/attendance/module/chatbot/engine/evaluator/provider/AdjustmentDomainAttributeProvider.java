@@ -34,20 +34,27 @@ public class AdjustmentDomainAttributeProvider implements DomainAttributeProvide
     }
 
     @Override
+    public List<AttributeDescriptor> getDescriptors() {
+        return List.of(
+                new AttributeDescriptor(
+                        AttributeKey.ADJUSTMENT_REQUESTS,
+                        domain(),
+                        "Đơn giải trình chấm công",
+                        List.of("giải trình", "bổ sung công", "đơn chỉnh sửa", "khiếu nại công", "yêu cầu điều chỉnh"),
+                        "Danh sách các đơn khiếu nại, bổ sung công hoặc giải trình chấm công của nhân viên",
+                        (userId, window) -> resolveAdjustmentRequests(userId)
+                )
+        );
+    }
+
+    @Override
     public Set<AttributeKey> supportedAttributes() {
         return SUPPORTED;
     }
 
     @Override
     public Object resolveAttribute(Long userId, AttributeKey attribute, TimeWindow window) {
-        if (userId == null) {
-            return null;
-        }
-
-        return switch (attribute) {
-            case ADJUSTMENT_REQUESTS -> resolveAdjustmentRequests(userId);
-            default -> null;
-        };
+        return DomainAttributeProvider.super.resolveAttribute(userId, attribute, window);
     }
 
     private List<AttendanceCorrection> resolveAdjustmentRequests(Long userId) {

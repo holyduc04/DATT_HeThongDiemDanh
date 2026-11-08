@@ -6,6 +6,7 @@ import com.attendance.module.attendance.repository.AttendanceRepository;
 import com.attendance.module.auth.repository.BranchRepository;
 import com.attendance.module.auth.repository.DepartmentRepository;
 import com.attendance.module.auth.repository.UserRepository;
+import com.attendance.module.chatbot.engine.evaluator.graph.DomainCapabilityGraph;
 import com.attendance.module.chatbot.engine.evaluator.provider.*;
 import com.attendance.module.chatbot.engine.logic.AttributeKey;
 import com.attendance.module.chatbot.engine.logic.ComparisonOp;
@@ -24,31 +25,28 @@ import java.util.*;
 
 /**
  * Điều phối viên trích xuất và đánh giá thuộc tính thực thể (Attribute Data Provider).
- * Áp dụng mô hình SPI / Plugin Pattern (Open-Closed Principle):
- * Tự động tổng hợp dữ liệu từ danh sách các DomainAttributeProvider độc lập mà không bị ràng buộc
- * trực tiếp vào từng Repository cụ thể của từng Domain.
+ * Sử dụng DomainCapabilityGraph (MCP-like Capability Graph) để định tuyến và kích hoạt trực tiếp
+ * các Handler vệ tinh của từng miền nghiệp vụ.
  */
 @Slf4j
 @Component
 public class AttributeDataProvider {
 
-    private final Map<AttributeKey, DomainAttributeProvider> providerMap;
+    private final DomainCapabilityGraph capabilityGraph;
 
     /**
-     * Constructor chính: Spring Boot tự động scan và inject toàn bộ các DomainAttributeProvider được đăng ký.
+     * Constructor chính: Tự động inject Đồ thị Năng lực Ngữ nghĩa.
      */
     @Autowired
+    public AttributeDataProvider(DomainCapabilityGraph capabilityGraph) {
+        this.capabilityGraph = capabilityGraph;
+    }
+
+    /**
+     * Constructor thuận tiện cho danh sách Providers (tự khởi tạo Graph).
+     */
     public AttributeDataProvider(List<DomainAttributeProvider> providers) {
-        this.providerMap = new EnumMap<>(AttributeKey.class);
-        if (providers != null) {
-            for (DomainAttributeProvider provider : providers) {
-                if (provider != null && provider.supportedAttributes() != null) {
-                    for (AttributeKey key : provider.supportedAttributes()) {
-                        this.providerMap.put(key, provider);
-                    }
-                }
-            }
-        }
+        this(new DomainCapabilityGraph(providers));
     }
 
     /**
@@ -75,18 +73,21 @@ public class AttributeDataProvider {
         ));
     }
 
+    public DomainCapabilityGraph getCapabilityGraph() {
+        return capabilityGraph;
+    }
+
     @Transactional(readOnly = true)
     public Object getAttributeValue(Long userId, AttributeKey attribute, TimeWindow window) {
         if (userId == null || attribute == null) {
             return null;
         }
 
-        DomainAttributeProvider provider = providerMap.get(attribute);
-        if (provider != null) {
-            return provider.resolveAttribute(userId, attribute, window);
+        if (capabilityGraph != null) {
+            return capabilityGraph.execute(attribute, userId, window);
         }
 
-        log.debug("Không tìm thấy DomainAttributeProvider cho thuộc tính {}", attribute);
+        log.debug("DomainCapabilityGraph chưa được khởi tạo để xử lý thuộc tính {}", attribute);
         return null;
     }
 
