@@ -848,6 +848,12 @@ public class QueryPlanExecutor {
 
         // B. LIST
         if (op == QueryOp.LIST) {
+            // Nếu chỉ có 1 ứng viên cụ thể (bản thân hoặc đích danh) và không có cây điều kiện lọc tập thể
+            if (candidateUserIds.size() == 1 && plan.conditionTree() == null) {
+                Long targetUserId = candidateUserIds.iterator().next();
+                return renderSingleUserDetail(targetUserId, projections, currentUser);
+            }
+
             if (matchingUserIds.isEmpty() && unauthorizedUserIds.isEmpty()) {
                 return "Không tìm thấy nhân sự nào phù hợp với yêu cầu.";
             }

@@ -370,4 +370,62 @@ class QueryPlanExecutorTest {
         assertTrue(result.matchingUserIds().isEmpty());
         assertTrue(result.renderedAnswer().contains("Không có nhân sự nào vi phạm đi muộn"));
     }
+
+    @Test
+    @DisplayName("TEMPORAL: Truy vấn ngày mai tôi checkin chưa -> Renders thông báo ngày mai chưa diễn ra thay vì danh bạ phù hợp")
+    void shouldRenderFutureDateExplanationForSelfTomorrowCheckInQuery() {
+        StructuredQueryPlan plan = new StructuredQueryPlan(
+                "ngày mai tôi checkin chưa",
+                new SubjectPipeline(new SeedSpec(SeedType.SELF, null), List.of()),
+                null,
+                List.of(new ProjectionClause(AttributeKey.CHECKIN_TIME, QueryOp.ASK, null, TimeWindow.tomorrow()))
+        );
+
+        when(resolver.resolve(any(), eq(currentUser)))
+                .thenReturn(new SubjectPipelineResolver.PipelineResolutionResult(
+                        plan.subjectPipeline(),
+                        Set.of(EntityRef.user(1L, "Nguyễn Văn Tôi")),
+                        Set.of(),
+                        Set.of(1L),
+                        null
+                ));
+        when(evaluator.evaluate(any(), eq(Set.of(1L)), eq(currentUser)))
+                .thenReturn(new ConditionTreeEvaluator.EvaluationResult(Set.of(1L), Set.of(), java.util.Map.of()));
+        when(evaluator.isAuthorizedToAccess(eq(1L), eq(AttributeKey.CHECKIN_TIME), eq(currentUser))).thenReturn(true);
+        when(dataProvider.getAttributeValue(eq(1L), eq(AttributeKey.ASSIGNED_SHIFT), any())).thenReturn("Không có ca");
+
+        var result = executor.execute(plan, currentUser);
+        assertNotNull(result.renderedAnswer());
+        assertTrue(result.renderedAnswer().contains("chưa diễn ra nên chưa có dữ liệu điểm danh"));
+        assertFalse(result.renderedAnswer().contains("Tìm thấy 1 nhân sự phù hợp"));
+    }
+
+    @Test
+    @DisplayName("LIST FALLBACK: Nếu plan có QueryOp.LIST nhưng chỉ có 1 ứng viên bản thân và không có cây lọc -> chuyển về renderSingleUserDetail")
+    void shouldFallbackListToSingleUserDetailWhenCandidateIsSelf() {
+        StructuredQueryPlan plan = new StructuredQueryPlan(
+                "ngày mai tôi checkin chưa",
+                new SubjectPipeline(new SeedSpec(SeedType.SELF, null), List.of()),
+                null,
+                List.of(new ProjectionClause(AttributeKey.CHECKIN_TIME, QueryOp.LIST, null, TimeWindow.tomorrow()))
+        );
+
+        when(resolver.resolve(any(), eq(currentUser)))
+                .thenReturn(new SubjectPipelineResolver.PipelineResolutionResult(
+                        plan.subjectPipeline(),
+                        Set.of(EntityRef.user(1L, "Nguyễn Văn Tôi")),
+                        Set.of(),
+                        Set.of(1L),
+                        null
+                ));
+        when(evaluator.evaluate(any(), eq(Set.of(1L)), eq(currentUser)))
+                .thenReturn(new ConditionTreeEvaluator.EvaluationResult(Set.of(1L), Set.of(), java.util.Map.of()));
+        when(evaluator.isAuthorizedToAccess(eq(1L), eq(AttributeKey.CHECKIN_TIME), eq(currentUser))).thenReturn(true);
+        when(dataProvider.getAttributeValue(eq(1L), eq(AttributeKey.ASSIGNED_SHIFT), any())).thenReturn("Không có ca");
+
+        var result = executor.execute(plan, currentUser);
+        assertNotNull(result.renderedAnswer());
+        assertTrue(result.renderedAnswer().contains("chưa diễn ra"));
+        assertFalse(result.renderedAnswer().contains("Tìm thấy 1 nhân sự phù hợp"));
+    }
 }

@@ -1266,6 +1266,12 @@ public class SemanticConditionCompiler {
         }
 
         QueryOp globalOp = detectQueryOp(queryVec);
+        boolean hasExplicitListCue = rawQuery.matches("(?iu).*(?:danh sách|liệt kê|những ai|nhung ai|danh sach|liet ke|các ai).*");
+        if (seedSpec != null && (seedSpec.origin() == SeedOrigin.SELF || seedSpec.origin() == SeedOrigin.EXPLICIT_NAME)) {
+            if (globalOp == QueryOp.LIST && !hasExplicitListCue) {
+                globalOp = QueryOp.ASK;
+            }
+        }
         int globalTopLimit = extractTopLimit(rawQuery);
 
         // Phân tách câu hỏi theo liên từ để tìm các vế chiếu
