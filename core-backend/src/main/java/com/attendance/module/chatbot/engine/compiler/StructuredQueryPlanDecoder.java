@@ -49,8 +49,8 @@ public class StructuredQueryPlanDecoder {
                     hoặc {"kind":"PREDICATE","attribute":"AttributeKey enum",
                            "operator":"EQ|NEQ|GT|GTE|LT|LTE|IN|IS_EMPTY|IS_NOT_EMPTY",
                            "targetValue":null hoặc giá trị,"timeWindow":null hoặc timeWindow}
-                timeWindow = {"scope":"TODAY|YESTERDAY|TOMORROW|THIS_WEEK|NEXT_WEEK|LAST_WEEK|THIS_MONTH|MONTH|SPECIFIC","date":"YYYY-MM-DD","time":null hoặc "HH:mm"}.
-                Dùng THIS_WEEK cho "tuần này", NEXT_WEEK cho "tuần sau/tuần tới", LAST_WEEK cho "tuần trước". Dùng ngày cuối tháng cho truy vấn tháng đã qua; ngày hôm nay cho tháng hiện tại.
+                timeWindow = {"scope":"TODAY|YESTERDAY|TOMORROW|THIS_WEEK|NEXT_WEEK|LAST_WEEK|THIS_MONTH|MONTH|SPECIFIC|RANGE","date":"YYYY-MM-DD","time":null hoặc "HH:mm","startDate":null hoặc "YYYY-MM-DD","endDate":null hoặc "YYYY-MM-DD"}.
+                Dùng THIS_WEEK cho "tuần này", NEXT_WEEK cho "tuần sau/tuần tới", LAST_WEEK cho "tuần trước". Dùng RANGE cho dải ngày tùy biến (ví dụ từ ngày X đến ngày Y).
                 Thuộc tính hợp lệ: %s
                 quantifier mặc định là INDIVIDUAL_LIST. Dùng UNIVERSAL_ALL khi câu hỏi có "tất cả/toàn bộ... đã... chưa", EXISTS_ANY khi hỏi "có ai... không", COUNT khi hỏi "bao nhiêu người".
                 relationConditions là chuỗi quan hệ có kiểu; operator OF/IN đứng riêng, không nằm trong tên relation.
@@ -60,8 +60,19 @@ public class StructuredQueryPlanDecoder {
                 Câu hỏi "Tổng giám đốc hoặc giám đốc chi nhánh của tôi" cần hai projections COMPANY_CEO và BRANCH_MANAGER, seed SELF, relationConditions rỗng.
                 Không suy diễn CEO từ chức danh giám đốc chi nhánh hoặc từ quyền ROLE_DIRECTOR.
                 Ngày hiện tại: %s. Giữ nguyên mọi điều kiện AND/OR/NOT và từng vế cần trả lời.
+
+                === CÁC VÍ DỤ MẪU (FEW-SHOT EXAMPLES) ===
+                Ví dụ 1: "cho tôi xin thông tin của trụ sở chính"
+                JSON: {"seedType":"NAMED_BRANCH","seedName":"Trụ sở chính","quantifier":"INDIVIDUAL_LIST","relationConditions":[],"conditionTree":null,"projections":[{"attribute":"BRANCH_NAME","queryOp":"ASK","claimedValue":null,"timeWindow":null,"topLimit":1}]}
+
+                Ví dụ 2: "cho tôi xin lịch làm việc từ ngày 01/11 đến ngày 08/11/2026"
+                JSON: {"seedType":"SELF","seedName":null,"quantifier":"INDIVIDUAL_LIST","relationConditions":[],"conditionTree":null,"projections":[{"attribute":"ASSIGNED_SHIFT","queryOp":"ASK","claimedValue":null,"timeWindow":{"scope":"RANGE","date":"2026-11-01","startDate":"2026-11-01","endDate":"2026-11-08"},"topLimit":1}]}
+
+                Ví dụ 3: "hôm nay tôi có đi muộn không"
+                JSON: {"seedType":"SELF","seedName":null,"quantifier":"INDIVIDUAL_LIST","relationConditions":[],"conditionTree":null,"projections":[{"attribute":"CHECKIN_STATUS","queryOp":"ASK","claimedValue":null,"timeWindow":{"scope":"TODAY","date":"%s"},"topLimit":1}]}
+
                 Nếu không hiểu chắc cấu trúc, trả về JSON {"cannotParse":true}.
-                """.formatted(java.util.Arrays.toString(AttributeKey.values()), LocalDate.now());
+                """.formatted(java.util.Arrays.toString(AttributeKey.values()), LocalDate.now(), LocalDate.now());
 
         if (focus == null) {
             return base;
@@ -87,12 +98,15 @@ public class StructuredQueryPlanDecoder {
         sb.append("""
         QUY TẮC BẮT BUỘC KHI CÂU HỎI CÓ ĐẠI TỪ CHỈ ĐỊNH / NỐI TIẾP:
         1. Nếu câu hỏi dùng đại từ chỉ địa điểm ("trong này", "ở đây", "tại đây", "bên trong nó", "trong đó", "ở đó", "tại đó", "của nó", "chi nhánh này/đó/ấy"...) mà có Chi nhánh tiêu điểm: BẮT BUỘC dùng seedType = "CONTEXT_BRANCH". TUYỆT ĐỐI KHÔNG dùng ALL_TENANT.
-        2. Khi hỏi các phòng ban trực thuộc chi nhánh tiêu điểm ("các phòng ban", "phòng ban trong này", "phòng ban bên trong nó", "danh sách phòng ban"), dùng:
+        2. Khi hỏi các phòng ban trực thuộc chi nhánh tiêu điểm ("các phòng ban", "phòng ban trong này", "phòng ban bên trong nó", "danh sách phòng ban", hoặc câu hỏi cụt: "phòng ban ??", "chi nhánh ?"):
            seedType = "CONTEXT_BRANCH",
            relationConditions = [{"fromType":"BRANCH","operator":"IN","relation":"DEPARTMENTS","toType":"DEPARTMENT"}],
            projections = [{"attribute":"DEPARTMENT_NAME","queryOp":"LIST"}]
         3. Nếu câu hỏi dùng đại từ chỉ phòng ban ("phòng này", "phòng đó", "bộ phận này"...): dùng seedType = "CONTEXT_DEPARTMENT".
         4. Nếu câu hỏi dùng đại từ chỉ người ("người này", "người đó", "anh ấy", "chị ấy"...): dùng seedType = "CONTEXT_USER".
+
+        Ví dụ nối tiếp: Người hỏi nói "thông tin các phòng ban trong này" hoặc "phòng ban ??"
+        JSON: {"seedType":"CONTEXT_BRANCH","seedName":null,"quantifier":"INDIVIDUAL_LIST","relationConditions":[{"fromType":"BRANCH","operator":"IN","relation":"DEPARTMENTS","toType":"DEPARTMENT"}],"conditionTree":null,"projections":[{"attribute":"DEPARTMENT_NAME","queryOp":"LIST","claimedValue":null,"timeWindow":null,"topLimit":10}]}
         """);
         return sb.toString();
     }
@@ -227,7 +241,14 @@ public class StructuredQueryPlanDecoder {
         if (node == null || node.isNull()) return null;
         if (!node.isObject()) throw new IllegalArgumentException("Invalid time window");
         String scope = requiredText(node, "scope");
-        if (!List.of("TODAY", "YESTERDAY", "TOMORROW", "THIS_MONTH", "MONTH", "SPECIFIC", "THIS_WEEK", "NEXT_WEEK", "LAST_WEEK").contains(scope)) throw new IllegalArgumentException("Unknown time scope");
+        if (!List.of("TODAY", "YESTERDAY", "TOMORROW", "THIS_MONTH", "MONTH", "SPECIFIC", "THIS_WEEK", "NEXT_WEEK", "LAST_WEEK", "RANGE").contains(scope)) throw new IllegalArgumentException("Unknown time scope: " + scope);
+        if ("RANGE".equalsIgnoreCase(scope)) {
+            LocalDate start = node.hasNonNull("startDate") ? LocalDate.parse(node.get("startDate").asText()) : null;
+            LocalDate end = node.hasNonNull("endDate") ? LocalDate.parse(node.get("endDate").asText()) : null;
+            if (start != null && end != null) {
+                return TimeWindow.range("RANGE", start, end);
+            }
+        }
         if ("THIS_WEEK".equalsIgnoreCase(scope)) return TimeWindow.thisWeek();
         if ("NEXT_WEEK".equalsIgnoreCase(scope)) return TimeWindow.nextWeek();
         if ("LAST_WEEK".equalsIgnoreCase(scope)) return TimeWindow.lastWeek();

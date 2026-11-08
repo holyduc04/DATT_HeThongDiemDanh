@@ -1,5 +1,20 @@
 # Changelog
 
+2026-11-08 ; Feature & BugFix - Nâng cấp Few-Shot Examples cho LLM Prompt Decoder, Hỗ trợ Dải ngày RANGE và Tích hợp Tầng Tổng hợp Ngôn ngữ Tự nhiên (LLM Answer Synthesizer)
+
+#### Mô tả:
+- **Tích hợp Mẫu Ví dụ Trực quan (Few-Shot Examples) vào LLM Prompt:**
+  - Trong `StructuredQueryPlanDecoder`: Bổ sung tập các ví dụ mẫu (Few-Shot Prompting) minh họa cách sinh JSON chuẩn cho câu hỏi đơn vị tổ chức có tên, lịch làm việc dải ngày, điểm danh hôm nay, và câu hỏi cộc lốc/nối tiếp kế thừa tiêu điểm hội thoại.
+  - Khắc phục triệt để tình trạng Gemini lúng túng tự trả về `{"cannotParse": true}` hoặc sinh sai enum schema dẫn đến sự cố `INVALID_MODEL_PLAN`.
+- **Bổ sung Hỗ trợ Dải ngày `RANGE` trong Bộ giải mã Cửa sổ Thời gian (`readWindow`):**
+  - Mở rộng `StructuredQueryPlanDecoder.readWindow` chấp nhận scope `RANGE` và bóc tách `startDate`, `endDate` sang `TimeWindow.range("RANGE", start, end)`.
+- **Triển khai Tầng Tổng hợp Ngôn ngữ Tự nhiên (LLM Answer Synthesizer):**
+  - Trong `PolicyChatService.synthesizeConversationalAnswer`: Sau khi CSDL MySQL trả về dữ liệu nghiệp vụ chuẩn xác (Ground-Truth Facts) ở Đường 1, hệ thống chuyển giao các sự thật này cho LLM Gemini để diễn đạt lại bằng giọng điệu trợ lý AI tự nhiên, ân cần, mạch lạc thay vì chỉ in chuỗi template khô cứng.
+  - Đảm bảo nguyên tắc Strict Grounding: tuyệt đối không bịa đặt thêm số liệu, ngày tháng hoặc nhân sự ngoài cơ sở dữ liệu. Tự động fallback về template tĩnh nếu LLM ngoại vi bị ngắt kết nối hoặc timeout.
+- **Xác minh kiểm thử:**
+  - Toàn bộ 48 unit tests (SemanticConditionCompilerTest, QueryPlanExecutorTest, EntitySchemaRegistryProxyAndMultiTurnTest, PolicyChatServiceTest) đạt BUILD SUCCESS 100%.
+
+
 2026-11-08 ; Feature & BugFix - Bổ sung Nhận diện Dải Ngày Tùy biến (Date Range), Tiêu điểm Ngữ cảnh Đa lượt vào LLM Prompt và Ánh xạ Lịch làm việc
 
 #### Mô tả:

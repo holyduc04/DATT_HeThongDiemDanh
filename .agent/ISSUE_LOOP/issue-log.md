@@ -1,5 +1,38 @@
 # Issue Log
 
+## IL-108 — Gemini thường xuyên bị reject do thiếu mẫu Few-Shot trong Prompt Decoder và câu trả lời phụ thuộc khuôn mẫu máy móc
+
+- Status: Resolved
+- Severity: Medium
+- Module: core-backend / chatbot
+- Tags: `chatbot`, `few-shot-prompting`, `time-window-range`, `llm-synthesizer`, `natural-response`
+- First seen: 2026-11-08
+- Last seen: 2026-11-08
+- Recurrence: 0
+
+### Symptom
+- Người dùng phát hiện trong log hệ thống liên tục xuất hiện: `CHATBOT_PARSE_REJECTED provider=GEMINI reason=INVALID_MODEL_PLAN`.
+- Khi câu hỏi có dải ngày (`RANGE`) với `startDate` và `endDate`, hàm `readWindow` ném `IllegalArgumentException("Unknown time scope: RANGE")`, khiến kế hoạch của Gemini bị hủy bỏ toàn bộ.
+- Khi người dùng hỏi các câu cộc lốc (*"phòng ban ??"*) hoặc câu hỏi thông thường, Gemini thiếu ví dụ mẫu cấu trúc (few-shot examples) nên chủ động trả về `cannotParse: true`.
+- Câu trả lời của hệ thống ở Đường 1 (Database Engine) chỉ in template chuỗi khô cứng (`String.format`), tạo cảm giác "chỉ có chân tay trả lời mà không có bộ não tham gia".
+
+### Root cause
+- Verified: `StructuredQueryPlanDecoder.readWindow` thiếu hỗ trợ scope `RANGE` và không đọc `startDate`, `endDate` từ JSON node của model.
+- Verified: Prompt của `StructuredQueryPlanDecoder` hoàn toàn là đặc tả cú pháp thuần túy, không có ví dụ mẫu (Few-shot Examples) minh họa cách sinh JSON cho các trường hợp câu hỏi thực tế.
+- Verified: `PolicyChatService` tại Đường 1 đóng luồng sớm bằng hàm `ConversationReplyComposer.compose(queryExecution)` (chỉ regex sửa tiêu đề), hoàn toàn không tận dụng LLM để tổng hợp văn phong tự nhiên.
+
+### Resolution
+- Trong `StructuredQueryPlanDecoder`:
+  + Bổ sung scope `RANGE` vào `readWindow` và bóc tách `startDate`, `endDate` qua `TimeWindow.range("RANGE", start, end)`.
+  + Tích hợp hệ thống mẫu ví dụ Few-Shot trực quan vào prompt: câu hỏi chi nhánh có tên, dải ngày lịch làm việc, câu hỏi trạng thái hôm nay, và câu hỏi nối tiếp/cụt lủn kế thừa tiêu điểm hội thoại.
+- Trong `PolicyChatService`:
+  + Bổ sung tầng `synthesizeConversationalAnswer`: đưa toàn bộ dữ liệu CSDL đã xác thực 100% cho LLM Gemini để diễn đạt lại bằng giọng điệu trợ lý AI tự nhiên, ân cần, mạch lạc nhưng bảo đảm không bịa đặt thêm dữ liệu (Strict Grounding).
+  + Tự động fallback về template tĩnh nếu LLM ngoại vi gặp lỗi hoặc timeout.
+
+### Prevention / Verification
+- Toàn bộ 48 unit tests (SemanticConditionCompilerTest, QueryPlanExecutorTest, EntitySchemaRegistryProxyAndMultiTurnTest, PolicyChatServiceTest) đạt BUILD SUCCESS 100%.
+- Kiểm tra logs xác nhận `synthesizeConversationalAnswer` kích hoạt trơn tru.
+
 ## IL-107 — Dải ngày tùy biến bị cắt cụt về ngày đầu tiên và từ ngữ lịch sự kéo nhầm vector về miền quỹ phép
 
 - Status: Resolved

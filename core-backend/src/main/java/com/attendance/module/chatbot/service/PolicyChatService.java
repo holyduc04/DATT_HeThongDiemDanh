@@ -241,9 +241,9 @@ public class PolicyChatService {
         // Danh bạ đã được truy vấn và kiểm quyền là nguồn sự thật. Model chỉ phân tích câu hỏi,
         // không được phủ định phòng ban hoặc nhân sự công vụ đã tìm thấy.
         if (isAuthoritativeDirectoryQuery(queryExecution)) {
-            log.info("[DUONG_1_DATABASE_ENGINE] ĐÓNG LUỒNG SỚM (DIRECT RETURN): Khớp truy vấn danh bạ chuẩn xác, bỏ qua Đường 2 RAG/LLM.");
+            log.info("[DUONG_1_DATABASE_ENGINE] ĐÓNG LUỒNG SỚM (DIRECT RETURN): Khớp truy vấn danh bạ chuẩn xác, tổng hợp câu trả lời tự nhiên.");
             return ChatResponse.builder()
-                    .reply(ConversationReplyComposer.compose(queryExecution))
+                    .reply(synthesizeConversationalAnswer(userMessage, queryExecution))
                     .fallback(false)
                     .contactAdvice(contactAdvice)
                     .sources(Collections.emptyList())
@@ -253,9 +253,9 @@ public class PolicyChatService {
         // Kết quả tra cứu dữ liệu thời gian cụ thể (hôm qua, ngày mai, ngày cụ thể) hoặc chấm công / ca kíp cá nhân
         // đã được executor đối chiếu trực tiếp từ cơ sở dữ liệu. Trả lời ngay, không để model viết lại hay suy diễn sai.
         if (isAuthoritativeTemporalOrAttendanceQuery(queryExecution)) {
-            log.info("[DUONG_1_DATABASE_ENGINE] ĐÓNG LUỒNG SỚM (DIRECT RETURN): Khớp truy vấn thời gian/chấm công chuẩn xác, bỏ qua Đường 2 RAG/LLM.");
+            log.info("[DUONG_1_DATABASE_ENGINE] ĐÓNG LUỒNG SỚM (DIRECT RETURN): Khớp truy vấn thời gian/chấm công chuẩn xác, tổng hợp câu trả lời tự nhiên.");
             return ChatResponse.builder()
-                    .reply(ConversationReplyComposer.compose(queryExecution))
+                    .reply(synthesizeConversationalAnswer(userMessage, queryExecution))
                     .fallback(false)
                     .contactAdvice(contactAdvice)
                     .sources(Collections.emptyList())
@@ -417,6 +417,44 @@ public class PolicyChatService {
             }
         }
         return false;
+    }
+
+    private String synthesizeConversationalAnswer(String userMessage, QueryPlanExecutor.ExecutionResult queryExecution) {
+        String templateAnswer = ConversationReplyComposer.compose(queryExecution);
+        if (templateAnswer == null || templateAnswer.isBlank()) {
+            return templateAnswer;
+        }
+        if (chatClient == null || !chatClient.isAvailable()) {
+            return templateAnswer;
+        }
+
+        try {
+            String systemInstruction = """
+                    Bạn là Trợ lý AI Nhân sự nội bộ thông minh, thân thiện và chuyên nghiệp.
+                    Dưới đây là DỮ LIỆU ĐÃ ĐƯỢC XÁC THỰC 100%% TỪ CƠ SỞ DỮ LIỆU HỆ THỐNG để trả lời cho câu hỏi của nhân viên.
+
+                    DỮ LIỆU HỆ THỐNG XÁC THỰC:
+                    \"\"\"
+                    %s
+                    \"\"\"
+
+                    NGUYÊN TẮC BẮT BUỘC:
+                    1. Trả lời câu hỏi bằng văn phong trợ lý AI tự nhiên, mạch lạc, lịch sự và ân cần.
+                    2. TUYỆT ĐỐI KHÔNG BỊA ĐẶT THÔNG TIN: Giữ nguyên 100%% các sự thật, ngày tháng, ca làm việc, tên người, mã/tên phòng ban, chi nhánh và địa chỉ từ DỮ LIỆU HỆ THỐNG XÁC THỰC.
+                    3. Nếu dữ liệu có danh sách liệt kê từng mục (ví dụ lịch làm việc theo ngày, hoặc danh sách phòng ban), hãy giữ nguyên định dạng gạch đầu dòng rõ ràng để người dùng dễ theo dõi.
+                    4. Trả lời thẳng vào trọng tâm, không giải thích dài dòng về kỹ thuật.
+                    """.formatted(queryExecution.renderedAnswer());
+
+            String userPrompt = "Câu hỏi của nhân viên: " + userMessage;
+            String modelReply = chatClient.generateResponse(systemInstruction, userPrompt);
+            if (modelReply != null && !modelReply.isBlank() && modelReply.length() >= 10) {
+                log.info("[LLM_SYNTHESIZER] Đã tổng hợp câu trả lời tự nhiên từ LLM provider={}", chatClient.getProviderName());
+                return modelReply.trim();
+            }
+        } catch (Exception e) {
+            log.warn("[LLM_SYNTHESIZER] Lỗi khi tổng hợp câu trả lời từ LLM, fallback về template: {}", e.getMessage());
+        }
+        return templateAnswer;
     }
 
     private boolean isAuthoritativeProtectedQuery(QueryPlanExecutor.ExecutionResult execution) {
