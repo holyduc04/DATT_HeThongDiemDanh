@@ -25,7 +25,7 @@ public class OpenAiChatClient implements ChatModelClient {
 
     public OpenAiChatClient(
             @Value("${attendance.chatbot.chat.openai.api-key:}") String apiKey,
-            @Value("${attendance.chatbot.chat.openai.model:gpt-5-mini}") String model,
+            @Value("${attendance.chatbot.chat.openai.model:gpt-4o-mini}") String model,
             @Value("${attendance.chatbot.chat.openai.base-url:https://api.openai.com/v1}") String baseUrl,
             @Value("${attendance.chatbot.chat.connect-timeout-ms:5000}") int connectTimeoutMs,
             @Value("${attendance.chatbot.chat.read-timeout-ms:20000}") int readTimeoutMs,

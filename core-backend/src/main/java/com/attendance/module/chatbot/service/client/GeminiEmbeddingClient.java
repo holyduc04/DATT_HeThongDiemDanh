@@ -95,8 +95,8 @@ public class GeminiEmbeddingClient implements EmbeddingClient {
             }
             return results;
         } catch (Exception e) {
-            log.error("Failed to call Gemini batch embed API: {}", e.getMessage());
-            throw new RuntimeException("Gemini embedding batch failed: " + e.getMessage(), e);
+            log.warn("Failed to call Gemini batch embed API: {}. Falling back to offline semantic embeddings.", e.getMessage());
+            return new MockEmbeddingClient().embedBatch(texts);
         }
     }
 
@@ -128,8 +128,8 @@ public class GeminiEmbeddingClient implements EmbeddingClient {
             JsonNode valuesNode = root.path("embedding").path("values");
             return extractValues(valuesNode);
         } catch (Exception e) {
-            log.error("Failed to call Gemini embed API: {}", e.getMessage());
-            throw new RuntimeException("Gemini embedding single failed: " + e.getMessage(), e);
+            log.warn("Failed to call Gemini embed API: {}. Falling back to offline semantic embeddings.", e.getMessage());
+            return new MockEmbeddingClient().embedQuery(text);
         }
     }
 

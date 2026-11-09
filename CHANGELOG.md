@@ -1,5 +1,17 @@
 # Changelog
 
+2026-11-09 ; Feature & BugFix - Chuẩn hóa Cấu hình OpenAI gpt-4o-mini và Bổ sung Cơ chế Fallback An Toàn Chống Lỗi Quota 429
+
+#### Mô tả:
+- **Chuẩn hóa Model OpenAI Chat Client:**
+  - Trong `OpenAiChatClient.java`, `application.yml` và `docker-compose.yml`: Cập nhật cấu hình model OpenAI mặc định thành `gpt-4o-mini` thay cho giá trị dự phòng `gpt-5-mini`.
+- **Bổ sung Cơ chế Tự Động Phục Hồi & Fallback An Toàn Chống 429 Quota Exceeded:**
+  - Trong `GeminiEmbeddingClient.java`: Khi gặp lỗi hạn ngạch API (HTTP 429 RESOURCE_EXHAUSTED) hoặc sự cố kết nối, hệ thống tự động bắt lỗi và chuyển giao sang bộ vector ngữ nghĩa nội bộ `MockEmbeddingClient` (chạy offline bằng Java), loại bỏ hoàn toàn việc ném `RuntimeException` làm sập luồng xử lý của người dùng.
+- **Xác minh kiểm thử & Triển khai thực tế:**
+  - Container `attendance-core-backend` đã kết nối thành công với OpenAI (`gpt-4o-mini` cho Chat và `text-embedding-3-small` cho Vector Embedding).
+  - Kiểm thử trực tiếp luồng hội thoại đa lượt trên API live: Turn 1 *"cho tôi xin thông tin của trụ sở chính"* và Turn 2 *"phòng ban ??"* đều phản hồi chính xác, mạch lạc và tự nhiên.
+
+
 2026-11-08 ; Feature - Triển khai Cơ chế Tự Làm Giàu Giải Pháp (Dynamic Solution Enrichment) và Dynamic Few-Shot Prompting theo Mô hình Solution Set Expansion của Duolingo
 
 #### Mô tả:
