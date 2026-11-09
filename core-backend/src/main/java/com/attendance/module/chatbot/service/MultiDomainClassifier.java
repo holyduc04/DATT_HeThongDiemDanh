@@ -299,7 +299,9 @@ public class MultiDomainClassifier {
         }
         String trimmed = message.trim();
 
-        String[] split = trimmed.split("(?i)[\\r\\n.?!;]+|,\\s+|\\s+(?:và|đồng thời|cùng với|với lại|song song|kèm theo|cũng như)\\s+");
+        // Tránh bẻ đôi các cụm danh từ ghép như "chế độ và phúc lợi", "tiền lương và thưởng"
+        // Chỉ tách khi có dấu câu, chấm phẩy hoặc liên từ chuyển vế độc lập
+        String[] split = trimmed.split("(?i)[\\r\\n.?!;]+|;\\s*|\\s+(?:đồng thời|trong khi đó|mặt khác|sau đó|và\\s+(?:tôi|em|mình|anh|chị|chúng tôi|bạn))\\s+");
         if (split.length > 1) {
             for (String s : split) {
                 String seg = s.trim();

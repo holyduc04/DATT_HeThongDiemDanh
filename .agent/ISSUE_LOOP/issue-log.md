@@ -1,5 +1,78 @@
 # Issue Log
 
+## IL-112 — Nhầm lẫn câu hỏi tình huống giả định với lịch thực tế hôm nay và gộp nhầm phòng ban chi nhánh vào Trụ sở chính
+
+- Status: Resolved
+- Severity: Medium
+- Module: core-backend / chatbot
+- Tags: `chatbot`, `hypothetical-inquiry`, `what-if-scenario`, `branch-discrimination`, `headquarters-departments`, `rag-enrichment`
+- First seen: 2026-11-09
+- Last seen: 2026-11-09
+- Recurrence: 0
+
+### Symptom
+1. Người dùng hỏi câu hỏi giả định về quy chế: *"nếu như tôi check in lúc 7h59 vs ca làm lúc 8h, tôi có bị phạt 200k không"*. Bot lại lấy lịch thực tế hôm nay của người dùng trong DB (hôm nay không có ca) rồi trả lời: *"Hôm nay bạn không có lịch phân ca làm việc (ngày nghỉ theo lịch), nên việc bạn đến công ty không bị tính là đi làm hay phát sinh lỗi đi muộn. Do đó, nếu bạn check-in lúc 7h59, bạn cũng không bị phạt 200.000 VNĐ..."*. Câu trả lời này sai hoàn toàn bản chất vì người dùng hỏi tình huống giả định theo quy chế (check in trước giờ ca 1 phút là đúng giờ/đến sớm, không vi phạm đi muộn và không bị phạt tiền).
+2. Người dùng hỏi: *"Trong trụ sở chính có bao nhiêu phòng ban"*. Bot liệt kê toàn bộ 6 phòng ban của toàn công ty (gồm cả 3 phòng ban của Chi nhánh Hà Nội: Kinh doanh, Vận hành, Kỹ thuật) gộp vào Trụ sở chính. Trong khi thực tế Trụ sở chính chỉ có 3 phòng ban: Ban Giám đốc, Phòng Nhân sự, Phòng Kế toán - Tài chính.
+
+### Root cause
+1. Khi triển khai Rule 11 (IL-111), câu lệnh hướng dẫn LLM áp đặt cứng nhắc: "Nếu hôm nay không có ca làm việc thì bắt buộc trả lời không có ca". Đồng thời `QueryPlanExecutor.java` kích hoạt ngắt mạch sớm dựa trên ca thực tế hôm nay mà không phân biệt câu hỏi mang tính chất tình huống giả định (`"nếu"`, `"nếu như"`, `"giả sử"`, `"vs ca"`, `"với ca"`).
+2. `DirectoryDomainContext.DepartmentOverview` chỉ lưu tên, mã, mô tả và trưởng phòng mà hoàn toàn không lưu thông tin Chi nhánh (`branchId`, `branchName`, `isHeadquarters`). Do đó khi nạp vào Prompt LLM, Model không có căn cứ để biết phòng ban nào thuộc Trụ sở chính và phòng ban nào thuộc Chi nhánh Hà Nội, dẫn đến việc gán bừa cả 6 phòng ban vào Trụ sở chính.
+
+### Resolution
+1. **Phân biệt câu hỏi tình huống giả định vs Tra cứu thực tế (`QueryPlanExecutor.java`, `PolicyChatService.java`)**:
+   - Thêm cờ `isHypothetical` trong `QueryPlanExecutor.java` để bỏ qua ngắt mạch ca thực tế khi người dùng đặt câu hỏi giả định.
+   - Nâng cấp Rule 11 trong System Instruction: Bắt buộc giải quyết theo mốc ca và giờ mà người dùng giả định (check-in 7h59 so với ca 8h00 là đúng giờ/đến sớm, hoàn toàn không vi phạm đi muộn và không bị phạt 200k). Tuyệt đối không lấy lịch thực tế không có ca ra để phủ định câu hỏi giả định.
+   - Làm giàu truy vấn RAG cho câu hỏi giả định để tìm đúng Điều 3 (Thời gian ân hạn và check-in đúng giờ) và Điều 4 (Xử lý vi phạm đi muộn).
+2. **Phân định rõ ràng phòng ban theo Chi nhánh và Trụ sở chính (`DirectoryDomainContext.java`, `InquiryContextFactory.java`, `PolicyChatService.java`)**:
+   - Bổ sung `branchId`, `branchName`, `isHeadquarters` vào `DirectoryDomainContext.DepartmentOverview`.
+   - `InquiryContextFactory.java`: Trích xuất `d.getBranch()` từ CSDL.
+   - Format prompt rõ ràng: `- Mã (Tên phòng) | Thuộc cơ sở: [Tên chi nhánh/Trụ sở chính]`.
+   - Bổ sung Rule 12 trong System Instruction: Chỉ đếm và liệt kê 3 phòng ban trực thuộc Trụ sở chính (Ban Giám đốc, Nhân sự, Kế toán - Tài chính), không gộp các phòng ban của Chi nhánh Hà Nội hay chi nhánh khác vào.
+
+### Prevention / Verification
+- Viết 2 unit test mới trong `CrossDomainPreconditionAndShortCircuitTest.java`:
+  - `shouldRecognizeHypotheticalQuestionsAndBypassScheduleShortCircuit`: PASS.
+  - `shouldDistinguishHeadquartersDepartmentsFromBranchDepartments`: PASS.
+- Toàn bộ 38/38 unit tests PASS 100%. Re-package JAR và cập nhật hot vào container Docker `attendance-core-backend`.
+
+
+
+## IL-111 — Nginx 504 Gateway Timeout, regex tách câu theo chữ 'và', đứt gãy liên kết RAG và thiếu ngắt mạch khi không có ca làm việc
+
+- Status: Resolved
+- Severity: High
+- Module: frontend / core-backend / chatbot
+- Tags: `chatbot`, `nginx-504`, `gateway-timeout`, `subquery-split`, `rag-context-enrichment`, `cross-domain-decision-tree`, `short-circuit-evaluation`
+- First seen: 2026-11-09
+- Last seen: 2026-11-09
+- Recurrence: 0
+
+### Symptom
+1. Khi người dùng hỏi các câu hỏi phức hợp như *"chế độ và phúc lợi khi làm việc OT là gì"*: Backend mất ~62s để phản hồi, nhưng Frontend báo lỗi *"Đã xảy ra lỗi kết nối tới máy chủ. Vui lòng thử lại sau ít phút"* (Nginx trả về `504 Gateway Timeout`).
+2. Hiện tượng đứt gãy liên kết RAG và suy luận đa lượt:
+   - Lượt 1: *"tôi checkin lúc 8h06p thì có bị muộn không ??"* -> Bot tính ra ca 8h00 + 15p ân hạn = 8h15.
+   - Lượt 2: *"số tiền phạt khi checkin sau 8h15 là bao nhiêu"* -> Bot bảo không có thông tin (vì RAG vector search nguyên văn chuỗi `"sau 8h15"` không khớp với văn bản quy chế trong DB ghi là `"quá 15 phút"`).
+   - Lượt 3: Phải mớm lại *"số tiền phạt khi checkin muộn 15 phút so với thời gian vào ca là bao nhiêu"* thì bot mới tìm ra 150.000 VNĐ.
+3. Người dùng đặt câu hỏi giả định hoặc trường hợp người dùng không có ca làm việc vào ngày hôm đó: Bot có xu hướng tự áp đặt/suy diễn một ca hành chính 8h00 thay vì dựa trên thực tế phân ca của nhân viên.
+
+### Root cause
+1. `frontend/nginx.conf` chưa cấu hình timeout cho route `/api/`, mặc định Nginx ngắt kết nối sau 60s (`proxy_read_timeout`).
+2. `MULTI_SUBQUERY_SPLIT_PATTERN` trong `QueryPlanExecutor.java` tách chuỗi bừa bãi ở chữ `"và"`, biến cụm danh từ `"chế độ và phúc lợi..."` thành 2 câu con, khiến hệ thống gọi tuần tự 2 lần API AI từ xa (Google Embedding, OpenAI Compiler, Gemini), kéo dài thời gian xử lý lên hơn 60s.
+3. `PolicyChatService.java` đưa chuỗi query nguyên bản (`userMessage`) vào `searchRelevantChunks` mà không làm giàu ngữ cảnh ca làm việc (ca 08:00, mốc 8h15 tương ứng với độ lệch quá 15 phút), khiến cosine similarity của vector search không khớp với văn bản quy chế.
+4. Thiếu cơ chế ngắt mạch sớm (Short-Circuit Evaluation) trong `Cross-Domain Decision Tree`: Khi nhân viên không có ca làm việc trong ngày, hệ thống vẫn tiếp tục chạy suy luận giả định về đi muộn thay vì dừng ngay ở bước kiểm tra ca.
+
+### Resolution
+1. **Frontend**: Cấu hình `proxy_read_timeout 180s;`, `proxy_connect_timeout 60s;`, `proxy_send_timeout 180s;` trong `frontend/nginx.conf`.
+2. **Backend Subquery Split**: Sửa `MULTI_SUBQUERY_SPLIT_PATTERN` trong `QueryPlanExecutor.java` loại bỏ việc tách ở từ `"và"`, chỉ tách khi có dấu chấm phẩy hoặc liên từ độc lập (`đồng thời`, `trong khi đó`, `mặt khác`, `sau đó`).
+3. **Context-Enriched RAG**: Bổ sung `buildEnrichedSearchQuery` trong `PolicyChatService.java` tự động liên kết mốc thời gian hỏi tiếp nối với ca làm việc thực tế (giờ vào ca, độ lệch thời gian cho phép) để Vector Search khớp chính xác chunk quy chế.
+4. **Cơ chế Ngắt Mạch Sớm (Short-Circuit Evaluation)**: Trong `QueryPlanExecutor.java`, thẩm định qua `dataProvider` và `DomainCapabilityGraph` (thuộc tính `ASSIGNED_SHIFT`); nếu nhân viên không có ca làm việc hôm nay, lập tức ngắt mạch và thông báo không có lịch làm việc, triệt tiêu 100% ảo giác.
+5. **Rule 11 System Prompt**: Bổ sung Rule 11 ("Suy luận chuỗi nhân quả & Đối chiếu lịch phân ca thực tế") vào System Instruction trong `PolicyChatService.java`.
+6. **Tài liệu trực quan**: Xây dựng ứng dụng HTML trực quan tương tác mô phỏng toàn bộ luồng chạy của hệ thống tại `docs/architecture/inter-module-flow.html` và `frontend/public/inter-module-flow.html`.
+
+### Prevention / Verification
+- Biên dịch thành công 100% `core-backend` (391 source files + 75 test files).
+- Xác minh file cấu hình Nginx và trang trực quan tương tác hoạt động offline.
+
 ## IL-110 — Hội thoại đa lượt mất tiêu điểm: Tách câu theo từ nối cục bộ, lệch chuẩn RelationCondition và trôi ngữ cảnh sang phòng ban cá nhân
 
 - Status: Resolved

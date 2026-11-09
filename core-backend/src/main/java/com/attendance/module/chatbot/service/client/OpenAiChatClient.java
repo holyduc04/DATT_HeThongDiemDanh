@@ -59,7 +59,7 @@ public class OpenAiChatClient implements ChatModelClient {
                 "model", model,
                 "instructions", systemInstruction == null ? "" : systemInstruction,
                 "input", userPrompt,
-                "max_output_tokens", 2048,
+                "max_output_tokens", 1024,
                 "store", false
         );
         try {

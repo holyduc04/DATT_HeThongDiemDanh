@@ -24,6 +24,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -856,5 +857,60 @@ class QueryPlanExecutorTest {
         assertNotNull(result.renderedAnswer());
         assertTrue(result.renderedAnswer().contains("Trụ sở chính"));
         assertTrue(result.renderedAnswer().contains("Chi nhánh TP.HCM"), "Phải nêu rõ phòng Kỹ thuật thuộc Chi nhánh TP.HCM");
+    }
+
+    @Test
+    @DisplayName("Short-Circuit: QueryPlanExecutor lập tức ngắt mạch khi nhân viên hỏi checkin/muộn mà không có ca làm")
+    void shouldShortCircuitWhenUserAsksAboutCheckInOrLateWithoutShift() {
+        // Mock getAttributeValueWithPreconditions trả về Short-Circuit
+        when(dataProvider.getAttributeValueWithPreconditions(eq(currentUser.getId()), eq(AttributeKey.CHECKIN_STATUS), any()))
+                .thenReturn(com.attendance.module.chatbot.engine.evaluator.graph.DomainCapabilityGraph.PreconditionEvaluationResult.halt(
+                        "Hôm nay bạn không có lịch phân ca làm việc (ngày nghỉ theo lịch). Do đó, việc bạn đến công ty không bị tính là đi làm hay phát sinh lỗi đi muộn.",
+                        Collections.emptyMap()
+                ));
+
+        String query = "tôi checkin lúc 8h06 có muộn không";
+        var result = executor.execute(query, currentUser);
+
+        assertNotNull(result);
+        assertEquals(QueryPlanExecutor.ResolutionStatus.ANSWER, result.status());
+        assertTrue(result.renderedAnswer().contains("không có lịch phân ca làm việc"), "Phải trả về đúng câu trả lời ngắt mạch sớm");
+        assertNull(result.plan(), "Plan phải là null vì đã ngắt mạch trước khi compile");
+        // Đảm bảo compiler hoàn toàn KHÔNG bị gọi
+        Mockito.verify(compiler, Mockito.never()).compile(any(), any());
+    }
+
+    @Test
+    @DisplayName("Precondition Normal: QueryPlanExecutor tiếp tục luồng bình thường khi nhân viên có ca")
+    void shouldProceedNormallyWhenUserHasShift() {
+        when(dataProvider.getAttributeValueWithPreconditions(eq(currentUser.getId()), eq(AttributeKey.CHECKIN_STATUS), any()))
+                .thenReturn(com.attendance.module.chatbot.engine.evaluator.graph.DomainCapabilityGraph.PreconditionEvaluationResult.pass(
+                        com.attendance.enums.AttendanceStatus.ON_TIME,
+                        Collections.emptyMap()
+                ));
+
+        StructuredQueryPlan plan = new StructuredQueryPlan(
+                "tôi hôm nay đã checkin chưa",
+                new SubjectPipeline(new SeedSpec(SeedType.SELF, null), List.of()),
+                null,
+                List.of(new ProjectionClause(AttributeKey.CHECKIN_STATUS, null, null, TimeWindow.today(), 0))
+        );
+        when(compiler.compile(eq("tôi hôm nay đã checkin chưa"), eq(currentUser))).thenReturn(plan);
+        when(resolver.resolve(any(), eq(currentUser)))
+                .thenReturn(new SubjectPipelineResolver.PipelineResolutionResult(
+                        plan.subjectPipeline(),
+                        Set.of(),
+                        Set.of(),
+                        Set.of(),
+                        "Bản thân"
+                ));
+        when(dataProvider.getAttributeValue(eq(currentUser.getId()), eq(AttributeKey.CHECKIN_STATUS), any()))
+                .thenReturn(com.attendance.enums.AttendanceStatus.ON_TIME);
+
+        var result = executor.execute("tôi hôm nay đã checkin chưa", currentUser);
+
+        assertNotNull(result);
+        assertEquals(QueryPlanExecutor.ResolutionStatus.ANSWER, result.status());
+        Mockito.verify(compiler, Mockito.atLeastOnce()).compile(any(), any());
     }
 }

@@ -468,11 +468,24 @@ public class InquiryContextFactory {
                     for (Department d : allDepts) {
                         String mName = (d.getManager() != null && d.getManager().getFullName() != null)
                                 ? d.getManager().getFullName() : "Chưa cập nhật";
+                        Long bId = null;
+                        String bName = "Chưa xác định";
+                        boolean isHq = false;
+                        if (d.getBranch() != null) {
+                            bId = d.getBranch().getId();
+                            if (d.getBranch().getBranchName() != null) {
+                                bName = d.getBranch().getBranchName();
+                            }
+                            isHq = Boolean.TRUE.equals(d.getBranch().getIsHeadquarters());
+                        }
                         deptOverviews.add(new DirectoryDomainContext.DepartmentOverview(
                                 d.getDepartmentCode() != null ? d.getDepartmentCode() : "",
                                 d.getDepartmentName() != null ? d.getDepartmentName() : "",
                                 d.getDescription() != null ? d.getDescription() : "",
-                                mName
+                                mName,
+                                bId,
+                                bName,
+                                isHq
                         ));
                     }
                 }

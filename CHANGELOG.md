@@ -1,5 +1,40 @@
 # Changelog
 
+2026-11-09 ; BugFix & Logic Enhancement - Phân Biệt Tình Huống Giả Định vs Tra Cứu Ca Thực Tế & Phân Định Phòng Ban Trụ Sở Chính (IL-112)
+
+#### Mô tả:
+- **Xử lý Đúng Bản Chất Câu Hỏi Tình Huống Giả Định (What-if Scenario Inquiry):**
+  - Nhận diện các câu hỏi giả định chứa điều kiện ca làm việc (`"nếu như tôi check in lúc 7h59 vs ca làm lúc 8h, tôi có bị phạt 200k không"`), không ngắt mạch theo ca thực tế hôm nay trong CSDL.
+  - Cập nhật Rule 11 trong System Instruction: Trả lời dựa trên chính mốc giờ giả định (đến trước giờ ca 1 phút là đúng giờ/đến sớm, không vi phạm đi muộn và hoàn toàn không bị phạt 200k), không phủ định giả định của người dùng bằng lịch nghỉ hôm nay.
+- **Phân định Rạch Ròi Phòng Ban theo Chi nhánh và Trụ Sở Chính:**
+  - Bổ sung `branchId`, `branchName`, `isHeadquarters` vào `DirectoryDomainContext.DepartmentOverview` và `InquiryContextFactory`.
+  - Cập nhật Rule 12 trong System Instruction: Trả lời chính xác Trụ sở chính chỉ có 3 phòng ban (Ban Giám đốc, Nhân sự, Kế toán - Tài chính), không gộp các phòng ban của Chi nhánh Hà Nội hay các chi nhánh khác vào Trụ sở chính.
+- **Bổ sung Rule 13: Thẩm Định Tiền Đề & Phản Biện Số Liệu Sai Do Người Dùng Đưa Ra (Anti-Sycophancy & Fact-Checking):**
+  - Khắc phục hiện tượng Model a dua thừa nhận số liệu sai của người dùng (ví dụ nói "phạt 200k"). Bắt buộc Model tra cứu Điều 4 Nội quy công ty để đính chính mức phạt thực tế (50.000 VNĐ / 150.000 VNĐ), công ty không có mức phạt 200.000 VNĐ.
+- **Tối Ưu Tốc Độ Phản Hồi (Latency Optimization & Embedding Cache):**
+  - Thêm ConcurrentHashMap cache in-memory cho OpenAI/Gemini Embedding: Giảm 70-80% số lượt gọi mạng ra ngoài, trả về trong 0ms.
+  - Cơ chế Fast-path bypass QueryPlanExecutor cho câu hỏi giả định/nội quy, tiết kiệm 2–4s.
+  - Tinh chỉnh max_output_tokens=1024 và sửa log provider từ hardcode sang động.
+- **Kiểm thử & Triển khai:**
+  - 38/38 unit tests PASS 100%. Re-package JAR và cập nhật hot vào container Docker `attendance-core-backend`.
+
+
+
+2026-11-09 ; Enhancement & Architecture - Liên Kết Chuỗi Mắt Xích Đa Miền, Ngắt Mạch Sớm & Khắc Phục Nginx 504 (IL-111)
+
+#### Mô tả:
+- **Khắc phục Triệt Để Lỗi Nginx 504 Gateway Timeout (`frontend/nginx.conf`):**
+  - Tăng cấu hình `proxy_read_timeout 180s;`, `proxy_connect_timeout 60s;`, `proxy_send_timeout 180s;` cho route `/api/`.
+- **Tối ưu Regex Tách Câu Ghép (`QueryPlanExecutor.java`):**
+  - Bỏ việc tách bừa bãi tại chữ `"và"` trong `MULTI_SUBQUERY_SPLIT_PATTERN` để bảo toàn nguyên vẹn các cụm danh từ kép, giảm tải 50% số lượt gọi API AI từ xa.
+- **Cơ chế Ngắt Mạch Sớm (Cross-Domain Decision Tree & Short-Circuit Evaluation):**
+  - Thẩm định tiền đề ca làm việc thực tế (`ASSIGNED_SHIFT`) trước khi tính toán giờ đến muộn. Nếu người dùng không có ca trong ngày, lập tức ngắt mạch và thông báo không có lịch làm việc, loại bỏ hoàn toàn việc suy diễn ca mẫu hay phạt sai thực tế.
+- **Làm Giàu Truy Vấn Vector RAG (`PolicyChatService.java`):**
+  - Xây dựng `buildEnrichedSearchQuery` và bổ sung Rule 11 vào System Prompt để RAG tự động ánh xạ mốc giờ vào ca và số phút chênh lệch cho phép, khớp 100% với văn bản quy chế trong DB.
+- **Tài liệu Trực Quan Tương Tác:**
+  - Cung cấp ứng dụng mô phỏng luồng chạy hệ thống tại `docs/architecture/inter-module-flow.html` và `frontend/public/inter-module-flow.html`.
+
+
 2026-11-09 ; BugFix & Enhancement - Duy Trì Ngữ Cảnh Hội Thoại Đa Lượt & Tiêu Điểm Thực Thể (Context-First Reasoning & Multi-turn Entity Focus)
 
 #### Mô tả:

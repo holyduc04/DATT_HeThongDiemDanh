@@ -188,6 +188,66 @@ public class DomainCapabilityGraph {
         return Collections.unmodifiableMap(map);
     }
 
+    /**
+     * Kết quả thẩm định tiền đề và thực thi năng lực thuộc tính (Sub-Module Result).
+     * @param shortCircuited Cờ báo hiệu chuỗi mắt xích có bị ngắt mạch sớm do thiếu dữ liệu cơ sở không
+     * @param haltReason Lý do ngắt mạch khách quan dựa trên sự thật CSDL để trả lời thẳng cho người dùng
+     * @param resultValue Giá trị thuộc tính tính toán được nếu tiền đề thỏa mãn
+     * @param preconditionValues Bản đồ lưu các giá trị tiền đề đã thu thập được từ các module trước đó
+     */
+    public record PreconditionEvaluationResult(
+            boolean shortCircuited,
+            String haltReason,
+            Object resultValue,
+            Map<AttributeKey, Object> preconditionValues
+    ) {
+        public static PreconditionEvaluationResult halt(String reason, Map<AttributeKey, Object> preValues) {
+            return new PreconditionEvaluationResult(true, reason, null, preValues);
+        }
+        public static PreconditionEvaluationResult pass(Object resultValue, Map<AttributeKey, Object> preValues) {
+            return new PreconditionEvaluationResult(false, null, resultValue, preValues);
+        }
+    }
+
+    /**
+     * [KIẾN TRÚC SUB-MODULE MẮT XÍCH NHÂN QUẢ]:
+     * Thực thi một Sub-Module vệ tinh (Satellite Capability Node) kèm thẩm định các mắt xích tiền đề (preconditionKeys).
+     * Áp dụng cơ chế Ngắt Mạch Sớm (Short-Circuit Evaluation):
+     * - Ví dụ: Muốn tính CHECKIN_STATUS hay LATE_COUNT (Đi muộn), hệ thống bắt buộc phải kiểm tra ASSIGNED_SHIFT (Ca làm việc).
+     * - Nếu nhân viên không có ca làm việc trong ngày (ngày nghỉ/chưa xếp ca) -> Ngắt mạch ngay lập tức!
+     * - Không cho phép luồng chạy tiếp sang Policy RAG hay tự động suy đoán một ca hành chính 8h00 giả định.
+     */
+    public PreconditionEvaluationResult executeWithPreconditions(AttributeKey key, Long userId, TimeWindow window) {
+        if (key == null || userId == null) {
+            return PreconditionEvaluationResult.pass(null, Collections.emptyMap());
+        }
+
+        SatelliteCapabilityNode node = attrKeyToNode.get(key);
+        if (node == null) {
+            return PreconditionEvaluationResult.pass(null, Collections.emptyMap());
+        }
+
+        // 1. Tự động duyệt ngược đồ thị và thực thi các Sub-Module tiền đề trước
+        Map<AttributeKey, Object> preValues = resolvePreconditions(key, userId, window);
+
+        // 2. Kiểm tra tính toàn vẹn của chuỗi mắt xích:
+        // Nếu thuộc tính yêu cầu tiền đề CA LÀM VIỆC (ASSIGNED_SHIFT), kiểm tra xem người này có ca thực tế không
+        if (node.getPreconditionKeys().contains(AttributeKey.ASSIGNED_SHIFT)) {
+            Object shiftVal = preValues.get(AttributeKey.ASSIGNED_SHIFT);
+            if (shiftVal == null || "Không có ca".equalsIgnoreCase(shiftVal.toString().trim())) {
+                log.info("[GRAPH_SHORT_CIRCUIT] Sub-Module '{}' kích hoạt ngắt mạch sớm vì User ID={} không có ca thực tế", key, userId);
+                return PreconditionEvaluationResult.halt(
+                        "Hôm nay bạn không có lịch phân ca làm việc (ngày nghỉ theo lịch). Do đó, việc bạn đến công ty không bị tính là đi làm hay phát sinh lỗi đi muộn.",
+                        preValues
+                );
+            }
+        }
+
+        // 3. Tiền đề thỏa mãn -> Kích hoạt Handler nghiệp vụ chính của Sub-Module
+        Object mainResult = node.execute(userId, window);
+        return PreconditionEvaluationResult.pass(mainResult, preValues);
+    }
+
     private String normalizeAlias(String raw) {
         if (raw == null) return "";
         String lower = raw.trim().toLowerCase();

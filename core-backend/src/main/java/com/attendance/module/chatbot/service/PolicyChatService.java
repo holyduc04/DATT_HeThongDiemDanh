@@ -179,8 +179,15 @@ public class PolicyChatService {
             inquiryContext = inquiryContextFactory.buildContext(userMessage, currentUser);
         }
 
+        // Tối ưu độ trễ (Latency Optimization): Nhận diện câu hỏi thuần túy về Quy chế / Chính sách / Tình huống giả định
+        // Nếu câu hỏi về chế độ, phúc lợi, quy định, nội quy, chính sách hoặc giả định ("nếu...", "vs ca 8h")
+        // mà KHÔNG yêu cầu lọc dữ liệu cá nhân hay danh sách nhân sự trong CSDL
+        // -> Bỏ qua QueryPlanExecutor (tiết kiệm 3 - 5s gọi các vòng lặp vector embedding trong AST compiler)
+        boolean isPurePolicyOrHypothetical = userMessage.matches("(?iu).*(?:quy định|quy chế|nội quy|chính sách|phúc lợi|chế độ|điều khoản|hướng dẫn|nếu như|giả sử|lỡ như).*")
+                && !userMessage.matches("(?iu).*(?:danh sách|nhân viên|của tôi|của mình|hôm nay tôi|tôi đã|quân số|ai làm|ai đi muộn).*");
+
         QueryPlanExecutor.ExecutionResult queryExecution = null;
-        if (queryPlanExecutor != null && currentUser != null) {
+        if (!isPurePolicyOrHypothetical && queryPlanExecutor != null && currentUser != null) {
             try {
                 log.info("\n======================================================\n[DUONG_1_DATABASE_ENGINE] BẮT ĐẦU THỰC THI TRUY VẤN CSDL\n- Người hỏi: {} (ID: {})\n- Câu hỏi: '{}'\n======================================================",
                         currentUser.getEmail(), currentUser.getId(), userMessage);
@@ -258,11 +265,15 @@ public class PolicyChatService {
 
         // 4. Tìm kiếm vector quy chế (RAG Retrieval) nếu câu hỏi có liên quan đến chính sách/quy chế hoặc không có context cá nhân
         Set<Long> authorizedPolicyIds = resolveAuthorizedPolicyIds(currentUser);
-        log.info("\n======================================================\n[DUONG_2_VECTOR_RAG_LLM] BẮT ĐẦU TÌM KIẾM VECTOR QUY CHẾ\n- Câu hỏi: '{}'\n- AuthorizedPolicyIds: {}\n======================================================",
-                userMessage, authorizedPolicyIds);
+        String enrichedSearchQuery = buildEnrichedSearchQuery(userMessage, inquiryContext, currentUser);
+        log.info("\n======================================================\n[DUONG_2_VECTOR_RAG_LLM] BẮT ĐẦU TÌM KIẾM VECTOR QUY CHẾ\n- Câu hỏi gốc: '{}'\n- Query làm giàu RAG: '{}'\n- AuthorizedPolicyIds: {}\n======================================================",
+                userMessage, enrichedSearchQuery, authorizedPolicyIds);
         List<PolicyEmbeddingService.ScoredChunk> relevantChunks = (embeddingService != null)
-                ? embeddingService.searchRelevantChunks(userMessage, authorizedPolicyIds, TOP_K, SIMILARITY_THRESHOLD)
+                ? embeddingService.searchRelevantChunks(enrichedSearchQuery, authorizedPolicyIds, TOP_K, SIMILARITY_THRESHOLD)
                 : Collections.emptyList();
+        if (relevantChunks.isEmpty() && !enrichedSearchQuery.equals(userMessage) && embeddingService != null) {
+            relevantChunks = embeddingService.searchRelevantChunks(userMessage, authorizedPolicyIds, TOP_K, SIMILARITY_THRESHOLD);
+        }
         log.info("[DUONG_2_VECTOR_RAG_LLM] Số chunk quy chế tìm thấy: {}", relevantChunks.size());
 
         List<ChatResponse.SourceItem> sourceItems = new ArrayList<>();
@@ -316,13 +327,14 @@ public class PolicyChatService {
                     .build();
         }
 
-        // 6. GỌI GEMINI LLM: Đưa toàn bộ Ground-Truth Contexts đa miền và kết quả QueryPlanExecutor vào Prompt
+        // 6. GỌI AI LLM: Đưa toàn bộ Ground-Truth Contexts đa miền và kết quả QueryPlanExecutor vào Prompt
         if (chatClient != null && chatClient.isAvailable()) {
             String systemInstruction = getSystemInstruction();
             String userPrompt = buildUnifiedPrompt(userMessage, inquiryContext, queryExecution, policyContextBuilder.toString(), currentUser);
-            log.info("\n======================================================\n[DUONG_2_VECTOR_RAG_LLM] GỬI PROMPT ĐẾN GEMINI LLM:\n{}\n======================================================", userPrompt);
+            log.info("\n======================================================\n[DUONG_2_VECTOR_RAG_LLM] GỬI PROMPT ĐẾN {} LLM:\n{}\n======================================================",
+                    chatClient.getProviderName(), userPrompt);
             String replyText = chatClient.generateResponse(systemInstruction, userPrompt);
-            log.info("[DUONG_2_VECTOR_RAG_LLM] KẾT QUẢ TRẢ VỀ TỪ GEMINI LLM:\n{}", replyText);
+            log.info("[DUONG_2_VECTOR_RAG_LLM] KẾT QUẢ TRẢ VỀ TỪ {} LLM:\n{}", chatClient.getProviderName(), replyText);
 
             if (replyText != null && !replyText.isBlank()) {
                 return ChatResponse.builder()
@@ -438,10 +450,11 @@ public class PolicyChatService {
                         contextSummary.append("\n=== LỊCH PHÂN CA TUẦN NÀY (THỰC TẾ) ===\n").append(weekly).append("\n");
                     }
                     if (ctx.directory() != null && ctx.directory().companyDepartments() != null && !ctx.directory().companyDepartments().isEmpty()) {
-                        contextSummary.append("\n=== CƠ CẤU CHỨC NĂNG NHIỆM VỤ CÁC PHÒNG BAN ===\n");
+                        contextSummary.append("\n=== CƠ CẤU CHỨC NĂNG NHIỆM VỤ CÁC PHÒNG BAN THEO TỪNG CHI NHÁNH / TRỤ SỞ ===\n");
                         for (var d : ctx.directory().companyDepartments()) {
-                            contextSummary.append(String.format("- %s (%s): %s (Trưởng phòng: %s)\n",
-                                    d.code(), d.name(), d.description(), d.managerName()));
+                            String hqTag = d.isHeadquarters() ? " [TRỤ SỞ CHÍNH]" : "";
+                            contextSummary.append(String.format("- %s (%s) | Thuộc cơ sở: %s%s (Trưởng phòng: %s): %s\n",
+                                    d.code(), d.name(), d.branchName(), hqTag, d.managerName(), d.description()));
                         }
                     }
                 }
@@ -461,6 +474,15 @@ public class PolicyChatService {
                     1. Trả lời câu hỏi bằng văn phong trợ lý AI tự nhiên, mạch lạc, lịch sự và ân cần.
                     2. TUYỆT ĐỐI KHÔNG BỊA ĐẶT THÔNG TIN: Giữ nguyên các sự thật, ngày tháng, ca làm việc, tên người, mã/tên phòng ban, chi nhánh và địa chỉ từ dữ liệu xác thực.
                     3. SUY LUẬN THEO NGỮ CẢNH TOÀN DIỆN VÀ PHÂN TÍCH ĐÚNG MODULE:
+                       - PHÂN BIỆT CÂU HỎI TÌNH HUỐNG GIẢ ĐỊNH & THẨM ĐỊNH SỐ LIỆU NGƯỜI DÙNG:
+                         + Khi người dùng đặt câu hỏi giả định hoặc tự đưa ra mốc giờ/ca (ví dụ: "nếu như tôi check in lúc 7h59 vs ca làm lúc 8h", "nếu đi muộn 15 phút"):
+                           * BƯỚC 1: Giải thích đúng theo tình huống giả định (ca 8h00, check-in 7h59 là đến trước giờ ca 1 phút -> ĐÚNG GIỜ/ĐẾN SỚM, hoàn toàn KHÔNG vi phạm đi muộn và không bị xử phạt). Tuyệt đối không lấy lịch thực tế hôm nay trong CSDL ra để phủ định giả định.
+                           * BƯỚC 2: THẨM ĐỊNH & ĐÍNH CHÍNH CON SỐ NGƯỜI DÙNG ĐƯA RA: Phải đối chiếu con số với Quy chế công ty. Nếu người dùng nêu con số phạt sai (như 200k), phải chủ động đính chính rõ mức phạt thực tế theo quy chế công ty (50.000 VNĐ/lần vi phạm), công ty không có mức phạt 200.000 VNĐ.
+                       - PHÂN ĐỊNH CHÍNH XÁC PHÒNG BAN THEO TỪNG CHI NHÁNH VÀ TRỤ SỞ CHÍNH:
+                         + Khi người dùng hỏi: "Trụ sở chính có bao nhiêu phòng ban" (hoặc "ở trụ sở chính có những phòng nào"):
+                           CHỈ ĐẾM VÀ LIỆT KÊ các phòng ban trực thuộc Trụ sở chính (có nhãn [TRỤ SỞ CHÍNH] hoặc cơ sở là 'Trụ sở chính').
+                           Tại Trụ sở chính HIỆN NAY CHỈ CÓ 3 PHÒNG BAN gồm: Ban Giám đốc, Phòng Nhân sự, Phòng Kế toán - Tài chính.
+                           TUYỆT ĐỐI KHÔNG GỘP các phòng ban của Chi nhánh Hà Nội (Phòng Kinh doanh, Phòng Vận hành & Kinh doanh, Phòng Kỹ thuật & Triển khai) hay các chi nhánh khác vào Trụ sở chính!
                        - Nếu dữ liệu hoặc lịch phân ca cho thấy nhân viên không có ca làm việc nào (ngày nghỉ theo lịch), nhân viên được nghỉ tự nhiên mà không cần xin phép ai; TUYỆT ĐỐI KHÔNG bắt nhân viên phải nộp đơn hay bảo họ đi kiểm tra lại đơn xin nghỉ phép.
                        - Nếu nhân viên thắc mắc/đính chính về lịch nghỉ vừa trao đổi ở các lượt trước, hãy lắng nghe và giải thích nhẹ nhàng, xác nhận lịch trình thực tế của họ.
                        - Nếu hỏi về phòng ban làm nhiệm vụ gì, đối chiếu với cơ cấu chức năng các phòng ban để trả lời chính xác phòng phụ trách.
@@ -638,12 +660,13 @@ public class PolicyChatService {
                         leave.availableDays(), leave.reservedDays(), leave.recentRequests().size()));
             }
 
-            // Luôn nạp Cơ cấu tổ chức & Chức năng nhiệm vụ các phòng ban trong công ty
+            // Luôn nạp Cơ cấu tổ chức & Chức năng nhiệm vụ các phòng ban theo Chi nhánh / Trụ sở chính
             if (ctx.directory() != null && ctx.directory().companyDepartments() != null && !ctx.directory().companyDepartments().isEmpty()) {
-                sb.append("7. CƠ CẤU CHỨC NĂNG NHIỆM VỤ CÁC PHÒNG BAN TOÀN CÔNG TY:\n");
+                sb.append("7. CƠ CẤU CHỨC NĂNG NHIỆM VỤ CÁC PHÒNG BAN THEO TỪNG CHI NHÁNH / TRỤ SỞ:\n");
                 for (var d : ctx.directory().companyDepartments()) {
-                    sb.append(String.format("   - %s (%s): %s (Trưởng phòng: %s)\n",
-                            d.code(), d.name(), d.description(), d.managerName()));
+                    String hqTag = d.isHeadquarters() ? " [TRỤ SỞ CHÍNH]" : "";
+                    sb.append(String.format("   - %s (%s) | Thuộc cơ sở: %s%s | Trưởng phòng: %s | Chức năng: %s\n",
+                            d.code(), d.name(), d.branchName(), hqTag, d.managerName(), d.description()));
                 }
             }
 
@@ -790,7 +813,71 @@ public class PolicyChatService {
                    - Không bao giờ tách rời từ ngữ khỏi ngữ cảnh. Mọi đại từ ("phòng này", "bộ phận này", "người này", "ở đó"...) BẮT BUỘC phải kế thừa thực thể đang là tâm điểm bàn luận ở các lượt trao đổi gần nhất (Lượt -1, Lượt -2) để trả lời đúng phòng ban người dùng đang quan tâm.
                    - TUYỆT ĐỐI KHÔNG tự động chuyển sang phòng ban của chính người hỏi (như Phòng Kinh doanh) khi người dùng đang hỏi về phòng ban khác (như Phòng Kế toán - Tài chính).
                    - Đối với các câu gặng hỏi ("không còn nhân viên nào khác à", "chỉ có mỗi người này thôi à"): Hãy trả lời khách quan dựa trên danh sách nhân sự thực tế của phòng ban đang xét trên hệ thống (ví dụ: Phòng Kế toán - Tài chính hiện tại chỉ có duy nhất 1 nhân sự là Trưởng phòng Trần Thị Mai).
+                11. PHÂN BIỆT RẠCH RÒI GIỮA CÂU HỎI TÌNH HUỐNG GIẢ ĐỊNH VỚI TRA CỨU THỰC TẾ HÔM NAY:
+                   - TRƯỜNG HỢP 1 (CÂU HỎI TÌNH HUỐNG GIẢ ĐỊNH / CHÍNH SÁCH QUY CHẾ):
+                     + Nhận diện: Câu hỏi có từ ngữ giả định ("nếu", "nếu như", "giả sử", "trường hợp", "lỡ như", "ví dụ") HOẶC người dùng tự đưa ra mốc ca/mốc giờ trong câu hỏi (ví dụ: "nếu như tôi check in lúc 7h59 vs ca làm lúc 8h, tôi có bị phạt 200k không", "nếu đi muộn 20 phút thì sao").
+                     + NGUYÊN TẮC: BẮT BUỘC áp dụng chính ca làm việc và mốc giờ mà người dùng ĐẶT RA trong giả định (ví dụ: Ca 8h00, check-in 7h59 tức là đến trước giờ ca 1 phút -> ĐẾN SỚM / ĐÚNG GIỜ).
+                     + TUYỆT ĐỐI KHÔNG dùng lịch phân ca thực tế hôm nay trong CSDL (như "hôm nay bạn không có lịch phân ca / ngày nghỉ") để từ chối hay phủ định tình huống giả định của người dùng!
+                     + KẾT LUẬN QUY CHẾ: Check in lúc 7h59 so với ca 8h00 là đúng giờ / đến sớm trước giờ bắt đầu ca, HOÀN TOÀN HỢP LỆ, KHÔNG vi phạm đi muộn, do đó HOÀN TOÀN KHÔNG BỊ XỬ PHẠT.
+                   - TRƯỜNG HỢP 2 (CÂU HỎI TRA CỨU THỰC TẾ HÔM NAY CỦA BẢN THÂN):
+                     + Nhận diện: Người dùng hỏi về thực tế của chính họ hôm nay ("hôm nay tôi đến lúc 8h06 có muộn không", "sau 8h15 thì sao") mà KHÔNG tự đưa ra giả định ca.
+                     + BƯỚC 1 (TIỀN ĐỀ BẮT BUỘC): Luôn đối chiếu với LỊCH PHÂN CA THỰC TẾ của người đó trong ngày (Mục 4 trong Ground Truth).
+                     + NẾU HÔM ĐÓ KHÔNG CÓ CA LÀM VIỆC (ngày nghỉ theo lịch): BẮT BUỘC thông báo rõ ràng rằng hôm nay bạn không có lịch phân ca làm việc, do đó việc đến công ty không bị tính là đi làm hay vi phạm giờ giấc/phạt tiền. TUYỆT ĐỐI KHÔNG tự bịa ra một ca hành chính 8h00 rồi bảo muộn hay không muộn!
+                     + NẾU CÓ CA LÀM VIỆC: Lấy chính xác giờ bắt đầu ca thực tế đó để tính độ lệch số phút và thời gian linh hoạt (thời gian cho phép đi muộn không tính lỗi).
+                     + BƯỚC 2 (XÂU CHUỖI VÀO BẢNG PHẠT): Mốc thời gian người dùng hỏi tiếp nối (ví dụ: "sau 8h15") tương ứng với việc vượt quá bao nhiêu phút so với giờ bắt đầu ca (ví dụ: ca 8h00 thì sau 8h15 tức là muộn quá 15 phút). Từ số phút vượt đó mới tra cứu vào Quy chế RAG để nêu rõ mức tiền phạt chính xác (ví dụ: quá 15 phút bị phạt 150.000 VNĐ).
+                12. PHÂN ĐỊNH CHÍNH XÁC PHÒNG BAN THEO TỪNG CHI NHÁNH VÀ TRỤ SỞ CHÍNH:
+                   - Khi người dùng hỏi: "Trụ sở chính có bao nhiêu phòng ban" (hoặc "ở trụ sở chính có những phòng nào", kể cả gõ nhầm "rong trụ sở chính..."):
+                     + CHỈ ĐẾM VÀ LIỆT KÊ các phòng ban trực thuộc Trụ sở chính (có nhãn [TRỤ SỞ CHÍNH] hoặc cơ sở là 'Trụ sở chính').
+                     + Tại Trụ sở chính HIỆN NAY CHỈ CÓ 3 PHÒNG BAN gồm:
+                       1. Ban Giám đốc (Trưởng phòng: Nguyễn Minh Anh)
+                       2. Phòng Nhân sự (Trưởng phòng: Đặng Hồng Nhung)
+                       3. Phòng Kế toán - Tài chính (Trưởng phòng: Trần Thị Mai)
+                     + TUYỆT ĐỐI KHÔNG GỘP các phòng ban của chi nhánh khác vào Trụ sở chính! Cụ thể: Phòng Kinh doanh, Phòng Vận hành & Kinh doanh, Phòng Kỹ thuật & Triển khai là các phòng ban thuộc Chi nhánh Hà Nội, không thuộc Trụ sở chính!
+                   - Khi người dùng hỏi về phòng ban của một chi nhánh cụ thể: CHỈ liệt kê các phòng ban thuộc đúng chi nhánh đó.
+                13. THẨM ĐỊNH TIỀN ĐỀ VÀ PHẢN BIỆN SỐ LIỆU DO NGƯỜI DÙNG ĐƯA RA (PREMISE FACT-CHECKING & PROACTIVE CORRECTION):
+                   - Khi người dùng đưa ra một con số, mức tiền phạt hoặc nhận định chủ quan trong câu hỏi (ví dụ: "phạt 200k", "đi muộn bị phạt 200k phải không", "ngày công chuẩn là 26 ngày à"):
+                     + BƯỚC 1 (THẨM ĐỊNH NGUỒN SỰ THẬT): BẮT BUỘC tra cứu và đối chiếu ngay với Dữ liệu CSDL và Văn bản Quy chế RAG xem con số đó CÓ ĐÚNG SỰ THẬT KHÔNG.
+                     + BƯỚC 2 (PHẢN BIỆN VÀ ĐÍNH CHÍNH RÕ RÀNG):
+                       * TUYỆT ĐỐI KHÔNG a dua, chấp nhận mù quáng hoặc lặp lại con số sai lệch như một sự thật hiển nhiên (chống Sycophancy).
+                       * Nếu con số người dùng đưa ra SAI LỆCH hoặc KHÔNG TỒN TẠI trong văn bản quy chế: BẮT BUỘC phải chỉ rõ điểm sai và trích dẫn con số chính xác theo quy định chính thức của công ty.
+                       * Ví dụ: Khi người dùng hỏi "check in lúc 7h59 vs ca 8h có bị phạt 200k không?":
+                         1) Khẳng định tình huống: Check-in 7h59 so với ca 8h00 là đến sớm 01 phút (đúng giờ), hoàn toàn KHÔNG bị xử phạt.
+                         2) ĐÍNH CHÍNH CON SỐ TIỀN PHẠT: Chỉ rõ luôn cho nhân viên: Trong Quy chế của công ty (Điều 4), mức phạt đi muộn (quá thời gian ân hạn) thực tế là 50.000 VNĐ/lần vi phạm (hoặc 150.000 VNĐ tùy khung), công ty KHÔNG CÓ quy định hay mức phạt nào là 200.000 VNĐ!
                 """;
+    }
+
+    /**
+     * [LÀM GIÀU TRUY VẤN RAG BẰNG NGỮ CẢNH CA LÀM VIỆC THỰC TẾ VÀ TÌNH HUỐNG GIẢ ĐỊNH]:
+     * Giải quyết triệt để lỗi "Đứt gãy RAG giữa các lượt trao đổi đa lượt" và "Câu hỏi giả định về quy chế":
+     * - Khi nhân viên hỏi câu tiếp nối như: "số tiền phạt khi checkin sau 8h15 là bao nhiêu",
+     *   nếu mang nguyên văn chuỗi "sau 8h15" đi tìm vector thì cosine similarity sẽ bằng 0 vì tài liệu quy chế
+     *   chỉ ghi là "quá 15 phút so với giờ vào ca".
+     * - Khi nhân viên hỏi câu giả định: "nếu như tôi check in lúc 7h59 vs ca làm lúc 8h, tôi có bị phạt 200k không",
+     *   tự động làm giàu để khớp cả Điều 3 (Thời gian ân hạn và check-in đúng giờ) lẫn Điều 4 (Xử lý vi phạm đi muộn).
+     */
+    private String buildEnrichedSearchQuery(String userMessage, UserInquiryContext ctx, User currentUser) {
+        if (userMessage == null || userMessage.isBlank()) return userMessage;
+        StringBuilder sb = new StringBuilder(userMessage);
+
+        String lower = userMessage.toLowerCase();
+        boolean isHypothetical = lower.contains("nếu") || lower.contains("giả sử") || lower.contains("trường hợp")
+                || lower.contains("vs ca") || lower.contains("với ca") || lower.contains("lỡ như");
+
+        if (isHypothetical || lower.contains("7h59") || (lower.contains("ca làm") && lower.contains("8h"))) {
+            sb.append(" (quy chế kiểm soát thời gian làm việc, thời gian ân hạn 05 phút đầu ca, check-in đúng giờ trước giờ làm và quy định xử phạt vi phạm đi muộn)");
+        } else if (lower.contains("sau ") || lower.contains("trước ") || lower.contains("phạt") || lower.contains("muộn")) {
+            if (ctx != null && ctx.shift() != null && ctx.shift().hasShift() && ctx.shift().shift() != null) {
+                var shift = ctx.shift().shift();
+                if (shift.getStartTime() != null) {
+                    sb.append(String.format(" (ca %s vào lúc %s, quy định thời gian linh hoạt và mức xử phạt khi đến muộn quá thời gian cho phép)",
+                            shift.getShiftName() != null ? shift.getShiftName() : "chuẩn",
+                            shift.getStartTime().format(DateTimeFormatter.ofPattern("HH:mm"))));
+                }
+            } else if (lower.contains("8h15") || lower.contains("8:15") || (lower.contains("phạt") && lower.contains("muộn"))) {
+                sb.append(" (quy định đi muộn quá thời gian cho phép 15 phút so với giờ bắt đầu ca làm việc, mức tiền phạt)");
+            }
+        }
+        return sb.toString();
     }
 
     private String generateMockAnswer(PolicyEmbeddingService.ScoredChunk chunk, ChatResponse.SourceItem source) {

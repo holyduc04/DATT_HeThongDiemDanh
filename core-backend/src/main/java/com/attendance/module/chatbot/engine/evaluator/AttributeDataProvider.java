@@ -91,6 +91,18 @@ public class AttributeDataProvider {
         return null;
     }
 
+    /**
+     * Trích xuất giá trị thuộc tính nghiệp vụ kèm kiểm tra và thực thi toàn bộ chuỗi tiền đề (Preconditions).
+     * Cho phép các tầng gọi phát hiện sớm tình trạng ngắt mạch (Short-Circuit) khi thiếu dữ liệu nền tảng.
+     */
+    @Transactional(readOnly = true)
+    public DomainCapabilityGraph.PreconditionEvaluationResult getAttributeValueWithPreconditions(Long userId, AttributeKey attribute, TimeWindow window) {
+        if (userId == null || attribute == null || capabilityGraph == null) {
+            return DomainCapabilityGraph.PreconditionEvaluationResult.pass(null, Collections.emptyMap());
+        }
+        return capabilityGraph.executeWithPreconditions(attribute, userId, window);
+    }
+
     public boolean evaluatePredicate(Long userId, AttributeKey attribute, ComparisonOp op, Object targetValue, TimeWindow window) {
         Object actualValue = getAttributeValue(userId, attribute, window);
         if (op == null) {

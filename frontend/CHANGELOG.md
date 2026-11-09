@@ -1,5 +1,15 @@
 # Frontend Changelog
 
+2026-11-09 ; Enhancement - Tăng Timeout Nginx Lên 180s (Chống 504 Gateway Timeout) & Cung Cấp Bản Đồ Luồng Tương Tác
+
+#### Mô tả:
+- **Khắc phục triệt để lỗi 504 Gateway Timeout (`nginx.conf`):**
+  - Cấu hình bổ sung `proxy_read_timeout 180s;`, `proxy_connect_timeout 60s;`, `proxy_send_timeout 180s;` cho route `/api/`.
+  - Giúp Frontend duy trì kết nối ổn định khi Backend thực hiện các chuỗi truy vấn suy luận LLM đa tầng phức tạp mà không bị drop kết nối ở giây 60.
+- **Tài liệu Trực Quan Hóa Tương Tác:**
+  - Cung cấp file ứng dụng trực quan tương tác mô phỏng toàn bộ luồng chạy của hệ thống tại `frontend/public/inter-module-flow.html` (truy cập qua `/inter-module-flow.html`).
+
+
 2026-11-07 ; Added - Khôi phục lịch sử chatbot theo cuộc trò chuyện
 
 #### Mô tả:

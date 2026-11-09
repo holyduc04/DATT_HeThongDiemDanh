@@ -86,7 +86,7 @@ public class GeminiChatClient implements ChatModelClient {
         // Tối ưu token và độ trễ phản hồi dưới 2s, tương thích với toàn bộ các dòng model
         payload.put("generationConfig", Map.of(
                 "temperature", 0.2,
-                "maxOutputTokens", 2048
+                "maxOutputTokens", 1024
         ));
 
         HttpHeaders headers = new HttpHeaders();

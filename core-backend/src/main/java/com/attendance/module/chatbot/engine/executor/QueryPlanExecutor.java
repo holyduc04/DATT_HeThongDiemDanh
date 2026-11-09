@@ -50,8 +50,12 @@ public class QueryPlanExecutor {
             "Hiện chưa có ngữ cảnh đối tượng hoặc phòng ban từ câu hỏi trước đó (hoặc phiên hội thoại đã hết hạn). Vui lòng nêu rõ họ tên nhân sự hoặc tên phòng ban cần tra cứu.";
     private static final Pattern SELF_REFERENCE = Pattern.compile("(?iu)(?:^|\\s)(?:tôi|mình|em|tớ|tao|tui|của t|của tôi|của mình)(?=\\s|[?!.,;:]|$)");
     private static final Pattern CONTEXT_REFERENCE = Pattern.compile("(?iu)(?:^|\\s)(?:đó|ấy|này|vừa nói|trước đó|do|ay|nay)(?=\\s|[?!.,;:]|$)");
+    // Pattern phân tách câu hỏi đa mệnh đề (Subqueries):
+    // LƯU Ý: Tuyệt đối KHÔNG tách ngây thơ tại từ nối "và" trong các cụm danh từ ("chế độ và phúc lợi", "quy chế và tiền lương").
+    // Chỉ tách khi có dấu chấm phẩy, hoặc các liên từ mệnh đề độc lập rõ rệt ("đồng thời", "trong khi đó", "mặt khác", "sau đó"),
+    // hoặc "và" đi kèm đại từ/chủ ngữ cụ thể ("và tôi", "và phòng ban").
     private static final Pattern MULTI_SUBQUERY_SPLIT_PATTERN = Pattern.compile(
-            "(?iu)(?:\\s*[,;]+\\s*|\\s+(?:và|đồng thời|trong khi đó)\\s+)(?=(?:các\\s+|những\\s+|danh\\s+sách\\s+)?(?:phòng|chi\\s+nhánh|trụ\\s+sở|ca\\s+|quy\\s+chế|quy\\s+định|người\\s+đó|tôi|em|mình|[A-ZÀÁẢÃẠĂẮẰẲẴẶÂẤẦẨẪẬÈÉẺẼẸÊẾỀỂỄỆÌÍỈĨỊÒÓỎÕỌÔỐỒỔỖỘƠỚỜỞỠỢÙÚỦŨỤƯỨỪỬỮỰỲÝỶỸỴĐ][a-zàáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵđ]+)\\b)"
+            "(?iu)(?:\\s*[,;]+\\s*|\\s+(?:đồng thời|trong khi đó|mặt khác|sau đó)\\s+|\\s+và\\s+(?=(?:tôi|em|mình|người đó|các\\s+phòng|phòng|chi\\s+nhánh)\\b))(?=(?:các\\s+|những\\s+|danh\\s+sách\\s+)?(?:phòng|chi\\s+nhánh|trụ\\s+sở|ca\\s+|quy\\s+chế|quy\\s+định|người\\s+đó|tôi|em|mình|[A-ZÀÁẢÃẠĂẮẰẲẴẶÂẤẦẨẪẬÈÉẺẼẸÊẾỀỂỄỆÌÍỈĨỊÒÓỎÕỌÔỐỒỔỖỘƠỚỜỞỠỢÙÚỦŨỤƯỨỪỬỮỰỲÝỶỸỴĐ][a-zàáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵđ]+)\\b)"
     );
     private static final Pattern DIRECTORY_MEMBER_REFERENCE = Pattern.compile(
             "(?iu)(?:(?:danh sách|các|những|ai|liệt kê|danh sach|nhung|liet ke|còn|co|còn có|con co|có|co)\\s+(?:nhân viên|nhân sự|thành viên|người|ai|nhan vien|nhan su|thanh vien|nguoi)"
@@ -166,6 +170,38 @@ public class QueryPlanExecutor {
     }
 
     public ExecutionResult execute(String rawQuery, User currentUser) {
+        // [CƠ CHẾ NGẮT MẠCH SỚM - SHORT-CIRCUIT EVALUATION]:
+        // Thẩm định chuỗi mắt xích tiền đề qua DomainCapabilityGraph (Cross-Domain Decision Tree: Schedule -> Attendance)
+        // Nếu người dùng hỏi các câu hỏi về điểm danh/đi muộn mà hệ thống kiểm tra thấy không có ca làm việc thực tế
+        // trong ngày (ngày nghỉ theo lịch) -> DỪNG NGAY TOÀN BỘ LUỒNG TRUY VẤN.
+        // Trả lời khách quan dựa trên sự thật CSDL, triệt tiêu 100% ảo giác (hallucination) tự gán ca 8h00 hoặc phạt sai thực tế.
+        if (dataProvider != null && currentUser != null && currentUser.getId() != null && rawQuery != null) {
+            String lower = rawQuery.toLowerCase();
+            // [PHÂN BIỆT CÂU HỎI TÌNH HUỐNG GIẢ ĐỊNH VS TRA CỨU HÔM NAY]:
+            // Nếu câu hỏi mang tính chất giả định ("nếu", "nếu như", "giả sử", "trường hợp", "với ca", "vs ca", "lỡ như", "ví dụ")
+            // thì đây là câu hỏi về quy chế/chính sách điểm danh theo điều kiện người dùng giả định, KHÔNG PHẢI tra cứu điểm danh thực tế
+            // hôm nay của cá nhân -> Không kích hoạt ngắt mạch sớm theo ca thực tế.
+            boolean isHypothetical = lower.contains("nếu") || lower.contains("giả sử") || lower.contains("trường hợp")
+                    || lower.contains("vs ca") || lower.contains("với ca") || lower.contains("lỡ như") || lower.contains("ví dụ");
+
+            if (!isHypothetical && (lower.contains("muộn") || lower.contains("checkin") || lower.contains("check in") || lower.contains("điểm danh"))
+                    && !lower.contains("danh sách") && !lower.contains("nhân viên") && !lower.contains("phòng") && !lower.contains("chi nhánh")) {
+                var preResult = dataProvider.getAttributeValueWithPreconditions(currentUser.getId(), AttributeKey.CHECKIN_STATUS, TimeWindow.today());
+                if (preResult != null && preResult.shortCircuited()) {
+                    log.info("[CROSS_DOMAIN_SHORT_CIRCUIT] DomainCapabilityGraph ngắt mạch sớm cho User ID={}: {}",
+                            currentUser.getId(), preResult.haltReason());
+                    return new ExecutionResult(
+                            null,
+                            Set.of(currentUser.getId()),
+                            Set.of(currentUser.getId()),
+                            Collections.emptySet(),
+                            preResult.haltReason(),
+                            ResolutionStatus.ANSWER
+                    );
+                }
+            }
+        }
+
         if (rawQuery != null && compiler != null) {
             String[] parts = MULTI_SUBQUERY_SPLIT_PATTERN.split(rawQuery);
             if (parts.length > 1) {

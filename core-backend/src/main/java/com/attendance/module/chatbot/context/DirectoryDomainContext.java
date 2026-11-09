@@ -30,14 +30,21 @@ public record DirectoryDomainContext(
     }
 
     /**
-     * Thông tin chức năng/nhiệm vụ của từng phòng ban trong công ty.
+     * Thông tin chức năng/nhiệm vụ của từng phòng ban trong công ty, bao gồm phân định theo Chi nhánh / Trụ sở chính.
      */
     public record DepartmentOverview(
             String code,
             String name,
             String description,
-            String managerName
-    ) {}
+            String managerName,
+            Long branchId,
+            String branchName,
+            boolean isHeadquarters
+    ) {
+        public DepartmentOverview(String code, String name, String description, String managerName) {
+            this(code, name, description, managerName, null, "Chưa xác định", false);
+        }
+    }
     /**
      * Bản ghi danh bạ công vụ công khai của nhân sự trong công ty.
      */

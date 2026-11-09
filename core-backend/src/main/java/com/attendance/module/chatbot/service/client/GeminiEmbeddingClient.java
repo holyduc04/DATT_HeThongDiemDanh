@@ -41,14 +41,20 @@ public class GeminiEmbeddingClient implements EmbeddingClient {
         this.objectMapper = objectMapper;
     }
 
+    private final Map<String, float[]> embeddingCache = new java.util.concurrent.ConcurrentHashMap<>();
+
     @Override
     public float[] embedDocument(String text) {
-        return callSingle(text, "RETRIEVAL_DOCUMENT");
+        if (text == null || text.isBlank()) return new float[0];
+        String key = "DOC:" + text.trim();
+        return embeddingCache.computeIfAbsent(key, k -> callSingle(text, "RETRIEVAL_DOCUMENT"));
     }
 
     @Override
     public float[] embedQuery(String query) {
-        return callSingle(query, "RETRIEVAL_QUERY");
+        if (query == null || query.isBlank()) return new float[0];
+        String key = "QRY:" + query.trim().toLowerCase();
+        return embeddingCache.computeIfAbsent(key, k -> callSingle(query, "RETRIEVAL_QUERY"));
     }
 
     @Override

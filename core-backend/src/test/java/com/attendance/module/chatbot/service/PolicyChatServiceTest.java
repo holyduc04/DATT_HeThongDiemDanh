@@ -331,5 +331,39 @@ class PolicyChatServiceTest {
         // Đảm bảo chỉ gọi với currentUser từ token/session, không nhận ID ngoài luồng
         verify(userPersonalContextService).formatContextForPrompt(currentUser);
     }
+
+    @Test
+    @DisplayName("ENRICHED RAG: Tự động làm giàu truy vấn Vector khi người dùng hỏi mốc thời gian suy diễn 'sau 8h15'")
+    void shouldEnrichVectorSearchQueryWhenUserAsksAboutPenaltyOffset() {
+        String userMsg = "số tiền phạt khi checkin sau 8h15 là bao nhiêu";
+
+        when(embeddingService.searchRelevantChunks(contains("15 phút"), anySet(), anyInt(), anyDouble()))
+                .thenReturn(List.of(
+                        PolicyEmbeddingService.ScoredChunk.builder()
+                                .chunkId(1L)
+                                .policyId(1L)
+                                .sectionCode("QD_01")
+                                .title("Quy định xử phạt đi muộn")
+                                .content("Nhân viên đến muộn quá 15 phút sẽ bị phạt 150.000 VNĐ.")
+                                .score(0.92)
+                                .build()
+                ));
+
+        when(policyRepository.findAllById(anySet())).thenReturn(List.of(
+                Policy.builder().id(1L).title("Quy chế nội bộ").visibility(PolicyVisibility.PUBLIC).build()
+        ));
+
+        when(chatClient.isAvailable()).thenReturn(true);
+        when(chatClient.generateResponse(anyString(), anyString()))
+                .thenReturn("Theo quy chế, check-in sau 8h15 sẽ bị phạt 150.000 VNĐ.");
+
+        ChatRequest request = ChatRequest.builder().message(userMsg).build();
+        ChatResponse response = chatService.chat(request);
+
+        assertNotNull(response);
+        assertNotNull(response.getReply());
+        // Xác minh embeddingService đã được gọi với query ĐƯỢC LÀM GIÀU chứa "15 phút"
+        verify(embeddingService).searchRelevantChunks(contains("15 phút"), anySet(), anyInt(), anyDouble());
+    }
 }
 

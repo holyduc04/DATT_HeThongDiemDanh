@@ -1,0 +1,729 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mô Hình Luồng Chạy Hệ Thống - DomainCapabilityGraph & Cross-Domain Decision Tree</title>
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --card-bg: #111827;
+      --card-border: #1f2937;
+      --text: #f3f4f6;
+      --text-muted: #9ca3af;
+      --primary: #3b82f6;
+      --primary-glow: rgba(59, 130, 246, 0.4);
+      --success: #10b981;
+      --success-glow: rgba(16, 185, 129, 0.4);
+      --danger: #ef4444;
+      --danger-glow: rgba(239, 68, 68, 0.4);
+      --warning: #f59e0b;
+      --warning-glow: rgba(245, 158, 11, 0.4);
+      --purple: #8b5cf6;
+      --purple-glow: rgba(139, 92, 246, 0.4);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    body {
+      background-color: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* Header */
+    header {
+      background: #111827;
+      border-bottom: 1px solid var(--card-border);
+      padding: 12px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      z-index: 10;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand h1 {
+      font-size: 1.15rem;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      background: linear-gradient(to right, #60a5fa, #a78bfa);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .brand .badge {
+      font-size: 0.75rem;
+      background: #1e293b;
+      color: #93c5fd;
+      border: 1px solid #334155;
+      padding: 3px 8px;
+      border-radius: 9999px;
+      font-weight: 600;
+    }
+
+    /* Controls Panel */
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    select, button {
+      background: #1f2937;
+      color: var(--text);
+      border: 1px solid #374151;
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      outline: none;
+    }
+
+    select:hover, button:hover {
+      background: #374151;
+      border-color: #4b5563;
+    }
+
+    button.btn-primary {
+      background: #2563eb;
+      border-color: #3b82f6;
+      color: white;
+    }
+    button.btn-primary:hover {
+      background: #1d4ed8;
+    }
+
+    /* Main Container Layout */
+    .main-container {
+      display: grid;
+      grid-template-columns: 1fr 400px;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    /* Left: Canvas Diagram */
+    .diagram-pane {
+      position: relative;
+      background: radial-gradient(circle at 50% 50%, #151c2d 0%, #0b0f19 100%);
+      overflow: auto;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 30px;
+    }
+
+    svg#flow-canvas {
+      width: 920px;
+      height: 620px;
+      overflow: visible;
+    }
+
+    /* Flow Nodes in SVG */
+    .node-box {
+      fill: #111827;
+      stroke: #374151;
+      stroke-width: 2;
+      rx: 12;
+      transition: all 0.3s ease;
+      cursor: pointer;
+    }
+
+    .node-box:hover {
+      stroke: var(--primary);
+      filter: drop-shadow(0 0 12px var(--primary-glow));
+    }
+
+    .node-box.active {
+      stroke: var(--primary);
+      fill: #172554;
+      filter: drop-shadow(0 0 16px var(--primary-glow));
+    }
+
+    .node-box.halted {
+      stroke: var(--danger) !important;
+      fill: #450a0a !important;
+      filter: drop-shadow(0 0 20px var(--danger-glow)) !important;
+    }
+
+    .node-box.success-glow {
+      stroke: var(--success) !important;
+      fill: #064e3b !important;
+      filter: drop-shadow(0 0 16px var(--success-glow)) !important;
+    }
+
+    .node-title {
+      font-size: 13px;
+      font-weight: 700;
+      fill: #f9fafb;
+    }
+
+    .node-subtitle {
+      font-size: 11px;
+      fill: #9ca3af;
+    }
+
+    .node-badge {
+      font-size: 9px;
+      font-weight: 700;
+      fill: #60a5fa;
+    }
+
+    /* Connections */
+    .flow-wire {
+      fill: none;
+      stroke: #374151;
+      stroke-width: 2.5;
+      stroke-dasharray: 6 6;
+      transition: stroke 0.3s;
+    }
+
+    .flow-wire.active {
+      stroke: var(--primary);
+      stroke-dasharray: none;
+      animation: pulseWire 1.5s infinite;
+    }
+
+    .flow-wire.halted {
+      stroke: var(--danger);
+      stroke-dasharray: none;
+    }
+
+    @keyframes pulseWire {
+      0% { stroke-width: 2.5; }
+      50% { stroke-width: 4; filter: drop-shadow(0 0 6px var(--primary)); }
+      100% { stroke-width: 2.5; }
+    }
+
+    /* Packet animation */
+    .packet-dot {
+      fill: #60a5fa;
+      filter: drop-shadow(0 0 8px #3b82f6);
+      transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    /* Right: Realtime Console & Inspector */
+    .sidebar {
+      background: var(--card-bg);
+      border-left: 1px solid var(--card-border);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .sidebar-header {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--card-border);
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: #93c5fd;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .status-pill {
+      font-size: 0.75rem;
+      padding: 3px 8px;
+      border-radius: 9999px;
+      background: #1e293b;
+      color: #cbd5e1;
+    }
+    .status-pill.running { background: #064e3b; color: #6ee7b7; }
+    .status-pill.halted { background: #7f1d1d; color: #fca5a5; }
+
+    .console-logs {
+      flex: 1;
+      padding: 14px;
+      overflow-y: auto;
+      font-family: "Courier New", Courier, monospace;
+      font-size: 0.8rem;
+      line-height: 1.5;
+      background: #090d16;
+    }
+
+    .log-item {
+      margin-bottom: 8px;
+      padding: 6px 8px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.03);
+      border-left: 3px solid #374151;
+    }
+    .log-item.info { border-color: #3b82f6; }
+    .log-item.warn { border-color: #f59e0b; color: #fbbf24; }
+    .log-item.error { border-color: #ef4444; color: #f87171; }
+    .log-item.success { border-color: #10b981; color: #6ee7b7; }
+
+    .log-time {
+      color: #64748b;
+      font-size: 0.72rem;
+      margin-right: 6px;
+    }
+
+    /* Context State Box */
+    .context-box {
+      border-top: 1px solid var(--card-border);
+      padding: 12px 16px;
+      background: #0d1322;
+      font-size: 0.78rem;
+    }
+    .context-box h4 {
+      font-size: 0.8rem;
+      color: #94a3b8;
+      margin-bottom: 8px;
+    }
+    .context-badge {
+      display: inline-block;
+      padding: 3px 6px;
+      background: #1e293b;
+      border-radius: 4px;
+      color: #e2e8f0;
+      margin-right: 4px;
+      margin-bottom: 4px;
+      font-size: 0.72rem;
+    }
+
+    /* Code Modal */
+    #code-modal {
+      display: none;
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(0, 0, 0, 0.7);
+      backdrop-filter: blur(4px);
+      z-index: 100;
+      justify-content: center;
+      align-items: center;
+    }
+    .modal-content {
+      background: #111827;
+      border: 1px solid #374151;
+      width: 650px;
+      max-width: 90vw;
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5);
+    }
+    .modal-header {
+      padding: 12px 18px;
+      background: #1f2937;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 700;
+      color: #60a5fa;
+    }
+    .modal-body {
+      padding: 18px;
+      max-height: 400px;
+      overflow-y: auto;
+    }
+    pre code {
+      font-family: "Courier New", Courier, monospace;
+      font-size: 0.85rem;
+      color: #e2e8f0;
+      line-height: 1.45;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Navigation Header -->
+  <header>
+    <div class="brand">
+      <h1>DATT_HeThongDiemDanh</h1>
+      <span class="badge">DomainCapabilityGraph (SPI Plugin)</span>
+      <span class="badge">Cross-Domain Decision Tree</span>
+    </div>
+    <div class="controls">
+      <label for="scenario-select" style="font-size: 0.85rem; color: #9ca3af;">Chọn Kịch Bản:</label>
+      <select id="scenario-select">
+        <option value="scenario_valid">1. Check-in hợp lệ trong ca (Ca 8h00 - Đến 8h06)</option>
+        <option value="scenario_noshift">2. Không có ca làm việc (Ngắt Mạch Sớm - Cross-Domain Short Circuit)</option>
+        <option value="scenario_late_rag">3. Đi muộn > 15p + RAG Làm giàu ngữ cảnh (Phạt 150k)</option>
+        <option value="scenario_singleflight">4. 100 Users đồng thời (Canonical Key & SingleFlight Deduplication)</option>
+      </select>
+      <button id="btn-play" class="btn-primary">▶ Bắt Đầu Chạy</button>
+      <button id="btn-step">⏭ Từng Bước</button>
+      <button id="btn-reset">🔄 Đặt Lại</button>
+    </div>
+  </header>
+
+  <!-- Main Body Content -->
+  <div class="main-container">
+    
+    <!-- Left: SVG Diagram Visualization -->
+    <div class="diagram-pane">
+      <svg id="flow-canvas" viewBox="0 0 920 620">
+        <!-- WIRES (Connections) -->
+        <path id="wire-user-nginx" class="flow-wire" d="M 120 180 L 190 180" />
+        <path id="wire-nginx-dispatcher" class="flow-wire" d="M 310 180 L 370 180" />
+        <path id="wire-dispatcher-shift" class="flow-wire" d="M 490 180 L 560 120" />
+        <path id="wire-shift-att" class="flow-wire" d="M 680 120 L 740 180" />
+        <path id="wire-att-policy" class="flow-wire" d="M 740 240 L 740 360" />
+        <path id="wire-policy-payroll" class="flow-wire" d="M 740 420 L 560 480" />
+        <path id="wire-shift-breaker" class="flow-wire" d="M 680 120 L 770 70" />
+        <path id="wire-dispatcher-dedup" class="flow-wire" d="M 430 240 L 430 360" />
+
+        <!-- NODES -->
+        <!-- 1. User Layer -->
+        <g id="node-user" onclick="showNodeDetails('user')">
+          <rect class="node-box" x="20" y="140" width="100" height="80" />
+          <text class="node-title" x="70" y="175" text-anchor="middle">👤 User Query</text>
+          <text class="node-subtitle" x="70" y="195" text-anchor="middle" id="user-query-label">"Đến lúc 8h06..."</text>
+        </g>
+
+        <!-- 2. Nginx Reverse Proxy -->
+        <g id="node-nginx" onclick="showNodeDetails('nginx')">
+          <rect class="node-box" x="190" y="140" width="120" height="80" />
+          <text class="node-badge" x="250" y="160" text-anchor="middle">TIMEOUT 180s</text>
+          <text class="node-title" x="250" y="180" text-anchor="middle">Nginx Gateway</text>
+          <text class="node-subtitle" x="250" y="200" text-anchor="middle">Anti 504 Timeout</text>
+        </g>
+
+        <!-- 3. QueryPlanExecutor & DomainCapabilityGraph -->
+        <g id="node-dispatcher" onclick="showNodeDetails('dispatcher')">
+          <rect class="node-box" x="370" y="130" width="120" height="100" />
+          <text class="node-badge" x="430" y="152" text-anchor="middle">SPI CAPABILITY GRAPH</text>
+          <text class="node-title" x="430" y="174" text-anchor="middle">Capability</text>
+          <text class="node-title" x="430" y="192" text-anchor="middle">Graph</text>
+          <text class="node-subtitle" x="430" y="212" text-anchor="middle">Decision Tree</text>
+        </g>
+
+        <!-- 4. Schedule Domain Provider (ASSIGNED_SHIFT) -->
+        <g id="node-shift" onclick="showNodeDetails('shift')">
+          <rect class="node-box" x="560" y="80" width="120" height="80" />
+          <text class="node-badge" x="620" y="100" text-anchor="middle">PRECONDITION LINK</text>
+          <text class="node-title" x="620" y="120" text-anchor="middle">SCHEDULE</text>
+          <text class="node-subtitle" x="620" y="140" text-anchor="middle">ASSIGNED_SHIFT</text>
+        </g>
+
+        <!-- 5. Attendance Domain Provider (CHECKIN_STATUS) -->
+        <g id="node-attendance" onclick="showNodeDetails('attendance')">
+          <rect class="node-box" x="680" y="180" width="120" height="80" />
+          <text class="node-badge" x="740" y="200" text-anchor="middle">ATTENDANCE SPI</text>
+          <text class="node-title" x="740" y="220" text-anchor="middle">CHECKIN_STATUS</text>
+          <text class="node-subtitle" x="740" y="240" text-anchor="middle">Tính độ lệch phút</text>
+        </g>
+
+        <!-- 6. Policy RAG Module (PolicyChatService) -->
+        <g id="node-policy" onclick="showNodeDetails('policy')">
+          <rect class="node-box" x="680" y="360" width="120" height="80" />
+          <text class="node-badge" x="740" y="380" text-anchor="middle">ENRICHED RAG</text>
+          <text class="node-title" x="740" y="400" text-anchor="middle">POLICY ENGINE</text>
+          <text class="node-subtitle" x="740" y="420" text-anchor="middle">Ánh xạ quy chế phạt</text>
+        </g>
+
+        <!-- 7. Payroll Domain Provider -->
+        <g id="node-payroll" onclick="showNodeDetails('payroll')">
+          <rect class="node-box" x="500" y="440" width="120" height="80" />
+          <text class="node-badge" x="560" y="460" text-anchor="middle">PAYROLL SPI</text>
+          <text class="node-title" x="560" y="480" text-anchor="middle">PAYROLL</text>
+          <text class="node-subtitle" x="560" y="500" text-anchor="middle">Khấu trừ lương</text>
+        </g>
+
+        <!-- 8. Circuit Breaker Node (Triggered on No Shift) -->
+        <g id="node-breaker" style="display: none;" onclick="showNodeDetails('breaker')">
+          <rect class="node-box halted" x="750" y="40" width="150" height="70" />
+          <text class="node-badge" x="825" y="60" text-anchor="middle" fill="#fca5a5">DECISION TREE HALT</text>
+          <text class="node-title" x="825" y="80" text-anchor="middle" fill="#fca5a5">NGẮT MẠCH SỚM</text>
+          <text class="node-subtitle" x="825" y="98" text-anchor="middle" fill="#fecaca">Dừng: 0 Ca Làm</text>
+        </g>
+
+        <!-- 9. SingleFlight Deduplication Node -->
+        <g id="node-dedup" style="display: none;" onclick="showNodeDetails('dedup')">
+          <rect class="node-box" x="360" y="360" width="140" height="80" />
+          <text class="node-badge" x="430" y="380" text-anchor="middle">CANONICAL KEYS</text>
+          <text class="node-title" x="430" y="400" text-anchor="middle">100 Queries $\to$ 1 Key</text>
+          <text class="node-subtitle" x="430" y="420" text-anchor="middle">Tiết kiệm 95% RAM</text>
+        </g>
+      </svg>
+    </div>
+
+    <!-- Right: Realtime Console & Context Inspector -->
+    <div class="sidebar">
+      <div class="sidebar-header">
+        <span>BẢNG THEO DÕI THỰC THI (REAL-TIME CONSOLE)</span>
+        <span id="pipeline-status" class="status-pill">SẴN SÀNG</span>
+      </div>
+
+      <div class="console-logs" id="console-logs">
+        <div class="log-item info">
+          <span class="log-time">[16:45:00]</span>
+          <span>Khởi tạo hệ thống thành công. Chọn kịch bản và nhấn "Bắt Đầu Chạy" để theo dõi luồng dữ liệu.</span>
+        </div>
+      </div>
+
+      <!-- In-Flight Context Inspector -->
+      <div class="context-box">
+        <h4>IN-FLIGHT CONTEXT VARIABLES:</h4>
+        <div id="context-badges">
+          <span class="context-badge">USER_ID: 6</span>
+          <span class="context-badge">DOMAIN: ATTENDANCE</span>
+          <span class="context-badge" id="badge-shift">SHIFT: UNKNOWN</span>
+          <span class="context-badge" id="badge-dev">DEVIATION: 0m</span>
+          <span class="context-badge" id="badge-pol">PENALTY: 0đ</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Code Inspector -->
+  <div id="code-modal" onclick="closeModal()">
+    <div class="modal-content" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <span id="modal-title">SPI Detail</span>
+        <button onclick="closeModal()" style="padding: 2px 8px;">✕</button>
+      </div>
+      <div class="modal-body">
+        <pre><code id="modal-code">// Code snippet here</code></pre>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const scenarios = {
+      scenario_valid: {
+        query: "Tôi checkin lúc 8h06 thì có bị muộn không?",
+        steps: [
+          { node: "node-user", wire: "wire-user-nginx", log: "User gửi câu hỏi: 'Tôi checkin lúc 8h06 thì có bị muộn không?'", type: "info" },
+          { node: "node-nginx", wire: "wire-nginx-dispatcher", log: "Nginx tiếp nhận request qua route /api/ (timeout 180s bảo vệ khỏi lỗi 504)", type: "info" },
+          { node: "node-dispatcher", wire: "wire-dispatcher-shift", log: "DomainCapabilityGraph nhận diện CHECKIN_STATUS có preconditionKeys: [ASSIGNED_SHIFT] $\to$ Kích hoạt ScheduleDomainAttributeProvider", type: "info" },
+          { node: "node-shift", wire: "wire-shift-att", log: "ScheduleDomainAttributeProvider: Tìm thấy Ca Sáng (08:00 - 17:00, ân hạn 15p). Thỏa mãn tiền đề!", type: "success", shift: "Ca Sáng (08:00)" },
+          { node: "node-attendance", wire: null, log: "AttendanceDomainAttributeProvider: Checkin 08:06 so với ca 08:00 $\to$ Lệch +6 phút. Nhỏ hơn thời gian linh hoạt 15 phút $\to$ HỢP LỆ, KHÔNG MUỘN!", type: "success", dev: "+6 phút" }
+        ],
+        finalAnswer: "Bạn không bị muộn! Ca làm việc của bạn bắt đầu lúc 08:00, với 15 phút thời gian linh hoạt đầu giờ (đến 08:15). Bạn check-in lúc 08:06 vẫn hoàn toàn hợp lệ."
+      },
+      scenario_noshift: {
+        query: "Tôi đến lúc 8h06 thì có bị tính đi muộn không?",
+        steps: [
+          { node: "node-user", wire: "wire-user-nginx", log: "User gửi câu hỏi: 'Tôi đến lúc 8h06 thì có bị tính đi muộn không?'", type: "info" },
+          { node: "node-nginx", wire: "wire-nginx-dispatcher", log: "Nginx Gateway tiếp nhận request", type: "info" },
+          { node: "node-dispatcher", wire: "wire-dispatcher-shift", log: "Cross-Domain Decision Tree kích hoạt kiểm tra ca tiền đề trước khi tính toán chấm công", type: "info" },
+          { node: "node-shift", wire: "wire-shift-breaker", log: "ScheduleDomainAttributeProvider: Query DB User ID 6 ngày hôm nay $\to$ 'Không có ca' (Ngày nghỉ theo lịch)!", type: "warn", shift: "Không có ca" },
+          { node: "node-breaker", wire: null, log: "[CROSS_DOMAIN_SHORT_CIRCUIT] NGẮT MẠCH SỚM KÍCH HOẠT! Dừng toàn bộ chuỗi mắt xích ngay lập tức, không gọi sang RAG hay Policy, triệt tiêu 100% ảo giác!", type: "error" }
+        ],
+        finalAnswer: "Hệ thống kiểm tra thấy bạn không có lịch phân ca làm việc vào ngày hôm nay (ngày nghỉ theo lịch). Do đó, việc bạn đến công ty lúc 8h06 không bị tính là đi muộn hay vi phạm giờ làm việc."
+      },
+      scenario_late_rag: {
+        query: "Số tiền phạt khi checkin sau 8h15 là bao nhiêu?",
+        steps: [
+          { node: "node-user", wire: "wire-user-nginx", log: "User gửi câu hỏi: 'Số tiền phạt khi checkin sau 8h15 là bao nhiêu?'", type: "info" },
+          { node: "node-nginx", wire: "wire-nginx-dispatcher", log: "Nginx chuyển tiếp request tới backend", type: "info" },
+          { node: "node-dispatcher", wire: "wire-dispatcher-shift", log: "DomainCapabilityGraph kích hoạt chuỗi mắt xích liên miền: Schedule $\to$ Attendance $\to$ Policy $\to$ Payroll", type: "info" },
+          { node: "node-shift", wire: "wire-shift-att", log: "ScheduleProvider: Xác nhận ca sáng 08:00 của nhân viên", type: "success", shift: "Ca Sáng (08:00)" },
+          { node: "node-attendance", wire: "wire-att-policy", log: "AttendanceProvider: Mốc 8h15 vượt quá 15 phút thời gian cho phép $\to$ Tính ra độ lệch vi phạm (+16 phút trở lên)", type: "warn", dev: "+16 phút trở lên" },
+          { node: "node-policy", wire: "wire-policy-payroll", log: "PolicyChatService: Tự động làm giàu query: 'sau 8h15 (ca 08:00, đi muộn quá 15 phút, mức tiền phạt)' $\to$ Vector Search khớp 100% Chunk Quy chế mục 1 Điều 3: Phạt 150.000 VNĐ!", type: "success", pol: "150.000 VNĐ" },
+          { node: "node-payroll", wire: null, log: "PayrollProvider: Ghi nhận mức phạt 150.000 VNĐ vào mục 'Khoản giảm trừ' của kỳ tính lương.", type: "info" }
+        ],
+        finalAnswer: "Theo Quy chế nội bộ công ty (Điều 3, Khoản 1): Thời gian linh hoạt đầu giờ là 15 phút. Khi check-in sau 08:15 (tức muộn quá 15 phút so với giờ bắt đầu ca 08:00), mức phạt quy định là 150.000 VNĐ và sẽ được trừ vào phiếu lương tháng."
+      },
+      scenario_singleflight: {
+        query: "100 Users đồng thời hỏi: 'Chế độ OT và Điểm danh hôm nay'",
+        steps: [
+          { node: "node-user", wire: "wire-user-nginx", log: "100 Users gửi câu hỏi đồng thời về Quy chế OT & Điểm danh", type: "info" },
+          { node: "node-nginx", wire: "wire-nginx-dispatcher", log: "Nginx cân bằng tải, giữ kết nối ổn định không timeout", type: "info" },
+          { node: "node-dispatcher", wire: "wire-dispatcher-dedup", log: "Tự động sinh Canonical Keys: 100 Keys riêng (USER_ID) + 1 Shared Key ('POLICY:GLOBAL:OT_RULES')", type: "info" },
+          { node: "node-dedup", wire: null, log: "CANONICAL DEDUPLICATION: 100 requests cùng trỏ vào 1 Shared Key $\to$ Worker OT chỉ chạy DB/RAG đúng 1 LẦN DUY NHẤT. Kết quả phát tức thời cho 100 người. RAM chỉ tốn ~30KB thay vì 50MB!", type: "success" }
+        ],
+        finalAnswer: "Hệ thống điều phối tập trung thành công: 100 luồng chia sẻ cùng 1 kết quả chính sách, không bão hòa DB Connection Pool, không phình to Heap bộ nhớ!"
+      }
+    };
+
+    let currentScenario = "scenario_valid";
+    let stepIndex = 0;
+    let timer = null;
+
+    const selectEl = document.getElementById("scenario-select");
+    const playBtn = document.getElementById("btn-play");
+    const stepBtn = document.getElementById("btn-step");
+    const resetBtn = document.getElementById("btn-reset");
+    const consoleLogs = document.getElementById("console-logs");
+    const statusPill = document.getElementById("pipeline-status");
+    const queryLabel = document.getElementById("user-query-label");
+
+    const badgeShift = document.getElementById("badge-shift");
+    const badgeDev = document.getElementById("badge-dev");
+    const badgePol = document.getElementById("badge-pol");
+
+    const breakerNode = document.getElementById("node-breaker");
+    const dedupNode = document.getElementById("node-dedup");
+
+    selectEl.addEventListener("change", (e) => {
+      currentScenario = e.target.value;
+      resetFlow();
+    });
+
+    playBtn.addEventListener("click", () => {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+        playBtn.innerText = "▶ Tiếp Tục";
+        statusPill.innerText = "TẠM DỪNG";
+        statusPill.className = "status-pill";
+      } else {
+        playBtn.innerText = "⏸ Tạm Dừng";
+        statusPill.innerText = "ĐANG CHẠY";
+        statusPill.className = "status-pill running";
+        timer = setInterval(runNextStep, 1600);
+      }
+    });
+
+    stepBtn.addEventListener("click", () => {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+        playBtn.innerText = "▶ Tiếp Tục";
+      }
+      runNextStep();
+    });
+
+    resetBtn.addEventListener("click", resetFlow);
+
+    function resetFlow() {
+      if (timer) clearInterval(timer);
+      timer = null;
+      stepIndex = 0;
+      playBtn.innerText = "▶ Bắt Đầu Chạy";
+      statusPill.innerText = "SẴN SÀNG";
+      statusPill.className = "status-pill";
+
+      consoleLogs.innerHTML = `<div class="log-item info"><span class="log-time">[HỆ THỐNG]</span><span>Đã chuyển sang: ${selectEl.options[selectEl.selectedIndex].text}</span></div>`;
+
+      // Reset DOM states
+      document.querySelectorAll(".node-box").forEach(el => el.classList.remove("active", "halted", "success-glow"));
+      document.querySelectorAll(".flow-wire").forEach(el => el.classList.remove("active", "halted"));
+      
+      breakerNode.style.display = (currentScenario === "scenario_noshift") ? "block" : "none";
+      dedupNode.style.display = (currentScenario === "scenario_singleflight") ? "block" : "none";
+
+      queryLabel.textContent = `"${scenarios[currentScenario].query.substring(0, 18)}..."`;
+
+      badgeShift.textContent = "SHIFT: UNKNOWN";
+      badgeDev.textContent = "DEVIATION: 0m";
+      badgePol.textContent = "PENALTY: 0đ";
+    }
+
+    function runNextStep() {
+      const data = scenarios[currentScenario];
+      if (stepIndex >= data.steps.length) {
+        if (timer) clearInterval(timer);
+        timer = null;
+        playBtn.innerText = "▶ Chạy Lại";
+        statusPill.innerText = (currentScenario === "scenario_noshift") ? "ĐÃ NGẮT MẠCH" : "HOÀN TẤT";
+        statusPill.className = (currentScenario === "scenario_noshift") ? "status-pill halted" : "status-pill running";
+
+        logConsole("success", `🎯 [KẾT QUẢ BOT]: "${data.finalAnswer}"`);
+        return;
+      }
+
+      const step = data.steps[stepIndex];
+
+      // Highlight Node
+      const nodeEl = document.getElementById(step.node);
+      if (nodeEl) {
+        const box = nodeEl.querySelector(".node-box");
+        if (box) {
+          if (step.node === "node-breaker") {
+            box.classList.add("halted");
+          } else {
+            box.classList.add("active");
+          }
+        }
+      }
+
+      // Highlight Wire
+      if (step.wire) {
+        const wireEl = document.getElementById(step.wire);
+        if (wireEl) {
+          wireEl.classList.add(step.node === "node-breaker" ? "halted" : "active");
+        }
+      }
+
+      // Update Context Badges
+      if (step.shift) badgeShift.textContent = `SHIFT: ${step.shift}`;
+      if (step.dev) badgeDev.textContent = `DEVIATION: ${step.dev}`;
+      if (step.pol) badgePol.textContent = `PENALTY: ${step.pol}`;
+
+      // Log to console
+      logConsole(step.type, step.log);
+
+      stepIndex++;
+    }
+
+    function logConsole(type, message) {
+      const time = new Date().toLocaleTimeString();
+      const div = document.createElement("div");
+      div.className = `log-item ${type}`;
+      div.innerHTML = `<span class="log-time">[${time}]</span><span>${message}</span>`;
+      consoleLogs.appendChild(div);
+      consoleLogs.scrollTop = consoleLogs.scrollHeight;
+    }
+
+    // Modal Details
+    const nodeCodeSamples = {
+      user: {
+        title: "User Query Input",
+        code: `// Câu hỏi người dùng gửi vào hệ thống\nString userMessage = request.getMessage();\n// Được phân tích qua UnifiedChatQueryPlanner và MultiDomainClassifier`
+      },
+      nginx: {
+        title: "frontend/nginx.conf (Reverse Proxy)",
+        code: `location /api/ {\n    proxy_pass http://backend:8080/api/;\n    proxy_connect_timeout 60s;\n    proxy_send_timeout 180s;\n    proxy_read_timeout 180s; // Ngăn chặn hoàn toàn lỗi 504 Gateway Timeout\n}`
+      },
+      dispatcher: {
+        title: "DomainCapabilityGraph.java & AttributeDataProvider.java",
+        code: `@Component\npublic class DomainCapabilityGraph {\n    // Lập chỉ mục 2 tầng: DomainNode và SatelliteCapabilityNode\n    private final Map<BusinessDomain, DomainNode> domainNodes;\n    private final Map<AttributeKey, SatelliteCapabilityNode> attrKeyToNode;\n\n    // Tự động giải quyết quan hệ preconditionKeys & companionKeys\n}`
+      },
+      shift: {
+        title: "ScheduleDomainAttributeProvider.java (SPI Plugin)",
+        code: `// Khai báo năng lực ASSIGNED_SHIFT với precondition link:\nnew AttributeDescriptor(\n    AttributeKey.ASSIGNED_SHIFT,\n    domain(),\n    "Ca làm việc phân công",\n    List.of("ca làm việc", "ca làm", "phân ca"),\n    "Ca làm việc được phân công cho nhân viên trong ngày",\n    List.of(), // Preconditions\n    List.of(AttributeKey.LEAVE_REQUESTS), // Companion\n    (userId, window) -> resolveAssignedShift(userId, window)\n)`
+      },
+      attendance: {
+        title: "AttendanceDomainAttributeProvider.java (SPI Plugin)",
+        code: `// CHECKIN_STATUS liên kết chặt chẽ với ASSIGNED_SHIFT:\nnew AttributeDescriptor(\n    AttributeKey.CHECKIN_STATUS,\n    domain(),\n    "Trạng thái check-in",\n    List.of("checkin", "điểm danh", "trạng thái chấm công"),\n    "Trạng thái check-in trong ngày",\n    List.of(AttributeKey.ASSIGNED_SHIFT, AttributeKey.LEAVE_REQUESTS), // PRECONDITION BẮT BUỘC!\n    List.of(),\n    (userId, window) -> resolveTodayStatus(userId, extractDate(window))\n)`
+      },
+      policy: {
+        title: "Context-Enriched Policy RAG (PolicyChatService.java)",
+        code: `// Tự động làm giàu câu truy vấn vector để khớp chính xác chunk quy chế phạt\nString enrichedQuery = buildEnrichedSearchQuery(userMessage, inquiryContext, currentUser);\n// Ví dụ: 'sau 8h15 (ca 08:00, đi muộn quá 15 phút, mức tiền phạt)'\nList<ScoredChunk> chunks = embeddingService.searchRelevantChunks(enrichedQuery, ...);`
+      },
+      breaker: {
+        title: "Cross-Domain Decision Tree & Short-Circuit",
+        code: `// Kiểm tra thực tế: Nếu không có ca làm việc trong ngày -> DỪNG NGAY!\nObject shiftObj = dataProvider.getAttributeValue(userId, AttributeKey.ASSIGNED_SHIFT, TimeWindow.today());\nif (shiftObj == null || "Không có ca".equalsIgnoreCase(shiftObj.toString().trim())) {\n    log.info("[CROSS_DOMAIN_SHORT_CIRCUIT] Không có ca hôm nay -> Ngắt mạch sớm");\n    return new ExecutionResult(..., "Hôm nay bạn không có lịch phân ca làm việc...");\n}`
+      },
+      dedup: {
+        title: "SingleFlight & Canonical Key Deduplication",
+        code: `// Tự động sinh khóa chuẩn tắc:\nString sharedKey = "POLICY:GLOBAL:OT_RULES";\n// 100 luồng cùng trỏ vào 1 khóa -> Chỉ chạy DB/RAG đúng 1 LẦN!\n// Tiết kiệm >95% RAM Heap và bảo vệ DB Connection Pool.`
+      }
+    };
+
+    function showNodeDetails(nodeKey) {
+      const data = nodeCodeSamples[nodeKey];
+      if (!data) return;
+      document.getElementById("modal-title").innerText = data.title;
+      document.getElementById("modal-code").innerText = data.code;
+      document.getElementById("code-modal").style.display = "flex";
+    }
+
+    function closeModal() {
+      document.getElementById("code-modal").style.display = "none";
+    }
+
+    // Initial setup
+    resetFlow();
+  </script>
+</body>
+</html>

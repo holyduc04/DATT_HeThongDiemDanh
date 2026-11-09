@@ -44,15 +44,26 @@ public class OpenAiEmbeddingClient implements EmbeddingClient {
         this.objectMapper = objectMapper;
     }
 
+    private final Map<String, float[]> embeddingCache = new java.util.concurrent.ConcurrentHashMap<>();
+
     @Override
     public float[] embedDocument(String text) {
-        List<float[]> list = embedBatch(List.of(text));
-        return list.isEmpty() ? new float[dimensions] : list.get(0);
+        if (text == null || text.isBlank()) return new float[dimensions];
+        String key = "DOC:" + text.trim();
+        return embeddingCache.computeIfAbsent(key, k -> {
+            List<float[]> list = embedBatch(List.of(text));
+            return list.isEmpty() ? new float[dimensions] : list.get(0);
+        });
     }
 
     @Override
     public float[] embedQuery(String query) {
-        return embedDocument(query);
+        if (query == null || query.isBlank()) return new float[dimensions];
+        String key = "QRY:" + query.trim().toLowerCase();
+        return embeddingCache.computeIfAbsent(key, k -> {
+            List<float[]> list = embedBatch(List.of(query));
+            return list.isEmpty() ? new float[dimensions] : list.get(0);
+        });
     }
 
     @Override

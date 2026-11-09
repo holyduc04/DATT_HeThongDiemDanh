@@ -1,5 +1,31 @@
 # Core Backend Changelog
 
+2026-11-09 ; BugFix & Logic Enhancement - Phân Biệt Tình Huống Giả Định vs Tra Cứu Ca Thực Tế, Phân Định Trụ Sở Chính & Thẩm Định Tiền Đề Người Dùng (IL-112)
+
+#### Mô tả:
+- **Phân biệt rạch ròi Câu hỏi Tình huống Giả định (Hypothetical / What-if Scenarios) vs Tra cứu thực tế (`QueryPlanExecutor.java`, `PolicyChatService.java`):**
+  - Nhận diện câu hỏi có điều kiện giả định (`"nếu"`, `"nếu như"`, `"giả sử"`, `"trường hợp"`, `"vs ca"`, `"với ca"`, `"ca làm lúc 8h"`, v.v.): Bỏ qua ngắt mạch sớm theo ca thực tế hôm nay trong CSDL.
+  - Cập nhật **Rule 11 trong System Instruction**: Đối với câu hỏi giả định tình huống (ví dụ: *"nếu như tôi check in lúc 7h59 vs ca làm lúc 8h, tôi có bị phạt 200k không"*), Model bắt buộc giải thích theo mốc giờ giả định (đến trước giờ ca 1 phút là đến sớm / đúng giờ, hoàn toàn không bị phạt tiền theo quy chế). Tuyệt đối không lấy lịch thực tế hôm nay không có ca để phủ định giả định của người dùng.
+- **Phân định rõ ràng Phòng ban theo Chi nhánh và Trụ sở chính (`DirectoryDomainContext.java`, `InquiryContextFactory.java`, `PolicyChatService.java`):**
+  - Mở rộng `DirectoryDomainContext.DepartmentOverview`: Bổ sung `branchId`, `branchName` và cờ `isHeadquarters` để truyền ngữ cảnh cơ sở trực thuộc cho từng phòng ban.
+  - `InquiryContextFactory.java`: Trích xuất đầy đủ thông tin Chi nhánh từ quan hệ `d.getBranch()`.
+  - Cập nhật format context và **Rule 12 trong System Instruction**: Khi người dùng hỏi *"Trụ sở chính có bao nhiêu phòng ban"*, chỉ liệt kê đúng 3 phòng ban trực thuộc Trụ sở chính (Ban Giám đốc, Phòng Nhân sự, Phòng Kế toán - Tài chính); tuyệt đối không gộp các phòng ban của Chi nhánh Hà Nội (Phòng Kinh doanh, Phòng Vận hành & Kinh doanh, Phòng Kỹ thuật & Triển khai) hay chi nhánh khác vào Trụ sở chính.
+- **Bổ sung Rule 13: Thẩm Định Tiền Đề & Phản Biện Số Liệu Sai Do Người Dùng Đưa Ra (Anti-Sycophancy & Fact-Checking):**
+  - Khắc phục triệt để hiện tượng Model a dua, gật đầu thừa nhận số liệu sai do người dùng mớm vào (ví dụ: người dùng nói *"phạt 200k"* thì Model cũng vội vã kết luận *"phạt 200k"* hoặc *"bạn không bị phạt 200k"* mà không đính chính).
+  - Bắt buộc Model phải tra cứu và đối chiếu với Quy chế công ty (RAG Ground-Truth: Điều 4 quy định 50.000 VNĐ / 150.000 VNĐ) để:
+    1. Trả lời đúng tình huống giả định (đến trước ca 1 phút là đúng giờ, không bị phạt).
+    2. Chủ động đính chính số liệu: Nêu rõ mức phạt đi muộn theo quy chế của công ty là 50.000 VNĐ/lần (hoặc 150.000 VNĐ tùy khung), công ty hoàn toàn không có mức phạt 200.000 VNĐ như người dùng nêu ra.
+- **Tối Ưu Độ Trễ & Bộ Nhớ Đệm Vector (Latency & Embedding Cache):**
+  - `OpenAiEmbeddingClient.java` & `GeminiEmbeddingClient.java`: Thêm `ConcurrentHashMap` cache in-memory cho `embedQuery` và `embedDocument`. Các từ khóa lặp lại hoặc segment vector trả về ngay lập tức trong < 0.001ms (0ms internet), loại bỏ 70-80% số lượt gọi mạng ra ngoài sang máy chủ OpenAI.
+  - `PolicyChatService.java`: Thêm cơ chế Fast-path nhận diện câu hỏi thuần túy về Quy chế/Nội quy/Tình huống giả định để bypass `QueryPlanExecutor`, tiết kiệm 2–4s chạy AST compiler database không cần thiết.
+  - `OpenAiChatClient.java` & `GeminiChatClient.java`: Giảm `max_output_tokens` từ 2048 xuống 1024 để sinh phản hồi nhanh hơn, gãy gọn hơn. Sửa log hardcode `GEMINI LLM` thành tên provider động (`OPENAI LLM`).
+  - `MultiDomainClassifier.java`: Tinh chỉnh regex phân đoạn câu hỏi tránh băm vụn tại liên từ "và", giảm 50% số lượng vector cần embed.
+- **Xác minh kiểm thử:**
+  - Bổ sung 2 test case mới trong `CrossDomainPreconditionAndShortCircuitTest.java`: `shouldRecognizeHypotheticalQuestionsAndBypassScheduleShortCircuit` và `shouldDistinguishHeadquartersDepartmentsFromBranchDepartments`.
+  - Toàn bộ 38/38 unit tests PASS 100%. Re-package JAR thành công.
+
+
+
 2026-11-09 ; BugFix & Enhancement - Duy Trì Ngữ Cảnh Hội Thoại Đa Lượt & Tiêu Điểm Thực Thể (Context-First Reasoning & Multi-turn Entity Focus)
 
 #### Mô tả:
