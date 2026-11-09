@@ -23,6 +23,7 @@ public class ConversationEntityMemory {
     public static final Duration TTL = Duration.ofMinutes(15);
 
     private final ConcurrentHashMap<String, TurnSnapshot> memoryStore = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, List<com.attendance.module.chatbot.dto.ChatTurnItem>> turnsStore = new ConcurrentHashMap<>();
     private final ThreadLocal<String> conversationScope = new ThreadLocal<>();
     private volatile Clock clock;
 
@@ -122,14 +123,27 @@ public class ConversationEntityMemory {
         return Optional.of(snapshot);
     }
 
+    public void setRecentTurns(Long requesterUserId, List<com.attendance.module.chatbot.dto.ChatTurnItem> turns) {
+        if (requesterUserId != null && turns != null) {
+            turnsStore.put(key(requesterUserId), List.copyOf(turns));
+        }
+    }
+
+    public List<com.attendance.module.chatbot.dto.ChatTurnItem> getRecentTurns(Long requesterUserId) {
+        if (requesterUserId == null) return Collections.emptyList();
+        return turnsStore.getOrDefault(key(requesterUserId), Collections.emptyList());
+    }
+
     public void clear(Long requesterUserId) {
         if (requesterUserId != null) {
             memoryStore.remove(key(requesterUserId));
+            turnsStore.remove(key(requesterUserId));
         }
     }
 
     public void clearAll() {
         memoryStore.clear();
+        turnsStore.clear();
     }
 
     public void useConversation(String conversationId) {

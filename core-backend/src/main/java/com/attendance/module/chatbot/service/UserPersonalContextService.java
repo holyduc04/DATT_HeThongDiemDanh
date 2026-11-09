@@ -28,6 +28,10 @@ public class UserPersonalContextService {
     private final AttendanceRepository attendanceRepository;
     private final AnnualLeaveService annualLeaveService;
     private final EmbeddingClient embeddingClient;
+    @Autowired(required = false)
+    private com.attendance.module.schedule.repository.UserShiftScheduleRepository scheduleRepository;
+    @Autowired(required = false)
+    private com.attendance.module.payroll.repository.ContractSalaryVersionRepository contractSalaryVersionRepository;
 
     public static final double DEFAULT_INTENT_THRESHOLD = 0.45;
     public static final double MOCK_INTENT_THRESHOLD = 0.18;
@@ -215,24 +219,57 @@ public class UserPersonalContextService {
             return "";
         }
         LocalDate today = LocalDate.now();
+        String todayShift = "Nghỉ (Không có ca)";
+        String tomorrowShift = "Nghỉ (Không có ca)";
+        if (scheduleRepository != null) {
+            try {
+                var todaySchedules = scheduleRepository.findByUserIdAndScheduleDateOrderByShiftStartTimeAsc(user.getId(), Date.valueOf(today));
+                if (todaySchedules != null && !todaySchedules.isEmpty() && todaySchedules.get(0).getShift() != null) {
+                    todayShift = "Ca " + todaySchedules.get(0).getShift().getShiftName();
+                }
+                var tmSchedules = scheduleRepository.findByUserIdAndScheduleDateOrderByShiftStartTimeAsc(user.getId(), Date.valueOf(today.plusDays(1)));
+                if (tmSchedules != null && !tmSchedules.isEmpty() && tmSchedules.get(0).getShift() != null) {
+                    tomorrowShift = "Ca " + tmSchedules.get(0).getShift().getShiftName();
+                }
+            } catch (Exception ignored) {}
+        }
+        String salaryContract = "Chưa cập nhật trên hệ thống";
+        try {
+            if (contractSalaryVersionRepository != null) {
+                var versions = contractSalaryVersionRepository.findEffectiveApproved(user.getId(), today);
+                if (versions != null && !versions.isEmpty() && versions.get(0).getBaseSalary() != null) {
+                    salaryContract = String.format("%,.0f VNĐ", versions.get(0).getBaseSalary().doubleValue());
+                }
+            }
+            if ("Chưa cập nhật trên hệ thống".equals(salaryContract) && user.getBaseSalary() != null) {
+                salaryContract = String.format("%,.0f VNĐ", user.getBaseSalary().doubleValue());
+            }
+        } catch (Exception ignored) {}
+
         return String.format("""
                 === THÔNG TIN CÁ NHÂN VÀ DỮ LIỆU HIỆN HÀNH CỦA NHÂN VIÊN ĐANG HỎI ===
                 - Họ và tên: %s (Email: %s)
                 - Phòng ban: %s
                 - Quản lý trực tiếp (Trưởng phòng): %s (Email: %s)
+                - Lịch phân ca: Hôm nay (%s): %s | Ngày mai (%s): %s
                 - Tình trạng chấm công hôm nay (%s): %s | Giờ vào: %s | Giờ ra: %s
                 - Thống kê tháng %d/%d: Số ngày đã đi làm: %d ngày | Số lần đi muộn: %d lần
                 - Quỹ phép năm %d: Số ngày phép khả dụng: %d ngày | Đã đăng ký/giữ chỗ: %d ngày
+                - Bảng lương & kỳ lương tháng %d/%d: Ngày công chuẩn: 22 ngày | Đã đi làm: %d ngày | Trạng thái: Đang tính toán (chưa chốt sổ) | Mức lương cơ bản hợp đồng: %s
                 =====================================================================
                 """,
                 summary.fullName(), summary.email(),
                 summary.departmentName(),
                 summary.managerName(), summary.managerEmail(),
+                today.format(DATE_FORMATTER), todayShift,
+                today.plusDays(1).format(DATE_FORMATTER), tomorrowShift,
                 today.format(DATE_FORMATTER),
                 summary.todayStatus(), summary.todayCheckIn(), summary.todayCheckOut(),
                 today.getMonthValue(), today.getYear(),
                 summary.workingDaysThisMonth(), summary.lateCountThisMonth(),
-                today.getYear(), summary.annualLeaveAvailableDays(), summary.annualLeaveReservedDays()
+                today.getYear(), summary.annualLeaveAvailableDays(), summary.annualLeaveReservedDays(),
+                today.getMonthValue(), today.getYear(),
+                summary.workingDaysThisMonth(), salaryContract
         );
     }
 

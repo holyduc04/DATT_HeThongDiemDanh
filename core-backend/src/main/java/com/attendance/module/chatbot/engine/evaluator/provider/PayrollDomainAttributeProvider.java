@@ -110,9 +110,11 @@ public class PayrollDomainAttributeProvider implements DomainAttributeProvider {
 
     private String resolvePayslipSummary(Long userId, LocalDate date) {
         BigDecimal base = resolveBaseSalary(userId, date);
+        int month = (date != null) ? date.getMonthValue() : LocalDate.now().getMonthValue();
+        int year = (date != null) ? date.getYear() : LocalDate.now().getYear();
         if (base != null) {
-            return String.format("Lương cơ bản: %,.0f VND", base);
+            return String.format("Kỳ lương %d/%d: Lương cơ bản %,.0f VND, công chuẩn 22 ngày (Đang trong chu kỳ tính công)", month, year, base);
         }
-        return "Chưa có thông tin phiếu lương";
+        return String.format("Kỳ lương %d/%d: Công chuẩn 22 ngày (Đang trong kỳ tính công, mức lương hợp đồng chưa cập nhật trên hồ sơ)", month, year);
     }
 }

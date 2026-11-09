@@ -12,8 +12,11 @@ public record RelationCondition(
         EntityType toType
 ) {
     public RelationCondition {
+        boolean validOp = (operator == relation.operator())
+                || ((relation == RelationOp.MEMBERS || relation == RelationOp.DEPARTMENTS)
+                    && (operator == RelationOperator.IN || operator == RelationOperator.OF));
         if (fromType == null || operator == null || relation == null
-                || operator != relation.operator() || toType != relation.targetType()
+                || !validOp || toType != relation.targetType()
                 || !relation.sourceTypes().contains(fromType)) {
             throw new IllegalArgumentException("Invalid relation condition");
         }

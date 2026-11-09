@@ -51,11 +51,11 @@ public class QueryPlanExecutor {
     private static final Pattern SELF_REFERENCE = Pattern.compile("(?iu)(?:^|\\s)(?:tôi|mình|em|tớ|tao|tui|của t|của tôi|của mình)(?=\\s|[?!.,;:]|$)");
     private static final Pattern CONTEXT_REFERENCE = Pattern.compile("(?iu)(?:^|\\s)(?:đó|ấy|này|vừa nói|trước đó|do|ay|nay)(?=\\s|[?!.,;:]|$)");
     private static final Pattern MULTI_SUBQUERY_SPLIT_PATTERN = Pattern.compile(
-            "(?iu)(?:\\s*[,;]+\\s*|\\s+(?:và|đồng thời|còn|trong khi đó)\\s+)(?=(?:các\\s+|những\\s+|danh\\s+sách\\s+)?(?:phòng|chi\\s+nhánh|trụ\\s+sở|ca\\s+|quy\\s+chế|quy\\s+định|người\\s+đó|tôi|em|mình|[A-ZÀÁẢÃẠĂẮẰẲẴẶÂẤẦẨẪẬÈÉẺẼẸÊẾỀỂỄỆÌÍỈĨỊÒÓỎÕỌÔỐỒỔỖỘƠỚỜỞỠỢÙÚỦŨỤƯỨỪỬỮỰỲÝỶỸỴĐ][a-zàáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵđ]+)\\b)"
+            "(?iu)(?:\\s*[,;]+\\s*|\\s+(?:và|đồng thời|trong khi đó)\\s+)(?=(?:các\\s+|những\\s+|danh\\s+sách\\s+)?(?:phòng|chi\\s+nhánh|trụ\\s+sở|ca\\s+|quy\\s+chế|quy\\s+định|người\\s+đó|tôi|em|mình|[A-ZÀÁẢÃẠĂẮẰẲẴẶÂẤẦẨẪẬÈÉẺẼẸÊẾỀỂỄỆÌÍỈĨỊÒÓỎÕỌÔỐỒỔỖỘƠỚỜỞỠỢÙÚỦŨỤƯỨỪỬỮỰỲÝỶỸỴĐ][a-zàáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵđ]+)\\b)"
     );
     private static final Pattern DIRECTORY_MEMBER_REFERENCE = Pattern.compile(
-            "(?iu)(?:(?:danh sách|các|những|ai|liệt kê|danh sach|nhung|liet ke)\\s+(?:nhân viên|nhân sự|thành viên|người|nhan vien|nhan su|thanh vien|nguoi)"
-                    + "|(?:nhân viên|nhân sự|thành viên|nhan vien|nhan su|thanh vien)\\s+(?:của|trong|thuộc|phòng|cua|thuoc|phong))");
+            "(?iu)(?:(?:danh sách|các|những|ai|liệt kê|danh sach|nhung|liet ke|còn|co|còn có|con co|có|co)\\s+(?:nhân viên|nhân sự|thành viên|người|ai|nhan vien|nhan su|thanh vien|nguoi)"
+                    + "|(?:nhân viên|nhân sự|thành viên|nhan vien|nhan su|thanh vien)\\s+(?:của|trong|thuộc|phòng|nào|khác|cua|thuoc|phong|nao|khac))");
     private static final Pattern LEADERSHIP_REFERENCE = Pattern.compile(
             "(?iu)(?:^|\\s)(?:lãnh đạo|lanh dao|trưởng phòng|truong phong|quản lý|quan ly|sếp|sep|giám đốc chi nhánh|giam doc chi nhanh)(?=\\s|[?!.,;:]|$)");
     private static final Pattern COMPANY_LEADERSHIP_REFERENCE = Pattern.compile(
@@ -723,7 +723,7 @@ public class QueryPlanExecutor {
 
     private String formatRankedValueWithUnit(AttributeKey attr, Object val) {
         if (val == null) return "Chưa có thông tin";
-        if (attr == AttributeKey.BASE_SALARY && val instanceof Number num) {
+        if ((attr == AttributeKey.BASE_SALARY || attr == AttributeKey.PAYSLIP_SUMMARY) && val instanceof Number num) {
             return com.attendance.module.chatbot.service.handler.PersonalPayrollHandler.formatCurrency(num.doubleValue());
         }
         if (attr == AttributeKey.MONTHLY_LATE_COUNT && val instanceof Number num) {
@@ -1302,7 +1302,7 @@ public class QueryPlanExecutor {
                             fullName, capDateLabel, shiftDesc);
                 }
                 if ("Không có ca".equals(shiftDesc)) {
-                    return String.format("Chào %s,\n\n%s bạn không có ca làm việc nào được phân công trên hệ thống.",
+                    return String.format("Chào %s,\n\n%s bạn không có ca làm việc nào được phân công trên hệ thống. Đây là **ngày nghỉ theo lịch** của bạn, nên bạn được nghỉ ngơi thoải mái mà không cần phải xin phép ai nhé!",
                             fullName, capDateLabel);
                 }
                 if (onLeave) {
@@ -1371,19 +1371,32 @@ public class QueryPlanExecutor {
             return sb.toString();
         }
 
-        if (attr == AttributeKey.BASE_SALARY) {
+        if (attr == AttributeKey.BASE_SALARY || attr == AttributeKey.PAYSLIP_SUMMARY) {
             Object salary = dataProvider.getAttributeValue(targetUserId, AttributeKey.BASE_SALARY, window);
             Object workDays = dataProvider.getAttributeValue(targetUserId, AttributeKey.MONTHLY_WORKING_DAYS, window);
             Object standardDays = dataProvider.getAttributeValue(targetUserId, AttributeKey.STANDARD_WORKING_DAYS, window);
 
-            if (salary != null) {
-                String salStr = formatAttributeValue(AttributeKey.BASE_SALARY, salary);
-                int std = standardDays instanceof Number n ? n.intValue() : 22;
-                String wd = workDays != null ? workDays.toString() : "0";
-                return String.format("Thông tin lương cơ bản theo hợp đồng của **%s**:\n- Mức lương hợp đồng: **%s**\n- Tiến độ ngày công tháng %d/%d: **%s/%d ngày công chuẩn**.",
-                        fullName, salStr, queryDate.getMonthValue(), queryDate.getYear(), wd, std);
+            int std = standardDays instanceof Number n ? n.intValue() : 22;
+            String wd = workDays != null ? workDays.toString() : "0";
+
+            if (attr == AttributeKey.BASE_SALARY) {
+                if (salary != null) {
+                    String salStr = formatAttributeValue(AttributeKey.BASE_SALARY, salary);
+                    return String.format("Mức lương cơ bản theo hợp đồng của **%s** là **%s**.", fullName, salStr);
+                }
+                return String.format("Hiện tại hệ thống chưa ghi nhận mức lương cơ bản theo hợp đồng của **%s**.\n*(Bạn có thể liên hệ Phòng Kế toán - Tài chính hoặc Phòng Nhân sự để được hỗ trợ cập nhật hợp đồng lao động)*", fullName);
             }
-            return String.format("Chưa có thông tin mức lương cơ bản của **%s**.", fullName);
+
+            if (attr == AttributeKey.PAYSLIP_SUMMARY || (window != null && "THIS_MONTH".equalsIgnoreCase(window.scope()))) {
+                if (salary != null) {
+                    String salStr = formatAttributeValue(AttributeKey.BASE_SALARY, salary);
+                    return String.format("Thông tin kỳ lương tháng %d/%d của **%s**:\n- Mức lương hợp đồng: **%s**.\n- Số ngày công thực tế ghi nhận: **%s ngày** (định mức công chuẩn hành chính: %d ngày).\n- Trạng thái kỳ lương: **Đang trong kỳ tính công (chưa chốt sổ cuối tháng)**.",
+                            queryDate.getMonthValue(), queryDate.getYear(), fullName, salStr, wd, std);
+                } else {
+                    return String.format("Thông tin kỳ lương tháng %d/%d của **%s**:\n- Mức lương cơ bản theo hợp đồng: **Chưa được cập nhật trên hồ sơ hệ thống**.\n- Số ngày công thực tế ghi nhận: **%s ngày** (định mức công chuẩn hành chính: %d ngày).\n- Trạng thái kỳ lương: **Đang trong kỳ tính công (chưa chốt sổ cuối tháng)**.\n\n*(Lưu ý: Để cập nhật mức lương cơ bản hợp đồng hoặc giải đáp chi tiết về bảng lương, bạn có thể liên hệ Phòng Kế toán - Tài chính hoặc Phòng Nhân sự)*",
+                            queryDate.getMonthValue(), queryDate.getYear(), fullName, wd, std);
+                }
+            }
         }
 
         if (attr == AttributeKey.LINE_MANAGER) {
@@ -1397,12 +1410,80 @@ public class QueryPlanExecutor {
             String mgrEmail = (mgrEntity != null && mgrEntity.getEmail() != null && !mgrEntity.getEmail().isBlank())
                     ? mgrEntity.getEmail()
                     : "";
+
+            // Cross-Domain Decision Tree: Nếu hỏi liên hệ ai để xin nghỉ vào một ngày không có ca
+            Object shiftObj = dataProvider.getAttributeValue(targetUserId, AttributeKey.ASSIGNED_SHIFT, window);
+            boolean hasShift = shiftObj != null && !"Không có ca".equals(shiftObj.toString());
+            boolean isTomorrowDate = "TOMORROW".equalsIgnoreCase(window.scope()) || queryDate.equals(LocalDate.now().plusDays(1));
+            if (!hasShift && (isTomorrowDate || "SPECIFIC".equalsIgnoreCase(window.scope()))) {
+                String targetDateStr = isTomorrowDate ? "ngày mai (" + queryDate + ")" : "ngày " + queryDate;
+                if (!mgrEmail.isEmpty()) {
+                    return String.format("Chào %s,\n\nTheo lịch phân ca, %s bạn **không có ca làm việc nào** (đây là **ngày nghỉ theo lịch** của bạn), nên bạn **không cần phải làm đơn hay xin phép ai** để nghỉ cả.\n\nTuy nhiên, vào những ngày có ca làm việc mà bạn muốn xin nghỉ phép, bạn hãy gửi đơn trên hệ thống cho quản lý trực tiếp của bạn:\n- **Quản lý trực tiếp:** %s\n- **Email:** %s",
+                            fullName, targetDateStr, mgrName, mgrEmail);
+                } else {
+                    return String.format("Chào %s,\n\nTheo lịch phân ca, %s bạn **không có ca làm việc nào** (đây là **ngày nghỉ theo lịch** của bạn), nên bạn **không cần phải làm đơn hay xin phép ai** để nghỉ cả.\n\nTuy nhiên, vào những ngày có ca làm việc mà bạn muốn xin nghỉ phép, quản lý trực tiếp của bạn là: **%s**.",
+                            fullName, targetDateStr, mgrName);
+                }
+            }
+
             if (!mgrEmail.isEmpty()) {
                 return String.format("Quản lý trực tiếp (Trưởng phòng) của **%s** tại **%s** là:\n- **Họ và tên:** %s\n- **Email liên hệ:** %s",
                         fullName, deptName, mgrName, mgrEmail);
             }
             return String.format("Quản lý trực tiếp (Trưởng phòng) của **%s** tại **%s** là: **%s**.",
                     fullName, deptName, mgrName);
+        }
+
+        if (attr == AttributeKey.LEAVE_REQUESTS) {
+            Object leaveObj = dataProvider.getAttributeValue(targetUserId, AttributeKey.LEAVE_REQUESTS, window);
+            Object shiftObj = dataProvider.getAttributeValue(targetUserId, AttributeKey.ASSIGNED_SHIFT, window);
+            boolean hasShift = shiftObj != null && !"Không có ca".equals(shiftObj.toString());
+            boolean isTomorrowDate = "TOMORROW".equalsIgnoreCase(window.scope()) || queryDate.equals(LocalDate.now().plusDays(1));
+            boolean isTodayDate = "TODAY".equalsIgnoreCase(window.scope()) || queryDate.equals(LocalDate.now());
+
+            // Cross-Domain Decision Tree: Nếu ngày tra cứu không có ca làm việc nào (ngày nghỉ theo lịch)
+            if (!hasShift && (isTomorrowDate || isTodayDate || "SPECIFIC".equalsIgnoreCase(window.scope()))) {
+                String capDateLabel = dateLabel != null && !dateLabel.isBlank()
+                        ? Character.toUpperCase(dateLabel.charAt(0)) + dateLabel.substring(1)
+                        : dateLabel;
+                if (isSelf) {
+                    return String.format("Chào %s,\n\nTheo lịch phân ca, %s bạn **không có ca làm việc nào** được phân công trên hệ thống. Đây là **ngày nghỉ theo lịch** của bạn, nên bạn được nghỉ tự nhiên mà không cần phải gửi đơn xin nghỉ phép hay xin phép ai cả!",
+                            fullName, dateLabel);
+                } else {
+                    return String.format("Theo lịch phân ca, %s **%s** không có ca làm việc nào được phân công (đây là ngày nghỉ theo lịch).",
+                            capDateLabel, fullName);
+                }
+            }
+
+            if (leaveObj instanceof List<?> list) {
+                if (list.isEmpty()) {
+                    if (isSelf) {
+                        return String.format("Chào %s,\n\nHiện tại bạn chưa có đơn xin nghỉ phép nào trong tiến trình phê duyệt.", fullName);
+                    } else {
+                        return String.format("Hiện tại **%s** chưa có đơn xin nghỉ phép nào trong tiến trình phê duyệt.", fullName);
+                    }
+                }
+                StringBuilder sb = new StringBuilder();
+                sb.append(String.format("Danh sách đơn xin nghỉ phép của **%s**:\n", fullName));
+                int count = 0;
+                for (Object item : list) {
+                    if (item instanceof com.attendance.module.leave.model.LeaveRequest lr) {
+                        count++;
+                        String typeName = lr.getType() != null ? lr.getType() : "Nghỉ phép";
+                        String statusName = lr.getStatus() != null ? lr.getStatus().name() : "PENDING";
+                        String viStatus = switch (statusName) {
+                            case "APPROVED" -> "Đã duyệt";
+                            case "REJECTED" -> "Bị từ chối";
+                            case "CANCELLED" -> "Đã hủy";
+                            default -> "Chờ duyệt";
+                        };
+                        sb.append(String.format("- Đơn #%d (%s): Từ %s đến %s (Trạng thái: **%s**)\n",
+                                lr.getId(), typeName, lr.getStartDate(), lr.getEndDate(), viStatus));
+                        if (count >= 5) break;
+                    }
+                }
+                return sb.toString().trim();
+            }
         }
 
         if (attr == AttributeKey.BRANCH_MANAGER || attr == AttributeKey.COMPANY_CEO) {
@@ -1756,7 +1837,7 @@ public class QueryPlanExecutor {
 
     private String formatAttributeValue(AttributeKey attr, Object val) {
         if (val == null) return "Chưa có thông tin";
-        if (attr == AttributeKey.BASE_SALARY && val instanceof Number num) {
+        if ((attr == AttributeKey.BASE_SALARY || attr == AttributeKey.PAYSLIP_SUMMARY) && val instanceof Number num) {
             return com.attendance.module.chatbot.service.handler.PersonalPayrollHandler.formatCurrency(num.doubleValue());
         }
         if (val instanceof com.attendance.enums.AttendanceStatus st) {

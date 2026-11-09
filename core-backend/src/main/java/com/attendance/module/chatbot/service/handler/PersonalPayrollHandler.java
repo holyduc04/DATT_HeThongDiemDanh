@@ -63,8 +63,17 @@ public class PersonalPayrollHandler implements InquiryDomainHandler {
         String reply;
         if (baseSalaryOpt.isEmpty()) {
             reply = String.format(
-                    "Chào %s,\n\nHiện tại thông tin mức lương cơ bản của bạn chưa được thiết lập trên hệ thống. Bạn có thể tra cứu đầu mối Phòng Nhân sự trong danh bạ công vụ để được hỗ trợ.",
-                    fullName
+                    "Chào %s,\n\nThông tin kỳ lương tháng %d/%d của bạn:\n"
+                            + "- Tiến độ ngày công: **%.1f/%.1f ngày công chuẩn**.\n"
+                            + "- Trạng thái kỳ lương: **%s (chưa chốt sổ cuối tháng)**.\n"
+                            + "- Mức lương cơ bản theo hợp đồng: Chưa được cập nhật trên hồ sơ hệ thống.\n\n"
+                            + "👉 Bạn có thể liên hệ Phòng Kế toán - Tài chính hoặc Phòng Nhân sự để được hỗ trợ cập nhật hợp đồng và giải đáp chi tiết bảng lương.",
+                    fullName,
+                    payroll.month(),
+                    payroll.year(),
+                    payroll.actualWorkingDays(),
+                    payroll.standardWorkingDays(),
+                    payroll.status()
             );
         } else {
             double actualSalary = baseSalaryOpt.get();
@@ -87,13 +96,9 @@ public class PersonalPayrollHandler implements InquiryDomainHandler {
             } else {
                 reply = String.format(
                         "Chào %s,\n\nTheo hồ sơ hợp đồng hiện hành trên hệ thống, mức lương cơ bản của bạn là **%s**.\n"
-                                + "- Số ngày công chuẩn tháng %d/%d: **%.1f ngày**\n"
                                 + "*(Số liệu được trích xuất trực tiếp từ hồ sơ lương & hợp đồng lao động)*",
                         fullName,
-                        formatCurrency(actualSalary),
-                        payroll.month(),
-                        payroll.year(),
-                        payroll.standardWorkingDays()
+                        formatCurrency(actualSalary)
                 );
             }
         }

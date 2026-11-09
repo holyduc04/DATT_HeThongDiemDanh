@@ -43,6 +43,7 @@ public class InquiryContextFactory {
     private final AnnualLeaveService annualLeaveService;
     private final LeaveRequestRepository leaveRequestRepository;
     private final UserRepository userRepository;
+    private final com.attendance.module.auth.repository.DepartmentRepository departmentRepository;
     private final MultiDomainClassifier multiDomainClassifier;
     private final SecurityPrivacyInterceptor securityPrivacyInterceptor;
     private final ContractSalaryVersionRepository contractSalaryVersionRepository;
@@ -68,6 +69,7 @@ public class InquiryContextFactory {
             @Autowired(required = false) AnnualLeaveService annualLeaveService,
             @Autowired(required = false) LeaveRequestRepository leaveRequestRepository,
             @Autowired(required = false) UserRepository userRepository,
+            @Autowired(required = false) com.attendance.module.auth.repository.DepartmentRepository departmentRepository,
             @Autowired(required = false) MultiDomainClassifier multiDomainClassifier,
             @Autowired(required = false) SecurityPrivacyInterceptor securityPrivacyInterceptor,
             @Autowired(required = false) ContractSalaryVersionRepository contractSalaryVersionRepository) {
@@ -77,6 +79,7 @@ public class InquiryContextFactory {
         this.annualLeaveService = annualLeaveService;
         this.leaveRequestRepository = leaveRequestRepository;
         this.userRepository = userRepository;
+        this.departmentRepository = departmentRepository;
         this.subjectEmbeddingClient = new com.attendance.module.chatbot.service.client.MockEmbeddingClient();
         this.multiDomainClassifier = (multiDomainClassifier != null)
                 ? multiDomainClassifier
@@ -93,8 +96,21 @@ public class InquiryContextFactory {
             AttendanceRepository attendanceRepository,
             AnnualLeaveService annualLeaveService,
             LeaveRequestRepository leaveRequestRepository,
+            UserRepository userRepository,
+            MultiDomainClassifier multiDomainClassifier,
+            SecurityPrivacyInterceptor securityPrivacyInterceptor,
+            ContractSalaryVersionRepository contractSalaryVersionRepository) {
+        this(dataScopeService, scheduleRepository, attendanceRepository, annualLeaveService, leaveRequestRepository, userRepository, null, multiDomainClassifier, securityPrivacyInterceptor, contractSalaryVersionRepository);
+    }
+
+    public InquiryContextFactory(
+            DataScopeService dataScopeService,
+            UserShiftScheduleRepository scheduleRepository,
+            AttendanceRepository attendanceRepository,
+            AnnualLeaveService annualLeaveService,
+            LeaveRequestRepository leaveRequestRepository,
             UserRepository userRepository) {
-        this(dataScopeService, scheduleRepository, attendanceRepository, annualLeaveService, leaveRequestRepository, userRepository, null, null, null);
+        this(dataScopeService, scheduleRepository, attendanceRepository, annualLeaveService, leaveRequestRepository, userRepository, null, null, null, null);
     }
 
     @Transactional(readOnly = true)
@@ -117,37 +133,32 @@ public class InquiryContextFactory {
         // 2. Phân tích chủ thể và quyền hạn (SubjectContext)
         SubjectContext subject = buildSubjectContext(userMessage, currentUser);
 
-        // 3. Nạp dữ liệu ca kíp nếu activeDomains chứa SCHEDULE
-        ShiftScheduleContext shift = activeDomains.contains(BusinessDomain.SCHEDULE)
-                ? buildShiftContext(currentUser, targetDate)
-                : ShiftScheduleContext.empty();
+        // 3. Luôn nạp dữ liệu ca kíp hôm nay và ngày mai để Model có bối cảnh phân ca thực tế đầy đủ
+        ShiftScheduleContext shift = buildShiftContext(currentUser, targetDate);
+        ShiftScheduleContext tomorrowShift = buildShiftContext(currentUser, now.toLocalDate().plusDays(1));
 
-        // 4. Nạp dữ liệu chấm công nếu activeDomains chứa ATTENDANCE
-        AttendanceSummaryContext attendance = activeDomains.contains(BusinessDomain.ATTENDANCE)
-                ? buildAttendanceContext(currentUser, targetDate)
-                : AttendanceSummaryContext.empty();
+        // 4. Luôn nạp dữ liệu chấm công của ngày khảo sát và tháng này
+        AttendanceSummaryContext attendance = buildAttendanceContext(currentUser, targetDate);
 
-        // 5. Nạp dữ liệu nghỉ phép nếu activeDomains chứa LEAVE
-        LeaveSummaryContext leave = activeDomains.contains(BusinessDomain.LEAVE)
-                ? buildLeaveContext(currentUser, now.getYear())
-                : LeaveSummaryContext.empty();
+        // 5. Luôn nạp dữ liệu nghỉ phép và quỹ phép năm
+        LeaveSummaryContext leave = buildLeaveContext(currentUser, now.getYear());
 
-        // 6. Nạp danh bạ công vụ và thông tin quản lý theo domain AUTH
+        // 6. Nạp danh bạ công vụ, thông tin quản lý và cơ cấu chức năng phòng ban
         DirectoryDomainContext directory = buildDirectoryContext(currentUser, subject);
 
-        // 7. Domain PAYROLL & ADJUSTMENT
-        PayrollSummaryContext payroll = activeDomains.contains(BusinessDomain.PAYROLL)
-                ? buildPayrollContext(currentUser, now)
-                : PayrollSummaryContext.empty();
-
-        AdjustmentSummaryContext adjustment = activeDomains.contains(BusinessDomain.ADJUSTMENT)
-                ? buildAdjustmentContext(currentUser)
-                : AdjustmentSummaryContext.empty();
+        // 7. Domain PAYROLL & ADJUSTMENT: Luôn nạp dữ liệu nền tảng cho Model làm bộ não suy luận
+        PayrollSummaryContext payroll = buildPayrollContext(currentUser, now, attendance.monthWorkingDays());
+        AdjustmentSummaryContext adjustment = buildAdjustmentContext(currentUser);
 
         // 8. Quản trị phòng ban (nếu là Trưởng phòng)
         DepartmentManagementContext departmentMgmt = buildDepartmentContextIfManager(currentUser, now.toLocalDate());
 
-        // 9. Kiểm tra chốt chặn bảo mật RBAC
+        // 9. Bổ sung siêu dữ liệu hỗ trợ Model suy luận
+        Map<String, Object> metadata = new HashMap<>();
+        metadata.put("tomorrowShift", tomorrowShift);
+        metadata.put("weeklySchedule", buildWeeklyScheduleSummary(currentUser, now.toLocalDate()));
+
+        // 10. Kiểm tra chốt chặn bảo mật RBAC
         UserInquiryContext preContext = new UserInquiryContext(
                 userMessage != null ? userMessage.trim() : "",
                 currentUser,
@@ -165,7 +176,7 @@ public class InquiryContextFactory {
                 "",
                 false,
                 "",
-                new HashMap<>()
+                metadata
         );
 
         SecurityPrivacyInterceptor.InterceptionResult privacy = (securityPrivacyInterceptor != null)
@@ -449,6 +460,25 @@ public class InquiryContextFactory {
             deptName = user.getDepartment();
         }
 
+        List<DirectoryDomainContext.DepartmentOverview> deptOverviews = new ArrayList<>();
+        if (departmentRepository != null) {
+            try {
+                List<Department> allDepts = departmentRepository.findAll();
+                if (allDepts != null) {
+                    for (Department d : allDepts) {
+                        String mName = (d.getManager() != null && d.getManager().getFullName() != null)
+                                ? d.getManager().getFullName() : "Chưa cập nhật";
+                        deptOverviews.add(new DirectoryDomainContext.DepartmentOverview(
+                                d.getDepartmentCode() != null ? d.getDepartmentCode() : "",
+                                d.getDepartmentName() != null ? d.getDepartmentName() : "",
+                                d.getDescription() != null ? d.getDescription() : "",
+                                mName
+                        ));
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+
         return new DirectoryDomainContext(
                 user.getFullName() != null ? user.getFullName() : "",
                 user.getEmail() != null ? user.getEmail() : "",
@@ -456,11 +486,37 @@ public class InquiryContextFactory {
                 mgrName,
                 mgrEmail,
                 Collections.emptyList(),
-                DirectoryDomainContext.DepartmentHeadcountSummary.notManager()
+                DirectoryDomainContext.DepartmentHeadcountSummary.notManager(),
+                deptOverviews
         );
     }
 
-    private PayrollSummaryContext buildPayrollContext(User user, LocalDateTime now) {
+    public String buildWeeklyScheduleSummary(User user, LocalDate today) {
+        if (user == null || scheduleRepository == null) return "Chưa có thông tin lịch tuần";
+        LocalDate monday = today.with(java.time.DayOfWeek.MONDAY);
+        LocalDate sunday = today.with(java.time.DayOfWeek.SUNDAY);
+        List<UserShiftSchedule> schedules = scheduleRepository.findByUserIdAndScheduleDateBetween(
+                user.getId(), Date.valueOf(monday), Date.valueOf(sunday)
+        );
+        Map<LocalDate, String> shiftByDate = new HashMap<>();
+        if (schedules != null) {
+            for (UserShiftSchedule s : schedules) {
+                if (s.getScheduleDate() != null && s.getShift() != null) {
+                    shiftByDate.put(s.getScheduleDate().toLocalDate(), s.getShift().getShiftName());
+                }
+            }
+        }
+        StringBuilder sb = new StringBuilder();
+        String[] dayNames = {"Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ Nhật"};
+        for (int i = 0; i < 7; i++) {
+            LocalDate d = monday.plusDays(i);
+            String shiftName = shiftByDate.getOrDefault(d, "Nghỉ (Không có ca)");
+            sb.append(String.format("- %s (%s): %s\n", dayNames[i], d.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")), shiftName));
+        }
+        return sb.toString().trim();
+    }
+
+    private PayrollSummaryContext buildPayrollContext(User user, LocalDateTime now, int actualWorkingDays) {
         if (user == null) {
             return PayrollSummaryContext.empty();
         }
@@ -480,11 +536,13 @@ public class InquiryContextFactory {
             baseSalary = Optional.of(user.getBaseSalary().doubleValue());
         }
 
+        double actual = actualWorkingDays > 0 ? (double) actualWorkingDays : 20.0;
+
         return new PayrollSummaryContext(
                 now.getMonthValue(),
                 now.getYear(),
                 22.0,
-                20.0,
+                actual,
                 "Đang tính toán",
                 baseSalary,
                 Optional.empty()

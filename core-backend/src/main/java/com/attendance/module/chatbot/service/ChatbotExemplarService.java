@@ -119,7 +119,10 @@ public class ChatbotExemplarService {
                 return Collections.emptyList();
             }
 
-            List<ChatbotExemplar> candidates = exemplarRepository.findByIsActiveTrue();
+            List<ChatbotExemplar> candidates = exemplarRepository.findByIsActiveTrueAndIsVerifiedTrue();
+            if (candidates == null || candidates.isEmpty()) {
+                candidates = exemplarRepository.findByIsActiveTrue();
+            }
             if (candidates.isEmpty()) {
                 return Collections.emptyList();
             }

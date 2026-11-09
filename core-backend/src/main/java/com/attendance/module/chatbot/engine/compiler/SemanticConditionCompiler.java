@@ -278,6 +278,10 @@ public class SemanticConditionCompiler {
         if (chatClient != null && chatClient.isAvailable()) {
             StructuredQueryPlan modelPlan = tryCompileWithModel(rawQuery, currentUser);
             if (modelPlan != null) {
+                if (modelPlan.isCannotParse()) {
+                    log.info("CHATBOT_PARSE: Model từ chối cấu trúc CSDL cho câu hội thoại/đính chính: '{}'. Nhường quyền xử lý hoàn toàn cho Bộ não LLM.", rawQuery);
+                    return null;
+                }
                 Integer detectedCardinality = extractTargetCardinality(rawQuery);
                 QuantifierType detected = detectQuantifier(rawQuery);
                 QuantifierType finalQuantifier = modelPlan.quantifier() != QuantifierType.INDIVIDUAL_LIST
@@ -363,19 +367,26 @@ public class SemanticConditionCompiler {
     private StructuredQueryPlan tryCompileWithModel(String rawQuery, User currentUser) {
         try {
             com.attendance.module.chatbot.engine.context.ConversationEntityMemory.TurnSnapshot focus = null;
+            List<com.attendance.module.chatbot.dto.ChatTurnItem> recentTurns = Collections.emptyList();
             if (conversationEntityMemory != null && currentUser != null && currentUser.getId() != null) {
                 var snapOpt = conversationEntityMemory.getSnapshot(currentUser.getId());
                 focus = snapOpt.orElse(null);
+                recentTurns = conversationEntityMemory.getRecentTurns(currentUser.getId());
             }
             String dynamicExemplarsBlock = "";
             if (chatbotExemplarService != null) {
                 var similar = chatbotExemplarService.findSimilarExemplars(rawQuery, 2, 0.55);
                 dynamicExemplarsBlock = chatbotExemplarService.formatExemplarsForPrompt(similar);
             }
-            String instruction = planDecoder.instruction(focus, dynamicExemplarsBlock);
+            String instruction = planDecoder.instruction(focus, recentTurns, dynamicExemplarsBlock);
             String response = chatClient.generateResponse(instruction, rawQuery);
             log.info("GEMINI_RAW_RESPONSE query='{}' response='{}'", rawQuery, response);
+            if (planDecoder.isExplicitlyCannotParse(response)) {
+                log.info("CHATBOT_PARSE: Model explicitly signaled cannotParse for query='{}'", rawQuery);
+                return StructuredQueryPlan.CANNOT_PARSE;
+            }
             StructuredQueryPlan plan = planDecoder.decode(response, rawQuery);
+            plan = correctContextualProjections(rawQuery, plan);
             if (plan != null && (!isConsistentWithNamedEntities(rawQuery, plan)
                     || !isConsistentWithRequestedRoles(rawQuery, plan)
                     || !isConsistentWithContextAndAttendance(rawQuery, plan, focus))) {
@@ -393,6 +404,42 @@ public class SemanticConditionCompiler {
                     chatClient.getProviderName(), e.getClass().getSimpleName());
             return null;
         }
+    }
+
+    private StructuredQueryPlan correctContextualProjections(String rawQuery, StructuredQueryPlan plan) {
+        if (rawQuery == null || plan == null || plan.projections() == null || plan.projections().isEmpty()) {
+            return plan;
+        }
+        String lower = rawQuery.toLowerCase();
+        boolean mentionsOffOrShift = lower.contains("nghỉ") || lower.contains("nghi") || lower.contains("đi làm") || lower.contains("di lam") || lower.contains("ca làm") || lower.contains("ca lam");
+        boolean mentionsFormOrApproval = lower.contains("đơn") || lower.contains("don") || lower.contains("duyệt") || lower.contains("duyet") || lower.contains("nộp") || lower.contains("nop") || lower.contains("phiếu") || lower.contains("phieu");
+
+        // Nếu nói về nghỉ / không có lịch mà không phải là nộp đơn xin nghỉ, mà model lại gán LEAVE_REQUESTS:
+        // Chuyển sang ASSIGNED_SHIFT vì người dùng đang hỏi/xác nhận lịch phân ca
+        boolean hasLeaveRequestProjection = plan.projections().stream().anyMatch(p -> p.attribute() == AttributeKey.LEAVE_REQUESTS);
+        if (hasLeaveRequestProjection && mentionsOffOrShift && !mentionsFormOrApproval) {
+            List<ProjectionClause> fixed = plan.projections().stream()
+                    .map(p -> p.attribute() == AttributeKey.LEAVE_REQUESTS
+                            ? new ProjectionClause(AttributeKey.ASSIGNED_SHIFT, QueryOp.ASK, p.claimedValue(), p.timeWindow(), p.topLimit())
+                            : p)
+                    .toList();
+            return new StructuredQueryPlan(plan.rawQuery(), plan.subjectPipeline(), plan.conditionTree(), fixed, plan.quantifier(), plan.targetCardinality());
+        }
+
+        // Nếu hỏi phòng ban theo nhiệm vụ (ví dụ "phòng làm nhiệm vụ tính lương", "bộ phận phụ trách tuyển dụng")
+        // mà model lại gán seedType sai (như ALL_TENANT) hoặc nhầm sang BASE_SALARY:
+        boolean asksDeptTask = lower.contains("phòng") || lower.contains("phong") || lower.contains("bộ phận") || lower.contains("bo phan");
+        boolean hasTaskCue = lower.contains("nhiệm vụ") || lower.contains("nhiem vu") || lower.contains("phụ trách") || lower.contains("phu trach") || lower.contains("chức năng") || lower.contains("chuc nang") || lower.contains("làm về") || lower.contains("lam ve");
+        if (asksDeptTask && hasTaskCue) {
+            boolean hasSalaryAttr = plan.projections().stream().anyMatch(p -> p.attribute() == AttributeKey.BASE_SALARY);
+            if (hasSalaryAttr || plan.subjectPipeline() == null || plan.subjectPipeline().seed() == null || plan.subjectPipeline().seed().type() == SeedType.ALL_TENANT) {
+                SubjectPipeline deptPipeline = new SubjectPipeline(new SeedSpec(SeedType.NAMED_DEPARTMENT, null), List.of());
+                List<ProjectionClause> deptProjections = List.of(new ProjectionClause(AttributeKey.DEPARTMENT_NAME, QueryOp.ASK, null, null));
+                return new StructuredQueryPlan(plan.rawQuery(), deptPipeline, null, deptProjections, QuantifierType.INDIVIDUAL_LIST, null);
+            }
+        }
+
+        return plan;
     }
 
     private boolean isConsistentWithRequestedRoles(String rawQuery, StructuredQueryPlan plan) {

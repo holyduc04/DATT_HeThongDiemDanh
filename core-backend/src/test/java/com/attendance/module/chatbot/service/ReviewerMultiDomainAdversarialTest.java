@@ -214,6 +214,9 @@ class ReviewerMultiDomainAdversarialTest {
                         0
                 )
         );
+
+        when(annualLeaveService.balance(eq(50L), anyInt()))
+                .thenReturn(new AnnualLeaveService.Balance(2026, 12, 12, 0, 0, 2L, 12L));
     }
 
     // =========================================================================

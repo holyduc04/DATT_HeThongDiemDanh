@@ -1,5 +1,64 @@
 # Core Backend Changelog
 
+2026-11-09 ; BugFix & Enhancement - Duy Trì Ngữ Cảnh Hội Thoại Đa Lượt & Tiêu Điểm Thực Thể (Context-First Reasoning & Multi-turn Entity Focus)
+
+#### Mô tả:
+- **Loại bỏ việc cắt cụt câu tự nhiên bằng Regex (`QueryPlanExecutor`):**
+  - Xóa bỏ từ `còn` khỏi biểu thức phân tách câu ghép (`MULTI_SUBQUERY_SPLIT_PATTERN`). Trước đây, các câu hỏi tự nhiên đơn lẻ như *"phòng này còn nhân viên nào nữa không"* bị regex chặt thành 2 nửa, làm nửa sau *"nhân viên nào nữa không"* rơi rụng ngữ cảnh và fallback về tra cứu toàn công ty (`ALL_TENANT`).
+- **Mở rộng linh hoạt RelationCondition & Decoder (`RelationCondition`, `StructuredQueryPlanDecoder`):**
+  - Hỗ trợ linh hoạt cả `RelationOperator.IN` và `RelationOperator.OF` cho các quan hệ `MEMBERS` và `DEPARTMENTS`. Trước đây việc quy định cứng một toán tử khiến Model sinh ra `operator: IN` bị từ chối với lý do `INVALID_MODEL_PLAN`, kích hoạt fallback sai lệch.
+  - Cập nhật pattern `DIRECTORY_MEMBER_REFERENCE` bao quát đầy đủ các dạng câu hỏi về nhân sự, thành viên trực thuộc ("còn nhân viên nào", "có những ai", "ai làm ở đây").
+- **Tường minh hóa Tiêu điểm Ngữ cảnh Hội thoại (`PolicyChatService`):**
+  - Bổ sung khối `=== TIÊU ĐIỂM NGỮ CẢNH HỘI THOẠI ĐANG HOẠT ĐỘNG (ACTIVE CONVERSATION FOCUS) ===` vào `buildUnifiedPrompt`: Trích xuất phòng ban/chi nhánh/nhân sự đang được bàn luận từ `ConversationEntityMemory` và nhấn mạnh chỉ thị giữ vững tiêu điểm.
+  - Thêm **Rule 10 ("Tất cả phải đi kèm ngữ cảnh & Giữ vững tiêu điểm hội thoại")** vào System Prompt: Bắt buộc Model kế thừa thực thể từ các lượt trao đổi trước đó khi gặp đại từ thay thế ("phòng này", "ở đó", "không còn ai à"), tuyệt đối không tự ý nhảy sang phòng ban của người hỏi.
+- **Xác minh kiểm thử & API Live:**
+  - 68/68 unit tests PASS (BUILD SUCCESS).
+  - Kiểm thử trực tiếp 4 lượt hội thoại đa lượt trên API live:
+    - Turn 1: *"cho tôi xin thông tin của bộ phận tính lương"* -> Trả về Phòng Kế toán - Tài chính (Trưởng phòng Trần Thị Mai).
+    - Turn 2: *"phòng này còn nhân viên nào nữa không"* -> Kế thừa chính xác Phòng Kế toán - Tài chính, trả lời phòng hiện tại chỉ có 1 nhân sự là Trần Thị Mai.
+    - Turn 3: *"phòng tài chính - kết toán mà ??"* -> Giữ vững thông tin Phòng Kế toán - Tài chính.
+    - Turn 4: *"không còn nhân viên nào khác à"* -> Tiếp tục xác nhận Phòng Kế toán - Tài chính chỉ có 1 nhân sự duy nhất trên hệ thống.
+    - Turn bổ sung: *"lương cơ bản của tôi là bao nhiêu"* -> Trả lời ngắn gọn, chuẩn xác theo hợp đồng: *"Mức lương cơ bản theo hợp đồng của bạn là 15.000.000 VNĐ."* (không bị chèn thông tin ngày công tháng).
+
+
+2026-11-09 ; Architecture & BugFix - Chuyển Dịch Sang Mô Hình Suy Luận Ngữ Cảnh Trung Tâm (Model-Centric Contextual Reasoning Engine) & Xóa Bỏ Điểm Nghẽn Keyword Rules
+
+#### Mô tả:
+- **Triết lý Thiết kế: Model là Bộ Não Suy Luận Toàn Cảnh, Backend là Nhà Cung Cấp Dữ Liệu Thực Tế:**
+  - Chấm dứt anti-pattern dùng backend code ("chân tay") cắt tỉa từ khóa hoặc suy diễn ý định cục bộ khiến Model bị đói thông tin (`information starvation`).
+  - Mọi từ ngữ (ví dụ "nghỉ", "tính lương", "hôm nay", "ngày mai") được diễn giải trong toàn bộ ngữ cảnh đa miền và lịch sử trao đổi nhiều lượt, thay vì áp đặt cứng nhắc thành đơn nghỉ phép hay thuộc tính cô lập.
+- **Tái Cấu Trúc Khối Bối Cảnh Thực Tế (`InquiryContextFactory` & `PolicyChatService`):**
+  - **Luôn nạp đầy đủ Baseline Context:** `shift` (hôm nay, ngày mai, lịch tuần này), `attendance`, `leave` (quỹ phép khả dụng/đang giữ chỗ), `directory` (danh bạ, quản lý trực tiếp, mô tả chức năng nhiệm vụ tất cả phòng ban), `payroll` (lương cơ bản, công chuẩn), và `recentTurns` (3 lượt trao đổi gần nhất).
+  - Loại bỏ hoàn toàn điều kiện `isSpecificNonTodayDate` từng gây thiếu thông tin cá nhân của người hỏi khi truy vấn ngày khác hôm nay.
+- **Xử Lý Câu Hỏi Hội Thoại / Đính Chính / Phản Biện (`StructuredQueryPlanDecoder` & `SemanticConditionCompiler`):**
+  - Khi người dùng phản biện, làm rõ hoặc hỏi lý do (ví dụ: *"nhưng mà mai tôi nghỉ mà ??"*, *"mai ko có lịch mà xin nghỉ ??"*), decoder trả về `{"cannotParse": true}` thay vì ép vào CSDL làm sai lệch ý đồ.
+  - Khi model từ chối cấu trúc CSDL cho câu đính chính/hội thoại, hệ thống bỏ qua vector fallback giả mạo và chuyển giao toàn bộ ngữ cảnh hệ thống cho LLM suy luận tự nhiên.
+- **Tra Cứu Phòng Ban Theo Chức Năng / Nhiệm Vụ:**
+  - Bổ sung matching `department.description` trong `SubjectPipelineResolver` và `EntitySchemaRegistry`, giúp nhận diện chuẩn xác phòng ban phụ trách nhiệm vụ (ví dụ: phòng làm nhiệm vụ tính lương -> `HN-ACC Phòng Kế toán - Tài chính`).
+- **Bảo Vệ Kho Tri Thức Giải Pháp (`ChatbotExemplarService`):**
+  - Chặn việc tự động lưu các câu hỏi suy diễn sai từ runtime thành verified exemplar; dọn dẹp các exemplar bị nhiễm trong CSDL.
+- **Xóa Bỏ Hoàn Toàn Điểm Nghẽn "Đóng Luồng Sớm" & Thiết Lập Quy Tắc Model-Centric (`PolicyChatService`):**
+  - Xóa bỏ triệt để các khối early return `isAuthoritativeTemporalOrAttendanceQuery` và `isAuthoritativeDirectoryQuery` từng ép kết quả thô của engine CSDL đóng luồng trước khi gửi đến LLM.
+  - Khi Chat Client khả dụng, toàn bộ câu hỏi đều chảy vào Bước 6 (`buildUnifiedPrompt`) với đầy đủ bối cảnh Ground Truth (profile nhân viên, lịch tuần, chấm công, quỹ phép, kỳ lương và tiến độ công, cơ cấu phòng ban và nhiệm vụ, chính sách RAG, lịch sử hội thoại).
+  - Bổ sung **Rule 9 ("Model là Bộ Não Suy Luận Trung Tâm")** trong System Instruction: Chỉ thị rõ ràng Model là cơ quan phân tích và tổng hợp thông tin cấp cao nhất; dữ liệu CSDL là sự thật nền tảng và Model phải tự do trình bày một câu trả lời mạch lạc, khách quan, giàu thông tin và kết hợp đa module.
+- **Phân Biệt Triệt Để Lương Cơ Bản Hợp Đồng (BASE_SALARY) và Lương Thực Nhận Kỳ Tháng (PAYSLIP_SUMMARY):**
+  - **Tách rạch ròi bản chất nghiệp vụ:** Lương cơ bản là con số thỏa thuận tĩnh trên hợp đồng lao động (Base Salary), không biến động và độc lập với số ngày đi làm của tháng hiện tại. Trong khi đó, phiếu lương / lương thực nhận mới là biến động theo kỳ công.
+  - **Loại bỏ việc nhồi ngày công tháng vào lương cơ bản:** Sửa đổi `QueryPlanExecutor`, `PersonalPayrollHandler` và System Prompt (Rule 8) trong `PolicyChatService`. Khi người dùng hỏi *"lương cơ bản của tôi là bao nhiêu"*, hệ thống chỉ phản hồi trực tiếp mức lương hợp đồng (ví dụ: *15.000.000 VNĐ*), không chèn thông tin tháng 11/2026 hay số ngày đi làm.
+  - **Xóa bỏ áp đặt định kiến 22 ngày công:** Làm rõ rằng 22 ngày là định mức công chuẩn hành chính chung của doanh nghiệp, không áp đặt tỷ lệ `0/22 ngày công chuẩn` lên câu trả lời vì số ca làm việc thực tế được xếp lịch của mỗi nhân viên có thể khác (ví dụ nhân viên ca kíp, hoặc tuần này đang được nghỉ theo lịch phân ca).
+- **Phân Tích Đa Module & Suy Luận Toàn Cảnh Về Lương Tháng & Kỳ Lương:**
+  - **Phân biệt rành mạch trong `StructuredQueryPlanDecoder`:** Lương thỏa thuận hợp đồng (`BASE_SALARY`) tách biệt với Tiền lương / Bảng lương / Phiếu lương tháng này (`PAYSLIP_SUMMARY`). Các câu hỏi phản hồi, đính chính (*"lương tháng này của tôi mà ??"*) trả về `cannotParse` để chuyển giao cho LLM tổng hợp toàn diện.
+  - **Cấu hình & Tích hợp hợp đồng lương thực tế:** Thiết lập bản ghi hợp đồng lương hiệu lực (`ContractSalaryVersion` ACTIVE và `users.base_salary = 15,000,000 VNĐ`) cho nhân viên Vũ Ngọc Mai. Hoàn thiện cơ chế fallback đa tầng trong `UserPersonalContextService` đảm bảo lấy chính xác mức lương hợp đồng hoặc lương cơ sở người dùng.
+  - **Xóa bỏ các điểm nghẽn trả lời cụt lủn trong `QueryPlanExecutor`, `PayrollDomainAttributeProvider` & `PersonalPayrollHandler`:** Khi người dùng hỏi lương tháng, hệ thống tổng hợp đầy đủ: Chu kỳ kỳ lương tháng hiện tại (Tháng 11/2026), ngày công chuẩn (22 ngày), tiến độ ngày công thực tế đã ghi nhận từ chấm công (truyền động qua `InquiryContextFactory`), mức lương hợp đồng đã phê duyệt, trạng thái kỳ lương đang tính toán và đầu mối liên hệ Phòng Kế toán - Tài chính / Phòng Nhân sự.
+  - **Tích hợp sâu bối cảnh bảng lương trong `UserPersonalContextService` & `PolicyChatService`:** Nạp `PayrollSummaryContext` và số ngày làm việc thực tế vào synthesizer, bổ sung Rule 8 hướng dẫn Model LLM suy luận đa module (Payroll + Attendance) thay vì nhìn nhận cô lập một trường dữ liệu.
+- **Xác minh kiểm thử & API Live:**
+  - 68/68 unit tests PASS (BUILD SUCCESS).
+  - Kiểm thử trực tiếp 5 lượt hội thoại liên tiếp trên backend container live:
+    - Lượt 1: *"ngày mai tôi muốn xin nghỉ lên liên hệ vs ai"* -> Phản hồi rõ ràng mai không có ca làm việc nên không cần xin nghỉ, đồng thời cung cấp thông tin quản lý Trần Quốc Bảo.
+    - Lượt 2: *"nhưng mà mai tôi nghỉ mà ??"* -> Thấu hiểu ngữ cảnh và xác nhận chính xác ngày mai là ngày nghỉ theo lịch, không cần làm đơn.
+    - Lượt 3: *"cho tôi xin thông tin của phòng làm nhiệm vụ tính lương"* -> Đối chiếu đúng Phòng Kế toán - Tài chính (HN-ACC) theo chức năng nhiệm vụ.
+    - Lượt 4: *"tiền lương thánh này của tôi như nào"* -> Phân tích đa module: Kỳ lương tháng 11/2026, 0/22 ngày công chuẩn, trạng thái đang tính toán, thông tin mức lương hợp đồng và hướng dẫn liên hệ Phòng Kế toán - Tài chính.
+    - Lượt 5: *"lương tháng này của tôi mà ??"* -> Thấu hiểu câu hỏi đính chính, giải thích cặn kẽ trạng thái kỳ lương đang tính toán và đối chiếu công thực tế.
+
 2026-11-09 ; Feature & BugFix - Chuẩn hóa Cấu hình OpenAI gpt-4o-mini và Bổ sung Cơ chế Fallback An Toàn Chống Lỗi Quota 429
 
 #### Mô tả:

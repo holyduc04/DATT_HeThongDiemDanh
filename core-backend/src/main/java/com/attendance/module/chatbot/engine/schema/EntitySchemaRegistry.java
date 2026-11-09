@@ -660,6 +660,42 @@ public class EntitySchemaRegistry {
                 String core = d.getDepartmentName().replaceAll("^(?iu)(?:phòng|ban|bộ phận|bo phan)\\s+", "").trim();
                 if (!core.isEmpty()) aliases.add(core);
             }
+            if (d.getDescription() != null && !d.getDescription().isBlank()) {
+                aliases.add(d.getDescription());
+                String[] segments = d.getDescription().split("[,;.]|\\bvà\\b|\\bva\\b");
+                for (String seg : segments) {
+                    String cleanSeg = seg.trim();
+                    if (cleanSeg.length() >= 3) {
+                        aliases.add(cleanSeg);
+                        String lowerSeg = cleanSeg.toLowerCase();
+                        if (lowerSeg.contains("tính toán bảng lương") || lowerSeg.contains("tính lương") || lowerSeg.contains("bảng lương")) {
+                            aliases.add("tính lương");
+                            aliases.add("tính toán lương");
+                            aliases.add("bảng lương");
+                            aliases.add("lương");
+                        }
+                        if (lowerSeg.contains("dòng tiền")) {
+                            aliases.add("dòng tiền");
+                            aliases.add("quản trị dòng tiền");
+                        }
+                        if (lowerSeg.contains("chấm công")) {
+                            aliases.add("chấm công");
+                        }
+                        if (lowerSeg.contains("phúc lợi")) {
+                            aliases.add("phúc lợi");
+                            aliases.add("chế độ phúc lợi");
+                        }
+                        if (lowerSeg.contains("nhân lực") || lowerSeg.contains("nhân sự")) {
+                            aliases.add("nhân sự");
+                            aliases.add("tuyển dụng");
+                        }
+                        if (lowerSeg.contains("khách hàng")) {
+                            aliases.add("chăm sóc khách hàng");
+                            aliases.add("khách hàng");
+                        }
+                    }
+                }
+            }
         } else if (entity instanceof Shift s) {
             if (s.getShiftCode() != null) aliases.add(s.getShiftCode());
         } else if (entity instanceof LeaveType lt) {

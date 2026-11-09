@@ -1,5 +1,93 @@
 # Issue Log
 
+## IL-110 — Hội thoại đa lượt mất tiêu điểm: Tách câu theo từ nối cục bộ, lệch chuẩn RelationCondition và trôi ngữ cảnh sang phòng ban cá nhân
+
+- Status: Resolved
+- Severity: High
+- Module: core-backend / chatbot
+- Tags: `chatbot`, `multi-turn-context`, `pronoun-resolution`, `context-first`, `relation-operator`, `entity-focus`
+- First seen: 2026-11-09
+- Last seen: 2026-11-09
+- Recurrence: 0
+
+### Symptom
+- Trong chuỗi hội thoại đa lượt liên quan đến Phòng Kế toán - Tài chính:
+  + Lượt 1: *"cho tôi xin thông tin của bộ phận tính lương"* -> Bot trả lời chính xác *Phòng Kế toán - Tài chính (Trưởng phòng: Trần Thị Mai)*.
+  + Lượt 2: *"phòng này còn nhân viên nào nữa không"* -> Bot nhảy sang *Phòng Kinh doanh* (phòng của người hỏi) và trả lời có 2 người (Vũ Ngọc Mai và Trần Quốc Bảo), hoàn toàn quên mất Phòng Kế toán - Tài chính.
+  + Lượt 3: *"phòng tài chính - kết toán mà ??"* -> Bot lặp lại thông tin phòng Kế toán.
+  + Lượt 4: *"không còn nhân viên nào khác à"* -> Bot mất kiểm soát và liệt kê toàn bộ 11 nhân sự trên toàn công ty.
+
+### Root cause
+1. `MULTI_SUBQUERY_SPLIT_PATTERN` trong `QueryPlanExecutor.java` có chứa từ `còn` trong cụm `(?:và|đồng thời|còn|trong khi đó)`. Do đó, câu tự nhiên đơn lẻ *"phòng này còn nhân viên nào nữa không"* bị regex chặt làm đôi: phần 1 *"phòng này"*, phần 2 *"nhân viên nào nữa không"*. Phần 2 bị rơi rụng toàn bộ context, fallback về `ALL_TENANT` (11 nhân sự).
+2. Khi sửa regex, OpenAI sinh plan đúng: `{"seedType":"CONTEXT_DEPARTMENT", "relationConditions":[{"fromType":"DEPARTMENT","operator":"IN","relation":"MEMBERS","toType":"USER"}]}`. Tuy nhiên `RelationCondition` và `StructuredQueryPlanDecoder` kiểm tra nghiêm ngặt `operator == relation.operator()`. Vì `RelationOp.MEMBERS.operator()` trả về `RelationOperator.OF`, việc Model sử dụng `IN` bị từ chối với lý do `INVALID_MODEL_PLAN`, dẫn đến fallback sang vector match exemplar cũ về phòng ban cá nhân.
+3. Pattern `DIRECTORY_MEMBER_REFERENCE` thiếu các mẫu hỏi tự nhiên như `"còn ... nhân viên/nhân sự/ai"`, `"nhân viên nào"`, dẫn đến việc bị chuẩn hóa cắt mất `RelationOp.MEMBERS`.
+4. Prompt gửi sang Conversational LLM chưa hiển thị khối `ACTIVE CONVERSATION FOCUS` một cách tường minh, khiến Model ở các câu hỏi cụt/gặng hỏi như *"không còn nhân viên nào khác à"* dễ bị trôi tiêu điểm sang phòng ban cá nhân của người hỏi.
+
+### Resolution
+1. Loại bỏ hoàn toàn `còn` khỏi regex `MULTI_SUBQUERY_SPLIT_PATTERN` trong `QueryPlanExecutor.java`.
+2. Mở rộng `RelationCondition` và `StructuredQueryPlanDecoder`: Cho phép linh hoạt cả `RelationOperator.IN` và `RelationOperator.OF` đối với `RelationOp.MEMBERS` và `RelationOp.DEPARTMENTS`.
+3. Mở rộng `DIRECTORY_MEMBER_REFERENCE` bao quát các câu hỏi biến thể như `"còn nhân viên/nhân sự/người/ai"`, `"nhân viên nào/khác"`.
+4. Bổ sung khối `=== TIÊU ĐIỂM NGỮ CẢNH HỘI THOẠI ĐANG HOẠT ĐỘNG (ACTIVE CONVERSATION FOCUS) ===` vào `PolicyChatService.buildUnifiedPrompt`: Nêu rõ phòng ban/chi nhánh/nhân sự đang là tâm điểm bàn luận từ `ConversationEntityMemory` để Model luôn giữ vững tiêu điểm.
+5. Bổ sung Rule 10 ("Tất cả phải đi kèm ngữ cảnh & Giữ vững tiêu điểm hội thoại") vào System Prompt chỉ đạo Model tuyệt đối không tự ý chuyển sang phòng ban người hỏi khi đang thảo luận về phòng ban khác.
+
+### Prevention / Verification
+- Đã chạy bộ 68 unit tests liên quan đến Chatbot: 68/68 PASS.
+- Kiểm thử trực tiếp 4 lượt hội thoại trên môi trường thật:
+  + Turn 1: *"cho tôi xin thông tin của bộ phận tính lương"* -> Trả về thông tin chi tiết Phòng Kế toán - Tài chính (Trưởng phòng Trần Thị Mai).
+  + Turn 2: *"phòng này còn nhân viên nào nữa không"* -> Kế thừa chính xác Phòng Kế toán - Tài chính, trả lời hiện tại chỉ có 1 nhân sự là Trần Thị Mai và không còn nhân viên nào khác.
+  + Turn 3: *"phòng tài chính - kết toán mà ??"* -> Giữ vững thông tin Phòng Kế toán - Tài chính.
+  + Turn 4: *"không còn nhân viên nào khác à"* -> Tiếp tục xác nhận khách quan Phòng Kế toán - Tài chính hiện tại chỉ có 1 nhân sự duy nhất là Trần Thị Mai.
+  + Turn bổ sung: *"lương cơ bản của tôi là bao nhiêu"* -> Trả lời ngắn gọn, chuẩn xác theo hợp đồng: *"Mức lương cơ bản theo hợp đồng của bạn là 15.000.000 VNĐ."* (không bị chèn thông tin ngày công tháng).
+
+## IL-109 — "Chân tay" can thiệp suy luận: Cắt tỉa từ khóa cục bộ, đóng luồng sớm và bỏ đói ngữ cảnh Model LLM
+
+- Status: Resolved
+- Severity: High
+- Module: core-backend / chatbot
+- Tags: `chatbot`, `model-centric`, `contextual-reasoning`, `information-starvation`, `cross-domain`, `department-duties`
+- First seen: 2026-11-09
+- Last seen: 2026-11-09
+- Recurrence: 0
+
+### Symptom
+- Người dùng hỏi xin nghỉ cho ngày mai (*"ngày mai tôi muốn xin nghỉ lên liên hệ vs ai"*): Bot hướng dẫn liên hệ quản lý trực tiếp dù thực tế ngày mai nhân viên không có ca làm việc nào (được nghỉ theo lịch).
+- Khi người dùng phản biện/đính chính (*"nhưng mà mai tôi nghỉ mà ??"*): Hệ thống lại tách từ "nghỉ" ra khỏi ngữ cảnh, tự ý ép thành truy vấn CSDL cho `LEAVE_REQUESTS`, tìm thấy danh sách rỗng và lặp lại template vô cảm: *"Hiện tại bạn chưa có đơn xin nghỉ phép nào trong tiến trình phê duyệt..."*.
+- Khi người dùng hỏi phòng ban theo nhiệm vụ chức năng (*"cho tôi xin thông tin của phòng làm nhiệm vụ tính lương"*): Hệ thống so khớp theo tên chuỗi cứng nhắc hoặc nhầm sang bảng lương cá nhân `BASE_SALARY`.
+- Khi người dùng hỏi lương tháng này (*"tiền lương thánh này của tôi như nào"* & *"lương tháng này của tôi mà ??"*): Hệ thống quy chụp câu hỏi về thuộc tính `BASE_SALARY` (lương cơ bản theo hợp đồng), do nhân viên chưa cập nhật hồ sơ hợp đồng lương nên hệ thống trả lời máy móc cụt lủn: *"Hiện tại chưa có thông tin về mức lương cơ bản của bạn..."*, hoàn toàn bỏ qua ngữ cảnh đa module (Kỳ lương tháng, số ngày công chuẩn 22 ngày, tiến độ ngày công thực tế, trạng thái kỳ lương đang tính toán).
+
+### Root cause
+- Anti-pattern phân quyền xử lý sai lệch ("Chân tay làm thay Bộ não"): Backend Java cố dùng regex/từ khóa để phân loại và can thiệp ngữ nghĩa câu hỏi, trong khi Model LLM bị cô lập và bị tước đi các dữ liệu nền tảng (`information starvation`).
+- `InquiryContextFactory` và `PolicyChatService` cắt tỉa ngữ cảnh: chỉ nạp dữ liệu khi `activeDomains.contains(...)`, và biến `isSpecificNonTodayDate` chặn luôn thông tin cá nhân của người hỏi khi truy vấn ngày khác hôm nay.
+- `PolicyChatService` có logic đóng luồng sớm (`isAuthoritativeTemporalOrAttendanceQuery`) ép trả lời trực tiếp từ kết quả CSDL thô, tước bỏ quyền tổng hợp và suy luận toàn cảnh của LLM.
+- Trong `QueryPlanExecutor`, `PayrollDomainAttributeProvider` và `PersonalPayrollHandler`: Khi `baseSalary` bằng null, code lập tức trả về chuỗi từ chối cụt ngủn *"Chưa có thông tin mức lương cơ bản"*, vứt bỏ toàn bộ số liệu về ngày công chuẩn, tiến độ công thực tế và trạng thái kỳ lương tháng.
+- `ChatbotExemplarService` tự động lưu mọi kết quả runtime (kể cả kết quả suy diễn sai) thành `isVerified=true`, dẫn đến ngộ độc (poisoning) các lượt hỏi kế tiếp.
+
+### Resolution
+- **Nguyên tắc Model-Centric:** LLM là Bộ não suy luận toàn diện; Java Backend là Data Provider và Security Guard.
+- Nạp đầy đủ khối thông tin nền tảng (Baseline Context) vào mọi lượt hỏi: lịch tuần này (tất cả các ngày có ca/nghỉ), ca hôm nay & ngày mai, tình trạng chấm công, quỹ phép, lương cơ bản & công chuẩn (kết hợp `attendance.monthWorkingDays()`), cơ cấu chức năng nhiệm vụ tất cả phòng ban, và 3 lượt trò chuyện gần nhất.
+- Trong `StructuredQueryPlanDecoder`: 
+  + Phân biệt rõ `BASE_SALARY` (lương cơ bản hợp đồng thỏa thuận) và `PAYSLIP_SUMMARY` (tiền lương / bảng lương / phiếu lương tháng này).
+  + Khi người dùng đính chính, phản biện hoặc khiếu nại (như *"nhưng mà mai tôi nghỉ mà ??"*, *"lương tháng này của tôi mà ??"*), decoder trả về `{"cannotParse": true}` để chuyển giao hoàn toàn cho LLM suy luận theo ngữ cảnh hội thoại, tuyệt đối không ép vào CSDL.
+- Loại bỏ hoàn toàn cơ chế "Đóng luồng sớm" (`isAuthoritativeDirectoryQuery` và `isAuthoritativeTemporalOrAttendanceQuery`) trong `PolicyChatService`: Khi LLM khả dụng, tất cả mọi câu hỏi nghiệp vụ đều chảy vào Bước 6 (`buildUnifiedPrompt`) để LLM tiếp nhận toàn bộ các chiều dữ liệu và tự do tổng hợp câu trả lời tự nhiên.
+- Bổ sung Rule 9 ("Model là Bộ Não Suy Luận Trung Tâm") vào System Prompt chỉ đạo rõ ràng Model phải đóng vai trò là cơ quan suy luận cấp cao nhất, chủ động kết hợp các sự thật từ CSDL, lịch biểu, chấm công và lương để phản hồi khách quan.
+- Trong `QueryPlanExecutor` và `PayrollDomainAttributeProvider`: Hỗ trợ `PAYSLIP_SUMMARY` và `BASE_SALARY` toàn diện; phân tách rạch ròi kết quả trả về của hai thuộc tính:
+  + Với `BASE_SALARY`: Trả về trực tiếp mức lương hợp đồng tĩnh (ví dụ: *15.000.000 VNĐ*), loại bỏ hoàn toàn các chuỗi ngày công tháng (tránh làm Model bị hiểu lầm phải đưa thông tin tháng 11/2026 vào).
+  + Với `PAYSLIP_SUMMARY`: Trả về chu kỳ lương tháng, mức lương hợp đồng căn cứ, số ngày công thực tế ghi nhận và định mức công chuẩn hành chính chung (22 ngày), xóa bỏ việc áp đặt tỷ lệ `0/22 ngày công chuẩn` gây ngộ nhận nhân viên nghỉ sai quy định khi lịch phân ca thực tế của họ ít hơn 22 ngày.
+- Trong `PersonalPayrollHandler`: Bỏ dòng ngày công chuẩn tháng khỏi câu trả lời lương cơ bản.
+- Trong `PolicyChatService`: Tinh chỉnh Rule 8 trong System Prompt phân định nghiêm ngặt: Khi hỏi về Lương cơ bản theo hợp đồng, CHỈ trả lời số tiền lương cơ bản, tuyệt đối không chèn tiến độ đi làm của tháng hiện tại vào.
+- Trong `UserPersonalContextService`: Bổ sung bảng lương & kỳ lương tháng vào prompt cá nhân.
+- Trong `SubjectPipelineResolver` & `EntitySchemaRegistry`: Bổ sung matching `department.description` cho các nhiệm vụ chuyên môn (ví dụ: "tính lương" -> `HN-ACC Phòng Kế toán - Tài chính`).
+- Dọn dẹp các exemplar bị nhiễm trong CSDL và chặn tự động gán `isVerified=true` cho dữ liệu runtime.
+
+### Prevention / Verification
+- 68/68 unit tests PASS (BUILD SUCCESS).
+- Kiểm thử chuỗi hội thoại đa lượt thực tế trên API live:
+  + Turn 1: *"ngày mai tôi muốn xin nghỉ lên liên hệ vs ai"* -> Bot nhận diện mai không có ca nên không cần xin nghỉ, đồng thời hỗ trợ thông tin quản lý.
+  + Turn 2: *"nhưng mà mai tôi nghỉ mà ??"* -> Bot thấu hiểu ngữ cảnh và xác nhận chính xác ngày mai là ngày nghỉ theo lịch.
+  + Turn 3: *"cho tôi xin thông tin của phòng làm nhiệm vụ tính lương"* -> Bot đối chiếu chính xác Phòng Kế toán - Tài chính (HN-ACC).
+  + Turn 4: *"tiền lương thánh này của tôi như nào"* -> Bot phân tích đa module (Lương & Chấm công): Kỳ lương tháng 11/2026, tiến độ ngày công 0/22 ngày công chuẩn, trạng thái đang trong kỳ tính công, mức lương hợp đồng chưa cập nhật và hướng dẫn liên hệ Phòng Kế toán - Tài chính.
+  + Turn 5: *"lương tháng này của tôi mà ??"* -> Bot thấu hiểu câu đính chính của nhân viên, giải thích cặn kẽ tình trạng kỳ lương tháng 11/2026 đang tính toán, ghi nhận công và hướng dẫn hỗ trợ.
+
 ## IL-108 — Gemini thường xuyên bị reject do thiếu mẫu Few-Shot trong Prompt Decoder và câu trả lời phụ thuộc khuôn mẫu máy móc
 
 - Status: Resolved

@@ -47,4 +47,10 @@ public record StructuredQueryPlan(
     ) {
         this(rawQuery, subjectPipeline, conditionTree, projections, QuantifierType.INDIVIDUAL_LIST, null);
     }
+
+    public static final StructuredQueryPlan CANNOT_PARSE = new StructuredQueryPlan("__CANNOT_PARSE__", null, null, Collections.emptyList(), QuantifierType.INDIVIDUAL_LIST, null);
+
+    public boolean isCannotParse() {
+        return "__CANNOT_PARSE__".equals(rawQuery);
+    }
 }

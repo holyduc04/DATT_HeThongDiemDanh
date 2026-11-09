@@ -27,15 +27,22 @@ public class StructuredQueryPlanDecoder {
     }
 
     public String instruction() {
-        return instruction(null, null);
+        return instruction(null, null, null);
     }
 
     public String instruction(com.attendance.module.chatbot.engine.context.ConversationEntityMemory.TurnSnapshot focus) {
-        return instruction(focus, null);
+        return instruction(focus, null, null);
     }
 
     public String instruction(
             com.attendance.module.chatbot.engine.context.ConversationEntityMemory.TurnSnapshot focus,
+            String dynamicExemplarsBlock) {
+        return instruction(focus, null, dynamicExemplarsBlock);
+    }
+
+    public String instruction(
+            com.attendance.module.chatbot.engine.context.ConversationEntityMemory.TurnSnapshot focus,
+            List<com.attendance.module.chatbot.dto.ChatTurnItem> recentTurns,
             String dynamicExemplarsBlock) {
         String base = """
                 Bạn là bộ phân tích câu hỏi nhân sự. Chỉ xuất một JSON object, không markdown.
@@ -106,12 +113,59 @@ public class StructuredQueryPlanDecoder {
                relationConditions = [{"fromType":"BRANCH","operator":"IN","relation":"DEPARTMENTS","toType":"DEPARTMENT"}],
                projections = [{"attribute":"DEPARTMENT_NAME","queryOp":"LIST"}]
             3. Nếu câu hỏi dùng đại từ chỉ phòng ban ("phòng này", "phòng đó", "bộ phận này"...): dùng seedType = "CONTEXT_DEPARTMENT".
+               - Nếu hỏi thành viên / nhân viên / nhân sự trong phòng ("còn nhân viên nào không", "có những ai", "danh sách nhân viên", "ai làm ở đây"):
+                 relationConditions = [{"fromType":"DEPARTMENT","operator":"IN","relation":"MEMBERS","toType":"USER"}],
+                 projections = [{"attribute":"USER_FULL_NAME","queryOp":"LIST"}]
             4. Nếu câu hỏi dùng đại từ chỉ người ("người này", "người đó", "anh ấy", "chị ấy"...): dùng seedType = "CONTEXT_USER".
 
             Ví dụ nối tiếp: Người hỏi nói "thông tin các phòng ban trong này" hoặc "phòng ban ??"
             JSON: {"seedType":"CONTEXT_BRANCH","seedName":null,"quantifier":"INDIVIDUAL_LIST","relationConditions":[{"fromType":"BRANCH","operator":"IN","relation":"DEPARTMENTS","toType":"DEPARTMENT"}],"conditionTree":null,"projections":[{"attribute":"DEPARTMENT_NAME","queryOp":"LIST","claimedValue":null,"timeWindow":null,"topLimit":10}]}
             """);
         }
+
+        if (recentTurns != null && !recentTurns.isEmpty()) {
+            sb.append("\n=== LỊCH SỬ TRAO ĐỔI GẦN NHẤT (RECENT CONVERSATION TURNS) ===\n");
+            int start = Math.max(0, recentTurns.size() - 3);
+            for (int i = start; i < recentTurns.size(); i++) {
+                com.attendance.module.chatbot.dto.ChatTurnItem turn = recentTurns.get(i);
+                String userQ = turn.userMessage() != null ? turn.userMessage().trim() : "";
+                String botA = turn.botReply() != null ? turn.botReply().trim() : "";
+                if (botA.length() > 200) botA = botA.substring(0, 200) + "...";
+                sb.append(String.format("Lượt %d:\n- Người hỏi: %s\n- Trợ lý: %s\n", (i - recentTurns.size()), userQ, botA));
+            }
+        }
+
+        sb.append("""
+        \n=== QUY TẮC BẮT BUỘC VỀ NGỮ CẢNH NGHIỆP VỤ (CONTEXT-FIRST RULES) ===
+        Mọi từ ngữ (dù là từ có vẻ chỉ có 1 nghĩa) ĐỀU PHẢI ĐƯỢC DIỄN GIẢI TRONG TOÀN BỘ NGỮ CẢNH:
+        1. PHÂN BIỆT RÕ LỊCH PHÂN CA (ASSIGNED_SHIFT) VÀ ĐƠN XIN NGHỈ PHÉP (LEAVE_REQUESTS):
+           - Các câu hỏi / thắc mắc / đính chính về việc nghỉ, không đi làm, không có ca, hoặc xác nhận lịch trình:
+             (Ví dụ: "nhưng mà mai tôi nghỉ mà ??", "mai tôi nghỉ", "mai tôi có đi làm đâu", "mai có ca không", "mai được nghỉ đúng không", "sao bảo mai tôi phải làm gì")
+             -> BẮT BUỘC dùng seedType = "SELF", projections = [{"attribute":"ASSIGNED_SHIFT", "queryOp":"ASK", "timeWindow":{"scope":"TOMORROW"}}] (hoặc timeWindow tương ứng).
+             TUYỆT ĐỐI KHÔNG gán thành LEAVE_REQUESTS!
+           - CHỈ KHI người hỏi rõ ràng đề cập đến HÀNH ĐỘNG/QUY TRÌNH NỘP ĐƠN / TÌNH TRẠNG DUYỆT ĐƠN NGHỈ PHÉP:
+             (Ví dụ: "tôi muốn nộp đơn xin nghỉ", "đơn nghỉ phép của tôi đã được duyệt chưa", "xem danh sách đơn xin nghỉ phép")
+             -> MỚI dùng projections = [{"attribute":"LEAVE_REQUESTS", "queryOp":"ASK"}].
+        2. TRUY VẤN PHÒNG BAN THEO CHỨC NĂNG / NHIỆM VỤ / TRÁCH NHIỆM:
+           - Khi câu hỏi hỏi phòng ban phụ trách nhiệm vụ gì:
+             (Ví dụ: "cho tôi xin thông tin của phòng làm nhiệm vụ tính lương", "phòng nào phụ trách tuyển dụng", "bộ phận làm về quản trị nhân lực")
+             -> BẮT BUỘC coi đây là tra cứu phòng ban (DEPARTMENT_NAME / DEPARTMENT_DESCRIPTION).
+             SeedType = "NAMED_DEPARTMENT", seedName = null, projections = [{"attribute":"DEPARTMENT_NAME", "queryOp":"ASK"}].
+             TUYỆT ĐỐI KHÔNG gán thành bảng lương cá nhân (BASE_SALARY), và TUYỆT ĐỐI KHÔNG tìm tên riêng cứng là "phòng làm nhiệm vụ tính lương".
+        3. PHÂN BIỆT RÕ LƯƠNG CƠ BẢN HỢP ĐỒNG (BASE_SALARY) VÀ TIỀN LƯƠNG / BẢNG LƯƠNG / KỲ LƯƠNG THÁNG NÀY (PAYSLIP_SUMMARY):
+           - Khi câu hỏi hỏi về tiền lương tháng này, bảng lương, phiếu lương, thu nhập tháng:
+             (Ví dụ: "tiền lương tháng này của tôi như nào", "tiền lương thánh này của tôi như nào", "lương tháng này", "bảng lương tháng này", "phiếu lương của tôi", "tháng này lương được bao nhiêu", "thu nhập tháng này")
+             -> BẮT BUỘC dùng seedType = "SELF", projections = [{"attribute":"PAYSLIP_SUMMARY", "queryOp":"ASK", "timeWindow":{"scope":"THIS_MONTH"}}].
+           - CHỈ KHI người hỏi rõ ràng hỏi về mức lương thỏa thuận trong hợp đồng lao động:
+             (Ví dụ: "mức lương cơ bản của tôi là bao nhiêu", "lương cứng theo hợp đồng", "lương thỏa thuận")
+             -> MỚI dùng projections = [{"attribute":"BASE_SALARY", "queryOp":"ASK"}].
+        4. CÂU HỎI HỘI THOẠI, ĐÍNH CHÍNH, PHẢN HỒI, GẶNG HỎI HOẶC THẮC MẮC:
+           - Các câu hỏi mang tính đính chính, phản hồi lại câu trả lời trước, hỏi lý do, phàn nàn, gặng hỏi hoặc phản biện:
+             (Ví dụ: "nhưng mà mai tôi nghỉ mà ??", "mai ko có lịch mà xin nghỉ ??", "lương tháng này của tôi mà ??", "tôi hỏi lương tháng này cơ mà", "phòng tài chính - kết toán mà ??", "không còn nhân viên nào khác à", "chỉ có mỗi người này thôi à", "không còn ai à", "sao lại như thế", "tôi có hỏi cái đó đâu", "tôi có so khớp tên phòng ban đâu"):
+             -> KHÔNG ĐƯỢC ÉP VÀO CSDL hay cố tạo projection sai lệch.
+             -> BẮT BUỘC TRẢ VỀ: {"cannotParse":true}
+             để Bộ não Hội thoại (Conversational LLM) tiếp nhận toàn bộ bối cảnh hệ thống đa module (lịch trình, chấm công, bảng lương, cơ cấu phòng ban) và lịch sử trao đổi để tự suy luận và giải thích cặn kẽ cho nhân viên.
+        """);
 
         if (dynamicExemplarsBlock != null && !dynamicExemplarsBlock.isBlank()) {
             sb.append("\n").append(dynamicExemplarsBlock).append("\n");
@@ -159,8 +213,13 @@ public class StructuredQueryPlanDecoder {
             if (root.has("relationConditions") && stepsNode != null && stepsNode.isArray()) {
                 for (int i = 0; i < typedRelations.size(); i++) {
                     JsonNode edge = stepsNode.get(i);
+                    RelationOperator expectedOp = typedRelations.get(i).operator();
+                    RelationOperator actualOp = requiredEnum(edge, "operator", RelationOperator.class);
+                    boolean opMatches = (expectedOp == actualOp)
+                            || ((typedRelations.get(i).relation() == RelationOp.MEMBERS || typedRelations.get(i).relation() == RelationOp.DEPARTMENTS)
+                                && (actualOp == RelationOperator.IN || actualOp == RelationOperator.OF));
                     if (typedRelations.get(i).fromType() != requiredEnum(edge, "fromType", EntityType.class)
-                            || typedRelations.get(i).operator() != requiredEnum(edge, "operator", RelationOperator.class)
+                            || !opMatches
                             || typedRelations.get(i).toType() != requiredEnum(edge, "toType", EntityType.class)) return null;
                 }
             }
@@ -201,6 +260,23 @@ public class StructuredQueryPlanDecoder {
             return new StructuredQueryPlan(rawQuery, pipeline, condition, projections, quantifier, targetCardinality);
         } catch (Exception ignored) {
             return null;
+        }
+    }
+
+    public boolean isExplicitlyCannotParse(String response) {
+        if (response == null || response.isBlank()) return false;
+        try {
+            String json = response.trim();
+            if (json.startsWith("```")) {
+                int newline = json.indexOf('\n');
+                if (newline >= 0 && json.endsWith("```")) {
+                    json = json.substring(newline + 1, json.length() - 3).trim();
+                }
+            }
+            JsonNode root = objectMapper.readTree(json);
+            return root.isObject() && root.path("cannotParse").asBoolean(false);
+        } catch (Exception ignored) {
+            return false;
         }
     }
 

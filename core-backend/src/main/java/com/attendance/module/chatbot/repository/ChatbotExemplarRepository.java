@@ -12,6 +12,8 @@ public interface ChatbotExemplarRepository extends JpaRepository<ChatbotExemplar
 
     List<ChatbotExemplar> findByIsActiveTrue();
 
+    List<ChatbotExemplar> findByIsActiveTrueAndIsVerifiedTrue();
+
     List<ChatbotExemplar> findByDomainAndIsActiveTrue(String domain);
 
     Optional<ChatbotExemplar> findFirstByNaturalQueryAndIsActiveTrue(String naturalQuery);

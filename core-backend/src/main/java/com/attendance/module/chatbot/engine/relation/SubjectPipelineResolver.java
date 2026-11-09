@@ -153,10 +153,22 @@ public class SubjectPipelineResolver {
                     } else if (seed.targetType() == EntityType.DEPARTMENT && departmentRepository != null) {
                         List<Department> allDepts = departmentRepository.findAll();
                         if (allDepts != null) {
+                            String cleanTask = filter.replaceAll("^(?iu)(?:phòng|ban|bộ phận|bo phan|đơn vị)?\\s*(?:làm\\s+nhiệm\\s+vụ|nhiệm\\s+vụ|phụ\\s+trách|chức\\s+năng|làm\\s+về|chuyên\\s+về|trách\\s+nhiệm|vai\\s+trò)?\\s*", "").trim();
                             for (Department d : allDepts) {
-                                if ((d.getDepartmentName() != null && normalizeText(d.getDepartmentName()).contains(filter))
-                                        || (d.getDomain() != null && normalizeText(d.getDomain()).equals(filter))
-                                        || (d.getDepartmentCode() != null && normalizeText(d.getDepartmentCode()).equals(filter))) {
+                                String normName = d.getDepartmentName() != null ? normalizeText(d.getDepartmentName()) : "";
+                                String normDomain = d.getDomain() != null ? normalizeText(d.getDomain()) : "";
+                                String normCode = d.getDepartmentCode() != null ? normalizeText(d.getDepartmentCode()) : "";
+                                String normDesc = d.getDescription() != null ? normalizeText(d.getDescription()) : "";
+
+                                boolean matchesNameOrCode = normName.contains(filter) || normDomain.equals(filter) || normCode.equals(filter);
+                                boolean matchesDesc = (!cleanTask.isEmpty() && normDesc.contains(cleanTask)) || normDesc.contains(filter);
+
+                                // Hỗ trợ từ khóa nhiệm vụ chuyên biệt: ví dụ "tính lương" khớp với "tính toán bảng lương"
+                                if (!matchesDesc && cleanTask.contains("tinh luong") && (normDesc.contains("bang luong") || normDesc.contains("luong"))) {
+                                    matchesDesc = true;
+                                }
+
+                                if (matchesNameOrCode || matchesDesc) {
                                     result.add(EntityRef.department(d.getId(), d.getDepartmentName()));
                                 }
                             }

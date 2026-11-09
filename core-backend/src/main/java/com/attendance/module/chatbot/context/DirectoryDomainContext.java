@@ -15,8 +15,29 @@ public record DirectoryDomainContext(
         String managerName,
         String managerEmail,
         List<PublicDirectoryEntry> directoryEntries,
-        DepartmentHeadcountSummary departmentHeadcount
+        DepartmentHeadcountSummary departmentHeadcount,
+        List<DepartmentOverview> companyDepartments
 ) {
+    public DirectoryDomainContext(
+            String userFullName,
+            String userEmail,
+            String userDepartmentName,
+            String managerName,
+            String managerEmail,
+            List<PublicDirectoryEntry> directoryEntries,
+            DepartmentHeadcountSummary departmentHeadcount) {
+        this(userFullName, userEmail, userDepartmentName, managerName, managerEmail, directoryEntries, departmentHeadcount, Collections.emptyList());
+    }
+
+    /**
+     * Thông tin chức năng/nhiệm vụ của từng phòng ban trong công ty.
+     */
+    public record DepartmentOverview(
+            String code,
+            String name,
+            String description,
+            String managerName
+    ) {}
     /**
      * Bản ghi danh bạ công vụ công khai của nhân sự trong công ty.
      */

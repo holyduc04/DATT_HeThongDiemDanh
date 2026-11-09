@@ -140,6 +140,9 @@ public class PolicyChatService {
             if (conversationEntityMemory.getSnapshot(owner.getId()).isEmpty()) {
                 conversationEntityMemory.restore(owner.getId(), chatConversationService.loadFocus(conversationId, owner.getId()));
             }
+            List<com.attendance.module.chatbot.dto.ChatTurnItem> history = chatConversationService.history(conversationId, owner.getId());
+            conversationEntityMemory.setRecentTurns(owner.getId(), history);
+
             ChatResponse response = chatInternal(request);
             response.setConversationId(conversationId);
             chatConversationService.append(conversationId, owner.getId(), request.getMessage(), response.getReply());
@@ -238,41 +241,6 @@ public class PolicyChatService {
 
         boolean isStructuredRelationalOrFilterQuery = isComplexStructuredQuery(queryExecution);
 
-        // Danh bạ đã được truy vấn và kiểm quyền là nguồn sự thật. Model chỉ phân tích câu hỏi,
-        // không được phủ định phòng ban hoặc nhân sự công vụ đã tìm thấy.
-        if (isAuthoritativeDirectoryQuery(queryExecution)) {
-            log.info("[DUONG_1_DATABASE_ENGINE] ĐÓNG LUỒNG SỚM (DIRECT RETURN): Khớp truy vấn danh bạ chuẩn xác, tổng hợp câu trả lời tự nhiên.");
-            return ChatResponse.builder()
-                    .reply(synthesizeConversationalAnswer(userMessage, queryExecution))
-                    .fallback(false)
-                    .contactAdvice(contactAdvice)
-                    .sources(Collections.emptyList())
-                    .build();
-        }
-
-        // Kết quả tra cứu dữ liệu thời gian cụ thể (hôm qua, ngày mai, ngày cụ thể) hoặc chấm công / ca kíp cá nhân
-        // đã được executor đối chiếu trực tiếp từ cơ sở dữ liệu. Trả lời ngay, không để model viết lại hay suy diễn sai.
-        if (isAuthoritativeTemporalOrAttendanceQuery(queryExecution)) {
-            log.info("[DUONG_1_DATABASE_ENGINE] ĐÓNG LUỒNG SỚM (DIRECT RETURN): Khớp truy vấn thời gian/chấm công chuẩn xác, tổng hợp câu trả lời tự nhiên.");
-            return ChatResponse.builder()
-                    .reply(synthesizeConversationalAnswer(userMessage, queryExecution))
-                    .fallback(false)
-                    .contactAdvice(contactAdvice)
-                    .sources(Collections.emptyList())
-                    .build();
-        }
-
-        // 3. Nếu là truy vấn đa quan hệ bắc cầu / tra cứu phòng ban / lọc điều kiện phức tạp và không có chat model -> dùng kết quả từ QueryPlanExecutor trước Domain Handlers
-        if ((chatClient == null || !chatClient.isAvailable()) && isStructuredRelationalOrFilterQuery
-                && queryExecution.renderedAnswer() != null && !queryExecution.renderedAnswer().isBlank()) {
-            return ChatResponse.builder()
-                    .reply(ConversationReplyComposer.compose(queryExecution))
-                    .fallback(false)
-                    .contactAdvice(contactAdvice)
-                    .sources(Collections.emptyList())
-                    .build();
-        }
-
         // 3.5. Xử lý qua Domain Handlers nếu chỉ có 1 domain đơn lẻ và không có chat model
         if ((chatClient == null || !chatClient.isAvailable()) && inquiryContext != null && domainHandlers != null && !domainHandlers.isEmpty()) {
             if (inquiryContext.activeDomains().size() == 1 && !inquiryContext.activeDomains().contains(BusinessDomain.SYSTEM)) {
@@ -368,7 +336,7 @@ public class PolicyChatService {
 
         // 7. OFFLINE / TEST SYNTHESIS: Khi chat model không khả dụng (máy local không API key hoặc Mock LLM)
         String offlineReply;
-        if (isStructuredRelationalOrFilterQuery && queryExecution.renderedAnswer() != null && !queryExecution.renderedAnswer().isBlank()) {
+        if (queryExecution != null && queryExecution.renderedAnswer() != null && !queryExecution.renderedAnswer().isBlank()) {
             offlineReply = ConversationReplyComposer.compose(queryExecution);
         } else if (isPersonal) {
             offlineReply = generatePersonalMockAnswer(userMessage, currentUser, inquiryContext);
@@ -419,7 +387,11 @@ public class PolicyChatService {
         return false;
     }
 
-    private String synthesizeConversationalAnswer(String userMessage, QueryPlanExecutor.ExecutionResult queryExecution) {
+    private String synthesizeConversationalAnswer(
+            String userMessage,
+            QueryPlanExecutor.ExecutionResult queryExecution,
+            User currentUser,
+            UserInquiryContext ctx) {
         String templateAnswer = ConversationReplyComposer.compose(queryExecution);
         if (templateAnswer == null || templateAnswer.isBlank()) {
             return templateAnswer;
@@ -429,21 +401,84 @@ public class PolicyChatService {
         }
 
         try {
+            StringBuilder contextSummary = new StringBuilder();
+            if (currentUser != null && userPersonalContextService != null) {
+                String personalContext = userPersonalContextService.formatContextForPrompt(currentUser);
+                if (personalContext != null && !personalContext.isBlank()) {
+                    contextSummary.append("\n").append(personalContext).append("\n");
+                }
+            }
+            if (currentUser != null && conversationEntityMemory != null) {
+                List<com.attendance.module.chatbot.dto.ChatTurnItem> recentTurns = conversationEntityMemory.getRecentTurns(currentUser.getId());
+                if (recentTurns != null && !recentTurns.isEmpty()) {
+                    contextSummary.append("\n=== LỊCH SỬ TRAO ĐỔI VỪA DIỄN RA ===\n");
+                    int start = Math.max(0, recentTurns.size() - 3);
+                    for (int i = start; i < recentTurns.size(); i++) {
+                        var turn = recentTurns.get(i);
+                        String q = turn.userMessage() != null ? turn.userMessage().trim() : "";
+                        String a = turn.botReply() != null ? turn.botReply().trim() : "";
+                        if (a.length() > 200) a = a.substring(0, 200) + "...";
+                        contextSummary.append(String.format("Lượt %d:\n- Người hỏi: %s\n- Trợ lý: %s\n", (i - recentTurns.size()), q, a));
+                    }
+                }
+            }
+
+            if (ctx != null) {
+                if (ctx.payroll() != null) {
+                    PayrollSummaryContext pay = ctx.payroll();
+                    String salStr = pay.baseSalary().isPresent() ? String.format("%,.0f VNĐ", pay.baseSalary().get()) : "Chưa cập nhật trên hệ thống";
+                    contextSummary.append(String.format("\n=== DỮ LIỆU KỲ LƯƠNG & CHẤM CÔNG THÁNG %d/%d ===\n", pay.month(), pay.year()))
+                            .append(String.format("- Ngày công chuẩn: %.1f ngày | Ngày công thực tế ghi nhận: %.1f ngày\n", pay.standardWorkingDays(), pay.actualWorkingDays()))
+                            .append(String.format("- Trạng thái kỳ lương: %s (chưa chốt sổ cuối tháng)\n", pay.status()))
+                            .append(String.format("- Mức lương cơ bản theo hợp đồng: %s\n", salStr));
+                }
+                if (ctx.metadata() != null) {
+                    Object weekly = ctx.metadata().get("weeklySchedule");
+                    if (weekly != null) {
+                        contextSummary.append("\n=== LỊCH PHÂN CA TUẦN NÀY (THỰC TẾ) ===\n").append(weekly).append("\n");
+                    }
+                    if (ctx.directory() != null && ctx.directory().companyDepartments() != null && !ctx.directory().companyDepartments().isEmpty()) {
+                        contextSummary.append("\n=== CƠ CẤU CHỨC NĂNG NHIỆM VỤ CÁC PHÒNG BAN ===\n");
+                        for (var d : ctx.directory().companyDepartments()) {
+                            contextSummary.append(String.format("- %s (%s): %s (Trưởng phòng: %s)\n",
+                                    d.code(), d.name(), d.description(), d.managerName()));
+                        }
+                    }
+                }
+            }
+
             String systemInstruction = """
                     Bạn là Trợ lý AI Nhân sự nội bộ thông minh, thân thiện và chuyên nghiệp.
-                    Dưới đây là DỮ LIỆU ĐÃ ĐƯỢC XÁC THỰC 100%% TỪ CƠ SỞ DỮ LIỆU HỆ THỐNG để trả lời cho câu hỏi của nhân viên.
+                    Bạn là BỘ NÃO SUY LUẬN NGỮ CẢNH: Hãy đọc kỹ toàn bộ ngữ cảnh thực tế và lịch sử trò chuyện để trả lời chính xác, khéo léo và tự nhiên.
 
-                    DỮ LIỆU HỆ THỐNG XÁC THỰC:
+                    DỮ LIỆU ĐÃ XÁC THỰC TỪ CƠ SỞ DỮ LIỆU:
                     \"\"\"
                     %s
                     \"\"\"
+                    %s
 
                     NGUYÊN TẮC BẮT BUỘC:
                     1. Trả lời câu hỏi bằng văn phong trợ lý AI tự nhiên, mạch lạc, lịch sự và ân cần.
-                    2. TUYỆT ĐỐI KHÔNG BỊA ĐẶT THÔNG TIN: Giữ nguyên 100%% các sự thật, ngày tháng, ca làm việc, tên người, mã/tên phòng ban, chi nhánh và địa chỉ từ DỮ LIỆU HỆ THỐNG XÁC THỰC.
-                    3. Nếu dữ liệu có danh sách liệt kê từng mục (ví dụ lịch làm việc theo ngày, hoặc danh sách phòng ban), hãy giữ nguyên định dạng gạch đầu dòng rõ ràng để người dùng dễ theo dõi.
-                    4. Trả lời thẳng vào trọng tâm, không giải thích dài dòng về kỹ thuật.
-                    """.formatted(queryExecution.renderedAnswer());
+                    2. TUYỆT ĐỐI KHÔNG BỊA ĐẶT THÔNG TIN: Giữ nguyên các sự thật, ngày tháng, ca làm việc, tên người, mã/tên phòng ban, chi nhánh và địa chỉ từ dữ liệu xác thực.
+                    3. SUY LUẬN THEO NGỮ CẢNH TOÀN DIỆN VÀ PHÂN TÍCH ĐÚNG MODULE:
+                       - Nếu dữ liệu hoặc lịch phân ca cho thấy nhân viên không có ca làm việc nào (ngày nghỉ theo lịch), nhân viên được nghỉ tự nhiên mà không cần xin phép ai; TUYỆT ĐỐI KHÔNG bắt nhân viên phải nộp đơn hay bảo họ đi kiểm tra lại đơn xin nghỉ phép.
+                       - Nếu nhân viên thắc mắc/đính chính về lịch nghỉ vừa trao đổi ở các lượt trước, hãy lắng nghe và giải thích nhẹ nhàng, xác nhận lịch trình thực tế của họ.
+                       - Nếu hỏi về phòng ban làm nhiệm vụ gì, đối chiếu với cơ cấu chức năng các phòng ban để trả lời chính xác phòng phụ trách.
+                       - Khi nhân viên hỏi về LƯƠNG CƠ BẢN / MỨC LƯƠNG HỢP ĐỒNG ("lương cơ bản của tôi là bao nhiêu", "mức lương cơ bản"):
+                         CHỈ trả lời đúng trọng tâm mức lương cơ bản theo hợp đồng (Base Salary). TUYỆT ĐỐI KHÔNG chèn thêm tiến độ ngày công, số ngày đi làm của tháng hiện tại vào.
+                       - Khi nhân viên hỏi về TIỀN LƯƠNG THÁNG NÀY / BẢNG LƯƠNG / PHIẾU LƯƠNG (Module Tính lương kết hợp Chấm công):
+                         Đây là câu hỏi về KỲ LƯƠNG THÁNG HIỆN TẠI. BẮT BUỘC phân tích và trả lời:
+                         + Kỳ lương tháng hiện tại.
+                         + Số ngày công thực tế đã ghi nhận làm việc (lưu ý: 22 ngày là chuẩn định mức hành chính chung, không áp đặt nhân viên phải đăng ký đủ 22 ca nếu lịch làm việc của họ khác).
+                         + Trạng thái kỳ lương (Đang trong kỳ tính công, chưa chốt sổ cuối tháng).
+                         + Mức lương cơ bản hợp đồng làm căn cứ tính lương (nếu chưa cập nhật trên hệ thống thì giải thích rõ ràng và hướng dẫn nhân viên liên hệ Phòng Kế toán - Tài chính hoặc Phòng Nhân sự).
+                         TUYỆT ĐỐI KHÔNG trả lời một câu cụt lủn là "chưa có thông tin mức lương cơ bản"!
+                       - KHI CÂU HỎI DÙNG ĐẠI TỪ CHỈ ĐỊNH / NỐI TIẾP ("phòng này", "phòng đó", "người này", "ở đó", "không còn ai à"):
+                         BẮT BUỘC giữ vững thực thể phòng ban/đối tượng đang được thảo luận ở các lượt trước (ví dụ: Phòng Kế toán - Tài chính).
+                         TUYỆT ĐỐI KHÔNG tự động chuyển sang phòng ban của chính người hỏi (Phòng Kinh doanh).
+                         Nếu phòng ban đó chỉ có 1 nhân sự (Trần Thị Mai), hãy khẳng định rõ ràng và trung thực theo dữ liệu hệ thống.
+                    4. Trả lời thẳng vào trọng tâm, giữ định dạng danh sách gạch đầu dòng rõ ràng nếu có.
+                    """.formatted(queryExecution.renderedAnswer(), contextSummary.toString());
 
             String userPrompt = "Câu hỏi của nhân viên: " + userMessage;
             String modelReply = chatClient.generateResponse(systemInstruction, userPrompt);
@@ -497,33 +532,34 @@ public class PolicyChatService {
         var plan = execution.plan();
         if (plan.projections() == null || plan.projections().isEmpty()) return false;
 
-        // 1. Nếu câu hỏi có TimeWindow cụ thể không phải ngày hôm nay (ví dụ: ngày mai, hôm qua, ngày 06/11, tuần này, tuần sau...)
-        boolean hasNonTodayTimeWindow = plan.projections().stream().anyMatch(p ->
-                p.timeWindow() != null && (p.timeWindow().isRange()
-                        || (p.timeWindow().date() != null && !p.timeWindow().date().equals(LocalDate.now()))));
-        if (hasNonTodayTimeWindow) {
-            return true;
+        // Nếu câu hỏi có quan hệ bắc cầu hoặc điều kiện lọc phức tạp, không đóng luồng sớm
+        if (plan.conditionTree() != null
+                || (plan.subjectPipeline() != null && plan.subjectPipeline().steps() != null && !plan.subjectPipeline().steps().isEmpty())) {
+            return false;
         }
 
-        // 2. Nếu là câu hỏi chấm công, ca kíp, ngày phép, ngày công, đi muộn, lương cá nhân của bản thân (SELF, không quan hệ nhảy, không điều kiện phức tạp)
-        if (plan.subjectPipeline() != null && plan.subjectPipeline().seed() != null
-                && plan.subjectPipeline().seed().type() == SeedType.SELF
-                && (plan.subjectPipeline().steps() == null || plan.subjectPipeline().steps().isEmpty())
-                && plan.conditionTree() == null) {
-            return plan.projections().stream().allMatch(p ->
-                    p.attribute() == AttributeKey.CHECKIN_TIME
-                    || p.attribute() == AttributeKey.CHECKOUT_TIME
-                    || p.attribute() == AttributeKey.CHECKIN_STATUS
-                    || p.attribute() == AttributeKey.TODAY_CHECKIN_STATUS
-                    || p.attribute() == AttributeKey.ASSIGNED_SHIFT
-                    || p.attribute() == AttributeKey.MONTHLY_LATE_COUNT
-                    || p.attribute() == AttributeKey.LATE_COUNT
-                    || p.attribute() == AttributeKey.MONTHLY_WORKING_DAYS
-                    || p.attribute() == AttributeKey.WORKING_DAYS
-                    || p.attribute() == AttributeKey.LEAVE_BALANCE
-                    || p.attribute() == AttributeKey.BASE_SALARY);
+        // Chỉ coi là tra cứu sự thật cơ sở dữ liệu đóng luồng sớm nếu TẤT CẢ projections là ca làm việc, chấm công hoặc lương/phép cá nhân thuần túy
+        boolean allStrictTemporalOrAttendance = plan.projections().stream().allMatch(p ->
+                p.attribute() == AttributeKey.ASSIGNED_SHIFT
+                || p.attribute() == AttributeKey.CHECKIN_TIME
+                || p.attribute() == AttributeKey.CHECKOUT_TIME
+                || p.attribute() == AttributeKey.CHECKIN_STATUS
+                || p.attribute() == AttributeKey.TODAY_CHECKIN_STATUS
+                || p.attribute() == AttributeKey.MONTHLY_LATE_COUNT
+                || p.attribute() == AttributeKey.LATE_COUNT
+                || p.attribute() == AttributeKey.MONTHLY_WORKING_DAYS
+                || p.attribute() == AttributeKey.WORKING_DAYS
+                || p.attribute() == AttributeKey.LEAVE_BALANCE
+                || p.attribute() == AttributeKey.BASE_SALARY
+                || p.attribute() == AttributeKey.PAYSLIP_SUMMARY);
+
+        if (!allStrictTemporalOrAttendance) {
+            return false;
         }
-        return false;
+
+        // Nếu là SEED SELF
+        return plan.subjectPipeline() != null && plan.subjectPipeline().seed() != null
+                && plan.subjectPipeline().seed().type() == SeedType.SELF;
     }
 
     private String buildUnifiedPrompt(
@@ -534,14 +570,9 @@ public class PolicyChatService {
             User currentUser) {
         StringBuilder sb = new StringBuilder();
         if (currentUser != null && userPersonalContextService != null) {
-            // Chỉ đính kèm tóm tắt hôm nay nếu người dùng không hỏi về một ngày cụ thể khác trong quá khứ/tương lai
-            boolean isSpecificNonTodayDate = (ctx != null && ctx.temporal().claimedDate().isPresent()
-                    && !ctx.temporal().claimedDate().get().equals(LocalDate.now()));
-            if (!isSpecificNonTodayDate) {
-                String personalContext = userPersonalContextService.formatContextForPrompt(currentUser);
-                if (personalContext != null && !personalContext.isBlank()) {
-                    sb.append(personalContext).append("\n\n");
-                }
+            String personalContext = userPersonalContextService.formatContextForPrompt(currentUser);
+            if (personalContext != null && !personalContext.isBlank()) {
+                sb.append(personalContext).append("\n\n");
             }
         }
         sb.append("=== BỐI CẢNH NGUYÊN BẢN (GROUND-TRUTH CONTEXTS TỪ HỆ THỐNG) ===\n");
@@ -554,76 +585,116 @@ public class PolicyChatService {
 
         if (ctx != null) {
             sb.append(String.format("2. THỜI GIAN HỆ THỐNG: %s\n", ctx.temporal().systemNow().format(DateTimeFormatter.ofPattern("HH:mm:ss dd/MM/yyyy"))));
-            if (ctx.temporal().hasTimeDiscrepancy() && ctx.temporal().claimedTime().isPresent()) {
-                sb.append(String.format("   [CHÚ Ý ĐỐI CHIẾU]: Người dùng khẳng định giờ là %s, nhưng thực tế đồng hồ server là %s (lệch %d phút)!\n",
-                        ctx.temporal().claimedTime().get().format(TIME_FMT),
-                        ctx.temporal().systemNow().toLocalTime().format(TIME_FMT),
-                        ctx.temporal().getTimeDiscrepancyMinutes()));
+
+            // Luôn nạp Danh bạ quản lý trực tiếp
+            if (ctx.directory() != null) {
+                sb.append(String.format("3. QUẢN LÝ TRỰC TIẾP & PHÒNG BAN: Quản lý trực tiếp: %s (Email: %s) | Phòng ban của nhân viên: %s\n",
+                        ctx.directory().managerName(), ctx.directory().managerEmail(), ctx.directory().userDepartmentName()));
             }
 
-            sb.append(String.format("3. MIỀN NGHIỆP VỤ KÍCH HOẠT (ACTIVE DOMAINS): %s\n\n", ctx.activeDomains()));
-
-            // Domain SCHEDULE
-            if (ctx.activeDomains().contains(BusinessDomain.SCHEDULE) && ctx.shift().hasShift()) {
+            // Luôn nạp Lịch phân ca thực tế hôm nay & ngày mai
+            sb.append("4. LỊCH PHÂN CA THỰC TẾ:\n");
+            if (ctx.shift() != null && ctx.shift().hasShift() && ctx.shift().shift() != null) {
                 Shift shift = ctx.shift().shift();
-                sb.append(String.format("- [LỊCH CA KÍP]: Hôm nay làm ca %s (Giờ vào: %s - Giờ tan: %s).",
-                        shift.getShiftName(), shift.getStartTime().format(TIME_FMT), shift.getEndTime().format(TIME_FMT)));
-                if (shift.getBreakStartTime() != null) {
-                    sb.append(String.format(" Giờ nghỉ trưa: %s đến %s.",
-                            shift.getBreakStartTime().format(TIME_FMT),
-                            shift.getBreakEndTime() != null ? shift.getBreakEndTime().format(TIME_FMT) : "hết giờ"));
-                }
-                sb.append(String.format(" Thời gian linh hoạt đầu giờ: %d phút (đến %s).\n",
-                        ctx.shift().gracePeriodMinutes(),
-                        shift.getStartTime().plusMinutes(ctx.shift().gracePeriodMinutes()).format(TIME_FMT)));
+                sb.append(String.format("   - Hôm nay (%s): Ca %s (Giờ vào: %s - Giờ tan: %s, linh hoạt %d phút)\n",
+                        LocalDate.now().format(DATE_FMT), shift.getShiftName(),
+                        shift.getStartTime().format(TIME_FMT), shift.getEndTime().format(TIME_FMT),
+                        ctx.shift().gracePeriodMinutes()));
+            } else {
+                sb.append(String.format("   - Hôm nay (%s): Không có ca làm việc nào (ngày nghỉ theo lịch)\n",
+                        LocalDate.now().format(DATE_FMT)));
             }
 
-            // Domain ATTENDANCE
-            if (ctx.activeDomains().contains(BusinessDomain.ATTENDANCE)) {
+            if (ctx.metadata() != null) {
+                Object tmShiftObj = ctx.metadata().get("tomorrowShift");
+                if (tmShiftObj instanceof ShiftScheduleContext tmShift && tmShift.hasShift() && tmShift.shift() != null) {
+                    Shift s = tmShift.shift();
+                    sb.append(String.format("   - Ngày mai (%s): Ca %s (Giờ vào: %s - Giờ tan: %s)\n",
+                            LocalDate.now().plusDays(1).format(DATE_FMT), s.getShiftName(),
+                            s.getStartTime().format(TIME_FMT), s.getEndTime().format(TIME_FMT)));
+                } else {
+                    sb.append(String.format("   - Ngày mai (%s): Không có ca làm việc nào (ngày nghỉ theo lịch)\n",
+                            LocalDate.now().plusDays(1).format(DATE_FMT)));
+                }
+
+                Object weekly = ctx.metadata().get("weeklySchedule");
+                if (weekly != null) {
+                    sb.append("   - Lịch tuần này:\n").append(weekly).append("\n");
+                }
+            }
+
+            // Luôn nạp Tình trạng chấm công
+            if (ctx.attendance() != null) {
                 AttendanceSummaryContext att = ctx.attendance();
-                LocalDate targetDate = ctx.temporal().claimedDate().orElse(ctx.temporal().systemNow().toLocalDate());
-                String dateLabel = targetDate.equals(ctx.temporal().systemNow().toLocalDate())
-                        ? "Hôm nay (" + targetDate.format(DATE_FMT) + ")"
-                        : "Ngày " + targetDate.format(DATE_FMT);
-                sb.append(String.format("- [CHẤM CÔNG CÁ NHÂN]: %s: Trạng thái: %s | Check-in: %s | Check-out: %s. Tháng này: Đã đi làm %d ngày, đi muộn %d lần.\n",
-                        dateLabel,
+                sb.append(String.format("5. CHẤM CÔNG CÁ NHÂN: Hôm nay: Trạng thái: %s | Check-in: %s | Check-out: %s. Tháng này: Đã đi làm %d ngày, đi muộn %d lần.\n",
                         att.todayStatus(), att.todayCheckIn(), att.todayCheckOut(),
                         att.monthWorkingDays(), att.monthLateCount()));
             }
 
-            // Domain LEAVE
-            if (ctx.activeDomains().contains(BusinessDomain.LEAVE)) {
+            // Luôn nạp Quỹ phép năm & đơn từ
+            if (ctx.leave() != null) {
                 LeaveSummaryContext leave = ctx.leave();
-                sb.append(String.format("- [NGHỈ PHÉP & ĐƠN TỪ]: Quỹ phép năm khả dụng: %d ngày (đang giữ chỗ: %d ngày). Số đơn gần đây: %d đơn.\n",
+                sb.append(String.format("6. NGHỈ PHÉP & ĐƠN TỪ: Quỹ phép năm khả dụng: %d ngày (đang giữ chỗ: %d ngày). Số đơn gần đây: %d đơn.\n",
                         leave.availableDays(), leave.reservedDays(), leave.recentRequests().size()));
             }
 
-            // Domain AUTH
-            if (ctx.activeDomains().contains(BusinessDomain.AUTH)) {
-                DirectoryDomainContext dir = ctx.directory();
-                sb.append(String.format("- [DANH BẠ CÔNG VỤ & QUẢN LÝ]: Quản lý trực tiếp: %s (Email: %s). Phòng ban: %s.\n",
-                        dir.managerName(), dir.managerEmail(), dir.userDepartmentName()));
+            // Luôn nạp Cơ cấu tổ chức & Chức năng nhiệm vụ các phòng ban trong công ty
+            if (ctx.directory() != null && ctx.directory().companyDepartments() != null && !ctx.directory().companyDepartments().isEmpty()) {
+                sb.append("7. CƠ CẤU CHỨC NĂNG NHIỆM VỤ CÁC PHÒNG BAN TOÀN CÔNG TY:\n");
+                for (var d : ctx.directory().companyDepartments()) {
+                    sb.append(String.format("   - %s (%s): %s (Trưởng phòng: %s)\n",
+                            d.code(), d.name(), d.description(), d.managerName()));
+                }
             }
 
-            // Domain PAYROLL
-            if (ctx.activeDomains().contains(BusinessDomain.PAYROLL)) {
+            // Domain PAYROLL: Luôn nạp thông tin lương cơ bản & ngày công chuẩn nếu có
+            if (ctx.payroll() != null && (ctx.payroll().baseSalary().isPresent() || ctx.payroll().standardWorkingDays() > 0)) {
                 PayrollSummaryContext pay = ctx.payroll();
                 String salaryStr = pay.baseSalary().isPresent()
                         ? String.format("%,.0f VNĐ", pay.baseSalary().get())
                         : "Chưa cấu hình";
-                sb.append(String.format("- [LƯƠNG & CÔNG CHUẨN]: Mức lương cơ bản: %s | Ngày công chuẩn tháng %d/%d: %.1f ngày (thực tế: %.1f ngày) | Trạng thái: %s.\n",
+                sb.append(String.format("8. LƯƠNG & CÔNG CHUẨN: Mức lương cơ bản: %s | Ngày công chuẩn tháng %d/%d: %.1f ngày (thực tế: %.1f ngày) | Trạng thái: %s.\n",
                         salaryStr, pay.month(), pay.year(), pay.standardWorkingDays(), pay.actualWorkingDays(), pay.status()));
-            }
-
-            // Domain ADJUSTMENT
-            if (ctx.activeDomains().contains(BusinessDomain.ADJUSTMENT)) {
-                sb.append("- [GIẢI TRÌNH CÔNG]: Nhân viên có thể tạo đơn giải trình bổ sung công hoặc sửa giờ check-in/out.\n");
             }
 
             // Cảnh báo bảo mật RBAC nếu có
             if (ctx.privacyViolationDetected()) {
                 sb.append(String.format("- [CẢNH BÁO BẢO MẬT PHÂN QUYỀN RBAC]: %s\n", ctx.privacyViolationMessage()));
             }
+        }
+
+        if (currentUser != null && conversationEntityMemory != null) {
+            List<com.attendance.module.chatbot.dto.ChatTurnItem> recentTurns = conversationEntityMemory.getRecentTurns(currentUser.getId());
+            if (recentTurns != null && !recentTurns.isEmpty()) {
+                sb.append("\n=== LỊCH SỬ TRAO ĐỔI GẦN NHẤT ===\n");
+                int start = Math.max(0, recentTurns.size() - 3);
+                for (int i = start; i < recentTurns.size(); i++) {
+                    var turn = recentTurns.get(i);
+                    String q = turn.userMessage() != null ? turn.userMessage().trim() : "";
+                    String a = turn.botReply() != null ? turn.botReply().trim() : "";
+                    if (a.length() > 200) a = a.substring(0, 200) + "...";
+                    sb.append(String.format("Lượt %d:\n- Người hỏi: %s\n- Trợ lý: %s\n", (i - recentTurns.size()), q, a));
+                }
+            }
+
+            conversationEntityMemory.getSnapshot(currentUser.getId()).ifPresent(snapshot -> {
+                if (snapshot.resolvedDepartment() != null || snapshot.resolvedBranch() != null || !snapshot.resolvedUsers().isEmpty()) {
+                    sb.append("\n=== TIÊU ĐIỂM NGỮ CẢNH HỘI THOẠI ĐANG HOẠT ĐỘNG (ACTIVE CONVERSATION FOCUS) ===\n");
+                    if (snapshot.resolvedDepartment() != null) {
+                        sb.append("- Phòng ban đang được thảo luận: ").append(snapshot.resolvedDepartment().displayName())
+                          .append(" (ID: ").append(snapshot.resolvedDepartment().id()).append(")\n");
+                    }
+                    if (snapshot.resolvedBranch() != null) {
+                        sb.append("- Chi nhánh đang được thảo luận: ").append(snapshot.resolvedBranch().displayName())
+                          .append(" (ID: ").append(snapshot.resolvedBranch().id()).append(")\n");
+                    }
+                    if (!snapshot.resolvedUsers().isEmpty()) {
+                        sb.append("- Nhân sự đang được thảo luận: ").append(snapshot.resolvedUsers().get(0).displayName())
+                          .append(" (ID: ").append(snapshot.resolvedUsers().get(0).id()).append(")\n");
+                    }
+                    sb.append("LƯU Ý QUAN TRỌNG: Mọi câu hỏi nối tiếp ('phòng này', 'ở đó', 'không còn ai à', 'chỉ có mỗi người này thôi à') ĐỀU PHẢI áp dụng cho Tiêu điểm đang hoạt động ở trên, TUYỆT ĐỐI KHÔNG tự chuyển sang phòng ban riêng của người hỏi!\n");
+                }
+            });
         }
 
         if (queryExecution != null && queryExecution.renderedAnswer() != null && !queryExecution.renderedAnswer().isBlank()) {
@@ -701,6 +772,24 @@ public class PolicyChatService {
                    - Khi câu hỏi nhắm vào một ngày cụ thể (ví dụ: ngày mai, hôm qua, ngày 06/11...): CHỈ trả lời đúng trọng tâm ngày được hỏi. TUYỆT ĐỐI KHÔNG tự động chèn thêm trạng thái của "Hôm nay" nếu người dùng không hỏi về hôm nay.
                    - Với thời điểm TƯƠNG LAI (ngày mai, tuần sau...): Khẳng định rõ ngày đó chưa diễn ra nên chưa thể điểm danh hoặc phát sinh dữ liệu chấm công; tuyệt đối không nói "hệ thống chưa có bản ghi" như thể đã quên chấm công.
                    - Ưu tiên tuyệt đối kết quả từ "KẾT QUẢ THỰC THI STRUCTURED QUERY PLAN ENGINE" vì đó là dữ liệu chuẩn xác được truy vấn trực tiếp từ cơ sở dữ liệu.
+                8. PHÂN BIỆT RẠCH RÒI GIỮA LƯƠNG CƠ BẢN (HỢP ĐỒNG) VÀ LƯƠNG THỰC NHẬN / PHIẾU LƯƠNG THÁNG NÀY:
+                   - KHI NHÂN VIÊN HỎI VỀ "LƯƠNG CƠ BẢN" ("lương cơ bản của tôi là bao nhiêu", "mức lương cơ bản", "lương theo hợp đồng", "lương cứng"):
+                     + Đây là mức lương cố định thỏa thuận theo Hợp đồng lao động (Base Salary), là thuộc tính nhân sự tĩnh và HOÀN TOÀN KHÔNG PHỤ THUỘC vào số ngày đi làm của tháng hiện tại.
+                     + CHỈ trả lời đúng trọng tâm mức lương cơ bản theo hợp đồng (ví dụ: 15.000.000 VNĐ).
+                     + TUYỆT ĐỐI KHÔNG được chèn thêm tiến độ ngày công, số ngày đi làm, tháng 11/2026 hay trạng thái kỳ lương vào câu trả lời này!
+                   - KHI NHÂN VIÊN HỎI VỀ "TIỀN LƯƠNG THÁNG NÀY", "LƯƠNG THỰC NHẬN", "BẢNG LƯƠNG", "PHIẾU LƯƠNG" (PAYSLIP_SUMMARY):
+                     + Đây mới là câu hỏi về kỳ lương biến động theo thời gian.
+                     + Phân tích chu kỳ tính lương, mức lương cơ bản căn cứ, số ngày công thực tế đã ghi nhận trên hệ thống và trạng thái kỳ lương đang tính toán.
+                     + LƯU Ý VỀ NGÀY CÔNG CHUẨN: 22 ngày chỉ là định mức công chuẩn hành chính chung của công ty. Kế hoạch phân ca thực tế của nhân viên có thể khác (ví dụ: nhân viên làm việc theo ca, chưa đăng ký ca, hoặc lịch tuần này được nghỉ). TUYỆT ĐỐI KHÔNG phán xét hay nói nhân viên "chưa đi làm ngày nào của 22 ngày" như thể nhân viên nghỉ sai quy định, mà hãy giải thích khách quan rằng hệ thống ghi nhận số ngày công thực tế theo các ca làm việc đã hoàn thành.
+                9. MODEL LÀ BỘ NÃO SUY LUẬN TRUNG TÂM (CHỦ ĐỘNG TRẢ LỜI):
+                   - Bạn là Trí tuệ Nhân tạo - Bộ não suy luận trung tâm của toàn bộ hệ thống.
+                   - Mọi khối dữ liệu (Bối cảnh cá nhân, Lịch phân ca, Dữ liệu chấm công, Bảng lương, Danh bạ phòng ban, Kết quả thực thi CSDL, Quy chế RAG) là NGUỒN SỰ THẬT (Ground Truth Facts).
+                   - Bạn PHẢI CHỦ ĐỘNG đọc hiểu câu hỏi của người dùng, phân tích xem câu hỏi cần đối chiếu những module nào (Lịch ca, Chấm công, Nghỉ phép, Lương thưởng, Quy chế...) để tự mình chắt lọc thông tin và diễn đạt câu trả lời hoàn chỉnh, tự nhiên và thấu đáo nhất.
+                   - TUYỆT ĐỐI KHÔNG sao chép thụ động khuôn mẫu sẵn có của hệ thống hoặc trả lời như một máy tính đọc bảng dữ liệu thô.
+                10. TẤT CẢ PHẢI ĐI KÈM NGỮ CẢNH (CONTEXT-FIRST REASONING) & GIỮ VỮNG TIÊU ĐIỂM HỘI THOẠI:
+                   - Không bao giờ tách rời từ ngữ khỏi ngữ cảnh. Mọi đại từ ("phòng này", "bộ phận này", "người này", "ở đó"...) BẮT BUỘC phải kế thừa thực thể đang là tâm điểm bàn luận ở các lượt trao đổi gần nhất (Lượt -1, Lượt -2) để trả lời đúng phòng ban người dùng đang quan tâm.
+                   - TUYỆT ĐỐI KHÔNG tự động chuyển sang phòng ban của chính người hỏi (như Phòng Kinh doanh) khi người dùng đang hỏi về phòng ban khác (như Phòng Kế toán - Tài chính).
+                   - Đối với các câu gặng hỏi ("không còn nhân viên nào khác à", "chỉ có mỗi người này thôi à"): Hãy trả lời khách quan dựa trên danh sách nhân sự thực tế của phòng ban đang xét trên hệ thống (ví dụ: Phòng Kế toán - Tài chính hiện tại chỉ có duy nhất 1 nhân sự là Trưởng phòng Trần Thị Mai).
                 """;
     }
 
@@ -802,8 +891,17 @@ public class PolicyChatService {
 
                 if (baseSalaryOpt.isEmpty()) {
                     return String.format(
-                            "Chào %s,\n\nHiện tại thông tin mức lương cơ bản của bạn chưa được thiết lập trên hệ thống. Bạn có thể tra cứu đầu mối Phòng Nhân sự trong danh bạ công vụ để được hỗ trợ.",
-                            fullName
+                            "Chào %s,\n\nThông tin kỳ lương tháng %d/%d của bạn:\n"
+                                    + "- Tiến độ ngày công: **%.1f/%.1f ngày công chuẩn**.\n"
+                                    + "- Trạng thái kỳ lương: **%s (chưa chốt sổ cuối tháng)**.\n"
+                                    + "- Mức lương cơ bản theo hợp đồng: Chưa được cập nhật trên hồ sơ hệ thống.\n\n"
+                                    + "👉 Bạn có thể liên hệ Phòng Kế toán - Tài chính hoặc Phòng Nhân sự để được hỗ trợ cập nhật hợp đồng và giải đáp chi tiết bảng lương.",
+                            fullName,
+                            ctx.payroll().month(),
+                            ctx.payroll().year(),
+                            ctx.payroll().actualWorkingDays(),
+                            ctx.payroll().standardWorkingDays(),
+                            ctx.payroll().status()
                     );
                 }
                 double actual = baseSalaryOpt.get();
