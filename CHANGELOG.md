@@ -1,5 +1,16 @@
 # Changelog
 
+2026-11-10 ; BugFix & Architecture - Vá Vi Mô Ở Cấp Độ Node (Granular Node Patching) & Đồng Bộ Quy Chế Mức Phạt Đi Muộn 150k (IL-113)
+
+#### Mô tả:
+- **Khắc phục Xung Đột Phiên Bản RAG & Cơ Chế Vá Vi Mô Node-Level (`PolicyEmbeddingService`):**
+  - Giải quyết triệt để lỗi RAG đọc lẫn lộn quy chế cũ 50k (5 phút ân hạn) thay vì quy chế mới 150k (15 phút).
+  - Tự động thay thế có chọn lọc đúng các Node quy định đi muộn cũ, bảo toàn nguyên vẹn các Node điều khoản làm thêm giờ OT và ngày công chuẩn.
+- **Tối Ưu Làm Giàu RAG & Logic Tính Phút Đi Muộn (`PolicyChatService`):**
+  - Xóa bỏ từ khóa mồi cứng, tính toán chuẩn xác ca 8h00 check-in 8h16 là muộn 16 phút (quá 15 phút cho phép) -> Phạt 150.000 VNĐ.
+- **Kiểm thử & Triển khai:**
+  - 21/21 unit tests PASS. Build JAR và deploy thành công vào container Docker `attendance-core-backend`.
+
 2026-11-09 ; BugFix & Logic Enhancement - Phân Biệt Tình Huống Giả Định vs Tra Cứu Ca Thực Tế & Phân Định Phòng Ban Trụ Sở Chính (IL-112)
 
 #### Mô tả:

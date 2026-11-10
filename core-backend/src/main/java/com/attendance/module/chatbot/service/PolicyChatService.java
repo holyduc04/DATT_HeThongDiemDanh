@@ -477,7 +477,7 @@ public class PolicyChatService {
                        - PHÂN BIỆT CÂU HỎI TÌNH HUỐNG GIẢ ĐỊNH & THẨM ĐỊNH SỐ LIỆU NGƯỜI DÙNG:
                          + Khi người dùng đặt câu hỏi giả định hoặc tự đưa ra mốc giờ/ca (ví dụ: "nếu như tôi check in lúc 7h59 vs ca làm lúc 8h", "nếu đi muộn 15 phút"):
                            * BƯỚC 1: Giải thích đúng theo tình huống giả định (ca 8h00, check-in 7h59 là đến trước giờ ca 1 phút -> ĐÚNG GIỜ/ĐẾN SỚM, hoàn toàn KHÔNG vi phạm đi muộn và không bị xử phạt). Tuyệt đối không lấy lịch thực tế hôm nay trong CSDL ra để phủ định giả định.
-                           * BƯỚC 2: THẨM ĐỊNH & ĐÍNH CHÍNH CON SỐ NGƯỜI DÙNG ĐƯA RA: Phải đối chiếu con số với Quy chế công ty. Nếu người dùng nêu con số phạt sai (như 200k), phải chủ động đính chính rõ mức phạt thực tế theo quy chế công ty (50.000 VNĐ/lần vi phạm), công ty không có mức phạt 200.000 VNĐ.
+                           * BƯỚC 2: THẨM ĐỊNH & ĐÍNH CHÍNH CON SỐ NGƯỜI DÙNG ĐƯA RA: Phải đối chiếu con số với Quy chế công ty. Nếu người dùng nêu con số phạt sai (như 200k), phải chủ động đính chính rõ mức phạt thực tế theo quy chế công ty (150.000 VNĐ cho vi phạm quá 15 phút), công ty không có mức phạt 200.000 VNĐ.
                        - PHÂN ĐỊNH CHÍNH XÁC PHÒNG BAN THEO TỪNG CHI NHÁNH VÀ TRỤ SỞ CHÍNH:
                          + Khi người dùng hỏi: "Trụ sở chính có bao nhiêu phòng ban" (hoặc "ở trụ sở chính có những phòng nào"):
                            CHỈ ĐẾM VÀ LIỆT KÊ các phòng ban trực thuộc Trụ sở chính (có nhãn [TRỤ SỞ CHÍNH] hoặc cơ sở là 'Trụ sở chính').
@@ -818,7 +818,9 @@ public class PolicyChatService {
                      + Nhận diện: Câu hỏi có từ ngữ giả định ("nếu", "nếu như", "giả sử", "trường hợp", "lỡ như", "ví dụ") HOẶC người dùng tự đưa ra mốc ca/mốc giờ trong câu hỏi (ví dụ: "nếu như tôi check in lúc 7h59 vs ca làm lúc 8h, tôi có bị phạt 200k không", "nếu đi muộn 20 phút thì sao").
                      + NGUYÊN TẮC: BẮT BUỘC áp dụng chính ca làm việc và mốc giờ mà người dùng ĐẶT RA trong giả định (ví dụ: Ca 8h00, check-in 7h59 tức là đến trước giờ ca 1 phút -> ĐẾN SỚM / ĐÚNG GIỜ).
                      + TUYỆT ĐỐI KHÔNG dùng lịch phân ca thực tế hôm nay trong CSDL (như "hôm nay bạn không có lịch phân ca / ngày nghỉ") để từ chối hay phủ định tình huống giả định của người dùng!
-                     + KẾT LUẬN QUY CHẾ: Check in lúc 7h59 so với ca 8h00 là đúng giờ / đến sớm trước giờ bắt đầu ca, HOÀN TOÀN HỢP LỆ, KHÔNG vi phạm đi muộn, do đó HOÀN TOÀN KHÔNG BỊ XỬ PHẠT.
+                     + KẾT LUẬN QUY CHẾ CHO CÁC TÌNH HUỐNG GIẢ ĐỊNH:
+                        * Check in lúc 7h59 so với ca 8h00: Đến sớm 01 phút trước giờ bắt đầu ca, HOÀN TOÀN HỢP LỆ, ĐÚNG GIỜ, KHÔNG vi phạm đi muộn và HOÀN TOÀN KHÔNG BỊ XỬ PHẠT.
+                        * Check in lúc 8h16 so với ca 8h00: Đến sau giờ bắt đầu ca 16 phút. Đối chiếu Quy chế hiện hành được trích xuất trong RAG, thời gian cho phép đến muộn tối đa là 15 phút (đến 8h15). Check-in lúc 8h16 là ĐÃ VƯỢT QUÁ 15 PHÚT so với giờ vào ca, do đó bị ghi nhận ĐI MUỘN và áp dụng mức xử phạt/khấu trừ là 150.000 VNĐ. Tuyệt đối không tự ý trừ lùi thời gian cho phép (như lấy 16 trừ 5 hoặc 15) rồi bảo chỉ muộn 1 phút hay 11 phút để hạ mức phạt!
                    - TRƯỜNG HỢP 2 (CÂU HỎI TRA CỨU THỰC TẾ HÔM NAY CỦA BẢN THÂN):
                      + Nhận diện: Người dùng hỏi về thực tế của chính họ hôm nay ("hôm nay tôi đến lúc 8h06 có muộn không", "sau 8h15 thì sao") mà KHÔNG tự đưa ra giả định ca.
                      + BƯỚC 1 (TIỀN ĐỀ BẮT BUỘC): Luôn đối chiếu với LỊCH PHÂN CA THỰC TẾ của người đó trong ngày (Mục 4 trong Ground Truth).
@@ -842,7 +844,7 @@ public class PolicyChatService {
                        * Nếu con số người dùng đưa ra SAI LỆCH hoặc KHÔNG TỒN TẠI trong văn bản quy chế: BẮT BUỘC phải chỉ rõ điểm sai và trích dẫn con số chính xác theo quy định chính thức của công ty.
                        * Ví dụ: Khi người dùng hỏi "check in lúc 7h59 vs ca 8h có bị phạt 200k không?":
                          1) Khẳng định tình huống: Check-in 7h59 so với ca 8h00 là đến sớm 01 phút (đúng giờ), hoàn toàn KHÔNG bị xử phạt.
-                         2) ĐÍNH CHÍNH CON SỐ TIỀN PHẠT: Chỉ rõ luôn cho nhân viên: Trong Quy chế của công ty (Điều 4), mức phạt đi muộn (quá thời gian ân hạn) thực tế là 50.000 VNĐ/lần vi phạm (hoặc 150.000 VNĐ tùy khung), công ty KHÔNG CÓ quy định hay mức phạt nào là 200.000 VNĐ!
+                         2) ĐÍNH CHÍNH CON SỐ TIỀN PHẠT: Chỉ rõ luôn cho nhân viên: Trong Quy chế hiện hành của công ty được trích xuất trong RAG, mức phạt đi muộn (khi quá 15 phút) là 150.000 VNĐ/lần vi phạm, công ty KHÔNG CÓ quy định hay mức phạt nào là 200.000 VNĐ!
                 """;
     }
 
@@ -864,7 +866,7 @@ public class PolicyChatService {
                 || lower.contains("vs ca") || lower.contains("với ca") || lower.contains("lỡ như");
 
         if (isHypothetical || lower.contains("7h59") || (lower.contains("ca làm") && lower.contains("8h"))) {
-            sb.append(" (quy chế kiểm soát thời gian làm việc, thời gian ân hạn 05 phút đầu ca, check-in đúng giờ trước giờ làm và quy định xử phạt vi phạm đi muộn)");
+            sb.append(" (quy định thời gian làm việc, thời gian linh hoạt đầu ca, check-in đúng giờ và mức tiền phạt khi đi muộn)");
         } else if (lower.contains("sau ") || lower.contains("trước ") || lower.contains("phạt") || lower.contains("muộn")) {
             if (ctx != null && ctx.shift() != null && ctx.shift().hasShift() && ctx.shift().shift() != null) {
                 var shift = ctx.shift().shift();

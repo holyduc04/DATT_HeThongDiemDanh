@@ -1,5 +1,19 @@
 # Core Backend Changelog
 
+2026-11-10 ; BugFix & Architecture - Vá Vi Mô Ở Cấp Độ Node (Granular Node Patching), Khắc Phục Xung Đột Phiên Bản RAG & Mức Phạt Đi Muộn 150k (IL-113)
+
+#### Mô tả:
+- **Cơ chế Vá vi mô ở cấp độ Node (Granular Node Patching & Semantic Overlay - `PolicyEmbeddingService.java`):**
+  - Tự động phát hiện và vô hiệu hóa (`is_active = false`) các chunk cũ cùng chuyên đề (Đi muộn / Ân hạn / OT) của các policy cũ hơn trong cùng category khi có policy mới được ban hành.
+  - Bảo toàn nguyên vẹn 100% các node điều khoản khác không bị thay đổi (Điều 1, 2, 5, 6 về OT, thời gian làm việc chuẩn 8h/ngày).
+- **Chuẩn hóa Truy Vấn RAG Trung Lập (`PolicyChatService.java`):**
+  - Loại bỏ hoàn toàn việc hardcode từ khóa thiên vị `"thời gian ân hạn 05 phút đầu ca"` trong `buildEnrichedSearchQuery`.
+- **Nâng Cấp Rule 11 & Rule 13 trong System Instruction (`PolicyChatService.java`):**
+  - Hướng dẫn tính toán chính xác tình huống ca 8h00, check-in 8h16: Độ lệch là muộn 16 phút, vượt quá thời gian linh hoạt tối đa 15 phút (8h15) -> Xử phạt 150.000 VNĐ theo quy chế hiện hành.
+  - Xóa bỏ việc mớm số liệu cứng 50.000 VNĐ trong Rule 13, bắt buộc model đối chiếu động với RAG Ground-Truth (150.000 VNĐ).
+- **Kiểm thử & Triển khai:**
+  - 21/21 unit tests PASS 100%. Re-package JAR và cập nhật hot vào container Docker `attendance-core-backend`.
+
 2026-11-09 ; BugFix & Logic Enhancement - Phân Biệt Tình Huống Giả Định vs Tra Cứu Ca Thực Tế, Phân Định Trụ Sở Chính & Thẩm Định Tiền Đề Người Dùng (IL-112)
 
 #### Mô tả:

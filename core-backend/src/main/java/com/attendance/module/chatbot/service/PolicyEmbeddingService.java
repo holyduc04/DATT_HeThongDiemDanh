@@ -74,6 +74,9 @@ public class PolicyEmbeddingService {
             }
         }
 
+        // Granular Node Patching: Vô hiệu hóa có chọn lọc các chunk cũ của các policy khác cùng category bị xung đột
+        deactivateConflictingOlderChunks(policy, rawChunks, toSave);
+
         for (PolicyChunkingService.RawChunk raw : rawChunks) {
             Optional<PolicyKnowledgeChunk> existing =
                     chunkRepository.findFirstByPolicyIdAndContentHash(policy.getId(), raw.getContentHash());
@@ -83,7 +86,8 @@ public class PolicyEmbeddingService {
                 PolicyKnowledgeChunk chunk = existing.get();
                 chunk.setTitle(raw.getTitle());
                 chunk.setSectionCode(raw.getSectionCode());
-                chunk.setIsActive(true);
+                boolean superseded = isChunkSupersededByNewerPolicy(policy, raw.getEnrichedContent(), raw.getTitle(), raw.getSectionCode());
+                chunk.setIsActive(!superseded);
                 toSave.add(chunk);
             } else {
                 needEmbedding.add(raw);
@@ -114,7 +118,7 @@ public class PolicyEmbeddingService {
                         .embeddingDimension(dimension)
                         .embeddingVector(vector)
                         .tokenEstimate(raw.getTokenEstimate())
-                        .isActive(true)
+                        .isActive(!isChunkSupersededByNewerPolicy(policy, raw.getEnrichedContent(), raw.getTitle(), raw.getSectionCode()))
                         .build();
 
                 toSave.add(chunk);
@@ -131,7 +135,8 @@ public class PolicyEmbeddingService {
      */
     @Transactional
     public int reindexAllPolicies() {
-        List<Policy> policies = policyRepository.findAllByIsActiveTrueOrderByUpdatedAtDesc();
+        List<Policy> policies = new ArrayList<>(policyRepository.findAllByIsActiveTrueOrderByUpdatedAtDesc());
+        Collections.reverse(policies); // Index theo thứ tự thời gian cũ trước, mới sau để bản mới nhất vá (patch) đè lên bản cũ
         int totalChunks = 0;
         for (Policy p : policies) {
             totalChunks += indexPolicy(p);
@@ -212,5 +217,98 @@ public class PolicyEmbeddingService {
         }
 
         return dotProduct / (Math.sqrt(normA) * Math.sqrt(normB));
+    }
+
+    /**
+     * Granular Node Patching: Tự động phát hiện và vô hiệu hóa các chunk/node cũ của các policy khác
+     * cùng danh mục (Category) khi có policy mới cập nhật nội dung tương đương (ví dụ quy định đi muộn/OT),
+     * nhưng vẫn bảo toàn nguyên vẹn các node điều khoản khác không bị ảnh hưởng.
+     */
+    private boolean isChunkSupersededByNewerPolicy(Policy policy, String enrichedContent, String title, String sectionCode) {
+        if (policy.getCategory() == null || policy.getCategory().isBlank()) {
+            return false;
+        }
+        String content = enrichedContent.toLowerCase();
+        boolean isLateRule = content.contains("muộn") && (content.contains("phạt") || content.contains("khấu trừ") || content.contains("tối đa") || content.contains("ân hạn"));
+        boolean isOtRule = content.contains("làm thêm") || content.contains("overtime") || content.contains("tăng ca");
+
+        if (!isLateRule && !isOtRule) {
+            return false;
+        }
+
+        List<PolicyKnowledgeChunk> allActive = chunkRepository.findByIsActiveTrue();
+        return allActive.stream().anyMatch(otherChunk -> {
+            if (otherChunk.getPolicy() == null || otherChunk.getPolicy().getId().equals(policy.getId())) {
+                return false;
+            }
+            if (!policy.getCategory().equalsIgnoreCase(otherChunk.getPolicy().getCategory())) {
+                return false;
+            }
+            boolean isOtherNewer = otherChunk.getPolicy().getUpdatedAt() != null && policy.getUpdatedAt() != null
+                    ? otherChunk.getPolicy().getUpdatedAt().after(policy.getUpdatedAt())
+                    : otherChunk.getPolicy().getId() > policy.getId();
+            if (!isOtherNewer || !Boolean.TRUE.equals(otherChunk.getIsActive())) {
+                return false;
+            }
+            String otherTitle = (otherChunk.getTitle() != null ? otherChunk.getTitle() : "").toLowerCase();
+            String otherContent = otherChunk.getChunkContent().toLowerCase();
+            boolean otherIsLate = otherTitle.contains("muộn") || otherTitle.contains("ân hạn")
+                    || (otherContent.contains("muộn") && (otherContent.contains("phạt") || otherContent.contains("khấu trừ") || otherContent.contains("ân hạn") || otherContent.contains("tối đa")));
+            boolean otherIsOt = otherTitle.contains("làm thêm") || otherTitle.contains("overtime")
+                    || otherTitle.contains("tăng ca") || otherTitle.contains("ot")
+                    || (otherContent.contains("làm thêm giờ") || otherContent.contains("tăng ca") || otherContent.contains("hệ số 1.5") || otherContent.contains("hệ số 2.0"));
+
+            return (isLateRule && otherIsLate) || (isOtRule && otherIsOt);
+        });
+    }
+
+    private void deactivateConflictingOlderChunks(Policy currentPolicy, List<PolicyChunkingService.RawChunk> newChunks, List<PolicyKnowledgeChunk> toSave) {
+        if (currentPolicy.getCategory() == null || currentPolicy.getCategory().isBlank()) {
+            return;
+        }
+        List<PolicyKnowledgeChunk> allActive = chunkRepository.findByIsActiveTrue();
+        for (PolicyChunkingService.RawChunk newChunk : newChunks) {
+            String newContent = newChunk.getEnrichedContent().toLowerCase();
+            boolean isLateRule = newContent.contains("muộn") && (newContent.contains("phạt") || newContent.contains("khấu trừ") || newContent.contains("tối đa") || newContent.contains("ân hạn"));
+            boolean isOtRule = newContent.contains("làm thêm") || newContent.contains("overtime") || newContent.contains("tăng ca");
+
+            for (PolicyKnowledgeChunk oldChunk : allActive) {
+                if (oldChunk.getPolicy() != null && !oldChunk.getPolicy().getId().equals(currentPolicy.getId())) {
+                    // Chỉ cho phép Policy MỚI HƠN ghi đè Policy CŨ HƠN (dựa trên updatedAt hoặc ID)
+                    boolean isCurrentNewer = currentPolicy.getUpdatedAt() != null && oldChunk.getPolicy().getUpdatedAt() != null
+                            ? currentPolicy.getUpdatedAt().after(oldChunk.getPolicy().getUpdatedAt())
+                            : currentPolicy.getId() > oldChunk.getPolicy().getId();
+                    if (!isCurrentNewer) {
+                        continue;
+                    }
+
+                    if (currentPolicy.getCategory().equalsIgnoreCase(oldChunk.getPolicy().getCategory())) {
+                        String oldTitle = (oldChunk.getTitle() != null ? oldChunk.getTitle() : "").toLowerCase();
+                        String oldContent = oldChunk.getChunkContent().toLowerCase();
+
+                        // Kiểm tra chính xác chuyên đề Đi muộn / Ân hạn / Khấu trừ chế tài theo nội dung ngữ nghĩa thực tế
+                        boolean oldIsLateSpecific = oldTitle.contains("muộn") || oldTitle.contains("ân hạn")
+                                || (oldContent.contains("muộn") && (oldContent.contains("phạt") || oldContent.contains("khấu trừ") || oldContent.contains("ân hạn") || oldContent.contains("tối đa")));
+
+                        // Kiểm tra chính xác chuyên đề Làm thêm giờ (OT) theo nội dung ngữ nghĩa thực tế
+                        boolean oldIsOtSpecific = oldTitle.contains("làm thêm") || oldTitle.contains("overtime")
+                                || oldTitle.contains("tăng ca") || oldTitle.contains("ot")
+                                || (oldContent.contains("làm thêm giờ") || oldContent.contains("tăng ca") || oldContent.contains("hệ số 1.5") || oldContent.contains("hệ số 2.0"));
+
+                        if (isLateRule && oldIsLateSpecific) {
+                            log.info("Granular Node Patching: Vô hiệu hóa chunk cũ [ID: {} - {}] của Policy [{}] do đã được thay thế bởi Policy [{}]",
+                                    oldChunk.getId(), oldChunk.getTitle(), oldChunk.getPolicy().getTitle(), currentPolicy.getTitle());
+                            oldChunk.setIsActive(false);
+                            toSave.add(oldChunk);
+                        } else if (isOtRule && oldIsOtSpecific) {
+                            log.info("Granular Node Patching: Vô hiệu hóa chunk OT cũ [ID: {} - {}] của Policy [{}] do đã được thay thế bởi Policy [{}]",
+                                    oldChunk.getId(), oldChunk.getTitle(), oldChunk.getPolicy().getTitle(), currentPolicy.getTitle());
+                            oldChunk.setIsActive(false);
+                            toSave.add(oldChunk);
+                        }
+                    }
+                }
+            }
+        }
     }
 }

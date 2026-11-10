@@ -1,5 +1,43 @@
 # Issue Log
 
+## IL-113 — Xung đột Node RAG đa phiên bản quy chế, thiếu cơ chế vá vi mô (Granular Node Patching) và thiên lệch truy vấn RAG
+
+- Status: Resolved
+- Severity: High
+- Module: core-backend / chatbot
+- Tags: `chatbot`, `rag-node-patching`, `granular-update`, `policy-versioning`, `semantic-overlay`, `late-penalty-conflict`
+- First seen: 2026-11-10
+- Last seen: 2026-11-10
+- Recurrence: 0
+
+### Symptom
+1. Khi người dùng hỏi: *"nếu như ca của tôi bắt đầu từ 8h mà 8h16 tôi mới checkin thì sao?"*, bot trả lời áp dụng mức phạt 50.000 VNĐ (thay vì 150.000 VNĐ theo quy chế mới nhất) với lý do *"thời gian ân hạn 5 phút (đến 8h05), bạn muộn 11 phút nên phạt 50k"*.
+2. Khi người dùng phản hồi *"sao lại phạt 50k, phải là 200k chứ"*, bot tiếp tục khẳng định mức phạt là 50k hoặc 150k tùy mức độ vi phạm. Người dùng thắc mắc: *"bot đọc cả dữ liệu cũ à. T nhớ rằng đã cho để quy định mới nhất khi phạt là 150k cho 15phút đi muộn mà. Kiểm tra lại và giải thích nguyên nhân"*.
+
+### Root cause
+1. **Xung đột Node RAG đa phiên bản trong cùng danh mục:** Trong bảng `policies`, tồn tại cả 3 văn bản cùng thuộc category `CHẤM CÔNG` (Policy 1: 50k - 5 phút; Policy 4: 120k - 10 phút; Policy 5: 150k - 15 phút) đều có `is_active = 1`.
+2. **Thiếu cơ chế Vá vi mô ở cấp độ Node (Granular Node Patching):** `PolicyEmbeddingService.java` chỉ vô hiệu hóa chunk cũ trong phạm vi nội bộ của cùng 1 `policyId` (`findByPolicyId`), không phát hiện và không vô hiệu hóa các chunk cùng chuyên đề (đi muộn/ân hạn) của các Policy cũ hơn trong cùng danh mục.
+3. **Thiên lệch truy vấn (Query Poisoning):** `PolicyChatService.java` trong `buildEnrichedSearchQuery` bị hardcode chuỗi `"thời gian ân hạn 05 phút đầu ca"`, khiến vector search bị kéo điểm tương đồng tuyệt đối vào văn bản Policy 1 cũ.
+4. **Hardcode số liệu trong Prompt:** Rule 13 trong System Instruction bị chèn số liệu tĩnh `"50.000 VNĐ"`.
+5. **Logic trừ lùi số phút:** Bot tự ý lấy 8h16 trừ đi 5 phút ân hạn rồi coi là "chỉ muộn 11 phút", thay vì so với mốc tối đa cho phép (15 phút tính từ giờ vào ca 8h00).
+
+### Resolution
+1. **Cơ chế Vá vi mô ở cấp độ Node (Granular Node Patching & Semantic Overlay):**
+   - Trong `PolicyEmbeddingService.java`, bổ sung `deactivateConflictingOlderChunks` và `isChunkSupersededByNewerPolicy`: Khi một Policy mới được nạp vào, hệ thống tự động phát hiện và vô hiệu hóa (`is_active = false`) các chunk cũ cùng chuyên đề (Đi muộn / Ân hạn / OT) của các policy cũ hơn trong cùng category, nhưng BẢO TOÀN NGUYÊN VẸN các node điều khoản khác không bị ảnh hưởng (Điều 1, 2, 5, 6 về OT, thời gian làm việc chuẩn 8h/ngày).
+2. **Chuẩn hóa truy vấn làm giàu RAG trung lập (`PolicyChatService.java`):**
+   - Loại bỏ hoàn toàn cụm từ `"thời gian ân hạn 05 phút đầu ca"`, thay bằng chuỗi trung lập `"quy định thời gian làm việc, thời gian linh hoạt đầu ca, check-in đúng giờ và mức tiền phạt khi đi muộn"`.
+3. **Nâng cấp Rule 11 và Rule 13 trong System Instruction:**
+   - Xóa bỏ số liệu hardcode 50.000 VNĐ, trích dẫn động mức phạt 150.000 VNĐ từ RAG Ground-Truth.
+   - Hướng dẫn model tính toán chuẩn: Ca 8h00, check-in 8h16 là đến muộn 16 phút, vượt quá thời gian linh hoạt tối đa 15 phút (8h15) $\implies$ Phạt 150.000 VNĐ. Tuyệt đối không trừ lùi thời gian cho phép để hạ mức phạt.
+4. **Đồng bộ trạng thái Active Node trong MySQL:**
+   - Kích hoạt Chunk 35 (Policy 5: 150k - 15 phút) làm Node duy nhất có hiệu lực cho quy định đi muộn.
+   - Bảo toàn các chunk OT và giờ làm việc chuẩn của Policy 1 và Policy 4.
+
+### Prevention / Verification
+- Biên dịch thành công 100% `core-backend` (391 source files, 76 test files).
+- Chạy toàn bộ 21 unit tests chuyên biệt RAG và Chatbot (BUILD SUCCESS).
+- Đóng gói JAR, deploy vào container `attendance-core-backend` và xác minh cơ chế Granular Node Patching tự động chạy thành công tại startup.
+
 ## IL-112 — Nhầm lẫn câu hỏi tình huống giả định với lịch thực tế hôm nay và gộp nhầm phòng ban chi nhánh vào Trụ sở chính
 
 - Status: Resolved
