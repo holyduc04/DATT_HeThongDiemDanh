@@ -13,6 +13,8 @@ import com.attendance.module.chatbot.engine.relation.*;
 import com.attendance.module.chatbot.engine.temporal.*;
 import com.attendance.module.chatbot.engine.logic.*;
 import com.attendance.module.chatbot.engine.ast.*;
+import com.attendance.module.chatbot.engine.action.ActionType;
+import com.attendance.module.chatbot.engine.action.ActionDependencyEvaluator;
 import com.attendance.module.chatbot.engine.security.*;
 import com.attendance.module.chatbot.service.client.GeminiChatClient;
 import com.attendance.module.chatbot.service.client.ChatModelClient;
@@ -59,6 +61,8 @@ public class PolicyChatService {
     private ConversationEntityMemory conversationEntityMemory;
     @Autowired(required = false)
     private ActionIntentParser actionIntentParser;
+    @Autowired(required = false)
+    private com.attendance.module.chatbot.engine.action.ActionDependencyEvaluator actionDependencyEvaluator;
 
     private static final double SIMILARITY_THRESHOLD = 0.55;
     private static final int TOP_K = 3;
@@ -203,6 +207,36 @@ public class PolicyChatService {
                 boolean isDirect = actionIntentParser.isDirectActionCommand(userMessage);
                 if (isDirect) {
                     // TRACK 1: Lệnh tạo trực tiếp ("tạo đơn", "lập đơn", "hãy tạo đơn...") -> Hiện Form ngay
+                    if (ActionType.CREATE_LEAVE_REQUEST.name().equals(draft.getActionType())
+                            && actionDependencyEvaluator != null && currentUser != null) {
+                        try {
+                            String startStr = (String) draft.getPayload().get("startDate");
+                            String endStr = (String) draft.getPayload().get("endDate");
+                            String reason = (String) draft.getPayload().get("reason");
+                            if (startStr != null && endStr != null) {
+                                LocalDate start = LocalDate.parse(startStr);
+                                LocalDate end = LocalDate.parse(endStr);
+                                var report = actionDependencyEvaluator.evaluateLeaveDependencies(currentUser, start, end, reason);
+                                if (report.isAllHoles()) {
+                                    return ChatResponse.builder()
+                                            .reply(report.getFormattedAdvisoryText())
+                                            .fallback(false)
+                                            .sources(Collections.emptyList())
+                                            .contactAdvice(contactAdvice)
+                                            .build();
+                                }
+                                if (report.isOutOfBalance()) {
+                                    draft.getPayload().put("leaveTypeName", report.getRecommendedLeaveType());
+                                    draft.setTitle("Đơn xin " + report.getRecommendedLeaveType().toLowerCase());
+                                    draft.setNote("Đã tự động chuyển sang diện " + report.getRecommendedLeaveType()
+                                            + " do số dư phép năm khả dụng (0 ngày) không đủ để trừ.");
+                                }
+                            }
+                        } catch (Exception e) {
+                            log.warn("Lỗi kiểm tra phụ thuộc Track 1: {}", e.getMessage());
+                        }
+                    }
+
                     String draftReply = "Mình đã tạo sẵn thông tin " + draft.getTitle().toLowerCase() + " theo yêu cầu của bạn. "
                             + (draft.getNote() != null ? draft.getNote() : "")
                             + "\n\n👉 Bạn hãy kiểm tra lại thông tin bên dưới và bấm nút xác nhận gửi duyệt nhé!";
@@ -215,7 +249,52 @@ public class PolicyChatService {
                             .build();
                 } else {
                     // TRACK 2: Bày tỏ nhu cầu ("tôi muốn xin nghỉ ngày mai", "tôi muốn nghỉ phép...")
-                    // 👉 GỢI Ý / TƯ VẤN TRƯỚC, KHÔNG hiện form ngay! Lưu draft vào bộ nhớ và hỏi người dùng có cần giúp không.
+                    // 👉 THẨM ĐỊNH 5 ĐIỀU KIỆN PHỤ THUỘC & TƯ VẤN TRƯỚC, TUYỆT ĐỐI KHÔNG hiện form ngay!
+                    if (ActionType.CREATE_LEAVE_REQUEST.name().equals(draft.getActionType())
+                            && actionDependencyEvaluator != null && currentUser != null) {
+                        try {
+                            String startStr = (String) draft.getPayload().get("startDate");
+                            String endStr = (String) draft.getPayload().get("endDate");
+                            String reason = (String) draft.getPayload().get("reason");
+                            if (startStr != null && endStr != null) {
+                                LocalDate start = LocalDate.parse(startStr);
+                                LocalDate end = LocalDate.parse(endStr);
+                                var report = actionDependencyEvaluator.evaluateLeaveDependencies(currentUser, start, end, reason);
+
+                                if (report.isAllHoles()) {
+                                    // Trường hợp toàn bộ thời gian rơi vào ngày nghỉ ca / ngày lễ -> Không cần nộp đơn
+                                    return ChatResponse.builder()
+                                            .reply(report.getFormattedAdvisoryText())
+                                            .fallback(false)
+                                            .sources(Collections.emptyList())
+                                            .contactAdvice(contactAdvice)
+                                            .build();
+                                }
+
+                                if (report.isOutOfBalance()) {
+                                    draft.getPayload().put("leaveTypeName", report.getRecommendedLeaveType());
+                                    draft.setTitle("Đơn xin " + report.getRecommendedLeaveType().toLowerCase());
+                                    draft.setNote("Đã tự động chuyển sang diện " + report.getRecommendedLeaveType()
+                                            + " do số dư phép năm khả dụng (0 ngày) không đủ để trừ.");
+                                }
+
+                                if (conversationEntityMemory != null) {
+                                    conversationEntityMemory.setPendingDraft(currentUser.getId(), draft);
+                                }
+
+                                return ChatResponse.builder()
+                                        .reply(report.getFormattedAdvisoryText())
+                                        .fallback(false)
+                                        .sources(Collections.emptyList())
+                                        .contactAdvice(contactAdvice)
+                                        .build();
+                            }
+                        } catch (Exception e) {
+                            log.warn("Lỗi thẩm định điều kiện tiên quyết đơn nghỉ Track 2: {}", e.getMessage());
+                        }
+                    }
+
+                    // Fallback tư vấn nếu không phân giải được ngày
                     if (conversationEntityMemory != null && currentUser != null) {
                         conversationEntityMemory.setPendingDraft(currentUser.getId(), draft);
                     }
@@ -249,7 +328,7 @@ public class PolicyChatService {
                 }
             } else {
                 // Người dùng có ý định thực hiện tác vụ nhưng chưa cung cấp đủ thông tin (mốc ngày, giờ, đối tượng)
-                String promptMissing = "Bạn muốn tạo đơn xin nghỉ từ ngày nào đến ngày nào (và lý do cụ thể là gì) để mình hỗ trợ bạn lập đơn nhé?";
+                String promptMissing = "Chào bạn! Để mình kiểm tra lịch ca và số dư phép hỗ trợ bạn, bạn dự kiến muốn xin nghỉ từ ngày nào đến ngày nào (và lý do là gì) nhé?";
                 return ChatResponse.builder()
                         .reply(promptMissing)
                         .fallback(false)

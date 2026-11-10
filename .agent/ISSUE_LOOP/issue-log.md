@@ -1,5 +1,47 @@
 # Issue Log
 
+## IL-116 — Khắc phục lỗi hiện ngay ActionDraftCard rỗng khi người dùng hỏi tư vấn và bổ sung Động cơ Thẩm định 5 Phụ thuộc (ActionDependencyEvaluator)
+
+- Status: Resolved
+- Severity: High
+- Module: core-backend / chatbot
+- Tags: `chatbot`, `action-engine`, `two-track-conversation`, `action-dependency-evaluator`, `precondition-validation`, `consultative-inquiry`
+- First seen: 2026-11-10
+- Last seen: 2026-11-10
+- Recurrence: 0
+
+### Symptom
+1. Khi người dùng mới vào hỏi bày tỏ nhu cầu tư vấn (ví dụ *"tôi muốn xin nghỉ ngày mai"* hoặc *"tôi muốn xin nghỉ"*), Chatbot lập tức render biểu mẫu `ActionDraftCard` trên UI kèm dòng cảnh báo `"Chưa xác định đủ ngày bắt đầu và kết thúc nghỉ"` hoặc hiện form khi người dùng chưa đồng ý tạo đơn.
+2. Hệ thống bỏ qua toàn bộ bước thẩm định 5 điều kiện phụ thuộc trước khi tạo đơn: không rà soát ca làm việc ngày mai, không kiểm tra hạn ngạch số dư phép năm, không tính thời hạn báo trước (lead-time), không kiểm tra đơn trùng lặp và không chỉ định Quản lý phê duyệt trực tiếp.
+
+### Root cause
+1. Trước đây, bất kỳ câu chat nào khớp mẫu hành động đều sinh trực tiếp `ActionDraft` và trả về trong `ChatResponse.actionDraft` ở ngay lượt chat đầu tiên, không phân biệt giữa câu hỏi tư vấn (`Consultative Inquiry`) và mệnh lệnh dứt khoát (`Direct Action Command`).
+2. `parseLeaveDraft` trước đây khi thiếu ngày vẫn trả về một ActionDraft rỗng (`ready = false`) thay vì trả về `null` để yêu cầu bổ sung thông tin.
+3. Chưa có lớp dịch vụ chuyên trách `ActionDependencyEvaluator` rà soát toàn diện 5 yếu tố phụ thuộc nghiệp vụ và tạo văn bản tư vấn hướng dẫn trước khi đề xuất mở form.
+
+### Resolution
+1. **Thiết lập Mô hình Tương tác 2 Luồng (Two-Track Conversational Model):**
+   - **Track 1 (Direct Command):** Khi người dùng ra lệnh tạo đơn cụ thể (*"tạo đơn...", "lập đơn...", "hãy tạo đơn..."*), hệ thống kiểm tra phụ thuộc và mở ngay `ActionDraftCard`.
+   - **Track 2 (Consultative Inquiry):** Khi người dùng bày tỏ nguyện vọng (*"tôi muốn xin nghỉ ngày mai"*), hệ thống thẩm định 5 điều kiện phụ thuộc qua `ActionDependencyEvaluator`, trả về bài tư vấn mạch lạc và đưa ra **gợi ý chủ động** (*"Bạn có muốn mình tạo đơn giúp bạn không?"*). **Tuyệt đối KHÔNG hiện form (`actionDraft = null`)** ở lượt này.
+2. **Xây dựng Động cơ Thẩm định Phụ thuộc `ActionDependencyEvaluator`:**
+   - **Phụ thuộc 1 - Lịch ca làm việc:** Truy vấn `UserShiftScheduleRepository` theo ngày thực tế để xác định ca và khung giờ làm việc của nhân viên.
+   - **Phụ thuộc 2 - Quỹ phép năm & Chuyển đổi chính sách:** Truy vấn `AnnualLeaveService.balance`. Nếu số dư = 0 hoặc không đủ ngày làm việc bị trừ, tự động chuyển đổi sang loại *"Nghỉ không hưởng lương"*.
+   - **Phụ thuộc 3 - Thời hạn báo trước (Lead-time):** Tính khoảng cách giờ từ hiện tại tới giờ bắt đầu ca; nếu dưới 24h quy định thì nhắc nhở nhân viên nêu rõ lý do đột xuất.
+   - **Phụ thuộc 4 - Kiểm tra trùng lặp (Overlap):** Kiểm tra `LeaveRequestRepository.countOverlappingRequests`.
+   - **Phụ thuộc 5 - Quản lý tiếp nhận duyệt:** Xác định trực tiếp cấp duyệt từ `Department.getManager()` hoặc `Branch.getManager()`.
+   - **Đục lỗ (Hole-Punching):** Nếu toàn bộ khoảng ngày là ngày nghỉ ca xoay tua hoặc ngày lễ quốc gia (`isAllHoles`), giải thích minh bạch để nhân viên biết không cần phải nộp đơn.
+3. **Bộ nhớ lưu vết tạm thời (`pendingDraftStore` trong `ConversationEntityMemory`):**
+   - Lưu trữ dự thảo đã thẩm định vào bộ nhớ phiên người dùng.
+   - Khi người dùng phản hồi đồng thuận (*"Có", "Ừ", "Đồng ý", "Tạo giúp tôi"*), Chatbot lấy bản draft đã chuẩn bị từ bộ nhớ, gán vào `actionDraft` và mở form trên UI.
+4. **Kiểm thử & Triển khai:**
+   - Cập nhật bộ unit test `ActionIntentParserTest` (100% pass).
+   - Đóng gói và cập nhật thành công lên Docker container `attendance-core-backend`.
+
+### Prevention / Verification
+- Luôn kiểm tra `isDirectActionCommand` trước khi trả về `actionDraft`. Mọi yêu cầu tư vấn phải qua `ActionDependencyEvaluator` và chỉ hiện form sau khi có sự đồng thuận của người dùng (`isUserConsent`).
+
+
+
 ## IL-115 — Hoàn thiện Bộ khung Hợp đồng Tác vụ (Action Contract), Parametric Guards, Phân đoạn Nguyên tử Đục lỗ (Atomic Slicing) và Tác vụ Hẹn gặp / Đa lượt
 
 - Status: Resolved

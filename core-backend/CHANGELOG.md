@@ -1,5 +1,28 @@
 # Core Backend Changelog
 
+2026-11-10 ; Feature & Architecture - Thiết Lập Mô Hình Hội Thoại 2 Luồng (Two-Track Conversational Model) & Động Cơ Thẩm Định 5 Điều Kiện Phụ Thuộc (ActionDependencyEvaluator) Trước Khi Tạo Đơn (IL-116)
+
+#### Mô tả:
+- **Khắc phục lỗi tự động bật Form rỗng & Bỏ qua phụ thuộc:**
+  - Ngăn chặn hoàn toàn việc bật form rỗng hoặc bật form khi người dùng chưa đồng thuận tạo đơn.
+  - Phân tách dứt khoát 2 luồng tương tác:
+    - **Track 1 (Direct Action Command):** Các câu lệnh dứt khoát (*"tạo đơn...", "lập đơn...", "hãy tạo đơn..."*) -> rà soát phụ thuộc và hiển thị thẻ `ActionDraftCard` ngay.
+    - **Track 2 (Consultative Inquiry):** Các câu hỏi bày tỏ nguyện vọng (*"tôi muốn xin nghỉ ngày mai", "tôi muốn đổi ca..."*) -> Thẩm định toàn diện 5 điều kiện phụ thuộc và tư vấn phương án, kèm câu hỏi gợi ý chủ động. Tuyệt đối không bật Form (`actionDraft = null`).
+- **Xây dựng Động cơ Thẩm định 5 Phụ thuộc Nghiệp vụ (`ActionDependencyEvaluator.java`):**
+  - **1. Lịch ca làm việc:** Kiểm tra phân ca thực tế qua `UserShiftScheduleRepository` (tên ca, khung giờ bắt đầu - kết thúc).
+  - **2. Quỹ phép năm & Chuyển đổi chính sách:** Kiểm tra số dư qua `AnnualLeaveService.balance`. Nếu số dư = 0, tự động chuyển diện đơn sang *"Nghỉ không hưởng lương"* để tránh đơn bị từ chối oan.
+  - **3. Thời hạn báo trước (Lead-time):** Tính toán giờ báo trước so với giờ bắt đầu ca; nếu < 24h quy định thì nhắc nhở giải trình lý do đột xuất.
+  - **4. Kiểm tra xung đột (Overlap):** Rà soát đơn trùng qua `LeaveRequestRepository.countOverlappingRequests`.
+  - **5. Người tiếp nhận duyệt:** Xác định Quản lý phê duyệt trực tiếp từ `Department` / `Branch`.
+  - **Đục lỗ (Hole-Punching):** Báo người dùng không cần nộp đơn nếu rơi vào dải ngày toàn bộ là ngày nghỉ ca xoay tua / ngày lễ (`isAllHoles`).
+- **Bộ nhớ phiên lưu trữ dự thảo (`pendingDraftStore` trong `ConversationEntityMemory`):**
+  - Lưu draft vào bộ nhớ đệm khi tư vấn.
+  - Khi người dùng phản hồi đồng thuận (*"Có", "Ừ", "Đồng ý", "Tạo giúp tôi"*), Chatbot kích hoạt mở `ActionDraftCard` với các dữ liệu đã được rà soát trước đó.
+- **Kiểm thử & Triển khai:**
+  - 15/15 unit tests PASS (`AtomicScheduleSegmenterTest`, `ActionIntentParserTest`, `PolicyActivationSchedulerTest`).
+  - Đóng gói JAR và triển khai cập nhật lên container Docker `attendance-core-backend`.
+
+
 2026-11-10 ; Feature & Architecture - Hoàn Thiện Toàn Trình 7 Bước Action Engine: EntityEligibilityGuard, Two-Phase Peer Consent API, WebSocket Broadcast & Audit Logging (IL-115)
 
 #### Mô tả:

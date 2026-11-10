@@ -51,8 +51,8 @@ public class ActionIntentParser {
     );
 
     private static final Pattern LEAVE_ACTION_INTENT = Pattern.compile(
-            "(?iu).*(?:tạo đơn|lập đơn|làm đơn|nộp đơn|gửi đơn|đăng ký)\\s+(?:xin\\s+)?(?:nghỉ|nghỉ phép|nghỉ ốm|nghỉ việc riêng).*"
-            + "|(?iu).*(?:tôi\\s+)?(?:muốn|xin|đăng ký)\\s+nghỉ\\s+(?:phép|ốm|việc riêng|không lương)?\\s*(?:từ|vào|ngày|hôm|mai).*"
+            "(?iu).*(?:tạo đơn|lập đơn|làm đơn|nộp đơn|gửi đơn|đăng ký)\\s+(?:xin\\s+)?(?:nghỉ|nghỉ phép|nghỉ ốm|nghỉ việc riêng|nghỉ không lương).*"
+            + "|(?iu).*(?:tôi\\s+)?(?:muốn|cần)?\\s*(?:xin\\s+)?(?:nghỉ|nghỉ phép|nghỉ ốm|nghỉ việc riêng|nghỉ không lương).*"
     );
 
     private static final Pattern OT_ACTION_INTENT = Pattern.compile(
@@ -66,8 +66,8 @@ public class ActionIntentParser {
     );
 
     private static final Pattern SHIFT_CHANGE_ACTION_INTENT = Pattern.compile(
-            "(?iu).*(?:tạo đơn|lập đơn|xin|đăng ký)\\s+đổi ca.*"
-            + "|(?iu).*đổi ca\\s+(?:từ|sang|ngày|cho).* "
+            "(?iu).*(?:tạo đơn|lập đơn|xin|đăng ký|muốn|cần)\\s+đổi ca.*"
+            + "|(?iu).*đổi ca\\s+(?:từ|sang|ngày|cho).*"
     );
 
     private static final Pattern APPOINTMENT_INTENT = Pattern.compile(
