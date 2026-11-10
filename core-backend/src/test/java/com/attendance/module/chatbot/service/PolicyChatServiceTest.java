@@ -385,5 +385,58 @@ class PolicyChatServiceTest {
         // Xác minh Prompt gửi đến Gemini chứa khối chỉ dẫn tư vấn thấu cảm và danh bạ Quản lý
         verify(chatClient).generateResponse(anyString(), contains("Nguyễn Văn Trưởng"));
     }
+
+    @Test
+    @DisplayName("MISSING SLOTS GUIDANCE: Khi người dùng nói 'tôi muốn tạo 1 đơn xin nghỉ phép' mà chưa có ngày/lý do, prompt hướng dẫn LLM hỏi lại thông tin còn thiếu")
+    void shouldAskForMissingSlotsWhenRequestingLeaveWithoutDates() {
+        ActionIntentParser intentParser = new ActionIntentParser(null, null, null, null);
+        org.springframework.test.util.ReflectionTestUtils.setField(chatService, "actionIntentParser", intentParser);
+
+        when(chatClient.isAvailable()).thenReturn(true);
+        when(chatClient.generateResponse(anyString(), contains("CHƯA CUNG CẤP CÁC THÔNG TIN BẮT BUỘC")))
+                .thenReturn("Chào bạn! Bạn dự kiến xin nghỉ từ ngày nào đến ngày nào (và lý do là gì) để mình kiểm tra lịch ca và tạo đơn giúp bạn nhé?");
+
+        ChatRequest request = ChatRequest.builder().message("tôi muốn tạo 1 đơn xin nghỉ phép").build();
+        ChatResponse response = chatService.chat(request);
+
+        assertNotNull(response);
+        assertFalse(response.isFallback());
+        assertTrue(response.getReply().contains("từ ngày nào đến ngày nào"));
+        // Xác minh Prompt gửi đến Gemini chứa chỉ dẫn không tự suy đoán ngày
+        verify(chatClient).generateResponse(anyString(), contains("TUYỆT ĐỐI KHÔNG tự ý suy đoán là ngày hôm nay hay ngày mai"));
+    }
+
+    @Test
+    @DisplayName("SHIFT REGISTRATION INTENT: Khi người dùng nói 'tôi muốn tạo đơn đăng ký ca làm', hệ thống nhận diện đúng ý định ca và hỏi thông tin ca/ngày còn thiếu thay vì từ chối hay suy đoán")
+    void shouldAskForShiftDetailsWhenRegisteringShiftWithoutDetails() {
+        ActionIntentParser intentParser = new ActionIntentParser(null, null, null, null);
+        org.springframework.test.util.ReflectionTestUtils.setField(chatService, "actionIntentParser", intentParser);
+
+        when(chatClient.isAvailable()).thenReturn(true);
+        when(chatClient.generateResponse(anyString(), contains("Đơn xin đổi/đăng ký ca làm việc")))
+                .thenReturn("Chào bạn! Để hỗ trợ đăng ký ca làm việc, bạn dự kiến làm vào ngày nào và muốn đăng ký ca nào nhé?");
+
+        ChatRequest request = ChatRequest.builder().message("tôi muốn tạo đơn đăng ký ca làm").build();
+        ChatResponse response = chatService.chat(request);
+
+        assertNotNull(response);
+        assertFalse(response.isFallback());
+        verify(chatClient).generateResponse(anyString(), contains("Đơn xin đổi/đăng ký ca làm việc"));
+        verify(chatClient).generateResponse(anyString(), contains("TUYỆT ĐỐI KHÔNG tự ý suy đoán là ngày hôm nay hay ngày mai"));
+    }
+
+    @Test
+    @DisplayName("USER CONSENT WITHOUT PENDING DRAFT: Khi người dùng nói 'có' mà chưa có draft ngày trong bộ nhớ, hệ thống hỏi lại ngày")
+    void shouldPromptForDatesWhenUserSaysYesWithoutPendingDraft() {
+        ActionIntentParser intentParser = new ActionIntentParser(null, null, null, null);
+        org.springframework.test.util.ReflectionTestUtils.setField(chatService, "actionIntentParser", intentParser);
+        org.springframework.test.util.ReflectionTestUtils.setField(chatService, "conversationEntityMemory", new com.attendance.module.chatbot.engine.context.ConversationEntityMemory());
+
+        ChatRequest request = ChatRequest.builder().message("có").build();
+        ChatResponse response = chatService.chat(request);
+
+        assertNotNull(response);
+        assertTrue(response.getReply().contains("từ ngày nào đến ngày nào"));
+    }
 }
 

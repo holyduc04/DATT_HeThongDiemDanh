@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.Map;
 
 @RestController
-@RequestMapping("/api/v1/chatbot/actions")
+@RequestMapping({"/api/v1/chatbot/actions", "/api/v1/v1/chatbot/actions"})
 @RequiredArgsConstructor
 @Tag(name = "Chatbot Action Execution", description = "Thực thi các tác vụ CRUD do Chatbot khởi tạo qua Job nền bất đồng bộ")
 public class ChatbotActionController {

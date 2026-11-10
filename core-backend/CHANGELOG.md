@@ -1,5 +1,23 @@
 # Core Backend Changelog
 
+2026-11-10 ; Feature & Fix - Hoàn Thiện Cơ Chế Slot-Filling Cho Tác Vụ, Bổ Sung Ý Định Đăng Ký/Đổi Ca và Chống Suy Đoán Lịch Trình (IL-120)
+
+#### Mô tả:
+- **Cơ chế Thu thập Thông tin Còn thiếu (Slot-Filling) Tổng quát:**
+  - Cập nhật `ActionIntentParser`:
+    + Mở rộng `SHIFT_CHANGE_ACTION_INTENT` nhận diện đầy đủ các biến thể câu hỏi về ca: `đăng ký ca`, `đăng ký ca làm`, `chuyển ca`, `đổi ca`.
+    + Loại bỏ việc tự ý gán ngày giả định (`isDirectActionCommand`) trong `parseShiftChangeDraft`, `parseExplanationDraft`, `parseOvertimeDraft`. Khi người dùng nói chung chung mà chưa có ngày cụ thể, phương thức trả về `null` để chuyển sang luồng Slot-Filling hỏi lại thông tin.
+  - Cập nhật `PolicyChatService`:
+    + Trong `resolveActionConsultativeContext`: Phân nhánh rõ ràng từng loại tác vụ (đổi/đăng ký ca, nghỉ phép, giải trình, làm thêm giờ, đặt lịch hẹn), khai báo danh sách `missingSlots` tương ứng; không còn mặc định ép tất cả thành đơn xin nghỉ phép.
+    + Trong `buildUnifiedPrompt`: Khi `actionContext.requestedDates() == null`, chỉ dẫn chặt chẽ LLM hỏi lại người dùng các thông tin còn thiếu; nghiêm cấm tự ý gán cho ngày hôm nay hay ngày mai, nghiêm cấm tự kết luận nhân viên không có ca làm việc hay không thể nộp đơn.
+    + Bổ sung Quy tắc 15 trong `getSystemInstruction()` chuẩn hóa hành vi thu thập thông tin còn thiếu cho mọi loại tác vụ.
+- **Phòng vệ Đường dẫn Đa tầng (Defense in Depth):**
+  - Cấu hình `@RequestMapping({"/api/v1/chatbot/actions", "/api/v1/v1/chatbot/actions"})` tại `ChatbotActionController` hỗ trợ đồng thời cả endpoint chuẩn lẫn endpoint kép `/api/v1/v1/...` phòng ngừa cache trình duyệt.
+- **Kiểm thử:**
+  - Bổ sung unit tests trong `ActionIntentParserTest` và `PolicyChatServiceTest`, 25/25 tests PASS 100%.
+
+---
+
 2026-11-10 ; Architecture Boundary Refactoring & Fix - Phân Định Rõ Ràng Ranh Giới Engine CSDL và Model LLM & Khắc Phục Lỗi Bịa Đặt Lịch Làm Việc Khi Chưa Phân Ca (IL-119)
 
 #### Mô tả:

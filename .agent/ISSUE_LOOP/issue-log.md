@@ -1,5 +1,50 @@
 # Issue Log
 
+## IL-120 — Tổng quát hóa cơ chế Thu thập Thông tin còn thiếu (Slot-Filling) cho Tác vụ, hỗ trợ Đăng ký / Đổi ca làm việc và Triệt tiêu Hallucination suy đoán ngày ca
+
+- Status: Resolved
+- Severity: High
+- Module: core-backend / frontend / chatbot
+- Tags: `chatbot`, `action-intent`, `slot-filling`, `shift-change`, `shift-registration`, `missing-slots`, `docker-deployment`
+- First seen: 2026-11-10
+- Last seen: 2026-11-10
+- Recurrence: 0
+
+### Symptom
+1. Khi người dùng nhắn: *"tôi muốn tạo 1 đơn xin nghỉ phép"* hoặc *"tôi muốn tạo đơn đăng ký ca làm"* mà chưa cung cấp ngày làm việc hay ca cụ thể:
+   - Chatbot tự ý suy đoán và gán cho ngày hôm nay và ngày mai: *"Hôm nay (10/11/2026) bạn không có ca làm việc nào được phân bổ, và ngày mai (11/11/2026) cũng vậy. Do đó, bạn không thể tạo đơn đăng ký ca làm trong thời điểm này... / bạn không cần phải nộp đơn nghỉ phép..."*.
+   - Khi người dùng phản hồi *"có"*, chatbot lại lặp lại vòng luẩn quẩn và không mở được biểu mẫu xác nhận.
+2. Khi người dùng bấm nút *"Xác nhận gửi duyệt ngay"* trên giao diện frontend cũ, xuất hiện lỗi đỏ: `No static resource api/v1/v1/chatbot/actions/execute.`.
+
+### Root cause
+1. **Thiếu cơ chế Slot-Filling tổng quát & Inconsistency trong Action Intent Parser:**
+   - Trong `ActionIntentParser`: `SHIFT_CHANGE_ACTION_INTENT` chỉ bắt từ khóa `đổi ca`, bỏ sót `đăng ký ca`, `đăng ký ca làm`. Do đó câu nói "tôi muốn tạo đơn đăng ký ca làm" bị trôi khỏi bộ nhận diện ca và rơi vào hàm fallback mặc định.
+   - Hàm `resolveActionConsultativeContext` trong `PolicyChatService` mặc định khởi tạo `actionType = "CREATE_LEAVE_REQUEST"`, dẫn đến mọi câu hỏi hành động không khớp đều bị ép thành "Đơn xin nghỉ phép" kèm số dư phép năm 0 ngày.
+   - Các phương thức `parseShiftChangeDraft`, `parseExplanationDraft`, `parseOvertimeDraft` tồn tại nhánh `isDirectActionCommand` tự động gán ngày giả định `now().plusDays(1)` (ngày mai) hoặc `now().minusDays(1)` (hôm qua) thay vì trả về `null` để luồng tư vấn slot-filling tiếp quản.
+   - Trong `buildUnifiedPrompt`: Khi `actionContext.requestedDates() == null`, điều kiện `if (actionContext.isAllHoles() || !actionContext.hasShiftAssigned())` vẫn được chèn vào prompt, khiến LLM Gemini nhìn thấy trạng thái không có ca ở Mục 4 và tự ý suy đoán nhân viên đang hỏi về hôm nay/ngày mai.
+2. **Lỗi route lặp `/api/v1/v1/` và lệch phiên bản Frontend Container:**
+   - Phiên bản build cũ trên container Nginx của frontend gọi `/v1/chatbot/actions/execute` kết hợp tiền tố `baseURL: /api/v1` của `axiosClient` tạo thành `/api/v1/v1/chatbot/actions/execute`, trong khi backend chỉ lắng nghe `/api/v1/chatbot/actions`.
+
+### Resolution
+1. **Hoàn thiện Slot-Filling & Bổ sung Nhận diện Đăng ký / Đổi ca:**
+   - Cập nhật `SHIFT_CHANGE_ACTION_INTENT` trong `ActionIntentParser`: Nhận diện đầy đủ `đăng ký ca`, `đăng ký ca làm`, `chuyển ca`, `đổi ca`.
+   - Bỏ toàn bộ việc tự ý gán ngày giả định (`isDirectActionCommand`) trong `parseShiftChangeDraft`, `parseExplanationDraft`, `parseOvertimeDraft`; khi người dùng chưa cung cấp ngày, trả về `null` để luồng Slot-Filling hỏi lại thông tin.
+   - Cập nhật `resolveActionConsultativeContext`: Phân nhánh rõ ràng `CREATE_LEAVE_REQUEST`, `CREATE_SHIFT_CHANGE_REQUEST` (với danh sách `missingSlots: ["Ngày làm việc mong muốn", "Ca làm việc muốn đăng ký/chuyển sang"]`), `CREATE_ATTENDANCE_EXPLANATION`, `CREATE_OVERTIME_REGISTRATION`, `BOOK_APPOINTMENT_REQUEST`. Nếu không khớp loại tác vụ nào, trả về `null` thay vì ép thành đơn nghỉ phép.
+2. **Siết chặt Nguyên tắc Bắt buộc trong System Instruction & Prompt:**
+   - Trong `buildUnifiedPrompt`: Khi `actionContext.requestedDates() == null`, chỉ chèn chỉ dẫn thu thập thông tin còn thiếu:
+     `TÌNH TRẠNG THÔNG TIN: Nhân viên CHƯA CUNG CẤP CÁC THÔNG TIN BẮT BUỘC: ... TUYỆT ĐỐI KHÔNG tự ý suy đoán là ngày hôm nay hay ngày mai! TUYỆT ĐỐI KHÔNG tự kết luận là nhân viên không có ca làm việc hay không thể nộp đơn! BẮT BUỘC hỏi lại nhân viên các thông tin còn thiếu một cách tự nhiên, lịch sự...`.
+   - Bổ sung Quy tắc 15 trong System Instruction siết chặt hành vi thu thập thông tin còn thiếu cho mọi loại tác vụ.
+3. **Phòng vệ Đường dẫn Đa tầng (Defense in Depth):**
+   - Tại `ChatbotActionController`: Cấu hình `@RequestMapping({"/api/v1/chatbot/actions", "/api/v1/v1/chatbot/actions"})`, bảo đảm tương thích cả với client gọi đúng chuẩn `/api/v1/...` lẫn client cache cũ gọi `/api/v1/v1/...`.
+   - Build mới frontend (`npm run build`) và core-backend (`mvn package -DskipTests`), cập nhật tài nguyên vào container Docker.
+4. **Kiểm thử:**
+   - 25/25 unit tests trong `ActionIntentParserTest` và `PolicyChatServiceTest` PASS 100%.
+
+### Prevention / Verification
+- Mọi câu lệnh tác vụ khi thiếu tham số ngày/ca/lý do BẮT BUỘC phải qua pha Slot-Filling hỏi lại người dùng, không bao giờ tự ý lấy ngày hôm nay hoặc ngày mai để suy đoán thay cho người dùng.
+
+---
+
 ## IL-119 — Phân định ranh giới kiến trúc Engine CSDL và Model LLM: Chấm dứt tình trạng Engine can thiệp thô bạo thay thế Model và khắc phục lỗi khẳng định sai lịch làm việc khi chưa có ca phân bổ
 
 - Status: Resolved

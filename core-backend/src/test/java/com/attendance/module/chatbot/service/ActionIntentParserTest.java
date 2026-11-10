@@ -220,4 +220,16 @@ class ActionIntentParserTest {
         assertEquals("Khám răng", ActionIntentParser.extractReason("sửa lý do thành khám răng"));
         assertEquals("Đi khám bệnh", ActionIntentParser.extractReason("đi khám bệnh"));
     }
+
+    @Test
+    @DisplayName("hasActionIntent recognizes shift registration intent and parseActionDraft returns null when dates are missing")
+    void testShiftRegistrationIntent() {
+        assertTrue(actionIntentParser.hasActionIntent("tôi muốn tạo đơn đăng ký ca làm"));
+        assertTrue(actionIntentParser.hasActionIntent("tôi muốn đăng ký ca"));
+        assertTrue(actionIntentParser.hasActionIntent("tạo đơn đổi ca"));
+
+        // Khi người dùng chỉ nói chung chung chưa có ngày ca cụ thể -> parseActionDraft trả về null để luồng tư vấn slot-filling tiếp quản
+        ChatResponse.ActionDraft draft = actionIntentParser.parseActionDraft("tôi muốn tạo đơn đăng ký ca làm", testUser);
+        assertNull(draft);
+    }
 }

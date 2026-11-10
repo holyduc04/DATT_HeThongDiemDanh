@@ -204,6 +204,13 @@ public class PolicyChatService {
                             .sources(Collections.emptyList())
                             .contactAdvice(contactAdvice)
                             .build();
+                } else {
+                    return ChatResponse.builder()
+                            .reply("Để mình hỗ trợ tạo đơn giúp bạn, bạn vui lòng cho mình biết bạn dự kiến xin nghỉ từ ngày nào đến ngày nào (và lý do là gì) nhé?")
+                            .fallback(false)
+                            .sources(Collections.emptyList())
+                            .contactAdvice(contactAdvice)
+                            .build();
                 }
             }
 
@@ -867,15 +874,19 @@ public class PolicyChatService {
     }
 
     private ActionConsultativeContext resolveActionConsultativeContext(String userMessage, User currentUser) {
-        String actionType = "CREATE_LEAVE_REQUEST";
-        String actionTitle = "Đơn xin nghỉ phép / nghỉ ốm";
-        List<String> missingSlots = List.of("Mốc ngày bắt đầu và kết thúc nghỉ");
+        String actionType;
+        String actionTitle;
+        List<String> missingSlots;
         String identifiedReason = null;
 
-        if (userMessage.matches("(?iu).*(?:đổi ca).*")) {
+        if (userMessage.matches("(?iu).*(?:đổi ca|chuyển ca).*")) {
             actionType = "CREATE_SHIFT_CHANGE_REQUEST";
             actionTitle = "Đơn xin đổi ca làm việc";
-            missingSlots = List.of("Ngày và ca cần đổi", "Đồng nghiệp đổi ca cùng");
+            missingSlots = List.of("Ngày và ca cần đổi", "Đồng nghiệp đổi ca cùng (nếu đổi chéo)");
+        } else if (userMessage.matches("(?iu).*(?:đăng ký ca|xin ca|chọn ca).*")) {
+            actionType = "CREATE_SHIFT_CHANGE_REQUEST";
+            actionTitle = "Đơn xin đổi/đăng ký ca làm việc";
+            missingSlots = List.of("Ngày làm việc mong muốn", "Ca làm việc muốn đăng ký/chuyển sang");
         } else if (userMessage.matches("(?iu).*(?:giải trình|quên chấm công|quên điểm danh).*")) {
             actionType = "CREATE_ATTENDANCE_EXPLANATION";
             actionTitle = "Đơn giải trình chấm công";
@@ -888,6 +899,12 @@ public class PolicyChatService {
             actionType = "BOOK_APPOINTMENT_REQUEST";
             actionTitle = "Yêu cầu đặt lịch hẹn làm việc";
             missingSlots = List.of("Người cần hẹn", "Ngày và giờ hẹn");
+        } else if (userMessage.matches("(?iu).*(?:nghỉ|nghỉ phép|nghỉ ốm|phép năm|nghỉ việc riêng|nghỉ không lương|đơn nghỉ).*")) {
+            actionType = "CREATE_LEAVE_REQUEST";
+            actionTitle = "Đơn xin nghỉ phép / nghỉ ốm";
+            missingSlots = List.of("Mốc thời gian dự kiến nghỉ (từ ngày nào đến ngày nào)", "Lý do xin nghỉ");
+        } else {
+            return null;
         }
 
         if (ActionIntentParser.isReasonInput(userMessage) || userMessage.matches("(?iu).*(?:ốm|bệnh|cảm|sốt|đau|khám|mệt|việc gia đình|nhà có việc|đám cưới|đám tang).*")) {
@@ -963,9 +980,13 @@ public class PolicyChatService {
             sb.append(String.format("👉 Nếu bạn vẫn muốn tạo đơn gửi Quản lý %s để thông báo chính thức, bạn chỉ cần trả lời **'Có'** hoặc **'Tạo giúp tôi'** để mở biểu mẫu xác nhận nhé!",
                     ac.managerName()));
         } else {
-            sb.append(String.format("👉 **Hỗ trợ tạo đơn:** Bạn dự kiến xin nghỉ từ ngày nào (ví dụ: hôm nay %s hay cả ngày mai)? Bạn chỉ cần nhắn mốc ngày, mình sẽ kiểm tra lịch ca và lập sẵn đơn gửi Quản lý %s phê duyệt giúp bạn nhé!",
-                    LocalDate.now().format(DateTimeFormatter.ofPattern("dd/MM")),
-                    ac.managerName()));
+            if ("CREATE_LEAVE_REQUEST".equals(ac.actionType())) {
+                sb.append(String.format("👉 **Hỗ trợ tạo đơn:** Bạn dự kiến xin nghỉ từ ngày nào đến ngày nào (và lý do là gì)? Bạn chỉ cần cung cấp mốc ngày, mình sẽ kiểm tra lịch ca và lập sẵn đơn gửi Quản lý %s phê duyệt giúp bạn nhé!",
+                        ac.managerName()));
+            } else {
+                sb.append(String.format("👉 **Hỗ trợ chuẩn bị đơn:** Bạn vui lòng cung cấp thông tin về **%s** để mình kiểm tra và lập sẵn đơn gửi Quản lý %s phê duyệt giúp bạn nhé!",
+                        String.join(", ", ac.missingSlots()), ac.managerName()));
+            }
         }
         return sb.toString();
     }
@@ -1011,7 +1032,7 @@ public class PolicyChatService {
             }
 
             // Luôn nạp Lịch phân ca thực tế hôm nay & ngày mai
-            sb.append("4. LỊCH PHÂN CA THỰC TẾ:\n");
+            sb.append("4. LỊCH PHÂN CA THỰC TẾ HÔM NAY VÀ NGÀY MAI (CHỈ THAM CHIẾU KHI NGƯỜI DÙNG HỎI VỀ HÔM NAY HOẶC NGÀY MAI; TUYỆT ĐỐI KHÔNG DÙNG ĐỂ TỰ Ý SUY ĐOÁN KHI NGƯỜI DÙNG HỎI CHUNG CHUNG MÀ CHƯA NÊU NGÀY):\n");
             if (ctx.shift() != null && ctx.shift().hasShift() && ctx.shift().shift() != null) {
                 Shift shift = ctx.shift().shift();
                 sb.append(String.format("   - Hôm nay (%s): Ca %s (Giờ vào: %s - Giờ tan: %s, linh hoạt %d phút)\n",
@@ -1129,24 +1150,32 @@ public class PolicyChatService {
             sb.append("\n=== BỐI CẢNH TÁC VỤ & HƯỚNG DẪN TƯ VẤN (ACTION & WORKFLOW ASSISTANCE) ===\n")
               .append(String.format("- Tác vụ nhân viên đang quan tâm: %s\n", actionContext.actionTitle()))
               .append(String.format("- Người tiếp nhận phê duyệt theo phân cấp quản lý: Quản lý trực tiếp %s (Email công vụ: %s) - Phòng ban: %s\n",
-                      actionContext.managerName(), actionContext.managerEmail(), actionContext.managerDepartment()))
-              .append(String.format("- Số dư phép năm khả dụng hiện tại: %d ngày\n", actionContext.availableLeaveDays()));
+                      actionContext.managerName(), actionContext.managerEmail(), actionContext.managerDepartment()));
+            if ("CREATE_LEAVE_REQUEST".equals(actionContext.actionType())) {
+                sb.append(String.format("- Số dư phép năm khả dụng hiện tại: %d ngày\n", actionContext.availableLeaveDays()));
+            }
 
             if (actionContext.requestedDates() != null) {
                 sb.append(String.format("- Mốc thời gian nhân viên đề cập: %s\n", actionContext.requestedDates()));
-            }
-            if (actionContext.shiftSummary() != null) {
-                sb.append(String.format("- Lịch ca phân bổ thực tế: %s\n", actionContext.shiftSummary()));
-            }
-
-            if (actionContext.isAllHoles() || !actionContext.hasShiftAssigned()) {
-                sb.append("- TÌNH TRẠNG LỊCH TRÌNH: Ngày này nhân viên KHÔNG CÓ CA LÀM VIỆC ĐƯỢC PHÂN CÔNG trên hệ thống. Nhân viên KHÔNG CẦN PHẢI NỘP ĐƠN NGHỈ và KHÔNG BỊ TRỪ PHÉP hay tính nghỉ không hưởng lương.\n");
-            } else {
-                sb.append(String.format("- Số ngày công trừ phép dự kiến: %d ngày | Hình thức đề xuất: %s\n",
-                        actionContext.deductibleWorkingDays(), actionContext.recommendedLeaveType()));
-                if (actionContext.isShortNotice()) {
-                    sb.append(String.format("- Lưu ý thời hạn báo trước: Còn %.1f giờ (dưới 24h quy định).\n", actionContext.advanceNoticeHours()));
+                if (actionContext.shiftSummary() != null) {
+                    sb.append(String.format("- Lịch ca phân bổ thực tế vào mốc ngày này: %s\n", actionContext.shiftSummary()));
                 }
+
+                if (actionContext.isAllHoles() || !actionContext.hasShiftAssigned()) {
+                    sb.append("- TÌNH TRẠNG LỊCH TRÌNH: Vào mốc ngày nhân viên yêu cầu, nhân viên KHÔNG CÓ CA LÀM VIỆC ĐƯỢC PHÂN CÔNG trên hệ thống. Nhân viên KHÔNG BẮT BUỘC PHẢI NỘP ĐƠN NGHỈ và KHÔNG BỊ TRỪ PHÉP hay tính nghỉ không hưởng lương.\n");
+                } else {
+                    sb.append(String.format("- Số ngày công trừ phép dự kiến: %d ngày | Hình thức đề xuất: %s\n",
+                            actionContext.deductibleWorkingDays(), actionContext.recommendedLeaveType()));
+                    if (actionContext.isShortNotice()) {
+                        sb.append(String.format("- Lưu ý thời hạn báo trước: Còn %.1f giờ (dưới 24h quy định).\n", actionContext.advanceNoticeHours()));
+                    }
+                }
+            } else {
+                sb.append(String.format("- TÌNH TRẠNG THÔNG TIN: Nhân viên CHƯA CUNG CẤP CÁC THÔNG TIN BẮT BUỘC: %s.\n",
+                        String.join(", ", actionContext.missingSlots())));
+                sb.append("- NGUYÊN TẮC BẮT BUỘC: TUYỆT ĐỐI KHÔNG tự ý suy đoán là ngày hôm nay hay ngày mai! TUYỆT ĐỐI KHÔNG tự kết luận là nhân viên không có ca làm việc hay không thể nộp đơn!\n");
+                sb.append("- NHIỆM VỤ CỦA TRỢ LÝ: BẮT BUỘC hỏi lại nhân viên các thông tin còn thiếu một cách tự nhiên, lịch sự (ví dụ: ngày làm việc, ca mong muốn, lý do...) để hỗ trợ chuẩn bị đơn.\n");
+                sb.append("- TUYỆT ĐỐI KHÔNG bảo nhân viên trả lời 'Có' hoặc 'Tạo giúp tôi' khi chưa có thông tin cụ thể!\n");
             }
 
             if (actionContext.identifiedReason() != null && !actionContext.identifiedReason().isBlank() && !actionContext.identifiedReason().equalsIgnoreCase("Việc cá nhân")) {
@@ -1158,12 +1187,12 @@ public class PolicyChatService {
 
             sb.append("\n👉 CHỈ DẪN TRẢ LỜI CỦA TRỢ LÝ AI (HÀNH XỬ CHUẨN MỰC BỘ NÃO MODEL):\n")
               .append("1. Phong thái giao tiếp: Thấu cảm, chu đáo, tự nhiên, chuyên nghiệp (ví dụ: nếu nhân viên ốm đau/khám bệnh, gửi lời hỏi thăm sức khỏe và khuyên giữ gìn sức khỏe; nếu việc gia đình/đổi ca, thể hiện tinh thần sẵn sàng hỗ trợ).\n")
-              .append("2. TUYỆT ĐỐI TRUNG THỰC VỚI SỰ THẬT CSDL: Nếu nhân viên không có ca làm việc, giải thích rõ rằng ngày mai bạn chưa có ca phân bổ nên không cần nộp đơn và không bị trừ phép. Không tự bịa ra 'có lịch làm việc'.\n")
+              .append("2. THU THẬP THÔNG TIN CÒN THIẾU KHI CHƯA ĐỦ THÔNG TIN:\n")
+              .append("   - Nếu nhân viên CHƯA NÊU MỐC NGÀY NGHỈ: BẮT BUỘC phải hỏi lại nhân viên: 'Bạn dự kiến muốn xin nghỉ từ ngày nào đến ngày nào (và lý do là gì) để mình kiểm tra lịch ca và lập đơn giúp bạn nhé?'. TUYỆT ĐỐI KHÔNG tự ý suy diễn là hôm nay hay ngày mai! TUYỆT ĐỐI KHÔNG tự kết luận là không có ca phân bổ hay không cần nộp đơn! TUYỆT ĐỐI KHÔNG bảo nhân viên trả lời 'Có' hoặc 'Tạo giúp tôi' khi chưa có mốc ngày nghỉ!\n")
+              .append("   - Nếu nhân viên ĐÃ NÊU MỐC NGÀY NGHỈ: Áp dụng trung thực sự thật CSDL theo tình trạng lịch trình ở trên (nếu ngày đó không có ca thì giải thích là ngày đó không có ca phân bổ).\n")
               .append(String.format("3. Trả lời rõ ràng: Quản lý tiếp nhận phê duyệt là %s (email %s).\n",
                       actionContext.managerName(), actionContext.managerEmail()))
-              .append("4. Nếu nhân viên đã nêu lý do (như đi khám bệnh, ốm, việc gia đình), TUYỆT ĐỐI KHÔNG hỏi lại 'Bạn dự kiến nghỉ vì lý do gì'.\n")
-              .append(String.format("5. Hướng dẫn bước tiếp theo: Nếu nhân viên vẫn muốn gửi thông báo/lập đơn gửi Quản lý %s để quản lý nắm được kế hoạch, chỉ cần nhắc họ trả lời 'Có' hoặc 'Tạo giúp tôi' để hệ thống mở biểu mẫu xác nhận.\n",
-                      actionContext.managerName()));
+              .append("4. Nếu nhân viên đã nêu lý do (như đi khám bệnh, ốm, việc gia đình), TUYỆT ĐỐI KHÔNG hỏi lại 'Bạn dự kiến nghỉ vì lý do gì'.\n");
         }
 
         sb.append("\n=== CÂU HỎI CỦA NHÂN VIÊN ===\n").append(userMessage);
@@ -1287,6 +1316,12 @@ public class PolicyChatService {
                    - TUYỆT ĐỐI KHÔNG trả lời chung chung mơ hồ như "Theo quy chế của công ty" mà không nêu tên văn bản và ngày áp dụng!
                    - Khi giải thích các trường hợp người dùng thắc mắc về sự thay đổi so với quy định cũ (ví dụ: trước đây phạt 50.000 VNĐ, thời gian ân hạn 5 phút; giờ tăng lên 150.000 VNĐ, thời gian linh hoạt 15 phút): BẮT BUỘC giải thích rõ ràng rằng đây là quy định mới nhất được sửa đổi, bổ sung theo văn bản trên có hiệu lực từ ngày đó để nhân viên không theo dõi thường xuyên vẫn nắm bắt được căn cứ pháp lý nội bộ và không bị bất ngờ.
                     - Khi người dùng hỏi câu hỏi tiếp nối về quy chế vừa nói (ví dụ: "quy chế này đc áp dụng từ bao giờ, văn bản nào ?", "áp dụng khi nào", "ở văn bản nào"): BẮT BUỘC trả lời thẳng thắn và trực diện: Nêu rõ Tên văn bản quy chế và Ngày áp dụng / có hiệu lực từ khối bối cảnh RAG (ví dụ: "Quy định này thuộc văn bản **'Quy chế mới về thời gian làm việc'**, áp dụng từ ngày **05/11/2026**..."), đồng thời tóm tắt lại điều khoản quy định (cho phép muộn tối đa 15 phút, quá 15 phút phạt 150.000 VNĐ). Tuyệt đối không trả lời lảng tránh hay rơi vào câu thoại thiếu thông tin!
+                15. XỬ LÝ Ý ĐỊNH TẠO ĐƠN & THU THẬP THÔNG TIN CÒN THIẾU (ACTION & MISSING SLOTS):
+                    - Khi nhân viên bày tỏ nguyện vọng tạo đơn / xin nghỉ / đổi ca / đăng ký ca / giải trình (ví dụ: "tôi muốn tạo 1 đơn xin nghỉ phép", "tôi muốn làm đơn nghỉ", "tôi muốn tạo đơn đăng ký ca làm", "tôi muốn đổi ca"):
+                      + NẾU THIẾU THÔNG TIN (chưa có mốc ngày bắt đầu/kết thúc, ca làm việc hoặc lý do): BẮT BUỘC phải hỏi lại nhân viên một cách tự nhiên và lịch sự để thu thập thông tin còn thiếu (ví dụ: hỏi ngày cần nghỉ/đổi ca, ca muốn đăng ký/đổi sang, lý do...).
+                      + TUYỆT ĐỐI KHÔNG tự ý suy đoán là ngày hôm nay hay ngày mai!
+                      + TUYỆT ĐỐI KHÔNG tự kết luận là nhân viên không có ca làm việc hay không thể nộp đơn khi nhân viên chưa nêu mốc ngày hoặc ca làm việc cụ thể!
+                      + TUYỆT ĐỐI KHÔNG hướng dẫn nhân viên trả lời 'Có' hoặc 'Tạo giúp tôi' khi chưa có thông tin ngày/ca cụ thể!
                 """;
     }
 

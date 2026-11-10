@@ -66,8 +66,9 @@ public class ActionIntentParser {
     );
 
     private static final Pattern SHIFT_CHANGE_ACTION_INTENT = Pattern.compile(
-            "(?iu).*(?:tạo đơn|lập đơn|xin|đăng ký|muốn|cần)\\s+đổi ca.*"
-            + "|(?iu).*đổi ca\\s+(?:từ|sang|ngày|cho).*"
+            "(?iu).*(?:tạo đơn|lập đơn|xin|đăng ký|muốn|cần)\\s+(?:đổi ca|đăng ký ca|chuyển ca|xếp ca).*"
+            + "|(?iu).*(?:đổi ca|chuyển ca|đăng ký ca)\\s+(?:từ|sang|ngày|cho|làm).*"
+            + "|(?iu).*đăng ký ca làm.*"
     );
 
     private static final Pattern APPOINTMENT_INTENT = Pattern.compile(
@@ -508,8 +509,6 @@ public class ActionIntentParser {
             date = LocalDate.now().minusDays(1);
         } else if (message.toLowerCase().contains("hôm nay")) {
             date = LocalDate.now();
-        } else if (isDirectActionCommand(message)) {
-            date = LocalDate.now().minusDays(1);
         } else {
             return null;
         }
@@ -554,8 +553,6 @@ public class ActionIntentParser {
             date = LocalDate.now().plusDays(1);
         } else if (message.toLowerCase().contains("hôm nay")) {
             date = LocalDate.now();
-        } else if (isDirectActionCommand(message)) {
-            date = LocalDate.now().plusDays(1);
         } else {
             return null;
         }
@@ -590,8 +587,6 @@ public class ActionIntentParser {
             date = LocalDate.now();
         } else if (message.toLowerCase().contains("ngày mai")) {
             date = LocalDate.now().plusDays(1);
-        } else if (isDirectActionCommand(message)) {
-            date = LocalDate.now();
         } else {
             return null;
         }
