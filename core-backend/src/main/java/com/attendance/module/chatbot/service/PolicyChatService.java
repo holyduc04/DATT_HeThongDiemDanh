@@ -327,8 +327,9 @@ public class PolicyChatService {
                             .contactAdvice(contactAdvice)
                             .build();
                 } else {
-                    // TRACK 2: Bày tỏ nhu cầu ("tôi muốn xin nghỉ ngày mai", "tôi muốn nghỉ phép...")
-                    // 👉 THẨM ĐỊNH 5 ĐIỀU KIỆN PHỤ THUỘC & TƯ VẤN TRƯỚC, TUYỆT ĐỐI KHÔNG hiện form ngay!
+                    // TRACK 2: Bày tỏ nhu cầu ("tôi muốn xin nghỉ ngày mai", "tôi chỉ xin nghỉ ngày mai để đi khám...")
+                    // 👉 ENGINE THẨM ĐỊNH SỰ THẬT & ĐIỀU KIỆN TIÊN QUYẾT, SAU ĐÓ CHUYỂN TOÀN BỘ SỰ THẬT CHO MODEL (GEMINI) TƯ VẤN TỰ NHIÊN!
+                    // TUYỆT ĐỐI KHÔNG DÙNG ENGINE HARDCODE TEMPLATE ĐỂ THAY THẾ MODEL!
                     if (ActionType.CREATE_LEAVE_REQUEST.name().equals(draft.getActionType())
                             && actionDependencyEvaluator != null && currentUser != null) {
                         try {
@@ -344,18 +345,11 @@ public class PolicyChatService {
                                 var report = actionDependencyEvaluator.evaluateLeaveDependencies(
                                         currentUser, start, end, reason, hasExplicitReason);
 
-                                if (report.isAllHoles()) {
-                                    // Trường hợp toàn bộ thời gian rơi vào ngày nghỉ ca / ngày lễ -> Không cần nộp đơn
-                                    return ChatResponse.builder()
-                                            .reply(report.getFormattedAdvisoryText())
-                                            .fallback(false)
-                                            .sources(Collections.emptyList())
-                                            .contactAdvice(contactAdvice)
-                                            .build();
-                                }
-
                                 draft.getPayload().put("managerName", report.getManagerName());
                                 draft.getPayload().put("managerEmail", report.getManagerEmail());
+                                draft.getPayload().put("hasShiftAssigned", report.isHasShiftAssigned());
+                                draft.getPayload().put("deductibleWorkingDays", report.getDeductibleWorkingDays());
+                                draft.getPayload().put("isAllHoles", report.isAllHoles());
 
                                 if (report.isOutOfBalance()) {
                                     draft.getPayload().put("leaveTypeName", report.getRecommendedLeaveType());
@@ -364,60 +358,51 @@ public class PolicyChatService {
                                             + " do số dư phép năm khả dụng (0 ngày) không đủ để trừ.");
                                 }
 
-                                if (!hasExplicitReason) {
-                                    // Đánh dấu đang chờ người dùng cung cấp lý do
-                                    draft.setStatus("AWAITING_REASON");
-                                } else {
-                                    draft.setStatus("READY_TO_SUBMIT");
-                                }
+                                draft.setStatus(hasExplicitReason ? "READY_TO_SUBMIT" : "AWAITING_REASON");
 
                                 if (conversationEntityMemory != null) {
                                     conversationEntityMemory.setPendingDraft(currentUser.getId(), draft);
                                 }
 
-                                return ChatResponse.builder()
-                                        .reply(report.getFormattedAdvisoryText())
-                                        .fallback(false)
-                                        .sources(Collections.emptyList())
-                                        .contactAdvice(contactAdvice)
-                                        .build();
+                                String shiftSummary = report.isHasShiftAssigned()
+                                        ? String.format("Ca %s (%s)", report.getShiftName(), report.getShiftTime())
+                                        : "Không có ca làm việc nào được phân công trên hệ thống (ngày nghỉ theo lịch)";
+
+                                String effectiveReason = (reason != null && !reason.isBlank() && !reason.equalsIgnoreCase("Việc cá nhân"))
+                                        ? reason
+                                        : ActionIntentParser.extractReason(userMessage);
+
+                                actionConsultativeContext = new ActionConsultativeContext(
+                                        draft.getActionType(),
+                                        draft.getTitle(),
+                                        report.getManagerName(),
+                                        report.getManagerEmail(),
+                                        currentUser.getDepartmentEntity() != null ? currentUser.getDepartmentEntity().getDepartmentName() : "Phòng ban",
+                                        effectiveReason,
+                                        Collections.emptyList(),
+                                        report.getAvailableLeaveDays(),
+                                        report.isHasShiftAssigned(),
+                                        shiftSummary,
+                                        report.isAllHoles(),
+                                        report.getDeductibleWorkingDays(),
+                                        report.isOutOfBalance(),
+                                        report.getRecommendedLeaveType(),
+                                        report.getAdvanceNoticeHours(),
+                                        report.isShortNotice(),
+                                        start.format(DATE_FMT) + (start.equals(end) ? "" : " - " + end.format(DATE_FMT))
+                                );
                             }
                         } catch (Exception e) {
                             log.warn("Lỗi thẩm định điều kiện tiên quyết đơn nghỉ Track 2: {}", e.getMessage());
                         }
                     }
 
-                    // Fallback tư vấn nếu không phân giải được ngày
+                    if (actionConsultativeContext == null) {
+                        actionConsultativeContext = resolveActionConsultativeContext(userMessage, currentUser);
+                    }
                     if (conversationEntityMemory != null && currentUser != null) {
                         conversationEntityMemory.setPendingDraft(currentUser.getId(), draft);
                     }
-
-                    StringBuilder advisory = new StringBuilder();
-                    advisory.append("Chào bạn, về việc bạn có nguyện vọng xin nghỉ:\n\n");
-                    advisory.append("1. **Tự thực hiện trên hệ thống:** Bạn có thể chủ động nộp đơn tại mục **Nghỉ phép** trên menu hệ thống.\n");
-                    advisory.append("2. **Báo cáo quản lý:** Bạn nên trao đổi trước hoặc thông báo cho Quản lý trực tiếp để sắp xếp công việc đột xuất.\n");
-
-                    if (draft.getPayload() != null) {
-                        Object deductObj = draft.getPayload().get("actualDeductibleDays");
-                        Object availObj = draft.getPayload().get("availableLeaveDays");
-                        int deduct = deductObj instanceof Number n ? n.intValue() : 1;
-                        long avail = availObj instanceof Number n ? n.longValue() : 0;
-
-                        advisory.append(String.format("3. **Thông tin số dư phép:** Dự kiến thời gian bạn cần nghỉ là **%d ngày**, số phép năm khả dụng hiện có là **%d ngày**.%s\n",
-                                deduct, avail, (deduct > avail ? " *(Nếu tạo đơn, phần vượt sẽ tính nghỉ không lương)*" : "")));
-                        if (draft.getPayload().get("exemptExplanation") != null) {
-                            advisory.append("   - *Lưu ý đục lỗ:* ").append(draft.getPayload().get("exemptExplanation")).append(" (miễn trừ không tính phép).\n");
-                        }
-                    }
-
-                    advisory.append("\n👉 **Gợi ý hỗ trợ:** Nếu bạn đang bận hoặc muốn xử lý nhanh, mình có thể **tạo sẵn đơn xin nghỉ phép** giúp bạn ngay tại đây. **Bạn có muốn mình tạo đơn giúp bạn không?** *(Trả lời 'Có' hoặc 'Tạo giúp tôi' để mở biểu mẫu)*.");
-
-                    return ChatResponse.builder()
-                            .reply(advisory.toString())
-                            .fallback(false)
-                            .sources(Collections.emptyList())
-                            .contactAdvice(contactAdvice)
-                            .build();
                 }
             } else {
                 // TRACK 3: Người dùng có ý định hành động nhưng chưa có mốc ngày cụ thể, HOẶC đang hỏi tư vấn / quy trình / người tiếp nhận
@@ -854,8 +839,32 @@ public class PolicyChatService {
             String managerDepartment,
             String identifiedReason,
             List<String> missingSlots,
-            long availableLeaveDays
-    ) {}
+            long availableLeaveDays,
+            boolean hasShiftAssigned,
+            String shiftSummary,
+            boolean isAllHoles,
+            int deductibleWorkingDays,
+            boolean isOutOfBalance,
+            String recommendedLeaveType,
+            double advanceNoticeHours,
+            boolean isShortNotice,
+            String requestedDates
+    ) {
+        public ActionConsultativeContext(
+                String actionType,
+                String actionTitle,
+                String managerName,
+                String managerEmail,
+                String managerDepartment,
+                String identifiedReason,
+                List<String> missingSlots,
+                long availableLeaveDays
+        ) {
+            this(actionType, actionTitle, managerName, managerEmail, managerDepartment,
+                    identifiedReason, missingSlots, availableLeaveDays,
+                    false, "Chưa xác định", false, 0, false, "Nghỉ phép năm", 0.0, false, null);
+        }
+    }
 
     private ActionConsultativeContext resolveActionConsultativeContext(String userMessage, User currentUser) {
         String actionType = "CREATE_LEAVE_REQUEST";
@@ -924,16 +933,40 @@ public class PolicyChatService {
             sb.append("Chào bạn,\n\n");
         }
 
-        sb.append(String.format("👤 **Người tiếp nhận phê duyệt:** Bạn có thể liên hệ trực tiếp với Quản lý của bạn là **%s** qua email **%s** để thông báo về việc này.\n\n",
+        if (ac.requestedDates() != null) {
+            if (!ac.hasShiftAssigned() || ac.isAllHoles()) {
+                sb.append(String.format("📅 **Về lịch làm việc:** Hệ thống kiểm tra thấy ngày **%s** bạn **chưa có ca làm việc nào được phân công** trên hệ thống.\n",
+                        ac.requestedDates()));
+                sb.append("🎉 **Bạn không cần phải nộp đơn xin nghỉ** vì bạn không có ca làm việc vào ngày này, và sẽ không bị trừ ngày phép hay tính nghỉ không hưởng lương.\n\n");
+            } else {
+                sb.append(String.format("📅 **Về lịch làm việc:** Ngày làm việc của bạn theo ca **%s**.\n", ac.shiftSummary()));
+                if (ac.isOutOfBalance()) {
+                    sb.append(String.format("💰 **Số dư phép năm:** Hiện còn **%d ngày**, đơn này sẽ tính là **%s**.\n",
+                            ac.availableLeaveDays(), ac.recommendedLeaveType()));
+                } else {
+                    sb.append(String.format("💰 **Số dư phép năm:** Bạn còn **%d ngày** khả dụng (đủ để trừ %d ngày nghỉ).\n",
+                            ac.availableLeaveDays(), ac.deductibleWorkingDays()));
+                }
+            }
+        }
+
+        sb.append(String.format("👤 **Người tiếp nhận phê duyệt:** Quản lý trực tiếp của bạn là **%s** (Email công vụ: %s).\n\n",
                 ac.managerName(), ac.managerEmail()));
 
         if (ac.identifiedReason() != null && (ac.identifiedReason().toLowerCase().contains("ốm") || ac.identifiedReason().toLowerCase().contains("khám"))) {
             sb.append("📋 **Về chế độ nghỉ ốm:** Nếu bạn đi khám và có giấy xác nhận nghỉ việc hưởng BHXH (mẫu C65-HD) từ cơ sở khám chữa bệnh, bạn sẽ được quỹ BHXH chi trả chế độ theo quy định của nhà nước và công ty.\n\n");
+        } else if (ac.identifiedReason() != null && !ac.identifiedReason().isBlank() && !ac.identifiedReason().equalsIgnoreCase("Việc cá nhân")) {
+            sb.append(String.format("📝 **Lý do dự kiến:** %s.\n\n", ac.identifiedReason()));
         }
 
-        sb.append(String.format("👉 **Hỗ trợ tạo đơn:** Bạn dự kiến xin nghỉ từ ngày nào (ví dụ: hôm nay %s hay cả ngày mai)? Bạn chỉ cần nhắn mốc ngày, mình sẽ kiểm tra lịch ca và lập sẵn đơn gửi Quản lý %s phê duyệt giúp bạn nhé!",
-                LocalDate.now().format(DateTimeFormatter.ofPattern("dd/MM")),
-                ac.managerName()));
+        if (ac.requestedDates() != null) {
+            sb.append(String.format("👉 Nếu bạn vẫn muốn tạo đơn gửi Quản lý %s để thông báo chính thức, bạn chỉ cần trả lời **'Có'** hoặc **'Tạo giúp tôi'** để mở biểu mẫu xác nhận nhé!",
+                    ac.managerName()));
+        } else {
+            sb.append(String.format("👉 **Hỗ trợ tạo đơn:** Bạn dự kiến xin nghỉ từ ngày nào (ví dụ: hôm nay %s hay cả ngày mai)? Bạn chỉ cần nhắn mốc ngày, mình sẽ kiểm tra lịch ca và lập sẵn đơn gửi Quản lý %s phê duyệt giúp bạn nhé!",
+                    LocalDate.now().format(DateTimeFormatter.ofPattern("dd/MM")),
+                    ac.managerName()));
+        }
         return sb.toString();
     }
 
@@ -1098,18 +1131,38 @@ public class PolicyChatService {
               .append(String.format("- Người tiếp nhận phê duyệt theo phân cấp quản lý: Quản lý trực tiếp %s (Email công vụ: %s) - Phòng ban: %s\n",
                       actionContext.managerName(), actionContext.managerEmail(), actionContext.managerDepartment()))
               .append(String.format("- Số dư phép năm khả dụng hiện tại: %d ngày\n", actionContext.availableLeaveDays()));
-            if (actionContext.identifiedReason() != null) {
-                sb.append(String.format("- Lý do nhân viên đã nêu trong hội thoại: %s\n", actionContext.identifiedReason()));
+
+            if (actionContext.requestedDates() != null) {
+                sb.append(String.format("- Mốc thời gian nhân viên đề cập: %s\n", actionContext.requestedDates()));
+            }
+            if (actionContext.shiftSummary() != null) {
+                sb.append(String.format("- Lịch ca phân bổ thực tế: %s\n", actionContext.shiftSummary()));
+            }
+
+            if (actionContext.isAllHoles() || !actionContext.hasShiftAssigned()) {
+                sb.append("- TÌNH TRẠNG LỊCH TRÌNH: Ngày này nhân viên KHÔNG CÓ CA LÀM VIỆC ĐƯỢC PHÂN CÔNG trên hệ thống. Nhân viên KHÔNG CẦN PHẢI NỘP ĐƠN NGHỈ và KHÔNG BỊ TRỪ PHÉP hay tính nghỉ không hưởng lương.\n");
+            } else {
+                sb.append(String.format("- Số ngày công trừ phép dự kiến: %d ngày | Hình thức đề xuất: %s\n",
+                        actionContext.deductibleWorkingDays(), actionContext.recommendedLeaveType()));
+                if (actionContext.isShortNotice()) {
+                    sb.append(String.format("- Lưu ý thời hạn báo trước: Còn %.1f giờ (dưới 24h quy định).\n", actionContext.advanceNoticeHours()));
+                }
+            }
+
+            if (actionContext.identifiedReason() != null && !actionContext.identifiedReason().isBlank() && !actionContext.identifiedReason().equalsIgnoreCase("Việc cá nhân")) {
+                sb.append(String.format("- Lý do nhân viên đã nêu trong hội thoại: %s (ĐÃ RÕ RÀNG, TUYỆT ĐỐI KHÔNG HỎI LẠI LÝ DO NÀY!)\n", actionContext.identifiedReason()));
             }
             if (!actionContext.missingSlots().isEmpty()) {
                 sb.append(String.format("- Thông tin còn thiếu để có thể lập đơn: %s\n", String.join(", ", actionContext.missingSlots())));
             }
-            sb.append("\n👉 CHỈ DẪN TRẢ LỜI CỦA TRỢ LÝ AI:\n")
+
+            sb.append("\n👉 CHỈ DẪN TRẢ LỜI CỦA TRỢ LÝ AI (HÀNH XỬ CHUẨN MỰC BỘ NÃO MODEL):\n")
               .append("1. Phong thái giao tiếp: Thấu cảm, chu đáo, tự nhiên, chuyên nghiệp (ví dụ: nếu nhân viên ốm đau/khám bệnh, gửi lời hỏi thăm sức khỏe và khuyên giữ gìn sức khỏe; nếu việc gia đình/đổi ca, thể hiện tinh thần sẵn sàng hỗ trợ).\n")
-              .append(String.format("2. Trả lời trực tiếp và rõ ràng câu hỏi của nhân viên (ví dụ: thông tin Quản lý tiếp nhận phê duyệt là %s, email %s).\n",
+              .append("2. TUYỆT ĐỐI TRUNG THỰC VỚI SỰ THẬT CSDL: Nếu nhân viên không có ca làm việc, giải thích rõ rằng ngày mai bạn chưa có ca phân bổ nên không cần nộp đơn và không bị trừ phép. Không tự bịa ra 'có lịch làm việc'.\n")
+              .append(String.format("3. Trả lời rõ ràng: Quản lý tiếp nhận phê duyệt là %s (email %s).\n",
                       actionContext.managerName(), actionContext.managerEmail()))
-              .append("3. Vận dụng kiến thức quy chế trích xuất từ văn bản quy chế RAG ở trên (ví dụ: chế độ nghỉ ốm đau BHXH cần giấy chứng nhận nghỉ việc hưởng BHXH mẫu C65-HD từ cơ sở khám chữa bệnh; thời hạn báo trước).\n")
-              .append(String.format("4. Khéo léo nhắc nhân viên: nếu muốn Trợ lý lập sẵn đơn gửi Quản lý %s phê duyệt ngay trên hệ thống, nhân viên chỉ cần cung cấp mốc ngày dự kiến nghỉ.\n",
+              .append("4. Nếu nhân viên đã nêu lý do (như đi khám bệnh, ốm, việc gia đình), TUYỆT ĐỐI KHÔNG hỏi lại 'Bạn dự kiến nghỉ vì lý do gì'.\n")
+              .append(String.format("5. Hướng dẫn bước tiếp theo: Nếu nhân viên vẫn muốn gửi thông báo/lập đơn gửi Quản lý %s để quản lý nắm được kế hoạch, chỉ cần nhắc họ trả lời 'Có' hoặc 'Tạo giúp tôi' để hệ thống mở biểu mẫu xác nhận.\n",
                       actionContext.managerName()));
         }
 

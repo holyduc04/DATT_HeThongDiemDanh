@@ -1,5 +1,52 @@
 # Issue Log
 
+## IL-119 — Phân định ranh giới kiến trúc Engine CSDL và Model LLM: Chấm dứt tình trạng Engine can thiệp thô bạo thay thế Model và khắc phục lỗi khẳng định sai lịch làm việc khi chưa có ca phân bổ
+
+- Status: Resolved
+- Severity: Critical
+- Module: core-backend / chatbot
+- Tags: `chatbot`, `action-engine`, `llm-boundary`, `shift-schedule`, `truthful-ground-truth`, `hole-punching`
+- First seen: 2026-11-10
+- Last seen: 2026-11-10
+- Recurrence: 0
+
+### Symptom
+1. Khi người dùng nhắn câu bày tỏ nhu cầu xin nghỉ kèm lý do tự nhiên (ví dụ: *"tôi chỉ xin nghỉ ngày mai để đi khám tổng quát xem bị bệnh gì thôi"*), hệ thống chatbot trả lời bằng văn bản mẫu tĩnh (canned template) do Java code tự sinh: *"Chào bạn, ngày mai bạn có lịch làm việc (tính theo ngày công chuẩn). Tuy nhiên: ... Bạn dự kiến nghỉ vì lý do gì (ví dụ: việc gia đình, đi khám bệnh...) để mình hỗ trợ chuẩn bị đơn..."*.
+2. Phản hồi mâu thuẫn và sai sự thật với cơ sở dữ liệu: Trên thực tế trong bảng `user_shift_schedules`, nhân viên chưa được phân bổ bất kỳ ca làm việc nào cho ngày mai (giao diện cá nhân hiển thị *"Chưa có ca phân công"* và không thể check-in), nhưng chatbot lại tự ý phán *"ngày mai bạn có lịch làm việc (tính theo ngày công chuẩn)"*, tính trừ 1 ngày công và dọa chuyển sang *"Nghỉ không hưởng lương"* do quỹ phép năm bằng 0.
+3. Bot lặp lại câu hỏi lý do ngô nghê dù người dùng vừa nêu rõ lý do *"để đi khám tổng quát xem bị bệnh gì thôi"*, do regex chỉ bắt các từ khóa hạn hẹp như `vì`, `do`, `lý do là`.
+
+### Root cause
+1. **Vi phạm nguyên tắc phân định kiến trúc ("Kiến trúc chuẩn, đừng để Engine làm việc của Model"):**
+   - Trong Track 2 (`PolicyChatService.java`), khi phát hiện ý định hành động nhưng chưa phải lệnh tạo trực tiếp (`!isDirect`), hệ thống đã gọi `actionDependencyEvaluator.evaluateLeaveDependencies()` rồi lập tức `return ChatResponse.builder().reply(report.getFormattedAdvisoryText()).build()`.
+   - Toàn bộ luồng giao tiếp đàm thoại tự nhiên, thấu cảm và suy luận bối cảnh của Model (Gemini LLM) bị chặn đứng hoàn toàn bởi chuỗi `StringBuilder` thô cứng viết bằng Java backend.
+2. **Bịa đặt lịch làm việc và khấu trừ phép sai quy chế:**
+   - Trong `AtomicScheduleSegmenter.java` và `ActionDependencyEvaluator.java`, khi không tìm thấy bản ghi trong `user_shift_schedules`, hệ thống fallback sang giả định ngày công chuẩn hành chính tuần (`workingDayService.isWorkingDay(cur)`).
+   - Dẫn đến việc nhân viên không có ca làm việc nào (ngày nghỉ tự nhiên theo lịch) nhưng vẫn bị tính là có lịch làm việc, bị trừ phép và bị cảnh báo sai sang nghỉ không lương.
+3. **Regex trích xuất lý do mong manh:**
+   - `ActionIntentParser` chỉ nhận diện các tiền tố `vì`, `do`, `lý do là`, bỏ sót liên từ chỉ mục đích/lý do phổ biến trong tiếng Việt như `để`, `nghỉ để`, `tôi bị`, `mình bị`.
+
+### Resolution
+1. **Tách bạch chuẩn tắc ranh giới Engine vs Model:**
+   - **Trách nhiệm của Engine (Java Spring Boot):** Đóng vai trò là nguồn sự thật khách quan (Ground-Truth Provider) và chốt chặn an toàn giao dịch (Transaction Guard). Engine tra cứu chính xác CSDL: lịch ca thực tế, số dư phép, ngày lễ, quản lý trực tiếp duyệt, xung đột đơn.
+   - **Trách nhiệm của Model (Gemini LLM):** Đóng vai trò là bộ não giao tiếp (NLU, Reasoner, Conversationalist). Trong Track 2, Engine thẩm định xong sẽ đóng gói toàn bộ sự thật vào `ActionConsultativeContext`, lưu `pendingDraft` trong `ConversationEntityMemory`, rồi **ủy quyền hoàn toàn cho Gemini LLM** sinh câu trả lời tự nhiên, thấu cảm, không bao giờ ngắt mạch đàm thoại bằng chuỗi hardcode.
+2. **Khắc phục triệt để tính toán ca làm việc (Shift Schedule Dependency):**
+   - Trong `ActionDependencyEvaluator.java`: Khi nhân viên không có ca làm việc được giao trong `user_shift_schedules` (`!hasShift`), hệ thống xác lập `hasShiftAssigned = false`, `isAllHoles = true`, `deductibleWorkingDays = 0`, `isOutOfBalance = false`.
+   - Hệ thống khẳng định trung thực với sự thật: Ngày này nhân viên không có ca làm việc nào được phân bổ trên hệ thống (ngày nghỉ theo lịch), nhân viên **không bắt buộc phải nộp đơn xin nghỉ và không bị trừ phép hay tính nghỉ không hưởng lương**.
+   - Nếu nhân viên vẫn muốn gửi thông báo cho Quản lý trực tiếp để thông báo lý do (như đi khám sức khỏe), Model sẽ hướng dẫn chu đáo và sẵn sàng hỗ trợ tạo dự thảo khi người dùng xác nhận.
+3. **Chuẩn hóa Regex & Prompt Guidance:**
+   - Bổ sung `để`, `nghỉ để`, `tôi bị`, `mình bị`, `em bị` vào `ActionIntentParser.extractReason` và `isReasonInput`.
+   - Trong `buildUnifiedPrompt`, chỉ dẫn Model: Nếu nhân viên đã nêu rõ lý do trong câu hỏi, tuyệt đối không được hỏi lại lý do đó; nếu không có ca làm việc thì trung thực giải thích hiện trạng lịch ca.
+4. **Kiểm thử & Triển khai:**
+   - Viết mới unit test `ActionDependencyEvaluatorTest` xác minh cả 2 kịch bản: có ca phân bổ và không có ca phân bổ.
+   - Chạy toàn bộ test suite `ActionDependencyEvaluatorTest`, `AtomicScheduleSegmenterTest`, `ActionIntentParserTest`, `PolicyChatServiceTest` (26/26 tests PASS 100%).
+   - Đóng gói JAR `core-backend-0.0.1-SNAPSHOT.jar` và triển khai live lên Docker container `attendance-core-backend`.
+
+### Prevention / Verification
+- Engine chỉ tính toán sự thật số liệu, trạng thái điều kiện và thực thi DB mutation; không bao giờ viết text thay thế vai trò trò chuyện của Model LLM.
+- Trong hệ thống điểm danh theo ca, không bao giờ tự ý áp đặt ngày làm việc khi nhân viên không có bản ghi phân ca.
+
+---
+
 ## IL-118 — Tổng quát hóa luồng Tư vấn Tác vụ (Action Consultative Pipeline) qua LLM Prompt Injection và khắc phục False-Alarm chốt chặn bảo mật khi hỏi Quản lý duyệt
 
 - Status: Resolved

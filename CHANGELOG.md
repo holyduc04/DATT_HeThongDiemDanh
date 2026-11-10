@@ -1,5 +1,25 @@
 # Changelog
 
+2026-11-10 ; Architecture Boundary Refactoring & Fix - Phân Định Rõ Ràng Ranh Giới Engine CSDL và Model LLM & Khắc Phục Lỗi Bịa Đặt Lịch Làm Việc Khi Chưa Phân Ca (IL-119)
+
+#### Mô tả:
+- **Phân định Chuẩn kiến trúc Engine vs Model ("Không để Engine làm việc của Model"):**
+  - Chấm dứt việc Engine backend tự ngắt mạch và sinh template tĩnh thô cứng trả về cho người dùng trong Track 2.
+  - Phân định rõ: Engine tính toán sự thật khách quan từ CSDL (ca làm việc, số dư phép, quản lý duyệt, vi phạm/hợp lệ), sau đó chuyển toàn bộ qua `ActionConsultativeContext` để Model (Gemini LLM) làm bộ não giao tiếp tự nhiên, thấu cảm và cá nhân hóa.
+- **Khắc phục Triệt để Khẳng định Sai Lịch Làm Việc:**
+  - Khi nhân viên không có bản ghi phân ca nào trong `user_shift_schedules` cho ngày mai (`!hasShift`):
+    + Xác lập `hasShiftAssigned = false`, `isAllHoles = true`, `deductibleWorkingDays = 0`, `isOutOfBalance = false`.
+    + Chấm dứt hoàn toàn việc bịa đặt "có lịch làm việc (tính theo ngày công chuẩn)", không trừ ngày phép và không dọa chuyển sang "Nghỉ không hưởng lương".
+    + Giải thích trung thực với CSDL rằng nhân viên chưa có ca phân bổ trên hệ thống nên không bắt buộc phải nộp đơn xin nghỉ, nhưng vẫn hướng dẫn thông báo cho Quản lý trực tiếp nếu có nhu cầu cá nhân/khám bệnh.
+- **Nâng cấp Regex Nhận diện Lý do:**
+  - Bổ sung các liên từ chỉ mục đích/lý do tự nhiên trong tiếng Việt: `để`, `nghỉ để`, `tôi bị`, `mình bị`, `em bị`.
+  - Chỉ dẫn Model trong prompt không được hỏi lại lý do nếu người dùng đã nêu rõ trong câu hỏi.
+- **Kiểm thử & Triển khai:**
+  - Viết mới `ActionDependencyEvaluatorTest`; toàn bộ 26/26 tests Action Engine PASS 100%.
+  - Đóng gói JAR và triển khai lên Docker container `attendance-core-backend`.
+
+---
+
 2026-11-10 ; Architecture Refactoring & Enhancement - Tổng Quát Hóa Toàn Diện Luồng Tư Vấn Tác Vụ Qua LLM Prompt Injection & Khắc Phục False-Alarm RBAC Privacy Guard (IL-118)
 
 #### Mô tả:

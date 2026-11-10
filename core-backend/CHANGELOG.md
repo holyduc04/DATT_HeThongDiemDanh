@@ -1,5 +1,28 @@
 # Core Backend Changelog
 
+2026-11-10 ; Architecture Boundary Refactoring & Fix - Phân Định Rõ Ràng Ranh Giới Engine CSDL và Model LLM & Khắc Phục Lỗi Bịa Đặt Lịch Làm Việc Khi Chưa Phân Ca (IL-119)
+
+#### Mô tả:
+- **Phân định Chuẩn tắc Kiến trúc Engine vs Model ("Không để Engine làm việc của Model"):**
+  - Xóa bỏ việc Engine backend can thiệp thô bạo bằng cách tự sinh chuỗi `StringBuilder` hardcoded template trả về người dùng trong Track 2 (`PolicyChatService.java`).
+  - Phân công trách nhiệm rõ ràng:
+    + **Engine CSDL:** Truy vấn sự thật khách quan (ca làm việc thực tế, quỹ phép năm, người duyệt, lead-time), tính toán điều kiện an toàn và chốt chặn giao dịch.
+    + **Model (Gemini LLM):** Đóng vai trò bộ não thấu cảm, hiểu ngôn ngữ tự nhiên (NLU), xử lý đàm thoại đa lượt và tư vấn mượt mà theo bối cảnh sự thật được Engine cung cấp qua `ActionConsultativeContext`.
+- **Khắc phục Triệt để Lỗi Khẳng định Sai Lịch Làm Việc (`ActionDependencyEvaluator.java` & `AtomicScheduleSegmenter.java`):**
+  - Khi nhân viên không có bản ghi phân ca nào trong `user_shift_schedules` cho ngày yêu cầu (`!hasShift`):
+    + Xác lập `hasShiftAssigned = false`, `isAllHoles = true`, `deductibleWorkingDays = 0`, `isOutOfBalance = false`.
+    + Chấm dứt hoàn toàn việc bịa đặt "có lịch làm việc (tính theo ngày công chuẩn)", không trừ ngày phép và không dọa chuyển sang "Nghỉ không hưởng lương".
+    + Giải thích trung thực với CSDL rằng nhân viên chưa có ca phân bổ trên hệ thống nên không bắt buộc phải nộp đơn xin nghỉ, nhưng vẫn hướng dẫn thông báo cho Quản lý trực tiếp nếu có nhu cầu cá nhân/khám bệnh.
+- **Nâng cấp Regex Nhận diện Lý do (`ActionIntentParser.java`):**
+  - Bổ sung các liên từ chỉ mục đích/lý do tự nhiên trong tiếng Việt: `để`, `nghỉ để`, `tôi bị`, `mình bị`, `em bị`.
+  - Chỉ dẫn Model trong prompt không được hỏi lại lý do nếu người dùng đã nêu rõ trong câu hỏi.
+- **Kiểm thử & Đóng gói:**
+  - Viết mới `ActionDependencyEvaluatorTest` kiểm thử đầy đủ cả 2 trường hợp: có ca và không có ca phân bổ.
+  - Test suite `ActionDependencyEvaluatorTest`, `AtomicScheduleSegmenterTest`, `ActionIntentParserTest`, `PolicyChatServiceTest`: 26/26 tests PASS 100%.
+  - Đóng gói JAR và triển khai lên Docker container `attendance-core-backend`.
+
+---
+
 2026-11-10 ; Architecture Refactoring & Enhancement - Tổng Quát Hóa Toàn Diện Luồng Tư Vấn Tác Vụ (Track 3) Qua LLM Prompt Injection & Khắc Phục False-Alarm RBAC Privacy Guard (IL-118)
 
 #### Mô tả:

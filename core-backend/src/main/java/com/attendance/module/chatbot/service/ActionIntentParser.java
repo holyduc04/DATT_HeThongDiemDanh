@@ -125,7 +125,7 @@ public class ActionIntentParser {
     public static String extractReason(String message) {
         if (message == null || message.isBlank()) return "Việc cá nhân";
         String trimmed = message.trim();
-        Pattern prefix = Pattern.compile("(?iu)^(?:sửa lý do(?:\\s+thành|:)?|đổi lý do(?:\\s+thành|:)?|lý do(?:\\s+là|:)?|nghỉ vì|vì|do|tôi bị|mình bị)\\s*");
+        Pattern prefix = Pattern.compile("(?iu)^(?:sửa lý do(?:\\s+thành|:)?|đổi lý do(?:\\s+thành|:)?|lý do(?:\\s+là|:)?|nghỉ vì|vì|do|để|nghỉ để|tôi bị|mình bị|em bị)\\s*");
         String cleaned = prefix.matcher(trimmed).replaceFirst("").trim();
 
         // Tách mệnh đề câu hỏi hoặc vế sau nếu có dấu phẩy / chấm hỏi / liên từ hỏi
@@ -353,7 +353,7 @@ public class ActionIntentParser {
 
         // Trích xuất lý do
         String reason = null;
-        Pattern reasonPattern = Pattern.compile("(?iu)(?:vì|lý do(?:\\s+là|:)?|do)\\s*([^.?!;]+)");
+        Pattern reasonPattern = Pattern.compile("(?iu)(?:vì|lý do(?:\\s+là|:)?|do|để|nghỉ để|tôi bị|mình bị|em bị)\\s*([^.?!;]+)");
         Matcher reasonMatcher = reasonPattern.matcher(message);
         if (reasonMatcher.find()) {
             String raw = reasonMatcher.group(1).trim();

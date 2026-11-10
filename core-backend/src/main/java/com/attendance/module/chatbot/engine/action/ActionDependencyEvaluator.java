@@ -110,9 +110,16 @@ public class ActionDependencyEvaluator {
             }
         }
 
-        int deductibleDays = slicing != null ? slicing.getActualDeductibleDays() : 1;
-        boolean allHoles = slicing != null && slicing.isAllHoles();
+        int deductibleDays = slicing != null ? slicing.getActualDeductibleDays() : (hasShift ? 1 : 0);
+        boolean allHoles = slicing != null ? slicing.isAllHoles() : !hasShift;
         String holeNote = slicing != null ? slicing.getExemptExplanation() : null;
+
+        // Nếu không có ca phân bổ trong toàn bộ khoảng ngày yêu cầu -> Đánh dấu không có ca phân bổ (không bị trừ phép)
+        if (!hasShift) {
+            allHoles = true;
+            deductibleDays = 0;
+            holeNote = "Chưa có ca làm việc phân bổ trên hệ thống (ngày nghỉ theo lịch)";
+        }
 
         // 3. Kiểm tra Quỹ phép năm & Chính sách hưởng lương
         long availableDays = 0;
@@ -127,7 +134,7 @@ public class ActionDependencyEvaluator {
             }
         }
 
-        boolean outOfBalance = deductibleDays > availableDays;
+        boolean outOfBalance = (deductibleDays > 0) && (deductibleDays > availableDays);
         String recommendedType = outOfBalance ? "Nghỉ không hưởng lương" : "Nghỉ phép năm";
 
         // 4. Kiểm tra Thời hạn báo trước (Lead-time Policy)
@@ -157,29 +164,38 @@ public class ActionDependencyEvaluator {
             managerEmail = user.getBranch().getManager().getEmail();
         }
 
-        // 7. Soạn bài tư vấn súc tích, tự nhiên và hỏi lý do cụ thể
+        // 7. Soạn bài tư vấn súc tích, tự nhiên và đúng sự thật
         StringBuilder advisory = new StringBuilder();
 
-        if (allHoles) {
-            advisory.append(String.format("Chào bạn, toàn bộ thời gian từ **%s đến %s** là **ngày nghỉ theo ca xoay tua / ngày lễ** của bạn (%s).\n\n",
-                    startDate.format(DATE_FMT), endDate.format(DATE_FMT),
-                    holeNote != null ? holeNote : "Lịch nghỉ"));
-            advisory.append("🎉 **Bạn không cần phải nộp đơn xin nghỉ** vì bạn được nghỉ tự nhiên và không bị trừ bất kỳ ngày phép năm nào nhé!");
+        if (allHoles || !hasShift) {
+            advisory.append(String.format("Chào bạn, hệ thống kiểm tra thấy ngày **%s** bạn **chưa có ca làm việc nào được phân công** trên hệ thống.\n\n",
+                    startDate.format(DATE_FMT)));
+            advisory.append("🎉 **Bạn không cần phải nộp đơn xin nghỉ** vì bạn không có ca làm việc vào ngày này, và sẽ không bị trừ ngày phép hay tính nghỉ không hưởng lương.\n\n");
+            advisory.append(String.format("Nếu bạn vẫn muốn gửi thông báo cho Quản lý trực tiếp (**%s** - %s) để thông báo lý do (ví dụ: việc cá nhân / đi khám bệnh), bạn có thể gửi email hoặc mình có thể hỗ trợ tạo dự thảo thông báo gửi quản lý nhé!",
+                    managerName, managerEmail));
             return DependencyCheckReport.builder()
                     .eligible(false)
-                    .isAllHoles(true)
+                    .hasShiftAssigned(false)
+                    .shiftName(shiftName)
+                    .shiftTime(shiftTime)
+                    .availableLeaveDays(availableDays)
+                    .deductibleWorkingDays(0)
+                    .isOutOfBalance(false)
+                    .recommendedLeaveType("Nghỉ phép")
+                    .advanceNoticeHours(noticeHours)
+                    .isShortNotice(shortNotice)
+                    .managerName(managerName)
+                    .managerEmail(managerEmail)
+                    .overlappingRequestsCount(overlapCount)
                     .holePunchingExplanation(holeNote)
+                    .isAllHoles(true)
+                    .isAwaitingReason(false)
                     .formattedAdvisoryText(advisory.toString())
                     .build();
         }
 
-        advisory.append(String.format("Chào bạn, ngày mai (**%s**) bạn có lịch làm việc", startDate.format(DATE_FMT)));
-        if (hasShift) {
-            advisory.append(String.format(" theo ca **%s** (%s)", shiftName, shiftTime));
-        } else {
-            advisory.append(" (tính theo ngày công chuẩn)");
-        }
-        advisory.append(". Tuy nhiên:\n");
+        advisory.append(String.format("Chào bạn, ngày mai (**%s**) bạn có lịch làm việc theo ca **%s** (%s).\n",
+                startDate.format(DATE_FMT), shiftName, shiftTime));
 
         if (outOfBalance) {
             advisory.append(String.format("• **Số dư phép năm:** Hiện còn **%d ngày**, nên theo quy chế đơn này sẽ tính là **%s**.\n",
