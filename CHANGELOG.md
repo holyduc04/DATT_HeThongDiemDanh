@@ -1,5 +1,14 @@
 # Changelog
 
+2026-11-10 ; Feature & Transparency - Bắt Buộc Trích Dẫn Tên Văn Bản Quy Chế & Ngày Hiệu Lực Vào Câu Trả Lời AI (Rule 14)
+
+#### Mô tả:
+- **Trích Dẫn Minh Bạch Tên Văn Bản & Ngày Hiệu Lực (`PolicyChatService`, `ChatResponse`):**
+  - Bổ sung `effectiveDate` vào DTO và metadata bối cảnh RAG gửi cho AI.
+  - Thiết lập **Rule 14**: AI bắt buộc trích dẫn tên văn bản và ngày bắt đầu áp dụng khi giải đáp các thắc mắc về quy chế, chế tài xử phạt, OT, nghỉ phép... giúp nhân viên nắm rõ căn cứ pháp lý nội bộ dù không thường xuyên theo dõi thông báo.
+- **Kiểm thử:**
+  - 21/21 unit tests PASS 100%.
+
 2026-11-10 ; BugFix & Architecture - Vá Vi Mô Ở Cấp Độ Node (Granular Node Patching) & Đồng Bộ Quy Chế Mức Phạt Đi Muộn 150k (IL-113)
 
 #### Mô tả:

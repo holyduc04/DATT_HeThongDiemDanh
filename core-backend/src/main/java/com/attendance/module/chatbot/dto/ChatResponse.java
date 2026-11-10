@@ -30,6 +30,7 @@ public class ChatResponse {
         private String sectionTitle;
         private String attachmentUrl;
         private String attachmentName;
+        private String effectiveDate;
         private double score;
     }
 }

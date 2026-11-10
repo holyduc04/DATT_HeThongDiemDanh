@@ -290,6 +290,10 @@ public class PolicyChatService {
                 String attachmentName = policy != null ? policy.getAttachmentName() : null;
                 String policyTitle = policy != null ? policy.getTitle() : "Quy chế nội bộ";
 
+                String effectiveDateStr = (policy != null && policy.getEffectiveFrom() != null)
+                        ? policy.getEffectiveFrom().format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+                        : "Hiện hành";
+
                 sourceItems.add(ChatResponse.SourceItem.builder()
                         .policyId(chunk.getPolicyId())
                         .policyTitle(policyTitle)
@@ -297,13 +301,12 @@ public class PolicyChatService {
                         .sectionTitle(chunk.getTitle())
                         .attachmentUrl(attachmentUrl)
                         .attachmentName(attachmentName)
+                        .effectiveDate(effectiveDateStr)
                         .score(chunk.getScore())
                         .build());
 
-                String effectiveInfo = policy != null && policy.getEffectiveFrom() != null
-                        ? " - Hiệu lực: " + policy.getEffectiveFrom()
-                        : "";
-                policyContextBuilder.append("--- [").append(policyTitle).append(effectiveInfo).append("] ---\n")
+                policyContextBuilder.append("--- [VĂN BẢN QUY CHẾ: \"").append(policyTitle)
+                        .append("\" | NGÀY ÁP DỤNG / HIỆU LỰC: ").append(effectiveDateStr).append("] ---\n")
                         .append(chunk.getContent()).append("\n\n");
             }
         }
@@ -820,7 +823,7 @@ public class PolicyChatService {
                      + TUYỆT ĐỐI KHÔNG dùng lịch phân ca thực tế hôm nay trong CSDL (như "hôm nay bạn không có lịch phân ca / ngày nghỉ") để từ chối hay phủ định tình huống giả định của người dùng!
                      + KẾT LUẬN QUY CHẾ CHO CÁC TÌNH HUỐNG GIẢ ĐỊNH:
                         * Check in lúc 7h59 so với ca 8h00: Đến sớm 01 phút trước giờ bắt đầu ca, HOÀN TOÀN HỢP LỆ, ĐÚNG GIỜ, KHÔNG vi phạm đi muộn và HOÀN TOÀN KHÔNG BỊ XỬ PHẠT.
-                        * Check in lúc 8h16 so với ca 8h00: Đến sau giờ bắt đầu ca 16 phút. Đối chiếu Quy chế hiện hành được trích xuất trong RAG, thời gian cho phép đến muộn tối đa là 15 phút (đến 8h15). Check-in lúc 8h16 là ĐÃ VƯỢT QUÁ 15 PHÚT so với giờ vào ca, do đó bị ghi nhận ĐI MUỘN và áp dụng mức xử phạt/khấu trừ là 150.000 VNĐ. Tuyệt đối không tự ý trừ lùi thời gian cho phép (như lấy 16 trừ 5 hoặc 15) rồi bảo chỉ muộn 1 phút hay 11 phút để hạ mức phạt!
+                        * Check in lúc 8h16 so với ca 8h00: Đến sau giờ bắt đầu ca 16 phút. Căn cứ theo **Quy chế Chấm công và Kiểm soát thời gian làm việc** (áp dụng từ ngày **10/11/2026**) được trích xuất trong RAG, thời gian cho phép đến muộn tối đa là 15 phút (đến 8h15). Check-in lúc 8h16 là ĐÃ VƯỢT QUÁ 15 PHÚT so với giờ vào ca, do đó bị ghi nhận ĐI MUỘN và áp dụng mức xử phạt/khấu trừ là 150.000 VNĐ. Tuyệt đối không tự ý trừ lùi thời gian cho phép (như lấy 16 trừ 5 hoặc 15) rồi bảo chỉ muộn 1 phút hay 11 phút để hạ mức phạt!
                    - TRƯỜNG HỢP 2 (CÂU HỎI TRA CỨU THỰC TẾ HÔM NAY CỦA BẢN THÂN):
                      + Nhận diện: Người dùng hỏi về thực tế của chính họ hôm nay ("hôm nay tôi đến lúc 8h06 có muộn không", "sau 8h15 thì sao") mà KHÔNG tự đưa ra giả định ca.
                      + BƯỚC 1 (TIỀN ĐỀ BẮT BUỘC): Luôn đối chiếu với LỊCH PHÂN CA THỰC TẾ của người đó trong ngày (Mục 4 trong Ground Truth).
@@ -844,7 +847,11 @@ public class PolicyChatService {
                        * Nếu con số người dùng đưa ra SAI LỆCH hoặc KHÔNG TỒN TẠI trong văn bản quy chế: BẮT BUỘC phải chỉ rõ điểm sai và trích dẫn con số chính xác theo quy định chính thức của công ty.
                        * Ví dụ: Khi người dùng hỏi "check in lúc 7h59 vs ca 8h có bị phạt 200k không?":
                          1) Khẳng định tình huống: Check-in 7h59 so với ca 8h00 là đến sớm 01 phút (đúng giờ), hoàn toàn KHÔNG bị xử phạt.
-                         2) ĐÍNH CHÍNH CON SỐ TIỀN PHẠT: Chỉ rõ luôn cho nhân viên: Trong Quy chế hiện hành của công ty được trích xuất trong RAG, mức phạt đi muộn (khi quá 15 phút) là 150.000 VNĐ/lần vi phạm, công ty KHÔNG CÓ quy định hay mức phạt nào là 200.000 VNĐ!
+                         2) ĐÍNH CHÍNH CON SỐ TIỀN PHẠT: Chỉ rõ luôn cho nhân viên: Căn cứ theo **Quy chế Chấm công và Kiểm soát thời gian làm việc** (áp dụng từ ngày **10/11/2026**), mức phạt khi đi muộn quá 15 phút là 150.000 VNĐ/lần vi phạm, công ty KHÔNG CÓ quy định hay mức phạt nào là 200.000 VNĐ!
+                14. BẮT BUỘC TRÍCH DẪN RÕ RÀNG TÊN VĂN BẢN VÀ NGÀY HIỆU LỰC (POLICY CITATION & EFFECTIVE DATE):
+                   - Mọi câu trả lời giải đáp về chính sách, nội quy, quy chế, mức xử phạt/khấu trừ, phụ cấp làm thêm giờ (OT), chế độ nghỉ phép... BẮT BUỘC phải trích dẫn rõ ràng TÊN VĂN BẢN QUY CHẾ và NGÀY ÁP DỤNG / HIỆU LỰC được cung cấp trong khối RAG (ví dụ: "Căn cứ theo **Quy chế Chấm công và Kiểm soát thời gian làm việc** (áp dụng từ ngày **10/11/2026**)...").
+                   - TUYỆT ĐỐI KHÔNG trả lời chung chung mơ hồ như "Theo quy chế của công ty" mà không nêu tên văn bản và ngày áp dụng!
+                   - Khi giải thích các trường hợp người dùng thắc mắc về sự thay đổi so với quy định cũ (ví dụ: trước đây phạt 50.000 VNĐ, thời gian ân hạn 5 phút; giờ tăng lên 150.000 VNĐ, thời gian linh hoạt 15 phút): BẮT BUỘC giải thích rõ ràng rằng đây là quy định mới nhất được sửa đổi, bổ sung theo văn bản trên có hiệu lực từ ngày đó để nhân viên không theo dõi thường xuyên vẫn nắm bắt được căn cứ pháp lý nội bộ và không bị bất ngờ.
                 """;
     }
 
@@ -883,10 +890,14 @@ public class PolicyChatService {
     }
 
     private String generateMockAnswer(PolicyEmbeddingService.ScoredChunk chunk, ChatResponse.SourceItem source) {
+        String effectiveInfo = source.getEffectiveDate() != null && !source.getEffectiveDate().isBlank() && !"Hiện hành".equalsIgnoreCase(source.getEffectiveDate())
+                ? " (áp dụng từ ngày " + source.getEffectiveDate() + ")"
+                : "";
         return String.format(
-                "Theo quy định tại **%s** (%s):\n\n%s\n\n*(Thông tin được trích xuất từ %s)*",
+                "Theo quy định tại **%s** thuộc văn bản **\"%s\"**%s:\n\n%s\n\n*(Thông tin được trích xuất từ %s)*",
                 source.getSectionTitle(),
                 source.getPolicyTitle(),
+                effectiveInfo,
                 chunk.getContent(),
                 source.getAttachmentName() != null ? "tài liệu gốc: " + source.getAttachmentName() : "hệ thống quy chế nội bộ"
         );

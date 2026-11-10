@@ -1,5 +1,20 @@
 # Core Backend Changelog
 
+2026-11-10 ; Feature & Transparency - Bắt Buộc Trích Dẫn Tên Văn Bản Quy Chế & Ngày Hiệu Lực Vào Câu Trả Lời AI (Rule 14 & Source Metadata)
+
+#### Mô tả:
+- **Chuẩn hóa Metadata Nguồn Trích Dẫn (`PolicyChatService`, `ChatResponse`):**
+  - Bổ sung trường `effectiveDate` vào `ChatResponse.SourceItem` (định dạng `dd/MM/yyyy` từ `policy.effectiveFrom`).
+  - Định dạng lại khối Ground-Truth RAG cho AI: `--- [VĂN BẢN QUY CHẾ: "{title}" | NGÀY ÁP DỤNG / HIỆU LỰC: {effectiveDate}] ---`.
+- **Bổ sung Rule 14 vào System Instruction (`PolicyChatService`):**
+  - Bắt buộc AI khi trả lời về quy chế, nội quy, mức xử phạt, ngày công, OT... phải nêu rõ Tên văn bản quy chế và Ngày có hiệu lực (ví dụ: *Theo **Quy chế Chấm công và Kiểm soát thời gian làm việc** (áp dụng từ ngày **10/11/2026**)...*).
+  - Nghiêm cấm trả lời chung chung "Theo quy chế của công ty" mà không có căn cứ văn bản cụ thể.
+  - Khi người dùng thắc mắc về sự thay đổi so với quy định cũ (ví dụ 50k lên 150k): Bắt buộc giải thích đây là văn bản mới nhất thay thế các quy định trước đây để người dùng không theo dõi thường xuyên vẫn nắm bắt được căn cứ pháp lý nội bộ.
+- **Cập nhật Logic Fallback Mock (`generateMockAnswer`):**
+  - Tự động bổ sung tên văn bản và ngày áp dụng vào câu trả lời dự phòng khi AI offline.
+- **Kiểm thử:**
+  - 21/21 unit tests PASS 100%.
+
 2026-11-10 ; BugFix & Architecture - Vá Vi Mô Ở Cấp Độ Node (Granular Node Patching), Khắc Phục Xung Đột Phiên Bản RAG & Mức Phạt Đi Muộn 150k (IL-113)
 
 #### Mô tả:
