@@ -1,5 +1,51 @@
 # Issue Log
 
+## IL-115 — Hoàn thiện Bộ khung Hợp đồng Tác vụ (Action Contract), Parametric Guards, Phân đoạn Nguyên tử Đục lỗ (Atomic Slicing) và Tác vụ Hẹn gặp / Đa lượt
+
+- Status: Resolved
+- Severity: High
+- Module: core-backend / chatbot
+- Tags: `chatbot`, `action-engine`, `action-contract`, `parametric-guards`, `hole-punching`, `atomic-slicing`, `appointment-booking`, `anaphora-resolution`, `two-phase-peer-consent`
+- First seen: 2026-11-10
+- Last seen: 2026-11-10
+- Recurrence: 0
+
+### Symptom
+1. Khi nhân viên xin nghỉ phép nhiều ngày liên tiếp (ví dụ từ Thứ 2 đến Thứ 4), nếu trong dải ngày này có ngày nhân viên không được phân ca làm việc (nghỉ ca xoay tua) hoặc trùng ngày lễ quốc gia, việc tính toán theo lịch tuần truyền thống sẽ trừ oan ngày phép của nhân viên (bài toán "đục lỗ").
+2. Chưa có lớp bảo vệ tiền thẩm định (Parametric Guards) tổng quát kiểm tra xung đột thời gian (đè đơn nghỉ phép/OT đã có), cửa sổ thời gian (chặn đặt lịch hẹn trong quá khứ hoặc hẹn quá gấp) và hạn ngạch ngày phép.
+3. Chatbot chưa hỗ trợ các hành động đa bên đòi hỏi đồng thuận 2 pha (Two-Phase Peer Consent) như đặt lịch hẹn làm việc (`BOOK_APPOINTMENT_REQUEST`), đổi ca làm việc (`CREATE_SHIFT_CHANGE_REQUEST`).
+4. Khi người dùng đang trò chuyện về vấn đề lệch lương và nhắn câu lệnh tỉnh lược (*"hãy tạo cho tôi đơn để giải quyết vấn đề này"*), Chatbot không thể tự động nhận diện và điền đơn đề nghị điều chỉnh lương do chưa phân giải đại từ chỉ xuất từ bộ nhớ đa lượt.
+
+### Root cause
+1. Hệ thống trước đây chỉ kiểm tra đơn giản `DayOfWeek != SATURDAY/SUNDAY`, chưa tích hợp bóc tách ngày thực tế từ `user_shift_schedules` và `public_holidays`.
+2. Chưa có kiến trúc Guard có thể ngắt mạch sớm (`FATAL`) hoặc thông báo cảnh báo mềm (`WARNING`) độc lập với từng loại hành động.
+3. Thiếu Contract chuẩn tắc định nghĩa Slot bắt buộc, luồng xác nhận và thiếu bộ phân tích ý định cho tác vụ đặt lịch hẹn.
+4. Chưa tận dụng `ConversationEntityMemory` để trích xuất ngữ cảnh lịch sử các lượt trò chuyện gần nhất vào quy trình sinh tác vụ.
+
+### Resolution
+1. **Khung Hợp đồng Tác vụ & Kho Lưu trữ Trung tâm (`ActionContract`, `ActionRegistry`, `ActionType`):**
+   - Bổ sung `BOOK_APPOINTMENT_REQUEST`, `CREATE_PAYROLL_ADJUSTMENT_REQUEST`, `CREATE_SHIFT_CHANGE_REQUEST`.
+   - Tạo các Contract: `LeaveRequestContract`, `ShiftChangeRequestContract`, `AppointmentBookingContract`, `PayrollAdjustmentContract`.
+2. **Bộ điều phối Guard an toàn (`ActionGuard`, `ActionGuardOrchestrator`, `GuardResult`):**
+   - `TemporalWindowGuard`: Chặn đặt hẹn/đổi ca quá khứ, hẹn trước dưới 15 phút, cảnh báo đơn nghỉ quá khứ.
+   - `TimelineConflictGuard`: Kiểm tra xung đột đè đơn qua `leaveRequestRepository.countOverlappingRequests`.
+   - `QuotaLimitGuard`: Cảnh báo khi số ngày trừ phép vượt hạn ngạch khả dụng.
+3. **Động cơ phân đoạn nguyên tử và giải quyết đục lỗ (`AtomicScheduleSegmenter.java`):**
+   - Truy vấn `UserShiftScheduleRepository` theo ngày thực tế của nhân viên và `PublicHolidayRepository`.
+   - Phân rã nguyên tử từng ngày thành `WORKING_DAY` (có ca cụ thể), `EXEMPT_NO_SHIFT` (nghỉ ca xoay tua), `EXEMPT_HOLIDAY` (nghỉ lễ).
+   - Nếu toàn bộ khoảng ngày đều là ngày nghỉ (`isAllHoles`): gán trạng thái `NO_ACTION_NEEDED`, giải thích minh bạch không cần nộp đơn.
+4. **Bổ sung tác vụ Hẹn gặp & Phân giải đại từ chỉ xuất đa lượt (`ActionIntentParser.java`):**
+   - Nhận diện `BOOK_APPOINTMENT_REQUEST`: bóc tách người hẹn, ngày giờ, nội dung, gán trạng thái `AWAITING_PEER_CONFIRMATION`.
+   - Nhận diện `ANAPHORA_INTENT`: đọc `conversationEntityMemory.getRecentTurns()` để tự động tạo `CREATE_PAYROLL_ADJUSTMENT_REQUEST` khi trước đó người dùng thảo luận về lệch lương.
+5. **Kiểm thử:**
+   - Viết mới `AtomicScheduleSegmenterTest` và cập nhật `ActionIntentParserTest`.
+   - Toàn bộ 14 targeted tests và 44 chatbot tests đạt kết quả thành công 100%.
+
+### Prevention / Verification
+- Mỗi Action mới phải đăng ký `ActionContract` và cấu hình Guards tương ứng.
+- Logic phân bổ ngày nghỉ của Action Engine luôn bám sát `AnnualLeaveService.java` lines 273-318.
+- Chạy `mvn test` tự động kiểm tra tính toàn vẹn của logic đục lỗ và phân giải ngữ cảnh.
+
 ## IL-114 — Quản lý vòng đời quy chế theo ngày hiệu lực, phân lô phân cụm RAG và tự động hóa tác vụ tương tác Chatbot
 
 - Status: Resolved

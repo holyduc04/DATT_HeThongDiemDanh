@@ -1,5 +1,33 @@
 # Core Backend Changelog
 
+2026-11-10 ; Feature & Architecture - Hoàn Thiện Milestone 5.1 & 5.2: Bộ Khung Hợp Đồng Tác Vụ (Action Contract & Registry), Parametric Guards, Phân Đoạn Nguyên Tử Đục Lỗ (Atomic Slicing) & Hẹn Gặp / Đơn Đa Lượt (IL-115)
+
+#### Mô tả:
+- **Milestone 5.1: Action Contract, Registry & Parametric Guards:**
+  - Khởi tạo danh mục tác vụ mở rộng `ActionType` (`BOOK_APPOINTMENT_REQUEST`, `CREATE_PAYROLL_ADJUSTMENT_REQUEST`, `CREATE_SHIFT_CHANGE_REQUEST`, `CREATE_LEAVE_REQUEST`, `CREATE_ATTENDANCE_EXPLANATION`).
+  - Định nghĩa `ActionContract.java` và kho lưu trữ trung tâm `ActionRegistry.java`.
+  - Triển khai các contract cụ thể: `LeaveRequestContract`, `ShiftChangeRequestContract`, `AppointmentBookingContract`, `PayrollAdjustmentContract`.
+  - Kiến trúc phòng thủ đa tầng Guard Pipeline:
+    - `ActionGuard.java` interface, `GuardResult.java` kết quả thẩm định (PASSED / WARNING / FATAL).
+    - `ActionGuardOrchestrator.java` điều phối thứ tự ưu tiên và ngắt mạch sớm (short-circuit on FATAL).
+    - `TemporalWindowGuard.java` thẩm định cửa sổ thời gian (chặn hẹn quá khứ, cảnh báo đơn quá khứ, yêu cầu lead-time tối thiểu).
+    - `TimelineConflictGuard.java` truy vấn `leaveRequestRepository.countOverlappingRequests` chống đè đơn nghỉ phép/OT đã có trên dòng thời gian.
+    - `QuotaLimitGuard.java` cảnh báo khi số ngày trừ phép thực tế vượt quá số dư khả dụng.
+- **Milestone 5.2: Phân Đoạn Lịch Ca Nguyên Tử & Giải Quyết Triệt Để Bài Toán "Đục Lỗ" (`AtomicScheduleSegmenter.java`):**
+  - Truy vấn trực tiếp `UserShiftScheduleRepository` theo ngày thực tế của nhân viên và `PublicHolidayRepository`.
+  - Bóc tách nguyên tử từng ngày trong khoảng `[startDate, endDate]`:
+    - `WORKING_DAY`: Có phân bổ ca cụ thể (`shiftId`, `shiftName`, `startTime`, `endTime`, `isOvernight`), tính trừ phép.
+    - `EXEMPT_NO_SHIFT`: Đục lỗ ngày nghỉ ca xoay tua không có lịch làm việc, tự động miễn trừ không trừ phép.
+    - `EXEMPT_HOLIDAY`: Đục lỗ ngày lễ quốc gia, miễn trừ không tính phép.
+  - Xử lý biên trường hợp toàn bộ dải ngày là ngày nghỉ ca (`isAllHoles`): chuyển trạng thái thành `NO_ACTION_NEEDED`, báo người dùng không cần nộp đơn.
+- **Milestone 5.3: Bổ Sung Tác Vụ Đặt Lịch Hẹn & Phân Giải Đại Từ Chỉ Xuất Đa Lượt (`ActionIntentParser.java`):**
+  - Bóc tách tác vụ `BOOK_APPOINTMENT_REQUEST`: nhận diện đối tượng hẹn (`targetPersonName`), ngày, giờ bắt đầu/kết thúc, nội dung thảo luận và áp dụng luồng đồng thuận 2 pha (`AWAITING_PEER_CONFIRMATION`).
+  - Phân giải đại từ chỉ xuất (*"hãy tạo cho tôi đơn để giải quyết vấn đề này"*): tra cứu lịch sử `ConversationEntityMemory` để tự động điền `CREATE_PAYROLL_ADJUSTMENT_REQUEST` (kỳ lương, loại sai lệch, lý do).
+- **Kiểm thử:**
+  - Viết mới `AtomicScheduleSegmenterTest` kiểm thử đầy đủ các kịch bản đục lỗ ca xoay vòng, ngày lễ và toàn bộ ngày nghỉ.
+  - Mở rộng `ActionIntentParserTest` đạt 8/8 tests passed.
+  - Toàn bộ 44/44 Chatbot unit tests chạy thành công không có lỗi (BUILD SUCCESS).
+
 2026-11-10 ; Feature & Architecture - Quản Lý Vòng Đời Quy Chế Theo Ngày Hiệu Lực, Phân Lô Phân Cụm RAG & Động Cơ Tác Vụ Tương Tác Chatbot (IL-114)
 
 #### Mô tả:

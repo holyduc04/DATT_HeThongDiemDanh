@@ -2,6 +2,13 @@ package com.attendance.module.chatbot.service;
 
 import com.attendance.module.auth.model.User;
 import com.attendance.module.chatbot.dto.ChatResponse;
+import com.attendance.module.chatbot.dto.ChatTurnItem;
+import com.attendance.module.chatbot.engine.action.ActionType;
+import com.attendance.module.chatbot.engine.action.AtomicScheduleSegmenter;
+import com.attendance.module.chatbot.engine.action.SlicingResult;
+import com.attendance.module.chatbot.engine.context.ConversationEntityMemory;
+import com.attendance.module.chatbot.engine.guard.ActionGuardOrchestrator;
+import com.attendance.module.chatbot.engine.guard.GuardResult;
 import com.attendance.module.leave.service.AnnualLeaveService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -17,7 +24,8 @@ import java.util.regex.Pattern;
 
 /**
  * Parser nhận diện ý định tác vụ (Action Intent) và bóc tách các trường tham số (Slot Filling).
- * Tổng quát hóa cho MỌI CASE tác vụ: Đơn nghỉ phép, Đổi ca, Giải trình chấm công, Đăng ký làm thêm giờ.
+ * Tổng quát hóa cho MỌI CASE tác vụ: Đơn nghỉ phép, Đổi ca, Giải trình chấm công, Đăng ký làm thêm giờ,
+ * Đặt lịch hẹn làm việc, Khiếu nại/điều chỉnh phiếu lương.
  */
 @Slf4j
 @Service
@@ -26,6 +34,17 @@ public class ActionIntentParser {
 
     @Autowired(required = false)
     private final AnnualLeaveService annualLeaveService;
+
+    @Autowired(required = false)
+    private final AtomicScheduleSegmenter atomicScheduleSegmenter;
+
+    @Autowired(required = false)
+    private final ActionGuardOrchestrator actionGuardOrchestrator;
+
+    @Autowired(required = false)
+    private final ConversationEntityMemory conversationEntityMemory;
+
+    private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
     private static final Pattern LEAVE_INTENT = Pattern.compile(
             "(?iu).*(?:xin nghỉ|tạo đơn xin nghỉ|đăng ký nghỉ|lập đơn nghỉ|nghỉ phép|nghỉ việc riêng|nghỉ ốm).*"
@@ -43,18 +62,32 @@ public class ActionIntentParser {
             "(?iu).*(?:đổi ca|chuyển ca|xin đổi ca|đăng ký đổi ca).*"
     );
 
+    private static final Pattern APPOINTMENT_INTENT = Pattern.compile(
+            "(?iu).*(?:đặt lịch hẹn|hẹn gặp|lên lịch hẹn|tạo cuộc hẹn|book lịch|hẹn làm việc).*"
+    );
+
+    private static final Pattern ANAPHORA_INTENT = Pattern.compile(
+            "(?iu).*(?:tạo(?:\\s+cho\\s+tôi)?\\s+đơn\\s+(?:để\\s+)?(?:giải quyết|xử lý)\\s+vấn đề\\s+này|tạo\\s+đơn\\s+này|lập\\s+đơn\\s+này|tạo\\s+đơn\\s+khiếu\\s+nại).*"
+    );
+
     public boolean hasActionIntent(String message) {
         if (message == null || message.isBlank()) return false;
         return LEAVE_INTENT.matcher(message).matches()
                 || OT_INTENT.matcher(message).matches()
                 || EXPLANATION_INTENT.matcher(message).matches()
-                || SHIFT_CHANGE_INTENT.matcher(message).matches();
+                || SHIFT_CHANGE_INTENT.matcher(message).matches()
+                || APPOINTMENT_INTENT.matcher(message).matches()
+                || ANAPHORA_INTENT.matcher(message).matches();
     }
 
     public ChatResponse.ActionDraft parseActionDraft(String message, User user) {
         if (message == null || message.isBlank()) return null;
 
-        if (LEAVE_INTENT.matcher(message).matches()) {
+        if (ANAPHORA_INTENT.matcher(message).matches()) {
+            return parseAnaphoraDraft(message, user);
+        } else if (APPOINTMENT_INTENT.matcher(message).matches()) {
+            return parseAppointmentDraft(message, user);
+        } else if (LEAVE_INTENT.matcher(message).matches()) {
             return parseLeaveDraft(message, user);
         } else if (EXPLANATION_INTENT.matcher(message).matches()) {
             return parseExplanationDraft(message, user);
@@ -65,6 +98,154 @@ public class ActionIntentParser {
         }
 
         return null;
+    }
+
+    /**
+     * Phân giải đại từ chỉ xuất đa lượt ("tạo đơn giải quyết vấn đề này") từ ConversationEntityMemory.
+     */
+    private ChatResponse.ActionDraft parseAnaphoraDraft(String message, User user) {
+        if (user == null || user.getId() == null) {
+            return null;
+        }
+
+        List<ChatTurnItem> recentTurns = (conversationEntityMemory != null)
+                ? conversationEntityMemory.getRecentTurns(user.getId())
+                : Collections.emptyList();
+
+        String combinedHistory = recentTurns.stream()
+                .map(t -> (t.userMessage() != null ? t.userMessage() : "") + " " + (t.botReply() != null ? t.botReply() : ""))
+                .reduce("", (a, b) -> a + " " + b)
+                .toLowerCase();
+
+        // 1. Nếu ngữ cảnh gần đề cập đến phiếu lương / thu nhập / khấu trừ
+        if (combinedHistory.contains("lương") || combinedHistory.contains("phiếu lương")
+                || combinedHistory.contains("lệch") || combinedHistory.contains("khấu trừ")
+                || combinedHistory.contains("thu nhập")) {
+            LocalDate now = LocalDate.now();
+            String currentPayPeriod = String.format("%02d/%d", now.getMonthValue(), now.getYear());
+
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("payPeriod", currentPayPeriod);
+            payload.put("discrepancyType", "LỆCH_PHIẾU_LƯƠNG");
+            payload.put("reason", "Đề nghị rà soát và điều chỉnh phiếu lương theo nội dung trao đổi với Chatbot AI");
+
+            return ChatResponse.ActionDraft.builder()
+                    .actionType(ActionType.CREATE_PAYROLL_ADJUSTMENT_REQUEST.name())
+                    .title(ActionType.CREATE_PAYROLL_ADJUSTMENT_REQUEST.getTitle())
+                    .status("READY_TO_SUBMIT")
+                    .payload(payload)
+                    .actionUrl("/payroll/adjustment?period=" + currentPayPeriod)
+                    .confirmButtonText("Xác nhận gửi đơn giải quyết")
+                    .cancelButtonText("Hủy bỏ")
+                    .note("Tự động điền đơn đề nghị điều chỉnh lương kỳ " + currentPayPeriod + " dựa trên ngữ cảnh hội thoại trước đó.")
+                    .build();
+        }
+
+        // 2. Nếu ngữ cảnh gần đề cập đến chấm công / quên điểm danh
+        if (combinedHistory.contains("chấm công") || combinedHistory.contains("điểm danh")
+                || combinedHistory.contains("quên")) {
+            return parseExplanationDraft("Giải trình quên chấm công hôm qua", user);
+        }
+
+        // Mặc định nếu không rõ thực thể
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("requestedPrompt", message);
+        return ChatResponse.ActionDraft.builder()
+                .actionType("UNKNOWN_DISAMBIGUATION_NEEDED")
+                .title("Cần thêm thông tin")
+                .status("NEED_MORE_INFO")
+                .payload(payload)
+                .note("Hệ thống chưa xác định rõ bạn muốn tạo đơn gì. Vui lòng nêu rõ loại đơn (Nghỉ phép, Điều chỉnh lương, Đổi ca, hay Giải trình chấm công).")
+                .build();
+    }
+
+    /**
+     * Bóc tách và lập hồ sơ tác vụ Đặt lịch hẹn làm việc (BOOK_APPOINTMENT_REQUEST).
+     */
+    private ChatResponse.ActionDraft parseAppointmentDraft(String message, User user) {
+        LocalDate today = LocalDate.now();
+        LocalDate apptDate = today.plusDays(1);
+
+        // Trích xuất ngày
+        Pattern datePattern = Pattern.compile("(?iu)(?:ngày|vào ngày)?\\s*(\\d{1,2})[/-](\\d{1,2})(?:[/-](\\d{4}))?");
+        Matcher dm = datePattern.matcher(message);
+        if (dm.find()) {
+            int d = Integer.parseInt(dm.group(1));
+            int mo = Integer.parseInt(dm.group(2));
+            int y = dm.group(3) != null ? Integer.parseInt(dm.group(3)) : today.getYear();
+            apptDate = LocalDate.of(y, mo, d);
+        } else if (message.toLowerCase().contains("hôm nay")) {
+            apptDate = today;
+        } else if (message.toLowerCase().contains("ngày mai")) {
+            apptDate = today.plusDays(1);
+        }
+
+        // Trích xuất giờ hẹn
+        String startTime = "09:00";
+        String endTime = "10:00";
+        Pattern timePattern = Pattern.compile("(?iu)(?:lúc|vào lúc|từ)?\\s*(\\d{1,2})(?:h|:(\\d{2}))");
+        Matcher tm = timePattern.matcher(message);
+        if (tm.find()) {
+            int hour = Integer.parseInt(tm.group(1));
+            int min = tm.group(2) != null ? Integer.parseInt(tm.group(2)) : 0;
+            startTime = String.format("%02d:%02d", hour, min);
+            endTime = String.format("%02d:%02d", (hour + 1) % 24, min);
+        }
+
+        // Trích xuất người được hẹn (Target Person)
+        String targetPersonName = "Người phụ trách";
+        Pattern personPattern = Pattern.compile("(?iu)(?:với|gặp|cùng)\\s*(?:anh|chị|em|bạn|ông|bà)?\\s*([\\p{L}\\s]+?)(?:\\s+(?:vào|lúc|ngày|để|về)|$)");
+        Matcher pm = personPattern.matcher(message);
+        if (pm.find()) {
+            String extracted = pm.group(1).trim();
+            if (!extracted.isEmpty() && !extracted.equalsIgnoreCase("ngày")) {
+                targetPersonName = extracted;
+            }
+        }
+
+        // Trích xuất chủ đề / lý do cuộc hẹn
+        String purpose = "Trao đổi công việc nội bộ";
+        Pattern purposePattern = Pattern.compile("(?iu)(?:để|về|nội dung|chủ đề)\\s*([^.?!;]+)");
+        Matcher ppm = purposePattern.matcher(message);
+        if (ppm.find()) {
+            purpose = ppm.group(1).trim();
+        }
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("targetPersonName", targetPersonName);
+        payload.put("appointmentDate", apptDate.toString());
+        payload.put("startTime", startTime);
+        payload.put("endTime", endTime);
+        payload.put("purpose", purpose);
+        payload.put("isOnline", message.toLowerCase().contains("online") || message.toLowerCase().contains("google meet"));
+
+        // Thẩm định bằng Guard Pipeline
+        String status = "AWAITING_PEER_CONFIRMATION";
+        String note = String.format("Dự kiến đặt lịch hẹn với [%s] vào %s (từ %s đến %s). Lịch hẹn sẽ ở trạng thái Chờ xác nhận từ đối phương.",
+                targetPersonName, apptDate.format(DATE_FMT), startTime, endTime);
+
+        if (actionGuardOrchestrator != null) {
+            List<GuardResult> guardResults = actionGuardOrchestrator.evaluateGuards(
+                    ActionType.BOOK_APPOINTMENT_REQUEST, user, payload);
+            for (GuardResult gr : guardResults) {
+                if (gr.isFatal()) {
+                    status = "FATAL_GUARD_REJECTED";
+                    note = "Không thể đặt lịch hẹn: " + gr.getMessage();
+                    break;
+                }
+            }
+        }
+
+        return ChatResponse.ActionDraft.builder()
+                .actionType(ActionType.BOOK_APPOINTMENT_REQUEST.name())
+                .title(ActionType.BOOK_APPOINTMENT_REQUEST.getTitle())
+                .status(status)
+                .payload(payload)
+                .actionUrl(String.format("/calendar/appointments?action=book&date=%s", apptDate))
+                .confirmButtonText("Gửi yêu cầu hẹn")
+                .cancelButtonText("Hủy bỏ")
+                .note(note)
+                .build();
     }
 
     private ChatResponse.ActionDraft parseLeaveDraft(String message, User user) {
@@ -126,15 +307,44 @@ public class ActionIntentParser {
             leaveTypeName = "Nghỉ không hưởng lương";
         }
 
-        // Kiểm tra số ngày làm việc thực tế
+        // Phân đoạn nguyên tử và phát hiện đục lỗ ("Hole-Punching")
         int workingDays = 0;
+        int totalCalendarDays = 0;
+        List<LocalDate> exemptDates = new ArrayList<>();
+        String exemptExplanation = null;
+        boolean hasHoles = false;
+        boolean allHoles = false;
+
         if (startDate != null && endDate != null) {
-            LocalDate cur = startDate;
-            while (!cur.isAfter(endDate)) {
-                if (cur.getDayOfWeek() != DayOfWeek.SATURDAY && cur.getDayOfWeek() != DayOfWeek.SUNDAY) {
-                    workingDays++;
+            SlicingResult slicing = null;
+            if (atomicScheduleSegmenter != null && user != null && user.getId() != null) {
+                try {
+                    slicing = atomicScheduleSegmenter.slice(user.getId(), startDate, endDate);
+                } catch (Exception e) {
+                    log.warn("Lỗi phân đoạn ca: {}", e.getMessage());
                 }
-                cur = cur.plusDays(1);
+            }
+            if (slicing != null) {
+                totalCalendarDays = slicing.getTotalCalendarDays();
+                workingDays = slicing.getActualDeductibleDays();
+                exemptDates = slicing.getExemptDates();
+                exemptExplanation = slicing.getExemptExplanation();
+                hasHoles = slicing.hasHoles();
+                allHoles = slicing.isAllHoles();
+            } else {
+                // Fallback khi chưa cấu hình phân ca chi tiết
+                LocalDate cur = startDate;
+                while (!cur.isAfter(endDate)) {
+                    totalCalendarDays++;
+                    if (cur.getDayOfWeek() != DayOfWeek.SATURDAY && cur.getDayOfWeek() != DayOfWeek.SUNDAY) {
+                        workingDays++;
+                    } else {
+                        exemptDates.add(cur);
+                    }
+                    cur = cur.plusDays(1);
+                }
+                hasHoles = !exemptDates.isEmpty();
+                allHoles = (workingDays == 0 && totalCalendarDays > 0);
             }
         }
 
@@ -155,7 +365,11 @@ public class ActionIntentParser {
         payload.put("leaveTypeName", leaveTypeName);
         payload.put("startDate", startDate != null ? startDate.toString() : null);
         payload.put("endDate", endDate != null ? endDate.toString() : null);
-        payload.put("totalDays", workingDays > 0 ? workingDays : 1);
+        payload.put("totalDays", workingDays > 0 ? workingDays : (allHoles ? 0 : 1));
+        payload.put("actualDeductibleDays", workingDays);
+        payload.put("totalCalendarDays", totalCalendarDays);
+        payload.put("exemptDates", exemptDates);
+        payload.put("exemptExplanation", exemptExplanation);
         payload.put("availableLeaveDays", availableDays);
         payload.put("reason", reason);
 
@@ -164,15 +378,37 @@ public class ActionIntentParser {
 
         String note;
         if (ready) {
-            if ("Nghỉ phép năm".equalsIgnoreCase(leaveTypeName) && workingDays > availableDays) {
+            if (allHoles) {
+                status = "NO_ACTION_NEEDED";
+                note = String.format("Toàn bộ khoảng thời gian bạn yêu cầu (%s đến %s) đều là ngày nghỉ ca / ngày lễ (%s). Bạn được nghỉ tự nhiên mà không bị trừ ngày phép nào, không cần nộp đơn!",
+                        startDate.format(DATE_FMT), endDate.format(DATE_FMT),
+                        exemptExplanation != null ? exemptExplanation : "Lịch nghỉ theo ca");
+            } else if ("Nghỉ phép năm".equalsIgnoreCase(leaveTypeName) && workingDays > availableDays) {
                 status = "WARNING_EXCEED_BALANCE";
                 note = String.format("Cảnh báo: Dự kiến nghỉ %d ngày làm việc nhưng số phép năm còn lại chỉ có %d ngày (vượt quá số ngày phép khả dụng).",
                         workingDays, availableDays);
             } else {
-                note = String.format("Dự kiến nghỉ: %s đến %s (tổng cộng %d ngày làm việc). Số phép năm hiện có: %d ngày.",
-                        startDate.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")),
-                        endDate.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")),
-                        workingDays, availableDays);
+                StringBuilder noteBuilder = new StringBuilder();
+                noteBuilder.append(String.format("Dự kiến nghỉ: %s đến %s (tổng cộng %d ngày làm việc thực tế, số phép hiện có: %d ngày).",
+                        startDate.format(DATE_FMT),
+                        endDate.format(DATE_FMT),
+                        workingDays, availableDays));
+                if (hasHoles && exemptExplanation != null) {
+                    noteBuilder.append(" [Đục lỗ miễn trừ: ").append(exemptExplanation).append("].");
+                }
+                note = noteBuilder.toString();
+            }
+
+            // Chạy chuỗi Guard thẩm định nếu có
+            if (actionGuardOrchestrator != null && !"NO_ACTION_NEEDED".equals(status)) {
+                List<GuardResult> guards = actionGuardOrchestrator.evaluateGuards(ActionType.CREATE_LEAVE_REQUEST, user, payload);
+                for (GuardResult gr : guards) {
+                    if (gr.isFatal()) {
+                        status = "FATAL_GUARD_REJECTED";
+                        note = "Từ chối tạo đơn: " + gr.getMessage();
+                        break;
+                    }
+                }
             }
         } else {
             note = "Chưa xác định đủ ngày bắt đầu và kết thúc nghỉ.";
@@ -231,13 +467,14 @@ public class ActionIntentParser {
     private ChatResponse.ActionDraft parseShiftChangeDraft(String message, User user) {
         LocalDate date = LocalDate.now().plusDays(1);
         Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("sourceDate", date.toString());
         payload.put("targetDate", date.toString());
         payload.put("reason", "Đổi ca theo nhu cầu cá nhân");
 
         return ChatResponse.ActionDraft.builder()
-                .actionType("CREATE_SHIFT_CHANGE")
+                .actionType("CREATE_SHIFT_CHANGE_REQUEST")
                 .title("Đơn xin đổi ca làm việc")
-                .status("READY_TO_SUBMIT")
+                .status("AWAITING_PEER_CONFIRMATION")
                 .payload(payload)
                 .actionUrl("/schedule/shift-change?date=" + date)
                 .confirmButtonText("Xác nhận đổi ca")

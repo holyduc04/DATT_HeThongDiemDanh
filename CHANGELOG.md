@@ -1,5 +1,27 @@
 # Changelog
 
+2026-11-10 ; Feature & Architecture - Hoàn Thiện Milestone 5.1 & 5.2: Bộ Khung Hợp Đồng Tác Vụ (Action Contract & Registry), Parametric Guards, Phân Đoạn Nguyên Tử Đục Lỗ (Atomic Slicing) & Tác Vụ Hẹn Gặp / Đơn Đa Lượt (IL-115)
+
+#### Mô tả:
+- **Milestone 5.1: Action Contract, Registry & Parametric Guards:**
+  - Định nghĩa danh mục `ActionType` mở rộng (`BOOK_APPOINTMENT_REQUEST`, `CREATE_PAYROLL_ADJUSTMENT_REQUEST`, `CREATE_SHIFT_CHANGE_REQUEST`, `CREATE_LEAVE_REQUEST`, `CREATE_ATTENDANCE_EXPLANATION`).
+  - Xây dựng bản giao kèo chuẩn tắc `ActionContract.java` và kho lưu trữ trung tâm `ActionRegistry.java` quản lý đăng ký contracts toàn hệ thống.
+  - Thiết lập chuỗi Guard tiền thẩm định (`ActionGuard`, `ActionGuardOrchestrator`, `GuardResult`) với khả năng ngắt mạch sớm (`FATAL`) hoặc thông báo cảnh báo mềm (`WARNING`):
+    - `TemporalWindowGuard`: Ngăn chặn đặt lịch hẹn/đổi ca trong quá khứ hoặc hẹn quá gấp (< 15 phút), cảnh báo khi làm đơn nghỉ ngày quá khứ.
+    - `TimelineConflictGuard`: Kiểm tra va chạm dòng thời gian qua `leaveRequestRepository.countOverlappingRequests`.
+    - `QuotaLimitGuard`: Cảnh báo khi số ngày trừ phép thực tế vượt quá số dư khả dụng.
+- **Milestone 5.2: Phân Đoạn Lịch Ca Nguyên Tử & Giải Quyết Triệt Để Bài Toán "Đục Lỗ" (`AtomicScheduleSegmenter.java`):**
+  - Truy vấn trực tiếp `UserShiftScheduleRepository` theo ngày thực tế của nhân viên và `PublicHolidayRepository`.
+  - Phân rã nguyên tử từng ngày thành `WORKING_DAY` (có ca cụ thể), `EXEMPT_NO_SHIFT` (ngày nghỉ ca xoay tua), `EXEMPT_HOLIDAY` (ngày lễ).
+  - Khắc phục triệt để tình trạng trừ oan phép năm khi nhân viên xin nghỉ trong khoảng ngày có xen kẽ ngày nghỉ ca.
+  - Xử lý biên trường hợp toàn bộ dải ngày xin nghỉ đều là ngày nghỉ ca (`isAllHoles`): gán trạng thái `NO_ACTION_NEEDED` và giải thích minh bạch không cần nộp đơn.
+- **Milestone 5.3: Bổ Sung Tác Vụ Đặt Lịch Hẹn & Phân Giải Đại Từ Chỉ Xuất Đa Lượt (`ActionIntentParser.java`):**
+  - Bóc tách tác vụ `BOOK_APPOINTMENT_REQUEST`: nhận diện đối tượng hẹn (`targetPersonName`), ngày, giờ bắt đầu/kết thúc, nội dung thảo luận và áp dụng luồng đồng thuận 2 pha (`AWAITING_PEER_CONFIRMATION`).
+  - Phân giải đại từ chỉ xuất (*"hãy tạo cho tôi đơn để giải quyết vấn đề này"*): tra cứu lịch sử `ConversationEntityMemory` để tự động điền `CREATE_PAYROLL_ADJUSTMENT_REQUEST` (kỳ lương, loại sai lệch, lý do).
+- **Kiểm thử:**
+  - Viết mới `AtomicScheduleSegmenterTest` và mở rộng `ActionIntentParserTest` (14/14 tests PASS 100%).
+  - 44/44 Chatbot unit tests đạt kết quả BUILD SUCCESS.
+
 2026-11-10 ; Feature & Architecture - Quản Lý Vòng Đời Quy Chế Theo Ngày Hiệu Lực, Phân Lô Phân Cụm RAG & Động Cơ Tác Vụ Tương Tác Chatbot (IL-114)
 
 #### Mô tả:
