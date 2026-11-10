@@ -1,5 +1,15 @@
 # Changelog
 
+2026-11-10 ; Bug Fix - Khắc Phục Lỗi Lặp Đường Dẫn API `/api/v1/v1/`, Bóc Tách Lý Do Câu Ghép & Giải Đáp Người Liên Hệ (IL-117)
+
+#### Mô tả:
+- **Frontend (`chatbotApi.js`):** Sửa lỗi đường dẫn gọi API bị lặp `/api/v1/v1/` thành `/api/v1/chatbot/actions/execute` khi người dùng bấm xác nhận nộp đơn.
+- **Backend (`ActionIntentParser.java`, `PolicyChatService.java`):**
+  - Tách sạch lý do nghỉ từ câu ghép của người dùng (tách `"đi khám bệnh"` khỏi `"tôi có thể liên hệ ai"`).
+  - Tự động phát hiện và giải đáp câu hỏi phụ về người tiếp nhận phê duyệt (Quản lý trực tiếp họ tên, email công vụ).
+
+
+
 2026-11-10 ; Feature & Architecture - Thiết Lập Mô Hình Hội Thoại 2 Luồng (Two-Track Conversational Model), Động Cơ Thẩm Định 5 Điều Kiện Phụ Thuộc (ActionDependencyEvaluator) & Cơ Chế Điền/Cập Nhật Slot Đa Lượt (IL-116)
 
 #### Mô tả:

@@ -216,6 +216,17 @@ public class PolicyChatService {
                     draft.setStatus("READY_TO_SUBMIT");
 
                     String managerName = (String) draft.getPayload().get("managerName");
+                    String managerEmail = (String) draft.getPayload().get("managerEmail");
+                    if (managerName == null && currentUser != null) {
+                        if (currentUser.getDepartmentEntity() != null && currentUser.getDepartmentEntity().getManager() != null) {
+                            managerName = currentUser.getDepartmentEntity().getManager().getFullName();
+                            managerEmail = currentUser.getDepartmentEntity().getManager().getEmail();
+                        } else if (currentUser.getBranch() != null && currentUser.getBranch().getManager() != null) {
+                            managerName = currentUser.getBranch().getManager().getFullName();
+                            managerEmail = currentUser.getBranch().getManager().getEmail();
+                        }
+                    }
+
                     String note = "Đơn xin " + draft.getTitle().toLowerCase() + " với lý do: " + extractedReason
                             + (managerName != null ? " (gửi Quản lý " + managerName + ")." : ".");
                     if ("Nghỉ không hưởng lương".equals(draft.getPayload().get("leaveTypeName"))) {
@@ -226,14 +237,26 @@ public class PolicyChatService {
                     conversationEntityMemory.clearPendingDraft(currentUser.getId());
                     conversationEntityMemory.setActiveDraft(currentUser.getId(), draft);
 
-                    String replyText = String.format("Mình đã cập nhật lý do xin nghỉ: **%s**.\n\n"
-                            + "Đơn xin nghỉ của bạn đã sẵn sàng gửi tới Quản lý%s.\n\n"
-                            + "👉 Bạn hãy kiểm tra lại thông tin trên thẻ bên dưới và bấm nút xác nhận gửi duyệt nhé!",
-                            extractedReason,
-                            managerName != null ? " **" + managerName + "**" : "");
+                    boolean asksWhoToContact = userMessage.matches("(?iu).*(?:liên hệ ai|gặp ai|ai duyệt|ai là người duyệt|quản lý là ai|ai phụ trách|trao đổi với ai|báo cho ai).*");
+
+                    StringBuilder replyBuilder = new StringBuilder();
+                    replyBuilder.append(String.format("Mình đã cập nhật lý do xin nghỉ: **%s**.\n\n", extractedReason));
+                    if (asksWhoToContact) {
+                        replyBuilder.append(String.format("📌 **Thông tin người tiếp nhận phê duyệt:**\n"
+                                + "- **Họ và tên:** %s\n"
+                                + "- **Email công vụ:** %s\n"
+                                + "*(Sau khi bạn bấm xác nhận, đơn sẽ được gửi trực tiếp đến Quản lý %s để phê duyệt).*\n\n",
+                                managerName != null ? managerName : "Quản lý trực tiếp",
+                                managerEmail != null ? managerEmail : "manager@congty.com",
+                                managerName != null ? managerName : "trực tiếp"));
+                    } else {
+                        replyBuilder.append(String.format("Đơn xin nghỉ của bạn đã sẵn sàng gửi tới Quản lý%s.\n\n",
+                                managerName != null ? " **" + managerName + "**" : ""));
+                    }
+                    replyBuilder.append("👉 Bạn hãy kiểm tra lại thông tin trên thẻ bên dưới và bấm nút xác nhận gửi duyệt nhé!");
 
                     return ChatResponse.builder()
-                            .reply(replyText)
+                            .reply(replyBuilder.toString())
                             .fallback(false)
                             .actionDraft(draft)
                             .sources(Collections.emptyList())

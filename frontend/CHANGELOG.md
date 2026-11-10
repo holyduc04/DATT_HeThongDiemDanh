@@ -1,5 +1,14 @@
 # Frontend Changelog
 
+2026-11-10 ; Bug Fix - Khắc Phục Lỗi Lặp Đường Dẫn API `/api/v1/v1/` Khi Xác Nhận Tác Vụ (`chatbotApi.js`) (IL-117)
+
+#### Mô tả:
+- Sửa lỗi đường dẫn gọi API của `chatbotApi.js`: chuyển `/v1/chatbot/actions/execute` thành `/chatbot/actions/execute` do `axiosClient` vốn đã có tiền tố `baseURL: '/api/v1'`.
+- Chấm dứt triệt để lỗi `404 No static resource api/v1/v1/chatbot/actions/execute` khi người dùng bấm nút *"Xác nhận gửi duyệt ngay"*.
+- Kiểm tra build `npm --prefix frontend run build` thành công 100%.
+
+
+
 2026-11-10 ; Feature & UI - Tích Hợp Thẻ Tác Vụ Tương Tác Chatbot (ActionDraftCard), Hiển Thị Đục Lỗ Minh Bạch & Luồng Đồng Thuận 2 Pha (IL-115)
 
 #### Mô tả:

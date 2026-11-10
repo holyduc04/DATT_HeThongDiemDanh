@@ -1,5 +1,43 @@
 # Issue Log
 
+## IL-117 — Khắc phục lỗi lặp đường dẫn API `/api/v1/v1/` khi xác nhận tác vụ và nâng cấp bóc tách lý do kèm giải đáp câu hỏi phụ trong câu ghép
+
+- Status: Resolved
+- Severity: High
+- Module: frontend / core-backend / chatbot
+- Tags: `chatbot`, `action-engine`, `api-route`, `slot-extraction`, `compound-utterance`, `contact-inquiry`
+- First seen: 2026-11-10
+- Last seen: 2026-11-10
+- Recurrence: 0
+
+### Symptom
+1. Khi người dùng bấm nút *"Xác nhận gửi duyệt ngay"* trên thẻ `ActionDraftCard`, thẻ hiển thị lỗi đỏ: `No static resource api/v1/v1/chatbot/actions/execute.`
+2. Khi người dùng nhắn câu ghép vừa cung cấp lý do vừa đặt câu hỏi (ví dụ: *"đi khám bệnh, tôi có thể liên hệ ai"*), trường Lý do trên thẻ bị dính toàn bộ câu hỏi thành `"Lý do: đi khám bệnh, tôi có thể liên hệ ai"` và chatbot không giải đáp câu hỏi phụ về người liên hệ.
+
+### Root cause
+1. Trong `frontend/src/api/chatbotApi.js`, endpoint `executeAction` được khai báo là `/v1/chatbot/actions/execute`. Tuy nhiên, `axiosClient` vốn đã có `baseURL: '/api/v1'`, dẫn đến URL thực tế bị nối chuỗi thành `/api/v1/v1/chatbot/actions/execute` và Spring Boot báo lỗi 404 No static resource.
+2. Phương thức `extractReason` trong `ActionIntentParser` trước đây chỉ cắt bỏ tiền tố mà chưa phân tách mệnh đề phụ sau dấu phẩy hoặc các từ khóa nghi vấn (`tôi có thể`, `liên hệ ai`, `ai duyệt`...), dẫn đến việc nuốt toàn bộ vế sau vào giá trị của slot `reason`.
+3. Chưa có cơ chế phát hiện và trả lời ngay các câu hỏi phụ đi kèm trong cùng một lượt bổ sung lý do tác vụ.
+
+### Resolution
+1. **Frontend (`chatbotApi.js`):**
+   - Đổi `/v1/chatbot/actions/execute` $\rightarrow$ `/chatbot/actions/execute`.
+   - Đổi tương tự cho `getActionStatus` và `peerConsent`.
+2. **Backend Bóc tách Lý do Tinh chỉnh (`ActionIntentParser.java`):**
+   - Nâng cấp `extractReason` với regex phân rã mệnh đề: cắt gọn tại dấu phẩy / dấu chấm hỏi hoặc các từ khóa nghi vấn (`tôi có thể`, `ai`, `cho mình hỏi`, `liên hệ`...).
+   - Đảm bảo trích xuất chính xác `Lý do: Đi khám bệnh`.
+3. **Backend Giải đáp Câu hỏi Phụ Đi Kèm (`PolicyChatService.java`):**
+   - Nhận diện câu hỏi phụ về người liên hệ (`asksWhoToContact`).
+   - Cung cấp trực tiếp thông tin Họ và tên + Email công vụ của Quản lý tiếp nhận phê duyệt trong câu trả lời, đồng thời đính kèm thẻ `ActionDraftCard` đã được điền chuẩn xác.
+4. **Kiểm thử:**
+   - Cập nhật unit test `ActionIntentParserTest` xác nhận trích xuất đúng `"Đi khám bệnh"` từ chuỗi `"đi khám bệnh, tôi có thể liên hệ ai"`.
+
+### Prevention / Verification
+- Mọi endpoint trong `frontend/src/api/*` phải tuân thủ chuẩn `baseURL` của `axiosClient` (không tự ý gõ thêm tiền tố `/v1`).
+- Mọi bộ trích xuất Slot trong Action Engine phải kiểm tra phân rã câu ghép (Compound Utterance) để tránh lọt câu hỏi phụ vào dữ liệu trường.
+
+
+
 ## IL-116 — Khắc phục lỗi hiện ngay ActionDraftCard rỗng khi người dùng hỏi tư vấn và bổ sung Động cơ Thẩm định 5 Phụ thuộc (ActionDependencyEvaluator)
 
 - Status: Resolved

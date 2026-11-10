@@ -215,6 +215,7 @@ class ActionIntentParserTest {
         assertFalse(ActionIntentParser.isReasonInput("Quy định đi muộn phạt bao nhiêu tiền?"));
 
         assertEquals("Đi khám bệnh", ActionIntentParser.extractReason("lý do là đi khám bệnh"));
+        assertEquals("Đi khám bệnh", ActionIntentParser.extractReason("đi khám bệnh, tôi có thể liên hệ ai"));
         assertEquals("Tôi bị sốt cao", ActionIntentParser.extractReason("vì tôi bị sốt cao"));
         assertEquals("Khám răng", ActionIntentParser.extractReason("sửa lý do thành khám răng"));
         assertEquals("Đi khám bệnh", ActionIntentParser.extractReason("đi khám bệnh"));

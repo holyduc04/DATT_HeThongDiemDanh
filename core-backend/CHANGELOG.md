@@ -1,5 +1,19 @@
 # Core Backend Changelog
 
+2026-11-10 ; Bug Fix & Enhancement - Tinh Chỉnh Bóc Tách Lý Do Trong Câu Ghép & Tự Động Giải Đáp Câu Hỏi Phụ Về Người Tiếp Nhận (IL-117)
+
+#### Mô tả:
+- **Nâng cấp Bóc tách Lý do Tinh chỉnh (`ActionIntentParser.extractReason`):**
+  - Tách sạch mệnh đề câu hỏi hoặc vế phụ sau dấu phẩy (ví dụ: *"đi khám bệnh, tôi có thể liên hệ ai"* $\rightarrow$ bóc tách đúng lý do là **"Đi khám bệnh"**).
+  - Loại bỏ các từ thừa, chấm phẩy rác, không để câu hỏi lọt vào trường dữ liệu `reason` của đơn.
+- **Tự động Giải đáp Câu hỏi Phụ Đi Kèm (`PolicyChatService.java`):**
+  - Nhận diện câu hỏi phụ về người liên hệ / tiếp nhận duyệt (`asksWhoToContact`).
+  - Phản hồi trực tiếp Họ tên và Email công vụ của Quản lý tiếp nhận phê duyệt ngay trong câu trả lời kèm theo thẻ `ActionDraftCard`.
+- **Kiểm thử:**
+  - `ActionIntentParserTest` 10/10 tests PASS.
+
+
+
 2026-11-10 ; Feature & Architecture - Thiết Lập Mô Hình Hội Thoại 2 Luồng (Two-Track Conversational Model), Động Cơ Thẩm Định 5 Điều Kiện Phụ Thuộc (ActionDependencyEvaluator) & Cơ Chế Điền/Cập Nhật Slot Đa Lượt (IL-116)
 
 #### Mô tả:

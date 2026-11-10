@@ -127,8 +127,17 @@ public class ActionIntentParser {
         String trimmed = message.trim();
         Pattern prefix = Pattern.compile("(?iu)^(?:sửa lý do(?:\\s+thành|:)?|đổi lý do(?:\\s+thành|:)?|lý do(?:\\s+là|:)?|nghỉ vì|vì|do|tôi bị|mình bị)\\s*");
         String cleaned = prefix.matcher(trimmed).replaceFirst("").trim();
+
+        // Tách mệnh đề câu hỏi hoặc vế sau nếu có dấu phẩy / chấm hỏi / liên từ hỏi
+        // Ví dụ: "đi khám bệnh, tôi có thể liên hệ ai" -> lý do là "Đi khám bệnh"
+        String[] parts = cleaned.split("(?iu)(?:[?!;]|,\\s*(?:tôi có thể|mình có thể|ai|cho mình hỏi|liên hệ|quản lý|sếp|thì liên hệ|gặp ai)|\\s+(?:nhưng|mà|tiện thể|cho hỏi|ai là|ai duyệt|liên hệ ai)).*");
+        if (parts.length > 0 && !parts[0].trim().isEmpty()) {
+            cleaned = parts[0].trim();
+        }
+
+        cleaned = cleaned.replaceAll("[,.;]+$", "").trim();
         if (cleaned.isEmpty()) {
-            cleaned = trimmed;
+            cleaned = "Việc cá nhân";
         }
         return Character.toUpperCase(cleaned.charAt(0)) + cleaned.substring(1);
     }
