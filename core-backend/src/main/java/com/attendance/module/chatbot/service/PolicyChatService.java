@@ -175,19 +175,78 @@ public class PolicyChatService {
         User currentUser = resolveCurrentUser();
         String contactAdvice = resolveContactAdvice(currentUser);
 
+        // 1. Kiểm tra nếu người dùng vừa phản hồi đồng ý ("có", "ừ", "đồng ý", "tạo giúp tôi") sau khi được tư vấn
+        if (actionIntentParser != null && currentUser != null && currentUser.getId() != null) {
+            if (actionIntentParser.isUserConsent(userMessage) && conversationEntityMemory != null) {
+                var pendingDraftOpt = conversationEntityMemory.getPendingDraft(currentUser.getId());
+                if (pendingDraftOpt.isPresent()) {
+                    var draft = pendingDraftOpt.get();
+                    conversationEntityMemory.clearPendingDraft(currentUser.getId());
+                    String draftReply = "Vâng, mình đã tạo sẵn thông tin " + draft.getTitle().toLowerCase() + " theo yêu cầu của bạn. "
+                            + (draft.getNote() != null ? draft.getNote() : "")
+                            + "\n\n👉 Bạn hãy kiểm tra lại thông tin trên thẻ bên dưới và bấm nút xác nhận gửi duyệt nhé!";
+                    return ChatResponse.builder()
+                            .reply(draftReply)
+                            .fallback(false)
+                            .actionDraft(draft)
+                            .sources(Collections.emptyList())
+                            .contactAdvice(contactAdvice)
+                            .build();
+                }
+            }
+        }
+
+        // 2. Kiểm tra nếu câu chat có ý định hành động (Action Intent)
         if (actionIntentParser != null && actionIntentParser.hasActionIntent(userMessage)) {
             ChatResponse.ActionDraft draft = actionIntentParser.parseActionDraft(userMessage, currentUser);
             if (draft != null) {
-                String draftReply = "Mình đã tạo sẵn thông tin " + draft.getTitle().toLowerCase() + " theo yêu cầu của bạn. "
-                        + (draft.getNote() != null ? draft.getNote() : "")
-                        + "\n\n👉 Bạn hãy kiểm tra lại thông tin bên dưới và bấm nút xác nhận gửi duyệt nhé!";
-                return ChatResponse.builder()
-                        .reply(draftReply)
-                        .fallback(false)
-                        .actionDraft(draft)
-                        .sources(Collections.emptyList())
-                        .contactAdvice(contactAdvice)
-                        .build();
+                boolean isDirect = actionIntentParser.isDirectActionCommand(userMessage);
+                if (isDirect) {
+                    // TRACK 1: Lệnh tạo trực tiếp ("tạo đơn", "lập đơn", "hãy tạo đơn...") -> Hiện Form ngay
+                    String draftReply = "Mình đã tạo sẵn thông tin " + draft.getTitle().toLowerCase() + " theo yêu cầu của bạn. "
+                            + (draft.getNote() != null ? draft.getNote() : "")
+                            + "\n\n👉 Bạn hãy kiểm tra lại thông tin bên dưới và bấm nút xác nhận gửi duyệt nhé!";
+                    return ChatResponse.builder()
+                            .reply(draftReply)
+                            .fallback(false)
+                            .actionDraft(draft)
+                            .sources(Collections.emptyList())
+                            .contactAdvice(contactAdvice)
+                            .build();
+                } else {
+                    // TRACK 2: Bày tỏ nhu cầu ("tôi muốn xin nghỉ ngày mai", "tôi muốn nghỉ phép...")
+                    // 👉 GỢI Ý / TƯ VẤN TRƯỚC, KHÔNG hiện form ngay! Lưu draft vào bộ nhớ và hỏi người dùng có cần giúp không.
+                    if (conversationEntityMemory != null && currentUser != null) {
+                        conversationEntityMemory.setPendingDraft(currentUser.getId(), draft);
+                    }
+
+                    StringBuilder advisory = new StringBuilder();
+                    advisory.append("Chào bạn, về việc bạn có nguyện vọng xin nghỉ:\n\n");
+                    advisory.append("1. **Tự thực hiện trên hệ thống:** Bạn có thể chủ động nộp đơn tại mục **Nghỉ phép** trên menu hệ thống.\n");
+                    advisory.append("2. **Báo cáo quản lý:** Bạn nên trao đổi trước hoặc thông báo cho Quản lý trực tiếp để sắp xếp công việc đột xuất.\n");
+
+                    if (draft.getPayload() != null) {
+                        Object deductObj = draft.getPayload().get("actualDeductibleDays");
+                        Object availObj = draft.getPayload().get("availableLeaveDays");
+                        int deduct = deductObj instanceof Number n ? n.intValue() : 1;
+                        long avail = availObj instanceof Number n ? n.longValue() : 0;
+
+                        advisory.append(String.format("3. **Thông tin số dư phép:** Dự kiến thời gian bạn cần nghỉ là **%d ngày**, số phép năm khả dụng hiện có là **%d ngày**.%s\n",
+                                deduct, avail, (deduct > avail ? " *(Nếu tạo đơn, phần vượt sẽ tính nghỉ không lương)*" : "")));
+                        if (draft.getPayload().get("exemptExplanation") != null) {
+                            advisory.append("   - *Lưu ý đục lỗ:* ").append(draft.getPayload().get("exemptExplanation")).append(" (miễn trừ không tính phép).\n");
+                        }
+                    }
+
+                    advisory.append("\n👉 **Gợi ý hỗ trợ:** Nếu bạn đang bận hoặc muốn xử lý nhanh, mình có thể **tạo sẵn đơn xin nghỉ phép** giúp bạn ngay tại đây. **Bạn có muốn mình tạo đơn giúp bạn không?** *(Trả lời 'Có' hoặc 'Tạo giúp tôi' để mở biểu mẫu)*.");
+
+                    return ChatResponse.builder()
+                            .reply(advisory.toString())
+                            .fallback(false)
+                            .sources(Collections.emptyList())
+                            .contactAdvice(contactAdvice)
+                            .build();
+                }
             } else {
                 // Người dùng có ý định thực hiện tác vụ nhưng chưa cung cấp đủ thông tin (mốc ngày, giờ, đối tượng)
                 String promptMissing = "Bạn muốn tạo đơn xin nghỉ từ ngày nào đến ngày nào (và lý do cụ thể là gì) để mình hỗ trợ bạn lập đơn nhé?";

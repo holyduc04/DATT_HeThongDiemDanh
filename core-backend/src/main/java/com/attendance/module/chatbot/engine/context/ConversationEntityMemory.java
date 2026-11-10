@@ -24,6 +24,7 @@ public class ConversationEntityMemory {
 
     private final ConcurrentHashMap<String, TurnSnapshot> memoryStore = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, List<com.attendance.module.chatbot.dto.ChatTurnItem>> turnsStore = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, com.attendance.module.chatbot.dto.ChatResponse.ActionDraft> pendingDraftStore = new ConcurrentHashMap<>();
     private final ThreadLocal<String> conversationScope = new ThreadLocal<>();
     private volatile Clock clock;
 
@@ -126,6 +127,23 @@ public class ConversationEntityMemory {
     public void setRecentTurns(Long requesterUserId, List<com.attendance.module.chatbot.dto.ChatTurnItem> turns) {
         if (requesterUserId != null && turns != null) {
             turnsStore.put(key(requesterUserId), List.copyOf(turns));
+        }
+    }
+
+    public void setPendingDraft(Long requesterUserId, com.attendance.module.chatbot.dto.ChatResponse.ActionDraft draft) {
+        if (requesterUserId != null && draft != null) {
+            pendingDraftStore.put(key(requesterUserId), draft);
+        }
+    }
+
+    public Optional<com.attendance.module.chatbot.dto.ChatResponse.ActionDraft> getPendingDraft(Long requesterUserId) {
+        if (requesterUserId == null) return Optional.empty();
+        return Optional.ofNullable(pendingDraftStore.get(key(requesterUserId)));
+    }
+
+    public void clearPendingDraft(Long requesterUserId) {
+        if (requesterUserId != null) {
+            pendingDraftStore.remove(key(requesterUserId));
         }
     }
 

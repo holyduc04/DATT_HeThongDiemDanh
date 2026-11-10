@@ -95,6 +95,21 @@ public class ActionIntentParser {
                 || ANAPHORA_INTENT.matcher(message).matches();
     }
 
+    public boolean isDirectActionCommand(String message) {
+        if (message == null || message.isBlank()) return false;
+        return Pattern.compile("(?iu).*(?:tạo đơn|lập đơn|làm đơn|nộp đơn|gửi đơn|hãy tạo|tạo form|lập form|đặt lịch|hẹn gặp|book lịch|đồng ý|ừ tạo|có, tạo|tạo giúp|xác nhận tạo|giúp tôi tạo|làm giúp|tạo đi).*").matcher(message).matches();
+    }
+
+    public boolean isUserConsent(String message) {
+        if (message == null || message.isBlank()) return false;
+        String trimmed = message.trim().toLowerCase();
+        return trimmed.equals("có") || trimmed.equals("ừ") || trimmed.equals("ok") || trimmed.equals("đồng ý")
+                || trimmed.equals("đúng") || trimmed.equals("tạo đi")
+                || trimmed.contains("tạo giúp") || trimmed.contains("nhờ bạn tạo")
+                || trimmed.contains("tạo cho tôi") || trimmed.contains("tạo đơn đi")
+                || trimmed.contains("giúp tôi") || trimmed.startsWith("có,") || trimmed.startsWith("ừ,");
+    }
+
     public ChatResponse.ActionDraft parseActionDraft(String message, User user) {
         if (message == null || message.isBlank()) return null;
 
