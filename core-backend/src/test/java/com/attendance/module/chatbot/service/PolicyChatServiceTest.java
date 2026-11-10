@@ -365,5 +365,25 @@ class PolicyChatServiceTest {
         // Xác minh embeddingService đã được gọi với query ĐƯỢC LÀM GIÀU chứa "15 phút"
         verify(embeddingService).searchRelevantChunks(contains("15 phút"), anySet(), anyInt(), anyDouble());
     }
+
+    @Test
+    @DisplayName("GENERALIZED ACTION CONSULTATION: Khi người dùng hỏi tư vấn nghỉ ốm không có ngày, chuyển ngữ cảnh vào prompt LLM")
+    void shouldProvideConsultativeAdviceForSickLeaveInquiry() {
+        ActionIntentParser intentParser = new ActionIntentParser(null, null, null, null);
+        org.springframework.test.util.ReflectionTestUtils.setField(chatService, "actionIntentParser", intentParser);
+
+        when(chatClient.isAvailable()).thenReturn(true);
+        when(chatClient.generateResponse(anyString(), contains("ACTION & WORKFLOW ASSISTANCE")))
+                .thenReturn("Chào bạn, bạn giữ gìn sức khỏe nhé! Bạn có thể liên hệ Quản lý Nguyễn Văn Trưởng (truong.nv@congty.com). Bạn dự kiến nghỉ từ ngày nào?");
+
+        ChatRequest request = ChatRequest.builder().message("tôi bị ốm, tôi có thể liên hệ ai để xin nghỉ").build();
+        ChatResponse response = chatService.chat(request);
+
+        assertNotNull(response);
+        assertFalse(response.isFallback());
+        assertTrue(response.getReply().contains("Nguyễn Văn Trưởng"));
+        // Xác minh Prompt gửi đến Gemini chứa khối chỉ dẫn tư vấn thấu cảm và danh bạ Quản lý
+        verify(chatClient).generateResponse(anyString(), contains("Nguyễn Văn Trưởng"));
+    }
 }
 

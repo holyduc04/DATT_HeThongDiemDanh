@@ -268,6 +268,15 @@ public class InquiryContextFactory {
         if (message == null || message.isBlank() || currentUser == null) {
             return SubjectContext.forSelf(currentUser);
         }
+
+        // Nếu câu hỏi về tác vụ, quy trình xin nghỉ, lý do, hoặc hỏi thông tin liên hệ/người duyệt của chính mình:
+        // Chủ thể của tác vụ/vấn đề là SELF (chính người dùng), KHÔNG PHẢI tra cứu dữ liệu riêng tư của Quản lý.
+        boolean isWorkflowOrSelfContact = message.matches("(?iu).*(?:tôi|mình|em|xin nghỉ|nghỉ phép|đổi ca|giải trình|quên chấm công|tạo đơn|lập đơn|lý do|liên hệ ai|gặp ai|ai duyệt|báo cho ai|hỏi ai|ai là người duyệt|quản lý của tôi).*");
+        boolean isPrivateTargetQuery = message.matches("(?iu).*(?:chấm công của|lịch sử của|giờ vào của|giờ ra của|bảng lương của|ngày phép của|dữ liệu của)\\s+(?:sếp|quản lý|trưởng phòng|anh|chị|đồng nghiệp).*");
+        if (isWorkflowOrSelfContact && !isPrivateTargetQuery) {
+            return SubjectContext.forSelf(currentUser);
+        }
+
         ensureSubjectVectors();
 
         String[] clauses = message.split("(?i)[\\r\\n.?!;]+|,\\s+|\\s+(?:và|đồng thời|cùng với|với lại)\\s+");

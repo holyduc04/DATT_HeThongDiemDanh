@@ -356,9 +356,11 @@ public class ActionIntentParser {
         Pattern reasonPattern = Pattern.compile("(?iu)(?:vì|lý do(?:\\s+là|:)?|do)\\s*([^.?!;]+)");
         Matcher reasonMatcher = reasonPattern.matcher(message);
         if (reasonMatcher.find()) {
-            reason = reasonMatcher.group(1).trim();
+            String raw = reasonMatcher.group(1).trim();
+            String[] parts = raw.split("(?iu)(?:[?!;]|,\\s*(?:tôi có thể|mình có thể|ai|cho mình hỏi|liên hệ|quản lý|sếp|thì liên hệ|gặp ai)|\\s+(?:nhưng|mà|tiện thể|cho hỏi|ai là|ai duyệt|liên hệ ai)).*");
+            reason = (parts.length > 0 && !parts[0].trim().isEmpty()) ? parts[0].trim() : raw;
         }
-        boolean hasExplicitReason = (reason != null && !reason.isBlank());
+        boolean hasExplicitReason = (reason != null && !reason.isBlank() && !reason.equalsIgnoreCase("Việc cá nhân"));
         if (!hasExplicitReason) {
             reason = "Việc cá nhân";
         }
@@ -494,23 +496,31 @@ public class ActionIntentParser {
     }
 
     private ChatResponse.ActionDraft parseExplanationDraft(String message, User user) {
-        LocalDate date = LocalDate.now();
+        LocalDate date = null;
         Pattern datePattern = Pattern.compile("(?iu)(?:ngày|hôm)\\s*(\\d{1,2})[/-](\\d{1,2})(?:[/-](\\d{4}))?");
         Matcher m = datePattern.matcher(message);
         if (m.find()) {
             int d = Integer.parseInt(m.group(1));
             int mo = Integer.parseInt(m.group(2));
-            int y = m.group(3) != null ? Integer.parseInt(m.group(3)) : date.getYear();
+            int y = m.group(3) != null ? Integer.parseInt(m.group(3)) : LocalDate.now().getYear();
             date = LocalDate.of(y, mo, d);
         } else if (message.toLowerCase().contains("hôm qua")) {
-            date = date.minusDays(1);
+            date = LocalDate.now().minusDays(1);
+        } else if (message.toLowerCase().contains("hôm nay")) {
+            date = LocalDate.now();
+        } else if (isDirectActionCommand(message)) {
+            date = LocalDate.now().minusDays(1);
+        } else {
+            return null;
         }
 
         String reason = "Quên điểm danh / Sự cố kỹ thuật";
         Pattern reasonPattern = Pattern.compile("(?iu)(?:vì|lý do|do)\\s*([^.?!;]+)");
         Matcher rm = reasonPattern.matcher(message);
         if (rm.find()) {
-            reason = rm.group(1).trim();
+            String raw = rm.group(1).trim();
+            String[] parts = raw.split("(?iu)(?:[?!;]|,\\s*(?:tôi có thể|mình có thể|ai|cho mình hỏi|liên hệ|quản lý|sếp|thì liên hệ|gặp ai)|\\s+(?:nhưng|mà|tiện thể|cho hỏi|ai là|ai duyệt|liên hệ ai)).*");
+            reason = (parts.length > 0 && !parts[0].trim().isEmpty()) ? parts[0].trim() : raw;
         }
 
         Map<String, Object> payload = new LinkedHashMap<>();
@@ -532,7 +542,24 @@ public class ActionIntentParser {
     }
 
     private ChatResponse.ActionDraft parseShiftChangeDraft(String message, User user) {
-        LocalDate date = LocalDate.now().plusDays(1);
+        LocalDate date = null;
+        Pattern datePattern = Pattern.compile("(?iu)(?:ngày|hôm)\\s*(\\d{1,2})[/-](\\d{1,2})(?:[/-](\\d{4}))?");
+        Matcher m = datePattern.matcher(message);
+        if (m.find()) {
+            int d = Integer.parseInt(m.group(1));
+            int mo = Integer.parseInt(m.group(2));
+            int y = m.group(3) != null ? Integer.parseInt(m.group(3)) : LocalDate.now().getYear();
+            date = LocalDate.of(y, mo, d);
+        } else if (message.toLowerCase().contains("ngày mai")) {
+            date = LocalDate.now().plusDays(1);
+        } else if (message.toLowerCase().contains("hôm nay")) {
+            date = LocalDate.now();
+        } else if (isDirectActionCommand(message)) {
+            date = LocalDate.now().plusDays(1);
+        } else {
+            return null;
+        }
+
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("sourceDate", date.toString());
         payload.put("targetDate", date.toString());
@@ -551,7 +578,24 @@ public class ActionIntentParser {
     }
 
     private ChatResponse.ActionDraft parseOvertimeDraft(String message, User user) {
-        LocalDate date = LocalDate.now();
+        LocalDate date = null;
+        Pattern datePattern = Pattern.compile("(?iu)(?:ngày|hôm)\\s*(\\d{1,2})[/-](\\d{1,2})(?:[/-](\\d{4}))?");
+        Matcher m = datePattern.matcher(message);
+        if (m.find()) {
+            int d = Integer.parseInt(m.group(1));
+            int mo = Integer.parseInt(m.group(2));
+            int y = m.group(3) != null ? Integer.parseInt(m.group(3)) : LocalDate.now().getYear();
+            date = LocalDate.of(y, mo, d);
+        } else if (message.toLowerCase().contains("hôm nay") || message.toLowerCase().contains("tối nay")) {
+            date = LocalDate.now();
+        } else if (message.toLowerCase().contains("ngày mai")) {
+            date = LocalDate.now().plusDays(1);
+        } else if (isDirectActionCommand(message)) {
+            date = LocalDate.now();
+        } else {
+            return null;
+        }
+
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("targetDate", date.toString());
         payload.put("reason", "Tăng ca xử lý tiến độ dự án");

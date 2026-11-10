@@ -1,5 +1,28 @@
 # Core Backend Changelog
 
+2026-11-10 ; Architecture Refactoring & Enhancement - Tổng Quát Hóa Toàn Diện Luồng Tư Vấn Tác Vụ (Track 3) Qua LLM Prompt Injection & Khắc Phục False-Alarm RBAC Privacy Guard (IL-118)
+
+#### Mô tả:
+- **Kiến trúc Tổng quát hóa Luồng Tư vấn Tác vụ (`ActionConsultativeContext` & LLM Prompt Injection):**
+  - Xóa bỏ hoàn toàn các nhánh `if-else` regex hardcoded templates cục bộ (`if (contains("ốm"))`, `if (asksWhoToContact)`).
+  - Chuẩn hóa cấu trúc dữ liệu `ActionConsultativeContext`: đóng gói loại tác vụ, danh bạ Quản lý tiếp nhận phê duyệt (Họ tên, Email, Phòng ban), quỹ phép năm khả dụng, lý do đã nhận diện và các slot còn thiếu.
+  - Tích hợp khối chỉ dẫn tư vấn thấu cảm (Empathy & Guidance Prompt) vào `buildUnifiedPrompt`: kết hợp tri thức quy chế từ Vector RAG (chế độ ốm đau BHXH mẫu C65-HD, quy định đổi ca, quy định báo trước...) để LLM (Gemini) tự động trả lời tự nhiên, chu đáo và cá nhân hóa.
+  - Cung cấp cơ chế dự phòng an toàn (`composeActionConsultativeFallback`) khi LLM offline hoặc gặp sự cố mạng.
+- **Khắc phục Triệt để Báo động Giả Bảo mật RBAC (`InquiryContextFactory.java` & `SecurityPrivacyInterceptor.java`):**
+  - Nhận diện các câu hỏi tác vụ, quy trình xin nghỉ, lý do, hoặc hỏi thông tin người liên hệ/duyệt của chính mình (`isWorkflowOrSelfContact`): luôn phân giải `SubjectType.SELF`.
+  - Đảm bảo danh bạ công vụ công khai (`BusinessDomain.AUTH`) của Quản lý tiếp nhận phê duyệt luôn được phép tra cứu theo quy định Rule 9 và AGENTS.md.
+  - Loại bỏ hoàn toàn lỗi chatbot cảnh báo: *"Theo chính sách phân quyền và bảo mật thông tin nhân sự, bạn không có quyền tra cứu dữ liệu chấm công cá nhân của Quản lý / Trưởng phòng"* khi nhân viên hỏi người duyệt hoặc cập nhật lý do xin nghỉ.
+- **Chuẩn tắc Phân tích Dự thảo Tác vụ (`ActionIntentParser.java`):**
+  - Chỉ trả về `ActionDraft` khi đã có mốc ngày hoặc lệnh tạo trực tiếp; trả về `null` với câu hỏi tư vấn thủ tục để chuyển tiếp mượt mà sang luồng tư vấn của LLM.
+- **Kiểm thử:**
+  - `PolicyChatServiceTest`: 11/11 tests PASS (bổ sung test `shouldProvideConsultativeAdviceForSickLeaveInquiry`).
+  - `ActionIntentParserTest`: 10/10 tests PASS.
+  - Đóng gói và triển khai thành công trên container Docker `attendance-core-backend`.
+
+---
+
+
+
 2026-11-10 ; Bug Fix & Enhancement - Tinh Chỉnh Bóc Tách Lý Do Trong Câu Ghép & Tự Động Giải Đáp Câu Hỏi Phụ Về Người Tiếp Nhận (IL-117)
 
 #### Mô tả:

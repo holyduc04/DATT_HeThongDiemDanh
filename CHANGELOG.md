@@ -1,5 +1,21 @@
 # Changelog
 
+2026-11-10 ; Architecture Refactoring & Enhancement - Tổng Quát Hóa Toàn Diện Luồng Tư Vấn Tác Vụ Qua LLM Prompt Injection & Khắc Phục False-Alarm RBAC Privacy Guard (IL-118)
+
+#### Mô tả:
+- **Kiến trúc Luồng Tư vấn Tác vụ Tổng quát (`ActionConsultativeContext` & LLM Prompt Injection):**
+  - Loại bỏ hoàn toàn việc ghép chuỗi regex hardcode cục bộ cho từng từ khóa riêng lẻ.
+  - Xây dựng cấu trúc dữ liệu `ActionConsultativeContext` đóng gói Ground Truth (người tiếp nhận phê duyệt, quỹ phép, lịch ca, slot còn thiếu).
+  - Tích hợp chỉ dẫn tư vấn thấu cảm và quy chế từ Vector RAG vào prompt gửi Gemini LLM: model tự động trả lời ân cần, giải đáp chính xác danh bạ Quản lý và khéo léo hỏi bổ sung các mốc ngày cần thiết.
+- **Khắc phục Báo động Giả Bảo mật RBAC (`InquiryContextFactory.java` & `SecurityPrivacyInterceptor.java`):**
+  - Nhận diện đúng các câu hỏi về tác vụ/người duyệt của bản thân là `SubjectType.SELF`, bảo lưu quyền tra cứu danh bạ công vụ công khai (`BusinessDomain.AUTH`).
+  - Triệt tiêu lỗi chatbot cảnh báo không có quyền xem chấm công của sếp khi nhân viên chỉ đang hỏi người duyệt đơn của mình.
+- **Chuẩn tắc Slot Parsing:** Chỉ trả về thẻ `ActionDraftCard` khi đủ ngày hoặc có lệnh tạo trực tiếp; câu hỏi tư vấn được điều phối mượt mà tới AI LLM.
+
+---
+
+
+
 2026-11-10 ; Bug Fix - Khắc Phục Lỗi Lặp Đường Dẫn API `/api/v1/v1/`, Bóc Tách Lý Do Câu Ghép & Giải Đáp Người Liên Hệ (IL-117)
 
 #### Mô tả:

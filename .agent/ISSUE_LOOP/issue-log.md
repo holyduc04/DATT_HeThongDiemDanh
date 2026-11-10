@@ -1,5 +1,47 @@
 # Issue Log
 
+## IL-118 — Tổng quát hóa luồng Tư vấn Tác vụ (Action Consultative Pipeline) qua LLM Prompt Injection và khắc phục False-Alarm chốt chặn bảo mật khi hỏi Quản lý duyệt
+
+- Status: Resolved
+- Severity: High
+- Module: core-backend / chatbot
+- Tags: `chatbot`, `action-engine`, `llm-prompt-injection`, `consultative-turn`, `rbac-privacy`, `false-alarm`
+- First seen: 2026-11-10
+- Last seen: 2026-11-10
+- Recurrence: 0
+
+### Symptom
+1. Khi người dùng bày tỏ tình huống và hỏi tư vấn thủ tục tác vụ (ví dụ: *"tôi bị ốm, tôi có thể liên hệ ai để xin nghỉ"*), chatbot phản hồi bằng các câu trả lời khuôn mẫu, cứng nhắc (canned string) hoặc gặng hỏi lại lý do dù người dùng đã nêu rõ là bị ốm, thiếu sự thấu cảm và không kết nối mượt mà với tri thức quy chế RAG.
+2. Khi người dùng nhắn câu hỏi về người tiếp nhận/liên hệ quản lý (ví dụ: *"ai duyệt đơn cho tôi"*, *"tôi có thể liên hệ ai để xin nghỉ"*) hoặc cập nhật lý do cho đơn nghỉ, `SecurityPrivacyInterceptor` kích hoạt cảnh báo vi phạm bảo mật giả (False-Alarm): *"Theo chính sách phân quyền và bảo mật thông tin nhân sự, bạn không có quyền tra cứu dữ liệu chấm công cá nhân của Quản lý / Trưởng phòng"*.
+
+### Root cause
+1. **Thiết kế rẽ nhánh cứng nhắc (Hardcoded Brittle Branching):** Khi `ActionIntentParser.hasActionIntent` khớp nhưng các slot bắt buộc (như ngày bắt đầu/kết thúc) chưa có, hệ thống ngắt mạch sớm và trả về chuỗi văn bản ghép tĩnh (`StringBuilder`), hoàn toàn không tận dụng bộ não LLM (Gemini) và tri thức RAG để giao tiếp tự nhiên.
+2. **False-Positive trong Subject Context & Privacy Guard:** `InquiryContextFactory.buildSubjectContext` có ngưỡng cosine similarity với từ khóa quản lý quá thấp (0.15). Khi câu hỏi chứa *"liên hệ ai"*, *"quản lý"*, *"ai duyệt"*, hệ thống gán `SubjectType.MANAGER` và coi đây là hành vi xem trộm chấm công của cấp trên, vi phạm quy định Rule 9 và AGENTS.md về tính công khai của danh bạ công vụ và thông tin người duyệt.
+3. Các phương thức trích xuất dự thảo tác vụ (`parseShiftChangeDraft`, `parseOvertimeDraft`, `parseExplanationDraft`) tự động điền ngày mặc định khiến form bị kích hoạt sớm khi người dùng chưa cung cấp ngày.
+
+### Resolution
+1. **Tổng quát hóa Luồng Tư vấn Tác vụ (Track 3: Consultative Turn):**
+   - Thay thế toàn bộ các nhánh regex hardcode bằng cấu trúc chuẩn tắc `ActionConsultativeContext` (loại tác vụ, người tiếp nhận phê duyệt, số dư phép, lý do đã nhận diện, thông tin còn thiếu).
+   - Truyền bối cảnh này vào Prompt của AI LLM (Gemini) cùng với các trích đoạn văn bản quy chế RAG (chế độ ốm đau BHXH, quy định báo trước...).
+   - Model LLM tự động tổng hợp câu trả lời thấu cảm, chu đáo, giải đáp chính xác danh bạ Quản lý tiếp nhận và khéo léo hỏi bổ sung các mốc ngày cần thiết.
+2. **Khắc phục Chốt chặn Bảo mật RBAC:**
+   - Trong `InquiryContextFactory`, nhận diện rõ các câu hỏi về tác vụ/người duyệt của bản thân (`isWorkflowOrSelfContact`) để luôn trả về `SubjectType.SELF`.
+   - Trong `SecurityPrivacyInterceptor`, không chặn các truy vấn danh bạ công vụ công khai (`BusinessDomain.AUTH`) hoặc các thao tác cập nhật đơn từ cá nhân.
+3. **Chuẩn tắc Slot Parsing:**
+   - Các bộ phân tích draft chỉ trả về `ActionDraft` khi đã có ngày cụ thể hoặc có lệnh tạo trực tiếp; trả về `null` đối với câu hỏi tư vấn để chuyển giao cho LLM.
+4. **Kiểm thử & Đóng gói:**
+   - Bổ sung unit test `shouldProvideConsultativeAdviceForSickLeaveInquiry` trong `PolicyChatServiceTest` (11/11 tests PASS).
+   - `ActionIntentParserTest` 10/10 tests PASS.
+   - Triển khai và khởi động thành công trên Docker container `attendance-core-backend`.
+
+### Prevention / Verification
+- Tuyệt đối không dùng template cứng nhắc để trả lời câu hỏi tư vấn tác vụ; luôn đóng gói Ground-Truth Context và ủy quyền cho LLM xử lý ngôn ngữ tự nhiên.
+- Mọi câu hỏi có chủ thể hỏi là `tôi`/`mình`/`em` và liên quan đến thủ tục nhân sự phải được định danh là `SubjectType.SELF`.
+
+---
+
+
+
 ## IL-117 — Khắc phục lỗi lặp đường dẫn API `/api/v1/v1/` khi xác nhận tác vụ và nâng cấp bóc tách lý do kèm giải đáp câu hỏi phụ trong câu ghép
 
 - Status: Resolved

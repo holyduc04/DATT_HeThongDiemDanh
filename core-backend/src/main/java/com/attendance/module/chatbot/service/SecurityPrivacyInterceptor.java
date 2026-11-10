@@ -39,7 +39,12 @@ public class SecurityPrivacyInterceptor {
             return InterceptionResult.allowed();
         }
 
-        // Chặn nếu câu hỏi yêu cầu dữ liệu cá nhân riêng tư của người khác
+        // Nếu câu hỏi thuần túy hỏi danh bạ công vụ công khai (người duyệt, liên hệ ai, quản lý trực tiếp) -> Cho phép tra cứu
+        if (context.activeDomains().contains(BusinessDomain.AUTH) && context.activeDomains().size() == 1) {
+            return InterceptionResult.allowed();
+        }
+
+        // Chặn nếu câu hỏi thực sự yêu cầu dữ liệu cá nhân riêng tư của người khác (giờ chấm công, đi muộn, bảng lương cá nhân)
         boolean queriesPrivateData = context.activeDomains().contains(BusinessDomain.ATTENDANCE)
                 || context.activeDomains().contains(BusinessDomain.LEAVE)
                 || context.activeDomains().contains(BusinessDomain.PAYROLL)

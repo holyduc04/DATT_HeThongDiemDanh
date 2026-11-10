@@ -63,6 +63,8 @@ public class PolicyChatService {
     private ActionIntentParser actionIntentParser;
     @Autowired(required = false)
     private com.attendance.module.chatbot.engine.action.ActionDependencyEvaluator actionDependencyEvaluator;
+    @Autowired(required = false)
+    private com.attendance.module.leave.service.AnnualLeaveService annualLeaveService;
 
     private static final double SIMILARITY_THRESHOLD = 0.55;
     private static final int TOP_K = 3;
@@ -178,6 +180,7 @@ public class PolicyChatService {
 
         User currentUser = resolveCurrentUser();
         String contactAdvice = resolveContactAdvice(currentUser);
+        ActionConsultativeContext actionConsultativeContext = null;
 
         // 1. Kiểm tra nếu người dùng vừa phản hồi đồng ý ("có", "ừ", "đồng ý", "tạo giúp tôi") hoặc cung cấp lý do
         if (conversationEntityMemory != null && currentUser != null && currentUser.getId() != null) {
@@ -417,14 +420,10 @@ public class PolicyChatService {
                             .build();
                 }
             } else {
-                // Người dùng có ý định thực hiện tác vụ nhưng chưa cung cấp đủ thông tin (mốc ngày, giờ, đối tượng)
-                String promptMissing = "Chào bạn! Để mình kiểm tra lịch ca và số dư phép hỗ trợ bạn, bạn dự kiến muốn xin nghỉ từ ngày nào đến ngày nào (và lý do là gì) nhé?";
-                return ChatResponse.builder()
-                        .reply(promptMissing)
-                        .fallback(false)
-                        .sources(Collections.emptyList())
-                        .contactAdvice(contactAdvice)
-                        .build();
+                // TRACK 3: Người dùng có ý định hành động nhưng chưa có mốc ngày cụ thể, HOẶC đang hỏi tư vấn / quy trình / người tiếp nhận
+                // (Ví dụ: "tôi bị ốm, tôi có thể liên hệ ai để xin nghỉ", "quy trình đổi ca thế nào", "quên chấm công thì làm sao")
+                // 👉 ĐƯA VÀO ACTION CONSULTATIVE CONTEXT VÀ CHUYỂN SANG VECTOR RAG + LLM ĐỂ TRẢ LỜI TỰ NHIÊN, THẤU CẢM, KHÔNG CỨNG NHẮC!
+                actionConsultativeContext = resolveActionConsultativeContext(userMessage, currentUser);
             }
         }
 
@@ -521,6 +520,9 @@ public class PolicyChatService {
         // 4. Tìm kiếm vector quy chế (RAG Retrieval) nếu câu hỏi có liên quan đến chính sách/quy chế hoặc không có context cá nhân
         Set<Long> authorizedPolicyIds = resolveAuthorizedPolicyIds(currentUser);
         String enrichedSearchQuery = buildEnrichedSearchQuery(userMessage, inquiryContext, currentUser);
+        if (actionConsultativeContext != null) {
+            enrichedSearchQuery += " quy chế " + actionConsultativeContext.actionTitle() + " chính sách chế độ thủ tục";
+        }
         log.info("\n======================================================\n[DUONG_2_VECTOR_RAG_LLM] BẮT ĐẦU TÌM KIẾM VECTOR QUY CHẾ\n- Câu hỏi gốc: '{}'\n- Query làm giàu RAG: '{}'\n- AuthorizedPolicyIds: {}\n======================================================",
                 userMessage, enrichedSearchQuery, authorizedPolicyIds);
         List<PolicyEmbeddingService.ScoredChunk> relevantChunks = (embeddingService != null)
@@ -570,8 +572,8 @@ public class PolicyChatService {
                 || (inquiryContext != null && inquiryContext.activeDomains().stream().anyMatch(d -> d != BusinessDomain.SYSTEM && d != BusinessDomain.GENERAL))
                 || isStructuredRelationalOrFilterQuery;
 
-        // 5. Nếu không có chunk quy chế VÀ không có câu hỏi cá nhân -> Smart Fallback
-        if (relevantChunks.isEmpty() && !isPersonal) {
+        // 5. Nếu không có chunk quy chế VÀ không có câu hỏi cá nhân VÀ không có context tác vụ -> Smart Fallback
+        if (relevantChunks.isEmpty() && !isPersonal && actionConsultativeContext == null) {
             log.info("No matching policy chunks for query: '{}'. Triggering smart fallback.", userMessage);
             boolean policyQuestion = userMessage.matches("(?iu).*(?:quy chế|quy định|nội quy|chính sách|điều khoản|quy che|quy dinh|noi quy|chinh sach|dieu khoan).*");
             String fallbackReply = policyQuestion
@@ -588,7 +590,7 @@ public class PolicyChatService {
         // 6. GỌI AI LLM: Đưa toàn bộ Ground-Truth Contexts đa miền và kết quả QueryPlanExecutor vào Prompt
         if (chatClient != null && chatClient.isAvailable()) {
             String systemInstruction = getSystemInstruction();
-            String userPrompt = buildUnifiedPrompt(userMessage, inquiryContext, queryExecution, policyContextBuilder.toString(), currentUser);
+            String userPrompt = buildUnifiedPrompt(userMessage, inquiryContext, queryExecution, policyContextBuilder.toString(), currentUser, actionConsultativeContext);
             log.info("\n======================================================\n[DUONG_2_VECTOR_RAG_LLM] GỬI PROMPT ĐẾN {} LLM:\n{}\n======================================================",
                     chatClient.getProviderName(), userPrompt);
             String replyText = chatClient.generateResponse(systemInstruction, userPrompt);
@@ -608,6 +610,8 @@ public class PolicyChatService {
         String offlineReply;
         if (queryExecution != null && queryExecution.renderedAnswer() != null && !queryExecution.renderedAnswer().isBlank()) {
             offlineReply = ConversationReplyComposer.compose(queryExecution);
+        } else if (actionConsultativeContext != null) {
+            offlineReply = composeActionConsultativeFallback(actionConsultativeContext, currentUser);
         } else if (isPersonal) {
             offlineReply = generatePersonalMockAnswer(userMessage, currentUser, inquiryContext);
         } else if (!relevantChunks.isEmpty()) {
@@ -842,12 +846,113 @@ public class PolicyChatService {
                 && plan.subjectPipeline().seed().type() == SeedType.SELF;
     }
 
+    public record ActionConsultativeContext(
+            String actionType,
+            String actionTitle,
+            String managerName,
+            String managerEmail,
+            String managerDepartment,
+            String identifiedReason,
+            List<String> missingSlots,
+            long availableLeaveDays
+    ) {}
+
+    private ActionConsultativeContext resolveActionConsultativeContext(String userMessage, User currentUser) {
+        String actionType = "CREATE_LEAVE_REQUEST";
+        String actionTitle = "Đơn xin nghỉ phép / nghỉ ốm";
+        List<String> missingSlots = List.of("Mốc ngày bắt đầu và kết thúc nghỉ");
+        String identifiedReason = null;
+
+        if (userMessage.matches("(?iu).*(?:đổi ca).*")) {
+            actionType = "CREATE_SHIFT_CHANGE_REQUEST";
+            actionTitle = "Đơn xin đổi ca làm việc";
+            missingSlots = List.of("Ngày và ca cần đổi", "Đồng nghiệp đổi ca cùng");
+        } else if (userMessage.matches("(?iu).*(?:giải trình|quên chấm công|quên điểm danh).*")) {
+            actionType = "CREATE_ATTENDANCE_EXPLANATION";
+            actionTitle = "Đơn giải trình chấm công";
+            missingSlots = List.of("Ngày cần giải trình", "Lý do cụ thể");
+        } else if (userMessage.matches("(?iu).*(?:làm thêm|tăng ca|ot).*")) {
+            actionType = "CREATE_OVERTIME_REGISTRATION";
+            actionTitle = "Đơn đăng ký làm thêm giờ (OT)";
+            missingSlots = List.of("Ngày làm thêm", "Số giờ hoặc khung giờ làm thêm");
+        } else if (userMessage.matches("(?iu).*(?:đặt lịch|hẹn gặp|book lịch).*")) {
+            actionType = "BOOK_APPOINTMENT_REQUEST";
+            actionTitle = "Yêu cầu đặt lịch hẹn làm việc";
+            missingSlots = List.of("Người cần hẹn", "Ngày và giờ hẹn");
+        }
+
+        if (ActionIntentParser.isReasonInput(userMessage) || userMessage.matches("(?iu).*(?:ốm|bệnh|cảm|sốt|đau|khám|mệt|việc gia đình|nhà có việc|đám cưới|đám tang).*")) {
+            identifiedReason = ActionIntentParser.extractReason(userMessage);
+        }
+
+        String managerName = "Quản lý trực tiếp";
+        String managerEmail = "manager@congty.com";
+        String managerDepartment = "Phòng ban";
+        if (currentUser != null) {
+            if (currentUser.getDepartmentEntity() != null && currentUser.getDepartmentEntity().getManager() != null) {
+                managerName = currentUser.getDepartmentEntity().getManager().getFullName();
+                managerEmail = currentUser.getDepartmentEntity().getManager().getEmail();
+                managerDepartment = currentUser.getDepartmentEntity().getDepartmentName();
+            } else if (currentUser.getBranch() != null && currentUser.getBranch().getManager() != null) {
+                managerName = currentUser.getBranch().getManager().getFullName();
+                managerEmail = currentUser.getBranch().getManager().getEmail();
+                managerDepartment = currentUser.getBranch().getBranchName();
+            }
+        }
+
+        long availableDays = 0;
+        if (currentUser != null && currentUser.getId() != null && annualLeaveService != null) {
+            try {
+                var balance = annualLeaveService.balance(currentUser.getId(), LocalDate.now().getYear());
+                if (balance != null) availableDays = balance.availableDays();
+            } catch (Exception e) {
+                // ignore
+            }
+        }
+
+        return new ActionConsultativeContext(
+                actionType, actionTitle, managerName, managerEmail, managerDepartment,
+                identifiedReason, missingSlots, availableDays
+        );
+    }
+
+    private String composeActionConsultativeFallback(ActionConsultativeContext ac, User currentUser) {
+        StringBuilder sb = new StringBuilder();
+        if (ac.identifiedReason() != null && (ac.identifiedReason().toLowerCase().contains("ốm") || ac.identifiedReason().toLowerCase().contains("khám"))) {
+            sb.append("Chào bạn, bạn giữ gìn sức khỏe nhé!\n\n");
+        } else {
+            sb.append("Chào bạn,\n\n");
+        }
+
+        sb.append(String.format("👤 **Người tiếp nhận phê duyệt:** Bạn có thể liên hệ trực tiếp với Quản lý của bạn là **%s** qua email **%s** để thông báo về việc này.\n\n",
+                ac.managerName(), ac.managerEmail()));
+
+        if (ac.identifiedReason() != null && (ac.identifiedReason().toLowerCase().contains("ốm") || ac.identifiedReason().toLowerCase().contains("khám"))) {
+            sb.append("📋 **Về chế độ nghỉ ốm:** Nếu bạn đi khám và có giấy xác nhận nghỉ việc hưởng BHXH (mẫu C65-HD) từ cơ sở khám chữa bệnh, bạn sẽ được quỹ BHXH chi trả chế độ theo quy định của nhà nước và công ty.\n\n");
+        }
+
+        sb.append(String.format("👉 **Hỗ trợ tạo đơn:** Bạn dự kiến xin nghỉ từ ngày nào (ví dụ: hôm nay %s hay cả ngày mai)? Bạn chỉ cần nhắn mốc ngày, mình sẽ kiểm tra lịch ca và lập sẵn đơn gửi Quản lý %s phê duyệt giúp bạn nhé!",
+                LocalDate.now().format(DateTimeFormatter.ofPattern("dd/MM")),
+                ac.managerName()));
+        return sb.toString();
+    }
+
     private String buildUnifiedPrompt(
             String userMessage,
             UserInquiryContext ctx,
             QueryPlanExecutor.ExecutionResult queryExecution,
             String policyContext,
             User currentUser) {
+        return buildUnifiedPrompt(userMessage, ctx, queryExecution, policyContext, currentUser, null);
+    }
+
+    private String buildUnifiedPrompt(
+            String userMessage,
+            UserInquiryContext ctx,
+            QueryPlanExecutor.ExecutionResult queryExecution,
+            String policyContext,
+            User currentUser,
+            ActionConsultativeContext actionContext) {
         StringBuilder sb = new StringBuilder();
         if (currentUser != null && userPersonalContextService != null) {
             String personalContext = userPersonalContextService.formatContextForPrompt(currentUser);
@@ -985,6 +1090,27 @@ public class PolicyChatService {
 
         if (policyContext != null && !policyContext.isBlank()) {
             sb.append("\n=== NGỮ CẢNH QUY CHẾ ĐƯỢC TRÍCH XUẤT (RAG) ===\n").append(policyContext);
+        }
+
+        if (actionContext != null) {
+            sb.append("\n=== BỐI CẢNH TÁC VỤ & HƯỚNG DẪN TƯ VẤN (ACTION & WORKFLOW ASSISTANCE) ===\n")
+              .append(String.format("- Tác vụ nhân viên đang quan tâm: %s\n", actionContext.actionTitle()))
+              .append(String.format("- Người tiếp nhận phê duyệt theo phân cấp quản lý: Quản lý trực tiếp %s (Email công vụ: %s) - Phòng ban: %s\n",
+                      actionContext.managerName(), actionContext.managerEmail(), actionContext.managerDepartment()))
+              .append(String.format("- Số dư phép năm khả dụng hiện tại: %d ngày\n", actionContext.availableLeaveDays()));
+            if (actionContext.identifiedReason() != null) {
+                sb.append(String.format("- Lý do nhân viên đã nêu trong hội thoại: %s\n", actionContext.identifiedReason()));
+            }
+            if (!actionContext.missingSlots().isEmpty()) {
+                sb.append(String.format("- Thông tin còn thiếu để có thể lập đơn: %s\n", String.join(", ", actionContext.missingSlots())));
+            }
+            sb.append("\n👉 CHỈ DẪN TRẢ LỜI CỦA TRỢ LÝ AI:\n")
+              .append("1. Phong thái giao tiếp: Thấu cảm, chu đáo, tự nhiên, chuyên nghiệp (ví dụ: nếu nhân viên ốm đau/khám bệnh, gửi lời hỏi thăm sức khỏe và khuyên giữ gìn sức khỏe; nếu việc gia đình/đổi ca, thể hiện tinh thần sẵn sàng hỗ trợ).\n")
+              .append(String.format("2. Trả lời trực tiếp và rõ ràng câu hỏi của nhân viên (ví dụ: thông tin Quản lý tiếp nhận phê duyệt là %s, email %s).\n",
+                      actionContext.managerName(), actionContext.managerEmail()))
+              .append("3. Vận dụng kiến thức quy chế trích xuất từ văn bản quy chế RAG ở trên (ví dụ: chế độ nghỉ ốm đau BHXH cần giấy chứng nhận nghỉ việc hưởng BHXH mẫu C65-HD từ cơ sở khám chữa bệnh; thời hạn báo trước).\n")
+              .append(String.format("4. Khéo léo nhắc nhân viên: nếu muốn Trợ lý lập sẵn đơn gửi Quản lý %s phê duyệt ngay trên hệ thống, nhân viên chỉ cần cung cấp mốc ngày dự kiến nghỉ.\n",
+                      actionContext.managerName()));
         }
 
         sb.append("\n=== CÂU HỎI CỦA NHÂN VIÊN ===\n").append(userMessage);
