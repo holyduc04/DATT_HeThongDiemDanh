@@ -1,5 +1,25 @@
 # Changelog
 
+2026-11-10 ; Feature & Architecture - Quản Lý Vòng Đời Quy Chế Theo Ngày Hiệu Lực, Phân Lô Phân Cụm RAG & Động Cơ Tác Vụ Tương Tác Chatbot (IL-114)
+
+#### Mô tả:
+- **Migration Schema V88 (`V88__add_policy_staging_and_chatbot_action_jobs.sql`):**
+  - Thêm cột `lifecycle_stage` (`ACTIVE`, `STAGING`, `ARCHIVED`) và `cluster_namespace` (`CHẤM CÔNG`, `TIỀN LƯƠNG`,...) vào `policy_knowledge_chunks`.
+  - Tạo bảng `chatbot_action_jobs` quản lý các tác vụ thực thi nền bất đồng bộ qua UUID tracking.
+- **Phân Lô & Phân Cụm Tri Thức RAG (`PolicyEmbeddingService.java`):**
+  - Cách ly toàn bộ các quy chế có ngày hiệu lực tương lai (`effective_from > TODAY`) vào phân lô `STAGING` (`is_active = false`), ngăn chặn việc lộ thông tin hoặc áp dụng sớm chế tài chưa đến ngày.
+  - Phân cụm namespace giúp cơ chế Vá vi mô (Granular Node Patching) chỉ tác động cục bộ trong chuyên đề liên quan.
+- **Hai Tầng Kích Hoạt Tự Động & Bù Trừ Khởi Động (`PolicyActivationScheduler.java`):**
+  - Cron Job chạy lúc 00:00:00 hàng ngày kết hợp Catch-up Reconciliation tại sự kiện khởi động server (`ApplicationReadyEvent`), đảm bảo không bỏ sót kích hoạt quy chế kể cả khi server tắt vào lúc 00:00.
+  - Tự động đồng bộ các tham số vận hành (mức phạt, ân hạn) vào `system_metadata`.
+- **Trích Xuất Tự Động Ngày Hiệu Lực (`DocumentParserService.java`, `PolicyService.java`):**
+  - Tự động nhận diện ngày hiệu lực từ nội dung văn bản qua biểu thức chính quy (Regex) và LLM Prompt. Mặc định `LocalDate.now()` nếu để trống, không lưu giá trị `null`.
+- **Động Cơ Ý Định Tác Vụ & Worker Nền (`ActionIntentParser.java`, `ChatbotActionExecutionWorker.java`, `ChatbotActionController.java`):**
+  - Tự động bóc tách các yêu cầu: Xin nghỉ phép, Quên điểm danh/giải trình, Đổi ca, Làm thêm giờ; kiểm tra số dư ngày phép khả dụng và trả về dự thảo biểu mẫu tương tác `ActionDraft`.
+- **Kiểm thử & Triển khai:**
+  - Viết mới `PolicyActivationSchedulerTest` và `ActionIntentParserTest`.
+  - Toàn bộ 34 unit tests liên quan đạt kết quả PASS 100%. Re-package JAR và triển khai hot lên container Docker `attendance-core-backend`.
+
 2026-11-10 ; Feature & Transparency - Bắt Buộc Trích Dẫn Tên Văn Bản Quy Chế & Ngày Hiệu Lực Vào Câu Trả Lời AI (Rule 14)
 
 #### Mô tả:

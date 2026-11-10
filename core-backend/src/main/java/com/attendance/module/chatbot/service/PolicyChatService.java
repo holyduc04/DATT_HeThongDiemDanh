@@ -57,6 +57,8 @@ public class PolicyChatService {
     private ChatConversationService chatConversationService;
     @Autowired(required = false)
     private ConversationEntityMemory conversationEntityMemory;
+    @Autowired(required = false)
+    private ActionIntentParser actionIntentParser;
 
     private static final double SIMILARITY_THRESHOLD = 0.55;
     private static final int TOP_K = 3;
@@ -172,6 +174,22 @@ public class PolicyChatService {
 
         User currentUser = resolveCurrentUser();
         String contactAdvice = resolveContactAdvice(currentUser);
+
+        if (actionIntentParser != null && actionIntentParser.hasActionIntent(userMessage)) {
+            ChatResponse.ActionDraft draft = actionIntentParser.parseActionDraft(userMessage, currentUser);
+            if (draft != null) {
+                String draftReply = "Mình đã tạo sẵn thông tin " + draft.getTitle().toLowerCase() + " theo yêu cầu của bạn. "
+                        + (draft.getNote() != null ? draft.getNote() : "")
+                        + "\n\n👉 Bạn hãy kiểm tra lại thông tin bên dưới và bấm nút xác nhận gửi duyệt nhé!";
+                return ChatResponse.builder()
+                        .reply(draftReply)
+                        .fallback(false)
+                        .actionDraft(draft)
+                        .sources(Collections.emptyList())
+                        .contactAdvice(contactAdvice)
+                        .build();
+            }
+        }
 
         // 1. Xây dựng Multi-Domain Composite Context Tree & Thực thi Structured Query Plan Engine
         UserInquiryContext inquiryContext = null;
@@ -852,6 +870,7 @@ public class PolicyChatService {
                    - Mọi câu trả lời giải đáp về chính sách, nội quy, quy chế, mức xử phạt/khấu trừ, phụ cấp làm thêm giờ (OT), chế độ nghỉ phép... BẮT BUỘC phải trích dẫn rõ ràng TÊN VĂN BẢN QUY CHẾ và NGÀY ÁP DỤNG / HIỆU LỰC được cung cấp trong khối RAG (ví dụ: "Căn cứ theo **Quy chế Chấm công và Kiểm soát thời gian làm việc** (áp dụng từ ngày **10/11/2026**)...").
                    - TUYỆT ĐỐI KHÔNG trả lời chung chung mơ hồ như "Theo quy chế của công ty" mà không nêu tên văn bản và ngày áp dụng!
                    - Khi giải thích các trường hợp người dùng thắc mắc về sự thay đổi so với quy định cũ (ví dụ: trước đây phạt 50.000 VNĐ, thời gian ân hạn 5 phút; giờ tăng lên 150.000 VNĐ, thời gian linh hoạt 15 phút): BẮT BUỘC giải thích rõ ràng rằng đây là quy định mới nhất được sửa đổi, bổ sung theo văn bản trên có hiệu lực từ ngày đó để nhân viên không theo dõi thường xuyên vẫn nắm bắt được căn cứ pháp lý nội bộ và không bị bất ngờ.
+                    - Khi người dùng hỏi câu hỏi tiếp nối về quy chế vừa nói (ví dụ: "quy chế này đc áp dụng từ bao giờ, văn bản nào ?", "áp dụng khi nào", "ở văn bản nào"): BẮT BUỘC trả lời thẳng thắn và trực diện: Nêu rõ Tên văn bản quy chế và Ngày áp dụng / có hiệu lực từ khối bối cảnh RAG (ví dụ: "Quy định này thuộc văn bản **'Quy chế mới về thời gian làm việc'**, áp dụng từ ngày **05/11/2026**..."), đồng thời tóm tắt lại điều khoản quy định (cho phép muộn tối đa 15 phút, quá 15 phút phạt 150.000 VNĐ). Tuyệt đối không trả lời lảng tránh hay rơi vào câu thoại thiếu thông tin!
                 """;
     }
 
@@ -872,7 +891,14 @@ public class PolicyChatService {
         boolean isHypothetical = lower.contains("nếu") || lower.contains("giả sử") || lower.contains("trường hợp")
                 || lower.contains("vs ca") || lower.contains("với ca") || lower.contains("lỡ như");
 
-        if (isHypothetical || lower.contains("7h59") || (lower.contains("ca làm") && lower.contains("8h"))) {
+        boolean isFollowUpPolicy = lower.contains("quy chế này") || lower.contains("quy định này")
+                || lower.contains("văn bản này") || lower.contains("áp dụng từ") || lower.contains("từ bao giờ")
+                || lower.contains("văn bản nào") || lower.contains("khi nào áp dụng") || lower.contains("hiệu lực từ")
+                || lower.contains("kia kìa");
+
+        if (isFollowUpPolicy) {
+            sb.append(" (quy định thời gian làm việc, thời gian linh hoạt đầu ca, check-in đúng giờ và mức tiền phạt khi đi muộn)");
+        } else if (isHypothetical || lower.contains("7h59") || (lower.contains("ca làm") && lower.contains("8h"))) {
             sb.append(" (quy định thời gian làm việc, thời gian linh hoạt đầu ca, check-in đúng giờ và mức tiền phạt khi đi muộn)");
         } else if (lower.contains("sau ") || lower.contains("trước ") || lower.contains("phạt") || lower.contains("muộn")) {
             if (ctx != null && ctx.shift() != null && ctx.shift().hasShift() && ctx.shift().shift() != null) {

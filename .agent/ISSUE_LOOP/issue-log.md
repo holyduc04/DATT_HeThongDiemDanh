@@ -1,5 +1,55 @@
 # Issue Log
 
+## IL-114 — Quản lý vòng đời quy chế theo ngày hiệu lực, phân lô phân cụm RAG và tự động hóa tác vụ tương tác Chatbot
+
+- Status: Resolved
+- Severity: High
+- Module: core-backend / chatbot / system
+- Tags: `chatbot`, `policy-lifecycle`, `staging-partitioning`, `effective-date`, `category-clustering`, `scheduler-catchup`, `action-intent-engine`, `async-worker`
+- First seen: 2026-11-10
+- Last seen: 2026-11-10
+- Recurrence: 0
+
+### Symptom
+1. Khi văn bản quy chế mới có ngày hiệu lực tương lai (`effective_from > TODAY`), nếu nạp thẳng vào vector store và đè lên quy chế cũ ngay lập tức sẽ làm lộ thông tin và áp dụng sai chế tài hiện hành (chưa đến ngày áp dụng nhưng đã phạt theo mức mới).
+2. Ngược lại, nếu quy chế để trống `effective_from` (`null`), hệ thống không xác định được mốc thời gian áp dụng, dẫn đến không thể trả lời câu hỏi: *"quy chế này được áp dụng từ bao giờ, theo văn bản nào?"*.
+3. Khi đến mốc 00:00:00 của ngày hiệu lực, nếu ứng dụng tắt hoặc đang bảo trì thì việc kích hoạt quy chế bị bỏ lỡ hoàn toàn nếu chỉ dựa vào Cron Job.
+4. Chatbot chỉ dừng ở mức hỏi đáp thông tin tĩnh (RAG), chưa hỗ trợ chuyển đổi từ ý định của nhân viên ("Tôi muốn xin nghỉ phép...", "Hôm qua tôi quên chấm công...") sang dự thảo tác vụ (Action Draft) và tiến trình thực thi nền an toàn (Async Job Worker).
+
+### Root cause
+1. Bảng `policy_knowledge_chunks` chưa có trường phân định vòng đời (`lifecycle_stage`) và phân cụm chuyên môn (`cluster_namespace`), dẫn tới việc các chunk tương lai bị vector search quét trúng.
+2. Thiếu cơ chế bóc tách tự động ngày hiệu lực (`effectiveFrom`) từ văn bản khi tải lên và thiếu giá trị mặc định (`LocalDate.now()`) nếu người dùng không nhập.
+3. Thiếu lớp bảo hiểm Catch-up Reconciliation tại thời điểm ứng dụng khởi động (`ApplicationReadyEvent`) song song với Cron Job nửa đêm.
+4. Chưa có bảng quản lý tác vụ nền `chatbot_action_jobs` và worker xử lý chống trùng lặp (Idempotency Key qua `tracking_id`) kèm cơ chế retry có backoff.
+
+### Resolution
+1. **Migration V88 (`V88__add_policy_staging_and_chatbot_action_jobs.sql`):**
+   - Thêm cột `lifecycle_stage` (`ACTIVE`, `STAGING`, `ARCHIVED`) và `cluster_namespace` (`CHẤM CÔNG`, `TIỀN LƯƠNG`,...) vào `policy_knowledge_chunks`.
+   - Tạo bảng `chatbot_action_jobs` hỗ trợ quản lý tác vụ nền bất đồng bộ với UUID tracking, retry count, status payload JSON.
+   - Chuẩn hóa ngày hiệu lực cho Policy 5 (`2026-11-05`).
+2. **Temporal Partitioning & Category Clustering (`PolicyEmbeddingService.java`):**
+   - Các chunk thuộc quy chế có `effective_from > TODAY` tự động đưa vào phân lô `STAGING` và `is_active = false`.
+   - Vector search chỉ quét các chunk có `lifecycleStage = 'ACTIVE'` và `isActive = true`.
+   - Phân cụm namespace giúp cơ chế Vá vi mô (Granular Node Patching) chỉ tác động trong cùng lĩnh vực chuyên đề.
+3. **Hai tầng kích hoạt tự động & phục hồi sự cố (`PolicyActivationScheduler.java`):**
+   - Tầng 1: Cron Job `@Scheduled(cron = "0 0 0 * * *")` kích hoạt tự động vào nửa đêm.
+   - Tầng 2: Catch-up Reconciliation lắng nghe `@EventListener(ApplicationReadyEvent.class)`, tự động quét và kích hoạt toàn bộ các quy chế `STAGING` đã đến hạn nếu hệ thống bị tắt lúc 00:00:00.
+   - Tự động gọi `policyService.syncOperationalParametersFromContent` để đồng bộ tham số vận hành vào `system_metadata`.
+4. **Bóc tách tự động ngày hiệu lực (`DocumentParserService.java` & `PolicyService.java`):**
+   - Kết hợp Regex tiếng Việt nhận diện các mẫu biểu thức ngày hiệu lực/ban hành cùng LLM Parameter Extraction Prompt.
+   - Tự động gán mặc định `LocalDate.now()` nếu không có ngày hiệu lực, đảm bảo không bao giờ `null` trong DB.
+5. **Động cơ nhận diện tác vụ & Worker nền (`ActionIntentParser.java`, `ChatbotActionExecutionWorker.java`, `ChatbotActionController.java`):**
+   - Nhận diện các ý định: Xin nghỉ phép, Quên điểm danh/giải trình, Đổi ca, Làm thêm giờ.
+   - Slot filling bóc tách khoảng ngày, lý do, tính toán ngày làm việc thực tế và kiểm tra số dư phép khả dụng qua `AnnualLeaveService.balance()`.
+   - Trả về cấu trúc `ActionDraft` trong `ChatResponse` cho phép người dùng xác nhận nộp ngay trên giao diện Chat.
+   - Worker `@Async` xử lý nạp đơn vào DB, bảo đảm tính lũy thừa và khả năng tự phục hồi khi lỗi mạng.
+6. **Bổ sung trích dẫn ngày hiệu lực & tên văn bản vào System Instruction (Rule 14).**
+
+### Prevention / Verification
+- Viết mới bộ unit tests: `PolicyActivationSchedulerTest` và `ActionIntentParserTest`.
+- Chạy toàn bộ 34 unit tests liên quan đến Policy, Embedding, Vector RAG và Chatbot (BUILD SUCCESS).
+- Đóng gói JAR, deploy vào container Docker `attendance-core-backend`, kiểm tra startup log xác nhận Flyway V88 và Startup Catch-up Reconciliation chạy hoàn hảo.
+
 ## IL-113 — Xung đột Node RAG đa phiên bản quy chế, thiếu cơ chế vá vi mô (Granular Node Patching) và thiên lệch truy vấn RAG
 
 - Status: Resolved

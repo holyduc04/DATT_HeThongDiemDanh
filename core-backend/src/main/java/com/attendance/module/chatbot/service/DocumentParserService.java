@@ -20,6 +20,7 @@ import org.springframework.stereotype.Service;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -140,8 +141,18 @@ public class DocumentParserService {
             Integer suggestedGracePeriodMinutes,
             Long suggestedPenaltyAmount,
             Double suggestedStandardWorkHours,
-            Double suggestedOtRateNormal
-    ) {}
+            Double suggestedOtRateNormal,
+            LocalDate suggestedEffectiveFrom
+    ) {
+        public ExtractedParameters(
+                String detectedCategory,
+                Integer suggestedGracePeriodMinutes,
+                Long suggestedPenaltyAmount,
+                Double suggestedStandardWorkHours,
+                Double suggestedOtRateNormal) {
+            this(detectedCategory, suggestedGracePeriodMinutes, suggestedPenaltyAmount, suggestedStandardWorkHours, suggestedOtRateNormal, null);
+        }
+    }
 
     public ExtractedParameters extractParameters(String text) {
         if (text == null || text.isBlank()) {
@@ -172,6 +183,7 @@ public class DocumentParserService {
             Schema JSON:
             {
               "category": "CHẤM CÔNG" | "NGHỈ PHÉP" | "TIỀN LƯƠNG" | "VĂN HÓA DOANH NGHIỆP" | "QUY CHẾ CHUNG",
+              "effectiveFrom": "<chuỗi ngày YYYY-MM-DD nếu văn bản nêu ngày có hiệu lực/áp dụng, hoặc null nếu không có>",
               "gracePeriodMinutes": <số nguyên phút đi muộn/đến muộn/thời gian linh hoạt cho phép tối đa, hoặc null nếu không có>,
               "penaltyAmount": <số tiền phạt/khấu trừ khi vi phạm đi muộn tính theo VNĐ (ví dụ 150000), hoặc null nếu không có>,
               "standardWorkHours": <số giờ làm việc tiêu chuẩn trong ngày (ví dụ 8.0), hoặc null nếu không có>,
@@ -204,7 +216,17 @@ public class DocumentParserService {
             Double workHours = root.hasNonNull("standardWorkHours") ? root.get("standardWorkHours").asDouble() : null;
             Double ot = root.hasNonNull("otRateNormal") ? root.get("otRateNormal").asDouble() : null;
 
-            return new ExtractedParameters(category, grace, penalty, workHours, ot);
+            LocalDate effectiveFrom = null;
+            if (root.hasNonNull("effectiveFrom")) {
+                try {
+                    effectiveFrom = LocalDate.parse(root.get("effectiveFrom").asText().trim());
+                } catch (Exception ignored) {}
+            }
+            if (effectiveFrom == null) {
+                effectiveFrom = extractEffectiveDateFromText(text);
+            }
+
+            return new ExtractedParameters(category, grace, penalty, workHours, ot, effectiveFrom);
         } catch (Exception e) {
             log.warn("Không thể parse JSON từ phản hồi LLM: {}", e.getMessage());
             return null;
@@ -262,7 +284,33 @@ public class DocumentParserService {
                 this::extractOtRate
         );
 
-        return new ExtractedParameters(detectedCategory, gracePeriod, penaltyAmount, standardWorkHours, otRate);
+        LocalDate effectiveDate = extractEffectiveDateFromText(text);
+        return new ExtractedParameters(detectedCategory, gracePeriod, penaltyAmount, standardWorkHours, otRate, effectiveDate);
+    }
+
+    public LocalDate extractEffectiveDateFromText(String text) {
+        if (text == null || text.isBlank()) return null;
+        Pattern p1 = Pattern.compile("(?iu)(?:có\\s*hiệu\\s*lực|áp\\s*dụng|ban\\s*hành)\\s*(?:kể\\s*từ|từ)?\\s*(?:ngày)?\\s*(\\d{1,2})[/-](\\d{1,2})[/-](\\d{4})");
+        Matcher m1 = p1.matcher(text);
+        if (m1.find()) {
+            try {
+                int day = Integer.parseInt(m1.group(1));
+                int month = Integer.parseInt(m1.group(2));
+                int year = Integer.parseInt(m1.group(3));
+                return LocalDate.of(year, month, day);
+            } catch (Exception ignored) {}
+        }
+        Pattern p2 = Pattern.compile("(?iu)(?:ngày)?\\s*(\\d{1,2})\\s*tháng\\s*(\\d{1,2})\\s*năm\\s*(\\d{4})");
+        Matcher m2 = p2.matcher(text);
+        if (m2.find()) {
+            try {
+                int day = Integer.parseInt(m2.group(1));
+                int month = Integer.parseInt(m2.group(2));
+                int year = Integer.parseInt(m2.group(3));
+                return LocalDate.of(year, month, day);
+            } catch (Exception ignored) {}
+        }
+        return null;
     }
 
     public String detectCategoryBySemanticAnchors(String text) {

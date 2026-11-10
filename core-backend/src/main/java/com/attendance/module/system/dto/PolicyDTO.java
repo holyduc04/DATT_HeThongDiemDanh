@@ -84,6 +84,7 @@ public class PolicyDTO {
         private Long suggestedPenaltyAmount;
         private Double suggestedStandardWorkHours;
         private Double suggestedOtRateNormal;
+        private LocalDate suggestedEffectiveFrom;
         private Boolean isGracePeriodFromDocument;
         private Boolean isPenaltyAmountFromDocument;
         private Boolean isStandardWorkHoursFromDocument;
@@ -103,6 +104,7 @@ public class PolicyDTO {
         private Long suggestedPenaltyAmount;
         private Double suggestedStandardWorkHours;
         private Double suggestedOtRateNormal;
+        private LocalDate suggestedEffectiveFrom;
         private Boolean isGracePeriodFromDocument;
         private Boolean isPenaltyAmountFromDocument;
         private Boolean isStandardWorkHoursFromDocument;

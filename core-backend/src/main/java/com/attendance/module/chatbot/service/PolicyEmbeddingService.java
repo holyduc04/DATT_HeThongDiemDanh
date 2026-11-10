@@ -13,6 +13,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -74,8 +75,17 @@ public class PolicyEmbeddingService {
             }
         }
 
-        // Granular Node Patching: Vô hiệu hóa có chọn lọc các chunk cũ của các policy khác cùng category bị xung đột
-        deactivateConflictingOlderChunks(policy, rawChunks, toSave);
+        boolean isFuture = policy.getEffectiveFrom() != null && policy.getEffectiveFrom().isAfter(LocalDate.now());
+        String lifecycleStage = isFuture ? "STAGING" : "ACTIVE";
+        String clusterNamespace = policy.getCategory() != null ? policy.getCategory().trim().toUpperCase() : "CHẤM CÔNG";
+
+        if (!isFuture) {
+            // Granular Node Patching: Vô hiệu hóa có chọn lọc các chunk cũ của các policy khác cùng category bị xung đột
+            deactivateConflictingOlderChunks(policy, rawChunks, toSave);
+        } else {
+            log.info("Policy id={} có ngày hiệu lực tương lai ({}), các chunk sẽ được lưu ở phân lô STAGING và không ghi đè chunk hiện tại",
+                    policy.getId(), policy.getEffectiveFrom());
+        }
 
         for (PolicyChunkingService.RawChunk raw : rawChunks) {
             Optional<PolicyKnowledgeChunk> existing =
@@ -86,8 +96,10 @@ public class PolicyEmbeddingService {
                 PolicyKnowledgeChunk chunk = existing.get();
                 chunk.setTitle(raw.getTitle());
                 chunk.setSectionCode(raw.getSectionCode());
+                chunk.setLifecycleStage(lifecycleStage);
+                chunk.setClusterNamespace(clusterNamespace);
                 boolean superseded = isChunkSupersededByNewerPolicy(policy, raw.getEnrichedContent(), raw.getTitle(), raw.getSectionCode());
-                chunk.setIsActive(!superseded);
+                chunk.setIsActive(!isFuture && !superseded);
                 toSave.add(chunk);
             } else {
                 needEmbedding.add(raw);
@@ -118,7 +130,9 @@ public class PolicyEmbeddingService {
                         .embeddingDimension(dimension)
                         .embeddingVector(vector)
                         .tokenEstimate(raw.getTokenEstimate())
-                        .isActive(!isChunkSupersededByNewerPolicy(policy, raw.getEnrichedContent(), raw.getTitle(), raw.getSectionCode()))
+                        .lifecycleStage(lifecycleStage)
+                        .clusterNamespace(clusterNamespace)
+                        .isActive(!isFuture && !isChunkSupersededByNewerPolicy(policy, raw.getEnrichedContent(), raw.getTitle(), raw.getSectionCode()))
                         .build();
 
                 toSave.add(chunk);
@@ -164,7 +178,10 @@ public class PolicyEmbeddingService {
         float[] queryVector = client.embedQuery(query);
 
         List<PolicyKnowledgeChunk> candidateChunks =
-                chunkRepository.findByPolicyIdInAndIsActiveTrue(authorizedPolicyIds);
+                chunkRepository.findByPolicyIdInAndIsActiveTrueAndLifecycleStage(authorizedPolicyIds, "ACTIVE");
+        if (candidateChunks.isEmpty()) {
+            candidateChunks = chunkRepository.findByPolicyIdInAndIsActiveTrue(authorizedPolicyIds);
+        }
 
         if (candidateChunks.isEmpty()) {
             return Collections.emptyList();
@@ -299,16 +316,46 @@ public class PolicyEmbeddingService {
                             log.info("Granular Node Patching: Vô hiệu hóa chunk cũ [ID: {} - {}] của Policy [{}] do đã được thay thế bởi Policy [{}]",
                                     oldChunk.getId(), oldChunk.getTitle(), oldChunk.getPolicy().getTitle(), currentPolicy.getTitle());
                             oldChunk.setIsActive(false);
+                            oldChunk.setLifecycleStage("ARCHIVED");
                             toSave.add(oldChunk);
                         } else if (isOtRule && oldIsOtSpecific) {
                             log.info("Granular Node Patching: Vô hiệu hóa chunk OT cũ [ID: {} - {}] của Policy [{}] do đã được thay thế bởi Policy [{}]",
                                     oldChunk.getId(), oldChunk.getTitle(), oldChunk.getPolicy().getTitle(), currentPolicy.getTitle());
                             oldChunk.setIsActive(false);
+                            oldChunk.setLifecycleStage("ARCHIVED");
                             toSave.add(oldChunk);
                         }
                     }
                 }
             }
         }
+    }
+
+    @Transactional
+    public int promotePolicyToActive(Policy policy) {
+        if (policy == null || policy.getId() == null) return 0;
+        List<PolicyKnowledgeChunk> chunks = chunkRepository.findByPolicyId(policy.getId());
+        if (chunks.isEmpty()) {
+            return indexPolicy(policy);
+        }
+        String clusterNamespace = policy.getCategory() != null ? policy.getCategory().trim().toUpperCase() : "CHẤM CÔNG";
+        List<PolicyKnowledgeChunk> toSave = new ArrayList<>();
+        EmbeddingClient client = clientFactory.getClient();
+        String provider = client != null ? client.getProviderName() : "default";
+        List<PolicyChunkingService.RawChunk> rawChunks =
+                chunkingService.splitIntoChunks(policy.getTitle(), policy.getContent(), provider, "default");
+
+        for (PolicyKnowledgeChunk c : chunks) {
+            c.setLifecycleStage("ACTIVE");
+            c.setClusterNamespace(clusterNamespace);
+            boolean superseded = isChunkSupersededByNewerPolicy(policy, c.getChunkContent(), c.getTitle(), c.getSectionCode());
+            c.setIsActive(!superseded);
+            toSave.add(c);
+        }
+
+        deactivateConflictingOlderChunks(policy, rawChunks, toSave);
+        chunkRepository.saveAll(toSave);
+        log.info("Promoted {} chunks of policy id={} ({}) from STAGING to ACTIVE", toSave.size(), policy.getId(), policy.getTitle());
+        return toSave.size();
     }
 }

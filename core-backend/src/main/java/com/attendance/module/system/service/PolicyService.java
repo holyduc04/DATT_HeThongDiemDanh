@@ -80,7 +80,11 @@ public class PolicyService {
         User actor = authenticatedUserService.getCurrentUser();
         Policy policy = new Policy();
         applyRequest(policy, request);
-        syncOperationalParameters(request);
+        if (policy.getEffectiveFrom() == null || !policy.getEffectiveFrom().isAfter(LocalDate.now())) {
+            syncOperationalParameters(request);
+        } else {
+            log.info("Chính sách id={} có ngày hiệu lực tương lai ({}), chưa đồng bộ tham số vận hành hôm nay", policy.getId(), policy.getEffectiveFrom());
+        }
         policy.setCreatedBy(actor);
         policy.setUpdatedBy(actor);
         Policy saved = policyRepository.save(policy);
@@ -100,7 +104,11 @@ public class PolicyService {
         Policy policy = getPolicy(id);
         String oldValue = auditValue(policy);
         applyRequest(policy, request);
-        syncOperationalParameters(request);
+        if (policy.getEffectiveFrom() == null || !policy.getEffectiveFrom().isAfter(LocalDate.now())) {
+            syncOperationalParameters(request);
+        } else {
+            log.info("Chính sách id={} có ngày hiệu lực tương lai ({}), chưa đồng bộ tham số vận hành hôm nay", policy.getId(), policy.getEffectiveFrom());
+        }
         policy.setUpdatedBy(actor);
         Policy saved = policyRepository.save(policy);
         try {
@@ -172,6 +180,7 @@ public class PolicyService {
         response.setSuggestedPenaltyAmount(isPenaltyDoc ? extractedParams.suggestedPenaltyAmount() : currentPenalty);
         response.setSuggestedStandardWorkHours(isWorkHoursDoc ? extractedParams.suggestedStandardWorkHours() : currentWorkHours);
         response.setSuggestedOtRateNormal(isOtRateDoc ? extractedParams.suggestedOtRateNormal() : currentOtRate);
+        response.setSuggestedEffectiveFrom(extractedParams.suggestedEffectiveFrom() != null ? extractedParams.suggestedEffectiveFrom() : LocalDate.now());
         response.setIsGracePeriodFromDocument(isGraceDoc);
         response.setIsPenaltyAmountFromDocument(isPenaltyDoc);
         response.setIsStandardWorkHoursFromDocument(isWorkHoursDoc);
@@ -203,6 +212,7 @@ public class PolicyService {
         response.setSuggestedPenaltyAmount(isPenaltyDoc ? extractedParams.suggestedPenaltyAmount() : currentPenalty);
         response.setSuggestedStandardWorkHours(isWorkHoursDoc ? extractedParams.suggestedStandardWorkHours() : currentWorkHours);
         response.setSuggestedOtRateNormal(isOtRateDoc ? extractedParams.suggestedOtRateNormal() : currentOtRate);
+        response.setSuggestedEffectiveFrom(extractedParams.suggestedEffectiveFrom() != null ? extractedParams.suggestedEffectiveFrom() : LocalDate.now());
         response.setIsGracePeriodFromDocument(isGraceDoc);
         response.setIsPenaltyAmountFromDocument(isPenaltyDoc);
         response.setIsStandardWorkHoursFromDocument(isWorkHoursDoc);
@@ -259,7 +269,7 @@ public class PolicyService {
         policy.setVisibility(request.getVisibility());
         policy.setRequiredPermission(requiredPermission);
         policy.setDepartment(department);
-        policy.setEffectiveFrom(request.getEffectiveFrom());
+        policy.setEffectiveFrom(request.getEffectiveFrom() != null ? request.getEffectiveFrom() : LocalDate.now());
         policy.setEffectiveTo(request.getEffectiveTo());
         policy.setIsActive(request.getActive() == null || request.getActive());
     }
@@ -292,6 +302,25 @@ public class PolicyService {
     }
 
     
+    public void syncOperationalParametersFromContent(String content) {
+        if (content == null || content.isBlank() || documentParserService == null) return;
+        DocumentParserService.ExtractedParameters extracted = documentParserService.extractParameters(content);
+        if (extracted != null) {
+            if (extracted.suggestedGracePeriodMinutes() != null && extracted.suggestedGracePeriodMinutes() >= 0) {
+                systemMetadataService.updateConfigValue("attendance_grace_period_late_minutes", String.valueOf(extracted.suggestedGracePeriodMinutes()));
+            }
+            if (extracted.suggestedPenaltyAmount() != null && extracted.suggestedPenaltyAmount() >= 0) {
+                systemMetadataService.updateConfigValue("attendance_penalty_per_incident", String.valueOf(extracted.suggestedPenaltyAmount()));
+            }
+            if (extracted.suggestedStandardWorkHours() != null && extracted.suggestedStandardWorkHours() > 0) {
+                systemMetadataService.updateConfigValue("attendance_standard_work_hours_per_day", String.valueOf(extracted.suggestedStandardWorkHours()));
+            }
+            if (extracted.suggestedOtRateNormal() != null && extracted.suggestedOtRateNormal() > 0) {
+                systemMetadataService.updateConfigValue("payroll_ot_rate_normal", String.valueOf(extracted.suggestedOtRateNormal()));
+            }
+        }
+    }
+
     private void syncOperationalParameters(PolicyDTO.Request request) {
         if (Boolean.TRUE.equals(request.getSyncOperationalParameters())) {
             if (request.getGracePeriodMinutes() != null && request.getGracePeriodMinutes() >= 0) {

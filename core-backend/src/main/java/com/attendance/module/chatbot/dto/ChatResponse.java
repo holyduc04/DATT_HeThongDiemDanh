@@ -6,6 +6,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.util.List;
+import java.util.Map;
 
 @Data
 @Builder
@@ -18,6 +19,7 @@ public class ChatResponse {
     private boolean fallback;
     private String contactAdvice;
     private List<SourceItem> sources;
+    private ActionDraft actionDraft;
 
     @Data
     @Builder
@@ -32,5 +34,20 @@ public class ChatResponse {
         private String attachmentName;
         private String effectiveDate;
         private double score;
+    }
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class ActionDraft {
+        private String actionType;
+        private String title;
+        private String status;
+        private Map<String, Object> payload;
+        private String actionUrl;
+        private String confirmButtonText;
+        private String cancelButtonText;
+        private String note;
     }
 }

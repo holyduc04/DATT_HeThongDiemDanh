@@ -53,6 +53,14 @@ public class PolicyKnowledgeChunk {
     private Integer tokenEstimate = 0;
 
     @Builder.Default
+    @Column(name = "lifecycle_stage", nullable = false, length = 20)
+    private String lifecycleStage = "ACTIVE";
+
+    @Builder.Default
+    @Column(name = "cluster_namespace", nullable = false, length = 50)
+    private String clusterNamespace = "CHẤM CÔNG";
+
+    @Builder.Default
     @Column(name = "is_active", nullable = false)
     private Boolean isActive = true;
 

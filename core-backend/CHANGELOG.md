@@ -1,5 +1,30 @@
 # Core Backend Changelog
 
+2026-11-10 ; Feature & Architecture - Quản Lý Vòng Đời Quy Chế Theo Ngày Hiệu Lực, Phân Lô Phân Cụm RAG & Động Cơ Tác Vụ Tương Tác Chatbot (IL-114)
+
+#### Mô tả:
+- **Migration Schema V88 (`V88__add_policy_staging_and_chatbot_action_jobs.sql`):**
+  - Thêm trường `lifecycle_stage` (`ACTIVE`, `STAGING`, `ARCHIVED`) và `cluster_namespace` (`CHẤM CÔNG`, `TIỀN LƯƠNG`,...) vào `policy_knowledge_chunks`.
+  - Tạo bảng `chatbot_action_jobs` quản lý vòng đời tác vụ nền (Background Worker) của Chatbot kèm `tracking_id` UUID, trạng thái, payload JSON và retry backoff.
+- **Phân Lô Phân Cụm Tri Thức RAG (`PolicyEmbeddingService.java`):**
+  - Quy chế có ngày hiệu lực tương lai (`effective_from > TODAY`) tự động phân lô vào `STAGING` và `is_active = false`, hoàn toàn cách ly khỏi vector search runtime để chống lộ quy chế chưa đến ngày áp dụng.
+  - Phân cụm namespace giúp cơ chế Vá vi mô (Granular Node Patching) chỉ hoán đổi node trong cùng nhóm nghiệp vụ.
+- **Hai Tầng Kích Hoạt Tự Động & Bù Trừ Khởi Động (`PolicyActivationScheduler.java`):**
+  - Tầng 1: Cron Job `@Scheduled(cron = "0 0 0 * * *")` kích hoạt tự động vào nửa đêm.
+  - Tầng 2: Catch-up Reconciliation lắng nghe `@EventListener(ApplicationReadyEvent.class)`, tự động quét và kích hoạt toàn bộ các quy chế `STAGING` đã đến hạn nếu hệ thống bị tắt lúc 00:00:00.
+  - Tự động gọi `policyService.syncOperationalParametersFromContent` để đồng bộ tham số vận hành vào `system_metadata`.
+- **Trích Xuất Tự Động Ngày Hiệu Lực (`DocumentParserService.java`, `PolicyService.java`):**
+  - Kết hợp Regex tiếng Việt nhận diện các mẫu biểu thức ngày hiệu lực/ban hành cùng LLM Parameter Extraction Prompt.
+  - Tự động gán mặc định `LocalDate.now()` nếu không có ngày hiệu lực, đảm bảo không bao giờ `null` trong DB.
+- **Động Cơ Nhận Diện Ý Định Tác Vụ & Worker Nền (`ActionIntentParser.java`, `ChatbotActionExecutionWorker.java`, `ChatbotActionController.java`):**
+  - Nhận diện các ý định: Xin nghỉ phép, Quên điểm danh/giải trình, Đổi ca, Làm thêm giờ.
+  - Slot filling bóc tách khoảng ngày, lý do, tính toán ngày làm việc thực tế và kiểm tra số dư phép khả dụng qua `AnnualLeaveService.balance()`.
+  - Trả về cấu trúc `ActionDraft` trong `ChatResponse` cho phép người dùng xác nhận nộp ngay trên giao diện Chat.
+- **Kiểm thử:**
+  - Viết mới `PolicyActivationSchedulerTest` và `ActionIntentParserTest`.
+  - Chạy toàn bộ 34 unit tests liên quan đến Policy, Embedding, Vector RAG và Chatbot (BUILD SUCCESS).
+  - Re-package JAR và cập nhật hot vào container Docker `attendance-core-backend`.
+
 2026-11-10 ; Feature & Transparency - Bắt Buộc Trích Dẫn Tên Văn Bản Quy Chế & Ngày Hiệu Lực Vào Câu Trả Lời AI (Rule 14 & Source Metadata)
 
 #### Mô tả:
