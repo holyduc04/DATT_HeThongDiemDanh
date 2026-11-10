@@ -32,6 +32,12 @@ public class ChatbotActionController {
         private Map<String, Object> payload;
     }
 
+    @Data
+    public static class PeerConsentRequest {
+        private boolean approved;
+        private String note;
+    }
+
     @PostMapping("/execute")
     @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Tiếp nhận tác vụ từ Chatbot và đẩy vào hàng đợi Job nền")
@@ -41,6 +47,22 @@ public class ChatbotActionController {
                 currentUser.getId(),
                 request.getActionType(),
                 request.getPayload()
+        );
+        return ResponseEntity.ok(ApiResponse.success(job));
+    }
+
+    @PostMapping("/{jobId}/peer-consent")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Phản hồi đồng thuận từ đối phương (Two-Phase Peer Consent) cho lịch hẹn hoặc đổi ca")
+    public ResponseEntity<ApiResponse<ChatbotActionJob>> submitPeerConsent(
+            @PathVariable Long jobId,
+            @RequestBody PeerConsentRequest request) {
+        User currentUser = authenticatedUserService.getCurrentUser();
+        ChatbotActionJob job = actionWorker.handlePeerConsent(
+                jobId,
+                currentUser.getId(),
+                request.isApproved(),
+                request.getNote()
         );
         return ResponseEntity.ok(ApiResponse.success(job));
     }

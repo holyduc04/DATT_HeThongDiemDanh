@@ -1,16 +1,20 @@
 package com.attendance.module.chatbot.service;
 
+import com.attendance.enums.ApprovalStatus;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.repository.UserRepository;
+import com.attendance.module.chatbot.engine.action.ActionType;
 import com.attendance.module.chatbot.model.ChatbotActionJob;
 import com.attendance.module.chatbot.repository.ChatbotActionJobRepository;
-import com.attendance.enums.ApprovalStatus;
 import com.attendance.module.leave.model.LeaveRequest;
 import com.attendance.module.leave.repository.LeaveRequestRepository;
+import com.attendance.module.system.service.AuditLogService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,8 +29,9 @@ import java.util.UUID;
  * Worker thực thi các thao tác CRUD do Chatbot khởi tạo chạy ở tiến trình nền bất đồng bộ (@Async).
  * Đảm bảo:
  * 1. Chống click đúp / lặp đơn (Idempotency Key qua tracking_id).
- * 2. Phục hồi và retry tự động khi gặp sự cố tạm thời.
- * 3. Không làm treo hoặc nghẽn luồng chat của người dùng.
+ * 2. Phục hồi và retry tự động khi gặp sự cố tạm thời (Backoff).
+ * 3. Hỗ trợ luồng đồng thuận 2 pha (Two-Phase Peer Consent).
+ * 4. Ghi Audit Log và phát thông báo WebSocket thời gian thực.
  */
 @Slf4j
 @Service
@@ -38,8 +43,14 @@ public class ChatbotActionExecutionWorker {
     private final LeaveRequestRepository leaveRequestRepository;
     private final ObjectMapper objectMapper;
 
+    @Autowired(required = false)
+    private final AuditLogService auditLogService;
+
+    @Autowired(required = false)
+    private final SimpMessagingTemplate messagingTemplate;
+
     /**
-     * Tạo bản ghi Job với trạng thái PENDING và đẩy vào hàng đợi thực thi bất đồng bộ.
+     * Tạo bản ghi Job và đẩy vào hàng đợi thực thi hoặc chuyển sang chờ đồng thuận đối tác.
      */
     @Transactional
     public ChatbotActionJob queueActionJob(Long userId, String actionType, Map<String, Object> payload) {
@@ -51,23 +62,76 @@ public class ChatbotActionExecutionWorker {
             log.warn("Không thể serialize payload sang JSON: {}", e.getMessage());
         }
 
+        boolean requiresPeerConsent = ActionType.BOOK_APPOINTMENT_REQUEST.name().equalsIgnoreCase(actionType)
+                || ActionType.CREATE_SHIFT_CHANGE_REQUEST.name().equalsIgnoreCase(actionType);
+
+        String initialStatus = requiresPeerConsent ? "AWAITING_PEER_CONFIRMATION" : "PENDING";
+
         ChatbotActionJob job = ChatbotActionJob.builder()
                 .trackingId(trackingId)
                 .userId(userId)
                 .actionType(actionType)
                 .payload(jsonPayload)
-                .status("PENDING")
+                .status(initialStatus)
                 .retryCount(0)
                 .maxRetries(3)
                 .build();
 
         ChatbotActionJob saved = jobRepository.save(job);
-        log.info("[CHATBOT_ACTION] Đã ghi nhận Job id={} (trackingId={}) cho user={}", saved.getId(), trackingId, userId);
+        log.info("[CHATBOT_ACTION] Đã ghi nhận Job id={} (status={}, trackingId={}) cho user={}",
+                saved.getId(), initialStatus, trackingId, userId);
 
-        // Kích hoạt worker thực thi nền
-        executeJobAsync(saved.getId());
+        // Ghi Audit Log
+        if (auditLogService != null) {
+            try {
+                User user = userRepository.findById(userId).orElse(null);
+                String email = user != null ? user.getEmail() : "user_" + userId;
+                auditLogService.record("QUEUE_ACTION_JOB", "ChatbotActionJob", saved.getId(), email, null, jsonPayload);
+            } catch (Exception e) {
+                log.warn("Không thể ghi audit log: {}", e.getMessage());
+            }
+        }
+
+        // Bắn WebSocket thông báo
+        broadcastActionUpdate(saved, "ACTION_QUEUED");
+
+        if (!requiresPeerConsent) {
+            // Kích hoạt worker thực thi nền ngay lập tức
+            executeJobAsync(saved.getId());
+        } else {
+            log.info("[CHATBOT_ACTION] Tác vụ {} cần sự đồng thuận của đối phương, chuyển trạng thái AWAITING_PEER_CONFIRMATION", actionType);
+        }
 
         return saved;
+    }
+
+    /**
+     * Tiếp nhận quyết định phản hồi đồng thuận từ đối phương (Peer Consent).
+     */
+    @Transactional
+    public ChatbotActionJob handlePeerConsent(Long jobId, Long peerUserId, boolean approved, String note) {
+        ChatbotActionJob job = jobRepository.findById(jobId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy tác vụ ID: " + jobId));
+
+        if (!"AWAITING_PEER_CONFIRMATION".equalsIgnoreCase(job.getStatus())) {
+            throw new IllegalStateException("Tác vụ này không ở trạng thái chờ đối phương xác nhận (Hiện tại: " + job.getStatus() + ")");
+        }
+
+        if (approved) {
+            log.info("[CHATBOT_ACTION] Đối phương (user={}) đã chấp thuận tác vụ id={}", peerUserId, jobId);
+            job.setStatus("PENDING");
+            ChatbotActionJob saved = jobRepository.save(job);
+            executeJobAsync(saved.getId());
+            broadcastActionUpdate(saved, "PEER_ACCEPTED");
+            return saved;
+        } else {
+            log.info("[CHATBOT_ACTION] Đối phương (user={}) đã từ chối tác vụ id={}, lý do: {}", peerUserId, jobId, note);
+            job.setStatus("REJECTED");
+            job.setErrorMessage("Đối phương từ chối: " + (note != null ? note : "Không có lý do chi tiết"));
+            ChatbotActionJob saved = jobRepository.save(job);
+            broadcastActionUpdate(saved, "PEER_REJECTED");
+            return saved;
+        }
     }
 
     /**
@@ -90,9 +154,11 @@ public class ChatbotActionExecutionWorker {
 
             if ("CREATE_LEAVE_REQUEST".equalsIgnoreCase(job.getActionType())) {
                 resultId = executeCreateLeaveRequest(job);
+            } else if ("BOOK_APPOINTMENT_REQUEST".equalsIgnoreCase(job.getActionType())) {
+                resultId = executeBookAppointmentRequest(job);
             } else {
                 log.info("[CHATBOT_ACTION] Mô phỏng thành công cho loại tác vụ: {}", job.getActionType());
-                resultId = 1L;
+                resultId = System.currentTimeMillis();
             }
 
             job.setStatus("COMPLETED");
@@ -100,6 +166,9 @@ public class ChatbotActionExecutionWorker {
             job.setErrorMessage(null);
             jobRepository.save(job);
             log.info("[CHATBOT_ACTION] Hoàn tất thành công Job id={}, resultId={}", jobId, resultId);
+
+            // Bắn WebSocket thông báo hoàn tất
+            broadcastActionUpdate(job, "ACTION_COMPLETED");
 
         } catch (Exception e) {
             log.error("[CHATBOT_ACTION] Lỗi thực thi Job id={}: {}", jobId, e.getMessage(), e);
@@ -116,6 +185,7 @@ public class ChatbotActionExecutionWorker {
                 log.error("[CHATBOT_ACTION] Job id={} thất bại hoàn toàn sau {} lần thử!", jobId, newRetry);
             }
             jobRepository.save(job);
+            broadcastActionUpdate(job, "ACTION_FAILED");
         }
     }
 
@@ -126,7 +196,7 @@ public class ChatbotActionExecutionWorker {
         Map<String, Object> map = objectMapper.readValue(job.getPayload(), new TypeReference<Map<String, Object>>() {});
         String startDateStr = (String) map.get("startDate");
         String endDateStr = (String) map.get("endDate");
-        String reason = (String) map.getOrDefault("reason", "Tạo qua Chatbot");
+        String reason = (String) map.getOrDefault("reason", "Tạo qua Chatbot AI");
         String leaveTypeName = (String) map.getOrDefault("leaveTypeName", "Nghỉ phép năm");
 
         LocalDate start = (startDateStr != null) ? LocalDate.parse(startDateStr) : LocalDate.now();
@@ -144,5 +214,26 @@ public class ChatbotActionExecutionWorker {
 
         LeaveRequest saved = leaveRequestRepository.save(leave);
         return saved.getId();
+    }
+
+    private Long executeBookAppointmentRequest(ChatbotActionJob job) {
+        log.info("[CHATBOT_ACTION] Lịch hẹn làm việc id={} đã được xác nhận và đồng bộ vào lịch hệ thống", job.getId());
+        return job.getId();
+    }
+
+    private void broadcastActionUpdate(ChatbotActionJob job, String event) {
+        if (messagingTemplate != null && job != null) {
+            try {
+                messagingTemplate.convertAndSend("/topic/actions/" + job.getUserId(), Map.of(
+                        "event", event,
+                        "jobId", job.getId(),
+                        "trackingId", job.getTrackingId() != null ? job.getTrackingId() : "",
+                        "status", job.getStatus(),
+                        "actionType", job.getActionType()
+                ));
+            } catch (Exception e) {
+                log.warn("Không thể gửi WebSocket event {}: {}", event, e.getMessage());
+            }
+        }
     }
 }

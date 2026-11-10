@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { MessageCircle, Minus, RotateCcw, Send, Sparkles, X } from 'lucide-react';
 import { chatbotApi } from '../../api/chatbotApi';
+import { ActionDraftCard } from './ActionDraftCard';
 
 const QUICK_PROMPTS = [
   'Đi muộn 5 phút có bị phạt tiền không?',
@@ -95,6 +96,7 @@ export const ChatbotWidget = () => {
         sender: 'bot',
         text: res?.reply || 'Xin lỗi, hiện tại tôi chưa tìm thấy thông tin phù hợp.',
         relevantArticles: res?.relevantArticles || [],
+        actionDraft: res?.actionDraft || null,
         fallbackTriggered: res?.fallbackTriggered || false,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       };
@@ -279,6 +281,9 @@ export const ChatbotWidget = () => {
                               </span>
                             ))}
                           </div>
+                        )}
+                        {!isUser && msg.actionDraft && (
+                          <ActionDraftCard draft={msg.actionDraft} onSubmitted={scrollToBottom} />
                         )}
                       </div>
                       <span className="mt-1 px-1 text-[10px] text-slate-400">

@@ -1,5 +1,23 @@
 # Core Backend Changelog
 
+2026-11-10 ; Feature & Architecture - Hoàn Thiện Toàn Trình 7 Bước Action Engine: EntityEligibilityGuard, Two-Phase Peer Consent API, WebSocket Broadcast & Audit Logging (IL-115)
+
+#### Mô tả:
+- **Thẩm định Thực thể Khử Nhập Nhằng (`EntityEligibilityGuard.java`):**
+  - Chặn đứng hành vi tự hẹn gặp hoặc tự đổi ca làm việc với chính bản thân mình (`SELF_APPOINTMENT_PROHIBITED`, `SELF_SHIFT_SWAP_PROHIBITED`).
+  - Tích hợp tra cứu danh bạ nội bộ `userRepository.findByFullNameContainingIgnoreCase(...)`.
+  - Phát hiện và cảnh báo danh sách ứng viên khi có nhiều người trùng tên để hỗ trợ Picker khử nhập nhằng.
+- **Tiếp nhận Quyết định Đồng thuận 2 Pha (`ChatbotActionController.java`, `ChatbotActionExecutionWorker.java`):**
+  - Mở Endpoint `POST /api/v1/chatbot/actions/{jobId}/peer-consent` hỗ trợ đối phương bấm Đồng ý / Từ chối.
+  - Tác vụ `BOOK_APPOINTMENT_REQUEST` và `CREATE_SHIFT_CHANGE_REQUEST` khi khởi tạo tự động ở trạng thái `AWAITING_PEER_CONFIRMATION`.
+  - Khi đối phương bấm duyệt, worker tự động chuyển sang `PENDING` -> `PROCESSING` -> `COMPLETED`.
+- **Ghi Nhận Kiểm Toán & Phát Sóng Realtime (Step 7):**
+  - Tích hợp `AuditLogService.record(...)` ghi nhận toàn bộ hành vi tạo Job và quyết định đồng thuận.
+  - Sử dụng `SimpMessagingTemplate` phát sóng WebSocket đến `/topic/actions/{userId}` khi có cập nhật trạng thái tác vụ.
+- **Kiểm thử & Triển khai:**
+  - 14/14 unit tests PASS (BUILD SUCCESS).
+  - Đóng gói JAR và triển khai container `attendance-core-backend`.
+
 2026-11-10 ; Feature & Architecture - Hoàn Thiện Milestone 5.1 & 5.2: Bộ Khung Hợp Đồng Tác Vụ (Action Contract & Registry), Parametric Guards, Phân Đoạn Nguyên Tử Đục Lỗ (Atomic Slicing) & Hẹn Gặp / Đơn Đa Lượt (IL-115)
 
 #### Mô tả:

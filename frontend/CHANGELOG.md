@@ -1,5 +1,22 @@
 # Frontend Changelog
 
+2026-11-10 ; Feature & UI - Tích Hợp Thẻ Tác Vụ Tương Tác Chatbot (ActionDraftCard), Hiển Thị Đục Lỗ Minh Bạch & Luồng Đồng Thuận 2 Pha (IL-115)
+
+#### Mô tả:
+- **Tạo Component Thẻ Tác Vụ Tương Tác (`ActionDraftCard.jsx`):**
+  - Hiển thị trực tiếp trong bong bóng chat của AI khi Backend phát hiện ý định hành động (`ActionDraft`).
+  - Hỗ trợ các trạng thái: `READY_TO_SUBMIT`, `AWAITING_PEER_CONFIRMATION`, `NO_ACTION_NEEDED`, `WARNING_EXCEED_BALANCE`, `FATAL_GUARD_REJECTED`.
+  - Hiển thị khối cảnh báo minh bạch cho ngày "đục lỗ" (`exemptExplanation`): ví dụ ngày nghỉ ca xoay tua, ngày lễ không tính trừ phép.
+  - Tích hợp nút tương tác gửi duyệt nhanh (`confirmButtonText`), nút hủy (`cancelButtonText`) và trạng thái loading spinner (`Loader2`).
+  - Báo kết quả thực thi thời gian thực kèm mã theo dõi tracking UUID (`tracking_id`).
+- **Nâng Cấp Widget Chatbot (`ChatbotWidget.jsx`):**
+  - Lưu giữ và hiển thị `actionDraft` từ `ChatResponse`.
+  - Tự động cuộn xuống dưới cùng khi thẻ tác vụ hoặc kết quả nộp đơn xuất hiện.
+- **Bổ Sung Client API (`chatbotApi.js`):**
+  - Thêm `executeAction`, `getActionStatus`, `peerConsent`.
+- **Kiểm thử:**
+  - `npm --prefix frontend run build` thành công không có lỗi cú pháp.
+
 2026-11-09 ; Enhancement - Tăng Timeout Nginx Lên 180s (Chống 504 Gateway Timeout) & Cung Cấp Bản Đồ Luồng Tương Tác
 
 #### Mô tả:

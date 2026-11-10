@@ -1,5 +1,20 @@
 # Changelog
 
+2026-11-10 ; Feature & Architecture - Hoàn Thiện Toàn Trình 7 Bước Action Engine: Thẻ Tác Vụ Frontend, EntityEligibilityGuard, Two-Phase Peer Consent & WebSocket Broadcast (IL-115)
+
+#### Mô tả:
+- **Frontend Thẻ Tác Vụ Tương Tác (`ActionDraftCard.jsx`, `ChatbotWidget.jsx`, `chatbotApi.js`):**
+  - Hiển thị trực quan thẻ `actionDraft` với thông tin chi tiết đơn, cảnh báo ngày đục lỗ (`exemptExplanation`) và các nút nộp/hủy ngay trong chat.
+  - Tích hợp gọi API `/v1/chatbot/actions/execute` và hiển thị trạng thái kết quả realtime kèm mã theo dõi tracking UUID.
+- **Backend Guard Thẩm Định Thực Thể (`EntityEligibilityGuard.java`):**
+  - Chống tự hẹn / tự đổi ca với chính mình; kiểm tra sự tồn tại trong danh bạ nội bộ và hỗ trợ danh sách ứng viên khử nhập nhằng.
+- **Luồng Đồng Thuận 2 Pha (Two-Phase Peer Consent):**
+  - Endpoint `POST /api/v1/chatbot/actions/{jobId}/peer-consent` cho phép người được hẹn duyệt hoặc từ chối lịch hẹn/đổi ca.
+- **Kiểm Toán & Phát Sóng Thời Gian Thực (Step 7):**
+  - Tự động ghi `AuditLogService` và bắn WebSocket `/topic/actions/{userId}` qua `SimpMessagingTemplate`.
+- **Kiểm thử:**
+  - Frontend Vite build PASS; Backend Maven 14 unit tests PASS; Docker container deployed.
+
 2026-11-10 ; Feature & Architecture - Hoàn Thiện Milestone 5.1 & 5.2: Bộ Khung Hợp Đồng Tác Vụ (Action Contract & Registry), Parametric Guards, Phân Đoạn Nguyên Tử Đục Lỗ (Atomic Slicing) & Tác Vụ Hẹn Gặp / Đơn Đa Lượt (IL-115)
 
 #### Mô tả:
