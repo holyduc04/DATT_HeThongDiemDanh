@@ -110,6 +110,29 @@ public class ActionIntentParser {
                 || trimmed.contains("giúp tôi") || trimmed.startsWith("có,") || trimmed.startsWith("ừ,");
     }
 
+    public static boolean isReasonInput(String message) {
+        if (message == null || message.isBlank()) return false;
+        String lower = message.trim().toLowerCase();
+        if (lower.matches("(?iu).*(?:quy định|quy chế|chính sách|bao nhiêu|ai là|danh sách|hướng dẫn|thế nào|tiền phạt|mức phạt).*")) {
+            return false;
+        }
+        return lower.matches("(?iu).*(?:lý do|nghỉ vì|vì|do|khám bệnh|đi khám|khám răng|ốm|sốt|đau|bệnh|việc gia đình|việc cá nhân|việc riêng|bận việc|nhà có việc|đám cưới|đám tang).*")
+                || lower.startsWith("lý do")
+                || lower.startsWith("vì ")
+                || lower.startsWith("do ");
+    }
+
+    public static String extractReason(String message) {
+        if (message == null || message.isBlank()) return "Việc cá nhân";
+        String trimmed = message.trim();
+        Pattern prefix = Pattern.compile("(?iu)^(?:sửa lý do(?:\\s+thành|:)?|đổi lý do(?:\\s+thành|:)?|lý do(?:\\s+là|:)?|nghỉ vì|vì|do|tôi bị|mình bị)\\s*");
+        String cleaned = prefix.matcher(trimmed).replaceFirst("").trim();
+        if (cleaned.isEmpty()) {
+            cleaned = trimmed;
+        }
+        return Character.toUpperCase(cleaned.charAt(0)) + cleaned.substring(1);
+    }
+
     public ChatResponse.ActionDraft parseActionDraft(String message, User user) {
         if (message == null || message.isBlank()) return null;
 
@@ -320,11 +343,15 @@ public class ActionIntentParser {
         }
 
         // Trích xuất lý do
-        String reason = "Việc cá nhân";
-        Pattern reasonPattern = Pattern.compile("(?iu)(?:vì|lý do|do)\\s*([^.?!;]+)");
+        String reason = null;
+        Pattern reasonPattern = Pattern.compile("(?iu)(?:vì|lý do(?:\\s+là|:)?|do)\\s*([^.?!;]+)");
         Matcher reasonMatcher = reasonPattern.matcher(message);
         if (reasonMatcher.find()) {
             reason = reasonMatcher.group(1).trim();
+        }
+        boolean hasExplicitReason = (reason != null && !reason.isBlank());
+        if (!hasExplicitReason) {
+            reason = "Việc cá nhân";
         }
 
         // Xác định loại nghỉ
@@ -402,6 +429,7 @@ public class ActionIntentParser {
         payload.put("exemptExplanation", exemptExplanation);
         payload.put("availableLeaveDays", availableDays);
         payload.put("reason", reason);
+        payload.put("hasExplicitReason", hasExplicitReason);
 
         boolean ready = (startDate != null && endDate != null);
         if (!ready) {

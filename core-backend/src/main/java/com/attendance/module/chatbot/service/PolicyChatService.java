@@ -179,18 +179,61 @@ public class PolicyChatService {
         User currentUser = resolveCurrentUser();
         String contactAdvice = resolveContactAdvice(currentUser);
 
-        // 1. Kiểm tra nếu người dùng vừa phản hồi đồng ý ("có", "ừ", "đồng ý", "tạo giúp tôi") sau khi được tư vấn
-        if (actionIntentParser != null && currentUser != null && currentUser.getId() != null) {
-            if (actionIntentParser.isUserConsent(userMessage) && conversationEntityMemory != null) {
-                var pendingDraftOpt = conversationEntityMemory.getPendingDraft(currentUser.getId());
+        // 1. Kiểm tra nếu người dùng vừa phản hồi đồng ý ("có", "ừ", "đồng ý", "tạo giúp tôi") hoặc cung cấp lý do
+        if (conversationEntityMemory != null && currentUser != null && currentUser.getId() != null) {
+            var pendingDraftOpt = conversationEntityMemory.getPendingDraft(currentUser.getId());
+            var activeDraftOpt = conversationEntityMemory.getActiveDraft(currentUser.getId());
+
+            // 1.1 Người dùng phản hồi đồng ý ("có", "ừ", "đồng ý", "tạo giúp tôi")
+            if (actionIntentParser != null && actionIntentParser.isUserConsent(userMessage)) {
                 if (pendingDraftOpt.isPresent()) {
                     var draft = pendingDraftOpt.get();
+                    draft.setStatus("READY_TO_SUBMIT");
                     conversationEntityMemory.clearPendingDraft(currentUser.getId());
+                    conversationEntityMemory.setActiveDraft(currentUser.getId(), draft);
                     String draftReply = "Vâng, mình đã tạo sẵn thông tin " + draft.getTitle().toLowerCase() + " theo yêu cầu của bạn. "
                             + (draft.getNote() != null ? draft.getNote() : "")
                             + "\n\n👉 Bạn hãy kiểm tra lại thông tin trên thẻ bên dưới và bấm nút xác nhận gửi duyệt nhé!";
                     return ChatResponse.builder()
                             .reply(draftReply)
+                            .fallback(false)
+                            .actionDraft(draft)
+                            .sources(Collections.emptyList())
+                            .contactAdvice(contactAdvice)
+                            .build();
+                }
+            }
+
+            // 1.2 Người dùng cung cấp hoặc cập nhật lý do ("lý do là đi khám bệnh", "vì đi khám răng", "sửa lý do thành...")
+            if (pendingDraftOpt.isPresent() || activeDraftOpt.isPresent()) {
+                var draft = pendingDraftOpt.orElseGet(activeDraftOpt::get);
+                boolean isAwaitingReason = "AWAITING_REASON".equals(draft.getStatus());
+                boolean isReasonInput = ActionIntentParser.isReasonInput(userMessage);
+
+                if (isAwaitingReason || isReasonInput) {
+                    String extractedReason = ActionIntentParser.extractReason(userMessage);
+                    draft.getPayload().put("reason", extractedReason);
+                    draft.setStatus("READY_TO_SUBMIT");
+
+                    String managerName = (String) draft.getPayload().get("managerName");
+                    String note = "Đơn xin " + draft.getTitle().toLowerCase() + " với lý do: " + extractedReason
+                            + (managerName != null ? " (gửi Quản lý " + managerName + ")." : ".");
+                    if ("Nghỉ không hưởng lương".equals(draft.getPayload().get("leaveTypeName"))) {
+                        note = "Đã tự động chuyển sang diện Nghỉ không hưởng lương do hết ngày phép năm. Lý do: " + extractedReason;
+                    }
+                    draft.setNote(note);
+
+                    conversationEntityMemory.clearPendingDraft(currentUser.getId());
+                    conversationEntityMemory.setActiveDraft(currentUser.getId(), draft);
+
+                    String replyText = String.format("Mình đã cập nhật lý do xin nghỉ: **%s**.\n\n"
+                            + "Đơn xin nghỉ của bạn đã sẵn sàng gửi tới Quản lý%s.\n\n"
+                            + "👉 Bạn hãy kiểm tra lại thông tin trên thẻ bên dưới và bấm nút xác nhận gửi duyệt nhé!",
+                            extractedReason,
+                            managerName != null ? " **" + managerName + "**" : "");
+
+                    return ChatResponse.builder()
+                            .reply(replyText)
                             .fallback(false)
                             .actionDraft(draft)
                             .sources(Collections.emptyList())
@@ -213,10 +256,14 @@ public class PolicyChatService {
                             String startStr = (String) draft.getPayload().get("startDate");
                             String endStr = (String) draft.getPayload().get("endDate");
                             String reason = (String) draft.getPayload().get("reason");
+                            Boolean hasExplicitReason = (Boolean) draft.getPayload().get("hasExplicitReason");
+                            if (hasExplicitReason == null) hasExplicitReason = false;
+
                             if (startStr != null && endStr != null) {
                                 LocalDate start = LocalDate.parse(startStr);
                                 LocalDate end = LocalDate.parse(endStr);
-                                var report = actionDependencyEvaluator.evaluateLeaveDependencies(currentUser, start, end, reason);
+                                var report = actionDependencyEvaluator.evaluateLeaveDependencies(
+                                        currentUser, start, end, reason, hasExplicitReason);
                                 if (report.isAllHoles()) {
                                     return ChatResponse.builder()
                                             .reply(report.getFormattedAdvisoryText())
@@ -225,6 +272,8 @@ public class PolicyChatService {
                                             .contactAdvice(contactAdvice)
                                             .build();
                                 }
+                                draft.getPayload().put("managerName", report.getManagerName());
+                                draft.getPayload().put("managerEmail", report.getManagerEmail());
                                 if (report.isOutOfBalance()) {
                                     draft.getPayload().put("leaveTypeName", report.getRecommendedLeaveType());
                                     draft.setTitle("Đơn xin " + report.getRecommendedLeaveType().toLowerCase());
@@ -235,6 +284,10 @@ public class PolicyChatService {
                         } catch (Exception e) {
                             log.warn("Lỗi kiểm tra phụ thuộc Track 1: {}", e.getMessage());
                         }
+                    }
+
+                    if (conversationEntityMemory != null && currentUser != null) {
+                        conversationEntityMemory.setActiveDraft(currentUser.getId(), draft);
                     }
 
                     String draftReply = "Mình đã tạo sẵn thông tin " + draft.getTitle().toLowerCase() + " theo yêu cầu của bạn. "
@@ -256,10 +309,14 @@ public class PolicyChatService {
                             String startStr = (String) draft.getPayload().get("startDate");
                             String endStr = (String) draft.getPayload().get("endDate");
                             String reason = (String) draft.getPayload().get("reason");
+                            Boolean hasExplicitReason = (Boolean) draft.getPayload().get("hasExplicitReason");
+                            if (hasExplicitReason == null) hasExplicitReason = false;
+
                             if (startStr != null && endStr != null) {
                                 LocalDate start = LocalDate.parse(startStr);
                                 LocalDate end = LocalDate.parse(endStr);
-                                var report = actionDependencyEvaluator.evaluateLeaveDependencies(currentUser, start, end, reason);
+                                var report = actionDependencyEvaluator.evaluateLeaveDependencies(
+                                        currentUser, start, end, reason, hasExplicitReason);
 
                                 if (report.isAllHoles()) {
                                     // Trường hợp toàn bộ thời gian rơi vào ngày nghỉ ca / ngày lễ -> Không cần nộp đơn
@@ -271,11 +328,21 @@ public class PolicyChatService {
                                             .build();
                                 }
 
+                                draft.getPayload().put("managerName", report.getManagerName());
+                                draft.getPayload().put("managerEmail", report.getManagerEmail());
+
                                 if (report.isOutOfBalance()) {
                                     draft.getPayload().put("leaveTypeName", report.getRecommendedLeaveType());
                                     draft.setTitle("Đơn xin " + report.getRecommendedLeaveType().toLowerCase());
                                     draft.setNote("Đã tự động chuyển sang diện " + report.getRecommendedLeaveType()
                                             + " do số dư phép năm khả dụng (0 ngày) không đủ để trừ.");
+                                }
+
+                                if (!hasExplicitReason) {
+                                    // Đánh dấu đang chờ người dùng cung cấp lý do
+                                    draft.setStatus("AWAITING_REASON");
+                                } else {
+                                    draft.setStatus("READY_TO_SUBMIT");
                                 }
 
                                 if (conversationEntityMemory != null) {

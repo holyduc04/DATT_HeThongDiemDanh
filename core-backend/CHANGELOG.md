@@ -1,13 +1,17 @@
 # Core Backend Changelog
 
-2026-11-10 ; Feature & Architecture - Thiết Lập Mô Hình Hội Thoại 2 Luồng (Two-Track Conversational Model) & Động Cơ Thẩm Định 5 Điều Kiện Phụ Thuộc (ActionDependencyEvaluator) Trước Khi Tạo Đơn (IL-116)
+2026-11-10 ; Feature & Architecture - Thiết Lập Mô Hình Hội Thoại 2 Luồng (Two-Track Conversational Model), Động Cơ Thẩm Định 5 Điều Kiện Phụ Thuộc (ActionDependencyEvaluator) & Cơ Chế Điền/Cập Nhật Slot Đa Lượt (IL-116)
 
 #### Mô tả:
-- **Khắc phục lỗi tự động bật Form rỗng & Bỏ qua phụ thuộc:**
-  - Ngăn chặn hoàn toàn việc bật form rỗng hoặc bật form khi người dùng chưa đồng thuận tạo đơn.
-  - Phân tách dứt khoát 2 luồng tương tác:
-    - **Track 1 (Direct Action Command):** Các câu lệnh dứt khoát (*"tạo đơn...", "lập đơn...", "hãy tạo đơn..."*) -> rà soát phụ thuộc và hiển thị thẻ `ActionDraftCard` ngay.
-    - **Track 2 (Consultative Inquiry):** Các câu hỏi bày tỏ nguyện vọng (*"tôi muốn xin nghỉ ngày mai", "tôi muốn đổi ca..."*) -> Thẩm định toàn diện 5 điều kiện phụ thuộc và tư vấn phương án, kèm câu hỏi gợi ý chủ động. Tuyệt đối không bật Form (`actionDraft = null`).
+- **Tối ưu hóa câu trả lời tư vấn (Tránh sổ tràn văn bản kỹ thuật cứng nhắc):**
+  - Rút gọn bản tin tư vấn phụ thuộc từ danh sách 5 đầu mục kỹ thuật cồng kềnh thành bài phản hồi súc tích, thân thiện và mạch lạc (thông tin ca làm việc, số dư phép năm 0 ngày chuyển sang nghỉ không lương, thời gian báo trước < 24h cần lý do cụ thể, và người duyệt).
+  - Tự động nhận diện nếu người dùng chưa cung cấp lý do thì chủ động hỏi: *"Bạn dự kiến nghỉ vì lý do gì (ví dụ: việc gia đình, đi khám bệnh...) để mình hỗ trợ chuẩn bị đơn giúp bạn nhé?"*.
+- **Bộ nhớ Dự thảo & Cơ chế Điền/Cập nhật Slot Đa lượt (`pendingDraftStore` & `activeDraftStore`):**
+  - Thêm `activeDraftStore` trong `ConversationEntityMemory` để theo dõi đơn đang hiển thị hoặc đang chờ hoàn thiện slot.
+  - Xử lý câu trả lời bổ sung lý do (*"lý do là đi khám bệnh"*, *"vì đi khám răng"*, *"sửa lý do thành..."*):
+    - Nhận diện qua `ActionIntentParser.isReasonInput` và trích xuất sạch sẽ qua `ActionIntentParser.extractReason`.
+    - Tự động điền/cập nhật lý do vào draft và render lại biểu mẫu `ActionDraftCard` với lý do chính xác.
+    - Triệt tiêu hoàn toàn lỗi hiểu nhầm câu bổ sung lý do thành lệnh tra cứu bảng công của Quản lý (`CrossUserPrivacyGuardHandler`).
 - **Xây dựng Động cơ Thẩm định 5 Phụ thuộc Nghiệp vụ (`ActionDependencyEvaluator.java`):**
   - **1. Lịch ca làm việc:** Kiểm tra phân ca thực tế qua `UserShiftScheduleRepository` (tên ca, khung giờ bắt đầu - kết thúc).
   - **2. Quỹ phép năm & Chuyển đổi chính sách:** Kiểm tra số dư qua `AnnualLeaveService.balance`. Nếu số dư = 0, tự động chuyển diện đơn sang *"Nghỉ không hưởng lương"* để tránh đơn bị từ chối oan.
@@ -15,12 +19,10 @@
   - **4. Kiểm tra xung đột (Overlap):** Rà soát đơn trùng qua `LeaveRequestRepository.countOverlappingRequests`.
   - **5. Người tiếp nhận duyệt:** Xác định Quản lý phê duyệt trực tiếp từ `Department` / `Branch`.
   - **Đục lỗ (Hole-Punching):** Báo người dùng không cần nộp đơn nếu rơi vào dải ngày toàn bộ là ngày nghỉ ca xoay tua / ngày lễ (`isAllHoles`).
-- **Bộ nhớ phiên lưu trữ dự thảo (`pendingDraftStore` trong `ConversationEntityMemory`):**
-  - Lưu draft vào bộ nhớ đệm khi tư vấn.
-  - Khi người dùng phản hồi đồng thuận (*"Có", "Ừ", "Đồng ý", "Tạo giúp tôi"*), Chatbot kích hoạt mở `ActionDraftCard` với các dữ liệu đã được rà soát trước đó.
 - **Kiểm thử & Triển khai:**
-  - 15/15 unit tests PASS (`AtomicScheduleSegmenterTest`, `ActionIntentParserTest`, `PolicyActivationSchedulerTest`).
+  - 16/16 unit tests PASS (`AtomicScheduleSegmenterTest`, `ActionIntentParserTest`, `PolicyActivationSchedulerTest`).
   - Đóng gói JAR và triển khai cập nhật lên container Docker `attendance-core-backend`.
+
 
 
 2026-11-10 ; Feature & Architecture - Hoàn Thiện Toàn Trình 7 Bước Action Engine: EntityEligibilityGuard, Two-Phase Peer Consent API, WebSocket Broadcast & Audit Logging (IL-115)

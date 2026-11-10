@@ -203,4 +203,20 @@ class ActionIntentParserTest {
         assertEquals("LỆCH_PHIẾU_LƯƠNG", draft.getPayload().get("discrepancyType"));
         assertTrue(draft.getNote().contains("Tự động điền đơn đề nghị điều chỉnh lương"));
     }
+
+    @Test
+    @DisplayName("isReasonInput and extractReason accurately detect slot-filling reason messages")
+    void testIsReasonInputAndExtractReason() {
+        assertTrue(ActionIntentParser.isReasonInput("lý do là đi khám bệnh"));
+        assertTrue(ActionIntentParser.isReasonInput("vì tôi bị sốt cao"));
+        assertTrue(ActionIntentParser.isReasonInput("đi khám bệnh"));
+        assertTrue(ActionIntentParser.isReasonInput("việc gia đình"));
+        assertTrue(ActionIntentParser.isReasonInput("sửa lý do thành khám răng"));
+        assertFalse(ActionIntentParser.isReasonInput("Quy định đi muộn phạt bao nhiêu tiền?"));
+
+        assertEquals("Đi khám bệnh", ActionIntentParser.extractReason("lý do là đi khám bệnh"));
+        assertEquals("Tôi bị sốt cao", ActionIntentParser.extractReason("vì tôi bị sốt cao"));
+        assertEquals("Khám răng", ActionIntentParser.extractReason("sửa lý do thành khám răng"));
+        assertEquals("Đi khám bệnh", ActionIntentParser.extractReason("đi khám bệnh"));
+    }
 }

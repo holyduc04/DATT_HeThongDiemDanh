@@ -25,6 +25,7 @@ public class ConversationEntityMemory {
     private final ConcurrentHashMap<String, TurnSnapshot> memoryStore = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, List<com.attendance.module.chatbot.dto.ChatTurnItem>> turnsStore = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, com.attendance.module.chatbot.dto.ChatResponse.ActionDraft> pendingDraftStore = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, com.attendance.module.chatbot.dto.ChatResponse.ActionDraft> activeDraftStore = new ConcurrentHashMap<>();
     private final ThreadLocal<String> conversationScope = new ThreadLocal<>();
     private volatile Clock clock;
 
@@ -147,6 +148,23 @@ public class ConversationEntityMemory {
         }
     }
 
+    public void setActiveDraft(Long requesterUserId, com.attendance.module.chatbot.dto.ChatResponse.ActionDraft draft) {
+        if (requesterUserId != null && draft != null) {
+            activeDraftStore.put(key(requesterUserId), draft);
+        }
+    }
+
+    public Optional<com.attendance.module.chatbot.dto.ChatResponse.ActionDraft> getActiveDraft(Long requesterUserId) {
+        if (requesterUserId == null) return Optional.empty();
+        return Optional.ofNullable(activeDraftStore.get(key(requesterUserId)));
+    }
+
+    public void clearActiveDraft(Long requesterUserId) {
+        if (requesterUserId != null) {
+            activeDraftStore.remove(key(requesterUserId));
+        }
+    }
+
     public List<com.attendance.module.chatbot.dto.ChatTurnItem> getRecentTurns(Long requesterUserId) {
         if (requesterUserId == null) return Collections.emptyList();
         return turnsStore.getOrDefault(key(requesterUserId), Collections.emptyList());
@@ -156,12 +174,16 @@ public class ConversationEntityMemory {
         if (requesterUserId != null) {
             memoryStore.remove(key(requesterUserId));
             turnsStore.remove(key(requesterUserId));
+            pendingDraftStore.remove(key(requesterUserId));
+            activeDraftStore.remove(key(requesterUserId));
         }
     }
 
     public void clearAll() {
         memoryStore.clear();
         turnsStore.clear();
+        pendingDraftStore.clear();
+        activeDraftStore.clear();
     }
 
     public void useConversation(String conversationId) {

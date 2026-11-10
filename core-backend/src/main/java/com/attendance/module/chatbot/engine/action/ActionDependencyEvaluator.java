@@ -60,10 +60,16 @@ public class ActionDependencyEvaluator {
         private long overlappingRequestsCount;
         private String holePunchingExplanation;
         private boolean isAllHoles;
+        private boolean isAwaitingReason;
         private String formattedAdvisoryText;
     }
 
     public DependencyCheckReport evaluateLeaveDependencies(User user, LocalDate startDate, LocalDate endDate, String originalReason) {
+        boolean hasExplicit = (originalReason != null && !originalReason.isBlank() && !originalReason.equalsIgnoreCase("Việc cá nhân"));
+        return evaluateLeaveDependencies(user, startDate, endDate, originalReason, hasExplicit);
+    }
+
+    public DependencyCheckReport evaluateLeaveDependencies(User user, LocalDate startDate, LocalDate endDate, String originalReason, boolean hasExplicitReason) {
         if (user == null || startDate == null || endDate == null) {
             return DependencyCheckReport.builder().eligible(false).build();
         }
@@ -151,15 +157,14 @@ public class ActionDependencyEvaluator {
             managerEmail = user.getBranch().getManager().getEmail();
         }
 
-        // 7. Soạn bài tư vấn mạch lạc đầy đủ 5 phụ thuộc
+        // 7. Soạn bài tư vấn súc tích, tự nhiên và hỏi lý do cụ thể
         StringBuilder advisory = new StringBuilder();
 
         if (allHoles) {
-            advisory.append(String.format("Chào bạn, hệ thống đã kiểm tra lịch ca của bạn trong khoảng ngày **%s đến %s**:\n\n",
-                    startDate.format(DATE_FMT), endDate.format(DATE_FMT)));
-            advisory.append(String.format("🎉 **Bạn không cần phải nộp đơn xin nghỉ!**\n"));
-            advisory.append(String.format("Lý do: Toàn bộ thời gian này là **ngày nghỉ ca xoay tua / ngày lễ** của bạn (%s). Bạn được nghỉ tự nhiên mà không bị trừ bất kỳ ngày phép năm nào.",
-                    holeNote != null ? holeNote : "Lịch nghỉ theo ca"));
+            advisory.append(String.format("Chào bạn, toàn bộ thời gian từ **%s đến %s** là **ngày nghỉ theo ca xoay tua / ngày lễ** của bạn (%s).\n\n",
+                    startDate.format(DATE_FMT), endDate.format(DATE_FMT),
+                    holeNote != null ? holeNote : "Lịch nghỉ"));
+            advisory.append("🎉 **Bạn không cần phải nộp đơn xin nghỉ** vì bạn được nghỉ tự nhiên và không bị trừ bất kỳ ngày phép năm nào nhé!");
             return DependencyCheckReport.builder()
                     .eligible(false)
                     .isAllHoles(true)
@@ -168,48 +173,40 @@ public class ActionDependencyEvaluator {
                     .build();
         }
 
-        advisory.append(String.format("Chào bạn, hệ thống đã rà soát **5 điều kiện phụ thuộc trước khi tạo đơn** cho ngày **%s**:\n\n",
-                startDate.format(DATE_FMT)));
-
-        // Mục 1: Lịch ca
+        advisory.append(String.format("Chào bạn, ngày mai (**%s**) bạn có lịch làm việc", startDate.format(DATE_FMT)));
         if (hasShift) {
-            advisory.append(String.format("📋 **1. Lịch ca làm việc:** Ngày mai bạn có lịch làm việc: **%s (%s)**.\n", shiftName, shiftTime));
+            advisory.append(String.format(" theo ca **%s** (%s)", shiftName, shiftTime));
         } else {
-            advisory.append("📋 **1. Lịch ca làm việc:** Chưa ghi nhận ca phân bổ chính thức trên hệ thống (tính theo ngày công chuẩn).\n");
+            advisory.append(" (tính theo ngày công chuẩn)");
         }
+        advisory.append(". Tuy nhiên:\n");
 
-        // Mục 2: Quỹ phép
         if (outOfBalance) {
-            advisory.append(String.format("💰 **2. Quỹ phép năm:** Số dư phép năm khả dụng của bạn hiện còn **%d ngày** (cần nghỉ %d ngày). Theo quy chế công ty, đơn này sẽ được tự động chuyển sang diện **%s**.\n",
-                    availableDays, deductibleDays, recommendedType));
+            advisory.append(String.format("• **Số dư phép năm:** Hiện còn **%d ngày**, nên theo quy chế đơn này sẽ tính là **%s**.\n",
+                    availableDays, recommendedType));
         } else {
-            advisory.append(String.format("💰 **2. Quỹ phép năm:** Bạn còn **%d ngày phép năm** khả dụng (đủ để trừ %d ngày nghỉ theo đơn).\n",
+            advisory.append(String.format("• **Số dư phép năm:** Bạn còn **%d ngày** khả dụng (đủ để trừ %d ngày nghỉ).\n",
                     availableDays, deductibleDays));
         }
 
-        // Mục 3: Lead-time
         if (shortNotice) {
-            advisory.append(String.format("⏳ **3. Thời hạn báo trước (Lead-time):** Bạn đang gửi yêu cầu trước khoảng **%.1f giờ** (dưới 24h quy định cho nghỉ thông thường). Đơn sẽ cần nêu rõ lý do đột xuất để quản lý dễ dàng phê duyệt.\n",
-                    Math.max(0, noticeHours)));
+            advisory.append(String.format("• **Thời gian báo trước:** Còn khoảng **%.1f giờ** (dưới 24h quy định), do đó cần nêu rõ lý do để Quản lý (**%s**) phê duyệt nhé.\n",
+                    Math.max(0, noticeHours), managerName));
         } else {
-            advisory.append(String.format("⏳ **3. Thời hạn báo trước:** Đảm bảo thời gian báo trước (trước %.1f giờ).\n", noticeHours));
+            advisory.append(String.format("• **Người duyệt:** Đơn sẽ gửi trực tiếp tới Quản lý **%s**.\n", managerName));
         }
 
-        // Mục 4: Đơn trùng
         if (overlapCount > 0) {
-            advisory.append(String.format("⚠️ **4. Đơn trùng lặp:** Hệ thống phát hiện bạn đã có **%d đơn khác** đang chờ duyệt hoặc đã duyệt trong khoảng thời gian này.\n", overlapCount));
-        } else {
-            advisory.append("🛡️ **4. Kiểm tra trùng lặp:** Không có xung đột lịch ca hoặc đơn trùng lặp nào khác.\n");
+            advisory.append(String.format("⚠️ *Lưu ý: Bạn đã có %d đơn khác trong khoảng thời gian này.*\n", overlapCount));
         }
 
-        // Mục 5: Người duyệt
-        advisory.append(String.format("👤 **5. Người tiếp nhận duyệt:** Đơn sẽ được gửi trực tiếp đến Quản lý: **%s** (%s).\n\n", managerName, managerEmail));
-
-        // Hướng dẫn & Đề xuất hỗ trợ
-        advisory.append("💡 **Các cách giải quyết bạn có thể lựa chọn:**\n");
-        advisory.append("• **Cách 1 (Chủ động):** Bạn có thể tự nộp đơn trên giao diện tại mục **Nghỉ phép** hoặc gọi điện/nhắn tin trực tiếp cho Quản lý **").append(managerName).append("**.\n");
-        advisory.append(String.format("• **Cách 2 (Trợ lý hỗ trợ):** Nếu bạn muốn xử lý nhanh, mình có thể **tạo sẵn dự thảo %s** với đầy đủ thông số đã rà soát ở trên.\n\n", recommendedType));
-        advisory.append("👉 **Bạn có muốn mình tạo đơn giúp bạn không?** *(Trả lời **'Có'** hoặc **'Tạo giúp tôi'** để mở biểu mẫu xác nhận)*.");
+        if (!hasExplicitReason) {
+            advisory.append(String.format("\n👉 **Bạn dự kiến nghỉ vì lý do gì** (ví dụ: việc gia đình, đi khám bệnh...) để mình hỗ trợ chuẩn bị đơn %s giúp bạn nhé?",
+                    recommendedType.toLowerCase()));
+        } else {
+            advisory.append(String.format("\n👉 Mình đã ghi nhận lý do: **%s**. Bạn có muốn mình tạo dự thảo đơn **%s** gửi Quản lý **%s** không? *(Trả lời 'Có' hoặc 'Tạo giúp tôi' để mở biểu mẫu)*.",
+                    originalReason, recommendedType, managerName));
+        }
 
         return DependencyCheckReport.builder()
                 .eligible(overlapCount == 0)
@@ -227,6 +224,7 @@ public class ActionDependencyEvaluator {
                 .overlappingRequestsCount(overlapCount)
                 .holePunchingExplanation(holeNote)
                 .isAllHoles(allHoles)
+                .isAwaitingReason(!hasExplicitReason)
                 .formattedAdvisoryText(advisory.toString())
                 .build();
     }
