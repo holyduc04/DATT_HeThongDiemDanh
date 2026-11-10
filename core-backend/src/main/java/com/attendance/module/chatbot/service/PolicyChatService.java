@@ -188,6 +188,15 @@ public class PolicyChatService {
                         .sources(Collections.emptyList())
                         .contactAdvice(contactAdvice)
                         .build();
+            } else {
+                // Người dùng có ý định thực hiện tác vụ nhưng chưa cung cấp đủ thông tin (mốc ngày, giờ, đối tượng)
+                String promptMissing = "Bạn muốn tạo đơn xin nghỉ từ ngày nào đến ngày nào (và lý do cụ thể là gì) để mình hỗ trợ bạn lập đơn nhé?";
+                return ChatResponse.builder()
+                        .reply(promptMissing)
+                        .fallback(false)
+                        .sources(Collections.emptyList())
+                        .contactAdvice(contactAdvice)
+                        .build();
             }
         }
 

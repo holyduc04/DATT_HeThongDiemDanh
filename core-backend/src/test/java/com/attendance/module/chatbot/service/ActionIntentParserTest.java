@@ -63,6 +63,17 @@ class ActionIntentParserTest {
         assertTrue(actionIntentParser.hasActionIntent("Đặt lịch hẹn với anh Tuấn lúc 14:00"));
         assertTrue(actionIntentParser.hasActionIntent("Hãy tạo cho tôi đơn để giải quyết vấn đề này"));
         assertFalse(actionIntentParser.hasActionIntent("Quy định đi muộn phạt bao nhiêu tiền?"));
+        assertFalse(actionIntentParser.hasActionIntent("Quy định nghỉ phép năm thế nào?"));
+        assertFalse(actionIntentParser.hasActionIntent("Nghỉ phép ốm được hưởng bao nhiêu % lương?"));
+        assertFalse(actionIntentParser.hasActionIntent("Quên chấm công thì phải làm sao?"));
+    }
+
+    @Test
+    @DisplayName("parseActionDraft returns null when leave dates are missing (avoids rendering empty form)")
+    void testParseLeaveDraft_MissingDates_ReturnsNull() {
+        String message = "Tôi muốn xin nghỉ phép";
+        ChatResponse.ActionDraft draft = actionIntentParser.parseActionDraft(message, testUser);
+        assertNull(draft);
     }
 
     @Test

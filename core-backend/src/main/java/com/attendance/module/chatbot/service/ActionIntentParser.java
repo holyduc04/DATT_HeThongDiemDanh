@@ -46,20 +46,28 @@ public class ActionIntentParser {
 
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
-    private static final Pattern LEAVE_INTENT = Pattern.compile(
-            "(?iu).*(?:xin nghỉ|tạo đơn xin nghỉ|đăng ký nghỉ|lập đơn nghỉ|nghỉ phép|nghỉ việc riêng|nghỉ ốm).*"
+    private static final Pattern POLICY_INQUIRY_PATTERN = Pattern.compile(
+            "(?iu).*(?:quy định|quy chế|chính sách|nội quy|thế nào|như thế nào|bao nhiêu|có được|được không|thủ tục|hỏi về|tìm hiểu|hướng dẫn|mức phạt|tiền phạt|cách tính|sao lại|là gì).*"
     );
 
-    private static final Pattern OT_INTENT = Pattern.compile(
-            "(?iu).*(?:đăng ký làm thêm|đăng ký tăng ca|làm thêm giờ|đăng ký ot|làm ot).*"
+    private static final Pattern LEAVE_ACTION_INTENT = Pattern.compile(
+            "(?iu).*(?:tạo đơn|lập đơn|làm đơn|nộp đơn|gửi đơn|đăng ký)\\s+(?:xin\\s+)?(?:nghỉ|nghỉ phép|nghỉ ốm|nghỉ việc riêng).*"
+            + "|(?iu).*(?:tôi\\s+)?(?:muốn|xin|đăng ký)\\s+nghỉ\\s+(?:phép|ốm|việc riêng|không lương)?\\s*(?:từ|vào|ngày|hôm|mai).*"
     );
 
-    private static final Pattern EXPLANATION_INTENT = Pattern.compile(
-            "(?iu).*(?:giải trình|quên chấm công|quên điểm danh|bổ sung công|điều chỉnh công).*"
+    private static final Pattern OT_ACTION_INTENT = Pattern.compile(
+            "(?iu).*(?:tạo đơn|lập đơn|đăng ký)\\s+(?:làm thêm|tăng ca|ot|làm ot).*"
+            + "|(?iu).*(?:đăng ký làm thêm|đăng ký tăng ca|đăng ký ot).*"
     );
 
-    private static final Pattern SHIFT_CHANGE_INTENT = Pattern.compile(
-            "(?iu).*(?:đổi ca|chuyển ca|xin đổi ca|đăng ký đổi ca).*"
+    private static final Pattern EXPLANATION_ACTION_INTENT = Pattern.compile(
+            "(?iu).*(?:tạo đơn|lập đơn|nộp|gửi)\\s+giải trình.*"
+            + "|(?iu).*(?:quên chấm công|quên điểm danh)\\s+(?:về|vào|hôm|ngày|lúc).*"
+    );
+
+    private static final Pattern SHIFT_CHANGE_ACTION_INTENT = Pattern.compile(
+            "(?iu).*(?:tạo đơn|lập đơn|xin|đăng ký)\\s+đổi ca.*"
+            + "|(?iu).*đổi ca\\s+(?:từ|sang|ngày|cho).* "
     );
 
     private static final Pattern APPOINTMENT_INTENT = Pattern.compile(
@@ -72,10 +80,17 @@ public class ActionIntentParser {
 
     public boolean hasActionIntent(String message) {
         if (message == null || message.isBlank()) return false;
-        return LEAVE_INTENT.matcher(message).matches()
-                || OT_INTENT.matcher(message).matches()
-                || EXPLANATION_INTENT.matcher(message).matches()
-                || SHIFT_CHANGE_INTENT.matcher(message).matches()
+
+        // Nếu là câu hỏi tìm hiểu quy chế thuần túy mà không có động từ hành động tạo đơn -> Trả về false để chuyển sang RAG
+        boolean hasDirectActionVerb = Pattern.compile("(?iu).*(?:tạo đơn|lập đơn|làm đơn|nộp đơn|gửi đơn|đăng ký|đặt lịch|hẹn gặp|book lịch|giải quyết vấn đề này).*").matcher(message).matches();
+        if (POLICY_INQUIRY_PATTERN.matcher(message).matches() && !hasDirectActionVerb) {
+            return false;
+        }
+
+        return LEAVE_ACTION_INTENT.matcher(message).matches()
+                || OT_ACTION_INTENT.matcher(message).matches()
+                || EXPLANATION_ACTION_INTENT.matcher(message).matches()
+                || SHIFT_CHANGE_ACTION_INTENT.matcher(message).matches()
                 || APPOINTMENT_INTENT.matcher(message).matches()
                 || ANAPHORA_INTENT.matcher(message).matches();
     }
@@ -87,13 +102,13 @@ public class ActionIntentParser {
             return parseAnaphoraDraft(message, user);
         } else if (APPOINTMENT_INTENT.matcher(message).matches()) {
             return parseAppointmentDraft(message, user);
-        } else if (LEAVE_INTENT.matcher(message).matches()) {
+        } else if (LEAVE_ACTION_INTENT.matcher(message).matches()) {
             return parseLeaveDraft(message, user);
-        } else if (EXPLANATION_INTENT.matcher(message).matches()) {
+        } else if (EXPLANATION_ACTION_INTENT.matcher(message).matches()) {
             return parseExplanationDraft(message, user);
-        } else if (SHIFT_CHANGE_INTENT.matcher(message).matches()) {
+        } else if (SHIFT_CHANGE_ACTION_INTENT.matcher(message).matches()) {
             return parseShiftChangeDraft(message, user);
-        } else if (OT_INTENT.matcher(message).matches()) {
+        } else if (OT_ACTION_INTENT.matcher(message).matches()) {
             return parseOvertimeDraft(message, user);
         }
 
@@ -374,44 +389,44 @@ public class ActionIntentParser {
         payload.put("reason", reason);
 
         boolean ready = (startDate != null && endDate != null);
-        String status = ready ? "READY_TO_SUBMIT" : "NEED_MORE_INFO";
+        if (!ready) {
+            // Không tạo ActionDraft khi chưa xác định được mốc ngày (để tránh hiện form rỗng vô lý)
+            return null;
+        }
 
+        String status = "READY_TO_SUBMIT";
         String note;
-        if (ready) {
-            if (allHoles) {
-                status = "NO_ACTION_NEEDED";
-                note = String.format("Toàn bộ khoảng thời gian bạn yêu cầu (%s đến %s) đều là ngày nghỉ ca / ngày lễ (%s). Bạn được nghỉ tự nhiên mà không bị trừ ngày phép nào, không cần nộp đơn!",
-                        startDate.format(DATE_FMT), endDate.format(DATE_FMT),
-                        exemptExplanation != null ? exemptExplanation : "Lịch nghỉ theo ca");
-            } else if ("Nghỉ phép năm".equalsIgnoreCase(leaveTypeName) && workingDays > availableDays) {
-                status = "WARNING_EXCEED_BALANCE";
-                note = String.format("Cảnh báo: Dự kiến nghỉ %d ngày làm việc nhưng số phép năm còn lại chỉ có %d ngày (vượt quá số ngày phép khả dụng).",
-                        workingDays, availableDays);
-            } else {
-                StringBuilder noteBuilder = new StringBuilder();
-                noteBuilder.append(String.format("Dự kiến nghỉ: %s đến %s (tổng cộng %d ngày làm việc thực tế, số phép hiện có: %d ngày).",
-                        startDate.format(DATE_FMT),
-                        endDate.format(DATE_FMT),
-                        workingDays, availableDays));
-                if (hasHoles && exemptExplanation != null) {
-                    noteBuilder.append(" [Đục lỗ miễn trừ: ").append(exemptExplanation).append("].");
-                }
-                note = noteBuilder.toString();
-            }
-
-            // Chạy chuỗi Guard thẩm định nếu có
-            if (actionGuardOrchestrator != null && !"NO_ACTION_NEEDED".equals(status)) {
-                List<GuardResult> guards = actionGuardOrchestrator.evaluateGuards(ActionType.CREATE_LEAVE_REQUEST, user, payload);
-                for (GuardResult gr : guards) {
-                    if (gr.isFatal()) {
-                        status = "FATAL_GUARD_REJECTED";
-                        note = "Từ chối tạo đơn: " + gr.getMessage();
-                        break;
-                    }
-                }
-            }
+        if (allHoles) {
+            status = "NO_ACTION_NEEDED";
+            note = String.format("Toàn bộ khoảng thời gian bạn yêu cầu (%s đến %s) đều là ngày nghỉ ca / ngày lễ (%s). Bạn được nghỉ tự nhiên mà không bị trừ ngày phép nào, không cần nộp đơn!",
+                    startDate.format(DATE_FMT), endDate.format(DATE_FMT),
+                    exemptExplanation != null ? exemptExplanation : "Lịch nghỉ theo ca");
+        } else if ("Nghỉ phép năm".equalsIgnoreCase(leaveTypeName) && workingDays > availableDays) {
+            status = "WARNING_EXCEED_BALANCE";
+            note = String.format("Cảnh báo: Dự kiến nghỉ %d ngày làm việc nhưng số phép năm còn lại chỉ có %d ngày (vượt quá số ngày phép khả dụng).",
+                    workingDays, availableDays);
         } else {
-            note = "Chưa xác định đủ ngày bắt đầu và kết thúc nghỉ.";
+            StringBuilder noteBuilder = new StringBuilder();
+            noteBuilder.append(String.format("Dự kiến nghỉ: %s đến %s (tổng cộng %d ngày làm việc thực tế, số phép hiện có: %d ngày).",
+                    startDate.format(DATE_FMT),
+                    endDate.format(DATE_FMT),
+                    workingDays, availableDays));
+            if (hasHoles && exemptExplanation != null) {
+                noteBuilder.append(" [Đục lỗ miễn trừ: ").append(exemptExplanation).append("].");
+            }
+            note = noteBuilder.toString();
+        }
+
+        // Chạy chuỗi Guard thẩm định nếu có
+        if (actionGuardOrchestrator != null && !"NO_ACTION_NEEDED".equals(status)) {
+            List<GuardResult> guards = actionGuardOrchestrator.evaluateGuards(ActionType.CREATE_LEAVE_REQUEST, user, payload);
+            for (GuardResult gr : guards) {
+                if (gr.isFatal()) {
+                    status = "FATAL_GUARD_REJECTED";
+                    note = "Từ chối tạo đơn: " + gr.getMessage();
+                    break;
+                }
+            }
         }
 
         return ChatResponse.ActionDraft.builder()
