@@ -5,6 +5,7 @@
 #### Mô tả:
 - **Chuẩn hóa ranh giới Model vs Core (`core-backend`):**
   - Tách rạch ròi trách nhiệm theo nguyên lý SOLID (`service/contract`, `service/prompt`, `service/prompt/contributor`, `service/synthesis`): Core chỉ truy vấn CSDL, kiểm quyền RBAC `DataScopeService`, thẩm định điều kiện/trạng thái và đóng gói `CoreFactEnvelope` / `ActionStateEnvelope`; Model đảm nhận toàn bộ hiểu ngôn ngữ tự nhiên, xử lý đa nghĩa (`AMBIGUOUS_CANDIDATES`), hỏi bù thông tin thiếu và diễn đạt phản hồi.
+  - `GenericActionOrchestrator` triển khai `ActionLifecyclePort`; `PolicyChatService` nối trực tiếp `PromptContextAssembler` + `ChatResponseSynthesizer` và loại bỏ toàn bộ nhánh dựng prompt thủ công cũ.
   - Bổ sung `PromptContextAssemblerTest` kiểm chứng thứ tự section, truyền `publicCandidates` và fallback offline.
 - **Xác minh:**
   - Toàn bộ **313/313** test trong `com/attendance/module/chatbot/**/*Test` PASS 100% (0 failures, 0 errors, 0 skipped).

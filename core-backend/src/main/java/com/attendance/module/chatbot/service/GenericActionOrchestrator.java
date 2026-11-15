@@ -11,6 +11,8 @@ import com.attendance.module.chatbot.engine.context.DialogueSession;
 import com.attendance.module.chatbot.engine.context.DialogueState;
 import com.attendance.module.chatbot.service.client.ChatModelClient;
 import com.attendance.module.chatbot.service.client.ChatModelClientFactory;
+import com.attendance.module.chatbot.service.contract.ActionLifecyclePort;
+import com.attendance.module.chatbot.service.contract.ActionStateEnvelope;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,7 +36,7 @@ import java.util.stream.Collectors;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-public class GenericActionOrchestrator {
+public class GenericActionOrchestrator implements ActionLifecyclePort {
 
     private final ActionRegistry actionRegistry;
     private final GenericActionNluService nluService;
@@ -50,6 +52,36 @@ public class GenericActionOrchestrator {
     private ChatModelClient resolveChatClient() {
         if (chatClient != null) return chatClient;
         return chatModelClientFactory != null ? chatModelClientFactory.getClient() : null;
+    }
+
+    @Override
+    public Optional<ActionStateEnvelope> evaluateTurn(String userMessage, User currentUser, String contactAdvice) {
+        Optional<ChatResponse> orchestrated = orchestrate(userMessage, currentUser, contactAdvice);
+        if (orchestrated.isEmpty()) {
+            return Optional.empty();
+        }
+        ChatResponse res = orchestrated.get();
+        ChatResponse.ActionDraft draft = res.getActionDraft();
+        Long userId = currentUser != null ? currentUser.getId() : null;
+        DialogueSession session = conversationEntityMemory != null && userId != null
+                ? conversationEntityMemory.getOrCreateDialogueSession(userId)
+                : null;
+        String actionType = draft != null && draft.getActionType() != null
+                ? draft.getActionType()
+                : (session != null && session.getActiveActionType() != null ? session.getActiveActionType().name() : "GENERIC_ACTION");
+        String actionTitle = draft != null && draft.getTitle() != null ? draft.getTitle() : actionType;
+        String lifecycleState = session != null && session.getState() != null
+                ? session.getState().name()
+                : (draft != null ? draft.getStatus() : "EVALUATED");
+        return Optional.of(new ActionStateEnvelope(
+                actionType,
+                actionTitle,
+                lifecycleState,
+                draft,
+                Collections.emptyList(),
+                Collections.emptyList(),
+                res.getReply()
+        ));
     }
 
     public Optional<ChatResponse> orchestrate(String userMessage, User currentUser, String contactAdvice) {

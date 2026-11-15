@@ -72,9 +72,13 @@ public class PolicyChatService {
     @Autowired(required = false)
     private GenericActionOrchestrator genericActionOrchestrator;
     @Autowired(required = false)
+    private com.attendance.module.chatbot.service.contract.ActionLifecyclePort actionLifecyclePort;
+    @Autowired(required = false)
     private ActionRegistry actionRegistry;
     @Autowired(required = false)
     private com.attendance.module.chatbot.service.prompt.PromptContextAssembler promptContextAssembler;
+    @Autowired(required = false)
+    private List<com.attendance.module.chatbot.service.synthesis.ChatResponseSynthesizer> responseSynthesizers;
 
     private static final Pattern SUGGEST_ACTION_PATTERN =
             Pattern.compile("\\[\\[SUGGEST_ACTION:([A-Z0-9_]+)\\]\\]", Pattern.CASE_INSENSITIVE);
@@ -195,11 +199,19 @@ public class PolicyChatService {
         String contactAdvice = resolveContactAdvice(currentUser);
         ActionConsultativeContext actionConsultativeContext = null;
 
-        // 0. Bộ điều phối Vòng đời Tác vụ Tổng quát (Schema-Driven State Machine)
-        if (genericActionOrchestrator != null) {
-            Optional<ChatResponse> orchestrated = genericActionOrchestrator.orchestrate(userMessage, currentUser, contactAdvice);
-            if (orchestrated.isPresent()) {
-                return orchestrated.get();
+        // 0. Bộ điều phối Vòng đời Tác vụ Tổng quát qua ActionLifecyclePort (Schema-Driven State Machine)
+        var lifecyclePort = resolveActionLifecyclePort();
+        if (lifecyclePort != null) {
+            var stateOpt = lifecyclePort.evaluateTurn(userMessage, currentUser, contactAdvice);
+            if (stateOpt.isPresent()) {
+                var state = stateOpt.get();
+                return ChatResponse.builder()
+                        .reply(state.offlineFallbackText())
+                        .fallback(false)
+                        .actionDraft(state.draft())
+                        .sources(Collections.emptyList())
+                        .contactAdvice(contactAdvice)
+                        .build();
             }
         }
 
@@ -614,24 +626,35 @@ public class PolicyChatService {
             }
         }
 
-        // 6. GỌI AI LLM: Đưa toàn bộ Ground-Truth Contexts đa miền và kết quả QueryPlanExecutor vào Prompt
+        // 6. GỌI AI LLM: Đưa toàn bộ Ground-Truth Contexts đa miền và kết quả QueryPlanExecutor qua SOLID PromptAssembler & Synthesizer
         if (chatClient != null && chatClient.isAvailable()) {
             String systemInstruction = getSystemInstruction();
-            String userPrompt = buildUnifiedPrompt(userMessage, inquiryContext, queryExecution, policyContextBuilder.toString(), currentUser, actionConsultativeContext);
+            var assemblyCtx = buildAssemblyContext(
+                    userMessage, inquiryContext, queryExecution,
+                    policyContextBuilder.toString(), currentUser, actionConsultativeContext,
+                    sourceItems, contactAdvice);
+            var promptBundle = resolvePromptAssembler().assemble(assemblyCtx);
+            String userPrompt = promptBundle.renderedPrompt();
             log.info("\n======================================================\n[DUONG_2_VECTOR_RAG_LLM] GỬI PROMPT ĐẾN {} LLM:\n{}\n======================================================",
                     chatClient.getProviderName(), userPrompt);
-            String replyText = chatClient.generateResponse(systemInstruction, userPrompt);
-            log.info("[DUONG_2_VECTOR_RAG_LLM] KẾT QUẢ TRẢ VỀ TỪ {} LLM:\n{}", chatClient.getProviderName(), replyText);
-
-            if (replyText != null && !replyText.isBlank()) {
-                String cleanReply = processActionSuggestionMarker(replyText, currentUser);
-                if (!cleanReply.isBlank()) {
-                    return ChatResponse.builder()
-                            .reply(cleanReply)
-                            .fallback(false)
-                            .contactAdvice(contactAdvice)
-                            .sources(sourceItems)
-                            .build();
+            for (var synthesizer : resolveSynthesizers()) {
+                if (!synthesizer.isAvailable()) {
+                    continue;
+                }
+                Optional<ChatResponse> synthesized = synthesizer.synthesize(systemInstruction, promptBundle, assemblyCtx);
+                if (synthesized.isPresent() && synthesized.get().getReply() != null && !synthesized.get().getReply().isBlank()) {
+                    String rawReply = synthesized.get().getReply();
+                    log.info("[DUONG_2_VECTOR_RAG_LLM] KẾT QUẢ TRẢ VỀ TỪ {} LLM:\n{}", chatClient.getProviderName(), rawReply);
+                    String cleanReply = processActionSuggestionMarker(rawReply, currentUser);
+                    if (!cleanReply.isBlank()) {
+                        return ChatResponse.builder()
+                                .reply(cleanReply)
+                                .fallback(synthesized.get().isFallback())
+                                .actionDraft(synthesized.get().getActionDraft())
+                                .contactAdvice(contactAdvice)
+                                .sources(sourceItems)
+                                .build();
+                    }
                 }
             }
         }
@@ -1038,15 +1061,15 @@ public class PolicyChatService {
         return buildUnifiedPrompt(userMessage, ctx, queryExecution, policyContext, currentUser, null);
     }
 
-    private String buildUnifiedPrompt(
+    private com.attendance.module.chatbot.service.prompt.PromptAssemblyContext buildAssemblyContext(
             String userMessage,
             UserInquiryContext ctx,
             QueryPlanExecutor.ExecutionResult queryExecution,
             String policyContext,
             User currentUser,
-            ActionConsultativeContext actionContext) {
-        StringBuilder sb = new StringBuilder();
-        var assembler = resolvePromptAssembler();
+            ActionConsultativeContext actionContext,
+            List<ChatResponse.SourceItem> policySources,
+            String contactAdvice) {
         var history = (conversationEntityMemory != null && currentUser != null && currentUser.getId() != null)
                 ? conversationEntityMemory.getRecentTurns(currentUser.getId())
                 : Collections.<com.attendance.module.chatbot.dto.ChatTurnItem>emptyList();
@@ -1057,214 +1080,41 @@ public class PolicyChatService {
         var factEnvelope = (queryPlanExecutor != null && queryExecution != null)
                 ? queryPlanExecutor.toFactEnvelope(queryExecution, currentUser) : null;
         var actionEnvelope = toActionStateEnvelope(actionContext, currentUser);
-        var assemblyCtx = new com.attendance.module.chatbot.service.prompt.PromptAssemblyContext(
+        return new com.attendance.module.chatbot.service.prompt.PromptAssemblyContext(
                 userMessage, currentUser, ctx, history, turnSnap, pendingDisamb,
-                factEnvelope, queryExecution, actionEnvelope, policyContext, Collections.emptyList(), null
+                factEnvelope, queryExecution, actionEnvelope, policyContext,
+                policySources != null ? policySources : Collections.emptyList(), contactAdvice
         );
-        String solidPrompt = assembler.assemble(assemblyCtx).renderedPrompt();
-        if (solidPrompt != null && !solidPrompt.isBlank()) {
-            return solidPrompt;
+    }
+
+    private com.attendance.module.chatbot.service.contract.ActionLifecyclePort resolveActionLifecyclePort() {
+        if (actionLifecyclePort != null) {
+            return actionLifecyclePort;
         }
-        if (currentUser != null && userPersonalContextService != null) {
-            String personalContext = userPersonalContextService.formatContextForPrompt(currentUser);
-            if (personalContext != null && !personalContext.isBlank()) {
-                sb.append(personalContext).append("\n\n");
-            }
+        return genericActionOrchestrator;
+    }
+
+    private List<com.attendance.module.chatbot.service.synthesis.ChatResponseSynthesizer> resolveSynthesizers() {
+        if (responseSynthesizers != null && !responseSynthesizers.isEmpty()) {
+            return responseSynthesizers;
         }
-        sb.append("=== BỐI CẢNH NGUYÊN BẢN (GROUND-TRUTH CONTEXTS TỪ HỆ THỐNG) ===\n");
+        return List.of(
+                new com.attendance.module.chatbot.service.synthesis.LlmResponseSynthesizer(chatClient),
+                new com.attendance.module.chatbot.service.synthesis.OfflineFallbackSynthesizer()
+        );
+    }
 
-        if (currentUser != null) {
-            String userName = currentUser.getFullName() != null ? currentUser.getFullName() : "Cán bộ nhân viên";
-            String userEmail = currentUser.getEmail() != null ? currentUser.getEmail() : "";
-            sb.append(String.format("1. NGƯỜI ĐANG HỎI: %s (Email: %s)\n", userName, userEmail));
-        }
-
-        if (ctx != null) {
-            sb.append(String.format("2. THỜI GIAN HỆ THỐNG: %s\n", ctx.temporal().systemNow().format(DateTimeFormatter.ofPattern("HH:mm:ss dd/MM/yyyy"))));
-
-            // Luôn nạp Danh bạ quản lý trực tiếp
-            if (ctx.directory() != null) {
-                sb.append(String.format("3. QUẢN LÝ TRỰC TIẾP & PHÒNG BAN: Quản lý trực tiếp: %s (Email: %s) | Phòng ban của nhân viên: %s\n",
-                        ctx.directory().managerName(), ctx.directory().managerEmail(), ctx.directory().userDepartmentName()));
-            }
-
-            // Luôn nạp Lịch phân ca thực tế hôm nay & ngày mai
-            sb.append("4. LỊCH PHÂN CA THỰC TẾ HÔM NAY VÀ NGÀY MAI (CHỈ THAM CHIẾU KHI NGƯỜI DÙNG HỎI VỀ HÔM NAY HOẶC NGÀY MAI; TUYỆT ĐỐI KHÔNG DÙNG ĐỂ TỰ Ý SUY ĐOÁN KHI NGƯỜI DÙNG HỎI CHUNG CHUNG MÀ CHƯA NÊU NGÀY):\n");
-            if (ctx.shift() != null && ctx.shift().hasShift() && ctx.shift().shift() != null) {
-                Shift shift = ctx.shift().shift();
-                sb.append(String.format("   - Hôm nay (%s): Ca %s (Giờ vào: %s - Giờ tan: %s, linh hoạt %d phút)\n",
-                        LocalDate.now().format(DATE_FMT), shift.getShiftName(),
-                        shift.getStartTime().format(TIME_FMT), shift.getEndTime().format(TIME_FMT),
-                        ctx.shift().gracePeriodMinutes()));
-            } else {
-                sb.append(String.format("   - Hôm nay (%s): Không có ca làm việc nào (ngày nghỉ theo lịch)\n",
-                        LocalDate.now().format(DATE_FMT)));
-            }
-
-            if (ctx.metadata() != null) {
-                Object tmShiftObj = ctx.metadata().get("tomorrowShift");
-                if (tmShiftObj instanceof ShiftScheduleContext tmShift && tmShift.hasShift() && tmShift.shift() != null) {
-                    Shift s = tmShift.shift();
-                    sb.append(String.format("   - Ngày mai (%s): Ca %s (Giờ vào: %s - Giờ tan: %s)\n",
-                            LocalDate.now().plusDays(1).format(DATE_FMT), s.getShiftName(),
-                            s.getStartTime().format(TIME_FMT), s.getEndTime().format(TIME_FMT)));
-                } else {
-                    sb.append(String.format("   - Ngày mai (%s): Không có ca làm việc nào (ngày nghỉ theo lịch)\n",
-                            LocalDate.now().plusDays(1).format(DATE_FMT)));
-                }
-
-                Object weekly = ctx.metadata().get("weeklySchedule");
-                if (weekly != null) {
-                    sb.append("   - Lịch tuần này:\n").append(weekly).append("\n");
-                }
-            }
-
-            // Luôn nạp Tình trạng chấm công
-            if (ctx.attendance() != null) {
-                AttendanceSummaryContext att = ctx.attendance();
-                sb.append(String.format("5. CHẤM CÔNG CÁ NHÂN: Hôm nay: Trạng thái: %s | Check-in: %s | Check-out: %s. Tháng này: Đã đi làm %d ngày, đi muộn %d lần.\n",
-                        att.todayStatus(), att.todayCheckIn(), att.todayCheckOut(),
-                        att.monthWorkingDays(), att.monthLateCount()));
-            }
-
-            // Luôn nạp Quỹ phép năm & đơn từ
-            if (ctx.leave() != null) {
-                LeaveSummaryContext leave = ctx.leave();
-                sb.append(String.format("6. NGHỈ PHÉP & ĐƠN TỪ: Quỹ phép năm khả dụng: %d ngày (đang giữ chỗ: %d ngày). Số đơn gần đây: %d đơn.\n",
-                        leave.availableDays(), leave.reservedDays(), leave.recentRequests().size()));
-            }
-
-            // Luôn nạp Cơ cấu tổ chức & Chức năng nhiệm vụ các phòng ban theo Chi nhánh / Trụ sở chính
-            if (ctx.directory() != null && ctx.directory().companyDepartments() != null && !ctx.directory().companyDepartments().isEmpty()) {
-                sb.append("7. CƠ CẤU CHỨC NĂNG NHIỆM VỤ CÁC PHÒNG BAN THEO TỪNG CHI NHÁNH / TRỤ SỞ:\n");
-                for (var d : ctx.directory().companyDepartments()) {
-                    String hqTag = d.isHeadquarters() ? " [TRỤ SỞ CHÍNH]" : "";
-                    sb.append(String.format("   - %s (%s) | Thuộc cơ sở: %s%s | Trưởng phòng: %s | Chức năng: %s\n",
-                            d.code(), d.name(), d.branchName(), hqTag, d.managerName(), d.description()));
-                }
-            }
-
-            // Domain PAYROLL: Luôn nạp thông tin lương cơ bản & ngày công chuẩn nếu có
-            if (ctx.payroll() != null && (ctx.payroll().baseSalary().isPresent() || ctx.payroll().standardWorkingDays() > 0)) {
-                PayrollSummaryContext pay = ctx.payroll();
-                String salaryStr = pay.baseSalary().isPresent()
-                        ? String.format("%,.0f VNĐ", pay.baseSalary().get())
-                        : "Chưa cấu hình";
-                sb.append(String.format("8. LƯƠNG & CÔNG CHUẨN: Mức lương cơ bản: %s | Ngày công chuẩn tháng %d/%d: %.1f ngày (thực tế: %.1f ngày) | Trạng thái: %s.\n",
-                        salaryStr, pay.month(), pay.year(), pay.standardWorkingDays(), pay.actualWorkingDays(), pay.status()));
-            }
-
-            // Cảnh báo bảo mật RBAC nếu có
-            if (ctx.privacyViolationDetected()) {
-                sb.append(String.format("- [CẢNH BÁO BẢO MẬT PHÂN QUYỀN RBAC]: %s\n", ctx.privacyViolationMessage()));
-            }
-        }
-
-        if (currentUser != null && conversationEntityMemory != null) {
-            List<com.attendance.module.chatbot.dto.ChatTurnItem> recentTurns = conversationEntityMemory.getRecentTurns(currentUser.getId());
-            if (recentTurns != null && !recentTurns.isEmpty()) {
-                sb.append("\n=== LỊCH SỬ TRAO ĐỔI GẦN NHẤT ===\n");
-                int start = Math.max(0, recentTurns.size() - 3);
-                for (int i = start; i < recentTurns.size(); i++) {
-                    var turn = recentTurns.get(i);
-                    String q = turn.userMessage() != null ? turn.userMessage().trim() : "";
-                    String a = turn.botReply() != null ? turn.botReply().trim() : "";
-                    if (a.length() > 200) a = a.substring(0, 200) + "...";
-                    sb.append(String.format("Lượt %d:\n- Người hỏi: %s\n- Trợ lý: %s\n", (i - recentTurns.size()), q, a));
-                }
-            }
-
-            conversationEntityMemory.getSnapshot(currentUser.getId()).ifPresent(snapshot -> {
-                if (snapshot.resolvedDepartment() != null || snapshot.resolvedBranch() != null || !snapshot.resolvedUsers().isEmpty()) {
-                    sb.append("\n=== TIÊU ĐIỂM NGỮ CẢNH HỘI THOẠI ĐANG HOẠT ĐỘNG (ACTIVE CONVERSATION FOCUS) ===\n");
-                    if (snapshot.resolvedDepartment() != null) {
-                        sb.append("- Phòng ban đang được thảo luận: ").append(snapshot.resolvedDepartment().displayName())
-                          .append(" (ID: ").append(snapshot.resolvedDepartment().id()).append(")\n");
-                    }
-                    if (snapshot.resolvedBranch() != null) {
-                        sb.append("- Chi nhánh đang được thảo luận: ").append(snapshot.resolvedBranch().displayName())
-                          .append(" (ID: ").append(snapshot.resolvedBranch().id()).append(")\n");
-                    }
-                    if (!snapshot.resolvedUsers().isEmpty()) {
-                        sb.append("- Nhân sự đang được thảo luận: ").append(snapshot.resolvedUsers().get(0).displayName())
-                          .append(" (ID: ").append(snapshot.resolvedUsers().get(0).id()).append(")\n");
-                    }
-                    sb.append("LƯU Ý QUAN TRỌNG: Mọi câu hỏi nối tiếp ('phòng này', 'ở đó', 'không còn ai à', 'chỉ có mỗi người này thôi à') ĐỀU PHẢI áp dụng cho Tiêu điểm đang hoạt động ở trên, TUYỆT ĐỐI KHÔNG tự chuyển sang phòng ban riêng của người hỏi!\n");
-                }
-            });
-        }
-
-        if (queryExecution != null && queryExecution.renderedAnswer() != null && !queryExecution.renderedAnswer().isBlank()) {
-            sb.append("\n=== KẾT QUẢ THỰC THI STRUCTURED QUERY PLAN ENGINE ===\n")
-              .append(queryExecution.renderedAnswer()).append("\n");
-        }
-
-        if (policyContext != null && !policyContext.isBlank()) {
-            sb.append("\n=== NGỮ CẢNH QUY CHẾ ĐƯỢC TRÍCH XUẤT (RAG) ===\n").append(policyContext);
-        }
-
-        if (actionContext != null) {
-            sb.append("\n=== BỐI CẢNH TÁC VỤ & HƯỚNG DẪN TƯ VẤN (ACTION & WORKFLOW ASSISTANCE) ===\n")
-              .append(String.format("- Tác vụ nhân viên đang quan tâm: %s\n", actionContext.actionTitle()))
-              .append(String.format("- Người tiếp nhận phê duyệt theo phân cấp quản lý: Quản lý trực tiếp %s (Email công vụ: %s) - Phòng ban: %s\n",
-                      actionContext.managerName(), actionContext.managerEmail(), actionContext.managerDepartment()));
-            if ("CREATE_LEAVE_REQUEST".equals(actionContext.actionType())) {
-                sb.append(String.format("- Số dư phép năm khả dụng hiện tại: %d ngày\n", actionContext.availableLeaveDays()));
-            }
-
-            if (actionContext.requestedDates() != null) {
-                sb.append(String.format("- Mốc thời gian nhân viên đề cập: %s\n", actionContext.requestedDates()));
-                if (actionContext.shiftSummary() != null) {
-                    sb.append(String.format("- Lịch ca phân bổ thực tế vào mốc ngày này: %s\n", actionContext.shiftSummary()));
-                }
-
-                if (actionContext.isAllHoles() || !actionContext.hasShiftAssigned()) {
-                    sb.append("- TÌNH TRẠNG LỊCH TRÌNH: Vào mốc ngày nhân viên yêu cầu, nhân viên KHÔNG CÓ CA LÀM VIỆC ĐƯỢC PHÂN CÔNG trên hệ thống. Nhân viên KHÔNG BẮT BUỘC PHẢI NỘP ĐƠN NGHỈ và KHÔNG BỊ TRỪ PHÉP hay tính nghỉ không hưởng lương.\n");
-                } else {
-                    sb.append(String.format("- Số ngày công trừ phép dự kiến: %d ngày | Hình thức đề xuất: %s\n",
-                            actionContext.deductibleWorkingDays(), actionContext.recommendedLeaveType()));
-                    if (actionContext.isShortNotice()) {
-                        sb.append(String.format("- Lưu ý thời hạn báo trước: Còn %.1f giờ (dưới 24h quy định).\n", actionContext.advanceNoticeHours()));
-                    }
-                }
-            } else {
-                sb.append(String.format("- TÌNH TRẠNG THÔNG TIN: Nhân viên CHƯA CUNG CẤP CÁC THÔNG TIN BẮT BUỘC: %s.\n",
-                        String.join(", ", actionContext.missingSlots())));
-                sb.append("- NGUYÊN TẮC BẮT BUỘC: TUYỆT ĐỐI KHÔNG tự ý suy đoán là ngày hôm nay hay ngày mai! TUYỆT ĐỐI KHÔNG tự kết luận là nhân viên không có ca làm việc hay không thể nộp đơn!\n");
-                sb.append("- NHIỆM VỤ CỦA TRỢ LÝ: BẮT BUỘC hỏi lại nhân viên các thông tin còn thiếu một cách tự nhiên, lịch sự (ví dụ: ngày làm việc, ca mong muốn, lý do...) để hỗ trợ chuẩn bị đơn.\n");
-                sb.append("- TUYỆT ĐỐI KHÔNG bảo nhân viên trả lời 'Có' hoặc 'Tạo giúp tôi' khi chưa có thông tin cụ thể!\n");
-            }
-
-            if (actionContext.identifiedReason() != null && !actionContext.identifiedReason().isBlank() && !actionContext.identifiedReason().equalsIgnoreCase("Việc cá nhân")) {
-                sb.append(String.format("- Lý do nhân viên đã nêu trong hội thoại: %s (ĐÃ RÕ RÀNG, TUYỆT ĐỐI KHÔNG HỎI LẠI LÝ DO NÀY!)\n", actionContext.identifiedReason()));
-            }
-            if (!actionContext.missingSlots().isEmpty()) {
-                sb.append(String.format("- Thông tin còn thiếu để có thể lập đơn: %s\n", String.join(", ", actionContext.missingSlots())));
-            }
-
-            sb.append("\n👉 CHỈ DẪN TRẢ LỜI CỦA TRỢ LÝ AI (HÀNH XỬ CHUẨN MỰC BỘ NÃO MODEL):\n")
-              .append("1. Phong thái giao tiếp: Thấu cảm, chu đáo, tự nhiên, chuyên nghiệp (ví dụ: nếu nhân viên ốm đau/khám bệnh, gửi lời hỏi thăm sức khỏe và khuyên giữ gìn sức khỏe; nếu việc gia đình/đổi ca, thể hiện tinh thần sẵn sàng hỗ trợ).\n")
-              .append("2. THU THẬP THÔNG TIN CÒN THIẾU KHI CHƯA ĐỦ THÔNG TIN:\n")
-              .append("   - Nếu nhân viên CHƯA NÊU MỐC NGÀY NGHỈ: BẮT BUỘC phải hỏi lại nhân viên: 'Bạn dự kiến muốn xin nghỉ từ ngày nào đến ngày nào (và lý do là gì) để mình kiểm tra lịch ca và lập đơn giúp bạn nhé?'. TUYỆT ĐỐI KHÔNG tự ý suy diễn là hôm nay hay ngày mai! TUYỆT ĐỐI KHÔNG tự kết luận là không có ca phân bổ hay không cần nộp đơn! TUYỆT ĐỐI KHÔNG bảo nhân viên trả lời 'Có' hoặc 'Tạo giúp tôi' khi chưa có mốc ngày nghỉ!\n")
-              .append("   - Nếu nhân viên ĐÃ NÊU MỐC NGÀY NGHỈ: Áp dụng trung thực sự thật CSDL theo tình trạng lịch trình ở trên (nếu ngày đó không có ca thì giải thích là ngày đó không có ca phân bổ).\n")
-              .append(String.format("3. Trả lời rõ ràng: Quản lý tiếp nhận phê duyệt là %s (email %s).\n",
-                      actionContext.managerName(), actionContext.managerEmail()))
-              .append("4. Nếu nhân viên đã nêu lý do (như đi khám bệnh, ốm, việc gia đình), TUYỆT ĐỐI KHÔNG hỏi lại 'Bạn dự kiến nghỉ vì lý do gì'.\n");
-        } else if (actionRegistry != null
-                && (queryExecution == null || queryExecution.renderedAnswer() == null || queryExecution.renderedAnswer().isBlank())) {
-            String capabilities = actionRegistry.buildCapabilitySummaryPrompt();
-            if (capabilities != null && !capabilities.isBlank()) {
-                sb.append("\n=== NĂNG LỰC TÁC VỤ TRỢ LÝ HỖ TRỢ TRÊN HỆ THỐNG ===\n")
-                  .append(capabilities)
-                  .append("\nCHỈ DẪN GỢI Ý CHỦ ĐỘNG (SELECTIVE ACTION SUGGESTION):\n")
-                  .append("- Nếu người dùng CHỈ hỏi thông tin/tra cứu/quy chế thuần túy -> Trả lời đúng trọng tâm câu hỏi, KHÔNG quảng cáo hay gợi ý thêm chức năng.\n")
-                  .append("- Nếu người dùng chia sẻ tình huống cá nhân hoặc than phiền có vấn đề (ví dụ: mệt mỏi, ốm, quên chấm công, muốn điều chỉnh ca...) mà 1 năng lực trên có thể giúp được -> Hãy hỏi thăm ngắn gọn, thấu cảm và gợi ý TỐI ĐA 1 tác vụ phù hợp nhất (hỏi xem họ có muốn bạn hỗ trợ chuẩn bị đơn không).\n")
-                  .append("- CHỈ KHI bạn thực sự vừa gợi ý 1 tác vụ để hỗ trợ người dùng, hãy gắn thêm đúng thẻ ẩn [[SUGGEST_ACTION:ACTION_TYPE]] ở cuối câu trả lời (ví dụ: [[SUGGEST_ACTION:CREATE_LEAVE_REQUEST]]). Hệ thống sẽ tự ẩn thẻ này trước khi hiển thị.\n");
-            }
-        }
-
-        sb.append("\n=== CÂU HỎI CỦA NHÂN VIÊN ===\n").append(userMessage);
-        return sb.toString();
+    private String buildUnifiedPrompt(
+            String userMessage,
+            UserInquiryContext ctx,
+            QueryPlanExecutor.ExecutionResult queryExecution,
+            String policyContext,
+            User currentUser,
+            ActionConsultativeContext actionContext) {
+        var assemblyCtx = buildAssemblyContext(
+                userMessage, ctx, queryExecution, policyContext, currentUser,
+                actionContext, Collections.emptyList(), null);
+        return resolvePromptAssembler().assemble(assemblyCtx).renderedPrompt();
     }
 
     private com.attendance.module.chatbot.service.contract.ActionStateEnvelope toActionStateEnvelope(
