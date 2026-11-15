@@ -17,6 +17,7 @@
   - Bổ sung `ChatResponseSynthesizer`, `LlmResponseSynthesizer` và `OfflineFallbackSynthesizer`; mở quyền `public` cho `ConversationReplyComposer.compose(...)`.
 - **Tích hợp `PolicyChatService`, `GenericActionOrchestrator` & Kiểm thử:**
   - `GenericActionOrchestrator` triển khai `ActionLifecyclePort.evaluateTurn(...)` chuẩn hóa đầu ra `ActionStateEnvelope`.
+  - Xóa enum tự chế `CheckInEligibility`; quy chuẩn `ShiftScheduleContext.evaluateWindow(...)` về mô hình cửa sổ thời gian `CheckInWindow` (Time Window) và cập nhật `ShiftEligibilityHandler` + `ReviewerMultiDomainAdversarialTest`.
   - `PolicyChatService` sử dụng `PromptContextAssembler`, `ActionLifecyclePort` và `ChatResponseSynthesizer` (`LlmResponseSynthesizer`, `OfflineFallbackSynthesizer`), xóa bỏ hơn 200 dòng dead code dựng prompt thủ công cũ, chỉ short-circuit trước LLM khi `!llmAvailable` hoặc `DATA_CONFLICT`; các trường hợp `CLARIFICATION` / `AMBIGUOUS_CANDIDATES` / thiếu thông tin tác vụ đều chuyển Ground-Truth Context cho Model xử lý hội thoại.
   - Bổ sung `PromptContextAssemblerTest`; chạy `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test"`: **313/313 PASS (0 failures, 0 errors, 0 skipped)**.
 

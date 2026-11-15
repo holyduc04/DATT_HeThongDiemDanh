@@ -1,6 +1,5 @@
 package com.attendance.module.chatbot.service.handler;
 
-import com.attendance.module.chatbot.context.CheckInEligibility;
 import com.attendance.module.chatbot.context.ShiftScheduleContext;
 import com.attendance.module.chatbot.context.UserInquiryContext;
 import com.attendance.module.chatbot.dto.ChatResponse;
@@ -121,42 +120,44 @@ public class ShiftEligibilityHandler implements InquiryDomainHandler {
             sb.append(String.format("Với thời gian thực tế **%s** này:\n", systemTime.format(TIME_FMT)));
         }
 
-        CheckInEligibility eligibility = shiftCtx.evaluate(systemTime);
-        LocalTime graceDeadline = shiftStart.plusMinutes(shiftCtx.gracePeriodMinutes());
+        ShiftScheduleContext.CheckInWindow window = shiftCtx.evaluateWindow(systemTime);
+        LocalTime graceDeadline = window.graceDeadline() != null
+                ? window.graceDeadline()
+                : shiftStart.plusMinutes(shiftCtx.gracePeriodMinutes());
 
-        switch (eligibility) {
-            case EARLY_VALID -> {
-                long earlyMinutes = Duration.between(systemTime, shiftStart).toMinutes();
-                sb.append(String.format(
-                        "Hoàn toàn được bạn nhé! Ca của bạn là **%s (%s - %s)**. "
-                                + "Bây giờ là **%s** (đến sớm %d phút), bạn điểm danh lúc này hoàn toàn hợp lệ và hệ thống sẽ ghi nhận là **Đúng giờ (ON_TIME)**!",
-                        shift.getShiftName(), shiftStart.format(TIME_FMT), shiftEnd.format(TIME_FMT), systemTime.format(TIME_FMT), earlyMinutes
-                ));
-            }
-            case ON_TIME_WITHIN_GRACE -> sb.append(String.format(
+        if (!window.hasShift()) {
+            sb.append("Hôm nay bạn không có lịch phân ca làm việc nào trên hệ thống.");
+        } else if (window.beforeWindow()) {
+            long earlyMinutes = Duration.between(systemTime, shiftStart).toMinutes();
+            sb.append(String.format(
+                    "Hoàn toàn được bạn nhé! Ca của bạn là **%s (%s - %s)**. "
+                            + "Bây giờ là **%s** (đến sớm %d phút), bạn điểm danh lúc này hoàn toàn hợp lệ và hệ thống sẽ ghi nhận là **Đúng giờ (ON_TIME)**!",
+                    shift.getShiftName(), shiftStart.format(TIME_FMT), shiftEnd.format(TIME_FMT), systemTime.format(TIME_FMT), earlyMinutes
+            ));
+        } else if (window.withinGraceWindow()) {
+            sb.append(String.format(
                     "Được bạn nhé! Ca của bạn là **%s (%s - %s)**. "
                             + "Bây giờ là **%s** (đang trong thời gian linh hoạt đầu giờ cho phép đến **%s**), bạn điểm danh lúc này vẫn được ghi nhận là **Đúng giờ (ON_TIME)**!",
                     shift.getShiftName(), shiftStart.format(TIME_FMT), shiftEnd.format(TIME_FMT),
                     systemTime.format(TIME_FMT), graceDeadline.format(TIME_FMT)
             ));
-            case LATE -> {
-                long lateMinutes = Duration.between(shiftStart, systemTime).toMinutes();
-                sb.append(String.format(
-                        "Bạn vẫn có thể quét mặt check-in được (vì chưa hết ca %s), **TUY NHIÊN**:\n"
-                                + "- Ca hôm nay của bạn là **%s (%s - %s)**, đã bắt đầu từ lúc **%s** (hạn ân hạn đến **%s**).\n"
-                                + "- Bây giờ là **%s**, bạn đã vào muộn **%d phút** nên hệ thống sẽ ghi nhận trạng thái là **Đi muộn (LATE)** bạn nhé!",
-                        shiftEnd.format(TIME_FMT), shift.getShiftName(), shiftStart.format(TIME_FMT), shiftEnd.format(TIME_FMT),
-                        shiftStart.format(TIME_FMT), graceDeadline.format(TIME_FMT),
-                        systemTime.format(TIME_FMT), lateMinutes
-                ));
-            }
-            case OUT_OF_SHIFT -> sb.append(String.format(
+        } else if (window.withinShiftWindow()) {
+            long lateMinutes = Duration.between(shiftStart, systemTime).toMinutes();
+            sb.append(String.format(
+                    "Bạn vẫn có thể quét mặt check-in được (vì chưa hết ca %s), **TUY NHIÊN**:\n"
+                            + "- Ca hôm nay của bạn là **%s (%s - %s)**, đã bắt đầu từ lúc **%s** (hạn ân hạn đến **%s**).\n"
+                            + "- Bây giờ là **%s**, bạn đã vào muộn **%d phút** nên hệ thống sẽ ghi nhận trạng thái là **Đi muộn (LATE)** bạn nhé!",
+                    shiftEnd.format(TIME_FMT), shift.getShiftName(), shiftStart.format(TIME_FMT), shiftEnd.format(TIME_FMT),
+                    shiftStart.format(TIME_FMT), graceDeadline.format(TIME_FMT),
+                    systemTime.format(TIME_FMT), lateMinutes
+            ));
+        } else {
+            sb.append(String.format(
                     "Hiện tại đồng hồ là **%s**, đã quá giờ tan ca (%s) của ca **%s (%s - %s)**. "
                             + "Nếu điểm danh lúc này, hệ thống sẽ ghi nhận trạng thái Ngoài ca làm việc (OUT_TIME).",
                     systemTime.format(TIME_FMT), shiftEnd.format(TIME_FMT),
                     shift.getShiftName(), shiftStart.format(TIME_FMT), shiftEnd.format(TIME_FMT)
             ));
-            case NO_SHIFT -> sb.append("Hôm nay bạn không có lịch phân ca làm việc nào trên hệ thống.");
         }
 
         return ChatResponse.builder().reply(sb.toString().trim()).fallback(false).sources(Collections.emptyList()).build();

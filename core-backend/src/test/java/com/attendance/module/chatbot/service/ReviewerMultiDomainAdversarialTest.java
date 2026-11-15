@@ -538,25 +538,32 @@ class ReviewerMultiDomainAdversarialTest {
         ShiftScheduleContext nightContext = new ShiftScheduleContext(nightShift, 15);
         assertTrue(nightContext.hasShift());
 
-        // 1. Điểm danh lúc 22:10 (trong khoảng ân hạn linh hoạt đến 22:15) -> ON_TIME_WITHIN_GRACE
-        CheckInEligibility graceRes = nightContext.evaluate(LocalTime.of(22, 10));
-        assertEquals(CheckInEligibility.ON_TIME_WITHIN_GRACE, graceRes);
+        // 1. Điểm danh lúc 22:10 (trong khoảng ân hạn linh hoạt đến 22:15) -> withinGraceWindow & withinShiftWindow
+        ShiftScheduleContext.CheckInWindow graceRes = nightContext.evaluateWindow(LocalTime.of(22, 10));
+        assertTrue(graceRes.withinShiftWindow());
+        assertTrue(graceRes.withinGraceWindow());
+        assertFalse(graceRes.afterWindow());
 
-        // 2. Điểm danh lúc 22:00 (đúng giờ vào ca) -> ON_TIME_WITHIN_GRACE
-        CheckInEligibility onTimeRes = nightContext.evaluate(LocalTime.of(22, 0));
-        assertEquals(CheckInEligibility.ON_TIME_WITHIN_GRACE, onTimeRes);
+        // 2. Điểm danh lúc 22:00 (đúng giờ vào ca) -> withinGraceWindow & withinShiftWindow
+        ShiftScheduleContext.CheckInWindow onTimeRes = nightContext.evaluateWindow(LocalTime.of(22, 0));
+        assertTrue(onTimeRes.withinShiftWindow());
+        assertTrue(onTimeRes.withinGraceWindow());
 
-        // 3. Điểm danh lúc 23:00 (vào muộn 60 phút so với giờ bắt đầu 22:00) -> LATE
-        CheckInEligibility lateRes = nightContext.evaluate(LocalTime.of(23, 0));
-        assertEquals(CheckInEligibility.LATE, lateRes);
+        // 3. Điểm danh lúc 23:00 (trong ca nhưng quá hạn ân hạn 22:15) -> withinShiftWindow, !withinGraceWindow
+        ShiftScheduleContext.CheckInWindow lateRes = nightContext.evaluateWindow(LocalTime.of(23, 0));
+        assertTrue(lateRes.withinShiftWindow());
+        assertFalse(lateRes.withinGraceWindow());
+        assertFalse(lateRes.afterWindow());
 
-        // 4. Điểm danh lúc 21:30 (nằm giữa 06:00 và 22:00 - chưa đến ca làm việc) -> OUT_OF_SHIFT
-        CheckInEligibility earlyRes = nightContext.evaluate(LocalTime.of(21, 30));
-        assertEquals(CheckInEligibility.OUT_OF_SHIFT, earlyRes);
+        // 4. Điểm danh lúc 21:30 (ngoài cửa sổ ca đêm 22:00 - 06:00) -> afterWindow
+        ShiftScheduleContext.CheckInWindow earlyRes = nightContext.evaluateWindow(LocalTime.of(21, 30));
+        assertFalse(earlyRes.withinShiftWindow());
+        assertTrue(earlyRes.afterWindow());
 
-        // 5. Điểm danh lúc 14:00 (nằm giữa 06:00 và 22:00 - ngoài ca làm việc) -> OUT_OF_SHIFT
-        CheckInEligibility outRes = nightContext.evaluate(LocalTime.of(14, 0));
-        assertEquals(CheckInEligibility.OUT_OF_SHIFT, outRes);
+        // 5. Điểm danh lúc 14:00 (ngoài cửa sổ ca đêm 22:00 - 06:00) -> afterWindow
+        ShiftScheduleContext.CheckInWindow outRes = nightContext.evaluateWindow(LocalTime.of(14, 0));
+        assertFalse(outRes.withinShiftWindow());
+        assertTrue(outRes.afterWindow());
     }
 
     @Test

@@ -15,34 +15,47 @@ public record ShiftScheduleContext(
         return new ShiftScheduleContext(null, 15);
     }
 
-    public CheckInEligibility evaluate(LocalTime checkInTime) {
+    /**
+     * Cửa sổ thời gian (Time Window) của ca làm việc tại thời điểm check-in.
+     */
+    public record CheckInWindow(
+            boolean hasShift,
+            LocalTime windowStart,
+            LocalTime graceDeadline,
+            LocalTime windowEnd,
+            boolean overnight,
+            boolean beforeWindow,
+            boolean withinGraceWindow,
+            boolean withinShiftWindow,
+            boolean afterWindow
+    ) {
+    }
+
+    public CheckInWindow evaluateWindow(LocalTime checkInTime) {
         if (shift == null) {
-            return CheckInEligibility.NO_SHIFT;
+            return new CheckInWindow(false, null, null, null, false, false, false, false, false);
         }
         LocalTime workingStart = shift.getStartTime();
         LocalTime workingEnd = shift.getEndTime();
         LocalTime graceDeadline = workingStart.plusMinutes(gracePeriodMinutes);
-        boolean isOvernight = workingEnd.isBefore(workingStart);
+        boolean overnight = workingEnd.isBefore(workingStart);
 
-        if (!isOvernight) {
-            if (checkInTime.isAfter(workingEnd)) {
-                return CheckInEligibility.OUT_OF_SHIFT;
-            }
-            if (checkInTime.isBefore(workingStart)) {
-                return CheckInEligibility.EARLY_VALID;
-            }
-            if (!checkInTime.isAfter(graceDeadline)) {
-                return CheckInEligibility.ON_TIME_WITHIN_GRACE;
-            }
-            return CheckInEligibility.LATE;
-        } else {
-            if (checkInTime.isAfter(workingEnd) && checkInTime.isBefore(workingStart)) {
-                return CheckInEligibility.OUT_OF_SHIFT;
-            }
-            if (!checkInTime.isAfter(graceDeadline) && !checkInTime.isBefore(workingStart.minusMinutes(120))) {
-                return CheckInEligibility.ON_TIME_WITHIN_GRACE;
-            }
-            return CheckInEligibility.LATE;
+        if (!overnight) {
+            boolean beforeWindow = checkInTime.isBefore(workingStart);
+            boolean afterWindow = checkInTime.isAfter(workingEnd);
+            boolean withinShiftWindow = !beforeWindow && !afterWindow;
+            boolean withinGraceWindow = !beforeWindow && !afterWindow && !checkInTime.isAfter(graceDeadline);
+            return new CheckInWindow(true, workingStart, graceDeadline, workingEnd, false,
+                    beforeWindow, withinGraceWindow, withinShiftWindow, afterWindow);
         }
+
+        boolean inOvernightWindow = !checkInTime.isBefore(workingStart) || !checkInTime.isAfter(workingEnd);
+        boolean afterWindow = !inOvernightWindow;
+        boolean graceWrapsMidnight = graceDeadline.isBefore(workingStart);
+        boolean withinGraceWindow = graceWrapsMidnight
+                ? (!checkInTime.isBefore(workingStart) || !checkInTime.isAfter(graceDeadline))
+                : (!checkInTime.isBefore(workingStart) && !checkInTime.isAfter(graceDeadline));
+        return new CheckInWindow(true, workingStart, graceDeadline, workingEnd, true,
+                false, withinGraceWindow, inOvernightWindow, afterWindow);
     }
 }
