@@ -2,6 +2,7 @@ package com.attendance.module.chatbot.service.synthesis;
 
 import com.attendance.module.chatbot.dto.ChatResponse;
 import com.attendance.module.chatbot.service.client.ChatModelClient;
+import com.attendance.module.chatbot.service.client.ChatModelClientFactory;
 import com.attendance.module.chatbot.service.prompt.PromptAssemblyContext;
 import com.attendance.module.chatbot.service.prompt.PromptBundle;
 import lombok.extern.slf4j.Slf4j;
@@ -20,24 +21,40 @@ import java.util.Optional;
 @Order(10)
 public class LlmResponseSynthesizer implements ChatResponseSynthesizer {
 
-    private final ChatModelClient chatClient;
+    private final ChatModelClient directChatClient;
+    private final ChatModelClientFactory chatModelClientFactory;
+
+    public LlmResponseSynthesizer(ChatModelClient chatClient) {
+        this.directChatClient = chatClient;
+        this.chatModelClientFactory = null;
+    }
 
     @Autowired
-    public LlmResponseSynthesizer(@Autowired(required = false) ChatModelClient chatClient) {
-        this.chatClient = chatClient;
+    public LlmResponseSynthesizer(@Autowired(required = false) ChatModelClientFactory chatModelClientFactory) {
+        this.directChatClient = null;
+        this.chatModelClientFactory = chatModelClientFactory;
+    }
+
+    private ChatModelClient resolveClient() {
+        if (directChatClient != null) {
+            return directChatClient;
+        }
+        return chatModelClientFactory != null ? chatModelClientFactory.getClient() : null;
     }
 
     @Override
     public boolean isAvailable() {
-        return chatClient != null && chatClient.isAvailable();
+        ChatModelClient client = resolveClient();
+        return client != null && client.isAvailable();
     }
 
     @Override
     public Optional<ChatResponse> synthesize(String systemInstruction, PromptBundle bundle, PromptAssemblyContext context) {
-        if (!isAvailable() || bundle == null) {
+        ChatModelClient client = resolveClient();
+        if (client == null || !client.isAvailable() || bundle == null) {
             return Optional.empty();
         }
-        String replyText = chatClient.generateResponse(systemInstruction, bundle.renderedPrompt());
+        String replyText = client.generateResponse(systemInstruction, bundle.renderedPrompt());
         if (replyText == null || replyText.isBlank()) {
             return Optional.empty();
         }

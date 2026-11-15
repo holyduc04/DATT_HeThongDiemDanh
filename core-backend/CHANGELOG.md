@@ -18,6 +18,7 @@
 - **Tích hợp `PolicyChatService`, `GenericActionOrchestrator` & Dọn rác kiến trúc:**
   - `GenericActionOrchestrator` triển khai `ActionLifecyclePort.evaluateTurn(...)` chuẩn hóa đầu ra `ActionStateEnvelope`.
   - Xóa enum tự chế `CheckInEligibility`; quy chuẩn `ShiftScheduleContext.evaluateWindow(...)` về mô hình cửa sổ thời gian `CheckInWindow` (Time Window).
+  - `LlmResponseSynthesizer` tiêm `ChatModelClientFactory` (thay vì `ChatModelClient` trực tiếp) để tránh xung đột 3 bean (`geminiChatClient`, `openAiChatClient`, `anthropicChatClient`) khi Spring Boot khởi động.
   - Xóa bỏ toàn bộ gói `service/handler/` (8 file `InquiryDomainHandler` cũ), `TemporalContext.java` trùng lặp và 3 test handler cũ; chuyển helper tiền tệ về `PayrollSummaryContext`, hợp nhất fallback cá nhân vào `PolicyChatService.generatePersonalMockAnswer(...)` (**299/299 PASS**).
   - `PolicyChatService` sử dụng `PromptContextAssembler`, `ActionLifecyclePort` và `ChatResponseSynthesizer` (`LlmResponseSynthesizer`, `OfflineFallbackSynthesizer`), xóa bỏ hơn 200 dòng dead code dựng prompt thủ công cũ, chỉ short-circuit trước LLM khi `!llmAvailable` hoặc `DATA_CONFLICT`; các trường hợp `CLARIFICATION` / `AMBIGUOUS_CANDIDATES` / thiếu thông tin tác vụ đều chuyển Ground-Truth Context cho Model xử lý hội thoại.
   - Bổ sung `PromptContextAssemblerTest`; chạy `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test"`: **313/313 PASS (0 failures, 0 errors, 0 skipped)**.
