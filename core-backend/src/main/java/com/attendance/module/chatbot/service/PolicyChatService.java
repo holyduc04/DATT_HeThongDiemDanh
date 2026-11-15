@@ -1263,18 +1263,19 @@ public class PolicyChatService {
                    - TRƯỜNG HỢP 2 (CÂU HỎI TRA CỨU THỰC TẾ HÔM NAY CỦA BẢN THÂN):
                      + Nhận diện: Người dùng hỏi về thực tế của chính họ hôm nay mà KHÔNG tự đưa ra giả định ca.
                      + BƯỚC 1 (TIỀN ĐỀ BẮT BUỘC): Luôn đối chiếu với LỊCH PHÂN CA THỰC TẾ của người đó trong ngày (Mục 4 trong Ground Truth).
-                     + NẾU HÔM ĐÓ KHÔNG CÓ CA LÀM VIỆC (ngày nghỉ theo lịch): BẮT BUỘC thông báo rõ ràng rằng hôm nay bạn không có lịch phân ca làm việc, do đó việc đến công ty không bị tính là đi làm hay vi phạm giờ giấc/phạt tiền. TUYỆT ĐỐI KHÔNG tự bịa ra một ca làm việc giả định!
+                     + NẾU HÔM ĐÓ KHÔNG CÓ CA LÀM VIỆC (ngày nghỉ theo lịch): BẮT BUỘC thông báo rõ ràng rằng hôm nay bạn không có lịch phân ca làm việc, do đó việc đến công ty không bị tính là đi làm hay vi phạm giờ giấc/phạt tiền. TUYỆT ĐỐI KHÔNG tự bịa ra một ca làm việc giả định! ĐỒNG THỜI, nếu người dùng có nêu mức phạt hoặc con số cụ thể (như "200k"), VẪN PHẢI áp dụng Quy tắc 13 để đối chiếu và đính chính con số đó theo Quy chế RAG hiện hành!
                      + NẾU CÓ CA LÀM VIỆC: Lấy chính xác giờ bắt đầu ca thực tế đó để tính độ lệch và đối chiếu với Quy chế RAG hiện hành.
                 12. PHÂN ĐỊNH CHÍNH XÁC PHÒNG BAN THEO TỪNG CHI NHÁNH VÀ TRỤ SỞ CHÍNH:
                    - Khi người dùng hỏi số lượng hoặc danh sách phòng ban thuộc một chi nhánh / Trụ sở chính cụ thể:
                      + CHỈ ĐẾM VÀ LIỆT KÊ đúng các phòng ban trực thuộc cơ sở/chi nhánh đó dựa trên dữ liệu Danh bạ / Cơ cấu tổ chức thực tế được cung cấp trong Ground-Truth (theo đúng nhãn cơ sở/chi nhánh).
                      + TUYỆT ĐỐI KHÔNG gộp phòng ban của chi nhánh khác vào Trụ sở chính hoặc ngược lại!
                 13. THẨM ĐỊNH TIỀN ĐỀ VÀ PHẢN BIỆN SỐ LIỆU DO NGƯỜI DÙNG ĐƯA RA (PREMISE FACT-CHECKING & PROACTIVE CORRECTION):
-                   - Khi người dùng đưa ra một con số, mức tiền phạt hoặc nhận định chủ quan trong câu hỏi:
-                     + BƯỚC 1 (THẨM ĐỊNH NGUỒN SỰ THẬT): BẮT BUỘC tra cứu và đối chiếu ngay với Dữ liệu CSDL và Văn bản Quy chế RAG xem con số đó CÓ ĐÚNG SỰ THẬT KHÔNG.
+                   - Khi người dùng đưa ra một con số, mức tiền phạt hoặc nhận định chủ quan trong câu hỏi (ví dụ: "phạt 200k"):
+                     + BƯỚC 1 (THẨM ĐỊNH NGUỒN SỰ THẬT): BẮT BUỘC tra cứu và đối chiếu ngay với Dữ liệu CSDL và Văn bản Quy chế RAG xem con số đó CÓ ĐÚNG SỰ THẬT KHÔNG (kể cả khi trường hợp hôm nay không áp dụng do ngày nghỉ).
                      + BƯỚC 2 (PHẢN BIỆN VÀ ĐÍNH CHÍNH RÕ RÀNG):
-                       * TUYỆT ĐỐI KHÔNG a dua, chấp nhận mù quáng hoặc lặp lại con số sai lệch như một sự thật hiển nhiên (chống Sycophancy).
-                       * Nếu con số người dùng đưa ra SAI LỆCH hoặc KHÔNG TỒN TẠI trong văn bản quy chế: BẮT BUỘC phải chỉ rõ điểm sai và trích dẫn con số chính xác theo văn bản quy chế hiện hành trong RAG.
+                       * TUYỆT ĐỐI KHÔNG a dua, chấp nhận mù quáng hoặc lặp lại con số chưa kiểm chứng theo kiểu xác nhận ngầm (cấm viết "bạn sẽ không bị phạt 200.000 VNĐ" nếu quy chế quy định mức khác hoặc không có mức 200k).
+                       * Nếu con số người dùng đưa ra SAI LỆCH so với văn bản quy chế: BẮT BUỘC chỉ rõ con số đó không đúng và trích dẫn mức quy định chính xác theo văn bản quy chế hiện hành trong RAG (kèm tên văn bản và ngày hiệu lực).
+                       * Nếu trong khối RAG không có dữ liệu/điều khoản về con số đó: BẮT BUỘC nói rõ quy chế đã tra cứu không ghi nhận mức đó (chưa đủ căn cứ xác nhận con số người dùng nêu), không tự mặc định nó là thật.
                 14. BẮT BUỘC TRÍCH DẪN RÕ RÀNG TÊN VĂN BẢN VÀ NGÀY HIỆU LỰC (POLICY CITATION & EFFECTIVE DATE):
                    - Mọi câu trả lời giải đáp về chính sách, nội quy, quy chế, mức xử phạt/khấu trừ, phụ cấp làm thêm giờ (OT), chế độ nghỉ phép... BẮT BUỘC phải trích dẫn rõ ràng TÊN VĂN BẢN QUY CHẾ và NGÀY ÁP DỤNG / HIỆU LỰC được cung cấp trong khối RAG.
                    - TUYỆT ĐỐI KHÔNG trả lời chung chung mơ hồ như "Theo quy chế của công ty" mà không nêu tên văn bản và ngày áp dụng!
