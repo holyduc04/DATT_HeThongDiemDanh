@@ -9,7 +9,7 @@ export const ActionDraftCard = ({ draft, onSubmitted }) => {
 
   if (!draft || dismissed) return null;
 
-  const { title, actionType, status, payload, note, confirmButtonText, cancelButtonText } = draft;
+  const { title, actionType, status, payload, note, confirmButtonText, cancelButtonText, displayFields } = draft;
 
   const isNoAction = status === 'NO_ACTION_NEEDED';
   const isFatal = status === 'FATAL_GUARD_REJECTED';
@@ -80,60 +80,74 @@ export const ActionDraftCard = ({ draft, onSubmitted }) => {
 
       {/* Body */}
       <div className="space-y-2 p-3 text-xs">
-        {/* Chi tiết cho Đơn Nghỉ Phép */}
-        {actionType === 'CREATE_LEAVE_REQUEST' && payload && (
+        {/* Render động theo Schema displayFields từ Backend (Tổng quát cho mọi loại tác vụ) */}
+        {Array.isArray(displayFields) && displayFields.length > 0 ? (
           <div className="grid grid-cols-2 gap-2 text-slate-700">
-            <div>
-              <span className="text-slate-400">Thời gian:</span>
-              <p className="font-medium text-slate-900">{payload.startDate} → {payload.endDate}</p>
-            </div>
-            <div>
-              <span className="text-slate-400">Số ngày tính trừ:</span>
-              <p className="font-medium text-indigo-700">{payload.actualDeductibleDays ?? payload.totalDays} ngày</p>
-            </div>
-            {payload.reason && (
-              <div className="col-span-2">
-                <span className="text-slate-400">Lý do:</span>
-                <p className="italic text-slate-600">{payload.reason}</p>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Chi tiết cho Đặt Lịch Hẹn */}
-        {actionType === 'BOOK_APPOINTMENT_REQUEST' && payload && (
-          <div className="grid grid-cols-2 gap-2 text-slate-700">
-            <div className="col-span-2">
-              <span className="text-slate-400">Người hẹn gặp:</span>
-              <p className="font-semibold text-indigo-800">{payload.targetPersonName}</p>
-            </div>
-            <div>
-              <span className="text-slate-400">Ngày:</span>
-              <p className="font-medium text-slate-900">{payload.appointmentDate}</p>
-            </div>
-            <div>
-              <span className="text-slate-400">Thời gian:</span>
-              <p className="font-medium text-slate-900">{payload.startTime} - {payload.endTime}</p>
-            </div>
-            {payload.purpose && (
-              <div className="col-span-2">
-                <span className="text-slate-400">Nội dung:</span>
-                <p className="italic text-slate-600">{payload.purpose}</p>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Chi tiết cho Giải trình / Đổi ca / Lệch lương */}
-        {!['CREATE_LEAVE_REQUEST', 'BOOK_APPOINTMENT_REQUEST'].includes(actionType) && payload && (
-          <div className="space-y-1 text-slate-700">
-            {Object.entries(payload).map(([k, v]) => (
-              <div key={k} className="flex justify-between">
-                <span className="text-slate-400 capitalize">{k}:</span>
-                <span className="font-medium text-slate-800">{String(v)}</span>
+            {displayFields.map((field, idx) => (
+              <div key={idx} className={displayFields.length % 2 === 1 && idx === displayFields.length - 1 ? 'col-span-2' : ''}>
+                <span className="text-slate-400">{field.label}:</span>
+                <p className="font-medium text-slate-900">{field.value}</p>
               </div>
             ))}
           </div>
+        ) : (
+          <>
+            {/* Chi tiết dự phòng cho Đơn Nghỉ Phép */}
+            {actionType === 'CREATE_LEAVE_REQUEST' && payload && (
+              <div className="grid grid-cols-2 gap-2 text-slate-700">
+                <div>
+                  <span className="text-slate-400">Thời gian:</span>
+                  <p className="font-medium text-slate-900">{payload.startDate} → {payload.endDate}</p>
+                </div>
+                <div>
+                  <span className="text-slate-400">Số ngày tính trừ:</span>
+                  <p className="font-medium text-indigo-700">{payload.actualDeductibleDays ?? payload.workingDays ?? payload.totalDays} ngày</p>
+                </div>
+                {payload.reason && (
+                  <div className="col-span-2">
+                    <span className="text-slate-400">Lý do:</span>
+                    <p className="italic text-slate-600">{payload.reason}</p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Chi tiết dự phòng cho Đặt Lịch Hẹn */}
+            {actionType === 'BOOK_APPOINTMENT_REQUEST' && payload && (
+              <div className="grid grid-cols-2 gap-2 text-slate-700">
+                <div className="col-span-2">
+                  <span className="text-slate-400">Người hẹn gặp:</span>
+                  <p className="font-semibold text-indigo-800">{payload.targetPersonName}</p>
+                </div>
+                <div>
+                  <span className="text-slate-400">Ngày:</span>
+                  <p className="font-medium text-slate-900">{payload.appointmentDate}</p>
+                </div>
+                <div>
+                  <span className="text-slate-400">Thời gian:</span>
+                  <p className="font-medium text-slate-900">{payload.startTime} - {payload.endTime}</p>
+                </div>
+                {payload.purpose && (
+                  <div className="col-span-2">
+                    <span className="text-slate-400">Nội dung:</span>
+                    <p className="italic text-slate-600">{payload.purpose}</p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Chi tiết dự phòng cho các loại khác */}
+            {!['CREATE_LEAVE_REQUEST', 'BOOK_APPOINTMENT_REQUEST'].includes(actionType) && payload && (
+              <div className="space-y-1 text-slate-700">
+                {Object.entries(payload).map(([k, v]) => (
+                  <div key={k} className="flex justify-between">
+                    <span className="text-slate-400 capitalize">{k}:</span>
+                    <span className="font-medium text-slate-800">{String(v)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
         )}
 
         {/* Banner Đục lỗ (Hole-punching) */}

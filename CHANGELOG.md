@@ -1,5 +1,17 @@
 # Changelog
 
+2026-11-15 ; Architecture Refactoring - Triển Khai Kiến Trúc Schema-Driven Action Engine & Generic Dialogue State Machine
+
+#### Mô tả:
+- **Kiến trúc Tổng quát 100% (Zero Case-by-Case Hardcoding):**
+  - **Backend (`core-backend`):** Xây dựng bộ khung Schema-Driven Action Pipeline gồm `SlotDefinition`, `ActionEvaluationResult`, `DialogueState`/`DialogueSession`, `GenericActionNluService` (đọc Schema Catalog động từ `ActionRegistry`), và `GenericActionOrchestrator` (5 pha tuần tự, đa hình theo `ActionContract`).
+  - **Frontend (`frontend`):** Cập nhật `ActionDraftCard.jsx` hỗ trợ render động theo `displayFields` từ Schema Backend.
+- **Xác minh:**
+  - Toàn bộ 35/35 unit tests Chatbot & Action Engine (`GenericActionOrchestratorTest`, `ActionIntentParserTest`, `PolicyChatServiceTest`, `ActionDependencyEvaluatorTest`, `AtomicScheduleSegmenterTest`) PASS 100%.
+  - Frontend build (`npm --prefix frontend run build`) thành công.
+
+---
+
 2026-11-10 ; Feature & Fix - Hoàn Thiện Cơ Chế Slot-Filling Cho Tác Vụ, Bổ Sung Ý Định Đăng Ký/Đổi Ca và Chống Suy Đoán Lịch Trình (IL-120)
 
 #### Mô tả:

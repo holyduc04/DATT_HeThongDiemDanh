@@ -1,5 +1,22 @@
 # Core Backend Changelog
 
+2026-11-15 ; Architecture Refactoring - Triển Khai Kiến Trúc Schema-Driven Action Engine & Máy Trạng Thái Đối Thoại Tổng Quát (Generic Dialogue State Machine)
+
+#### Mô tả:
+- **Chuẩn hóa Hợp đồng Tự mô tả (`SlotDefinition`, `ActionContract`, `ActionRegistry`):**
+  - Định nghĩa `SlotDefinition` (key, label tiếng Việt, kiểu dữ liệu `SlotDataType`, bắt buộc/tùy chọn, gợi ý NLU) và `ActionEvaluationResult` chuẩn hóa kết quả thẩm định từ CSDL.
+  - Nâng cấp `ActionContract` hỗ trợ `getSlotDefinitions()`, `getMissingRequiredSlots()`, và `evaluatePrerequisites(...)` đa hình theo từng nghiệp vụ; bổ sung `AttendanceExplanationContract`.
+  - Mở rộng `ActionRegistry.buildCatalogSchemaPrompt()` sinh động Schema Catalog cho LLM NLU.
+- **Máy trạng thái Đối thoại Đa lượt (`DialogueState`, `DialogueSession`, `ConversationEntityMemory`):**
+  - Quản lý trạng thái tường minh: `IDLE` -> `COLLECTING_SLOTS` -> `DRAFT_PROPOSED` -> `EXECUTING` -> `COMPLETED`.
+- **NLU & Bộ điều phối Tổng quát (`GenericActionNluService`, `GenericActionOrchestrator`, `PolicyChatService`):**
+  - Hợp nhất quy trình xử lý tác vụ qua 1 pipeline 5 pha duy nhất đọc từ Schema, loại bỏ sự phụ thuộc vào từng case regex rời rạc.
+  - Khi ở pha `COLLECTING_SLOTS`, cô lập tuyệt đối ngữ cảnh (không nạp lịch ca hôm nay/ngày mai) để triệt tiêu hallucination suy đoán ngày.
+- **Kiểm thử:**
+  - Viết mới `GenericActionOrchestratorTest` (5 test cases kiểm chứng bất biến State Machine và khả năng mở rộng Contract mới không cần sửa Orchestrator); 35/35 tests PASS 100%.
+
+---
+
 2026-11-10 ; Feature & Fix - Hoàn Thiện Cơ Chế Slot-Filling Cho Tác Vụ, Bổ Sung Ý Định Đăng Ký/Đổi Ca và Chống Suy Đoán Lịch Trình (IL-120)
 
 #### Mô tả:

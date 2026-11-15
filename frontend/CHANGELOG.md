@@ -1,5 +1,11 @@
 # Frontend Changelog
 
+2026-11-15 ; Enhancement - Render Thẻ Dự Thảo Tác Vụ Động Theo Schema `displayFields` (`ActionDraftCard.jsx`)
+
+- Nâng cấp `ActionDraftCard.jsx` ưu tiên render danh sách `displayFields` (`[{ label, value }]`) từ Backend Schema, giúp tự động hiển thị mọi loại tác vụ/đơn mới mà không cần viết thêm nhánh UI thủ công; vẫn giữ fallback tương thích ngược cho các draft cũ.
+
+---
+
 2026-11-10 ; Bug Fix - Khắc Phục Lỗi Lặp Đường Dẫn API `/api/v1/v1/` Khi Xác Nhận Tác Vụ (`chatbotApi.js`) (IL-117)
 
 #### Mô tả:

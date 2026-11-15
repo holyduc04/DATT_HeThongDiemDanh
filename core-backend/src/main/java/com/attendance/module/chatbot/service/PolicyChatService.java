@@ -65,6 +65,8 @@ public class PolicyChatService {
     private com.attendance.module.chatbot.engine.action.ActionDependencyEvaluator actionDependencyEvaluator;
     @Autowired(required = false)
     private com.attendance.module.leave.service.AnnualLeaveService annualLeaveService;
+    @Autowired(required = false)
+    private GenericActionOrchestrator genericActionOrchestrator;
 
     private static final double SIMILARITY_THRESHOLD = 0.55;
     private static final int TOP_K = 3;
@@ -181,6 +183,14 @@ public class PolicyChatService {
         User currentUser = resolveCurrentUser();
         String contactAdvice = resolveContactAdvice(currentUser);
         ActionConsultativeContext actionConsultativeContext = null;
+
+        // 0. Bộ điều phối Vòng đời Tác vụ Tổng quát (Schema-Driven State Machine)
+        if (genericActionOrchestrator != null) {
+            Optional<ChatResponse> orchestrated = genericActionOrchestrator.orchestrate(userMessage, currentUser, contactAdvice);
+            if (orchestrated.isPresent()) {
+                return orchestrated.get();
+            }
+        }
 
         // 1. Kiểm tra nếu người dùng vừa phản hồi đồng ý ("có", "ừ", "đồng ý", "tạo giúp tôi") hoặc cung cấp lý do
         if (conversationEntityMemory != null && currentUser != null && currentUser.getId() != null) {

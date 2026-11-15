@@ -49,5 +49,6 @@ public class ChatResponse {
         private String confirmButtonText;
         private String cancelButtonText;
         private String note;
+        private List<com.attendance.module.chatbot.engine.action.ActionEvaluationResult.DisplayField> displayFields;
     }
 }

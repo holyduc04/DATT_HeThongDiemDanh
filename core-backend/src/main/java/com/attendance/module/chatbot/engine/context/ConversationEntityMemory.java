@@ -26,6 +26,7 @@ public class ConversationEntityMemory {
     private final ConcurrentHashMap<String, List<com.attendance.module.chatbot.dto.ChatTurnItem>> turnsStore = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, com.attendance.module.chatbot.dto.ChatResponse.ActionDraft> pendingDraftStore = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, com.attendance.module.chatbot.dto.ChatResponse.ActionDraft> activeDraftStore = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, DialogueSession> dialogueSessionStore = new ConcurrentHashMap<>();
     private final ThreadLocal<String> conversationScope = new ThreadLocal<>();
     private volatile Clock clock;
 
@@ -165,6 +166,43 @@ public class ConversationEntityMemory {
         }
     }
 
+    public DialogueSession getOrCreateDialogueSession(Long requesterUserId) {
+        if (requesterUserId == null) {
+            return new DialogueSession();
+        }
+        String k = key(requesterUserId);
+        DialogueSession existing = dialogueSessionStore.get(k);
+        Instant now = clock.instant();
+        if (existing != null && existing.getUpdatedAt() != null
+                && Duration.between(existing.getUpdatedAt(), now).compareTo(TTL) > 0) {
+            dialogueSessionStore.remove(k, existing);
+            existing = null;
+        }
+        if (existing == null) {
+            existing = new DialogueSession();
+            dialogueSessionStore.put(k, existing);
+        }
+        return existing;
+    }
+
+    public Optional<DialogueSession> getDialogueSession(Long requesterUserId) {
+        if (requesterUserId == null) return Optional.empty();
+        DialogueSession existing = dialogueSessionStore.get(key(requesterUserId));
+        if (existing == null) return Optional.empty();
+        if (existing.getUpdatedAt() != null
+                && Duration.between(existing.getUpdatedAt(), clock.instant()).compareTo(TTL) > 0) {
+            dialogueSessionStore.remove(key(requesterUserId), existing);
+            return Optional.empty();
+        }
+        return Optional.of(existing);
+    }
+
+    public void clearDialogueSession(Long requesterUserId) {
+        if (requesterUserId != null) {
+            dialogueSessionStore.remove(key(requesterUserId));
+        }
+    }
+
     public List<com.attendance.module.chatbot.dto.ChatTurnItem> getRecentTurns(Long requesterUserId) {
         if (requesterUserId == null) return Collections.emptyList();
         return turnsStore.getOrDefault(key(requesterUserId), Collections.emptyList());
@@ -176,6 +214,7 @@ public class ConversationEntityMemory {
             turnsStore.remove(key(requesterUserId));
             pendingDraftStore.remove(key(requesterUserId));
             activeDraftStore.remove(key(requesterUserId));
+            dialogueSessionStore.remove(key(requesterUserId));
         }
     }
 
@@ -184,6 +223,7 @@ public class ConversationEntityMemory {
         turnsStore.clear();
         pendingDraftStore.clear();
         activeDraftStore.clear();
+        dialogueSessionStore.clear();
     }
 
     public void useConversation(String conversationId) {
