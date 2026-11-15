@@ -913,4 +913,41 @@ class QueryPlanExecutorTest {
         assertEquals(QueryPlanExecutor.ResolutionStatus.ANSWER, result.status());
         Mockito.verify(compiler, Mockito.atLeastOnce()).compile(any(), any());
     }
+
+    @Test
+    @DisplayName("Trùng họ tên hoàn toàn: khi có nhiều Nguyễn Văn A, liệt kê thông tin công vụ phân biệt và hỏi lại")
+    void shouldClarifyWithPublicDirectoryMetadataWhenMultipleUsersShareSameName() {
+        User u1 = User.builder().id(101L).fullName("Nguyễn Văn A").email("vana.hn@demo.local")
+                .jobTitle("Kỹ sư phần mềm").department("Phòng Kỹ thuật").build();
+        User u2 = User.builder().id(102L).fullName("Nguyễn Văn A").email("vana.hcm@demo.local")
+                .jobTitle("Chuyên viên kinh doanh").department("Phòng Kinh doanh").build();
+        when(userRepository.findById(101L)).thenReturn(java.util.Optional.of(u1));
+        when(userRepository.findById(102L)).thenReturn(java.util.Optional.of(u2));
+
+        StructuredQueryPlan plan = new StructuredQueryPlan(
+                "Nguyễn Văn A hôm nay điểm danh chưa",
+                new SubjectPipeline(SeedSpec.namedUser("Nguyễn Văn A"), List.of()),
+                null,
+                List.of(new ProjectionClause(AttributeKey.CHECKIN_STATUS, QueryOp.ASK, null, TimeWindow.today()))
+        );
+        when(resolver.resolve(any(), eq(currentUser)))
+                .thenReturn(new SubjectPipelineResolver.PipelineResolutionResult(
+                        plan.subjectPipeline(),
+                        Set.of(
+                                com.attendance.module.chatbot.engine.subject.EntityRef.user(101L, "Nguyễn Văn A"),
+                                com.attendance.module.chatbot.engine.subject.EntityRef.user(102L, "Nguyễn Văn A")
+                        ),
+                        Set.of(),
+                        Set.of(101L, 102L),
+                        "2 người"
+                ));
+
+        var result = executor.execute(plan, currentUser);
+
+        assertEquals(QueryPlanExecutor.ResolutionStatus.CLARIFICATION, result.status());
+        assertTrue(result.renderedAnswer().contains("vana.hn@demo.local"), result.renderedAnswer());
+        assertTrue(result.renderedAnswer().contains("vana.hcm@demo.local"), result.renderedAnswer());
+        assertTrue(result.renderedAnswer().contains("Phòng Kỹ thuật"), result.renderedAnswer());
+        assertTrue(result.renderedAnswer().contains("Phòng Kinh doanh"), result.renderedAnswer());
+    }
 }

@@ -145,7 +145,9 @@ public class SubjectPipelineResolver {
                         List<User> all = userRepository.findAll();
                         if (all != null) {
                             for (User u : all) {
-                                if (u.getFullName() != null && normalizeText(u.getFullName()).contains(filter)) {
+                                boolean nameMatch = u.getFullName() != null && normalizeText(u.getFullName()).contains(filter);
+                                boolean emailMatch = u.getEmail() != null && normalizeText(u.getEmail()).equals(filter);
+                                if (nameMatch || emailMatch) {
                                     result.add(EntityRef.user(u.getId(), u.getFullName()));
                                 }
                             }

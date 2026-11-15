@@ -521,14 +521,14 @@ public class QueryPlanExecutor {
         }
         if (seeds.size() > 1 && (seed.type() == SeedType.NAMED_USER
                 || seed.type() == SeedType.NAMED_DEPARTMENT || seed.type() == SeedType.NAMED_BRANCH)) {
-            String candidates = seeds.stream()
-                    .map(EntityRef::displayName)
-                    .filter(Objects::nonNull)
-                    .distinct()
+            List<String> lines = seeds.stream()
                     .limit(5)
-                    .collect(java.util.stream.Collectors.joining(", "));
-            if (!candidates.isBlank()) {
-                return String.format("Có nhiều đối tượng phù hợp (%s). Bạn vui lòng cho biết tên đầy đủ hoặc chi nhánh/phòng ban cần tra cứu.", candidates);
+                    .map(ref -> formatDisambiguationCandidate(seed.type(), ref))
+                    .filter(s -> s != null && !s.isBlank())
+                    .toList();
+            if (!lines.isEmpty()) {
+                return "Có nhiều đối tượng phù hợp:\n" + String.join("\n", lines)
+                        + "\n\nBạn vui lòng cho biết tên đầy đủ, email công vụ hoặc chi nhánh/phòng ban cần tra cứu.";
             }
             return "Có nhiều đối tượng phù hợp. Bạn vui lòng cho biết tên đầy đủ hoặc chi nhánh của người/phòng ban cần tra cứu.";
         }
@@ -560,6 +560,45 @@ public class QueryPlanExecutor {
             return "Bạn muốn hỏi lãnh đạo của đơn vị nào? Vui lòng nêu tên phòng ban hoặc chi nhánh.";
         }
         return null;
+    }
+
+    private String formatDisambiguationCandidate(SeedType seedType, EntityRef ref) {
+        if (ref == null) return null;
+        String name = ref.displayName() != null ? ref.displayName() : "Không rõ tên";
+        if (seedType == SeedType.NAMED_USER && userRepository != null && ref.id() != null) {
+            User u = userRepository.findById(ref.id()).orElse(null);
+            if (u != null) {
+                List<String> meta = new ArrayList<>();
+                if (u.getJobTitle() != null && !u.getJobTitle().isBlank()) meta.add(u.getJobTitle());
+                if (u.getDepartmentEntity() != null && u.getDepartmentEntity().getDepartmentName() != null) {
+                    meta.add(u.getDepartmentEntity().getDepartmentName());
+                } else if (u.getDepartment() != null && !u.getDepartment().isBlank()) {
+                    meta.add(u.getDepartment());
+                }
+                Branch b = u.getBranch() != null ? u.getBranch()
+                        : (u.getDepartmentEntity() != null ? u.getDepartmentEntity().getBranch() : null);
+                if (b != null && b.getBranchName() != null) meta.add(b.getBranchName());
+                String emailPart = (u.getEmail() != null && !u.getEmail().isBlank()) ? " (" + u.getEmail() + ")" : "";
+                String metaPart = meta.isEmpty() ? "" : " — " + String.join(", ", meta);
+                return "- **" + name + "**" + metaPart + emailPart;
+            }
+        }
+        if (seedType == SeedType.NAMED_DEPARTMENT && resolver.getDepartmentRepository() != null && ref.id() != null) {
+            Department d = resolver.getDepartmentRepository().findById(ref.id()).orElse(null);
+            if (d != null) {
+                List<String> meta = new ArrayList<>();
+                if (d.getDepartmentCode() != null && !d.getDepartmentCode().isBlank()) meta.add("Mã: " + d.getDepartmentCode());
+                if (d.getBranch() != null && d.getBranch().getBranchName() != null) meta.add(d.getBranch().getBranchName());
+                return "- **" + name + "**" + (meta.isEmpty() ? "" : " (" + String.join(", ", meta) + ")");
+            }
+        }
+        if (seedType == SeedType.NAMED_BRANCH && resolver.getBranchRepository() != null && ref.id() != null) {
+            Branch b = resolver.getBranchRepository().findById(ref.id()).orElse(null);
+            if (b != null && b.getBranchCode() != null && !b.getBranchCode().isBlank()) {
+                return "- **" + name + "** (Mã: " + b.getBranchCode() + ")";
+            }
+        }
+        return "- **" + name + "**";
     }
 
     private boolean isNamedSeedGrounded(String query, SeedSpec seed, Set<EntityRef> seeds) {
