@@ -171,7 +171,7 @@ public class ActionDependencyEvaluator {
             advisory.append(String.format("Chào bạn, hệ thống kiểm tra thấy ngày **%s** bạn **chưa có ca làm việc nào được phân công** trên hệ thống.\n\n",
                     startDate.format(DATE_FMT)));
             advisory.append("🎉 **Bạn không cần phải nộp đơn xin nghỉ** vì bạn không có ca làm việc vào ngày này, và sẽ không bị trừ ngày phép hay tính nghỉ không hưởng lương.\n\n");
-            advisory.append(String.format("Nếu bạn vẫn muốn gửi thông báo cho Quản lý trực tiếp (**%s** - %s) để thông báo lý do (ví dụ: việc cá nhân / đi khám bệnh), bạn có thể gửi email hoặc mình có thể hỗ trợ tạo dự thảo thông báo gửi quản lý nhé!",
+            advisory.append(String.format("Nếu cần trao đổi thêm với quản lý, bạn có thể liên hệ trực tiếp **%s** (%s).",
                     managerName, managerEmail));
             return DependencyCheckReport.builder()
                     .eligible(false)

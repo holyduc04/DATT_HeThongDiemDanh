@@ -1423,14 +1423,24 @@ public class QueryPlanExecutor {
                 return String.format("Hiện tại hệ thống chưa ghi nhận mức lương cơ bản theo hợp đồng của **%s**.\n*(Bạn có thể liên hệ Phòng Kế toán - Tài chính hoặc Phòng Nhân sự để được hỗ trợ cập nhật hợp đồng lao động)*", fullName);
             }
 
-            if (attr == AttributeKey.PAYSLIP_SUMMARY || (window != null && "THIS_MONTH".equalsIgnoreCase(window.scope()))) {
+            if (attr == AttributeKey.PAYSLIP_SUMMARY || (window != null && ("THIS_MONTH".equalsIgnoreCase(window.scope()) || "MONTH".equalsIgnoreCase(window.scope())))) {
+                Object payslipObj = dataProvider.getAttributeValue(targetUserId, AttributeKey.PAYSLIP_SUMMARY, window);
+                if (payslipObj != null && payslipObj.toString().contains("Thực nhận (Net):")) {
+                    return String.format("Thông tin **%s** của **%s**:\n%s\n- Số ngày công thực tế ghi nhận: **%s ngày** (định mức công chuẩn hành chính: %d ngày).",
+                            payslipObj.toString().startsWith("Phiếu lương") ? "phiếu lương" : "kỳ lương",
+                            fullName, payslipObj, wd, std);
+                }
+                boolean isPastMonth = java.time.YearMonth.of(queryDate.getYear(), queryDate.getMonthValue()).isBefore(java.time.YearMonth.now());
+                String periodStatus = isPastMonth
+                        ? "Chưa có phiếu lương được chốt/phát hành trên hệ thống"
+                        : "Đang trong kỳ tính công (chưa chốt sổ cuối tháng)";
                 if (salary != null) {
                     String salStr = formatAttributeValue(AttributeKey.BASE_SALARY, salary);
-                    return String.format("Thông tin kỳ lương tháng %d/%d của **%s**:\n- Mức lương hợp đồng: **%s**.\n- Số ngày công thực tế ghi nhận: **%s ngày** (định mức công chuẩn hành chính: %d ngày).\n- Trạng thái kỳ lương: **Đang trong kỳ tính công (chưa chốt sổ cuối tháng)**.",
-                            queryDate.getMonthValue(), queryDate.getYear(), fullName, salStr, wd, std);
+                    return String.format("Thông tin kỳ lương tháng %d/%d của **%s**:\n- Mức lương hợp đồng: **%s**.\n- Số ngày công thực tế ghi nhận: **%s ngày** (định mức công chuẩn hành chính: %d ngày).\n- Trạng thái kỳ lương: **%s**.",
+                            queryDate.getMonthValue(), queryDate.getYear(), fullName, salStr, wd, std, periodStatus);
                 } else {
-                    return String.format("Thông tin kỳ lương tháng %d/%d của **%s**:\n- Mức lương cơ bản theo hợp đồng: **Chưa được cập nhật trên hồ sơ hệ thống**.\n- Số ngày công thực tế ghi nhận: **%s ngày** (định mức công chuẩn hành chính: %d ngày).\n- Trạng thái kỳ lương: **Đang trong kỳ tính công (chưa chốt sổ cuối tháng)**.\n\n*(Lưu ý: Để cập nhật mức lương cơ bản hợp đồng hoặc giải đáp chi tiết về bảng lương, bạn có thể liên hệ Phòng Kế toán - Tài chính hoặc Phòng Nhân sự)*",
-                            queryDate.getMonthValue(), queryDate.getYear(), fullName, wd, std);
+                    return String.format("Thông tin kỳ lương tháng %d/%d của **%s**:\n- Mức lương cơ bản theo hợp đồng: **Chưa được cập nhật trên hồ sơ hệ thống**.\n- Số ngày công thực tế ghi nhận: **%s ngày** (định mức công chuẩn hành chính: %d ngày).\n- Trạng thái kỳ lương: **%s**.\n\n*(Lưu ý: Để cập nhật mức lương cơ bản hợp đồng hoặc giải đáp chi tiết về bảng lương, bạn có thể liên hệ Phòng Kế toán - Tài chính hoặc Phòng Nhân sự)*",
+                            queryDate.getMonthValue(), queryDate.getYear(), fullName, wd, std, periodStatus);
                 }
             }
         }

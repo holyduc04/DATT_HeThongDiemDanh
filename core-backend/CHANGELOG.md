@@ -1,5 +1,21 @@
 # Core Backend Changelog
 
+2026-11-15 ; Refactor - Tổng Quát Hóa Cơ Chế Temporal (`MONTH`), Truy Vấn Phiếu Lương Thực Tế & Loại Bỏ Hardcode Prompt/Advisory
+
+#### Mô tả:
+- **Tổng quát hóa cửa sổ thời gian theo tháng (`TimeWindow`, `StructuredQueryPlanDecoder`):**
+  - Bổ sung `TimeWindow.monthOf(LocalDate)` phủ trọn từ ngày đầu đến cuối tháng cho `scope = "MONTH"`, xử lý chung mọi câu hỏi tháng bất kỳ (*"tháng trước"*, *"tháng 9"*, *"2 tháng trước"*...) mà không cần thêm enum cố định.
+  - Chuẩn hóa Quy tắc 2, 3, 4 trong `StructuredQueryPlanDecoder`: phân tách rõ tra cứu **phiếu lương / bảng lương cá nhân (`PAYSLIP_SUMMARY`)** với tra cứu **phòng ban theo chức năng (`NAMED_DEPARTMENT`)**, hỗ trợ kế thừa `timeWindow` khi người dùng đính chính chủ thể ở lượt nối tiếp.
+- **Đọc phiếu lương thực tế theo tháng (`PayrollDomainAttributeProvider`, `QueryPlanExecutor`):**
+  - Truy vấn chuỗi `TimesheetPeriod` -> `PayrollRun` -> `PayrollRevision` -> `PayrollLine` theo tháng/năm từ `TimeWindow`; phân biệt rõ tháng quá khứ chưa phát hành phiếu lương với kỳ lương hiện tại đang tính công.
+- **Gỡ bỏ hardcode dữ liệu công ty/quy chế cụ thể (`PolicyChatService`, `ActionDependencyEvaluator`):**
+  - Xóa các tên phòng ban, tên trưởng phòng và mức phạt/ngày hiệu lực hardcode khỏi `PolicyChatService.getSystemInstruction()`, chuyển sang quy tắc đọc từ Ground-Truth CSDL & RAG.
+  - Xóa lời mời *"hỗ trợ tạo dự thảo thông báo gửi quản lý"* chưa tồn tại ở `ActionDependencyEvaluator`.
+- **Kiểm thử:**
+  - Bổ sung test `decodesGenericMonthTimeWindowForArbitraryMonth()` trong `StructuredQueryPlanDecoderTest`; 70/70 tests thuộc 8 bộ kiểm thử trọng tâm PASS 100%.
+
+---
+
 2026-11-15 ; Performance - Tối Ưu Độ Trễ Phản Hồi Chatbot (Giảm Gọi LLM Vòng 2 & Fast-Path Câu Tán Gẫu)
 
 #### Mô tả:

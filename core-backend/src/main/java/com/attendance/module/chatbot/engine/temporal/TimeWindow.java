@@ -62,6 +62,13 @@ public record TimeWindow(
         return new TimeWindow("THIS_MONTH", now, null, start, end);
     }
 
+    public static TimeWindow monthOf(LocalDate anyDateInMonth) {
+        LocalDate target = anyDateInMonth != null ? anyDateInMonth : LocalDate.now();
+        LocalDate start = target.withDayOfMonth(1);
+        LocalDate end = target.withDayOfMonth(target.lengthOfMonth());
+        return new TimeWindow("MONTH", target, null, start, end);
+    }
+
     public static TimeWindow at(LocalDate date, LocalTime time) {
         return new TimeWindow("SPECIFIC", date, time, date, date);
     }
@@ -99,7 +106,7 @@ public record TimeWindow(
             return String.format("trong tuần trước (từ ngày %s đến %s)",
                     startDate.format(DATE_FMT), endDate.format(DATE_FMT));
         }
-        if ("THIS_MONTH".equalsIgnoreCase(scope)) {
+        if ("THIS_MONTH".equalsIgnoreCase(scope) || "MONTH".equalsIgnoreCase(scope)) {
             return String.format("trong tháng %d/%d", date != null ? date.getMonthValue() : LocalDate.now().getMonthValue(),
                     date != null ? date.getYear() : LocalDate.now().getYear());
         }

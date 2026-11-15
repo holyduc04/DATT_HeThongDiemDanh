@@ -1,5 +1,17 @@
 # Changelog
 
+2026-11-15 ; Refactor - Tổng Quát Hóa Cơ Chế Temporal (`MONTH`), Truy Vấn Phiếu Lương Thực Tế & Loại Bỏ Hardcode Prompt/Advisory
+
+#### Mô tả:
+- **Tổng quát hóa toàn bộ logic Chatbot (`core-backend`):**
+  - Dùng chung một cơ chế `scope = "MONTH"` tham số hóa cho mọi tháng bất kỳ thay vì thêm enum theo tháng.
+  - Đọc phiếu lương `PayrollLine` thực tế theo `TimesheetPeriod` của tháng được hỏi và tách rạch ròi tra cứu phiếu lương cá nhân khỏi tra cứu phòng Kế toán.
+  - Loại bỏ dữ liệu công ty/quy chế hardcode khỏi `getSystemInstruction()` và câu hứa tạo dự thảo thông báo không có thật trong `ActionDependencyEvaluator`.
+- **Xác minh:**
+  - 70/70 unit tests thuộc 8 bộ kiểm thử trọng tâm (`StructuredQueryPlanDecoderTest`, `QueryPlanExecutorTest`, `DomainAttributeProviderSpiTest`, `ActionDependencyEvaluatorTest`, `AtomicScheduleSegmenterTest`, `ActionIntentParserTest`, `GenericActionOrchestratorTest`, `PolicyChatServiceTest`) PASS 100%.
+
+---
+
 2026-11-15 ; Performance - Tối Ưu Độ Trễ Phản Hồi Chatbot (Giảm Gọi LLM Vòng 2 & Fast-Path Câu Tán Gẫu)
 
 #### Mô tả:

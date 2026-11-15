@@ -110,4 +110,19 @@ class StructuredQueryPlanDecoderTest {
         assertNull(decoder.decode(valid.replace("\"operator\":\"OF\",\"relation\":\"BRANCH_MANAGER\"",
                 "\"operator\":\"IN\",\"relation\":\"BRANCH_MANAGER\""), "q"));
     }
+
+    @Test
+    void decodesGenericMonthTimeWindowForArbitraryMonth() {
+        String json = """
+                {"seedType":"SELF","seedName":null,"pipelineSteps":[],"conditionTree":null,
+                 "projections":[{"attribute":"PAYSLIP_SUMMARY","queryOp":"ASK","timeWindow":{"scope":"MONTH","date":"2026-09-01"}}]}
+                """;
+        StructuredQueryPlan plan = decoder.decode(json, "cho tôi xin phiếu lương tháng 9");
+        assertNotNull(plan);
+        var tw = plan.projections().get(0).timeWindow();
+        assertNotNull(tw);
+        assertEquals("MONTH", tw.scope());
+        assertEquals(java.time.LocalDate.of(2026, 9, 1), tw.startDate());
+        assertEquals(java.time.LocalDate.of(2026, 9, 30), tw.endDate());
+    }
 }

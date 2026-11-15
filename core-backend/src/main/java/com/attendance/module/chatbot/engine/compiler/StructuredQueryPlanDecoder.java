@@ -147,24 +147,25 @@ public class StructuredQueryPlanDecoder {
              (Ví dụ: "tôi muốn nộp đơn xin nghỉ", "đơn nghỉ phép của tôi đã được duyệt chưa", "xem danh sách đơn xin nghỉ phép")
              -> MỚI dùng projections = [{"attribute":"LEAVE_REQUESTS", "queryOp":"ASK"}].
         2. TRUY VẤN PHÒNG BAN THEO CHỨC NĂNG / NHIỆM VỤ / TRÁCH NHIỆM:
-           - Khi câu hỏi hỏi phòng ban phụ trách nhiệm vụ gì:
+           - CHỈ KHI câu hỏi hỏi rõ về PHÒNG BAN / BỘ PHẬN phụ trách nhiệm vụ gì (có từ "phòng", "bộ phận", "ban"):
              (Ví dụ: "cho tôi xin thông tin của phòng làm nhiệm vụ tính lương", "phòng nào phụ trách tuyển dụng", "bộ phận làm về quản trị nhân lực")
              -> BẮT BUỘC coi đây là tra cứu phòng ban (DEPARTMENT_NAME / DEPARTMENT_DESCRIPTION).
              SeedType = "NAMED_DEPARTMENT", seedName = null, projections = [{"attribute":"DEPARTMENT_NAME", "queryOp":"ASK"}].
-             TUYỆT ĐỐI KHÔNG gán thành bảng lương cá nhân (BASE_SALARY), và TUYỆT ĐỐI KHÔNG tìm tên riêng cứng là "phòng làm nhiệm vụ tính lương".
-        3. PHÂN BIỆT RÕ LƯƠNG CƠ BẢN HỢP ĐỒNG (BASE_SALARY) VÀ TIỀN LƯƠNG / BẢNG LƯƠNG / KỲ LƯƠNG THÁNG NÀY (PAYSLIP_SUMMARY):
-           - Khi câu hỏi hỏi về tiền lương tháng này, bảng lương, phiếu lương, thu nhập tháng:
-             (Ví dụ: "tiền lương tháng này của tôi như nào", "tiền lương thánh này của tôi như nào", "lương tháng này", "bảng lương tháng này", "phiếu lương của tôi", "tháng này lương được bao nhiêu", "thu nhập tháng này")
-             -> BẮT BUỘC dùng seedType = "SELF", projections = [{"attribute":"PAYSLIP_SUMMARY", "queryOp":"ASK", "timeWindow":{"scope":"THIS_MONTH"}}].
+             TUYỆT ĐỐI KHÔNG áp dụng quy tắc này khi người dùng hỏi về "phiếu lương", "bảng lương", "tiền lương" của cá nhân!
+        3. PHÂN BIỆT RẠCH RÒI LƯƠNG CƠ BẢN HỢP ĐỒNG (BASE_SALARY) VÀ PHIẾU LƯƠNG / KỲ LƯƠNG THEO THÁNG (PAYSLIP_SUMMARY):
+           - Khi câu hỏi hỏi về phiếu lương, bảng lương, tiền lương, thu nhập theo tháng (dù có hay không có chữ "của tôi"):
+             + Dùng chung scope tổng quát "MONTH" (hoặc "THIS_MONTH" cho tháng hiện tại) với "date" là ngày đầu tháng YYYY-MM-01 quy đổi theo NGÀY HỆ THỐNG HIỆN TẠI:
+               * Tháng hiện tại / "tháng này" / không nêu tháng: {"scope":"THIS_MONTH"}
+               * Bất kỳ tháng nào khác ("tháng trước", "tháng 9", "tháng 8/2025", "2 tháng trước"...): {"scope":"MONTH", "date":"YYYY-MM-01"} (ví dụ hôm nay 2026-11-15 thì "tháng trước" -> "2026-10-01", "tháng 9" -> "2026-09-01").
+             + BẮT BUỘC dùng seedType = "SELF", projections = [{"attribute":"PAYSLIP_SUMMARY", "queryOp":"ASK", "timeWindow":...}].
            - CHỈ KHI người hỏi rõ ràng hỏi về mức lương thỏa thuận trong hợp đồng lao động:
              (Ví dụ: "mức lương cơ bản của tôi là bao nhiêu", "lương cứng theo hợp đồng", "lương thỏa thuận")
              -> MỚI dùng projections = [{"attribute":"BASE_SALARY", "queryOp":"ASK"}].
         4. CÂU HỎI HỘI THOẠI, ĐÍNH CHÍNH, PHẢN HỒI, GẶNG HỎI HOẶC THẮC MẮC:
-           - Các câu hỏi mang tính đính chính, phản hồi lại câu trả lời trước, hỏi lý do, phàn nàn, gặng hỏi hoặc phản biện:
-             (Ví dụ: "nhưng mà mai tôi nghỉ mà ??", "mai ko có lịch mà xin nghỉ ??", "lương tháng này của tôi mà ??", "tôi hỏi lương tháng này cơ mà", "phòng tài chính - kết toán mà ??", "không còn nhân viên nào khác à", "chỉ có mỗi người này thôi à", "không còn ai à", "sao lại như thế", "tôi có hỏi cái đó đâu", "tôi có so khớp tên phòng ban đâu"):
-             -> KHÔNG ĐƯỢC ÉP VÀO CSDL hay cố tạo projection sai lệch.
-             -> BẮT BUỘC TRẢ VỀ: {"cannotParse":true}
-             để Bộ não Hội thoại (Conversational LLM) tiếp nhận toàn bộ bối cảnh hệ thống đa module (lịch trình, chấm công, bảng lương, cơ cấu phòng ban) và lịch sử trao đổi để tự suy luận và giải thích cặn kẽ cho nhân viên.
+           - Nếu câu hỏi ngắn mang tính đính chính chủ thể cho câu hỏi dữ liệu vừa hỏi ở lượt ngay trước (ví dụ: "phiếu lương của tôi mà ??", "của tháng 9 cơ mà"):
+             -> Giữ nguyên thuộc tính dữ liệu (PAYSLIP_SUMMARY...) và KẾ THỪA đúng timeWindow của lượt trước (ví dụ "2026-10-01" nếu lượt trước hỏi "tháng trước").
+           - Các câu hỏi thuần hội thoại/phản biện/gặng hỏi không có thuộc tính tra cứu CSDL mới ("không còn nhân viên nào khác à", "chỉ có mỗi người này thôi à", "sao lại như thế"):
+             -> Trả về {"cannotParse":true} để Bộ não Hội thoại xử lý từ bối cảnh.
         """);
 
         if (dynamicExemplarsBlock != null && !dynamicExemplarsBlock.isBlank()) {
@@ -342,6 +343,9 @@ public class StructuredQueryPlanDecoder {
         if ("TODAY".equalsIgnoreCase(scope)) return TimeWindow.today();
         LocalDate date = node.hasNonNull("date") ? LocalDate.parse(node.get("date").asText()) : null;
         if (date == null) throw new IllegalArgumentException("Missing reference date");
+        if ("MONTH".equalsIgnoreCase(scope)) {
+            return TimeWindow.monthOf(date);
+        }
         LocalTime time = node.hasNonNull("time") ? LocalTime.parse(node.get("time").asText()) : null;
         return new TimeWindow(scope, date, time);
     }
