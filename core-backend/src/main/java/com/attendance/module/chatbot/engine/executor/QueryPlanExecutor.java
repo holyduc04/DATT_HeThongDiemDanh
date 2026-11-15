@@ -181,25 +181,15 @@ public class QueryPlanExecutor {
     }
 
     public ExecutionResult execute(String rawQuery, User currentUser) {
-        // [CƠ CHẾ NGẮT MẠCH SỚM - SHORT-CIRCUIT EVALUATION]:
-        // Thẩm định chuỗi mắt xích tiền đề qua DomainCapabilityGraph (Cross-Domain Decision Tree: Schedule -> Attendance)
-        // Nếu người dùng hỏi các câu hỏi về điểm danh/đi muộn mà hệ thống kiểm tra thấy không có ca làm việc thực tế
-        // trong ngày (ngày nghỉ theo lịch) -> DỪNG NGAY TOÀN BỘ LUỒNG TRUY VẤN.
-        // Trả lời khách quan dựa trên sự thật CSDL, triệt tiêu 100% ảo giác (hallucination) tự gán ca 8h00 hoặc phạt sai thực tế.
         if (dataProvider != null && currentUser != null && currentUser.getId() != null && rawQuery != null) {
             String lower = rawQuery.toLowerCase();
-            // [PHÂN BIỆT CÂU HỎI TÌNH HUỐNG GIẢ ĐỊNH VS TRA CỨU HÔM NAY]:
-            // Nếu câu hỏi mang tính chất giả định ("nếu", "nếu như", "giả sử", "trường hợp", "với ca", "vs ca", "lỡ như", "ví dụ")
-            // thì đây là câu hỏi về quy chế/chính sách điểm danh theo điều kiện người dùng giả định, KHÔNG PHẢI tra cứu điểm danh thực tế
-            // hôm nay của cá nhân -> Không kích hoạt ngắt mạch sớm theo ca thực tế.
             boolean isHypothetical = lower.contains("nếu") || lower.contains("giả sử") || lower.contains("trường hợp")
                     || lower.contains("vs ca") || lower.contains("với ca") || lower.contains("lỡ như") || lower.contains("ví dụ");
-
-            boolean targetsThirdParty = CONTEXT_REFERENCE.matcher(rawQuery).find()
-                    || lower.contains("người này") || lower.contains("người đó")
-                    || lower.contains("sếp") || lower.contains("trưởng phòng")
-                    || lower.contains("giám đốc") || lower.contains("quản lý");
-            if (!isHypothetical && !targetsThirdParty
+            boolean isExplicitSelfOnly = SELF_REFERENCE.matcher(rawQuery).find()
+                    && !CONTEXT_REFERENCE.matcher(rawQuery).find()
+                    && !LEADERSHIP_REFERENCE.matcher(rawQuery).find()
+                    && !COMPANY_LEADERSHIP_REFERENCE.matcher(rawQuery).find();
+            if (!isHypothetical && isExplicitSelfOnly
                     && (lower.contains("muộn") || lower.contains("checkin") || lower.contains("check in") || lower.contains("điểm danh"))
                     && !lower.contains("danh sách") && !lower.contains("nhân viên") && !lower.contains("phòng") && !lower.contains("chi nhánh")) {
                 var preResult = dataProvider.getAttributeValueWithPreconditions(currentUser.getId(), AttributeKey.CHECKIN_STATUS, TimeWindow.today());
@@ -217,7 +207,6 @@ public class QueryPlanExecutor {
                 }
             }
         }
-
         if (rawQuery != null && compiler != null) {
             String[] parts = MULTI_SUBQUERY_SPLIT_PATTERN.split(rawQuery);
             if (parts.length > 1) {
@@ -532,6 +521,15 @@ public class QueryPlanExecutor {
         }
         if (seeds.size() > 1 && (seed.type() == SeedType.NAMED_USER
                 || seed.type() == SeedType.NAMED_DEPARTMENT || seed.type() == SeedType.NAMED_BRANCH)) {
+            String candidates = seeds.stream()
+                    .map(EntityRef::displayName)
+                    .filter(Objects::nonNull)
+                    .distinct()
+                    .limit(5)
+                    .collect(java.util.stream.Collectors.joining(", "));
+            if (!candidates.isBlank()) {
+                return String.format("Có nhiều đối tượng phù hợp (%s). Bạn vui lòng cho biết tên đầy đủ hoặc chi nhánh/phòng ban cần tra cứu.", candidates);
+            }
             return "Có nhiều đối tượng phù hợp. Bạn vui lòng cho biết tên đầy đủ hoặc chi nhánh của người/phòng ban cần tra cứu.";
         }
         if (seeds.size() > 1 && seed.type() == SeedType.CONTEXT_USER

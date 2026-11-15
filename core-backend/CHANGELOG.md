@@ -9,7 +9,8 @@
   - Cập nhật `extractQuerySegments(...)` tách mệnh đề qua dấu phẩy, liên từ và `" và "` khi các vế tách đủ dài (`>= 10` ký tự), không làm đứt cụm danh từ ngắn (như *"chế độ và phúc lợi"*).
 - **`QueryPlanExecutor` & `EntitySchemaRegistry`:**
   - Khởi tạo fallback `EntitySchemaRegistry` kèm gọi `init()` trong constructor 4 tham số để môi trường ngoài Spring DI luôn có đủ 8 Entity Schemas.
-  - Bỏ qua short-circuit chấm công bản thân khi câu hỏi quy chiếu bên thứ ba (`CONTEXT_REFERENCE` hoặc đại từ/chức danh người khác).
+  - Chỉ kích hoạt short-circuit lịch ca/điểm danh bản thân khi câu hỏi dùng quy chiếu bản thân rõ ràng (`SELF_REFERENCE` và không có `CONTEXT_REFERENCE` / `LEADERSHIP_REFERENCE` / `COMPANY_LEADERSHIP_REFERENCE`), đảm bảo mọi câu hỏi về người khác (như HR hỏi tên nhân viên hoặc hỏi chức danh) đều đi qua `SubjectPipelineResolver` và kiểm quyền `DataScopeService`.
+  - Bổ sung gợi ý danh sách ứng viên trùng tên/mơ hồ trong `clarifyDirectoryTarget(...)` (`ResolutionStatus.CLARIFICATION`) khi người dùng nêu tên chung chung khớp nhiều hơn 1 nhân sự/phòng ban/chi nhánh.
   - Trong nhánh `QueryOp.LIST`, chỉ gọi `renderSingleUserDetail(...)` khi mục tiêu thực sự là cá nhân đơn lẻ (`SELF` / `NAMED_USER` / `CONTEXT_USER` không có step quan hệ), đảm bảo danh sách thành viên phòng ban 1 người vẫn hiển thị đúng danh sách.
   - Bổ sung `hasConflictingLeaderRole(...)` trong `EntitySchemaRegistry.renderEntityDetail(...)`: khi người được gán làm trưởng phòng/giám đốc chi nhánh mang chức danh `JobTitle` không khớp vai trò lãnh đạo, cảnh báo *"cần xác minh dữ liệu tổ chức"* thay vì hiển thị chức danh sai.
 - **`PolicyChatService`:**
