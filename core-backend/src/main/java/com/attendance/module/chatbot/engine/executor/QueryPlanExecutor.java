@@ -521,13 +521,20 @@ public class QueryPlanExecutor {
         }
         if (seeds.size() > 1 && (seed.type() == SeedType.NAMED_USER
                 || seed.type() == SeedType.NAMED_DEPARTMENT || seed.type() == SeedType.NAMED_BRANCH)) {
+            int maxDisplay = 5;
             List<String> lines = seeds.stream()
-                    .limit(5)
+                    .limit(maxDisplay)
                     .map(ref -> formatDisambiguationCandidate(seed.type(), ref))
                     .filter(s -> s != null && !s.isBlank())
                     .toList();
             if (!lines.isEmpty()) {
-                return "Có nhiều đối tượng phù hợp:\n" + String.join("\n", lines)
+                String header = seeds.size() > maxDisplay
+                        ? String.format("Có **%d** đối tượng phù hợp (hiển thị %d/%d đối tượng đầu tiên):\n", seeds.size(), lines.size(), seeds.size())
+                        : String.format("Có **%d** đối tượng phù hợp:\n", seeds.size());
+                String tail = seeds.size() > maxDisplay
+                        ? String.format("\n*(... và **%d** đối tượng khác)*", seeds.size() - lines.size())
+                        : "";
+                return header + String.join("\n", lines) + tail
                         + "\n\nBạn vui lòng cho biết tên đầy đủ, email công vụ hoặc chi nhánh/phòng ban cần tra cứu.";
             }
             return "Có nhiều đối tượng phù hợp. Bạn vui lòng cho biết tên đầy đủ hoặc chi nhánh của người/phòng ban cần tra cứu.";
