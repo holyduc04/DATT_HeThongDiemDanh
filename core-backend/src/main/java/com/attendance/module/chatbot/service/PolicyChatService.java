@@ -13,6 +13,7 @@ import com.attendance.module.chatbot.engine.relation.*;
 import com.attendance.module.chatbot.engine.temporal.*;
 import com.attendance.module.chatbot.engine.logic.*;
 import com.attendance.module.chatbot.engine.ast.*;
+import com.attendance.module.chatbot.engine.action.ActionRegistry;
 import com.attendance.module.chatbot.engine.action.ActionType;
 import com.attendance.module.chatbot.engine.action.ActionDependencyEvaluator;
 import com.attendance.module.chatbot.engine.security.*;
@@ -31,10 +32,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -67,6 +71,11 @@ public class PolicyChatService {
     private com.attendance.module.leave.service.AnnualLeaveService annualLeaveService;
     @Autowired(required = false)
     private GenericActionOrchestrator genericActionOrchestrator;
+    @Autowired(required = false)
+    private ActionRegistry actionRegistry;
+
+    private static final Pattern SUGGEST_ACTION_PATTERN =
+            Pattern.compile("\\[\\[SUGGEST_ACTION:([A-Z0-9_]+)\\]\\]", Pattern.CASE_INSENSITIVE);
 
     private static final double SIMILARITY_THRESHOLD = 0.55;
     private static final int TOP_K = 3;
@@ -576,17 +585,19 @@ public class PolicyChatService {
 
         // 5. Nếu không có chunk quy chế VÀ không có câu hỏi cá nhân VÀ không có context tác vụ -> Smart Fallback
         if (relevantChunks.isEmpty() && !isPersonal && actionConsultativeContext == null) {
-            log.info("No matching policy chunks for query: '{}'. Triggering smart fallback.", userMessage);
             boolean policyQuestion = userMessage.matches("(?iu).*(?:quy chế|quy định|nội quy|chính sách|điều khoản|quy che|quy dinh|noi quy|chinh sach|dieu khoan).*");
-            String fallbackReply = policyQuestion
-                    ? "Mình chưa tìm được quy định phù hợp để trả lời chắc chắn. Bạn có thể nêu rõ vấn đề hoặc tên quy chế muốn hỏi không?"
-                    : "Mình chưa có đủ thông tin để trả lời câu này. Mình có thể giúp tra cứu chấm công, quy chế và thông tin công vụ; bạn đang cần hỗ trợ vấn đề nào?";
-            return ChatResponse.builder()
-                    .reply(fallbackReply)
-                    .fallback(true)
-                    .contactAdvice(contactAdvice)
-                    .sources(Collections.emptyList())
-                    .build();
+            if (policyQuestion || chatClient == null || !chatClient.isAvailable() || actionRegistry == null) {
+                log.info("No matching policy chunks for query: '{}'. Triggering smart fallback.", userMessage);
+                String fallbackReply = policyQuestion
+                        ? "Mình chưa tìm được quy định phù hợp để trả lời chắc chắn. Bạn có thể nêu rõ vấn đề hoặc tên quy chế muốn hỏi không?"
+                        : "Mình chưa có đủ thông tin để trả lời câu này. Mình có thể giúp tra cứu chấm công, quy chế và thông tin công vụ; bạn đang cần hỗ trợ vấn đề nào?";
+                return ChatResponse.builder()
+                        .reply(fallbackReply)
+                        .fallback(true)
+                        .contactAdvice(contactAdvice)
+                        .sources(Collections.emptyList())
+                        .build();
+            }
         }
 
         // 6. GỌI AI LLM: Đưa toàn bộ Ground-Truth Contexts đa miền và kết quả QueryPlanExecutor vào Prompt
@@ -599,12 +610,15 @@ public class PolicyChatService {
             log.info("[DUONG_2_VECTOR_RAG_LLM] KẾT QUẢ TRẢ VỀ TỪ {} LLM:\n{}", chatClient.getProviderName(), replyText);
 
             if (replyText != null && !replyText.isBlank()) {
-                return ChatResponse.builder()
-                        .reply(replyText)
-                        .fallback(false)
-                        .contactAdvice(contactAdvice)
-                        .sources(sourceItems)
-                        .build();
+                String cleanReply = processActionSuggestionMarker(replyText, currentUser);
+                if (!cleanReply.isBlank()) {
+                    return ChatResponse.builder()
+                            .reply(cleanReply)
+                            .fallback(false)
+                            .contactAdvice(contactAdvice)
+                            .sources(sourceItems)
+                            .build();
+                }
             }
         }
 
@@ -1203,10 +1217,44 @@ public class PolicyChatService {
               .append(String.format("3. Trả lời rõ ràng: Quản lý tiếp nhận phê duyệt là %s (email %s).\n",
                       actionContext.managerName(), actionContext.managerEmail()))
               .append("4. Nếu nhân viên đã nêu lý do (như đi khám bệnh, ốm, việc gia đình), TUYỆT ĐỐI KHÔNG hỏi lại 'Bạn dự kiến nghỉ vì lý do gì'.\n");
+        } else if (actionRegistry != null
+                && (queryExecution == null || queryExecution.renderedAnswer() == null || queryExecution.renderedAnswer().isBlank())) {
+            String capabilities = actionRegistry.buildCapabilitySummaryPrompt();
+            if (capabilities != null && !capabilities.isBlank()) {
+                sb.append("\n=== NĂNG LỰC TÁC VỤ TRỢ LÝ HỖ TRỢ TRÊN HỆ THỐNG ===\n")
+                  .append(capabilities)
+                  .append("\nCHỈ DẪN GỢI Ý CHỦ ĐỘNG (SELECTIVE ACTION SUGGESTION):\n")
+                  .append("- Nếu người dùng CHỈ hỏi thông tin/tra cứu/quy chế thuần túy -> Trả lời đúng trọng tâm câu hỏi, KHÔNG quảng cáo hay gợi ý thêm chức năng.\n")
+                  .append("- Nếu người dùng chia sẻ tình huống cá nhân hoặc than phiền có vấn đề (ví dụ: mệt mỏi, ốm, quên chấm công, muốn điều chỉnh ca...) mà 1 năng lực trên có thể giúp được -> Hãy hỏi thăm ngắn gọn, thấu cảm và gợi ý TỐI ĐA 1 tác vụ phù hợp nhất (hỏi xem họ có muốn bạn hỗ trợ chuẩn bị đơn không).\n")
+                  .append("- CHỈ KHI bạn thực sự vừa gợi ý 1 tác vụ để hỗ trợ người dùng, hãy gắn thêm đúng thẻ ẩn [[SUGGEST_ACTION:ACTION_TYPE]] ở cuối câu trả lời (ví dụ: [[SUGGEST_ACTION:CREATE_LEAVE_REQUEST]]). Hệ thống sẽ tự ẩn thẻ này trước khi hiển thị.\n");
+            }
         }
 
         sb.append("\n=== CÂU HỎI CỦA NHÂN VIÊN ===\n").append(userMessage);
         return sb.toString();
+    }
+
+    private String processActionSuggestionMarker(String rawReply, User currentUser) {
+        if (rawReply == null) {
+            return "";
+        }
+        Matcher matcher = SUGGEST_ACTION_PATTERN.matcher(rawReply);
+        ActionType suggestedType = null;
+        if (matcher.find() && actionRegistry != null) {
+            String actionName = matcher.group(1);
+            suggestedType = actionRegistry.getContractByName(actionName)
+                    .map(com.attendance.module.chatbot.engine.action.ActionContract::getActionType)
+                    .orElse(null);
+        }
+        if (conversationEntityMemory != null && currentUser != null && currentUser.getId() != null) {
+            var session = conversationEntityMemory.getOrCreateDialogueSession(currentUser.getId());
+            if (suggestedType != null) {
+                session.suggestAction(suggestedType, Instant.now());
+            } else {
+                session.clearSuggestion();
+            }
+        }
+        return SUGGEST_ACTION_PATTERN.matcher(rawReply).replaceAll("").trim();
     }
 
     private User resolveCurrentUser() {

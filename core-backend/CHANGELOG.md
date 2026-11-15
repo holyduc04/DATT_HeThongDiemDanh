@@ -1,5 +1,21 @@
 # Core Backend Changelog
 
+2026-11-15 ; Feature - Selective Capability Injection & Suggestion State Tracking (Gợi ý tác vụ có chọn lọc cho câu hỏi tán gẫu / tình huống cá nhân)
+
+#### Mô tả:
+- **Gợi ý năng lực có chọn lọc (`ActionRegistry`, `PolicyChatService`):**
+  - Bổ sung `ActionRegistry.buildCapabilitySummaryPrompt()` tổng hợp danh sách rút gọn `[ActionType] Title: Description` từ các `ActionContract` đã đăng ký.
+  - Trong `PolicyChatService.buildUnifiedPrompt(...)`, chỉ nạp khối năng lực và hướng dẫn gợi ý chủ động khi chưa có `actionConsultativeContext` và chưa có kết quả từ `QueryPlanExecutor` (tránh làm nhiễu các câu tra cứu số liệu/quy chế thuần túy).
+  - Cho phép các câu chia sẻ tình huống cá nhân không khớp RAG (ví dụ *"hôm nay tôi mệt quá"*) đi qua LLM khi chat model khả dụng thay vì bị chặn sớm ở Smart Fallback cứng.
+- **Theo dõi trạng thái gợi ý (`DialogueSession`, `GenericActionNluService`, `PolicyChatService`):**
+  - Bổ sung `suggestedActionType`, `suggestAction(...)`, `clearSuggestion()` vào `DialogueSession`.
+  - `PolicyChatService.processActionSuggestionMarker(...)` trích xuất và xóa thẻ ẩn `[[SUGGEST_ACTION:...]]` khỏi câu trả lời trước khi trả về client, đồng thời lưu `suggestedActionType` hợp lệ vào `DialogueSession`.
+  - `GenericActionNluService.analyzeTurn(...)` khi ở trạng thái `IDLE` nếu có `suggestedActionType` và người dùng xác nhận ngắn (*"có"*, *"ừ"*...) sẽ chuyển ngay sang `START_OR_CONTINUE_ACTION` (`COLLECTING_SLOTS`) cho đúng tác vụ vừa gợi ý.
+- **Kiểm thử:**
+  - Bổ sung 3 unit tests mới trong `GenericActionOrchestratorTest` và `PolicyChatServiceTest`; 38/38 tests PASS 100%.
+
+---
+
 2026-11-15 ; Architecture Refactoring - Triển Khai Kiến Trúc Schema-Driven Action Engine & Máy Trạng Thái Đối Thoại Tổng Quát (Generic Dialogue State Machine)
 
 #### Mô tả:

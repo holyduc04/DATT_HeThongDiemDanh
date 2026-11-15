@@ -17,9 +17,19 @@ public class DialogueSession {
 
     private DialogueState state = DialogueState.IDLE;
     private ActionType activeActionType;
+    private ActionType suggestedActionType;
     private final Map<String, Object> collectedSlots = new LinkedHashMap<>();
     private ChatResponse.ActionDraft activeDraft;
     private Instant updatedAt = Instant.now();
+
+    public void suggestAction(ActionType actionType, Instant now) {
+        this.suggestedActionType = actionType;
+        this.updatedAt = now != null ? now : Instant.now();
+    }
+
+    public void clearSuggestion() {
+        this.suggestedActionType = null;
+    }
 
     public void startAction(ActionType actionType, Instant now) {
         if (this.activeActionType != actionType) {
@@ -27,6 +37,7 @@ public class DialogueSession {
             this.activeDraft = null;
         }
         this.activeActionType = actionType;
+        this.suggestedActionType = null;
         this.state = DialogueState.COLLECTING_SLOTS;
         this.updatedAt = now != null ? now : Instant.now();
     }
@@ -51,6 +62,7 @@ public class DialogueSession {
     public void reset(Instant now) {
         this.state = DialogueState.IDLE;
         this.activeActionType = null;
+        this.suggestedActionType = null;
         this.collectedSlots.clear();
         this.activeDraft = null;
         this.updatedAt = now != null ? now : Instant.now();

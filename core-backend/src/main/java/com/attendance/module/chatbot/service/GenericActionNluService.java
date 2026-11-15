@@ -76,6 +76,12 @@ public class GenericActionNluService {
                 String activeType = session.getActiveActionType() != null ? session.getActiveActionType().name() : null;
                 return NluTurnResult.confirm(activeType);
             }
+        } else if (session != null && session.getSuggestedActionType() != null) {
+            String suggested = session.getSuggestedActionType().name();
+            session.clearSuggestion();
+            if (CONSENT_PATTERN.matcher(trimmed).matches()) {
+                return NluTurnResult.action(suggested, java.util.Map.of());
+            }
         }
 
         // 2. Tối ưu độ trễ: Nếu ở IDLE và câu hỏi không có tín hiệu hành động -> trả về query ngay

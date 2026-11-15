@@ -49,6 +49,24 @@ public class ActionRegistry {
     }
 
     /**
+     * Sinh danh sách tóm tắt năng lực tác vụ ngắn gọn phục vụ gợi ý chủ động khi người dùng tán gẫu/nêu tình huống.
+     */
+    public String buildCapabilitySummaryPrompt() {
+        List<ActionContract> sorted = contracts.values().stream()
+                .sorted(Comparator.comparing(c -> c.getActionType().name()))
+                .toList();
+        StringBuilder sb = new StringBuilder();
+        for (ActionContract contract : sorted) {
+            sb.append("- [").append(contract.getActionType().name()).append("] ")
+                    .append(contract.getTitle())
+                    .append(": ")
+                    .append(contract.getDescription())
+                    .append("\n");
+        }
+        return sb.toString();
+    }
+
+    /**
      * Sinh Schema Catalog tự mô tả phục vụ cho LLM NLU phân loại ý định và trích xuất Slot tổng quát.
      */
     public String buildCatalogSchemaPrompt() {

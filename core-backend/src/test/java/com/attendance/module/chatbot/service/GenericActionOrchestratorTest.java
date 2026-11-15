@@ -178,4 +178,18 @@ class GenericActionOrchestratorTest {
         assertEquals("QC-2026-01", turn2.get().getActionDraft().getPayload().get("policyCode"));
         assertEquals(DialogueState.DRAFT_PROPOSED, memory.getOrCreateDialogueSession(42L).getState());
     }
+
+    @Test
+    @DisplayName("6. Khi ở IDLE có suggestedActionType và người dùng đồng ý ('có') -> Vào thẳng COLLECTING_SLOTS")
+    void shouldTransitionFromSuggestedActionOnUserConsent() {
+        when(chatClient.isAvailable()).thenReturn(false);
+        memory.getOrCreateDialogueSession(42L).suggestAction(ActionType.CREATE_LEAVE_REQUEST, java.time.Instant.now());
+
+        Optional<ChatResponse> res = orchestrator.orchestrate("có", testUser, null);
+
+        assertTrue(res.isPresent());
+        assertEquals(DialogueState.COLLECTING_SLOTS, memory.getOrCreateDialogueSession(42L).getState());
+        assertEquals(ActionType.CREATE_LEAVE_REQUEST, memory.getOrCreateDialogueSession(42L).getActiveActionType());
+        assertNull(memory.getOrCreateDialogueSession(42L).getSuggestedActionType());
+    }
 }

@@ -438,5 +438,67 @@ class PolicyChatServiceTest {
         assertNotNull(response);
         assertTrue(response.getReply().contains("từ ngày nào đến ngày nào"));
     }
+
+    @Test
+    @DisplayName("SELECTIVE CAPABILITY INJECTION: Câu vu vơ ('hôm nay tôi mệt quá') được inject năng lực, strip marker và lưu suggestedActionType")
+    void shouldInjectCapabilitiesStripMarkerAndRecordSuggestionOnCasualMessage() {
+        var memory = new com.attendance.module.chatbot.engine.context.ConversationEntityMemory();
+        var leaveContract = mock(com.attendance.module.chatbot.engine.action.ActionContract.class);
+        when(leaveContract.getActionType()).thenReturn(com.attendance.module.chatbot.engine.action.ActionType.CREATE_LEAVE_REQUEST);
+        when(leaveContract.getTitle()).thenReturn("Đơn xin nghỉ phép");
+        when(leaveContract.getDescription()).thenReturn("Tạo đơn xin nghỉ phép năm hoặc nghỉ ốm.");
+        var registry = new com.attendance.module.chatbot.engine.action.ActionRegistry(List.of(leaveContract));
+        org.springframework.test.util.ReflectionTestUtils.setField(chatService, "conversationEntityMemory", memory);
+        org.springframework.test.util.ReflectionTestUtils.setField(chatService, "actionRegistry", registry);
+
+        when(chatClient.isAvailable()).thenReturn(true);
+        when(chatClient.generateResponse(anyString(), contains("NĂNG LỰC TÁC VỤ TRỢ LÝ HỖ TRỢ TRÊN HỆ THỐNG")))
+                .thenReturn("Nghe bạn mệt mà thương quá, bạn cố gắng nghỉ ngơi nhé! Nếu cần xin nghỉ phép hôm nay, mình có thể chuẩn bị sẵn đơn giúp bạn không? [[SUGGEST_ACTION:CREATE_LEAVE_REQUEST]]");
+
+        ChatResponse response = chatService.chat(ChatRequest.builder().message("hôm nay tôi mệt quá").build());
+
+        assertNotNull(response);
+        assertFalse(response.isFallback());
+        assertFalse(response.getReply().contains("SUGGEST_ACTION"));
+        assertTrue(response.getReply().contains("chuẩn bị sẵn đơn"));
+        verify(chatClient).generateResponse(anyString(), contains("[CREATE_LEAVE_REQUEST]"));
+        assertEquals(
+                com.attendance.module.chatbot.engine.action.ActionType.CREATE_LEAVE_REQUEST,
+                memory.getOrCreateDialogueSession(currentUser.getId()).getSuggestedActionType()
+        );
+    }
+
+    @Test
+    @DisplayName("SELECTIVE CAPABILITY INJECTION: Khi QueryPlanExecutor đã có dữ liệu trả lời, KHÔNG inject menu năng lực vào prompt")
+    void shouldNotInjectCapabilitiesWhenQueryExecutionHasAnswer() {
+        var leaveContract = mock(com.attendance.module.chatbot.engine.action.ActionContract.class);
+        when(leaveContract.getActionType()).thenReturn(com.attendance.module.chatbot.engine.action.ActionType.CREATE_LEAVE_REQUEST);
+        when(leaveContract.getTitle()).thenReturn("Đơn xin nghỉ phép");
+        when(leaveContract.getDescription()).thenReturn("Tạo đơn xin nghỉ phép năm hoặc nghỉ ốm.");
+        var registry = new com.attendance.module.chatbot.engine.action.ActionRegistry(List.of(leaveContract));
+        org.springframework.test.util.ReflectionTestUtils.setField(chatService, "actionRegistry", registry);
+
+        var queryExecution = new com.attendance.module.chatbot.engine.executor.QueryPlanExecutor.ExecutionResult(
+                null,
+                java.util.Set.of(),
+                java.util.Set.of(),
+                java.util.Set.of(),
+                "Bạn còn 5 ngày phép năm khả dụng."
+        );
+
+        String prompt = (String) org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                chatService,
+                "buildUnifiedPrompt",
+                "tôi còn bao nhiêu ngày phép",
+                null,
+                queryExecution,
+                "",
+                currentUser,
+                null
+        );
+
+        assertNotNull(prompt);
+        assertFalse(prompt.contains("NĂNG LỰC TÁC VỤ TRỢ LÝ HỖ TRỢ TRÊN HỆ THỐNG"));
+    }
 }
 

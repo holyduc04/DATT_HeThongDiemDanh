@@ -1,5 +1,16 @@
 # Changelog
 
+2026-11-15 ; Feature - Selective Capability Injection & Suggestion State Tracking (Gợi ý tác vụ có chọn lọc cho câu hỏi tán gẫu / tình huống cá nhân)
+
+#### Mô tả:
+- **Gợi ý tác vụ chủ động có chọn lọc (`core-backend`):**
+  - Chatbot chỉ nạp danh sách tóm tắt năng lực từ `ActionRegistry` vào prompt khi người dùng trò chuyện/chia sẻ tình huống cá nhân mà chưa có kết quả tra cứu từ `QueryPlanExecutor` hay bối cảnh tác vụ đang hoạt động.
+  - LLM gắn thẻ ẩn `[[SUGGEST_ACTION:ACTION_TYPE]]` khi gợi ý tối đa 1 tác vụ phù hợp; Backend tự xóa thẻ khỏi câu trả lời, lưu `suggestedActionType` vào `DialogueSession`, và chuyển thẳng vào luồng `COLLECTING_SLOTS` nếu người dùng đồng ý (*"có"*, *"ừ"*...) ở lượt kế tiếp.
+- **Xác minh:**
+  - 38/38 unit tests Chatbot & Action Engine (`GenericActionOrchestratorTest`, `ActionIntentParserTest`, `PolicyChatServiceTest`, `ActionDependencyEvaluatorTest`, `AtomicScheduleSegmenterTest`) PASS 100%.
+
+---
+
 2026-11-15 ; Architecture Refactoring - Triển Khai Kiến Trúc Schema-Driven Action Engine & Generic Dialogue State Machine
 
 #### Mô tả:
