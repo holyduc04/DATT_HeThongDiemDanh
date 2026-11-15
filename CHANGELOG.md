@@ -1,5 +1,16 @@
 # Changelog
 
+2026-11-15 ; Performance - Tối Ưu Độ Trễ Phản Hồi Chatbot (Giảm Gọi LLM Vòng 2 & Fast-Path Câu Tán Gẫu)
+
+#### Mô tả:
+- **Tối ưu tốc độ phản hồi (`core-backend`):**
+  - Cắt bỏ vòng gọi LLM thứ 2 trong `GenericActionOrchestrator` khi thu thập slot (`COLLECTING_SLOTS`) và trả kết quả thẩm định sự thật (`advisoryFactText`).
+  - Thêm fast-path `hasBusinessOrDataKeyword` tại `PolicyChatService` để bỏ qua `QueryPlanExecutor` và tìm kiếm Vector RAG cho các câu tán gẫu không chứa từ khóa nghiệp vụ/quy chế.
+- **Xác minh:**
+  - 38/38 unit tests Chatbot & Action Engine (`GenericActionOrchestratorTest`, `ActionIntentParserTest`, `PolicyChatServiceTest`, `ActionDependencyEvaluatorTest`, `AtomicScheduleSegmenterTest`) PASS 100%.
+
+---
+
 2026-11-15 ; Feature - Selective Capability Injection & Suggestion State Tracking (Gợi ý tác vụ có chọn lọc cho câu hỏi tán gẫu / tình huống cá nhân)
 
 #### Mô tả:

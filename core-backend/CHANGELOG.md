@@ -1,5 +1,17 @@
 # Core Backend Changelog
 
+2026-11-15 ; Performance - Tối Ưu Độ Trễ Phản Hồi Chatbot (Giảm Gọi LLM Vòng 2 & Fast-Path Câu Tán Gẫu)
+
+#### Mô tả:
+- **Loại bỏ gọi LLM thừa tại `GenericActionOrchestrator`:**
+  - Trong `buildSlotCollectionResponse(...)` và `composeNaturalFactReply(...)`, sử dụng trực tiếp câu hỏi slot tổng quát từ `SlotDefinition` và kết quả `advisoryFactText` chuẩn xác từ CSDL thay vì gọi thêm 1 round-trip LLM chỉ để viết lại câu (giảm 50% số lần gọi LLM trên mỗi lượt thu thập thông tin / thẩm định).
+- **Fast-Path bỏ qua `QueryPlanExecutor` & Vector RAG cho câu tán gẫu (`PolicyChatService`):**
+  - Bổ sung kiểm tra `hasBusinessOrDataKeyword` trong `chatInternal(...)`: các câu chia sẻ cảm xúc/tán gẫu không mang từ khóa nghiệp vụ hay quy chế (ví dụ *"hôm nay tôi mệt quá"*) bỏ qua `QueryPlanExecutor` và `PolicyEmbeddingService.searchRelevantChunks(...)`, đi thẳng tới LLM với selective capability summary.
+- **Kiểm thử:**
+  - Xác minh thêm `verifyNoInteractions(embeddingService)` cho fast-path tán gẫu trong `PolicyChatServiceTest`; 38/38 tests PASS 100%.
+
+---
+
 2026-11-15 ; Feature - Selective Capability Injection & Suggestion State Tracking (Gợi ý tác vụ có chọn lọc cho câu hỏi tán gẫu / tình huống cá nhân)
 
 #### Mô tả:

@@ -159,8 +159,6 @@ class GenericActionOrchestratorTest {
         // Lượt 1: LLM nhận diện đúng ACTIVATE_POLICY_REQUEST nhưng thiếu slot policyCode
         when(chatClient.generateResponse(contains("Structured NLU"), contains("kích hoạt quy chế")))
                 .thenReturn("{\"turnIntent\":\"START_OR_CONTINUE_ACTION\",\"actionType\":\"ACTIVATE_POLICY_REQUEST\",\"extractedSlots\":{}}");
-        when(chatClient.generateResponse(contains("thu thập ĐÚNG các thông tin còn thiếu"), contains("Mã văn bản quy chế")))
-                .thenReturn("Bạn muốn kích hoạt mã văn bản quy chế nào ạ?");
 
         Optional<ChatResponse> turn1 = orchestrator.orchestrate("tôi muốn kích hoạt quy chế mới", testUser, null);
         assertTrue(turn1.isPresent());
@@ -182,7 +180,6 @@ class GenericActionOrchestratorTest {
     @Test
     @DisplayName("6. Khi ở IDLE có suggestedActionType và người dùng đồng ý ('có') -> Vào thẳng COLLECTING_SLOTS")
     void shouldTransitionFromSuggestedActionOnUserConsent() {
-        when(chatClient.isAvailable()).thenReturn(false);
         memory.getOrCreateDialogueSession(42L).suggestAction(ActionType.CREATE_LEAVE_REQUEST, java.time.Instant.now());
 
         Optional<ChatResponse> res = orchestrator.orchestrate("có", testUser, null);

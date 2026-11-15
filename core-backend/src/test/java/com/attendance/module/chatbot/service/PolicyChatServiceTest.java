@@ -462,6 +462,7 @@ class PolicyChatServiceTest {
         assertFalse(response.getReply().contains("SUGGEST_ACTION"));
         assertTrue(response.getReply().contains("chuẩn bị sẵn đơn"));
         verify(chatClient).generateResponse(anyString(), contains("[CREATE_LEAVE_REQUEST]"));
+        verifyNoInteractions(embeddingService);
         assertEquals(
                 com.attendance.module.chatbot.engine.action.ActionType.CREATE_LEAVE_REQUEST,
                 memory.getOrCreateDialogueSession(currentUser.getId()).getSuggestedActionType()

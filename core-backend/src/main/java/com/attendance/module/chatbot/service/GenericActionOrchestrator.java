@@ -237,35 +237,10 @@ public class GenericActionOrchestrator {
                 .map(SlotDefinition::label)
                 .collect(Collectors.joining(", "));
 
-        String reply = null;
-        ChatModelClient client = resolveChatClient();
-        if (client != null && client.isAvailable()) {
-            try {
-                String sys = """
-                        Bạn là Trợ lý AI Nhân sự lịch sự, thấu cảm.
-                        Người dùng đang muốn thực hiện một tác vụ nhưng chưa cung cấp đủ thông tin bắt buộc.
-                        Nhiệm vụ của bạn là hỏi lại người dùng một cách tự nhiên, ngắn gọn để thu thập ĐÚNG các thông tin còn thiếu.
-                        NGUYÊN TẮC CẤM:
-                        - TUYỆT ĐỐI KHÔNG tự ý suy đoán là ngày hôm nay hay ngày mai.
-                        - TUYỆT ĐỐI KHÔNG tự kết luận là nhân viên có ca hay không có ca làm việc.
-                        - TUYỆT ĐỐI KHÔNG bảo người dùng trả lời 'Có' để tạo đơn khi chưa có đủ thông tin.
-                        """;
-                String usr = String.format(
-                        "Tác vụ đang chuẩn bị: %s\nThông tin đã có: %s\nThông tin bắt buộc còn thiếu cần hỏi thêm: %s",
-                        contract.getTitle(), session.getCollectedSlots(), missingLabels
-                );
-                reply = client.generateResponse(sys, usr);
-            } catch (Exception e) {
-                log.warn("Lỗi gọi LLM sinh câu hỏi Slot-Filling: {}", e.getMessage());
-            }
-        }
-
-        if (reply == null || reply.isBlank()) {
-            reply = String.format(
-                    "Để mình hỗ trợ chuẩn bị **%s** giúp bạn, bạn vui lòng cho mình biết thêm thông tin về **%s** nhé!",
-                    contract.getTitle().toLowerCase(), missingLabels
-            );
-        }
+        String reply = String.format(
+                "Để mình hỗ trợ chuẩn bị **%s** giúp bạn, bạn vui lòng cho mình biết thêm thông tin về **%s** nhé!",
+                contract.getTitle().toLowerCase(), missingLabels
+        );
 
         return ChatResponse.builder()
                 .reply(reply)
@@ -276,15 +251,6 @@ public class GenericActionOrchestrator {
     }
 
     private String composeNaturalFactReply(String userMessage, ActionContract contract, String factText) {
-        ChatModelClient client = resolveChatClient();
-        if (client != null && client.isAvailable()) {
-            try {
-                String sys = "Bạn là Trợ lý AI Nhân sự chu đáo. Hãy diễn đạt lại kết quả thẩm định sự thật từ CSDL sau đây cho nhân viên một cách tự nhiên, lịch sự và chính xác tuyệt đối số liệu.";
-                String usr = "Tác vụ: " + contract.getTitle() + "\nCâu hỏi nhân viên: " + userMessage + "\nSự thật từ hệ thống CSDL:\n" + factText;
-                String res = client.generateResponse(sys, usr);
-                if (res != null && !res.isBlank()) return res;
-            } catch (Exception ignored) { }
-        }
         return factText;
     }
 

@@ -444,15 +444,17 @@ public class PolicyChatService {
             inquiryContext = inquiryContextFactory.buildContext(userMessage, currentUser);
         }
 
-        // Tối ưu độ trễ (Latency Optimization): Nhận diện câu hỏi thuần túy về Quy chế / Chính sách / Tình huống giả định
-        // Nếu câu hỏi về chế độ, phúc lợi, quy định, nội quy, chính sách hoặc giả định ("nếu...", "vs ca 8h")
-        // mà KHÔNG yêu cầu lọc dữ liệu cá nhân hay danh sách nhân sự trong CSDL
-        // -> Bỏ qua QueryPlanExecutor (tiết kiệm 3 - 5s gọi các vòng lặp vector embedding trong AST compiler)
+        // Tối ưu độ trễ (Latency Optimization):
+        // 1) Câu tán gẫu / chia sẻ tình huống không mang từ khóa nghiệp vụ/dữ liệu/quy chế -> bỏ qua QueryPlanExecutor & Vector RAG
+        // 2) Câu hỏi thuần túy về Quy chế / Chính sách / Tình huống giả định -> bỏ qua QueryPlanExecutor
+        boolean hasBusinessOrDataKeyword = userMessage.matches(
+                "(?iu).*(?:chấm công|check[- ]?in|check[- ]?out|đi muộn|về sớm|ca làm|lịch làm|phân ca|đổi ca|đăng ký ca|nghỉ phép|phép năm|ngày phép|lương|bảng lương|phiếu lương|tăng ca|ot|làm thêm|giải trình|đơn|quy chế|quy định|nội quy|chính sách|phúc lợi|chế độ|điều khoản|thủ tục|phòng ban|chi nhánh|trụ sở|trưởng phòng|quản lý|giám đốc|nhân viên|nhân sự|danh bạ|danh sách|bao nhiêu|mấy|quân số|hôm qua|ngày mai|tuần|tháng|năm|202\\d|\\d{1,2}/\\d{1,2}).*"
+        );
         boolean isPurePolicyOrHypothetical = userMessage.matches("(?iu).*(?:quy định|quy chế|nội quy|chính sách|phúc lợi|chế độ|điều khoản|hướng dẫn|nếu như|giả sử|lỡ như).*")
                 && !userMessage.matches("(?iu).*(?:danh sách|nhân viên|của tôi|của mình|hôm nay tôi|tôi đã|quân số|ai làm|ai đi muộn).*");
 
         QueryPlanExecutor.ExecutionResult queryExecution = null;
-        if (!isPurePolicyOrHypothetical && queryPlanExecutor != null && currentUser != null) {
+        if (hasBusinessOrDataKeyword && !isPurePolicyOrHypothetical && queryPlanExecutor != null && currentUser != null) {
             try {
                 log.info("\n======================================================\n[DUONG_1_DATABASE_ENGINE] BẮT ĐẦU THỰC THI TRUY VẤN CSDL\n- Người hỏi: {} (ID: {})\n- Câu hỏi: '{}'\n======================================================",
                         currentUser.getEmail(), currentUser.getId(), userMessage);
@@ -528,21 +530,26 @@ public class PolicyChatService {
             }
         }
 
-        // 4. Tìm kiếm vector quy chế (RAG Retrieval) nếu câu hỏi có liên quan đến chính sách/quy chế hoặc không có context cá nhân
+        // 4. Tìm kiếm vector quy chế (RAG Retrieval) — bỏ qua nếu là câu tán gẫu không mang từ khóa nghiệp vụ/quy chế
         Set<Long> authorizedPolicyIds = resolveAuthorizedPolicyIds(currentUser);
         String enrichedSearchQuery = buildEnrichedSearchQuery(userMessage, inquiryContext, currentUser);
         if (actionConsultativeContext != null) {
             enrichedSearchQuery += " quy chế " + actionConsultativeContext.actionTitle() + " chính sách chế độ thủ tục";
         }
-        log.info("\n======================================================\n[DUONG_2_VECTOR_RAG_LLM] BẮT ĐẦU TÌM KIẾM VECTOR QUY CHẾ\n- Câu hỏi gốc: '{}'\n- Query làm giàu RAG: '{}'\n- AuthorizedPolicyIds: {}\n======================================================",
-                userMessage, enrichedSearchQuery, authorizedPolicyIds);
-        List<PolicyEmbeddingService.ScoredChunk> relevantChunks = (embeddingService != null)
-                ? embeddingService.searchRelevantChunks(enrichedSearchQuery, authorizedPolicyIds, TOP_K, SIMILARITY_THRESHOLD)
-                : Collections.emptyList();
-        if (relevantChunks.isEmpty() && !enrichedSearchQuery.equals(userMessage) && embeddingService != null) {
-            relevantChunks = embeddingService.searchRelevantChunks(userMessage, authorizedPolicyIds, TOP_K, SIMILARITY_THRESHOLD);
+        List<PolicyEmbeddingService.ScoredChunk> relevantChunks = Collections.emptyList();
+        if (hasBusinessOrDataKeyword || actionConsultativeContext != null) {
+            log.info("\n======================================================\n[DUONG_2_VECTOR_RAG_LLM] BẮT ĐẦU TÌM KIẾM VECTOR QUY CHẾ\n- Câu hỏi gốc: '{}'\n- Query làm giàu RAG: '{}'\n- AuthorizedPolicyIds: {}\n======================================================",
+                    userMessage, enrichedSearchQuery, authorizedPolicyIds);
+            relevantChunks = (embeddingService != null)
+                    ? embeddingService.searchRelevantChunks(enrichedSearchQuery, authorizedPolicyIds, TOP_K, SIMILARITY_THRESHOLD)
+                    : Collections.emptyList();
+            if (relevantChunks.isEmpty() && !enrichedSearchQuery.equals(userMessage) && embeddingService != null) {
+                relevantChunks = embeddingService.searchRelevantChunks(userMessage, authorizedPolicyIds, TOP_K, SIMILARITY_THRESHOLD);
+            }
+            log.info("[DUONG_2_VECTOR_RAG_LLM] Số chunk quy chế tìm thấy: {}", relevantChunks.size());
+        } else {
+            log.info("[LATENCY_FAST_PATH] Bỏ qua QueryPlanExecutor & Vector RAG cho câu không chứa từ khóa nghiệp vụ: '{}'", userMessage);
         }
-        log.info("[DUONG_2_VECTOR_RAG_LLM] Số chunk quy chế tìm thấy: {}", relevantChunks.size());
 
         List<ChatResponse.SourceItem> sourceItems = new ArrayList<>();
         StringBuilder policyContextBuilder = new StringBuilder();
