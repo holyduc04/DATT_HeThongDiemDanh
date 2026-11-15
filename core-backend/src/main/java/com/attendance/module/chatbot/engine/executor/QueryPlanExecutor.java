@@ -521,6 +521,12 @@ public class QueryPlanExecutor {
         }
         if (seeds.size() > 1 && (seed.type() == SeedType.NAMED_USER
                 || seed.type() == SeedType.NAMED_DEPARTMENT || seed.type() == SeedType.NAMED_BRANCH)) {
+            String entityNoun = switch (seed.type()) {
+                case NAMED_USER -> "nhân sự";
+                case NAMED_DEPARTMENT -> "phòng ban";
+                case NAMED_BRANCH -> "chi nhánh";
+                default -> "mục";
+            };
             int maxDisplay = 5;
             List<String> lines = seeds.stream()
                     .limit(maxDisplay)
@@ -529,15 +535,16 @@ public class QueryPlanExecutor {
                     .toList();
             if (!lines.isEmpty()) {
                 String header = seeds.size() > maxDisplay
-                        ? String.format("Có **%d** đối tượng phù hợp (hiển thị %d/%d đối tượng đầu tiên):\n", seeds.size(), lines.size(), seeds.size())
-                        : String.format("Có **%d** đối tượng phù hợp:\n", seeds.size());
+                        ? String.format("Có **%d** %s phù hợp (hiển thị %d/%d %s đầu tiên):\n",
+                                seeds.size(), entityNoun, lines.size(), seeds.size(), entityNoun)
+                        : String.format("Có **%d** %s phù hợp:\n", seeds.size(), entityNoun);
                 String tail = seeds.size() > maxDisplay
-                        ? String.format("\n*(... và **%d** đối tượng khác)*", seeds.size() - lines.size())
+                        ? String.format("\n*(... và **%d** %s khác)*", seeds.size() - lines.size(), entityNoun)
                         : "";
                 return header + String.join("\n", lines) + tail
                         + "\n\nBạn vui lòng cho biết tên đầy đủ, email công vụ hoặc chi nhánh/phòng ban cần tra cứu.";
             }
-            return "Có nhiều đối tượng phù hợp. Bạn vui lòng cho biết tên đầy đủ hoặc chi nhánh của người/phòng ban cần tra cứu.";
+            return String.format("Có nhiều %s phù hợp. Bạn vui lòng cho biết tên đầy đủ hoặc chi nhánh/phòng ban cần tra cứu.", entityNoun);
         }
         if (seeds.size() > 1 && seed.type() == SeedType.CONTEXT_USER
                 && plan.targetCardinality() == null
