@@ -1,5 +1,26 @@
 # Core Backend Changelog
 
+2026-11-15 ; Refactor - Kiến Trúc SOLID Tách Biệt Vai Trò Model & Core Cho Chatbot (313/313 PASS)
+
+#### Mô tả:
+- **Tầng Contract (`com.attendance.module.chatbot.service.contract`):**
+  - Bổ sung `FactOutcome`, `CoreFactEnvelope`, `ActionStateEnvelope`, `QueryExecutionPort` và `ActionLifecyclePort`: chuẩn hóa ranh giới giữa Core (truy vấn CSDL, kiểm quyền RBAC `DataScopeService`, thẩm định điều kiện/trạng thái) và Model (hiểu ngôn ngữ tự nhiên, làm rõ đa nghĩa, suy luận hội thoại và diễn đạt câu trả lời).
+  - `QueryPlanExecutor` triển khai `QueryExecutionPort` với `toFactEnvelope(...)`, chuyển tối đa 30 ứng viên công khai (`publicCandidates`) cho Model khi `FactOutcome == AMBIGUOUS_CANDIDATES` hoặc kết quả có cấu trúc đã kiểm quyền.
+- **Tầng Prompt Assembly (`com.attendance.module.chatbot.service.prompt` & `contributor`):**
+  - Bổ sung `PromptSection`, `PromptBundle`, `PromptAssemblyContext`, `PromptContextContributor` và `PromptContextAssembler` cùng 5 Contributor độc lập theo thứ tự ưu tiên:
+    - `ConversationStateContributor` (order 10): lịch sử hội thoại, `TurnSnapshot`, `PendingDisambiguation`.
+    - `DomainSchemaCatalogContributor` (order 20): cơ cấu phòng ban/chi nhánh công khai và năng lực tác vụ từ `ActionRegistry`.
+    - `RequesterScopeContributor` (order 30): hồ sơ, phạm vi quyền, ca làm việc, chấm công, nghỉ phép, lương của người đang hỏi.
+    - `CoreEnvelopeContributor` (order 40): `CoreFactEnvelope` và `ActionStateEnvelope` (trạng thái tác vụ, slot còn thiếu, kết quả guard từ CSDL).
+    - `KnowledgeRagContributor` (order 50): tri thức quy chế RAG đã lọc quyền.
+- **Tầng Synthesis (`com.attendance.module.chatbot.service.synthesis`):**
+  - Bổ sung `ChatResponseSynthesizer`, `LlmResponseSynthesizer` và `OfflineFallbackSynthesizer`; mở quyền `public` cho `ConversationReplyComposer.compose(...)`.
+- **Tích hợp `PolicyChatService` & Kiểm thử:**
+  - `PolicyChatService` sử dụng `PromptContextAssembler` và chỉ short-circuit trước LLM khi `!llmAvailable` hoặc `DATA_CONFLICT`; các trường hợp `CLARIFICATION` / `AMBIGUOUS_CANDIDATES` / thiếu thông tin tác vụ đều chuyển Ground-Truth Context cho Model xử lý hội thoại.
+  - Bổ sung `PromptContextAssemblerTest`; chạy `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test"`: **313/313 PASS (0 failures, 0 errors, 0 skipped)**.
+
+---
+
 2026-11-15 ; Fix - Khắc Phục Toàn Bộ 18 Test Lỗi Của Chatbot Engine (309/309 PASS)
 
 #### Mô tả:

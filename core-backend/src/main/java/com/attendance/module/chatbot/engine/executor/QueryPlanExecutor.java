@@ -17,6 +17,9 @@ import com.attendance.module.chatbot.engine.temporal.*;
 import com.attendance.module.chatbot.engine.logic.*;
 import com.attendance.module.chatbot.engine.ast.*;
 import com.attendance.module.chatbot.engine.security.*;
+import com.attendance.module.chatbot.service.contract.CoreFactEnvelope;
+import com.attendance.module.chatbot.service.contract.FactOutcome;
+import com.attendance.module.chatbot.service.contract.QueryExecutionPort;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -30,7 +33,7 @@ import java.util.regex.Pattern;
 
 @Slf4j
 @Component
-public class QueryPlanExecutor {
+public class QueryPlanExecutor implements QueryExecutionPort {
 
     private final SemanticConditionCompiler compiler;
     private final SubjectPipelineResolver resolver;
@@ -2153,5 +2156,99 @@ public class QueryPlanExecutor {
             }
         }
         return total;
+    }
+
+    @Override
+    public CoreFactEnvelope toFactEnvelope(ExecutionResult result, User currentUser) {
+        if (result == null) {
+            return CoreFactEnvelope.ofOutcome(FactOutcome.NO_DATA, "NO_RESULT", Collections.emptyMap(), null);
+        }
+        String summaryKey = result.plan() != null && result.plan().rawQuery() != null
+                ? result.plan().rawQuery() : "QUERY_EXECUTION";
+
+        if (result.status() == ResolutionStatus.DATA_CONFLICT) {
+            return CoreFactEnvelope.ofOutcome(
+                    FactOutcome.DATA_CONFLICT,
+                    summaryKey,
+                    Map.of("conflictReason", result.renderedAnswer() != null ? result.renderedAnswer() : "Xung đột dữ liệu tổ chức"),
+                    result.renderedAnswer()
+            );
+        }
+
+        if (result.status() == ResolutionStatus.CLARIFICATION) {
+            if (conversationEntityMemory != null && currentUser != null && currentUser.getId() != null) {
+                var pendingOpt = conversationEntityMemory.getPendingDisambiguation(currentUser.getId());
+                if (pendingOpt.isPresent() && !pendingOpt.get().allCandidates().isEmpty()) {
+                    var pending = pendingOpt.get();
+                    List<Map<String, String>> publicList = pending.allCandidates().stream()
+                            .limit(30)
+                            .map(ref -> extractPublicMetadata(pending.seedType(), ref))
+                            .toList();
+                    return CoreFactEnvelope.ambiguous(
+                            summaryKey,
+                            publicList,
+                            pending.allCandidates().size(),
+                            result.renderedAnswer()
+                    );
+                }
+            }
+            return CoreFactEnvelope.ofOutcome(
+                    FactOutcome.MISSING_CONTEXT,
+                    summaryKey,
+                    Map.of("clarificationPrompt", result.renderedAnswer() != null ? result.renderedAnswer() : ""),
+                    result.renderedAnswer()
+            );
+        }
+
+        boolean hasUnauthorized = result.unauthorizedUserIds() != null && !result.unauthorizedUserIds().isEmpty();
+        boolean hasMatching = result.matchingUserIds() != null && !result.matchingUserIds().isEmpty();
+        if (hasUnauthorized && !hasMatching) {
+            return CoreFactEnvelope.ofOutcome(
+                    FactOutcome.ACCESS_DENIED,
+                    summaryKey,
+                    Map.of("unauthorizedCount", result.unauthorizedUserIds().size(),
+                            "notice", result.renderedAnswer() != null ? result.renderedAnswer() : "Không có quyền truy cập dữ liệu riêng tư."),
+                    result.renderedAnswer()
+            );
+        }
+
+        Map<String, Object> facts = new LinkedHashMap<>();
+        facts.put("candidateCount", result.candidateUserIds() != null ? result.candidateUserIds().size() : 0);
+        facts.put("matchingCount", result.matchingUserIds() != null ? result.matchingUserIds().size() : 0);
+        if (hasUnauthorized) {
+            facts.put("unauthorizedCount", result.unauthorizedUserIds().size());
+        }
+        return CoreFactEnvelope.resolved(summaryKey, facts, result.renderedAnswer());
+    }
+
+    private Map<String, String> extractPublicMetadata(SeedType seedType, EntityRef ref) {
+        Map<String, String> meta = new LinkedHashMap<>();
+        if (ref == null) return meta;
+        if (ref.displayName() != null) meta.put("name", ref.displayName());
+        if (seedType == SeedType.NAMED_USER && userRepository != null && ref.id() != null) {
+            User u = userRepository.findById(ref.id()).orElse(null);
+            if (u != null) {
+                if (u.getJobTitle() != null && !u.getJobTitle().isBlank()) meta.put("jobTitle", u.getJobTitle());
+                if (u.getDepartmentEntity() != null && u.getDepartmentEntity().getDepartmentName() != null) {
+                    meta.put("department", u.getDepartmentEntity().getDepartmentName());
+                } else if (u.getDepartment() != null && !u.getDepartment().isBlank()) {
+                    meta.put("department", u.getDepartment());
+                }
+                Branch b = u.getBranch() != null ? u.getBranch()
+                        : (u.getDepartmentEntity() != null ? u.getDepartmentEntity().getBranch() : null);
+                if (b != null && b.getBranchName() != null) meta.put("branch", b.getBranchName());
+                if (u.getEmail() != null && !u.getEmail().isBlank()) meta.put("email", u.getEmail());
+            }
+        } else if (seedType == SeedType.NAMED_DEPARTMENT && resolver != null && resolver.getDepartmentRepository() != null && ref.id() != null) {
+            Department d = resolver.getDepartmentRepository().findById(ref.id()).orElse(null);
+            if (d != null) {
+                if (d.getDepartmentCode() != null) meta.put("code", d.getDepartmentCode());
+                if (d.getBranch() != null && d.getBranch().getBranchName() != null) meta.put("branch", d.getBranch().getBranchName());
+            }
+        } else if (seedType == SeedType.NAMED_BRANCH && resolver != null && resolver.getBranchRepository() != null && ref.id() != null) {
+            Branch b = resolver.getBranchRepository().findById(ref.id()).orElse(null);
+            if (b != null && b.getBranchCode() != null) meta.put("code", b.getBranchCode());
+        }
+        return meta;
     }
 }

@@ -73,6 +73,8 @@ public class PolicyChatService {
     private GenericActionOrchestrator genericActionOrchestrator;
     @Autowired(required = false)
     private ActionRegistry actionRegistry;
+    @Autowired(required = false)
+    private com.attendance.module.chatbot.service.prompt.PromptContextAssembler promptContextAssembler;
 
     private static final Pattern SUGGEST_ACTION_PATTERN =
             Pattern.compile("\\[\\[SUGGEST_ACTION:([A-Z0-9_]+)\\]\\]", Pattern.CASE_INSENSITIVE);
@@ -470,8 +472,10 @@ public class PolicyChatService {
             }
         }
 
-        if (queryExecution != null && queryExecution.status() != QueryPlanExecutor.ResolutionStatus.ANSWER) {
-            log.info("[DUONG_1_DATABASE_ENGINE] Trả về trực tiếp trạng thái đặc biệt: {}", queryExecution.status());
+        boolean llmAvailable = chatClient != null && chatClient.isAvailable();
+        if (queryExecution != null && queryExecution.status() != QueryPlanExecutor.ResolutionStatus.ANSWER
+                && (!llmAvailable || queryExecution.status() == QueryPlanExecutor.ResolutionStatus.DATA_CONFLICT)) {
+            log.info("[DUONG_1_DATABASE_ENGINE] Trả về trực tiếp trạng thái đặc biệt (offline/conflict): {}", queryExecution.status());
             return ChatResponse.builder()
                     .reply(ConversationReplyComposer.compose(queryExecution))
                     .fallback(false)
@@ -1042,6 +1046,25 @@ public class PolicyChatService {
             User currentUser,
             ActionConsultativeContext actionContext) {
         StringBuilder sb = new StringBuilder();
+        var assembler = resolvePromptAssembler();
+        var history = (conversationEntityMemory != null && currentUser != null && currentUser.getId() != null)
+                ? conversationEntityMemory.getRecentTurns(currentUser.getId())
+                : Collections.<com.attendance.module.chatbot.dto.ChatTurnItem>emptyList();
+        var turnSnap = (conversationEntityMemory != null && currentUser != null && currentUser.getId() != null)
+                ? conversationEntityMemory.getSnapshot(currentUser.getId()).orElse(null) : null;
+        var pendingDisamb = (conversationEntityMemory != null && currentUser != null && currentUser.getId() != null)
+                ? conversationEntityMemory.getPendingDisambiguation(currentUser.getId()).orElse(null) : null;
+        var factEnvelope = (queryPlanExecutor != null && queryExecution != null)
+                ? queryPlanExecutor.toFactEnvelope(queryExecution, currentUser) : null;
+        var actionEnvelope = toActionStateEnvelope(actionContext, currentUser);
+        var assemblyCtx = new com.attendance.module.chatbot.service.prompt.PromptAssemblyContext(
+                userMessage, currentUser, ctx, history, turnSnap, pendingDisamb,
+                factEnvelope, queryExecution, actionEnvelope, policyContext, Collections.emptyList(), null
+        );
+        String solidPrompt = assembler.assemble(assemblyCtx).renderedPrompt();
+        if (solidPrompt != null && !solidPrompt.isBlank()) {
+            return solidPrompt;
+        }
         if (currentUser != null && userPersonalContextService != null) {
             String personalContext = userPersonalContextService.formatContextForPrompt(currentUser);
             if (personalContext != null && !personalContext.isBlank()) {
@@ -1242,6 +1265,63 @@ public class PolicyChatService {
 
         sb.append("\n=== CÂU HỎI CỦA NHÂN VIÊN ===\n").append(userMessage);
         return sb.toString();
+    }
+
+    private com.attendance.module.chatbot.service.contract.ActionStateEnvelope toActionStateEnvelope(
+            ActionConsultativeContext actionContext,
+            User currentUser) {
+        if (actionContext == null) {
+            return null;
+        }
+        List<String> findings = new ArrayList<>();
+        findings.add(String.format("Người tiếp nhận phê duyệt theo phân cấp quản lý: Quản lý trực tiếp %s (Email công vụ: %s) - Phòng ban: %s",
+                actionContext.managerName(), actionContext.managerEmail(), actionContext.managerDepartment()));
+        if ("CREATE_LEAVE_REQUEST".equals(actionContext.actionType())) {
+            findings.add(String.format("Số dư phép năm khả dụng hiện tại: %d ngày", actionContext.availableLeaveDays()));
+        }
+        if (actionContext.requestedDates() != null) {
+            findings.add(String.format("Mốc thời gian nhân viên đề cập: %s", actionContext.requestedDates()));
+            if (actionContext.shiftSummary() != null) {
+                findings.add(String.format("Lịch ca phân bổ thực tế vào mốc ngày này: %s", actionContext.shiftSummary()));
+            }
+            if (actionContext.isAllHoles() || !actionContext.hasShiftAssigned()) {
+                findings.add("TÌNH TRẠNG LỊCH TRÌNH: Vào mốc ngày nhân viên yêu cầu, nhân viên KHÔNG CÓ CA LÀM VIỆC ĐƯỢC PHÂN CÔNG trên hệ thống. Nhân viên KHÔNG BẮT BUỘC PHẢI NỘP ĐƠN NGHỈ và KHÔNG BỊ TRỪ PHÉP hay tính nghỉ không hưởng lương.");
+            } else {
+                findings.add(String.format("Số ngày công trừ phép dự kiến: %d ngày | Hình thức đề xuất: %s",
+                        actionContext.deductibleWorkingDays(), actionContext.recommendedLeaveType()));
+                if (actionContext.isShortNotice()) {
+                    findings.add(String.format("Lưu ý thời hạn báo trước: Còn %.1f giờ (dưới 24h quy định).", actionContext.advanceNoticeHours()));
+                }
+            }
+        }
+        if (actionContext.identifiedReason() != null && !actionContext.identifiedReason().isBlank()
+                && !actionContext.identifiedReason().equalsIgnoreCase("Việc cá nhân")) {
+            findings.add(String.format("Lý do nhân viên đã nêu trong hội thoại: %s (ĐÃ RÕ RÀNG, TUYỆT ĐỐI KHÔNG HỎI LẠI LÝ DO NÀY!)",
+                    actionContext.identifiedReason()));
+        }
+        String lifecycleState = actionContext.missingSlots().isEmpty() ? "CONSULTATIVE_READY" : "AWAITING_SLOTS";
+        return new com.attendance.module.chatbot.service.contract.ActionStateEnvelope(
+                actionContext.actionType(),
+                actionContext.actionTitle(),
+                lifecycleState,
+                null,
+                actionContext.missingSlots(),
+                findings,
+                composeActionConsultativeFallback(actionContext, currentUser)
+        );
+    }
+
+    private com.attendance.module.chatbot.service.prompt.PromptContextAssembler resolvePromptAssembler() {
+        if (promptContextAssembler != null) {
+            return promptContextAssembler;
+        }
+        return new com.attendance.module.chatbot.service.prompt.PromptContextAssembler(List.of(
+                new com.attendance.module.chatbot.service.prompt.contributor.ConversationStateContributor(),
+                new com.attendance.module.chatbot.service.prompt.contributor.DomainSchemaCatalogContributor(actionRegistry),
+                new com.attendance.module.chatbot.service.prompt.contributor.RequesterScopeContributor(userPersonalContextService),
+                new com.attendance.module.chatbot.service.prompt.contributor.CoreEnvelopeContributor(),
+                new com.attendance.module.chatbot.service.prompt.contributor.KnowledgeRagContributor()
+        ));
     }
 
     private String processActionSuggestionMarker(String rawReply, User currentUser) {

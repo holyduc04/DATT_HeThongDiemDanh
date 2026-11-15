@@ -7,7 +7,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** Gives verified query results a conversational voice without asking a model to rewrite facts. */
-final class ConversationReplyComposer {
+public final class ConversationReplyComposer {
     private static final Pattern GREETING = Pattern.compile("^Chào [^\\n]+,\\s*\\n\\s*\\n");
     private static final Pattern DIRECTORY_HEADING = Pattern.compile("^Thông tin danh bạ công vụ của \\*\\*(.+?)\\*\\*:");
     private static final Pattern HELLO = Pattern.compile("(?iu)^(?:xin chào|chào|hello|hi|hey)(?:\\s+(?:bạn|bot))?[!?.\\s]*$");
@@ -27,7 +27,7 @@ final class ConversationReplyComposer {
         return null;
     }
 
-    static String compose(QueryPlanExecutor.ExecutionResult result) {
+    public static String compose(QueryPlanExecutor.ExecutionResult result) {
         if (result == null || result.renderedAnswer() == null || result.renderedAnswer().isBlank()) {
             return result != null ? result.renderedAnswer() : null;
         }
