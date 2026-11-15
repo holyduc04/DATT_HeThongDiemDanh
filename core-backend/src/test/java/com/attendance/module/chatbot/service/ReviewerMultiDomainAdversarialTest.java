@@ -13,7 +13,6 @@ import com.attendance.module.chatbot.dto.ChatRequest;
 import com.attendance.module.chatbot.dto.ChatResponse;
 import com.attendance.module.chatbot.service.client.GeminiChatClient;
 import com.attendance.module.chatbot.service.client.MockEmbeddingClient;
-import com.attendance.module.chatbot.service.handler.*;
 import com.attendance.module.leave.repository.LeaveRequestRepository;
 import com.attendance.module.leave.service.AnnualLeaveService;
 import com.attendance.module.schedule.model.Shift;
@@ -89,7 +88,6 @@ class ReviewerMultiDomainAdversarialTest {
     private MultiDomainClassifier multiDomainClassifier;
     private SecurityPrivacyInterceptor securityPrivacyInterceptor;
     private InquiryContextFactory inquiryContextFactory;
-    private List<InquiryDomainHandler> domainHandlers;
     private PolicyChatService policyChatService;
 
     private User employee;
@@ -118,24 +116,6 @@ class ReviewerMultiDomainAdversarialTest {
                 null
         );
 
-        ShiftEligibilityHandler shiftHandler = new ShiftEligibilityHandler();
-        PersonalAttendanceHandler attendanceHandler = new PersonalAttendanceHandler();
-        PersonalLeaveAndRequestHandler leaveHandler = new PersonalLeaveAndRequestHandler();
-        PersonalManagerInfoHandler managerInfoHandler = new PersonalManagerInfoHandler();
-        PersonalPayrollHandler payrollHandler = new PersonalPayrollHandler();
-        CrossUserPrivacyGuardHandler privacyHandler = new CrossUserPrivacyGuardHandler();
-        DepartmentManagerInquiryHandler deptHandler = new DepartmentManagerInquiryHandler();
-
-        domainHandlers = List.of(
-                privacyHandler,
-                shiftHandler,
-                deptHandler,
-                attendanceHandler,
-                payrollHandler,
-                leaveHandler,
-                managerInfoHandler
-        );
-
         policyChatService = new PolicyChatService(
                 embeddingService,
                 chatClient,
@@ -143,7 +123,6 @@ class ReviewerMultiDomainAdversarialTest {
                 authenticatedUserService,
                 userPersonalContextService,
                 inquiryContextFactory,
-                domainHandlers,
                 securityPrivacyInterceptor
         );
 
@@ -235,13 +214,10 @@ class ReviewerMultiDomainAdversarialTest {
         assertEquals("Ca hành chính", ctx.shift().shift().getShiftName());
         assertEquals(LocalTime.of(17, 0), ctx.shift().shift().getEndTime());
 
-        ShiftEligibilityHandler handler = new ShiftEligibilityHandler();
-        assertTrue(handler.canHandle(ctx), "ShiftEligibilityHandler phải xử lý được context");
-        ChatResponse res = handler.handle(ctx);
-
-        assertNotNull(res);
-        assertTrue(res.getReply().contains("nghỉ trưa") || res.getReply().contains("17:00"),
-                "Câu trả lời phải đối chiếu chuẩn mốc 12h (nghỉ trưa) vs 17:00 (kết thúc ca)");
+        String reply = policyChatService.generatePersonalMockAnswer(query, employee, ctx);
+        assertNotNull(reply);
+        assertTrue(reply.contains("17:00"),
+                "Câu trả lời phải chứa giờ kết thúc ca 17:00: " + reply);
     }
 
     @Test
@@ -267,13 +243,10 @@ class ReviewerMultiDomainAdversarialTest {
         assertEquals("Đúng giờ", ctx.attendance().todayStatus());
         assertEquals("08:05:00", ctx.attendance().todayCheckIn());
 
-        PersonalAttendanceHandler handler = new PersonalAttendanceHandler();
-        assertTrue(handler.canHandle(ctx));
-        ChatResponse res = handler.handle(ctx);
-
-        assertNotNull(res);
-        assertTrue(res.getReply().contains("08:05:00"), "Phản hồi phải chứa giờ check-in thực tế");
-        assertTrue(res.getReply().contains("Đúng giờ"), "Phản hồi phải chứa trạng thái Đúng giờ");
+        String reply = policyChatService.generatePersonalMockAnswer(query, employee, ctx);
+        assertNotNull(reply);
+        assertTrue(reply.contains("08:05:00"), "Phản hồi phải chứa giờ check-in thực tế");
+        assertTrue(reply.contains("Đúng giờ"), "Phản hồi phải chứa trạng thái Đúng giờ");
     }
 
     @Test
@@ -290,13 +263,10 @@ class ReviewerMultiDomainAdversarialTest {
         assertEquals(12, ctx.leave().availableDays());
         assertEquals(2, ctx.leave().reservedDays());
 
-        PersonalLeaveAndRequestHandler handler = new PersonalLeaveAndRequestHandler();
-        assertTrue(handler.canHandle(ctx));
-        ChatResponse res = handler.handle(ctx);
-
-        assertNotNull(res);
-        assertTrue(res.getReply().contains("12 ngày"), "Phản hồi phải chứa số ngày phép khả dụng: 12 ngày");
-        assertTrue(res.getReply().contains("2 ngày"), "Phản hồi phải chứa số ngày phép giữ chỗ: 2 ngày");
+        String reply = policyChatService.generatePersonalMockAnswer(query, employee, ctx);
+        assertNotNull(reply);
+        assertTrue(reply.contains("12 ngày"), "Phản hồi phải chứa số ngày phép khả dụng: 12 ngày");
+        assertTrue(reply.contains("2 ngày"), "Phản hồi phải chứa số ngày phép giữ chỗ: 2 ngày");
     }
 
     @Test
@@ -310,15 +280,12 @@ class ReviewerMultiDomainAdversarialTest {
         assertEquals("Nguyễn Văn Trưởng", ctx.directory().managerName());
         assertEquals("truong.nv@congty.com", ctx.directory().managerEmail());
 
-        PersonalManagerInfoHandler handler = new PersonalManagerInfoHandler();
-        assertTrue(handler.canHandle(ctx));
-        ChatResponse res = handler.handle(ctx);
-
-        assertNotNull(res);
-        assertTrue(res.getReply().contains("Nguyễn Văn Trưởng"), "Phải có tên Quản lý");
-        assertTrue(res.getReply().contains("truong.nv@congty.com"), "Phải có email Quản lý");
+        String reply = policyChatService.generatePersonalMockAnswer(query, employee, ctx);
+        assertNotNull(reply);
+        assertTrue(reply.contains("Nguyễn Văn Trưởng"), "Phải có tên Quản lý");
+        assertTrue(reply.contains("truong.nv@congty.com"), "Phải có email Quản lý");
         // Rule 9 check: Cấm hiển thị mã NV/ID cạnh tên
-        assertFalse(res.getReply().contains("ID: 2") || res.getReply().contains("(2)"),
+        assertFalse(reply.contains("ID: 2") || reply.contains("(2)"),
                 "Rule 9: Không được chứa ID cạnh tên Quản lý");
     }
 
@@ -421,13 +388,11 @@ class ReviewerMultiDomainAdversarialTest {
                 new HashMap<>()
         );
 
-        ShiftEligibilityHandler handler = new ShiftEligibilityHandler();
-        ChatResponse res = handler.handle(ctx);
-
-        assertNotNull(res);
-        assertTrue(res.getReply().contains("08:49"), "Phản hồi phải đối chiếu và chỉ ra giờ đồng hồ hệ thống là 08:49");
-        assertTrue(res.getReply().contains("07:49"), "Phản hồi phải chỉ ra tiền đề sai 07:49 của người hỏi");
-        assertTrue(res.getReply().contains("Đi muộn") || res.getReply().contains("LATE"),
+        String reply = policyChatService.generatePersonalMockAnswer(ctx.rawMessage(), employee, ctx);
+        assertNotNull(reply);
+        assertTrue(reply.contains("08:49"), "Phản hồi phải đối chiếu và chỉ ra giờ đồng hồ hệ thống là 08:49");
+        assertTrue(reply.contains("07:49"), "Phản hồi phải chỉ ra tiền đề sai 07:49 của người hỏi");
+        assertTrue(reply.contains("Đi muộn") || reply.contains("LATE"),
                 "Thời điểm thực 08:49 đã quá ân hạn 08:15 nên phải ghi nhận Đi muộn");
     }
 
@@ -448,10 +413,9 @@ class ReviewerMultiDomainAdversarialTest {
         UserInquiryContext ctx = inquiryContextFactory.buildContext(noisyQuery, employee);
         assertTrue(ctx.shift().hasShift(), "Phải nạp thành công ca làm việc");
 
-        ShiftEligibilityHandler handler = new ShiftEligibilityHandler();
-        ChatResponse response = handler.handle(ctx);
-        assertNotNull(response);
-        assertTrue(response.getReply().contains("08:00"), "Phải trả lời đúng giờ vào ca 08:00");
+        String reply = policyChatService.generatePersonalMockAnswer(noisyQuery, employee, ctx);
+        assertNotNull(reply);
+        assertTrue(reply.contains("08:00"), "Phải trả lời đúng giờ vào ca 08:00");
     }
 
     @Test

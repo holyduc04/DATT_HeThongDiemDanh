@@ -20,7 +20,6 @@ import com.attendance.module.chatbot.engine.security.*;
 import com.attendance.module.chatbot.service.client.GeminiChatClient;
 import com.attendance.module.chatbot.service.client.ChatModelClient;
 import com.attendance.module.chatbot.service.client.ChatModelClientFactory;
-import com.attendance.module.chatbot.service.handler.InquiryDomainHandler;
 import com.attendance.module.leave.model.LeaveRequest;
 import com.attendance.module.schedule.model.Shift;
 import com.attendance.module.system.model.Policy;
@@ -56,7 +55,6 @@ public class PolicyChatService {
     private final AuthenticatedUserService authenticatedUserService;
     private final UserPersonalContextService userPersonalContextService;
     private final InquiryContextFactory inquiryContextFactory;
-    private final List<InquiryDomainHandler> domainHandlers;
     private final SecurityPrivacyInterceptor securityPrivacyInterceptor;
     private final QueryPlanExecutor queryPlanExecutor;
     @Autowired(required = false)
@@ -95,7 +93,6 @@ public class PolicyChatService {
             AuthenticatedUserService authenticatedUserService,
             UserPersonalContextService userPersonalContextService,
             @Autowired(required = false) InquiryContextFactory inquiryContextFactory,
-            @Autowired(required = false) List<InquiryDomainHandler> domainHandlers,
             @Autowired(required = false) SecurityPrivacyInterceptor securityPrivacyInterceptor,
             @Autowired(required = false) QueryPlanExecutor queryPlanExecutor) {
         this.embeddingService = embeddingService;
@@ -104,9 +101,6 @@ public class PolicyChatService {
         this.authenticatedUserService = authenticatedUserService;
         this.userPersonalContextService = userPersonalContextService;
         this.inquiryContextFactory = inquiryContextFactory;
-        this.domainHandlers = domainHandlers != null
-                ? domainHandlers.stream().sorted(Comparator.comparingInt(InquiryDomainHandler::getOrder)).toList()
-                : Collections.emptyList();
         this.securityPrivacyInterceptor = (securityPrivacyInterceptor != null)
                 ? securityPrivacyInterceptor
                 : new SecurityPrivacyInterceptor();
@@ -121,12 +115,11 @@ public class PolicyChatService {
             AuthenticatedUserService authenticatedUserService,
             UserPersonalContextService userPersonalContextService,
             @Autowired(required = false) InquiryContextFactory inquiryContextFactory,
-            @Autowired(required = false) List<InquiryDomainHandler> domainHandlers,
             @Autowired(required = false) SecurityPrivacyInterceptor securityPrivacyInterceptor,
             @Autowired(required = false) QueryPlanExecutor queryPlanExecutor,
             ChatModelClientFactory chatModelClientFactory) {
         this(embeddingService, geminiChatClient, policyRepository, authenticatedUserService,
-                userPersonalContextService, inquiryContextFactory, domainHandlers,
+                userPersonalContextService, inquiryContextFactory,
                 securityPrivacyInterceptor, queryPlanExecutor);
         this.chatClient = chatModelClientFactory.getClient();
     }
@@ -138,10 +131,9 @@ public class PolicyChatService {
             AuthenticatedUserService authenticatedUserService,
             UserPersonalContextService userPersonalContextService,
             InquiryContextFactory inquiryContextFactory,
-            List<InquiryDomainHandler> domainHandlers,
             SecurityPrivacyInterceptor securityPrivacyInterceptor) {
         this(embeddingService, chatClient, policyRepository, authenticatedUserService, userPersonalContextService,
-                inquiryContextFactory, domainHandlers, securityPrivacyInterceptor, null);
+                inquiryContextFactory, securityPrivacyInterceptor, null);
     }
 
     public PolicyChatService(
@@ -150,7 +142,7 @@ public class PolicyChatService {
             PolicyRepository policyRepository,
             AuthenticatedUserService authenticatedUserService,
             UserPersonalContextService userPersonalContextService) {
-        this(embeddingService, chatClient, policyRepository, authenticatedUserService, userPersonalContextService, null, null, null, null);
+        this(embeddingService, chatClient, policyRepository, authenticatedUserService, userPersonalContextService, null, null, null);
     }
 
     @Transactional
@@ -533,21 +525,6 @@ public class PolicyChatService {
         }
 
         boolean isStructuredRelationalOrFilterQuery = isComplexStructuredQuery(queryExecution);
-
-        // 3.5. Xử lý qua Domain Handlers nếu chỉ có 1 domain đơn lẻ và không có chat model
-        if ((chatClient == null || !chatClient.isAvailable()) && inquiryContext != null && domainHandlers != null && !domainHandlers.isEmpty()) {
-            if (inquiryContext.activeDomains().size() == 1 && !inquiryContext.activeDomains().contains(BusinessDomain.SYSTEM)) {
-                for (InquiryDomainHandler handler : domainHandlers) {
-                    if (handler.canHandle(inquiryContext)) {
-                        log.info("Handled by Domain Handler: {}", handler.getClass().getSimpleName());
-                        ChatResponse response = handler.handle(inquiryContext);
-                        if (response != null) {
-                            return response;
-                        }
-                    }
-                }
-            }
-        }
 
         // 4. Tìm kiếm vector quy chế (RAG Retrieval) — bỏ qua nếu là câu tán gẫu không mang từ khóa nghiệp vụ/quy chế
         Set<Long> authorizedPolicyIds = resolveAuthorizedPolicyIds(currentUser);
@@ -1385,11 +1362,19 @@ public class PolicyChatService {
 
         String fullName = (summary != null) ? summary.fullName() : (user.getFullName() != null ? user.getFullName() : "Cán bộ nhân viên");
         String deptName = (summary != null) ? summary.departmentName() : (user.getDepartmentEntity() != null ? user.getDepartmentEntity().getDepartmentName() : "Phòng ban");
-        String mgrName = (summary != null) ? summary.managerName() : "Chưa cập nhật";
-        String mgrEmail = (summary != null) ? summary.managerEmail() : "Chưa cập nhật";
-        String todayStatus = (summary != null) ? summary.todayStatus() : (ctx != null ? ctx.attendance().todayStatus() : "Chưa chấm công");
-        String todayCheckIn = (summary != null) ? summary.todayCheckIn() : (ctx != null ? ctx.attendance().todayCheckIn() : "Chưa check-in");
-        String todayCheckOut = (summary != null) ? summary.todayCheckOut() : (ctx != null ? ctx.attendance().todayCheckOut() : "Chưa check-out");
+        String mgrName = (summary != null) ? summary.managerName()
+                : (ctx != null && ctx.directory() != null ? ctx.directory().managerName() : "Chưa cập nhật");
+        String mgrEmail = (summary != null) ? summary.managerEmail()
+                : (ctx != null && ctx.directory() != null ? ctx.directory().managerEmail() : "Chưa cập nhật");
+        boolean hasCtxAttendance = ctx != null && ctx.attendance() != null
+                && (!"Chưa chấm công".equals(ctx.attendance().todayStatus())
+                || !"Chưa check-in".equals(ctx.attendance().todayCheckIn()));
+        String todayStatus = hasCtxAttendance ? ctx.attendance().todayStatus()
+                : (summary != null ? summary.todayStatus() : (ctx != null ? ctx.attendance().todayStatus() : "Chưa chấm công"));
+        String todayCheckIn = hasCtxAttendance ? ctx.attendance().todayCheckIn()
+                : (summary != null ? summary.todayCheckIn() : (ctx != null ? ctx.attendance().todayCheckIn() : "Chưa check-in"));
+        String todayCheckOut = hasCtxAttendance ? ctx.attendance().todayCheckOut()
+                : (summary != null ? summary.todayCheckOut() : (ctx != null ? ctx.attendance().todayCheckOut() : "Chưa check-out"));
         int workingDays = (summary != null) ? summary.workingDaysThisMonth() : (ctx != null ? ctx.attendance().monthWorkingDays() : 0);
         int lateCount = (summary != null) ? summary.lateCountThisMonth() : (ctx != null ? ctx.attendance().monthLateCount() : 0);
         int availableDays = (summary != null && summary.annualLeaveAvailableDays() != null)
@@ -1428,7 +1413,7 @@ public class PolicyChatService {
 
                 if (domains.contains(BusinessDomain.PAYROLL)) {
                     String sal = ctx.payroll().baseSalary().isPresent()
-                            ? com.attendance.module.chatbot.service.handler.PersonalPayrollHandler.formatCurrency(ctx.payroll().baseSalary().get())
+                            ? PayrollSummaryContext.formatCurrency(ctx.payroll().baseSalary().get())
                             : "Chưa cấu hình";
                     multi.append(String.format("💰 **Mức lương cơ bản:** %s (Công chuẩn: %.1f ngày)\n",
                             sal, ctx.payroll().standardWorkingDays()));
@@ -1450,7 +1435,7 @@ public class PolicyChatService {
             // 1.2 Câu hỏi đơn miền PAYROLL
             if (domains.contains(BusinessDomain.PAYROLL)) {
                 Optional<Double> baseSalaryOpt = ctx.payroll().baseSalary();
-                Optional<Double> claimedSalaryOpt = com.attendance.module.chatbot.service.handler.PersonalPayrollHandler.extractClaimedAmount(userMessage);
+                Optional<Double> claimedSalaryOpt = PayrollSummaryContext.extractClaimedAmount(userMessage);
 
                 if (baseSalaryOpt.isEmpty()) {
                     return String.format(
@@ -1474,21 +1459,21 @@ public class PolicyChatService {
                         return String.format(
                                 "Chào %s,\n\nChính xác bạn nhé! Mức lương cơ bản hiện tại của bạn trên hệ thống là **%s**.",
                                 fullName,
-                                com.attendance.module.chatbot.service.handler.PersonalPayrollHandler.formatCurrency(actual)
+                                PayrollSummaryContext.formatCurrency(actual)
                         );
                     } else {
                         return String.format(
                                 "Chào %s,\n\nThông tin chưa chính xác bạn nhé! Theo hồ sơ hợp đồng hiện hành trên hệ thống, mức lương cơ bản của bạn là **%s** (chứ không phải %s).",
                                 fullName,
-                                com.attendance.module.chatbot.service.handler.PersonalPayrollHandler.formatCurrency(actual),
-                                com.attendance.module.chatbot.service.handler.PersonalPayrollHandler.formatCurrency(claimed)
+                                PayrollSummaryContext.formatCurrency(actual),
+                                PayrollSummaryContext.formatCurrency(claimed)
                         );
                     }
                 }
                 return String.format(
                         "Chào %s,\n\nTheo hồ sơ hợp đồng hiện hành trên hệ thống, mức lương cơ bản của bạn là **%s**.\n- Số ngày công chuẩn tháng %d/%d: **%.1f ngày**.",
                         fullName,
-                        com.attendance.module.chatbot.service.handler.PersonalPayrollHandler.formatCurrency(actual),
+                        PayrollSummaryContext.formatCurrency(actual),
                         ctx.payroll().month(),
                         ctx.payroll().year(),
                         ctx.payroll().standardWorkingDays()
@@ -1510,9 +1495,10 @@ public class PolicyChatService {
             }
 
             // 1.4 Câu hỏi đơn miền AUTH: chỉ trả Trưởng phòng khi người dùng thực sự hỏi về quản lý của mình
-            if (domains.contains(BusinessDomain.AUTH)
-                    && userPersonalContextService != null
-                    && userPersonalContextService.detectTargetAttribute(userMessage) == AttributeKey.LINE_MANAGER) {
+            boolean asksLineManager = userPersonalContextService != null
+                    ? userPersonalContextService.detectTargetAttribute(userMessage) == AttributeKey.LINE_MANAGER
+                    : (userMessage != null && (userMessage.toLowerCase().contains("quản lý") || userMessage.toLowerCase().contains("trưởng phòng")));
+            if (domains.contains(BusinessDomain.AUTH) && asksLineManager) {
                 if ("Chưa cập nhật".equals(mgrName)) {
                     return String.format(
                             "Chào %s, hiện tại thông tin Trưởng phòng quản lý trực tiếp tại bộ phận %s chưa được cấu hình trên hệ thống. Bạn có thể tra cứu đầu mối Phòng Nhân sự trong danh bạ công vụ để được hỗ trợ.",
@@ -1525,6 +1511,43 @@ public class PolicyChatService {
                                 + "- **Email liên hệ:** %s\n\n"
                                 + "Bạn có thể dùng email công vụ trên để trao đổi trực tiếp với Trưởng phòng.",
                         fullName, deptName, mgrName, mgrEmail
+                );
+            }
+
+            // 1.5 Câu hỏi đơn miền SCHEDULE (dùng CheckInWindow - Time Window)
+            if (domains.contains(BusinessDomain.SCHEDULE)) {
+                if (ctx.shift() == null || !ctx.shift().hasShift()) {
+                    return String.format("Chào %s, hôm nay bạn chưa được phân ca làm việc nào trên hệ thống (hoặc là ngày nghỉ).", fullName);
+                }
+                Shift s = ctx.shift().shift();
+                LocalTime sysTime = ctx.temporal().systemNow().toLocalTime();
+                var win = ctx.shift().evaluateWindow(sysTime);
+                StringBuilder sb = new StringBuilder();
+                if (ctx.temporal().hasTimeDiscrepancy() && ctx.temporal().claimedTime().isPresent()) {
+                    sb.append(String.format("Đồng hồ hệ thống hiện tại là **%s** (không phải %s).\n\n",
+                            sysTime.format(TIME_FMT), ctx.temporal().claimedTime().get().format(TIME_FMT)));
+                }
+                sb.append(String.format("Ca làm việc hôm nay của bạn là **%s (%s - %s)** (hạn linh hoạt đầu giờ đến **%s**).\n",
+                        s.getShiftName(), s.getStartTime().format(TIME_FMT), s.getEndTime().format(TIME_FMT),
+                        win.graceDeadline().format(TIME_FMT)));
+                if (win.beforeWindow() || win.withinGraceWindow()) {
+                    sb.append("Hiện tại vẫn trong khung giờ điểm danh **Đúng giờ (ON_TIME)**.");
+                } else if (win.withinShiftWindow()) {
+                    sb.append("Hiện tại đã quá hạn ân hạn đầu giờ nên nếu điểm danh sẽ ghi nhận **Đi muộn (LATE)**.");
+                } else {
+                    sb.append("Hiện tại nằm ngoài khung giờ ca làm việc (**OUT_TIME**).");
+                }
+                return sb.toString().trim();
+            }
+
+            // 1.6 Câu hỏi đơn miền ATTENDANCE
+            if (domains.contains(BusinessDomain.ATTENDANCE)) {
+                return String.format(
+                        "Chào %s,\n\nThông tin chấm công hôm nay của bạn:\n"
+                                + "- Trạng thái: **%s**\n"
+                                + "- Check-in: **%s** | Check-out: **%s**\n"
+                                + "- Tháng này: Đã đi làm **%d ngày**, đi muộn **%d lần**.",
+                        fullName, todayStatus, todayCheckIn, todayCheckOut, workingDays, lateCount
                 );
             }
 

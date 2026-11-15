@@ -887,7 +887,7 @@ public class QueryPlanExecutor implements QueryExecutionPort {
     private String formatRankedValueWithUnit(AttributeKey attr, Object val) {
         if (val == null) return "Chưa có thông tin";
         if ((attr == AttributeKey.BASE_SALARY || attr == AttributeKey.PAYSLIP_SUMMARY) && val instanceof Number num) {
-            return com.attendance.module.chatbot.service.handler.PersonalPayrollHandler.formatCurrency(num.doubleValue());
+            return com.attendance.module.chatbot.context.PayrollSummaryContext.formatCurrency(num.doubleValue());
         }
         if (attr == AttributeKey.MONTHLY_LATE_COUNT && val instanceof Number num) {
             return formatNumberClean(num.doubleValue()) + " lần";
@@ -2016,7 +2016,7 @@ public class QueryPlanExecutor implements QueryExecutionPort {
     private String formatAttributeValue(AttributeKey attr, Object val) {
         if (val == null) return "Chưa có thông tin";
         if ((attr == AttributeKey.BASE_SALARY || attr == AttributeKey.PAYSLIP_SUMMARY) && val instanceof Number num) {
-            return com.attendance.module.chatbot.service.handler.PersonalPayrollHandler.formatCurrency(num.doubleValue());
+            return com.attendance.module.chatbot.context.PayrollSummaryContext.formatCurrency(num.doubleValue());
         }
         if (val instanceof com.attendance.enums.AttendanceStatus st) {
             String formatted = dataProvider.formatAttendanceStatus(st);

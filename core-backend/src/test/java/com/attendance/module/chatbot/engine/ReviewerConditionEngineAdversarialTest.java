@@ -449,7 +449,6 @@ class ReviewerConditionEngineAdversarialTest {
                 authService,
                 personalContextService,
                 contextFactory,
-                Collections.emptyList(),
                 new SecurityPrivacyInterceptor(),
                 executor
         );
@@ -936,7 +935,6 @@ class ReviewerConditionEngineAdversarialTest {
                 authService,
                 personalContextService,
                 contextFactory,
-                Collections.emptyList(),
                 new SecurityPrivacyInterceptor(),
                 executor
         );
@@ -1139,7 +1137,6 @@ class ReviewerConditionEngineAdversarialTest {
                 authService,
                 personalContextService,
                 contextFactory,
-                List.of(new com.attendance.module.chatbot.service.handler.PersonalManagerInfoHandler()),
                 new SecurityPrivacyInterceptor(),
                 executor
         );
@@ -1187,7 +1184,7 @@ class ReviewerConditionEngineAdversarialTest {
         PolicyChatService chatService = new PolicyChatService(
                 embeddingService, model, policyRepository, authService,
                 new UserPersonalContextService(attendanceRepository, annualLeaveService),
-                null, List.of(), new SecurityPrivacyInterceptor(), executor);
+                null, new SecurityPrivacyInterceptor(), executor);
 
         ChatResponse response = chatService.chat(ChatRequest.builder()
                 .message("cho tôi xin thông tin phòng nhân sự").build());
@@ -1217,7 +1214,7 @@ class ReviewerConditionEngineAdversarialTest {
         PolicyChatService chatService = new PolicyChatService(
                 Mockito.mock(PolicyEmbeddingService.class), model, Mockito.mock(PolicyRepository.class), authService,
                 new UserPersonalContextService(attendanceRepository, annualLeaveService),
-                null, List.of(), new SecurityPrivacyInterceptor(), executor);
+                null, new SecurityPrivacyInterceptor(), executor);
         ChatResponse response = chatService.chat(ChatRequest.builder()
                 .message("cho tôi xin thông tin Tổng giám đốc hoặc giám đốc chi nhánh của tôi").build());
         assertTrue(response.getReply().contains("director@congty.com"), response.getReply());
@@ -1312,7 +1309,7 @@ class ReviewerConditionEngineAdversarialTest {
         when(model.generateResponse(anyString(), anyString())).thenReturn("Hôm nay bạn chưa chấm công.");
         PolicyChatService service = new PolicyChatService(embeddingService, model, policyRepo,
                 authService, new UserPersonalContextService(attendanceRepository, annualLeaveService),
-                null, Collections.emptyList(), new SecurityPrivacyInterceptor(), executor);
+                null, new SecurityPrivacyInterceptor(), executor);
 
         ChatRequest first = new ChatRequest();
         first.setMessage("Tổng giám đốc của công ty là ai");
@@ -1446,7 +1443,7 @@ class ReviewerConditionEngineAdversarialTest {
         PolicyChatService chatService = new PolicyChatService(
                 Mockito.mock(PolicyEmbeddingService.class), model, Mockito.mock(PolicyRepository.class), authService,
                 new UserPersonalContextService(attendanceRepository, annualLeaveService),
-                null, List.of(), new SecurityPrivacyInterceptor(), executor);
+                null, new SecurityPrivacyInterceptor(), executor);
         ChatResponse response = chatService.chat(ChatRequest.builder()
                 .message("có thể cho t xin thông tin của lãnh đạo đơn vị không").build());
         assertTrue(response.getReply().contains("Vui lòng nêu") || response.getReply().contains("Bạn muốn"),
