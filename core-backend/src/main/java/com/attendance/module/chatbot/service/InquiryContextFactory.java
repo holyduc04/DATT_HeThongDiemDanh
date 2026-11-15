@@ -271,9 +271,13 @@ public class InquiryContextFactory {
 
         // Nếu câu hỏi về tác vụ, quy trình xin nghỉ, lý do, hoặc hỏi thông tin liên hệ/người duyệt của chính mình:
         // Chủ thể của tác vụ/vấn đề là SELF (chính người dùng), KHÔNG PHẢI tra cứu dữ liệu riêng tư của Quản lý.
+        // Lưu ý: Không chặn các câu hỏi dữ liệu cá nhân của đối tượng khác kiểu "giám đốc của tôi đã điểm danh chưa".
+        boolean asksOtherPersonStatus = message.matches("(?iu).*\\b(?:trưởng phòng|giám đốc|quản lý|sếp|đồng nghiệp)\\b.*")
+                && message.matches("(?iu).*(?:điểm danh|chấm công|check[- ]?in|check[- ]?out|đến chưa|có mặt|lịch làm|ca làm|nghỉ phép|ngày phép|lương).*")
+                && !message.matches("(?iu).*(?:liên hệ ai|gặp ai|ai duyệt|báo cho ai|hỏi ai|ai là người duyệt|quản lý của tôi là ai).*");
         boolean isWorkflowOrSelfContact = message.matches("(?iu).*(?:tôi|mình|em|xin nghỉ|nghỉ phép|đổi ca|giải trình|quên chấm công|tạo đơn|lập đơn|lý do|liên hệ ai|gặp ai|ai duyệt|báo cho ai|hỏi ai|ai là người duyệt|quản lý của tôi).*");
-        boolean isPrivateTargetQuery = message.matches("(?iu).*(?:chấm công của|lịch sử của|giờ vào của|giờ ra của|bảng lương của|ngày phép của|dữ liệu của)\\s+(?:sếp|quản lý|trưởng phòng|anh|chị|đồng nghiệp).*");
-        if (isWorkflowOrSelfContact && !isPrivateTargetQuery) {
+        boolean isPrivateTargetQuery = message.matches("(?iu).*(?:chấm công của|lịch sử của|giờ vào của|giờ ra của|bảng lương của|ngày phép của|dữ liệu của)\\s+(?:sếp|quản lý|trưởng phòng|giám đốc|anh|chị|đồng nghiệp).*");
+        if (isWorkflowOrSelfContact && !isPrivateTargetQuery && !asksOtherPersonStatus) {
             return SubjectContext.forSelf(currentUser);
         }
 

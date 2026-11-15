@@ -1,5 +1,17 @@
 # Changelog
 
+2026-11-15 ; Fix - Khắc Phục Toàn Bộ 18 Test Lỗi Của Chatbot Engine (309/309 PASS)
+
+#### Mô tả:
+- **Sửa lỗi cốt lõi tại `core-backend`:**
+  - Ngăn nhận nhầm câu hỏi về người khác sang bản thân (`InquiryContextFactory`, `QueryPlanExecutor`), hỗ trợ tách câu đa miền qua `" và "` (`MultiDomainClassifier`), đảm bảo `EntitySchemaRegistry` khởi tạo schema đầy đủ khi chạy ngoài Spring DI và kiểm tra xung đột chức danh `JobTitle` cho trưởng phòng/giám đốc chi nhánh.
+  - Kích hoạt `isAuthoritativeDirectoryQuery(...)` trong `PolicyChatService` để giữ nguyên dữ liệu danh bạ chuẩn xác từ DB, tránh LLM ghi đè.
+  - Bổ sung stub `annualLeaveService.balance(...)` còn thiếu trong `ReviewerConditionEngineAdversarialTest`.
+- **Xác minh:**
+  - Toàn bộ **309/309** test trong `com/attendance/module/chatbot/**/*Test` PASS 100% (0 failures, 0 errors).
+
+---
+
 2026-11-15 ; Refactor - Tổng Quát Hóa Cơ Chế Temporal (`MONTH`), Truy Vấn Phiếu Lương Thực Tế & Loại Bỏ Hardcode Prompt/Advisory
 
 #### Mô tả:

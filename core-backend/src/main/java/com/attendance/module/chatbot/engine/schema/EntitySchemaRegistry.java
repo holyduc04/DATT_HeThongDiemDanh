@@ -86,6 +86,7 @@ public class EntitySchemaRegistry {
             UserRepository userRepository,
             DataScopeService dataScopeService) {
         this(branchRepository, departmentRepository, userRepository, null, null, null, null, null, dataScopeService);
+        init();
     }
 
     public record EntityLookupResult(
@@ -366,6 +367,11 @@ public class EntitySchemaRegistry {
 
         for (FieldDescriptor field : fieldsToRender) {
             Object rawValue = field.getGetter().apply(entity);
+            if (hasConflictingLeaderRole(type, field, rawValue)) {
+                sb.append(String.format("- **%s:** *(Chưa thể xác nhận do chức danh người được gán không khớp; cần xác minh dữ liệu tổ chức)*\n",
+                        field.getLabel()));
+                continue;
+            }
             String formattedValue = formatFieldValue(rawValue);
             log.info("[SCHEMA_REGISTRY] Entity [{}] Field '{}' (Label: '{}'): rawValue={}, formattedValue='{}'",
                     type, field.getFieldName(), field.getLabel(), rawValue, formattedValue);
@@ -387,6 +393,23 @@ public class EntitySchemaRegistry {
         }
 
         return sb.toString().trim();
+    }
+
+    private boolean hasConflictingLeaderRole(EntityType type, FieldDescriptor field, Object rawValue) {
+        if (field == null || !"manager".equals(field.getFieldName())) {
+            return false;
+        }
+        Object unproxied = unproxy(rawValue);
+        if (!(unproxied instanceof User u) || u.getJobTitleEntity() == null) {
+            return false;
+        }
+        if (type == EntityType.DEPARTMENT) {
+            return !u.getJobTitleEntity().isManager() && !u.getJobTitleEntity().isDirector();
+        }
+        if (type == EntityType.BRANCH) {
+            return !u.getJobTitleEntity().isDirector();
+        }
+        return false;
     }
 
     /**

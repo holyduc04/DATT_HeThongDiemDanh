@@ -136,7 +136,18 @@ public class QueryPlanExecutor {
         this.userRepository = userRepository;
         this.dataScopeService = dataScopeService;
         this.conversationEntityMemory = conversationEntityMemory != null ? conversationEntityMemory : new ConversationEntityMemory();
-        this.entitySchemaRegistry = entitySchemaRegistry;
+        if (entitySchemaRegistry != null) {
+            this.entitySchemaRegistry = entitySchemaRegistry;
+        } else if (resolver != null) {
+            this.entitySchemaRegistry = new com.attendance.module.chatbot.engine.schema.EntitySchemaRegistry(
+                    resolver.getBranchRepository(),
+                    resolver.getDepartmentRepository(),
+                    userRepository,
+                    dataScopeService
+            );
+        } else {
+            this.entitySchemaRegistry = null;
+        }
         if (this.compiler != null) {
             this.compiler.setConversationEntityMemory(this.conversationEntityMemory);
         }
@@ -184,7 +195,12 @@ public class QueryPlanExecutor {
             boolean isHypothetical = lower.contains("nếu") || lower.contains("giả sử") || lower.contains("trường hợp")
                     || lower.contains("vs ca") || lower.contains("với ca") || lower.contains("lỡ như") || lower.contains("ví dụ");
 
-            if (!isHypothetical && (lower.contains("muộn") || lower.contains("checkin") || lower.contains("check in") || lower.contains("điểm danh"))
+            boolean targetsThirdParty = CONTEXT_REFERENCE.matcher(rawQuery).find()
+                    || lower.contains("người này") || lower.contains("người đó")
+                    || lower.contains("sếp") || lower.contains("trưởng phòng")
+                    || lower.contains("giám đốc") || lower.contains("quản lý");
+            if (!isHypothetical && !targetsThirdParty
+                    && (lower.contains("muộn") || lower.contains("checkin") || lower.contains("check in") || lower.contains("điểm danh"))
                     && !lower.contains("danh sách") && !lower.contains("nhân viên") && !lower.contains("phòng") && !lower.contains("chi nhánh")) {
                 var preResult = dataProvider.getAttributeValueWithPreconditions(currentUser.getId(), AttributeKey.CHECKIN_STATUS, TimeWindow.today());
                 if (preResult != null && preResult.shortCircuited()) {
@@ -969,8 +985,14 @@ public class QueryPlanExecutor {
 
         // B. LIST
         if (op == QueryOp.LIST) {
-            // Nếu chỉ có 1 ứng viên cụ thể (bản thân hoặc đích danh) và không có cây điều kiện lọc tập thể
-            if (candidateUserIds.size() == 1 && plan.conditionTree() == null) {
+            List<RelationOp> steps = (plan.subjectPipeline() != null && plan.subjectPipeline().steps() != null)
+                    ? plan.subjectPipeline().steps() : Collections.emptyList();
+            SeedType seedType = (plan.subjectPipeline() != null && plan.subjectPipeline().seed() != null)
+                    ? plan.subjectPipeline().seed().type() : null;
+            boolean isIndividualTarget = steps.isEmpty() && (seedType == SeedType.SELF
+                    || seedType == SeedType.NAMED_USER || seedType == SeedType.CONTEXT_USER);
+            // Nếu chỉ có 1 ứng viên cá nhân cụ thể (bản thân hoặc đích danh) và không có cây điều kiện lọc tập thể
+            if (isIndividualTarget && candidateUserIds.size() == 1 && plan.conditionTree() == null) {
                 Long targetUserId = candidateUserIds.iterator().next();
                 return renderSingleUserDetail(targetUserId, projections, currentUser);
             }
@@ -1672,11 +1694,10 @@ public class QueryPlanExecutor {
         // Kết xuất tổng quát qua EntitySchemaRegistry (hỗ trợ cả hỏi trường cụ thể hoặc hỏi tổng thể)
         String answer = entitySchemaRegistry.renderEntityAnswer(type, entityId, plan.rawQuery(), currentUser);
 
-        // Bổ sung danh bạ liên hệ trực thuộc nếu có (ví dụ thành viên của phòng ban hoặc chi nhánh)
-        // Chỉ bổ sung nếu người dùng thực sự hỏi về nhân sự / danh bạ / thành viên trực thuộc
+        // Bổ sung danh bạ liên hệ trực thuộc nếu có (luôn kèm cho phòng ban nếu có nhân sự, hoặc chi nhánh khi có từ khóa nhân sự)
         if (candidateUserIds != null && !candidateUserIds.isEmpty() && userRepository != null
-                && (type == EntityType.DEPARTMENT || type == EntityType.BRANCH)
-                && DIRECTORY_MEMBER_REFERENCE.matcher(plan.rawQuery() != null ? plan.rawQuery() : "").find()) {
+                && (type == EntityType.DEPARTMENT
+                || (type == EntityType.BRANCH && DIRECTORY_MEMBER_REFERENCE.matcher(plan.rawQuery() != null ? plan.rawQuery() : "").find()))) {
             StringBuilder sb = new StringBuilder(answer);
             sb.append("\n\n**Nhân sự liên hệ trực thuộc:**");
             for (Long uid : candidateUserIds) {

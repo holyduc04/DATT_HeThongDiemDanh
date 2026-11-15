@@ -299,15 +299,19 @@ public class MultiDomainClassifier {
         }
         String trimmed = message.trim();
 
-        // Tránh bẻ đôi các cụm danh từ ghép như "chế độ và phúc lợi", "tiền lương và thưởng"
-        // Chỉ tách khi có dấu câu, chấm phẩy hoặc liên từ chuyển vế độc lập
-        String[] split = trimmed.split("(?i)[\\r\\n.?!;]+|;\\s*|\\s+(?:đồng thời|trong khi đó|mặt khác|sau đó|và\\s+(?:tôi|em|mình|anh|chị|chúng tôi|bạn))\\s+");
-        if (split.length > 1) {
-            for (String s : split) {
-                String seg = s.trim();
-                if (seg.length() >= 4) {
-                    segments.add(seg);
+        // Tránh bẻ đôi các cụm danh từ ghép ngắn ("chế độ và phúc lợi", "tiền lương và thưởng")
+        // Tách theo dấu câu hoặc liên từ chuyển vế độc lập; với "và", chỉ tách khi cả hai vế đủ dài làm mệnh đề độc lập (>= 10 ký tự)
+        String[] primarySplit = trimmed.split("(?i)[\\r\\n.?!;]+|,\\s+|\\s+(?:đồng thời|trong khi đó|mặt khác|sau đó|cũng như|ngoài ra)\\s+");
+        for (String part : primarySplit) {
+            String partTrimmed = part.trim();
+            if (partTrimmed.length() < 4) continue;
+            String[] andSplit = partTrimmed.split("(?i)\\s+và\\s+");
+            if (andSplit.length > 1 && java.util.Arrays.stream(andSplit).allMatch(s -> s.trim().length() >= 10)) {
+                for (String sub : andSplit) {
+                    segments.add(sub.trim());
                 }
+            } else {
+                segments.add(partTrimmed);
             }
         }
         if (segments.isEmpty()) {

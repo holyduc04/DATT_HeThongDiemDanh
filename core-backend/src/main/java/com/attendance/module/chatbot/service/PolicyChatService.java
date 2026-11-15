@@ -504,7 +504,7 @@ public class PolicyChatService {
 
         // Kết quả dữ liệu riêng tư của một người/nhóm khác đã được executor kiểm quyền.
         // Không để model viết lại câu trả lời bằng dữ liệu cá nhân của người đang hỏi.
-        if (isAuthoritativeProtectedQuery(queryExecution)) {
+        if (isAuthoritativeProtectedQuery(queryExecution) || isAuthoritativeDirectoryQuery(queryExecution)) {
             return ChatResponse.builder()
                     .reply(ConversationReplyComposer.compose(queryExecution))
                     .fallback(false)

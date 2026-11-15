@@ -105,6 +105,15 @@ class ReviewerConditionEngineAdversarialTest {
         userShiftScheduleRepository = Mockito.mock(UserShiftScheduleRepository.class);
         shiftRepository = Mockito.mock(ShiftRepository.class);
         annualLeaveService = Mockito.mock(AnnualLeaveService.class);
+        int curYear = LocalDate.now().getYear();
+        Mockito.lenient().when(annualLeaveService.balance(10L, curYear))
+                .thenReturn(new AnnualLeaveService.Balance(curYear, 12, 0, 0, 0, 0, 12));
+        Mockito.lenient().when(annualLeaveService.balance(20L, curYear))
+                .thenReturn(new AnnualLeaveService.Balance(curYear, 10, 0, 0, 0, 0, 10));
+        Mockito.lenient().when(annualLeaveService.balance(30L, curYear))
+                .thenReturn(new AnnualLeaveService.Balance(curYear, 8, 0, 0, 0, 0, 8));
+        Mockito.lenient().when(annualLeaveService.balance(40L, curYear))
+                .thenReturn(new AnnualLeaveService.Balance(curYear, 0, 0, 0, 0, 0, 0));
         leaveRequestRepository = Mockito.mock(LeaveRequestRepository.class);
         contractSalaryVersionRepository = Mockito.mock(ContractSalaryVersionRepository.class);
         dataScopeService = Mockito.mock(DataScopeService.class);

@@ -1,5 +1,26 @@
 # Core Backend Changelog
 
+2026-11-15 ; Fix - Khắc Phục Toàn Bộ 18 Test Lỗi Của Chatbot Engine (309/309 PASS)
+
+#### Mô tả:
+- **`InquiryContextFactory`:**
+  - Bổ sung kiểm tra `asksOtherPersonStatus` để các câu hỏi trạng thái của người khác (như *"giám đốc của tôi đã điểm danh chưa"*) không bị nhận nhầm thành `SubjectContext.forSelf(...)`.
+- **`MultiDomainClassifier`:**
+  - Cập nhật `extractQuerySegments(...)` tách mệnh đề qua dấu phẩy, liên từ và `" và "` khi các vế tách đủ dài (`>= 10` ký tự), không làm đứt cụm danh từ ngắn (như *"chế độ và phúc lợi"*).
+- **`QueryPlanExecutor` & `EntitySchemaRegistry`:**
+  - Khởi tạo fallback `EntitySchemaRegistry` kèm gọi `init()` trong constructor 4 tham số để môi trường ngoài Spring DI luôn có đủ 8 Entity Schemas.
+  - Bỏ qua short-circuit chấm công bản thân khi câu hỏi quy chiếu bên thứ ba (`CONTEXT_REFERENCE` hoặc đại từ/chức danh người khác).
+  - Trong nhánh `QueryOp.LIST`, chỉ gọi `renderSingleUserDetail(...)` khi mục tiêu thực sự là cá nhân đơn lẻ (`SELF` / `NAMED_USER` / `CONTEXT_USER` không có step quan hệ), đảm bảo danh sách thành viên phòng ban 1 người vẫn hiển thị đúng danh sách.
+  - Bổ sung `hasConflictingLeaderRole(...)` trong `EntitySchemaRegistry.renderEntityDetail(...)`: khi người được gán làm trưởng phòng/giám đốc chi nhánh mang chức danh `JobTitle` không khớp vai trò lãnh đạo, cảnh báo *"cần xác minh dữ liệu tổ chức"* thay vì hiển thị chức danh sai.
+- **`PolicyChatService`:**
+  - Kích hoạt `isAuthoritativeDirectoryQuery(queryExecution)` tại `chatInternal(...)` để kết quả danh bạ/phòng ban/lãnh đạo chuẩn xác từ `QueryPlanExecutor` không bị LLM ghi đè hoặc bịa thêm.
+- **`ReviewerConditionEngineAdversarialTest`:**
+  - Bổ sung stub `annualLeaveService.balance(...)` cho các user mock (`10L`, `20L`, `30L`, `40L`) còn thiếu trong test setup.
+- **Kiểm thử:**
+  - Chạy `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test"`: **309/309 PASS (0 failures, 0 errors, 0 skipped)**.
+
+---
+
 2026-11-15 ; Refactor - Tổng Quát Hóa Cơ Chế Temporal (`MONTH`), Truy Vấn Phiếu Lương Thực Tế & Loại Bỏ Hardcode Prompt/Advisory
 
 #### Mô tả:
