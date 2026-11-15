@@ -454,7 +454,10 @@ public class PolicyChatService {
                 && !userMessage.matches("(?iu).*(?:danh sách|nhân viên|của tôi|của mình|hôm nay tôi|tôi đã|quân số|ai làm|ai đi muộn).*");
 
         QueryPlanExecutor.ExecutionResult queryExecution = null;
-        if (hasBusinessOrDataKeyword && !isPurePolicyOrHypothetical && queryPlanExecutor != null && currentUser != null) {
+        boolean hasPendingDisambiguation = conversationEntityMemory != null && currentUser != null
+                && conversationEntityMemory.getPendingDisambiguation(currentUser.getId()).isPresent();
+        if ((hasBusinessOrDataKeyword || hasPendingDisambiguation)
+                && !isPurePolicyOrHypothetical && queryPlanExecutor != null && currentUser != null) {
             try {
                 log.info("\n======================================================\n[DUONG_1_DATABASE_ENGINE] BẮT ĐẦU THỰC THI TRUY VẤN CSDL\n- Người hỏi: {} (ID: {})\n- Câu hỏi: '{}'\n======================================================",
                         currentUser.getEmail(), currentUser.getId(), userMessage);

@@ -17,8 +17,9 @@
   - Kích hoạt `isAuthoritativeDirectoryQuery(queryExecution)` tại `chatInternal(...)` để kết quả danh bạ/phòng ban/lãnh đạo chuẩn xác từ `QueryPlanExecutor` không bị LLM ghi đè hoặc bịa thêm.
 - **`ReviewerConditionEngineAdversarialTest`:**
   - Bổ sung stub `annualLeaveService.balance(...)` cho các user mock (`10L`, `20L`, `30L`, `40L`) còn thiếu trong test setup.
+  - Bổ sung `PendingDisambiguation` trong `ConversationEntityMemory` (TTL 15 phút, cô lập theo cuộc hội thoại/user) và `continueDisambiguation(...)` / `renderDisambiguationPage(...)` trong `QueryPlanExecutor` cùng `hasPendingDisambiguation` trong `PolicyChatService`: khi có trên 5 người/đơn vị phù hợp (ví dụ 5/8), người dùng có thể nhắn *"hiển thị nốt"*, *"xem tiếp"*, *"chưa có người tôi tìm"* để xem các trang tiếp theo; nếu đã hiển thị hết toàn bộ danh sách mà vẫn chưa khớp, hệ thống báo rõ đã hiển thị đủ tổng số và hướng dẫn cung cấp email công vụ hoặc họ tên + phòng ban/chi nhánh chính xác hơn.
 - **Kiểm thử:**
-  - Chạy `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test"`: **309/309 PASS (0 failures, 0 errors, 0 skipped)**.
+  - Chạy `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test"`: **311/311 PASS (0 failures, 0 errors, 0 skipped)**.
 
 ---
 

@@ -950,4 +950,52 @@ class QueryPlanExecutorTest {
         assertTrue(result.renderedAnswer().contains("Phòng Kỹ thuật"), result.renderedAnswer());
         assertTrue(result.renderedAnswer().contains("Phòng Kinh doanh"), result.renderedAnswer());
     }
+
+    @Test
+    @DisplayName("Phân trang làm rõ (>5 người): hiển thị 5/8, xem tiếp 3 người còn lại, và phản hồi khi hết danh sách")
+    void shouldPaginateDisambiguationCandidatesBeyondFiveAndHandleExhaustionComplaint() {
+        List<com.attendance.module.chatbot.engine.subject.EntityRef> eightRefs = new java.util.ArrayList<>();
+        Set<Long> eightIds = new java.util.LinkedHashSet<>();
+        for (int i = 1; i <= 8; i++) {
+            long id = 200L + i;
+            eightIds.add(id);
+            eightRefs.add(com.attendance.module.chatbot.engine.subject.EntityRef.user(id, "Nguyễn Văn A"));
+            User u = User.builder().id(id).fullName("Nguyễn Văn A")
+                    .email("vana" + i + "@demo.local").jobTitle("Nhân viên").department("Phòng " + i).build();
+            when(userRepository.findById(id)).thenReturn(java.util.Optional.of(u));
+        }
+
+        StructuredQueryPlan plan = new StructuredQueryPlan(
+                "Nguyễn Văn A hôm nay điểm danh chưa",
+                new SubjectPipeline(SeedSpec.namedUser("Nguyễn Văn A"), List.of()),
+                null,
+                List.of(new ProjectionClause(AttributeKey.CHECKIN_STATUS, QueryOp.ASK, null, TimeWindow.today()))
+        );
+        when(compiler.compile(eq("Nguyễn Văn A hôm nay điểm danh chưa"), eq(currentUser))).thenReturn(plan);
+        when(resolver.resolve(any(), eq(currentUser)))
+                .thenReturn(new SubjectPipelineResolver.PipelineResolutionResult(
+                        plan.subjectPipeline(),
+                        new java.util.LinkedHashSet<>(eightRefs),
+                        Set.of(),
+                        eightIds,
+                        "8 người"
+                ));
+
+        // Lượt 1: hiển thị 5/8
+        var turn1 = executor.execute("Nguyễn Văn A hôm nay điểm danh chưa", currentUser);
+        assertEquals(QueryPlanExecutor.ResolutionStatus.CLARIFICATION, turn1.status());
+        assertTrue(turn1.renderedAnswer().contains("hiển thị 5/8 nhân sự đầu tiên"), turn1.renderedAnswer());
+        assertTrue(turn1.renderedAnswer().contains("3** nhân sự khác"), turn1.renderedAnswer());
+
+        // Lượt 2: user yêu cầu hiển thị nốt số nhân sự còn lại
+        var turn2 = executor.execute("hiển thị nốt 3 người còn lại đi", currentUser);
+        assertEquals(QueryPlanExecutor.ResolutionStatus.CLARIFICATION, turn2.status());
+        assertTrue(turn2.renderedAnswer().contains("**6–8/8** nhân sự phù hợp"), turn2.renderedAnswer());
+        assertTrue(turn2.renderedAnswer().contains("vana8@demo.local"), turn2.renderedAnswer());
+
+        // Lượt 3: user phàn nàn vẫn chưa có người đúng trong danh sách đã gửi
+        var turn3 = executor.execute("vẫn chưa có người tôi cần tìm trong danh sách trên", currentUser);
+        assertEquals(QueryPlanExecutor.ResolutionStatus.CLARIFICATION, turn3.status());
+        assertTrue(turn3.renderedAnswer().contains("Đã hiển thị toàn bộ **8** nhân sự phù hợp rồi"), turn3.renderedAnswer());
+    }
 }

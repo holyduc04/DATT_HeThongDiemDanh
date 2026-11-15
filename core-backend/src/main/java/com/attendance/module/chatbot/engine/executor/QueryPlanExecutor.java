@@ -64,6 +64,10 @@ public class QueryPlanExecutor {
             "(?iu)(?:^|\\s)(?:lãnh đạo|lanh dao|trưởng phòng|truong phong|quản lý|quan ly|sếp|sep|giám đốc chi nhánh|giam doc chi nhanh)(?=\\s|[?!.,;:]|$)");
     private static final Pattern COMPANY_LEADERSHIP_REFERENCE = Pattern.compile(
             "(?iu)(?:^|\\s)(?:tổng giám đốc|tong giam doc|ceo)(?=\\s|[?!.,;:]|$)");
+    private static final Pattern DISAMBIGUATION_CONTINUE_PATTERN = Pattern.compile(
+            "(?iu)(?:hiển thị nốt|hien thi not|xem tiếp|xem tiep|xem nốt|xem not|gửi nốt|gui not|gửi tiếp|gui tiep"
+                    + "|còn lại|con lai|những người khác|nhung nguoi khac|chưa có|chua co|không có trong danh sách"
+                    + "|khong co trong danh sach|không thấy|khong thay|không phải ai|khong phai ai|trang sau|tiếp theo|tiep theo|kế tiếp|ke tiep|danh sách còn|danh sach con)");
 
     public enum ResolutionStatus { ANSWER, CLARIFICATION, DATA_CONFLICT }
 
@@ -181,6 +185,13 @@ public class QueryPlanExecutor {
     }
 
     public ExecutionResult execute(String rawQuery, User currentUser) {
+        if (currentUser != null && currentUser.getId() != null && conversationEntityMemory != null
+                && rawQuery != null && DISAMBIGUATION_CONTINUE_PATTERN.matcher(rawQuery).find()) {
+            var pendingOpt = conversationEntityMemory.getPendingDisambiguation(currentUser.getId());
+            if (pendingOpt.isPresent()) {
+                return continueDisambiguation(pendingOpt.get(), currentUser);
+            }
+        }
         if (dataProvider != null && currentUser != null && currentUser.getId() != null && rawQuery != null) {
             String lower = rawQuery.toLowerCase();
             boolean isHypothetical = lower.contains("nếu") || lower.contains("giả sử") || lower.contains("trường hợp")
@@ -349,10 +360,13 @@ public class QueryPlanExecutor {
                 ? resolvedTarget.initialSeedEntities()
                 : Collections.emptySet();
 
-        String clarification = clarifyDirectoryTarget(plan, resolvedTarget);
+        String clarification = clarifyDirectoryTarget(plan, resolvedTarget, currentUser);
         if (clarification != null) {
             return new ExecutionResult(plan, Collections.emptySet(), Collections.emptySet(),
                     Collections.emptySet(), clarification, ResolutionStatus.CLARIFICATION);
+        }
+        if (conversationEntityMemory != null && currentUser != null && currentUser.getId() != null) {
+            conversationEntityMemory.clearPendingDisambiguation(currentUser.getId());
         }
         if (plan.subjectPipeline().steps().contains(RelationOp.BRANCH_MANAGER)
                 && resolvedTarget != null && resolvedTarget.finalEntities() != null
@@ -501,7 +515,8 @@ public class QueryPlanExecutor {
 
     private String clarifyDirectoryTarget(
             StructuredQueryPlan plan,
-            SubjectPipelineResolver.PipelineResolutionResult resolvedTarget) {
+            SubjectPipelineResolver.PipelineResolutionResult resolvedTarget,
+            User currentUser) {
         if (plan.subjectPipeline() == null || plan.subjectPipeline().seed() == null
                 || plan.projections().isEmpty()) return null;
 
@@ -521,30 +536,13 @@ public class QueryPlanExecutor {
         }
         if (seeds.size() > 1 && (seed.type() == SeedType.NAMED_USER
                 || seed.type() == SeedType.NAMED_DEPARTMENT || seed.type() == SeedType.NAMED_BRANCH)) {
-            String entityNoun = switch (seed.type()) {
-                case NAMED_USER -> "nhân sự";
-                case NAMED_DEPARTMENT -> "phòng ban";
-                case NAMED_BRANCH -> "chi nhánh";
-                default -> "mục";
-            };
             int maxDisplay = 5;
-            List<String> lines = seeds.stream()
-                    .limit(maxDisplay)
-                    .map(ref -> formatDisambiguationCandidate(seed.type(), ref))
-                    .filter(s -> s != null && !s.isBlank())
-                    .toList();
-            if (!lines.isEmpty()) {
-                String header = seeds.size() > maxDisplay
-                        ? String.format("Có **%d** %s phù hợp (hiển thị %d/%d %s đầu tiên):\n",
-                                seeds.size(), entityNoun, lines.size(), seeds.size(), entityNoun)
-                        : String.format("Có **%d** %s phù hợp:\n", seeds.size(), entityNoun);
-                String tail = seeds.size() > maxDisplay
-                        ? String.format("\n*(... và **%d** %s khác)*", seeds.size() - lines.size(), entityNoun)
-                        : "";
-                return header + String.join("\n", lines) + tail
-                        + "\n\nBạn vui lòng cho biết tên đầy đủ, email công vụ hoặc chi nhánh/phòng ban cần tra cứu.";
+            List<EntityRef> orderedSeeds = List.copyOf(seeds);
+            if (conversationEntityMemory != null && currentUser != null && currentUser.getId() != null) {
+                conversationEntityMemory.recordPendingDisambiguation(
+                        currentUser.getId(), seed.type(), orderedSeeds, Math.min(maxDisplay, orderedSeeds.size()));
             }
-            return String.format("Có nhiều %s phù hợp. Bạn vui lòng cho biết tên đầy đủ hoặc chi nhánh/phòng ban cần tra cứu.", entityNoun);
+            return renderDisambiguationPage(seed.type(), orderedSeeds, 0, maxDisplay);
         }
         if (seeds.size() > 1 && seed.type() == SeedType.CONTEXT_USER
                 && plan.targetCardinality() == null
@@ -574,6 +572,65 @@ public class QueryPlanExecutor {
             return "Bạn muốn hỏi lãnh đạo của đơn vị nào? Vui lòng nêu tên phòng ban hoặc chi nhánh.";
         }
         return null;
+    }
+
+    private ExecutionResult continueDisambiguation(
+            ConversationEntityMemory.PendingDisambiguation pending,
+            User currentUser) {
+        List<EntityRef> all = pending.allCandidates();
+        int offset = pending.nextOffset();
+        int maxDisplay = 5;
+        String entityNoun = disambiguationNoun(pending.seedType());
+        if (offset >= all.size()) {
+            conversationEntityMemory.clearPendingDisambiguation(currentUser.getId());
+            String exhausted = String.format(
+                    "Đã hiển thị toàn bộ **%d** %s phù hợp rồi. Nếu vẫn chưa thấy người hoặc đơn vị bạn cần tìm, có thể tên nhập chưa khớp hoặc nằm ngoài phạm vi danh bạ; bạn vui lòng cung cấp **email công vụ** hoặc **họ tên + phòng ban/chi nhánh** chính xác hơn.",
+                    all.size(), entityNoun);
+            return new ExecutionResult(null, Collections.emptySet(), Collections.emptySet(),
+                    Collections.emptySet(), exhausted, ResolutionStatus.CLARIFICATION);
+        }
+        int nextOffset = Math.min(offset + maxDisplay, all.size());
+        conversationEntityMemory.recordPendingDisambiguation(
+                currentUser.getId(), pending.seedType(), all, nextOffset);
+        String pageText = renderDisambiguationPage(pending.seedType(), all, offset, maxDisplay);
+        return new ExecutionResult(null, Collections.emptySet(), Collections.emptySet(),
+                Collections.emptySet(), pageText, ResolutionStatus.CLARIFICATION);
+    }
+
+    private String disambiguationNoun(SeedType seedType) {
+        return switch (seedType) {
+            case NAMED_USER -> "nhân sự";
+            case NAMED_DEPARTMENT -> "phòng ban";
+            case NAMED_BRANCH -> "chi nhánh";
+            default -> "mục";
+        };
+    }
+
+    private String renderDisambiguationPage(SeedType seedType, List<EntityRef> orderedSeeds, int offset, int maxDisplay) {
+        String entityNoun = disambiguationNoun(seedType);
+        int total = orderedSeeds.size();
+        int end = Math.min(offset + maxDisplay, total);
+        List<String> lines = orderedSeeds.subList(offset, end).stream()
+                .map(ref -> formatDisambiguationCandidate(seedType, ref))
+                .filter(s -> s != null && !s.isBlank())
+                .toList();
+        if (lines.isEmpty()) {
+            return String.format("Có nhiều %s phù hợp. Bạn vui lòng cho biết tên đầy đủ hoặc chi nhánh/phòng ban cần tra cứu.", entityNoun);
+        }
+        String header;
+        if (offset == 0) {
+            header = total > maxDisplay
+                    ? String.format("Có **%d** %s phù hợp (hiển thị %d/%d %s đầu tiên):\n", total, entityNoun, lines.size(), total, entityNoun)
+                    : String.format("Có **%d** %s phù hợp:\n", total, entityNoun);
+        } else {
+            header = String.format("Hiển thị tiếp **%d–%d/%d** %s phù hợp:\n", offset + 1, end, total, entityNoun);
+        }
+        int remaining = total - end;
+        String tail = remaining > 0
+                ? String.format("\n*(... và **%d** %s khác — bạn có thể nhắn \"xem tiếp\" để hiển thị thêm)*", remaining, entityNoun)
+                : "";
+        return header + String.join("\n", lines) + tail
+                + "\n\nBạn vui lòng cho biết tên đầy đủ, email công vụ hoặc chi nhánh/phòng ban cần tra cứu.";
     }
 
     private String formatDisambiguationCandidate(SeedType seedType, EntityRef ref) {

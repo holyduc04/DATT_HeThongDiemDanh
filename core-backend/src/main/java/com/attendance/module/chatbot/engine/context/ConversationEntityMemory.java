@@ -1,6 +1,7 @@
 package com.attendance.module.chatbot.engine.context;
 
 import com.attendance.module.chatbot.engine.subject.EntityRef;
+import com.attendance.module.chatbot.engine.subject.SeedType;
 import com.attendance.module.chatbot.engine.logic.ProjectionClause;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -27,8 +28,20 @@ public class ConversationEntityMemory {
     private final ConcurrentHashMap<String, com.attendance.module.chatbot.dto.ChatResponse.ActionDraft> pendingDraftStore = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, com.attendance.module.chatbot.dto.ChatResponse.ActionDraft> activeDraftStore = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, DialogueSession> dialogueSessionStore = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, PendingDisambiguation> pendingDisambiguationStore = new ConcurrentHashMap<>();
     private final ThreadLocal<String> conversationScope = new ThreadLocal<>();
     private volatile Clock clock;
+
+    public record PendingDisambiguation(
+            SeedType seedType,
+            List<EntityRef> allCandidates,
+            int nextOffset,
+            Instant updatedAt
+    ) {
+        public PendingDisambiguation {
+            allCandidates = (allCandidates != null) ? List.copyOf(allCandidates) : Collections.emptyList();
+        }
+    }
 
     public record TurnSnapshot(
             List<EntityRef> resolvedUsers,
@@ -208,6 +221,40 @@ public class ConversationEntityMemory {
         return turnsStore.getOrDefault(key(requesterUserId), Collections.emptyList());
     }
 
+    public void recordPendingDisambiguation(
+            Long requesterUserId,
+            SeedType seedType,
+            List<EntityRef> candidates,
+            int nextOffset) {
+        if (requesterUserId == null || seedType == null || candidates == null || candidates.isEmpty()) {
+            return;
+        }
+        pendingDisambiguationStore.put(key(requesterUserId),
+                new PendingDisambiguation(seedType, candidates, Math.max(0, nextOffset), clock.instant()));
+    }
+
+    public Optional<PendingDisambiguation> getPendingDisambiguation(Long requesterUserId) {
+        if (requesterUserId == null) {
+            return Optional.empty();
+        }
+        String k = key(requesterUserId);
+        PendingDisambiguation pending = pendingDisambiguationStore.get(k);
+        if (pending == null) {
+            return Optional.empty();
+        }
+        if (Duration.between(pending.updatedAt(), clock.instant()).compareTo(TTL) > 0) {
+            pendingDisambiguationStore.remove(k);
+            return Optional.empty();
+        }
+        return Optional.of(pending);
+    }
+
+    public void clearPendingDisambiguation(Long requesterUserId) {
+        if (requesterUserId != null) {
+            pendingDisambiguationStore.remove(key(requesterUserId));
+        }
+    }
+
     public void clear(Long requesterUserId) {
         if (requesterUserId != null) {
             memoryStore.remove(key(requesterUserId));
@@ -215,6 +262,7 @@ public class ConversationEntityMemory {
             pendingDraftStore.remove(key(requesterUserId));
             activeDraftStore.remove(key(requesterUserId));
             dialogueSessionStore.remove(key(requesterUserId));
+            pendingDisambiguationStore.remove(key(requesterUserId));
         }
     }
 
@@ -224,6 +272,7 @@ public class ConversationEntityMemory {
         pendingDraftStore.clear();
         activeDraftStore.clear();
         dialogueSessionStore.clear();
+        pendingDisambiguationStore.clear();
     }
 
     public void useConversation(String conversationId) {
