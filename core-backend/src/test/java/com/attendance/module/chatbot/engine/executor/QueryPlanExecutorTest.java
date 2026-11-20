@@ -998,4 +998,89 @@ class QueryPlanExecutorTest {
         assertEquals(QueryPlanExecutor.ResolutionStatus.CLARIFICATION, turn3.status());
         assertTrue(turn3.renderedAnswer().contains("Đã hiển thị toàn bộ **8** nhân sự phù hợp rồi"), turn3.renderedAnswer());
     }
+
+    @Test
+    @DisplayName("VERIFY BASE_SALARY: Khi giá trị null hoặc sai lệch, KHÔNG bị nhánh UNIVERSAL_ALL nuốt thành 'Đúng vậy'")
+    void verifiesBaseSalaryNullMismatchAndExactMatchWithoutUniversalAllHijack() {
+        var selfRef = new EntityRef(currentUser.getId(), EntityType.USER, currentUser.getFullName());
+        var selfPlan = new StructuredQueryPlan(
+                "lương cơ bản của tôi có phải 20 triệu không",
+                new SubjectPipeline(SeedSpec.self(), List.of()),
+                null,
+                List.of(new ProjectionClause(AttributeKey.BASE_SALARY, QueryOp.VERIFY, 20_000_000L, null, 1)),
+                QuantifierType.UNIVERSAL_ALL,
+                null
+        );
+        when(compiler.compile(eq("lương cơ bản của tôi có phải 20 triệu không"), eq(currentUser))).thenReturn(selfPlan);
+        when(resolver.resolve(any(), eq(currentUser))).thenReturn(new SubjectPipelineResolver.PipelineResolutionResult(
+                selfPlan.subjectPipeline(), Set.of(selfRef), Set.of(), Set.of(currentUser.getId()), "1 người"
+        ));
+        when(dataScopeService.canAccessUser(any(), any())).thenReturn(true);
+
+        // Case 1: BASE_SALARY = null -> phải báo chưa có dữ liệu đối chiếu, tuyệt đối không trả "Đúng vậy"
+        when(dataProvider.getAttributeValue(eq(currentUser.getId()), eq(AttributeKey.BASE_SALARY), any())).thenReturn(null);
+        var nullRes = executor.execute("lương cơ bản của tôi có phải 20 triệu không", currentUser);
+        assertEquals(QueryPlanExecutor.ResolutionStatus.ANSWER, nullRes.status());
+        assertFalse(nullRes.renderedAnswer().contains("Đúng vậy"), nullRes.renderedAnswer());
+        assertTrue(nullRes.renderedAnswer().contains("chưa có dữ liệu"), nullRes.renderedAnswer());
+
+        // Case 2: BASE_SALARY = 15.000.000 != 20.000.000 -> phải đính chính rõ 15.000.000 VNĐ
+        when(dataProvider.getAttributeValue(eq(currentUser.getId()), eq(AttributeKey.BASE_SALARY), any())).thenReturn(new java.math.BigDecimal("15000000"));
+        var mismatchRes = executor.execute("lương cơ bản của tôi có phải 20 triệu không", currentUser);
+        assertTrue(mismatchRes.renderedAnswer().contains("chưa chính xác"), mismatchRes.renderedAnswer());
+        assertTrue(mismatchRes.renderedAnswer().contains("15.000.000"), mismatchRes.renderedAnswer());
+
+        // Case 3: BASE_SALARY = 15.000.000 == 15.000.000 -> xác nhận chính xác
+        var matchPlan = new StructuredQueryPlan(
+                "lương cơ bản của tôi có phải 15 triệu không",
+                new SubjectPipeline(SeedSpec.self(), List.of()),
+                null,
+                List.of(new ProjectionClause(AttributeKey.BASE_SALARY, QueryOp.VERIFY, 15_000_000L, null, 1)),
+                QuantifierType.INDIVIDUAL_LIST,
+                null
+        );
+        when(compiler.compile(eq("lương cơ bản của tôi có phải 15 triệu không"), eq(currentUser))).thenReturn(matchPlan);
+        var matchRes = executor.execute("lương cơ bản của tôi có phải 15 triệu không", currentUser);
+        assertTrue(matchRes.renderedAnswer().contains("Chính xác"), matchRes.renderedAnswer());
+        assertTrue(matchRes.renderedAnswer().contains("15.000.000"), matchRes.renderedAnswer());
+    }
+
+    @Test
+    @DisplayName("UNIFIED TIMEWINDOW: PAYSLIP_SUMMARY tháng trước & LEAVE_REQUESTS ngày mai không có ca")
+    void handlesRelativeMonthPayslipAndTomorrowOffDayLeaveCheck() {
+        var selfRef = new EntityRef(currentUser.getId(), EntityType.USER, currentUser.getFullName());
+        when(dataScopeService.canAccessUser(any(), any())).thenReturn(true);
+
+        var lastMonthTw = TimeWindow.relative("MONTH", -1, null);
+        var payslipPlan = new StructuredQueryPlan(
+                "phiếu lương tháng trước của tôi",
+                new SubjectPipeline(SeedSpec.self(), List.of()),
+                null,
+                List.of(new ProjectionClause(AttributeKey.PAYSLIP_SUMMARY, QueryOp.ASK, null, lastMonthTw, 1))
+        );
+        when(compiler.compile(eq("phiếu lương tháng trước của tôi"), eq(currentUser))).thenReturn(payslipPlan);
+        when(resolver.resolve(any(), eq(currentUser))).thenReturn(new SubjectPipelineResolver.PipelineResolutionResult(
+                payslipPlan.subjectPipeline(), Set.of(selfRef), Set.of(), Set.of(currentUser.getId()), "1 người"
+        ));
+        when(dataProvider.getAttributeValue(eq(currentUser.getId()), eq(AttributeKey.BASE_SALARY), any())).thenReturn(new java.math.BigDecimal("15000000"));
+        when(dataProvider.getAttributeValue(eq(currentUser.getId()), eq(AttributeKey.PAYSLIP_SUMMARY), any()))
+                .thenReturn("Phiếu lương tháng: Thực nhận (Net): 14.500.000 VNĐ");
+        var payslipRes = executor.execute("phiếu lương tháng trước của tôi", currentUser);
+        assertEquals(QueryPlanExecutor.ResolutionStatus.ANSWER, payslipRes.status());
+        assertTrue(payslipRes.renderedAnswer().contains("14.500.000"), payslipRes.renderedAnswer());
+
+        var tomorrowTw = TimeWindow.relative("DAY", 1, null);
+        var leaveTomorrowPlan = new StructuredQueryPlan(
+                "ngày mai tôi có đơn xin nghỉ không",
+                new SubjectPipeline(SeedSpec.self(), List.of()),
+                null,
+                List.of(new ProjectionClause(AttributeKey.LEAVE_REQUESTS, QueryOp.ASK, null, tomorrowTw, 1))
+        );
+        when(compiler.compile(eq("ngày mai tôi có đơn xin nghỉ không"), eq(currentUser))).thenReturn(leaveTomorrowPlan);
+        when(dataProvider.getAttributeValue(eq(currentUser.getId()), eq(AttributeKey.ASSIGNED_SHIFT), any())).thenReturn("Không có ca");
+        when(dataProvider.getAttributeValue(eq(currentUser.getId()), eq(AttributeKey.LEAVE_REQUESTS), any())).thenReturn(List.of());
+        var leaveRes = executor.execute("ngày mai tôi có đơn xin nghỉ không", currentUser);
+        assertEquals(QueryPlanExecutor.ResolutionStatus.ANSWER, leaveRes.status());
+        assertTrue(leaveRes.renderedAnswer().contains("không có ca làm việc nào"), leaveRes.renderedAnswer());
+    }
 }

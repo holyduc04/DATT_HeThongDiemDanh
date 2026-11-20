@@ -62,10 +62,11 @@ public class StructuredQueryPlanDecoder {
                     hoặc {"kind":"PREDICATE","attribute":"AttributeKey enum",
                            "operator":"EQ|NEQ|GT|GTE|LT|LTE|IN|IS_EMPTY|IS_NOT_EMPTY",
                            "targetValue":null hoặc giá trị,"timeWindow":null hoặc timeWindow}
-                timeWindow = {"scope":"TODAY|YESTERDAY|TOMORROW|THIS_WEEK|NEXT_WEEK|LAST_WEEK|THIS_MONTH|MONTH|SPECIFIC|RANGE","date":"YYYY-MM-DD","time":null hoặc "HH:mm","startDate":null hoặc "YYYY-MM-DD","endDate":null hoặc "YYYY-MM-DD"}.
-                Dùng THIS_WEEK cho "tuần này", NEXT_WEEK cho "tuần sau/tuần tới", LAST_WEEK cho "tuần trước". Dùng RANGE cho dải ngày tùy biến (ví dụ từ ngày X đến ngày Y).
+                timeWindow = {"startDate":"YYYY-MM-DD","endDate":"YYYY-MM-DD","time":null hoặc "HH:mm"}
+                             hoặc {"unit":"DAY|WEEK|MONTH|YEAR","offset":số_nguyên,"time":null hoặc "HH:mm"}.
+                Dùng unit + offset cho mốc tương đối (0 là hiện tại, -1 là trước, +1 là sau: vd "tuần trước" -> unit="WEEK", offset=-1; "năm trước" -> unit="YEAR", offset=-1). Dùng startDate/endDate cho ngày cụ thể hoặc khoảng ngày tùy biến (1 ngày thì startDate == endDate).
                 Thuộc tính hợp lệ: %s
-                quantifier mặc định là INDIVIDUAL_LIST. Dùng UNIVERSAL_ALL khi câu hỏi có "tất cả/toàn bộ... đã... chưa", EXISTS_ANY khi hỏi "có ai... không", COUNT khi hỏi "bao nhiêu người".
+                quantifier mặc định là INDIVIDUAL_LIST. Dùng UNIVERSAL_ALL khi hỏi tập thể nhiều người ("tất cả/toàn bộ... đã... chưa"), EXISTS_ANY khi hỏi "có ai... không", COUNT khi hỏi "bao nhiêu người". Với câu hỏi về 1 cá nhân (SELF, NAMED_USER, CONTEXT_USER) kể cả dạng Có/Không hay xác minh ("có phải... không", "đúng không"), quantifier LUÔN là INDIVIDUAL_LIST.
                 relationConditions là chuỗi quan hệ có kiểu; operator OF/IN đứng riêng, không nằm trong tên relation.
                 conditionTree chỉ chứa AND/OR/NOT và thuộc tính lọc.
                 Phân biệt LINE_MANAGER (quản lý trực tiếp/trưởng phòng), BRANCH_MANAGER (giám đốc/người phụ trách/lãnh đạo chi nhánh), COMPANY_CEO (Tổng giám đốc/CEO).
@@ -79,13 +80,13 @@ public class StructuredQueryPlanDecoder {
                 JSON: {"seedType":"NAMED_BRANCH","seedName":"Trụ sở chính","quantifier":"INDIVIDUAL_LIST","relationConditions":[],"conditionTree":null,"projections":[{"attribute":"BRANCH_NAME","queryOp":"ASK","claimedValue":null,"timeWindow":null,"topLimit":1}]}
 
                 Ví dụ 2: "cho tôi xin lịch làm việc từ ngày 01/11 đến ngày 08/11/2026"
-                JSON: {"seedType":"SELF","seedName":null,"quantifier":"INDIVIDUAL_LIST","relationConditions":[],"conditionTree":null,"projections":[{"attribute":"ASSIGNED_SHIFT","queryOp":"ASK","claimedValue":null,"timeWindow":{"scope":"RANGE","date":"2026-11-01","startDate":"2026-11-01","endDate":"2026-11-08"},"topLimit":1}]}
+                JSON: {"seedType":"SELF","seedName":null,"quantifier":"INDIVIDUAL_LIST","relationConditions":[],"conditionTree":null,"projections":[{"attribute":"ASSIGNED_SHIFT","queryOp":"ASK","claimedValue":null,"timeWindow":{"startDate":"2026-11-01","endDate":"2026-11-08","time":null},"topLimit":1}]}
 
                 Ví dụ 3: "hôm nay tôi có đi muộn không"
-                JSON: {"seedType":"SELF","seedName":null,"quantifier":"INDIVIDUAL_LIST","relationConditions":[],"conditionTree":null,"projections":[{"attribute":"CHECKIN_STATUS","queryOp":"ASK","claimedValue":null,"timeWindow":{"scope":"TODAY","date":"%s"},"topLimit":1}]}
+                JSON: {"seedType":"SELF","seedName":null,"quantifier":"INDIVIDUAL_LIST","relationConditions":[],"conditionTree":null,"projections":[{"attribute":"CHECKIN_STATUS","queryOp":"ASK","claimedValue":null,"timeWindow":{"unit":"DAY","offset":0,"time":null},"topLimit":1}]}
 
                 Nếu không hiểu chắc cấu trúc, trả về JSON {"cannotParse":true}.
-                """.formatted(java.util.Arrays.toString(AttributeKey.values()), LocalDate.now(), LocalDate.now());
+                """.formatted(java.util.Arrays.toString(AttributeKey.values()), LocalDate.now());
 
         StringBuilder sb = new StringBuilder(base);
         if (focus != null) {
@@ -141,7 +142,7 @@ public class StructuredQueryPlanDecoder {
         1. PHÂN BIỆT RÕ LỊCH PHÂN CA (ASSIGNED_SHIFT) VÀ ĐƠN XIN NGHỈ PHÉP (LEAVE_REQUESTS):
            - Các câu hỏi / thắc mắc / đính chính về việc nghỉ, không đi làm, không có ca, hoặc xác nhận lịch trình:
              (Ví dụ: "nhưng mà mai tôi nghỉ mà ??", "mai tôi nghỉ", "mai tôi có đi làm đâu", "mai có ca không", "mai được nghỉ đúng không", "sao bảo mai tôi phải làm gì")
-             -> BẮT BUỘC dùng seedType = "SELF", projections = [{"attribute":"ASSIGNED_SHIFT", "queryOp":"ASK", "timeWindow":{"scope":"TOMORROW"}}] (hoặc timeWindow tương ứng).
+             -> BẮT BUỘC dùng seedType = "SELF", projections = [{"attribute":"ASSIGNED_SHIFT", "queryOp":"ASK", "timeWindow":{"unit":"DAY","offset":1}}] (hoặc timeWindow tương ứng).
              TUYỆT ĐỐI KHÔNG gán thành LEAVE_REQUESTS!
            - CHỈ KHI người hỏi rõ ràng đề cập đến HÀNH ĐỘNG/QUY TRÌNH NỘP ĐƠN / TÌNH TRẠNG DUYỆT ĐƠN NGHỈ PHÉP:
              (Ví dụ: "tôi muốn nộp đơn xin nghỉ", "đơn nghỉ phép của tôi đã được duyệt chưa", "xem danh sách đơn xin nghỉ phép")
@@ -154,9 +155,9 @@ public class StructuredQueryPlanDecoder {
              TUYỆT ĐỐI KHÔNG áp dụng quy tắc này khi người dùng hỏi về "phiếu lương", "bảng lương", "tiền lương" của cá nhân!
         3. PHÂN BIỆT RẠCH RÒI LƯƠNG CƠ BẢN HỢP ĐỒNG (BASE_SALARY) VÀ PHIẾU LƯƠNG / KỲ LƯƠNG THEO THÁNG (PAYSLIP_SUMMARY):
            - Khi câu hỏi hỏi về phiếu lương, bảng lương, tiền lương, thu nhập theo tháng (dù có hay không có chữ "của tôi"):
-             + Dùng chung scope tổng quát "MONTH" (hoặc "THIS_MONTH" cho tháng hiện tại) với "date" là ngày đầu tháng YYYY-MM-01 quy đổi theo NGÀY HỆ THỐNG HIỆN TẠI:
-               * Tháng hiện tại / "tháng này" / không nêu tháng: {"scope":"THIS_MONTH"}
-               * Bất kỳ tháng nào khác ("tháng trước", "tháng 9", "tháng 8/2025", "2 tháng trước"...): {"scope":"MONTH", "date":"YYYY-MM-01"} (ví dụ hôm nay 2026-11-15 thì "tháng trước" -> "2026-10-01", "tháng 9" -> "2026-09-01").
+             + Dùng chung timeWindow theo tháng:
+               * Tháng hiện tại / "tháng này" / không nêu tháng: {"unit":"MONTH","offset":0}
+               * Bất kỳ tháng nào khác ("tháng trước" -> {"unit":"MONTH","offset":-1}; "tháng 9" / "tháng 8/2025" -> {"startDate":"YYYY-MM-01","endDate":"YYYY-MM-DD"} của tháng đó).
              + BẮT BUỘC dùng seedType = "SELF", projections = [{"attribute":"PAYSLIP_SUMMARY", "queryOp":"ASK", "timeWindow":...}].
            - CHỈ KHI người hỏi rõ ràng hỏi về mức lương thỏa thuận trong hợp đồng lao động:
              (Ví dụ: "mức lương cơ bản của tôi là bao nhiêu", "lương cứng theo hợp đồng", "lương thỏa thuận")
@@ -251,6 +252,15 @@ public class StructuredQueryPlanDecoder {
                 } catch (Exception ignored) {}
             }
 
+            boolean isSinglePersonTarget = (seedType == SeedType.SELF
+                    || seedType == SeedType.NAMED_USER
+                    || seedType == SeedType.CONTEXT_USER) && steps.isEmpty();
+            boolean isPureVerify = condition == null
+                    && projections.stream().anyMatch(p -> p.queryOp() == QueryOp.VERIFY);
+            if ((isSinglePersonTarget && quantifier != QuantifierType.COUNT) || isPureVerify) {
+                quantifier = QuantifierType.INDIVIDUAL_LIST;
+            }
+
             Integer targetCardinality = null;
             if (root.hasNonNull("targetCardinality")) {
                 try {
@@ -325,14 +335,26 @@ public class StructuredQueryPlanDecoder {
     private TimeWindow readWindow(JsonNode node) {
         if (node == null || node.isNull()) return null;
         if (!node.isObject()) throw new IllegalArgumentException("Invalid time window");
+        LocalTime time = node.hasNonNull("time") ? LocalTime.parse(node.get("time").asText()) : null;
+
+        // 1. Mô hình tương đối chuẩn: {"unit":"DAY|WEEK|MONTH|YEAR", "offset": -1|0|+1}
+        if (node.hasNonNull("unit")) {
+            String unit = node.get("unit").asText();
+            int offset = node.hasNonNull("offset") ? node.get("offset").asInt(0) : 0;
+            return TimeWindow.relative(unit, offset, time);
+        }
+
+        // 2. Mô hình 1 base chuẩn: {"startDate":"YYYY-MM-DD", "endDate":"YYYY-MM-DD", "time":...}
+        LocalDate start = node.hasNonNull("startDate") ? LocalDate.parse(node.get("startDate").asText()) : null;
+        LocalDate end = node.hasNonNull("endDate") ? LocalDate.parse(node.get("endDate").asText()) : null;
+        if (start != null || end != null) {
+            return TimeWindow.of(start, end, time);
+        }
+
+        // 3. Tương thích ngược JSON legacy (scope / date)
         String scope = requiredText(node, "scope");
-        if (!List.of("TODAY", "YESTERDAY", "TOMORROW", "THIS_MONTH", "MONTH", "SPECIFIC", "THIS_WEEK", "NEXT_WEEK", "LAST_WEEK", "RANGE").contains(scope)) throw new IllegalArgumentException("Unknown time scope: " + scope);
-        if ("RANGE".equalsIgnoreCase(scope)) {
-            LocalDate start = node.hasNonNull("startDate") ? LocalDate.parse(node.get("startDate").asText()) : null;
-            LocalDate end = node.hasNonNull("endDate") ? LocalDate.parse(node.get("endDate").asText()) : null;
-            if (start != null && end != null) {
-                return TimeWindow.range("RANGE", start, end);
-            }
+        if (!List.of("TODAY", "YESTERDAY", "TOMORROW", "THIS_MONTH", "MONTH", "SPECIFIC", "THIS_WEEK", "NEXT_WEEK", "LAST_WEEK", "RANGE").contains(scope)) {
+            throw new IllegalArgumentException("Unknown time scope: " + scope);
         }
         if ("THIS_WEEK".equalsIgnoreCase(scope)) return TimeWindow.thisWeek();
         if ("NEXT_WEEK".equalsIgnoreCase(scope)) return TimeWindow.nextWeek();
@@ -346,7 +368,6 @@ public class StructuredQueryPlanDecoder {
         if ("MONTH".equalsIgnoreCase(scope)) {
             return TimeWindow.monthOf(date);
         }
-        LocalTime time = node.hasNonNull("time") ? LocalTime.parse(node.get("time").asText()) : null;
         return new TimeWindow(scope, date, time);
     }
 

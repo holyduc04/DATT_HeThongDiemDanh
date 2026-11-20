@@ -501,5 +501,83 @@ class PolicyChatServiceTest {
         assertNotNull(prompt);
         assertFalse(prompt.contains("NĂNG LỰC TÁC VỤ TRỢ LÝ HỖ TRỢ TRÊN HỆ THỐNG"));
     }
+
+    @Test
+    @DisplayName("UNSUPPORTED ACTION: Khi yêu cầu tạo đơn chưa hỗ trợ (đăng ký lịch làm), prompt phải bơm danh mục năng lực & chỉ dẫn báo chưa hỗ trợ")
+    void shouldInjectUnsupportedActionGuardWhenRequestingUnknownActionType() {
+        var leaveContract = mock(com.attendance.module.chatbot.engine.action.ActionContract.class);
+        when(leaveContract.getActionType()).thenReturn(com.attendance.module.chatbot.engine.action.ActionType.CREATE_LEAVE_REQUEST);
+        when(leaveContract.getTitle()).thenReturn("Đơn xin nghỉ phép");
+        when(leaveContract.getDescription()).thenReturn("Tạo đơn xin nghỉ phép năm hoặc nghỉ ốm.");
+        var registry = new com.attendance.module.chatbot.engine.action.ActionRegistry(List.of(leaveContract));
+        org.springframework.test.util.ReflectionTestUtils.setField(chatService, "actionRegistry", registry);
+
+        when(chatClient.isAvailable()).thenReturn(true);
+        when(embeddingService.searchRelevantChunks(anyString(), anySet(), anyInt(), anyDouble())).thenReturn(List.of());
+        when(chatClient.generateResponse(anyString(), anyString())).thenReturn("Hiện tại hệ thống chưa hỗ trợ tạo đơn đăng ký lịch làm qua trợ lý.");
+
+        var resp = chatService.chat(ChatRequest.builder().message("tạo cho tôi đơn đăng ký lịch làm tuần tới").build());
+        assertNotNull(resp);
+        assertFalse(resp.isFallback());
+
+        var sysCaptor = org.mockito.ArgumentCaptor.forClass(String.class);
+        var promptCaptor = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(chatClient).generateResponse(sysCaptor.capture(), promptCaptor.capture());
+
+        assertTrue(sysCaptor.getValue().contains("chưa có trong danh mục, phải báo rõ hệ thống hiện chưa hỗ trợ"));
+        assertTrue(promptCaptor.getValue().contains("NĂNG LỰC TÁC VỤ TRỢ LÝ HỖ TRỢ TRÊN HỆ THỐNG"));
+        assertTrue(promptCaptor.getValue().contains("tuyệt đối không tự suy đoán hay ép sang loại đơn khác"));
+    }
+
+    @Test
+    @DisplayName("CROSS-CHECK ENGINE + RAG: Câu hỏi có giả định sai trên ngày nghỉ phải truyền đồng thời Engine + RAG + Rule kiểm chứng")
+    void shouldIncludeBothCoreEngineAndRagForFalsePremiseOnOffDay() {
+        when(chatClient.isAvailable()).thenReturn(true);
+        Policy policy = Policy.builder()
+                .id(1L)
+                .title("Quy chế mới về thời gian làm việc")
+                .effectiveFrom(java.time.LocalDate.of(2026, 11, 5))
+                .build();
+        when(policyRepository.findAllById(anySet())).thenReturn(List.of(policy));
+        when(embeddingService.searchRelevantChunks(anyString(), anySet(), anyInt(), anyDouble()))
+                .thenReturn(List.of(new PolicyEmbeddingService.ScoredChunk(
+                        1L, 1L, "Điều 4", "Xử lý vi phạm", "Đi muộn quá 15 phút phạt 150.000 VNĐ", 0.91)));
+
+        var queryExecution = new com.attendance.module.chatbot.engine.executor.QueryPlanExecutor.ExecutionResult(
+                null,
+                java.util.Set.of(currentUser.getId()),
+                java.util.Set.of(currentUser.getId()),
+                java.util.Set.of(),
+                "Hôm nay bạn không có ca làm việc được phân công trên hệ thống."
+        );
+        var mockExecutor = mock(com.attendance.module.chatbot.engine.executor.QueryPlanExecutor.class);
+        when(mockExecutor.toFactEnvelope(any(), any())).thenReturn(
+                com.attendance.module.chatbot.service.contract.CoreFactEnvelope.resolved(
+                        "nay tôi đi muộn, có bị phạt 200k không ?",
+                        java.util.Map.of("candidateCount", 1),
+                        "Hôm nay bạn không có ca làm việc được phân công trên hệ thống."
+                )
+        );
+        org.springframework.test.util.ReflectionTestUtils.setField(chatService, "queryPlanExecutor", mockExecutor);
+
+        String prompt = (String) org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                chatService,
+                "buildUnifiedPrompt",
+                "nay tôi đi muộn, có bị phạt 200k không ?",
+                null,
+                queryExecution,
+                "--- [VĂN BẢN QUY CHẾ: \"Quy chế mới về thời gian làm việc\" | NGÀY ÁP DỤNG / HIỆU LỰC: 05/11/2026] ---\nĐi muộn quá 15 phút phạt 150.000 VNĐ\n\n",
+                currentUser,
+                null
+        );
+
+        assertTrue(prompt.contains("Hôm nay bạn không có ca làm việc"));
+        assertTrue(prompt.contains("150.000 VNĐ"));
+
+        String sysInstruction = (String) org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                chatService, "getSystemInstruction");
+        assertNotNull(sysInstruction);
+        assertTrue(sysInstruction.contains("Kiểm chứng & đính chính mọi thông tin sai trong câu hỏi"));
+    }
 }
 

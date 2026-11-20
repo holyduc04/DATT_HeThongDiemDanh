@@ -45,7 +45,7 @@ public class CoreEnvelopeContributor implements PromptContextContributor {
                 }
             }
             if (fact.offlineFallbackText() != null && !fact.offlineFallbackText().isBlank()) {
-                sb.append("Nội dung kết xuất chuẩn xác từ Engine (giữ nguyên tên, email, mã, số liệu):\n")
+                sb.append("Kết quả truy vấn CSDL từ Engine (chỉ là một phần Ground Truth — vẫn phải đối chiếu thêm với Quy chế RAG và các khối dữ liệu khác):\n")
                         .append(fact.offlineFallbackText().trim()).append("\n");
             }
         }

@@ -1005,8 +1005,12 @@ public class QueryPlanExecutor implements QueryExecutionPort {
 
         StringBuilder sb = new StringBuilder();
 
+        boolean isPureVerifyProjection = plan.conditionTree() == null
+                && projections != null
+                && projections.stream().anyMatch(p -> p.queryOp() == QueryOp.VERIFY);
+
         // 0. UNIVERSAL_ALL ("tất cả... đã... chưa?")
-        if (plan.quantifier() == QuantifierType.UNIVERSAL_ALL) {
+        if (plan.quantifier() == QuantifierType.UNIVERSAL_ALL && !isPureVerifyProjection) {
             if (candidateUserIds.isEmpty()) {
                 return "Không tìm thấy nhân sự nào thuộc phạm vi tra cứu.";
             }
@@ -1050,7 +1054,7 @@ public class QueryPlanExecutor implements QueryExecutionPort {
         }
 
         // 0b. EXISTS_ANY ("có ai... không?")
-        if (plan.quantifier() == QuantifierType.EXISTS_ANY) {
+        if (plan.quantifier() == QuantifierType.EXISTS_ANY && !isPureVerifyProjection) {
             if (matchingUserIds.isEmpty()) {
                 if (unauthorizedUserIds.isEmpty()) {
                     return "Không có nhân sự nào trong nhóm thỏa mãn điều kiện.";
@@ -1556,7 +1560,7 @@ public class QueryPlanExecutor implements QueryExecutionPort {
                 return String.format("Hiện tại hệ thống chưa ghi nhận mức lương cơ bản theo hợp đồng của **%s**.\n*(Bạn có thể liên hệ Phòng Kế toán - Tài chính hoặc Phòng Nhân sự để được hỗ trợ cập nhật hợp đồng lao động)*", fullName);
             }
 
-            if (attr == AttributeKey.PAYSLIP_SUMMARY || (window != null && ("THIS_MONTH".equalsIgnoreCase(window.scope()) || "MONTH".equalsIgnoreCase(window.scope())))) {
+            if (attr == AttributeKey.PAYSLIP_SUMMARY || (window != null && window.isFullMonth())) {
                 Object payslipObj = dataProvider.getAttributeValue(targetUserId, AttributeKey.PAYSLIP_SUMMARY, window);
                 if (payslipObj != null && payslipObj.toString().contains("Thực nhận (Net):")) {
                     return String.format("Thông tin **%s** của **%s**:\n%s\n- Số ngày công thực tế ghi nhận: **%s ngày** (định mức công chuẩn hành chính: %d ngày).",
@@ -1593,8 +1597,8 @@ public class QueryPlanExecutor implements QueryExecutionPort {
             // Cross-Domain Decision Tree: Nếu hỏi liên hệ ai để xin nghỉ vào một ngày không có ca
             Object shiftObj = dataProvider.getAttributeValue(targetUserId, AttributeKey.ASSIGNED_SHIFT, window);
             boolean hasShift = shiftObj != null && !"Không có ca".equals(shiftObj.toString());
-            boolean isTomorrowDate = "TOMORROW".equalsIgnoreCase(window.scope()) || queryDate.equals(LocalDate.now().plusDays(1));
-            if (!hasShift && (isTomorrowDate || "SPECIFIC".equalsIgnoreCase(window.scope()))) {
+            boolean isTomorrowDate = window.isTomorrow() || queryDate.equals(LocalDate.now().plusDays(1));
+            if (!hasShift && (isTomorrowDate || window.isSingleDay())) {
                 String targetDateStr = isTomorrowDate ? "ngày mai (" + queryDate + ")" : "ngày " + queryDate;
                 if (!mgrEmail.isEmpty()) {
                     return String.format("Chào %s,\n\nTheo lịch phân ca, %s bạn **không có ca làm việc nào** (đây là **ngày nghỉ theo lịch** của bạn), nên bạn **không cần phải làm đơn hay xin phép ai** để nghỉ cả.\n\nTuy nhiên, vào những ngày có ca làm việc mà bạn muốn xin nghỉ phép, bạn hãy gửi đơn trên hệ thống cho quản lý trực tiếp của bạn:\n- **Quản lý trực tiếp:** %s\n- **Email:** %s",
@@ -1617,11 +1621,11 @@ public class QueryPlanExecutor implements QueryExecutionPort {
             Object leaveObj = dataProvider.getAttributeValue(targetUserId, AttributeKey.LEAVE_REQUESTS, window);
             Object shiftObj = dataProvider.getAttributeValue(targetUserId, AttributeKey.ASSIGNED_SHIFT, window);
             boolean hasShift = shiftObj != null && !"Không có ca".equals(shiftObj.toString());
-            boolean isTomorrowDate = "TOMORROW".equalsIgnoreCase(window.scope()) || queryDate.equals(LocalDate.now().plusDays(1));
-            boolean isTodayDate = "TODAY".equalsIgnoreCase(window.scope()) || queryDate.equals(LocalDate.now());
+            boolean isTomorrowDate = window.isTomorrow() || queryDate.equals(LocalDate.now().plusDays(1));
+            boolean isTodayDate = window.isToday() || queryDate.equals(LocalDate.now());
 
             // Cross-Domain Decision Tree: Nếu ngày tra cứu không có ca làm việc nào (ngày nghỉ theo lịch)
-            if (!hasShift && (isTomorrowDate || isTodayDate || "SPECIFIC".equalsIgnoreCase(window.scope()))) {
+            if (!hasShift && (isTomorrowDate || isTodayDate || window.isSingleDay())) {
                 String capDateLabel = dateLabel != null && !dateLabel.isBlank()
                         ? Character.toUpperCase(dateLabel.charAt(0)) + dateLabel.substring(1)
                         : dateLabel;
