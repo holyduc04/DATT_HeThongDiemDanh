@@ -45,7 +45,7 @@ public class GenericActionNluService {
     }
 
     private static final Pattern ACTION_SIGNAL_PATTERN = Pattern.compile(
-            "(?iu).*(?:tạo đơn|lập đơn|làm đơn|nộp đơn|gửi đơn|xin nghỉ|nghỉ phép|nghỉ ốm|nghỉ việc|đổi ca|chuyển ca|đăng ký ca|xếp ca|giải trình|quên chấm công|điều chỉnh lương|khiếu nại lương|đặt lịch|hẹn gặp|book lịch|tạo giúp|lập giúp|làm giúp|kích hoạt|muốn\\s+(?:tạo|làm|lập|nộp|gửi|đăng ký|đặt|kích hoạt|xin)).*"
+            "(?iu).*(?:(?:tạo|lập|làm|nộp|gửi).*?đơn|xin nghỉ|nghỉ phép|nghỉ ốm|nghỉ việc|đổi ca|chuyển ca|đăng ký|xếp ca|giải trình|quên chấm công|điều chỉnh lương|khiếu nại lương|đặt lịch|hẹn gặp|book lịch|tạo giúp|lập giúp|làm giúp|kích hoạt|muốn\\s+(?:tạo|làm|lập|nộp|gửi|đăng ký|đặt|kích hoạt|xin)).*"
     );
 
     private static final Pattern POLICY_ONLY_PATTERN = Pattern.compile(
@@ -90,9 +90,9 @@ public class GenericActionNluService {
         if (!inActionFlow && !hasActionSignal) {
             return NluTurnResult.query();
         }
-        // Nếu người dùng ở IDLE chỉ hỏi quy chế / thủ tục / hỏi liên hệ ai mà không yêu cầu thực hiện tác vụ
-        if (!inActionFlow && POLICY_ONLY_PATTERN.matcher(trimmed).matches()
-                && !trimmed.matches("(?iu).*(?:tạo đơn|lập đơn|làm đơn|nộp đơn|gửi đơn|đặt lịch|hẹn gặp|book lịch|kích hoạt|xin nghỉ\\s+(?:ngày|hôm|từ)).*")) {
+        // Nếu người dùng hỏi quy chế / thủ tục / hỏi liên hệ ai mà không yêu cầu thực hiện tác vụ (kể cả khi hỏi xen kẽ giữa phiên làm đơn)
+        if (POLICY_ONLY_PATTERN.matcher(trimmed).matches()
+                && !trimmed.matches("(?iu).*(?:(?:tạo|lập|làm|nộp|gửi).*?đơn|đặt lịch|hẹn gặp|book lịch|kích hoạt|xin nghỉ\\s+(?:ngày|hôm|từ)).*")) {
             return NluTurnResult.query();
         }
 
@@ -274,8 +274,8 @@ public class GenericActionNluService {
                     }
                 }
                 case TEXT -> {
-                    if ("reason".equals(def.key()) && ActionIntentParser.isReasonInput(message)) {
-                        slots.put(def.key(), ActionIntentParser.extractReason(message));
+                    if ("reason".equals(def.key()) && isReasonInput(message)) {
+                        slots.put(def.key(), extractReason(message));
                     }
                 }
                 default -> { }
@@ -305,5 +305,33 @@ public class GenericActionNluService {
             else if (lower.contains("hôm qua")) result.add(today.minusDays(1));
         }
         return result;
+    }
+
+    public static boolean isReasonInput(String message) {
+        if (message == null || message.isBlank()) return false;
+        String lower = message.trim().toLowerCase();
+        if (lower.matches("(?iu).*(?:quy định|quy chế|chính sách|bao nhiêu|ai là|danh sách|hướng dẫn|thế nào|tiền phạt|mức phạt).*")) {
+            return false;
+        }
+        return lower.matches("(?iu).*(?:lý do|nghỉ vì|vì|do|khám bệnh|đi khám|khám răng|ốm|sốt|đau|bệnh|việc gia đình|việc cá nhân|việc riêng|bận việc|nhà có việc|đám cưới|đám tang).*")
+                || lower.startsWith("lý do")
+                || lower.startsWith("vì ")
+                || lower.startsWith("do ");
+    }
+
+    public static String extractReason(String message) {
+        if (message == null || message.isBlank()) return "Việc cá nhân";
+        String trimmed = message.trim();
+        Pattern prefix = Pattern.compile("(?iu)^(?:sửa lý do(?:\\s+thành|:)?|đổi lý do(?:\\s+thành|:)?|lý do(?:\\s+là|:)?|nghỉ vì|vì|do|để|nghỉ để|tôi bị|mình bị|em bị)\\s*");
+        String cleaned = prefix.matcher(trimmed).replaceFirst("").trim();
+        String[] parts = cleaned.split("(?iu)(?:[?!;]|,\\s*(?:tôi có thể|mình có thể|ai|cho mình hỏi|liên hệ|quản lý|sếp|thì liên hệ|gặp ai)|\\s+(?:nhưng|mà|tiện thể|cho hỏi|ai là|ai duyệt|liên hệ ai)).*");
+        if (parts.length > 0 && !parts[0].trim().isEmpty()) {
+            cleaned = parts[0].trim();
+        }
+        cleaned = cleaned.replaceAll("[,.;]+$", "").trim();
+        if (cleaned.isEmpty()) {
+            cleaned = "Việc cá nhân";
+        }
+        return Character.toUpperCase(cleaned.charAt(0)) + cleaned.substring(1);
     }
 }

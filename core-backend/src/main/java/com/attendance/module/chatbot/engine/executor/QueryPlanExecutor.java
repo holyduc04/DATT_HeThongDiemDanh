@@ -886,13 +886,14 @@ public class QueryPlanExecutor implements QueryExecutionPort {
 
     private String formatRankedValueWithUnit(AttributeKey attr, Object val) {
         if (val == null) return "Chưa có thông tin";
-        if ((attr == AttributeKey.BASE_SALARY || attr == AttributeKey.PAYSLIP_SUMMARY) && val instanceof Number num) {
-            return com.attendance.module.chatbot.context.PayrollSummaryContext.formatCurrency(num.doubleValue());
+        AttributeKey canonical = attr != null ? attr.canonical() : null;
+        if ((canonical == AttributeKey.BASE_SALARY || canonical == AttributeKey.PAYSLIP_SUMMARY) && val instanceof Number num) {
+            return formatVnCurrency(num.doubleValue());
         }
-        if (attr == AttributeKey.MONTHLY_LATE_COUNT && val instanceof Number num) {
+        if (canonical == AttributeKey.LATE_COUNT && val instanceof Number num) {
             return formatNumberClean(num.doubleValue()) + " lần";
         }
-        if ((attr == AttributeKey.LEAVE_BALANCE || attr == AttributeKey.MONTHLY_WORKING_DAYS || attr == AttributeKey.STANDARD_WORKING_DAYS)
+        if ((canonical == AttributeKey.LEAVE_BALANCE || canonical == AttributeKey.WORKING_DAYS || canonical == AttributeKey.STANDARD_WORKING_DAYS)
                 && val instanceof Number num) {
             return formatNumberClean(num.doubleValue()) + " ngày";
         }
@@ -1377,7 +1378,10 @@ public class QueryPlanExecutor implements QueryExecutionPort {
                 }
             }
 
-            Object statusObj = dataProvider.getAttributeValue(targetUserId, AttributeKey.TODAY_CHECKIN_STATUS, window);
+            Object statusObj = dataProvider.getAttributeValue(targetUserId, AttributeKey.CHECKIN_STATUS, window);
+            if (statusObj == null) {
+                statusObj = dataProvider.getAttributeValue(targetUserId, AttributeKey.TODAY_CHECKIN_STATUS, window);
+            }
             if (window != null && window.isRange() && statusObj instanceof String rangeReport) {
                 String capDateLabel = dateLabel != null && !dateLabel.isBlank()
                         ? Character.toUpperCase(dateLabel.charAt(0)) + dateLabel.substring(1)
@@ -2004,14 +2008,22 @@ public class QueryPlanExecutor implements QueryExecutionPort {
     }
 
     private String projectionLabel(AttributeKey attr) {
-        return switch (attr) {
+        if (attr == null) return "Thông tin";
+        return switch (attr.canonical()) {
             case USER_FULL_NAME -> "Họ và tên";
             case USER_EMAIL -> "Email công vụ";
             case JOB_TITLE -> "Chức danh";
             case DEPARTMENT_NAME -> "Phòng ban";
+            case DEPARTMENT_CODE -> "Mã phòng ban";
+            case DEPARTMENT_DESCRIPTION -> "Chức năng phòng ban";
+            case DEPARTMENT_MANAGER -> "Trưởng phòng";
+            case DEPARTMENT_BRANCH -> "Cơ sở trực thuộc";
+            case DEPARTMENT_MEMBER_COUNT -> "Quân số phòng ban";
             case BRANCH_NAME -> "Chi nhánh";
-            case LINE_MANAGER -> "Quản lý trực tiếp";
+            case BRANCH_ADDRESS -> "Địa chỉ chi nhánh";
             case BRANCH_MANAGER -> "Người phụ trách chi nhánh";
+            case BRANCH_DEPARTMENTS -> "Các phòng ban trực thuộc";
+            case LINE_MANAGER -> "Quản lý trực tiếp";
             case COMPANY_CEO -> "Tổng giám đốc";
             default -> attr.semanticDescription();
         };
@@ -2020,13 +2032,21 @@ public class QueryPlanExecutor implements QueryExecutionPort {
     private String formatAttributeValue(AttributeKey attr, Object val) {
         if (val == null) return "Chưa có thông tin";
         if ((attr == AttributeKey.BASE_SALARY || attr == AttributeKey.PAYSLIP_SUMMARY) && val instanceof Number num) {
-            return com.attendance.module.chatbot.context.PayrollSummaryContext.formatCurrency(num.doubleValue());
+            return formatVnCurrency(num.doubleValue());
         }
         if (val instanceof com.attendance.enums.AttendanceStatus st) {
             String formatted = dataProvider.formatAttendanceStatus(st);
             return formatted != null ? formatted : st.name();
         }
         return val.toString();
+    }
+
+    private static String formatVnCurrency(double amount) {
+        java.text.DecimalFormatSymbols symbols = new java.text.DecimalFormatSymbols(Locale.getDefault());
+        symbols.setGroupingSeparator('.');
+        symbols.setDecimalSeparator(',');
+        java.text.DecimalFormat fmt = new java.text.DecimalFormat("#,##0", symbols);
+        return fmt.format(amount) + " VNĐ";
     }
 
     private boolean isAuthorizedForAttribute(Long targetUserId, AttributeKey attr, User currentUser) {

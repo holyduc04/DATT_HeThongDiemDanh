@@ -93,8 +93,8 @@ public class AttendanceDomainAttributeProvider implements DomainAttributeProvide
                         domain(),
                         "Số ngày đi làm",
                         List.of("ngày công", "số ngày làm việc", "tổng công"),
-                        "Tổng số ngày công thực tế đã đi làm trong tháng",
-                        (userId, window) -> resolveMonthlyWorkingDays(userId, extractDate(window))
+                        "Tổng số ngày công thực tế đã đi làm trong khoảng thời gian khảo sát",
+                        (userId, window) -> resolveWorkingDays(userId, window)
                 ),
                 new AttributeDescriptor(
                         AttributeKey.MONTHLY_WORKING_DAYS,
@@ -102,17 +102,17 @@ public class AttendanceDomainAttributeProvider implements DomainAttributeProvide
                         "Số ngày công tháng",
                         List.of("công tháng", "ngày công trong tháng"),
                         "Tổng số ngày công trong tháng",
-                        (userId, window) -> resolveMonthlyWorkingDays(userId, extractDate(window))
+                        (userId, window) -> resolveWorkingDays(userId, window)
                 ),
                 new AttributeDescriptor(
                         AttributeKey.LATE_COUNT,
                         domain(),
                         "Số lần đi muộn",
                         List.of("đi muộn", "đi trễ", "số lần muộn"),
-                        "Số lần đi làm muộn ghi nhận trong tháng",
+                        "Số lần đi làm muộn ghi nhận trong khoảng thời gian khảo sát",
                         List.of(),
                         List.of(AttributeKey.ADJUSTMENT_REQUESTS),
-                        (userId, window) -> resolveMonthlyLateCount(userId, extractDate(window))
+                        (userId, window) -> resolveLateCount(userId, window)
                 ),
                 new AttributeDescriptor(
                         AttributeKey.MONTHLY_LATE_COUNT,
@@ -122,7 +122,7 @@ public class AttendanceDomainAttributeProvider implements DomainAttributeProvide
                         "Số lần đi làm muộn trong tháng",
                         List.of(),
                         List.of(AttributeKey.ADJUSTMENT_REQUESTS),
-                        (userId, window) -> resolveMonthlyLateCount(userId, extractDate(window))
+                        (userId, window) -> resolveLateCount(userId, window)
                 )
         );
     }
@@ -240,11 +240,16 @@ public class AttendanceDomainAttributeProvider implements DomainAttributeProvide
         return first.getCheckOutTime() != null ? first.getCheckOutTime().toLocalDateTime().toLocalTime() : null;
     }
 
-    private int resolveMonthlyWorkingDays(Long userId, LocalDate date) {
+    private int resolveWorkingDays(Long userId, TimeWindow window) {
         if (attendanceRepository == null) return 0;
-        LocalDate startOfMonth = date.withDayOfMonth(1);
+        LocalDate end = (window != null && window.isRange() && window.endDate() != null)
+                ? window.endDate()
+                : extractDate(window);
+        LocalDate start = (window != null && window.isRange() && window.startDate() != null)
+                ? window.startDate()
+                : end.withDayOfMonth(1);
         List<Attendance> list = attendanceRepository.findByDateBetweenAndUserIdIn(
-                Date.valueOf(startOfMonth), Date.valueOf(date), List.of(userId)
+                Date.valueOf(start), Date.valueOf(end), List.of(userId)
         );
         if (list == null || list.isEmpty()) return 0;
 
@@ -258,11 +263,16 @@ public class AttendanceDomainAttributeProvider implements DomainAttributeProvide
                 .count();
     }
 
-    private int resolveMonthlyLateCount(Long userId, LocalDate date) {
+    private int resolveLateCount(Long userId, TimeWindow window) {
         if (attendanceRepository == null) return 0;
-        LocalDate startOfMonth = date.withDayOfMonth(1);
+        LocalDate end = (window != null && window.isRange() && window.endDate() != null)
+                ? window.endDate()
+                : extractDate(window);
+        LocalDate start = (window != null && window.isRange() && window.startDate() != null)
+                ? window.startDate()
+                : end.withDayOfMonth(1);
         List<Attendance> list = attendanceRepository.findByDateBetweenAndUserIdIn(
-                Date.valueOf(startOfMonth), Date.valueOf(date), List.of(userId)
+                Date.valueOf(start), Date.valueOf(end), List.of(userId)
         );
         if (list == null || list.isEmpty()) return 0;
 

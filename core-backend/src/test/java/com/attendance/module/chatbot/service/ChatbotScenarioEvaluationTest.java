@@ -8,6 +8,8 @@ import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.auth.service.AuthenticatedUserService;
 import com.attendance.module.auth.service.DataScopeService;
 import com.attendance.module.chatbot.dto.ChatRequest;
+import com.attendance.module.chatbot.dto.ChatResponse;
+import com.attendance.module.chatbot.dto.ChatTurnItem;
 import com.attendance.module.chatbot.engine.action.ActionContract;
 import com.attendance.module.chatbot.engine.action.ActionRegistry;
 import com.attendance.module.chatbot.engine.action.ActionType;
@@ -30,12 +32,7 @@ import com.attendance.module.chatbot.engine.subject.EntityType;
 import com.attendance.module.chatbot.engine.subject.SeedSpec;
 import com.attendance.module.chatbot.engine.temporal.TimeWindow;
 import com.attendance.module.chatbot.service.client.GeminiChatClient;
-import com.attendance.module.chatbot.service.prompt.PromptContextAssembler;
-import com.attendance.module.chatbot.service.prompt.contributor.ConversationStateContributor;
-import com.attendance.module.chatbot.service.prompt.contributor.CoreEnvelopeContributor;
-import com.attendance.module.chatbot.service.prompt.contributor.DomainSchemaCatalogContributor;
-import com.attendance.module.chatbot.service.prompt.contributor.KnowledgeRagContributor;
-import com.attendance.module.chatbot.service.prompt.contributor.RequesterScopeContributor;
+import com.attendance.module.chatbot.service.contract.CanonicalTurnBundle;
 import com.attendance.module.system.model.Policy;
 import com.attendance.module.system.model.PolicyVisibility;
 import com.attendance.module.system.repository.PolicyRepository;
@@ -51,7 +48,9 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.math.BigDecimal;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -112,8 +111,6 @@ class ChatbotScenarioEvaluationTest {
         chatClient = mock(GeminiChatClient.class);
         AuthenticatedUserService authenticatedUserService = mock(AuthenticatedUserService.class);
         when(authenticatedUserService.getCurrentUser()).thenReturn(currentUser);
-        UserPersonalContextService personalContextService = mock(UserPersonalContextService.class);
-        when(personalContextService.formatContextForPrompt(any())).thenReturn("");
 
         Policy defaultPolicy = Policy.builder()
                 .id(1L)
@@ -124,26 +121,9 @@ class ChatbotScenarioEvaluationTest {
         when(policyRepository.findAllByIsActiveTrueOrderByUpdatedAtDesc()).thenReturn(List.of(defaultPolicy));
         when(policyRepository.findAllById(anySet())).thenReturn(List.of(defaultPolicy));
 
-        var leaveContract = mock(ActionContract.class);
-        when(leaveContract.getActionType()).thenReturn(ActionType.CREATE_LEAVE_REQUEST);
-        when(leaveContract.getTitle()).thenReturn("Đơn xin nghỉ phép");
-        when(leaveContract.getDescription()).thenReturn("Tạo đơn xin nghỉ phép năm hoặc nghỉ ốm.");
-        ActionRegistry actionRegistry = new ActionRegistry(List.of(leaveContract));
-
-        PromptContextAssembler assembler = new PromptContextAssembler(List.of(
-                new ConversationStateContributor(),
-                new DomainSchemaCatalogContributor(actionRegistry),
-                new RequesterScopeContributor(personalContextService),
-                new CoreEnvelopeContributor(),
-                new KnowledgeRagContributor()
-        ));
-
         chatService = new PolicyChatService(
-                embeddingService, chatClient, policyRepository, authenticatedUserService, personalContextService
+                embeddingService, chatClient, policyRepository, authenticatedUserService, executor
         );
-        ReflectionTestUtils.setField(chatService, "actionRegistry", actionRegistry);
-        ReflectionTestUtils.setField(chatService, "promptContextAssembler", assembler);
-        ReflectionTestUtils.setField(chatService, "queryPlanExecutor", executor);
     }
 
     // ==================== 1. MA TRẬN TIMEWINDOW & QUANTIFIER ====================
@@ -297,80 +277,339 @@ class ChatbotScenarioEvaluationTest {
                 "Did not expect '" + mustNotContain + "' in: " + result.renderedAnswer());
     }
 
-    // ==================== 3. MA TRẬN TÁC VỤ CHƯA HỖ TRỢ & TIỀN ĐỀ SAI ====================
+    // ==================== 3. ĐỒNG NHẤT 100% NỘI DUNG ONLINE VS OFFLINE & TRỤC DỌC THỰC THỂ ====================
 
-    static Stream<Arguments> unsupportedActionPrompts() {
-        return Stream.of(
-                Arguments.of("tạo cho tôi đơn đăng ký lịch làm tuần tới"),
-                Arguments.of("lập đơn xin ứng lương tháng này giúp tôi"),
-                Arguments.of("tạo đơn đăng ký làm thêm giờ cuối tuần"),
-                Arguments.of("tạo cho tôi đơn đăng ký làm việc từ xa ngày mai"),
-                Arguments.of("gửi đơn xin cấp laptop mới")
-        );
-    }
-
-    @ParameterizedTest(name = "[Unsupported Action] {0}")
-    @MethodSource("unsupportedActionPrompts")
-    @DisplayName("Ma trận tác vụ chưa hỗ trợ: luôn kèm danh mục năng lực & cấm ép sang đơn khác")
-    void evaluatesUnsupportedActionGuards(String userQuery) {
-        reset(chatClient);
-        when(chatClient.isAvailable()).thenReturn(true);
-        when(embeddingService.searchRelevantChunks(anyString(), anySet(), anyInt(), anyDouble())).thenReturn(List.of());
-        when(chatClient.generateResponse(anyString(), anyString())).thenReturn("Hệ thống chưa hỗ trợ loại đơn này.");
-
-        var response = chatService.chat(ChatRequest.builder().message(userQuery).build());
-        assertNotNull(response);
-        assertFalse(response.isFallback());
-
-        ArgumentCaptor<String> sysCaptor = ArgumentCaptor.forClass(String.class);
-        ArgumentCaptor<String> promptCaptor = ArgumentCaptor.forClass(String.class);
-        verify(chatClient).generateResponse(sysCaptor.capture(), promptCaptor.capture());
-
-        assertTrue(sysCaptor.getValue().contains("chưa có trong danh mục, phải báo rõ hệ thống hiện chưa hỗ trợ"));
-        assertTrue(promptCaptor.getValue().contains("NĂNG LỰC TÁC VỤ TRỢ LÝ HỖ TRỢ TRÊN HỆ THỐNG"));
-        assertTrue(promptCaptor.getValue().contains("tuyệt đối không tự suy đoán hay ép sang loại đơn khác"));
-    }
-
-    static Stream<Arguments> falsePremiseCrossDomainPrompts() {
+    static Stream<Arguments> onlineOfflineParityScenarios() {
         return Stream.of(
                 Arguments.of("nay tôi đi muộn, có bị phạt 200k không ?",
-                        "Hôm nay bạn không có ca làm việc.", "Đi muộn quá 15 phút phạt 150.000 VNĐ"),
-                Arguments.of("nếu đi muộn 10 phút thì có bị phạt 100k không?",
-                        "Hôm nay bạn không có ca làm việc.", "Đi muộn trong 15 phút đầu không bị phạt"),
+                        "Hôm nay bạn không có ca làm việc.",
+                        "Đi muộn quá 15 phút phạt 150.000 VNĐ"),
                 Arguments.of("lương cơ bản của tôi là 30 triệu đúng không?",
-                        "Chưa có dữ liệu lương cơ bản hợp đồng trên hệ thống.", "Phụ cấp ăn trưa 730.000 VNĐ")
+                        "Chưa có dữ liệu lương cơ bản hợp đồng trên hệ thống.",
+                        "Phụ cấp ăn trưa 730.000 VNĐ")
         );
     }
 
-    @ParameterizedTest(name = "[False Premise] {0}")
-    @MethodSource("falsePremiseCrossDomainPrompts")
-    @DisplayName("Ma trận tiền đề sai: Prompt luôn ghép đủ Engine Truth + RAG + nhãn đối chiếu chéo")
-    void evaluatesFalsePremisePromptAssembly(String userQuery, String engineTruth, String ragChunkContent) {
+    @ParameterizedTest(name = "[Online vs Offline Parity] {0}")
+    @MethodSource("onlineOfflineParityScenarios")
+    @DisplayName("Đồng nhất 100% nội dung: Online Tool Calling và Offline Core fill cùng CanonicalTurnBundle")
+    void evaluatesOnlineVsOfflineCanonicalContentParity(String userQuery, String engineTruth, String ragChunkContent) {
         Policy policy = Policy.builder()
                 .id(1L)
                 .title("Quy chế nội bộ")
+                .visibility(PolicyVisibility.PUBLIC)
                 .effectiveFrom(LocalDate.of(2026, 11, 5))
+                .isActive(true)
                 .build();
+        when(policyRepository.findAllByIsActiveTrueOrderByUpdatedAtDesc()).thenReturn(List.of(policy));
         when(policyRepository.findAllById(anySet())).thenReturn(List.of(policy));
 
-        var queryExecution = new QueryPlanExecutor.ExecutionResult(
-                null, Set.of(currentUser.getId()), Set.of(currentUser.getId()), Set.of(), engineTruth
-        );
+        var mockedExecutor = mock(QueryPlanExecutor.class);
+        when(mockedExecutor.execute(anyString(), eq(currentUser)))
+                .thenReturn(new QueryPlanExecutor.ExecutionResult(
+                        null, Set.of(currentUser.getId()), Set.of(currentUser.getId()), Set.of(), engineTruth));
+        when(embeddingService.searchRelevantChunks(anyString(), anySet(), anyInt(), anyDouble()))
+                .thenReturn(List.of(new PolicyEmbeddingService.ScoredChunk(
+                        10L, 1L, "Điều 4", "Quy định áp dụng", ragChunkContent, 0.92)));
 
-        String ragContext = "--- [VĂN BẢN QUY CHẾ: \"Quy chế nội bộ\" | NGÀY ÁP DỤNG / HIỆU LỰC: 05/11/2026] ---\n"
-                + ragChunkContent + "\n\n";
+        // 1. Chế độ OFFLINE: gọi thẳng executeCanonicalOfflineTurn
+        AuthenticatedUserService offlineAuth = mock(AuthenticatedUserService.class);
+        when(offlineAuth.getCurrentUser()).thenReturn(currentUser);
+        var offlineService = new PolicyChatService(
+                embeddingService, null, policyRepository,
+                offlineAuth, mockedExecutor);
+        CanonicalTurnBundle offlineBundle = offlineService.executeCanonicalOfflineTurn(
+                userQuery, currentUser, Set.of(1L), "Liên hệ HR");
+        assertTrue(offlineBundle.hasDataOrPolicyOrAction());
+        assertTrue(offlineBundle.databaseFactBlocks().contains(engineTruth));
+        assertTrue(offlineBundle.canonicalReply().contains(engineTruth));
+        assertTrue(offlineBundle.canonicalReply().contains(ragChunkContent));
+        assertEquals(1, offlineBundle.sources().size());
 
-        String prompt = (String) ReflectionTestUtils.invokeMethod(
-                chatService, "buildUnifiedPrompt",
-                userQuery, null, queryExecution, ragContext, currentUser, null
-        );
-        String systemInstruction = (String) ReflectionTestUtils.invokeMethod(chatService, "getSystemInstruction");
+        // 2. Chế độ ONLINE (Tool Calling): dùng chính StructuredQueryTool & PolicySearchTool trên cùng Core
+        var qTool = new com.attendance.module.chatbot.engine.tool.StructuredQueryTool(new ObjectMapper());
+        ReflectionTestUtils.setField(qTool, "queryPlanExecutor", mockedExecutor);
+        var pTool = new com.attendance.module.chatbot.engine.tool.PolicySearchTool();
+        ReflectionTestUtils.setField(pTool, "embeddingService", embeddingService);
+        ReflectionTestUtils.setField(pTool, "policyRepository", policyRepository);
 
-        assertNotNull(prompt);
-        assertTrue(prompt.contains("chỉ là một phần Ground Truth — vẫn phải đối chiếu thêm với Quy chế RAG"));
-        assertTrue(prompt.contains(engineTruth));
-        assertTrue(prompt.contains(ragChunkContent));
-        assertNotNull(systemInstruction);
-        assertTrue(systemInstruction.contains("Kiểm chứng & đính chính mọi thông tin sai trong câu hỏi"));
+        var toolCtx = new com.attendance.module.chatbot.engine.tool.ToolExecutionContext(
+                currentUser, LocalDate.now(), Set.of(1L), "Liên hệ HR");
+        String qToolOut = qTool.execute(toolCtx, java.util.Map.of("question", userQuery));
+        String pToolOut = pTool.execute(toolCtx, java.util.Map.of("query", userQuery));
+        CanonicalTurnBundle onlineBundle = toolCtx.toCanonicalTurnBundle();
+
+        // 3. Khẳng định 100% nội dung fill lên giữa Online và Offline TRÙNG KHỚP TUYỆT ĐỐI
+        assertEquals(offlineBundle.databaseFactBlocks(), onlineBundle.databaseFactBlocks());
+        assertEquals(offlineBundle.policyChunkBlocks(), onlineBundle.policyChunkBlocks());
+        assertEquals(offlineBundle.canonicalReply(), onlineBundle.canonicalReply());
+        assertEquals(offlineBundle.sources().size(), onlineBundle.sources().size());
+        assertEquals(offlineBundle.sources().get(0).getPolicyTitle(), onlineBundle.sources().get(0).getPolicyTitle());
+        assertEquals(engineTruth, qToolOut);
+        assertTrue(pToolOut.contains(ragChunkContent));
+    }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("Trục dọc Thực thể: EntityType.DEPARTMENT mở rộng name/code/description/manager/branch/memberCount & chuẩn hóa alias")
+    void evaluatesVerticalEntityAttributeNormalization() {
+        assertEquals(Optional.of(AttributeKey.DEPARTMENT_DESCRIPTION),
+                AttributeKey.fromLegacyOrVertical("DEPARTMENT.description"));
+        assertEquals(Optional.of(AttributeKey.DEPARTMENT_DESCRIPTION),
+                AttributeKey.fromLegacyOrVertical("DEPARTMENT", "description"));
+        assertEquals(Optional.of(AttributeKey.DEPARTMENT_DESCRIPTION),
+                AttributeKey.fromLegacyOrVertical("DEPARTMENT_DESCRIPTION"));
+        assertEquals(Optional.of(AttributeKey.CHECKIN_STATUS),
+                AttributeKey.fromLegacyOrVertical("TODAY_CHECKIN_STATUS"));
+        assertEquals(Optional.of(AttributeKey.WORKING_DAYS),
+                AttributeKey.fromLegacyOrVertical("MONTHLY_WORKING_DAYS"));
+        assertEquals(Optional.of(AttributeKey.LATE_COUNT),
+                AttributeKey.fromLegacyOrVertical("MONTHLY_LATE_COUNT"));
+
+        List<AttributeKey> deptAspects = AttributeKey.aspectsOf(EntityType.DEPARTMENT);
+        assertTrue(deptAspects.containsAll(List.of(
+                AttributeKey.DEPARTMENT_NAME,
+                AttributeKey.DEPARTMENT_CODE,
+                AttributeKey.DEPARTMENT_DESCRIPTION,
+                AttributeKey.DEPARTMENT_MANAGER,
+                AttributeKey.DEPARTMENT_BRANCH,
+                AttributeKey.DEPARTMENT_MEMBER_COUNT
+        )));
+    }
+
+    // ==================== 4. KỊCH BẢN HỘI THOẠI ĐA LƯỢT THỰC TẾ (MULTI-TURN SCENARIOS) ====================
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("Kịch bản 1: Đòi đơn chưa hỗ trợ -> xin nghỉ phép -> cung cấp startDate -> hỏi xen kẽ quy chế -> cung cấp endDate -> xác nhận")
+    void multiTurnScenarioUnsupportedThenLeaveWithInterruptionAndConfirm() {
+        var nluClient = mock(com.attendance.module.chatbot.service.client.GeminiChatClient.class);
+        when(nluClient.isAvailable()).thenReturn(true);
+
+        var leaveContract = new com.attendance.module.chatbot.engine.action.contract.LeaveRequestContract();
+        var shiftContract = new com.attendance.module.chatbot.engine.action.contract.ShiftChangeRequestContract();
+        var registry = new com.attendance.module.chatbot.engine.action.ActionRegistry(List.of(leaveContract, shiftContract));
+        var memory = new ConversationEntityMemory();
+
+        var nluService = new GenericActionNluService(registry, new ObjectMapper());
+        ReflectionTestUtils.setField(nluService, "chatClient", nluClient);
+
+        var orchestrator = new GenericActionOrchestrator(registry, nluService);
+        ReflectionTestUtils.setField(orchestrator, "conversationEntityMemory", memory);
+        ReflectionTestUtils.setField(orchestrator, "chatClient", nluClient);
+
+        // Turn 1: Đòi đơn chưa hỗ trợ -> phải báo chưa hỗ trợ & giữ session ở IDLE
+        when(nluClient.generateResponse(anyString(), contains("đăng ký lịch làm")))
+                .thenReturn("{\"turnIntent\":\"UNSUPPORTED_ACTION\",\"actionType\":null,\"extractedSlots\":{},\"unsupportedReason\":\"raw\"}");
+        var turn1 = orchestrator.orchestrate("tạo cho tôi đơn đăng ký lịch làm của tuần tới", currentUser, null);
+        assertTrue(turn1.isPresent());
+        assertTrue(turn1.get().getReply().contains("Hiện tại hệ thống chưa hỗ trợ"));
+        assertFalse(turn1.get().getReply().contains("raw"));
+        assertEquals(com.attendance.module.chatbot.engine.context.DialogueState.IDLE,
+                memory.getOrCreateDialogueSession(currentUser.getId()).getState());
+
+        // Turn 2: Chuyển sang đơn xin nghỉ phép (chưa có ngày -> hỏi startDate)
+        when(nluClient.generateResponse(anyString(), contains("xin nghỉ phép")))
+                .thenReturn("{\"turnIntent\":\"START_OR_CONTINUE_ACTION\",\"actionType\":\"CREATE_LEAVE_REQUEST\",\"extractedSlots\":{}}");
+        var turn2 = orchestrator.orchestrate("vậy tạo giúp tôi đơn xin nghỉ phép", currentUser, null);
+        assertTrue(turn2.isPresent());
+        assertTrue(turn2.get().getReply().contains("Ngày bắt đầu nghỉ"));
+        assertEquals(com.attendance.module.chatbot.engine.context.DialogueState.COLLECTING_SLOTS,
+                memory.getOrCreateDialogueSession(currentUser.getId()).getState());
+
+        // Turn 3: User chỉ cung cấp ngày bắt đầu -> lưu startDate, vẫn giữ COLLECTING_SLOTS và hỏi tiếp endDate
+        String nextDay = LocalDate.now().plusDays(1).toString();
+        when(nluClient.generateResponse(anyString(), contains("từ ngày mai")))
+                .thenReturn("{\"turnIntent\":\"START_OR_CONTINUE_ACTION\",\"actionType\":\"CREATE_LEAVE_REQUEST\",\"extractedSlots\":{\"startDate\":\""
+                        + nextDay + "\"}}");
+        var turn3 = orchestrator.orchestrate("từ ngày mai", currentUser, null);
+        assertTrue(turn3.isPresent());
+        assertTrue(turn3.get().getReply().contains("Ngày kết thúc nghỉ"));
+        assertEquals(com.attendance.module.chatbot.engine.context.DialogueState.COLLECTING_SLOTS,
+                memory.getOrCreateDialogueSession(currentUser.getId()).getState());
+        assertEquals(nextDay, memory.getOrCreateDialogueSession(currentUser.getId()).getCollectedSlots().get("startDate"));
+
+        // Turn 4: Hỏi xen kẽ quy chế -> nhường về RAG (Optional.empty), NHƯNG không làm mất phiên & startDate đã điền ở Turn 3
+        var turn4 = orchestrator.orchestrate("quy định nghỉ phép năm bao nhiêu ngày thế nào?", currentUser, null);
+        assertTrue(turn4.isEmpty(), "Câu hỏi quy chế phải nhường về luồng RAG");
+        var sessionAfterInterrupt = memory.getOrCreateDialogueSession(currentUser.getId());
+        assertEquals(com.attendance.module.chatbot.engine.context.DialogueState.COLLECTING_SLOTS,
+                sessionAfterInterrupt.getState());
+        assertEquals(ActionType.CREATE_LEAVE_REQUEST, sessionAfterInterrupt.getActiveActionType());
+        assertEquals(nextDay, sessionAfterInterrupt.getCollectedSlots().get("startDate"));
+
+        // Turn 5: User cung cấp tiếp ngày kết thúc -> ghép với startDate từ Turn 3 để dựng Draft READY_TO_SUBMIT
+        String dayAfter = LocalDate.now().plusDays(2).toString();
+        when(nluClient.generateResponse(anyString(), contains("đến hết ngày kia")))
+                .thenReturn("{\"turnIntent\":\"START_OR_CONTINUE_ACTION\",\"actionType\":\"CREATE_LEAVE_REQUEST\",\"extractedSlots\":{\"endDate\":\""
+                        + dayAfter + "\"}}");
+        var turn5 = orchestrator.orchestrate("đến hết ngày kia", currentUser, null);
+        assertTrue(turn5.isPresent());
+        assertNotNull(turn5.get().getActionDraft());
+        assertEquals("READY_TO_SUBMIT", turn5.get().getActionDraft().getStatus());
+        assertEquals(nextDay, turn5.get().getActionDraft().getPayload().get("startDate"));
+        assertEquals(dayAfter, turn5.get().getActionDraft().getPayload().get("endDate"));
+        assertEquals(com.attendance.module.chatbot.engine.context.DialogueState.DRAFT_PROPOSED,
+                memory.getOrCreateDialogueSession(currentUser.getId()).getState());
+
+        // Turn 6: Xác nhận gửi đơn (fast-path CONSENT_PATTERN trong DRAFT_PROPOSED)
+        var turn6 = orchestrator.orchestrate("ok tạo đi", currentUser, null);
+        assertTrue(turn6.isPresent());
+        assertNotNull(turn6.get().getActionDraft());
+        assertEquals("READY_TO_SUBMIT", turn6.get().getActionDraft().getStatus());
+    }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("Kịch bản 2: Tool Calling đa lượt - Hỏi tiền đề sai -> Kiểm chứng lương 20tr -> Xin nghỉ phép cung cấp từng slot qua Turn 3 & 4")
+    void multiTurnScenarioToolCallingFalsePremiseThenSalaryVerifyThenAction() {
+        var memory = new ConversationEntityMemory();
+        var scopeService = mock(DataScopeService.class);
+        var qExec = mock(QueryPlanExecutor.class);
+        var embSvc = mock(PolicyEmbeddingService.class);
+        var polRepo = mock(PolicyRepository.class);
+        var llm = mock(com.attendance.module.chatbot.service.client.ChatModelClient.class);
+        var actOrch = mock(GenericActionOrchestrator.class);
+        when(llm.isAvailable()).thenReturn(true);
+
+        var leaveContract = new com.attendance.module.chatbot.engine.action.contract.LeaveRequestContract();
+        var reg = new com.attendance.module.chatbot.engine.action.ActionRegistry(List.of(leaveContract));
+
+        var qTool = new com.attendance.module.chatbot.engine.tool.StructuredQueryTool(new ObjectMapper());
+        ReflectionTestUtils.setField(qTool, "queryPlanExecutor", qExec);
+        var pTool = new com.attendance.module.chatbot.engine.tool.PolicySearchTool();
+        ReflectionTestUtils.setField(pTool, "embeddingService", embSvc);
+        ReflectionTestUtils.setField(pTool, "policyRepository", polRepo);
+        var aTool = new com.attendance.module.chatbot.engine.tool.ActionManagementTool();
+        ReflectionTestUtils.setField(aTool, "actionRegistry", reg);
+        ReflectionTestUtils.setField(aTool, "dataScopeService", scopeService);
+        ReflectionTestUtils.setField(aTool, "actionOrchestrator", actOrch);
+
+        var tRegistry = new com.attendance.module.chatbot.engine.tool.ChatbotToolRegistry(List.of(qTool, pTool, aTool));
+        var agent = new UnifiedAgentOrchestrator(tRegistry);
+        agent.setOverrideChatClient(llm);
+        ReflectionTestUtils.setField(agent, "conversationEntityMemory", memory);
+
+        // Turn 1: "nay tôi đi muộn, có bị phạt 200k không?" -> gọi song song Query + Policy
+        when(qExec.execute(contains("hôm nay"), eq(currentUser)))
+                .thenReturn(new QueryPlanExecutor.ExecutionResult(null, Set.of(1L), Set.of(1L), Set.of(),
+                        "Hôm nay bạn không có ca làm việc."));
+        when(polRepo.findAllById(anySet())).thenReturn(List.of(
+                Policy.builder().id(1L).title("Quy chế mới").effectiveFrom(LocalDate.of(2026, 11, 5)).build()));
+        when(embSvc.searchRelevantChunks(eq("phạt đi muộn"), anySet(), anyInt(), anyDouble()))
+                .thenReturn(List.of(new PolicyEmbeddingService.ScoredChunk(1L, 1L, "Đ4", "Vi phạm", "Quá 15p phạt 150.000 VNĐ", 0.9)));
+        when(llm.generateWithTools(anyString(), anyList(), anyList()))
+                .thenReturn(new com.attendance.module.chatbot.service.client.ModelTurnResult(null, List.of(
+                        new com.attendance.module.chatbot.service.client.ToolCall("t1", "execute_structured_query", Map.of("question", "lịch hôm nay")),
+                        new com.attendance.module.chatbot.service.client.ToolCall("t2", "search_policy", Map.of("query", "phạt đi muộn"))
+                )))
+                .thenReturn(new com.attendance.module.chatbot.service.client.ModelTurnResult(
+                        "Hôm nay bạn nghỉ nên không bị phạt. Mức phạt đúng là 150.000 VNĐ, không phải 200k.", List.of()));
+
+        List<ChatTurnItem> turns = new ArrayList<>();
+
+        var res1 = agent.runLoop("nay tôi đi muộn, có bị phạt 200k không?", currentUser, Set.of(1L), null);
+        assertTrue(res1.isPresent());
+        assertTrue(res1.get().getReply().contains("150.000 VNĐ"));
+        assertEquals(1, res1.get().getSources().size());
+        turns.add(new ChatTurnItem("nay tôi đi muộn, có bị phạt 200k không?", res1.get().getReply(), java.time.Instant.now()));
+        memory.setRecentTurns(currentUser.getId(), turns);
+
+        // Turn 2: "lương cơ bản của tôi có phải 20 triệu không?" -> lịch sử Turn 1 phải được giữ sang Turn 2
+        when(qExec.execute(contains("lương cơ bản"), eq(currentUser)))
+                .thenReturn(new QueryPlanExecutor.ExecutionResult(null, Set.of(1L), Set.of(1L), Set.of(),
+                        "Hiện tại chưa có dữ liệu lương cơ bản hợp đồng để đối chiếu với 20.000.000 VNĐ."));
+        reset(llm);
+        when(llm.isAvailable()).thenReturn(true);
+        when(llm.generateWithTools(anyString(), anyList(), anyList()))
+                .thenReturn(new com.attendance.module.chatbot.service.client.ModelTurnResult(null, List.of(
+                        new com.attendance.module.chatbot.service.client.ToolCall("t3", "execute_structured_query", Map.of("question", "lương cơ bản 20 triệu"))
+                )))
+                .thenReturn(new com.attendance.module.chatbot.service.client.ModelTurnResult(
+                        "Hệ thống chưa có dữ liệu lương cơ bản của bạn nên chưa thể xác nhận mức 20 triệu.", List.of()));
+
+        var res2 = agent.runLoop("lương cơ bản của tôi có phải 20 triệu không?", currentUser, Set.of(1L), null);
+        assertTrue(res2.isPresent());
+        assertTrue(res2.get().getReply().contains("chưa có dữ liệu lương cơ bản"));
+        turns.add(new ChatTurnItem("lương cơ bản của tôi có phải 20 triệu không?", res2.get().getReply(), java.time.Instant.now()));
+        memory.setRecentTurns(currentUser.getId(), turns);
+
+        // Turn 3: User xin nghỉ phép nhưng chỉ mới nêu ngày bắt đầu -> manage_action hỏi tiếp ngày kết thúc
+        String nextDay = LocalDate.now().plusDays(1).toString();
+        when(actOrch.orchestrate(contains("bắt đầu từ ngày mai"), eq(currentUser), any()))
+                .thenReturn(Optional.of(ChatResponse.builder()
+                        .reply("Bạn dự kiến nghỉ đến ngày nào?")
+                        .build()));
+        reset(llm);
+        when(llm.isAvailable()).thenReturn(true);
+        when(llm.generateWithTools(anyString(), anyList(), anyList()))
+                .thenReturn(new com.attendance.module.chatbot.service.client.ModelTurnResult(null, List.of(
+                        new com.attendance.module.chatbot.service.client.ToolCall("t4", "manage_action",
+                                Map.of("actionCode", "CREATE_LEAVE_REQUEST", "userUtterance", "tạo đơn xin nghỉ phép bắt đầu từ ngày mai"))
+                )))
+                .thenReturn(new com.attendance.module.chatbot.service.client.ModelTurnResult(
+                        "Mình đã ghi nhận ngày bắt đầu là " + nextDay + ". Bạn dự kiến nghỉ đến ngày nào?", List.of()));
+
+        var res3 = agent.runLoop("tạo đơn xin nghỉ phép bắt đầu từ ngày mai", currentUser, Set.of(1L), null);
+        assertTrue(res3.isPresent());
+        assertNull(res3.get().getActionDraft());
+        assertTrue(res3.get().getReply().contains("đến ngày nào"));
+        turns.add(new ChatTurnItem("tạo đơn xin nghỉ phép bắt đầu từ ngày mai", res3.get().getReply(), java.time.Instant.now()));
+        memory.setRecentTurns(currentUser.getId(), turns);
+
+        // Turn 4: User cung cấp tiếp ngày kết thúc ở lượt riêng -> manage_action dựng Draft READY_TO_SUBMIT
+        var readyDraft = ChatResponse.ActionDraft.builder()
+                .actionType("CREATE_LEAVE_REQUEST")
+                .status("READY_TO_SUBMIT")
+                .payload(Map.of("startDate", nextDay, "endDate", nextDay))
+                .build();
+        when(actOrch.orchestrate(contains("đến hết ngày mai"), eq(currentUser), any()))
+                .thenReturn(Optional.of(ChatResponse.builder()
+                        .reply("Đã chuẩn bị nháp đơn xin nghỉ phép.")
+                        .actionDraft(readyDraft)
+                        .build()));
+        reset(llm);
+        when(llm.isAvailable()).thenReturn(true);
+        when(llm.generateWithTools(anyString(), anyList(), anyList()))
+                .thenReturn(new com.attendance.module.chatbot.service.client.ModelTurnResult(null, List.of(
+                        new com.attendance.module.chatbot.service.client.ToolCall("t5", "manage_action",
+                                Map.of("actionCode", "CREATE_LEAVE_REQUEST", "userUtterance", "đến hết ngày mai"))
+                )))
+                .thenReturn(new com.attendance.module.chatbot.service.client.ModelTurnResult(
+                        "Mình đã dựng xong nháp đơn nghỉ phép ngày " + nextDay + ", bạn kiểm tra và xác nhận nhé.", List.of()));
+
+        var res4 = agent.runLoop("đến hết ngày mai", currentUser, Set.of(1L), null);
+        assertTrue(res4.isPresent());
+        assertNotNull(res4.get().getActionDraft());
+        assertEquals("READY_TO_SUBMIT", res4.get().getActionDraft().getStatus());
+
+        var msgCaptor = ArgumentCaptor.forClass(List.class);
+        verify(llm, atLeastOnce()).generateWithTools(anyString(), msgCaptor.capture(), anyList());
+        @SuppressWarnings("unchecked")
+        List<com.attendance.module.chatbot.service.client.AgentMessage> sentMsgs = msgCaptor.getValue();
+        assertTrue(sentMsgs.stream().anyMatch(m -> m.text() != null && m.text().contains("200k")),
+                "Turn 4 vẫn phải kế thừa được lịch sử từ Turn 1");
+    }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("6. StructuredQueryPlanDecoder giải mã trục dọc ENTITY.aspect, {entity, aspect} và ẩn alias cũ khỏi prompt")
+    void decodesVerticalAttributePathsAndHidesDeprecatedAliasesFromPrompt() {
+        StructuredQueryPlan verticalDotPlan = decoder.decode("""
+                {"seedType":"SELF","quantifier":"INDIVIDUAL_LIST","relationConditions":[],"conditionTree":null,
+                 "projections":[
+                   {"attribute":"DEPARTMENT.description","queryOp":"ASK"},
+                   {"entity":"BRANCH","aspect":"address","queryOp":"ASK"},
+                   {"attribute":"TODAY_CHECKIN_STATUS","queryOp":"ASK"}
+                 ]}
+                """, "chức năng phòng ban và địa chỉ chi nhánh");
+
+        assertNotNull(verticalDotPlan);
+        assertEquals(3, verticalDotPlan.projections().size());
+        assertEquals(AttributeKey.DEPARTMENT_DESCRIPTION, verticalDotPlan.projections().get(0).attribute());
+        assertEquals(AttributeKey.BRANCH_ADDRESS, verticalDotPlan.projections().get(1).attribute());
+        assertEquals(AttributeKey.CHECKIN_STATUS, verticalDotPlan.projections().get(2).attribute());
+
+        String prompt = decoder.instruction();
+        assertTrue(prompt.contains("DEPARTMENT.description"));
+        assertFalse(prompt.contains("TODAY_CHECKIN_STATUS"), "Prompt không được quảng bá alias @Deprecated");
+        assertFalse(prompt.contains("MONTHLY_WORKING_DAYS"), "Prompt không được quảng bá alias @Deprecated");
+        assertFalse(prompt.contains("MONTHLY_LATE_COUNT"), "Prompt không được quảng bá alias @Deprecated");
     }
 }

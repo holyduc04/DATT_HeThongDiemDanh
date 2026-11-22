@@ -1,5 +1,6 @@
 package com.attendance.module.chatbot.service.client;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
@@ -120,5 +121,127 @@ public class GeminiChatClient implements ChatModelClient {
             }
         }
         return null;
+    }
+
+    @Override
+    public ModelTurnResult generateWithTools(
+            String systemInstruction,
+            List<AgentMessage> messages,
+            List<ToolSpec> tools) {
+        if (!isAvailable()) {
+            return new ModelTurnResult(null, List.of());
+        }
+
+        List<String> modelCandidates = new ArrayList<>();
+        modelCandidates.add(chatModel);
+        if (!modelCandidates.contains("gemini-flash-lite-latest")) {
+            modelCandidates.add("gemini-flash-lite-latest");
+        }
+        if (!modelCandidates.contains("gemini-3.1-flash-lite")) {
+            modelCandidates.add("gemini-3.1-flash-lite");
+        }
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        if (systemInstruction != null && !systemInstruction.isBlank()) {
+            payload.put("systemInstruction", Map.of(
+                    "parts", List.of(Map.of("text", systemInstruction))
+            ));
+        }
+
+        List<Map<String, Object>> contents = new ArrayList<>();
+        if (messages != null) {
+            for (AgentMessage msg : messages) {
+                switch (msg.role()) {
+                    case USER -> contents.add(Map.of(
+                            "role", "user",
+                            "parts", List.of(Map.of("text", msg.text() == null ? "" : msg.text()))
+                    ));
+                    case ASSISTANT -> {
+                        List<Map<String, Object>> parts = new ArrayList<>();
+                        if (msg.text() != null && !msg.text().isBlank()) {
+                            parts.add(Map.of("text", msg.text()));
+                        }
+                        for (ToolCall call : msg.toolCalls()) {
+                            parts.add(Map.of("functionCall", Map.of(
+                                    "name", call.name(),
+                                    "args", call.arguments()
+                            )));
+                        }
+                        if (!parts.isEmpty()) {
+                            contents.add(Map.of("role", "model", "parts", parts));
+                        }
+                    }
+                    case TOOL -> {
+                        Map<String, Object> responsePayload = new LinkedHashMap<>();
+                        responsePayload.put("result", msg.text() == null ? "" : msg.text());
+                        contents.add(Map.of(
+                                "role", "user",
+                                "parts", List.of(Map.of("functionResponse", Map.of(
+                                        "name", msg.toolName() == null ? "" : msg.toolName(),
+                                        "response", responsePayload
+                                )))
+                        ));
+                    }
+                }
+            }
+        }
+        payload.put("contents", contents);
+
+        if (tools != null && !tools.isEmpty()) {
+            List<Map<String, Object>> declarations = new ArrayList<>();
+            for (ToolSpec spec : tools) {
+                declarations.add(Map.of(
+                        "name", spec.name(),
+                        "description", spec.description() == null ? "" : spec.description(),
+                        "parameters", spec.parametersSchema() == null ? Map.of("type", "object", "properties", Map.of()) : spec.parametersSchema()
+                ));
+            }
+            payload.put("tools", List.of(Map.of("functionDeclarations", declarations)));
+        }
+
+        payload.put("generationConfig", Map.of(
+                "temperature", 0.2,
+                "maxOutputTokens", 1024
+        ));
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.set("x-goog-api-key", apiKey);
+        HttpEntity<Map<String, Object>> entity = new HttpEntity<>(payload, headers);
+
+        for (String candidateModel : modelCandidates) {
+            String fullModel = candidateModel.startsWith("models/") ? candidateModel : "models/" + candidateModel;
+            String url = String.format("%s/%s:generateContent", baseUrl, fullModel);
+            try {
+                ResponseEntity<String> response = restTemplate.postForEntity(url, entity, String.class);
+                JsonNode parts = objectMapper.readTree(response.getBody())
+                        .path("candidates").path(0).path("content").path("parts");
+                if (parts.isArray() && !parts.isEmpty()) {
+                    StringBuilder sb = new StringBuilder();
+                    List<ToolCall> calls = new ArrayList<>();
+                    int callSeq = 1;
+                    for (JsonNode p : parts) {
+                        if (p.has("functionCall")) {
+                            JsonNode fc = p.get("functionCall");
+                            String name = fc.path("name").asText("");
+                            Map<String, Object> args = fc.has("args") && fc.get("args").isObject()
+                                    ? objectMapper.convertValue(fc.get("args"), new TypeReference<>() {})
+                                    : Map.of();
+                            if (!name.isBlank()) {
+                                calls.add(new ToolCall("gemini_call_" + (callSeq++), name, args));
+                            }
+                        } else if (p.has("text")) {
+                            sb.append(p.path("text").asText(""));
+                        }
+                    }
+                    if (!calls.isEmpty() || !sb.isEmpty()) {
+                        return new ModelTurnResult(sb.isEmpty() ? null : sb.toString(), calls);
+                    }
+                }
+            } catch (Exception e) {
+                log.warn("Gemini tool-calling [{}] failed: {}. Trying next...", candidateModel, e.getMessage());
+            }
+        }
+        return new ModelTurnResult(null, List.of());
     }
 }

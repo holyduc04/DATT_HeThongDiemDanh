@@ -3,7 +3,11 @@ package com.attendance.module.chatbot.service;
 import com.attendance.enums.ApprovalStatus;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.repository.UserRepository;
+import com.attendance.module.chatbot.engine.action.ActionContract;
+import com.attendance.module.chatbot.engine.action.ActionExecutionPort;
+import com.attendance.module.chatbot.engine.action.ActionRegistry;
 import com.attendance.module.chatbot.engine.action.ActionType;
+import com.attendance.module.chatbot.engine.action.ChatbotActionCompletedEvent;
 import com.attendance.module.chatbot.model.ChatbotActionJob;
 import com.attendance.module.chatbot.repository.ChatbotActionJobRepository;
 import com.attendance.module.leave.model.LeaveRequest;
@@ -14,6 +18,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
@@ -48,6 +53,12 @@ public class ChatbotActionExecutionWorker {
 
     @Autowired(required = false)
     private final SimpMessagingTemplate messagingTemplate;
+
+    @Autowired(required = false)
+    private ActionRegistry actionRegistry;
+
+    @Autowired(required = false)
+    private ApplicationEventPublisher eventPublisher;
 
     /**
      * Tạo bản ghi Job và đẩy vào hàng đợi thực thi hoặc chuyển sang chờ đồng thuận đối tác.
@@ -151,8 +162,15 @@ public class ChatbotActionExecutionWorker {
         try {
             log.info("[CHATBOT_ACTION] Bắt đầu thực thi Job id={} - Loại: {}", jobId, job.getActionType());
             Long resultId = null;
-
-            if ("CREATE_LEAVE_REQUEST".equalsIgnoreCase(job.getActionType())) {
+            ActionContract contract = actionRegistry != null
+                    ? actionRegistry.getContractByName(job.getActionType()).orElse(null)
+                    : null;
+            if (contract instanceof ActionExecutionPort execPort) {
+                User actor = userRepository.findById(job.getUserId())
+                        .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy người dùng ID: " + job.getUserId()));
+                Map<String, Object> map = objectMapper.readValue(job.getPayload(), new TypeReference<Map<String, Object>>() {});
+                resultId = execPort.execute(actor, map);
+            } else if ("CREATE_LEAVE_REQUEST".equalsIgnoreCase(job.getActionType())) {
                 resultId = executeCreateLeaveRequest(job);
             } else if ("BOOK_APPOINTMENT_REQUEST".equalsIgnoreCase(job.getActionType())) {
                 resultId = executeBookAppointmentRequest(job);
@@ -167,8 +185,11 @@ public class ChatbotActionExecutionWorker {
             jobRepository.save(job);
             log.info("[CHATBOT_ACTION] Hoàn tất thành công Job id={}, resultId={}", jobId, resultId);
 
-            // Bắn WebSocket thông báo hoàn tất
+            // Bắn WebSocket thông báo hoàn tất & Spring Event hậu xử lý
             broadcastActionUpdate(job, "ACTION_COMPLETED");
+            if (eventPublisher != null) {
+                eventPublisher.publishEvent(new ChatbotActionCompletedEvent(job, true, resultId, null));
+            }
 
         } catch (Exception e) {
             log.error("[CHATBOT_ACTION] Lỗi thực thi Job id={}: {}", jobId, e.getMessage(), e);

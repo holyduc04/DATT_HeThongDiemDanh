@@ -14,7 +14,37 @@ import java.util.Map;
  */
 public interface ActionContract {
 
-    ActionType getActionType();
+    default ActionType getActionType() {
+        return null;
+    }
+
+    /**
+     * Mã định danh duy nhất của tác vụ (thoát phụ thuộc enum ActionType cho các Adapter mở rộng mới).
+     */
+    default String getActionCode() {
+        return getActionType() != null ? getActionType().name() : getClass().getSimpleName();
+    }
+
+    /**
+     * Quyền tối thiểu để nhìn thấy và kích hoạt tác vụ này (null nếu mọi nhân viên đều được dùng).
+     */
+    default String getRequiredPermission() {
+        return null;
+    }
+
+    /**
+     * Các cụm từ / mẫu câu kích hoạt tự nhiên (tùy chọn).
+     */
+    default List<String> getSemanticTriggers() {
+        return List.of();
+    }
+
+    /**
+     * Chuỗi 0..N vai trò/bên cần đồng thuận trước khi chốt tác vụ (mô hình đa chiều tổng quát).
+     */
+    default List<String> resolveRequiredParticipantRoles(User actor, Map<String, Object> payload) {
+        return List.of();
+    }
 
     String getTitle();
 

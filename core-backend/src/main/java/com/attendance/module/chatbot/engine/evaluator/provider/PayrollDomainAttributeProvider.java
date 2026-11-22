@@ -81,6 +81,8 @@ public class PayrollDomainAttributeProvider implements DomainAttributeProvider {
                         "Tóm tắt phiếu lương",
                         List.of("phiếu lương", "bảng lương", "tổng lương", "thu nhập tháng"),
                         "Tóm tắt tổng quan phiếu lương của nhân viên",
+                        List.of(),
+                        List.of(AttributeKey.WORKING_DAYS, AttributeKey.STANDARD_WORKING_DAYS),
                         (userId, window) -> resolvePayslipSummary(userId, extractDate(window))
                 ),
                 new AttributeDescriptor(

@@ -86,7 +86,12 @@ public class StructuredQueryPlanDecoder {
                 JSON: {"seedType":"SELF","seedName":null,"quantifier":"INDIVIDUAL_LIST","relationConditions":[],"conditionTree":null,"projections":[{"attribute":"CHECKIN_STATUS","queryOp":"ASK","claimedValue":null,"timeWindow":{"unit":"DAY","offset":0,"time":null},"topLimit":1}]}
 
                 Nếu không hiểu chắc cấu trúc, trả về JSON {"cannotParse":true}.
-                """.formatted(java.util.Arrays.toString(AttributeKey.values()), LocalDate.now());
+                """.formatted(
+                java.util.Arrays.stream(AttributeKey.values())
+                        .filter(k -> !k.isLegacyAlias())
+                        .map(k -> k.name() + " (" + k.verticalPath() + ")")
+                        .toList(),
+                LocalDate.now());
 
         StringBuilder sb = new StringBuilder(base);
         if (focus != null) {
@@ -236,7 +241,7 @@ public class StructuredQueryPlanDecoder {
             List<ProjectionClause> projections = new ArrayList<>();
             for (JsonNode p : projectionsNode) {
                 if (!p.isObject()) return null;
-                AttributeKey attr = requiredEnum(p, "attribute", AttributeKey.class);
+                AttributeKey attr = requiredAttributeKey(p);
                 QueryOp op = requiredEnum(p, "queryOp", QueryOp.class);
                 Object claim = scalar(p, "claimedValue");
                 if (op == QueryOp.VERIFY && claim == null) return null;
@@ -323,7 +328,7 @@ public class StructuredQueryPlanDecoder {
             return new ConditionNode.RelationPredicateNode(new SubjectPipeline(new SeedSpec(seedType, seedName), steps));
         }
         if (!"PREDICATE".equals(kind)) throw new IllegalArgumentException("Unknown condition kind");
-        AttributeKey attr = requiredEnum(node, "attribute", AttributeKey.class);
+        AttributeKey attr = requiredAttributeKey(node);
         ComparisonOp op = requiredEnum(node, "operator", ComparisonOp.class);
         Object value = scalar(node, "targetValue");
         if (op != ComparisonOp.IS_EMPTY && op != ComparisonOp.IS_NOT_EMPTY && value == null) {
@@ -450,6 +455,21 @@ public class StructuredQueryPlanDecoder {
 
     private static <E extends Enum<E>> E requiredEnum(JsonNode node, String field, Class<E> type) {
         return Enum.valueOf(type, requiredText(node, field));
+    }
+
+    private static AttributeKey requiredAttributeKey(JsonNode node) {
+        String rawAttr = nullableText(node, "attribute");
+        if (rawAttr != null && !rawAttr.isBlank()) {
+            return AttributeKey.fromLegacyOrVertical(rawAttr)
+                    .orElseThrow(() -> new IllegalArgumentException("Unknown attribute: " + rawAttr));
+        }
+        String entity = nullableText(node, "entity");
+        String aspect = nullableText(node, "aspect");
+        if (entity != null && !entity.isBlank() && aspect != null && !aspect.isBlank()) {
+            return AttributeKey.fromLegacyOrVertical(entity, aspect)
+                    .orElseThrow(() -> new IllegalArgumentException("Unknown vertical attribute: " + entity + "." + aspect));
+        }
+        throw new IllegalArgumentException("Missing attribute");
     }
 
     private static Object scalar(JsonNode node, String field) {

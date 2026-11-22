@@ -1,0 +1,166 @@
+package com.attendance.module.chatbot.service;
+
+import com.attendance.module.auth.model.User;
+import com.attendance.module.chatbot.dto.ChatResponse;
+import com.attendance.module.chatbot.dto.ChatTurnItem;
+import com.attendance.module.chatbot.engine.context.ConversationEntityMemory;
+import com.attendance.module.chatbot.engine.tool.ChatbotToolRegistry;
+import com.attendance.module.chatbot.engine.tool.ToolExecutionContext;
+import com.attendance.module.chatbot.service.client.*;
+import com.attendance.module.chatbot.service.contract.CanonicalTurnBundle;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+import java.time.LocalDate;
+import java.util.*;
+
+/**
+ * Bộ điều phối Online Unified Loop (Tool Calling) — hợp nhất Query, Policy RAG và Action thành 1 vòng lặp duy nhất.
+ * Mọi Tool đều fill dữ kiện vào cùng {@link CanonicalTurnBundle} như luồng Offline;
+ * Model chỉ căn chỉnh văn phong câu trả lời bám sát 100% các mục đã được Core fill.
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class UnifiedAgentOrchestrator {
+
+    private static final int MAX_STEPS = 5;
+
+    private final ChatbotToolRegistry toolRegistry;
+
+    @Autowired(required = false)
+    private ChatModelClientFactory chatModelClientFactory;
+
+    @Autowired(required = false)
+    private ConversationEntityMemory conversationEntityMemory;
+
+    private ChatModelClient overrideChatClient;
+
+    public void setOverrideChatClient(ChatModelClient client) {
+        this.overrideChatClient = client;
+    }
+
+    public boolean isModelAvailable() {
+        ChatModelClient client = resolveClient();
+        return client != null && client.isAvailable() && toolRegistry != null;
+    }
+
+    private ChatModelClient resolveClient() {
+        return overrideChatClient != null
+                ? overrideChatClient
+                : (chatModelClientFactory != null ? chatModelClientFactory.getClient() : null);
+    }
+
+    public Optional<ChatResponse> runLoop(
+            String userMessage,
+            User currentUser,
+            Set<Long> authorizedPolicyIds,
+            String contactAdvice) {
+        ChatModelClient client = resolveClient();
+        if (client == null || !client.isAvailable() || toolRegistry == null) {
+            return Optional.empty();
+        }
+
+        List<ToolSpec> toolSpecs = toolRegistry.getSpecsForUser(currentUser);
+        if (toolSpecs.isEmpty()) {
+            return Optional.empty();
+        }
+
+        LocalDate today = LocalDate.now();
+        ToolExecutionContext toolCtx = new ToolExecutionContext(currentUser, today, authorizedPolicyIds, contactAdvice);
+
+        List<AgentMessage> messages = new ArrayList<>();
+        if (conversationEntityMemory != null && currentUser != null && currentUser.getId() != null) {
+            List<ChatTurnItem> recent = conversationEntityMemory.getRecentTurns(currentUser.getId());
+            int start = Math.max(0, recent.size() - 4);
+            for (int i = start; i < recent.size(); i++) {
+                ChatTurnItem t = recent.get(i);
+                if (t.userMessage() != null && !t.userMessage().isBlank()) {
+                    messages.add(AgentMessage.user(t.userMessage()));
+                }
+                if (t.botReply() != null && !t.botReply().isBlank()) {
+                    messages.add(AgentMessage.assistantText(t.botReply()));
+                }
+            }
+        }
+        messages.add(AgentMessage.user(userMessage));
+
+        String systemInstruction = buildAgentSystemInstruction(today);
+        String lastToolSummary = null;
+        boolean invokedAnyTool = false;
+
+        for (int step = 0; step < MAX_STEPS; step++) {
+            ModelTurnResult turn;
+            try {
+                turn = client.generateWithTools(systemInstruction, messages, toolSpecs);
+            } catch (Exception e) {
+                log.warn("[UNIFIED_TOOL_CALL] Lỗi gọi model ở step {}: {}", step, e.getMessage());
+                break;
+            }
+            if (turn == null) {
+                break;
+            }
+            if (!turn.hasToolCalls()) {
+                CanonicalTurnBundle bundle = toolCtx.toCanonicalTurnBundle();
+                if (!invokedAnyTool && !bundle.hasDataOrPolicyOrAction()) {
+                    log.info("[UNIFIED_TOOL_CALL] Model không gọi Tool nào ở step {}, chuyển fallback về lõi Offline chuẩn.", step);
+                    return Optional.empty();
+                }
+                if (turn.text() != null && !turn.text().isBlank()) {
+                    return Optional.of(ChatResponse.builder()
+                            .reply(turn.text())
+                            .fallback(false)
+                            .sources(bundle.sources())
+                            .actionDraft(bundle.actionDraft())
+                            .contactAdvice(contactAdvice)
+                            .build());
+                }
+                if (bundle.hasDataOrPolicyOrAction() && bundle.canonicalReply() != null) {
+                    return Optional.of(bundle.toChatResponse(false));
+                }
+                break;
+            }
+
+            invokedAnyTool = true;
+            messages.add(AgentMessage.assistantToolCalls(turn.toolCalls()));
+            for (ToolCall call : turn.toolCalls()) {
+                String result = toolRegistry.execute(call.name(), toolCtx, call.arguments());
+                lastToolSummary = result;
+                log.debug("[UNIFIED_TOOL_CALL] step={} tool={} -> {}", step, call.name(),
+                        result != null && result.length() > 160 ? result.substring(0, 160) + "..." : result);
+                messages.add(AgentMessage.toolResult(call.id(), call.name(), result));
+            }
+        }
+
+        CanonicalTurnBundle fallbackBundle = toolCtx.toCanonicalTurnBundle();
+        if (fallbackBundle.hasDataOrPolicyOrAction() && fallbackBundle.canonicalReply() != null) {
+            return Optional.of(fallbackBundle.toChatResponse(false));
+        }
+        if (invokedAnyTool && lastToolSummary != null && !lastToolSummary.isBlank()) {
+            return Optional.of(ChatResponse.builder()
+                    .reply(lastToolSummary)
+                    .fallback(false)
+                    .sources(fallbackBundle.sources())
+                    .actionDraft(fallbackBundle.actionDraft())
+                    .contactAdvice(contactAdvice)
+                    .build());
+        }
+        return Optional.empty();
+    }
+
+    private String buildAgentSystemInstruction(LocalDate today) {
+        return """
+                Bạn là Trợ lý AI Chấm công & Nhân sự nội bộ. Trả lời bằng tiếng Việt ngắn gọn, chính xác, tự nhiên.
+                Ngày hiện tại: %s.
+                NGUYÊN TẮC BẮT BUỘC:
+                1. Chỉ khẳng định số liệu, lịch làm việc, quy định có từ kết quả Tool; không tự bịa hay suy đoán.
+                2. Nhiệm vụ của bạn là căn chỉnh văn phong câu trả lời thật tự nhiên, bám sát ĐẦY ĐỦ 100%% các sự thật, con số và trích dẫn đã được Tool trả về (không lược bỏ bất kỳ vế nào).
+                3. Nếu câu hỏi chứa thông tin/con số/giả định (vd: mức phạt, lương, ngày làm), hãy gọi Tool thích hợp (có thể gọi nhiều Tool cùng lúc) để kiểm chứng và đính chính rõ nếu sai lệch với Ground Truth.
+                4. Với quy chế/chính sách: nêu rõ Tên văn bản và Ngày hiệu lực từ kết quả search_policy; dùng "thời gian linh hoạt đầu giờ" thay cho "thời gian ân hạn".
+                5. Với yêu cầu tạo đơn không có trong danh sách hỗ trợ của manage_action: trả lời rõ hệ thống hiện chưa hỗ trợ, tuyệt đối không ép sang loại đơn khác.
+                6. Không hiển thị Mã nhân viên / ID cạnh tên; tuân thủ kết quả phân quyền từ Core Tool.
+                """.formatted(today);
+    }
+}

@@ -1,7 +1,5 @@
 package com.attendance.module.chatbot.service.client;
 
-import com.attendance.module.chatbot.context.BusinessDomain;
-import com.attendance.module.chatbot.service.MultiDomainClassifier;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -12,7 +10,18 @@ class MockEmbeddingClientSemanticTest {
     private final MockEmbeddingClient client = new MockEmbeddingClient();
 
     private double sim(String a, String b) {
-        return MultiDomainClassifier.computeCosineSimilarity(client.embedQuery(a), client.embedQuery(b));
+        return cosineSimilarity(client.embedQuery(a), client.embedQuery(b));
+    }
+
+    private static double cosineSimilarity(float[] a, float[] b) {
+        if (a == null || b == null || a.length == 0 || a.length != b.length) return 0.0;
+        double dot = 0.0, normA = 0.0, normB = 0.0;
+        for (int i = 0; i < a.length; i++) {
+            dot += a[i] * b[i];
+            normA += a[i] * a[i];
+            normB += b[i] * b[i];
+        }
+        return (normA == 0.0 || normB == 0.0) ? 0.0 : dot / (Math.sqrt(normA) * Math.sqrt(normB));
     }
 
     @Test
@@ -27,17 +36,5 @@ class MockEmbeddingClientSemanticTest {
     @DisplayName("Có dấu và không dấu cùng kích hoạt khái niệm nên vẫn gần nhau")
     void accentVariantsShareConcepts() {
         assertTrue(sim("quên chấm công", "quen cham cong") > 0.3);
-    }
-
-    @Test
-    @DisplayName("Câu 'quên chấm công, có bị trừ phép không' kích hoạt nhiều miền thay vì chỉ ATTENDANCE")
-    void forgotCheckInShouldActivateAdjustmentOrLeave() {
-        MultiDomainClassifier classifier = new MultiDomainClassifier(client, null);
-        classifier.initAnchors();
-        var result = classifier.classify("hôm nay tôi quên chấm công, có bị trừ phép không");
-        assertTrue(result.activeDomains().contains(BusinessDomain.LEAVE)
-                        || result.activeDomains().contains(BusinessDomain.ADJUSTMENT),
-                "Domains=" + result.activeDomains());
-        assertTrue(result.activeDomains().size() > 1, "Domains=" + result.activeDomains());
     }
 }

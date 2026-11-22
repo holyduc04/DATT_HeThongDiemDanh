@@ -20,12 +20,12 @@ public class ShiftChangeRequestContract implements ActionContract {
 
     @Override
     public String getTitle() {
-        return "Đơn xin đổi / đăng ký ca làm việc";
+        return "Đơn xin đổi ca làm việc";
     }
 
     @Override
     public String getDescription() {
-        return "Tạo yêu cầu đổi ca làm việc, chuyển ca, hoặc đăng ký ca làm việc cho một ngày cụ thể.";
+        return "Tạo yêu cầu đổi ca làm việc với đồng nghiệp hoặc chuyển ca đã phân cho một ngày cụ thể (không dùng cho đăng ký lịch làm việc mới).";
     }
 
     @Override

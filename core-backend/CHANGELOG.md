@@ -1,5 +1,81 @@
 # Core Backend Changelog
 
+2026-11-21 ; Refactor - Kiến Trúc Trục Dọc Thực Thể (`EntityType -> AttributeKey`), Đồng Nhất 100% Nội Dung Online vs Offline Qua `CanonicalTurnBundle` & Dọn 29 File Legacy (`264/264 PASS`)
+
+#### Mô tả:
+- **Trục dọc Thực thể (`EntityType`, `AttributeKey`, `DomainAttributeProvider`):**
+  - Bổ sung đầy đủ thực thể gốc trong `EntityType` (`ATTENDANCE`, `LEAVE`, `PAYROLL`, `ADJUSTMENT`, ...).
+  - Nâng cấp `AttributeKey` khai báo rõ `EntityType rootEntity` + `String aspectKey`, bổ sung các thuộc tính mở rộng theo chiều dọc cho `DEPARTMENT` (`DEPARTMENT_CODE`, `DEPARTMENT_DESCRIPTION`, `DEPARTMENT_MANAGER`, `DEPARTMENT_BRANCH`, `DEPARTMENT_MEMBER_COUNT`) và `BRANCH` (`BRANCH_ADDRESS`, `BRANCH_DEPARTMENTS`), cùng `canonical()`, `fromLegacyOrVertical(...)` và `aspectsOf(EntityType)` để quy mọi alias thời gian cũ (`TODAY_CHECKIN_STATUS`, `MONTHLY_WORKING_DAYS`, `MONTHLY_LATE_COUNT`) về key chuẩn duy nhất.
+  - Cập nhật `AuthDomainAttributeProvider`, `AttendanceDomainAttributeProvider` (hỗ trợ `TimeWindow` range cho `WORKING_DAYS`/`LATE_COUNT`) và `PayrollDomainAttributeProvider` (gắn companion links cho `PAYSLIP_SUMMARY`).
+- **Bộ Fill Nội Dung Chuẩn Duy Nhất (`CanonicalTurnBundle` & `ConversationReplyComposer`):**
+  - Tạo [`CanonicalTurnBundle.java`](src/main/java/com/attendance/module/chatbot/service/contract/CanonicalTurnBundle.java) làm hợp đồng nội dung bất biến duy nhất giữa mọi luồng.
+  - Nâng cấp `ConversationReplyComposer` với `formatPolicyChunks(...)` và `buildCanonicalBundle(...)` dùng chung 100% giữa Online Tool Calling và Offline In-System.
+- **Đồng nhất Online (Tool Calling) & Offline (In-System) trên cùng 1 Core:**
+  - Cập nhật `ToolExecutionContext`, `StructuredQueryTool`, `PolicySearchTool`, `ActionManagementTool` và `UnifiedAgentOrchestrator` ghi toàn bộ dữ kiện vào `CanonicalTurnBundle` và fallback tự động về `bundle.canonicalReply()` khi Model lỗi hoặc dừng giữa chừng.
+  - Thu gọn `PolicyChatService` thành Gateway điều phối mỏng (`1634 -> ~400` dòng): Online chạy `UnifiedAgentOrchestrator`, Offline/fallback chạy `executeCanonicalOfflineTurn(...)` trên cùng lõi nghiệp vụ; giữ chốt chặn tất định không cho Model ghi đè `CLARIFICATION`, `DATA_CONFLICT`, danh bạ công vụ hay dữ liệu riêng tư người khác.
+  - Sửa `GenericActionNluService` cho phép câu hỏi quy chế xen kẽ giữa phiên `COLLECTING_SLOTS` nhường về Policy RAG mà không làm mất slot đã điền.
+- **Dọn bỏ 29 class Legacy Gen-1 & Prompt Assembler cũ:**
+  - Xóa 11 context Gen-1 (`context/*SummaryContext`, `DirectoryDomainContext`, `UserInquiryContext`, `SubjectContext`, `SubjectType`, `TemporalFactCheckContext`), 5 service Gen-1 (`MultiDomainClassifier`, `InquiryContextFactory`, `UserPersonalContextService`, `ActionIntentParser`, `SecurityPrivacyInterceptor`), 10 file `service/prompt/**` và 3 file `service/synthesis/**` cùng 8 file test legacy tương ứng.
+- **Kiểm chứng:** `mvn -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test,com/attendance/controller/AdminControllerPaginationTest"` -> **264/264 PASS** (`261` chatbot tests + `3` `@SpringBootTest` full context wiring tests; `0` failures, `0` errors, `0` skipped).
+- **Siết chặt rà soát (Review Hardening):**
+  - `UnifiedAgentOrchestrator`: khi Model không gọi bất kỳ Tool nào (`!invokedAnyTool && !bundle.hasDataOrPolicyOrAction()`), trả `Optional.empty()` để `PolicyChatService` tự động fallback về lõi Offline chuẩn (`CanonicalTurnBundle`), chặn hoàn toàn việc Model tự bịa câu trả lời bỏ qua Core.
+  - `StructuredQueryPlanDecoder`: nối `AttributeKey.fromLegacyOrVertical(...)` để giải mã trực tiếp trục dọc `"ENTITY.aspect"` và `{"entity","aspect"}` cho cả projection lẫn predicate, đồng thời ẩn các alias `@Deprecated` (`TODAY_CHECKIN_STATUS`, `MONTHLY_WORKING_DAYS`, `MONTHLY_LATE_COUNT`) khỏi schema prompt.
+  - `ActionManagementTool`, `PolicySearchTool`, `StructuredQueryTool`, `ToolExecutionContext`: bổ sung xử lý an toàn khi `arguments == null`, tự động gắn `actionCode` (tiêu đề hợp đồng) khi `userUtterance` chỉ chứa slot ngắn ở lượt khởi tạo, tách thông điệp tiếng Việt sạch cho `ActionStateEnvelope.offlineFallbackText()` (không lọt mã `UNSUPPORTED_ACTION`/`UNAUTHORIZED_ACTION` ra người dùng), và khử trùng lặp `SourceItem` khi gọi `search_policy` nhiều lần trong 1 lượt.
+  - `QueryPlanExecutor`: bổ sung nhãn tiếng Việt chuẩn trong `projectionLabel(...)` cho 7 thuộc tính trục dọc mới của `DEPARTMENT` và `BRANCH`, và ưu tiên `AttributeKey.CHECKIN_STATUS` (kèm fallback tương thích ngược `TODAY_CHECKIN_STATUS`).
+
+---
+
+2026-11-20 ; Feat - Triển Khai Kiến Trúc Tool Calling (Unified Agent Loop), `ActionExecutionPort` & Phân Quyền 2 Lớp (`338/338 PASS`)
+
+#### Mô tả:
+- **Pha 1 — Provider-Agnostic Tool Protocol (`service.client`):**
+  - Bổ sung `ToolSpec`, `ToolCall`, `AgentMessage`, `ModelTurnResult` và mở rộng `ChatModelClient.generateWithTools(...)`.
+  - Triển khai chuyển đổi JSON Tool Calling cho cả 3 hãng: `OpenAiChatClient` (Responses API `tools` / `function_call` / `function_call_output`), `GeminiChatClient` (`functionDeclarations` / `functionCall` / `functionResponse`), và `AnthropicChatClient` (`tools` / `tool_use` / `tool_result`).
+- **Pha 2 — Action Port & Event (`engine.action`, `ChatbotActionExecutionWorker`):**
+  - Bổ sung `ActionExecutionPort`, `ChatbotActionCompletedEvent`; mở rộng `ActionContract` với `getActionCode()`, `getRequiredPermission()`, `getSemanticTriggers()`, `resolveRequiredParticipantRoles(...)` (hỗ trợ mô hình đa chiều 0..N bên, không hardcode `ONE_WAY`/`TWO_WAY`).
+  - Nâng cấp `ActionRegistry` sang `Map<String, ActionContract>` (hỗ trợ cả `actionCode` động lẫn fallback `ActionType` legacy) và `getAuthorizedContracts(user, dataScopeService)` để lọc quyền.
+  - Cập nhật `ChatbotActionExecutionWorker` ưu tiên gọi `ActionExecutionPort.execute(...)` và phát `ChatbotActionCompletedEvent` hậu xử lý.
+- **Pha 3 — 3 Compositional Tools & `UnifiedAgentOrchestrator` (`engine.tool`, `service`):**
+  - Tạo `ChatbotTool`, `ToolExecutionContext` (Side-Channel thu thập `SourceItem` / `ActionDraft` với `currentUser` từ Core), `ChatbotToolRegistry`, `StructuredQueryTool`, `PolicySearchTool`, `ActionManagementTool` (RBAC 2 lớp: lọc schema + hard boundary khi thực thi).
+  - Tạo `UnifiedAgentOrchestrator` (`MAX_STEPS = 5`) và nối vào `PolicyChatService` qua feature flag `attendance.chatbot.agent-mode=legacy|tool-calling`.
+- **Sửa luồng `legacy` xử lý tác vụ chưa hỗ trợ (`GenericActionNluService`, `GenericActionOrchestrator`, `ShiftChangeRequestContract`):**
+  - Mở rộng `ACTION_SIGNAL_PATTERN` trong `GenericActionNluService` bắt mọi mẫu `(?:tạo|lập|làm|nộp|gửi).*?đơn` và `đăng ký` để câu yêu cầu tạo đơn mới không bị lọt sang LLM tự đoán sang đơn xin nghỉ.
+  - Cập nhật `GenericActionOrchestrator.handleUnsupported(...)` trả thông báo chuẩn cho người dùng thay vì in nguyên văn `unsupportedReason` thô từ NLU.
+  - Chuẩn hóa tiêu đề & mô tả của `ShiftChangeRequestContract` về **"Đơn xin đổi ca làm việc"** (bỏ chữ *"đăng ký ca làm việc"*).
+- **Kiểm chứng:** `mvn -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test"` -> **338/338 PASS** (`0` failures, `0` errors, `0` skipped) cho bộ Tool Calling + Action Port; riêng 3 chỉnh sửa bổ sung cho luồng `legacy` hiện bị chặn ghi vào `core-backend/target/` (`Access is denied`) trong sandbox nên cần chạy lại `mvn` / `docker compose build` ở máy local để xác nhận.
+
+---
+
+2026-11-20 ; Fix & Test - Bộ Đánh Giá Đa Kịch Bản Chatbot (`ChatbotScenarioEvaluationTest`) & Sửa Lỗi Ẩn Danh Mục Năng Lực Khi `plan == null` (`331/331 PASS`)
+
+#### Mô tả:
+- **`DomainSchemaCatalogContributor.java`:**
+  - Khắc phục lỗi khi NLU không parse được plan (`plan == null`), `QueryPlanExecutor` trả về placeholder `"Không có kế hoạch truy vấn."` khiến điều kiện cũ tưởng đã có dữ liệu trả lời và ẩn mất khối `NĂNG LỰC TÁC VỤ TRỢ LÝ HỖ TRỢ TRÊN HỆ THỐNG`. Bổ sung kiểm tra `isNoPlanPlaceholder` để vẫn cung cấp danh mục năng lực và chỉ dẫn báo chưa hỗ trợ khi người dùng yêu cầu loại đơn chưa có.
+- **Mở rộng bộ test đánh giá (`300 -> 331` tests):**
+  - Thêm [`ChatbotScenarioEvaluationTest.java`](src/test/java/com/attendance/module/chatbot/service/ChatbotScenarioEvaluationTest.java) dùng `@ParameterizedTest` + `@MethodSource` phủ 25 kịch bản: ma trận `TimeWindow` 1 base (`DAY|WEEK|MONTH|YEAR`, khoảng đảo ngược, chuẩn hóa `quantifier`), ma trận `VERIFY` (`null`/sai lệch/khớp đúng trên `BASE_SALARY`, `LEAVE_BALANCE`, `MONTHLY_LATE_COUNT`), ma trận tác vụ chưa hỗ trợ và ma trận tiền đề sai Engine + RAG.
+  - Bổ sung test chi tiết tại `StructuredQueryPlanDecoderTest`, `QueryPlanExecutorTest`, `PolicyChatServiceTest`.
+- **Kiểm chứng:** `mvn -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test"` -> **331/331 PASS** (`0` failures, `0` errors, `0` skipped).
+
+---
+
+2026-11-15 ; Refactor & Fix - Quy Chuẩn `TimeWindow` Về 1 Base + `unit/offset`, Chặn `UNIVERSAL_ALL` Nuốt `VERIFY` & Tinh Gọn `SystemInstruction` (`300/300 PASS`)
+
+#### Mô tả:
+- **`TimeWindow.java`, `StructuredQueryPlanDecoder.java` & `QueryPlanExecutor.java` (Unified TimeWindow Base):**
+  - Quy chuẩn mô hình thời gian về 1 base `[startDate, endDate, time]` kèm biểu thức tương đối tổng quát `unit` (`DAY|WEEK|MONTH|YEAR`) và `offset` (`-1|0|+1`...), bổ sung `TimeWindow.of(...)`, `TimeWindow.relative(...)`, `isSingleDay()`, `isFullMonth()`, `isFullYear()`, `isTomorrow()`, `isYesterday()`.
+  - `describeDateLabel()` và `QueryPlanExecutor` suy trực tiếp từ `(startDate, endDate)` thay vì phụ thuộc chuỗi `scope`; `StructuredQueryPlanDecoder.readWindow(...)` hỗ trợ chuẩn mới (`unit`/`offset`, `startDate`/`endDate`) và giữ tương thích ngược JSON `scope`/`date` cũ.
+  - Bổ sung test `decodesUnifiedBaseAndRelativeTimeWindowAndNormalizesVerifyQuantifier` trong `StructuredQueryPlanDecoderTest`.
+- **`StructuredQueryPlanDecoder.java` & `QueryPlanExecutor.java` (`VERIFY` & `Quantifier`):**
+  - Làm rõ chỉ dẫn NLU cho `quantifier` (`UNIVERSAL_ALL` chỉ dùng cho tập thể, cá nhân đơn lẻ dùng `INDIVIDUAL_LIST`) và bổ sung chuẩn hóa hậu kiểm trong `decode(...)` để ép `quantifier = INDIVIDUAL_LIST` khi đối tượng là 1 cá nhân (`SELF`, `NAMED_USER`, `CONTEXT_USER` với `steps` rỗng, không phải `COUNT`) hoặc truy vấn thuần `VERIFY` (`condition == null`).
+  - Khắc phục lỗi khi câu hỏi dạng kiểm chứng (`QueryOp.VERIFY`, ví dụ *"lương cơ bản của tôi có phải 20 triệu không"*) có `conditionTree == null` nhưng NLU gắn `quantifier = UNIVERSAL_ALL` / `EXISTS_ANY`: bổ sung kiểm tra `isPureVerifyProjection` ở tầng thực thi làm chốt chặn thứ 2 để đi đúng vào `renderVerifyClause(...)`.
+- **`DomainSchemaCatalogContributor.java` & `PolicyChatService.getSystemInstruction()`:**
+  - Rút gọn `getSystemInstruction()` xuống 7 nguyên tắc cốt lõi (`+10/-76` dòng), tổng quát hóa nguyên tắc kiểm chứng & đính chính **mọi thông tin/dữ kiện/giả định sai** trong câu hỏi so với Ground Truth (CSDL + Quy chế RAG + Danh bạ), không im lặng/né tránh ngay cả khi kết luận chính không áp dụng.
+  - Bổ sung chỉ dẫn ở Rule 7 (`PolicyChatService`) và `DomainSchemaCatalogContributor`: chỉ hỗ trợ các tác vụ nằm trong danh mục năng lực hệ thống (`ActionRegistry`); nếu người dùng yêu cầu loại đơn/tác vụ chưa có trong danh mục (như đăng ký lịch làm), phải báo rõ hệ thống chưa hỗ trợ thay vì tự suy đoán sang loại đơn khác.
+  - Cập nhật nhãn đầu ra của `CoreEnvelopeContributor` để Model đối chiếu chéo với Quy chế RAG và các khối dữ liệu khác thay vì copy nguyên xi câu kết xuất của Engine.
+- **Kiểm chứng:** `mvn -f core-backend/pom.xml test "-Dtest=PolicyChatServiceTest,PromptContextAssemblerTest"` -> **18/18 PASS** (`0` failures, `0` errors, `0` skipped) sau chỉnh sửa mới nhất; toàn bộ bộ test chatbot trước đó (`TimeWindow` + `QueryPlanExecutor`) -> **300/300 PASS**.
+
+---
+
 2026-11-15 ; Refactor - Kiến Trúc SOLID Tách Biệt Vai Trò Model & Core Cho Chatbot (313/313 PASS)
 
 #### Mô tả:

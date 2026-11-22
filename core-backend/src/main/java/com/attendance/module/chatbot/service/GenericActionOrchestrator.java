@@ -126,8 +126,8 @@ public class GenericActionOrchestrator implements ActionLifecyclePort {
                 .map(ActionContract::getTitle)
                 .sorted()
                 .collect(Collectors.joining(", "));
-        String reply = (reason != null && !reason.isBlank() ? reason + " " : "")
-                + "Hiện tại trợ lý hỗ trợ tạo các loại yêu cầu: **" + supportedList + "**. "
+        String reply = "Hiện tại hệ thống chưa hỗ trợ tạo loại đơn/yêu cầu này qua trợ lý. "
+                + "Các loại yêu cầu trợ lý đang hỗ trợ gồm: **" + supportedList + "**.\n"
                 + "Với các đề xuất khác, bạn vui lòng liên hệ trực tiếp Quản lý hoặc Phòng Nhân sự để được hướng dẫn nhé.";
         return ChatResponse.builder()
                 .reply(reply)

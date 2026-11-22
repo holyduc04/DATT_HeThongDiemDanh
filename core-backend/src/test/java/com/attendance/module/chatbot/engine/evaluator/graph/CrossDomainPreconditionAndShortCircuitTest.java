@@ -1,9 +1,10 @@
 package com.attendance.module.chatbot.engine.evaluator.graph;
 
 import com.attendance.enums.AttendanceStatus;
+import com.attendance.module.auth.model.Branch;
+import com.attendance.module.auth.model.Department;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.chatbot.context.BusinessDomain;
-import com.attendance.module.chatbot.context.DirectoryDomainContext;
 import com.attendance.module.chatbot.engine.evaluator.AttributeDataProvider;
 import com.attendance.module.chatbot.engine.evaluator.provider.AttributeDescriptor;
 import com.attendance.module.chatbot.engine.evaluator.provider.DomainAttributeProvider;
@@ -259,24 +260,26 @@ class CrossDomainPreconditionAndShortCircuitTest {
     @Test
     @DisplayName("BRANCH DISCRIMINATION: Phân định rạch ròi phòng ban Trụ sở chính và các Chi nhánh khác")
     void shouldDistinguishHeadquartersDepartmentsFromBranchDepartments() {
-        List<DirectoryDomainContext.DepartmentOverview> depts = List.of(
-                new DirectoryDomainContext.DepartmentOverview("BGD", "Ban Giám đốc", "Điều hành", "Nguyễn Minh Anh", 1L, "Trụ sở chính", true),
-                new DirectoryDomainContext.DepartmentOverview("HR", "Phòng Nhân sự", "Nhân sự", "Đặng Hồng Nhung", 1L, "Trụ sở chính", true),
-                new DirectoryDomainContext.DepartmentOverview("KT", "Phòng Kế toán - Tài chính", "Tài chính", "Trần Thị Mai", 1L, "Trụ sở chính", true),
-                new DirectoryDomainContext.DepartmentOverview("KD_HN", "Phòng Kinh doanh", "Kinh doanh", "Trần Quốc Bảo", 4L, "Chi nhánh Hà Nội", false),
-                new DirectoryDomainContext.DepartmentOverview("VH_HN", "Phòng Vận hành & Kinh doanh", "Vận hành", "Chưa cập nhật", 4L, "Chi nhánh Hà Nội", false),
-                new DirectoryDomainContext.DepartmentOverview("KT_HN", "Phòng Kỹ thuật & Triển khai", "Kỹ thuật", "Chưa cập nhật", 4L, "Chi nhánh Hà Nội", false)
+        Branch hq = Branch.builder().id(1L).branchName("Trụ sở chính").isHeadquarters(true).build();
+        Branch hn = Branch.builder().id(4L).branchName("Chi nhánh Hà Nội").isHeadquarters(false).build();
+        List<Department> depts = List.of(
+                Department.builder().departmentCode("BGD").departmentName("Ban Giám đốc").description("Điều hành").branch(hq).build(),
+                Department.builder().departmentCode("HR").departmentName("Phòng Nhân sự").description("Nhân sự").branch(hq).build(),
+                Department.builder().departmentCode("KT").departmentName("Phòng Kế toán - Tài chính").description("Tài chính").branch(hq).build(),
+                Department.builder().departmentCode("KD_HN").departmentName("Phòng Kinh doanh").description("Kinh doanh").branch(hn).build(),
+                Department.builder().departmentCode("VH_HN").departmentName("Phòng Vận hành & Kinh doanh").description("Vận hành").branch(hn).build(),
+                Department.builder().departmentCode("KT_HN").departmentName("Phòng Kỹ thuật & Triển khai").description("Kỹ thuật").branch(hn).build()
         );
 
         // Lọc các phòng ban chỉ thuộc Trụ sở chính
-        List<DirectoryDomainContext.DepartmentOverview> hqDepts = depts.stream()
-                .filter(DirectoryDomainContext.DepartmentOverview::isHeadquarters)
+        List<Department> hqDepts = depts.stream()
+                .filter(d -> d.getBranch() != null && Boolean.TRUE.equals(d.getBranch().getIsHeadquarters()))
                 .toList();
 
         assertEquals(3, hqDepts.size(), "Trụ sở chính chỉ được chứa đúng 3 phòng ban");
-        assertTrue(hqDepts.stream().allMatch(d -> d.branchName().equals("Trụ sở chính")));
-        assertTrue(hqDepts.stream().noneMatch(d -> d.name().equals("Phòng Kinh doanh")));
-        assertTrue(hqDepts.stream().noneMatch(d -> d.name().equals("Phòng Vận hành & Kinh doanh")));
-        assertTrue(hqDepts.stream().noneMatch(d -> d.name().equals("Phòng Kỹ thuật & Triển khai")));
+        assertTrue(hqDepts.stream().allMatch(d -> d.getBranch().getBranchName().equals("Trụ sở chính")));
+        assertTrue(hqDepts.stream().noneMatch(d -> d.getDepartmentName().equals("Phòng Kinh doanh")));
+        assertTrue(hqDepts.stream().noneMatch(d -> d.getDepartmentName().equals("Phòng Vận hành & Kinh doanh")));
+        assertTrue(hqDepts.stream().noneMatch(d -> d.getDepartmentName().equals("Phòng Kỹ thuật & Triển khai")));
     }
 }
