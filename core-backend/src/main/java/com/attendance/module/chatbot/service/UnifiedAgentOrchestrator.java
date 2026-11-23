@@ -4,6 +4,7 @@ import com.attendance.module.auth.model.User;
 import com.attendance.module.chatbot.dto.ChatResponse;
 import com.attendance.module.chatbot.dto.ChatTurnItem;
 import com.attendance.module.chatbot.engine.context.ConversationEntityMemory;
+import com.attendance.module.chatbot.engine.learning.ChatbotTurnCompletedEvent;
 import com.attendance.module.chatbot.engine.tool.ChatbotToolRegistry;
 import com.attendance.module.chatbot.engine.tool.ToolExecutionContext;
 import com.attendance.module.chatbot.service.client.*;
@@ -11,15 +12,19 @@ import com.attendance.module.chatbot.service.contract.CanonicalTurnBundle;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 
 /**
  * Bộ điều phối Online Unified Loop (Tool Calling) — hợp nhất Query, Policy RAG và Action thành 1 vòng lặp duy nhất.
  * Mọi Tool đều fill dữ kiện vào cùng {@link CanonicalTurnBundle} như luồng Offline;
- * Model chỉ căn chỉnh văn phong câu trả lời bám sát 100% các mục đã được Core fill.
+ * hỗ trợ chạy Tool song song (Virtual Threads), Speculative Prefetch và phát event tự học {@code @Async}.
  */
 @Slf4j
 @Service
@@ -35,6 +40,19 @@ public class UnifiedAgentOrchestrator {
 
     @Autowired(required = false)
     private ConversationEntityMemory conversationEntityMemory;
+
+    // [PERF] Virtual Threads executor cho chạy Tool song song & Speculative Prefetch
+    @Autowired(required = false)
+    @Qualifier("chatbotParallelExecutor")
+    private Executor parallelExecutor;
+
+    // [PERF] Hỗ trợ Speculative Prefetch Policy RAG trong lúc chờ LLM bước 1
+    @Autowired(required = false)
+    private PolicyEmbeddingService policyEmbeddingService;
+
+    // [SELF_LEARNING] Phát event sau khi trả kết quả để học nền @Async (0ms block user)
+    @Autowired(required = false)
+    private ApplicationEventPublisher eventPublisher;
 
     private ChatModelClient overrideChatClient;
 
@@ -90,6 +108,23 @@ public class UnifiedAgentOrchestrator {
         String systemInstruction = buildAgentSystemInstruction(today);
         String lastToolSummary = null;
         boolean invokedAnyTool = false;
+        List<ToolCall> allExecutedCalls = new ArrayList<>();
+
+        // [PERF - SPECULATIVE PREFETCH] Trong lúc chờ LLM bước 1, bắn song song tìm sẵn Policy RAG trong RAM
+        if (policyEmbeddingService != null && parallelExecutor != null
+                && authorizedPolicyIds != null && !authorizedPolicyIds.isEmpty()
+                && userMessage != null && userMessage.matches("(?iu).*(?:quy chế|quy định|nội quy|phạt|chế độ|phúc lợi|chính sách|điều khoản).*")) {
+            String prefetchQuery = userMessage.trim();
+            CompletableFuture<List<PolicyEmbeddingService.ScoredChunk>> prefetchFuture =
+                    CompletableFuture.supplyAsync(() -> {
+                        try {
+                            return policyEmbeddingService.searchRelevantChunks(prefetchQuery, authorizedPolicyIds, 3, 0.55);
+                        } catch (Exception e) {
+                            return null;
+                        }
+                    }, parallelExecutor);
+            toolCtx.attachSpeculativePolicyPrefetch(prefetchQuery, prefetchFuture);
+        }
 
         for (int step = 0; step < MAX_STEPS; step++) {
             ModelTurnResult turn;
@@ -109,6 +144,8 @@ public class UnifiedAgentOrchestrator {
                     return Optional.empty();
                 }
                 if (turn.text() != null && !turn.text().isBlank()) {
+                    // [SELF_LEARNING] Phát event bất đồng bộ để học Tool-Recipe + Response-Pattern ở nền
+                    publishLearningEvent(currentUser, userMessage, bundle, turn.text(), allExecutedCalls);
                     return Optional.of(ChatResponse.builder()
                             .reply(turn.text())
                             .fallback(false)
@@ -124,9 +161,28 @@ public class UnifiedAgentOrchestrator {
             }
 
             invokedAnyTool = true;
-            messages.add(AgentMessage.assistantToolCalls(turn.toolCalls()));
-            for (ToolCall call : turn.toolCalls()) {
-                String result = toolRegistry.execute(call.name(), toolCtx, call.arguments());
+            List<ToolCall> calls = turn.toolCalls();
+            allExecutedCalls.addAll(calls);
+            messages.add(AgentMessage.assistantToolCalls(calls));
+
+            // [PERF - PARALLEL TOOL CALLS] Nếu Model gọi >= 2 tool cùng lúc -> chạy song song bằng Virtual Threads
+            List<String> results;
+            if (calls.size() > 1 && parallelExecutor != null) {
+                List<CompletableFuture<String>> futures = calls.stream()
+                        .map(call -> CompletableFuture.supplyAsync(
+                                () -> toolRegistry.execute(call.name(), toolCtx, call.arguments()),
+                                parallelExecutor))
+                        .toList();
+                results = futures.stream().map(CompletableFuture::join).toList();
+            } else {
+                results = calls.stream()
+                        .map(call -> toolRegistry.execute(call.name(), toolCtx, call.arguments()))
+                        .toList();
+            }
+
+            for (int i = 0; i < calls.size(); i++) {
+                ToolCall call = calls.get(i);
+                String result = results.get(i);
                 lastToolSummary = result;
                 log.debug("[UNIFIED_TOOL_CALL] step={} tool={} -> {}", step, call.name(),
                         result != null && result.length() > 160 ? result.substring(0, 160) + "..." : result);
@@ -148,6 +204,23 @@ public class UnifiedAgentOrchestrator {
                     .build());
         }
         return Optional.empty();
+    }
+
+    private void publishLearningEvent(
+            User currentUser,
+            String userMessage,
+            CanonicalTurnBundle bundle,
+            String finalReply,
+            List<ToolCall> executedCalls) {
+        if (eventPublisher == null || bundle == null || !bundle.hasDataOrPolicyOrAction()) {
+            return;
+        }
+        try {
+            Long uid = currentUser != null ? currentUser.getId() : null;
+            eventPublisher.publishEvent(new ChatbotTurnCompletedEvent(
+                    uid, userMessage, bundle, finalReply, executedCalls, true, null, null));
+        } catch (Exception ignored) {
+        }
     }
 
     private String buildAgentSystemInstruction(LocalDate today) {

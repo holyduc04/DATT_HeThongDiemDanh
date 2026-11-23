@@ -1,0 +1,27 @@
+package com.attendance.module.chatbot.engine.learning;
+
+import com.attendance.module.chatbot.service.client.ToolCall;
+import com.attendance.module.chatbot.service.contract.CanonicalTurnBundle;
+
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * Sự kiện phát sau khi 1 lượt chat hoàn tất để các tiến trình {@code @Async}
+ * thực hiện tự học (Tool-Recipe Distillation, Response-Pattern Learning, Implicit Feedback)
+ * mà không làm tăng độ trễ phản hồi cho người dùng.
+ */
+public record ChatbotTurnCompletedEvent(
+        Long userId,
+        String userMessage,
+        CanonicalTurnBundle bundle,
+        String finalReply,
+        List<ToolCall> executedToolCalls,
+        boolean onlineModelUsed,
+        Long usedExemplarId,
+        Long usedPatternId
+) {
+    public ChatbotTurnCompletedEvent {
+        executedToolCalls = executedToolCalls != null ? List.copyOf(executedToolCalls) : Collections.emptyList();
+    }
+}

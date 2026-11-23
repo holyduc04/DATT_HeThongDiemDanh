@@ -612,4 +612,115 @@ class ChatbotScenarioEvaluationTest {
         assertFalse(prompt.contains("MONTHLY_WORKING_DAYS"), "Prompt không được quảng bá alias @Deprecated");
         assertFalse(prompt.contains("MONTHLY_LATE_COUNT"), "Prompt không được quảng bá alias @Deprecated");
     }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("Kịch bản thực tế 4 lượt (Full Real Engine): Tạo đơn xin nghỉ -> ngày mai không có ca (nhắc Nguyễn Minh Anh) -> hỏi 'thông tin của người này' -> hỏi 'phòng này thuộc chi nhánh nào?'")
+    void realEndToEndMultiTurnLeaveThenFollowUpEntitiesThroughFullEngine() {
+        // Dựng dữ liệu nghiệp vụ thật (chỉ mock Repository trả về đúng bản ghi)
+        var hqBranch = com.attendance.module.auth.model.Branch.builder()
+                .id(5L).branchName("Trụ sở chính").address("123 Nguyễn Trãi, Hà Nội").isHeadquarters(true).build();
+        var director = User.builder()
+                .id(99L).fullName("Nguyễn Minh Anh").email("ceo@demo.local").jobTitle("Tổng Giám đốc")
+                .branch(hqBranch).role("ROLE_DIRECTOR").build();
+        var directorDept = Department.builder()
+                .id(10L).departmentName("Ban Giám đốc").departmentCode("BGD")
+                .description("Điều hành chiến lược toàn công ty").branch(hqBranch).manager(director).build();
+        director.setDepartmentEntity(directorDept);
+        var employee = User.builder()
+                .id(1L).fullName("Trần Văn Nhân").email("nv@demo.local").jobTitle("Chuyên viên")
+                .departmentEntity(directorDept).branch(hqBranch).role("ROLE_EMPLOYEE").build();
+
+        var uRepo = mock(UserRepository.class);
+        var dRepo = mock(DepartmentRepository.class);
+        var bRepo = mock(BranchRepository.class);
+        var scopeSvc = mock(DataScopeService.class);
+        var authSvc = mock(AuthenticatedUserService.class);
+        when(authSvc.getCurrentUser()).thenReturn(employee);
+        when(uRepo.findAll()).thenReturn(List.of(employee, director));
+        when(uRepo.findById(1L)).thenReturn(Optional.of(employee));
+        when(uRepo.findById(99L)).thenReturn(Optional.of(director));
+        when(dRepo.findAll()).thenReturn(List.of(directorDept));
+        when(dRepo.findById(10L)).thenReturn(Optional.of(directorDept));
+        when(bRepo.findAll()).thenReturn(List.of(hqBranch));
+        when(bRepo.findById(5L)).thenReturn(Optional.of(hqBranch));
+
+        // Dựng TOÀN BỘ ENGINE THẬT (không mock Compiler / Resolver / Executor / Orchestrator / SchemaRegistry / Memory)
+        var memory = new ConversationEntityMemory();
+        var schemaRegistry = new EntitySchemaRegistry(bRepo, dRepo, uRepo, scopeSvc);
+        var realCompiler = new SemanticConditionCompiler(null, (GeminiChatClient) null, new ObjectMapper(), uRepo, dRepo, bRepo, memory);
+        realCompiler.setEntitySchemaRegistry(schemaRegistry);
+        var realResolver = new SubjectPipelineResolver(uRepo, dRepo, bRepo, scopeSvc, memory);
+        var realAuthProvider = new com.attendance.module.chatbot.engine.evaluator.provider.AuthDomainAttributeProvider(uRepo, dRepo, bRepo);
+        var realDataProvider = new AttributeDataProvider(List.of(realAuthProvider));
+        var realEvaluator = new ConditionTreeEvaluator(realDataProvider, scopeSvc, realResolver);
+        var realExecutor = new QueryPlanExecutor(realCompiler, realResolver, realEvaluator, realDataProvider, uRepo, scopeSvc, memory, schemaRegistry);
+
+        var depEval = mock(com.attendance.module.chatbot.engine.action.ActionDependencyEvaluator.class);
+        when(depEval.evaluateLeaveDependencies(eq(employee), any(), any(), anyString(), anyBoolean()))
+                .thenReturn(com.attendance.module.chatbot.engine.action.ActionDependencyEvaluator.DependencyCheckReport.builder()
+                        .isAllHoles(true)
+                        .managerName("Nguyễn Minh Anh")
+                        .managerEmail("ceo@demo.local")
+                        .formattedAdvisoryText("Chào bạn, hệ thống kiểm tra thấy ngày mai bạn chưa có ca làm việc nào được phân công.\n\n"
+                                + "Bạn không cần phải nộp đơn xin nghỉ.\n\n"
+                                + "Nếu cần trao đổi thêm với quản lý, bạn có thể liên hệ trực tiếp Nguyễn Minh Anh (ceo@demo.local) tại Ban Giám đốc.")
+                        .build());
+
+        var leaveContract = new com.attendance.module.chatbot.engine.action.contract.LeaveRequestContract();
+        ReflectionTestUtils.setField(leaveContract, "actionDependencyEvaluator", depEval);
+        var actRegistry = new ActionRegistry(List.of(leaveContract));
+        var actNlu = new GenericActionNluService(actRegistry, new ObjectMapper());
+        var actOrchestrator = new GenericActionOrchestrator(actRegistry, actNlu);
+        ReflectionTestUtils.setField(actOrchestrator, "conversationEntityMemory", memory);
+
+        var realChatService = new PolicyChatService(null, (com.attendance.module.chatbot.service.client.ChatModelClient) null, null, authSvc, realExecutor);
+        ReflectionTestUtils.setField(realChatService, "conversationEntityMemory", memory);
+        ReflectionTestUtils.setField(realChatService, "genericActionOrchestrator", actOrchestrator);
+        ReflectionTestUtils.setField(realChatService, "entitySchemaRegistry", schemaRegistry);
+
+        // Turn 1: "tạo giúp tôi đơn xin nghỉ" -> Hỏi thiếu ngày bắt đầu/kết thúc
+        var r1 = new ChatRequest();
+        r1.setMessage("tạo giúp tôi đơn xin nghỉ");
+        ChatResponse res1 = realChatService.chat(r1);
+        assertFalse(res1.isFallback());
+        assertTrue(res1.getReply().contains("Ngày bắt đầu nghỉ"), "Turn 1 phải hỏi ngày nghỉ: " + res1.getReply());
+
+        // Turn 2: "nghỉ trong ngày mai thôi" -> Báo không có ca, nhắc tên Nguyễn Minh Anh & Ban Giám đốc -> tự động lưu vào Memory
+        var r2 = new ChatRequest();
+        r2.setMessage("nghỉ trong ngày mai thôi");
+        ChatResponse res2 = realChatService.chat(r2);
+        assertFalse(res2.isFallback());
+        assertTrue(res2.getReply().contains("Nguyễn Minh Anh"), "Turn 2 phải nhắc quản lý: " + res2.getReply());
+
+        // Turn 3: "vậy cho tôi xin thông tin của người này" -> Full Real Engine giải CONTEXT_USER = Nguyễn Minh Anh!
+        var r3 = new ChatRequest();
+        r3.setMessage("vậy cho tôi xin thông tin của người này");
+        ChatResponse res3 = realChatService.chat(r3);
+        assertFalse(res3.isFallback(), "Turn 3 không được rơi vào smart fallback: " + res3.getReply());
+        assertTrue(res3.getReply().contains("Nguyễn Minh Anh"), "Turn 3 phải trả thông tin Nguyễn Minh Anh: " + res3.getReply());
+        assertTrue(res3.getReply().contains("ceo@demo.local") || res3.getReply().contains("Tổng Giám đốc"),
+                "Turn 3 phải có email/chức danh công vụ: " + res3.getReply());
+
+        // Turn 4: "phòng này thuộc chi nhánh nào?" -> Full Real Engine giải CONTEXT_DEPARTMENT = Ban Giám đốc -> Trụ sở chính!
+        var r4 = new ChatRequest();
+        r4.setMessage("phòng này thuộc chi nhánh nào?");
+        ChatResponse res4 = realChatService.chat(r4);
+        assertFalse(res4.isFallback(), "Turn 4 không được rơi vào smart fallback: " + res4.getReply());
+        assertTrue(res4.getReply().contains("Trụ sở chính"), "Turn 4 phải trả chi nhánh Trụ sở chính: " + res4.getReply());
+
+        // Turn 5: Ngữ cảnh có 2 phòng ban nhập nhằng (Ban Giám đốc, Phòng Nhân sự) -> hỏi "phòng đó thuộc chi nhánh nào?" -> PHẢI hỏi lại CLARIFICATION!
+        memory.recordMentionedEntities(employee.getId(), Map.of(
+                EntityType.DEPARTMENT, List.of(
+                        new EntityRef(10L, EntityType.DEPARTMENT, "Ban Giám đốc"),
+                        new EntityRef(11L, EntityType.DEPARTMENT, "Phòng Nhân sự")
+                )
+        ));
+        var r5 = new ChatRequest();
+        r5.setMessage("phòng đó có trưởng phòng là ai?");
+        ChatResponse res5 = realChatService.chat(r5);
+        assertTrue(res5.getReply().contains("nhiều phòng ban")
+                && res5.getReply().contains("Ban Giám đốc")
+                && res5.getReply().contains("Phòng Nhân sự"),
+                "Khi ngữ cảnh có nhiều phòng ban, phải hỏi lại CLARIFICATION kèm tên ứng viên: " + res5.getReply());
+    }
 }

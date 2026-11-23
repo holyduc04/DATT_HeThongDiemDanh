@@ -109,6 +109,43 @@ public class GenericActionNluService {
         return analyzeFallbackWithSchema(trimmed, session);
     }
 
+    /**
+     * Phân tích ý định & trích slot hoàn toàn tất định (KHÔNG gọi LLM).
+     * Dùng cho ActionManagementTool (tránh LLM lồng nhau) và luồng Offline.
+     */
+    public NluTurnResult analyzeTurnDeterministic(String userMessage, DialogueSession session) {
+        if (userMessage == null || userMessage.isBlank()) {
+            return NluTurnResult.query();
+        }
+        String trimmed = userMessage.trim();
+        DialogueState currentState = session != null ? session.getState() : DialogueState.IDLE;
+        if (currentState != DialogueState.IDLE) {
+            if (CANCEL_PATTERN.matcher(trimmed).matches()) {
+                return NluTurnResult.cancel();
+            }
+            if (currentState == DialogueState.DRAFT_PROPOSED && CONSENT_PATTERN.matcher(trimmed).matches()) {
+                String activeType = session.getActiveActionType() != null ? session.getActiveActionType().name() : null;
+                return NluTurnResult.confirm(activeType);
+            }
+        } else if (session != null && session.getSuggestedActionType() != null) {
+            String suggested = session.getSuggestedActionType().name();
+            session.clearSuggestion();
+            if (CONSENT_PATTERN.matcher(trimmed).matches()) {
+                return NluTurnResult.action(suggested, java.util.Map.of());
+            }
+        }
+        boolean inActionFlow = (currentState == DialogueState.COLLECTING_SLOTS || currentState == DialogueState.DRAFT_PROPOSED);
+        boolean hasActionSignal = ACTION_SIGNAL_PATTERN.matcher(trimmed).matches();
+        if (!inActionFlow && !hasActionSignal) {
+            return NluTurnResult.query();
+        }
+        if (POLICY_ONLY_PATTERN.matcher(trimmed).matches()
+                && !trimmed.matches("(?iu).*(?:(?:tạo|lập|làm|nộp|gửi).*?đơn|đặt lịch|hẹn gặp|book lịch|kích hoạt|xin nghỉ\\s+(?:ngày|hôm|từ)).*")) {
+            return NluTurnResult.query();
+        }
+        return analyzeFallbackWithSchema(trimmed, session);
+    }
+
     private NluTurnResult analyzeWithLlmSchema(ChatModelClient client, String userMessage, DialogueSession session) {
         try {
             String catalogPrompt = actionRegistry != null ? actionRegistry.buildCatalogSchemaPrompt() : "";

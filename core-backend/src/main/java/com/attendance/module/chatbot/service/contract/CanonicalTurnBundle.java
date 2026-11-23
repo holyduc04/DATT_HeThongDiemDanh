@@ -48,4 +48,28 @@ public record CanonicalTurnBundle(
                 .contactAdvice(contactAdvice)
                 .build();
     }
+
+    /**
+     * Chữ ký tình huống tất định (không chứa PII) dùng để gắn kết với kho ResponsePattern tự học.
+     */
+    public String situationSignature() {
+        if (!hasDataOrPolicyOrAction) {
+            return "EMPTY";
+        }
+        StringBuilder sig = new StringBuilder();
+        if (actionEnvelope != null) {
+            String code = actionEnvelope.actionType() != null ? actionEnvelope.actionType() : "ACTION";
+            String state = actionEnvelope.lifecycleState() != null ? actionEnvelope.lifecycleState() : "EVALUATED";
+            sig.append("ACTION[").append(code).append(":").append(state).append("]");
+        }
+        if (!databaseFactBlocks.isEmpty()) {
+            if (!sig.isEmpty()) sig.append("+");
+            sig.append("DB[").append(databaseFactBlocks.size()).append("]");
+        }
+        if (!policyChunkBlocks.isEmpty()) {
+            if (!sig.isEmpty()) sig.append("+");
+            sig.append("POLICY[").append(policyChunkBlocks.size()).append("]");
+        }
+        return sig.isEmpty() ? "EMPTY" : sig.toString();
+    }
 }

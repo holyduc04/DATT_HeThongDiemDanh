@@ -38,8 +38,15 @@ public class ChatbotExemplar {
     @Column(name = "intent_label", length = 100)
     private String intentLabel;
 
+    @Builder.Default
+    @Column(name = "recipe_type", nullable = false, length = 30)
+    private String recipeType = "QUERY_PLAN";
+
     @Column(name = "query_plan_json", nullable = false, columnDefinition = "TEXT")
     private String queryPlanJson;
+
+    @Column(name = "tool_recipe_json", columnDefinition = "TEXT")
+    private String toolRecipeJson;
 
     @Column(name = "embedding_provider", nullable = false, length = 30)
     private String embeddingProvider;
@@ -58,6 +65,10 @@ public class ChatbotExemplar {
     @Builder.Default
     @Column(name = "positive_feedback", nullable = false)
     private Integer positiveFeedback = 1;
+
+    @Builder.Default
+    @Column(name = "negative_feedback", nullable = false)
+    private Integer negativeFeedback = 0;
 
     @Builder.Default
     @Column(name = "is_verified", nullable = false)

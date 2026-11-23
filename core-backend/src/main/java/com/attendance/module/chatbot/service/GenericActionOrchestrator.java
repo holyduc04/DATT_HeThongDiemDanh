@@ -106,6 +106,59 @@ public class GenericActionOrchestrator implements ActionLifecyclePort {
         };
     }
 
+    /**
+     * Điều phối tác vụ trực tiếp từ tham số có cấu trúc do Tool Calling cung cấp (KHÔNG gọi LLM lồng nhau).
+     */
+    public Optional<ChatResponse> orchestrateStructured(
+            String actionCode,
+            String intentStr,
+            java.util.Map<String, Object> preExtractedSlots,
+            String userUtterance,
+            User currentUser,
+            String contactAdvice) {
+        if (actionRegistry == null) {
+            return Optional.empty();
+        }
+        Long userId = currentUser != null ? currentUser.getId() : null;
+        DialogueSession session = conversationEntityMemory != null && userId != null
+                ? conversationEntityMemory.getOrCreateDialogueSession(userId)
+                : new DialogueSession();
+
+        if (intentStr != null && !intentStr.isBlank()) {
+            String upper = intentStr.trim().toUpperCase();
+            if ("CANCEL_ACTION".equals(upper)) {
+                return Optional.of(handleCancel(session, userId, contactAdvice));
+            }
+            if ("CONFIRM_ACTION".equals(upper)) {
+                return Optional.of(handleConfirm(session, userId, contactAdvice));
+            }
+        }
+
+        java.util.Map<String, Object> mergedSlots = new java.util.LinkedHashMap<>();
+        if (nluService != null && userUtterance != null && !userUtterance.isBlank()) {
+            NluTurnResult det = nluService.analyzeTurnDeterministic(userUtterance, session);
+            if (det.turnIntent() == NluTurnResult.TurnIntent.CANCEL_ACTION) {
+                return Optional.of(handleCancel(session, userId, contactAdvice));
+            }
+            if (det.turnIntent() == NluTurnResult.TurnIntent.CONFIRM_ACTION) {
+                return Optional.of(handleConfirm(session, userId, contactAdvice));
+            }
+            if (det.extractedSlots() != null) {
+                mergedSlots.putAll(det.extractedSlots());
+            }
+        }
+        if (preExtractedSlots != null) {
+            preExtractedSlots.forEach((k, v) -> {
+                if (k != null && v != null && !String.valueOf(v).isBlank()) {
+                    mergedSlots.put(k, v);
+                }
+            });
+        }
+
+        NluTurnResult structuredNlu = NluTurnResult.action(actionCode, mergedSlots);
+        return handleActionTurn(userUtterance != null ? userUtterance : "", structuredNlu, session, currentUser, contactAdvice);
+    }
+
     private ChatResponse handleCancel(DialogueSession session, Long userId, String contactAdvice) {
         session.reset(Instant.now());
         if (conversationEntityMemory != null && userId != null) {

@@ -68,8 +68,12 @@ public class PolicySearchTool implements ChatbotTool {
             return "NO_POLICY_MATCH: Thiếu từ khóa tìm kiếm quy chế.";
         }
 
-        List<PolicyEmbeddingService.ScoredChunk> chunks = embeddingService.searchRelevantChunks(
-                query, context.getAuthorizedPolicyIds(), TOP_K, SIMILARITY_THRESHOLD);
+        // [PERF] Ưu tiên lấy kết quả Speculative Prefetch đã chạy song song với LLM bước 1 (~0ms)
+        List<PolicyEmbeddingService.ScoredChunk> chunks = context.tryConsumePrefetchedPolicy(query);
+        if (chunks == null) {
+            chunks = embeddingService.searchRelevantChunks(
+                    query, context.getAuthorizedPolicyIds(), TOP_K, SIMILARITY_THRESHOLD);
+        }
         if (chunks.isEmpty()) {
             return "NO_POLICY_MATCH: Không tìm thấy điều khoản quy chế nào khớp với '" + query + "' trong phạm vi quyền truy cập.";
         }

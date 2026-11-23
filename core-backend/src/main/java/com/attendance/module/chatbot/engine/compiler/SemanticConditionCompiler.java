@@ -325,6 +325,24 @@ public class SemanticConditionCompiler {
         return vectorPlan;
     }
 
+    /**
+     * Biên dịch hoàn toàn nội bộ trong hệ thống (Deterministic / Vector NLU, KHÔNG gọi LLM).
+     * Dùng cho luồng Offline và khi được gọi từ bên trong Online Tool Calling (tránh gọi LLM lồng nhau).
+     */
+    public StructuredQueryPlan compileDeterministic(String rawQuery, User currentUser) {
+        if (rawQuery == null || rawQuery.isBlank()) {
+            return new StructuredQueryPlan(
+                    "",
+                    new SubjectPipeline(new SeedSpec(SeedType.SELF, null), List.of()),
+                    null,
+                    List.of(new ProjectionClause(AttributeKey.USER_FULL_NAME, QueryOp.ASK, null, null))
+            );
+        }
+        StructuredQueryPlan vectorPlan = compileWithVectorNlu(rawQuery, currentUser);
+        logParsedPlan("DETERMINISTIC_FAST", rawQuery, vectorPlan);
+        return vectorPlan;
+    }
+
     private void logParsedPlan(String source, String rawQuery, StructuredQueryPlan plan) {
         SubjectPipeline pipeline = plan.subjectPipeline();
         log.info("CHATBOT_PARSE source={} query={} quantifier={} targetCardinality={} seed={} steps={} conditions={} projections={}",

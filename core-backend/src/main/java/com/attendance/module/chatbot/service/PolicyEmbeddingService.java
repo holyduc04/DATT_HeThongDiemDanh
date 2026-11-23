@@ -27,6 +27,16 @@ public class PolicyEmbeddingService {
     private final PolicyChunkingService chunkingService;
     private final EmbeddingClientFactory clientFactory;
 
+    // [PERF] Cache vector câu hỏi + RAM vector index quy chế + invalidation cache trả lời quy chế công khai
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.attendance.module.chatbot.engine.cache.QueryEmbeddingCache queryEmbeddingCache;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.attendance.module.chatbot.engine.cache.PolicyVectorMemoryCache policyVectorMemoryCache;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.attendance.module.chatbot.engine.cache.PublicPolicyAnswerCache publicPolicyAnswerCache;
+
     @Getter
     @Builder
     public static class ScoredChunk {
@@ -140,6 +150,13 @@ public class PolicyEmbeddingService {
         }
 
         chunkRepository.saveAll(toSave);
+        // [CACHE_INVALIDATION] Xóa RAM vector cache & cache câu trả lời quy chế PUBLIC khi quy chế vừa được index mới
+        if (policyVectorMemoryCache != null) {
+            policyVectorMemoryCache.invalidate();
+        }
+        if (publicPolicyAnswerCache != null) {
+            publicPolicyAnswerCache.invalidateAll();
+        }
         log.info("Indexed {} chunks for policy id={} ({})", toSave.size(), policy.getId(), policy.getTitle());
         return toSave.size();
     }
@@ -175,7 +192,15 @@ public class PolicyEmbeddingService {
         }
 
         EmbeddingClient client = clientFactory.getClient();
-        float[] queryVector = client.embedQuery(query);
+        // [PERF] Dùng QueryEmbeddingCache để tránh gọi Embedding API lặp lại cho cùng câu hỏi
+        float[] queryVector = (queryEmbeddingCache != null)
+                ? queryEmbeddingCache.getOrCompute(client.getProviderName(), query, () -> client.embedQuery(query))
+                : client.embedQuery(query);
+
+        // [PERF] Ưu tiên tìm Cosine Similarity ngay trong RAM (< 2ms), chỉ đọc MySQL khi RAM cache chưa nạp
+        if (policyVectorMemoryCache != null && policyVectorMemoryCache.isPopulated()) {
+            return policyVectorMemoryCache.searchInMemory(queryVector, authorizedPolicyIds, topK, minThreshold);
+        }
 
         List<PolicyKnowledgeChunk> candidateChunks =
                 chunkRepository.findByPolicyIdInAndIsActiveTrueAndLifecycleStage(authorizedPolicyIds, "ACTIVE");

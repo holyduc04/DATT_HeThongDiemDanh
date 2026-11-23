@@ -83,7 +83,11 @@ public class StructuredQueryTool implements ChatbotTool {
         }
 
         if (result == null && !question.isBlank()) {
-            result = queryPlanExecutor.execute(question, context.getCurrentUser());
+            // Chạy deterministic trong Core — cấm gọi LLM lồng nhau bên trong Tool Calling
+            result = queryPlanExecutor.executeDeterministic(question, context.getCurrentUser());
+            if (result == null) {
+                result = queryPlanExecutor.execute(question, context.getCurrentUser());
+            }
         }
 
         String composed = ConversationReplyComposer.compose(result);

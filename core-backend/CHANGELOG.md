@@ -1,5 +1,29 @@
 # Core Backend Changelog
 
+2026-11-22 ; Perf & Feat - Song Song Hóa Core Chatbot (Virtual Threads), Cắt LLM Lồng Nhau, Hot RAM Cache & Hệ Thống Tự Học `@Async`
+
+#### Mô tả:
+- **Pha 1 — Song song hóa, Cắt LLM lồng nhau & Tối ưu Transaction:**
+  - `AsyncConfig`: bổ sung `chatbotParallelExecutor` (Java 21 Virtual Threads) và `chatbotAsyncExecutor` (`ThreadPoolTaskExecutor` cho lưu DB & tự học nền).
+  - `PolicyChatService`: gỡ `@Transactional` khỏi `chat(...)` (không khóa connection MySQL khi chờ HTTP LLM), dùng `UserContextSnapshot` bất biến, chạy song song Query DB + Policy RAG trên Virtual Threads và đẩy lưu `ChatTurn`/`focus_json` sang bất đồng bộ.
+  - `SemanticConditionCompiler` / `QueryPlanExecutor` / `StructuredQueryTool`: bổ sung `compileDeterministic` / `executeDeterministic` để `StructuredQueryTool` không gọi LLM lồng nhau lần 2.
+  - `GenericActionNluService` / `GenericActionOrchestrator` / `ActionManagementTool`: bổ sung `analyzeTurnDeterministic` / `orchestrateStructured` để nhận trực tiếp `actionCode + intent + slots` từ Tool Calling mà không gọi LLM NLU lần 2.
+  - `UnifiedAgentOrchestrator` / `ToolExecutionContext` / `PolicySearchTool`: chạy song song nhiều `ToolCall` cùng lúc trên Virtual Threads, bổ sung Speculative Policy Prefetch song song với LLM bước 1, và đảm bảo thread-safety cho `ToolExecutionContext`.
+- **Pha 2 — Tầng Hot RAM Cache tách biệt (`engine/cache/`):**
+  - Thêm `QueryEmbeddingCache` (LRU 30p), `PolicyVectorMemoryCache` (RAM vector index `< 2ms`, tự invalidate khi `PolicyEmbeddingService.indexPolicy` chạy) và `PublicPolicyAnswerCache` (chỉ cache quy chế PUBLIC thuần túy theo `policyVersionStamp`).
+- **Pha 3 — Hệ thống Tự Học chạy nền (`engine/learning/` & Flyway `V89`):**
+  - Thêm migration `V89__add_chatbot_self_learning_tables.sql` mở rộng `chatbot_exemplars` (`recipe_type`, `tool_recipe_json`, `negative_feedback`) và tạo bảng `chatbot_response_patterns`.
+  - Thêm `PrivacyEntityScrubber`, `ChatbotTurnCompletedEvent`, `ToolRecipeDistiller`, `ResponseStyleDistiller`, `LearnedResponseRenderer`, `AsyncLearningListener` (tự động nâng `is_verified` sau 3 lần thành công, tự hạ khi phát hiện Implicit Negative Feedback).
+- **Resilience, Bộ Định Tuyến 5 Tầng & Ghi Nhớ Thực Thể Tổng Quát (`engine/resilience/`, `EntitySchemaRegistry`, `ConversationEntityMemory`, `PolicyChatService`):**
+  - Thêm `OnlineModelCircuitBreaker` (3 trạng thái `CLOSED` / `OPEN` / `HALF_OPEN`, mặc định 3 lỗi mở cầu dao 60s).
+  - Bổ sung **Soft Deadline Hedged Race** (`attendance.chatbot.online-timeout-ms=3500`): chạy song song Online và Hedged Offline cho câu read-only, quá hạn mức ngắt ngay Future Online và trả lập tức Offline + ghi lỗi cầu dao.
+  - Bổ sung Tầng 3 `DETERMINISTIC_FAST_PATH` (xác nhận/hủy phiên đơn đang mở) & `LEARNED_FAST_PATH` (khớp Exemplar `is_verified=true` $\ge 0.92$ + `ResponsePattern` `is_verified=true` -> trả ngay `< 50ms`, 0 LLM), và log `[CHATBOT_ROUTE] source=... latencyMs=...`.
+  - Bổ sung `EntitySchemaRegistry.extractMentionedEntities(...)` + `ConversationEntityMemory.recordMentionedEntities(...)` tự động ghi nhận MỌI thực thể hệ thống (`User`, `Department`, `Branch`, `Shift`, `LeaveType`, `Policy`, `JobTitle`, `AnnualLeavePeriod`...) xuất hiện trong bất kỳ câu trả lời nào tại 1 điểm thoát duy nhất của `PolicyChatService.chat(...)`; gỡ bỏ hoàn toàn whitelist từ khóa `containsBusinessOrDataKeyword(...)` chặn `QueryPlanExecutor`.
+  - Tổng quát hóa chốt chặn hỏi lại nhập nhằng (`CLARIFICATION`) trong `QueryPlanExecutor` về 1 quy tắc gốc duy nhất trên `SeedOrigin.CONVERSATION_CONTEXT + EntityType` (áp dụng cho mọi loại thực thể khi ngữ cảnh có > 1 ứng viên, liệt kê rõ tên ứng viên thay vì tự suy đoán).
+- **Kiểm chứng:** `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test,com/attendance/controller/AdminControllerPaginationTest"` -> **274/274 PASS** (`271` chatbot tests gồm kịch bản 5 lượt Full Real Engine trong `ChatbotScenarioEvaluationTest` + `ChatbotCacheAndLearningTest` 9 tests + `3` `@SpringBootTest` full context wiring tests; `0` failures, `0` errors, `0` skipped).
+
+---
+
 2026-11-21 ; Refactor - Kiến Trúc Trục Dọc Thực Thể (`EntityType -> AttributeKey`), Đồng Nhất 100% Nội Dung Online vs Offline Qua `CanonicalTurnBundle` & Dọn 29 File Legacy (`264/264 PASS`)
 
 #### Mô tả:

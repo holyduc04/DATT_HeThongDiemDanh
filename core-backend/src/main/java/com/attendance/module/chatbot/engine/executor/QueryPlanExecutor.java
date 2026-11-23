@@ -262,6 +262,25 @@ public class QueryPlanExecutor implements QueryExecutionPort {
         return execute(plan, currentUser);
     }
 
+    /**
+     * Thực thi truy vấn CSDL hoàn toàn nội bộ (KHÔNG gọi LLM lồng nhau trong compiler).
+     * Dùng cho StructuredQueryTool (Online Tool Calling) và luồng Offline tốc độ cao.
+     */
+    public ExecutionResult executeDeterministic(String rawQuery, User currentUser) {
+        if (compiler == null) {
+            return execute(rawQuery, currentUser);
+        }
+        if (currentUser != null && currentUser.getId() != null && conversationEntityMemory != null
+                && rawQuery != null && DISAMBIGUATION_CONTINUE_PATTERN.matcher(rawQuery).find()) {
+            var pendingOpt = conversationEntityMemory.getPendingDisambiguation(currentUser.getId());
+            if (pendingOpt.isPresent()) {
+                return continueDisambiguation(pendingOpt.get(), currentUser);
+            }
+        }
+        StructuredQueryPlan plan = compiler.compileDeterministic(rawQuery, currentUser);
+        return execute(plan, currentUser);
+    }
+
     /** Canonicalize equivalent plans before every downstream stage sees them. */
     private StructuredQueryPlan normalizePlan(StructuredQueryPlan plan) {
         SubjectPipeline pipeline = plan.subjectPipeline();
@@ -547,12 +566,26 @@ public class QueryPlanExecutor implements QueryExecutionPort {
             }
             return renderDisambiguationPage(seed.type(), orderedSeeds, 0, maxDisplay);
         }
-        if (seeds.size() > 1 && seed.type() == SeedType.CONTEXT_USER
+        // [BASE_CLARIFICATION] Quy tắc chung duy nhất trên gốc SeedOrigin.CONVERSATION_CONTEXT + EntityType (không tách nhánh từng loại):
+        // Nếu ngữ cảnh lượt trước có > 1 thực thể cùng EntityType mà lượt sau hỏi số ít (ASK) -> hỏi lại kèm tên ứng viên.
+        if (seed.origin() == SeedOrigin.CONVERSATION_CONTEXT
                 && plan.targetCardinality() == null
                 && plan.quantifier() != QuantifierType.UNIVERSAL_ALL
                 && plan.quantifier() != QuantifierType.EXISTS_ANY
                 && plan.projections().stream().anyMatch(p -> p.queryOp() == QueryOp.ASK)) {
-            return "Câu trước có nhiều nhân sự. Bạn muốn hỏi người nào? Vui lòng nêu tên cụ thể.";
+            List<EntityRef> candidates = resolveContextCandidatesByType(currentUser, seed.targetType(), seeds);
+            if (candidates.size() > 1) {
+                String names = candidates.stream()
+                        .map(EntityRef::displayName)
+                        .filter(n -> n != null && !n.isBlank())
+                        .distinct()
+                        .limit(5)
+                        .collect(java.util.stream.Collectors.joining(", "));
+                String typeLabel = entityTypeVietnameseLabel(seed.targetType());
+                return "Câu trước có nhiều " + typeLabel
+                        + (names.isBlank() ? "" : " (" + names + ")")
+                        + ". Bạn muốn hỏi cụ thể " + typeLabel + " nào? Vui lòng nêu tên cụ thể.";
+            }
         }
 
         boolean hasRelation = !plan.subjectPipeline().steps().isEmpty();
@@ -575,6 +608,36 @@ public class QueryPlanExecutor implements QueryExecutionPort {
             return "Bạn muốn hỏi lãnh đạo của đơn vị nào? Vui lòng nêu tên phòng ban hoặc chi nhánh.";
         }
         return null;
+    }
+
+    private List<EntityRef> resolveContextCandidatesByType(User currentUser, EntityType targetType, Collection<EntityRef> fallbackSeeds) {
+        // Chỉ đọc snapshot khi bộ nhớ đang ACTIVE (tránh getSnapshot() xóa sớm entry đã EXPIRED trước bước kiểm tra TTL)
+        if (conversationEntityMemory != null && currentUser != null && currentUser.getId() != null && targetType != null
+                && conversationEntityMemory.getStatus(currentUser.getId()) == ConversationEntityMemory.MemoryStatus.ACTIVE) {
+            var snapOpt = conversationEntityMemory.getSnapshot(currentUser.getId());
+            if (snapOpt.isPresent()) {
+                List<EntityRef> fromMap = snapOpt.get().resolvedEntities().get(targetType);
+                if (fromMap != null && !fromMap.isEmpty()) {
+                    return fromMap;
+                }
+            }
+        }
+        return fallbackSeeds != null ? List.copyOf(fallbackSeeds) : Collections.emptyList();
+    }
+
+    private String entityTypeVietnameseLabel(EntityType type) {
+        if (type == null) return "đối tượng";
+        return switch (type) {
+            case USER -> "nhân sự";
+            case DEPARTMENT -> "phòng ban";
+            case BRANCH -> "chi nhánh";
+            case SHIFT -> "ca làm việc";
+            case POLICY -> "quy chế";
+            case LEAVE_TYPE -> "loại nghỉ phép";
+            case JOB_TITLE -> "chức danh";
+            case ANNUAL_LEAVE_PERIOD -> "kỳ phép năm";
+            default -> "đối tượng";
+        };
     }
 
     private ExecutionResult continueDisambiguation(

@@ -24,17 +24,41 @@ public class ToolExecutionContext {
     private final LocalDate today;
     private final Set<Long> authorizedPolicyIds;
     private final String contactAdvice;
-    private final List<String> databaseFactBlocks = new ArrayList<>();
-    private final List<String> policyChunkBlocks = new ArrayList<>();
-    private final List<ChatResponse.SourceItem> collectedSources = new ArrayList<>();
+    private final List<String> databaseFactBlocks = Collections.synchronizedList(new ArrayList<>());
+    private final List<String> policyChunkBlocks = Collections.synchronizedList(new ArrayList<>());
+    private final List<ChatResponse.SourceItem> collectedSources = Collections.synchronizedList(new ArrayList<>());
     private final AtomicReference<ActionStateEnvelope> collectedActionEnvelope = new AtomicReference<>();
     private final AtomicReference<ChatResponse.ActionDraft> collectedDraft = new AtomicReference<>();
+    private volatile java.util.concurrent.CompletableFuture<List<com.attendance.module.chatbot.service.PolicyEmbeddingService.ScoredChunk>> prefetchedPolicyFuture;
+    private volatile String prefetchedPolicyQuery;
 
     public ToolExecutionContext(User currentUser, LocalDate today, Set<Long> authorizedPolicyIds, String contactAdvice) {
         this.currentUser = currentUser;
         this.today = today != null ? today : LocalDate.now();
         this.authorizedPolicyIds = authorizedPolicyIds != null ? authorizedPolicyIds : Collections.emptySet();
         this.contactAdvice = contactAdvice;
+    }
+
+    public void attachSpeculativePolicyPrefetch(
+            String query,
+            java.util.concurrent.CompletableFuture<List<com.attendance.module.chatbot.service.PolicyEmbeddingService.ScoredChunk>> future) {
+        this.prefetchedPolicyQuery = query;
+        this.prefetchedPolicyFuture = future;
+    }
+
+    public List<com.attendance.module.chatbot.service.PolicyEmbeddingService.ScoredChunk> tryConsumePrefetchedPolicy(String query) {
+        var future = this.prefetchedPolicyFuture;
+        if (future == null || query == null || prefetchedPolicyQuery == null) {
+            return null;
+        }
+        if (!prefetchedPolicyQuery.equalsIgnoreCase(query.trim())) {
+            return null;
+        }
+        try {
+            return future.getNow(null);
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     public void addDatabaseFact(String factBlock) {
@@ -53,7 +77,7 @@ public class ToolExecutionContext {
         }
     }
 
-    public void addSources(List<ChatResponse.SourceItem> sources) {
+    public synchronized void addSources(List<ChatResponse.SourceItem> sources) {
         if (sources == null) return;
         for (ChatResponse.SourceItem item : sources) {
             if (item == null) continue;

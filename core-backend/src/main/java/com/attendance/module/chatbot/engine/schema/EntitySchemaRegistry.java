@@ -734,6 +734,72 @@ public class EntitySchemaRegistry {
         return aliases;
     }
 
+    /**
+     * [GENERIC_ENTITY_MEMORY] Quét tổng quát MỌI thực thể đang có trong hệ thống (User, Department, Branch,
+     * Shift, LeaveType, Policy, JobTitle, AnnualLeavePeriod...) xuất hiện trong câu trả lời
+     * dựa trực tiếp trên các EntitySchemaDescriptor đã đăng ký — không hardcode riêng cho User hay 1 case nào.
+     */
+    public Map<EntityType, List<com.attendance.module.chatbot.engine.subject.EntityRef>> extractMentionedEntities(String text) {
+        if (text == null || text.isBlank() || schemaRegistry.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        String lowerText = text.toLowerCase(Locale.ROOT);
+        Map<EntityType, List<com.attendance.module.chatbot.engine.subject.EntityRef>> found = new EnumMap<>(EntityType.class);
+
+        for (Map.Entry<EntityType, EntitySchemaDescriptor> entry : schemaRegistry.entrySet()) {
+            EntityType type = entry.getKey();
+            EntitySchemaDescriptor desc = entry.getValue();
+            List<?> instances;
+            try {
+                instances = desc.getAllEntitiesProvider().get();
+            } catch (Exception e) {
+                continue;
+            }
+            if (instances == null || instances.isEmpty()) {
+                continue;
+            }
+            List<com.attendance.module.chatbot.engine.subject.EntityRef> matchedRefs = new ArrayList<>();
+            for (Object rawEntity : instances) {
+                Object entity = unproxy(rawEntity);
+                if (entity == null) continue;
+                Long id = extractEntityId(entity);
+                if (id == null) continue;
+                List<String> keys = extractMatchableIdentifiers(entity);
+                if (keys.isEmpty()) continue;
+                String displayName = keys.get(0);
+                boolean matched = keys.stream()
+                        .filter(k -> k != null && k.length() >= 3)
+                        .anyMatch(k -> lowerText.contains(k.toLowerCase(Locale.ROOT)));
+                if (matched) {
+                    matchedRefs.add(new com.attendance.module.chatbot.engine.subject.EntityRef(id, type, displayName));
+                }
+            }
+            if (!matchedRefs.isEmpty()) {
+                found.put(type, matchedRefs);
+            }
+        }
+        return found;
+    }
+
+    private List<String> extractMatchableIdentifiers(Object entity) {
+        List<String> ids = new ArrayList<>();
+        String[] candidateGetters = {
+                "getFullName", "getDepartmentName", "getBranchName", "getShiftName",
+                "getTitle", "getName", "getLeaveTypeName", "getJobTitleName", "getEmail"
+        };
+        for (String getter : candidateGetters) {
+            try {
+                Method m = entity.getClass().getMethod(getter);
+                Object val = m.invoke(entity);
+                if (val instanceof String s && !s.isBlank()) {
+                    ids.add(s.trim());
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return ids;
+    }
+
     private String stripAccents(String s) {
         if (s == null) return "";
         return Normalizer.normalize(s, Normalizer.Form.NFD)

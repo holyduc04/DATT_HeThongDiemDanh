@@ -61,6 +61,15 @@ public class ActionManagementTool implements ChatbotTool {
                 "type", "string",
                 "description", "Câu yêu cầu hoặc thông tin bổ sung (ngày, ca, lý do...) từ người dùng."
         ));
+        props.put("intent", Map.of(
+                "type", "string",
+                "enum", List.of("START_OR_CONTINUE_ACTION", "CONFIRM_ACTION", "CANCEL_ACTION"),
+                "description", "Tùy chọn: ý định tác vụ (mặc định START_OR_CONTINUE_ACTION)."
+        ));
+        props.put("slots", Map.of(
+                "type", "object",
+                "description", "Tùy chọn: các slot đã trích xuất sẵn (vd: startDate, endDate, reason dạng YYYY-MM-DD) để bỏ qua phân tích lại."
+        ));
 
         return new ToolSpec(
                 TOOL_NAME,
@@ -74,6 +83,7 @@ public class ActionManagementTool implements ChatbotTool {
     }
 
     @Override
+    @SuppressWarnings("unchecked")
     public String execute(ToolExecutionContext context, Map<String, Object> arguments) {
         if (actionRegistry == null || actionOrchestrator == null) {
             return "ACTION_UNAVAILABLE: Bộ điều phối tác vụ chưa sẵn sàng.";
@@ -81,6 +91,10 @@ public class ActionManagementTool implements ChatbotTool {
         Map<String, Object> safeArgs = arguments != null ? arguments : Collections.emptyMap();
         String actionCode = safeArgs.get("actionCode") != null ? String.valueOf(safeArgs.get("actionCode")).trim() : "";
         String utterance = safeArgs.get("userUtterance") != null ? String.valueOf(safeArgs.get("userUtterance")).trim() : "";
+        String intent = safeArgs.get("intent") != null ? String.valueOf(safeArgs.get("intent")).trim() : null;
+        Map<String, Object> slots = safeArgs.get("slots") instanceof Map<?, ?> rawSlots
+                ? (Map<String, Object>) rawSlots
+                : null;
 
         Optional<ActionContract> contractOpt = actionRegistry.getContractByName(actionCode);
         if (contractOpt.isEmpty()) {
@@ -110,12 +124,27 @@ public class ActionManagementTool implements ChatbotTool {
             return toolUnauthorized;
         }
 
-        Optional<ChatResponse> res = actionOrchestrator.orchestrate(utterance, context.getCurrentUser(), context.getContactAdvice());
-        if (res.isEmpty() && !actionCode.isBlank()) {
-            String seededUtterance = utterance.isBlank()
-                    ? contractOpt.get().getTitle()
-                    : contractOpt.get().getTitle() + ": " + utterance;
-            res = actionOrchestrator.orchestrate(seededUtterance, context.getCurrentUser(), context.getContactAdvice());
+        // [PERF] Ưu tiên đường cấu trúc (0 LLM lồng nhau) khi Model truyền sẵn slots/intent;
+        // giữ tương thích ngược nếu orchestrator được mock hoặc trả empty cho utterance ngắn.
+        Optional<ChatResponse> res;
+        if ((slots != null && !slots.isEmpty()) || (intent != null && !intent.isBlank())) {
+            res = actionOrchestrator.orchestrateStructured(
+                    actionCode, intent, slots, utterance, context.getCurrentUser(), context.getContactAdvice());
+            if (res.isEmpty()) {
+                res = actionOrchestrator.orchestrate(utterance, context.getCurrentUser(), context.getContactAdvice());
+            }
+        } else {
+            res = actionOrchestrator.orchestrate(utterance, context.getCurrentUser(), context.getContactAdvice());
+            if (res.isEmpty() && !actionCode.isBlank()) {
+                res = actionOrchestrator.orchestrateStructured(
+                        actionCode, null, null, utterance, context.getCurrentUser(), context.getContactAdvice());
+                if (res.isEmpty()) {
+                    String seededUtterance = utterance.isBlank()
+                            ? contractOpt.get().getTitle()
+                            : contractOpt.get().getTitle() + ": " + utterance;
+                    res = actionOrchestrator.orchestrate(seededUtterance, context.getCurrentUser(), context.getContactAdvice());
+                }
+            }
         }
         if (res.isEmpty()) {
             return "NO_ACTION_CHANGE: Yêu cầu chưa kích hoạt thay đổi trạng thái đơn.";

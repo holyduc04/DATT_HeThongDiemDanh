@@ -48,11 +48,22 @@ public class ConversationEntityMemory {
             EntityRef resolvedDepartment,
             EntityRef resolvedBranch,
             List<ProjectionClause> projections,
-            Instant updatedAt
+            Instant updatedAt,
+            java.util.Map<com.attendance.module.chatbot.engine.subject.EntityType, List<EntityRef>> resolvedEntities
     ) {
+        public TurnSnapshot(
+                List<EntityRef> resolvedUsers,
+                EntityRef resolvedDepartment,
+                EntityRef resolvedBranch,
+                List<ProjectionClause> projections,
+                Instant updatedAt) {
+            this(resolvedUsers, resolvedDepartment, resolvedBranch, projections, updatedAt, Collections.emptyMap());
+        }
+
         public TurnSnapshot {
             resolvedUsers = (resolvedUsers != null) ? List.copyOf(resolvedUsers) : Collections.emptyList();
             projections = (projections != null) ? List.copyOf(projections) : Collections.emptyList();
+            resolvedEntities = (resolvedEntities != null) ? java.util.Map.copyOf(resolvedEntities) : Collections.emptyMap();
         }
     }
 
@@ -99,7 +110,59 @@ public class ConversationEntityMemory {
                 ? projections
                 : (existing != null ? existing.projections() : Collections.emptyList());
 
-        memoryStore.put(key(requesterUserId), new TurnSnapshot(nextUsers, nextDept, nextBranch, nextProjections, now));
+        java.util.Map<com.attendance.module.chatbot.engine.subject.EntityType, List<EntityRef>> nextEntities =
+                new java.util.EnumMap<>(com.attendance.module.chatbot.engine.subject.EntityType.class);
+        if (existing != null && existing.resolvedEntities() != null) {
+            nextEntities.putAll(existing.resolvedEntities());
+        }
+        if (!nextUsers.isEmpty()) nextEntities.put(com.attendance.module.chatbot.engine.subject.EntityType.USER, nextUsers);
+        if (nextDept != null) nextEntities.put(com.attendance.module.chatbot.engine.subject.EntityType.DEPARTMENT, List.of(nextDept));
+        if (nextBranch != null) nextEntities.put(com.attendance.module.chatbot.engine.subject.EntityType.BRANCH, List.of(nextBranch));
+
+        memoryStore.put(key(requesterUserId), new TurnSnapshot(nextUsers, nextDept, nextBranch, nextProjections, now, nextEntities));
+    }
+
+    /**
+     * [GENERIC_ENTITY_MEMORY] Ghi nhận TẤT CẢ các thực thể hệ thống (User, Department, Branch, Shift, Policy,
+     * LeaveType, JobTitle...) vừa xuất hiện trong câu trả lời vào bộ nhớ hội thoại để giải tham chiếu ở lượt sau.
+     */
+    public void recordMentionedEntities(
+            Long requesterUserId,
+            java.util.Map<com.attendance.module.chatbot.engine.subject.EntityType, List<EntityRef>> mentioned) {
+        if (requesterUserId == null || mentioned == null || mentioned.isEmpty()) {
+            return;
+        }
+        Instant now = clock.instant();
+        TurnSnapshot existing = getSnapshot(requesterUserId).orElse(null);
+
+        List<EntityRef> nextUsers = mentioned.containsKey(com.attendance.module.chatbot.engine.subject.EntityType.USER)
+                ? mentioned.get(com.attendance.module.chatbot.engine.subject.EntityType.USER)
+                : (existing != null ? existing.resolvedUsers() : Collections.emptyList());
+
+        EntityRef nextDept = mentioned.containsKey(com.attendance.module.chatbot.engine.subject.EntityType.DEPARTMENT)
+                && !mentioned.get(com.attendance.module.chatbot.engine.subject.EntityType.DEPARTMENT).isEmpty()
+                ? mentioned.get(com.attendance.module.chatbot.engine.subject.EntityType.DEPARTMENT).get(0)
+                : (existing != null ? existing.resolvedDepartment() : null);
+
+        EntityRef nextBranch = mentioned.containsKey(com.attendance.module.chatbot.engine.subject.EntityType.BRANCH)
+                && !mentioned.get(com.attendance.module.chatbot.engine.subject.EntityType.BRANCH).isEmpty()
+                ? mentioned.get(com.attendance.module.chatbot.engine.subject.EntityType.BRANCH).get(0)
+                : (existing != null ? existing.resolvedBranch() : null);
+
+        List<ProjectionClause> nextProjections = existing != null ? existing.projections() : Collections.emptyList();
+
+        java.util.Map<com.attendance.module.chatbot.engine.subject.EntityType, List<EntityRef>> merged =
+                new java.util.EnumMap<>(com.attendance.module.chatbot.engine.subject.EntityType.class);
+        if (existing != null && existing.resolvedEntities() != null) {
+            merged.putAll(existing.resolvedEntities());
+        }
+        mentioned.forEach((type, refs) -> {
+            if (type != null && refs != null && !refs.isEmpty()) {
+                merged.put(type, List.copyOf(refs));
+            }
+        });
+
+        memoryStore.put(key(requesterUserId), new TurnSnapshot(nextUsers, nextDept, nextBranch, nextProjections, now, merged));
     }
 
     public enum MemoryStatus {
