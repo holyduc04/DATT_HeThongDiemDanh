@@ -24,7 +24,10 @@ import java.util.stream.Collectors;
 public class PolicySearchTool implements ChatbotTool {
 
     public static final String TOOL_NAME = "search_policy";
-    private static final double SIMILARITY_THRESHOLD = 0.55;
+    public static final double SIMILARITY_THRESHOLD = 0.55;
+    public static final double SOFT_FALLBACK_THRESHOLD = 0.38;
+    public static final String CANDIDATE_MATCHES_HEADER =
+            "[CANDIDATE_MATCHES — Sử dụng các điều khoản dưới đây nếu liên quan trực tiếp hoặc suy luận áp dụng được cho tình huống người dùng hỏi; nếu hoàn toàn khác chủ đề thì trả lời rõ hệ thống chưa có quy định về vấn đề này.]";
     private static final int TOP_K = 3;
 
     @Autowired(required = false)
@@ -74,6 +77,14 @@ public class PolicySearchTool implements ChatbotTool {
             chunks = embeddingService.searchRelevantChunks(
                     query, context.getAuthorizedPolicyIds(), TOP_K, SIMILARITY_THRESHOLD);
         }
+        // [RECALL_GUARD] Chỉ khi Tầng 1 (0.55) trả rỗng, tìm Tầng 2 ở ngưỡng mềm 0.38 (Top-3)
+        // kèm header cảnh báo rõ để Online Model làm Judge tự thẩm định mức độ liên quan.
+        boolean usedSoftFallback = false;
+        if (chunks.isEmpty()) {
+            chunks = embeddingService.searchRelevantChunks(
+                    query, context.getAuthorizedPolicyIds(), TOP_K, SOFT_FALLBACK_THRESHOLD);
+            usedSoftFallback = !chunks.isEmpty();
+        }
         if (chunks.isEmpty()) {
             return "NO_POLICY_MATCH: Không tìm thấy điều khoản quy chế nào khớp với '" + query + "' trong phạm vi quyền truy cập.";
         }
@@ -85,8 +96,11 @@ public class PolicySearchTool implements ChatbotTool {
 
         ConversationReplyComposer.FormattedPolicyResult formatted =
                 ConversationReplyComposer.formatPolicyChunks(chunks, policyMap);
-        context.addPolicyChunks(formatted.chunkBlocks());
-        context.addSources(formatted.sources());
-        return String.join("\n\n", formatted.chunkBlocks());
+        if (!usedSoftFallback) {
+            context.addPolicyChunks(formatted.chunkBlocks());
+            context.addSources(formatted.sources());
+        }
+        String joined = String.join("\n\n", formatted.chunkBlocks());
+        return usedSoftFallback ? CANDIDATE_MATCHES_HEADER + "\n\n" + joined : joined;
     }
 }

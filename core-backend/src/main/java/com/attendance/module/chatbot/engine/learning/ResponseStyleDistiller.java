@@ -9,13 +9,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Optional;
+import java.util.*;
 
 /**
  * Học khuôn diễn đạt câu trả lời từ Model (Response Style Distillation).
- * Chỉ trích xuất khuôn mẫu trừu tượng (không chứa dữ kiện sống / PII) khi Model giữ đủ dữ kiện của CanonicalTurnBundle.
+ * Chỉ trích xuất khuôn mẫu trừu tượng (không chứa dữ kiện sống / PII), lưu theo khóa
+ * {@code BUCKET:<ENTITY>:<STATE>:<PART>|ASPECT=...|...} và đồng bộ nóng (Write-Through) vào {@link StyleBucketRegistry}.
  */
 @Slf4j
 @Component
@@ -23,11 +22,17 @@ import java.util.Optional;
 public class ResponseStyleDistiller {
 
     static final int AUTO_VERIFY_THRESHOLD = 3;
+    static final int CLEAN_SINGLE_PASS_VERIFY_THRESHOLD = 1;
+    static final int DEACTIVATE_NEGATIVE_THRESHOLD = 3;
+    static final double DEACTIVATE_QUALITY_THRESHOLD = 0.5;
 
     private final PrivacyEntityScrubber scrubber;
 
     @Autowired(required = false)
     private ChatbotResponsePatternRepository patternRepository;
+
+    @Autowired(required = false)
+    private StyleBucketRegistry styleBucketRegistry;
 
     @Transactional
     public void distill(CanonicalTurnBundle bundle, String modelReply) {
@@ -95,22 +100,58 @@ public class ResponseStyleDistiller {
             String entityType,
             StructuredTemplateRenderer.RenderOutcome outcome,
             ResponseTemplateSpec spec) {
-        if (patternRepository == null || spec == null
+        distillStructuredTemplate(entityType, outcome, spec, Map.of());
+    }
+
+    @Transactional
+    public void distillStructuredTemplate(
+            String entityType,
+            StructuredTemplateRenderer.RenderOutcome outcome,
+            ResponseTemplateSpec spec,
+            Map<String, String> extraDimensions) {
+        if ((patternRepository == null && styleBucketRegistry == null) || spec == null
                 || outcome == StructuredTemplateRenderer.RenderOutcome.BYPASSED_SAFETY) {
             return;
         }
-        String entity = (entityType != null && !entityType.isBlank()) ? entityType.trim().toUpperCase() : "USER";
+        String entity = (entityType != null && !entityType.isBlank())
+                ? entityType.trim().toUpperCase(Locale.ROOT)
+                : "USER";
+        Map<String, String> baseDims = extraDimensions != null ? extraDimensions : Map.of();
 
-        // 1. Tách lưu từng mảnh có dữ liệu: intro, từng clause theo aspect, outro
+        // 1. Tách lưu từng mảnh có dữ liệu theo khóa BUCKET:<ENTITY>:HAS_DATA:<PART>
         if (spec.hasDataTemplate() != null && outcome != StructuredTemplateRenderer.RenderOutcome.EMPTY_RESULT) {
             var h = spec.hasDataTemplate();
-            savePiece("PIECE_INTRO:" + entity, h.intro(), "{{USER.fullName}}");
+            saveBucketPiece(
+                    new StyleBucketRegistry.BucketKey(entity, StyleBucketRegistry.DataState.HAS_DATA, StyleBucketRegistry.TemplatePart.INTRO),
+                    baseDims,
+                    h.intro(),
+                    "{{USER.fullName}}",
+                    CLEAN_SINGLE_PASS_VERIFY_THRESHOLD
+            );
             for (var entry : h.clauses().entrySet()) {
                 if (entry.getKey() != null && !entry.getKey().isBlank()) {
-                    savePiece("PIECE_CLAUSE:" + entry.getKey().trim(), entry.getValue(), "{{" + entry.getKey().trim() + "}}");
+                    String aspect = entry.getKey().trim();
+                    String clauseEntity = aspect.contains(".")
+                            ? aspect.substring(0, aspect.indexOf('.')).trim().toUpperCase(Locale.ROOT)
+                            : entity;
+                    Map<String, String> clauseDims = new LinkedHashMap<>(baseDims);
+                    clauseDims.put("ASPECT", aspect);
+                    saveBucketPiece(
+                            new StyleBucketRegistry.BucketKey(clauseEntity, StyleBucketRegistry.DataState.HAS_DATA, StyleBucketRegistry.TemplatePart.CLAUSE),
+                            clauseDims,
+                            entry.getValue(),
+                            "{{" + aspect + "}}",
+                            CLEAN_SINGLE_PASS_VERIFY_THRESHOLD
+                    );
                 }
             }
-            savePiece("PIECE_OUTRO:" + entity, h.outro(), "");
+            saveBucketPiece(
+                    new StyleBucketRegistry.BucketKey(entity, StyleBucketRegistry.DataState.HAS_DATA, StyleBucketRegistry.TemplatePart.OUTRO),
+                    baseDims,
+                    h.outro(),
+                    "",
+                    CLEAN_SINGLE_PASS_VERIFY_THRESHOLD
+            );
         }
 
         // 2. Lưu mảnh báo không có dữ liệu (nhóm B1 - EMPTY_RESULT)
@@ -119,19 +160,42 @@ public class ResponseStyleDistiller {
             if (spec.noDataTemplate().suggestion() != null && !spec.noDataTemplate().suggestion().isBlank()) {
                 emptyPiece = emptyPiece + "\n\n" + spec.noDataTemplate().suggestion();
             }
-            savePiece("PIECE_EMPTY:" + entity, emptyPiece, "{{TARGET_NAME}}");
+            saveBucketPiece(
+                    new StyleBucketRegistry.BucketKey(entity, StyleBucketRegistry.DataState.EMPTY_RESULT, StyleBucketRegistry.TemplatePart.EMPTY_BODY),
+                    baseDims,
+                    emptyPiece,
+                    "{{TARGET_NAME}}",
+                    CLEAN_SINGLE_PASS_VERIFY_THRESHOLD
+            );
         }
     }
 
-    private void savePiece(String signature, String rawText, String requiredPlaceholder) {
+    private void saveBucketPiece(
+            StyleBucketRegistry.BucketKey bucketKey,
+            Map<String, String> dimensions,
+            String rawText,
+            String requiredPlaceholder,
+            int verifyThreshold) {
         if (rawText == null || rawText.isBlank()) return;
         String scrubbed = scrubber.scrubToPattern(rawText.trim());
         if (scrubbed == null || scrubbed.isBlank() || scrubber.containsRawPii(scrubbed)) {
             return;
         }
+        // Kiểm tra biên dịch CompiledTemplate ngay trước khi lưu để đảm bảo 0% khuôn hỏng
+        if (CompiledTemplate.compile(scrubbed).isMalformed()) {
+            return;
+        }
+        String signature = StyleBucketRegistry.formatSignature(bucketKey, dimensions);
         try {
+            if (patternRepository == null) {
+                if (styleBucketRegistry != null) {
+                    styleBucketRegistry.upsert(bucketKey, dimensions, null, scrubbed, 1.0, verifyThreshold <= 1);
+                }
+                return;
+            }
             Optional<ChatbotResponsePattern> existingOpt =
                     patternRepository.findFirstBySituationSignatureAndTemplateTextAndIsActiveTrue(signature, scrubbed);
+            ChatbotResponsePattern saved;
             if (existingOpt.isPresent()) {
                 ChatbotResponsePattern p = existingOpt.get();
                 int nextUsage = (p.getUsageCount() != null ? p.getUsageCount() : 0) + 1;
@@ -140,23 +204,28 @@ public class ResponseStyleDistiller {
                 p.setUsageCount(nextUsage);
                 p.setPositiveFeedback(nextPos);
                 p.setQualityScore(computeQualityScore(nextPos, neg));
-                if (nextUsage >= AUTO_VERIFY_THRESHOLD && neg == 0) {
+                if (nextUsage >= verifyThreshold && neg == 0) {
                     p.setIsVerified(true);
                 }
-                patternRepository.save(p);
-                return;
+                saved = patternRepository.save(p);
+            } else {
+                boolean autoVerifyNow = verifyThreshold <= 1;
+                saved = patternRepository.save(ChatbotResponsePattern.builder()
+                        .situationSignature(signature)
+                        .templateText(scrubbed)
+                        .requiredPlaceholders(requiredPlaceholder != null ? requiredPlaceholder : "")
+                        .usageCount(1)
+                        .positiveFeedback(1)
+                        .negativeFeedback(0)
+                        .qualityScore(1.0)
+                        .isVerified(autoVerifyNow)
+                        .isActive(true)
+                        .build());
             }
-            patternRepository.save(ChatbotResponsePattern.builder()
-                    .situationSignature(signature)
-                    .templateText(scrubbed)
-                    .requiredPlaceholders(requiredPlaceholder != null ? requiredPlaceholder : "")
-                    .usageCount(1)
-                    .positiveFeedback(1)
-                    .negativeFeedback(0)
-                    .qualityScore(1.0)
-                    .isVerified(false)
-                    .isActive(true)
-                    .build());
+            // Write-Through ngay lên StyleBucketRegistry trên RAM
+            if (styleBucketRegistry != null && saved != null) {
+                styleBucketRegistry.upsertFromEntity(saved);
+            }
         } catch (Exception e) {
             log.debug("[SELF_LEARNING] Bỏ qua lưu mảnh '{}' do lỗi: {}", signature, e.getMessage());
         }
@@ -164,17 +233,39 @@ public class ResponseStyleDistiller {
 
     @Transactional
     public void recordNegativeFeedback(Long patternId) {
-        if (patternRepository == null || patternId == null) {
+        if (patternId == null) {
+            return;
+        }
+        if (patternRepository == null) {
+            if (styleBucketRegistry != null) {
+                styleBucketRegistry.penalizeOrEvict(patternId, 0.25, false, false);
+            }
             return;
         }
         patternRepository.findById(patternId).ifPresent(p -> {
             int neg = (p.getNegativeFeedback() != null ? p.getNegativeFeedback() : 0) + 1;
             int pos = p.getPositiveFeedback() != null ? p.getPositiveFeedback() : 1;
+            double score = computeQualityScore(pos, neg);
             p.setNegativeFeedback(neg);
-            p.setQualityScore(computeQualityScore(pos, neg));
+            p.setQualityScore(score);
             p.setIsVerified(false);
+            boolean keepActive = neg < DEACTIVATE_NEGATIVE_THRESHOLD && score >= DEACTIVATE_QUALITY_THRESHOLD;
+            p.setIsActive(keepActive);
             patternRepository.save(p);
+            if (styleBucketRegistry != null) {
+                styleBucketRegistry.penalizeOrEvict(patternId, score, false, keepActive);
+            }
         });
+    }
+
+    @Transactional
+    public void recordNegativeFeedbackAll(Collection<Long> patternIds) {
+        if (patternIds == null || patternIds.isEmpty()) {
+            return;
+        }
+        for (Long id : patternIds) {
+            recordNegativeFeedback(id);
+        }
     }
 
     private String buildAbstractTemplate(CanonicalTurnBundle bundle, String modelReply) {
@@ -232,7 +323,15 @@ public class ResponseStyleDistiller {
         return null;
     }
 
-    private static double computeQualityScore(int pos, int neg) {
-        return (double) (pos + 1) / (double) (pos + neg + 2);
+    /**
+     * Công thức phạt nặng khi bị bác bỏ: {@code pos / (pos + 3.0 * neg)}.
+     * Chỉ 1 lần bác bỏ trên mẫu mới ({@code pos=1, neg=1}) kéo điểm xuống 0.25 và loại ngay khỏi vòng chọn.
+     */
+    public static double computeQualityScore(int pos, int neg) {
+        double denom = pos + 3.0 * neg;
+        if (denom <= 0.0) {
+            return 0.0;
+        }
+        return (double) pos / denom;
     }
 }

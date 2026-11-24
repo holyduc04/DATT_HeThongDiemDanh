@@ -373,6 +373,29 @@ public class SemanticConditionCompiler {
                         && decoded.subjectPipeline() != null
                         && decoded.subjectPipeline().seed() != null
                         && decoded.subjectPipeline().seed().origin() != SeedOrigin.EXPLICIT_NAME) {
+                    TimeWindow expectedWindow = extractTimeWindow(rawQuery);
+                    boolean hasExplicitTime = !expectedWindow.isToday()
+                            || rawQuery.matches("(?iu).*(?:\\s|^)(?:hôm nay|hom nay|sáng nay|chiều nay|tối nay)(?:\\s|[?!.,;:]|$).*");
+                    boolean exemplarHasFixedDate = decoded.projections() != null && decoded.projections().stream()
+                            .anyMatch(p -> p != null && p.timeWindow() != null && !p.timeWindow().isToday());
+                    if (exemplarHasFixedDate && !hasExplicitTime) {
+                        return null;
+                    }
+                    if (hasExplicitTime && decoded.projections() != null) {
+                        List<ProjectionClause> alignedProjections = new ArrayList<>(decoded.projections().size());
+                        for (ProjectionClause p : decoded.projections()) {
+                            alignedProjections.add(new ProjectionClause(
+                                    p.attribute(), p.queryOp(), p.claimedValue(), expectedWindow, p.topLimit()));
+                        }
+                        return new StructuredQueryPlan(
+                                decoded.rawQuery(),
+                                decoded.subjectPipeline(),
+                                decoded.conditionTree(),
+                                alignedProjections,
+                                decoded.quantifier(),
+                                decoded.targetCardinality()
+                        );
+                    }
                     return decoded;
                 }
             }

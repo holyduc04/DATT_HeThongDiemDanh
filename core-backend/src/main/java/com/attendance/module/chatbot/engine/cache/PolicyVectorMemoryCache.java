@@ -44,8 +44,18 @@ public class PolicyVectorMemoryCache {
             Collection<Long> authorizedPolicyIds,
             int topK,
             double minThreshold) {
+        return searchInMemory(null, queryVector, authorizedPolicyIds, topK, minThreshold);
+    }
+
+    public List<PolicyEmbeddingService.ScoredChunk> searchInMemory(
+            String query,
+            float[] queryVector,
+            Collection<Long> authorizedPolicyIds,
+            int topK,
+            double minThreshold) {
         if (queryVector == null || queryVector.length == 0
-                || authorizedPolicyIds == null || authorizedPolicyIds.isEmpty()) {
+                || authorizedPolicyIds == null || authorizedPolicyIds.isEmpty()
+                || topK <= 0) {
             return Collections.emptyList();
         }
         ensureLoaded();
@@ -53,14 +63,19 @@ public class PolicyVectorMemoryCache {
             return Collections.emptyList();
         }
 
+        Set<Long> uniquePolicyIds = authorizedPolicyIds instanceof Set<Long> set
+                ? set
+                : new LinkedHashSet<>(authorizedPolicyIds);
         List<PolicyEmbeddingService.ScoredChunk> scored = new ArrayList<>();
-        for (Long policyId : authorizedPolicyIds) {
+        for (Long policyId : uniquePolicyIds) {
             List<CachedChunk> list = chunksByPolicyId.get(policyId);
             if (list == null || list.isEmpty()) {
                 continue;
             }
             for (CachedChunk chunk : list) {
-                double score = cosine(queryVector, chunk.vector());
+                double cosineScore = cosine(queryVector, chunk.vector());
+                double score = PolicyEmbeddingService.computeHybridScore(
+                        query, cosineScore, chunk.title(), chunk.content());
                 if (score >= minThreshold) {
                     scored.add(PolicyEmbeddingService.ScoredChunk.builder()
                             .chunkId(chunk.chunkId())

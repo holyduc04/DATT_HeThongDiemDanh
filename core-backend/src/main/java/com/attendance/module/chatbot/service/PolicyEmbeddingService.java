@@ -13,14 +13,39 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.text.Normalizer;
 import java.time.LocalDate;
 import java.util.*;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class PolicyEmbeddingService {
+
+    public static final double HYBRID_COSINE_WEIGHT = 0.80;
+    public static final double HYBRID_LEXICAL_WEIGHT = 0.20;
+
+    private static final Pattern NON_TOKEN_PATTERN = Pattern.compile("[^\\p{L}\\p{N}]+");
+    private static final Pattern DIACRITICS_PATTERN = Pattern.compile("\\p{InCombiningDiacriticalMarks}+");
+
+    /**
+     * Danh sách hư từ (stop-words) tiếng Việt phổ thông (giữ nguyên dấu để tránh trùng từ có nghĩa như "làm"/"lắm", "bản"/"bạn", "độ"/"đó"),
+     * kèm một số hư từ không dấu không gây mơ hồ; hoàn toàn tổng quát, không hardcode từ khóa nghiệp vụ cụ thể.
+     */
+    private static final Set<String> VIETNAMESE_STOP_WORDS = Set.of(
+            "là", "của", "và", "có", "không", "được", "các", "những", "này", "đó", "kia",
+            "nào", "thì", "mà", "với", "cho", "từ", "về", "trong", "ngoài", "trên", "dưới",
+            "khi", "nếu", "như", "thế", "sao", "gì", "ai", "đâu", "bao", "nhiêu", "mấy",
+            "tôi", "mình", "bạn", "em", "anh", "chị", "họ", "ta", "chúng",
+            "cũng", "đã", "đang", "sẽ", "vẫn", "rồi", "lại", "rất", "lắm", "hơn", "nhất",
+            "một", "hay", "hoặc", "nhưng", "vì", "do", "bởi", "để", "bị", "theo", "tại",
+            "vào", "ra", "lên", "xuống", "hãy", "vui", "lòng", "xin", "hỏi", "biết", "xem",
+            "nhé", "nha", "ơi", "vậy", "nên", "phải", "cần", "muốn", "việc", "cách", "thể",
+            // Hư từ không dấu phổ biến (không trùng từ có nghĩa)
+            "khong", "duoc", "nhung", "cua", "nhu", "nao", "nhieu", "cung", "dang", "hoac", "viec"
+    );
 
     private final PolicyRepository policyRepository;
     private final PolicyKnowledgeChunkRepository chunkRepository;
@@ -187,7 +212,7 @@ public class PolicyEmbeddingService {
             int topK,
             double minThreshold) {
 
-        if (query == null || query.isBlank() || authorizedPolicyIds == null || authorizedPolicyIds.isEmpty()) {
+        if (query == null || query.isBlank() || authorizedPolicyIds == null || authorizedPolicyIds.isEmpty() || topK <= 0) {
             return Collections.emptyList();
         }
 
@@ -197,9 +222,9 @@ public class PolicyEmbeddingService {
                 ? queryEmbeddingCache.getOrCompute(client.getProviderName(), query, () -> client.embedQuery(query))
                 : client.embedQuery(query);
 
-        // [PERF] Ưu tiên tìm Cosine Similarity ngay trong RAM (< 2ms), chỉ đọc MySQL khi RAM cache chưa nạp
+        // [PERF] Ưu tiên tìm Hybrid Score (Cosine + Lexical Overlap) ngay trong RAM (< 2ms), chỉ đọc MySQL khi RAM cache chưa nạp
         if (policyVectorMemoryCache != null && policyVectorMemoryCache.isPopulated()) {
-            return policyVectorMemoryCache.searchInMemory(queryVector, authorizedPolicyIds, topK, minThreshold);
+            return policyVectorMemoryCache.searchInMemory(query, queryVector, authorizedPolicyIds, topK, minThreshold);
         }
 
         List<PolicyKnowledgeChunk> candidateChunks =
@@ -214,7 +239,8 @@ public class PolicyEmbeddingService {
 
         List<ScoredChunk> scoredList = new ArrayList<>();
         for (PolicyKnowledgeChunk chunk : candidateChunks) {
-            double score = computeCosineSimilarity(queryVector, chunk.getEmbeddingVector());
+            double cosineScore = computeCosineSimilarity(queryVector, chunk.getEmbeddingVector());
+            double score = computeHybridScore(query, cosineScore, chunk.getTitle(), chunk.getChunkContent());
             if (score >= minThreshold) {
                 scoredList.add(ScoredChunk.builder()
                         .chunkId(chunk.getId())
@@ -259,6 +285,73 @@ public class PolicyEmbeddingService {
         }
 
         return dotProduct / (Math.sqrt(normA) * Math.sqrt(normB));
+    }
+
+    /**
+     * Hybrid Score tổng quát kết hợp Cosine Similarity (80%) và Lexical Overlap (20%).
+     * Nếu không truyền query text (tìm thuần theo vector), giữ nguyên điểm cosine để tương thích ngược.
+     */
+    public static double computeHybridScore(String query, double cosineSimilarity, String chunkTitle, String chunkContent) {
+        if (query == null || query.isBlank()) {
+            return cosineSimilarity;
+        }
+        double lexicalOverlap = computeLexicalOverlap(query, chunkTitle, chunkContent);
+        return HYBRID_COSINE_WEIGHT * cosineSimilarity + HYBRID_LEXICAL_WEIGHT * lexicalOverlap;
+    }
+
+    /**
+     * Tính tỉ lệ token có nghĩa trùng giữa câu hỏi và tiêu đề/nội dung chunk (trong đoạn [0.0, 1.0]),
+     * bỏ qua stop-word tiếng Việt phổ thông và chuẩn hóa dấu để hỗ trợ cả truy vấn không dấu.
+     */
+    public static double computeLexicalOverlap(String query, String chunkTitle, String chunkContent) {
+        Set<String> queryTokens = extractMeaningfulTokens(query);
+        if (queryTokens.isEmpty()) {
+            return 0.0;
+        }
+        String combinedChunk = ((chunkTitle != null ? chunkTitle : "") + " " + (chunkContent != null ? chunkContent : "")).trim();
+        Set<String> chunkTokens = extractMeaningfulTokens(combinedChunk);
+        if (chunkTokens.isEmpty()) {
+            return 0.0;
+        }
+        int matched = 0;
+        for (String token : queryTokens) {
+            if (chunkTokens.contains(token)) {
+                matched++;
+            }
+        }
+        return (double) matched / queryTokens.size();
+    }
+
+    static Set<String> extractMeaningfulTokens(String text) {
+        if (text == null || text.isBlank()) {
+            return Collections.emptySet();
+        }
+        String[] rawTokens = NON_TOKEN_PATTERN.split(text.toLowerCase(Locale.ROOT));
+        Set<String> tokens = new LinkedHashSet<>();
+        for (String raw : rawTokens) {
+            if (raw.isEmpty()) {
+                continue;
+            }
+            if (raw.length() < 2 && !Character.isDigit(raw.charAt(0))) {
+                continue;
+            }
+            if (VIETNAMESE_STOP_WORDS.contains(raw)) {
+                continue;
+            }
+            String folded = foldDiacritics(raw);
+            if (!folded.isEmpty()) {
+                tokens.add(folded);
+            }
+        }
+        return tokens;
+    }
+
+    private static String foldDiacritics(String input) {
+        String normalized = Normalizer.normalize(input, Normalizer.Form.NFD);
+        return DIACRITICS_PATTERN.matcher(normalized)
+                .replaceAll("")
+                .replace('đ', 'd')
+                .replace('Đ', 'd');
     }
 
     /**

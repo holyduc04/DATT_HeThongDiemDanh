@@ -1,5 +1,44 @@
 # Core Backend Changelog
 
+2026-11-24 ; Fix & Security - Policy RAG 3 Lớp (Hybrid Score Tổng Quát + Judge Header Tầng 2 `0.38`) & Chốt `UNAUTHORIZED_FULL` Ở `StructuredTemplateRenderer` (`297/297 PASS`)
+
+#### Mô tả:
+- **Tra cứu quy chế (Policy RAG) 3 lớp tách bạch (`PolicyEmbeddingService`, `PolicyVectorMemoryCache`, `PolicySearchTool`):**
+  - Giữ nguyên ngưỡng chặt `0.55` ở luồng Offline thuần (`PolicyChatService`) để chống false positive trả nhầm chunk rác.
+  - Nâng cấp `PolicyEmbeddingService` và `PolicyVectorMemoryCache` dùng **Hybrid Score tổng quát** (không hardcode từ khóa nghiệp vụ): `0.80 * cosine + 0.20 * lexicalOverlap(query, chunk)` tính tỉ lệ token có nghĩa trùng giữa câu hỏi và tiêu đề/nội dung chunk (lọc stop-word tiếng Việt phổ thông trước khi gập dấu để tránh trùng nghĩa); bổ sung chặn `topK <= 0` và khử trùng lặp `authorizedPolicyIds` trên RAM cache.
+  - Cập nhật `PolicySearchTool` (có Online LLM làm Judge) và `UnifiedAgentOrchestrator`: giữ Tầng 1 `0.55`; chỉ khi Tầng 1 rỗng mới tìm Tầng 2 ở ngưỡng mềm `0.38` (Top-3) kèm `CANDIDATE_MATCHES_HEADER`, kết hợp khung **Grounded Reasoning 3 tầng** tổng quát (Ground Truth -> Applied Reasoning cho mọi câu tình huống/giả định độc lập hoặc nối tiếp -> Minh bạch ranh giới) trong system prompt. Kết quả Tầng 2 chưa qua LLM Judge không được ghi vào `policyChunkBlocks` / `collectedSources` để tránh rò rỉ chunk chưa thẩm định khi fallback hoặc khi Judge từ chối.
+- **Chốt `UNAUTHORIZED_FULL` & bảo toàn `PARTIAL_RBAC` tại `StructuredTemplateRenderer` + `AsyncLearningListener`:**
+  - Sửa `isPureUnauthorizedAnswer` (áp dụng cho cả `render(...)` và `renderBlock(...)`): khi kết quả từ `QueryPlanExecutor` mở đầu trực tiếp bằng thông báo từ chối phân quyền (`"bạn không có quyền..."` / `"không có quyền..."`) — kể cả khi `matching=1, unauthorized=0` và Core có đính kèm khối danh bạ công vụ (`\n- ...`) — bắt buộc phân loại `UNAUTHORIZED_FULL` (không bọc `intro`/`outro` của Model, trả câu trung tính Zero-Oracle).
+  - Bổ sung `hasPartialUnauthorizedNotice(...)` để giữ đúng `PARTIAL_RBAC` cho truy vấn ghép 1 call có dữ liệu danh bạ công khai hợp lệ đứng trước phần từ chối quyền riêng tư (giữ nguyên danh bạ công khai, bỏ clause bị chặn, gắn lưu ý phân quyền và cắt `outro`).
+  - Cập nhật `AsyncLearningListener`: bỏ qua luôn `toolRecipeDistiller.distill(...)` khi toàn bộ `renderedBlocks` đều là safety bypass (`UNAUTHORIZED_FULL` / `CLARIFICATION` / `DATA_CONFLICT`), đảm bảo không lưu bất kỳ bản ghi nào vào kho tự học.
+- **Kiểm chứng:** Bổ sung 4 unit tests trong `PolicyEmbeddingServiceTest` và `SinglePassStructuredTemplateTest`; chạy `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test,com/attendance/controller/AdminControllerPaginationTest"` -> **297/297 PASS** (`0` failures, `0` errors, `0` skipped).
+
+---
+
+2026-11-24 ; Feat & Perf - Tầng Quyết Định `ChatbotExecutionRouter` (2 Đích `OFFLINE`/`ONLINE`), Cây Học Văn Phong RAM (`StyleBucketRegistry` + `CompiledTemplate`), RAM Index 2 Tầng & Bộ Đánh Giá Bác Bỏ (`293/293 PASS`)
+
+#### Mô tả:
+- **Tầng quyết định điều hướng gọn sạch (`ChatbotExecutionRouter`, `PolicyChatService`):**
+  - Tách sạch đích thực thi (`ExecutionTarget { OFFLINE, ONLINE }`) khỏi lý do chi tiết qua `RoutingDecision(target, reason, matchedExemplarId, rejectionTriggered)`.
+  - Tích hợp **Bộ đánh giá bác bỏ** ngay ở cửa vào:
+    - **Explicit Rejection:** nhận diện phủ định/đính chính (*"sai rồi"*, *"nhầm rồi"*, *"không phải"*, *"của X mà ??"*, *"tôi hỏi ... mà"*).
+    - **Implicit Re-ask Rejection:** user hỏi lặp câu tương đồng (chuẩn hóa trùng nhau hoặc cosine >= 0.85) trong vòng 60 giây.
+    - Khi kích hoạt: phạt ngay mẫu vừa dùng (`exemplarId` + toàn bộ `usedPatternIds`) bằng công thức `pos / (pos + 3 * neg)`, tắt `is_verified = false` tức thì trên cả DB lẫn RAM, dọn trạng thái `AsyncLearningListener.clearLastUsed(userId)` để chống phạt trùng 2 lần (double-penalization), và ép lượt hiện tại đi `ONLINE` sửa sai.
+- **Cây học văn phong khái quát hóa trên RAM (`CompiledTemplate`, `StyleBucketRegistry`, `ResponseStyleDistiller`, `LearnedResponseRenderer`, `AsyncLearningListener`):**
+  - `CompiledTemplate`: biên dịch chuỗi mẫu có `{{...}}` đúng 1 lần thành mảng `Segment` (`LiteralSegment` / `SlotSegment`), điền dữ kiện bằng `StringBuilder` (0 regex runtime), trả `Optional.empty()` ngay khi thiếu bất kỳ slot nào (0% lọt placeholder).
+  - `StyleBucketRegistry`: cấu trúc `ConcurrentHashMap<BucketKey(entity, state, part), BoundedVariantPool>` khóa trần tối đa 10 biến thể/bucket (tự dọn `patternIdToBucket` khi evict), hỗ trợ `Open Dimensions` (chấm điểm `matchedSpecificDimensions * 10 + qualityScore`), chống lặp biến thể liên tiếp (`excludePatternId`) và đồng bộ Write-Through nóng từ `ResponseStyleDistiller` (tương thích ngược chữ ký `PIECE_*`). `AsyncLearningListener` trích xuất chiều mở `OP` (`queryOp`) từ `ToolCall` khi chưng cất.
+  - `LearnedResponseRenderer` & `PolicyChatService`: bảo vệ **Zero-Fact-Loss** (trả `Optional.empty()` để fallback về `canonicalReply` khi thiếu khuôn cho bất kỳ dữ kiện thật nào hoặc khi kết quả chứa nhiều nhân viên `matchingUserIds.size() > 1`), truyền đúng `targetName` của đối tượng được hỏi (không nhầm sang tên user đăng nhập cho câu non-`SELF`), và mở nhánh `StyleBucketRegistry` cho cả truy vấn danh bạ công khai hợp lệ.
+  - `AUTO_VERIFY_THRESHOLD = 1` cho mẫu Online Single-Pass sạch (`HAS_DATA`/`EMPTY_RESULT`, `unauthorized == 0`) kết hợp cơ chế 1 lần bác bỏ = rút `is_verified = false` ngay lập tức.
+- **Kho học ý định NLU 2 tầng trên RAM (`ChatbotExemplarService`, `ToolRecipeDistiller`, `StructuredQueryTool`, `SemanticConditionCompiler`):**
+  - `ToolRecipeDistiller`: khi chưng cất `execute_structured_query`, dựng và lưu luôn `queryPlanJson` chuẩn từ tham số trục dọc (`entity`, `origin`, `aspects`, `queryOp`, `timeScope`) thay vì `"{}"`, đồng bộ Write-Through lên RAM Index.
+  - `ChatbotExemplarService`: bổ sung RAM Index 2 tầng (`exactByNormalizedQuery` HashMap O(1) không gọi Embedding API + `ramVectorEntries` quét vector trong RAM không lặp query SQL) và `evictFromMemoryIndex(...)` khi bị bác bỏ.
+  - `SemanticConditionCompiler.tryRecallVerifiedExemplarPlan`: tự động căn chỉnh lại `TimeWindow` theo mốc thời gian tường minh trong câu hỏi mới khi recall exemplar có ngày tháng được scrub `<DATE>` (chống trả về khoảng ngày cũ của exemplar gốc).
+- **2-Tier Soft Retrieval Fallback cho `PolicySearchTool`:**
+  - Giữ ngưỡng ưu tiên `0.55`; nếu kết quả rỗng (do lệch thuật ngữ đồng nghĩa như *"thời gian ân hạn/linh hoạt đầu giờ"* vs *"đến muộn tối đa 15 phút"* sau khi chunk cũ đã bị Granular Node Patching thay thế), tự động hạ ngưỡng mềm xuống `0.35` (Top-3) để Online Model tự thẩm định ngữ nghĩa trên các điều khoản đang hiệu lực.
+- **Kiểm chứng:** `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test,com/attendance/controller/AdminControllerPaginationTest"` -> **293/293 PASS** (`0` failures, `0` errors, `0` skipped), gồm 8 kịch bản trong `ChatbotRouterAndStyleBucketTest`.
+
+---
+
 2026-11-24 ; Perf - Bắt Buộc Nested Schema `responseTemplate` Trong `StructuredQueryTool` Để Kích Hoạt Single-Pass 1 Lượt LLM
 
 #### Mô tả:

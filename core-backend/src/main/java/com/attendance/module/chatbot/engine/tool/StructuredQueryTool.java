@@ -258,7 +258,7 @@ public class StructuredQueryTool implements ChatbotTool {
         return safeArgs.get("entity") != null ? String.valueOf(safeArgs.get("entity")) : "USER";
     }
 
-    private StructuredQueryPlan buildPlanFromStructuredArgs(Map<String, Object> args, String rawQuestion) {
+    public static StructuredQueryPlan buildPlanFromStructuredArgs(Map<String, Object> args, String rawQuestion) {
         try {
             EntityType entityType = parseEntityType(args.get("entity"));
             String targetName = args.get("targetName") != null ? String.valueOf(args.get("targetName")).trim() : null;
@@ -320,7 +320,7 @@ public class StructuredQueryTool implements ChatbotTool {
         }
     }
 
-    private EntityType parseEntityType(Object raw) {
+    private static EntityType parseEntityType(Object raw) {
         if (raw == null) return null;
         try {
             return EntityType.valueOf(String.valueOf(raw).trim().toUpperCase(Locale.ROOT));
@@ -329,7 +329,7 @@ public class StructuredQueryTool implements ChatbotTool {
         }
     }
 
-    private SeedOrigin parseSeedOrigin(Object raw, String targetName) {
+    private static SeedOrigin parseSeedOrigin(Object raw, String targetName) {
         if (raw != null) {
             try {
                 return SeedOrigin.valueOf(String.valueOf(raw).trim().toUpperCase(Locale.ROOT));
@@ -339,7 +339,7 @@ public class StructuredQueryTool implements ChatbotTool {
         return targetName != null ? SeedOrigin.EXPLICIT_NAME : SeedOrigin.SELF;
     }
 
-    private QueryOp parseQueryOp(Object raw) {
+    private static QueryOp parseQueryOp(Object raw) {
         if (raw == null) return QueryOp.ASK;
         try {
             return QueryOp.valueOf(String.valueOf(raw).trim().toUpperCase(Locale.ROOT));
@@ -348,7 +348,7 @@ public class StructuredQueryTool implements ChatbotTool {
         }
     }
 
-    private TimeWindow parseTimeWindow(Object raw) {
+    private static TimeWindow parseTimeWindow(Object raw) {
         if (raw == null) return null;
         String scope = String.valueOf(raw).trim().toUpperCase(Locale.ROOT);
         LocalDate today = LocalDate.now();

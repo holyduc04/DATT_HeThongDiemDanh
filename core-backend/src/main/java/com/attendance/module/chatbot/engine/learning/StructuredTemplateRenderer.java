@@ -111,17 +111,19 @@ public class StructuredTemplateRenderer {
         }
 
         String rawAnswer = result.renderedAnswer() != null ? result.renderedAnswer().trim() : "";
-        boolean hasUnauthorized = result.unauthorizedUserIds() != null && !result.unauthorizedUserIds().isEmpty();
+        boolean hasUserUnauthorized = result.unauthorizedUserIds() != null && !result.unauthorizedUserIds().isEmpty();
         boolean hasMatching = result.matchingUserIds() != null && !result.matchingUserIds().isEmpty();
 
         // B2 (UNAUTHORIZED toàn phần): không tìm thấy ai được phép xem nhưng có đối tượng bị chặn quyền -> bỏ qua template!
-        if (!hasMatching && hasUnauthorized) {
+        if (!hasMatching && hasUserUnauthorized) {
             return Optional.empty();
         }
         // Bảo vệ bổ sung nếu text trả về từ Core là thông báo chặn phân quyền toàn phần
         if (isPureUnauthorizedAnswer(rawAnswer)) {
             return Optional.empty();
         }
+
+        boolean hasUnauthorized = hasUserUnauthorized || hasPartialUnauthorizedNotice(rawAnswer);
 
         // B1 (EMPTY_RESULT): DB thật sự không có bản ghi nào
         if (!hasMatching && !hasUnauthorized) {
@@ -167,14 +169,16 @@ public class StructuredTemplateRenderer {
                     BlockOutcome.DATA_CONFLICT, rawAnswer, null, null));
         }
 
-        boolean hasUnauthorized = result.unauthorizedUserIds() != null && !result.unauthorizedUserIds().isEmpty();
+        boolean hasUserUnauthorized = result.unauthorizedUserIds() != null && !result.unauthorizedUserIds().isEmpty();
         boolean hasMatching = result.matchingUserIds() != null && !result.matchingUserIds().isEmpty();
 
         // Bước 2: RBAC Gate (ưu tiên cao hơn EMPTY_RESULT -> chống Existence Oracle)
-        if ((!hasMatching && hasUnauthorized) || isPureUnauthorizedAnswer(rawAnswer)) {
+        if ((!hasMatching && hasUserUnauthorized) || isPureUnauthorizedAnswer(rawAnswer)) {
             return Optional.of(new RenderedBlock(callId, orderIndex, normalizedEntity,
                     BlockOutcome.UNAUTHORIZED_FULL, buildNeutralUnauthorizedMessage(normalizedEntity), null, null));
         }
+
+        boolean hasUnauthorized = hasUserUnauthorized || hasPartialUnauthorizedNotice(rawAnswer);
 
         // Không có template -> vẫn trả block chuẩn nếu đang ở ngữ cảnh multi-block
         if (templateSpec == null || !templateSpec.hasUsableTemplates()) {
@@ -527,9 +531,23 @@ public class StructuredTemplateRenderer {
 
     private boolean isPureUnauthorizedAnswer(String text) {
         if (text == null || text.isBlank()) return false;
-        String lower = text.toLowerCase(Locale.ROOT);
+        String lower = text.trim().toLowerCase(Locale.ROOT);
+        // Nếu Core mở đầu trực tiếp bằng thông báo từ chối phân quyền (kể cả khi đính kèm khối danh bạ công vụ "\n- ..." phía dưới)
+        // -> bắt buộc phân loại UNAUTHORIZED_FULL (không bọc intro/outro).
+        // Trường hợp truy vấn ghép 1 call có dữ liệu công khai hợp lệ đứng trước rồi mới đến phần từ chối quyền sẽ đi nhánh PARTIAL_RBAC.
+        if (lower.startsWith("bạn không có quyền") || lower.startsWith("không có quyền")) {
+            return true;
+        }
         return (lower.contains("không có quyền") || lower.contains("không được phép") || lower.contains("bị hạn chế theo phân quyền"))
                 && !text.contains("\n- ");
+    }
+
+    private boolean hasPartialUnauthorizedNotice(String text) {
+        if (text == null || text.isBlank() || isPureUnauthorizedAnswer(text)) return false;
+        String lower = text.trim().toLowerCase(Locale.ROOT);
+        return lower.contains("không có quyền truy cập dữ liệu riêng tư")
+                || lower.contains("không có quyền")
+                || lower.contains("bị hạn chế theo phân quyền");
     }
 
     private boolean isPureEmptyAnswer(String text) {

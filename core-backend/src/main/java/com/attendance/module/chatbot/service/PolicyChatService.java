@@ -122,6 +122,10 @@ public class PolicyChatService {
     @Autowired(required = false)
     private ChatbotExemplarService chatbotExemplarService;
 
+    // [ROUTER] Tầng quyết định điều hướng duy nhất (OFFLINE / ONLINE) kèm bộ đánh giá bác bỏ
+    @Autowired(required = false)
+    private ChatbotExecutionRouter executionRouter;
+
     // [GENERIC_ENTITY_MEMORY] Quét tổng quát mọi thực thể hệ thống (User/Department/Branch/Shift/Policy/...) trong câu trả lời
     @Autowired(required = false)
     private com.attendance.module.chatbot.engine.schema.EntitySchemaRegistry entitySchemaRegistry;
@@ -251,78 +255,112 @@ public class PolicyChatService {
         Set<Long> authorizedPolicyIds = policyScope.policyIds();
         boolean purePolicyQuery = isPurePolicyOrHypothetical(userMessage);
 
-        // TẦNG 2: PUBLIC_POLICY_CACHE (< 15ms, 0 LLM — trả ngay bất kể Online hay Offline)
-        if (purePolicyQuery && publicPolicyAnswerCache != null) {
-            Optional<ChatResponse> cached = publicPolicyAnswerCache.get(
-                    userMessage, authorizedPolicyIds, policyScope.versionStamp(), contactAdvice);
-            if (cached.isPresent()) {
-                logRoute("PUBLIC_POLICY_CACHE", startNanos);
-                return cached.get();
-            }
-        }
-
-        // TẦNG 3a: DETERMINISTIC_FAST_PATH — Lệnh xác nhận/hủy khi phiên đơn đang mở (không cần gọi LLM)
-        if (isDeterministicActiveSessionCommand(userMessage, userSnapshot.userId())) {
-            OfflineExecutionOutcome sessionOutcome = executeCanonicalOfflineTurnDetailed(
-                    userMessage, currentUser, authorizedPolicyIds, contactAdvice);
-            if (sessionOutcome.bundle().hasDataOrPolicyOrAction() && sessionOutcome.bundle().canonicalReply() != null) {
-                logRoute("DETERMINISTIC_FAST_PATH", startNanos);
-                return sessionOutcome.bundle().toChatResponse(false);
-            }
-        }
-
-        // TẦNG 3b: LEARNED_FAST_PATH — Nếu đã học & xác minh (is_verified=true) cả Exemplar lẫn ResponsePattern
-        // -> lấy dữ liệu thật mới nhất từ Core + đổ vào khuôn đã học (< 50ms, 0 LLM)
-        Long verifiedExemplarId = findVerifiedExemplarFastPathId(userMessage);
-        if (verifiedExemplarId != null && learnedResponseRenderer != null) {
-            OfflineExecutionOutcome learnedOutcome = executeCanonicalOfflineTurnDetailed(
-                    userMessage, currentUser, authorizedPolicyIds, contactAdvice);
-            CanonicalTurnBundle learnedBundle = learnedOutcome.bundle();
-            if (learnedBundle.hasDataOrPolicyOrAction()) {
-                var rendered = learnedResponseRenderer.render(learnedBundle);
-                if (rendered.usedPatternId() != null && rendered.reply() != null && !rendered.reply().isBlank()) {
-                    publishOfflineOrRefinedEvent(userSnapshot.userId(), userMessage, learnedBundle,
-                            rendered.reply(), false, verifiedExemplarId, rendered.usedPatternId());
-                    logRoute("LEARNED_FAST_PATH", startNanos);
-                    return ChatResponse.builder()
-                            .reply(rendered.reply())
-                            .fallback(false)
-                            .actionDraft(learnedBundle.actionDraft())
-                            .sources(learnedBundle.sources())
-                            .contactAdvice(learnedBundle.contactAdvice())
-                            .build();
-                }
-            }
-        }
-
         boolean forceOffline = "offline".equalsIgnoreCase(agentMode);
+        boolean activeActionSessionCmd = isDeterministicActiveSessionCommand(userMessage, userSnapshot.userId());
+        Optional<ChatResponse> cachedPolicyOpt = (purePolicyQuery && publicPolicyAnswerCache != null)
+                ? publicPolicyAnswerCache.get(userMessage, authorizedPolicyIds, policyScope.versionStamp(), contactAdvice)
+                : Optional.empty();
+        boolean onlineAvailable = unifiedAgentOrchestrator != null && unifiedAgentOrchestrator.isModelAvailable();
+        boolean circuitAllowed = (circuitBreaker == null) || circuitBreaker.allowRequest();
 
-        // TẦNG 4: ONLINE_TOOL_CALLING — Kiến trúc Thread Phẳng (chỉ chọn 1 nhánh, KHÔNG chạy Hedged Offline trùng lặp!)
-        // Khi Online lỗi/timeout/0 Tool -> chuyển sang Tầng 5 Offline (~30ms sau warm-up).
-        boolean canTryOnline = !forceOffline && unifiedAgentOrchestrator != null && unifiedAgentOrchestrator.isModelAvailable();
-        if (canTryOnline) {
-            boolean circuitAllowed = (circuitBreaker == null) || circuitBreaker.allowRequest();
-            if (circuitAllowed) {
-                Optional<ChatResponse> onlineResponse = executeOnlineWithSoftDeadline(
+        // TẦNG QUYẾT ĐỊNH DUY NHẤT: ChatbotExecutionRouter -> chỉ trả về 2 đích thực thi (OFFLINE / ONLINE) kèm lý do
+        ChatbotExecutionRouter.RoutingDecision decision = resolveRoutingDecision(
+                userSnapshot.userId(),
+                userMessage,
+                activeActionSessionCmd,
+                cachedPolicyOpt.isPresent(),
+                onlineAvailable,
+                !circuitAllowed,
+                forceOffline
+        );
+
+        // NHÁNH 1: OFFLINE (PublicPolicyCache / Active Action / Learned Fast-Path)
+        if (decision.target() == ChatbotExecutionRouter.ExecutionTarget.OFFLINE) {
+            if ("PUBLIC_POLICY_CACHE".equals(decision.reason()) && cachedPolicyOpt.isPresent()) {
+                recordRouterLastTurn(userSnapshot.userId(), userMessage, null, Collections.emptyList());
+                logRoute("PUBLIC_POLICY_CACHE", startNanos);
+                return cachedPolicyOpt.get();
+            }
+
+            if ("ACTIVE_ACTION_SESSION".equals(decision.reason())) {
+                OfflineExecutionOutcome sessionOutcome = executeCanonicalOfflineTurnDetailed(
                         userMessage, currentUser, authorizedPolicyIds, contactAdvice);
-
-                if (onlineResponse.isPresent()) {
-                    if (circuitBreaker != null) circuitBreaker.recordSuccess();
-                    ChatResponse res = onlineResponse.get();
-                    if (purePolicyQuery && publicPolicyAnswerCache != null
-                            && res.getActionDraft() == null && res.getSources() != null && !res.getSources().isEmpty()) {
-                        publicPolicyAnswerCache.put(userMessage, authorizedPolicyIds, policyScope.versionStamp(), res.getReply(), res.getSources());
-                    }
-                    logRoute("ONLINE_TOOL_CALLING", startNanos);
-                    return res;
+                if (sessionOutcome.bundle().hasDataOrPolicyOrAction() && sessionOutcome.bundle().canonicalReply() != null) {
+                    recordRouterLastTurn(userSnapshot.userId(), userMessage, null, Collections.emptyList());
+                    logRoute("DETERMINISTIC_FAST_PATH", startNanos);
+                    return sessionOutcome.bundle().toChatResponse(false);
                 }
-                log.info("[POLICY_CHAT_GATEWAY] Online Tool Calling không trả kết quả kịp thời, chuyển sang lõi Offline chuẩn.");
-            } else {
-                log.info("[POLICY_CHAT_GATEWAY] CircuitBreaker đang OPEN -> đi thẳng lõi Offline (< 50ms).");
+            }
+
+            if (decision.matchedExemplarId() != null) {
+                OfflineExecutionOutcome learnedOutcome = executeCanonicalOfflineTurnDetailed(
+                        userMessage, currentUser, authorizedPolicyIds, contactAdvice);
+                CanonicalTurnBundle learnedBundle = learnedOutcome.bundle();
+                if (learnedBundle.hasDataOrPolicyOrAction()) {
+                    String fastReply = learnedBundle.canonicalReply();
+                    List<Long> usedPatternIds = Collections.emptyList();
+
+                    if (learnedResponseRenderer != null) {
+                        var styleOpt = learnedOutcome.queryExecution() != null
+                                ? learnedResponseRenderer.renderFromExecution(
+                                        userSnapshot.userId(),
+                                        learnedOutcome.queryExecution(),
+                                        resolveTargetNameForStyle(learnedOutcome.queryExecution(), userSnapshot.fullName()),
+                                        null
+                                )
+                                : Optional.<LearnedResponseRenderer.ComposedStyleResult>empty();
+                        if (styleOpt.isPresent() && styleOpt.get().reply() != null && !styleOpt.get().reply().isBlank()) {
+                            fastReply = styleOpt.get().reply();
+                            usedPatternIds = styleOpt.get().usedPatternIds();
+                        } else if (!learnedOutcome.deterministicOnly()) {
+                            var legacyRendered = learnedResponseRenderer.render(learnedBundle);
+                            if (legacyRendered.usedPatternId() != null && legacyRendered.reply() != null && !legacyRendered.reply().isBlank()) {
+                                fastReply = legacyRendered.reply();
+                                usedPatternIds = List.of(legacyRendered.usedPatternId());
+                            }
+                        }
+                    }
+
+                    if (fastReply != null && !fastReply.isBlank()) {
+                        Long primaryPatternId = usedPatternIds.isEmpty() ? null : usedPatternIds.get(0);
+                        recordRouterLastTurn(userSnapshot.userId(), userMessage, decision.matchedExemplarId(), usedPatternIds);
+                        publishOfflineOrRefinedEvent(userSnapshot.userId(), userMessage, learnedBundle,
+                                fastReply, false, decision.matchedExemplarId(), primaryPatternId);
+                        logRoute("LEARNED_FAST_PATH", startNanos);
+                        return ChatResponse.builder()
+                                .reply(fastReply)
+                                .fallback(false)
+                                .actionDraft(learnedBundle.actionDraft())
+                                .sources(learnedBundle.sources())
+                                .contactAdvice(learnedBundle.contactAdvice())
+                                .build();
+                    }
+                }
             }
         }
 
-        // TẦNG 5: OFFLINE_IN_SYSTEM — Phân tích trực tiếp trên cùng lõi trục dọc -> CanonicalTurnBundle (chỉ 1 tầng fan-out DB || RAG)
+        // NHÁNH 2: ONLINE (Single-Pass / Tool Calling / Recovery sau bác bỏ)
+        if (decision.target() == ChatbotExecutionRouter.ExecutionTarget.ONLINE && onlineAvailable) {
+            Optional<ChatResponse> onlineResponse = executeOnlineWithSoftDeadline(
+                    userMessage, currentUser, authorizedPolicyIds, contactAdvice);
+
+            if (onlineResponse.isPresent()) {
+                if (circuitBreaker != null) circuitBreaker.recordSuccess();
+                ChatResponse res = onlineResponse.get();
+                if (purePolicyQuery && publicPolicyAnswerCache != null
+                        && res.getActionDraft() == null && res.getSources() != null && !res.getSources().isEmpty()) {
+                    publicPolicyAnswerCache.put(userMessage, authorizedPolicyIds, policyScope.versionStamp(), res.getReply(), res.getSources());
+                }
+                recordRouterLastTurn(userSnapshot.userId(), userMessage, null, Collections.emptyList());
+                logRoute(decision.rejectionTriggered() ? "ONLINE_RECOVERY" : "ONLINE_TOOL_CALLING", startNanos);
+                return res;
+            }
+            log.info("[POLICY_CHAT_GATEWAY] Online Tool Calling không trả kết quả kịp thời, chuyển sang lõi Offline chuẩn.");
+        } else if ("CIRCUIT_OPEN".equals(decision.reason())) {
+            log.info("[POLICY_CHAT_GATEWAY] CircuitBreaker đang OPEN -> đi thẳng lõi Offline (< 50ms).");
+        }
+
+        // NHÁNH DỰ PHÒNG / OFFLINE_IN_SYSTEM — Phân tích trực tiếp trên cùng lõi trục dọc -> CanonicalTurnBundle
         OfflineExecutionOutcome outcome = executeCanonicalOfflineTurnDetailed(userMessage, currentUser, authorizedPolicyIds, contactAdvice);
         CanonicalTurnBundle bundle = outcome.bundle();
 
@@ -343,7 +381,7 @@ public class PolicyChatService {
         // Nhánh direct model refiner (khi có chatClient trực tiếp nhưng không có UnifiedAgentOrchestrator)
         boolean allowRefiner = !forceOffline && !outcome.deterministicOnly()
                 && chatClient != null && chatClient.isAvailable() && bundle.actionEnvelope() == null
-                && (circuitBreaker == null || circuitBreaker.allowRequest());
+                && circuitAllowed;
         if (allowRefiner) {
             String refined = refineWithModel(userMessage, bundle);
             if (refined != null && !refined.isBlank()) {
@@ -352,6 +390,7 @@ public class PolicyChatService {
                         && !bundle.sources().isEmpty()) {
                     publicPolicyAnswerCache.put(userMessage, authorizedPolicyIds, policyScope.versionStamp(), refined, bundle.sources());
                 }
+                recordRouterLastTurn(userSnapshot.userId(), userMessage, null, Collections.emptyList());
                 publishOfflineOrRefinedEvent(userSnapshot.userId(), userMessage, bundle, refined, true, null, null);
                 logRoute("ONLINE_REFINER", startNanos);
                 return ChatResponse.builder()
@@ -364,20 +403,36 @@ public class PolicyChatService {
             }
         }
 
-        // [SELF_LEARNING] Ở chế độ Offline, ưu tiên đổ CanonicalTurnBundle vào khuôn đã học (isVerified = true)
+        // [SELF_LEARNING] Ở chế độ Offline, ưu tiên đổ dữ kiện vào StyleBucketRegistry RAM (hoặc khuôn legacy đã xác minh)
         Long usedPatternId = null;
+        List<Long> usedPatternIds = Collections.emptyList();
         String finalReply = bundle.canonicalReply();
-        if (learnedResponseRenderer != null && !outcome.deterministicOnly()) {
-            var rendered = learnedResponseRenderer.render(bundle);
-            if (rendered.reply() != null && !rendered.reply().isBlank()) {
-                finalReply = rendered.reply();
-                usedPatternId = rendered.usedPatternId();
+        if (learnedResponseRenderer != null) {
+            var styleOpt = outcome.queryExecution() != null
+                    ? learnedResponseRenderer.renderFromExecution(
+                            userSnapshot.userId(),
+                            outcome.queryExecution(),
+                            resolveTargetNameForStyle(outcome.queryExecution(), userSnapshot.fullName()),
+                            null)
+                    : Optional.<LearnedResponseRenderer.ComposedStyleResult>empty();
+            if (styleOpt.isPresent() && styleOpt.get().reply() != null && !styleOpt.get().reply().isBlank()) {
+                finalReply = styleOpt.get().reply();
+                usedPatternIds = styleOpt.get().usedPatternIds();
+                usedPatternId = usedPatternIds.isEmpty() ? null : usedPatternIds.get(0);
+            } else if (!outcome.deterministicOnly()) {
+                var rendered = learnedResponseRenderer.render(bundle);
+                if (rendered.reply() != null && !rendered.reply().isBlank()) {
+                    finalReply = rendered.reply();
+                    usedPatternId = rendered.usedPatternId();
+                    usedPatternIds = usedPatternId != null ? List.of(usedPatternId) : Collections.emptyList();
+                }
             }
         }
         if (purePolicyQuery && publicPolicyAnswerCache != null && bundle.databaseFactBlocks().isEmpty()
                 && bundle.actionEnvelope() == null && !bundle.sources().isEmpty()) {
             publicPolicyAnswerCache.put(userMessage, authorizedPolicyIds, policyScope.versionStamp(), finalReply, bundle.sources());
         }
+        recordRouterLastTurn(userSnapshot.userId(), userMessage, null, usedPatternIds);
         publishOfflineOrRefinedEvent(userSnapshot.userId(), userMessage, bundle, finalReply, false, null, usedPatternId);
         String routeTag = (circuitBreaker != null && circuitBreaker.getState() == OnlineModelCircuitBreaker.State.OPEN)
                 ? "OFFLINE_CIRCUIT_OPEN" : "OFFLINE_IN_SYSTEM";
@@ -455,17 +510,86 @@ public class PolicyChatService {
         return userMessage != null && ACTION_INTENT_CUE.matcher(userMessage).matches();
     }
 
+    private ChatbotExecutionRouter.RoutingDecision resolveRoutingDecision(
+            Long userId,
+            String userMessage,
+            boolean activeActionSessionCmd,
+            boolean publicPolicyCacheHit,
+            boolean onlineAvailable,
+            boolean circuitOpen,
+            boolean forceOffline) {
+        ChatbotExecutionRouter.RoutingContext ctx = new ChatbotExecutionRouter.RoutingContext(
+                userId,
+                userMessage,
+                activeActionSessionCmd,
+                publicPolicyCacheHit,
+                onlineAvailable,
+                circuitOpen,
+                forceOffline
+        );
+        if (executionRouter != null) {
+            return executionRouter.decide(ctx);
+        }
+        // Fallback tối giản cho unit test khởi tạo PolicyChatService không có Spring context
+        if (activeActionSessionCmd) {
+            return new ChatbotExecutionRouter.RoutingDecision(
+                    ChatbotExecutionRouter.ExecutionTarget.OFFLINE, "ACTIVE_ACTION_SESSION", null, false);
+        }
+        if (publicPolicyCacheHit) {
+            return new ChatbotExecutionRouter.RoutingDecision(
+                    ChatbotExecutionRouter.ExecutionTarget.OFFLINE, "PUBLIC_POLICY_CACHE", null, false);
+        }
+        Long verifiedExemplarId = findVerifiedExemplarFastPathId(userMessage);
+        if (verifiedExemplarId != null) {
+            return new ChatbotExecutionRouter.RoutingDecision(
+                    ChatbotExecutionRouter.ExecutionTarget.OFFLINE, "LEARNED_EXEMPLAR_VECTOR", verifiedExemplarId, false);
+        }
+        if (forceOffline) {
+            return new ChatbotExecutionRouter.RoutingDecision(
+                    ChatbotExecutionRouter.ExecutionTarget.OFFLINE, "FORCE_OFFLINE", null, false);
+        }
+        if (!onlineAvailable) {
+            return new ChatbotExecutionRouter.RoutingDecision(
+                    ChatbotExecutionRouter.ExecutionTarget.OFFLINE, "ONLINE_UNAVAILABLE", null, false);
+        }
+        if (circuitOpen) {
+            return new ChatbotExecutionRouter.RoutingDecision(
+                    ChatbotExecutionRouter.ExecutionTarget.OFFLINE, "CIRCUIT_OPEN", null, false);
+        }
+        return new ChatbotExecutionRouter.RoutingDecision(
+                ChatbotExecutionRouter.ExecutionTarget.ONLINE, "NEW_OR_UNLEARNED_QUERY", null, false);
+    }
+
+    private static String resolveTargetNameForStyle(QueryPlanExecutor.ExecutionResult execution, String currentUserFullName) {
+        if (execution == null || execution.plan() == null
+                || execution.plan().subjectPipeline() == null
+                || execution.plan().subjectPipeline().seed() == null) {
+            return null;
+        }
+        var seed = execution.plan().subjectPipeline().seed();
+        if (seed.type() == SeedType.SELF) {
+            return currentUserFullName;
+        }
+        if (seed.nameFilter() != null && !seed.nameFilter().isBlank()) {
+            return seed.nameFilter().trim();
+        }
+        return null;
+    }
+
+    private void recordRouterLastTurn(Long userId, String userMessage, Long exemplarId, List<Long> patternIds) {
+        if (executionRouter != null) {
+            executionRouter.recordLastTurn(userId, userMessage, exemplarId, patternIds);
+        }
+    }
+
     private Long findVerifiedExemplarFastPathId(String userMessage) {
         if (chatbotExemplarService == null || userMessage == null || userMessage.isBlank()) {
             return null;
         }
         try {
-            var matches = chatbotExemplarService.findSimilarExemplars(userMessage, 1, LEARNED_FAST_PATH_THRESHOLD);
-            if (matches != null && !matches.isEmpty()) {
-                var top = matches.get(0).exemplar();
-                if (top != null && Boolean.TRUE.equals(top.getIsVerified())) {
-                    return top.getId();
-                }
+            var fastOpt = chatbotExemplarService.findVerifiedFastPath(userMessage, LEARNED_FAST_PATH_THRESHOLD);
+            if (fastOpt.isPresent()) {
+                return fastOpt.get().exemplar().getId();
             }
         } catch (Exception ignored) {
         }
@@ -477,7 +601,10 @@ public class PolicyChatService {
         log.info("[CHATBOT_ROUTE] source={} latencyMs={}", source, ms);
     }
 
-    private record OfflineExecutionOutcome(CanonicalTurnBundle bundle, boolean deterministicOnly) {}
+    private record OfflineExecutionOutcome(
+            CanonicalTurnBundle bundle,
+            boolean deterministicOnly,
+            QueryPlanExecutor.ExecutionResult queryExecution) {}
 
     /**
      * Lõi phân tích Offline tất định trong hệ thống: chạy tuần tự Action Engine, Vertical Entity Query Engine
@@ -512,7 +639,8 @@ public class PolicyChatService {
                                 state.draft(),
                                 contactAdvice
                         ),
-                        true
+                        true,
+                        null
                 );
             }
         }
@@ -563,7 +691,8 @@ public class PolicyChatService {
                             null,
                             contactAdvice
                     ),
-                    true
+                    true,
+                    queryExecution
             );
         }
 
@@ -605,7 +734,8 @@ public class PolicyChatService {
                         null,
                         contactAdvice
                 ),
-                authoritativeDbOnly
+                authoritativeDbOnly,
+                queryExecution
         );
     }
 

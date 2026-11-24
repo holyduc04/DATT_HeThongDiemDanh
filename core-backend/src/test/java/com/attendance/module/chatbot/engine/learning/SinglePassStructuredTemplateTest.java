@@ -421,4 +421,155 @@ class SinglePassStructuredTemplateTest {
             org.springframework.security.core.context.SecurityContextHolder.clearContext();
         }
     }
+
+    @Test
+    @DisplayName("UNAUTHORIZED_FULL khi Core trả matching=1, unauthorized=0 kèm câu từ chối dữ liệu riêng tư + khối danh bạ công vụ (\\n- ...): không bọc intro/outro của Model và không tự học")
+    void privateDataDenialWithAppendedPublicDirectoryIsClassifiedAsUnauthorizedFull() {
+        String salaryDenialWithDirectory = """
+                Bạn không có quyền truy cập dữ liệu riêng tư về Mức lương cơ bản của **Nguyễn Minh Anh**.
+
+                Thông tin danh bạ công vụ của **Nguyễn Minh Anh**:
+                - **Họ và tên:** Nguyễn Minh Anh
+                - **Email công vụ:** ceo@demo.local
+                - **Phòng ban:** Ban Giám đốc
+                *(Nếu cần xem thêm dữ liệu này, vui lòng liên hệ Trưởng phòng hoặc Quản trị viên để được cấp quyền)*
+                """;
+        var salaryResult = new QueryPlanExecutor.ExecutionResult(
+                null, Set.of(99L), Set.of(99L), Set.of(), salaryDenialWithDirectory);
+
+        String leaveDenialWithDirectory = """
+                Bạn không có quyền truy cập dữ liệu riêng tư về Số ngày phép còn lại của **Nguyễn Minh Anh**.
+
+                Thông tin danh bạ công vụ của **Nguyễn Minh Anh**:
+                - **Họ và tên:** Nguyễn Minh Anh
+                - **Email công vụ:** ceo@demo.local
+                """;
+        var leaveResult = new QueryPlanExecutor.ExecutionResult(
+                null, Set.of(99L), Set.of(99L), Set.of(), leaveDenialWithDirectory);
+
+        var salarySpec = new ResponseTemplateSpec(
+                new ResponseTemplateSpec.HasDataTemplate(
+                        "Dưới đây là thông tin lương của {{USER.fullName}}:",
+                        Map.of("PAYROLL.baseSalary", "Lương cơ bản: {{PAYROLL.baseSalary}}"),
+                        null,
+                        "Bạn cần xem thêm thông tin nào khác không?"
+                ),
+                new ResponseTemplateSpec.NoDataTemplate("Chưa có dữ liệu lương của {{TARGET_NAME}}.", null)
+        );
+
+        // 1. render() phải bỏ qua hoàn toàn template của Model
+        assertTrue(renderer.render(salaryResult, salarySpec, "Nguyễn Minh Anh", null).isEmpty(),
+                "Từ chối truy cập lương kèm danh bạ công vụ phải bypass template");
+        assertTrue(renderer.render(leaveResult, salarySpec, "Nguyễn Minh Anh", null).isEmpty(),
+                "Từ chối truy cập ngày phép kèm danh bạ công vụ phải bypass template");
+
+        // 2. renderBlock() phải phân loại UNAUTHORIZED_FULL, không bọc intro/outro, templateSpec=null (không lưu kho tự học)
+        var salaryBlockOpt = renderer.renderBlock("c-sal", 0, "PAYROLL", salaryResult, salarySpec, "Nguyễn Minh Anh", null);
+        assertTrue(salaryBlockOpt.isPresent());
+        var salaryBlock = salaryBlockOpt.get();
+        assertEquals(StructuredTemplateRenderer.BlockOutcome.UNAUTHORIZED_FULL, salaryBlock.outcome());
+        assertEquals("Bạn không có quyền truy cập thông tin lương ngoài phạm vi được cấp phép.", salaryBlock.bodyText());
+        assertNull(salaryBlock.outroText(), "Block UNAUTHORIZED_FULL không được mang theo outro của Model");
+        assertNull(salaryBlock.templateSpec(), "Block UNAUTHORIZED_FULL không được lưu templateSpec vào kho tự học");
+
+        var leaveBlockOpt = renderer.renderBlock("c-leave", 0, "LEAVE", leaveResult, salarySpec, "Nguyễn Minh Anh", null);
+        assertTrue(leaveBlockOpt.isPresent());
+        assertEquals(StructuredTemplateRenderer.BlockOutcome.UNAUTHORIZED_FULL, leaveBlockOpt.get().outcome());
+        assertEquals("Bạn không có quyền truy cập thông tin nghỉ phép ngoài phạm vi được cấp phép.", leaveBlockOpt.get().bodyText());
+        assertNull(leaveBlockOpt.get().outroText());
+        assertNull(leaveBlockOpt.get().templateSpec());
+
+        // 3. Kiểm chứng end-to-end qua StructuredQueryTool + UnifiedAgentOrchestrator + AsyncLearningListener
+        User currentUser = User.builder().id(1L).fullName("Lê Hoàng Nam").role("ROLE_EMPLOYEE").build();
+        QueryPlanExecutor executor = mock(QueryPlanExecutor.class);
+        when(executor.execute(any(com.attendance.module.chatbot.engine.ast.StructuredQueryPlan.class), eq(currentUser)))
+                .thenReturn(salaryResult);
+
+        StructuredQueryTool queryTool = new StructuredQueryTool(new ObjectMapper());
+        ReflectionTestUtils.setField(queryTool, "queryPlanExecutor", executor);
+        ReflectionTestUtils.setField(queryTool, "templateRenderer", renderer);
+
+        ChatModelClient client = mock(ChatModelClient.class);
+        when(client.isAvailable()).thenReturn(true);
+        Map<String, Object> toolArgs = Map.of(
+                "question", "tôi có thể xem lương cơ bản của người này không??",
+                "entity", "PAYROLL",
+                "origin", "EXPLICIT_NAME",
+                "targetName", "Nguyễn Minh Anh",
+                "aspects", List.of("PAYROLL.baseSalary"),
+                "responseTemplate", Map.of(
+                        "hasDataTemplate", Map.of(
+                                "intro", "Dưới đây là thông tin lương của {{USER.fullName}}:",
+                                "clauses", Map.of("PAYROLL.baseSalary", "Lương cơ bản: {{PAYROLL.baseSalary}}"),
+                                "outro", "Bạn cần hỗ trợ thêm gì không?"
+                        )
+                )
+        );
+        when(client.generateWithTools(anyString(), anyList(), anyList()))
+                .thenReturn(new ModelTurnResult(null, List.of(new ToolCall("c1", "execute_structured_query", toolArgs))));
+
+        ApplicationEventPublisher publisher = mock(ApplicationEventPublisher.class);
+        UnifiedAgentOrchestrator orchestrator = new UnifiedAgentOrchestrator(new ChatbotToolRegistry(List.of(queryTool)));
+        orchestrator.setOverrideChatClient(client);
+        ReflectionTestUtils.setField(orchestrator, "eventPublisher", publisher);
+
+        Optional<ChatResponse> respOpt = orchestrator.runLoop("tôi có thể xem lương cơ bản của người này không??", currentUser, Set.of(), null);
+        assertTrue(respOpt.isPresent());
+        String reply = respOpt.get().getReply();
+        assertEquals("Bạn không có quyền truy cập thông tin lương ngoài phạm vi được cấp phép.", reply);
+        assertFalse(reply.contains("Dưới đây là thông tin lương"), "Tuyệt đối không được bọc intro của Model: " + reply);
+        assertFalse(reply.contains("Bạn cần hỗ trợ thêm gì không"), "Tuyệt đối không được bọc outro của Model: " + reply);
+
+        ArgumentCaptor<ChatbotTurnCompletedEvent> eventCaptor = ArgumentCaptor.forClass(ChatbotTurnCompletedEvent.class);
+        verify(publisher).publishEvent(eventCaptor.capture());
+
+        ResponseStyleDistiller distillerMock = mock(ResponseStyleDistiller.class);
+        ToolRecipeDistiller recipeMock = mock(ToolRecipeDistiller.class);
+        new AsyncLearningListener(recipeMock, distillerMock).onTurnCompleted(eventCaptor.getValue());
+        verify(distillerMock, never()).distillStructuredTemplate(anyString(), any(), any());
+        verify(recipeMock, never()).distill(anyString(), anyList(), anyString());
+        verify(recipeMock, never()).distill(anyString(), anyList(), anyString(), anyBoolean());
+    }
+
+    @Test
+    @DisplayName("Truy vấn ghép 1 call (danh bạ công khai + dữ liệu riêng tư bị chặn, matching=1, unauthorized=0) -> phân loại PARTIAL_RBAC, giữ dữ liệu công khai và gắn lưu ý phân quyền")
+    void mixedPublicDirectoryAndPrivateDataDenialInSingleCallStaysPartialRbac() {
+        String mixedRawAnswer = """
+                Thông tin danh bạ công vụ của **Nguyễn Minh Anh**:
+                - **Họ và tên:** Nguyễn Minh Anh
+                - **Email công vụ:** ceo@demo.local
+                - **Phòng ban:** Ban Giám đốc
+
+                Bạn không có quyền truy cập dữ liệu riêng tư về Mức lương cơ bản của **Nguyễn Minh Anh**.
+
+                *(Nếu cần xem thêm dữ liệu bảo mật này, vui lòng liên hệ Trưởng phòng hoặc Quản trị viên để được cấp quyền)*
+                """;
+        var mixedResult = new QueryPlanExecutor.ExecutionResult(
+                null, Set.of(99L), Set.of(99L), Set.of(), mixedRawAnswer);
+        var mixedSpec = new ResponseTemplateSpec(
+                new ResponseTemplateSpec.HasDataTemplate(
+                        "Thông tin của {{USER.fullName}}:",
+                        Map.of(
+                                "USER.email", "Email công vụ: {{USER.email}}",
+                                "PAYROLL.baseSalary", "Lương cơ bản: {{PAYROLL.baseSalary}}"
+                        ),
+                        null,
+                        "Bạn cần xem thêm thông tin nào khác không?"
+                ),
+                new ResponseTemplateSpec.NoDataTemplate("Không có dữ liệu của {{TARGET_NAME}}.", null)
+        );
+
+        var blockOpt = renderer.renderBlock("c-mix", 0, "PAYROLL", mixedResult, mixedSpec, "Nguyễn Minh Anh", null);
+        assertTrue(blockOpt.isPresent());
+        var block = blockOpt.get();
+        assertEquals(StructuredTemplateRenderer.BlockOutcome.PARTIAL_RBAC, block.outcome(),
+                "Truy vấn ghép có danh bạ công khai hợp lệ đứng trước phần từ chối quyền phải là PARTIAL_RBAC");
+        assertTrue(block.bodyText().contains("Email công vụ: ceo@demo.local"),
+                "Phải giữ nguyên dữ liệu danh bạ công khai được phép xem: " + block.bodyText());
+        assertFalse(block.bodyText().contains("Lương cơ bản:"),
+                "Không được render clause lương bị chặn quyền: " + block.bodyText());
+        assertTrue(block.bodyText().toLowerCase(Locale.ROOT).contains("phân quyền"),
+                "Phải gắn thông báo hạn chế phân quyền: " + block.bodyText());
+        assertNull(block.outroText(), "PARTIAL_RBAC phải cắt bỏ outro của Model");
+    }
 }

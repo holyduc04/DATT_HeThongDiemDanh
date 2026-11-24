@@ -15,4 +15,6 @@ public interface ChatbotResponsePatternRepository extends JpaRepository<ChatbotR
 
     Optional<ChatbotResponsePattern> findFirstBySituationSignatureAndTemplateTextAndIsActiveTrue(
             String situationSignature, String templateText);
+
+    List<ChatbotResponsePattern> findByIsActiveTrue();
 }
