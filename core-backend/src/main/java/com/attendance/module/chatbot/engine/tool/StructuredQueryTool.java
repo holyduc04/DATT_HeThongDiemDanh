@@ -97,19 +97,59 @@ public class StructuredQueryTool implements ChatbotTool {
                 "type", "object",
                 "description", "Tùy chọn nâng cao: JSON StructuredQueryPlan đầy đủ."
         ));
+
+        Map<String, Object> hasDataProps = new LinkedHashMap<>();
+        hasDataProps.put("intro", Map.of(
+                "type", "string",
+                "description", "Câu mở đầu tự nhiên (vd: 'Dưới đây là thông tin của {{USER.fullName}}:')."
+        ));
+        hasDataProps.put("clauses", Map.of(
+                "type", "object",
+                "additionalProperties", Map.of("type", "string"),
+                "description", "Map từng mảnh ý theo đúng key trong aspects (vd: {'USER.email': 'Email công vụ: {{USER.email}}', 'USER.jobTitle': 'Chức danh: {{USER.jobTitle}}'})."
+        ));
+        hasDataProps.put("outro", Map.of(
+                "type", "string",
+                "description", "Câu kết ngắn gọn, lịch sự (tùy chọn)."
+        ));
+
+        Map<String, Object> noDataProps = new LinkedHashMap<>();
+        noDataProps.put("emptyText", Map.of(
+                "type", "string",
+                "description", "Câu báo không có dữ liệu đúng ngữ cảnh (dùng {{TARGET_NAME}}, {{TIME_WINDOW}} nếu cần)."
+        ));
+        noDataProps.put("suggestion", Map.of(
+                "type", "string",
+                "description", "Gợi ý bước tiếp theo lịch sự (tùy chọn)."
+        ));
+
+        Map<String, Object> responseTemplateProps = new LinkedHashMap<>();
+        responseTemplateProps.put("hasDataTemplate", Map.of(
+                "type", "object",
+                "properties", hasDataProps,
+                "required", List.of("intro", "clauses"),
+                "description", "Mẫu câu khi CSDL có dữ liệu thật."
+        ));
+        responseTemplateProps.put("noDataTemplate", Map.of(
+                "type", "object",
+                "properties", noDataProps,
+                "required", List.of("emptyText"),
+                "description", "Mẫu câu khi CSDL không có dữ liệu (rỗng)."
+        ));
+
         props.put("responseTemplate", Map.of(
                 "type", "object",
-                "description", "Khuyến khích truyền kèm để hệ thống điền dữ kiện thật và trả lời ngay trong 1 lượt LLM: "
-                        + "{ hasDataTemplate: { intro, clauses: { 'USER.email': 'Email công vụ: {{USER.email}}', ... }, outro }, "
-                        + "noDataTemplate: { emptyText, suggestion } }. Chỉ dùng placeholder {{Entity.aspect}}, {{TARGET_NAME}}, {{TIME_WINDOW}}."
+                "properties", responseTemplateProps,
+                "required", List.of("hasDataTemplate", "noDataTemplate"),
+                "description", "BẮT BUỘC truyền kèm gồm 2 nhánh hasDataTemplate và noDataTemplate dùng placeholder chuẩn {{Entity.aspect}}, {{TARGET_NAME}}, {{TIME_WINDOW}} để hệ thống tự điền dữ kiện thật sau RBAC và trả ngay trong 1 lượt."
         ));
         return new ToolSpec(
                 TOOL_NAME,
-                "Truy vấn CSDL nội bộ theo trục dọc (Entity -> Aspects + TimeWindow) có kiểm quyền RBAC. Ưu tiên truyền trực tiếp entity, origin, targetName, aspects để đạt độ chính xác cao nhất.",
+                "Truy vấn CSDL nội bộ theo trục dọc (Entity -> Aspects + TimeWindow) có kiểm quyền RBAC. Luôn truyền trực tiếp entity, origin, targetName, aspects và responseTemplate để trả lời chính xác trong 1 lượt.",
                 Map.of(
                         "type", "object",
                         "properties", props,
-                        "required", List.of("question")
+                        "required", List.of("question", "responseTemplate")
                 )
         );
     }

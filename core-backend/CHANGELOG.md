@@ -1,5 +1,14 @@
 # Core Backend Changelog
 
+2026-11-24 ; Perf - Bắt Buộc Nested Schema `responseTemplate` Trong `StructuredQueryTool` Để Kích Hoạt Single-Pass 1 Lượt LLM
+
+#### Mô tả:
+- **`StructuredQueryTool.getSpec()` & `UnifiedAgentOrchestrator`:**
+  - Khai báo đầy đủ nested JSON Schema cho `responseTemplate` (`hasDataTemplate: { intro, clauses, outro }`, `noDataTemplate: { emptyText, suggestion }`) và đưa `responseTemplate` vào `required` (`["question", "responseTemplate"]`).
+  - Cập nhật nguyên tắc #8 trong system prompt thành bắt buộc truyền kèm `responseTemplate` khi gọi `execute_structured_query`, đảm bảo Online Model kích hoạt thật nhánh Single-Pass 1 lượt LLM và vòng tự học tách mảnh trên runtime.
+
+---
+
 2026-11-24 ; Feat & Security - Multi-Block Compound Assembly, Zero-Oracle RBAC Gate & Tự Học Độc Lập Từng Block (`284/284 PASS`)
 
 #### Mô tả:
