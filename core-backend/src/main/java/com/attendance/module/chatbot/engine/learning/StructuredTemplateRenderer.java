@@ -31,7 +31,46 @@ public class StructuredTemplateRenderer {
         BYPASSED_SAFETY
     }
 
+    /**
+     * Phân loại 5 trạng thái chuẩn cho từng Block độc lập trong câu hỏi đơn hoặc câu ghép nhiều nội dung.
+     * Thứ tự ưu tiên bắt buộc: CLARIFICATION/DATA_CONFLICT -> RBAC Gate (UNAUTHORIZED_FULL / PARTIAL_RBAC) -> EMPTY_RESULT -> HAS_DATA.
+     */
+    public enum BlockOutcome {
+        HAS_DATA,
+        PARTIAL_RBAC,
+        EMPTY_RESULT,
+        UNAUTHORIZED_FULL,
+        CLARIFICATION,
+        DATA_CONFLICT;
+
+        public boolean isSafetyBypass() {
+            return this == UNAUTHORIZED_FULL || this == CLARIFICATION || this == DATA_CONFLICT;
+        }
+
+        public RenderOutcome toRenderOutcome() {
+            return switch (this) {
+                case HAS_DATA, PARTIAL_RBAC -> RenderOutcome.HAS_DATA;
+                case EMPTY_RESULT -> RenderOutcome.EMPTY_RESULT;
+                case UNAUTHORIZED_FULL, CLARIFICATION, DATA_CONFLICT -> RenderOutcome.BYPASSED_SAFETY;
+            };
+        }
+    }
+
     public record RenderResult(String text, RenderOutcome outcome, Map<String, String> extractedFacts) {}
+
+    /**
+     * Kết quả render của 1 Block độc lập (1 nội dung/chủ thể trong câu ghép), tách riêng {@code bodyText} và {@code outroText}
+     * để bộ ghép nối Multi-Block cắt bỏ {@code outro} trung gian và giữ đúng thứ tự gốc {@code orderIndex}.
+     */
+    public record RenderedBlock(
+            String callId,
+            int orderIndex,
+            String entityType,
+            BlockOutcome outcome,
+            String bodyText,
+            String outroText,
+            ResponseTemplateSpec templateSpec
+    ) {}
 
     private static final Map<String, String> LABEL_TO_CANONICAL_KEY = Map.ofEntries(
             Map.entry("họ và tên", "USER.fullName"),
@@ -53,7 +92,7 @@ public class StructuredTemplateRenderer {
             Map.entry("lương cơ bản", "PAYROLL.baseSalary"),
             Map.entry("số ngày phép còn lại", "LEAVE.balance"),
             Map.entry("ca làm việc", "SHIFT.assignedShift"),
-            Map.entry("trạng thái chấm công", "ATTENDANCE.status")
+            Map.entry("trạng thái chấm công", "ATTENDANCE.checkinStatus")
     );
 
     public Optional<RenderResult> render(
@@ -94,6 +133,180 @@ public class StructuredTemplateRenderer {
 
         // Trường hợp A (HAS_DATA): tách dữ kiện thật và điền vào hasDataTemplate
         return renderHasData(result, templateSpec.hasDataTemplate(), rawAnswer, targetName, timeWindowLabel, hasUnauthorized);
+    }
+
+    /**
+     * Phân loại và kết xuất 1 Block độc lập theo đúng chuẩn 3 bước:
+     * 1. CLARIFICATION / DATA_CONFLICT -> bỏ template, dùng câu chuẩn của sys.
+     * 2. RBAC Gate TRƯỚC kiểm rỗng -> UNAUTHORIZED_FULL trả câu từ chối trung tính (Zero-Oracle), không xác nhận tồn tại bản ghi.
+     * 3. Chỉ sau khi qua RBAC mới xét EMPTY_RESULT (noDataTemplate) hoặc HAS_DATA / PARTIAL_RBAC (hasDataTemplate).
+     */
+    public Optional<RenderedBlock> renderBlock(
+            String callId,
+            int orderIndex,
+            String entityType,
+            QueryPlanExecutor.ExecutionResult result,
+            ResponseTemplateSpec templateSpec,
+            String targetName,
+            String timeWindowLabel) {
+        if (result == null) {
+            return Optional.empty();
+        }
+        String normalizedEntity = (entityType != null && !entityType.isBlank())
+                ? entityType.trim().toUpperCase(Locale.ROOT)
+                : "USER";
+        String rawAnswer = result.renderedAnswer() != null ? result.renderedAnswer().trim() : "";
+
+        // Bước 1: CLARIFICATION / DATA_CONFLICT -> bỏ template, không học
+        if (result.status() == QueryPlanExecutor.ResolutionStatus.CLARIFICATION) {
+            return Optional.of(new RenderedBlock(callId, orderIndex, normalizedEntity,
+                    BlockOutcome.CLARIFICATION, rawAnswer, null, null));
+        }
+        if (result.status() == QueryPlanExecutor.ResolutionStatus.DATA_CONFLICT) {
+            return Optional.of(new RenderedBlock(callId, orderIndex, normalizedEntity,
+                    BlockOutcome.DATA_CONFLICT, rawAnswer, null, null));
+        }
+
+        boolean hasUnauthorized = result.unauthorizedUserIds() != null && !result.unauthorizedUserIds().isEmpty();
+        boolean hasMatching = result.matchingUserIds() != null && !result.matchingUserIds().isEmpty();
+
+        // Bước 2: RBAC Gate (ưu tiên cao hơn EMPTY_RESULT -> chống Existence Oracle)
+        if ((!hasMatching && hasUnauthorized) || isPureUnauthorizedAnswer(rawAnswer)) {
+            return Optional.of(new RenderedBlock(callId, orderIndex, normalizedEntity,
+                    BlockOutcome.UNAUTHORIZED_FULL, buildNeutralUnauthorizedMessage(normalizedEntity), null, null));
+        }
+
+        // Không có template -> vẫn trả block chuẩn nếu đang ở ngữ cảnh multi-block
+        if (templateSpec == null || !templateSpec.hasUsableTemplates()) {
+            BlockOutcome fallbackOutcome = !hasMatching || rawAnswer.isBlank() || isPureEmptyAnswer(rawAnswer)
+                    ? BlockOutcome.EMPTY_RESULT
+                    : (hasUnauthorized ? BlockOutcome.PARTIAL_RBAC : BlockOutcome.HAS_DATA);
+            return rawAnswer.isBlank()
+                    ? Optional.empty()
+                    : Optional.of(new RenderedBlock(callId, orderIndex, normalizedEntity, fallbackOutcome, rawAnswer, null, null));
+        }
+
+        // Bước 3a: EMPTY_RESULT (đã qua RBAC, DB thật sự không có bản ghi)
+        if (!hasMatching || rawAnswer.isBlank() || isPureEmptyAnswer(rawAnswer)) {
+            Optional<RenderResult> emptyOpt = renderNoData(templateSpec.noDataTemplate(), targetName, timeWindowLabel);
+            if (emptyOpt.isPresent()) {
+                return Optional.of(new RenderedBlock(callId, orderIndex, normalizedEntity,
+                        BlockOutcome.EMPTY_RESULT, emptyOpt.get().text(), null, templateSpec));
+            }
+            return rawAnswer.isBlank()
+                    ? Optional.empty()
+                    : Optional.of(new RenderedBlock(callId, orderIndex, normalizedEntity,
+                    BlockOutcome.EMPTY_RESULT, rawAnswer, null, null));
+        }
+
+        // Bước 3b: HAS_DATA hoặc PARTIAL_RBAC (tách riêng bodyText và outroText để Multi-Block cắt outro trung gian)
+        ResponseTemplateSpec.HasDataTemplate h = templateSpec.hasDataTemplate();
+        String outroResolved = null;
+        ResponseTemplateSpec.HasDataTemplate bodyOnlySpec = null;
+        if (h != null && h.isUsable()) {
+            bodyOnlySpec = new ResponseTemplateSpec.HasDataTemplate(h.intro(), h.clauses(), h.itemClause(), null);
+            if (h.outro() != null && !h.outro().isBlank()) {
+                Map<String, String> facts = extractFactMap(rawAnswer, targetName, timeWindowLabel);
+                String candidateOutro = substituteVariables(h.outro(), facts);
+                if (candidateOutro != null && !hasUnresolvedPlaceholder(candidateOutro)) {
+                    outroResolved = candidateOutro.trim();
+                }
+            }
+        }
+
+        Optional<RenderResult> bodyOpt = renderHasData(result, bodyOnlySpec, rawAnswer, targetName, timeWindowLabel, hasUnauthorized);
+        BlockOutcome outcome = hasUnauthorized ? BlockOutcome.PARTIAL_RBAC : BlockOutcome.HAS_DATA;
+        if (bodyOpt.isPresent()) {
+            return Optional.of(new RenderedBlock(callId, orderIndex, normalizedEntity,
+                    outcome, bodyOpt.get().text(), hasUnauthorized ? null : outroResolved, templateSpec));
+        }
+        // Van an toàn: fallback về rawAnswer chuẩn của sys
+        return rawAnswer.isBlank()
+                ? Optional.empty()
+                : Optional.of(new RenderedBlock(callId, orderIndex, normalizedEntity, outcome, rawAnswer, null, null));
+    }
+
+    /**
+     * Ghép nối danh sách Block theo đúng thứ tự câu hỏi gốc ({@code orderIndex}):
+     * - 1 Block: giữ nguyên body + outro (nếu không bị chặn quyền/nhập nhằng).
+     * - Toàn bộ Block đều UNAUTHORIZED_FULL: gộp thành 1 câu từ chối trung tính duy nhất (không lặp).
+     * - >= 2 Block pha trộn: cắt bỏ outro trung gian; chỉ gắn tối đa 1 outro chung ở cuối nếu không có block nào bị chặn quyền/nhập nhằng.
+     */
+    public Optional<String> assembleBlocks(List<RenderedBlock> blocks) {
+        if (blocks == null || blocks.isEmpty()) {
+            return Optional.empty();
+        }
+        List<RenderedBlock> ordered = blocks.stream()
+                .filter(Objects::nonNull)
+                .filter(b -> b.bodyText() != null && !b.bodyText().isBlank())
+                .sorted(Comparator.comparingInt(RenderedBlock::orderIndex))
+                .toList();
+        if (ordered.isEmpty()) {
+            return Optional.empty();
+        }
+
+        // Trường hợp 1 Block duy nhất
+        if (ordered.size() == 1) {
+            RenderedBlock single = ordered.get(0);
+            if (single.outroText() != null && !single.outroText().isBlank() && !single.outcome().isSafetyBypass()) {
+                return Optional.of((single.bodyText().trim() + "\n\n" + single.outroText().trim()).trim());
+            }
+            return Optional.of(single.bodyText().trim());
+        }
+
+        // Trường hợp toàn bộ Block đều bị chặn phân quyền -> gộp thành 1 câu từ chối trung tính duy nhất
+        boolean allUnauthorized = ordered.stream().allMatch(b -> b.outcome() == BlockOutcome.UNAUTHORIZED_FULL);
+        if (allUnauthorized) {
+            Set<String> domainLabels = new LinkedHashSet<>();
+            for (RenderedBlock b : ordered) {
+                domainLabels.add(neutralDomainLabel(b.entityType()));
+            }
+            String joinedDomains = String.join(", ", domainLabels);
+            return Optional.of("Bạn không có quyền truy cập " + joinedDomains + " ngoài phạm vi được cấp phép.");
+        }
+
+        // Trường hợp >= 2 Block pha trộn (Có dữ liệu + Không có dữ liệu + Chặn quyền)
+        boolean anySafetyBlock = ordered.stream().anyMatch(b -> b.outcome().isSafetyBypass() || b.outcome() == BlockOutcome.PARTIAL_RBAC);
+        StringBuilder sb = new StringBuilder();
+        String lastSafeOutro = null;
+
+        for (int i = 0; i < ordered.size(); i++) {
+            RenderedBlock block = ordered.get(i);
+            if (i > 0) {
+                sb.append("\n\n");
+            }
+            sb.append(block.bodyText().trim());
+            if (!anySafetyBlock && block.outroText() != null && !block.outroText().isBlank()) {
+                lastSafeOutro = block.outroText().trim();
+            }
+        }
+
+        if (!anySafetyBlock && lastSafeOutro != null) {
+            sb.append("\n\n").append(lastSafeOutro);
+        }
+
+        String assembled = sb.toString().replaceAll("\\n{3,}", "\n\n").trim();
+        return assembled.isBlank() ? Optional.empty() : Optional.of(assembled);
+    }
+
+    /**
+     * Câu từ chối phân quyền trung tính tuyệt đối (Zero-Oracle):
+     * không xác nhận đối tượng hay bản ghi nhạy cảm có tồn tại hay không.
+     */
+    public String buildNeutralUnauthorizedMessage(String entityType) {
+        return "Bạn không có quyền truy cập " + neutralDomainLabel(entityType) + " ngoài phạm vi được cấp phép.";
+    }
+
+    private String neutralDomainLabel(String entityType) {
+        if (entityType == null) return "thông tin nhạy cảm";
+        return switch (entityType.trim().toUpperCase(Locale.ROOT)) {
+            case "PAYROLL" -> "thông tin lương";
+            case "LEAVE" -> "thông tin nghỉ phép";
+            case "ATTENDANCE" -> "dữ liệu chấm công";
+            case "SHIFT" -> "lịch phân ca";
+            case "ADJUSTMENT" -> "đơn giải trình";
+            default -> "thông tin nhạy cảm";
+        };
     }
 
     private Optional<RenderResult> renderNoData(

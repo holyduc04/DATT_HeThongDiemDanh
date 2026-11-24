@@ -393,7 +393,10 @@ public enum AttributeKey {
                 }
             }
             // Fallback trục dọc thông minh: khi LLM gắn prefix entity gốc (vd: USER.baseSalary, USER.leaveBalance)
-            // thay vì domain phụ (PAYROLL.baseSalary, LEAVE.balance), tự ánh xạ theo aspectKey hoặc tên enum chuẩn.
+            // hoặc viết gọn status cho ATTENDANCE (ATTENDANCE.status -> ATTENDANCE.checkinStatus)
+            if ("ATTENDANCE".equals(entityUpper) && "status".equals(normalizedAspect)) {
+                return Optional.of(CHECKIN_STATUS);
+            }
             for (AttributeKey key : values()) {
                 if (key.isLegacyAlias()) continue;
                 if (normalizeAspectToken(key.aspectKey).equals(normalizedAspect)

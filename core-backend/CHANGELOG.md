@@ -1,5 +1,24 @@
 # Core Backend Changelog
 
+2026-11-24 ; Feat & Security - Multi-Block Compound Assembly, Zero-Oracle RBAC Gate & Tự Học Độc Lập Từng Block (`284/284 PASS`)
+
+#### Mô tả:
+- **Chuẩn hóa 5 trạng thái từng Block & Zero-Oracle RBAC Gate (`StructuredTemplateRenderer`, `StructuredQueryTool`):**
+  - Bổ sung `BlockOutcome` (`HAS_DATA`, `PARTIAL_RBAC`, `EMPTY_RESULT`, `UNAUTHORIZED_FULL`, `CLARIFICATION`, `DATA_CONFLICT`) và `renderBlock(...)` thực thi đúng thứ tự **Kiểm quyền RBAC TRƯỚC khi kiểm rỗng** để chống Existence Oracle.
+  - Block `UNAUTHORIZED_FULL` luôn trả câu từ chối trung tính theo nhóm dữ liệu (`buildNeutralUnauthorizedMessage(...)`), không xác nhận bản ghi/người đó có tồn tại hay giá trị bao nhiêu, và không truyền dữ liệu nhạy cảm lên LLM lượt 2 (nếu câu ghép có `search_policy`).
+  - Sửa đồng bộ ánh xạ `ATTENDANCE.status` -> `ATTENDANCE.checkinStatus` tại `AttributeKey`, `StructuredTemplateRenderer` và `StructuredQueryTool`.
+- **Ghép nối Multi-Block song song giữ đúng thứ tự (`ToolExecutionContext`, `UnifiedAgentOrchestrator`):**
+  - Thay `singlePassReply` đơn lẻ bằng danh sách `RenderedBlock` định vị theo `CallMeta(callId, orderIndex)` an toàn trên Virtual Threads song song (`0..N-1`).
+  - `assembleBlocks(...)`: giữ nguyên thứ tự câu hỏi gốc, cắt `outro` trung gian giữa các block con, gộp nhiều block cùng `UNAUTHORIZED_FULL` thành 1 câu từ chối trung tính duy nhất, và chỉ giữ 1 `outro` cuối khi toàn bộ các block đều an toàn.
+- **Tự học độc lập theo từng Block (`ChatbotTurnCompletedEvent`, `AsyncLearningListener`):**
+  - Chưng cất riêng từng block hợp lệ (`HAS_DATA`, `PARTIAL_RBAC`, `EMPTY_RESULT`) trong câu ghép; bỏ qua hoàn toàn mọi block `UNAUTHORIZED_FULL`/`CLARIFICATION`/`DATA_CONFLICT` mà không ảnh hưởng các block còn lại.
+- **Fix SecurityContext Propagation trên Virtual Threads (`AsyncConfig.chatbotParallelExecutor`) & Kỷ luật suy luận tổng quát (`UnifiedAgentOrchestrator`):**
+  - Tự động truyền Spring `SecurityContextHolder.getContext()` song song với `conversationId` từ HTTP thread cha sang Virtual Thread con và dọn sạch trong `finally`, khắc phục lỗi `Nguoi dung chua dang nhap!` khi `DataScopeService.canAccessUser(...)` kiểm quyền cho các thuộc tính `PROTECTED` (lương, phép, chấm công...) trên Virtual Thread.
+  - Bổ sung nguyên tắc #9 tổng quát cho mọi miền nghiệp vụ trong `UnifiedAgentOrchestrator`: cấm Online Model tự suy diễn kết luận cấm đoán/từ chối ngoài kết quả Tool khi chỉ số bằng 0 hoặc dữ liệu trống; chỉ khẳng định từ chối khi chính Tool/Core trả về kết quả từ chối rõ ràng, luôn báo trung thực sự kiện và gợi mở bước tiếp theo lịch sự.
+- **Kiểm chứng:** `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test,com/attendance/controller/AdminControllerPaginationTest"` -> **284/284 PASS** + `SinglePassStructuredTemplateTest` (**8/8 PASS**, gồm test truyền `SecurityContext` + `conversationId` sang Virtual Thread).
+
+---
+
 2026-11-24 ; Feat & Perf - Single-Pass Model Analysis + Structured Response Template (`hasDataTemplate`/`noDataTemplate`) & Tự Học Tách Mảnh (`282/282 PASS`)
 
 #### Mô tả:

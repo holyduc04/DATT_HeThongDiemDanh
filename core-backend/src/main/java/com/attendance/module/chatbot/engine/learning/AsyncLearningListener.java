@@ -65,7 +65,20 @@ public class AsyncLearningListener {
                         event.bundle().situationSignature()
                 );
             }
-            if (event.responseTemplateSpec() != null
+            if (!event.renderedBlocks().isEmpty()) {
+                // Tự học độc lập theo từng Block: bỏ qua mọi block bị chặn quyền/nhập nhằng/xung đột,
+                // không làm ảnh hưởng đến việc học các block hợp lệ còn lại trong câu ghép!
+                for (StructuredTemplateRenderer.RenderedBlock block : event.renderedBlocks()) {
+                    if (block == null || block.outcome().isSafetyBypass() || block.templateSpec() == null) {
+                        continue;
+                    }
+                    responseStyleDistiller.distillStructuredTemplate(
+                            block.entityType(),
+                            block.outcome().toRenderOutcome(),
+                            block.templateSpec()
+                    );
+                }
+            } else if (event.responseTemplateSpec() != null
                     && event.templateOutcome() != StructuredTemplateRenderer.RenderOutcome.BYPASSED_SAFETY) {
                 responseStyleDistiller.distillStructuredTemplate(
                         event.templateEntityType(),

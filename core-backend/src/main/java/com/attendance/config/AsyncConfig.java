@@ -6,6 +6,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
@@ -29,23 +31,35 @@ public class AsyncConfig {
 
     /**
      * Java 21 Virtual Threads cho tác vụ song song I/O-bound của Chatbot.
-     * [CONTEXT_PROPAGATION] Tự động truyền conversationId từ thread cha sang Virtual Thread con (~0ms overhead)
-     * và dọn sạch trong finally -> đảm bảo mọi nhánh song song đọc đúng shared RAM state của cuộc hội thoại.
+     * [CONTEXT_PROPAGATION] Tự động truyền cả {@code conversationId} lẫn Spring {@link SecurityContext}
+     * từ HTTP thread cha sang Virtual Thread con (~0ms overhead) và dọn sạch trong finally ->
+     * đảm bảo mọi nhánh song song (kể cả DataScopeService / AuthenticatedUserService) đọc đúng người dùng đang đăng nhập.
      */
     @Bean(name = "chatbotParallelExecutor")
     public Executor chatbotParallelExecutor(@Autowired(required = false) ConversationEntityMemory entityMemory) {
         Executor virtualExecutor = Executors.newVirtualThreadPerTaskExecutor();
-        if (entityMemory == null) {
-            return virtualExecutor;
-        }
         return command -> {
-            String inheritedConversationId = entityMemory.currentConversationId();
+            String inheritedConversationId = entityMemory != null ? entityMemory.currentConversationId() : null;
+            SecurityContext inheritedSecurityContext = SecurityContextHolder.getContext();
             virtualExecutor.execute(() -> {
-                entityMemory.useConversation(inheritedConversationId);
+                if (entityMemory != null) {
+                    entityMemory.useConversation(inheritedConversationId);
+                }
+                SecurityContext previousSecurityContext = SecurityContextHolder.getContext();
+                if (inheritedSecurityContext != null && inheritedSecurityContext.getAuthentication() != null) {
+                    SecurityContextHolder.setContext(inheritedSecurityContext);
+                }
                 try {
                     command.run();
                 } finally {
-                    entityMemory.useConversation(null);
+                    if (entityMemory != null) {
+                        entityMemory.useConversation(null);
+                    }
+                    if (previousSecurityContext != null && previousSecurityContext.getAuthentication() != null) {
+                        SecurityContextHolder.setContext(previousSecurityContext);
+                    } else {
+                        SecurityContextHolder.clearContext();
+                    }
                 }
             });
         };

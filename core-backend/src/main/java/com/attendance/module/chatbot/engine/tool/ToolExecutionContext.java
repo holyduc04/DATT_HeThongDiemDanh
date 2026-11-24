@@ -35,7 +35,12 @@ public class ToolExecutionContext {
     private final AtomicReference<ResponseTemplateSpec> capturedTemplateSpec = new AtomicReference<>();
     private final AtomicReference<String> capturedTemplateEntity = new AtomicReference<>();
     private final AtomicReference<StructuredTemplateRenderer.RenderOutcome> capturedTemplateOutcome = new AtomicReference<>();
+    private final java.util.concurrent.ConcurrentHashMap<String, StructuredTemplateRenderer.RenderedBlock> renderedBlocksByCallId = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.atomic.AtomicInteger nextBlockOrder = new java.util.concurrent.atomic.AtomicInteger(0);
+    private final ThreadLocal<CallMeta> activeCallMeta = new ThreadLocal<>();
     private volatile java.util.concurrent.CompletableFuture<List<com.attendance.module.chatbot.service.PolicyEmbeddingService.ScoredChunk>> prefetchedPolicyFuture;
+
+    public record CallMeta(String callId, int orderIndex) {}
     private volatile String prefetchedPolicyQuery;
 
     public ToolExecutionContext(User currentUser, LocalDate today, Set<Long> authorizedPolicyIds, String contactAdvice) {
@@ -160,6 +165,39 @@ public class ToolExecutionContext {
 
     public StructuredTemplateRenderer.RenderOutcome getCapturedTemplateOutcome() {
         return capturedTemplateOutcome.get();
+    }
+
+    public void beginCall(String callId, int orderIndex) {
+        activeCallMeta.set(new CallMeta(callId != null ? callId : "call-" + orderIndex, orderIndex));
+    }
+
+    public void endCall() {
+        activeCallMeta.remove();
+    }
+
+    public CallMeta currentCallMeta() {
+        CallMeta meta = activeCallMeta.get();
+        if (meta != null) {
+            return meta;
+        }
+        int idx = nextBlockOrder.getAndIncrement();
+        return new CallMeta("auto-" + idx, idx);
+    }
+
+    public void recordRenderedBlock(StructuredTemplateRenderer.RenderedBlock block) {
+        if (block == null) return;
+        String key = block.callId() != null ? block.callId() : "auto-" + block.orderIndex();
+        renderedBlocksByCallId.put(key, block);
+    }
+
+    public List<StructuredTemplateRenderer.RenderedBlock> getOrderedRenderedBlocks() {
+        return renderedBlocksByCallId.values().stream()
+                .sorted(java.util.Comparator.comparingInt(StructuredTemplateRenderer.RenderedBlock::orderIndex))
+                .toList();
+    }
+
+    public boolean hasRenderedBlocksForAllCalls(int expectedCallCount) {
+        return expectedCallCount > 0 && renderedBlocksByCallId.size() >= expectedCallCount;
     }
 
     public CanonicalTurnBundle toCanonicalTurnBundle() {

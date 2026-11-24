@@ -81,7 +81,7 @@ public class StructuredQueryTool implements ChatbotTool {
         props.put("aspects", Map.of(
                 "type", "array",
                 "items", Map.of("type", "string"),
-                "description", "Danh sách thuộc tính trục dọc cần lấy (vd: ['USER.fullName', 'USER.jobTitle', 'USER.email', 'DEPARTMENT.name', 'DEPARTMENT.description', 'BRANCH.address', 'ATTENDANCE.status', 'LEAVE.balance', 'PAYROLL.baseSalary'])."
+                "description", "Danh sách thuộc tính trục dọc cần lấy (vd: ['USER.fullName', 'USER.jobTitle', 'USER.email', 'DEPARTMENT.name', 'DEPARTMENT.description', 'BRANCH.address', 'ATTENDANCE.checkinStatus', 'LEAVE.balance', 'PAYROLL.baseSalary'])."
         ));
         props.put("queryOp", Map.of(
                 "type", "string",
@@ -156,36 +156,66 @@ public class StructuredQueryTool implements ChatbotTool {
         if (composed == null || composed.isBlank()) {
             return "NO_DATA: Không có dữ liệu phù hợp trong phạm vi quyền hạn của bạn.";
         }
+
+        // [MULTI-BLOCK & ZERO-ORACLE RBAC GATE] Luôn phân loại block theo chuẩn 5 trạng thái
+        StructuredTemplateRenderer renderer = templateRenderer != null
+                ? templateRenderer
+                : new StructuredTemplateRenderer();
+        String targetName = safeArgs.get("targetName") != null ? String.valueOf(safeArgs.get("targetName")) : null;
+        String timeScope = safeArgs.get("timeScope") != null ? String.valueOf(safeArgs.get("timeScope")) : null;
+        String entityName = resolveBlockEntityName(safeArgs, result);
+        ResponseTemplateSpec spec = safeArgs.containsKey("responseTemplate")
+                ? ResponseTemplateSpec.fromObject(safeArgs.get("responseTemplate")).orElse(null)
+                : null;
+        ToolExecutionContext.CallMeta callMeta = context.currentCallMeta();
+
+        var blockOpt = renderer.renderBlock(
+                callMeta.callId(), callMeta.orderIndex(), entityName, result, spec, targetName, timeScope);
+        if (blockOpt.isPresent()) {
+            var block = blockOpt.get();
+            // Chốt Zero-Oracle: nếu bị chặn phân quyền toàn phần, KHÔNG truyền dữ liệu nhạy cảm lên LLM lượt 2
+            // và chỉ ghi câu từ chối trung tính của sys.
+            if (block.outcome() == StructuredTemplateRenderer.BlockOutcome.UNAUTHORIZED_FULL) {
+                context.recordRenderedBlock(block);
+                context.addDatabaseFact(block.bodyText());
+                return block.bodyText();
+            }
+            context.addDatabaseFact(composed);
+            // Ghi nhận RenderedBlock khi Model có gửi responseTemplate hoặc block là CLARIFICATION/DATA_CONFLICT
+            if (spec != null || block.outcome().isSafetyBypass()) {
+                context.recordRenderedBlock(block);
+            }
+            return composed;
+        }
+
         context.addDatabaseFact(composed);
+        return composed;
+    }
 
-        // [SINGLE-PASS TEMPLATE RENDER] Nếu Online Model gửi kèm responseTemplate (hasDataTemplate + noDataTemplate),
-        // sys tự điền dữ kiện thật sau RBAC (hoặc bỏ qua template nếu bị chặn quyền/nhập nhằng) -> trả ngay trong 1 lượt LLM!
-        if (result != null && safeArgs.containsKey("responseTemplate")) {
-            final QueryPlanExecutor.ExecutionResult finalResult = result;
-            ResponseTemplateSpec.fromObject(safeArgs.get("responseTemplate")).ifPresent(spec -> {
-                StructuredTemplateRenderer renderer = templateRenderer != null
-                        ? templateRenderer
-                        : new StructuredTemplateRenderer();
-                String targetName = safeArgs.get("targetName") != null ? String.valueOf(safeArgs.get("targetName")) : null;
-                String timeScope = safeArgs.get("timeScope") != null ? String.valueOf(safeArgs.get("timeScope")) : null;
-                String entityName = safeArgs.get("entity") != null ? String.valueOf(safeArgs.get("entity")) : "USER";
-
-                var renderedOpt = renderer.render(finalResult, spec, targetName, timeScope);
-                if (renderedOpt.isPresent()) {
-                    var rendered = renderedOpt.get();
-                    context.recordSinglePassTemplateRender(rendered.text(), spec, entityName, rendered.outcome());
-                } else {
-                    // B2 (UNAUTHORIZED toàn phần) / B3 (CLARIFICATION) / B4 (DATA_CONFLICT) -> dùng thẳng câu chuẩn an toàn của sys
-                    boolean isSafetyBypass = finalResult.status() != QueryPlanExecutor.ResolutionStatus.ANSWER
-                            || ((finalResult.matchingUserIds() == null || finalResult.matchingUserIds().isEmpty())
-                            && finalResult.unauthorizedUserIds() != null && !finalResult.unauthorizedUserIds().isEmpty());
-                    if (isSafetyBypass) {
-                        context.recordSinglePassDirectSafetyReply(composed);
+    private String resolveBlockEntityName(Map<String, Object> safeArgs, QueryPlanExecutor.ExecutionResult result) {
+        if (safeArgs.get("aspects") instanceof List<?> rawAspects && !rawAspects.isEmpty()) {
+            for (Object item : rawAspects) {
+                if (item == null) continue;
+                var keyOpt = AttributeKey.fromLegacyOrVertical(String.valueOf(item).trim());
+                if (keyOpt.isPresent() && keyOpt.get().getRootEntity() != null) {
+                    EntityType root = keyOpt.get().getRootEntity();
+                    if (root != EntityType.USER) {
+                        return root.name();
                     }
                 }
-            });
+            }
         }
-        return composed;
+        if (result != null && result.plan() != null && result.plan().projections() != null) {
+            for (ProjectionClause p : result.plan().projections()) {
+                if (p != null && p.attribute() != null && p.attribute().getRootEntity() != null) {
+                    EntityType root = p.attribute().getRootEntity();
+                    if (root != EntityType.USER) {
+                        return root.name();
+                    }
+                }
+            }
+        }
+        return safeArgs.get("entity") != null ? String.valueOf(safeArgs.get("entity")) : "USER";
     }
 
     private StructuredQueryPlan buildPlanFromStructuredArgs(Map<String, Object> args, String rawQuestion) {

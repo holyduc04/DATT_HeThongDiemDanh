@@ -165,19 +165,35 @@ public class UnifiedAgentOrchestrator {
             allExecutedCalls.addAll(calls);
             messages.add(AgentMessage.assistantToolCalls(calls));
 
-            // [PERF - PARALLEL TOOL CALLS] Nếu Model gọi >= 2 tool cùng lúc -> chạy song song bằng Virtual Threads
+            // [PERF - PARALLEL TOOL CALLS] Nếu Model gọi >= 2 tool cùng lúc -> chạy song song bằng Virtual Threads,
+            // gắn chính xác orderIndex (0..N-1) để ghép Multi-Block đúng thứ tự câu hỏi gốc của user.
             List<String> results;
             if (calls.size() > 1 && parallelExecutor != null) {
-                List<CompletableFuture<String>> futures = calls.stream()
-                        .map(call -> CompletableFuture.supplyAsync(
-                                () -> toolRegistry.execute(call.name(), toolCtx, call.arguments()),
-                                parallelExecutor))
-                        .toList();
+                List<CompletableFuture<String>> futures = new ArrayList<>(calls.size());
+                for (int idx = 0; idx < calls.size(); idx++) {
+                    final ToolCall call = calls.get(idx);
+                    final int orderIdx = idx;
+                    futures.add(CompletableFuture.supplyAsync(() -> {
+                        toolCtx.beginCall(call.id(), orderIdx);
+                        try {
+                            return toolRegistry.execute(call.name(), toolCtx, call.arguments());
+                        } finally {
+                            toolCtx.endCall();
+                        }
+                    }, parallelExecutor));
+                }
                 results = futures.stream().map(CompletableFuture::join).toList();
             } else {
-                results = calls.stream()
-                        .map(call -> toolRegistry.execute(call.name(), toolCtx, call.arguments()))
-                        .toList();
+                results = new ArrayList<>(calls.size());
+                for (int idx = 0; idx < calls.size(); idx++) {
+                    ToolCall call = calls.get(idx);
+                    toolCtx.beginCall(call.id(), idx);
+                    try {
+                        results.add(toolRegistry.execute(call.name(), toolCtx, call.arguments()));
+                    } finally {
+                        toolCtx.endCall();
+                    }
+                }
             }
 
             for (int i = 0; i < calls.size(); i++) {
@@ -189,24 +205,40 @@ public class UnifiedAgentOrchestrator {
                 messages.add(AgentMessage.toolResult(call.id(), call.name(), result));
             }
 
-            // [SINGLE-PASS SHORT-CIRCUIT] Nếu ở step 0 chỉ tra cứu DB (không có search_policy/manage_action cần tổng hợp prose)
-            // và sys đã điền xong responseTemplate (hoặc câu an toàn RBAC/CLARIFICATION) -> trả ngay trong 1 lượt LLM!
+            // [SINGLE-PASS MULTI-BLOCK SHORT-CIRCUIT] Nếu ở step 0 chỉ tra cứu DB (1 hoặc nhiều block song song)
+            // và mọi block đều đã được phân loại & render (có responseTemplate hoặc bị chặn quyền/nhập nhằng an toàn) ->
+            // ghép nối đúng thứ tự gốc, cắt outro trung gian và trả ngay trong 1 lượt LLM duy nhất!
             boolean allStructuredQueries = !calls.isEmpty() && calls.stream()
                     .allMatch(c -> com.attendance.module.chatbot.engine.tool.StructuredQueryTool.TOOL_NAME.equals(c.name()));
-            if (step == 0 && allStructuredQueries && toolCtx.getSinglePassReply() != null) {
-                CanonicalTurnBundle bundle = toolCtx.toCanonicalTurnBundle();
-                String singlePassReply = toolCtx.getSinglePassReply();
-                log.info("[UNIFIED_TOOL_CALL] Single-Pass Template Render thành công ở step 0 (outcome={}, 1 lượt LLM duy nhất).",
-                        toolCtx.getCapturedTemplateOutcome());
-                publishLearningEvent(currentUser, userMessage, bundle, singlePassReply, allExecutedCalls,
-                        toolCtx.getCapturedTemplateSpec(), toolCtx.getCapturedTemplateEntity(), toolCtx.getCapturedTemplateOutcome());
-                return Optional.of(ChatResponse.builder()
-                        .reply(singlePassReply)
-                        .fallback(false)
-                        .sources(bundle.sources())
-                        .actionDraft(bundle.actionDraft())
-                        .contactAdvice(contactAdvice)
-                        .build());
+            if (step == 0 && allStructuredQueries && toolCtx.hasRenderedBlocksForAllCalls(calls.size())) {
+                List<com.attendance.module.chatbot.engine.learning.StructuredTemplateRenderer.RenderedBlock> orderedBlocks =
+                        toolCtx.getOrderedRenderedBlocks();
+                var assembledOpt = new com.attendance.module.chatbot.engine.learning.StructuredTemplateRenderer()
+                        .assembleBlocks(orderedBlocks);
+                if (assembledOpt.isPresent()) {
+                    CanonicalTurnBundle bundle = toolCtx.toCanonicalTurnBundle();
+                    String assembledReply = assembledOpt.get();
+                    var firstLearnBlock = orderedBlocks.stream()
+                            .filter(b -> !b.outcome().isSafetyBypass() && b.templateSpec() != null)
+                            .findFirst()
+                            .orElse(null);
+                    log.info("[UNIFIED_TOOL_CALL] Single-Pass Multi-Block thành công ở step 0 ({} block, 1 lượt LLM duy nhất).",
+                            orderedBlocks.size());
+                    publishLearningEvent(
+                            currentUser, userMessage, bundle, assembledReply, allExecutedCalls,
+                            firstLearnBlock != null ? firstLearnBlock.templateSpec() : null,
+                            firstLearnBlock != null ? firstLearnBlock.entityType() : null,
+                            firstLearnBlock != null ? firstLearnBlock.outcome().toRenderOutcome() : com.attendance.module.chatbot.engine.learning.StructuredTemplateRenderer.RenderOutcome.BYPASSED_SAFETY,
+                            orderedBlocks
+                    );
+                    return Optional.of(ChatResponse.builder()
+                            .reply(assembledReply)
+                            .fallback(false)
+                            .sources(bundle.sources())
+                            .actionDraft(bundle.actionDraft())
+                            .contactAdvice(contactAdvice)
+                            .build());
+                }
             }
         }
 
@@ -232,7 +264,7 @@ public class UnifiedAgentOrchestrator {
             CanonicalTurnBundle bundle,
             String finalReply,
             List<ToolCall> executedCalls) {
-        publishLearningEvent(currentUser, userMessage, bundle, finalReply, executedCalls, null, null, null);
+        publishLearningEvent(currentUser, userMessage, bundle, finalReply, executedCalls, null, null, null, List.of());
     }
 
     private void publishLearningEvent(
@@ -243,7 +275,8 @@ public class UnifiedAgentOrchestrator {
             List<ToolCall> executedCalls,
             com.attendance.module.chatbot.engine.learning.ResponseTemplateSpec templateSpec,
             String templateEntity,
-            com.attendance.module.chatbot.engine.learning.StructuredTemplateRenderer.RenderOutcome templateOutcome) {
+            com.attendance.module.chatbot.engine.learning.StructuredTemplateRenderer.RenderOutcome templateOutcome,
+            List<com.attendance.module.chatbot.engine.learning.StructuredTemplateRenderer.RenderedBlock> renderedBlocks) {
         if (eventPublisher == null || bundle == null || !bundle.hasDataOrPolicyOrAction()) {
             return;
         }
@@ -251,7 +284,7 @@ public class UnifiedAgentOrchestrator {
             Long uid = currentUser != null ? currentUser.getId() : null;
             eventPublisher.publishEvent(new ChatbotTurnCompletedEvent(
                     uid, userMessage, bundle, finalReply, executedCalls, true, null, null,
-                    templateSpec, templateEntity, templateOutcome));
+                    templateSpec, templateEntity, templateOutcome, renderedBlocks));
         } catch (Exception ignored) {
         }
     }
@@ -269,6 +302,7 @@ public class UnifiedAgentOrchestrator {
                 6. Không hiển thị Mã nhân viên / ID cạnh tên; tuân thủ kết quả phân quyền từ Core Tool.
                 7. Kể cả khi tên/email của một người, phòng ban hoặc chi nhánh đã xuất hiện ở lượt hội thoại trước, khi người dùng hỏi tiếp thông tin/liên hệ/chi tiết về thực thể đó (vd: "người này", "anh/chị này", "phòng đó"), BẮT BUỘC vẫn phải gọi Tool `execute_structured_query` (truyền rõ `entity`, `origin`, `targetName`, `aspects`) để lấy đầy đủ dữ liệu chuẩn từ CSDL thay vì trả lời chay từ lịch sử chat.
                 8. Khi gọi `execute_structured_query` cho câu hỏi tra cứu dữ liệu đơn thuần (không cần đọc quy chế), KHUYẾN KHÍCH truyền kèm `responseTemplate` gồm `hasDataTemplate` (`intro`, `clauses` theo từng `Entity.aspect`, `outro`) và `noDataTemplate` (`emptyText`, `suggestion`) dùng placeholder `{{Entity.aspect}}` / `{{TARGET_NAME}}` / `{{TIME_WINDOW}}` để hệ thống tự điền dữ kiện thật sau RBAC và phản hồi ngay trong 1 lượt.
+                9. GIỌNG ĐIỆU & KỶ LUẬT SUY LUẬN (MỌI MIỀN NGHIỆP VỤ): Luôn trả lời lịch sự, mang tính hỗ trợ; hiển thị số gọn gàng (bỏ `.0` thừa với số nguyên). Tuyệt đối KHÔNG tự suy diễn kết luận cấm đoán/từ chối nghiệp vụ (vd tự khẳng định "bạn không thể làm X") chỉ vì một chỉ số bằng 0 hoặc chưa có dữ liệu — chỉ khẳng định không được phép khi chính Tool/Core trả về kết quả từ chối rõ ràng; trong mọi trường hợp khác, báo trung thực sự kiện từ Tool rồi gợi mở nhẹ nhàng bước hỗ trợ tiếp theo cho người dùng.
                 """.formatted(today);
     }
 }
