@@ -62,6 +62,100 @@ public class LearnedResponseRenderer {
         }
     }
 
+    /**
+     * Ghép câu trả lời linh hoạt cho Offline từ các mảnh ý đã học và đã xác minh ({@code PIECE_INTRO},
+     * {@code PIECE_CLAUSE:<aspect>}, {@code PIECE_OUTRO}, {@code PIECE_EMPTY}), xoay vòng biến thể theo {@code variantSeed}.
+     */
+    public Optional<String> composeFromLearnedPieces(
+            String entityType,
+            java.util.Map<String, String> facts,
+            boolean isEmpty,
+            int variantSeed) {
+        if (patternRepository == null) {
+            return Optional.empty();
+        }
+        String entity = (entityType != null && !entityType.isBlank()) ? entityType.trim().toUpperCase() : "USER";
+        java.util.Map<String, String> safeFacts = facts != null ? facts : java.util.Collections.emptyMap();
+
+        try {
+            if (isEmpty) {
+                Optional<String> emptyTpl = pickVerifiedVariant("PIECE_EMPTY:" + entity, variantSeed);
+                if (emptyTpl.isEmpty()) return Optional.empty();
+                String rendered = replaceVars(emptyTpl.get(), safeFacts);
+                return (rendered != null && !rendered.contains("{{")) ? Optional.of(rendered) : Optional.empty();
+            }
+
+            if (safeFacts.isEmpty()) {
+                return Optional.empty();
+            }
+            StringBuilder out = new StringBuilder();
+            Optional<String> introOpt = pickVerifiedVariant("PIECE_INTRO:" + entity, variantSeed);
+            if (introOpt.isPresent()) {
+                String intro = replaceVars(introOpt.get(), safeFacts);
+                if (intro != null && !intro.contains("{{")) {
+                    out.append(intro.trim()).append("\n");
+                }
+            }
+
+            int clauseCount = 0;
+            for (var entry : safeFacts.entrySet()) {
+                String aspect = entry.getKey();
+                if ("TARGET_NAME".equals(aspect) || "TIME_WINDOW".equals(aspect) || "db_facts".equals(aspect)) {
+                    continue;
+                }
+                Optional<String> clauseOpt = pickVerifiedVariant("PIECE_CLAUSE:" + aspect, variantSeed + clauseCount);
+                if (clauseOpt.isPresent()) {
+                    String clause = replaceVars(clauseOpt.get(), safeFacts);
+                    if (clause != null && !clause.contains("{{")) {
+                        String line = clause.trim();
+                        if (!line.startsWith("-") && !line.startsWith("•")) {
+                            line = "- " + line;
+                        }
+                        out.append(line).append("\n");
+                        clauseCount++;
+                    }
+                }
+            }
+            if (clauseCount == 0) {
+                return Optional.empty();
+            }
+
+            Optional<String> outroOpt = pickVerifiedVariant("PIECE_OUTRO:" + entity, variantSeed);
+            if (outroOpt.isPresent()) {
+                String outro = replaceVars(outroOpt.get(), safeFacts);
+                if (outro != null && !outro.contains("{{")) {
+                    out.append("\n").append(outro.trim());
+                }
+            }
+            String result = out.toString().replaceAll("\\n{3,}", "\n\n").trim();
+            return (!result.isBlank() && !result.contains("{{")) ? Optional.of(result) : Optional.empty();
+        } catch (Exception e) {
+            return Optional.empty();
+        }
+    }
+
+    private Optional<String> pickVerifiedVariant(String signature, int seed) {
+        List<ChatbotResponsePattern> list =
+                patternRepository.findBySituationSignatureAndIsVerifiedTrueAndIsActiveTrueOrderByQualityScoreDesc(signature);
+        if (list == null || list.isEmpty()) {
+            return Optional.empty();
+        }
+        int pool = Math.min(list.size(), 3);
+        int idx = Math.floorMod(seed, pool);
+        return Optional.ofNullable(list.get(idx).getTemplateText());
+    }
+
+    private String replaceVars(String template, java.util.Map<String, String> vars) {
+        if (template == null) return null;
+        String out = template;
+        for (var e : vars.entrySet()) {
+            if (e.getKey() != null && e.getValue() != null) {
+                out = out.replace("{{" + e.getKey() + "}}", e.getValue());
+            }
+        }
+        return out;
+    }
+
     private String fillTemplate(String template, CanonicalTurnBundle bundle) {
         if (template == null || template.isBlank()) {
             return null;

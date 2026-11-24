@@ -1,5 +1,7 @@
 package com.attendance.config;
 
+import com.attendance.module.chatbot.engine.context.ConversationEntityMemory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableAsync;
@@ -26,12 +28,27 @@ public class AsyncConfig {
     }
 
     /**
-     * Java 21 Virtual Threads cho tác vụ song song I/O-bound của Chatbot
-     * (Pre-flight fan-out, Parallel Tool Calling, Speculative Prefetch).
+     * Java 21 Virtual Threads cho tác vụ song song I/O-bound của Chatbot.
+     * [CONTEXT_PROPAGATION] Tự động truyền conversationId từ thread cha sang Virtual Thread con (~0ms overhead)
+     * và dọn sạch trong finally -> đảm bảo mọi nhánh song song đọc đúng shared RAM state của cuộc hội thoại.
      */
     @Bean(name = "chatbotParallelExecutor")
-    public Executor chatbotParallelExecutor() {
-        return Executors.newVirtualThreadPerTaskExecutor();
+    public Executor chatbotParallelExecutor(@Autowired(required = false) ConversationEntityMemory entityMemory) {
+        Executor virtualExecutor = Executors.newVirtualThreadPerTaskExecutor();
+        if (entityMemory == null) {
+            return virtualExecutor;
+        }
+        return command -> {
+            String inheritedConversationId = entityMemory.currentConversationId();
+            virtualExecutor.execute(() -> {
+                entityMemory.useConversation(inheritedConversationId);
+                try {
+                    command.run();
+                } finally {
+                    entityMemory.useConversation(null);
+                }
+            });
+        };
     }
 
     /**

@@ -674,32 +674,67 @@ class ChatbotScenarioEvaluationTest {
         ReflectionTestUtils.setField(actOrchestrator, "conversationEntityMemory", memory);
 
         var realChatService = new PolicyChatService(null, (com.attendance.module.chatbot.service.client.ChatModelClient) null, null, authSvc, realExecutor);
+        // [RUNTIME_PARITY] Bơm đúng Virtual Threads executor có context propagation + conversationId như runtime thật!
+        var asyncCfg = new com.attendance.config.AsyncConfig();
+        var parallelExec = asyncCfg.chatbotParallelExecutor(memory);
+        var convSvc = mock(ChatConversationService.class);
+        when(convSvc.open(any(), eq(employee.getId()))).thenReturn("conv-runtime-1");
+        when(convSvc.history(eq("conv-runtime-1"), eq(employee.getId()))).thenReturn(List.of());
+        ReflectionTestUtils.setField(realChatService, "chatConversationService", convSvc);
+        ReflectionTestUtils.setField(realChatService, "parallelExecutor", parallelExec);
         ReflectionTestUtils.setField(realChatService, "conversationEntityMemory", memory);
         ReflectionTestUtils.setField(realChatService, "genericActionOrchestrator", actOrchestrator);
         ReflectionTestUtils.setField(realChatService, "entitySchemaRegistry", schemaRegistry);
 
-        // Turn 1: "tạo giúp tôi đơn xin nghỉ" -> Hỏi thiếu ngày bắt đầu/kết thúc
+        // Turn 1: "t muốn tạo đơn xin nghỉ" (thiếu chữ 'phép', gõ tắt 't') -> vẫn nhận đúng CREATE_LEAVE_REQUEST
         var r1 = new ChatRequest();
-        r1.setMessage("tạo giúp tôi đơn xin nghỉ");
+        r1.setMessage("t muốn tạo đơn xin nghỉ");
         ChatResponse res1 = realChatService.chat(r1);
         assertFalse(res1.isFallback());
         assertTrue(res1.getReply().contains("Ngày bắt đầu nghỉ"), "Turn 1 phải hỏi ngày nghỉ: " + res1.getReply());
 
-        // Turn 2: "nghỉ trong ngày mai thôi" -> Báo không có ca, nhắc tên Nguyễn Minh Anh & Ban Giám đốc -> tự động lưu vào Memory
+        // Turn 2: "ngay mai" (không dấu) -> Báo không có ca, nhắc tên Nguyễn Minh Anh & Ban Giám đốc -> tự động lưu vào Memory
         var r2 = new ChatRequest();
-        r2.setMessage("nghỉ trong ngày mai thôi");
+        r2.setMessage("ngay mai");
         ChatResponse res2 = realChatService.chat(r2);
         assertFalse(res2.isFallback());
         assertTrue(res2.getReply().contains("Nguyễn Minh Anh"), "Turn 2 phải nhắc quản lý: " + res2.getReply());
 
-        // Turn 3: "vậy cho tôi xin thông tin của người này" -> Full Real Engine giải CONTEXT_USER = Nguyễn Minh Anh!
+        // Turn 3: "cho tôi xin liên hệ của anh/chị này được không" (đại từ ghép anh/chị + chỉ từ này + chữ "tôi" đứng đầu) -> PHẢI giải CONTEXT_USER = Nguyễn Minh Anh, KHÔNG được nhảy về SELF!
         var r3 = new ChatRequest();
-        r3.setMessage("vậy cho tôi xin thông tin của người này");
+        r3.setMessage("cho tôi xin liên hệ của anh/chị này được không");
         ChatResponse res3 = realChatService.chat(r3);
         assertFalse(res3.isFallback(), "Turn 3 không được rơi vào smart fallback: " + res3.getReply());
-        assertTrue(res3.getReply().contains("Nguyễn Minh Anh"), "Turn 3 phải trả thông tin Nguyễn Minh Anh: " + res3.getReply());
+        assertTrue(res3.getReply().contains("Nguyễn Minh Anh"), "Turn 3 phải trả thông tin Nguyễn Minh Anh (không được trả SELF): " + res3.getReply());
         assertTrue(res3.getReply().contains("ceo@demo.local") || res3.getReply().contains("Tổng Giám đốc"),
                 "Turn 3 phải có email/chức danh công vụ: " + res3.getReply());
+
+        // Turn 3b: Online StructuredQueryTool nhận thẳng JSON cấu trúc trục dọc {entity, targetName, aspects} -> BỎ QUA REGEX hoàn toàn!
+        var structuredTool = new com.attendance.module.chatbot.engine.tool.StructuredQueryTool(new ObjectMapper());
+        ReflectionTestUtils.setField(structuredTool, "queryPlanExecutor", realExecutor);
+        var toolCtx = new com.attendance.module.chatbot.engine.tool.ToolExecutionContext(employee, LocalDate.now(), Set.of(), null);
+        String directToolOut = structuredTool.execute(toolCtx, Map.of(
+                "question", "Thông tin liên hệ của nhân viên Nguyễn Minh Anh.",
+                "entity", "USER",
+                "origin", "EXPLICIT_NAME",
+                "targetName", "Nguyễn Minh Anh",
+                "aspects", List.of("USER.fullName", "USER.jobTitle", "USER.email")
+        ));
+        assertTrue(directToolOut.contains("Nguyễn Minh Anh") && directToolOut.contains("ceo@demo.local"),
+                "StructuredQueryTool nhận JSON trực tiếp phải trả đủ thông tin không qua regex: " + directToolOut);
+
+        // Turn 3c: Offline Teacher-Student recall từ ChatbotExemplar đã xác minh (không cần viết regex mới)
+        var exSvc = mock(ChatbotExemplarService.class);
+        var learnedEx = com.attendance.module.chatbot.model.ChatbotExemplar.builder()
+                .id(55L).naturalQuery("cho t xin info liên lạc của người này").isVerified(true)
+                .queryPlanJson("{\"seedType\":\"CONTEXT_USER\",\"quantifier\":\"INDIVIDUAL_LIST\",\"relationConditions\":[],\"conditionTree\":null,\"projections\":[{\"attribute\":\"USER.email\",\"queryOp\":\"ASK\"}]}")
+                .build();
+        when(exSvc.findSimilarExemplars(contains("info liên lạc"), eq(1), eq(0.88)))
+                .thenReturn(List.of(new ChatbotExemplarService.ScoredExemplar(learnedEx, 0.94)));
+        realCompiler.setChatbotExemplarService(exSvc);
+        var recalledPlan = realCompiler.compileDeterministic("cho em xin info liên lạc của người này", employee);
+        assertEquals(AttributeKey.USER_EMAIL, recalledPlan.projections().get(0).attribute());
+        realCompiler.setChatbotExemplarService(null);
 
         // Turn 4: "phòng này thuộc chi nhánh nào?" -> Full Real Engine giải CONTEXT_DEPARTMENT = Ban Giám đốc -> Trụ sở chính!
         var r4 = new ChatRequest();
@@ -708,13 +743,26 @@ class ChatbotScenarioEvaluationTest {
         assertFalse(res4.isFallback(), "Turn 4 không được rơi vào smart fallback: " + res4.getReply());
         assertTrue(res4.getReply().contains("Trụ sở chính"), "Turn 4 phải trả chi nhánh Trụ sở chính: " + res4.getReply());
 
-        // Turn 5: Ngữ cảnh có 2 phòng ban nhập nhằng (Ban Giám đốc, Phòng Nhân sự) -> hỏi "phòng đó thuộc chi nhánh nào?" -> PHẢI hỏi lại CLARIFICATION!
-        memory.recordMentionedEntities(employee.getId(), Map.of(
-                EntityType.DEPARTMENT, List.of(
-                        new EntityRef(10L, EntityType.DEPARTMENT, "Ban Giám đốc"),
-                        new EntityRef(11L, EntityType.DEPARTMENT, "Phòng Nhân sự")
-                )
-        ));
+        // Turn 5: Ngữ cảnh có 2 phòng ban nhập nhằng (Ban Giám đốc, Phòng Nhân sự) -> hỏi "phòng đó..." -> PHẢI hỏi lại CLARIFICATION!
+        memory.useConversation("conv-runtime-1");
+        try {
+            memory.recordMentionedEntities(employee.getId(), Map.of(
+                    EntityType.DEPARTMENT, List.of(
+                            new EntityRef(10L, EntityType.DEPARTMENT, "Ban Giám đốc"),
+                            new EntityRef(11L, EntityType.DEPARTMENT, "Phòng Nhân sự")
+                    )
+            ));
+            // Kiểm chứng TurnSnapshot serialize/deserialize JSON (saveFocus/loadFocus) không lỗi
+            var mapper = new ObjectMapper().findAndRegisterModules();
+            var snapBefore = memory.getSnapshot(employee.getId()).orElseThrow();
+            String json = mapper.writeValueAsString(snapBefore);
+            var snapAfter = mapper.readValue(json, ConversationEntityMemory.TurnSnapshot.class);
+            assertEquals(2, snapAfter.resolvedEntities().get(EntityType.DEPARTMENT).size());
+        } catch (Exception e) {
+            fail("TurnSnapshot JSON round-trip thất bại: " + e.getMessage());
+        } finally {
+            memory.useConversation(null);
+        }
         var r5 = new ChatRequest();
         r5.setMessage("phòng đó có trưởng phòng là ai?");
         ChatResponse res5 = realChatService.chat(r5);
@@ -722,5 +770,338 @@ class ChatbotScenarioEvaluationTest {
                 && res5.getReply().contains("Ban Giám đốc")
                 && res5.getReply().contains("Phòng Nhân sự"),
                 "Khi ngữ cảnh có nhiều phòng ban, phải hỏi lại CLARIFICATION kèm tên ứng viên: " + res5.getReply());
+
+        // Kiểm chứng Write-Behind RAM Cache: 5 lượt chat nhưng chỉ query DB history() ĐÚNG 1 LẦN ở lượt 1!
+        verify(convSvc, times(1)).history(eq("conv-runtime-1"), eq(employee.getId()));
+    }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("Kịch bản thực tế 2 (Full Real Engine + Virtual Threads): Khám phá Trụ sở chính -> phòng ban trong đó -> nhập nhằng 2 phòng -> chọn Phòng Nhân sự -> hỏi email người này")
+    void realEndToEndOrgExplorationWithAmbiguityClarificationAndFollowUp() {
+        var hqBranch = com.attendance.module.auth.model.Branch.builder()
+                .id(5L).branchName("Trụ sở chính").address("123 Nguyễn Trãi, Hà Nội").isHeadquarters(true).build();
+        var director = User.builder()
+                .id(99L).fullName("Nguyễn Minh Anh").email("ceo@demo.local").jobTitle("Tổng Giám đốc")
+                .branch(hqBranch).role("ROLE_DIRECTOR").build();
+        var hrManager = User.builder()
+                .id(88L).fullName("Trần Thị Lan").email("hr@demo.local").jobTitle("Trưởng phòng Nhân sự")
+                .branch(hqBranch).role("ROLE_MANAGER").build();
+        var directorDept = Department.builder()
+                .id(10L).departmentName("Ban Giám đốc").departmentCode("BGD")
+                .description("Điều hành chiến lược toàn công ty").branch(hqBranch).manager(director).build();
+        var hrDept = Department.builder()
+                .id(11L).departmentName("Phòng Nhân sự").departmentCode("HR")
+                .description("Tuyển dụng, quản lý hồ sơ và chính sách nhân sự").branch(hqBranch).manager(hrManager).build();
+        director.setDepartmentEntity(directorDept);
+        hrManager.setDepartmentEntity(hrDept);
+        var employee = User.builder()
+                .id(1L).fullName("Lê Hoàng Nam").email("nam@demo.local").jobTitle("Chuyên viên")
+                .departmentEntity(hrDept).branch(hqBranch).role("ROLE_EMPLOYEE").build();
+
+        var uRepo = mock(UserRepository.class);
+        var dRepo = mock(DepartmentRepository.class);
+        var bRepo = mock(BranchRepository.class);
+        var scopeSvc = mock(DataScopeService.class);
+        var authSvc = mock(AuthenticatedUserService.class);
+        when(authSvc.getCurrentUser()).thenReturn(employee);
+        when(uRepo.findAll()).thenReturn(List.of(employee, director, hrManager));
+        when(uRepo.findById(1L)).thenReturn(Optional.of(employee));
+        when(uRepo.findById(88L)).thenReturn(Optional.of(hrManager));
+        when(uRepo.findById(99L)).thenReturn(Optional.of(director));
+        when(dRepo.findAll()).thenReturn(List.of(directorDept, hrDept));
+        when(dRepo.findById(10L)).thenReturn(Optional.of(directorDept));
+        when(dRepo.findById(11L)).thenReturn(Optional.of(hrDept));
+        when(bRepo.findAll()).thenReturn(List.of(hqBranch));
+        when(bRepo.findById(5L)).thenReturn(Optional.of(hqBranch));
+
+        var memory = new ConversationEntityMemory();
+        var schemaRegistry = new EntitySchemaRegistry(bRepo, dRepo, uRepo, scopeSvc);
+        var realCompiler = new SemanticConditionCompiler(null, (GeminiChatClient) null, new ObjectMapper(), uRepo, dRepo, bRepo, memory);
+        realCompiler.setEntitySchemaRegistry(schemaRegistry);
+        var realResolver = new SubjectPipelineResolver(uRepo, dRepo, bRepo, scopeSvc, memory);
+        var realAuthProvider = new com.attendance.module.chatbot.engine.evaluator.provider.AuthDomainAttributeProvider(uRepo, dRepo, bRepo);
+        var realDataProvider = new AttributeDataProvider(List.of(realAuthProvider));
+        var realEvaluator = new ConditionTreeEvaluator(realDataProvider, scopeSvc, realResolver);
+        var realExecutor = new QueryPlanExecutor(realCompiler, realResolver, realEvaluator, realDataProvider, uRepo, scopeSvc, memory, schemaRegistry);
+
+        var chatSvc = new PolicyChatService(null, (com.attendance.module.chatbot.service.client.ChatModelClient) null, null, authSvc, realExecutor);
+        var asyncCfg = new com.attendance.config.AsyncConfig();
+        var convSvc = mock(ChatConversationService.class);
+        when(convSvc.open(any(), eq(employee.getId()))).thenReturn("conv-org-1");
+        when(convSvc.history(eq("conv-org-1"), eq(employee.getId()))).thenReturn(List.of());
+        ReflectionTestUtils.setField(chatSvc, "chatConversationService", convSvc);
+        ReflectionTestUtils.setField(chatSvc, "parallelExecutor", asyncCfg.chatbotParallelExecutor(memory));
+        ReflectionTestUtils.setField(chatSvc, "conversationEntityMemory", memory);
+        ReflectionTestUtils.setField(chatSvc, "entitySchemaRegistry", schemaRegistry);
+
+        // Turn 1: Hỏi thông tin Trụ sở chính
+        var r1 = new ChatRequest();
+        r1.setMessage("cho tôi xem thông tin Trụ sở chính");
+        ChatResponse res1 = chatSvc.chat(r1);
+        assertFalse(res1.isFallback());
+        assertTrue(res1.getReply().contains("Trụ sở chính") && res1.getReply().contains("123 Nguyễn Trãi"),
+                "Turn 1 phải trả thông tin Trụ sở chính: " + res1.getReply());
+
+        // Turn 2: Hỏi tiếp các phòng ban trong đó -> giải CONTEXT_BRANCH = Trụ sở chính -> liệt kê cả 2 phòng
+        var r2 = new ChatRequest();
+        r2.setMessage("trong đó có những phòng ban nào?");
+        ChatResponse res2 = chatSvc.chat(r2);
+        assertFalse(res2.isFallback());
+        assertTrue(res2.getReply().contains("Ban Giám đốc") && res2.getReply().contains("Phòng Nhân sự"),
+                "Turn 2 phải liệt kê đủ 2 phòng ban của Trụ sở chính: " + res2.getReply());
+
+        // Turn 3: Hỏi số ít nhập nhằng khi ngữ cảnh đang có 2 phòng ban -> PHẢI hỏi lại CLARIFICATION!
+        var r3 = new ChatRequest();
+        r3.setMessage("phòng đó có trưởng phòng là ai?");
+        ChatResponse res3 = chatSvc.chat(r3);
+        assertTrue(res3.getReply().contains("nhiều phòng ban")
+                && res3.getReply().contains("Ban Giám đốc")
+                && res3.getReply().contains("Phòng Nhân sự"),
+                "Turn 3 phải hỏi lại CLARIFICATION khi có 2 phòng ban nhập nhằng: " + res3.getReply());
+
+        // Turn 4: User chốt rõ "Phòng Nhân sự" -> trả đúng Trần Thị Lan
+        var r4 = new ChatRequest();
+        r4.setMessage("trưởng phòng Phòng Nhân sự là ai?");
+        ChatResponse res4 = chatSvc.chat(r4);
+        assertFalse(res4.isFallback());
+        assertTrue(res4.getReply().contains("Trần Thị Lan"),
+                "Turn 4 phải trả đúng Trưởng phòng Nhân sự Trần Thị Lan: " + res4.getReply());
+
+        // Turn 5: Hỏi nối tiếp "email của người này là gì?" -> giải CONTEXT_USER = Trần Thị Lan -> hr@demo.local
+        var r5 = new ChatRequest();
+        r5.setMessage("email của người này là gì?");
+        ChatResponse res5 = chatSvc.chat(r5);
+        assertFalse(res5.isFallback());
+        assertTrue(res5.getReply().contains("hr@demo.local"),
+                "Turn 5 phải trả đúng email hr@demo.local của Trần Thị Lan: " + res5.getReply());
+
+        // Turn 6: Online StructuredQueryTool truy vấn trực tiếp chức năng Phòng Nhân sự + địa chỉ Trụ sở chính (không qua regex)
+        var structuredTool = new com.attendance.module.chatbot.engine.tool.StructuredQueryTool(new ObjectMapper());
+        ReflectionTestUtils.setField(structuredTool, "queryPlanExecutor", realExecutor);
+        var toolCtx = new com.attendance.module.chatbot.engine.tool.ToolExecutionContext(employee, LocalDate.now(), Set.of(), null);
+
+        String deptDescOut = structuredTool.execute(toolCtx, Map.of(
+                "question", "chức năng Phòng Nhân sự",
+                "entity", "DEPARTMENT",
+                "origin", "EXPLICIT_NAME",
+                "targetName", "Phòng Nhân sự",
+                "aspects", List.of("DEPARTMENT.description")
+        ));
+        assertTrue(deptDescOut.contains("Tuyển dụng"), "Phải trả đúng chức năng Phòng Nhân sự: " + deptDescOut);
+
+        String branchAddrOut = structuredTool.execute(toolCtx, Map.of(
+                "question", "địa chỉ Trụ sở chính",
+                "entity", "BRANCH",
+                "origin", "EXPLICIT_NAME",
+                "targetName", "Trụ sở chính",
+                "aspects", List.of("BRANCH.address")
+        ));
+        assertTrue(branchAddrOut.contains("123 Nguyễn Trãi"), "Phải trả đúng địa chỉ Trụ sở chính: " + branchAddrOut);
+
+        // Kiểm chứng Write-Behind RAM Cache: 5 lượt chat chỉ gọi history() DB đúng 1 lần!
+        verify(convSvc, times(1)).history(eq("conv-org-1"), eq(employee.getId()));
+    }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("Kịch bản thực tế 3 (Full Real Engine): Đang tạo đơn xin nghỉ -> chen ngang hỏi trưởng phòng -> hỏi liên hệ người này -> quay lại hỏi phòng ban của tôi -> apposition 'nhân viên Nguyễn Minh Anh'")
+    void realEndToEndActionMidFlowInterruptionAndSelfSwitch() {
+        var hqBranch = com.attendance.module.auth.model.Branch.builder()
+                .id(5L).branchName("Trụ sở chính").address("123 Nguyễn Trãi, Hà Nội").isHeadquarters(true).build();
+        var director = User.builder()
+                .id(99L).fullName("Nguyễn Minh Anh").email("ceo@demo.local").jobTitle("Tổng Giám đốc")
+                .branch(hqBranch).role("ROLE_DIRECTOR").build();
+        var hrManager = User.builder()
+                .id(88L).fullName("Trần Thị Lan").email("hr@demo.local").jobTitle("Trưởng phòng Nhân sự")
+                .branch(hqBranch).role("ROLE_MANAGER").build();
+        var directorDept = Department.builder()
+                .id(10L).departmentName("Ban Giám đốc").departmentCode("BGD").branch(hqBranch).manager(director).build();
+        var hrDept = Department.builder()
+                .id(11L).departmentName("Phòng Nhân sự").departmentCode("HR").branch(hqBranch).manager(hrManager).build();
+        director.setDepartmentEntity(directorDept);
+        hrManager.setDepartmentEntity(hrDept);
+        var employee = User.builder()
+                .id(1L).fullName("Lê Hoàng Nam").email("nam@demo.local").jobTitle("Chuyên viên")
+                .departmentEntity(hrDept).branch(hqBranch).role("ROLE_EMPLOYEE").build();
+
+        var uRepo = mock(UserRepository.class);
+        var dRepo = mock(DepartmentRepository.class);
+        var bRepo = mock(BranchRepository.class);
+        var scopeSvc = mock(DataScopeService.class);
+        var authSvc = mock(AuthenticatedUserService.class);
+        when(authSvc.getCurrentUser()).thenReturn(employee);
+        when(uRepo.findAll()).thenReturn(List.of(employee, director, hrManager));
+        when(uRepo.findById(1L)).thenReturn(Optional.of(employee));
+        when(uRepo.findById(88L)).thenReturn(Optional.of(hrManager));
+        when(uRepo.findById(99L)).thenReturn(Optional.of(director));
+        when(dRepo.findAll()).thenReturn(List.of(directorDept, hrDept));
+        when(dRepo.findById(10L)).thenReturn(Optional.of(directorDept));
+        when(dRepo.findById(11L)).thenReturn(Optional.of(hrDept));
+        when(bRepo.findAll()).thenReturn(List.of(hqBranch));
+        when(bRepo.findById(5L)).thenReturn(Optional.of(hqBranch));
+
+        var memory = new ConversationEntityMemory();
+        var schemaRegistry = new EntitySchemaRegistry(bRepo, dRepo, uRepo, scopeSvc);
+        var realCompiler = new SemanticConditionCompiler(null, (GeminiChatClient) null, new ObjectMapper(), uRepo, dRepo, bRepo, memory);
+        realCompiler.setEntitySchemaRegistry(schemaRegistry);
+        var realResolver = new SubjectPipelineResolver(uRepo, dRepo, bRepo, scopeSvc, memory);
+        var realAuthProvider = new com.attendance.module.chatbot.engine.evaluator.provider.AuthDomainAttributeProvider(uRepo, dRepo, bRepo);
+        var realDataProvider = new AttributeDataProvider(List.of(realAuthProvider));
+        var realEvaluator = new ConditionTreeEvaluator(realDataProvider, scopeSvc, realResolver);
+        var realExecutor = new QueryPlanExecutor(realCompiler, realResolver, realEvaluator, realDataProvider, uRepo, scopeSvc, memory, schemaRegistry);
+
+        var depEval = mock(com.attendance.module.chatbot.engine.action.ActionDependencyEvaluator.class);
+        when(depEval.evaluateLeaveDependencies(eq(employee), any(), any(), anyString(), anyBoolean()))
+                .thenReturn(com.attendance.module.chatbot.engine.action.ActionDependencyEvaluator.DependencyCheckReport.builder()
+                        .isAllHoles(false)
+                        .build());
+        var leaveContract = new com.attendance.module.chatbot.engine.action.contract.LeaveRequestContract();
+        ReflectionTestUtils.setField(leaveContract, "actionDependencyEvaluator", depEval);
+        var actRegistry = new ActionRegistry(List.of(leaveContract));
+        var actNlu = new GenericActionNluService(actRegistry, new ObjectMapper());
+        var actOrchestrator = new GenericActionOrchestrator(actRegistry, actNlu);
+        ReflectionTestUtils.setField(actOrchestrator, "conversationEntityMemory", memory);
+
+        var chatSvc = new PolicyChatService(null, (com.attendance.module.chatbot.service.client.ChatModelClient) null, null, authSvc, realExecutor);
+        var asyncCfg = new com.attendance.config.AsyncConfig();
+        var convSvc = mock(ChatConversationService.class);
+        when(convSvc.open(any(), eq(employee.getId()))).thenReturn("conv-midflow-1");
+        when(convSvc.history(eq("conv-midflow-1"), eq(employee.getId()))).thenReturn(List.of());
+        ReflectionTestUtils.setField(chatSvc, "chatConversationService", convSvc);
+        ReflectionTestUtils.setField(chatSvc, "parallelExecutor", asyncCfg.chatbotParallelExecutor(memory));
+        ReflectionTestUtils.setField(chatSvc, "conversationEntityMemory", memory);
+        ReflectionTestUtils.setField(chatSvc, "genericActionOrchestrator", actOrchestrator);
+        ReflectionTestUtils.setField(chatSvc, "entitySchemaRegistry", schemaRegistry);
+
+        // Turn 1: User bắt đầu xin nghỉ ngày mai (có ca -> bot hỏi lý do / ngày kết thúc)
+        var r1 = new ChatRequest();
+        r1.setMessage("tôi muốn xin nghỉ phép ngày mai");
+        ChatResponse res1 = chatSvc.chat(r1);
+        assertFalse(res1.isFallback());
+        assertTrue(res1.getReply().contains("Lý do nghỉ") || res1.getReply().contains("Ngày kết thúc") || res1.getReply().contains("xác nhận"),
+                "Turn 1 phải tiếp tục luồng tạo đơn xin nghỉ: " + res1.getReply());
+
+        // Turn 2: User bất ngờ chen ngang hỏi trưởng phòng Phòng Nhân sự (không bị kẹt trong form tạo đơn!)
+        var r2 = new ChatRequest();
+        r2.setMessage("trưởng phòng Phòng Nhân sự là ai?");
+        ChatResponse res2 = chatSvc.chat(r2);
+        assertFalse(res2.isFallback());
+        assertTrue(res2.getReply().contains("Trần Thị Lan"),
+                "Turn 2 chen ngang phải trả đúng Trần Thị Lan: " + res2.getReply());
+
+        // Turn 3: User hỏi nối tiếp "cho tôi xin thông tin liên hệ của người này" -> giải CONTEXT_USER = Trần Thị Lan
+        var r3 = new ChatRequest();
+        r3.setMessage("cho tôi xin thông tin liên hệ của người này");
+        ChatResponse res3 = chatSvc.chat(r3);
+        assertFalse(res3.isFallback());
+        assertTrue(res3.getReply().contains("Trần Thị Lan") && res3.getReply().contains("hr@demo.local"),
+                "Turn 3 phải trả thông tin liên hệ của Trần Thị Lan: " + res3.getReply());
+
+        // Turn 4: User chuyển về bản thân "phòng ban của tôi là gì?" -> trả Phòng Nhân sự
+        var r4 = new ChatRequest();
+        r4.setMessage("phòng ban của tôi là gì?");
+        ChatResponse res4 = chatSvc.chat(r4);
+        assertFalse(res4.isFallback());
+        assertTrue(res4.getReply().contains("Phòng Nhân sự"),
+                "Turn 4 phải trả phòng ban của chính nhân viên: " + res4.getReply());
+
+        // Turn 5: Câu apposition từng gây bug ("nhân viên Nguyễn Minh Anh") chạy 100% Offline -> không bị nhảy sang [DEPARTMENT, MEMBERS]
+        var r5 = new ChatRequest();
+        r5.setMessage("Thông tin liên hệ của nhân viên Nguyễn Minh Anh.");
+        ChatResponse res5 = chatSvc.chat(r5);
+        assertFalse(res5.isFallback());
+        assertTrue(res5.getReply().contains("Nguyễn Minh Anh") && res5.getReply().contains("ceo@demo.local"),
+                "Turn 5 apposition 'nhân viên Nguyễn Minh Anh' phải trả đúng ceo@demo.local: " + res5.getReply());
+
+        verify(convSvc, times(1)).history(eq("conv-midflow-1"), eq(employee.getId()));
+    }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("Kịch bản thực tế 4 (Security & Privacy Guardrail): Danh bạ công vụ công khai vs chặn lương & phép cá nhân của người khác")
+    void realEndToEndPrivacyGuardrailAndPublicDirectory() {
+        var hqBranch = com.attendance.module.auth.model.Branch.builder()
+                .id(5L).branchName("Trụ sở chính").address("123 Nguyễn Trãi, Hà Nội").isHeadquarters(true).build();
+        var director = User.builder()
+                .id(99L).fullName("Nguyễn Minh Anh").email("ceo@demo.local").jobTitle("Tổng Giám đốc")
+                .phoneNumber("0909123456").baseSalary(50_000_000L)
+                .branch(hqBranch).role("ROLE_DIRECTOR").build();
+        var hrManager = User.builder()
+                .id(88L).fullName("Trần Thị Lan").email("hr@demo.local").jobTitle("Trưởng phòng Nhân sự")
+                .phoneNumber("0988777666").baseSalary(30_000_000L)
+                .branch(hqBranch).role("ROLE_MANAGER").build();
+        var hrDept = Department.builder()
+                .id(11L).departmentName("Phòng Nhân sự").departmentCode("HR").branch(hqBranch).manager(hrManager).build();
+        director.setDepartmentEntity(hrDept);
+        hrManager.setDepartmentEntity(hrDept);
+        var employee = User.builder()
+                .id(1L).fullName("Lê Hoàng Nam").email("nam@demo.local").jobTitle("Chuyên viên")
+                .departmentEntity(hrDept).branch(hqBranch).role("ROLE_EMPLOYEE").build();
+
+        var uRepo = mock(UserRepository.class);
+        var dRepo = mock(DepartmentRepository.class);
+        var bRepo = mock(BranchRepository.class);
+        var scopeSvc = mock(DataScopeService.class);
+        // Nhân viên thường chỉ được xem dữ liệu nhạy cảm (lương, phép) của chính mình (id=1L), KHÔNG được xem của 88L/99L
+        when(scopeSvc.canAccessUser(eq(1L), any())).thenReturn(true);
+        when(scopeSvc.canAccessUser(eq(88L), any())).thenReturn(false);
+        when(scopeSvc.canAccessUser(eq(99L), any())).thenReturn(false);
+
+        when(uRepo.findAll()).thenReturn(List.of(employee, director, hrManager));
+        when(uRepo.findById(1L)).thenReturn(Optional.of(employee));
+        when(uRepo.findById(88L)).thenReturn(Optional.of(hrManager));
+        when(uRepo.findById(99L)).thenReturn(Optional.of(director));
+        when(dRepo.findAll()).thenReturn(List.of(hrDept));
+        when(dRepo.findById(11L)).thenReturn(Optional.of(hrDept));
+        when(bRepo.findAll()).thenReturn(List.of(hqBranch));
+        when(bRepo.findById(5L)).thenReturn(Optional.of(hqBranch));
+
+        var memory = new ConversationEntityMemory();
+        var schemaRegistry = new EntitySchemaRegistry(bRepo, dRepo, uRepo, scopeSvc);
+        var realCompiler = new SemanticConditionCompiler(null, (GeminiChatClient) null, new ObjectMapper(), uRepo, dRepo, bRepo, memory);
+        realCompiler.setEntitySchemaRegistry(schemaRegistry);
+        var realResolver = new SubjectPipelineResolver(uRepo, dRepo, bRepo, scopeSvc, memory);
+        var realAuthProvider = new com.attendance.module.chatbot.engine.evaluator.provider.AuthDomainAttributeProvider(uRepo, dRepo, bRepo);
+        var realDataProvider = new AttributeDataProvider(List.of(realAuthProvider));
+        var realEvaluator = new ConditionTreeEvaluator(realDataProvider, scopeSvc, realResolver);
+        var realExecutor = new QueryPlanExecutor(realCompiler, realResolver, realEvaluator, realDataProvider, uRepo, scopeSvc, memory, schemaRegistry);
+
+        var structuredTool = new com.attendance.module.chatbot.engine.tool.StructuredQueryTool(new ObjectMapper());
+        ReflectionTestUtils.setField(structuredTool, "queryPlanExecutor", realExecutor);
+        var toolCtx = new com.attendance.module.chatbot.engine.tool.ToolExecutionContext(employee, LocalDate.now(), Set.of(), null);
+
+        // 1. Hỏi lương của Giám đốc -> PHẢI BỊ CHẶN PHÂN QUYỀN, không được lộ 50000000 hay 50.000.000
+        String salaryOut = structuredTool.execute(toolCtx, Map.of(
+                "question", "lương của Nguyễn Minh Anh là bao nhiêu?",
+                "entity", "USER",
+                "origin", "EXPLICIT_NAME",
+                "targetName", "Nguyễn Minh Anh",
+                "aspects", List.of("USER.baseSalary")
+        ));
+        assertFalse(salaryOut.contains("50000000") || salaryOut.contains("50.000.000") || salaryOut.contains("50,000,000"),
+                "Không được lộ lương của người khác: " + salaryOut);
+        assertTrue(salaryOut.toLowerCase().contains("quyền") || salaryOut.toLowerCase().contains("không được phép") || salaryOut.toLowerCase().contains("bảo mật"),
+                "Phải báo thiếu quyền truy cập: " + salaryOut);
+
+        // 2. Hỏi danh bạ công vụ công khai (email, chức danh) của Giám đốc -> ĐƯỢC PHÉP, nhưng KHÔNG lộ SĐT cá nhân
+        String contactOut = structuredTool.execute(toolCtx, Map.of(
+                "question", "email và chức danh của Nguyễn Minh Anh",
+                "entity", "USER",
+                "origin", "EXPLICIT_NAME",
+                "targetName", "Nguyễn Minh Anh",
+                "aspects", List.of("USER.fullName", "USER.jobTitle", "USER.email")
+        ));
+        assertTrue(contactOut.contains("Nguyễn Minh Anh") && contactOut.contains("ceo@demo.local") && contactOut.contains("Tổng Giám đốc"),
+                "Danh bạ công vụ phải trả đúng email & chức danh: " + contactOut);
+        assertFalse(contactOut.contains("0909123456"), "Không được lộ SĐT cá nhân: " + contactOut);
+
+        // 3. Hỏi số ngày phép của người khác -> PHẢI BỊ CHẶN PHÂN QUYỀN
+        String leaveOut = structuredTool.execute(toolCtx, Map.of(
+                "question", "số ngày phép còn lại của Trần Thị Lan",
+                "entity", "USER",
+                "origin", "EXPLICIT_NAME",
+                "targetName", "Trần Thị Lan",
+                "aspects", List.of("USER.leaveBalance")
+        ));
+        assertTrue(leaveOut.toLowerCase().contains("quyền") || leaveOut.toLowerCase().contains("không được phép") || leaveOut.toLowerCase().contains("bảo mật"),
+                "Không được lộ phép cá nhân của người khác: " + leaveOut);
     }
 }

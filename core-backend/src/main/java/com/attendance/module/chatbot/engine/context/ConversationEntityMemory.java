@@ -3,6 +3,9 @@ package com.attendance.module.chatbot.engine.context;
 import com.attendance.module.chatbot.engine.subject.EntityRef;
 import com.attendance.module.chatbot.engine.subject.SeedType;
 import com.attendance.module.chatbot.engine.logic.ProjectionClause;
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -22,9 +25,12 @@ import java.util.concurrent.ConcurrentHashMap;
 public class ConversationEntityMemory {
 
     public static final Duration TTL = Duration.ofMinutes(15);
+    public static final Duration TURNS_CACHE_TTL = Duration.ofMinutes(30);
+    private static final int MAX_CACHED_TURNS = 10;
 
     private final ConcurrentHashMap<String, TurnSnapshot> memoryStore = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, List<com.attendance.module.chatbot.dto.ChatTurnItem>> turnsStore = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Instant> turnsUpdatedAtStore = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, com.attendance.module.chatbot.dto.ChatResponse.ActionDraft> pendingDraftStore = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, com.attendance.module.chatbot.dto.ChatResponse.ActionDraft> activeDraftStore = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, DialogueSession> dialogueSessionStore = new ConcurrentHashMap<>();
@@ -43,13 +49,14 @@ public class ConversationEntityMemory {
         }
     }
 
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public record TurnSnapshot(
-            List<EntityRef> resolvedUsers,
-            EntityRef resolvedDepartment,
-            EntityRef resolvedBranch,
-            List<ProjectionClause> projections,
-            Instant updatedAt,
-            java.util.Map<com.attendance.module.chatbot.engine.subject.EntityType, List<EntityRef>> resolvedEntities
+            @JsonProperty("resolvedUsers") List<EntityRef> resolvedUsers,
+            @JsonProperty("resolvedDepartment") EntityRef resolvedDepartment,
+            @JsonProperty("resolvedBranch") EntityRef resolvedBranch,
+            @JsonProperty("projections") List<ProjectionClause> projections,
+            @JsonProperty("updatedAt") Instant updatedAt,
+            @JsonProperty("resolvedEntities") java.util.Map<com.attendance.module.chatbot.engine.subject.EntityType, List<EntityRef>> resolvedEntities
     ) {
         public TurnSnapshot(
                 List<EntityRef> resolvedUsers,
@@ -60,6 +67,7 @@ public class ConversationEntityMemory {
             this(resolvedUsers, resolvedDepartment, resolvedBranch, projections, updatedAt, Collections.emptyMap());
         }
 
+        @JsonCreator
         public TurnSnapshot {
             resolvedUsers = (resolvedUsers != null) ? List.copyOf(resolvedUsers) : Collections.emptyList();
             projections = (projections != null) ? List.copyOf(projections) : Collections.emptyList();
@@ -284,6 +292,49 @@ public class ConversationEntityMemory {
         return turnsStore.getOrDefault(key(requesterUserId), Collections.emptyList());
     }
 
+    /**
+     * [WRITE_BEHIND_CACHE] Kiểm tra cache lịch sử chuẩn hóa trong RAM còn hiệu lực TTL (30p) hay không.
+     * Nếu còn hiệu lực -> lượt sau đọc thẳng từ RAM (< 0.1ms, 0 query MySQL chat_turns).
+     */
+    public boolean hasValidTurnsCache(Long requesterUserId) {
+        if (requesterUserId == null) return false;
+        String k = key(requesterUserId);
+        Instant updated = turnsUpdatedAtStore.get(k);
+        if (updated == null) return false;
+        if (Duration.between(updated, clock.instant()).compareTo(TURNS_CACHE_TTL) > 0) {
+            turnsUpdatedAtStore.remove(k);
+            turnsStore.remove(k);
+            return false;
+        }
+        return turnsStore.containsKey(k);
+    }
+
+    /**
+     * [WRITE_BEHIND_CACHE] Cập nhật tức thì lượt hỏi/đáp vừa xong vào RAM cache chuẩn hóa (giữ tối đa 10 lượt gần nhất)
+     * và gia hạn TTL trước khi trả response cho user, tránh race condition với tác vụ ghi MySQL @Async.
+     */
+    public void appendTurnToCache(Long requesterUserId, String userMessage, String botReply) {
+        if (requesterUserId == null || userMessage == null || botReply == null) return;
+        String k = key(requesterUserId);
+        Instant now = clock.instant();
+        turnsStore.compute(k, (keyStr, existing) -> {
+            java.util.ArrayList<com.attendance.module.chatbot.dto.ChatTurnItem> next =
+                    existing != null ? new java.util.ArrayList<>(existing) : new java.util.ArrayList<>();
+            next.add(new com.attendance.module.chatbot.dto.ChatTurnItem(userMessage, botReply, now));
+            if (next.size() > MAX_CACHED_TURNS) {
+                return List.copyOf(next.subList(next.size() - MAX_CACHED_TURNS, next.size()));
+            }
+            return List.copyOf(next);
+        });
+        turnsUpdatedAtStore.put(k, now);
+    }
+
+    public void markTurnsCacheLoaded(Long requesterUserId) {
+        if (requesterUserId != null) {
+            turnsUpdatedAtStore.put(key(requesterUserId), clock.instant());
+        }
+    }
+
     public void recordPendingDisambiguation(
             Long requesterUserId,
             SeedType seedType,
@@ -341,6 +392,10 @@ public class ConversationEntityMemory {
     public void useConversation(String conversationId) {
         if (conversationId == null) conversationScope.remove();
         else conversationScope.set(conversationId);
+    }
+
+    public String currentConversationId() {
+        return conversationScope.get();
     }
 
     public void restore(Long requesterUserId, TurnSnapshot snapshot) {

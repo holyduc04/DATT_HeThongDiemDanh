@@ -2,6 +2,8 @@ package com.attendance.module.chatbot.engine.tool;
 
 import com.attendance.module.auth.model.User;
 import com.attendance.module.chatbot.dto.ChatResponse;
+import com.attendance.module.chatbot.engine.learning.ResponseTemplateSpec;
+import com.attendance.module.chatbot.engine.learning.StructuredTemplateRenderer;
 import com.attendance.module.chatbot.service.ConversationReplyComposer;
 import com.attendance.module.chatbot.service.contract.ActionStateEnvelope;
 import com.attendance.module.chatbot.service.contract.CanonicalTurnBundle;
@@ -29,6 +31,10 @@ public class ToolExecutionContext {
     private final List<ChatResponse.SourceItem> collectedSources = Collections.synchronizedList(new ArrayList<>());
     private final AtomicReference<ActionStateEnvelope> collectedActionEnvelope = new AtomicReference<>();
     private final AtomicReference<ChatResponse.ActionDraft> collectedDraft = new AtomicReference<>();
+    private final AtomicReference<String> singlePassReply = new AtomicReference<>();
+    private final AtomicReference<ResponseTemplateSpec> capturedTemplateSpec = new AtomicReference<>();
+    private final AtomicReference<String> capturedTemplateEntity = new AtomicReference<>();
+    private final AtomicReference<StructuredTemplateRenderer.RenderOutcome> capturedTemplateOutcome = new AtomicReference<>();
     private volatile java.util.concurrent.CompletableFuture<List<com.attendance.module.chatbot.service.PolicyEmbeddingService.ScoredChunk>> prefetchedPolicyFuture;
     private volatile String prefetchedPolicyQuery;
 
@@ -112,6 +118,48 @@ public class ToolExecutionContext {
 
     public ChatResponse.ActionDraft getDraft() {
         return collectedDraft.get();
+    }
+
+    public void recordSinglePassTemplateRender(
+            String renderedReply,
+            ResponseTemplateSpec spec,
+            String entityType,
+            StructuredTemplateRenderer.RenderOutcome outcome) {
+        if (renderedReply != null && !renderedReply.isBlank()) {
+            singlePassReply.set(renderedReply.trim());
+        }
+        if (spec != null) {
+            capturedTemplateSpec.set(spec);
+        }
+        if (entityType != null && !entityType.isBlank()) {
+            capturedTemplateEntity.set(entityType.trim());
+        }
+        if (outcome != null) {
+            capturedTemplateOutcome.set(outcome);
+        }
+    }
+
+    public void recordSinglePassDirectSafetyReply(String canonicalSafetyReply) {
+        if (canonicalSafetyReply != null && !canonicalSafetyReply.isBlank()) {
+            singlePassReply.set(canonicalSafetyReply.trim());
+            capturedTemplateOutcome.set(StructuredTemplateRenderer.RenderOutcome.BYPASSED_SAFETY);
+        }
+    }
+
+    public String getSinglePassReply() {
+        return singlePassReply.get();
+    }
+
+    public ResponseTemplateSpec getCapturedTemplateSpec() {
+        return capturedTemplateSpec.get();
+    }
+
+    public String getCapturedTemplateEntity() {
+        return capturedTemplateEntity.get();
+    }
+
+    public StructuredTemplateRenderer.RenderOutcome getCapturedTemplateOutcome() {
+        return capturedTemplateOutcome.get();
     }
 
     public CanonicalTurnBundle toCanonicalTurnBundle() {

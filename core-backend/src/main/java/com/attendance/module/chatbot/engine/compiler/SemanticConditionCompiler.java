@@ -26,6 +26,9 @@ import com.attendance.module.chatbot.service.client.MockEmbeddingClient;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -69,18 +72,19 @@ public class SemanticConditionCompiler {
     private static final Pattern COMPANY_CEO_CUE = Pattern.compile("(?iu)(?:^|\\W)(?:tổng giám đốc|tong giam doc|ceo)(?=\\W|$)");
     private static final Pattern NUMBER_PATTERN = Pattern.compile("(?iu)\\b(\\d+(?:[.,]\\d+)?)\\s*(?:lần|ngày|người|h|tiếng)?\\b");
 
-    // Contextual Pronoun Patterns (Accented & Unaccented Vietnamese)
+    // Contextual Pronoun Patterns — Quy tắc ngữ pháp chỉ từ tiếng Việt tổng quát: [Danh từ thực thể] + [này|đó|ấy|kia|trên|vừa nêu|vừa nhắc] (có dấu & không dấu)
+    // Giữ capturing group 1 (...) cho cụm đại từ để tương thích với các lệnh matcher.group(1).
     private static final Pattern CONTEXT_DEPT_PATTERN = Pattern.compile(
-            "(?iu)(?:\\s|^)(phòng ban đó|bộ phận đó|phòng đó|đơn vị đó|phòng ấy|bộ phận ấy|phong ban do|bo phan do|phong do|don vi do|phong ay|bo phan ay)(?=\\s|[?!.,;:]|$)"
+            "(?iu)(?:\\s|^)((?:phòng(?:\\s+ban)?|bộ\\s+phận|đơn\\s+vị|ban|phong(?:\\s+ban)?|bo\\s+phan|don\\s+vi)\\s+(?:này|đó|ấy|kia|trên|vừa\\s+nêu|vừa\\s+nhắc|nay|do|ay|tren|vua\\s+neu|vua\\s+nhac))(?=\\s|[?!.,;:]|$)"
     );
     private static final Pattern DEPARTMENT_POSSESSIVE_PATTERN = Pattern.compile(
             "(?iu)(?:\\s|^)(?:phòng|bộ phận|ban|đơn vị)\\s*(?:của\\s*)?(?:tôi|mình|em|anh|chị|chúng tôi|chúng mình|ca nhan|cá nhân)(?=\\s|[?!.,;:]|$)"
     );
     private static final Pattern CONTEXT_BRANCH_PATTERN = Pattern.compile(
-            "(?iu)(?:\\s|^)(chi nhánh đó|cơ sở đó|chi nhánh ấy|trụ sở đó|trụ sở ấy|bên trong nó|trong đó|bên trong đó|ở đó|tại đó|của nó|thuộc đó|trong này|bên trong này|ở đây|tại đây|chi nhanh do|co so do|chi nhanh ay|tru so do|tru so ay|ben trong no|trong do|ben trong do|o do|tai do|cua no|thuoc do|trong nay|ben trong nay|o day|tai day)(?=\\s|[?!.,;:]|$)"
+            "(?iu)(?:\\s|^)((?:chi\\s+nhánh|cơ\\s+sở|trụ\\s+sở|chi\\s+nhanh|co\\s+so|tru\\s+so)\\s+(?:này|đó|ấy|kia|trên|vừa\\s+nêu|vừa\\s+nhắc|nay|do|ay|tren|vua\\s+neu|vua\\s+nhac)|bên trong nó|trong đó|bên trong đó|ở đó|tại đó|của nó|thuộc đó|trong này|bên trong này|ở đây|tại đây|ben trong no|trong do|ben trong do|o do|tai do|cua no|thuoc do|trong nay|ben trong nay|o day|tai day)(?=\\s|[?!.,;:]|$)"
     );
     private static final Pattern CONTEXT_USER_PATTERN = Pattern.compile(
-            "(?iu)(?:\\s|^)(những người đó|các bạn đó|trưởng phòng đó|nhân viên đó|quản lý đó|người đó|người này|anh ấy|chị ấy|ông ấy|bà ấy|bạn ấy|bạn đó|anh đó|chị đó|sếp đó|họ|nhung nguoi do|cac ban do|truong phong do|nhan vien do|quan ly do|nguoi do|nguoi nay|anh ay|chi ay|ong ay|ba ay|ban ay|ban do|anh do|chi do|sep do)(?=\\s|[?!.,;:]|$)"
+            "(?iu)(?:\\s|^)((?:những\\s+|các\\s+|nhung\\s+|cac\\s+)?(?:người|anh(?:\\s*/\\s*chị)?|chị(?:\\s*/\\s*anh)?|ông|bà|bạn|vị|sếp|nhân\\s+viên|nhân\\s+sự|trưởng\\s+phòng|quản\\s+lý|giám\\s+đốc|đồng\\s+nghiệp|nguoi|anh(?:\\s*/\\s*chi)?|chi(?:\\s*/\\s*anh)?|ong|ba|ban|vi|sep|nhan\\s+vien|nhan\\s+su|truong\\s+phong|quan\\s+ly|giam\\s+doc|dong\\s+nghiep)\\s+(?:này|đó|ấy|kia|trên|vừa\\s+nêu|vừa\\s+nhắc|nay|do|ay|tren|vua\\s+neu|vua\\s+nhac)|họ)(?=\\s|[?!.,;:]|$)"
     );
     private static final Pattern CARDINALITY_ANAPHORA_PATTERN = Pattern.compile(
             "(?iu)(?:^|\\s)(?:(?:cả\\s+hai|hai|2)\\s+(?:người|bạn|nhân\\s+viên|nhân\\s+sự)|(\\d+)\\s+(?:người|bạn|nhân\\s+viên|nhân\\s+sự))\\s+(?:này|đó|ấy)(?=\\s|[?!.,;:]|$)"
@@ -327,7 +331,8 @@ public class SemanticConditionCompiler {
 
     /**
      * Biên dịch hoàn toàn nội bộ trong hệ thống (Deterministic / Vector NLU, KHÔNG gọi LLM).
-     * Dùng cho luồng Offline và khi được gọi từ bên trong Online Tool Calling (tránh gọi LLM lồng nhau).
+     * [TEACHER_STUDENT_LEARNING] Ưu tiên tái sử dụng giải pháp đã được Online Model dạy & xác minh (is_verified=true, sim >= 0.88)
+     * trong {@code chatbot_exemplars} trước khi rơi về bộ phân tích regex/vector mặc định.
      */
     public StructuredQueryPlan compileDeterministic(String rawQuery, User currentUser) {
         if (rawQuery == null || rawQuery.isBlank()) {
@@ -338,9 +343,43 @@ public class SemanticConditionCompiler {
                     List.of(new ProjectionClause(AttributeKey.USER_FULL_NAME, QueryOp.ASK, null, null))
             );
         }
+        StructuredQueryPlan learnedPlan = tryRecallVerifiedExemplarPlan(rawQuery);
+        if (learnedPlan != null) {
+            logParsedPlan("LEARNED_EXEMPLAR", rawQuery, learnedPlan);
+            return learnedPlan;
+        }
         StructuredQueryPlan vectorPlan = compileWithVectorNlu(rawQuery, currentUser);
         logParsedPlan("DETERMINISTIC_FAST", rawQuery, vectorPlan);
         return vectorPlan;
+    }
+
+    private StructuredQueryPlan tryRecallVerifiedExemplarPlan(String rawQuery) {
+        if (chatbotExemplarService == null || planDecoder == null) {
+            return null;
+        }
+        try {
+            var matches = chatbotExemplarService.findSimilarExemplars(rawQuery, 1, 0.88);
+            if (matches == null || matches.isEmpty()) {
+                return null;
+            }
+            var ex = matches.get(0).exemplar();
+            if (ex == null || !Boolean.TRUE.equals(ex.getIsVerified())) {
+                return null;
+            }
+            String planJson = ex.getQueryPlanJson();
+            if (planJson != null && !planJson.isBlank() && !"{}".equals(planJson.trim())) {
+                StructuredQueryPlan decoded = planDecoder.decode(planJson, rawQuery);
+                if (decoded != null && !decoded.isCannotParse()
+                        && decoded.subjectPipeline() != null
+                        && decoded.subjectPipeline().seed() != null
+                        && decoded.subjectPipeline().seed().origin() != SeedOrigin.EXPLICIT_NAME) {
+                    return decoded;
+                }
+            }
+        } catch (Exception e) {
+            log.debug("[TEACHER_STUDENT_LEARNING] Bỏ qua recall exemplar: {}", e.getMessage());
+        }
+        return null;
     }
 
     private void logParsedPlan(String source, String rawQuery, StructuredQueryPlan plan) {
@@ -599,49 +638,98 @@ public class SemanticConditionCompiler {
         return Pattern.compile("(?<![a-z0-9])" + Pattern.quote(code) + "(?![a-z0-9])")
                 .matcher(normalizedQuery).find();
     }
+    /**
+     * [PERF - STARTUP WARM-UP] Khởi tạo sẵn toàn bộ vector thuộc tính & anchor trên chatbotAsyncExecutor
+     * ngay khi ứng dụng sẵn sàng -> xóa bỏ hoàn toàn cú treo ~18s ở lần gọi chat đầu tiên.
+     */
+    @Async("chatbotAsyncExecutor")
+    @EventListener(ApplicationReadyEvent.class)
+    public void warmUpVectorsOnStartup() {
+        try {
+            long t0 = System.currentTimeMillis();
+            ensureVectors();
+            log.info("[SEMANTIC_COMPILER] Startup vector warm-up hoàn tất trong {}ms.", System.currentTimeMillis() - t0);
+        } catch (Exception e) {
+            log.debug("[SEMANTIC_COMPILER] Bỏ qua startup vector warm-up: {}", e.getMessage());
+        }
+    }
+
     private synchronized void ensureVectors() {
         if (attributeVectors == null) {
+            AttributeKey[] keys = AttributeKey.values();
+            List<String> batchTexts = new ArrayList<>(keys.length * 2 + 28);
+            for (AttributeKey key : keys) {
+                batchTexts.add(key.semanticDescription());
+                batchTexts.add(stripAccents(key.semanticDescription()));
+            }
+            List<String> anchors = List.of(
+                    ANCHOR_SELF, ANCHOR_SCOPE, ANCHOR_ALL,
+                    ANCHOR_REL_MANAGER, ANCHOR_REL_SUBORDINATES, ANCHOR_REL_COLLEAGUES,
+                    ANCHOR_REL_DEPARTMENT, ANCHOR_REL_BRANCH, ANCHOR_REL_DEPT_IN, ANCHOR_REL_MEMBERS,
+                    stripAccents(ANCHOR_REL_MANAGER), stripAccents(ANCHOR_REL_SUBORDINATES), stripAccents(ANCHOR_REL_COLLEAGUES),
+                    stripAccents(ANCHOR_REL_DEPARTMENT), stripAccents(ANCHOR_REL_BRANCH), stripAccents(ANCHOR_REL_DEPT_IN), stripAccents(ANCHOR_REL_MEMBERS),
+                    ANCHOR_OP_COUNT, ANCHOR_OP_LIST, ANCHOR_OP_VERIFY,
+                    ANCHOR_COND_LATE, ANCHOR_COND_NOT_CHECKED_IN, ANCHOR_COND_ON_TIME,
+                    ANCHOR_COND_SCHEDULE, ANCHOR_COND_LEAVE_DAYS, ANCHOR_COND_LEAVE_REQ,
+                    ANCHOR_COND_SALARY, ANCHOR_COND_ADJUSTMENT
+            );
+            batchTexts.addAll(anchors);
+
+            // [PERF] Gọi 1 lần embedBatch thay vì 80+ HTTP embedQuery nối tiếp (giảm ~18.7s xuống ~0.3s)
+            List<float[]> vectors = null;
+            try {
+                vectors = embeddingClient.embedBatch(batchTexts);
+            } catch (Exception ignored) {
+            }
+            if (vectors == null || vectors.size() < batchTexts.size()) {
+                vectors = new ArrayList<>(batchTexts.size());
+                for (String txt : batchTexts) {
+                    vectors.add(embeddingClient.embedQuery(txt));
+                }
+            }
+
+            int idx = 0;
             Map<AttributeKey, float[]> map = new EnumMap<>(AttributeKey.class);
             Map<AttributeKey, float[]> mapNoAccent = new EnumMap<>(AttributeKey.class);
-            for (AttributeKey key : AttributeKey.values()) {
-                map.put(key, embeddingClient.embedQuery(key.semanticDescription()));
-                mapNoAccent.put(key, embeddingClient.embedQuery(stripAccents(key.semanticDescription())));
+            for (AttributeKey key : keys) {
+                map.put(key, vectors.get(idx++));
+                mapNoAccent.put(key, vectors.get(idx++));
             }
             this.attributeVectors = map;
             this.attributeVectorsNoAccent = mapNoAccent;
 
-            this.vecSelf = embeddingClient.embedQuery(ANCHOR_SELF);
-            this.vecScope = embeddingClient.embedQuery(ANCHOR_SCOPE);
-            this.vecAll = embeddingClient.embedQuery(ANCHOR_ALL);
+            this.vecSelf = vectors.get(idx++);
+            this.vecScope = vectors.get(idx++);
+            this.vecAll = vectors.get(idx++);
 
-            this.vecRelManager = embeddingClient.embedQuery(ANCHOR_REL_MANAGER);
-            this.vecRelSubordinates = embeddingClient.embedQuery(ANCHOR_REL_SUBORDINATES);
-            this.vecRelColleagues = embeddingClient.embedQuery(ANCHOR_REL_COLLEAGUES);
-            this.vecRelDepartment = embeddingClient.embedQuery(ANCHOR_REL_DEPARTMENT);
-            this.vecRelBranch = embeddingClient.embedQuery(ANCHOR_REL_BRANCH);
-            this.vecRelDeptIn = embeddingClient.embedQuery(ANCHOR_REL_DEPT_IN);
-            this.vecRelMembers = embeddingClient.embedQuery(ANCHOR_REL_MEMBERS);
+            this.vecRelManager = vectors.get(idx++);
+            this.vecRelSubordinates = vectors.get(idx++);
+            this.vecRelColleagues = vectors.get(idx++);
+            this.vecRelDepartment = vectors.get(idx++);
+            this.vecRelBranch = vectors.get(idx++);
+            this.vecRelDeptIn = vectors.get(idx++);
+            this.vecRelMembers = vectors.get(idx++);
 
-            this.vecRelManagerNoAccent = embeddingClient.embedQuery(stripAccents(ANCHOR_REL_MANAGER));
-            this.vecRelSubordinatesNoAccent = embeddingClient.embedQuery(stripAccents(ANCHOR_REL_SUBORDINATES));
-            this.vecRelColleaguesNoAccent = embeddingClient.embedQuery(stripAccents(ANCHOR_REL_COLLEAGUES));
-            this.vecRelDepartmentNoAccent = embeddingClient.embedQuery(stripAccents(ANCHOR_REL_DEPARTMENT));
-            this.vecRelBranchNoAccent = embeddingClient.embedQuery(stripAccents(ANCHOR_REL_BRANCH));
-            this.vecRelDeptInNoAccent = embeddingClient.embedQuery(stripAccents(ANCHOR_REL_DEPT_IN));
-            this.vecRelMembersNoAccent = embeddingClient.embedQuery(stripAccents(ANCHOR_REL_MEMBERS));
+            this.vecRelManagerNoAccent = vectors.get(idx++);
+            this.vecRelSubordinatesNoAccent = vectors.get(idx++);
+            this.vecRelColleaguesNoAccent = vectors.get(idx++);
+            this.vecRelDepartmentNoAccent = vectors.get(idx++);
+            this.vecRelBranchNoAccent = vectors.get(idx++);
+            this.vecRelDeptInNoAccent = vectors.get(idx++);
+            this.vecRelMembersNoAccent = vectors.get(idx++);
 
-            this.vecOpCount = embeddingClient.embedQuery(ANCHOR_OP_COUNT);
-            this.vecOpList = embeddingClient.embedQuery(ANCHOR_OP_LIST);
-            this.vecOpVerify = embeddingClient.embedQuery(ANCHOR_OP_VERIFY);
+            this.vecOpCount = vectors.get(idx++);
+            this.vecOpList = vectors.get(idx++);
+            this.vecOpVerify = vectors.get(idx++);
 
-            this.vecCondLate = embeddingClient.embedQuery(ANCHOR_COND_LATE);
-            this.vecCondNotCheckedIn = embeddingClient.embedQuery(ANCHOR_COND_NOT_CHECKED_IN);
-            this.vecCondOnTime = embeddingClient.embedQuery(ANCHOR_COND_ON_TIME);
-            this.vecCondSchedule = embeddingClient.embedQuery(ANCHOR_COND_SCHEDULE);
-            this.vecCondLeaveDays = embeddingClient.embedQuery(ANCHOR_COND_LEAVE_DAYS);
-            this.vecCondLeaveReq = embeddingClient.embedQuery(ANCHOR_COND_LEAVE_REQ);
-            this.vecCondSalary = embeddingClient.embedQuery(ANCHOR_COND_SALARY);
-            this.vecCondAdjustment = embeddingClient.embedQuery(ANCHOR_COND_ADJUSTMENT);
+            this.vecCondLate = vectors.get(idx++);
+            this.vecCondNotCheckedIn = vectors.get(idx++);
+            this.vecCondOnTime = vectors.get(idx++);
+            this.vecCondSchedule = vectors.get(idx++);
+            this.vecCondLeaveDays = vectors.get(idx++);
+            this.vecCondLeaveReq = vectors.get(idx++);
+            this.vecCondSalary = vectors.get(idx++);
+            this.vecCondAdjustment = vectors.get(idx++);
         }
     }
 
@@ -1013,6 +1101,15 @@ public class SemanticConditionCompiler {
             int seedIdx = normQueryLower.indexOf(normSeedFilter);
             if (seedIdx >= 0 && seedIdx <= queryLower.length()) {
                 prefixBeforeSeed = queryLower.substring(0, seedIdx);
+                // [GRAMMAR_FIX] Trong tiếng Việt, danh từ phân loại/chức danh đứng NGAY TRƯỚC tên riêng không có giới từ "của"
+                // (vd: "thông tin của nhân viên Nguyễn Minh Anh", "email của giám đốc Nguyễn Minh Anh", "quản lý Trần A")
+                // là đồng vị ngữ (apposition) của chính người đó, KHÔNG phải quan hệ [DEPARTMENT, MEMBERS] hay [MANAGER]!
+                if (seedSpec.type() == SeedType.NAMED_USER) {
+                    prefixBeforeSeed = prefixBeforeSeed.replaceAll(
+                            "(?iu)(?:^|\\s+)(?:nhân viên|nhan vien|nhân sự|nhan su|cán bộ|can bo|thành viên|thanh vien|quản lý|quan ly|trưởng phòng|truong phong|giám đốc|giam doc|tổng giám đốc|tong giam doc|ceo|sếp|sep|anh|chị|chi|ông|ong|bà|ba|bạn|ban)\\s*$",
+                            ""
+                    ).trim();
+                }
             } else if (seedSpec.type() == SeedType.NAMED_DEPARTMENT) {
                 Matcher deptCue = Pattern.compile("(?iu)(?:\\s|^)(phòng|phong|bộ phận|bo phan|bộ phần|ban|đơn vị|don vi|bên|ben)(?:\\s|$)").matcher(queryLower);
                 if (deptCue.find()) {

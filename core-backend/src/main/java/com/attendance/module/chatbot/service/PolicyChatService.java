@@ -113,8 +113,10 @@ public class PolicyChatService {
     @Autowired(required = false)
     private OnlineModelCircuitBreaker circuitBreaker;
 
-    @Value("${attendance.chatbot.online-timeout-ms:3500}")
-    private long onlineTimeoutMs = 3500L;
+    // [RESILIENCE] Soft Deadline Online mặc định 8s (đủ cho 2 lượt Tool Calling thật khi đã cắt LLM lồng nhau,
+    // vẫn chặn đứng tình trạng treo 30-60s khi mạng/API sập)
+    @Value("${attendance.chatbot.online-timeout-ms:8000}")
+    private long onlineTimeoutMs = 8000L;
 
     // [SELF_LEARNING] Kho Exemplar đã xác minh để kích hoạt Tầng 3 LEARNED_FAST_PATH (< 50ms, 0 LLM)
     @Autowired(required = false)
@@ -175,22 +177,29 @@ public class PolicyChatService {
         String conversationId = chatConversationService.open(request.getConversationId(), owner.getId());
         conversationEntityMemory.useConversation(conversationId);
         try {
-            if (conversationEntityMemory.getSnapshot(owner.getId()).isEmpty()) {
-                conversationEntityMemory.restore(owner.getId(), chatConversationService.loadFocus(conversationId, owner.getId()));
+            Long ownerId = owner.getId();
+            // [WRITE_BEHIND_CACHE] Nếu RAM cache lịch sử chuẩn hóa đang còn hiệu lực (TTL 30p) -> đọc thẳng từ RAM (0 query MySQL)!
+            // Chỉ nạp 1 lần từ MySQL khi cache miss (ví dụ lượt đầu sau khi restart server).
+            if (!conversationEntityMemory.hasValidTurnsCache(ownerId)) {
+                if (conversationEntityMemory.getSnapshot(ownerId).isEmpty()) {
+                    conversationEntityMemory.restore(ownerId, chatConversationService.loadFocus(conversationId, ownerId));
+                }
+                List<ChatTurnItem> history = chatConversationService.history(conversationId, ownerId);
+                conversationEntityMemory.setRecentTurns(ownerId, history);
+                conversationEntityMemory.markTurnsCacheLoaded(ownerId);
             }
-            List<ChatTurnItem> history = chatConversationService.history(conversationId, owner.getId());
-            conversationEntityMemory.setRecentTurns(owner.getId(), history);
 
             ChatResponse response = chatInternal(request);
             response.setConversationId(conversationId);
 
-            // [GENERIC_ENTITY_MEMORY] Quét tổng quát mọi thực thể hệ thống xuất hiện trong câu trả lời -> ghi vào bộ nhớ hội thoại
-            Long ownerId = owner.getId();
-            captureMentionedEntities(ownerId, response);
-
-            // [PERF - ASYNC PERSISTENCE] Lưu ChatTurn & focus_json bất đồng bộ để giảm độ trễ trả về user
+            // [WRITE_BEHIND_CACHE + GENERIC_ENTITY_MEMORY] Cập nhật NGAY RAM cache chuẩn hóa (< 1ms) trước khi trả user:
+            // Lượt kế tiếp (kể cả sau 10ms trên Virtual Thread khác) luôn thấy đủ 100% lịch sử & thực thể mới nhất!
             String reqMsg = request.getMessage();
             String respReply = response.getReply();
+            conversationEntityMemory.appendTurnToCache(ownerId, reqMsg, respReply);
+            captureMentionedEntities(ownerId, response);
+
+            // [PERF - ASYNC DB WRITE] Đẩy việc ghi bền vững (chat_turns + focus_json) xuống MySQL bất đồng bộ (0ms block user)
             var focusSnapshot = conversationEntityMemory.getSnapshot(ownerId);
             if (asyncExecutor != null) {
                 asyncExecutor.execute(() -> {
@@ -287,26 +296,18 @@ public class PolicyChatService {
         }
 
         boolean forceOffline = "offline".equalsIgnoreCase(agentMode);
-        OfflineExecutionOutcome hedgedOfflineOutcome = null;
 
-        // TẦNG 4: ONLINE_TOOL_CALLING — Chỉ chạy khi Circuit Breaker cho phép; áp dụng Soft Deadline Race
+        // TẦNG 4: ONLINE_TOOL_CALLING — Kiến trúc Thread Phẳng (chỉ chọn 1 nhánh, KHÔNG chạy Hedged Offline trùng lặp!)
+        // Khi Online lỗi/timeout/0 Tool -> chuyển sang Tầng 5 Offline (~30ms sau warm-up).
         boolean canTryOnline = !forceOffline && unifiedAgentOrchestrator != null && unifiedAgentOrchestrator.isModelAvailable();
         if (canTryOnline) {
             boolean circuitAllowed = (circuitBreaker == null) || circuitBreaker.allowRequest();
             if (circuitAllowed) {
-                // Nếu là câu read-only (không mutate DialogueSession), chạy song song Hedged Offline làm phương án dự phòng 0ms
-                boolean safeForHedgedOffline = parallelExecutor != null && !isPotentiallyMutatingAction(userMessage, userSnapshot.userId());
-                CompletableFuture<OfflineExecutionOutcome> offlineHedgeFuture = safeForHedgedOffline
-                        ? CompletableFuture.supplyAsync(() -> executeCanonicalOfflineTurnDetailed(
-                                userMessage, currentUser, authorizedPolicyIds, contactAdvice), parallelExecutor)
-                        : null;
-
                 Optional<ChatResponse> onlineResponse = executeOnlineWithSoftDeadline(
                         userMessage, currentUser, authorizedPolicyIds, contactAdvice);
 
                 if (onlineResponse.isPresent()) {
                     if (circuitBreaker != null) circuitBreaker.recordSuccess();
-                    if (offlineHedgeFuture != null) offlineHedgeFuture.cancel(true);
                     ChatResponse res = onlineResponse.get();
                     if (purePolicyQuery && publicPolicyAnswerCache != null
                             && res.getActionDraft() == null && res.getSources() != null && !res.getSources().isEmpty()) {
@@ -315,24 +316,14 @@ public class PolicyChatService {
                     logRoute("ONLINE_TOOL_CALLING", startNanos);
                     return res;
                 }
-
-                // Online trả empty / lỗi / vượt Soft Deadline -> thu kết quả Hedged Offline (đã xong sẵn ~0ms)
-                if (offlineHedgeFuture != null) {
-                    try {
-                        hedgedOfflineOutcome = offlineHedgeFuture.get(500, TimeUnit.MILLISECONDS);
-                    } catch (Exception ignored) {
-                    }
-                }
                 log.info("[POLICY_CHAT_GATEWAY] Online Tool Calling không trả kết quả kịp thời, chuyển sang lõi Offline chuẩn.");
             } else {
                 log.info("[POLICY_CHAT_GATEWAY] CircuitBreaker đang OPEN -> đi thẳng lõi Offline (< 50ms).");
             }
         }
 
-        // TẦNG 5: OFFLINE_IN_SYSTEM — Phân tích trực tiếp trên cùng lõi trục dọc -> CanonicalTurnBundle
-        OfflineExecutionOutcome outcome = (hedgedOfflineOutcome != null)
-                ? hedgedOfflineOutcome
-                : executeCanonicalOfflineTurnDetailed(userMessage, currentUser, authorizedPolicyIds, contactAdvice);
+        // TẦNG 5: OFFLINE_IN_SYSTEM — Phân tích trực tiếp trên cùng lõi trục dọc -> CanonicalTurnBundle (chỉ 1 tầng fan-out DB || RAG)
+        OfflineExecutionOutcome outcome = executeCanonicalOfflineTurnDetailed(userMessage, currentUser, authorizedPolicyIds, contactAdvice);
         CanonicalTurnBundle bundle = outcome.bundle();
 
         if (!bundle.hasDataOrPolicyOrAction() || bundle.canonicalReply() == null || bundle.canonicalReply().isBlank()) {

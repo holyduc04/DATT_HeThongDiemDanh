@@ -1,5 +1,9 @@
 package com.attendance.module.chatbot.engine.temporal;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
+
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -9,13 +13,16 @@ import java.time.format.DateTimeFormatter;
  * Cửa sổ thời gian trực giao (Orthogonal Temporal Dimension):
  * Tách biệt hoàn toàn thời gian khảo sát khỏi định nghĩa vị từ thuộc tính.
  */
+@JsonIgnoreProperties(ignoreUnknown = true)
 public record TimeWindow(
-        String scope,
-        LocalDate date,
-        LocalTime time,
-        LocalDate startDate,
-        LocalDate endDate
+        @JsonProperty("scope") String scope,
+        @JsonProperty("date") LocalDate date,
+        @JsonProperty("time") LocalTime time,
+        @JsonProperty("startDate") LocalDate startDate,
+        @JsonProperty("endDate") LocalDate endDate
 ) {
+    @JsonCreator
+    public TimeWindow {}
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
     public TimeWindow(String scope, LocalDate date, LocalTime time) {

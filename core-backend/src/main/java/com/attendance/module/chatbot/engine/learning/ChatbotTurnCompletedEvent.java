@@ -8,7 +8,7 @@ import java.util.List;
 
 /**
  * Sự kiện phát sau khi 1 lượt chat hoàn tất để các tiến trình {@code @Async}
- * thực hiện tự học (Tool-Recipe Distillation, Response-Pattern Learning, Implicit Feedback)
+ * thực hiện tự học (Tool-Recipe Distillation, Response-Pattern Learning theo từng mảnh ý, Implicit Feedback)
  * mà không làm tăng độ trễ phản hồi cho người dùng.
  */
 public record ChatbotTurnCompletedEvent(
@@ -19,9 +19,25 @@ public record ChatbotTurnCompletedEvent(
         List<ToolCall> executedToolCalls,
         boolean onlineModelUsed,
         Long usedExemplarId,
-        Long usedPatternId
+        Long usedPatternId,
+        ResponseTemplateSpec responseTemplateSpec,
+        String templateEntityType,
+        StructuredTemplateRenderer.RenderOutcome templateOutcome
 ) {
     public ChatbotTurnCompletedEvent {
         executedToolCalls = executedToolCalls != null ? List.copyOf(executedToolCalls) : Collections.emptyList();
+    }
+
+    public ChatbotTurnCompletedEvent(
+            Long userId,
+            String userMessage,
+            CanonicalTurnBundle bundle,
+            String finalReply,
+            List<ToolCall> executedToolCalls,
+            boolean onlineModelUsed,
+            Long usedExemplarId,
+            Long usedPatternId) {
+        this(userId, userMessage, bundle, finalReply, executedToolCalls, onlineModelUsed,
+                usedExemplarId, usedPatternId, null, null, null);
     }
 }

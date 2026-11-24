@@ -337,9 +337,14 @@ public class GenericActionNluService {
             } catch (Exception ignored) { }
         }
         if (result.isEmpty()) {
-            if (lower.contains("ngày mai")) result.add(today.plusDays(1));
-            else if (lower.contains("hôm nay")) result.add(today);
-            else if (lower.contains("hôm qua")) result.add(today.minusDays(1));
+            // [UNICODE_NORMALIZE] Chuẩn hóa không dấu để bắt mọi cách gõ có dấu lẫn không dấu (ngày mai / ngay mai / ngay kia / hom nay / hom qua)
+            String ascii = java.text.Normalizer.normalize(lower, java.text.Normalizer.Form.NFD)
+                    .replaceAll("\\p{InCombiningDiacriticalMarks}+", "")
+                    .replace('đ', 'd');
+            if (ascii.contains("ngay kia") || ascii.contains("ngay mot")) result.add(today.plusDays(2));
+            else if (ascii.contains("ngay mai") || ascii.matches(".*\\bmai\\b.*")) result.add(today.plusDays(1));
+            else if (ascii.contains("hom nay")) result.add(today);
+            else if (ascii.contains("hom qua")) result.add(today.minusDays(1));
         }
         return result;
     }

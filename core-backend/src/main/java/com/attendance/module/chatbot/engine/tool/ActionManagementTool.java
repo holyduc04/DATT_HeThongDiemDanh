@@ -124,26 +124,18 @@ public class ActionManagementTool implements ChatbotTool {
             return toolUnauthorized;
         }
 
-        // [PERF] Ưu tiên đường cấu trúc (0 LLM lồng nhau) khi Model truyền sẵn slots/intent;
-        // giữ tương thích ngược nếu orchestrator được mock hoặc trả empty cho utterance ngắn.
-        Optional<ChatResponse> res;
-        if ((slots != null && !slots.isEmpty()) || (intent != null && !intent.isBlank())) {
-            res = actionOrchestrator.orchestrateStructured(
-                    actionCode, intent, slots, utterance, context.getCurrentUser(), context.getContactAdvice());
-            if (res.isEmpty()) {
-                res = actionOrchestrator.orchestrate(utterance, context.getCurrentUser(), context.getContactAdvice());
-            }
-        } else {
+        // [ROOT_FIX] MỌI Action hợp lệ từ Tool Calling LUÔN đi thẳng orchestrateStructured(...) (0 LLM lồng nhau!),
+        // không bao giờ gọi lại LLM NLU lần 2 gây chậm hoặc tự phủ định lại actionCode mà Model đã chọn.
+        // Chỉ fallback sang orchestrate(...) khi orchestrateStructured trả empty (vd: Mockito mock trong unit test).
+        Optional<ChatResponse> res = actionOrchestrator.orchestrateStructured(
+                actionCode, intent, slots, utterance, context.getCurrentUser(), context.getContactAdvice());
+        if (res.isEmpty()) {
             res = actionOrchestrator.orchestrate(utterance, context.getCurrentUser(), context.getContactAdvice());
             if (res.isEmpty() && !actionCode.isBlank()) {
-                res = actionOrchestrator.orchestrateStructured(
-                        actionCode, null, null, utterance, context.getCurrentUser(), context.getContactAdvice());
-                if (res.isEmpty()) {
-                    String seededUtterance = utterance.isBlank()
-                            ? contractOpt.get().getTitle()
-                            : contractOpt.get().getTitle() + ": " + utterance;
-                    res = actionOrchestrator.orchestrate(seededUtterance, context.getCurrentUser(), context.getContactAdvice());
-                }
+                String seededUtterance = utterance.isBlank()
+                        ? contractOpt.get().getTitle()
+                        : contractOpt.get().getTitle() + ": " + utterance;
+                res = actionOrchestrator.orchestrate(seededUtterance, context.getCurrentUser(), context.getContactAdvice());
             }
         }
         if (res.isEmpty()) {

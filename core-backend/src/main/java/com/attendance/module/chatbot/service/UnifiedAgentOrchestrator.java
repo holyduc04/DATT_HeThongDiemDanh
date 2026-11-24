@@ -188,6 +188,26 @@ public class UnifiedAgentOrchestrator {
                         result != null && result.length() > 160 ? result.substring(0, 160) + "..." : result);
                 messages.add(AgentMessage.toolResult(call.id(), call.name(), result));
             }
+
+            // [SINGLE-PASS SHORT-CIRCUIT] Nếu ở step 0 chỉ tra cứu DB (không có search_policy/manage_action cần tổng hợp prose)
+            // và sys đã điền xong responseTemplate (hoặc câu an toàn RBAC/CLARIFICATION) -> trả ngay trong 1 lượt LLM!
+            boolean allStructuredQueries = !calls.isEmpty() && calls.stream()
+                    .allMatch(c -> com.attendance.module.chatbot.engine.tool.StructuredQueryTool.TOOL_NAME.equals(c.name()));
+            if (step == 0 && allStructuredQueries && toolCtx.getSinglePassReply() != null) {
+                CanonicalTurnBundle bundle = toolCtx.toCanonicalTurnBundle();
+                String singlePassReply = toolCtx.getSinglePassReply();
+                log.info("[UNIFIED_TOOL_CALL] Single-Pass Template Render thành công ở step 0 (outcome={}, 1 lượt LLM duy nhất).",
+                        toolCtx.getCapturedTemplateOutcome());
+                publishLearningEvent(currentUser, userMessage, bundle, singlePassReply, allExecutedCalls,
+                        toolCtx.getCapturedTemplateSpec(), toolCtx.getCapturedTemplateEntity(), toolCtx.getCapturedTemplateOutcome());
+                return Optional.of(ChatResponse.builder()
+                        .reply(singlePassReply)
+                        .fallback(false)
+                        .sources(bundle.sources())
+                        .actionDraft(bundle.actionDraft())
+                        .contactAdvice(contactAdvice)
+                        .build());
+            }
         }
 
         CanonicalTurnBundle fallbackBundle = toolCtx.toCanonicalTurnBundle();
@@ -212,13 +232,26 @@ public class UnifiedAgentOrchestrator {
             CanonicalTurnBundle bundle,
             String finalReply,
             List<ToolCall> executedCalls) {
+        publishLearningEvent(currentUser, userMessage, bundle, finalReply, executedCalls, null, null, null);
+    }
+
+    private void publishLearningEvent(
+            User currentUser,
+            String userMessage,
+            CanonicalTurnBundle bundle,
+            String finalReply,
+            List<ToolCall> executedCalls,
+            com.attendance.module.chatbot.engine.learning.ResponseTemplateSpec templateSpec,
+            String templateEntity,
+            com.attendance.module.chatbot.engine.learning.StructuredTemplateRenderer.RenderOutcome templateOutcome) {
         if (eventPublisher == null || bundle == null || !bundle.hasDataOrPolicyOrAction()) {
             return;
         }
         try {
             Long uid = currentUser != null ? currentUser.getId() : null;
             eventPublisher.publishEvent(new ChatbotTurnCompletedEvent(
-                    uid, userMessage, bundle, finalReply, executedCalls, true, null, null));
+                    uid, userMessage, bundle, finalReply, executedCalls, true, null, null,
+                    templateSpec, templateEntity, templateOutcome));
         } catch (Exception ignored) {
         }
     }
@@ -234,6 +267,8 @@ public class UnifiedAgentOrchestrator {
                 4. Với quy chế/chính sách: nêu rõ Tên văn bản và Ngày hiệu lực từ kết quả search_policy; dùng "thời gian linh hoạt đầu giờ" thay cho "thời gian ân hạn".
                 5. Với yêu cầu tạo đơn không có trong danh sách hỗ trợ của manage_action: trả lời rõ hệ thống hiện chưa hỗ trợ, tuyệt đối không ép sang loại đơn khác.
                 6. Không hiển thị Mã nhân viên / ID cạnh tên; tuân thủ kết quả phân quyền từ Core Tool.
+                7. Kể cả khi tên/email của một người, phòng ban hoặc chi nhánh đã xuất hiện ở lượt hội thoại trước, khi người dùng hỏi tiếp thông tin/liên hệ/chi tiết về thực thể đó (vd: "người này", "anh/chị này", "phòng đó"), BẮT BUỘC vẫn phải gọi Tool `execute_structured_query` (truyền rõ `entity`, `origin`, `targetName`, `aspects`) để lấy đầy đủ dữ liệu chuẩn từ CSDL thay vì trả lời chay từ lịch sử chat.
+                8. Khi gọi `execute_structured_query` cho câu hỏi tra cứu dữ liệu đơn thuần (không cần đọc quy chế), KHUYẾN KHÍCH truyền kèm `responseTemplate` gồm `hasDataTemplate` (`intro`, `clauses` theo từng `Entity.aspect`, `outro`) và `noDataTemplate` (`emptyText`, `suggestion`) dùng placeholder `{{Entity.aspect}}` / `{{TARGET_NAME}}` / `{{TIME_WINDOW}}` để hệ thống tự điền dữ kiện thật sau RBAC và phản hồi ngay trong 1 lượt.
                 """.formatted(today);
     }
 }

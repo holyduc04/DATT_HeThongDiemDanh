@@ -23,6 +23,7 @@ import com.attendance.module.chatbot.service.contract.QueryExecutionPort;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -187,6 +188,9 @@ public class QueryPlanExecutor implements QueryExecutionPort {
         this.branchRepository = branchRepository;
     }
 
+    // [TX_BOUNDARY] Giữ JPA Session cục bộ ~20ms cho toàn bộ bước đọc thực thể/lazy proxy (JobTitle, Department, Branch...)
+    // mà KHÔNG giữ connection MySQL lúc chờ HTTP LLM bên ngoài.
+    @Transactional(readOnly = true)
     public ExecutionResult execute(String rawQuery, User currentUser) {
         if (currentUser != null && currentUser.getId() != null && conversationEntityMemory != null
                 && rawQuery != null && DISAMBIGUATION_CONTINUE_PATTERN.matcher(rawQuery).find()) {
@@ -266,6 +270,7 @@ public class QueryPlanExecutor implements QueryExecutionPort {
      * Thực thi truy vấn CSDL hoàn toàn nội bộ (KHÔNG gọi LLM lồng nhau trong compiler).
      * Dùng cho StructuredQueryTool (Online Tool Calling) và luồng Offline tốc độ cao.
      */
+    @Transactional(readOnly = true)
     public ExecutionResult executeDeterministic(String rawQuery, User currentUser) {
         if (compiler == null) {
             return execute(rawQuery, currentUser);

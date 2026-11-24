@@ -91,6 +91,78 @@ public class ResponseStyleDistiller {
     }
 
     @Transactional
+    public void distillStructuredTemplate(
+            String entityType,
+            StructuredTemplateRenderer.RenderOutcome outcome,
+            ResponseTemplateSpec spec) {
+        if (patternRepository == null || spec == null
+                || outcome == StructuredTemplateRenderer.RenderOutcome.BYPASSED_SAFETY) {
+            return;
+        }
+        String entity = (entityType != null && !entityType.isBlank()) ? entityType.trim().toUpperCase() : "USER";
+
+        // 1. Tách lưu từng mảnh có dữ liệu: intro, từng clause theo aspect, outro
+        if (spec.hasDataTemplate() != null && outcome != StructuredTemplateRenderer.RenderOutcome.EMPTY_RESULT) {
+            var h = spec.hasDataTemplate();
+            savePiece("PIECE_INTRO:" + entity, h.intro(), "{{USER.fullName}}");
+            for (var entry : h.clauses().entrySet()) {
+                if (entry.getKey() != null && !entry.getKey().isBlank()) {
+                    savePiece("PIECE_CLAUSE:" + entry.getKey().trim(), entry.getValue(), "{{" + entry.getKey().trim() + "}}");
+                }
+            }
+            savePiece("PIECE_OUTRO:" + entity, h.outro(), "");
+        }
+
+        // 2. Lưu mảnh báo không có dữ liệu (nhóm B1 - EMPTY_RESULT)
+        if (spec.noDataTemplate() != null && spec.noDataTemplate().isUsable()) {
+            String emptyPiece = spec.noDataTemplate().emptyText();
+            if (spec.noDataTemplate().suggestion() != null && !spec.noDataTemplate().suggestion().isBlank()) {
+                emptyPiece = emptyPiece + "\n\n" + spec.noDataTemplate().suggestion();
+            }
+            savePiece("PIECE_EMPTY:" + entity, emptyPiece, "{{TARGET_NAME}}");
+        }
+    }
+
+    private void savePiece(String signature, String rawText, String requiredPlaceholder) {
+        if (rawText == null || rawText.isBlank()) return;
+        String scrubbed = scrubber.scrubToPattern(rawText.trim());
+        if (scrubbed == null || scrubbed.isBlank() || scrubber.containsRawPii(scrubbed)) {
+            return;
+        }
+        try {
+            Optional<ChatbotResponsePattern> existingOpt =
+                    patternRepository.findFirstBySituationSignatureAndTemplateTextAndIsActiveTrue(signature, scrubbed);
+            if (existingOpt.isPresent()) {
+                ChatbotResponsePattern p = existingOpt.get();
+                int nextUsage = (p.getUsageCount() != null ? p.getUsageCount() : 0) + 1;
+                int nextPos = (p.getPositiveFeedback() != null ? p.getPositiveFeedback() : 0) + 1;
+                int neg = p.getNegativeFeedback() != null ? p.getNegativeFeedback() : 0;
+                p.setUsageCount(nextUsage);
+                p.setPositiveFeedback(nextPos);
+                p.setQualityScore(computeQualityScore(nextPos, neg));
+                if (nextUsage >= AUTO_VERIFY_THRESHOLD && neg == 0) {
+                    p.setIsVerified(true);
+                }
+                patternRepository.save(p);
+                return;
+            }
+            patternRepository.save(ChatbotResponsePattern.builder()
+                    .situationSignature(signature)
+                    .templateText(scrubbed)
+                    .requiredPlaceholders(requiredPlaceholder != null ? requiredPlaceholder : "")
+                    .usageCount(1)
+                    .positiveFeedback(1)
+                    .negativeFeedback(0)
+                    .qualityScore(1.0)
+                    .isVerified(false)
+                    .isActive(true)
+                    .build());
+        } catch (Exception e) {
+            log.debug("[SELF_LEARNING] Bỏ qua lưu mảnh '{}' do lỗi: {}", signature, e.getMessage());
+        }
+    }
+
+    @Transactional
     public void recordNegativeFeedback(Long patternId) {
         if (patternRepository == null || patternId == null) {
             return;

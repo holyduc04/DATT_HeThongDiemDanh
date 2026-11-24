@@ -1,5 +1,51 @@
 # Core Backend Changelog
 
+2026-11-24 ; Feat & Perf - Single-Pass Model Analysis + Structured Response Template (`hasDataTemplate`/`noDataTemplate`) & Tự Học Tách Mảnh (`282/282 PASS`)
+
+#### Mô tả:
+- **`ResponseTemplateSpec` & `StructuredTemplateRenderer` (`engine/learning/`):**
+  - Hợp đồng khuôn mẫu 2 nhánh (`hasDataTemplate`: `intro`, `clauses[Entity.aspect]`, `itemClause`, `outro`; `noDataTemplate`: `emptyText`, `suggestion`) dùng placeholder chuẩn `{{Entity.aspect}}`, `{{TARGET_NAME}}`, `{{TIME_WINDOW}}`.
+  - Xử lý tường minh 2 nhóm:
+    - **Có dữ liệu (Full / Partial / Partial-RBAC):** điền dữ kiện thật sau RBAC vào từng mảnh `clauses`, tự nối thêm field bị Model quên (Zero-Fact-Loss), bỏ qua field bị chặn quyền và gắn thông báo phân quyền.
+    - **Không có dữ liệu:** `EMPTY_RESULT` dùng `noDataTemplate.emptyText` + `suggestion`; `UNAUTHORIZED` toàn phần, `CLARIFICATION`, `DATA_CONFLICT` bỏ qua hoàn toàn template để dùng câu chuẩn an toàn của `sys`.
+  - Van an toàn cuối: nếu còn bất kỳ `{{...}}` chưa được điền -> fallback về `ConversationReplyComposer.compose(result)`.
+- **Single-Pass 1 lượt LLM (`StructuredQueryTool`, `ToolExecutionContext`, `UnifiedAgentOrchestrator`):**
+  - Mở rộng `StructuredQueryTool.getSpec()` nhận kèm `responseTemplate`; khi ở step 0 chỉ có `execute_structured_query` và `sys` đã render xong (hoặc trả câu an toàn RBAC/CLARIFICATION), `UnifiedAgentOrchestrator` short-circuit trả ngay cho user trong **1 lượt LLM duy nhất** (không gọi LLM lượt 2).
+- **Tự học tách từng mảnh ý (`ResponseStyleDistiller`, `LearnedResponseRenderer`, `AsyncLearningListener`, `ChatbotTurnCompletedEvent`):**
+  - Lưu riêng từng mảnh `PIECE_INTRO:<entity>`, `PIECE_CLAUSE:<aspect>`, `PIECE_OUTRO:<entity>`, `PIECE_EMPTY:<entity>` vào bảng `chatbot_response_patterns` (ẩn danh PII, tự verify sau 3 lượt không bị bác bỏ, không lưu nhánh `BYPASSED_SAFETY`).
+  - `LearnedResponseRenderer.composeFromLearnedPieces(...)` cho phép Offline ghép câu trả lời tự nhiên linh hoạt theo bất kỳ tổ hợp `aspect` nào và xoay vòng biến thể.
+- **Kiểm chứng:** `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test,com/attendance/controller/AdminControllerPaginationTest"` -> **282/282 PASS** (`0` failures, `0` errors, `0` skipped), gồm 5 test case mới trong `SinglePassStructuredTemplateTest`.
+
+---
+
+2026-11-23 ; Fix & Perf - Context Propagation Cho Virtual Threads, Write-Behind Normalized History Cache, RAM Entity Index & Sửa Lỗi Jackson `TimeWindow` (`277/277 PASS`)
+
+#### Mô tả:
+- **`AsyncConfig.chatbotParallelExecutor`:** Bọc wrapper tự động truyền `conversationId` từ thread cha sang Virtual Thread con và dọn trong `finally`, khắc phục triệt để lỗi mất ngữ cảnh (`COLD_START`) khi chạy song song trên Virtual Threads.
+- **Write-Behind Normalized History Cache (`ConversationEntityMemory`, `PolicyChatService`):**
+  - Bổ sung `hasValidTurnsCache(...)` (TTL 30 phút), `appendTurnToCache(...)` (tối đa 10 lượt gần nhất), `currentConversationId()` và `@JsonCreator` + `@JsonIgnoreProperties(ignoreUnknown = true)` trên `TurnSnapshot`.
+  - Đầu lượt đọc thẳng lịch sử chuẩn hóa từ RAM (0 query `chat_turns`/`loadFocus` khi cache còn hiệu lực); cuối lượt cập nhật ngay RAM cache trước khi trả user rồi đẩy ghi MySQL xuống `@Async`.
+- **`EntitySchemaRegistry`:** Bổ sung RAM Entity Identity Index (TTL 5 phút) giúp `extractMentionedEntities(...)` chạy `< 1ms` không query `findAll()` lặp lại mỗi lượt.
+- **`TimeWindow`:** Bổ sung `@JsonIgnoreProperties(ignoreUnknown = true)` + `@JsonCreator` khắc phục lỗi Jackson `UnrecognizedPropertyException` trên field ảo `"singleDay"` khi `ChatConversationService.loadFocus(...)` khôi phục `TurnSnapshot` từ DB.
+- **Cắt triệt để LLM lồng nhau, Structured Query Tool trục dọc & Vòng tự học Teacher–Student (`StructuredQueryTool`, `AttributeKey`, `ActionManagementTool`, `GenericActionNluService`, `SemanticConditionCompiler`, `PolicyChatService`):**
+  - `StructuredQueryTool`: mở rộng `ToolSpec` nhận trực tiếp tham số cấu trúc trục dọc (`entity`, `origin`, `targetName`, `aspects`, `queryOp`, `timeScope`) từ Online Model -> dựng thẳng `StructuredQueryPlan` chạy vào `QueryPlanExecutor`, bỏ qua hoàn toàn bước dịch ngược qua regex; không âm thầm đổi về `USER_FULL_NAME` nếu `aspects` được truyền tường minh mà không khớp schema.
+  - `AttributeKey.fromLegacyOrVertical(...)`: bổ sung ánh xạ trục dọc thông minh khi Online Model gắn prefix entity gốc (`USER.baseSalary`, `USER.leaveBalance`) thay vì domain phụ (`PAYROLL.baseSalary`, `LEAVE.balance`), đảm bảo kiểm quyền RBAC chạy đúng `AttributeKey` thay vì rơi về danh bạ công vụ.
+  - `SemanticConditionCompiler.compileDeterministic(...)`: ưu tiên recall các `ChatbotExemplar` đã được Online Model dạy & xác minh (`is_verified=true`, cosine $\ge 0.88$) trước khi rơi về bộ phân tích regex/vector mặc định.
+  - `ActionManagementTool`: mọi `actionCode` hợp lệ từ Tool Calling luôn đi thẳng `orchestrateStructured(...)` (0 LLM NLU lần 2 cho mọi loại đơn).
+  - `GenericActionNluService.extractExplicitDates(...)`: chuẩn hóa Unicode không dấu chung cho mọi mốc ngày tương đối (`ngay mai`, `mai`, `ngay kia`, `hom nay`, `hom qua`).
+  - `PolicyChatService`: nâng mặc định `attendance.chatbot.online-timeout-ms=8000` (đủ cho 2 lượt Tool Calling thật mà vẫn chặn treo mạng), bỏ Hedged Offline lồng nhau về kiến trúc Thread Phẳng 3 tầng (HTTP Thread -> 1 tầng Virtual Threads -> Async Pool).
+- **Sửa lỗi `LazyInitializationException` & tối ưu warm-up vector (`QueryPlanExecutor`, `SemanticConditionCompiler`):**
+  - `QueryPlanExecutor`: gắn `@Transactional(readOnly = true)` lên `execute(...)` và `executeDeterministic(...)` để chấm dứt lỗi `could not initialize proxy [JobTitle] - no Session` khi đọc lazy entity trên Virtual Thread.
+  - `SemanticConditionCompiler`: chuyển `ensureVectors()` từ 80+ lần gọi `embedQuery(...)` nối tiếp sang 1 lần `embedBatch(...)` duy nhất và warm-up bất đồng bộ trên `chatbotAsyncExecutor` khi ứng dụng khởi động (`ApplicationReadyEvent`), xóa bỏ cú treo ~18s ở lượt đầu; sửa quy tắc đồng vị ngữ tiếng Việt (`nhân viên X`, `giám đốc X`, `quản lý X` đứng ngay trước tên riêng không có `"của"`) để không hiểu nhầm thành quan hệ `[DEPARTMENT, MEMBERS]`; thay danh sách cụm đại từ cứng ở `CONTEXT_USER_PATTERN`/`CONTEXT_DEPT_PATTERN`/`CONTEXT_BRANCH_PATTERN` bằng quy tắc ngữ pháp chỉ từ tiếng Việt tổng quát (`[danh từ thực thể] + [này|đó|ấy|kia|trên|vừa nêu|vừa nhắc]`, hỗ trợ `anh/chị này`, `sếp này`, `phòng này`...).
+  - `UnifiedAgentOrchestrator`: bổ sung nguyên tắc #7 trong system prompt yêu cầu Online Model bắt buộc gọi `execute_structured_query` khi user hỏi tiếp chi tiết/liên hệ thực thể đã xuất hiện ở lượt trước thay vì tự trả lời chay (tránh rớt về Offline không cần thiết).
+- **Kiểm chứng:** `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test,com/attendance/controller/AdminControllerPaginationTest"` -> **277/277 PASS** (`0` failures, `0` errors, `0` skipped), bổ sung 4 kịch bản thực tế đa lượt Full Real Engine trên Virtual Threads trong `ChatbotScenarioEvaluationTest`:
+  1. Tạo đơn xin nghỉ không có ca -> nối tiếp hỏi người quản lý, phòng ban, nhập nhằng nhiều phòng ban + Teacher–Student exemplar recall + `TurnSnapshot` JSON round-trip.
+  2. Khám phá tổ chức: Trụ sở chính -> phòng ban trực thuộc -> nhập nhằng 2 phòng ban -> chốt `Phòng Nhân sự` -> hỏi email nối tiếp + `StructuredQueryTool` JSON trực tiếp.
+  3. Đang tạo đơn xin nghỉ có ca -> chen ngang hỏi trưởng phòng -> hỏi liên hệ người này -> chuyển về `SELF` (`phòng ban của tôi`) -> câu apposition `"nhân viên Nguyễn Minh Anh"` chạy 100% Offline.
+  4. Guardrail phân quyền & riêng tư: chặn `USER.baseSalary` & `USER.leaveBalance` của người khác qua `DataScopeService`, chỉ mở danh bạ công vụ công khai (email, chức danh) và không lộ SĐT cá nhân.
+
+---
+
 2026-11-22 ; Perf & Feat - Song Song Hóa Core Chatbot (Virtual Threads), Cắt LLM Lồng Nhau, Hot RAM Cache & Hệ Thống Tự Học `@Async`
 
 #### Mô tả:

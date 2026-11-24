@@ -65,7 +65,16 @@ public class AsyncLearningListener {
                         event.bundle().situationSignature()
                 );
             }
-            responseStyleDistiller.distill(event.bundle(), event.finalReply());
+            if (event.responseTemplateSpec() != null
+                    && event.templateOutcome() != StructuredTemplateRenderer.RenderOutcome.BYPASSED_SAFETY) {
+                responseStyleDistiller.distillStructuredTemplate(
+                        event.templateEntityType(),
+                        event.templateOutcome(),
+                        event.responseTemplateSpec()
+                );
+            } else {
+                responseStyleDistiller.distill(event.bundle(), event.finalReply());
+            }
         } catch (Exception e) {
             log.debug("[SELF_LEARNING] Lỗi nền khi xử lý ChatbotTurnCompletedEvent: {}", e.getMessage());
         }

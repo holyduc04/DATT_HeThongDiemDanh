@@ -392,6 +392,15 @@ public enum AttributeKey {
                     return Optional.of(key.canonical());
                 }
             }
+            // Fallback trục dọc thông minh: khi LLM gắn prefix entity gốc (vd: USER.baseSalary, USER.leaveBalance)
+            // thay vì domain phụ (PAYROLL.baseSalary, LEAVE.balance), tự ánh xạ theo aspectKey hoặc tên enum chuẩn.
+            for (AttributeKey key : values()) {
+                if (key.isLegacyAlias()) continue;
+                if (normalizeAspectToken(key.aspectKey).equals(normalizedAspect)
+                        || normalizeAspectToken(key.name()).equals(normalizedAspect)) {
+                    return Optional.of(key);
+                }
+            }
             return Optional.empty();
         }
 

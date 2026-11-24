@@ -734,18 +734,44 @@ public class EntitySchemaRegistry {
         return aliases;
     }
 
+    private record IndexedEntityIdentity(EntityType type, Long id, String displayName, List<String> lowerKeys) {}
+    private volatile List<IndexedEntityIdentity> cachedEntityIdentities = null;
+    private volatile long entityIdentityCacheExpiresAtMs = 0L;
+    private static final long ENTITY_IDENTITY_CACHE_TTL_MS = 5 * 60 * 1000L;
+
     /**
-     * [GENERIC_ENTITY_MEMORY] Quét tổng quát MỌI thực thể đang có trong hệ thống (User, Department, Branch,
-     * Shift, LeaveType, Policy, JobTitle, AnnualLeavePeriod...) xuất hiện trong câu trả lời
-     * dựa trực tiếp trên các EntitySchemaDescriptor đã đăng ký — không hardcode riêng cho User hay 1 case nào.
+     * [GENERIC_ENTITY_MEMORY + PERF] Quét tổng quát MỌI thực thể đang có trong hệ thống (User, Department, Branch,
+     * Shift, LeaveType, Policy, JobTitle, AnnualLeavePeriod...) xuất hiện trong câu trả lời.
+     * Sử dụng RAM cache (TTL 5 phút) để chạy trong < 1ms mà không query DB lặp lại mỗi lượt chat.
      */
     public Map<EntityType, List<com.attendance.module.chatbot.engine.subject.EntityRef>> extractMentionedEntities(String text) {
         if (text == null || text.isBlank() || schemaRegistry.isEmpty()) {
             return Collections.emptyMap();
         }
         String lowerText = text.toLowerCase(Locale.ROOT);
-        Map<EntityType, List<com.attendance.module.chatbot.engine.subject.EntityRef>> found = new EnumMap<>(EntityType.class);
+        List<IndexedEntityIdentity> index = getOrBuildEntityIdentityIndex();
+        if (index.isEmpty()) {
+            return Collections.emptyMap();
+        }
 
+        Map<EntityType, List<com.attendance.module.chatbot.engine.subject.EntityRef>> found = new EnumMap<>(EntityType.class);
+        for (IndexedEntityIdentity item : index) {
+            boolean matched = item.lowerKeys().stream().anyMatch(lowerText::contains);
+            if (matched) {
+                found.computeIfAbsent(item.type(), k -> new ArrayList<>())
+                        .add(new com.attendance.module.chatbot.engine.subject.EntityRef(item.id(), item.type(), item.displayName()));
+            }
+        }
+        return found;
+    }
+
+    private List<IndexedEntityIdentity> getOrBuildEntityIdentityIndex() {
+        long now = System.currentTimeMillis();
+        List<IndexedEntityIdentity> snapshot = this.cachedEntityIdentities;
+        if (snapshot != null && now < this.entityIdentityCacheExpiresAtMs) {
+            return snapshot;
+        }
+        List<IndexedEntityIdentity> built = new ArrayList<>();
         for (Map.Entry<EntityType, EntitySchemaDescriptor> entry : schemaRegistry.entrySet()) {
             EntityType type = entry.getKey();
             EntitySchemaDescriptor desc = entry.getValue();
@@ -758,7 +784,6 @@ public class EntitySchemaRegistry {
             if (instances == null || instances.isEmpty()) {
                 continue;
             }
-            List<com.attendance.module.chatbot.engine.subject.EntityRef> matchedRefs = new ArrayList<>();
             for (Object rawEntity : instances) {
                 Object entity = unproxy(rawEntity);
                 if (entity == null) continue;
@@ -767,18 +792,19 @@ public class EntitySchemaRegistry {
                 List<String> keys = extractMatchableIdentifiers(entity);
                 if (keys.isEmpty()) continue;
                 String displayName = keys.get(0);
-                boolean matched = keys.stream()
+                List<String> lowerKeys = keys.stream()
                         .filter(k -> k != null && k.length() >= 3)
-                        .anyMatch(k -> lowerText.contains(k.toLowerCase(Locale.ROOT)));
-                if (matched) {
-                    matchedRefs.add(new com.attendance.module.chatbot.engine.subject.EntityRef(id, type, displayName));
+                        .map(k -> k.toLowerCase(Locale.ROOT))
+                        .distinct()
+                        .toList();
+                if (!lowerKeys.isEmpty()) {
+                    built.add(new IndexedEntityIdentity(type, id, displayName, lowerKeys));
                 }
             }
-            if (!matchedRefs.isEmpty()) {
-                found.put(type, matchedRefs);
-            }
         }
-        return found;
+        this.cachedEntityIdentities = List.copyOf(built);
+        this.entityIdentityCacheExpiresAtMs = now + ENTITY_IDENTITY_CACHE_TTL_MS;
+        return this.cachedEntityIdentities;
     }
 
     private List<String> extractMatchableIdentifiers(Object entity) {
