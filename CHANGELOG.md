@@ -1,5 +1,20 @@
 # Changelog
 
+2026-11-24 ; Feat & Docs - Bản Nháp Hội Tụ 2 Nhịp (`TurnDraftBoard` / `SituationalContextResolver`) & Bản Kiến Trúc Tương Tác `docs/architecture/chatbot-engine-interactive-explorer.html` (`301/301 PASS`)
+
+#### Mô tả:
+- **Backend (`core-backend`):** Triển khai cơ chế **Bản Nháp Hội Tụ 2 Nhịp** (`TurnDraftBoard`, `DraftSlot`, `SlotSealState`, `InquiryResolutionMode`, `SituationalContextResolver`) trên nền 6 khối kiến trúc Chatbot Engine, hợp nhất khóa sổ sớm `Fast Seal` ở Nhịp 1 cho ~80% câu hỏi tra cứu thẳng với bồi phụ thuộc ngữ cảnh (`ConversationEntityMemory`) và phụ thuộc hành động (`ActionRegistry.getAuthorizedContracts`) ở Nhịp 2 cho ~20% câu hỏi tình huống/chạm biên, kèm kiểm thử `TurnDraftBoardTwoPassConvergenceTest` (**301/301 PASS**).
+- **Tài liệu kiến trúc tương tác (`docs/architecture/chatbot-engine-interactive-explorer.html`):** Tạo bản kiến trúc tổng quát thao tác được (self-contained HTML/CSS/JS tiếng Việt, không phụ thuộc CDN ngoài) mô phỏng trực quan 6 Khối Kiến Trúc, Vòng lặp Bản Nháp 2 Nhịp (`OPEN -> PRIMARY_FILLED -> SEALED`), 4 Chốt Kiểm Chứng, cấu trúc RAM (`ConversationEntityMemory`, `ExemplarMemoryIndex`, `StyleBucketRegistry`, `ActionRegistry`) và 6 kịch bản thực tế chạy từng bước (Step-by-Step / Auto-Play / Click-to-Inspect JSON Payload).
+
+---
+
+2026-11-24 ; Docs - Bổ Sung Quy Tắc Chốt Phương Án Trước Khi Sửa Code Trong `AGENTS.md`
+
+#### Mô tả:
+- Cập nhật mục 5 của `AGENTS.md`: bắt buộc trình bày rõ phương án thiết kế và chỉ sửa code sau khi người dùng xác nhận chốt phương án với các thay đổi kiến trúc, logic mới hoặc yêu cầu đang thảo luận.
+
+---
+
 2026-11-15 ; Refactor - Kiến Trúc SOLID Tách Biệt Vai Trò Model & Core Cho Chatbot (313/313 PASS)
 
 #### Mô tả:

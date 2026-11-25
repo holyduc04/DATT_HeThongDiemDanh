@@ -16,7 +16,7 @@ Quy tắc chung cho mọi agent làm việc trong repository. Tra cứu theo nh�
 2. Trước khi sửa repository, đọc `.agent/ISSUE_LOOP/README.md` và tra `.agent/ISSUE_LOOP/issue-log.md` theo module/tag liên quan.
 3. Đọc `memory/README.md`; mở memory theo miền khi có quyết định hoặc quy tắc liên quan.
 4. Đọc hướng dẫn chuyên biệt được `.agent/README.md` chỉ đến. Với cấu trúc code, dùng CodeGraph/codebase-memory nếu index đang khả dụng; dùng `rg` cho chuỗi literal, config, Markdown và khi graph thiếu coverage.
-5. Thực hiện yêu cầu rõ ràng mà không hỏi xác nhận lại. Hỏi khi thiếu thông tin làm thay đổi đáng kể giải pháp/phạm vi hoặc có thao tác ngoài repository cần người dùng quyết định.
+5. **Không tự ý sửa code khi chưa chốt phương án với người dùng:** Với mọi thay đổi kiến trúc, thay đổi logic mới, hoặc khi đang thảo luận phân tích lỗi/hướng đi, bắt buộc phải trình bày rõ phương án thiết kế và **chỉ sửa code sau khi người dùng xác nhận chốt phương án**. Chỉ thực hiện thẳng khi người dùng đã chốt rõ phương án hoặc giao yêu cầu kỹ thuật cụ thể không có sự mơ hồ về giải pháp/phạm vi.
 6. Xác minh tương xứng với thay đổi; cập nhật tài liệu có thẩm quyền và changelog trước khi bàn giao.
 
 ## Hướng dẫn theo phạm vi

@@ -95,6 +95,7 @@ public class ChatbotExecutionRouter {
     private AsyncLearningListener asyncLearningListener;
 
     private final ConcurrentHashMap<Long, LastTurnRecord> lastTurnByUser = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, String> lastRejectedOriginalQueryByUser = new ConcurrentHashMap<>();
     private Clock clock = Clock.systemUTC();
 
     @Autowired
@@ -148,9 +149,42 @@ public class ChatbotExecutionRouter {
         return userId != null ? Optional.ofNullable(lastTurnByUser.get(userId)) : Optional.empty();
     }
 
+    /**
+     * Gắn ngược {@code exemplarId} vừa được chưng cất ở nền sau lượt {@code ONLINE} vào {@code lastTurnByUser},
+     * giúp lượt kế tiếp nếu user chê sai ({@code EXPLICIT} rejection) có thể phạt & xóa sạch ngay mẫu sai vừa sinh ra.
+     */
+    public void attachLearnedExemplar(Long userId, String userMessage, Long exemplarId) {
+        if (userId == null || exemplarId == null) {
+            return;
+        }
+        lastTurnByUser.computeIfPresent(userId, (uid, existing) -> {
+            if (existing.exemplarId() != null) {
+                return existing;
+            }
+            if (userMessage != null && existing.userMessage() != null
+                    && !normalizeSimple(userMessage).equals(normalizeSimple(existing.userMessage()))) {
+                return existing;
+            }
+            return new LastTurnRecord(existing.userMessage(), exemplarId, existing.patternIds(), existing.timestamp());
+        });
+    }
+
+    /**
+     * Lấy và tiêu thụ câu hỏi gốc của lượt bị user bác bỏ (sạch, không chứa từ chê),
+     * dùng để học lại công thức đúng sau khi lượt {@code ONLINE_RECOVERY} thành công.
+     */
+    public Optional<String> consumeRejectedOriginalQuery(Long userId) {
+        if (userId == null) {
+            return Optional.empty();
+        }
+        String q = lastRejectedOriginalQueryByUser.remove(userId);
+        return (q != null && !q.isBlank()) ? Optional.of(q) : Optional.empty();
+    }
+
     public void clearLastTurn(Long userId) {
         if (userId != null) {
             lastTurnByUser.remove(userId);
+            lastRejectedOriginalQueryByUser.remove(userId);
         }
     }
 
@@ -231,6 +265,11 @@ public class ChatbotExecutionRouter {
         if (prev == null || prev.userMessage() == null || prev.timestamp() == null) {
             return false;
         }
+        // Chỉ coi hỏi lặp trong 60s là bác bỏ ngầm khi lượt trước thực sự chạy mẫu Offline đã học
+        // (nếu lượt trước là ONLINE hoặc PUBLIC_POLICY_CACHE thì không kích hoạt rejection).
+        if (prev.exemplarId() == null && prev.patternIds().isEmpty()) {
+            return false;
+        }
         long elapsedSeconds = Duration.between(prev.timestamp(), clock.instant()).getSeconds();
         if (elapsedSeconds < 0 || elapsedSeconds > IMPLICIT_REASK_WINDOW_SECONDS) {
             return false;
@@ -251,6 +290,9 @@ public class ChatbotExecutionRouter {
         LastTurnRecord prev = lastTurnByUser.remove(userId);
         if (prev == null) {
             return;
+        }
+        if (prev.userMessage() != null && !prev.userMessage().isBlank() && !isExplicitRejection(prev.userMessage())) {
+            lastRejectedOriginalQueryByUser.put(userId, prev.userMessage());
         }
         if (prev.exemplarId() != null && toolRecipeDistiller != null) {
             toolRecipeDistiller.recordNegativeFeedback(prev.exemplarId());

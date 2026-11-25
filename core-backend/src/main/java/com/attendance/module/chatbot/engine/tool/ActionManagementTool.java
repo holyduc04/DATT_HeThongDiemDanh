@@ -5,6 +5,7 @@ import com.attendance.module.auth.service.DataScopeService;
 import com.attendance.module.chatbot.dto.ChatResponse;
 import com.attendance.module.chatbot.engine.action.ActionContract;
 import com.attendance.module.chatbot.engine.action.ActionRegistry;
+import com.attendance.module.chatbot.engine.context.DraftSlot;
 import com.attendance.module.chatbot.service.GenericActionOrchestrator;
 import com.attendance.module.chatbot.service.client.ToolSpec;
 import com.attendance.module.chatbot.service.contract.ActionStateEnvelope;
@@ -107,6 +108,23 @@ public class ActionManagementTool implements ChatbotTool {
                     + "Các loại yêu cầu bạn có thể thực hiện gồm: **" + supportedList + "**.";
             String toolUnsupported = "UNSUPPORTED_ACTION: Hệ thống hiện chưa hỗ trợ loại tác vụ '" + actionCode
                     + "'. Các loại được hỗ trợ gồm: " + actionRegistry.buildCapabilitySummaryPrompt(context.getCurrentUser(), dataScopeService);
+            ToolExecutionContext.CallMeta callMeta = context.currentCallMeta();
+            DraftSlot unsupportedSlot = context.getDraftBoard().openSlot(
+                    callMeta.callId(),
+                    callMeta.orderIndex(),
+                    DraftSlot.SlotDomainType.ACTION_LIFECYCLE,
+                    "ACTION",
+                    utterance
+            );
+            unsupportedSlot.fillPrimaryEvidence(
+                    com.attendance.module.chatbot.engine.learning.StructuredTemplateRenderer.BlockOutcome.HAS_DATA,
+                    userFriendlyUnsupported,
+                    null,
+                    false,
+                    null,
+                    false
+            );
+            context.getDraftBoard().convergeSlot(unsupportedSlot, null);
             context.setActionEnvelope(new ActionStateEnvelope(
                     actionCode, actionCode, "UNSUPPORTED", null, List.of(), List.of(), userFriendlyUnsupported));
             return toolUnsupported;
@@ -119,6 +137,23 @@ public class ActionManagementTool implements ChatbotTool {
                     || !dataScopeService.canAccessUser(context.getCurrentUser().getId(), reqPerm))) {
             String userFriendlyUnauthorized = "Bạn không có quyền thực hiện tác vụ **" + contractOpt.get().getTitle() + "**.";
             String toolUnauthorized = "UNAUTHORIZED_ACTION: Bạn không có quyền thực hiện tác vụ '" + contractOpt.get().getTitle() + "'.";
+            ToolExecutionContext.CallMeta callMeta = context.currentCallMeta();
+            DraftSlot unauthSlot = context.getDraftBoard().openSlot(
+                    callMeta.callId(),
+                    callMeta.orderIndex(),
+                    DraftSlot.SlotDomainType.ACTION_LIFECYCLE,
+                    "ACTION",
+                    utterance
+            );
+            unauthSlot.fillPrimaryEvidence(
+                    com.attendance.module.chatbot.engine.learning.StructuredTemplateRenderer.BlockOutcome.UNAUTHORIZED_FULL,
+                    userFriendlyUnauthorized,
+                    null,
+                    false,
+                    null,
+                    false
+            );
+            context.getDraftBoard().convergeSlot(unauthSlot, null);
             context.setActionEnvelope(new ActionStateEnvelope(
                     actionCode, contractOpt.get().getTitle(), "UNAUTHORIZED", null, List.of(), List.of(), userFriendlyUnauthorized));
             return toolUnauthorized;
@@ -142,6 +177,23 @@ public class ActionManagementTool implements ChatbotTool {
             return "NO_ACTION_CHANGE: Yêu cầu chưa kích hoạt thay đổi trạng thái đơn.";
         }
         ChatResponse actionRes = res.get();
+        ToolExecutionContext.CallMeta callMeta = context.currentCallMeta();
+        DraftSlot actionSlot = context.getDraftBoard().openSlot(
+                callMeta.callId(),
+                callMeta.orderIndex(),
+                DraftSlot.SlotDomainType.ACTION_LIFECYCLE,
+                "ACTION",
+                utterance
+        );
+        actionSlot.fillPrimaryEvidence(
+                com.attendance.module.chatbot.engine.learning.StructuredTemplateRenderer.BlockOutcome.HAS_DATA,
+                actionRes.getReply(),
+                null,
+                false,
+                null,
+                false
+        );
+        context.getDraftBoard().convergeSlot(actionSlot, null);
         ActionStateEnvelope envelope = new ActionStateEnvelope(
                 actionCode,
                 contractOpt.get().getTitle(),

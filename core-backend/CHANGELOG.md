@@ -1,5 +1,50 @@
 # Core Backend Changelog
 
+2026-11-25 ; Feat & Fix - Chính sách Phạm vi Domain Thống Nhất (`DomainScopePolicy`), Chuẩn hóa `entity + filter { self, userName, departmentName, branchName } + aspects` & Khép Kín Vòng Tự Học / Bác Bỏ (`312/312 PASS`)
+
+#### Mô tả:
+- **Quy chuẩn hoàn toàn theo Domain (`DomainScopePolicy`, `StructuredQueryTool`, `SemanticConditionCompiler`):**
+  - Thêm [DomainScopePolicy.java](core-backend/src/main/java/com/attendance/module/chatbot/engine/subject/DomainScopePolicy.java) làm nguồn sự thật duy nhất cho cả Online và Offline: tách bạch **Nhóm A — Domain Danh mục/Tổ chức** (`USER`, `DEPARTMENT`, `BRANCH`, `SHIFT`, `POLICY`, `JOB_TITLE`, mặc định `ALL` + `QueryOp.LIST`, không bao giờ mặc định `SELF`) với **Nhóm B — Domain Nghiệp vụ Cá nhân** (`ATTENDANCE`, `LEAVE`, `PAYROLL`, `ADJUSTMENT`, mặc định `SELF` khi hỏi cá nhân và `AUTHORIZED_SCOPE` + `LIST` khi có tín hiệu tập thể).
+  - Chuẩn hóa schema `StructuredQueryTool.specForUser`: bỏ tham số `origin` cũ gây rối, thay bằng `filter: { self, userName, departmentName, branchName }` cùng `entity` và `aspects` (giữ tương thích ngược `origin`/`targetName`); truyền cả câu hỏi gốc `context.getUserMessage()` để tránh mất lượng từ tập thể khi LLM tóm tắt câu hỏi.
+  - Bổ sung chốt lọc danh từ chung `DomainScopePolicy.sanitizeExplicitTargetName` dùng chung cho cả Online và Offline; sửa `SemanticConditionCompiler` không biến `JOB_TITLE` (vd `"Nhân viên"`) hoặc danh từ chung thành `SeedType.NAMED_USER`, đồng thời nhận diện câu tập thể về `ALL_TENANT`.
+- **Khép kín vòng đời Tự học & Bác bỏ (`ChatbotExecutionRouter`, `ToolRecipeDistiller`, `AsyncLearningListener`, `UnifiedAgentOrchestrator`):**
+  - `ToolRecipeDistiller.distill` trả về `exemplarId` vừa lưu để `AsyncLearningListener` gắn ngược vào `ChatbotExecutionRouter.attachLearnedExemplar(...)` (dùng `@Lazy` chống circular dependency), giúp xóa ngay mẫu sai vừa sinh từ lượt `ONLINE` nếu user bác bỏ ở lượt kế tiếp.
+  - Khi lượt `ONLINE_RECOVERY` thành công sau `EXPLICIT` rejection, dùng câu hỏi gốc sạch (`consumeRejectedOriginalQuery`) để học lại công thức đúng thay vì bỏ qua toàn bộ.
+  - Bổ sung quy tắc trong `UnifiedAgentOrchestrator`: luôn gọi Tool để lấy Ground Truth mới nhất, không tự chép lại từ lịch sử chat.
+- **Kiểm chứng:** Mở rộng `ChatbotAuditFixesVerificationTest` lên 11 test; chạy toàn bộ `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test,com/attendance/controller/AdminControllerPaginationTest"` -> **312/312 PASS** (`0` failures, `0` errors, `0` skipped).
+
+---
+
+2026-11-25 ; Fix & Hardening - Khắc phục toàn diện 13 lỗi rà soát Chatbot (P0 Domain Resolution & `RelationOp.MEMBERS`, Virtual-Thread `conversationScope`, `PublicPolicyAnswerCache` Isolation, `Single-Pass` Entity Guard, P1 `Implicit Re-ask` & Self-Learning, P2 Parity) (`308/308 PASS`)
+
+#### Mô tả:
+- **P0 — Sửa lỗi dữ liệu, định vị Domain và bảo mật cache:**
+  - `StructuredQueryTool` & `QueryPlanExecutor`: Chốt Kiểm Chứng 1 luôn ưu tiên `SeedOrigin.EXPLICIT_NAME` khi có `targetName` (chặn tuyệt đối lỗi LLM gửi `origin=SELF` đè tên phòng ban/chi nhánh); tự nối `SELF -> DEPARTMENT/BRANCH` khi hỏi phòng/chi nhánh của chính mình; tự gắn `RelationOp.MEMBERS` + `QueryOp.LIST` khi hỏi người liên hệ/nhân sự thuộc `DEPARTMENT`/`BRANCH`; `normalizePlan` chỉ gọt `MEMBERS` khi toàn bộ projection thuộc metadata phòng/chi nhánh.
+  - `AsyncConfig`, `PolicyChatService`, `UnifiedAgentOrchestrator`, `ConversationEntityMemory`: Propagate `conversationId` (`ThreadLocal conversationScope`) cùng `SecurityContext` sang `parallelExecutor` (Virtual Threads) để tránh lệch bucket bộ nhớ hội thoại; bổ sung `clearEntityFocus(userId)` thay cho `clear(userId)` tại `QueryPlanExecutor` để không xóa nhầm `turnsStore` và phiên Action.
+  - `UnifiedAgentOrchestrator` & `PolicyChatService`: Bảo vệ `PublicPolicyAnswerCache` ở nhánh `ONLINE_TOOL_CALLING` bằng cờ `publicPolicyCacheable` (chỉ cache khi 100% tool là `search_policy`, không có dữ kiện DB cá nhân/Action và không phải câu carry-over ngữ cảnh).
+  - `StructuredTemplateRenderer` & `StructuredQueryTool`: Không đánh nhầm `EMPTY_RESULT` cho `DEPARTMENT`/`BRANCH` khi `matchingUserIds` rỗng nhưng `rawAnswer` có dữ liệu; bảo toàn danh sách khi `LIST`; chống lệch thực thể ở `intro` và dịch `timeScope` sang tiếng Việt.
+- **P1 & P2 — Routing, Tự học, Ngữ cảnh và Đồng bộ Online/Offline:**
+  - `ChatbotExecutionRouter` & `ToolRecipeDistiller`: Chỉ kích hoạt `Implicit Re-ask Rejection` khi lượt trước dùng mẫu Offline học được (không phạt oan lượt `ONLINE`/`PUBLIC_POLICY_CACHE`); lần phạt đầu chỉ hạ `isVerified=false`, chưa tắt `isActive=false` vĩnh viễn; scrub `targetName` trước khi lưu `queryPlanJson`; cho phép auto-verify 1 lần với truy vấn `execute_structured_query` sạch.
+  - `PolicyChatService`, `QueryPlanExecutor`, `UnifiedAgentOrchestrator`, `EntitySchemaRegistry`, `ActionManagementTool`: Dùng chung `SituationalContextResolver.isSituationalInquiry` (bắt cả lỗi gõ nhẹ như `"nếi..."` nhưng vẫn giữ nhánh DB cho câu hỏi thực tế hôm nay như `"nay tôi..."`); không ghi oan Circuit Breaker khi LLM không gọi tool; mở rộng `captureMentionedEntities` quét cả câu hỏi user + không dấu/mã ngắn (`HR`, `IT`); đồng bộ nguồn ở ngưỡng mềm `0.38`, `Speculative Prefetch` cho câu tình huống, và mở/đóng `DraftSlot` ở nhánh `UNSUPPORTED_ACTION`.
+- **Kiểm chứng:** Bổ sung `ChatbotAuditFixesVerificationTest` (7 test kiểm chứng các ca P0/P1); chạy toàn bộ `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test,com/attendance/controller/AdminControllerPaginationTest"` -> **308/308 PASS** (`0` failures, `0` errors, `0` skipped).
+
+---
+
+2026-11-24 ; Feat - Bản Nháp Hội Tụ 2 Nhịp (`TurnDraftBoard` / `DraftSlot` / `SlotSealState`), Bồi Phụ Thuộc Tình Huống & Chạm Biên (`SituationalContextResolver`) & Bản Kiến Trúc Tương Tác (`301/301 PASS`)
+
+#### Mô tả:
+- **Bản Nháp Hội Tụ 2 Nhịp (`TurnDraftBoard`, `DraftSlot`, `SlotSealState`, `InquiryResolutionMode` tại `com.attendance.module.chatbot.engine.context`):**
+  - Chuẩn hóa vòng đời từng ô nháp `OPEN -> PRIMARY_FILLED -> SEALED` và vòng lặp hội tụ tối đa 2 nhịp `while (hasUnsealedSlots() && pass <= 2)` đồng nhất trên cả luồng Online (`UnifiedAgentOrchestrator`, `ToolExecutionContext`, `StructuredQueryTool`, `PolicySearchTool`, `ActionManagementTool`) lẫn luồng Offline (`PolicyChatService`).
+  - **Nhịp 1 (`pass == 1` — Primary Evidence & Fast Seal cho ~80% câu hỏi):** Thực thi các động cơ chuyên sâu (`QueryPlanExecutor`, `PolicyEmbeddingService`, `GenericActionOrchestrator`) qua Chốt Kiểm Chứng 1 (định vị thực thể/thời gian) & Chốt Kiểm Chứng 2 (Zero-Oracle RBAC Gate trước kiểm rỗng). Nếu ô thuộc diện `isSafetyBypass()` (`UNAUTHORIZED_FULL`, `CLARIFICATION`, `DATA_CONFLICT`), `ACTION_LIFECYCLE`, hoặc là ô `DATABASE_QUERY` / `DIRECT_MODE` không chạm trạng thái biên (`!hitBoundaryState`) -> đóng dấu `SEALED` ngay lập tức ở Nhịp 1 (`sealedAtPass = 1`), cô lập phạm vi từng ô trong câu ghép để ô danh bạ không bị nhiễm `ActionGuidance` của mệnh đề tình huống khác, giữ nguyên tốc độ Single-Pass 1 lượt LLM ở Online và `< 35ms` ở Offline.
+  - **Nhịp 2 (`pass == 2` — Bồi Phụ Thuộc Theo Tín Hiệu trên RAM `< 1ms` cho ~20% câu tình huống/chạm biên chưa `SEALED`):**
+    1. *Phụ thuộc ngữ cảnh (`SituationalContextResolver.resolveContextualPolicyQuery`):* Phát hiện đại từ chỉ định nối tiếp quy chế/tình huống (*"15 phút này"*, *"quy định đó"*, *"trường hợp này"*, *"việc này"*...), lột vỏ từ nhiễu giả định (`stripHypotheticalNoise`) và nối chủ đề lượt hỏi trước từ `ConversationEntityMemory` để tìm kiếm Hybrid RAG không bị tuột ngữ cảnh.
+    2. *Phụ thuộc hành động — Chốt Kiểm Chứng 3 (`SituationalContextResolver.resolveAuthorizedActionSupport`):* Khi là câu hỏi tình huống (`SITUATIONAL_MODE`) hoặc dữ kiện chạm biên (`hitBoundaryState`, vd: `LEAVE_BALANCE_ZERO` khi `LEAVE_BALANCE == 0 ngày`, hoặc `ATTENDANCE_UNRECORDED_OR_LATE` khi hỏi tình huống chưa điểm danh/đi muộn), tra động `ActionRegistry.getAuthorizedContracts(currentUser, dataScopeService)` theo ngữ cảnh riêng của từng `DraftSlot` để đính kèm các `ActionContract` hợp lệ khớp Domain + Token ngữ nghĩa vào hướng xử lý hỗ trợ của `DraftSlot`, rồi đóng dấu `SEALED` (`sealedAtPass = 2`).
+  - **Gom kết quả & Grounded Reasoning 3 tầng (Chốt Kiểm Chứng 4):**
+    - Khi `TurnDraftBoard.requiresGroundedReasoningSynthesis() == true` (câu `SITUATIONAL_MODE` hoặc có ô chạm biên hội tụ ở Nhịp 2 và không phải safety bypass), `UnifiedAgentOrchestrator` không cắt non ở step 0 để Online Model ở step 1 tổng hợp bản nháp theo đúng **Grounded Reasoning 3 tầng** (Tầng 1: Ground Truth -> Tầng 2: Applied Reasoning -> Tầng 3: Minh bạch ranh giới & gợi ý đơn từ `ActionRegistry`), đồng bộ với luồng Offline `PolicyChatService`.
+- **Kiểm chứng:** Bổ sung `TurnDraftBoardTwoPassConvergenceTest` (4 kịch bản kiểm chứng toàn diện Fast Seal Nhịp 1, Safety Bypass Zero-Oracle, bồi ngữ cảnh nối tiếp *"Nếu sau 15 phút này mà chưa điểm danh thì sao?"*, chạm biên `LEAVE_BALANCE == 0` và câu ghép 4 mệnh đề cô lập từng `DraftSlot` trên cả Online lẫn Offline); chạy toàn bộ `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test,com/attendance/controller/AdminControllerPaginationTest"` -> **301/301 PASS** (`0` failures, `0` errors, `0` skipped).
+
+---
+
 2026-11-24 ; Fix & Security - Policy RAG 3 Lớp (Hybrid Score Tổng Quát + Judge Header Tầng 2 `0.38`) & Chốt `UNAUTHORIZED_FULL` Ở `StructuredTemplateRenderer` (`297/297 PASS`)
 
 #### Mô tả:

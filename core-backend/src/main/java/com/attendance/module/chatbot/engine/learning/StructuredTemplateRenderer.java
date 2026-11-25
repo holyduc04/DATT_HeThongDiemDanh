@@ -2,8 +2,11 @@ package com.attendance.module.chatbot.engine.learning;
 
 import com.attendance.module.chatbot.engine.executor.QueryPlanExecutor;
 import com.attendance.module.chatbot.engine.logic.AttributeKey;
+import com.attendance.module.chatbot.engine.logic.QueryOp;
+import com.attendance.module.chatbot.engine.subject.EntityType;
 import org.springframework.stereotype.Component;
 
+import java.text.Normalizer;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -124,12 +127,10 @@ public class StructuredTemplateRenderer {
         }
 
         boolean hasUnauthorized = hasUserUnauthorized || hasPartialUnauthorizedNotice(rawAnswer);
+        boolean isOrgEntity = isOrgEntityResult(null, result);
 
         // B1 (EMPTY_RESULT): DB thật sự không có bản ghi nào
-        if (!hasMatching && !hasUnauthorized) {
-            return renderNoData(templateSpec.noDataTemplate(), targetName, timeWindowLabel);
-        }
-        if (rawAnswer.isBlank() || isPureEmptyAnswer(rawAnswer)) {
+        if ((!isOrgEntity && !hasMatching && !hasUnauthorized) || rawAnswer.isBlank() || isPureEmptyAnswer(rawAnswer)) {
             return renderNoData(templateSpec.noDataTemplate(), targetName, timeWindowLabel);
         }
 
@@ -179,10 +180,12 @@ public class StructuredTemplateRenderer {
         }
 
         boolean hasUnauthorized = hasUserUnauthorized || hasPartialUnauthorizedNotice(rawAnswer);
+        boolean isOrgEntity = isOrgEntityResult(normalizedEntity, result);
+        boolean isEmptyResult = rawAnswer.isBlank() || isPureEmptyAnswer(rawAnswer) || (!isOrgEntity && !hasMatching);
 
         // Không có template -> vẫn trả block chuẩn nếu đang ở ngữ cảnh multi-block
         if (templateSpec == null || !templateSpec.hasUsableTemplates()) {
-            BlockOutcome fallbackOutcome = !hasMatching || rawAnswer.isBlank() || isPureEmptyAnswer(rawAnswer)
+            BlockOutcome fallbackOutcome = isEmptyResult
                     ? BlockOutcome.EMPTY_RESULT
                     : (hasUnauthorized ? BlockOutcome.PARTIAL_RBAC : BlockOutcome.HAS_DATA);
             return rawAnswer.isBlank()
@@ -191,7 +194,7 @@ public class StructuredTemplateRenderer {
         }
 
         // Bước 3a: EMPTY_RESULT (đã qua RBAC, DB thật sự không có bản ghi)
-        if (!hasMatching || rawAnswer.isBlank() || isPureEmptyAnswer(rawAnswer)) {
+        if (isEmptyResult) {
             Optional<RenderResult> emptyOpt = renderNoData(templateSpec.noDataTemplate(), targetName, timeWindowLabel);
             if (emptyOpt.isPresent()) {
                 return Optional.of(new RenderedBlock(callId, orderIndex, normalizedEntity,
@@ -353,6 +356,17 @@ public class StructuredTemplateRenderer {
             String timeWindowLabel,
             boolean hasPartialUnauthorized) {
         if (hasData == null || !hasData.isUsable()) {
+            return Optional.empty();
+        }
+
+        // Bảo vệ kết quả dạng LIST / nhiều nhân sự: giữ nguyên danh sách chuẩn của Core, tránh extractFactMap ghi đè thành 1 dòng
+        if (isMultiEntityOrListResult(result, rawAnswer)) {
+            return Optional.empty();
+        }
+
+        // Chống lệch thực thể ("râu ông nọ cắm cằm bà kia"): nếu targetName được truyền nhưng rawAnswer không khớp tên đối tượng đó
+        // -> bỏ intro hardcode của LLM, trả Optional.empty() để fallback về rawAnswer chuẩn của Core.
+        if (targetName != null && !targetName.isBlank() && !rawAnswerMatchesTarget(rawAnswer, targetName)) {
             return Optional.empty();
         }
 
@@ -555,5 +569,64 @@ public class StructuredTemplateRenderer {
         String lower = text.toLowerCase(Locale.ROOT);
         return (lower.startsWith("không tìm thấy") || lower.startsWith("hiện chưa có dữ liệu") || lower.startsWith("chưa ghi nhận"))
                 && !text.contains("\n- ");
+    }
+
+    private boolean isOrgEntityResult(String normalizedEntity, QueryPlanExecutor.ExecutionResult result) {
+        if ("DEPARTMENT".equals(normalizedEntity) || "BRANCH".equals(normalizedEntity)) {
+            return true;
+        }
+        if (result != null && result.plan() != null
+                && result.plan().subjectPipeline() != null
+                && result.plan().subjectPipeline().seed() != null
+                && (result.plan().subjectPipeline().steps() == null || result.plan().subjectPipeline().steps().isEmpty())) {
+            EntityType seedType = result.plan().subjectPipeline().seed().targetType();
+            return seedType == EntityType.DEPARTMENT || seedType == EntityType.BRANCH;
+        }
+        return false;
+    }
+
+    private boolean isMultiEntityOrListResult(QueryPlanExecutor.ExecutionResult result, String rawAnswer) {
+        if (result != null) {
+            if (result.matchingUserIds() != null && result.matchingUserIds().size() > 1) {
+                return true;
+            }
+            if (result.plan() != null && result.plan().projections() != null
+                    && result.plan().projections().stream().anyMatch(p -> p != null && p.queryOp() == QueryOp.LIST)) {
+                return true;
+            }
+        }
+        if (rawAnswer == null || rawAnswer.isBlank()) {
+            return false;
+        }
+        int numberedOrEntityLines = 0;
+        for (String line : rawAnswer.split("\\r?\\n")) {
+            String trimmed = line.trim();
+            if (trimmed.matches("^\\d+[.)]\\s+.+")) {
+                numberedOrEntityLines++;
+            } else if (trimmed.startsWith("- **") && !MARKDOWN_BULLET_KV.matcher(trimmed).matches()) {
+                numberedOrEntityLines++;
+            }
+        }
+        return numberedOrEntityLines >= 2;
+    }
+
+    private boolean rawAnswerMatchesTarget(String rawAnswer, String targetName) {
+        if (rawAnswer == null || rawAnswer.isBlank() || targetName == null || targetName.isBlank()) {
+            return true;
+        }
+        String normRaw = stripAccents(rawAnswer.toLowerCase(Locale.ROOT));
+        String normTarget = stripAccents(targetName.trim().toLowerCase(Locale.ROOT));
+        if (normRaw.contains(normTarget)) {
+            return true;
+        }
+        String coreTarget = normTarget.replaceAll("^(?:phong\\s+ban|phong|ban|bo\\s+phan|chi\\s+nhanh)\\s+", "").trim();
+        return !coreTarget.isBlank() && coreTarget.length() >= 2 && normRaw.contains(coreTarget);
+    }
+
+    private static String stripAccents(String s) {
+        if (s == null) return "";
+        return Normalizer.normalize(s, Normalizer.Form.NFD)
+                .replaceAll("\\p{InCombiningDiacriticalMarks}+", "")
+                .replace('đ', 'd').replace('Đ', 'D');
     }
 }

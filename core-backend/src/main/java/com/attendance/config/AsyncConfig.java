@@ -42,6 +42,7 @@ public class AsyncConfig {
             String inheritedConversationId = entityMemory != null ? entityMemory.currentConversationId() : null;
             SecurityContext inheritedSecurityContext = SecurityContextHolder.getContext();
             virtualExecutor.execute(() -> {
+                String previousConversationId = entityMemory != null ? entityMemory.currentConversationId() : null;
                 if (entityMemory != null) {
                     entityMemory.useConversation(inheritedConversationId);
                 }
@@ -53,7 +54,7 @@ public class AsyncConfig {
                     command.run();
                 } finally {
                     if (entityMemory != null) {
-                        entityMemory.useConversation(null);
+                        entityMemory.useConversation(previousConversationId);
                     }
                     if (previousSecurityContext != null && previousSecurityContext.getAuthentication() != null) {
                         SecurityContextHolder.setContext(previousSecurityContext);

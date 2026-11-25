@@ -9,6 +9,7 @@ import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.auth.service.DataScopeService;
 import com.attendance.module.chatbot.engine.compiler.SemanticConditionCompiler;
 import com.attendance.module.chatbot.engine.context.ConversationEntityMemory;
+import com.attendance.module.chatbot.engine.context.SituationalContextResolver;
 import com.attendance.module.chatbot.engine.evaluator.AttributeDataProvider;
 import com.attendance.module.chatbot.engine.evaluator.ConditionTreeEvaluator;
 import com.attendance.module.chatbot.engine.subject.*;
@@ -201,8 +202,8 @@ public class QueryPlanExecutor implements QueryExecutionPort {
         }
         if (dataProvider != null && currentUser != null && currentUser.getId() != null && rawQuery != null) {
             String lower = rawQuery.toLowerCase();
-            boolean isHypothetical = lower.contains("nếu") || lower.contains("giả sử") || lower.contains("trường hợp")
-                    || lower.contains("vs ca") || lower.contains("với ca") || lower.contains("lỡ như") || lower.contains("ví dụ");
+            boolean isHypothetical = SituationalContextResolver.isSituationalInquiry(rawQuery)
+                    || lower.contains("vs ca") || lower.contains("với ca") || lower.contains("ví dụ");
             boolean isExplicitSelfOnly = SELF_REFERENCE.matcher(rawQuery).find()
                     && !CONTEXT_REFERENCE.matcher(rawQuery).find()
                     && !LEADERSHIP_REFERENCE.matcher(rawQuery).find()
@@ -317,12 +318,19 @@ public class QueryPlanExecutor implements QueryExecutionPort {
             pipeline = new SubjectPipeline(pipeline.seed(), fixedSteps);
             steps = pipeline.steps();
         }
+        boolean allOrgProjections = plan.projections() != null && !plan.projections().isEmpty()
+                && plan.projections().stream().allMatch(p ->
+                        p != null && p.attribute() != null
+                                && (p.attribute().getRootEntity() == EntityType.DEPARTMENT
+                                        || p.attribute().getRootEntity() == EntityType.BRANCH));
         if (pipeline.seed() != null && (pipeline.seed().type() == SeedType.NAMED_DEPARTMENT
-                || pipeline.seed().type() == SeedType.CONTEXT_DEPARTMENT)
+                || pipeline.seed().type() == SeedType.CONTEXT_DEPARTMENT
+                || pipeline.seed().type() == SeedType.NAMED_BRANCH
+                || pipeline.seed().type() == SeedType.CONTEXT_BRANCH)
                 && steps.equals(List.of(RelationOp.MEMBERS))
                 && plan.conditionTree() == null
                 && (plan.quantifier() == null || plan.quantifier() == QuantifierType.INDIVIDUAL_LIST)
-                && !DIRECTORY_MEMBER_REFERENCE.matcher(plan.rawQuery() != null ? plan.rawQuery() : "").find()) {
+                && allOrgProjections) {
             pipeline = new SubjectPipeline(pipeline.seed(), List.of());
             steps = pipeline.steps();
         }
@@ -374,7 +382,7 @@ public class QueryPlanExecutor implements QueryExecutionPort {
             SeedType seedType = plan.subjectPipeline().seed().type();
             if (seedType != SeedType.CONTEXT_USER && seedType != SeedType.CONTEXT_DEPARTMENT
                     && seedType != SeedType.CONTEXT_BRANCH) {
-                conversationEntityMemory.clear(currentUser.getId());
+                conversationEntityMemory.clearEntityFocus(currentUser.getId());
             }
         }
 

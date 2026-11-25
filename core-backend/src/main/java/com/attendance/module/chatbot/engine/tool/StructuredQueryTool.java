@@ -3,6 +3,8 @@ package com.attendance.module.chatbot.engine.tool;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.chatbot.engine.ast.StructuredQueryPlan;
 import com.attendance.module.chatbot.engine.compiler.StructuredQueryPlanDecoder;
+import com.attendance.module.chatbot.engine.context.DraftSlot;
+import com.attendance.module.chatbot.engine.context.SituationalContextResolver;
 import com.attendance.module.chatbot.engine.executor.QueryPlanExecutor;
 import com.attendance.module.chatbot.engine.learning.ResponseTemplateSpec;
 import com.attendance.module.chatbot.engine.learning.StructuredTemplateRenderer;
@@ -10,7 +12,9 @@ import com.attendance.module.chatbot.engine.logic.AttributeKey;
 import com.attendance.module.chatbot.engine.logic.ProjectionClause;
 import com.attendance.module.chatbot.engine.logic.QuantifierType;
 import com.attendance.module.chatbot.engine.logic.QueryOp;
+import com.attendance.module.chatbot.engine.relation.RelationOp;
 import com.attendance.module.chatbot.engine.relation.SubjectPipeline;
+import com.attendance.module.chatbot.engine.subject.DomainScopePolicy;
 import com.attendance.module.chatbot.engine.subject.EntityType;
 import com.attendance.module.chatbot.engine.subject.SeedOrigin;
 import com.attendance.module.chatbot.engine.subject.SeedSpec;
@@ -29,6 +33,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * Tool #1: Truy vấn dữ liệu nhân sự, lịch làm việc, chấm công, nghỉ phép, lương, danh bạ công vụ (Read-Only + RBAC).
@@ -41,6 +46,19 @@ public class StructuredQueryTool implements ChatbotTool {
 
     public static final String TOOL_NAME = "execute_structured_query";
 
+    private static final Pattern CONTEXT_PRONOUN_PATTERN = Pattern.compile(
+            "(?iu)(?:^|\\s)(?:phòng\\s*(?:ban\\s*)?(?:này|đó|ấy)|phong\\s*(?:ban\\s*)?(?:nay|do|ay)"
+                    + "|chi\\s*nhánh\\s*(?:này|đó|ấy)|chi\\s*nhanh\\s*(?:nay|do|ay)"
+                    + "|người\\s*(?:này|đó|ấy)|nguoi\\s*(?:nay|do|ay)"
+                    + "|anh\\s*(?:này|đó|ấy)|chị\\s*(?:này|đó|ấy)|chi\\s*(?:nay|do|ay)"
+                    + "|nhân\\s*sự\\s*(?:này|đó|ấy)|nhân\\s*viên\\s*(?:này|đó|ấy)"
+                    + "|của\\s*(?:anh|chị|người|phòng|chi\\s*nhánh)\\s*(?:này|đó|ấy))(?=\\s|[?!.,;:]|$)"
+    );
+
+    private static final Pattern MEMBER_OR_CONTACT_CUE = Pattern.compile(
+            "(?iu)(?:liên\\s*hệ|lien\\s*he|(?:^|\\s)ai(?=\\s|[?!.,;:]|$)|nhân\\s*sự|nhan\\s*su|nhân\\s*viên|nhan\\s*vien|thành\\s*viên|thanh\\s*vien|danh\\s*sách|danh\\s*sach)"
+    );
+
     @Autowired(required = false)
     private QueryPlanExecutor queryPlanExecutor;
 
@@ -49,6 +67,9 @@ public class StructuredQueryTool implements ChatbotTool {
 
     @Autowired(required = false)
     private StructuredTemplateRenderer templateRenderer;
+
+    @Autowired(required = false)
+    private SituationalContextResolver situationalContextResolver;
 
     private final ObjectMapper objectMapper;
 
@@ -67,16 +88,29 @@ public class StructuredQueryTool implements ChatbotTool {
         props.put("entity", Map.of(
                 "type", "string",
                 "enum", List.of("USER", "DEPARTMENT", "BRANCH", "SHIFT", "ATTENDANCE", "LEAVE", "PAYROLL", "ADJUSTMENT"),
-                "description", "Thực thể gốc cần tra cứu (khuyến khích điền trực tiếp để bỏ qua phân tích regex)."
+                "description", "Domain thực thể cần lấy dữ liệu (vd: USER khi hỏi danh sách nhân viên/người liên hệ; DEPARTMENT/BRANCH khi hỏi thông tin phòng ban/chi nhánh; ATTENDANCE/LEAVE/PAYROLL/SHIFT khi hỏi công/phép/lương/ca)."
         ));
-        props.put("origin", Map.of(
-                "type", "string",
-                "enum", List.of("SELF", "EXPLICIT_NAME", "CONVERSATION_CONTEXT", "AUTHORIZED_SCOPE", "ALL"),
-                "description", "Nguồn định vị đối tượng: SELF (người đang hỏi), EXPLICIT_NAME (nêu tên trong targetName), CONVERSATION_CONTEXT (người/phòng vừa nhắc ở lượt trước), AUTHORIZED_SCOPE, ALL."
+        Map<String, Object> filterProps = new LinkedHashMap<>();
+        filterProps.put("self", Map.of(
+                "type", "boolean",
+                "description", "Chỉ đặt true khi người dùng hỏi dữ liệu của CHÍNH BẢN THÂN ('của tôi', 'của mình'). Mặc định false."
         ));
-        props.put("targetName", Map.of(
+        filterProps.put("userName", Map.of(
                 "type", "string",
-                "description", "Tên cụ thể của người/phòng ban/chi nhánh khi origin=EXPLICIT_NAME (vd: 'Nguyễn Minh Anh', 'Ban Giám đốc', 'Trụ sở chính')."
+                "description", "Lọc theo tên cụ thể của 1 nhân viên (vd: 'Nguyễn Minh Anh'). Không điền danh từ chung như 'nhân viên'."
+        ));
+        filterProps.put("departmentName", Map.of(
+                "type", "string",
+                "description", "Lọc theo tên phòng ban cụ thể (vd: 'Tài chính Kế toán', 'Ban Giám đốc'). Dùng kết hợp entity='USER' khi hỏi người liên hệ/nhân sự trong phòng."
+        ));
+        filterProps.put("branchName", Map.of(
+                "type", "string",
+                "description", "Lọc theo tên chi nhánh cụ thể (vd: 'Trụ sở chính')."
+        ));
+        props.put("filter", Map.of(
+                "type", "object",
+                "properties", filterProps,
+                "description", "Bộ lọc theo Domain (tùy chọn). Bỏ trống filter {} khi hỏi toàn bộ danh sách của Domain đó (vd: toàn bộ nhân viên trong công ty, tất cả phòng ban/chi nhánh)."
         ));
         props.put("aspects", Map.of(
                 "type", "array",
@@ -176,9 +210,10 @@ public class StructuredQueryTool implements ChatbotTool {
             }
         }
 
-        // 2. Ưu tiên 2: Tham số cấu trúc trục dọc (entity + targetName/origin + aspects) trực tiếp từ Online Model -> bỏ qua regex!
-        if (result == null && (safeArgs.containsKey("entity") || safeArgs.containsKey("aspects"))) {
-            StructuredQueryPlan directPlan = buildPlanFromStructuredArgs(safeArgs, question);
+        // 2. Ưu tiên 2: Tham số cấu trúc trục dọc (entity + filter + aspects) trực tiếp từ Online Model -> bỏ qua regex!
+        if (result == null && (safeArgs.containsKey("entity") || safeArgs.containsKey("aspects") || safeArgs.containsKey("filter"))) {
+            String fullUserMessage = context != null ? context.getUserMessage() : null;
+            StructuredQueryPlan directPlan = buildPlanFromStructuredArgs(safeArgs, question, fullUserMessage);
             if (directPlan != null) {
                 result = queryPlanExecutor.execute(directPlan, context.getCurrentUser());
             }
@@ -197,39 +232,87 @@ public class StructuredQueryTool implements ChatbotTool {
             return "NO_DATA: Không có dữ liệu phù hợp trong phạm vi quyền hạn của bạn.";
         }
 
-        // [MULTI-BLOCK & ZERO-ORACLE RBAC GATE] Luôn phân loại block theo chuẩn 5 trạng thái
+        // [BẢN NHÁP HỘI TỤ 2 NHỊP — NHỊP 1: PRIMARY EVIDENCE & CHỐT KIỂM CHỨNG 1, 2]
         StructuredTemplateRenderer renderer = templateRenderer != null
                 ? templateRenderer
                 : new StructuredTemplateRenderer();
         String targetName = safeArgs.get("targetName") != null ? String.valueOf(safeArgs.get("targetName")) : null;
-        String timeScope = safeArgs.get("timeScope") != null ? String.valueOf(safeArgs.get("timeScope")) : null;
+        String rawTimeScope = safeArgs.get("timeScope") != null ? String.valueOf(safeArgs.get("timeScope")) : null;
+        String timeScopeLabel = formatTimeScopeLabel(rawTimeScope);
         String entityName = resolveBlockEntityName(safeArgs, result);
         ResponseTemplateSpec spec = safeArgs.containsKey("responseTemplate")
                 ? ResponseTemplateSpec.fromObject(safeArgs.get("responseTemplate")).orElse(null)
                 : null;
         ToolExecutionContext.CallMeta callMeta = context.currentCallMeta();
 
+        DraftSlot slot = context.getDraftBoard().openSlot(
+                callMeta.callId(),
+                callMeta.orderIndex(),
+                DraftSlot.SlotDomainType.DATABASE_QUERY,
+                entityName,
+                question
+        );
+
         var blockOpt = renderer.renderBlock(
-                callMeta.callId(), callMeta.orderIndex(), entityName, result, spec, targetName, timeScope);
+                callMeta.callId(), callMeta.orderIndex(), entityName, result, spec, targetName, timeScopeLabel);
+
+        SituationalContextResolver resolver = resolveSituationalResolver(context);
+        String effectiveUserMsg = (context.getUserMessage() != null && !context.getUserMessage().isBlank())
+                ? context.getUserMessage()
+                : question;
+
+        var blockOutcome = blockOpt.map(StructuredTemplateRenderer.RenderedBlock::outcome)
+                .orElse(StructuredTemplateRenderer.BlockOutcome.HAS_DATA);
+        var boundary = blockOutcome.isSafetyBypass()
+                ? SituationalContextResolver.BoundaryDetectionResult.none(entityName)
+                : resolver.detectBoundaryState(entityName, result, composed, effectiveUserMsg, question);
+
+        String primaryText = (blockOutcome == StructuredTemplateRenderer.BlockOutcome.UNAUTHORIZED_FULL && blockOpt.isPresent())
+                ? blockOpt.get().bodyText()
+                : composed;
+        slot.fillPrimaryEvidence(
+                blockOutcome,
+                primaryText,
+                blockOpt.orElse(null),
+                boundary.hitBoundaryState(),
+                boundary.signalCode(),
+                false
+        );
+
+        // [VÒNG LẶP HỘI TỤ 2 NHỊP: FAST SEAL Ở NHỊP 1 HOẶC BỒI PHỤ THUỘC HÀNH ĐỘNG Ở NHỊP 2]
+        context.getDraftBoard().convergeSlot(slot, unsealedSlot ->
+                resolver.enrichAndSealSlotAtPass2(unsealedSlot, context.getCurrentUser(), effectiveUserMsg));
+
         if (blockOpt.isPresent()) {
-            var block = blockOpt.get();
-            // Chốt Zero-Oracle: nếu bị chặn phân quyền toàn phần, KHÔNG truyền dữ liệu nhạy cảm lên LLM lượt 2
-            // và chỉ ghi câu từ chối trung tính của sys.
-            if (block.outcome() == StructuredTemplateRenderer.BlockOutcome.UNAUTHORIZED_FULL) {
-                context.recordRenderedBlock(block);
-                context.addDatabaseFact(block.bodyText());
-                return block.bodyText();
+            var convergedBlock = slot.getRenderedBlock() != null ? slot.getRenderedBlock() : blockOpt.get();
+            // Chốt Zero-Oracle (Chốt Kiểm Chứng 2): nếu bị chặn phân quyền toàn phần, KHÔNG truyền dữ liệu nhạy cảm lên LLM lượt 2
+            // và chỉ ghi câu từ chối trung tính của sys (đã Fast Seal ở Nhịp 1).
+            if (convergedBlock.outcome() == StructuredTemplateRenderer.BlockOutcome.UNAUTHORIZED_FULL) {
+                context.recordRenderedBlock(convergedBlock);
+                context.addDatabaseFact(convergedBlock.bodyText());
+                return convergedBlock.bodyText();
             }
-            context.addDatabaseFact(composed);
-            // Ghi nhận RenderedBlock khi Model có gửi responseTemplate hoặc block là CLARIFICATION/DATA_CONFLICT
-            if (spec != null || block.outcome().isSafetyBypass()) {
-                context.recordRenderedBlock(block);
+            String finalEvidence = slot.composeFinalSlotText();
+            context.addDatabaseFact(finalEvidence);
+            if (spec != null || convergedBlock.outcome().isSafetyBypass()) {
+                context.recordRenderedBlock(convergedBlock);
             }
-            return composed;
+            return finalEvidence;
         }
 
-        context.addDatabaseFact(composed);
-        return composed;
+        String finalEvidence = slot.composeFinalSlotText();
+        context.addDatabaseFact(finalEvidence);
+        return finalEvidence;
+    }
+
+    private SituationalContextResolver resolveSituationalResolver(ToolExecutionContext context) {
+        if (situationalContextResolver != null) {
+            return situationalContextResolver;
+        }
+        if (context != null && context.getSituationalContextResolver() != null) {
+            return context.getSituationalContextResolver();
+        }
+        return new SituationalContextResolver();
     }
 
     private String resolveBlockEntityName(Map<String, Object> safeArgs, QueryPlanExecutor.ExecutionResult result) {
@@ -259,17 +342,30 @@ public class StructuredQueryTool implements ChatbotTool {
     }
 
     public static StructuredQueryPlan buildPlanFromStructuredArgs(Map<String, Object> args, String rawQuestion) {
+        return buildPlanFromStructuredArgs(args, rawQuestion, null);
+    }
+
+    @SuppressWarnings("unchecked")
+    public static StructuredQueryPlan buildPlanFromStructuredArgs(
+            Map<String, Object> args,
+            String rawQuestion,
+            String fullUserMessage) {
         try {
             EntityType entityType = parseEntityType(args.get("entity"));
-            String targetName = args.get("targetName") != null ? String.valueOf(args.get("targetName")).trim() : null;
-            if (targetName != null && (targetName.isBlank() || "null".equalsIgnoreCase(targetName) || "SELF".equalsIgnoreCase(targetName))) {
-                targetName = null;
-            }
-            SeedOrigin origin = parseSeedOrigin(args.get("origin"), targetName);
-            EntityType seedTargetType = (entityType == EntityType.DEPARTMENT || entityType == EntityType.BRANCH)
-                    ? entityType
-                    : EntityType.USER;
-            SeedSpec seed = new SeedSpec(origin, seedTargetType, targetName);
+            String combinedQuestion = combineQuestions(rawQuestion, fullUserMessage);
+
+            // 1. Đọc bộ lọc Domain chuẩn: filter { self, userName, departmentName, branchName }
+            //    (vẫn tương thích ngược với targetName / origin từ các test hoặc exemplar cũ)
+            Map<String, Object> filterMap = args.get("filter") instanceof Map<?, ?> m
+                    ? (Map<String, Object>) m
+                    : Map.of();
+            boolean filterSelf = Boolean.TRUE.equals(filterMap.get("self"))
+                    || "true".equalsIgnoreCase(String.valueOf(filterMap.get("self")));
+            String filterUserName = DomainScopePolicy.sanitizeExplicitTargetName(asNonBlankString(filterMap.get("userName")));
+            String filterDeptName = DomainScopePolicy.sanitizeExplicitTargetName(asNonBlankString(filterMap.get("departmentName")));
+            String filterBranchName = DomainScopePolicy.sanitizeExplicitTargetName(asNonBlankString(filterMap.get("branchName")));
+
+            String legacyTargetName = DomainScopePolicy.sanitizeExplicitTargetName(asNonBlankString(args.get("targetName")));
 
             QueryOp op = parseQueryOp(args.get("queryOp"));
             TimeWindow window = parseTimeWindow(args.get("timeScope"));
@@ -291,7 +387,7 @@ public class StructuredQueryTool implements ChatbotTool {
                 }
             }
             if (projections.isEmpty()) {
-                // Nếu LLM đã truyền rõ aspects nhưng không có aspect nào khớp schema, trả null để fallback sang deterministic parser thay vì âm thầm đổi sang USER_FULL_NAME
+                // Nếu LLM đã truyền rõ aspects nhưng không có aspect nào khớp schema, trả null để fallback sang deterministic parser
                 if (aspectsExplicitlyProvided) {
                     return null;
                 }
@@ -307,9 +403,61 @@ public class StructuredQueryTool implements ChatbotTool {
                 };
                 projections.add(new ProjectionClause(defaultAttr, op, null, window, op == QueryOp.LIST ? 20 : 1));
             }
+
+            // 2. Xác định SeedSpec theo chuẩn Domain (không bao giờ mặc định SELF cho Catalog Domain)
+            SeedSpec seed;
+            if (filterUserName != null) {
+                seed = SeedSpec.namedUser(filterUserName);
+            } else if (filterDeptName != null) {
+                seed = SeedSpec.namedDepartment(filterDeptName);
+            } else if (filterBranchName != null) {
+                seed = SeedSpec.namedBranch(filterBranchName);
+            } else if (legacyTargetName != null) {
+                EntityType seedTargetType = (entityType == EntityType.DEPARTMENT || entityType == EntityType.BRANCH)
+                        ? entityType
+                        : EntityType.USER;
+                seed = new SeedSpec(SeedOrigin.EXPLICIT_NAME, seedTargetType, legacyTargetName);
+            } else if (filterSelf) {
+                seed = SeedSpec.self();
+            } else {
+                SeedOrigin origin = parseSeedOrigin(args.get("origin"), null, entityType, op, combinedQuestion);
+                if (origin == SeedOrigin.SELF) {
+                    seed = SeedSpec.self();
+                } else {
+                    EntityType seedTargetType = (entityType == EntityType.DEPARTMENT || entityType == EntityType.BRANCH)
+                            ? entityType
+                            : EntityType.USER;
+                    seed = new SeedSpec(origin, seedTargetType, null);
+                }
+            }
+
+            // 3. Cầu nối quan hệ chéo Domain (Container -> Members, Self -> Department/Branch)
+            List<RelationOp> steps = DomainScopePolicy.resolveCrossDomainSteps(
+                    seed, entityType, projections, combinedQuestion);
+
+            // 4. Nâng QueryOp & topLimit tự động khi truy vấn tập thể (ALL / AUTHORIZED_SCOPE / MEMBERS)
+            boolean isCollectiveResult = seed.origin() == SeedOrigin.ALL
+                    || seed.origin() == SeedOrigin.AUTHORIZED_SCOPE
+                    || steps.contains(RelationOp.MEMBERS);
+            if (isCollectiveResult) {
+                QueryOp effectiveOp = (op == QueryOp.COUNT) ? QueryOp.COUNT : QueryOp.LIST;
+                int effectiveLimit = (effectiveOp == QueryOp.LIST) ? 50 : 1;
+                if (steps.contains(RelationOp.MEMBERS)
+                        && !aspectsExplicitlyProvided
+                        && !DomainScopePolicy.hasStaffOrPersonalProjection(projections)) {
+                    projections = List.of(new ProjectionClause(AttributeKey.USER_FULL_NAME, effectiveOp, null, window, effectiveLimit));
+                } else {
+                    List<ProjectionClause> upgraded = new ArrayList<>(projections.size());
+                    for (ProjectionClause p : projections) {
+                        upgraded.add(new ProjectionClause(p.attribute(), effectiveOp, p.claimedValue(), p.timeWindow(), effectiveLimit));
+                    }
+                    projections = upgraded;
+                }
+            }
+
             return new StructuredQueryPlan(
                     rawQuestion != null ? rawQuestion : "",
-                    new SubjectPipeline(seed, List.of()),
+                    new SubjectPipeline(seed, steps),
                     null,
                     projections,
                     QuantifierType.INDIVIDUAL_LIST,
@@ -318,6 +466,20 @@ public class StructuredQueryTool implements ChatbotTool {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    private static String asNonBlankString(Object raw) {
+        if (raw == null) return null;
+        String s = String.valueOf(raw).trim();
+        return s.isEmpty() ? null : s;
+    }
+
+    private static String combineQuestions(String rawQuestion, String fullUserMessage) {
+        String r = rawQuestion != null ? rawQuestion.trim() : "";
+        String f = fullUserMessage != null ? fullUserMessage.trim() : "";
+        if (r.isEmpty()) return f;
+        if (f.isEmpty() || r.equalsIgnoreCase(f)) return r;
+        return r + " | " + f;
     }
 
     private static EntityType parseEntityType(Object raw) {
@@ -329,14 +491,54 @@ public class StructuredQueryTool implements ChatbotTool {
         }
     }
 
-    private static SeedOrigin parseSeedOrigin(Object raw, String targetName) {
+    static SeedOrigin parseSeedOrigin(Object raw, String targetName, EntityType entityType, String rawQuestion) {
+        return parseSeedOrigin(raw, targetName, entityType, QueryOp.ASK, rawQuestion);
+    }
+
+    static SeedOrigin parseSeedOrigin(Object raw, String targetName, EntityType entityType, QueryOp queryOp, String combinedQuestion) {
+        String sanitized = DomainScopePolicy.sanitizeExplicitTargetName(targetName);
+        if (sanitized != null) {
+            return SeedOrigin.EXPLICIT_NAME;
+        }
+        SeedOrigin parsedRaw = null;
         if (raw != null) {
             try {
-                return SeedOrigin.valueOf(String.valueOf(raw).trim().toUpperCase(Locale.ROOT));
+                parsedRaw = SeedOrigin.valueOf(String.valueOf(raw).trim().toUpperCase(Locale.ROOT));
             } catch (Exception ignored) {
             }
         }
-        return targetName != null ? SeedOrigin.EXPLICIT_NAME : SeedOrigin.SELF;
+        if (parsedRaw == SeedOrigin.CONVERSATION_CONTEXT) {
+            return SeedOrigin.CONVERSATION_CONTEXT;
+        }
+        if (DomainScopePolicy.hasContextPronounCue(combinedQuestion)) {
+            return SeedOrigin.CONVERSATION_CONTEXT;
+        }
+        if (parsedRaw == SeedOrigin.ALL || parsedRaw == SeedOrigin.AUTHORIZED_SCOPE) {
+            return parsedRaw;
+        }
+        if (parsedRaw == SeedOrigin.SELF) {
+            // Chặn LLM lỡ gửi SELF cho câu tập thể tường minh (vd "toàn bộ nhân viên trong công ty")
+            if (DomainScopePolicy.hasCollectiveCue(combinedQuestion) && !DomainScopePolicy.hasFirstPersonCue(combinedQuestion)) {
+                return DomainScopePolicy.isCatalogDomain(entityType) ? SeedOrigin.ALL : SeedOrigin.AUTHORIZED_SCOPE;
+            }
+            return SeedOrigin.SELF;
+        }
+        // Không truyền origin -> quyết định theo bản chất Domain (Catalog -> ALL, Personal Ledger -> SELF/AUTHORIZED_SCOPE)
+        return DomainScopePolicy.resolveDefaultOriginForDomain(entityType, queryOp, combinedQuestion);
+    }
+
+    static String formatTimeScopeLabel(String rawTimeScope) {
+        if (rawTimeScope == null || rawTimeScope.isBlank()) {
+            return null;
+        }
+        return switch (rawTimeScope.trim().toUpperCase(Locale.ROOT)) {
+            case "TODAY" -> "hôm nay";
+            case "TOMORROW" -> "ngày mai";
+            case "YESTERDAY" -> "hôm qua";
+            case "THIS_WEEK" -> "tuần này";
+            case "THIS_MONTH" -> "tháng này";
+            default -> rawTimeScope.trim();
+        };
     }
 
     private static QueryOp parseQueryOp(Object raw) {

@@ -1,6 +1,10 @@
 package com.attendance.module.chatbot.engine.tool;
 
 import com.attendance.module.auth.model.User;
+import com.attendance.module.chatbot.engine.context.ConversationEntityMemory;
+import com.attendance.module.chatbot.engine.context.DraftSlot;
+import com.attendance.module.chatbot.engine.context.SituationalContextResolver;
+import com.attendance.module.chatbot.engine.learning.StructuredTemplateRenderer;
 import com.attendance.module.chatbot.service.ConversationReplyComposer;
 import com.attendance.module.chatbot.service.PolicyEmbeddingService;
 import com.attendance.module.chatbot.service.client.ToolSpec;
@@ -13,11 +17,14 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
 /**
  * Tool #2: Tra cứu nội quy, quy chế, mức xử phạt, chính sách công ty bằng Vector RAG (đã lọc quyền).
- * Sử dụng cùng hàm format {@link ConversationReplyComposer#formatPolicyChunks} với luồng Offline.
+ * Sử dụng cùng hàm format {@link ConversationReplyComposer#formatPolicyChunks} với luồng Offline
+ * và tham gia Bản Nháp Hội Tụ 2 Nhịp ({@link com.attendance.module.chatbot.engine.context.TurnDraftBoard}).
  */
 @Component
 @RequiredArgsConstructor
@@ -35,6 +42,12 @@ public class PolicySearchTool implements ChatbotTool {
 
     @Autowired(required = false)
     private PolicyRepository policyRepository;
+
+    @Autowired(required = false)
+    private ConversationEntityMemory conversationEntityMemory;
+
+    @Autowired(required = false)
+    private SituationalContextResolver situationalContextResolver;
 
     @Override
     public String getName() {
@@ -71,36 +84,160 @@ public class PolicySearchTool implements ChatbotTool {
             return "NO_POLICY_MATCH: Thiếu từ khóa tìm kiếm quy chế.";
         }
 
-        // [PERF] Ưu tiên lấy kết quả Speculative Prefetch đã chạy song song với LLM bước 1 (~0ms)
-        List<PolicyEmbeddingService.ScoredChunk> chunks = context.tryConsumePrefetchedPolicy(query);
-        if (chunks == null) {
-            chunks = embeddingService.searchRelevantChunks(
+        ToolExecutionContext.CallMeta callMeta = context.currentCallMeta();
+        DraftSlot slot = context.getDraftBoard().openSlot(
+                callMeta.callId(),
+                callMeta.orderIndex(),
+                DraftSlot.SlotDomainType.POLICY_RAG,
+                "POLICY",
+                query
+        );
+
+        SituationalContextResolver resolver = resolveSituationalResolver(context);
+        String effectiveUserMsg = (context.getUserMessage() != null && !context.getUserMessage().isBlank())
+                ? context.getUserMessage()
+                : query;
+        boolean hasCarryOverCue = SituationalContextResolver.hasContextualCarryOverCue(query)
+                || SituationalContextResolver.hasContextualCarryOverCue(effectiveUserMsg);
+        boolean isSituational = SituationalContextResolver.isSituationalInquiry(query)
+                || SituationalContextResolver.isSituationalInquiry(effectiveUserMsg);
+
+        // [NHỊP 1: PRIMARY EVIDENCE] Ưu tiên kết quả Speculative Prefetch (~0ms), sau đó tìm ở ngưỡng chuẩn 0.55
+        List<PolicyEmbeddingService.ScoredChunk> primaryChunks = context.tryConsumePrefetchedPolicy(query);
+        if (primaryChunks == null) {
+            primaryChunks = embeddingService.searchRelevantChunks(
                     query, context.getAuthorizedPolicyIds(), TOP_K, SIMILARITY_THRESHOLD);
         }
-        // [RECALL_GUARD] Chỉ khi Tầng 1 (0.55) trả rỗng, tìm Tầng 2 ở ngưỡng mềm 0.38 (Top-3)
-        // kèm header cảnh báo rõ để Online Model làm Judge tự thẩm định mức độ liên quan.
-        boolean usedSoftFallback = false;
-        if (chunks.isEmpty()) {
-            chunks = embeddingService.searchRelevantChunks(
-                    query, context.getAuthorizedPolicyIds(), TOP_K, SOFT_FALLBACK_THRESHOLD);
-            usedSoftFallback = !chunks.isEmpty();
-        }
-        if (chunks.isEmpty()) {
-            return "NO_POLICY_MATCH: Không tìm thấy điều khoản quy chế nào khớp với '" + query + "' trong phạm vi quyền truy cập.";
+        if (primaryChunks == null) {
+            primaryChunks = List.of();
         }
 
+        AtomicReference<List<PolicyEmbeddingService.ScoredChunk>> activeChunksRef = new AtomicReference<>(primaryChunks);
+        AtomicBoolean usedSoftFallbackRef = new AtomicBoolean(false);
+
+        // Nếu không cần bồi ngữ cảnh Nhịp 2 và Nhịp 1 trả rỗng -> thử ngưỡng mềm 0.38 ngay ở Nhịp 1
+        if (primaryChunks.isEmpty() && !hasCarryOverCue && !isSituational) {
+            List<PolicyEmbeddingService.ScoredChunk> soft = embeddingService.searchRelevantChunks(
+                    query, context.getAuthorizedPolicyIds(), TOP_K, SOFT_FALLBACK_THRESHOLD);
+            if (soft != null && !soft.isEmpty()) {
+                activeChunksRef.set(soft);
+                usedSoftFallbackRef.set(true);
+            }
+        }
+
+        ConversationReplyComposer.FormattedPolicyResult primaryFormatted = formatChunks(activeChunksRef.get());
+        String primaryJoined = primaryFormatted.chunkBlocks().isEmpty()
+                ? ""
+                : (usedSoftFallbackRef.get()
+                        ? CANDIDATE_MATCHES_HEADER + "\n\n" + String.join("\n\n", primaryFormatted.chunkBlocks())
+                        : String.join("\n\n", primaryFormatted.chunkBlocks()));
+
+        boolean needsContextualEnrichment = hasCarryOverCue || (primaryChunks.isEmpty() && isSituational);
+        slot.fillPrimaryEvidence(
+                activeChunksRef.get().isEmpty()
+                        ? StructuredTemplateRenderer.BlockOutcome.EMPTY_RESULT
+                        : StructuredTemplateRenderer.BlockOutcome.HAS_DATA,
+                primaryJoined,
+                null,
+                false,
+                isSituational ? SituationalContextResolver.SIGNAL_SITUATIONAL_POLICY : null,
+                needsContextualEnrichment
+        );
+
+        // [VÒNG LẶP HỘI TỤ 2 NHỊP: FAST SEAL Ở NHỊP 1 HOẶC BỒI NGỮ CẢNH + ACTION REGISTRY Ở NHỊP 2]
+        context.getDraftBoard().convergeSlot(slot, unsealedSlot -> {
+            Long uid = context.getCurrentUser() != null ? context.getCurrentUser().getId() : null;
+            var ctxRes = (conversationEntityMemory != null)
+                    ? resolver.resolveContextualPolicyQuery(query, effectiveUserMsg, uid, conversationEntityMemory)
+                    : resolver.resolveContextualPolicyQuery(query, effectiveUserMsg, uid);
+
+            String supplementedText = null;
+            if ((activeChunksRef.get().isEmpty() || hasCarryOverCue)
+                    && !ctxRes.resolvedQuery().equalsIgnoreCase(query)) {
+                List<PolicyEmbeddingService.ScoredChunk> ctxChunks = embeddingService.searchRelevantChunks(
+                        ctxRes.resolvedQuery(), context.getAuthorizedPolicyIds(), TOP_K, SIMILARITY_THRESHOLD);
+                boolean softUsed = false;
+                if (ctxChunks == null || ctxChunks.isEmpty()) {
+                    ctxChunks = embeddingService.searchRelevantChunks(
+                            ctxRes.resolvedQuery(), context.getAuthorizedPolicyIds(), TOP_K, SOFT_FALLBACK_THRESHOLD);
+                    softUsed = ctxChunks != null && !ctxChunks.isEmpty();
+                }
+                if (ctxChunks != null && !ctxChunks.isEmpty()) {
+                    activeChunksRef.set(ctxChunks);
+                    usedSoftFallbackRef.set(softUsed);
+                    ConversationReplyComposer.FormattedPolicyResult ctxFormatted = formatChunks(ctxChunks);
+                    supplementedText = softUsed
+                            ? CANDIDATE_MATCHES_HEADER + "\n\n" + String.join("\n\n", ctxFormatted.chunkBlocks())
+                            : String.join("\n\n", ctxFormatted.chunkBlocks());
+                }
+            }
+
+            // Nếu sau khi tìm với query bồi ngữ cảnh vẫn rỗng, thử ngưỡng mềm 0.38 trên query gốc
+            if (activeChunksRef.get().isEmpty()) {
+                List<PolicyEmbeddingService.ScoredChunk> softOrig = embeddingService.searchRelevantChunks(
+                        query, context.getAuthorizedPolicyIds(), TOP_K, SOFT_FALLBACK_THRESHOLD);
+                if (softOrig != null && !softOrig.isEmpty()) {
+                    activeChunksRef.set(softOrig);
+                    usedSoftFallbackRef.set(true);
+                    ConversationReplyComposer.FormattedPolicyResult softFormatted = formatChunks(softOrig);
+                    supplementedText = CANDIDATE_MATCHES_HEADER + "\n\n" + String.join("\n\n", softFormatted.chunkBlocks());
+                }
+            }
+
+            String evidenceForActionMatch = supplementedText != null ? supplementedText : unsealedSlot.getPrimaryEvidenceText();
+            String slotFocusedText = (query != null && !query.isBlank() ? query : effectiveUserMsg) + " " + ctxRes.resolvedQuery();
+            var actionSupport = resolver.resolveAuthorizedActionSupport(
+                    context.getCurrentUser(),
+                    "POLICY",
+                    SituationalContextResolver.SIGNAL_SITUATIONAL_POLICY,
+                    slotFocusedText,
+                    evidenceForActionMatch
+            );
+
+            unsealedSlot.enrichAndSealAtPass2(
+                    ctxRes.resolvedQuery(),
+                    supplementedText,
+                    actionSupport.matchedActionCodes(),
+                    actionSupport.formattedGuidance(),
+                    ctxRes.contextCarriedOver() ? "CONTEXTUAL_CARRY_OVER_PASS_2" : "SITUATIONAL_CONVERGED_PASS_2"
+            );
+        });
+
+        List<PolicyEmbeddingService.ScoredChunk> finalChunks = activeChunksRef.get();
+        if (finalChunks == null || finalChunks.isEmpty()) {
+            String noMatchMsg = "NO_POLICY_MATCH: Không tìm thấy điều khoản quy chế nào khớp với '" + query + "' trong phạm vi quyền truy cập.";
+            if (slot.getActionSupportGuidance() != null && !slot.getActionSupportGuidance().isBlank()) {
+                return noMatchMsg + "\n\n" + slot.getActionSupportGuidance();
+            }
+            return noMatchMsg;
+        }
+
+        ConversationReplyComposer.FormattedPolicyResult finalFormatted = formatChunks(finalChunks);
+        if (!usedSoftFallbackRef.get()) {
+            context.addPolicyChunks(finalFormatted.chunkBlocks());
+            context.addSources(finalFormatted.sources());
+        }
+        return slot.composeFinalSlotText();
+    }
+
+    private ConversationReplyComposer.FormattedPolicyResult formatChunks(List<PolicyEmbeddingService.ScoredChunk> chunks) {
+        if (chunks == null || chunks.isEmpty()) {
+            return ConversationReplyComposer.FormattedPolicyResult.empty();
+        }
         Map<Long, Policy> policyMap = (policyRepository != null)
                 ? policyRepository.findAllById(chunks.stream().map(PolicyEmbeddingService.ScoredChunk::getPolicyId).collect(Collectors.toSet()))
                         .stream().collect(Collectors.toMap(Policy::getId, p -> p))
                 : Map.of();
+        return ConversationReplyComposer.formatPolicyChunks(chunks, policyMap);
+    }
 
-        ConversationReplyComposer.FormattedPolicyResult formatted =
-                ConversationReplyComposer.formatPolicyChunks(chunks, policyMap);
-        if (!usedSoftFallback) {
-            context.addPolicyChunks(formatted.chunkBlocks());
-            context.addSources(formatted.sources());
+    private SituationalContextResolver resolveSituationalResolver(ToolExecutionContext context) {
+        if (situationalContextResolver != null) {
+            return situationalContextResolver;
         }
-        String joined = String.join("\n\n", formatted.chunkBlocks());
-        return usedSoftFallback ? CANDIDATE_MATCHES_HEADER + "\n\n" + joined : joined;
+        if (context != null && context.getSituationalContextResolver() != null) {
+            return context.getSituationalContextResolver();
+        }
+        return new SituationalContextResolver(conversationEntityMemory, null, null);
     }
 }

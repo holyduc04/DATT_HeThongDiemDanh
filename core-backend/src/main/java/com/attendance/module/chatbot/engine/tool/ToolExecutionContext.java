@@ -2,6 +2,9 @@ package com.attendance.module.chatbot.engine.tool;
 
 import com.attendance.module.auth.model.User;
 import com.attendance.module.chatbot.dto.ChatResponse;
+import com.attendance.module.chatbot.engine.context.InquiryResolutionMode;
+import com.attendance.module.chatbot.engine.context.SituationalContextResolver;
+import com.attendance.module.chatbot.engine.context.TurnDraftBoard;
 import com.attendance.module.chatbot.engine.learning.ResponseTemplateSpec;
 import com.attendance.module.chatbot.engine.learning.StructuredTemplateRenderer;
 import com.attendance.module.chatbot.service.ConversationReplyComposer;
@@ -18,7 +21,8 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Ngữ cảnh thực thi Tool an toàn tại Core (không bao giờ lấy userId từ tham số của Model).
- * Gom toàn bộ dữ kiện từ các Tool theo đúng cấu trúc {@link CanonicalTurnBundle} để đồng nhất 100% với luồng Offline.
+ * Gom toàn bộ dữ kiện từ các Tool trên Bản Nháp Hội Tụ 2 Nhịp ({@link TurnDraftBoard})
+ * theo đúng cấu trúc {@link CanonicalTurnBundle} để đồng nhất 100% với luồng Offline.
  */
 @Getter
 public class ToolExecutionContext {
@@ -26,6 +30,9 @@ public class ToolExecutionContext {
     private final LocalDate today;
     private final Set<Long> authorizedPolicyIds;
     private final String contactAdvice;
+    private final String userMessage;
+    private final TurnDraftBoard draftBoard;
+    private final SituationalContextResolver situationalContextResolver;
     private final List<String> databaseFactBlocks = Collections.synchronizedList(new ArrayList<>());
     private final List<String> policyChunkBlocks = Collections.synchronizedList(new ArrayList<>());
     private final List<ChatResponse.SourceItem> collectedSources = Collections.synchronizedList(new ArrayList<>());
@@ -44,10 +51,26 @@ public class ToolExecutionContext {
     private volatile String prefetchedPolicyQuery;
 
     public ToolExecutionContext(User currentUser, LocalDate today, Set<Long> authorizedPolicyIds, String contactAdvice) {
+        this(currentUser, today, authorizedPolicyIds, contactAdvice, "", null);
+    }
+
+    public ToolExecutionContext(
+            User currentUser,
+            LocalDate today,
+            Set<Long> authorizedPolicyIds,
+            String contactAdvice,
+            String userMessage,
+            SituationalContextResolver situationalContextResolver) {
         this.currentUser = currentUser;
         this.today = today != null ? today : LocalDate.now();
         this.authorizedPolicyIds = authorizedPolicyIds != null ? authorizedPolicyIds : Collections.emptySet();
         this.contactAdvice = contactAdvice;
+        this.userMessage = userMessage != null ? userMessage.trim() : "";
+        InquiryResolutionMode mode = SituationalContextResolver.classifyResolutionMode(this.userMessage);
+        this.draftBoard = new TurnDraftBoard(this.userMessage, mode);
+        this.situationalContextResolver = situationalContextResolver != null
+                ? situationalContextResolver
+                : new SituationalContextResolver();
     }
 
     public void attachSpeculativePolicyPrefetch(

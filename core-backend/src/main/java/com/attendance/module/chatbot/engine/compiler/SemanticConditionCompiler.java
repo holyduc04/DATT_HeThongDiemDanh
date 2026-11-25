@@ -839,18 +839,24 @@ public class SemanticConditionCompiler {
             return SeedSpec.self();
         }
 
-        // A. Tra cứu Thực thể đích danh thông qua EntitySchemaRegistry tổng quát (hỗ trợ Branch, Department, User, Shift, LeaveType...)
+        // A. Tra cứu Thực thể đích danh thông qua EntitySchemaRegistry tổng quát (chỉ nhận BRANCH, DEPARTMENT, USER;
+        //    tuyệt đối không biến JOB_TITLE như "Nhân viên" hay danh từ chung thành NAMED_USER!)
         if (entitySchemaRegistry != null) {
             var lookupOpt = entitySchemaRegistry.findEntity(rawQuery);
             if (lookupOpt.isPresent()) {
                 var res = lookupOpt.get();
-                SeedType st = switch (res.type()) {
-                    case BRANCH -> SeedType.NAMED_BRANCH;
-                    case DEPARTMENT -> SeedType.NAMED_DEPARTMENT;
-                    case USER -> SeedType.NAMED_USER;
-                    default -> SeedType.NAMED_USER;
-                };
-                return new SeedSpec(st, res.displayName());
+                String cleanName = DomainScopePolicy.sanitizeExplicitTargetName(res.displayName());
+                if (cleanName != null) {
+                    SeedType st = switch (res.type()) {
+                        case BRANCH -> SeedType.NAMED_BRANCH;
+                        case DEPARTMENT -> SeedType.NAMED_DEPARTMENT;
+                        case USER -> SeedType.NAMED_USER;
+                        default -> null;
+                    };
+                    if (st != null) {
+                        return new SeedSpec(st, cleanName);
+                    }
+                }
             }
         }
 
@@ -987,6 +993,12 @@ public class SemanticConditionCompiler {
         }
         if (simAll > 0.40 && simAll > simSelf && simAll > simScope) {
             return new SeedSpec(SeedType.ALL_TENANT, null);
+        }
+
+        // Nếu câu hỏi mang tín hiệu tập thể ("toàn bộ nhân viên", "tất cả phòng ban", "danh sách chi nhánh"...)
+        // và không gắn sở hữu cá nhân -> ALL_TENANT (không bao giờ tự rơi về SELF)
+        if (DomainScopePolicy.hasCollectiveCue(rawQuery) && !DomainScopePolicy.hasFirstPersonCue(rawQuery)) {
+            return SeedSpec.allTenant();
         }
 
         // Nếu câu hỏi xếp hạng cực trị (MAX / MIN / TOP N) mà không chỉ định cá nhân -> Mặc định xét toàn công ty (ALL_TENANT)

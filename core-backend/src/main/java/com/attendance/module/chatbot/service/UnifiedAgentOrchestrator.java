@@ -1,11 +1,15 @@
 package com.attendance.module.chatbot.service;
 
 import com.attendance.module.auth.model.User;
+import com.attendance.module.auth.service.DataScopeService;
 import com.attendance.module.chatbot.dto.ChatResponse;
 import com.attendance.module.chatbot.dto.ChatTurnItem;
+import com.attendance.module.chatbot.engine.action.ActionRegistry;
 import com.attendance.module.chatbot.engine.context.ConversationEntityMemory;
+import com.attendance.module.chatbot.engine.context.SituationalContextResolver;
 import com.attendance.module.chatbot.engine.learning.ChatbotTurnCompletedEvent;
 import com.attendance.module.chatbot.engine.tool.ChatbotToolRegistry;
+import com.attendance.module.chatbot.engine.tool.PolicySearchTool;
 import com.attendance.module.chatbot.engine.tool.ToolExecutionContext;
 import com.attendance.module.chatbot.service.client.*;
 import com.attendance.module.chatbot.service.contract.CanonicalTurnBundle;
@@ -14,16 +18,20 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+import java.util.function.Supplier;
 
 /**
  * Bộ điều phối Online Unified Loop (Tool Calling) — hợp nhất Query, Policy RAG và Action thành 1 vòng lặp duy nhất.
- * Mọi Tool đều fill dữ kiện vào cùng {@link CanonicalTurnBundle} như luồng Offline;
+ * Mọi Tool đều fill dữ kiện vào cùng {@link CanonicalTurnBundle} trên Bản Nháp Hội Tụ 2 Nhịp
+ * ({@link com.attendance.module.chatbot.engine.context.TurnDraftBoard}) như luồng Offline;
  * hỗ trợ chạy Tool song song (Virtual Threads), Speculative Prefetch và phát event tự học {@code @Async}.
  */
 @Slf4j
@@ -40,6 +48,15 @@ public class UnifiedAgentOrchestrator {
 
     @Autowired(required = false)
     private ConversationEntityMemory conversationEntityMemory;
+
+    @Autowired(required = false)
+    private SituationalContextResolver situationalContextResolver;
+
+    @Autowired(required = false)
+    private ActionRegistry actionRegistry;
+
+    @Autowired(required = false)
+    private DataScopeService dataScopeService;
 
     // [PERF] Virtual Threads executor cho chạy Tool song song & Speculative Prefetch
     @Autowired(required = false)
@@ -71,23 +88,67 @@ public class UnifiedAgentOrchestrator {
                 : (chatModelClientFactory != null ? chatModelClientFactory.getClient() : null);
     }
 
+    private SituationalContextResolver resolveSituationalResolver() {
+        if (situationalContextResolver != null) {
+            return situationalContextResolver;
+        }
+        return new SituationalContextResolver(conversationEntityMemory, actionRegistry, dataScopeService);
+    }
+
+    public record AgentTurnResult(ChatResponse response, boolean publicPolicyCacheable) {}
+
+    public record AgentLoopOutcome(Optional<AgentTurnResult> result, boolean modelError) {
+        public static AgentLoopOutcome success(ChatResponse response, boolean publicPolicyCacheable) {
+            return new AgentLoopOutcome(Optional.of(new AgentTurnResult(response, publicPolicyCacheable)), false);
+        }
+
+        public static AgentLoopOutcome emptyNoError() {
+            return new AgentLoopOutcome(Optional.empty(), false);
+        }
+
+        public static AgentLoopOutcome error() {
+            return new AgentLoopOutcome(Optional.empty(), true);
+        }
+    }
+
     public Optional<ChatResponse> runLoop(
+            String userMessage,
+            User currentUser,
+            Set<Long> authorizedPolicyIds,
+            String contactAdvice) {
+        return runLoopWithOutcome(userMessage, currentUser, authorizedPolicyIds, contactAdvice)
+                .result()
+                .map(AgentTurnResult::response);
+    }
+
+    public Optional<AgentTurnResult> runLoopDetailed(
+            String userMessage,
+            User currentUser,
+            Set<Long> authorizedPolicyIds,
+            String contactAdvice) {
+        return runLoopWithOutcome(userMessage, currentUser, authorizedPolicyIds, contactAdvice).result();
+    }
+
+    public AgentLoopOutcome runLoopWithOutcome(
             String userMessage,
             User currentUser,
             Set<Long> authorizedPolicyIds,
             String contactAdvice) {
         ChatModelClient client = resolveClient();
         if (client == null || !client.isAvailable() || toolRegistry == null) {
-            return Optional.empty();
+            return AgentLoopOutcome.emptyNoError();
         }
 
         List<ToolSpec> toolSpecs = toolRegistry.getSpecsForUser(currentUser);
         if (toolSpecs.isEmpty()) {
-            return Optional.empty();
+            return AgentLoopOutcome.emptyNoError();
         }
 
         LocalDate today = LocalDate.now();
-        ToolExecutionContext toolCtx = new ToolExecutionContext(currentUser, today, authorizedPolicyIds, contactAdvice);
+        ToolExecutionContext toolCtx = new ToolExecutionContext(
+                currentUser, today, authorizedPolicyIds, contactAdvice,
+                userMessage, resolveSituationalResolver()
+        );
 
         List<AgentMessage> messages = new ArrayList<>();
         if (conversationEntityMemory != null && currentUser != null && currentUser.getId() != null) {
@@ -108,21 +169,24 @@ public class UnifiedAgentOrchestrator {
         String systemInstruction = buildAgentSystemInstruction(today);
         String lastToolSummary = null;
         boolean invokedAnyTool = false;
+        boolean encounteredModelError = false;
         List<ToolCall> allExecutedCalls = new ArrayList<>();
 
         // [PERF - SPECULATIVE PREFETCH] Trong lúc chờ LLM bước 1, bắn song song tìm sẵn Policy RAG trong RAM
         if (policyEmbeddingService != null && parallelExecutor != null
                 && authorizedPolicyIds != null && !authorizedPolicyIds.isEmpty()
-                && userMessage != null && userMessage.matches("(?iu).*(?:quy chế|quy định|nội quy|phạt|chế độ|phúc lợi|chính sách|điều khoản).*")) {
+                && userMessage != null
+                && (userMessage.matches("(?iu).*(?:quy chế|quy định|nội quy|phạt|chế độ|phúc lợi|chính sách|điều khoản).*")
+                        || SituationalContextResolver.isSituationalInquiry(userMessage))) {
             String prefetchQuery = userMessage.trim();
             CompletableFuture<List<PolicyEmbeddingService.ScoredChunk>> prefetchFuture =
-                    CompletableFuture.supplyAsync(() -> {
+                    supplyAsyncWithContext(() -> {
                         try {
                             return policyEmbeddingService.searchRelevantChunks(prefetchQuery, authorizedPolicyIds, 3, 0.55);
                         } catch (Exception e) {
                             return null;
                         }
-                    }, parallelExecutor);
+                    });
             toolCtx.attachSpeculativePolicyPrefetch(prefetchQuery, prefetchFuture);
         }
 
@@ -131,6 +195,7 @@ public class UnifiedAgentOrchestrator {
             try {
                 turn = client.generateWithTools(systemInstruction, messages, toolSpecs);
             } catch (Exception e) {
+                encounteredModelError = true;
                 log.warn("[UNIFIED_TOOL_CALL] Lỗi gọi model ở step {}: {}", step, e.getMessage());
                 break;
             }
@@ -141,21 +206,22 @@ public class UnifiedAgentOrchestrator {
                 CanonicalTurnBundle bundle = toolCtx.toCanonicalTurnBundle();
                 if (!invokedAnyTool && !bundle.hasDataOrPolicyOrAction()) {
                     log.info("[UNIFIED_TOOL_CALL] Model không gọi Tool nào ở step {}, chuyển fallback về lõi Offline chuẩn.", step);
-                    return Optional.empty();
+                    return AgentLoopOutcome.emptyNoError();
                 }
+                boolean cacheable = isPublicPolicyCacheable(userMessage, allExecutedCalls, bundle);
                 if (turn.text() != null && !turn.text().isBlank()) {
                     // [SELF_LEARNING] Phát event bất đồng bộ để học Tool-Recipe + Response-Pattern ở nền
                     publishLearningEvent(currentUser, userMessage, bundle, turn.text(), allExecutedCalls);
-                    return Optional.of(ChatResponse.builder()
+                    return AgentLoopOutcome.success(ChatResponse.builder()
                             .reply(turn.text())
                             .fallback(false)
                             .sources(bundle.sources())
                             .actionDraft(bundle.actionDraft())
                             .contactAdvice(contactAdvice)
-                            .build());
+                            .build(), cacheable);
                 }
                 if (bundle.hasDataOrPolicyOrAction() && bundle.canonicalReply() != null) {
-                    return Optional.of(bundle.toChatResponse(false));
+                    return AgentLoopOutcome.success(bundle.toChatResponse(false), cacheable);
                 }
                 break;
             }
@@ -173,14 +239,14 @@ public class UnifiedAgentOrchestrator {
                 for (int idx = 0; idx < calls.size(); idx++) {
                     final ToolCall call = calls.get(idx);
                     final int orderIdx = idx;
-                    futures.add(CompletableFuture.supplyAsync(() -> {
+                    futures.add(supplyAsyncWithContext(() -> {
                         toolCtx.beginCall(call.id(), orderIdx);
                         try {
                             return toolRegistry.execute(call.name(), toolCtx, call.arguments());
                         } finally {
                             toolCtx.endCall();
                         }
-                    }, parallelExecutor));
+                    }));
                 }
                 results = futures.stream().map(CompletableFuture::join).toList();
             } else {
@@ -205,12 +271,16 @@ public class UnifiedAgentOrchestrator {
                 messages.add(AgentMessage.toolResult(call.id(), call.name(), result));
             }
 
-            // [SINGLE-PASS MULTI-BLOCK SHORT-CIRCUIT] Nếu ở step 0 chỉ tra cứu DB (1 hoặc nhiều block song song)
-            // và mọi block đều đã được phân loại & render (có responseTemplate hoặc bị chặn quyền/nhập nhằng an toàn) ->
-            // ghép nối đúng thứ tự gốc, cắt outro trung gian và trả ngay trong 1 lượt LLM duy nhất!
+            // [CHỐT KIỂM CHỨNG 4 — SINGLE-PASS FAST SEAL vs GROUNDED REASONING 3 TẦNG]
+            // - Nếu toàn bộ ô nháp đều Fast Seal ở Nhịp 1 (DIRECT_MODE, không chạm biên, hoặc thuộc diện isSafetyBypass) ->
+            //   ghép nối đúng thứ tự gốc, cắt outro trung gian và trả ngay trong 1 lượt LLM duy nhất!
+            // - Nếu lượt hỏi thuộc SITUATIONAL_MODE hoặc có ô hội tụ ở Nhịp 2 (hitBoundaryState, vd LEAVE_BALANCE == 0) ->
+            //   KHÔNG cắt non ở step 0 để Online Model ở step 1 tổng hợp theo Grounded Reasoning 3 tầng.
             boolean allStructuredQueries = !calls.isEmpty() && calls.stream()
                     .allMatch(c -> com.attendance.module.chatbot.engine.tool.StructuredQueryTool.TOOL_NAME.equals(c.name()));
-            if (step == 0 && allStructuredQueries && toolCtx.hasRenderedBlocksForAllCalls(calls.size())) {
+            boolean requiresGroundedSynthesis = toolCtx.getDraftBoard().requiresGroundedReasoningSynthesis();
+            if (step == 0 && allStructuredQueries && !requiresGroundedSynthesis
+                    && toolCtx.hasRenderedBlocksForAllCalls(calls.size())) {
                 List<com.attendance.module.chatbot.engine.learning.StructuredTemplateRenderer.RenderedBlock> orderedBlocks =
                         toolCtx.getOrderedRenderedBlocks();
                 var assembledOpt = new com.attendance.module.chatbot.engine.learning.StructuredTemplateRenderer()
@@ -222,7 +292,7 @@ public class UnifiedAgentOrchestrator {
                             .filter(b -> !b.outcome().isSafetyBypass() && b.templateSpec() != null)
                             .findFirst()
                             .orElse(null);
-                    log.info("[UNIFIED_TOOL_CALL] Single-Pass Multi-Block thành công ở step 0 ({} block, 1 lượt LLM duy nhất).",
+                    log.info("[UNIFIED_TOOL_CALL] Single-Pass Multi-Block Fast-Seal thành công ở step 0 ({} block, 1 lượt LLM duy nhất).",
                             orderedBlocks.size());
                     publishLearningEvent(
                             currentUser, userMessage, bundle, assembledReply, allExecutedCalls,
@@ -231,31 +301,96 @@ public class UnifiedAgentOrchestrator {
                             firstLearnBlock != null ? firstLearnBlock.outcome().toRenderOutcome() : com.attendance.module.chatbot.engine.learning.StructuredTemplateRenderer.RenderOutcome.BYPASSED_SAFETY,
                             orderedBlocks
                     );
-                    return Optional.of(ChatResponse.builder()
+                    return AgentLoopOutcome.success(ChatResponse.builder()
                             .reply(assembledReply)
                             .fallback(false)
                             .sources(bundle.sources())
                             .actionDraft(bundle.actionDraft())
                             .contactAdvice(contactAdvice)
-                            .build());
+                            .build(), false);
                 }
+            }
+        }
+
+        // Fallback an toàn nếu Model không trả thêm lượt ở step >= 1: ưu tiên lắp ghép các RenderedBlock đã bồi Nhịp 2
+        List<com.attendance.module.chatbot.engine.learning.StructuredTemplateRenderer.RenderedBlock> fallbackBlocks =
+                toolCtx.getOrderedRenderedBlocks();
+        if (!fallbackBlocks.isEmpty()) {
+            var assembledFallback = new com.attendance.module.chatbot.engine.learning.StructuredTemplateRenderer()
+                    .assembleBlocks(fallbackBlocks);
+            if (assembledFallback.isPresent()) {
+                CanonicalTurnBundle bundle = toolCtx.toCanonicalTurnBundle();
+                return AgentLoopOutcome.success(ChatResponse.builder()
+                        .reply(assembledFallback.get())
+                        .fallback(false)
+                        .sources(bundle.sources())
+                        .actionDraft(bundle.actionDraft())
+                        .contactAdvice(contactAdvice)
+                        .build(), isPublicPolicyCacheable(userMessage, allExecutedCalls, bundle));
             }
         }
 
         CanonicalTurnBundle fallbackBundle = toolCtx.toCanonicalTurnBundle();
         if (fallbackBundle.hasDataOrPolicyOrAction() && fallbackBundle.canonicalReply() != null) {
-            return Optional.of(fallbackBundle.toChatResponse(false));
+            return AgentLoopOutcome.success(
+                    fallbackBundle.toChatResponse(false),
+                    isPublicPolicyCacheable(userMessage, allExecutedCalls, fallbackBundle));
         }
         if (invokedAnyTool && lastToolSummary != null && !lastToolSummary.isBlank()) {
-            return Optional.of(ChatResponse.builder()
+            return AgentLoopOutcome.success(ChatResponse.builder()
                     .reply(lastToolSummary)
                     .fallback(false)
                     .sources(fallbackBundle.sources())
                     .actionDraft(fallbackBundle.actionDraft())
                     .contactAdvice(contactAdvice)
-                    .build());
+                    .build(), isPublicPolicyCacheable(userMessage, allExecutedCalls, fallbackBundle));
         }
-        return Optional.empty();
+        return encounteredModelError ? AgentLoopOutcome.error() : AgentLoopOutcome.emptyNoError();
+    }
+
+    static boolean isPublicPolicyCacheable(
+            String userMessage,
+            List<ToolCall> executedCalls,
+            CanonicalTurnBundle bundle) {
+        if (executedCalls == null || executedCalls.isEmpty() || bundle == null) {
+            return false;
+        }
+        boolean onlyPolicySearch = executedCalls.stream()
+                .allMatch(c -> c != null && PolicySearchTool.TOOL_NAME.equals(c.name()));
+        if (!onlyPolicySearch) {
+            return false;
+        }
+        return bundle.databaseFactBlocks().isEmpty()
+                && bundle.actionDraft() == null
+                && bundle.sources() != null && !bundle.sources().isEmpty()
+                && !SituationalContextResolver.hasContextualCarryOverCue(userMessage);
+    }
+
+    private <T> CompletableFuture<T> supplyAsyncWithContext(Supplier<T> supplier) {
+        String inheritedConversationId = conversationEntityMemory != null ? conversationEntityMemory.currentConversationId() : null;
+        SecurityContext inheritedSecurityContext = SecurityContextHolder.getContext();
+        return CompletableFuture.supplyAsync(() -> {
+            String previousConversationId = conversationEntityMemory != null ? conversationEntityMemory.currentConversationId() : null;
+            if (conversationEntityMemory != null) {
+                conversationEntityMemory.useConversation(inheritedConversationId);
+            }
+            SecurityContext previousSecurityContext = SecurityContextHolder.getContext();
+            if (inheritedSecurityContext != null && inheritedSecurityContext.getAuthentication() != null) {
+                SecurityContextHolder.setContext(inheritedSecurityContext);
+            }
+            try {
+                return supplier.get();
+            } finally {
+                if (conversationEntityMemory != null) {
+                    conversationEntityMemory.useConversation(previousConversationId);
+                }
+                if (previousSecurityContext != null && previousSecurityContext.getAuthentication() != null) {
+                    SecurityContextHolder.setContext(previousSecurityContext);
+                } else {
+                    SecurityContextHolder.clearContext();
+                }
+            }
+        }, parallelExecutor);
     }
 
     private void publishLearningEvent(
@@ -303,9 +438,12 @@ public class UnifiedAgentOrchestrator {
                 4. Với quy chế/chính sách: nêu rõ Tên văn bản và Ngày hiệu lực từ kết quả search_policy; dùng "thời gian linh hoạt đầu giờ" thay cho "thời gian ân hạn".
                 5. Với yêu cầu tạo đơn không có trong danh sách hỗ trợ của manage_action: trả lời rõ hệ thống hiện chưa hỗ trợ, tuyệt đối không ép sang loại đơn khác.
                 6. Không hiển thị Mã nhân viên / ID cạnh tên; tuân thủ kết quả phân quyền từ Core Tool.
+                7. BẮT BUỘC gọi Tool (`execute_structured_query` hoặc `search_policy`) cho MỌI yêu cầu tra cứu dữ liệu hệ thống (nhân viên, phòng ban, chi nhánh, lương, công, phép, ca làm, quy chế) để lấy Ground Truth mới nhất — tuyệt đối không tự trả lời chay bằng cách chép lại lịch sử hội thoại cũ.
+                8. Khi gọi `execute_structured_query`, dùng đúng bộ lọc Domain `filter: { self, userName, departmentName, branchName }` (bỏ trống `filter: {}` khi hỏi toàn bộ danh sách của Domain như toàn bộ nhân viên / phòng ban / chi nhánh; chỉ đặt `self: true` khi thực sự hỏi dữ liệu của bản thân).
                 7. Kể cả khi tên/email của một người, phòng ban hoặc chi nhánh đã xuất hiện ở lượt hội thoại trước, khi người dùng hỏi tiếp thông tin/liên hệ/chi tiết về thực thể đó (vd: "người này", "anh/chị này", "phòng đó"), BẮT BUỘC vẫn phải gọi Tool `execute_structured_query` (truyền rõ `entity`, `origin`, `targetName`, `aspects`) để lấy đầy đủ dữ liệu chuẩn từ CSDL thay vì trả lời chay từ lịch sử chat.
                 8. Khi gọi `execute_structured_query`, BẮT BUỘC truyền kèm `responseTemplate` gồm đủ `hasDataTemplate` (`intro`, `clauses` theo từng `Entity.aspect`, `outro`) và `noDataTemplate` (`emptyText`, `suggestion`) dùng placeholder `{{Entity.aspect}}` / `{{TARGET_NAME}}` / `{{TIME_WINDOW}}` để hệ thống tự điền dữ kiện thật sau RBAC và phản hồi ngay trong 1 lượt.
                 9. GIỌNG ĐIỆU & KỶ LUẬT SUY LUẬN (MỌI MIỀN NGHIỆP VỤ): Luôn trả lời lịch sự, mang tính hỗ trợ; hiển thị số gọn gàng (bỏ `.0` thừa với số nguyên). Tuyệt đối KHÔNG tự suy diễn kết luận cấm đoán/từ chối nghiệp vụ (vd tự khẳng định "bạn không thể làm X") chỉ vì một chỉ số bằng 0 hoặc chưa có dữ liệu — chỉ khẳng định không được phép khi chính Tool/Core trả về kết quả từ chối rõ ràng; trong mọi trường hợp khác, báo trung thực sự kiện từ Tool rồi gợi mở nhẹ nhàng bước hỗ trợ tiếp theo cho người dùng.
+                10. BẮT BUỘC GỌI `search_policy` CHO MỌI CÂU HỎI QUY CHẾ / TÌNH HUỐNG: Với mọi câu hỏi liên quan đến quy chế, nội quy, mức phạt, thời gian linh hoạt, tình huống đi muộn, nghỉ phép, chấm công hoặc câu giả định (kể cả khi người dùng gõ sai chính tả nhẹ như "nếi", "ko", hoặc vừa hỏi chủ đề tương tự ở lượt gần đó), BẮT BUỘC phải gọi Tool `search_policy` để lấy căn cứ Ground Truth mới nhất trước khi trả lời — tuyệt đối không trả lời chay từ trí nhớ hay lịch sử chat.
                 """.formatted(today);
     }
 }

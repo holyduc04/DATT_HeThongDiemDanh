@@ -369,6 +369,18 @@ public class ConversationEntityMemory {
         }
     }
 
+    /**
+     * Chỉ xóa focus thực thể &amp; trạng thái phân giải nhập nhằng hiện tại,
+     * giữ nguyên lịch sử hội thoại ({@code turnsStore}), bản nháp đơn và phiên đối thoại.
+     */
+    public void clearEntityFocus(Long requesterUserId) {
+        if (requesterUserId != null) {
+            String k = key(requesterUserId);
+            memoryStore.remove(k);
+            pendingDisambiguationStore.remove(k);
+        }
+    }
+
     public void clear(Long requesterUserId) {
         if (requesterUserId != null) {
             memoryStore.remove(key(requesterUserId));

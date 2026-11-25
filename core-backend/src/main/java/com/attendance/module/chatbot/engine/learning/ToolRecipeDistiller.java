@@ -54,20 +54,20 @@ public class ToolRecipeDistiller {
     private ChatbotExemplarService chatbotExemplarService;
 
     @Transactional
-    public void distill(String rawQuery, List<ToolCall> toolCalls, String situationSignature) {
-        distill(rawQuery, toolCalls, situationSignature, false);
+    public Long distill(String rawQuery, List<ToolCall> toolCalls, String situationSignature) {
+        return distill(rawQuery, toolCalls, situationSignature, false);
     }
 
     @Transactional
-    public void distill(String rawQuery, List<ToolCall> toolCalls, String situationSignature, boolean cleanSinglePass) {
+    public Long distill(String rawQuery, List<ToolCall> toolCalls, String situationSignature, boolean cleanSinglePass) {
         if (exemplarRepository == null || rawQuery == null || rawQuery.isBlank()
                 || toolCalls == null || toolCalls.isEmpty()) {
-            return;
+            return null;
         }
         try {
             String normalizedPattern = scrubber.scrubToPattern(rawQuery);
             if (normalizedPattern.isBlank() || scrubber.containsRawPii(normalizedPattern)) {
-                return;
+                return null;
             }
             List<Map<String, Object>> scrubbedCalls = new ArrayList<>();
             for (ToolCall tc : toolCalls) {
@@ -100,21 +100,22 @@ public class ToolRecipeDistiller {
                 if (queryPlanJson != null && !"{}".equals(queryPlanJson)) {
                     ex.setQueryPlanJson(queryPlanJson);
                 }
-                if (nextUsage >= verifyThreshold && neg == 0) {
+                if (nextUsage >= verifyThreshold && (neg == 0 || cleanSinglePass)) {
                     ex.setIsVerified(true);
                 }
                 ChatbotExemplar saved = exemplarRepository.save(ex);
-                syncToMemoryIndex(saved != null ? saved : ex);
-                return;
+                ChatbotExemplar effective = saved != null ? saved : ex;
+                syncToMemoryIndex(effective);
+                return effective.getId();
             }
 
             EmbeddingClient client = embeddingClientFactory != null ? embeddingClientFactory.getClient() : null;
             if (client == null || !client.isAvailable()) {
-                return;
+                return null;
             }
             float[] vector = client.embedQuery(normalizedPattern);
             if (vector == null || vector.length == 0) {
-                return;
+                return null;
             }
 
             boolean autoVerifyNow = verifyThreshold <= 1;
@@ -136,11 +137,14 @@ public class ToolRecipeDistiller {
                     .isActive(true)
                     .build();
             ChatbotExemplar saved = exemplarRepository.save(created);
-            syncToMemoryIndex(saved != null ? saved : created);
-            log.debug("[SELF_LEARNING] Distilled ToolRecipe for pattern='{}' (verified={}, hasPlan={})",
-                    normalizedPattern, autoVerifyNow, queryPlanJson != null && !"{}".equals(queryPlanJson));
+            ChatbotExemplar effective = saved != null ? saved : created;
+            syncToMemoryIndex(effective);
+            log.debug("[SELF_LEARNING] Distilled ToolRecipe for pattern='{}' (id={}, verified={}, hasPlan={})",
+                    normalizedPattern, effective.getId(), autoVerifyNow, queryPlanJson != null && !"{}".equals(queryPlanJson));
+            return effective.getId();
         } catch (Exception e) {
             log.debug("[SELF_LEARNING] Bỏ qua distill ToolRecipe do lỗi: {}", e.getMessage());
+            return null;
         }
     }
 
@@ -162,7 +166,7 @@ public class ToolRecipeDistiller {
             double score = ResponseStyleDistiller.computeQualityScore(pos, neg);
             ex.setNegativeFeedback(neg);
             ex.setIsVerified(false);
-            if (neg >= DEACTIVATE_NEGATIVE_THRESHOLD || score < DEACTIVATE_QUALITY_THRESHOLD) {
+            if (neg >= DEACTIVATE_NEGATIVE_THRESHOLD || (neg >= 2 && score < DEACTIVATE_QUALITY_THRESHOLD)) {
                 ex.setIsActive(false);
             }
             exemplarRepository.save(ex);
@@ -186,16 +190,24 @@ public class ToolRecipeDistiller {
                 String rawJson = objectMapper.writeValueAsString(planMap);
                 StructuredQueryPlan decoded = decoder.decode(rawJson, normalizedPattern);
                 if (decoded != null && !decoded.isCannotParse()) {
-                    String encoded = decoder.encode(decoded);
+                    StructuredQueryPlan scrubbedPlan = scrubPlanTargetName(decoded);
+                    String encoded = decoder.encode(scrubbedPlan);
                     if (encoded != null && !encoded.isBlank()) {
                         return encoded;
                     }
                 }
             }
             if (args.containsKey("entity") || args.containsKey("aspects")) {
-                StructuredQueryPlan directPlan = StructuredQueryTool.buildPlanFromStructuredArgs(args, normalizedPattern);
+                Map<String, Object> scrubbedArgs = new LinkedHashMap<>(args);
+                Object rawTarget = scrubbedArgs.remove("targetName");
+                if (rawTarget != null && !String.valueOf(rawTarget).isBlank()) {
+                    scrubbedArgs.put("origin", "EXPLICIT_NAME");
+                }
+                scrubbedArgs.remove("question");
+                StructuredQueryPlan directPlan = StructuredQueryTool.buildPlanFromStructuredArgs(scrubbedArgs, normalizedPattern);
                 if (directPlan != null && !directPlan.isCannotParse()) {
-                    String encoded = decoder.encode(directPlan);
+                    StructuredQueryPlan scrubbedPlan = scrubPlanTargetName(directPlan);
+                    String encoded = decoder.encode(scrubbedPlan);
                     if (encoded != null && !encoded.isBlank()) {
                         return encoded;
                     }
@@ -205,6 +217,28 @@ public class ToolRecipeDistiller {
             log.debug("[SELF_LEARNING] Không thể mã hóa StructuredQueryPlan từ ToolCall: {}", e.getMessage());
         }
         return "{}";
+    }
+
+    private static StructuredQueryPlan scrubPlanTargetName(StructuredQueryPlan plan) {
+        if (plan == null || plan.subjectPipeline() == null || plan.subjectPipeline().seed() == null) {
+            return plan;
+        }
+        var seed = plan.subjectPipeline().seed();
+        if (seed.nameFilter() == null || seed.nameFilter().isBlank()) {
+            return plan;
+        }
+        var scrubbedSeed = new com.attendance.module.chatbot.engine.subject.SeedSpec(
+                seed.origin(), seed.targetType(), null);
+        var scrubbedPipeline = new com.attendance.module.chatbot.engine.relation.SubjectPipeline(
+                scrubbedSeed, plan.subjectPipeline().steps());
+        return new StructuredQueryPlan(
+                plan.rawQuery(),
+                scrubbedPipeline,
+                plan.conditionTree(),
+                plan.projections(),
+                plan.quantifier(),
+                plan.targetCardinality()
+        );
     }
 
     private static String resolveDomainFromCalls(List<ToolCall> toolCalls) {

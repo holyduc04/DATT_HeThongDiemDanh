@@ -3,19 +3,27 @@ package com.attendance.module.chatbot.service;
 import com.attendance.module.auth.model.Department;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.service.AuthenticatedUserService;
+import com.attendance.module.auth.service.DataScopeService;
 import com.attendance.module.chatbot.dto.ChatRequest;
 import com.attendance.module.chatbot.dto.ChatResponse;
 import com.attendance.module.chatbot.dto.ChatTurnItem;
+import com.attendance.module.chatbot.engine.action.ActionRegistry;
 import com.attendance.module.chatbot.engine.cache.PublicPolicyAnswerCache;
 import com.attendance.module.chatbot.engine.context.ConversationEntityMemory;
 import com.attendance.module.chatbot.engine.context.DialogueSession;
 import com.attendance.module.chatbot.engine.context.DialogueState;
+import com.attendance.module.chatbot.engine.context.DraftSlot;
+import com.attendance.module.chatbot.engine.context.InquiryResolutionMode;
+import com.attendance.module.chatbot.engine.context.SituationalContextResolver;
+import com.attendance.module.chatbot.engine.context.TurnDraftBoard;
 import com.attendance.module.chatbot.engine.executor.QueryPlanExecutor;
 import com.attendance.module.chatbot.engine.learning.ChatbotTurnCompletedEvent;
 import com.attendance.module.chatbot.engine.learning.LearnedResponseRenderer;
+import com.attendance.module.chatbot.engine.learning.StructuredTemplateRenderer;
 import com.attendance.module.chatbot.engine.logic.AttributeKey;
 import com.attendance.module.chatbot.engine.resilience.OnlineModelCircuitBreaker;
 import com.attendance.module.chatbot.engine.subject.SeedType;
+import com.attendance.module.chatbot.engine.tool.PolicySearchTool;
 import com.attendance.module.chatbot.service.client.ChatModelClient;
 import com.attendance.module.chatbot.service.client.ChatModelClientFactory;
 import com.attendance.module.chatbot.service.contract.ActionLifecyclePort;
@@ -30,6 +38,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
@@ -38,6 +48,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -130,6 +141,16 @@ public class PolicyChatService {
     @Autowired(required = false)
     private com.attendance.module.chatbot.engine.schema.EntitySchemaRegistry entitySchemaRegistry;
 
+    // [SCRATCHPAD_2_PASS] Bộ giải quyết ngữ cảnh tình huống & bồi phụ thuộc hành động Nhịp 2
+    @Autowired(required = false)
+    private SituationalContextResolver situationalContextResolver;
+
+    @Autowired(required = false)
+    private ActionRegistry actionRegistry;
+
+    @Autowired(required = false)
+    private DataScopeService dataScopeService;
+
     @Autowired
     public PolicyChatService(
             PolicyEmbeddingService embeddingService,
@@ -174,7 +195,7 @@ public class PolicyChatService {
         if (owner == null || owner.getId() == null || chatConversationService == null || conversationEntityMemory == null) {
             ChatResponse res = chatInternal(request);
             if (owner != null && owner.getId() != null) {
-                captureMentionedEntities(owner.getId(), res);
+                captureMentionedEntities(owner.getId(), request != null ? request.getMessage() : null, res);
             }
             return res;
         }
@@ -201,7 +222,7 @@ public class PolicyChatService {
             String reqMsg = request.getMessage();
             String respReply = response.getReply();
             conversationEntityMemory.appendTurnToCache(ownerId, reqMsg, respReply);
-            captureMentionedEntities(ownerId, response);
+            captureMentionedEntities(ownerId, reqMsg, response);
 
             // [PERF - ASYNC DB WRITE] Đẩy việc ghi bền vững (chat_turns + focus_json) xuống MySQL bất đồng bộ (0ms block user)
             var focusSnapshot = conversationEntityMemory.getSnapshot(ownerId);
@@ -257,7 +278,8 @@ public class PolicyChatService {
 
         boolean forceOffline = "offline".equalsIgnoreCase(agentMode);
         boolean activeActionSessionCmd = isDeterministicActiveSessionCommand(userMessage, userSnapshot.userId());
-        Optional<ChatResponse> cachedPolicyOpt = (purePolicyQuery && publicPolicyAnswerCache != null)
+        boolean hasContextualCarryOver = SituationalContextResolver.hasContextualCarryOverCue(userMessage);
+        Optional<ChatResponse> cachedPolicyOpt = (purePolicyQuery && !hasContextualCarryOver && publicPolicyAnswerCache != null)
                 ? publicPolicyAnswerCache.get(userMessage, authorizedPolicyIds, policyScope.versionStamp(), contactAdvice)
                 : Optional.empty();
         boolean onlineAvailable = unifiedAgentOrchestrator != null && unifiedAgentOrchestrator.isModelAvailable();
@@ -310,12 +332,12 @@ public class PolicyChatService {
                                 )
                                 : Optional.<LearnedResponseRenderer.ComposedStyleResult>empty();
                         if (styleOpt.isPresent() && styleOpt.get().reply() != null && !styleOpt.get().reply().isBlank()) {
-                            fastReply = styleOpt.get().reply();
+                            fastReply = appendActionGuidancesIfMissing(styleOpt.get().reply(), learnedOutcome.draftBoard());
                             usedPatternIds = styleOpt.get().usedPatternIds();
                         } else if (!learnedOutcome.deterministicOnly()) {
                             var legacyRendered = learnedResponseRenderer.render(learnedBundle);
                             if (legacyRendered.usedPatternId() != null && legacyRendered.reply() != null && !legacyRendered.reply().isBlank()) {
-                                fastReply = legacyRendered.reply();
+                                fastReply = appendActionGuidancesIfMissing(legacyRendered.reply(), learnedOutcome.draftBoard());
                                 usedPatternIds = List.of(legacyRendered.usedPatternId());
                             }
                         }
@@ -416,19 +438,19 @@ public class PolicyChatService {
                             null)
                     : Optional.<LearnedResponseRenderer.ComposedStyleResult>empty();
             if (styleOpt.isPresent() && styleOpt.get().reply() != null && !styleOpt.get().reply().isBlank()) {
-                finalReply = styleOpt.get().reply();
+                finalReply = appendActionGuidancesIfMissing(styleOpt.get().reply(), outcome.draftBoard());
                 usedPatternIds = styleOpt.get().usedPatternIds();
                 usedPatternId = usedPatternIds.isEmpty() ? null : usedPatternIds.get(0);
             } else if (!outcome.deterministicOnly()) {
                 var rendered = learnedResponseRenderer.render(bundle);
                 if (rendered.reply() != null && !rendered.reply().isBlank()) {
-                    finalReply = rendered.reply();
+                    finalReply = appendActionGuidancesIfMissing(rendered.reply(), outcome.draftBoard());
                     usedPatternId = rendered.usedPatternId();
                     usedPatternIds = usedPatternId != null ? List.of(usedPatternId) : Collections.emptyList();
                 }
             }
         }
-        if (purePolicyQuery && publicPolicyAnswerCache != null && bundle.databaseFactBlocks().isEmpty()
+        if (purePolicyQuery && !hasContextualCarryOver && publicPolicyAnswerCache != null && bundle.databaseFactBlocks().isEmpty()
                 && bundle.actionEnvelope() == null && !bundle.sources().isEmpty()) {
             publicPolicyAnswerCache.put(userMessage, authorizedPolicyIds, policyScope.versionStamp(), finalReply, bundle.sources());
         }
@@ -604,11 +626,37 @@ public class PolicyChatService {
     private record OfflineExecutionOutcome(
             CanonicalTurnBundle bundle,
             boolean deterministicOnly,
-            QueryPlanExecutor.ExecutionResult queryExecution) {}
+            QueryPlanExecutor.ExecutionResult queryExecution,
+            TurnDraftBoard draftBoard) {}
+
+    private SituationalContextResolver resolveSituationalContextResolver() {
+        if (situationalContextResolver != null) {
+            return situationalContextResolver;
+        }
+        return new SituationalContextResolver(conversationEntityMemory, actionRegistry, dataScopeService);
+    }
+
+    private static String appendActionGuidancesIfMissing(String baseReply, TurnDraftBoard draftBoard) {
+        if (baseReply == null || baseReply.isBlank() || draftBoard == null) {
+            return baseReply;
+        }
+        List<String> guidances = draftBoard.getCollectedActionGuidances();
+        if (guidances.isEmpty()) {
+            return baseReply;
+        }
+        StringBuilder sb = new StringBuilder(baseReply.trim());
+        for (String guidance : guidances) {
+            if (guidance != null && !guidance.isBlank() && !sb.toString().contains(guidance.trim())) {
+                sb.append("\n\n").append(guidance.trim());
+            }
+        }
+        return sb.toString();
+    }
 
     /**
-     * Lõi phân tích Offline tất định trong hệ thống: chạy tuần tự Action Engine, Vertical Entity Query Engine
-     * và Policy RAG Engine rồi lắp ghép {@link CanonicalTurnBundle} chuẩn duy nhất.
+     * Lõi phân tích Offline tất định trong hệ thống trên Bản Nháp Hội Tụ 2 Nhịp ({@link TurnDraftBoard}):
+     * chạy Action Engine, Vertical Entity Query Engine và Policy RAG Engine qua tối đa 2 nhịp
+     * ({@code OPEN -> PRIMARY_FILLED -> SEALED}) rồi lắp ghép {@link CanonicalTurnBundle} chuẩn duy nhất.
      */
     public CanonicalTurnBundle executeCanonicalOfflineTurn(
             String userMessage,
@@ -624,12 +672,28 @@ public class PolicyChatService {
             Set<Long> authorizedPolicyIds,
             String contactAdvice) {
 
+        InquiryResolutionMode resolutionMode = SituationalContextResolver.classifyResolutionMode(userMessage);
+        TurnDraftBoard draftBoard = new TurnDraftBoard(userMessage, resolutionMode);
+        SituationalContextResolver resolver = resolveSituationalContextResolver();
+
         // A. Action Lifecycle Engine (Schema-Driven State Machine)
         ActionLifecyclePort lifecyclePort = resolveActionLifecyclePort();
         if (lifecyclePort != null) {
             Optional<ActionStateEnvelope> stateOpt = lifecyclePort.evaluateTurn(userMessage, currentUser, contactAdvice);
             if (stateOpt.isPresent()) {
                 ActionStateEnvelope state = stateOpt.get();
+                DraftSlot actionSlot = draftBoard.openSlot(
+                        "action-0", 0, DraftSlot.SlotDomainType.ACTION_LIFECYCLE, "ACTION", userMessage);
+                draftBoard.runTwoPassConvergenceLoop(
+                        slot -> slot.fillPrimaryEvidence(
+                                StructuredTemplateRenderer.BlockOutcome.HAS_DATA,
+                                state.offlineFallbackText(),
+                                null,
+                                false,
+                                null,
+                                false),
+                        null
+                );
                 return new OfflineExecutionOutcome(
                         ConversationReplyComposer.buildCanonicalBundle(
                                 Collections.emptyList(),
@@ -640,7 +704,8 @@ public class PolicyChatService {
                                 contactAdvice
                         ),
                         true,
-                        null
+                        null,
+                        draftBoard
                 );
             }
         }
@@ -651,36 +716,206 @@ public class PolicyChatService {
         boolean isPurePolicyOrHypothetical = isPurePolicyOrHypothetical(userMessage);
 
         List<String> databaseFactBlocks = new ArrayList<>();
-        QueryPlanExecutor.ExecutionResult queryExecution = null;
+        List<String> policyChunkBlocks = new ArrayList<>();
+        List<ChatResponse.SourceItem> sourceItems = new ArrayList<>();
         boolean shouldRunDb = !isPurePolicyOrHypothetical && queryPlanExecutor != null && currentUser != null;
         boolean shouldRunRag = embeddingService != null;
 
-        // [PERF - PARALLEL CORE FAN-OUT] Nếu cần cả Query DB và Policy RAG -> chạy song song trên Virtual Threads
-        CompletableFuture<QueryPlanExecutor.ExecutionResult> dbFuture = null;
-        CompletableFuture<List<PolicyEmbeddingService.ScoredChunk>> ragFuture = null;
+        // Mở các ô nháp (DraftSlot) ở trạng thái OPEN theo thứ tự ưu tiên dữ kiện CSDL -> Quy chế RAG
+        DraftSlot dbSlot = shouldRunDb
+                ? draftBoard.openSlot("db-0", 0, DraftSlot.SlotDomainType.DATABASE_QUERY, "USER", userMessage)
+                : null;
+        DraftSlot policySlot = shouldRunRag
+                ? draftBoard.openSlot("policy-0", 1, DraftSlot.SlotDomainType.POLICY_RAG, "POLICY", userMessage)
+                : null;
 
-        if (shouldRunDb && shouldRunRag && parallelExecutor != null) {
-            dbFuture = CompletableFuture.supplyAsync(() -> {
-                try {
-                    QueryPlanExecutor.ExecutionResult det = queryPlanExecutor.executeDeterministic(userMessage, currentUser);
-                    return det != null ? det : queryPlanExecutor.execute(userMessage, currentUser);
-                } catch (Exception e) {
-                    log.warn("[CANONICAL_OFFLINE] QueryPlanExecutor bỏ qua do lỗi: {}", e.getMessage());
-                    return null;
+        // [PERF - PARALLEL CORE FAN-OUT] Nếu cần cả Query DB và Policy RAG -> chạy song song trên Virtual Threads ở Nhịp 1
+        final CompletableFuture<QueryPlanExecutor.ExecutionResult> dbFuture =
+                (shouldRunDb && shouldRunRag && parallelExecutor != null)
+                        ? CompletableFuture.supplyAsync(() -> {
+                            try {
+                                QueryPlanExecutor.ExecutionResult det = queryPlanExecutor.executeDeterministic(userMessage, currentUser);
+                                return det != null ? det : queryPlanExecutor.execute(userMessage, currentUser);
+                            } catch (Exception e) {
+                                log.warn("[CANONICAL_OFFLINE] QueryPlanExecutor bỏ qua do lỗi: {}", e.getMessage());
+                                return null;
+                            }
+                        }, parallelExecutor)
+                        : null;
+        final CompletableFuture<List<PolicyEmbeddingService.ScoredChunk>> ragFuture =
+                (shouldRunDb && shouldRunRag && parallelExecutor != null)
+                        ? CompletableFuture.supplyAsync(() -> searchPolicyChunks(userMessage, authorizedPolicyIds), parallelExecutor)
+                        : null;
+
+        final QueryPlanExecutor.ExecutionResult[] queryExecHolder = new QueryPlanExecutor.ExecutionResult[1];
+        final boolean[] specialNonAnswerHolder = new boolean[]{false};
+        final boolean[] authoritativeDbOnlyHolder = new boolean[]{false};
+
+        // [VÒNG LẶP BẢN NHÁP HỘI TỤ 2 NHỊP: while (hasUnsealedSlots() && pass <= 2)]
+        draftBoard.runTwoPassConvergenceLoop(
+                // === NHỊP 1 (pass == 1 — Primary Evidence & Chốt Kiểm Chứng 1, 2) ===
+                slot -> {
+                    if (slot == dbSlot) {
+                        QueryPlanExecutor.ExecutionResult qExec = null;
+                        if (dbFuture != null) {
+                            qExec = dbFuture.join();
+                        } else {
+                            try {
+                                QueryPlanExecutor.ExecutionResult det = queryPlanExecutor.executeDeterministic(userMessage, currentUser);
+                                qExec = det != null ? det : queryPlanExecutor.execute(userMessage, currentUser);
+                            } catch (Exception e) {
+                                log.warn("[CANONICAL_OFFLINE] QueryPlanExecutor bỏ qua do lỗi: {}", e.getMessage());
+                            }
+                        }
+                        queryExecHolder[0] = qExec;
+                        if (qExec != null && qExec.status() != QueryPlanExecutor.ResolutionStatus.ANSWER) {
+                            specialNonAnswerHolder[0] = true;
+                            String specialReply = ConversationReplyComposer.compose(qExec);
+                            StructuredTemplateRenderer.BlockOutcome safetyOutcome =
+                                    qExec.status() == QueryPlanExecutor.ResolutionStatus.DATA_CONFLICT
+                                            ? StructuredTemplateRenderer.BlockOutcome.DATA_CONFLICT
+                                            : StructuredTemplateRenderer.BlockOutcome.CLARIFICATION;
+                            slot.fillPrimaryEvidence(safetyOutcome, specialReply, null, false, null, false);
+                            return;
+                        }
+
+                        String composed = (qExec != null && qExec.renderedAnswer() != null && !qExec.renderedAnswer().isBlank())
+                                ? ConversationReplyComposer.compose(qExec)
+                                : "";
+                        boolean hasMatching = qExec != null && qExec.matchingUserIds() != null && !qExec.matchingUserIds().isEmpty();
+                        boolean hasUnauthorized = qExec != null && qExec.unauthorizedUserIds() != null && !qExec.unauthorizedUserIds().isEmpty();
+                        boolean pureUnauth = (!hasMatching && hasUnauthorized)
+                                || (composed != null && (composed.trim().toLowerCase(Locale.ROOT).startsWith("bạn không có quyền")
+                                || composed.trim().toLowerCase(Locale.ROOT).startsWith("không có quyền")));
+                        StructuredTemplateRenderer.BlockOutcome outcome = pureUnauth
+                                ? StructuredTemplateRenderer.BlockOutcome.UNAUTHORIZED_FULL
+                                : (composed == null || composed.isBlank()
+                                        ? StructuredTemplateRenderer.BlockOutcome.EMPTY_RESULT
+                                        : StructuredTemplateRenderer.BlockOutcome.HAS_DATA);
+
+                        var boundary = outcome.isSafetyBypass()
+                                ? SituationalContextResolver.BoundaryDetectionResult.none("USER")
+                                : resolver.detectBoundaryState(null, qExec, composed, userMessage, userMessage);
+
+                        slot.fillPrimaryEvidence(
+                                outcome,
+                                composed,
+                                null,
+                                boundary.hitBoundaryState(),
+                                boundary.signalCode(),
+                                false
+                        );
+                        if (composed != null && !composed.isBlank()) {
+                            databaseFactBlocks.add(composed);
+                        }
+                        authoritativeDbOnlyHolder[0] = isAuthoritativeDbOnlyQuery(qExec, userMessage);
+                    } else if (slot == policySlot) {
+                        if (specialNonAnswerHolder[0] || authoritativeDbOnlyHolder[0]) {
+                            slot.fillPrimaryEvidence(
+                                    StructuredTemplateRenderer.BlockOutcome.CLARIFICATION,
+                                    "",
+                                    null,
+                                    false,
+                                    null,
+                                    false
+                            );
+                            return;
+                        }
+                        List<PolicyEmbeddingService.ScoredChunk> relevantChunks = (ragFuture != null)
+                                ? ragFuture.join()
+                                : searchPolicyChunks(userMessage, authorizedPolicyIds);
+                        if (relevantChunks == null) {
+                            relevantChunks = Collections.emptyList();
+                        }
+                        String formattedJoined = "";
+                        if (!relevantChunks.isEmpty()) {
+                            ConversationReplyComposer.FormattedPolicyResult formatted = formatOfflinePolicyChunks(relevantChunks);
+                            policyChunkBlocks.addAll(formatted.chunkBlocks());
+                            sourceItems.addAll(formatted.sources());
+                            formattedJoined = String.join("\n\n", formatted.chunkBlocks());
+                        }
+                        boolean needsContextualPolicy = SituationalContextResolver.hasContextualCarryOverCue(userMessage)
+                                || (relevantChunks.isEmpty() && resolutionMode == InquiryResolutionMode.SITUATIONAL_MODE);
+                        slot.fillPrimaryEvidence(
+                                relevantChunks.isEmpty()
+                                        ? StructuredTemplateRenderer.BlockOutcome.EMPTY_RESULT
+                                        : StructuredTemplateRenderer.BlockOutcome.HAS_DATA,
+                                formattedJoined,
+                                null,
+                                false,
+                                resolutionMode == InquiryResolutionMode.SITUATIONAL_MODE
+                                        ? SituationalContextResolver.SIGNAL_SITUATIONAL_POLICY
+                                        : null,
+                                needsContextualPolicy
+                        );
+                    }
+                },
+                // === NHỊP 2 (pass == 2 — Bồi Phụ Thuộc Ngữ Cảnh & ActionRegistry trên RAM cho ô chưa SEALED) ===
+                unsealedSlot -> {
+                    if (unsealedSlot == dbSlot) {
+                        resolver.enrichAndSealSlotAtPass2(unsealedSlot, currentUser, userMessage);
+                        if (unsealedSlot.getActionSupportGuidance() != null
+                                && !unsealedSlot.getActionSupportGuidance().isBlank()) {
+                            databaseFactBlocks.add(unsealedSlot.getActionSupportGuidance());
+                        }
+                    } else if (unsealedSlot == policySlot) {
+                        Long uid = currentUser != null ? currentUser.getId() : null;
+                        var ctxRes = resolver.resolveContextualPolicyQuery(userMessage, userMessage, uid, conversationEntityMemory);
+                        String supplementedText = null;
+                        if ((policyChunkBlocks.isEmpty() || SituationalContextResolver.hasContextualCarryOverCue(userMessage))
+                                && !ctxRes.resolvedQuery().equalsIgnoreCase(userMessage)) {
+                            List<PolicyEmbeddingService.ScoredChunk> ctxChunks = embeddingService.searchRelevantChunks(
+                                    ctxRes.resolvedQuery(), authorizedPolicyIds, TOP_K, SIMILARITY_THRESHOLD);
+                            if (ctxChunks == null || ctxChunks.isEmpty()) {
+                                ctxChunks = embeddingService.searchRelevantChunks(
+                                        ctxRes.resolvedQuery(), authorizedPolicyIds, TOP_K, PolicySearchTool.SOFT_FALLBACK_THRESHOLD);
+                            }
+                            if (ctxChunks != null && !ctxChunks.isEmpty()) {
+                                ConversationReplyComposer.FormattedPolicyResult formatted = formatOfflinePolicyChunks(ctxChunks);
+                                policyChunkBlocks.clear();
+                                policyChunkBlocks.addAll(formatted.chunkBlocks());
+                                sourceItems.clear();
+                                sourceItems.addAll(formatted.sources());
+                                supplementedText = String.join("\n\n", formatted.chunkBlocks());
+                            }
+                        }
+                        if (policyChunkBlocks.isEmpty() && resolutionMode == InquiryResolutionMode.SITUATIONAL_MODE) {
+                            List<PolicyEmbeddingService.ScoredChunk> softChunks = embeddingService.searchRelevantChunks(
+                                    userMessage, authorizedPolicyIds, TOP_K, PolicySearchTool.SOFT_FALLBACK_THRESHOLD);
+                            if (softChunks != null && !softChunks.isEmpty()) {
+                                ConversationReplyComposer.FormattedPolicyResult formatted = formatOfflinePolicyChunks(softChunks);
+                                policyChunkBlocks.addAll(formatted.chunkBlocks());
+                                sourceItems.addAll(formatted.sources());
+                                supplementedText = String.join("\n\n", formatted.chunkBlocks());
+                            }
+                        }
+                        String evidenceForMatch = supplementedText != null ? supplementedText : unsealedSlot.getPrimaryEvidenceText();
+                        var actionSupport = resolver.resolveAuthorizedActionSupport(
+                                currentUser,
+                                "POLICY",
+                                SituationalContextResolver.SIGNAL_SITUATIONAL_POLICY,
+                                userMessage + " " + ctxRes.resolvedQuery(),
+                                evidenceForMatch
+                        );
+                        unsealedSlot.enrichAndSealAtPass2(
+                                ctxRes.resolvedQuery(),
+                                supplementedText,
+                                actionSupport.matchedActionCodes(),
+                                actionSupport.formattedGuidance(),
+                                ctxRes.contextCarriedOver() ? "CONTEXTUAL_CARRY_OVER_PASS_2" : "SITUATIONAL_CONVERGED_PASS_2"
+                        );
+                        // Nếu đã có dữ kiện hoặc quy chế trong lượt hỏi tình huống, đính kèm hướng dẫn đơn từ ActionRegistry
+                        if (actionSupport.hasGuidance()
+                                && (!databaseFactBlocks.isEmpty() || !policyChunkBlocks.isEmpty())
+                                && !databaseFactBlocks.contains(actionSupport.formattedGuidance())) {
+                            databaseFactBlocks.add(actionSupport.formattedGuidance());
+                        }
+                    }
                 }
-            }, parallelExecutor);
-            ragFuture = CompletableFuture.supplyAsync(() -> searchPolicyChunks(userMessage, authorizedPolicyIds), parallelExecutor);
-            queryExecution = dbFuture.join();
-        } else if (shouldRunDb) {
-            try {
-                QueryPlanExecutor.ExecutionResult det = queryPlanExecutor.executeDeterministic(userMessage, currentUser);
-                queryExecution = det != null ? det : queryPlanExecutor.execute(userMessage, currentUser);
-            } catch (Exception e) {
-                log.warn("[CANONICAL_OFFLINE] QueryPlanExecutor bỏ qua do lỗi: {}", e.getMessage());
-            }
-        }
+        );
 
-        if (queryExecution != null && queryExecution.status() != QueryPlanExecutor.ResolutionStatus.ANSWER) {
+        QueryPlanExecutor.ExecutionResult queryExecution = queryExecHolder[0];
+        if (specialNonAnswerHolder[0] && queryExecution != null) {
             String specialReply = ConversationReplyComposer.compose(queryExecution);
             return new OfflineExecutionOutcome(
                     ConversationReplyComposer.buildCanonicalBundle(
@@ -692,37 +927,9 @@ public class PolicyChatService {
                             contactAdvice
                     ),
                     true,
-                    queryExecution
+                    queryExecution,
+                    draftBoard
             );
-        }
-
-        if (queryExecution != null && queryExecution.renderedAnswer() != null && !queryExecution.renderedAnswer().isBlank()) {
-            String composed = ConversationReplyComposer.compose(queryExecution);
-            if (composed != null && !composed.isBlank()) {
-                databaseFactBlocks.add(composed);
-            }
-        }
-
-        // C. Policy RAG Engine (dùng cùng ConversationReplyComposer.formatPolicyChunks với PolicySearchTool)
-        List<String> policyChunkBlocks = Collections.emptyList();
-        List<ChatResponse.SourceItem> sourceItems = Collections.emptyList();
-
-        boolean authoritativeDbOnly = isAuthoritativeDbOnlyQuery(queryExecution, userMessage);
-        if (!authoritativeDbOnly && embeddingService != null) {
-            List<PolicyEmbeddingService.ScoredChunk> relevantChunks = (ragFuture != null)
-                    ? ragFuture.join()
-                    : searchPolicyChunks(userMessage, authorizedPolicyIds);
-            if (!relevantChunks.isEmpty()) {
-                Map<Long, Policy> policyMap = policyRepository != null
-                        ? policyRepository.findAllById(
-                                relevantChunks.stream().map(PolicyEmbeddingService.ScoredChunk::getPolicyId).collect(Collectors.toSet()))
-                                .stream().collect(Collectors.toMap(Policy::getId, p -> p))
-                        : Collections.emptyMap();
-                ConversationReplyComposer.FormattedPolicyResult formatted =
-                        ConversationReplyComposer.formatPolicyChunks(relevantChunks, policyMap);
-                policyChunkBlocks = formatted.chunkBlocks();
-                sourceItems = formatted.sources();
-            }
         }
 
         return new OfflineExecutionOutcome(
@@ -734,9 +941,23 @@ public class PolicyChatService {
                         null,
                         contactAdvice
                 ),
-                authoritativeDbOnly,
-                queryExecution
+                authoritativeDbOnlyHolder[0],
+                queryExecution,
+                draftBoard
         );
+    }
+
+    private ConversationReplyComposer.FormattedPolicyResult formatOfflinePolicyChunks(
+            List<PolicyEmbeddingService.ScoredChunk> relevantChunks) {
+        if (relevantChunks == null || relevantChunks.isEmpty()) {
+            return ConversationReplyComposer.FormattedPolicyResult.empty();
+        }
+        Map<Long, Policy> policyMap = policyRepository != null
+                ? policyRepository.findAllById(
+                        relevantChunks.stream().map(PolicyEmbeddingService.ScoredChunk::getPolicyId).collect(Collectors.toSet()))
+                        .stream().collect(Collectors.toMap(Policy::getId, p -> p))
+                : Collections.emptyMap();
+        return ConversationReplyComposer.formatPolicyChunks(relevantChunks, policyMap);
     }
 
     private String refineWithModel(String userMessage, CanonicalTurnBundle bundle) {
@@ -765,26 +986,41 @@ public class PolicyChatService {
 
     /**
      * [GENERIC_ENTITY_MEMORY] Trích xuất mọi thực thể hệ thống (User, Department, Branch, Shift, Policy,
-     * LeaveType, JobTitle...) xuất hiện trong câu trả lời và ghi vào ConversationEntityMemory tại 1 điểm duy nhất.
+     * LeaveType, JobTitle...) xuất hiện trong câu trả lời và câu hỏi người dùng, ghi vào ConversationEntityMemory.
      */
-    private void captureMentionedEntities(Long ownerId, ChatResponse response) {
-        if (ownerId == null || response == null || response.getReply() == null || response.getReply().isBlank()
-                || conversationEntityMemory == null || entitySchemaRegistry == null) {
+    private void captureMentionedEntities(Long ownerId, String userMessage, ChatResponse response) {
+        if (ownerId == null || conversationEntityMemory == null || entitySchemaRegistry == null) {
             return;
         }
         try {
-            var mentioned = entitySchemaRegistry.extractMentionedEntities(response.getReply());
+            String replyText = (response != null && response.getReply() != null) ? response.getReply() : "";
+            String combined = (userMessage != null && !userMessage.isBlank())
+                    ? (replyText.isBlank() ? userMessage : replyText + "\n" + userMessage)
+                    : replyText;
+            if (combined.isBlank()) {
+                return;
+            }
+            var mentioned = entitySchemaRegistry.extractMentionedEntities(combined);
             if (mentioned != null && !mentioned.isEmpty()) {
                 conversationEntityMemory.recordMentionedEntities(ownerId, mentioned);
             }
         } catch (Exception e) {
-            log.debug("[GENERIC_ENTITY_MEMORY] Bỏ qua lỗi quét thực thể từ phản hồi: {}", e.getMessage());
+            log.debug("[GENERIC_ENTITY_MEMORY] Bỏ qua lỗi quét thực thể từ phản hồi/câu hỏi: {}", e.getMessage());
         }
     }
 
+    private void captureMentionedEntities(Long ownerId, ChatResponse response) {
+        captureMentionedEntities(ownerId, null, response);
+    }
+
     private boolean isPurePolicyOrHypothetical(String userMessage) {
-        return userMessage.matches("(?iu).*(?:quy định|quy chế|nội quy|chính sách|phúc lợi|chế độ|điều khoản|hướng dẫn|nếu như|giả sử|lỡ như).*")
-                && !userMessage.matches("(?iu).*(?:danh sách|nhân viên|của tôi|của mình|hôm nay tôi|tôi đã|quân số|ai làm|ai đi muộn).*");
+        boolean asksPolicyOrHypothetical = userMessage.matches(
+                "(?iu).*(?:quy định|quy chế|nội quy|chính sách|phúc lợi|chế độ|điều khoản|hướng dẫn).*")
+                || SituationalContextResolver.isSituationalInquiry(userMessage)
+                || SituationalContextResolver.hasContextualCarryOverCue(userMessage);
+        boolean asksPersonalOrDirectoryDb = userMessage.matches(
+                "(?iu).*(?:danh sách|nhân viên|của tôi|của mình|(?:^|\\s)nay\\s+(?:tôi|mình|em)|hôm\\s+(?:nay|qua)|(?:tuần|tháng)\\s+này|tôi đã|tôi còn|phép năm còn|quân số|ai làm|ai đi muộn).*");
+        return asksPolicyOrHypothetical && !asksPersonalOrDirectoryDb;
     }
 
     private boolean isAuthoritativeDbOnlyQuery(QueryPlanExecutor.ExecutionResult execution, String userMessage) {

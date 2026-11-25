@@ -734,7 +734,14 @@ public class EntitySchemaRegistry {
         return aliases;
     }
 
-    private record IndexedEntityIdentity(EntityType type, Long id, String displayName, List<String> lowerKeys) {}
+    private record IndexedEntityIdentity(
+            EntityType type,
+            Long id,
+            String displayName,
+            List<String> lowerKeys,
+            List<String> normKeys,
+            List<String> shortCodeKeys
+    ) {}
     private volatile List<IndexedEntityIdentity> cachedEntityIdentities = null;
     private volatile long entityIdentityCacheExpiresAtMs = 0L;
     private static final long ENTITY_IDENTITY_CACHE_TTL_MS = 5 * 60 * 1000L;
@@ -749,6 +756,7 @@ public class EntitySchemaRegistry {
             return Collections.emptyMap();
         }
         String lowerText = text.toLowerCase(Locale.ROOT);
+        String normText = stripAccents(lowerText);
         List<IndexedEntityIdentity> index = getOrBuildEntityIdentityIndex();
         if (index.isEmpty()) {
             return Collections.emptyMap();
@@ -756,13 +764,23 @@ public class EntitySchemaRegistry {
 
         Map<EntityType, List<com.attendance.module.chatbot.engine.subject.EntityRef>> found = new EnumMap<>(EntityType.class);
         for (IndexedEntityIdentity item : index) {
-            boolean matched = item.lowerKeys().stream().anyMatch(lowerText::contains);
+            boolean matched = item.lowerKeys().stream().anyMatch(lowerText::contains)
+                    || item.normKeys().stream().anyMatch(normText::contains)
+                    || item.shortCodeKeys().stream().anyMatch(code -> matchesWordBoundary(normText, code));
             if (matched) {
                 found.computeIfAbsent(item.type(), k -> new ArrayList<>())
                         .add(new com.attendance.module.chatbot.engine.subject.EntityRef(item.id(), item.type(), item.displayName()));
             }
         }
         return found;
+    }
+
+    private static boolean matchesWordBoundary(String normText, String code) {
+        if (normText == null || code == null || code.isBlank()) {
+            return false;
+        }
+        Pattern p = Pattern.compile("(?:^|[^\\p{L}\\p{N}])" + Pattern.quote(code) + "(?:$|[^\\p{L}\\p{N}])");
+        return p.matcher(normText).find();
     }
 
     private List<IndexedEntityIdentity> getOrBuildEntityIdentityIndex() {
@@ -797,8 +815,19 @@ public class EntitySchemaRegistry {
                         .map(k -> k.toLowerCase(Locale.ROOT))
                         .distinct()
                         .toList();
-                if (!lowerKeys.isEmpty()) {
-                    built.add(new IndexedEntityIdentity(type, id, displayName, lowerKeys));
+                List<String> normKeys = lowerKeys.stream()
+                        .map(this::stripAccents)
+                        .filter(k -> k.length() >= 3)
+                        .distinct()
+                        .toList();
+                List<String> shortCodeKeys = keys.stream()
+                        .filter(k -> k != null && k.length() == 2)
+                        .map(k -> stripAccents(k.toLowerCase(Locale.ROOT)))
+                        .filter(k -> k.length() == 2)
+                        .distinct()
+                        .toList();
+                if (!lowerKeys.isEmpty() || !shortCodeKeys.isEmpty()) {
+                    built.add(new IndexedEntityIdentity(type, id, displayName, lowerKeys, normKeys, shortCodeKeys));
                 }
             }
         }
@@ -811,7 +840,8 @@ public class EntitySchemaRegistry {
         List<String> ids = new ArrayList<>();
         String[] candidateGetters = {
                 "getFullName", "getDepartmentName", "getBranchName", "getShiftName",
-                "getTitle", "getName", "getLeaveTypeName", "getJobTitleName", "getEmail"
+                "getTitle", "getName", "getLeaveTypeName", "getJobTitleName", "getEmail",
+                "getDepartmentCode", "getBranchCode", "getShiftCode", "getTypeCode", "getTitleCode"
         };
         for (String getter : candidateGetters) {
             try {
