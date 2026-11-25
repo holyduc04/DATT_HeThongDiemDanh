@@ -1,5 +1,13 @@
 # Changelog
 
+2026-11-25 ; Feat & Perf - Gộp Local ONNX Text Embedding Vào `ai-service` (Face + Embed), Chuẩn Hóa Domain Filter + `EntitySchemaRegistry` Rebind & Tối Ưu Đồng Thời (`317/317 PASS`)
+
+#### Mô tả:
+- **Dịch vụ AI hợp nhất (`ai-service` / `ai-face-service/`, `docker-compose.yml`):** Gộp chức năng Text Embedding ONNX (`text_embedder.py`, `fastembed`, model `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`, 384 chiều, `GET /embed/health` & `POST /embed`) vào chung dịch vụ `ai-service` (port `5000`, `gunicorn --preload`, cache volume `embedding-cache`), chạy nội bộ ~15–40ms/câu không cần thêm container riêng.
+- **Backend (`core-backend`):** Tích hợp `LocalHttpEmbeddingClient` trỏ tới `http://ai-service:5000` (tự động ưu tiên trong chế độ `auto`, fallback về Gemini/OpenAI/Mock); tối ưu `ChatbotExecutionRouter` 0-HTTP cho remote embedding; quy nhất quán 1 cửa `entity = USER` + `filter.jobTitle`, sửa `BRANCH -> MEMBERS` giữ đủ Giám đốc Chi nhánh (`department = null`), và thêm `rebindFilterByEntityRegistry` phân loại lại toàn bộ ô `filter` bằng `EntitySchemaRegistry` (**317/317 PASS**).
+
+---
+
 2026-11-24 ; Feat & Docs - Bản Nháp Hội Tụ 2 Nhịp (`TurnDraftBoard` / `SituationalContextResolver`) & Bản Kiến Trúc Tương Tác `docs/architecture/chatbot-engine-interactive-explorer.html` (`301/301 PASS`)
 
 #### Mô tả:

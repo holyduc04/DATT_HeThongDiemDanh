@@ -126,8 +126,8 @@ public class PolicyChatService {
 
     // [RESILIENCE] Soft Deadline Online mặc định 8s (đủ cho 2 lượt Tool Calling thật khi đã cắt LLM lồng nhau,
     // vẫn chặn đứng tình trạng treo 30-60s khi mạng/API sập)
-    @Value("${attendance.chatbot.online-timeout-ms:8000}")
-    private long onlineTimeoutMs = 8000L;
+    @Value("${attendance.chatbot.online-timeout-ms:12000}")
+    private long onlineTimeoutMs = 12000L;
 
     // [SELF_LEARNING] Kho Exemplar đã xác minh để kích hoạt Tầng 3 LEARNED_FAST_PATH (< 50ms, 0 LLM)
     @Autowired(required = false)

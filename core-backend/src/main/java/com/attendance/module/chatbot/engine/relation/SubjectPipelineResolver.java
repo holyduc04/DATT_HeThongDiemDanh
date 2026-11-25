@@ -369,11 +369,23 @@ public class SubjectPipelineResolver {
                     } else if (ref.type() == EntityType.BRANCH) {
                         if (allUsers != null) {
                             for (User u : allUsers) {
-                                if (u.getDepartmentEntity() != null && u.getDepartmentEntity().getBranch() != null
-                                        && Objects.equals(u.getDepartmentEntity().getBranch().getId(), ref.id())) {
+                                boolean directBranch = u.getBranch() != null
+                                        && Objects.equals(u.getBranch().getId(), ref.id());
+                                boolean viaDepartment = u.getDepartmentEntity() != null
+                                        && u.getDepartmentEntity().getBranch() != null
+                                        && Objects.equals(u.getDepartmentEntity().getBranch().getId(), ref.id());
+                                if (directBranch || viaDepartment) {
                                     next.add(EntityRef.user(u.getId(), u.getFullName()));
                                 }
                             }
+                        }
+                        if (branchRepository != null) {
+                            branchRepository.findById(ref.id()).ifPresent(branch -> {
+                                User manager = branch.getManager();
+                                if (manager != null && manager.getId() != null) {
+                                    next.add(EntityRef.user(manager.getId(), manager.getFullName()));
+                                }
+                            });
                         }
                     } else if (ref.type() == EntityType.TENANT) {
                         if (allUsers != null) {
@@ -416,15 +428,24 @@ public class SubjectPipelineResolver {
                             .forEach(u -> userIds.add(u.getId()));
                 }
             } else if (ref.type() == EntityType.BRANCH) {
-                List<User> branchUsers = userRepository != null ? userRepository.findByBranchId(ref.id()) : null;
-                if (branchUsers != null && !branchUsers.isEmpty()) {
-                    branchUsers.forEach(u -> userIds.add(u.getId()));
-                } else if (userRepository != null) {
+                if (userRepository != null) {
+                    List<User> branchUsers = userRepository.findByBranchId(ref.id());
+                    if (branchUsers != null) {
+                        branchUsers.forEach(u -> userIds.add(u.getId()));
+                    }
                     userRepository.findAll().stream()
                             .filter(u -> (u.getBranch() != null && Objects.equals(u.getBranch().getId(), ref.id()))
                                     || (u.getDepartmentEntity() != null && u.getDepartmentEntity().getBranch() != null
                                     && Objects.equals(u.getDepartmentEntity().getBranch().getId(), ref.id())))
                             .forEach(u -> userIds.add(u.getId()));
+                }
+                if (branchRepository != null) {
+                    branchRepository.findById(ref.id()).ifPresent(branch -> {
+                        User manager = branch.getManager();
+                        if (manager != null && manager.getId() != null) {
+                            userIds.add(manager.getId());
+                        }
+                    });
                 }
             } else if (ref.type() == EntityType.TENANT) {
                 if (userRepository != null) {

@@ -17,11 +17,11 @@ services:
       timeout: 5s
       retries: 10
 
-  ai-face-service:
+  ai-service:
     build:
-      context: ./ai-face-service
-    container_name: attendance-ai-face-service
-    command: ["gunicorn", "-w", "4", "-k", "gthread", "--threads", "2", "-b", "0.0.0.0:5000", "app:app", "--timeout", "60"]
+      context: ./ai-service
+    container_name: attendance-ai-service
+    command: ["gunicorn", "--preload", "-w", "2", "-k", "gthread", "--threads", "4", "-b", "0.0.0.0:5000", "app:app", "--timeout", "90"]
     restart: unless-stopped
     environment:
       FLASK_ENV: ${FLASK_ENV:-production}
@@ -35,17 +35,22 @@ services:
       LIVENESS_THRESHOLD: ${LIVENESS_THRESHOLD:-0.5}
       RF_LIVENESS_THRESHOLD: ${RF_LIVENESS_THRESHOLD:-0.70}
       AI_OCCLUSION_THRESHOLD: ${AI_OCCLUSION_THRESHOLD:-0.75}
+      LOCAL_EMBEDDING_MODEL: ${LOCAL_EMBEDDING_MODEL:-sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2}
+      FASTEMBED_CACHE_PATH: /app/model-cache
     ports:
       - "${AI_SERVICE_PORT:-5000}:5000"
+    volumes:
+      - embedding-cache:/app/model-cache
     healthcheck:
       test:
         [
           "CMD-SHELL",
-          "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:5000/', timeout=5)\"",
+          "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:5000/embed/health', timeout=5)\"",
         ]
-      interval: 30s
+      interval: 20s
       timeout: 10s
-      retries: 5
+      retries: 15
+      start_period: 30s
 
   backend:
     build:
@@ -55,7 +60,7 @@ services:
     depends_on:
       db:
         condition: service_healthy
-      ai-face-service:
+      ai-service:
         condition: service_healthy
       minio:
         condition: service_healthy
@@ -87,7 +92,7 @@ services:
       MAIL_PORT: ${MAIL_PORT:-587}
       MAIL_USERNAME: ${MAIL_USERNAME}
       MAIL_PASSWORD: ${MAIL_PASSWORD}
-      AI_SERVICE_BASE_URL: ${AI_SERVICE_BASE_URL:-http://ai-face-service:5000}
+      AI_SERVICE_BASE_URL: ${AI_SERVICE_BASE_URL:-http://ai-service:5000}
       AI_SERVICE_API_KEY: ${AI_SERVICE_API_KEY:-attendance-local-dev-key}
       AI_SERVICE_CONNECT_TIMEOUT_MS: ${AI_SERVICE_CONNECT_TIMEOUT_MS:-3000}
       AI_SERVICE_READ_TIMEOUT_MS: ${AI_SERVICE_READ_TIMEOUT_MS:-15000}
@@ -102,6 +107,8 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       AI_EMBEDDING_PROVIDER: ${AI_EMBEDDING_PROVIDER:-auto}
+      LOCAL_EMBEDDING_BASE_URL: ${LOCAL_EMBEDDING_BASE_URL:-http://ai-service:5000}
+      LOCAL_EMBEDDING_MODEL: ${LOCAL_EMBEDDING_MODEL:-sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2}
       CHATBOT_CHAT_PROVIDER: ${CHATBOT_CHAT_PROVIDER:-auto}
       CHATBOT_CHAT_MODEL: ${CHATBOT_CHAT_MODEL:-gemini-flash-lite-latest}
       OPENAI_CHAT_MODEL: ${OPENAI_CHAT_MODEL:-gpt-4o-mini}
@@ -158,4 +165,5 @@ services:
 volumes:
   mysql-data:
   minio-data:
+  embedding-cache:
 

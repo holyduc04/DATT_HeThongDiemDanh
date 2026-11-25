@@ -14,6 +14,7 @@ import com.attendance.module.chatbot.engine.subject.DomainScopePolicy;
 import com.attendance.module.chatbot.engine.subject.EntityRef;
 import com.attendance.module.chatbot.engine.subject.EntityType;
 import com.attendance.module.chatbot.engine.relation.RelationOp;
+import com.attendance.module.chatbot.engine.schema.EntitySchemaRegistry;
 import com.attendance.module.chatbot.engine.subject.SeedOrigin;
 import com.attendance.module.chatbot.engine.subject.SeedType;
 import com.attendance.module.chatbot.engine.tool.StructuredQueryTool;
@@ -245,5 +246,121 @@ class ChatbotAuditFixesVerificationTest {
                 Optional.of("cho t xin thông tin của toàn bộ nhân viên trong công ty"),
                 router.consumeRejectedOriginalQuery(1L)
         );
+    }
+
+    @Test
+    @DisplayName("USER + filter.branchName + jobTitle ('Giám đốc Chi nhánh' / 'lãnh đạo'): đi thẳng tới lãnh đạo chi nhánh và chống LLM tự bịa userName")
+    void shouldResolveBranchHeadViaUserFilterAndRejectHallucinatedUserName() {
+        Map<String, Object> args = Map.of(
+                "entity", "USER",
+                "filter", Map.of(
+                        "userName", "Nguyễn Hoàng Phúc",
+                        "branchName", "Chi nhánh Hà Nội",
+                        "jobTitle", "Giám đốc Chi nhánh"
+                ),
+                "aspects", List.of("USER.fullName", "USER.email", "USER.jobTitle", "BRANCH.name")
+        );
+
+        StructuredQueryPlan plan = StructuredQueryTool.buildPlanFromStructuredArgs(
+                args, "Thông tin chi tiết về Giám đốc Chi nhánh Hà Nội", "thông tin chi tiết về giám đôc chi nhánh hà nội");
+
+        assertNotNull(plan);
+        assertEquals(SeedType.NAMED_BRANCH, plan.subjectPipeline().seed().type());
+        assertEquals("Chi nhánh Hà Nội", plan.subjectPipeline().seed().nameFilter());
+        assertEquals(List.of(RelationOp.BRANCH_MANAGER), plan.subjectPipeline().steps());
+    }
+
+    @Test
+    @DisplayName("USER + filter.departmentName + jobTitle ('Trưởng phòng'): đi thẳng tới trưởng phòng ban")
+    void shouldResolveDepartmentHeadViaUserFilter() {
+        Map<String, Object> args = Map.of(
+                "entity", "USER",
+                "filter", Map.of(
+                        "departmentName", "Phòng Kinh doanh",
+                        "jobTitle", "Trưởng phòng"
+                ),
+                "aspects", List.of("USER.fullName", "USER.email", "USER.jobTitle")
+        );
+
+        StructuredQueryPlan plan = StructuredQueryTool.buildPlanFromStructuredArgs(
+                args, "Trưởng phòng Kinh doanh là ai?");
+
+        assertNotNull(plan);
+        assertEquals(SeedType.NAMED_DEPARTMENT, plan.subjectPipeline().seed().type());
+        assertEquals("Phòng Kinh doanh", plan.subjectPipeline().seed().nameFilter());
+        assertEquals(List.of(RelationOp.MANAGER), plan.subjectPipeline().steps());
+    }
+
+    @Test
+    @DisplayName("USER + filter.jobTitle cụ thể ('Nhân viên') trên toàn chi nhánh: dựng ConditionTree lọc JOB_TITLE trên tập USER của chi nhánh")
+    void shouldBuildJobTitleConditionTreeOnBranchUsers() {
+        Map<String, Object> args = Map.of(
+                "entity", "USER",
+                "filter", Map.of(
+                        "branchName", "Chi nhánh Hà Nội",
+                        "jobTitle", "Nhân viên"
+                ),
+                "aspects", List.of("USER.fullName", "USER.email", "USER.jobTitle")
+        );
+
+        StructuredQueryPlan plan = StructuredQueryTool.buildPlanFromStructuredArgs(
+                args, "Danh sách nhân viên tại Chi nhánh Hà Nội");
+
+        assertNotNull(plan);
+        assertEquals(SeedType.NAMED_BRANCH, plan.subjectPipeline().seed().type());
+        assertEquals(List.of(RelationOp.MEMBERS), plan.subjectPipeline().steps());
+        assertNotNull(plan.conditionTree(), "Phải dựng ConditionTree lọc theo JOB_TITLE");
+        assertEquals(QueryOp.LIST, plan.projections().get(0).queryOp());
+    }
+
+    @Test
+    @DisplayName("EntitySchemaRegistry Rebind: LLM đặt 'Chi nhánh Hà Nội' nhầm vào departmentName -> tự động sửa về NAMED_BRANCH + BRANCH_MANAGER")
+    void shouldRebindBranchPlacedInDepartmentNameViaEntityRegistry() {
+        EntitySchemaRegistry registry = mock(EntitySchemaRegistry.class);
+        when(registry.findEntity(any(), anyString())).thenReturn(Optional.empty());
+        when(registry.findEntity(EntityType.BRANCH, "Chi nhánh Hà Nội"))
+                .thenReturn(Optional.of(new EntitySchemaRegistry.EntityLookupResult(EntityType.BRANCH, 2L, "Chi nhánh Hà Nội", null)));
+
+        Map<String, Object> args = Map.of(
+                "entity", "USER",
+                "filter", Map.of("departmentName", "Chi nhánh Hà Nội"),
+                "aspects", List.of("USER.fullName", "USER.email", "USER.jobTitle")
+        );
+
+        StructuredQueryPlan plan = StructuredQueryTool.buildPlanFromStructuredArgs(
+                args, "Thông tin lãnh đạo của chi nhánh Hà Nội", "thông tin lãnh đạo của chi nhánh hà nội ??", registry);
+
+        assertNotNull(plan);
+        assertEquals(SeedType.NAMED_BRANCH, plan.subjectPipeline().seed().type());
+        assertEquals("Chi nhánh Hà Nội", plan.subjectPipeline().seed().nameFilter());
+        assertEquals(List.of(RelationOp.BRANCH_MANAGER), plan.subjectPipeline().steps());
+    }
+
+    @Test
+    @DisplayName("EntitySchemaRegistry Rebind: LLM đặt 'Chi nhánh Hà Nội' nhầm vào userName và 'Trưởng phòng' vào departmentName -> tự phân loại đúng ô")
+    void shouldRebindCrossSlotMisplacementsAcrossAllFilterFieldsViaEntityRegistry() {
+        EntitySchemaRegistry registry = mock(EntitySchemaRegistry.class);
+        when(registry.findEntity(any(), anyString())).thenReturn(Optional.empty());
+        when(registry.findEntity(EntityType.BRANCH, "Chi nhánh Hà Nội"))
+                .thenReturn(Optional.of(new EntitySchemaRegistry.EntityLookupResult(EntityType.BRANCH, 2L, "Chi nhánh Hà Nội", null)));
+        when(registry.findEntity(EntityType.JOB_TITLE, "Giám đốc Chi nhánh"))
+                .thenReturn(Optional.of(new EntitySchemaRegistry.EntityLookupResult(EntityType.JOB_TITLE, 5L, "Giám đốc Chi nhánh", null)));
+
+        Map<String, Object> args = Map.of(
+                "entity", "USER",
+                "filter", Map.of(
+                        "userName", "Chi nhánh Hà Nội",
+                        "departmentName", "Giám đốc Chi nhánh"
+                ),
+                "aspects", List.of("USER.fullName", "USER.email", "USER.jobTitle")
+        );
+
+        StructuredQueryPlan plan = StructuredQueryTool.buildPlanFromStructuredArgs(
+                args, "Giám đốc Chi nhánh Hà Nội là ai?", "giám đốc chi nhánh hà nội là ai?", registry);
+
+        assertNotNull(plan);
+        assertEquals(SeedType.NAMED_BRANCH, plan.subjectPipeline().seed().type());
+        assertEquals("Chi nhánh Hà Nội", plan.subjectPipeline().seed().nameFilter());
+        assertEquals(List.of(RelationOp.BRANCH_MANAGER), plan.subjectPipeline().steps());
     }
 }

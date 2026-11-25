@@ -650,10 +650,44 @@ def warmup_models():
             embedder.embed(dummy_img, dummy_loc)
         except Exception:
             pass
+        try:
+            import text_embedder
+            text_embedder.preload()
+        except Exception as te:
+            logger.warning("Text embedder preload deferred: %s", te)
 
         logger.info("AI models pre-warmed successfully. Worker ready to serve requests!")
     except Exception as e:
         logger.warning("Warmup deferred: %s", e)
+
+
+@app.route("/embed/health", methods=["GET"])
+def embed_health():
+    import text_embedder
+    status = text_embedder.health_status()
+    code = 200 if status.get("status") == "UP" else 503
+    return jsonify(status), code
+
+
+@app.route("/embed", methods=["POST"])
+def embed_text():
+    import text_embedder
+    data = request.get_json(silent=True) or {}
+    texts = data.get("texts")
+    if not isinstance(texts, list) or len(texts) == 0 or len(texts) > 256:
+        return jsonify({"error": "texts must be a non-empty list (max 256)"}), 400
+    is_query = bool(data.get("is_query", True))
+    try:
+        vectors, dim, latency_ms = text_embedder.embed_texts(texts, is_query=is_query)
+        return jsonify({
+            "vectors": vectors,
+            "dimension": dim,
+            "model": text_embedder.EMBEDDING_MODEL,
+            "latency_ms": latency_ms,
+        })
+    except Exception as exc:
+        logger.exception("Text embedding failed: %s", exc)
+        return jsonify({"error": str(exc)}), 500
 
 
 warmup_models()

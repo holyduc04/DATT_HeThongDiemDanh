@@ -9,11 +9,13 @@ import com.attendance.module.chatbot.engine.executor.QueryPlanExecutor;
 import com.attendance.module.chatbot.engine.learning.ResponseTemplateSpec;
 import com.attendance.module.chatbot.engine.learning.StructuredTemplateRenderer;
 import com.attendance.module.chatbot.engine.logic.AttributeKey;
+import com.attendance.module.chatbot.engine.logic.ConditionNode;
 import com.attendance.module.chatbot.engine.logic.ProjectionClause;
 import com.attendance.module.chatbot.engine.logic.QuantifierType;
 import com.attendance.module.chatbot.engine.logic.QueryOp;
 import com.attendance.module.chatbot.engine.relation.RelationOp;
 import com.attendance.module.chatbot.engine.relation.SubjectPipeline;
+import com.attendance.module.chatbot.engine.schema.EntitySchemaRegistry;
 import com.attendance.module.chatbot.engine.subject.DomainScopePolicy;
 import com.attendance.module.chatbot.engine.subject.EntityType;
 import com.attendance.module.chatbot.engine.subject.SeedOrigin;
@@ -71,6 +73,9 @@ public class StructuredQueryTool implements ChatbotTool {
     @Autowired(required = false)
     private SituationalContextResolver situationalContextResolver;
 
+    @Autowired(required = false)
+    private EntitySchemaRegistry entitySchemaRegistry;
+
     private final ObjectMapper objectMapper;
 
     @Override
@@ -88,7 +93,7 @@ public class StructuredQueryTool implements ChatbotTool {
         props.put("entity", Map.of(
                 "type", "string",
                 "enum", List.of("USER", "DEPARTMENT", "BRANCH", "SHIFT", "ATTENDANCE", "LEAVE", "PAYROLL", "ADJUSTMENT"),
-                "description", "Domain thực thể cần lấy dữ liệu (vd: USER khi hỏi danh sách nhân viên/người liên hệ; DEPARTMENT/BRANCH khi hỏi thông tin phòng ban/chi nhánh; ATTENDANCE/LEAVE/PAYROLL/SHIFT khi hỏi công/phép/lương/ca)."
+                "description", "Domain thực thể đích cần lấy dữ liệu: mọi câu hỏi về CON NGƯỜI (nhân viên, trưởng phòng, giám đốc chi nhánh, lãnh đạo đơn vị, chuyên viên...) LUÔN dùng entity='USER' kèm filter; chỉ dùng DEPARTMENT/BRANCH khi hỏi thuộc tính của chính đơn vị (địa chỉ, chức năng, danh sách phòng/chi nhánh)."
         ));
         Map<String, Object> filterProps = new LinkedHashMap<>();
         filterProps.put("self", Map.of(
@@ -97,15 +102,19 @@ public class StructuredQueryTool implements ChatbotTool {
         ));
         filterProps.put("userName", Map.of(
                 "type", "string",
-                "description", "Lọc theo tên cụ thể của 1 nhân viên (vd: 'Nguyễn Minh Anh'). Không điền danh từ chung như 'nhân viên'."
+                "description", "CHỈ điền khi câu hỏi nêu đích danh tên người (vd: 'Nguyễn Minh Anh'). TUYỆT ĐỐI KHÔNG tự đoán tên người từ lịch sử chat khi câu hỏi chỉ nêu chức danh/đơn vị."
         ));
         filterProps.put("departmentName", Map.of(
                 "type", "string",
-                "description", "Lọc theo tên phòng ban cụ thể (vd: 'Tài chính Kế toán', 'Ban Giám đốc'). Dùng kết hợp entity='USER' khi hỏi người liên hệ/nhân sự trong phòng."
+                "description", "Lọc theo tên phòng ban cụ thể (vd: 'Tài chính Kế toán', 'Phòng Kinh doanh')."
         ));
         filterProps.put("branchName", Map.of(
                 "type", "string",
-                "description", "Lọc theo tên chi nhánh cụ thể (vd: 'Trụ sở chính')."
+                "description", "Lọc theo tên chi nhánh cụ thể (vd: 'Chi nhánh Hà Nội', 'Trụ sở chính')."
+        ));
+        filterProps.put("jobTitle", Map.of(
+                "type", "string",
+                "description", "Lọc theo chức danh / vai trò của nhân sự trên entity='USER' (vd: 'Giám đốc Chi nhánh', 'Trưởng phòng', 'Tổng Giám đốc', 'Nhân viên', 'lãnh đạo')."
         ));
         props.put("filter", Map.of(
                 "type", "object",
@@ -213,7 +222,7 @@ public class StructuredQueryTool implements ChatbotTool {
         // 2. Ưu tiên 2: Tham số cấu trúc trục dọc (entity + filter + aspects) trực tiếp từ Online Model -> bỏ qua regex!
         if (result == null && (safeArgs.containsKey("entity") || safeArgs.containsKey("aspects") || safeArgs.containsKey("filter"))) {
             String fullUserMessage = context != null ? context.getUserMessage() : null;
-            StructuredQueryPlan directPlan = buildPlanFromStructuredArgs(safeArgs, question, fullUserMessage);
+            StructuredQueryPlan directPlan = buildPlanFromStructuredArgs(safeArgs, question, fullUserMessage, entitySchemaRegistry);
             if (directPlan != null) {
                 result = queryPlanExecutor.execute(directPlan, context.getCurrentUser());
             }
@@ -342,30 +351,57 @@ public class StructuredQueryTool implements ChatbotTool {
     }
 
     public static StructuredQueryPlan buildPlanFromStructuredArgs(Map<String, Object> args, String rawQuestion) {
-        return buildPlanFromStructuredArgs(args, rawQuestion, null);
+        return buildPlanFromStructuredArgs(args, rawQuestion, null, null);
+    }
+
+    public static StructuredQueryPlan buildPlanFromStructuredArgs(
+            Map<String, Object> args,
+            String rawQuestion,
+            String fullUserMessage) {
+        return buildPlanFromStructuredArgs(args, rawQuestion, fullUserMessage, null);
     }
 
     @SuppressWarnings("unchecked")
     public static StructuredQueryPlan buildPlanFromStructuredArgs(
             Map<String, Object> args,
             String rawQuestion,
-            String fullUserMessage) {
+            String fullUserMessage,
+            EntitySchemaRegistry registry) {
         try {
             EntityType entityType = parseEntityType(args.get("entity"));
             String combinedQuestion = combineQuestions(rawQuestion, fullUserMessage);
 
-            // 1. Đọc bộ lọc Domain chuẩn: filter { self, userName, departmentName, branchName }
+            // 1. Đọc bộ lọc Domain chuẩn: filter { self, userName, departmentName, branchName, jobTitle }
             //    (vẫn tương thích ngược với targetName / origin từ các test hoặc exemplar cũ)
             Map<String, Object> filterMap = args.get("filter") instanceof Map<?, ?> m
                     ? (Map<String, Object>) m
                     : Map.of();
             boolean filterSelf = Boolean.TRUE.equals(filterMap.get("self"))
                     || "true".equalsIgnoreCase(String.valueOf(filterMap.get("self")));
-            String filterUserName = DomainScopePolicy.sanitizeExplicitTargetName(asNonBlankString(filterMap.get("userName")));
-            String filterDeptName = DomainScopePolicy.sanitizeExplicitTargetName(asNonBlankString(filterMap.get("departmentName")));
-            String filterBranchName = DomainScopePolicy.sanitizeExplicitTargetName(asNonBlankString(filterMap.get("branchName")));
-
+            String rawUserName = DomainScopePolicy.sanitizeExplicitTargetName(asNonBlankString(filterMap.get("userName")));
+            String rawDeptName = DomainScopePolicy.sanitizeExplicitTargetName(asNonBlankString(filterMap.get("departmentName")));
+            String rawBranchName = DomainScopePolicy.sanitizeExplicitTargetName(asNonBlankString(filterMap.get("branchName")));
+            String rawJobTitle = DomainScopePolicy.sanitizeJobTitleFilter(asNonBlankString(filterMap.get("jobTitle")));
             String legacyTargetName = DomainScopePolicy.sanitizeExplicitTargetName(asNonBlankString(args.get("targetName")));
+
+            // Phân loại lại toàn bộ giá trị trong filter theo dữ liệu thật của EntitySchemaRegistry (4 bảng: BRANCH, DEPARTMENT, USER, JOB_TITLE).
+            // Không khớp bảng nào -> giữ nguyên ô ban đầu, tuyệt đối không fallback đoán mò bằng regex tiền tố.
+            ReboundFilter rebound = rebindFilterByEntityRegistry(
+                    rawUserName, rawDeptName, rawBranchName, rawJobTitle, legacyTargetName, registry);
+            String filterUserName = rebound.userName();
+            String filterDeptName = rebound.departmentName();
+            String filterBranchName = rebound.branchName();
+            String filterJobTitle = rebound.jobTitle();
+            legacyTargetName = rebound.unmatchedLegacyTarget();
+
+            // Chốt Grounding userName: nếu LLM tự bịa userName không có trong câu hỏi gốc trong khi câu hỏi nêu đơn vị/chức danh
+            // -> loại bỏ userName đoán mò để đi đúng vào đơn vị + chức danh trên tập USER.
+            if (filterUserName != null
+                    && !DomainScopePolicy.isUserNameGroundedInQuestion(filterUserName, combinedQuestion)
+                    && (filterBranchName != null || filterDeptName != null || filterJobTitle != null
+                            || DomainScopePolicy.isUnitHeadRoleCue(combinedQuestion))) {
+                filterUserName = null;
+            }
 
             QueryOp op = parseQueryOp(args.get("queryOp"));
             TimeWindow window = parseTimeWindow(args.get("timeScope"));
@@ -431,9 +467,28 @@ public class StructuredQueryTool implements ChatbotTool {
                 }
             }
 
-            // 3. Cầu nối quan hệ chéo Domain (Container -> Members, Self -> Department/Branch)
-            List<RelationOp> steps = DomainScopePolicy.resolveCrossDomainSteps(
-                    seed, entityType, projections, combinedQuestion);
+            // 3. Cầu nối quan hệ & lọc chức danh (jobTitle) trên USER:
+            //    - Nếu hỏi lãnh đạo / người đứng đầu đơn vị (BRANCH / DEPARTMENT) -> đi thẳng tới người đứng đầu (trả đủ thông tin USER).
+            //    - Nếu lọc chức danh cụ thể bất kỳ (jobTitle) -> dựng ConditionTree lọc trực tiếp trên tập USER.
+            boolean asksUnitHead = DomainScopePolicy.isUnitHeadRoleCue(filterJobTitle)
+                    || (filterJobTitle == null && DomainScopePolicy.isUnitHeadRoleCue(combinedQuestion));
+            List<RelationOp> steps;
+            ConditionNode conditionTree = null;
+            if (seed.targetType() == EntityType.BRANCH
+                    && (seed.origin() == SeedOrigin.EXPLICIT_NAME || seed.origin() == SeedOrigin.CONVERSATION_CONTEXT)
+                    && asksUnitHead) {
+                steps = List.of(RelationOp.BRANCH_MANAGER);
+            } else if (seed.targetType() == EntityType.DEPARTMENT
+                    && (seed.origin() == SeedOrigin.EXPLICIT_NAME || seed.origin() == SeedOrigin.CONVERSATION_CONTEXT)
+                    && asksUnitHead) {
+                steps = List.of(RelationOp.MANAGER);
+            } else {
+                steps = DomainScopePolicy.resolveCrossDomainSteps(
+                        seed, entityType, projections, combinedQuestion);
+                if (filterJobTitle != null) {
+                    conditionTree = ConditionNode.AtomicPredicateNode.eq(AttributeKey.JOB_TITLE, filterJobTitle);
+                }
+            }
 
             // 4. Nâng QueryOp & topLimit tự động khi truy vấn tập thể (ALL / AUTHORIZED_SCOPE / MEMBERS)
             boolean isCollectiveResult = seed.origin() == SeedOrigin.ALL
@@ -458,7 +513,7 @@ public class StructuredQueryTool implements ChatbotTool {
             return new StructuredQueryPlan(
                     rawQuestion != null ? rawQuestion : "",
                     new SubjectPipeline(seed, steps),
-                    null,
+                    conditionTree,
                     projections,
                     QuantifierType.INDIVIDUAL_LIST,
                     null
@@ -466,6 +521,98 @@ public class StructuredQueryTool implements ChatbotTool {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    private record ReboundFilter(
+            String userName,
+            String departmentName,
+            String branchName,
+            String jobTitle,
+            String unmatchedLegacyTarget
+    ) {}
+
+    private static ReboundFilter rebindFilterByEntityRegistry(
+            String rawUserName,
+            String rawDeptName,
+            String rawBranchName,
+            String rawJobTitle,
+            String legacyTargetName,
+            EntitySchemaRegistry registry) {
+        if (registry == null) {
+            return new ReboundFilter(rawUserName, rawDeptName, rawBranchName, rawJobTitle, legacyTargetName);
+        }
+        String resolvedUser = null;
+        String resolvedDept = null;
+        String resolvedBranch = null;
+        String resolvedJobTitle = null;
+        String unmatchedLegacy = null;
+
+        record SlotEntry(String originalSlot, String value) {}
+        List<SlotEntry> entries = new ArrayList<>(5);
+        if (rawUserName != null) entries.add(new SlotEntry("userName", rawUserName));
+        if (rawDeptName != null) entries.add(new SlotEntry("departmentName", rawDeptName));
+        if (rawBranchName != null) entries.add(new SlotEntry("branchName", rawBranchName));
+        if (rawJobTitle != null) entries.add(new SlotEntry("jobTitle", rawJobTitle));
+        if (legacyTargetName != null) entries.add(new SlotEntry("legacyTarget", legacyTargetName));
+
+        List<EntityType> candidateTypes = List.of(
+                EntityType.BRANCH, EntityType.DEPARTMENT, EntityType.USER, EntityType.JOB_TITLE);
+
+        for (SlotEntry entry : entries) {
+            EntitySchemaRegistry.EntityLookupResult best = null;
+            int bestLen = -1;
+            for (EntityType type : candidateTypes) {
+                var matchOpt = registry.findEntity(type, entry.value());
+                if (matchOpt.isPresent()) {
+                    var m = matchOpt.get();
+                    int len = m.displayName() != null ? m.displayName().length() : 0;
+                    if (len > bestLen) {
+                        bestLen = len;
+                        best = m;
+                    }
+                }
+            }
+            if (best != null) {
+                switch (best.type()) {
+                    case BRANCH -> {
+                        if (resolvedBranch == null) resolvedBranch = best.displayName();
+                    }
+                    case DEPARTMENT -> {
+                        if (resolvedDept == null) resolvedDept = best.displayName();
+                    }
+                    case USER -> {
+                        if (resolvedUser == null) resolvedUser = best.displayName();
+                    }
+                    case JOB_TITLE -> {
+                        if (resolvedJobTitle == null) resolvedJobTitle = best.displayName();
+                    }
+                    default -> {
+                    }
+                }
+            } else {
+                // Không khớp bảng thật nào trên RAM -> giữ nguyên đúng ô ban đầu (0 đoán mò)
+                switch (entry.originalSlot()) {
+                    case "userName" -> {
+                        if (resolvedUser == null) resolvedUser = entry.value();
+                    }
+                    case "departmentName" -> {
+                        if (resolvedDept == null) resolvedDept = entry.value();
+                    }
+                    case "branchName" -> {
+                        if (resolvedBranch == null) resolvedBranch = entry.value();
+                    }
+                    case "jobTitle" -> {
+                        if (resolvedJobTitle == null) resolvedJobTitle = entry.value();
+                    }
+                    case "legacyTarget" -> {
+                        if (unmatchedLegacy == null) unmatchedLegacy = entry.value();
+                    }
+                    default -> {
+                    }
+                }
+            }
+        }
+        return new ReboundFilter(resolvedUser, resolvedDept, resolvedBranch, resolvedJobTitle, unmatchedLegacy);
     }
 
     private static String asNonBlankString(Object raw) {

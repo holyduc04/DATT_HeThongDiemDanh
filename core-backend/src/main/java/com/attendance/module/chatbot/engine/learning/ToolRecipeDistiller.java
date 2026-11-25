@@ -53,6 +53,9 @@ public class ToolRecipeDistiller {
     @Autowired(required = false)
     private ChatbotExemplarService chatbotExemplarService;
 
+    @Autowired(required = false)
+    private com.attendance.module.chatbot.engine.cache.QueryEmbeddingCache queryEmbeddingCache;
+
     @Transactional
     public Long distill(String rawQuery, List<ToolCall> toolCalls, String situationSignature) {
         return distill(rawQuery, toolCalls, situationSignature, false);
@@ -113,7 +116,9 @@ public class ToolRecipeDistiller {
             if (client == null || !client.isAvailable()) {
                 return null;
             }
-            float[] vector = client.embedQuery(normalizedPattern);
+            float[] vector = (queryEmbeddingCache != null)
+                    ? queryEmbeddingCache.getOrCompute(client.getProviderName(), normalizedPattern, () -> client.embedQuery(normalizedPattern))
+                    : client.embedQuery(normalizedPattern);
             if (vector == null || vector.length == 0) {
                 return null;
             }

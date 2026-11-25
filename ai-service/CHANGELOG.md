@@ -1,5 +1,14 @@
 # AI Face Service Changelog
 
+2026-11-25 ; Feat - Gộp Local ONNX Text Embedding (`text_embedder.py`, `GET /embed/health`, `POST /embed`) vào Dịch Vụ AI Hợp Nhất (`ai-service`)
+
+#### Mô tả:
+- Tận dụng sẵn `onnxruntime`, `numpy`, `flask`, `gunicorn` của dịch vụ nhận diện khuôn mặt, cài thêm duy nhất `fastembed==0.4.2` ở layer cuối `Dockerfile` (giữ nguyên cache `dlib`) và bổ sung `text_embedder.py` dùng model `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` (384 chiều, tiếng Việt, ~15–40ms/câu).
+- Bổ sung 2 route `GET /embed/health` và `POST /embed` trên `app.py`, pre-warm trong `warmup_models()` với `gunicorn --preload` và volume `embedding-cache:/app/model-cache`.
+- Đổi tên service/container trong `docker-compose.yml` thành `ai-service` (`attendance-ai-service`), giữ nguyên toàn bộ API nhận diện khuôn mặt trên port `5000`.
+
+---
+
 2026-11-03 ; Fix - Yêu cầu tháo phụ kiện khi không đủ vùng mặt để xác thực
 
 #### Mô tả:

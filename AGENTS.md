@@ -6,7 +6,7 @@ Quy tắc chung cho mọi agent làm việc trong repository. Tra cứu theo nh�
 
 - `core-backend/`: Spring Boot 3.2.5, Java 21, REST API và một phần tài nguyên tĩnh; port 8080.
 - `frontend/`: React + Vite; port mặc định 5173.
-- `ai-face-service/`: Flask + `face_recognition`; port 5000.
+- `ai-service/`: Flask + `face_recognition` + ONNX Text Embedding (`fastembed`); port 5000.
 - MySQL 8 lưu dữ liệu nghiệp vụ.
 - Phản hồi người dùng bằng tiếng Việt.
 
@@ -42,7 +42,7 @@ Quy tắc chung cho mọi agent làm việc trong repository. Tra cứu theo nh�
 
 - Trước khi tạo tài liệu, tìm tài liệu hiện có và cập nhật đúng nguồn sự thật. Không tạo bản sao cùng nội dung.
 - Memory lưu quyết định, constraint và quy tắc còn hiệu lực; changelog lưu lịch sử thay đổi; issue log lưu triệu chứng, nguyên nhân và cách phòng tái diễn. Cách phân loại nằm ở `memory/README.md`.
-- Mọi thay đổi code/tài liệu phải cập nhật changelog module: `core-backend/CHANGELOG.md`, `frontend/CHANGELOG.md`, `ai-face-service/CHANGELOG.md`; tài liệu/cấu hình chung cập nhật root `CHANGELOG.md`. Thay đổi xuyên module cập nhật các changelog bị ảnh hưởng.
+- Mọi thay đổi code/tài liệu phải cập nhật changelog module: `core-backend/CHANGELOG.md`, `frontend/CHANGELOG.md`, `ai-service/CHANGELOG.md`; tài liệu/cấu hình chung cập nhật root `CHANGELOG.md`. Thay đổi xuyên module cập nhật các changelog bị ảnh hưởng.
 - Khi issue mới hoặc tái diễn được phát hiện, cập nhật issue log; recurrence tăng và prevention phải kiểm tra được. Khi cập nhật issue log, ghi changelog tương ứng.
 - Chỉ lập hồ sơ `milestone/milestone-X.md` và cập nhật `milestone/README.md` khi task thực sự thuộc milestone; hồ sơ milestone gồm kiến trúc, thành phần, trách nhiệm, lý do thiết kế và Mermaid sequence/flow.
 - Không lưu secret, token, password, dữ liệu khuôn mặt hoặc PII thật trong tài liệu/repository.

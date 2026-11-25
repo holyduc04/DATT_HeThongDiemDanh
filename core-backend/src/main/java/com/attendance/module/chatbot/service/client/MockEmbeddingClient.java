@@ -109,6 +109,11 @@ public class MockEmbeddingClient implements EmbeddingClient {
         return true;
     }
 
+    @Override
+    public boolean isLocalFast() {
+        return true;
+    }
+
     static String normalize(String text) {
         String lower = text.toLowerCase().replace('đ', 'd');
         String stripped = DIACRITICS.matcher(Normalizer.normalize(lower, Normalizer.Form.NFD)).replaceAll("");

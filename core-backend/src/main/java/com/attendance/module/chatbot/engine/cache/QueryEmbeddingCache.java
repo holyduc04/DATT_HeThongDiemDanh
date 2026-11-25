@@ -35,6 +35,21 @@ public class QueryEmbeddingCache {
             }
     );
 
+    /**
+     * Đọc vector từ RAM cache mà KHÔNG gọi Embedding API nếu miss (dùng cho đường nóng 0-HTTP của Router).
+     */
+    public float[] getIfPresent(String providerName, String rawQuery) {
+        if (rawQuery == null || rawQuery.isBlank()) {
+            return null;
+        }
+        String key = buildKey(providerName, rawQuery);
+        Entry hit = cache.get(key);
+        if (hit != null && !hit.isExpired(Instant.now())) {
+            return hit.vector();
+        }
+        return null;
+    }
+
     public float[] getOrCompute(String providerName, String rawQuery, Supplier<float[]> computer) {
         if (rawQuery == null || rawQuery.isBlank()) {
             return new float[0];

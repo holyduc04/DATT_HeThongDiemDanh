@@ -1,5 +1,40 @@
 # Core Backend Changelog
 
+2026-11-25 ; Feat & Perf - Tích Hợp Local ONNX Embedding Service (`LocalHttpEmbeddingClient`), Router 0-HTTP Cho Remote Embedding & Tối Ưu Đồng Thời (`317/317 PASS`)
+
+#### Mô tả:
+- **Local ONNX Embedding Client (`LocalHttpEmbeddingClient`, `EmbeddingClient`, `EmbeddingClientFactory`, `application.yml`):**
+  - Thêm `LocalHttpEmbeddingClient` kết nối tới `embedding-service` (`intfloat/multilingual-e5-small`, 384 chiều, ONNX CPU ~15–40ms/câu nội bộ Docker, 0 tốn quota API) với healthcheck cache 30s và tự động ưu tiên trong chế độ `auto` (fallback về Gemini/OpenAI/Mock nếu service tắt).
+  - Thêm cờ `EmbeddingClient.isLocalFast()` (`true` cho Local ONNX & Mock, `false` cho Remote Gemini/OpenAI).
+- **Tối ưu đường nóng & đồng thời (`ChatbotExemplarService`, `QueryEmbeddingCache`, `ToolRecipeDistiller`, `PolicyChatService`):**
+  - `QueryEmbeddingCache.getIfPresent`: bổ sung đọc cache RAM không gọi mạng.
+  - `ChatbotExemplarService.findVerifiedFastPath`: khi dùng Local Embedding (`isLocalFast=true`) thì quét trực tiếp Tầng 2 RAM Vector (~20ms); khi dùng Remote HTTP Embedding thì chỉ đọc `QueryEmbeddingCache` (0 HTTP chặn cửa Router, cắt `0.7s – 2.0s` độ trễ).
+  - `ToolRecipeDistiller`: tái dùng `QueryEmbeddingCache` khi chưng cất exemplar ở nền.
+  - `PolicyChatService`: nâng lưới an toàn `onlineTimeoutMs` mặc định từ `8000ms` lên `12000ms` (giữ nguyên ngưỡng cứng `0.55` của Offline).
+- **Kiểm chứng:** `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test,com/attendance/controller/AdminControllerPaginationTest"` -> **317/317 PASS** (`0` failures, `0` errors, `0` skipped).
+
+---
+
+2026-11-25 ; Feat & Fix - Phân Loại Lại Toàn Bộ Ô `filter` Qua `EntitySchemaRegistry` (`rebindFilterByEntityRegistry`, 0 Fallback Đoán Mò) (`317/317 PASS`)
+
+#### Mô tả:
+- **`StructuredQueryTool.rebindFilterByEntityRegistry`:** Inject `EntitySchemaRegistry` vào `StructuredQueryTool` để phân loại lại toàn bộ giá trị chuỗi trong `filter` (`userName`, `departmentName`, `branchName`, `jobTitle`, `targetName`) dựa trên đúng 4 bảng thật trên RAM (`BRANCH`, `DEPARTMENT`, `USER`, `JOB_TITLE`). Nếu LLM đặt nhầm tên chi nhánh vào `departmentName`/`userName` hoặc nhầm chức danh sang ô khác, hệ thống tự ánh xạ về đúng loại thực thể thật; nếu không khớp bảng thật nào thì giữ nguyên ô ban đầu (tuyệt đối không fallback đoán mò bằng regex tiền tố).
+- **Kiểm chứng:** Mở rộng `ChatbotAuditFixesVerificationTest` lên 16 test (bao phủ nhầm ô `departmentName="Chi nhánh Hà Nội"`, nhầm chéo nhiều ô `userName="Chi nhánh Hà Nội"` + `departmentName="Giám đốc Chi nhánh"`); chạy `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test,com/attendance/controller/AdminControllerPaginationTest"` -> **317/317 PASS** (`0` failures, `0` errors, `0` skipped).
+
+---
+
+2026-11-25 ; Feat & Fix - Quy nhất quán 1 cửa `entity = USER` + `filter.jobTitle`, Sửa `BRANCH -> MEMBERS` giữ đủ Giám đốc Chi nhánh (`department = null`) & Chốt Grounding `userName` (`315/315 PASS`)
+
+#### Mô tả:
+- **Sửa gốc rễ mất nhân sự không thuộc phòng ban ở chi nhánh (`SubjectPipelineResolver`):**
+  - Cập nhật `case MEMBERS` cho `EntityType.BRANCH` và `extractUserIds`: hợp nhất đầy đủ cả `user.branch == branch`, `user.department.branch == branch`, và `branch.manager`, đảm bảo tập `USER` của chi nhánh không bao giờ bị rụng Giám đốc Chi nhánh (`department = null`) hay nhân sự trực thuộc chi nhánh.
+- **Quy nhất quán mọi câu hỏi về con người về 1 cửa `entity = USER` + `filter.jobTitle` (`DomainScopePolicy`, `StructuredQueryTool`, `UnifiedAgentOrchestrator`):**
+  - Bổ sung `filter.jobTitle` vào schema `execute_structured_query` (không đẻ thêm nhánh con `BRANCH_MANAGER` / `JOB_TITLE` ngang hàng nhánh cha); khi lọc chức danh cụ thể trên `USER` thì dựng `ConditionNode.AtomicPredicateNode.eq(AttributeKey.JOB_TITLE, jobTitle)`; khi hỏi lãnh đạo/người đứng đầu chi nhánh hoặc phòng ban thì đi thẳng vào `BRANCH_MANAGER` / `MANAGER` để trả đầy đủ thông tin chi tiết của `USER`.
+  - Bổ sung chốt Grounding `DomainScopePolicy.isUserNameGroundedInQuestion`: tự động loại bỏ `filter.userName` do LLM đoán nhầm từ lịch sử chat khi câu hỏi chỉ nêu đơn vị/chức danh (vd *"Giám đốc Chi nhánh Hà Nội"*).
+- **Kiểm chứng:** Mở rộng `ChatbotAuditFixesVerificationTest` lên 14 test (bao phủ Giám đốc Chi nhánh, Trưởng phòng, lọc `JOB_TITLE` trên chi nhánh và chống bịa `userName`); chạy `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test,com/attendance/controller/AdminControllerPaginationTest"` -> **315/315 PASS** (`0` failures, `0` errors, `0` skipped).
+
+---
+
 2026-11-25 ; Feat & Fix - Chính sách Phạm vi Domain Thống Nhất (`DomainScopePolicy`), Chuẩn hóa `entity + filter { self, userName, departmentName, branchName } + aspects` & Khép Kín Vòng Tự Học / Bác Bỏ (`312/312 PASS`)
 
 #### Mô tả:

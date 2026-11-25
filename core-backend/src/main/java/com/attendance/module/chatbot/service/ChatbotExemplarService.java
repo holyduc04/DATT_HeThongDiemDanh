@@ -157,6 +157,8 @@ public class ChatbotExemplarService {
             }
 
             // Tầng 2: Quét mảng vector trên RAM (0 SQL)
+            // Nếu dùng Local Embedding (< 30ms) hoặc Mock -> embed trực tiếp;
+            // Nếu dùng Remote HTTP Embedding (Gemini/OpenAI, 700-2000ms) -> CHỈ đọc RAM cache (0 HTTP chặn cửa Router!).
             if (ramVectorEntries.isEmpty()) {
                 return Optional.empty();
             }
@@ -164,7 +166,9 @@ public class ChatbotExemplarService {
             if (client == null || !client.isAvailable()) {
                 return Optional.empty();
             }
-            float[] queryVector = embedWithCache(client, query.trim());
+            float[] queryVector = client.isLocalFast()
+                    ? embedWithCache(client, query.trim())
+                    : (queryEmbeddingCache != null ? queryEmbeddingCache.getIfPresent(client.getProviderName(), query.trim()) : null);
             if (queryVector == null || queryVector.length == 0) {
                 return Optional.empty();
             }

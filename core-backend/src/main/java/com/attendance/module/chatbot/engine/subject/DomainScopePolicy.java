@@ -55,6 +55,12 @@ public final class DomainScopePolicy {
             "(?iu)(?:liên\\s*hệ|lien\\s*he|(?:^|\\s)ai(?=\\s|[?!.,;:]|$)|nhân\\s*sự|nhan\\s*su|nhân\\s*viên|nhan\\s*vien|thành\\s*viên|thanh\\s*vien|danh\\s*sách|danh\\s*sach)"
     );
 
+    private static final Pattern UNIT_HEAD_ROLE_CUE = Pattern.compile(
+            "(?iu)(?:lãnh\\s*đạo|lanh\\s*dao|người\\s*đứng\\s*đầu|nguoi\\s*dung\\s*dau|người\\s*phụ\\s*trách|nguoi\\s*phu\\s*trach|phụ\\s*trách|phu\\s*trach"
+                    + "|giám\\s*đốc\\s*chi\\s*nhánh|giam\\s*doc\\s*chi\\s*nhanh|trưởng\\s*chi\\s*nhánh|truong\\s*chi\\s*nhanh"
+                    + "|trưởng\\s*phòng|truong\\s*phong|quản\\s*lý\\s*(?:phòng|chi\\s*nhánh)|quan\\s*ly\\s*(?:phong|chi\\s*nhanh))"
+    );
+
     private static final Pattern LEADING_ENTITY_PREFIX = Pattern.compile(
             "(?iu)^(?:toàn\\s*bộ|toan\\s*bo|tất\\s*cả|tat\\s*ca|danh\\s*sách|danh\\s*sach|các|cac|mọi|moi|những|nhung"
                     + "|phòng\\s*ban|phong\\s*ban|phòng|phong|bộ\\s*phận|bo\\s*phan"
@@ -112,6 +118,62 @@ public final class DomainScopePolicy {
 
     public static boolean hasMemberOrContactCue(String text) {
         return text != null && !text.isBlank() && MEMBER_OR_CONTACT_CUE.matcher(text).find();
+    }
+
+    /**
+     * Kiểm tra chuỗi chức danh hoặc câu hỏi có mang nghĩa vai trò lãnh đạo / người đứng đầu đơn vị
+     * ({@code "lãnh đạo"}, {@code "người phụ trách"}, {@code "giám đốc chi nhánh"}, {@code "trưởng phòng"}...) hay không.
+     */
+    public static boolean isUnitHeadRoleCue(String text) {
+        return text != null && !text.isBlank() && UNIT_HEAD_ROLE_CUE.matcher(text).find();
+    }
+
+    /**
+     * Chuẩn hóa giá trị lọc {@code jobTitle} trên thực thể {@code USER}.
+     */
+    public static String sanitizeJobTitleFilter(String rawJobTitle) {
+        if (rawJobTitle == null || rawJobTitle.isBlank()) {
+            return null;
+        }
+        String trimmed = rawJobTitle.trim().replaceAll("[?!.,;:]+$", "").trim();
+        if (trimmed.isEmpty() || "null".equalsIgnoreCase(trimmed) || "all".equalsIgnoreCase(trimmed)) {
+            return null;
+        }
+        return trimmed;
+    }
+
+    /**
+     * Chốt Grounding chống LLM tự đoán nhầm {@code filter.userName} từ lịch sử chat:
+     * trả {@code true} khi ít nhất một phần có nghĩa của tên người thực sự xuất hiện trong câu hỏi
+     * (so khớp không dấu để chịu được gõ thiếu dấu tiếng Việt).
+     */
+    public static boolean isUserNameGroundedInQuestion(String userName, String combinedQuestion) {
+        if (userName == null || userName.isBlank()) {
+            return false;
+        }
+        if (combinedQuestion == null || combinedQuestion.isBlank()) {
+            return true;
+        }
+        String foldedName = foldVietnamese(userName);
+        String foldedQuestion = foldVietnamese(combinedQuestion);
+        if (foldedName.isEmpty()) {
+            return false;
+        }
+        if (foldedQuestion.contains(foldedName)) {
+            return true;
+        }
+        String[] parts = foldedName.split("\\s+");
+        if (parts.length >= 2) {
+            String lastTwo = parts[parts.length - 2] + " " + parts[parts.length - 1];
+            if (foldedQuestion.contains(lastTwo)) {
+                return true;
+            }
+        }
+        String givenName = parts[parts.length - 1];
+        return givenName.length() >= 2
+                && Pattern.compile("(?iu)(?:^|\\s)" + Pattern.quote(givenName) + "(?:\\s|[?!.,;:]|$)")
+                .matcher(foldedQuestion)
+                .find();
     }
 
     /**
