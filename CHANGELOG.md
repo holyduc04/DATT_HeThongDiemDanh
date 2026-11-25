@@ -1,5 +1,13 @@
 # Changelog
 
+2026-11-25 ; Feat & Fix - Đồ Thị Ngữ Cảnh Hội Thoại Bền Vững (`ConversationContextGraph`), Chốt Grounding Xuyên Lượt & Network Alias `ai-face-service` (`319/319 PASS`)
+
+#### Mô tả:
+- **Backend (`core-backend`):** Xây dựng `ConversationContextGraph` (Node + Cạnh quan hệ công khai có trọng số thời gian, tách bạch `FocusAnchor` `cardinality == 1` vs `LIST > 1`, lưu bền vững qua `chat_conversations.focus_json`) và nâng cấp Chốt Grounding xuyên lượt trong `StructuredQueryTool` (không xóa trắng bộ lọc duy nhất thành `ALL`) (**319/319 PASS**).
+- **Hạ tầng (`docker-compose.yml`):** Bổ sung network alias `ai-face-service` cho service `ai-service` để tương thích ngược cấu hình `.env` cũ (`SystemMonitoringService` & Face Check-in kết nối thông suốt tới `attendance-ai-service:5000`).
+
+---
+
 2026-11-25 ; Feat & Perf - Gộp Local ONNX Text Embedding Vào `ai-service` (Face + Embed), Chuẩn Hóa Domain Filter + `EntitySchemaRegistry` Rebind & Tối Ưu Đồng Thời (`317/317 PASS`)
 
 #### Mô tả:

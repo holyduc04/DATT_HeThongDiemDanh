@@ -39,6 +39,10 @@ services:
       FASTEMBED_CACHE_PATH: /app/model-cache
     ports:
       - "${AI_SERVICE_PORT:-5000}:5000"
+    networks:
+      default:
+        aliases:
+          - ai-face-service
     volumes:
       - embedding-cache:/app/model-cache
     healthcheck:

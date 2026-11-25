@@ -615,6 +615,190 @@ public class EntitySchemaRegistry {
         return findEntity(type, naturalQuery).map(EntityLookupResult::id).orElse(null);
     }
 
+    /**
+     * Lấy danh sách {@link com.attendance.module.chatbot.engine.subject.EntityRef} công khai của mọi bản ghi
+     * thuộc một {@link EntityType} đã đăng ký {@code @EntitySchema} (dùng để nạp vào {@code ConversationContextGraph}).
+     */
+    public List<com.attendance.module.chatbot.engine.subject.EntityRef> listEntityRefs(EntityType type) {
+        return toEntityRefs(type, queryEntities(type, Collections.emptyMap()));
+    }
+
+    /**
+     * Chuyển danh sách bản ghi thực thể sang {@link com.attendance.module.chatbot.engine.subject.EntityRef}
+     * để ghi nhận vào {@code ConversationContextGraph}.
+     */
+    public List<com.attendance.module.chatbot.engine.subject.EntityRef> toEntityRefs(EntityType type, List<?> entities) {
+        if (type == null || entities == null || entities.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<com.attendance.module.chatbot.engine.subject.EntityRef> refs = new ArrayList<>(entities.size());
+        for (Object raw : entities) {
+            Object entity = unproxy(raw);
+            Long id = extractEntityId(entity);
+            if (id == null) continue;
+            String name = resolveDisplayName(entity, type);
+            if (name != null && !name.isBlank()) {
+                refs.add(new com.attendance.module.chatbot.engine.subject.EntityRef(id, type, name));
+            }
+        }
+        return refs;
+    }
+
+    /**
+     * Bộ truy vấn tập thực thể tổng quát cho MỌI {@link EntityType} có {@code @EntitySchema}:
+     * lọc trên chính bảng của {@code targetType} theo bất kỳ tập {@code relationFilters} ({@code EntityType -> entityId})
+     * dựa hoàn toàn trên metadata {@code FieldDescriptor} đã đăng ký (0 hardcode theo từng cặp thực thể).
+     */
+    public List<Object> queryEntities(EntityType targetType, Map<EntityType, Long> relationFilters) {
+        EntitySchemaDescriptor schema = targetType != null ? schemaRegistry.get(targetType) : null;
+        if (schema == null || schema.getAllEntitiesProvider() == null) {
+            return Collections.emptyList();
+        }
+        List<?> all;
+        try {
+            all = schema.getAllEntitiesProvider().get();
+        } catch (Exception e) {
+            return Collections.emptyList();
+        }
+        if (all == null || all.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<Object> matched = new ArrayList<>(all.size());
+        for (Object raw : all) {
+            Object entity = unproxy(raw);
+            if (entity == null) continue;
+            if (relationFilters != null && !relationFilters.isEmpty()
+                    && !matchesRelationFilters(entity, schema, relationFilters)) {
+                continue;
+            }
+            matched.add(entity);
+        }
+        return matched;
+    }
+
+    private boolean matchesRelationFilters(
+            Object entity,
+            EntitySchemaDescriptor schema,
+            Map<EntityType, Long> relationFilters) {
+        for (Map.Entry<EntityType, Long> entry : relationFilters.entrySet()) {
+            EntityType filterType = entry.getKey();
+            Long filterId = entry.getValue();
+            if (filterType == null || filterId == null) {
+                continue;
+            }
+            boolean matchedThisFilter = false;
+            for (FieldDescriptor field : schema.getFields()) {
+                Object val;
+                try {
+                    val = unproxy(field.getGetter().apply(entity));
+                } catch (Exception e) {
+                    continue;
+                }
+                if (val == null) continue;
+                EntityType valueType = resolveEntityTypeOf(val);
+                if (valueType == filterType && Objects.equals(extractEntityId(val), filterId)) {
+                    matchedThisFilter = true;
+                    break;
+                }
+            }
+            if (!matchedThisFilter) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private EntityType resolveEntityTypeOf(Object entity) {
+        if (entity == null) return null;
+        Object unproxied = unproxy(entity);
+        for (Map.Entry<EntityType, EntitySchemaDescriptor> entry : schemaRegistry.entrySet()) {
+            Class<?> clazz = entry.getValue().getEntityClass();
+            if (clazz != null && clazz.isInstance(unproxied)) {
+                return entry.getKey();
+            }
+        }
+        if (unproxied instanceof Branch) return EntityType.BRANCH;
+        if (unproxied instanceof Department) return EntityType.DEPARTMENT;
+        if (unproxied instanceof User) return EntityType.USER;
+        if (unproxied instanceof Shift) return EntityType.SHIFT;
+        if (unproxied instanceof LeaveType) return EntityType.LEAVE_TYPE;
+        if (unproxied instanceof JobTitle) return EntityType.JOB_TITLE;
+        if (unproxied instanceof Policy) return EntityType.POLICY;
+        if (unproxied instanceof AnnualLeavePeriod) return EntityType.ANNUAL_LEAVE_PERIOD;
+        return null;
+    }
+
+    /**
+     * Kết xuất thống nhất cho MỌI {@link EntityType} và phép toán ({@code COUNT}, {@code LIST}, {@code ASK}).
+     */
+    public String renderEntityQueryResult(
+            EntityType type,
+            List<?> matchedEntities,
+            String queryOp,
+            String rawQuery,
+            User currentUser) {
+        EntitySchemaDescriptor schema = type != null ? schemaRegistry.get(type) : null;
+        String typeName = schema != null ? schema.getTypeName() : "đối tượng";
+        if (matchedEntities == null || matchedEntities.isEmpty()) {
+            return String.format("Hiện hệ thống không tìm thấy **%s** nào thỏa mãn điều kiện.", typeName);
+        }
+        String effectiveOp = queryOp != null ? queryOp.trim().toUpperCase(Locale.ROOT) : "LIST";
+
+        if (("ASK".equals(effectiveOp) || "GET".equals(effectiveOp)) && matchedEntities.size() == 1) {
+            Long singleId = extractEntityId(unproxy(matchedEntities.get(0)));
+            if (singleId != null) {
+                return renderEntityAnswer(type, singleId, rawQuery, currentUser);
+            }
+        }
+
+        StringBuilder sb = new StringBuilder();
+        if ("COUNT".equals(effectiveOp)) {
+            sb.append(String.format("Có tổng cộng **%d %s** thỏa mãn điều kiện:\n", matchedEntities.size(), typeName));
+        } else {
+            sb.append(String.format("Danh sách **%d %s** hiện có:\n", matchedEntities.size(), typeName));
+        }
+
+        for (Object raw : matchedEntities) {
+            Object entity = unproxy(raw);
+            if (entity == null) continue;
+            Long entityId = extractEntityId(entity);
+            String displayName = resolveDisplayName(entity, type);
+            sb.append("\n- **").append(displayName != null ? displayName : typeName).append("**");
+            if (schema != null) {
+                for (FieldDescriptor field : schema.getFields()) {
+                    if (isIdentityOrNameField(field.getFieldName())) {
+                        continue;
+                    }
+                    if (!field.isPublic() && !isAuthorized(type, entityId, field, currentUser)) {
+                        continue;
+                    }
+                    Object val = field.getGetter().apply(entity);
+                    if (hasConflictingLeaderRole(type, field, val)) {
+                        continue;
+                    }
+                    String formatted = formatFieldValue(val);
+                    if (formatted != null && !formatted.isBlank() && !"Chưa cập nhật".equals(formatted)) {
+                        sb.append("\n  - ").append(field.getLabel()).append(": ").append(formatted);
+                    }
+                }
+            }
+        }
+        return sb.toString().trim();
+    }
+
+    /**
+     * Kết xuất danh sách toàn bộ bản ghi của một {@link EntityType} (ủy quyền về bộ kết xuất tổng quát).
+     */
+    public String renderEntityList(EntityType type, User currentUser) {
+        return renderEntityQueryResult(
+                type,
+                queryEntities(type, Collections.emptyMap()),
+                "LIST",
+                null,
+                currentUser
+        );
+    }
+
     public String renderEntityAnswer(EntityType type, Long entityId, String naturalQuery, User currentUser) {
         EntitySchemaDescriptor schema = schemaRegistry.get(type);
         if (schema == null || entityId == null) {

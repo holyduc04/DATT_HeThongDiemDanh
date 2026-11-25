@@ -1,8 +1,6 @@
 package com.attendance.module.chatbot.engine.context;
 
-import com.attendance.module.chatbot.engine.logic.AttributeKey;
 import com.attendance.module.chatbot.engine.subject.EntityRef;
-import com.attendance.module.chatbot.engine.logic.ProjectionClause;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -24,11 +22,11 @@ class ConversationEntityMemoryTest {
         EntityRef userA = EntityRef.user(10L, "Nguyễn Văn A");
         EntityRef deptTech = EntityRef.department(100L, "Phòng Kỹ thuật");
         EntityRef branchHn = EntityRef.branch(1000L, "Chi nhánh Hà Nội");
-        List<ProjectionClause> projs1 = List.of(ProjectionClause.ask(AttributeKey.BASE_SALARY));
+        List<String> projs1 = List.of("PAYROLL.baseSalary");
 
         EntityRef userB = EntityRef.user(20L, "Trần Thị B");
         EntityRef deptHr = EntityRef.department(200L, "Phòng Nhân sự");
-        List<ProjectionClause> projs2 = List.of(ProjectionClause.ask(AttributeKey.LEAVE_BALANCE));
+        List<String> projs2 = List.of("LEAVE.balance");
 
         memory.recordTurn(1L, List.of(userA), deptTech, branchHn, projs1);
         memory.recordTurn(2L, List.of(userB), deptHr, null, projs2);
@@ -56,7 +54,7 @@ class ConversationEntityMemoryTest {
         ConversationEntityMemory memory = new ConversationEntityMemory(baseClock);
 
         EntityRef userA = EntityRef.user(10L, "Nguyễn Văn A");
-        memory.recordTurn(1L, List.of(userA), null, null, List.of(ProjectionClause.ask(AttributeKey.CHECKIN_TIME)));
+        memory.recordTurn(1L, List.of(userA), null, null, List.of("ATTENDANCE.checkinTime"));
 
         // Sau 14 phút: vẫn còn hiệu lực
         memory.setClock(Clock.offset(baseClock, Duration.ofMinutes(14)));

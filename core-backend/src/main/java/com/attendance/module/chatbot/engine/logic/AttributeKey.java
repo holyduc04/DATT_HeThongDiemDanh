@@ -24,7 +24,8 @@ public enum AttributeKey {
             BusinessDomain.AUTH,
             VisibilityTier.PUBLIC,
             List.of("user:read"),
-            "Họ và tên nhân sự cán bộ nhân viên"
+            "Họ và tên nhân sự cán bộ nhân viên",
+            true
     ),
     USER_EMAIL(
             EntityType.USER,
@@ -56,7 +57,8 @@ public enum AttributeKey {
             BusinessDomain.AUTH,
             VisibilityTier.PUBLIC,
             List.of("user:read"),
-            "Tổng giám đốc CEO người điều hành cao nhất công ty"
+            "Tổng giám đốc CEO người điều hành cao nhất công ty",
+            true
     ),
 
     // === DEPARTMENT ENTITY (VERTICAL ASPECTS: name, code, description, manager, branch, memberCount) ===
@@ -66,7 +68,8 @@ public enum AttributeKey {
             BusinessDomain.AUTH,
             VisibilityTier.PUBLIC,
             List.of("user:read"),
-            "Tên phòng ban bộ phận đơn vị trực thuộc"
+            "Tên phòng ban bộ phận đơn vị trực thuộc",
+            true
     ),
     DEPARTMENT_CODE(
             EntityType.DEPARTMENT,
@@ -116,7 +119,8 @@ public enum AttributeKey {
             BusinessDomain.AUTH,
             VisibilityTier.PUBLIC,
             List.of("user:read"),
-            "Tên chi nhánh trụ sở cơ sở làm việc"
+            "Tên chi nhánh trụ sở cơ sở làm việc",
+            true
     ),
     BRANCH_ADDRESS(
             EntityType.BRANCH,
@@ -158,7 +162,8 @@ public enum AttributeKey {
             BusinessDomain.SCHEDULE,
             VisibilityTier.PROTECTED,
             List.of("schedule:read", "schedule:assign", "shift:swap_approve"),
-            "Ca làm việc được phân công theo khung thời gian lịch ca cá nhân"
+            "Ca làm việc được phân công theo khung thời gian lịch ca cá nhân",
+            true
     ),
 
     // === ATTENDANCE ENTITY (PROTECTED, TIME-ORTHOGONAL VIA TimeWindow) ===
@@ -168,7 +173,8 @@ public enum AttributeKey {
             BusinessDomain.ATTENDANCE,
             VisibilityTier.PROTECTED,
             List.of("attendance:read", "timesheet:confirm_dept", "attendance:approve_remote"),
-            "Trạng thái điểm danh chấm công đúng giờ đi muộn vắng mặt vào ca"
+            "Trạng thái điểm danh chấm công đúng giờ đi muộn vắng mặt vào ca",
+            true
     ),
     /** @deprecated Dùng {@link #CHECKIN_STATUS} kết hợp {@code TimeWindow}. */
     @Deprecated
@@ -240,7 +246,8 @@ public enum AttributeKey {
             BusinessDomain.LEAVE,
             VisibilityTier.PROTECTED,
             List.of("leave:read", "leave:policy_manage"),
-            "Số ngày phép năm khả dụng số dư quỹ nghỉ phép còn phép và ngày đang giữ chỗ"
+            "Số ngày phép năm khả dụng số dư quỹ nghỉ phép còn phép và ngày đang giữ chỗ",
+            true
     ),
     LEAVE_REQUESTS(
             EntityType.LEAVE,
@@ -266,7 +273,8 @@ public enum AttributeKey {
             BusinessDomain.PAYROLL,
             VisibilityTier.PROTECTED,
             List.of("payroll:read", "compensation:read"),
-            "Mức lương cơ bản tiền lương thu nhập theo hợp đồng lao động"
+            "Mức lương cơ bản tiền lương thu nhập theo hợp đồng lao động",
+            true
     ),
     PAYSLIP_SUMMARY(
             EntityType.PAYROLL,
@@ -284,7 +292,8 @@ public enum AttributeKey {
             BusinessDomain.ADJUSTMENT,
             VisibilityTier.PROTECTED,
             List.of("correction:approve", "attendance:read", "payroll:adjustment_create"),
-            "Đơn giải trình chấm công bổ sung công quên check-in"
+            "Đơn giải trình chấm công bổ sung công quên check-in",
+            true
     ),
 
     // === POLICY ENTITY (PUBLIC) ===
@@ -294,7 +303,8 @@ public enum AttributeKey {
             BusinessDomain.SYSTEM,
             VisibilityTier.PUBLIC,
             Collections.emptyList(),
-            "Quy chế quy định nội quy chính sách công ty"
+            "Quy chế quy định nội quy chính sách công ty",
+            true
     );
 
     private final EntityType rootEntity;
@@ -303,6 +313,7 @@ public enum AttributeKey {
     private final VisibilityTier visibility;
     private final List<String> permissionCodes;
     private final String semanticDescription;
+    private final boolean primary;
 
     AttributeKey(
             EntityType rootEntity,
@@ -311,12 +322,24 @@ public enum AttributeKey {
             VisibilityTier visibility,
             List<String> permissionCodes,
             String semanticDescription) {
+        this(rootEntity, aspectKey, domain, visibility, permissionCodes, semanticDescription, false);
+    }
+
+    AttributeKey(
+            EntityType rootEntity,
+            String aspectKey,
+            BusinessDomain domain,
+            VisibilityTier visibility,
+            List<String> permissionCodes,
+            String semanticDescription,
+            boolean primary) {
         this.rootEntity = rootEntity;
         this.aspectKey = aspectKey;
         this.domain = domain;
         this.visibility = visibility;
         this.permissionCodes = permissionCodes != null ? permissionCodes : Collections.emptyList();
         this.semanticDescription = semanticDescription;
+        this.primary = primary;
     }
 
     public boolean isPublic() {
@@ -429,6 +452,23 @@ public enum AttributeKey {
         return Arrays.stream(values())
                 .filter(k -> !k.isLegacyAlias() && k.rootEntity == entityType)
                 .toList();
+    }
+
+    /**
+     * Trả về thuộc tính định danh mặc định gắn trực tiếp trên {@link EntityType} thông qua cờ {@code primary}
+     * (1 nguồn sự thật duy nhất ngay trên metadata của enum, không hardcode {@code switch-case}).
+     */
+    public static AttributeKey defaultAspectOf(EntityType entityType) {
+        if (entityType == null) {
+            return USER_FULL_NAME;
+        }
+        List<AttributeKey> aspects = aspectsOf(entityType);
+        for (AttributeKey key : aspects) {
+            if (key.primary) {
+                return key;
+            }
+        }
+        return aspects.isEmpty() ? USER_FULL_NAME : aspects.get(0);
     }
 
     private static String normalizeAspectToken(String raw) {

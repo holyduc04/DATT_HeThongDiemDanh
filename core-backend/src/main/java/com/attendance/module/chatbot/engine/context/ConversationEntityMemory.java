@@ -1,8 +1,7 @@
 package com.attendance.module.chatbot.engine.context;
 
 import com.attendance.module.chatbot.engine.subject.EntityRef;
-import com.attendance.module.chatbot.engine.subject.SeedType;
-import com.attendance.module.chatbot.engine.logic.ProjectionClause;
+import com.attendance.module.chatbot.engine.subject.EntityType;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -39,7 +38,7 @@ public class ConversationEntityMemory {
     private volatile Clock clock;
 
     public record PendingDisambiguation(
-            SeedType seedType,
+            EntityType entityType,
             List<EntityRef> allCandidates,
             int nextOffset,
             Instant updatedAt
@@ -54,17 +53,28 @@ public class ConversationEntityMemory {
             @JsonProperty("resolvedUsers") List<EntityRef> resolvedUsers,
             @JsonProperty("resolvedDepartment") EntityRef resolvedDepartment,
             @JsonProperty("resolvedBranch") EntityRef resolvedBranch,
-            @JsonProperty("projections") List<ProjectionClause> projections,
+            @JsonProperty("projections") List<String> projections,
             @JsonProperty("updatedAt") Instant updatedAt,
-            @JsonProperty("resolvedEntities") java.util.Map<com.attendance.module.chatbot.engine.subject.EntityType, List<EntityRef>> resolvedEntities
+            @JsonProperty("resolvedEntities") java.util.Map<EntityType, List<EntityRef>> resolvedEntities,
+            @JsonProperty("contextGraph") ConversationContextGraph contextGraph
     ) {
         public TurnSnapshot(
                 List<EntityRef> resolvedUsers,
                 EntityRef resolvedDepartment,
                 EntityRef resolvedBranch,
-                List<ProjectionClause> projections,
+                List<String> projections,
                 Instant updatedAt) {
-            this(resolvedUsers, resolvedDepartment, resolvedBranch, projections, updatedAt, Collections.emptyMap());
+            this(resolvedUsers, resolvedDepartment, resolvedBranch, projections, updatedAt, Collections.emptyMap(), null);
+        }
+
+        public TurnSnapshot(
+                List<EntityRef> resolvedUsers,
+                EntityRef resolvedDepartment,
+                EntityRef resolvedBranch,
+                List<String> projections,
+                Instant updatedAt,
+                java.util.Map<EntityType, List<EntityRef>> resolvedEntities) {
+            this(resolvedUsers, resolvedDepartment, resolvedBranch, projections, updatedAt, resolvedEntities, null);
         }
 
         @JsonCreator
@@ -72,6 +82,7 @@ public class ConversationEntityMemory {
             resolvedUsers = (resolvedUsers != null) ? List.copyOf(resolvedUsers) : Collections.emptyList();
             projections = (projections != null) ? List.copyOf(projections) : Collections.emptyList();
             resolvedEntities = (resolvedEntities != null) ? java.util.Map.copyOf(resolvedEntities) : Collections.emptyMap();
+            contextGraph = (contextGraph != null) ? contextGraph : new ConversationContextGraph();
         }
     }
 
@@ -95,7 +106,7 @@ public class ConversationEntityMemory {
             List<EntityRef> users,
             EntityRef department,
             EntityRef branch,
-            List<ProjectionClause> projections) {
+            List<String> projections) {
         if (requesterUserId == null) {
             return;
         }
@@ -114,7 +125,7 @@ public class ConversationEntityMemory {
                 ? branch
                 : (existing != null ? existing.resolvedBranch() : null);
 
-        List<ProjectionClause> nextProjections = (projections != null && !projections.isEmpty())
+        List<String> nextProjections = (projections != null && !projections.isEmpty())
                 ? projections
                 : (existing != null ? existing.projections() : Collections.emptyList());
 
@@ -127,7 +138,127 @@ public class ConversationEntityMemory {
         if (nextDept != null) nextEntities.put(com.attendance.module.chatbot.engine.subject.EntityType.DEPARTMENT, List.of(nextDept));
         if (nextBranch != null) nextEntities.put(com.attendance.module.chatbot.engine.subject.EntityType.BRANCH, List.of(nextBranch));
 
-        memoryStore.put(key(requesterUserId), new TurnSnapshot(nextUsers, nextDept, nextBranch, nextProjections, now, nextEntities));
+        ConversationContextGraph graph = (existing != null && existing.contextGraph() != null)
+                ? existing.contextGraph()
+                : new ConversationContextGraph();
+        memoryStore.put(key(requesterUserId), new TurnSnapshot(nextUsers, nextDept, nextBranch, nextProjections, now, nextEntities, graph));
+    }
+
+    /**
+     * Ghi nhận 1 thực thể tiêu điểm duy nhất ({@code cardinality == 1}) kèm mạng lưới con trỏ công khai
+     * ({@code department, branch, lineManager, branchManager, manager}) vào {@link ConversationContextGraph}.
+     * Đồ thị được bảo toàn trong {@code TurnSnapshot} và tự động lưu bền vững xuống {@code chat_conversations.focus_json}.
+     */
+    public void recordFocusAnchor(
+            Long requesterUserId,
+            EntityRef primary,
+            java.util.Map<String, EntityRef> linkedByRole) {
+        if (requesterUserId == null || primary == null) {
+            return;
+        }
+        Instant now = clock.instant();
+        TurnSnapshot existing = getSnapshot(requesterUserId).orElse(null);
+        ConversationContextGraph graph = (existing != null && existing.contextGraph() != null)
+                ? existing.contextGraph()
+                : new ConversationContextGraph();
+        graph.recordSingleFocus(primary, linkedByRole);
+        memoryStore.put(key(requesterUserId), new TurnSnapshot(
+                existing != null ? existing.resolvedUsers() : Collections.emptyList(),
+                existing != null ? existing.resolvedDepartment() : null,
+                existing != null ? existing.resolvedBranch() : null,
+                existing != null ? existing.projections() : Collections.emptyList(),
+                now,
+                existing != null ? existing.resolvedEntities() : Collections.emptyMap(),
+                graph
+        ));
+    }
+
+    /**
+     * Ghi nhận lượt trả lời dạng danh sách ({@code LIST > 1}): lưu toàn bộ tên công khai vào đồ thị
+     * để phục vụ Grounding/Recall dài hạn, đồng thời xóa {@code currentFocus} đơn lẻ tránh đoán bừa 1 người.
+     */
+    public void recordListMentions(Long requesterUserId, java.util.Collection<EntityRef> refs) {
+        if (requesterUserId == null || refs == null || refs.isEmpty()) {
+            return;
+        }
+        Instant now = clock.instant();
+        TurnSnapshot existing = getSnapshot(requesterUserId).orElse(null);
+        ConversationContextGraph graph = (existing != null && existing.contextGraph() != null)
+                ? existing.contextGraph()
+                : new ConversationContextGraph();
+        graph.recordListMentions(refs);
+        memoryStore.put(key(requesterUserId), new TurnSnapshot(
+                existing != null ? existing.resolvedUsers() : Collections.emptyList(),
+                existing != null ? existing.resolvedDepartment() : null,
+                existing != null ? existing.resolvedBranch() : null,
+                existing != null ? existing.projections() : Collections.emptyList(),
+                now,
+                existing != null ? existing.resolvedEntities() : Collections.emptyMap(),
+                graph
+        ));
+    }
+
+    public Optional<ConversationContextGraph> getContextGraph(Long requesterUserId) {
+        return getSnapshot(requesterUserId).map(TurnSnapshot::contextGraph);
+    }
+
+    /**
+     * Kiểm tra một tên ứng viên có từng xuất hiện trong {@link ConversationContextGraph} hoặc lịch sử gần nhất
+     * của phiên hội thoại hiện tại hay không (phục vụ Cross-Turn Grounding Gate).
+     */
+    public boolean isNameGroundedInMemory(Long requesterUserId, String candidateName) {
+        if (requesterUserId == null || candidateName == null || candidateName.isBlank()) {
+            return false;
+        }
+        Optional<TurnSnapshot> snapOpt = getSnapshot(requesterUserId);
+        if (snapOpt.isPresent()) {
+            TurnSnapshot snap = snapOpt.get();
+            if (snap.contextGraph() != null && snap.contextGraph().containsMentionedName(candidateName)) {
+                return true;
+            }
+            String folded = ConversationContextGraph.foldVietnamese(candidateName);
+            for (EntityRef ref : snap.resolvedUsers()) {
+                if (ref != null && ref.displayName() != null
+                        && ConversationContextGraph.foldVietnamese(ref.displayName()).contains(folded)) {
+                    return true;
+                }
+            }
+        }
+        List<com.attendance.module.chatbot.dto.ChatTurnItem> recent = getRecentTurns(requesterUserId);
+        if (recent != null && !recent.isEmpty()) {
+            String folded = ConversationContextGraph.foldVietnamese(candidateName);
+            for (var item : recent) {
+                if (item == null) continue;
+                if (item.botReply() != null
+                        && ConversationContextGraph.foldVietnamese(item.botReply()).contains(folded)) {
+                    return true;
+                }
+                if (item.userMessage() != null
+                        && ConversationContextGraph.foldVietnamese(item.userMessage()).contains(folded)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Tra cứu con trỏ liên kết theo vai trò trên {@link ConversationContextGraph} (ưu tiên tiêu điểm hiện tại,
+     * hoặc đi cạnh từ một thực thể đã xuất hiện ở các lượt trước trong cuộc hội thoại).
+     */
+    public Optional<EntityRef> resolveLinkedRole(Long requesterUserId, String subjectName, String... roleCandidates) {
+        Optional<ConversationContextGraph> graphOpt = getContextGraph(requesterUserId);
+        if (graphOpt.isEmpty()) {
+            return Optional.empty();
+        }
+        ConversationContextGraph graph = graphOpt.get();
+        if (subjectName != null && !subjectName.isBlank()) {
+            Optional<EntityRef> bySubject = graph.resolveLinkedRoleOf(subjectName, roleCandidates);
+            if (bySubject.isPresent()) {
+                return bySubject;
+            }
+        }
+        return graph.resolveFocusLinkedRole(roleCandidates);
     }
 
     /**
@@ -157,7 +288,7 @@ public class ConversationEntityMemory {
                 ? mentioned.get(com.attendance.module.chatbot.engine.subject.EntityType.BRANCH).get(0)
                 : (existing != null ? existing.resolvedBranch() : null);
 
-        List<ProjectionClause> nextProjections = existing != null ? existing.projections() : Collections.emptyList();
+        List<String> nextProjections = existing != null ? existing.projections() : Collections.emptyList();
 
         java.util.Map<com.attendance.module.chatbot.engine.subject.EntityType, List<EntityRef>> merged =
                 new java.util.EnumMap<>(com.attendance.module.chatbot.engine.subject.EntityType.class);
@@ -170,7 +301,10 @@ public class ConversationEntityMemory {
             }
         });
 
-        memoryStore.put(key(requesterUserId), new TurnSnapshot(nextUsers, nextDept, nextBranch, nextProjections, now, merged));
+        ConversationContextGraph graph = (existing != null && existing.contextGraph() != null)
+                ? existing.contextGraph()
+                : new ConversationContextGraph();
+        memoryStore.put(key(requesterUserId), new TurnSnapshot(nextUsers, nextDept, nextBranch, nextProjections, now, merged, graph));
     }
 
     public enum MemoryStatus {
@@ -329,6 +463,19 @@ public class ConversationEntityMemory {
         turnsUpdatedAtStore.put(k, now);
     }
 
+    public void restoreSnapshot(Long requesterUserId, TurnSnapshot snapshot) {
+        if (requesterUserId != null && snapshot != null) {
+            memoryStore.put(key(requesterUserId), snapshot);
+        }
+    }
+
+    public void restoreRecentTurns(Long requesterUserId, List<com.attendance.module.chatbot.dto.ChatTurnItem> history) {
+        if (requesterUserId == null || history == null || history.isEmpty()) return;
+        int start = Math.max(0, history.size() - MAX_CACHED_TURNS);
+        turnsStore.put(key(requesterUserId), List.copyOf(history.subList(start, history.size())));
+        turnsUpdatedAtStore.put(key(requesterUserId), clock.instant());
+    }
+
     public void markTurnsCacheLoaded(Long requesterUserId) {
         if (requesterUserId != null) {
             turnsUpdatedAtStore.put(key(requesterUserId), clock.instant());
@@ -337,14 +484,14 @@ public class ConversationEntityMemory {
 
     public void recordPendingDisambiguation(
             Long requesterUserId,
-            SeedType seedType,
+            EntityType entityType,
             List<EntityRef> candidates,
             int nextOffset) {
-        if (requesterUserId == null || seedType == null || candidates == null || candidates.isEmpty()) {
+        if (requesterUserId == null || entityType == null || candidates == null || candidates.isEmpty()) {
             return;
         }
         pendingDisambiguationStore.put(key(requesterUserId),
-                new PendingDisambiguation(seedType, candidates, Math.max(0, nextOffset), clock.instant()));
+                new PendingDisambiguation(entityType, candidates, Math.max(0, nextOffset), clock.instant()));
     }
 
     public Optional<PendingDisambiguation> getPendingDisambiguation(Long requesterUserId) {

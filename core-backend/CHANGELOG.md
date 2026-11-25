@@ -1,5 +1,64 @@
 # Core Backend Changelog
 
+2026-11-25 ; Refactor (Clean Slate) - Dọn Sạch Lõi Regex/QueryPlan Cũ & Xây Mới Quy Trình ReAct Agent Thuần (`EntityQueryTool`, `UnifiedAgentOrchestrator`, `PolicyChatService`) (`81/81 PASS`)
+
+#### Mô tả:
+- **Dọn sạch 44+ file lõi cũ chắp vá:**
+  - Xóa hoàn toàn các gói xung đột 2 bộ não: `engine/compiler/*` (`SemanticConditionCompiler`, `StructuredQueryPlanDecoder`), `engine/executor/QueryPlanExecutor`, `engine/relation/*`, `engine/grammar/*`, `engine/ast/*`, `engine/learning/*` (`StructuredTemplateRenderer`, Fast-Seal mù), `DomainScopePolicy`, `TurnDraftBoard`, `SituationalContextResolver`, `ChatbotExecutionRouter`, `ChatbotExemplarService`, `ConversationReplyComposer`, `StructuredQueryTool` cũ và các test cũ tương ứng.
+  - Giữ nguyên 100% hạ tầng ổn định: `ai-service` (ONNX), `DataScopeService` (MDO-RBAC), `PolicyEmbeddingService` (RAG), `ActionEngine` (`ActionRegistry`, `GenericActionOrchestrator`, `ActionManagementTool`), `ChatConversationService`, `ConversationContextGraph`, `AttributeDataProvider` (`evaluator/provider/*`), `EntitySchemaRegistry`.
+- **Xây mới 4 thành phần ReAct Agent chuẩn:**
+  - **[EntityQueryTool.java](core-backend/src/main/java/com/attendance/module/chatbot/engine/tool/EntityQueryTool.java) (`query_entity`):** 1 Tool mỏng, trung thực theo `(entity, op: GET|LIST|COUNT, id | self | filter, timeScope)`, không đoán mò đổi `entity`, trả JSON có cấu trúc kèm đủ khóa ngoại (`id`, `branchId`, `branchName`, `departmentId`, `departmentName`, `managerId`, `lineManagerId`, `branchManagerId`) để LLM tự nối bước suy luận, đồng thời khóa RBAC cứng qua `DataScopeService`.
+  - **[UnifiedAgentOrchestrator.java](core-backend/src/main/java/com/attendance/module/chatbot/service/UnifiedAgentOrchestrator.java):** Vòng lặp ReAct thuần (`Think -> Act -> Observe`, `MAX_STEPS = 5`), bỏ hẳn Fast-Seal mù ở step 0, nạp 10 lượt hội thoại gần nhất + thực thể từ `ConversationContextGraph` vào prompt, chỉ cắt sớm Zero-Oracle khi toàn bộ lượt gọi bị `PERMISSION_DENIED`.
+  - **[PolicyChatService.java](core-backend/src/main/java/com/attendance/module/chatbot/service/PolicyChatService.java):** Thu gọn từ 1.156 dòng xuống ~210 dòng làm cổng vào sạch nối `ChatConversationService` $\rightarrow$ `UnifiedAgentOrchestrator` $\rightarrow$ lưu lịch sử & `ConversationContextGraph`.
+  - Làm gọn `ToolExecutionContext`, `PolicySearchTool`, `ActionManagementTool`, `ConversationEntityMemory` (gỡ hoàn toàn phụ thuộc vào các lớp cũ đã xóa).
+- **Kiểm chứng:** Viết mới `ReActChatbotAgentTest` (bao phủ `EntityQueryTool` `COUNT/LIST/GET`, RBAC cứng `PERMISSION_DENIED` + Zero-Oracle, ReAct 2 bước thật `DEPARTMENT -> branchId -> BRANCH.address`, `ConversationContextGraph` xuyên lượt và `PolicySearchTool` RAG); chạy `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test,com/attendance/controller/AdminControllerPaginationTest"` -> **81/81 PASS** (`0` failures, `0` errors, `0` skipped).
+
+---
+
+2026-11-25 ; Feat & Refactor - Vòng Lặp ReAct Đa Bước Có Điều Kiện (`TurnDraftBoard` / `StructuredQueryTool` / `UnifiedAgentOrchestrator`), Chuỗi Suy Luận Theo `id` & Bộ Truy Vấn Tập Thực Thể Tổng Quát (`326/326 PASS`)
+
+#### Mô tả:
+- **Vòng lặp ReAct Agent thật khi Observation thiếu trường (`TurnDraftBoard`, `StructuredQueryTool`, `UnifiedAgentOrchestrator`):**
+  - Thêm cờ `followUpReasoningRequired` trên `TurnDraftBoard` (được kiểm tra trong `requiresGroundedReasoningSynthesis()` sau chốt Zero-Oracle `allSafetyBypass`).
+  - Trong `StructuredQueryTool`: thêm `detectMissingCrossEntityAspects(plan)` kiểm tra xem thực thể đích ở bước hiện tại đã sở hữu đủ thuộc tính được hỏi chưa; nếu thiếu thuộc tính nằm trên thực thể liên kết khác (vd `target=DEPARTMENT` nhưng hỏi `BRANCH.address`, hoặc `target=USER` nhưng hỏi `DEPARTMENT.description`), đánh dấu `followUpReasoningRequired` (không Fast-Seal ở step 0) và gắn nhãn `[REACT_OBSERVATION_INCOMPLETE]` trả về cho LLM tự suy luận gọi bước kế tiếp.
+  - Trong `UnifiedAgentOrchestrator`: bổ sung Quy tắc 11 ReAct đa bước (`Think -> Act -> Observe`) vào system instruction và mở rộng cửa sổ lịch sử hội thoại từ 4 lên 6 lượt gần nhất.
+- **Gắn chặt Domain với thuộc tính trực thuộc (`EntityType`, `AttributeKey`, `StructuredQueryTool`, `SemanticConditionCompiler`):**
+  - Thêm cờ `primary` trực tiếp trên từng `AttributeKey` (xóa hoàn toàn `switch-case` trong `defaultAspectOf(EntityType)`) và gắn `aspects()`, `defaultAttribute()`, `ownsAttribute(AttributeKey)` trực tiếp lên `EntityType`; giữ nguyên `JOB_TITLE` thuộc nhánh `USER`.
+  - Xóa `switch-case` rời rạc trong `StructuredQueryTool` và đồng bộ `SemanticConditionCompiler` (`detectAttributeForEntity`) khóa thuộc tính chiếu theo đúng sở hữu của thực thể đích.
+- **Chuỗi suy luận đồ thị thuần theo `(sourceType -> targetType)` & thống nhất nhận diện (`StructuredQueryTool`, `DomainScopePolicy`, `QueryPlanExecutor`):**
+  - Ghi rõ trên Tool Schema của `StructuredQueryTool`: hỏi thông tin phòng ban $\rightarrow$ `entity="DEPARTMENT"` (chỉ lấy `DEPARTMENT.*`, không kèm `BRANCH.address`); hỏi địa chỉ $\rightarrow$ `entity="BRANCH"` kèm `filter`.
+  - Bỏ nhánh đặc thù `seed.origin() == SeedOrigin.SELF` và xóa sạch các cờ đoán mò từ `aspects`; mọi thực thể đã định danh đi chung 1 bảng cạnh thuần theo `sourceType != targetType` (`sourceType == targetType` giữ nguyên `steps=[]` không suy luận thừa; `USER(id) -> BRANCH / DEPARTMENT`, `DEPARTMENT(id) -> BRANCH`, `BRANCH(id) -> DEPARTMENTS`, và chỉ nhảy `RelationOp.MEMBERS` khi đích là `USER` hoặc sổ cá nhân).
+  - `QueryPlanExecutor.canHandleWithEntitySchema` chỉ đẩy sang bảng `users` khi yêu cầu sổ nghiệp vụ cá nhân (`ATTENDANCE`, `LEAVE`, `PAYROLL`, `ADJUSTMENT`) hoặc thuộc tính `USER` không xuất phát từ `USER`.
+  - Thống nhất `QueryPlanExecutor.isNamedSeedGrounded` dùng chung `EntitySchemaRegistry.findEntity(ref.type(), query)` (khớp alias/tên thật theo `id`, vd *"phòng Hành chính Nhân sự"* $\rightarrow$ `Phòng Nhân sự`) và `ConversationEntityMemory` (khi có đại từ ngữ cảnh *"phòng này"*), vẫn giữ chốt Zero-Assumption với câu mơ hồ (*"lãnh đạo đơn vị là ai"*).
+- **Bộ truy vấn tập thực thể tổng quát (`EntitySchemaRegistry`):**
+  - Thêm `queryEntities(EntityType, Map<EntityType, Long>)`, `toEntityRefs(...)`, `renderEntityQueryResult(..., QueryOp, ...)` lọc tự động theo khóa ngoại liên kết bằng metadata `@EntitySchema`, hỗ trợ thống nhất `COUNT` / `LIST` / `ASK` / `VERIFY`, phân quyền trường (`isAuthorized`) và nạp `ConversationContextGraph`.
+- **Kiểm chứng:** Mở rộng `ChatbotAuditFixesVerificationTest` lên 25 test (bao phủ end-to-end vòng lặp ReAct 2 bước trên `UnifiedAgentOrchestrator`, `ALL DEPARTMENT`, `ALL BRANCH`, `COUNT` phòng ban thuộc chi nhánh, 3 chuỗi suy luận đa chặng, và thống nhất `isNamedSeedGrounded`); chạy `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test,com/attendance/controller/AdminControllerPaginationTest"` -> **326/326 PASS** (`0` failures, `0` errors, `0` skipped).
+
+---
+
+2026-11-25 ; Fix - Nguyên Tắc Zero-Assumption Cho Đại Từ Ngữ Cảnh (`resolveContextTargetType`) & Định Vị Đơn Vị Từ `args.question` (`321/321 PASS`)
+
+#### Mô tả:
+- **`DomainScopePolicy.resolveContextTargetType` & `StructuredQueryTool`:**
+  - Tách bạch thực thể ngữ cảnh của đại từ (*"phòng này/đó"* $\rightarrow$ `DEPARTMENT`, *"chi nhánh này/đó"* $\rightarrow$ `BRANCH`, *"anh ấy/chị ấy/người này"* $\rightarrow$ `USER`) khỏi thực thể đích trả về (`entity = USER`), không còn đánh đồng *"phòng này"* thành `CONTEXT_USER` (tránh lỗi gặp danh sách nhiều nhân sự rồi hỏi ngược chọn người). Nếu không xác định được loại đại từ $\rightarrow$ không giả định (trả `null` / `CLARIFICATION`).
+  - Khi LLM bỏ trống `filter` nhưng `args.question` nêu rõ tên đơn vị thật khớp trên `EntitySchemaRegistry` (vd *"Phòng Nhân sự"*), định vị thẳng `NAMED_DEPARTMENT` / `NAMED_BRANCH` rồi nối `[MANAGER]` / `[BRANCH_MANAGER]`.
+- **Kiểm chứng:** Mở rộng `ChatbotAuditFixesVerificationTest` lên 20 test; chạy `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test,com/attendance/controller/AdminControllerPaginationTest"` -> **321/321 PASS** (`0` failures, `0` errors, `0` skipped).
+
+---
+
+2026-11-25 ; Feat & Fix - Đồ Thị Ngữ Cảnh Hội Thoại Bền Vững (`ConversationContextGraph`) & Chốt Grounding Xuyên Lượt (`319/319 PASS`)
+
+#### Mô tả:
+- **Đồ thị Ngữ cảnh Hội thoại (`ConversationContextGraph`, `ConversationEntityMemory`, `QueryPlanExecutor`):**
+  - Thêm [ConversationContextGraph.java](core-backend/src/main/java/com/attendance/module/chatbot/engine/context/ConversationContextGraph.java) lưu mạng lưới Node công khai (`EntityNode` có `lastTurnIndex`, LRU tối đa 60 node) và Cạnh quan hệ (`ContextEdge` update-in-place theo `(fromKey, role)`, tối đa 120 cạnh) xuyên suốt cuộc hội thoại, tách bạch `FocusAnchor` (`cardinality == 1`) với `LIST > 1` (xóa `currentFocus` đơn lẻ để tránh đoán bừa nhưng giữ toàn bộ lịch sử đồ thị).
+  - Gắn `contextGraph` vào `ConversationEntityMemory.TurnSnapshot` để tự động lưu bền vững xuống cột `chat_conversations.focus_json` sẵn có trong MySQL (0 migration mới), cho phép nhớ và truy hồi đúng quan hệ (*"người phụ trách của Minh Anh"*) kể cả sau nhiều lượt hoặc sau khi server restart.
+  - Cập nhật `QueryPlanExecutor` ghi `recordFocusAnchor` (`department`, `branch`, `lineManager`, `branchManager`, `manager`) khi trả 1 thực thể và `recordListMentions` khi trả danh sách nhiều thực thể.
+- **Chốt Grounding Xuyên Lượt (`StructuredQueryTool`):**
+  - Áp dụng bất biến **không bao giờ xóa sạch bộ lọc duy nhất** để đẩy truy vấn sang `ALL`; chỉ loại bỏ `filter.userName` khi không có trong câu hỏi hiện tại **và** đã có điều kiện lọc khác còn hiệu lực (chống nhiễm ngữ cảnh cũ khi đổi chủ đề sang đơn vị mới, đồng thời giữ đúng `"Nguyễn Hoàng Phúc"` khi hỏi nối tiếp *"người phụ trách anh/chị Minh Anh"*).
+- **Kiểm chứng:** Mở rộng `ChatbotAuditFixesVerificationTest` lên 18 test (bao phủ Grounding nối tiếp không rơi về `ALL` và bền vững JSON `ConversationContextGraph`); chạy `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test,com/attendance/controller/AdminControllerPaginationTest"` -> **319/319 PASS** (`0` failures, `0` errors, `0` skipped).
+
+---
+
 2026-11-25 ; Feat & Perf - Tích Hợp Local ONNX Embedding Service (`LocalHttpEmbeddingClient`), Router 0-HTTP Cho Remote Embedding & Tối Ưu Đồng Thời (`317/317 PASS`)
 
 #### Mô tả:
