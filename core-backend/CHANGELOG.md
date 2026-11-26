@@ -1,5 +1,39 @@
 # Core Backend Changelog
 
+2026-11-26 ; Fix (Systemic) - Typed Graph Context Kèm Quan Hệ Cha-Con, Hỗ Trợ `userName` Trên Toàn Bộ Sổ Cá Nhân & Chống Sycophancy / Self-Refusal (`82/82 PASS`)
+
+#### Mô tả:
+- **`ChatbotQuerySupport` & 4 Tool sổ cá nhân (`query_attendance`, `query_schedule`, `query_leave`, `query_payroll`):** Hỗ trợ thêm tham số `userName` tùy chọn (kèm kiểm tra chống `userId` đoán nhầm) để khi câu hỏi nêu rõ tên nhân sự, Backend tự phân giải `userId` chính xác thay vì để LLM tự nhớ số `id` trần.
+- **`UnifiedAgentOrchestrator` (`buildEntityContextSummary`):** Hiển thị thực thể theo Typed Ref kèm cạnh quan hệ cha-con từ `ConversationContextGraph` (vd: `DEPARTMENT#11 (Phòng Nhân sự) [branch -> BRANCH#1 (Trụ sở chính)]`) để chống nhầm số `id` trùng nhau giữa `BRANCH`, `DEPARTMENT`, `USER`.
+- **`UnifiedAgentOrchestrator` (System Prompt):** Siết 3 quy tắc tổng quát: (1) có tên cụ thể $\rightarrow$ ưu tiên truyền tên, chỉ dùng `id` cho đại từ/nối bước; (2) khi bị phản bác/yêu cầu kiểm tra lại $\rightarrow$ bắt buộc gọi lại tool bằng tên, cấm tự bịa từ trí nhớ; (3) mọi yêu cầu tạo đơn (`xin nghỉ`, `giải trình`, `đổi ca`...) bắt buộc gọi `manage_action`, tuyệt đối không tự ý từ chối dựa trên số dư phép cũ.
+
+---
+
+2026-11-26 ; Refactor (Root Architecture) - Tách Mega-Tool `EntityQueryTool` Thành 6 ReAct Query Tool Chuyên Biệt Theo Miền & Chuẩn Hóa Khoảng Ngày ISO (`startDate`/`endDate`) (`82/82 PASS`)
+
+#### Mô tả:
+- **Xóa bỏ Mega-Tool `EntityQueryTool` thập cẩm** (gộp 8 thực thể chung 1 `filter` 7 trường, `op=COUNT` đa nghĩa gây bẫy đọc nhầm `count: 1` thành `lateCount: 1`, và preset `timeScope` `THIS_MONTH` bị co về 1 ngày).
+- **Xây mới bộ 6 ReAct Tool chuyên biệt, tham số tối giản (2–5 tham số/tool) + `ChatbotQuerySupport`:**
+  - `OrganizationQueryTool` (`query_organization`): tra cứu công khai `BRANCH` / `DEPARTMENT` kèm khóa ngoại (`id`, `branchId`, `managerId`) và `totalBranches` / `totalDepartments`.
+  - `EmployeeQueryTool` (`query_employee`): tra cứu danh bạ nhân sự kèm khóa ngoại (`id`, `departmentId`, `branchId`, `lineManagerId`, `branchManagerId`) và bảo vệ trường cá nhân theo `user:read`.
+  - `AttendanceQueryTool` (`query_attendance`): truy vấn trực tiếp `AttendanceRepository` theo khoảng ngày chuẩn ISO `[startDate, endDate]`, trả cả tổng hợp (`workingDays`, `lateCount` gồm cả `LATE` + `LATE_AND_EARLY_LEAVE`, `earlyLeaveCount`, `absentCount`) lẫn danh sách chi tiết từng ngày (`records`), không còn trường `count` gây nhầm và áp dụng RBAC cứng `attendance:read`.
+  - `ScheduleQueryTool` (`query_schedule`): tra lịch phân ca theo `[startDate, endDate]` (`UserShiftScheduleRepository`) hoặc danh mục ca chung (`catalogOnly: true`).
+  - `LeaveQueryTool` (`query_leave`): tra số dư phép năm (`AnnualLeaveService`) và danh sách đơn nghỉ phép lọc theo `[startDate, endDate]`.
+  - `PayrollQueryTool` (`query_payroll`): tra lương cơ bản hợp đồng và phiếu lương theo đúng kỳ `(month, year)` với RBAC cứng `payroll:read`.
+- **`OpenAiChatClient` & `UnifiedAgentOrchestrator`:** Đặt rõ `"strict": false` trên OpenAI tool definitions để model không bị ép điền giá trị rác vào các tham số tùy chọn; bổ sung Thứ trong tuần vào `Ngày hiện tại` trên System Prompt để LLM tự tính chính xác mọi khoảng ngày ISO (`YYYY-MM-DD`).
+
+---
+
+2026-11-25 ; Fix - Chặn Zero-Value ID (`id=0`) & Anti-Hallucinated-ID Guard Trong `EntityQueryTool` / `UnifiedAgentOrchestrator` (`82/82 PASS`)
+
+#### Mô tả:
+- **`EntityQueryTool` (`asLong`, `hasEffectiveUserFilter`, `queryShifts`, `queryPersonalLedger`):** Chuẩn hóa mọi tham số `id` / `departmentId` / `branchId` / `managerId` có giá trị `<= 0` về `null` để không còn trả `EMPTY` khi LLM điền giá trị mặc định `0` cho các trường số nguyên tùy chọn.
+- **`EntityQueryTool` (Anti-Hallucinated-ID Guard trên `USER` / `DEPARTMENT` / `BRANCH`):** Khi LLM truyền đồng thời `id > 0` và `filter.name`, đối chiếu bản ghi tại `id` với `filter.name`; nếu không khớp (tức `id` bị đoán nhầm hoặc nhiễm từ thực thể cũ), tự động bỏ qua `id` đó và tìm theo `filter.name` (kèm fallback khi `departmentId`/`branchId` cũ cũng bị nhiễm).
+- **Schema & Prompt (`EntityQueryTool.specForUser`, `UnifiedAgentOrchestrator`):** Siết rõ quy tắc cấm tự đoán `id` hoặc gán `id` cũ cho tên thực thể mới và không điền `0` vào các tham số `id` tùy chọn.
+- **Kiểm chứng:** Bổ sung test trong `ReActChatbotAgentTest` cho cả 2 case (`id=0` và `id=3 + filter.name="Nguyễn Minh Anh"`).
+
+---
+
 2026-11-25 ; Refactor (Clean Slate) - Dọn Sạch Lõi Regex/QueryPlan Cũ & Xây Mới Quy Trình ReAct Agent Thuần (`EntityQueryTool`, `UnifiedAgentOrchestrator`, `PolicyChatService`) (`81/81 PASS`)
 
 #### Mô tả:

@@ -257,16 +257,40 @@ public class UnifiedAgentOrchestrator {
             return "";
         }
         ConversationContextGraph graph = snapOpt.get().contextGraph();
-        if (graph.getNodes().isEmpty()) {
+        Map<String, ConversationContextGraph.EntityNode> allNodes = graph.getNodes();
+        if (allNodes.isEmpty()) {
             return "";
         }
+        Map<String, List<ConversationContextGraph.ContextEdge>> outgoing = new HashMap<>();
+        for (ConversationContextGraph.ContextEdge edge : graph.getEdges().values()) {
+            if (edge != null && edge.fromKey() != null && edge.toKey() != null) {
+                outgoing.computeIfAbsent(edge.fromKey(), k -> new ArrayList<>()).add(edge);
+            }
+        }
         StringBuilder sb = new StringBuilder();
-        graph.getNodes().values().stream()
+        allNodes.values().stream()
                 .filter(n -> n != null && n.ref() != null && n.ref().id() != null)
                 .sorted(Comparator.comparingInt(ConversationContextGraph.EntityNode::lastTurnIndex).reversed())
                 .limit(12)
-                .forEach(n -> sb.append(String.format("- %s(id=%d): %s\n",
-                        n.ref().type(), n.ref().id(), n.ref().displayName())));
+                .forEach(n -> {
+                    String key = ConversationContextGraph.nodeKey(n.ref());
+                    sb.append(String.format("- %s#%d (%s)", n.ref().type(), n.ref().id(), n.ref().displayName()));
+                    List<ConversationContextGraph.ContextEdge> rels = outgoing.getOrDefault(key, List.of());
+                    if (!rels.isEmpty()) {
+                        List<String> parts = new ArrayList<>();
+                        for (ConversationContextGraph.ContextEdge e : rels) {
+                            ConversationContextGraph.EntityNode target = allNodes.get(e.toKey());
+                            if (target != null && target.ref() != null && target.ref().id() != null) {
+                                parts.add(String.format("%s -> %s#%d (%s)",
+                                        e.role(), target.ref().type(), target.ref().id(), target.ref().displayName()));
+                            }
+                        }
+                        if (!parts.isEmpty()) {
+                            sb.append(" [").append(String.join(", ", parts)).append("]");
+                        }
+                    }
+                    sb.append("\n");
+                });
         return sb.toString().trim();
     }
 
@@ -306,37 +330,49 @@ public class UnifiedAgentOrchestrator {
     }
 
     private String buildAgentSystemInstruction(LocalDate today, User currentUser, String entityContextSummary) {
+        String dayOfWeekVi = switch (today.getDayOfWeek()) {
+            case MONDAY -> "Thứ Hai";
+            case TUESDAY -> "Thứ Ba";
+            case WEDNESDAY -> "Thứ Tư";
+            case THURSDAY -> "Thứ Năm";
+            case FRIDAY -> "Thứ Sáu";
+            case SATURDAY -> "Thứ Bảy";
+            case SUNDAY -> "Chủ Nhật";
+        };
         String requesterInfo = currentUser != null
                 ? String.format("Người đang trò chuyện: %s (userId=%d).",
                         currentUser.getFullName() != null ? currentUser.getFullName() : currentUser.getEmail(),
                         currentUser.getId())
                 : "";
         String contextBlock = (entityContextSummary != null && !entityContextSummary.isBlank())
-                ? "\nCÁC THỰC THỂ ĐÃ XUẤT HIỆN TRONG CUỘC TRÒ CHUYỆN (dùng đúng id khi người dùng nói 'phòng này', 'em ấy', 'trong số này', 'ở trên'):\n" + entityContextSummary
+                ? "\nCÁC THỰC THỂ ĐÃ XUẤT HIỆN TRONG CUỘC TRÒ CHUYỆN (chỉ dùng đúng id khi người dùng nói 'phòng này', 'em ấy', 'trong số này', 'ở trên'):\n" + entityContextSummary
                 : "";
 
         return """
                 Bạn là Trợ lý AI Chấm công & Nhân sự nội bộ hoạt động theo vòng lặp ReAct (Think -> Act -> Observe -> Answer).
                 Trả lời bằng tiếng Việt ngắn gọn, rõ ràng, tự nhiên, chính xác tuyệt đối.
-                Ngày hiện tại: %s. %s%s
+                Ngày hiện tại: %s (%s). %s%s
 
                 NGUYÊN TẮC BẮT BUỘC:
                 1. TRUNG THỰC GROUND TRUTH (ZERO-HALLUCINATION):
-                   - Mọi số liệu, tên người, địa chỉ, lịch làm việc, quy chế PHẢI lấy từ kết quả Tool (`query_entity`, `search_policy`, `manage_action`).
+                   - Mọi số liệu, tên người, địa chỉ, chấm công, lịch làm việc, phép, lương, quy chế PHẢI lấy từ kết quả Tool (`query_organization`, `query_employee`, `query_attendance`, `query_schedule`, `query_leave`, `query_payroll`, `search_policy`, `manage_action`).
                    - Tuyệt đối KHÔNG bịa dữ liệu. Nếu không rõ người dùng đang hỏi ai/đơn vị nào (và lịch sử hội thoại không xác định duy nhất được), hãy hỏi lại lịch sự để làm rõ (Zero-Assumption).
                 2. VÒNG LẶP REACT ĐA BƯỚC THEO KHÓA NGOẠI `id`:
-                   - `query_entity` luôn trả về JSON kèm khóa ngoại (`id`, `branchId`, `departmentId`, `managerId`, `lineManagerId`, `branchManagerId`).
-                   - Nếu câu hỏi cần thông tin ở thực thể liên kết (vd: hỏi địa chỉ của Phòng Nhân sự -> bước 1 gọi `query_entity(DEPARTMENT, filter={name:"Phòng Nhân sự"})` nhận `branchId` -> bước 2 gọi tiếp `query_entity(BRANCH, id=branchId)` để lấy `address`), HÃY TỰ GỌI TIẾP BƯỚC 2, 3 cho đến khi đủ dữ kiện mới trả lời!
-                   - Nếu bước 1 đã đủ thông tin (vd: hỏi thông tin Phòng Nhân sự), trả lời ngay, không gọi thừa.
-                3. MỌI THAM CHIẾU ĐỀU QUY VỀ `id`:
-                   - Khi hỏi về chính người đang chat ("của tôi", "tôi", "mình") -> đặt `self: true`.
-                   - Khi hỏi về người thứ 3 ("anh ấy", "chị ấy", "em ấy", "phòng này", "phòng ở trên") -> đối chiếu lịch sử hội thoại và bảng thực thể ở trên để truyền đúng `id` (tuyệt đối không nhầm "em ấy" thành `self: true`).
-                4. QUY CHẾ & ĐƠN TỪ:
+                   - `query_organization` và `query_employee` luôn trả về khóa ngoại (`id`, `branchId`, `departmentId`, `managerId`, `lineManagerId`, `branchManagerId`).
+                   - Nếu câu hỏi cần thông tin ở thực thể liên kết (vd: hỏi địa chỉ Phòng Nhân sự -> bước 1 gọi `query_organization(entity='DEPARTMENT', name='Phòng Nhân sự')` lấy `branchId` -> bước 2 gọi `query_organization(entity='BRANCH', id=branchId)` lấy `address`; hoặc hỏi chấm công/lương của nhân sự X -> bước 1 gọi `query_employee(name='X')` lấy `id` -> bước 2 gọi `query_attendance`/`query_payroll` theo `userId`), HÃY TỰ GỌI TIẾP BƯỚC 2, 3 cho đến khi đủ dữ kiện mới trả lời!
+                   - Khi bước 1 đã đủ thông tin, trả lời ngay, không gọi thừa.
+                3. QUY ƯỚC TÊN vs `id` & KHOẢNG THỜI GIAN CHUẨN ISO (`YYYY-MM-DD`):
+                   - Khi hỏi về chính người đang chat ("của tôi", "tôi", "mình") -> đặt `self: true` (không cần truyền `userId`/`userName`).
+                   - Khi câu hỏi nêu rõ TÊN cụ thể ("Chi nhánh Hà Nội", "Phòng Nhân sự", "Nguyễn Minh Anh") -> ƯU TIÊN truyền theo TÊN (`name`, `branchName`, `departmentName`, `userName`) để Backend tự phân giải `id` chính xác; KHÔNG tự nhớ/đoán số `id` từ lượt cũ (tránh nhầm id giữa các bảng).
+                   - CHỈ truyền `id` khi câu hỏi dùng đại từ/tham chiếu ẩn ("phòng này", "chi nhánh đó", "em ấy", "quản lý của bạn đó") hoặc nối khóa ngoại ngay trong cùng 1 lượt ReAct; tuyệt đối không nhầm "em ấy" thành `self: true`.
+                   - Khi người dùng phản bác, nghi ngờ hoặc yêu cầu kiểm tra lại thông tin -> TUYỆT ĐỐI KHÔNG tự xin lỗi rồi bịa lại từ trí nhớ; BẮT BUỘC gọi lại Tool tương ứng bằng TÊN cụ thể (không tái dùng `id` cũ có thể đã sai).
+                   - Với các tool có `startDate`/`endDate`, tự tính đúng ngày ISO `YYYY-MM-DD` dựa trên Ngày hiện tại ở trên (vd: "tháng này" -> từ ngày 01 của tháng hiện tại đến ngày cuối tháng hoặc hôm nay; "tuần này" -> Thứ Hai đến Chủ Nhật tuần hiện tại; "tháng 10" -> 01/10 đến 31/10).
+                4. QUY CHẾ & ĐƠN TỪ (NO SELF-REFUSAL):
                    - Mọi câu hỏi về quy chế, nội quy, mức phạt, chế độ, tình huống đi muộn/nghỉ phép -> BẮT BUỘC gọi `search_policy` và nêu rõ Tên văn bản + Ngày hiệu lực; dùng "thời gian linh hoạt đầu giờ" thay cho "thời gian ân hạn".
-                   - Mọi yêu cầu tạo/xác nhận/hủy đơn -> gọi `manage_action`. Nếu loại đơn không có trong enum hỗ trợ, trả lời rõ hệ thống chưa hỗ trợ.
+                   - Mọi yêu cầu tạo/xác nhận/hủy đơn (xin nghỉ phép, giải trình chấm công, đổi ca, đặt lịch hẹn, điều chỉnh lương) -> BẮT BUỘC gọi `manage_action`. TUYỆT ĐỐI KHÔNG tự ý từ chối yêu cầu xin nghỉ chỉ vì lịch sử cho thấy hết phép năm (hệ thống vẫn hỗ trợ nghỉ không lương, nghỉ ốm, nghỉ chế độ và chính `manage_action` sẽ kiểm tra điều kiện). Nếu loại đơn không có trong enum hỗ trợ, trả lời rõ hệ thống chưa hỗ trợ.
                 5. BẢO MẬT & TRÌNH BÀY:
-                   - Không tự hiển thị mã/ID kỹ thuật (`userId`, `departmentId`, `branchId`) trong câu trả lời gửi người dùng (ID chỉ dùng nội bộ để gọi tool).
+                   - Không tự hiển thị mã/ID kỹ thuật (`userId`, `departmentId`, `branchId`) trong câu trả lời gửi người dùng.
                    - Tuân thủ tuyệt đối kết quả `PERMISSION_DENIED` từ Tool.
-                """.formatted(today, requesterInfo, contextBlock);
+                """.formatted(today, dayOfWeekVi, requesterInfo, contextBlock);
     }
 }

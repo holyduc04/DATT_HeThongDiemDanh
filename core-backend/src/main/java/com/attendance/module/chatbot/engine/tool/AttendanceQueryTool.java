@@ -1,0 +1,193 @@
+package com.attendance.module.chatbot.engine.tool;
+
+import com.attendance.enums.AttendanceStatus;
+import com.attendance.module.attendance.model.Attendance;
+import com.attendance.module.attendance.repository.AttendanceRepository;
+import com.attendance.module.auth.model.User;
+import com.attendance.module.chatbot.service.client.ToolSpec;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.sql.Date;
+import java.time.LocalDate;
+import java.util.*;
+
+/**
+ * Tool tra cứu chấm công theo khoảng ngày chuẩn ISO ({@code startDate}..{@code endDate}) với RBAC cứng.
+ * Truy vấn trực tiếp {@link AttendanceRepository}, trả về cả tổng hợp ({@code summary}) lẫn chi tiết từng ngày ({@code records}).
+ */
+@Slf4j
+@Component
+@RequiredArgsConstructor
+public class AttendanceQueryTool implements ChatbotTool {
+
+    public static final String TOOL_NAME = "query_attendance";
+
+    private final ChatbotQuerySupport support;
+
+    @Autowired(required = false)
+    private AttendanceRepository attendanceRepository;
+
+    @Override
+    public String getName() {
+        return TOOL_NAME;
+    }
+
+    @Override
+    public ToolSpec specForUser(User currentUser) {
+        Map<String, Object> props = new LinkedHashMap<>();
+        props.put("self", Map.of(
+                "type", "boolean",
+                "description", "Đặt true khi hỏi chấm công của chính người đang chat ('của tôi', 'tôi')."
+        ));
+        props.put("userId", Map.of(
+                "type", "integer",
+                "description", "ID nhân sự cần xem (dùng khi hỏi theo đại từ/ngữ cảnh đã có đúng userId)."
+        ));
+        props.put("userName", Map.of(
+                "type", "string",
+                "description", "Họ tên nhân sự cần xem (ưu tiên truyền userName khi câu hỏi nêu rõ tên người thay vì tự nhớ userId)."
+        ));
+        props.put("startDate", Map.of(
+                "type", "string",
+                "description", "Ngày bắt đầu định dạng YYYY-MM-DD (vd: hỏi tháng 11/2026 -> '2026-11-01'; bỏ trống mặc định hôm nay)."
+        ));
+        props.put("endDate", Map.of(
+                "type", "string",
+                "description", "Ngày kết thúc định dạng YYYY-MM-DD (vd: '2026-11-26'; bỏ trống mặc định bằng startDate)."
+        ));
+
+        return new ToolSpec(
+                TOOL_NAME,
+                "Tra cứu dữ liệu chấm công (số ngày công, số lần đi muộn, về sớm, vắng mặt và chi tiết giờ vào/ra từng ngày) của 1 nhân sự trong khoảng ngày [startDate, endDate]. Có kiểm quyền RBAC cứng.",
+                Map.of(
+                        "type", "object",
+                        "properties", props
+                )
+        );
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public String execute(ToolExecutionContext context, Map<String, Object> arguments) {
+        if (attendanceRepository == null) {
+            return support.toJson(Map.of("status", "UNAVAILABLE"));
+        }
+        Map<String, Object> args = arguments != null ? arguments : Map.of();
+        User currentUser = context.getCurrentUser();
+        boolean self = support.asBoolean(args.get("self"));
+        Long userId = support.parsePositiveLong(args.get("userId"));
+        String userName = support.asString(args.get("userName"));
+        LocalDate today = context.getToday() != null ? context.getToday() : LocalDate.now();
+        LocalDate start = support.parseDate(args.get("startDate"), today);
+        LocalDate end = support.parseDate(args.get("endDate"), start);
+        if (end.isBefore(start)) {
+            LocalDate tmp = start;
+            start = end;
+            end = tmp;
+        }
+
+        Optional<User> targetOpt = support.resolveTargetUser(userId, self, userName, currentUser);
+        if (targetOpt.isEmpty()) {
+            return support.toJson(Map.of("status", "EMPTY", "message", "Không tìm thấy nhân sự phù hợp."));
+        }
+        User target = targetOpt.get();
+
+        log.info("[TOOL:query_attendance] targetUserId={} range={}..{}", target.getId(), start, end);
+
+        if (!support.canAccessPrivateUser(target.getId(), currentUser, "attendance:read")) {
+            String deniedMsg = "Bạn không có quyền xem dữ liệu chấm công của nhân sự được yêu cầu.";
+            context.markPermissionDenied(deniedMsg);
+            return support.toJson(Map.of("status", "PERMISSION_DENIED", "message", deniedMsg));
+        }
+
+        List<Attendance> rows = attendanceRepository.findByDateBetweenAndUserIdIn(
+                Date.valueOf(start), Date.valueOf(end), List.of(target.getId()));
+        if (rows == null) rows = List.of();
+
+        List<Attendance> sorted = rows.stream()
+                .filter(a -> a.getDate() != null)
+                .sorted(Comparator.comparing(Attendance::getDate))
+                .toList();
+
+        Set<LocalDate> workingDates = new HashSet<>();
+        int lateCount = 0;
+        int earlyLeaveCount = 0;
+        int absentCount = 0;
+        List<Map<String, Object>> records = new ArrayList<>(sorted.size());
+
+        for (Attendance a : sorted) {
+            LocalDate d = a.getDate().toLocalDate();
+            AttendanceStatus st = a.getStatus();
+            if (a.getCheckInTime() != null
+                    || st == AttendanceStatus.ON_TIME
+                    || st == AttendanceStatus.LATE
+                    || st == AttendanceStatus.EARLY_LEAVE
+                    || st == AttendanceStatus.LATE_AND_EARLY_LEAVE
+                    || st == AttendanceStatus.HALF_DAY
+                    || st == AttendanceStatus.REMOTE) {
+                workingDates.add(d);
+            }
+            if (st == AttendanceStatus.LATE || st == AttendanceStatus.LATE_AND_EARLY_LEAVE) {
+                lateCount++;
+            }
+            if (st == AttendanceStatus.EARLY_LEAVE || st == AttendanceStatus.LATE_AND_EARLY_LEAVE) {
+                earlyLeaveCount++;
+            }
+            if (st == AttendanceStatus.ABSENT) {
+                absentCount++;
+            }
+
+            Map<String, Object> rec = new LinkedHashMap<>();
+            rec.put("date", d.toString());
+            rec.put("dayOfWeek", support.formatDayOfWeek(d.getDayOfWeek()));
+            rec.put("status", formatStatus(st));
+            if (a.getCheckInTime() != null) {
+                rec.put("checkIn", a.getCheckInTime().toLocalDateTime().toLocalTime().format(ChatbotQuerySupport.TIME_FMT));
+            }
+            if (a.getCheckOutTime() != null) {
+                rec.put("checkOut", a.getCheckOutTime().toLocalDateTime().toLocalTime().format(ChatbotQuerySupport.TIME_FMT));
+            }
+            records.add(rec);
+        }
+
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("workingDays", workingDates.size());
+        summary.put("lateCount", lateCount);
+        summary.put("earlyLeaveCount", earlyLeaveCount);
+        summary.put("absentCount", absentCount);
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("status", "OK");
+        out.put("user", support.buildUserBrief(target));
+        out.put("period", Map.of("startDate", start.toString(), "endDate", end.toString()));
+        out.put("summary", summary);
+        out.put("records", records);
+
+        String json = support.toJson(out);
+        context.addDatabaseFact(json);
+        return json;
+    }
+
+    private String formatStatus(AttendanceStatus status) {
+        if (status == null) return "Chưa chấm công";
+        return switch (status) {
+            case ON_TIME -> "Đúng giờ";
+            case LATE -> "Đi muộn";
+            case EARLY_LEAVE -> "Về sớm";
+            case LATE_AND_EARLY_LEAVE -> "Đi muộn và về sớm";
+            case HALF_DAY -> "Nửa ngày";
+            case FORGOT_CHECKOUT -> "Quên check-out";
+            case ABSENT -> "Vắng mặt";
+            case APPROVED_LEAVE -> "Nghỉ có phép";
+            case REMOTE -> "Làm từ xa";
+            case PENDING_REMOTE -> "Chờ duyệt từ xa";
+            case OUT_TIME -> "Ngoài giờ";
+            case REJECTED -> "Từ chối";
+            default -> status.getDescription() != null ? status.getDescription() : status.name();
+        };
+    }
+}

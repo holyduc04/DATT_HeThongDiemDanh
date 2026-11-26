@@ -138,6 +138,7 @@ public class OpenAiChatClient implements ChatModelClient {
                         "type", "function",
                         "name", spec.name(),
                         "description", spec.description() == null ? "" : spec.description(),
+                        "strict", false,
                         "parameters", spec.parametersSchema() == null ? Map.of("type", "object", "properties", Map.of()) : spec.parametersSchema()
                 ));
             }
