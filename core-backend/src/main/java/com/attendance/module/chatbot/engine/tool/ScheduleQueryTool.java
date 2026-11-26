@@ -62,11 +62,11 @@ public class ScheduleQueryTool implements ChatbotTool {
         ));
         props.put("startDate", Map.of(
                 "type", "string",
-                "description", "Ngày bắt đầu định dạng YYYY-MM-DD (mặc định hôm nay)."
+                "description", "BẮT BUỘC truyền khi xem lịch cá nhân (YYYY-MM-DD, vd 'tháng này' -> ngày 01 của tháng hiện tại; KHÔNG bỏ trống rồi tự suy luận cho cả tháng)."
         ));
         props.put("endDate", Map.of(
                 "type", "string",
-                "description", "Ngày kết thúc định dạng YYYY-MM-DD (mặc định bằng startDate)."
+                "description", "BẮT BUỘC truyền khi xem lịch cá nhân (YYYY-MM-DD, vd 'tháng này' -> ngày cuối tháng hoặc hôm nay)."
         ));
 
         return new ToolSpec(

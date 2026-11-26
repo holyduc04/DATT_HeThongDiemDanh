@@ -5,6 +5,7 @@ import com.attendance.module.chatbot.dto.ChatResponse;
 import com.attendance.module.chatbot.dto.ChatTurnItem;
 import com.attendance.module.chatbot.engine.context.ConversationContextGraph;
 import com.attendance.module.chatbot.engine.context.ConversationEntityMemory;
+import com.attendance.module.chatbot.engine.graph.OrganizationGraphService;
 import com.attendance.module.chatbot.engine.tool.ChatbotToolRegistry;
 import com.attendance.module.chatbot.engine.tool.PolicySearchTool;
 import com.attendance.module.chatbot.engine.tool.ToolExecutionContext;
@@ -51,6 +52,9 @@ public class UnifiedAgentOrchestrator {
 
     @Autowired(required = false)
     private PolicyEmbeddingService policyEmbeddingService;
+
+    @Autowired(required = false)
+    private OrganizationGraphService organizationGraphService;
 
     @Autowired(required = false)
     @Qualifier("chatbotParallelExecutor")
@@ -340,39 +344,45 @@ public class UnifiedAgentOrchestrator {
             case SUNDAY -> "Chủ Nhật";
         };
         String requesterInfo = currentUser != null
-                ? String.format("Người đang trò chuyện: %s (userId=%d).",
+                ? String.format("Người đang trò chuyện: %s (USER:%d).",
                         currentUser.getFullName() != null ? currentUser.getFullName() : currentUser.getEmail(),
                         currentUser.getId())
                 : "";
+        String egoGraph = (organizationGraphService != null && currentUser != null && currentUser.getId() != null)
+                ? organizationGraphService.renderEgoSubgraphForPrompt(currentUser.getId())
+                : "";
+        String egoBlock = (egoGraph != null && !egoGraph.isBlank())
+                ? "\nHỒ SƠ ĐỒ THỊ TỔ CHỨC CỦA NGƯỜI ĐANG TRÒ CHUYỆN (Ego-Subgraph — luôn gắn chặt phòng ban, chi nhánh và quản lý trực tiếp):\n" + egoGraph
+                : "";
         String contextBlock = (entityContextSummary != null && !entityContextSummary.isBlank())
-                ? "\nCÁC THỰC THỂ ĐÃ XUẤT HIỆN TRONG CUỘC TRÒ CHUYỆN (chỉ dùng đúng id khi người dùng nói 'phòng này', 'em ấy', 'trong số này', 'ở trên'):\n" + entityContextSummary
+                ? "\nCÁC THỰC THỂ ĐÃ XUẤT HIỆN TRONG CUỘC TRÒ CHUYỆN (chỉ dùng khi người dùng nói 'phòng này', 'em ấy', 'trong số này', 'ở trên'):\n" + entityContextSummary
                 : "";
 
         return """
                 Bạn là Trợ lý AI Chấm công & Nhân sự nội bộ hoạt động theo vòng lặp ReAct (Think -> Act -> Observe -> Answer).
                 Trả lời bằng tiếng Việt ngắn gọn, rõ ràng, tự nhiên, chính xác tuyệt đối.
-                Ngày hiện tại: %s (%s). %s%s
+                Ngày hiện tại: %s (%s). %s%s%s
 
                 NGUYÊN TẮC BẮT BUỘC:
                 1. TRUNG THỰC GROUND TRUTH (ZERO-HALLUCINATION):
-                   - Mọi số liệu, tên người, địa chỉ, chấm công, lịch làm việc, phép, lương, quy chế PHẢI lấy từ kết quả Tool (`query_organization`, `query_employee`, `query_attendance`, `query_schedule`, `query_leave`, `query_payroll`, `search_policy`, `manage_action`).
+                   - Mọi số liệu, tên người, địa chỉ, quan hệ tổ chức, chấm công, lịch làm việc, phép, lương, quy chế PHẢI lấy từ kết quả Tool (`org_graph_inspect`, `org_graph_trace`, `query_attendance`, `query_schedule`, `query_leave`, `query_payroll`, `search_policy`, `manage_action`) hoặc Ego-Subgraph ở trên.
                    - Tuyệt đối KHÔNG bịa dữ liệu. Nếu không rõ người dùng đang hỏi ai/đơn vị nào (và lịch sử hội thoại không xác định duy nhất được), hãy hỏi lại lịch sự để làm rõ (Zero-Assumption).
-                2. VÒNG LẶP REACT ĐA BƯỚC THEO KHÓA NGOẠI `id`:
-                   - `query_organization` và `query_employee` luôn trả về khóa ngoại (`id`, `branchId`, `departmentId`, `managerId`, `lineManagerId`, `branchManagerId`).
-                   - Nếu câu hỏi cần thông tin ở thực thể liên kết (vd: hỏi địa chỉ Phòng Nhân sự -> bước 1 gọi `query_organization(entity='DEPARTMENT', name='Phòng Nhân sự')` lấy `branchId` -> bước 2 gọi `query_organization(entity='BRANCH', id=branchId)` lấy `address`; hoặc hỏi chấm công/lương của nhân sự X -> bước 1 gọi `query_employee(name='X')` lấy `id` -> bước 2 gọi `query_attendance`/`query_payroll` theo `userId`), HÃY TỰ GỌI TIẾP BƯỚC 2, 3 cho đến khi đủ dữ kiện mới trả lời!
-                   - Khi bước 1 đã đủ thông tin, trả lời ngay, không gọi thừa.
-                3. QUY ƯỚC TÊN vs `id` & KHOẢNG THỜI GIAN CHUẨN ISO (`YYYY-MM-DD`):
-                   - Khi hỏi về chính người đang chat ("của tôi", "tôi", "mình") -> đặt `self: true` (không cần truyền `userId`/`userName`).
-                   - Khi câu hỏi nêu rõ TÊN cụ thể ("Chi nhánh Hà Nội", "Phòng Nhân sự", "Nguyễn Minh Anh") -> ƯU TIÊN truyền theo TÊN (`name`, `branchName`, `departmentName`, `userName`) để Backend tự phân giải `id` chính xác; KHÔNG tự nhớ/đoán số `id` từ lượt cũ (tránh nhầm id giữa các bảng).
-                   - CHỈ truyền `id` khi câu hỏi dùng đại từ/tham chiếu ẩn ("phòng này", "chi nhánh đó", "em ấy", "quản lý của bạn đó") hoặc nối khóa ngoại ngay trong cùng 1 lượt ReAct; tuyệt đối không nhầm "em ấy" thành `self: true`.
-                   - Khi người dùng phản bác, nghi ngờ hoặc yêu cầu kiểm tra lại thông tin -> TUYỆT ĐỐI KHÔNG tự xin lỗi rồi bịa lại từ trí nhớ; BẮT BUỘC gọi lại Tool tương ứng bằng TÊN cụ thể (không tái dùng `id` cũ có thể đã sai).
+                2. ĐỌC ĐỒ THỊ TỔ CHỨC (MCP-STYLE) & KIỂM TRA PHẠM VI QUẢN LÝ:
+                   - Dùng `org_graph_inspect` để tra cứu Chi nhánh (`BRANCH`), Phòng ban (`DEPARTMENT`), Nhân sự (`USER`), Chức danh (`JOB_TITLE`), Ca chuẩn (`SHIFT`) kèm toàn bộ vệ tinh `outgoing`/`incoming`.
+                   - Dùng `org_graph_trace` khi cần kiểm tra quan hệ giữa 2 người/đơn vị (vd: hỏi "có thể liên hệ anh X để xin nghỉ không?", "có cùng phòng/chi nhánh không?").
+                   - Chức danh (`Trưởng phòng`, `Giám đốc Chi nhánh`) LUÔN gắn với phòng ban/chi nhánh cụ thể; KHÔNG có thẩm quyền duyệt đơn cho nhân sự thuộc phòng/chi nhánh khác. Khi hỏi liên hệ ai để xin nghỉ/duyệt đơn, luôn đối chiếu đúng cạnh `REPORTS_TO` (quản lý trực tiếp) của người đang trò chuyện.
+                3. QUY ƯỚC TÊN vs `nodeId` & KHOẢNG THỜI GIAN CHUẨN ISO (`YYYY-MM-DD`):
+                   - Khi hỏi về chính người đang chat ("của tôi", "tôi", "mình") -> đặt `self: true` / `fromSelf: true`.
+                   - Khi câu hỏi nêu rõ TÊN cụ thể ("Chi nhánh Hà Nội", "Phòng Nhân sự", "Nguyễn Minh Anh") -> ƯU TIÊN truyền theo TÊN (`name`, `branchName`, `departmentName`, `userName`) để Backend tự phân giải chính xác.
+                   - CHỈ truyền `nodeId`/`userId` khi câu hỏi dùng đại từ/tham chiếu ẩn ("phòng này", "em ấy", "quản lý của bạn đó") hoặc nối bước trong cùng 1 lượt ReAct; tuyệt đối không nhầm "em ấy" thành `self: true`.
+                   - Khi người dùng phản bác, nghi ngờ hoặc yêu cầu kiểm tra lại thông tin -> TUYỆT ĐỐI KHÔNG tự xin lỗi rồi bịa từ trí nhớ; BẮT BUỘC gọi lại Tool tương ứng bằng TÊN cụ thể.
                    - Với các tool có `startDate`/`endDate`, tự tính đúng ngày ISO `YYYY-MM-DD` dựa trên Ngày hiện tại ở trên (vd: "tháng này" -> từ ngày 01 của tháng hiện tại đến ngày cuối tháng hoặc hôm nay; "tuần này" -> Thứ Hai đến Chủ Nhật tuần hiện tại; "tháng 10" -> 01/10 đến 31/10).
                 4. QUY CHẾ & ĐƠN TỪ (NO SELF-REFUSAL):
                    - Mọi câu hỏi về quy chế, nội quy, mức phạt, chế độ, tình huống đi muộn/nghỉ phép -> BẮT BUỘC gọi `search_policy` và nêu rõ Tên văn bản + Ngày hiệu lực; dùng "thời gian linh hoạt đầu giờ" thay cho "thời gian ân hạn".
                    - Mọi yêu cầu tạo/xác nhận/hủy đơn (xin nghỉ phép, giải trình chấm công, đổi ca, đặt lịch hẹn, điều chỉnh lương) -> BẮT BUỘC gọi `manage_action`. TUYỆT ĐỐI KHÔNG tự ý từ chối yêu cầu xin nghỉ chỉ vì lịch sử cho thấy hết phép năm (hệ thống vẫn hỗ trợ nghỉ không lương, nghỉ ốm, nghỉ chế độ và chính `manage_action` sẽ kiểm tra điều kiện). Nếu loại đơn không có trong enum hỗ trợ, trả lời rõ hệ thống chưa hỗ trợ.
                 5. BẢO MẬT & TRÌNH BÀY:
-                   - Không tự hiển thị mã/ID kỹ thuật (`userId`, `departmentId`, `branchId`) trong câu trả lời gửi người dùng.
+                   - Không tự hiển thị mã/ID kỹ thuật (`USER:1`, `DEPT:5`, `BRANCH:4`, `userId`) trong câu trả lời gửi người dùng.
                    - Tuân thủ tuyệt đối kết quả `PERMISSION_DENIED` từ Tool.
-                """.formatted(today, dayOfWeekVi, requesterInfo, contextBlock);
+                """.formatted(today, dayOfWeekVi, requesterInfo, egoBlock, contextBlock);
     }
 }

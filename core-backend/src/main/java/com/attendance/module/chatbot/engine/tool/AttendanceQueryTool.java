@@ -65,7 +65,8 @@ public class AttendanceQueryTool implements ChatbotTool {
                 "Tra cứu dữ liệu chấm công (số ngày công, số lần đi muộn, về sớm, vắng mặt và chi tiết giờ vào/ra từng ngày) của 1 nhân sự trong khoảng ngày [startDate, endDate]. Có kiểm quyền RBAC cứng.",
                 Map.of(
                         "type", "object",
-                        "properties", props
+                        "properties", props,
+                        "required", List.of("startDate", "endDate")
                 )
         );
     }

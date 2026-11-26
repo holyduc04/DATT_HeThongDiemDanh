@@ -1,5 +1,20 @@
 # Core Backend Changelog
 
+2026-11-26 ; Feat (Architecture) - Đồ Thị Tri Thức Tổ Chức MCP-Style (`OrgGraphSnapshot`, `OrganizationGraphService`, `org_graph_inspect`, `org_graph_trace`) & Ego-Subgraph Trong System Prompt (`82/82 PASS`)
+
+#### Mô tả:
+- **Xây mới Đồ thị Tri thức Tổ chức trên RAM (tương tự CodeGraph Index, chỉ chứa danh bạ/cấu trúc công khai):**
+  - `OrgGraphSnapshot`: Ảnh chụp bất biến với Typed Nodes (`BRANCH:<id>`, `DEPT:<id>`, `USER:<id>`, `TITLE:<code>`, `SHIFT:<id>`) và 2 danh sách kề `outEdges`/`inEdges` (`BELONGS_TO`, `MEMBER_OF`, `ASSIGNED_BRANCH`, `MANAGES`, `REPORTS_TO`, `HAS_TITLE`).
+  - `OrganizationGraphService`: Cache TTL 30s + `invalidate()` tức thì, Search 3 tầng (`Exact ID` $\rightarrow$ `Ranked Vietnamese Match` $\rightarrow$ `EntitySchemaRegistry` alias), giao tập đỉnh (`filterNodes`), BFS tìm đường quan hệ & kiểm tra quyền duyệt trực tiếp (`traceRelation`), và `renderEgoSubgraphForPrompt(currentUserId)`.
+- **Thay `OrganizationQueryTool` & `EmployeeQueryTool` bằng 2 MCP-style Graph Tools:**
+  - `OrgGraphInspectTool` (`org_graph_inspect`): liệt kê theo loại, soi 1 đỉnh kèm toàn bộ vệ tinh `outgoing`/`incoming` và `scopedRole` gắn chặt chức danh với đơn vị, hỗ trợ lọc giao theo chi nhánh/phòng ban/chức danh và kiểm quyền `user:read` cho trường riêng.
+  - `OrgGraphTraceTool` (`org_graph_trace`): BFS tìm đường quan hệ giữa 2 đỉnh và xác minh `isDirectLineManager`, `actualLineManagerOfFrom`, `sameDepartment`, `sameBranch`.
+- **`OrganizationGraphService` (`traceRelation`):** Bổ sung trường kết luận dứt khoát `approvalAuthority` (`CÓ` / `KHÔNG` kèm quản lý trực tiếp thực sự) để tránh LLM nhỏ tự mâu thuẫn khi người được hỏi không phải quản lý trực tiếp.
+- **`AttendanceQueryTool` & `ScheduleQueryTool`:** Khóa rõ `startDate`/`endDate` trên schema để model luôn truyền đủ khoảng ngày theo câu hỏi (*tháng này*, *tuần này*), không bỏ trống về 1 ngày hôm nay rồi tự suy diễn cho cả tháng.
+- **`UnifiedAgentOrchestrator`:** Nạp sẵn Ego-Subgraph của người đang trò chuyện vào System Prompt để chức danh & quan hệ quản lý trực tiếp (`REPORTS_TO`) luôn gắn liền với đơn vị cụ thể ngay từ lượt đầu.
+
+---
+
 2026-11-26 ; Fix (Systemic) - Typed Graph Context Kèm Quan Hệ Cha-Con, Hỗ Trợ `userName` Trên Toàn Bộ Sổ Cá Nhân & Chống Sycophancy / Self-Refusal (`82/82 PASS`)
 
 #### Mô tả:

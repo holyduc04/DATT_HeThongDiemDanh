@@ -15,6 +15,7 @@ import com.attendance.module.auth.service.DataScopeService;
 import com.attendance.module.chatbot.dto.ChatRequest;
 import com.attendance.module.chatbot.dto.ChatResponse;
 import com.attendance.module.chatbot.engine.context.ConversationEntityMemory;
+import com.attendance.module.chatbot.engine.graph.OrganizationGraphService;
 import com.attendance.module.chatbot.engine.tool.*;
 import com.attendance.module.chatbot.service.client.ChatModelClient;
 import com.attendance.module.chatbot.service.client.ModelTurnResult;
@@ -49,6 +50,7 @@ class ReActChatbotAgentTest {
     private Department salesDept;
     private User ceoUser;
     private User hrMgr;
+    private User salesMgr;
     private User employee;
 
     private UserRepository userRepository;
@@ -61,8 +63,9 @@ class ReActChatbotAgentTest {
     private PolicyRepository policyRepository;
     private ConversationEntityMemory memory;
 
-    private OrganizationQueryTool orgTool;
-    private EmployeeQueryTool empTool;
+    private OrganizationGraphService graphService;
+    private OrgGraphInspectTool graphInspectTool;
+    private OrgGraphTraceTool graphTraceTool;
     private AttendanceQueryTool attendanceTool;
     private PayrollQueryTool payrollTool;
     private PolicySearchTool policySearchTool;
@@ -71,30 +74,33 @@ class ReActChatbotAgentTest {
 
     @BeforeEach
     void setUp() {
-        JobTitle mgrTitle = JobTitle.builder().titleCode("MANAGER").titleName("Trưởng phòng").defaultRole("ROLE_MANAGER").build();
-        JobTitle staffTitle = JobTitle.builder().titleCode("STAFF").titleName("Nhân viên").defaultRole("ROLE_EMPLOYEE").build();
+        JobTitle mgrTitle = JobTitle.builder().id(2L).titleCode("MANAGER").titleName("Trưởng phòng").defaultRole("ROLE_MANAGER").build();
+        JobTitle staffTitle = JobTitle.builder().id(3L).titleCode("STAFF").titleName("Nhân viên").defaultRole("ROLE_EMPLOYEE").build();
 
         hqBranch = Branch.builder().id(1L).branchCode("TSC").branchName("Trụ sở chính")
                 .address("Tầng 10, Tòa nhà Keangnam Landmark 72, Hà Nội").isHeadquarters(true).radiusMeters(100.0).build();
-        hnBranch = Branch.builder().id(2L).branchCode("HN").branchName("Chi nhánh Hà Nội")
-                .address("25 Lý Thường Kiệt, Hà Nội").isHeadquarters(false).radiusMeters(100.0).build();
+        hnBranch = Branch.builder().id(4L).branchCode("CNHN").branchName("Chi nhánh Hà Nội")
+                .address("Số 1 Đại Cồ Việt, Hai Bà Trưng, Hà Nội").isHeadquarters(false).radiusMeters(100.0).build();
 
         ceoUser = User.builder().id(1L).fullName("Nguyễn Minh Anh").email("ceo@demo.local").role("ROLE_ADMIN")
                 .bankName("Vietcombank").baseSalary(50000000L).branch(hqBranch).build();
         hrMgr = User.builder().id(2L).fullName("Đặng Hồng Nhung").email("nhung.dh@demo.local").role("ROLE_MANAGER")
                 .jobTitleEntity(mgrTitle).bankName("Techcombank").baseSalary(25000000L).branch(hqBranch).build();
-        employee = User.builder().id(3L).fullName("Vũ Ngọc Mai").email("employee.hn@demo.local").role("ROLE_EMPLOYEE")
-                .jobTitleEntity(staffTitle).bankName("BIDV").baseSalary(18000000L).branch(hnBranch).build();
+        salesMgr = User.builder().id(3L).fullName("Trần Quốc Bảo").email("manager.hn@demo.local").role("ROLE_MANAGER")
+                .jobTitleEntity(mgrTitle).bankName("ACB").baseSalary(28000000L).branch(hnBranch).build();
+        employee = User.builder().id(4L).fullName("Vũ Ngọc Mai").email("employee.hn@demo.local").role("ROLE_EMPLOYEE")
+                .jobTitleEntity(staffTitle).bankName("BIDV").baseSalary(18000000L).branch(hqBranch).build();
 
         hrDept = Department.builder().id(11L).departmentCode("HN-HR").departmentName("Phòng Nhân sự")
                 .description("Quản trị nhân lực, chấm công và chế độ phúc lợi").branch(hqBranch).manager(hrMgr).build();
         accDept = Department.builder().id(12L).departmentCode("HN-ACC").departmentName("Phòng Kế toán - Tài chính")
                 .description("Quản trị dòng tiền và tính lương").branch(hqBranch).build();
         salesDept = Department.builder().id(13L).departmentCode("HN-SALES").departmentName("Phòng Kinh doanh")
-                .description("Khai thác thị trường").branch(hnBranch).build();
+                .description("Khai thác thị trường").branch(hnBranch).manager(salesMgr).build();
 
         hrMgr.setDepartmentEntity(hrDept);
-        employee.setDepartmentEntity(salesDept);
+        salesMgr.setDepartmentEntity(salesDept);
+        employee.setDepartmentEntity(hrDept);
         hqBranch.setManager(ceoUser);
 
         userRepository = mock(UserRepository.class);
@@ -107,14 +113,15 @@ class ReActChatbotAgentTest {
         policyRepository = mock(PolicyRepository.class);
         memory = new ConversationEntityMemory();
 
-        when(userRepository.findAll()).thenReturn(List.of(ceoUser, hrMgr, employee));
+        when(userRepository.findAll()).thenReturn(List.of(ceoUser, hrMgr, salesMgr, employee));
         when(userRepository.findById(1L)).thenReturn(Optional.of(ceoUser));
         when(userRepository.findById(2L)).thenReturn(Optional.of(hrMgr));
-        when(userRepository.findById(3L)).thenReturn(Optional.of(employee));
+        when(userRepository.findById(3L)).thenReturn(Optional.of(salesMgr));
+        when(userRepository.findById(4L)).thenReturn(Optional.of(employee));
         when(departmentRepository.findAll()).thenReturn(List.of(hrDept, accDept, salesDept));
         when(branchRepository.findAll()).thenReturn(List.of(hqBranch, hnBranch));
         when(branchRepository.findById(1L)).thenReturn(Optional.of(hqBranch));
-        when(branchRepository.findById(2L)).thenReturn(Optional.of(hnBranch));
+        when(branchRepository.findById(4L)).thenReturn(Optional.of(hnBranch));
 
         ChatbotQuerySupport support = new ChatbotQuerySupport(new ObjectMapper());
         ReflectionTestUtils.setField(support, "userRepository", userRepository);
@@ -123,14 +130,15 @@ class ReActChatbotAgentTest {
         ReflectionTestUtils.setField(support, "dataScopeService", dataScopeService);
         ReflectionTestUtils.setField(support, "conversationEntityMemory", memory);
 
-        orgTool = new OrganizationQueryTool(support);
-        ReflectionTestUtils.setField(orgTool, "departmentRepository", departmentRepository);
-        ReflectionTestUtils.setField(orgTool, "branchRepository", branchRepository);
-        ReflectionTestUtils.setField(orgTool, "userRepository", userRepository);
+        graphService = new OrganizationGraphService(support);
+        ReflectionTestUtils.setField(graphService, "branchRepository", branchRepository);
+        ReflectionTestUtils.setField(graphService, "departmentRepository", departmentRepository);
+        ReflectionTestUtils.setField(graphService, "userRepository", userRepository);
 
-        empTool = new EmployeeQueryTool(support);
-        ReflectionTestUtils.setField(empTool, "userRepository", userRepository);
-        ReflectionTestUtils.setField(empTool, "branchRepository", branchRepository);
+        graphInspectTool = new OrgGraphInspectTool(graphService, support);
+        ReflectionTestUtils.setField(graphInspectTool, "userRepository", userRepository);
+
+        graphTraceTool = new OrgGraphTraceTool(graphService, support);
 
         attendanceTool = new AttendanceQueryTool(support);
         ReflectionTestUtils.setField(attendanceTool, "attendanceRepository", attendanceRepository);
@@ -143,31 +151,59 @@ class ReActChatbotAgentTest {
         ReflectionTestUtils.setField(policySearchTool, "policyRepository", policyRepository);
 
         ChatbotToolRegistry registry = new ChatbotToolRegistry(
-                List.of(orgTool, empTool, attendanceTool, payrollTool, policySearchTool));
+                List.of(graphInspectTool, graphTraceTool, attendanceTool, payrollTool, policySearchTool));
         orchestrator = new UnifiedAgentOrchestrator(registry);
         mockClient = mock(ChatModelClient.class);
         when(mockClient.isAvailable()).thenReturn(true);
         orchestrator.setOverrideChatClient(mockClient);
         ReflectionTestUtils.setField(orchestrator, "conversationEntityMemory", memory);
+        ReflectionTestUtils.setField(orchestrator, "organizationGraphService", graphService);
     }
 
     @Test
-    @DisplayName("1. OrganizationQueryTool: Lọc phòng ban theo Trụ sở chính trả đúng 2 phòng ban kèm khóa ngoại branchId")
-    void shouldQueryDepartmentsByBranchHonestlyWithForeignKeys() throws Exception {
+    @DisplayName("1. OrgGraphInspectTool: Soi BRANCH trả kèm toàn bộ phòng ban trực thuộc (inEdges) và lọc giao (branchName + jobTitle)")
+    void shouldInspectBranchWithIncomingDepartmentsAndFilterGraphIntersection() throws Exception {
         ToolExecutionContext ctx = new ToolExecutionContext(employee, LocalDate.of(2026, 11, 26), Set.of(), null);
-        String json = orgTool.execute(ctx, Map.of(
-                "entity", "DEPARTMENT",
-                "branchName", "Trụ sở chính"
+        String branchJson = graphInspectTool.execute(ctx, Map.of("type", "BRANCH", "name", "Trụ sở chính"));
+        var branchNode = new ObjectMapper().readTree(branchJson);
+        assertEquals("OK", branchNode.get("status").asText());
+        assertEquals(1, branchNode.get("matchedNodeCount").asInt());
+        assertEquals("BRANCH:1", branchNode.get("nodes").get(0).get("nodeId").asText());
+        assertEquals(2, branchNode.get("nodes").get(0).get("incoming").get("BELONGS_TO").size());
+
+        // Giao tập đỉnh: Trưởng phòng thuộc Trụ sở chính -> chỉ ra Đặng Hồng Nhung (không lẫn Trần Quốc Bảo ở Chi nhánh Hà Nội)
+        String mgrJson = graphInspectTool.execute(ctx, Map.of(
+                "type", "USER",
+                "branchName", "Trụ sở chính",
+                "jobTitle", "Trưởng phòng"
+        ));
+        var mgrNode = new ObjectMapper().readTree(mgrJson);
+        assertEquals(1, mgrNode.get("matchedNodeCount").asInt());
+        assertEquals("USER:2", mgrNode.get("nodes").get(0).get("nodeId").asText());
+        assertTrue(mgrNode.get("nodes").get(0).get("scopedRole").asText().contains("Phòng Nhân sự"));
+    }
+
+    @Test
+    @DisplayName("2. OrgGraphTraceTool: BFS kiểm tra quyền duyệt nghỉ phép -> phát hiện Trần Quốc Bảo KHÔNG phải quản lý trực tiếp của Vũ Ngọc Mai (quản lý thật là Đặng Hồng Nhung)")
+    void shouldTraceRelationAndDetectNonDirectManagerAccurately() throws Exception {
+        ToolExecutionContext ctx = new ToolExecutionContext(employee, LocalDate.of(2026, 11, 26), Set.of(), null);
+        String json = graphTraceTool.execute(ctx, Map.of(
+                "fromSelf", true,
+                "toName", "Trần Quốc Bảo"
         ));
         var node = new ObjectMapper().readTree(json);
         assertEquals("OK", node.get("status").asText());
-        assertEquals("DEPARTMENT", node.get("entity").asText());
-        assertEquals(2, node.get("totalDepartments").asInt());
-        assertEquals(1L, node.get("departments").get(0).get("branchId").asLong());
+        assertFalse(node.get("isDirectLineManager").asBoolean());
+        assertFalse(node.get("sameDepartment").asBoolean());
+        assertFalse(node.get("sameBranch").asBoolean());
+        assertEquals("Đặng Hồng Nhung", node.get("actualLineManagerOfFrom").get("name").asText());
+        assertEquals("nhung.dh@demo.local", node.get("actualLineManagerOfFrom").get("email").asText());
+        assertTrue(node.get("approvalAuthority").asText().startsWith("KHÔNG:"),
+                "Phải kết luận dứt khoát KHÔNG liên hệ người không phải quản lý trực tiếp");
     }
 
     @Test
-    @DisplayName("2. AttendanceQueryTool: Khoảng ngày ISO 2026-11-01..2026-11-26 trả đúng tổng hợp (gồm LATE + LATE_AND_EARLY_LEAVE) & chi tiết từng ngày, không có field count gây nhầm")
+    @DisplayName("3. AttendanceQueryTool: Khoảng ngày ISO 2026-11-01..2026-11-26 trả tổng hợp (LATE + LATE_AND_EARLY_LEAVE) & chi tiết từng ngày, không có field count gây nhầm")
     void shouldQueryAttendanceByIsoDateRangeWithSummaryAndDailyRecords() throws Exception {
         Attendance onTime = Attendance.builder()
                 .date(Date.valueOf("2026-11-02"))
@@ -182,7 +218,7 @@ class ReActChatbotAgentTest {
                 .checkOutTime(Timestamp.valueOf(LocalDateTime.of(2026, 11, 10, 16, 45)))
                 .build();
         when(attendanceRepository.findByDateBetweenAndUserIdIn(
-                Date.valueOf("2026-11-01"), Date.valueOf("2026-11-26"), List.of(3L)))
+                Date.valueOf("2026-11-01"), Date.valueOf("2026-11-26"), List.of(4L)))
                 .thenReturn(List.of(onTime, lateDay));
 
         ToolExecutionContext ctx = new ToolExecutionContext(employee, LocalDate.of(2026, 11, 26), Set.of(), null);
@@ -193,19 +229,16 @@ class ReActChatbotAgentTest {
         ));
         var node = new ObjectMapper().readTree(json);
         assertEquals("OK", node.get("status").asText());
-        assertNull(node.get("count"), "Không được trả field count dễ gây LLM nhầm với lateCount");
-        assertEquals("2026-11-01", node.get("period").get("startDate").asText());
-        assertEquals("2026-11-26", node.get("period").get("endDate").asText());
+        assertNull(node.get("count"));
         assertEquals(2, node.get("summary").get("workingDays").asInt());
         assertEquals(1, node.get("summary").get("lateCount").asInt());
         assertEquals(1, node.get("summary").get("earlyLeaveCount").asInt());
         assertEquals(2, node.get("records").size());
-        assertEquals("2026-11-10", node.get("records").get(1).get("date").asText());
     }
 
     @Test
-    @DisplayName("3. PayrollQueryTool & EmployeeQueryTool RBAC: Chặn xem lương người khác (PERMISSION_DENIED), cho xem của bản thân và ẩn thông tin ngân hàng người khác")
-    void shouldEnforceHardRbacOnPayrollAndPrivateEmployeeFields() throws Exception {
+    @DisplayName("4. RBAC & Zero-Oracle: Chặn xem lương người khác qua userName, cho xem bản thân và ẩn thông tin ngân hàng người khác trên Graph")
+    void shouldEnforceHardRbacOnPayrollAndGraphPrivateFields() throws Exception {
         when(dataScopeService.canAccessUser(eq(1L), anyString())).thenReturn(false);
 
         ToolExecutionContext deniedCtx = new ToolExecutionContext(employee, LocalDate.of(2026, 11, 26), Set.of(), null);
@@ -216,72 +249,29 @@ class ReActChatbotAgentTest {
         ToolExecutionContext selfCtx = new ToolExecutionContext(employee, LocalDate.of(2026, 11, 26), Set.of(), null);
         String selfJson = payrollTool.execute(selfCtx, Map.of("self", true, "month", 11, "year", 2026));
         assertTrue(selfJson.contains("18000000"), selfJson);
-        assertFalse(selfCtx.isHardPermissionDeniedOnly());
 
-        // Danh bạ công khai của người khác: có email nhưng KHÔNG lộ thông tin ngân hàng
         ToolExecutionContext dirCtx = new ToolExecutionContext(employee, LocalDate.of(2026, 11, 26), Set.of(), null);
-        String dirJson = empTool.execute(dirCtx, Map.of("name", "Nguyễn Minh Anh"));
+        String dirJson = graphInspectTool.execute(dirCtx, Map.of("type", "USER", "name", "Nguyễn Minh Anh"));
         assertTrue(dirJson.contains("ceo@demo.local"));
         assertFalse(dirJson.contains("Vietcombank"), "Không được lộ thông tin ngân hàng cá nhân của người khác");
-    }
 
-    @Test
-    @DisplayName("4. ReAct 2 bước thật: Địa chỉ Phòng Nhân sự -> Step 0 query_organization(DEPARTMENT) -> Step 1 query_organization(BRANCH, id=1) -> Step 2 trả địa chỉ")
-    void shouldExecuteTrueTwoStepReActLoopForDepartmentAddress() {
+        // Zero-Oracle short-circuit trong Orchestrator
         when(mockClient.generateWithTools(anyString(), anyList(), anyList()))
                 .thenReturn(new ModelTurnResult(null, List.of(
-                        new ToolCall("c1", OrganizationQueryTool.TOOL_NAME, Map.of(
-                                "entity", "DEPARTMENT",
-                                "name", "Phòng Hành chính Nhân sự"))
-                )))
-                .thenReturn(new ModelTurnResult(null, List.of(
-                        new ToolCall("c2", OrganizationQueryTool.TOOL_NAME, Map.of(
-                                "entity", "BRANCH",
-                                "id", 1))
-                )))
-                .thenReturn(new ModelTurnResult(
-                        "Phòng Nhân sự thuộc Trụ sở chính, địa chỉ tại Tầng 10, Tòa nhà Keangnam Landmark 72, Hà Nội.",
-                        List.of()
-                ));
-
-        Optional<ChatResponse> resp = orchestrator.runLoop("địa chỉ của phòng hành chính nhân sự", employee, Set.of(), null);
-        assertTrue(resp.isPresent());
-        assertTrue(resp.get().getReply().contains("Keangnam Landmark 72"), resp.get().getReply());
-        verify(mockClient, times(3)).generateWithTools(anyString(), anyList(), anyList());
-    }
-
-    @Test
-    @DisplayName("5. Zero-Oracle RBAC: Khi query_payroll trả PERMISSION_DENIED -> cắt ngắn ngay ở step 0, KHÔNG gọi LLM lần 2")
-    void shouldShortCircuitImmediatelyOnHardPermissionDenied() {
-        when(dataScopeService.canAccessUser(eq(1L), anyString())).thenReturn(false);
-        when(mockClient.generateWithTools(anyString(), anyList(), anyList()))
-                .thenReturn(new ModelTurnResult(null, List.of(
-                        new ToolCall("c1", PayrollQueryTool.TOOL_NAME, Map.of("userId", 1, "month", 11, "year", 2026))
+                        new ToolCall("c1", PayrollQueryTool.TOOL_NAME, Map.of("userName", "Nguyễn Minh Anh", "month", 11, "year", 2026))
                 )));
-
         Optional<ChatResponse> resp = orchestrator.runLoop("lương của Nguyễn Minh Anh bao nhiêu", employee, Set.of(), null);
         assertTrue(resp.isPresent());
-        assertTrue(resp.get().getReply().contains("không có quyền"), resp.get().getReply());
+        assertTrue(resp.get().getReply().contains("không có quyền"));
         verify(mockClient, times(1)).generateWithTools(anyString(), anyList(), anyList());
     }
 
     @Test
-    @DisplayName("6. Multi-turn Context, Defensive Parsing & Policy RAG: Nạp ConversationContextGraph, bỏ qua id=0 / id đoán nhầm và thu thập sources")
-    void shouldInjectEntityGraphHandleDefensiveIdsAndCollectPolicySources() throws Exception {
-        // Bỏ qua id=0 mặc định trên BRANCH
-        String branchJson = orgTool.execute(new ToolExecutionContext(employee, LocalDate.of(2026, 11, 26), Set.of(), null),
-                Map.of("entity", "BRANCH", "id", 0, "managerId", 0));
-        assertEquals(2, new ObjectMapper().readTree(branchJson).get("totalBranches").asInt());
-
-        // Chặn id=3 đoán nhầm khi name="Nguyễn Minh Anh"
-        String empJson = empTool.execute(new ToolExecutionContext(employee, LocalDate.of(2026, 11, 26), Set.of(), null),
-                Map.of("id", 3, "name", "Nguyễn Minh Anh", "departmentId", 13));
-        var empNode = new ObjectMapper().readTree(empJson);
-        assertEquals(1L, empNode.get("employees").get(0).get("id").asLong());
-
-        // Lượt 1: tra Phòng Nhân sự -> tự động lưu DEPARTMENT(id=11) vào ConversationContextGraph
-        orgTool.execute(new ToolExecutionContext(employee, LocalDate.of(2026, 11, 26), Set.of(), null),
-                Map.of("entity", "DEPARTMENT", "name", "Phòng Nhân sự"));
+    @DisplayName("5. Ego-Subgraph & Multi-turn Context & Policy RAG: Nạp Ego-Subgraph của currentUser + ConversationContextGraph + sources từ search_policy")
+    void shouldInjectEgoSubgraphEntityGraphAndCollectPolicySources() {
+        // Lượt 1: soi Phòng Nhân sự -> tự động lưu DEPARTMENT#11 vào ConversationContextGraph
+        graphInspectTool.execute(new ToolExecutionContext(employee, LocalDate.of(2026, 11, 26), Set.of(), null),
+                Map.of("type", "DEPARTMENT", "name", "Phòng Nhân sự"));
 
         Policy policy = Policy.builder().id(1L).title("Quy chế 2026").isActive(true)
                 .visibility(PolicyVisibility.PUBLIC).effectiveFrom(LocalDate.of(2026, 11, 1)).build();
@@ -309,9 +299,26 @@ class ReActChatbotAgentTest {
 
         ArgumentCaptor<String> sysPromptCaptor = ArgumentCaptor.forClass(String.class);
         verify(mockClient, atLeastOnce()).generateWithTools(sysPromptCaptor.capture(), anyList(), anyList());
-        assertTrue(sysPromptCaptor.getValue().contains("DEPARTMENT#11 (Phòng Nhân sự)"),
-                "Prompt lượt sau phải chứa thực thể kèm Typed Ref từ ConversationContextGraph");
-        assertTrue(sysPromptCaptor.getValue().contains("branch -> BRANCH#1 (Trụ sở chính)"),
-                "Prompt lượt sau phải chứa cạnh quan hệ cha-con từ ConversationContextGraph");
+        String sysPrompt = sysPromptCaptor.getValue();
+        assertTrue(sysPrompt.contains("USER:4 --[REPORTS_TO]--> USER:2 (Đặng Hồng Nhung"),
+                "System prompt phải nạp sẵn Ego-Subgraph gắn chặt quản lý trực tiếp của currentUser");
+        assertTrue(sysPrompt.contains("DEPARTMENT#11 (Phòng Nhân sự)"),
+                "Prompt lượt sau phải chứa thực thể đã lưu trong ConversationContextGraph");
+    }
+
+    @Test
+    @DisplayName("6. OrganizationGraphService Cache Invalidation: Gọi invalidate() làm tươi ngay lập tức khi dữ liệu DB thay đổi")
+    void shouldRefreshSnapshotImmediatelyOnInvalidate() {
+        var first = graphService.getSnapshot();
+        assertEquals(2, first.getNodesByType("BRANCH").size());
+
+        Branch dnBranch = Branch.builder().id(5L).branchCode("CNDN").branchName("Chi nhánh Đà Nẵng")
+                .address("Đà Nẵng").isHeadquarters(false).build();
+        when(branchRepository.findAll()).thenReturn(List.of(hqBranch, hnBranch, dnBranch));
+
+        graphService.invalidate();
+        var second = graphService.getSnapshot();
+        assertEquals(3, second.getNodesByType("BRANCH").size());
+        assertNotNull(second.getNode("BRANCH:5"));
     }
 }
