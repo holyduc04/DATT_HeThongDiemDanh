@@ -1,5 +1,24 @@
 # Core Backend Changelog
 
+2026-11-26 ; Feat (Architecture) - Blackboard & Coordinator Liên-Domain Cô Lập (`DomainContextRequest`, `DomainContextContributor`, `DomainContextCoordinator`) & Chặn Hiển Thị LaTeX (`83/83 PASS`)
+
+#### Mô tả:
+- **Kiến trúc Blackboard + Mediator liên-domain cô lập 100%:**
+  - `DomainContextRequest`: Hợp đồng mở hoàn toàn bằng `attributes` (không gắn cứng trường nghiệp vụ), kèm `cacheFingerprint(domain)`.
+  - `DomainContextContributor`: Giao diện cô lập cài trên `ScheduleQueryTool` (`SCHEDULE`), `LeaveQueryTool` (`LEAVE`), `AttendanceQueryTool` (`ATTENDANCE`); mỗi domain tự kiểm requirement và tự thực thi MDO-RBAC.
+  - `DomainContextCoordinator` + `ToolExecutionContext.turnBlackboard`: Điều phối chung thu thập `linkedDomainContext` và cache trong lượt chat (không query DB lặp, không import chéo repository giữa các domain).
+  - `AttendanceQueryTool` (khi `workingDays == 0` / rỗng / có `absentCount`) tự hỏi Blackboard lấy ngữ cảnh `SCHEDULE` + `LEAVE`; `PayrollQueryTool` (khi chưa chốt phiếu lương) tự hỏi Blackboard lấy ngữ cảnh `ATTENDANCE`.
+- **`UnifiedAgentOrchestrator`:** Tổng hợp tự nhiên `linkedDomainContext` vào câu trả lời và cấm xuất cú pháp LaTeX (`\[ ... \]`, `\text{...}`) gây lỗi hiển thị Markdown trên giao diện chat.
+
+---
+
+2026-11-26 ; Fix - Bổ Sung Mốc Lịch Chuẩn Do Java Tính Sẵn Trong System Prompt (`UnifiedAgentOrchestrator`) (`82/82 PASS`)
+
+#### Mô tả:
+- **`UnifiedAgentOrchestrator` (`buildAgentSystemInstruction`):** In sẵn 1 dòng `Mốc lịch chuẩn` (Hôm qua, Ngày mai, Tuần này, Tuần sau, Tuần trước, Tháng này, Tháng trước theo chuẩn Thứ Hai–Chủ Nhật / `YearMonth` của Java) để model nhỏ không tự tính nhẩm lệch ngày khi gọi `query_schedule` / `query_attendance` / `query_leave`.
+
+---
+
 2026-11-26 ; Feat (Architecture) - Đồ Thị Tri Thức Tổ Chức MCP-Style (`OrgGraphSnapshot`, `OrganizationGraphService`, `org_graph_inspect`, `org_graph_trace`) & Ego-Subgraph Trong System Prompt (`82/82 PASS`)
 
 #### Mô tả:

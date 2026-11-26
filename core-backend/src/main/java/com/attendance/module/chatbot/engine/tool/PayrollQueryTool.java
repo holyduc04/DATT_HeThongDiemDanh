@@ -47,6 +47,9 @@ public class PayrollQueryTool implements ChatbotTool {
     @Autowired(required = false)
     private PayrollLineRepository payrollLineRepository;
 
+    @Autowired(required = false)
+    private DomainContextCoordinator domainContextCoordinator;
+
     @Override
     public String getName() {
         return TOOL_NAME;
@@ -139,13 +142,24 @@ public class PayrollQueryTool implements ChatbotTool {
             payslip.put("netSalaryVnd", line.getNetSalary());
             out.put("payslip", payslip);
         } else {
-            boolean isPastMonth = YearMonth.of(year, month).isBefore(YearMonth.from(today));
+            YearMonth ym = YearMonth.of(year, month);
+            boolean isPastMonth = ym.isBefore(YearMonth.from(today));
             out.put("payslip", Map.of(
                     "issued", false,
                     "note", isPastMonth
                             ? "Chưa có phiếu lương được chốt/phát hành trên hệ thống cho kỳ " + month + "/" + year + "."
                             : "Đang trong chu kỳ tính công tháng " + month + "/" + year + ", chưa chốt phiếu lương."
             ));
+            if (domainContextCoordinator != null) {
+                LocalDate attEnd = ym.equals(YearMonth.from(today)) ? today : ym.atEndOfMonth();
+                Map<String, Object> linked = domainContextCoordinator.collectLinkedContext(
+                        context,
+                        List.of("ATTENDANCE"),
+                        Map.of("userId", target.getId(), "startDate", ym.atDay(1), "endDate", attEnd));
+                if (!linked.isEmpty()) {
+                    out.put("linkedDomainContext", linked);
+                }
+            }
         }
 
         String json = support.toJson(out);

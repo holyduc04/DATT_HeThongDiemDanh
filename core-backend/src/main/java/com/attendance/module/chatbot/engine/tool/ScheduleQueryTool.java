@@ -24,9 +24,10 @@ import java.util.*;
 @Slf4j
 @Component
 @RequiredArgsConstructor
-public class ScheduleQueryTool implements ChatbotTool {
+public class ScheduleQueryTool implements ChatbotTool, DomainContextContributor {
 
     public static final String TOOL_NAME = "query_schedule";
+    public static final String DOMAIN = "SCHEDULE";
 
     private final ChatbotQuerySupport support;
 
@@ -190,5 +191,45 @@ public class ScheduleQueryTool implements ChatbotTool {
         String json = support.toJson(out);
         context.addDatabaseFact(json);
         return json;
+    }
+
+    @Override
+    public String domain() {
+        return DOMAIN;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<Map<String, Object>> contribute(DomainContextRequest request) {
+        if (userShiftScheduleRepository == null || request == null || request.executionContext() == null) {
+            return Optional.empty();
+        }
+        Long targetUserId = request.getLong("userId");
+        LocalDate start = request.getDate("startDate");
+        LocalDate end = request.getDate("endDate");
+        if (targetUserId == null || start == null) {
+            return Optional.empty();
+        }
+        if (end == null || end.isBefore(start)) end = start;
+        User currentUser = request.executionContext().getCurrentUser();
+        if (!support.canAccessPrivateUser(targetUserId, currentUser, "schedule:read")) {
+            return Optional.empty();
+        }
+        List<UserShiftSchedule> schedules = userShiftScheduleRepository.findByUserIdAndScheduleDateBetween(
+                targetUserId, Date.valueOf(start), Date.valueOf(end));
+        Set<LocalDate> shiftDates = new HashSet<>();
+        if (schedules != null) {
+            for (UserShiftSchedule s : schedules) {
+                if (s.getScheduleDate() != null && s.getShift() != null) {
+                    shiftDates.add(s.getScheduleDate().toLocalDate());
+                }
+            }
+        }
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("scheduledShiftDays", shiftDates.size());
+        summary.put("note", shiftDates.isEmpty()
+                ? "Không có ca làm việc nào được phân công trong khoảng " + start + " đến " + end + "."
+                : "Có " + shiftDates.size() + " ngày được phân công ca làm việc trong khoảng " + start + " đến " + end + ".");
+        return Optional.of(summary);
     }
 }

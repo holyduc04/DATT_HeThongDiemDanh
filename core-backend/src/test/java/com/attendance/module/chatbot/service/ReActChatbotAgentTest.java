@@ -20,7 +20,9 @@ import com.attendance.module.chatbot.engine.tool.*;
 import com.attendance.module.chatbot.service.client.ChatModelClient;
 import com.attendance.module.chatbot.service.client.ModelTurnResult;
 import com.attendance.module.chatbot.service.client.ToolCall;
+import com.attendance.module.leave.repository.LeaveRequestRepository;
 import com.attendance.module.payroll.repository.ContractSalaryVersionRepository;
+import com.attendance.module.schedule.repository.UserShiftScheduleRepository;
 import com.attendance.module.system.model.Policy;
 import com.attendance.module.system.model.PolicyVisibility;
 import com.attendance.module.system.repository.PolicyRepository;
@@ -300,6 +302,8 @@ class ReActChatbotAgentTest {
         ArgumentCaptor<String> sysPromptCaptor = ArgumentCaptor.forClass(String.class);
         verify(mockClient, atLeastOnce()).generateWithTools(sysPromptCaptor.capture(), anyList(), anyList());
         String sysPrompt = sysPromptCaptor.getValue();
+        assertTrue(sysPrompt.contains("Mốc lịch chuẩn:"),
+                "System prompt phải nạp sẵn mốc lịch Thứ Hai..Chủ Nhật do Java tính chuẩn");
         assertTrue(sysPrompt.contains("USER:4 --[REPORTS_TO]--> USER:2 (Đặng Hồng Nhung"),
                 "System prompt phải nạp sẵn Ego-Subgraph gắn chặt quản lý trực tiếp của currentUser");
         assertTrue(sysPrompt.contains("DEPARTMENT#11 (Phòng Nhân sự)"),
@@ -320,5 +324,38 @@ class ReActChatbotAgentTest {
         var second = graphService.getSnapshot();
         assertEquals(3, second.getNodesByType("BRANCH").size());
         assertNotNull(second.getNode("BRANCH:5"));
+    }
+
+    @Test
+    @DisplayName("7. Blackboard & DomainContextCoordinator: query_attendance trống ngày công tự liên kết SCHEDULE & LEAVE qua Blackboard và tái dùng cache không query lặp")
+    void shouldEnrichCrossDomainContextViaBlackboardAndReuseCache() throws Exception {
+        UserShiftScheduleRepository scheduleRepo = mock(UserShiftScheduleRepository.class);
+        LeaveRequestRepository leaveRepo = mock(LeaveRequestRepository.class);
+        when(scheduleRepo.findByUserIdAndScheduleDateBetween(eq(4L), any(), any())).thenReturn(List.of());
+        when(leaveRepo.findByUserIdOrderByCreatedAtDesc(4L)).thenReturn(List.of());
+        when(attendanceRepository.findByDateBetweenAndUserIdIn(any(), any(), eq(List.of(4L)))).thenReturn(List.of());
+
+        ChatbotQuerySupport support = new ChatbotQuerySupport(new ObjectMapper());
+        ReflectionTestUtils.setField(support, "userRepository", userRepository);
+        ReflectionTestUtils.setField(support, "dataScopeService", dataScopeService);
+
+        ScheduleQueryTool scheduleTool = new ScheduleQueryTool(support);
+        ReflectionTestUtils.setField(scheduleTool, "userShiftScheduleRepository", scheduleRepo);
+        LeaveQueryTool leaveTool = new LeaveQueryTool(support);
+        ReflectionTestUtils.setField(leaveTool, "leaveRequestRepository", leaveRepo);
+
+        DomainContextCoordinator coordinator = new DomainContextCoordinator(List.of(scheduleTool, leaveTool, attendanceTool));
+        ReflectionTestUtils.setField(attendanceTool, "domainContextCoordinator", coordinator);
+
+        ToolExecutionContext ctx = new ToolExecutionContext(employee, LocalDate.of(2026, 11, 26), Set.of(), null);
+        String firstJson = attendanceTool.execute(ctx, Map.of("self", true, "startDate", "2026-11-01", "endDate", "2026-11-26"));
+        var node = new ObjectMapper().readTree(firstJson);
+        assertEquals(0, node.get("linkedDomainContext").get("SCHEDULE").get("scheduledShiftDays").asInt());
+        assertEquals(0, node.get("linkedDomainContext").get("LEAVE").get("approvedLeaveRequestsInPeriod").asInt());
+
+        // Gọi lần 2 trong cùng ToolExecutionContext -> Blackboard hit, không query lại scheduleRepo/leaveRepo
+        attendanceTool.execute(ctx, Map.of("self", true, "startDate", "2026-11-01", "endDate", "2026-11-26"));
+        verify(scheduleRepo, times(1)).findByUserIdAndScheduleDateBetween(eq(4L), any(), any());
+        verify(leaveRepo, times(1)).findByUserIdOrderByCreatedAtDesc(4L);
     }
 }

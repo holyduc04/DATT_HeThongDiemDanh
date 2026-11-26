@@ -22,14 +22,18 @@ import java.util.*;
 @Slf4j
 @Component
 @RequiredArgsConstructor
-public class AttendanceQueryTool implements ChatbotTool {
+public class AttendanceQueryTool implements ChatbotTool, DomainContextContributor {
 
     public static final String TOOL_NAME = "query_attendance";
+    public static final String DOMAIN = "ATTENDANCE";
 
     private final ChatbotQuerySupport support;
 
     @Autowired(required = false)
     private AttendanceRepository attendanceRepository;
+
+    @Autowired(required = false)
+    private DomainContextCoordinator domainContextCoordinator;
 
     @Override
     public String getName() {
@@ -168,9 +172,70 @@ public class AttendanceQueryTool implements ChatbotTool {
         out.put("summary", summary);
         out.put("records", records);
 
+        if (domainContextCoordinator != null && (workingDates.isEmpty() || records.isEmpty() || absentCount > 0)) {
+            Map<String, Object> linked = domainContextCoordinator.collectLinkedContext(
+                    context,
+                    List.of("SCHEDULE", "LEAVE"),
+                    Map.of("userId", target.getId(), "startDate", start, "endDate", end));
+            if (!linked.isEmpty()) {
+                out.put("linkedDomainContext", linked);
+            }
+        }
+
         String json = support.toJson(out);
         context.addDatabaseFact(json);
         return json;
+    }
+
+    @Override
+    public String domain() {
+        return DOMAIN;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<Map<String, Object>> contribute(DomainContextRequest request) {
+        if (attendanceRepository == null || request == null || request.executionContext() == null) {
+            return Optional.empty();
+        }
+        Long targetUserId = request.getLong("userId");
+        LocalDate start = request.getDate("startDate");
+        LocalDate end = request.getDate("endDate");
+        if (targetUserId == null || start == null) {
+            return Optional.empty();
+        }
+        if (end == null || end.isBefore(start)) end = start;
+        User currentUser = request.executionContext().getCurrentUser();
+        if (!support.canAccessPrivateUser(targetUserId, currentUser, "attendance:read")) {
+            return Optional.empty();
+        }
+        List<Attendance> rows = attendanceRepository.findByDateBetweenAndUserIdIn(
+                Date.valueOf(start), Date.valueOf(end), List.of(targetUserId));
+        Set<LocalDate> workingDates = new HashSet<>();
+        int lateCount = 0;
+        if (rows != null) {
+            for (Attendance a : rows) {
+                if (a.getDate() == null) continue;
+                AttendanceStatus st = a.getStatus();
+                if (a.getCheckInTime() != null
+                        || st == AttendanceStatus.ON_TIME
+                        || st == AttendanceStatus.LATE
+                        || st == AttendanceStatus.EARLY_LEAVE
+                        || st == AttendanceStatus.LATE_AND_EARLY_LEAVE
+                        || st == AttendanceStatus.HALF_DAY
+                        || st == AttendanceStatus.REMOTE) {
+                    workingDates.add(a.getDate().toLocalDate());
+                }
+                if (st == AttendanceStatus.LATE || st == AttendanceStatus.LATE_AND_EARLY_LEAVE) {
+                    lateCount++;
+                }
+            }
+        }
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("period", start + ".." + end);
+        summary.put("workingDays", workingDates.size());
+        summary.put("lateCount", lateCount);
+        return Optional.of(summary);
     }
 
     private String formatStatus(AttendanceStatus status) {

@@ -20,9 +20,10 @@ import java.util.*;
 @Slf4j
 @Component
 @RequiredArgsConstructor
-public class LeaveQueryTool implements ChatbotTool {
+public class LeaveQueryTool implements ChatbotTool, DomainContextContributor {
 
     public static final String TOOL_NAME = "query_leave";
+    public static final String DOMAIN = "LEAVE";
 
     private final ChatbotQuerySupport support;
 
@@ -140,5 +141,48 @@ public class LeaveQueryTool implements ChatbotTool {
         String json = support.toJson(out);
         context.addDatabaseFact(json);
         return json;
+    }
+
+    @Override
+    public String domain() {
+        return DOMAIN;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<Map<String, Object>> contribute(DomainContextRequest request) {
+        if (request == null || request.executionContext() == null) {
+            return Optional.empty();
+        }
+        Long targetUserId = request.getLong("userId");
+        LocalDate start = request.getDate("startDate");
+        LocalDate end = request.getDate("endDate");
+        if (targetUserId == null || start == null) {
+            return Optional.empty();
+        }
+        if (end == null || end.isBefore(start)) end = start;
+        User currentUser = request.executionContext().getCurrentUser();
+        if (!support.canAccessPrivateUser(targetUserId, currentUser, "leave:read")) {
+            return Optional.empty();
+        }
+        int approved = 0;
+        int pending = 0;
+        if (leaveRequestRepository != null) {
+            List<LeaveRequest> all = leaveRequestRepository.findByUserIdOrderByCreatedAtDesc(targetUserId);
+            if (all != null) {
+                for (LeaveRequest lr : all) {
+                    LocalDate lrStart = lr.getStartDate() != null ? lr.getStartDate().toLocalDate() : null;
+                    LocalDate lrEnd = lr.getEndDate() != null ? lr.getEndDate().toLocalDate() : lrStart;
+                    if (lrEnd != null && lrEnd.isBefore(start)) continue;
+                    if (lrStart != null && lrStart.isAfter(end)) continue;
+                    if (lr.getStatus() != null && "APPROVED".equalsIgnoreCase(lr.getStatus().name())) approved++;
+                    else if (lr.getStatus() != null && "PENDING".equalsIgnoreCase(lr.getStatus().name())) pending++;
+                }
+            }
+        }
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("approvedLeaveRequestsInPeriod", approved);
+        summary.put("pendingLeaveRequestsInPeriod", pending);
+        return Optional.of(summary);
     }
 }

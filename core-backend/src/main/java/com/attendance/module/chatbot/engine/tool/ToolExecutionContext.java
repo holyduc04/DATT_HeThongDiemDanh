@@ -11,9 +11,12 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -35,6 +38,7 @@ public class ToolExecutionContext {
     private final AtomicReference<ChatResponse.ActionDraft> collectedDraft = new AtomicReference<>();
     private final AtomicBoolean anyDataObserved = new AtomicBoolean(false);
     private final AtomicReference<String> permissionDeniedMessage = new AtomicReference<>();
+    private final ConcurrentHashMap<String, Optional<Map<String, Object>>> turnBlackboard = new ConcurrentHashMap<>();
     private volatile CompletableFuture<List<PolicyEmbeddingService.ScoredChunk>> prefetchedPolicyFuture;
     private volatile String prefetchedPolicyQuery;
 
@@ -60,6 +64,16 @@ public class ToolExecutionContext {
             CompletableFuture<List<PolicyEmbeddingService.ScoredChunk>> future) {
         this.prefetchedPolicyQuery = query;
         this.prefetchedPolicyFuture = future;
+    }
+
+    public Optional<Map<String, Object>> getBlackboardEntry(String key) {
+        return key != null ? turnBlackboard.get(key) : null;
+    }
+
+    public void putBlackboardEntry(String key, Optional<Map<String, Object>> value) {
+        if (key != null && value != null) {
+            turnBlackboard.put(key, value);
+        }
     }
 
     public List<PolicyEmbeddingService.ScoredChunk> tryConsumePrefetchedPolicy(String query) {

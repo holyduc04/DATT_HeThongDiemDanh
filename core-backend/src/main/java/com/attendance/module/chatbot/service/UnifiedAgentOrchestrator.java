@@ -343,6 +343,22 @@ public class UnifiedAgentOrchestrator {
             case SATURDAY -> "Thứ Bảy";
             case SUNDAY -> "Chủ Nhật";
         };
+        LocalDate weekStart = today.with(java.time.DayOfWeek.MONDAY);
+        LocalDate weekEnd = today.with(java.time.DayOfWeek.SUNDAY);
+        LocalDate nextWeekStart = weekStart.plusWeeks(1);
+        LocalDate nextWeekEnd = weekEnd.plusWeeks(1);
+        LocalDate lastWeekStart = weekStart.minusWeeks(1);
+        LocalDate lastWeekEnd = weekEnd.minusWeeks(1);
+        java.time.YearMonth thisMonth = java.time.YearMonth.from(today);
+        java.time.YearMonth lastMonth = thisMonth.minusMonths(1);
+        String calendarRef = String.format(
+                "Mốc lịch chuẩn: Hôm qua=%s | Ngày mai=%s | Tuần này=%s..%s | Tuần sau=%s..%s | Tuần trước=%s..%s | Tháng này=%s..%s | Tháng trước=%s..%s.",
+                today.minusDays(1), today.plusDays(1),
+                weekStart, weekEnd,
+                nextWeekStart, nextWeekEnd,
+                lastWeekStart, lastWeekEnd,
+                thisMonth.atDay(1), thisMonth.atEndOfMonth(),
+                lastMonth.atDay(1), lastMonth.atEndOfMonth());
         String requesterInfo = currentUser != null
                 ? String.format("Người đang trò chuyện: %s (USER:%d).",
                         currentUser.getFullName() != null ? currentUser.getFullName() : currentUser.getEmail(),
@@ -361,7 +377,8 @@ public class UnifiedAgentOrchestrator {
         return """
                 Bạn là Trợ lý AI Chấm công & Nhân sự nội bộ hoạt động theo vòng lặp ReAct (Think -> Act -> Observe -> Answer).
                 Trả lời bằng tiếng Việt ngắn gọn, rõ ràng, tự nhiên, chính xác tuyệt đối.
-                Ngày hiện tại: %s (%s). %s%s%s
+                Ngày hiện tại: %s (%s). %s
+                %s%s%s
 
                 NGUYÊN TẮC BẮT BUỘC:
                 1. TRUNG THỰC GROUND TRUTH (ZERO-HALLUCINATION):
@@ -381,8 +398,10 @@ public class UnifiedAgentOrchestrator {
                    - Mọi câu hỏi về quy chế, nội quy, mức phạt, chế độ, tình huống đi muộn/nghỉ phép -> BẮT BUỘC gọi `search_policy` và nêu rõ Tên văn bản + Ngày hiệu lực; dùng "thời gian linh hoạt đầu giờ" thay cho "thời gian ân hạn".
                    - Mọi yêu cầu tạo/xác nhận/hủy đơn (xin nghỉ phép, giải trình chấm công, đổi ca, đặt lịch hẹn, điều chỉnh lương) -> BẮT BUỘC gọi `manage_action`. TUYỆT ĐỐI KHÔNG tự ý từ chối yêu cầu xin nghỉ chỉ vì lịch sử cho thấy hết phép năm (hệ thống vẫn hỗ trợ nghỉ không lương, nghỉ ốm, nghỉ chế độ và chính `manage_action` sẽ kiểm tra điều kiện). Nếu loại đơn không có trong enum hỗ trợ, trả lời rõ hệ thống chưa hỗ trợ.
                 5. BẢO MẬT & TRÌNH BÀY:
+                   - Khi kết quả Tool có trường `linkedDomainContext` (ngữ cảnh liên-domain từ Blackboard như lịch ca/đơn nghỉ kèm chấm công, hoặc ngày công thực tế kèm lương), hãy tổng hợp tự nhiên vào câu trả lời để giải thích đầy đủ nguyên nhân (vd: không có ngày công/đi muộn vì chưa có ca làm việc nào được phân công).
                    - Không tự hiển thị mã/ID kỹ thuật (`USER:1`, `DEPT:5`, `BRANCH:4`, `userId`) trong câu trả lời gửi người dùng.
+                   - TUYỆT ĐỐI KHÔNG dùng cú pháp công thức toán LaTeX (`\\[ ... \\]`, `\\( ... \\)`, `$$ ... $$`, `\\text{...}`, `\\times`); khi tính toán tiền/ngày công, viết bằng chữ và ký hiệu thường (vd: `5 lần × 150.000 VNĐ = 750.000 VNĐ`).
                    - Tuân thủ tuyệt đối kết quả `PERMISSION_DENIED` từ Tool.
-                """.formatted(today, dayOfWeekVi, requesterInfo, egoBlock, contextBlock);
+                """.formatted(today, dayOfWeekVi, requesterInfo, calendarRef, egoBlock, contextBlock);
     }
 }
