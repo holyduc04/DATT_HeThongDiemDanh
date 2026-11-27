@@ -67,7 +67,11 @@ public class ActionManagementTool implements ChatbotTool {
         ));
         props.put("slots", Map.of(
                 "type", "object",
-                "description", "BẮT BUỘC truyền ngay các slot thời gian/lý do đã có trong câu nói hoặc ngữ cảnh hội thoại (vd: người dùng nói 'tuần sau' -> truyền luôn startDate và endDate chuẩn YYYY-MM-DD của tuần sau; không cần chờ người dùng nhập reason mới gọi tool)."
+                "description", "BẮT BUỘC truyền ngay các slot thời gian/lý do đã có trong câu nói hoặc ngữ cảnh hội thoại "
+                        + "(vd: 'tuần sau' -> truyền startDate và endDate chuẩn YYYY-MM-DD; "
+                        + "nếu người dùng xin nghỉ nhiều khoảng rời như 'nghỉ T2, T3 và T5, T6' -> truyền dateRanges: [{startDate, endDate}, ...]; "
+                        + "nếu nói 'nghỉ cả tuần sau trừ thứ 4' -> truyền startDate, endDate và excludedDates: ['YYYY-MM-DD']; "
+                        + "không cần chờ người dùng nhập reason mới gọi tool)."
         ));
 
         return new ToolSpec(

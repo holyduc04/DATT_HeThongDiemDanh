@@ -18,4 +18,9 @@ public interface LeaveRequestDayRepository extends JpaRepository<LeaveRequestDay
             "AND d.leaveRequest.status IN ('PENDING', 'APPROVED') AND (:excludeId IS NULL OR d.leaveRequest.id <> :excludeId)")
     long countReservedAnnualDays(@Param("userId") Long userId, @Param("year") Integer year,
                                  @Param("excludeId") Long excludeId);
+
+    @Query("SELECT d FROM LeaveRequestDay d WHERE d.leaveDate BETWEEN :startDate AND :endDate " +
+            "AND d.countsAgainstPeriod = true AND d.leaveRequest.status IN ('PENDING', 'APPROVED')")
+    List<LeaveRequestDay> findActiveDaysBetween(@Param("startDate") LocalDate startDate,
+                                                @Param("endDate") LocalDate endDate);
 }

@@ -3,11 +3,14 @@ package com.attendance.module.leave.service;
 import com.attendance.module.leave.dto.PublicHolidayDTO;
 import com.attendance.exception.AppException;
 import com.attendance.enums.ErrorCode;
+import com.attendance.module.leave.model.LeaveRequestDay;
 import com.attendance.module.leave.model.PublicHoliday;
 import com.attendance.enums.AccountStatus;
+import com.attendance.module.leave.repository.LeaveRequestDayRepository;
 import com.attendance.module.leave.repository.PublicHolidayRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,6 +24,9 @@ import java.util.stream.Collectors;
 public class PublicHolidayService {
 
     private final PublicHolidayRepository holidayRepository;
+
+    @Autowired(required = false)
+    private LeaveRequestDayRepository leaveRequestDayRepository;
 
     public List<PublicHolidayDTO.Response> getAllHolidays() {
         return holidayRepository.findAllByOrderByStartDateAsc().stream()
@@ -62,6 +68,7 @@ public class PublicHolidayService {
 
         PublicHoliday saved = holidayRepository.save(holiday);
         log.info("Them ngay nghi le moi: {} ({} -> {})", saved.getHolidayName(), saved.getStartDate(), saved.getEndDate());
+        exemptOverlappingLeaveDays(saved);
         return fromEntity(saved);
     }
 
@@ -94,6 +101,7 @@ public class PublicHolidayService {
 
         PublicHoliday updated = holidayRepository.save(existing);
         log.info("Cap nhat ngay nghi le: ID {} - {}", updated.getId(), updated.getHolidayName());
+        exemptOverlappingLeaveDays(updated);
         return fromEntity(updated);
     }
 
@@ -146,7 +154,37 @@ public class PublicHolidayService {
         List<PublicHoliday> saved = holidayRepository.saveAll(toSave);
         log.info("Đã đồng bộ {} kỳ nghỉ lễ vào public_holidays từ Policy id={} ('{}')",
                 saved.size(), policy.getId(), policy.getTitle());
+        for (PublicHoliday h : saved) {
+            exemptOverlappingLeaveDays(h);
+        }
         return saved;
+    }
+
+    /**
+     * Hậu kiểm (Case 12): Khi ngày lễ mới được thêm/cập nhật/đồng bộ từ Policy sau khi nhân viên đã nộp
+     * hoặc đã được duyệt đơn nghỉ phép, tự động gỡ miễn trừ các dòng {@code leave_request_days} trùng ngày lễ
+     * để hoàn lại quỹ phép năm ngay lập tức.
+     */
+    @Transactional
+    public int exemptOverlappingLeaveDays(PublicHoliday holiday) {
+        if (leaveRequestDayRepository == null || holiday == null
+                || holiday.getStatus() != AccountStatus.ACTIVE
+                || holiday.getStartDate() == null || holiday.getEndDate() == null) {
+            return 0;
+        }
+        List<LeaveRequestDay> overlapping = leaveRequestDayRepository
+                .findActiveDaysBetween(holiday.getStartDate(), holiday.getEndDate());
+        if (overlapping == null || overlapping.isEmpty()) {
+            return 0;
+        }
+        for (LeaveRequestDay day : overlapping) {
+            day.setCountsAgainstPeriod(false);
+            day.setPayType("HOLIDAY_EXEMPT");
+        }
+        leaveRequestDayRepository.saveAll(overlapping);
+        log.info("Đã tự động miễn trừ và hoàn quỹ phép cho {} ngày nghỉ phép trùng ngày lễ '{}' ({} -> {})",
+                overlapping.size(), holiday.getHolidayName(), holiday.getStartDate(), holiday.getEndDate());
+        return overlapping.size();
     }
 
     @Transactional

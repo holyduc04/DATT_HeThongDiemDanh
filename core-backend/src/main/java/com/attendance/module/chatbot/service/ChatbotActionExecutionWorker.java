@@ -1,6 +1,9 @@
 package com.attendance.module.chatbot.service;
 
 import com.attendance.enums.ApprovalStatus;
+import com.attendance.enums.ErrorCode;
+import com.attendance.enums.LeavePayPolicy;
+import com.attendance.exception.AppException;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.chatbot.engine.action.ActionContract;
@@ -12,6 +15,7 @@ import com.attendance.module.chatbot.model.ChatbotActionJob;
 import com.attendance.module.chatbot.repository.ChatbotActionJobRepository;
 import com.attendance.module.leave.model.LeaveRequest;
 import com.attendance.module.leave.repository.LeaveRequestRepository;
+import com.attendance.module.leave.service.AnnualLeaveService;
 import com.attendance.module.system.service.AuditLogService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -59,6 +63,9 @@ public class ChatbotActionExecutionWorker {
 
     @Autowired(required = false)
     private ApplicationEventPublisher eventPublisher;
+
+    @Autowired(required = false)
+    private AnnualLeaveService annualLeaveService;
 
     /**
      * Tạo bản ghi Job và đẩy vào hàng đợi thực thi hoặc chuyển sang chờ đồng thuận đối tác.
@@ -210,31 +217,86 @@ public class ChatbotActionExecutionWorker {
         }
     }
 
+    @SuppressWarnings("unchecked")
     private Long executeCreateLeaveRequest(ChatbotActionJob job) throws Exception {
         User user = userRepository.findById(job.getUserId())
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy người dùng ID: " + job.getUserId()));
 
         Map<String, Object> map = objectMapper.readValue(job.getPayload(), new TypeReference<Map<String, Object>>() {});
-        String startDateStr = (String) map.get("startDate");
-        String endDateStr = (String) map.get("endDate");
-        String reason = (String) map.getOrDefault("reason", "Tạo qua Chatbot AI");
-        String leaveTypeName = (String) map.getOrDefault("leaveTypeName", "Nghỉ phép năm");
+        String reason = String.valueOf(map.getOrDefault("reason", "Tạo qua Chatbot AI"));
+        String defaultLeaveTypeName = String.valueOf(map.getOrDefault("leaveTypeName", "Nghỉ phép năm"));
+        boolean defaultAcceptUnpaid = Boolean.TRUE.equals(map.get("acceptUnpaidExcess"));
 
-        LocalDate start = (startDateStr != null) ? LocalDate.parse(startDateStr) : LocalDate.now();
-        LocalDate end = (endDateStr != null) ? LocalDate.parse(endDateStr) : start;
+        java.util.List<Map<String, Object>> segments = new java.util.ArrayList<>();
+        Object rawSegments = map.get("effectiveSegments");
+        if (rawSegments instanceof java.util.List<?> list && !list.isEmpty()) {
+            for (Object item : list) {
+                if (item instanceof Map<?, ?> segMap) {
+                    segments.add((Map<String, Object>) segMap);
+                }
+            }
+        }
+        if (segments.isEmpty()) {
+            Map<String, Object> single = new java.util.LinkedHashMap<>();
+            single.put("startDate", map.get("startDate"));
+            single.put("endDate", map.get("endDate"));
+            single.put("leaveTypeName", defaultLeaveTypeName);
+            single.put("acceptUnpaidExcess", defaultAcceptUnpaid);
+            segments.add(single);
+        }
 
-        LeaveRequest leave = LeaveRequest.builder()
-                .user(user)
-                .type(leaveTypeName)
-                .requestKind("LEAVE")
-                .startDate(Date.valueOf(start))
-                .endDate(Date.valueOf(end))
-                .reason(reason)
-                .status(ApprovalStatus.PENDING)
-                .build();
+        java.util.List<Long> createdIds = new java.util.ArrayList<>();
+        for (Map<String, Object> seg : segments) {
+            String startDateStr = seg.get("startDate") != null ? String.valueOf(seg.get("startDate")) : null;
+            String endDateStr = seg.get("endDate") != null ? String.valueOf(seg.get("endDate")) : startDateStr;
+            String segLeaveType = seg.get("leaveTypeName") != null
+                    ? String.valueOf(seg.get("leaveTypeName"))
+                    : defaultLeaveTypeName;
+            boolean segAcceptUnpaid = Boolean.TRUE.equals(seg.get("acceptUnpaidExcess")) || defaultAcceptUnpaid;
 
-        LeaveRequest saved = leaveRequestRepository.save(leave);
-        return saved.getId();
+            LocalDate start = (startDateStr != null && !startDateStr.isBlank()) ? LocalDate.parse(startDateStr) : LocalDate.now();
+            LocalDate end = (endDateStr != null && !endDateStr.isBlank()) ? LocalDate.parse(endDateStr) : start;
+            if (end.isBefore(start)) {
+                LocalDate tmp = start;
+                start = end;
+                end = tmp;
+            }
+
+            // Chốt chặn cứng lớp 2: chống trùng đơn hiện có
+            long overlap = leaveRequestRepository.countOverlappingRequests(user.getId(), Date.valueOf(start), Date.valueOf(end));
+            if (overlap > 0) {
+                throw new AppException(ErrorCode.LEAVE_DATE_OVERLAPPING,
+                        "Đã có đơn nghỉ phép trùng khoảng ngày " + start + " -> " + end);
+            }
+
+            String payPolicy = segLeaveType.toLowerCase(java.util.Locale.ROOT).contains("không hưởng lương")
+                    || segLeaveType.toLowerCase(java.util.Locale.ROOT).contains("không lương")
+                    ? LeavePayPolicy.NGHI_KHONG_LUONG.value()
+                    : LeavePayPolicy.NGHI_PHEP.value();
+
+            LeaveRequest leave = LeaveRequest.builder()
+                    .user(user)
+                    .type(segLeaveType)
+                    .requestKind("LEAVE")
+                    .payPolicy(payPolicy)
+                    .acceptUnpaidExcess(segAcceptUnpaid)
+                    .acceptUnpaidLeave(LeavePayPolicy.NGHI_KHONG_LUONG.value().equals(payPolicy))
+                    .startDate(Date.valueOf(start))
+                    .endDate(Date.valueOf(end))
+                    .reason(reason)
+                    .status(ApprovalStatus.PENDING)
+                    .build();
+
+            // Chốt chặn cứng lớp 2: phân bổ từng ngày qua AnnualLeaveService.allocate (tự loại ngày lễ & bảo vệ quỹ phép năm)
+            if (annualLeaveService != null) {
+                annualLeaveService.allocate(leave);
+            }
+
+            LeaveRequest saved = leaveRequestRepository.save(leave);
+            createdIds.add(saved.getId());
+        }
+        log.info("[CHATBOT_ACTION] Đã tạo {} đơn nghỉ phép cho user={} (ids={})", createdIds.size(), user.getId(), createdIds);
+        return createdIds.isEmpty() ? null : createdIds.get(0);
     }
 
     private Long executeBookAppointmentRequest(ChatbotActionJob job) {

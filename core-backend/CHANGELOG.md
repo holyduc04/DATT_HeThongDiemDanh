@@ -1,5 +1,17 @@
 # Core Backend Changelog
 
+2026-11-27 ; Feat - Hỗ Trợ Đa Khoảng Ngày Nghỉ (`dateRanges` / `excludedDates`), Cắt Gọn Ngày Lễ 2 Đầu, Chốt Chặn `allocate` & Tự Động Hoàn Quỹ Phép Năm Khi Có Thông Báo Nghỉ Lễ Mới
+
+#### Mô tả:
+- **`ActionManagementTool`, `ActionDependencyEvaluator`, `LeaveRequestContract`:**
+  - Hỗ trợ `dateRanges` (nhiều khoảng ngày rời nhau) và `excludedDates` (ngày nhân viên vẫn đi làm xen giữa), tự chuẩn hóa gộp khoảng giao/liền kề, chạy `AtomicScheduleSegmenter` từng đoạn và tự động cắt gọn (trim) ngày nghỉ lễ/cuối tuần/nghỉ ca ở 2 đầu (giữ nguyên 1 đơn nếu lễ nằm lọt giữa để tránh duyệt đơn lẻ).
+  - Kiểm tra quỹ phép năm theo từng năm (vắt qua 2 năm dương lịch), phân bổ cộng dồn giữa các đoạn (đoạn trước dùng phép năm, phần vượt chuyển nghỉ không lương), tính thời hạn báo trước theo ngày làm việc thực tế sớm nhất, và chặn cứng khi có đoạn trùng đơn đã nộp.
+- **`ChatbotActionExecutionWorker`:** Khi thực thi `CREATE_LEAVE_REQUEST`, duyệt `effectiveSegments` tạo lần lượt từng bản ghi `LeaveRequest`, chốt chặn cứng kiểm tra `countOverlappingRequests` và gọi `AnnualLeaveService.allocate(leave)` ngay lúc nộp để bảo vệ quỹ phép năm ở lớp 2.
+- **`PublicHolidayService` & `LeaveRequestDayRepository`:** Bổ sung hậu kiểm `exemptOverlappingLeaveDays(PublicHoliday)` (khi HR thêm/sửa/đồng bộ thông báo nghỉ lễ *sau* khi nhân viên đã nộp đơn, tự động đổi các `leave_request_days` trùng ngày lễ sang `HOLIDAY_EXEMPT`, `countsAgainstPeriod = false` để hoàn quỹ phép năm ngay lập tức).
+- **Kiểm thử:** Thêm `MultiRangeLeaveActionTest` bao phủ các case tách khoảng, cắt gọn ngày lễ, quỹ phép thiếu 1 phần, chặn trùng đơn và hoàn quỹ phép tự động.
+
+---
+
 2026-11-27 ; Feat - Liên Kết Khóa Ngoại Nullable `public_holidays.source_policy_id -> policies.id` (`V90`) & Đồng Bộ Ngày Nghỉ Lễ Hưởng Lương Trên `WorkingDayService` / `ScheduleQueryTool` / `PayrollQueryTool`
 
 #### Mô tả:
