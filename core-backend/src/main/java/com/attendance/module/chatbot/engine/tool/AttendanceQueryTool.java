@@ -363,10 +363,16 @@ public class AttendanceQueryTool implements ChatbotTool, DomainContextContributo
                 Date.valueOf(start), Date.valueOf(end), List.of(targetUserId));
         Set<LocalDate> workingDates = new HashSet<>();
         int lateCount = 0;
+        int earlyLeaveCount = 0;
+        int forgotCheckoutCount = 0;
+        int absentCount = 0;
+        int onTimeCompleteCount = 0;
+        List<String> statusLabels = new ArrayList<>();
         if (rows != null) {
             for (Attendance a : rows) {
                 if (a.getDate() == null) continue;
                 AttendanceStatus st = a.getStatus();
+                statusLabels.add(formatStatus(st));
                 if (a.getCheckInTime() != null
                         || st == AttendanceStatus.ON_TIME
                         || st == AttendanceStatus.LATE
@@ -379,12 +385,30 @@ public class AttendanceQueryTool implements ChatbotTool, DomainContextContributo
                 if (st == AttendanceStatus.LATE || st == AttendanceStatus.LATE_AND_EARLY_LEAVE) {
                     lateCount++;
                 }
+                if (st == AttendanceStatus.EARLY_LEAVE || st == AttendanceStatus.LATE_AND_EARLY_LEAVE) {
+                    earlyLeaveCount++;
+                }
+                if (st == AttendanceStatus.FORGOT_CHECKOUT
+                        || (a.getCheckInTime() != null && a.getCheckOutTime() == null && st != AttendanceStatus.ON_TIME)) {
+                    forgotCheckoutCount++;
+                }
+                if (st == AttendanceStatus.ABSENT) {
+                    absentCount++;
+                }
+                if (st == AttendanceStatus.ON_TIME && a.getCheckInTime() != null && a.getCheckOutTime() != null) {
+                    onTimeCompleteCount++;
+                }
             }
         }
         Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("period", start + ".." + end);
         summary.put("workingDays", workingDates.size());
         summary.put("lateCount", lateCount);
+        summary.put("earlyLeaveCount", earlyLeaveCount);
+        summary.put("forgotCheckoutCount", forgotCheckoutCount);
+        summary.put("absentCount", absentCount);
+        summary.put("onTimeCompleteCount", onTimeCompleteCount);
+        summary.put("statusSummary", statusLabels.isEmpty() ? "Chưa chấm công" : String.join(", ", statusLabels));
         return Optional.of(summary);
     }
 

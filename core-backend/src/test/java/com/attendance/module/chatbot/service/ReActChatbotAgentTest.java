@@ -407,4 +407,71 @@ class ReActChatbotAgentTest {
         assertEquals("OK", unitNode.get("status").asText());
         assertEquals(2, unitNode.get("unitSummary").get("totalEmployees").asInt());
     }
+
+    @Test
+    @DisplayName("9. ActionContract.evaluatePrerequisites: Duyệt DAG bắc cầu trên Blackboard (SCHEDULE -> LEAVE -> ATTENDANCE -> PAYROLL) không cần hardcode ACTION_* vào enrichesDomains")
+    void shouldEvaluateActionContractPrerequisitesViaTransitiveCausalBlackboard() {
+        var scheduleRepo = mock(com.attendance.module.schedule.repository.UserShiftScheduleRepository.class);
+        var leaveRepo = mock(com.attendance.module.leave.repository.LeaveRequestRepository.class);
+        ChatbotQuerySupport support = new ChatbotQuerySupport(new ObjectMapper());
+        ReflectionTestUtils.setField(support, "userRepository", userRepository);
+        ReflectionTestUtils.setField(support, "dataScopeService", dataScopeService);
+
+        ScheduleQueryTool scheduleTool = new ScheduleQueryTool(support);
+        ReflectionTestUtils.setField(scheduleTool, "userShiftScheduleRepository", scheduleRepo);
+        LeaveQueryTool leaveTool = new LeaveQueryTool(support);
+        ReflectionTestUtils.setField(leaveTool, "leaveRequestRepository", leaveRepo);
+
+        var coordinator = new com.attendance.module.chatbot.engine.tool.DomainContextCoordinator(
+                List.of(scheduleTool, leaveTool, attendanceTool, payrollTool), support);
+
+        var explanationContract = new com.attendance.module.chatbot.engine.action.contract.AttendanceExplanationContract(coordinator);
+        var shiftChangeContract = new com.attendance.module.chatbot.engine.action.contract.ShiftChangeRequestContract(coordinator);
+        var payrollAdjContract = new com.attendance.module.chatbot.engine.action.contract.PayrollAdjustmentContract(coordinator);
+
+        // Case 1: Ngày 2026-11-15 nhân viên không có ca làm việc (scheduledShiftDays == 0)
+        // -> Đơn giải trình trả NO_ACTION_NEEDED; Đơn đổi ca trả FATAL_GUARD_REJECTED
+        when(scheduleRepo.findByUserIdAndScheduleDateBetween(eq(4L), any(), any())).thenReturn(List.of());
+        when(leaveRepo.findByUserIdOrderByCreatedAtDesc(4L)).thenReturn(List.of());
+
+        var expNoShift = explanationContract.evaluatePrerequisites(employee,
+                Map.of("attendanceDate", "2026-11-15", "reason", "Quên chấm công"));
+        assertTrue(expNoShift.noActionNeeded(), "Ngày không có ca không cần tạo đơn giải trình");
+        assertTrue(expNoShift.advisoryFactText().contains("chưa được phân công ca làm việc"));
+
+        var shiftNoBase = shiftChangeContract.evaluatePrerequisites(employee,
+                Map.of("targetDate", "2026-11-15", "requestedShift", "Ca Chiều"));
+        assertFalse(shiftNoBase.valid(), "Ngày chưa có ca gốc không thể tạo đơn xin đổi ca");
+
+        // Case 2: Ngày 2026-11-16 có ca Hành chính và đã chấm công Đúng giờ đủ giờ vào/ra -> Đơn giải trình trả NO_ACTION_NEEDED
+        var shiftEntity = new com.attendance.module.schedule.model.Shift();
+        shiftEntity.setShiftName("Ca Hành chính");
+        var schedRow = new com.attendance.module.schedule.model.UserShiftSchedule();
+        schedRow.setScheduleDate(java.sql.Date.valueOf("2026-11-16"));
+        schedRow.setShift(shiftEntity);
+        when(scheduleRepo.findByUserIdAndScheduleDateBetween(eq(4L),
+                eq(java.sql.Date.valueOf("2026-11-16")), eq(java.sql.Date.valueOf("2026-11-16"))))
+                .thenReturn(List.of(schedRow));
+
+        var onTimeAtt = new com.attendance.module.attendance.model.Attendance();
+        onTimeAtt.setDate(java.sql.Date.valueOf("2026-11-16"));
+        onTimeAtt.setStatus(com.attendance.enums.AttendanceStatus.ON_TIME);
+        onTimeAtt.setCheckInTime(java.sql.Timestamp.valueOf("2026-11-16 07:55:00"));
+        onTimeAtt.setCheckOutTime(java.sql.Timestamp.valueOf("2026-11-16 17:35:00"));
+        when(attendanceRepository.findByDateBetweenAndUserIdIn(
+                eq(java.sql.Date.valueOf("2026-11-16")), eq(java.sql.Date.valueOf("2026-11-16")), eq(List.of(4L))))
+                .thenReturn(List.of(onTimeAtt));
+
+        var expOnTime = explanationContract.evaluatePrerequisites(employee,
+                Map.of("attendanceDate", "2026-11-16", "reason", "Kiểm tra lại công"));
+        assertTrue(expOnTime.noActionNeeded(), "Đã chấm công đúng giờ đầy đủ thì không cần gửi đơn giải trình");
+
+        // Case 3: Kỳ lương 10/2026 không có ca, không có ngày công và chưa phát hành phiếu lương -> Đơn điều chỉnh lương trả NO_ACTION_NEEDED
+        when(attendanceRepository.findByDateBetweenAndUserIdIn(
+                eq(java.sql.Date.valueOf("2026-10-01")), eq(java.sql.Date.valueOf("2026-10-31")), eq(List.of(4L))))
+                .thenReturn(List.of());
+        var payAdjNoData = payrollAdjContract.evaluatePrerequisites(employee,
+                Map.of("payPeriod", "10/2026", "discrepancyType", "Thiếu ngày công"));
+        assertTrue(payAdjNoData.noActionNeeded(), "Kỳ lương không phát sinh ca, công và phiếu lương thì không cần lập đơn điều chỉnh");
+    }
 }

@@ -233,15 +233,21 @@ public class ScheduleQueryTool implements ChatbotTool, DomainContextContributor 
         List<UserShiftSchedule> schedules = userShiftScheduleRepository.findByUserIdAndScheduleDateBetween(
                 targetUserId, Date.valueOf(start), Date.valueOf(end));
         Set<LocalDate> shiftDates = new HashSet<>();
+        List<String> shiftNames = new ArrayList<>();
         if (schedules != null) {
             for (UserShiftSchedule s : schedules) {
                 if (s.getScheduleDate() != null && s.getShift() != null) {
                     shiftDates.add(s.getScheduleDate().toLocalDate());
+                    String sName = s.getShift().getShiftName();
+                    if (sName != null && !sName.isBlank() && !shiftNames.contains(sName)) {
+                        shiftNames.add(sName);
+                    }
                 }
             }
         }
         Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("scheduledShiftDays", shiftDates.size());
+        summary.put("shiftNames", shiftNames);
         summary.put("note", shiftDates.isEmpty()
                 ? "Không có ca làm việc nào được phân công trong khoảng " + start + " đến " + end + "."
                 : "Có " + shiftDates.size() + " ngày được phân công ca làm việc trong khoảng " + start + " đến " + end + ".");

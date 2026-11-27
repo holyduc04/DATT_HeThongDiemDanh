@@ -67,12 +67,12 @@ public class ActionManagementTool implements ChatbotTool {
         ));
         props.put("slots", Map.of(
                 "type", "object",
-                "description", "Tùy chọn: các slot đã trích xuất sẵn (vd: startDate, endDate, reason dạng YYYY-MM-DD)."
+                "description", "BẮT BUỘC truyền ngay các slot thời gian/lý do đã có trong câu nói hoặc ngữ cảnh hội thoại (vd: người dùng nói 'tuần sau' -> truyền luôn startDate và endDate chuẩn YYYY-MM-DD của tuần sau; không cần chờ người dùng nhập reason mới gọi tool)."
         ));
 
         return new ToolSpec(
                 TOOL_NAME,
-                "Khởi tạo, kiểm tra điều kiện 2 chiều, thu thập thông tin còn thiếu hoặc xác nhận các loại đơn hệ thống hỗ trợ:\n" + summary,
+                "BẮT BUỘC GỌI NGAY khi người dùng muốn xin nghỉ (kể cả hỏi 'tôi muốn xin nghỉ tuần sau có được không'), đổi ca, giải trình chấm công, điều chỉnh lương hoặc đặt lịch hẹn. Tool này tự động kiểm tra lịch phân ca & điều kiện tiên quyết trong DB cho toàn bộ khoảng ngày:\n" + summary,
                 Map.of(
                         "type", "object",
                         "properties", props,

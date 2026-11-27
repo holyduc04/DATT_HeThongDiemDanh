@@ -337,14 +337,27 @@ public class GenericActionNluService {
             } catch (Exception ignored) { }
         }
         if (result.isEmpty()) {
-            // [UNICODE_NORMALIZE] Chuẩn hóa không dấu để bắt mọi cách gõ có dấu lẫn không dấu (ngày mai / ngay mai / ngay kia / hom nay / hom qua)
+            // [UNICODE_NORMALIZE] Chuẩn hóa không dấu để bắt mọi cách gõ có dấu lẫn không dấu (tuần sau / tuần này / ngày mai / hôm nay / hôm qua)
             String ascii = java.text.Normalizer.normalize(lower, java.text.Normalizer.Form.NFD)
                     .replaceAll("\\p{InCombiningDiacriticalMarks}+", "")
                     .replace('đ', 'd');
-            if (ascii.contains("ngay kia") || ascii.contains("ngay mot")) result.add(today.plusDays(2));
-            else if (ascii.contains("ngay mai") || ascii.matches(".*\\bmai\\b.*")) result.add(today.plusDays(1));
-            else if (ascii.contains("hom nay")) result.add(today);
-            else if (ascii.contains("hom qua")) result.add(today.minusDays(1));
+            LocalDate weekStart = today.with(java.time.DayOfWeek.MONDAY);
+            LocalDate weekEnd = today.with(java.time.DayOfWeek.SUNDAY);
+            if (ascii.contains("tuan sau") || ascii.contains("tuan toi") || ascii.contains("tuan ke tiep")) {
+                result.add(weekStart.plusWeeks(1));
+                result.add(weekEnd.plusWeeks(1));
+            } else if (ascii.contains("tuan nay")) {
+                result.add(weekStart);
+                result.add(weekEnd);
+            } else if (ascii.contains("ngay kia") || ascii.contains("ngay mot")) {
+                result.add(today.plusDays(2));
+            } else if (ascii.contains("ngay mai") || ascii.matches(".*\\bmai\\b.*")) {
+                result.add(today.plusDays(1));
+            } else if (ascii.contains("hom nay")) {
+                result.add(today);
+            } else if (ascii.contains("hom qua")) {
+                result.add(today.minusDays(1));
+            }
         }
         return result;
     }

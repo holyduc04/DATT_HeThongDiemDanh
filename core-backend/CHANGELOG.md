@@ -1,5 +1,25 @@
 # Core Backend Changelog
 
+2026-11-27 ; Feat & Fix - Chuẩn Hóa `WorkingDayService` (Mặc Định T2–T6, Thứ 7 Động Theo Thông Báo `Policy` Của Tháng) & Công Chuẩn Động Trên `PayrollQueryTool`
+
+#### Mô tả:
+- **`WorkingDayService`:** Đổi mặc định từ `1,2,3,4,5,6` về `1,2,3,4,5` (Thứ 2 – Thứ 6; Thứ 7 và Chủ Nhật mặc định nghỉ). Khi kiểm tra Thứ 7, tự động tra các Thông báo/Quy chế (`policies.isActive = true`) đang có hiệu lực cho ngày/tháng đó (hỗ trợ cả liệt kê ngày cụ thể `dd/MM/yyyy` lẫn tuần trong tháng `tuần 1, 3`). Bổ sung `countWorkingDaysInMonth(month, year)` và unit test `WorkingDayServiceTest`.
+- **`PayrollQueryTool`:** Thay hằng số cứng `standardWorkingDays = 22` bằng `workingDayService.countWorkingDaysInMonth(month, year)`.
+- **`ActionDependencyEvaluator`, `UnifiedAgentOrchestrator`, `ActionManagementTool`, `GenericActionNluService`:** Hiển thị đầy đủ khoảng ngày `startDate..endDate`, hỗ trợ tách khoảng ngày *"tuần sau"* / *"tuần này"*, và bắt buộc gọi `manage_action` ngay khi hỏi/tạo đơn.
+
+---
+
+2026-11-27 ; Feat & Fix - Duyệt DAG Nhân-Quả Bắc Cầu Trên `DomainContextCoordinator` Cho Toàn Bộ `ActionContract` (`AttendanceExplanationContract`, `ShiftChangeRequestContract`, `PayrollAdjustmentContract`) (`86/86 PASS`)
+
+#### Mô tả:
+- **`DomainContextCoordinator` & `PayrollQueryTool`:**
+  - Nâng cấp `resolveCausalPreconditions` và bổ sung `resolveCausalChainIncludingSelf` để duyệt ngược DAG bắc cầu (`SCHEDULE = 10 -> LEAVE = 20 -> ATTENDANCE = 30 -> PAYROLL = 40`) mà hoàn toàn không cần khai báo mã đơn từ (`ACTION_*`) vào `enrichesDomains()` của các core domain.
+  - Cho `PayrollQueryTool` cài đặt `DomainContextContributor` (`domain = "PAYROLL"`, `causalOrder = 40`).
+- **`AttendanceExplanationContract`, `ShiftChangeRequestContract`, `PayrollAdjustmentContract`:**
+  - Nối `evaluatePrerequisites` thẳng vào chuỗi nhân-quả trên Blackboard tương ứng với domain gốc của từng loại đơn (`ATTENDANCE`, `LEAVE`, `PAYROLL`) để tự động chặn tạo đơn khi chưa có ca làm việc gốc, đã có đơn nghỉ phép được duyệt, đã chấm công đúng giờ đầy đủ hoặc kỳ lương chưa phát sinh dữ liệu.
+
+---
+
 2026-11-27 ; Feat & Refactor - Đồ Thị Phả Hệ Mệnh Đề Quy Chế (`supersededByChunkId`), Bóc Tách Mệnh Đề Nguyên Tử Không Hardcode & Truy Vết Xuôi/Ngược Trên `OrgGraphSnapshot` / `PolicyVectorMemoryCache` (`85/85 PASS`)
 
 #### Mô tả:

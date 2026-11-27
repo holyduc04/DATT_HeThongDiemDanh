@@ -164,14 +164,22 @@ public class ActionDependencyEvaluator {
             managerEmail = user.getBranch().getManager().getEmail();
         }
 
-        // 7. Soạn bài tư vấn súc tích, tự nhiên và đúng sự thật
+        // 7. Soạn bài tư vấn súc tích, tự nhiên và đúng sự thật cho cả 1 ngày lẫn khoảng nhiều ngày (startDate..endDate)
         StringBuilder advisory = new StringBuilder();
+        boolean isRange = !startDate.equals(endDate);
+        String periodLabel = isRange
+                ? String.format("trong toàn bộ khoảng thời gian từ ngày **%s** đến ngày **%s**",
+                        startDate.format(DATE_FMT), endDate.format(DATE_FMT))
+                : String.format("vào ngày **%s**", startDate.format(DATE_FMT));
 
         if (allHoles || !hasShift) {
-            advisory.append(String.format("Chào bạn, hệ thống kiểm tra thấy ngày **%s** bạn **chưa có ca làm việc nào được phân công** trên hệ thống.\n\n",
-                    startDate.format(DATE_FMT)));
-            advisory.append("🎉 **Bạn không cần phải nộp đơn xin nghỉ** vì bạn không có ca làm việc vào ngày này, và sẽ không bị trừ ngày phép hay tính nghỉ không hưởng lương.\n\n");
-            advisory.append(String.format("Nếu cần trao đổi thêm với quản lý, bạn có thể liên hệ trực tiếp **%s** (%s).",
+            advisory.append(String.format(
+                    "Chào bạn, hệ thống đã kiểm tra toàn bộ lịch phân ca %s và thấy rằng bạn **chưa có bất kỳ ca làm việc nào được phân công** trong suốt khoảng thời gian này.\n\n",
+                    periodLabel));
+            advisory.append(String.format(
+                    "🎉 **Bạn không cần phải nộp đơn xin nghỉ** cho bất kỳ ngày nào %s, và sẽ không bị trừ ngày phép hay tính nghỉ không hưởng lương.\n\n",
+                    isRange ? String.format("từ **%s** đến **%s**", startDate.format(DATE_FMT), endDate.format(DATE_FMT)) : "vào ngày này"));
+            advisory.append(String.format("Nếu cần trao đổi thêm về lịch phân ca với quản lý, bạn có thể liên hệ trực tiếp **%s** (%s).",
                     managerName, managerEmail));
             return DependencyCheckReport.builder()
                     .eligible(false)
@@ -194,8 +202,11 @@ public class ActionDependencyEvaluator {
                     .build();
         }
 
-        advisory.append(String.format("Chào bạn, ngày mai (**%s**) bạn có lịch làm việc theo ca **%s** (%s).\n",
-                startDate.format(DATE_FMT), shiftName, shiftTime));
+        advisory.append(String.format("Chào bạn, %s bạn có lịch làm việc theo ca **%s** (%s) với **%d ngày làm việc thực tế**.\n",
+                periodLabel, shiftName, shiftTime, deductibleDays));
+        if (holeNote != null && !holeNote.isBlank()) {
+            advisory.append(String.format("• **Các ngày không có ca (được miễn trừ không tính nghỉ):** %s.\n", holeNote));
+        }
 
         if (outOfBalance) {
             advisory.append(String.format("• **Số dư phép năm:** Hiện còn **%d ngày**, nên theo quy chế đơn này sẽ tính là **%s**.\n",

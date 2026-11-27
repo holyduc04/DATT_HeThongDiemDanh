@@ -26,7 +26,7 @@ import java.util.*;
 @Slf4j
 @Component
 @RequiredArgsConstructor
-public class PayrollQueryTool implements ChatbotTool {
+public class PayrollQueryTool implements ChatbotTool, DomainContextContributor {
 
     public static final String TOOL_NAME = "query_payroll";
     public static final String DOMAIN = "PAYROLL";
@@ -50,6 +50,9 @@ public class PayrollQueryTool implements ChatbotTool {
 
     @Autowired(required = false)
     private DomainContextCoordinator domainContextCoordinator;
+
+    @Autowired(required = false)
+    private com.attendance.module.leave.service.WorkingDayService workingDayService;
 
     @Override
     public String getName() {
@@ -126,7 +129,10 @@ public class PayrollQueryTool implements ChatbotTool {
         out.put("status", "OK");
         out.put("user", support.buildUserBrief(target));
         out.put("period", Map.of("month", month, "year", year));
-        out.put("standardWorkingDays", 22);
+        int standardWorkingDays = workingDayService != null
+                ? workingDayService.countWorkingDaysInMonth(month, year)
+                : 22;
+        out.put("standardWorkingDays", standardWorkingDays);
         if (contractBase != null) {
             out.put("contractBaseSalaryVnd", contractBase);
         }
@@ -192,5 +198,62 @@ public class PayrollQueryTool implements ChatbotTool {
                         .filter(Optional::isPresent)
                         .map(Optional::get)
                         .findFirst());
+    }
+
+    @Override
+    public String domain() {
+        return DOMAIN;
+    }
+
+    @Override
+    public Set<String> requiredInputKeys() {
+        return Set.of(
+                DomainContextRequest.KEY_USER_ID,
+                DomainContextRequest.KEY_MONTH,
+                DomainContextRequest.KEY_YEAR
+        );
+    }
+
+    @Override
+    public String requiredPermission() {
+        return "payroll:read";
+    }
+
+    @Override
+    public Set<String> enrichesDomains() {
+        return Set.of();
+    }
+
+    @Override
+    public int causalOrder() {
+        return 40;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<Map<String, Object>> contribute(DomainContextRequest request) {
+        if (request == null || request.executionContext() == null) {
+            return Optional.empty();
+        }
+        Long targetUserId = request.getLong(DomainContextRequest.KEY_USER_ID);
+        Integer month = request.getInt(DomainContextRequest.KEY_MONTH);
+        Integer year = request.getInt(DomainContextRequest.KEY_YEAR);
+        if (targetUserId == null || month == null || year == null) {
+            return Optional.empty();
+        }
+        User currentUser = request.executionContext().getCurrentUser();
+        if (!support.canAccessPrivateUser(targetUserId, currentUser, "payroll:read")) {
+            return Optional.empty();
+        }
+        Optional<PayrollLine> lineOpt = findLatestPayrollLine(targetUserId, month, year);
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("period", String.format("%02d/%d", month, year));
+        summary.put("payslipIssued", lineOpt.isPresent());
+        lineOpt.ifPresent(line -> {
+            if (line.getNetSalary() != null) {
+                summary.put("netSalaryVnd", line.getNetSalary());
+            }
+        });
+        return Optional.of(summary);
     }
 }

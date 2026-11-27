@@ -81,7 +81,7 @@ public class DomainContextCoordinator {
     }
 
     /**
-     * Tự động phát hiện và thu thập các Domain tiền điều kiện nhân-quả cho {@code callerDomain}
+     * Tự động phát hiện và thu thập các Domain tiền điều kiện nhân-quả (bắc cầu trên DAG) cho {@code callerDomain}
      * dựa trên diễn biến thực tế {@code currentTurnAttributes}.
      * Module gọi không cần biết tên các module phụ thuộc.
      */
@@ -89,19 +89,62 @@ public class DomainContextCoordinator {
             ToolExecutionContext executionContext,
             String callerDomain,
             Map<String, Object> currentTurnAttributes) {
-        if (executionContext == null || callerDomain == null || callerDomain.isBlank()) {
+        return resolveCausalGraph(executionContext, callerDomain, currentTurnAttributes, false);
+    }
+
+    /**
+     * Thu thập toàn bộ chuỗi nhân-quả bắc cầu trên DAG dẫn tới {@code targetDomain} VÀ bao gồm cả chính {@code targetDomain}
+     * theo đúng thứ tự {@link DomainContextContributor#causalOrder()} tăng dần.
+     * Dùng cho các tác vụ/đơn từ thuộc một Domain mà hoàn toàn không cần sửa {@code enrichesDomains()} của các Contributor.
+     */
+    public Map<String, Object> resolveCausalChainIncludingSelf(
+            ToolExecutionContext executionContext,
+            String targetDomain,
+            Map<String, Object> currentTurnAttributes) {
+        return resolveCausalGraph(executionContext, targetDomain, currentTurnAttributes, true);
+    }
+
+    private Map<String, Object> resolveCausalGraph(
+            ToolExecutionContext executionContext,
+            String targetDomain,
+            Map<String, Object> currentTurnAttributes,
+            boolean includeTargetSelf) {
+        if (executionContext == null || targetDomain == null || targetDomain.isBlank()) {
             return Map.of();
         }
-        String normCaller = callerDomain.trim().toUpperCase(Locale.ROOT);
-        List<String> matchedDomains = resolveContributors().values().stream()
-                .filter(c -> !normCaller.equalsIgnoreCase(c.domain()))
-                .filter(c -> c.enrichesDomains() != null && c.enrichesDomains().stream()
-                        .anyMatch(d -> normCaller.equalsIgnoreCase(d)))
+        String normTarget = targetDomain.trim().toUpperCase(Locale.ROOT);
+        Map<String, DomainContextContributor> all = resolveContributors();
+
+        // Duyệt ngược DAG bắc cầu: tìm mọi Contributor làm tiền điều kiện trực tiếp hoặc gián tiếp cho targetDomain
+        Set<String> visited = new LinkedHashSet<>();
+        Deque<String> queue = new ArrayDeque<>();
+        queue.add(normTarget);
+        if (includeTargetSelf && all.containsKey(normTarget)) {
+            visited.add(normTarget);
+        }
+
+        while (!queue.isEmpty()) {
+            String curr = queue.poll();
+            for (DomainContextContributor c : all.values()) {
+                String cDom = c.domain().trim().toUpperCase(Locale.ROOT);
+                if (cDom.equals(curr)) continue;
+                boolean feedsCurr = c.enrichesDomains() != null && c.enrichesDomains().stream()
+                        .anyMatch(d -> curr.equalsIgnoreCase(d));
+                if (feedsCurr && visited.add(cDom)) {
+                    queue.add(cDom);
+                }
+            }
+        }
+
+        List<String> orderedDomains = visited.stream()
+                .map(all::get)
+                .filter(Objects::nonNull)
                 .sorted(Comparator.comparingInt(DomainContextContributor::causalOrder))
                 .map(c -> c.domain().trim().toUpperCase(Locale.ROOT))
                 .distinct()
                 .toList();
-        return collectLinkedContext(executionContext, matchedDomains, currentTurnAttributes);
+
+        return collectLinkedContext(executionContext, orderedDomains, currentTurnAttributes);
     }
 
     public Map<String, Object> collectLinkedContext(
