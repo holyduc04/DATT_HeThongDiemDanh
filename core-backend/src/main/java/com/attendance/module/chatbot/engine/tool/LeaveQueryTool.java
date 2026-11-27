@@ -149,14 +149,29 @@ public class LeaveQueryTool implements ChatbotTool, DomainContextContributor {
     }
 
     @Override
+    public String requiredPermission() {
+        return "leave:read";
+    }
+
+    @Override
+    public Set<String> enrichesDomains() {
+        return Set.of("ATTENDANCE");
+    }
+
+    @Override
+    public int causalOrder() {
+        return 20;
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public Optional<Map<String, Object>> contribute(DomainContextRequest request) {
         if (request == null || request.executionContext() == null) {
             return Optional.empty();
         }
-        Long targetUserId = request.getLong("userId");
-        LocalDate start = request.getDate("startDate");
-        LocalDate end = request.getDate("endDate");
+        Long targetUserId = request.getLong(DomainContextRequest.KEY_USER_ID);
+        LocalDate start = request.getDate(DomainContextRequest.KEY_START_DATE);
+        LocalDate end = request.getDate(DomainContextRequest.KEY_END_DATE);
         if (targetUserId == null || start == null) {
             return Optional.empty();
         }

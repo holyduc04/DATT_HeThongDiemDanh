@@ -29,6 +29,7 @@ import java.util.*;
 public class PayrollQueryTool implements ChatbotTool {
 
     public static final String TOOL_NAME = "query_payroll";
+    public static final String DOMAIN = "PAYROLL";
 
     private final ChatbotQuerySupport support;
 
@@ -151,11 +152,13 @@ public class PayrollQueryTool implements ChatbotTool {
                             : "Đang trong chu kỳ tính công tháng " + month + "/" + year + ", chưa chốt phiếu lương."
             ));
             if (domainContextCoordinator != null) {
-                LocalDate attEnd = ym.equals(YearMonth.from(today)) ? today : ym.atEndOfMonth();
-                Map<String, Object> linked = domainContextCoordinator.collectLinkedContext(
+                Map<String, Object> linked = domainContextCoordinator.resolveCausalPreconditions(
                         context,
-                        List.of("ATTENDANCE"),
-                        Map.of("userId", target.getId(), "startDate", ym.atDay(1), "endDate", attEnd));
+                        DOMAIN,
+                        Map.of(
+                                DomainContextRequest.KEY_USER_ID, target.getId(),
+                                DomainContextRequest.KEY_MONTH, month,
+                                DomainContextRequest.KEY_YEAR, year));
                 if (!linked.isEmpty()) {
                     out.put("linkedDomainContext", linked);
                 }

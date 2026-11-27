@@ -1,5 +1,23 @@
 # Core Backend Changelog
 
+2026-11-27 ; Refactor (Architecture) - Khuôn Cố Định Trên Domain (`requiredInputKeys`, `requiredPermission`, `enrichesDomains`, `causalOrder`) & Diễn Biến Tự Chiếu Trên Turn Blackboard (`83/83 PASS`)
+
+#### Mô tả:
+- **`DomainContextContributor` (Fixed Domain Spec):** Mỗi Domain tự khai báo cố định `requiredInputKeys()`, `requiredPermission()`, `enrichesDomains()` và `causalOrder()` (`SCHEDULE=10 -> LEAVE=20 -> ATTENDANCE=30 -> PAYROLL=40`). Các tool (`AttendanceQueryTool`, `PayrollQueryTool`) chỉ gọi `resolveCausalPreconditions(ctx, DOMAIN, ownFixedInputs)` mà hoàn toàn không cần biết tên các domain khác.
+- **`DomainContextRequest` (Dynamic Schema Projection):** Tự động chiếu (project) diễn biến hiện tại trên Board sang bộ khung cố định của Domain đích (vd: từ `{userId, month, year}` của `PAYROLL` tự sinh `{userId, startDate, endDate}` cho `ATTENDANCE`).
+- **`DomainContextCoordinator` & `ToolExecutionContext` (Centralized RBAC Gatekeeper trên Board):** Kiểm tra và cache tập trung quyền `(targetUserId, requiredPermission)` trên `permissionBlackboard` trước khi kích hoạt từng Contributor.
+
+---
+
+2026-11-26 ; Fix - Log Blackboard Hit/Miss, Kẹp `endDate <= today` Cho Chấm Công & Thứ Tự Nhân-Quả Liên-Domain (`83/83 PASS`)
+
+#### Mô tả:
+- **`DomainContextCoordinator`:** Ghi `log.info("[BLACKBOARD] domain={} hit={} attrs={} -> ...")` trên mỗi lần tra cứu Blackboard để theo dõi trực tiếp hit/miss trong runtime logs.
+- **`AttendanceQueryTool`:** Tự động kẹp `endDate` tối đa đến `today` (chấm công không vượt sang ngày tương lai) và đặt `linkedDomainContext` + `causalSummary` (trình bày nguyên nhân *chưa phân ca* trước kết luận *0 lần đi muộn*) lên đầu payload.
+- **`UnifiedAgentOrchestrator`:** Tách rõ `Tháng này (đến hôm nay)` vs `Cả tháng này` trong `Mốc lịch chuẩn` và bổ sung quy tắc trình bày theo chuỗi nhân-quả (`ORG_GRAPH -> SCHEDULE/LEAVE -> ATTENDANCE -> POLICY -> PAYROLL/ACTION`).
+
+---
+
 2026-11-26 ; Feat (Architecture) - Blackboard & Coordinator Liên-Domain Cô Lập (`DomainContextRequest`, `DomainContextContributor`, `DomainContextCoordinator`) & Chặn Hiển Thị LaTeX (`83/83 PASS`)
 
 #### Mô tả:

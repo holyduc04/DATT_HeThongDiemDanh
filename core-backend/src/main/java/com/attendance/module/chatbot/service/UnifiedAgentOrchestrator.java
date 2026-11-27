@@ -352,11 +352,12 @@ public class UnifiedAgentOrchestrator {
         java.time.YearMonth thisMonth = java.time.YearMonth.from(today);
         java.time.YearMonth lastMonth = thisMonth.minusMonths(1);
         String calendarRef = String.format(
-                "Mốc lịch chuẩn: Hôm qua=%s | Ngày mai=%s | Tuần này=%s..%s | Tuần sau=%s..%s | Tuần trước=%s..%s | Tháng này=%s..%s | Tháng trước=%s..%s.",
+                "Mốc lịch chuẩn: Hôm qua=%s | Ngày mai=%s | Tuần này=%s..%s | Tuần sau=%s..%s | Tuần trước=%s..%s | Tháng này (đến hôm nay)=%s..%s | Cả tháng này=%s..%s | Tháng trước=%s..%s.",
                 today.minusDays(1), today.plusDays(1),
                 weekStart, weekEnd,
                 nextWeekStart, nextWeekEnd,
                 lastWeekStart, lastWeekEnd,
+                thisMonth.atDay(1), today,
                 thisMonth.atDay(1), thisMonth.atEndOfMonth(),
                 lastMonth.atDay(1), lastMonth.atEndOfMonth());
         String requesterInfo = currentUser != null
@@ -397,8 +398,9 @@ public class UnifiedAgentOrchestrator {
                 4. QUY CHẾ & ĐƠN TỪ (NO SELF-REFUSAL):
                    - Mọi câu hỏi về quy chế, nội quy, mức phạt, chế độ, tình huống đi muộn/nghỉ phép -> BẮT BUỘC gọi `search_policy` và nêu rõ Tên văn bản + Ngày hiệu lực; dùng "thời gian linh hoạt đầu giờ" thay cho "thời gian ân hạn".
                    - Mọi yêu cầu tạo/xác nhận/hủy đơn (xin nghỉ phép, giải trình chấm công, đổi ca, đặt lịch hẹn, điều chỉnh lương) -> BẮT BUỘC gọi `manage_action`. TUYỆT ĐỐI KHÔNG tự ý từ chối yêu cầu xin nghỉ chỉ vì lịch sử cho thấy hết phép năm (hệ thống vẫn hỗ trợ nghỉ không lương, nghỉ ốm, nghỉ chế độ và chính `manage_action` sẽ kiểm tra điều kiện). Nếu loại đơn không có trong enum hỗ trợ, trả lời rõ hệ thống chưa hỗ trợ.
-                5. BẢO MẬT & TRÌNH BÀY:
-                   - Khi kết quả Tool có trường `linkedDomainContext` (ngữ cảnh liên-domain từ Blackboard như lịch ca/đơn nghỉ kèm chấm công, hoặc ngày công thực tế kèm lương), hãy tổng hợp tự nhiên vào câu trả lời để giải thích đầy đủ nguyên nhân (vd: không có ngày công/đi muộn vì chưa có ca làm việc nào được phân công).
+                5. BẢO MẬT & TRÌNH BÀY THEO THỨ TỰ NHÂN-QUẢ:
+                   - Luôn tôn trọng chuỗi nhân-quả nghiệp vụ: `ORG_GRAPH (định vị người/quản lý)` -> `SCHEDULE / LEAVE (tiền điều kiện ca trực & đơn nghỉ)` -> `ATTENDANCE (chấm công thực tế)` -> `POLICY (quy chế/mức phạt)` -> `PAYROLL / ACTION (lương / tạo đơn)`.
+                   - Khi kết quả Tool có `causalSummary` hoặc `linkedDomainContext`, trình bày **nguyên nhân trước -> kết luận sau** (vd: "Tính đến 26/11/2026, tháng này bạn chưa được phân công ca làm việc nào nên chưa phát sinh ngày công hay lần đi muộn nào").
                    - Không tự hiển thị mã/ID kỹ thuật (`USER:1`, `DEPT:5`, `BRANCH:4`, `userId`) trong câu trả lời gửi người dùng.
                    - TUYỆT ĐỐI KHÔNG dùng cú pháp công thức toán LaTeX (`\\[ ... \\]`, `\\( ... \\)`, `$$ ... $$`, `\\text{...}`, `\\times`); khi tính toán tiền/ngày công, viết bằng chữ và ký hiệu thường (vd: `5 lần × 150.000 VNĐ = 750.000 VNĐ`).
                    - Tuân thủ tuyệt đối kết quả `PERMISSION_DENIED` từ Tool.

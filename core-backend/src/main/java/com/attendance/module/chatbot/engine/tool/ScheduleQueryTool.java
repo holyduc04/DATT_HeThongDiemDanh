@@ -199,14 +199,29 @@ public class ScheduleQueryTool implements ChatbotTool, DomainContextContributor 
     }
 
     @Override
+    public String requiredPermission() {
+        return "schedule:read";
+    }
+
+    @Override
+    public Set<String> enrichesDomains() {
+        return Set.of("ATTENDANCE", "LEAVE");
+    }
+
+    @Override
+    public int causalOrder() {
+        return 10;
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public Optional<Map<String, Object>> contribute(DomainContextRequest request) {
         if (userShiftScheduleRepository == null || request == null || request.executionContext() == null) {
             return Optional.empty();
         }
-        Long targetUserId = request.getLong("userId");
-        LocalDate start = request.getDate("startDate");
-        LocalDate end = request.getDate("endDate");
+        Long targetUserId = request.getLong(DomainContextRequest.KEY_USER_ID);
+        LocalDate start = request.getDate(DomainContextRequest.KEY_START_DATE);
+        LocalDate end = request.getDate(DomainContextRequest.KEY_END_DATE);
         if (targetUserId == null || start == null) {
             return Optional.empty();
         }

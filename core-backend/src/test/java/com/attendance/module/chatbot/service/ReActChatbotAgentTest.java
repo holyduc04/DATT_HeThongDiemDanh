@@ -344,18 +344,31 @@ class ReActChatbotAgentTest {
         LeaveQueryTool leaveTool = new LeaveQueryTool(support);
         ReflectionTestUtils.setField(leaveTool, "leaveRequestRepository", leaveRepo);
 
-        DomainContextCoordinator coordinator = new DomainContextCoordinator(List.of(scheduleTool, leaveTool, attendanceTool));
+        DomainContextCoordinator coordinator = new DomainContextCoordinator(
+                List.of(scheduleTool, leaveTool, attendanceTool), support);
         ReflectionTestUtils.setField(attendanceTool, "domainContextCoordinator", coordinator);
+        ReflectionTestUtils.setField(payrollTool, "domainContextCoordinator", coordinator);
 
         ToolExecutionContext ctx = new ToolExecutionContext(employee, LocalDate.of(2026, 11, 26), Set.of(), null);
-        String firstJson = attendanceTool.execute(ctx, Map.of("self", true, "startDate", "2026-11-01", "endDate", "2026-11-26"));
+        // Truyền endDate=2026-11-30 (cuối tháng) -> AttendanceQueryTool phải tự kẹp về today=2026-11-26 và tạo causalSummary
+        String firstJson = attendanceTool.execute(ctx, Map.of("self", true, "startDate", "2026-11-01", "endDate", "2026-11-30"));
         var node = new ObjectMapper().readTree(firstJson);
+        assertEquals("2026-11-26", node.get("period").get("endDate").asText(), "Chấm công phải tự kẹp endDate tối đa đến today");
         assertEquals(0, node.get("linkedDomainContext").get("SCHEDULE").get("scheduledShiftDays").asInt());
         assertEquals(0, node.get("linkedDomainContext").get("LEAVE").get("approvedLeaveRequestsInPeriod").asInt());
+        assertTrue(node.get("causalSummary").asText().contains("chưa được phân công ca làm việc"),
+                "Phải có causalSummary nêu nguyên nhân (chưa có ca) trước kết luận (0 lần đi muộn)");
 
         // Gọi lần 2 trong cùng ToolExecutionContext -> Blackboard hit, không query lại scheduleRepo/leaveRepo
         attendanceTool.execute(ctx, Map.of("self", true, "startDate", "2026-11-01", "endDate", "2026-11-26"));
         verify(scheduleRepo, times(1)).findByUserIdAndScheduleDateBetween(eq(4L), any(), any());
         verify(leaveRepo, times(1)).findByUserIdOrderByCreatedAtDesc(4L);
+
+        // PayrollQueryTool chỉ truyền {userId, month=11, year=2026} (khuôn cố định của PAYROLL),
+        // Coordinator tự chiếu sang {userId, startDate=2026-11-01, endDate=2026-11-26} của ATTENDANCE!
+        String payrollJson = payrollTool.execute(ctx, Map.of("self", true, "month", 11, "year", 2026));
+        var payrollNode = new ObjectMapper().readTree(payrollJson);
+        assertEquals("2026-11-01..2026-11-26", payrollNode.get("linkedDomainContext").get("ATTENDANCE").get("period").asText());
+        assertEquals(0, payrollNode.get("linkedDomainContext").get("ATTENDANCE").get("workingDays").asInt());
     }
 }

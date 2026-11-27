@@ -94,6 +94,13 @@ public class AttendanceQueryTool implements ChatbotTool, DomainContextContributo
             start = end;
             end = tmp;
         }
+        // Chấm công thực tế chỉ tính tối đa đến ngày hiện tại (không lấy các ngày tương lai)
+        if (end.isAfter(today)) {
+            end = today;
+        }
+        if (start.isAfter(end)) {
+            start = end;
+        }
 
         Optional<User> targetOpt = support.resolveTargetUser(userId, self, userName, currentUser);
         if (targetOpt.isEmpty()) {
@@ -165,26 +172,49 @@ public class AttendanceQueryTool implements ChatbotTool, DomainContextContributo
         summary.put("earlyLeaveCount", earlyLeaveCount);
         summary.put("absentCount", absentCount);
 
+        Map<String, Object> linked = Map.of();
+        if (domainContextCoordinator != null && (workingDates.isEmpty() || records.isEmpty() || absentCount > 0)) {
+            linked = domainContextCoordinator.resolveCausalPreconditions(
+                    context,
+                    DOMAIN,
+                    Map.of(
+                            DomainContextRequest.KEY_USER_ID, target.getId(),
+                            DomainContextRequest.KEY_START_DATE, start,
+                            DomainContextRequest.KEY_END_DATE, end));
+        }
+
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("status", "OK");
         out.put("user", support.buildUserBrief(target));
         out.put("period", Map.of("startDate", start.toString(), "endDate", end.toString()));
-        out.put("summary", summary);
-        out.put("records", records);
-
-        if (domainContextCoordinator != null && (workingDates.isEmpty() || records.isEmpty() || absentCount > 0)) {
-            Map<String, Object> linked = domainContextCoordinator.collectLinkedContext(
-                    context,
-                    List.of("SCHEDULE", "LEAVE"),
-                    Map.of("userId", target.getId(), "startDate", start, "endDate", end));
-            if (!linked.isEmpty()) {
-                out.put("linkedDomainContext", linked);
+        if (!linked.isEmpty()) {
+            out.put("linkedDomainContext", linked);
+            String causal = buildCausalSummary(start, end, workingDates.size(), lateCount, linked);
+            if (causal != null) {
+                out.put("causalSummary", causal);
             }
         }
+        out.put("summary", summary);
+        out.put("records", records);
 
         String json = support.toJson(out);
         context.addDatabaseFact(json);
         return json;
+    }
+
+    @SuppressWarnings("unchecked")
+    private String buildCausalSummary(LocalDate start, LocalDate end, int workingDays, int lateCount, Map<String, Object> linked) {
+        if (workingDays > 0) return null;
+        Object schedObj = linked.get("SCHEDULE");
+        if (schedObj instanceof Map<?, ?> schedMap) {
+            Object shiftDays = schedMap.get("scheduledShiftDays");
+            if (shiftDays instanceof Number n && n.intValue() == 0) {
+                return String.format(
+                        "Tính từ %s đến %s, bạn chưa được phân công ca làm việc nào nên chưa phát sinh ngày công hay lần đi muộn nào (%d lần đi muộn).",
+                        start.format(ChatbotQuerySupport.DATE_FMT), end.format(ChatbotQuerySupport.DATE_FMT), lateCount);
+            }
+        }
+        return null;
     }
 
     @Override
@@ -193,14 +223,29 @@ public class AttendanceQueryTool implements ChatbotTool, DomainContextContributo
     }
 
     @Override
+    public String requiredPermission() {
+        return "attendance:read";
+    }
+
+    @Override
+    public Set<String> enrichesDomains() {
+        return Set.of("PAYROLL");
+    }
+
+    @Override
+    public int causalOrder() {
+        return 30;
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public Optional<Map<String, Object>> contribute(DomainContextRequest request) {
         if (attendanceRepository == null || request == null || request.executionContext() == null) {
             return Optional.empty();
         }
-        Long targetUserId = request.getLong("userId");
-        LocalDate start = request.getDate("startDate");
-        LocalDate end = request.getDate("endDate");
+        Long targetUserId = request.getLong(DomainContextRequest.KEY_USER_ID);
+        LocalDate start = request.getDate(DomainContextRequest.KEY_START_DATE);
+        LocalDate end = request.getDate(DomainContextRequest.KEY_END_DATE);
         if (targetUserId == null || start == null) {
             return Optional.empty();
         }
