@@ -54,6 +54,13 @@ public class PublicHoliday {
     @Enumerated(EnumType.STRING)
     private AccountStatus status = AccountStatus.ACTIVE;
 
+    /**
+     * Khóa ngoại tùy chọn (nullable) trỏ về văn bản Thông báo nghỉ lễ trong bảng {@code policies}.
+     * {@code NULL} nếu là ngày lễ cố định do quản trị viên nhập tay; khác {@code NULL} nếu được đồng bộ tự động từ Thông báo.
+     */
+    @Column(name = "source_policy_id")
+    private Long sourcePolicyId;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private Timestamp createdAt;

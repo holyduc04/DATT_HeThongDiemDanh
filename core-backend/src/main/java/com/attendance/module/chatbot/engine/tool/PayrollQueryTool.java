@@ -133,6 +133,19 @@ public class PayrollQueryTool implements ChatbotTool, DomainContextContributor {
                 ? workingDayService.countWorkingDaysInMonth(month, year)
                 : 22;
         out.put("standardWorkingDays", standardWorkingDays);
+        if (workingDayService != null) {
+            var holidaysInMonth = workingDayService.findActiveHolidaysInMonth(month, year);
+            if (!holidaysInMonth.isEmpty()) {
+                out.put("publicHolidaysInMonth", holidaysInMonth.stream()
+                        .map(h -> Map.of(
+                                "name", h.getHolidayName(),
+                                "startDate", h.getStartDate().toString(),
+                                "endDate", h.getEndDate().toString(),
+                                "paidHoliday", true
+                        ))
+                        .toList());
+            }
+        }
         if (contractBase != null) {
             out.put("contractBaseSalaryVnd", contractBase);
         }

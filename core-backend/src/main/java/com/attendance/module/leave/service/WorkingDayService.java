@@ -1,5 +1,8 @@
 package com.attendance.module.leave.service;
 
+import com.attendance.enums.AccountStatus;
+import com.attendance.module.leave.model.PublicHoliday;
+import com.attendance.module.leave.repository.PublicHolidayRepository;
 import com.attendance.module.system.model.Policy;
 import com.attendance.module.system.repository.PolicyRepository;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -9,6 +12,7 @@ import org.springframework.stereotype.Service;
 import java.text.Normalizer;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.MonthDay;
 import java.time.YearMonth;
 import java.util.*;
 import java.util.regex.Matcher;
@@ -28,6 +32,9 @@ public class WorkingDayService {
     @Autowired(required = false)
     private PolicyRepository policyRepository;
 
+    @Autowired(required = false)
+    private PublicHolidayRepository publicHolidayRepository;
+
     @Autowired
     public WorkingDayService(@Value("${attendance.working-days:1,2,3,4,5}") String workingDaysProp) {
         this.workingDays = Arrays.stream(workingDaysProp.split(","))
@@ -41,6 +48,12 @@ public class WorkingDayService {
     public WorkingDayService(String workingDaysProp, PolicyRepository policyRepository) {
         this(workingDaysProp);
         this.policyRepository = policyRepository;
+    }
+
+    public WorkingDayService(String workingDaysProp, PolicyRepository policyRepository, PublicHolidayRepository publicHolidayRepository) {
+        this(workingDaysProp);
+        this.policyRepository = policyRepository;
+        this.publicHolidayRepository = publicHolidayRepository;
     }
 
     /**
@@ -63,17 +76,82 @@ public class WorkingDayService {
     }
 
     /**
-     * Đếm số ngày làm việc tiêu chuẩn trong một tháng (dùng cho thống kê/hiển thị kỳ lương).
+     * Kiểm tra một ngày có nằm trong kỳ nghỉ Lễ / Tết đang ACTIVE của bảng {@code public_holidays} hay không
+     * (hỗ trợ cả ngày lễ cố định theo năm lẫn ngày lễ lặp hàng năm {@code isRecurringYearly = true}).
+     */
+    public Optional<PublicHoliday> findActiveHoliday(LocalDate date) {
+        if (date == null || publicHolidayRepository == null) {
+            return Optional.empty();
+        }
+        List<PublicHoliday> all = publicHolidayRepository.findAllByOrderByStartDateAsc();
+        if (all == null || all.isEmpty()) {
+            return Optional.empty();
+        }
+        for (PublicHoliday h : all) {
+            if (matchesActiveHoliday(date, h)) {
+                return Optional.of(h);
+            }
+        }
+        return Optional.empty();
+    }
+
+    public List<PublicHoliday> findActiveHolidaysInMonth(int month, int year) {
+        if (publicHolidayRepository == null) {
+            return List.of();
+        }
+        List<PublicHoliday> all = publicHolidayRepository.findAllByOrderByStartDateAsc();
+        if (all == null || all.isEmpty()) {
+            return List.of();
+        }
+        YearMonth ym = YearMonth.of(year, month);
+        List<PublicHoliday> matched = new ArrayList<>();
+        for (PublicHoliday h : all) {
+            if (h == null || h.getStatus() != AccountStatus.ACTIVE) continue;
+            for (LocalDate d = ym.atDay(1); !d.isAfter(ym.atEndOfMonth()); d = d.plusDays(1)) {
+                if (matchesActiveHoliday(d, h)) {
+                    matched.add(h);
+                    break;
+                }
+            }
+        }
+        return matched;
+    }
+
+    /**
+     * Ngày làm việc thực tế phải đi làm (là ngày làm việc theo lịch/thông báo VÀ không phải ngày nghỉ Lễ/Tết).
+     */
+    public boolean isEffectiveWorkingDay(LocalDate date) {
+        return isWorkingDay(date) && findActiveHoliday(date).isEmpty();
+    }
+
+    /**
+     * Đếm số ngày công chuẩn thực tế trong một tháng (đã cộng Thứ 7 theo thông báo và trừ ngày Lễ hưởng lương).
      */
     public int countWorkingDaysInMonth(int month, int year) {
         YearMonth ym = YearMonth.of(year, month);
         int count = 0;
         for (LocalDate d = ym.atDay(1); !d.isAfter(ym.atEndOfMonth()); d = d.plusDays(1)) {
-            if (isWorkingDay(d)) {
+            if (isEffectiveWorkingDay(d)) {
                 count++;
             }
         }
         return count;
+    }
+
+    private static boolean matchesActiveHoliday(LocalDate date, PublicHoliday holiday) {
+        if (date == null || holiday == null || holiday.getStatus() != AccountStatus.ACTIVE
+                || holiday.getStartDate() == null || holiday.getEndDate() == null) {
+            return false;
+        }
+        if (Boolean.TRUE.equals(holiday.getIsRecurringYearly())) {
+            MonthDay day = MonthDay.from(date);
+            MonthDay start = MonthDay.from(holiday.getStartDate());
+            MonthDay end = MonthDay.from(holiday.getEndDate());
+            return start.compareTo(end) <= 0
+                    ? day.compareTo(start) >= 0 && day.compareTo(end) <= 0
+                    : day.compareTo(start) >= 0 || day.compareTo(end) <= 0;
+        }
+        return !date.isBefore(holiday.getStartDate()) && !date.isAfter(holiday.getEndDate());
     }
 
     private boolean isScheduledWorkingSaturdayByPolicy(LocalDate saturday) {

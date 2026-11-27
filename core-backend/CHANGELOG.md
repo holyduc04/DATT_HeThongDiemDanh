@@ -1,5 +1,14 @@
 # Core Backend Changelog
 
+2026-11-27 ; Feat - Liên Kết Khóa Ngoại Nullable `public_holidays.source_policy_id -> policies.id` (`V90`) & Đồng Bộ Ngày Nghỉ Lễ Hưởng Lương Trên `WorkingDayService` / `ScheduleQueryTool` / `PayrollQueryTool`
+
+#### Mô tả:
+- **Database (`V90__add_source_policy_fk_to_public_holidays.sql`) & `PublicHoliday`:** Thêm cột khóa ngoại nullable `source_policy_id` trỏ tới `policies(id) ON DELETE CASCADE` (ngày lễ nhập tay giữ `NULL`, ngày lễ sinh từ Thông báo HR gắn `source_policy_id = policy.id`).
+- **`PublicHolidayService`, `PolicyService`, `PolicyActivationScheduler`:** Tự động đồng bộ khoảng ngày nghỉ lễ hưởng lương khi HR tạo/cập nhật/kích hoạt Thông báo nghỉ lễ, và tự gỡ khi ngừng áp dụng Thông báo (không ảnh hưởng các ngày lễ nhập tay có `source_policy_id IS NULL`).
+- **`WorkingDayService`, `ScheduleQueryTool`, `PayrollQueryTool`:** Nối `PublicHolidayRepository` vào `WorkingDayService` (`findActiveHoliday`, `findActiveHolidaysInMonth`, `isEffectiveWorkingDay`), tự trừ ngày lễ khỏi công chuẩn tháng `countWorkingDaysInMonth`, và hiển thị rõ ngày nghỉ lễ hưởng nguyên lương khi tra lịch/lương qua Chatbot.
+
+---
+
 2026-11-27 ; Feat & Fix - Chuẩn Hóa `WorkingDayService` (Mặc Định T2–T6, Thứ 7 Động Theo Thông Báo `Policy` Của Tháng) & Công Chuẩn Động Trên `PayrollQueryTool`
 
 #### Mô tả:

@@ -43,6 +43,9 @@ public class PolicyService {
     private final PolicyEmbeddingService policyEmbeddingService;
     private final SystemMetadataService systemMetadataService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.attendance.module.leave.service.PublicHolidayService publicHolidayService;
+
     @Transactional(readOnly = true)
     public List<PolicyDTO.Response> listVisible(Authentication authentication) {
         User currentUser = authenticatedUserService.getCurrentUser();
@@ -88,6 +91,9 @@ public class PolicyService {
         policy.setCreatedBy(actor);
         policy.setUpdatedBy(actor);
         Policy saved = policyRepository.save(policy);
+        if (saved.getEffectiveFrom() == null || !saved.getEffectiveFrom().isAfter(LocalDate.now())) {
+            syncHolidayAnnouncement(saved);
+        }
         try {
             policyEmbeddingService.indexPolicy(saved);
         } catch (Exception e) {
@@ -111,6 +117,11 @@ public class PolicyService {
         }
         policy.setUpdatedBy(actor);
         Policy saved = policyRepository.save(policy);
+        if (saved.getEffectiveFrom() == null || !saved.getEffectiveFrom().isAfter(LocalDate.now())) {
+            syncHolidayAnnouncement(saved);
+        } else if (publicHolidayService != null) {
+            publicHolidayService.removeBySourcePolicyId(saved.getId());
+        }
         try {
             policyEmbeddingService.indexPolicy(saved);
         } catch (Exception e) {
@@ -128,6 +139,13 @@ public class PolicyService {
         policy.setIsActive(false);
         policy.setUpdatedBy(actor);
         policyRepository.save(policy);
+        if (publicHolidayService != null) {
+            try {
+                publicHolidayService.removeBySourcePolicyId(id);
+            } catch (Exception e) {
+                log.warn("Không thể gỡ ngày lễ liên kết khi ngừng chính sách id={}: {}", id, e.getMessage());
+            }
+        }
         try {
             policyEmbeddingService.indexPolicy(policy);
         } catch (Exception e) {
@@ -135,6 +153,17 @@ public class PolicyService {
         }
         auditLogService.record("DEACTIVATE_POLICY", "Policy", id, actor,
                 auditValue(policy), "active=false");
+    }
+
+    public void syncHolidayAnnouncement(Policy policy) {
+        if (publicHolidayService == null || policy == null || policy.getId() == null) {
+            return;
+        }
+        try {
+            publicHolidayService.syncFromPolicy(policy);
+        } catch (Exception e) {
+            log.warn("Không thể đồng bộ thông báo nghỉ lễ từ chính sách id={}: {}", policy.getId(), e.getMessage());
+        }
     }
 
     @Transactional

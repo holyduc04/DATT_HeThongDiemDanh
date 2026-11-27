@@ -37,6 +37,9 @@ public class ScheduleQueryTool implements ChatbotTool, DomainContextContributor 
     @Autowired(required = false)
     private ShiftRepository shiftRepository;
 
+    @Autowired(required = false)
+    private com.attendance.module.leave.service.WorkingDayService workingDayService;
+
     @Override
     public String getName() {
         return TOOL_NAME;
@@ -154,6 +157,18 @@ public class ScheduleQueryTool implements ChatbotTool, DomainContextContributor 
             dayRow.put("date", cur.toString());
             dayRow.put("dayOfWeek", support.formatDayOfWeek(cur.getDayOfWeek()));
             dayRow.put("isDayOff", shifts.isEmpty());
+            if (workingDayService != null) {
+                var holidayOpt = workingDayService.findActiveHoliday(cur);
+                if (holidayOpt.isPresent()) {
+                    dayRow.put("isPublicHoliday", true);
+                    dayRow.put("holidayName", holidayOpt.get().getHolidayName());
+                    dayRow.put("dayType", "Nghỉ lễ hưởng nguyên lương");
+                } else if (shifts.isEmpty()) {
+                    dayRow.put("dayType", workingDayService.isWorkingDay(cur)
+                            ? "Chưa có ca phân công"
+                            : "Ngày nghỉ hàng tuần");
+                }
+            }
             dayRow.put("shifts", shifts);
             days.add(dayRow);
             cur = cur.plusDays(1);

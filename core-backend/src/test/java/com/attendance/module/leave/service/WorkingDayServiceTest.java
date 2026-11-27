@@ -74,4 +74,52 @@ class WorkingDayServiceTest {
         assertTrue(service.isWorkingDay(LocalDate.of(2026, 12, 19)), "Thứ 7 tuần 3 (19/12) là ngày làm việc");
         assertFalse(service.isWorkingDay(LocalDate.of(2026, 12, 26)), "Thứ 7 tuần 4 (26/12) là ngày nghỉ");
     }
+
+    @Test
+    @DisplayName("Liên kết source_policy_id: đồng bộ Thông báo nghỉ lễ sang public_holidays, bỏ qua quy chế OT thường và trừ ngày lễ khỏi công chuẩn tháng")
+    void policyHolidayLinkAndEffectiveWorkingDayCalculation() {
+        var holidayRepo = mock(com.attendance.module.leave.repository.PublicHolidayRepository.class);
+        var holidayService = new PublicHolidayService(holidayRepo);
+
+        Policy nationalDayNotice = Policy.builder()
+                .id(20L)
+                .title("Thông báo lịch nghỉ Lễ Quốc Khánh 2026")
+                .content("Toàn thể nhân viên được nghỉ hưởng nguyên lương từ ngày 02/09/2026 đến hết ngày 03/09/2026.")
+                .effectiveFrom(LocalDate.of(2026, 8, 20))
+                .isActive(true)
+                .build();
+
+        Policy genericOtPolicy = Policy.builder()
+                .id(1L)
+                .title("Quy chế Kiểm soát Thời gian Làm việc, Đi muộn và Làm thêm giờ (OT)")
+                .content("Điều 5. Tiền lương làm thêm giờ vào các ngày Lễ, Tết có hưởng lương được tính bằng 300%.")
+                .effectiveFrom(LocalDate.of(2026, 1, 1))
+                .isActive(true)
+                .build();
+
+        when(holidayRepo.saveAll(org.mockito.ArgumentMatchers.anyList())).thenAnswer(inv -> inv.getArgument(0));
+
+        // 1. Quy chế OT chung KHÔNG được sinh nhầm bản ghi nghỉ lễ
+        List<com.attendance.module.leave.model.PublicHoliday> ignored = holidayService.syncFromPolicy(genericOtPolicy);
+        assertTrue(ignored.isEmpty(), "Quy chế OT chung không được tạo nhầm dòng trong public_holidays");
+
+        // 2. Thông báo nghỉ Lễ Quốc Khánh sinh đúng 1 bản ghi gắn sourcePolicyId = 20L
+        List<com.attendance.module.leave.model.PublicHoliday> synced = holidayService.syncFromPolicy(nationalDayNotice);
+        assertEquals(1, synced.size());
+        com.attendance.module.leave.model.PublicHoliday h = synced.get(0);
+        assertEquals(20L, h.getSourcePolicyId());
+        assertEquals(LocalDate.of(2026, 9, 2), h.getStartDate());
+        assertEquals(LocalDate.of(2026, 9, 3), h.getEndDate());
+        assertEquals(2, h.getTotalDays());
+
+        // 3. WorkingDayService trừ 2 ngày lễ khỏi số ngày công chuẩn tháng 9/2026 (22 ngày T2-T6 -> còn 20 ngày công chuẩn)
+        PolicyRepository policyRepo = mock(PolicyRepository.class);
+        when(policyRepo.findAll()).thenReturn(List.of());
+        when(holidayRepo.findAllByOrderByStartDateAsc()).thenReturn(synced);
+        WorkingDayService workingDayService = new WorkingDayService("1,2,3,4,5", policyRepo, holidayRepo);
+
+        assertTrue(workingDayService.findActiveHoliday(LocalDate.of(2026, 9, 2)).isPresent());
+        assertFalse(workingDayService.isEffectiveWorkingDay(LocalDate.of(2026, 9, 2)), "Ngày nghỉ lễ không tính vào ngày phải đi làm");
+        assertEquals(20, workingDayService.countWorkingDaysInMonth(9, 2026), "Tháng 9/2026 (22 T2-T6 trừ 2 ngày lễ) phải còn 20 ngày công chuẩn");
+    }
 }

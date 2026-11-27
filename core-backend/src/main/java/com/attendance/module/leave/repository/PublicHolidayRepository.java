@@ -21,4 +21,8 @@ public interface PublicHolidayRepository extends JpaRepository<PublicHoliday, Lo
 
     @Query("SELECT h FROM PublicHoliday h WHERE h.status = 'ACTIVE' AND ((h.startDate BETWEEN :start AND :end) OR (h.endDate BETWEEN :start AND :end))")
     List<PublicHoliday> findHolidaysInRange(@Param("start") LocalDate start, @Param("end") LocalDate end);
+
+    List<PublicHoliday> findBySourcePolicyId(Long sourcePolicyId);
+
+    void deleteBySourcePolicyId(Long sourcePolicyId);
 }
