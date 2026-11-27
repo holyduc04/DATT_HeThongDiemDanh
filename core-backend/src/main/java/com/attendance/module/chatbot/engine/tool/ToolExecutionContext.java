@@ -39,7 +39,6 @@ public class ToolExecutionContext {
     private final AtomicBoolean anyDataObserved = new AtomicBoolean(false);
     private final AtomicReference<String> permissionDeniedMessage = new AtomicReference<>();
     private final ConcurrentHashMap<String, Optional<Map<String, Object>>> turnBlackboard = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, Boolean> permissionBlackboard = new ConcurrentHashMap<>();
     private volatile CompletableFuture<List<PolicyEmbeddingService.ScoredChunk>> prefetchedPolicyFuture;
     private volatile String prefetchedPolicyQuery;
 
@@ -74,16 +73,6 @@ public class ToolExecutionContext {
     public void putBlackboardEntry(String key, Optional<Map<String, Object>> value) {
         if (key != null && value != null) {
             turnBlackboard.put(key, value);
-        }
-    }
-
-    public Boolean getPermissionBlackboardEntry(String key) {
-        return key != null ? permissionBlackboard.get(key) : null;
-    }
-
-    public void putPermissionBlackboardEntry(String key, boolean allowed) {
-        if (key != null) {
-            permissionBlackboard.put(key, allowed);
         }
     }
 

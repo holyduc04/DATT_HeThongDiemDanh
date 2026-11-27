@@ -53,6 +53,14 @@ public class LeaveQueryTool implements ChatbotTool, DomainContextContributor {
                 "type", "string",
                 "description", "Họ tên nhân sự cần tra cứu (ưu tiên truyền userName khi câu hỏi nêu rõ tên người)."
         ));
+        props.put("departmentId", Map.of(
+                "type", "integer",
+                "description", "ID phòng ban (dùng khi cần thống kê đơn nghỉ phép của cả phòng ban)."
+        ));
+        props.put("branchId", Map.of(
+                "type", "integer",
+                "description", "ID chi nhánh (dùng khi cần thống kê đơn nghỉ phép của cả chi nhánh)."
+        ));
         props.put("startDate", Map.of(
                 "type", "string",
                 "description", "Tùy chọn lọc đơn nghỉ từ ngày YYYY-MM-DD."
@@ -80,10 +88,16 @@ public class LeaveQueryTool implements ChatbotTool, DomainContextContributor {
         boolean self = support.asBoolean(args.get("self"));
         Long userId = support.parsePositiveLong(args.get("userId"));
         String userName = support.asString(args.get("userName"));
+        Long departmentId = support.parsePositiveLong(args.get("departmentId"));
+        Long branchId = support.parsePositiveLong(args.get("branchId"));
         LocalDate today = context.getToday() != null ? context.getToday() : LocalDate.now();
         LocalDate start = support.parseDate(args.get("startDate"), null);
         LocalDate end = support.parseDate(args.get("endDate"), start);
         int year = start != null ? start.getYear() : today.getYear();
+
+        if (!self && userId == null && userName == null && (departmentId != null || branchId != null)) {
+            return executeUnitLeaveStats(context, currentUser, departmentId, branchId, start, end);
+        }
 
         Optional<User> targetOpt = support.resolveTargetUser(userId, self, userName, currentUser);
         if (targetOpt.isEmpty()) {
@@ -138,6 +152,71 @@ public class LeaveQueryTool implements ChatbotTool, DomainContextContributor {
         if (availableDays != null) out.put("annualLeaveAvailableDays", availableDays);
         out.put("requests", reqList);
 
+        String json = support.toJson(out);
+        context.addDatabaseFact(json);
+        return json;
+    }
+
+    private String executeUnitLeaveStats(
+            ToolExecutionContext context,
+            User currentUser,
+            Long departmentId,
+            Long branchId,
+            LocalDate start,
+            LocalDate end) {
+        boolean authorized = departmentId != null
+                ? support.canAccessDepartment(departmentId, currentUser, "leave:read")
+                : support.canAccessBranch(branchId, currentUser, "leave:read");
+        if (!authorized) {
+            String deniedMsg = "Bạn không có quyền xem thống kê nghỉ phép của đơn vị được yêu cầu.";
+            context.markPermissionDenied(deniedMsg);
+            return support.toJson(Map.of("status", "PERMISSION_DENIED", "message", deniedMsg));
+        }
+
+        List<User> unitUsers = support.resolveUsersInUnit(departmentId, branchId);
+        int approved = 0;
+        int pending = 0;
+        int rejected = 0;
+        List<Map<String, Object>> reqList = new ArrayList<>();
+
+        if (leaveRequestRepository != null) {
+            for (User u : unitUsers) {
+                List<LeaveRequest> list = leaveRequestRepository.findByUserIdOrderByCreatedAtDesc(u.getId());
+                if (list == null) continue;
+                for (LeaveRequest lr : list) {
+                    LocalDate lrStart = lr.getStartDate() != null ? lr.getStartDate().toLocalDate() : null;
+                    LocalDate lrEnd = lr.getEndDate() != null ? lr.getEndDate().toLocalDate() : lrStart;
+                    if (start != null && lrEnd != null && lrEnd.isBefore(start)) continue;
+                    if (end != null && lrStart != null && lrStart.isAfter(end)) continue;
+                    String st = lr.getStatus() != null ? lr.getStatus().name() : "UNKNOWN";
+                    if ("APPROVED".equalsIgnoreCase(st)) approved++;
+                    else if ("PENDING".equalsIgnoreCase(st)) pending++;
+                    else if ("REJECTED".equalsIgnoreCase(st)) rejected++;
+
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("id", lr.getId());
+                    row.put("fullName", u.getFullName());
+                    row.put("type", lr.getType());
+                    row.put("startDate", lrStart != null ? lrStart.toString() : null);
+                    row.put("endDate", lrEnd != null ? lrEnd.toString() : null);
+                    row.put("status", st);
+                    reqList.add(row);
+                }
+            }
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("status", "OK");
+        if (departmentId != null) out.put("departmentId", departmentId);
+        if (branchId != null) out.put("branchId", branchId);
+        out.put("unitSummary", Map.of(
+                "totalEmployees", unitUsers.size(),
+                "totalRequests", approved + pending + rejected,
+                "approvedCount", approved,
+                "pendingCount", pending,
+                "rejectedCount", rejected
+        ));
+        out.put("requests", reqList);
         String json = support.toJson(out);
         context.addDatabaseFact(json);
         return json;

@@ -136,6 +136,7 @@ class ReActChatbotAgentTest {
         ReflectionTestUtils.setField(graphService, "branchRepository", branchRepository);
         ReflectionTestUtils.setField(graphService, "departmentRepository", departmentRepository);
         ReflectionTestUtils.setField(graphService, "userRepository", userRepository);
+        ReflectionTestUtils.setField(graphService, "policyRepository", policyRepository);
 
         graphInspectTool = new OrgGraphInspectTool(graphService, support);
         ReflectionTestUtils.setField(graphInspectTool, "userRepository", userRepository);
@@ -370,5 +371,40 @@ class ReActChatbotAgentTest {
         var payrollNode = new ObjectMapper().readTree(payrollJson);
         assertEquals("2026-11-01..2026-11-26", payrollNode.get("linkedDomainContext").get("ATTENDANCE").get("period").asText());
         assertEquals(0, payrollNode.get("linkedDomainContext").get("ATTENDANCE").get("workingDays").asInt());
+    }
+
+    @Test
+    @DisplayName("8. Policy Catalog trên Graph & Thống kê Chấm công theo Phòng ban qua ResourceContext (không cache quyền theo lượt)")
+    void shouldInspectPolicyCatalogOnGraphAndEnforceDepartmentScopeOnUnitAttendanceStats() throws Exception {
+        Policy p1 = Policy.builder().id(1L).title("Quy chế Chấm công 2026").isActive(true)
+                .visibility(PolicyVisibility.PUBLIC).effectiveFrom(LocalDate.of(2026, 11, 1)).build();
+        Policy p2 = Policy.builder().id(2L).title("Quy chế Nội bộ Ban Giám đốc").isActive(true)
+                .visibility(PolicyVisibility.PUBLIC).effectiveFrom(LocalDate.of(2026, 11, 5)).build();
+        when(policyRepository.findAll()).thenReturn(List.of(p1, p2));
+        graphService.invalidate();
+
+        // Nhân viên chỉ được cấp quyền xem policyId=1 -> org_graph_inspect(type="POLICY") chỉ trả 1 quy chế
+        ToolExecutionContext policyCtx = new ToolExecutionContext(employee, LocalDate.of(2026, 11, 26), Set.of(1L), null);
+        String policyJson = graphInspectTool.execute(policyCtx, Map.of("type", "POLICY"));
+        var policyNode = new ObjectMapper().readTree(policyJson);
+        assertEquals("OK", policyNode.get("status").asText());
+        assertEquals(1, policyNode.get("matchedNodeCount").asInt());
+        assertEquals("Quy chế Chấm công 2026", policyNode.get("nodes").get(0).get("name").asText());
+
+        // Nhân viên thường hỏi thống kê chấm công cả Phòng Nhân sự (departmentId=11) -> bị chặn qua canAccessDepartment
+        when(dataScopeService.canAccessDepartment(11L, "attendance:read")).thenReturn(false);
+        ToolExecutionContext deniedUnitCtx = new ToolExecutionContext(employee, LocalDate.of(2026, 11, 26), Set.of(1L), null);
+        String deniedUnitJson = attendanceTool.execute(deniedUnitCtx,
+                Map.of("departmentId", 11, "startDate", "2026-11-01", "endDate", "2026-11-26"));
+        assertTrue(deniedUnitJson.contains("PERMISSION_DENIED"), deniedUnitJson);
+
+        // Trưởng phòng Nhân sự (hrMgr) có quyền canAccessDepartment(11L, "attendance:read") -> trả thống kê cả phòng
+        when(dataScopeService.canAccessDepartment(11L, "attendance:read")).thenReturn(true);
+        ToolExecutionContext mgrUnitCtx = new ToolExecutionContext(hrMgr, LocalDate.of(2026, 11, 26), Set.of(1L, 2L), null);
+        String okUnitJson = attendanceTool.execute(mgrUnitCtx,
+                Map.of("departmentId", 11, "startDate", "2026-11-01", "endDate", "2026-11-26"));
+        var unitNode = new ObjectMapper().readTree(okUnitJson);
+        assertEquals("OK", unitNode.get("status").asText());
+        assertEquals(2, unitNode.get("unitSummary").get("totalEmployees").asInt());
     }
 }

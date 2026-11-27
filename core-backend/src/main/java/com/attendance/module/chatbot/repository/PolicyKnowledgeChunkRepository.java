@@ -20,6 +20,10 @@ public interface PolicyKnowledgeChunkRepository extends JpaRepository<PolicyKnow
 
     List<PolicyKnowledgeChunk> findByIsActiveTrue();
 
+    List<PolicyKnowledgeChunk> findByEmbeddingProvider(String embeddingProvider);
+
+    List<PolicyKnowledgeChunk> findBySupersededByChunkIdIn(Collection<Long> chunkIds);
+
     @Query("SELECT c FROM PolicyKnowledgeChunk c WHERE c.policy.id IN :policyIds AND c.isActive = true")
     List<PolicyKnowledgeChunk> findByPolicyIdInAndIsActiveTrue(@Param("policyIds") Collection<Long> policyIds);
 

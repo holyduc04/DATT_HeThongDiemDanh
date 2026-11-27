@@ -16,6 +16,7 @@ public final class OrgGraphSnapshot {
     public static final String TYPE_USER = "USER";
     public static final String TYPE_JOB_TITLE = "JOB_TITLE";
     public static final String TYPE_SHIFT = "SHIFT";
+    public static final String TYPE_POLICY = "POLICY";
 
     public static final String REL_BELONGS_TO = "BELONGS_TO";
     public static final String REL_MEMBER_OF = "MEMBER_OF";
@@ -23,6 +24,7 @@ public final class OrgGraphSnapshot {
     public static final String REL_REPORTS_TO = "REPORTS_TO";
     public static final String REL_HAS_TITLE = "HAS_TITLE";
     public static final String REL_ASSIGNED_BRANCH = "ASSIGNED_BRANCH";
+    public static final String REL_AMENDS = "AMENDS";
 
     public record GraphNode(
             String id,
@@ -99,6 +101,10 @@ public final class OrgGraphSnapshot {
 
     public static String shiftNodeId(Long id) {
         return "SHIFT:" + id;
+    }
+
+    public static String policyNodeId(Long id) {
+        return "POLICY:" + id;
     }
 
     public GraphNode getNode(String id) {

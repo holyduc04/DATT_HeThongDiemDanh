@@ -88,10 +88,22 @@ public class PolicySearchTool implements ChatbotTool {
             return "NO_POLICY_MATCH: Không tìm thấy điều khoản quy chế nào khớp với '" + query + "' trong phạm vi quyền truy cập.";
         }
 
-        Map<Long, Policy> policyMap = (policyRepository != null)
-                ? policyRepository.findAllById(chunks.stream()
-                        .map(PolicyEmbeddingService.ScoredChunk::getPolicyId)
-                        .collect(Collectors.toSet()))
+        java.util.Set<Long> allInvolvedPolicyIds = new java.util.LinkedHashSet<>();
+        for (PolicyEmbeddingService.ScoredChunk chunk : chunks) {
+            if (chunk.getPolicyId() != null) {
+                allInvolvedPolicyIds.add(chunk.getPolicyId());
+            }
+            if (chunk.getSupersedesHistory() != null) {
+                for (PolicyEmbeddingService.SupersededClauseRef hist : chunk.getSupersedesHistory()) {
+                    if (hist != null && hist.getPolicyId() != null) {
+                        allInvolvedPolicyIds.add(hist.getPolicyId());
+                    }
+                }
+            }
+        }
+
+        Map<Long, Policy> policyMap = (policyRepository != null && !allInvolvedPolicyIds.isEmpty())
+                ? policyRepository.findAllById(allInvolvedPolicyIds)
                         .stream().collect(Collectors.toMap(Policy::getId, p -> p))
                 : Map.of();
 
@@ -106,7 +118,27 @@ public class PolicySearchTool implements ChatbotTool {
             String section = chunk.getSectionCode() != null && !chunk.getSectionCode().isBlank()
                     ? chunk.getSectionCode()
                     : "Điều khoản";
-            blocks.add(String.format("[%s%s - %s]\n%s", title, effective, section, chunk.getContent()));
+            StringBuilder blockBuilder = new StringBuilder();
+            blockBuilder.append(String.format("[%s%s - %s — ĐANG HIỆN HÀNH]\n%s", title, effective, section, chunk.getContent()));
+
+            if (chunk.getSupersedesHistory() != null && !chunk.getSupersedesHistory().isEmpty()) {
+                blockBuilder.append("\n↳ [LỊCH SỬ SỬA ĐỔI / THAY THẾ CỦA QUY ĐỊNH NÀY]:");
+                for (PolicyEmbeddingService.SupersededClauseRef hist : chunk.getSupersedesHistory()) {
+                    Policy oldPolicy = policyMap.get(hist.getPolicyId());
+                    String oldTitle = oldPolicy != null && oldPolicy.getTitle() != null
+                            ? oldPolicy.getTitle()
+                            : "Quy chế #" + hist.getPolicyId();
+                    String oldEffective = (oldPolicy != null && oldPolicy.getEffectiveFrom() != null)
+                            ? " (Hiệu lực từ " + oldPolicy.getEffectiveFrom().format(DATE_FMT) + ")"
+                            : "";
+                    String oldSec = hist.getSectionCode() != null ? hist.getSectionCode() : "Điều khoản cũ";
+                    String oldClean = hist.getCleanContent() != null ? hist.getCleanContent().replace("\n", " ") : hist.getTitle();
+                    blockBuilder.append(String.format("\n  - Thay thế cho: [%s%s - %s — ĐÃ HẾT HIỆU LỰC]: %s",
+                            oldTitle, oldEffective, oldSec, oldClean));
+                }
+            }
+
+            blocks.add(blockBuilder.toString());
             sources.add(ChatResponse.SourceItem.builder()
                     .policyId(chunk.getPolicyId())
                     .policyTitle(title)

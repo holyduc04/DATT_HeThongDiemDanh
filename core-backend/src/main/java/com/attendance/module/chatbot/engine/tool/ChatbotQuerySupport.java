@@ -11,6 +11,7 @@ import com.attendance.module.chatbot.engine.context.ConversationEntityMemory;
 import com.attendance.module.chatbot.engine.schema.EntitySchemaRegistry;
 import com.attendance.module.chatbot.engine.subject.EntityRef;
 import com.attendance.module.chatbot.engine.subject.EntityType;
+import com.attendance.security.ResourceContext;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -122,10 +123,55 @@ public class ChatbotQuerySupport {
     public boolean canAccessPrivateUser(Long targetUserId, User currentUser, String permission) {
         if (currentUser == null || targetUserId == null) return false;
         if (Objects.equals(targetUserId, currentUser.getId())) return true;
-        if ("ROLE_ADMIN".equalsIgnoreCase(currentUser.getRole()) || "ROLE_HR".equalsIgnoreCase(currentUser.getRole())) {
+        if (dataScopeService != null) {
+            if ( dataScopeService.canAccessUser(targetUserId, permission)) {
+                return true;
+            }
+        }
+        return "ROLE_ADMIN".equalsIgnoreCase(currentUser.getRole()) || "ROLE_HR".equalsIgnoreCase(currentUser.getRole());
+    }
+
+    public boolean canAccessDepartment(Long departmentId, User currentUser, String permission) {
+        if (currentUser == null || departmentId == null) return false;
+        if (dataScopeService != null && dataScopeService.canAccessDepartment(departmentId, permission)) {
             return true;
         }
-        return dataScopeService != null && dataScopeService.canAccessUser(targetUserId, permission);
+        return "ROLE_ADMIN".equalsIgnoreCase(currentUser.getRole()) || "ROLE_HR".equalsIgnoreCase(currentUser.getRole());
+    }
+
+    public boolean canAccessBranch(Long branchId, User currentUser, String permission) {
+        if (currentUser == null || branchId == null) return false;
+        if (dataScopeService != null) {
+            ResourceContext rc = ResourceContext.builder()
+                    .resourceKind("BRANCH")
+                    .resourceId(branchId)
+                    .branchId(branchId)
+                    .build();
+            if (dataScopeService.authorize(permission, rc)) {
+                return true;
+            }
+        }
+        return "ROLE_ADMIN".equalsIgnoreCase(currentUser.getRole()) || "ROLE_HR".equalsIgnoreCase(currentUser.getRole());
+    }
+
+    public List<User> resolveUsersInUnit(Long departmentId, Long branchId) {
+        if (userRepository == null) return List.of();
+        List<User> all = userRepository.findAll();
+        List<User> out = new ArrayList<>();
+        for (User u : all) {
+            if (u == null || u.getId() == null) continue;
+            if (departmentId != null) {
+                if (u.getDepartmentEntity() != null && Objects.equals(u.getDepartmentEntity().getId(), departmentId)) {
+                    out.add(u);
+                }
+            } else if (branchId != null) {
+                Branch eff = resolveEffectiveBranch(u);
+                if (eff != null && Objects.equals(eff.getId(), branchId)) {
+                    out.add(u);
+                }
+            }
+        }
+        return out;
     }
 
     public Optional<User> resolveTargetUser(Long userId, boolean self, User currentUser) {

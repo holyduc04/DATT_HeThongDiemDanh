@@ -55,6 +55,14 @@ public class AttendanceQueryTool implements ChatbotTool, DomainContextContributo
                 "type", "string",
                 "description", "Họ tên nhân sự cần xem (ưu tiên truyền userName khi câu hỏi nêu rõ tên người thay vì tự nhớ userId)."
         ));
+        props.put("departmentId", Map.of(
+                "type", "integer",
+                "description", "ID phòng ban (dùng khi hỏi thống kê chấm công của cả một phòng ban)."
+        ));
+        props.put("branchId", Map.of(
+                "type", "integer",
+                "description", "ID chi nhánh (dùng khi hỏi thống kê chấm công của cả một chi nhánh)."
+        ));
         props.put("startDate", Map.of(
                 "type", "string",
                 "description", "Ngày bắt đầu định dạng YYYY-MM-DD (vd: hỏi tháng 11/2026 -> '2026-11-01'; bỏ trống mặc định hôm nay)."
@@ -86,6 +94,8 @@ public class AttendanceQueryTool implements ChatbotTool, DomainContextContributo
         boolean self = support.asBoolean(args.get("self"));
         Long userId = support.parsePositiveLong(args.get("userId"));
         String userName = support.asString(args.get("userName"));
+        Long departmentId = support.parsePositiveLong(args.get("departmentId"));
+        Long branchId = support.parsePositiveLong(args.get("branchId"));
         LocalDate today = context.getToday() != null ? context.getToday() : LocalDate.now();
         LocalDate start = support.parseDate(args.get("startDate"), today);
         LocalDate end = support.parseDate(args.get("endDate"), start);
@@ -100,6 +110,10 @@ public class AttendanceQueryTool implements ChatbotTool, DomainContextContributo
         }
         if (start.isAfter(end)) {
             start = end;
+        }
+
+        if (!self && userId == null && userName == null && (departmentId != null || branchId != null)) {
+            return executeUnitAttendanceStats(context, currentUser, departmentId, branchId, start, end);
         }
 
         Optional<User> targetOpt = support.resolveTargetUser(userId, self, userName, currentUser);
@@ -197,6 +211,97 @@ public class AttendanceQueryTool implements ChatbotTool, DomainContextContributo
         out.put("summary", summary);
         out.put("records", records);
 
+        String json = support.toJson(out);
+        context.addDatabaseFact(json);
+        return json;
+    }
+
+    private String executeUnitAttendanceStats(
+            ToolExecutionContext context,
+            User currentUser,
+            Long departmentId,
+            Long branchId,
+            LocalDate start,
+            LocalDate end) {
+        boolean authorized = departmentId != null
+                ? support.canAccessDepartment(departmentId, currentUser, "attendance:read")
+                : support.canAccessBranch(branchId, currentUser, "attendance:read");
+        if (!authorized) {
+            String deniedMsg = "Bạn không có quyền xem thống kê dữ liệu chấm công của đơn vị được yêu cầu.";
+            context.markPermissionDenied(deniedMsg);
+            return support.toJson(Map.of("status", "PERMISSION_DENIED", "message", deniedMsg));
+        }
+
+        List<User> unitUsers = support.resolveUsersInUnit(departmentId, branchId);
+        if (unitUsers.isEmpty()) {
+            return support.toJson(Map.of("status", "EMPTY", "totalEmployees", 0,
+                    "message", "Không có nhân sự nào trong đơn vị được yêu cầu."));
+        }
+        List<Long> userIds = unitUsers.stream().map(User::getId).toList();
+        List<Attendance> rows = attendanceRepository.findByDateBetweenAndUserIdIn(
+                Date.valueOf(start), Date.valueOf(end), userIds);
+        if (rows == null) rows = List.of();
+
+        int totalWorkingRecords = 0;
+        int totalLate = 0;
+        int totalEarlyLeave = 0;
+        int totalAbsent = 0;
+        Map<Long, int[]> perUserCounts = new HashMap<>();
+        for (Attendance a : rows) {
+            if (a.getDate() == null || a.getUser() == null || a.getUser().getId() == null) continue;
+            Long uid = a.getUser().getId();
+            int[] c = perUserCounts.computeIfAbsent(uid, k -> new int[4]);
+            AttendanceStatus st = a.getStatus();
+            if (a.getCheckInTime() != null
+                    || st == AttendanceStatus.ON_TIME
+                    || st == AttendanceStatus.LATE
+                    || st == AttendanceStatus.EARLY_LEAVE
+                    || st == AttendanceStatus.LATE_AND_EARLY_LEAVE
+                    || st == AttendanceStatus.HALF_DAY
+                    || st == AttendanceStatus.REMOTE) {
+                c[0]++;
+                totalWorkingRecords++;
+            }
+            if (st == AttendanceStatus.LATE || st == AttendanceStatus.LATE_AND_EARLY_LEAVE) {
+                c[1]++;
+                totalLate++;
+            }
+            if (st == AttendanceStatus.EARLY_LEAVE || st == AttendanceStatus.LATE_AND_EARLY_LEAVE) {
+                c[2]++;
+                totalEarlyLeave++;
+            }
+            if (st == AttendanceStatus.ABSENT) {
+                c[3]++;
+                totalAbsent++;
+            }
+        }
+
+        List<Map<String, Object>> breakdown = new ArrayList<>(unitUsers.size());
+        for (User u : unitUsers) {
+            int[] c = perUserCounts.getOrDefault(u.getId(), new int[4]);
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("userId", u.getId());
+            item.put("fullName", u.getFullName());
+            item.put("workingDays", c[0]);
+            item.put("lateCount", c[1]);
+            item.put("earlyLeaveCount", c[2]);
+            item.put("absentCount", c[3]);
+            breakdown.add(item);
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("status", "OK");
+        if (departmentId != null) out.put("departmentId", departmentId);
+        if (branchId != null) out.put("branchId", branchId);
+        out.put("period", Map.of("startDate", start.toString(), "endDate", end.toString()));
+        out.put("unitSummary", Map.of(
+                "totalEmployees", unitUsers.size(),
+                "totalWorkingDays", totalWorkingRecords,
+                "totalLateCount", totalLate,
+                "totalEarlyLeaveCount", totalEarlyLeave,
+                "totalAbsentCount", totalAbsent
+        ));
+        out.put("employees", breakdown);
         String json = support.toJson(out);
         context.addDatabaseFact(json);
         return json;

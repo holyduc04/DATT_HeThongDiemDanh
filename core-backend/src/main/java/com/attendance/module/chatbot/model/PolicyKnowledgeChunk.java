@@ -64,6 +64,14 @@ public class PolicyKnowledgeChunk {
     @Column(name = "is_active", nullable = false)
     private Boolean isActive = true;
 
+    /**
+     * Con trỏ liên kết phả hệ điều khoản (Clause Supersession Pointer):
+     * Khi điều khoản này bị sửa đổi/thay thế bởi một điều khoản mới hơn cùng danh mục,
+     * trường này lưu ID của chunk mới thay thế nó (tạo chuỗi liên kết bắc cầu từ quy định cũ -> quy định hiện hành).
+     */
+    @Column(name = "superseded_by_chunk_id")
+    private Long supersededByChunkId;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private Timestamp createdAt;

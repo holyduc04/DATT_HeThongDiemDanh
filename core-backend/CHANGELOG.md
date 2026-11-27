@@ -1,5 +1,21 @@
 # Core Backend Changelog
 
+2026-11-27 ; Feat & Refactor - Đồ Thị Phả Hệ Mệnh Đề Quy Chế (`supersededByChunkId`), Bóc Tách Mệnh Đề Nguyên Tử Không Hardcode & Truy Vết Xuôi/Ngược Trên `OrgGraphSnapshot` / `PolicyVectorMemoryCache` (`85/85 PASS`)
+
+#### Mô tả:
+- **`PolicyKnowledgeChunk` & `PolicyKnowledgeChunkRepository`:** Thêm con trỏ phả hệ điều khoản `superseded_by_chunk_id` (`supersededByChunkId`) nối từ điều khoản cũ đã hết hiệu lực sang điều khoản mới thay thế nó.
+- **`PolicyEmbeddingService` (Zero-Hardcode Dynamic Atomic Clause Reconciliation):**
+  - Xóa bỏ toàn bộ các hàm hardcode từ khóa `isLateRule`/`isOtRule` và khắc phục lỗi nhiễm tiêu đề văn bản cha (`extractCleanClauseText`).
+  - Phân rã thân điều khoản thành danh sách Mệnh đề quy định nguyên tử (`decomposeIntoAtomicStatements`), đối chiếu tương đồng đơn vị định lượng + vector + từ vựng trên cấp mệnh đề con (`reconcileCategoryClauses`), và tự động đóng các điều khoản vỏ hành chính khi 100% điều khoản nội dung của văn bản cũ đã bị thay thế.
+- **`PolicyVectorMemoryCache` & `PolicySearchTool` (Forward & Backward Lineage Resolution):**
+  - Hỗ trợ truy vết xuôi (`resolveActiveRoot`) từ điều khoản cũ (`ARCHIVED`) theo chuỗi `supersededByChunkId` tới điều khoản hiện hành (`ACTIVE`) khi người dùng hỏi theo trí nhớ quy định cũ (vd: mức phạt 50.000đ).
+  - Đính kèm chuỗi phả hệ ngược (`collectTransitiveHistory` -> `↳ [LỊCH SỬ SỬA ĐỔI / THAY THẾ CỦA QUY ĐỊNH NÀY]`) ngay dưới điều khoản hiện hành.
+- **`OrgGraphSnapshot`, `OrganizationGraphService`, `OrgGraphInspectTool`:**
+  - Tự động loại bỏ khỏi tập `POLICY` hiện hành những văn bản đã bị thay thế 100% điều khoản (`activeClauses.isEmpty()`), gắn trạng thái `ACTIVE_FULL` / `PARTIALLY_AMENDED` / `ACTIVE_AMENDMENT`, dựng cạnh `POLICY:new --[AMENDS]--> POLICY:old` và trả kèm `activeCategoryCount`, `supersededHistoricalPolicies`.
+- **`ToolExecutionContext`, `DomainContextCoordinator`, `ChatbotQuerySupport`, `AttendanceQueryTool`, `LeaveQueryTool`:** Gỡ `permissionBlackboard`, kiểm quyền thống kê cấp phòng ban/chi nhánh trực tiếp qua `DataScopeService` (`ResourceContext`).
+
+---
+
 2026-11-27 ; Refactor (Architecture) - Khuôn Cố Định Trên Domain (`requiredInputKeys`, `requiredPermission`, `enrichesDomains`, `causalOrder`) & Diễn Biến Tự Chiếu Trên Turn Blackboard (`83/83 PASS`)
 
 #### Mô tả:

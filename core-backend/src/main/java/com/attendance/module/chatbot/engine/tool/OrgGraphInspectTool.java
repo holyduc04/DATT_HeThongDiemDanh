@@ -44,8 +44,8 @@ public class OrgGraphInspectTool implements ChatbotTool {
         Map<String, Object> props = new LinkedHashMap<>();
         props.put("type", Map.of(
                 "type", "string",
-                "enum", List.of("BRANCH", "DEPARTMENT", "USER", "JOB_TITLE", "SHIFT"),
-                "description", "Loại đỉnh trên đồ thị: BRANCH (chi nhánh), DEPARTMENT (phòng ban), USER (nhân sự), JOB_TITLE (chức danh), SHIFT (danh mục ca làm việc)."
+                "enum", List.of("BRANCH", "DEPARTMENT", "USER", "JOB_TITLE", "SHIFT", "POLICY"),
+                "description", "Loại đỉnh trên đồ thị: BRANCH (chi nhánh), DEPARTMENT (phòng ban), USER (nhân sự), JOB_TITLE (chức danh), SHIFT (danh mục ca làm việc), POLICY (danh mục các văn bản quy chế/chính sách hiện hành của công ty — dùng khi hỏi số lượng hoặc danh sách quy chế/chính sách)."
         ));
         props.put("nodeId", Map.of(
                 "type", "string",
@@ -74,7 +74,7 @@ public class OrgGraphInspectTool implements ChatbotTool {
 
         return new ToolSpec(
                 TOOL_NAME,
-                "Đọc Đồ thị Tổ chức (Chi nhánh, Phòng ban, Nhân sự, Chức danh, Ca chuẩn). Trả về từng đỉnh kèm đầy đủ vệ tinh quan hệ (thuộc chi nhánh nào, quản lý phòng nào, báo cáo cho ai, danh sách thành viên/phòng con).",
+                "Đọc Đồ thị Hệ thống (Chi nhánh, Phòng ban, Nhân sự, Chức danh, Ca chuẩn, Danh mục Quy chế/Chính sách). Trả về số lượng thống kê (matchedNodeCount) và từng đỉnh kèm đầy đủ vệ tinh quan hệ.",
                 Map.of(
                         "type", "object",
                         "properties", props
@@ -120,9 +120,15 @@ public class OrgGraphInspectTool implements ChatbotTool {
             matched = graphService.searchNodes(snap, type, name);
         }
 
+        Set<Long> authorizedPolicyIds = context.getAuthorizedPolicyIds();
         List<Map<String, Object>> nodesOut = new ArrayList<>(matched.size());
         List<EntityRef> refs = new ArrayList<>();
         for (GraphNode node : matched) {
+            if (OrgGraphSnapshot.TYPE_POLICY.equals(node.type())
+                    && authorizedPolicyIds != null && !authorizedPolicyIds.isEmpty()
+                    && (node.entityId() == null || !authorizedPolicyIds.contains(node.entityId()))) {
+                continue;
+            }
             Map<String, Object> inspected = graphService.inspectNode(snap, node);
             if (OrgGraphSnapshot.TYPE_USER.equals(node.type())
                     && node.entityId() != null
@@ -143,6 +149,31 @@ public class OrgGraphInspectTool implements ChatbotTool {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("status", nodesOut.isEmpty() ? "EMPTY" : "OK");
         out.put("matchedNodeCount", nodesOut.size());
+        if ("POLICY".equalsIgnoreCase(type) && !nodesOut.isEmpty()) {
+            Set<String> activeCategories = new LinkedHashSet<>();
+            List<String> completelyReplaced = new ArrayList<>();
+            for (Map<String, Object> pNode : nodesOut) {
+                Object cat = pNode.get("category");
+                if (cat != null && !String.valueOf(cat).isBlank()) {
+                    activeCategories.add(String.valueOf(cat).trim());
+                }
+                Object rep = pNode.get("replacesCompletely");
+                if (rep instanceof Collection<?> c) {
+                    for (Object item : c) {
+                        if (item != null && !completelyReplaced.contains(String.valueOf(item))) {
+                            completelyReplaced.add(String.valueOf(item));
+                        }
+                    }
+                }
+            }
+            if (!activeCategories.isEmpty()) {
+                out.put("activeCategoryCount", activeCategories.size());
+                out.put("activeCategories", activeCategories);
+            }
+            if (!completelyReplaced.isEmpty()) {
+                out.put("supersededHistoricalPolicies", completelyReplaced);
+            }
+        }
         out.put("nodes", nodesOut);
         String json = support.toJson(out);
         context.addDatabaseFact(json);

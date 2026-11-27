@@ -176,21 +176,12 @@ public class DomainContextCoordinator {
         if (targetUserId == null) {
             return true;
         }
-        String permKey = targetUserId + "|" + requiredPerm;
-        Boolean cached = ctx.getPermissionBlackboardEntry(permKey);
-        if (cached != null) {
-            return cached;
-        }
         User currentUser = ctx.getCurrentUser();
-        boolean allowed;
         if (support != null) {
-            allowed = support.canAccessPrivateUser(targetUserId, currentUser, requiredPerm);
-        } else {
-            allowed = currentUser != null && (Objects.equals(targetUserId, currentUser.getId())
-                    || "ROLE_ADMIN".equalsIgnoreCase(currentUser.getRole())
-                    || "ROLE_HR".equalsIgnoreCase(currentUser.getRole()));
+            return support.canAccessPrivateUser(targetUserId, currentUser, requiredPerm);
         }
-        ctx.putPermissionBlackboardEntry(permKey, allowed);
-        return allowed;
+        return currentUser != null && (Objects.equals(targetUserId, currentUser.getId())
+                || "ROLE_ADMIN".equalsIgnoreCase(currentUser.getRole())
+                || "ROLE_HR".equalsIgnoreCase(currentUser.getRole()));
     }
 }
