@@ -214,8 +214,9 @@ public class DocumentParserService {
                - TUYỆT ĐỐI KHÔNG đưa ngày "đi làm trở lại / làm việc lại bình thường" vào "holidays".
                - TUYỆT ĐỐI KHÔNG đưa ngày "đi làm bù" vào "holidays".
                - TUYỆT ĐỐI KHÔNG đưa quy định OT chung (vd "làm ngày lễ 300%%") vào "holidays".
-            3. Lịch đi làm bù / làm việc Thứ 7 hoặc ngày điều chỉnh lịch (lưu bảng working_day_overrides): mảng "workingDayOverrides".
-               - Đưa các ngày Thứ 7 / Chủ Nhật được thông báo ĐI LÀM BÙ hoặc LÀM VIỆC (isWorkingDay = true).
+            3. Lịch đi làm bù / làm việc Thứ 7 HOẶC nghỉ hoán đổi ngày thường (lưu bảng working_day_overrides): mảng "workingDayOverrides".
+               - Ngày Thứ 7 / Chủ Nhật được thông báo ĐI LÀM BÙ hoặc LÀM VIỆC: isWorkingDay = true.
+               - Ngày Thứ 2..Thứ 6 được thông báo NGHỈ HOÁN ĐỔI / NGHỈ BÙ (không phải ngày lễ luật định 300%%): isWorkingDay = false.
             Chỉ trả về chuỗi JSON thuần túy, KHÔNG dùng markdown ```json, KHÔNG giải thích.
             Schema JSON:
             {
@@ -434,7 +435,21 @@ public class DocumentParserService {
                 continue;
             }
 
-            // 2. Câu thông báo đi làm bù / làm việc Thứ 7
+            // 2a. Câu thông báo NGHỈ HOÁN ĐỔI / NGHỈ BÙ (ngày thường đổi thành ngày nghỉ, không phải ngày lễ 300%)
+            boolean isSwapOffSentence = (folded.contains("nghi hoan doi") || folded.contains("nghi bu"))
+                    && !folded.contains("nghi le")
+                    && !folded.contains("nghi tet");
+            if (isSwapOffSentence) {
+                for (LocalDate d : extractAllSingleDates(trimmed, fallbackYear)) {
+                    if (seenOverrideDates.add(d)) {
+                        overrides.add(new SuggestedWorkingDayOverride(d, false,
+                                trimmed.length() > 180 ? trimmed.substring(0, 180) : trimmed));
+                    }
+                }
+                continue;
+            }
+
+            // 2b. Câu thông báo đi làm bù / làm việc Thứ 7
             boolean isMakeupSentence = folded.contains("lam bu")
                     || folded.contains("di lam thu 7")
                     || folded.contains("di lam thu bay")

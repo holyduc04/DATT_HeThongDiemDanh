@@ -21,7 +21,7 @@ const formatDate = (date) => new Intl.DateTimeFormat('vi-VN', { day: '2-digit', 
 export const EmployeeSchedule = () => {
   const { user } = useAuth();
   const [weekStart, setWeekStart] = useState(() => startOfWeek(new Date()));
-  const [schedules, setSchedules] = useState([]);
+  const [calendarDays, setCalendarDays] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
@@ -36,9 +36,9 @@ export const EmployeeSchedule = () => {
     let active = true;
     setLoading(true);
     setError('');
-    scheduleApi.getSchedules(toLocalDate(days[0]), toLocalDate(days[6]))
+    scheduleApi.getMyCalendar(toLocalDate(days[0]), toLocalDate(days[6]))
       .then((data) => {
-        if (active) setSchedules(Array.isArray(data) ? data.filter((item) => String(item.userId) === String(user?.id)) : []);
+        if (active) setCalendarDays(Array.isArray(data) ? data : []);
       })
       .catch(() => {
         if (active) setError('Không tải được lịch làm việc. Vui lòng thử lại.');
@@ -62,7 +62,7 @@ export const EmployeeSchedule = () => {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-2 text-indigo-700"><CalendarDays size={22} /><h1 className="text-xl font-bold text-slate-900">Lịch làm việc của tôi</h1></div>
-          <p className="mt-1 text-sm text-slate-500">Xem các ca được phân công trong tuần.</p>
+          <p className="mt-1 text-sm text-slate-500">Mặc định áp dụng Ca hành chính (08:00 – 17:00) các ngày làm việc, tự động cập nhật theo lịch nghỉ lễ, nghỉ hoán đổi và phân ca riêng.</p>
         </div>
         <button type="button" onClick={() => setReloadKey((value) => value + 1)} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"><RefreshCw size={16} /> Làm mới</button>
       </div>
@@ -78,20 +78,59 @@ export const EmployeeSchedule = () => {
           <div className="grid gap-3 p-4 sm:grid-cols-2 sm:p-6 lg:grid-cols-7">
             {days.map((date) => {
               const key = toLocalDate(date);
-              const assigned = schedules.filter((item) => item.scheduleDate?.slice(0, 10) === key);
+              const dayInfo = calendarDays.find((item) => item.date === key);
+              const shifts = Array.isArray(dayInfo?.shifts) ? dayInfo.shifts : [];
+              const status = dayInfo?.dayStatus;
               const today = key === toLocalDate(new Date());
-              return <div key={key} className={`min-h-32 rounded-xl border p-3 ${today ? 'border-indigo-300 bg-indigo-50' : 'border-slate-200 bg-slate-50'}`}>
+
+              const cardStyle = today
+                ? 'border-indigo-400 bg-indigo-50/70'
+                : status === 'PUBLIC_HOLIDAY'
+                ? 'border-emerald-200 bg-emerald-50/60'
+                : status === 'SWAP_OFF'
+                ? 'border-teal-200 bg-teal-50/60'
+                : status === 'APPROVED_LEAVE'
+                ? 'border-purple-200 bg-purple-50/60'
+                : dayInfo?.isMakeupWorkday && !dayInfo?.isDayOff
+                ? 'border-amber-300 bg-amber-50/60'
+                : 'border-slate-200 bg-slate-50';
+
+              return <div key={key} className={`min-h-36 rounded-xl border p-3 ${cardStyle}`}>
                 <div className="mb-3 text-xs font-semibold text-slate-600">{new Intl.DateTimeFormat('vi-VN', { weekday: 'short' }).format(date)} <span className="block text-lg text-slate-900">{formatDate(date)}</span></div>
-                {assigned.length ? assigned.map((item) => <div key={item.id ?? `${key}-${item.shiftId}`} className="rounded-lg border border-indigo-100 bg-white p-2 text-sm font-semibold text-indigo-800">
-                  <div title={item.shiftName}>{item.shiftName || 'Ca làm việc'}</div>
-                  {item.note && <div title={item.note} className="mt-1 break-words text-xs font-normal text-slate-600">{item.note}</div>}
-                </div>) : <span className="text-xs text-slate-400">Chưa có ca phân công</span>}
+
+                {status === 'PUBLIC_HOLIDAY' ? (
+                  <div className="rounded-lg border border-emerald-200 bg-white p-2 text-xs font-semibold text-emerald-700">
+                    <div>Nghỉ lễ hưởng lương</div>
+                    {dayInfo.note && <div className="mt-1 font-normal text-slate-600">{dayInfo.note}</div>}
+                  </div>
+                ) : status === 'SWAP_OFF' ? (
+                  <div className="rounded-lg border border-teal-200 bg-white p-2 text-xs font-semibold text-teal-700">
+                    <div>Nghỉ hoán đổi</div>
+                    {dayInfo.note && <div className="mt-1 font-normal text-slate-600">{dayInfo.note}</div>}
+                  </div>
+                ) : status === 'APPROVED_LEAVE' ? (
+                  <div className="rounded-lg border border-purple-200 bg-white p-2 text-xs font-semibold text-purple-700">
+                    Nghỉ phép đã duyệt
+                  </div>
+                ) : shifts.length > 0 ? (
+                  <div className="space-y-1.5">
+                    {shifts.map((item, idx) => (
+                      <div key={item.id ?? `${key}-${idx}`} className={`rounded-lg border bg-white p-2 text-xs font-semibold ${dayInfo?.isMakeupWorkday ? 'border-amber-200 text-amber-800' : 'border-indigo-100 text-indigo-800'}`}>
+                        <div>{item.shiftName || 'Ca hành chính'}</div>
+                        <div className="mt-0.5 text-[11px] font-medium text-slate-600">{item.startTime} – {item.endTime}</div>
+                        {dayInfo?.isMakeupWorkday && <div className="mt-1 text-[10px] font-medium text-amber-700">Đi làm bù</div>}
+                        {item.note && <div className="mt-1 break-words text-[11px] font-normal text-slate-500">{item.note}</div>}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <span className="text-xs text-slate-400">{dayInfo?.label || 'Ngày nghỉ hàng tuần'}</span>
+                )}
               </div>;
             })}
           </div>
         )}
       </div>
-      <p className="text-xs text-slate-500">Nếu chưa có ca được phân công, vui lòng liên hệ quản lý hoặc nhân sự trước khi chấm công.</p>
     </section>
   );
 };

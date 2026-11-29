@@ -78,6 +78,21 @@ export const ManageMetadata = () => {
   ];
   const [activeTab, setActiveTab] = useState('system_config');
   const [loading, setLoading] = useState(false);
+  const [dbRoleOptions, setDbRoleOptions] = useState([]);
+
+  useEffect(() => {
+    if (!canConfig) return;
+    rbacApi.getRoles()
+      .then((roles) => {
+        if (Array.isArray(roles) && roles.length > 0) {
+          setDbRoleOptions(roles.map((r) => ({
+            value: r.roleCode,
+            label: r.roleName || getRoleLabel(r.roleCode),
+          })));
+        }
+      })
+      .catch(() => {});
+  }, [canConfig]);
 
   // ==========================================
   // TAB 1: SYSTEM CONFIG METADATA
@@ -1065,7 +1080,7 @@ export const ManageMetadata = () => {
                 tooltip="Khi nhân viên được gán chức danh này, hệ thống sẽ tự động gán quyền tương ứng"
               >
                 <Select
-                  options={ROLE_OPTIONS}
+                  options={dbRoleOptions.length > 0 ? dbRoleOptions : ROLE_OPTIONS}
                 />
               </Form.Item>
             </Col>

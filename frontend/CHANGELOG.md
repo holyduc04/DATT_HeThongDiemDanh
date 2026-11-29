@@ -1,5 +1,28 @@
 # Frontend Changelog
 
+2026-11-29 ; Refactor - Chuyển Giao Diện & Routing Sang 100% Permission-Driven (`roleUiMap.tsx`, `App.jsx`, `ManageMetadata.jsx`)
+
+- Chuyển `canOpenUiRoute` trong `roleUiMap.tsx` và `<ProtectedRoute>` trong `App.jsx` sang kiểm tra **100% theo `permission` hiệu lực** (bỏ chặn cứng theo `role`; mỗi màn hình chỉ khai báo duy nhất 1 route không trùng lặp giữa `/employee`, `/manager`, `/admin`).
+- Gỡ toàn bộ các role phụ đã loại bỏ (`ROLE_HR_OFFICER`, `ROLE_PAYROLL_OFFICER`, `ROLE_HR_PAYROLL`, `ROLE_EXECUTIVE`, `ROLE_STAFF`, `ROLE_SPECIALIST`, `ROLE_LINE_MANAGER`) khỏi `roleUiMap.tsx`; `ROLE_ADMIN` hay bất kỳ role nào được cấp permission đều tự động hiện đúng màn hình tương ứng.
+- Nâng cấp dropdown *"Vai trò hệ thống mặc định"* trên `ManageMetadata.jsx` lấy động trực tiếp từ bảng `system_roles` qua `rbacApi.getRoles()` thay vì hardcode tĩnh.
+
+---
+
+2026-11-29 ; Feat - Tách Chức Năng "Lịch Làm Thứ 7 / Hoán Đổi" Về Trang Phân Công Ca Làm Việc (`ManageSchedules.jsx`) & Gỡ Khỏi Form Quy Chế (`EmployeePolicies.jsx`)
+
+- Thêm nút và modal **"Lịch làm Thứ 7 / Hoán đổi"** trên `ManageSchedules.jsx` (gọi `/api/v1/working-day-overrides` qua `scheduleApi.js`) để HR/Quản lý thiết lập ngày đi làm bù Thứ 7 / nghỉ hoán đổi ngay cùng màn hình phân ca.
+- Nâng cấp trang **Lịch làm việc của tôi (`EmployeeSchedule.jsx`)** gọi `/api/v1/schedules/my-calendar` để hiển thị trực tiếp **Ca hành chính (08:00 – 17:00)** mặc định, badge **Nghỉ lễ hưởng lương**, **Nghỉ hoán đổi**, **Đi làm bù** và **Nghỉ phép đã duyệt** thay vì báo *"Chưa có ca phân công"*.
+- Gỡ khối `working_day_overrides` khỏi `EmployeePolicies.jsx` để tách đúng phạm vi nghiệp vụ (Quy chế chỉ giữ văn bản, tham số chấm công/lương có thay đổi và Lịch nghỉ Lễ/Tết).
+
+---
+
+2026-11-29 ; Feat & Fix - Thiết Kế Lại Modal Review Chính Sách Chỉ Hiện Phần Thay Đổi, Gỡ Tên Bảng DB Kỹ Thuật & Hỗ Trợ "Nghỉ Hoán Đổi" (`EmployeePolicies.jsx`)
+
+- Nâng cấp khối review lịch làm bù / nghỉ hoán đổi trong modal quản lý chính sách: cho phép HR chọn từng dòng là **Đi làm bù (tính công chuẩn)** (`isWorkingDay = true`) hoặc **Nghỉ hoán đổi (miễn đi làm)** (`isWorkingDay = false`), kèm lưu ý phân ca cho ngày đi làm bù Thứ 7.
+- Thiết kế lại UX modal sạch sẽ: xóa toàn bộ tên bảng DB kỹ thuật khỏi giao diện, chỉ hiển thị các khối và các trường tham số thực sự có thay đổi/trích xuất từ văn bản, thêm tiêu đề cột rõ ràng và thanh nút khai báo thủ công gọn nhẹ.
+
+---
+
 2026-11-27 ; Feat - Luồng HR Review & Chỉnh Sửa Lịch Nghỉ Lễ (`public_holidays`) và Ngày Làm Bù Thứ 7 (`working_day_overrides`) Trước Khi Lưu Chính Sách (`EmployeePolicies.jsx`)
 
 - Nâng cấp modal tạo/sửa chính sách trên `EmployeePolicies.jsx`: sau khi tải tệp PDF/Word hoặc bấm *"AI Quét tham số từ văn bản"*, hiển thị bản review có thể thêm/sửa/xóa phân rõ theo từng bảng đích (`system_metadata`, `public_holidays`, `working_day_overrides`).

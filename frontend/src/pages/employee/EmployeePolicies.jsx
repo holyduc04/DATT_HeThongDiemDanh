@@ -209,18 +209,19 @@ export const EmployeePolicies = () => {
         setSyncOverrides(true);
       }
 
-      // Populate detected parameters
-      const hasDetected = res.suggestedGracePeriodMinutes != null ||
-                          res.suggestedPenaltyAmount != null ||
-                          res.suggestedStandardWorkHours != null ||
-                          res.suggestedOtRateNormal != null;
+      // Populate detected operational parameters ONLY when extracted from document
+      const isGraceDoc = Boolean(res.isGracePeriodFromDocument);
+      const isPenaltyDoc = Boolean(res.isPenaltyAmountFromDocument);
+      const isWorkHoursDoc = Boolean(res.isStandardWorkHoursFromDocument);
+      const isOtRateDoc = Boolean(res.isOtRateNormalFromDocument);
+      const hasDetected = isGraceDoc || isPenaltyDoc || isWorkHoursDoc || isOtRateDoc;
 
       if (hasDetected) {
         form.setFieldsValue({
-          gracePeriodMinutes: res.suggestedGracePeriodMinutes ?? null,
-          penaltyAmount: res.suggestedPenaltyAmount ?? null,
-          standardWorkHours: res.suggestedStandardWorkHours ?? null,
-          otRateNormal: res.suggestedOtRateNormal ?? null,
+          gracePeriodMinutes: isGraceDoc ? res.suggestedGracePeriodMinutes : null,
+          penaltyAmount: isPenaltyDoc ? res.suggestedPenaltyAmount : null,
+          standardWorkHours: isWorkHoursDoc ? res.suggestedStandardWorkHours : null,
+          otRateNormal: isOtRateDoc ? res.suggestedOtRateNormal : null,
           syncOperationalParameters: false,
         });
         setExtractedInfo({
@@ -229,11 +230,13 @@ export const EmployeePolicies = () => {
           penalty: res.suggestedPenaltyAmount,
           workHours: res.suggestedStandardWorkHours,
           ot: res.suggestedOtRateNormal,
-          isGraceDoc: Boolean(res.isGracePeriodFromDocument),
-          isPenaltyDoc: Boolean(res.isPenaltyAmountFromDocument),
-          isWorkHoursDoc: Boolean(res.isStandardWorkHoursFromDocument),
-          isOtRateDoc: Boolean(res.isOtRateNormalFromDocument),
+          isGraceDoc,
+          isPenaltyDoc,
+          isWorkHoursDoc,
+          isOtRateDoc,
         });
+      } else {
+        setExtractedInfo(null);
       }
     } catch (err) {
       message.error(err.response?.data?.message || err.message || 'Không thể trích xuất tệp tài liệu.');
@@ -279,17 +282,18 @@ export const EmployeePolicies = () => {
         setSyncOverrides(true);
       }
 
-      const hasDetected = res.suggestedGracePeriodMinutes != null ||
-                          res.suggestedPenaltyAmount != null ||
-                          res.suggestedStandardWorkHours != null ||
-                          res.suggestedOtRateNormal != null;
+      const isGraceDoc = Boolean(res.isGracePeriodFromDocument);
+      const isPenaltyDoc = Boolean(res.isPenaltyAmountFromDocument);
+      const isWorkHoursDoc = Boolean(res.isStandardWorkHoursFromDocument);
+      const isOtRateDoc = Boolean(res.isOtRateNormalFromDocument);
+      const hasDetected = isGraceDoc || isPenaltyDoc || isWorkHoursDoc || isOtRateDoc;
 
       if (hasDetected) {
         form.setFieldsValue({
-          gracePeriodMinutes: res.suggestedGracePeriodMinutes ?? null,
-          penaltyAmount: res.suggestedPenaltyAmount ?? null,
-          standardWorkHours: res.suggestedStandardWorkHours ?? null,
-          otRateNormal: res.suggestedOtRateNormal ?? null,
+          gracePeriodMinutes: isGraceDoc ? res.suggestedGracePeriodMinutes : null,
+          penaltyAmount: isPenaltyDoc ? res.suggestedPenaltyAmount : null,
+          standardWorkHours: isWorkHoursDoc ? res.suggestedStandardWorkHours : null,
+          otRateNormal: isOtRateDoc ? res.suggestedOtRateNormal : null,
           syncOperationalParameters: false,
         });
         setExtractedInfo({
@@ -298,11 +302,13 @@ export const EmployeePolicies = () => {
           penalty: res.suggestedPenaltyAmount,
           workHours: res.suggestedStandardWorkHours,
           ot: res.suggestedOtRateNormal,
-          isGraceDoc: Boolean(res.isGracePeriodFromDocument),
-          isPenaltyDoc: Boolean(res.isPenaltyAmountFromDocument),
-          isWorkHoursDoc: Boolean(res.isStandardWorkHoursFromDocument),
-          isOtRateDoc: Boolean(res.isOtRateNormalFromDocument),
+          isGraceDoc,
+          isPenaltyDoc,
+          isWorkHoursDoc,
+          isOtRateDoc,
         });
+      } else {
+        setExtractedInfo(null);
       }
 
       if (hasDetected || suggestedHols.length > 0 || suggestedOvs.length > 0) {
@@ -795,158 +801,15 @@ export const EmployeePolicies = () => {
             Nội dung này được dùng để huấn luyện và trả lời thắc mắc của nhân viên qua AI Chatbot.
           </div>
 
-          {/* Hộp xác nhận tham số AI đề xuất (Human-in-the-Loop) */}
-          {(extractedInfo || editing?.gracePeriodMinutes != null || editing?.penaltyAmount != null) && (
-            <div className="my-4 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 shadow-sm">
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2">
-                  <Sparkles size={18} className="text-indigo-600" />
-                  <Text strong className="text-slate-800 text-sm">
-                    Tham số chấm công & chế tài được phát hiện
-                  </Text>
-                </div>
-                <Tag color="blue" className="text-xs">
-                  AI Đề xuất
-                </Tag>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
-                <div>
-                  <div className="flex items-center justify-between gap-1 mb-1">
-                    <Text type="secondary" className="text-xs">
-                      Linh hoạt đầu giờ:
-                    </Text>
-                    {extractedInfo && (
-                      <Tag
-                        color={extractedInfo.isGraceDoc ? 'success' : 'default'}
-                        className="text-[10px] leading-tight px-1.5 py-0 mr-0"
-                      >
-                        {extractedInfo.isGraceDoc ? 'Trích xuất từ tài liệu' : 'Giữ nguyên cấu hình hiện tại'}
-                      </Tag>
-                    )}
-                  </div>
-                  <Form.Item name="gracePeriodMinutes" noStyle>
-                    <InputNumber
-                      placeholder="Chưa có"
-                      addonAfter="phút"
-                      min={0}
-                      max={120}
-                      className="w-full"
-                    />
-                  </Form.Item>
-                </div>
-                <div>
-                  <div className="flex items-center justify-between gap-1 mb-1">
-                    <Text type="secondary" className="text-xs">
-                      Mức phạt đi muộn:
-                    </Text>
-                    {extractedInfo && (
-                      <Tag
-                        color={extractedInfo.isPenaltyDoc ? 'success' : 'default'}
-                        className="text-[10px] leading-tight px-1.5 py-0 mr-0"
-                      >
-                        {extractedInfo.isPenaltyDoc ? 'Trích xuất từ tài liệu' : 'Giữ nguyên cấu hình hiện tại'}
-                      </Tag>
-                    )}
-                  </div>
-                  <Form.Item name="penaltyAmount" noStyle>
-                    <InputNumber
-                      placeholder="Chưa có"
-                      addonAfter="VNĐ"
-                      min={0}
-                      step={10000}
-                      formatter={(value) => `${value}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
-                      parser={(value) => value.replace(/\$\s?|(,*)/g, '')}
-                      className="w-full"
-                    />
-                  </Form.Item>
-                </div>
-                <div>
-                  <div className="flex items-center justify-between gap-1 mb-1">
-                    <Text type="secondary" className="text-xs">
-                      Giờ làm chuẩn:
-                    </Text>
-                    {extractedInfo && (
-                      <Tag
-                        color={extractedInfo.isWorkHoursDoc ? 'success' : 'default'}
-                        className="text-[10px] leading-tight px-1.5 py-0 mr-0"
-                      >
-                        {extractedInfo.isWorkHoursDoc ? 'Trích xuất từ tài liệu' : 'Giữ nguyên cấu hình hiện tại'}
-                      </Tag>
-                    )}
-                  </div>
-                  <Form.Item name="standardWorkHours" noStyle>
-                    <InputNumber
-                      placeholder="Chưa có"
-                      addonAfter="giờ/ngày"
-                      min={1}
-                      max={24}
-                      step={0.5}
-                      className="w-full"
-                    />
-                  </Form.Item>
-                </div>
-                <div>
-                  <div className="flex items-center justify-between gap-1 mb-1">
-                    <Text type="secondary" className="text-xs">
-                      Hệ số OT thường:
-                    </Text>
-                    {extractedInfo && (
-                      <Tag
-                        color={extractedInfo.isOtRateDoc ? 'success' : 'default'}
-                        className="text-[10px] leading-tight px-1.5 py-0 mr-0"
-                      >
-                        {extractedInfo.isOtRateDoc ? 'Trích xuất từ tài liệu' : 'Giữ nguyên cấu hình hiện tại'}
-                      </Tag>
-                    )}
-                  </div>
-                  <Form.Item name="otRateNormal" noStyle>
-                    <InputNumber
-                      placeholder="Chưa có"
-                      addonAfter="x"
-                      min={1}
-                      max={5}
-                      step={0.1}
-                      className="w-full"
-                    />
-                  </Form.Item>
-                </div>
-              </div>
-
-              {/* Human confirmation toggle */}
-              <div className="pt-2 border-t border-indigo-100 flex items-start gap-3">
-                <Form.Item name="syncOperationalParameters" valuePropName="checked" noStyle>
-                  <Checkbox className="mt-0.5">
-                    <span className="font-semibold text-slate-800 text-xs">
-                      Xác nhận đồng bộ các giá trị này vào Cấu hình hệ thống (system_metadata)
-                    </span>
-                  </Checkbox>
-                </Form.Item>
-              </div>
-              <p className="text-[11px] text-slate-500 mt-1 pl-6">
-                Nếu không tích chọn, tham số chỉ lưu để tham khảo trong nội dung quy chế này và không làm thay đổi logic tính công của hệ thống.
-              </p>
-            </div>
-          )}
-
-          {/* Hộp review & chỉnh sửa Lịch nghỉ lễ (public_holidays) */}
-          <div className="my-4 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-              <div className="flex items-center gap-2">
-                <Sparkles size={16} className="text-emerald-600" />
-                <Text strong className="text-slate-800 text-sm">
-                  Lịch nghỉ Lễ / Tết hưởng nguyên lương
-                </Text>
-                <Tag color="green" className="text-[11px] font-mono">
-                  Bảng: public_holidays
-                </Tag>
-              </div>
+          {/* Thanh nút khai báo thủ công (chỉ hiện khi chưa mở khối Lịch nghỉ lễ) */}
+          {reviewedHolidays.length === 0 && (
+            <div className="flex flex-wrap items-center gap-2 my-3">
               <Button
                 size="small"
+                type="dashed"
                 icon={<Plus size={13} />}
                 onClick={() => {
-                  setReviewedHolidays((prev) => [
-                    ...prev,
+                  setReviewedHolidays([
                     {
                       holidayName: form.getFieldValue('title') || 'Nghỉ lễ theo thông báo',
                       startDate: dayjs().format('YYYY-MM-DD'),
@@ -957,15 +820,153 @@ export const EmployeePolicies = () => {
                   setSyncHolidays(true);
                 }}
               >
-                Thêm kỳ nghỉ lễ
+                Khai báo lịch nghỉ lễ
               </Button>
             </div>
+          )}
 
-            {reviewedHolidays.length === 0 ? (
-              <Text type="secondary" className="text-xs block mb-2">
-                Chưa có kỳ nghỉ lễ nào được nhận diện. Bấm &ldquo;AI Quét tham số từ văn bản&rdquo; hoặc &ldquo;Thêm kỳ nghỉ lễ&rdquo; để khai báo.
-              </Text>
-            ) : (
+          {/* Khối 1: Chỉ hiển thị những tham số chấm công/chế tài THỰC SỰ thay đổi trong văn bản */}
+          {((extractedInfo && (extractedInfo.isGraceDoc || extractedInfo.isPenaltyDoc || extractedInfo.isWorkHoursDoc || extractedInfo.isOtRateDoc))
+            || editing?.gracePeriodMinutes != null
+            || editing?.penaltyAmount != null
+            || editing?.standardWorkHours != null
+            || editing?.otRateNormal != null) && (
+            <div className="my-4 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 shadow-sm">
+              <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center gap-2">
+                  <Sparkles size={16} className="text-indigo-600" />
+                  <Text strong className="text-slate-800 text-sm">
+                    Thay đổi cấu hình chấm công & lương phát hiện từ văn bản
+                  </Text>
+                </div>
+                <Tag color="blue" className="text-xs mr-0">
+                  AI Đề xuất
+                </Tag>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-3">
+                {(extractedInfo?.isGraceDoc || editing?.gracePeriodMinutes != null) && (
+                  <div>
+                    <Text type="secondary" className="text-xs block mb-1.5">
+                      Thời gian linh hoạt đầu giờ
+                    </Text>
+                    <Form.Item name="gracePeriodMinutes" noStyle>
+                      <InputNumber
+                        placeholder="Nhập số phút"
+                        addonAfter="phút"
+                        min={0}
+                        max={120}
+                        className="w-full"
+                      />
+                    </Form.Item>
+                  </div>
+                )}
+                {(extractedInfo?.isPenaltyDoc || editing?.penaltyAmount != null) && (
+                  <div>
+                    <Text type="secondary" className="text-xs block mb-1.5">
+                      Mức phạt đi muộn
+                    </Text>
+                    <Form.Item name="penaltyAmount" noStyle>
+                      <InputNumber
+                        placeholder="Nhập mức phạt"
+                        addonAfter="VNĐ"
+                        min={0}
+                        step={10000}
+                        formatter={(value) => `${value}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
+                        parser={(value) => value.replace(/\$\s?|(,*)/g, '')}
+                        className="w-full"
+                      />
+                    </Form.Item>
+                  </div>
+                )}
+                {(extractedInfo?.isWorkHoursDoc || editing?.standardWorkHours != null) && (
+                  <div>
+                    <Text type="secondary" className="text-xs block mb-1.5">
+                      Giờ làm việc chuẩn mỗi ngày
+                    </Text>
+                    <Form.Item name="standardWorkHours" noStyle>
+                      <InputNumber
+                        placeholder="Nhập số giờ"
+                        addonAfter="giờ/ngày"
+                        min={1}
+                        max={24}
+                        step={0.5}
+                        className="w-full"
+                      />
+                    </Form.Item>
+                  </div>
+                )}
+                {(extractedInfo?.isOtRateDoc || editing?.otRateNormal != null) && (
+                  <div>
+                    <Text type="secondary" className="text-xs block mb-1.5">
+                      Hệ số tăng ca ngày thường
+                    </Text>
+                    <Form.Item name="otRateNormal" noStyle>
+                      <InputNumber
+                        placeholder="Nhập hệ số"
+                        addonAfter="x"
+                        min={1}
+                        max={5}
+                        step={0.1}
+                        className="w-full"
+                      />
+                    </Form.Item>
+                  </div>
+                )}
+              </div>
+
+              <div className="pt-2 border-t border-indigo-100 flex items-start gap-3">
+                <Form.Item name="syncOperationalParameters" valuePropName="checked" noStyle>
+                  <Checkbox className="mt-0.5">
+                    <span className="font-semibold text-slate-800 text-xs">
+                      Áp dụng các thay đổi này vào cấu hình chấm công & tính lương của hệ thống
+                    </span>
+                  </Checkbox>
+                </Form.Item>
+              </div>
+              <p className="text-[11px] text-slate-500 mt-1 pl-6 mb-0">
+                Nếu không tích chọn, các giá trị trên chỉ lưu tham khảo theo văn bản và không thay đổi cấu hình hiện hành.
+              </p>
+            </div>
+          )}
+
+          {/* Khối 2: Lịch nghỉ Lễ / Tết hưởng nguyên lương (chỉ hiện khi có dữ liệu) */}
+          {reviewedHolidays.length > 0 && (
+            <div className="my-4 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <div className="flex items-center gap-2">
+                  <Sparkles size={16} className="text-emerald-600" />
+                  <Text strong className="text-slate-800 text-sm">
+                    Lịch nghỉ Lễ / Tết hưởng nguyên lương
+                  </Text>
+                </div>
+                <Button
+                  size="small"
+                  icon={<Plus size={13} />}
+                  onClick={() => {
+                    setReviewedHolidays((prev) => [
+                      ...prev,
+                      {
+                        holidayName: form.getFieldValue('title') || 'Nghỉ lễ theo thông báo',
+                        startDate: dayjs().format('YYYY-MM-DD'),
+                        endDate: dayjs().format('YYYY-MM-DD'),
+                        payMultiplier: 3.0,
+                      },
+                    ]);
+                    setSyncHolidays(true);
+                  }}
+                >
+                  Thêm kỳ nghỉ
+                </Button>
+              </div>
+
+              <div className="hidden sm:grid sm:grid-cols-12 gap-2 px-2 pb-1 text-[11px] font-medium text-slate-500">
+                <div className="sm:col-span-4">Tên kỳ nghỉ lễ</div>
+                <div className="sm:col-span-3">Từ ngày</div>
+                <div className="sm:col-span-3">Đến ngày</div>
+                <div className="sm:col-span-2">Hệ số lương</div>
+              </div>
+
               <div className="space-y-2 mb-3">
                 {reviewedHolidays.map((item, idx) => (
                   <div
@@ -1009,7 +1010,7 @@ export const EmployeePolicies = () => {
                         }}
                       />
                     </div>
-                    <div className="sm:col-span-1">
+                    <div className="sm:col-span-2 flex items-center gap-1">
                       <InputNumber
                         size="small"
                         min={1}
@@ -1021,118 +1022,31 @@ export const EmployeePolicies = () => {
                           setReviewedHolidays((prev) => prev.map((row, i) => (i === idx ? { ...row, payMultiplier: val } : row)));
                         }}
                       />
-                    </div>
-                    <div className="sm:col-span-1 flex justify-end">
                       <Button
                         size="small"
                         type="text"
                         danger
                         icon={<Trash2 size={14} />}
-                        onClick={() => setReviewedHolidays((prev) => prev.filter((_, i) => i !== idx))}
+                        onClick={() => {
+                          const next = reviewedHolidays.filter((_, i) => i !== idx);
+                          setReviewedHolidays(next);
+                          if (next.length === 0) setSyncHolidays(false);
+                        }}
                       />
                     </div>
                   </div>
                 ))}
               </div>
-            )}
 
-            <div className="pt-2 border-t border-emerald-100">
-              <Checkbox checked={syncHolidays} onChange={(e) => setSyncHolidays(e.target.checked)}>
-                <span className="font-semibold text-slate-800 text-xs">
-                  Xác nhận đồng bộ danh sách trên vào bảng Ngày nghỉ lễ (public_holidays) & tự động hoàn phép nếu trùng đơn cũ
-                </span>
-              </Checkbox>
-            </div>
-          </div>
-
-          {/* Hộp review & chỉnh sửa Lịch làm bù / làm việc Thứ 7 (working_day_overrides) */}
-          <div className="my-4 rounded-xl border border-amber-200 bg-amber-50/40 p-4 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-              <div className="flex items-center gap-2">
-                <Sliders size={16} className="text-amber-600" />
-                <Text strong className="text-slate-800 text-sm">
-                  Lịch đi làm bù / làm việc Thứ 7
-                </Text>
-                <Tag color="gold" className="text-[11px] font-mono">
-                  Bảng: working_day_overrides
-                </Tag>
+              <div className="pt-2 border-t border-emerald-100">
+                <Checkbox checked={syncHolidays} onChange={(e) => setSyncHolidays(e.target.checked)}>
+                  <span className="font-semibold text-slate-800 text-xs">
+                    Cập nhật vào Lịch nghỉ lễ toàn công ty & tự động hoàn phép năm nếu có đơn cũ trùng ngày
+                  </span>
+                </Checkbox>
               </div>
-              <Button
-                size="small"
-                icon={<Plus size={13} />}
-                onClick={() => {
-                  setReviewedOverrides((prev) => [
-                    ...prev,
-                    {
-                      workDate: dayjs().format('YYYY-MM-DD'),
-                      isWorkingDay: true,
-                      reason: 'Đi làm bù Thứ 7 theo thông báo',
-                    },
-                  ]);
-                  setSyncOverrides(true);
-                }}
-              >
-                Thêm ngày làm bù
-              </Button>
             </div>
-
-            {reviewedOverrides.length === 0 ? (
-              <Text type="secondary" className="text-xs block mb-2">
-                Chưa có ngày làm bù / làm việc Thứ 7 nào được nhận diện.
-              </Text>
-            ) : (
-              <div className="space-y-2 mb-3">
-                {reviewedOverrides.map((item, idx) => (
-                  <div
-                    key={`ov-${idx}`}
-                    className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white p-2 rounded-lg border border-amber-100"
-                  >
-                    <div className="sm:col-span-4">
-                      <DatePicker
-                        size="small"
-                        className="w-full"
-                        format="DD/MM/YYYY"
-                        placeholder="Ngày làm bù"
-                        value={item.workDate ? dayjs(item.workDate) : null}
-                        onChange={(d) => {
-                          const str = d ? d.format('YYYY-MM-DD') : null;
-                          setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, workDate: str } : row)));
-                        }}
-                      />
-                    </div>
-                    <div className="sm:col-span-7">
-                      <Input
-                        size="small"
-                        value={item.reason}
-                        placeholder="Lý do / Ghi chú ngày làm bù"
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, reason: val } : row)));
-                        }}
-                      />
-                    </div>
-                    <div className="sm:col-span-1 flex justify-end">
-                      <Button
-                        size="small"
-                        type="text"
-                        danger
-                        icon={<Trash2 size={14} />}
-                        onClick={() => setReviewedOverrides((prev) => prev.filter((_, i) => i !== idx))}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <div className="pt-2 border-t border-amber-100">
-              <Checkbox checked={syncOverrides} onChange={(e) => setSyncOverrides(e.target.checked)}>
-                <span className="font-semibold text-slate-800 text-xs">
-                  Xác nhận đồng bộ danh sách trên vào bảng Lịch làm bù (working_day_overrides)
-                </span>
-              </Checkbox>
-            </div>
-          </div>
+          )}
 
           {visibility === 'PRIVATE' && (
             <div className="p-3 bg-slate-50 border border-slate-200 rounded-md mb-4 space-y-3">

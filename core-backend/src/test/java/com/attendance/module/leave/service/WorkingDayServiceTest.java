@@ -161,4 +161,101 @@ class WorkingDayServiceTest {
         assertTrue(workingDayService.isWorkingDay(LocalDate.of(2026, 9, 5)), "Thứ 7 có trong working_day_overrides phải là ngày làm việc");
         assertFalse(workingDayService.isWorkingDay(LocalDate.of(2026, 9, 12)), "Thứ 7 không có override vẫn là ngày nghỉ");
     }
+
+    @Test
+    @DisplayName("Nhận diện câu Nghỉ hoán đổi (isWorkingDay=false) vs Đi làm bù (isWorkingDay=true) và giữ nguyên tổng công chuẩn tháng khi hoán đổi")
+    void swapOffAndMakeupWorkdayBalanceMonthlyNominalDays() {
+        var parser = new com.attendance.module.chatbot.service.DocumentParserService();
+        String announcement = """
+                Thông báo hoán đổi ngày làm việc tháng 5/2026
+                Toàn công ty nghỉ hoán đổi vào Thứ 6 ngày 08/05/2026.
+                Nhân viên đi làm bù vào Thứ 7 ngày 09/05/2026.
+                """;
+        var result = parser.extractScheduleEventsBySentence(announcement, 2026);
+        assertTrue(result.holidays().isEmpty(), "Nghỉ hoán đổi không phải ngày lễ 300%");
+        assertEquals(2, result.workingDayOverrides().size());
+        assertEquals(LocalDate.of(2026, 5, 8), result.workingDayOverrides().get(0).workDate());
+        assertEquals(Boolean.FALSE, result.workingDayOverrides().get(0).isWorkingDay());
+        assertEquals(LocalDate.of(2026, 5, 9), result.workingDayOverrides().get(1).workDate());
+        assertEquals(Boolean.TRUE, result.workingDayOverrides().get(1).isWorkingDay());
+
+        var overrideRepo = mock(com.attendance.module.leave.repository.WorkingDayOverrideRepository.class);
+        when(overrideRepo.findByWorkDate(LocalDate.of(2026, 5, 8))).thenReturn(List.of(
+                com.attendance.module.leave.model.WorkingDayOverride.builder()
+                        .workDate(LocalDate.of(2026, 5, 8)).isWorkingDay(false).reason("Nghỉ hoán đổi").build()
+        ));
+        when(overrideRepo.findByWorkDate(LocalDate.of(2026, 5, 9))).thenReturn(List.of(
+                com.attendance.module.leave.model.WorkingDayOverride.builder()
+                        .workDate(LocalDate.of(2026, 5, 9)).isWorkingDay(true).reason("Đi làm bù Thứ 7").build()
+        ));
+
+        WorkingDayService baselineService = new WorkingDayService("1,2,3,4,5");
+        WorkingDayService swapService = new WorkingDayService("1,2,3,4,5");
+        org.springframework.test.util.ReflectionTestUtils.setField(swapService, "workingDayOverrideRepository", overrideRepo);
+
+        assertFalse(swapService.isWorkingDay(LocalDate.of(2026, 5, 8)), "Thứ 6 nghỉ hoán đổi không tính là ngày làm việc");
+        assertTrue(swapService.isWorkingDay(LocalDate.of(2026, 5, 9)), "Thứ 7 làm bù tính là ngày làm việc");
+        assertEquals(baselineService.countWorkingDaysInMonth(5, 2026), swapService.countWorkingDaysInMonth(5, 2026),
+                "Hoán đổi 1 ngày nghỉ lấy 1 ngày làm bù trong cùng tháng phải giữ nguyên tổng công chuẩn tháng");
+    }
+
+    @Test
+    @DisplayName("Phân loại 7 trạng thái UserDayStatus theo lịch từng nhân viên: không báo nhầm ngày chưa phân ca là ngày nghỉ")
+    void classifyUserDayCoversAllSevenStatesAndOverlayPrecedence() {
+        var holidayRepo = mock(com.attendance.module.leave.repository.PublicHolidayRepository.class);
+        when(holidayRepo.findAllByOrderByStartDateAsc()).thenReturn(List.of(
+                com.attendance.module.leave.model.PublicHoliday.builder()
+                        .id(1L).holidayName("Kỷ niệm thành lập Công ty")
+                        .startDate(LocalDate.of(2026, 12, 3)).endDate(LocalDate.of(2026, 12, 3))
+                        .isRecurringYearly(false).status(com.attendance.enums.AccountStatus.ACTIVE).build()
+        ));
+        var overrideRepo = mock(com.attendance.module.leave.repository.WorkingDayOverrideRepository.class);
+        when(overrideRepo.findByWorkDate(LocalDate.of(2026, 12, 11))).thenReturn(List.of(
+                com.attendance.module.leave.model.WorkingDayOverride.builder()
+                        .workDate(LocalDate.of(2026, 12, 11)).isWorkingDay(false).reason("Nghỉ hoán đổi").build()
+        ));
+        when(overrideRepo.findByWorkDate(LocalDate.of(2026, 12, 12))).thenReturn(List.of(
+                com.attendance.module.leave.model.WorkingDayOverride.builder()
+                        .workDate(LocalDate.of(2026, 12, 12)).isWorkingDay(true).reason("Đi làm bù Thứ 7").build()
+        ));
+
+        WorkingDayService service = new WorkingDayService("1,2,3,4,5", null, holidayRepo);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "workingDayOverrideRepository", overrideRepo);
+
+        // 1. PUBLIC_HOLIDAY (ghi đè kể cả khi có ca)
+        var hol = service.classifyUserDay(LocalDate.of(2026, 12, 3), true, true, false);
+        assertEquals(WorkingDayService.UserDayStatus.PUBLIC_HOLIDAY, hol.status());
+        assertTrue(hol.isDayOff());
+
+        // 2. SWAP_OFF (ghi đè kể cả khi có ca)
+        var swap = service.classifyUserDay(LocalDate.of(2026, 12, 11), true, true, false);
+        assertEquals(WorkingDayService.UserDayStatus.SWAP_OFF, swap.status());
+        assertTrue(swap.isDayOff());
+
+        // 3. APPROVED_LEAVE
+        var leave = service.classifyUserDay(LocalDate.of(2026, 12, 1), true, true, true);
+        assertEquals(WorkingDayService.UserDayStatus.APPROVED_LEAVE, leave.status());
+        assertTrue(leave.isDayOff());
+
+        // 4. ASSIGNED_WORKDAY (trên ngày làm bù Thứ 7)
+        var assignedMakeup = service.classifyUserDay(LocalDate.of(2026, 12, 12), true, true, false);
+        assertEquals(WorkingDayService.UserDayStatus.ASSIGNED_WORKDAY, assignedMakeup.status());
+        assertFalse(assignedMakeup.isDayOff());
+        assertTrue(assignedMakeup.isMakeupWorkday());
+
+        // 5. ROTATING_SHIFT_OFF (đã phân ca tuần đó nhưng không có ca ngày này -> KHÔNG ép đi làm bù)
+        var rotatingOff = service.classifyUserDay(LocalDate.of(2026, 12, 12), false, true, false);
+        assertEquals(WorkingDayService.UserDayStatus.ROTATING_SHIFT_OFF, rotatingOff.status());
+        assertTrue(rotatingOff.isDayOff());
+
+        // 6. UNSCHEDULED_WORKDAY (tuần sau chưa phân ca -> Thứ 2 KHÔNG phải ngày nghỉ!)
+        var unscheduled = service.classifyUserDay(LocalDate.of(2026, 11, 30), false, false, false);
+        assertEquals(WorkingDayService.UserDayStatus.UNSCHEDULED_WORKDAY, unscheduled.status());
+        assertFalse(unscheduled.isDayOff());
+
+        // 7. WEEKLY_REST (tuần sau chưa phân ca -> Chủ nhật là ngày nghỉ hàng tuần)
+        var weeklyRest = service.classifyUserDay(LocalDate.of(2026, 12, 6), false, false, false);
+        assertEquals(WorkingDayService.UserDayStatus.WEEKLY_REST, weeklyRest.status());
+        assertTrue(weeklyRest.isDayOff());
+    }
 }

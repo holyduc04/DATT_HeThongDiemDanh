@@ -9,6 +9,7 @@ import java.util.List;
 
 @Repository
 public interface WorkingDayOverrideRepository extends JpaRepository<WorkingDayOverride, Long> {
+    List<WorkingDayOverride> findAllByOrderByWorkDateAsc();
     List<WorkingDayOverride> findByWorkDate(LocalDate workDate);
     List<WorkingDayOverride> findBySourcePolicyIdOrderByWorkDateAsc(Long sourcePolicyId);
     void deleteBySourcePolicyId(Long sourcePolicyId);

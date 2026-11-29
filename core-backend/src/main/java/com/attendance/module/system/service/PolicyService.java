@@ -94,9 +94,8 @@ public class PolicyService {
         policy.setCreatedBy(actor);
         policy.setUpdatedBy(actor);
         Policy saved = policyRepository.save(policy);
-        if (saved.getEffectiveFrom() == null || !saved.getEffectiveFrom().isAfter(LocalDate.now())) {
-            syncReviewedScheduleData(saved, request);
-        }
+        // Lịch nghỉ lễ & làm bù đã có ngày cụ thể (startDate/workDate), nên đồng bộ ngay theo bản HR review kể cả khi effectiveFrom ở tương lai
+        syncReviewedScheduleData(saved, request);
         try {
             policyEmbeddingService.indexPolicy(saved);
         } catch (Exception e) {
@@ -120,16 +119,7 @@ public class PolicyService {
         }
         policy.setUpdatedBy(actor);
         Policy saved = policyRepository.save(policy);
-        if (saved.getEffectiveFrom() == null || !saved.getEffectiveFrom().isAfter(LocalDate.now())) {
-            syncReviewedScheduleData(saved, request);
-        } else {
-            if (publicHolidayService != null) {
-                publicHolidayService.removeBySourcePolicyId(saved.getId());
-            }
-            if (workingDayOverrideService != null) {
-                workingDayOverrideService.removeBySourcePolicyId(saved.getId());
-            }
-        }
+        syncReviewedScheduleData(saved, request);
         try {
             policyEmbeddingService.indexPolicy(saved);
         } catch (Exception e) {
@@ -213,6 +203,11 @@ public class PolicyService {
             return;
         }
         try {
+            // Không ghi đè danh sách ngày lễ đã được HR review & lưu thủ công trước đó
+            if (!publicHolidayService.findBySourcePolicyId(policy.getId()).isEmpty()) {
+                log.info("Bỏ qua đồng bộ regex cho Policy id={} vì đã có ngày lễ do HR review lưu trong public_holidays", policy.getId());
+                return;
+            }
             publicHolidayService.syncFromPolicy(policy);
         } catch (Exception e) {
             log.warn("Không thể đồng bộ thông báo nghỉ lễ từ chính sách id={}: {}", policy.getId(), e.getMessage());

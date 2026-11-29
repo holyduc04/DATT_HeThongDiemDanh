@@ -1,5 +1,26 @@
 # Core Backend Changelog
 
+2026-11-29 ; Feat & Fix - Chuẩn Hóa 7 Trạng Thái `UserDayStatus` Theo Lịch Từng User, Overlay 4 Tầng Trên `ScheduleQueryTool` / `DailyTimesheetSnapshotService` & API CRUD `/api/v1/working-day-overrides`
+
+#### Mô tả:
+- **`WorkingDayService` & `LeaveRequestDayRepository`:** Định nghĩa 7 trạng thái rõ ràng `UserDayStatus` (`PUBLIC_HOLIDAY`, `SWAP_OFF`, `APPROVED_LEAVE`, `ASSIGNED_WORKDAY`, `ROTATING_SHIFT_OFF`, `UNSCHEDULED_WORKDAY`, `WEEKLY_REST`) và hàm `classifyUserDay(...)` theo thứ tự ưu tiên ghi đè 4 tầng (Overlay).
+- **`ScheduleQueryTool`:** Dùng `classifyUserDay(...)` thay vì gán `isDayOff = shifts.isEmpty()`, chấm dứt hoàn toàn việc Chatbot báo nhầm các ngày làm việc chưa phân ca tuần tới là *"ngày nghỉ"*.
+- **`DailyTimesheetSnapshotService`:** Hỗ trợ cơ chế Overlay — vào ngày lễ hoặc nghỉ hoán đổi nếu nhân viên không chấm công thì bỏ qua dòng ca gốc cũ trong `user_shift_schedules` thay vì báo lỗi chặn khóa công; tự động áp dụng **Ca hành chính chuẩn mặc định (`CA_HANH_CHINH`, 08:00–17:00, nghỉ trưa 60 phút)** cho mọi ngày làm việc khi nhân viên chưa có phân ca riêng.
+- **Database (`V92__seed_default_standard_shift.sql`):** Seed sẵn `CA_HANH_CHINH` (08:00–17:00) trong bảng `shifts` làm ca mặc định toàn công ty.
+- **`WorkingDayOverrideController` & `WorkingDayOverrideService`:** Bổ sung API CRUD `/api/v1/working-day-overrides` (quyền `schedule:assign`) để quản lý ngày làm Thứ 7 / làm bù / nghỉ hoán đổi trực tiếp trong module Lịch làm việc.
+- **`ScheduleQueryTool`, `ScheduleController`, `DailyTimesheetSnapshotService`:** Đọc trực tiếp ca mặc định từ bảng `shifts` trong DB (`shiftRepository.findByShiftCode("CA_HANH_CHINH")` / ca `ACTIVE` đầu tiên), bỏ hoàn toàn hardcode `"08:00 - 17:00"` trong Java và sửa thứ tự gán `hasShiftAssigned = !shifts.isEmpty()` sau khi nạp ca DB trên `ScheduleQueryTool`.
+
+---
+
+2026-11-29 ; Feat - Hỗ Trợ "Nghỉ Hoán Đổi" (`is_working_day = false`) Trên `DocumentParserService`, Đồng Bộ Ngay Lịch Lễ/Làm Bù Tương Lai & Bảo Vệ Bản HR Review Khi `PolicyActivationScheduler` Chạy
+
+#### Mô tả:
+- **`DocumentParserService`:** Mở rộng LLM prompt và bộ tách theo câu (`extractScheduleEventsBySentence`) nhận diện thêm câu *"nghỉ hoán đổi / nghỉ bù"* (`isWorkingDay = false`) tách biệt với ngày lễ 300% (`public_holidays`) và ngày đi làm bù (`isWorkingDay = true`).
+- **`PolicyService`:** Cho phép đồng bộ ngay `public_holidays` và `working_day_overrides` theo bản HR đã review kể cả khi `effectiveFrom > today` (vì bản ghi đã có ngày áp dụng cụ thể ở tương lai), đồng thời bảo vệ `syncHolidayAnnouncement` không ghi đè regex cũ lên danh sách ngày lễ đã được HR review.
+- **Kiểm thử:** Thêm test `swapOffAndMakeupWorkdayBalanceMonthlyNominalDays` trong `WorkingDayServiceTest` xác minh hoán đổi 1 ngày nghỉ lấy 1 ngày làm bù giữ nguyên tổng công chuẩn tháng.
+
+---
+
 2026-11-27 ; Feat - Bảng `working_day_overrides` (`V91`), Bộ Bóc Tách Thông Báo LLM-First + Sentence-Level Fallback (`DocumentParserService`) & Đồng Bộ Từ Bản Review HR (`PolicyService`)
 
 #### Mô tả:

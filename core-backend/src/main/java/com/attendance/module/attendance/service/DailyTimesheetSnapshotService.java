@@ -63,6 +63,9 @@ public class DailyTimesheetSnapshotService {
     private final AttendanceService attendanceService;
     private final OvertimePolicyService overtimePolicyService;
     private final OvertimeSnapshotService overtimeSnapshotService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.attendance.module.schedule.repository.ShiftRepository shiftRepository;
     private final TimesheetDailyLineRepository dailyRepository;
     private final TimesheetLineRepository lineRepository;
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
@@ -185,18 +188,32 @@ public class DailyTimesheetSnapshotService {
                 boolean holiday = isHoliday(date, holidays);
                 boolean approvedOt = dateLeaves.stream().anyMatch(this::isOvertime) || !dateOvertime.isEmpty();
                 if ((!workingDayService.isWorkingDay(date) || holiday)
-                        && (!dateSchedules.isEmpty() || !dateAttendances.isEmpty()) && !approvedOt) {
-                    throw invalid("Có ca hoặc chấm công ngày nghỉ/lễ của nhân viên #" + userId
-                            + " ngày " + date + "; cần chính sách trả lương ngày nghỉ/lễ trước khi khóa công");
+                        && !dateAttendances.isEmpty() && !approvedOt) {
+                    throw invalid("Có chấm công ngày nghỉ/lễ của nhân viên #" + userId
+                            + " ngày " + date + "; cần đơn tăng ca được duyệt trước khi khóa công");
                 }
-                if (dateSchedules.isEmpty() && workingDayService.isWorkingDay(date) && !holiday) {
-                    throw invalid("Thiếu lịch phân ca của nhân viên #" + userId + " ngày " + date);
+                // Overlay: vào ngày nghỉ lễ hoặc nghỉ hoán đổi không có chấm công, bỏ qua dòng ca gốc cũ trong user_shift_schedules
+                List<UserShiftSchedule> effectiveSchedules = ((!workingDayService.isWorkingDay(date) || holiday) && dateAttendances.isEmpty() && !approvedOt)
+                        ? List.of()
+                        : dateSchedules;
+                if (effectiveSchedules.isEmpty() && workingDayService.isWorkingDay(date) && !holiday) {
+                    // Áp dụng tự động Ca hành chính chuẩn (08:00 - 17:00) khi nhân viên chưa có phân ca riêng
+                    Shift defaultShift = resolveDefaultStandardShift();
+                    if (defaultShift != null) {
+                        UserShiftSchedule fallbackSchedule = new UserShiftSchedule();
+                        fallbackSchedule.setUser(user);
+                        fallbackSchedule.setShift(defaultShift);
+                        fallbackSchedule.setScheduleDate(Date.valueOf(date));
+                        effectiveSchedules = List.of(fallbackSchedule);
+                    } else {
+                        throw invalid("Thiếu lịch phân ca của nhân viên #" + userId + " ngày " + date);
+                    }
                 }
-                if (dateSchedules.isEmpty() && !dateAttendances.isEmpty()) {
+                if (effectiveSchedules.isEmpty() && !dateAttendances.isEmpty()) {
                     throw invalid("Có chấm công nhưng không có lịch phân ca của nhân viên #" + userId + " ngày " + date);
                 }
                 TimesheetDailyLine row = buildDay(periodId, revisionNumber, userId, departmentId, date,
-                        dateSchedules, dateAttendances, dateLeaves, dateOvertime,
+                        effectiveSchedules, dateAttendances, dateLeaves, dateOvertime,
                         approvedCorrectionsByAttendance, profile, holiday);
                 daily.add(row);
             }
@@ -486,6 +503,17 @@ public class DailyTimesheetSnapshotService {
 
     private BigDecimal hours(long minutes) {
         return BigDecimal.valueOf(minutes).divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP);
+    }
+
+    private Shift resolveDefaultStandardShift() {
+        if (shiftRepository == null) {
+            return null;
+        }
+        return shiftRepository.findByShiftCode("CA_HANH_CHINH")
+                .orElseGet(() -> shiftRepository.findAll().stream()
+                        .filter(s -> s.getStatus() == AccountStatus.ACTIVE)
+                        .findFirst()
+                        .orElse(null));
     }
 
     private AppException invalid(String message) {
