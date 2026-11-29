@@ -58,6 +58,10 @@ export const EmployeePolicies = () => {
   const [attachment, setAttachment] = useState(null);
   const [extractedInfo, setExtractedInfo] = useState(null);
   const [scanningText, setScanningText] = useState(false);
+  const [reviewedHolidays, setReviewedHolidays] = useState([]);
+  const [reviewedOverrides, setReviewedOverrides] = useState([]);
+  const [syncHolidays, setSyncHolidays] = useState(false);
+  const [syncOverrides, setSyncOverrides] = useState(false);
 
   const visibility = Form.useWatch('visibility', form);
   const syncOperational = Form.useWatch('syncOperationalParameters', form);
@@ -85,6 +89,10 @@ export const EmployeePolicies = () => {
     setEditing(null);
     setAttachment(null);
     setExtractedInfo(null);
+    setReviewedHolidays([]);
+    setReviewedOverrides([]);
+    setSyncHolidays(false);
+    setSyncOverrides(false);
     form.resetFields();
     form.setFieldsValue({
       visibility: 'PUBLIC',
@@ -102,6 +110,21 @@ export const EmployeePolicies = () => {
   const openEdit = (policy) => {
     setEditing(policy);
     setExtractedInfo(null);
+    const existingHolidays = Array.isArray(policy.holidays) ? policy.holidays.map((h) => ({
+      holidayName: h.holidayName || policy.title || '',
+      startDate: h.startDate || null,
+      endDate: h.endDate || h.startDate || null,
+      payMultiplier: h.payMultiplier ?? 3.0,
+    })) : [];
+    const existingOverrides = Array.isArray(policy.workingDayOverrides) ? policy.workingDayOverrides.map((o) => ({
+      workDate: o.workDate || null,
+      isWorkingDay: o.isWorkingDay !== false,
+      reason: o.reason || '',
+    })) : [];
+    setReviewedHolidays(existingHolidays);
+    setReviewedOverrides(existingOverrides);
+    setSyncHolidays(existingHolidays.length > 0);
+    setSyncOverrides(existingOverrides.length > 0);
     setAttachment(
       policy.attachmentUrl
         ? {
@@ -167,6 +190,25 @@ export const EmployeePolicies = () => {
         }
       }
 
+      // Populate suggested holidays & make-up working days for HR review (NOT saved yet)
+      if (Array.isArray(res.suggestedHolidays) && res.suggestedHolidays.length > 0) {
+        setReviewedHolidays(res.suggestedHolidays.map((h) => ({
+          holidayName: h.holidayName || form.getFieldValue('title') || 'Nghỉ lễ theo thông báo',
+          startDate: h.startDate || null,
+          endDate: h.endDate || h.startDate || null,
+          payMultiplier: h.payMultiplier ?? 3.0,
+        })));
+        setSyncHolidays(true);
+      }
+      if (Array.isArray(res.suggestedWorkingDayOverrides) && res.suggestedWorkingDayOverrides.length > 0) {
+        setReviewedOverrides(res.suggestedWorkingDayOverrides.map((o) => ({
+          workDate: o.workDate || null,
+          isWorkingDay: o.isWorkingDay !== false,
+          reason: o.reason || 'Lịch đi làm bù theo thông báo',
+        })));
+        setSyncOverrides(true);
+      }
+
       // Populate detected parameters
       const hasDetected = res.suggestedGracePeriodMinutes != null ||
                           res.suggestedPenaltyAmount != null ||
@@ -217,6 +259,26 @@ export const EmployeePolicies = () => {
       if (res.detectedCategory) {
         form.setFieldValue('category', res.detectedCategory);
       }
+      const suggestedHols = Array.isArray(res.suggestedHolidays) ? res.suggestedHolidays : [];
+      const suggestedOvs = Array.isArray(res.suggestedWorkingDayOverrides) ? res.suggestedWorkingDayOverrides : [];
+      if (suggestedHols.length > 0) {
+        setReviewedHolidays(suggestedHols.map((h) => ({
+          holidayName: h.holidayName || form.getFieldValue('title') || 'Nghỉ lễ theo thông báo',
+          startDate: h.startDate || null,
+          endDate: h.endDate || h.startDate || null,
+          payMultiplier: h.payMultiplier ?? 3.0,
+        })));
+        setSyncHolidays(true);
+      }
+      if (suggestedOvs.length > 0) {
+        setReviewedOverrides(suggestedOvs.map((o) => ({
+          workDate: o.workDate || null,
+          isWorkingDay: o.isWorkingDay !== false,
+          reason: o.reason || 'Lịch đi làm bù theo thông báo',
+        })));
+        setSyncOverrides(true);
+      }
+
       const hasDetected = res.suggestedGracePeriodMinutes != null ||
                           res.suggestedPenaltyAmount != null ||
                           res.suggestedStandardWorkHours != null ||
@@ -241,9 +303,16 @@ export const EmployeePolicies = () => {
           isWorkHoursDoc: Boolean(res.isStandardWorkHoursFromDocument),
           isOtRateDoc: Boolean(res.isOtRateNormalFromDocument),
         });
-        message.success('AI đã phân tích nội dung và trích xuất thành công các tham số!');
+      }
+
+      if (hasDetected || suggestedHols.length > 0 || suggestedOvs.length > 0) {
+        const parts = [];
+        if (hasDetected) parts.push('tham số vận hành');
+        if (suggestedHols.length > 0) parts.push(`${suggestedHols.length} kỳ nghỉ lễ`);
+        if (suggestedOvs.length > 0) parts.push(`${suggestedOvs.length} ngày làm bù`);
+        message.success(`AI đã bóc tách ${parts.join(', ')} — vui lòng xem review & chỉnh sửa trước khi lưu!`);
       } else {
-        message.info('Không phát hiện thấy tham số chấm công hoặc mức phạt trong đoạn văn bản này.');
+        message.info('Không phát hiện thấy tham số vận hành, lịch nghỉ lễ hoặc ngày làm bù trong văn bản này.');
       }
     } catch (err) {
       message.error(err.response?.data?.message || 'Lỗi khi phân tích nội dung văn bản.');
@@ -269,6 +338,27 @@ export const EmployeePolicies = () => {
         effectiveTo: values.effectiveTo?.format('YYYY-MM-DD') || null,
         requiredPermission: values.visibility === 'PRIVATE' ? values.requiredPermission : null,
         departmentId: values.visibility === 'PRIVATE' ? values.departmentId || null : null,
+        syncHolidays: Boolean(syncHolidays),
+        holidays: syncHolidays
+          ? reviewedHolidays
+              .filter((h) => h.startDate)
+              .map((h) => ({
+                holidayName: h.holidayName || values.title,
+                startDate: h.startDate,
+                endDate: h.endDate || h.startDate,
+                payMultiplier: h.payMultiplier != null ? Number(h.payMultiplier) : 3.0,
+              }))
+          : [],
+        syncWorkingDayOverrides: Boolean(syncOverrides),
+        workingDayOverrides: syncOverrides
+          ? reviewedOverrides
+              .filter((o) => o.workDate)
+              .map((o) => ({
+                workDate: o.workDate,
+                isWorkingDay: o.isWorkingDay !== false,
+                reason: o.reason || `Lịch làm bù từ ${values.title}`,
+              }))
+          : [],
       };
 
       if (editing) {
@@ -838,6 +928,211 @@ export const EmployeePolicies = () => {
               </p>
             </div>
           )}
+
+          {/* Hộp review & chỉnh sửa Lịch nghỉ lễ (public_holidays) */}
+          <div className="my-4 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div className="flex items-center gap-2">
+                <Sparkles size={16} className="text-emerald-600" />
+                <Text strong className="text-slate-800 text-sm">
+                  Lịch nghỉ Lễ / Tết hưởng nguyên lương
+                </Text>
+                <Tag color="green" className="text-[11px] font-mono">
+                  Bảng: public_holidays
+                </Tag>
+              </div>
+              <Button
+                size="small"
+                icon={<Plus size={13} />}
+                onClick={() => {
+                  setReviewedHolidays((prev) => [
+                    ...prev,
+                    {
+                      holidayName: form.getFieldValue('title') || 'Nghỉ lễ theo thông báo',
+                      startDate: dayjs().format('YYYY-MM-DD'),
+                      endDate: dayjs().format('YYYY-MM-DD'),
+                      payMultiplier: 3.0,
+                    },
+                  ]);
+                  setSyncHolidays(true);
+                }}
+              >
+                Thêm kỳ nghỉ lễ
+              </Button>
+            </div>
+
+            {reviewedHolidays.length === 0 ? (
+              <Text type="secondary" className="text-xs block mb-2">
+                Chưa có kỳ nghỉ lễ nào được nhận diện. Bấm &ldquo;AI Quét tham số từ văn bản&rdquo; hoặc &ldquo;Thêm kỳ nghỉ lễ&rdquo; để khai báo.
+              </Text>
+            ) : (
+              <div className="space-y-2 mb-3">
+                {reviewedHolidays.map((item, idx) => (
+                  <div
+                    key={`hol-${idx}`}
+                    className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white p-2 rounded-lg border border-emerald-100"
+                  >
+                    <div className="sm:col-span-4">
+                      <Input
+                        size="small"
+                        value={item.holidayName}
+                        placeholder="Tên kỳ nghỉ lễ"
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setReviewedHolidays((prev) => prev.map((row, i) => (i === idx ? { ...row, holidayName: val } : row)));
+                        }}
+                      />
+                    </div>
+                    <div className="sm:col-span-3">
+                      <DatePicker
+                        size="small"
+                        className="w-full"
+                        format="DD/MM/YYYY"
+                        placeholder="Từ ngày"
+                        value={item.startDate ? dayjs(item.startDate) : null}
+                        onChange={(d) => {
+                          const str = d ? d.format('YYYY-MM-DD') : null;
+                          setReviewedHolidays((prev) => prev.map((row, i) => (i === idx ? { ...row, startDate: str, endDate: row.endDate || str } : row)));
+                        }}
+                      />
+                    </div>
+                    <div className="sm:col-span-3">
+                      <DatePicker
+                        size="small"
+                        className="w-full"
+                        format="DD/MM/YYYY"
+                        placeholder="Đến ngày"
+                        value={item.endDate ? dayjs(item.endDate) : null}
+                        onChange={(d) => {
+                          const str = d ? d.format('YYYY-MM-DD') : null;
+                          setReviewedHolidays((prev) => prev.map((row, i) => (i === idx ? { ...row, endDate: str } : row)));
+                        }}
+                      />
+                    </div>
+                    <div className="sm:col-span-1">
+                      <InputNumber
+                        size="small"
+                        min={1}
+                        max={5}
+                        step={0.5}
+                        value={item.payMultiplier ?? 3.0}
+                        className="w-full"
+                        onChange={(val) => {
+                          setReviewedHolidays((prev) => prev.map((row, i) => (i === idx ? { ...row, payMultiplier: val } : row)));
+                        }}
+                      />
+                    </div>
+                    <div className="sm:col-span-1 flex justify-end">
+                      <Button
+                        size="small"
+                        type="text"
+                        danger
+                        icon={<Trash2 size={14} />}
+                        onClick={() => setReviewedHolidays((prev) => prev.filter((_, i) => i !== idx))}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="pt-2 border-t border-emerald-100">
+              <Checkbox checked={syncHolidays} onChange={(e) => setSyncHolidays(e.target.checked)}>
+                <span className="font-semibold text-slate-800 text-xs">
+                  Xác nhận đồng bộ danh sách trên vào bảng Ngày nghỉ lễ (public_holidays) & tự động hoàn phép nếu trùng đơn cũ
+                </span>
+              </Checkbox>
+            </div>
+          </div>
+
+          {/* Hộp review & chỉnh sửa Lịch làm bù / làm việc Thứ 7 (working_day_overrides) */}
+          <div className="my-4 rounded-xl border border-amber-200 bg-amber-50/40 p-4 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div className="flex items-center gap-2">
+                <Sliders size={16} className="text-amber-600" />
+                <Text strong className="text-slate-800 text-sm">
+                  Lịch đi làm bù / làm việc Thứ 7
+                </Text>
+                <Tag color="gold" className="text-[11px] font-mono">
+                  Bảng: working_day_overrides
+                </Tag>
+              </div>
+              <Button
+                size="small"
+                icon={<Plus size={13} />}
+                onClick={() => {
+                  setReviewedOverrides((prev) => [
+                    ...prev,
+                    {
+                      workDate: dayjs().format('YYYY-MM-DD'),
+                      isWorkingDay: true,
+                      reason: 'Đi làm bù Thứ 7 theo thông báo',
+                    },
+                  ]);
+                  setSyncOverrides(true);
+                }}
+              >
+                Thêm ngày làm bù
+              </Button>
+            </div>
+
+            {reviewedOverrides.length === 0 ? (
+              <Text type="secondary" className="text-xs block mb-2">
+                Chưa có ngày làm bù / làm việc Thứ 7 nào được nhận diện.
+              </Text>
+            ) : (
+              <div className="space-y-2 mb-3">
+                {reviewedOverrides.map((item, idx) => (
+                  <div
+                    key={`ov-${idx}`}
+                    className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white p-2 rounded-lg border border-amber-100"
+                  >
+                    <div className="sm:col-span-4">
+                      <DatePicker
+                        size="small"
+                        className="w-full"
+                        format="DD/MM/YYYY"
+                        placeholder="Ngày làm bù"
+                        value={item.workDate ? dayjs(item.workDate) : null}
+                        onChange={(d) => {
+                          const str = d ? d.format('YYYY-MM-DD') : null;
+                          setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, workDate: str } : row)));
+                        }}
+                      />
+                    </div>
+                    <div className="sm:col-span-7">
+                      <Input
+                        size="small"
+                        value={item.reason}
+                        placeholder="Lý do / Ghi chú ngày làm bù"
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, reason: val } : row)));
+                        }}
+                      />
+                    </div>
+                    <div className="sm:col-span-1 flex justify-end">
+                      <Button
+                        size="small"
+                        type="text"
+                        danger
+                        icon={<Trash2 size={14} />}
+                        onClick={() => setReviewedOverrides((prev) => prev.filter((_, i) => i !== idx))}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="pt-2 border-t border-amber-100">
+              <Checkbox checked={syncOverrides} onChange={(e) => setSyncOverrides(e.target.checked)}>
+                <span className="font-semibold text-slate-800 text-xs">
+                  Xác nhận đồng bộ danh sách trên vào bảng Lịch làm bù (working_day_overrides)
+                </span>
+              </Checkbox>
+            </div>
+          </div>
 
           {visibility === 'PRIVATE' && (
             <div className="p-3 bg-slate-50 border border-slate-200 rounded-md mb-4 space-y-3">

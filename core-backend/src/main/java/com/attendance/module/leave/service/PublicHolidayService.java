@@ -187,6 +187,70 @@ public class PublicHolidayService {
         return overlapping.size();
     }
 
+    public record ReviewedHolidayItem(
+            String holidayName,
+            java.time.LocalDate startDate,
+            java.time.LocalDate endDate,
+            java.math.BigDecimal payMultiplier
+    ) {}
+
+    @Transactional(readOnly = true)
+    public List<PublicHoliday> findBySourcePolicyId(Long policyId) {
+        if (policyId == null) return List.of();
+        return holidayRepository.findBySourcePolicyId(policyId);
+    }
+
+    /**
+     * Đồng bộ danh sách ngày nghỉ lễ đã được HR xem review & chỉnh sửa trên giao diện vào bảng {@code public_holidays}
+     * gắn {@code source_policy_id = policyId}. Giữ nguyên các bản ghi nhập tay ({@code source_policy_id IS NULL})
+     * và tự động hoàn quỹ phép năm nếu có đơn nghỉ phép trùng ngày lễ mới.
+     */
+    @Transactional
+    public List<PublicHoliday> syncReviewedHolidays(Long policyId, boolean policyActive, List<ReviewedHolidayItem> items) {
+        if (policyId == null) {
+            return List.of();
+        }
+        holidayRepository.deleteBySourcePolicyId(policyId);
+        if (!policyActive || items == null || items.isEmpty()) {
+            return List.of();
+        }
+        List<PublicHoliday> toSave = new java.util.ArrayList<>(items.size());
+        for (ReviewedHolidayItem item : items) {
+            if (item == null || item.startDate() == null) continue;
+            java.time.LocalDate start = item.startDate();
+            java.time.LocalDate end = item.endDate() != null ? item.endDate() : start;
+            if (end.isBefore(start)) {
+                java.time.LocalDate tmp = start;
+                start = end;
+                end = tmp;
+            }
+            int totalDays = (int) ChronoUnit.DAYS.between(start, end) + 1;
+            PublicHoliday h = PublicHoliday.builder()
+                    .holidayName(item.holidayName() != null && !item.holidayName().isBlank()
+                            ? item.holidayName().trim()
+                            : "Nghỉ lễ theo thông báo #" + policyId)
+                    .startDate(start)
+                    .endDate(end)
+                    .totalDays(totalDays)
+                    .payMultiplier(item.payMultiplier() != null ? item.payMultiplier() : new java.math.BigDecimal("3.00"))
+                    .isRecurringYearly(false)
+                    .description("Đồng bộ theo xác nhận của HR từ thông báo #" + policyId)
+                    .status(AccountStatus.ACTIVE)
+                    .sourcePolicyId(policyId)
+                    .build();
+            toSave.add(h);
+        }
+        if (toSave.isEmpty()) {
+            return List.of();
+        }
+        List<PublicHoliday> saved = holidayRepository.saveAll(toSave);
+        log.info("Đã đồng bộ {} kỳ nghỉ lễ (HR đã review) vào public_holidays từ Policy id={}", saved.size(), policyId);
+        for (PublicHoliday h : saved) {
+            exemptOverlappingLeaveDays(h);
+        }
+        return saved;
+    }
+
     @Transactional
     public void removeBySourcePolicyId(Long policyId) {
         if (policyId == null) {

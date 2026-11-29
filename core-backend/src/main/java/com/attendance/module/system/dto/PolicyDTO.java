@@ -6,9 +6,26 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 
 public class PolicyDTO {
+
+    @Data
+    public static class HolidayItem {
+        private String holidayName;
+        private LocalDate startDate;
+        private LocalDate endDate;
+        private BigDecimal payMultiplier = new BigDecimal("3.00");
+    }
+
+    @Data
+    public static class WorkingDayOverrideItem {
+        private LocalDate workDate;
+        private Boolean isWorkingDay = true;
+        private String reason;
+    }
 
     @Data
     public static class Request {
@@ -48,6 +65,12 @@ public class PolicyDTO {
         private Long penaltyAmount;
         private Double standardWorkHours;
         private Double otRateNormal;
+
+        private Boolean syncHolidays = false;
+        private List<HolidayItem> holidays;
+
+        private Boolean syncWorkingDayOverrides = false;
+        private List<WorkingDayOverrideItem> workingDayOverrides;
     }
 
     @Data
@@ -71,6 +94,8 @@ public class PolicyDTO {
         private Long penaltyAmount;
         private Double standardWorkHours;
         private Double otRateNormal;
+        private List<HolidayItem> holidays;
+        private List<WorkingDayOverrideItem> workingDayOverrides;
     }
 
     @Data
@@ -89,6 +114,8 @@ public class PolicyDTO {
         private Boolean isPenaltyAmountFromDocument;
         private Boolean isStandardWorkHoursFromDocument;
         private Boolean isOtRateNormalFromDocument;
+        private List<HolidayItem> suggestedHolidays;
+        private List<WorkingDayOverrideItem> suggestedWorkingDayOverrides;
     }
 
     @Data
@@ -109,6 +136,8 @@ public class PolicyDTO {
         private Boolean isPenaltyAmountFromDocument;
         private Boolean isStandardWorkHoursFromDocument;
         private Boolean isOtRateNormalFromDocument;
+        private List<HolidayItem> suggestedHolidays;
+        private List<WorkingDayOverrideItem> suggestedWorkingDayOverrides;
     }
 
     @Data

@@ -46,6 +46,9 @@ public class PolicyService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.attendance.module.leave.service.PublicHolidayService publicHolidayService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.attendance.module.leave.service.WorkingDayOverrideService workingDayOverrideService;
+
     @Transactional(readOnly = true)
     public List<PolicyDTO.Response> listVisible(Authentication authentication) {
         User currentUser = authenticatedUserService.getCurrentUser();
@@ -92,7 +95,7 @@ public class PolicyService {
         policy.setUpdatedBy(actor);
         Policy saved = policyRepository.save(policy);
         if (saved.getEffectiveFrom() == null || !saved.getEffectiveFrom().isAfter(LocalDate.now())) {
-            syncHolidayAnnouncement(saved);
+            syncReviewedScheduleData(saved, request);
         }
         try {
             policyEmbeddingService.indexPolicy(saved);
@@ -118,9 +121,14 @@ public class PolicyService {
         policy.setUpdatedBy(actor);
         Policy saved = policyRepository.save(policy);
         if (saved.getEffectiveFrom() == null || !saved.getEffectiveFrom().isAfter(LocalDate.now())) {
-            syncHolidayAnnouncement(saved);
-        } else if (publicHolidayService != null) {
-            publicHolidayService.removeBySourcePolicyId(saved.getId());
+            syncReviewedScheduleData(saved, request);
+        } else {
+            if (publicHolidayService != null) {
+                publicHolidayService.removeBySourcePolicyId(saved.getId());
+            }
+            if (workingDayOverrideService != null) {
+                workingDayOverrideService.removeBySourcePolicyId(saved.getId());
+            }
         }
         try {
             policyEmbeddingService.indexPolicy(saved);
@@ -146,6 +154,13 @@ public class PolicyService {
                 log.warn("Không thể gỡ ngày lễ liên kết khi ngừng chính sách id={}: {}", id, e.getMessage());
             }
         }
+        if (workingDayOverrideService != null) {
+            try {
+                workingDayOverrideService.removeBySourcePolicyId(id);
+            } catch (Exception e) {
+                log.warn("Không thể gỡ ngày làm bù liên kết khi ngừng chính sách id={}: {}", id, e.getMessage());
+            }
+        }
         try {
             policyEmbeddingService.indexPolicy(policy);
         } catch (Exception e) {
@@ -153,6 +168,44 @@ public class PolicyService {
         }
         auditLogService.record("DEACTIVATE_POLICY", "Policy", id, actor,
                 auditValue(policy), "active=false");
+    }
+
+    private void syncReviewedScheduleData(Policy saved, PolicyDTO.Request request) {
+        boolean isActive = Boolean.TRUE.equals(saved.getIsActive());
+        if (publicHolidayService != null && (Boolean.TRUE.equals(request.getSyncHolidays()) || request.getHolidays() != null)) {
+            try {
+                List<com.attendance.module.leave.service.PublicHolidayService.ReviewedHolidayItem> items =
+                        request.getHolidays() == null ? List.of()
+                                : request.getHolidays().stream()
+                                        .filter(h -> h != null && h.getStartDate() != null)
+                                        .map(h -> new com.attendance.module.leave.service.PublicHolidayService.ReviewedHolidayItem(
+                                                h.getHolidayName(),
+                                                h.getStartDate(),
+                                                h.getEndDate() != null ? h.getEndDate() : h.getStartDate(),
+                                                h.getPayMultiplier()))
+                                        .toList();
+                publicHolidayService.syncReviewedHolidays(saved.getId(), isActive, items);
+            } catch (Exception e) {
+                log.warn("Không thể đồng bộ danh sách nghỉ lễ đã review từ Policy id={}: {}", saved.getId(), e.getMessage());
+            }
+        }
+        if (workingDayOverrideService != null
+                && (Boolean.TRUE.equals(request.getSyncWorkingDayOverrides()) || request.getWorkingDayOverrides() != null)) {
+            try {
+                List<com.attendance.module.leave.service.WorkingDayOverrideService.OverrideItem> items =
+                        request.getWorkingDayOverrides() == null ? List.of()
+                                : request.getWorkingDayOverrides().stream()
+                                        .filter(o -> o != null && o.getWorkDate() != null)
+                                        .map(o -> new com.attendance.module.leave.service.WorkingDayOverrideService.OverrideItem(
+                                                o.getWorkDate(),
+                                                o.getIsWorkingDay(),
+                                                o.getReason()))
+                                        .toList();
+                workingDayOverrideService.syncReviewedOverrides(saved.getId(), isActive, items);
+            } catch (Exception e) {
+                log.warn("Không thể đồng bộ danh sách ngày làm bù đã review từ Policy id={}: {}", saved.getId(), e.getMessage());
+            }
+        }
     }
 
     public void syncHolidayAnnouncement(Policy policy) {
@@ -218,6 +271,8 @@ public class PolicyService {
         response.setFileName(originalFilename);
         response.setFileType(fileType);
         response.setExtractedText(extractedText);
+        response.setSuggestedHolidays(toHolidayItems(extractedParams.suggestedHolidays()));
+        response.setSuggestedWorkingDayOverrides(toOverrideItems(extractedParams.suggestedWorkingDayOverrides()));
         return response;
     }
 
@@ -246,7 +301,32 @@ public class PolicyService {
         response.setIsPenaltyAmountFromDocument(isPenaltyDoc);
         response.setIsStandardWorkHoursFromDocument(isWorkHoursDoc);
         response.setIsOtRateNormalFromDocument(isOtRateDoc);
+        response.setSuggestedHolidays(toHolidayItems(extractedParams.suggestedHolidays()));
+        response.setSuggestedWorkingDayOverrides(toOverrideItems(extractedParams.suggestedWorkingDayOverrides()));
         return response;
+    }
+
+    private List<PolicyDTO.HolidayItem> toHolidayItems(List<DocumentParserService.SuggestedHoliday> list) {
+        if (list == null || list.isEmpty()) return List.of();
+        return list.stream().map(h -> {
+            PolicyDTO.HolidayItem item = new PolicyDTO.HolidayItem();
+            item.setHolidayName(h.holidayName());
+            item.setStartDate(h.startDate());
+            item.setEndDate(h.endDate());
+            item.setPayMultiplier(h.payMultiplier() != null ? h.payMultiplier() : new java.math.BigDecimal("3.00"));
+            return item;
+        }).toList();
+    }
+
+    private List<PolicyDTO.WorkingDayOverrideItem> toOverrideItems(List<DocumentParserService.SuggestedWorkingDayOverride> list) {
+        if (list == null || list.isEmpty()) return List.of();
+        return list.stream().map(o -> {
+            PolicyDTO.WorkingDayOverrideItem item = new PolicyDTO.WorkingDayOverrideItem();
+            item.setWorkDate(o.workDate());
+            item.setIsWorkingDay(o.isWorkingDay() != null ? o.isWorkingDay() : Boolean.TRUE);
+            item.setReason(o.reason());
+            return item;
+        }).toList();
     }
 
     @Transactional(readOnly = true)
@@ -386,6 +466,29 @@ public class PolicyService {
         response.setEffectiveFrom(policy.getEffectiveFrom());
         response.setEffectiveTo(policy.getEffectiveTo());
         response.setActive(policy.getIsActive());
+        if (publicHolidayService != null && policy.getId() != null) {
+            response.setHolidays(publicHolidayService.findBySourcePolicyId(policy.getId()).stream().map(h -> {
+                PolicyDTO.HolidayItem item = new PolicyDTO.HolidayItem();
+                item.setHolidayName(h.getHolidayName());
+                item.setStartDate(h.getStartDate());
+                item.setEndDate(h.getEndDate());
+                item.setPayMultiplier(h.getPayMultiplier());
+                return item;
+            }).toList());
+        } else {
+            response.setHolidays(List.of());
+        }
+        if (workingDayOverrideService != null && policy.getId() != null) {
+            response.setWorkingDayOverrides(workingDayOverrideService.findBySourcePolicyId(policy.getId()).stream().map(o -> {
+                PolicyDTO.WorkingDayOverrideItem item = new PolicyDTO.WorkingDayOverrideItem();
+                item.setWorkDate(o.getWorkDate());
+                item.setIsWorkingDay(o.getIsWorkingDay());
+                item.setReason(o.getReason());
+                return item;
+            }).toList());
+        } else {
+            response.setWorkingDayOverrides(List.of());
+        }
         return response;
     }
 

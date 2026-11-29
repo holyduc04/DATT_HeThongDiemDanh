@@ -2,7 +2,9 @@ package com.attendance.module.leave.service;
 
 import com.attendance.enums.AccountStatus;
 import com.attendance.module.leave.model.PublicHoliday;
+import com.attendance.module.leave.model.WorkingDayOverride;
 import com.attendance.module.leave.repository.PublicHolidayRepository;
+import com.attendance.module.leave.repository.WorkingDayOverrideRepository;
 import com.attendance.module.system.model.Policy;
 import com.attendance.module.system.repository.PolicyRepository;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,6 +37,9 @@ public class WorkingDayService {
     @Autowired(required = false)
     private PublicHolidayRepository publicHolidayRepository;
 
+    @Autowired(required = false)
+    private WorkingDayOverrideRepository workingDayOverrideRepository;
+
     @Autowired
     public WorkingDayService(@Value("${attendance.working-days:1,2,3,4,5}") String workingDaysProp) {
         this.workingDays = Arrays.stream(workingDaysProp.split(","))
@@ -58,13 +63,19 @@ public class WorkingDayService {
 
     /**
      * Xác định một ngày có phải là ngày làm việc tiêu chuẩn hay không:
-     * 1. Mặc định Thứ 2 -> Thứ 6 (1..5). Thứ 7 và Chủ Nhật mặc định là ngày nghỉ hàng tuần.
-     * 2. Riêng Thứ 7: tự động kiểm tra các Thông báo / Quy chế đang hiệu lực ({@code policies.isActive = true})
-     *    có quy định làm việc Thứ 7 cho đúng tháng / ngày đó hay không.
+     * 1. Ưu tiên bảng có cấu trúc {@code working_day_overrides} (do HR review & đồng bộ từ thông báo làm bù / Thứ 7).
+     * 2. Mặc định Thứ 2 -> Thứ 6 (1..5). Thứ 7 và Chủ Nhật mặc định là ngày nghỉ hàng tuần.
+     * 3. Fallback tương thích ngược cho Thứ 7 nếu có thông báo cũ chưa chuyển sang {@code working_day_overrides}.
      */
     public boolean isWorkingDay(LocalDate date) {
         if (date == null) {
             return false;
+        }
+        if (workingDayOverrideRepository != null) {
+            List<WorkingDayOverride> overrides = workingDayOverrideRepository.findByWorkDate(date);
+            if (overrides != null && !overrides.isEmpty()) {
+                return Boolean.TRUE.equals(overrides.get(overrides.size() - 1).getIsWorkingDay());
+            }
         }
         if (workingDays.contains(date.getDayOfWeek())) {
             return true;

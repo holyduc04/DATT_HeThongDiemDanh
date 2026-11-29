@@ -1,5 +1,12 @@
 # Frontend Changelog
 
+2026-11-27 ; Feat - Luồng HR Review & Chỉnh Sửa Lịch Nghỉ Lễ (`public_holidays`) và Ngày Làm Bù Thứ 7 (`working_day_overrides`) Trước Khi Lưu Chính Sách (`EmployeePolicies.jsx`)
+
+- Nâng cấp modal tạo/sửa chính sách trên `EmployeePolicies.jsx`: sau khi tải tệp PDF/Word hoặc bấm *"AI Quét tham số từ văn bản"*, hiển thị bản review có thể thêm/sửa/xóa phân rõ theo từng bảng đích (`system_metadata`, `public_holidays`, `working_day_overrides`).
+- Chỉ đồng bộ vào `public_holidays` / `working_day_overrides` khi HR xác nhận tích chọn và bấm Lưu; tự động nạp lại các ngày lễ/làm bù đang gắn với chính sách khi HR mở Sửa.
+
+---
+
 2026-11-15 ; Enhancement - Render Thẻ Dự Thảo Tác Vụ Động Theo Schema `displayFields` (`ActionDraftCard.jsx`)
 
 - Nâng cấp `ActionDraftCard.jsx` ưu tiên render danh sách `displayFields` (`[{ label, value }]`) từ Backend Schema, giúp tự động hiển thị mọi loại tác vụ/đơn mới mà không cần viết thêm nhánh UI thủ công; vẫn giữ fallback tương thích ngược cho các draft cũ.

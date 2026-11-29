@@ -136,13 +136,28 @@ public class DocumentParserService {
         }
     }
 
+    public record SuggestedHoliday(
+            String holidayName,
+            LocalDate startDate,
+            LocalDate endDate,
+            java.math.BigDecimal payMultiplier
+    ) {}
+
+    public record SuggestedWorkingDayOverride(
+            LocalDate workDate,
+            Boolean isWorkingDay,
+            String reason
+    ) {}
+
     public record ExtractedParameters(
             String detectedCategory,
             Integer suggestedGracePeriodMinutes,
             Long suggestedPenaltyAmount,
             Double suggestedStandardWorkHours,
             Double suggestedOtRateNormal,
-            LocalDate suggestedEffectiveFrom
+            LocalDate suggestedEffectiveFrom,
+            List<SuggestedHoliday> suggestedHolidays,
+            List<SuggestedWorkingDayOverride> suggestedWorkingDayOverrides
     ) {
         public ExtractedParameters(
                 String detectedCategory,
@@ -150,7 +165,19 @@ public class DocumentParserService {
                 Long suggestedPenaltyAmount,
                 Double suggestedStandardWorkHours,
                 Double suggestedOtRateNormal) {
-            this(detectedCategory, suggestedGracePeriodMinutes, suggestedPenaltyAmount, suggestedStandardWorkHours, suggestedOtRateNormal, null);
+            this(detectedCategory, suggestedGracePeriodMinutes, suggestedPenaltyAmount,
+                    suggestedStandardWorkHours, suggestedOtRateNormal, null, List.of(), List.of());
+        }
+
+        public ExtractedParameters(
+                String detectedCategory,
+                Integer suggestedGracePeriodMinutes,
+                Long suggestedPenaltyAmount,
+                Double suggestedStandardWorkHours,
+                Double suggestedOtRateNormal,
+                LocalDate suggestedEffectiveFrom) {
+            this(detectedCategory, suggestedGracePeriodMinutes, suggestedPenaltyAmount,
+                    suggestedStandardWorkHours, suggestedOtRateNormal, suggestedEffectiveFrom, List.of(), List.of());
         }
     }
 
@@ -159,7 +186,7 @@ public class DocumentParserService {
             return new ExtractedParameters("QUY CHẾ CHUNG", null, null, null, null);
         }
 
-        // 1. Ưu tiên chat model đã cấu hình nếu có sẵn
+        // 1. Ưu tiên chat model đã cấu hình nếu có sẵn (LLM-first, không hardcode regex)
         if (chatClient != null && chatClient.isAvailable()) {
             try {
                 ExtractedParameters llmResult = extractWithLlm(text);
@@ -167,29 +194,54 @@ public class DocumentParserService {
                     return llmResult;
                 }
             } catch (Exception e) {
-                log.warn("Trích xuất tham số qua LLM gặp sự cố, chuyển sang bộ phân tích vector semantic: {}", e.getMessage());
+                log.warn("Trích xuất tham số qua LLM gặp sự cố, chuyển sang bộ phân tích semantic theo từng câu: {}", e.getMessage());
             }
         }
 
-        // 2. Vector Semantic Evaluation & Locator
+        // 2. Vector Semantic Evaluation & Sentence-level Fallback
         return extractWithVectorSearch(text);
     }
 
     private ExtractedParameters extractWithLlm(String text) {
+        String todayStr = LocalDate.now().toString();
         String systemInstruction = """
-            Bạn là chuyên gia phân tích chính sách nhân sự và chấm công doanh nghiệp.
-            Nhiệm vụ: Trích xuất các tham số vận hành từ văn bản quy chế thành định dạng JSON chuẩn.
+            Bạn là chuyên gia phân tích chính sách nhân sự, lịch nghỉ lễ và chấm công doanh nghiệp.
+            Ngày hiện tại: %s.
+            Nhiệm vụ: Phân loại và bóc tách chính xác dữ liệu từ văn bản Thông báo / Quy chế thành JSON để lưu vào đúng bảng CSDL (HR sẽ xem review và chỉnh sửa trước khi lưu):
+            1. Tham số vận hành (lưu bảng system_metadata): gracePeriodMinutes, penaltyAmount, standardWorkHours, otRateNormal.
+            2. Lịch nghỉ Lễ / Tết hưởng nguyên lương (lưu bảng public_holidays): mảng "holidays".
+               - CHỈ đưa các ngày thực sự được NGHỈ LỄ / NGHỈ TẾT hưởng nguyên lương có ngày cụ thể.
+               - TUYỆT ĐỐI KHÔNG đưa ngày "đi làm trở lại / làm việc lại bình thường" vào "holidays".
+               - TUYỆT ĐỐI KHÔNG đưa ngày "đi làm bù" vào "holidays".
+               - TUYỆT ĐỐI KHÔNG đưa quy định OT chung (vd "làm ngày lễ 300%%") vào "holidays".
+            3. Lịch đi làm bù / làm việc Thứ 7 hoặc ngày điều chỉnh lịch (lưu bảng working_day_overrides): mảng "workingDayOverrides".
+               - Đưa các ngày Thứ 7 / Chủ Nhật được thông báo ĐI LÀM BÙ hoặc LÀM VIỆC (isWorkingDay = true).
             Chỉ trả về chuỗi JSON thuần túy, KHÔNG dùng markdown ```json, KHÔNG giải thích.
             Schema JSON:
             {
               "category": "CHẤM CÔNG" | "NGHỈ PHÉP" | "TIỀN LƯƠNG" | "VĂN HÓA DOANH NGHIỆP" | "QUY CHẾ CHUNG",
-              "effectiveFrom": "<chuỗi ngày YYYY-MM-DD nếu văn bản nêu ngày có hiệu lực/áp dụng, hoặc null nếu không có>",
-              "gracePeriodMinutes": <số nguyên phút đi muộn/đến muộn/thời gian linh hoạt cho phép tối đa, hoặc null nếu không có>,
-              "penaltyAmount": <số tiền phạt/khấu trừ khi vi phạm đi muộn tính theo VNĐ (ví dụ 150000), hoặc null nếu không có>,
-              "standardWorkHours": <số giờ làm việc tiêu chuẩn trong ngày (ví dụ 8.0), hoặc null nếu không có>,
-              "otRateNormal": <hệ số làm thêm ngày thường (ví dụ 1.5), hoặc null nếu không có>
+              "effectiveFrom": "<YYYY-MM-DD hoặc null>",
+              "gracePeriodMinutes": <số nguyên phút đi muộn tối đa, hoặc null>,
+              "penaltyAmount": <số tiền phạt VNĐ, hoặc null>,
+              "standardWorkHours": <số giờ làm chuẩn/ngày, hoặc null>,
+              "otRateNormal": <hệ số OT ngày thường, hoặc null>,
+              "holidays": [
+                {
+                  "holidayName": "<tên kỳ nghỉ lễ>",
+                  "startDate": "<YYYY-MM-DD>",
+                  "endDate": "<YYYY-MM-DD>",
+                  "payMultiplier": 3.0
+                }
+              ],
+              "workingDayOverrides": [
+                {
+                  "workDate": "<YYYY-MM-DD>",
+                  "isWorkingDay": true,
+                  "reason": "<lý do làm bù / lịch làm Thứ 7>"
+                }
+              ]
             }
-            """;
+            """.formatted(todayStr);
         String sampleText = text.length() > 4000 ? text.substring(0, 4000) : text;
         String response = chatClient.generateResponse(systemInstruction, sampleText);
         if (response == null || response.isBlank()) {
@@ -226,7 +278,41 @@ public class DocumentParserService {
                 effectiveFrom = extractEffectiveDateFromText(text);
             }
 
-            return new ExtractedParameters(category, grace, penalty, workHours, ot, effectiveFrom);
+            List<SuggestedHoliday> holidays = new ArrayList<>();
+            if (root.has("holidays") && root.get("holidays").isArray()) {
+                for (JsonNode hNode : root.get("holidays")) {
+                    try {
+                        if (!hNode.hasNonNull("startDate")) continue;
+                        LocalDate s = LocalDate.parse(hNode.get("startDate").asText().trim());
+                        LocalDate e = hNode.hasNonNull("endDate") ? LocalDate.parse(hNode.get("endDate").asText().trim()) : s;
+                        if (e.isBefore(s)) { LocalDate tmp = s; s = e; e = tmp; }
+                        String name = hNode.hasNonNull("holidayName") && !hNode.get("holidayName").asText().isBlank()
+                                ? hNode.get("holidayName").asText().trim()
+                                : "Nghỉ lễ theo thông báo";
+                        java.math.BigDecimal mult = hNode.hasNonNull("payMultiplier")
+                                ? java.math.BigDecimal.valueOf(hNode.get("payMultiplier").asDouble())
+                                : new java.math.BigDecimal("3.00");
+                        holidays.add(new SuggestedHoliday(name, s, e, mult));
+                    } catch (Exception ignored) {}
+                }
+            }
+
+            List<SuggestedWorkingDayOverride> overrides = new ArrayList<>();
+            if (root.has("workingDayOverrides") && root.get("workingDayOverrides").isArray()) {
+                for (JsonNode oNode : root.get("workingDayOverrides")) {
+                    try {
+                        if (!oNode.hasNonNull("workDate")) continue;
+                        LocalDate d = LocalDate.parse(oNode.get("workDate").asText().trim());
+                        boolean isWork = !oNode.hasNonNull("isWorkingDay") || oNode.get("isWorkingDay").asBoolean();
+                        String reason = oNode.hasNonNull("reason") && !oNode.get("reason").asText().isBlank()
+                                ? oNode.get("reason").asText().trim()
+                                : "Lịch đi làm bù / Thứ 7 theo thông báo";
+                        overrides.add(new SuggestedWorkingDayOverride(d, isWork, reason));
+                    } catch (Exception ignored) {}
+                }
+            }
+
+            return new ExtractedParameters(category, grace, penalty, workHours, ot, effectiveFrom, holidays, overrides);
         } catch (Exception e) {
             log.warn("Không thể parse JSON từ phản hồi LLM: {}", e.getMessage());
             return null;
@@ -234,8 +320,9 @@ public class DocumentParserService {
     }
 
     /**
-     * Vector Semantic Evaluation & Locator engine.
-     * Categorizes using 4 Anchor Vectors, and locates parameters using semantic similarity.
+     * Vector Semantic Evaluation & Sentence-level Fallback engine.
+     * Categorizes using 4 Anchor Vectors, locates operational parameters via semantic similarity,
+     * and extracts holidays & make-up workdays sentence-by-sentence (preventing return-to-work / make-up confusion).
      */
     public ExtractedParameters extractWithVectorSearch(String text) {
         String detectedCategory = detectCategoryBySemanticAnchors(text);
@@ -285,7 +372,193 @@ public class DocumentParserService {
         );
 
         LocalDate effectiveDate = extractEffectiveDateFromText(text);
-        return new ExtractedParameters(detectedCategory, gracePeriod, penaltyAmount, standardWorkHours, otRate, effectiveDate);
+        int fallbackYear = effectiveDate != null ? effectiveDate.getYear() : LocalDate.now().getYear();
+        ScheduleExtractionResult scheduleExtracted = extractScheduleEventsBySentence(text, fallbackYear);
+        return new ExtractedParameters(
+                detectedCategory,
+                gracePeriod,
+                penaltyAmount,
+                standardWorkHours,
+                otRate,
+                effectiveDate,
+                scheduleExtracted.holidays(),
+                scheduleExtracted.workingDayOverrides()
+        );
+    }
+
+    public record ScheduleExtractionResult(
+            List<SuggestedHoliday> holidays,
+            List<SuggestedWorkingDayOverride> workingDayOverrides
+    ) {}
+
+    /**
+     * Phân tách văn bản theo từng câu/mệnh đề để nhận diện rạch ròi:
+     * - Câu "đi làm trở lại" -> bỏ qua (không đưa vào ngày lễ).
+     * - Câu "đi làm bù / làm việc Thứ 7" -> đưa vào workingDayOverrides.
+     * - Câu "nghỉ lễ / nghỉ Tết" -> đưa vào holidays (hỗ trợ cả dd/MM/yyyy lẫn "ngày X tháng Y năm Z").
+     */
+    public ScheduleExtractionResult extractScheduleEventsBySentence(String text, int fallbackYear) {
+        if (text == null || text.isBlank()) {
+            return new ScheduleExtractionResult(List.of(), List.of());
+        }
+        String[] rawSentences = text.split("[\\r\\n]+|(?<=[.!?])\\s+");
+        List<SuggestedHoliday> holidays = new ArrayList<>();
+        List<SuggestedWorkingDayOverride> overrides = new ArrayList<>();
+        Set<String> seenHolidayKeys = new LinkedHashSet<>();
+        Set<LocalDate> seenOverrideDates = new LinkedHashSet<>();
+
+        String defaultTitle = rawSentences.length > 0 ? rawSentences[0].trim() : "Nghỉ lễ theo thông báo";
+        if (defaultTitle.length() > 100) {
+            defaultTitle = defaultTitle.substring(0, 100).trim();
+        }
+        String foldedDoc = foldVietnamese(text);
+        boolean docIsHolidayAnnouncement = foldedDoc.contains("nghi le")
+                || foldedDoc.contains("nghi tet")
+                || foldedDoc.contains("quoc khanh")
+                || foldedDoc.contains("gio to")
+                || foldedDoc.contains("tet duong lich")
+                || foldedDoc.contains("tet nguyen dan")
+                || foldedDoc.contains("nghi huong nguyen luong");
+
+        for (String sentence : rawSentences) {
+            String trimmed = sentence.trim();
+            if (trimmed.isEmpty()) continue;
+            String folded = foldVietnamese(trimmed);
+
+            // 1. Bỏ qua câu thông báo "đi làm trở lại" / "làm việc bình thường trở lại"
+            if (folded.contains("di lam tro lai")
+                    || folded.contains("lam viec tro lai")
+                    || folded.contains("tro lai lam viec")
+                    || folded.contains("di lam lai binh thuong")
+                    || folded.contains("lam viec binh thuong")) {
+                continue;
+            }
+
+            // 2. Câu thông báo đi làm bù / làm việc Thứ 7
+            boolean isMakeupSentence = folded.contains("lam bu")
+                    || folded.contains("di lam thu 7")
+                    || folded.contains("di lam thu bay")
+                    || folded.contains("lam viec ngay thu 7")
+                    || folded.contains("lam viec thu 7")
+                    || folded.contains("lam viec thu bay")
+                    || (folded.contains("thu 7") && (folded.contains("di lam") || folded.contains("lam viec")) && !folded.contains("nghi"));
+
+            if (isMakeupSentence) {
+                for (LocalDate d : extractAllSingleDates(trimmed, fallbackYear)) {
+                    if (seenOverrideDates.add(d)) {
+                        overrides.add(new SuggestedWorkingDayOverride(d, true,
+                                trimmed.length() > 180 ? trimmed.substring(0, 180) : trimmed));
+                    }
+                }
+                continue;
+            }
+
+            // 3. Bỏ qua câu quy định hệ số OT chung (vd "làm thêm giờ ngày lễ 300%")
+            if ((folded.contains("lam them gio") || folded.contains("tang ca") || folded.contains(" ot "))
+                    && (folded.contains("300%") || folded.contains("200%") || folded.contains("150%"))) {
+                continue;
+            }
+
+            // 4. Câu thông báo ngày nghỉ lễ / Tết
+            boolean isHolidaySentence = folded.contains("nghi le")
+                    || folded.contains("nghi tet")
+                    || folded.contains("duoc nghi")
+                    || folded.contains("nghi huong nguyen luong")
+                    || folded.contains("lich nghi")
+                    || (docIsHolidayAnnouncement && (folded.contains("tu ngay") || folded.contains("nghi ngay")));
+
+            if (isHolidaySentence) {
+                List<LocalDate[]> ranges = extractDateRangesFromSentence(trimmed, fallbackYear);
+                for (LocalDate[] pair : ranges) {
+                    String key = pair[0] + ".." + pair[1];
+                    if (seenHolidayKeys.add(key)) {
+                        holidays.add(new SuggestedHoliday(
+                                defaultTitle,
+                                pair[0],
+                                pair[1],
+                                new java.math.BigDecimal("3.00")
+                        ));
+                    }
+                }
+            }
+        }
+        return new ScheduleExtractionResult(holidays, overrides);
+    }
+
+    private List<LocalDate[]> extractDateRangesFromSentence(String sentence, int fallbackYear) {
+        List<LocalDate[]> ranges = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+
+        // Pattern A: "từ (ngày) dd/MM(/yyyy) đến (hết ngày) dd/MM(/yyyy)" hoặc "dd/MM - dd/MM"
+        Pattern pSlashRange = Pattern.compile(
+                "(?iu)(?:từ\\s+(?:ngày\\s+)?)?(\\d{1,2})/(\\d{1,2})(?:/(\\d{4}))?\\s*(?:đến(?:\\s+hết)?(?:\\s+ngày)?|\\-|–|to)\\s*(\\d{1,2})/(\\d{1,2})(?:/(\\d{4}))?");
+        Matcher m1 = pSlashRange.matcher(sentence);
+        while (m1.find()) {
+            try {
+                int y2 = m1.group(6) != null ? Integer.parseInt(m1.group(6)) : fallbackYear;
+                int y1 = m1.group(3) != null ? Integer.parseInt(m1.group(3)) : y2;
+                LocalDate d1 = LocalDate.of(y1, Integer.parseInt(m1.group(2)), Integer.parseInt(m1.group(1)));
+                LocalDate d2 = LocalDate.of(y2, Integer.parseInt(m1.group(5)), Integer.parseInt(m1.group(4)));
+                if (d2.isBefore(d1)) { LocalDate tmp = d1; d1 = d2; d2 = tmp; }
+                if (seen.add(d1 + ".." + d2)) ranges.add(new LocalDate[]{d1, d2});
+            } catch (Exception ignored) {}
+        }
+
+        // Pattern B: "từ ngày X tháng Y (năm Z) đến (hết ngày) A tháng B (năm C)"
+        Pattern pWordRange = Pattern.compile(
+                "(?iu)(?:từ\\s+)?(?:ngày\\s+)?(\\d{1,2})\\s*tháng\\s*(\\d{1,2})(?:\\s*năm\\s*(\\d{4}))?\\s*(?:đến(?:\\s+hết)?(?:\\s+ngày)?|\\-|–)\\s*(\\d{1,2})\\s*tháng\\s*(\\d{1,2})(?:\\s*năm\\s*(\\d{4}))?");
+        Matcher m2 = pWordRange.matcher(sentence);
+        while (m2.find()) {
+            try {
+                int y2 = m2.group(6) != null ? Integer.parseInt(m2.group(6)) : fallbackYear;
+                int y1 = m2.group(3) != null ? Integer.parseInt(m2.group(3)) : y2;
+                LocalDate d1 = LocalDate.of(y1, Integer.parseInt(m2.group(2)), Integer.parseInt(m2.group(1)));
+                LocalDate d2 = LocalDate.of(y2, Integer.parseInt(m2.group(5)), Integer.parseInt(m2.group(4)));
+                if (d2.isBefore(d1)) { LocalDate tmp = d1; d1 = d2; d2 = tmp; }
+                if (seen.add(d1 + ".." + d2)) ranges.add(new LocalDate[]{d1, d2});
+            } catch (Exception ignored) {}
+        }
+
+        if (ranges.isEmpty()) {
+            for (LocalDate d : extractAllSingleDates(sentence, fallbackYear)) {
+                if (seen.add(d + ".." + d)) {
+                    ranges.add(new LocalDate[]{d, d});
+                }
+            }
+        }
+        return ranges;
+    }
+
+    private List<LocalDate> extractAllSingleDates(String sentence, int fallbackYear) {
+        List<LocalDate> result = new ArrayList<>();
+        Set<LocalDate> seen = new LinkedHashSet<>();
+
+        Pattern pSlash = Pattern.compile("\\b(\\d{1,2})/(\\d{1,2})(?:/(\\d{4}))?\\b");
+        Matcher m1 = pSlash.matcher(sentence);
+        while (m1.find()) {
+            try {
+                int year = m1.group(3) != null ? Integer.parseInt(m1.group(3)) : fallbackYear;
+                LocalDate d = LocalDate.of(year, Integer.parseInt(m1.group(2)), Integer.parseInt(m1.group(1)));
+                if (seen.add(d)) result.add(d);
+            } catch (Exception ignored) {}
+        }
+
+        Pattern pWord = Pattern.compile("(?iu)(?:ngày\\s+)?(\\d{1,2})\\s*tháng\\s*(\\d{1,2})(?:\\s*năm\\s*(\\d{4}))?");
+        Matcher m2 = pWord.matcher(sentence);
+        while (m2.find()) {
+            try {
+                int year = m2.group(3) != null ? Integer.parseInt(m2.group(3)) : fallbackYear;
+                LocalDate d = LocalDate.of(year, Integer.parseInt(m2.group(2)), Integer.parseInt(m2.group(1)));
+                if (seen.add(d)) result.add(d);
+            } catch (Exception ignored) {}
+        }
+        return result;
+    }
+
+    private static String foldVietnamese(String input) {
+        if (input == null) return "";
+        String norm = java.text.Normalizer.normalize(input.toLowerCase(Locale.ROOT), java.text.Normalizer.Form.NFD);
+        return norm.replaceAll("\\p{InCombiningDiacriticalMarks}+", "").replace('đ', 'd');
     }
 
     public LocalDate extractEffectiveDateFromText(String text) {

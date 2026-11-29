@@ -122,4 +122,43 @@ class WorkingDayServiceTest {
         assertFalse(workingDayService.isEffectiveWorkingDay(LocalDate.of(2026, 9, 2)), "Ngày nghỉ lễ không tính vào ngày phải đi làm");
         assertEquals(20, workingDayService.countWorkingDaysInMonth(9, 2026), "Tháng 9/2026 (22 T2-T6 trừ 2 ngày lễ) phải còn 20 ngày công chuẩn");
     }
+
+    @Test
+    @DisplayName("Tách thông báo theo câu (DocumentParserService) phân biệt rạch ròi ngày nghỉ lễ, ngày làm bù và bỏ qua ngày đi làm trở lại; WorkingDayService ưu tiên working_day_overrides")
+    void sentenceLevelSeparationAndStructuredWorkingDayOverrides() {
+        var parser = new com.attendance.module.chatbot.service.DocumentParserService();
+        String announcement = """
+                Thông báo nghỉ lễ Quốc Khánh 2026
+                Toàn công ty được nghỉ lễ hưởng nguyên lương vào ngày 02/09/2026.
+                Để bù lịch nghỉ, toàn bộ nhân viên đi làm bù vào Thứ 7 ngày 05/09/2026.
+                Nhân viên đi làm trở lại bình thường vào ngày 03/09/2026.
+                Ngoài ra, dịp 30/4 nghỉ lễ từ ngày 30 tháng 4 năm 2026 đến hết ngày 3 tháng 5 năm 2026.
+                """;
+
+        var result = parser.extractScheduleEventsBySentence(announcement, 2026);
+        assertEquals(2, result.holidays().size(), "Chỉ được nhận diện 2 kỳ nghỉ lễ, không dính 03/09 hay 05/09");
+        assertEquals(LocalDate.of(2026, 9, 2), result.holidays().get(0).startDate());
+        assertEquals(LocalDate.of(2026, 9, 2), result.holidays().get(0).endDate());
+        assertEquals(LocalDate.of(2026, 4, 30), result.holidays().get(1).startDate());
+        assertEquals(LocalDate.of(2026, 5, 3), result.holidays().get(1).endDate());
+
+        assertEquals(1, result.workingDayOverrides().size(), "Chỉ 05/09 là ngày đi làm bù");
+        assertEquals(LocalDate.of(2026, 9, 5), result.workingDayOverrides().get(0).workDate());
+        assertEquals(Boolean.TRUE, result.workingDayOverrides().get(0).isWorkingDay());
+
+        // WorkingDayService đọc trực tiếp từ working_day_overrides (không cần parse text)
+        var overrideRepo = mock(com.attendance.module.leave.repository.WorkingDayOverrideRepository.class);
+        when(overrideRepo.findByWorkDate(LocalDate.of(2026, 9, 5))).thenReturn(List.of(
+                com.attendance.module.leave.model.WorkingDayOverride.builder()
+                        .workDate(LocalDate.of(2026, 9, 5))
+                        .isWorkingDay(true)
+                        .reason("Làm bù Thứ 7")
+                        .sourcePolicyId(88L)
+                        .build()
+        ));
+        WorkingDayService workingDayService = new WorkingDayService("1,2,3,4,5");
+        org.springframework.test.util.ReflectionTestUtils.setField(workingDayService, "workingDayOverrideRepository", overrideRepo);
+        assertTrue(workingDayService.isWorkingDay(LocalDate.of(2026, 9, 5)), "Thứ 7 có trong working_day_overrides phải là ngày làm việc");
+        assertFalse(workingDayService.isWorkingDay(LocalDate.of(2026, 9, 12)), "Thứ 7 không có override vẫn là ngày nghỉ");
+    }
 }

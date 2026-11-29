@@ -1,5 +1,14 @@
 # Core Backend Changelog
 
+2026-11-27 ; Feat - Bảng `working_day_overrides` (`V91`), Bộ Bóc Tách Thông Báo LLM-First + Sentence-Level Fallback (`DocumentParserService`) & Đồng Bộ Từ Bản Review HR (`PolicyService`)
+
+#### Mô tả:
+- **Database (`V91__create_working_day_overrides.sql`), `WorkingDayOverride`, `WorkingDayOverrideRepository`, `WorkingDayOverrideService`:** Tạo bảng cấu trúc `working_day_overrides` gắn khóa ngoại nullable `source_policy_id -> policies.id ON DELETE CASCADE` để lưu ngày đi làm bù / làm việc Thứ 7; `WorkingDayService` ưu tiên đọc thẳng bảng này thay vì parse text runtime.
+- **`DocumentParserService`:** Nâng cấp `extractWithLlm` (LLM-first JSON extraction) và bổ sung fallback theo từng câu `extractScheduleEventsBySentence` phân biệt rõ 3 nhóm bảng đích: `system_metadata` (tham số vận hành), `public_holidays` (ngày nghỉ lễ hưởng lương, bỏ qua câu *"đi làm trở lại"* và quy định OT chung, hỗ trợ cả *"ngày X tháng Y năm Z"*), và `working_day_overrides` (ngày đi làm bù / Thứ 7).
+- **`PolicyDTO`, `PolicyService`, `PublicHolidayService`:** Trả `suggestedHolidays` & `suggestedWorkingDayOverrides` trong `/upload-document` và `/extract-parameters` để HR xem review & chỉnh sửa trước khi lưu; khi lưu (`create`/`update`) đồng bộ chính xác danh sách HR đã duyệt vào `public_holidays` và `working_day_overrides`, đồng thời load lại dữ liệu đã liên kết khi HR mở Sửa chính sách.
+
+---
+
 2026-11-27 ; Feat - Hỗ Trợ Đa Khoảng Ngày Nghỉ (`dateRanges` / `excludedDates`), Cắt Gọn Ngày Lễ 2 Đầu, Chốt Chặn `allocate` & Tự Động Hoàn Quỹ Phép Năm Khi Có Thông Báo Nghỉ Lễ Mới
 
 #### Mô tả:
