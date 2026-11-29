@@ -1,5 +1,13 @@
 # Core Backend Changelog
 
+2026-11-29 ; Feat - Bổ Sung Ngăn Xếp Tầng Ghi Đè (`layerStack`) Trên `WorkingDayService` & `ScheduleQueryTool` Cho Suy Luận Bóc Tầng
+
+#### Mô tả:
+- **`WorkingDayService` (`DayLayer`, `UserDayClassification.layers`) & `ScheduleQueryTool`:** Trả đầy đủ danh sách các tầng ưu tiên hiện diện trên từng ngày (Tầng 1 `PUBLIC_HOLIDAY` → Tầng 2 `SWAP_OFF` → Tầng 3 `APPROVED_LEAVE` → Tầng 4 gốc `ASSIGNED_WORKDAY` / `UNSCHEDULED_WORKDAY` kèm ca thực tế từ DB) để Chatbot có thể bóc từng lớp chính xác khi trả lời câu hỏi giả định; đồng thời nâng cấp Blackboard `ScheduleQueryTool.contribute(...)` dùng `classifyUserDay(...)` để nhận diện đúng ngày nghỉ hàng tuần / ngày lễ / ca mặc định từ DB.
+- **`UnifiedAgentOrchestrator`:** Bổ sung bảng tra cứu chi tiết từng thứ (`T2..CN`) cho **Tuần này** và **Tuần sau** trong `calendarRef` để LLM không bao giờ tính lệch thứ/ngày khi hôm nay là Chủ Nhật; bắt buộc gọi `query_schedule` (cả tháng) và/hoặc `search_policy` khi người dùng hỏi về lịch làm bù / nghỉ hoán đổi thay vì tự suy luận từ lịch sử chat.
+
+---
+
 2026-11-29 ; Feat & Fix - Chuẩn Hóa 7 Trạng Thái `UserDayStatus` Theo Lịch Từng User, Overlay 4 Tầng Trên `ScheduleQueryTool` / `DailyTimesheetSnapshotService` & API CRUD `/api/v1/working-day-overrides`
 
 #### Mô tả:

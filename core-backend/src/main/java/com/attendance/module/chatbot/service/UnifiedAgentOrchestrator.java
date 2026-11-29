@@ -351,11 +351,19 @@ public class UnifiedAgentOrchestrator {
         LocalDate lastWeekEnd = weekEnd.minusWeeks(1);
         java.time.YearMonth thisMonth = java.time.YearMonth.from(today);
         java.time.YearMonth lastMonth = thisMonth.minusMonths(1);
+        String thisWeekDays = String.format(
+                "T2=%s, T3=%s, T4=%s, T5=%s, T6=%s, T7=%s, CN=%s",
+                weekStart, weekStart.plusDays(1), weekStart.plusDays(2), weekStart.plusDays(3),
+                weekStart.plusDays(4), weekStart.plusDays(5), weekStart.plusDays(6));
+        String nextWeekDays = String.format(
+                "T2=%s, T3=%s, T4=%s, T5=%s, T6=%s, T7=%s, CN=%s",
+                nextWeekStart, nextWeekStart.plusDays(1), nextWeekStart.plusDays(2), nextWeekStart.plusDays(3),
+                nextWeekStart.plusDays(4), nextWeekStart.plusDays(5), nextWeekStart.plusDays(6));
         String calendarRef = String.format(
-                "Mốc lịch chuẩn: Hôm qua=%s | Ngày mai=%s | Tuần này=%s..%s | Tuần sau=%s..%s | Tuần trước=%s..%s | Tháng này (đến hôm nay)=%s..%s | Cả tháng này=%s..%s | Tháng trước=%s..%s.",
+                "Mốc lịch chuẩn: Hôm qua=%s | Ngày mai=%s | Tuần này=%s..%s (%s) | Tuần sau=%s..%s (%s) | Tuần trước=%s..%s | Tháng này (đến hôm nay)=%s..%s | Cả tháng này=%s..%s | Tháng trước=%s..%s.",
                 today.minusDays(1), today.plusDays(1),
-                weekStart, weekEnd,
-                nextWeekStart, nextWeekEnd,
+                weekStart, weekEnd, thisWeekDays,
+                nextWeekStart, nextWeekEnd, nextWeekDays,
                 lastWeekStart, lastWeekEnd,
                 thisMonth.atDay(1), today,
                 thisMonth.atDay(1), thisMonth.atEndOfMonth(),
@@ -398,6 +406,7 @@ public class UnifiedAgentOrchestrator {
                 4. QUY CHẾ & ĐƠN TỪ (NO SELF-REFUSAL & CALL `manage_action` IMMEDIATELY):
                    - Khi hỏi số lượng hoặc danh sách các quy chế / chính sách hiện có của công ty -> gọi `org_graph_inspect(type="POLICY")`.
                    - Khi hỏi chi tiết nội dung, điều khoản, nội quy, mức phạt, chế độ, tình huống đi muộn/nghỉ phép -> BẮT BUỘC gọi `search_policy` và nêu rõ Tên văn bản + Ngày hiệu lực; dùng "thời gian linh hoạt đầu giờ" thay cho "thời gian ân hạn".
+                   - Khi hỏi về lịch làm bù, nghỉ hoán đổi hoặc "có phải làm bù không" -> BẮT BUỘC gọi `query_schedule` (cho cả tháng liên quan) và/hoặc `search_policy` để đối chiếu dữ liệu thật trong DB (ngày lễ, ngày nghỉ hoán đổi, ngày đi làm bù), TUYỆT ĐỐI KHÔNG tự suy đoán từ lịch sử hội thoại.
                    - Mọi câu hỏi hoặc yêu cầu muốn xin nghỉ phép ("tôi muốn xin nghỉ tuần sau có được không", "tôi muốn nghỉ cả tuần sau", "xin nghỉ ngày mai"), giải trình chấm công, đổi ca, đặt lịch hẹn, điều chỉnh lương hoặc khi người dùng nói "tạo đi" -> BẮT BUỘC gọi ngay tool `manage_action` NGAY Ở LƯỢT ĐÓ (tự quy đổi cụm thời gian như "tuần sau", "tuần này", "ngày mai" sang `startDate` và `endDate` chuẩn `YYYY-MM-DD` theo `Mốc lịch chuẩn` để truyền vào `slots`).
                    - CẤM TUYỆT ĐỐI tự ý hỏi người dùng "Lý do nghỉ / Ngày bắt đầu / Ngày kết thúc" hoặc tự đề xuất xác nhận tạo đơn bằng văn bản chay trước khi gọi `manage_action`! Phải gọi `manage_action` ngay lập tức để Backend kiểm tra xem khoảng ngày đó có ca làm việc hay không (nếu cả khoảng ngày từ `startDate` đến `endDate` đều chưa có ca làm việc, Backend sẽ báo không cần tạo đơn cho toàn bộ khoảng ngày đó).
                    - TUYỆT ĐỐI KHÔNG tự ý từ chối yêu cầu xin nghỉ chỉ vì hết phép năm (hệ thống vẫn hỗ trợ nghỉ không lương, nghỉ ốm và chính `manage_action` sẽ kiểm tra). Nếu loại đơn không có trong enum hỗ trợ, trả lời rõ hệ thống chưa hỗ trợ.

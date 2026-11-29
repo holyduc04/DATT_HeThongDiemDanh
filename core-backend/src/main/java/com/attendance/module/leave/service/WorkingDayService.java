@@ -138,14 +138,32 @@ public class WorkingDayService {
         WEEKLY_REST
     }
 
+    public record DayLayer(
+            int priority,
+            String layer,
+            boolean effective,
+            String detail
+    ) {}
+
     public record UserDayClassification(
             UserDayStatus status,
             boolean isDayOff,
             boolean isPublicHoliday,
             boolean isMakeupWorkday,
             String label,
-            String note
-    ) {}
+            String note,
+            List<DayLayer> layers
+    ) {
+        public UserDayClassification(
+                UserDayStatus status,
+                boolean isDayOff,
+                boolean isPublicHoliday,
+                boolean isMakeupWorkday,
+                String label,
+                String note) {
+            this(status, isDayOff, isPublicHoliday, isMakeupWorkday, label, note, List.of());
+        }
+    }
 
     public Optional<WorkingDayOverride> findWorkingDayOverride(LocalDate date) {
         if (date == null || workingDayOverrideRepository == null) {
@@ -158,115 +176,119 @@ public class WorkingDayService {
         return Optional.of(overrides.get(overrides.size() - 1));
     }
 
-    /**
-     * Phân loại trạng thái ngày làm việc cho từng nhân viên theo thứ tự ưu tiên 4 tầng (Overlay):
-     * 1. PUBLIC_HOLIDAY (public_holidays)
-     * 2. SWAP_OFF (working_day_overrides.is_working_day = false)
-     * 3. APPROVED_LEAVE (đơn nghỉ phép đã duyệt của user)
-     * 4. ASSIGNED_WORKDAY (user có ca phân công trong user_shift_schedules)
-     * 5. Không có ca ngày này:
-     *    - Nếu đã có lịch phân ca trong khoảng/tuần (hasRosterInPeriod = true) -> ROTATING_SHIFT_OFF
-     *    - Nếu chưa có lịch phân ca trong khoảng/tuần (hasRosterInPeriod = false) -> UNSCHEDULED_WORKDAY (nếu là ngày làm việc công ty) hoặc WEEKLY_REST
-     */
     public UserDayClassification classifyUserDay(
             LocalDate date,
             boolean hasShiftOnDate,
             boolean hasRosterInPeriod,
             boolean hasApprovedLeaveOnDate) {
+        return classifyUserDay(date, hasShiftOnDate, hasRosterInPeriod, hasApprovedLeaveOnDate, null);
+    }
+
+    /**
+     * Phân loại trạng thái ngày làm việc cho từng nhân viên theo thứ tự ưu tiên 4 tầng (Overlay)
+     * và trả kèm đầy đủ {@code layers} (từ tầng cao nhất xuống tầng gốc) để hỗ trợ suy luận bóc tầng.
+     */
+    public UserDayClassification classifyUserDay(
+            LocalDate date,
+            boolean hasShiftOnDate,
+            boolean hasRosterInPeriod,
+            boolean hasApprovedLeaveOnDate,
+            String baseShiftSummary) {
         if (date == null) {
-            return new UserDayClassification(UserDayStatus.WEEKLY_REST, true, false, false, "Chưa xác định", null);
+            return new UserDayClassification(UserDayStatus.WEEKLY_REST, true, false, false, "Chưa xác định", null, List.of());
         }
 
-        // Tầng 1: Nghỉ lễ hưởng nguyên lương (public_holidays)
         Optional<PublicHoliday> holidayOpt = findActiveHoliday(date);
-        if (holidayOpt.isPresent()) {
-            return new UserDayClassification(
-                    UserDayStatus.PUBLIC_HOLIDAY,
-                    true,
-                    true,
-                    false,
-                    "Nghỉ lễ hưởng nguyên lương",
-                    holidayOpt.get().getHolidayName()
-            );
-        }
-
-        // Tầng 2: Nghỉ hoán đổi (working_day_overrides.is_working_day = false)
         Optional<WorkingDayOverride> overrideOpt = findWorkingDayOverride(date);
-        if (overrideOpt.isPresent() && Boolean.FALSE.equals(overrideOpt.get().getIsWorkingDay())) {
-            return new UserDayClassification(
-                    UserDayStatus.SWAP_OFF,
-                    true,
-                    false,
-                    false,
-                    "Nghỉ hoán đổi theo thông báo",
-                    overrideOpt.get().getReason()
-            );
-        }
-
+        boolean isSwapOff = overrideOpt.isPresent() && Boolean.FALSE.equals(overrideOpt.get().getIsWorkingDay());
         boolean isMakeupWorkday = (overrideOpt.isPresent() && Boolean.TRUE.equals(overrideOpt.get().getIsWorkingDay()))
                 || (date.getDayOfWeek() == DayOfWeek.SATURDAY && isScheduledWorkingSaturdayByPolicy(date));
         String makeupNote = overrideOpt.map(WorkingDayOverride::getReason).orElse(null);
 
-        // Tầng 3: Đơn nghỉ phép đã được duyệt của cá nhân
+        // Xác định tầng gốc (Tầng 4 — lịch làm việc/ca gốc nếu không bị tầng trên ghi đè)
+        UserDayStatus baseStatus;
+        String baseLabel;
+        String baseDetail;
+        if (hasShiftOnDate) {
+            baseStatus = UserDayStatus.ASSIGNED_WORKDAY;
+            baseLabel = isMakeupWorkday ? "Ngày đi làm bù (đã có ca phân công)" : "Ngày làm việc có ca phân công";
+            baseDetail = baseShiftSummary != null && !baseShiftSummary.isBlank() ? baseShiftSummary : baseLabel;
+        } else if (hasRosterInPeriod) {
+            baseStatus = UserDayStatus.ROTATING_SHIFT_OFF;
+            baseLabel = "Ngày nghỉ theo lịch phân ca";
+            baseDetail = isMakeupWorkday
+                    ? "Công ty có lịch làm bù ngày này, nhưng lịch phân ca của bạn hiện không có ca"
+                    : baseLabel;
+        } else if (isMakeupWorkday || workingDays.contains(date.getDayOfWeek())) {
+            baseStatus = UserDayStatus.UNSCHEDULED_WORKDAY;
+            baseLabel = isMakeupWorkday ? "Ngày đi làm bù (áp dụng ca mặc định)" : "Ngày làm việc (áp dụng ca mặc định)";
+            baseDetail = baseShiftSummary != null && !baseShiftSummary.isBlank()
+                    ? (isMakeupWorkday ? "Đi làm bù — " + baseShiftSummary : baseShiftSummary + " (ca mặc định từ DB)")
+                    : baseLabel;
+        } else {
+            baseStatus = UserDayStatus.WEEKLY_REST;
+            baseLabel = "Ngày nghỉ hàng tuần";
+            baseDetail = baseLabel;
+        }
+
+        // Xây dựng ngăn xếp đầy đủ các tầng từ cao -> gốc (tầng đầu tiên là tầng đang có hiệu lực)
+        List<DayLayer> layers = new ArrayList<>();
+        if (holidayOpt.isPresent()) {
+            String hDetail = "Nghỉ lễ hưởng nguyên lương" + (holidayOpt.get().getHolidayName() != null ? " (" + holidayOpt.get().getHolidayName() + ")" : "");
+            layers.add(new DayLayer(1, UserDayStatus.PUBLIC_HOLIDAY.name(), layers.isEmpty(), hDetail));
+        }
+        if (isSwapOff) {
+            String sDetail = "Nghỉ hoán đổi theo thông báo" + (makeupNote != null && !makeupNote.isBlank() ? " (" + makeupNote + ")" : "");
+            layers.add(new DayLayer(2, UserDayStatus.SWAP_OFF.name(), layers.isEmpty(), sDetail));
+        }
+        if (hasApprovedLeaveOnDate) {
+            layers.add(new DayLayer(3, UserDayStatus.APPROVED_LEAVE.name(), layers.isEmpty(), "Đơn nghỉ phép đã được duyệt"));
+        }
+        layers.add(new DayLayer(4, baseStatus.name(), layers.isEmpty(), baseDetail));
+
+        // Tầng thắng cuộc (tầng cao nhất)
+        if (holidayOpt.isPresent()) {
+            return new UserDayClassification(
+                    UserDayStatus.PUBLIC_HOLIDAY, true, true, false,
+                    "Nghỉ lễ hưởng nguyên lương", holidayOpt.get().getHolidayName(), layers
+            );
+        }
+        if (isSwapOff) {
+            return new UserDayClassification(
+                    UserDayStatus.SWAP_OFF, true, false, false,
+                    "Nghỉ hoán đổi theo thông báo", makeupNote, layers
+            );
+        }
         if (hasApprovedLeaveOnDate) {
             return new UserDayClassification(
-                    UserDayStatus.APPROVED_LEAVE,
-                    true,
-                    false,
-                    isMakeupWorkday,
-                    "Nghỉ phép đã được duyệt",
-                    null
+                    UserDayStatus.APPROVED_LEAVE, true, false, isMakeupWorkday,
+                    "Nghỉ phép đã được duyệt", null, layers
             );
         }
-
-        // Tầng 4: Nhân viên ĐÃ có ca phân công trong ngày này
-        if (hasShiftOnDate) {
+        if (baseStatus == UserDayStatus.ASSIGNED_WORKDAY) {
             return new UserDayClassification(
-                    UserDayStatus.ASSIGNED_WORKDAY,
-                    false,
-                    false,
-                    isMakeupWorkday,
-                    isMakeupWorkday ? "Ngày đi làm bù (đã có ca phân công)" : "Ngày làm việc có ca phân công",
-                    makeupNote
+                    UserDayStatus.ASSIGNED_WORKDAY, false, false, isMakeupWorkday,
+                    baseLabel, makeupNote, layers
             );
         }
-
-        // Tầng 5: Không có ca trong ngày này
-        if (hasRosterInPeriod) {
+        if (baseStatus == UserDayStatus.ROTATING_SHIFT_OFF) {
             String note = isMakeupWorkday
                     ? "Công ty có lịch làm bù ngày này, nhưng lịch phân ca của bạn hiện không có ca"
                     : null;
             return new UserDayClassification(
-                    UserDayStatus.ROTATING_SHIFT_OFF,
-                    true,
-                    false,
-                    isMakeupWorkday,
-                    "Ngày nghỉ theo lịch phân ca",
-                    note
+                    UserDayStatus.ROTATING_SHIFT_OFF, true, false, isMakeupWorkday,
+                    baseLabel, note, layers
             );
         }
-
-        // Chưa có lịch phân ca riêng trong khoảng/tuần này -> áp dụng ca mặc định từ bảng shifts trong DB
-        if (isWorkingDay(date)) {
+        if (baseStatus == UserDayStatus.UNSCHEDULED_WORKDAY) {
             return new UserDayClassification(
-                    UserDayStatus.UNSCHEDULED_WORKDAY,
-                    false,
-                    false,
-                    isMakeupWorkday,
-                    isMakeupWorkday
-                            ? "Ngày đi làm bù (áp dụng ca mặc định)"
-                            : "Ngày làm việc (áp dụng ca mặc định)",
-                    makeupNote
+                    UserDayStatus.UNSCHEDULED_WORKDAY, false, false, isMakeupWorkday,
+                    baseLabel, makeupNote, layers
             );
         }
-
         return new UserDayClassification(
-                UserDayStatus.WEEKLY_REST,
-                true,
-                false,
-                false,
-                "Ngày nghỉ hàng tuần",
-                null
+                UserDayStatus.WEEKLY_REST, true, false, false,
+                baseLabel, null, layers
         );
     }
 

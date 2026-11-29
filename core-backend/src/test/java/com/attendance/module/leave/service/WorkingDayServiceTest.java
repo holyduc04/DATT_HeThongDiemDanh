@@ -257,5 +257,16 @@ class WorkingDayServiceTest {
         var weeklyRest = service.classifyUserDay(LocalDate.of(2026, 12, 6), false, false, false);
         assertEquals(WorkingDayService.UserDayStatus.WEEKLY_REST, weeklyRest.status());
         assertTrue(weeklyRest.isDayOff());
+
+        // 8. Kiểm tra layerStack bóc tầng: ngày 03/12 vừa là PUBLIC_HOLIDAY, vừa có APPROVED_LEAVE, vừa có ca gốc 08:00-17:00
+        var stacked = service.classifyUserDay(LocalDate.of(2026, 12, 3), false, false, true, "Ca hành chính (08:00 - 17:00)");
+        assertEquals(3, stacked.layers().size());
+        assertEquals("PUBLIC_HOLIDAY", stacked.layers().get(0).layer());
+        assertTrue(stacked.layers().get(0).effective());
+        assertEquals("APPROVED_LEAVE", stacked.layers().get(1).layer());
+        assertFalse(stacked.layers().get(1).effective());
+        assertEquals("UNSCHEDULED_WORKDAY", stacked.layers().get(2).layer());
+        assertFalse(stacked.layers().get(2).effective());
+        assertTrue(stacked.layers().get(2).detail().contains("Ca hành chính (08:00 - 17:00)"));
     }
 }

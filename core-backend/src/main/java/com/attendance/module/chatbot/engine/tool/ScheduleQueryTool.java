@@ -171,12 +171,24 @@ public class ScheduleQueryTool implements ChatbotTool, DomainContextContributor 
                 }
             }
 
+            String baseShiftSummary = null;
+            if (!shifts.isEmpty()) {
+                Map<String, Object> first = shifts.get(0);
+                baseShiftSummary = first.get("name")
+                        + (first.get("startTime") != null && first.get("endTime") != null
+                        ? " (" + first.get("startTime") + " - " + first.get("endTime") + ")" : "");
+            } else if (dbDefaultShift != null) {
+                String st = dbDefaultShift.getStartTime() != null ? dbDefaultShift.getStartTime().format(ChatbotQuerySupport.TIME_FMT) : "";
+                String et = dbDefaultShift.getEndTime() != null ? dbDefaultShift.getEndTime().format(ChatbotQuerySupport.TIME_FMT) : "";
+                baseShiftSummary = dbDefaultShift.getShiftName() + (!st.isEmpty() && !et.isEmpty() ? " (" + st + " - " + et + ")" : "");
+            }
+
             Map<String, Object> dayRow = new LinkedHashMap<>();
             dayRow.put("date", cur.toString());
             dayRow.put("dayOfWeek", support.formatDayOfWeek(cur.getDayOfWeek()));
             if (workingDayService != null) {
                 var cls = workingDayService.classifyUserDay(
-                        cur, !shifts.isEmpty(), hasRosterInPeriod, approvedLeaveDates.contains(cur));
+                        cur, !shifts.isEmpty(), hasRosterInPeriod, approvedLeaveDates.contains(cur), baseShiftSummary);
                 if (cls.status() == com.attendance.module.leave.service.WorkingDayService.UserDayStatus.UNSCHEDULED_WORKDAY
                         && shifts.isEmpty() && dbDefaultShift != null) {
                     Map<String, Object> defaultShift = new LinkedHashMap<>();
@@ -202,6 +214,9 @@ public class ScheduleQueryTool implements ChatbotTool, DomainContextContributor 
                 }
                 if (cls.isMakeupWorkday()) {
                     dayRow.put("isMakeupWorkday", true);
+                }
+                if (cls.layers() != null && !cls.layers().isEmpty()) {
+                    dayRow.put("layerStack", cls.layers());
                 }
             } else {
                 dayRow.put("isDayOff", shifts.isEmpty());
@@ -306,12 +321,12 @@ public class ScheduleQueryTool implements ChatbotTool, DomainContextContributor 
         }
         List<UserShiftSchedule> schedules = userShiftScheduleRepository.findByUserIdAndScheduleDateBetween(
                 targetUserId, Date.valueOf(start), Date.valueOf(end));
-        Set<LocalDate> shiftDates = new HashSet<>();
+        Set<LocalDate> explicitShiftDates = new HashSet<>();
         List<String> shiftNames = new ArrayList<>();
         if (schedules != null) {
             for (UserShiftSchedule s : schedules) {
                 if (s.getScheduleDate() != null && s.getShift() != null) {
-                    shiftDates.add(s.getScheduleDate().toLocalDate());
+                    explicitShiftDates.add(s.getScheduleDate().toLocalDate());
                     String sName = s.getShift().getShiftName();
                     if (sName != null && !sName.isBlank() && !shiftNames.contains(sName)) {
                         shiftNames.add(sName);
@@ -319,12 +334,73 @@ public class ScheduleQueryTool implements ChatbotTool, DomainContextContributor 
                 }
             }
         }
+        boolean hasRosterInPeriod = !explicitShiftDates.isEmpty();
+        Set<LocalDate> approvedLeaves = new HashSet<>();
+        if (leaveRequestDayRepository != null) {
+            try {
+                List<LocalDate> dates = leaveRequestDayRepository.findApprovedLeaveDatesForUserBetween(targetUserId, start, end);
+                if (dates != null) approvedLeaves.addAll(dates);
+            } catch (Exception ignored) {
+            }
+        }
+        Shift dbDefaultShift = resolveDefaultShiftFromDb();
+
+        int effectiveWorkdays = 0;
+        int holidayDays = 0;
+        int restDays = 0;
         Map<String, Object> summary = new LinkedHashMap<>();
-        summary.put("scheduledShiftDays", shiftDates.size());
-        summary.put("shiftNames", shiftNames);
-        summary.put("note", shiftDates.isEmpty()
-                ? "Không có ca làm việc nào được phân công trong khoảng " + start + " đến " + end + "."
-                : "Có " + shiftDates.size() + " ngày được phân công ca làm việc trong khoảng " + start + " đến " + end + ".");
+
+        if (workingDayService != null) {
+            LocalDate cur = start;
+            int guard = 0;
+            com.attendance.module.leave.service.WorkingDayService.UserDayClassification singleDayCls = null;
+            while (!cur.isAfter(end) && guard++ < 62) {
+                var cls = workingDayService.classifyUserDay(
+                        cur, explicitShiftDates.contains(cur), hasRosterInPeriod, approvedLeaves.contains(cur));
+                if (start.equals(end)) {
+                    singleDayCls = cls;
+                }
+                if (!cls.isDayOff()) {
+                    effectiveWorkdays++;
+                    if (cls.status() == com.attendance.module.leave.service.WorkingDayService.UserDayStatus.UNSCHEDULED_WORKDAY
+                            && dbDefaultShift != null && !shiftNames.contains(dbDefaultShift.getShiftName())) {
+                        shiftNames.add(dbDefaultShift.getShiftName());
+                    }
+                } else if (cls.isPublicHoliday()) {
+                    holidayDays++;
+                } else {
+                    restDays++;
+                }
+                cur = cur.plusDays(1);
+            }
+
+            summary.put("scheduledShiftDays", effectiveWorkdays);
+            summary.put("shiftNames", shiftNames);
+            if (singleDayCls != null) {
+                summary.put("dayStatus", singleDayCls.status().name());
+                summary.put("isDayOff", singleDayCls.isDayOff());
+                if (singleDayCls.isDayOff()) {
+                    String reason = singleDayCls.note() != null && !singleDayCls.note().isBlank()
+                            ? singleDayCls.label() + " (" + singleDayCls.note() + ")"
+                            : singleDayCls.label();
+                    summary.put("note", String.format("Ngày %s (%s) là %s — không cần chấm công.",
+                            start, support.formatDayOfWeek(start.getDayOfWeek()), reason));
+                } else {
+                    summary.put("note", String.format("Ngày %s (%s) là %s (%s).",
+                            start, support.formatDayOfWeek(start.getDayOfWeek()),
+                            singleDayCls.label(), String.join(", ", shiftNames)));
+                }
+            } else {
+                summary.put("note", String.format("Trong khoảng %s đến %s có %d ngày làm việc (%d ngày lễ, %d ngày nghỉ).",
+                        start, end, effectiveWorkdays, holidayDays, restDays));
+            }
+        } else {
+            summary.put("scheduledShiftDays", explicitShiftDates.size());
+            summary.put("shiftNames", shiftNames);
+            summary.put("note", explicitShiftDates.isEmpty()
+                    ? "Không có ca làm việc nào được phân công trong khoảng " + start + " đến " + end + "."
+                    : "Có " + explicitShiftDates.size() + " ngày được phân công ca làm việc trong khoảng " + start + " đến " + end + ".");
+        }
         return Optional.of(summary);
     }
 }
