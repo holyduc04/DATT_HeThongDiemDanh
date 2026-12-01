@@ -1,15 +1,16 @@
 const ROLE_LABELS = {
-  ROLE_ADMIN: 'Quản trị viên IT',
+  ROLE_ADMIN: 'Quản trị viên',
   ROLE_HR_OFFICER: 'Chuyên viên Nhân sự (HR)',
   ROLE_PAYROLL_OFFICER: 'Kế toán Tiền lương (Payroll)',
   ROLE_HR_PAYROLL: 'Kế toán Tiền lương (Payroll)',
   ROLE_EXECUTIVE: 'Ban Giám Đốc',
   ROLE_DIRECTOR: 'Giám đốc',
   ROLE_LINE_MANAGER: 'Trưởng phòng ban',
-  ROLE_MANAGER: 'Quản lý',
+  ROLE_MANAGER: 'Trưởng phòng',
   ROLE_SPECIALIST: 'Chuyên viên',
   ROLE_STAFF: 'Nhân viên',
   ROLE_EMPLOYEE: 'Nhân viên',
+  ROLE_INTERN: 'Thực tập sinh',
 };
 
 const DEPARTMENT_DOMAIN_LABELS = {
@@ -118,6 +119,28 @@ const PERMISSION_LABELS = {
   'user:read_core': 'Xem thông tin cơ bản nhân sự',
   'user:onboard': 'Tiếp nhận nhân sự mới',
   'face:manage': 'Quản lý dữ liệu khuôn mặt',
+  'user:create': 'Tạo nhân sự mới',
+  'user:update': 'Cập nhật hồ sơ nhân sự',
+  'user:delete': 'Khóa tài khoản nhân sự',
+  'user:reset_password': 'Đặt lại mật khẩu nhân sự',
+  'attendance:read': 'Xem dữ liệu chấm công',
+  'audit:read_platform': 'Xem nhật ký toàn hệ thống',
+  'contract:salary_read': 'Xem hợp đồng và mức lương',
+  'contract:salary_propose': 'Đề xuất điều chỉnh lương',
+  'disbursement:sign_approve': 'Ký duyệt lệnh chi lương',
+  'holiday:manage': 'Quản lý ngày nghỉ lễ',
+  'leave:read': 'Xem danh sách đơn từ',
+  'org:write': 'Quản lý chi nhánh và phòng ban',
+  'payroll:adjustment_create': 'Tạo kỳ điều chỉnh lương',
+  'payroll:export_excel': 'Xuất bảng lương Excel',
+  'payroll:hr_confirm': 'Nhân sự xác nhận bảng lương',
+  'role:manage': 'Quản lý vai trò và phân quyền',
+  'salary-advance:approve': 'Duyệt tạm ứng lương',
+  'salary-advance:create_for_employee': 'Tạo tạm ứng cho nhân viên',
+  'shift:write': 'Quản lý khung giờ ca',
+  'timesheet:lock_company': 'Khóa bảng công toàn công ty',
+  'timesheet:read_locked': 'Xem bảng công đã khóa',
+  'timesheet:reject_dept': 'Trả lại bảng công phòng ban',
 };
 
 const ACCOUNT_STATUS_LABELS = {
@@ -245,6 +268,21 @@ const AUDIT_ACTION_LABELS = {
   REJECT_LEAVE: 'Từ chối đơn nghỉ phép',
   UPDATE_SHIFT: 'Cập nhật ca làm việc',
   DELETE_SHIFT: 'Xóa ca làm việc',
+  RESET_PASSWORD: 'Đặt lại mật khẩu',
+  CREATE_ROLE: 'Tạo vai trò',
+  UPDATE_ROLE: 'Cập nhật vai trò',
+  DELETE_ROLE: 'Xóa vai trò',
+  ASSIGN_USER_ROLES: 'Phân vai trò cho nhân sự',
+  UPDATE_JOB_TITLE_PERMISSIONS: 'Cập nhật quyền chức danh',
+  CREATE_DEPARTMENT: 'Tạo phòng ban',
+  UPDATE_DEPARTMENT: 'Cập nhật phòng ban',
+  CREATE_BRANCH: 'Tạo chi nhánh',
+  UPDATE_BRANCH: 'Cập nhật chi nhánh',
+  CONFIRM_TIMESHEET: 'Xác nhận bảng công',
+  LOCK_TIMESHEET: 'Khóa bảng công kỳ',
+  APPROVE_PAYROLL: 'Phê duyệt bảng lương',
+  CREATE_POLICY: 'Tạo chính sách',
+  UPDATE_POLICY: 'Cập nhật chính sách',
 };
 
 const METADATA_GROUP_LABELS = {
@@ -379,7 +417,7 @@ export const getPayrollRevisionStatusLabel = (value) => labelFrom(PAYROLL_REVISI
 export const getAuthorizationScopeLabel = (value) => labelFrom(AUTHORIZATION_SCOPE_LABELS, value);
 export const AUTHORIZATION_SCOPE_OPTIONS = Object.entries(AUTHORIZATION_SCOPE_LABELS).map(([value, label]) => ({ value, label }));
 
-export const ROLE_OPTIONS = Object.entries(ROLE_LABELS).map(([value, label]) => ({ value, label }));
+export const ROLE_OPTIONS = ['ROLE_ADMIN', 'ROLE_DIRECTOR', 'ROLE_MANAGER', 'ROLE_EMPLOYEE', 'ROLE_INTERN'].map((value) => ({ value, label: ROLE_LABELS[value] }));
 export const ACCOUNT_STATUS_OPTIONS = Object.entries(ACCOUNT_STATUS_LABELS).map(([value, label]) => ({ value, label }));
 export const ANNUAL_LEAVE_CATEGORY_OPTIONS = Object.entries(ANNUAL_LEAVE_CATEGORY_LABELS).map(([value, label]) => ({ value, label }));
 export const REQUEST_STATUS_OPTIONS = Object.entries(REQUEST_STATUS_LABELS).map(([value, label]) => ({ value, label }));

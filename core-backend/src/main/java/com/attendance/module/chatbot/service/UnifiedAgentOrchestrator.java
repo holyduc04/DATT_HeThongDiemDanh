@@ -129,10 +129,13 @@ public class UnifiedAgentOrchestrator {
         List<AgentMessage> messages = new ArrayList<>();
         String entityContextSummary = "";
         if (conversationEntityMemory != null && currentUser != null && currentUser.getId() != null) {
-            List<ChatTurnItem> recent = conversationEntityMemory.getRecentTurns(currentUser.getId());
-            int start = Math.max(0, recent.size() - MAX_HISTORY_TURNS);
-            for (int i = start; i < recent.size(); i++) {
-                ChatTurnItem t = recent.get(i);
+            java.time.ZoneId zone = java.time.ZoneId.systemDefault();
+            List<ChatTurnItem> sameDayTurns = conversationEntityMemory.getRecentTurns(currentUser.getId()).stream()
+                    .filter(t -> t.createdAt() == null || t.createdAt().atZone(zone).toLocalDate().equals(today))
+                    .toList();
+            int start = Math.max(0, sameDayTurns.size() - MAX_HISTORY_TURNS);
+            for (int i = start; i < sameDayTurns.size(); i++) {
+                ChatTurnItem t = sameDayTurns.get(i);
                 if (t.userMessage() != null && !t.userMessage().isBlank()) {
                     messages.add(AgentMessage.user(t.userMessage()));
                 }
@@ -392,6 +395,7 @@ public class UnifiedAgentOrchestrator {
                 NGUYÊN TẮC BẮT BUỘC:
                 1. TRUNG THỰC GROUND TRUTH (ZERO-HALLUCINATION):
                    - Mọi số liệu, tên người, địa chỉ, quan hệ tổ chức, chấm công, lịch làm việc, phép, lương, quy chế PHẢI lấy từ kết quả Tool (`org_graph_inspect`, `org_graph_trace`, `query_attendance`, `query_schedule`, `query_leave`, `query_payroll`, `search_policy`, `manage_action`) hoặc Ego-Subgraph ở trên.
+                   - Khi người dùng nhắc đến cuộc trò chuyện/câu hỏi ở ngày trước (vd: "hôm qua tôi hỏi...", "lần trước mình trao đổi..."), gọi `search_chat_history` để nhớ lại ngữ cảnh rồi vẫn phải kiểm tra dữ liệu mới nhất bằng tool nghiệp vụ tương ứng.
                    - Tuyệt đối KHÔNG bịa dữ liệu. Nếu không rõ người dùng đang hỏi ai/đơn vị nào (và lịch sử hội thoại không xác định duy nhất được), hãy hỏi lại lịch sự để làm rõ (Zero-Assumption).
                 2. ĐỌC ĐỒ THỊ HỆ THỐNG (MCP-STYLE) & KIỂM TRA PHẠM VI QUẢN LÝ:
                    - Dùng `org_graph_inspect` để tra cứu và thống kê số lượng Chi nhánh (`BRANCH`), Phòng ban (`DEPARTMENT`), Nhân sự (`USER`), Chức danh (`JOB_TITLE`), Ca chuẩn (`SHIFT`), và Danh mục Quy chế/Chính sách (`POLICY`) kèm toàn bộ vệ tinh `outgoing`/`incoming`.

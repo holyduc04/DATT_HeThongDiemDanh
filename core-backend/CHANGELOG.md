@@ -1,5 +1,22 @@
 # Core Backend Changelog
 
+2026-11-30 ; Feat & Fix - Chuyển Chatbot Sang Kiến Trúc Agentic Memory (`search_chat_history`), Sửa Blackboard Chấm Công & Nâng Model Sang `gpt-4.1-mini`
+
+#### Mô tả:
+- **`UnifiedAgentOrchestrator`:** Lọc short-term history chỉ nạp các lượt trò chuyện **trong cùng ngày hiện tại** vào prompt để loại bỏ hoàn toàn hiện tượng lịch sử ngày cũ làm nhiễu ngữ cảnh ngày mới (in-context contamination).
+- **`ChatHistoryQueryTool` (`search_chat_history`) & `ChatTurnRepository.searchUserHistory`:** Bổ sung tool Agentic Memory (RBAC cứng theo `ownerUserId`) để LLM chủ động tra cứu lại lịch sử hội thoại các ngày trước theo từ khóa/khoảng ngày khi người dùng nhắc lại cuộc trò chuyện cũ.
+- **`ScheduleQueryTool.contribute(...)` & `AttendanceQueryTool.buildCausalSummary(...)`:** Loại bỏ chuỗi raw enum `UNSCHEDULED_WORKDAY` khỏi Blackboard `SCHEDULE` (thay bằng `isWorkingDay`, `effectiveShift` kèm giờ từ DB, `dayTypeLabel`) và bổ sung `causalSummary` rõ ràng cho cả trường hợp *"có lịch làm việc nhưng chưa check-in"* lẫn *"ngày nghỉ nên không cần điểm danh"*.
+- **Cấu hình LLM (`application.yml`, `docker-compose.yml`):** Nâng cấp model mặc định OpenAI từ `gpt-4o-mini` lên `gpt-4.1-mini`.
+
+---
+
+2026-11-29 ; Fix - Tự Động Đồng Bộ `permission_grants` Khi Cập Nhật Quyền Của Vai Trò (`RbacService`, `UserRepository`)
+
+#### Mô tả:
+- **`UserRepository.findBySystemRoleId` & `RbacService.updateRole`:** Khi quản trị viên cập nhật danh sách quyền hoặc phạm vi dữ liệu của một vai trò (bao gồm cả vai trò mặc định), hệ thống tự động thu hồi các `AuthoritySource` / `PermissionGrant` cũ thuộc đúng `ROLE_ASSIGNMENT:{userId}:{roleId}` của vai trò đó và cấp lại ngay theo cấu hình mới mà không ảnh hưởng tới các vai trò hoặc grant khác của người dùng.
+
+---
+
 2026-11-29 ; Feat - Bổ Sung Ngăn Xếp Tầng Ghi Đè (`layerStack`) Trên `WorkingDayService` & `ScheduleQueryTool` Cho Suy Luận Bóc Tầng
 
 #### Mô tả:

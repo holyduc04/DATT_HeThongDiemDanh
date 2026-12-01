@@ -59,6 +59,9 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     java.util.List<User> findByBranchIdIn(java.util.Collection<Long> branchIds);
 
+    @Query("SELECT DISTINCT u FROM User u JOIN u.systemRoles r WHERE r.id = :roleId")
+    java.util.List<User> findBySystemRoleId(@Param("roleId") Long roleId);
+
     @Query("SELECT u FROM User u WHERE u.id IN :ids " +
             "AND (:search IS NULL OR LOWER(u.fullName) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(u.email) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(u.employeeCode) LIKE LOWER(CONCAT('%', :search, '%'))) " +
             "AND (:departmentId IS NULL OR u.departmentEntity.id = :departmentId) " +

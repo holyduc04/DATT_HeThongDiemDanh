@@ -38,7 +38,7 @@ attendance:
       read-timeout-ms: ${CHATBOT_CHAT_READ_TIMEOUT_MS:20000}
       openai:
         api-key: ${OPENAI_API_KEY:}
-        model: ${OPENAI_CHAT_MODEL:gpt-4o-mini}
+        model: ${OPENAI_CHAT_MODEL:gpt-4.1-mini}
         base-url: ${OPENAI_BASE_URL:https://api.openai.com/v1}
       anthropic:
         api-key: ${ANTHROPIC_API_KEY:}

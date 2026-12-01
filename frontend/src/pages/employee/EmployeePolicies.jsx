@@ -524,7 +524,7 @@ export const EmployeePolicies = () => {
             width: 140,
             fixed: 'right',
             render: (_, policy) => (
-              <Space orientation="horizontal" size="small">
+              <Space direction="horizontal" size="small">
                 <Button size="small" onClick={() => { openEdit(policy); openManagement(); }}>
                   Sửa
                 </Button>
@@ -586,7 +586,7 @@ export const EmployeePolicies = () => {
       {error && <Alert type="error" showIcon message={error} />}
 
       {/* Main Table Card */}
-      <Card className="shadow-sm border-slate-200" bodyStyle={{ padding: 0 }}>
+      <Card className="shadow-sm border-slate-200" styles={{ body: { padding: 0 } }}>
         {policies.length === 0 && !loading ? (
           <div className="py-12">
             <Empty

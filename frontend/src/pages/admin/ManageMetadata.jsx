@@ -56,12 +56,27 @@ const PERMISSION_MODULE_LABELS = {
   USER: 'Quản lý Nhân sự & Hồ sơ',
   BRANCH: 'Chi nhánh & Địa điểm',
   DEPARTMENT: 'Cơ cấu Phòng ban',
+  ORG: 'Cơ cấu Tổ chức',
+  ORGANIZATION: 'Cơ cấu Tổ chức',
   SHIFT: 'Danh mục Ca làm việc',
   SCHEDULE: 'Phân ca & Lịch trực',
   ATTENDANCE: 'Chấm công & Điểm danh',
+  TIMESHEET: 'Bảng công kỳ',
+  CORRECTION: 'Giải trình công',
   LEAVE: 'Quản lý Đơn từ & Nghỉ phép',
+  HOLIDAY: 'Ngày nghỉ lễ',
   PAYROLL: 'Bảng lương & Chế độ đãi ngộ',
+  COMPENSATION: 'Lương & Chế độ',
+  SALARY: 'Lương & Hợp đồng',
+  SALARY_ADVANCE: 'Tạm ứng lương',
+  DISBURSEMENT: 'Lệnh chi lương',
+  INSURANCE: 'Bảo hiểm xã hội',
+  POLICY: 'Chính sách & Quy chế',
+  REPORT: 'Báo cáo & Tổng quan',
+  AUDIT: 'Nhật ký kiểm toán',
+  FACE: 'Nhận diện khuôn mặt',
   ROLE: 'Phân quyền & Vai trò',
+  RBAC: 'Phân quyền & Vai trò',
   SYSTEM: 'Hệ thống & Cấu hình',
 };
 
@@ -555,8 +570,8 @@ export const ManageMetadata = () => {
       key: 'actions',
       align: 'center',
       render: (_, record) => (
-        <Space orientation="horizontal" size="small">
-          <Tooltip title="Cấu hình quyền hạn nhân">
+        <Space direction="horizontal" size="small">
+          <Tooltip title="Cấu hình quyền chức danh">
             <Button
               type="text"
               aria-label={`Phân quyền chức danh ${record.titleName || ''}`}

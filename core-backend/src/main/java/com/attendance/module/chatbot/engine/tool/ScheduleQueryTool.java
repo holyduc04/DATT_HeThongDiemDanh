@@ -363,8 +363,17 @@ public class ScheduleQueryTool implements ChatbotTool, DomainContextContributor 
                 if (!cls.isDayOff()) {
                     effectiveWorkdays++;
                     if (cls.status() == com.attendance.module.leave.service.WorkingDayService.UserDayStatus.UNSCHEDULED_WORKDAY
-                            && dbDefaultShift != null && !shiftNames.contains(dbDefaultShift.getShiftName())) {
-                        shiftNames.add(dbDefaultShift.getShiftName());
+                            && dbDefaultShift != null) {
+                        String defaultLabel = dbDefaultShift.getShiftName();
+                        if (dbDefaultShift.getStartTime() != null && dbDefaultShift.getEndTime() != null) {
+                            defaultLabel = defaultLabel + " ("
+                                    + dbDefaultShift.getStartTime().format(ChatbotQuerySupport.TIME_FMT)
+                                    + " - "
+                                    + dbDefaultShift.getEndTime().format(ChatbotQuerySupport.TIME_FMT) + ")";
+                        }
+                        if (!shiftNames.contains(defaultLabel)) {
+                            shiftNames.add(defaultLabel);
+                        }
                     }
                 } else if (cls.isPublicHoliday()) {
                     holidayDays++;
@@ -377,8 +386,9 @@ public class ScheduleQueryTool implements ChatbotTool, DomainContextContributor 
             summary.put("scheduledShiftDays", effectiveWorkdays);
             summary.put("shiftNames", shiftNames);
             if (singleDayCls != null) {
-                summary.put("dayStatus", singleDayCls.status().name());
+                summary.put("isWorkingDay", !singleDayCls.isDayOff());
                 summary.put("isDayOff", singleDayCls.isDayOff());
+                summary.put("dayTypeLabel", singleDayCls.label());
                 if (singleDayCls.isDayOff()) {
                     String reason = singleDayCls.note() != null && !singleDayCls.note().isBlank()
                             ? singleDayCls.label() + " (" + singleDayCls.note() + ")"
@@ -386,9 +396,10 @@ public class ScheduleQueryTool implements ChatbotTool, DomainContextContributor 
                     summary.put("note", String.format("Ngày %s (%s) là %s — không cần chấm công.",
                             start, support.formatDayOfWeek(start.getDayOfWeek()), reason));
                 } else {
-                    summary.put("note", String.format("Ngày %s (%s) là %s (%s).",
-                            start, support.formatDayOfWeek(start.getDayOfWeek()),
-                            singleDayCls.label(), String.join(", ", shiftNames)));
+                    String shiftText = shiftNames.isEmpty() ? "Ca hành chính" : String.join(", ", shiftNames);
+                    summary.put("effectiveShift", shiftText);
+                    summary.put("note", String.format("Ngày %s (%s) là Ngày làm việc theo lịch (%s).",
+                            start, support.formatDayOfWeek(start.getDayOfWeek()), shiftText));
                 }
             } else {
                 summary.put("note", String.format("Trong khoảng %s đến %s có %d ngày làm việc (%d ngày lễ, %d ngày nghỉ).",

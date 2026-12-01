@@ -312,10 +312,35 @@ public class AttendanceQueryTool implements ChatbotTool, DomainContextContributo
         if (workingDays > 0) return null;
         Object schedObj = linked.get("SCHEDULE");
         if (schedObj instanceof Map<?, ?> schedMap) {
+            boolean isDayOff = Boolean.TRUE.equals(schedMap.get("isDayOff"));
             Object shiftDays = schedMap.get("scheduledShiftDays");
-            if (shiftDays instanceof Number n && n.intValue() == 0) {
+            int shiftCount = shiftDays instanceof Number n ? n.intValue() : 0;
+
+            if (isDayOff && start.equals(end)) {
+                String dayLabel = schedMap.get("dayTypeLabel") != null
+                        ? String.valueOf(schedMap.get("dayTypeLabel"))
+                        : "ngày nghỉ";
+                return String.format("Ngày %s là %s nên bạn không cần điểm danh.",
+                        start.format(ChatbotQuerySupport.DATE_FMT), dayLabel);
+            }
+            if (shiftCount > 0) {
+                String shiftDesc = schedMap.get("effectiveShift") != null
+                        ? String.valueOf(schedMap.get("effectiveShift"))
+                        : (schedMap.get("shiftNames") instanceof List<?> names && !names.isEmpty()
+                                ? String.join(", ", names.stream().map(String::valueOf).toList())
+                                : "Ca hành chính");
+                if (start.equals(end)) {
+                    return String.format(
+                            "Ngày %s bạn CÓ lịch làm việc (%s), nhưng hiện tại hệ thống CHƯA ghi nhận lượt điểm danh (check-in) nào của bạn.",
+                            start.format(ChatbotQuerySupport.DATE_FMT), shiftDesc);
+                }
                 return String.format(
-                        "Tính từ %s đến %s, bạn chưa được phân công ca làm việc nào nên chưa phát sinh ngày công hay lần đi muộn nào (%d lần đi muộn).",
+                        "Từ %s đến %s bạn có %d ngày làm việc theo lịch (%s), nhưng hệ thống chưa ghi nhận lượt điểm danh nào.",
+                        start.format(ChatbotQuerySupport.DATE_FMT), end.format(ChatbotQuerySupport.DATE_FMT), shiftCount, shiftDesc);
+            }
+            if (shiftCount == 0) {
+                return String.format(
+                        "Tính từ %s đến %s, bạn không có ca làm việc nào theo lịch nên chưa phát sinh ngày công hay lần đi muộn nào (%d lần đi muộn).",
                         start.format(ChatbotQuerySupport.DATE_FMT), end.format(ChatbotQuerySupport.DATE_FMT), lateCount);
             }
         }

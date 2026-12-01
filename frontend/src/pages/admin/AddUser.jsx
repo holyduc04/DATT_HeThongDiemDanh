@@ -38,8 +38,8 @@ export const AddUser = () => {
   const location = useLocation();
   const { hasPermission } = useAuth();
   const portal = location.pathname.split('/')[1];
-  const listPath = portal === 'admin' ? '/' : `/${portal}/users`;
-  const compensationPath = portal === 'hr' ? '/hr/compensation' : null;
+  const listPath = portal === 'admin' ? '/manager/users' : `/${portal}/users`;
+  const compensationPath = '/manager/compensation';
   const [branches, setBranches] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [jobTitles, setJobTitles] = useState([]);
@@ -391,7 +391,7 @@ export const AddUser = () => {
                   showSearch
                   optionFilterProp="label"
                   onChange={(val) => loadBranchDepartments(val)}
-                  onDropdownVisibleChange={(open) => {
+                  onOpenChange={(open) => {
                     if (open && branches.length === 0) fetchBranches();
                   }}
                   options={branches.map((b) => ({
@@ -411,7 +411,7 @@ export const AddUser = () => {
                   showSearch
                   optionFilterProp="label"
                   loading={jobTitles.length === 0}
-                  onDropdownVisibleChange={(open) => {
+                  onOpenChange={(open) => {
                     if (open && jobTitles.length === 0) fetchJobTitles();
                   }}
                   options={jobTitles.map((item) => ({
@@ -456,7 +456,7 @@ export const AddUser = () => {
                   loading={loadingDepts}
                   showSearch
                   optionFilterProp="label"
-                  onDropdownVisibleChange={(open) => {
+                  onOpenChange={(open) => {
                     if (open && departments.length === 0) {
                       loadBranchDepartments(form.getFieldValue('branchId'));
                     }

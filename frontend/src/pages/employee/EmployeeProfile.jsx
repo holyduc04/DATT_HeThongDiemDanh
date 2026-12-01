@@ -159,7 +159,7 @@ export const EmployeeProfile = () => {
           <Detail label="Ngày sinh" value={profile.dateOfBirth} />
           <Detail label="Giới tính" value={getGenderLabel(profile.gender)} />
           <Detail label="Chức danh" value={profile.jobTitle} />
-          <Detail label="Vai trò" value={getRoleLabel(profile.role)} />
+          <Detail label="Vai trò" value={profile.roleName || getRoleLabel(profile.role)} />
           <Detail label="Chi nhánh" value={profile.branchName} />
           <Detail label="Phòng ban" value={profile.department} />
           <Detail label="Ca làm việc" value={profile.shiftName} />

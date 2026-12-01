@@ -23,6 +23,8 @@ tags:
   description: "Trợ lý AI hỏi đáp quy chế, thời gian làm việc và chính sách nội bộ"
 - name: Digital Signature & Bank Disbursement
   description: Quản lý Chữ ký số PKI RSA-2048 & Lệnh chi lương Ngân hàng
+- name: Chatbot Action Execution
+  description: Thực thi các tác vụ CRUD do Chatbot khởi tạo qua Job nền bất đồng bộ
 - name: Department Management
   description: APIs quản lý danh mục phòng ban & cơ cấu tổ chức doanh nghiệp
 - name: Policy Catalog
@@ -921,6 +923,98 @@ paths:
             '*/*':
               schema:
                 $ref: '#/components/schemas/ApiResponseVoid'
+  /api/v1/chatbot/actions/{jobId}/peer-consent:
+    post:
+      tags:
+      - Chatbot Action Execution
+      summary: Phản hồi đồng thuận từ đối phương (Two-Phase Peer Consent) cho lịch
+        hẹn hoặc đổi ca
+      operationId: submitPeerConsent
+      parameters:
+      - name: jobId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PeerConsentRequest'
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseChatbotActionJob'
+  /api/v1/v1/chatbot/actions/{jobId}/peer-consent:
+    post:
+      tags:
+      - Chatbot Action Execution
+      summary: Phản hồi đồng thuận từ đối phương (Two-Phase Peer Consent) cho lịch
+        hẹn hoặc đổi ca
+      operationId: submitPeerConsent_1
+      parameters:
+      - name: jobId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PeerConsentRequest'
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseChatbotActionJob'
+  /api/v1/chatbot/actions/execute:
+    post:
+      tags:
+      - Chatbot Action Execution
+      summary: Tiếp nhận tác vụ từ Chatbot và đẩy vào hàng đợi Job nền
+      operationId: executeAction
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExecuteActionRequest'
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseChatbotActionJob'
+  /api/v1/v1/chatbot/actions/execute:
+    post:
+      tags:
+      - Chatbot Action Execution
+      summary: Tiếp nhận tác vụ từ Chatbot và đẩy vào hàng đợi Job nền
+      operationId: executeAction_1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExecuteActionRequest'
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseChatbotActionJob'
   /api/v1/users/{id}/roles:
     post:
       tags:
@@ -3289,6 +3383,46 @@ paths:
             '*/*':
               schema:
                 $ref: '#/components/schemas/ApiResponseMapStringObject'
+  /api/v1/chatbot/actions/status/{jobId}:
+    get:
+      tags:
+      - Chatbot Action Execution
+      summary: Kiểm tra tiến độ thực thi của Job nền
+      operationId: getJobStatus
+      parameters:
+      - name: jobId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseChatbotActionJob'
+  /api/v1/v1/chatbot/actions/status/{jobId}:
+    get:
+      tags:
+      - Chatbot Action Execution
+      summary: Kiểm tra tiến độ thực thi của Job nền
+      operationId: getJobStatus_1
+      parameters:
+      - name: jobId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseChatbotActionJob'
   /api/v1/timesheets/periods/{periodId}/lines:
     get:
       tags:
@@ -4708,13 +4842,13 @@ components:
         updatedAt:
           type: string
           format: date-time
-        manager:
-          type: boolean
         director:
           type: boolean
-        specialist:
-          type: boolean
         staff:
+          type: boolean
+        manager:
+          type: boolean
+        specialist:
           type: boolean
     Permission:
       type: object
@@ -4811,9 +4945,6 @@ components:
           - INACTIVE
         mustChangePassword:
           type: boolean
-        leaveBalance:
-          type: integer
-          format: int32
         passwordUpdatedAt:
           type: string
           format: date-time
@@ -4889,10 +5020,10 @@ components:
           - INTERN
           - SUSPENDED
           - TERMINATED
-        departmentId:
+        jobTitleId:
           type: integer
           format: int64
-        jobTitleId:
+        departmentId:
           type: integer
           format: int64
     CapacityUpdateRequest:
@@ -5909,6 +6040,87 @@ components:
           type: string
           format: date-time
       description: Dữ liệu trả về (payload)
+    PeerConsentRequest:
+      type: object
+      properties:
+        approved:
+          type: boolean
+        note:
+          type: string
+    ApiResponseChatbotActionJob:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          $ref: '#/components/schemas/ChatbotActionJob'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
+    ChatbotActionJob:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        trackingId:
+          type: string
+        userId:
+          type: integer
+          format: int64
+        actionType:
+          type: string
+        payload:
+          type: string
+        status:
+          type: string
+        resultId:
+          type: integer
+          format: int64
+        errorMessage:
+          type: string
+        retryCount:
+          type: integer
+          format: int32
+        maxRetries:
+          type: integer
+          format: int32
+        nextRetryAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      description: Dữ liệu trả về (payload)
+    ExecuteActionRequest:
+      type: object
+      properties:
+        actionType:
+          type: string
+        payload:
+          type: object
+          additionalProperties:
+            type: object
     UserRoleAssignmentDTO:
       type: object
       properties:
@@ -6782,6 +6994,9 @@ components:
         suggestedOtRateNormal:
           type: number
           format: double
+        suggestedEffectiveFrom:
+          type: string
+          format: date
         isGracePeriodFromDocument:
           type: boolean
         isPenaltyAmountFromDocument:
@@ -6842,6 +7057,9 @@ components:
         suggestedOtRateNormal:
           type: number
           format: double
+        suggestedEffectiveFrom:
+          type: string
+          format: date
         isGracePeriodFromDocument:
           type: boolean
         isPenaltyAmountFromDocument:
@@ -8092,6 +8310,31 @@ components:
           type: string
         conversationId:
           type: string
+    ActionDraft:
+      type: object
+      properties:
+        actionType:
+          type: string
+        title:
+          type: string
+        status:
+          type: string
+        payload:
+          type: object
+          additionalProperties:
+            type: object
+        actionUrl:
+          type: string
+        confirmButtonText:
+          type: string
+        cancelButtonText:
+          type: string
+        note:
+          type: string
+        displayFields:
+          type: array
+          items:
+            $ref: '#/components/schemas/DisplayField'
     ApiResponseChatResponse:
       type: object
       properties:
@@ -8134,7 +8377,16 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SourceItem'
+        actionDraft:
+          $ref: '#/components/schemas/ActionDraft'
       description: Dữ liệu trả về (payload)
+    DisplayField:
+      type: object
+      properties:
+        label:
+          type: string
+        value:
+          type: string
     SourceItem:
       type: object
       properties:
@@ -8150,6 +8402,8 @@ components:
         attachmentUrl:
           type: string
         attachmentName:
+          type: string
+        effectiveDate:
           type: string
         score:
           type: number
@@ -10669,12 +10923,12 @@ components:
     PageUserResponseDTO:
       type: object
       properties:
-        totalPages:
-          type: integer
-          format: int32
         totalElements:
           type: integer
           format: int64
+        totalPages:
+          type: integer
+          format: int32
         size:
           type: integer
           format: int32
@@ -10693,11 +10947,11 @@ components:
           type: boolean
         last:
           type: boolean
-        pageable:
-          $ref: '#/components/schemas/PageableObject'
         numberOfElements:
           type: integer
           format: int32
+        pageable:
+          $ref: '#/components/schemas/PageableObject'
         empty:
           type: boolean
       description: Dữ liệu trả về (payload)
@@ -10711,16 +10965,16 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SortObject'
-        paged:
-          type: boolean
-        unpaged:
-          type: boolean
         pageSize:
           type: integer
           format: int32
         pageNumber:
           type: integer
           format: int32
+        unpaged:
+          type: boolean
+        paged:
+          type: boolean
     SortObject:
       type: object
       properties:

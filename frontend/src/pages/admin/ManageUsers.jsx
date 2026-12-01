@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { userApi } from '../../api/userApi';
 import { organizationApi } from '../../api/organizationApi';
+import rbacApi from '../../api/rbacApi';
 import {
   Users,
   UserPlus,
@@ -12,21 +13,22 @@ import {
   RefreshCw,
   AlertTriangle,
   BadgeDollarSign,
+  Shield,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { Modal, Form, Input, Select, App, Popconfirm, Tooltip, Pagination } from 'antd';
+import { Modal, Form, Input, Select, App, Popconfirm, Tooltip, Pagination, Tag } from 'antd';
 import { getAccountStatusLabel, cleanVietnameseText, GENDER_OPTIONS } from '../../utils/displayLabels';
 
 export const ManageUsers = () => {
   const { message } = App.useApp();
   const location = useLocation();
-  const portalBase = `/${location.pathname.split('/')[1]}`;
   const { hasPermission } = useAuth();
-  const canCreateUser = hasPermission('user:create') && portalBase === '/hr';
+  const canCreateUser = hasPermission('user:create');
   const canUpdateUser = hasPermission('user:update');
   const canDeleteUser = hasPermission('user:delete');
   const canResetPassword = hasPermission('user:reset_password');
-  const canOpenCompensation = ['/hr', '/payroll', '/executive'].includes(portalBase) && (hasPermission('contract:salary_read') || hasPermission('contract:salary_propose') || hasPermission('salary:change_approve') || hasPermission('insurance:enrollment_manage') || hasPermission('insurance:declaration_approve'));
+  const canManageRoles = hasPermission('role:manage');
+  const canOpenCompensation = (hasPermission('contract:salary_read') || hasPermission('contract:salary_propose') || hasPermission('salary:change_approve') || hasPermission('insurance:enrollment_manage') || hasPermission('insurance:declaration_approve'));
   const [users, setUsers] = useState([]);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(15);
@@ -43,6 +45,59 @@ export const ManageUsers = () => {
   // Modal Edit User
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
+
+  // Modal Phân vai trò
+  const [roleModalOpen, setRoleModalOpen] = useState(false);
+  const [roleTargetUser, setRoleTargetUser] = useState(null);
+  const [availableRoles, setAvailableRoles] = useState([]);
+  const [selectedRoleIds, setSelectedRoleIds] = useState([]);
+  const [loadingRoles, setLoadingRoles] = useState(false);
+  const [savingRoles, setSavingRoles] = useState(false);
+
+  const handleOpenRoleModal = async (u) => {
+    setRoleTargetUser(u);
+    setRoleModalOpen(true);
+    let roleList = availableRoles;
+    if (roleList.length === 0) {
+      setLoadingRoles(true);
+      try {
+        const res = await rbacApi.getRoles();
+        roleList = Array.isArray(res) ? res : [];
+        setAvailableRoles(roleList);
+      } catch {
+        message.error('Không thể tải danh sách vai trò.');
+      } finally {
+        setLoadingRoles(false);
+      }
+    }
+    const existingCodes = new Set([
+      ...(Array.isArray(u.roles) ? u.roles : []),
+      ...(u.role ? [u.role] : []),
+    ]);
+    const matchedIds = Array.isArray(u.roleIds) && u.roleIds.length > 0
+      ? u.roleIds
+      : roleList.filter((r) => existingCodes.has(r.roleCode)).map((r) => r.id);
+    setSelectedRoleIds(matchedIds);
+  };
+
+  const handleSaveUserRoles = async () => {
+    if (!roleTargetUser) return;
+    if (selectedRoleIds.length === 0) {
+      message.warning('Vui lòng chọn ít nhất một vai trò.');
+      return;
+    }
+    setSavingRoles(true);
+    try {
+      await rbacApi.assignUserRoles(roleTargetUser.id, selectedRoleIds);
+      message.success(`Đã cập nhật vai trò cho ${cleanVietnameseText(roleTargetUser.fullName)}.`);
+      setRoleModalOpen(false);
+      fetchUsers();
+    } catch (err) {
+      message.error(err?.response?.data?.message || 'Không thể cập nhật vai trò.');
+    } finally {
+      setSavingRoles(false);
+    }
+  };
   const [modalDepartments, setModalDepartments] = useState([]);
   const [loadingModalDepts, setLoadingModalDepts] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -221,7 +276,7 @@ export const ManageUsers = () => {
         {canCreateUser && (
           <div className="flex flex-wrap gap-2">
             <button
-              onClick={() => navigate(`${portalBase}/users/add`)}
+              onClick={() => navigate('/manager/users/add')}
               className="inline-flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-xs transition"
             >
               <UserPlus size={16} />
@@ -269,7 +324,7 @@ export const ManageUsers = () => {
             onChange={setDeptFilter}
             className="w-full"
             aria-label="Lọc theo phòng ban"
-            onDropdownVisibleChange={(open) => {
+            onOpenChange={(open) => {
               if (open && availableDepartments.length === 0) {
                 organizationApi.getCatalog().then((catalog) => setAvailableDepartments((catalog.departments || []).filter((dept) => branchFilter === 'ALL' || dept.branchId === Number(branchFilter)))).catch(() => setAvailableDepartments([]));
               }
@@ -356,11 +411,11 @@ export const ManageUsers = () => {
                           <div className="flex items-center gap-1 mt-0.5">
                             {u.hasFaceEnrolled ? (
                               <span className="inline-flex items-center text-[9px] font-medium text-emerald-700 bg-emerald-50 px-1.5 py-0.2 rounded">
-                                Face ID ✓
+                                Đã đăng ký khuôn mặt
                               </span>
                             ) : (
                               <span className="inline-flex items-center text-[9px] font-medium text-amber-700 bg-amber-50 px-1.5 py-0.2 rounded">
-                                Chưa Face ID
+                                Chưa đăng ký khuôn mặt
                               </span>
                             )}
                           </div>
@@ -388,17 +443,29 @@ export const ManageUsers = () => {
                       </span>
                     </td>
                     <td className="py-3 px-3 sm:px-4 text-right whitespace-nowrap">
-                      {canUpdateUser || canDeleteUser || canResetPassword || canOpenCompensation ? (
+                      {canUpdateUser || canDeleteUser || canResetPassword || canOpenCompensation || canManageRoles ? (
                         <div className="flex items-center justify-end gap-1">
                           {canOpenCompensation && (
                             <Tooltip title="Lương và chế độ">
                               <button
                                 type="button"
-                                onClick={() => navigate(`${portalBase}/compensation`, { state: { employee: { id: u.id, fullName: u.fullName } } })}
+                                onClick={() => navigate('/manager/compensation', { state: { employee: { id: u.id, fullName: u.fullName } } })}
                                 aria-label={`Xem lương và chế độ của ${u.fullName || 'nhân viên'}`}
                                 className="p-1 hover:bg-indigo-50 text-slate-500 hover:text-indigo-600 rounded transition"
                               >
                                 <BadgeDollarSign size={13} />
+                              </button>
+                            </Tooltip>
+                          )}
+                          {canManageRoles && (
+                            <Tooltip title="Phân vai trò">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenRoleModal(u)}
+                                aria-label={`Phân vai trò cho ${u.fullName || 'nhân viên'}`}
+                                className="p-1 hover:bg-indigo-50 text-slate-500 hover:text-indigo-600 rounded transition"
+                              >
+                                <Shield size={13} />
                               </button>
                             </Tooltip>
                           )}
@@ -575,7 +642,7 @@ export const ManageUsers = () => {
               <Select
                 placeholder={loadingModalDepts ? 'Đang tải phòng ban...' : 'Chọn phòng ban'}
                 loading={loadingModalDepts}
-                onDropdownVisibleChange={(open) => {
+                onOpenChange={(open) => {
                   if (open && modalDepartments.length === 0) {
                     loadModalDepartments(editForm.getFieldValue('branchId'));
                   }
@@ -606,6 +673,54 @@ export const ManageUsers = () => {
             </button>
           </div>
         </Form>
+      </Modal>
+
+      <Modal
+        title={
+          <div className="flex items-center gap-2 text-slate-800">
+            <Shield size={18} className="text-indigo-600" />
+            <span>Phân vai trò: {cleanVietnameseText(roleTargetUser?.fullName || '')}</span>
+          </div>
+        }
+        open={roleModalOpen}
+        onCancel={() => setRoleModalOpen(false)}
+        onOk={handleSaveUserRoles}
+        confirmLoading={savingRoles}
+        okText="Lưu vai trò"
+        cancelText="Hủy"
+        destroyOnClose
+      >
+        <div className="space-y-3 py-2">
+          <p className="text-xs text-slate-500">
+            Chọn một hoặc nhiều vai trò áp dụng cho nhân sự này. Hệ thống sẽ tự động cấp quyền hiệu lực theo các vai trò đã chọn.
+          </p>
+          <Select
+            mode="multiple"
+            className="w-full"
+            loading={loadingRoles}
+            value={selectedRoleIds}
+            onChange={setSelectedRoleIds}
+            placeholder="Chọn vai trò..."
+            optionFilterProp="label"
+            options={availableRoles.map((r) => ({
+              value: r.id,
+              label: r.roleName || r.roleCode,
+            }))}
+            optionRender={(opt) => {
+              const roleItem = availableRoles.find((r) => r.id === opt.value);
+              return (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-slate-800">{opt.label}</span>
+                  {roleItem && (
+                    <Tag color={roleItem.isSystemDefault ? 'blue' : 'green'} className="m-0 text-[10px]">
+                      {roleItem.isSystemDefault ? 'Mặc định' : 'Tùy chỉnh'}
+                    </Tag>
+                  )}
+                </div>
+              );
+            }}
+          />
+        </div>
       </Modal>
     </div>
   );

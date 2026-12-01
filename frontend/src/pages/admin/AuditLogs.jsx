@@ -185,7 +185,7 @@ export const AuditLogs = () => {
                         onClick={() => setSelectedLog(log)}
                         className="px-2.5 py-1 text-indigo-600 hover:text-indigo-800 hover:bg-indigo-50 rounded-lg text-xs font-medium transition"
                       >
-                        Xem diff
+                        Xem chi tiết
                       </button>
                     </td>
                   </tr>

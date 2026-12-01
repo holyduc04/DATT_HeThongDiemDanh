@@ -265,9 +265,44 @@ public class RbacService {
 
         SystemRole updated = systemRoleRepository.save(role);
 
+        if (request.getPermissionCodes() != null && hasProvisioningDependencies()) {
+            syncActiveGrantsForRole(updated);
+        }
+
         auditLogService.record("UPDATE_ROLE", "SystemRole", updated.getId(), actor, oldDesc, updated.getRoleName());
 
         return toRoleDTO(updated);
+    }
+
+    private boolean hasProvisioningDependencies() {
+        return permissionGrantRepository != null && authorizationScopeRepository != null
+                && authoritySourceRepository != null && rolePermissionScopeTypeRepository != null
+                && departmentRepository != null && branchRepository != null;
+    }
+
+    private void syncActiveGrantsForRole(SystemRole role) {
+        List<User> affectedUsers = userRepository.findBySystemRoleId(role.getId());
+        if (affectedUsers == null || affectedUsers.isEmpty()) {
+            return;
+        }
+        for (User user : affectedUsers) {
+            String reference = "ROLE_ASSIGNMENT:" + user.getId() + ":" + role.getId();
+            List<AuthoritySource> roleSources = authoritySourceRepository
+                    .findBySubjectIdAndSourceType(user.getId(), "ROLE_APPOINTMENT")
+                    .stream()
+                    .filter(src -> reference.equals(src.getRoleAssignmentRef())
+                            && src.getStatus() == AuthoritySourceStatus.ACTIVE)
+                    .toList();
+            if (!roleSources.isEmpty()) {
+                roleSources.forEach(src -> src.setStatus(AuthoritySourceStatus.REVOKED));
+                authoritySourceRepository.saveAll(roleSources);
+                List<Long> sourceIds = roleSources.stream().map(AuthoritySource::getId).toList();
+                List<PermissionGrant> grants = permissionGrantRepository.findBySourceIdIn(sourceIds);
+                grants.forEach(grant -> grant.setStatus(PermissionGrantStatus.REVOKED));
+                permissionGrantRepository.saveAll(grants);
+            }
+            provisionRoleAppointment(user, role);
+        }
     }
 
     private RoleDTO toRoleDTO(SystemRole role) {

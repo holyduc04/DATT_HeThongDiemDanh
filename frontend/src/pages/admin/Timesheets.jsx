@@ -156,9 +156,10 @@ export const Timesheets = () => {
           <td className="px-4 py-3">{getTimesheetConfirmStatusLabel(item.status)}</td>
           <td className="max-w-64 truncate px-4 py-3" title={item.note || ''}>{item.note || '—'}</td>
           <td className="px-4 py-3"><div className="flex gap-2">
-            <button type="button" disabled={draftLoading} onClick={() => openDraft(item)} className="rounded-lg border border-indigo-300 px-3 py-1.5 text-indigo-700 disabled:opacity-50">Xem số liệu</button>
+            <button type="button" disabled={draftLoading} onClick={() => openDraft(item)} className="rounded-lg border border-indigo-300 px-3 py-1.5 text-indigo-700 disabled:opacity-50">
+              {canConfirm && item.status !== 'CONFIRMED' && period.status !== 'LOCKED' ? 'Xem & Xác nhận' : 'Xem số liệu'}
+            </button>
             {canReject && item.status !== 'REJECTED' && period.status !== 'LOCKED' && <button type="button" disabled={busy} onClick={() => { setRejectedDepartment(item); setRejectionReason(''); }} className="rounded-lg border border-rose-300 px-3 py-1.5 text-rose-700 disabled:opacity-50">Trả lại</button>}
-            {!canConfirm && !canReject && '—'}
           </div></td>
         </tr>)}</tbody>
       </table>

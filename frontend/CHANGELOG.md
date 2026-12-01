@@ -1,5 +1,27 @@
 # Frontend Changelog
 
+2026-11-30 ; Fix - Đồng Bộ Ca Hành Chính Mặc Định Trên Trang Điểm Danh (`EmployeeDashboard.jsx`)
+
+- Chuyển `EmployeeDashboard.jsx` sang gọi `scheduleApi.getMyCalendar(date, date)` thay vì `getSchedules` để hiển thị đúng Ca hành chính mặc định (hoặc ngày nghỉ lễ / nghỉ hoán đổi) đồng bộ với trang Lịch làm việc của tôi.
+
+---
+
+2026-11-29 ; Fix & UX - Nâng Cấp Toàn Diện UI/UX Phân Quyền, Hồ Sơ Nhân Sự, Flyout Sidebar & Chuẩn Hóa Nhãn Tiếng Việt
+
+- **`ManageRoles.jsx`:** Mở thao tác **Xem & Sửa** cho cả 4 vai trò mặc định (chỉ ẩn nút Xóa), thiết kế lại hoàn toàn modal thành **Drawer ma trận phân quyền (820px)** gom theo nhóm nghiệp vụ, hỗ trợ tìm kiếm nhanh, lọc quyền đã chọn, chọn tất cả theo nhóm và chọn phạm vi dữ liệu ngay cùng dòng.
+- **`WorkspaceLayout.jsx`:** Khắc phục triệt để lỗi click ra ngoài không ẩn panel flyout bằng global `mousedown` listener (capture phase) và chuẩn hóa `z-index`; nâng cấp header sang **Breadcrumb phân hệ**; đổi sang `h-dvh` giúp footer *Đổi mật khẩu / Đăng xuất* không bị cắt; hiển thị badge đếm chức năng trên từng phân hệ và chỉ subscribe WebSocket `/topic/leaves` cho user có quyền xem/duyệt đơn.
+- **`ManageUsers.jsx` & `AddUser.jsx`:** Bỏ check `portalBase === '/hr'` để khôi phục nút **Thêm Nhân Viên Mới**, nút **Lương và chế độ**, và luồng onboarding lương sau khi tạo nhân sự; bổ sung nút & modal **Phân vai trò** (`role:manage`) gọi `rbacApi.assignUserRoles`; thay nhãn kỹ thuật `Face ID` bằng tiếng Việt tự nhiên.
+- **`displayLabels.js`, `AuthContext.jsx`, `ChangePassword.jsx`, `Timesheets.jsx`, `ManageBranches.jsx`, `ManageMetadata.jsx`, `AuditLogs.jsx`, `EmployeeProfile.jsx`, `EmployeePolicies.jsx`:** Chuẩn hóa `ROLE_LABELS`/`ROLE_OPTIONS` (khớp DB, thêm `ROLE_INTERN`), bổ sung 22 mã quyền và 15 hành động kiểm toán, bỏ cờ role legacy trong `AuthContext`, thêm nút **Quay lại** trên trang Đổi mật khẩu, sửa nút `Xem & Xác nhận` trên Bảng công kỳ và dọn cảnh báo Ant Design v5 (`onOpenChange`, `direction`, `styles.body`).
+
+---
+
+2026-11-29 ; Feat - Thiết Kế Lại Sidebar Kiểu eOffice (Xổ Menu Con Sang Ngang Theo 5 Domain Nghiệp Vụ, Không Trùng Lặp) (`WorkspaceLayout.jsx`, `roleUiMap.tsx`)
+
+- Gom toàn bộ route về đúng **5 Domain nghiệp vụ chuẩn** (`Cá nhân`, `Nhân sự & Tổ chức`, `Ca kíp & Chấm công`, `Tiền lương & Chế độ`, `Hệ thống`), loại bỏ trùng lặp các nhóm (*Tổ chức*, *Khung giờ ca*, *Chính sách*); tự ẩn trang chỉ-đọc khi user đã có quyền quản trị tương ứng (`supersededByPermissions`).
+- Nâng cấp `WorkspaceLayout.jsx` sang phong cách **eOffice Flyout**: sidebar trái siêu gọn chỉ hiển thị tối đa 5 phân hệ theo permission hiệu lực; bấm vào phân hệ sẽ xổ panel chức năng con sang ngang bên phải (tự đóng khi chọn trang, bấm ngoài hoặc `Esc`; tự fallback xổ dọc trên mobile).
+
+---
+
 2026-11-29 ; Refactor - Chuyển Giao Diện & Routing Sang 100% Permission-Driven (`roleUiMap.tsx`, `App.jsx`, `ManageMetadata.jsx`)
 
 - Chuyển `canOpenUiRoute` trong `roleUiMap.tsx` và `<ProtectedRoute>` trong `App.jsx` sang kiểm tra **100% theo `permission` hiệu lực** (bỏ chặn cứng theo `role`; mỗi màn hình chỉ khai báo duy nhất 1 route không trùng lặp giữa `/employee`, `/manager`, `/admin`).

@@ -759,7 +759,7 @@ export const ManageBranches = () => {
               className="inline-flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold shadow-sm transition"
             >
               <Plus size={16} />
-              <span>+ Thêm đơn vị</span>
+              <span>Thêm đơn vị</span>
             </button>
           )}
         </div>
@@ -1366,8 +1366,8 @@ export const ManageBranches = () => {
                 <Form.Item
                   name="accuracyToleranceMeters"
                   label="Dung sai kỹ thuật cho sai số định vị (mét)"
-                  tooltip="Trường kỹ thuật gửi kèm cho backend (accuracyToleranceMeters). Giữ mặc định 50 nếu bạn không chắc."
-                  extra="Backend vẫn nhận trường này; ẩn ở đây để người dùng phổ thông không bị rối."
+                  tooltip="Dung sai cho phép sai số định vị GPS (mặc định 50 mét)."
+                  extra="Chỉ điều chỉnh khi thiết bị định vị tại khu vực này có sai số GPS lớn."
                   className="mb-1"
                 >
                   <InputNumber min={10} max={500} className="w-full" />
