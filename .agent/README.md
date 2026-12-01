@@ -13,7 +13,7 @@
 | API/backend contract | `.agent/API/README.md` |
 | Backend | `.agent/BE/README.md` |
 | Frontend | `.agent/FE/README.md` |
-| Role, permission, route, menu | `frontend/src/config/roleUiMap.tsx`, `docs/reviews/permission-ui-matrix.md` |
+| Role, permission, route, menu | `frontend/src/config/roleUiMap.tsx` |
 | Bảo mật | `.agent/SECURITY/README.md` |
 | Kiến trúc/database | `.agent/ARCHITECTURE/README.md` |
 | Luồng liên module | `.agent/SEQUENCE_DIAGRAM/README.md` |

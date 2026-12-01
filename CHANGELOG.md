@@ -1,5 +1,53 @@
 # Changelog
 
+2026-12-01 ; Docs - Đồng bộ 10 biểu đồ Use Case theo `UCTongQuat.puml` và hoàn thiện Mục 2.1 Chương II
+
+#### Mô tả:
+- Đồng bộ `bao-cao-do-an/diagrams/usecase/hinh-2-1-usecase-tong-quat.puml` theo tệp `UCTongQuat.puml` và thiết kế đầy đủ 9 biểu đồ Use Case chi tiết (`hinh-2-2-dang-nhap-tai-khoan.puml` đến `hinh-2-10-quan-tri-he-thong.puml`), gỡ bỏ 8 tệp `.puml` cũ không còn khớp danh mục.
+- Viết hoàn chỉnh tài liệu phân tích hệ thống Mục 2.1 Chương II tại `bao-cao-do-an/chuong-2-muc-2-1-phan-tich-usecase.md` (Yêu cầu hệ thống, Xác định 5 tác nhân, Bảng ánh xạ Use Case tổng quát và 14 bảng kịch bản đặc tả chuẩn mẫu PTIT bằng văn phong tiếng Việt nghiệp vụ).
+- Cập nhật `bao-cao-do-an/diagrams/usecase/README.md`, `bao-cao-do-an/README.md` và `bao-cao-do-an/dan-y-bao-cao.md`.
+
+---
+
+2026-12-01 ; Docs - Cập nhật Biểu đồ Use Case Tổng quát (`Hình 2.1`) và chuẩn hóa tên actor
+
+#### Mô tả:
+- Cập nhật `bao-cao-do-an/diagrams/usecase/hinh-2-1-usecase-tong-quat.puml` theo chuẩn UML 2.5 với 5 actor (`Người dùng`, `Nhân viên`, `Trưởng phòng`, `Giám đốc`, `Quản trị viên`), đầy đủ liên kết `<<include>>`/`<<extend>>` trục xác thực và liên kết chéo giữa các module nghiệp vụ.
+- Đồng bộ tên actor `Trưởng phòng` và `Quản trị viên` tại `bao-cao-do-an/diagrams/usecase/README.md` và `bao-cao-do-an/dan-y-bao-cao.md`.
+
+---
+
+2026-12-01 ; Docs - Chuẩn hóa lại tác nhân trong bộ Biểu đồ Use Case báo cáo đồ án
+
+#### Mô tả:
+- Gỡ bỏ các actor hệ thống (`Dịch vụ AI`, `Email & Thông báo`, `Dịch vụ Email`, `Đồng nghiệp`) khỏi 6 file `.puml`, `bao-cao-do-an/diagrams/usecase/README.md` và `bao-cao-do-an/dan-y-bao-cao.md`; chỉ giữ tác nhân con người (`Người dùng` làm cha trừu tượng và 4 vai trò cơ bản: `Nhân viên`, `Quản lý phòng ban`, `Giám đốc`, `Quản trị viên`).
+
+---
+
+2026-12-01 ; Docs - Khởi tạo thư mục `bao-cao-do-an/`, dàn ý 5 chương và 9 biểu đồ Use Case PlantUML
+
+#### Mô tả:
+- Tạo thư mục riêng `bao-cao-do-an/` gồm `README.md`, `dan-y-bao-cao.md` (dàn ý chi tiết 5 chương chuẩn mẫu PTIT theo mô hình 1 doanh nghiệp + 4 vai trò cơ bản × 5 miền phòng ban MDO-RBAC) và `diagrams/usecase/README.md`.
+- Tạo đủ 9 biểu đồ Use Case chuẩn PlantUML (`hinh-2-1-usecase-tong-quat.puml` đến `hinh-2-9-quan-tri-he-thong.puml`) dùng `--|>`, `!pragma layout smetana` và cú pháp tương thích PlantText v1.2026+.
+
+---
+
+2026-12-01 ; Docs - Dọn bỏ tài liệu Markdown lỗi thời và đồng bộ kiến trúc 1 doanh nghiệp + 4 vai trò cơ bản × miền phòng ban
+
+#### Mô tả:
+- Xóa 46 file `.md` lỗi thời gây nhiễu (hồ sơ multi-tenant cũ, ma trận 6 role cũ, 14 file `.md` trong `impl/`, 2 memory multi-tenant, 4 sequence diagram multi-tenant, 19 tài liệu review/đặc tả cũ trong `docs/`, 6 file trong `milestone/`, và bản nháp cũ `docs/bao-cao-do-an/chuong-1.md`) cùng các thư mục rỗng phát sinh.
+- Cập nhật `.agent/ARCHITECTURE/database.md`, `.agent/ARCHITECTURE/modules.md`, `.agent/SEQUENCE_DIAGRAM/README.md`, `memory/README.md`, `memory/permission-grant-runtime.md`, `AGENTS.md` và `.agent/README.md` để gỡ toàn bộ liên kết chết và phản ánh đúng mô hình một doanh nghiệp duy nhất kết hợp 4 vai trò cơ bản × miền nhiệm vụ phòng ban (`departments.domain` + `domain_permissions`).
+
+---
+
+2026-11-30 ; Docs - Khởi tạo bản nháp Chương I báo cáo đồ án hệ thống quản lý chấm công
+
+#### Mô tả:
+- Thêm `docs/bao-cao-do-an/chuong-1.md` theo bố cục Chương I của PDF mẫu: tổng quan lĩnh vực, mô tả đề tài, quy trình quản lý và kết luận chương; nội dung được điều chỉnh cho dự án chấm công.
+- Ghi rõ các thông tin cần xác nhận theo đề cương chính thức và phân biệt cấu hình/mã nguồn hiện có với môi trường triển khai đã nghiệm thu.
+
+---
+
 2026-11-25 ; Feat & Fix - Đồ Thị Ngữ Cảnh Hội Thoại Bền Vững (`ConversationContextGraph`), Chốt Grounding Xuyên Lượt & Network Alias `ai-face-service` (`319/319 PASS`)
 
 #### Mô tả:

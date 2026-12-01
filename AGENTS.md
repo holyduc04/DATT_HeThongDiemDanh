@@ -23,7 +23,7 @@ Quy tắc chung cho mọi agent làm việc trong repository. Tra cứu theo nh�
 
 - API integration: `.agent/API/README.md`; OpenAPI là contract. Xác minh generator và file output trước khi đổi API. Không sửa tay file OpenAPI được sinh tự động.
 - Backend: `.agent/BE/README.md`.
-- Frontend: `.agent/FE/README.md`; khi đụng role, permission, route hoặc menu, đọc `frontend/src/config/roleUiMap.tsx` và `docs/reviews/permission-ui-matrix.md`.
+- Frontend: `.agent/FE/README.md`; khi đụng role, permission, route hoặc menu, đọc `frontend/src/config/roleUiMap.tsx`.
 - Security/authorization: `.agent/SECURITY/README.md`.
 - Kiến trúc/database: `.agent/ARCHITECTURE/README.md`.
 - Luồng runtime: `.agent/SEQUENCE_DIAGRAM/README.md`; cập nhật diagram tương ứng khi thay đổi flow liên module đáng kể.

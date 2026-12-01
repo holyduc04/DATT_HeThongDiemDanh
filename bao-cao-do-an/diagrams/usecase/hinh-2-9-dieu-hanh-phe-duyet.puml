@@ -1,0 +1,48 @@
+@startuml
+!pragma layout smetana
+left to right direction
+skinparam shadowing false
+skinparam packageStyle rectangle
+skinparam usecase {
+  BackgroundColor #E8F4FD
+  BorderColor #2B6CB0
+  ArrowColor #2D3748
+}
+skinparam actor {
+  BackgroundColor #FFFFFF
+  BorderColor #2B6CB0
+}
+
+actor "Giám đốc" as Dir
+
+rectangle "Điều hành và phê duyệt" {
+  usecase "Đăng nhập" as UC_Login
+  usecase "Điều hành và phê duyệt" as UC_Exec
+  usecase "Xem báo cáo điều hành\nvà kiểm toán" as UC_ExecReport
+  usecase "Xuất báo cáo tổng hợp" as UC_ExportReport
+  usecase "Khóa bảng công và\nphê duyệt bảng lương" as UC_LockApprove
+  usecase "Xác nhận bảng công" as UC_ConfirmTs
+  usecase "Ký duyệt lệnh chi và\nphê duyệt chính sách" as UC_SignPolicy
+  usecase "Ký duyệt lệnh chi lương" as UC_SignDisb
+  usecase "Xác thực chữ ký số và\ntổng giá trị chi" as UC_VerifySign
+  usecase "Phê duyệt điều chỉnh lương,\nphụ cấp và bảo hiểm" as UC_AppComp
+  usecase "Phê duyệt chính sách và\ncơ cấu tổ chức" as UC_AppPolicyOrg
+  usecase "Tra cứu nhật ký kiểm toán" as UC_Audit
+}
+
+Dir -- UC_Exec
+
+UC_Exec ..> UC_Login : <<include>>
+UC_ExecReport ..> UC_Exec : <<extend>>
+UC_ExportReport ..> UC_ExecReport : <<extend>>
+UC_Audit ..> UC_ExecReport : <<extend>>
+
+UC_LockApprove ..> UC_Exec : <<extend>>
+UC_LockApprove ..> UC_ConfirmTs : <<include>>
+
+UC_SignPolicy ..> UC_Exec : <<extend>>
+UC_SignDisb ..> UC_SignPolicy : <<extend>>
+UC_SignDisb ..> UC_VerifySign : <<include>>
+UC_AppComp ..> UC_SignPolicy : <<extend>>
+UC_AppPolicyOrg ..> UC_SignPolicy : <<extend>>
+@enduml

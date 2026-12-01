@@ -1,0 +1,44 @@
+@startuml
+!pragma layout smetana
+left to right direction
+skinparam shadowing false
+skinparam packageStyle rectangle
+skinparam usecase {
+  BackgroundColor #E8F4FD
+  BorderColor #2B6CB0
+  ArrowColor #2D3748
+}
+skinparam actor {
+  BackgroundColor #FFFFFF
+  BorderColor #2B6CB0
+}
+
+actor "Nhân viên" as Emp
+
+rectangle "Quản lý hồ sơ và thu nhập cá nhân" {
+  usecase "Đăng nhập" as UC_Login
+  usecase "Quản lý hồ sơ và\nthu nhập cá nhân" as UC_ProfileIncome
+  usecase "Xem hồ sơ cá nhân" as UC_ViewProfile
+  usecase "Cập nhật thông tin liên hệ" as UC_Contact
+  usecase "Cập nhật tài khoản\nnhận lương" as UC_Bank
+  usecase "Tra cứu phiếu lương và\nchế độ bảo hiểm" as UC_Payslip
+  usecase "Gửi yêu cầu tạm ứng lương" as UC_Advance
+  usecase "Kiểm tra hạn mức tạm ứng" as UC_AdvanceLimit
+  usecase "Xem chính sách và\nquy chế nội bộ" as UC_Policy
+}
+
+Emp -- UC_ProfileIncome
+Emp -- UC_ViewProfile
+Emp -- UC_Payslip
+Emp -- UC_Policy
+
+UC_ProfileIncome ..> UC_Login : <<include>>
+UC_ViewProfile ..> UC_Login : <<include>>
+UC_Payslip ..> UC_Login : <<include>>
+UC_Policy ..> UC_Login : <<include>>
+
+UC_Contact ..> UC_ViewProfile : <<extend>>
+UC_Bank ..> UC_ViewProfile : <<extend>>
+UC_Advance ..> UC_ProfileIncome : <<extend>>
+UC_Advance ..> UC_AdvanceLimit : <<include>>
+@enduml

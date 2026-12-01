@@ -4,10 +4,6 @@
 - [Cấp và kiểm tra quyền theo permission grant](permission-grant-authorization.md).
 - [Chatbot phân tích câu hỏi đa model](chatbot-multimodel-query.md).
 
-Hồ sơ **luồng mục tiêu, chưa triển khai**: [impl/06-sequence-diagrams.md](../../impl/06-sequence-diagrams.md) và [bộ sơ đồ PlantUML](../../impl/diagrams/README.md). Không dùng các sơ đồ đề xuất này làm bằng chứng runtime; khi triển khai module phải đối chiếu và cập nhật sơ đồ tương ứng theo quy định bên dưới.
-
-Luồng settlement lương cấp tenant và xử lý hoàn tiền: [payroll-tenant-settlement.md](payroll-tenant-settlement.md).
-
 Sử dụng Mermaid trong Markdown. Mỗi luồng quan trọng phải mô tả actor, frontend, backend, database và AI service nếu có.
 
 ## 1. Quy ước
@@ -75,6 +71,3 @@ sequenceDiagram
 - Related API:
 - Related code:
 ```
-# Sequence diagrams
-
-- [Migration account và tenant membership](account-membership-migration.md)

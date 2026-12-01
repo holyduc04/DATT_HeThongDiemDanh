@@ -45,7 +45,7 @@ Mỗi file dưới đây là tri thức theo miền; mở file khi task chạm c
 - Idempotency/architecture: `idempotency-key-architecture.md`, `modular-package-architecture.md`
 - Issue Loop: `.agent/ISSUE_LOOP/README.md` và `.agent/ISSUE_LOOP/issue-log.md`
 - Leave/approval: `leave-cancellation.md`, `pending-approval-read-projection.md`
-- Permissions/organization/tenant: `permission-grant-runtime.md`, `single-organization-unit-scope.md`, `tenant-data-scope.md`, `tenant-membership-migration.md`
+- Permissions/organization: `permission-grant-runtime.md`, `single-organization-unit-scope.md`
 - Repository publishing: `repository-publishing.md`
 
 Danh mục chỉ định tuyến. Nếu file không còn tồn tại, sửa liên kết; không tạo lại file thay cho việc kiểm tra nội dung.

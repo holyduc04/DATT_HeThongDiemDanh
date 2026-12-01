@@ -3,10 +3,10 @@
 ## Core Backend
 
 ### Identity & Authorization
-- `accounts` quản lý credential; `tenant_memberships` quản lý tenant context, phòng và permission revision.
-- JWT mang account + membership + tenant đã ký; đổi tenant phát token mới.
-- Role/scope/grant kiểm theo membership trong tenant hoặc account ở domain PLATFORM.
-- Không để frontend tự quyết định quyền.
+- Hệ thống vận hành theo mô hình **một doanh nghiệp duy nhất**, quản lý người dùng qua `users`, cơ cấu `branches` và `departments`.
+- Phân quyền kết hợp **4 vai trò cơ bản** (`ROLE_ADMIN`, `ROLE_DIRECTOR`, `ROLE_MANAGER`, `ROLE_EMPLOYEE` / `ROLE_INTERN` trên UI) với **miền nhiệm vụ phòng ban** (`departments.domain` + `domain_permissions`: `GENERAL`, `HR`, `PAYROLL`, `TECH`, `BUSINESS`).
+- JWT mang danh tính người dùng đã ký; quyền hiệu lực runtime được kiểm tra từ `permission_grants` theo phạm vi đơn vị tổ chức (`SELF`, `DEPT_DIRECT`, `UNIT_TREE`, toàn doanh nghiệp).
+- Backend thực thi authorization; không để frontend tự quyết định quyền.
 
 ### Organization & Metadata
 - Branch, department, job title, shift, holiday, leave policy và system parameters.

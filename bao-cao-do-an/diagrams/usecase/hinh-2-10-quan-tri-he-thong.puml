@@ -1,0 +1,58 @@
+@startuml
+!pragma layout smetana
+left to right direction
+skinparam shadowing false
+skinparam packageStyle rectangle
+skinparam usecase {
+  BackgroundColor #E8F4FD
+  BorderColor #2B6CB0
+  ArrowColor #2D3748
+}
+skinparam actor {
+  BackgroundColor #FFFFFF
+  BorderColor #2B6CB0
+}
+
+actor "Quản trị viên" as Admin
+
+rectangle "Quản trị hệ thống" {
+  usecase "Đăng nhập" as UC_Login
+  usecase "Quản trị hệ thống" as UC_Admin
+
+  usecase "Quản lý cơ cấu\nchi nhánh - phòng ban" as UC_Org
+  usecase "Quản lý chi nhánh" as UC_Branch
+  usecase "Cấu hình tọa độ và\nbán kính định vị" as UC_Geo
+  usecase "Quản lý phòng ban và\nchức năng phòng ban" as UC_Dept
+
+  usecase "Quản lý vai trò và phân quyền" as UC_RolePerm
+  usecase "Khởi tạo tài khoản người dùng" as UC_CreateUser
+  usecase "Gán bộ quyền theo phòng ban" as UC_DomainGrant
+  usecase "Thiết lập phạm vi dữ liệu\ncho từng quyền" as UC_Scope
+
+  usecase "Cấu hình danh mục,\ngiám sát và kiểm toán" as UC_SysCfg
+  usecase "Quản lý ngày nghỉ lễ\nvà ngày làm bù" as UC_Holiday
+  usecase "Cấu hình tham số hệ thống\nvà nhận diện khuôn mặt" as UC_AiParam
+  usecase "Giám sát trạng thái\nvận hành hệ thống" as UC_Monitor
+  usecase "Tra cứu nhật ký kiểm toán" as UC_Audit
+}
+
+Admin -- UC_Admin
+
+UC_Admin ..> UC_Login : <<include>>
+
+UC_Org ..> UC_Admin : <<extend>>
+UC_Branch ..> UC_Org : <<extend>>
+UC_Dept ..> UC_Org : <<extend>>
+UC_Geo ..> UC_Branch : <<extend>>
+
+UC_RolePerm ..> UC_Admin : <<extend>>
+UC_CreateUser ..> UC_RolePerm : <<extend>>
+UC_DomainGrant ..> UC_RolePerm : <<extend>>
+UC_RolePerm ..> UC_Scope : <<include>>
+
+UC_SysCfg ..> UC_Admin : <<extend>>
+UC_Holiday ..> UC_SysCfg : <<extend>>
+UC_AiParam ..> UC_SysCfg : <<extend>>
+UC_Monitor ..> UC_SysCfg : <<extend>>
+UC_Audit ..> UC_SysCfg : <<extend>>
+@enduml
