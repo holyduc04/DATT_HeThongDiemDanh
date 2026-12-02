@@ -18,37 +18,80 @@ actor "Giám đốc" as Dir
 
 Dir --|> Mgr
 
-rectangle "Quản lý tiền lương và lệnh chi" {
-  usecase "Đăng nhập" as UC_Login
-  usecase "Xác nhận bảng công" as UC_ConfirmTs
-  usecase "Khóa bảng công và\nphê duyệt bảng lương" as UC_LockApprove
-  usecase "Quản lý tiền lương\nvà lệnh chi" as UC_Payroll
-  usecase "Tính toán và thẩm tra\nbảng lương" as UC_CalcVerify
-  usecase "Kiểm tra trạng thái\nkhóa bảng công" as UC_CheckLock
-  usecase "Xác nhận nhân sự\nbảng lương" as UC_HrConfirm
-  usecase "Lập kỳ điều chỉnh\nsau lương" as UC_AdjPayroll
+rectangle "Quản lý Tiền lương & Chi trả" {
+  ' Nghiệp vụ cấp phòng ban
+  usecase "Xác nhận bảng công phòng ban" as UC_ConfirmTs
   usecase "Quản lý tạm ứng lương" as UC_AdvanceMgr
-  usecase "Lập lệnh chi lương và\nđối soát chi trả" as UC_Disburse
-  usecase "Kiểm tra tài khoản\nnhận lương hợp lệ" as UC_CheckBank
-  usecase "Xuất ủy nhiệm chi" as UC_ExportUnc
+
+  ' Nghiệp vụ đối soát, thẩm tra và phê duyệt lương
+  usecase "Lập và đối soát bảng lương" as UC_CalcVerify
+  usecase "Khóa công và phê duyệt bảng lương" as UC_LockApprove
+  usecase "Lập kỳ điều chỉnh sau lương" as UC_AdjPayroll
+  
+  ' Nghiệp vụ chi trả
+  usecase "Lập lệnh chi và đối soát chi trả" as UC_Disburse
+  usecase "Xuất file ủy nhiệm chi (UNC)" as UC_ExportUnc
 }
 
+' Trưởng phòng phụ trách dữ liệu cơ sở của bộ phận
 Mgr -- UC_ConfirmTs
-Mgr -- UC_Payroll
+Mgr -- UC_AdvanceMgr
+
+' Giám đốc phụ trách lập, duyệt và ký lệnh chi trả
+Dir -- UC_CalcVerify
 Dir -- UC_LockApprove
+Dir -- UC_Disburse
+Dir -- UC_AdjPayroll
 
-UC_ConfirmTs ..> UC_Login : <<include>>
-UC_Payroll ..> UC_Login : <<include>>
-UC_LockApprove ..> UC_Login : <<include>>
-UC_LockApprove ..> UC_ConfirmTs : <<include>>
-UC_LockApprove ..> UC_Payroll : <<extend>>
-
-UC_CalcVerify ..> UC_Payroll : <<extend>>
-UC_CalcVerify ..> UC_CheckLock : <<include>>
-UC_HrConfirm ..> UC_Payroll : <<extend>>
-UC_AdjPayroll ..> UC_Payroll : <<extend>>
-UC_AdvanceMgr ..> UC_Payroll : <<extend>>
-UC_Disburse ..> UC_Payroll : <<extend>>
-UC_Disburse ..> UC_CheckBank : <<include>>
+' Luồng mở rộng tùy chọn khi cần xuất file gửi ngân hàng
 UC_ExportUnc ..> UC_Disburse : <<extend>>
+
+@enduml@startuml
+!pragma layout smetana
+left to right direction
+skinparam shadowing false
+skinparam packageStyle rectangle
+skinparam usecase {
+  BackgroundColor #E8F4FD
+  BorderColor #2B6CB0
+  ArrowColor #2D3748
+}
+skinparam actor {
+  BackgroundColor #FFFFFF
+  BorderColor #2B6CB0
+}
+
+actor "Trưởng phòng" as Mgr
+actor "Giám đốc" as Dir
+
+Dir --|> Mgr
+
+rectangle "Quản lý Tiền lương & Chi trả" {
+  ' Nghiệp vụ cấp phòng ban
+  usecase "Xác nhận bảng công phòng ban" as UC_ConfirmTs
+  usecase "Quản lý tạm ứng lương" as UC_AdvanceMgr
+
+  ' Nghiệp vụ đối soát, thẩm tra và phê duyệt lương
+  usecase "Lập và đối soát bảng lương" as UC_CalcVerify
+  usecase "Khóa công và phê duyệt bảng lương" as UC_LockApprove
+  usecase "Lập kỳ điều chỉnh sau lương" as UC_AdjPayroll
+  
+  ' Nghiệp vụ chi trả
+  usecase "Lập lệnh chi và đối soát chi trả" as UC_Disburse
+  usecase "Xuất file ủy nhiệm chi (UNC)" as UC_ExportUnc
+}
+
+' Trưởng phòng phụ trách dữ liệu cơ sở của bộ phận
+Mgr -- UC_ConfirmTs
+Mgr -- UC_AdvanceMgr
+
+' Giám đốc phụ trách lập, duyệt và ký lệnh chi trả
+Dir -- UC_CalcVerify
+Dir -- UC_LockApprove
+Dir -- UC_Disburse
+Dir -- UC_AdjPayroll
+
+' Luồng mở rộng tùy chọn khi cần xuất file gửi ngân hàng
+UC_ExportUnc ..> UC_Disburse : <<extend>>
+
 @enduml

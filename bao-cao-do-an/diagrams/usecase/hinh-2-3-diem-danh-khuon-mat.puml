@@ -18,31 +18,35 @@ actor "Nhân viên" as Emp
 
 Emp --|> User
 
-rectangle "Điểm danh khuôn mặt" {
-  usecase "Đăng nhập" as UC_Login
+rectangle "Phân hệ Điểm danh & Chấm công" {
   usecase "Điểm danh khuôn mặt" as UC_Checkin
-  usecase "Vào ca" as UC_CheckInShift
-  usecase "Ra ca" as UC_CheckOutShift
+  usecase "Điểm danh vào ca" as UC_CheckInShift
+  usecase "Điểm danh ra ca" as UC_CheckOutShift
+  
   usecase "Chọn ca làm việc cụ thể" as UC_PickShift
   usecase "Kiểm tra vị trí\ntrong vùng định vị" as UC_GeoCheck
   usecase "Xác thực khuôn mặt\nvà chống giả mạo" as UC_FaceVerify
   usecase "Yêu cầu tháo phụ kiện\nvà chụp lại" as UC_Occluded
   usecase "Lưu ảnh chụp đối soát" as UC_Snapshot
+  
   usecase "Xem lịch sử chấm công" as UC_History
 }
 
-User -- UC_Checkin
+' Actor tương tác trực tiếp
+Emp -- UC_CheckInShift
+Emp -- UC_CheckOutShift
 Emp -- UC_History
 
-UC_Checkin ..> UC_Login : <<include>>
+' Kế thừa nghiệp vụ điểm danh
+UC_CheckInShift --|> UC_Checkin
+UC_CheckOutShift --|> UC_Checkin
+
+' Các bước bắt buộc phải thực hiện khi điểm danh
 UC_Checkin ..> UC_GeoCheck : <<include>>
 UC_Checkin ..> UC_FaceVerify : <<include>>
 UC_Checkin ..> UC_Snapshot : <<include>>
 
-UC_CheckInShift ..> UC_Checkin : <<extend>>
-UC_CheckOutShift ..> UC_Checkin : <<extend>>
+' Các nhánh mở rộng / tùy chọn điều kiện
 UC_PickShift ..> UC_Checkin : <<extend>>
 UC_Occluded ..> UC_FaceVerify : <<extend>>
-
-UC_History ..> UC_Login : <<include>>
 @enduml

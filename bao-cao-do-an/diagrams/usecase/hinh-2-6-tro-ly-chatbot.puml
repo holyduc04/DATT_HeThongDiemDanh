@@ -18,31 +18,24 @@ actor "Trưởng phòng" as Mgr
 
 Mgr --|> Emp
 
-rectangle "Tra cứu qua Trợ lý Chatbot" {
-  usecase "Đăng nhập" as UC_Login
-  usecase "Tra cứu qua Trợ lý Chatbot" as UC_Chatbot
-  usecase "Kiểm tra phạm vi\nquyền dữ liệu" as UC_ScopeCheck
-  usecase "Hỏi đáp quy chế nội bộ\nvà danh bạ công vụ" as UC_PolicyDir
-  usecase "Tra cứu chấm công,\nphép năm và thu nhập" as UC_MyData
-  usecase "Khởi tạo tác vụ nghiệp vụ\nqua Chatbot" as UC_Action
-  usecase "Xác nhận đồng thuận\ntừ đồng nghiệp" as UC_Consent
-  usecase "Hỏi làm rõ ngữ cảnh" as UC_Clarify
+rectangle "Trợ lý Chatbot Nội bộ" {
+  ' Các nghiệp vụ nhân viên thực hiện qua Chatbot
+  usecase "Hỏi đáp quy chế và danh bạ" as UC_PolicyDir
+  usecase "Tra cứu dữ liệu cá nhân\n(công, phép, lương)" as UC_MyData
+  usecase "Khởi tạo tác vụ nghiệp vụ nhanh" as UC_Action
   usecase "Xem lịch sử hội thoại" as UC_History
-  usecase "Tra cứu tổng hợp\ndữ liệu phòng ban" as UC_DeptData
+
+  ' Nghiệp vụ mở rộng dành riêng cho cấp quản lý
+  usecase "Tra cứu tổng hợp dữ liệu phòng ban" as UC_DeptData
 }
 
-Emp -- UC_Chatbot
+' Nhân viên tương tác trực tiếp
+Emp -- UC_PolicyDir
+Emp -- UC_MyData
+Emp -- UC_Action
 Emp -- UC_History
+
+' Trưởng phòng kế thừa quyền của Nhân viên và có thêm quyền quản lý
 Mgr -- UC_DeptData
 
-UC_Chatbot ..> UC_Login : <<include>>
-UC_Chatbot ..> UC_ScopeCheck : <<include>>
-UC_DeptData ..> UC_ScopeCheck : <<include>>
-UC_History ..> UC_Login : <<include>>
-
-UC_PolicyDir ..> UC_Chatbot : <<extend>>
-UC_MyData ..> UC_Chatbot : <<extend>>
-UC_Action ..> UC_Chatbot : <<extend>>
-UC_Clarify ..> UC_Chatbot : <<extend>>
-UC_Consent ..> UC_Action : <<extend>>
 @enduml

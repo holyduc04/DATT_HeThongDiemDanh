@@ -4,44 +4,53 @@ left to right direction
 skinparam shadowing false
 skinparam packageStyle rectangle
 skinparam usecase {
-  BackgroundColor #E8F4FD
-  BorderColor #2B6CB0
-  ArrowColor #2D3748
+BackgroundColor #E8F4FD
+BorderColor #2B6CB0
+ArrowColor #2D3748
 }
 skinparam actor {
-  BackgroundColor #FFFFFF
-  BorderColor #2B6CB0
+BackgroundColor #FFFFFF
+BorderColor #2B6CB0
 }
+
 
 actor "Người dùng" as User
 actor "Nhân viên" as Emp
-actor "Trưởng phòng" as Mgr
-actor "Giám đốc" as Dir
-actor "Quản trị viên" as Admin
+
 
 Emp --|> User
-Mgr --|> Emp
-Dir --|> Mgr
-Admin --|> User
 
-rectangle "Đăng nhập - Đổi / Khôi phục mật khẩu" {
-  usecase "Đăng nhập" as UC_Login
-  usecase "Kiểm tra phân quyền theo\nvai trò và phòng ban" as UC_Authz
-  usecase "Đăng xuất" as UC_Logout
-  usecase "Đổi mật khẩu" as UC_ChangePwd
-  usecase "Đổi mật khẩu bắt buộc\nlần đầu" as UC_ForcePwd
-  usecase "Quên mật khẩu" as UC_Forgot
-  usecase "Xác thực mã khôi phục\nqua thư điện tử" as UC_VerifyMail
+
+rectangle "Điểm danh khuôn mặt" {
+usecase "Đăng nhập" as UC_Login
+usecase "Điểm danh khuôn mặt" as UC_Checkin
+usecase "Vào ca" as UC_CheckInShift
+usecase "Ra ca" as UC_CheckOutShift
+usecase "Chọn ca làm việc cụ thể" as UC_PickShift
+usecase "Kiểm tra vị trí\ntrong vùng định vị" as UC_GeoCheck
+usecase "Xác thực khuôn mặt\nvà chống giả mạo" as UC_FaceVerify
+usecase "Yêu cầu tháo phụ kiện\nvà chụp lại" as UC_Occluded
+usecase "Lưu ảnh chụp đối soát" as UC_Snapshot
+usecase "Xem lịch sử chấm công" as UC_History
 }
 
-User -- UC_Login
-User -- UC_ChangePwd
-User -- UC_Logout
 
-UC_Login ..> UC_Authz : <<include>>
-UC_ForcePwd ..> UC_Login : <<extend>>
-UC_Forgot ..> UC_Login : <<extend>>
-UC_Forgot ..> UC_VerifyMail : <<include>>
-UC_ChangePwd ..> UC_Login : <<include>>
-UC_Logout ..> UC_Login : <<include>>
+User -- UC_Checkin
+Emp -- UC_History
+
+
+UC_Checkin ..> UC_Login : <>
+UC_Checkin ..> UC_GeoCheck : <>
+UC_Checkin ..> UC_FaceVerify : <>
+UC_Checkin ..> UC_Snapshot : <>
+
+
+UC_CheckInShift ..> UC_Checkin : <>
+UC_CheckOutShift ..> UC_Checkin : <>
+UC_PickShift ..> UC_Checkin : <>
+UC_Occluded ..> UC_FaceVerify : <>
+
+
+UC_History ..> UC_Login : <>
 @enduml
+tiếp đi

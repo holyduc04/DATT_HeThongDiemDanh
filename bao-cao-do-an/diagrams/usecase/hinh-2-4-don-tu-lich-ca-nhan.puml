@@ -15,43 +15,36 @@ skinparam actor {
 
 actor "Nhân viên" as Emp
 
-rectangle "Quản lý đơn từ và lịch cá nhân" {
-  usecase "Đăng nhập" as UC_Login
-  usecase "Quản lý đơn từ và\nlịch cá nhân" as UC_SelfReq
+rectangle "Phân hệ Quản lý đơn từ & Lịch cá nhân" {
+  ' Xem thông tin & lịch
   usecase "Xem lịch làm việc cá nhân" as UC_MySchedule
   usecase "Xem danh mục khung giờ ca" as UC_ShiftCat
+
+  ' Các nghiệp vụ gửi đơn
   usecase "Gửi đơn nghỉ phép" as UC_Leave
   usecase "Kiểm tra quỹ phép năm\nkhả dụng" as UC_CheckBalance
   usecase "Hủy đơn nghỉ phép" as UC_CancelLeave
-  usecase "Nhập lý do hủy đơn" as UC_CancelReason
-  usecase "Gửi đơn làm thêm giờ" as UC_OT
-  usecase "Gửi đơn giải trình công" as UC_Correction
+
+  usecase "Gửi đơn làm thêm giờ (OT)" as UC_OT
   usecase "Gửi đơn làm việc từ xa" as UC_Remote
+  usecase "Gửi đơn giải trình / bổ sung công" as UC_Correction
   usecase "Đề xuất / Xác nhận đổi ca" as UC_Swap
   usecase "Gửi đơn phát sinh\nsau kỳ lương" as UC_LateReq
 }
 
-Emp -- UC_SelfReq
+' Actor tương tác trực tiếp với các Use Case
 Emp -- UC_MySchedule
 Emp -- UC_ShiftCat
+
 Emp -- UC_Leave
 Emp -- UC_CancelLeave
 Emp -- UC_OT
-Emp -- UC_Correction
 Emp -- UC_Remote
+Emp -- UC_Correction
 Emp -- UC_Swap
 Emp -- UC_LateReq
 
-UC_SelfReq ..> UC_Login : <<include>>
-UC_MySchedule ..> UC_Login : <<include>>
-UC_ShiftCat ..> UC_Login : <<include>>
-UC_Leave ..> UC_Login : <<include>>
+' Quan hệ bắt buộc (Include)
 UC_Leave ..> UC_CheckBalance : <<include>>
-UC_CancelLeave ..> UC_Login : <<include>>
-UC_CancelReason ..> UC_CancelLeave : <<extend>>
-UC_OT ..> UC_Login : <<include>>
-UC_Correction ..> UC_SelfReq : <<extend>>
-UC_Remote ..> UC_SelfReq : <<extend>>
-UC_Swap ..> UC_SelfReq : <<extend>>
-UC_LateReq ..> UC_SelfReq : <<extend>>
+
 @enduml

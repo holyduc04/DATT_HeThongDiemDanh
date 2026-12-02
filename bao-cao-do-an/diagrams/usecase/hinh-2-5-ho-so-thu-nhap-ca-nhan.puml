@@ -16,29 +16,29 @@ skinparam actor {
 actor "Nhân viên" as Emp
 
 rectangle "Quản lý hồ sơ và thu nhập cá nhân" {
-  usecase "Đăng nhập" as UC_Login
-  usecase "Quản lý hồ sơ và\nthu nhập cá nhân" as UC_ProfileIncome
+  ' Xem thông tin & chính sách
   usecase "Xem hồ sơ cá nhân" as UC_ViewProfile
+  usecase "Xem chính sách và\nquy chế nội bộ" as UC_Policy
+  usecase "Tra cứu phiếu lương và\nchế độ bảo hiểm" as UC_Payslip
+
+  ' Cập nhật thông tin
   usecase "Cập nhật thông tin liên hệ" as UC_Contact
   usecase "Cập nhật tài khoản\nnhận lương" as UC_Bank
-  usecase "Tra cứu phiếu lương và\nchế độ bảo hiểm" as UC_Payslip
+
+  ' Tạm ứng lương
   usecase "Gửi yêu cầu tạm ứng lương" as UC_Advance
   usecase "Kiểm tra hạn mức tạm ứng" as UC_AdvanceLimit
-  usecase "Xem chính sách và\nquy chế nội bộ" as UC_Policy
 }
 
-Emp -- UC_ProfileIncome
+' Actor tương tác trực tiếp
 Emp -- UC_ViewProfile
+Emp -- UC_Contact
+Emp -- UC_Bank
 Emp -- UC_Payslip
 Emp -- UC_Policy
+Emp -- UC_Advance
 
-UC_ProfileIncome ..> UC_Login : <<include>>
-UC_ViewProfile ..> UC_Login : <<include>>
-UC_Payslip ..> UC_Login : <<include>>
-UC_Policy ..> UC_Login : <<include>>
-
-UC_Contact ..> UC_ViewProfile : <<extend>>
-UC_Bank ..> UC_ViewProfile : <<extend>>
-UC_Advance ..> UC_ProfileIncome : <<extend>>
+' Quan hệ nghiệp vụ bắt buộc
 UC_Advance ..> UC_AdvanceLimit : <<include>>
+
 @enduml

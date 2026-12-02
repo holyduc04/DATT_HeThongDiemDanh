@@ -15,51 +15,32 @@ skinparam actor {
 
 actor "Trưởng phòng" as Mgr
 
-rectangle "Quản lý nhân sự phòng ban" {
-  usecase "Đăng nhập" as UC_Login
-  usecase "Quản lý nhân sự phòng ban" as UC_DeptHR
-  usecase "Phân công ca và\ntheo dõi chấm công" as UC_SchedAtt
-  usecase "Kiểm tra định biên\nca phòng ban" as UC_Quota
-  usecase "Xuất báo cáo chấm công" as UC_ExportAtt
-  usecase "Chốt giờ ra thủ công" as UC_ManualOut
+rectangle "Quản lý nhân sự & Vận hành phòng ban" {
+  ' Phân công & Chấm công
+  usecase "Phân công ca làm việc" as UC_Sched
+  usecase "Kiểm tra định biên ca" as UC_Quota
+  usecase "Theo dõi và điều chỉnh chấm công" as UC_TrackAtt
+  usecase "Xác nhận bảng công kỳ lương" as UC_ConfirmTs
+  usecase "Xuất báo cáo nhân sự & công" as UC_Export
 
-  usecase "Phê duyệt đơn từ" as UC_ApproveReq
-  usecase "Kiểm tra thẩm quyền\nvà cấp bậc duyệt" as UC_LevelCheck
-  usecase "Duyệt đơn nghỉ phép\nvà làm thêm giờ" as UC_AppLeave
-  usecase "Duyệt đơn giải trình\nvà làm việc từ xa" as UC_AppCorr
-  usecase "Duyệt đơn đổi ca" as UC_AppSwap
+  ' Phê duyệt
+  usecase "Phê duyệt đơn từ của nhân viên" as UC_ApproveReq
 
-  usecase "Quản lý nhân sự,\nkhung ca và chính sách" as UC_HrCatalog
-  usecase "Quản lý hồ sơ nhân sự" as UC_UserManage
-  usecase "Thu thập dữ liệu\nkhuôn mặt mẫu" as UC_FaceSample
-  usecase "Thiết lập khung giờ ca" as UC_ShiftSetup
-  usecase "Tiếp nhận đơn phát sinh\nsau kỳ lương" as UC_LateIntake
-  usecase "Soạn thảo chính sách\nvà quy chế" as UC_DraftPolicy
-
-  usecase "Xác nhận bảng công" as UC_ConfirmTs
+  ' Quản trị danh mục cấp phòng
+  usecase "Quản lý nhân sự phòng ban" as UC_UserManage
+  usecase "Thiết lập khung giờ ca và quy chế" as UC_ShiftPolicy
 }
 
-Mgr -- UC_DeptHR
+' Actor tương tác trực tiếp với các mục tiêu nghiệp vụ
+Mgr -- UC_Sched
+Mgr -- UC_TrackAtt
 Mgr -- UC_ConfirmTs
+Mgr -- UC_Export
+Mgr -- UC_ApproveReq
+Mgr -- UC_UserManage
+Mgr -- UC_ShiftPolicy
 
-UC_DeptHR ..> UC_Login : <<include>>
-UC_ConfirmTs ..> UC_Login : <<include>>
+' Mối quan hệ bắt buộc duy nhất (Include kiểm tra định biên khi xếp ca)
+UC_Sched ..> UC_Quota : <<include>>
 
-UC_SchedAtt ..> UC_DeptHR : <<extend>>
-UC_SchedAtt ..> UC_Quota : <<include>>
-UC_ExportAtt ..> UC_SchedAtt : <<extend>>
-UC_ManualOut ..> UC_SchedAtt : <<extend>>
-
-UC_ApproveReq ..> UC_DeptHR : <<extend>>
-UC_ApproveReq ..> UC_LevelCheck : <<include>>
-UC_AppLeave ..> UC_ApproveReq : <<extend>>
-UC_AppCorr ..> UC_ApproveReq : <<extend>>
-UC_AppSwap ..> UC_ApproveReq : <<extend>>
-
-UC_HrCatalog ..> UC_DeptHR : <<extend>>
-UC_UserManage ..> UC_HrCatalog : <<extend>>
-UC_FaceSample ..> UC_HrCatalog : <<extend>>
-UC_ShiftSetup ..> UC_HrCatalog : <<extend>>
-UC_LateIntake ..> UC_HrCatalog : <<extend>>
-UC_DraftPolicy ..> UC_HrCatalog : <<extend>>
 @enduml
