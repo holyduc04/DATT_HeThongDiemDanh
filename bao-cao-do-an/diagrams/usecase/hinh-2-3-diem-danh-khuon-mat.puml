@@ -19,16 +19,23 @@ actor "Nhân viên" as Emp
 Emp --|> User
 
 rectangle "Phân hệ Điểm danh & Chấm công" {
+  ' Ca sử dụng cơ sở (chứa luồng xác thực chung)
   usecase "Điểm danh khuôn mặt" as UC_Checkin
+  
+  ' Hai ca cụ thể mà nhân viên kích hoạt
   usecase "Điểm danh vào ca" as UC_CheckInShift
   usecase "Điểm danh ra ca" as UC_CheckOutShift
   
-  usecase "Chọn ca làm việc cụ thể" as UC_PickShift
-  usecase "Kiểm tra vị trí\ntrong vùng định vị" as UC_GeoCheck
+  ' Các bước kiểm tra bắt buộc (Include)
+  usecase "Kiểm tra vị trí\ntrong vùng định vị (GPS)" as UC_GeoCheck
   usecase "Xác thực khuôn mặt\nvà chống giả mạo" as UC_FaceVerify
-  usecase "Yêu cầu tháo phụ kiện\nvà chụp lại" as UC_Occluded
   usecase "Lưu ảnh chụp đối soát" as UC_Snapshot
   
+  ' Các luồng mở rộng / Ngoại lệ (Extend)
+  usecase "Chọn ca làm việc cụ thể" as UC_PickShift
+  usecase "Yêu cầu tháo phụ kiện\nvà chụp lại" as UC_Occluded
+  
+  ' Nghiệp vụ tra cứu
   usecase "Xem lịch sử chấm công" as UC_History
 }
 
@@ -37,16 +44,17 @@ Emp -- UC_CheckInShift
 Emp -- UC_CheckOutShift
 Emp -- UC_History
 
-' Kế thừa nghiệp vụ điểm danh
+' Kế thừa cơ chế điểm danh chung
 UC_CheckInShift --|> UC_Checkin
 UC_CheckOutShift --|> UC_Checkin
 
-' Các bước bắt buộc phải thực hiện khi điểm danh
+' Các bước nghiệp vụ bắt buộc thực hiện khi điểm danh
 UC_Checkin ..> UC_GeoCheck : <<include>>
 UC_Checkin ..> UC_FaceVerify : <<include>>
 UC_Checkin ..> UC_Snapshot : <<include>>
 
-' Các nhánh mở rộng / tùy chọn điều kiện
+' Các nhánh rẽ điều kiện và xử lý ngoại lệ
 UC_PickShift ..> UC_Checkin : <<extend>>
 UC_Occluded ..> UC_FaceVerify : <<extend>>
+
 @enduml
