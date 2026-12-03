@@ -19,6 +19,7 @@
 | Luồng liên module | `.agent/SEQUENCE_DIAGRAM/README.md` |
 | UI/design | `.agent/DESIGN/README.md` |
 | Xác minh khuôn mặt | `docs/face-verification-memory.md`, `memory/face-verification-policy.md` |
+| Xác định & mô hình hóa OOAD | `.agent/skills/ptit-ooad-modeling/SKILL.md` (Actor, UC, Entity, BCE, Sequence, Class) |
 | Báo cáo đồ án / Tài liệu PTTK & Audit | `.agent/skills/se-doc-audit/SKILL.md` (ref: `.agent/skills/se-doc-audit/references/Nhập môn công nghệ phần mềm.pdf`) |
 
 ## Quy trình làm việc

@@ -32,6 +32,7 @@ Quy tắc chung cho mọi agent làm việc trong repository. Tra cứu theo nh�
 - Luồng runtime: `.agent/SEQUENCE_DIAGRAM/README.md`; cập nhật diagram tương ứng khi thay đổi flow liên module đáng kể.
 - Xác minh khuôn mặt: `docs/face-verification-memory.md` và `memory/face-verification-policy.md`.
 - Quyết định chatbot: `memory/chatbot-compositional-condition-engine.md`.
+- Xác định & mô hình hóa OOAD (Actor, Use Case, Entity, BCE, Sequence, Class): `.agent/skills/ptit-ooad-modeling/SKILL.md`.
 - Audit & Tài liệu phân tích thiết kế / Báo cáo đồ án: `.agent/skills/se-doc-audit/SKILL.md`; dùng `.agent/skills/se-doc-audit/references/Nhập môn công nghệ phần mềm.pdf` làm tài liệu tham chiếu chuẩn khi tạo và audit tài liệu.
 
 ## Dữ liệu và giao diện

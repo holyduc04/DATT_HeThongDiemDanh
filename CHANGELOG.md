@@ -1,5 +1,13 @@
 # Changelog
 
+2026-12-03 ; Docs - Tạo skill `ptit-ooad-modeling` (7 kỹ năng xác định & mô hình hóa OOAD chuẩn PTIT)
+
+#### Mô tả:
+- Tạo mới skill `.agent/SKILLS/ptit-ooad-modeling/SKILL.md` cùng hai tài liệu tham chiếu `.agent/SKILLS/ptit-ooad-modeling/references/usecase-and-actor.md` và `.agent/SKILLS/ptit-ooad-modeling/references/ooad-bce-class-sequence.md` tổng hợp 7 kỹ năng xác định Actor, Use Case, lớp Thực thể, Thuộc tính, BCE, Phương thức/Sequence Diagram, 5 quan hệ Class Diagram và Ma trận ánh xạ 4 tầng theo giáo trình *Nhập môn Công nghệ phần mềm* (PTIT).
+- Cập nhật định tuyến tới skill `ptit-ooad-modeling` trong `AGENTS.md` và `.agent/README.md`.
+
+---
+
 2026-12-03 ; Docs - Bổ sung đường dẫn PDF giáo trình PTIT vào skill se-doc-audit và quy tắc bắt buộc audit trong AGENTS.md
 
 #### Mô tả:
