@@ -16,22 +16,28 @@ skinparam actor {
 actor "Trưởng phòng" as Mgr
 
 rectangle "Quản lý nhân sự & Vận hành phòng ban" {
-  ' Phân công & Chấm công
+  ' --- 1. Lập lịch & Định biên ca ---
   usecase "Phân công ca làm việc" as UC_Sched
-  usecase "Kiểm tra định biên ca" as UC_Quota
-  usecase "Theo dõi và điều chỉnh chấm công" as UC_TrackAtt
+  usecase "Kiểm tra định biên ca phòng ban" as UC_Quota
+
+  ' --- 2. Theo dõi & Chốt công ---
+  usecase "Theo dõi tình hình chấm công" as UC_TrackAtt
+  usecase "Điều chỉnh giờ công thủ công" as UC_ManualAtt
   usecase "Xác nhận bảng công kỳ lương" as UC_ConfirmTs
+  usecase "Kiểm tra đơn từ tồn đọng" as UC_CheckPending
   usecase "Xuất báo cáo nhân sự & công" as UC_Export
 
-  ' Phê duyệt
+  ' --- 3. Phê duyệt đơn từ ---
   usecase "Phê duyệt đơn từ của nhân viên" as UC_ApproveReq
+  usecase "Yêu cầu bổ sung minh chứng" as UC_ReqProof
 
-  ' Quản trị danh mục cấp phòng
-  usecase "Quản lý nhân sự phòng ban" as UC_UserManage
-  usecase "Thiết lập khung giờ ca và quy chế" as UC_ShiftPolicy
+  ' --- 4. Quản lý nhân sự & Cấu hình ca nội bộ ---
+  usecase "Quản lý hồ sơ nhân sự phòng ban" as UC_UserManage
+  usecase "Thu thập dữ liệu khuôn mặt mẫu" as UC_FaceSample
+  usecase "Thiết lập khung giờ ca nội bộ" as UC_ShiftPolicy
 }
 
-' Actor tương tác trực tiếp với các mục tiêu nghiệp vụ
+' Actor tương tác trực tiếp với các Use Case mục tiêu
 Mgr -- UC_Sched
 Mgr -- UC_TrackAtt
 Mgr -- UC_ConfirmTs
@@ -40,7 +46,20 @@ Mgr -- UC_ApproveReq
 Mgr -- UC_UserManage
 Mgr -- UC_ShiftPolicy
 
-' Mối quan hệ bắt buộc duy nhất (Include kiểm tra định biên khi xếp ca)
+' --- CÁC QUAN HỆ BẮT BUỘC (INCLUDE) ---
+' Xếp ca bắt buộc phải kiểm tra định biên nhân sự của phòng
 UC_Sched ..> UC_Quota : <<include>>
+' Chốt công bắt buộc phải rà soát xem còn đơn từ nào chưa duyệt không
+UC_ConfirmTs ..> UC_CheckPending : <<include>>
+
+' --- CÁC QUAN HỆ MỞ RỘNG / NGOẠI LỆ (EXTEND) ---
+' Đang theo dõi công, nếu phát sinh sự cố mới can thiệp chốt giờ thủ công
+UC_ManualAtt ..> UC_TrackAtt : <<extend>>
+
+' Đang duyệt đơn, nếu thấy chưa rõ mới yêu cầu nhân viên bổ sung minh chứng
+UC_ReqProof ..> UC_ApproveReq : <<extend>>
+
+' Khi quản lý nhân sự, hỗ trợ thu thập khuôn mặt cho nhân viên mới
+UC_FaceSample ..> UC_UserManage : <<extend>>
 
 @enduml

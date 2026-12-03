@@ -16,29 +16,36 @@ skinparam actor {
 actor "Nhân viên" as Emp
 
 rectangle "Quản lý hồ sơ và thu nhập cá nhân" {
-  ' Xem thông tin & chính sách
+  ' --- Nhóm Hồ sơ cá nhân ---
   usecase "Xem hồ sơ cá nhân" as UC_ViewProfile
-  usecase "Xem chính sách và\nquy chế nội bộ" as UC_Policy
-  usecase "Tra cứu phiếu lương và\nchế độ bảo hiểm" as UC_Payslip
+  usecase "Cập nhật thông tin cá nhân\n(liên hệ, tài khoản ngân hàng)" as UC_UpdateProfile
 
-  ' Cập nhật thông tin
-  usecase "Cập nhật thông tin liên hệ" as UC_Contact
-  usecase "Cập nhật tài khoản\nnhận lương" as UC_Bank
+  ' --- Nhóm Thu nhập & Chế độ ---
+  usecase "Tra cứu phiếu lương và bảo hiểm" as UC_Payslip
+  usecase "Gửi phản hồi / khiếu nại phiếu lương" as UC_DisputePayslip
 
-  ' Tạm ứng lương
+  ' --- Nhóm Tạm ứng lương ---
   usecase "Gửi yêu cầu tạm ứng lương" as UC_Advance
   usecase "Kiểm tra hạn mức tạm ứng" as UC_AdvanceLimit
+
+  ' --- Tra cứu thông tin chung ---
+  usecase "Xem chính sách và quy chế nội bộ" as UC_Policy
 }
 
 ' Actor tương tác trực tiếp
 Emp -- UC_ViewProfile
-Emp -- UC_Contact
-Emp -- UC_Bank
+Emp -- UC_UpdateProfile
 Emp -- UC_Payslip
-Emp -- UC_Policy
 Emp -- UC_Advance
+Emp -- UC_Policy
 
-' Quan hệ nghiệp vụ bắt buộc
+' Nhánh mở rộng: xem hồ sơ thấy cần chỉnh sửa mới gửi yêu cầu cập nhật
+UC_UpdateProfile ..> UC_ViewProfile : <<extend>>
+
+' Nhánh mở rộng: xem phiếu lương thấy sai lệch mới gửi phản hồi/khiếu nại
+UC_DisputePayslip ..> UC_Payslip : <<extend>>
+
+' Bước bắt buộc: kiểm tra số tiền tạm ứng có vượt hạn mức cho phép
 UC_Advance ..> UC_AdvanceLimit : <<include>>
 
 @enduml

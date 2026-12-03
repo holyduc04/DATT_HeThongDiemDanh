@@ -15,85 +15,54 @@ skinparam actor {
 
 actor "Quản trị viên" as Admin
 
-rectangle "Quản trị Hệ thống" {
-  ' Cơ cấu tổ chức
+rectangle "Quản trị Hệ thống (Cơ cấu & Phân quyền Domain)" {
+  ' --- 1. Cơ cấu tổ chức & Địa điểm ---
   usecase "Quản lý chi nhánh và vùng định vị (GPS)" as UC_Branch
-  usecase "Quản lý phòng ban" as UC_Dept
+  usecase "Quản lý cơ cấu phòng ban" as UC_Dept
 
-  ' Tài khoản & Phân quyền
+  ' --- 2. Tài khoản & Phân quyền Domain ---
   usecase "Quản lý tài khoản người dùng" as UC_User
+  usecase "Gán vai trò và Domain phòng ban" as UC_AssignDomain
+  usecase "Cập nhật thông tin tài khoản" as UC_ResetPwd
+  
   usecase "Quản lý vai trò và phân quyền" as UC_RolePerm
-  usecase "Thiết lập phạm vi dữ liệu cho quyền" as UC_Scope
+  usecase "Thiết lập phạm vi dữ liệu theo Domain" as UC_Scope
 
-  ' Cấu hình tham số
-  usecase "Quản lý ngày nghỉ lễ và làm bù" as UC_Holiday
+  ' --- 3. Cấu hình tham số hệ thống ---
+
   usecase "Cấu hình tham số hệ thống và AI khuôn mặt" as UC_AiParam
+  usecase "Khôi phục tham số mặc định" as UC_ResetCfg
 
-  ' Giám sát & Nhật ký
+  ' --- 4. Giám sát & Kiểm toán ---
   usecase "Giám sát vận hành hệ thống" as UC_Monitor
   usecase "Tra cứu nhật ký kiểm toán" as UC_Audit
+  usecase "Xuất file nhật ký kiểm toán" as UC_ExportAudit
 }
 
-' Admin tương tác trực tiếp với các mục tiêu nghiệp vụ
+' Admin tương tác trực tiếp với các Use Case mục tiêu
 Admin -- UC_Branch
 Admin -- UC_Dept
 Admin -- UC_User
 Admin -- UC_RolePerm
-Admin -- UC_Holiday
 Admin -- UC_AiParam
 Admin -- UC_Monitor
 Admin -- UC_Audit
 
-' Quan hệ bắt buộc trong quy trình phân quyền
+' --- CÁC QUAN HỆ BẮT BUỘC (INCLUDE) ---
+' Phân quyền bắt buộc phải thiết lập phạm vi dữ liệu (Domain Scope)
 UC_RolePerm ..> UC_Scope : <<include>>
 
-@enduml@startuml
-!pragma layout smetana
-left to right direction
-skinparam shadowing false
-skinparam packageStyle rectangle
-skinparam usecase {
-  BackgroundColor #E8F4FD
-  BorderColor #2B6CB0
-  ArrowColor #2D3748
-}
-skinparam actor {
-  BackgroundColor #FFFFFF
-  BorderColor #2B6CB0
-}
+' Quản lý tài khoản bắt buộc phải định danh vai trò & Domain phòng ban
+UC_User ..> UC_AssignDomain : <<include>>
 
-actor "Quản trị viên" as Admin
+' --- CÁC QUAN HỆ MỞ RỘNG (EXTEND) ---
+' Rẽ nhánh khi xử lý sự cố tài khoản nhân viên
+UC_ResetPwd ..> UC_User : <<extend>>
 
-rectangle "Quản trị Hệ thống" {
-  ' Cơ cấu tổ chức
-  usecase "Quản lý chi nhánh và vùng định vị (GPS)" as UC_Branch
-  usecase "Quản lý phòng ban" as UC_Dept
+' Tùy chọn khôi phục cấu hình gốc khi tinh chỉnh tham số AI
+UC_ResetCfg ..> UC_AiParam : <<extend>>
 
-  ' Tài khoản & Phân quyền
-  usecase "Quản lý tài khoản người dùng" as UC_User
-  usecase "Quản lý vai trò và phân quyền" as UC_RolePerm
-  usecase "Thiết lập phạm vi dữ liệu cho quyền" as UC_Scope
-
-  ' Cấu hình tham số
-  usecase "Quản lý ngày nghỉ lễ và làm bù" as UC_Holiday
-  usecase "Cấu hình tham số hệ thống và AI khuôn mặt" as UC_AiParam
-
-  ' Giám sát & Nhật ký
-  usecase "Giám sát vận hành hệ thống" as UC_Monitor
-  usecase "Tra cứu nhật ký kiểm toán" as UC_Audit
-}
-
-' Admin tương tác trực tiếp với các mục tiêu nghiệp vụ
-Admin -- UC_Branch
-Admin -- UC_Dept
-Admin -- UC_User
-Admin -- UC_RolePerm
-Admin -- UC_Holiday
-Admin -- UC_AiParam
-Admin -- UC_Monitor
-Admin -- UC_Audit
-
-' Quan hệ bắt buộc trong quy trình phân quyền
-UC_RolePerm ..> UC_Scope : <<include>>
+' Tùy chọn xuất file khi tra cứu log kiểm toán
+UC_ExportAudit ..> UC_Audit : <<extend>>
 
 @enduml

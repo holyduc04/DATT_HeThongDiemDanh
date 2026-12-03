@@ -14,84 +14,57 @@ skinparam actor {
 }
 
 actor "Trưởng phòng" as Mgr
+actor "Kế toán lương\n(Domain Kế toán)" as PayrollAcc
 actor "Giám đốc" as Dir
 
+' Giám đốc có thể kế thừa vai trò quản lý cấp phòng
 Dir --|> Mgr
 
-rectangle "Quản lý Tiền lương & Chi trả" {
-  ' Nghiệp vụ cấp phòng ban
+rectangle "Quản lý Tiền lương & Chi trả (Phân quyền theo Domain)" {
+  ' --- 1. Cấp Phòng ban cơ sở ---
   usecase "Xác nhận bảng công phòng ban" as UC_ConfirmTs
-  usecase "Quản lý tạm ứng lương" as UC_AdvanceMgr
+  usecase "Quản lý tạm ứng lương phòng ban" as UC_AdvanceMgr
 
-  ' Nghiệp vụ đối soát, thẩm tra và phê duyệt lương
+  ' --- 2. Kiểm soát Phân quyền & Thẩm quyền Domain ---
+  usecase "Kiểm tra thẩm quyền và\nphạm vi dữ liệu nghiệp vụ" as UC_DomainScope
+
+  ' --- 3. Vận hành Nghiệp vụ Lương (Kế toán) ---
   usecase "Lập và đối soát bảng lương" as UC_CalcVerify
-  usecase "Khóa công và phê duyệt bảng lương" as UC_LockApprove
+  usecase "Kiểm tra trạng thái chốt công các phòng" as UC_CheckLockTs
   usecase "Lập kỳ điều chỉnh sau lương" as UC_AdjPayroll
   
-  ' Nghiệp vụ chi trả
+  ' --- 4. Phê duyệt & Ký duyệt (Giám đốc) ---
+  usecase "Khóa công và phê duyệt bảng lương" as UC_LockApprove
+
+  ' --- 5. Nghiệp vụ Chi trả & Ngân hàng ---
   usecase "Lập lệnh chi và đối soát chi trả" as UC_Disburse
+  usecase "Kiểm tra tài khoản nhận lương hợp lệ" as UC_CheckBank
   usecase "Xuất file ủy nhiệm chi (UNC)" as UC_ExportUnc
 }
 
-' Trưởng phòng phụ trách dữ liệu cơ sở của bộ phận
+' Trưởng phòng phụ trách dữ liệu cơ sở của phòng mình
 Mgr -- UC_ConfirmTs
 Mgr -- UC_AdvanceMgr
 
-' Giám đốc phụ trách lập, duyệt và ký lệnh chi trả
-Dir -- UC_CalcVerify
+' Kế toán lương (thuộc Domain Kế toán) vận hành tính toán & lập lệnh
+PayrollAcc -- UC_CalcVerify
+PayrollAcc -- UC_AdjPayroll
+PayrollAcc -- UC_Disburse
+
+' Giám đốc giữ quyền phê duyệt tối cao
 Dir -- UC_LockApprove
-Dir -- UC_Disburse
-Dir -- UC_AdjPayroll
 
-' Luồng mở rộng tùy chọn khi cần xuất file gửi ngân hàng
-UC_ExportUnc ..> UC_Disburse : <<extend>>
+' --- CÁC QUAN HỆ BẮT BUỘC (INCLUDE) ---
+' Kiểm tra phân quyền Domain nghiệp vụ (bắt buộc trước khi thao tác dữ liệu nhạy cảm)
+UC_CalcVerify ..> UC_DomainScope : <<include>>
+UC_Disburse ..> UC_DomainScope : <<include>>
 
-@enduml@startuml
-!pragma layout smetana
-left to right direction
-skinparam shadowing false
-skinparam packageStyle rectangle
-skinparam usecase {
-  BackgroundColor #E8F4FD
-  BorderColor #2B6CB0
-  ArrowColor #2D3748
-}
-skinparam actor {
-  BackgroundColor #FFFFFF
-  BorderColor #2B6CB0
-}
+' Các quy tắc nghiệp vụ tự động
+UC_CalcVerify ..> UC_CheckLockTs : <<include>>
+UC_Disburse ..> UC_CheckBank : <<include>>
 
-actor "Trưởng phòng" as Mgr
-actor "Giám đốc" as Dir
-
-Dir --|> Mgr
-
-rectangle "Quản lý Tiền lương & Chi trả" {
-  ' Nghiệp vụ cấp phòng ban
-  usecase "Xác nhận bảng công phòng ban" as UC_ConfirmTs
-  usecase "Quản lý tạm ứng lương" as UC_AdvanceMgr
-
-  ' Nghiệp vụ đối soát, thẩm tra và phê duyệt lương
-  usecase "Lập và đối soát bảng lương" as UC_CalcVerify
-  usecase "Khóa công và phê duyệt bảng lương" as UC_LockApprove
-  usecase "Lập kỳ điều chỉnh sau lương" as UC_AdjPayroll
-  
-  ' Nghiệp vụ chi trả
-  usecase "Lập lệnh chi và đối soát chi trả" as UC_Disburse
-  usecase "Xuất file ủy nhiệm chi (UNC)" as UC_ExportUnc
-}
-
-' Trưởng phòng phụ trách dữ liệu cơ sở của bộ phận
-Mgr -- UC_ConfirmTs
-Mgr -- UC_AdvanceMgr
-
-' Giám đốc phụ trách lập, duyệt và ký lệnh chi trả
-Dir -- UC_CalcVerify
-Dir -- UC_LockApprove
-Dir -- UC_Disburse
-Dir -- UC_AdjPayroll
-
-' Luồng mở rộng tùy chọn khi cần xuất file gửi ngân hàng
+' --- CÁC QUAN HỆ MỞ RỘNG (EXTEND) ---
+' Tùy chọn xuất file UNC gửi ngân hàng khi chi trả
 UC_ExportUnc ..> UC_Disburse : <<extend>>
 
 @enduml
