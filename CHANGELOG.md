@@ -1,5 +1,13 @@
 # Changelog
 
+2026-12-03 ; Docs - Bổ sung đường dẫn PDF giáo trình PTIT vào skill se-doc-audit và quy tắc bắt buộc audit trong AGENTS.md
+
+#### Mô tả:
+- Cập nhật `.agent/skills/se-doc-audit/references/sources.md` và `.agent/skills/se-doc-audit/SKILL.md` để đăng ký `.agent/skills/se-doc-audit/references/Nhập môn công nghệ phần mềm.pdf` làm tài liệu tham chiếu chuẩn ưu tiên số 1 khi tạo mới và audit tài liệu phân tích thiết kế / báo cáo đồ án CNPM.
+- Bổ sung quy tắc bắt buộc chạy audit trước khi bàn giao cho mọi agent trong `AGENTS.md` và cập nhật bảng định tuyến, quy trình làm việc tại `.agent/README.md`.
+
+---
+
 2026-12-01 ; Docs - Đồng bộ 10 biểu đồ Use Case theo `UCTongQuat.puml` và hoàn thiện Mục 2.1 Chương II
 
 #### Mô tả:

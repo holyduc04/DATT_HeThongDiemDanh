@@ -19,11 +19,13 @@
 | Luồng liên module | `.agent/SEQUENCE_DIAGRAM/README.md` |
 | UI/design | `.agent/DESIGN/README.md` |
 | Xác minh khuôn mặt | `docs/face-verification-memory.md`, `memory/face-verification-policy.md` |
+| Báo cáo đồ án / Tài liệu PTTK & Audit | `.agent/skills/se-doc-audit/SKILL.md` (ref: `.agent/skills/se-doc-audit/references/Nhập môn công nghệ phần mềm.pdf`) |
 
 ## Quy trình làm việc
 
-`Hiểu yêu cầu → tra issue liên quan → đọc contract/quyết định liên quan → sửa đúng phạm vi → xác minh → cập nhật nguồn tài liệu và changelog → bàn giao`
+`Hiểu yêu cầu → tra issue liên quan → đọc contract/quyết định liên quan → sửa đúng phạm vi → audit & xác minh → cập nhật nguồn tài liệu và changelog → bàn giao`
 
+- Mọi thao tác trước khi bàn giao đều bắt buộc có bước audit (đối với tài liệu phân tích thiết kế/báo cáo đồ án dùng `.agent/skills/se-doc-audit/SKILL.md` và tài liệu tham chiếu `.agent/skills/se-doc-audit/references/Nhập môn công nghệ phần mềm.pdf`).
 - Với yêu cầu rõ, bắt đầu làm luôn. Hỏi khi thiếu thông tin có thể đổi phạm vi/thiết kế đáng kể hoặc cần quyết định của người dùng.
 - Kiểm tra thay đổi sẵn có trước khi sửa; giữ nguyên thay đổi ngoài task.
 - Dùng graph cho khám phá cấu trúc code nếu graph đang hoạt động; dùng `rg` cho text/config/literal và xác nhận các vùng graph bỏ qua.

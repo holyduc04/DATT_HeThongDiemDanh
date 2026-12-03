@@ -17,7 +17,10 @@ Quy tắc chung cho mọi agent làm việc trong repository. Tra cứu theo nh�
 3. Đọc `memory/README.md`; mở memory theo miền khi có quyết định hoặc quy tắc liên quan.
 4. Đọc hướng dẫn chuyên biệt được `.agent/README.md` chỉ đến. Với cấu trúc code, dùng CodeGraph/codebase-memory nếu index đang khả dụng; dùng `rg` cho chuỗi literal, config, Markdown và khi graph thiếu coverage.
 5. **Không tự ý sửa code khi chưa chốt phương án với người dùng:** Với mọi thay đổi kiến trúc, thay đổi logic mới, hoặc khi đang thảo luận phân tích lỗi/hướng đi, bắt buộc phải trình bày rõ phương án thiết kế và **chỉ sửa code sau khi người dùng xác nhận chốt phương án**. Chỉ thực hiện thẳng khi người dùng đã chốt rõ phương án hoặc giao yêu cầu kỹ thuật cụ thể không có sự mơ hồ về giải pháp/phạm vi.
-6. Xác minh tương xứng với thay đổi; cập nhật tài liệu có thẩm quyền và changelog trước khi bàn giao.
+6. **Bắt buộc Audit trước khi bàn giao:** Mọi agent khi thực hiện bất kỳ công việc nào (tạo/sửa code, cấu hình, thiết kế, hay tài liệu) đều phải chạy một vòng audit có kiểm chứng trước khi bàn giao:
+   - Với **code, cấu hình, phân quyền, nghiệp vụ**: đối chiếu lại yêu cầu, quyền/miền thực tế trong mã nguồn, contract/OpenAPI, `.agent/ISSUE_LOOP/issue-log.md` và chạy lệnh kiểm chứng tương xứng.
+   - Với **tài liệu phân tích thiết kế và báo cáo đồ án** (`bao-cao-do-an/`, SRS, Use Case, Sequence, Class, Activity, ERD, kế hoạch kiểm thử): bắt buộc kích hoạt skill `.agent/skills/se-doc-audit/SKILL.md` và đối chiếu tài liệu chuẩn `.agent/skills/se-doc-audit/references/Nhập môn công nghệ phần mềm.pdf` trong cả hai khâu **tạo mới** và **audit**; không bàn giao tài liệu chưa được audit.
+7. Xác minh tương xứng với thay đổi; cập nhật tài liệu có thẩm quyền và changelog trước khi bàn giao.
 
 ## Hướng dẫn theo phạm vi
 
@@ -29,6 +32,7 @@ Quy tắc chung cho mọi agent làm việc trong repository. Tra cứu theo nh�
 - Luồng runtime: `.agent/SEQUENCE_DIAGRAM/README.md`; cập nhật diagram tương ứng khi thay đổi flow liên module đáng kể.
 - Xác minh khuôn mặt: `docs/face-verification-memory.md` và `memory/face-verification-policy.md`.
 - Quyết định chatbot: `memory/chatbot-compositional-condition-engine.md`.
+- Audit & Tài liệu phân tích thiết kế / Báo cáo đồ án: `.agent/skills/se-doc-audit/SKILL.md`; dùng `.agent/skills/se-doc-audit/references/Nhập môn công nghệ phần mềm.pdf` làm tài liệu tham chiếu chuẩn khi tạo và audit tài liệu.
 
 ## Dữ liệu và giao diện
 
