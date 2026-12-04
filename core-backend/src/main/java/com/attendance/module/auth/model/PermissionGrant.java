@@ -1,5 +1,6 @@
 package com.attendance.module.auth.model;
 
+import com.attendance.enums.PermissionGrantSourceType;
 import com.attendance.enums.PermissionGrantStatus;
 import jakarta.persistence.*;
 import lombok.*;
@@ -9,9 +10,12 @@ import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "permission_grants", uniqueConstraints = {
-        @UniqueConstraint(name = "uq_perm_grant_src_perm_scope", columnNames = {"source_id", "permission_id", "scope_id"})
+        @UniqueConstraint(
+                name = "uq_perm_grant_user_perm_src_scope",
+                columnNames = {"user_id", "permission_id", "source_type", "scope_key"}
+        )
 }, indexes = {
-        @Index(name = "idx_perm_grant_eval", columnList = "subject_id, status")
+        @Index(name = "idx_perm_grant_eval", columnList = "user_id, status")
 })
 @Getter
 @Setter
@@ -24,21 +28,32 @@ public class PermissionGrant {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-
-    @Column(name = "subject_id", nullable = false)
-    private Long subjectId;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "source_id", nullable = false)
-    private AuthoritySource source;
+    @Column(name = "user_id", nullable = false)
+    private Long userId;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "permission_id", nullable = false)
     private Permission permission;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "scope_id", nullable = false)
-    private AuthorizationScope scope;
+    @Builder.Default
+    @Enumerated(EnumType.STRING)
+    @Column(name = "source_type", length = 24, nullable = false)
+    private PermissionGrantSourceType sourceType = PermissionGrantSourceType.ROLE;
+
+    @Column(name = "source_ref", length = 64)
+    private String sourceRef;
+
+    @Column(name = "scope_type", length = 32, nullable = false)
+    private String scopeType;
+
+    @Column(name = "scope_key", length = 64, nullable = false)
+    private String scopeKey;
+
+    @Column(name = "branch_id")
+    private Long branchId;
+
+    @Column(name = "department_id")
+    private Long departmentId;
 
     @Column(name = "status", length = 24, nullable = false)
     @Builder.Default

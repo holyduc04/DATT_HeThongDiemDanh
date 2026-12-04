@@ -15057,6 +15057,12 @@
             "type" : "integer",
             "format" : "int64"
           },
+          "first" : {
+            "type" : "boolean"
+          },
+          "last" : {
+            "type" : "boolean"
+          },
           "pageable" : {
             "$ref" : "#/components/schemas/PageableObject"
           },
@@ -15083,12 +15089,6 @@
           "numberOfElements" : {
             "type" : "integer",
             "format" : "int32"
-          },
-          "first" : {
-            "type" : "boolean"
-          },
-          "last" : {
-            "type" : "boolean"
           },
           "empty" : {
             "type" : "boolean"

@@ -11030,6 +11030,10 @@ components:
         totalElements:
           type: integer
           format: int64
+        first:
+          type: boolean
+        last:
+          type: boolean
         pageable:
           $ref: '#/components/schemas/PageableObject'
         size:
@@ -11049,10 +11053,6 @@ components:
         numberOfElements:
           type: integer
           format: int32
-        first:
-          type: boolean
-        last:
-          type: boolean
         empty:
           type: boolean
       description: Dữ liệu trả về (payload)

@@ -1,5 +1,13 @@
 # Changelog
 
+2026-12-04 ; Refactor - Pha 3b (`IL-121` / `V97` / Cụm 1): Gộp `authority_sources` và `authorization_scopes` vào `permission_grants`
+
+#### Mô tả:
+- Làm phẳng mô hình phân quyền runtime thành lõi 6 bảng qua `core-backend/src/main/resources/db/migration/V97__flatten_permission_grants.sql`, hợp nhất `authority_sources` và `authorization_scopes` trực tiếp vào `permission_grants` (`user_id`, `source_type`, `source_ref`, `scope_type`, `scope_key`, `branch_id`, `department_id`).
+- Tạo `PermissionGrantSourceType`, làm phẳng `PermissionGrant` & `PermissionGrantRepository`, cập nhật `RbacService`, 3 bộ test RBAC, `memory/permission-grant-runtime.md`, `.agent/ISSUE_LOOP/issue-log.md` (`IL-121`) và `core-backend/CHANGELOG.md`; xóa 5 tệp `AuthoritySource*`/`AuthorizationScope*` cũ.
+
+---
+
 2026-12-04 ; Refactor - Pha 3a (`IL-121` / `V96` / Cụm 1): Gộp `role_permission_scope_types` vào `role_permissions`
 
 #### Mô tả:

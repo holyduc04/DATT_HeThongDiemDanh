@@ -3,7 +3,7 @@
 ## Decision
 
 - Quyền hiệu lực chỉ lấy từ `permission_grants` đang hoạt động và còn hiệu lực.
-- Role chỉ là bundle cấp phát. Khi gán role, backend materialize grant qua `role_permission_scope_types` và `authority_sources`.
+- Role chỉ là bundle cấp phát. Khi gán role, backend materialize grant từ `role_permissions` trực tiếp vào `permission_grants`.
 - Job Title là dữ liệu nhân sự, không được dùng để authorize.
 - Route guard chỉ kiểm permission, không dùng `ROLE_*` làm bypass.
 - Điều hướng frontend phải chọn trang đầu có route và permission khớp grant hiệu lực; đăng nhập, đổi mật khẩu, root và liên kết giữa các cổng dùng cùng một quy tắc. Quyền hành động chưa có workflow không được coi là đã có lối vào chỉ vì menu dẫn tới trang đọc dữ liệu.
@@ -46,7 +46,7 @@ V28 đã backfill role assignment thành permission grant. Các controller legac
 # Custom role permission scope configuration
 
 ## Context
-Role assignments materialize permission grants from `role_permission_scope_types`. A custom role with permissions but no mapping cannot be provisioned safely.
+Role assignments materialize permission grants from `role_permissions` (`scope_type`) directly into `permission_grants`. A custom role with permissions but no mapping cannot be provisioned safely.
 
 ## Decision
 The role management API accepts one explicit `permissionScopeTypes` value for every selected permission. Supported values are the persisted `AuthorizationScopeType` values. Creating or changing a permission set with a missing, extra, unknown, or invalid scope mapping fails closed.

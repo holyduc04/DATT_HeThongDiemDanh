@@ -1,5 +1,13 @@
 # Core Backend Changelog
 
+2026-12-04 ; Refactor - Pha 3b (`IL-121` / `V97` / Cụm 1): Gộp `authority_sources` và `authorization_scopes` vào `permission_grants`
+
+#### Mô tả:
+- Tạo Flyway migration `V97__flatten_permission_grants.sql` xây bảng phẳng `permission_grants` (`user_id`, `permission_id`, `source_type` `'ROLE'|'DOMAIN'|'DIRECT'`, `source_ref`, `scope_type`, `scope_key`, `branch_id`, `department_id`), backfill ưu tiên bản ghi `ACTIVE` mới nhất rồi drop `authority_sources` và `authorization_scopes`.
+- Tạo enum `PermissionGrantSourceType`, làm phẳng `PermissionGrant` và `PermissionGrantRepository`, cập nhật `RbacService` đánh giá & cấp/thu hồi grant trực tiếp trên 1 bảng (không phụ thuộc bảng nguồn/scope rời), cập nhật `RbacMatrixV6Test`, `RbacScopeEngineTest`, `DemoDataResetHarnessTest` và xóa 5 tệp `AuthoritySource*`, `AuthorizationScope*` cũ.
+
+---
+
 2026-12-04 ; Refactor - Pha 3a (`IL-121` / `V96` / Cụm 1): Gộp `role_permission_scope_types` vào `role_permissions`
 
 #### Mô tả:

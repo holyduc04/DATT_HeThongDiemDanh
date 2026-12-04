@@ -6,8 +6,6 @@ import com.attendance.module.system.service.AuditLogService;
 import com.attendance.module.auth.model.Permission;
 import com.attendance.module.auth.model.PermissionGrant;
 import com.attendance.module.auth.model.User;
-import com.attendance.module.auth.repository.AuthorizationScopeRepository;
-import com.attendance.module.auth.repository.AuthoritySourceRepository;
 import com.attendance.module.auth.repository.BranchRepository;
 import com.attendance.module.auth.repository.DepartmentRepository;
 import com.attendance.module.auth.repository.PermissionGrantRepository;
@@ -39,8 +37,6 @@ class RbacMatrixV6Test {
     @Mock private UserRepository userRepository;
     @Mock private AuditLogService auditLogService;
     @Mock private PermissionGrantRepository permissionGrantRepository;
-    @Mock private AuthorizationScopeRepository authorizationScopeRepository;
-    @Mock private AuthoritySourceRepository authoritySourceRepository;
     @Mock private RolePermissionRepository rolePermissionRepository;
     @Mock private DepartmentRepository departmentRepository;
     @Mock private BranchRepository branchRepository;

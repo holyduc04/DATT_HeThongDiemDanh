@@ -425,14 +425,6 @@ class DemoDataResetHarnessTest {
         for (JsonNode item : fixture.get("departments")) {
             jdbc.update("UPDATE departments SET manager_id=? WHERE id=?",userIds.get(text(item,"headEmail")),departmentIds.get(text(item,"key")));
         }
-        bean(AuthorizationScopeRepository.class).save(AuthorizationScope.builder().scopeType("SCOPE_SELF").targetKey("SELF").build());
-        bean(AuthorizationScopeRepository.class).save(AuthorizationScope.builder().scopeType("SCOPE_TENANT").targetKey("TENANT").build());
-        for (Long id : departmentIds.values()) for (String type : List.of("SCOPE_DEPT_DIRECT","SCOPE_UNIT_TREE")) {
-            bean(AuthorizationScopeRepository.class).save(AuthorizationScope.builder().scopeType(type).targetKind("DEPARTMENT")
-                    .departmentId(id).targetKey((type.equals("SCOPE_UNIT_TREE")?"DEPARTMENT_TREE:":"DEPARTMENT:")+id).build());
-        }
-        for (Long id : branchIds.values()) bean(AuthorizationScopeRepository.class).save(AuthorizationScope.builder()
-                .scopeType("SCOPE_ASSIGNED_BRANCH").targetKind("BRANCH").branchId(id).targetKey("BRANCH:"+id).build());
     }
     private void provisionRbac() {
         for (JsonNode item : fixture.get("accounts")) {
