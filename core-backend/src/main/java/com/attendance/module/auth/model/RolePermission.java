@@ -15,30 +15,29 @@ import lombok.Setter;
 import java.io.Serializable;
 
 /**
- * Data-owned default scope for a permission included by a role. Runtime reads
- * this mapping when a role appointment is provisioned; it never derives a
- * permission from a role enum.
+ * Liên kết giữa {@code system_roles} và {@code permissions} kèm phạm vi dữ liệu mặc định ({@code scope_type}).
  */
 @Entity
-@Table(name = "role_permission_scope_types")
-@IdClass(RolePermissionScopeType.Key.class)
+@Table(name = "role_permissions")
+@IdClass(RolePermission.Key.class)
 @Getter
 @Setter
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-public class RolePermissionScopeType {
+public class RolePermission {
 
     @Id
-    @Column(name = "role_id")
+    @Column(name = "role_id", nullable = false)
     private Long roleId;
 
     @Id
-    @Column(name = "permission_id")
+    @Column(name = "permission_id", nullable = false)
     private Long permissionId;
 
+    @Builder.Default
     @Column(name = "scope_type", nullable = false, length = 32)
-    private String scopeType;
+    private String scopeType = "SCOPE_SELF";
 
     @Getter
     @Setter

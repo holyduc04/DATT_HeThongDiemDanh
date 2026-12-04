@@ -4,10 +4,9 @@ import com.attendance.module.auth.repository.AuthoritySourceRepository;
 import com.attendance.module.auth.repository.AuthorizationScopeRepository;
 import com.attendance.module.auth.repository.BranchRepository;
 import com.attendance.module.auth.repository.DepartmentRepository;
-import com.attendance.module.auth.repository.JobTitleRepository;
 import com.attendance.module.auth.repository.PermissionGrantRepository;
 import com.attendance.module.auth.repository.PermissionRepository;
-import com.attendance.module.auth.repository.RolePermissionScopeTypeRepository;
+import com.attendance.module.auth.repository.RolePermissionRepository;
 import com.attendance.module.auth.repository.SystemRoleRepository;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.auth.service.RbacService;
@@ -48,9 +47,6 @@ class RbacScopeEngineTest {
     private SystemRoleRepository systemRoleRepository;
 
     @Mock
-    private JobTitleRepository jobTitleRepository;
-
-    @Mock
     private UserRepository userRepository;
 
     @Mock
@@ -66,7 +62,7 @@ class RbacScopeEngineTest {
     private AuthoritySourceRepository authoritySourceRepository;
 
     @Mock
-    private RolePermissionScopeTypeRepository rolePermissionScopeTypeRepository;
+    private RolePermissionRepository rolePermissionRepository;
 
     @Mock
     private DepartmentRepository departmentRepository;

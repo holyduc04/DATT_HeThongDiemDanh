@@ -4,9 +4,9 @@ import com.attendance.module.auth.model.SystemRole;
 import lombok.*;
 
 import java.util.Collections;
-import java.util.Set;
+import java.util.LinkedHashSet;
 import java.util.Map;
-import java.util.stream.Collectors;
+import java.util.Set;
 
 @Getter
 @Setter
@@ -30,9 +30,8 @@ public class RoleDTO {
         if (role == null) {
             return null;
         }
-        Set<String> perms = role.getPermissions() != null
-                ? role.getPermissions().stream().map(p -> p.getCode()).collect(Collectors.toSet())
-                : Collections.emptySet();
+        Map<String, String> safeScopes = permissionScopeTypes == null ? Collections.emptyMap() : permissionScopeTypes;
+        Set<String> perms = new LinkedHashSet<>(safeScopes.keySet());
 
         return RoleDTO.builder()
                 .id(role.getId())
@@ -41,7 +40,7 @@ public class RoleDTO {
                 .description(role.getDescription())
                 .isSystemDefault(Boolean.TRUE.equals(role.getIsSystemDefault()))
                 .permissionCodes(perms)
-                .permissionScopeTypes(permissionScopeTypes == null ? Collections.emptyMap() : permissionScopeTypes)
+                .permissionScopeTypes(safeScopes)
                 .build();
     }
 }

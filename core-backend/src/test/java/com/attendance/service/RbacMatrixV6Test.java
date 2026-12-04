@@ -12,7 +12,7 @@ import com.attendance.module.auth.repository.BranchRepository;
 import com.attendance.module.auth.repository.DepartmentRepository;
 import com.attendance.module.auth.repository.PermissionGrantRepository;
 import com.attendance.module.auth.repository.PermissionRepository;
-import com.attendance.module.auth.repository.RolePermissionScopeTypeRepository;
+import com.attendance.module.auth.repository.RolePermissionRepository;
 import com.attendance.module.auth.repository.SystemRoleRepository;
 import com.attendance.module.auth.repository.UserRepository;
 import org.junit.jupiter.api.DisplayName;
@@ -41,7 +41,7 @@ class RbacMatrixV6Test {
     @Mock private PermissionGrantRepository permissionGrantRepository;
     @Mock private AuthorizationScopeRepository authorizationScopeRepository;
     @Mock private AuthoritySourceRepository authoritySourceRepository;
-    @Mock private RolePermissionScopeTypeRepository rolePermissionScopeTypeRepository;
+    @Mock private RolePermissionRepository rolePermissionRepository;
     @Mock private DepartmentRepository departmentRepository;
     @Mock private BranchRepository branchRepository;
 

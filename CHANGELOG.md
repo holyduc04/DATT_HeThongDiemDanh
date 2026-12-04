@@ -1,5 +1,13 @@
 # Changelog
 
+2026-12-04 ; Refactor - Pha 3a (`IL-121` / `V96` / Cụm 1): Gộp `role_permission_scope_types` vào `role_permissions`
+
+#### Mô tả:
+- Hợp nhất bảng trùng `role_permission_scope_types` vào `role_permissions` qua `core-backend/src/main/resources/db/migration/V96__merge_role_permission_scope_types.sql`.
+- Chuyển ownership sang `RolePermission` + `RolePermissionRepository`, bỏ `@ManyToMany` trên `SystemRole`, cập nhật `RbacService`, `RoleDTO`, `SystemRoleRepository` cùng `RbacMatrixV6Test`, `RbacScopeEngineTest`, `.agent/ISSUE_LOOP/issue-log.md` (`IL-121`) và `core-backend/CHANGELOG.md`.
+
+---
+
 2026-12-04 ; Refactor - Pha 1 (`IL-121` / `V95` / Cụm 2): Hợp nhất `public_holidays` và `working_day_overrides` thành `calendar_exceptions`
 
 #### Mô tả:

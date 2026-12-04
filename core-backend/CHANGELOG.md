@@ -1,5 +1,13 @@
 # Core Backend Changelog
 
+2026-12-04 ; Refactor - Pha 3a (`IL-121` / `V96` / Cụm 1): Gộp `role_permission_scope_types` vào `role_permissions`
+
+#### Mô tả:
+- Tạo Flyway migration `V96__merge_role_permission_scope_types.sql` bổ sung `scope_type VARCHAR(32) NOT NULL DEFAULT 'SCOPE_SELF'` vào `role_permissions`, backfill dữ liệu từ `role_permission_scope_types` và drop bảng trùng cũ.
+- Tạo `RolePermission` + `RolePermissionRepository` sở hữu duy nhất bảng `role_permissions`, gỡ `@ManyToMany permissions` trên `SystemRole` để tránh dual-mapping, cập nhật `RoleDTO`, `SystemRoleRepository`, `RbacService` (kèm xóa `role_permissions` trước khi xóa `SystemRole` và flush sau `deleteByRoleId`), cập nhật `RbacMatrixV6Test`/`RbacScopeEngineTest` và xóa 2 tệp `RolePermissionScopeType*`.
+
+---
+
 2026-12-04 ; Refactor - Pha 1 (`IL-121` / `V95` / Cụm 2): Hợp nhất `public_holidays` và `working_day_overrides` thành `calendar_exceptions`
 
 #### Mô tả:
