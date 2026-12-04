@@ -1,5 +1,13 @@
 # Changelog
 
+2026-12-04 ; Refactor - Pha 4a (`IL-121` / `V100` / Cụm 3 phần 1): Tách bảng `attendance_logs` và chuẩn hóa bảng `attendances`
+
+#### Mô tả:
+- Tách luồng lượt quẹt chi tiết sang bảng `attendance_logs` (10 cột 3NF) và tinh gọn bảng `attendances` còn 11 cột chuẩn (`work_date`, `worked_minutes`, `overtime_minutes`, `night_minutes`) qua `core-backend/src/main/resources/db/migration/V100__split_attendance_logs_and_normalize_attendances.sql`.
+- Bổ sung `AttendanceLogEventType`, `AttendanceVerifyMethod`, `AttendanceLog`, `AttendanceLogRepository`; đồng bộ 16 lớp service/controller/repository, `openapi.{json,yaml}`, 6 bộ test (`35/35 passed`), `.agent/ISSUE_LOOP/issue-log.md` (`IL-121`) và `core-backend/CHANGELOG.md` (giữ nguyên contract JSON cho Frontend).
+
+---
+
 2026-12-04 ; Refactor - Pha 3c (`IL-121` / `V99` / Cụm 1 & Cụm 2): Bổ sung `contract_salary_versions.insurance_salary` và dọn 5 cột di sản trên `users`
 
 #### Mô tả:

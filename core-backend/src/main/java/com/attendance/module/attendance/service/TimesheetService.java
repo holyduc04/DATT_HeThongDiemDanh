@@ -517,12 +517,12 @@ public class TimesheetService {
                 SELECT COUNT(*) FROM attendance_corrections r
                 LEFT JOIN attendances a ON a.id = r.attendance_id JOIN users u ON u.id = r.user_id
                 WHERE r.status IN ('PENDING', 'PENDING_TIER_1', 'PENDING_TIER_2')
-                  AND COALESCE(r.target_date, a.date) BETWEEN ? AND ?
+                  AND COALESCE(r.target_date, a.work_date) BETWEEN ? AND ?
                   AND (? IS NULL OR u.department_id = ?)
                 """, start, end, departmentId, departmentId);
         long remote = countPending("""
                 SELECT COUNT(*) FROM attendances a JOIN users u ON u.id = a.user_id
-                WHERE a.status IN ('PENDING_REMOTE', 'CHỜ DUYỆT TỪ XA') AND a.date BETWEEN ? AND ?
+                WHERE a.status IN ('PENDING_REMOTE', 'CHỜ DUYỆT TỪ XA') AND a.work_date BETWEEN ? AND ?
                   AND (? IS NULL OR u.department_id = ?)
                 """, start, end, departmentId, departmentId);
         long lateIntakes = countPending("""

@@ -609,7 +609,7 @@ public class LeaveController {
                                     "Không thể duyệt nghỉ khi ca đã có chấm công ngày " + temp);
                         } else if (existing.isEmpty()) {
                             Attendance autoLog = Attendance.builder()
-                                    .user(employee).shift(schedule.getShift()).branch(employee.getBranch())
+                                    .user(employee).shift(schedule.getShift())
                                     .date(loopDate)
                                     .status(com.attendance.enums.AttendanceStatus.APPROVED_LEAVE)
                                     .note(approvedLeaveNote(leave))

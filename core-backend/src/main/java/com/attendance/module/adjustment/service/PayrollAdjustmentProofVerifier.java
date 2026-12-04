@@ -503,7 +503,7 @@ public class PayrollAdjustmentProofVerifier {
     private Map<LocalDate, Set<String>> leaveEffectAttendances(Long leaveId) {
         Map<LocalDate, Set<String>> result = new HashMap<>();
         jdbc.query("""
-                SELECT a.`date` AS work_date, e.attendance_id
+                SELECT a.work_date AS work_date, e.attendance_id
                 FROM leave_approval_attendance_effects e
                 JOIN attendances a ON a.id = e.attendance_id
                 WHERE e.leave_request_id = ?

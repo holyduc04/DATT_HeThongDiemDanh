@@ -215,8 +215,8 @@ public class ReportService {
 
                 // Tính toán giờ làm thêm (OT) tích lũy trong tháng
                 int standardMinutes = getEffectiveStandardWorkHoursPerDay() * 60;
-                if (record.getTotalHours() != null && record.getTotalHours() > standardMinutes) {
-                    totalOtMinutes += (record.getTotalHours() - standardMinutes);
+                if (record.getWorkedMinutes() != null && record.getWorkedMinutes() > standardMinutes) {
+                    totalOtMinutes += (record.getWorkedMinutes() - standardMinutes);
                 }
             }
 

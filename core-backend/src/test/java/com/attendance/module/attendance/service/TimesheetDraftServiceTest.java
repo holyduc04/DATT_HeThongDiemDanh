@@ -65,7 +65,7 @@ class TimesheetDraftServiceTest {
                 Date.valueOf(first), Date.valueOf(last), Set.of(101L)))
                 .thenReturn(List.of(
                         Attendance.builder().user(employee).shift(shift).date(Date.valueOf(first))
-                                .status(AttendanceStatus.ON_TIME).totalHours(480).overtimeMinutes(60)
+                                .status(AttendanceStatus.ON_TIME).workedMinutes(480).overtimeMinutes(60)
                                 .checkOutTime(Timestamp.valueOf(first.atTime(18, 0))).build(),
                         Attendance.builder().user(employee).shift(shift).date(Date.valueOf(first.plusDays(1)))
                                 .status(AttendanceStatus.APPROVED_LEAVE).build(),

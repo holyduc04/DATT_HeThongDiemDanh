@@ -519,19 +519,19 @@ class DemoDataResetHarnessTest {
         bean(DepartmentScheduleService.class).assign(u.getId(),shift.getId(),java.sql.Date.valueOf(date),NOTE,user("nhung.dh@demo.local"));
         if (!completed) return;
         LocalDateTime in=date.atTime(shift.getStartTime()),out=date.atTime(shift.getEndTime());
-        Attendance a=Attendance.builder().user(u).shift(shift).branch(u.getBranch()).date(java.sql.Date.valueOf(date))
-                .checkInTime(Timestamp.valueOf(in)).checkOutTime(Timestamp.valueOf(out)).note(NOTE).verificationMode("SYNTHETIC_DEMO")
+        Attendance a=Attendance.builder().user(u).shift(shift).date(java.sql.Date.valueOf(date))
+                .checkInTime(Timestamp.valueOf(in)).checkOutTime(Timestamp.valueOf(out)).note(NOTE)
                 .build();
         bean(AttendanceService.class).calculateAndSetCheckInStatus(a,u,in,java.sql.Date.valueOf(date));
         bean(AttendanceService.class).calculateAndSetCheckOutStatus(a,u,out,java.sql.Date.valueOf(date));
-        a.setTotalHours(bean(AttendanceService.class).calculateActualWorkingMinutes(in,out,shift,u,java.sql.Date.valueOf(date)));
+        a.setWorkedMinutes(bean(AttendanceService.class).calculateActualWorkingMinutes(in,out,shift,u,java.sql.Date.valueOf(date)));
         bean(AttendanceRepository.class).saveAndFlush(a);
     }
     private void submitPendingCases() {
         JsonNode pending=fixture.get("pendingNovemberFixtures");
         for (JsonNode p:pending.get("corrections")) transaction(() -> as(text(p,"applicant"),() -> {
             User u=user(text(p,"applicant")); requirePermission(u.getEmail(),"correction:submit",u);
-            Long id=jdbc.queryForObject("SELECT id FROM attendances WHERE user_id=? AND date=?",Long.class,u.getId(),text(p,"targetDate"));
+            Long id=jdbc.queryForObject("SELECT id FROM attendances WHERE user_id=? AND work_date=?",Long.class,u.getId(),text(p,"targetDate"));
             bean(CorrectionController.class).submitCorrection(new SubmitAttendanceCorrectionRequest(id,text(p,"targetDate")+" 08:01:00",null,NOTE,null));
             return null;
         }));
@@ -643,7 +643,8 @@ class DemoDataResetHarnessTest {
         assertEquals(0L,jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE face_encoding IS NOT NULL OR reset_token IS NOT NULL",Long.class));
         assertEquals(0L,jdbc.queryForObject("SELECT COUNT(*) FROM employment_profiles WHERE user_id=?",Long.class,userIds.get("admin@congty.com")));
         assertEquals(0L,jdbc.queryForObject("SELECT COUNT(*) FROM attendances WHERE user_id=?",Long.class,userIds.get("admin@congty.com")));
-        assertEquals(0L,jdbc.queryForObject("SELECT COUNT(*) FROM attendances WHERE actual_latitude IS NOT NULL OR actual_ip IS NOT NULL OR snapshot_path IS NOT NULL OR note NOT LIKE 'SYNTHETIC_DEMO:%' OR verification_mode<>'SYNTHETIC_DEMO'",Long.class));
+        assertEquals(0L,jdbc.queryForObject("SELECT COUNT(*) FROM attendances WHERE note NOT LIKE 'SYNTHETIC_DEMO:%'",Long.class));
+        assertEquals(0L,count("attendance_logs"));
         assertEquals(2L,jdbc.queryForObject("SELECT COUNT(*) FROM timesheet_periods WHERE status='OPEN'",Long.class));
         assertEquals(3L,jdbc.queryForObject("SELECT COUNT(*) FROM attendance_corrections WHERE status='PENDING'",Long.class));
         assertEquals(4L,jdbc.queryForObject("SELECT COUNT(*) FROM leave_requests WHERE status='PENDING'",Long.class));

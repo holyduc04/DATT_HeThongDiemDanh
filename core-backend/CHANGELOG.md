@@ -1,5 +1,16 @@
 # Core Backend Changelog
 
+2026-12-04 ; Refactor - Pha 4a (`IL-121` / `V100` / Cụm 3 phần 1): Tách bảng `attendance_logs` và chuẩn hóa bảng `attendances`
+
+#### Mô tả:
+- Tạo Flyway migration `V100__split_attendance_logs_and_normalize_attendances.sql` khởi tạo bảng `attendance_logs` (10 cột chuẩn 3NF), backfill lượt `CHECK_IN`/`CHECK_OUT` cũ từ `attendances`, gỡ FK/index `attendances.branch_id`, đổi tên `date -> work_date`, `total_hours -> worked_minutes`, `night_hours -> night_minutes`, và drop 17 cột lặp đôi/suy diễn/chi nhánh cũ khỏi `attendances`.
+- Tạo 2 enum `AttendanceLogEventType`, `AttendanceVerifyMethod`, entity `AttendanceLog` và `AttendanceLogRepository`; tinh gọn `Attendance` (giữ field Java `date` map `work_date`) & `AttendanceRepository`.
+- Chuyển ghi log/GPS/snapshot sang `AttendanceLog` tại `AttendanceService` (`recordLog`, `enrichLatestLogMetadata`, `uploadAndAttachSnapshotAsync`), `CheckInController` (kèm `MANUAL` checkout), `ReportController` (giữ key JSON tương thích FE) và `AdminController` (dọn file & log khi xóa user).
+- Đổi `totalHours/nightHours -> workedMinutes/nightMinutes`, gỡ `.branch(...)` thừa và đồng bộ `work_date` ở native SQL tại `CorrectionController`, `RemoteCheckInController`, `AttendanceScheduler`, `LeaveController`, `TimesheetDraftService`, `OvertimeSnapshotService`, `DailyTimesheetSnapshotService`, `ExcelExportService`, `ReportService`, `TimesheetService`, `LateRequestIntakeService`, `PayrollAdjustmentProofVerifier`.
+- Cập nhật 5 file test hiện có, bổ sung `AttendanceLogRefactorTest` (`35/35` tests pass qua Docker Maven, `BUILD SUCCESS`) và regenerate `openapi.json`/`openapi.yaml`.
+
+---
+
 2026-12-04 ; Refactor - Pha 3c (`IL-121` / `V99` / Cụm 1 & Cụm 2): Bổ sung `contract_salary_versions.insurance_salary` và dọn 5 cột di sản trên `users`
 
 #### Mô tả:

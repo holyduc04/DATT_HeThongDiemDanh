@@ -95,7 +95,7 @@ public class ReportServiceTest {
                 .user(mockUser)
                 .date(Date.valueOf("2026-09-01"))
                 .status(AttendanceStatus.LATE_AND_EARLY_LEAVE)
-                .totalHours(480) // 8 giờ
+                .workedMinutes(480) // 8 giờ
                 .build();
 
         when(attendanceRepository.findByDateBetween(any(Date.class), any(Date.class)))
@@ -124,7 +124,7 @@ public class ReportServiceTest {
                 .user(mockUser)
                 .date(Date.valueOf("2026-09-02"))
                 .status(AttendanceStatus.ON_TIME)
-                .totalHours(600)
+                .workedMinutes(600)
                 .build();
 
         when(attendanceRepository.findByDateBetween(any(Date.class), any(Date.class)))

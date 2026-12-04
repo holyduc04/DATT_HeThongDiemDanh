@@ -9,11 +9,14 @@ import com.attendance.module.system.dto.ApiResponse;
 import com.attendance.module.payroll.dto.PayrollResponseDTO;
 import com.attendance.exception.AppException;
 import com.attendance.enums.ErrorCode;
+import com.attendance.enums.AttendanceLogEventType;
 import com.attendance.module.attendance.model.Attendance;
+import com.attendance.module.attendance.model.AttendanceLog;
 import com.attendance.module.leave.model.LeaveRequest;
 import com.attendance.module.auth.model.User;
 import com.attendance.enums.ApprovalStatus;
 import com.attendance.enums.LeavePayPolicy;
+import com.attendance.module.attendance.repository.AttendanceLogRepository;
 import com.attendance.module.attendance.repository.AttendanceRepository;
 import com.attendance.module.leave.repository.LeaveRequestRepository;
 import com.attendance.module.auth.service.AuthenticatedUserService;
@@ -44,6 +47,7 @@ public class ReportController {
     private final ReportService reportService;
     private final AuthenticatedUserService authenticatedUserService;
     private final AttendanceRepository attendanceRepository;
+    private final AttendanceLogRepository attendanceLogRepository;
     private final LeaveRequestRepository leaveRequestRepository;
     private final WorkingDayService workingDayService;
     private final com.attendance.module.auth.service.DataScopeService dataScopeService;
@@ -110,6 +114,22 @@ public class ReportController {
         java.text.SimpleDateFormat timeFormat = new java.text.SimpleDateFormat("HH:mm:ss");
         java.text.SimpleDateFormat dateFormat = new java.text.SimpleDateFormat("yyyy-MM-dd");
 
+        Map<Long, String> checkInSnapshots = new HashMap<>();
+        Map<Long, String> checkOutSnapshots = new HashMap<>();
+        if (attendanceLogRepository != null && !records.isEmpty()) {
+            List<Long> attIds = records.stream().map(Attendance::getId).filter(java.util.Objects::nonNull).toList();
+            if (!attIds.isEmpty()) {
+                for (AttendanceLog attLog : attendanceLogRepository.findByAttendanceIdInOrderByEventTimeAsc(attIds)) {
+                    if (attLog.getSnapshotPath() == null) continue;
+                    if (attLog.getEventType() == AttendanceLogEventType.CHECK_IN) {
+                        checkInSnapshots.put(attLog.getAttendanceId(), attLog.getSnapshotPath());
+                    } else if (attLog.getEventType() == AttendanceLogEventType.CHECK_OUT) {
+                        checkOutSnapshots.put(attLog.getAttendanceId(), attLog.getSnapshotPath());
+                    }
+                }
+            }
+        }
+
         for (Attendance a : records) {
             if (a.getUser() == null) {
                 continue;
@@ -126,9 +146,11 @@ public class ReportController {
             map.put("status", a.getStatus());
             map.put("checkInTime", a.getCheckInTime() != null ? timeFormat.format(a.getCheckInTime()) : "--:--:--");
             map.put("checkOutTime", a.getCheckOutTime() != null ? timeFormat.format(a.getCheckOutTime()) : "--:--:--");
-            map.put("totalHours", a.getTotalHours() != null ? a.getTotalHours() : 0);
-            map.put("snapshotPath", a.getSnapshotPath());
-            map.put("snapshotOutPath", a.getSnapshotOutPath());
+            int worked = a.getWorkedMinutes() != null ? a.getWorkedMinutes() : 0;
+            map.put("totalHours", worked);
+            map.put("workedMinutes", worked);
+            map.put("snapshotPath", checkInSnapshots.get(a.getId()));
+            map.put("snapshotOutPath", checkOutSnapshots.get(a.getId()));
 
             responseList.add(map);
         }

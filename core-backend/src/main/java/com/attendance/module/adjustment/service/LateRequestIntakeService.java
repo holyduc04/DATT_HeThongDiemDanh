@@ -142,7 +142,7 @@ public class LateRequestIntakeService {
         if (correction) {
             Long owned = jdbc.queryForObject("""
                     SELECT COUNT(*) FROM attendances
-                    WHERE id = ? AND user_id = ? AND `date` = ?
+                    WHERE id = ? AND user_id = ? AND work_date = ?
                     """, Long.class, request.attendanceId(), employee.getId(), Date.valueOf(request.startDate()));
             if (owned == null || owned != 1) throw invalid("Bản chấm công không thuộc người nộp hoặc ngày yêu cầu");
         }

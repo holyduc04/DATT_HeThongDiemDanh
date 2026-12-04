@@ -143,8 +143,8 @@ public class ExcelExportService {
                     row.createCell(5).setCellValue(log.getCheckOutTime() != null ? timeFormat.format(log.getCheckOutTime()) : "-");
 
                     String totalHours = "--";
-                    if (log.getTotalHours() != null && log.getTotalHours() > 0) {
-                        int minutes = log.getTotalHours();
+                    if (log.getWorkedMinutes() != null && log.getWorkedMinutes() > 0) {
+                        int minutes = log.getWorkedMinutes();
                         totalHours = (minutes / 60) + "h " + (minutes % 60) + "m";
                     } else if (log.getCheckInTime() != null && log.getCheckOutTime() != null) {
                         long diffInMillies = Math.abs(log.getCheckOutTime().getTime() - log.getCheckInTime().getTime());

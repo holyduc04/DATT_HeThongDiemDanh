@@ -102,7 +102,6 @@ public class RemoteCheckInController {
             attendance = Attendance.builder()
                     .user(user)
                     .shift(shift)
-                    .branch(user.getBranch())
                     .date(today)
                     .checkInTime(new Timestamp(System.currentTimeMillis()))
                     .status(AttendanceStatus.PENDING_REMOTE)

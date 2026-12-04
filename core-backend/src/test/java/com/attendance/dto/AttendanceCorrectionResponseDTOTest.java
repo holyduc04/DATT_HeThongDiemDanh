@@ -30,7 +30,7 @@ class AttendanceCorrectionResponseDTOTest {
                 .bankAccountNumber("synthetic-bank").build();
         applicant.setDepartmentEntity(department);
         Attendance attendance = Attendance.builder().id(40L).user(applicant)
-                .date(Date.valueOf("2026-11-04")).actualIp("synthetic-private-ip")
+                .date(Date.valueOf("2026-11-04"))
                 .snapshotBase64("synthetic-snapshot").build();
         AttendanceCorrection correction = AttendanceCorrection.builder()
                 .id(50L).user(applicant).attendance(attendance).approver(manager)

@@ -75,7 +75,7 @@ public class AttendanceScheduler {
                 boolean present = todayAttendances.stream().anyMatch(a -> a.getUser().getId().equals(user.getId())
                         && a.getShift() != null && a.getShift().getId().equals(shift.getId()));
                 if (!present) {
-                    recordsToSave.add(Attendance.builder().user(user).shift(shift).branch(user.getBranch())
+                    recordsToSave.add(Attendance.builder().user(user).shift(shift)
                             .date(today).status(com.attendance.enums.AttendanceStatus.ABSENT)
                             .note("Hệ thống ghi nhận vắng mặt cho ca đã phân công.").build());
                     try {

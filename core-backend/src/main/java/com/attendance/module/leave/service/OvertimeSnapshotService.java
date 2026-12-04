@@ -48,8 +48,8 @@ public class OvertimeSnapshotService {
                     .toList();
             if (storedMinutes == 0 && approved.isEmpty()) continue;
             if (attendance.getCheckInTime() == null || attendance.getCheckOutTime() == null
-                    || attendance.getShift() == null || attendance.getTotalHours() == null
-                    || storedMinutes < 0 || storedMinutes > attendance.getTotalHours()) {
+                    || attendance.getShift() == null || attendance.getWorkedMinutes() == null
+                    || storedMinutes < 0 || storedMinutes > attendance.getWorkedMinutes()) {
                 throw invalid("Giờ chấm công tăng ca chưa được đối soát ngày " + anchor);
             }
             LocalDateTime checkIn = attendance.getCheckInTime().toLocalDateTime();

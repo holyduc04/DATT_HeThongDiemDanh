@@ -179,8 +179,8 @@ public class CorrectionController {
             throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền duyệt yêu cầu ngoài phòng ban của mình!");
         }
 
-        String oldValues = String.format("CheckIn: %s, CheckOut: %s, TotalHours: %s",
-                attendance.getCheckInTime(), attendance.getCheckOutTime(), attendance.getTotalHours());
+        String oldValues = String.format("CheckIn: %s, CheckOut: %s, WorkedMinutes: %s",
+                attendance.getCheckInTime(), attendance.getCheckOutTime(), attendance.getWorkedMinutes());
 
         if (correction.getRequestedCheckInTime() != null) {
             attendance.setCheckInTime(correction.getRequestedCheckInTime());
@@ -198,7 +198,7 @@ public class CorrectionController {
             LocalDateTime out = attendance.getCheckOutTime().toLocalDateTime();
             com.attendance.module.schedule.model.Shift effectiveShift = attendance.getShift();
             int totalMinutes = attendanceService.calculateActualWorkingMinutes(in, out, effectiveShift, attendance.getUser(), attendance.getDate());
-            attendance.setTotalHours(totalMinutes);
+            attendance.setWorkedMinutes(totalMinutes);
             attendance.setOvertimeMinutes(attendanceService.calculateApprovedOvertimeMinutes(
                     effectiveShift, attendance.getUser(), attendance.getDate(), in, out));
         }
@@ -221,8 +221,8 @@ public class CorrectionController {
                     .build());
         }
 
-        String newValues = String.format("CheckIn: %s, CheckOut: %s, TotalHours: %s",
-                attendance.getCheckInTime(), attendance.getCheckOutTime(), attendance.getTotalHours());
+        String newValues = String.format("CheckIn: %s, CheckOut: %s, WorkedMinutes: %s",
+                attendance.getCheckInTime(), attendance.getCheckOutTime(), attendance.getWorkedMinutes());
 
         AuditLog log = AuditLog.builder()
                 .action("APPROVE_TIME_CORRECTION")

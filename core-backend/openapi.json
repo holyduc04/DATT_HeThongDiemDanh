@@ -11139,9 +11139,6 @@
           "shift" : {
             "$ref" : "#/components/schemas/Shift"
           },
-          "branch" : {
-            "$ref" : "#/components/schemas/Branch"
-          },
           "date" : {
             "type" : "string",
             "format" : "date-time"
@@ -11150,14 +11147,15 @@
             "type" : "string",
             "format" : "date-time"
           },
+          "checkOutTime" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
           "status" : {
             "type" : "string",
             "enum" : [ "ON_TIME", "LATE", "EARLY_LEAVE", "LATE_AND_EARLY_LEAVE", "HALF_DAY", "FORGOT_CHECKOUT", "ABSENT", "APPROVED_LEAVE", "REMOTE", "PENDING_REMOTE", "OUT_TIME", "REJECTED" ]
           },
-          "note" : {
-            "type" : "string"
-          },
-          "totalHours" : {
+          "workedMinutes" : {
             "type" : "integer",
             "format" : "int32"
           },
@@ -11165,70 +11163,12 @@
             "type" : "integer",
             "format" : "int32"
           },
-          "nightHours" : {
+          "nightMinutes" : {
             "type" : "integer",
             "format" : "int32"
           },
-          "breakDurationMinutes" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "isOvernight" : {
-            "type" : "boolean"
-          },
-          "isCrossBranch" : {
-            "type" : "boolean"
-          },
-          "verificationMode" : {
+          "note" : {
             "type" : "string"
-          },
-          "actualLatitude" : {
-            "type" : "number",
-            "format" : "double"
-          },
-          "actualLongitude" : {
-            "type" : "number",
-            "format" : "double"
-          },
-          "actualAccuracy" : {
-            "type" : "number",
-            "format" : "double"
-          },
-          "actualDistanceMeters" : {
-            "type" : "number",
-            "format" : "double"
-          },
-          "actualIp" : {
-            "type" : "string"
-          },
-          "checkOutLatitude" : {
-            "type" : "number",
-            "format" : "double"
-          },
-          "checkOutLongitude" : {
-            "type" : "number",
-            "format" : "double"
-          },
-          "checkOutAccuracy" : {
-            "type" : "number",
-            "format" : "double"
-          },
-          "checkOutDistanceMeters" : {
-            "type" : "number",
-            "format" : "double"
-          },
-          "checkOutIp" : {
-            "type" : "string"
-          },
-          "snapshotPath" : {
-            "type" : "string"
-          },
-          "snapshotOutPath" : {
-            "type" : "string"
-          },
-          "checkOutTime" : {
-            "type" : "string",
-            "format" : "date-time"
           },
           "snapshotBase64" : {
             "type" : "string"
@@ -15031,15 +14971,6 @@
             "type" : "integer",
             "format" : "int64"
           },
-          "first" : {
-            "type" : "boolean"
-          },
-          "last" : {
-            "type" : "boolean"
-          },
-          "pageable" : {
-            "$ref" : "#/components/schemas/PageableObject"
-          },
           "size" : {
             "type" : "integer",
             "format" : "int32"
@@ -15064,6 +14995,15 @@
             "type" : "integer",
             "format" : "int32"
           },
+          "pageable" : {
+            "$ref" : "#/components/schemas/PageableObject"
+          },
+          "first" : {
+            "type" : "boolean"
+          },
+          "last" : {
+            "type" : "boolean"
+          },
           "empty" : {
             "type" : "boolean"
           }
@@ -15073,14 +15013,6 @@
       "PageableObject" : {
         "type" : "object",
         "properties" : {
-          "pageNumber" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "pageSize" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
           "offset" : {
             "type" : "integer",
             "format" : "int64"
@@ -15091,11 +15023,19 @@
               "$ref" : "#/components/schemas/SortObject"
             }
           },
+          "paged" : {
+            "type" : "boolean"
+          },
           "unpaged" : {
             "type" : "boolean"
           },
-          "paged" : {
-            "type" : "boolean"
+          "pageSize" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "pageNumber" : {
+            "type" : "integer",
+            "format" : "int32"
           }
         }
       },

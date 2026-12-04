@@ -2,9 +2,11 @@ package com.attendance.module.attendance.service;
 
 import com.attendance.module.attendance.model.Attendance;
 import com.attendance.module.attendance.model.AttendanceCorrection;
+import com.attendance.module.attendance.model.AttendanceLog;
 import com.attendance.module.attendance.model.TimesheetDailyLine;
 import com.attendance.module.attendance.model.TimesheetLine;
 import com.attendance.module.attendance.repository.AttendanceCorrectionRepository;
+import com.attendance.module.attendance.repository.AttendanceLogRepository;
 import com.attendance.module.attendance.repository.AttendanceRepository;
 import com.attendance.module.attendance.repository.TimesheetDailyLineRepository;
 import com.attendance.module.attendance.repository.TimesheetLineRepository;
@@ -66,6 +68,9 @@ public class DailyTimesheetSnapshotService {
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.attendance.module.schedule.repository.ShiftRepository shiftRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AttendanceLogRepository attendanceLogRepository;
     private final TimesheetDailyLineRepository dailyRepository;
     private final TimesheetLineRepository lineRepository;
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
@@ -319,14 +324,14 @@ public class DailyTimesheetSnapshotService {
                     || a.getStatus() == AttendanceStatus.FORGOT_CHECKOUT) {
                 throw invalid("Chấm công chưa xử lý xong của nhân viên #" + userId + " ngày " + date);
             }
-            if (a.getCheckInTime() == null || a.getCheckOutTime() == null || a.getTotalHours() == null
-                    || a.getTotalHours() < 0 || a.getCheckOutTime().before(a.getCheckInTime())) {
+            if (a.getCheckInTime() == null || a.getCheckOutTime() == null || a.getWorkedMinutes() == null
+                    || a.getWorkedMinutes() < 0 || a.getCheckOutTime().before(a.getCheckInTime())) {
                 throw invalid("Thiếu giờ vào/ra hợp lệ của nhân viên #" + userId + " ngày " + date);
             }
             int verifiedMinutes = attendanceService.calculateActualWorkingMinutes(
                     a.getCheckInTime().toLocalDateTime(), a.getCheckOutTime().toLocalDateTime(),
                     schedule.getShift(), a.getUser(), Date.valueOf(date));
-            if (a.getTotalHours() != verifiedMinutes) {
+            if (a.getWorkedMinutes() != verifiedMinutes) {
                 throw invalid("Giờ công lưu chưa khớp giờ vào/ra và nghỉ giữa ca của nhân viên #"
                         + userId + " ngày " + date + "; cần đối soát trước khi khóa công");
             }
@@ -334,10 +339,10 @@ public class DailyTimesheetSnapshotService {
             int verifiedOt = attendanceService.calculateApprovedOvertimeMinutes(schedule.getShift(), a.getUser(),
                     Date.valueOf(date), a.getCheckInTime().toLocalDateTime(), a.getCheckOutTime().toLocalDateTime());
             if (ot != verifiedOt) throw invalid("Giờ tăng ca lưu không khớp khoảng giờ đã duyệt ngày " + date);
-            if (ot < 0 || ot > a.getTotalHours()) throw invalid("Số phút OT không hợp lệ ngày " + date);
-            actualMinutes += a.getTotalHours() - ot;
+            if (ot < 0 || ot > a.getWorkedMinutes()) throw invalid("Số phút OT không hợp lệ ngày " + date);
+            actualMinutes += a.getWorkedMinutes() - ot;
             paidMinutes += "WORKDAY".equals(overtimeDayType)
-                    ? Math.min(a.getTotalHours() - ot, shiftMinutes) : 0;
+                    ? Math.min(a.getWorkedMinutes() - ot, shiftMinutes) : 0;
             LocalDateTime plannedStart = date.atTime(schedule.getShift().getStartTime());
             LocalDateTime plannedEnd = date.atTime(schedule.getShift().getEndTime());
             if (!plannedEnd.isAfter(plannedStart)) plannedEnd = plannedEnd.plusDays(1);
@@ -383,31 +388,29 @@ public class DailyTimesheetSnapshotService {
 
     private void saveAttendanceInputs(Long periodId, int revision, Long userId, List<Attendance> attendances) {
         for (Attendance attendance : attendances) {
+            List<AttendanceLog> logs = attendanceLogRepository != null && attendance.getId() != null
+                    ? attendanceLogRepository.findByAttendanceIdOrderByEventTimeAsc(attendance.getId())
+                    : List.of();
+            String logDigest = logs.stream()
+                    .map(l -> String.join(":",
+                            Objects.toString(l.getEventType(), ""),
+                            Objects.toString(l.getEventTime(), ""),
+                            Objects.toString(l.getVerifyMethod(), ""),
+                            Objects.toString(l.getBranchId(), ""),
+                            Objects.toString(l.getLatitude(), ""),
+                            Objects.toString(l.getLongitude(), ""),
+                            Objects.toString(l.getIpAddress(), ""),
+                            Objects.toString(l.getSnapshotPath(), "")))
+                    .collect(Collectors.joining(","));
             String context = String.join("|", Long.toString(attendance.getId()),
                     Objects.toString(attendance.getUser().getId(), ""),
                     Objects.toString(attendance.getDate(), ""),
                     attendance.getShift() == null ? "" : attendance.getShift().getId().toString(),
-                    attendance.getBranch() == null ? "" : attendance.getBranch().getId().toString(),
-                    Objects.toString(attendance.getNightHours(), ""),
-                    Objects.toString(attendance.getBreakDurationMinutes(), ""),
-                    Objects.toString(attendance.getIsOvernight(), ""),
-                    Objects.toString(attendance.getIsCrossBranch(), ""),
-                    Objects.toString(attendance.getVerificationMode(), ""),
-                    Objects.toString(attendance.getActualLatitude(), ""),
-                    Objects.toString(attendance.getActualLongitude(), ""),
-                    Objects.toString(attendance.getActualAccuracy(), ""),
-                    Objects.toString(attendance.getActualDistanceMeters(), ""),
-                    Objects.toString(attendance.getActualIp(), ""),
-                    Objects.toString(attendance.getCheckOutLatitude(), ""),
-                    Objects.toString(attendance.getCheckOutLongitude(), ""),
-                    Objects.toString(attendance.getCheckOutAccuracy(), ""),
-                    Objects.toString(attendance.getCheckOutDistanceMeters(), ""),
-                    Objects.toString(attendance.getCheckOutIp(), ""),
-                    Objects.toString(attendance.getSnapshotPath(), ""),
-                    Objects.toString(attendance.getSnapshotOutPath(), ""));
+                    Objects.toString(attendance.getNightMinutes(), ""),
+                    logDigest);
             String baseSource = context + "|" + attendance.getStatus() + "|"
                     + attendance.getNote() + "|" + attendance.getCheckInTime() + "|"
-                    + attendance.getCheckOutTime() + "|" + attendance.getTotalHours();
+                    + attendance.getCheckOutTime() + "|" + attendance.getWorkedMinutes();
             try {
                 String contextHash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                         .digest(context.getBytes(StandardCharsets.UTF_8)));
@@ -425,7 +428,7 @@ public class DailyTimesheetSnapshotService {
                         """, periodId, revision, userId, attendance.getDate(), attendance.getId(), hash, baseHash,
                         contextHash, attendance.getStatus() == null ? null : attendance.getStatus().name(),
                         attendance.getCheckInTime(), attendance.getCheckOutTime(),
-                        attendance.getTotalHours(), attendance.getOvertimeMinutes());
+                        attendance.getWorkedMinutes(), attendance.getOvertimeMinutes());
             } catch (java.security.NoSuchAlgorithmException ex) {
                 throw new IllegalStateException(ex);
             }

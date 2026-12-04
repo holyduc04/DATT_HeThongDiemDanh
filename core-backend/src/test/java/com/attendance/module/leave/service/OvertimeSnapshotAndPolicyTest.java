@@ -85,7 +85,7 @@ class OvertimeSnapshotAndPolicyTest {
                     .date(Date.valueOf(workDate))
                     .checkInTime(Timestamp.valueOf(LocalDateTime.of(2026, 11, 10, 14, 0)))
                     .checkOutTime(Timestamp.valueOf(endOt))
-                    .totalHours(720) // 12 tiếng = 720 phút
+                    .workedMinutes(720) // 12 tiếng = 720 phút
                     .overtimeMinutes(240)
                     .build();
 
@@ -145,7 +145,7 @@ class OvertimeSnapshotAndPolicyTest {
                     .date(Date.valueOf(workDate))
                     .checkInTime(Timestamp.valueOf(LocalDateTime.of(2026, 11, 15, 14, 0)))
                     .checkOutTime(Timestamp.valueOf(endOt))
-                    .totalHours(540)
+                    .workedMinutes(540)
                     .overtimeMinutes(180)
                     .build();
 
@@ -206,7 +206,7 @@ class OvertimeSnapshotAndPolicyTest {
                     .date(Date.valueOf(workDate))
                     .checkInTime(Timestamp.valueOf(startOt))
                     .checkOutTime(Timestamp.valueOf(LocalDateTime.of(2026, 11, 16, 15, 0)))
-                    .totalHours(600)
+                    .workedMinutes(600)
                     .overtimeMinutes(120)
                     .build();
 
@@ -249,7 +249,7 @@ class OvertimeSnapshotAndPolicyTest {
                     .date(Date.valueOf(workDate))
                     .checkInTime(Timestamp.valueOf(LocalDateTime.of(2026, 11, 10, 14, 0)))
                     .checkOutTime(Timestamp.valueOf(LocalDateTime.of(2026, 11, 10, 23, 0)))
-                    .totalHours(540)
+                    .workedMinutes(540)
                     .overtimeMinutes(180) // 180 phút
                     .build();
 
@@ -285,7 +285,7 @@ class OvertimeSnapshotAndPolicyTest {
                     .date(Date.valueOf(workDate))
                     .checkInTime(Timestamp.valueOf(LocalDateTime.of(2026, 11, 10, 14, 0)))
                     .checkOutTime(Timestamp.valueOf(LocalDateTime.of(2026, 11, 10, 23, 0)))
-                    .totalHours(540)
+                    .workedMinutes(540)
                     .overtimeMinutes(120)
                     .build();
 
@@ -335,7 +335,7 @@ class OvertimeSnapshotAndPolicyTest {
                     .date(Date.valueOf(anchorDate))
                     .checkInTime(Timestamp.valueOf(LocalDateTime.of(2026, 10, 31, 14, 0)))
                     .checkOutTime(Timestamp.valueOf(endOt))
-                    .totalHours(660)
+                    .workedMinutes(660)
                     .overtimeMinutes(120)
                     .build();
 

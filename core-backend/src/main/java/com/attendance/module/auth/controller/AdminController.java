@@ -69,6 +69,7 @@ public class AdminController {
     private final UserRepository userRepository;
     private final com.attendance.module.schedule.repository.UserShiftScheduleRepository scheduleRepository;
     private final AttendanceRepository attendanceRepository;
+    private final com.attendance.module.attendance.repository.AttendanceLogRepository attendanceLogRepository;
     private final LeaveRequestRepository leaveRequestRepository;
     private final AttendanceCorrectionRepository attendanceCorrectionRepository;
     private final ShiftChangeRequestRepository shiftChangeRequestRepository;
@@ -539,9 +540,15 @@ public class AdminController {
         fileStorageService.deleteFile(user.getAvatarPath());
 
         List<Attendance> attendances = attendanceRepository.findByUser(user);
-        for (Attendance att : attendances) {
-            fileStorageService.deleteFile(att.getSnapshotPath());
-            fileStorageService.deleteFile(att.getSnapshotOutPath());
+        List<Long> attendanceIds = attendances.stream()
+                .map(Attendance::getId)
+                .filter(java.util.Objects::nonNull)
+                .toList();
+        if (!attendanceIds.isEmpty() && attendanceLogRepository != null) {
+            for (var attLog : attendanceLogRepository.findByAttendanceIdInOrderByEventTimeAsc(attendanceIds)) {
+                fileStorageService.deleteFile(attLog.getSnapshotPath());
+            }
+            attendanceLogRepository.deleteByAttendanceIdIn(attendanceIds);
         }
 
         List<LeaveRequest> leaveRequests = leaveRequestRepository.findByUserIdOrderByCreatedAtDesc(id);
