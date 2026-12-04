@@ -1,5 +1,13 @@
 # Core Backend Changelog
 
+2026-12-04 ; Refactor - Pha 1 (`IL-121` / `V95` / Cụm 2): Hợp nhất `public_holidays` và `working_day_overrides` thành `calendar_exceptions`
+
+#### Mô tả:
+- Tạo enum `CalendarExceptionDayType` (`PUBLIC_HOLIDAY`, `COMPENSATORY_OFF`, `COMPENSATORY_WORKDAY`), entity `CalendarException`, repository `CalendarExceptionRepository` và Flyway migration `V95__merge_calendar_exceptions.sql` tạo bảng `calendar_exceptions`, backfill dữ liệu từ `public_holidays` & `working_day_overrides` rồi drop 2 bảng cũ.
+- Chuyển toàn bộ service, controller và tool chatbot sang `CalendarExceptionRepository` (`PublicHolidayService`, `WorkingDayOverrideService`, `WorkingDayOverrideController`, `WorkingDayService`, `DailyTimesheetSnapshotService`, `AtomicScheduleSegmenter`, `AnnualLeaveService`, `OvertimePolicyService`, `PayrollQueryTool`, `PolicyService`) giữ nguyên REST API/JSON contract; cập nhật 6 bộ test tương ứng và xóa 4 tệp `PublicHoliday*`, `WorkingDayOverride*` cũ.
+
+---
+
 2026-12-04 ; Refactor - Pha 0b (`IL-121` / `V94`): Gỡ bảng di sản `job_title_permissions` và endpoint phân quyền chức danh
 
 #### Mô tả:

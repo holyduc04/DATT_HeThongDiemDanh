@@ -1,8 +1,9 @@
 package com.attendance.module.chatbot.engine.action;
 
 import com.attendance.enums.AccountStatus;
-import com.attendance.module.leave.model.PublicHoliday;
-import com.attendance.module.leave.repository.PublicHolidayRepository;
+import com.attendance.enums.CalendarExceptionDayType;
+import com.attendance.module.leave.model.CalendarException;
+import com.attendance.module.leave.repository.CalendarExceptionRepository;
 import com.attendance.module.leave.service.WorkingDayService;
 import com.attendance.module.schedule.model.UserShiftSchedule;
 import com.attendance.module.schedule.repository.UserShiftScheduleRepository;
@@ -30,7 +31,7 @@ public class AtomicScheduleSegmenter {
     private final UserShiftScheduleRepository scheduleRepository;
 
     @Autowired(required = false)
-    private final PublicHolidayRepository holidayRepository;
+    private final CalendarExceptionRepository calendarExceptionRepository;
 
     @Autowired(required = false)
     private final WorkingDayService workingDayService;
@@ -66,10 +67,10 @@ public class AtomicScheduleSegmenter {
         }
 
         // 2. Lấy danh sách ngày nghỉ lễ
-        List<PublicHoliday> holidays = Collections.emptyList();
-        if (holidayRepository != null) {
+        List<CalendarException> holidays = Collections.emptyList();
+        if (calendarExceptionRepository != null) {
             try {
-                holidays = holidayRepository.findAllByOrderByStartDateAsc();
+                holidays = calendarExceptionRepository.findByDayTypeOrderByStartDateAsc(CalendarExceptionDayType.PUBLIC_HOLIDAY);
             } catch (Exception e) {
                 log.warn("Lỗi khi đọc danh sách ngày lễ: {}", e.getMessage());
             }
@@ -86,15 +87,15 @@ public class AtomicScheduleSegmenter {
             totalCalendar++;
 
             // Kiểm tra ngày lễ
-            PublicHoliday holiday = findMatchingHoliday(cur, holidays);
+            CalendarException holiday = findMatchingHoliday(cur, holidays);
             if (holiday != null) {
                 exemptDates.add(cur);
                 slices.add(AtomicDaySlice.builder()
                         .date(cur)
                         .type(AtomicDaySlice.SliceType.EXEMPT_HOLIDAY)
-                        .reason("Nghỉ lễ: " + holiday.getHolidayName())
+                        .reason("Nghỉ lễ: " + holiday.getTitle())
                         .build());
-                exemptExplanations.add(cur.format(DATE_FMT) + ": Nghỉ lễ (" + holiday.getHolidayName() + ")");
+                exemptExplanations.add(cur.format(DATE_FMT) + ": Nghỉ lễ (" + holiday.getTitle() + ")");
                 cur = cur.plusDays(1);
                 continue;
             }
@@ -172,24 +173,11 @@ public class AtomicScheduleSegmenter {
                 .build();
     }
 
-    private PublicHoliday findMatchingHoliday(LocalDate date, List<PublicHoliday> holidays) {
+    private CalendarException findMatchingHoliday(LocalDate date, List<CalendarException> holidays) {
         if (holidays == null || holidays.isEmpty()) return null;
-        for (PublicHoliday holiday : holidays) {
-            if (holiday.getStatus() != AccountStatus.ACTIVE) continue;
-            if (Boolean.TRUE.equals(holiday.getIsRecurringYearly())) {
-                MonthDay day = MonthDay.from(date);
-                MonthDay start = MonthDay.from(holiday.getStartDate());
-                MonthDay end = MonthDay.from(holiday.getEndDate());
-                boolean matches = start.compareTo(end) <= 0
-                        ? day.compareTo(start) >= 0 && day.compareTo(end) <= 0
-                        : day.compareTo(start) >= 0 || day.compareTo(end) <= 0;
-                if (matches) return holiday;
-            } else {
-                if (holiday.getStartDate() != null && holiday.getEndDate() != null) {
-                    if (!date.isBefore(holiday.getStartDate()) && !date.isAfter(holiday.getEndDate())) {
-                        return holiday;
-                    }
-                }
+        for (CalendarException holiday : holidays) {
+            if (holiday != null && holiday.isPublicHoliday() && holiday.matchesDate(date)) {
+                return holiday;
             }
         }
         return null;

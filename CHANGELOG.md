@@ -1,5 +1,13 @@
 # Changelog
 
+2026-12-04 ; Refactor - Pha 1 (`IL-121` / `V95` / Cụm 2): Hợp nhất `public_holidays` và `working_day_overrides` thành `calendar_exceptions`
+
+#### Mô tả:
+- Hợp nhất 2 bảng quản lý ngày ngoại lệ của Cụm 2 (`public_holidays`, `working_day_overrides`) thành bảng duy nhất `calendar_exceptions` (`day_type ENUM('PUBLIC_HOLIDAY','COMPENSATORY_OFF','COMPENSATORY_WORKDAY')`) qua `core-backend/src/main/resources/db/migration/V95__merge_calendar_exceptions.sql`.
+- Bổ sung `CalendarExceptionDayType`, `CalendarException`, `CalendarExceptionRepository`; chuyển đổi toàn bộ 8 service, `WorkingDayOverrideController`, `PayrollQueryTool` và 6 bộ test liên quan sang mô hình hợp nhất (giữ nguyên REST API cho Frontend); cập nhật `.agent/ISSUE_LOOP/issue-log.md` (`IL-121`) và `core-backend/CHANGELOG.md`.
+
+---
+
 2026-12-04 ; Refactor - Pha 0b (`IL-121` / `V94`): Gỡ bỏ bảng di sản `job_title_permissions` ở Backend, Frontend & OpenAPI
 
 #### Mô tả:

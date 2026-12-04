@@ -1,13 +1,14 @@
 package com.attendance.module.leave.service;
 
-import com.attendance.module.leave.dto.PublicHolidayDTO;
-import com.attendance.exception.AppException;
-import com.attendance.enums.ErrorCode;
-import com.attendance.module.leave.model.LeaveRequestDay;
-import com.attendance.module.leave.model.PublicHoliday;
 import com.attendance.enums.AccountStatus;
+import com.attendance.enums.CalendarExceptionDayType;
+import com.attendance.enums.ErrorCode;
+import com.attendance.exception.AppException;
+import com.attendance.module.leave.dto.PublicHolidayDTO;
+import com.attendance.module.leave.model.CalendarException;
+import com.attendance.module.leave.model.LeaveRequestDay;
+import com.attendance.module.leave.repository.CalendarExceptionRepository;
 import com.attendance.module.leave.repository.LeaveRequestDayRepository;
-import com.attendance.module.leave.repository.PublicHolidayRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,25 +24,29 @@ import java.util.stream.Collectors;
 @Slf4j
 public class PublicHolidayService {
 
-    private final PublicHolidayRepository holidayRepository;
+    private final CalendarExceptionRepository calendarExceptionRepository;
 
     @Autowired(required = false)
     private LeaveRequestDayRepository leaveRequestDayRepository;
 
     public List<PublicHolidayDTO.Response> getAllHolidays() {
-        return holidayRepository.findAllByOrderByStartDateAsc().stream()
+        return calendarExceptionRepository.findByDayTypeOrderByStartDateAsc(CalendarExceptionDayType.PUBLIC_HOLIDAY)
+                .stream()
                 .map(this::fromEntity)
                 .collect(Collectors.toList());
     }
 
     public List<PublicHolidayDTO.Response> getActiveHolidays() {
-        return holidayRepository.findByStatusOrderByStartDateAsc(AccountStatus.ACTIVE.value()).stream()
+        return calendarExceptionRepository
+                .findByDayTypeAndStatusOrderByStartDateAsc(CalendarExceptionDayType.PUBLIC_HOLIDAY, AccountStatus.ACTIVE)
+                .stream()
                 .map(this::fromEntity)
                 .collect(Collectors.toList());
     }
 
     public PublicHolidayDTO.Response getHolidayById(Long id) {
-        PublicHoliday holiday = holidayRepository.findById(id)
+        CalendarException holiday = calendarExceptionRepository.findById(id)
+                .filter(CalendarException::isPublicHoliday)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy ngày lễ với ID: " + id));
         return fromEntity(holiday);
     }
@@ -55,26 +60,28 @@ public class PublicHolidayService {
         int calculatedDays = (int) ChronoUnit.DAYS.between(request.getStartDate(), request.getEndDate()) + 1;
         int totalDays = (request.getTotalDays() != null && request.getTotalDays() > 0) ? request.getTotalDays() : calculatedDays;
 
-        PublicHoliday holiday = PublicHoliday.builder()
-                .holidayName(request.getHolidayName().trim())
+        CalendarException holiday = CalendarException.builder()
+                .title(request.getHolidayName().trim())
+                .dayType(CalendarExceptionDayType.PUBLIC_HOLIDAY)
                 .startDate(request.getStartDate())
                 .endDate(request.getEndDate())
                 .totalDays(totalDays)
-                .payMultiplier(request.getPayMultiplier())
+                .payMultiplier(request.getPayMultiplier() != null ? request.getPayMultiplier() : new java.math.BigDecimal("3.00"))
                 .isRecurringYearly(request.getIsRecurringYearly() != null ? request.getIsRecurringYearly() : false)
                 .description(request.getDescription())
                 .status(request.getStatus() != null ? AccountStatus.fromValue(request.getStatus()) : AccountStatus.ACTIVE)
                 .build();
 
-        PublicHoliday saved = holidayRepository.save(holiday);
-        log.info("Them ngay nghi le moi: {} ({} -> {})", saved.getHolidayName(), saved.getStartDate(), saved.getEndDate());
+        CalendarException saved = calendarExceptionRepository.save(holiday);
+        log.info("Them ngay nghi le moi: {} ({} -> {})", saved.getTitle(), saved.getStartDate(), saved.getEndDate());
         exemptOverlappingLeaveDays(saved);
         return fromEntity(saved);
     }
 
     @Transactional
     public PublicHolidayDTO.Response updateHoliday(Long id, PublicHolidayDTO.Request request) {
-        PublicHoliday existing = holidayRepository.findById(id)
+        CalendarException existing = calendarExceptionRepository.findById(id)
+                .filter(CalendarException::isPublicHoliday)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy ngày lễ với ID: " + id));
 
         if (request.getEndDate().isBefore(request.getStartDate())) {
@@ -84,7 +91,7 @@ public class PublicHolidayService {
         int calculatedDays = (int) ChronoUnit.DAYS.between(request.getStartDate(), request.getEndDate()) + 1;
         int totalDays = (request.getTotalDays() != null && request.getTotalDays() > 0) ? request.getTotalDays() : calculatedDays;
 
-        existing.setHolidayName(request.getHolidayName().trim());
+        existing.setTitle(request.getHolidayName().trim());
         existing.setStartDate(request.getStartDate());
         existing.setEndDate(request.getEndDate());
         existing.setTotalDays(totalDays);
@@ -99,31 +106,32 @@ public class PublicHolidayService {
             existing.setStatus(AccountStatus.fromValue(request.getStatus()));
         }
 
-        PublicHoliday updated = holidayRepository.save(existing);
-        log.info("Cap nhat ngay nghi le: ID {} - {}", updated.getId(), updated.getHolidayName());
+        CalendarException updated = calendarExceptionRepository.save(existing);
+        log.info("Cap nhat ngay nghi le: ID {} - {}", updated.getId(), updated.getTitle());
         exemptOverlappingLeaveDays(updated);
         return fromEntity(updated);
     }
 
     @Transactional
     public void deleteHoliday(Long id) {
-        PublicHoliday existing = holidayRepository.findById(id)
+        CalendarException existing = calendarExceptionRepository.findById(id)
+                .filter(CalendarException::isPublicHoliday)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy ngày lễ với ID: " + id));
-        holidayRepository.delete(existing);
-        log.info("Xoa ngay nghi le: ID {} - {}", id, existing.getHolidayName());
+        calendarExceptionRepository.delete(existing);
+        log.info("Xoa ngay nghi le: ID {} - {}", id, existing.getTitle());
     }
 
     /**
-     * Đồng bộ tự động các ngày nghỉ Lễ / Tết từ văn bản Thông báo ({@code policies}) sang bảng {@code public_holidays}
-     * thông qua khóa ngoại nullable {@code source_policy_id}.
+     * Đồng bộ tự động các ngày nghỉ Lễ / Tết từ văn bản Thông báo ({@code policies}) sang bảng {@code calendar_exceptions}
+     * với {@code day_type = PUBLIC_HOLIDAY} thông qua khóa ngoại nullable {@code source_policy_id}.
      * Chỉ chạm các bản ghi gắn {@code source_policy_id = policy.getId()}; giữ nguyên các bản ghi nhập tay ({@code NULL}).
      */
     @Transactional
-    public List<PublicHoliday> syncFromPolicy(com.attendance.module.system.model.Policy policy) {
+    public List<CalendarException> syncFromPolicy(com.attendance.module.system.model.Policy policy) {
         if (policy == null || policy.getId() == null) {
             return List.of();
         }
-        holidayRepository.deleteBySourcePolicyId(policy.getId());
+        calendarExceptionRepository.deleteBySourcePolicyIdAndDayType(policy.getId(), CalendarExceptionDayType.PUBLIC_HOLIDAY);
         if (!Boolean.TRUE.equals(policy.getIsActive())) {
             return List.of();
         }
@@ -131,15 +139,16 @@ public class PublicHolidayService {
         if (ranges.isEmpty()) {
             return List.of();
         }
-        List<PublicHoliday> toSave = new java.util.ArrayList<>(ranges.size());
+        List<CalendarException> toSave = new java.util.ArrayList<>(ranges.size());
         for (java.time.LocalDate[] range : ranges) {
             java.time.LocalDate start = range[0];
             java.time.LocalDate end = range[1];
             int totalDays = (int) ChronoUnit.DAYS.between(start, end) + 1;
-            PublicHoliday h = PublicHoliday.builder()
-                    .holidayName(policy.getTitle() != null && !policy.getTitle().isBlank()
+            CalendarException h = CalendarException.builder()
+                    .title(policy.getTitle() != null && !policy.getTitle().isBlank()
                             ? policy.getTitle().trim()
                             : "Nghỉ lễ theo thông báo #" + policy.getId())
+                    .dayType(CalendarExceptionDayType.PUBLIC_HOLIDAY)
                     .startDate(start)
                     .endDate(end)
                     .totalDays(totalDays)
@@ -151,10 +160,10 @@ public class PublicHolidayService {
                     .build();
             toSave.add(h);
         }
-        List<PublicHoliday> saved = holidayRepository.saveAll(toSave);
-        log.info("Đã đồng bộ {} kỳ nghỉ lễ vào public_holidays từ Policy id={} ('{}')",
+        List<CalendarException> saved = calendarExceptionRepository.saveAll(toSave);
+        log.info("Đã đồng bộ {} kỳ nghỉ lễ vào calendar_exceptions từ Policy id={} ('{}')",
                 saved.size(), policy.getId(), policy.getTitle());
-        for (PublicHoliday h : saved) {
+        for (CalendarException h : saved) {
             exemptOverlappingLeaveDays(h);
         }
         return saved;
@@ -166,8 +175,9 @@ public class PublicHolidayService {
      * để hoàn lại quỹ phép năm ngay lập tức.
      */
     @Transactional
-    public int exemptOverlappingLeaveDays(PublicHoliday holiday) {
+    public int exemptOverlappingLeaveDays(CalendarException holiday) {
         if (leaveRequestDayRepository == null || holiday == null
+                || !holiday.isPublicHoliday()
                 || holiday.getStatus() != AccountStatus.ACTIVE
                 || holiday.getStartDate() == null || holiday.getEndDate() == null) {
             return 0;
@@ -183,7 +193,7 @@ public class PublicHolidayService {
         }
         leaveRequestDayRepository.saveAll(overlapping);
         log.info("Đã tự động miễn trừ và hoàn quỹ phép cho {} ngày nghỉ phép trùng ngày lễ '{}' ({} -> {})",
-                overlapping.size(), holiday.getHolidayName(), holiday.getStartDate(), holiday.getEndDate());
+                overlapping.size(), holiday.getTitle(), holiday.getStartDate(), holiday.getEndDate());
         return overlapping.size();
     }
 
@@ -195,26 +205,26 @@ public class PublicHolidayService {
     ) {}
 
     @Transactional(readOnly = true)
-    public List<PublicHoliday> findBySourcePolicyId(Long policyId) {
+    public List<CalendarException> findBySourcePolicyId(Long policyId) {
         if (policyId == null) return List.of();
-        return holidayRepository.findBySourcePolicyId(policyId);
+        return calendarExceptionRepository.findBySourcePolicyIdAndDayType(policyId, CalendarExceptionDayType.PUBLIC_HOLIDAY);
     }
 
     /**
-     * Đồng bộ danh sách ngày nghỉ lễ đã được HR xem review & chỉnh sửa trên giao diện vào bảng {@code public_holidays}
+     * Đồng bộ danh sách ngày nghỉ lễ đã được HR xem review & chỉnh sửa trên giao diện vào bảng {@code calendar_exceptions}
      * gắn {@code source_policy_id = policyId}. Giữ nguyên các bản ghi nhập tay ({@code source_policy_id IS NULL})
      * và tự động hoàn quỹ phép năm nếu có đơn nghỉ phép trùng ngày lễ mới.
      */
     @Transactional
-    public List<PublicHoliday> syncReviewedHolidays(Long policyId, boolean policyActive, List<ReviewedHolidayItem> items) {
+    public List<CalendarException> syncReviewedHolidays(Long policyId, boolean policyActive, List<ReviewedHolidayItem> items) {
         if (policyId == null) {
             return List.of();
         }
-        holidayRepository.deleteBySourcePolicyId(policyId);
+        calendarExceptionRepository.deleteBySourcePolicyIdAndDayType(policyId, CalendarExceptionDayType.PUBLIC_HOLIDAY);
         if (!policyActive || items == null || items.isEmpty()) {
             return List.of();
         }
-        List<PublicHoliday> toSave = new java.util.ArrayList<>(items.size());
+        List<CalendarException> toSave = new java.util.ArrayList<>(items.size());
         for (ReviewedHolidayItem item : items) {
             if (item == null || item.startDate() == null) continue;
             java.time.LocalDate start = item.startDate();
@@ -225,10 +235,11 @@ public class PublicHolidayService {
                 end = tmp;
             }
             int totalDays = (int) ChronoUnit.DAYS.between(start, end) + 1;
-            PublicHoliday h = PublicHoliday.builder()
-                    .holidayName(item.holidayName() != null && !item.holidayName().isBlank()
+            CalendarException h = CalendarException.builder()
+                    .title(item.holidayName() != null && !item.holidayName().isBlank()
                             ? item.holidayName().trim()
                             : "Nghỉ lễ theo thông báo #" + policyId)
+                    .dayType(CalendarExceptionDayType.PUBLIC_HOLIDAY)
                     .startDate(start)
                     .endDate(end)
                     .totalDays(totalDays)
@@ -243,9 +254,9 @@ public class PublicHolidayService {
         if (toSave.isEmpty()) {
             return List.of();
         }
-        List<PublicHoliday> saved = holidayRepository.saveAll(toSave);
-        log.info("Đã đồng bộ {} kỳ nghỉ lễ (HR đã review) vào public_holidays từ Policy id={}", saved.size(), policyId);
-        for (PublicHoliday h : saved) {
+        List<CalendarException> saved = calendarExceptionRepository.saveAll(toSave);
+        log.info("Đã đồng bộ {} kỳ nghỉ lễ (HR đã review) vào calendar_exceptions từ Policy id={}", saved.size(), policyId);
+        for (CalendarException h : saved) {
             exemptOverlappingLeaveDays(h);
         }
         return saved;
@@ -256,7 +267,7 @@ public class PublicHolidayService {
         if (policyId == null) {
             return;
         }
-        holidayRepository.deleteBySourcePolicyId(policyId);
+        calendarExceptionRepository.deleteBySourcePolicyIdAndDayType(policyId, CalendarExceptionDayType.PUBLIC_HOLIDAY);
         log.info("Đã gỡ các kỳ nghỉ lễ liên kết với Policy id={}", policyId);
     }
 
@@ -351,10 +362,10 @@ public class PublicHolidayService {
         return normalized.replaceAll("\\p{InCombiningDiacriticalMarks}+", "").replace('đ', 'd').replace('Đ', 'd');
     }
 
-    public PublicHolidayDTO.Response fromEntity(PublicHoliday entity) {
+    public PublicHolidayDTO.Response fromEntity(CalendarException entity) {
         return PublicHolidayDTO.Response.builder()
                 .id(entity.getId())
-                .holidayName(entity.getHolidayName())
+                .holidayName(entity.getTitle())
                 .startDate(entity.getStartDate())
                 .endDate(entity.getEndDate())
                 .totalDays(entity.getTotalDays())

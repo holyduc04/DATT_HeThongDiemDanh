@@ -12,9 +12,9 @@ import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.leave.model.LeaveRequest;
 import com.attendance.module.leave.model.LeaveRequestDay;
-import com.attendance.module.leave.model.PublicHoliday;
+import com.attendance.module.leave.model.CalendarException;
+import com.attendance.module.leave.repository.CalendarExceptionRepository;
 import com.attendance.module.leave.repository.LeaveRequestRepository;
-import com.attendance.module.leave.repository.PublicHolidayRepository;
 import com.attendance.module.leave.service.OvertimePolicyService;
 import com.attendance.module.leave.service.OvertimeSnapshotService;
 import com.attendance.module.leave.service.WorkingDayService;
@@ -58,7 +58,7 @@ public class DailyTimesheetSnapshotService {
     private final AttendanceRepository attendanceRepository;
     private final LeaveRequestRepository leaveRepository;
     private final AttendanceCorrectionRepository correctionRepository;
-    private final PublicHolidayRepository holidayRepository;
+    private final CalendarExceptionRepository calendarExceptionRepository;
     private final WorkingDayService workingDayService;
     private final AttendanceService attendanceService;
     private final OvertimePolicyService overtimePolicyService;
@@ -101,7 +101,7 @@ public class DailyTimesheetSnapshotService {
                 .collect(Collectors.toMap(EmploymentProfile::getUserId, Function.identity()));
         Map<Long, User> users = userRepository.findAll().stream()
                 .collect(Collectors.toMap(User::getId, Function.identity()));
-        List<PublicHoliday> holidays = holidayRepository.findAll();
+        List<CalendarException> holidays = calendarExceptionRepository.findByDayTypeOrderByStartDateAsc(CalendarExceptionDayType.PUBLIC_HOLIDAY);
 
         Set<Long> candidates = new TreeSet<>();
         // Every employment interval overlapping this period must be reconciled, even if no
@@ -477,20 +477,8 @@ public class DailyTimesheetSnapshotService {
         return duration - breakMinutes;
     }
 
-    private boolean isHoliday(LocalDate date, List<PublicHoliday> holidays) {
-        return holidays.stream().filter(h -> h.getStatus() == AccountStatus.ACTIVE)
-                .anyMatch(h -> {
-                    if (h.getStartDate() == null || h.getEndDate() == null) return false;
-                    if (Boolean.TRUE.equals(h.getIsRecurringYearly())) {
-                        MonthDay current = MonthDay.from(date);
-                        MonthDay start = MonthDay.from(h.getStartDate());
-                        MonthDay end = MonthDay.from(h.getEndDate());
-                        return start.compareTo(end) <= 0
-                                ? current.compareTo(start) >= 0 && current.compareTo(end) <= 0
-                                : current.compareTo(start) >= 0 || current.compareTo(end) <= 0;
-                    }
-                    return !date.isBefore(h.getStartDate()) && !date.isAfter(h.getEndDate());
-                });
+    private boolean isHoliday(LocalDate date, List<CalendarException> holidays) {
+        return holidays.stream().anyMatch(h -> h != null && h.isPublicHoliday() && h.matchesDate(date));
     }
 
     private BigDecimal sum(List<TimesheetDailyLine> days, Function<TimesheetDailyLine, BigDecimal> getter) {

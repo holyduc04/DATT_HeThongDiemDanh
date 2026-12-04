@@ -138,7 +138,7 @@ public class PayrollQueryTool implements ChatbotTool, DomainContextContributor {
             if (!holidaysInMonth.isEmpty()) {
                 out.put("publicHolidaysInMonth", holidaysInMonth.stream()
                         .map(h -> Map.of(
-                                "name", h.getHolidayName(),
+                                "name", h.getTitle(),
                                 "startDate", h.getStartDate().toString(),
                                 "endDate", h.getEndDate().toString(),
                                 "paidHoliday", true

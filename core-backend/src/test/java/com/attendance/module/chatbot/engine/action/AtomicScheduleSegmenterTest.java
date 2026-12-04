@@ -1,8 +1,9 @@
 package com.attendance.module.chatbot.engine.action;
 
 import com.attendance.enums.AccountStatus;
-import com.attendance.module.leave.model.PublicHoliday;
-import com.attendance.module.leave.repository.PublicHolidayRepository;
+import com.attendance.enums.CalendarExceptionDayType;
+import com.attendance.module.leave.model.CalendarException;
+import com.attendance.module.leave.repository.CalendarExceptionRepository;
 import com.attendance.module.leave.service.WorkingDayService;
 import com.attendance.module.schedule.model.Shift;
 import com.attendance.module.schedule.model.UserShiftSchedule;
@@ -31,7 +32,7 @@ class AtomicScheduleSegmenterTest {
     private UserShiftScheduleRepository scheduleRepository;
 
     @Mock
-    private PublicHolidayRepository holidayRepository;
+    private CalendarExceptionRepository calendarExceptionRepository;
 
     @Mock
     private WorkingDayService workingDayService;
@@ -70,7 +71,8 @@ class AtomicScheduleSegmenterTest {
 
         when(scheduleRepository.findByUserIdAndScheduleDateBetween(eq(userId), eq(Date.valueOf(monday)), eq(Date.valueOf(wednesday))))
                 .thenReturn(List.of(schedMon, schedWed));
-        when(holidayRepository.findAllByOrderByStartDateAsc()).thenReturn(List.of());
+        when(calendarExceptionRepository.findByDayTypeOrderByStartDateAsc(CalendarExceptionDayType.PUBLIC_HOLIDAY))
+                .thenReturn(List.of());
 
         SlicingResult result = segmenter.slice(userId, monday, wednesday);
 
@@ -94,14 +96,16 @@ class AtomicScheduleSegmenterTest {
         LocalDate start = LocalDate.of(2026, 9, 1);
         LocalDate end = LocalDate.of(2026, 9, 3);
 
-        PublicHoliday holiday = new PublicHoliday();
+        CalendarException holiday = new CalendarException();
         holiday.setId(1L);
-        holiday.setHolidayName("Quốc khánh 2/9");
+        holiday.setTitle("Quốc khánh 2/9");
+        holiday.setDayType(CalendarExceptionDayType.PUBLIC_HOLIDAY);
         holiday.setStartDate(LocalDate.of(2026, 9, 2));
         holiday.setEndDate(LocalDate.of(2026, 9, 2));
         holiday.setStatus(AccountStatus.ACTIVE);
 
-        when(holidayRepository.findAllByOrderByStartDateAsc()).thenReturn(List.of(holiday));
+        when(calendarExceptionRepository.findByDayTypeOrderByStartDateAsc(CalendarExceptionDayType.PUBLIC_HOLIDAY))
+                .thenReturn(List.of(holiday));
 
         // Chưa có lịch ca phân bổ -> fallback sang workingDayService
         when(workingDayService.isWorkingDay(any(LocalDate.class))).thenReturn(true);
@@ -120,7 +124,8 @@ class AtomicScheduleSegmenterTest {
     @DisplayName("Ngoại lệ: Toàn bộ khoảng thời gian yêu cầu đều là ngày nghỉ ca -> isAllHoles = true")
     void testHolePunching_AllHoles() {
         LocalDate sunday = LocalDate.of(2026, 11, 15);
-        when(holidayRepository.findAllByOrderByStartDateAsc()).thenReturn(List.of());
+        when(calendarExceptionRepository.findByDayTypeOrderByStartDateAsc(CalendarExceptionDayType.PUBLIC_HOLIDAY))
+                .thenReturn(List.of());
         when(workingDayService.isWorkingDay(sunday)).thenReturn(false);
 
         SlicingResult result = segmenter.slice(userId, sunday, sunday);

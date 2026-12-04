@@ -2,13 +2,14 @@ package com.attendance.module.leave.service;
 
 import com.attendance.enums.AccountStatus;
 import com.attendance.enums.ApprovalStatus;
+import com.attendance.enums.CalendarExceptionDayType;
 import com.attendance.enums.ErrorCode;
 import com.attendance.exception.AppException;
 import com.attendance.module.attendance.model.Attendance;
 import com.attendance.module.auth.model.User;
+import com.attendance.module.leave.model.CalendarException;
 import com.attendance.module.leave.model.LeaveRequest;
-import com.attendance.module.leave.model.PublicHoliday;
-import com.attendance.module.leave.repository.PublicHolidayRepository;
+import com.attendance.module.leave.repository.CalendarExceptionRepository;
 import com.attendance.module.schedule.model.Shift;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -41,7 +42,7 @@ class OvertimeSnapshotAndPolicyTest {
     private JdbcTemplate jdbcTemplate;
 
     @Mock
-    private PublicHolidayRepository holidayRepository;
+    private CalendarExceptionRepository holidayRepository;
 
     @Mock
     private WorkingDayService workingDayService;
@@ -386,15 +387,17 @@ class OvertimeSnapshotAndPolicyTest {
         @DisplayName("Kiểm tra DayType: HOLIDAY ưu tiên số 1, sau đó đến WORKDAY / REST_DAY")
         void testDayTypeResolution() {
             LocalDate nationalHoliday = LocalDate.of(2026, 9, 2);
-            PublicHoliday holiday = PublicHoliday.builder()
-                    .holidayName("Quốc Khánh")
+            CalendarException holiday = CalendarException.builder()
+                    .title("Quốc Khánh")
+                    .dayType(CalendarExceptionDayType.PUBLIC_HOLIDAY)
                     .status(AccountStatus.ACTIVE)
                     .startDate(nationalHoliday)
                     .endDate(nationalHoliday)
                     .isRecurringYearly(true)
                     .build();
 
-            when(holidayRepository.findAll()).thenReturn(List.of(holiday));
+            when(holidayRepository.findByDayTypeOrderByStartDateAsc(CalendarExceptionDayType.PUBLIC_HOLIDAY))
+                    .thenReturn(List.of(holiday));
             assertThat(realPolicyService.dayType(nationalHoliday)).isEqualTo("HOLIDAY");
 
             LocalDate ordinaryDay = LocalDate.of(2026, 11, 10);
@@ -413,7 +416,7 @@ class OvertimeSnapshotAndPolicyTest {
             LocalDateTime startAt = LocalDateTime.of(2026, 11, 10, 20, 0);
             LocalDateTime endAt = LocalDateTime.of(2026, 11, 10, 23, 0); // Vắt qua 22:00 (có cả DAY và NIGHT)
 
-            when(holidayRepository.findAll()).thenReturn(Collections.emptyList());
+            when(holidayRepository.findByDayTypeOrderByStartDateAsc(CalendarExceptionDayType.PUBLIC_HOLIDAY)).thenReturn(Collections.emptyList());
             when(workingDayService.isWorkingDay(any(LocalDate.class))).thenReturn(true);
 
             // Giả lập trả về chính sách hợp lệ cho cả DAY và NIGHT
@@ -432,7 +435,7 @@ class OvertimeSnapshotAndPolicyTest {
             LocalDateTime startAt = LocalDateTime.of(2026, 11, 10, 21, 0);
             LocalDateTime endAt = LocalDateTime.of(2026, 11, 10, 23, 0); // Có cả 21-22 (DAY) và 22-23 (NIGHT)
 
-            when(holidayRepository.findAll()).thenReturn(Collections.emptyList());
+            when(holidayRepository.findByDayTypeOrderByStartDateAsc(CalendarExceptionDayType.PUBLIC_HOLIDAY)).thenReturn(Collections.emptyList());
             when(workingDayService.isWorkingDay(any(LocalDate.class))).thenReturn(true);
 
             // Lần 1 (DAY): Có chính sách; Lần 2 (NIGHT): Rỗng (thiếu chính sách)

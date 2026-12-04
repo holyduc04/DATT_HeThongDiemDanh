@@ -1,14 +1,15 @@
 package com.attendance.module.chatbot.engine.action;
 
 import com.attendance.enums.AccountStatus;
+import com.attendance.enums.CalendarExceptionDayType;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.chatbot.engine.action.contract.LeaveRequestContract;
+import com.attendance.module.leave.model.CalendarException;
 import com.attendance.module.leave.model.LeaveRequest;
 import com.attendance.module.leave.model.LeaveRequestDay;
-import com.attendance.module.leave.model.PublicHoliday;
+import com.attendance.module.leave.repository.CalendarExceptionRepository;
 import com.attendance.module.leave.repository.LeaveRequestDayRepository;
 import com.attendance.module.leave.repository.LeaveRequestRepository;
-import com.attendance.module.leave.repository.PublicHolidayRepository;
 import com.attendance.module.leave.service.AnnualLeaveService;
 import com.attendance.module.leave.service.PublicHolidayService;
 import com.attendance.module.leave.service.WorkingDayService;
@@ -40,9 +41,10 @@ class MultiRangeLeaveActionTest {
         LocalDate thu = LocalDate.of(2026, 12, 3);
         LocalDate fri = LocalDate.of(2026, 12, 4);
 
-        PublicHoliday thuHoliday = PublicHoliday.builder()
+        CalendarException thuHoliday = CalendarException.builder()
                 .id(101L)
-                .holidayName("Thông báo nghỉ lễ đột xuất 03/12")
+                .title("Thông báo nghỉ lễ đột xuất 03/12")
+                .dayType(CalendarExceptionDayType.PUBLIC_HOLIDAY)
                 .startDate(thu)
                 .endDate(thu)
                 .totalDays(1)
@@ -56,8 +58,9 @@ class MultiRangeLeaveActionTest {
         when(scheduleRepo.findByUserIdAndScheduleDateBetween(eq(1L), any(Date.class), any(Date.class)))
                 .thenReturn(List.of());
 
-        PublicHolidayRepository holidayRepo = mock(PublicHolidayRepository.class);
-        when(holidayRepo.findAllByOrderByStartDateAsc()).thenReturn(List.of(thuHoliday));
+        CalendarExceptionRepository holidayRepo = mock(CalendarExceptionRepository.class);
+        when(holidayRepo.findByDayTypeOrderByStartDateAsc(CalendarExceptionDayType.PUBLIC_HOLIDAY))
+                .thenReturn(List.of(thuHoliday));
 
         WorkingDayService workingDayService = mock(WorkingDayService.class);
         when(workingDayService.isWorkingDay(any(LocalDate.class))).thenAnswer(inv -> {
@@ -110,9 +113,10 @@ class MultiRangeLeaveActionTest {
     @Test
     void requestingLeaveSolelyOnPublicHolidayReturnsNoActionNeededAndProtectsBalance() {
         LocalDate thu = LocalDate.of(2026, 12, 3);
-        PublicHoliday thuHoliday = PublicHoliday.builder()
+        CalendarException thuHoliday = CalendarException.builder()
                 .id(102L)
-                .holidayName("Nghỉ lễ 03/12")
+                .title("Nghỉ lễ 03/12")
+                .dayType(CalendarExceptionDayType.PUBLIC_HOLIDAY)
                 .startDate(thu)
                 .endDate(thu)
                 .totalDays(1)
@@ -122,8 +126,9 @@ class MultiRangeLeaveActionTest {
 
         UserShiftScheduleRepository scheduleRepo = mock(UserShiftScheduleRepository.class);
         when(scheduleRepo.findByUserIdAndScheduleDateBetween(eq(1L), any(Date.class), any(Date.class))).thenReturn(List.of());
-        PublicHolidayRepository holidayRepo = mock(PublicHolidayRepository.class);
-        when(holidayRepo.findAllByOrderByStartDateAsc()).thenReturn(List.of(thuHoliday));
+        CalendarExceptionRepository holidayRepo = mock(CalendarExceptionRepository.class);
+        when(holidayRepo.findByDayTypeOrderByStartDateAsc(CalendarExceptionDayType.PUBLIC_HOLIDAY))
+                .thenReturn(List.of(thuHoliday));
         WorkingDayService workingDayService = mock(WorkingDayService.class);
         when(workingDayService.isWorkingDay(thu)).thenReturn(true);
         AnnualLeaveService annualLeaveService = mock(AnnualLeaveService.class);
@@ -157,8 +162,8 @@ class MultiRangeLeaveActionTest {
 
         UserShiftScheduleRepository scheduleRepo = mock(UserShiftScheduleRepository.class);
         when(scheduleRepo.findByUserIdAndScheduleDateBetween(eq(1L), any(Date.class), any(Date.class))).thenReturn(List.of());
-        PublicHolidayRepository holidayRepo = mock(PublicHolidayRepository.class);
-        when(holidayRepo.findAllByOrderByStartDateAsc()).thenReturn(List.of());
+        CalendarExceptionRepository holidayRepo = mock(CalendarExceptionRepository.class);
+        when(holidayRepo.findByDayTypeOrderByStartDateAsc(CalendarExceptionDayType.PUBLIC_HOLIDAY)).thenReturn(List.of());
         WorkingDayService workingDayService = mock(WorkingDayService.class);
         when(workingDayService.isWorkingDay(any(LocalDate.class))).thenReturn(true);
         AnnualLeaveService annualLeaveService = mock(AnnualLeaveService.class);
@@ -199,8 +204,8 @@ class MultiRangeLeaveActionTest {
 
         UserShiftScheduleRepository scheduleRepo = mock(UserShiftScheduleRepository.class);
         when(scheduleRepo.findByUserIdAndScheduleDateBetween(eq(1L), any(Date.class), any(Date.class))).thenReturn(List.of());
-        PublicHolidayRepository holidayRepo = mock(PublicHolidayRepository.class);
-        when(holidayRepo.findAllByOrderByStartDateAsc()).thenReturn(List.of());
+        CalendarExceptionRepository holidayRepo = mock(CalendarExceptionRepository.class);
+        when(holidayRepo.findByDayTypeOrderByStartDateAsc(CalendarExceptionDayType.PUBLIC_HOLIDAY)).thenReturn(List.of());
         WorkingDayService workingDayService = mock(WorkingDayService.class);
         when(workingDayService.isWorkingDay(any(LocalDate.class))).thenReturn(true);
         AnnualLeaveService annualLeaveService = mock(AnnualLeaveService.class);
@@ -229,7 +234,7 @@ class MultiRangeLeaveActionTest {
     @Test
     void syncingHolidayAfterLeaveSubmittedAutomaticallyRefundsAnnualLeaveDays() {
         LocalDate thu = LocalDate.of(2026, 12, 3);
-        PublicHolidayRepository holidayRepo = mock(PublicHolidayRepository.class);
+        CalendarExceptionRepository holidayRepo = mock(CalendarExceptionRepository.class);
         when(holidayRepo.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
 
         LeaveRequest req = new LeaveRequest();
@@ -255,7 +260,7 @@ class MultiRangeLeaveActionTest {
                 .isActive(true)
                 .build();
 
-        List<PublicHoliday> synced = holidayService.syncFromPolicy(holidayPolicy);
+        List<CalendarException> synced = holidayService.syncFromPolicy(holidayPolicy);
         assertEquals(1, synced.size());
         assertEquals(false, day.getCountsAgainstPeriod());
         assertEquals("HOLIDAY_EXEMPT", day.getPayType());

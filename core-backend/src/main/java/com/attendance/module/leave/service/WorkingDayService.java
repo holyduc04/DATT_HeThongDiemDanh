@@ -1,10 +1,9 @@
 package com.attendance.module.leave.service;
 
 import com.attendance.enums.AccountStatus;
-import com.attendance.module.leave.model.PublicHoliday;
-import com.attendance.module.leave.model.WorkingDayOverride;
-import com.attendance.module.leave.repository.PublicHolidayRepository;
-import com.attendance.module.leave.repository.WorkingDayOverrideRepository;
+import com.attendance.enums.CalendarExceptionDayType;
+import com.attendance.module.leave.model.CalendarException;
+import com.attendance.module.leave.repository.CalendarExceptionRepository;
 import com.attendance.module.system.model.Policy;
 import com.attendance.module.system.repository.PolicyRepository;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,10 +34,12 @@ public class WorkingDayService {
     private PolicyRepository policyRepository;
 
     @Autowired(required = false)
-    private PublicHolidayRepository publicHolidayRepository;
+    private CalendarExceptionRepository calendarExceptionRepository;
 
-    @Autowired(required = false)
-    private WorkingDayOverrideRepository workingDayOverrideRepository;
+    private static final List<CalendarExceptionDayType> OVERRIDE_TYPES = List.of(
+            CalendarExceptionDayType.COMPENSATORY_WORKDAY,
+            CalendarExceptionDayType.COMPENSATORY_OFF
+    );
 
     @Autowired
     public WorkingDayService(@Value("${attendance.working-days:1,2,3,4,5}") String workingDaysProp) {
@@ -55,26 +56,26 @@ public class WorkingDayService {
         this.policyRepository = policyRepository;
     }
 
-    public WorkingDayService(String workingDaysProp, PolicyRepository policyRepository, PublicHolidayRepository publicHolidayRepository) {
+    public WorkingDayService(String workingDaysProp, PolicyRepository policyRepository, CalendarExceptionRepository calendarExceptionRepository) {
         this(workingDaysProp);
         this.policyRepository = policyRepository;
-        this.publicHolidayRepository = publicHolidayRepository;
+        this.calendarExceptionRepository = calendarExceptionRepository;
     }
 
     /**
      * Xác định một ngày có phải là ngày làm việc tiêu chuẩn hay không:
-     * 1. Ưu tiên bảng có cấu trúc {@code working_day_overrides} (do HR review & đồng bộ từ thông báo làm bù / Thứ 7).
+     * 1. Ưu tiên bản ghi điều chỉnh có cấu trúc trong {@code calendar_exceptions} ({@code COMPENSATORY_WORKDAY}/{@code COMPENSATORY_OFF}).
      * 2. Mặc định Thứ 2 -> Thứ 6 (1..5). Thứ 7 và Chủ Nhật mặc định là ngày nghỉ hàng tuần.
-     * 3. Fallback tương thích ngược cho Thứ 7 nếu có thông báo cũ chưa chuyển sang {@code working_day_overrides}.
+     * 3. Fallback tương thích ngược cho Thứ 7 nếu có thông báo cũ chưa đồng bộ sang {@code calendar_exceptions}.
      */
     public boolean isWorkingDay(LocalDate date) {
         if (date == null) {
             return false;
         }
-        if (workingDayOverrideRepository != null) {
-            List<WorkingDayOverride> overrides = workingDayOverrideRepository.findByWorkDate(date);
+        if (calendarExceptionRepository != null) {
+            List<CalendarException> overrides = calendarExceptionRepository.findActiveOverridesOnDate(OVERRIDE_TYPES, date);
             if (overrides != null && !overrides.isEmpty()) {
-                return Boolean.TRUE.equals(overrides.get(overrides.size() - 1).getIsWorkingDay());
+                return overrides.get(overrides.size() - 1).isCompensatoryWorkday();
             }
         }
         if (workingDays.contains(date.getDayOfWeek())) {
@@ -87,18 +88,18 @@ public class WorkingDayService {
     }
 
     /**
-     * Kiểm tra một ngày có nằm trong kỳ nghỉ Lễ / Tết đang ACTIVE của bảng {@code public_holidays} hay không
+     * Kiểm tra một ngày có nằm trong kỳ nghỉ Lễ / Tết ({@code PUBLIC_HOLIDAY}) đang ACTIVE của bảng {@code calendar_exceptions} hay không
      * (hỗ trợ cả ngày lễ cố định theo năm lẫn ngày lễ lặp hàng năm {@code isRecurringYearly = true}).
      */
-    public Optional<PublicHoliday> findActiveHoliday(LocalDate date) {
-        if (date == null || publicHolidayRepository == null) {
+    public Optional<CalendarException> findActiveHoliday(LocalDate date) {
+        if (date == null || calendarExceptionRepository == null) {
             return Optional.empty();
         }
-        List<PublicHoliday> all = publicHolidayRepository.findAllByOrderByStartDateAsc();
+        List<CalendarException> all = calendarExceptionRepository.findByDayTypeOrderByStartDateAsc(CalendarExceptionDayType.PUBLIC_HOLIDAY);
         if (all == null || all.isEmpty()) {
             return Optional.empty();
         }
-        for (PublicHoliday h : all) {
+        for (CalendarException h : all) {
             if (matchesActiveHoliday(date, h)) {
                 return Optional.of(h);
             }
@@ -106,18 +107,18 @@ public class WorkingDayService {
         return Optional.empty();
     }
 
-    public List<PublicHoliday> findActiveHolidaysInMonth(int month, int year) {
-        if (publicHolidayRepository == null) {
+    public List<CalendarException> findActiveHolidaysInMonth(int month, int year) {
+        if (calendarExceptionRepository == null) {
             return List.of();
         }
-        List<PublicHoliday> all = publicHolidayRepository.findAllByOrderByStartDateAsc();
+        List<CalendarException> all = calendarExceptionRepository.findByDayTypeOrderByStartDateAsc(CalendarExceptionDayType.PUBLIC_HOLIDAY);
         if (all == null || all.isEmpty()) {
             return List.of();
         }
         YearMonth ym = YearMonth.of(year, month);
-        List<PublicHoliday> matched = new ArrayList<>();
-        for (PublicHoliday h : all) {
-            if (h == null || h.getStatus() != AccountStatus.ACTIVE) continue;
+        List<CalendarException> matched = new ArrayList<>();
+        for (CalendarException h : all) {
+            if (h == null || !h.isPublicHoliday() || h.getStatus() != AccountStatus.ACTIVE) continue;
             for (LocalDate d = ym.atDay(1); !d.isAfter(ym.atEndOfMonth()); d = d.plusDays(1)) {
                 if (matchesActiveHoliday(d, h)) {
                     matched.add(h);
@@ -165,11 +166,11 @@ public class WorkingDayService {
         }
     }
 
-    public Optional<WorkingDayOverride> findWorkingDayOverride(LocalDate date) {
-        if (date == null || workingDayOverrideRepository == null) {
+    public Optional<CalendarException> findWorkingDayOverride(LocalDate date) {
+        if (date == null || calendarExceptionRepository == null) {
             return Optional.empty();
         }
-        List<WorkingDayOverride> overrides = workingDayOverrideRepository.findByWorkDate(date);
+        List<CalendarException> overrides = calendarExceptionRepository.findActiveOverridesOnDate(OVERRIDE_TYPES, date);
         if (overrides == null || overrides.isEmpty()) {
             return Optional.empty();
         }
@@ -198,12 +199,12 @@ public class WorkingDayService {
             return new UserDayClassification(UserDayStatus.WEEKLY_REST, true, false, false, "Chưa xác định", null, List.of());
         }
 
-        Optional<PublicHoliday> holidayOpt = findActiveHoliday(date);
-        Optional<WorkingDayOverride> overrideOpt = findWorkingDayOverride(date);
-        boolean isSwapOff = overrideOpt.isPresent() && Boolean.FALSE.equals(overrideOpt.get().getIsWorkingDay());
-        boolean isMakeupWorkday = (overrideOpt.isPresent() && Boolean.TRUE.equals(overrideOpt.get().getIsWorkingDay()))
+        Optional<CalendarException> holidayOpt = findActiveHoliday(date);
+        Optional<CalendarException> overrideOpt = findWorkingDayOverride(date);
+        boolean isSwapOff = overrideOpt.isPresent() && overrideOpt.get().isCompensatoryOff();
+        boolean isMakeupWorkday = (overrideOpt.isPresent() && overrideOpt.get().isCompensatoryWorkday())
                 || (date.getDayOfWeek() == DayOfWeek.SATURDAY && isScheduledWorkingSaturdayByPolicy(date));
-        String makeupNote = overrideOpt.map(WorkingDayOverride::getReason).orElse(null);
+        String makeupNote = overrideOpt.map(CalendarException::getTitle).orElse(null);
 
         // Xác định tầng gốc (Tầng 4 — lịch làm việc/ca gốc nếu không bị tầng trên ghi đè)
         UserDayStatus baseStatus;
@@ -234,7 +235,7 @@ public class WorkingDayService {
         // Xây dựng ngăn xếp đầy đủ các tầng từ cao -> gốc (tầng đầu tiên là tầng đang có hiệu lực)
         List<DayLayer> layers = new ArrayList<>();
         if (holidayOpt.isPresent()) {
-            String hDetail = "Nghỉ lễ hưởng nguyên lương" + (holidayOpt.get().getHolidayName() != null ? " (" + holidayOpt.get().getHolidayName() + ")" : "");
+            String hDetail = "Nghỉ lễ hưởng nguyên lương" + (holidayOpt.get().getTitle() != null ? " (" + holidayOpt.get().getTitle() + ")" : "");
             layers.add(new DayLayer(1, UserDayStatus.PUBLIC_HOLIDAY.name(), layers.isEmpty(), hDetail));
         }
         if (isSwapOff) {
@@ -250,7 +251,7 @@ public class WorkingDayService {
         if (holidayOpt.isPresent()) {
             return new UserDayClassification(
                     UserDayStatus.PUBLIC_HOLIDAY, true, true, false,
-                    "Nghỉ lễ hưởng nguyên lương", holidayOpt.get().getHolidayName(), layers
+                    "Nghỉ lễ hưởng nguyên lương", holidayOpt.get().getTitle(), layers
             );
         }
         if (isSwapOff) {
@@ -313,20 +314,8 @@ public class WorkingDayService {
         return count;
     }
 
-    private static boolean matchesActiveHoliday(LocalDate date, PublicHoliday holiday) {
-        if (date == null || holiday == null || holiday.getStatus() != AccountStatus.ACTIVE
-                || holiday.getStartDate() == null || holiday.getEndDate() == null) {
-            return false;
-        }
-        if (Boolean.TRUE.equals(holiday.getIsRecurringYearly())) {
-            MonthDay day = MonthDay.from(date);
-            MonthDay start = MonthDay.from(holiday.getStartDate());
-            MonthDay end = MonthDay.from(holiday.getEndDate());
-            return start.compareTo(end) <= 0
-                    ? day.compareTo(start) >= 0 && day.compareTo(end) <= 0
-                    : day.compareTo(start) >= 0 || day.compareTo(end) <= 0;
-        }
-        return !date.isBefore(holiday.getStartDate()) && !date.isAfter(holiday.getEndDate());
+    private static boolean matchesActiveHoliday(LocalDate date, CalendarException holiday) {
+        return holiday != null && holiday.isPublicHoliday() && holiday.matchesDate(date);
     }
 
     private boolean isScheduledWorkingSaturdayByPolicy(LocalDate saturday) {

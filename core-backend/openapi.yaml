@@ -892,7 +892,7 @@ paths:
           content:
             '*/*':
               schema:
-                $ref: '#/components/schemas/ApiResponseListWorkingDayOverride'
+                $ref: '#/components/schemas/ApiResponseListWorkingDayOverrideResponse'
     post:
       tags:
       - Working Day Overrides
@@ -910,7 +910,7 @@ paths:
           content:
             '*/*':
               schema:
-                $ref: '#/components/schemas/ApiResponseWorkingDayOverride'
+                $ref: '#/components/schemas/ApiResponseWorkingDayOverrideResponse'
   /api/v1/chatbot/actions/{jobId}/peer-consent:
     post:
       tags:
@@ -6067,7 +6067,7 @@ components:
           type: boolean
         reason:
           type: string
-    ApiResponseWorkingDayOverride:
+    ApiResponseWorkingDayOverrideResponse:
       type: object
       properties:
         success:
@@ -6083,7 +6083,7 @@ components:
           description: Thông báo mô tả kết quả hoặc lỗi
           example: Thao tác thành công
         data:
-          $ref: '#/components/schemas/WorkingDayOverride'
+          $ref: '#/components/schemas/WorkingDayOverrideResponse'
         errors:
           type: object
           description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
@@ -6094,7 +6094,7 @@ components:
           example: 2026-09-15T14:15:30.123Z
       description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
         thống
-    WorkingDayOverride:
+    WorkingDayOverrideResponse:
       type: object
       properties:
         id:
@@ -8570,7 +8570,7 @@ components:
           example: 2026-09-15T14:15:30.123Z
       description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
         thống
-    ApiResponseListWorkingDayOverride:
+    ApiResponseListWorkingDayOverrideResponse:
       type: object
       properties:
         success:
@@ -8589,7 +8589,7 @@ components:
           type: array
           description: Dữ liệu trả về (payload)
           items:
-            $ref: '#/components/schemas/WorkingDayOverride'
+            $ref: '#/components/schemas/WorkingDayOverrideResponse'
         errors:
           type: object
           description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
@@ -11052,12 +11052,6 @@ components:
         totalElements:
           type: integer
           format: int64
-        first:
-          type: boolean
-        last:
-          type: boolean
-        pageable:
-          $ref: '#/components/schemas/PageableObject'
         size:
           type: integer
           format: int32
@@ -11072,21 +11066,21 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SortObject'
+        last:
+          type: boolean
+        first:
+          type: boolean
         numberOfElements:
           type: integer
           format: int32
+        pageable:
+          $ref: '#/components/schemas/PageableObject'
         empty:
           type: boolean
       description: Dữ liệu trả về (payload)
     PageableObject:
       type: object
       properties:
-        pageNumber:
-          type: integer
-          format: int32
-        pageSize:
-          type: integer
-          format: int32
         offset:
           type: integer
           format: int64
@@ -11098,6 +11092,12 @@ components:
           type: boolean
         unpaged:
           type: boolean
+        pageSize:
+          type: integer
+          format: int32
+        pageNumber:
+          type: integer
+          format: int32
     SortObject:
       type: object
       properties:

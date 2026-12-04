@@ -1,7 +1,7 @@
 package com.attendance.module.leave.controller;
 
-import com.attendance.module.leave.model.WorkingDayOverride;
 import com.attendance.module.leave.service.WorkingDayOverrideService;
+import com.attendance.module.leave.service.WorkingDayOverrideService.WorkingDayOverrideResponse;
 import com.attendance.module.system.dto.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -32,15 +32,15 @@ public class WorkingDayOverrideController {
     @GetMapping
     @PreAuthorize("hasAnyAuthority('schedule:read', 'schedule:assign', 'policy:read')")
     @Operation(summary = "Danh sách ngày đi làm bù Thứ 7 / nghỉ hoán đổi")
-    public ResponseEntity<ApiResponse<List<WorkingDayOverride>>> list() {
+    public ResponseEntity<ApiResponse<List<WorkingDayOverrideResponse>>> list() {
         return ResponseEntity.ok(ApiResponse.success(overrideService.listAll()));
     }
 
     @PostMapping
     @PreAuthorize("hasAuthority('schedule:assign')")
     @Operation(summary = "Thêm hoặc cập nhật ngày làm bù Thứ 7 / nghỉ hoán đổi")
-    public ResponseEntity<ApiResponse<WorkingDayOverride>> upsert(@RequestBody UpsertRequest request) {
-        WorkingDayOverride saved = overrideService.upsertManual(
+    public ResponseEntity<ApiResponse<WorkingDayOverrideResponse>> upsert(@RequestBody UpsertRequest request) {
+        WorkingDayOverrideResponse saved = overrideService.upsertManual(
                 request.getWorkDate(),
                 request.getIsWorkingDay(),
                 request.getReason()

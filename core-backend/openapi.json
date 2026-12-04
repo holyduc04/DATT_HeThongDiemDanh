@@ -1272,7 +1272,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseListWorkingDayOverride"
+                  "$ref" : "#/components/schemas/ApiResponseListWorkingDayOverrideResponse"
                 }
               }
             }
@@ -1299,7 +1299,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseWorkingDayOverride"
+                  "$ref" : "#/components/schemas/ApiResponseWorkingDayOverrideResponse"
                 }
               }
             }
@@ -8609,7 +8609,7 @@
           }
         }
       },
-      "ApiResponseWorkingDayOverride" : {
+      "ApiResponseWorkingDayOverrideResponse" : {
         "type" : "object",
         "properties" : {
           "success" : {
@@ -8628,7 +8628,7 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/WorkingDayOverride"
+            "$ref" : "#/components/schemas/WorkingDayOverrideResponse"
           },
           "errors" : {
             "type" : "object",
@@ -8643,7 +8643,7 @@
         },
         "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
       },
-      "WorkingDayOverride" : {
+      "WorkingDayOverrideResponse" : {
         "type" : "object",
         "properties" : {
           "id" : {
@@ -11857,7 +11857,7 @@
         },
         "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
       },
-      "ApiResponseListWorkingDayOverride" : {
+      "ApiResponseListWorkingDayOverrideResponse" : {
         "type" : "object",
         "properties" : {
           "success" : {
@@ -11879,7 +11879,7 @@
             "type" : "array",
             "description" : "Dữ liệu trả về (payload)",
             "items" : {
-              "$ref" : "#/components/schemas/WorkingDayOverride"
+              "$ref" : "#/components/schemas/WorkingDayOverrideResponse"
             }
           },
           "errors" : {
@@ -15089,15 +15089,6 @@
             "type" : "integer",
             "format" : "int64"
           },
-          "first" : {
-            "type" : "boolean"
-          },
-          "last" : {
-            "type" : "boolean"
-          },
-          "pageable" : {
-            "$ref" : "#/components/schemas/PageableObject"
-          },
           "size" : {
             "type" : "integer",
             "format" : "int32"
@@ -15118,9 +15109,18 @@
               "$ref" : "#/components/schemas/SortObject"
             }
           },
+          "last" : {
+            "type" : "boolean"
+          },
+          "first" : {
+            "type" : "boolean"
+          },
           "numberOfElements" : {
             "type" : "integer",
             "format" : "int32"
+          },
+          "pageable" : {
+            "$ref" : "#/components/schemas/PageableObject"
           },
           "empty" : {
             "type" : "boolean"
@@ -15131,14 +15131,6 @@
       "PageableObject" : {
         "type" : "object",
         "properties" : {
-          "pageNumber" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "pageSize" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
           "offset" : {
             "type" : "integer",
             "format" : "int64"
@@ -15154,6 +15146,14 @@
           },
           "unpaged" : {
             "type" : "boolean"
+          },
+          "pageSize" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "pageNumber" : {
+            "type" : "integer",
+            "format" : "int32"
           }
         }
       },

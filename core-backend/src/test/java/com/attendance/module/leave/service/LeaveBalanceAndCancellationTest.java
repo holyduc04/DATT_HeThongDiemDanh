@@ -7,14 +7,15 @@ import com.attendance.enums.LeavePayPolicy;
 import com.attendance.exception.AppException;
 import com.attendance.module.attendance.model.Attendance;
 import com.attendance.module.attendance.repository.AttendanceRepository;
+import com.attendance.enums.CalendarExceptionDayType;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.leave.model.AnnualLeavePeriod;
 import com.attendance.module.leave.model.LeaveRequest;
 import com.attendance.module.leave.model.LeaveRequestDay;
 import com.attendance.module.leave.repository.AnnualLeavePeriodRepository;
+import com.attendance.module.leave.repository.CalendarExceptionRepository;
 import com.attendance.module.leave.repository.LeaveRequestDayRepository;
-import com.attendance.module.leave.repository.PublicHolidayRepository;
 import com.attendance.module.payroll.model.EmploymentProfile;
 import com.attendance.module.payroll.repository.EmploymentProfileRepository;
 import com.attendance.module.schedule.repository.UserShiftScheduleRepository;
@@ -61,7 +62,7 @@ class LeaveBalanceAndCancellationTest {
     private UserShiftScheduleRepository scheduleRepository;
 
     @Mock
-    private PublicHolidayRepository holidayRepository;
+    private CalendarExceptionRepository holidayRepository;
 
     @Mock
     private JdbcTemplate jdbcTemplate;
@@ -122,7 +123,7 @@ class LeaveBalanceAndCancellationTest {
             when(scheduleRepository.findByUserIdAndScheduleDateBetween(anyLong(), any(), any()))
                     .thenReturn(Collections.emptyList());
             when(workingDayService.isWorkingDay(any(LocalDate.class))).thenReturn(true);
-            when(holidayRepository.findAllByOrderByStartDateAsc()).thenReturn(Collections.emptyList());
+            when(holidayRepository.findByDayTypeOrderByStartDateAsc(CalendarExceptionDayType.PUBLIC_HOLIDAY)).thenReturn(Collections.emptyList());
             when(periodRepository.findByUserIdAndLeaveYear(100L, 2026)).thenReturn(Optional.of(period));
             when(dayRepository.countReservedAnnualDays(eq(100L), eq(2026), any())).thenReturn(0L);
 
@@ -159,7 +160,7 @@ class LeaveBalanceAndCancellationTest {
             when(scheduleRepository.findByUserIdAndScheduleDateBetween(anyLong(), any(), any()))
                     .thenReturn(Collections.emptyList());
             when(workingDayService.isWorkingDay(any(LocalDate.class))).thenReturn(true);
-            when(holidayRepository.findAllByOrderByStartDateAsc()).thenReturn(Collections.emptyList());
+            when(holidayRepository.findByDayTypeOrderByStartDateAsc(CalendarExceptionDayType.PUBLIC_HOLIDAY)).thenReturn(Collections.emptyList());
             when(periodRepository.findByUserIdAndLeaveYear(100L, 2026)).thenReturn(Optional.of(period));
             when(dayRepository.countReservedAnnualDays(eq(100L), eq(2026), any())).thenReturn(0L);
 
@@ -200,7 +201,7 @@ class LeaveBalanceAndCancellationTest {
             when(scheduleRepository.findByUserIdAndScheduleDateBetween(anyLong(), any(), any()))
                     .thenReturn(Collections.emptyList());
             when(workingDayService.isWorkingDay(any(LocalDate.class))).thenReturn(true);
-            when(holidayRepository.findAllByOrderByStartDateAsc()).thenReturn(Collections.emptyList());
+            when(holidayRepository.findByDayTypeOrderByStartDateAsc(CalendarExceptionDayType.PUBLIC_HOLIDAY)).thenReturn(Collections.emptyList());
             when(periodRepository.findByUserIdAndLeaveYear(100L, 2026)).thenReturn(Optional.of(period));
             when(dayRepository.countReservedAnnualDays(eq(100L), eq(2026), any())).thenReturn(0L);
 
@@ -227,7 +228,7 @@ class LeaveBalanceAndCancellationTest {
             when(scheduleRepository.findByUserIdAndScheduleDateBetween(anyLong(), any(), any()))
                     .thenReturn(Collections.emptyList());
             when(workingDayService.isWorkingDay(any(LocalDate.class))).thenReturn(true);
-            when(holidayRepository.findAllByOrderByStartDateAsc()).thenReturn(Collections.emptyList());
+            when(holidayRepository.findByDayTypeOrderByStartDateAsc(CalendarExceptionDayType.PUBLIC_HOLIDAY)).thenReturn(Collections.emptyList());
 
             annualLeaveService.allocate(request);
 

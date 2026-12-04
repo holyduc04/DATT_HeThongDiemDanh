@@ -205,7 +205,7 @@ public class PolicyService {
         try {
             // Không ghi đè danh sách ngày lễ đã được HR review & lưu thủ công trước đó
             if (!publicHolidayService.findBySourcePolicyId(policy.getId()).isEmpty()) {
-                log.info("Bỏ qua đồng bộ regex cho Policy id={} vì đã có ngày lễ do HR review lưu trong public_holidays", policy.getId());
+                log.info("Bỏ qua đồng bộ regex cho Policy id={} vì đã có ngày lễ do HR review lưu trong calendar_exceptions", policy.getId());
                 return;
             }
             publicHolidayService.syncFromPolicy(policy);
@@ -464,7 +464,7 @@ public class PolicyService {
         if (publicHolidayService != null && policy.getId() != null) {
             response.setHolidays(publicHolidayService.findBySourcePolicyId(policy.getId()).stream().map(h -> {
                 PolicyDTO.HolidayItem item = new PolicyDTO.HolidayItem();
-                item.setHolidayName(h.getHolidayName());
+                item.setHolidayName(h.getTitle());
                 item.setStartDate(h.getStartDate());
                 item.setEndDate(h.getEndDate());
                 item.setPayMultiplier(h.getPayMultiplier());
@@ -476,9 +476,9 @@ public class PolicyService {
         if (workingDayOverrideService != null && policy.getId() != null) {
             response.setWorkingDayOverrides(workingDayOverrideService.findBySourcePolicyId(policy.getId()).stream().map(o -> {
                 PolicyDTO.WorkingDayOverrideItem item = new PolicyDTO.WorkingDayOverrideItem();
-                item.setWorkDate(o.getWorkDate());
-                item.setIsWorkingDay(o.getIsWorkingDay());
-                item.setReason(o.getReason());
+                item.setWorkDate(o.workDate());
+                item.setIsWorkingDay(o.isWorkingDay());
+                item.setReason(o.reason());
                 return item;
             }).toList());
         } else {

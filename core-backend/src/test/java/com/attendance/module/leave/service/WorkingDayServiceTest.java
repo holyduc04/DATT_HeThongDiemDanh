@@ -78,8 +78,8 @@ class WorkingDayServiceTest {
     @Test
     @DisplayName("Liên kết source_policy_id: đồng bộ Thông báo nghỉ lễ sang public_holidays, bỏ qua quy chế OT thường và trừ ngày lễ khỏi công chuẩn tháng")
     void policyHolidayLinkAndEffectiveWorkingDayCalculation() {
-        var holidayRepo = mock(com.attendance.module.leave.repository.PublicHolidayRepository.class);
-        var holidayService = new PublicHolidayService(holidayRepo);
+        var calendarRepo = mock(com.attendance.module.leave.repository.CalendarExceptionRepository.class);
+        var holidayService = new PublicHolidayService(calendarRepo);
 
         Policy nationalDayNotice = Policy.builder()
                 .id(20L)
@@ -97,16 +97,16 @@ class WorkingDayServiceTest {
                 .isActive(true)
                 .build();
 
-        when(holidayRepo.saveAll(org.mockito.ArgumentMatchers.anyList())).thenAnswer(inv -> inv.getArgument(0));
+        when(calendarRepo.saveAll(org.mockito.ArgumentMatchers.anyList())).thenAnswer(inv -> inv.getArgument(0));
 
         // 1. Quy chế OT chung KHÔNG được sinh nhầm bản ghi nghỉ lễ
-        List<com.attendance.module.leave.model.PublicHoliday> ignored = holidayService.syncFromPolicy(genericOtPolicy);
-        assertTrue(ignored.isEmpty(), "Quy chế OT chung không được tạo nhầm dòng trong public_holidays");
+        List<com.attendance.module.leave.model.CalendarException> ignored = holidayService.syncFromPolicy(genericOtPolicy);
+        assertTrue(ignored.isEmpty(), "Quy chế OT chung không được tạo nhầm dòng trong calendar_exceptions");
 
         // 2. Thông báo nghỉ Lễ Quốc Khánh sinh đúng 1 bản ghi gắn sourcePolicyId = 20L
-        List<com.attendance.module.leave.model.PublicHoliday> synced = holidayService.syncFromPolicy(nationalDayNotice);
+        List<com.attendance.module.leave.model.CalendarException> synced = holidayService.syncFromPolicy(nationalDayNotice);
         assertEquals(1, synced.size());
-        com.attendance.module.leave.model.PublicHoliday h = synced.get(0);
+        com.attendance.module.leave.model.CalendarException h = synced.get(0);
         assertEquals(20L, h.getSourcePolicyId());
         assertEquals(LocalDate.of(2026, 9, 2), h.getStartDate());
         assertEquals(LocalDate.of(2026, 9, 3), h.getEndDate());
@@ -115,8 +115,8 @@ class WorkingDayServiceTest {
         // 3. WorkingDayService trừ 2 ngày lễ khỏi số ngày công chuẩn tháng 9/2026 (22 ngày T2-T6 -> còn 20 ngày công chuẩn)
         PolicyRepository policyRepo = mock(PolicyRepository.class);
         when(policyRepo.findAll()).thenReturn(List.of());
-        when(holidayRepo.findAllByOrderByStartDateAsc()).thenReturn(synced);
-        WorkingDayService workingDayService = new WorkingDayService("1,2,3,4,5", policyRepo, holidayRepo);
+        when(calendarRepo.findByDayTypeOrderByStartDateAsc(com.attendance.enums.CalendarExceptionDayType.PUBLIC_HOLIDAY)).thenReturn(synced);
+        WorkingDayService workingDayService = new WorkingDayService("1,2,3,4,5", policyRepo, calendarRepo);
 
         assertTrue(workingDayService.findActiveHoliday(LocalDate.of(2026, 9, 2)).isPresent());
         assertFalse(workingDayService.isEffectiveWorkingDay(LocalDate.of(2026, 9, 2)), "Ngày nghỉ lễ không tính vào ngày phải đi làm");
@@ -146,18 +146,20 @@ class WorkingDayServiceTest {
         assertEquals(LocalDate.of(2026, 9, 5), result.workingDayOverrides().get(0).workDate());
         assertEquals(Boolean.TRUE, result.workingDayOverrides().get(0).isWorkingDay());
 
-        // WorkingDayService đọc trực tiếp từ working_day_overrides (không cần parse text)
-        var overrideRepo = mock(com.attendance.module.leave.repository.WorkingDayOverrideRepository.class);
-        when(overrideRepo.findByWorkDate(LocalDate.of(2026, 9, 5))).thenReturn(List.of(
-                com.attendance.module.leave.model.WorkingDayOverride.builder()
-                        .workDate(LocalDate.of(2026, 9, 5))
-                        .isWorkingDay(true)
-                        .reason("Làm bù Thứ 7")
+        // WorkingDayService đọc trực tiếp từ calendar_exceptions (không cần parse text)
+        var calendarRepo = mock(com.attendance.module.leave.repository.CalendarExceptionRepository.class);
+        when(calendarRepo.findActiveOverridesOnDate(WorkingDayOverrideService.OVERRIDE_TYPES, LocalDate.of(2026, 9, 5))).thenReturn(List.of(
+                com.attendance.module.leave.model.CalendarException.builder()
+                        .title("Làm bù Thứ 7")
+                        .dayType(com.attendance.enums.CalendarExceptionDayType.COMPENSATORY_WORKDAY)
+                        .startDate(LocalDate.of(2026, 9, 5))
+                        .endDate(LocalDate.of(2026, 9, 5))
+                        .status(com.attendance.enums.AccountStatus.ACTIVE)
                         .sourcePolicyId(88L)
                         .build()
         ));
         WorkingDayService workingDayService = new WorkingDayService("1,2,3,4,5");
-        org.springframework.test.util.ReflectionTestUtils.setField(workingDayService, "workingDayOverrideRepository", overrideRepo);
+        org.springframework.test.util.ReflectionTestUtils.setField(workingDayService, "calendarExceptionRepository", calendarRepo);
         assertTrue(workingDayService.isWorkingDay(LocalDate.of(2026, 9, 5)), "Thứ 7 có trong working_day_overrides phải là ngày làm việc");
         assertFalse(workingDayService.isWorkingDay(LocalDate.of(2026, 9, 12)), "Thứ 7 không có override vẫn là ngày nghỉ");
     }
@@ -179,19 +181,29 @@ class WorkingDayServiceTest {
         assertEquals(LocalDate.of(2026, 5, 9), result.workingDayOverrides().get(1).workDate());
         assertEquals(Boolean.TRUE, result.workingDayOverrides().get(1).isWorkingDay());
 
-        var overrideRepo = mock(com.attendance.module.leave.repository.WorkingDayOverrideRepository.class);
-        when(overrideRepo.findByWorkDate(LocalDate.of(2026, 5, 8))).thenReturn(List.of(
-                com.attendance.module.leave.model.WorkingDayOverride.builder()
-                        .workDate(LocalDate.of(2026, 5, 8)).isWorkingDay(false).reason("Nghỉ hoán đổi").build()
+        var calendarRepo = mock(com.attendance.module.leave.repository.CalendarExceptionRepository.class);
+        when(calendarRepo.findActiveOverridesOnDate(WorkingDayOverrideService.OVERRIDE_TYPES, LocalDate.of(2026, 5, 8))).thenReturn(List.of(
+                com.attendance.module.leave.model.CalendarException.builder()
+                        .title("Nghỉ hoán đổi")
+                        .dayType(com.attendance.enums.CalendarExceptionDayType.COMPENSATORY_OFF)
+                        .startDate(LocalDate.of(2026, 5, 8))
+                        .endDate(LocalDate.of(2026, 5, 8))
+                        .status(com.attendance.enums.AccountStatus.ACTIVE)
+                        .build()
         ));
-        when(overrideRepo.findByWorkDate(LocalDate.of(2026, 5, 9))).thenReturn(List.of(
-                com.attendance.module.leave.model.WorkingDayOverride.builder()
-                        .workDate(LocalDate.of(2026, 5, 9)).isWorkingDay(true).reason("Đi làm bù Thứ 7").build()
+        when(calendarRepo.findActiveOverridesOnDate(WorkingDayOverrideService.OVERRIDE_TYPES, LocalDate.of(2026, 5, 9))).thenReturn(List.of(
+                com.attendance.module.leave.model.CalendarException.builder()
+                        .title("Đi làm bù Thứ 7")
+                        .dayType(com.attendance.enums.CalendarExceptionDayType.COMPENSATORY_WORKDAY)
+                        .startDate(LocalDate.of(2026, 5, 9))
+                        .endDate(LocalDate.of(2026, 5, 9))
+                        .status(com.attendance.enums.AccountStatus.ACTIVE)
+                        .build()
         ));
 
         WorkingDayService baselineService = new WorkingDayService("1,2,3,4,5");
         WorkingDayService swapService = new WorkingDayService("1,2,3,4,5");
-        org.springframework.test.util.ReflectionTestUtils.setField(swapService, "workingDayOverrideRepository", overrideRepo);
+        org.springframework.test.util.ReflectionTestUtils.setField(swapService, "calendarExceptionRepository", calendarRepo);
 
         assertFalse(swapService.isWorkingDay(LocalDate.of(2026, 5, 8)), "Thứ 6 nghỉ hoán đổi không tính là ngày làm việc");
         assertTrue(swapService.isWorkingDay(LocalDate.of(2026, 5, 9)), "Thứ 7 làm bù tính là ngày làm việc");
@@ -202,25 +214,30 @@ class WorkingDayServiceTest {
     @Test
     @DisplayName("Phân loại 7 trạng thái UserDayStatus theo lịch từng nhân viên: không báo nhầm ngày chưa phân ca là ngày nghỉ")
     void classifyUserDayCoversAllSevenStatesAndOverlayPrecedence() {
-        var holidayRepo = mock(com.attendance.module.leave.repository.PublicHolidayRepository.class);
-        when(holidayRepo.findAllByOrderByStartDateAsc()).thenReturn(List.of(
-                com.attendance.module.leave.model.PublicHoliday.builder()
-                        .id(1L).holidayName("Kỷ niệm thành lập Công ty")
+        var calendarRepo = mock(com.attendance.module.leave.repository.CalendarExceptionRepository.class);
+        when(calendarRepo.findByDayTypeOrderByStartDateAsc(com.attendance.enums.CalendarExceptionDayType.PUBLIC_HOLIDAY)).thenReturn(List.of(
+                com.attendance.module.leave.model.CalendarException.builder()
+                        .id(1L).title("Kỷ niệm thành lập Công ty")
+                        .dayType(com.attendance.enums.CalendarExceptionDayType.PUBLIC_HOLIDAY)
                         .startDate(LocalDate.of(2026, 12, 3)).endDate(LocalDate.of(2026, 12, 3))
                         .isRecurringYearly(false).status(com.attendance.enums.AccountStatus.ACTIVE).build()
         ));
-        var overrideRepo = mock(com.attendance.module.leave.repository.WorkingDayOverrideRepository.class);
-        when(overrideRepo.findByWorkDate(LocalDate.of(2026, 12, 11))).thenReturn(List.of(
-                com.attendance.module.leave.model.WorkingDayOverride.builder()
-                        .workDate(LocalDate.of(2026, 12, 11)).isWorkingDay(false).reason("Nghỉ hoán đổi").build()
+        when(calendarRepo.findActiveOverridesOnDate(WorkingDayOverrideService.OVERRIDE_TYPES, LocalDate.of(2026, 12, 11))).thenReturn(List.of(
+                com.attendance.module.leave.model.CalendarException.builder()
+                        .title("Nghỉ hoán đổi")
+                        .dayType(com.attendance.enums.CalendarExceptionDayType.COMPENSATORY_OFF)
+                        .startDate(LocalDate.of(2026, 12, 11)).endDate(LocalDate.of(2026, 12, 11))
+                        .status(com.attendance.enums.AccountStatus.ACTIVE).build()
         ));
-        when(overrideRepo.findByWorkDate(LocalDate.of(2026, 12, 12))).thenReturn(List.of(
-                com.attendance.module.leave.model.WorkingDayOverride.builder()
-                        .workDate(LocalDate.of(2026, 12, 12)).isWorkingDay(true).reason("Đi làm bù Thứ 7").build()
+        when(calendarRepo.findActiveOverridesOnDate(WorkingDayOverrideService.OVERRIDE_TYPES, LocalDate.of(2026, 12, 12))).thenReturn(List.of(
+                com.attendance.module.leave.model.CalendarException.builder()
+                        .title("Đi làm bù Thứ 7")
+                        .dayType(com.attendance.enums.CalendarExceptionDayType.COMPENSATORY_WORKDAY)
+                        .startDate(LocalDate.of(2026, 12, 12)).endDate(LocalDate.of(2026, 12, 12))
+                        .status(com.attendance.enums.AccountStatus.ACTIVE).build()
         ));
 
-        WorkingDayService service = new WorkingDayService("1,2,3,4,5", null, holidayRepo);
-        org.springframework.test.util.ReflectionTestUtils.setField(service, "workingDayOverrideRepository", overrideRepo);
+        WorkingDayService service = new WorkingDayService("1,2,3,4,5", null, calendarRepo);
 
         // 1. PUBLIC_HOLIDAY (ghi đè kể cả khi có ca)
         var hol = service.classifyUserDay(LocalDate.of(2026, 12, 3), true, true, false);

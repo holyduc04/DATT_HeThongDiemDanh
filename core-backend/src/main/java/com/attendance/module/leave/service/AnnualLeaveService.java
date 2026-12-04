@@ -1,20 +1,20 @@
 package com.attendance.module.leave.service;
 
 import com.attendance.enums.AccountStatus;
-
+import com.attendance.enums.CalendarExceptionDayType;
 import com.attendance.enums.ErrorCode;
 import com.attendance.enums.LeavePayPolicy;
 import com.attendance.exception.AppException;
 import com.attendance.module.leave.model.AnnualLeavePeriod;
 import com.attendance.module.payroll.model.EmploymentProfile;
+import com.attendance.module.leave.model.CalendarException;
 import com.attendance.module.leave.model.LeaveRequest;
 import com.attendance.module.leave.model.LeaveRequestDay;
-import com.attendance.module.leave.model.PublicHoliday;
 import com.attendance.module.schedule.model.UserShiftSchedule;
 import com.attendance.module.leave.repository.AnnualLeavePeriodRepository;
 import com.attendance.module.payroll.repository.EmploymentProfileRepository;
+import com.attendance.module.leave.repository.CalendarExceptionRepository;
 import com.attendance.module.leave.repository.LeaveRequestDayRepository;
-import com.attendance.module.leave.repository.PublicHolidayRepository;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.schedule.repository.UserShiftScheduleRepository;
 import lombok.RequiredArgsConstructor;
@@ -42,7 +42,7 @@ public class AnnualLeaveService {
     private final UserRepository userRepository;
     private final WorkingDayService workingDayService;
     private final UserShiftScheduleRepository scheduleRepository;
-    private final PublicHolidayRepository holidayRepository;
+    private final CalendarExceptionRepository calendarExceptionRepository;
 
     public record Balance(int year, int openingDays, int grantedDays, int carryoverDays,
                           int adjustmentDays, long reservedDays, long availableDays) { }
@@ -275,7 +275,8 @@ public class AnnualLeaveService {
                 leave.getUser().getId(), Date.valueOf(date), Date.valueOf(end));
         schedules.forEach(s -> assignedDates.add(s.getScheduleDate().toLocalDate()));
         boolean hasAssignedSchedule = !assignedDates.isEmpty();
-        List<PublicHoliday> holidays = holidayRepository.findAllByOrderByStartDateAsc();
+        List<CalendarException> holidays = calendarExceptionRepository
+                .findByDayTypeOrderByStartDateAsc(CalendarExceptionDayType.PUBLIC_HOLIDAY);
         while (!date.isAfter(end)) {
             if ((hasAssignedSchedule ? assignedDates.contains(date) : workingDayService.isWorkingDay(date))
                     && !isHoliday(date, holidays)) {
@@ -317,19 +318,8 @@ public class AnnualLeaveService {
         }
     }
 
-    private boolean isHoliday(LocalDate date, List<PublicHoliday> holidays) {
-        return holidays.stream().anyMatch(holiday -> {
-            if (holiday.getStatus() != com.attendance.enums.AccountStatus.ACTIVE) return false;
-            if (Boolean.TRUE.equals(holiday.getIsRecurringYearly())) {
-                MonthDay day = MonthDay.from(date);
-                MonthDay start = MonthDay.from(holiday.getStartDate());
-                MonthDay end = MonthDay.from(holiday.getEndDate());
-                return start.compareTo(end) <= 0
-                        ? day.compareTo(start) >= 0 && day.compareTo(end) <= 0
-                        : day.compareTo(start) >= 0 || day.compareTo(end) <= 0;
-            }
-            return !date.isBefore(holiday.getStartDate()) && !date.isAfter(holiday.getEndDate());
-        });
+    private boolean isHoliday(LocalDate date, List<CalendarException> holidays) {
+        return holidays.stream().anyMatch(h -> h != null && h.isPublicHoliday() && h.matchesDate(date));
     }
 
     public void verifyAllocationAtApproval(LeaveRequest leave) {
