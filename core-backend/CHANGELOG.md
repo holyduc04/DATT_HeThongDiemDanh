@@ -1,5 +1,15 @@
 # Core Backend Changelog
 
+2026-12-04 ; Refactor - Pha 2 (`IL-121` / `V98` / Cụm 7): Gộp `bank_configs` vào `system_metadata` và chuẩn hóa `audit_logs`
+
+#### Mô tả:
+- Tạo Flyway migration `V98__normalize_audit_logs_and_merge_bank_configs.sql` chuyển cấu hình `bank_configs` mặc định sang 1 dòng JSON (`BANK_PKI` / `bank.default.config`) trong `system_metadata`, drop bảng `bank_configs`, gỡ `system_metadata.created_at`, đồng thời chuẩn hóa `audit_logs` (`entity_id` nullable, `performed_by_user_id` FK -> `users(id)` kèm backfill theo email, `performed_by_label`, sanitize + chuyển `old_values`/`new_values` sang `JSON`, `timestamp -> created_at`, gỡ `branch_id`/`ip_address`/`user_agent`).
+- Cập nhật `AuditLog`, `AuditLogRepository`, `AuditLogService` (xóa tham số/hàm `recordForTenant` thừa), 3 controller ghi audit trực tiếp (`CheckInController`, `CorrectionController`, `RemoteCheckInController`) giữ tương thích `@JsonProperty("performedBy")` + chuẩn hóa JSON qua `AuditLog.normalizeJsonValue`, cùng `static/admin_audit_logs.html`.
+- Bỏ `createdAt` trên `SystemMetadata` & `SystemMetadataDTO.Response`, chặn đọc/ghi nhóm `BANK_PKI` / key `bank.*` trong `SystemMetadataService`, chuyển `DigitalSignatureService` sang `SystemMetadataRepository` (`BankPkiConfig`) và xóa `BankConfig.java`, `BankConfigRepository.java`.
+- Cập nhật `DigitalSignatureServiceTest`, `AdminControllerPaginationTest`, `DemoDataResetHarnessTest`, bổ sung `SystemMetadataAndAuditLogTest` (29/29 test targeted + `OpenApiGeneratorTest` đạt `BUILD SUCCESS`) và sinh lại `openapi.json`/`openapi.yaml`.
+
+---
+
 2026-12-04 ; Refactor - Pha 3b (`IL-121` / `V97` / Cụm 1): Gộp `authority_sources` và `authorization_scopes` vào `permission_grants`
 
 #### Mô tả:

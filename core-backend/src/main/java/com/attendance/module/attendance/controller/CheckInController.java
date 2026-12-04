@@ -257,9 +257,10 @@ public class CheckInController {
                 .action("MANUAL_CHECKOUT")
                 .entityName("Attendance")
                 .entityId(att.getId())
-                .performedBy(operator.getEmail())
-                .oldValues(oldValues)
-                .newValues(describeAttendance(att))
+                .performedByUserId(operator.getId())
+                .performedByLabel(operator.getEmail() != null && !operator.getEmail().isBlank() ? operator.getEmail() : "SYSTEM")
+                .oldValues(AuditLog.normalizeJsonValue(oldValues))
+                .newValues(AuditLog.normalizeJsonValue(describeAttendance(att)))
                 .build();
         auditLogRepository.save(log);
 

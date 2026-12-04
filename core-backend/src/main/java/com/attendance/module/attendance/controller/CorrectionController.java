@@ -228,9 +228,12 @@ public class CorrectionController {
                 .action("APPROVE_TIME_CORRECTION")
                 .entityName("Attendance")
                 .entityId(attendance.getId())
-                .performedBy(approver != null ? approver.getEmail() : "system")
-                .oldValues(oldValues)
-                .newValues(newValues)
+                .performedByUserId(approver != null ? approver.getId() : null)
+                .performedByLabel(approver != null && approver.getEmail() != null && !approver.getEmail().isBlank()
+                        ? approver.getEmail()
+                        : "SYSTEM")
+                .oldValues(AuditLog.normalizeJsonValue(oldValues))
+                .newValues(AuditLog.normalizeJsonValue(newValues))
                 .build();
         auditLogRepository.save(log);
 

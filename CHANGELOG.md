@@ -1,5 +1,13 @@
 # Changelog
 
+2026-12-04 ; Refactor - Pha 2 (`IL-121` / `V98` / Cụm 7): Gộp `bank_configs` vào `system_metadata` và chuẩn hóa `audit_logs`
+
+#### Mô tả:
+- Hoàn tất **Cụm 7** (`2/2` bảng) qua `core-backend/src/main/resources/db/migration/V98__normalize_audit_logs_and_merge_bank_configs.sql`: gom `bank_configs` vào `system_metadata` (`BANK_PKI` / `bank.default.config`), chặn lộ bí mật PKI qua `SystemMetadataService`, chuyển `DigitalSignatureService` sang `SystemMetadataRepository` và xóa `BankConfig*`.
+- Chuẩn hóa `audit_logs` (`performed_by_user_id` FK -> `users(id)`, `performed_by_label`, `old_values`/`new_values` dạng `JSON`, `created_at`), cập nhật `AuditLog*` và 3 controller liên quan giữ nguyên tương thích FE (`AuditLogs.jsx`), bổ sung `SystemMetadataAndAuditLogTest`, cập nhật `.agent/ISSUE_LOOP/issue-log.md` (`IL-121`) và `core-backend/CHANGELOG.md`.
+
+---
+
 2026-12-04 ; Refactor - Pha 3b (`IL-121` / `V97` / Cụm 1): Gộp `authority_sources` và `authorization_scopes` vào `permission_grants`
 
 #### Mô tả:

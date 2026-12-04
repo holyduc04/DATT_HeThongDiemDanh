@@ -638,7 +638,8 @@ class DemoDataResetHarnessTest {
         assertEquals(7L,count("job_titles")); assertEquals(2L,count("shifts")); assertEquals(16L,count("user_roles"));
         assertEquals(12L,count("employment_profiles")); assertEquals(12L,count("contract_salary_versions"));
         assertEquals(12L,count("employment_assignment_versions")); assertEquals(12L,count("employee_insurance_enrollments"));
-        assertEquals(12L,count("insurance_monthly_declarations")); assertEquals(0L,count("bank_configs"));
+        assertEquals(12L,count("insurance_monthly_declarations"));
+        assertEquals(0L,jdbc.queryForObject("SELECT COUNT(*) FROM system_metadata WHERE config_group='BANK_PKI'",Long.class));
         assertEquals(0L,jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE face_encoding IS NOT NULL OR reset_token IS NOT NULL",Long.class));
         assertEquals(0L,jdbc.queryForObject("SELECT COUNT(*) FROM employment_profiles WHERE user_id=?",Long.class,userIds.get("admin@congty.com")));
         assertEquals(0L,jdbc.queryForObject("SELECT COUNT(*) FROM attendances WHERE user_id=?",Long.class,userIds.get("admin@congty.com")));

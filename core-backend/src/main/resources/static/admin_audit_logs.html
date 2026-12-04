@@ -187,7 +187,7 @@
                 const row = document.createElement('tr');
                 row.className = 'hover:bg-gray-50 transition align-top';
 
-                setTextCell(row, formatDateTime(log.timestamp), 'px-6 py-4 text-gray-600 whitespace-nowrap');
+                setTextCell(row, formatDateTime(log.createdAt || log.timestamp), 'px-6 py-4 text-gray-600 whitespace-nowrap');
                 setTextCell(row, log.action, 'px-6 py-4 font-semibold text-indigo-700 whitespace-nowrap');
                 setTextCell(row, `${log.entityName || '--'} #${log.entityId || '--'}`,
                     'px-6 py-4 text-gray-700 whitespace-nowrap');

@@ -15238,7 +15238,11 @@
             "type" : "integer",
             "format" : "int64"
           },
-          "performedBy" : {
+          "performedByUserId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "performedByLabel" : {
             "type" : "string"
           },
           "oldValues" : {
@@ -15247,9 +15251,12 @@
           "newValues" : {
             "type" : "string"
           },
-          "timestamp" : {
+          "createdAt" : {
             "type" : "string",
             "format" : "date-time"
+          },
+          "performedBy" : {
+            "type" : "string"
           }
         },
         "description" : "Dữ liệu trả về (payload)"

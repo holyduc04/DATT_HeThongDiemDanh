@@ -3,7 +3,6 @@ package com.attendance.module.system.model;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.persistence.*;
 import lombok.*;
-import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
 import java.sql.Timestamp;
@@ -44,10 +43,6 @@ public class SystemMetadata {
     @Builder.Default
     @Column(name = "is_system", nullable = false)
     private Boolean isSystem = false;
-
-    @CreationTimestamp
-    @Column(name = "created_at", updatable = false)
-    private Timestamp createdAt;
 
     @UpdateTimestamp
     @Column(name = "updated_at")

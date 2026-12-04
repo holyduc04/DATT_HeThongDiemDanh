@@ -105,8 +105,8 @@ public class AdminControllerPaginationTest {
                 .id(1L)
                 .action("CREATE_USER")
                 .entityName("User")
-                .performedBy("admin@test.com")
-                .timestamp(new Timestamp(System.currentTimeMillis()))
+                .performedByLabel("admin@test.com")
+                .createdAt(new Timestamp(System.currentTimeMillis()))
                 .build();
 
         when(auditLogRepository.searchAuditLogs(isNull(), isNull(), isNull(), any(Pageable.class))).thenReturn(List.of(log));
@@ -117,6 +117,9 @@ public class AdminControllerPaginationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data[0].id").value(1))
-                .andExpect(jsonPath("$.data[0].action").value("CREATE_USER"));
+                .andExpect(jsonPath("$.data[0].action").value("CREATE_USER"))
+                .andExpect(jsonPath("$.data[0].performedBy").value("admin@test.com"))
+                .andExpect(jsonPath("$.data[0].performedByLabel").value("admin@test.com"))
+                .andExpect(jsonPath("$.data[0].createdAt").isNotEmpty());
     }
 }
