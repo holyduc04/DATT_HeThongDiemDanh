@@ -236,16 +236,16 @@ public class ReportService {
                     responsibilityAllowance = compensation.allowance() != null ? compensation.allowance().longValueExact() : 0L;
                     insuranceDeduction = compensation.employeeInsurance() != null ? compensation.employeeInsurance().longValueExact() : Math.round(insuranceSalary * 0.105);
                 } else {
-                    baseSalary = u.getBaseSalary() != null ? u.getBaseSalary() : 10000000L;
-                    insuranceSalary = u.getInsuranceSalary() != null ? u.getInsuranceSalary() : baseSalary;
-                    responsibilityAllowance = u.getResponsibilityAllowance() != null ? u.getResponsibilityAllowance() : 0L;
-                    insuranceDeduction = Math.round(insuranceSalary * 0.105);
+                    baseSalary = 10000000L;
+                    insuranceSalary = 0L;
+                    responsibilityAllowance = 0L;
+                    insuranceDeduction = 0L;
                 }
             } catch (Exception e) {
-                baseSalary = u.getBaseSalary() != null ? u.getBaseSalary() : 10000000L;
-                insuranceSalary = u.getInsuranceSalary() != null ? u.getInsuranceSalary() : baseSalary;
-                responsibilityAllowance = u.getResponsibilityAllowance() != null ? u.getResponsibilityAllowance() : 0L;
-                insuranceDeduction = Math.round(insuranceSalary * 0.105);
+                baseSalary = 10000000L;
+                insuranceSalary = 0L;
+                responsibilityAllowance = 0L;
+                insuranceDeduction = 0L;
             }
 
             // 1. Tổng thu nhập định mức (Cột J = Cột D Lương CB + Cột F Phụ cấp trách nhiệm)
@@ -324,9 +324,8 @@ public class ReportService {
         // 2. Lọc tiếp theo Ca làm việc (Dùng Stream filter)
         if (shiftId != null) {
             records = records.stream()
-                    .filter(a -> a.getUser() != null
-                            && a.getUser().getShift() != null
-                            && a.getUser().getShift().getId().equals(shiftId))
+                    .filter(a -> a.getShift() != null
+                            && a.getShift().getId().equals(shiftId))
                     .toList();
         }
 

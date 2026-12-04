@@ -190,13 +190,13 @@ public class PayrollQueryTool implements ChatbotTool, DomainContextContributor {
     }
 
     private BigDecimal resolveBaseSalary(User user, LocalDate date) {
-        if (contractSalaryVersionRepository != null) {
+        if (contractSalaryVersionRepository != null && user != null) {
             List<ContractSalaryVersion> versions = contractSalaryVersionRepository.findEffectiveApproved(user.getId(), date);
             if (versions != null && !versions.isEmpty() && versions.get(0).getBaseSalary() != null) {
                 return versions.get(0).getBaseSalary();
             }
         }
-        return user.getBaseSalary() != null ? BigDecimal.valueOf(user.getBaseSalary()) : null;
+        return null;
     }
 
     private Optional<PayrollLine> findLatestPayrollLine(Long userId, int month, int year) {

@@ -1,5 +1,13 @@
 # Changelog
 
+2026-12-04 ; Refactor - Pha 3c (`IL-121` / `V99` / Cụm 1 & Cụm 2): Bổ sung `contract_salary_versions.insurance_salary` và dọn 5 cột di sản trên `users`
+
+#### Mô tả:
+- Hoàn tất làm sạch bảng `users` & **100% Cụm 2** qua `core-backend/src/main/resources/db/migration/V99__cleanup_user_legacy_columns_and_add_insurance_salary.sql`: thêm `insurance_salary` vào `contract_salary_versions` và xóa 5 cột di sản trên `users` (`shift_id`, `base_salary`, `insurance_salary`, `responsibility_allowance`, `other_allowance`).
+- Đồng bộ `User`, `UserResponseDTO`, `DepartmentMemberItem`, `DepartmentService`, `AdminController`, `ReportController`, `ReportService`, `PayrollDomainAttributeProvider`, `PayrollQueryTool`, 3 trang FE (`ManageUsers.jsx`, `ManageDepartments.jsx`, `EmployeeProfile.jsx`), `openapi.{json,yaml}`, 5 bộ test BE cùng `.agent/ISSUE_LOOP/issue-log.md` (`IL-121`), `core-backend/CHANGELOG.md` và `frontend/CHANGELOG.md`.
+
+---
+
 2026-12-04 ; Refactor - Pha 2 (`IL-121` / `V98` / Cụm 7): Gộp `bank_configs` vào `system_metadata` và chuẩn hóa `audit_logs`
 
 #### Mô tả:

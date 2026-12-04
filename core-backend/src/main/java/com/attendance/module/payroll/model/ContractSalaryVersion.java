@@ -37,6 +37,9 @@ public class ContractSalaryVersion {
     @Column(name = "base_salary", precision = 15, scale = 2, nullable = false)
     private BigDecimal baseSalary;
 
+    @Column(name = "insurance_salary", precision = 15, scale = 2)
+    private BigDecimal insuranceSalary;
+
     @Column(name = "allowance", precision = 15, scale = 2, nullable = false)
     @Builder.Default
     private BigDecimal allowance = BigDecimal.ZERO;

@@ -3,7 +3,6 @@ package com.attendance.module.auth.model;
 import com.attendance.module.chatbot.engine.schema.EntitySchema;
 import com.attendance.module.chatbot.engine.schema.SchemaField;
 import com.attendance.module.chatbot.engine.subject.EntityType;
-import com.attendance.module.schedule.model.Shift;
 import com.attendance.enums.AccountStatus;
 
 import jakarta.persistence.*;
@@ -142,14 +141,6 @@ public class User {
     @JoinColumn(name = "branch_id")
     private Branch branch;
 
-    @ManyToOne
-    @JoinColumn(name = "shift_id")
-    private Shift shift;
-
-    @SchemaField(label = "Lương cơ bản", aliases = {"lương", "tiền lương", "mức lương"}, isPublic = false)
-    @Column(name = "base_salary")
-    private Long baseSalary; // Legacy: salary is now resolved from approved contract versions.
-
     @Column(name = "bank_account_number", length = 30)
     private String bankAccountNumber;
 
@@ -161,18 +152,6 @@ public class User {
 
     @Column(name = "bank_bin", length = 10)
     private String bankBin;
-
-    @Builder.Default
-    @Column(name = "insurance_salary")
-    private Long insuranceSalary = 0L; // Mức lương làm căn cứ đóng BHXH
-
-    @Builder.Default
-    @Column(name = "responsibility_allowance")
-    private Long responsibilityAllowance = 0L; // Phụ cấp trách nhiệm
-
-    @Builder.Default
-    @Column(name = "other_allowance")
-    private Long otherAllowance = 0L; // Phụ cấp khác (xăng xe, ăn ca,...)
 
     @Column(name = "personal_email", length = 150)
     private String personalEmail;

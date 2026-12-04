@@ -27,7 +27,7 @@ class AttendanceCorrectionResponseDTOTest {
         manager.setDepartmentEntity(department);
         User applicant = User.builder().id(30L).fullName("Synthetic Applicant")
                 .password("synthetic-secret").faceEncoding("synthetic-face")
-                .bankAccountNumber("synthetic-bank").baseSalary(123L).build();
+                .bankAccountNumber("synthetic-bank").build();
         applicant.setDepartmentEntity(department);
         Attendance attendance = Attendance.builder().id(40L).user(applicant)
                 .date(Date.valueOf("2026-11-04")).actualIp("synthetic-private-ip")

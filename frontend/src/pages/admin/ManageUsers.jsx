@@ -362,18 +362,17 @@ export const ManageUsers = () => {
           <table className="w-full min-w-[760px] text-left text-xs">
             <thead className="sticky top-0 z-10 bg-slate-50 border-b border-slate-200 text-slate-600 uppercase tracking-wider text-[11px] font-semibold">
               <tr>
-                <th className="w-[26%] py-3 px-3 sm:px-4 whitespace-nowrap">Nhân viên</th>
-                <th className="w-[17%] py-3 px-3 sm:px-4 whitespace-nowrap">Chi nhánh</th>
-                <th className="w-[16%] py-3 px-3 sm:px-4 whitespace-nowrap">Phòng ban</th>
-                <th className="w-[13%] py-3 px-3 sm:px-4 whitespace-nowrap">Ca làm</th>
-                <th className="w-[7%] py-3 px-3 sm:px-4 text-center whitespace-nowrap">Trạng thái</th>
-                <th className="w-[7%] py-3 px-3 sm:px-4 text-right whitespace-nowrap">Thao tác</th>
+                <th className="w-[30%] py-3 px-3 sm:px-4 whitespace-nowrap">Nhân viên</th>
+                <th className="w-[20%] py-3 px-3 sm:px-4 whitespace-nowrap">Chi nhánh</th>
+                <th className="w-[20%] py-3 px-3 sm:px-4 whitespace-nowrap">Phòng ban</th>
+                <th className="w-[14%] py-3 px-3 sm:px-4 text-center whitespace-nowrap">Trạng thái</th>
+                <th className="w-[16%] py-3 px-3 sm:px-4 text-right whitespace-nowrap">Thao tác</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading && users.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-slate-400">
+                  <td colSpan={5} className="py-8 text-center text-slate-400">
                     <span className="inline-flex items-center gap-2">
                       <RefreshCw size={14} className="animate-spin" /> Đang tải danh sách nhân viên...
                     </span>
@@ -381,7 +380,7 @@ export const ManageUsers = () => {
                 </tr>
               ) : filteredUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-slate-400">
+                  <td colSpan={5} className="py-8 text-center text-slate-400">
                     {loadError ? 'Không tải được danh sách nhân viên. Vui lòng thử lại.' : 'Không tìm thấy nhân viên nào phù hợp.'}
                   </td>
                 </tr>
@@ -431,9 +430,6 @@ export const ManageUsers = () => {
                       <div className="text-slate-700 text-xs truncate" title={cleanVietnameseText(u.department) || 'Chưa xếp'}>
                         {cleanVietnameseText(u.department) || 'Chưa xếp'}
                       </div>
-                    </td>
-                    <td className="py-3 px-3 sm:px-4 text-slate-600 text-xs truncate whitespace-nowrap" title={cleanVietnameseText(u.shift ? u.shift.shiftName : 'Chưa gán')}>
-                      {cleanVietnameseText(u.shift ? u.shift.shiftName : 'Chưa gán')}
                     </td>
                     <td className="py-3 px-3 sm:px-4 text-center whitespace-nowrap">
                       <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ${

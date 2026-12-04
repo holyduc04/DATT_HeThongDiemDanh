@@ -117,12 +117,6 @@ public class PayrollDomainAttributeProvider implements DomainAttributeProvider {
                 return versions.get(0).getBaseSalary();
             }
         }
-        if (userRepository != null) {
-            User user = userRepository.findById(userId).orElse(null);
-            if (user != null && user.getBaseSalary() != null) {
-                return BigDecimal.valueOf(user.getBaseSalary());
-            }
-        }
         return null;
     }
 

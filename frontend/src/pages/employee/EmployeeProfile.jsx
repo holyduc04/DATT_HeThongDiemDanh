@@ -162,7 +162,6 @@ export const EmployeeProfile = () => {
           <Detail label="Vai trò" value={profile.roleName || getRoleLabel(profile.role)} />
           <Detail label="Chi nhánh" value={profile.branchName} />
           <Detail label="Phòng ban" value={profile.department} />
-          <Detail label="Ca làm việc" value={profile.shiftName} />
           <Detail label="Trạng thái tài khoản" value={getAccountStatusLabel(profile.status)} />
         </dl>
         {editingContact && <form onSubmit={saveContact} className="space-y-4 border-t border-slate-100 p-5">

@@ -1,5 +1,15 @@
 # Core Backend Changelog
 
+2026-12-04 ; Refactor - Pha 3c (`IL-121` / `V99` / Cụm 1 & Cụm 2): Bổ sung `contract_salary_versions.insurance_salary` và dọn 5 cột di sản trên `users`
+
+#### Mô tả:
+- Tạo Flyway migration `V99__cleanup_user_legacy_columns_and_add_insurance_salary.sql` thêm cột `insurance_salary DECIMAL(15,2) NULL` vào `contract_salary_versions`, gỡ FK/index liên quan và xóa 5 cột di sản khỏi `users` (`shift_id`, `base_salary`, `insurance_salary`, `responsibility_allowance`, `other_allowance`).
+- Bổ sung `insuranceSalary` trên `ContractSalaryVersion`, gỡ 5 field di sản khỏi `User`, bỏ `shiftId`/`shiftName` ở `UserResponseDTO` và `DepartmentMemberItem`/`DepartmentService`, gỡ logic chặn/describe `user.shift` và reset lương cũ ở `AdminController`.
+- Chuyển lọc ca trên `ReportController`/`ReportService` sang `a.getShift()`, bỏ fallback đọc `user.getBaseSalary()`/`insuranceSalary`/`responsibilityAllowance` tại `ReportService`, `PayrollDomainAttributeProvider` và `PayrollQueryTool`.
+- Cập nhật 5 bộ test (`UserFieldProjectionTest`, `AttendanceCorrectionResponseDTOTest`, `EntitySchemaRegistryTest`, `ReActChatbotAgentTest`, `ReportServiceTest`) và kiểm chứng 7 bộ test mục tiêu qua Docker Maven (`19/19 passed`, `BUILD SUCCESS`) kèm regenerate `openapi.json`/`openapi.yaml`.
+
+---
+
 2026-12-04 ; Refactor - Pha 2 (`IL-121` / `V98` / Cụm 7): Gộp `bank_configs` vào `system_metadata` và chuẩn hóa `audit_logs`
 
 #### Mô tả:

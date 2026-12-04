@@ -85,13 +85,13 @@ class ReActChatbotAgentTest {
                 .address("Số 1 Đại Cồ Việt, Hai Bà Trưng, Hà Nội").isHeadquarters(false).radiusMeters(100.0).build();
 
         ceoUser = User.builder().id(1L).fullName("Nguyễn Minh Anh").email("ceo@demo.local").role("ROLE_ADMIN")
-                .bankName("Vietcombank").baseSalary(50000000L).branch(hqBranch).build();
+                .bankName("Vietcombank").branch(hqBranch).build();
         hrMgr = User.builder().id(2L).fullName("Đặng Hồng Nhung").email("nhung.dh@demo.local").role("ROLE_MANAGER")
-                .jobTitleEntity(mgrTitle).bankName("Techcombank").baseSalary(25000000L).branch(hqBranch).build();
+                .jobTitleEntity(mgrTitle).bankName("Techcombank").branch(hqBranch).build();
         salesMgr = User.builder().id(3L).fullName("Trần Quốc Bảo").email("manager.hn@demo.local").role("ROLE_MANAGER")
-                .jobTitleEntity(mgrTitle).bankName("ACB").baseSalary(28000000L).branch(hnBranch).build();
+                .jobTitleEntity(mgrTitle).bankName("ACB").branch(hnBranch).build();
         employee = User.builder().id(4L).fullName("Vũ Ngọc Mai").email("employee.hn@demo.local").role("ROLE_EMPLOYEE")
-                .jobTitleEntity(staffTitle).bankName("BIDV").baseSalary(18000000L).branch(hqBranch).build();
+                .jobTitleEntity(staffTitle).bankName("BIDV").branch(hqBranch).build();
 
         hrDept = Department.builder().id(11L).departmentCode("HN-HR").departmentName("Phòng Nhân sự")
                 .description("Quản trị nhân lực, chấm công và chế độ phúc lợi").branch(hqBranch).manager(hrMgr).build();

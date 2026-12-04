@@ -11,44 +11,32 @@ import static org.junit.jupiter.api.Assertions.*;
 class UserFieldProjectionTest {
 
     @Test
-    @DisplayName("Field Projection: Che giấu lương khi người xem không có quyền tài chính")
+    @DisplayName("Field Projection: Che giấu STK đầy đủ khi người xem không có quyền")
     void testProfileNeverProjectsLegacySalaryWhenUnauthorized() {
         User user = User.builder()
                 .id(100L)
                 .fullName("Nguyen Van A")
-                .baseSalary(25000000L)
-                .insuranceSalary(5000000L)
-                .responsibilityAllowance(2000000L)
-                .otherAllowance(1000000L)
                 .bankAccountNumber("0123456789")
                 .bankAccountName("NGUYEN VAN A")
                 .bankName("VIETINBANK")
                 .bankBin("970415")
                 .build();
 
-        // Không có quyền lương, không có quyền STK
         UserResponseDTO dto = UserResponseDTO.fromEntity(user, false, false);
 
         assertNotNull(dto);
         assertEquals(100L, dto.getId());
         assertEquals("Nguyen Van A", dto.getFullName());
-        // Lương bị ẩn hoàn toàn
-        assertEquals("Nguyen Van A", dto.getFullName());
-        // STK bị che mặt nạ
         assertEquals("******6789", dto.getBankAccountNumber(), "STK phải bị che mặt nạ 4 số cuối");
         assertEquals("VIETINBANK", dto.getBankName());
     }
 
     @Test
-    @DisplayName("Field Projection: Hiển thị lương đầy đủ cho người có thẩm quyền tài chính")
+    @DisplayName("Field Projection: Che giấu STK khi chỉ có quyền đọc lương")
     void testProfileNeverProjectsLegacySalaryWhenAuthorized() {
         User user = User.builder()
                 .id(100L)
                 .fullName("Nguyen Van A")
-                .baseSalary(25000000L)
-                .insuranceSalary(5000000L)
-                .responsibilityAllowance(2000000L)
-                .otherAllowance(1000000L)
                 .bankAccountNumber("0123456789")
                 .build();
 
@@ -65,7 +53,6 @@ class UserFieldProjectionTest {
         User user = User.builder()
                 .id(100L)
                 .fullName("Nguyen Van A")
-                .baseSalary(15000000L)
                 .bankAccountNumber("109876543210")
                 .build();
 

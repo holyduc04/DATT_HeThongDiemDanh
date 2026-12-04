@@ -7316,13 +7316,6 @@
           "avatarPath" : {
             "type" : "string"
           },
-          "shiftId" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "shiftName" : {
-            "type" : "string"
-          },
           "branchId" : {
             "type" : "integer",
             "format" : "int64"
@@ -8497,13 +8490,6 @@
           "branch" : {
             "$ref" : "#/components/schemas/Branch"
           },
-          "shift" : {
-            "$ref" : "#/components/schemas/Shift"
-          },
-          "baseSalary" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
           "bankAccountNumber" : {
             "type" : "string"
           },
@@ -8515,18 +8501,6 @@
           },
           "bankBin" : {
             "type" : "string"
-          },
-          "insuranceSalary" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "responsibilityAllowance" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "otherAllowance" : {
-            "type" : "integer",
-            "format" : "int64"
           },
           "personalEmail" : {
             "type" : "string"
@@ -11358,6 +11332,9 @@
           "baseSalary" : {
             "type" : "number"
           },
+          "insuranceSalary" : {
+            "type" : "number"
+          },
           "allowance" : {
             "type" : "number"
           },
@@ -14161,9 +14138,6 @@
           "email" : {
             "type" : "string"
           },
-          "shiftName" : {
-            "type" : "string"
-          },
           "status" : {
             "type" : "string"
           }
@@ -15117,10 +15091,10 @@
               "$ref" : "#/components/schemas/SortObject"
             }
           },
-          "paged" : {
+          "unpaged" : {
             "type" : "boolean"
           },
-          "unpaged" : {
+          "paged" : {
             "type" : "boolean"
           }
         }

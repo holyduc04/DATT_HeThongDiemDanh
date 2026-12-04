@@ -82,8 +82,6 @@ public class ReportServiceTest {
                 .department("Kỹ thuật")
                 .role("ROLE_EMPLOYEE")
                 .status(com.attendance.enums.AccountStatus.ACTIVE)
-                .baseSalary(10000000L)
-                .insuranceSalary(0L) // Không trích BHXH trong unit test cơ bản
                 .build();
     }
 

@@ -145,14 +145,6 @@ public class AdminController {
             user.setGender(user.getGender().trim().toUpperCase());
         }
 
-        // Hồ sơ nhân sự không phải thao tác phân ca, kể cả khi client gửi shift.
-        user.setShift(null);
-        // Tài khoản không phải nơi xác lập lương, phụ cấp hoặc căn cứ đóng bảo hiểm.
-        user.setBaseSalary(null);
-        user.setInsuranceSalary(null);
-        user.setResponsibilityAllowance(null);
-        user.setOtherAllowance(null);
-
         // 1. Phân giải Chi nhánh
         if (user.getBranch() == null || user.getBranch().getId() == null) {
             branchRepository.findById(1L).ifPresent(user::setBranch);
@@ -501,12 +493,6 @@ public class AdminController {
             }
         }
 
-        if (userDetails.getShift() != null && userDetails.getShift().getId() != null
-                && (existingUser.getShift() == null
-                || !userDetails.getShift().getId().equals(existingUser.getShift().getId()))) {
-            throw new AppException(ErrorCode.VALIDATION_FAILED,
-                    "Phân ca phải thực hiện trong màn Phân công ca làm việc");
-        }
         if (userDetails.getStatus() != null) {
             existingUser.setStatus(userDetails.getStatus());
         }
@@ -636,17 +622,13 @@ public class AdminController {
             return null;
         }
 
-        String shiftName = user.getShift() != null ? user.getShift().getShiftName() : null;
-        Long shiftId = user.getShift() != null ? user.getShift().getId() : null;
         return String.format(
-                "FullName: %s, Email: %s, EmployeeCode: %s, Role: %s, Department: %s, Status: %s, Shift: %s #%s",
+                "FullName: %s, Email: %s, EmployeeCode: %s, Role: %s, Department: %s, Status: %s",
                 user.getFullName(),
                 user.getEmail(),
                 user.getEmployeeCode(),
                 user.getRole(),
                 user.getDepartment(),
-                user.getStatus(),
-                shiftName,
-                shiftId);
+                user.getStatus());
     }
 }

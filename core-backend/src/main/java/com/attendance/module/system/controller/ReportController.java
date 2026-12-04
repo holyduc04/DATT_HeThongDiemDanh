@@ -101,9 +101,8 @@ public class ReportController {
         if (shiftIdParam != null && !shiftIdParam.trim().isEmpty() && !"undefined".equals(shiftIdParam)) {
             Long shiftId = Long.parseLong(shiftIdParam);
             records = records.stream()
-                    .filter(a -> a.getUser() != null
-                            && a.getUser().getShift() != null
-                            && a.getUser().getShift().getId().equals(shiftId))
+                    .filter(a -> a.getShift() != null
+                            && a.getShift().getId().equals(shiftId))
                     .toList();
         }
 

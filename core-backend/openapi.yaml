@@ -5120,11 +5120,6 @@ components:
           format: int64
         avatarPath:
           type: string
-        shiftId:
-          type: integer
-          format: int64
-        shiftName:
-          type: string
         branchId:
           type: integer
           format: int64
@@ -5985,11 +5980,6 @@ components:
           type: string
         branch:
           $ref: '#/components/schemas/Branch'
-        shift:
-          $ref: '#/components/schemas/Shift'
-        baseSalary:
-          type: integer
-          format: int64
         bankAccountNumber:
           type: string
         bankAccountName:
@@ -5998,15 +5988,6 @@ components:
           type: string
         bankBin:
           type: string
-        insuranceSalary:
-          type: integer
-          format: int64
-        responsibilityAllowance:
-          type: integer
-          format: int64
-        otherAllowance:
-          type: integer
-          format: int64
         personalEmail:
           type: string
         phoneNumber:
@@ -8200,6 +8181,8 @@ components:
           format: int32
         baseSalary:
           type: number
+        insuranceSalary:
+          type: number
         allowance:
           type: number
         status:
@@ -10348,8 +10331,6 @@ components:
           type: string
         email:
           type: string
-        shiftName:
-          type: string
         status:
           type: string
       description: Dữ liệu trả về (payload)
@@ -11072,9 +11053,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SortObject'
-        paged:
-          type: boolean
         unpaged:
+          type: boolean
+        paged:
           type: boolean
     SortObject:
       type: object

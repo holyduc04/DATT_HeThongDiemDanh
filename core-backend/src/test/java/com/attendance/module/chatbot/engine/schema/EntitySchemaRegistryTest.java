@@ -44,6 +44,7 @@ class EntitySchemaRegistryTest {
                 .email("ceo@demo.local")
                 .role("ROLE_DIRECTOR")
                 .jobTitle("Tổng Giám Đốc")
+                .phoneNumber("0912345678")
                 .build();
 
         tscBranch = Branch.builder()
@@ -73,7 +74,6 @@ class EntitySchemaRegistryTest {
                 .jobTitle("Chuyên viên Kinh doanh")
                 .branch(tscBranch)
                 .departmentEntity(itDept)
-                .baseSalary(15_000_000L)
                 .phoneNumber("0987654321")
                 .build();
 
@@ -104,8 +104,9 @@ class EntitySchemaRegistryTest {
         var userSchema = registry.getSchema(EntityType.USER);
         assertNotNull(userSchema);
         assertNotNull(userSchema.getField("fullName"));
-        assertNotNull(userSchema.getField("baseSalary"));
-        assertFalse(userSchema.getField("baseSalary").isPublic());
+        assertNull(userSchema.getField("baseSalary"));
+        assertNotNull(userSchema.getField("phoneNumber"));
+        assertFalse(userSchema.getField("phoneNumber").isPublic());
 
         var shiftSchema = registry.getSchema(EntityType.SHIFT);
         assertNotNull(shiftSchema);
@@ -147,9 +148,9 @@ class EntitySchemaRegistryTest {
         assertTrue(radiusField.isPresent());
         assertEquals("radiusMeters", radiusField.get().getFieldName());
 
-        var salaryField = registry.matchField(EntityType.USER, "mức lương cơ bản của tôi");
-        assertTrue(salaryField.isPresent());
-        assertEquals("baseSalary", salaryField.get().getFieldName());
+        var phoneField = registry.matchField(EntityType.USER, "số điện thoại cá nhân của tôi");
+        assertTrue(phoneField.isPresent());
+        assertEquals("phoneNumber", phoneField.get().getFieldName());
 
         var shiftStartField = registry.matchField(EntityType.SHIFT, "ca sáng vào lúc mấy giờ");
         assertTrue(shiftStartField.isPresent());
@@ -197,10 +198,10 @@ class EntitySchemaRegistryTest {
     @DisplayName("Bảo vệ trường riêng tư (Private fields) khi người dùng không có quyền")
     void testProtectedFieldMasking() {
         // User bình thường (ID=2) xem chi tiết User khác (ID=1)
-        when(dataScopeService.canAccessUser(1L, "salary:read")).thenReturn(false);
+        when(dataScopeService.canAccessUser(1L, "user:read_sensitive")).thenReturn(false);
 
         String detail = registry.renderEntityDetail(EntityType.USER, 1L, null, normalUser);
-        assertFalse(detail.contains("15,000,000"));
+        assertFalse(detail.contains("0912345678"));
         assertTrue(detail.contains("Dữ liệu được bảo mật theo chính sách quyền hạn"));
     }
 }

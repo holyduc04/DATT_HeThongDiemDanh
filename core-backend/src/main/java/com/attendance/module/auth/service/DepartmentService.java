@@ -210,7 +210,6 @@ public class DepartmentService {
                         .id(u.getId())
                         .fullName(u.getFullName())
                         .email(u.getEmail())
-                        .shiftName(u.getShift() != null ? u.getShift().getShiftName() : null)
                         .status(u.getStatus() != null ? u.getStatus().value() : null)
                         .build())
                 .collect(Collectors.toList());

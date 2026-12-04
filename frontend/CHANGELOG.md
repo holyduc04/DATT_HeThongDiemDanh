@@ -1,5 +1,12 @@
 # Frontend Changelog
 
+2026-12-04 ; Refactor - Pha 3c (`IL-121` / Cụm 2): Gỡ hiển thị ca làm cố định (`user.shift` / `shiftName`) trên hồ sơ & danh sách nhân sự
+
+- Xóa cột `Ca làm` tại `frontend/src/pages/admin/ManageUsers.jsx` và `frontend/src/pages/admin/ManageDepartments.jsx` (modal thành viên phòng ban).
+- Gỡ dòng hiển thị `Ca làm việc` cố định trên `frontend/src/pages/employee/EmployeeProfile.jsx` (ca thực tế được quản lý theo lịch phân công `user_shift_schedules`).
+
+---
+
 2026-12-04 ; Refactor - Pha 0b (`IL-121`): Gỡ API và modal phân quyền chức danh cũ không còn sử dụng ở runtime
 
 - Xóa `getJobTitlePermissions` và `updateJobTitlePermissions` khỏi `frontend/src/api/rbacApi.js`.
