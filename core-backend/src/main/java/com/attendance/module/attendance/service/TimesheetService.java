@@ -2,10 +2,8 @@ package com.attendance.module.attendance.service;
 
 import com.attendance.module.attendance.model.TimesheetDeptConfirmation;
 import com.attendance.module.attendance.model.TimesheetPeriod;
-import com.attendance.module.attendance.model.TimesheetRevision;
 import com.attendance.module.attendance.repository.TimesheetDeptConfirmationRepository;
 import com.attendance.module.attendance.repository.TimesheetPeriodRepository;
-import com.attendance.module.attendance.repository.TimesheetRevisionRepository;
 import com.attendance.module.auth.model.Department;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.repository.DepartmentRepository;
@@ -15,7 +13,6 @@ import com.attendance.module.system.service.AuditLogService;
 import com.attendance.enums.DisbursementOrderStatus;
 import com.attendance.enums.TimesheetDeptConfirmationStatus;
 import com.attendance.enums.TimesheetPeriodStatus;
-import com.attendance.enums.TimesheetRevisionStatus;
 import com.attendance.module.payroll.model.BankDisbursementOrder;
 import com.attendance.module.payroll.model.PayrollPeriod;
 import com.attendance.module.payroll.repository.BankDisbursementOrderRepository;
@@ -38,7 +35,6 @@ import java.util.*;
 public class TimesheetService {
 
     private final TimesheetPeriodRepository periodRepository;
-    private final TimesheetRevisionRepository revisionRepository;
     private final TimesheetDeptConfirmationRepository confirmationRepository;
     private final DailyTimesheetSnapshotService dailyTimesheetSnapshotService;
     private final DepartmentRepository departmentRepository;
@@ -61,13 +57,6 @@ public class TimesheetService {
                             .currentRevision(1)
                             .build();
                     period = periodRepository.save(period);
-
-                    TimesheetRevision revision = TimesheetRevision.builder()
-                            .periodId(period.getId())
-                            .revisionNumber(1)
-                            .status(com.attendance.enums.TimesheetRevisionStatus.DRAFT)
-                            .build();
-                    revisionRepository.save(revision);
 
                     // Khởi tạo trạng thái xác nhận cho tất cả phòng ban
                     List<Department> departments = departmentRepository.findAll();
@@ -199,20 +188,13 @@ public class TimesheetService {
         period.setStatus(com.attendance.enums.TimesheetPeriodStatus.LOCKED);
         period.setLockedAt(LocalDateTime.now());
         period.setLockedBy(operator != null ? operator.getId() : null);
+        period.setContentHash(generateRevisionHash(tenantId, periodId, period.getCurrentRevision()));
+        period.setReopenReason(null);
+        period.setReopenCaseId(null);
+        period.setReopenPreIntakeId(null);
+        period.setReopenPaidRevisionId(null);
+        period.setReopenOpenedBy(null);
         periodRepository.save(period);
-
-        TimesheetRevision revision = revisionRepository
-                .findByPeriodIdAndRevisionNumber(periodId, period.getCurrentRevision())
-                .orElseGet(() -> TimesheetRevision.builder()
-                        .periodId(periodId)
-                        .revisionNumber(period.getCurrentRevision())
-                        .build());
-
-        revision.setStatus(com.attendance.enums.TimesheetRevisionStatus.LOCKED);
-        revision.setLockedAt(LocalDateTime.now());
-        revision.setLockedBy(operator != null ? operator.getId() : null);
-        revision.setContentHash(generateRevisionHash(tenantId, periodId, period.getCurrentRevision()));
-        revisionRepository.save(revision);
 
         // Sinh bản chụp dữ liệu công tổng hợp (TimesheetLines)
         snapshotTimesheetLines(tenantId, periodId, period.getCurrentRevision(), period.getMonth(), period.getYear());
@@ -255,17 +237,15 @@ public class TimesheetService {
         int nextRevision = period.getCurrentRevision() + 1;
         period.setCurrentRevision(nextRevision);
         period.setStatus(com.attendance.enums.TimesheetPeriodStatus.REOPENED);
+        period.setContentHash(null);
         period.setLockedAt(null);
         period.setLockedBy(null);
+        period.setReopenReason(null);
+        period.setReopenCaseId(null);
+        period.setReopenPreIntakeId(null);
+        period.setReopenPaidRevisionId(null);
+        period.setReopenOpenedBy(null);
         periodRepository.save(period);
-
-        // Tạo revision mới ở trạng thái DRAFT
-        TimesheetRevision newRevision = TimesheetRevision.builder()
-                .periodId(periodId)
-                .revisionNumber(nextRevision)
-                .status(com.attendance.enums.TimesheetRevisionStatus.DRAFT)
-                .build();
-        revisionRepository.save(newRevision);
 
         // Khởi tạo các bản ghi confirmation PENDING cho revision mới
         List<Department> departments = departmentRepository.findAll();
@@ -445,26 +425,21 @@ public class TimesheetService {
         int nextRevision = previousRevision + 1;
         period.setCurrentRevision(nextRevision);
         period.setStatus(com.attendance.enums.TimesheetPeriodStatus.REOPENED);
+        period.setContentHash(null);
         period.setLockedAt(null);
         period.setLockedBy(null);
+        period.setReopenReason(request.reason().trim());
+        period.setReopenCaseId(request.caseId());
+        period.setReopenPreIntakeId(request.preIntakeId());
+        period.setReopenPaidRevisionId(paidRevisionId);
+        period.setReopenOpenedBy(operator.getId());
         periodRepository.save(period);
-        revisionRepository.save(TimesheetRevision.builder()
-                .periodId(periodId).revisionNumber(nextRevision)
-                .status(com.attendance.enums.TimesheetRevisionStatus.DRAFT).build());
         for (Department department : departmentRepository.findAll()) {
             confirmationRepository.save(TimesheetDeptConfirmation.builder()
                     .periodId(periodId).revisionNumber(nextRevision).departmentId(department.getId())
                     .status(com.attendance.enums.TimesheetDeptConfirmationStatus.PENDING).build());
         }
-        // Flush the composite revision key before recording the FK-backed provenance.
         entityManager.flush();
-        jdbc.update("""
-                INSERT INTO timesheet_adjustment_openings
-                (period_id, revision_number, previous_revision_number, original_paid_revision_id,
-                 case_id, pre_intake_id, reason, opened_by)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                """, periodId, nextRevision, previousRevision, paidRevisionId,
-                request.caseId(), request.preIntakeId(), request.reason().trim(), operator.getId());
         if (request.preIntakeId() != null) {
             int changed = jdbc.update("""
                     UPDATE timesheet_late_request_intakes

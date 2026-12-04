@@ -371,16 +371,15 @@ public class LateRequestIntakeService {
     private boolean hasCurrentCaseOpening(Long periodId, String sourceKind, Long sourceId,
                                           Long userId, String caseKind) {
         Long count = jdbc.queryForObject("""
-                SELECT COUNT(*) FROM timesheet_adjustment_openings o
-                JOIN timesheet_periods p ON p.id=o.period_id AND p.current_revision=o.revision_number
-                JOIN payroll_adjustment_cases c ON c.id=o.case_id
-                JOIN payroll_revisions original ON original.id=c.payroll_revision_id
-                JOIN payroll_runs run ON run.id=original.run_id
-                WHERE o.period_id=? AND p.status='REOPENED'
-                  AND run.timesheet_period_id=p.id AND run.run_type='REGULAR'
-                  AND original.state='PAID' AND original.id=o.original_paid_revision_id
-                  AND c.status='AWAITING_CALCULATION' AND c.case_kind=?
-                  AND c.user_id=? AND c.source_kind=? AND c.source_id=?
+                SELECT COUNT(*) FROM timesheet_periods p
+                JOIN payroll_adjustment_cases c ON c.id = p.reopen_case_id
+                JOIN payroll_revisions original ON original.id = c.payroll_revision_id
+                JOIN payroll_runs run ON run.id = original.run_id
+                WHERE p.id = ? AND p.status = 'REOPENED'
+                  AND run.timesheet_period_id = p.id AND run.run_type = 'REGULAR'
+                  AND original.state = 'PAID' AND original.id = p.reopen_paid_revision_id
+                  AND c.status = 'AWAITING_CALCULATION' AND c.case_kind = ?
+                  AND c.user_id = ? AND c.source_kind = ? AND c.source_id = ?
                 """, Long.class, periodId, caseKind, userId, sourceKind, sourceId);
         return count != null && count == 1;
     }

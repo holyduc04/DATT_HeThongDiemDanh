@@ -1,5 +1,14 @@
 # Core Backend Changelog
 
+2026-12-04 ; Refactor - Pha 4b (`IL-121` / `V101` / Cụm 3 phần 2): Gộp `timesheet_revisions` và `timesheet_adjustment_openings` vào `timesheet_periods`
+
+#### Mô tả:
+- Tạo Flyway migration `V101__merge_timesheet_revisions_and_openings.sql` bổ sung 6 cột (`content_hash`, `reopen_reason`, `reopen_case_id`, `reopen_pre_intake_id`, `reopen_paid_revision_id`, `reopen_opened_by`) lên `timesheet_periods`, backfill dữ liệu từ `timesheet_revisions` & `timesheet_adjustment_openings` rồi drop cả hai bảng theo đúng thứ tự FK.
+- Cập nhật `TimesheetPeriod`, `TimesheetService` (gỡ hoàn toàn `TimesheetRevisionRepository`, ghi `contentHash` và thông tin `reopen*` trực tiếp trên `TimesheetPeriod` khi khóa/mở/điều chỉnh kỳ), `LateRequestIntakeService.hasCurrentCaseOpening` và xóa 3 tệp cũ `TimesheetRevision.java`, `TimesheetRevisionRepository.java`, `TimesheetRevisionStatus.java`.
+- Cập nhật `TimesheetServiceTest`, dọn file rác `BankConfig.java`, kiểm chứng `mvn clean test` qua Docker Maven cho 5 bộ test (`TimesheetServiceTest`, `TimesheetDraftServiceTest`, `TimesheetRequestGateTest`, `TimesheetControllerScopeTest`, `OpenApiGeneratorTest` đạt `28/28 passed`, `BUILD SUCCESS`) và regenerate `openapi.json`/`openapi.yaml`.
+
+---
+
 2026-12-04 ; Refactor - Pha 4a (`IL-121` / `V100` / Cụm 3 phần 1): Tách bảng `attendance_logs` và chuẩn hóa bảng `attendances`
 
 #### Mô tả:

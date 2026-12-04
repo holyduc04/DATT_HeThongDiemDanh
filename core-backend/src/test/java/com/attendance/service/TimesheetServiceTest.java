@@ -2,10 +2,8 @@ package com.attendance.service;
 
 import com.attendance.module.attendance.model.TimesheetDeptConfirmation;
 import com.attendance.module.attendance.model.TimesheetPeriod;
-import com.attendance.module.attendance.model.TimesheetRevision;
 import com.attendance.module.attendance.repository.TimesheetDeptConfirmationRepository;
 import com.attendance.module.attendance.repository.TimesheetPeriodRepository;
-import com.attendance.module.attendance.repository.TimesheetRevisionRepository;
 import com.attendance.module.attendance.service.TimesheetService;
 import com.attendance.module.attendance.service.TimesheetRequestGateService;
 import com.attendance.module.attendance.service.DailyTimesheetSnapshotService;
@@ -18,7 +16,6 @@ import com.attendance.module.system.service.AuditLogService;
 import com.attendance.enums.DisbursementOrderStatus;
 import com.attendance.enums.TimesheetDeptConfirmationStatus;
 import com.attendance.enums.TimesheetPeriodStatus;
-import com.attendance.enums.TimesheetRevisionStatus;
 import com.attendance.module.payroll.model.BankDisbursementOrder;
 import com.attendance.module.payroll.model.PayrollPeriod;
 import com.attendance.module.payroll.repository.BankDisbursementOrderRepository;
@@ -48,9 +45,6 @@ public class TimesheetServiceTest {
 
     @Mock
     private TimesheetPeriodRepository periodRepository;
-
-    @Mock
-    private TimesheetRevisionRepository revisionRepository;
 
     @Mock
     private TimesheetDeptConfirmationRepository confirmationRepository;
@@ -104,7 +98,6 @@ public class TimesheetServiceTest {
         assertNotNull(period);
         assertEquals(com.attendance.enums.TimesheetPeriodStatus.OPEN, period.getStatus());
         assertEquals(1, period.getCurrentRevision());
-        verify(revisionRepository, times(1)).save(any(TimesheetRevision.class));
         verify(confirmationRepository, times(2)).save(any(TimesheetDeptConfirmation.class));
     }
 
@@ -166,15 +159,10 @@ public class TimesheetServiceTest {
         when(confirmationRepository.findByPeriodIdAndRevisionNumber(1L, 1))
                 .thenReturn(List.of(conf1, conf2));
 
-        TimesheetRevision rev = TimesheetRevision.builder().id(10L).periodId(1L).revisionNumber(1).status(com.attendance.enums.TimesheetRevisionStatus.DRAFT).build();
-        when(revisionRepository.findByPeriodIdAndRevisionNumber(1L, 1))
-                .thenReturn(Optional.of(rev));
-
         TimesheetPeriod locked = timesheetService.lockCompany(10L, 1L, operator);
 
         assertEquals(com.attendance.enums.TimesheetPeriodStatus.LOCKED, locked.getStatus());
-        assertEquals(com.attendance.enums.TimesheetRevisionStatus.LOCKED, rev.getStatus());
-        assertNotNull(rev.getContentHash());
+        assertNotNull(locked.getContentHash());
         verify(dailyTimesheetSnapshotService).snapshot(1L, 1, 10, 2026);
         verify(auditLogService, times(1)).record(eq("LOCK_TIMESHEET_COMPANY"), any(), any(), any(User.class), any(), any());
     }
@@ -213,8 +201,6 @@ public class TimesheetServiceTest {
 
         assertEquals(com.attendance.enums.TimesheetPeriodStatus.REOPENED, reopened.getStatus());
         assertEquals(2, reopened.getCurrentRevision());
-        verify(revisionRepository, times(1)).save(argThat(r -> r.getRevisionNumber() == 2
-                && r.getStatus() == com.attendance.enums.TimesheetRevisionStatus.DRAFT));
         verify(confirmationRepository, times(2)).save(argThat(c -> c.getRevisionNumber() == 2
                 && c.getStatus() == com.attendance.enums.TimesheetDeptConfirmationStatus.PENDING));
         verify(auditLogService, times(1)).record(eq("UNLOCK_TIMESHEET_COMPANY"), any(), any(), any(User.class), any(), any());

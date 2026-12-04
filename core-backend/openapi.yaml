@@ -6218,10 +6218,26 @@ components:
         currentRevision:
           type: integer
           format: int32
+        contentHash:
+          type: string
         lockedAt:
           type: string
           format: date-time
         lockedBy:
+          type: integer
+          format: int64
+        reopenReason:
+          type: string
+        reopenCaseId:
+          type: integer
+          format: int64
+        reopenPreIntakeId:
+          type: integer
+          format: int64
+        reopenPaidRevisionId:
+          type: integer
+          format: int64
+        reopenOpenedBy:
           type: integer
           format: int64
         createdAt:
@@ -10968,6 +10984,12 @@ components:
         totalElements:
           type: integer
           format: int64
+        first:
+          type: boolean
+        last:
+          type: boolean
+        pageable:
+          $ref: '#/components/schemas/PageableObject'
         size:
           type: integer
           format: int32
@@ -10985,18 +11007,18 @@ components:
         numberOfElements:
           type: integer
           format: int32
-        pageable:
-          $ref: '#/components/schemas/PageableObject'
-        first:
-          type: boolean
-        last:
-          type: boolean
         empty:
           type: boolean
       description: Dữ liệu trả về (payload)
     PageableObject:
       type: object
       properties:
+        pageNumber:
+          type: integer
+          format: int32
+        pageSize:
+          type: integer
+          format: int32
         offset:
           type: integer
           format: int64
@@ -11008,12 +11030,6 @@ components:
           type: boolean
         unpaged:
           type: boolean
-        pageSize:
-          type: integer
-          format: int32
-        pageNumber:
-          type: integer
-          format: int32
     SortObject:
       type: object
       properties:

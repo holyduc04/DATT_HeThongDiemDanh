@@ -1,5 +1,13 @@
 # Changelog
 
+2026-12-04 ; Refactor - Pha 4b (`IL-121` / `V101` / Cụm 3 phần 2): Gộp `timesheet_revisions` và `timesheet_adjustment_openings` vào `timesheet_periods`
+
+#### Mô tả:
+- Hợp nhất `timesheet_revisions` và `timesheet_adjustment_openings` vào bảng `timesheet_periods` qua `core-backend/src/main/resources/db/migration/V101__merge_timesheet_revisions_and_openings.sql` (backfill giữ nguyên `content_hash` & dấu vết mở kỳ điều chỉnh sau chi lương).
+- Cập nhật `TimesheetPeriod`, `TimesheetService`, `LateRequestIntakeService`, `TimesheetServiceTest`, xóa `TimesheetRevision*`, cập nhật `.agent/ISSUE_LOOP/issue-log.md` (`IL-121`), `core-backend/CHANGELOG.md`, `openapi.{json,yaml}` và kiểm chứng `28/28` test pass qua Docker `mvn clean test`.
+
+---
+
 2026-12-04 ; Refactor - Pha 4a (`IL-121` / `V100` / Cụm 3 phần 1): Tách bảng `attendance_logs` và chuẩn hóa bảng `attendances`
 
 #### Mô tả:
