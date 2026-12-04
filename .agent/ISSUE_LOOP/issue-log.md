@@ -1,5 +1,66 @@
 # Issue Log
 
+## IL-121 — Lộ trình refactor chuẩn hóa Schema CSDL & loại bỏ cột di sản theo thiết kế Mục 2.2 (Cụm 1–7: 85 → 39 bảng lõi, mở rộng IL-096)
+
+- Status: Open
+- Severity: Medium
+- Module: core-backend / database-schema
+- Tags: `schema-normalization`, `technical-debt`, `legacy-columns`, `attendance-logs`, `mdo-rbac`, `il-096`
+- First seen: 2026-12-04
+- Last seen: 2026-12-04
+- Recurrence: 0
+
+### Symptom
+Khi rà soát thực tế 91 Flyway migrations (`85` bảng đang hoạt động) và 53 JPA Entities để xây dựng Biểu đồ lớp & Lược đồ ERD chuẩn hóa cho Mục 2.2 Chương II báo cáo đồ án, phát hiện hàng loạt bảng tách nhỏ dư thừa, cột di sản không còn phù hợp với quy tắc kiến trúc và cột lặp đôi giữa các bảng nghiệp vụ.
+
+### Root cause
+- **Verified (Cụm 1 — Tổ chức, Nhân sự & Phân quyền MDO-RBAC, 18 → 11 bảng):**
+  1. `role_permission_scope_types` (`V28`) trùng hoàn toàn khóa chính `(role_id, permission_id)` với `role_permissions` (`V11`), chỉ thêm cột `scope_type`.
+  2. `job_title_permissions` (`V12`) là bảng di sản chết vì `memory/permission-grant-runtime.md` cấm dùng Chức danh để cấp quyền runtime.
+  3. `authority_sources` và `authorization_scopes` (`V20`) tách rời khiến mọi lần đánh giá quyền phải nối 3 bảng và lặp trạng thái/thời hạn; trong `AuthoritySource.java` & `RbacService.java`, giá trị `DELEGATION` chưa từng được cài đặt sử dụng.
+  4. `users` vẫn giữ 4 cột tài chính di sản (`base_salary`, `insurance_salary`, `responsibility_allowance`, `other_allowance`) gây trùng lặp với nguồn sự thật duy nhất `contract_salary_versions` và chính sách chức danh (`memory/compensation-policy.md`).
+  5. `employee_bank_accounts`, `employment_profiles`, `employment_assignment_versions` bị tách lẻ dù dữ liệu ngân hàng hiện vẫn đọc/ghi trên `users` và hồ sơ lương nằm ở `contract_salary_versions`.
+  6. `users` hiện giữ đồng thời `branch_id` và `department_id` (đã xác minh tại `AdminController.java` và `OrganizationPermissionMappingEngine.java` vì Giám đốc được phép `department_id = NULL`).
+- **Verified (Cụm 2 — Lịch làm việc, Ca kíp & Ngày lễ, 5 → 4 bảng):**
+  1. `working_day_overrides` (`V91`) và `public_holidays` (`V4/V90`) trùng bản chất quản lý ngày ngoại lệ và đều trỏ FK tùy chọn `source_policy_id -> policies(id)`.
+  2. `users.shift_id` (legacy `V1`), `shifts.branch_id` (di sản `V1` không được dùng ở bất kỳ Service nào trong module `schedule`) và `user_shift_schedules.branch_id` (dư thừa bắc cầu vì mỗi lịch đã chụp `department_id`) gây vi phạm chuẩn 3NF.
+- **Verified (Cụm 3 — Chấm công & Bảng công kỳ, 10 → 5 bảng):**
+  1. `attendances` (`V1`) gộp phẳng cả Check-in lẫn Check-out trên cùng một dòng gây lặp đôi 5 cặp cột (`actual_latitude`/`check_out_latitude`, longitude, accuracy, distance, ip, `snapshot_path`/`snapshot_out_path`) và lưu kèm các cột suy diễn được (`is_cross_branch`, `actual_distance_meters`/`check_out_distance_meters`, `verification_mode`), khó mở rộng cho ca gãy hoặc nhiều lượt quẹt.
+  2. `attendances.total_hours` và `night_hours` lưu đơn vị **phút** nhưng đặt tên `*_hours` dễ gây nhầm lẫn đơn vị tính.
+  3. `timesheet_revisions` (`V23`) và `timesheet_adjustment_openings` (`V64`) có thể gộp gọn vào `timesheet_periods`.
+- **Verified (Cụm 4 — Đơn từ, Phê duyệt & Quỹ phép năm, 11 → 5 bảng):**
+  1. `business_trip_requests` (`V1`) có **0 tệp Java** tham chiếu sử dụng trong `core-backend`.
+  2. Năm bảng đơn từ rời rạc (`leave_requests`, `shift_change_requests`, `attendance_corrections`, `timesheet_late_request_intakes`, `permission_approval_requests`) chia sẻ >80% thuộc tính lõi, khiến `approval_decisions` phải dùng cặp khóa đa hình `(request_type, request_id)` thay vì FK cứng và làm hộp thư phê duyệt phân mảnh (`IL-096`).
+  3. `approval_decisions.delegated_from_user_id` là cột thừa vì hệ thống chưa cài đặt cơ chế ủy quyền duyệt hộ; `annual_leave_periods` còn 2 cột chuyển đổi dữ liệu cũ `V42` (`legacy_unverified_opening_days`, `legacy_opening_verified`).
+- **Verified (Cụm 5 — Tiền lương, Bảo hiểm, Tạm ứng & Lệnh chi ngân hàng, 32 → 7 bảng):**
+  1. Hai bảng chết không còn tệp Java sử dụng (`payroll_adjustments`, `leave_policy_migration_audit`) cùng `tenant_bank_configs` tách lẻ.
+  2. Ba bảng lương thế hệ cũ (`payroll_periods`, `payroll_snapshots`, `payroll_revision_cutover`) tồn tại song song với luồng `payroll_runs`/`payroll_revisions`.
+  3. Năm bảng quy tắc chính sách rời rạc (`branch_wage_rules`, `job_title_allowance_rules`, `statutory_insurance_rules`, `overtime_rate_policies`, `salary_advance_policies`) chia sẻ cùng cấu trúc hiệu lực – quyết định – phê duyệt.
+  4. Hai bảng bảo hiểm (`employee_insurance_enrollments`, `insurance_monthly_declarations`), bốn bảng chạy lương & điều chỉnh (`payroll_runs`, `payroll_revisions`, `payroll_adjustment_cases`, `payroll_adjustment_runs`) và mười bảng lệnh chi / nghĩa vụ / thử lại / chứng từ ngân hàng bị nhân bản thành 3 luồng riêng (lương kỳ, tạm ứng, điều chỉnh), đồng thời lặp 17 cột chứng từ ngân hàng trực tiếp trên `salary_advances`.
+- **Verified (Cụm 6 — Quy chế nội bộ & Trợ lý ảo, 7 → 5 bảng):**
+  1. Hai bảng tự học thử nghiệm (`chatbot_exemplars`, `chatbot_response_patterns`) mới dùng phụ trợ thực nghiệm, chưa thuộc lõi nghiệp vụ.
+  2. `chatbot_action_jobs.result_id` (`V88`) dùng tham chiếu số nguyên rời rạc không có khóa ngoại do đơn từ bị phân mảnh trước đây.
+- **Verified (Cụm 7 — Cấu hình hệ thống & Nhật ký kiểm toán, 2 → 2 bảng):**
+  1. `audit_logs.performed_by` lưu chuỗi rời rạc thay vì khóa ngoại tới `users(id)` và `old_values`/`new_values` lưu dạng text thuần thay vì `JSON`.
+  2. `tenant_bank_configs` (0 tệp Java ở Cụm 5) cần gom về nhóm cấu hình ngân hàng trong `system_metadata`.
+- **Trạng thái rà soát:** Đã hoàn tất đối soát toàn bộ 7/7 cụm (**85 bảng cài đặt thực tế → 39 bảng lõi chuẩn hóa**).
+
+### Resolution / workaround
+- Trước mắt giữ nguyên code `core-backend` đang vận hành ổn định để bảo toàn test suite, đồng thời thiết kế mô hình chuẩn hóa ở `bao-cao-do-an/chuong-2-phan-tich-thiet-ke/muc-2-2-thiet-ke-he-thong/` làm đích đến refactor cho các migration Flyway `V93+`:
+  1. **Cụm 1:** Gộp `role_permission_scope_types` vào `role_permissions`; gộp `authority_sources` + `authorization_scopes` vào `permission_grants` (`source_type ENUM('ROLE','DOMAIN','DIRECT')`, `scope_type`, `scope_key`, `branch_id`, `department_id`); bỏ `job_title_permissions`; chuyển `insurance_salary` sang `contract_salary_versions` và drop 4 cột tài chính legacy trên `users` (sau khi chuyển toàn bộ service/chatbot đọc từ `contract_salary_versions`).
+  2. **Cụm 2:** Hợp nhất `public_holidays` + `working_day_overrides` thành `calendar_exceptions` (`day_type ENUM('PUBLIC_HOLIDAY','COMPENSATORY_OFF','COMPENSATORY_WORKDAY')`); drop `users.shift_id`, `shifts.branch_id` và `user_shift_schedules.branch_id`.
+  3. **Cụm 3:** Tạo `attendance_logs` gồm 10 cột sạch 3NF (`attendance_id`, `event_type`, `event_time`, `verify_method ENUM('FACE_GPS','FACE_IP','REMOTE','MANUAL')`, `branch_id`, `latitude`, `longitude`, `ip_address`, `snapshot_path`; bỏ `is_cross_branch` và `distance_meters`), backfill dữ liệu in/out cũ và drop 10 cột lặp đôi cùng `branch_id` trên `attendances`; đổi tên `total_hours` → `worked_minutes`, `night_hours` → `night_minutes`; gộp `timesheet_revisions` & `timesheet_adjustment_openings` vào `timesheet_periods`.
+  4. **Cụm 4:** Drop bảng chết `business_trip_requests`; hợp nhất 5 bảng đơn từ rời rạc thành `employee_requests` (`request_type` ENUM + `payload_json`), giữ `leave_request_days` để xử lý đục lỗ & quỹ phép theo năm; chuyển `approval_decisions.request_id` sang FK cứng tới `employee_requests(id)` và bỏ `delegated_from_user_id`.
+  5. **Cụm 5:** Drop bảng chết (`payroll_adjustments`, `leave_policy_migration_audit`) và cụm legacy (`payroll_periods`, `payroll_snapshots`, `payroll_revision_cutover`), đưa `tenant_bank_configs` về cấu hình hệ thống; gộp 5 bảng quy tắc về `compensation_rules`, 2 bảng bảo hiểm về `insurance_enrollments`, 4 bảng vòng chạy về `payroll_runs`, và 10 bảng lệnh chi/nghĩa vụ/bằng chứng ngân hàng về `bank_disbursement_orders` + `disbursement_items` (đồng thời gỡ 17 cột chứng từ ngân hàng khỏi `salary_advances`).
+  6. **Cụm 6:** Nâng cấp `chatbot_action_jobs.result_id` thành khóa ngoại cứng `result_request_id -> employee_requests(id)`; tách `chatbot_exemplars` và `chatbot_response_patterns` ra khỏi mô hình nghiệp vụ lõi.
+  7. **Cụm 7:** Bổ sung `audit_logs.performed_by_user_id -> users(id)` (kèm `performed_by_label`) và chuẩn hóa `old_values`/`new_values` sang `JSON`; lưu cấu hình ngân hàng tại `system_metadata`.
+
+### Prevention
+- Không thêm cột tài chính, cột gán ca hay cặp cột vào/ra lặp đôi trực tiếp lên bảng cha (`users`, `attendances`).
+- Mọi thay đổi schema thực tế khi thực hiện refactor theo `IL-121` phải đi kèm Flyway migration có backfill dữ liệu, cập nhật OpenAPI contract và chạy toàn bộ test suite `core-backend`.
+
+---
+
 ## IL-120 — Tổng quát hóa cơ chế Thu thập Thông tin còn thiếu (Slot-Filling) cho Tác vụ, hỗ trợ Đăng ký / Đổi ca làm việc và Triệt tiêu Hallucination suy đoán ngày ca
 
 - Status: Resolved
@@ -903,7 +964,7 @@
 - Tags: schema-bloat, over-engineering, scope-engine, 
 equest-tables-fragmentation
 - First seen: 2026-11-05
-- Last seen: 2026-11-05
+- Last seen: 2026-12-04
 - Recurrence: 0
 - Owner/agent: database architecture / core-backend
 
@@ -914,7 +975,7 @@ ole_permission_scope_types, domain_permissions) để xử lý bài toán phạm
   2. Phân hệ Đơn từ: Phân mảnh thành nhiều bảng riêng biệt (leave_requests, shift_change_requests, usiness_trip_requests, ttendance_corrections, permission_approval_requests...) mặc dù chia sẻ hơn 80% cấu trúc chung (user_id, status, reason, approver_id, approved_at, rejection_reason), gây khó khăn cho việc xây dựng Hộp thư phê duyệt tập trung (Unified Approval Inbox) và từng dẫn đến lỗi lệch DTO như IL-001/IL-018.
 
 ### Resolution / Roadmap
-- Ghi nhận technical debt vào Issue Loop theo phản ánh của người dùng.
+- Ghi nhận technical debt vào Issue Loop theo phản ánh của người dùng; xem chi tiết lộ trình chuẩn hóa mở rộng cho từng cụm thiết kế (Cụm 1–3, tách `attendance_logs`, xóa cột di sản) tại **`IL-121`**.
 - Định hướng refactor dài hạn:
   1. Hợp nhất các bảng đơn từ về mô hình Single Table Inheritance (STI) hoặc Generic Request (
 equests với 

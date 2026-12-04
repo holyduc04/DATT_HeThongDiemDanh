@@ -1,0 +1,98 @@
+@startuml
+!pragma layout smetana
+skinparam linetype ortho
+skinparam shadowing false
+
+entity "users" as users {
+  * id : BIGINT <<PK>>
+  --
+  employee_code : VARCHAR(50) <<UK>>
+  * full_name : VARCHAR(255)
+}
+
+entity "attendances" as attendances {
+  * id : BIGINT <<PK>>
+  --
+  * user_id : BIGINT <<FK>>
+  * work_date : DATE
+  * status : VARCHAR(30)
+}
+
+entity "leave_types" as leave_types {
+  * id : BIGINT <<PK>>
+  --
+  * type_code : VARCHAR(50) <<UK>>
+  * type_name : VARCHAR(255)
+  * is_paid : BOOLEAN
+  * salary_rate : DECIMAL(5,2)
+  * deduct_annual_leave : BOOLEAN
+  * requires_attachment : BOOLEAN
+  max_days_allowed : INT
+  * approval_tiers : INT
+  * status : VARCHAR(30)
+}
+
+entity "annual_leave_periods" as annual_leave_periods {
+  * id : BIGINT <<PK>>
+  --
+  * user_id : BIGINT <<FK,UK>>
+  * leave_year : INT <<UK>>
+  * granted_days : INT
+  * carryover_days : INT
+  * adjustment_days : INT
+  entitlement_basis : VARCHAR(100)
+  certified_by : BIGINT <<FK>>
+  certified_at : DATETIME
+  source_note : VARCHAR(500)
+}
+
+entity "employee_requests" as employee_requests {
+  * id : BIGINT <<PK>>
+  --
+  * user_id : BIGINT <<FK>>
+  * request_type : ENUM('LEAVE','OVERTIME','ATTENDANCE_CORRECTION','SHIFT_CHANGE','LATE_INTAKE')
+  leave_type_id : BIGINT <<FK>>
+  attendance_id : BIGINT <<FK>>
+  * start_date : DATE
+  * end_date : DATE
+  * reason : VARCHAR(500)
+  attachment_path : VARCHAR(500)
+  * is_post_payroll : BOOLEAN
+  payload_json : JSON
+  * status : ENUM('PENDING_PEER','PENDING','APPROVED','REJECTED','CANCELLED')
+  * created_at : TIMESTAMP
+  * updated_at : TIMESTAMP
+}
+
+entity "leave_request_days" as leave_request_days {
+  * id : BIGINT <<PK>>
+  --
+  * request_id : BIGINT <<FK,UK>>
+  * leave_date : DATE <<UK>>
+  annual_leave_period_id : BIGINT <<FK>>
+  * pay_type : ENUM('PAID_ANNUAL','PAID_STATUTORY','SOCIAL_INSURANCE','UNPAID_EXCESS','UNPAID_FULL')
+  * counts_against_period : BOOLEAN
+}
+
+entity "approval_decisions" as approval_decisions {
+  * id : BIGINT <<PK>>
+  --
+  * request_id : BIGINT <<FK>>
+  * approver_id : BIGINT <<FK>>
+  * decision : ENUM('APPROVED','REJECTED')
+  reason : VARCHAR(500)
+  * created_at : TIMESTAMP
+}
+
+users ||--o{ annual_leave_periods : "user_id"
+users |o--o{ annual_leave_periods : "certified_by"
+users ||--o{ employee_requests : "user_id"
+leave_types |o--o{ employee_requests : "leave_type_id"
+attendances |o--o{ employee_requests : "attendance_id"
+
+employee_requests ||--o{ leave_request_days : "request_id"
+annual_leave_periods |o--o{ leave_request_days : "annual_leave_period_id"
+
+employee_requests ||--o{ approval_decisions : "request_id"
+users ||--o{ approval_decisions : "approver_id"
+@enduml

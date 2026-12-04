@@ -1,5 +1,50 @@
 # Changelog
 
+2026-12-04 ; Docs - Tổ chức thư mục `bao-cao-do-an/` theo 5 Chương, lập dàn ý Mục 2.2 và hoàn thiện thiết kế Cụm 1 (`Hình 2.9`, `Hình 2.16`)
+
+#### Mô tả:
+- Tổ chức lại `bao-cao-do-an/` thành 5 thư mục chương rõ ràng (`chuong-1-tong-quan/` đến `chuong-5-danh-gia-ket-luan/`), di chuyển Mục 2.1 sang `bao-cao-do-an/chuong-2-phan-tich-thiet-ke/muc-2-1-phan-tich-usecase.md` kèm đồng bộ đường dẫn biểu đồ.
+- Lập dàn ý chi tiết Mục 2.2 tại `bao-cao-do-an/chuong-2-phan-tich-thiet-ke/muc-2-2-thiet-ke-he-thong/dan-y-muc-2-2.md` với lộ trình 7 cụm thiết kế phục vụ cho Mục 2.2 (tinh gọn từ 85 bảng cài đặt thực tế về ~33 thực thể/bảng lõi theo `IL-096`).
+- Hoàn thiện hồ sơ thiết kế Cụm 1 (Tổ chức, Nhân sự & Phân quyền MDO-RBAC — 11 lớp/bảng, bỏ `DELEGATION` ở `source_type` chỉ giữ `ROLE`, `DOMAIN`, `DIRECT`) tại `bao-cao-do-an/chuong-2-phan-tich-thiet-ke/muc-2-2-thiet-ke-he-thong/thiet-ke-cum/cum-1-to-chuc-nhan-su-phan-quyen.md` cùng 2 biểu đồ PlantUML `bao-cao-do-an/diagrams/class/hinh-2-9-lop-to-chuc-phan-quyen.puml` (`Hình 2.9`) và `bao-cao-do-an/diagrams/erd/hinh-2-16-erd-to-chuc-phan-quyen.puml` (`Hình 2.16`).
+- Loại bỏ 4 trường tài chính di sản (`base_salary`, `insurance_salary`, `responsibility_allowance`, `other_allowance`) khỏi lớp `User` / bảng `users` ở Cụm 1 và chuẩn hóa `insurance_salary` về nguồn sự thật duy nhất `ContractSalaryVersion` / `contract_salary_versions` theo `memory/compensation-policy.md`.
+- Hoàn thiện hồ sơ thiết kế Cụm 2 (Lịch làm việc, Ca kíp & Ngày lễ — tinh gọn từ 5 xuống 4 bảng bằng cách gộp `working_day_overrides` vào `calendar_exceptions` và bỏ `users.shift_id`) tại `bao-cao-do-an/chuong-2-phan-tich-thiet-ke/muc-2-2-thiet-ke-he-thong/thiet-ke-cum/cum-2-lich-ca-ngay-le.md` cùng 2 biểu đồ `hinh-2-10-lop-lich-ca-ngay-le.puml` (`Hình 2.10`) và `hinh-2-17-erd-lich-ca-ngay-le.puml` (`Hình 2.17`, `Bảng 2.26–2.29`).
+- Chuẩn hóa chiều đọc `>`, loại bỏ dây song song và sửa loại quan hệ UML trên `Hình 2.9` & `Hình 2.10` (`User -- UserShiftSchedule` là Association, giữ `managerId` / `assignedBy` làm thuộc tính ở Biểu đồ lớp, giữ nguyên FK ở ERD); loại bỏ hoàn toàn `Branch` / `branch_id` khỏi Cụm 2 (`shifts`, `user_shift_schedules`) và bổ sung giải thích giữ đồng thời `branch_id` và `department_id` trên `users` ở Cụm 1.
+- Hoàn thiện hồ sơ thiết kế Cụm 3 (Chấm công và Bảng công kỳ — tinh gọn từ 10 xuống 5 bảng lõi gồm `attendances`, `attendance_logs` tách mới theo lượt quẹt, `timesheet_periods`, `timesheet_dept_confirmations`, `timesheet_lines`; chuẩn hóa `worked_minutes`, `night_minutes`) tại `bao-cao-do-an/chuong-2-phan-tich-thiet-ke/muc-2-2-thiet-ke-he-thong/thiet-ke-cum/cum-3-cham-cong-bang-cong.md` cùng `hinh-2-11-lop-cham-cong-bang-cong.puml` (`Hình 2.11`) và `hinh-2-18-erd-cham-cong-bang-cong.puml` (`Hình 2.18`, `Bảng 2.30–2.34`).
+- Ghi nhận entry **`IL-121`** trong `.agent/ISSUE_LOOP/issue-log.md` (mở rộng `IL-096`) tổng hợp đầy đủ các điểm lệch schema và cột di sản đã trao đổi ở Cụm 1–3 làm lộ trình refactor mã nguồn `core-backend` (`V93+`), đồng thời cập nhật `core-backend/CHANGELOG.md`.
+- Hoàn thiện hồ sơ thiết kế Cụm 4 (Đơn từ, Phê duyệt & Quỹ phép năm — tinh gọn từ 11 xuống 5 bảng lõi: hợp nhất 5 bảng đơn rời rạc thành `employee_requests`, bỏ bảng chết `business_trip_requests`, giữ `leave_request_days` và nối FK cứng cho `approval_decisions`) tại `bao-cao-do-an/chuong-2-phan-tich-thiet-ke/muc-2-2-thiet-ke-he-thong/thiet-ke-cum/cum-4-don-tu-phe-duyet-phep.md` cùng `hinh-2-12-lop-don-tu-phe-duyet-phep.puml` (`Hình 2.12`) và `hinh-2-19-erd-don-tu-phe-duyet-phep.puml` (`Hình 2.19`, `Bảng 2.35–2.39`), đồng thời bổ sung Cụm 4 vào `IL-121`.
+- Tinh gọn `attendance_logs` ở Cụm 3 còn 10 cột sạch 3NF (xóa `is_cross_branch`, `distance_meters`, đổi `verification_mode` thành `verify_method`) và hoàn thiện hồ sơ thiết kế Cụm 5 (Tiền lương, Bảo hiểm, Tạm ứng & Lệnh chi ngân hàng — co gọn từ 32 xuống 7 bảng lõi) tại `bao-cao-do-an/chuong-2-phan-tich-thiet-ke/muc-2-2-thiet-ke-he-thong/thiet-ke-cum/cum-5-tien-luong-lenh-chi.md` cùng `hinh-2-13-lop-tien-luong-lenh-chi.puml` (`Hình 2.13`) và `hinh-2-20-erd-tien-luong-lenh-chi.puml` (`Hình 2.20`, `Bảng 2.40–2.46`), đồng thời bổ sung Cụm 5 vào `IL-121`.
+- Hoàn thiện 2 cụm cuối (Cụm 6: 5 bảng `policies`, `policy_knowledge_chunks`, `chat_conversations`, `chat_turns`, `chatbot_action_jobs`; Cụm 7: 2 bảng `system_metadata`, `audit_logs` kèm `Hình 2.14–2.15`, `Hình 2.21–2.22`, `Bảng 2.47–2.53`) và tổng hợp trọn vẹn **Mục 2.2 Chương II (`39 lớp / 39 bảng lõi` co gọn từ 85 bảng thực tế)** tại `bao-cao-do-an/chuong-2-phan-tich-thiet-ke/muc-2-2-thiet-ke-he-thong.md`; khép kín `IL-121` cho cả 7 cụm và đồng bộ toàn bộ mục lục `bao-cao-do-an/` cùng `core-backend/CHANGELOG.md`.
+- Cập nhật `bao-cao-do-an/README.md`, `bao-cao-do-an/dan-y-bao-cao.md`, `bao-cao-do-an/diagrams/class/README.md` và `bao-cao-do-an/diagrams/erd/README.md`.
+- Hợp nhất toàn bộ thiết kế Mục 2.2 Chương II theo chuẩn báo cáo PTIT (`mẫu bc.pdf`): di chuyển 14 sơ đồ cụm vào `bao-cao-do-an/diagrams/{class,erd}/theo-cum/` (`cum-1...cum-7`), tạo 2 sơ đồ tổng thể toàn hệ thống `hinh-2-9-bieu-do-lop-tong-the.puml` (`Hình 2.9`: 39 lớp, 64 quan hệ) và `hinh-2-10-luoc-do-csdl-tong-the.puml` (`Hình 2.10`: 39 bảng, 83 khóa ngoại), đồng thời viết lại `bao-cao-do-an/chuong-2-phan-tich-thiet-ke/muc-2-2-thiet-ke-he-thong.md` thành toàn văn độc lập (đầy đủ 39 lớp, 64 câu đặc tả quan hệ và toàn bộ 39 bảng `Bảng 2.15–2.53` trực tiếp trong tài liệu).
+- Chuẩn hóa `hinh-2-9-bieu-do-lop-tong-the.puml` và `hinh-2-10-luoc-do-csdl-tong-the.puml` sang dạng phẳng (bỏ `package <<Rectangle>>` và khối `skinparam` phức tạp gây lỗi `"unsupported type for description diagram"` trên Visual Paradigm), đồng thời sinh thêm tệp MySQL 8 DDL `bao-cao-do-an/diagrams/erd/hinh-2-10-luoc-do-csdl-tong-the.sql` (39 bảng, 83 FK) và cập nhật hướng dẫn trong `bao-cao-do-an/diagrams/{class,erd}/README.md`.
+
+---
+
+2026-12-03 ; Docs - Chuẩn hóa khung ranh giới hệ thống trên 8 biểu đồ Use Case và bổ sung `<<include>> Đăng nhập hệ thống` ở các sơ đồ chi tiết theo Hình 6.3–6.5 PTIT
+
+#### Mô tả:
+- Loại bỏ toàn bộ khung chữ nhật lồng cho các khối/gói (`Gói 0..6` và `skinparam packageStyle rectangle`) ở cả 8 tệp `.puml` (`bao-cao-do-an/diagrams/usecase/hinh-2-1-usecase-tong-quat.puml` đến `hinh-2-8-nghiep-vu-mien-ky-thuat.puml`), chỉ giữ duy nhất khung `rectangle "Hệ thống Chấm công Thông minh, Quản trị Nhân sự và Tiền lương"` ở mọi biểu đồ theo đúng Hình 6.3–6.5 giáo trình PTIT.
+- Giữ sơ đồ tổng quát (`Hình 2.1`) không vẽ `<<include>>`/`<<extend>>`, đồng thời bổ sung `usecase "Đăng nhập hệ thống" as DangNhap` cùng các liên kết `<<include>>` từ `UC-02` → `UC-14` trên các sơ đồ phân rã chi tiết (`Hình 2.3`–`Hình 2.8`).
+- Đồng bộ thuyết minh Mục 2.1.3–2.1.4, bổ sung `*Đăng nhập hệ thống*` vào dòng `Quan hệ nghiệp vụ` của 13 bảng đặc tả (`Bảng 2.2`–`Bảng 2.14`) trong `bao-cao-do-an/chuong-2-muc-2-1-phan-tich-usecase.md` và cập nhật `bao-cao-do-an/diagrams/usecase/README.md`.
+
+---
+
+2026-12-03 ; Docs - Chuẩn hóa thuật ngữ "Nghiệp vụ cá nhân" cho Gói 1 trong bộ Use Case và Mục 2.1 Chương II
+
+#### Mô tả:
+- Thay thế cụm từ "Tự phục vụ cá nhân" thành "Nghiệp vụ cá nhân" (và "chức năng cá nhân" trong diễn giải vai trò) cho Gói 1 và `Hình 2.3` xuyên suốt `bao-cao-do-an/` (`hinh-2-1-usecase-tong-quat.puml`, đổi tên sang `hinh-2-3-nghiep-vu-ca-nhan.puml`, `chuong-2-muc-2-1-phan-tich-usecase.md`, `diagrams/usecase/README.md`, `bao-cao-do-an/README.md`, `dan-y-bao-cao.md`).
+
+---
+
+2026-12-03 ; Docs - Tái thiết kế bộ 8 biểu đồ Use Case (`Hình 2.1 – 2.8`) và Mục 2.1 Chương II theo 5 tác nhân thật & 7 gói Miền nghiệp vụ
+
+#### Mô tả:
+- Tái cấu trúc `bao-cao-do-an/diagrams/usecase/` còn đúng 8 biểu đồ chuẩn (`hinh-2-1-usecase-tong-quat.puml` đến `hinh-2-8-nghiep-vu-mien-ky-thuat.puml`), gỡ bỏ 9 tệp `.puml` cũ bị chồng chéo giữa vai trò và miền nghiệp vụ.
+- Áp dụng đồng bộ `ptit-ooad-modeling` và chạy audit hoàn chỉnh theo `se-doc-audit`: giữ đúng 5 tác nhân thật (`Người dùng`, `Nhân viên`, `Trưởng phòng`, `Giám đốc`, `Quản trị viên`), mỗi gói Miền là một khung phân hệ chứa các UC mục tiêu chính (`UC-01` → `UC-14`) cùng các UC phụ kế thừa / `<<include>>` kiểm tra phân quyền theo miền / `<<extend>>` ngoại lệ & tùy chọn; loại bỏ hoàn toàn elip dạng `"Quản lý ..."`, bỏ `<<include>> Đăng nhập` và tách rạch ròi nghiệp vụ khóa/mở điều chỉnh kỳ công về miền Nhân sự.
+- Viết lại hoàn chỉnh `bao-cao-do-an/chuong-2-muc-2-1-phan-tich-usecase.md` (kèm ma trận truy vết `FR-01..FR-14` ↔ `UC-01..UC-14` và 14 bảng đặc tả UC chuẩn PTIT bằng văn phong nghiệp vụ thuần Việt) và cập nhật `bao-cao-do-an/README.md`, `bao-cao-do-an/diagrams/usecase/README.md`, `bao-cao-do-an/dan-y-bao-cao.md`.
+
+---
+
 2026-12-03 ; Docs - Tạo skill `ptit-ooad-modeling` (7 kỹ năng xác định & mô hình hóa OOAD chuẩn PTIT)
 
 #### Mô tả:

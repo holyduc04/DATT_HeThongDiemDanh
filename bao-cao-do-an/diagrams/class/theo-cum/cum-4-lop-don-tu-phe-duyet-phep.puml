@@ -1,0 +1,92 @@
+@startuml
+!pragma layout smetana
+left to right direction
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+
+class User <<Cụm 1>> {
+  - id: Long
+  - employeeCode: String
+  - fullName: String
+}
+
+class Attendance <<Cụm 3>> {
+  - id: Long
+  - workDate: LocalDate
+  - status: Enum
+}
+
+class LeaveType {
+  - id: Long
+  - typeCode: String
+  - typeName: String
+  - isPaid: Boolean
+  - salaryRate: BigDecimal
+  - deductAnnualLeave: Boolean
+  - requiresAttachment: Boolean
+  - maxDaysAllowed: Integer
+  - approvalTiers: Integer
+  - status: String
+  + deductsFromAnnualQuota(): Boolean
+  + isActive(): Boolean
+}
+
+class AnnualLeavePeriod {
+  - id: Long
+  - leaveYear: Integer
+  - grantedDays: Integer
+  - carryoverDays: Integer
+  - adjustmentDays: Integer
+  - entitlementBasis: String
+  - certifiedBy: Long
+  - certifiedAt: LocalDateTime
+  - sourceNote: String
+  + getTotalEntitlement(): Integer
+  + isCertified(): Boolean
+}
+
+class EmployeeRequest {
+  - id: Long
+  - requestType: Enum
+  - startDate: LocalDate
+  - endDate: LocalDate
+  - reason: String
+  - attachmentPath: String
+  - isPostPayroll: Boolean
+  - payloadJson: String
+  - status: Enum
+  - createdAt: LocalDateTime
+  - updatedAt: LocalDateTime
+  + isPending(): Boolean
+  + canBeCancelled(): Boolean
+  + cancel(): void
+}
+
+class LeaveRequestDay {
+  - id: Long
+  - leaveDate: LocalDate
+  - payType: Enum
+  - countsAgainstPeriod: Boolean
+  + isDeductingQuota(): Boolean
+  + isUnpaid(): Boolean
+}
+
+class ApprovalDecision {
+  - id: Long
+  - decision: Enum
+  - reason: String
+  - createdAt: LocalDateTime
+  + isApproved(): Boolean
+}
+
+User "1" -- "0..*" AnnualLeavePeriod : sở hữu quỹ phép >
+User "1" -- "0..*" EmployeeRequest : gửi đơn từ >
+LeaveType "0..1" -- "0..*" EmployeeRequest : phân loại chế độ cho >
+Attendance "0..1" -- "0..*" EmployeeRequest : đối chiếu giải trình trong >
+
+EmployeeRequest "1" *-- "0..*" LeaveRequestDay : phân bổ ngày nghỉ >
+AnnualLeavePeriod "0..1" -- "0..*" LeaveRequestDay : khấu trừ quỹ qua >
+
+EmployeeRequest "1" *-- "0..*" ApprovalDecision : ghi nhận duyệt >
+User "1" -- "0..*" ApprovalDecision : thực hiện phê duyệt >
+@enduml

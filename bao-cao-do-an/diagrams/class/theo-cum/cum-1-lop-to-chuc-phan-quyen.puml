@@ -1,0 +1,164 @@
+@startuml
+!pragma layout smetana
+left to right direction
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+
+class Branch {
+  - id: Long
+  - branchCode: String
+  - branchName: String
+  - address: String
+  - latitude: Double
+  - longitude: Double
+  - radiusMeters: Double
+  - accuracyToleranceMeters: Double
+  - allowedIpRanges: String
+  - wifiSsid: String
+  - verificationMode: String
+  - isHeadquarters: Boolean
+  - managerId: Long
+  - status: String
+  + isWithinGeofence(lat: Double, lng: Double): Boolean
+  + isAllowedIp(ipAddress: String): Boolean
+}
+
+class Department {
+  - id: Long
+  - departmentCode: String
+  - departmentName: String
+  - domain: Enum
+  - description: String
+  - managerId: Long
+  - status: String
+  + hasDomain(domainName: String): Boolean
+  + isActive(): Boolean
+}
+
+class JobTitle {
+  - id: Long
+  - titleCode: String
+  - titleName: String
+  - level: Integer
+  - defaultRole: String
+  - description: String
+  - status: String
+  + outranks(other: JobTitle): Boolean
+}
+
+class User {
+  - id: Long
+  - employeeCode: String
+  - fullName: String
+  - email: String
+  - password: String
+  - status: String
+  - mustChangePassword: Boolean
+  - faceEncoding: String
+  - avatarPath: String
+  - phoneNumber: String
+  - personalEmail: String
+  - citizenId: String
+  - gender: String
+  - bankAccountNumber: String
+  - bankAccountName: String
+  - bankName: String
+  - bankBin: String
+  + isActive(): Boolean
+  + updateContact(phone: String, personalEmail: String): void
+  + updateBankAccount(accNo: String, accName: String, bankName: String, bankBin: String): void
+  + registerFaceSample(encoding: String, avatarPath: String): void
+}
+
+class ContractSalaryVersion {
+  - id: Long
+  - versionNumber: Integer
+  - baseSalary: BigDecimal
+  - insuranceSalary: BigDecimal
+  - allowance: BigDecimal
+  - status: String
+  - effectiveDate: LocalDate
+  - decisionReference: String
+  - proposedBy: Long
+  - approvedBy: Long
+  - approvedAt: LocalDateTime
+  + isEffectiveOn(date: LocalDate): Boolean
+  + approve(approverId: Long): void
+}
+
+class SystemRole {
+  - id: Long
+  - roleCode: String
+  - roleName: String
+  - description: String
+  - isSystemDefault: Boolean
+  + isSystemDefault(): Boolean
+}
+
+class Permission {
+  - id: Long
+  - code: String
+  - name: String
+  - module: String
+  - description: String
+  + matchesCode(permissionCode: String): Boolean
+}
+
+class UserRole {
+  - userId: Long
+  - roleId: Long
+  + isAssignedTo(targetRoleId: Long): Boolean
+}
+
+class RolePermission {
+  - roleId: Long
+  - permissionId: Long
+  - scopeType: Enum
+  + getDefaultScopeType(): String
+}
+
+class DomainPermission {
+  - id: Long
+  - domain: Enum
+  - scopeType: Enum
+  - description: String
+  + appliesToDomain(targetDomain: String): Boolean
+}
+
+class PermissionGrant {
+  - id: Long
+  - sourceType: Enum
+  - scopeType: Enum
+  - scopeKey: String
+  - status: Enum
+  - validFrom: LocalDateTime
+  - validTo: LocalDateTime
+  - createdAt: LocalDateTime
+  + isEffectiveAt(time: LocalDateTime): Boolean
+  + coversDepartment(deptId: Long): Boolean
+  + coversBranch(targetBranchId: Long): Boolean
+  + revoke(): void
+}
+
+Branch "1" o-- "0..*" Department : chứa >
+Branch "0..1" -- "0..*" Branch : quản lý chi nhánh con >
+Department "0..1" -- "0..*" Department : quản lý phòng con >
+
+Branch "1" o-- "0..*" User : có nhân sự >
+Department "0..1" o-- "0..*" User : gồm nhân viên >
+JobTitle "0..1" -- "0..*" User : gán cho >
+User "1" *-- "0..*" ContractSalaryVersion : có lịch sử lương >
+
+User "1" *-- "0..*" UserRole : nắm giữ >
+SystemRole "1" -- "0..*" UserRole : được gán trong >
+
+SystemRole "1" *-- "0..*" RolePermission : cấu hình >
+Permission "1" -- "0..*" RolePermission : xuất hiện trong >
+
+Permission "1" -- "0..*" DomainPermission : ánh xạ vào >
+
+User "1" *-- "0..*" PermissionGrant : sở hữu >
+Permission "1" -- "0..*" PermissionGrant : được cấp trong >
+Branch "0..1" -- "0..*" PermissionGrant : giới hạn chi nhánh >
+Department "0..1" -- "0..*" PermissionGrant : giới hạn phòng ban >
+@enduml

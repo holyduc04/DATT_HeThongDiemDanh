@@ -1,0 +1,85 @@
+@startuml
+!pragma layout smetana
+skinparam linetype ortho
+skinparam shadowing false
+
+entity "departments" as departments {
+  * id : BIGINT <<PK>>
+  --
+  * department_code : VARCHAR(50) <<UK>>
+  * department_name : VARCHAR(255)
+}
+
+entity "users" as users {
+  * id : BIGINT <<PK>>
+  --
+  employee_code : VARCHAR(50) <<UK>>
+  * full_name : VARCHAR(255)
+}
+
+entity "policies" as policies {
+  * id : BIGINT <<PK>>
+  --
+  * title : VARCHAR(255)
+}
+
+entity "shifts" as shifts {
+  * id : BIGINT <<PK>>
+  --
+  * shift_code : VARCHAR(50) <<UK>>
+  * shift_name : VARCHAR(255)
+  * start_time : TIME
+  * end_time : TIME
+  break_start_time : TIME
+  break_end_time : TIME
+  break_duration_minutes : INT
+  * is_overnight : BOOLEAN
+  night_allowance_percent : DOUBLE
+  * is_split_shift : BOOLEAN
+  * status : VARCHAR(30)
+}
+
+entity "department_shift_capacities" as department_shift_capacities {
+  * id : BIGINT <<PK>>
+  --
+  * department_id : BIGINT <<FK,UK>>
+  * shift_id : BIGINT <<FK,UK>>
+  * max_slots : INT
+}
+
+entity "user_shift_schedules" as user_shift_schedules {
+  * id : BIGINT <<PK>>
+  --
+  * user_id : BIGINT <<FK,UK>>
+  * shift_id : BIGINT <<FK,UK>>
+  * department_id : BIGINT <<FK>>
+  * schedule_date : DATE <<UK>>
+  note : VARCHAR(500)
+  assigned_by : BIGINT <<FK>>
+}
+
+entity "calendar_exceptions" as calendar_exceptions {
+  * id : BIGINT <<PK>>
+  --
+  * title : VARCHAR(255)
+  * day_type : ENUM('PUBLIC_HOLIDAY','COMPENSATORY_OFF','COMPENSATORY_WORKDAY')
+  * start_date : DATE
+  * end_date : DATE
+  * total_days : INT
+  * pay_multiplier : DECIMAL(5,2)
+  * is_recurring_yearly : BOOLEAN
+  description : VARCHAR(500)
+  source_policy_id : BIGINT <<FK>>
+  * status : VARCHAR(30)
+}
+
+departments ||--o{ department_shift_capacities : "department_id"
+shifts ||--o{ department_shift_capacities : "shift_id"
+
+users ||--o{ user_shift_schedules : "user_id"
+users |o--o{ user_shift_schedules : "assigned_by"
+shifts ||--o{ user_shift_schedules : "shift_id"
+departments ||--o{ user_shift_schedules : "department_id"
+
+policies |o--o{ calendar_exceptions : "source_policy_id"
+@enduml

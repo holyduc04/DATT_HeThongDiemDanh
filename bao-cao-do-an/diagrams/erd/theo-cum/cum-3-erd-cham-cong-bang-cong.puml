@@ -1,0 +1,120 @@
+@startuml
+!pragma layout smetana
+skinparam linetype ortho
+skinparam shadowing false
+
+entity "users" as users {
+  * id : BIGINT <<PK>>
+  --
+  employee_code : VARCHAR(50) <<UK>>
+  * full_name : VARCHAR(255)
+}
+
+entity "branches" as branches {
+  * id : BIGINT <<PK>>
+  --
+  * branch_code : VARCHAR(50) <<UK>>
+  * branch_name : VARCHAR(255)
+}
+
+entity "departments" as departments {
+  * id : BIGINT <<PK>>
+  --
+  * department_code : VARCHAR(50) <<UK>>
+  * department_name : VARCHAR(255)
+}
+
+entity "shifts" as shifts {
+  * id : BIGINT <<PK>>
+  --
+  * shift_code : VARCHAR(50) <<UK>>
+  * shift_name : VARCHAR(255)
+}
+
+entity "attendances" as attendances {
+  * id : BIGINT <<PK>>
+  --
+  * user_id : BIGINT <<FK,UK>>
+  shift_id : BIGINT <<FK,UK>>
+  * work_date : DATE <<UK>>
+  check_in_time : DATETIME
+  check_out_time : DATETIME
+  * status : ENUM('PRESENT','LATE','EARLY_LEAVE','ABSENT','PENDING_REMOTE','REMOTE_APPROVED','REMOTE_REJECTED')
+  worked_minutes : INT
+  * overtime_minutes : INT
+  * night_minutes : INT
+  note : VARCHAR(500)
+}
+
+entity "attendance_logs" as attendance_logs {
+  * id : BIGINT <<PK>>
+  --
+  * attendance_id : BIGINT <<FK>>
+  * event_type : ENUM('CHECK_IN','CHECK_OUT')
+  * event_time : DATETIME
+  * verify_method : ENUM('FACE_GPS','FACE_IP','REMOTE','MANUAL')
+  branch_id : BIGINT <<FK>>
+  latitude : DOUBLE
+  longitude : DOUBLE
+  ip_address : VARCHAR(45)
+  snapshot_path : VARCHAR(500)
+}
+
+entity "timesheet_periods" as timesheet_periods {
+  * id : BIGINT <<PK>>
+  --
+  * year : INT <<UK>>
+  * month : INT <<UK>>
+  * current_revision : INT
+  * status : ENUM('OPEN','LOCKED','REOPENED_FOR_ADJUSTMENT')
+  content_hash : VARCHAR(64)
+  locked_at : DATETIME
+  locked_by : BIGINT <<FK>>
+  reopen_reason : VARCHAR(500)
+}
+
+entity "timesheet_dept_confirmations" as timesheet_dept_confirmations {
+  * id : BIGINT <<PK>>
+  --
+  * period_id : BIGINT <<FK,UK>>
+  * revision_number : INT <<UK>>
+  * department_id : BIGINT <<FK,UK>>
+  * status : ENUM('DRAFT','CONFIRMED','REJECTED_BY_HR')
+  confirmed_by : BIGINT <<FK>>
+  confirmed_at : DATETIME
+  note : VARCHAR(500)
+}
+
+entity "timesheet_lines" as timesheet_lines {
+  * id : BIGINT <<PK>>
+  --
+  * period_id : BIGINT <<FK,UK>>
+  * revision_number : INT <<UK>>
+  * user_id : BIGINT <<FK,UK>>
+  * department_id : BIGINT <<FK>>
+  * nominal_workdays : INT
+  * standard_hours : DECIMAL(10,2)
+  * actual_hours : DECIMAL(10,2)
+  * paid_hours : DECIMAL(10,2)
+  * unpaid_hours : DECIMAL(10,2)
+  * unpaid_leave_workdays : INT
+  * leave_days : DECIMAL(5,2)
+  * overtime_hours : DECIMAL(10,2)
+  * late_minutes : INT
+  * early_minutes : INT
+}
+
+users ||--o{ attendances : "user_id"
+shifts |o--o{ attendances : "shift_id"
+attendances ||--o{ attendance_logs : "attendance_id"
+branches |o--o{ attendance_logs : "branch_id"
+
+users |o--o{ timesheet_periods : "locked_by"
+timesheet_periods ||--o{ timesheet_dept_confirmations : "period_id"
+departments ||--o{ timesheet_dept_confirmations : "department_id"
+users |o--o{ timesheet_dept_confirmations : "confirmed_by"
+
+timesheet_periods ||--o{ timesheet_lines : "period_id"
+users ||--o{ timesheet_lines : "user_id"
+departments ||--o{ timesheet_lines : "department_id"
+@enduml

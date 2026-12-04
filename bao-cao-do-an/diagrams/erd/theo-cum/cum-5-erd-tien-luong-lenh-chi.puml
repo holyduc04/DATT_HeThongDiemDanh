@@ -1,0 +1,212 @@
+@startuml
+!pragma layout smetana
+skinparam linetype ortho
+skinparam shadowing false
+
+entity "branches" as branches {
+  * id : BIGINT <<PK>>
+  --
+  * branch_code : VARCHAR(50) <<UK>>
+  * branch_name : VARCHAR(255)
+}
+
+entity "job_titles" as job_titles {
+  * id : BIGINT <<PK>>
+  --
+  * title_code : VARCHAR(50) <<UK>>
+  * title_name : VARCHAR(255)
+}
+
+entity "users" as users {
+  * id : BIGINT <<PK>>
+  --
+  employee_code : VARCHAR(50) <<UK>>
+  * full_name : VARCHAR(255)
+}
+
+entity "contract_salary_versions" as contract_salary_versions {
+  * id : BIGINT <<PK>>
+  --
+  * user_id : BIGINT <<FK>>
+  * version_number : INT
+  * base_salary : DECIMAL(15,2)
+}
+
+entity "timesheet_periods" as timesheet_periods {
+  * id : BIGINT <<PK>>
+  --
+  * year : INT <<UK>>
+  * month : INT <<UK>>
+  * current_revision : INT
+}
+
+entity "compensation_rules" as compensation_rules {
+  * id : BIGINT <<PK>>
+  --
+  * rule_type : ENUM('ALLOWANCE','INSURANCE_RATE','REGIONAL_MIN_WAGE','OVERTIME_RATE','SALARY_ADVANCE_LIMIT')
+  * rule_name : VARCHAR(255)
+  branch_id : BIGINT <<FK>>
+  job_title_id : BIGINT <<FK>>
+  * effective_from : DATE
+  effective_to : DATE
+  * decision_reference : VARCHAR(255)
+  * rule_payload : JSON
+  * status : ENUM('DRAFT','APPROVED','EXPIRED','REJECTED')
+  approved_by : BIGINT <<FK>>
+  approved_at : DATETIME
+}
+
+entity "insurance_enrollments" as insurance_enrollments {
+  * id : BIGINT <<PK>>
+  --
+  * user_id : BIGINT <<FK>>
+  * contract_type : ENUM('INDEFINITE','FIXED_TERM','PROBATION','SHORT_TERM','RETIREE','FOREIGN')
+  * nationality : VARCHAR(50)
+  * is_retired : BOOLEAN
+  * participates_bhxh : BOOLEAN
+  * participates_bhyt : BOOLEAN
+  * participates_bhtn : BOOLEAN
+  insurance_basis_override : DECIMAL(15,2)
+  declaration_year : INT
+  declaration_month : INT
+  * effective_from : DATE
+  effective_to : DATE
+  decision_reference : VARCHAR(255)
+  * status : ENUM('PENDING','ACTIVE','INACTIVE','REJECTED')
+  approved_by : BIGINT <<FK>>
+}
+
+entity "payroll_runs" as payroll_runs {
+  * id : BIGINT <<PK>>
+  --
+  * timesheet_period_id : BIGINT <<FK,UK>>
+  * timesheet_revision_number : INT
+  * run_type : ENUM('REGULAR','ADJUSTMENT') <<UK>>
+  * run_no : INT <<UK>>
+  base_run_id : BIGINT <<FK>>
+  * state : ENUM('CALCULATED','VERIFIED','HR_CONFIRMED','APPROVED','PAID','REJECTED','INVALIDATED')
+  content_hash : VARCHAR(64)
+  * maker_id : BIGINT <<FK>>
+  checker_id : BIGINT <<FK>>
+  hr_confirmer_id : BIGINT <<FK>>
+  approver_id : BIGINT <<FK>>
+  verified_at : DATETIME
+  hr_confirmed_at : DATETIME
+  approved_at : DATETIME
+  rejection_reason : VARCHAR(500)
+  * created_at : TIMESTAMP
+}
+
+entity "payroll_lines" as payroll_lines {
+  * id : BIGINT <<PK>>
+  --
+  * payroll_run_id : BIGINT <<FK,UK>>
+  * user_id : BIGINT <<FK,UK>>
+  * salary_version_id : BIGINT <<FK>>
+  * base_salary : DECIMAL(15,2)
+  * allowance : DECIMAL(15,2)
+  * ot_salary : DECIMAL(15,2)
+  * insurance_basis : DECIMAL(15,2)
+  * employee_insurance : DECIMAL(15,2)
+  * employer_insurance : DECIMAL(15,2)
+  * personal_income_tax : DECIMAL(15,2)
+  * deductions : DECIMAL(15,2)
+  * advance_amount : DECIMAL(15,2)
+  * net_salary : DECIMAL(15,2)
+  delta_amount : DECIMAL(15,2)
+  * currency : VARCHAR(10)
+  * policy_input_sha256 : VARCHAR(64)
+}
+
+entity "salary_advances" as salary_advances {
+  * id : BIGINT <<PK>>
+  --
+  * user_id : BIGINT <<FK>>
+  * year : INT
+  * month : INT
+  * amount : DECIMAL(15,2)
+  * rule_id : BIGINT <<FK>>
+  reason : VARCHAR(500)
+  * status : ENUM('PENDING','APPROVED','REJECTED','DISBURSED','DEDUCTED')
+  approved_by : BIGINT <<FK>>
+  approved_at : DATETIME
+  rejection_reason : VARCHAR(500)
+  * created_at : TIMESTAMP
+}
+
+entity "bank_disbursement_orders" as bank_disbursement_orders {
+  * id : BIGINT <<PK>>
+  --
+  * order_code : VARCHAR(64) <<UK>>
+  * order_type : ENUM('PAYROLL','SALARY_ADVANCE','ADJUSTMENT')
+  payroll_run_id : BIGINT <<FK>>
+  * bank_provider : VARCHAR(50)
+  * total_amount : DECIMAL(15,2)
+  * total_recipients : INT
+  * payload_hash : VARCHAR(64)
+  digital_signature : TEXT
+  * created_by : BIGINT <<FK>>
+  signed_by : BIGINT <<FK>>
+  signed_at : DATETIME
+  * status : ENUM('DRAFT','SIGNED','EXPORTED','PARTIALLY_PAID','PAID','FAILED')
+  * created_at : TIMESTAMP
+}
+
+entity "disbursement_items" as disbursement_items {
+  * id : BIGINT <<PK>>
+  --
+  * order_id : BIGINT <<FK>>
+  * user_id : BIGINT <<FK>>
+  payroll_line_id : BIGINT <<FK>>
+  salary_advance_id : BIGINT <<FK>>
+  * direction : ENUM('PAY','RECOVER')
+  * amount : DECIMAL(15,2)
+  * currency : VARCHAR(10)
+  * recipient_name : VARCHAR(255)
+  * recipient_account_name : VARCHAR(255)
+  * recipient_bank_name : VARCHAR(255)
+  * recipient_account_last4 : VARCHAR(4)
+  * recipient_account_hash : VARCHAR(64)
+  * attempt_no : INT
+  * status : ENUM('PENDING','SUCCESS','FAILED','VERIFIED_RECOVERY')
+  bank_transaction_id : VARCHAR(100)
+  bank_event_id : VARCHAR(100) <<UK>>
+  evidence_reference : VARCHAR(255)
+  evidence_payload_hash : VARCHAR(64)
+  failure_reason : VARCHAR(500)
+  reconciled_by : BIGINT <<FK>>
+  reconciled_at : DATETIME
+}
+
+branches |o--o{ compensation_rules : "branch_id"
+job_titles |o--o{ compensation_rules : "job_title_id"
+users |o--o{ compensation_rules : "approved_by"
+
+users ||--o{ insurance_enrollments : "user_id"
+users |o--o{ insurance_enrollments : "approved_by"
+
+timesheet_periods ||--o{ payroll_runs : "timesheet_period_id"
+payroll_runs |o--o{ payroll_runs : "base_run_id"
+users ||--o{ payroll_runs : "maker_id"
+users |o--o{ payroll_runs : "checker_id"
+users |o--o{ payroll_runs : "hr_confirmer_id"
+users |o--o{ payroll_runs : "approver_id"
+
+payroll_runs ||--o{ payroll_lines : "payroll_run_id"
+users ||--o{ payroll_lines : "user_id"
+contract_salary_versions ||--o{ payroll_lines : "salary_version_id"
+
+users ||--o{ salary_advances : "user_id"
+compensation_rules ||--o{ salary_advances : "rule_id"
+users |o--o{ salary_advances : "approved_by"
+
+payroll_runs |o--o{ bank_disbursement_orders : "payroll_run_id"
+users ||--o{ bank_disbursement_orders : "created_by"
+users |o--o{ bank_disbursement_orders : "signed_by"
+
+bank_disbursement_orders ||--o{ disbursement_items : "order_id"
+users ||--o{ disbursement_items : "user_id"
+payroll_lines |o--o{ disbursement_items : "payroll_line_id"
+salary_advances |o--o{ disbursement_items : "salary_advance_id"
+users |o--o{ disbursement_items : "reconciled_by"
+@enduml

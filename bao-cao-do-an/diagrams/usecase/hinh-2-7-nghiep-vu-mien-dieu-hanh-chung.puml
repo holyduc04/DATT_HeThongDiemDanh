@@ -1,0 +1,29 @@
+@startuml
+!pragma layout smetana
+left to right direction
+skinparam shadowing false
+
+actor "Giám đốc" as GiamDoc
+
+rectangle "Hệ thống Chấm công Thông minh, Quản trị Nhân sự và Tiền lương" {
+  usecase "Đăng nhập hệ thống" as DangNhap
+
+  usecase "UC-11: Phê duyệt bảng lương và ký duyệt\nlệnh chi ngân hàng" as UC11
+  usecase "UC-12: Phê duyệt đơn vượt cấp, chế độ\nvà xem báo cáo điều hành" as UC12
+  usecase "Kiểm tra phân quyền miền Điều hành chung\nvà phạm vi đơn vị" as KiemTraQuyenDieuHanh
+  usecase "Xác thực chữ ký số lệnh chi" as XacThucChuKySo
+  usecase "Từ chối và yêu cầu tính lại\nbảng lương" as TuChoiBangLuong
+  usecase "Xuất báo cáo điều hành tổng hợp" as XuatBaoCaoDieuHanh
+
+  UC11 ..> DangNhap : <<include>>
+  UC11 ..> KiemTraQuyenDieuHanh : <<include>>
+  UC11 ..> XacThucChuKySo : <<include>>
+  UC12 ..> DangNhap : <<include>>
+  UC12 ..> KiemTraQuyenDieuHanh : <<include>>
+  TuChoiBangLuong ..> UC11 : <<extend>>
+  XuatBaoCaoDieuHanh ..> UC12 : <<extend>>
+}
+
+GiamDoc -- UC11
+GiamDoc -- UC12
+@enduml

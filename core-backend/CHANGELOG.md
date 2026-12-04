@@ -1,5 +1,18 @@
 # Core Backend Changelog
 
+2026-12-04 ; Docs - Ghi nhận lộ trình refactor chuẩn hóa Schema CSDL `IL-121` (Mở rộng `IL-096`, Cụm 1–3)
+
+#### Mô tả:
+- Bổ sung entry **`IL-121`** trong `.agent/ISSUE_LOOP/issue-log.md` ghi nhận đầy đủ các hạng mục technical debt cần refactor ở `core-backend` để khớp thiết kế chuẩn hóa Mục 2.2 Chương II:
+  - **Cụm 1 (Tổ chức & Phân quyền MDO-RBAC):** gộp `role_permission_scope_types` vào `role_permissions`; gộp `authority_sources` + `authorization_scopes` vào `permission_grants` (`source_type ENUM('ROLE','DOMAIN','DIRECT')`); bỏ `job_title_permissions`; chuyển `insurance_salary` sang `contract_salary_versions` và dọn 4 cột tài chính legacy trên `users`.
+  - **Cụm 2 (Lịch làm việc, Ca kíp & Ngày lễ):** hợp nhất `public_holidays` và `working_day_overrides` thành `calendar_exceptions`; xóa `users.shift_id`, `shifts.branch_id` và `user_shift_schedules.branch_id`.
+  - **Cụm 3 (Chấm công & Bảng công kỳ):** tách `attendance_logs` (`1 *-- 0..*`) khỏi `attendances` để xóa 10 cột lặp đôi vào/ra; đổi `total_hours` → `worked_minutes`, `night_hours` → `night_minutes`; gộp `timesheet_revisions` và `timesheet_adjustment_openings` vào `timesheet_periods`.
+  - **Cụm 4 (Đơn từ, Phê duyệt & Quỹ phép năm):** drop bảng chết `business_trip_requests` (0 file Java); hợp nhất 5 bảng đơn rời rạc vào `employee_requests` (`request_type` ENUM + `payload_json`), giữ `leave_request_days` cho đục lỗ/quỹ phép năm, chuyển `approval_decisions.request_id` sang FK cứng và bỏ `delegated_from_user_id`.
+  - **Cụm 5 (Tiền lương, Bảo hiểm, Tạm ứng & Lệnh chi):** drop bảng chết & cụm legacy (`payroll_adjustments`, `leave_policy_migration_audit`, `payroll_periods`, `payroll_snapshots`, `payroll_revision_cutover`), gộp 5 bảng quy tắc vào `compensation_rules`, gộp bảo hiểm vào `insurance_enrollments`, gộp vòng chạy/điều chỉnh vào `payroll_runs`, và hợp nhất 10 bảng lệnh chi/nghĩa vụ/bằng chứng ngân hàng về `bank_disbursement_orders` + `disbursement_items` (cùng tinh gọn 10 cột cho `attendance_logs` ở Cụm 3).
+  - **Cụm 6 & Cụm 7 (Quy chế, Trợ lý ảo, Cấu hình & Kiểm toán):** nâng cấp `chatbot_action_jobs.result_id` thành FK cứng `result_request_id -> employee_requests(id)`, lược 2 bảng self-learning khỏi lõi; bổ sung `audit_logs.performed_by_user_id` FK + chuẩn hóa `old_values`/`new_values` sang `JSON` và đưa cấu hình ngân hàng về `system_metadata` — khép kín lộ trình `IL-121` (`85 → 39 bảng lõi`).
+
+---
+
 2026-11-30 ; Feat & Fix - Chuyển Chatbot Sang Kiến Trúc Agentic Memory (`search_chat_history`), Sửa Blackboard Chấm Công & Nâng Model Sang `gpt-4.1-mini`
 
 #### Mô tả:

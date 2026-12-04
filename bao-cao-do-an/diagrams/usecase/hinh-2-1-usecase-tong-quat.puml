@@ -1,72 +1,60 @@
 @startuml
-rectangle "Hệ thống Chấm công Thông minh, Quản trị Nhân sự & Tiền lương" {
-	usecase (Đăng nhập) as __ng_nh_p
-	usecase (Đổi / Khôi phục mật khẩu) as __i___Kh_i_ph_c_m_t_kh_u
-	usecase (Điểm danh khuôn mặt) as _i_m_danh_khu_n_m_t
-	usecase (Gửi đơn giải trình, làm việc từ xa...) as G_i___n_gi_i_tr_nh__l_m_vi_c_t__xa___
-	usecase (Quản lý đơn từ và lịch cá nhân) as Qu_n_l____n_t__v__l_ch_c__nh_n
-	usecase (Đề xuất / Xác nhận đổi ca) as ___xu_t___X_c_nh_n___i_ca
-	usecase (Quản lý hồ sơ và thu nhập cá nhân) as Qu_n_l__h__s__v__thu_nh_p_c__nh_n
-	usecase (Gửi yêu cầu tạm ứng lương) as G_i_y_u_c_u_t_m__ng_l__ng
-	usecase (Tra cứu qua Trợ lý Chatbot) as Tra_c_u_qua_Tr__l__Chatbot
-	usecase (Quản lý nhân sự phòng ban) as Qu_n_l__nh_n_s__ph_ng_ban
-	usecase (Phân công ca và theo dõi chấm công) as Ph_n_c_ng_ca_v__theo_d_i_ch_m_c_ng
-	usecase (Phê duyệt đơn từ) as Ph__duy_t___n_t_
-	usecase (Xác nhận bảng công) as X_c_nh_n_b_ng_c_ng
-	usecase (Quản lý nhân sự, khung ca và chính sách) as Qu_n_l__nh_n_s___khung_ca_v__ch_nh_s_ch
-	usecase (Quản lý tiền lương và lệnh chi) as Qu_n_l__ti_n_l__ng_v__l_nh_chi
-	usecase (Lập kỳ điều chỉnh sau lương) as L_p_k___i_u_ch_nh_sau_l__ng
-	usecase (Điều hành và phê duyệt) as _i_u_h_nh_v__ph__duy_t
-	usecase (Khóa bảng công và phê duyệt bảng lương) as Kh_a_b_ng_c_ng_v__ph__duy_t_b_ng_l__ng
-	usecase (Ký duyệt lệnh chi và phê duyệt chính sách) as K__duy_t_l_nh_chi_v__ph__duy_t_ch_nh_s_ch
-	usecase (Xem báo cáo điều hành và kiểm toán) as Xem_b_o_c_o__i_u_h_nh_v__ki_m_to_n
-	usecase (Quản trị hệ thống) as Qu_n_tr__h__th_ng
-	usecase (Quản lý cơ cấu chi nhánh - phòng ban) as Qu_n_l__c__c_u_chi_nh_nh___ph_ng_ban
-	usecase (Quản lý vai trò và phân quyền) as Qu_n_l__vai_tr__v__ph_n_quy_n
-	usecase (Cấu hình danh mục, giám sát và kiểm toán) as C_u_h_nh_danh_m_c__gi_m_s_t_v__ki_m_to_n
-	usecase (Ra ca) as Ra_ca
-	usecase (Vào ca) as V_o_ca
+!pragma layout smetana
+left to right direction
+skinparam shadowing false
+
+actor "Người dùng" as NguoiDung
+actor "Nhân viên" as NhanVien
+actor "Trưởng phòng" as TruongPhong
+actor "Giám đốc" as GiamDoc
+actor "Quản trị viên" as QuanTriVien
+
+NguoiDung <|-- NhanVien
+NhanVien <|-- TruongPhong
+NhanVien <|-- GiamDoc
+NguoiDung <|-- QuanTriVien
+
+rectangle "Hệ thống Chấm công Thông minh, Quản trị Nhân sự và Tiền lương" {
+  usecase "UC-01: Xác thực tài khoản" as UC01
+
+  usecase "UC-02: Điểm danh khuôn mặt" as UC02
+  usecase "UC-03: Gửi và theo dõi đơn từ cá nhân" as UC03
+  usecase "UC-04: Tra cứu hồ sơ, thu nhập cá nhân\nvà hỏi đáp Trợ lý ảo" as UC04
+
+  usecase "UC-05: Phân công ca và phê duyệt\nđơn từ phòng ban" as UC05
+  usecase "UC-06: Xác nhận bảng công phòng ban" as UC06
+
+  usecase "UC-07: Tiếp nhận hồ sơ nhân sự,\nthiết lập khung ca và quy chế" as UC07
+  usecase "UC-08: Khóa kỳ công và xác nhận\nbảng lương vòng Nhân sự" as UC08
+
+  usecase "UC-09: Tính toán và kiểm tra\nbảng lương kỳ" as UC09
+  usecase "UC-10: Lập lệnh chi lương và đối soát\nthanh toán ngân hàng" as UC10
+
+  usecase "UC-11: Phê duyệt bảng lương và ký duyệt\nlệnh chi ngân hàng" as UC11
+  usecase "UC-12: Phê duyệt đơn vượt cấp, chế độ\nvà xem báo cáo điều hành" as UC12
+
+  usecase "UC-13: Cấu hình cơ cấu tổ chức,\ntài khoản và phân quyền theo miền" as UC13
+  usecase "UC-14: Cấu hình tham số hệ thống,\ngiám sát vận hành và tra cứu kiểm toán" as UC14
 }
-actor  :Người dùng: as Ng__i_d_ng
-actor  :Nhân viên: as Nh_n_vi_n
-actor  :Trưởng phòng: as Tr__ng_ph_ng
-actor  :Giám đốc: as Gi_m___c
-actor  :Quản trị viên: as Qu_n_tr__vi_n
-Ng__i_d_ng <|-- Nh_n_vi_n
-Nh_n_vi_n <|-- Tr__ng_ph_ng
-Tr__ng_ph_ng <|-- Gi_m___c
-Ng__i_d_ng <|-- Qu_n_tr__vi_n
-__ng_nh_p -- Ng__i_d_ng
-Qu_n_l____n_t__v__l_ch_c__nh_n -- Nh_n_vi_n
-Qu_n_l__h__s__v__thu_nh_p_c__nh_n -- Nh_n_vi_n
-Tra_c_u_qua_Tr__l__Chatbot -- Nh_n_vi_n
-Qu_n_l__nh_n_s__ph_ng_ban -- Tr__ng_ph_ng
-_i_u_h_nh_v__ph__duy_t -- Gi_m___c
-Qu_n_tr__h__th_ng -- Qu_n_tr__vi_n
-_i_m_danh_khu_n_m_t ..> __ng_nh_p : «include»
-Qu_n_l____n_t__v__l_ch_c__nh_n ..> __ng_nh_p : «include»
-Qu_n_l__h__s__v__thu_nh_p_c__nh_n ..> __ng_nh_p : «include»
-Tra_c_u_qua_Tr__l__Chatbot ..> __ng_nh_p : «include»
-Qu_n_l__nh_n_s__ph_ng_ban ..> __ng_nh_p : «include»
-_i_u_h_nh_v__ph__duy_t ..> __ng_nh_p : «include»
-Qu_n_tr__h__th_ng ..> __ng_nh_p : «include»
-Kh_a_b_ng_c_ng_v__ph__duy_t_b_ng_l__ng ..> X_c_nh_n_b_ng_c_ng : «include»
-Qu_n_tr__h__th_ng <.. Qu_n_l__vai_tr__v__ph_n_quy_n : <<Extend>>  
-Qu_n_tr__h__th_ng <.. Qu_n_l__c__c_u_chi_nh_nh___ph_ng_ban : <<Extend>>  
-Qu_n_tr__h__th_ng <.. C_u_h_nh_danh_m_c__gi_m_s_t_v__ki_m_to_n : <<Extend>>  
-Qu_n_l__h__s__v__thu_nh_p_c__nh_n <.. G_i_y_u_c_u_t_m__ng_l__ng : <<Extend>>  
-Qu_n_l____n_t__v__l_ch_c__nh_n <.. ___xu_t___X_c_nh_n___i_ca : <<Extend>>  
-__ng_nh_p <.. __i___Kh_i_ph_c_m_t_kh_u : <<Extend>>  
-Qu_n_l____n_t__v__l_ch_c__nh_n <.. G_i___n_gi_i_tr_nh__l_m_vi_c_t__xa___ : <<Extend>>  
-_i_u_h_nh_v__ph__duy_t <.. Xem_b_o_c_o__i_u_h_nh_v__ki_m_to_n : <<Extend>>  
-_i_u_h_nh_v__ph__duy_t <.. K__duy_t_l_nh_chi_v__ph__duy_t_ch_nh_s_ch : <<Extend>>  
-Qu_n_l__ti_n_l__ng_v__l_nh_chi <.. Kh_a_b_ng_c_ng_v__ph__duy_t_b_ng_l__ng : <<Extend>>  
-Qu_n_l__ti_n_l__ng_v__l_nh_chi <.. L_p_k___i_u_ch_nh_sau_l__ng : <<Extend>>  
-Qu_n_l__nh_n_s__ph_ng_ban <.. Ph_n_c_ng_ca_v__theo_d_i_ch_m_c_ng : <<Extend>>  
-Qu_n_l__nh_n_s__ph_ng_ban <.. Qu_n_l__nh_n_s___khung_ca_v__ch_nh_s_ch : <<Extend>>  
-Qu_n_l__nh_n_s__ph_ng_ban <.. Ph__duy_t___n_t_ : <<Extend>>  
-_i_m_danh_khu_n_m_t <.. V_o_ca : <<Extend>>  
-_i_m_danh_khu_n_m_t <.. Ra_ca : <<Extend>>  
-Ng__i_d_ng -- _i_m_danh_khu_n_m_t
-Qu_n_l__nh_n_s__ph_ng_ban <.. Qu_n_l__ti_n_l__ng_v__l_nh_chi : <<Extend>>  
+
+NguoiDung -- UC01
+
+NhanVien -- UC02
+NhanVien -- UC03
+NhanVien -- UC04
+
+TruongPhong -- UC05
+TruongPhong -- UC06
+
+NhanVien -- UC07 : khi được phân quyền\nmiền Nhân sự
+NhanVien -- UC08 : khi được phân quyền\nmiền Nhân sự
+
+NhanVien -- UC09 : khi được phân quyền\nmiền Tiền lương
+NhanVien -- UC10 : khi được phân quyền\nmiền Tiền lương
+
+GiamDoc -- UC11
+GiamDoc -- UC12
+
+QuanTriVien -- UC13
+QuanTriVien -- UC14
 @enduml

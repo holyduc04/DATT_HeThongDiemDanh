@@ -1,0 +1,170 @@
+@startuml
+!pragma layout smetana
+skinparam linetype ortho
+skinparam shadowing false
+
+entity "branches" as branches {
+  * id : BIGINT <<PK>>
+  --
+  * branch_code : VARCHAR(50) <<UK>>
+  * branch_name : VARCHAR(255)
+  address : VARCHAR(500)
+  latitude : DOUBLE
+  longitude : DOUBLE
+  radius_meters : DOUBLE
+  accuracy_tolerance_meters : DOUBLE
+  allowed_ip_ranges : VARCHAR(500)
+  wifi_ssid : VARCHAR(255)
+  verification_mode : VARCHAR(30)
+  * is_headquarters : BOOLEAN
+  manager_id : BIGINT <<FK>>
+  parent_id : BIGINT <<FK>>
+  * status : VARCHAR(30)
+}
+
+entity "departments" as departments {
+  * id : BIGINT <<PK>>
+  --
+  * department_code : VARCHAR(50) <<UK>>
+  * department_name : VARCHAR(255)
+  * domain : ENUM('GENERAL','HR','PAYROLL','TECH','BUSINESS')
+  description : VARCHAR(500)
+  * branch_id : BIGINT <<FK>>
+  manager_id : BIGINT <<FK>>
+  parent_id : BIGINT <<FK>>
+  * status : VARCHAR(30)
+}
+
+entity "job_titles" as job_titles {
+  * id : BIGINT <<PK>>
+  --
+  * title_code : VARCHAR(50) <<UK>>
+  * title_name : VARCHAR(255)
+  * level : INT
+  default_role : VARCHAR(50)
+  description : VARCHAR(500)
+  * status : VARCHAR(30)
+}
+
+entity "users" as users {
+  * id : BIGINT <<PK>>
+  --
+  employee_code : VARCHAR(50) <<UK>>
+  * full_name : VARCHAR(255)
+  * email : VARCHAR(255) <<UK>>
+  * password : VARCHAR(255)
+  * status : VARCHAR(30)
+  * must_change_password : BOOLEAN
+  face_encoding : TEXT
+  avatar_path : VARCHAR(500)
+  phone_number : VARCHAR(30)
+  personal_email : VARCHAR(255)
+  citizen_id : VARCHAR(30)
+  gender : VARCHAR(20)
+  bank_account_number : VARCHAR(50)
+  bank_account_name : VARCHAR(255)
+  bank_name : VARCHAR(255)
+  bank_bin : VARCHAR(20)
+  branch_id : BIGINT <<FK>>
+  department_id : BIGINT <<FK>>
+  job_title_id : BIGINT <<FK>>
+}
+
+entity "contract_salary_versions" as contract_salary_versions {
+  * id : BIGINT <<PK>>
+  --
+  * user_id : BIGINT <<FK>>
+  * version_number : INT
+  * base_salary : DECIMAL(15,2)
+  insurance_salary : DECIMAL(15,2)
+  * allowance : DECIMAL(15,2)
+  * status : VARCHAR(24)
+  * effective_date : DATE
+  decision_reference : VARCHAR(255)
+  proposed_by : BIGINT <<FK>>
+  approved_by : BIGINT <<FK>>
+  approved_at : DATETIME
+  created_at : TIMESTAMP
+}
+
+entity "system_roles" as system_roles {
+  * id : BIGINT <<PK>>
+  --
+  * role_code : VARCHAR(50) <<UK>>
+  * role_name : VARCHAR(255)
+  description : VARCHAR(500)
+  * is_system_default : BOOLEAN
+}
+
+entity "permissions" as permissions {
+  * id : BIGINT <<PK>>
+  --
+  * code : VARCHAR(100) <<UK>>
+  * name : VARCHAR(255)
+  * module : VARCHAR(50)
+  description : VARCHAR(500)
+}
+
+entity "user_roles" as user_roles {
+  * user_id : BIGINT <<PK,FK>>
+  * role_id : BIGINT <<PK,FK>>
+}
+
+entity "role_permissions" as role_permissions {
+  * role_id : BIGINT <<PK,FK>>
+  * permission_id : BIGINT <<PK,FK>>
+  --
+  * scope_type : ENUM('SELF','DEPT_DIRECT','UNIT_TREE','ASSIGNED_BRANCH','COMPANY')
+}
+
+entity "domain_permissions" as domain_permissions {
+  * id : BIGINT <<PK>>
+  --
+  * domain : ENUM('GENERAL','HR','PAYROLL','TECH','BUSINESS') <<UK>>
+  * permission_id : BIGINT <<FK,UK>>
+  * scope_type : ENUM('SELF','DEPT_DIRECT','UNIT_TREE','ASSIGNED_BRANCH','COMPANY')
+  description : VARCHAR(255)
+}
+
+entity "permission_grants" as permission_grants {
+  * id : BIGINT <<PK>>
+  --
+  * user_id : BIGINT <<FK,UK>>
+  * permission_id : BIGINT <<FK,UK>>
+  * source_type : ENUM('ROLE','DOMAIN','DIRECT') <<UK>>
+  * scope_type : ENUM('SELF','DEPT_DIRECT','UNIT_TREE','ASSIGNED_BRANCH','COMPANY')
+  * scope_key : VARCHAR(64) <<UK>>
+  branch_id : BIGINT <<FK>>
+  department_id : BIGINT <<FK>>
+  * status : ENUM('ACTIVE','REVOKED','EXPIRED','SUSPENDED')
+  * valid_from : DATETIME
+  valid_to : DATETIME
+  created_at : TIMESTAMP
+}
+
+branches ||--o{ departments : "branch_id"
+branches |o--o{ branches : "parent_id"
+departments |o--o{ departments : "parent_id"
+branches |o--o{ users : "branch_id"
+departments |o--o{ users : "department_id"
+job_titles |o--o{ users : "job_title_id"
+users |o--o{ branches : "manager_id"
+users |o--o{ departments : "manager_id"
+
+users ||--o{ contract_salary_versions : "user_id"
+users |o--o{ contract_salary_versions : "proposed_by"
+users |o--o{ contract_salary_versions : "approved_by"
+
+users ||--o{ user_roles : "user_id"
+system_roles ||--o{ user_roles : "role_id"
+
+system_roles ||--o{ role_permissions : "role_id"
+permissions ||--o{ role_permissions : "permission_id"
+
+permissions ||--o{ domain_permissions : "permission_id"
+
+users ||--o{ permission_grants : "user_id"
+permissions ||--o{ permission_grants : "permission_id"
+branches |o--o{ permission_grants : "branch_id"
+departments |o--o{ permission_grants : "department_id"
+@enduml

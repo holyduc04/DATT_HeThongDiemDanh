@@ -1,0 +1,33 @@
+@startuml
+!pragma layout smetana
+left to right direction
+skinparam shadowing false
+
+actor "Nhân viên" as NhanVien
+note right of NhanVien
+  Nhân viên được phân quyền
+  miền Nhân sự
+end note
+
+rectangle "Hệ thống Chấm công Thông minh, Quản trị Nhân sự và Tiền lương" {
+  usecase "Đăng nhập hệ thống" as DangNhap
+
+  usecase "UC-07: Tiếp nhận hồ sơ nhân sự,\nthiết lập khung ca và quy chế" as UC07
+  usecase "UC-08: Khóa kỳ công và xác nhận\nbảng lương vòng Nhân sự" as UC08
+  usecase "Kiểm tra phân quyền\nmiền Nhân sự" as KiemTraQuyenNhanSu
+  usecase "Nạp tài liệu quy chế vào kho\ntri thức Trợ lý ảo" as NapTriThuc
+  usecase "Trả lại bảng công phòng ban" as TraLaiBangCong
+  usecase "Tiếp nhận đơn muộn và mở\nđiều chỉnh kỳ công" as MoDieuChinhKyCong
+
+  UC07 ..> DangNhap : <<include>>
+  UC07 ..> KiemTraQuyenNhanSu : <<include>>
+  UC08 ..> DangNhap : <<include>>
+  UC08 ..> KiemTraQuyenNhanSu : <<include>>
+  NapTriThuc ..> UC07 : <<extend>>
+  TraLaiBangCong ..> UC08 : <<extend>>
+  MoDieuChinhKyCong ..> UC08 : <<extend>>
+}
+
+NhanVien -- UC07
+NhanVien -- UC08
+@enduml

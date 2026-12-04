@@ -1,0 +1,109 @@
+@startuml
+!pragma layout smetana
+left to right direction
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+
+class User <<Cụm 1>> {
+  - id: Long
+  - employeeCode: String
+  - fullName: String
+}
+
+class Department <<Cụm 1>> {
+  - id: Long
+  - departmentCode: String
+  - departmentName: String
+}
+
+class Permission <<Cụm 1>> {
+  - id: Long
+  - code: String
+  - name: String
+}
+
+class EmployeeRequest <<Cụm 4>> {
+  - id: Long
+  - requestType: Enum
+  - status: Enum
+}
+
+class Policy {
+  - id: Long
+  - title: String
+  - category: String
+  - summary: String
+  - content: String
+  - attachmentUrl: String
+  - attachmentName: String
+  - fileType: String
+  - visibility: Enum
+  - effectiveFrom: LocalDate
+  - effectiveTo: LocalDate
+  - isActive: Boolean
+  - updatedBy: Long
+  - createdAt: LocalDateTime
+  + isEffectiveOn(date: LocalDate): Boolean
+  + isPublic(): Boolean
+}
+
+class PolicyKnowledgeChunk {
+  - id: Long
+  - sectionCode: String
+  - title: String
+  - chunkContent: String
+  - contentHash: String
+  - embeddingProvider: String
+  - embeddingDimension: Integer
+  - tokenEstimate: Integer
+  - lifecycleStage: Enum
+  - clusterNamespace: String
+  - isActive: Boolean
+  + isSearchable(): Boolean
+  + supersedeBy(newerChunkId: Long): void
+}
+
+class ChatConversation {
+  - id: String
+  - focusJson: String
+  - createdAt: LocalDateTime
+  - updatedAt: LocalDateTime
+  + updateFocus(focusPayload: String): void
+}
+
+class ChatTurn {
+  - id: Long
+  - userMessage: String
+  - botReply: String
+  - createdAt: LocalDateTime
+  + matchesKeyword(keyword: String): Boolean
+}
+
+class ChatbotActionJob {
+  - id: Long
+  - trackingId: String
+  - actionType: String
+  - payload: String
+  - status: Enum
+  - errorMessage: String
+  - retryCount: Integer
+  - maxRetries: Integer
+  - nextRetryAt: LocalDateTime
+  - createdAt: LocalDateTime
+  + canRetry(): Boolean
+  + markCompleted(requestId: Long): void
+}
+
+Department "0..1" -- "0..*" Policy : giới hạn phòng xem >
+Permission "0..1" -- "0..*" Policy : yêu cầu quyền xem >
+User "1" -- "0..*" Policy : soạn thảo >
+
+Policy "1" *-- "0..*" PolicyKnowledgeChunk : phân mảnh tri thức >
+PolicyKnowledgeChunk "0..1" -- "0..*" PolicyKnowledgeChunk : thay thế lát cắt cũ >
+
+User "1" *-- "0..*" ChatConversation : sở hữu phiên hội thoại >
+ChatConversation "1" *-- "0..*" ChatTurn : gồm lượt hỏi đáp >
+
+User "1" -- "0..*" ChatbotActionJob : khởi tạo tác vụ >
+ChatbotActionJob "0..*" -- "0..1" EmployeeRequest : tạo kết quả đơn >
+@enduml

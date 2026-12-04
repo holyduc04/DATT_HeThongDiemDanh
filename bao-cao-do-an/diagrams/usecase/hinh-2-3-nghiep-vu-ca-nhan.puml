@@ -1,0 +1,45 @@
+@startuml
+!pragma layout smetana
+left to right direction
+skinparam shadowing false
+
+actor "Nhân viên" as NhanVien
+
+rectangle "Hệ thống Chấm công Thông minh, Quản trị Nhân sự và Tiền lương" {
+  usecase "Đăng nhập hệ thống" as DangNhap
+
+  usecase "UC-02: Điểm danh khuôn mặt" as UC02
+  usecase "Điểm danh vào ca" as VaoCa
+  usecase "Điểm danh ra ca" as RaCa
+  usecase "Xác thực khuôn mặt\nvà chống giả mạo" as XacThucKhuonMat
+  usecase "Kiểm tra vị trí địa lý\nhợp lệ" as KiemTraViTri
+  usecase "Gửi yêu cầu chấm công\ntừ xa" as ChamCongTuXa
+
+  usecase "UC-03: Gửi và theo dõi\nđơn từ cá nhân" as UC03
+  usecase "Kiểm tra quỹ phép và\ntrạng thái kỳ công" as KiemTraQuyPhep
+  usecase "Gửi đơn bổ sung\nsau kỳ công" as GuiDonBoSung
+
+  usecase "UC-04: Tra cứu hồ sơ, thu nhập\ncá nhân và hỏi đáp Trợ lý ảo" as UC04
+  usecase "Gửi yêu cầu tạm ứng lương" as TamUngLuong
+  usecase "Đăng ký hoặc yêu cầu\ncập nhật mẫu khuôn mặt" as DangKyKhuonMat
+
+  UC02 <|-- VaoCa
+  UC02 <|-- RaCa
+  UC02 ..> DangNhap : <<include>>
+  UC02 ..> XacThucKhuonMat : <<include>>
+  UC02 ..> KiemTraViTri : <<include>>
+  ChamCongTuXa ..> UC02 : <<extend>>
+
+  UC03 ..> DangNhap : <<include>>
+  UC03 ..> KiemTraQuyPhep : <<include>>
+  GuiDonBoSung ..> UC03 : <<extend>>
+
+  UC04 ..> DangNhap : <<include>>
+  TamUngLuong ..> UC04 : <<extend>>
+  DangKyKhuonMat ..> UC04 : <<extend>>
+}
+
+NhanVien -- UC02
+NhanVien -- UC03
+NhanVien -- UC04
+@enduml

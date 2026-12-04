@@ -1,0 +1,40 @@
+@startuml
+!pragma layout smetana
+skinparam linetype ortho
+skinparam shadowing false
+
+entity "users" as users {
+  * id : BIGINT <<PK>>
+  --
+  employee_code : VARCHAR(50) <<UK>>
+  * full_name : VARCHAR(255)
+}
+
+entity "system_metadata" as system_metadata {
+  * id : BIGINT <<PK>>
+  --
+  * config_group : VARCHAR(50)
+  * config_key : VARCHAR(100) <<UK>>
+  * config_name : VARCHAR(255)
+  * config_value : TEXT
+  * data_type : VARCHAR(30)
+  description : VARCHAR(500)
+  * is_system : BOOLEAN
+  * updated_at : TIMESTAMP
+}
+
+entity "audit_logs" as audit_logs {
+  * id : BIGINT <<PK>>
+  --
+  * action : VARCHAR(100)
+  * entity_name : VARCHAR(100)
+  entity_id : BIGINT
+  performed_by_user_id : BIGINT <<FK>>
+  * performed_by_label : VARCHAR(255)
+  old_values : JSON
+  new_values : JSON
+  * created_at : TIMESTAMP
+}
+
+users |o--o{ audit_logs : "performed_by_user_id"
+@enduml

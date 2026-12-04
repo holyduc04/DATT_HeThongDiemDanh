@@ -1,0 +1,27 @@
+@startuml
+!pragma layout smetana
+left to right direction
+skinparam shadowing false
+
+actor "Trưởng phòng" as TruongPhong
+
+rectangle "Hệ thống Chấm công Thông minh, Quản trị Nhân sự và Tiền lương" {
+  usecase "Đăng nhập hệ thống" as DangNhap
+
+  usecase "UC-05: Phân công ca và phê duyệt\nđơn từ phòng ban" as UC05
+  usecase "UC-06: Xác nhận bảng công\nphòng ban" as UC06
+  usecase "Kiểm tra thẩm quyền cấp bậc\nvà phạm vi phòng ban" as KiemTraThamQuyen
+  usecase "Hỗ trợ chốt ra ca thủ công" as ChotRaCaThuCong
+  usecase "Xuất báo cáo chấm công\nphòng ban" as XuatBaoCaoPhong
+
+  UC05 ..> DangNhap : <<include>>
+  UC05 ..> KiemTraThamQuyen : <<include>>
+  UC06 ..> DangNhap : <<include>>
+  UC06 ..> KiemTraThamQuyen : <<include>>
+  ChotRaCaThuCong ..> UC05 : <<extend>>
+  XuatBaoCaoPhong ..> UC06 : <<extend>>
+}
+
+TruongPhong -- UC05
+TruongPhong -- UC06
+@enduml

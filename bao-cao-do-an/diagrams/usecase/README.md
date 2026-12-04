@@ -1,31 +1,29 @@
 # Bộ Biểu đồ Use Case (Chương II – Mục 2.1.3 & 2.1.4)
 
-Toàn bộ sơ đồ được đồng bộ từ tệp nguồn `UCTongQuat.puml` đã chốt, viết theo chuẩn **PlantUML (UML 2.5)**, tương thích trực tiếp với PlantText (`PlantUML v1.2026+`) và VS Code PlantUML.
+Toàn bộ sơ đồ được thiết kế chuẩn theo **phương pháp PTIT (`ptit-ooad-modeling`)** và **giáo trình Nhập môn Công nghệ phần mềm (Hình 6.3–6.5)**: sử dụng **5 tác nhân thật** và một khung ranh giới hệ thống duy nhất ở tất cả 8 biểu đồ (không vẽ khung chữ nhật cho các khối/gói, không vẽ elip dạng `"Quản lý ..."`). Biểu đồ tổng quát (`Hình 2.1`) không vẽ đường `<<include>>`/`<<extend>>` (chuẩn Hình 6.3); các sơ đồ chi tiết nghiệp vụ (`Hình 2.3`–`Hình 2.8`) thể hiện đầy đủ `<<include>> Đăng nhập hệ thống` và `<<include>> Kiểm tra phân quyền...` (chuẩn Hình 6.4–6.5), tương thích trực tiếp với PlantText (`PlantUML v1.2026+`) và VS Code PlantUML.
 
 ## 1. Hệ thống Tác nhân (Actors)
 
 | STT | Tác nhân | Loại | Kế thừa | Mô tả vai trò & phạm vi |
 | :---: | :--- | :---: | :---: | :--- |
-| 1 | **Người dùng** | Cha trừu tượng | — | Tác nhân chung thực hiện đăng nhập, đổi/khôi phục mật khẩu, đăng xuất và điểm danh khuôn mặt. |
-| 2 | **Nhân viên** | Chính | Người dùng | Sử dụng các chức năng tự phục vụ (đơn từ, lịch cá nhân, hồ sơ, thu nhập, tạm ứng, Trợ lý Chatbot) và các quyền chuyên môn theo phòng ban trực thuộc. |
-| 3 | **Trưởng phòng** | Chính | Nhân viên | Quản lý nhân sự phòng ban, phân công ca, theo dõi chấm công, phê duyệt đơn từ, xác nhận bảng công kỳ và quản lý nghiệp vụ chuyên môn phòng ban. |
-| 4 | **Giám đốc** | Chính | Trưởng phòng | Điều hành và phê duyệt cấp công ty: khóa bảng công, phê duyệt bảng lương, ký duyệt lệnh chi, phê duyệt chính sách/cơ cấu và xem báo cáo điều hành, kiểm toán. |
-| 5 | **Quản trị viên** | Chính | Người dùng | Quản trị kỹ thuật hệ thống: quản lý cơ cấu chi nhánh – phòng ban, vai trò và phân quyền, cấu hình danh mục – tham số, giám sát hệ thống và kiểm toán. |
+| 1 | **Người dùng** | Cha trừu tượng | — | Tác nhân chung thực hiện xác thực tài khoản (đăng nhập, đăng xuất, đổi và khôi phục mật khẩu). |
+| 2 | **Nhân viên** | Chính | Người dùng | Sử dụng Gói 1 (Nghiệp vụ cá nhân: điểm danh khuôn mặt, gửi đơn từ, tra cứu hồ sơ/thu nhập và hỏi đáp Trợ lý ảo). Khi trực thuộc phòng Nhân sự hoặc Kế toán – Tiền lương, được phân quyền động để thực hiện nghiệp vụ Gói 3 (miền Nhân sự) hoặc Gói 4 (miền Tiền lương và Phúc lợi). |
+| 3 | **Trưởng phòng** | Chính | Nhân viên | Quản lý trực tiếp phòng ban (áp dụng cho cả miền Kinh doanh và Vận hành): phân công ca, duyệt đơn từ phòng ban, hỗ trợ chốt ra ca thủ công và xác nhận bảng công phòng ban. |
+| 4 | **Giám đốc** | Chính | Nhân viên | Lãnh đạo thuộc miền Điều hành chung (Giám đốc Chi nhánh / Tổng Giám đốc): phê duyệt đơn vượt cấp, bảng lương, đợt điều chỉnh, chế độ/cơ cấu tổ chức, ký duyệt chữ ký số lệnh chi và xem báo cáo điều hành. |
+| 5 | **Quản trị viên** | Chính | Người dùng | Quản trị kỹ thuật thuộc miền Kỹ thuật và Công nghệ (tách bạch nhiệm vụ): cấu hình cơ cấu tổ chức, tọa độ chấm công, tài khoản, phân quyền theo miền, tham số hệ thống, giám sát vận hành và tra cứu kiểm toán. |
 
-## 2. Danh mục 10 Biểu đồ Use Case
+## 2. Danh mục 8 Biểu đồ Use Case (`Hình 2.1 – Hình 2.8`)
 
-| Ký hiệu | Tên biểu đồ | Tệp nguồn |
-| :---: | :--- | :--- |
-| **Hình 2.1** | Biểu đồ Use Case Tổng quát hệ thống | [hinh-2-1-usecase-tong-quat.puml](hinh-2-1-usecase-tong-quat.puml) |
-| **Hình 2.2** | Biểu đồ Use Case Đăng nhập - Đổi / Khôi phục mật khẩu | [hinh-2-2-dang-nhap-tai-khoan.puml](hinh-2-2-dang-nhap-tai-khoan.puml) |
-| **Hình 2.3** | Biểu đồ Use Case Điểm danh khuôn mặt | [hinh-2-3-diem-danh-khuon-mat.puml](hinh-2-3-diem-danh-khuon-mat.puml) |
-| **Hình 2.4** | Biểu đồ Use Case Quản lý đơn từ và lịch cá nhân | [hinh-2-4-don-tu-lich-ca-nhan.puml](hinh-2-4-don-tu-lich-ca-nhan.puml) |
-| **Hình 2.5** | Biểu đồ Use Case Quản lý hồ sơ và thu nhập cá nhân | [hinh-2-5-ho-so-thu-nhap-ca-nhan.puml](hinh-2-5-ho-so-thu-nhap-ca-nhan.puml) |
-| **Hình 2.6** | Biểu đồ Use Case Tra cứu qua Trợ lý Chatbot | [hinh-2-6-tro-ly-chatbot.puml](hinh-2-6-tro-ly-chatbot.puml) |
-| **Hình 2.7** | Biểu đồ Use Case Quản lý nhân sự phòng ban | [hinh-2-7-quan-ly-nhan-su-phong-ban.puml](hinh-2-7-quan-ly-nhan-su-phong-ban.puml) |
-| **Hình 2.8** | Biểu đồ Use Case Quản lý tiền lương và lệnh chi | [hinh-2-8-tien-luong-lenh-chi.puml](hinh-2-8-tien-luong-lenh-chi.puml) |
-| **Hình 2.9** | Biểu đồ Use Case Điều hành và phê duyệt | [hinh-2-9-dieu-hanh-phe-duyet.puml](hinh-2-9-dieu-hanh-phe-duyet.puml) |
-| **Hình 2.10** | Biểu đồ Use Case Quản trị hệ thống | [hinh-2-10-quan-tri-he-thong.puml](hinh-2-10-quan-tri-he-thong.puml) |
+| Ký hiệu | Tên biểu đồ | Use Case chính | Tệp nguồn |
+| :---: | :--- | :--- | :--- |
+| **Hình 2.1** | Biểu đồ Use Case Tổng quát hệ thống | `UC-01` → `UC-14` | [hinh-2-1-usecase-tong-quat.puml](hinh-2-1-usecase-tong-quat.puml) |
+| **Hình 2.2** | Biểu đồ Use Case Xác thực tài khoản *(Gói 0)* | `UC-01` | [hinh-2-2-xac-thuc-tai-khoan.puml](hinh-2-2-xac-thuc-tai-khoan.puml) |
+| **Hình 2.3** | Biểu đồ Use Case Nghiệp vụ cá nhân *(Gói 1)* | `UC-02`, `UC-03`, `UC-04` | [hinh-2-3-nghiep-vu-ca-nhan.puml](hinh-2-3-nghiep-vu-ca-nhan.puml) |
+| **Hình 2.4** | Biểu đồ Use Case Điều hành phòng ban trực tiếp *(Gói 2)* | `UC-05`, `UC-06` | [hinh-2-4-dieu-hanh-phong-ban.puml](hinh-2-4-dieu-hanh-phong-ban.puml) |
+| **Hình 2.5** | Biểu đồ Use Case Nghiệp vụ miền Nhân sự *(Gói 3)* | `UC-07`, `UC-08` | [hinh-2-5-nghiep-vu-mien-nhan-su.puml](hinh-2-5-nghiep-vu-mien-nhan-su.puml) |
+| **Hình 2.6** | Biểu đồ Use Case Nghiệp vụ miền Tiền lương và Phúc lợi *(Gói 4)* | `UC-09`, `UC-10` | [hinh-2-6-nghiep-vu-mien-tien-luong.puml](hinh-2-6-nghiep-vu-mien-tien-luong.puml) |
+| **Hình 2.7** | Biểu đồ Use Case Nghiệp vụ miền Điều hành chung *(Gói 5)* | `UC-11`, `UC-12` | [hinh-2-7-nghiep-vu-mien-dieu-hanh-chung.puml](hinh-2-7-nghiep-vu-mien-dieu-hanh-chung.puml) |
+| **Hình 2.8** | Biểu đồ Use Case Nghiệp vụ miền Kỹ thuật và Công nghệ *(Gói 6)* | `UC-13`, `UC-14` | [hinh-2-8-nghiep-vu-mien-ky-thuat.puml](hinh-2-8-nghiep-vu-mien-ky-thuat.puml) |
 
 ## 3. Hướng dẫn xuất ảnh chèn Word
 

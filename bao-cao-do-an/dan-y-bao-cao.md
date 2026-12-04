@@ -47,33 +47,33 @@ Dàn ý được xây dựng theo cấu trúc chuẩn của mẫu báo cáo PTIT
     - Yêu cầu chức năng theo 5 miền nghiệp vụ trên giao diện: Cá nhân, Nhân sự & Tổ chức, Ca kíp & Chấm công, Tiền lương & Chế độ, Hệ thống.
     - Yêu cầu phi chức năng: bảo mật JWT, phân quyền động theo Permission Grant & phạm vi đơn vị (`SELF`, `DEPT_DIRECT`, `UNIT_TREE`, toàn doanh nghiệp), chống giả mạo khuôn mặt phía server, tách bạch nhiệm vụ (SoD), hiệu năng, giao diện responsive, lưu vết kiểm toán (Audit Log).
   - **2.1.2 Xác định tác nhân**
-    - **4 vai trò cơ bản:**
-      1. **Nhân viên / Thực tập sinh** (`ROLE_EMPLOYEE` / `ROLE_INTERN` trên UI)
-      2. **Trưởng phòng** (`ROLE_MANAGER`)
-      3. **Giám đốc / Ban Giám đốc** (`ROLE_DIRECTOR`)
-      4. **Quản trị viên hệ thống – Admin IT** (`ROLE_ADMIN`)
+    - **5 tác nhân thật theo phân cấp kế thừa:**
+      1. **Người dùng** *(cha trừu tượng)*
+      2. **Nhân viên** *(kế thừa Người dùng; chức năng cá nhân và nhận quyền chuyên môn động theo miền phòng ban Nhân sự / Tiền lương)*
+      3. **Trưởng phòng** *(kế thừa Nhân viên; điều hành trực tiếp phòng ban thuộc mọi miền)*
+      4. **Giám đốc** *(kế thừa Nhân viên; phê duyệt điều hành cấp chi nhánh / toàn công ty)*
+      5. **Quản trị viên** *(kế thừa Người dùng; quản trị kỹ thuật tách bạch nhiệm vụ)*
     - **Cơ chế phân quyền MDO-RBAC:** Vai trò cơ bản kết hợp **5 miền nhiệm vụ phòng ban** (`GENERAL`, `HR`, `PAYROLL`, `TECH`, `BUSINESS`) qua `departments.domain` và `domain_permissions` để cấp phát `permission_grants` theo phạm vi đơn vị.
-  - **2.1.3 Biểu đồ Use Case tổng quát** (`Hình 2.1`)
-  - **2.1.4 Biểu đồ Use Case chi tiết & Kịch bản** *(Gồm 9 biểu đồ chi tiết `Hình 2.2 – 2.10` kèm 14 bảng kịch bản chuẩn 5 mục: Tên usecase, Tác nhân chính, Tiền điều kiện, Chuỗi sự kiện chính, Ngoại lệ — đã hoàn thiện tại `chuong-2-muc-2-1-phan-tich-usecase.md`)*
-    - `Hình 2.2`: Đăng nhập - Đổi / Khôi phục mật khẩu *(Người dùng)*
-    - `Hình 2.3`: Điểm danh khuôn mặt *(Người dùng, Nhân viên)*
-    - `Hình 2.4`: Quản lý đơn từ và lịch cá nhân *(Nhân viên)*
-    - `Hình 2.5`: Quản lý hồ sơ và thu nhập cá nhân *(Nhân viên)*
-    - `Hình 2.6`: Tra cứu qua Trợ lý Chatbot *(Nhân viên, Trưởng phòng)*
-    - `Hình 2.7`: Quản lý nhân sự phòng ban *(Trưởng phòng)*
-    - `Hình 2.8`: Quản lý tiền lương và lệnh chi *(Trưởng phòng, Giám đốc)*
-    - `Hình 2.9`: Điều hành và phê duyệt *(Giám đốc)*
-    - `Hình 2.10`: Quản trị hệ thống *(Quản trị viên)*
+  - **2.1.3 Biểu đồ Use Case tổng quát** (`Hình 2.1` — 5 tác nhân × 7 gói phân hệ theo miền × 14 Use Case chính)
+  - **2.1.4 Biểu đồ Use Case chi tiết & Kịch bản** *(Gồm 7 biểu đồ chi tiết `Hình 2.2 – 2.8` kèm 14 bảng đặc tả UC chuẩn PTIT tại [chuong-2-phan-tich-thiet-ke/muc-2-1-phan-tich-usecase.md](chuong-2-phan-tich-thiet-ke/muc-2-1-phan-tich-usecase.md))*
+    - `Hình 2.2`: Gói 0 — Xác thực tài khoản (`UC-01` — *Người dùng*)
+    - `Hình 2.3`: Gói 1 — Nghiệp vụ cá nhân (`UC-02`, `UC-03`, `UC-04` — *Nhân viên*)
+    - `Hình 2.4`: Gói 2 — Điều hành phòng ban trực tiếp (`UC-05`, `UC-06` — *Trưởng phòng*)
+    - `Hình 2.5`: Gói 3 — Nghiệp vụ miền Nhân sự (`UC-07`, `UC-08` — *Nhân viên được phân quyền miền Nhân sự*)
+    - `Hình 2.6`: Gói 4 — Nghiệp vụ miền Tiền lương và Phúc lợi (`UC-09`, `UC-10` — *Nhân viên được phân quyền miền Tiền lương*)
+    - `Hình 2.7`: Gói 5 — Nghiệp vụ miền Điều hành chung (`UC-11`, `UC-12` — *Giám đốc*)
+    - `Hình 2.8`: Gói 6 — Nghiệp vụ miền Kỹ thuật và Công nghệ (`UC-13`, `UC-14` — *Quản trị viên*)
 
-- **2.2 Thiết kế hệ thống**
-  - **2.2.1 Xây dựng biểu đồ lớp**
-    - **a) Trích rút danh từ và lựa chọn danh từ làm thực thể** (nhóm theo miền: Định danh – Tổ chức – Phân quyền MDO-RBAC; Ca kíp & Phân công; Chấm công & Sinh trắc học; Đơn từ & Phép năm; Tiền lương, Tạm ứng, Điều chỉnh & Lệnh chi; Chatbot & Chính sách; Giám sát & Kiểm toán).
+- **2.2 Thiết kế hệ thống** *(Đã hoàn thiện tổng hợp 7 cụm co gọn từ 85 bảng thực tế về **39 thực thể/bảng lõi** tại [muc-2-2-thiet-ke-he-thong.md](chuong-2-phan-tich-thiet-ke/muc-2-2-thiet-ke-he-thong.md) và [dan-y-muc-2-2.md](chuong-2-phan-tich-thiet-ke/muc-2-2-thiet-ke-he-thong/dan-y-muc-2-2.md))*
+  - **2.2.1 Xây dựng biểu đồ lớp** *(Biểu đồ tổng thể `Hình 2.9`, kèm phụ lục `theo-cum/`)*
+    - **a) Trích rút danh từ và lựa chọn danh từ làm thực thể** (sàng lọc 5 nhóm chuẩn PTIT, bẻ gãy quan hệ `n-n`, co gọn theo 7 cụm: Tổ chức – Nhân sự – Phân quyền MDO-RBAC; Lịch làm việc – Ca kíp – Ngày lễ; Chấm công & Bảng công kỳ; Đơn từ – Phê duyệt – Quỹ phép; Tiền lương – Bảo hiểm – Tạm ứng – Lệnh chi; Quy chế – Trợ lý ảo; Cấu hình – Kiểm toán).
     - **b) Xác định thuộc tính và phương thức cho các lớp**
     - **c) Xác định mối quan hệ giữa các lớp**
-    - **d) Biểu đồ lớp**
-  - **2.2.2 Xây dựng cơ sở dữ liệu**
-    - Lược đồ cơ sở dữ liệu (ERD) trên MySQL 8 cho mô hình một doanh nghiệp đa chi nhánh/phòng ban.
-    - Thiết kế các bảng cốt lõi, ràng buộc khóa ngoại, tách `annual_leave_periods` cho phép năm, quản lý phiên bản bảng công/bảng lương, và quản trị lược đồ theo phiên bản bằng **Flyway Migration**.
+    - **d) Biểu đồ lớp** *(Hoàn thành `Hình 2.9: Biểu đồ lớp hệ thống` — 39 lớp, 64 quan hệ)*
+  - **2.2.2 Xây dựng cơ sở dữ liệu** *(Lược đồ tổng thể `Hình 2.10` trên MySQL 8, kèm phụ lục `theo-cum/`)*
+    - Lược đồ cơ sở dữ liệu (ERD) chuẩn hóa **39 bảng cốt lõi** cho mô hình một doanh nghiệp đa chi nhánh/phòng ban *(Hoàn thành `Hình 2.10: Lược đồ cơ sở dữ liệu hệ thống` — 39 bảng, 83 khóa ngoại)*.
+    - Đặc tả các bảng cốt lõi (`Bảng 2.15 – Bảng 2.53`), khóa chính/ngoại, ràng buộc toàn vẹn, tách `annual_leave_periods` cho phép năm, quản lý phiên bản bảng công/bảng lương và đối chiếu tầng cài đặt **Flyway Migration**.
+  - **2.2.3 Ma trận truy vết chéo (`UC ↔ Lớp thực thể ↔ Bảng CSDL`)**
 
 - **2.3 Thiết kế phân hệ AI Nhận diện khuôn mặt & Chống giả mạo (PAD)**
   - **2.3.1 Kiến trúc luồng xác thực khuôn mặt** (Đăng ký mẫu khuôn mặt vs. Điểm danh; xử lý buffer tối thiểu 3 khung hình độc lập và cơ chế bỏ phiếu đa số).
@@ -145,8 +145,8 @@ Dàn ý được xây dựng theo cấu trúc chuẩn của mẫu báo cáo PTIT
 
 - **5.1 Đánh giá kết quả đạt được**
 - **5.2 Ưu điểm của hệ thống**
-- **5.3 Hạn chế của hệ thống** *(giới hạn chống tấn công deepfake tinh vi trên webcam RGB phổ thông, cần tập dữ liệu vận hành thực tế lớn hơn để hiệu chuẩn ngưỡng FAR/FRR, chưa kiểm thử tải ở quy mô rất lớn...)*
-- **5.4 Hướng phát triển trong tương lai** *(tích hợp camera chuyên dụng/3D liveness, ứng dụng di động native, kết nối cổng ngân hàng tự động cho lệnh chi lương, CI/CD & triển khai Cloud, mở rộng phân tích dữ liệu nhân sự...)*
+- **5.3 Hạn chế của hệ thống** *(giới hạn chống tấn công deepfake tinh vi trên webcam RGB phổ thông, cần tập dữ liệu vận hành thực tế lớn hơn để hiệu chuẩn ngưỡng FAR/FRR, chưa kiểm thử tải ở quy mô rất lớn, và nợ kỹ thuật phân mảnh schema CSDL thực tế 85 bảng theo `IL-096` / `IL-121`...)*
+- **5.4 Hướng phát triển trong tương lai** *(thực thi hợp nhất schema thực tế theo `IL-096` / `IL-121` về 39 bảng lõi, tích hợp camera chuyên dụng/3D liveness, ứng dụng di động native, kết nối cổng ngân hàng tự động cho lệnh chi lương, CI/CD & triển khai Cloud, mở rộng phân tích dữ liệu nhân sự...)*
 - **Kết luận chương**
 
 ---

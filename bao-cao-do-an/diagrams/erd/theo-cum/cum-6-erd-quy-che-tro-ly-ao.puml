@@ -1,0 +1,120 @@
+@startuml
+!pragma layout smetana
+skinparam linetype ortho
+skinparam shadowing false
+
+entity "users" as users {
+  * id : BIGINT <<PK>>
+  --
+  employee_code : VARCHAR(50) <<UK>>
+  * full_name : VARCHAR(255)
+}
+
+entity "departments" as departments {
+  * id : BIGINT <<PK>>
+  --
+  * department_code : VARCHAR(50) <<UK>>
+  * department_name : VARCHAR(255)
+}
+
+entity "permissions" as permissions {
+  * id : BIGINT <<PK>>
+  --
+  * code : VARCHAR(100) <<UK>>
+  * name : VARCHAR(255)
+}
+
+entity "employee_requests" as employee_requests {
+  * id : BIGINT <<PK>>
+  --
+  * request_type : VARCHAR(40)
+  * status : VARCHAR(30)
+}
+
+entity "policies" as policies {
+  * id : BIGINT <<PK>>
+  --
+  * title : VARCHAR(255)
+  * category : VARCHAR(100)
+  summary : VARCHAR(500)
+  * content : TEXT
+  attachment_url : VARCHAR(500)
+  attachment_name : VARCHAR(255)
+  file_type : VARCHAR(50)
+  * visibility : ENUM('PUBLIC','PRIVATE')
+  required_permission_id : BIGINT <<FK>>
+  department_id : BIGINT <<FK>>
+  * effective_from : DATE
+  effective_to : DATE
+  * is_active : BOOLEAN
+  * created_by : BIGINT <<FK>>
+  updated_by : BIGINT <<FK>>
+  * created_at : TIMESTAMP
+}
+
+entity "policy_knowledge_chunks" as policy_knowledge_chunks {
+  * id : BIGINT <<PK>>
+  --
+  * policy_id : BIGINT <<FK>>
+  section_code : VARCHAR(100)
+  title : VARCHAR(255)
+  * chunk_content : TEXT
+  * content_hash : VARCHAR(64)
+  * embedding_provider : VARCHAR(50)
+  * embedding_dimension : INT
+  embedding_vector : MEDIUMBLOB
+  * token_estimate : INT
+  * lifecycle_stage : ENUM('ACTIVE','STAGING','ARCHIVED')
+  cluster_namespace : VARCHAR(100)
+  * is_active : BOOLEAN
+  superseded_by_chunk_id : BIGINT <<FK>>
+}
+
+entity "chat_conversations" as chat_conversations {
+  * id : VARCHAR(64) <<PK>>
+  --
+  * owner_user_id : BIGINT <<FK>>
+  focus_json : JSON
+  * created_at : TIMESTAMP
+  * updated_at : TIMESTAMP
+}
+
+entity "chat_turns" as chat_turns {
+  * id : BIGINT <<PK>>
+  --
+  * conversation_id : VARCHAR(64) <<FK>>
+  * user_message : TEXT
+  * bot_reply : TEXT
+  * created_at : TIMESTAMP
+}
+
+entity "chatbot_action_jobs" as chatbot_action_jobs {
+  * id : BIGINT <<PK>>
+  --
+  * tracking_id : VARCHAR(64) <<UK>>
+  * user_id : BIGINT <<FK>>
+  * action_type : VARCHAR(64)
+  * payload : JSON
+  * status : ENUM('PENDING','AWAITING_PEER','PROCESSING','COMPLETED','FAILED')
+  result_request_id : BIGINT <<FK>>
+  error_message : VARCHAR(500)
+  * retry_count : INT
+  * max_retries : INT
+  next_retry_at : DATETIME
+  * created_at : TIMESTAMP
+}
+
+departments |o--o{ policies : "department_id"
+permissions |o--o{ policies : "required_permission_id"
+users ||--o{ policies : "created_by"
+users |o--o{ policies : "updated_by"
+
+policies ||--o{ policy_knowledge_chunks : "policy_id"
+policy_knowledge_chunks |o--o{ policy_knowledge_chunks : "superseded_by_chunk_id"
+
+users ||--o{ chat_conversations : "owner_user_id"
+chat_conversations ||--o{ chat_turns : "conversation_id"
+
+users ||--o{ chatbot_action_jobs : "user_id"
+employee_requests |o--o{ chatbot_action_jobs : "result_request_id"
+@enduml

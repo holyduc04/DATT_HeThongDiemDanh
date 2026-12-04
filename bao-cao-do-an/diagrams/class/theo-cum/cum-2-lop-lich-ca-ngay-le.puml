@@ -1,0 +1,82 @@
+@startuml
+!pragma layout smetana
+left to right direction
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+
+class Department <<Cụm 1>> {
+  - id: Long
+  - departmentCode: String
+  - departmentName: String
+}
+
+class User <<Cụm 1>> {
+  - id: Long
+  - employeeCode: String
+  - fullName: String
+}
+
+class Policy <<Cụm 6>> {
+  - id: Long
+  - title: String
+}
+
+class Shift {
+  - id: Long
+  - shiftCode: String
+  - shiftName: String
+  - startTime: LocalTime
+  - endTime: LocalTime
+  - breakStartTime: LocalTime
+  - breakEndTime: LocalTime
+  - breakDurationMinutes: Integer
+  - isOvernight: Boolean
+  - nightAllowancePercent: Double
+  - isSplitShift: Boolean
+  - status: String
+  + getStandardWorkMinutes(): Integer
+  + isOvernightShift(): Boolean
+  + isActive(): Boolean
+}
+
+class DepartmentShiftCapacity {
+  - id: Long
+  - maxSlots: Integer
+  + isUnlimited(): Boolean
+  + canAcceptMore(currentAssigned: Integer): Boolean
+}
+
+class UserShiftSchedule {
+  - id: Long
+  - scheduleDate: LocalDate
+  - note: String
+  - assignedBy: Long
+  + isOnDate(targetDate: LocalDate): Boolean
+  + belongsToDepartment(deptId: Long): Boolean
+}
+
+class CalendarException {
+  - id: Long
+  - title: String
+  - dayType: Enum
+  - startDate: LocalDate
+  - endDate: LocalDate
+  - totalDays: Integer
+  - payMultiplier: BigDecimal
+  - isRecurringYearly: Boolean
+  - description: String
+  - status: String
+  + coversDate(date: LocalDate): Boolean
+  + isCompensatoryWorkday(): Boolean
+  + isPublicHoliday(): Boolean
+}
+
+Department "1" *-- "0..*" DepartmentShiftCapacity : đặt định biên >
+Shift "1" -- "0..*" DepartmentShiftCapacity : giới hạn suất trong >
+
+User "1" -- "0..*" UserShiftSchedule : có lịch làm việc >
+Shift "1" -- "0..*" UserShiftSchedule : áp dụng cho >
+Department "1" -- "0..*" UserShiftSchedule : ghi nhận phân ca >
+
+Policy "0..1" -- "0..*" CalendarException : ban hành >
+@enduml
