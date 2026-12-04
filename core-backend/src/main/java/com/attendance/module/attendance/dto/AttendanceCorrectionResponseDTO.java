@@ -2,8 +2,9 @@ package com.attendance.module.attendance.dto;
 
 import com.attendance.enums.ApprovalStatus;
 import com.attendance.module.attendance.model.Attendance;
-import com.attendance.module.attendance.model.AttendanceCorrection;
 import com.attendance.module.auth.model.User;
+import com.attendance.module.leave.model.EmployeeRequest;
+import com.attendance.module.leave.model.EmployeeRequestPayload;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.sql.Date;
@@ -23,21 +24,28 @@ public record AttendanceCorrectionResponseDTO(
         String rejectionReason,
         Timestamp createdAt) {
 
-    public static AttendanceCorrectionResponseDTO fromEntity(AttendanceCorrection correction) {
+    public static AttendanceCorrectionResponseDTO fromEntity(EmployeeRequest correction) {
         if (correction == null) {
             return null;
         }
+        EmployeeRequestPayload.AttendanceCorrectionPayload payload =
+                EmployeeRequestPayload.parseCorrection(correction.getPayloadJson());
+        CorrectionUserSummary approverSummary =
+                (payload.approverId() == null && payload.approverName() == null)
+                        ? null
+                        : new CorrectionUserSummary(payload.approverId(), payload.approverName());
+
         return new AttendanceCorrectionResponseDTO(
                 correction.getId(),
                 CorrectionUserSummary.fromEntity(correction.getUser()),
                 CorrectionAttendanceSummary.fromEntity(correction.getAttendance()),
-                correction.getTargetDate(),
-                correction.getRequestedCheckInTime(),
-                correction.getRequestedCheckOutTime(),
+                correction.getStartDate(),
+                payload.requestedCheckInTimestamp(),
+                payload.requestedCheckOutTimestamp(),
                 correction.getReason(),
                 correction.getStatus() == null ? null : correction.getStatus().value(),
-                CorrectionUserSummary.fromEntity(correction.getApprover()),
-                correction.getRejectionReason(),
+                approverSummary,
+                payload.rejectionReason(),
                 correction.getCreatedAt());
     }
 

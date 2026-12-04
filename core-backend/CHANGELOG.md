@@ -1,5 +1,15 @@
 # Core Backend Changelog
 
+2026-12-04 ; Refactor - Pha 5a (`IL-121` / `V102` / Cụm 4 phần 1): Tạo `employee_requests` & gộp `shift_change_requests`, `attendance_corrections`
+
+#### Mô tả:
+- Tạo Flyway migration `V102__create_employee_requests_and_merge_shift_and_correction.sql` khởi tạo bảng `employee_requests` (14 cột chuẩn khớp `hinh-2-10`), di chuyển dữ liệu kèm `JSON_OBJECT` `payload_json` và remap ID tham chiếu (`approval_decisions`, `payroll_adjustment_cases`, `timesheet_late_request_intakes`, `chatbot_action_jobs`) từ `shift_change_requests` & `attendance_corrections`, sau đó drop cả 2 bảng cũ (`70 → 69` bảng active).
+- Bổ sung `EmployeeRequestType`, `EmployeeRequest`, `EmployeeRequestPayload` (`ShiftChangePayload`, `AttendanceCorrectionPayload`) và `EmployeeRequestRepository`; xóa 4 tệp `ShiftChangeRequest.java`, `ShiftChangeRequestRepository.java`, `AttendanceCorrection.java`, `AttendanceCorrectionRepository.java`.
+- Cập nhật `ShiftChangeRequestDTO`, `AttendanceCorrectionResponseDTO`, `ShiftChangeRequestController`, `CorrectionController` (trả `AttendanceCorrectionResponseDTO` sạch thay cho entity JPA thô), `DailyTimesheetSnapshotService`, `TimesheetService`, `PayrollAdjustmentCaseService`, `PayrollAdjustmentProofVerifier`, `AdminController`, `AdjustmentDomainAttributeProvider`, `AttributeDataProvider` giữ nguyên 100% URL REST API và cấu trúc JSON cho Frontend.
+- Cập nhật 5 bộ test (`AttendanceCorrectionResponseDTOTest`, `PendingApprovalReadIntegrationTest`, `LeaveAndCorrectionApprovalTest` bổ sung `@MockBean AuditLogService`, `SelfServiceRequestValidationTest`, `DemoDataResetHarnessTest`), kiểm chứng `mvn clean test` qua Docker Maven cho 6 bộ test (`38/38 passed`, `BUILD SUCCESS`) và regenerate `openapi.json`/`openapi.yaml`.
+
+---
+
 2026-12-04 ; Refactor - Pha 4b (`IL-121` / `V101` / Cụm 3 phần 2): Gộp `timesheet_revisions` và `timesheet_adjustment_openings` vào `timesheet_periods`
 
 #### Mô tả:

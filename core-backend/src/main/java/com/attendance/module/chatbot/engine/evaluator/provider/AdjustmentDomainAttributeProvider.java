@@ -1,7 +1,8 @@
 package com.attendance.module.chatbot.engine.evaluator.provider;
 
-import com.attendance.module.attendance.model.AttendanceCorrection;
-import com.attendance.module.attendance.repository.AttendanceCorrectionRepository;
+import com.attendance.enums.EmployeeRequestType;
+import com.attendance.module.attendance.dto.AttendanceCorrectionResponseDTO;
+import com.attendance.module.leave.repository.EmployeeRequestRepository;
 import com.attendance.module.chatbot.context.BusinessDomain;
 import com.attendance.module.chatbot.engine.logic.AttributeKey;
 import com.attendance.module.chatbot.engine.temporal.TimeWindow;
@@ -17,15 +18,15 @@ import java.util.Set;
 @Component
 public class AdjustmentDomainAttributeProvider implements DomainAttributeProvider {
 
-    private final AttendanceCorrectionRepository attendanceCorrectionRepository;
+    private final EmployeeRequestRepository employeeRequestRepository;
 
     private static final Set<AttributeKey> SUPPORTED = Set.of(
             AttributeKey.ADJUSTMENT_REQUESTS
     );
 
     @Autowired
-    public AdjustmentDomainAttributeProvider(@Autowired(required = false) AttendanceCorrectionRepository attendanceCorrectionRepository) {
-        this.attendanceCorrectionRepository = attendanceCorrectionRepository;
+    public AdjustmentDomainAttributeProvider(@Autowired(required = false) EmployeeRequestRepository employeeRequestRepository) {
+        this.employeeRequestRepository = employeeRequestRepository;
     }
 
     @Override
@@ -57,8 +58,12 @@ public class AdjustmentDomainAttributeProvider implements DomainAttributeProvide
         return DomainAttributeProvider.super.resolveAttribute(userId, attribute, window);
     }
 
-    private List<AttendanceCorrection> resolveAdjustmentRequests(Long userId) {
-        if (attendanceCorrectionRepository == null) return Collections.emptyList();
-        return attendanceCorrectionRepository.findByUserIdOrderByCreatedAtDesc(userId);
+    private List<AttendanceCorrectionResponseDTO> resolveAdjustmentRequests(Long userId) {
+        if (employeeRequestRepository == null) return Collections.emptyList();
+        return employeeRequestRepository
+                .findByRequestTypeAndUserIdOrderByCreatedAtDesc(EmployeeRequestType.ATTENDANCE_CORRECTION, userId)
+                .stream()
+                .map(AttendanceCorrectionResponseDTO::fromEntity)
+                .toList();
     }
 }

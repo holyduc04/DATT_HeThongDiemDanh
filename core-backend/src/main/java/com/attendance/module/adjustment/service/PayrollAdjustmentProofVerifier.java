@@ -1,6 +1,7 @@
 package com.attendance.module.adjustment.service;
 
 import com.attendance.module.attendance.service.TimesheetRequestGateService;
+import com.attendance.module.leave.model.EmployeeRequestPayload;
 
 import com.attendance.module.adjustment.dto.PayrollAdjustmentRunResponse;
 import com.attendance.enums.ErrorCode;
@@ -149,8 +150,11 @@ public class PayrollAdjustmentProofVerifier {
             return evidence.get(0);
         }
         String type = "LEAVE".equals(source.sourceKind()) ? "LEAVE" : "ATTENDANCE_CORRECTION";
-        String table = "LEAVE".equals(source.sourceKind()) ? "leave_requests" : "attendance_corrections";
-        List<String> statuses = jdbc.queryForList("SELECT status FROM " + table + " WHERE id = ?", String.class, source.sourceId());
+        List<String> statuses = "LEAVE".equals(source.sourceKind())
+                ? jdbc.queryForList("SELECT status FROM leave_requests WHERE id = ?", String.class, source.sourceId())
+                : jdbc.queryForList(
+                        "SELECT status FROM employee_requests WHERE id = ? AND request_type = 'ATTENDANCE_CORRECTION'",
+                        String.class, source.sourceId());
         List<Decision> rows = jdbc.query("""
                 SELECT id, decision, created_at FROM approval_decisions
                 WHERE request_type = ? AND request_id = ? ORDER BY created_at DESC, id DESC LIMIT 1
@@ -175,10 +179,15 @@ public class PayrollAdjustmentProofVerifier {
                     Long.class, evidence.id());
             return;
         }
-        String table = "LEAVE".equals(source.sourceKind()) ? "leave_requests"
-                : "ATTENDANCE_CORRECTION".equals(source.sourceKind()) ? "attendance_corrections" : null;
-        if (table == null) invalid("Nguồn điều chỉnh chưa có chứng cứ sự kiện");
-        jdbc.queryForObject("SELECT id FROM " + table + " WHERE id = ? FOR UPDATE", Long.class, source.sourceId());
+        if ("LEAVE".equals(source.sourceKind())) {
+            jdbc.queryForObject("SELECT id FROM leave_requests WHERE id = ? FOR UPDATE", Long.class, source.sourceId());
+        } else if ("ATTENDANCE_CORRECTION".equals(source.sourceKind())) {
+            jdbc.queryForObject(
+                    "SELECT id FROM employee_requests WHERE id = ? AND request_type = 'ATTENDANCE_CORRECTION' FOR UPDATE",
+                    Long.class, source.sourceId());
+        } else {
+            invalid("Nguồn điều chỉnh chưa có chứng cứ sự kiện");
+        }
     }
 
     public void verifyProof(PayrollAdjustmentRunResponse run, List<PayrollAdjustmentRunResponse> priorRuns) {
@@ -264,19 +273,21 @@ public class PayrollAdjustmentProofVerifier {
             marker = ("OVERTIME".equals(requestKind) ? "overtime:" : "leave:") + source.sourceId();
         } else if ("ATTENDANCE_CORRECTION".equals(source.sourceKind())) {
             java.sql.Date target = jdbc.queryForObject(
-                    "SELECT target_date FROM attendance_corrections WHERE id = ?", java.sql.Date.class, source.sourceId());
+                    "SELECT start_date FROM employee_requests WHERE id = ? AND request_type = 'ATTENDANCE_CORRECTION'",
+                    java.sql.Date.class, source.sourceId());
             if (target == null) invalid("Thiếu ngày của đơn giải trình");
             List<Boolean> applied = jdbc.query("""
-                    SELECT c.requested_check_in_time, c.requested_check_out_time,
-                           a.check_in_time, a.check_out_time
-                    FROM attendance_corrections c JOIN attendances a ON a.id = c.attendance_id
-                    WHERE c.id = ?
-                    """, (rs, n) ->
-                    (rs.getTimestamp("requested_check_in_time") == null
-                            || rs.getTimestamp("requested_check_in_time").equals(rs.getTimestamp("check_in_time")))
-                    && (rs.getTimestamp("requested_check_out_time") == null
-                            || rs.getTimestamp("requested_check_out_time").equals(rs.getTimestamp("check_out_time"))),
-                    source.sourceId());
+                    SELECT r.payload_json, a.check_in_time, a.check_out_time
+                    FROM employee_requests r JOIN attendances a ON a.id = r.attendance_id
+                    WHERE r.id = ? AND r.request_type = 'ATTENDANCE_CORRECTION'
+                    """, (rs, n) -> {
+                        EmployeeRequestPayload.AttendanceCorrectionPayload cp =
+                                EmployeeRequestPayload.parseCorrection(rs.getString("payload_json"));
+                        Timestamp reqIn = cp.requestedCheckInTimestamp();
+                        Timestamp reqOut = cp.requestedCheckOutTimestamp();
+                        return (reqIn == null || reqIn.equals(rs.getTimestamp("check_in_time")))
+                                && (reqOut == null || reqOut.equals(rs.getTimestamp("check_out_time")));
+                    }, source.sourceId());
             if (applied.size() != 1 || !applied.get(0))
                 invalid("Giờ công thực tế không còn khớp quyết định giải trình");
             from = target.toLocalDate();
@@ -296,11 +307,12 @@ public class PayrollAdjustmentProofVerifier {
         List<Long> decisions = jdbc.queryForList("""
                 SELECT d.id FROM approval_decisions d
                 LEFT JOIN leave_requests l ON d.request_type = 'LEAVE' AND l.id = d.request_id
-                LEFT JOIN attendance_corrections c ON d.request_type = 'ATTENDANCE_CORRECTION' AND c.id = d.request_id
+                LEFT JOIN employee_requests c ON d.request_type = 'ATTENDANCE_CORRECTION'
+                  AND c.request_type = 'ATTENDANCE_CORRECTION' AND c.id = d.request_id
                 WHERE d.decision IN ('APPROVED', 'CANCELLED')
                   AND d.created_at > ? AND d.created_at <= ?
                   AND ((l.user_id = ? AND l.start_date <= ? AND l.end_date >= ?)
-                    OR (c.user_id = ? AND c.target_date BETWEEN ? AND ?))
+                    OR (c.user_id = ? AND c.start_date BETWEEN ? AND ?))
                 """, Long.class, baseline.createdAt(), comparison.createdAt(), source.userId(),
                 java.sql.Date.valueOf(periodEnd), java.sql.Date.valueOf(periodStart), source.userId(),
                 java.sql.Date.valueOf(periodStart), java.sql.Date.valueOf(periodEnd));
@@ -542,10 +554,14 @@ public class PayrollAdjustmentProofVerifier {
             invalid("Giải trình chỉ được sửa giờ vào hoặc ra của bản chấm công nguồn");
         }
         List<LocalDateTime[]> requested = jdbc.query("""
-                SELECT requested_check_in_time, requested_check_out_time
-                FROM attendance_corrections WHERE id = ?
-                """, (rs, n) -> new LocalDateTime[] {
-                time(rs, "requested_check_in_time"), time(rs, "requested_check_out_time")}, correctionId);
+                SELECT payload_json
+                FROM employee_requests WHERE id = ? AND request_type = 'ATTENDANCE_CORRECTION'
+                """, (rs, n) -> {
+                    EmployeeRequestPayload.AttendanceCorrectionPayload cp =
+                            EmployeeRequestPayload.parseCorrection(rs.getString("payload_json"));
+                    return new LocalDateTime[] {
+                            cp.requestedCheckInLocalDateTime(), cp.requestedCheckOutLocalDateTime()};
+                }, correctionId);
         if (requested.size() != 1) invalid("Thiếu giờ đề nghị của đơn giải trình");
         LocalDateTime requestedIn = requested.get(0)[0];
         LocalDateTime requestedOut = requested.get(0)[1];
@@ -560,7 +576,8 @@ public class PayrollAdjustmentProofVerifier {
     private Set<Long> allowedAttendanceIds(CaseSource source, Revision baseline, Revision comparison,
                                            Long allowedOvertimeId) {
         if ("ATTENDANCE_CORRECTION".equals(source.sourceKind())) {
-            Long id = jdbc.queryForObject("SELECT attendance_id FROM attendance_corrections WHERE id = ?",
+            Long id = jdbc.queryForObject(
+                    "SELECT attendance_id FROM employee_requests WHERE id = ? AND request_type = 'ATTENDANCE_CORRECTION'",
                     Long.class, source.sourceId());
             return id == null ? Set.of() : Set.of(id);
         }

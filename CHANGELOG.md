@@ -1,5 +1,13 @@
 # Changelog
 
+2026-12-04 ; Refactor - Pha 5a (`IL-121` / `V102` / Cụm 4 phần 1): Tạo bảng thống nhất `employee_requests` & hợp nhất `shift_change_requests`, `attendance_corrections`
+
+#### Mô tả:
+- Khởi tạo bảng `employee_requests` (14 cột chuẩn + `payload_json`) và gộp hoàn toàn `shift_change_requests` + `attendance_corrections` vào `employee_requests` kèm remap ID tham chiếu qua `core-backend/src/main/resources/db/migration/V102__create_employee_requests_and_merge_shift_and_correction.sql` (`70 → 69` bảng active).
+- Bổ sung `EmployeeRequestType`, `EmployeeRequest`, `EmployeeRequestPayload`, `EmployeeRequestRepository`; đồng bộ 11 lớp controller/service/DTO/provider (xóa 4 tệp `ShiftChangeRequest*` / `AttendanceCorrection*` cũ), cập nhật `openapi.{json,yaml}`, 5 bộ test (`38/38` tests pass qua Docker `mvn clean test`), `.agent/ISSUE_LOOP/issue-log.md` (`IL-121`) và `core-backend/CHANGELOG.md`.
+
+---
+
 2026-12-04 ; Refactor - Pha 4b (`IL-121` / `V101` / Cụm 3 phần 2): Gộp `timesheet_revisions` và `timesheet_adjustment_openings` vào `timesheet_periods`
 
 #### Mô tả:

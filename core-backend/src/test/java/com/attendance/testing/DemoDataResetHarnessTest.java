@@ -614,7 +614,7 @@ class DemoDataResetHarnessTest {
         assertEquals("APPROVED",jdbc.queryForObject("SELECT state FROM payroll_revisions WHERE id=?",String.class,revision));
         String novemberBefore=rowsDigest("SELECT * FROM timesheet_periods WHERE id="+november);
         Map<String,String> pendingBefore=new TreeMap<>();
-        for(String table:List.of("attendance_corrections","leave_requests","shift_change_requests","salary_advances")) pendingBefore.put(table,rowsDigest("SELECT * FROM "+table));
+        for(String table:List.of("employee_requests","leave_requests","salary_advances")) pendingBefore.put(table,rowsDigest("SELECT * FROM "+table));
         String auditBeforeNovember=rowsDigest("SELECT * FROM audit_logs");
         // Report the actual first guard (e.g. department confirmations), without
         // claiming the date-specific guard was reached or altering the clock.
@@ -646,9 +646,9 @@ class DemoDataResetHarnessTest {
         assertEquals(0L,jdbc.queryForObject("SELECT COUNT(*) FROM attendances WHERE note NOT LIKE 'SYNTHETIC_DEMO:%'",Long.class));
         assertEquals(0L,count("attendance_logs"));
         assertEquals(2L,jdbc.queryForObject("SELECT COUNT(*) FROM timesheet_periods WHERE status='OPEN'",Long.class));
-        assertEquals(3L,jdbc.queryForObject("SELECT COUNT(*) FROM attendance_corrections WHERE status='PENDING'",Long.class));
+        assertEquals(3L,jdbc.queryForObject("SELECT COUNT(*) FROM employee_requests WHERE request_type='ATTENDANCE_CORRECTION' AND status='PENDING'",Long.class));
         assertEquals(4L,jdbc.queryForObject("SELECT COUNT(*) FROM leave_requests WHERE status='PENDING'",Long.class));
-        assertEquals(3L,jdbc.queryForObject("SELECT COUNT(*) FROM shift_change_requests WHERE status='PENDING'",Long.class));
+        assertEquals(3L,jdbc.queryForObject("SELECT COUNT(*) FROM employee_requests WHERE request_type='SHIFT_CHANGE' AND status='PENDING'",Long.class));
         assertEquals(1L,jdbc.queryForObject("SELECT COUNT(*) FROM salary_advances WHERE status='PENDING'",Long.class));
         assertEquals(7L,jdbc.queryForObject("SELECT COUNT(*) FROM departments WHERE manager_id IS NOT NULL",Long.class));
         for(JsonNode p:fixture.get("accounts")) {

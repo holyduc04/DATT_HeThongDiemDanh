@@ -321,9 +321,12 @@ public class TimesheetService {
                 throw new AppException(ErrorCode.VALIDATION_FAILED,
                         "Hồ sơ điều chỉnh không thuộc bản lương đã chi hoặc không hợp lệ để mở công");
             }
-            String table = "LEAVE".equals(source) ? "leave_requests" : "attendance_corrections";
-            List<String> sourceRows = jdbc.queryForList("SELECT status FROM " + table + " WHERE id = ? FOR UPDATE",
-                    String.class, adjustmentCase.get("source_id"));
+            List<String> sourceRows = "LEAVE".equals(source)
+                    ? jdbc.queryForList("SELECT status FROM leave_requests WHERE id = ? FOR UPDATE",
+                            String.class, adjustmentCase.get("source_id"))
+                    : jdbc.queryForList(
+                            "SELECT status FROM employee_requests WHERE id = ? AND request_type = 'ATTENDANCE_CORRECTION' FOR UPDATE",
+                            String.class, adjustmentCase.get("source_id"));
             if (sourceRows.size() != 1) throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
             String currentStatus = sourceRows.get(0);
             if ("REJECTED".equals(currentStatus)
@@ -481,18 +484,13 @@ public class TimesheetService {
                   AND r.start_date <= ? AND r.end_date >= ?
                   AND (? IS NULL OR u.department_id = ?)
                 """, end, start, departmentId, departmentId);
-        long swaps = countPending("""
-                SELECT COUNT(*) FROM shift_change_requests r JOIN users u ON u.id = r.user_id
-                LEFT JOIN users peer ON peer.id = r.target_user_id
-                WHERE r.status IN ('PENDING', 'PENDING_TIER_1', 'PENDING_TIER_2')
-                  AND r.target_date BETWEEN ? AND ?
-                  AND (? IS NULL OR u.department_id = ? OR peer.department_id = ?)
-                """, start, end, departmentId, departmentId, departmentId);
+        long swaps = countPendingShiftChanges(start, end, departmentId);
         long corrections = countPending("""
-                SELECT COUNT(*) FROM attendance_corrections r
+                SELECT COUNT(*) FROM employee_requests r
                 LEFT JOIN attendances a ON a.id = r.attendance_id JOIN users u ON u.id = r.user_id
-                WHERE r.status IN ('PENDING', 'PENDING_TIER_1', 'PENDING_TIER_2')
-                  AND COALESCE(r.target_date, a.work_date) BETWEEN ? AND ?
+                WHERE r.request_type = 'ATTENDANCE_CORRECTION'
+                  AND r.status IN ('PENDING', 'PENDING_PEER', 'PENDING_TIER_1', 'PENDING_TIER_2')
+                  AND COALESCE(r.start_date, a.work_date) BETWEEN ? AND ?
                   AND (? IS NULL OR u.department_id = ?)
                 """, start, end, departmentId, departmentId);
         long remote = countPending("""
@@ -511,6 +509,41 @@ public class TimesheetService {
                     String.format("Còn đơn chờ xử lý trong kỳ: nghỉ/OT %d, đổi ca %d, giải trình %d, điểm danh từ xa %d, tiếp nhận muộn %d",
                             leaves, swaps, corrections, remote, lateIntakes));
         }
+    }
+
+    private long countPendingShiftChanges(java.sql.Date start, java.sql.Date end, Long departmentId) {
+        List<Object[]> rows = jdbc.query("""
+                SELECT u.department_id, r.payload_json
+                FROM employee_requests r
+                JOIN users u ON u.id = r.user_id
+                WHERE r.request_type = 'SHIFT_CHANGE'
+                  AND r.status IN ('PENDING', 'PENDING_PEER', 'PENDING_TIER_1', 'PENDING_TIER_2')
+                  AND r.start_date <= ? AND r.end_date >= ?
+                """, (rs, n) -> new Object[] {
+                        rs.getObject("department_id") == null ? null : ((Number) rs.getObject("department_id")).longValue(),
+                        rs.getString("payload_json")
+                }, end, start);
+        if (departmentId == null) {
+            return rows.size();
+        }
+        long count = 0;
+        for (Object[] row : rows) {
+            Long userDeptId = (Long) row[0];
+            if (departmentId.equals(userDeptId)) {
+                count++;
+                continue;
+            }
+            Long targetUserId = com.attendance.module.leave.model.EmployeeRequestPayload
+                    .parseShiftChange((String) row[1]).targetUserId();
+            if (targetUserId != null) {
+                List<Long> peerDepts = jdbc.queryForList(
+                        "SELECT department_id FROM users WHERE id = ?", Long.class, targetUserId);
+                if (!peerDepts.isEmpty() && departmentId.equals(peerDepts.get(0))) {
+                    count++;
+                }
+            }
+        }
+        return count;
     }
 
     private long countPending(String sql, Object... args) {

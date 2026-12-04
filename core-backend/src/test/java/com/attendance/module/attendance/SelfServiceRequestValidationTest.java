@@ -2,6 +2,7 @@ package com.attendance.module.attendance;
 
 import com.attendance.enums.ApprovalStatus;
 import com.attendance.enums.AttendanceStatus;
+import com.attendance.enums.EmployeeRequestType;
 import com.attendance.enums.ErrorCode;
 import com.attendance.enums.LeavePayPolicy;
 import com.attendance.exception.AppException;
@@ -11,8 +12,6 @@ import com.attendance.module.attendance.controller.RemoteCheckInController;
 import com.attendance.module.attendance.dto.RemoteCheckInRequest;
 import com.attendance.module.attendance.dto.SubmitAttendanceCorrectionRequest;
 import com.attendance.module.attendance.model.Attendance;
-import com.attendance.module.attendance.model.AttendanceCorrection;
-import com.attendance.module.attendance.repository.AttendanceCorrectionRepository;
 import com.attendance.module.attendance.repository.AttendanceRepository;
 import com.attendance.module.attendance.service.AttendanceService;
 import com.attendance.module.attendance.service.TimesheetRequestGateService;
@@ -26,9 +25,12 @@ import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.auth.service.AuthenticatedUserService;
 import com.attendance.module.auth.service.DataScopeService;
 import com.attendance.module.leave.controller.LeaveController;
+import com.attendance.module.leave.model.EmployeeRequest;
+import com.attendance.module.leave.model.EmployeeRequestPayload;
 import com.attendance.module.leave.model.LeaveRequest;
 import com.attendance.module.leave.model.LeaveRequestDay;
 import com.attendance.module.leave.repository.ApprovalDecisionRepository;
+import com.attendance.module.leave.repository.EmployeeRequestRepository;
 import com.attendance.module.leave.repository.LeaveRequestRepository;
 import com.attendance.module.leave.service.AnnualLeaveService;
 import com.attendance.module.leave.service.LeaveAttendanceEffectService;
@@ -36,9 +38,7 @@ import com.attendance.module.leave.service.OvertimePolicyService;
 import com.attendance.module.schedule.controller.ShiftChangeRequestController;
 import com.attendance.module.schedule.dto.SubmitShiftChangeRequest;
 import com.attendance.module.schedule.model.Shift;
-import com.attendance.module.schedule.model.ShiftChangeRequest;
 import com.attendance.module.schedule.model.UserShiftSchedule;
-import com.attendance.module.schedule.repository.ShiftChangeRequestRepository;
 import com.attendance.module.schedule.repository.ShiftRepository;
 import com.attendance.module.schedule.repository.UserShiftScheduleRepository;
 import com.attendance.module.schedule.service.DepartmentScheduleService;
@@ -104,7 +104,7 @@ public class SelfServiceRequestValidationTest {
     @DisplayName("CorrectionController - Validation & Business Invariants")
     class CorrectionValidationTests {
 
-        @Mock private AttendanceCorrectionRepository correctionRepository;
+        @Mock private EmployeeRequestRepository employeeRequestRepository;
         @Mock private AttendanceRepository attendanceRepository;
         @Mock private AuditLogRepository auditLogRepository;
         @Mock private ApprovalDecisionRepository approvalDecisionRepository;
@@ -120,7 +120,7 @@ public class SelfServiceRequestValidationTest {
         @BeforeEach
         void setUp() {
             correctionController = new CorrectionController(
-                    correctionRepository,
+                    employeeRequestRepository,
                     attendanceRepository,
                     auditLogRepository,
                     approvalDecisionRepository,
@@ -186,7 +186,8 @@ public class SelfServiceRequestValidationTest {
                     .build();
 
             when(attendanceRepository.findByIdForUpdate(attendanceId)).thenReturn(Optional.of(att));
-            when(correctionRepository.existsByAttendanceIdAndStatus(attendanceId, ApprovalStatus.PENDING)).thenReturn(true);
+            when(employeeRequestRepository.existsByRequestTypeAndAttendanceIdAndStatus(
+                    EmployeeRequestType.ATTENDANCE_CORRECTION, attendanceId, ApprovalStatus.PENDING)).thenReturn(true);
 
             SubmitAttendanceCorrectionRequest request = new SubmitAttendanceCorrectionRequest(
                     attendanceId, "2026-11-04 08:00:00", "2026-11-04 17:00:00", "Quên quẹt thẻ", null);
@@ -200,7 +201,7 @@ public class SelfServiceRequestValidationTest {
                     });
 
             verify(attendanceRepository, times(1)).findByIdForUpdate(attendanceId);
-            verify(correctionRepository, never()).save(any());
+            verify(employeeRequestRepository, never()).save(any());
         }
 
         @Test
@@ -218,7 +219,8 @@ public class SelfServiceRequestValidationTest {
                     .build();
 
             when(attendanceRepository.findByIdForUpdate(attendanceId)).thenReturn(Optional.of(att));
-            when(correctionRepository.existsByAttendanceIdAndStatus(attendanceId, ApprovalStatus.PENDING)).thenReturn(false);
+            when(employeeRequestRepository.existsByRequestTypeAndAttendanceIdAndStatus(
+                    EmployeeRequestType.ATTENDANCE_CORRECTION, attendanceId, ApprovalStatus.PENDING)).thenReturn(false);
 
             SubmitAttendanceCorrectionRequest request = new SubmitAttendanceCorrectionRequest(
                     attendanceId, "2026-11-04 08:00:00", "2026-11-04 17:00:00", "Muốn xin lại", null);
@@ -253,8 +255,9 @@ public class SelfServiceRequestValidationTest {
                     .build();
 
             when(attendanceRepository.findByIdForUpdate(attendanceId)).thenReturn(Optional.of(att));
-            when(correctionRepository.existsByAttendanceIdAndStatus(attendanceId, ApprovalStatus.PENDING)).thenReturn(false);
-            when(correctionRepository.save(any(AttendanceCorrection.class))).thenAnswer(i -> i.getArgument(0));
+            when(employeeRequestRepository.existsByRequestTypeAndAttendanceIdAndStatus(
+                    EmployeeRequestType.ATTENDANCE_CORRECTION, attendanceId, ApprovalStatus.PENDING)).thenReturn(false);
+            when(employeeRequestRepository.save(any(EmployeeRequest.class))).thenAnswer(i -> i.getArgument(0));
 
             SubmitAttendanceCorrectionRequest request = new SubmitAttendanceCorrectionRequest(
                     attendanceId, "2026-11-04 22:00:00", "2026-11-05 06:00:00", "Quên bấm check-out ca đêm", null);
@@ -265,10 +268,11 @@ public class SelfServiceRequestValidationTest {
             assertThat(response.isSuccess()).isTrue();
             verify(requestGate, times(1)).assertOpenForRequest(
                     LocalDate.of(2026, 11, 4), LocalDate.of(2026, 11, 4), currentUser.getDepartmentId());
-            ArgumentCaptor<AttendanceCorrection> captor = ArgumentCaptor.forClass(AttendanceCorrection.class);
-            verify(correctionRepository).save(captor.capture());
-            AttendanceCorrection saved = captor.getValue();
-            assertThat(saved.getRequestedCheckOutTime()).isEqualTo(Timestamp.valueOf("2026-11-05 06:00:00"));
+            ArgumentCaptor<EmployeeRequest> captor = ArgumentCaptor.forClass(EmployeeRequest.class);
+            verify(employeeRequestRepository).save(captor.capture());
+            EmployeeRequest saved = captor.getValue();
+            assertThat(EmployeeRequestPayload.parseCorrection(saved.getPayloadJson()).requestedCheckOutTimestamp())
+                    .isEqualTo(Timestamp.valueOf("2026-11-05 06:00:00"));
         }
 
         @Test
@@ -292,7 +296,8 @@ public class SelfServiceRequestValidationTest {
                     .build();
 
             when(attendanceRepository.findByIdForUpdate(attendanceId)).thenReturn(Optional.of(att));
-            when(correctionRepository.existsByAttendanceIdAndStatus(attendanceId, ApprovalStatus.PENDING)).thenReturn(false);
+            when(employeeRequestRepository.existsByRequestTypeAndAttendanceIdAndStatus(
+                    EmployeeRequestType.ATTENDANCE_CORRECTION, attendanceId, ApprovalStatus.PENDING)).thenReturn(false);
 
             SubmitAttendanceCorrectionRequest request = new SubmitAttendanceCorrectionRequest(
                     attendanceId, "2026-11-04 08:00:00", "2026-11-05 17:00:00", "Nhầm lẫn ngày ra", null);
@@ -467,7 +472,7 @@ public class SelfServiceRequestValidationTest {
     @DisplayName("ShiftChangeRequestController - Validation Invariants")
     class ShiftChangeValidationTests {
 
-        @Mock private ShiftChangeRequestRepository shiftChangeRequestRepository;
+        @Mock private EmployeeRequestRepository employeeRequestRepository;
         @Mock private UserRepository userRepository;
         @Mock private ShiftRepository shiftRepository;
         @Mock private UserShiftScheduleRepository scheduleRepository;
@@ -485,7 +490,7 @@ public class SelfServiceRequestValidationTest {
         @BeforeEach
         void setUp() {
             shiftChangeController = new ShiftChangeRequestController(
-                    shiftChangeRequestRepository,
+                    employeeRequestRepository,
                     userRepository,
                     shiftRepository,
                     scheduleRepository,
@@ -561,8 +566,8 @@ public class SelfServiceRequestValidationTest {
             when(scheduleRepository.findByUserIdAndScheduleDateOrderByShiftStartTimeAsc(userId, targetDate))
                     .thenReturn(List.of(schedule));
 
-            when(shiftChangeRequestRepository.save(any(ShiftChangeRequest.class))).thenAnswer(i -> {
-                ShiftChangeRequest r = i.getArgument(0);
+            when(employeeRequestRepository.save(any(EmployeeRequest.class))).thenAnswer(i -> {
+                EmployeeRequest r = i.getArgument(0);
                 r.setId(401L);
                 return r;
             });
@@ -575,7 +580,7 @@ public class SelfServiceRequestValidationTest {
             assertThat(responseEntity.getStatusCode().is2xxSuccessful()).isTrue();
             assertThat(responseEntity.getBody()).isNotNull();
             assertThat(responseEntity.getBody().getData().getReason()).isEqualTo("Bận việc gia đình buổi sáng");
-            verify(shiftChangeRequestRepository).save(any(ShiftChangeRequest.class));
+            verify(employeeRequestRepository).save(any(EmployeeRequest.class));
             verify(idempotencyService).complete(anyString(), any(), any());
         }
     }

@@ -1,21 +1,21 @@
 package com.attendance.module.attendance.service;
 
 import com.attendance.module.attendance.model.Attendance;
-import com.attendance.module.attendance.model.AttendanceCorrection;
 import com.attendance.module.attendance.model.AttendanceLog;
 import com.attendance.module.attendance.model.TimesheetDailyLine;
 import com.attendance.module.attendance.model.TimesheetLine;
-import com.attendance.module.attendance.repository.AttendanceCorrectionRepository;
 import com.attendance.module.attendance.repository.AttendanceLogRepository;
 import com.attendance.module.attendance.repository.AttendanceRepository;
 import com.attendance.module.attendance.repository.TimesheetDailyLineRepository;
 import com.attendance.module.attendance.repository.TimesheetLineRepository;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.repository.UserRepository;
+import com.attendance.module.leave.model.EmployeeRequest;
 import com.attendance.module.leave.model.LeaveRequest;
 import com.attendance.module.leave.model.LeaveRequestDay;
 import com.attendance.module.leave.model.CalendarException;
 import com.attendance.module.leave.repository.CalendarExceptionRepository;
+import com.attendance.module.leave.repository.EmployeeRequestRepository;
 import com.attendance.module.leave.repository.LeaveRequestRepository;
 import com.attendance.module.leave.service.OvertimePolicyService;
 import com.attendance.module.leave.service.OvertimeSnapshotService;
@@ -59,7 +59,7 @@ public class DailyTimesheetSnapshotService {
     private final UserShiftScheduleRepository scheduleRepository;
     private final AttendanceRepository attendanceRepository;
     private final LeaveRequestRepository leaveRepository;
-    private final AttendanceCorrectionRepository correctionRepository;
+    private final EmployeeRequestRepository employeeRequestRepository;
     private final CalendarExceptionRepository calendarExceptionRepository;
     private final WorkingDayService workingDayService;
     private final AttendanceService attendanceService;
@@ -95,11 +95,12 @@ public class DailyTimesheetSnapshotService {
                 .filter(a -> !a.getDate().toLocalDate().isBefore(first)).toList();
         List<LeaveRequest> leaves = leaveRepository.findOverlappingPeriod(
                 Date.valueOf(first.minusDays(1)), Date.valueOf(last));
-        Map<Long, List<Long>> approvedCorrectionsByAttendance = correctionRepository
-                .findByStatusAndTargetDateBetween(ApprovalStatus.APPROVED, Date.valueOf(first), Date.valueOf(last))
+        Map<Long, List<Long>> approvedCorrectionsByAttendance = employeeRequestRepository
+                .findByRequestTypeAndStatusAndStartDateBetween(
+                        EmployeeRequestType.ATTENDANCE_CORRECTION, ApprovalStatus.APPROVED, Date.valueOf(first), Date.valueOf(last))
                 .stream().filter(c -> c.getAttendance() != null)
                 .collect(Collectors.groupingBy(c -> c.getAttendance().getId(),
-                        Collectors.mapping(AttendanceCorrection::getId, Collectors.toList())));
+                        Collectors.mapping(EmployeeRequest::getId, Collectors.toList())));
         List<OvertimeSnapshotService.Slice> overtimeSlices = overtimeSnapshotService.capture(
                 first, last, overtimeSourceAttendances, leaves);
         Map<Long, EmploymentProfile> profiles = employmentProfileRepository.findAll().stream()

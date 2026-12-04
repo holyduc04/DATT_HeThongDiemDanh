@@ -23,11 +23,10 @@ import com.attendance.module.leave.model.LeaveRequest;
 import com.attendance.module.auth.model.User;
 import com.attendance.enums.UserRole;
 import com.attendance.enums.AccountStatus;
-import com.attendance.module.attendance.repository.AttendanceCorrectionRepository;
+import com.attendance.module.leave.repository.EmployeeRequestRepository;
 import com.attendance.module.attendance.repository.AttendanceRepository;
 import com.attendance.module.system.repository.AuditLogRepository;
 import com.attendance.module.leave.repository.LeaveRequestRepository;
-import com.attendance.module.schedule.repository.ShiftChangeRequestRepository;
 import com.attendance.module.auth.repository.SystemRoleRepository;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.system.service.AppUrlService;
@@ -71,8 +70,7 @@ public class AdminController {
     private final AttendanceRepository attendanceRepository;
     private final com.attendance.module.attendance.repository.AttendanceLogRepository attendanceLogRepository;
     private final LeaveRequestRepository leaveRequestRepository;
-    private final AttendanceCorrectionRepository attendanceCorrectionRepository;
-    private final ShiftChangeRequestRepository shiftChangeRequestRepository;
+    private final EmployeeRequestRepository employeeRequestRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuditLogRepository auditLogRepository;
     private final AuditLogService auditLogService;
@@ -557,10 +555,9 @@ public class AdminController {
         }
 
         // --- HARD DELETE: Xóa dữ liệu liên quan ---
-        attendanceCorrectionRepository.deleteByUserId(id);
+        employeeRequestRepository.deleteByUserId(id);
         attendanceRepository.deleteByUserId(id);
         leaveRequestRepository.deleteByUserId(id);
-        shiftChangeRequestRepository.deleteByUserId(id);
 
         userRepository.delete(user);
 

@@ -10,13 +10,14 @@ import com.attendance.module.adjustment.dto.PayrollAdjustmentLeaveCandidateRespo
 import com.attendance.module.adjustment.dto.PayrollAdjustmentComparisonRevisionResponse;
 import com.attendance.module.adjustment.dto.PayrollAdjustmentSalaryAdvanceCandidateResponse;
 import com.attendance.enums.ApprovalStatus;
+import com.attendance.enums.EmployeeRequestType;
 import com.attendance.enums.ErrorCode;
 import com.attendance.exception.AppException;
-import com.attendance.module.attendance.model.AttendanceCorrection;
+import com.attendance.module.leave.model.EmployeeRequest;
 import com.attendance.module.leave.model.LeaveRequest;
 import com.attendance.module.payroll.model.SalaryAdvance;
 import com.attendance.module.auth.model.User;
-import com.attendance.module.attendance.repository.AttendanceCorrectionRepository;
+import com.attendance.module.leave.repository.EmployeeRequestRepository;
 import com.attendance.module.leave.repository.LeaveRequestRepository;
 import com.attendance.module.payroll.repository.SalaryAdvanceRepository;
 import com.attendance.module.auth.repository.UserRepository;
@@ -41,7 +42,7 @@ public class PayrollAdjustmentCaseService {
     private final JdbcTemplate jdbc;
     private final DataScopeService dataScopeService;
     private final LeaveRequestRepository leaveRepository;
-    private final AttendanceCorrectionRepository correctionRepository;
+    private final EmployeeRequestRepository employeeRequestRepository;
     private final SalaryAdvanceRepository advanceRepository;
     private final UserRepository userRepository;
     private final TimesheetRequestGateService requestGate;
@@ -114,10 +115,12 @@ public class PayrollAdjustmentCaseService {
                 && kind != PayrollAdjustmentCaseRequest.SourceKind.ATTENDANCE_CORRECTION) {
             throw new AppException(ErrorCode.VALIDATION_FAILED);
         }
-        String table = kind == PayrollAdjustmentCaseRequest.SourceKind.LEAVE
-                ? "leave_requests" : "attendance_corrections";
-        List<String> statuses = jdbc.queryForList("SELECT status FROM " + table + " WHERE id=? FOR UPDATE",
-                String.class, sourceId);
+        List<String> statuses = kind == PayrollAdjustmentCaseRequest.SourceKind.LEAVE
+                ? jdbc.queryForList("SELECT status FROM leave_requests WHERE id=? FOR UPDATE",
+                        String.class, sourceId)
+                : jdbc.queryForList(
+                        "SELECT status FROM employee_requests WHERE id=? AND request_type='ATTENDANCE_CORRECTION' FOR UPDATE",
+                        String.class, sourceId);
         if (statuses.size() != 1 || !Set.of("REJECTED", "CANCELLED").contains(statuses.get(0))) {
             throw new AppException(ErrorCode.VALIDATION_FAILED, "Nguồn chưa bị từ chối hoặc hủy");
         }
@@ -159,13 +162,15 @@ public class PayrollAdjustmentCaseService {
         YearMonth period = YearMonth.of(request.year(), request.month());
         // Hold the source row through the intake snapshot so its status cannot change
         // between validation and INSERT. Table names are constants from the enum.
-        String sourceTable = switch (request.sourceKind()) {
-            case LEAVE -> "leave_requests";
-            case ATTENDANCE_CORRECTION -> "attendance_corrections";
-            case SALARY_ADVANCE -> "salary_advances";
+        List<Long> sourceRows = switch (request.sourceKind()) {
+            case LEAVE -> jdbc.queryForList(
+                    "SELECT id FROM leave_requests WHERE id = ? FOR UPDATE", Long.class, request.sourceId());
+            case ATTENDANCE_CORRECTION -> jdbc.queryForList(
+                    "SELECT id FROM employee_requests WHERE id = ? AND request_type = 'ATTENDANCE_CORRECTION' FOR UPDATE",
+                    Long.class, request.sourceId());
+            case SALARY_ADVANCE -> jdbc.queryForList(
+                    "SELECT id FROM salary_advances WHERE id = ? FOR UPDATE", Long.class, request.sourceId());
         };
-        List<Long> sourceRows = jdbc.queryForList(
-                "SELECT id FROM " + sourceTable + " WHERE id = ? FOR UPDATE", Long.class, request.sourceId());
         if (sourceRows.isEmpty()) throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
         String sourceStatus = validateSource(request, period);
         List<Origin> origins = jdbc.query("""
@@ -358,11 +363,12 @@ public class PayrollAdjustmentCaseService {
                 }
             }
             case ATTENDANCE_CORRECTION -> {
-                AttendanceCorrection source = correctionRepository.findById(request.sourceId())
+                EmployeeRequest source = employeeRequestRepository
+                        .findByIdAndRequestType(request.sourceId(), EmployeeRequestType.ATTENDANCE_CORRECTION)
                         .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy đơn giải trình"));
                 if (source.getUser() != null && source.getUser().getId().equals(request.userId())
-                        && source.getTargetDate() != null
-                        && YearMonth.from(source.getTargetDate().toLocalDate()).equals(period)
+                        && source.getStartDate() != null
+                        && YearMonth.from(source.getStartDate().toLocalDate()).equals(period)
                         && request.caseKind() == PayrollAdjustmentCaseRequest.CaseKind.LATE_REQUEST
                         && source.getStatus() == ApprovalStatus.PENDING) {
                     return source.getStatus().value();

@@ -4123,7 +4123,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseAttendanceCorrection"
+                  "$ref" : "#/components/schemas/ApiResponseAttendanceCorrectionResponseDTO"
                 }
               }
             }
@@ -6361,7 +6361,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseListAttendanceCorrection"
+                  "$ref" : "#/components/schemas/ApiResponseListAttendanceCorrectionResponseDTO"
                 }
               }
             }
@@ -11114,7 +11114,7 @@
         },
         "description" : "Giải trình giờ vào/ra của bản chấm công thuộc người đang đăng nhập"
       },
-      "ApiResponseAttendanceCorrection" : {
+      "ApiResponseAttendanceCorrectionResponseDTO" : {
         "type" : "object",
         "properties" : {
           "success" : {
@@ -11133,7 +11133,7 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/AttendanceCorrection"
+            "$ref" : "#/components/schemas/AttendanceCorrectionResponseDTO"
           },
           "errors" : {
             "type" : "object",
@@ -11148,7 +11148,7 @@
         },
         "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
       },
-      "Attendance" : {
+      "AttendanceCorrectionResponseDTO" : {
         "type" : "object",
         "properties" : {
           "id" : {
@@ -11156,59 +11156,10 @@
             "format" : "int64"
           },
           "user" : {
-            "$ref" : "#/components/schemas/User"
-          },
-          "shift" : {
-            "$ref" : "#/components/schemas/Shift"
-          },
-          "date" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "checkInTime" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "checkOutTime" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "status" : {
-            "type" : "string",
-            "enum" : [ "ON_TIME", "LATE", "EARLY_LEAVE", "LATE_AND_EARLY_LEAVE", "HALF_DAY", "FORGOT_CHECKOUT", "ABSENT", "APPROVED_LEAVE", "REMOTE", "PENDING_REMOTE", "OUT_TIME", "REJECTED" ]
-          },
-          "workedMinutes" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "overtimeMinutes" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "nightMinutes" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "note" : {
-            "type" : "string"
-          },
-          "snapshotBase64" : {
-            "type" : "string"
-          }
-        }
-      },
-      "AttendanceCorrection" : {
-        "type" : "object",
-        "properties" : {
-          "id" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "user" : {
-            "$ref" : "#/components/schemas/User"
+            "$ref" : "#/components/schemas/CorrectionUserSummary"
           },
           "attendance" : {
-            "$ref" : "#/components/schemas/Attendance"
+            "$ref" : "#/components/schemas/CorrectionAttendanceSummary"
           },
           "targetDate" : {
             "type" : "string",
@@ -11230,7 +11181,7 @@
             "enum" : [ "PENDING", "APPROVED", "REJECTED", "CANCELLED" ]
           },
           "approver" : {
-            "$ref" : "#/components/schemas/User"
+            "$ref" : "#/components/schemas/CorrectionUserSummary"
           },
           "rejectionReason" : {
             "type" : "string"
@@ -11241,6 +11192,39 @@
           }
         },
         "description" : "Dữ liệu trả về (payload)"
+      },
+      "CorrectionAttendanceSummary" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "date" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "checkInTime" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "checkOutTime" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
+      "CorrectionUserSummary" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "fullName" : {
+            "type" : "string"
+          }
+        }
       },
       "ApiResponseContractSalaryVersion" : {
         "type" : "object",
@@ -11763,6 +11747,56 @@
           }
         },
         "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "Attendance" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "user" : {
+            "$ref" : "#/components/schemas/User"
+          },
+          "shift" : {
+            "$ref" : "#/components/schemas/Shift"
+          },
+          "date" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "checkInTime" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "checkOutTime" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "ON_TIME", "LATE", "EARLY_LEAVE", "LATE_AND_EARLY_LEAVE", "HALF_DAY", "FORGOT_CHECKOUT", "ABSENT", "APPROVED_LEAVE", "REMOTE", "PENDING_REMOTE", "OUT_TIME", "REJECTED" ]
+          },
+          "workedMinutes" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "overtimeMinutes" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "nightMinutes" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "note" : {
+            "type" : "string"
+          },
+          "snapshotBase64" : {
+            "type" : "string"
+          }
+        },
+        "description" : "Dữ liệu trả về (payload)"
       },
       "ApiResponseListWorkingDayOverrideResponse" : {
         "type" : "object",
@@ -14129,122 +14163,6 @@
             "description" : "Dữ liệu trả về (payload)",
             "items" : {
               "$ref" : "#/components/schemas/AttendanceCorrectionResponseDTO"
-            }
-          },
-          "errors" : {
-            "type" : "object",
-            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
-          },
-          "timestamp" : {
-            "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
-            "format" : "date-time",
-            "example" : "2026-09-15T14:15:30.123Z"
-          }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
-      },
-      "AttendanceCorrectionResponseDTO" : {
-        "type" : "object",
-        "properties" : {
-          "id" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "user" : {
-            "$ref" : "#/components/schemas/CorrectionUserSummary"
-          },
-          "attendance" : {
-            "$ref" : "#/components/schemas/CorrectionAttendanceSummary"
-          },
-          "targetDate" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "requestedCheckInTime" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "requestedCheckOutTime" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "reason" : {
-            "type" : "string"
-          },
-          "status" : {
-            "type" : "string",
-            "enum" : [ "PENDING", "APPROVED", "REJECTED", "CANCELLED" ]
-          },
-          "approver" : {
-            "$ref" : "#/components/schemas/CorrectionUserSummary"
-          },
-          "rejectionReason" : {
-            "type" : "string"
-          },
-          "createdAt" : {
-            "type" : "string",
-            "format" : "date-time"
-          }
-        },
-        "description" : "Dữ liệu trả về (payload)"
-      },
-      "CorrectionAttendanceSummary" : {
-        "type" : "object",
-        "properties" : {
-          "id" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "date" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "checkInTime" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "checkOutTime" : {
-            "type" : "string",
-            "format" : "date-time"
-          }
-        }
-      },
-      "CorrectionUserSummary" : {
-        "type" : "object",
-        "properties" : {
-          "id" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "fullName" : {
-            "type" : "string"
-          }
-        }
-      },
-      "ApiResponseListAttendanceCorrection" : {
-        "type" : "object",
-        "properties" : {
-          "success" : {
-            "type" : "boolean",
-            "description" : "Trạng thái thành công của yêu cầu",
-            "example" : true
-          },
-          "code" : {
-            "type" : "string",
-            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
-            "example" : "SUCCESS"
-          },
-          "message" : {
-            "type" : "string",
-            "description" : "Thông báo mô tả kết quả hoặc lỗi",
-            "example" : "Thao tác thành công"
-          },
-          "data" : {
-            "type" : "array",
-            "description" : "Dữ liệu trả về (payload)",
-            "items" : {
-              "$ref" : "#/components/schemas/AttendanceCorrection"
             }
           },
           "errors" : {

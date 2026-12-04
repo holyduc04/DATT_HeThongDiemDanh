@@ -1,7 +1,7 @@
 package com.attendance.module.chatbot.engine.evaluator;
 
 import com.attendance.enums.AttendanceStatus;
-import com.attendance.module.attendance.repository.AttendanceCorrectionRepository;
+import com.attendance.module.leave.repository.EmployeeRequestRepository;
 import com.attendance.module.attendance.repository.AttendanceRepository;
 import com.attendance.module.auth.repository.BranchRepository;
 import com.attendance.module.auth.repository.DepartmentRepository;
@@ -57,7 +57,7 @@ public class AttributeDataProvider {
             DepartmentRepository departmentRepository,
             BranchRepository branchRepository,
             AttendanceRepository attendanceRepository,
-            AttendanceCorrectionRepository attendanceCorrectionRepository,
+            EmployeeRequestRepository employeeRequestRepository,
             UserShiftScheduleRepository userShiftScheduleRepository,
             ShiftRepository shiftRepository,
             AnnualLeaveService annualLeaveService,
@@ -69,7 +69,7 @@ public class AttributeDataProvider {
                 new ScheduleDomainAttributeProvider(userShiftScheduleRepository, shiftRepository),
                 new LeaveDomainAttributeProvider(annualLeaveService, leaveRequestRepository, userRepository),
                 new PayrollDomainAttributeProvider(contractSalaryVersionRepository, userRepository),
-                new AdjustmentDomainAttributeProvider(attendanceCorrectionRepository)
+                new AdjustmentDomainAttributeProvider(employeeRequestRepository)
         ));
     }
 

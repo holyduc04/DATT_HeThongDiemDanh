@@ -2,15 +2,15 @@ package com.attendance.controller;
 
 import com.attendance.enums.AccountStatus;
 import com.attendance.enums.ApprovalStatus;
+import com.attendance.enums.EmployeeRequestType;
 import com.attendance.module.attendance.model.Attendance;
-import com.attendance.module.attendance.model.AttendanceCorrection;
-import com.attendance.module.attendance.repository.AttendanceCorrectionRepository;
 import com.attendance.module.auth.model.Department;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.service.DataScopeService;
+import com.attendance.module.leave.model.EmployeeRequest;
+import com.attendance.module.leave.model.EmployeeRequestPayload;
+import com.attendance.module.leave.repository.EmployeeRequestRepository;
 import com.attendance.module.schedule.model.Shift;
-import com.attendance.module.schedule.model.ShiftChangeRequest;
-import com.attendance.module.schedule.repository.ShiftChangeRequestRepository;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -47,8 +47,7 @@ class PendingApprovalReadIntegrationTest {
 
     @Autowired private MockMvc mockMvc;
     @Autowired private EntityManager entityManager;
-    @Autowired private ShiftChangeRequestRepository shifts;
-    @Autowired private AttendanceCorrectionRepository corrections;
+    @Autowired private EmployeeRequestRepository requests;
     @MockBean private DataScopeService dataScopeService;
 
     private User applicant;
@@ -77,29 +76,31 @@ class PendingApprovalReadIntegrationTest {
 
     @Test
     void repositoriesBindEnumAndOnlyReturnPendingInTheRequestedScope() {
-        ShiftChangeRequest pendingShift = persistShift(applicant, ApprovalStatus.PENDING, 1);
+        EmployeeRequest pendingShift = persistShift(applicant, ApprovalStatus.PENDING, 1);
         persistShift(applicant, ApprovalStatus.APPROVED, 2);
-        AttendanceCorrection pending = persistCorrection(applicant, ApprovalStatus.PENDING, 1);
-        AttendanceCorrection outside = persistCorrection(otherApplicant, ApprovalStatus.PENDING, 2);
+        EmployeeRequest pending = persistCorrection(applicant, ApprovalStatus.PENDING, 1);
+        EmployeeRequest outside = persistCorrection(otherApplicant, ApprovalStatus.PENDING, 2);
         persistCorrection(applicant, ApprovalStatus.APPROVED, 3);
         entityManager.flush();
         entityManager.clear();
 
-        assertThat(shifts.findByStatusOrderByCreatedAtDesc(ApprovalStatus.PENDING))
-                .extracting(ShiftChangeRequest::getId).containsExactly(pendingShift.getId());
-        assertThat(corrections.findByStatusOrderByCreatedAtDesc(ApprovalStatus.PENDING))
-                .extracting(AttendanceCorrection::getId).containsExactly(outside.getId(), pending.getId());
-        assertThat(corrections.findByStatusAndUserIdInOrderByCreatedAtDesc(
-                ApprovalStatus.PENDING, Set.of(applicant.getId())))
-                .extracting(AttendanceCorrection::getId).containsExactly(pending.getId());
-        assertThat(corrections.findByStatusAndUserIdInOrderByCreatedAtDesc(
-                ApprovalStatus.PENDING, Set.of())).isEmpty();
+        assertThat(requests.findByRequestTypeAndStatusOrderByCreatedAtDesc(
+                EmployeeRequestType.SHIFT_CHANGE, ApprovalStatus.PENDING))
+                .extracting(EmployeeRequest::getId).containsExactly(pendingShift.getId());
+        assertThat(requests.findByRequestTypeAndStatusOrderByCreatedAtDesc(
+                EmployeeRequestType.ATTENDANCE_CORRECTION, ApprovalStatus.PENDING))
+                .extracting(EmployeeRequest::getId).containsExactly(outside.getId(), pending.getId());
+        assertThat(requests.findByRequestTypeAndStatusAndUserIdInOrderByCreatedAtDesc(
+                EmployeeRequestType.ATTENDANCE_CORRECTION, ApprovalStatus.PENDING, Set.of(applicant.getId())))
+                .extracting(EmployeeRequest::getId).containsExactly(pending.getId());
+        assertThat(requests.findByRequestTypeAndStatusAndUserIdInOrderByCreatedAtDesc(
+                EmployeeRequestType.ATTENDANCE_CORRECTION, ApprovalStatus.PENDING, Set.of())).isEmpty();
     }
 
     @Test
     @WithMockUser(authorities = "shift:swap_approve")
     void shiftQueueReturnsOnlyPendingRequestsVisibleForThePermission() throws Exception {
-        ShiftChangeRequest pending = persistShift(applicant, ApprovalStatus.PENDING, 1);
+        EmployeeRequest pending = persistShift(applicant, ApprovalStatus.PENDING, 1);
         persistShift(applicant, ApprovalStatus.APPROVED, 2);
         persistShift(otherApplicant, ApprovalStatus.PENDING, 3);
         entityManager.flush();
@@ -115,7 +116,7 @@ class PendingApprovalReadIntegrationTest {
     @Test
     @WithMockUser(authorities = "correction:approve")
     void correctionQueueSerializesCyclicFixtureAndPreservesApplicantIdentity() throws Exception {
-        AttendanceCorrection pending = persistCorrection(applicant, ApprovalStatus.PENDING, 1);
+        EmployeeRequest pending = persistCorrection(applicant, ApprovalStatus.PENDING, 1);
         persistCorrection(applicant, ApprovalStatus.APPROVED, 2);
         persistCorrection(otherApplicant, ApprovalStatus.PENDING, 3);
         entityManager.flush();
@@ -183,19 +184,39 @@ class PendingApprovalReadIntegrationTest {
         return user;
     }
 
-    private ShiftChangeRequest persistShift(User user, ApprovalStatus status, int order) {
-        ShiftChangeRequest request = ShiftChangeRequest.builder().user(user).currentShift(shift)
-                .requestedShift(shift).targetDate(TARGET_DATE).status(status).reason("Synthetic reason").build();
+    private EmployeeRequest persistShift(User user, ApprovalStatus status, int order) {
+        EmployeeRequestPayload.ShiftChangePayload payload = new EmployeeRequestPayload.ShiftChangePayload(
+                null, null, shift.getId(), shift.getShiftName(),
+                shift.getId(), shift.getShiftName(), EmployeeRequestPayload.formatShiftTime(shift),
+                null, false, null, null, null, null);
+        EmployeeRequest request = EmployeeRequest.builder()
+                .user(user)
+                .requestType(EmployeeRequestType.SHIFT_CHANGE)
+                .startDate(TARGET_DATE)
+                .endDate(TARGET_DATE)
+                .status(status)
+                .reason("Synthetic reason")
+                .payloadJson(EmployeeRequestPayload.toJson(payload))
+                .createdAt(createdAt(order))
+                .build();
         entityManager.persist(request);
-        request.setCreatedAt(createdAt(order));
         return request;
     }
 
-    private AttendanceCorrection persistCorrection(User user, ApprovalStatus status, int order) {
+    private EmployeeRequest persistCorrection(User user, ApprovalStatus status, int order) {
         Attendance attendance = Attendance.builder().user(user).date(TARGET_DATE).build();
         entityManager.persist(attendance);
-        AttendanceCorrection correction = AttendanceCorrection.builder().user(user).attendance(attendance)
-                .targetDate(TARGET_DATE).status(status).reason("Synthetic reason").createdAt(createdAt(order)).build();
+        EmployeeRequest correction = EmployeeRequest.builder()
+                .user(user)
+                .requestType(EmployeeRequestType.ATTENDANCE_CORRECTION)
+                .attendance(attendance)
+                .startDate(TARGET_DATE)
+                .endDate(TARGET_DATE)
+                .status(status)
+                .reason("Synthetic reason")
+                .payloadJson(EmployeeRequestPayload.toJson(EmployeeRequestPayload.AttendanceCorrectionPayload.empty()))
+                .createdAt(createdAt(order))
+                .build();
         entityManager.persist(correction);
         return correction;
     }
