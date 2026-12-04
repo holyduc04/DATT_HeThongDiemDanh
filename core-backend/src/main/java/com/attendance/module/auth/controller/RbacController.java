@@ -83,7 +83,7 @@ public class RbacController {
             @RequestBody UserRoleAssignmentDTO request) {
         Long tenantId = dataScopeService.currentTenantId();
         User actor = authenticatedUserService.getCurrentUser();
-        rbacService.assignRolesToUser(tenantId, id, request.getRoleIds(), actor);
+        rbacService.assignRolesToUser(tenantId, id, request.getRoleIds(), request.getRoleLevel(), actor);
         return ResponseEntity.ok(ApiResponse.successMessage("Phân vai trò cho người dùng thành công!"));
     }
 

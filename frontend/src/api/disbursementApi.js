@@ -1,6 +1,7 @@
 import axiosClient from './axiosClient';
 
 export const disbursementApi = {
+  initializeSigningKey: () => axiosClient.post('/digital-signature/generate-keys'),
   getByRevision: (revisionId) => axiosClient.get(`/disbursements/orders/by-revision/${revisionId}`),
   create: (payrollRevisionId) => axiosClient.post('/disbursements/orders', { payrollRevisionId }),
   retry: (orderId, reason) => axiosClient.post(`/disbursements/orders/${orderId}/retry`, { reason }),

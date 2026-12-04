@@ -56,11 +56,11 @@ public class CompensationPolicyService {
                     "Quyết định lương chưa có thông tin phê duyệt");
         }
         List<Assignment> assignments = jdbc.query("""
-                SELECT id, job_title_id, branch_id FROM employment_assignment_versions
+                SELECT id, job_title_id, branch_id, domain FROM employment_assignment_versions
                 WHERE user_id = ? AND effective_from <= ?
                   AND (effective_to IS NULL OR effective_to >= ?)
                 ORDER BY effective_from DESC LIMIT 2
-                """, (rs, row) -> new Assignment(rs.getLong(1), rs.getLong(2), rs.getLong(3)),
+                """, (rs, row) -> new Assignment(rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getString(4)),
                 user.getId(), periodDate, periodDate);
         if (assignments.size() != 1) {
             throw new AppException(ErrorCode.VALIDATION_FAILED,
@@ -70,11 +70,21 @@ public class CompensationPolicyService {
         List<AllowanceRule> allowances = jdbc.query("""
                 SELECT id, monthly_amount, included_in_insurance_basis
                 FROM job_title_allowance_rules
-                WHERE job_title_id = ? AND effective_from <= ?
+                WHERE job_title_id = ? AND domain = ? AND effective_from <= ?
                   AND (effective_to IS NULL OR effective_to >= ?)
                 ORDER BY effective_from DESC LIMIT 2
                 """, (rs, row) -> new AllowanceRule(rs.getLong(1), rs.getBigDecimal(2), rs.getBoolean(3)),
-                assignment.jobTitleId, periodDate, periodDate);
+                assignment.jobTitleId, assignment.domain, periodDate, periodDate);
+        if (allowances.isEmpty()) {
+            allowances = jdbc.query("""
+                    SELECT id, monthly_amount, included_in_insurance_basis
+                    FROM job_title_allowance_rules
+                    WHERE job_title_id = ? AND domain = 'ALL' AND effective_from <= ?
+                      AND (effective_to IS NULL OR effective_to >= ?)
+                    ORDER BY effective_from DESC LIMIT 2
+                    """, (rs, row) -> new AllowanceRule(rs.getLong(1), rs.getBigDecimal(2), rs.getBoolean(3)),
+                    assignment.jobTitleId, periodDate, periodDate);
+        }
         if (allowances.size() != 1) {
             throw new AppException(ErrorCode.VALIDATION_FAILED,
                     "Cần đúng một quy định phụ cấp chức danh có hiệu lực trong kỳ");
@@ -156,5 +166,5 @@ public class CompensationPolicyService {
             BigDecimal employerUnemploymentRate, BigDecimal socialHealthMaxBasis) {}
     private record BranchWageRule(Long id, BigDecimal minimumMonthlyWage, BigDecimal unemploymentMaxBasis) {}
     private record Enrollment(Long id, boolean social, boolean health, boolean unemployment) {}
-    private record Assignment(Long id, Long jobTitleId, Long branchId) {}
+    private record Assignment(Long id, Long jobTitleId, Long branchId, String domain) {}
 }

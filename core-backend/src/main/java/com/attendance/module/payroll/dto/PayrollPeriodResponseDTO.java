@@ -22,7 +22,13 @@ public class PayrollPeriodResponseDTO {
     private Integer year;
     private String status; // DRAFT hoặc LOCKED
     private Integer totalEmployees;
-    private Long totalFund;
+    private java.math.BigDecimal totalFund;
+
+    public static class PayrollPeriodResponseDTOBuilder {
+        private java.math.BigDecimal totalFund;
+        public PayrollPeriodResponseDTOBuilder totalFund(java.math.BigDecimal value) { this.totalFund = value; return this; }
+        public PayrollPeriodResponseDTOBuilder totalFund(Long value) { this.totalFund = value == null ? null : java.math.BigDecimal.valueOf(value); return this; }
+    }
     private Long totalPenalty;
     private String lockedByName;
     private LocalDateTime lockedAt;

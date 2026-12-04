@@ -2,22 +2,26 @@ package com.attendance.module.auth.service;
 
 import com.attendance.module.auth.model.AuthoritySource;
 import com.attendance.module.auth.model.AuthorizationScope;
+import com.attendance.module.auth.model.DomainPermission;
 import com.attendance.module.auth.model.JobTitle;
 import com.attendance.module.auth.model.Permission;
 import com.attendance.module.auth.model.PermissionGrant;
 import com.attendance.module.auth.model.RolePermissionScopeType;
 import com.attendance.module.auth.model.SystemRole;
 import com.attendance.module.auth.model.User;
+import com.attendance.module.auth.model.UserRoleLevel;
 import com.attendance.module.auth.repository.AuthoritySourceRepository;
 import com.attendance.module.auth.repository.AuthorizationScopeRepository;
 import com.attendance.module.auth.repository.BranchRepository;
 import com.attendance.module.auth.repository.DepartmentRepository;
+import com.attendance.module.auth.repository.DomainPermissionRepository;
 import com.attendance.module.auth.repository.JobTitleRepository;
 import com.attendance.module.auth.repository.PermissionGrantRepository;
 import com.attendance.module.auth.repository.PermissionRepository;
 import com.attendance.module.auth.repository.RolePermissionScopeTypeRepository;
 import com.attendance.module.auth.repository.SystemRoleRepository;
 import com.attendance.module.auth.repository.UserRepository;
+import com.attendance.module.auth.repository.UserRoleLevelRepository;
 import com.attendance.module.system.service.AuditLogService;
 
 import com.attendance.enums.AuthorizationScopeType;
@@ -51,6 +55,8 @@ public class RbacService {
     private final RolePermissionScopeTypeRepository rolePermissionScopeTypeRepository;
     private final DepartmentRepository departmentRepository;
     private final BranchRepository branchRepository;
+    private final DomainPermissionRepository domainPermissionRepository;
+    private final UserRoleLevelRepository userRoleLevelRepository;
 
     @Autowired
     public RbacService(
@@ -64,7 +70,9 @@ public class RbacService {
             AuthoritySourceRepository authoritySourceRepository,
             RolePermissionScopeTypeRepository rolePermissionScopeTypeRepository,
             DepartmentRepository departmentRepository,
-            BranchRepository branchRepository) {
+            BranchRepository branchRepository,
+            DomainPermissionRepository domainPermissionRepository,
+            UserRoleLevelRepository userRoleLevelRepository) {
         this.permissionRepository = permissionRepository;
         this.systemRoleRepository = systemRoleRepository;
         this.jobTitleRepository = jobTitleRepository;
@@ -76,6 +84,8 @@ public class RbacService {
         this.rolePermissionScopeTypeRepository = rolePermissionScopeTypeRepository;
         this.departmentRepository = departmentRepository;
         this.branchRepository = branchRepository;
+        this.domainPermissionRepository = domainPermissionRepository;
+        this.userRoleLevelRepository = userRoleLevelRepository;
     }
 
     public RbacService(
@@ -85,7 +95,7 @@ public class RbacService {
             UserRepository userRepository,
             AuditLogService auditLogService) {
         this(permissionRepository, systemRoleRepository, jobTitleRepository, userRepository, auditLogService,
-                null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null);
     }
 
     @Transactional(readOnly = true)
@@ -315,6 +325,11 @@ public class RbacService {
 
     @Transactional
     public void assignRolesToUser(Long tenantId, Long userId, Set<Long> roleIds, User actor) {
+        assignRolesToUser(tenantId, userId, roleIds, null, actor);
+    }
+
+    @Transactional
+    public void assignRolesToUser(Long tenantId, Long userId, Set<Long> roleIds, Integer requestedLevel, User actor) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
 
@@ -322,10 +337,45 @@ public class RbacService {
             throw new AppException(ErrorCode.UNAUTHORIZED, "Người dùng không thuộc doanh nghiệp này");
         }
 
+        if (roleIds == null || roleIds.size() != 1) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Mỗi tài khoản phải có đúng một vai trò hệ thống");
+        }
         List<SystemRole> roles = systemRoleRepository.findByIdIn(roleIds);
+        if (roles.size() != 1 || !Set.of("ROLE_INTERN", "ROLE_STAFF", "ROLE_MANAGER", "ROLE_DIRECTOR", "ROLE_ADMIN")
+                .contains(roles.getFirst().getRoleCode())) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Vai trò hệ thống không thuộc bộ vai trò đang sử dụng");
+        }
+        SystemRole selectedRole = roles.getFirst();
+        String domain = user.getDepartmentEntity() == null ? null : user.getDepartmentEntity().getDomain();
+        if (domain == null || domain.isBlank()
+                || ("ROLE_ADMIN".equals(selectedRole.getRoleCode()) && !"TECH".equalsIgnoreCase(domain))) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Vai trò cần thuộc domain phù hợp");
+        }
+        int existingLevel = userRoleLevelRepository == null ? 0
+                : userRoleLevelRepository.findByUserIdAndRoleId(userId, selectedRole.getId())
+                    .map(UserRoleLevel::getLevel).orElse(-1);
+        int level = requestedLevel != null ? requestedLevel
+                : existingLevel >= 0 ? existingLevel
+                : Set.of("ROLE_DIRECTOR", "ROLE_MANAGER").contains(selectedRole.getRoleCode()) ? 1 : 0;
+        boolean validLevel = switch (selectedRole.getRoleCode()) {
+            case "ROLE_DIRECTOR" -> (level == 1 && "BUSINESS".equalsIgnoreCase(domain))
+                    || (level == 2 && "GENERAL".equalsIgnoreCase(domain));
+            case "ROLE_MANAGER" -> level == 1 && !"GENERAL".equalsIgnoreCase(domain);
+            default -> level == 0;
+        };
+        if (!validLevel) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Cấp bậc không hợp lệ với vai trò và domain");
+        }
         revokeRoleAppointmentSources(user);
         user.setSystemRoles(new HashSet<>(roles));
-        userRepository.save(user);
+        user.setRole(selectedRole.getRoleCode());
+        userRepository.saveAndFlush(user);
+        if (userRoleLevelRepository != null) {
+            UserRoleLevel appointment = userRoleLevelRepository.findByUserIdAndRoleId(userId, selectedRole.getId())
+                    .orElseGet(() -> new UserRoleLevel(userId, selectedRole.getId(), level));
+            appointment.setLevel(level);
+            userRoleLevelRepository.save(appointment);
+        }
         roles.forEach(role -> provisionRoleAppointment(user, role));
 
         auditLogService.record("ASSIGN_USER_ROLES", "User", userId, actor, null,
@@ -370,12 +420,14 @@ public class RbacService {
                     "Vai trò chưa được cấu hình phạm vi cho các quyền được gán");
         }
 
+        Set<String> grantedKeys = new HashSet<>();
         for (RolePermissionScopeType mapping : scopeMappings) {
             Permission permission = permissions.get(mapping.getPermissionId());
             if (permission == null) {
                 continue;
             }
             for (AuthorizationScope scope : resolveConcreteScopes(user, mapping.getScopeType())) {
+                if (!grantedKeys.add(permission.getId() + ":" + scope.getId())) continue;
                 permissionGrantRepository.save(PermissionGrant.builder()
                         .subjectId(user.getId())
                         .source(source)
@@ -384,6 +436,39 @@ public class RbacService {
                         .status(PermissionGrantStatus.ACTIVE)
                         .validFrom(LocalDateTime.now())
                         .build());
+            }
+        }
+        if (domainPermissionRepository != null && userRoleLevelRepository != null
+                && user.getDepartmentEntity() != null && user.getDepartmentEntity().getDomain() != null) {
+            String domain = user.getDepartmentEntity().getDomain().trim().toUpperCase(Locale.ROOT);
+            Map<String, Permission> domainCatalog = domainPermissionRepository.findByDomain(domain).stream()
+                    .map(DomainPermission::getPermission).filter(Objects::nonNull)
+                    .collect(Collectors.toMap(Permission::getCode, p -> p, (left, right) -> left));
+            Set<String> titleCodes = user.getJobTitleEntity() == null ? Set.of()
+                    : user.getJobTitleEntity().getPermissions().stream().map(Permission::getCode).collect(Collectors.toSet());
+            int level = userRoleLevelRepository.findByUserIdAndRoleId(user.getId(), role.getId())
+                    .map(UserRoleLevel::getLevel).orElse(0);
+            for (RoleDomainPermissionPolicy.Grant selected : RoleDomainPermissionPolicy.managementGrants(
+                    role.getRoleCode(), domain, level)) {
+                Permission permission = permissionRepository.findByCode(selected.permissionCode())
+                        .orElseThrow(() -> new AppException(ErrorCode.VALIDATION_FAILED,
+                                "Thiếu quyền quản lý nghiệp vụ trong danh mục"));
+                for (AuthorizationScope scope : resolveConcreteScopes(user, selected.scopeType())) {
+                    if (!grantedKeys.add(permission.getId() + ":" + scope.getId())) continue;
+                    permissionGrantRepository.save(PermissionGrant.builder()
+                            .subjectId(user.getId()).source(source).permission(permission).scope(scope)
+                            .status(PermissionGrantStatus.ACTIVE).validFrom(LocalDateTime.now()).build());
+                }
+            }
+            for (RoleDomainPermissionPolicy.Grant selected : RoleDomainPermissionPolicy.select(
+                    role.getRoleCode(), domain, level, domainCatalog.keySet(), titleCodes)) {
+                Permission permission = domainCatalog.get(selected.permissionCode());
+                for (AuthorizationScope scope : resolveConcreteScopes(user, selected.scopeType())) {
+                    if (!grantedKeys.add(permission.getId() + ":" + scope.getId())) continue;
+                    permissionGrantRepository.save(PermissionGrant.builder()
+                            .subjectId(user.getId()).source(source).permission(permission).scope(scope)
+                            .status(PermissionGrantStatus.ACTIVE).validFrom(LocalDateTime.now()).build());
+                }
             }
         }
     }
@@ -448,6 +533,13 @@ public class RbacService {
 
         jt.setPermissions(perms);
         jobTitleRepository.save(jt);
+
+        // Permission overlays are materialized grants; refresh every holder immediately.
+        for (User holder : userRepository.findByJobTitleEntityId(jobTitleId)) {
+            if (holder.getSystemRoles() == null || holder.getSystemRoles().isEmpty()) continue;
+            revokeRoleAppointmentSources(holder);
+            holder.getSystemRoles().forEach(role -> provisionRoleAppointment(holder, role));
+        }
 
         auditLogService.record("UPDATE_JOB_TITLE_PERMISSIONS", "JobTitle", jobTitleId, actor, null,
                 permissionCodes != null ? String.join(", ", permissionCodes) : "");

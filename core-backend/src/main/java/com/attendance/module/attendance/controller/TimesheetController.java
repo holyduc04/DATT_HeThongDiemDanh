@@ -119,6 +119,7 @@ public class TimesheetController {
     @PostMapping("/periods/{periodId}/lock")
     @PreAuthorize("hasAuthority('timesheet:lock_company')")
     public ResponseEntity<ApiResponse<TimesheetPeriod>> lockCompany(@PathVariable Long periodId) {
+        requireCompanyScope("timesheet:lock_company");
         Long tenantId = dataScopeService.currentTenantId();
         User operator = authenticatedUserService.getCurrentUser();
 

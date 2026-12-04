@@ -12,4 +12,6 @@ import java.util.Set;
 public class UserRoleAssignmentDTO {
     private Long userId;
     private Set<Long> roleIds;
+    /** Appointment level: 0 for intern/staff/admin, 1 for manager/branch director, 2 for CEO. */
+    private Integer roleLevel;
 }

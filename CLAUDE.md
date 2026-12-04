@@ -36,7 +36,7 @@ State which case applies when you do it.
 
 Smart attendance & payroll system ("Hệ Thống Chấm Công"). Two deployable services:
 
-- `core-backend/` — Spring Boot 3.2.5 / Java 21. All business logic, REST API, JWT auth, WebSocket, scheduling, Excel export, **and the entire frontend** (static HTML/vanilla JS served from `src/main/resources/static/`). Port 8080.
+- `core-backend/` — Spring Boot 3.5.16 / Java 25 LTS. All business logic, REST API, JWT auth, WebSocket, scheduling, Excel export, **and the entire frontend** (static HTML/vanilla JS served from `src/main/resources/static/`). Port 8080.
 - `ai-face-service/` — Flask + `face_recognition` (dlib). Stateless; only extracts and compares 128-D face encodings. Port 5000.
 
 MySQL 8 is the only datastore. Cloudinary holds all uploaded images. `README.md` is authoritative for feature descriptions and is written in Vietnamese.
@@ -110,5 +110,5 @@ Each page in `static/` is a self-contained HTML file with inline `<style>` and `
 
 ## Known inconsistencies
 
-- README says Java 17; `pom.xml` and both Dockerfiles use **Java 21**.
+- README previously said Java 17; the POM and backend Dockerfile now use **Java 25 LTS**.
 - `docker-compose.yml` hardcodes a real-looking Cloudinary credential and an ngrok hostname as defaults for `CLOUDINARY_URL` / `ATTENDANCE_APP_BASE_URL`.

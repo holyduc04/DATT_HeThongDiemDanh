@@ -2,7 +2,7 @@ package com.attendance.module.auth.service;
 
 import com.attendance.module.auth.dto.DepartmentRequestDTO;
 import com.attendance.module.auth.dto.DepartmentResponseDTO;
-import com.attendance.module.auth.dto.UserResponseDTO;
+import com.attendance.module.auth.dto.DepartmentMemberResponseDTO;
 import com.attendance.exception.AppException;
 import com.attendance.enums.ErrorCode;
 import com.attendance.module.auth.model.Branch;
@@ -30,6 +30,7 @@ public class DepartmentService {
     private final BranchRepository branchRepository;
     private final UserRepository userRepository;
     private final AuthenticatedUserService authenticatedUserService;
+    private final DataScopeService dataScopeService;
 
     private Long getCurrentTenantId() {
         User user = authenticatedUserService.getCurrentUser();
@@ -193,11 +194,15 @@ public class DepartmentService {
         return fromEntity(saved);
     }
 
-    public List<UserResponseDTO> getDepartmentMembers(Long departmentId) {
+    public List<DepartmentMemberResponseDTO> getDepartmentMembers(Long departmentId) {
         getDepartmentEntityById(departmentId); // verify exists and belongs to tenant
-        Long tenantId = getCurrentTenantId();
+        boolean allowed = List.of("org:read", "user:read", "user:read_core", "user:onboard").stream()
+                .anyMatch(permission -> dataScopeService.canAccessDepartment(departmentId, permission));
+        if (!allowed) {
+            throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền xem thành viên phòng ban này");
+        }
         return userRepository.findByDepartmentEntityIdIn(List.of(departmentId)).stream()
-                .map(UserResponseDTO::fromEntity)
+                .map(DepartmentMemberResponseDTO::fromEntity)
                 .collect(Collectors.toList());
     }
 

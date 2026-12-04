@@ -51,27 +51,13 @@ export const AddUser = () => {
   const selectedJobTitleId = Form.useWatch('jobTitleId', form);
   const employmentStatus = Form.useWatch('employmentStatus', form);
 
-  // Phân tích chức danh được chọn
   const selectedJobTitle = jobTitles.find((item) => item.id === selectedJobTitleId);
-  const isDirector = Boolean(
-    selectedJobTitle && (
-      selectedJobTitle.titleCode === 'DIRECTOR' ||
-      selectedJobTitle.titleCode === 'CEO' ||
-      selectedJobTitle.level === 3 ||
-      (selectedJobTitle.titleName && selectedJobTitle.titleName.toLowerCase().includes('giám đốc'))
-    )
-  );
   const isFlexibleCheckInEligible = employmentStatus === 'PROBATION' || employmentStatus === 'INTERN';
   const selectedDepartmentId = Form.useWatch('departmentId', form);
-  const selectedDepartment = isDirector ? null : departments.find((d) => d.id === selectedDepartmentId);
-  const permissionPreview = selectedJobTitle ? buildPermissionPreview(selectedJobTitle, selectedDepartment) : null;
-
-  // Khi chọn Giám đốc: Tự động gỡ phòng ban và gán null
-  useEffect(() => {
-    if (isDirector) {
-      form.setFieldsValue({ departmentId: undefined });
-    }
-  }, [isDirector, form]);
+  const selectedDepartment = departments.find((d) => d.id === selectedDepartmentId);
+  const permissionPreview = selectedDepartment
+    ? buildPermissionPreview('ROLE_STAFF', selectedDepartment.domain)
+    : null;
 
   // Face Enroll state
   const [enrollMode, setEnrollMode] = useState('upload'); // 'upload' | 'camera'
@@ -103,14 +89,8 @@ export const AddUser = () => {
         }
       }
       setDepartments(depts || []);
-      if (isDirector) {
-        form.setFieldsValue({ departmentId: undefined });
-      } else if (depts && depts.length > 0) {
-        const currentDeptId = form.getFieldValue('departmentId');
-        if (!currentDeptId || !depts.some((d) => d.id === currentDeptId)) {
-          form.setFieldsValue({ departmentId: depts[0].id });
-        }
-      } else {
+      const currentDeptId = form.getFieldValue('departmentId');
+      if (!depts?.some((d) => d.id === currentDeptId)) {
         form.setFieldsValue({ departmentId: undefined });
       }
     } catch (err) {
@@ -134,9 +114,6 @@ export const AddUser = () => {
       const activeList = list.filter((j) => j.status === 'ACTIVE' || !j.status);
       activeList.sort((a, b) => (b.level || 1) - (a.level || 1));
       setJobTitles(activeList);
-      if (activeList.length > 0 && !form.getFieldValue('jobTitleId')) {
-        form.setFieldsValue({ jobTitleId: activeList[0].id });
-      }
     } catch (err) {
       console.error('Lỗi tải chức danh:', err);
     }
@@ -202,7 +179,7 @@ export const AddUser = () => {
         }
         message.success('Trích xuất đặc trưng khuôn mặt 128-D thành công!');
       } catch {
-        message.error('Không tìm thấy khuôn mặt hợp lệ trong ảnh. Vui lòng chọn ảnh rõ mặt và thử lại.');
+        message.error('Ảnh chưa đạt yêu cầu nhận diện. Vui lòng dùng ảnh rõ mặt, không che mắt hoặc miệng và thử lại.');
         setExtractedFaceData(null);
         setCroppedFace(null);
       } finally {
@@ -251,15 +228,7 @@ export const AddUser = () => {
     setSubmitting(true);
     try {
       const selectedJobTitleObj = jobTitles.find((item) => item.id === values.jobTitleId);
-      const isDirectorUser = Boolean(
-        selectedJobTitleObj && (
-          selectedJobTitleObj.titleCode === 'DIRECTOR' ||
-          selectedJobTitleObj.titleCode === 'CEO' ||
-          selectedJobTitleObj.level === 3 ||
-          (selectedJobTitleObj.titleName && selectedJobTitleObj.titleName.toLowerCase().includes('giám đốc'))
-        )
-      );
-      const selectedDept = isDirectorUser ? null : departments.find((d) => d.id === values.departmentId);
+      const selectedDept = departments.find((d) => d.id === values.departmentId);
 
       const payload = {
         fullName: values.fullName?.trim(),
@@ -270,8 +239,8 @@ export const AddUser = () => {
         personalEmail: values.personalEmail?.trim()?.toLowerCase() || null,
         startDate: values.startDate ? values.startDate.format('YYYY-MM-DD') : null,
         employmentStatus: values.employmentStatus || 'ACTIVE',
-        department: isDirectorUser ? null : (selectedDept ? selectedDept.departmentName : null),
-        departmentEntity: isDirectorUser ? null : (values.departmentId ? { id: values.departmentId } : null),
+        department: selectedDept ? selectedDept.departmentName : null,
+        departmentEntity: values.departmentId ? { id: values.departmentId } : null,
         jobTitleEntity: selectedJobTitleObj ? { id: selectedJobTitleObj.id } : null,
         branch: values.branchId ? { id: values.branchId } : null,
         avatarBase64: previewImage || null,
@@ -285,6 +254,7 @@ export const AddUser = () => {
             employee: { id: createdUser.id, fullName: createdUser.fullName || payload.fullName },
             onboarding: true,
             jobTitleId: selectedJobTitle?.id,
+            domain: selectedDept?.domain || null,
           },
         });
       } else {
@@ -438,34 +408,17 @@ export const AddUser = () => {
               </Form.Item>
             </div>
 
-            {/* Phân cấp tiếp theo: Phòng ban (ràng buộc theo chức danh) & Loại hợp đồng */}
+            {/* Domain nghiệp vụ lấy từ phòng ban, độc lập với chức danh. */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Form.Item
                 name="departmentId"
                 label="Phòng ban trực thuộc"
-                rules={
-                  isDirector
-                    ? []
-                    : [{ required: true, message: 'Vui lòng chọn phòng ban của chi nhánh!' }]
-                }
-                extra={
-                  isDirector ? (
-                    <span className="text-indigo-600 font-medium text-xs">
-                      * Chức danh Giám đốc thuộc Ban Lãnh đạo cao nhất đơn vị, quản lý Trưởng phòng, không trực thuộc phòng ban nào.
-                    </span>
-                  ) : (
-                    <span className="text-slate-500 text-xs">
-                      * Bắt buộc thuộc một phòng ban của chi nhánh đã chọn.
-                    </span>
-                  )
-                }
+                rules={[{ required: true, message: 'Vui lòng chọn phòng ban của chi nhánh!' }]}
+                extra={<span className="text-slate-500 text-xs">* Phòng ban xác định domain nghiệp vụ của tài khoản mới.</span>}
               >
                 <Select
-                  disabled={isDirector}
                   placeholder={
-                    isDirector
-                      ? '(Không áp dụng - Ban Lãnh đạo)'
-                      : loadingDepts
+                    loadingDepts
                       ? 'Đang tải phòng ban...'
                       : 'Chọn phòng ban của chi nhánh'
                   }
@@ -508,7 +461,7 @@ export const AddUser = () => {
             {permissionPreview && (
               <div className="mb-4 space-y-2 rounded-2xl border border-slate-200 bg-slate-50 p-3">
                 <div className="text-xs font-bold text-slate-800">
-                  Xem trước quyền hạn
+                  Quyền nền dự kiến của tài khoản Nhân viên
                   {selectedDepartment?.domain && (
                     <span className="ml-2 font-normal text-slate-500">
                       Miền nhiệm vụ: {getDepartmentDomainLabel(selectedDepartment.domain)}
@@ -522,18 +475,12 @@ export const AddUser = () => {
                   tone="border-emerald-200 bg-emerald-50 text-emerald-900"
                 />
                 <PermissionGroup
-                  title="Lớp 2a – Quyền quản lý theo cấp bậc"
-                  hint="Trưởng phòng trở lên mới được xem lịch ca và duyệt đơn trong phạm vi quản lý."
-                  codes={permissionPreview.management}
-                  tone="border-indigo-200 bg-indigo-50 text-indigo-900"
-                />
-                <PermissionGroup
-                  title="Lớp 2b – Quyền chuyên môn theo miền phòng ban"
-                  hint="Cố định theo miền nhiệm vụ của phòng ban; phòng khác không có."
+                  title="Quyền nghiệp vụ theo miền phòng ban"
+                  hint="Quyền nền của vai trò Nhân viên trong miền đã chọn; chức danh không cấp quyền quản lý."
                   codes={permissionPreview.domain}
                   tone="border-amber-200 bg-amber-50 text-amber-900"
                 />
-                <div className="text-[11px] text-slate-500">Quyền hiệu lực thực tế do hệ thống cấp khi tạo tài khoản.</div>
+                <div className="text-[11px] text-slate-500">Quyền mở rộng theo chức danh và quyền hiệu lực cuối cùng do hệ thống xác định khi tạo tài khoản.</div>
               </div>
             )}
 

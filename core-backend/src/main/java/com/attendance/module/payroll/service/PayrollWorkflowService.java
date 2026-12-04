@@ -137,6 +137,7 @@ public class PayrollWorkflowService {
             BigDecimal baseSalary = BigDecimal.ZERO;
             BigDecimal allowance = BigDecimal.ZERO;
             BigDecimal calculatedOtSalary = BigDecimal.ZERO;
+            days.sort(java.util.Comparator.comparing(TimesheetDailyLine::getWorkDate));
             List<Segment> segments = new ArrayList<>();
             List<OvertimeSegment> overtimeSegments = new ArrayList<>();
             BigDecimal recordedStandardHours = days.stream().map(TimesheetDailyLine::getStandardHours)
@@ -256,7 +257,23 @@ public class PayrollWorkflowService {
             BigDecimal employerInsurance = noSalaryWorkdays >= 14 ? BigDecimal.ZERO
                     : declaration == null ? compensation.employerInsurance() : declaration.employerInsurance();
 
-            BigDecimal otSalary = calculatedOtSalary;
+            // Allocate whole VND before persisting, hashing or approving the revision.
+            var roundedBase = VndRounding.allocate(segments.stream().map(Segment::base).toList());
+            var roundedAllowance = VndRounding.allocate(segments.stream().map(Segment::allowance).toList());
+            for (int i = 0; i < segments.size(); i++) {
+                var s = segments.get(i);
+                segments.set(i, new Segment(s.date(), s.policy(), roundedBase.get(i), roundedAllowance.get(i), s.paidFraction()));
+            }
+            var roundedOt = VndRounding.allocate(overtimeSegments.stream().map(OvertimeSegment::earned).toList());
+            for (int i = 0; i < overtimeSegments.size(); i++) {
+                var s = overtimeSegments.get(i);
+                overtimeSegments.set(i, new OvertimeSegment(s.source(), s.rate(), s.compensation(), s.hourlyWage(), roundedOt.get(i)));
+            }
+            baseSalary = VndRounding.amount(baseSalary);
+            allowance = VndRounding.amount(allowance);
+            employeeInsurance = VndRounding.amount(employeeInsurance);
+            employerInsurance = VndRounding.amount(employerInsurance);
+            BigDecimal otSalary = VndRounding.amount(calculatedOtSalary);
             BigDecimal capturedOtHours = days.stream().map(TimesheetDailyLine::getOvertimeHours)
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
             if (line.getOtHours() == null || line.getOtHours().compareTo(capturedOtHours) != 0) {

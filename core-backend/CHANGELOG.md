@@ -1,5 +1,119 @@
 # Core Backend Changelog
 
+2026-11-28 ; Fix - Khôi phục quyền chuỗi lương và xử lý đầu vào bảo hiểm
+
+#### Mô tả:
+- RoleDomainPermissionPolicy bổ sung payrollGrants theo role/domain/cấp: xác nhận công, HR khóa/xác nhận, đề xuất lương, maker lập chi/xuất/điều chỉnh, checker đối soát, CEO quản lý chính sách tạm ứng.
+- TimesheetController kiểm scope toàn công ty trước khóa; GlobalExceptionHandler trả 400 VAL_001 khi JSON không đọc được, không lộ thông báo Java.
+- Thêm PayrollRoleDomainFixTest và PayrollInputAndScopeContractTest; sinh lại OpenAPI bằng generator.
+
+#### Notes:
+- 18 test backend đạt; build/deploy Docker thành công. QA kỳ 10 đạt đến APPROVED bằng maker/checker/HR/CEO riêng; giữ role/domain/catalog/title và kiểm sai phạm vi/thứ tự.
+- Không đổi số tiền hoặc trạng thái bằng SQL để vượt điều kiện nghiệp vụ.
+
+#### Pending:
+- IL-110: số tiền có phần lẻ VND chặn lập lệnh chi; chưa xác minh UNC/ngân hàng/PAID. IL-096 còn Open cho boundary chưa kiểm đầy đủ.
+
+2026-11-27 ; Fix - Quyền xử lý đơn từ theo role, domain và phạm vi
+
+#### Mô tả:
+- Thêm requestGrants cho nghỉ, OT, giải trình, tiếp nhận đơn muộn và tạm ứng; HR/Payroll lập hồ sơ, giám đốc duyệt tạm ứng theo phạm vi.
+- Employee selector nhận salary-advance:create_for_employee để form lập hộ chọn đúng nhân viên; giữ DTO tối thiểu và scope theo chính permission yêu cầu.
+- Loại quyền cấu hình chính sách khỏi matcher và scope đọc/duyệt đơn; handler trả 415 VAL_001 khi media type không hợp lệ.
+- Thêm regression test policy, policy-only/OT-only và media type; cập nhật assertion tự duyệt đổi ca và kiểm không ghi dữ liệu.
+
+#### Notes:
+- Giữ catalog domain/permission và chức danh; cấp bổ nhiệm staff=0. Không cấp quyền chi tiền/đối soát.
+- OpenAPI được sinh bằng OpenApiGeneratorTest; không sửa trực tiếp.
+- Đã đạt 21 test và deploy image 3e1d7b72dbeb; kiểm runtime chi tiết tại báo cáo đơn từ trong docs/testing.
+
+#### Pending:
+- Còn thiếu fixture PAID cho chuỗi đơn muộn và attendance HR/TECH staff cho lượt giải trình tương ứng.
+
+
+2026-11-27 ; Changed - Sửa quyền và tính nhất quán luồng lịch làm việc, đổi ca
+
+#### Mô tả:
+- Bổ sung grant phân ca/duyệt đổi ca theo role, domain, cấp bổ nhiệm và scope cụ thể; HR manager quản lý mẫu ca.
+- Chặn đơn chờ trùng cả người gửi/người được mời dưới khóa kỳ công; kiểm quyền trước cache và chặn người tham gia tự duyệt.
+- DELETE lịch nhận ngày ISO DATE; thiếu query parameter trả 400; bổ sung kiểm thử hồi quy và sinh lại OpenAPI.
+
+#### Notes:
+- Không đổi danh mục domain/permission hoặc dùng chức danh để nâng quyền; giữ Admin IT ngoài nghiệp vụ.
+- Grant tài khoản cũ cần provision lại và đăng nhập mới. Không tự xóa đơn lịch sử.
+- Không còn mục sửa lịch trong báo cáo chưa triển khai. 18/18 test đạt; API clone kiểm 20 actor, 8 request đồng thời chỉ tạo 1 đơn; đủ 8 quản lý duyệt đúng scope; ca gãy và rollback định biên đạt. Backend đã deploy local, OpenAPI runtime date và smoke nguồn đạt.
+
+#### Pending:
+- Chưa nghiệm thu tác động tính công/lương sau đổi ca hoặc toàn bộ workflow khác thuộc IL-096.
+
+2026-11-26 ; Changed - Sửa phạm vi đọc, duyệt và phản hồi chấm công theo role-domain
+
+#### Mô tả:
+- Policy quản lý chấm công materialize grant đọc/duyệt từ xa theo role, domain và cấp bổ nhiệm; dùng scope phòng trực tiếp, chi nhánh được giao hoặc tenant, độc lập chức danh.
+- Daily-records hợp nhất scope của các permission đọc hiện hành; filter ca dùng ca của bản công.
+- Remote submit/pending/approve và correction submit/my-requests trả DTO hữu hạn để tránh vòng User–Department và không lộ hồ sơ nhạy cảm.
+- Bổ sung test policy/scope/serialization và assertion OpenAPI; sinh lại contract bằng OpenApiGeneratorTest.
+
+#### Notes:
+- Không thêm role/domain/permission vào danh mục; tài khoản hiện hữu cần provision lại chính role/cấp đang có.
+- HR manager đọc công tenant nhưng chỉ duyệt remote của phòng trực tiếp quản lý; Admin IT không được bổ sung quyền nghiệp vụ.
+- Bộ kiểm thử liên quan 8/8 đạt với target Docker riêng, build backend đạt. Clone: 20 actor/120 request ma trận đúng scope; remote và correction kiểm trạng thái cuối, chặn tự duyệt/ngoài scope; Chrome 11 actor và một lượt duyệt thành công. Backend nguồn đã cập nhật, 8 role appointment được provision lại; 20 login/auth-me đạt, nguồn giữ 349 bản công.
+
+#### Pending:
+- Face ID/GPS/liveness thực, xuất báo cáo, ca qua đêm và cạnh tranh đồng thời chưa được nghiệm thu; cohort chưa có face enrollment.
+
+2026-11-26 ; Fix - Khép luồng đọc nhân sự theo grant onboarding và chặn lộ PII chéo domain
+
+#### Mô tả:
+- Cho `user:onboard` mở danh sách nhân sự trong phạm vi grant; response cho grant onboarding/core chỉ chứa trường công việc cơ bản, còn `user:read` giữ projection theo quyền hiệu lực.
+- API thành viên phòng ban kiểm permission cùng scope phòng đích và trả DTO tối thiểu. Tạo nhân sự yêu cầu phòng ban có domain; chức danh không gán system role. Ngày truy vấn lịch ca dùng `LocalDate` ISO DATE; input sai trả 400. Phương thức HTTP không hỗ trợ trả 405.
+- Sinh lại `openapi.json/yaml` ở root và backend bằng `OpenApiGeneratorTest`; bổ sung kiểm thử roster, PII thành viên, ngày lịch ca và phương thức 405.
+
+#### Notes:
+- Không sửa catalog domain, permission hoặc role. Backend Docker build đạt; `AdminControllerPaginationTest` 5/5, `DepartmentMemberPrivacyTest` 3/3, `ScheduleDateContractTest` 3/3 và `OpenApiGeneratorTest` đạt. API QA trên clone xác nhận HR manager/staff 200 với 0 giá trị PII, HR intern và BUSINESS/PAYROLL staff 403. Container backend local đã cập nhật; nguồn vẫn 20 tài khoản và smoke API chỉ đọc đạt.
+
+#### Pending:
+- Nghiệm thu các workflow và scope role/domain còn lại theo IL-096; face enrollment và email thật chưa thử.
+
+2026-11-25 ; Changed - Giữ quyền role–domain và phụ cấp khi gộp chức danh demo
+
+#### Mô tả:
+- `RoleDomainPermissionPolicy` cấp quyền nghiệp vụ lõi HR/Payroll của Staff trực tiếp từ role + domain, không yêu cầu chức danh chuyên viên; hai quyền xuất là phần mở rộng theo title trong đúng domain. Bổ sung kiểm thử chính sách.
+- V83 lưu domain vào lịch sử bổ nhiệm và quy tắc phụ cấp, cho phép cùng chức danh chuẩn có mức phụ cấp theo từng domain; `CompensationPolicyService` ưu tiên quy tắc đúng domain trước quy tắc chung `ALL`.
+- `CompensationAdministrationService` ghi domain khi lập bổ nhiệm; API đọc/ban hành phụ cấp nhận và trả domain, chỉ đóng quy tắc cùng title và cùng domain. Lịch sử phụ cấp tự phục vụ chỉ lấy quy tắc trùng domain bổ nhiệm hoặc `ALL`. Sinh lại OpenAPI từ test generator.
+
+#### Notes:
+- V83 đã diễn tập trên clone rồi áp vào nguồn qua Flyway; backend Java 25 build/test và chạy local. Cleanup chín chức danh thừa nằm trong script có guard database demo riêng, không phải migration xóa toàn cục.
+
+#### Pending:
+- IL-096 vẫn cần nghiệm thu workflow/scope đầy đủ; chưa chạy một vòng tính lương hoàn chỉnh sau khi đổi schema phụ cấp.
+
+2026-11-25 ; Fix - Đặt tên OpenAPI riêng cho DTO chức danh
+
+#### Mô tả:
+- Gắn `@Schema(name="JobTitleRequest")` và `JobTitleResponse` để endpoint chức danh không còn tham chiếu schema lịch nghỉ trùng tên.
+- Test generator kiểm ref và thuộc tính chức danh, đồng thời xác nhận `defaultRole` không còn trong request/response chức danh; sinh lại `openapi.yaml/json` từ backend.
+
+#### Notes:
+- Entity `JobTitle` còn cột legacy `default_role` trong database; API quản lý chức danh không dùng trường này. Clean OpenAPI generator test đạt và runtime `/v3/api-docs` xác nhận request/response đúng schema.
+
+#### Pending:
+- Xóa cột legacy cần migration/fixture riêng; nghiệm thu đủ workflow role–domain còn theo IL-096.
+
+2026-11-23 ; Changed - Phân quyền theo system role, domain và cấp bổ nhiệm
+
+#### Mô tả:
+- V82 thêm `user_role_levels`, `ROLE_INTERN` và ba chức danh mới; giữ nguyên catalog `domain_permissions`. `RbacService` cấp grant theo role/domain/level và chỉ nhận một trong năm role hiện hành; chức danh chỉ mở rộng quyền trong giới hạn chính sách.
+- API phân vai trò nhận `roleLevel`; tạo user mặc định `ROLE_STAFF`, yêu cầu phòng ban có domain; cập nhật chức danh/phòng ban/quyền chức danh sẽ cấp lại grant. HR `user:onboard` được phép gọi API tạo tài khoản.
+- Bỏ các hàm suy role từ `JobTitle`, ngừng đăng ký engine suy quyền legacy làm Spring service; bỏ `defaultRole` khỏi request/response chức danh và sinh lại OpenAPI từ test generator. Sửa Docker tag Maven Java 25 hợp lệ và bổ sung test chính sách role–domain.
+
+#### Notes:
+- SQL V82 đã thử trên clone và Flyway V82 chạy trên `attendance_current`; backend Java 25 build/start thành công. Backup trước migration trong `.local-backups/`; không thay mật khẩu hoặc dữ liệu công/lương.
+- `job_titles.default_role` còn là cột legacy NOT NULL, không tham gia authorization và không xuất hiện trong API chức danh. CEO dùng `ROLE_DIRECTOR` level 2 trong GENERAL; giám đốc chi nhánh level 1 trong BUSINESS; `ROLE_ADMIN` chỉ ở TECH.
+
+#### Pending:
+- Kiểm thử phạm vi dữ liệu/action cho toàn bộ workflow nghiệp vụ vẫn cần hoàn thiện; các role legacy trong catalog chưa được xóa vì lịch sử.
+
 2026-11-04 ; Changed - Bàn giao dữ liệu demo nguồn V81 và backend local, giữ tunnel dừng
 
 #### Mô tả:
@@ -2427,3 +2541,60 @@ epository, dto, statemachine, scheduler).
 
 #### Pending:
 - V70–V71 đã áp thành công và OpenAPI đã sinh từ runtime; còn nghiệm thu theo vai trò và chứng từ ngân hàng thật.
+2026-11-16 ; Changed - Nâng runtime backend lên Java 25 LTS
+
+#### Mô tả:
+- Đổi `java.version` trong `pom.xml` từ 21 lên 25.
+- Đổi build image và runtime image trong `Dockerfile` sang Eclipse Temurin 25.
+- Override Lombok lên 1.18.48 để tương thích với javac Java 25.
+- Override Byte Buddy lên 1.18.17-jdk5 để Mockito hỗ trợ class file major version 69 của Java 25.
+- Nâng Spring Boot lên 3.5.16 để Spring Framework/ASM đọc và xử lý bytecode Java 25.
+- Nâng springdoc-openapi lên 2.8.17 để tương thích Spring Framework 6.2 của Spring Boot 3.5.
+
+#### Notes:
+- Đây là nâng cấp tương thích bắt buộc; API nghiệp vụ giữ nguyên nhưng dependency do BOM quản lý được đồng bộ theo Spring Boot 3.5.16.
+- Đã áp dụng workaround IL-088: mọi verification Maven dùng `clean` để loại artifact compiler cũ.
+
+#### Pending:
+- Full suite baseline còn 16 testcase workflow ngoài phạm vi nâng runtime; cần đối chiếu kết quả Java 25.
+2026-12-03 ; Fix - Xử lý lỗi báo cáo, validation và quyền nghiệp vụ từ QA bổ sung
+
+#### Mô tả:
+- Báo cáo dùng scope của quyền thao tác; ngày báo cáo dùng LocalDate; policy có tên schema riêng.
+- Validate tọa độ/tham chiếu chức danh, che lỗi SQL; enrollment multipart và phân loại lỗi đầu vào.
+- HR manager có quyền cập nhật/vô hiệu hóa theo phạm vi; CEO GENERAL cấp 2 quản lý khóa ký.
+- Làm tròn VND theo tổng tích lũy phân đoạn trước lưu/duyệt; chọn phòng cần chốt theo hoạt động/dữ liệu kỳ.
+
+#### Notes:
+- Giữ lịch sử khi vô hiệu hóa nhân sự. Không sửa snapshot lương đã duyệt hoặc bỏ guard chi VND.
+
+#### Pending:
+- Đang chạy kiểm chứng và triển khai QA; ảnh hiện bị heuristic occlusion từ chối.
+
+2026-12-03 ; Fix - Đồng bộ schema lệnh chi nháp với quy trình maker/checker
+
+#### Mô tả:
+- V84 cho phép cột ký trống ở DRAFT, thêm CHECK chứng cứ ký ở trạng thái tiếp theo (IL-116).
+- Báo cáo giữ BigDecimal cho mọi khoản tiền; bộ lọc ca dùng ca thực tế trên bản ghi công.
+- JWT kiểm trạng thái tài khoản hiện tại, chặn token cũ sau khóa (IL-115).
+
+#### Notes:
+- Không tạo chữ ký giả, không sửa dữ liệu ký hoặc snapshot đã duyệt.
+
+#### Pending:
+- V84 chạy trên local MySQL; CHECK và chuỗi lập/ký/xuất đã xác minh trên clone sạch.
+- Chưa có phản hồi ngân hàng ký thật để đánh dấu PAID.
+
+2026-12-04 ; Changed - Xác minh migration và grant HR/CEO trên source local
+
+#### Mô tả:
+- Flyway source đã ở V84; materialize grant `user:update/user:delete` cho HR manager và `bank:config` cho CEO cấp 2.
+- Test suite sửa lỗi đạt 29/29; đăng nhập source xác nhận cả hai tài khoản nhận đúng quyền; role/domain/20 user/6 job title không đổi.
+
+#### Notes:
+- Backup source trước khi refresh grants nằm trong thư mục private QA.
+- Export UNC đạt trên clone sạch; không nạp phản hồi ngân hàng không có chữ ký.
+
+#### Pending:
+- Chưa có dữ liệu phản hồi ngân hàng để hoàn thành đối soát/PAID; false-positive occlusion còn mở.
+

@@ -64,12 +64,15 @@ class AdminControllerCreateUserTest {
                 .fullName("Nguyen Van Minh")
                 .email("minh.nguyen@congty.com")
                 .role(UserRole.ADMIN.value())
+                .departmentEntity(com.attendance.module.auth.model.Department.builder().id(40L).build())
                 .jobTitleEntity(JobTitle.builder().id(36L).build())
                 .build();
 
         when(authenticatedUserService.getCurrentUser()).thenReturn(operator);
         when(jobTitleRepository.findById(36L)).thenReturn(Optional.of(
                 JobTitle.builder().id(36L).defaultRole(UserRole.ADMIN.value()).build()));
+        when(departmentRepository.findById(40L)).thenReturn(Optional.of(
+                com.attendance.module.auth.model.Department.builder().id(40L).departmentName("IT").domain("TECH").build()));
         when(passwordEncoder.encode("123456")).thenReturn("hashed-password");
         when(passwordResetTokenService.issueResetToken(any(User.class), any(Duration.class)))
                 .thenReturn("reset-token");
@@ -78,17 +81,17 @@ class AdminControllerCreateUserTest {
             saved.setId(1303L);
             return saved;
         });
-        when(systemRoleRepository.findByRoleCode(UserRole.ADMIN.value()))
+        when(systemRoleRepository.findByRoleCode(UserRole.STAFF.value()))
                 .thenReturn(Optional.of(SystemRole.builder().id(5L).build()));
 
         controller.createUser(newUser, request);
 
-        assertEquals(UserRole.ADMIN.value(), newUser.getRole());
+        assertEquals(UserRole.STAFF.value(), newUser.getRole());
         verify(rbacService).assignRolesToUser(eq(1L), eq(1303L), eq(Set.of(5L)), eq(operator));
     }
 
     @Test
-    void newDirectorUserAllowedWithNullDepartmentAndGetsGDCode() {
+    void directorTitleDoesNotBypassDepartmentDomainRequirement() {
         User operator = User.builder().id(1L).build();
         User newDirector = User.builder()
                 .fullName("Trần Giám Đốc")
@@ -100,25 +103,10 @@ class AdminControllerCreateUserTest {
         when(authenticatedUserService.getCurrentUser()).thenReturn(operator);
         when(jobTitleRepository.findById(1L)).thenReturn(Optional.of(
                 JobTitle.builder().id(1L).titleCode("DIRECTOR").titleName("Giám đốc").defaultRole(UserRole.EXECUTIVE.value()).build()));
-        when(passwordEncoder.encode("123456")).thenReturn("hashed-password");
-        when(passwordResetTokenService.issueResetToken(any(User.class), any(Duration.class)))
-                .thenReturn("reset-token");
-        when(userRepository.save(any(User.class))).thenAnswer(invocation -> {
-            User saved = invocation.getArgument(0);
-            saved.setId(2001L);
-            return saved;
-        });
-        when(systemRoleRepository.findByRoleCode(UserRole.EXECUTIVE.value()))
-                .thenReturn(Optional.of(SystemRole.builder().id(2L).build()));
-
-        var response = controller.createUser(newDirector, request);
-
-        assertEquals(200, response.getStatusCode().value());
-        org.junit.jupiter.api.Assertions.assertNull(newDirector.getDepartmentEntity());
-        org.junit.jupiter.api.Assertions.assertNull(newDirector.getDepartment());
-        org.junit.jupiter.api.Assertions.assertTrue(newDirector.getEmployeeCode().startsWith("GD"));
-        assertEquals(UserRole.EXECUTIVE.value(), newDirector.getRole());
-        verify(rbacService).assignRolesToUser(eq(1L), eq(2001L), eq(Set.of(2L)), eq(operator));
+        var exception = org.junit.jupiter.api.Assertions.assertThrows(
+                com.attendance.exception.AppException.class,
+                () -> controller.createUser(newDirector, request));
+        assertEquals(com.attendance.enums.ErrorCode.VALIDATION_FAILED, exception.getErrorCode());
     }
 
     @Test
@@ -140,7 +128,7 @@ class AdminControllerCreateUserTest {
         );
 
         org.junit.jupiter.api.Assertions.assertEquals(com.attendance.enums.ErrorCode.VALIDATION_FAILED, ex.getErrorCode());
-        org.junit.jupiter.api.Assertions.assertTrue(ex.getMessage().contains("bắt buộc phải thuộc một phòng ban"));
+        org.junit.jupiter.api.Assertions.assertTrue(ex.getMessage().contains("domain hợp lệ"));
     }
 
     @Test
@@ -148,7 +136,7 @@ class AdminControllerCreateUserTest {
         User operator = User.builder().id(1L).build();
         com.attendance.module.auth.model.Branch branchHn = com.attendance.module.auth.model.Branch.builder().id(4L).branchName("Chi nhánh Hà Nội").build();
         com.attendance.module.auth.model.Branch branchTsc = com.attendance.module.auth.model.Branch.builder().id(1L).branchName("Trụ sở chính").build();
-        com.attendance.module.auth.model.Department deptHn = com.attendance.module.auth.model.Department.builder().id(12L).departmentName("Phòng Vận hành").branch(branchHn).build();
+        com.attendance.module.auth.model.Department deptHn = com.attendance.module.auth.model.Department.builder().id(12L).departmentName("Phòng Vận hành").domain("BUSINESS").branch(branchHn).build();
 
         User staff = User.builder()
                 .fullName("Lê Nhân Viên")
@@ -177,7 +165,7 @@ class AdminControllerCreateUserTest {
     void standardStaffWithValidDepartmentSetsDepartmentStringAndCorrectPrefix() {
         User operator = User.builder().id(1L).build();
         com.attendance.module.auth.model.Branch branchHn = com.attendance.module.auth.model.Branch.builder().id(4L).branchName("Chi nhánh Hà Nội").build();
-        com.attendance.module.auth.model.Department deptOps = com.attendance.module.auth.model.Department.builder().id(12L).departmentName("Phòng Vận hành & Kinh doanh").branch(branchHn).build();
+        com.attendance.module.auth.model.Department deptOps = com.attendance.module.auth.model.Department.builder().id(12L).departmentName("Phòng Vận hành & Kinh doanh").domain("BUSINESS").branch(branchHn).build();
 
         User staff = User.builder()
                 .fullName("Lê Vận Hành")
@@ -199,7 +187,7 @@ class AdminControllerCreateUserTest {
             saved.setId(3001L);
             return saved;
         });
-        when(systemRoleRepository.findByRoleCode(UserRole.EMPLOYEE.value()))
+        when(systemRoleRepository.findByRoleCode(UserRole.STAFF.value()))
                 .thenReturn(Optional.of(SystemRole.builder().id(3L).build()));
 
         var response = controller.createUser(staff, request);
@@ -207,7 +195,7 @@ class AdminControllerCreateUserTest {
         assertEquals(200, response.getStatusCode().value());
         org.junit.jupiter.api.Assertions.assertEquals("Phòng Vận hành & Kinh doanh", staff.getDepartment());
         org.junit.jupiter.api.Assertions.assertTrue(staff.getEmployeeCode().startsWith("VH"));
-        assertEquals(UserRole.EMPLOYEE.value(), staff.getRole());
+        assertEquals(UserRole.STAFF.value(), staff.getRole());
         verify(rbacService).assignRolesToUser(eq(1L), eq(3001L), eq(Set.of(3L)), eq(operator));
     }
 }

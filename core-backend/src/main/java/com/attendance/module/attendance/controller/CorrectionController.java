@@ -54,7 +54,7 @@ public class CorrectionController {
 
     @PostMapping("/submit")
     @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
-    public ApiResponse<AttendanceCorrection> submitCorrection(@RequestBody SubmitAttendanceCorrectionRequest payload) {
+    public ApiResponse<AttendanceCorrectionResponseDTO> submitCorrection(@RequestBody SubmitAttendanceCorrectionRequest payload) {
         User user = authenticatedUserService.getCurrentUser();
         if (payload == null || payload.attendanceId() == null) {
             throw new AppException(ErrorCode.MISSING_REQUIRED_FIELD, "Cần chọn bản chấm công cần giải trình");
@@ -148,7 +148,7 @@ public class CorrectionController {
             correctionRepository.flush();
             lateRequestIntakeService.consume(lateIntake, saved.getId(), user);
         }
-        return ApiResponse.success("Gửi yêu cầu chỉnh sửa công thành công! Vui lòng chờ duyệt.", saved);
+        return ApiResponse.success("Gửi yêu cầu chỉnh sửa công thành công! Vui lòng chờ duyệt.", AttendanceCorrectionResponseDTO.fromEntity(saved));
     }
 
     @PostMapping("/{correctionId}/approve")
@@ -290,9 +290,11 @@ public class CorrectionController {
     }
 
     @GetMapping("/my-requests")
-    public ApiResponse<List<AttendanceCorrection>> getMyCorrections() {
+    @Transactional(readOnly = true)
+    public ApiResponse<List<AttendanceCorrectionResponseDTO>> getMyCorrections() {
         User user = authenticatedUserService.getCurrentUser();
-        return ApiResponse.success(correctionRepository.findByUserIdOrderByCreatedAtDesc(user.getId()));
+        return ApiResponse.success(correctionRepository.findByUserIdOrderByCreatedAtDesc(user.getId())
+                .stream().map(AttendanceCorrectionResponseDTO::fromEntity).toList());
     }
 
     @GetMapping("/pending")

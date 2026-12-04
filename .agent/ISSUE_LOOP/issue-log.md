@@ -1,5 +1,531 @@
 # Issue Log
 
+## IL-116 — Ràng buộc chữ ký legacy chặn tạo lệnh chi DRAFT
+
+- Status: Resolved
+- Severity: High
+- Module: core-backend / Flyway / disbursement
+- Tags: `draft`, `signature`, `migration`, `maker-checker`
+- First seen: 2026-12-03
+- Last seen: 2026-12-03
+- Recurrence: 0
+
+### Root cause / Resolution
+- Sau sửa làm tròn, clone sạch đi đủ chuỗi duyệt nhưng lập lệnh bị SQL payload_hash cannot be null. V17 bắt buộc dữ liệu ký khi INSERT; V25 thêm trạng thái DRAFT nhưng chưa nới các cột ký. Entity nullable/H2 không phát hiện lệch schema MySQL.
+- V84 cho phép cột ký NULL trong DRAFT; CHECK buộc chứng cứ ký đầy đủ cho mọi trạng thái khác. Không ghi chữ ký giả/placeholder để vượt NOT NULL.
+
+### Prevention / Verification
+- V84 Flyway/MySQL cho phép DRAFT thiếu chữ ký nhưng CHECK từ chối trạng thái SIGNED thiếu hash/chữ ký/người ký/thời điểm.
+- Clone sạch chạy maker tạo → CEO ký → maker xuất UNC; lệnh EXPORTED_PENDING_RECONCILIATION tổng 244.563.000 đồng, 12 khoản, khớp revision. Không giả mạo phản hồi ngân hàng. Evidence private `clean-chain-summary.json`, `v84-constraint-check.json`.
+
+## IL-115 — JWT cũ vẫn mang trạng thái ACTIVE sau khi vô hiệu hóa tài khoản
+
+- Status: Resolved
+- Severity: High
+- Module: core-backend / authentication
+- Tags: `jwt`, `inactive`, `revocation`
+- First seen: 2026-12-03
+- Last seen: 2026-12-03
+- Recurrence: 0
+
+### Root cause / Resolution
+- Code filter chỉ kiểm trạng thái trong token, không đối chiếu tài khoản hiện tại. Việc chuyển hồ sơ INACTIVE chưa đủ vô hiệu hóa phiên cũ.
+- Thêm đối chiếu trạng thái database trước khi tạo authentication. Cần kiểm token cũ bị 401 sau khi HR vô hiệu hóa; giữ lịch sử và không ghi thay trạng thái trực tiếp bằng SQL.
+
+### Verification
+- Sau HR chuyển tài khoản QA 1323 sang INACTIVE, JWT đã phát trước đó gọi `/auth/me` trả 401; DB còn nguyên hồ sơ và lịch sử. Clone QA/evidence `fix-workflow-resume-evidence.json`.
+
+## IL-114 — Ảnh enrollment bị báo lỗi dịch vụ và lỗi trích xuất bị bỏ qua khi tạo hồ sơ
+
+- Status: Investigating
+- Severity: High
+- Module: core-backend / ai-face-service / enrollment
+- Tags: `face`, `occlusion`, `onboarding`, `error-boundary`
+- First seen: 2026-12-03
+- Last seen: 2026-12-03
+- Recurrence: 0
+
+### Symptom / Root cause
+- QA: ảnh user gửi qua giao diện bị AI từ chối 400 OCCLUDED nhưng backend trước sửa trả 503 kèm URL/nội dung exception. Heuristic texture vùng miệng 0.7612 vượt ngưỡng 0.75 dù ảnh nhìn thấy miệng; một ảnh chưa đủ hiệu chỉnh ngưỡng.
+- Code tạo hồ sơ bắt rồi bỏ qua lỗi trích xuất; có nguy cơ báo tạo thành công dù chưa có template. OpenAPI face/extract khai báo JSON thay cho multipart.
+
+### Resolution / Prevention / Verification
+- Đã sửa phân loại AI từ chối thành 400 thông báo an toàn; lỗi kỹ thuật riêng thành 503 không lộ nội bộ; contract multipart sinh từ source; từ chối tạo hồ sơ có ảnh nếu chưa có vector hữu hạn đủ 128 chiều.
+- QA ảnh nhận 400, thử tạo user kèm ảnh cũng 400 và số user không đổi. Chưa xử lý được false-positive occlusion của ảnh này; không giảm ngưỡng và chưa có enrollment/liveness/GPS. Evidence private `face-extract-error.private.json`, `fix-qa-smoke-summary.json`.
+- Prevention: test multipart và ảnh bị từ chối phải kiểm mã lỗi, không lộ exception/URL và không tạo user/template dở dang.
+
+## IL-113 — Khóa công đòi xác nhận phòng đã ngừng hoạt động và không có nhân viên
+
+- Status: Resolved
+- Severity: Medium
+- Module: core-backend / timesheet / organization lifecycle
+- Tags: `timesheet`, `inactive-department`, `period-lock`
+- First seen: 2026-12-02
+- Last seen: 2026-12-02
+- Recurrence: 0
+
+### Symptom / Reproduction
+- REMAINING-FLOW-QA-20261128: sau CRUD cơ cấu, phòng QA 21 và chi nhánh 10 đã INACTIVE; không có nhân viên. Khóa kỳ 11 báo còn phòng “Phòng QA Updated” chưa xác nhận. CEO xác nhận phòng 21 qua API thì qua gate này, sau đó bị chặn bởi attendance ca 5 ngày 04/11 chưa đối soát.
+
+### Root cause / Boundary
+- Observed: danh sách phòng yêu cầu xác nhận có cả phòng thử đã ngừng hoạt động và không có dữ liệu nhân viên. Chưa kết luận quy tắc chọn tập phòng trong kỳ; không loại toàn bộ phòng inactive vì có thể có dữ liệu lịch sử cần chốt.
+
+### Resolution / Prevention
+- Phòng ACTIVE cần xác nhận; phòng INACTIVE cần xác nhận nếu có công/lịch/snapshot trong kỳ; phòng INACTIVE không có dữ liệu kỳ không chặn. `requiredDepartments` áp dụng cùng tập cho tạo/xác nhận/khóa/mở revision.
+
+### Verification
+- `RequiredDepartmentsTest` kiểm active + inactive có lịch sử + inactive rỗng. Clone sạch khóa kỳ tháng 10 sau xác nhận đúng bảy phòng hoạt động; phòng 21 inactive rỗng không được tạo xác nhận. Bước lương tiếp tục qua duyệt và chi.
+
+## IL-112 — Xuất báo cáo trả file rỗng dù actor có dữ liệu trong phạm vi
+
+- Status: Resolved
+- Severity: High
+- Module: core-backend / reports / permission scopes
+- Tags: `report`, `export`, `xlsx`, `scope`, `payroll`
+- First seen: 2026-12-02
+- Last seen: 2026-12-02
+- Recurrence: 0
+
+### Symptom / Reproduction
+- REMAINING-FLOW-QA-20261128: Payroll maker/checker GET payroll export tháng 10 nhận 200 và XLSX hợp lệ nhưng worksheet chỉ có dòng tiêu đề và tên cột. Cùng actor GET revision 1 lines nhận đủ 12 dòng; revision APPROVED. CEO GET báo cáo tháng nhận 12 dòng, maker nhận 0 dòng.
+- Manager HN/director HCM xuất chấm công tháng 10 và 11 cũng chỉ có tên cột. Database QA có 81 attendance tháng 10 thuộc phòng 18, 54 thuộc phòng 20; không dùng file rỗng làm bằng chứng scope đúng.
+- CEO có quyền đọc báo cáo nhưng không có export nên 403 được ghi riêng, chưa kết luận là bug.
+
+### Root cause / Boundary
+- Payroll export truyền visibleUserIds từ payroll:read_all dù authorization cho payroll:export; payroll maker/checker chỉ có quyền workflow tương ứng. Chấm công dùng attendance:read dù actor được cấp attendance:export. Filter ca còn dùng ca mặc định của hồ sơ thay ca ghi trên attendance.
+
+### Resolution / Prevention
+- Báo cáo chọn scope từ đúng grant export/read workflow; filter do client gửi chỉ thu hẹp tập người thấy được. Payroll report/export hỗ trợ quyền maker/checker phù hợp. Chấm công lọc ca trên attendance thực tế.
+- Prevention: giải nén/đọc workbook, so số dòng và tổng với nguồn trong scope; test filter user/ca không thể mở rộng scope.
+
+### Verification
+- QA maker/checker payroll export có 12 dòng; báo cáo khớp 12 nhân viên và 244.563.000,24 VND snapshot cũ. Export chấm công Hà Nội 81 dòng, HCM 54 dòng. Clone sạch revision mới báo cáo 12 dòng/244.563.000 VND. XLSX đọc ô trực tiếp, không chỉ kiểm HTTP 200.
+
+## IL-111 — Đầu vào tổ chức/nhân sự sai rơi xuống lỗi SQL 500
+
+- Status: Resolved
+- Severity: Medium
+- Module: core-backend / organization / onboarding / validation
+- Tags: `validation`, `constraint`, `http-500`, `sql-disclosure`
+- First seen: 2026-11-28
+- Last seen: 2026-12-02
+- Recurrence: 0
+
+### Symptom / Reproduction
+- REMAINING-FLOW-QA-20261128: Admin tạo chi nhánh latitude=91 nhận 500 SYS_001, thông báo check constraint và câu SQL.
+- HR tạo hồ sơ với phòng hợp lệ nhưng jobTitleEntity.id=999999 nhận 500 và thông báo FK/cấu trúc bảng users. Không tạo được bản ghi; request còn lại theo User schema OpenAPI.
+- Hai ca được tái hiện ngày 02/12 trên cùng image/clone; đây là hậu kiểm cùng task, không tăng recurrence.
+
+### Root cause / Boundary
+- Observed: dữ liệu sai chưa được phân loại thành 4xx trước/ở lớp xử lý lỗi database; chưa đọc source để xác nhận vị trí thiếu validation.
+
+### Resolution / Prevention
+- Validate latitude/longitude/radius và tham chiếu branch/title/dept trước persist. Integrity exception thành 400 thông báo chung; generic 500 không chứa exception SQL.
+- Regression test dữ liệu ngoài range và chức danh không tồn tại: 4xx, không gọi save, không tạo user.
+
+### Verification
+- `RemainingBoundaryTest` và OpenAPI/controller tests đạt. QA branch latitude 91 và user title ID lạ trả 400, số user không đổi.
+
+## IL-110 — Bảng lương có phần lẻ VND chặn lập lệnh chi
+
+- Status: Resolved
+- Severity: High
+- Module: core-backend / payroll calculation / disbursement
+- Tags: `payroll`, `rounding`, `disbursement`, `VND`
+- First seen: 2026-11-28
+- Last seen: 2026-12-02
+- Recurrence: 1
+
+### Symptom / Reproduction
+- PAYROLL-ROLE-DOMAIN-FIX-20261128: clone payroll_fix_qa_20261128 khóa kỳ tháng 10, tính revision 1 và đi đủ CALCULATED → VERIFIED → HR_CONFIRMED → APPROVED bằng bốn actor khác nhau.
+- 12 dòng có tổng net_salary=244563000.24. Maker lập lệnh chi trả 400 “Tổng lệnh chi có phần lẻ VND; cần xử lý làm tròn trên bản lương trước khi lập lệnh chi”. Không tạo lệnh, không sửa trạng thái hoặc số tiền bằng SQL.
+
+### Root cause / Boundary
+- Tính từng ngày bằng scale 2 rồi cộng tạo bias phần lẻ; report legacy còn truncate từng cột khi chuyển sang Long.
+- Boundary: tính tiền và làm tròn payroll; không phải thiếu grant sau bản sửa IL-096.
+
+### Resolution / Prevention
+- Giữ guard chi VND; cần thống nhất quy tắc làm tròn, áp dụng trước khi hash/duyệt và kiểm tổng từng dòng bằng tổng nghĩa vụ chi.
+- Làm tròn tổng tích lũy HALF_UP về đồng và phân bổ phần sai khác có thứ tự ổn định; làm tròn thành phần trước khi lưu/hash/duyệt. Báo cáo BigDecimal giữ phần lẻ của revision lịch sử; không sửa bản APPROVED cũ hoặc bỏ guard.
+
+### Verification
+- Clone sạch tạo revision mới 12 dòng: net 244.563.000,00; mọi dòng là số nguyên, phương trình từng dòng và tổng segments khớp. Qua maker/checker/HR/CEO, tạo DRAFT, ký CEO, xuất UNC; total 244.563.000 đồng. Revision cũ immutable/report vẫn 244.563.000,24. No bank response submitted.
+- REMAINING-FLOW-QA-20261128, hậu kiểm 02/12: revision vẫn có tổng 244563000.24; báo cáo CEO trả tổng 244562999, đúng bằng tổng FLOOR(net_salary) từng dòng. Ghi nhận thêm chênh lệch báo cáo với chứng từ đã duyệt; không suy rằng bỏ phần lẻ là cách sửa hợp lệ. Recurrence 1. Prevention: đối chiếu cả tổng báo cáo, từng phiếu và lệnh chi với cùng snapshot tiền tệ, không chỉ kiểm guard lập chi.
+
+## IL-109 — Enum hồ sơ bảo hiểm sai trả 500 và lộ thông báo deserialize
+
+- Status: Resolved
+- Severity: Medium
+- Module: core-backend / compensation / error handling
+- Tags: `insurance`, `validation`, `json`, `enum`, `http-500`
+- First seen: 2026-11-28
+- Last seen: 2026-11-28
+- Recurrence: 0
+- Owner/agent: backend API
+
+### Symptom / Reproduction
+- PAYROLL-ROLE-DOMAIN-QA-20261127: Payroll manager có insurance:enrollment_manage POST hồ sơ bảo hiểm theo OpenAPI nhưng contractKind=UNKNOWN hoặc citizenship=UNKNOWN; cả hai trả 500 SYS_001, thông báo JSON parse error kèm tên lớp Java/enum. Request còn lại hợp lệ, không ghi thêm hồ sơ.
+- Số hợp đồng trống/ngày kết thúc trước bắt đầu trả 400 đúng điều kiện. Gửi enum hợp lệ qua API và form UI lưu thành công.
+
+### Root cause / Boundary
+- Verified root cause: GlobalExceptionHandler thiếu handler HttpMessageNotReadableException nên deserialize lỗi rơi vào handler exception chung trả 500. Khác IL-108 về media type.
+
+### Resolution / Prevention
+- Đã thêm handler trả 400 VAL_001 và thông báo tiếng Việt cố định, không dùng nội dung exception làm thông báo. PayrollInputAndScopeContractTest kiểm enum/ngày/JSON/body sai không gọi service và đường hợp lệ vẫn qua scope/service.
+
+### Verification
+- Image backend 3e1d7b72dbeb, clone V83; `.local-backups/payroll-flow-qa-20261127/validation.json`, `validation-summary.json`, `ui-benefits-summary.json`.
+- Verification sửa 28/11: 18 test backend đạt, clone payroll_fix_qa_20261128 gửi hai enum UNKNOWN trả 400 và hồ sơ hợp lệ trả 200. Evidence `fix-workflow.json`; đã build/deploy backend local. Recurrence giữ 0.
+
+## IL-108 — Đơn nghỉ trả 500 khi Content-Type không đúng contract
+
+- Status: Resolved
+- Severity: Medium
+- Module: core-backend / leave / error handling
+- Tags: `leave`, `content-type`, `validation`, `http-500`
+- First seen: 2026-11-27
+- Last seen: 2026-11-27
+- Recurrence: 0
+- Owner/agent: backend API
+
+### Symptom / Reproduction
+- REQUESTS-ROLE-DOMAIN-QA-20261127: POST leaves/submit bằng actor có leave:submit, đủ query bắt buộc nhưng Content-Type application/json trả 500 SYS_001 và thông báo Content-Type không được hỗ trợ. OpenAPI khai báo multipart/form-data. Gửi multipart hợp lệ thành công.
+- Đây là lỗi phân loại input không hợp lệ (cần 415), không phải lỗi đường gửi hợp lệ. Attempt đầu của script thiếu multipart được giữ riêng; probe JSON rõ ràng tái hiện cùng 500.
+
+### Resolution / Prevention
+- REQUESTS-ROLE-DOMAIN-FIX-20261127: handler generic bắt HttpMediaTypeNotSupportedException và trả 500; thêm handler riêng trả 415 VAL_001 với thông báo tiếng Việt. RequestAuthorizationContractTest kiểm sai/thiếu Content-Type đều 415, không truy vấn repository. Hai probe HTTP thật trên image af86fc69ab34 đạt; multipart vẫn tạo thành công 8 đơn mới. Evidence fix-matrix-summary.json, fix-workflows-summary.json, fix-test-reports trong thư mục QA private. Giữ test này để ngăn tái diễn, không sửa contract multipart.
+
+### Verification
+- Clone V83/image 48f562cea75a; `.local-backups/requests-flow-qa-20261127/validation-probe.json`, `leave-submit-initial-media-probe.json`. Sau dùng multipart theo contract: 16 actor có grant gửi thành công, 4 intern bị 403.
+
+## IL-107 — Truy vấn lịch thiếu tham số bắt buộc trả lỗi máy chủ
+
+- Status: Resolved
+- Severity: Medium
+- Module: core-backend / lịch ca / global error handling
+- Tags: `schedule`, `validation`, `missing-parameter`, `http-500`
+- First seen: 2026-11-26
+- Last seen: 2026-11-26
+- Recurrence: 0
+- Owner/agent: backend API
+
+### Symptom / Root cause
+- Task SCHEDULE-ROLE-DOMAIN-QA-20261126: GET `/api/v1/schedules?endDate=2026-11-29` trả 500 SYS_001, thông báo kỹ thuật `Required request parameter 'startDate' for method parameter type LocalDate is not present`. OpenAPI xác định startDate/endDate bắt buộc; input thiếu phải được phân loại lỗi request.
+- 27/11 FIX, verified root cause: thiếu handler MissingServletRequestParameterException nên generic handler trả 500. Đã bổ sung handler 400; đang kiểm thử.
+- Observed boundary: thiếu query parameter; khác IL-104 về định dạng date-time (đã sửa và vẫn trả 400). Chưa đọc backend source để kết luận handler cụ thể.
+
+### Resolution / Prevention
+- Chưa sửa trong task kiểm thử. Bổ sung kiểm thử thiếu từng tham số bắt buộc và mapping lỗi 400, không chỉ thử giá trị sai định dạng.
+- FIX 27/11: handler riêng trả 400 VAL_001, lỗi theo tên trường và thông báo tiếng Việt, không lộ LocalDate/Java. ScheduleDateContractTest kiểm thiếu từng ngày; API clone kiểm cả GET lẫn DELETE thiếu ngày đều 400. Kết quả tại báo cáo lịch, mục hậu kiểm.
+
+### Verification
+- Clone V83/20 actor, backend image 0903149ea643; script `.local-backups/schedule-flow-qa-20261126/matrix.mjs` và `matrix.json` lưu response status/code, không lưu token vào báo cáo. Hai request ngày sai định dạng trả 400; thiếu startDate trả 500.
+- Hậu kiểm đầy đủ: thiếu endDate cũng trả 500 SYS_001; cả hai thông báo lộ tên tham số và kiểu LocalDate. Báo cáo `docs/testing/employee-schedule-role-domain-flow-2026-11-26.md` hoàn tất 27/11, chưa sửa ứng dụng trong task QA.
+
+## IL-106 — Bảng chấm công dùng permission đọc khác với grant đang cấp
+
+- Status: Resolved
+- Severity: High
+- Module: core-backend / report / authorization
+- Tags: `attendance`, `read-scope`, `role-domain`
+- First seen: 2026-11-26
+- Last seen: 2026-11-26
+- Recurrence: 0
+- Owner/agent: backend báo cáo / RBAC
+
+### Symptom / Root cause
+- CEO GENERAL mở được `/executive/attendance` với `attendance:read_scope`, nhưng GET `/api/v1/reports/daily-records?date=2026-11-03` trả 200 và danh sách rỗng dù lịch sử cá nhân có công ngày này.
+- Verified root cause: `ReportController.getDailyAttendances` gọi `visibleUserIds("attendance:read")`; grant hiệu lực của CEO là `attendance:read_scope`. UI nhận nhiều mã đọc trong khi API chỉ lọc một mã.
+
+### Resolution / boundary
+- ReportController hợp nhất tập user trong scope của attendance:read/read_all/read_dept/read_scope; filter userId chỉ thu hẹp. Policy materialize quyền quản lý đúng phòng trực tiếp, chi nhánh được giao hoặc tenant theo role/domain/level, không suy từ chức danh.
+
+### Prevention
+- Kiểm bảng công với fixture khác rỗng cho từng grant đọc/scope và kiểm lọc userId ngoài phạm vi. HTTP 200 với mảng rỗng không đủ chứng minh quyền đọc đúng.
+
+### Verification
+- Clone V83/20 tài khoản: 40 request ngày 03/11 (có/không filter userId) đều 200/rỗng; lịch sử cá nhân đối chiếu DB có 349 dòng đúng chủ. UI CEO mở route bảng công được. Chi tiết: `docs/testing/attendance-role-domain-flow-2026-11-26.md`.
+- Hậu kiểm FIX: 120 request/20 actor đạt; các tập ID ngày 03/11 khớp DB, CEO/HR 12 dòng, quản lý phòng/chi nhánh đúng tập con; filter người ngoài phòng/chi nhánh không mở rộng dữ liệu. Chrome 8 quản lý mở được bảng công, trưởng phòng HN chọn ngày 03/11 thấy 3 dòng. AttendanceReadScopeTest 2/2 đạt, bộ test liên quan 8/8 đạt; đã deploy nguồn và smoke qua proxy 5173. Nguồn vẫn 20 user/349 attendance.
+
+## IL-105 — Phương thức HTTP không có trong API contract bị báo lỗi máy chủ 500
+
+- Status: Resolved
+- Severity: Medium
+- Module: core-backend / global error handling
+- Tags: `http-method`, `error-response`, `openapi-contract`
+- First seen: 2026-11-26
+- Last seen: 2026-11-26
+- Recurrence: 0
+- Owner/agent: backend API
+
+### Symptom / Root cause
+- Khi hậu kiểm, script QA gọi GET `/api/v1/admin/users/{id}` dù OpenAPI chỉ khai báo PUT/DELETE. Spring ném `HttpRequestMethodNotSupportedException`, handler tổng quát chuyển thành HTTP 500 `SYS_001`.
+
+### Resolution / boundary
+- Bổ sung handler riêng cho `HttpRequestMethodNotSupportedException`, trả HTTP 405 `SYS_004`. Script QA chỉ dùng các phương thức GET được khai báo trong OpenAPI khi kiểm luồng đọc nhân sự.
+
+### Prevention
+- Với endpoint có phương thức không hỗ trợ, kiểm status 405 và mã `SYS_004`; bộ kiểm API phải lấy phương thức từ OpenAPI thay vì suy đoán từ path.
+
+### Verification
+- `ScheduleDateContractTest` 3/3 đạt, gồm GET sai phương thức trả 405. Backend QA image mới trả 405 cho GET `/api/v1/admin/users/1327` với token HR manager; GET danh sách hợp lệ vẫn trả 200. Nguồn dữ liệu không bị ghi.
+
+## IL-104 — OpenAPI khai báo ngày giờ cho truy vấn lịch ca nhưng runtime chỉ nhận ngày
+
+- Status: Resolved
+- Severity: Medium
+- Module: core-backend / OpenAPI / lịch ca
+- Tags: `openapi-contract`, `schedule`, `date-time`, `runtime-validation`
+- First seen: 2026-11-25
+- Last seen: 2026-12-02
+- Recurrence: 2
+- Owner/agent: backend lịch ca / OpenAPI
+
+### Symptom / Root cause
+- REMAINING-FLOW-QA-20261128, 02/12: tái diễn ở GET /api/v1/reports/download. OpenAPI runtime startDate/endDate vẫn date-time; gửi ISO datetime trả 400 VAL_001, gửi date trả XLSX 200. Boundary lịch đã sửa không bị đánh dấu thất bại lại. Evidence contract-gaps.json, requests.json, export-summary.json. Prevention bổ sung: kiểm toàn bộ endpoint xuất báo cáo có tham số ngày, ngoài các thao tác lịch.
+- Contract generated `GET /api/v1/schedules` khai báo `startDate`, `endDate` là `string(date-time)`. Gửi ngày giờ ISO đúng contract trả HTTP 500 `SYS_001`, lỗi chuyển kiểu sang `java.sql.Date`; gửi `YYYY-MM-DD` trả HTTP 200. Frontend `ManageSchedules.jsx` hiện gửi `YYYY-MM-DD` nên màn phân ca vẫn tải được.
+- Sai lệch giữa kiểu trong contract và kiểu runtime; lỗi parse input đang bị báo 500 thay vì lỗi request rõ ràng. Chưa sửa trong task kiểm thử; không chỉnh OpenAPI generated thủ công.
+
+### Resolution / boundary
+- Tham số ngày của controller dùng `LocalDate` với định dạng ISO DATE; repository vẫn nhận `java.sql.Date` sau khi parse. Handler lỗi kiểu tham số trả 400 `VAL_001`. OpenAPI được sinh lại từ `OpenApiGeneratorTest`, không sửa thủ công.
+
+### Prevention
+- Integration test gọi endpoint theo đúng ví dụ/schema của OpenAPI generated, kiểm cả `date-time` và `date` để phát hiện sai lệch; assertion lỗi dữ liệu đầu vào không được thành 500.
+
+### Verification
+- Clone V83: `GET /api/v1/schedules?startDate=2026-11-25T00:00:00Z&endDate=...` trả 500 với mọi actor đã thử; cùng request dùng `2026-11-25` và `2026-12-03` trả 200. Xem `docs/testing/hr-role-domain-flow-2026-11-25.md`. Issue Open.
+- Hậu kiểm 26/11: backend QA mới trả 200 cho `YYYY-MM-DD`, 400 cho `date-time`; `ScheduleDateContractTest` đạt và OpenAPI generated có `format: date` ở cả `startDate`, `endDate`. Issue Resolved.
+- Task SCHEDULE-ROLE-DOMAIN-QA-20261126 phát hiện boundary DELETE `/api/v1/schedules`: OpenAPI vẫn khai báo scheduleDate `date-time`; ngày giờ ISO có offset trả 400 VAL_001, cùng lịch gửi `YYYY-MM-DD` trả 200 và xóa đúng bản. GET đã sửa vẫn đúng. Recurrence tăng 1, mở lại cho DELETE; chưa sửa trong task QA. Evidence `update-basic.json` trong thư mục QA riêng.
+- Prevention bổ sung: kiểm mọi phương thức có tham số ngày của resource, kể cả DELETE; sinh contract sau sửa backend và thử literal đúng schema, không coi GET đạt là đủ cho toàn bộ API lịch.
+- FIX 27/11: DELETE đổi sang LocalDate ISO DATE và chuyển Date.valueOf tại repository. Generator assertion format date của DELETE đạt; ScheduleDateContractTest 6/6 và API clone hủy đúng lịch bằng YYYY-MM-DD, date-time trả 400, nhân viên đọc lại không còn lịch đã hủy. Recurrence giữ 1; issue đóng cho cả GET và DELETE.
+- FIX remaining-flow 03/12: `/reports/download` dùng LocalDate ISO DATE; OpenAPI generator assertion hai tham số `format: date` đạt. QA tải báo cáo tháng 10 thành XLSX.
+
+## IL-103 — API thành viên phòng ban trả dữ liệu cá nhân chéo domain cho tài khoản không có quyền đọc nhân sự
+
+- Status: Resolved
+- Severity: High
+- Module: core-backend / organization / authorization
+- Tags: `department-members`, `data-scope`, `pii`, `role-domain`, `user-read`
+- First seen: 2026-11-25
+- Last seen: 2026-11-25
+- Recurrence: 0
+- Owner/agent: backend tổ chức / RBAC
+
+### Symptom / Root cause
+- BUSINESS `ROLE_STAFF` không có `user:read`/`user:read_core` và bị 403 ở `/api/v1/admin/users`, nhưng `GET /api/v1/departments/16/members` của phòng HR trả HTTP 200 cùng `UserResponseDTO` đầy đủ. Trên clone có hồ sơ HR được điền dữ liệu, 5/8 người trong response có `personalEmail`, `phoneNumber`, `citizenId`, `dateOfBirth` khác null. Không xuất giá trị PII trong log/báo cáo.
+- Nguồn `attendance_current` cũng trả 200 cho BUSINESS staff với ba thành viên HR; bốn trường này đang null trên nguồn nên sự cố lộ giá trị được xác nhận trên clone. Boundary chịu trách nhiệm là API tổ chức trả danh sách thành viên, không phải UI nhân sự.
+
+### Resolution / boundary
+- SecurityConfig yêu cầu grant tổ chức/nhân sự cho endpoint thành viên; service kiểm grant bao phủ phòng đích. Response dùng `DepartmentMemberResponseDTO` chỉ chứa dữ liệu công việc tối thiểu, không có trường PII.
+
+### Prevention
+- Test chéo domain cho mọi API danh sách người: actor thiếu `user:read_core` phải bị chặn hoặc chỉ nhận các trường công khai. Fixture bắt buộc có PII khác null và assertion không chỉ kiểm HTTP status mà cả field response.
+
+### Verification
+- Clone `attendance_hr_qa_20261125`: BUSINESS staff GET thành viên phòng HR HTTP 200, 8 bản ghi, 5 bản ghi có PII khác null. Nguồn: HTTP 200, 3 bản ghi nhưng PII null. Xem `docs/testing/hr-role-domain-flow-2026-11-25.md`. Issue Open.
+- Hậu kiểm 26/11 trên clone: BUSINESS/PAYROLL staff và HR intern đều 403; HR manager/staff 200 và 0 key PII trong 9 thành viên sau lượt tạo QA. `DepartmentMemberPrivacyTest` 3/3 đạt; OpenAPI generated mô tả DTO tối thiểu. Issue Resolved.
+
+## IL-102 — Form nhân sự xem trước quyền theo chức danh khác quyền thực tế của tài khoản
+
+- Status: Resolved
+- Severity: High
+- Module: frontend / nhân sự / RBAC
+- Tags: `personnel-form`, `job-title`, `permission-preview`, `role-domain`, `onboarding`
+- First seen: 2026-11-25
+- Last seen: 2026-11-25
+- Recurrence: 0
+- Owner/agent: frontend nhân sự / RBAC
+
+### Symptom / Root cause
+- Trên `/hr/users/add`, chức danh mặc định là `CEO` do danh sách được sắp theo `job_titles.level` giảm dần. Khối “Xem trước quyền hạn” liệt kê các quyền quản lý theo cấp bậc này dù tài khoản mới do HR tạo qua `POST /api/v1/admin/users` được gán `ROLE_STAFF` và không có quyền giám đốc.
+- Kiểm thử trên clone: HR manager tạo người với chức danh `CEO`, phòng HR; API trả HTTP 200, `role=ROLE_STAFF`, `jobTitleId=80`. `buildPermissionPreview` trong form nhận chức danh/phòng ban thay vì role, cấp bổ nhiệm và grant sẽ có của tài khoản. Điều này làm người lập hồ sơ hiểu sai quyền thực tế; chức danh vốn độc lập với system role theo quyết định của dự án.
+
+### Resolution / boundary
+- Form không chọn sẵn CEO; yêu cầu chọn chức danh và phòng ban. Preview nhận `ROLE_STAFF` và domain phòng ban, chỉ hiện quyền nền theo cặp này; quyền mở rộng cuối cùng do backend cấp sau khi lưu. Chức danh không cấp role hay quyền quản lý trong preview.
+
+### Prevention
+- Test cùng payload tạo nhân sự ở UI/API: đối chiếu quyền được xem trước với `auth/me` và `permission_grants` của tài khoản mới. Thử chức danh cấp cao cùng `ROLE_STAFF` để xác nhận preview không gợi quyền giám đốc.
+
+### Verification
+- Clone `attendance_hr_qa_20261125`, frontend `localhost:15173`: form HR mặc định `CEO` và preview hiển thị quyền quản lý. API tạo tài khoản cùng title trả `ROLE_STAFF`; kết quả ở `docs/testing/hr-role-domain-flow-2026-11-25.md`. Issue còn Open cho tới khi sửa và kiểm lại.
+- Hậu kiểm 26/11: test utility preview Node 1/1 đạt; frontend Docker build đạt. Chrome QA cho HR manager/staff mở form không có preview quyền quản lý mặc định; form tạo bản ghi `id=1328`, `ROLE_STAFF`, phòng HR `id=16`, chức danh Nhân viên `id=83`. Issue Resolved.
+
+## IL-101 — Danh mục chức danh vẫn lộ bản ghi demo ngừng dùng và phụ thuộc chức danh chuyên viên
+
+- Status: Resolved
+- Severity: Medium
+- Module: core-backend / frontend / demo-data
+- Tags: `job-title`, `domain`, `role-assignment`, `allowance`, `demo-account`
+- First seen: 2026-11-25
+- Last seen: 2026-11-25
+- Recurrence: 0
+- Owner/agent: title catalog consolidation
+
+### Symptom / Root cause
+- Tab Chức danh gọi API không lọc trạng thái nên hiển thị cả 7 `DEMO_*` đã INACTIVE; V82 còn tạo hai chức danh HR/PAYROLL chuyên môn nên tổng cộng 15 bản ghi, trong khi baseline user xác nhận chỉ có sáu chức danh.
+- Quyền HR/Payroll của `ROLE_STAFF` đang bị chặn bởi permission của chức danh chuyên viên. Sáu quy tắc phụ cấp và 12 lịch sử bổ nhiệm tham chiếu chức danh DEMO_*, nên xóa trực tiếp sẽ vi phạm khóa ngoại hoặc làm mất mức phụ cấp.
+
+### Resolution / boundary
+- Màn danh mục lấy chức danh active. Backend chuyển grant nghiệp vụ thiết yếu của Staff HR/Payroll thành quyền lõi role + domain, giữ hai quyền xuất là title overlay trong đúng domain; V83 lưu domain cho bổ nhiệm và phụ cấp, bộ tính lương ưu tiên quy tắc đúng domain trước `ALL`. API/UI phụ cấp cho xem và ban hành theo domain, luồng onboarding kiểm mức đúng miền.
+- Script cleanup có guard UUID/version/count và backup, chuyển user, 12 bổ nhiệm và 6 quy tắc phụ cấp về sáu chức danh chuẩn rồi xóa chín bản ghi thừa. Chỉ chạy trên database demo, không xóa chức danh tùy biến của môi trường khác. Cấp lại grant cho hai nhân viên HR/PAYROLL.
+
+### Prevention
+- Sau seed phải kiểm đồng thời số chức danh ACTIVE/tổng số, FK từ user/bổ nhiệm/phụ cấp, sáu mức phụ cấp và quyền hiệu lực khi thay chức danh. Màn danh mục sử dụng `activeOnly=true`; quyền lõi theo role + domain không được yêu cầu chức danh chuyên môn tồn tại.
+
+### Verification
+- Clone riêng áp V83 và cleanup thành công: 6/6 chức danh, 0 tham chiếu user sai, 6 phụ cấp đúng mức theo domain. Nguồn V83/20 user áp cleanup thành công sau hai backup private; 12/12 bổ nhiệm tìm thấy phụ cấp, 0 chức danh thừa, 20/20 login, API trả sáu chức danh và hai mức Nhân viên theo domain. API tự phục vụ của hai tài khoản BUSINESS/PAYROLL chỉ trả phụ cấp đúng miền, 2/2. Backend Java 25 build, `RoleDomainPermissionPolicyTest` và `OpenApiGeneratorTest` đạt; frontend Docker build/deploy thành công. HR Staff có `user:onboard`/`attendance:export`, Payroll Staff có `payroll:calculate`/`payroll:export` sau cấp lại grant.
+
+### History
+- 2026-11-25: user chốt sáu chức danh và xóa hẳn bản ghi thừa, giữ nguyên phụ cấp demo; đã diễn tập và sửa nguồn.
+
+## IL-100 — OpenAPI dùng nhầm schema Request/Response cho chức danh
+
+- Status: Resolved
+- Severity: High
+- Module: core-backend / OpenAPI
+- Tags: `openapi`, `schema-collision`, `job-title`, `generated-contract`
+- First seen: 2026-11-25
+- Last seen: 2026-12-02
+- Recurrence: 1
+- Owner/agent: backend API
+
+### Symptom / Root cause
+- REMAINING-FLOW-QA-20261128, 02/12: cùng dạng trùng tên còn ở POST/PUT policies: Request trong OpenAPI runtime có holidayName/startDate/endDate thay vì trường chính sách. Tạo/sửa chính sách qua UI thành công, dữ liệu theo schema holiday bị 400. Không sửa generated bằng tay hoặc suy contract từ backend. Boundary chức danh vẫn đã sửa; mở lại cho policies. Evidence contract-gaps.json và ui-bank-policy-summary.json. Prevention bổ sung: generator phải kiểm schema của policies và mọi nested Request/Response liên quan.
+- Endpoint `/api/v1/job-titles` trong `openapi.yaml` tham chiếu `#/components/schemas/Request` và `ApiResponseResponse`, nhưng schema `Request`/`Response` mô tả lịch nghỉ, không có `titleCode`/`titleName`.
+- Verified root cause: nested DTO chức danh tên chung `Request`/`Response` trùng với nested DTO module khác khi springdoc đặt tên schema.
+
+### Resolution / boundary
+- Đặt tên OpenAPI riêng `JobTitleRequest`/`JobTitleResponse` bằng annotation tại DTO backend; sinh lại bốn file OpenAPI generated và build/redeploy backend.
+
+### Prevention
+- Với nested DTO tên chung, khai báo `@Schema(name=...)` duy nhất theo miền; test OpenAPI phải khẳng định schema tham chiếu đúng `titleCode`/`titleName` và không chứa trường module khác.
+
+### Verification
+- Clean `OpenApiGeneratorTest` Java 25 đạt 1/1; test khẳng định request và response `/api/v1/job-titles` tham chiếu schema riêng, có `titleCode`/`titleName` và không có `defaultRole`. Runtime `/v3/api-docs` trả đúng cùng ref/properties; bản YAML/JSON root và core-backend khớp hash từng cặp.
+- FIX remaining-flow: policy DTO có `PolicyRequest/PolicyResponse`; generator xác nhận ref/properties đúng; policy QA tạo thành công. Không sửa OpenAPI generated bằng tay.
+
+## IL-099 — User demo mới thiếu mã nhân viên và hồ sơ lao động
+
+- Status: Resolved
+- Severity: Medium
+- Module: demo-data / core-backend
+- Tags: `demo-account`, `employment-profile`, `intern`, `employee-code`
+- First seen: 2026-11-23
+- Last seen: 2026-11-23
+- Recurrence: 0
+- Owner/agent: role-domain seed
+
+### Symptom / Root cause
+- Bảy tài khoản thêm trong hai lượt seed có `employee_code` NULL và không có `employment_profiles`; bốn thực tập sinh vì vậy chưa mang trạng thái lao động `INTERN`.
+- Verified root cause: SQL seed giai đoạn đầu và bản nối tiếp chỉ thêm `users`, `user_roles`, grant và chức danh; không tạo hồ sơ lao động hoặc mã.
+
+### Resolution / boundary
+- Script seed nối tiếp tạo mã demo duy nhất và employment profile cho bảy tài khoản: ba `ACTIVE`, bốn `INTERN`. Admin IT tiếp tục không có employment profile theo baseline.
+
+### Prevention
+- Hậu kiểm seed phải bao gồm mã nhân viên và employment profile/status cho mọi user nghiệp vụ mới, bên cạnh role/domain/grant/login. Script idempotent để bổ sung dữ liệu thiếu khi chạy lại.
+
+### Verification
+- Hậu kiểm script xác nhận 7/7 mã và trạng thái hồ sơ đúng, 20/20 tài khoản vẫn có một role/level/nguồn grant hoạt động. Không thay hồ sơ lao động của 13 user cũ hoặc admin IT.
+
+## IL-098 — Image backend cũ cho phép hạ cấp CEO khi kiểm thử âm
+
+- Status: Resolved
+- Severity: High
+- Module: core-backend / deployment / RBAC
+- Tags: `role-level`, `stale-image`, `grant-reprovision`, `demo-account`
+- First seen: 2026-11-23
+- Last seen: 2026-11-23
+- Recurrence: 0
+- Owner/agent: RBAC implementation
+
+### Symptom / Root cause
+- Request thử `ROLE_DIRECTOR` level 1 cho CEO GENERAL được image đang chạy chấp nhận và thu hồi grant điều hành. Sau đó cấp lại level 2 qua seed API, grant `report:executive` đã trở lại.
+- Verified root cause: image đã build trước khi ràng buộc cuối `DIRECTOR level 1 chỉ BUSINESS` được đưa vào source; source và runtime không đồng phiên bản trong lúc test. Không phải lỗi của chính sách đã sửa trong source.
+
+### Resolution / boundary
+- Đã build lại image từ source mới nhất và recreate riêng backend. Script kiểm thử âm tự phục hồi khi request sai bất ngờ thành công.
+
+### Prevention
+- Không chạy test phân quyền âm ngay sau khi sửa source mà chưa build/recreate image và kiểm fingerprint runtime. Script test phải khôi phục trạng thái nếu một request sai được chấp nhận, đồng thời hậu kiểm grant và cấp bổ nhiệm.
+
+### Verification
+- Sau test lỗi, seed lại 20/20 role/domain/level/grant, CEO level 2 và `report:executive` có hiệu lực. Trên image mới, 4/4 yêu cầu sai role/domain/level bị từ chối, 0 grant ngoài miền, cohort trước/sau không đổi.
+
+## IL-097 — Tag builder Maven Java 25 không tồn tại
+
+- Status: Resolved
+- Severity: Medium
+- Module: core-backend / Dockerfile
+- Tags: `docker`, `java-25`, `maven-tag`, `build`
+- First seen: 2026-11-23
+- Last seen: 2026-11-23
+- Recurrence: 0
+- Owner/agent: backend build
+
+### Symptom / Root cause
+- `docker pull maven:3.9.9-eclipse-temurin-25` trả `not found`; tag ghép từ phiên bản Maven cũ và Temurin 25 không được phát hành.
+
+### Resolution / boundary
+- Đổi builder thành tag hợp lệ `maven:3.9-eclipse-temurin-25`, giữ runtime `eclipse-temurin:25-jre`.
+
+### Prevention
+- Khi đổi Java LTS, kiểm tra tag image Maven thực có trên Docker Hub trước khi lưu Dockerfile; chạy `docker compose build backend` như gate.
+
+### Verification
+- `docker pull maven:3.9-eclipse-temurin-25` thành công; `docker compose build backend` hoàn tất và container backend chạy Java 25.
+
+## IL-096 — Seed bốn role làm các luồng nghiệp vụ cũ mất grant chuyên môn
+
+- REMAINING-FLOW-QA-20261128, hậu kiểm 02/12: 20/20 actor bị 403 ở khởi tạo khóa ký và sửa/xóa hồ sơ QA 1323. Inventory không actor nào có bank:config; cần chốt chủ trách nhiệm trước mở quyền. Recurrence 6 cho boundary quản trị/chữ ký chưa có người thực hiện; không tự cấp cho Admin IT hoặc HR để vượt bài test. Prevention: kiểm actor chịu trách nhiệm cho từng command quản trị/khởi tạo tiền đề, không chỉ các bước payroll chính. Evidence suite4-summary.json và resume-summary.json.
+- Cập nhật PAYROLL-ROLE-DOMAIN-FIX-20261128: payrollGrants khôi phục các trách nhiệm xác nhận/khóa công, HR-confirm, lập chi/xuất/đối soát, đề xuất lương và chính sách tạm ứng theo role/domain/cấp; thêm full-company scope guard cho lock. Không thay catalog/chức danh. 18 test backend + 1 test preview đạt; QA kỳ 10 đã khóa và revision 1 đi đủ CALCULATED → VERIFIED → HR_CONFIRMED → APPROVED với 4 actor riêng, ca sai scope/quyền/thứ tự bị chặn. Đã deploy và regrant 10 actor nguồn sau backup. Recurrence giữ 5; Open cho boundary còn thiếu. Lệnh chi bị chặn bởi phần lẻ VND, theo dõi riêng IL-110. Prevention: kiểm toàn chuỗi với kỳ kết thúc, thêm test full-company scope và đối chiếu quyền của 20 actor sau provisioning; không dùng ID giả để tuyên bố đã kiểm trạng thái.
+
+- Status: Open
+- Severity: High
+- Module: core-backend / RBAC / demo-data
+- Tags: `domain`, `role-assignment`, `permission-grant`, `demo-account`, `workflow`
+- First seen: 2026-11-23
+- Last seen: 2026-12-02
+- Recurrence: 6
+- Owner/agent: core-backend RBAC owner
+
+### Symptom / Root cause
+- User yêu cầu chuyển 13 tài khoản demo sang bốn role theo ảnh và bổ sung ba tài khoản theo domain. Inventory trước seed xác nhận role HR, Payroll, Executive cũ có lần lượt 70, 46, 64 mapping quyền, còn `ROLE_MANAGER`, `ROLE_STAFF`, `ROLE_DIRECTOR` chỉ có 23, 22, 23. Sau seed, các tài khoản tương ứng chỉ có grant từ role mới; 16/16 đăng nhập thành công nhưng workflow HR/lương/phê duyệt cũ chưa được nghiệm thu.
+- Verified root cause: runtime chỉ nhận `permission_grants` được materialize từ role assignment. Domain của phòng và bảng `domain_permissions` không tự thêm grant runtime cho người mang bốn role mới. Đây là tác động của quyết định đổi role, không phải lặp lại lỗi gán nhầm ID của IL-038 hoặc thiếu mapping `GENERAL` của IL-072.
+
+### Resolution / boundary
+- PAYROLL-ROLE-DOMAIN-QA-20261127: tái diễn ở lương/chế độ, Recurrence 5. Trên clone mới của nguồn sau bản sửa đơn từ, 20/20 actor xác nhận phòng và khóa kỳ 2 đều 403; 20/20 đề xuất quyết định lương và ban hành chính sách tạm ứng đều 403. Payroll staff có calculate TENANT hiệu lực nhưng trả 403 với thông báo không có quyền tính toàn bộ nhân viên của kỳ; kỳ hiện OPEN/chưa có snapshot công, chưa kết luận lỗi scope khi thiếu tiền đề. Không có actor hoàn tất xác nhận/khóa công. Grant inventory không có timesheet:confirm_dept/lock_company, contract:salary_propose, payroll:hr_confirm, disbursement:create, payroll:reconcile_paid. Giữ nguyên grant trong QA, không chèn LOCKED/APPROVED/PAID để vượt cổng. Evidence private payroll-flow-qa-20261127/workflow-gates*.json và inventory.json. Prevention: nghiệm thu chuỗi xác nhận công → khóa → maker → checker → HR → director → lập chi → ký → đối soát với các actor thực, không dùng quyền tính/duyệt đơn lẻ làm bằng chứng workflow hoàn chỉnh.
+- Hậu kiểm 28/11: 32 trường hợp UI xác nhận HR thiếu route bảng lương/chế độ, maker/checker/CEO vào được nhưng chưa có revision, Payroll không lập chi. Tạm ứng đã APPROVED thật bị 20/20 actor từ chối ở disburse/bank-result vì thiếu grant; không coi probe ID giả của HR-confirm/lệnh chi là kiểm chuyển trạng thái. Phụ cấp/BH có lượt hợp lệ qua API/UI; báo cáo docs/testing/payroll-benefits-role-domain-flow-2026-11-28.md. Hash 80 bảng nguồn không đổi, không tăng recurrence thêm cho cùng đợt QA.
+- Phát hiện thêm trong hậu kiểm bản sửa 27/11: form tạm ứng gọi employee selector với salary-advance:create_for_employee nhưng CompensationController whitelist/PreAuthorize chưa nhận quyền này (403 hoặc 400 tùy actor). Bổ sung đúng permission vào selector, giữ kiểm authority của permission yêu cầu, scope và DTO chỉ id/fullName. Regression test chặn dùng quyền khác và chặn người chỉ có submit_own; không mở API hồ sơ đầy đủ. Cùng task sửa, không tăng Recurrence.
+- Verification bổ sung: 21 test cuối đạt/exit 0; 20 actor kiểm selector, HR staff tạo hồ sơ 26 qua UI và CEO duyệt thành công. Deploy local và refresh 10 bổ nhiệm sau backup; 20 login/quyền khớp QA, 39 request đọc qua proxy đạt. Hash 52 bảng chỉ 3 bảng provisioning đổi, identity/catalog/credential/nghiệp vụ giữ nguyên. Boundary thiếu PAID và attendance của HR/TECH staff vẫn ghi rõ trong báo cáo, không đóng toàn bộ IL-096.
+- Đồng bộ UI tạm ứng với guard tự duyệt sẵn có: hồ sơ của chính người duyệt hiển thị chờ cấp trên, không có nút duyệt/từ chối. Không suy quyền quyết định từ chức danh.
+- Đã thêm chính sách role–domain–level, chức danh mở rộng có giới hạn và materialize grant qua `RbacService`; giữ nguyên catalog domain/permission. V82/seed tiếp nối chuyển cohort thành 20 tài khoản và năm role đang dùng, có 4 thực tập sinh.
+- Issue vẫn Open cho nghiệm thu workflow và phạm vi dữ liệu: riêng trưởng phòng TECH có grant `org:device_location_manage` nhưng chưa có route/action UI chuyên biệt. Chưa coi login hay grant tồn tại là bằng chứng toàn bộ luồng nghiệp vụ đạt.
+
+### Prevention
+- Mỗi lần thu hẹp role, so diff grant trước/sau theo từng actor và kiểm workflow đại diện, đặc biệt Maker/Checker payroll và quyền phê duyệt của CEO. Không dùng login thành công hoặc domain metadata làm bằng chứng quyền nghiệp vụ.
+- Seed tra role theo code, không theo ID; hậu kiểm đồng thời `users.role`, `user_roles`, nguồn `ROLE_APPOINTMENT`, grant ACTIVE và số tài khoản.
+
+### Verification
+- Inventory trước seed đầu: 5 domain, 10 system role, 13 account/16 assignment; sau seed đầu: 16 account/16 nguồn role ACTIVE, 16/16 login. Đây là lịch sử giai đoạn V81.
+- V82 chạy trên clone và nguồn; sau seed mới: 5 domain, 11 role catalog, 5 role hiệu lực, 20 account/20 nguồn ACTIVE, 20/20 login. CEO `report:executive`, HR `user:onboard`, Payroll `payroll:verify`/`payroll:calculate`, BUSINESS `report:department` đã có grant.
+- Kiểm thử âm trên image backend mới: 4/4 phân vai trò sai bị từ chối, 0 grant HR/Payroll/Intern ngoài miền và cohort không đổi. Chưa chạy nghiệm thu menu → route → action → API/scope toàn bộ role; IL-096 chưa đóng.
+- Tái diễn trong task `HR-ROLE-DOMAIN-FLOW-20261125`: HR manager và HR staff đều có `user:onboard` và tạo hồ sơ qua API thành công (2/2), nhưng `GET /api/v1/admin/users` trả 403 (2/2), menu không có “Hồ sơ nhân sự”, `/hr/users` bị guard chuyển đi. `AddUser.jsx` điều hướng về `/hr/users` sau khi lưu nên không thể xem bản ghi vừa tạo qua UI. Thực tập sinh HR và nhân viên BUSINESS/PAYROLL bị từ chối POST (3/3), đúng ranh giới permission. Bằng chứng: `docs/testing/hr-role-domain-flow-2026-11-25.md`.
+- Sau khi Docker hoạt động lại, đã gửi form từ Chrome: tài khoản HR manager tạo bản ghi QA `id=1327`, `ROLE_STAFF`, domain HR, chức danh `OFFICIAL_STAFF`; UI quay về form trống `/hr/users/add` thay vì xem hồ sơ. Màn `/hr/schedules` tải và hiển thị lịch QA vừa tạo; API tạo lịch do HR manager trả 200, ba actor không có quyền trả 403. Phần onboarding của IL-096 được tái hiện bằng UI trọn lượt, issue vẫn Open vì thiếu quyền đọc hồ sơ sau tạo.
+- Hậu kiểm task `HR-ROLE-DOMAIN-FIX-20261126`: HR manager/staff `GET /api/v1/admin/users` trả 200 trong scope `user:onboard`, 0 giá trị PII ở các trường nhạy cảm; HR intern, BUSINESS/PAYROLL staff 403. Chrome QA: HR manager/staff có menu, landing `/hr/users`, mở được danh sách và form; BUSINESS staff bị guard chặn. HR manager tạo hồ sơ QA `id=1328`, `ROLE_STAFF`, phòng HR `id=16`, chức danh Nhân viên `id=83`; form chuyển về `/hr/users` và hiển thị bản ghi. Nguồn 20 tài khoản, clone 27. Phần onboarding được khắc phục; issue vẫn Open vì chưa nghiệm thu đủ workflow và scope theo toàn bộ role/domain.
+
+### Prevention bổ sung sau tái diễn
+- Gate nghiệm thu onboarding phải đi đủ form → POST tạo → GET danh sách/chi tiết → quay lại hồ sơ và kiểm scope theo tài khoản HR manager/staff; chạy cả route trực tiếp lẫn menu. Không đánh dấu hoàn thành khi chỉ có grant `user:onboard` hoặc API tạo HTTP 200.
+- Task `ATTENDANCE-ROLE-DOMAIN-QA-20261126`: đề nghị remote `id=2571` trên clone được lưu PENDING_REMOTE nhưng cả 20 tài khoản đều 403 ở API duyệt; không actor nào có `attendance:approve_remote`. HR manager, trưởng phòng BUSINESS và giám đốc chi nhánh không mở được bảng công do thiếu grant đọc phù hợp. Recurrence tăng 2; cần nghiệm thu chuỗi người gửi → người duyệt → dữ liệu cuối bằng grant hiện hành, giữ riêng role/domain/level của mỗi actor. Chưa thay catalog hoặc cấp bổ sung quyền trong task kiểm thử.
+- Task `ATTENDANCE-ROLE-DOMAIN-FIX-20261126`: bổ sung policy attendance theo role/domain/level và cấp lại 8 role appointment trên clone rồi nguồn sau backup; catalog/định danh không đổi. 20 actor/120 request ma trận đạt, remote duyệt đúng phòng và chi nhánh, self/foreign/admin bị chặn; HR/PAYROLL/TECH/phòng con có lượt duyệt thực tế. Chrome 8 quản lý mở route, 3 actor không quyền bị chặn; duyệt qua UI chuyển bản 2578 thành REMOTE. Phần chấm công đã khắc phục; vẫn Open cho các workflow ngoài phạm vi (lương, chức năng TECH chuyên biệt...). Gate cấp lại quyền phải dùng token đăng nhập mới vì JWT giữ snapshot permission cũ.
+- Task SCHEDULE-ROLE-DOMAIN-QA-20261126: không actor nào có shift:swap_approve; đơn đổi ca 5 đã peerAccepted nhưng 20/20 POST approve trả 403, queue pending của cả 20 trả rỗng. Lịch hai bên giữ nguyên. Cũng không actor nào có shift:write; Admin tạo ca QA trả 403 nên chưa thể dựng fixture ca đêm qua API hiện hành. Recurrence tăng 3 cho workflow lịch; không tự cấp grant để làm test xanh. Prevention: nghiệm thu từ người gửi → đồng nghiệp → người duyệt có đồng thời quyền phê duyệt và phân ca đúng scope → lịch cập nhật, bằng cohort hiện hành.
+- Hậu kiểm Chrome hoàn tất 27/11: 19/20 actor vào lịch cá nhân, đúng ca chính chủ; Admin IT bị chặn. Form đổi ca lưu đơn 7 ngày 30/11; đồng nghiệp bấm Đồng ý đơn 4, peerAccepted=true nhưng vẫn PENDING. API source/clone không bị thay quyền; thiếu phê duyệt là blocker thực tế, không phải lỗi đồng nghiệp chưa xác nhận.
+- SCHEDULE-ROLE-DOMAIN-FIX-20261127: bổ sung scheduleGrants theo role/domain/level, gồm quyền phân ca cùng scope với duyệt và HR manager định nghĩa ca. Clone: đủ 8 quản lý duyệt đúng scope qua API; Chrome 8 quản lý mở menu/route/action, HN duyệt đơn 7 thành APPROVED và đổi cả hai lịch. 20 actor giữ đúng scope, nhân viên/Admin không nhận quyền quản lý. Đã deploy backend/frontend và provision lại 8 role nguồn sau backup; 20 login/auth-me, 13 actor không bị cổng mật khẩu smoke qua proxy đạt, 7 cổng mật khẩu giữ nguyên. Nguồn 20 user/413 lịch/3 đơn/6 chức danh không đổi. Boundary lịch đã khắc phục; IL-096 giữ Open cho các workflow khác, Recurrence 3 không tăng vì đây là xử lý lần tái diễn đã ghi.
+- REQUESTS-ROLE-DOMAIN-QA-20261127, Recurrence tăng 4 cho boundary đơn từ: chỉ CEO có leave:read_scope/approve/approve_ot, correction:approve và policy_manage nghiệp vụ; 6 manager và director chi nhánh không có quyền duyệt nghỉ/OT/giải trình. Tạm ứng gửi được bằng 16 actor có grant nhưng không ai có salary-advance:approve/read; 20/20 duyệt đơn thật đều 403. Không ai có timesheet:unlock; clone chưa có payroll_revision PAID nên chỉ kiểm được điều kiện chặn đơn sau kỳ lương, không coi đây là lỗi gate. Đang hậu kiểm UI; không cấp thêm quyền hoặc tạo trạng thái PAID bằng SQL để vượt điểm chặn. Prevention: nghiệm thu từng loại đơn có người gửi và người quyết định thực sự trong cohort, không suy quyền duyệt đơn từ từ việc duyệt đổi ca đã đạt.
+- Hậu kiểm hoàn tất 27/11: Chrome 20 actor × 3 route cá nhân (15 vào được, 4 intern/Admin bị chặn), 8 quản lý xác nhận CEO có tab nghỉ/giải trình, 7 người còn lại chỉ có đổi ca. Form nghỉ tạo đơn 150, CEO từ chối UI và nhân viên thấy đúng lý do; form tạm ứng tạo 21 nhưng không có người duyệt. Báo cáo `docs/testing/requests-role-domain-flow-2026-11-27.md`; hash 52 bảng nguồn không đổi. Issue giữ Open, không tăng recurrence lần nữa cho cùng task.
+
+- REQUESTS-ROLE-DOMAIN-FIX-20261127: requestGrants khôi phục quyền theo role/domain/cấp bổ nhiệm; 20 actor/60 API kiểm scope đạt, 8 quản lý duyệt nghỉ/OT, 6 lượt giải trình cập nhật thực tế (HR/TECH staff chưa có attendance lịch sử trong fixture). Theo xác nhận user: HR/Payroll manager+staff lập hồ sơ tạm ứng, chỉ director BUSINESS1/GENERAL2 duyệt trong branch/tenant; 3 duyệt, 1 từ chối thực tế và self/foreign/manager bị chặn. HR manager nhận timesheet:unlock; thiếu PAID nên chưa xác minh hoàn tất đơn muộn. Recurrence giữ 4; IL-096 vẫn Open cho boundary còn thiếu và các workflow khác. Prevention: kiểm cấp bổ nhiệm staff=0, refresh đúng actor và dùng JWT mới; không dùng cấp chức danh để cấp quyền.
+
 ## IL-095 — Helper đổi mật khẩu dừng sau ghi thành công do cố định HTTP401 cho sai mật khẩu
 
 - Status: Workaround
@@ -7,7 +533,7 @@
 - Module: test-tooling / local credential operation
 - Tags: `password-change`, `negative-auth`, `http-status-assumption`, `post-write-verification`
 - First seen: 2026-11-04
-- Last seen: 2026-11-04
+- Last seen: 2026-11-16
 - Recurrence: 0
 - Owner/agent: test-tooling owner; implementer password_change, reviewer password_review
 
@@ -90,17 +616,18 @@
 
 ## IL-092 — Quyền quản lý chính sách nghỉ mở danh sách đơn của nhân viên khác
 
-- Status: Open
+- Status: Resolved
 - Severity: High
 - Module: core-backend / RBAC / leave
 - Tags: `permission-coupling`, `policy-vs-request-read`, `data-scope`, `admin-it`, `runtime-audit`
 - First seen: 2026-11-04
-- Last seen: 2026-11-04
-- Recurrence: 0
+- Last seen: 2026-11-27
+- Recurrence: 1
 - Owner/agent: core-backend / phân quyền dữ liệu; reviewer reset_plan_review, QA reset_data_qa
 
 ### Symptom / Reproduction
 - Trong task RESET-DEMO-DATA-20261104, đăng nhập bằng Admin IT của fixture rồi GET `/api/v1/leaves/all` trả HTTP 200 cùng bốn đơn PENDING của nhân viên khác; cả bốn dòng không thuộc Admin. Không có submit/approve hoặc thay đổi quyền trong probe.
+- REQUESTS-ROLE-DOMAIN-QA-20261127 tái hiện trên clone V83/image backend 48f562cea75a: Admin IT GET leaves/all trả 200 và 4 đơn của 4 nhân viên khác; grant hiệu lực chỉ leave:policy_manage TENANT và read_own SELF, không có quyền đọc/duyệt đơn nghiệp vụ. Recurrence tăng 1; evidence `.local-backups/requests-flow-qa-20261127/probe.json`, `grants.json`. Chưa sửa trong task QA. Prevention bổ sung: chạy lại probe policy-only bằng cohort role/domain mới sau mỗi đợt cấp lại grant, đối chiếu owner khác rỗng, không chỉ guard UI.
 - QA xác nhận response thực có các trường định danh/tên/mã nhân viên, phòng ban, lý do, đường dẫn đính kèm, ngày nghỉ/giờ OT và chế độ tính công. Chỉ ghi tên nhóm trường; không sao chép giá trị DTO vào tài liệu.
 - Hai probe GET `/api/v1/shift-requests/pending` bằng Employee và Admin trả 200 với mảng rỗng: đây là kết quả lọc queue theo scope, không phải bằng chứng rò dữ liệu và cũng không phải negative HTTP 403 đã đạt.
 - OpenAPI xác nhận hai GET và DTO; contract không xác định đặc quyền Admin vượt quyền đọc. AGENTS §11 và `docs/reviews/permission-ui-matrix.md` yêu cầu kiểm grant/phạm vi dữ liệu; baseline Admin IT không có cổng đơn từ nghiệp vụ.
@@ -111,7 +638,7 @@
 - Đây là coupling quyền cấu hình chính sách với đọc hồ sơ đơn, không phải role bypass hoặc seed gán nhầm role. IL-072 đã ghi grant `leave:policy_manage` của Admin tồn tại trước V78; giữ nguyên catalog trong reset không khắc phục coupling này. IL-021 về role bypass frontend là cơ chế khác, không tăng recurrence của issue đó.
 
 ### Resolution / boundary
-- Chưa sửa production code, catalog, grant, schema, UI hoặc API trong phát hiện này; owner chịu trách nhiệm là core-backend. Không đánh dấu probe đọc đơn của Admin là đã bị chặn.
+- REQUESTS-ROLE-DOMAIN-FIX-20261127: bỏ policy_manage khỏi matcher đọc/duyệt đơn, khỏi union scope GET all và khỏi guard route/tab danh sách. Quyền cấu hình chính sách giữ nguyên. Test policy-only trả 403, OT-only chỉ trả OT đúng scope dù có policy tenant; không gọi scope policy. API thật Admin IT trả 403; 20 actor/60 kiểm tra quyền và scope đạt trên clone. Evidence fix-matrix-summary.json và RequestAuthorizationContractTest; không cấp quyền đọc đơn cho Admin để né lỗi.
 - Phương án tối thiểu cần được duyệt riêng: bỏ `leave:policy_manage` khỏi matcher GET danh sách và khỏi union phạm vi đọc trong `LeaveController`; giữ nguyên các writer/chính sách và cấp quyền hiện hữu. Bổ sung test GET với Admin/policy-only bị chặn, HR/read hợp lệ, Manager giới hạn phòng ban và OT-only chỉ nhận OT trong scope.
 - Không đổi endpoint/request/response DTO hoặc sửa OpenAPI bằng tay; nếu phần contract được bổ sung thì phải sinh lại bằng quy trình generated. Bộ 14 file đã được bảo vệ của task reset phải tiếp tục giữ nguyên khi chưa có phạm vi mới.
 
@@ -218,21 +745,25 @@
 - Module: infrastructure / Java build tools
 - Tags: `maven`, `target`, `incremental-compiler`, `java21`
 - First seen: 2026-11-04
-- Last seen: 2026-11-04
-- Recurrence: 0
+- Last seen: 2026-11-26
+- Recurrence: 1
 - Owner/agent: pending_requests_diagnosis
 
 ### Symptom / Root cause
 - Observed: sau một lượt Maven test đã chạy được controller, lượt incremental tiếp theo fail khi khởi tạo CorrectionController với `java.lang.Error: Unresolved compilation problems` và diagnostic Flexible Constructor Bodies yêu cầu source 25. Source controller dùng Lombok RequiredArgsConstructor và không thêm tính năng constructor Java 25.
 - Hypothesis: compiler incremental của IDE ghi artifact lỗi vào `target/classes`, sau đó Maven coi timestamp là cập nhật nên không biên dịch lại class. Chưa xác minh process đã ghi file; không coi đây là lỗi Java source hoặc nguyên nhân đã chứng minh của IDE.
+- Tái diễn trong ATTENDANCE-ROLE-DOMAIN-FIX-20261126: sau lần Maven đã chạy được controller, lần incremental trên target dùng chung host lỗi NoClassDefFoundError với tên không qualified `ReportController` dù source import đúng package. Không đổi source để né lỗi class; process ghi artifact host vẫn chưa xác định.
 
 ### Resolution / Prevention
 - Giữ source nguyên trạng, chạy `mvn clean` từ đúng thư mục backend để chỉ tái tạo output build bằng Maven/JDK 21. Không tắt test hoặc đổi Java language level để né diagnostic trong artifact.
 - Khi class runtime ném unresolved compilation diagnostic, đối chiếu nguồn, compiler thực và output build trước khi kết luận lỗi ứng dụng. Log trước clean phải được giữ ngoài target.
+- Với Docker bind mount repository, mount volume riêng tại `/repo/core-backend/target` và chỉ cho một Maven process ghi volume đó. Không dùng artifact host làm đầu vào verification; Java 25 là runtime hiện hành của dự án.
 
 ### Verification
 - Log lỗi: `.local-backups/pending-500-final-focused-generator.log`; clean rerun `.local-backups/pending-500-final-clean-focused-generator.log` đạt 16/16, package đạt. Docker build Java 21 độc lập và readiness/runtime QA cũng đạt trên cùng source snapshot.
 - Chưa xác minh process ghi class lỗi hoặc sửa cấu hình IDE; chỉ xác minh clean Maven loại được artifact không hợp lệ. Vì vậy giữ Workaround, không đánh dấu nguyên nhân IDE đã được xử lý.
+- 2026-11-16: Java 25 clean compile/test-compile đạt sau khi nâng Lombok, Byte Buddy và Spring Boot; test runtime dùng `clean` không tái diễn artifact compiler lỗi. Full test còn 7 failure và 9 error trong các workflow đã có từ baseline Java 21.
+- 2026-11-26: volume `attendance-fix-test-target-20261126` tái tạo toàn bộ 289 source/27 test bằng Java 25; bộ 8 test scope/policy/DTO/OpenAPI đạt, exit 0. Docker package độc lập đạt. Recurrence tăng 1; giữ Workaround vì chưa xác định writer trên host.
 
 ## IL-087 — Fixture controller approval chưa cập nhật boundary permission và khóa kỳ
 
@@ -734,13 +1265,15 @@
 
 ## IL-070 — Đơn tự phục vụ nhận dữ liệu rỗng, trùng và sai ca thực tế
 
+- Điều tra 27/11, task SCHEDULE-ROLE-DOMAIN-FIX-20261127: submit đổi ca chỉ có cache idempotency ngắn, không query PENDING trước khi save. Sửa kiểm hai lịch nguồn dưới TimesheetRequestGateService (khóa tháng DB tới commit), dùng chung khóa với quyết định duyệt; không thêm khóa user với thứ tự khác gây deadlock. Kiểm quyền trước trả cache và gắn userId vào explicit key để không tái sử dụng kết quả của người khác. Đang xác minh unit/API/concurrent MySQL.
+
 - Status: Investigating
 - Severity: High
 - Module: core-backend / attendance / schedule / leave
 - Tags: `correction`, `remote-check-in`, `shift-swap`, `leave-balance`, `concurrency`
 - First seen: 2026-10-28
-- Last seen: 2026-10-28
-- Recurrence: 0
+- Last seen: 2026-11-26
+- Recurrence: 1
 - Owner/agent: Codex
 
 ### Symptom
@@ -770,6 +1303,9 @@
 
 ### History
 - 2026-10-28: ghi nhận nguyên nhân và triển khai guard/locking/audit trong mã nguồn.
+- 2026-11-26 SCHEDULE-ROLE-DOMAIN-QA-20261126: gửi lại ngay đơn đổi ca trả cùng ID (idempotent), nhưng lần gửi sau trong cùng phiên QA tạo đơn 5 trong khi đơn 4 vẫn PENDING. DB xác nhận cả hai cùng user 1311, target 1312, ngày 27/11, currentShift 5/requestedShift 6; đơn 4 chưa peerAccepted, đơn 5 đã peerAccepted. Đây là boundary đổi ca, không phải correction đã khóa ở task trước; Recurrence tăng 1. Chưa xác minh cơ chế/thời hạn dedup, không coi request idempotency là ràng buộc nghiệp vụ đủ mạnh.
+- Prevention bổ sung: kiểm trạng thái sau retry cách quãng hoặc khóa idempotency khác; phải chặn nhiều đơn còn hiệu lực tác động cùng ca nguồn/người đổi bằng ràng buộc nghiệp vụ/giao dịch. Kiểm cả người khởi tạo và người được mời; test chỉ retry ngay cùng request chưa đủ.
+- FIX 27/11, boundary đổi ca đã khắc phục: 8 request đồng thời khác key trên MySQL chỉ tạo 1 PENDING, 7 bị 400; retry và lời mời ngược đều bị chặn. ShiftSwapGuardTest 4/4, đổi ca hai người cập nhật đúng cả hai lịch, ca gãy giữ ca khác, vượt định biên rollback trạng thái/lịch. Không xóa hai đơn trùng cũ của QA. Recurrence giữ 1; status Investigating dành cho các boundary lịch sử ngoài task (cache số dư phép chưa hậu kiểm runtime), không còn blocker duplicate đổi ca mới.
 
 ## IL-063 — GET bảng công tạo kỳ và lộ dữ liệu ngoài phạm vi phòng ban
 
@@ -2110,8 +2646,8 @@
 - Module: `core-backend`, `frontend`
 - Tags: `leave-api`, `http-500`, `playwright`, `runtime`
 - First seen: 2026-10-02
-- Last seen: 2026-11-04
-- Recurrence: 1
+- Last seen: 2026-11-26
+- Recurrence: 2
 - Owner/agent: TBD
 
 ### Symptom
@@ -2128,17 +2664,21 @@
 
 - Verified root cause cho occurrence GET pending ngày 03–04/11: hai caller truyền String `PENDING` vào ba signature repository trong khi field entity là `ApprovalStatus`. QA map riêng từng request baseline vào `QueryArgumentException`; lỗi query xảy ra trước serialization.
 - Hazard riêng: correction pending trả graph entity có vòng Department–User; projection DTO với fixture vòng/null xác minh response hữu hạn. Không quy kết lỗi serialization từ log cũ cho mọi endpoint đơn từ.
+- Tái diễn đã xác minh trong task `ATTENDANCE-ROLE-DOMAIN-QA-20261126`: POST remote-check-in, POST corrections/submit và GET corrections/my-requests trả HTTP 200 nhưng JSON không parse được. Bản remote và correction vẫn được lưu. Log QA có `StreamConstraintsException` depth 1001 theo graph `User.departmentEntity` ↔ `Department.manager`; GET my-requests của nhân viên trả 499.609 ký tự không phải JSON hoàn chỉnh. Boundary submit/my-requests chưa được sửa trong lần đóng issue GET pending trước đó; GET pending vẫn hoạt động.
 
 ### Resolution / workaround
 
 - Frontend hiển thị trạng thái không có dữ liệu và thông báo lỗi thay vì làm hỏng toàn bộ page.
 - FIX-PENDING-500-20261104 sửa query sang enum typed và dùng AttendanceCorrectionResponseDTO riêng cho correction pending. Giữ user.id/fullName cho UI, không nới grant/scope hoặc sửa production POST.
 - Phạm vi Resolved: GET `/api/v1/shift-requests/pending` và `/api/v1/corrections/pending` của occurrence được tái hiện trong task này. Không kết luận các route/API cũ từ audit tháng 10, submit/my-requests hoặc mọi workflow phê duyệt đều đã được nghiệm thu.
+- FIX 26/11 mở rộng DTO cho remote submit/pending/approve và correction submit/my-requests; mapper chạy trong transaction, chỉ trả user/attendance/shift summary hữu hạn. Đóng occurrence được tái hiện này; không suy ra tất cả API đơn từ lịch sử đã được nghiệm thu.
 
 ### Prevention
 
 - Backend bổ sung test cho endpoint đơn từ và kiểm tra log trước khi kết luận UI lỗi.
 - E2E dùng fixture dữ liệu ổn định cho leave/shift-change/correction.
+- Hậu kiểm phải parse JSON toàn bộ response cả POST và GET my-requests, kiểm kích thước và đối chiếu trạng thái DB sau response lỗi để tránh gửi lại thao tác đã ghi thành công.
+- Test fixture có vòng User.departmentEntity ↔ Department.manager phải serialize DTO hữu hạn, không chứa thông tin định danh nhạy cảm; OpenAPI assertion phải giữ response ở DTO thay vì entity graph.
 
 ### Verification
 
@@ -2148,6 +2688,7 @@
 - QA xác minh negative scope: pending thuộc phòng 6/10 không lọt grant trực tiếp phòng 5. Positive DeptDirect trên runtime chưa có fixture; proof query có dữ liệu trong scope nằm ở integration Hibernate/H2, không ghi runtime positive đã pass.
 - Database live không có đơn đổi ca, nên cả ba actor nhận danh sách rỗng cho shift pending. Positive đổi ca được chứng minh bằng integration Hibernate/H2, chưa có live request để xác minh hàng dữ liệu thực.
 - Hai trang Manager/Executive hiển thị dữ liệu/empty state tương ứng API, Console 0 lỗi; cửa sổ log sau sửa không có enum/serialization exception. Deployed OpenAPI khớp DTO và 4 enum của generated contract. Evidence: `docs/evidence/system-audit-20261103/pending-fix-baseline-20261104/` và `pending-fix-after-20261104/`; báo cáo QA `docs/reviews/pending-approval-500-fix-2026-11-04.md`.
+- 2026-11-26: fixture vòng User–Department serialize DTO đạt; 20 actor GET my-requests parse JSON và chỉ có đơn chính chủ. Correction submit trả JSON 625 ký tự, my-requests 1.652 ký tự; remote submit/queue/approve/reject/resubmit đều JSON hợp lệ và trạng thái cuối đúng. Chrome duyệt remote thật chuyển bản 2578 sang REMOTE; log QA không có serialization exception. Bộ test 8/8 đạt, OpenAPI sinh lại và backend nguồn đã cập nhật; chi tiết trong docs/testing/attendance-role-domain-flow-2026-11-26.md.
 
 ### History
 

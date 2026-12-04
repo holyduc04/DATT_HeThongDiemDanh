@@ -5,6 +5,7 @@ import java.util.Arrays;
 /** Canonical role values persisted in users.role and carried by JWT authority. */
 public enum UserRole {
     ADMIN("ROLE_ADMIN"),
+    INTERN("ROLE_INTERN"),
     EXECUTIVE("ROLE_EXECUTIVE"),
     DIRECTOR("ROLE_DIRECTOR"),
     HR_OFFICER("ROLE_HR_OFFICER"),

@@ -8,6 +8,7 @@ import com.attendance.module.auth.model.User;
 import com.attendance.module.system.repository.AuditLogRepository;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.auth.service.DataScopeService;
+import com.attendance.module.auth.service.AuthenticatedUserService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -26,6 +27,7 @@ import java.util.Set;
 
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.when;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -42,6 +44,9 @@ public class AdminControllerPaginationTest {
     private DataScopeService dataScopeService;
 
     @MockBean
+    private AuthenticatedUserService authenticatedUserService;
+
+    @MockBean
     private UserRepository userRepository;
 
     @MockBean
@@ -52,7 +57,7 @@ public class AdminControllerPaginationTest {
     @WithMockUser(authorities = {"ADMIN", "user:read"})
     void testGetUsersPaged_Success() throws Exception {
         when(dataScopeService.currentTenantId()).thenReturn(1L);
-        when(dataScopeService.visibleUserIds()).thenReturn(Set.of(10L, 20L));
+        when(dataScopeService.visibleUserIds("user:read")).thenReturn(Set.of(10L, 20L));
 
         Department dept = Department.builder().id(2L).departmentName("CNTT").departmentCode("IT").build();
         User u1 = User.builder()
@@ -84,7 +89,7 @@ public class AdminControllerPaginationTest {
     @WithMockUser(authorities = {"ADMIN", "user:read"})
     void testGetUsersPaged_EmptyScope() throws Exception {
         when(dataScopeService.currentTenantId()).thenReturn(1L);
-        when(dataScopeService.visibleUserIds()).thenReturn(Set.of());
+        when(dataScopeService.visibleUserIds("user:read")).thenReturn(Set.of());
 
         mockMvc.perform(get("/api/v1/admin/users")
                         .param("page", "0")
@@ -93,6 +98,32 @@ public class AdminControllerPaginationTest {
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.content").isEmpty())
                 .andExpect(jsonPath("$.data.totalElements").value(0));
+    }
+
+    @Test
+    @WithMockUser(authorities = "user:onboard")
+    void onboardingCanReadCoreRosterWithoutPrivateFields() throws Exception {
+        User target = User.builder().id(21L).fullName("HR User").email("hr@example.invalid")
+                .citizenId("099999999999").personalEmail("private@example.invalid")
+                .phoneNumber("0900000000").bankAccountNumber("123456789").build();
+        when(authenticatedUserService.getCurrentUser()).thenReturn(User.builder().id(1L).build());
+        when(dataScopeService.visibleUserIds("user:onboard")).thenReturn(Set.of(21L));
+        when(userRepository.findUsersPaged(eq(Set.of(21L)), isNull(), isNull(), isNull(), isNull(),
+                any(Pageable.class))).thenReturn(new PageImpl<>(List.of(target)));
+
+        mockMvc.perform(get("/api/v1/admin/users"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].fullName").value("HR User"))
+                .andExpect(jsonPath("$.data.content[0].citizenId").value(nullValue()))
+                .andExpect(jsonPath("$.data.content[0].personalEmail").value(nullValue()))
+                .andExpect(jsonPath("$.data.content[0].bankAccountNumber").value(nullValue()));
+    }
+
+    @Test
+    @WithMockUser(authorities = "user:read_own")
+    void selfServiceCannotReadPersonnelRoster() throws Exception {
+        mockMvc.perform(get("/api/v1/admin/users"))
+                .andExpect(status().isForbidden());
     }
 
     @Test

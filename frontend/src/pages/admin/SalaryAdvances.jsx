@@ -13,7 +13,7 @@ export const SalaryAdvances = () => {
   const [form] = Form.useForm();
   const [disbursementForm] = Form.useForm();
   const [policyForm] = Form.useForm();
-  const { hasPermission } = useAuth();
+  const { user, hasPermission } = useAuth();
   const today = dayjs();
   const [month, setMonth] = useState(today.month() + 1);
   const [year, setYear] = useState(today.year());
@@ -142,7 +142,8 @@ export const SalaryAdvances = () => {
       {row.disbursementFailureReason && <div className="text-xs text-rose-700" title={row.disbursementFailureReason}>{row.disbursementFailureReason}</div>}
     </div> },
     { title: 'Thao tác', key: 'action', render: (_, row) => <div className="flex flex-wrap gap-2">
-      {canApprove && row.status === 'PENDING' && <>
+      {canApprove && row.status === 'PENDING' && String(row.userId) === String(user?.id) && <span>Chờ cấp trên xử lý</span>}
+      {canApprove && row.status === 'PENDING' && user?.id && String(row.userId) !== String(user.id) && <>
         <Popconfirm title="Phê duyệt khoản tạm ứng này?" onConfirm={() => decide(salaryAdvanceApi.approveAdvance, row.id, 'Đã phê duyệt tạm ứng.')}><Button size="small" loading={busy}>Duyệt</Button></Popconfirm>
         <Button size="small" danger loading={busy} onClick={() => { setRejectingAdvance(row); rejectionForm.resetFields(); }}>Từ chối</Button>
       </>}

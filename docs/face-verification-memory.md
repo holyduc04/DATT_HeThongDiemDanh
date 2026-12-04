@@ -48,6 +48,14 @@ Browser (camera + GPS)
 
 ## CASE C1 — Đăng ký khuôn mặt (F6.2) — ✅ ĐÃ XONG
 
+**Hậu kiểm cohort role/domain, 03/12/2026:** đã nhận ảnh chân dung và tải qua giao diện QA. AI từ chối OCCLUDED, backend báo nhầm 503; đang sửa IL-114. Chưa tạo enrollment thành công. Không dùng ảnh tĩnh để kết luận liveness hoặc GPS; không giảm ngưỡng theo một ảnh.
+
+| Hạng mục QA hiện hành | Trạng thái | Thực tế |
+| --- | --- | --- |
+| Đăng ký/trích xuất từ ảnh user | Bị chặn bởi heuristic occlusion | API trả 400 an toàn; không tạo user/template; chưa giải quyết false-positive của ảnh này |
+| Vào/ra bằng camera và GPS | Chưa kiểm | Chưa có enrollment và phiên camera thực |
+| Chống giả/thử thách chuyển động | Chưa kiểm | Ảnh tĩnh không thay bằng chứng chuyển động |
+
 **Yêu cầu:** Admin tải ảnh nhân viên → trích vector 128-D → lưu hồ sơ để chấm công về sau.
 
 **Kiến trúc hiện hành:** `AddUser.jsx` gọi `POST /api/v1/admin/face/extract` để xem trước kết quả,
@@ -64,6 +72,8 @@ gửi `avatarBase64` qua `POST /api/v1/admin/users`; backend tự trích xuất 
 **Output mong muốn:** mỗi user có đúng 1 vector chuẩn. **Thực tế:** đạt; chỉ enroll ảnh mặt trần (quy tắc đã chốt: không enroll bằng ảnh đeo khẩu trang vì dlib mất landmarks). Ngày 2026-10-20, ảnh chân dung do user cung cấp được trích một vector 128-D, lưu cùng avatar cho tài khoản mới; kiểm tra lại cùng ảnh cho kết quả khớp (`distance=0.0`). Đây là phép kiểm tra lưu/truy xuất, chưa đo khả năng nhận diện với ảnh chụp khác.
 
 ## CASE C2 — Check-in/out bằng mặt (F2.1/F2.2) — ✅ ĐÃ XONG
+
+**Hậu kiểm bộ role–domain ngày 26/11/2026:** trạng thái hoàn thành phía trên là lịch sử triển khai, không phải nghiệm thu Face ID của bộ seed hiện hành. Cả 20 tài khoản demo chưa có face enrollment; 40 request check-in/out thiếu GPS trả 400 ATT_008. Chưa kiểm được nhận diện vào/ra thành công, liveness, GPS thực và tính công từ camera. Không thay trạng thái các case nhận diện dựa trên kiểm thử validation này. Chi tiết: `docs/testing/attendance-role-domain-flow-2026-11-26.md`.
 
 **Yêu cầu:** Nhân viên chụp webcam tại công ty → xác minh → ghi công + lưu bằng chứng.
 

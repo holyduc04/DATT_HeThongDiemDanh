@@ -34,7 +34,7 @@ public class DigitalSignatureController {
     private final DataScopeService dataScopeService;
 
     @PostMapping("/generate-keys")
-    @PreAuthorize("hasAuthority('payroll:sign_lock')")
+    @PreAuthorize("hasAuthority('bank:config')")
     @Operation(summary = "Khởi tạo cặp khóa PKI RSA-2048 cho doanh nghiệp", description = "Tạo khóa bí mật (mã hóa AES-256) và khóa công khai PEM cho doanh nghiệp.")
     public ApiResponse<DigitalSignatureKeyResponseDTO> generateKeys(
             @RequestParam(required = false, defaultValue = "VIETINBANK") String bankProvider) {

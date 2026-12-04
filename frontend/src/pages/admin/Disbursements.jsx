@@ -29,6 +29,7 @@ export const Disbursements = () => {
   const [retryReason, setRetryReason] = useState('');
   const canCreate = hasPermission('disbursement:create');
   const canSign = hasPermission('disbursement:sign_approve');
+  const canInitializeKey = hasPermission('bank:config');
   const canExport = hasPermission('payroll:export_unc');
   const canReconcile = hasPermission('payroll:reconcile_paid');
   const canReadItems = hasPermission('payroll:read_all') || canCreate || canSign || canExport || canReconcile;
@@ -123,6 +124,7 @@ export const Disbursements = () => {
     <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5">
       <div><h2 className="text-xl font-bold text-slate-800">Lệnh chi lương</h2><p className="mt-1 text-sm text-slate-500">Tạo, ký và theo dõi xuất, đối soát lệnh chi từ bản lương đã duyệt.</p></div>
       <div className="flex flex-wrap gap-2">
+        {canInitializeKey && <Popconfirm title="Khởi tạo khóa ký doanh nghiệp?" description="Chỉ áp dụng khi doanh nghiệp chưa có khóa ký." onConfirm={() => execute(() => disbursementApi.initializeSigningKey(), 'Đã khởi tạo khóa ký doanh nghiệp.')}><Button loading={busy}>Khởi tạo khóa ký</Button></Popconfirm>}
         <Select aria-label="Chọn tháng" value={month} onChange={setMonth} className="w-32" options={Array.from({ length: 12 }, (_, index) => ({ value: index + 1, label: `Tháng ${index + 1}` }))} />
         <Select aria-label="Chọn năm" value={year} onChange={setYear} className="w-28" options={Array.from({ length: 5 }, (_, index) => ({ value: today.year() - 2 + index, label: String(today.year() - 2 + index) }))} />
         <Button onClick={loadPeriod} loading={loading}>Tải lại</Button>

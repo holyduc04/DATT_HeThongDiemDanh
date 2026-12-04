@@ -781,7 +781,7 @@ export const ManageDepartments = () => {
                         <div className="font-medium text-slate-900">{m.fullName}</div>
                         <div className="text-[10px] text-slate-400">{m.email}</div>
                       </td>
-                      <td className="py-2.5 px-3 text-slate-600">{m.shift?.shiftName || '—'}</td>
+                      <td className="py-2.5 px-3 text-slate-600">{m.shiftName || '—'}</td>
                       <td className="py-2.5 px-3 text-center">
                         <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ${
                           m.status === 'ACTIVE' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'

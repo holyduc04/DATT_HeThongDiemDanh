@@ -328,6 +328,14 @@ public class DigitalSignatureService {
 
         String provider = (bankProvider != null && !bankProvider.isBlank()) ? bankProvider.toUpperCase() : "VIETINBANK";
 
+        var existingKey = bankConfigRepository.findByBankProvider(provider)
+                .or(() -> bankConfigRepository.findByIsDefaultTrue());
+        if (existingKey.isPresent() && existingKey.get().getPrivateKey() != null
+                && !existingKey.get().getPrivateKey().isBlank()) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Doanh nghiệp đã có khóa ký. Không thể khởi tạo đè lên khóa đang dùng.");
+        }
+
         KeyPair keyPair = generateRsaKeyPair();
         String publicKeyPem = exportPublicKeyToPem(keyPair.getPublic());
         String privateKeyPem = exportPrivateKeyToPem(keyPair.getPrivate());

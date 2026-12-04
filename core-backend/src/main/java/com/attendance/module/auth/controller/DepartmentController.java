@@ -5,7 +5,7 @@ import com.attendance.module.auth.model.Department;
 import com.attendance.module.system.dto.ApiResponse;
 import com.attendance.module.auth.dto.DepartmentRequestDTO;
 import com.attendance.module.auth.dto.DepartmentResponseDTO;
-import com.attendance.module.auth.dto.UserResponseDTO;
+import com.attendance.module.auth.dto.DepartmentMemberResponseDTO;
 import com.attendance.module.auth.service.DepartmentService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -51,8 +51,8 @@ public class DepartmentController {
 
     @GetMapping("/{id}/members")
     @Operation(summary = "Lấy danh sách nhân viên trực thuộc phòng ban")
-    public ResponseEntity<ApiResponse<List<UserResponseDTO>>> getDepartmentMembers(@PathVariable("id") Long id) {
-        List<UserResponseDTO> members = departmentService.getDepartmentMembers(id);
+    public ResponseEntity<ApiResponse<List<DepartmentMemberResponseDTO>>> getDepartmentMembers(@PathVariable("id") Long id) {
+        List<DepartmentMemberResponseDTO> members = departmentService.getDepartmentMembers(id);
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách thành viên phòng ban thành công", members));
     }
 

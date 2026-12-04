@@ -11,6 +11,8 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.servlet.NoHandlerFoundException;
 
 import java.util.HashMap;
@@ -55,6 +57,54 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(ErrorCode.VALIDATION_FAILED.getHttpStatus()).body(response);
     }
 
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiResponse<Object>> handleInvalidParameter(MethodArgumentTypeMismatchException ex) {
+        String name = ex.getName();
+        ApiResponse<Object> response = ApiResponse.builder()
+                .success(false)
+                .code(ErrorCode.VALIDATION_FAILED.getCode())
+                .message("Tham số không hợp lệ: " + name)
+                .build();
+        return ResponseEntity.status(ErrorCode.VALIDATION_FAILED.getHttpStatus()).body(response);
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ApiResponse<Object>> handleUnsupportedMethod(HttpRequestMethodNotSupportedException ex) {
+        ApiResponse<Object> response = ApiResponse.error(ErrorCode.METHOD_NOT_ALLOWED);
+        return ResponseEntity.status(ErrorCode.METHOD_NOT_ALLOWED.getHttpStatus()).body(response);
+    }
+
+    @ExceptionHandler(org.springframework.web.HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ApiResponse<Object>> handleUnsupportedMediaType(
+            org.springframework.web.HttpMediaTypeNotSupportedException ex) {
+        ApiResponse<Object> response = ApiResponse.builder().success(false)
+                .code(ErrorCode.VALIDATION_FAILED.getCode())
+                .message("Định dạng dữ liệu gửi lên không được hỗ trợ")
+                .build();
+        return ResponseEntity.status(415).body(response);
+    }
+
+    @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
+    public ResponseEntity<ApiResponse<Object>> handleUnreadableRequestBody(
+            org.springframework.http.converter.HttpMessageNotReadableException ex) {
+        ApiResponse<Object> response = ApiResponse.builder().success(false)
+                .code(ErrorCode.VALIDATION_FAILED.getCode())
+                .message("Dữ liệu gửi lên không hợp lệ. Vui lòng kiểm tra các trường thông tin.")
+                .build();
+        return ResponseEntity.badRequest().body(response);
+    }
+
+    @ExceptionHandler(org.springframework.web.bind.MissingServletRequestParameterException.class)
+    public ResponseEntity<ApiResponse<Object>> handleMissingParameter(
+            org.springframework.web.bind.MissingServletRequestParameterException ex) {
+        ApiResponse<Object> response = ApiResponse.builder().success(false)
+                .code(ErrorCode.VALIDATION_FAILED.getCode())
+                .message("Thiếu tham số bắt buộc")
+                .errors(Map.of(ex.getParameterName(), "Vui lòng cung cấp giá trị"))
+                .build();
+        return ResponseEntity.status(ErrorCode.VALIDATION_FAILED.getHttpStatus()).body(response);
+    }
+
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<ApiResponse<Object>> handleAccessDeniedException(AccessDeniedException ex) {
         logger.warn("Access denied: {}", ex.getMessage());
@@ -75,10 +125,17 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(ErrorCode.RESOURCE_NOT_FOUND.getHttpStatus()).body(response);
     }
 
+    @ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class)
+    public ResponseEntity<ApiResponse<Object>> handleDataIntegrity(org.springframework.dao.DataIntegrityViolationException ex) {
+        logger.warn("Database constraint rejected request", ex);
+        return ResponseEntity.badRequest().body(ApiResponse.error(ErrorCode.VALIDATION_FAILED,
+                "Dữ liệu không hợp lệ hoặc đang được sử dụng. Vui lòng kiểm tra lại thông tin."));
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Object>> handleGenericException(Exception ex) {
         logger.error("Unhandled server exception: ", ex);
-        ApiResponse<Object> response = ApiResponse.error(ErrorCode.INTERNAL_SERVER_ERROR, ex.getMessage());
+        ApiResponse<Object> response = ApiResponse.error(ErrorCode.INTERNAL_SERVER_ERROR);
         return ResponseEntity.status(ErrorCode.INTERNAL_SERVER_ERROR.getHttpStatus()).body(response);
     }
 }

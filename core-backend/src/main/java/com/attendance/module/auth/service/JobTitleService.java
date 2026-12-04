@@ -50,9 +50,7 @@ public class JobTitleService {
                 .titleCode(request.getTitleCode().trim().toUpperCase())
                 .titleName(request.getTitleName().trim())
                 .level(request.getLevel() != null ? request.getLevel() : 1)
-                .defaultRole(request.getDefaultRole() != null
-                        ? UserRole.fromValue(request.getDefaultRole()).value()
-                        : UserRole.EMPLOYEE.value())
+                .defaultRole(UserRole.STAFF.value()) // Legacy NOT NULL column; never drives authorization.
                 .description(request.getDescription())
                 .status(request.getStatus() != null ? AccountStatus.fromValue(request.getStatus()) : AccountStatus.ACTIVE)
                 .build();
@@ -74,9 +72,6 @@ public class JobTitleService {
         existing.setTitleCode(request.getTitleCode().trim().toUpperCase());
         existing.setTitleName(request.getTitleName().trim());
         existing.setLevel(request.getLevel() != null ? request.getLevel() : existing.getLevel());
-        if (request.getDefaultRole() != null) {
-            existing.setDefaultRole(request.getDefaultRole());
-        }
         existing.setDescription(request.getDescription());
         if (request.getStatus() != null) {
             existing.setStatus(AccountStatus.fromValue(request.getStatus()));
@@ -101,7 +96,6 @@ public class JobTitleService {
                 .titleCode(entity.getTitleCode())
                 .titleName(entity.getTitleName())
                 .level(entity.getLevel())
-                .defaultRole(entity.getDefaultRole())
                 .description(entity.getDescription())
                 .status(entity.getStatus().value())
                 .createdAt(entity.getCreatedAt())

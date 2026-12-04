@@ -1,13 +1,12 @@
 package com.attendance.module.auth.dto;
 
-import com.attendance.enums.AccountStatus;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.*;
-import com.attendance.enums.UserRole;
 
 import java.sql.Timestamp;
 
@@ -17,12 +16,12 @@ public class JobTitleDTO {
     @Builder
     @NoArgsConstructor
     @AllArgsConstructor
+    @Schema(name = "JobTitleResponse")
     public static class Response {
         private Long id;
         private String titleCode;
         private String titleName;
         private Integer level;
-        private String defaultRole;
         private String description;
         private String status;
         private Timestamp createdAt;
@@ -33,6 +32,7 @@ public class JobTitleDTO {
     @Builder
     @NoArgsConstructor
     @AllArgsConstructor
+    @Schema(name = "JobTitleRequest")
     public static class Request {
         @NotBlank(message = "Mã chức danh không được để trống")
         @Size(max = 50, message = "Mã chức danh tối đa 50 ký tự")
@@ -46,9 +46,6 @@ public class JobTitleDTO {
         @Max(value = 10, message = "Cấp bậc tối đa là 10")
         @Builder.Default
         private Integer level = 1;
-
-        @Builder.Default
-        private String defaultRole = UserRole.EMPLOYEE.value();
 
         @Size(max = 500, message = "Mô tả tối đa 500 ký tự")
         private String description;

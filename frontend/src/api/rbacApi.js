@@ -20,7 +20,7 @@ export const rbacApi = {
   deleteRole: (id) => axiosClient.delete(`/roles/${id}`),
 
   // Phân vai trò cho người dùng
-  assignUserRoles: (userId, roleIds) => axiosClient.post(`/users/${userId}/roles`, { userId, roleIds }),
+  assignUserRoles: (userId, roleIds, roleLevel) => axiosClient.post(`/users/${userId}/roles`, { userId, roleIds, roleLevel }),
 
   // Lấy danh sách quyền của chức danh
   getJobTitlePermissions: (jobTitleId) => axiosClient.get(`/job-titles/${jobTitleId}/permissions`),

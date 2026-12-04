@@ -50,6 +50,20 @@ public class TimesheetService {
     private final TimesheetRequestGateService requestGate;
     private final jakarta.persistence.EntityManager entityManager;
 
+    List<Department> requiredDepartments(TimesheetPeriod period) {
+        var start = java.time.LocalDate.of(period.getYear(), period.getMonth(), 1);
+        var end = start.withDayOfMonth(start.lengthOfMonth());
+        Set<Long> historical = new HashSet<>(jdbc.queryForList("""
+                SELECT department_id FROM timesheet_daily_lines WHERE period_id = ? AND department_id IS NOT NULL
+                UNION SELECT u.department_id FROM users u JOIN attendances a ON a.user_id = u.id
+                  WHERE a.date BETWEEN ? AND ? AND u.department_id IS NOT NULL
+                UNION SELECT u.department_id FROM users u JOIN user_shift_schedules s ON s.user_id = u.id
+                  WHERE s.schedule_date BETWEEN ? AND ? AND u.department_id IS NOT NULL
+                """, Long.class, period.getId(), start, end, start, end));
+        return departmentRepository.findAll().stream().filter(d ->
+                d.getStatus() == com.attendance.enums.AccountStatus.ACTIVE || historical.contains(d.getId())).toList();
+    }
+
     @Transactional
     public TimesheetPeriod getOrCreatePeriod(Long tenantId, Integer month, Integer year) {
         return periodRepository.findByMonthAndYear(month, year)
@@ -70,7 +84,7 @@ public class TimesheetService {
                     revisionRepository.save(revision);
 
                     // Khởi tạo trạng thái xác nhận cho tất cả phòng ban
-                    List<Department> departments = departmentRepository.findAll();
+                    List<Department> departments = requiredDepartments(period);
                     for (Department dept : departments) {
                         TimesheetDeptConfirmation conf = TimesheetDeptConfirmation.builder()
                                 .periodId(period.getId())
@@ -173,7 +187,7 @@ public class TimesheetService {
         }
         requireNoPendingRequests(period, null);
 
-        List<Department> departments = departmentRepository.findAll();
+        List<Department> departments = requiredDepartments(period);
         List<TimesheetDeptConfirmation> confirmations = confirmationRepository
                 .findByPeriodIdAndRevisionNumber(periodId, period.getCurrentRevision());
 
@@ -268,7 +282,7 @@ public class TimesheetService {
         revisionRepository.save(newRevision);
 
         // Khởi tạo các bản ghi confirmation PENDING cho revision mới
-        List<Department> departments = departmentRepository.findAll();
+        List<Department> departments = requiredDepartments(period);
         for (Department dept : departments) {
             TimesheetDeptConfirmation conf = TimesheetDeptConfirmation.builder()
                     .periodId(periodId)
@@ -451,7 +465,7 @@ public class TimesheetService {
         revisionRepository.save(TimesheetRevision.builder()
                 .periodId(periodId).revisionNumber(nextRevision)
                 .status(com.attendance.enums.TimesheetRevisionStatus.DRAFT).build());
-        for (Department department : departmentRepository.findAll()) {
+        for (Department department : requiredDepartments(period)) {
             confirmationRepository.save(TimesheetDeptConfirmation.builder()
                     .periodId(periodId).revisionNumber(nextRevision).departmentId(department.getId())
                     .status(com.attendance.enums.TimesheetDeptConfirmationStatus.PENDING).build());

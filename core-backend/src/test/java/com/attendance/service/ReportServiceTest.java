@@ -111,7 +111,7 @@ public class ReportServiceTest {
 
         assertEquals(1, dto.getLateDays(), "Số lần đi muộn phải là 1");
         assertEquals(1, dto.getEarlyLeaveDays(), "Số lần về sớm phải là 1");
-        assertEquals(100000L, dto.getPenaltyAmount(), "Tổng tiền phạt phải là 100.000đ cho cả 2 vi phạm");
+        assertEquals(new java.math.BigDecimal("100000"), dto.getPenaltyAmount(), "Tổng tiền phạt phải là 100.000đ cho cả 2 vi phạm");
         assertEquals(1.0, dto.getPaidDays(), "Vẫn được tính 1 ngày công đi làm");
     }
 
@@ -138,8 +138,8 @@ public class ReportServiceTest {
         PayrollResponseDTO dto = payroll.get(0);
 
         assertEquals(2.0, dto.getTotalOtHours(), "Phải ghi nhận đúng 2.0 giờ OT");
-        assertTrue(dto.getOtSalary() > 0L, "Tiền lương OT phải lớn hơn 0");
-        assertEquals(dto.getActualSalary() - dto.getInsuranceDeduction(), dto.getFinalSalary(), "Không có phạt và tạm ứng thì finalSalary = actualSalary - BHXH");
-        assertTrue(dto.getActualSalary() > dto.getDailyRate(), "Lương thực lĩnh phải bao gồm cả ngày công và lương OT");
+        assertTrue(dto.getOtSalary().signum() > 0, "Tiền lương OT phải lớn hơn 0");
+        assertEquals(dto.getActualSalary().subtract(dto.getInsuranceDeduction()), dto.getFinalSalary(), "Không có phạt và tạm ứng thì finalSalary = actualSalary - BHXH");
+        assertTrue(dto.getActualSalary().compareTo(dto.getDailyRate()) > 0, "Lương thực lĩnh phải bao gồm cả ngày công và lương OT");
     }
 }

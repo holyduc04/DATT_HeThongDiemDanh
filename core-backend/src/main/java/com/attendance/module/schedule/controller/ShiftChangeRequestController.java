@@ -72,10 +72,13 @@ public class ShiftChangeRequestController {
 
         Long userId = payload.userId();
         Long tenantId = dataScopeService.currentTenantId();
+        if (!dataScopeService.canAccessUser(userId, "shift:swap_propose")) {
+            throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền gửi đơn cho nhân viên này");
+        }
 
         // 1. Kiểm tra Idempotency Key
         String effectiveKey = (idempotencyKey != null && !idempotencyKey.isBlank())
-                ? "IDEMP_REQ_" + tenantId + "_" + idempotencyKey.trim()
+                ? "IDEMP_REQ_" + tenantId + "_" + userId + "_" + idempotencyKey.trim()
                 : idempotencyService.generateFingerprint("SPAM_REQ", tenantId, userId, "SUBMIT",
                          payload.targetDate() + "_" + payload.requestedShiftId() + "_"
                                  + payload.currentShiftId() + "_" + payload.targetUserId());
@@ -114,11 +117,11 @@ public class ShiftChangeRequestController {
         Long targetUserId = payload.targetUserId();
 
         try {
-            if (!dataScopeService.canAccessUser(userId, "shift:swap_propose")) {
-                throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền gửi đơn cho nhân viên này");
-            }
             User user = userRepository.findByIdIn(List.of(userId)).stream().findFirst()
                     .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
+
+            // Serialize submissions and decisions across instances, even with different idempotency keys.
+            requestGate.assertOpenForRequest(targetDate.toLocalDate(), targetDate.toLocalDate(), user.getDepartmentId());
 
             Shift requestedShift = shiftRepository.findById(requestedShiftId)
                     .orElseThrow(() -> new AppException(ErrorCode.SHIFT_NOT_FOUND));
@@ -134,6 +137,10 @@ public class ShiftChangeRequestController {
                     .findFirst()
                     .orElseThrow(() -> new AppException(ErrorCode.VALIDATION_FAILED, "Ca hiện tại không thuộc lịch được phân công"));
             Shift currentShift = currentSchedule.getShift();
+            if (currentShift.getId().equals(requestedShiftId)) {
+                throw new AppException(ErrorCode.VALIDATION_FAILED, "Ca muốn đổi phải khác ca hiện tại");
+            }
+            assertNoPendingSwap(userId, currentShift.getId(), targetDate);
 
             User targetUser = null;
             if (targetUserId != null) {
@@ -148,6 +155,7 @@ public class ShiftChangeRequestController {
                 if (scheduleRepository.findByUserIdAndScheduleDateAndShiftId(targetUserId, targetDate, requestedShiftId).isEmpty()) {
                     throw new AppException(ErrorCode.VALIDATION_FAILED, "Đồng nghiệp không có ca cần đổi trong ngày đã chọn");
                 }
+                assertNoPendingSwap(targetUserId, requestedShiftId, targetDate);
             }
 
             ShiftChangeRequest request = ShiftChangeRequest.builder()
@@ -163,7 +171,6 @@ public class ShiftChangeRequestController {
                     .peerAcceptedAt(targetUser == null ? new Timestamp(System.currentTimeMillis()) : null)
                     .build();
 
-            requestGate.assertOpenForRequest(targetDate.toLocalDate(), targetDate.toLocalDate(), user.getDepartmentId());
             ShiftChangeRequest saved = shiftChangeRequestRepository.save(request);
             ApiResponse<ShiftChangeRequestDTO> response = ApiResponse.success("Nộp đơn đổi ca thành công!", ShiftChangeRequestDTO.fromEntity(saved));
             idempotencyService.complete(effectiveKey, response, ttl);
@@ -262,7 +269,7 @@ public class ShiftChangeRequestController {
     public ResponseEntity<ApiResponse<List<ShiftChangeRequestDTO>>> getPendingShiftRequests() {
         List<ShiftChangeRequest> list = shiftChangeRequestRepository.findByStatusOrderByCreatedAtDesc(ApprovalStatus.PENDING)
                 .stream()
-                .filter(request -> dataScopeService.canAccessUser(request.getUser().getId(), "shift:swap_approve"))
+                .filter(this::canReviewBothParticipants)
                 .toList();
         List<ShiftChangeRequestDTO> dtos = list.stream()
                 .map(ShiftChangeRequestDTO::fromEntity)
@@ -277,7 +284,7 @@ public class ShiftChangeRequestController {
         ShiftChangeRequest request = shiftChangeRequestRepository.findById(id)
                 .orElseThrow(() -> new AppException(ErrorCode.SHIFT_REQUEST_NOT_FOUND));
 
-        if (!dataScopeService.canAccessUser(request.getUser().getId(), "shift:swap_approve")) {
+        if (!canReviewBothParticipants(request)) {
             throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền xử lý đơn ngoài phạm vi quản lý.");
         }
         if (request.getTargetUser() != null
@@ -291,14 +298,7 @@ public class ShiftChangeRequestController {
         }
 
         User approver = authenticatedUserService.getCurrentUser();
-        if (approver == null && approverId != null) {
-            approver = userRepository.findById(approverId).orElse(null);
-        }
-
-        // Quy tắc bất biến: Cấm tự duyệt đơn đổi ca của chính mình
-        if (request.getUser() != null && approver != null && approver.getId().equals(request.getUser().getId())) {
-            throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Quy tắc an toàn: Người nộp đơn không được tự phê duyệt đơn xin đổi ca của chính mình!");
-        }
+        assertIndependentApprover(request, approver);
 
         // Nếu là đổi ca 2 người, bắt buộc Peer B đã xác nhận chấp thuận
         if (request.getTargetUser() != null && !Boolean.TRUE.equals(request.getPeerAccepted())) {
@@ -350,7 +350,7 @@ public class ShiftChangeRequestController {
             throw new AppException(ErrorCode.REQUEST_ALREADY_PROCESSED);
         }
 
-        if (!dataScopeService.canAccessUser(request.getUser().getId(), "shift:swap_approve")) {
+        if (!canReviewBothParticipants(request)) {
             throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền xử lý đơn ngoài phạm vi quản lý.");
         }
         assertOpenForShiftRequest(request);
@@ -360,14 +360,7 @@ public class ShiftChangeRequestController {
         }
 
         User approver = authenticatedUserService.getCurrentUser();
-        if (approver == null && approverId != null) {
-            approver = userRepository.findById(approverId).orElse(null);
-        }
-
-        // Quy tắc bất biến: Cấm tự từ chối đơn đổi ca của chính mình
-        if (request.getUser() != null && approver != null && approver.getId().equals(request.getUser().getId())) {
-            throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Quy tắc an toàn: Không được tự từ chối đơn đổi ca của chính mình!");
-        }
+        assertIndependentApprover(request, approver);
 
         String rejectionReason = body.trimmedReason();
 
@@ -396,6 +389,25 @@ public class ShiftChangeRequestController {
                 ApprovalStatus.REJECTED.value() + ": " + rejectionReason);
 
         return ResponseEntity.ok(ApiResponse.success("Đã từ chối đơn xin đổi ca!", ShiftChangeRequestDTO.fromEntity(request)));
+    }
+
+    private void assertNoPendingSwap(Long userId, Long shiftId, Date date) {
+        if (shiftChangeRequestRepository.countPendingForSchedule(userId, shiftId, date, ApprovalStatus.PENDING) > 0) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Ca này đã có đơn đổi ca đang chờ xử lý");
+        }
+    }
+
+    private boolean canReviewBothParticipants(ShiftChangeRequest request) {
+        return dataScopeService.canAccessUser(request.getUser().getId(), "shift:swap_approve")
+                && (request.getTargetUser() == null
+                || dataScopeService.canAccessUser(request.getTargetUser().getId(), "shift:swap_approve"));
+    }
+
+    private void assertIndependentApprover(ShiftChangeRequest request, User approver) {
+        if (approver == null || approver.getId().equals(request.getUser().getId())
+                || (request.getTargetUser() != null && approver.getId().equals(request.getTargetUser().getId()))) {
+            throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Người tham gia đổi ca không được tự duyệt hoặc từ chối đơn");
+        }
     }
 
     private void assertOpenForShiftRequest(ShiftChangeRequest request) {

@@ -10,7 +10,7 @@ Không truy vấn DB đang chạy, không chạy ứng dụng/test nghiệp vụ
 
 | Thành phần | Bằng chứng | Ý nghĩa cho thiết kế |
 | --- | --- | --- |
-| Spring Boot 3.2.5, Java 21, JPA, Security, Flyway, MySQL, JWT, WebSocket, POI | [pom.xml](../core-backend/pom.xml) | Giữ backend hiện có, chia Module trước khi cân nhắc dịch vụ mới |
+| Spring Boot 3.5.16, Java 25 LTS, JPA, Security, Flyway, MySQL, JWT, WebSocket, POI | [pom.xml](../core-backend/pom.xml) | Giữ backend hiện có, chia Module trước khi cân nhắc dịch vụ mới |
 | React, Vite, Ant Design, Axios, STOMP, Tailwind | [package.json](../frontend/package.json) | Giữ React, không tạo frontend thay thế |
 | MySQL 8, Flask/Gunicorn, backend, MinIO, frontend | [docker-compose.yml](../docker-compose.yml) | Đây là topology cấu hình repo, không xác nhận container đang chạy |
 | Model AI 1:1, liveness, embedding qua Flask | [app.py](../ai-face-service/app.py), [FaceAiClient](../core-backend/src/main/java/com/attendance/service/FaceAiClient.java) | AI cung cấp kết quả xác minh, không là nơi cấp quyền nhân sự |

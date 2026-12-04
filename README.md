@@ -87,7 +87,7 @@ graph TD
 
 | Thành phần | Công nghệ sử dụng |
 | :--- | :--- |
-| **Core Backend** | Java 17, Spring Boot 3.x, Spring Security (JWT), Spring Data JPA, Spring WebSocket, Lombok, Apache POI |
+| **Core Backend** | Java 25 LTS, Spring Boot 3.x, Spring Security (JWT), Spring Data JPA, Spring WebSocket, Lombok, Apache POI |
 | **AI Microservice** | Python 3.10, Flask, `dlib`, `face_recognition`, OpenCV, NumPy, Pillow |
 | **Database** | MySQL 8.0 |
 | **Frontend** | HTML5, CSS3, JavaScript (Vanilla JS), WebRTC Camera API, HTML5 Geolocation API, Service Worker (PWA) |

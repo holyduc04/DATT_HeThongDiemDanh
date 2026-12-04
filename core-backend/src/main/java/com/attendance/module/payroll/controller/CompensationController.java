@@ -32,10 +32,10 @@ public class CompensationController {
     private static final java.util.Set<String> EMPLOYEE_SELECTOR_PERMISSIONS = java.util.Set.of(
             "contract:salary_read", "contract:salary_propose", "salary:change_approve",
             "insurance:enrollment_manage", "insurance:declaration_approve",
-            "payroll:adjustment_create");
+            "payroll:adjustment_create", "salary-advance:create_for_employee");
 
     @GetMapping("/employees")
-    @PreAuthorize("hasAnyAuthority('contract:salary_read', 'contract:salary_propose', 'salary:change_approve', 'insurance:enrollment_manage', 'insurance:declaration_approve', 'payroll:adjustment_create')")
+    @PreAuthorize("hasAnyAuthority('contract:salary_read', 'contract:salary_propose', 'salary:change_approve', 'insurance:enrollment_manage', 'insurance:declaration_approve', 'payroll:adjustment_create', 'salary-advance:create_for_employee')")
     public ResponseEntity<ApiResponse<List<EmployeeOption>>> employeeOptions(@RequestParam String permission) {
         if (!EMPLOYEE_SELECTOR_PERMISSIONS.contains(permission)) {
             throw new AppException(ErrorCode.VALIDATION_FAILED, "Quyền chọn nhân viên không hợp lệ");

@@ -11,6 +11,7 @@ import java.time.LocalDate;
 public class PolicyDTO {
 
     @Data
+    @io.swagger.v3.oas.annotations.media.Schema(name = "PolicyRequest")
     public static class Request {
         @NotBlank
         @Size(max = 200)
@@ -37,6 +38,7 @@ public class PolicyDTO {
     }
 
     @Data
+    @io.swagger.v3.oas.annotations.media.Schema(name = "PolicyResponse")
     public static class Response {
         private Long id;
         private String title;

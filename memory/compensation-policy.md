@@ -1,5 +1,12 @@
 # Nguồn dữ liệu lương và chế độ nhân viên
 
+## Tiền VND và báo cáo revision
+
+- Tính phân đoạn theo chính sách hiệu lực; làm tròn HALF_UP về đồng ở tổng tích lũy, lấy chênh lệch hai tổng liên tiếp làm tiền phân đoạn. Sắp xếp ngày/phân đoạn ổn định trước phân bổ. Tổng phân đoạn phải đúng tổng thành phần lương, không cộng 27 lần phần làm tròn nguyên từng ngày.
+- Làm tròn các thành phần đóng góp vào thực lĩnh trước lưu và hash revision; không làm tròn riêng lúc xuất UNC. Giữ guard chi số nguyên và chốt chống duyệt/chi trùng.
+- Không sửa revision đã duyệt để chữa phần lẻ. Báo cáo dùng BigDecimal cho toàn bộ số tiền để giữ chính xác snapshot cũ, kể cả snapshot lỗi có phần lẻ. Kỳ đã có APPROVED cần quy trình xử lý nghiệp vụ, không duyệt thêm bản thường bằng cách sửa trạng thái SQL.
+- Phòng ACTIVE phải xác nhận công; phòng INACTIVE vẫn phải xác nhận nếu có snapshot/công/lịch trong kỳ. Phòng INACTIVE rỗng không chặn khóa kỳ.
+
 ## Đồng bộ đơn từ với kỳ công
 
 Các đường ghi đơn có thể thay đổi công (nghỉ/OT, đổi ca, giải trình, điểm danh từ xa) phải lấy khóa `timesheet_request_gates` theo từng tháng liên quan trong cùng giao dịch lưu đơn. Xác nhận phòng ban và khóa/mở kỳ công phải lấy cùng khóa trước khi đọc trạng thái và kiểm tra đơn chờ. Sau khóa, việc đọc trạng thái cần dùng `READ_COMMITTED`; đơn thuộc phòng ban đã xác nhận hoặc kỳ đã khóa phải bị từ chối. Quy tắc này ngăn đơn mới lọt vào sau bước kiểm tra đơn chờ nhưng trước khi xác nhận/khóa công.

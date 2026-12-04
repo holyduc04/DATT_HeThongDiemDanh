@@ -7,6 +7,7 @@ Trước đây, các REST controller trong `core-backend` trả về dữ liệu
 Toàn bộ API trả về từ Core Backend phải tuân thủ chuẩn cấu trúc bao gói thống nhất `ApiResponse<T>` kết hợp với bộ mã lỗi phân loại theo nghiệp vụ `ErrorCode` và cơ chế xử lý ngoại lệ tập trung `GlobalExceptionHandler`.
 
 ## Rules
+- Media type không được endpoint hỗ trợ phải trả HTTP 415 với envelope `success=false`, `code=VAL_001`, thông báo tiếng Việt; không để HttpMediaTypeNotSupportedException rơi vào generic 500. Client phải tuân thủ multipart theo OpenAPI của submit đơn nghỉ.
 1. **Cấu trúc ApiResponse<T>**:
    - `success` (boolean): `true` khi xử lý thành công, `false` khi có lỗi.
    - `code` (String): Mã kết quả chuẩn (`SUCCESS`, hoặc mã lỗi thuộc enum `ErrorCode` như `AUTH_001`, `ATT_003`,...).
@@ -27,9 +28,11 @@ Toàn bộ API trả về từ Core Backend phải tuân thủ chuẩn cấu tr�
 3. **Xử lý ngoại lệ**:
    - Nghiệp vụ khi gặp lỗi phải ném `AppException(ErrorCode, ...)` thay vì trả về `ResponseEntity` thủ công với mã lỗi tự định nghĩa.
    - `GlobalExceptionHandler` (`@RestControllerAdvice`) tự động bắt `AppException`, lỗi validation `MethodArgumentNotValidException`, `AccessDeniedException` và ném về định dạng `ApiResponse<Object>` với HTTP Status tương ứng.
+   - Tham số ngày/kiểu request sai phải trả HTTP 400 `VAL_001`; phương thức HTTP không được endpoint hỗ trợ phải trả HTTP 405 `SYS_004`. Hai trường hợp này không đi vào handler tổng quát HTTP 500.
 
 4. **Tích hợp OpenAPI**:
    - Khi chỉnh sửa hoặc viết mới controller/DTO, luôn chạy `.\scripts\generate-openapi.ps1` để cập nhật `openapi.json` và `openapi.yaml`.
+   - Nested DTO tên chung `Request`/`Response` phải có `@Schema(name=...)` duy nhất theo miền. Sau khi generate, kiểm đường dẫn endpoint tham chiếu đúng schema và các thuộc tính nghiệp vụ; chỉ test compile không phát hiện schema trùng tên.
 
 ## Impact
 - Frontend và các client tích hợp có một hợp đồng API đồng nhất, dễ dàng bắt mã lỗi `code` để hiển thị thông báo đa ngôn ngữ hoặc điều hướng logic (ví dụ `AUTH_006` buộc đổi mật khẩu).

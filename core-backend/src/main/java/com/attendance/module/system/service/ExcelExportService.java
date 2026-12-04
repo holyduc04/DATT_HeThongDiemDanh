@@ -246,20 +246,20 @@ public class ExcelExportService {
                 Cell c1 = row.createCell(1); c1.setCellValue(dto.getEmployeeCode() != null ? dto.getEmployeeCode() : ""); c1.setCellStyle(rowStyle);
                 Cell c2 = row.createCell(2); c2.setCellValue(dto.getFullName() != null ? dto.getFullName() : ""); c2.setCellStyle(rowStyle);
                 Cell c3 = row.createCell(3); c3.setCellValue(dto.getDepartment() != null ? dto.getDepartment() : ""); c3.setCellStyle(rowStyle);
-                Cell c4 = row.createCell(4); c4.setCellValue(dto.getBaseSalary() != null ? dto.getBaseSalary() : 0L); c4.setCellStyle(rowStyle);
-                Cell c5 = row.createCell(5); c5.setCellValue(dto.getInsuranceSalary() != null ? dto.getInsuranceSalary() : 0L); c5.setCellStyle(rowStyle);
-                Cell c6 = row.createCell(6); c6.setCellValue(dto.getResponsibilityAllowance() != null ? dto.getResponsibilityAllowance() : 0L); c6.setCellStyle(rowStyle);
-                Cell c7 = row.createCell(7); c7.setCellValue(dto.getOtherAllowance() != null ? dto.getOtherAllowance() : 0L); c7.setCellStyle(rowStyle);
-                Cell c8 = row.createCell(8); c8.setCellValue(dto.getSundaySalary() != null ? dto.getSundaySalary() : 0L); c8.setCellStyle(rowStyle);
-                Cell c9 = row.createCell(9); c9.setCellValue(dto.getOtSalary() != null ? dto.getOtSalary() : 0L); c9.setCellStyle(rowStyle);
-                Cell c10 = row.createCell(10); c10.setCellValue(dto.getTotalIncome() != null ? dto.getTotalIncome() : 0L); c10.setCellStyle(rowStyle);
+                Cell c4 = row.createCell(4); c4.setCellValue(dto.getBaseSalary() != null ? dto.getBaseSalary().doubleValue() : 0); c4.setCellStyle(rowStyle);
+                Cell c5 = row.createCell(5); c5.setCellValue(dto.getInsuranceSalary() != null ? dto.getInsuranceSalary().doubleValue() : 0); c5.setCellStyle(rowStyle);
+                Cell c6 = row.createCell(6); c6.setCellValue(dto.getResponsibilityAllowance() != null ? dto.getResponsibilityAllowance().doubleValue() : 0); c6.setCellStyle(rowStyle);
+                Cell c7 = row.createCell(7); c7.setCellValue(dto.getOtherAllowance() != null ? dto.getOtherAllowance().doubleValue() : 0); c7.setCellStyle(rowStyle);
+                Cell c8 = row.createCell(8); c8.setCellValue(dto.getSundaySalary() != null ? dto.getSundaySalary().doubleValue() : 0); c8.setCellStyle(rowStyle);
+                Cell c9 = row.createCell(9); c9.setCellValue(dto.getOtSalary() != null ? dto.getOtSalary().doubleValue() : 0); c9.setCellStyle(rowStyle);
+                Cell c10 = row.createCell(10); c10.setCellValue(dto.getTotalIncome() != null ? dto.getTotalIncome().doubleValue() : 0); c10.setCellStyle(rowStyle);
                 Cell c11 = row.createCell(11); c11.setCellValue(dto.getPaidDays() + " / " + dto.getStandardDays()); c11.setCellStyle(rowStyle);
-                Cell c12 = row.createCell(12); c12.setCellValue(dto.getActualSalary() != null ? dto.getActualSalary() : 0L); c12.setCellStyle(rowStyle);
-                Cell c13 = row.createCell(13); c13.setCellValue(dto.getAdvanceAmount() != null ? dto.getAdvanceAmount() : 0L); c13.setCellStyle(rowStyle);
-                Cell c14 = row.createCell(14); c14.setCellValue(dto.getInsuranceDeduction() != null ? dto.getInsuranceDeduction() : 0L); c14.setCellStyle(rowStyle);
-                Cell c15 = row.createCell(15); c15.setCellValue(dto.getPenaltyAmount() != null ? dto.getPenaltyAmount() : 0L);
-                c15.setCellStyle((dto.getPenaltyAmount() != null && dto.getPenaltyAmount() > 0) ? penaltyStyle : rowStyle);
-                Cell c16 = row.createCell(16); c16.setCellValue(dto.getFinalSalary() != null ? dto.getFinalSalary() : 0L);
+                Cell c12 = row.createCell(12); c12.setCellValue(dto.getActualSalary() != null ? dto.getActualSalary().doubleValue() : 0); c12.setCellStyle(rowStyle);
+                Cell c13 = row.createCell(13); c13.setCellValue(dto.getAdvanceAmount() != null ? dto.getAdvanceAmount().doubleValue() : 0); c13.setCellStyle(rowStyle);
+                Cell c14 = row.createCell(14); c14.setCellValue(dto.getInsuranceDeduction() != null ? dto.getInsuranceDeduction().doubleValue() : 0); c14.setCellStyle(rowStyle);
+                Cell c15 = row.createCell(15); c15.setCellValue(dto.getPenaltyAmount() != null ? dto.getPenaltyAmount().doubleValue() : 0);
+                c15.setCellStyle((dto.getPenaltyAmount() != null && dto.getPenaltyAmount().signum() > 0) ? penaltyStyle : rowStyle);
+                Cell c16 = row.createCell(16); c16.setCellValue(dto.getFinalSalary() != null ? dto.getFinalSalary().doubleValue() : 0);
                 c16.setCellStyle(salaryStyle);
             }
 

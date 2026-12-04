@@ -61,7 +61,7 @@ public class BranchController {
     @PostMapping
     @PreAuthorize("hasAuthority('org:write')")
     @Operation(summary = "Tạo mới chi nhánh doanh nghiệp (Chỉ ADMIN)")
-    public ResponseEntity<ApiResponse<BranchResponseDTO>> createBranch(@RequestBody BranchRequestDTO request) {
+    public ResponseEntity<ApiResponse<BranchResponseDTO>> createBranch(@jakarta.validation.Valid @RequestBody BranchRequestDTO request) {
         BranchResponseDTO created = branchService.createBranch(request);
         return ResponseEntity.ok(ApiResponse.success("Tạo mới chi nhánh thành công", created));
     }
@@ -71,7 +71,7 @@ public class BranchController {
     @Operation(summary = "Cập nhật thông tin chi nhánh (Chỉ ADMIN)")
     public ResponseEntity<ApiResponse<BranchResponseDTO>> updateBranch(
             @PathVariable("id") Long id,
-            @RequestBody BranchRequestDTO request) {
+            @jakarta.validation.Valid @RequestBody BranchRequestDTO request) {
         BranchResponseDTO updated = branchService.updateBranch(id, request);
         return ResponseEntity.ok(ApiResponse.success("Cập nhật chi nhánh thành công", updated));
     }

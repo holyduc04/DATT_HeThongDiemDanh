@@ -252,7 +252,9 @@ public class LeaveAndCorrectionApprovalTest {
 
         mockMvc.perform(post("/api/v1/shift-requests/5/approve"))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("không được tự phê duyệt")));
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("không được tự duyệt")));
+        verify(shiftChangeRequestRepository, never()).save(any());
+        verify(approvalDecisionRepository, never()).save(any());
     }
 
     @Test

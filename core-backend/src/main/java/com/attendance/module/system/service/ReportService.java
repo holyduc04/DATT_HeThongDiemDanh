@@ -303,8 +303,8 @@ public class ReportService {
         if (shiftId != null) {
             records = records.stream()
                     .filter(a -> a.getUser() != null
-                            && a.getUser().getShift() != null
-                            && a.getUser().getShift().getId().equals(shiftId))
+                            && a.getShift() != null
+                            && a.getShift().getId().equals(shiftId))
                     .toList();
         }
 
@@ -318,7 +318,7 @@ public class ReportService {
     public com.attendance.module.payroll.dto.PayrollPeriodResponseDTO getPayrollPeriodDetails(int month, int year, Long tenantId, Collection<Long> visibleUserIds) {
         if (usesRevisionPayroll(month, year)) {
             List<PayrollResponseDTO> records = revisionPayroll(month, year, visibleUserIds);
-            long total = records.stream().mapToLong(r -> r.getFinalSalary() == null ? 0 : r.getFinalSalary()).sum();
+            var total = records.stream().map(r -> r.getFinalSalary() == null ? java.math.BigDecimal.ZERO : r.getFinalSalary()).reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
             String state = jdbc.queryForObject("""
                     SELECT r.state FROM payroll_revisions r
                     JOIN payroll_runs run ON run.id = r.run_id
@@ -396,8 +396,8 @@ public class ReportService {
         // 1. Tính toán bảng lương toàn bộ nhân viên thuộc tenant
         var allTenantUserIds = userRepository.findAll().stream().map(com.attendance.module.auth.model.User::getId).toList();
         var records = generateMonthlyPayroll(month, year, tenantId, allTenantUserIds);
-        long totalFund = records.stream().mapToLong(r -> r.getFinalSalary() != null ? r.getFinalSalary() : 0L).sum();
-        long totalPenalty = records.stream().mapToLong(r -> r.getPenaltyAmount() != null ? r.getPenaltyAmount() : 0L).sum();
+        long totalFund = records.stream().mapToLong(r -> r.getFinalSalary() != null ? r.getFinalSalary().longValueExact() : 0L).sum();
+        long totalPenalty = records.stream().mapToLong(r -> r.getPenaltyAmount() != null ? r.getPenaltyAmount().longValueExact() : 0L).sum();
 
         com.attendance.module.payroll.model.PayrollPeriod period = periodOpt.orElseGet(() -> com.attendance.module.payroll.model.PayrollPeriod.builder()
                 .month(month)
@@ -422,25 +422,25 @@ public class ReportService {
                         .employeeCode(r.getEmployeeCode() != null ? r.getEmployeeCode() : "")
                         .fullName(r.getFullName())
                         .department(r.getDepartment())
-                        .baseSalary(r.getBaseSalary())
-                        .insuranceSalary(r.getInsuranceSalary() != null ? r.getInsuranceSalary() : 0L)
-                        .responsibilityAllowance(r.getResponsibilityAllowance() != null ? r.getResponsibilityAllowance() : 0L)
-                        .otherAllowance(r.getOtherAllowance() != null ? r.getOtherAllowance() : 0L)
-                        .sundaySalary(r.getSundaySalary() != null ? r.getSundaySalary() : 0L)
-                        .totalIncome(r.getTotalIncome() != null ? r.getTotalIncome() : 0L)
-                        .advanceAmount(r.getAdvanceAmount() != null ? r.getAdvanceAmount() : 0L)
-                        .insuranceDeduction(r.getInsuranceDeduction() != null ? r.getInsuranceDeduction() : 0L)
+                        .baseSalary((r.getBaseSalary() == null ? null : r.getBaseSalary().longValueExact()))
+                        .insuranceSalary(r.getInsuranceSalary() != null ? (r.getInsuranceSalary() == null ? null : r.getInsuranceSalary().longValueExact()) : 0L)
+                        .responsibilityAllowance(r.getResponsibilityAllowance() != null ? (r.getResponsibilityAllowance() == null ? null : r.getResponsibilityAllowance().longValueExact()) : 0L)
+                        .otherAllowance(r.getOtherAllowance() != null ? (r.getOtherAllowance() == null ? null : r.getOtherAllowance().longValueExact()) : 0L)
+                        .sundaySalary(r.getSundaySalary() != null ? (r.getSundaySalary() == null ? null : r.getSundaySalary().longValueExact()) : 0L)
+                        .totalIncome(r.getTotalIncome() != null ? (r.getTotalIncome() == null ? null : r.getTotalIncome().longValueExact()) : 0L)
+                        .advanceAmount(r.getAdvanceAmount() != null ? (r.getAdvanceAmount() == null ? null : r.getAdvanceAmount().longValueExact()) : 0L)
+                        .insuranceDeduction(r.getInsuranceDeduction() != null ? (r.getInsuranceDeduction() == null ? null : r.getInsuranceDeduction().longValueExact()) : 0L)
                         .standardDays(r.getStandardDays())
                         .paidDays(r.getPaidDays())
                         .lateDays(r.getLateDays())
                         .earlyLeaveDays(r.getEarlyLeaveDays())
                         .absentDays(r.getAbsentDays())
                         .totalOtHours(r.getTotalOtHours())
-                        .otSalary(r.getOtSalary())
-                        .dailyRate(r.getDailyRate())
-                        .penaltyAmount(r.getPenaltyAmount())
-                        .actualSalary(r.getActualSalary())
-                        .finalSalary(r.getFinalSalary())
+                        .otSalary((r.getOtSalary() == null ? null : r.getOtSalary().longValueExact()))
+                        .dailyRate((r.getDailyRate() == null ? null : r.getDailyRate().longValueExact()))
+                        .penaltyAmount((r.getPenaltyAmount() == null ? null : r.getPenaltyAmount().longValueExact()))
+                        .actualSalary((r.getActualSalary() == null ? null : r.getActualSalary().longValueExact()))
+                        .finalSalary(r.getFinalSalary() == null ? null : r.getFinalSalary().longValueExact())
                         .build();
                 payrollSnapshotRepository.save(snapshot);
             }
@@ -499,20 +499,20 @@ public class ReportService {
                 WHERE l.payroll_revision_id = ?
                 """ + scopeSql + " ORDER BY u.full_name", (rs, row) -> {
                     Long userId = rs.getLong(1);
-                    long base = rs.getBigDecimal(5).longValue();
-                    long allowance = rs.getBigDecimal(6).longValue();
-                    long ot = rs.getBigDecimal(8).longValue();
+                    var base = rs.getBigDecimal(5);
+                    var allowance = rs.getBigDecimal(6);
+                    var ot = rs.getBigDecimal(8);
                     return PayrollResponseDTO.builder()
                             .userId(userId).employeeCode(rs.getString(2)).fullName(rs.getString(3))
                             .department(rs.getString(4)).baseSalary(base)
                             .responsibilityAllowance(allowance).otherAllowance(0L)
-                            .insuranceSalary(rs.getBigDecimal(7).longValue())
-                            .totalIncome(base + allowance).standardDays(rs.getInt(14))
+                            .insuranceSalary(rs.getBigDecimal(7))
+                            .totalIncome(base.add(allowance)).standardDays(rs.getInt(14))
                             .paidDays(rs.getDouble(13)).sundaySalary(0L).otSalary(ot)
-                            .totalOtHours(0).penaltyAmount(0L).advanceAmount(rs.getBigDecimal(12).longValue())
-                            .insuranceDeduction(rs.getBigDecimal(10).longValue())
-                            .actualSalary(base + allowance + ot)
-                            .finalSalary(rs.getBigDecimal(11).longValue()).build();
+                            .totalOtHours(0).penaltyAmount(0L).advanceAmount(rs.getBigDecimal(12))
+                            .insuranceDeduction(rs.getBigDecimal(10))
+                            .actualSalary(base.add(allowance).add(ot))
+                            .finalSalary(rs.getBigDecimal(11)).build();
                 }, queryArgs.toArray());
     }
 }

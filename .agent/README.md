@@ -4,7 +4,7 @@ Bộ tài liệu này là nguồn hướng dẫn làm việc thống nhất cho 
 
 ## Phạm vi hệ thống
 
-- `core-backend/`: Spring Boot 3.2.5, Java 21, port `8080`, cung cấp REST API và frontend tĩnh legacy.
+- `core-backend/`: Spring Boot 3.5.16, Java 25 LTS, port `8080`, cung cấp REST API và frontend tĩnh legacy.
 - `frontend/`: React + Vite, port mặc định `5173`, giao diện quản trị và nhân viên.
 - `ai-face-service/`: Flask + `face_recognition`, port `5000`, xác minh khuôn mặt/liveness.
 - MySQL 8: dữ liệu nghiệp vụ, người dùng, chấm công, nghỉ phép, metadata.

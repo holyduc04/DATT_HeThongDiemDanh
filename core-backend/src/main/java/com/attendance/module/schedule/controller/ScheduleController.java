@@ -18,10 +18,12 @@ import com.attendance.module.schedule.repository.ShiftRepository;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.schedule.repository.UserShiftScheduleRepository;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.format.annotation.DateTimeFormat;
 import jakarta.validation.Valid;
 
 import java.sql.Date;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.LinkedHashSet;
 import java.util.Optional;
@@ -66,7 +68,9 @@ public class ScheduleController {
     }
 
     @GetMapping
-    public ApiResponse<List<ScheduleResponseDTO>> getSchedules(@RequestParam Date startDate, @RequestParam Date endDate) {
+    public ApiResponse<List<ScheduleResponseDTO>> getSchedules(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate) {
         User currentUser = authenticatedUserService.getCurrentUser();
         Long currentUserId = currentUser.getId();
         // Lịch ca của phòng chỉ mở qua grant schedule:read (Trưởng phòng trở lên) hoặc schedule:assign (người phân ca).
@@ -77,7 +81,8 @@ public class ScheduleController {
         if (dataScopeService.canAccessUser(currentUserId, "schedule:read_own")) {
             visibleUserIds.add(currentUserId);
         }
-        List<UserShiftSchedule> schedules = scheduleRepository.findByUserIdInAndScheduleDateBetween(visibleUserIds, startDate, endDate);
+        List<UserShiftSchedule> schedules = scheduleRepository.findByUserIdInAndScheduleDateBetween(
+                visibleUserIds, Date.valueOf(startDate), Date.valueOf(endDate));
         
         List<ScheduleResponseDTO> response = schedules.stream().map(s -> ScheduleResponseDTO.builder()
                 .id(s.getId())
@@ -150,12 +155,13 @@ public class ScheduleController {
 
     @DeleteMapping
     @org.springframework.transaction.annotation.Transactional
-    public ApiResponse<Void> deleteSchedule(@RequestParam Long userId, @RequestParam Date scheduleDate,
+    public ApiResponse<Void> deleteSchedule(@RequestParam Long userId,
+                                            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate scheduleDate,
                                             @RequestParam Long shiftId) {
         if (!dataScopeService.canAccessUser(userId, "schedule:assign")) {
             throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền xóa lịch của nhân viên này");
         }
-        Optional<UserShiftSchedule> existing = scheduleRepository.findByUserIdAndScheduleDateAndShiftId(userId, scheduleDate, shiftId);
+        Optional<UserShiftSchedule> existing = scheduleRepository.findByUserIdAndScheduleDateAndShiftId(userId, Date.valueOf(scheduleDate), shiftId);
         if (existing.isPresent()) {
             UserShiftSchedule sched = existing.get();
             scheduleRepository.delete(sched);

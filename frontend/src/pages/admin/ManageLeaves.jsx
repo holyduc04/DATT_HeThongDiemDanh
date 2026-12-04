@@ -23,7 +23,7 @@ export const ManageLeaves = () => {
   const canApproveShifts = hasPermission('shift:swap_approve');
   const canApplyShiftChange = canApproveShifts && hasPermission('schedule:assign');
   const canManagePolicy = hasPermission('leave:policy_manage');
-  const canViewLeaves = hasAnyPermission(['leave:read', 'leave:read_all', 'leave:read_scope', 'leave:approve', 'leave:approve_ot', 'leave:policy_manage']);
+  const canViewLeaves = hasAnyPermission(['leave:read_all', 'leave:read_scope', 'leave:approve', 'leave:approve_ot']);
   const availableTabs = [
     ...(canViewLeaves ? ['leaves'] : []),
     ...(canApproveShifts ? ['shift_changes'] : []),
@@ -488,8 +488,8 @@ export const ManageLeaves = () => {
                             </td>
                             <td className="py-3 px-2 sm:px-3 text-right whitespace-nowrap">
                               {sc.status === REQUEST_STATUS.PENDING ? (
-                                isSelfRequest(sc) ? (
-                                  <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-500 border border-slate-200" title="Cấm tự phê duyệt đơn của chính mình">
+                                (isSelfRequest(sc) || (currentUserId && String(sc.targetUserId) === currentUserId)) ? (
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-500 border border-slate-200" title="Người tham gia đổi ca không được tự phê duyệt đơn">
                                     Đơn của bạn - Chờ cấp trên duyệt
                                   </span>
                                 ) : canApplyShiftChange && (!sc.targetUserId || sc.peerAccepted) ? (

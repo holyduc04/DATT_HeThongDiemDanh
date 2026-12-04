@@ -23,6 +23,7 @@ import java.util.Set;
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtUtils jwtUtils;
+    private final com.attendance.module.auth.repository.UserRepository userRepository;
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
@@ -50,6 +51,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
             // Từ chối cả token cũ của vai trò nền tảng đã ngừng sử dụng.
             if (status == null || AccountStatus.fromValue(status) == AccountStatus.INACTIVE
+                    || userId == null || userRepository.findById(userId)
+                        .map(u -> u.getStatus() != AccountStatus.ACTIVE).orElse(true)
                     || "ROLE_SUPER_ADMIN".equals(role) || roles.contains("ROLE_SUPER_ADMIN")) {
                 response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
                 response.setContentType("application/json;charset=UTF-8");

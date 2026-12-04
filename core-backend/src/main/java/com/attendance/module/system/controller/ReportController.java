@@ -52,8 +52,8 @@ public class ReportController {
 
     @GetMapping("/download")
     public ResponseEntity<InputStreamResource> downloadReport(
-            @RequestParam Date startDate,
-            @RequestParam Date endDate,
+            @RequestParam @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) LocalDate endDate,
             @RequestParam(required = false) String department,
             @RequestParam(required = false) Long shiftId,
             @RequestParam(required = false) Long userId) throws IOException {
@@ -66,8 +66,11 @@ public class ReportController {
             targetDepartment = null;
         }
 
-        var stream = reportService.exportAttendanceReport(startDate, endDate, targetDepartment, shiftId,
-                dataScopeService.currentTenantId(), dataScopeService.visibleUserIds("attendance:read"));
+        if (endDate.isBefore(startDate)) throw new AppException(ErrorCode.VALIDATION_FAILED, "Ngày kết thúc phải sau ngày bắt đầu");
+        var visible = visibleUsers("report:export", "attendance:export");
+        if (userId != null) visible.retainAll(java.util.Set.of(userId));
+        var stream = reportService.exportAttendanceReport(Date.valueOf(startDate), Date.valueOf(endDate), targetDepartment, shiftId,
+                dataScopeService.currentTenantId(), visible);
 
         String filename = "BaoCaoChamCong_" + startDate + "-" + endDate + ".xlsx";
 
@@ -90,7 +93,10 @@ public class ReportController {
                 : LocalDate.now();
         java.sql.Date sqlDate = java.sql.Date.valueOf(queryDate);
 
-        java.util.Set<Long> visibleUserIds = dataScopeService.visibleUserIds("attendance:read");
+        java.util.Set<Long> visibleUserIds = new java.util.LinkedHashSet<>();
+        for (String permission : List.of("attendance:read", "attendance:read_all", "attendance:read_dept", "attendance:read_scope")) {
+            visibleUserIds.addAll(dataScopeService.visibleUserIds(permission));
+        }
         if (userId != null) {
             visibleUserIds.retainAll(java.util.Set.of(userId));
         }
@@ -102,8 +108,8 @@ public class ReportController {
             Long shiftId = Long.parseLong(shiftIdParam);
             records = records.stream()
                     .filter(a -> a.getUser() != null
-                            && a.getUser().getShift() != null
-                            && a.getUser().getShift().getId().equals(shiftId))
+                            && a.getShift() != null
+                            && a.getShift().getId().equals(shiftId))
                     .toList();
         }
 
@@ -294,13 +300,13 @@ public class ReportController {
 
         User loggedInUser = authenticatedUserService.getCurrentUser();
         java.util.Set<String> perms = rbacService.getPermissionsForUser(loggedInUser);
-        boolean canViewPayroll = perms.contains("payroll:read_all") || perms.contains("payroll:calculate");
+        boolean canViewPayroll = List.of("payroll:read_all", "payroll:calculate", "payroll:verify", "payroll:hr_confirm", "payroll:approve").stream().anyMatch(perms::contains);
         if (!canViewPayroll) {
             throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền xem bảng lương!");
         }
 
         com.attendance.module.payroll.dto.PayrollPeriodResponseDTO periodDetails = reportService.getPayrollPeriodDetails(
-                month, year, dataScopeService.currentTenantId(), dataScopeService.visibleUserIds("payroll:read_all"));
+                month, year, dataScopeService.currentTenantId(), visibleUsers("payroll:read_all", "payroll:calculate", "payroll:verify", "payroll:hr_confirm", "payroll:approve"));
 
         return ApiResponse.success(periodDetails);
     }
@@ -332,7 +338,7 @@ public class ReportController {
 
         List<PayrollResponseDTO> payrollList = reportService.getPayrollPeriodDetails(
                 month, year, dataScopeService.currentTenantId(),
-                dataScopeService.visibleUserIds("payroll:read_all")).getRecords();
+                visibleUsers("payroll:export")).getRecords();
 
         var stream = reportService.exportPayrollReport(payrollList, month, year);
 
@@ -343,5 +349,10 @@ public class ReportController {
                 .contentType(
                         MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
                 .body(new InputStreamResource(stream));
+    }
+    private java.util.Set<Long> visibleUsers(String... permissions) {
+        var visible = new java.util.LinkedHashSet<Long>();
+        for (String permission : permissions) visible.addAll(dataScopeService.visibleUserIds(permission));
+        return visible;
     }
 }

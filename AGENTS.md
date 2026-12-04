@@ -10,7 +10,7 @@
 - Mọi thay đổi Issue Loop phải cập nhật `CHANGELOG.md` tương ứng.
 
 - Mọi phản hồi cho user PHẢI bằng tiếng Việt.
-- Đồ án chấm công + nhận diện khuôn mặt: `core-backend/` (Spring Boot 3.2.5, Java 21, port 8080, gồm cả frontend tĩnh) + `ai-face-service/` (Flask + `face_recognition`, port 5000) + MySQL 8.
+- Đồ án chấm công + nhận diện khuôn mặt: `core-backend/` (Spring Boot 3.5.16, Java 25 LTS, port 8080, gồm cả frontend tĩnh) + `ai-face-service/` (Flask + `face_recognition`, port 5000) + MySQL 8.
 
 ## 1. Project Memory (Bắt buộc)
 
@@ -220,5 +220,3 @@ Khi bắt đầu đề xuất, lập kế hoạch hoặc báo cáo thực hiện
   2. Output cụ thể mong muốn (giao diện hiển thị gì, API xử lý ra sao, dữ liệu thay đổi thế nào).
   3. Các ràng buộc hoặc edge-case có thể phát sinh.
 - **Quy tắc xác nhận kế hoạch trước khi code:** Sau khi đã thống nhất nội dung triển khai, Agent **BẮT BUỘC** phải tóm tắt lại cho người dùng toàn bộ danh sách các hạng mục cụ thể cần triển khai (những gì sẽ làm, file/module nào sẽ thay đổi). **CHỈ KHI NGƯỜI DÙNG XÁC NHẬN ĐỒNG Ý MỚI ĐƯỢC PHÉP BẮT TAY VÀO TRIỂN KHAI.**
-
-

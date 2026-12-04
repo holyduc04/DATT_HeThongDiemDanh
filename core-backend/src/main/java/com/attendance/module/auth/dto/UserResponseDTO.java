@@ -57,6 +57,31 @@ public class UserResponseDTO {
         return fromEntity(user, true, false);
     }
 
+    /** Fields needed by personnel search and onboarding confirmation. */
+    public static UserResponseDTO fromEntityCore(User user) {
+        if (user == null) return null;
+        return UserResponseDTO.builder()
+                .id(user.getId())
+                .fullName(user.getFullName())
+                .email(user.getEmail())
+                .department(user.getDepartment())
+                .departmentId(user.getDepartmentEntity() == null ? null : user.getDepartmentEntity().getId())
+                .departmentCode(user.getDepartmentEntity() == null ? null : user.getDepartmentEntity().getDepartmentCode())
+                .role(user.getRole())
+                .jobTitle(user.getJobTitle())
+                .jobTitleId(user.getJobTitleEntity() == null ? null : user.getJobTitleEntity().getId())
+                .avatarPath(user.getAvatarPath())
+                .shiftId(user.getShift() == null ? null : user.getShift().getId())
+                .shiftName(user.getShift() == null ? null : user.getShift().getShiftName())
+                .branchId(user.getBranch() == null ? null : user.getBranch().getId())
+                .branchName(user.getBranch() == null ? null : user.getBranch().getBranchName())
+                .branchCode(user.getBranch() == null ? null : user.getBranch().getBranchCode())
+                .status(user.getStatus() == null ? null : user.getStatus().value())
+                .employeeCode(user.getEmployeeCode())
+                .hasFaceEnrolled(user.getFaceEncoding() != null && !user.getFaceEncoding().isBlank())
+                .build();
+    }
+
     // --- HÀM MAPPER FIELD PROJECTION BẢO VỆ DỮ LIỆU NHẠY CẢM ---
     public static UserResponseDTO fromEntity(User user, boolean canViewSalary, boolean canViewFullBank) {
         if (user == null) {

@@ -23,7 +23,7 @@ export const ManageUsers = () => {
   const location = useLocation();
   const portalBase = `/${location.pathname.split('/')[1]}`;
   const { hasPermission } = useAuth();
-  const canCreateUser = hasPermission('user:create') && portalBase === '/hr';
+  const canCreateUser = (hasPermission('user:create') || hasPermission('user:onboard')) && portalBase === '/hr';
   const canUpdateUser = hasPermission('user:update');
   const canDeleteUser = hasPermission('user:delete');
   const canResetPassword = hasPermission('user:reset_password');

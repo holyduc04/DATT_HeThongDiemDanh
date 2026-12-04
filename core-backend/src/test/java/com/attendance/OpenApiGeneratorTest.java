@@ -1,6 +1,7 @@
 package com.attendance;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -16,6 +17,9 @@ import java.nio.file.Paths;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -37,6 +41,37 @@ public class OpenApiGeneratorTest {
                 .andExpect(status().isOk())
                 .andReturn();
         String jsonRaw = jsonResult.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        JsonNode document = objectMapper.readTree(jsonRaw);
+        assertEquals("#/components/schemas/PolicyRequest", document.at(
+                "/paths/~1api~1v1~1policies/post/requestBody/content/application~1json/schema/$ref").asText());
+        assertTrue(document.at("/components/schemas/PolicyRequest/properties/title").isObject());
+        assertFalse(document.at("/components/schemas/PolicyRequest/properties/holidayName").isObject());
+        assertTrue(document.at("/paths/~1api~1v1~1admin~1face~1extract/post/requestBody/content/multipart~1form-data").isObject());
+        for (JsonNode parameter : document.at("/paths/~1api~1v1~1reports~1download/get/parameters")) {
+            if (java.util.Set.of("startDate", "endDate").contains(parameter.path("name").asText()))
+                assertEquals("date", parameter.at("/schema/format").asText());
+        }
+        assertEquals("#/components/schemas/JobTitleRequest", document.at(
+                "/paths/~1api~1v1~1job-titles/post/requestBody/content/application~1json/schema/$ref").asText());
+        assertEquals("#/components/schemas/ApiResponseJobTitleResponse", document.at(
+                "/paths/~1api~1v1~1job-titles/post/responses/200/content/*~1*/schema/$ref").asText());
+        assertTrue(document.at("/components/schemas/JobTitleRequest/properties/titleCode").isObject());
+        assertTrue(document.at("/components/schemas/JobTitleResponse/properties/titleName").isObject());
+        assertFalse(document.at("/components/schemas/JobTitleRequest/properties/defaultRole").isObject());
+        assertFalse(document.at("/components/schemas/JobTitleResponse/properties/defaultRole").isObject());
+        assertTrue(document.at("/components/schemas/AllowancePolicy/properties/domain").isObject());
+        assertTrue(document.at("/components/schemas/AllowanceRuleView/properties/domain").isObject());
+        assertEquals("date", document.at("/paths/~1api~1v1~1schedules/get/parameters/0/schema/format").asText());
+        assertEquals("date", document.at("/paths/~1api~1v1~1schedules/get/parameters/1/schema/format").asText());
+        assertEquals("date", document.at("/paths/~1api~1v1~1schedules/delete/parameters/1/schema/format").asText());
+        assertTrue(document.at("/components/schemas/DepartmentMemberResponseDTO/properties/fullName").isObject());
+        assertFalse(document.at("/components/schemas/DepartmentMemberResponseDTO/properties/citizenId").isObject());
+        assertEquals("#/components/schemas/ApiResponseRemoteAttendanceResponseDTO", document.at(
+                "/paths/~1api~1v1~1attendance~1remote-check-in/post/responses/200/content/*~1*/schema/$ref").asText());
+        assertEquals("#/components/schemas/ApiResponseAttendanceCorrectionResponseDTO", document.at(
+                "/paths/~1api~1v1~1corrections~1submit/post/responses/200/content/*~1*/schema/$ref").asText());
+        assertEquals("#/components/schemas/ApiResponseListAttendanceCorrectionResponseDTO", document.at(
+                "/paths/~1api~1v1~1corrections~1my-requests/get/responses/200/content/*~1*/schema/$ref").asText());
         Object jsonNode = objectMapper.readValue(jsonRaw, Object.class);
         String jsonPretty = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(jsonNode);
 

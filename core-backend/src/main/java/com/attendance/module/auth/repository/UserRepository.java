@@ -48,6 +48,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
     long countByDepartmentEntityId(Long departmentId);
 
     java.util.List<User> findByDepartmentEntityId(Long departmentId);
+    java.util.List<User> findByJobTitleEntityId(Long jobTitleId);
 
     java.util.List<User> findByBranchId(Long branchId);
 

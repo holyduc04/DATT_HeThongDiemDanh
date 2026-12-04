@@ -1,12 +1,13 @@
 const ROLE_LABELS = {
   ROLE_ADMIN: 'Quản trị viên IT',
+  ROLE_INTERN: 'Thực tập sinh',
   ROLE_HR_OFFICER: 'Chuyên viên Nhân sự (HR)',
   ROLE_PAYROLL_OFFICER: 'Kế toán Tiền lương (Payroll)',
   ROLE_HR_PAYROLL: 'Kế toán Tiền lương (Payroll)',
   ROLE_EXECUTIVE: 'Ban Giám Đốc',
   ROLE_DIRECTOR: 'Giám đốc',
   ROLE_LINE_MANAGER: 'Trưởng phòng ban',
-  ROLE_MANAGER: 'Quản lý',
+  ROLE_MANAGER: 'Trưởng phòng',
   ROLE_SPECIALIST: 'Chuyên viên',
   ROLE_STAFF: 'Nhân viên',
   ROLE_EMPLOYEE: 'Nhân viên',
@@ -19,6 +20,7 @@ const DEPARTMENT_DOMAIN_LABELS = {
   BUSINESS: 'Kinh doanh và vận hành',
   TECH: 'Kỹ thuật và công nghệ',
 };
+const ALLOWANCE_DOMAIN_LABELS = { ALL: 'Toàn công ty', ...DEPARTMENT_DOMAIN_LABELS };
 
 const POLICY_VISIBILITY_LABELS = {
   PUBLIC: 'Công khai',
@@ -311,9 +313,11 @@ const labelFrom = (labels, value) => labels[value] || 'Chưa xác định';
 
 export const getRoleLabel = (value) => labelFrom(ROLE_LABELS, value);
 export const getDepartmentDomainLabel = (value) => labelFrom(DEPARTMENT_DOMAIN_LABELS, value);
+export const getAllowanceDomainLabel = (value) => labelFrom(ALLOWANCE_DOMAIN_LABELS, value);
 export const getPolicyVisibilityLabel = (value) => labelFrom(POLICY_VISIBILITY_LABELS, value);
 export const getPermissionLabel = (value) => labelFrom(PERMISSION_LABELS, value);
 export const DEPARTMENT_DOMAIN_OPTIONS = Object.entries(DEPARTMENT_DOMAIN_LABELS).map(([value, label]) => ({ value, label }));
+export const ALLOWANCE_DOMAIN_OPTIONS = Object.entries(ALLOWANCE_DOMAIN_LABELS).map(([value, label]) => ({ value, label }));
 export const getAccountStatusLabel = (value) => labelFrom(ACCOUNT_STATUS_LABELS, value);
 export const getAnnualLeaveCategoryLabel = (value) => labelFrom(ANNUAL_LEAVE_CATEGORY_LABELS, value);
 export const getRequestStatusLabel = (value) => labelFrom(REQUEST_STATUS_LABELS, value);

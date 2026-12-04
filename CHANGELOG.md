@@ -1,5 +1,241 @@
 # Changelog
 
+2026-12-03 ; Documentation - Chốt bằng chứng kiểm thử bổ sung và các điểm chặn
+
+#### Mô tả:
+- Cập nhật báo cáo remaining-role-domain-flow-2026-12-02.md, permission-ui-matrix và trạng thái QA khuôn mặt.
+- Hoàn tất quan sát UI ngân hàng, policies, 6 route quản trị và phiếu lương tháng 10; đối chiếu 12 dòng lương/segment, thử 6 request phân ca đồng thời và duyệt OT nối tiếp ca đêm.
+- Ghi IL-112 file báo cáo rỗng, IL-113 tập phòng inactive khi khóa công; cập nhật recurrence IL-096 (6), IL-100 (1), IL-104 (2), IL-110 (1), giữ IL-111 Open. Các bản sửa cũ không bị coi là thất bại lại khi lỗi nằm ở endpoint/boundary khác.
+
+#### Notes:
+- Chỉ ghi dữ liệu trên QA, không sửa application hoặc cấp thêm grant. Hậu kiểm 80 bảng nguồn ngày 02/12 và 03/12 đều không thay đổi.
+- 200/XLSX hợp lệ không chứng minh file có dữ liệu; báo cáo phân biệt pass, lỗi, bị chặn và chưa kiểm. Không tạo trạng thái PAID/chứng từ ngân hàng bằng SQL.
+
+#### Pending:
+- Chờ ảnh user để kiểm trích xuất/đăng ký; camera/liveness/GPS cần bằng chứng riêng. Chi/UNC/ngân hàng/PAID và điều chỉnh sau chi vẫn bị chặn; các lỗi được ghi để sửa ở task tiếp theo.
+
+2026-12-02 ; Documentation - Tiếp tục kiểm thử các luồng còn thiếu theo role/domain
+
+#### Mô tả:
+- Khôi phục QA remaining_flow_qa_20261128, giữ bằng chứng trước gián đoạn và đăng nhập mới 20 actor.
+- Tạo báo cáo remaining-role-domain-flow-2026-12-02.md; kiểm bổ sung role CRUD với scope hợp lệ, quyền sửa/xóa nhân sự và lỗi input tổ chức/nhân sự.
+- Ghi IL-111: tọa độ hoặc chức danh tham chiếu sai trả 500 và lộ SQL.
+
+#### Notes:
+- Chỉ thao tác ghi trên clone; không sửa application hay cấp quyền để vượt gate. User đồng ý phối hợp camera thật; chưa có kết quả camera.
+
+#### Pending:
+- Hoàn tất UI, đối chiếu file xuất/số liệu, liên kết lịch–công–lương và camera; giữ rõ các điểm chặn ký/chi/PAID.
+
+2026-11-28 ; Fix - Quyền lương/chế độ theo role-domain và hậu kiểm local
+
+#### Mô tả:
+- Thêm script refresh_payroll_role_grants_20261128.mjs có guard database/cohort, backup, đối chiếu identity/catalog trước/sau; provision lại 10 actor bằng API chính thức.
+- Cập nhật báo cáo lương/chế độ, permission-ui-matrix, memory phân quyền và sequence diagram theo chuỗi quản lý công → maker → checker → HR → CEO.
+- Issue Loop: IL-109 Resolved sau test/runtime; IL-096 cập nhật boundary lương, giữ Open/Recurrence 5. Ghi IL-110 mới về phần lẻ VND chặn lập chi; giữ guard toàn công ty và guard tài chính.
+
+#### Notes:
+- 18 test backend, 1 test preview frontend đạt; build và deploy backend/frontend local. QA kỳ 10 đạt APPROVED bằng 4 actor riêng.
+- Source: 20 login/quyền khớp QA, 39 request đọc qua frontend đạt, 7 cổng đổi mật khẩu giữ nguyên. Hash 80 bảng chỉ đổi audit_logs/authority_sources/permission_grants/user_role_levels; dữ liệu nghiệp vụ, credential và catalog không đổi.
+- Bằng chứng và backup private trong .local-backups/payroll-fix-qa-20261128 và payroll-grant-fix-20261128; không commit secret/token/dump.
+
+#### Pending:
+- IL-110 cần xử lý quy tắc làm tròn trước duyệt. Chưa xác minh trọn chuỗi chi/UNC/PAID; tạm ứng QA thiếu tài khoản nhận và cấu hình khóa ngân hàng. Không dùng chứng từ giả để ghi nhận đã chi.
+
+2026-11-28 ; Documentation - Hoàn tất hậu kiểm giao diện lương/chế độ và ghi nhận lỗi validation
+
+#### Mô tả:
+- Tiếp tục task QA bắt đầu 27/11, giữ nguyên kết quả và clone; hoàn tất ma trận giao diện 20 tài khoản cá nhân và 12 trường hợp quản lý.
+- Payroll lưu hồ sơ bảo hiểm qua UI, đối chiếu API chính chủ; ghi nhận IL-109 khi enum không hợp lệ trả 500, và bổ sung bằng chứng IL-096 về các bước lương thiếu grant.
+- Hoàn tất báo cáo docs/testing/payroll-benefits-role-domain-flow-2026-11-28.md: 623 lượt gọi thuộc các nhóm kiểm tra chính, 32 trường hợp UI, các ca bị chặn được phân biệt với thành công. Hash 80 bảng nguồn không đổi; chỉ clone có hồ sơ QA mới.
+
+#### Notes:
+- Giữ nguyên mã ứng dụng và quyền tài khoản; không chuyển tiền thật, không tạo dữ liệu PAID bằng SQL.
+
+#### Pending:
+- Các bước tính/duyệt/chi lương chưa chạy trọn chuỗi do thiếu grant và revision tiền đề; chi tiết trong báo cáo kiểm thử.
+- IL-109 chưa sửa; cần sửa grant/policy IL-096 rồi nghiệm thu lại với kỳ công và revision hợp lệ.
+
+
+2026-11-27 ; Documentation - Kiểm thử toàn bộ lương và chế độ theo role/domain
+
+#### Mô tả:
+- Kiểm thử trên clone payroll_flow_qa_20261127 từ nguồn V83/20 tài khoản, giữ quyền hiện hành; ghi nhận IL-096 tái diễn tại tiền đề khóa công và các bước nghiệp vụ lương.
+- Báo cáo và bằng chứng gồm API, kiểm phạm vi dữ liệu, trạng thái DB và giao diện theo tài khoản.
+
+#### Notes:
+- Chỉ thao tác nghiệp vụ trên QA; không tạo trạng thái PAID/chứng từ ngân hàng giả hoặc thay quyền để vượt kiểm thử.
+
+#### Pending:
+- Kết quả đầy đủ và các bước bị chặn được ghi trong báo cáo kiểm thử lương/chế độ.
+
+
+2026-11-27 ; Fix - Khắc phục các lỗi trong báo cáo kiểm thử đơn từ
+
+#### Mô tả:
+- Sửa IL-092, IL-108 và boundary đơn từ của IL-096; đồng bộ memory, ma trận quyền, sơ đồ và báo cáo kiểm chứng.
+- Thêm script cấp lại grant cho 10 tài khoản hiện hành với kiểm danh tính database, sao lưu và bảo toàn catalog/role/domain/chức danh.
+- Đã deploy backend/frontend local, provision 10 tài khoản; 20 login/quyền khớp, 39 smoke qua proxy đạt. Hash 52 bảng chỉ 3 bảng cấp quyền thay đổi, định danh/cấp bổ nhiệm và nghiệp vụ giữ nguyên. 21 test backend đạt và form HR tạo → CEO duyệt đã kiểm trên Chrome.
+
+#### Notes:
+- User chốt HR/Payroll xử lý hồ sơ tạm ứng, giám đốc chi nhánh/CEO duyệt trong phạm vi tương ứng; trưởng phòng không duyệt tạm ứng.
+- Kiểm thử thao tác nghiệp vụ trên clone; nguồn chỉ nhận bản sửa và grant sau hậu kiểm.
+
+#### Pending:
+- Luồng đơn sau kỳ lương thành công cần fixture bảng lương PAID hợp lệ; không dựng trạng thái chi tiền bằng SQL.
+
+
+2026-11-27 ; Documentation - Kiểm thử luồng đơn từ theo system role và domain
+
+#### Mô tả:
+- Hoàn tất REQUESTS-ROLE-DOMAIN-QA-20261127 trên clone requests_flow_qa_20261127, giữ grant từ nguồn V83/20 tài khoản; báo cáo tại docs/testing/requests-role-domain-flow-2026-11-27.md.
+- Phạm vi gồm nghỉ/OT/giải trình/đổi ca, kiểm khả năng công tác theo contract; user xác nhận thêm đơn sau kỳ lương và tạm ứng.
+- Ghi IL-092 tái diễn: quyền chính sách của Admin IT vẫn mở danh sách đơn nghỉ của người khác.
+- Ghi IL-096 recurrence 4 ở đơn từ/tạm ứng và IL-108 mới về HTTP500 khi sai Content-Type; giữ nguyên grant và ứng dụng trong lúc kiểm thử.
+- Ma trận 212 request và các workflow nghỉ/quỹ phép/OT/giải trình/đổi ca/tạm ứng/đơn muộn; Chrome 20 actor × 3 route cá nhân, 8 quản lý, gửi/từ chối đơn và gửi tạm ứng bằng UI. Đồng bộ ma trận quyền và memory về giới hạn grant từng loại đơn.
+
+#### Notes:
+- Chỉ dữ liệu clone được dùng cho submit/decision; snapshot 52 bảng nguồn để hậu kiểm. Không sửa mã ứng dụng hoặc tăng quyền để vượt điểm chặn trong task QA.
+- Hash 52 bảng nguồn không đổi; nguồn vẫn 20 user, 4 đơn nghỉ/OT, 3 giải trình, 3 đổi ca, 1 tạm ứng. Không chạy unit/build vì không sửa ứng dụng; đã dừng hai container QA và giữ evidence riêng.
+
+#### Pending:
+- Cần sửa IL-092/096/108. Tạm ứng chưa qua bước duyệt; đơn sau kỳ lương chưa có fixture PAID/người ủy quyền; công tác chưa có contract riêng. Chưa nghiệm thu upload tệp, concurrency nghỉ/OT/tạm ứng và tác động tính lương/chi trả.
+
+2026-11-27 ; Changed - Khắc phục findings kiểm thử lịch và đổi ca theo role–domain
+
+#### Mô tả:
+- Xử lý IL-096 (boundary lịch), IL-070 (đơn đổi ca trùng), IL-104 (DELETE ngày) và IL-107 (tham số bắt buộc).
+- Đồng bộ policy, bằng chứng kiểm thử, Issue Loop và memory trong task SCHEDULE-ROLE-DOMAIN-FIX-20261127.
+- Thêm script refresh_schedule_role_grants_20261127.mjs có kiểm database/cohort/backup; sinh lại OpenAPI, cập nhật ma trận quyền và sequence diagram đổi ca.
+
+#### Notes:
+- Hậu kiểm trên clone trước khi áp dụng backend/grant cho nguồn; không đổi role/domain/chức danh của user.
+- Bản sửa lịch đã triển khai local: 18 test đạt; clone kiểm API/Chrome theo 20 actor và 8 quản lý, concurrency/rollback đạt; nguồn cấp lại grant 8 quản lý, 20 đăng nhập/auth-me, giữ 7 cổng mật khẩu bắt buộc. Users/lịch/đơn/catalog không đổi; role-level giữ giá trị nghiệp vụ, hàng bổ nhiệm được tạo lại theo service.
+
+#### Pending:
+- IL-104/107 Resolved; boundary lịch IL-096 và duplicate đổi ca IL-070 đã khắc phục. Các boundary ngoài lịch của IL-096/070 chưa được nghiệm thu trong task.
+
+2026-11-27 ; Documentation - Hoàn tất kiểm thử lịch làm việc và đề nghị đổi ca theo role-domain
+
+#### Mô tả:
+- Tạo clone schedule_flow_qa_20261126 từ nguồn V83/20 tài khoản; kiểm API theo grant/scope và luồng lịch cá nhân, phân/hủy ca, đổi ca.
+- Ghi IL-107 về query lịch thiếu tham số bắt buộc trả 500 thay vì lỗi request; phần GET đã sửa của IL-104 vẫn đạt.
+- Báo cáo `docs/testing/employee-schedule-role-domain-flow-2026-11-26.md`: 163 request ma trận, 98 request đổi ca, cập nhật/hủy lịch và Chrome 20 actor; thêm form gửi đơn và đồng nghiệp xác nhận qua UI.
+- IL-104 mở lại tại DELETE (GET vẫn đạt), IL-070 tái diễn đơn chờ trùng, IL-096 tăng Recurrence 3 do thiếu người duyệt đổi ca và quyền định nghĩa ca. Cập nhật ma trận role → UI với giới hạn nghiệm thu.
+
+#### Notes:
+- Chỉ ghi dữ liệu nghiệp vụ trên clone; không sửa code ứng dụng hoặc quyền hiện hành trong task QA.
+- 19 tài khoản nghiệp vụ xem đúng lịch chính chủ, Admin IT bị chặn route; tuần trước/sau, tuần trống, làm mới và mobile đạt. Nguồn 20 user/413 lịch/3 đơn giữ nguyên, fingerprint lịch không đổi; clone 20 user/434 lịch/7 đơn.
+
+#### Pending:
+- Sửa bốn nhóm findings rồi kiểm lại phê duyệt → cập nhật hai lịch; chưa nghiệm thu ca đêm/ca gãy, cạnh tranh, định biên và tác động công/lương vì cohort chưa có quyền tạo ca/duyệt đổi ca phù hợp.
+
+2026-11-26 ; Changed - Khắc phục findings kiểm thử chấm công role-domain
+
+#### Mô tả:
+- Thêm script cấp lại grant quản lý chấm công qua API với kiểm tra database V83, cohort 20 tài khoản, sao lưu trước ghi và hậu kiểm định danh/danh mục không đổi.
+- Cập nhật memory về scope quản lý chấm công và contract DTO; OpenAPI sinh từ backend.
+- Cập nhật báo cáo QA, ma trận role → UI và sơ đồ tuần tự cấp quyền/remote; đóng IL-106 và boundary tái diễn của IL-001, bổ sung bằng chứng phần chấm công IL-096. IL-088 tăng Recurrence 1, dùng target Docker riêng để tránh artifact host.
+
+#### Notes:
+- Giữ system role + domain + cấp bổ nhiệm là nền phân quyền; chức danh không tự nâng quyền.
+- Dữ liệu giao dịch QA chỉ ghi trên clone attendance_flow_qa_20261126.
+- 8/8 test đạt; 20 actor/120 request ma trận API, các workflow remote/giải trình và Chrome 11 actor đã kiểm. Nguồn đã backup, cập nhật backend và cấp lại 8 role appointment; 20 login/auth-me qua proxy 5173 đạt. Nguồn vẫn 20 tài khoản/6 chức danh/349 bản công; clone 357 bản công. JWT cũ cần đăng nhập lại, 7 tài khoản nguồn giữ cổng đổi mật khẩu lần đầu.
+
+#### Pending:
+- Face ID/GPS/liveness thực chưa nghiệm thu vì chưa enrollment; IL-096 vẫn mở cho workflow khác ngoài phạm vi chấm công. Chưa xác định process ghi class lỗi trên host của IL-088.
+
+2026-11-26 ; Documentation - Kiểm thử luồng chấm công theo 20 tài khoản role–domain
+
+#### Mô tả:
+- Kiểm API của 20 tài khoản trên clone V83 riêng, đối chiếu phạm vi lịch sử với DB và kiểm 21 lượt route qua Chrome cho 7 actor đại diện. Thử phân ca, đề nghị remote, giải trình, chặn gửi trùng, duyệt lại và sửa công người khác.
+- Thêm báo cáo `docs/testing/attendance-role-domain-flow-2026-11-26.md`; cập nhật ma trận UI và case memory khuôn mặt. Ghi IL-106 về mismatch permission đọc bảng công; IL-096 và IL-001 tăng Recurrence 2 với bằng chứng thiếu grant duyệt remote và response JSON đệ quy.
+
+#### Notes:
+- Không sửa code ứng dụng hoặc cấp lại grant. Nguồn giữ 20 tài khoản/349 bản công; clone có 20 tài khoản/350 bản công. CEO duyệt giải trình thành công và giờ vào đổi đúng trên clone; lịch sử cá nhân không lộ dòng khác chủ.
+- Face ID chưa được nghiệm thu thành công vì 20 tài khoản đều chưa enrollment; chỉ kiểm validation đầu vào.
+
+#### Pending:
+- Sửa IL-106, boundary serialization IL-001 và mapping workflow IL-096, rồi kiểm lại chuỗi chấm công đầy đủ; cần dữ liệu khuôn mặt hợp lệ và GPS thực cho Face ID.
+
+2026-11-26 ; Documentation - Hậu kiểm và đóng các lỗi luồng nhân sự theo role–domain
+
+#### Mô tả:
+- Cập nhật báo cáo QA, ma trận route/permission, project memory, sơ đồ tuần tự phân quyền và Issue Loop với kết quả sửa IL-102, IL-103, IL-104; ghi nhận và sửa IL-105 về HTTP 405. Bổ sung bằng chứng onboarding của IL-096.
+- Đối chiếu sáu nhóm tài khoản trên database clone: quyền đọc danh sách, dữ liệu tối thiểu, chặn chéo domain, ngày lịch ca và luồng form → tạo → danh sách. Clone có 27 tài khoản sau QA; database nguồn vẫn 20.
+
+#### Notes:
+- OpenAPI được sinh lại từ backend, không chỉnh file generated thủ công. Hai container ứng dụng local đã cập nhật; smoke read-only trên nguồn xác nhận 20 tài khoản và quyền HR/BUSINESS đúng. IL-096 vẫn mở vì chưa nghiệm thu tất cả workflow/scope role–domain; bốn issue lỗi cụ thể đã có verification.
+
+#### Pending:
+- Kiểm tiếp các workflow HR/Payroll, face enrollment và các route/action còn thiếu theo IL-096.
+
+2026-11-25 ; Documentation - Kiểm thử luồng nhân sự theo role và domain trên bản sao dữ liệu
+
+#### Mô tả:
+- Tạo bản sao database V83 để kiểm thử 6 nhóm tài khoản HR/đối chứng; đối chiếu đăng nhập, đổi mật khẩu, metadata, hồ sơ cá nhân, quyền tạo/đọc nhân sự, menu và route trên frontend QA.
+- Gửi form HR trọn lượt trên frontend QA và xác nhận hồ sơ mới đúng role/domain/chức danh; kiểm phân ca trên UI/API và scope đọc lịch. Ghi kết quả tại `docs/testing/hr-role-domain-flow-2026-11-25.md`.
+- Cập nhật ma trận quyền UI và Issue Loop IL-096 (tái diễn, Recurrence 1), IL-102 (preview quyền theo chức danh sai với role thực tế), IL-103 (API thành viên phòng ban lộ PII chéo domain) và IL-104 (OpenAPI lịch ca sai định dạng ngày runtime).
+
+#### Notes:
+- Nguồn `attendance_current` vẫn 20 tài khoản; mọi thao tác ghi nằm trong clone `attendance_hr_qa_20261125` (26 tài khoản sau QA). Quyền `user:onboard` cho HR manager/staff tạo hồ sơ được nhưng không mở được danh sách, gây đứt luồng sau lưu. Payload tự gán `ROLE_ADMIN` không nâng role.
+- Chrome DevTools CLI được phục hồi bằng `sessionId` riêng sau lỗi named pipe của phiên đầu. Sai lệch OpenAPI được ghi nhận, không sửa file generated thủ công.
+
+#### Pending:
+- Chốt quyền đọc và phạm vi dữ liệu cho nhân sự HR rồi sửa luồng sau lưu (IL-096); sửa preview dựa vào role + domain + cấp bổ nhiệm (IL-102).
+- Chặn/lược bớt PII ở API thành viên phòng ban (IL-103); sửa contract/validation lịch ca và sinh lại OpenAPI (IL-104). Kiểm face enrollment và các workflow HR còn lại.
+
+2026-11-25 ; Changed - Chuẩn hóa danh mục demo còn sáu chức danh
+
+#### Mô tả:
+- Thêm script diễn tập V83 và script cleanup có kiểm tra UUID/version/count, backup private, chuyển tham chiếu rồi xóa chín chức danh thừa khỏi database demo; API và giao diện phụ cấp cho xem, ban hành theo domain.
+- Cập nhật bản xuất 20 tài khoản, project memory, sơ đồ cấp quyền và Issue Loop IL-101 để phản ánh sáu chức danh và phụ cấp theo domain.
+
+#### Notes:
+- Database nguồn hiện có 5 domain, 5 role đang dùng, 6 chức danh và 20 tài khoản. Sáu role legacy trong catalog role là dữ liệu phân quyền lịch sử khác với danh mục chức danh; không bị xóa trong task này.
+- Clone và nguồn đều hậu kiểm 6 phụ cấp đúng mức; backup trước V83 và trước cleanup trong `.local-backups/`, không đưa vào Git.
+
+#### Pending:
+- Nghiệm thu đầy đủ action/API và scope theo từng role tiếp tục ở IL-096.
+
+2026-11-25 ; Fix - Ghi nhận lỗi trùng schema OpenAPI chức danh
+
+#### Mô tả:
+- Cập nhật Issue Loop IL-100 và memory API về yêu cầu tên schema duy nhất cho nested DTO; bổ sung kiểm tra contract chức danh vào test generator.
+
+#### Notes:
+- Chỉ sửa annotation DTO và sinh lại OpenAPI theo quy trình, không chỉnh file generated thủ công. Test Java 25 và runtime `/v3/api-docs` xác nhận schema đúng; IL-100 đã đóng.
+
+#### Pending:
+- Nghiệm thu action/API và phạm vi dữ liệu từng role vẫn theo IL-096.
+
+2026-11-23 ; Changed - Chốt phân quyền role–domain và xuất dữ liệu 20 tài khoản demo
+
+#### Mô tả:
+- Thêm script diễn tập V82 trên database clone, backup trước migration, seed nối tiếp và hậu kiểm role/domain/cấp bổ nhiệm, grant, mã nhân viên, hồ sơ lao động và đăng nhập. Cập nhật bản xuất tài khoản theo 5 domain trong `docs/testing/domain-role-seed-2026-11-23.md`.
+- Cập nhật project memory, ma trận permission UI, sơ đồ cấp grant và Issue Loop cho kiến trúc bốn role nghiệp vụ cộng ngoại lệ IT.
+
+#### Notes:
+- Catalog hiện có 11 mã role, nhưng chỉ 5 mã được dùng cho tài khoản hiện hành; 6 mã legacy giữ lịch sử. Credential/backup nằm trong `.local-backups/` và không đưa vào Git.
+- Lớp seed V81/16 tài khoản ở entry trước là lịch sử; lớp V82 có 20 tài khoản và chức danh chuyên môn HR/Payroll.
+
+#### Pending:
+- Cần nghiệm thu đầy đủ action/API và phạm vi dữ liệu từng role; route riêng cho trưởng phòng TECH còn thiếu, theo IL-096.
+
+2026-11-23 ; Changed - Seed tài khoản demo theo 5 domain và 4 system role
+
+#### Mô tả:
+- Thêm script kiểm kê, backup private, seed và hậu kiểm cho `attendance_current`; chuyển 13 tài khoản cũ sang bốn role theo ảnh, thêm ba tài khoản để đủ các cặp domain–role còn thiếu.
+- Kích hoạt năm chức danh CEO/DIRECTOR/DEPT_HEAD/OFFICIAL_STAFF/SYS_ADMIN đúng cấp và role; đưa bảy chức danh demo cũ về INACTIVE. Cập nhật tài liệu tài khoản hiện hành, project memory và Issue Loop IL-096.
+- Xác minh 16/16 tài khoản đúng domain, chức danh, role, có grant ACTIVE và đăng nhập local thành công. Backup trước seed nằm trong `.local-backups/domain-role-seed-20261123/`.
+
+#### Notes:
+- Giữ nguyên catalog domain/permission và 10 bản ghi system role; chỉ bốn role được gán cho cohort hiện hành. Fixture reset ngày 04/11 vẫn pin hash và không thay đổi; seed bổ sung phải chạy lại sau reset.
+- Quyền nghiệp vụ của các role HR/Payroll/Executive cũ không tự chuyển sang role mới. Không lưu mật khẩu hoặc token trong Git/tài liệu.
+
+#### Pending:
+- Chưa nghiệm thu workflow HR, lương, phê duyệt và UI theo role mới; theo dõi IL-096. Không mở tunnel hoặc chạy workflow thay đổi dữ liệu nghiệp vụ nguồn.
+
 2026-11-04 ; Changed - Đổi mật khẩu chung của13 tài khoản demo theo yêu cầu user
 
 #### Mô tả:
@@ -3888,3 +4124,61 @@
 
 #### Pending:
 - Chưa đo được kết quả thực tế nếu AI service chưa chạy.
+2026-11-16 ; Changed - Nâng Java runtime của core-backend lên Java 25 LTS
+
+#### Mô tả:
+- Cập nhật yêu cầu biên dịch và runtime Docker của core-backend từ Java 21 lên Java 25 LTS.
+- Nâng Lombok lên 1.18.48 để xử lý tương thích annotation processor với javac Java 25.
+- Nâng Byte Buddy lên 1.18.17-jdk5 để test instrumentation tương thích class file Java 25.
+- Nâng Spring Boot lên 3.5.16 vì Spring Boot 3.2.5 không đọc được bytecode Java 25 trong test/runtime scanning.
+- Nâng springdoc-openapi lên 2.8.17 để giữ test sinh OpenAPI tương thích framework mới.
+- Đồng bộ README, AGENTS.md, CLAUDE.md và .agent/README.md với runtime mới.
+
+#### Notes:
+- Spring Boot vẫn giữ nguyên phiên bản 3.2.5; không thay đổi API hoặc nghiệp vụ.
+- Baseline Java 21: compile đạt; full test còn 7 failure và 9 error đã tồn tại trong nhóm workflow công/lương/chi trả.
+- Ghi nhận quyết định runtime dài hạn tại `memory/java-runtime.md` và cập nhật bằng chứng IL-088 trong `.agent/ISSUE_LOOP/issue-log.md`.
+- Đồng bộ tài liệu hiện trạng `impl/01-current-state.md` với Spring Boot 3.5.16 và Java 25 LTS.
+
+#### Pending:
+- Cần xác minh full test và Docker build bằng Java 25 trong môi trường có Docker.
+2026-12-03 ; Changed - Sửa lỗi hậu kiểm QA và chốt quyền nhân sự/khóa ký
+
+#### Mô tả:
+- Ghi IL-114 từ ảnh user cung cấp; cập nhật trạng thái C1 thực tế.
+- User chốt HR manager cập nhật/vô hiệu hóa hồ sơ theo scope, CEO cấp 2 GENERAL khởi tạo khóa ký.
+
+#### Notes:
+- Ảnh và bằng chứng nhạy cảm chỉ ở vùng QA private; không sửa ngưỡng nhận diện để vượt kiểm tra.
+
+#### Pending:
+- Đang thực hiện sửa và kiểm chứng IL-096/100/104/110–114; chưa xác nhận camera/GPS thật.
+
+2026-12-03 ; Fix - Ghi nhận IL-115/116 và hoàn thiện kiểm chứng các bản sửa QA
+
+#### Mô tả:
+- Ghi lỗi token cũ sau khóa tài khoản và ràng buộc chữ ký legacy chặn DRAFT.
+- Thêm script refresh đúng hai actor HR manager/CEO, backup và guard nguồn/QA; giữ catalog và danh tính.
+- Cập nhật memory quy tắc làm tròn, báo cáo chính xác và ngừng hoạt động hồ sơ.
+
+#### Notes:
+- Clone sạch được tạo từ nguồn chưa có revision để kiểm chuỗi duyệt, không sửa bản đã duyệt trên clone cũ.
+
+#### Pending:
+- V84, test backend 29/29 và luồng chi đến xuất UNC đã kiểm trên clone sạch; source chỉ thay Flyway history ngoài các grant đã chốt.
+- Ảnh bị occlusion từ chối; camera/GPS thật và phản hồi ngân hàng ký số còn thiếu.
+
+2026-12-04 ; Changed - Hoàn tất sửa và kiểm chứng các lỗi QA bổ sung
+
+#### Mô tả:
+- Cập nhật issue loop cho IL-100/104/110/111/112/113/115/116 đã sửa; IL-114 còn false-positive occlusion.
+- Báo cáo QA ghi rõ 29 test đạt, luồng lương tới xuất UNC, trạng thái chờ ngân hàng và kết quả source deploy.
+- Áp dụng grant đã chốt cho đúng HR manager và CEO trong source sau backup.
+
+#### Notes:
+- Source lên Flyway 84; 20 tài khoản/6 chức danh giữ nguyên. Fingerprint cho thấy `flyway_schema_history` là bảng duy nhất đổi trong lần deploy so với baseline.
+- Ảnh, token và dữ liệu ngân hàng QA nằm ngoài Git.
+
+#### Pending:
+- Ảnh user vẫn bị occlusion; camera/liveness/GPS và phản hồi ngân hàng ký số chưa được kiểm.
+

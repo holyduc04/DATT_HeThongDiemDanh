@@ -6,7 +6,7 @@ import { compensationApi } from '../../api/compensationApi';
 import { branchApi } from '../../api/branchApi';
 import { metadataApi } from '../../api/metadataApi';
 import { useAuth } from '../../context/AuthContext';
-import { getCitizenshipLabel, getContractKindLabel, getSalaryDecisionStatusLabel } from '../../utils/displayLabels';
+import { ALLOWANCE_DOMAIN_OPTIONS, getAllowanceDomainLabel, getCitizenshipLabel, getContractKindLabel, getSalaryDecisionStatusLabel } from '../../utils/displayLabels';
 
 const money = (value) => Number(value || 0).toLocaleString('vi-VN') + ' đ';
 const percent = (value) => `${(Number(value || 0) * 100).toLocaleString('vi-VN', { maximumFractionDigits: 3 })}%`;
@@ -16,6 +16,7 @@ export const CompensationPolicies = () => {
   const location = useLocation();
   const onboarding = Boolean(location.state?.onboarding);
   const onboardingJobTitleId = location.state?.jobTitleId || null;
+  const onboardingDomain = location.state?.domain || null;
   const { message } = App.useApp();
   const { hasPermission, user } = useAuth();
   const canApproveSalary = hasPermission('salary:change_approve');
@@ -296,6 +297,7 @@ export const CompensationPolicies = () => {
   ];
 
   const allowanceColumns = [
+    { title: 'Miền áp dụng', dataIndex: 'domain', key: 'domain', render: getAllowanceDomainLabel },
     { title: 'Hiệu lực', key: 'dates', render: (_, row) => `${date(row.effectiveFrom)} – ${date(row.effectiveTo)}` },
     { title: 'Mức phụ cấp/tháng', dataIndex: 'monthlyAmount', key: 'monthlyAmount', render: money },
     { title: 'Quyết định', dataIndex: 'decisionReference', key: 'decisionReference', render: (value) => <span title={value}>{value || 'Chưa xác định'}</span> },
@@ -343,8 +345,10 @@ export const CompensationPolicies = () => {
   const hasPendingSalary = salaryDecisions.some((item) => item.status === 'PENDING_APPROVAL');
   const hasEffectiveEnrollment = enrollments.some((item) => item.effectiveFrom <= today && (!item.effectiveTo || item.effectiveTo >= today));
   const hasFutureEnrollment = enrollments.some((item) => item.effectiveFrom > today);
-  const hasEffectiveAllowance = onboardingAllowanceRules.some((item) => item.effectiveFrom <= today && (!item.effectiveTo || item.effectiveTo >= today));
-  const hasFutureAllowance = onboardingAllowanceRules.some((item) => item.effectiveFrom > today);
+  const hasEffectiveAllowance = onboardingAllowanceRules.some((item) =>
+    (item.domain === onboardingDomain || item.domain === 'ALL') && item.effectiveFrom <= today && (!item.effectiveTo || item.effectiveTo >= today));
+  const hasFutureAllowance = onboardingAllowanceRules.some((item) =>
+    (item.domain === onboardingDomain || item.domain === 'ALL') && item.effectiveFrom > today);
 
   const policyTab = <div className="space-y-6">
     {canReadInsurancePolicy && <>
@@ -363,10 +367,11 @@ export const CompensationPolicies = () => {
     <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
       <div><h3 className="font-bold text-slate-800">Phụ cấp theo chức danh</h3><p className="text-xs text-slate-500">Công ty ban hành khoản cố định hằng tháng theo chức danh. Khoản này được tính vào căn cứ đóng bảo hiểm theo quy định áp dụng.</p></div>
       <Select className="w-full md:w-80" placeholder="Chọn chức danh" value={jobTitleId} onChange={setJobTitleId} options={jobTitles.map((item) => ({ value: item.id, label: item.titleName }))} />
-      <Table rowKey="id" columns={allowanceColumns} dataSource={allowanceRules} pagination={{ pageSize: 5 }} scroll={{ x: 800 }} size="small" />
-      {canPublishAllowance && jobTitleId && <Form form={allowanceForm} layout="vertical" onFinish={saveAllowance} className="border-t border-slate-100 pt-4">
+      <Table rowKey="id" columns={allowanceColumns} dataSource={allowanceRules} pagination={{ pageSize: 5 }} scroll={{ x: 900 }} size="small" />
+      {canPublishAllowance && jobTitleId && <Form form={allowanceForm} layout="vertical" initialValues={{ domain: 'ALL' }} onFinish={saveAllowance} className="border-t border-slate-100 pt-4">
         <h4 className="font-semibold text-sm mb-3">Ban hành mức phụ cấp mới</h4>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4">
+          <Form.Item name="domain" label="Miền áp dụng" rules={[{ required: true, message: 'Chọn miền áp dụng' }]}><Select options={ALLOWANCE_DOMAIN_OPTIONS} /></Form.Item>
           <Form.Item name="monthlyAmount" label="Mức phụ cấp/tháng (đ)" rules={[{ required: true, message: 'Nhập mức phụ cấp' }]}><InputNumber className="w-full" min={0} precision={0} /></Form.Item>
           <Form.Item name="effectiveFrom" label="Ngày hiệu lực" rules={[{ required: true, message: 'Chọn ngày hiệu lực' }]}><DatePicker className="w-full" format="DD/MM/YYYY" /></Form.Item>
           <Form.Item name="decisionReference" label="Quyết định của công ty" rules={[{ required: true, whitespace: true, message: 'Nhập số quyết định' }]}><Input /></Form.Item>

@@ -65,34 +65,4 @@ public class JobTitle {
     @Column(name = "updated_at")
     private Timestamp updatedAt;
 
-    public boolean isDirector() {
-        String code = titleCode != null ? titleCode.trim().toUpperCase() : "";
-        String role = defaultRole != null ? defaultRole.trim().toUpperCase() : "";
-        return "CEO".equals(code) || "DIRECTOR".equals(code)
-                || "ROLE_DIRECTOR".equals(role) || "ROLE_EXECUTIVE".equals(role)
-                || (level != null && level >= 2)
-                || (titleName != null && titleName.toLowerCase().contains("giám đốc"));
-    }
-
-    public boolean isManager() {
-        String code = titleCode != null ? titleCode.trim().toUpperCase() : "";
-        String role = defaultRole != null ? defaultRole.trim().toUpperCase() : "";
-        return "DEPT_HEAD".equals(code) || "ROLE_MANAGER".equals(role) || "ROLE_LINE_MANAGER".equals(role);
-    }
-
-    public boolean isSpecialist() {
-        String code = titleCode != null ? titleCode.trim().toUpperCase() : "";
-        String role = defaultRole != null ? defaultRole.trim().toUpperCase() : "";
-        return "SPECIALIST".equals(code) || "ROLE_SPECIALIST".equals(role);
-    }
-
-    public boolean isStaff() {
-        String code = titleCode != null ? titleCode.trim().toUpperCase() : "";
-        String role = defaultRole != null ? defaultRole.trim().toUpperCase() : "";
-        return "OFFICIAL_STAFF".equals(code) || "ROLE_STAFF".equals(role) || "ROLE_EMPLOYEE".equals(role);
-    }
-
-    public boolean requiresDepartment() {
-        return !isDirector();
-    }
 }

@@ -1,5 +1,79 @@
 # Frontend Changelog
 
+2026-11-28 ; Fix - Đồng bộ preview quyền HR và Payroll
+
+#### Mô tả:
+- permissionPreview.js hiển thị đúng quyền nền staff HR/PAYROLL cho đọc lương/công khóa, hồ sơ tạm ứng, đề xuất lương và maker lập chi/xuất/điều chỉnh.
+- Cập nhật permissionPreview.test.mjs để kiểm quyền đúng miền và loại quyền checker/HR-confirm/approve khỏi staff.
+
+#### Notes:
+- Node test đạt; Docker build/deploy thành công. Chrome kiểm menu/route HR lương/chế độ và Payroll lệnh chi; route/action tiếp tục dùng grant từ roleUiMap, không thêm layout riêng.
+
+#### Pending:
+- API lập chi/ký/xuất UNC đã được kiểm trên clone sạch; đối soát cần phản hồi ngân hàng ký số thật.
+- Ảnh test bị heuristic occlusion từ chối; UI báo đúng yêu cầu chất lượng, chưa đăng ký template.
+
+2026-11-27 ; Fix - Đồng bộ quyền mở danh sách đơn với API
+
+#### Mô tả:
+- roleUiMap và ManageLeaves chỉ mở danh sách nghỉ/OT bằng quyền đọc hoặc duyệt; quyền cấu hình chính sách không mở dữ liệu đơn.
+- Màn tạm ứng không hiển thị nút tự duyệt/từ chối hồ sơ của chính người đang đăng nhập, khớp guard backend.
+
+#### Notes:
+- Giữ layout chung và cổng chính sách; route/action tiếp tục dựa trên grant hiệu lực.
+
+#### Pending:
+- Giới hạn kiểm thử đơn sau kỳ lương theo báo cáo QA do thiếu fixture PAID.
+
+
+2026-11-27 ; Changed - Đồng bộ nút duyệt đổi ca với quy tắc người tham gia
+
+#### Mô tả:
+- Người được mời đổi ca cũng thấy trạng thái chờ cấp trên, không có nút tự duyệt/từ chối ở màn quản lý.
+
+#### Notes:
+- Backend kiểm cùng quy tắc; route/menu tiếp tục dùng roleUiMap và grant hiệu lực.
+- Build đạt; Chrome 20 actor kiểm lịch chính chủ, 8 quản lý mở menu/route/queue/phân ca; HN duyệt thực tế đơn 7, cả hai lịch cập nhật. Manager được mời không có nút tự duyệt; HR thấy mẫu ca đêm. Image đã deploy local.
+
+#### Pending:
+- Không có thay đổi giao diện khác trong task này; chưa nghiệm thu các workflow ngoài lịch/đổi ca.
+
+2026-11-26 ; Fix - Hiển thị và điều hướng hồ sơ HR theo grant role–domain
+
+#### Mô tả:
+- Route, menu và nút tạo nhân sự dùng `user:onboard` cho HR; HR Staff có điểm vào `/hr/users` theo grant hiệu lực. Màn phòng ban đọc DTO thành viên tối thiểu.
+- Form tạo tài khoản bắt chọn phòng ban để xác định domain, không chọn sẵn chức danh CEO; preview chỉ mô tả quyền nền `ROLE_STAFF` theo domain, không suy quyền quản lý từ chức danh.
+
+#### Notes:
+- Frontend Docker build và test utility preview đạt. Chrome QA xác nhận HR manager/staff có menu, danh sách và form; BUSINESS staff bị chặn. Sau khi tạo hồ sơ trên clone, giao diện về `/hr/users` và thấy bản ghi mới. Container frontend local đã cập nhật và route SPA `:5173/hr/users` trả 200.
+
+#### Pending:
+- Chưa nghiệm thu toàn bộ route/action của các role/domain ngoài luồng onboarding; tiếp tục theo IL-096.
+
+2026-11-25 ; Changed - Danh mục chức danh chỉ hiển thị bản ghi đang hoạt động
+
+#### Mô tả:
+- Tab Chức danh gọi API với `activeOnly=true`; sau cleanup database local bảng và badge hiển thị đúng sáu chức danh chuẩn theo yêu cầu.
+- Màn phụ cấp hiển thị miền áp dụng bằng nhãn tiếng Việt, cho chọn miền khi ban hành quy tắc mới; luồng onboarding kiểm phụ cấp theo miền của nhân viên.
+
+#### Notes:
+- Không đổi danh mục system role hoặc domain. Frontend Docker build và deploy local thành công; backend API trả đúng sáu chức danh active và hai mức phụ cấp Nhân viên theo BUSINESS/PAYROLL.
+
+#### Pending:
+- Kiểm UI đầy đủ theo từng role/action và phạm vi dữ liệu vẫn theo IL-096.
+
+2026-11-23 ; Changed - Hiển thị bộ role hiện hành và tách chức danh khỏi phân quyền
+
+#### Mô tả:
+- Thêm nhãn Thực tập sinh, chuẩn hóa `ROLE_MANAGER` thành Trưởng phòng qua `displayLabels.js`; cho HR/Payroll Manager và Staff mở route theo grant, Director GENERAL mở Executive theo grant; cập nhật `roleUiMap.tsx` và client phân vai trò nhận `roleLevel`.
+- Màn danh mục chức danh bỏ cột/chọn role mặc định, ghi rõ quyền chức danh chỉ mở rộng trong giới hạn role–domain; màn quản lý role hiển thị năm role hiện hành.
+
+#### Notes:
+- Docker frontend build đạt và đã cập nhật giao diện local; route vẫn cần role baseline cùng permission grant hiệu lực.
+
+#### Pending:
+- Chưa có route/action riêng cho quyền quản lý vị trí thiết bị của trưởng phòng TECH; nghiệm thu từng action/API và scope còn theo IL-096.
+
 2026-11-04 ; Changed - Dùng nhãn tiếng Việt chung cho nhân sự đang hoạt động trên trang giám sát
 
 #### Mô tả:
@@ -1759,3 +1833,16 @@ equestedCheckOutTime), kiểm tra giờ ra sau giờ vào và buộc lý do có 
 
 #### Pending:
 - Cần chạy lại trên host đủ tài nguyên để xác minh ổn định.
+2026-12-03 ; Added - Khởi tạo khóa ký từ màn lệnh chi của CEO
+
+#### Mô tả:
+- Thêm thao tác khởi tạo khóa trên màn Lệnh chi lương theo grant bank:config; route đăng ký trong roleUiMap.
+- Thông báo ảnh bị từ chối mô tả yêu cầu chất lượng, không kết luận ảnh không có mặt.
+- Loại quyền cấu hình khóa khỏi danh sách chờ của ADMIN kỹ thuật theo quyết định user.
+
+#### Notes:
+- API chặn ghi đè khóa hiện hữu; thao tác vô hiệu hóa hồ sơ vẫn giữ nhãn khóa tài khoản sẵn có.
+
+#### Pending:
+- Kiểm UI theo tài khoản CEO, Payroll và Admin sau build QA.
+

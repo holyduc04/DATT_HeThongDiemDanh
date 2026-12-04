@@ -9,14 +9,13 @@ import com.attendance.module.auth.model.Permission;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.repository.DomainPermissionRepository;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Service;
 
 import java.util.*;
 import java.util.stream.Collectors;
 
 /**
- * Động cơ Phân quyền Đa chiều (MDO-RBAC Engine):
+ * Legacy permission preview. Runtime authorization uses RbacService and
+ * RoleDomainPermissionPolicy with persisted role/domain/appointment level.
  * Role <-> Level <-> Job Title <-> Department <-> Department Functions/Domain
  * 
  * Đảm bảo:
@@ -26,7 +25,7 @@ import java.util.stream.Collectors;
  *    Nhân sự tự có quyền Ca kíp; các phòng ban khác bị khóa quyền Lương/Nhân sự).
  * 4. Strict Level & Scope Gatekeeper: Chặn tuyệt đối duyệt ngang hàng (Level A == Level B) hoặc duyệt ngược cấp (Level A < Level B).
  */
-@Service
+@Deprecated(forRemoval = true)
 @Slf4j
 public class OrganizationPermissionMappingEngine {
 
@@ -184,7 +183,6 @@ public class OrganizationPermissionMappingEngine {
         this.domainPermissionRepository = null;
     }
 
-    @Autowired(required = false)
     public OrganizationPermissionMappingEngine(DomainPermissionRepository domainPermissionRepository) {
         this.domainPermissionRepository = domainPermissionRepository;
     }

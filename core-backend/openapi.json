@@ -1,5 +1,5 @@
 {
-  "openapi" : "3.0.1",
+  "openapi" : "3.1.0",
   "info" : {
     "title" : "Hệ Thống Chấm Công Thông Minh & Điểm Danh AI - API Specification",
     "description" : "Tài liệu đặc tả API chuẩn OpenAPI 3.0 cho Core Backend hệ thống điểm danh và quản lý nhân sự.",
@@ -356,7 +356,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseResponse"
+                  "$ref" : "#/components/schemas/ApiResponsePolicyResponse"
                 }
               }
             }
@@ -380,7 +380,7 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/Request"
+                "$ref" : "#/components/schemas/PolicyRequest"
               }
             }
           },
@@ -392,7 +392,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseResponse"
+                  "$ref" : "#/components/schemas/ApiResponsePolicyResponse"
                 }
               }
             }
@@ -909,7 +909,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseResponse"
+                  "$ref" : "#/components/schemas/ApiResponseJobTitleResponse"
                 }
               }
             }
@@ -933,7 +933,7 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/Request"
+                "$ref" : "#/components/schemas/JobTitleRequest"
               }
             }
           },
@@ -945,7 +945,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseResponse"
+                  "$ref" : "#/components/schemas/ApiResponseJobTitleResponse"
                 }
               }
             }
@@ -1021,11 +1021,11 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "uniqueItems" : true,
                 "type" : "array",
                 "items" : {
                   "type" : "string"
-                }
+                },
+                "uniqueItems" : true
               }
             }
           },
@@ -1516,6 +1516,18 @@
             "format" : "int64"
           }
         } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "object",
+                "additionalProperties" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
         "responses" : {
           "200" : {
             "description" : "OK",
@@ -1858,7 +1870,7 @@
           "required" : true,
           "schema" : {
             "type" : "string",
-            "format" : "date-time"
+            "format" : "date"
           }
         }, {
           "name" : "endDate",
@@ -1866,7 +1878,7 @@
           "required" : true,
           "schema" : {
             "type" : "string",
-            "format" : "date-time"
+            "format" : "date"
           }
         } ],
         "responses" : {
@@ -1933,7 +1945,7 @@
           "required" : true,
           "schema" : {
             "type" : "string",
-            "format" : "date-time"
+            "format" : "date"
           }
         }, {
           "name" : "shiftId",
@@ -2349,7 +2361,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseListResponse"
+                  "$ref" : "#/components/schemas/ApiResponseListPolicyResponse"
                 }
               }
             }
@@ -2364,7 +2376,7 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/Request"
+                "$ref" : "#/components/schemas/PolicyRequest"
               }
             }
           },
@@ -2376,7 +2388,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseResponse"
+                  "$ref" : "#/components/schemas/ApiResponsePolicyResponse"
                 }
               }
             }
@@ -3134,14 +3146,14 @@
           "content" : {
             "multipart/form-data" : {
               "schema" : {
-                "required" : [ "file" ],
                 "type" : "object",
                 "properties" : {
                   "file" : {
                     "type" : "string",
                     "format" : "binary"
                   }
-                }
+                },
+                "required" : [ "file" ]
               }
             }
           }
@@ -3442,7 +3454,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseListResponse"
+                  "$ref" : "#/components/schemas/ApiResponseListJobTitleResponse"
                 }
               }
             }
@@ -3457,7 +3469,7 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/Request"
+                "$ref" : "#/components/schemas/JobTitleRequest"
               }
             }
           },
@@ -3469,7 +3481,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseResponse"
+                  "$ref" : "#/components/schemas/ApiResponseJobTitleResponse"
                 }
               }
             }
@@ -3905,7 +3917,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseAttendanceCorrection"
+                  "$ref" : "#/components/schemas/ApiResponseAttendanceCorrectionResponseDTO"
                 }
               }
             }
@@ -4369,7 +4381,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseAttendance"
+                  "$ref" : "#/components/schemas/ApiResponseRemoteAttendanceResponseDTO"
                 }
               }
             }
@@ -4413,9 +4425,7 @@
             "application/json" : {
               "schema" : {
                 "type" : "object",
-                "additionalProperties" : {
-                  "type" : "object"
-                }
+                "additionalProperties" : { }
               }
             }
           },
@@ -4444,9 +4454,7 @@
             "application/json" : {
               "schema" : {
                 "type" : "object",
-                "additionalProperties" : {
-                  "type" : "object"
-                }
+                "additionalProperties" : { }
               }
             }
           },
@@ -4494,7 +4502,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseAttendance"
+                  "$ref" : "#/components/schemas/ApiResponseRemoteAttendanceResponseDTO"
                 }
               }
             }
@@ -4601,16 +4609,16 @@
         "operationId" : "extractFace",
         "requestBody" : {
           "content" : {
-            "application/json" : {
+            "multipart/form-data" : {
               "schema" : {
-                "required" : [ "image" ],
                 "type" : "object",
                 "properties" : {
                   "image" : {
                     "type" : "string",
                     "format" : "binary"
                   }
-                }
+                },
+                "required" : [ "image" ]
               }
             }
           }
@@ -5142,7 +5150,7 @@
           "required" : true,
           "schema" : {
             "type" : "string",
-            "format" : "date-time"
+            "format" : "date"
           }
         }, {
           "name" : "endDate",
@@ -5150,7 +5158,7 @@
           "required" : true,
           "schema" : {
             "type" : "string",
-            "format" : "date-time"
+            "format" : "date"
           }
         }, {
           "name" : "department",
@@ -5968,7 +5976,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseListUserResponseDTO"
+                  "$ref" : "#/components/schemas/ApiResponseListDepartmentMemberResponseDTO"
                 }
               }
             }
@@ -6004,7 +6012,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseListAttendanceCorrection"
+                  "$ref" : "#/components/schemas/ApiResponseListAttendanceCorrectionResponseDTO"
                 }
               }
             }
@@ -6203,7 +6211,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseListAttendance"
+                  "$ref" : "#/components/schemas/ApiResponseListRemoteAttendanceResponseDTO"
                 }
               }
             }
@@ -6361,44 +6369,25 @@
   },
   "components" : {
     "schemas" : {
-      "LocalTime" : {
-        "type" : "object",
-        "properties" : {
-          "hour" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "minute" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "second" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "nano" : {
-            "type" : "integer",
-            "format" : "int32"
-          }
-        }
-      },
       "ShiftDefinitionRequest" : {
-        "required" : [ "endTime", "shiftName", "startTime" ],
         "type" : "object",
         "properties" : {
           "shiftName" : {
-            "type" : "string"
+            "type" : "string",
+            "minLength" : 1
           },
           "startTime" : {
-            "$ref" : "#/components/schemas/LocalTime"
+            "type" : "string"
           },
           "endTime" : {
-            "$ref" : "#/components/schemas/LocalTime"
+            "type" : "string"
           }
-        }
+        },
+        "required" : [ "endTime", "shiftName", "startTime" ]
       },
       "ApiResponseShift" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -6416,20 +6405,19 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/Shift"
+            "$ref" : "#/components/schemas/Shift",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "Branch" : {
         "type" : "object",
@@ -6518,12 +6506,8 @@
           "description" : {
             "type" : "string"
           },
-          "branch" : {
-            "$ref" : "#/components/schemas/Branch"
-          },
-          "manager" : {
-            "$ref" : "#/components/schemas/User"
-          },
+          "branch" : { },
+          "manager" : { },
           "parent" : {
             "$ref" : "#/components/schemas/Department"
           },
@@ -6565,11 +6549,11 @@
             "type" : "string"
           },
           "permissions" : {
-            "uniqueItems" : true,
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/Permission"
-            }
+            },
+            "uniqueItems" : true
           },
           "status" : {
             "type" : "string",
@@ -6582,18 +6566,6 @@
           "updatedAt" : {
             "type" : "string",
             "format" : "date-time"
-          },
-          "director" : {
-            "type" : "boolean"
-          },
-          "specialist" : {
-            "type" : "boolean"
-          },
-          "staff" : {
-            "type" : "boolean"
-          },
-          "manager" : {
-            "type" : "boolean"
           }
         }
       },
@@ -6639,16 +6611,16 @@
             "type" : "string"
           },
           "startTime" : {
-            "$ref" : "#/components/schemas/LocalTime"
+            "type" : "string"
           },
           "endTime" : {
-            "$ref" : "#/components/schemas/LocalTime"
+            "type" : "string"
           },
           "breakStartTime" : {
-            "$ref" : "#/components/schemas/LocalTime"
+            "type" : "string"
           },
           "breakEndTime" : {
-            "$ref" : "#/components/schemas/LocalTime"
+            "type" : "string"
           },
           "breakDurationMinutes" : {
             "type" : "integer",
@@ -6668,8 +6640,7 @@
             "type" : "string",
             "enum" : [ "ACTIVE", "INACTIVE" ]
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "SystemRole" : {
         "type" : "object",
@@ -6691,11 +6662,11 @@
             "type" : "boolean"
           },
           "permissions" : {
-            "uniqueItems" : true,
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/Permission"
-            }
+            },
+            "uniqueItems" : true
           },
           "createdAt" : {
             "type" : "string",
@@ -6752,11 +6723,11 @@
             "type" : "string"
           },
           "systemRoles" : {
-            "uniqueItems" : true,
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/SystemRole"
-            }
+            },
+            "uniqueItems" : true
           },
           "jobTitle" : {
             "type" : "string"
@@ -6773,9 +6744,7 @@
           "avatarBase64" : {
             "type" : "string"
           },
-          "branch" : {
-            "$ref" : "#/components/schemas/Branch"
-          },
+          "branch" : { },
           "shift" : {
             "$ref" : "#/components/schemas/Shift"
           },
@@ -6831,29 +6800,30 @@
             "type" : "string",
             "enum" : [ "ACTIVE", "PROBATION", "INTERN", "SUSPENDED", "TERMINATED" ]
           },
-          "jobTitleId" : {
+          "departmentId" : {
             "type" : "integer",
             "format" : "int64"
           },
-          "departmentId" : {
+          "jobTitleId" : {
             "type" : "integer",
             "format" : "int64"
           }
         }
       },
       "CapacityUpdateRequest" : {
-        "required" : [ "maxSlots" ],
         "type" : "object",
         "properties" : {
           "maxSlots" : {
-            "minimum" : 0,
             "type" : "integer",
-            "format" : "int32"
+            "format" : "int32",
+            "minimum" : 0
           }
-        }
+        },
+        "required" : [ "maxSlots" ]
       },
       "ApiResponseCapacityView" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -6871,20 +6841,19 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/CapacityView"
+            "$ref" : "#/components/schemas/CapacityView",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "CapacityView" : {
         "type" : "object",
@@ -6901,8 +6870,7 @@
             "type" : "integer",
             "format" : "int32"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "RoleRequestDTO" : {
         "type" : "object",
@@ -6917,11 +6885,11 @@
             "type" : "string"
           },
           "permissionCodes" : {
-            "uniqueItems" : true,
             "type" : "array",
             "items" : {
               "type" : "string"
-            }
+            },
+            "uniqueItems" : true
           },
           "permissionScopeTypes" : {
             "type" : "object",
@@ -6933,6 +6901,7 @@
       },
       "ApiResponseRoleDTO" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -6950,20 +6919,19 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/RoleDTO"
+            "$ref" : "#/components/schemas/RoleDTO",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "RoleDTO" : {
         "type" : "object",
@@ -6985,11 +6953,11 @@
             "type" : "boolean"
           },
           "permissionCodes" : {
-            "uniqueItems" : true,
             "type" : "array",
             "items" : {
               "type" : "string"
-            }
+            },
+            "uniqueItems" : true
           },
           "permissionScopeTypes" : {
             "type" : "object",
@@ -6997,17 +6965,15 @@
               "type" : "string"
             }
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "Request" : {
-        "required" : [ "endDate", "holidayName", "startDate" ],
         "type" : "object",
         "properties" : {
           "holidayName" : {
+            "type" : "string",
             "maxLength" : 255,
-            "minLength" : 0,
-            "type" : "string"
+            "minLength" : 0
           },
           "startDate" : {
             "type" : "string",
@@ -7018,30 +6984,31 @@
             "format" : "date"
           },
           "totalDays" : {
-            "minimum" : 1,
             "type" : "integer",
-            "format" : "int32"
+            "format" : "int32",
+            "minimum" : 1
           },
           "payMultiplier" : {
-            "minimum" : 1.0,
-            "exclusiveMinimum" : false,
-            "type" : "number"
+            "type" : "number",
+            "minimum" : 1.0
           },
           "isRecurringYearly" : {
             "type" : "boolean"
           },
           "description" : {
+            "type" : "string",
             "maxLength" : 500,
-            "minLength" : 0,
-            "type" : "string"
+            "minLength" : 0
           },
           "status" : {
             "type" : "string"
           }
-        }
+        },
+        "required" : [ "endDate", "holidayName", "startDate" ]
       },
       "ApiResponseResponse" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -7059,20 +7026,19 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/Response"
+            "$ref" : "#/components/schemas/Response",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "Response" : {
         "type" : "object",
@@ -7116,8 +7082,7 @@
             "type" : "string",
             "format" : "date-time"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "BankAccountUpdateRequest" : {
         "type" : "object",
@@ -7138,6 +7103,7 @@
       },
       "ApiResponseUserResponseDTO" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -7155,20 +7121,19 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/UserResponseDTO"
+            "$ref" : "#/components/schemas/UserResponseDTO",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "UserResponseDTO" : {
         "type" : "object",
@@ -7260,20 +7225,148 @@
           "hasFaceEnrolled" : {
             "type" : "boolean"
           }
+        }
+      },
+      "PolicyRequest" : {
+        "type" : "object",
+        "properties" : {
+          "title" : {
+            "type" : "string",
+            "maxLength" : 200,
+            "minLength" : 0
+          },
+          "category" : {
+            "type" : "string",
+            "maxLength" : 80,
+            "minLength" : 0
+          },
+          "summary" : {
+            "type" : "string",
+            "maxLength" : 500,
+            "minLength" : 0
+          },
+          "content" : {
+            "type" : "string",
+            "minLength" : 1
+          },
+          "visibility" : {
+            "type" : "string",
+            "enum" : [ "PUBLIC", "PRIVATE" ]
+          },
+          "requiredPermission" : {
+            "type" : "string"
+          },
+          "departmentId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "effectiveFrom" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "effectiveTo" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "active" : {
+            "type" : "boolean"
+          }
         },
-        "description" : "Dữ liệu trả về (payload)"
+        "required" : [ "category", "content", "title", "visibility" ]
+      },
+      "ApiResponsePolicyResponse" : {
+        "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/PolicyResponse",
+            "description" : "Dữ liệu trả về (payload)"
+          },
+          "errors" : {
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        }
+      },
+      "PolicyResponse" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "category" : {
+            "type" : "string"
+          },
+          "summary" : {
+            "type" : "string"
+          },
+          "content" : {
+            "type" : "string"
+          },
+          "visibility" : {
+            "type" : "string",
+            "enum" : [ "PUBLIC", "PRIVATE" ]
+          },
+          "requiredPermission" : {
+            "type" : "string"
+          },
+          "departmentId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "departmentName" : {
+            "type" : "string"
+          },
+          "effectiveFrom" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "effectiveTo" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "active" : {
+            "type" : "boolean"
+          }
+        }
       },
       "UpdateRequest" : {
-        "required" : [ "configKey", "configValue" ],
         "type" : "object",
         "properties" : {
           "configKey" : {
-            "type" : "string"
+            "type" : "string",
+            "minLength" : 1
           },
           "configValue" : {
-            "type" : "string"
+            "type" : "string",
+            "minLength" : 1
           }
-        }
+        },
+        "required" : [ "configKey", "configValue" ]
       },
       "BulkUpdateRequest" : {
         "type" : "object",
@@ -7288,6 +7381,7 @@
       },
       "ApiResponseListResponse" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -7312,20 +7406,19 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "ApiResponseVoid" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -7343,21 +7436,18 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "type" : "object",
             "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "PayPolicyUpdate" : {
         "type" : "object",
@@ -7372,6 +7462,7 @@
       },
       "ApiResponseLeaveRequestDTO" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -7389,20 +7480,19 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/LeaveRequestDTO"
+            "$ref" : "#/components/schemas/LeaveRequestDTO",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "Day" : {
         "type" : "object",
@@ -7505,8 +7595,7 @@
             "type" : "string",
             "format" : "date-time"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "LeaveCancellationRequest" : {
         "type" : "object",
@@ -7534,6 +7623,7 @@
       },
       "ApiResponseEntitlement" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -7551,20 +7641,19 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/Entitlement"
+            "$ref" : "#/components/schemas/Entitlement",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "Entitlement" : {
         "type" : "object",
@@ -7618,8 +7707,7 @@
             "type" : "string",
             "format" : "date-time"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "EntitlementProfileRequest" : {
         "type" : "object",
@@ -7638,6 +7726,7 @@
       },
       "ApiResponseEntitlementProfile" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -7655,20 +7744,19 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/EntitlementProfile"
+            "$ref" : "#/components/schemas/EntitlementProfile",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "EntitlementProfile" : {
         "type" : "object",
@@ -7691,8 +7779,7 @@
             "type" : "string",
             "format" : "date-time"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "PeriodPolicyRequest" : {
         "type" : "object",
@@ -7716,6 +7803,7 @@
       },
       "ApiResponseBalance" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -7733,20 +7821,19 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/Balance"
+            "$ref" : "#/components/schemas/Balance",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "Balance" : {
         "type" : "object",
@@ -7779,11 +7866,41 @@
             "type" : "integer",
             "format" : "int64"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
-      "ApiResponseSetString" : {
+      "JobTitleRequest" : {
         "type" : "object",
+        "properties" : {
+          "titleCode" : {
+            "type" : "string",
+            "maxLength" : 50,
+            "minLength" : 0
+          },
+          "titleName" : {
+            "type" : "string",
+            "maxLength" : 255,
+            "minLength" : 0
+          },
+          "level" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 10,
+            "minimum" : 1
+          },
+          "description" : {
+            "type" : "string",
+            "maxLength" : 500,
+            "minLength" : 0
+          },
+          "status" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "titleCode", "titleName" ]
+      },
+      "ApiResponseJobTitleResponse" : {
+        "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -7801,50 +7918,113 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "uniqueItems" : true,
-            "type" : "array",
-            "description" : "Dữ liệu trả về (payload)",
-            "items" : {
-              "type" : "string",
-              "description" : "Dữ liệu trả về (payload)"
-            }
+            "$ref" : "#/components/schemas/JobTitleResponse",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
+      },
+      "JobTitleResponse" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "titleCode" : {
+            "type" : "string"
+          },
+          "titleName" : {
+            "type" : "string"
+          },
+          "level" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "createdAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "updatedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
+      "ApiResponseSetString" : {
+        "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "array",
+            "description" : "Dữ liệu trả về (payload)",
+            "items" : {
+              "type" : "string"
+            },
+            "uniqueItems" : true
+          },
+          "errors" : {
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        }
       },
       "DepartmentRequestDTO" : {
-        "required" : [ "departmentCode", "departmentName" ],
         "type" : "object",
         "properties" : {
           "departmentCode" : {
+            "type" : "string",
             "maxLength" : 50,
-            "minLength" : 0,
-            "type" : "string"
+            "minLength" : 0
           },
           "departmentName" : {
+            "type" : "string",
             "maxLength" : 255,
-            "minLength" : 0,
-            "type" : "string"
+            "minLength" : 0
           },
           "domain" : {
+            "type" : "string",
             "maxLength" : 50,
-            "minLength" : 0,
-            "type" : "string"
+            "minLength" : 0
           },
           "description" : {
+            "type" : "string",
             "maxLength" : 500,
-            "minLength" : 0,
-            "type" : "string"
+            "minLength" : 0
           },
           "branchId" : {
             "type" : "integer",
@@ -7861,10 +8041,12 @@
           "status" : {
             "type" : "string"
           }
-        }
+        },
+        "required" : [ "departmentCode", "departmentName" ]
       },
       "ApiResponseDepartmentResponseDTO" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -7882,20 +8064,19 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/DepartmentResponseDTO"
+            "$ref" : "#/components/schemas/DepartmentResponseDTO",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "DepartmentResponseDTO" : {
         "type" : "object",
@@ -7958,8 +8139,7 @@
             "type" : "string",
             "format" : "date-time"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "BranchRequestDTO" : {
         "type" : "object",
@@ -7975,11 +8155,15 @@
           },
           "latitude" : {
             "type" : "number",
-            "format" : "double"
+            "format" : "double",
+            "maximum" : 90,
+            "minimum" : -90
           },
           "longitude" : {
             "type" : "number",
-            "format" : "double"
+            "format" : "double",
+            "maximum" : 180,
+            "minimum" : -180
           },
           "radiusMeters" : {
             "type" : "number",
@@ -8020,6 +8204,7 @@
       },
       "ApiResponseBranchResponseDTO" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -8037,20 +8222,19 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/BranchResponseDTO"
+            "$ref" : "#/components/schemas/BranchResponseDTO",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "BranchResponseDTO" : {
         "type" : "object",
@@ -8137,8 +8321,7 @@
             "type" : "string",
             "format" : "date-time"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "UserRoleAssignmentDTO" : {
         "type" : "object",
@@ -8148,17 +8331,22 @@
             "format" : "int64"
           },
           "roleIds" : {
-            "uniqueItems" : true,
             "type" : "array",
             "items" : {
               "type" : "integer",
               "format" : "int64"
-            }
+            },
+            "uniqueItems" : true
+          },
+          "roleLevel" : {
+            "type" : "integer",
+            "format" : "int32"
           }
         }
       },
       "ApiResponseTimesheetPeriod" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -8176,20 +8364,19 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/TimesheetPeriod"
+            "$ref" : "#/components/schemas/TimesheetPeriod",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "TimesheetPeriod" : {
         "type" : "object",
@@ -8230,11 +8417,9 @@
             "type" : "string",
             "format" : "date-time"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "OpenPaidTimesheetAdjustmentRequest" : {
-        "required" : [ "reason" ],
         "type" : "object",
         "properties" : {
           "caseId" : {
@@ -8246,25 +8431,27 @@
             "format" : "int64"
           },
           "reason" : {
+            "type" : "string",
             "maxLength" : 500,
-            "minLength" : 0,
-            "type" : "string"
+            "minLength" : 0
           }
-        }
+        },
+        "required" : [ "reason" ]
       },
       "RejectTimesheetDepartmentRequest" : {
-        "required" : [ "note" ],
         "type" : "object",
         "properties" : {
           "note" : {
+            "type" : "string",
             "maxLength" : 500,
-            "minLength" : 0,
-            "type" : "string"
+            "minLength" : 0
           }
-        }
+        },
+        "required" : [ "note" ]
       },
       "ApiResponseTimesheetDeptConfirmation" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -8282,20 +8469,19 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/TimesheetDeptConfirmation"
+            "$ref" : "#/components/schemas/TimesheetDeptConfirmation",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "TimesheetDeptConfirmation" : {
         "type" : "object",
@@ -8339,8 +8525,7 @@
             "type" : "string",
             "format" : "date-time"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "CreateRequest" : {
         "type" : "object",
@@ -8383,6 +8568,7 @@
       },
       "ApiResponseIntake" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -8400,20 +8586,19 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/Intake"
+            "$ref" : "#/components/schemas/Intake",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "Intake" : {
         "type" : "object",
@@ -8493,8 +8678,7 @@
             "type" : "integer",
             "format" : "int64"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "Rejection" : {
         "type" : "object",
@@ -8505,18 +8689,19 @@
         }
       },
       "RequestRejectionReason" : {
-        "required" : [ "reason" ],
         "type" : "object",
         "properties" : {
           "reason" : {
+            "type" : "string",
             "maxLength" : 500,
-            "minLength" : 0,
-            "type" : "string"
+            "minLength" : 0
           }
-        }
+        },
+        "required" : [ "reason" ]
       },
       "ApiResponseShiftChangeRequestDTO" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -8534,20 +8719,19 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/ShiftChangeRequestDTO"
+            "$ref" : "#/components/schemas/ShiftChangeRequestDTO",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "ShiftChangeRequestDTO" : {
         "type" : "object",
@@ -8620,44 +8804,43 @@
             "type" : "string",
             "format" : "date-time"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "SubmitShiftChangeRequest" : {
-        "required" : [ "requestedShiftId", "targetDate", "userId" ],
         "type" : "object",
+        "description" : "Đề nghị đổi ca của nhân viên; targetUserId chỉ dùng khi đổi với đồng nghiệp",
         "properties" : {
           "userId" : {
             "type" : "integer",
-            "description" : "Nhân viên gửi đơn",
-            "format" : "int64"
+            "format" : "int64",
+            "description" : "Nhân viên gửi đơn"
           },
           "targetDate" : {
             "type" : "string",
-            "description" : "Ngày của ca cần đổi (YYYY-MM-DD)",
-            "format" : "date"
+            "format" : "date",
+            "description" : "Ngày của ca cần đổi (YYYY-MM-DD)"
           },
           "requestedShiftId" : {
             "type" : "integer",
-            "description" : "Ca muốn nhận",
-            "format" : "int64"
+            "format" : "int64",
+            "description" : "Ca muốn nhận"
           },
           "currentShiftId" : {
             "type" : "integer",
-            "description" : "Ca hiện tại; có thể bỏ qua nếu ngày đó chỉ có một ca",
-            "format" : "int64"
+            "format" : "int64",
+            "description" : "Ca hiện tại; có thể bỏ qua nếu ngày đó chỉ có một ca"
           },
           "targetUserId" : {
             "type" : "integer",
-            "description" : "Đồng nghiệp được mời đổi ca, nếu có",
-            "format" : "int64"
+            "format" : "int64",
+            "description" : "Đồng nghiệp được mời đổi ca, nếu có"
           },
           "reason" : {
             "type" : "string",
             "description" : "Lý do do nhân viên nhập"
           }
         },
-        "description" : "Đề nghị đổi ca của nhân viên; targetUserId chỉ dùng khi đổi với đồng nghiệp"
+        "required" : [ "requestedShiftId", "targetDate", "userId" ]
       },
       "ScheduleRequestDTO" : {
         "type" : "object",
@@ -8681,6 +8864,7 @@
       },
       "ApiResponseScheduleResponseDTO" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -8698,20 +8882,19 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/ScheduleResponseDTO"
+            "$ref" : "#/components/schemas/ScheduleResponseDTO",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "ScheduleResponseDTO" : {
         "type" : "object",
@@ -8744,11 +8927,9 @@
           "note" : {
             "type" : "string"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "SalaryAdvanceRequestDTO" : {
-        "required" : [ "amount", "month", "year" ],
         "type" : "object",
         "properties" : {
           "userId" : {
@@ -8756,28 +8937,30 @@
             "format" : "int64"
           },
           "month" : {
-            "maximum" : 12,
-            "minimum" : 1,
             "type" : "integer",
-            "format" : "int32"
+            "format" : "int32",
+            "maximum" : 12,
+            "minimum" : 1
           },
           "year" : {
-            "minimum" : 2020,
             "type" : "integer",
-            "format" : "int32"
+            "format" : "int32",
+            "minimum" : 2020
           },
           "amount" : {
-            "minimum" : 1,
             "type" : "integer",
-            "format" : "int64"
+            "format" : "int64",
+            "minimum" : 1
           },
           "reason" : {
             "type" : "string"
           }
-        }
+        },
+        "required" : [ "amount", "month", "year" ]
       },
       "ApiResponseSalaryAdvanceResponseDTO" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -8795,20 +8978,19 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/SalaryAdvanceResponseDTO"
+            "$ref" : "#/components/schemas/SalaryAdvanceResponseDTO",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "SalaryAdvanceResponseDTO" : {
         "type" : "object",
@@ -8910,38 +9092,36 @@
             "type" : "string",
             "format" : "date-time"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "RejectSalaryAdvanceRequest" : {
-        "required" : [ "reason" ],
         "type" : "object",
         "properties" : {
           "reason" : {
+            "type" : "string",
             "maxLength" : 500,
-            "minLength" : 0,
-            "type" : "string"
+            "minLength" : 0
           }
-        }
+        },
+        "required" : [ "reason" ]
       },
       "SignedBankDisbursementResultRequest" : {
-        "required" : [ "payload", "signature" ],
         "type" : "object",
         "properties" : {
           "payload" : {
+            "type" : "string",
             "maxLength" : 10000,
-            "minLength" : 0,
-            "type" : "string"
+            "minLength" : 0
           },
           "signature" : {
+            "type" : "string",
             "maxLength" : 2000,
-            "minLength" : 0,
-            "type" : "string"
+            "minLength" : 0
           }
-        }
+        },
+        "required" : [ "payload", "signature" ]
       },
       "SalaryAdvancePolicyRequest" : {
-        "required" : [ "effectiveFrom", "maxPerMonth", "maxPerRequest", "sourceNote" ],
         "type" : "object",
         "properties" : {
           "effectiveFrom" : {
@@ -8961,12 +9141,15 @@
             "format" : "int64"
           },
           "sourceNote" : {
-            "type" : "string"
+            "type" : "string",
+            "minLength" : 1
           }
-        }
+        },
+        "required" : [ "effectiveFrom", "maxPerMonth", "maxPerRequest", "sourceNote" ]
       },
       "ApiResponseSalaryAdvancePolicyResponse" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -8984,20 +9167,19 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/SalaryAdvancePolicyResponse"
+            "$ref" : "#/components/schemas/SalaryAdvancePolicyResponse",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "SalaryAdvancePolicyResponse" : {
         "type" : "object",
@@ -9029,11 +9211,11 @@
             "type" : "integer",
             "format" : "int64"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "ApiResponsePayrollPeriodResponseDTO" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -9051,20 +9233,19 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/PayrollPeriodResponseDTO"
+            "$ref" : "#/components/schemas/PayrollPeriodResponseDTO",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "PayrollPeriodResponseDTO" : {
         "type" : "object",
@@ -9089,8 +9270,7 @@
             "format" : "int32"
           },
           "totalFund" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "number"
           },
           "totalPenalty" : {
             "type" : "integer",
@@ -9109,8 +9289,7 @@
               "$ref" : "#/components/schemas/PayrollResponseDTO"
             }
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "PayrollResponseDTO" : {
         "type" : "object",
@@ -9129,24 +9308,19 @@
             "type" : "string"
           },
           "baseSalary" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "number"
           },
           "insuranceSalary" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "number"
           },
           "responsibilityAllowance" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "number"
           },
           "otherAllowance" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "number"
           },
           "totalIncome" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "number"
           },
           "standardDays" : {
             "type" : "integer",
@@ -9161,8 +9335,7 @@
             "format" : "int32"
           },
           "sundaySalary" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "number"
           },
           "lateDays" : {
             "type" : "integer",
@@ -9181,37 +9354,31 @@
             "format" : "double"
           },
           "otSalary" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "number"
           },
           "dailyRate" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "number"
           },
           "penaltyAmount" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "number"
           },
           "advanceAmount" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "number"
           },
           "insuranceDeduction" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "number"
           },
           "actualSalary" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "number"
           },
           "finalSalary" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "number"
           }
         }
       },
       "ApiResponsePayrollRevision" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -9229,20 +9396,19 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/PayrollRevision"
+            "$ref" : "#/components/schemas/PayrollRevision",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "PayrollRevision" : {
         "type" : "object",
@@ -9308,8 +9474,7 @@
             "type" : "string",
             "format" : "date-time"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "RejectPayrollRequest" : {
         "type" : "object",
@@ -9365,6 +9530,7 @@
       },
       "ApiResponsePayrollAdjustmentCaseResponse" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -9382,20 +9548,19 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/PayrollAdjustmentCaseResponse"
+            "$ref" : "#/components/schemas/PayrollAdjustmentCaseResponse",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "PayrollAdjustmentCaseResponse" : {
         "type" : "object",
@@ -9454,8 +9619,7 @@
             "type" : "string",
             "format" : "date-time"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "PayrollAdjustmentCalculateRequest" : {
         "type" : "object",
@@ -9468,6 +9632,7 @@
       },
       "ApiResponsePayrollAdjustmentRunResponse" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -9485,20 +9650,19 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/PayrollAdjustmentRunResponse"
+            "$ref" : "#/components/schemas/PayrollAdjustmentRunResponse",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "PayrollAdjustmentRunResponse" : {
         "type" : "object",
@@ -9598,8 +9762,7 @@
             "type" : "string",
             "format" : "date-time"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "PayrollAdjustmentRejectRequest" : {
         "type" : "object",
@@ -9611,6 +9774,7 @@
       },
       "ApiResponsePayrollAdjustmentSettlementResponse" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -9628,20 +9792,19 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/PayrollAdjustmentSettlementResponse"
+            "$ref" : "#/components/schemas/PayrollAdjustmentSettlementResponse",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "PayrollAdjustmentSettlementResponse" : {
         "type" : "object",
@@ -9713,22 +9876,20 @@
           "recoveryEvidenceStatus" : {
             "type" : "string"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "RetryDisbursementRequest" : {
-        "required" : [ "reason" ],
         "type" : "object",
         "properties" : {
           "reason" : {
+            "type" : "string",
             "maxLength" : 500,
-            "minLength" : 0,
-            "type" : "string"
+            "minLength" : 0
           }
-        }
+        },
+        "required" : [ "reason" ]
       },
       "PayrollAdjustmentRecoveryEvidenceRequest" : {
-        "required" : [ "currency", "documentSha256", "kind", "occurredAt", "recoveredAmount", "referenceCode" ],
         "type" : "object",
         "properties" : {
           "kind" : {
@@ -9736,43 +9897,45 @@
             "enum" : [ "BANK_CREDIT", "SET_OFF" ]
           },
           "referenceCode" : {
+            "type" : "string",
             "maxLength" : 150,
-            "minLength" : 0,
-            "type" : "string"
+            "minLength" : 0
           },
           "documentSha256" : {
-            "pattern" : "[0-9a-fA-F]{64}",
-            "type" : "string"
+            "type" : "string",
+            "minLength" : 1,
+            "pattern" : "[0-9a-fA-F]{64}"
           },
           "recoveredAmount" : {
             "type" : "number"
           },
           "currency" : {
+            "type" : "string",
             "maxLength" : 10,
-            "minLength" : 0,
-            "type" : "string"
+            "minLength" : 0
           },
           "occurredAt" : {
             "type" : "string",
             "format" : "date-time"
           },
           "note" : {
+            "type" : "string",
             "maxLength" : 500,
-            "minLength" : 0,
-            "type" : "string"
+            "minLength" : 0
           }
-        }
+        },
+        "required" : [ "currency", "documentSha256", "kind", "occurredAt", "recoveredAmount", "referenceCode" ]
       },
       "PayrollAdjustmentRecoveryEvidenceDecisionRequest" : {
-        "required" : [ "note" ],
         "type" : "object",
         "properties" : {
           "note" : {
+            "type" : "string",
             "maxLength" : 500,
-            "minLength" : 0,
-            "type" : "string"
+            "minLength" : 0
           }
-        }
+        },
+        "required" : [ "note" ]
       },
       "OvertimePolicyRequest" : {
         "type" : "object",
@@ -9800,17 +9963,18 @@
         }
       },
       "CreateDisbursementOrderRequest" : {
-        "required" : [ "payrollRevisionId" ],
         "type" : "object",
         "properties" : {
           "payrollRevisionId" : {
             "type" : "integer",
             "format" : "int64"
           }
-        }
+        },
+        "required" : [ "payrollRevisionId" ]
       },
       "ApiResponseBankDisbursementOrder" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -9828,20 +9992,19 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/BankDisbursementOrder"
+            "$ref" : "#/components/schemas/BankDisbursementOrder",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "BankDisbursementOrder" : {
         "type" : "object",
@@ -9914,8 +10077,7 @@
             "type" : "string",
             "format" : "date-time"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "PayrollPeriod" : {
         "type" : "object",
@@ -9971,23 +10133,24 @@
       },
       "DigitalSignatureVerifyRequestDTO" : {
         "type" : "object",
+        "description" : "Yêu cầu kiểm tra xác thực tính hợp lệ của chữ ký số",
         "properties" : {
           "periodId" : {
             "type" : "integer",
-            "description" : "ID kỳ lương để tự động kiểm tra đối chiếu dữ liệu lưu trong hệ thống",
             "format" : "int64",
+            "description" : "ID kỳ lương để tự động kiểm tra đối chiếu dữ liệu lưu trong hệ thống",
             "example" : 1
           },
           "month" : {
             "type" : "integer",
-            "description" : "Tháng của kỳ lương (tùy chọn thay thế cho periodId)",
             "format" : "int32",
+            "description" : "Tháng của kỳ lương (tùy chọn thay thế cho periodId)",
             "example" : 10
           },
           "year" : {
             "type" : "integer",
-            "description" : "Năm của kỳ lương (tùy chọn thay thế cho periodId)",
             "format" : "int32",
+            "description" : "Năm của kỳ lương (tùy chọn thay thế cho periodId)",
             "example" : 2026
           },
           "payload" : {
@@ -10002,11 +10165,11 @@
             "type" : "string",
             "description" : "Khóa công khai X.509 PEM cần đối chiếu nếu kiểm tra độc lập ngoài hệ thống (tùy chọn)"
           }
-        },
-        "description" : "Yêu cầu kiểm tra xác thực tính hợp lệ của chữ ký số"
+        }
       },
       "ApiResponseDigitalSignatureVerifyResponseDTO" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -10024,23 +10187,23 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/DigitalSignatureVerifyResponseDTO"
+            "$ref" : "#/components/schemas/DigitalSignatureVerifyResponseDTO",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "DigitalSignatureVerifyResponseDTO" : {
         "type" : "object",
+        "description" : "Kết quả xác thực tính toàn vẹn và chữ ký số",
         "properties" : {
           "valid" : {
             "type" : "boolean",
@@ -10059,28 +10222,28 @@
             "type" : "string",
             "description" : "Thông điệp diễn giải chi tiết"
           }
-        },
-        "description" : "Kết quả xác thực tính toàn vẹn và chữ ký số"
+        }
       },
       "DigitalSignatureSignRequestDTO" : {
         "type" : "object",
+        "description" : "Yêu cầu ký số bảng lương kỳ lương",
         "properties" : {
           "periodId" : {
             "type" : "integer",
-            "description" : "ID của kỳ lương đã LOCKED cần ký số",
             "format" : "int64",
+            "description" : "ID của kỳ lương đã LOCKED cần ký số",
             "example" : 1
           },
           "month" : {
             "type" : "integer",
-            "description" : "Tháng của kỳ lương (tùy chọn thay thế cho periodId)",
             "format" : "int32",
+            "description" : "Tháng của kỳ lương (tùy chọn thay thế cho periodId)",
             "example" : 10
           },
           "year" : {
             "type" : "integer",
-            "description" : "Năm của kỳ lương (tùy chọn thay thế cho periodId)",
             "format" : "int32",
+            "description" : "Năm của kỳ lương (tùy chọn thay thế cho periodId)",
             "example" : 2026
           },
           "bankProvider" : {
@@ -10088,11 +10251,11 @@
             "description" : "Nhà cung cấp ngân hàng (mặc định lấy cấu hình mặc định của doanh nghiệp)",
             "example" : "VIETINBANK"
           }
-        },
-        "description" : "Yêu cầu ký số bảng lương kỳ lương"
+        }
       },
       "ApiResponseDisbursementOrderResponseDTO" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -10110,43 +10273,43 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/DisbursementOrderResponseDTO"
+            "$ref" : "#/components/schemas/DisbursementOrderResponseDTO",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "DisbursementOrderResponseDTO" : {
         "type" : "object",
+        "description" : "Chi tiết Lệnh chi lương và Chữ ký số điện tử",
         "properties" : {
           "id" : {
             "type" : "integer",
-            "description" : "ID bản ghi lệnh chi",
-            "format" : "int64"
+            "format" : "int64",
+            "description" : "ID bản ghi lệnh chi"
           },
           "periodId" : {
             "type" : "integer",
-            "description" : "ID kỳ lương",
-            "format" : "int64"
+            "format" : "int64",
+            "description" : "ID kỳ lương"
           },
           "month" : {
             "type" : "integer",
-            "description" : "Tháng của kỳ lương",
-            "format" : "int32"
+            "format" : "int32",
+            "description" : "Tháng của kỳ lương"
           },
           "year" : {
             "type" : "integer",
-            "description" : "Năm của kỳ lương",
-            "format" : "int32"
+            "format" : "int32",
+            "description" : "Năm của kỳ lương"
           },
           "orderCode" : {
             "type" : "string",
@@ -10160,14 +10323,14 @@
           },
           "totalAmount" : {
             "type" : "integer",
-            "description" : "Tổng số tiền chi lương (VNĐ)",
             "format" : "int64",
+            "description" : "Tổng số tiền chi lương (VNĐ)",
             "example" : 250000000
           },
           "totalRecipients" : {
             "type" : "integer",
-            "description" : "Tổng số người thụ hưởng",
             "format" : "int32",
+            "description" : "Tổng số người thụ hưởng",
             "example" : 25
           },
           "payloadHash" : {
@@ -10181,8 +10344,8 @@
           },
           "signedByUserId" : {
             "type" : "integer",
-            "description" : "ID người thực hiện ký số",
-            "format" : "int64"
+            "format" : "int64",
+            "description" : "ID người thực hiện ký số"
           },
           "signedByName" : {
             "type" : "string",
@@ -10190,8 +10353,8 @@
           },
           "signedAt" : {
             "type" : "string",
-            "description" : "Thời điểm ký số",
-            "format" : "date-time"
+            "format" : "date-time",
+            "description" : "Thời điểm ký số"
           },
           "bankTransactionId" : {
             "type" : "string",
@@ -10206,11 +10369,11 @@
             "type" : "string",
             "description" : "Chi tiết lỗi (nếu có)"
           }
-        },
-        "description" : "Chi tiết Lệnh chi lương và Chữ ký số điện tử"
+        }
       },
       "ApiResponseDigitalSignatureKeyResponseDTO" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -10228,23 +10391,23 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/DigitalSignatureKeyResponseDTO"
+            "$ref" : "#/components/schemas/DigitalSignatureKeyResponseDTO",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "DigitalSignatureKeyResponseDTO" : {
         "type" : "object",
+        "description" : "Thông tin cặp khóa PKI và Public Key của doanh nghiệp",
         "properties" : {
           "bankProvider" : {
             "type" : "string",
@@ -10267,24 +10430,23 @@
           },
           "updatedAt" : {
             "type" : "string",
-            "description" : "Thời điểm cập nhật",
-            "format" : "date-time"
+            "format" : "date-time",
+            "description" : "Thời điểm cập nhật"
           },
           "message" : {
             "type" : "string",
             "description" : "Thông báo trạng thái"
           }
-        },
-        "description" : "Thông tin cặp khóa PKI và Public Key của doanh nghiệp"
+        }
       },
       "SubmitAttendanceCorrectionRequest" : {
-        "required" : [ "attendanceId", "reason" ],
         "type" : "object",
+        "description" : "Giải trình giờ vào/ra của bản chấm công thuộc người đang đăng nhập",
         "properties" : {
           "attendanceId" : {
             "type" : "integer",
-            "description" : "ID bản chấm công cần giải trình",
-            "format" : "int64"
+            "format" : "int64",
+            "description" : "ID bản chấm công cần giải trình"
           },
           "requestedCheckIn" : {
             "type" : "string",
@@ -10302,14 +10464,15 @@
           },
           "lateIntakeId" : {
             "type" : "integer",
-            "description" : "ID hồ sơ nộp muộn đã được mở cho kỳ lương đã chi",
-            "format" : "int64"
+            "format" : "int64",
+            "description" : "ID hồ sơ nộp muộn đã được mở cho kỳ lương đã chi"
           }
         },
-        "description" : "Giải trình giờ vào/ra của bản chấm công thuộc người đang đăng nhập"
+        "required" : [ "attendanceId", "reason" ]
       },
-      "ApiResponseAttendanceCorrection" : {
+      "ApiResponseAttendanceCorrectionResponseDTO" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -10327,131 +10490,21 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/AttendanceCorrection"
+            "$ref" : "#/components/schemas/AttendanceCorrectionResponseDTO",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
-          }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
-      },
-      "Attendance" : {
-        "type" : "object",
-        "properties" : {
-          "id" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "user" : {
-            "$ref" : "#/components/schemas/User"
-          },
-          "shift" : {
-            "$ref" : "#/components/schemas/Shift"
-          },
-          "branch" : {
-            "$ref" : "#/components/schemas/Branch"
-          },
-          "date" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "checkInTime" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "status" : {
-            "type" : "string",
-            "enum" : [ "ON_TIME", "LATE", "EARLY_LEAVE", "LATE_AND_EARLY_LEAVE", "HALF_DAY", "FORGOT_CHECKOUT", "ABSENT", "APPROVED_LEAVE", "REMOTE", "PENDING_REMOTE", "OUT_TIME", "REJECTED" ]
-          },
-          "note" : {
-            "type" : "string"
-          },
-          "totalHours" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "overtimeMinutes" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "nightHours" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "breakDurationMinutes" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "isOvernight" : {
-            "type" : "boolean"
-          },
-          "isCrossBranch" : {
-            "type" : "boolean"
-          },
-          "verificationMode" : {
-            "type" : "string"
-          },
-          "actualLatitude" : {
-            "type" : "number",
-            "format" : "double"
-          },
-          "actualLongitude" : {
-            "type" : "number",
-            "format" : "double"
-          },
-          "actualAccuracy" : {
-            "type" : "number",
-            "format" : "double"
-          },
-          "actualDistanceMeters" : {
-            "type" : "number",
-            "format" : "double"
-          },
-          "actualIp" : {
-            "type" : "string"
-          },
-          "checkOutLatitude" : {
-            "type" : "number",
-            "format" : "double"
-          },
-          "checkOutLongitude" : {
-            "type" : "number",
-            "format" : "double"
-          },
-          "checkOutAccuracy" : {
-            "type" : "number",
-            "format" : "double"
-          },
-          "checkOutDistanceMeters" : {
-            "type" : "number",
-            "format" : "double"
-          },
-          "checkOutIp" : {
-            "type" : "string"
-          },
-          "snapshotPath" : {
-            "type" : "string"
-          },
-          "snapshotOutPath" : {
-            "type" : "string"
-          },
-          "checkOutTime" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "snapshotBase64" : {
-            "type" : "string"
           }
         }
       },
-      "AttendanceCorrection" : {
+      "AttendanceCorrectionResponseDTO" : {
         "type" : "object",
         "properties" : {
           "id" : {
@@ -10459,10 +10512,10 @@
             "format" : "int64"
           },
           "user" : {
-            "$ref" : "#/components/schemas/User"
+            "$ref" : "#/components/schemas/CorrectionUserSummary"
           },
           "attendance" : {
-            "$ref" : "#/components/schemas/Attendance"
+            "$ref" : "#/components/schemas/CorrectionAttendanceSummary"
           },
           "targetDate" : {
             "type" : "string",
@@ -10484,7 +10537,7 @@
             "enum" : [ "PENDING", "APPROVED", "REJECTED", "CANCELLED" ]
           },
           "approver" : {
-            "$ref" : "#/components/schemas/User"
+            "$ref" : "#/components/schemas/CorrectionUserSummary"
           },
           "rejectionReason" : {
             "type" : "string"
@@ -10493,11 +10546,44 @@
             "type" : "string",
             "format" : "date-time"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
+      },
+      "CorrectionAttendanceSummary" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "date" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "checkInTime" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "checkOutTime" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
+      "CorrectionUserSummary" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "fullName" : {
+            "type" : "string"
+          }
+        }
       },
       "ApiResponseContractSalaryVersion" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -10515,20 +10601,19 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/ContractSalaryVersion"
+            "$ref" : "#/components/schemas/ContractSalaryVersion",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "ContractSalaryVersion" : {
         "type" : "object",
@@ -10578,8 +10663,7 @@
             "type" : "string",
             "format" : "date-time"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "AllowancePolicy" : {
         "type" : "object",
@@ -10587,6 +10671,9 @@
           "jobTitleId" : {
             "type" : "integer",
             "format" : "int64"
+          },
+          "domain" : {
+            "type" : "string"
           },
           "monthlyAmount" : {
             "type" : "number"
@@ -10672,6 +10759,7 @@
       },
       "ApiResponseInsuranceDeclarationView" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -10689,20 +10777,19 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/InsuranceDeclarationView"
+            "$ref" : "#/components/schemas/InsuranceDeclarationView",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "InsuranceDeclarationView" : {
         "type" : "object",
@@ -10771,11 +10858,11 @@
             "type" : "integer",
             "format" : "int64"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "ApiResponseMapStringObject" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -10794,42 +10881,38 @@
           },
           "data" : {
             "type" : "object",
-            "additionalProperties" : {
-              "type" : "object",
-              "description" : "Dữ liệu trả về (payload)"
-            },
+            "additionalProperties" : { },
             "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "RemoteCheckInRequest" : {
         "type" : "object",
+        "description" : "Đề nghị điểm danh từ xa cho ca đã phân trong ngày hiện tại",
         "properties" : {
           "shiftId" : {
             "type" : "integer",
-            "description" : "Ca đã phân; bỏ qua nếu chỉ có một ca phù hợp",
-            "format" : "int64"
+            "format" : "int64",
+            "description" : "Ca đã phân; bỏ qua nếu chỉ có một ca phù hợp"
           },
           "reason" : {
             "type" : "string",
             "description" : "Lý do điểm danh từ xa"
           }
-        },
-        "description" : "Đề nghị điểm danh từ xa cho ca đã phân trong ngày hiện tại"
+        }
       },
-      "ApiResponseAttendance" : {
+      "ApiResponseRemoteAttendanceResponseDTO" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -10847,23 +10930,81 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/Attendance"
+            "$ref" : "#/components/schemas/RemoteAttendanceResponseDTO",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
+      },
+      "RemoteAttendanceResponseDTO" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "user" : {
+            "$ref" : "#/components/schemas/UserSummary"
+          },
+          "shift" : {
+            "$ref" : "#/components/schemas/ShiftSummary"
+          },
+          "date" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "checkInTime" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "checkOutTime" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "ON_TIME", "LATE", "EARLY_LEAVE", "LATE_AND_EARLY_LEAVE", "HALF_DAY", "FORGOT_CHECKOUT", "ABSENT", "APPROVED_LEAVE", "REMOTE", "PENDING_REMOTE", "OUT_TIME", "REJECTED" ]
+          },
+          "note" : {
+            "type" : "string"
+          }
+        }
+      },
+      "ShiftSummary" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "shiftName" : {
+            "type" : "string"
+          }
+        }
+      },
+      "UserSummary" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "fullName" : {
+            "type" : "string"
+          }
+        }
       },
       "ApiResponseListTimesheetLine" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -10888,17 +11029,15 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "TimesheetLine" : {
         "type" : "object",
@@ -10961,11 +11100,11 @@
             "type" : "string",
             "format" : "date-time"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "ApiResponseTimesheetDepartmentDraftDTO" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -10983,20 +11122,19 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/TimesheetDepartmentDraftDTO"
+            "$ref" : "#/components/schemas/TimesheetDepartmentDraftDTO",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "TimesheetDepartmentDraftDTO" : {
         "type" : "object",
@@ -11053,11 +11191,11 @@
           "overtimeHours" : {
             "type" : "number"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "ApiResponseListTimesheetDeptConfirmation" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -11082,20 +11220,19 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "ApiResponseTimesheetPeriodViewDTO" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -11113,20 +11250,19 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/TimesheetPeriodViewDTO"
+            "$ref" : "#/components/schemas/TimesheetPeriodViewDTO",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "TimesheetPeriodViewDTO" : {
         "type" : "object",
@@ -11151,11 +11287,11 @@
             "type" : "integer",
             "format" : "int32"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "ApiResponseListIntake" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -11180,20 +11316,19 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "ApiResponseSystemMetricsResponseDTO" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -11211,71 +11346,70 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/SystemMetricsResponseDTO"
+            "$ref" : "#/components/schemas/SystemMetricsResponseDTO",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "SystemMetricsResponseDTO" : {
         "type" : "object",
+        "description" : "Chỉ số lưu lượng và hiệu năng hệ thống (System Metrics & Observability)",
         "properties" : {
           "totalRequestsToday" : {
             "type" : "integer",
-            "description" : "Tổng số yêu cầu nhận được trong ngày hôm nay",
             "format" : "int64",
+            "description" : "Tổng số yêu cầu nhận được trong ngày hôm nay",
             "example" : 12450
           },
           "successRatePercent" : {
             "type" : "number",
-            "description" : "Tỷ lệ xử lý thành công tính theo phần trăm (%)",
             "format" : "double",
+            "description" : "Tỷ lệ xử lý thành công tính theo phần trăm (%)",
             "example" : 99.8
           },
           "averageLatencyMs" : {
             "type" : "number",
-            "description" : "Thời gian xử lý trung bình của hệ thống (ms)",
             "format" : "double",
+            "description" : "Thời gian xử lý trung bình của hệ thống (ms)",
             "example" : 35.2
           },
           "cpuUsagePercent" : {
             "type" : "number",
-            "description" : "Mức độ sử dụng CPU hiện tại (%)",
             "format" : "double",
+            "description" : "Mức độ sử dụng CPU hiện tại (%)",
             "example" : 12.5
           },
           "memoryUsagePercent" : {
             "type" : "number",
-            "description" : "Mức độ sử dụng bộ nhớ JVM (%)",
             "format" : "double",
+            "description" : "Mức độ sử dụng bộ nhớ JVM (%)",
             "example" : 45.0
           },
           "totalActiveUsers" : {
             "type" : "integer",
-            "description" : "Tổng số người dùng đang hoạt động trong toàn hệ thống",
             "format" : "int64",
+            "description" : "Tổng số người dùng đang hoạt động trong toàn hệ thống",
             "example" : 350
           },
           "totalCheckInsToday" : {
             "type" : "integer",
-            "description" : "Tổng số lượt điểm danh check-in thành công trong ngày hôm nay",
             "format" : "int64",
+            "description" : "Tổng số lượt điểm danh check-in thành công trong ngày hôm nay",
             "example" : 280
           },
           "hourlyAttendanceTraffic" : {
             "type" : "object",
             "additionalProperties" : {
               "type" : "integer",
-              "description" : "Thống kê số lượt điểm danh check-in 24 giờ (từ 0h đến 23h) trong ngày hôm nay",
               "format" : "int64"
             },
             "description" : "Thống kê số lượt điểm danh check-in 24 giờ (từ 0h đến 23h) trong ngày hôm nay"
@@ -11287,11 +11421,11 @@
               "$ref" : "#/components/schemas/TrafficPointDTO"
             }
           }
-        },
-        "description" : "Chỉ số lưu lượng và hiệu năng hệ thống (System Metrics & Observability)"
+        }
       },
       "TrafficPointDTO" : {
         "type" : "object",
+        "description" : "Điểm lưu lượng truy cập theo từng phút",
         "properties" : {
           "minute" : {
             "type" : "string",
@@ -11300,15 +11434,15 @@
           },
           "requestCount" : {
             "type" : "integer",
-            "description" : "Số lượng yêu cầu ghi nhận trong phút này",
             "format" : "int64",
+            "description" : "Số lượng yêu cầu ghi nhận trong phút này",
             "example" : 150
           }
-        },
-        "description" : "Điểm lưu lượng truy cập theo từng phút"
+        }
       },
       "ApiResponseSystemHealthResponseDTO" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -11326,23 +11460,23 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/SystemHealthResponseDTO"
+            "$ref" : "#/components/schemas/SystemHealthResponseDTO",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "SystemHealthResponseDTO" : {
         "type" : "object",
+        "description" : "Thông tin tình trạng sức khỏe của toàn bộ hệ thống (System Health)",
         "properties" : {
           "backendStatus" : {
             "type" : "string",
@@ -11351,26 +11485,26 @@
           },
           "backendUptimeSeconds" : {
             "type" : "integer",
-            "description" : "Thời gian hoạt động liên tục của backend tính bằng giây (Uptime)",
             "format" : "int64",
+            "description" : "Thời gian hoạt động liên tục của backend tính bằng giây (Uptime)",
             "example" : 86400
           },
           "jvmHeapUsedBytes" : {
             "type" : "integer",
-            "description" : "Bộ nhớ JVM Heap đang sử dụng (Bytes)",
             "format" : "int64",
+            "description" : "Bộ nhớ JVM Heap đang sử dụng (Bytes)",
             "example" : 104857600
           },
           "jvmHeapMaxBytes" : {
             "type" : "integer",
-            "description" : "Bộ nhớ JVM Heap tối đa được cấp phát (Bytes)",
             "format" : "int64",
+            "description" : "Bộ nhớ JVM Heap tối đa được cấp phát (Bytes)",
             "example" : 536870912
           },
           "activeThreads" : {
             "type" : "integer",
-            "description" : "Số luồng đang hoạt động (Active Threads)",
             "format" : "int32",
+            "description" : "Số luồng đang hoạt động (Active Threads)",
             "example" : 42
           },
           "javaVersion" : {
@@ -11385,8 +11519,8 @@
           },
           "aiServiceResponseTimeMs" : {
             "type" : "integer",
-            "description" : "Thời gian phản hồi của AI Face Service (ms)",
             "format" : "int64",
+            "description" : "Thời gian phản hồi của AI Face Service (ms)",
             "example" : 45
           },
           "aiServiceUrl" : {
@@ -11401,14 +11535,14 @@
           },
           "databaseResponseTimeMs" : {
             "type" : "integer",
-            "description" : "Thời gian phản hồi truy vấn kiểm tra Database (ms)",
             "format" : "int64",
+            "description" : "Thời gian phản hồi truy vấn kiểm tra Database (ms)",
             "example" : 5
           },
           "databaseActiveConnections" : {
             "type" : "integer",
-            "description" : "Số kết nối database đang hoạt động (Active Connections)",
             "format" : "int32",
+            "description" : "Số kết nối database đang hoạt động (Active Connections)",
             "example" : 3
           },
           "storageStatus" : {
@@ -11418,21 +11552,21 @@
           },
           "storageDiskFreeBytes" : {
             "type" : "integer",
-            "description" : "Dung lượng trống của ổ đĩa lưu trữ (Bytes)",
             "format" : "int64",
+            "description" : "Dung lượng trống của ổ đĩa lưu trữ (Bytes)",
             "example" : 50000000000
           },
           "storageDiskTotalBytes" : {
             "type" : "integer",
-            "description" : "Tổng dung lượng của phân vùng ổ đĩa lưu trữ (Bytes)",
             "format" : "int64",
+            "description" : "Tổng dung lượng của phân vùng ổ đĩa lưu trữ (Bytes)",
             "example" : 100000000000
           }
-        },
-        "description" : "Thông tin tình trạng sức khỏe của toàn bộ hệ thống (System Health)"
+        }
       },
       "ApiResponseListShift" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -11457,20 +11591,19 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "ApiResponseListShiftChangeRequestDTO" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -11495,20 +11628,19 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "ApiResponseListMapStringObject" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -11530,28 +11662,23 @@
             "description" : "Dữ liệu trả về (payload)",
             "items" : {
               "type" : "object",
-              "additionalProperties" : {
-                "type" : "object",
-                "description" : "Dữ liệu trả về (payload)"
-              },
-              "description" : "Dữ liệu trả về (payload)"
+              "additionalProperties" : { }
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "ApiResponseListScheduleResponseDTO" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -11576,20 +11703,19 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "ApiResponseListCapacityView" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -11614,20 +11740,19 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "ApiResponseListAssignableUser" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -11652,17 +11777,15 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "AssignableUser" : {
         "type" : "object",
@@ -11681,11 +11804,11 @@
           "departmentName" : {
             "type" : "string"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "ApiResponseListAssignableDepartment" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -11710,17 +11833,15 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "AssignableDepartment" : {
         "type" : "object",
@@ -11732,11 +11853,11 @@
           "name" : {
             "type" : "string"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "ApiResponseListSalaryAdvanceResponseDTO" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -11761,20 +11882,19 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "ApiResponseListSalaryAdvancePolicyResponse" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -11799,20 +11919,19 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "ApiResponseListRoleDTO" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -11837,20 +11956,56 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
+      },
+      "ApiResponseListPolicyResponse" : {
+        "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "array",
+            "description" : "Dữ liệu trả về (payload)",
+            "items" : {
+              "$ref" : "#/components/schemas/PolicyResponse"
+            }
+          },
+          "errors" : {
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        }
       },
       "ApiResponseListPermissionOption" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -11875,17 +12030,15 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "PermissionOption" : {
         "type" : "object",
@@ -11899,11 +12052,11 @@
           "module" : {
             "type" : "string"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "ApiResponseListDepartmentOption" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -11928,17 +12081,15 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "DepartmentOption" : {
         "type" : "object",
@@ -11950,11 +12101,11 @@
           "name" : {
             "type" : "string"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "ApiResponseListPermissionDTO" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -11979,17 +12130,15 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "PermissionDTO" : {
         "type" : "object",
@@ -12010,11 +12159,11 @@
           "description" : {
             "type" : "string"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "ApiResponseListPayrollRevision" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -12039,20 +12188,19 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "ApiResponseListPayrollLineResponseDTO" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -12077,17 +12225,15 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "PayrollLineResponseDTO" : {
         "type" : "object",
@@ -12165,11 +12311,11 @@
             "type" : "integer",
             "format" : "int64"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "ApiResponsePeriodWorkflowView" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -12187,20 +12333,19 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/PeriodWorkflowView"
+            "$ref" : "#/components/schemas/PeriodWorkflowView",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "PayrollRun" : {
         "type" : "object",
@@ -12256,11 +12401,11 @@
               "$ref" : "#/components/schemas/PayrollRevision"
             }
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "ApiResponseListPayrollAdjustmentCaseResponse" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -12285,20 +12430,19 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "ApiResponseListPayrollAdjustmentComparisonRevisionResponse" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -12323,17 +12467,15 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "PayrollAdjustmentComparisonRevisionResponse" : {
         "type" : "object",
@@ -12357,11 +12499,11 @@
             "type" : "string",
             "format" : "date-time"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "ApiResponseListPayrollAdjustmentRunResponse" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -12386,20 +12528,19 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "ApiResponseListPayrollAdjustmentSalaryAdvanceCandidateResponse" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -12424,17 +12565,15 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "PayrollAdjustmentSalaryAdvanceCandidateResponse" : {
         "type" : "object",
@@ -12469,11 +12608,11 @@
             "type" : "string",
             "format" : "date-time"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "ApiResponseListPayrollAdjustmentLeaveCandidateResponse" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -12498,17 +12637,15 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "PayrollAdjustmentLeaveCandidateResponse" : {
         "type" : "object",
@@ -12541,11 +12678,11 @@
           "status" : {
             "type" : "string"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "ApiResponseListPayrollAdjustmentRecoveryEvidenceResponse" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -12570,17 +12707,15 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "PayrollAdjustmentRecoveryEvidenceResponse" : {
         "type" : "object",
@@ -12633,11 +12768,11 @@
           "verificationNote" : {
             "type" : "string"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "ApiResponseMapStringListResponse" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -12658,7 +12793,6 @@
             "type" : "object",
             "additionalProperties" : {
               "type" : "array",
-              "description" : "Dữ liệu trả về (payload)",
               "items" : {
                 "$ref" : "#/components/schemas/Response"
               }
@@ -12666,20 +12800,19 @@
             "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "ApiResponseLeavePreview" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -12697,20 +12830,19 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/LeavePreview"
+            "$ref" : "#/components/schemas/LeavePreview",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "LeavePreview" : {
         "type" : "object",
@@ -12733,11 +12865,11 @@
               "$ref" : "#/components/schemas/Day"
             }
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "ApiResponseListPolicy" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -12762,17 +12894,15 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "Policy" : {
         "type" : "object",
@@ -12805,11 +12935,11 @@
             "type" : "integer",
             "format" : "int64"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "ApiResponseListLeaveRequestDTO" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -12834,20 +12964,56 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
+      },
+      "ApiResponseListJobTitleResponse" : {
+        "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "array",
+            "description" : "Dữ liệu trả về (payload)",
+            "items" : {
+              "$ref" : "#/components/schemas/JobTitleResponse"
+            }
+          },
+          "errors" : {
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        }
       },
       "ApiResponseListDisbursementItem" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -12872,17 +13038,15 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "DisbursementItem" : {
         "type" : "object",
@@ -12952,11 +13116,11 @@
           "recipientMaskedAccountNumber" : {
             "type" : "string"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "ApiResponseListDepartmentResponseDTO" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -12981,20 +13145,19 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
-      "ApiResponseListUserResponseDTO" : {
+      "ApiResponseListDepartmentMemberResponseDTO" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -13015,24 +13178,44 @@
             "type" : "array",
             "description" : "Dữ liệu trả về (payload)",
             "items" : {
-              "$ref" : "#/components/schemas/UserResponseDTO"
+              "$ref" : "#/components/schemas/DepartmentMemberResponseDTO"
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
+      },
+      "DepartmentMemberResponseDTO" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "fullName" : {
+            "type" : "string"
+          },
+          "email" : {
+            "type" : "string"
+          },
+          "shiftName" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          }
+        }
       },
       "ApiResponseListAttendanceCorrectionResponseDTO" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -13057,133 +13240,15 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
-      },
-      "AttendanceCorrectionResponseDTO" : {
-        "type" : "object",
-        "properties" : {
-          "id" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "user" : {
-            "$ref" : "#/components/schemas/CorrectionUserSummary"
-          },
-          "attendance" : {
-            "$ref" : "#/components/schemas/CorrectionAttendanceSummary"
-          },
-          "targetDate" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "requestedCheckInTime" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "requestedCheckOutTime" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "reason" : {
-            "type" : "string"
-          },
-          "status" : {
-            "type" : "string",
-            "enum" : [ "PENDING", "APPROVED", "REJECTED", "CANCELLED" ]
-          },
-          "approver" : {
-            "$ref" : "#/components/schemas/CorrectionUserSummary"
-          },
-          "rejectionReason" : {
-            "type" : "string"
-          },
-          "createdAt" : {
-            "type" : "string",
-            "format" : "date-time"
-          }
-        },
-        "description" : "Dữ liệu trả về (payload)"
-      },
-      "CorrectionAttendanceSummary" : {
-        "type" : "object",
-        "properties" : {
-          "id" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "date" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "checkInTime" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "checkOutTime" : {
-            "type" : "string",
-            "format" : "date-time"
-          }
         }
-      },
-      "CorrectionUserSummary" : {
-        "type" : "object",
-        "properties" : {
-          "id" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "fullName" : {
-            "type" : "string"
-          }
-        }
-      },
-      "ApiResponseListAttendanceCorrection" : {
-        "type" : "object",
-        "properties" : {
-          "success" : {
-            "type" : "boolean",
-            "description" : "Trạng thái thành công của yêu cầu",
-            "example" : true
-          },
-          "code" : {
-            "type" : "string",
-            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
-            "example" : "SUCCESS"
-          },
-          "message" : {
-            "type" : "string",
-            "description" : "Thông báo mô tả kết quả hoặc lỗi",
-            "example" : "Thao tác thành công"
-          },
-          "data" : {
-            "type" : "array",
-            "description" : "Dữ liệu trả về (payload)",
-            "items" : {
-              "$ref" : "#/components/schemas/AttendanceCorrection"
-            }
-          },
-          "errors" : {
-            "type" : "object",
-            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
-          },
-          "timestamp" : {
-            "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
-            "format" : "date-time",
-            "example" : "2026-09-15T14:15:30.123Z"
-          }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
       },
       "AllowanceRuleView" : {
         "type" : "object",
@@ -13195,6 +13260,9 @@
           "jobTitleId" : {
             "type" : "integer",
             "format" : "int64"
+          },
+          "domain" : {
+            "type" : "string"
           },
           "monthlyAmount" : {
             "type" : "number"
@@ -13224,6 +13292,7 @@
       },
       "ApiResponseOwnCompensation" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -13241,20 +13310,19 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/OwnCompensation"
+            "$ref" : "#/components/schemas/OwnCompensation",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "InsuranceEnrollmentView" : {
         "type" : "object",
@@ -13342,8 +13410,7 @@
               "$ref" : "#/components/schemas/PayrollSlipView"
             }
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "PayrollSlipView" : {
         "type" : "object",
@@ -13385,6 +13452,7 @@
       },
       "ApiResponseListAllowanceRuleView" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -13409,20 +13477,19 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "ApiResponseListInsuranceRuleView" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -13447,17 +13514,15 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "InsuranceRuleView" : {
         "type" : "object",
@@ -13502,11 +13567,11 @@
             "type" : "integer",
             "format" : "int64"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "ApiResponseListEmployeeOption" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -13531,17 +13596,15 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "EmployeeOption" : {
         "type" : "object",
@@ -13553,11 +13616,11 @@
           "fullName" : {
             "type" : "string"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "ApiResponseListContractSalaryVersion" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -13582,20 +13645,19 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "ApiResponseListInsuranceEnrollmentView" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -13620,20 +13682,19 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "ApiResponseListInsuranceDeclarationView" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -13658,20 +13719,19 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "ApiResponseListBranchWageRuleView" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -13696,17 +13756,15 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "BranchWageRuleView" : {
         "type" : "object",
@@ -13740,11 +13798,11 @@
             "type" : "integer",
             "format" : "int64"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "ApiResponseListBranchResponseDTO" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -13769,20 +13827,19 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
-      "ApiResponseListAttendance" : {
+      "ApiResponseListRemoteAttendanceResponseDTO" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -13803,24 +13860,23 @@
             "type" : "array",
             "description" : "Dữ liệu trả về (payload)",
             "items" : {
-              "$ref" : "#/components/schemas/Attendance"
+              "$ref" : "#/components/schemas/RemoteAttendanceResponseDTO"
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "ApiResponsePageUserResponseDTO" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -13838,20 +13894,19 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/PageUserResponseDTO"
+            "$ref" : "#/components/schemas/PageUserResponseDTO",
+            "description" : "Dữ liệu trả về (payload)"
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "PageUserResponseDTO" : {
         "type" : "object",
@@ -13878,11 +13933,11 @@
             "type" : "integer",
             "format" : "int32"
           },
+          "pageable" : {
+            "$ref" : "#/components/schemas/PageableObject"
+          },
           "sort" : {
-            "type" : "array",
-            "items" : {
-              "$ref" : "#/components/schemas/SortObject"
-            }
+            "$ref" : "#/components/schemas/SortObject"
           },
           "numberOfElements" : {
             "type" : "integer",
@@ -13894,14 +13949,10 @@
           "last" : {
             "type" : "boolean"
           },
-          "pageable" : {
-            "$ref" : "#/components/schemas/PageableObject"
-          },
           "empty" : {
             "type" : "boolean"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       },
       "PageableObject" : {
         "type" : "object",
@@ -13910,11 +13961,8 @@
             "type" : "integer",
             "format" : "int64"
           },
-          "sort" : {
-            "type" : "array",
-            "items" : {
-              "$ref" : "#/components/schemas/SortObject"
-            }
+          "paged" : {
+            "type" : "boolean"
           },
           "pageNumber" : {
             "type" : "integer",
@@ -13924,10 +13972,10 @@
             "type" : "integer",
             "format" : "int32"
           },
-          "unpaged" : {
-            "type" : "boolean"
+          "sort" : {
+            "$ref" : "#/components/schemas/SortObject"
           },
-          "paged" : {
+          "unpaged" : {
             "type" : "boolean"
           }
         }
@@ -13935,25 +13983,57 @@
       "SortObject" : {
         "type" : "object",
         "properties" : {
-          "direction" : {
-            "type" : "string"
-          },
-          "nullHandling" : {
-            "type" : "string"
-          },
-          "ascending" : {
+          "empty" : {
             "type" : "boolean"
           },
-          "property" : {
-            "type" : "string"
-          },
-          "ignoreCase" : {
+          "sorted" : {
             "type" : "boolean"
+          },
+          "unsorted" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "ApiResponseListUserResponseDTO" : {
+        "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "array",
+            "description" : "Dữ liệu trả về (payload)",
+            "items" : {
+              "$ref" : "#/components/schemas/UserResponseDTO"
+            }
+          },
+          "errors" : {
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "example" : "2026-09-15T14:15:30.123Z"
           }
         }
       },
       "ApiResponseListAuditLog" : {
         "type" : "object",
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống",
         "properties" : {
           "success" : {
             "type" : "boolean",
@@ -13978,17 +14058,15 @@
             }
           },
           "errors" : {
-            "type" : "object",
             "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
           },
           "timestamp" : {
             "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "format" : "date-time",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
             "example" : "2026-09-15T14:15:30.123Z"
           }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+        }
       },
       "AuditLog" : {
         "type" : "object",
@@ -14020,8 +14098,7 @@
             "type" : "string",
             "format" : "date-time"
           }
-        },
-        "description" : "Dữ liệu trả về (payload)"
+        }
       }
     },
     "securitySchemes" : {

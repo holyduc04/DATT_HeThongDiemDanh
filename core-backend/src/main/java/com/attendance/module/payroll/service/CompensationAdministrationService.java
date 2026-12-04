@@ -20,6 +20,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -31,9 +32,14 @@ public class CompensationAdministrationService {
     private final CompensationPolicyService compensationPolicies;
 
     public record SalaryProposal(BigDecimal baseSalary, LocalDate effectiveDate, String decisionReference) {}
-    public record AllowancePolicy(Long jobTitleId, BigDecimal monthlyAmount,
-            LocalDate effectiveFrom, String decisionReference) {}
-    public record AllowanceRuleView(Long id, Long jobTitleId, BigDecimal monthlyAmount,
+    public record AllowancePolicy(Long jobTitleId, String domain, BigDecimal monthlyAmount,
+            LocalDate effectiveFrom, String decisionReference) {
+        public AllowancePolicy(Long jobTitleId, BigDecimal monthlyAmount,
+                LocalDate effectiveFrom, String decisionReference) {
+            this(jobTitleId, "ALL", monthlyAmount, effectiveFrom, decisionReference);
+        }
+    }
+    public record AllowanceRuleView(Long id, Long jobTitleId, String domain, BigDecimal monthlyAmount,
             boolean includedInInsuranceBasis, LocalDate effectiveFrom, LocalDate effectiveTo,
             String decisionReference, String legalReference, Long approvedBy) {}
     public record InsuranceRuleView(Long id, LocalDate effectiveFrom, LocalDate effectiveTo,
@@ -201,8 +207,9 @@ public class CompensationAdministrationService {
     @Transactional
     public void recordAssignment(User user, User operator, LocalDate effectiveDate) {
         if (user.getJobTitleEntity() == null || user.getJobTitleEntity().getId() == null
-                || user.getBranch() == null || user.getBranch().getId() == null) {
-            throw invalid("Nhân viên cần chức danh và chi nhánh để xác lập chế độ");
+                || user.getBranch() == null || user.getBranch().getId() == null
+                || user.getDepartmentEntity() == null || user.getDepartmentEntity().getDomain() == null) {
+            throw invalid("Nhân viên cần chức danh, chi nhánh và miền nhiệm vụ để xác lập chế độ");
         }
         Long locked = jdbc.queryForObject("""
                 SELECT COUNT(*) FROM timesheet_periods
@@ -225,19 +232,19 @@ public class CompensationAdministrationService {
             }
             jdbc.update("""
                     UPDATE employment_assignment_versions
-                    SET job_title_id = ?, branch_id = ?, decision_reference = ?, recorded_by = ?
+                    SET job_title_id = ?, branch_id = ?, domain = ?, decision_reference = ?, recorded_by = ?
                     WHERE id = ?
                     """, user.getJobTitleEntity().getId(), user.getBranch().getId(),
-                    "USER_PROFILE_UPDATE", operator.getId(), sameDay.get(0));
+                    user.getDepartmentEntity().getDomain(), "USER_PROFILE_UPDATE", operator.getId(), sameDay.get(0));
             return;
         }
         closePrevious("employment_assignment_versions", "user_id = ?", user.getId(), effectiveDate);
         jdbc.update("""
                 INSERT INTO employment_assignment_versions
-                  (user_id, job_title_id, branch_id, effective_from, decision_reference, recorded_by)
-                VALUES (?, ?, ?, ?, ?, ?)
+                  (user_id, job_title_id, branch_id, domain, effective_from, decision_reference, recorded_by)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """, user.getId(), user.getJobTitleEntity().getId(), user.getBranch().getId(),
-                effectiveDate, "USER_PROFILE_UPDATE", operator.getId());
+                user.getDepartmentEntity().getDomain(), effectiveDate, "USER_PROFILE_UPDATE", operator.getId());
     }
 
     @Transactional
@@ -247,14 +254,28 @@ public class CompensationAdministrationService {
                 || p.effectiveFrom() == null || blank(p.decisionReference())) {
             throw invalid("Chức danh, mức phụ cấp, ngày hiệu lực và số quyết định là bắt buộc");
         }
+        String domain = p.domain() == null || p.domain().isBlank() ? "ALL" : p.domain().trim().toUpperCase();
+        if (!Set.of("ALL", "GENERAL", "HR", "PAYROLL", "BUSINESS", "TECH").contains(domain)) {
+            throw invalid("Miền áp dụng phụ cấp không hợp lệ");
+        }
         lockPolicyPublication();
-        closePrevious("job_title_allowance_rules", "job_title_id = ?", p.jobTitleId(), p.effectiveFrom());
+        List<Long> later = jdbc.queryForList("""
+                SELECT id FROM job_title_allowance_rules
+                WHERE job_title_id = ? AND domain = ? AND effective_from >= ?
+                """, Long.class, p.jobTitleId(), domain, p.effectiveFrom());
+        if (!later.isEmpty()) throw invalid("Ngày hiệu lực trùng hoặc sớm hơn một quy định đã ban hành");
+        jdbc.update("""
+                UPDATE job_title_allowance_rules SET effective_to = ?
+                WHERE job_title_id = ? AND domain = ? AND effective_from < ?
+                  AND (effective_to IS NULL OR effective_to >= ?)
+                """, p.effectiveFrom().minusDays(1), p.jobTitleId(), domain,
+                p.effectiveFrom(), p.effectiveFrom());
         jdbc.update("""
                 INSERT INTO job_title_allowance_rules
-                  (job_title_id, monthly_amount, included_in_insurance_basis, effective_from,
+                  (job_title_id, domain, monthly_amount, included_in_insurance_basis, effective_from,
                    decision_reference, legal_reference, approved_by)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                """, p.jobTitleId(), p.monthlyAmount(), true,
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """, p.jobTitleId(), domain, p.monthlyAmount(), true,
                 p.effectiveFrom(), p.decisionReference().trim(),
                 "NĐ 158/2025/NĐ-CP Điều 7: phụ cấp chức danh cố định theo hợp đồng", approver.getId());
     }
@@ -295,7 +316,7 @@ public class CompensationAdministrationService {
 
     public List<AllowanceRuleView> allowanceHistory(Long jobTitleId) {
         return jdbc.query("SELECT * FROM job_title_allowance_rules WHERE job_title_id = ? ORDER BY effective_from DESC",
-                (rs, row) -> new AllowanceRuleView(rs.getLong("id"), rs.getLong("job_title_id"),
+                (rs, row) -> new AllowanceRuleView(rs.getLong("id"), rs.getLong("job_title_id"), rs.getString("domain"),
                         rs.getBigDecimal("monthly_amount"), rs.getBoolean("included_in_insurance_basis"),
                         rs.getDate("effective_from").toLocalDate(),
                         rs.getDate("effective_to") == null ? null : rs.getDate("effective_to").toLocalDate(),
@@ -305,11 +326,18 @@ public class CompensationAdministrationService {
 
     /** Company policy is readable by its authorized viewers; personal salary remains scoped separately. */
     public List<AllowanceRuleView> ownAllowanceHistory(Long userId) {
-        List<Long> titleIds = jdbc.queryForList("""
-                SELECT DISTINCT job_title_id FROM employment_assignment_versions
-                WHERE user_id = ? ORDER BY job_title_id
-                """, Long.class, userId);
-        return titleIds.stream().flatMap(id -> allowanceHistory(id).stream()).toList();
+        return jdbc.query("""
+                SELECT DISTINCT a.* FROM job_title_allowance_rules a
+                JOIN employment_assignment_versions e ON e.job_title_id = a.job_title_id
+                  AND (a.domain = e.domain OR a.domain = 'ALL')
+                WHERE e.user_id = ? ORDER BY a.effective_from DESC
+                """, (rs, row) -> new AllowanceRuleView(rs.getLong("id"), rs.getLong("job_title_id"),
+                        rs.getString("domain"), rs.getBigDecimal("monthly_amount"),
+                        rs.getBoolean("included_in_insurance_basis"),
+                        rs.getDate("effective_from").toLocalDate(),
+                        rs.getDate("effective_to") == null ? null : rs.getDate("effective_to").toLocalDate(),
+                        rs.getString("decision_reference"), rs.getString("legal_reference"),
+                        rs.getObject("approved_by", Long.class)), userId);
     }
 
     public List<InsuranceRuleView> insuranceHistory() {

@@ -9,6 +9,7 @@ import com.attendance.module.attendance.statemachine.AttendanceStateFactory;
 
 import com.attendance.module.system.dto.ApiResponse;
 import com.attendance.module.attendance.dto.RemoteCheckInRequest;
+import com.attendance.module.attendance.dto.RemoteAttendanceResponseDTO;
 import com.attendance.exception.AppException;
 import com.attendance.enums.ErrorCode;
 import com.attendance.module.attendance.model.Attendance;
@@ -51,7 +52,7 @@ public class RemoteCheckInController {
 
     @PostMapping("/remote-check-in")
     @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
-    public ApiResponse<Attendance> remoteCheckIn(@RequestBody RemoteCheckInRequest payload) {
+    public ApiResponse<RemoteAttendanceResponseDTO> remoteCheckIn(@RequestBody RemoteCheckInRequest payload) {
         User user = authenticatedUserService.getCurrentUser();
 
         // State Machine Guard cho hành động gửi yêu cầu làm từ xa
@@ -122,24 +123,25 @@ public class RemoteCheckInController {
 
         return ApiResponse.success(resubmission
                 ? "Đã gửi lại yêu cầu làm từ xa. Vui lòng chờ duyệt!"
-                : "Đã gửi yêu cầu làm từ xa thành công. Vui lòng chờ duyệt!", saved);
+                : "Đã gửi yêu cầu làm từ xa thành công. Vui lòng chờ duyệt!", RemoteAttendanceResponseDTO.fromEntity(saved));
     }
 
     @GetMapping("/pending-remote")
     @PreAuthorize("hasAuthority('attendance:approve_remote')")
-    public ApiResponse<List<Attendance>> getPendingRemote() {
+    @Transactional(readOnly = true)
+    public ApiResponse<List<RemoteAttendanceResponseDTO>> getPendingRemote() {
         User user = authenticatedUserService.getCurrentUser();
         List<Attendance> pending = attendanceRepository.findByStatusOrderByDateDesc(com.attendance.enums.AttendanceStatus.PENDING_REMOTE)
                 .stream()
                 .filter(a -> a.getUser() != null && dataScopeService.canAccessUser(a.getUser().getId(), "attendance:approve_remote"))
                 .toList();
-        return ApiResponse.success(pending);
+        return ApiResponse.success(pending.stream().map(RemoteAttendanceResponseDTO::fromEntity).toList());
     }
 
     @PostMapping("/approve-remote/{id}")
     @PreAuthorize("hasAuthority('attendance:approve_remote')")
     @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
-    public ApiResponse<Attendance> approveRemoteCheckIn(@PathVariable Long id,
+    public ApiResponse<RemoteAttendanceResponseDTO> approveRemoteCheckIn(@PathVariable Long id,
             @Parameter(description = "Duyệt: APPROVE; từ chối: REJECT. Hai mã APPROVED/REJECTED vẫn được chấp nhận để tương thích.",
                     schema = @Schema(allowableValues = {"APPROVE", "APPROVED", "REJECT", "REJECTED"}))
             @RequestParam(required = true) String action) {
@@ -189,7 +191,7 @@ public class RemoteCheckInController {
                 .build();
         auditLogRepository.save(log);
 
-        return ApiResponse.success("Xử lý yêu cầu làm từ xa thành công!", saved);
+        return ApiResponse.success("Xử lý yêu cầu làm từ xa thành công!", RemoteAttendanceResponseDTO.fromEntity(saved));
     }
 
 }

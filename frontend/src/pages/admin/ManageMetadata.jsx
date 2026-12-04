@@ -19,10 +19,8 @@ import {
   Shield,
 } from 'lucide-react';
 import {
-  getRoleLabel,
   getAccountStatusLabel,
   getMetadataGroupLabel,
-  ROLE_OPTIONS,
   ACCOUNT_STATUS_OPTIONS,
   METADATA_GROUP_OPTIONS,
 } from '../../utils/displayLabels';
@@ -140,7 +138,7 @@ export const ManageMetadata = () => {
   const loadJobTitles = async () => {
     setLoadingJobs(true);
     try {
-      const data = await metadataApi.getAllJobTitles();
+      const data = await metadataApi.getAllJobTitles(true);
       setJobTitles(data || []);
     } catch (err) {
       message.error('Lỗi khi tải danh mục chức danh: ' + (err.message || ''));
@@ -152,7 +150,7 @@ export const ManageMetadata = () => {
   const openCreateJobModal = () => {
     setEditingJob(null);
     jobForm.resetFields();
-    jobForm.setFieldsValue({ level: 1, defaultRole: 'ROLE_EMPLOYEE', status: 'ACTIVE' });
+    jobForm.setFieldsValue({ level: 1, status: 'ACTIVE' });
     setJobModalVisible(true);
   };
 
@@ -162,7 +160,6 @@ export const ManageMetadata = () => {
       titleCode: record.titleCode,
       titleName: record.titleName,
       level: record.level,
-      defaultRole: record.defaultRole || 'ROLE_EMPLOYEE',
       description: record.description,
       status: record.status,
     });
@@ -513,14 +510,6 @@ export const ManageMetadata = () => {
           Cấp {level}
         </Tag>
       ),
-    },
-    {
-      title: 'Vai trò phân quyền hệ thống',
-      dataIndex: 'defaultRole',
-      key: 'defaultRole',
-      align: 'center',
-      render: (role) =>
-        <Tag color="blue">{getRoleLabel(role)}</Tag>,
     },
     {
       title: 'Mô tả nhiệm vụ',
@@ -1048,25 +1037,13 @@ export const ManageMetadata = () => {
             <Input placeholder="ví dụ: Trưởng Phòng Chuyên Môn, Kỹ Sư Phần Mềm" />
           </Form.Item>
           <Row gutter={16}>
-            <Col span={12}>
+            <Col span={24}>
               <Form.Item
                 name="level"
-                label="Cấp bậc phân quyền (1 - 10)"
+                label="Cấp bậc chức danh (1 - 10)"
                 rules={[{ required: true, message: 'Chọn cấp bậc' }]}
               >
                 <InputNumber min={1} max={10} className="w-full" />
-              </Form.Item>
-            </Col>
-            <Col span={12}>
-              <Form.Item
-                name="defaultRole"
-                label="Vai trò hệ thống mặc định"
-                rules={[{ required: true, message: 'Chọn vai trò hệ thống mặc định' }]}
-                tooltip="Khi nhân viên được gán chức danh này, hệ thống sẽ tự động gán quyền tương ứng"
-              >
-                <Select
-                  options={ROLE_OPTIONS}
-                />
               </Form.Item>
             </Col>
           </Row>
@@ -1262,10 +1239,9 @@ export const ManageMetadata = () => {
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs text-slate-600">
                 <span className="font-semibold text-slate-800">Cấp bậc:</span> Cấp {selectedJobForPerm?.level} |{' '}
-                <span className="font-semibold text-slate-800">Vai trò mặc định:</span>{' '}
-                {getRoleLabel(selectedJobForPerm?.defaultRole)}
+                Quyền mở rộng của chức danh chỉ có hiệu lực trong giới hạn vai trò và miền nhiệm vụ của tài khoản.
                 <div className="text-slate-500 mt-0.5">
-                  Nhân viên giữ chức danh này sẽ tự động kế thừa tất cả các quyền được tích chọn bên dưới.
+                  Chỉ những quyền phù hợp với vai trò hệ thống và domain của nhân viên mới được cấp.
                 </div>
               </div>
               <div className="flex items-center gap-2">

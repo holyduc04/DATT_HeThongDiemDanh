@@ -99,17 +99,19 @@ public class SecurityConfig {
                         .hasAnyAuthority("policy:manage", "system:config")
 
                         .requestMatchers(HttpMethod.POST, "/api/v1/admin/face/**").hasAuthority("face:manage")
-                        .requestMatchers(HttpMethod.POST, "/api/v1/admin/users/**").hasAuthority("user:create")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/admin/users/**")
+                        .hasAnyAuthority("user:create", "user:onboard")
                         .requestMatchers(HttpMethod.PUT, "/api/v1/admin/users/**").hasAuthority("user:update")
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/admin/users/**").hasAuthority("user:delete")
-                        .requestMatchers(HttpMethod.GET, "/api/v1/admin/users/**").hasAnyAuthority("user:read", "user:read_core")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/admin/users/**")
+                        .hasAnyAuthority("user:read", "user:read_core", "user:onboard")
                         .requestMatchers(HttpMethod.GET, "/api/v1/admin/audit-logs").hasAnyAuthority("audit:read", "audit:read_tenant")
 
                         .requestMatchers("/api/v1/admin/dashboard/**").hasAnyAuthority(
                                 "user:read", "attendance:read", "schedule:read", "leave:read_scope", "payroll:read_all")
                         .requestMatchers("/api/v1/admin/**").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/reports/download")
-                        .hasAuthority("report:export")
+                        .hasAnyAuthority("report:export", "attendance:export")
                         .requestMatchers(HttpMethod.GET, "/api/v1/reports/personal-history")
                         .hasAuthority("attendance:read_own")
 
@@ -117,7 +119,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/reports/payroll/export")
                         .hasAuthority("payroll:export")
                         .requestMatchers(HttpMethod.GET, "/api/v1/reports/payroll/**")
-                        .hasAnyAuthority("payroll:read_all", "payroll:calculate", "payroll:approve")
+                        .hasAnyAuthority("payroll:read_all", "payroll:calculate", "payroll:verify", "payroll:hr_confirm", "payroll:approve")
                         .requestMatchers(HttpMethod.POST, "/api/v1/payroll/adjustments")
                         .hasAuthority("payroll:adjustment_create")
                         .requestMatchers(HttpMethod.GET, "/api/v1/payroll/adjustments/candidates/leaves",
@@ -179,6 +181,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/v1/branches/**").hasAuthority("org:write")
                         .requestMatchers(HttpMethod.PUT, "/api/v1/branches/**").hasAuthority("org:write")
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/branches/**").hasAuthority("org:write")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/departments/*/members")
+                        .hasAnyAuthority("org:read", "user:read", "user:read_core", "user:onboard")
 
                         // Approval queues
                         .requestMatchers(HttpMethod.POST, "/api/v1/leaves/submit")
@@ -188,9 +192,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/leaves/preview")
                         .hasAnyAuthority("leave:submit", "leave:submit_own")
                         .requestMatchers(HttpMethod.GET, "/api/v1/leaves/all")
-                        .hasAnyAuthority("leave:read_all", "leave:read_scope", "leave:approve", "leave:approve_ot", "leave:policy_manage")
+                        .hasAnyAuthority("leave:read_all", "leave:read_scope", "leave:approve", "leave:approve_ot")
                         .requestMatchers(HttpMethod.PUT, "/api/v1/leaves/*/status")
-                        .hasAnyAuthority("leave:approve", "leave:approve_ot", "leave:policy_manage")
+                        .hasAnyAuthority("leave:approve", "leave:approve_ot")
                         .requestMatchers(HttpMethod.PUT, "/api/v1/leaves/*/pay-policy")
                         .hasAuthority("leave:policy_manage")
                         .requestMatchers(HttpMethod.POST, "/api/v1/leaves/*/accept-unpaid-excess",

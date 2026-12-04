@@ -393,7 +393,7 @@ public class LeaveController {
     @Transactional(readOnly = true)
     public ResponseEntity<ApiResponse<List<LeaveRequestDTO>>> getAllRequests() {
         java.util.Set<Long> leaveScope = new java.util.LinkedHashSet<>();
-        for (String permission : List.of("leave:read_all", "leave:read_scope", "leave:approve", "leave:policy_manage")) {
+        for (String permission : List.of("leave:read_all", "leave:read_scope", "leave:approve")) {
             leaveScope.addAll(dataScopeService.visibleUserIds(permission));
         }
         java.util.Set<Long> otScope = dataScopeService.visibleUserIds("leave:approve_ot");
