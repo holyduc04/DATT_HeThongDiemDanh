@@ -1,5 +1,14 @@
 # Core Backend Changelog
 
+2026-12-04 ; Refactor - Pha 5c (`IL-121` / `V104` / Cụm 4 hoàn tất & FK Cụm 6): Gộp `timesheet_late_request_intakes` vào `employee_requests` và nâng cấp FK cứng
+
+#### Mô tả:
+- Tạo Flyway migration `V104__merge_late_intakes_and_add_request_fks.sql` di chuyển toàn bộ `timesheet_late_request_intakes` vào `employee_requests` (`request_type = 'LATE_INTAKE'`, `is_post_payroll = 1`), remap `timesheet_periods.reopen_pre_intake_id`, drop `timesheet_late_request_intakes` (`67 → 66` bảng active), và gắn FK cứng cho `timesheet_periods.reopen_pre_intake_id -> employee_requests(id)`, `approval_decisions.(request_id, approver_id)` và `chatbot_action_jobs.(result_request_id, user_id)` (đổi tên `result_id -> result_request_id`).
+- Mở rộng `EmployeeRequestPayload` (`LateIntakePayload`), thêm quan hệ `@ManyToOne` FK trên `ApprovalDecision` và `ChatbotActionJob` (giữ nguyên `@JsonProperty("resultId")` tương thích client), và chuyển toàn bộ truy vấn `LateRequestIntakeService`, `PayrollAdjustmentCaseService.createAuthorizedLateIntake`, `TimesheetService` (`reopenForAdjustment`, `requireNoPendingRequests`), `ChatbotActionExecutionWorker` sang `employee_requests` / `result_request_id`.
+- Bổ sung `LateRequestIntakeRefactorTest`, kiểm chứng `mvn clean test` cho 9 bộ test qua Docker Maven (`59/59 passed`, `BUILD SUCCESS`) và regenerate `openapi.json`/`openapi.yaml`.
+
+---
+
 2026-12-04 ; Refactor - Pha 5b (`IL-121` / `V103` / Cụm 4 phần 2): Gộp `leave_requests` và `leave_approval_attendance_effects` vào `employee_requests`
 
 #### Mô tả:

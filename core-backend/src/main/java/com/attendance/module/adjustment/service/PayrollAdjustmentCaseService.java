@@ -14,6 +14,7 @@ import com.attendance.enums.EmployeeRequestType;
 import com.attendance.enums.ErrorCode;
 import com.attendance.exception.AppException;
 import com.attendance.module.leave.model.EmployeeRequest;
+import com.attendance.module.leave.model.EmployeeRequestPayload;
 import com.attendance.module.payroll.model.SalaryAdvance;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.leave.repository.EmployeeRequestRepository;
@@ -74,34 +75,59 @@ public class PayrollAdjustmentCaseService {
     public PayrollAdjustmentCaseResponse createAuthorizedLateIntake(Long preIntakeId, Long sourceId,
                                                                      User submitter) {
         jdbc.queryForObject("SELECT id FROM compensation_policy_locks WHERE id = 1 FOR UPDATE", Long.class);
-        List<Object[]> periodRows = jdbc.query("""
-                SELECT p.id,p.`month`,p.`year` FROM timesheet_late_request_intakes i
-                JOIN timesheet_periods p ON p.id=i.period_id WHERE i.id=?
-                """, (rs, n) -> new Object[] {rs.getLong(1), rs.getInt(2), rs.getInt(3)}, preIntakeId);
+        List<String> intakePayloads = jdbc.queryForList(
+                "SELECT payload_json FROM employee_requests WHERE id = ? AND request_type = 'LATE_INTAKE'",
+                String.class, preIntakeId);
+        if (intakePayloads.size() != 1) throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
+        Long targetPeriodId = EmployeeRequestPayload.parseLateIntake(intakePayloads.get(0)).periodId();
+        if (targetPeriodId == null) throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
+        List<Object[]> periodRows = jdbc.query(
+                "SELECT id, `month`, `year` FROM timesheet_periods WHERE id = ?",
+                (rs, n) -> new Object[] {rs.getLong(1), rs.getInt(2), rs.getInt(3)}, targetPeriodId);
         if (periodRows.size() != 1) throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
         Object[] period = periodRows.get(0);
         requestGate.lockMonth((Integer) period[1], (Integer) period[2]);
         jdbc.queryForObject("SELECT id FROM timesheet_periods WHERE id=? FOR UPDATE", Long.class, period[0]);
         List<Object[]> rows = jdbc.query("""
-                SELECT i.user_id,i.source_kind,i.authorized_by,p.`month`,p.`year`,i.reason
-                FROM timesheet_late_request_intakes i
-                JOIN timesheet_periods p ON p.id=i.period_id
-                WHERE i.id=? AND i.status='OPENED' AND i.submitted_by=?
-                  AND i.user_id=? AND i.authorized_by IS NOT NULL
-                  AND i.authorized_by<>i.user_id AND i.expires_at>NOW(6)
-                  AND i.opened_revision=p.current_revision AND p.status='REOPENED'
-                FOR UPDATE
-                """, (rs, n) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getLong(3),
-                rs.getInt(4), rs.getInt(5), rs.getString(6)}, preIntakeId, submitter.getId(), submitter.getId());
+                SELECT r.user_id, r.reason, r.payload_json, p.`month`, p.`year`, p.current_revision, p.status AS period_status
+                FROM employee_requests r
+                JOIN timesheet_periods p ON p.id = ?
+                WHERE r.id = ? AND r.request_type = 'LATE_INTAKE' FOR UPDATE
+                """, (rs, n) -> new Object[] {
+                rs.getLong("user_id"), rs.getString("reason"), rs.getString("payload_json"),
+                rs.getInt("month"), rs.getInt("year"),
+                rs.getObject("current_revision") == null ? null : rs.getInt("current_revision"),
+                rs.getString("period_status")
+        }, period[0], preIntakeId);
         if (rows.size() != 1) throw new AppException(ErrorCode.VALIDATION_FAILED,
                 "Hồ sơ nộp muộn chưa được ủy quyền hoặc kỳ điều chỉnh đã đóng");
         Object[] row = rows.get(0);
-        User authorizer = userRepository.findById((Long) row[2])
+        Long intakeUserId = (Long) row[0];
+        String reason = (String) row[1];
+        EmployeeRequestPayload.LateIntakePayload lp =
+                EmployeeRequestPayload.parseLateIntake((String) row[2]);
+        Integer month = (Integer) row[3];
+        Integer year = (Integer) row[4];
+        Integer currentRevision = (Integer) row[5];
+        String periodStatus = (String) row[6];
+        if (!java.util.Objects.equals(lp.periodId(), period[0])
+                || !"OPENED".equals(lp.intakeStatus())
+                || !java.util.Objects.equals(lp.submittedBy(), submitter.getId())
+                || !java.util.Objects.equals(intakeUserId, submitter.getId())
+                || lp.authorizedBy() == null
+                || java.util.Objects.equals(lp.authorizedBy(), intakeUserId)
+                || !lp.isUnexpired(java.time.LocalDateTime.now())
+                || !java.util.Objects.equals(lp.openedRevision(), currentRevision)
+                || !"REOPENED".equals(periodStatus)) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Hồ sơ nộp muộn chưa được ủy quyền hoặc kỳ điều chỉnh đã đóng");
+        }
+        User authorizer = userRepository.findById(lp.authorizedBy())
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
-        PayrollAdjustmentCaseRequest request = new PayrollAdjustmentCaseRequest((Long) row[0],
-                (Integer) row[3], (Integer) row[4],
-                PayrollAdjustmentCaseRequest.SourceKind.valueOf((String) row[1]), sourceId,
-                PayrollAdjustmentCaseRequest.CaseKind.LATE_REQUEST, (String) row[5]);
+        PayrollAdjustmentCaseRequest request = new PayrollAdjustmentCaseRequest(intakeUserId,
+                month, year,
+                PayrollAdjustmentCaseRequest.SourceKind.valueOf(lp.sourceKind()), sourceId,
+                PayrollAdjustmentCaseRequest.CaseKind.LATE_REQUEST, reason);
         return createChecked(request, authorizer, true);
     }
 

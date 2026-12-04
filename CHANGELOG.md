@@ -1,5 +1,13 @@
 # Changelog
 
+2026-12-04 ; Refactor - Pha 5c (`IL-121` / `V104` / Cụm 4 & Cụm 6): Gộp `timesheet_late_request_intakes` vào `employee_requests` và hoàn tất FK cứng đơn từ / chatbot
+
+#### Mô tả:
+- Hợp nhất `timesheet_late_request_intakes` vào `employee_requests` (`request_type = 'LATE_INTAKE'`), nâng cấp FK cứng `approval_decisions.request_id`, `timesheet_periods.reopen_pre_intake_id` và `chatbot_action_jobs.result_request_id -> employee_requests(id)` qua `core-backend/src/main/resources/db/migration/V104__merge_late_intakes_and_add_request_fks.sql` (`67 → 66` bảng active — hoàn tất hợp nhất 5 bảng đơn từ Cụm 4 và 100% Cụm 6).
+- Mở rộng `EmployeeRequestPayload` (`LateIntakePayload`), cập nhật `ApprovalDecision`, `ChatbotActionJob`, `LateRequestIntakeService`, `PayrollAdjustmentCaseService`, `TimesheetService`, `ChatbotActionExecutionWorker`, bổ sung `LateRequestIntakeRefactorTest` (`59/59` tests pass qua Docker `mvn clean test`), `openapi.{json,yaml}`, `.agent/ISSUE_LOOP/issue-log.md` (`IL-121`) và `core-backend/CHANGELOG.md`.
+
+---
+
 2026-12-04 ; Refactor - Pha 5b (`IL-121` / `V103` / Cụm 4 phần 2): Gộp `leave_requests` và `leave_approval_attendance_effects` vào `employee_requests`
 
 #### Mô tả:

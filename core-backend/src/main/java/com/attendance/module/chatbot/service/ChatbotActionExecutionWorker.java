@@ -170,7 +170,7 @@ public class ChatbotActionExecutionWorker {
 
         try {
             log.info("[CHATBOT_ACTION] Bắt đầu thực thi Job id={} - Loại: {}", jobId, job.getActionType());
-            Long resultId = null;
+            Long resultRequestId = null;
             ActionContract contract = actionRegistry != null
                     ? actionRegistry.getContractByName(job.getActionType()).orElse(null)
                     : null;
@@ -178,26 +178,28 @@ public class ChatbotActionExecutionWorker {
                 User actor = userRepository.findById(job.getUserId())
                         .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy người dùng ID: " + job.getUserId()));
                 Map<String, Object> map = objectMapper.readValue(job.getPayload(), new TypeReference<Map<String, Object>>() {});
-                resultId = execPort.execute(actor, map);
+                Long execId = execPort.execute(actor, map);
+                if (execId != null && employeeRequestRepository.existsById(execId)) {
+                    resultRequestId = execId;
+                }
             } else if ("CREATE_LEAVE_REQUEST".equalsIgnoreCase(job.getActionType())) {
-                resultId = executeCreateLeaveRequest(job);
+                resultRequestId = executeCreateLeaveRequest(job);
             } else if ("BOOK_APPOINTMENT_REQUEST".equalsIgnoreCase(job.getActionType())) {
-                resultId = executeBookAppointmentRequest(job);
+                executeBookAppointmentRequest(job);
             } else {
                 log.info("[CHATBOT_ACTION] Mô phỏng thành công cho loại tác vụ: {}", job.getActionType());
-                resultId = System.currentTimeMillis();
             }
 
             job.setStatus("COMPLETED");
-            job.setResultId(resultId);
+            job.setResultRequestId(resultRequestId);
             job.setErrorMessage(null);
             jobRepository.save(job);
-            log.info("[CHATBOT_ACTION] Hoàn tất thành công Job id={}, resultId={}", jobId, resultId);
+            log.info("[CHATBOT_ACTION] Hoàn tất thành công Job id={}, resultRequestId={}", jobId, resultRequestId);
 
             // Bắn WebSocket thông báo hoàn tất & Spring Event hậu xử lý
             broadcastActionUpdate(job, "ACTION_COMPLETED");
             if (eventPublisher != null) {
-                eventPublisher.publishEvent(new ChatbotActionCompletedEvent(job, true, resultId, null));
+                eventPublisher.publishEvent(new ChatbotActionCompletedEvent(job, true, resultRequestId, null));
             }
 
         } catch (Exception e) {
@@ -315,9 +317,8 @@ public class ChatbotActionExecutionWorker {
         return createdIds.isEmpty() ? null : createdIds.get(0);
     }
 
-    private Long executeBookAppointmentRequest(ChatbotActionJob job) {
+    private void executeBookAppointmentRequest(ChatbotActionJob job) {
         log.info("[CHATBOT_ACTION] Lịch hẹn làm việc id={} đã được xác nhận và đồng bộ vào lịch hệ thống", job.getId());
-        return job.getId();
     }
 
     private void broadcastActionUpdate(ChatbotActionJob job, String event) {

@@ -19,6 +19,7 @@ import com.attendance.module.payroll.repository.BankDisbursementOrderRepository;
 import com.attendance.module.payroll.repository.PayrollPeriodRepository;
 
 import com.attendance.module.adjustment.dto.OpenPaidTimesheetAdjustmentRequest;
+import com.attendance.module.leave.model.EmployeeRequestPayload;
 import com.attendance.exception.AppException;
 import com.attendance.enums.ErrorCode;
 import lombok.RequiredArgsConstructor;
@@ -300,6 +301,7 @@ public class TimesheetService {
         }
         Long paidRevisionId = paid.get(0);
         Long userId;
+        EmployeeRequestPayload.LateIntakePayload pendingPreIntake = null;
         if (request.caseId() != null) {
             List<Map<String, Object>> cases = jdbc.queryForList("""
                     SELECT c.user_id, c.payroll_revision_id, c.source_kind, c.source_id,
@@ -340,26 +342,27 @@ public class TimesheetService {
         } else {
             // V65 creates this typed authorization before a late request has a source ID.
             List<Map<String, Object>> intakes = jdbc.queryForList("""
-                    SELECT period_id, user_id, source_kind, status, opened_revision,
-                           authorized_by, authorized_at,
-                           (expires_at > NOW(6)) AS not_expired
-                    FROM timesheet_late_request_intakes WHERE id = ? FOR UPDATE
+                    SELECT user_id, payload_json
+                    FROM employee_requests WHERE id = ? AND request_type = 'LATE_INTAKE' FOR UPDATE
                     """, request.preIntakeId());
             if (intakes.size() != 1) throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
             Map<String, Object> intake = intakes.get(0);
             userId = ((Number) intake.get("user_id")).longValue();
-            if (((Number) intake.get("period_id")).longValue() != periodId
-                    || !"AUTHORIZED".equals(intake.get("status"))
-                    || intake.get("opened_revision") != null
-                    || intake.get("authorized_at") == null
-                    || intake.get("authorized_by") == null
-                    || ((Number) intake.get("authorized_by")).longValue() == userId
-                    || !(intake.get("not_expired") instanceof Number expiry && expiry.intValue() == 1)
-                    || !("LEAVE".equals(intake.get("source_kind"))
-                    || "ATTENDANCE_CORRECTION".equals(intake.get("source_kind")))) {
+            EmployeeRequestPayload.LateIntakePayload lp =
+                    EmployeeRequestPayload.parseLateIntake((String) intake.get("payload_json"));
+            if (!Objects.equals(lp.periodId(), periodId)
+                    || !"AUTHORIZED".equals(lp.intakeStatus())
+                    || lp.openedRevision() != null
+                    || lp.authorizedAtLocalDateTime() == null
+                    || lp.authorizedBy() == null
+                    || lp.authorizedBy().equals(userId)
+                    || !lp.isUnexpired(LocalDateTime.now())
+                    || !("LEAVE".equals(lp.sourceKind())
+                    || "ATTENDANCE_CORRECTION".equals(lp.sourceKind()))) {
                 throw new AppException(ErrorCode.VALIDATION_FAILED,
                         "Tiếp nhận đơn muộn chưa được ủy quyền cho kỳ công này");
             }
+            pendingPreIntake = lp;
         }
         if (operator.getId().equals(userId)) {
             throw new AppException(ErrorCode.AUTH_FORBIDDEN,
@@ -444,14 +447,15 @@ public class TimesheetService {
                     .status(com.attendance.enums.TimesheetDeptConfirmationStatus.PENDING).build());
         }
         entityManager.flush();
-        if (request.preIntakeId() != null) {
+        if (request.preIntakeId() != null && pendingPreIntake != null) {
+            LocalDateTime now = LocalDateTime.now();
+            EmployeeRequestPayload.LateIntakePayload openedPayload =
+                    pendingPreIntake.withOpened(nextRevision, now, now.plusDays(2));
             int changed = jdbc.update("""
-                    UPDATE timesheet_late_request_intakes
-                    SET status = 'OPENED', opened_revision = ?, opened_at = NOW(6),
-                        expires_at = DATE_ADD(NOW(6), INTERVAL 2 DAY)
-                    WHERE id = ? AND status = 'AUTHORIZED' AND opened_revision IS NULL
-                      AND expires_at > NOW(6)
-                    """, nextRevision, request.preIntakeId());
+                    UPDATE employee_requests
+                    SET status = 'PENDING', payload_json = ?, updated_at = CURRENT_TIMESTAMP
+                    WHERE id = ? AND request_type = 'LATE_INTAKE' AND status = 'PENDING'
+                    """, EmployeeRequestPayload.toJson(openedPayload), request.preIntakeId());
             if (changed != 1) throw new AppException(ErrorCode.VALIDATION_FAILED,
                     "Tiếp nhận đơn muộn đã được dùng để mở kỳ khác");
         }
@@ -500,12 +504,7 @@ public class TimesheetService {
                 WHERE a.status IN ('PENDING_REMOTE', 'CHỜ DUYỆT TỪ XA') AND a.work_date BETWEEN ? AND ?
                   AND (? IS NULL OR u.department_id = ?)
                 """, start, end, departmentId, departmentId);
-        long lateIntakes = countPending("""
-                SELECT COUNT(*) FROM timesheet_late_request_intakes i
-                JOIN users u ON u.id = i.user_id
-                WHERE i.period_id = ? AND i.status = 'OPENED'
-                  AND (? IS NULL OR u.department_id = ?)
-                """, period.getId(), departmentId, departmentId);
+        long lateIntakes = countPendingLateIntakes(period.getId(), departmentId);
         if (leaves + swaps + corrections + remote + lateIntakes > 0) {
             throw new AppException(ErrorCode.VALIDATION_FAILED,
                     String.format("Còn đơn chờ xử lý trong kỳ: nghỉ/OT %d, đổi ca %d, giải trình %d, điểm danh từ xa %d, tiếp nhận muộn %d",
@@ -543,6 +542,31 @@ public class TimesheetService {
                 if (!peerDepts.isEmpty() && departmentId.equals(peerDepts.get(0))) {
                     count++;
                 }
+            }
+        }
+        return count;
+    }
+
+    private long countPendingLateIntakes(Long periodId, Long departmentId) {
+        List<Object[]> rows = jdbc.query("""
+                SELECT u.department_id, r.payload_json
+                FROM employee_requests r
+                JOIN users u ON u.id = r.user_id
+                WHERE r.request_type = 'LATE_INTAKE' AND r.status = 'PENDING'
+                """, (rs, n) -> new Object[] {
+                        rs.getObject("department_id") == null ? null : ((Number) rs.getObject("department_id")).longValue(),
+                        rs.getString("payload_json")
+                });
+        long count = 0;
+        for (Object[] row : rows) {
+            Long userDeptId = (Long) row[0];
+            if (departmentId != null && !departmentId.equals(userDeptId)) {
+                continue;
+            }
+            EmployeeRequestPayload.LateIntakePayload lp =
+                    EmployeeRequestPayload.parseLateIntake((String) row[1]);
+            if (Objects.equals(periodId, lp.periodId()) && "OPENED".equals(lp.intakeStatus())) {
+                count++;
             }
         }
         return count;

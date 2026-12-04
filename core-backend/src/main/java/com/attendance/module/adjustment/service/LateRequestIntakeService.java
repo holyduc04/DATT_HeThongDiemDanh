@@ -1,24 +1,31 @@
 package com.attendance.module.adjustment.service;
 
-import com.attendance.module.system.service.AuditLogService;
-import com.attendance.module.auth.service.DataScopeService;
-import com.attendance.module.attendance.service.TimesheetRequestGateService;
-
-import com.attendance.module.adjustment.dto.PayrollAdjustmentCaseRequest;
 import com.attendance.enums.ErrorCode;
 import com.attendance.exception.AppException;
+import com.attendance.module.adjustment.dto.PayrollAdjustmentCaseRequest;
+import com.attendance.module.attendance.service.TimesheetRequestGateService;
 import com.attendance.module.auth.model.User;
+import com.attendance.module.auth.service.DataScopeService;
+import com.attendance.module.leave.model.EmployeeRequestPayload;
+import com.attendance.module.system.service.AuditLogService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.Date;
+import java.sql.PreparedStatement;
+import java.sql.Statement;
+import java.sql.Types;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 /** Authorization envelope for a request submitted after a regular payroll was paid. */
 @Service
@@ -50,21 +57,21 @@ public class LateRequestIntakeService {
     }
 
     private Long periodIdForIntake(Long intakeId) {
-        List<Long> ids = jdbc.queryForList("SELECT period_id FROM timesheet_late_request_intakes WHERE id=?",
-                Long.class, intakeId);
-        if (ids.size() != 1) throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
-        return ids.get(0);
+        List<String> payloads = jdbc.queryForList(
+                "SELECT payload_json FROM employee_requests WHERE id = ? AND request_type = 'LATE_INTAKE'",
+                String.class, intakeId);
+        if (payloads.size() != 1) throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
+        Long periodId = EmployeeRequestPayload.parseLateIntake(payloads.get(0)).periodId();
+        if (periodId == null) throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
+        return periodId;
     }
 
     private void lockPeriod(Long periodId) {
         jdbc.queryForObject("SELECT id FROM timesheet_periods WHERE id=? FOR UPDATE", Long.class, periodId);
     }
 
-    private boolean unexpired(Long id) {
-        Integer value = jdbc.queryForObject(
-                "SELECT CASE WHEN expires_at > NOW(6) THEN 1 ELSE 0 END FROM timesheet_late_request_intakes WHERE id=?",
-                Integer.class, id);
-        return value != null && value == 1;
+    private boolean unexpired(Intake intake) {
+        return intake.expiresAt() != null && intake.expiresAt().isAfter(LocalDateTime.now());
     }
 
     private Intake load(Long id) {
@@ -73,26 +80,46 @@ public class LateRequestIntakeService {
 
     private Intake load(Long id, boolean forUpdate) {
         List<Intake> found = jdbc.query("""
-                SELECT i.id, i.attempt_no, i.period_id, i.user_id, u.full_name AS user_full_name,
-                       i.source_kind, i.start_date, i.end_date, i.request_kind,
-                       i.attendance_id, i.ot_shift_id, i.ot_start_at, i.ot_end_at,
-                       i.reason, i.status, i.authorized_by, i.expires_at, i.opened_revision, i.source_id,
-                       i.adjustment_case_id
-                FROM timesheet_late_request_intakes i JOIN users u ON u.id=i.user_id WHERE i.id = ?
-                """ + (forUpdate ? " FOR UPDATE" : ""), (rs, n) -> new Intake(rs.getLong("id"), rs.getInt("attempt_no"),
-                rs.getLong("period_id"), rs.getLong("user_id"),
-                rs.getString("user_full_name"),
-                rs.getString("source_kind"), rs.getDate("start_date").toLocalDate(),
-                rs.getDate("end_date").toLocalDate(), rs.getString("request_kind"),
-                (Long) rs.getObject("attendance_id"), (Long) rs.getObject("ot_shift_id"),
-                rs.getTimestamp("ot_start_at") == null ? null : rs.getTimestamp("ot_start_at").toLocalDateTime(),
-                rs.getTimestamp("ot_end_at") == null ? null : rs.getTimestamp("ot_end_at").toLocalDateTime(),
-                rs.getString("reason"), rs.getString("status"), (Long) rs.getObject("authorized_by"),
-                rs.getTimestamp("expires_at").toLocalDateTime(),
-                (Integer) rs.getObject("opened_revision"), (Long) rs.getObject("source_id"),
-                (Long) rs.getObject("adjustment_case_id")), id);
+                SELECT r.id, r.user_id, u.full_name AS user_full_name,
+                       r.start_date, r.end_date, r.attendance_id, r.reason, r.payload_json
+                FROM employee_requests r JOIN users u ON u.id = r.user_id
+                WHERE r.id = ? AND r.request_type = 'LATE_INTAKE'
+                """ + (forUpdate ? " FOR UPDATE" : ""), (rs, n) -> {
+            EmployeeRequestPayload.LateIntakePayload lp =
+                    EmployeeRequestPayload.parseLateIntake(rs.getString("payload_json"));
+            return new Intake(
+                    rs.getLong("id"),
+                    lp.attemptNo() != null ? lp.attemptNo() : 1,
+                    lp.periodId(),
+                    rs.getLong("user_id"),
+                    rs.getString("user_full_name"),
+                    lp.sourceKind(),
+                    rs.getDate("start_date").toLocalDate(),
+                    rs.getDate("end_date").toLocalDate(),
+                    lp.requestKind(),
+                    (Long) rs.getObject("attendance_id"),
+                    lp.otShiftId(),
+                    lp.otStartLocalDateTime(),
+                    lp.otEndLocalDateTime(),
+                    rs.getString("reason"),
+                    lp.intakeStatus(),
+                    lp.authorizedBy(),
+                    lp.expiresAtLocalDateTime(),
+                    lp.openedRevision(),
+                    lp.sourceId(),
+                    lp.adjustmentCaseId()
+            );
+        }, id);
         if (found.size() != 1) throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
         return found.get(0);
+    }
+
+    private EmployeeRequestPayload.LateIntakePayload loadPayload(Long id) {
+        List<String> payloads = jdbc.queryForList(
+                "SELECT payload_json FROM employee_requests WHERE id = ? AND request_type = 'LATE_INTAKE'",
+                String.class, id);
+        if (payloads.size() != 1) throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
+        return EmployeeRequestPayload.parseLateIntake(payloads.get(0));
     }
 
     @Transactional
@@ -146,21 +173,43 @@ public class LateRequestIntakeService {
                     """, Long.class, request.attendanceId(), employee.getId(), Date.valueOf(request.startDate()));
             if (owned == null || owned != 1) throw invalid("Bản chấm công không thuộc người nộp hoặc ngày yêu cầu");
         }
-        List<Long> existing = jdbc.queryForList("""
-                SELECT id FROM timesheet_late_request_intakes
-                WHERE period_id = ? AND user_id = ? AND source_kind = ? AND request_kind = ?
-                  AND start_date = ? AND end_date = ? AND attendance_key = ?
-                ORDER BY attempt_no DESC LIMIT 1 FOR UPDATE
-                """, Long.class, periodId, employee.getId(), request.sourceKind().name(), requestKind,
-                Date.valueOf(request.startDate()), Date.valueOf(request.endDate()),
-                request.attendanceId() == null ? 0L : request.attendanceId());
+
+        List<Map<String, Object>> candidates = jdbc.queryForList("""
+                SELECT id, payload_json FROM employee_requests
+                WHERE request_type = 'LATE_INTAKE'
+                  AND user_id = ? AND start_date = ? AND end_date = ?
+                  AND ((? IS NULL AND attendance_id IS NULL) OR attendance_id = ?)
+                ORDER BY id DESC FOR UPDATE
+                """, employee.getId(), Date.valueOf(request.startDate()), Date.valueOf(request.endDate()),
+                request.attendanceId(), request.attendanceId());
+
+        Long latestId = null;
+        int maxAttempt = 0;
+        for (Map<String, Object> row : candidates) {
+            EmployeeRequestPayload.LateIntakePayload lp =
+                    EmployeeRequestPayload.parseLateIntake((String) row.get("payload_json"));
+            if (Objects.equals(periodId, lp.periodId())
+                    && request.sourceKind().name().equals(lp.sourceKind())
+                    && requestKind.equals(lp.requestKind())) {
+                int attNo = lp.attemptNo() != null ? lp.attemptNo() : 1;
+                if (attNo > maxAttempt) {
+                    maxAttempt = attNo;
+                    latestId = ((Number) row.get("id")).longValue();
+                }
+            }
+        }
+
         int attemptNo = 1;
-        if (!existing.isEmpty()) {
-            Intake prior = load(existing.get(0));
+        if (latestId != null) {
+            Intake prior = load(latestId);
             attemptNo = prior.attemptNo() + 1;
-            if (List.of("REQUESTED", "AUTHORIZED").contains(prior.status())
-                    && !unexpired(prior.id())) {
-                jdbc.update("UPDATE timesheet_late_request_intakes SET status='EXPIRED' WHERE id=?", prior.id());
+            if (List.of("REQUESTED", "AUTHORIZED").contains(prior.status()) && !unexpired(prior)) {
+                EmployeeRequestPayload.LateIntakePayload expiredPayload = loadPayload(prior.id()).withStatus("EXPIRED");
+                jdbc.update("""
+                        UPDATE employee_requests
+                        SET status = 'CANCELLED', payload_json = ?, updated_at = CURRENT_TIMESTAMP
+                        WHERE id = ? AND request_type = 'LATE_INTAKE'
+                        """, EmployeeRequestPayload.toJson(expiredPayload), prior.id());
                 audit.record("EXPIRE_LATE_PAID_PERIOD", "TimesheetLateRequestIntake", prior.id(),
                         employee, prior.status(), "EXPIRED");
             } else if ("SUBMITTED".equals(prior.status()) && prior.adjustmentCaseId() != null) {
@@ -172,25 +221,60 @@ public class LateRequestIntakeService {
                 }
             } else if (!List.of("REJECTED", "EXPIRED").contains(prior.status())) {
                 if (!prior.reason().equals(request.reason().trim())
-                        || !java.util.Objects.equals(prior.otShiftId(), request.otShiftId())
-                        || !java.util.Objects.equals(prior.otStartAt(), request.otStartAt())
-                        || !java.util.Objects.equals(prior.otEndAt(), request.otEndAt())) {
+                        || !Objects.equals(prior.otShiftId(), request.otShiftId())
+                        || !Objects.equals(prior.otStartAt(), request.otStartAt())
+                        || !Objects.equals(prior.otEndAt(), request.otEndAt())) {
                     throw invalid("Đã có hồ sơ khác nội dung cho cùng nguồn và ngày; cần xử lý hồ sơ cũ trước");
                 }
                 return prior;
             }
         }
-        jdbc.update("""
-                INSERT INTO timesheet_late_request_intakes
-                  (attempt_no,period_id,user_id,source_kind,request_kind,start_date,end_date,attendance_id,
-                   ot_shift_id,ot_start_at,ot_end_at,reason,
-                   status,submitted_by,expires_at)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'REQUESTED',?,DATE_ADD(NOW(6),INTERVAL 7 DAY))
-                """, attemptNo, periodId, employee.getId(), request.sourceKind().name(), requestKind,
-                Date.valueOf(request.startDate()), Date.valueOf(request.endDate()),
-                request.attendanceId(), request.otShiftId(), request.otStartAt(), request.otEndAt(),
-                request.reason().trim(), employee.getId());
-        Long id = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+
+        LocalDateTime expiresAt = LocalDateTime.now().plusDays(7);
+        EmployeeRequestPayload.LateIntakePayload newPayload = new EmployeeRequestPayload.LateIntakePayload(
+                attemptNo,
+                periodId,
+                request.sourceKind().name(),
+                requestKind,
+                request.otShiftId(),
+                EmployeeRequestPayload.formatLocalDateTime(request.otStartAt()),
+                EmployeeRequestPayload.formatLocalDateTime(request.otEndAt()),
+                "REQUESTED",
+                employee.getId(),
+                null,
+                null,
+                EmployeeRequestPayload.formatLocalDateTime(expiresAt),
+                null,
+                null,
+                null,
+                null
+        );
+        String payloadJson = EmployeeRequestPayload.toJson(newPayload);
+
+        KeyHolder keyHolder = new GeneratedKeyHolder();
+        jdbc.update(con -> {
+            PreparedStatement ps = con.prepareStatement("""
+                    INSERT INTO employee_requests
+                      (user_id, request_type, attendance_id, start_date, end_date, reason,
+                       is_post_payroll, payload_json, status, created_at, updated_at)
+                    VALUES (?, 'LATE_INTAKE', ?, ?, ?, ?, TRUE, ?, 'PENDING', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                    """, Statement.RETURN_GENERATED_KEYS);
+            ps.setLong(1, employee.getId());
+            if (request.attendanceId() != null) {
+                ps.setLong(2, request.attendanceId());
+            } else {
+                ps.setNull(2, Types.BIGINT);
+            }
+            ps.setDate(3, Date.valueOf(request.startDate()));
+            ps.setDate(4, Date.valueOf(request.endDate()));
+            ps.setString(5, request.reason().trim());
+            ps.setString(6, payloadJson);
+            return ps;
+        }, keyHolder);
+
+        Number generatedKey = keyHolder.getKey();
+        if (generatedKey == null) throw new AppException(ErrorCode.DATABASE_ERROR);
+        Long id = generatedKey.longValue();
         audit.record("REQUEST_LATE_PAID_PERIOD", "TimesheetLateRequestIntake", id,
                 employee, null, "period=" + periodId + "; source=" + request.sourceKind());
         return load(id);
@@ -208,15 +292,17 @@ public class LateRequestIntakeService {
                 || authorizer.getId().equals(intake.userId())) {
             throw new AppException(ErrorCode.AUTH_FORBIDDEN);
         }
-        if (!"REQUESTED".equals(intake.status()) || !unexpired(id)) {
+        if (!"REQUESTED".equals(intake.status()) || !unexpired(intake)) {
             throw invalid("Hồ sơ đến muộn đã xử lý hoặc hết hạn");
         }
         requirePaidRegular(intake.periodId(), intake.userId());
+        EmployeeRequestPayload.LateIntakePayload updatedPayload =
+                loadPayload(id).withAuthorized(authorizer.getId(), LocalDateTime.now());
         jdbc.update("""
-                UPDATE timesheet_late_request_intakes
-                SET status='AUTHORIZED', authorized_by=?, authorized_at=NOW(6)
-                WHERE id=? AND status='REQUESTED'
-                """, authorizer.getId(), id);
+                UPDATE employee_requests
+                SET status = 'PENDING', payload_json = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND request_type = 'LATE_INTAKE'
+                """, EmployeeRequestPayload.toJson(updatedPayload), id);
         audit.record("AUTHORIZE_LATE_PAID_PERIOD", "TimesheetLateRequestIntake", id,
                 authorizer, "REQUESTED", "AUTHORIZED");
         return load(id);
@@ -240,7 +326,12 @@ public class LateRequestIntakeService {
         if (!List.of("REQUESTED", "AUTHORIZED", "OPENED").contains(intake.status())) {
             throw invalid("Hồ sơ đã kết thúc, không thể từ chối lần nữa");
         }
-        jdbc.update("UPDATE timesheet_late_request_intakes SET status='REJECTED' WHERE id=?", id);
+        EmployeeRequestPayload.LateIntakePayload updatedPayload = loadPayload(id).withStatus("REJECTED");
+        jdbc.update("""
+                UPDATE employee_requests
+                SET status = 'REJECTED', payload_json = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND request_type = 'LATE_INTAKE'
+                """, EmployeeRequestPayload.toJson(updatedPayload), id);
         audit.record("REJECT_LATE_PAID_PERIOD", "TimesheetLateRequestIntake", id,
                 actor, intake.status(), "REJECTED; reason=" + reason.trim());
         return load(id);
@@ -249,15 +340,21 @@ public class LateRequestIntakeService {
     @Transactional(readOnly = true)
     public List<Intake> listVisible(User actor) {
         List<Long> ids = jdbc.queryForList("""
-                SELECT id FROM timesheet_late_request_intakes
-                WHERE user_id=? OR status IN ('REQUESTED','AUTHORIZED','OPENED')
+                SELECT id FROM employee_requests
+                WHERE request_type = 'LATE_INTAKE'
+                  AND (user_id = ? OR status = 'PENDING')
                 ORDER BY created_at DESC, id DESC
                 """, Long.class, actor.getId());
         return ids.stream().map(id -> {
             Intake intake = load(id, false);
-            return intake.userId().equals(actor.getId())
-                    || scope.canAccessUser(intake.userId(), "timesheet:unlock") ? intake : null;
-        }).filter(java.util.Objects::nonNull).toList();
+            if (intake.userId().equals(actor.getId())) {
+                return intake;
+            }
+            return List.of("REQUESTED", "AUTHORIZED", "OPENED").contains(intake.status())
+                    && scope.canAccessUser(intake.userId(), "timesheet:unlock")
+                    ? intake
+                    : null;
+        }).filter(Objects::nonNull).toList();
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -273,14 +370,14 @@ public class LateRequestIntakeService {
         Intake intake = load(intakeId);
         if (!"OPENED".equals(intake.status()) || intake.authorizedBy() == null
                 || intake.authorizedBy().equals(userId)
-                || !unexpired(intakeId)
+                || !unexpired(intake)
                 || !intake.userId().equals(userId) || !intake.sourceKind().equals(sourceKind)
-                || !java.util.Objects.equals(intake.requestKind(), requestKind)
+                || !Objects.equals(intake.requestKind(), requestKind)
                 || !intake.startDate().equals(start) || !intake.endDate().equals(end)
-                || !java.util.Objects.equals(intake.attendanceId(), attendanceId)
-                || !java.util.Objects.equals(intake.otShiftId(), otShiftId)
-                || !java.util.Objects.equals(intake.otStartAt(), otStartAt)
-                || !java.util.Objects.equals(intake.otEndAt(), otEndAt)
+                || !Objects.equals(intake.attendanceId(), attendanceId)
+                || !Objects.equals(intake.otShiftId(), otShiftId)
+                || !Objects.equals(intake.otStartAt(), otStartAt)
+                || !Objects.equals(intake.otEndAt(), otEndAt)
                 || !intake.reason().equals(reason.trim())) {
             throw invalid("Đơn không khớp hồ sơ đến muộn đã được mở hoặc hồ sơ đã hết hạn");
         }
@@ -296,12 +393,17 @@ public class LateRequestIntakeService {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void consume(Intake intake, Long sourceId, User submitter) {
+        EmployeeRequestPayload.LateIntakePayload currentPayload = loadPayload(intake.id());
+        if (!"OPENED".equals(currentPayload.intakeStatus()) || currentPayload.sourceId() != null) {
+            throw invalid("Hồ sơ đến muộn đã được sử dụng");
+        }
         Long caseId = cases.createAuthorizedLateIntake(intake.id(), sourceId, submitter).id();
+        EmployeeRequestPayload.LateIntakePayload updatedPayload = currentPayload.withSubmitted(sourceId, caseId);
         int updated = jdbc.update("""
-                UPDATE timesheet_late_request_intakes
-                SET status='SUBMITTED', source_id=?, adjustment_case_id=?
-                WHERE id=? AND status='OPENED' AND source_id IS NULL
-                """, sourceId, caseId, intake.id());
+                UPDATE employee_requests
+                SET status = 'APPROVED', payload_json = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND request_type = 'LATE_INTAKE' AND status = 'PENDING'
+                """, EmployeeRequestPayload.toJson(updatedPayload), intake.id());
         if (updated != 1) throw invalid("Hồ sơ đến muộn đã được sử dụng");
         audit.record("SUBMIT_LATE_PAID_PERIOD", "TimesheetLateRequestIntake", intake.id(),
                 submitter, "OPENED", "SUBMITTED; source=" + sourceId + "; case=" + caseId);
@@ -332,16 +434,27 @@ public class LateRequestIntakeService {
             return;
         }
         if (!YearMonth.from(end).equals(month) || paid.size() != 1) throw invalid("Kỳ điều chỉnh không hợp lệ");
-        Long authorized = jdbc.queryForObject("""
-                SELECT COUNT(*) FROM timesheet_late_request_intakes i
-                JOIN timesheet_periods p ON p.id=i.period_id
-                WHERE i.period_id=? AND i.user_id=? AND i.source_kind=? AND i.source_id=?
-                  AND i.start_date=? AND i.end_date=? AND i.status='SUBMITTED'
-                  AND i.opened_revision=p.current_revision AND p.status='REOPENED'
-                """, Long.class, paid.get(0), userId, sourceKind, sourceId,
-                Date.valueOf(start), Date.valueOf(end));
-        if (authorized != null && authorized == 1) return;
-        if (!hasCurrentCaseOpening(paid.get(0), sourceKind, sourceId, userId, "LATE_REQUEST")) {
+        Long periodId = paid.get(0);
+        List<Map<String, Object>> matching = jdbc.queryForList("""
+                SELECT r.payload_json, p.current_revision, p.status AS period_status
+                FROM employee_requests r
+                JOIN timesheet_periods p ON p.id = ?
+                WHERE r.request_type = 'LATE_INTAKE'
+                  AND r.user_id = ? AND r.start_date = ? AND r.end_date = ? AND r.status = 'APPROVED'
+                """, periodId, userId, Date.valueOf(start), Date.valueOf(end));
+        boolean authorized = matching.stream().anyMatch(row -> {
+            EmployeeRequestPayload.LateIntakePayload lp =
+                    EmployeeRequestPayload.parseLateIntake((String) row.get("payload_json"));
+            Integer currRev = row.get("current_revision") == null ? null : ((Number) row.get("current_revision")).intValue();
+            return Objects.equals(periodId, lp.periodId())
+                    && sourceKind.equals(lp.sourceKind())
+                    && Objects.equals(sourceId, lp.sourceId())
+                    && "SUBMITTED".equals(lp.intakeStatus())
+                    && Objects.equals(lp.openedRevision(), currRev)
+                    && "REOPENED".equals(row.get("period_status"));
+        });
+        if (authorized) return;
+        if (!hasCurrentCaseOpening(periodId, sourceKind, sourceId, userId, "LATE_REQUEST")) {
             throw invalid("Đơn không thuộc hồ sơ điều chỉnh kỳ đã chi");
         }
     }

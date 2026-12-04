@@ -6127,7 +6127,7 @@ components:
           type: string
         status:
           type: string
-        resultId:
+        resultRequestId:
           type: integer
           format: int64
         errorMessage:
@@ -6147,6 +6147,9 @@ components:
         updatedAt:
           type: string
           format: date-time
+        resultId:
+          type: integer
+          format: int64
       description: Dữ liệu trả về (payload)
     ExecuteActionRequest:
       type: object
@@ -10919,10 +10922,6 @@ components:
         totalElements:
           type: integer
           format: int64
-        first:
-          type: boolean
-        last:
-          type: boolean
         pageable:
           $ref: '#/components/schemas/PageableObject'
         size:
@@ -10939,6 +10938,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SortObject'
+        first:
+          type: boolean
+        last:
+          type: boolean
         numberOfElements:
           type: integer
           format: int32

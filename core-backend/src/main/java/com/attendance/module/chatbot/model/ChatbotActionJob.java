@@ -1,5 +1,9 @@
 package com.attendance.module.chatbot.model;
 
+import com.attendance.module.auth.model.User;
+import com.attendance.module.leave.model.EmployeeRequest;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
@@ -26,6 +30,11 @@ public class ChatbotActionJob {
     @Column(name = "user_id", nullable = false)
     private Long userId;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "user_id", insertable = false, updatable = false)
+    @JsonIgnore
+    private User user;
+
     @Column(name = "action_type", nullable = false, length = 50)
     private String actionType;
 
@@ -36,8 +45,13 @@ public class ChatbotActionJob {
     @Column(nullable = false, length = 20)
     private String status = "PENDING"; // PENDING, PROCESSING, COMPLETED, FAILED, RETRY_PENDING
 
-    @Column(name = "result_id")
-    private Long resultId;
+    @Column(name = "result_request_id")
+    private Long resultRequestId;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "result_request_id", insertable = false, updatable = false)
+    @JsonIgnore
+    private EmployeeRequest resultRequest;
 
     @Column(name = "error_message", columnDefinition = "TEXT")
     private String errorMessage;
@@ -60,4 +74,14 @@ public class ChatbotActionJob {
     @UpdateTimestamp
     @Column(name = "updated_at")
     private Timestamp updatedAt;
+
+    @Transient
+    @JsonProperty("resultId")
+    public Long getResultId() {
+        return this.resultRequestId;
+    }
+
+    public void setResultId(Long resultId) {
+        this.resultRequestId = resultId;
+    }
 }

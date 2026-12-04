@@ -8685,7 +8685,7 @@
           "status" : {
             "type" : "string"
           },
-          "resultId" : {
+          "resultRequestId" : {
             "type" : "integer",
             "format" : "int64"
           },
@@ -8711,6 +8711,10 @@
           "updatedAt" : {
             "type" : "string",
             "format" : "date-time"
+          },
+          "resultId" : {
+            "type" : "integer",
+            "format" : "int64"
           }
         },
         "description" : "Dữ liệu trả về (payload)"
@@ -14911,12 +14915,6 @@
             "type" : "integer",
             "format" : "int64"
           },
-          "first" : {
-            "type" : "boolean"
-          },
-          "last" : {
-            "type" : "boolean"
-          },
           "pageable" : {
             "$ref" : "#/components/schemas/PageableObject"
           },
@@ -14939,6 +14937,12 @@
             "items" : {
               "$ref" : "#/components/schemas/SortObject"
             }
+          },
+          "first" : {
+            "type" : "boolean"
+          },
+          "last" : {
+            "type" : "boolean"
           },
           "numberOfElements" : {
             "type" : "integer",

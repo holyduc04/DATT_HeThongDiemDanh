@@ -198,6 +198,113 @@ public final class EmployeeRequestPayload {
         }
     }
 
+    public record LateIntakePayload(
+            Integer attemptNo,
+            Long periodId,
+            String sourceKind,
+            String requestKind,
+            Long otShiftId,
+            String otStartAt,
+            String otEndAt,
+            String intakeStatus,
+            Long submittedBy,
+            Long authorizedBy,
+            String authorizedAt,
+            String expiresAt,
+            Integer openedRevision,
+            String openedAt,
+            Long sourceId,
+            Long adjustmentCaseId
+    ) {
+        public static LateIntakePayload empty() {
+            return new LateIntakePayload(1, null, null, null, null, null, null, "REQUESTED",
+                    null, null, null, null, null, null, null, null);
+        }
+
+        public LocalDateTime otStartLocalDateTime() {
+            return parseLocalDateTime(otStartAt);
+        }
+
+        public LocalDateTime otEndLocalDateTime() {
+            return parseLocalDateTime(otEndAt);
+        }
+
+        public LocalDateTime authorizedAtLocalDateTime() {
+            return parseLocalDateTime(authorizedAt);
+        }
+
+        public LocalDateTime expiresAtLocalDateTime() {
+            return parseLocalDateTime(expiresAt);
+        }
+
+        public LocalDateTime openedAtLocalDateTime() {
+            return parseLocalDateTime(openedAt);
+        }
+
+        public boolean isUnexpired(LocalDateTime now) {
+            LocalDateTime exp = expiresAtLocalDateTime();
+            LocalDateTime ref = now != null ? now : LocalDateTime.now();
+            return exp != null && exp.isAfter(ref);
+        }
+
+        public LateIntakePayload withStatus(String newIntakeStatus) {
+            return new LateIntakePayload(
+                    attemptNo, periodId, sourceKind, requestKind, otShiftId, otStartAt, otEndAt,
+                    newIntakeStatus, submittedBy, authorizedBy, authorizedAt, expiresAt,
+                    openedRevision, openedAt, sourceId, adjustmentCaseId
+            );
+        }
+
+        public LateIntakePayload withAuthorized(Long authorizerId, LocalDateTime at) {
+            return new LateIntakePayload(
+                    attemptNo, periodId, sourceKind, requestKind, otShiftId, otStartAt, otEndAt,
+                    "AUTHORIZED", submittedBy, authorizerId, formatLocalDateTime(at), expiresAt,
+                    openedRevision, openedAt, sourceId, adjustmentCaseId
+            );
+        }
+
+        public LateIntakePayload withOpened(Integer revision, LocalDateTime openedTime, LocalDateTime newExpiresAt) {
+            return new LateIntakePayload(
+                    attemptNo, periodId, sourceKind, requestKind, otShiftId, otStartAt, otEndAt,
+                    "OPENED", submittedBy, authorizedBy, authorizedAt, formatLocalDateTime(newExpiresAt),
+                    revision, formatLocalDateTime(openedTime), sourceId, adjustmentCaseId
+            );
+        }
+
+        public LateIntakePayload withSubmitted(Long newSourceId, Long newCaseId) {
+            return new LateIntakePayload(
+                    attemptNo, periodId, sourceKind, requestKind, otShiftId, otStartAt, otEndAt,
+                    "SUBMITTED", submittedBy, authorizedBy, authorizedAt, expiresAt,
+                    openedRevision, openedAt, newSourceId, newCaseId
+            );
+        }
+
+        public static String toCoarseApprovalStatus(String intakeStatus) {
+            if ("SUBMITTED".equalsIgnoreCase(intakeStatus)) {
+                return "APPROVED";
+            }
+            if ("REJECTED".equalsIgnoreCase(intakeStatus)) {
+                return "REJECTED";
+            }
+            if ("EXPIRED".equalsIgnoreCase(intakeStatus)) {
+                return "CANCELLED";
+            }
+            return "PENDING";
+        }
+    }
+
+    public static LateIntakePayload parseLateIntake(String json) {
+        if (json == null || json.isBlank()) {
+            return LateIntakePayload.empty();
+        }
+        try {
+            LateIntakePayload parsed = OBJECT_MAPPER.readValue(json, LateIntakePayload.class);
+            return parsed != null ? parsed : LateIntakePayload.empty();
+        } catch (JsonProcessingException ex) {
+            return LateIntakePayload.empty();
+        }
+    }
+
     public static ShiftChangePayload parseShiftChange(String json) {
         if (json == null || json.isBlank()) {
             return ShiftChangePayload.empty();
