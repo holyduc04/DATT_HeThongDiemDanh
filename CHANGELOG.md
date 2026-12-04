@@ -1,5 +1,13 @@
 # Changelog
 
+2026-12-04 ; Refactor - Pha 0 (`IL-121` / `V93`): Dọn 8 bảng chết và 3 cột di sản 0 nơi đọc ở `core-backend`
+
+#### Mô tả:
+- Triển khai Pha 0 trên nhánh `refactor/schema-39-tables`: xóa 8 bảng không có caller (`business_trip_requests`, `payroll_adjustments`, `leave_policy_migration_audit`, `tenant_bank_configs`, `employee_bank_accounts`, `permission_approval_requests`, `chatbot_exemplars`, `chatbot_response_patterns`) cùng 8 tệp Java model/repository tương ứng qua `core-backend/src/main/resources/db/migration/V93__drop_unused_tables_and_legacy_columns.sql`.
+- Gỡ 3 cột di sản `approval_decisions.delegated_from_user_id`, `shifts.branch_id`, `user_shift_schedules.branch_id` khỏi Entity, `DepartmentScheduleService` và `ShiftReadSecurityTest`; cập nhật `.agent/ISSUE_LOOP/issue-log.md` (`IL-121`) và `core-backend/CHANGELOG.md`.
+
+---
+
 2026-12-04 ; Docs - Tổ chức thư mục `bao-cao-do-an/` theo 5 Chương, lập dàn ý Mục 2.2 và hoàn thiện thiết kế Cụm 1 (`Hình 2.9`, `Hình 2.16`)
 
 #### Mô tả:

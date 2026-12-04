@@ -1,6 +1,5 @@
 package com.attendance.module.schedule.model;
 
-import com.attendance.module.auth.model.Branch;
 import com.attendance.module.auth.model.Department;
 import com.attendance.module.auth.model.User;
 
@@ -36,10 +35,6 @@ public class UserShiftSchedule {
     @ManyToOne
     @JoinColumn(name = "shift_id", nullable = false)
     private Shift shift;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "branch_id")
-    private Branch branch;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "department_id")

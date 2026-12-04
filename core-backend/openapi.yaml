@@ -16,11 +16,16 @@ servers:
 security:
 - bearerAuth: []
 tags:
+- name: Working Day Overrides
+  description: Quản lý lịch đi làm bù Thứ 7 và ngày nghỉ hoán đổi trong module Lịch
+    làm việc
+- name: Policy Chatbot
+  description: "Trợ lý AI hỏi đáp quy chế, thời gian làm việc và chính sách nội bộ"
+- name: Public Holiday Management
+  description: APIs quản lý danh mục lịch nghỉ Lễ / Tết toàn quốc
 - name: System Monitoring
   description: "APIs giám sát sức khỏe, tài nguyên và lưu lượng hệ thống dành cho\
     \ Quản trị viên"
-- name: Policy Chatbot
-  description: "Trợ lý AI hỏi đáp quy chế, thời gian làm việc và chính sách nội bộ"
 - name: Digital Signature & Bank Disbursement
   description: Quản lý Chữ ký số PKI RSA-2048 & Lệnh chi lương Ngân hàng
 - name: Chatbot Action Execution
@@ -33,8 +38,6 @@ tags:
   description: APIs quản lý danh mục chính sách & loại nghỉ phép
 - name: Branch Management
   description: APIs quản lý danh mục chi nhánh & kiểm soát vị trí đa cơ sở
-- name: Public Holiday Management
-  description: APIs quản lý danh mục lịch nghỉ Lễ / Tết toàn quốc
 - name: Organization Catalog
   description: Danh mục cơ cấu tổ chức tối thiểu
 - name: System Metadata Management
@@ -923,6 +926,37 @@ paths:
             '*/*':
               schema:
                 $ref: '#/components/schemas/ApiResponseVoid'
+  /api/v1/working-day-overrides:
+    get:
+      tags:
+      - Working Day Overrides
+      summary: Danh sách ngày đi làm bù Thứ 7 / nghỉ hoán đổi
+      operationId: list
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseListWorkingDayOverride'
+    post:
+      tags:
+      - Working Day Overrides
+      summary: Thêm hoặc cập nhật ngày làm bù Thứ 7 / nghỉ hoán đổi
+      operationId: upsert
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpsertRequest'
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseWorkingDayOverride'
   /api/v1/chatbot/actions/{jobId}/peer-consent:
     post:
       tags:
@@ -1188,7 +1222,7 @@ paths:
     get:
       tags:
       - late-request-intake-controller
-      operationId: list
+      operationId: list_1
       responses:
         "200":
           description: OK
@@ -1744,7 +1778,7 @@ paths:
       tags:
       - Policy Catalog
       summary: Lấy chính sách đang hiệu lực trong phạm vi người dùng được xem
-      operationId: list_1
+      operationId: list_2
       responses:
         "200":
           description: OK
@@ -1964,7 +1998,7 @@ paths:
     get:
       tags:
       - payroll-adjustment-case-controller
-      operationId: list_2
+      operationId: list_3
       responses:
         "200":
           description: OK
@@ -3609,6 +3643,31 @@ paths:
             '*/*':
               schema:
                 $ref: '#/components/schemas/ApiResponseListShiftChangeRequestDTO'
+  /api/v1/schedules/my-calendar:
+    get:
+      tags:
+      - schedule-controller
+      operationId: getMyCalendar
+      parameters:
+      - name: startDate
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date
+      - name: endDate
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseListMapStringObject'
   /api/v1/schedules/capacities:
     get:
       tags:
@@ -4033,7 +4092,7 @@ paths:
     get:
       tags:
       - payroll-adjustment-run-controller
-      operationId: list_3
+      operationId: list_4
       parameters:
       - name: caseId
         in: path
@@ -4652,6 +4711,26 @@ paths:
             '*/*':
               schema:
                 $ref: '#/components/schemas/ApiResponseListAuditLog'
+  /api/v1/working-day-overrides/{id}:
+    delete:
+      tags:
+      - Working Day Overrides
+      summary: Xóa ngày điều chỉnh lịch làm việc
+      operationId: delete
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseVoid'
   /api/v1/shifts/delete/{id}:
     delete:
       tags:
@@ -4728,153 +4807,12 @@ components:
           example: 2026-09-15T14:15:30.123Z
       description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
         thống
-    Branch:
-      type: object
-      properties:
-        id:
-          type: integer
-          format: int64
-        branchCode:
-          type: string
-        branchName:
-          type: string
-        address:
-          type: string
-        latitude:
-          type: number
-          format: double
-        longitude:
-          type: number
-          format: double
-        radiusMeters:
-          type: number
-          format: double
-        accuracyToleranceMeters:
-          type: number
-          format: double
-        maxAllowedAccuracy:
-          type: number
-          format: double
-        allowedIpRanges:
-          type: string
-        wifiSsid:
-          type: string
-        verificationMode:
-          type: string
-        manager:
-          $ref: '#/components/schemas/User'
-        parent:
-          $ref: '#/components/schemas/Branch'
-        isHeadquarters:
-          type: boolean
-        status:
-          type: string
-          enum:
-          - ACTIVE
-          - INACTIVE
-        createdAt:
-          type: string
-          format: date-time
-        updatedAt:
-          type: string
-          format: date-time
-    Department:
-      type: object
-      properties:
-        id:
-          type: integer
-          format: int64
-        departmentCode:
-          type: string
-        departmentName:
-          type: string
-        domain:
-          type: string
-        description:
-          type: string
-        branch:
-          $ref: '#/components/schemas/Branch'
-        manager:
-          $ref: '#/components/schemas/User'
-        parent:
-          $ref: '#/components/schemas/Department'
-        status:
-          type: string
-          enum:
-          - ACTIVE
-          - INACTIVE
-        createdAt:
-          type: string
-          format: date-time
-        updatedAt:
-          type: string
-          format: date-time
-    JobTitle:
-      type: object
-      properties:
-        id:
-          type: integer
-          format: int64
-        titleCode:
-          type: string
-        titleName:
-          type: string
-        level:
-          type: integer
-          format: int32
-        defaultRole:
-          type: string
-        description:
-          type: string
-        permissions:
-          uniqueItems: true
-          type: array
-          items:
-            $ref: '#/components/schemas/Permission'
-        status:
-          type: string
-          enum:
-          - ACTIVE
-          - INACTIVE
-        createdAt:
-          type: string
-          format: date-time
-        updatedAt:
-          type: string
-          format: date-time
-        director:
-          type: boolean
-        staff:
-          type: boolean
-        manager:
-          type: boolean
-        specialist:
-          type: boolean
-    Permission:
-      type: object
-      properties:
-        id:
-          type: integer
-          format: int64
-        code:
-          type: string
-        name:
-          type: string
-        module:
-          type: string
-        description:
-          type: string
-        createdAt:
-          type: string
-          format: date-time
     Shift:
       type: object
       properties:
         id:
           type: integer
           format: int64
-        branch:
-          $ref: '#/components/schemas/Branch'
         shiftCode:
           type: string
         shiftName:
@@ -4903,129 +4841,6 @@ components:
           - ACTIVE
           - INACTIVE
       description: Dữ liệu trả về (payload)
-    SystemRole:
-      type: object
-      properties:
-        id:
-          type: integer
-          format: int64
-        roleCode:
-          type: string
-        roleName:
-          type: string
-        description:
-          type: string
-        isSystemDefault:
-          type: boolean
-        permissions:
-          uniqueItems: true
-          type: array
-          items:
-            $ref: '#/components/schemas/Permission'
-        createdAt:
-          type: string
-          format: date-time
-        updatedAt:
-          type: string
-          format: date-time
-    User:
-      type: object
-      properties:
-        id:
-          type: integer
-          format: int64
-        fullName:
-          type: string
-        email:
-          type: string
-        status:
-          type: string
-          enum:
-          - ACTIVE
-          - INACTIVE
-        mustChangePassword:
-          type: boolean
-        passwordUpdatedAt:
-          type: string
-          format: date-time
-        resetTokenExpiry:
-          type: string
-          format: date-time
-        faceEncoding:
-          type: string
-        department:
-          type: string
-        departmentEntity:
-          $ref: '#/components/schemas/Department'
-        role:
-          type: string
-        systemRoles:
-          uniqueItems: true
-          type: array
-          items:
-            $ref: '#/components/schemas/SystemRole'
-        jobTitle:
-          type: string
-        jobTitleEntity:
-          $ref: '#/components/schemas/JobTitle'
-        employeeCode:
-          type: string
-        avatarPath:
-          type: string
-        avatarBase64:
-          type: string
-        branch:
-          $ref: '#/components/schemas/Branch'
-        shift:
-          $ref: '#/components/schemas/Shift'
-        baseSalary:
-          type: integer
-          format: int64
-        bankAccountNumber:
-          type: string
-        bankAccountName:
-          type: string
-        bankName:
-          type: string
-        bankBin:
-          type: string
-        insuranceSalary:
-          type: integer
-          format: int64
-        responsibilityAllowance:
-          type: integer
-          format: int64
-        otherAllowance:
-          type: integer
-          format: int64
-        personalEmail:
-          type: string
-        phoneNumber:
-          type: string
-        citizenId:
-          type: string
-        dateOfBirth:
-          type: string
-          format: date
-        gender:
-          type: string
-        startDate:
-          type: string
-          format: date
-        employmentStatus:
-          type: string
-          enum:
-          - ACTIVE
-          - PROBATION
-          - INTERN
-          - SUSPENDED
-          - TERMINATED
-        jobTitleId:
-          type: integer
-          format: int64
-        departmentId:
-          type: integer
-          format: int64
     CapacityUpdateRequest:
       required:
       - maxSlots
@@ -5389,6 +5204,29 @@ components:
         hasFaceEnrolled:
           type: boolean
       description: Dữ liệu trả về (payload)
+    HolidayItem:
+      type: object
+      properties:
+        holidayName:
+          type: string
+        startDate:
+          type: string
+          format: date
+        endDate:
+          type: string
+          format: date
+        payMultiplier:
+          type: number
+    WorkingDayOverrideItem:
+      type: object
+      properties:
+        workDate:
+          type: string
+          format: date
+        isWorkingDay:
+          type: boolean
+        reason:
+          type: string
     UpdateRequest:
       required:
       - configKey
@@ -6033,6 +5871,328 @@ components:
           type: boolean
         status:
           type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      description: Dữ liệu trả về (payload)
+    Branch:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        branchCode:
+          type: string
+        branchName:
+          type: string
+        address:
+          type: string
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
+        radiusMeters:
+          type: number
+          format: double
+        accuracyToleranceMeters:
+          type: number
+          format: double
+        maxAllowedAccuracy:
+          type: number
+          format: double
+        allowedIpRanges:
+          type: string
+        wifiSsid:
+          type: string
+        verificationMode:
+          type: string
+        manager:
+          $ref: '#/components/schemas/User'
+        parent:
+          $ref: '#/components/schemas/Branch'
+        isHeadquarters:
+          type: boolean
+        status:
+          type: string
+          enum:
+          - ACTIVE
+          - INACTIVE
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    Department:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        departmentCode:
+          type: string
+        departmentName:
+          type: string
+        domain:
+          type: string
+        description:
+          type: string
+        branch:
+          $ref: '#/components/schemas/Branch'
+        manager:
+          $ref: '#/components/schemas/User'
+        parent:
+          $ref: '#/components/schemas/Department'
+        status:
+          type: string
+          enum:
+          - ACTIVE
+          - INACTIVE
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    JobTitle:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        titleCode:
+          type: string
+        titleName:
+          type: string
+        level:
+          type: integer
+          format: int32
+        defaultRole:
+          type: string
+        description:
+          type: string
+        permissions:
+          uniqueItems: true
+          type: array
+          items:
+            $ref: '#/components/schemas/Permission'
+        status:
+          type: string
+          enum:
+          - ACTIVE
+          - INACTIVE
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        director:
+          type: boolean
+        manager:
+          type: boolean
+        specialist:
+          type: boolean
+        staff:
+          type: boolean
+    Permission:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        code:
+          type: string
+        name:
+          type: string
+        module:
+          type: string
+        description:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    SystemRole:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        roleCode:
+          type: string
+        roleName:
+          type: string
+        description:
+          type: string
+        isSystemDefault:
+          type: boolean
+        permissions:
+          uniqueItems: true
+          type: array
+          items:
+            $ref: '#/components/schemas/Permission'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        fullName:
+          type: string
+        email:
+          type: string
+        status:
+          type: string
+          enum:
+          - ACTIVE
+          - INACTIVE
+        mustChangePassword:
+          type: boolean
+        passwordUpdatedAt:
+          type: string
+          format: date-time
+        resetTokenExpiry:
+          type: string
+          format: date-time
+        faceEncoding:
+          type: string
+        department:
+          type: string
+        departmentEntity:
+          $ref: '#/components/schemas/Department'
+        role:
+          type: string
+        systemRoles:
+          uniqueItems: true
+          type: array
+          items:
+            $ref: '#/components/schemas/SystemRole'
+        jobTitle:
+          type: string
+        jobTitleEntity:
+          $ref: '#/components/schemas/JobTitle'
+        employeeCode:
+          type: string
+        avatarPath:
+          type: string
+        avatarBase64:
+          type: string
+        branch:
+          $ref: '#/components/schemas/Branch'
+        shift:
+          $ref: '#/components/schemas/Shift'
+        baseSalary:
+          type: integer
+          format: int64
+        bankAccountNumber:
+          type: string
+        bankAccountName:
+          type: string
+        bankName:
+          type: string
+        bankBin:
+          type: string
+        insuranceSalary:
+          type: integer
+          format: int64
+        responsibilityAllowance:
+          type: integer
+          format: int64
+        otherAllowance:
+          type: integer
+          format: int64
+        personalEmail:
+          type: string
+        phoneNumber:
+          type: string
+        citizenId:
+          type: string
+        dateOfBirth:
+          type: string
+          format: date
+        gender:
+          type: string
+        startDate:
+          type: string
+          format: date
+        employmentStatus:
+          type: string
+          enum:
+          - ACTIVE
+          - PROBATION
+          - INTERN
+          - SUSPENDED
+          - TERMINATED
+        departmentId:
+          type: integer
+          format: int64
+        jobTitleId:
+          type: integer
+          format: int64
+    UpsertRequest:
+      type: object
+      properties:
+        workDate:
+          type: string
+          format: date
+        isWorkingDay:
+          type: boolean
+        reason:
+          type: string
+    ApiResponseWorkingDayOverride:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          $ref: '#/components/schemas/WorkingDayOverride'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
+    WorkingDayOverride:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        workDate:
+          type: string
+          format: date
+        isWorkingDay:
+          type: boolean
+        reason:
+          type: string
+        sourcePolicyId:
+          type: integer
+          format: int64
         createdAt:
           type: string
           format: date-time
@@ -7005,6 +7165,14 @@ components:
           type: boolean
         isOtRateNormalFromDocument:
           type: boolean
+        suggestedHolidays:
+          type: array
+          items:
+            $ref: '#/components/schemas/HolidayItem'
+        suggestedWorkingDayOverrides:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkingDayOverrideItem'
       description: Dữ liệu trả về (payload)
     ExtractParametersRequest:
       required:
@@ -7068,6 +7236,14 @@ components:
           type: boolean
         isOtRateNormalFromDocument:
           type: boolean
+        suggestedHolidays:
+          type: array
+          items:
+            $ref: '#/components/schemas/HolidayItem'
+        suggestedWorkingDayOverrides:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkingDayOverrideItem'
       description: Dữ liệu trả về (payload)
     ApiResponsePayrollRevision:
       type: object
@@ -8467,6 +8643,36 @@ components:
           example: Thao tác thành công
         data:
           $ref: '#/components/schemas/Attendance'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
+    ApiResponseListWorkingDayOverride:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          type: array
+          description: Dữ liệu trả về (payload)
+          items:
+            $ref: '#/components/schemas/WorkingDayOverride'
         errors:
           type: object
           description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
@@ -10923,12 +11129,12 @@ components:
     PageUserResponseDTO:
       type: object
       properties:
-        totalElements:
-          type: integer
-          format: int64
         totalPages:
           type: integer
           format: int32
+        totalElements:
+          type: integer
+          format: int64
         size:
           type: integer
           format: int32
@@ -10965,16 +11171,16 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SortObject'
-        pageSize:
-          type: integer
-          format: int32
+        paged:
+          type: boolean
+        unpaged:
+          type: boolean
         pageNumber:
           type: integer
           format: int32
-        unpaged:
-          type: boolean
-        paged:
-          type: boolean
+        pageSize:
+          type: integer
+          format: int32
     SortObject:
       type: object
       properties:

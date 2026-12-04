@@ -44,6 +44,8 @@ Khi rà soát thực tế 91 Flyway migrations (`85` bảng đang hoạt động
   1. `audit_logs.performed_by` lưu chuỗi rời rạc thay vì khóa ngoại tới `users(id)` và `old_values`/`new_values` lưu dạng text thuần thay vì `JSON`.
   2. `tenant_bank_configs` (0 tệp Java ở Cụm 5) cần gom về nhóm cấu hình ngân hàng trong `system_metadata`.
 - **Trạng thái rà soát:** Đã hoàn tất đối soát toàn bộ 7/7 cụm (**85 bảng cài đặt thực tế → 39 bảng lõi chuẩn hóa**).
+- **Tiến độ thực thi:**
+  - **Pha 0 (Đã hoàn tất trên nhánh `refactor/schema-39-tables` qua `V93__drop_unused_tables_and_legacy_columns.sql`):** Xóa 8 bảng chết có 0 caller nghiệp vụ (`business_trip_requests`, `payroll_adjustments`, `leave_policy_migration_audit`, `tenant_bank_configs`, `employee_bank_accounts`, `permission_approval_requests`, `chatbot_exemplars`, `chatbot_response_patterns`) cùng 8 tệp Java model/repository tương ứng; đồng thời gỡ 3 cột di sản 0 nơi đọc (`approval_decisions.delegated_from_user_id`, `shifts.branch_id`, `user_shift_schedules.branch_id`). Toàn DB còn **77 bảng** tiến về đích 39 bảng.
 
 ### Resolution / workaround
 - Trước mắt giữ nguyên code `core-backend` đang vận hành ổn định để bảo toàn test suite, đồng thời thiết kế mô hình chuẩn hóa ở `bao-cao-do-an/chuong-2-phan-tich-thiet-ke/muc-2-2-thiet-ke-he-thong/` làm đích đến refactor cho các migration Flyway `V93+`:

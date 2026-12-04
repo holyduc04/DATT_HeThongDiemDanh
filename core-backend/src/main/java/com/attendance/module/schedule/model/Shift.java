@@ -1,6 +1,5 @@
 package com.attendance.module.schedule.model;
 
-import com.attendance.module.auth.model.Branch;
 import com.attendance.module.chatbot.engine.schema.EntitySchema;
 import com.attendance.module.chatbot.engine.schema.SchemaField;
 import com.attendance.module.chatbot.engine.subject.EntityType;
@@ -31,12 +30,6 @@ public class Shift {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-
-
-    @SchemaField(label = "Chi nhánh áp dụng", aliases = {"chi nhánh", "áp dụng ở đâu"}, isPublic = true)
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "branch_id")
-    private Branch branch;
 
     @SchemaField(label = "Mã ca làm việc", aliases = {"mã", "mã ca", "ký hiệu"}, isPublic = true)
     @Column(name = "shift_code", length = 50)

@@ -1,5 +1,13 @@
 # Core Backend Changelog
 
+2026-12-04 ; Refactor - Pha 0 (`IL-121` / `V93`): Dọn 8 bảng chết và 3 cột di sản 0 nơi đọc
+
+#### Mô tả:
+- Xóa 8 bảng chết hoàn toàn khỏi `core-backend` thông qua Flyway `V93__drop_unused_tables_and_legacy_columns.sql` (`business_trip_requests`, `payroll_adjustments`, `leave_policy_migration_audit`, `tenant_bank_configs`, `employee_bank_accounts`, `permission_approval_requests`, `chatbot_exemplars`, `chatbot_response_patterns`) và xóa 8 tệp Entity/Repository không có bất kỳ service/controller nào tham chiếu.
+- Gỡ 3 cột di sản không còn nơi đọc khỏi JPA Entity, `DepartmentScheduleService`, `ShiftReadSecurityTest` và schema qua `V93`: `approval_decisions.delegated_from_user_id`, `shifts.branch_id`, `user_shift_schedules.branch_id`.
+
+---
+
 2026-12-04 ; Docs - Ghi nhận lộ trình refactor chuẩn hóa Schema CSDL `IL-121` (Mở rộng `IL-096`, Cụm 1–3)
 
 #### Mô tả:

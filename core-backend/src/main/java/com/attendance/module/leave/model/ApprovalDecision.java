@@ -35,9 +35,6 @@ public class ApprovalDecision {
     @Column(name = "decision", length = 24, nullable = false)
     private String decision; // APPROVED, REJECTED
 
-    @Column(name = "delegated_from_user_id")
-    private Long delegatedFromUserId;
-
     @Column(name = "reason", columnDefinition = "TEXT")
     private String reason;
 

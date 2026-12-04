@@ -3,7 +3,6 @@ package com.attendance.module.schedule.controller;
 import com.attendance.module.schedule.repository.ShiftRepository;
 import com.attendance.module.schedule.model.Shift;
 import com.attendance.module.auth.model.User;
-import com.attendance.module.auth.model.Branch;
 import com.attendance.module.auth.service.AuthenticatedUserService;
 import com.attendance.module.system.service.AuditLogService;
 import org.junit.jupiter.api.Test;
@@ -55,8 +54,6 @@ class ShiftReadSecurityTest {
         Shift shift = Shift.builder().id(7L).shiftName("Ca sáng")
                 .startTime(LocalTime.of(8, 0)).endTime(LocalTime.of(17, 0))
                 .shiftCode("SECRET-CODE").nightAllowancePercent(30.0)
-                .branch(Branch.builder().id(9L).allowedIpRanges("10.0.0.0/8")
-                        .wifiSsid("private-wifi").latitude(10.0).longitude(106.0).build())
                 .build();
         when(shiftRepository.findAll()).thenReturn(List.of(shift));
         mockMvc.perform(get("/api/v1/shifts/all"))
