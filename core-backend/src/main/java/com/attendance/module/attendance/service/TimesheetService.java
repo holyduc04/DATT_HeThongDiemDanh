@@ -322,7 +322,8 @@ public class TimesheetService {
                         "Hồ sơ điều chỉnh không thuộc bản lương đã chi hoặc không hợp lệ để mở công");
             }
             List<String> sourceRows = "LEAVE".equals(source)
-                    ? jdbc.queryForList("SELECT status FROM leave_requests WHERE id = ? FOR UPDATE",
+                    ? jdbc.queryForList(
+                            "SELECT status FROM employee_requests WHERE id = ? AND request_type IN ('LEAVE', 'OVERTIME') FOR UPDATE",
                             String.class, adjustmentCase.get("source_id"))
                     : jdbc.queryForList(
                             "SELECT status FROM employee_requests WHERE id = ? AND request_type = 'ATTENDANCE_CORRECTION' FOR UPDATE",
@@ -479,8 +480,9 @@ public class TimesheetService {
         java.sql.Date start = java.sql.Date.valueOf(first);
         java.sql.Date end = java.sql.Date.valueOf(first.withDayOfMonth(first.lengthOfMonth()));
         long leaves = countPending("""
-                SELECT COUNT(*) FROM leave_requests r JOIN users u ON u.id = r.user_id
-                WHERE r.status IN ('PENDING', 'PENDING_TIER_1', 'PENDING_TIER_2')
+                SELECT COUNT(*) FROM employee_requests r JOIN users u ON u.id = r.user_id
+                WHERE r.request_type IN ('LEAVE', 'OVERTIME')
+                  AND r.status IN ('PENDING', 'PENDING_PEER', 'PENDING_TIER_1', 'PENDING_TIER_2')
                   AND r.start_date <= ? AND r.end_date >= ?
                   AND (? IS NULL OR u.department_id = ?)
                 """, end, start, departmentId, departmentId);

@@ -11,6 +11,9 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
 
 /** Helper chuẩn hóa đọc/ghi JSON mở rộng trên cột payload_json của employee_requests. */
 public final class EmployeeRequestPayload {
@@ -113,6 +116,88 @@ public final class EmployeeRequestPayload {
         }
     }
 
+    public record AttendanceEffectItem(
+            Long attendanceId,
+            boolean createdForLeave,
+            String previousStatus,
+            String previousNote,
+            String appliedNote
+    ) {
+    }
+
+    public record LeavePayload(
+            String type,
+            String payPolicy,
+            Boolean acceptUnpaidExcess,
+            Boolean acceptUnpaidLeave,
+            Boolean approvalEffectsRecorded,
+            String rejectionReason,
+            Long otShiftId,
+            String otStartAt,
+            String otEndAt,
+            List<AttendanceEffectItem> attendanceEffects
+    ) {
+        public static LeavePayload empty() {
+            return new LeavePayload(null, null, false, false, false, null, null, null, null, List.of());
+        }
+
+        public List<AttendanceEffectItem> safeAttendanceEffects() {
+            return attendanceEffects == null ? List.of() : attendanceEffects;
+        }
+
+        public LocalDateTime otStartLocalDateTime() {
+            return parseLocalDateTime(otStartAt);
+        }
+
+        public LocalDateTime otEndLocalDateTime() {
+            return parseLocalDateTime(otEndAt);
+        }
+
+        public LeavePayload withPayPolicy(String newPayPolicy, String newType, boolean newAcceptUnpaidExcess, boolean newAcceptUnpaidLeave) {
+            return new LeavePayload(
+                    newType, newPayPolicy, newAcceptUnpaidExcess, newAcceptUnpaidLeave,
+                    approvalEffectsRecorded, rejectionReason, otShiftId, otStartAt, otEndAt, attendanceEffects
+            );
+        }
+
+        public LeavePayload withAcceptUnpaidExcess(boolean value) {
+            return new LeavePayload(
+                    type, payPolicy, value, acceptUnpaidLeave,
+                    approvalEffectsRecorded, rejectionReason, otShiftId, otStartAt, otEndAt, attendanceEffects
+            );
+        }
+
+        public LeavePayload withAcceptUnpaidLeave(boolean value) {
+            return new LeavePayload(
+                    type, payPolicy, acceptUnpaidExcess, value,
+                    approvalEffectsRecorded, rejectionReason, otShiftId, otStartAt, otEndAt, attendanceEffects
+            );
+        }
+
+        public LeavePayload withApprovalDecision(boolean recorded, String newRejectionReason) {
+            return new LeavePayload(
+                    type, payPolicy, acceptUnpaidExcess, acceptUnpaidLeave,
+                    recorded, newRejectionReason, otShiftId, otStartAt, otEndAt, attendanceEffects
+            );
+        }
+
+        public LeavePayload withAddedEffect(AttendanceEffectItem effect) {
+            List<AttendanceEffectItem> next = new ArrayList<>();
+            if (attendanceEffects != null) {
+                for (AttendanceEffectItem existing : attendanceEffects) {
+                    if (existing != null && !Objects.equals(existing.attendanceId(), effect.attendanceId())) {
+                        next.add(existing);
+                    }
+                }
+            }
+            next.add(effect);
+            return new LeavePayload(
+                    type, payPolicy, acceptUnpaidExcess, acceptUnpaidLeave,
+                    approvalEffectsRecorded, rejectionReason, otShiftId, otStartAt, otEndAt, List.copyOf(next)
+            );
+        }
+    }
+
     public static ShiftChangePayload parseShiftChange(String json) {
         if (json == null || json.isBlank()) {
             return ShiftChangePayload.empty();
@@ -137,6 +222,18 @@ public final class EmployeeRequestPayload {
         }
     }
 
+    public static LeavePayload parseLeave(String json) {
+        if (json == null || json.isBlank()) {
+            return LeavePayload.empty();
+        }
+        try {
+            LeavePayload parsed = OBJECT_MAPPER.readValue(json, LeavePayload.class);
+            return parsed != null ? parsed : LeavePayload.empty();
+        } catch (JsonProcessingException ex) {
+            return LeavePayload.empty();
+        }
+    }
+
     public static String toJson(Object value) {
         if (value == null) {
             return null;
@@ -153,6 +250,18 @@ public final class EmployeeRequestPayload {
             return null;
         }
         return timestamp.toLocalDateTime().format(TS_FORMATTER);
+    }
+
+    public static String formatLocalDateTime(LocalDateTime dateTime) {
+        if (dateTime == null) {
+            return null;
+        }
+        return dateTime.format(TS_FORMATTER);
+    }
+
+    public static LocalDateTime parseLocalDateTime(String raw) {
+        Timestamp ts = parseTimestamp(raw);
+        return ts == null ? null : ts.toLocalDateTime();
     }
 
     public static Timestamp parseTimestamp(String raw) {

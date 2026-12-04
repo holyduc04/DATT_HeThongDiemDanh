@@ -1,6 +1,7 @@
 package com.attendance.module.chatbot.service;
 
 import com.attendance.enums.ApprovalStatus;
+import com.attendance.enums.EmployeeRequestType;
 import com.attendance.enums.ErrorCode;
 import com.attendance.enums.LeavePayPolicy;
 import com.attendance.exception.AppException;
@@ -13,8 +14,9 @@ import com.attendance.module.chatbot.engine.action.ActionType;
 import com.attendance.module.chatbot.engine.action.ChatbotActionCompletedEvent;
 import com.attendance.module.chatbot.model.ChatbotActionJob;
 import com.attendance.module.chatbot.repository.ChatbotActionJobRepository;
-import com.attendance.module.leave.model.LeaveRequest;
-import com.attendance.module.leave.repository.LeaveRequestRepository;
+import com.attendance.module.leave.model.EmployeeRequest;
+import com.attendance.module.leave.model.EmployeeRequestPayload;
+import com.attendance.module.leave.repository.EmployeeRequestRepository;
 import com.attendance.module.leave.service.AnnualLeaveService;
 import com.attendance.module.system.service.AuditLogService;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -49,7 +51,7 @@ public class ChatbotActionExecutionWorker {
 
     private final ChatbotActionJobRepository jobRepository;
     private final UserRepository userRepository;
-    private final LeaveRequestRepository leaveRequestRepository;
+    private final EmployeeRequestRepository employeeRequestRepository;
     private final ObjectMapper objectMapper;
 
     @Autowired(required = false)
@@ -263,7 +265,10 @@ public class ChatbotActionExecutionWorker {
             }
 
             // Chốt chặn cứng lớp 2: chống trùng đơn hiện có
-            long overlap = leaveRequestRepository.countOverlappingRequests(user.getId(), Date.valueOf(start), Date.valueOf(end));
+            long overlap = employeeRequestRepository.countOverlappingRequests(
+                    user.getId(),
+                    java.util.List.of(EmployeeRequestType.LEAVE, EmployeeRequestType.OVERTIME),
+                    Date.valueOf(start), Date.valueOf(end));
             if (overlap > 0) {
                 throw new AppException(ErrorCode.LEAVE_DATE_OVERLAPPING,
                         "Đã có đơn nghỉ phép trùng khoảng ngày " + start + " -> " + end);
@@ -274,16 +279,27 @@ public class ChatbotActionExecutionWorker {
                     ? LeavePayPolicy.NGHI_KHONG_LUONG.value()
                     : LeavePayPolicy.NGHI_PHEP.value();
 
-            LeaveRequest leave = LeaveRequest.builder()
+            EmployeeRequestPayload.LeavePayload leavePayload = new EmployeeRequestPayload.LeavePayload(
+                    segLeaveType,
+                    payPolicy,
+                    segAcceptUnpaid,
+                    LeavePayPolicy.NGHI_KHONG_LUONG.value().equals(payPolicy),
+                    false,
+                    null,
+                    null,
+                    null,
+                    null,
+                    java.util.List.of()
+            );
+
+            EmployeeRequest leave = EmployeeRequest.builder()
                     .user(user)
-                    .type(segLeaveType)
-                    .requestKind("LEAVE")
-                    .payPolicy(payPolicy)
-                    .acceptUnpaidExcess(segAcceptUnpaid)
-                    .acceptUnpaidLeave(LeavePayPolicy.NGHI_KHONG_LUONG.value().equals(payPolicy))
+                    .requestType(EmployeeRequestType.LEAVE)
                     .startDate(Date.valueOf(start))
                     .endDate(Date.valueOf(end))
                     .reason(reason)
+                    .isPostPayroll(false)
+                    .payloadJson(EmployeeRequestPayload.toJson(leavePayload))
                     .status(ApprovalStatus.PENDING)
                     .build();
 
@@ -292,7 +308,7 @@ public class ChatbotActionExecutionWorker {
                 annualLeaveService.allocate(leave);
             }
 
-            LeaveRequest saved = leaveRequestRepository.save(leave);
+            EmployeeRequest saved = employeeRequestRepository.save(leave);
             createdIds.add(saved.getId());
         }
         log.info("[CHATBOT_ACTION] Đã tạo {} đơn nghỉ phép cho user={} (ids={})", createdIds.size(), user.getId(), createdIds);

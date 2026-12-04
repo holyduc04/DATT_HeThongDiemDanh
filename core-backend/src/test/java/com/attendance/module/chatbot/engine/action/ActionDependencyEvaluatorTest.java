@@ -2,7 +2,7 @@ package com.attendance.module.chatbot.engine.action;
 
 import com.attendance.module.auth.model.Department;
 import com.attendance.module.auth.model.User;
-import com.attendance.module.leave.repository.LeaveRequestRepository;
+import com.attendance.module.leave.repository.EmployeeRequestRepository;
 import com.attendance.module.leave.service.AnnualLeaveService;
 import com.attendance.module.schedule.model.Shift;
 import com.attendance.module.schedule.model.UserShiftSchedule;
@@ -38,7 +38,7 @@ class ActionDependencyEvaluatorTest {
     private AnnualLeaveService annualLeaveService;
 
     @Mock
-    private LeaveRequestRepository leaveRequestRepository;
+    private EmployeeRequestRepository employeeRequestRepository;
 
     @Mock
     private AtomicScheduleSegmenter atomicScheduleSegmenter;
@@ -83,7 +83,7 @@ class ActionDependencyEvaluatorTest {
         when(annualLeaveService.balance(eq(6L), anyInt()))
                 .thenReturn(new AnnualLeaveService.Balance(2026, 12, 0, 0, 0, 0, 12));
 
-        when(leaveRequestRepository.countOverlappingRequests(eq(6L), any(Date.class), any(Date.class)))
+        when(employeeRequestRepository.countOverlappingRequests(eq(6L), anyCollection(), any(Date.class), any(Date.class)))
                 .thenReturn(0L);
 
         var report = evaluator.evaluateLeaveDependencies(employee, tomorrow, tomorrow, "Đi khám tổng quát", true);
@@ -122,7 +122,7 @@ class ActionDependencyEvaluatorTest {
         when(annualLeaveService.balance(eq(6L), anyInt()))
                 .thenReturn(new AnnualLeaveService.Balance(2026, 12, 0, 0, 0, 5, 7));
 
-        when(leaveRequestRepository.countOverlappingRequests(eq(6L), any(Date.class), any(Date.class)))
+        when(employeeRequestRepository.countOverlappingRequests(eq(6L), anyCollection(), any(Date.class), any(Date.class)))
                 .thenReturn(0L);
 
         var report = evaluator.evaluateLeaveDependencies(employee, tomorrow, tomorrow, "Việc cá nhân", false);

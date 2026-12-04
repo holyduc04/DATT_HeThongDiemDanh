@@ -151,7 +151,9 @@ public class PayrollAdjustmentProofVerifier {
         }
         String type = "LEAVE".equals(source.sourceKind()) ? "LEAVE" : "ATTENDANCE_CORRECTION";
         List<String> statuses = "LEAVE".equals(source.sourceKind())
-                ? jdbc.queryForList("SELECT status FROM leave_requests WHERE id = ?", String.class, source.sourceId())
+                ? jdbc.queryForList(
+                        "SELECT status FROM employee_requests WHERE id = ? AND request_type IN ('LEAVE', 'OVERTIME')",
+                        String.class, source.sourceId())
                 : jdbc.queryForList(
                         "SELECT status FROM employee_requests WHERE id = ? AND request_type = 'ATTENDANCE_CORRECTION'",
                         String.class, source.sourceId());
@@ -180,7 +182,9 @@ public class PayrollAdjustmentProofVerifier {
             return;
         }
         if ("LEAVE".equals(source.sourceKind())) {
-            jdbc.queryForObject("SELECT id FROM leave_requests WHERE id = ? FOR UPDATE", Long.class, source.sourceId());
+            jdbc.queryForObject(
+                    "SELECT id FROM employee_requests WHERE id = ? AND request_type IN ('LEAVE', 'OVERTIME') FOR UPDATE",
+                    Long.class, source.sourceId());
         } else if ("ATTENDANCE_CORRECTION".equals(source.sourceKind())) {
             jdbc.queryForObject(
                     "SELECT id FROM employee_requests WHERE id = ? AND request_type = 'ATTENDANCE_CORRECTION' FOR UPDATE",
@@ -263,14 +267,15 @@ public class PayrollAdjustmentProofVerifier {
         LocalDate to;
         String marker = null;
         if ("LEAVE".equals(source.sourceKind())) {
-            List<LocalDate[]> ranges = jdbc.query("SELECT start_date, end_date FROM leave_requests WHERE id = ?",
-                    (rs, n) -> new LocalDate[] {rs.getDate(1).toLocalDate(), rs.getDate(2).toLocalDate()}, source.sourceId());
-            if (ranges.size() != 1) invalid("Thiếu khoảng ngày của đơn nguồn");
-            from = ranges.get(0)[0];
-            to = ranges.get(0)[1];
-            String requestKind = jdbc.queryForObject("SELECT request_kind FROM leave_requests WHERE id = ?",
-                    String.class, source.sourceId());
-            marker = ("OVERTIME".equals(requestKind) ? "overtime:" : "leave:") + source.sourceId();
+            List<Object[]> rows = jdbc.query(
+                    "SELECT start_date, end_date, request_type FROM employee_requests WHERE id = ? AND request_type IN ('LEAVE', 'OVERTIME')",
+                    (rs, n) -> new Object[] {rs.getDate(1).toLocalDate(), rs.getDate(2).toLocalDate(), rs.getString(3)},
+                    source.sourceId());
+            if (rows.size() != 1) invalid("Thiếu khoảng ngày của đơn nguồn");
+            from = (LocalDate) rows.get(0)[0];
+            to = (LocalDate) rows.get(0)[1];
+            String requestType = (String) rows.get(0)[2];
+            marker = ("OVERTIME".equals(requestType) ? "overtime:" : "leave:") + source.sourceId();
         } else if ("ATTENDANCE_CORRECTION".equals(source.sourceKind())) {
             java.sql.Date target = jdbc.queryForObject(
                     "SELECT start_date FROM employee_requests WHERE id = ? AND request_type = 'ATTENDANCE_CORRECTION'",
@@ -306,15 +311,14 @@ public class PayrollAdjustmentProofVerifier {
         LocalDate periodEnd = periodStart.withDayOfMonth(periodStart.lengthOfMonth());
         List<Long> decisions = jdbc.queryForList("""
                 SELECT d.id FROM approval_decisions d
-                LEFT JOIN leave_requests l ON d.request_type = 'LEAVE' AND l.id = d.request_id
-                LEFT JOIN employee_requests c ON d.request_type = 'ATTENDANCE_CORRECTION'
-                  AND c.request_type = 'ATTENDANCE_CORRECTION' AND c.id = d.request_id
+                JOIN employee_requests r ON r.id = d.request_id
                 WHERE d.decision IN ('APPROVED', 'CANCELLED')
                   AND d.created_at > ? AND d.created_at <= ?
-                  AND ((l.user_id = ? AND l.start_date <= ? AND l.end_date >= ?)
-                    OR (c.user_id = ? AND c.start_date BETWEEN ? AND ?))
+                  AND r.user_id = ?
+                  AND ((d.request_type = 'LEAVE' AND r.request_type IN ('LEAVE', 'OVERTIME') AND r.start_date <= ? AND r.end_date >= ?)
+                    OR (d.request_type = 'ATTENDANCE_CORRECTION' AND r.request_type = 'ATTENDANCE_CORRECTION' AND r.start_date BETWEEN ? AND ?))
                 """, Long.class, baseline.createdAt(), comparison.createdAt(), source.userId(),
-                java.sql.Date.valueOf(periodEnd), java.sql.Date.valueOf(periodStart), source.userId(),
+                java.sql.Date.valueOf(periodEnd), java.sql.Date.valueOf(periodStart),
                 java.sql.Date.valueOf(periodStart), java.sql.Date.valueOf(periodEnd));
         Decision chosen = latestDecision(source);
         if (decisions.size() != 1 || !decisions.get(0).equals(chosen.id())) {
@@ -514,17 +518,32 @@ public class PayrollAdjustmentProofVerifier {
 
     private Map<LocalDate, Set<String>> leaveEffectAttendances(Long leaveId) {
         Map<LocalDate, Set<String>> result = new HashMap<>();
-        jdbc.query("""
-                SELECT a.work_date AS work_date, e.attendance_id
-                FROM leave_approval_attendance_effects e
-                JOIN attendances a ON a.id = e.attendance_id
-                WHERE e.leave_request_id = ?
-                """, (RowCallbackHandler) rs -> {
-            LocalDate date = rs.getDate("work_date").toLocalDate();
-            result.computeIfAbsent(date, ignored -> new HashSet<>())
-                    .add("attendance:" + rs.getLong("attendance_id"));
-        }, leaveId);
+        List<Long> attIds = leaveEffectAttendanceIds(leaveId);
+        if (attIds.isEmpty()) {
+            return result;
+        }
+        String placeholders = String.join(",", java.util.Collections.nCopies(attIds.size(), "?"));
+        jdbc.query("SELECT id, work_date FROM attendances WHERE id IN (" + placeholders + ")",
+                (RowCallbackHandler) rs -> {
+                    LocalDate date = rs.getDate("work_date").toLocalDate();
+                    result.computeIfAbsent(date, ignored -> new HashSet<>())
+                            .add("attendance:" + rs.getLong("id"));
+                }, attIds.toArray());
         return result;
+    }
+
+    private List<Long> leaveEffectAttendanceIds(Long leaveId) {
+        List<String> payloads = jdbc.queryForList(
+                "SELECT payload_json FROM employee_requests WHERE id = ? AND request_type = 'LEAVE'",
+                String.class, leaveId);
+        if (payloads.isEmpty()) {
+            return List.of();
+        }
+        return EmployeeRequestPayload.parseLeave(payloads.get(0)).safeAttendanceEffects().stream()
+                .map(EmployeeRequestPayload.AttendanceEffectItem::attendanceId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
     }
 
     private Map<Long, AttendanceInput> attendanceInputs(Revision revision, Long userId) {
@@ -591,11 +610,16 @@ public class PayrollAdjustmentProofVerifier {
             }
             List<OtSlice> slices = cancellation ? beforeSlices : afterSlices;
             List<LocalDateTime[]> windows = jdbc.query("""
-                    SELECT ot_start_at, ot_end_at FROM leave_requests
-                    WHERE id = ? AND request_kind = 'OVERTIME'
-                    """, (rs, n) -> new LocalDateTime[] {
-                    rs.getTimestamp(1).toLocalDateTime(), rs.getTimestamp(2).toLocalDateTime()}, allowedOvertimeId);
-            if (windows.size() != 1) invalid("Không có khoảng tăng ca đã xác minh");
+                    SELECT payload_json FROM employee_requests
+                    WHERE id = ? AND request_type = 'OVERTIME'
+                    """, (rs, n) -> {
+                    EmployeeRequestPayload.LeavePayload lp =
+                            EmployeeRequestPayload.parseLeave(rs.getString("payload_json"));
+                    return new LocalDateTime[] {lp.otStartLocalDateTime(), lp.otEndLocalDateTime()};
+                }, allowedOvertimeId);
+            if (windows.size() != 1 || windows.get(0)[0] == null || windows.get(0)[1] == null) {
+                invalid("Không có khoảng tăng ca đã xác minh");
+            }
             LocalDateTime start = windows.get(0)[0];
             LocalDateTime end = windows.get(0)[1];
             LocalDateTime previousEnd = null;
@@ -611,9 +635,7 @@ public class PayrollAdjustmentProofVerifier {
             }
             return slices.stream().map(OtSlice::attendanceId).collect(Collectors.toSet());
         }
-        List<Long> ids = jdbc.queryForList("""
-                SELECT attendance_id FROM leave_approval_attendance_effects WHERE leave_request_id = ?
-                """, Long.class, source.sourceId());
+        List<Long> ids = leaveEffectAttendanceIds(source.sourceId());
         if (ids.isEmpty()) invalid("Đơn nghỉ thiếu dấu vết tác động chấm công");
         return new HashSet<>(ids);
     }

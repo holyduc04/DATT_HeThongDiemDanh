@@ -10,15 +10,17 @@ import com.attendance.module.payroll.dto.PayrollResponseDTO;
 import com.attendance.exception.AppException;
 import com.attendance.enums.ErrorCode;
 import com.attendance.enums.AttendanceLogEventType;
+import com.attendance.enums.EmployeeRequestType;
 import com.attendance.module.attendance.model.Attendance;
 import com.attendance.module.attendance.model.AttendanceLog;
-import com.attendance.module.leave.model.LeaveRequest;
+import com.attendance.module.leave.model.EmployeeRequest;
+import com.attendance.module.leave.model.EmployeeRequestPayload;
 import com.attendance.module.auth.model.User;
 import com.attendance.enums.ApprovalStatus;
 import com.attendance.enums.LeavePayPolicy;
 import com.attendance.module.attendance.repository.AttendanceLogRepository;
 import com.attendance.module.attendance.repository.AttendanceRepository;
-import com.attendance.module.leave.repository.LeaveRequestRepository;
+import com.attendance.module.leave.repository.EmployeeRequestRepository;
 import com.attendance.module.auth.service.AuthenticatedUserService;
 import com.attendance.module.system.service.ReportService;
 import com.attendance.module.leave.service.WorkingDayService;
@@ -48,7 +50,7 @@ public class ReportController {
     private final AuthenticatedUserService authenticatedUserService;
     private final AttendanceRepository attendanceRepository;
     private final AttendanceLogRepository attendanceLogRepository;
-    private final LeaveRequestRepository leaveRequestRepository;
+    private final EmployeeRequestRepository employeeRequestRepository;
     private final WorkingDayService workingDayService;
     private final com.attendance.module.auth.service.DataScopeService dataScopeService;
     private final com.attendance.module.auth.service.RbacService rbacService;
@@ -235,16 +237,17 @@ public class ReportController {
 
         long workingDays = attendanceRepository.countWorkingDays(user.getId(), sqlFirstDay, sqlLastDay);
 
-        List<LeaveRequest> approvedLeaves = leaveRequestRepository.findByUserIdOrderByCreatedAtDesc(user.getId())
+        List<EmployeeRequest> approvedLeaves = employeeRequestRepository
+                .findByRequestTypeInAndUserIdOrderByCreatedAtDesc(List.of(EmployeeRequestType.LEAVE), user.getId())
                 .stream()
                 .filter(l -> l.getStatus() == ApprovalStatus.APPROVED
-                        && "LEAVE".equals(l.getRequestKind())
-                        && LeavePayPolicy.NGHI_PHEP.value().equals(l.getPayPolicy()))
+                        && LeavePayPolicy.NGHI_PHEP.value().equals(
+                                EmployeeRequestPayload.parseLeave(l.getPayloadJson()).payPolicy()))
                 .filter(l -> !l.getStartDate().after(sqlLastDay) && !l.getEndDate().before(sqlFirstDay))
                 .toList();
 
         long leavesTaken = 0;
-        for (LeaveRequest l : approvedLeaves) {
+        for (EmployeeRequest l : approvedLeaves) {
             if (!l.getDays().isEmpty()) {
                 leavesTaken += l.getDays().stream()
                         .filter(day -> "PAID_ANNUAL".equals(day.getPayType()))

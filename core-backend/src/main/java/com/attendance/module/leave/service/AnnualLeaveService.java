@@ -8,7 +8,8 @@ import com.attendance.exception.AppException;
 import com.attendance.module.leave.model.AnnualLeavePeriod;
 import com.attendance.module.payroll.model.EmploymentProfile;
 import com.attendance.module.leave.model.CalendarException;
-import com.attendance.module.leave.model.LeaveRequest;
+import com.attendance.module.leave.model.EmployeeRequest;
+import com.attendance.module.leave.model.EmployeeRequestPayload;
 import com.attendance.module.leave.model.LeaveRequestDay;
 import com.attendance.module.schedule.model.UserShiftSchedule;
 import com.attendance.module.leave.repository.AnnualLeavePeriodRepository;
@@ -265,8 +266,11 @@ public class AnnualLeaveService {
         return periodRepository.save(period);
     }
 
-    public void allocate(LeaveRequest leave) {
+    public void allocate(EmployeeRequest leave) {
         leave.getDays().clear();
+        EmployeeRequestPayload.LeavePayload payload = EmployeeRequestPayload.parseLeave(leave.getPayloadJson());
+        String payPolicy = payload.payPolicy();
+        boolean acceptUnpaidExcess = Boolean.TRUE.equals(payload.acceptUnpaidExcess());
         Map<Integer, Long> remaining = new HashMap<>();
         LocalDate date = leave.getStartDate().toLocalDate();
         LocalDate end = leave.getEndDate().toLocalDate();
@@ -281,7 +285,7 @@ public class AnnualLeaveService {
             if ((hasAssignedSchedule ? assignedDates.contains(date) : workingDayService.isWorkingDay(date))
                     && !isHoliday(date, holidays)) {
                 String payType;
-                if (LeavePayPolicy.NGHI_PHEP.value().equals(leave.getPayPolicy())) {
+                if (LeavePayPolicy.NGHI_PHEP.value().equals(payPolicy)) {
                     int year = date.getYear();
                     long available = remaining.computeIfAbsent(year, y -> {
                         AnnualLeavePeriod period = periodRepository.findByUserIdAndLeaveYear(leave.getUser().getId(), y).orElse(null);
@@ -292,13 +296,13 @@ public class AnnualLeaveService {
                     if (available > 0) {
                         payType = "PAID_ANNUAL";
                         remaining.put(year, available - 1);
-                    } else if (Boolean.TRUE.equals(leave.getAcceptUnpaidExcess())) {
+                    } else if (acceptUnpaidExcess) {
                         payType = "UNPAID";
                     } else {
                         throw new AppException(ErrorCode.INSUFFICIENT_LEAVE_BALANCE,
                                 "Không đủ phép năm; cần xác nhận phần nghỉ không hưởng lương");
                     }
-                } else if (LeavePayPolicy.NGHI_KHONG_LUONG.value().equals(leave.getPayPolicy())) {
+                } else if (LeavePayPolicy.NGHI_KHONG_LUONG.value().equals(payPolicy)) {
                     payType = "UNPAID";
                 } else {
                     throw new AppException(ErrorCode.VALIDATION_FAILED, "Loại ngày nghỉ chưa có quy tắc phân bổ");
@@ -322,12 +326,13 @@ public class AnnualLeaveService {
         return holidays.stream().anyMatch(h -> h != null && h.isPublicHoliday() && h.matchesDate(date));
     }
 
-    public void verifyAllocationAtApproval(LeaveRequest leave) {
-        if (!LeavePayPolicy.NGHI_PHEP.value().equals(leave.getPayPolicy())) return;
+    public void verifyAllocationAtApproval(EmployeeRequest leave) {
+        EmployeeRequestPayload.LeavePayload payload = EmployeeRequestPayload.parseLeave(leave.getPayloadJson());
+        if (!LeavePayPolicy.NGHI_PHEP.value().equals(payload.payPolicy())) return;
         if (leave.getDays().isEmpty()) {
             allocate(leave); // Đơn cũ còn chờ khi nâng cấp.
         }
-        if (!Boolean.TRUE.equals(leave.getAcceptUnpaidExcess())
+        if (!Boolean.TRUE.equals(payload.acceptUnpaidExcess())
                 && leave.getDays().stream().anyMatch(day -> "UNPAID".equals(day.getPayType()))) {
             throw new AppException(ErrorCode.INSUFFICIENT_LEAVE_BALANCE,
                     "Nhân viên cần xác nhận phần nghỉ không hưởng lương trước khi duyệt");

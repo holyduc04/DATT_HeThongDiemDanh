@@ -11,7 +11,7 @@ import com.attendance.module.chatbot.engine.evaluator.provider.*;
 import com.attendance.module.chatbot.engine.logic.AttributeKey;
 import com.attendance.module.chatbot.engine.logic.ComparisonOp;
 import com.attendance.module.chatbot.engine.temporal.TimeWindow;
-import com.attendance.module.leave.repository.LeaveRequestRepository;
+import com.attendance.module.leave.repository.EmployeeRequestRepository;
 import com.attendance.module.leave.service.AnnualLeaveService;
 import com.attendance.module.payroll.repository.ContractSalaryVersionRepository;
 import com.attendance.module.schedule.repository.ShiftRepository;
@@ -61,13 +61,12 @@ public class AttributeDataProvider {
             UserShiftScheduleRepository userShiftScheduleRepository,
             ShiftRepository shiftRepository,
             AnnualLeaveService annualLeaveService,
-            LeaveRequestRepository leaveRequestRepository,
             ContractSalaryVersionRepository contractSalaryVersionRepository) {
         this(List.of(
                 new AuthDomainAttributeProvider(userRepository, departmentRepository, branchRepository),
                 new AttendanceDomainAttributeProvider(attendanceRepository),
                 new ScheduleDomainAttributeProvider(userShiftScheduleRepository, shiftRepository),
-                new LeaveDomainAttributeProvider(annualLeaveService, leaveRequestRepository, userRepository),
+                new LeaveDomainAttributeProvider(annualLeaveService, employeeRequestRepository, userRepository),
                 new PayrollDomainAttributeProvider(contractSalaryVersionRepository, userRepository),
                 new AdjustmentDomainAttributeProvider(employeeRequestRepository)
         ));

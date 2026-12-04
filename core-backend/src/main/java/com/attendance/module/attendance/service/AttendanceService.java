@@ -10,9 +10,12 @@ import com.attendance.module.attendance.model.Attendance;
 import com.attendance.module.attendance.model.AttendanceLog;
 import com.attendance.enums.AttendanceStatus;
 import com.attendance.module.auth.model.User;
+import com.attendance.enums.ApprovalStatus;
+import com.attendance.enums.EmployeeRequestType;
 import com.attendance.module.attendance.repository.AttendanceLogRepository;
 import com.attendance.module.attendance.repository.AttendanceRepository;
-import com.attendance.module.leave.repository.LeaveRequestRepository;
+import com.attendance.module.leave.model.EmployeeRequestPayload;
+import com.attendance.module.leave.repository.EmployeeRequestRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -39,7 +42,7 @@ public class AttendanceService {
     private final AttendanceRepository attendanceRepository;
     private final AttendanceLogRepository attendanceLogRepository;
     private final UserShiftScheduleRepository userShiftScheduleRepository;
-    private final LeaveRequestRepository leaveRequestRepository;
+    private final EmployeeRequestRepository employeeRequestRepository;
     private final OvertimePolicyService overtimePolicyService;
     private final FileStorageService fileStorageService;
     private final SystemMetadataService systemMetadataService;
@@ -342,10 +345,15 @@ public class AttendanceService {
                                                  LocalDateTime checkIn, LocalDateTime checkOut) {
         if (shift == null || checkIn == null || checkOut == null || !checkOut.isAfter(checkIn)) return 0;
         int minutes = 0;
-        for (var request : leaveRequestRepository.findApprovedOvertimeForShift(user.getId(), workDate, shift.getId())) {
-            if (request.getOtStartAt() == null || request.getOtEndAt() == null) continue;
-            LocalDateTime start = checkIn.isAfter(request.getOtStartAt()) ? checkIn : request.getOtStartAt();
-            LocalDateTime end = checkOut.isBefore(request.getOtEndAt()) ? checkOut : request.getOtEndAt();
+        for (var request : employeeRequestRepository.findByRequestTypeAndUserIdAndStartDateAndStatus(
+                EmployeeRequestType.OVERTIME, user.getId(), workDate, ApprovalStatus.APPROVED)) {
+            EmployeeRequestPayload.LeavePayload payload = EmployeeRequestPayload.parseLeave(request.getPayloadJson());
+            if (!shift.getId().equals(payload.otShiftId())) continue;
+            LocalDateTime otStart = payload.otStartLocalDateTime();
+            LocalDateTime otEnd = payload.otEndLocalDateTime();
+            if (otStart == null || otEnd == null) continue;
+            LocalDateTime start = checkIn.isAfter(otStart) ? checkIn : otStart;
+            LocalDateTime end = checkOut.isBefore(otEnd) ? checkOut : otEnd;
             if (end.isAfter(start)) minutes += (int) java.time.Duration.between(start, end).toMinutes();
         }
         return minutes;

@@ -1,15 +1,17 @@
 package com.attendance.module.attendance.service;
 
+import com.attendance.enums.ApprovalStatus;
 import com.attendance.enums.AttendanceLogEventType;
 import com.attendance.enums.AttendanceStatus;
 import com.attendance.enums.AttendanceVerifyMethod;
+import com.attendance.enums.EmployeeRequestType;
 import com.attendance.module.attendance.model.Attendance;
 import com.attendance.module.attendance.model.AttendanceLog;
 import com.attendance.module.attendance.repository.AttendanceLogRepository;
 import com.attendance.module.attendance.repository.AttendanceRepository;
 import com.attendance.module.auth.model.Branch;
 import com.attendance.module.auth.model.User;
-import com.attendance.module.leave.repository.LeaveRequestRepository;
+import com.attendance.module.leave.repository.EmployeeRequestRepository;
 import com.attendance.module.leave.service.OvertimePolicyService;
 import com.attendance.module.schedule.model.Shift;
 import com.attendance.module.schedule.model.UserShiftSchedule;
@@ -45,7 +47,7 @@ class AttendanceLogRefactorTest {
     @Mock private AttendanceRepository attendanceRepository;
     @Mock private AttendanceLogRepository attendanceLogRepository;
     @Mock private UserShiftScheduleRepository userShiftScheduleRepository;
-    @Mock private LeaveRequestRepository leaveRequestRepository;
+    @Mock private EmployeeRequestRepository employeeRequestRepository;
     @Mock private OvertimePolicyService overtimePolicyService;
     @Mock private FileStorageService fileStorageService;
     @Mock private SystemMetadataService systemMetadataService;
@@ -106,7 +108,8 @@ class AttendanceLogRefactorTest {
 
         when(attendanceRepository.findActiveCheckInForCheckOut(11L)).thenReturn(Optional.of(active));
         when(overtimePolicyService.dayType(today)).thenReturn("WORKDAY");
-        when(leaveRequestRepository.findApprovedOvertimeForShift(eq(11L), eq(Date.valueOf(today)), eq(7L)))
+        when(employeeRequestRepository.findByRequestTypeAndUserIdAndStartDateAndStatus(
+                EmployeeRequestType.OVERTIME, 11L, Date.valueOf(today), ApprovalStatus.APPROVED))
                 .thenReturn(Collections.emptyList());
         when(attendanceRepository.save(any(Attendance.class))).thenAnswer(inv -> inv.getArgument(0));
 

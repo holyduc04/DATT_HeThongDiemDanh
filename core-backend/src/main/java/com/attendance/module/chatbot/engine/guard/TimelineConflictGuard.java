@@ -1,8 +1,9 @@
 package com.attendance.module.chatbot.engine.guard;
 
+import com.attendance.enums.EmployeeRequestType;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.chatbot.engine.action.ActionType;
-import com.attendance.module.leave.repository.LeaveRequestRepository;
+import com.attendance.module.leave.repository.EmployeeRequestRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,7 +22,7 @@ import java.util.Map;
 public class TimelineConflictGuard implements ActionGuard {
 
     @Autowired(required = false)
-    private final LeaveRequestRepository leaveRequestRepository;
+    private final EmployeeRequestRepository employeeRequestRepository;
 
     @Override
     public String getName() {
@@ -40,7 +41,7 @@ public class TimelineConflictGuard implements ActionGuard {
 
     @Override
     public GuardResult evaluate(ActionType actionType, User user, Map<String, Object> payload) {
-        if (payload == null || user == null || user.getId() == null || leaveRequestRepository == null) {
+        if (payload == null || user == null || user.getId() == null || employeeRequestRepository == null) {
             return GuardResult.passed();
         }
 
@@ -53,8 +54,10 @@ public class TimelineConflictGuard implements ActionGuard {
                     LocalDate start = LocalDate.parse(startDateStr);
                     LocalDate end = LocalDate.parse(endDateStr);
 
-                    long overlaps = leaveRequestRepository.countOverlappingRequests(
-                            user.getId(), Date.valueOf(start), Date.valueOf(end));
+                    long overlaps = employeeRequestRepository.countOverlappingRequests(
+                            user.getId(),
+                            java.util.List.of(EmployeeRequestType.LEAVE, EmployeeRequestType.OVERTIME),
+                            Date.valueOf(start), Date.valueOf(end));
 
                     if (overlaps > 0) {
                         return GuardResult.fatal("OVERLAPPING_LEAVE_REQUEST",

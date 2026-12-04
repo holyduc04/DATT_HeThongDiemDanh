@@ -27,11 +27,8 @@ import com.attendance.module.auth.service.DataScopeService;
 import com.attendance.module.leave.controller.LeaveController;
 import com.attendance.module.leave.model.EmployeeRequest;
 import com.attendance.module.leave.model.EmployeeRequestPayload;
-import com.attendance.module.leave.model.LeaveRequest;
-import com.attendance.module.leave.model.LeaveRequestDay;
 import com.attendance.module.leave.repository.ApprovalDecisionRepository;
 import com.attendance.module.leave.repository.EmployeeRequestRepository;
-import com.attendance.module.leave.repository.LeaveRequestRepository;
 import com.attendance.module.leave.service.AnnualLeaveService;
 import com.attendance.module.leave.service.LeaveAttendanceEffectService;
 import com.attendance.module.leave.service.OvertimePolicyService;
@@ -592,7 +589,7 @@ public class SelfServiceRequestValidationTest {
     @DisplayName("LeaveController - Leave Balance Year Alignment Invariants")
     class LeaveBalanceYearTests {
 
-        @Mock private LeaveRequestRepository leaveRequestRepository;
+        @Mock private EmployeeRequestRepository employeeRequestRepository;
         @Mock private AttendanceRepository attendanceRepository;
         @Mock private UserShiftScheduleRepository scheduleRepository;
         @Mock private SimpMessagingTemplate messagingTemplate;
@@ -616,7 +613,7 @@ public class SelfServiceRequestValidationTest {
         @BeforeEach
         void setUp() {
             leaveController = new LeaveController(
-                    leaveRequestRepository,
+                    employeeRequestRepository,
                     attendanceRepository,
                     scheduleRepository,
                     messagingTemplate,
@@ -645,19 +642,22 @@ public class SelfServiceRequestValidationTest {
             LocalDate startDate = LocalDate.of(2027, 2, 10);
             LocalDate endDate = LocalDate.of(2027, 2, 12);
 
-            LeaveRequest leave = LeaveRequest.builder()
+            EmployeeRequest leave = EmployeeRequest.builder()
                     .id(leaveId)
                     .user(currentUser)
-                    .type(LeavePayPolicy.NGHI_PHEP.value())
-                    .requestKind("LEAVE")
-                    .payPolicy(LeavePayPolicy.NGHI_PHEP.value())
+                    .requestType(EmployeeRequestType.LEAVE)
                     .startDate(Date.valueOf(startDate))
                     .endDate(Date.valueOf(endDate))
                     .status(ApprovalStatus.PENDING)
+                    .payloadJson(EmployeeRequestPayload.toJson(new EmployeeRequestPayload.LeavePayload(
+                            LeavePayPolicy.NGHI_PHEP.value(), LeavePayPolicy.NGHI_PHEP.value(),
+                            false, false, false, null, null, null, null, List.of())))
                     .days(new ArrayList<>())
                     .build();
 
-            when(leaveRequestRepository.findById(leaveId)).thenReturn(Optional.of(leave));
+            when(employeeRequestRepository.findByIdAndRequestTypeIn(
+                    leaveId, List.of(EmployeeRequestType.LEAVE, EmployeeRequestType.OVERTIME)))
+                    .thenReturn(Optional.of(leave));
             when(userRepository.findByIdForLeaveUpdate(currentUser.getId())).thenReturn(Optional.of(currentUser));
             when(dataScopeService.canAccessUser(currentUser.getId(), "leave:approve")).thenReturn(true);
 
@@ -675,26 +675,28 @@ public class SelfServiceRequestValidationTest {
             LocalDate startDate = LocalDate.of(2027, 8, 1);
             LocalDate endDate = LocalDate.of(2027, 8, 3);
 
-            LeaveRequest leave = LeaveRequest.builder()
+            EmployeeRequest leave = EmployeeRequest.builder()
                     .id(leaveId)
                     .user(currentUser)
-                    .type(LeavePayPolicy.NGHI_PHEP.value())
-                    .requestKind("LEAVE")
-                    .payPolicy(LeavePayPolicy.NGHI_PHEP.value())
+                    .requestType(EmployeeRequestType.LEAVE)
                     .startDate(Date.valueOf(startDate))
                     .endDate(Date.valueOf(endDate))
                     .status(ApprovalStatus.APPROVED)
-                    .approvalEffectsRecorded(true)
+                    .payloadJson(EmployeeRequestPayload.toJson(new EmployeeRequestPayload.LeavePayload(
+                            LeavePayPolicy.NGHI_PHEP.value(), LeavePayPolicy.NGHI_PHEP.value(),
+                            false, false, true, null, null, null, null, List.of())))
                     .days(new ArrayList<>())
                     .build();
 
-            when(leaveRequestRepository.findById(leaveId)).thenReturn(Optional.of(leave));
+            when(employeeRequestRepository.findByIdAndRequestTypeIn(
+                    leaveId, List.of(EmployeeRequestType.LEAVE, EmployeeRequestType.OVERTIME)))
+                    .thenReturn(Optional.of(leave));
             when(userRepository.findByIdForLeaveUpdate(currentUser.getId())).thenReturn(Optional.of(currentUser));
             when(dataScopeService.canAccessUser(currentUser.getId(), "leave:policy_manage")).thenReturn(true);
 
             leaveController.cancelOwn(leaveId, new LeaveController.LeaveCancellationRequest("Hủy do đổi lịch công tác"));
 
-            verify(leaveAttendanceEffectService, times(1)).reverse(leaveId);
+            verify(leaveAttendanceEffectService, times(1)).reverse(leave);
         }
     }
 }

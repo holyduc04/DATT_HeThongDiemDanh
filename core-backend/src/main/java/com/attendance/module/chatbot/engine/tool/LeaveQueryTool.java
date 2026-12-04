@@ -1,9 +1,11 @@
 package com.attendance.module.chatbot.engine.tool;
 
+import com.attendance.enums.EmployeeRequestType;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.chatbot.service.client.ToolSpec;
-import com.attendance.module.leave.model.LeaveRequest;
-import com.attendance.module.leave.repository.LeaveRequestRepository;
+import com.attendance.module.leave.model.EmployeeRequest;
+import com.attendance.module.leave.model.EmployeeRequestPayload;
+import com.attendance.module.leave.repository.EmployeeRequestRepository;
 import com.attendance.module.leave.service.AnnualLeaveService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -31,7 +33,7 @@ public class LeaveQueryTool implements ChatbotTool, DomainContextContributor {
     private AnnualLeaveService annualLeaveService;
 
     @Autowired(required = false)
-    private LeaveRequestRepository leaveRequestRepository;
+    private EmployeeRequestRepository employeeRequestRepository;
 
     @Override
     public String getName() {
@@ -124,17 +126,20 @@ public class LeaveQueryTool implements ChatbotTool, DomainContextContributor {
         }
 
         List<Map<String, Object>> reqList = new ArrayList<>();
-        if (leaveRequestRepository != null) {
-            List<LeaveRequest> all = leaveRequestRepository.findByUserIdOrderByCreatedAtDesc(target.getId());
+        if (employeeRequestRepository != null) {
+            List<EmployeeRequest> all = employeeRequestRepository.findByRequestTypeInAndUserIdOrderByCreatedAtDesc(
+                    List.of(EmployeeRequestType.LEAVE, EmployeeRequestType.OVERTIME), target.getId());
             if (all != null) {
-                for (LeaveRequest lr : all) {
+                for (EmployeeRequest lr : all) {
                     LocalDate lrStart = lr.getStartDate() != null ? lr.getStartDate().toLocalDate() : null;
                     LocalDate lrEnd = lr.getEndDate() != null ? lr.getEndDate().toLocalDate() : lrStart;
                     if (start != null && lrEnd != null && lrEnd.isBefore(start)) continue;
                     if (end != null && lrStart != null && lrStart.isAfter(end)) continue;
+                    String type = EmployeeRequestPayload.parseLeave(lr.getPayloadJson()).type();
+                    if (type == null && lr.getRequestType() != null) type = lr.getRequestType().name();
                     Map<String, Object> row = new LinkedHashMap<>();
                     row.put("id", lr.getId());
-                    row.put("type", lr.getType());
+                    row.put("type", type);
                     row.put("startDate", lrStart != null ? lrStart.toString() : null);
                     row.put("endDate", lrEnd != null ? lrEnd.toString() : null);
                     row.put("status", lr.getStatus() != null ? lr.getStatus().name() : null);
@@ -179,11 +184,12 @@ public class LeaveQueryTool implements ChatbotTool, DomainContextContributor {
         int rejected = 0;
         List<Map<String, Object>> reqList = new ArrayList<>();
 
-        if (leaveRequestRepository != null) {
+        if (employeeRequestRepository != null) {
             for (User u : unitUsers) {
-                List<LeaveRequest> list = leaveRequestRepository.findByUserIdOrderByCreatedAtDesc(u.getId());
+                List<EmployeeRequest> list = employeeRequestRepository.findByRequestTypeInAndUserIdOrderByCreatedAtDesc(
+                        List.of(EmployeeRequestType.LEAVE, EmployeeRequestType.OVERTIME), u.getId());
                 if (list == null) continue;
-                for (LeaveRequest lr : list) {
+                for (EmployeeRequest lr : list) {
                     LocalDate lrStart = lr.getStartDate() != null ? lr.getStartDate().toLocalDate() : null;
                     LocalDate lrEnd = lr.getEndDate() != null ? lr.getEndDate().toLocalDate() : lrStart;
                     if (start != null && lrEnd != null && lrEnd.isBefore(start)) continue;
@@ -193,10 +199,12 @@ public class LeaveQueryTool implements ChatbotTool, DomainContextContributor {
                     else if ("PENDING".equalsIgnoreCase(st)) pending++;
                     else if ("REJECTED".equalsIgnoreCase(st)) rejected++;
 
+                    String type = EmployeeRequestPayload.parseLeave(lr.getPayloadJson()).type();
+                    if (type == null && lr.getRequestType() != null) type = lr.getRequestType().name();
                     Map<String, Object> row = new LinkedHashMap<>();
                     row.put("id", lr.getId());
                     row.put("fullName", u.getFullName());
-                    row.put("type", lr.getType());
+                    row.put("type", type);
                     row.put("startDate", lrStart != null ? lrStart.toString() : null);
                     row.put("endDate", lrEnd != null ? lrEnd.toString() : null);
                     row.put("status", st);
@@ -261,10 +269,11 @@ public class LeaveQueryTool implements ChatbotTool, DomainContextContributor {
         }
         int approved = 0;
         int pending = 0;
-        if (leaveRequestRepository != null) {
-            List<LeaveRequest> all = leaveRequestRepository.findByUserIdOrderByCreatedAtDesc(targetUserId);
+        if (employeeRequestRepository != null) {
+            List<EmployeeRequest> all = employeeRequestRepository.findByRequestTypeInAndUserIdOrderByCreatedAtDesc(
+                    List.of(EmployeeRequestType.LEAVE, EmployeeRequestType.OVERTIME), targetUserId);
             if (all != null) {
-                for (LeaveRequest lr : all) {
+                for (EmployeeRequest lr : all) {
                     LocalDate lrStart = lr.getStartDate() != null ? lr.getStartDate().toLocalDate() : null;
                     LocalDate lrEnd = lr.getEndDate() != null ? lr.getEndDate().toLocalDate() : lrStart;
                     if (lrEnd != null && lrEnd.isBefore(start)) continue;

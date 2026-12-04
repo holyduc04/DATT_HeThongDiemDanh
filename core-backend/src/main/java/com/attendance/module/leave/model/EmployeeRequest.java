@@ -9,6 +9,8 @@ import lombok.*;
 
 import java.sql.Date;
 import java.sql.Timestamp;
+import java.util.ArrayList;
+import java.util.List;
 
 @Entity
 @Table(name = "employee_requests")
@@ -62,6 +64,11 @@ public class EmployeeRequest {
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 30)
     private ApprovalStatus status = ApprovalStatus.PENDING;
+
+    @Builder.Default
+    @OneToMany(mappedBy = "leaveRequest", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("leaveDate ASC")
+    private List<LeaveRequestDay> days = new ArrayList<>();
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Timestamp createdAt;

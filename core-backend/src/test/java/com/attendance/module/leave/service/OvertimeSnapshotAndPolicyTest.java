@@ -3,12 +3,14 @@ package com.attendance.module.leave.service;
 import com.attendance.enums.AccountStatus;
 import com.attendance.enums.ApprovalStatus;
 import com.attendance.enums.CalendarExceptionDayType;
+import com.attendance.enums.EmployeeRequestType;
 import com.attendance.enums.ErrorCode;
 import com.attendance.exception.AppException;
 import com.attendance.module.attendance.model.Attendance;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.leave.model.CalendarException;
-import com.attendance.module.leave.model.LeaveRequest;
+import com.attendance.module.leave.model.EmployeeRequest;
+import com.attendance.module.leave.model.EmployeeRequestPayload;
 import com.attendance.module.leave.repository.CalendarExceptionRepository;
 import com.attendance.module.schedule.model.Shift;
 import org.junit.jupiter.api.BeforeEach;
@@ -89,16 +91,7 @@ class OvertimeSnapshotAndPolicyTest {
                     .overtimeMinutes(240)
                     .build();
 
-            LeaveRequest approvedOt = LeaveRequest.builder()
-                    .id(801L)
-                    .user(employee)
-                    .requestKind("OVERTIME")
-                    .status(ApprovalStatus.APPROVED)
-                    .startDate(Date.valueOf(workDate))
-                    .otShiftId(1L)
-                    .otStartAt(startOt)
-                    .otEndAt(endOt)
-                    .build();
+            EmployeeRequest approvedOt = buildOtRequest(801L, workDate, 1L, startOt, endOt);
 
             when(policyService.resolve(eq(workDate), eq("NIGHT")))
                     .thenReturn(new OvertimePolicyService.Rate(1L, "WORKDAY", "NIGHT", BigDecimal.valueOf(2.0)));
@@ -149,16 +142,7 @@ class OvertimeSnapshotAndPolicyTest {
                     .overtimeMinutes(180)
                     .build();
 
-            LeaveRequest approvedOt = LeaveRequest.builder()
-                    .id(802L)
-                    .user(employee)
-                    .requestKind("OVERTIME")
-                    .status(ApprovalStatus.APPROVED)
-                    .startDate(Date.valueOf(workDate))
-                    .otShiftId(1L)
-                    .otStartAt(startOt)
-                    .otEndAt(endOt)
-                    .build();
+            EmployeeRequest approvedOt = buildOtRequest(802L, workDate, 1L, startOt, endOt);
 
             when(policyService.resolve(eq(workDate), eq("DAY")))
                     .thenReturn(new OvertimePolicyService.Rate(10L, "WORKDAY", "DAY", BigDecimal.valueOf(1.5)));
@@ -210,16 +194,7 @@ class OvertimeSnapshotAndPolicyTest {
                     .overtimeMinutes(120)
                     .build();
 
-            LeaveRequest approvedOt = LeaveRequest.builder()
-                    .id(803L)
-                    .user(employee)
-                    .requestKind("OVERTIME")
-                    .status(ApprovalStatus.APPROVED)
-                    .startDate(Date.valueOf(workDate))
-                    .otShiftId(2L)
-                    .otStartAt(startOt)
-                    .otEndAt(endOt)
-                    .build();
+            EmployeeRequest approvedOt = buildOtRequest(803L, workDate, 2L, startOt, endOt);
 
             when(policyService.resolve(eq(workDate), eq("NIGHT")))
                     .thenReturn(new OvertimePolicyService.Rate(21L, "WORKDAY", "NIGHT", BigDecimal.valueOf(2.0)));
@@ -253,16 +228,10 @@ class OvertimeSnapshotAndPolicyTest {
                     .overtimeMinutes(180) // 180 phút
                     .build();
 
-            LeaveRequest approvedOt = LeaveRequest.builder()
-                    .id(804L)
-                    .user(employee)
-                    .requestKind("OVERTIME")
-                    .status(ApprovalStatus.APPROVED)
-                    .startDate(Date.valueOf(workDate))
-                    .otShiftId(1L)
-                    .otStartAt(LocalDateTime.of(2026, 11, 10, 22, 0))
-                    .otEndAt(LocalDateTime.of(2026, 11, 10, 23, 0)) // Chỉ có 60 phút
-                    .build();
+            EmployeeRequest approvedOt = buildOtRequest(
+                    804L, workDate, 1L,
+                    LocalDateTime.of(2026, 11, 10, 22, 0),
+                    LocalDateTime.of(2026, 11, 10, 23, 0)); // Chỉ có 60 phút
 
             when(policyService.resolve(any(), any()))
                     .thenReturn(new OvertimePolicyService.Rate(1L, "WORKDAY", "NIGHT", BigDecimal.valueOf(2.0)));
@@ -289,27 +258,15 @@ class OvertimeSnapshotAndPolicyTest {
                     .overtimeMinutes(120)
                     .build();
 
-            LeaveRequest ot1 = LeaveRequest.builder()
-                    .id(805L)
-                    .user(employee)
-                    .requestKind("OVERTIME")
-                    .status(ApprovalStatus.APPROVED)
-                    .startDate(Date.valueOf(workDate))
-                    .otShiftId(1L)
-                    .otStartAt(LocalDateTime.of(2026, 11, 10, 22, 0))
-                    .otEndAt(LocalDateTime.of(2026, 11, 10, 23, 0))
-                    .build();
+            EmployeeRequest ot1 = buildOtRequest(
+                    805L, workDate, 1L,
+                    LocalDateTime.of(2026, 11, 10, 22, 0),
+                    LocalDateTime.of(2026, 11, 10, 23, 0));
 
-            LeaveRequest ot2 = LeaveRequest.builder()
-                    .id(806L)
-                    .user(employee)
-                    .requestKind("OVERTIME")
-                    .status(ApprovalStatus.APPROVED)
-                    .startDate(Date.valueOf(workDate))
-                    .otShiftId(1L)
-                    .otStartAt(LocalDateTime.of(2026, 11, 10, 22, 30)) // Chồng 30 phút
-                    .otEndAt(LocalDateTime.of(2026, 11, 10, 23, 30))
-                    .build();
+            EmployeeRequest ot2 = buildOtRequest(
+                    806L, workDate, 1L,
+                    LocalDateTime.of(2026, 11, 10, 22, 30), // Chồng 30 phút
+                    LocalDateTime.of(2026, 11, 10, 23, 30));
 
             when(policyService.resolve(any(), any()))
                     .thenReturn(new OvertimePolicyService.Rate(1L, "WORKDAY", "NIGHT", BigDecimal.valueOf(2.0)));
@@ -339,16 +296,7 @@ class OvertimeSnapshotAndPolicyTest {
                     .overtimeMinutes(120)
                     .build();
 
-            LeaveRequest approvedOt = LeaveRequest.builder()
-                    .id(807L)
-                    .user(employee)
-                    .requestKind("OVERTIME")
-                    .status(ApprovalStatus.APPROVED)
-                    .startDate(Date.valueOf(anchorDate))
-                    .otShiftId(1L)
-                    .otStartAt(startOt)
-                    .otEndAt(endOt)
-                    .build();
+            EmployeeRequest approvedOt = buildOtRequest(807L, anchorDate, 1L, startOt, endOt);
 
             when(policyService.resolve(any(LocalDate.class), anyString()))
                     .thenReturn(new OvertimePolicyService.Rate(99L, "WORKDAY", "NIGHT", BigDecimal.valueOf(2.0)));
@@ -365,6 +313,25 @@ class OvertimeSnapshotAndPolicyTest {
                     .isInstanceOf(AppException.class)
                     .hasMessageContaining("Tăng ca qua tháng đã được ghi toàn bộ vào bảng công cũ");
         }
+    }
+
+    private EmployeeRequest buildOtRequest(Long id, LocalDate anchorDate, Long shiftId,
+                                           LocalDateTime startAt, LocalDateTime endAt) {
+        EmployeeRequestPayload.LeavePayload payload = new EmployeeRequestPayload.LeavePayload(
+                "OT", null, false, false, false, null,
+                shiftId,
+                EmployeeRequestPayload.formatLocalDateTime(startAt),
+                EmployeeRequestPayload.formatLocalDateTime(endAt),
+                List.of());
+        return EmployeeRequest.builder()
+                .id(id)
+                .user(employee)
+                .requestType(EmployeeRequestType.OVERTIME)
+                .status(ApprovalStatus.APPROVED)
+                .startDate(Date.valueOf(anchorDate))
+                .endDate(Date.valueOf(endAt.toLocalDate()))
+                .payloadJson(EmployeeRequestPayload.toJson(payload))
+                .build();
     }
 
     @Nested

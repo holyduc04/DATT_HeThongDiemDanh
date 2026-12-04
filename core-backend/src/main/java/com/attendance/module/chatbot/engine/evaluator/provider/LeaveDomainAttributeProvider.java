@@ -1,12 +1,13 @@
 package com.attendance.module.chatbot.engine.evaluator.provider;
 
+import com.attendance.enums.EmployeeRequestType;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.chatbot.context.BusinessDomain;
 import com.attendance.module.chatbot.engine.logic.AttributeKey;
 import com.attendance.module.chatbot.engine.temporal.TimeWindow;
-import com.attendance.module.leave.model.LeaveRequest;
-import com.attendance.module.leave.repository.LeaveRequestRepository;
+import com.attendance.module.leave.dto.LeaveRequestDTO;
+import com.attendance.module.leave.repository.EmployeeRequestRepository;
 import com.attendance.module.leave.service.AnnualLeaveService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,7 +23,7 @@ import java.util.Set;
 public class LeaveDomainAttributeProvider implements DomainAttributeProvider {
 
     private final AnnualLeaveService annualLeaveService;
-    private final LeaveRequestRepository leaveRequestRepository;
+    private final EmployeeRequestRepository employeeRequestRepository;
     private final UserRepository userRepository;
 
     private static final Set<AttributeKey> SUPPORTED = Set.of(
@@ -33,17 +34,17 @@ public class LeaveDomainAttributeProvider implements DomainAttributeProvider {
     @Autowired
     public LeaveDomainAttributeProvider(
             @Autowired(required = false) AnnualLeaveService annualLeaveService,
-            @Autowired(required = false) LeaveRequestRepository leaveRequestRepository,
+            @Autowired(required = false) EmployeeRequestRepository employeeRequestRepository,
             @Autowired(required = false) UserRepository userRepository) {
         this.annualLeaveService = annualLeaveService;
-        this.leaveRequestRepository = leaveRequestRepository;
+        this.employeeRequestRepository = employeeRequestRepository;
         this.userRepository = userRepository;
     }
 
     public LeaveDomainAttributeProvider(
             AnnualLeaveService annualLeaveService,
-            LeaveRequestRepository leaveRequestRepository) {
-        this(annualLeaveService, leaveRequestRepository, null);
+            EmployeeRequestRepository employeeRequestRepository) {
+        this(annualLeaveService, employeeRequestRepository, null);
     }
 
     @Override
@@ -103,8 +104,13 @@ public class LeaveDomainAttributeProvider implements DomainAttributeProvider {
         return 0.0;
     }
 
-    private List<LeaveRequest> resolveLeaveRequests(Long userId) {
-        if (leaveRequestRepository == null) return Collections.emptyList();
-        return leaveRequestRepository.findByUserIdOrderByCreatedAtDesc(userId);
+    private List<LeaveRequestDTO> resolveLeaveRequests(Long userId) {
+        if (employeeRequestRepository == null) return Collections.emptyList();
+        return employeeRequestRepository
+                .findByRequestTypeInAndUserIdOrderByCreatedAtDesc(
+                        List.of(EmployeeRequestType.LEAVE, EmployeeRequestType.OVERTIME), userId)
+                .stream()
+                .map(LeaveRequestDTO::fromEntity)
+                .toList();
     }
 }

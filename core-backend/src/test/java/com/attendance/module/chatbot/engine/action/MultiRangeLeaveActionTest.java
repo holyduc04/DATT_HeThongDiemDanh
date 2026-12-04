@@ -5,11 +5,11 @@ import com.attendance.enums.CalendarExceptionDayType;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.chatbot.engine.action.contract.LeaveRequestContract;
 import com.attendance.module.leave.model.CalendarException;
-import com.attendance.module.leave.model.LeaveRequest;
+import com.attendance.module.leave.model.EmployeeRequest;
 import com.attendance.module.leave.model.LeaveRequestDay;
 import com.attendance.module.leave.repository.CalendarExceptionRepository;
+import com.attendance.module.leave.repository.EmployeeRequestRepository;
 import com.attendance.module.leave.repository.LeaveRequestDayRepository;
-import com.attendance.module.leave.repository.LeaveRequestRepository;
 import com.attendance.module.leave.service.AnnualLeaveService;
 import com.attendance.module.leave.service.PublicHolidayService;
 import com.attendance.module.leave.service.WorkingDayService;
@@ -73,8 +73,8 @@ class MultiRangeLeaveActionTest {
         when(annualLeaveService.balance(1L, 2026))
                 .thenReturn(new AnnualLeaveService.Balance(2026, 0, 12, 0, 0, 0, 10));
 
-        LeaveRequestRepository leaveRepo = mock(LeaveRequestRepository.class);
-        when(leaveRepo.countOverlappingRequests(eq(1L), any(Date.class), any(Date.class))).thenReturn(0L);
+        EmployeeRequestRepository leaveRepo = mock(EmployeeRequestRepository.class);
+        when(leaveRepo.countOverlappingRequests(eq(1L), anyCollection(), any(Date.class), any(Date.class))).thenReturn(0L);
 
         AtomicScheduleSegmenter segmenter = new AtomicScheduleSegmenter(scheduleRepo, holidayRepo, workingDayService);
         ActionDependencyEvaluator evaluator = new ActionDependencyEvaluator(scheduleRepo, annualLeaveService, leaveRepo, segmenter);
@@ -134,7 +134,7 @@ class MultiRangeLeaveActionTest {
         AnnualLeaveService annualLeaveService = mock(AnnualLeaveService.class);
         when(annualLeaveService.balance(1L, 2026))
                 .thenReturn(new AnnualLeaveService.Balance(2026, 0, 12, 0, 0, 0, 5));
-        LeaveRequestRepository leaveRepo = mock(LeaveRequestRepository.class);
+        EmployeeRequestRepository leaveRepo = mock(EmployeeRequestRepository.class);
 
         AtomicScheduleSegmenter segmenter = new AtomicScheduleSegmenter(scheduleRepo, holidayRepo, workingDayService);
         ActionDependencyEvaluator evaluator = new ActionDependencyEvaluator(scheduleRepo, annualLeaveService, leaveRepo, segmenter);
@@ -170,8 +170,8 @@ class MultiRangeLeaveActionTest {
         // Chỉ còn đúng 2 ngày phép năm, xin tổng 3 ngày qua 2 đoạn
         when(annualLeaveService.balance(1L, 2026))
                 .thenReturn(new AnnualLeaveService.Balance(2026, 0, 12, 0, 0, 10, 2));
-        LeaveRequestRepository leaveRepo = mock(LeaveRequestRepository.class);
-        when(leaveRepo.countOverlappingRequests(eq(1L), any(Date.class), any(Date.class))).thenReturn(0L);
+        EmployeeRequestRepository leaveRepo = mock(EmployeeRequestRepository.class);
+        when(leaveRepo.countOverlappingRequests(eq(1L), anyCollection(), any(Date.class), any(Date.class))).thenReturn(0L);
 
         AtomicScheduleSegmenter segmenter = new AtomicScheduleSegmenter(scheduleRepo, holidayRepo, workingDayService);
         ActionDependencyEvaluator evaluator = new ActionDependencyEvaluator(scheduleRepo, annualLeaveService, leaveRepo, segmenter);
@@ -211,8 +211,8 @@ class MultiRangeLeaveActionTest {
         AnnualLeaveService annualLeaveService = mock(AnnualLeaveService.class);
         when(annualLeaveService.balance(1L, 2026))
                 .thenReturn(new AnnualLeaveService.Balance(2026, 0, 12, 0, 0, 0, 12));
-        LeaveRequestRepository leaveRepo = mock(LeaveRequestRepository.class);
-        when(leaveRepo.countOverlappingRequests(eq(1L), any(Date.class), any(Date.class))).thenReturn(1L);
+        EmployeeRequestRepository leaveRepo = mock(EmployeeRequestRepository.class);
+        when(leaveRepo.countOverlappingRequests(eq(1L), anyCollection(), any(Date.class), any(Date.class))).thenReturn(1L);
 
         AtomicScheduleSegmenter segmenter = new AtomicScheduleSegmenter(scheduleRepo, holidayRepo, workingDayService);
         ActionDependencyEvaluator evaluator = new ActionDependencyEvaluator(scheduleRepo, annualLeaveService, leaveRepo, segmenter);
@@ -237,7 +237,7 @@ class MultiRangeLeaveActionTest {
         CalendarExceptionRepository holidayRepo = mock(CalendarExceptionRepository.class);
         when(holidayRepo.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        LeaveRequest req = new LeaveRequest();
+        EmployeeRequest req = new EmployeeRequest();
         req.setId(500L);
         LeaveRequestDay day = new LeaveRequestDay();
         day.setId(900L);

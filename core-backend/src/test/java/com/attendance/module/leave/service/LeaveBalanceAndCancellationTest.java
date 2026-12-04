@@ -10,8 +10,10 @@ import com.attendance.module.attendance.repository.AttendanceRepository;
 import com.attendance.enums.CalendarExceptionDayType;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.repository.UserRepository;
+import com.attendance.enums.EmployeeRequestType;
 import com.attendance.module.leave.model.AnnualLeavePeriod;
-import com.attendance.module.leave.model.LeaveRequest;
+import com.attendance.module.leave.model.EmployeeRequest;
+import com.attendance.module.leave.model.EmployeeRequestPayload;
 import com.attendance.module.leave.model.LeaveRequestDay;
 import com.attendance.module.leave.repository.AnnualLeavePeriodRepository;
 import com.attendance.module.leave.repository.CalendarExceptionRepository;
@@ -103,12 +105,15 @@ class LeaveBalanceAndCancellationTest {
             LocalDate start = LocalDate.of(2026, 6, 1);
             LocalDate end = LocalDate.of(2026, 6, 3); // 3 ngày
 
-            LeaveRequest request = LeaveRequest.builder()
+            EmployeeRequest request = EmployeeRequest.builder()
                     .id(1L)
                     .user(employee)
-                    .payPolicy(LeavePayPolicy.NGHI_PHEP.value())
+                    .requestType(EmployeeRequestType.LEAVE)
                     .startDate(Date.valueOf(start))
                     .endDate(Date.valueOf(end))
+                    .payloadJson(EmployeeRequestPayload.toJson(new EmployeeRequestPayload.LeavePayload(
+                            null, LeavePayPolicy.NGHI_PHEP.value(), false, false, false,
+                            null, null, null, null, List.of())))
                     .days(new ArrayList<>())
                     .build();
 
@@ -139,13 +144,15 @@ class LeaveBalanceAndCancellationTest {
             LocalDate start = LocalDate.of(2026, 6, 1);
             LocalDate end = LocalDate.of(2026, 6, 4); // 4 ngày làm việc
 
-            LeaveRequest request = LeaveRequest.builder()
+            EmployeeRequest request = EmployeeRequest.builder()
                     .id(2L)
                     .user(employee)
-                    .payPolicy(LeavePayPolicy.NGHI_PHEP.value())
+                    .requestType(EmployeeRequestType.LEAVE)
                     .startDate(Date.valueOf(start))
                     .endDate(Date.valueOf(end))
-                    .acceptUnpaidExcess(true) // Người lao động đồng ý phần vượt
+                    .payloadJson(EmployeeRequestPayload.toJson(new EmployeeRequestPayload.LeavePayload(
+                            null, LeavePayPolicy.NGHI_PHEP.value(), true, false, false,
+                            null, null, null, null, List.of()))) // Người lao động đồng ý phần vượt
                     .days(new ArrayList<>())
                     .build();
 
@@ -180,13 +187,15 @@ class LeaveBalanceAndCancellationTest {
             LocalDate start = LocalDate.of(2026, 6, 1);
             LocalDate end = LocalDate.of(2026, 6, 3); // 3 ngày
 
-            LeaveRequest request = LeaveRequest.builder()
+            EmployeeRequest request = EmployeeRequest.builder()
                     .id(3L)
                     .user(employee)
-                    .payPolicy(LeavePayPolicy.NGHI_PHEP.value())
+                    .requestType(EmployeeRequestType.LEAVE)
                     .startDate(Date.valueOf(start))
                     .endDate(Date.valueOf(end))
-                    .acceptUnpaidExcess(false) // Chưa đồng ý
+                    .payloadJson(EmployeeRequestPayload.toJson(new EmployeeRequestPayload.LeavePayload(
+                            null, LeavePayPolicy.NGHI_PHEP.value(), false, false, false,
+                            null, null, null, null, List.of()))) // Chưa đồng ý
                     .days(new ArrayList<>())
                     .build();
 
@@ -216,12 +225,15 @@ class LeaveBalanceAndCancellationTest {
             LocalDate start = LocalDate.of(2026, 6, 1);
             LocalDate end = LocalDate.of(2026, 6, 2);
 
-            LeaveRequest request = LeaveRequest.builder()
+            EmployeeRequest request = EmployeeRequest.builder()
                     .id(4L)
                     .user(employee)
-                    .payPolicy(LeavePayPolicy.NGHI_KHONG_LUONG.value())
+                    .requestType(EmployeeRequestType.LEAVE)
                     .startDate(Date.valueOf(start))
                     .endDate(Date.valueOf(end))
+                    .payloadJson(EmployeeRequestPayload.toJson(new EmployeeRequestPayload.LeavePayload(
+                            null, LeavePayPolicy.NGHI_KHONG_LUONG.value(), false, false, false,
+                            null, null, null, null, List.of())))
                     .days(new ArrayList<>())
                     .build();
 
@@ -276,26 +288,29 @@ class LeaveBalanceAndCancellationTest {
                     .note("Nghỉ phép năm đã duyệt")
                     .build();
 
+            EmployeeRequest leave = EmployeeRequest.builder()
+                    .id(99L)
+                    .user(employee)
+                    .requestType(EmployeeRequestType.LEAVE)
+                    .payloadJson(EmployeeRequestPayload.toJson(EmployeeRequestPayload.LeavePayload.empty()))
+                    .build();
+
             when(attendanceRepository.saveAndFlush(any())).thenReturn(attendance);
 
             // Ghi nhận tác động lúc duyệt
-            effectService.record(99L, attendance, true, null, null);
+            effectService.record(leave, attendance, true, null, null);
 
-            verify(jdbcTemplate, times(1)).update(
-                    contains("INSERT INTO leave_approval_attendance_effects"),
-                    eq(99L), eq(701L), eq(true), isNull(), isNull(), eq("Nghỉ phép năm đã duyệt")
-            );
+            List<EmployeeRequestPayload.AttendanceEffectItem> recorded =
+                    EmployeeRequestPayload.parseLeave(leave.getPayloadJson()).safeAttendanceEffects();
+            assertThat(recorded).hasSize(1);
+            assertThat(recorded.get(0).attendanceId()).isEqualTo(701L);
+            assertThat(recorded.get(0).createdForLeave()).isTrue();
+            assertThat(recorded.get(0).appliedNote()).isEqualTo("Nghỉ phép năm đã duyệt");
 
-            // Giả lập truy vấn danh sách hiệu ứng khi hoàn nguyên
-            LeaveAttendanceEffectService.Effect effect = new LeaveAttendanceEffectService.Effect(
-                    701L, true, null, null, "Nghỉ phép năm đã duyệt"
-            );
-            when(jdbcTemplate.query(anyString(), any(RowMapper.class), eq(99L)))
-                    .thenReturn(List.of(effect));
             when(attendanceRepository.findById(701L)).thenReturn(Optional.of(attendance));
 
             // Thực hiện hoàn nguyên
-            effectService.reverse(99L);
+            effectService.reverse(leave);
 
             // Hàng tạo mới phải chuyển thành ABSENT, note được reset về null
             assertThat(attendance.getStatus()).isEqualTo(AttendanceStatus.ABSENT);
@@ -305,7 +320,6 @@ class LeaveBalanceAndCancellationTest {
 
         @Test
         @DisplayName("Hoàn nguyên bản công có sẵn trước đó: Khôi phục lại trạng thái cũ và ghi chú cũ")
-        @SuppressWarnings("unchecked")
         void testRecordAndReversePreExistingAttendance() {
             Attendance attendance = Attendance.builder()
                     .id(702L)
@@ -314,14 +328,18 @@ class LeaveBalanceAndCancellationTest {
                     .note("Nghỉ phép duyệt đè lên vắng")
                     .build();
 
-            LeaveAttendanceEffectService.Effect effect = new LeaveAttendanceEffectService.Effect(
-                    702L, false, AttendanceStatus.ABSENT.name(), "Vắng không phép ban đầu", "Nghỉ phép duyệt đè lên vắng"
-            );
-            when(jdbcTemplate.query(anyString(), any(RowMapper.class), eq(101L)))
-                    .thenReturn(List.of(effect));
+            EmployeeRequestPayload.LeavePayload payload = EmployeeRequestPayload.LeavePayload.empty()
+                    .withAddedEffect(new EmployeeRequestPayload.AttendanceEffectItem(
+                            702L, false, AttendanceStatus.ABSENT.name(), "Vắng không phép ban đầu", "Nghỉ phép duyệt đè lên vắng"));
+            EmployeeRequest leave = EmployeeRequest.builder()
+                    .id(101L)
+                    .user(employee)
+                    .requestType(EmployeeRequestType.LEAVE)
+                    .payloadJson(EmployeeRequestPayload.toJson(payload))
+                    .build();
             when(attendanceRepository.findById(702L)).thenReturn(Optional.of(attendance));
 
-            effectService.reverse(101L);
+            effectService.reverse(leave);
 
             // Trạng thái cũ và ghi chú cũ được khôi phục 100%
             assertThat(attendance.getStatus()).isEqualTo(AttendanceStatus.ABSENT);
@@ -331,7 +349,6 @@ class LeaveBalanceAndCancellationTest {
 
         @Test
         @DisplayName("Chặn hoàn nguyên nếu bản công đã bị can thiệp sau duyệt (Check-in/Check-out xuất hiện)")
-        @SuppressWarnings("unchecked")
         void testReverseFailsWhenAttendanceTamperedAfterApproval() {
             // Nhân viên đã đi làm và có quẹt thẻ sau khi được duyệt nghỉ
             Attendance tampered = Attendance.builder()
@@ -342,14 +359,18 @@ class LeaveBalanceAndCancellationTest {
                     .checkInTime(Timestamp.valueOf(LocalDateTime.now()))
                     .build();
 
-            LeaveAttendanceEffectService.Effect effect = new LeaveAttendanceEffectService.Effect(
-                    703L, false, AttendanceStatus.ABSENT.name(), "Vắng", "Nghỉ phép"
-            );
-            when(jdbcTemplate.query(anyString(), any(RowMapper.class), eq(102L)))
-                    .thenReturn(List.of(effect));
+            EmployeeRequestPayload.LeavePayload payload = EmployeeRequestPayload.LeavePayload.empty()
+                    .withAddedEffect(new EmployeeRequestPayload.AttendanceEffectItem(
+                            703L, false, AttendanceStatus.ABSENT.name(), "Vắng", "Nghỉ phép"));
+            EmployeeRequest leave = EmployeeRequest.builder()
+                    .id(102L)
+                    .user(employee)
+                    .requestType(EmployeeRequestType.LEAVE)
+                    .payloadJson(EmployeeRequestPayload.toJson(payload))
+                    .build();
             when(attendanceRepository.findById(703L)).thenReturn(Optional.of(tampered));
 
-            assertThatThrownBy(() -> effectService.reverse(102L))
+            assertThatThrownBy(() -> effectService.reverse(leave))
                     .isInstanceOf(AppException.class)
                     .hasMessageContaining("Bản chấm công đã thay đổi sau duyệt; cần HR xử lý điều chỉnh công trước khi hủy đơn");
         }

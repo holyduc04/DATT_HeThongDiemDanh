@@ -14,11 +14,9 @@ import com.attendance.enums.EmployeeRequestType;
 import com.attendance.enums.ErrorCode;
 import com.attendance.exception.AppException;
 import com.attendance.module.leave.model.EmployeeRequest;
-import com.attendance.module.leave.model.LeaveRequest;
 import com.attendance.module.payroll.model.SalaryAdvance;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.leave.repository.EmployeeRequestRepository;
-import com.attendance.module.leave.repository.LeaveRequestRepository;
 import com.attendance.module.payroll.repository.SalaryAdvanceRepository;
 import com.attendance.module.auth.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -41,7 +39,6 @@ import java.util.Set;
 public class PayrollAdjustmentCaseService {
     private final JdbcTemplate jdbc;
     private final DataScopeService dataScopeService;
-    private final LeaveRequestRepository leaveRepository;
     private final EmployeeRequestRepository employeeRequestRepository;
     private final SalaryAdvanceRepository advanceRepository;
     private final UserRepository userRepository;
@@ -116,7 +113,8 @@ public class PayrollAdjustmentCaseService {
             throw new AppException(ErrorCode.VALIDATION_FAILED);
         }
         List<String> statuses = kind == PayrollAdjustmentCaseRequest.SourceKind.LEAVE
-                ? jdbc.queryForList("SELECT status FROM leave_requests WHERE id=? FOR UPDATE",
+                ? jdbc.queryForList(
+                        "SELECT status FROM employee_requests WHERE id=? AND request_type IN ('LEAVE','OVERTIME') FOR UPDATE",
                         String.class, sourceId)
                 : jdbc.queryForList(
                         "SELECT status FROM employee_requests WHERE id=? AND request_type='ATTENDANCE_CORRECTION' FOR UPDATE",
@@ -164,7 +162,8 @@ public class PayrollAdjustmentCaseService {
         // between validation and INSERT. Table names are constants from the enum.
         List<Long> sourceRows = switch (request.sourceKind()) {
             case LEAVE -> jdbc.queryForList(
-                    "SELECT id FROM leave_requests WHERE id = ? FOR UPDATE", Long.class, request.sourceId());
+                    "SELECT id FROM employee_requests WHERE id = ? AND request_type IN ('LEAVE','OVERTIME') FOR UPDATE",
+                    Long.class, request.sourceId());
             case ATTENDANCE_CORRECTION -> jdbc.queryForList(
                     "SELECT id FROM employee_requests WHERE id = ? AND request_type = 'ATTENDANCE_CORRECTION' FOR UPDATE",
                     Long.class, request.sourceId());
@@ -284,14 +283,14 @@ public class PayrollAdjustmentCaseService {
         }
         YearMonth period = YearMonth.of(year, month);
         return jdbc.query("""
-                SELECT l.id,l.user_id,u.full_name,l.request_kind,l.start_date,l.end_date,l.reason,l.status
-                FROM leave_requests l JOIN users u ON u.id=l.user_id
-                WHERE l.user_id=? AND l.status='APPROVED'
-                  AND l.start_date<=? AND l.end_date>=?
-                ORDER BY l.start_date DESC,l.id DESC
+                SELECT r.id,r.user_id,u.full_name,r.request_type,r.start_date,r.end_date,r.reason,r.status
+                FROM employee_requests r JOIN users u ON u.id=r.user_id
+                WHERE r.user_id=? AND r.request_type IN ('LEAVE','OVERTIME') AND r.status='APPROVED'
+                  AND r.start_date<=? AND r.end_date>=?
+                ORDER BY r.start_date DESC,r.id DESC
                 """, (rs, ignored) -> new PayrollAdjustmentLeaveCandidateResponse(
                 rs.getLong("id"), rs.getLong("user_id"), rs.getString("full_name"),
-                rs.getString("request_kind"), rs.getDate("start_date").toLocalDate(),
+                rs.getString("request_type"), rs.getDate("start_date").toLocalDate(),
                 rs.getDate("end_date").toLocalDate(), rs.getString("reason"), rs.getString("status")),
                 userId, java.sql.Date.valueOf(period.atEndOfMonth()), java.sql.Date.valueOf(period.atDay(1)));
     }
@@ -348,7 +347,8 @@ public class PayrollAdjustmentCaseService {
     private String validateSource(PayrollAdjustmentCaseRequest request, YearMonth period) {
         switch (request.sourceKind()) {
             case LEAVE -> {
-                LeaveRequest source = leaveRepository.findById(request.sourceId())
+                EmployeeRequest source = employeeRequestRepository.findByIdAndRequestTypeIn(
+                                request.sourceId(), List.of(EmployeeRequestType.LEAVE, EmployeeRequestType.OVERTIME))
                         .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy đơn nghỉ/tăng ca"));
                 if (!source.getUser().getId().equals(request.userId())
                         || source.getStartDate().toLocalDate().isAfter(period.atEndOfMonth())

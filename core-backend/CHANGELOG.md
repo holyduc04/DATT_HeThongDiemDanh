@@ -1,5 +1,15 @@
 # Core Backend Changelog
 
+2026-12-04 ; Refactor - Pha 5b (`IL-121` / `V103` / Cụm 4 phần 2): Gộp `leave_requests` và `leave_approval_attendance_effects` vào `employee_requests`
+
+#### Mô tả:
+- Tạo Flyway migration `V103__merge_leave_requests_and_effects_into_employee_requests.sql` di chuyển toàn bộ đơn `LEAVE`/`OVERTIME` và mảng `attendanceEffects` từ `leave_approval_attendance_effects` vào `employee_requests` (`payload_json`), đổi `leave_request_days.leave_request_id -> request_id` trỏ FK `employee_requests(id)`, cập nhật FK `timesheet_overtime_segments.leave_request_id -> employee_requests(id)`, remap ID tham chiếu mềm (`approval_decisions`, `payroll_adjustment_cases`, `timesheet_late_request_intakes`, `chatbot_action_jobs`), sau đó drop `leave_approval_attendance_effects` và `leave_requests` (`69 → 67` bảng active).
+- Mở rộng `EmployeeRequest` (`days`), `EmployeeRequestPayload` (`LeavePayload`, `AttendanceEffectItem`), `EmployeeRequestRepository`, cập nhật `LeaveRequestDay` (`request_id`) và xóa 2 tệp `LeaveRequest.java`, `LeaveRequestRepository.java`.
+- Cập nhật đồng bộ `LeaveRequestDTO`, `LeaveAttendanceEffectService`, `AnnualLeaveService`, `LeaveController`, `OvertimeSnapshotService`, `AttendanceService`, `DailyTimesheetSnapshotService`, `TimesheetService`, `PayrollAdjustmentCaseService`, `PayrollAdjustmentProofVerifier`, `AdminController`, `ReportController`, `ChatbotActionExecutionWorker`, `ActionDependencyEvaluator`, `TimelineConflictGuard`, `LeaveDomainAttributeProvider`, `AttributeDataProvider` và `LeaveQueryTool` (giữ nguyên 100% REST API & `openapi.{json,yaml}`).
+- Cập nhật 9 bộ test (`LeaveBalanceAndCancellationTest`, `OvertimeSnapshotAndPolicyTest`, `LeaveAndCorrectionApprovalTest`, `SelfServiceRequestValidationTest`, `AttendanceLogRefactorTest`, `MultiRangeLeaveActionTest`, `ActionDependencyEvaluatorTest`, `ReActChatbotAgentTest`, `DemoDataResetHarnessTest`) và kiểm chứng `mvn clean test` cho 10 bộ test qua Docker Maven (`65/65 passed`, `BUILD SUCCESS`).
+
+---
+
 2026-12-04 ; Refactor - Pha 5a (`IL-121` / `V102` / Cụm 4 phần 1): Tạo `employee_requests` & gộp `shift_change_requests`, `attendance_corrections`
 
 #### Mô tả:

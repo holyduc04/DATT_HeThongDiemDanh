@@ -1,5 +1,13 @@
 # Changelog
 
+2026-12-04 ; Refactor - Pha 5b (`IL-121` / `V103` / Cụm 4 phần 2): Gộp `leave_requests` và `leave_approval_attendance_effects` vào `employee_requests`
+
+#### Mô tả:
+- Hợp nhất `leave_requests` (`LEAVE`/`OVERTIME`) và `leave_approval_attendance_effects` vào bảng thống nhất `employee_requests` (`payload_json`), nâng cấp khóa ngoại `leave_request_days.request_id` và `timesheet_overtime_segments.leave_request_id` sang `employee_requests(id)` qua `core-backend/src/main/resources/db/migration/V103__merge_leave_requests_and_effects_into_employee_requests.sql` (`69 → 67` bảng active).
+- Mở rộng `EmployeeRequest`/`EmployeeRequestPayload`/`EmployeeRequestRepository`, cập nhật 17 tệp BE & chatbot, xóa `LeaveRequest.java`/`LeaveRequestRepository.java`, cập nhật 9 bộ test (`65/65` tests pass qua Docker `mvn clean test`, không đổi breaking trên `openapi.{json,yaml}`), `.agent/ISSUE_LOOP/issue-log.md` (`IL-121`) và `core-backend/CHANGELOG.md`.
+
+---
+
 2026-12-04 ; Refactor - Pha 5a (`IL-121` / `V102` / Cụm 4 phần 1): Tạo bảng thống nhất `employee_requests` & hợp nhất `shift_change_requests`, `attendance_corrections`
 
 #### Mô tả:

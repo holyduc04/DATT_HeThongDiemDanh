@@ -1,7 +1,8 @@
 package com.attendance.module.chatbot.engine.action;
 
 import com.attendance.module.auth.model.User;
-import com.attendance.module.leave.repository.LeaveRequestRepository;
+import com.attendance.enums.EmployeeRequestType;
+import com.attendance.module.leave.repository.EmployeeRequestRepository;
 import com.attendance.module.leave.service.AnnualLeaveService;
 import com.attendance.module.schedule.model.UserShiftSchedule;
 import com.attendance.module.schedule.repository.UserShiftScheduleRepository;
@@ -45,7 +46,7 @@ public class ActionDependencyEvaluator {
     private final AnnualLeaveService annualLeaveService;
 
     @Autowired(required = false)
-    private final LeaveRequestRepository leaveRequestRepository;
+    private final EmployeeRequestRepository employeeRequestRepository;
 
     @Autowired(required = false)
     private final AtomicScheduleSegmenter atomicScheduleSegmenter;
@@ -323,10 +324,12 @@ public class ActionDependencyEvaluator {
             }
 
             long segOverlap = 0;
-            if (leaveRequestRepository != null && user.getId() != null) {
+            if (employeeRequestRepository != null && user.getId() != null) {
                 try {
-                    segOverlap = leaveRequestRepository.countOverlappingRequests(
-                            user.getId(), Date.valueOf(trimmedStart), Date.valueOf(trimmedEnd));
+                    segOverlap = employeeRequestRepository.countOverlappingRequests(
+                            user.getId(),
+                            java.util.List.of(EmployeeRequestType.LEAVE, EmployeeRequestType.OVERTIME),
+                            Date.valueOf(trimmedStart), Date.valueOf(trimmedEnd));
                 } catch (Exception e) {
                     log.warn("Lỗi kiểm tra đơn trùng: {}", e.getMessage());
                 }

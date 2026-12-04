@@ -17,16 +17,16 @@ import com.attendance.module.system.dto.ApiResponse;
 import com.attendance.module.auth.dto.UserResponseDTO;
 import com.attendance.exception.AppException;
 import com.attendance.enums.ErrorCode;
+import com.attendance.enums.EmployeeRequestType;
 import com.attendance.module.attendance.model.Attendance;
 import com.attendance.module.system.model.AuditLog;
-import com.attendance.module.leave.model.LeaveRequest;
+import com.attendance.module.leave.model.EmployeeRequest;
 import com.attendance.module.auth.model.User;
 import com.attendance.enums.UserRole;
 import com.attendance.enums.AccountStatus;
 import com.attendance.module.leave.repository.EmployeeRequestRepository;
 import com.attendance.module.attendance.repository.AttendanceRepository;
 import com.attendance.module.system.repository.AuditLogRepository;
-import com.attendance.module.leave.repository.LeaveRequestRepository;
 import com.attendance.module.auth.repository.SystemRoleRepository;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.system.service.AppUrlService;
@@ -69,7 +69,6 @@ public class AdminController {
     private final com.attendance.module.schedule.repository.UserShiftScheduleRepository scheduleRepository;
     private final AttendanceRepository attendanceRepository;
     private final com.attendance.module.attendance.repository.AttendanceLogRepository attendanceLogRepository;
-    private final LeaveRequestRepository leaveRequestRepository;
     private final EmployeeRequestRepository employeeRequestRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuditLogRepository auditLogRepository;
@@ -549,15 +548,16 @@ public class AdminController {
             attendanceLogRepository.deleteByAttendanceIdIn(attendanceIds);
         }
 
-        List<LeaveRequest> leaveRequests = leaveRequestRepository.findByUserIdOrderByCreatedAtDesc(id);
-        for (LeaveRequest lr : leaveRequests) {
+        List<EmployeeRequest> leaveRequests = employeeRequestRepository
+                .findByRequestTypeInAndUserIdOrderByCreatedAtDesc(
+                        List.of(EmployeeRequestType.LEAVE, EmployeeRequestType.OVERTIME), id);
+        for (EmployeeRequest lr : leaveRequests) {
             fileStorageService.deleteFile(lr.getAttachmentPath());
         }
 
         // --- HARD DELETE: Xóa dữ liệu liên quan ---
         employeeRequestRepository.deleteByUserId(id);
         attendanceRepository.deleteByUserId(id);
-        leaveRequestRepository.deleteByUserId(id);
 
         userRepository.delete(user);
 
