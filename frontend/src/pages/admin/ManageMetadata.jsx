@@ -16,7 +16,6 @@ import {
   MapPin,
   Settings,
   RefreshCw,
-  Shield,
 } from 'lucide-react';
 import {
   getRoleLabel,
@@ -44,41 +43,10 @@ import {
   Badge,
   Row,
   Col,
-  Checkbox,
-  Spin,
-  Tooltip,
 } from 'antd';
 import metadataApi from '../../api/metadataApi';
 import rbacApi from '../../api/rbacApi';
 import { useAuth } from '../../context/AuthContext';
-
-const PERMISSION_MODULE_LABELS = {
-  USER: 'Quản lý Nhân sự & Hồ sơ',
-  BRANCH: 'Chi nhánh & Địa điểm',
-  DEPARTMENT: 'Cơ cấu Phòng ban',
-  ORG: 'Cơ cấu Tổ chức',
-  ORGANIZATION: 'Cơ cấu Tổ chức',
-  SHIFT: 'Danh mục Ca làm việc',
-  SCHEDULE: 'Phân ca & Lịch trực',
-  ATTENDANCE: 'Chấm công & Điểm danh',
-  TIMESHEET: 'Bảng công kỳ',
-  CORRECTION: 'Giải trình công',
-  LEAVE: 'Quản lý Đơn từ & Nghỉ phép',
-  HOLIDAY: 'Ngày nghỉ lễ',
-  PAYROLL: 'Bảng lương & Chế độ đãi ngộ',
-  COMPENSATION: 'Lương & Chế độ',
-  SALARY: 'Lương & Hợp đồng',
-  SALARY_ADVANCE: 'Tạm ứng lương',
-  DISBURSEMENT: 'Lệnh chi lương',
-  INSURANCE: 'Bảo hiểm xã hội',
-  POLICY: 'Chính sách & Quy chế',
-  REPORT: 'Báo cáo & Tổng quan',
-  AUDIT: 'Nhật ký kiểm toán',
-  FACE: 'Nhận diện khuôn mặt',
-  ROLE: 'Phân quyền & Vai trò',
-  RBAC: 'Phân quyền & Vai trò',
-  SYSTEM: 'Hệ thống & Cấu hình',
-};
 
 export const ManageMetadata = () => {
   const { message } = AntdApp.useApp();
@@ -227,73 +195,6 @@ export const ManageMetadata = () => {
       loadJobTitles();
     } catch (err) {
       message.error('Xóa chức danh thất bại: ' + (err.response?.data?.message || err.message));
-    }
-  };
-
-  // ==========================================
-  // JOB TITLE PERMISSIONS MODAL STATE & LOGIC
-  // ==========================================
-  const [permissionModalVisible, setPermissionModalVisible] = useState(false);
-  const [selectedJobForPerm, setSelectedJobForPerm] = useState(null);
-  const [allPermissions, setAllPermissions] = useState([]);
-  const [selectedPermCodes, setSelectedPermCodes] = useState([]);
-  const [loadingJobPerms, setLoadingJobPerms] = useState(false);
-  const [savingPermissions, setSavingPermissions] = useState(false);
-
-  const openJobPermissionModal = async (record) => {
-    setSelectedJobForPerm(record);
-    setPermissionModalVisible(true);
-    setLoadingJobPerms(true);
-    try {
-      let perms = allPermissions;
-      if (!perms || perms.length === 0) {
-        const res = await rbacApi.getAllPermissions();
-        perms = res || [];
-        setAllPermissions(perms);
-      }
-      const currentPermsRes = await rbacApi.getJobTitlePermissions(record.id);
-      setSelectedPermCodes(Array.from(currentPermsRes || []));
-    } catch (err) {
-      message.error('Lỗi khi tải dữ liệu phân quyền: ' + (err.message || ''));
-    } finally {
-      setLoadingJobPerms(false);
-    }
-  };
-
-  const handleTogglePermission = (code) => {
-    setSelectedPermCodes((prev) =>
-      prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]
-    );
-  };
-
-  const handleToggleModulePermissions = (modulePerms, allChecked) => {
-    const moduleCodes = modulePerms.map((p) => p.code);
-    if (allChecked) {
-      setSelectedPermCodes((prev) => prev.filter((c) => !moduleCodes.includes(c)));
-    } else {
-      setSelectedPermCodes((prev) => Array.from(new Set([...prev, ...moduleCodes])));
-    }
-  };
-
-  const handleSelectAllPermissions = () => {
-    setSelectedPermCodes(allPermissions.map((p) => p.code));
-  };
-
-  const handleDeselectAllPermissions = () => {
-    setSelectedPermCodes([]);
-  };
-
-  const handleSaveJobPermissions = async () => {
-    if (!selectedJobForPerm) return;
-    setSavingPermissions(true);
-    try {
-      await rbacApi.updateJobTitlePermissions(selectedJobForPerm.id, selectedPermCodes);
-      message.success(`Đã cập nhật phân quyền cho chức danh "${selectedJobForPerm.titleName}"`);
-      setPermissionModalVisible(false);
-    } catch (err) {
-      message.error('Lỗi cập nhật quyền: ' + (err.response?.data?.message || err.message));
-    } finally {
-      setSavingPermissions(false);
     }
   };
 
@@ -571,14 +472,6 @@ export const ManageMetadata = () => {
       align: 'center',
       render: (_, record) => (
         <Space direction="horizontal" size="small">
-          <Tooltip title="Cấu hình quyền chức danh">
-            <Button
-              type="text"
-              aria-label={`Phân quyền chức danh ${record.titleName || ''}`}
-              icon={<Shield size={15} className="text-emerald-600" />}
-              onClick={() => openJobPermissionModal(record)}
-            />
-          </Tooltip>
           <Button
             type="text"
             aria-label={`Sửa chức danh ${record.titleName || ''}`}
@@ -1252,126 +1145,6 @@ export const ManageMetadata = () => {
             </Col>
           </Row>
         </Form>
-      </Modal>
-
-      {/* MODAL: PHÂN QUYỀN HẠT NHÂN CHO CHỨC DANH */}
-      <Modal
-        title={
-          <div className="flex items-center gap-2 text-base font-semibold text-slate-900 border-b pb-3">
-            <Shield className="text-emerald-600" size={20} />
-            <span>Phân quyền cho chức danh: {selectedJobForPerm?.titleName}</span>
-          </div>
-        }
-        open={permissionModalVisible}
-        onCancel={() => setPermissionModalVisible(false)}
-        footer={[
-          <Button key="cancel" onClick={() => setPermissionModalVisible(false)}>
-            Hủy
-          </Button>,
-          <Button
-            key="save"
-            type="primary"
-            className="bg-emerald-600 hover:bg-emerald-500"
-            loading={savingPermissions}
-            onClick={handleSaveJobPermissions}
-          >
-            Lưu cấu hình quyền ({selectedPermCodes.length})
-          </Button>,
-        ]}
-        width={850}
-        destroyOnHidden
-      >
-        {loadingJobPerms ? (
-          <div className="flex flex-col items-center justify-center py-12 gap-3">
-            <Spin size="large" />
-            <span className="text-sm text-slate-500">Đang tải danh mục quyền...</span>
-          </div>
-        ) : (
-          <div className="space-y-4 max-h-[65vh] overflow-y-auto pr-2">
-            {/* Header info */}
-            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs text-slate-600">
-                <span className="font-semibold text-slate-800">Cấp bậc:</span> Cấp {selectedJobForPerm?.level} |{' '}
-                <span className="font-semibold text-slate-800">Vai trò mặc định:</span>{' '}
-                {getRoleLabel(selectedJobForPerm?.defaultRole)}
-                <div className="text-slate-500 mt-0.5">
-                  Nhân viên giữ chức danh này sẽ tự động kế thừa tất cả các quyền được tích chọn bên dưới.
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <Button size="small" onClick={handleSelectAllPermissions}>
-                  Chọn tất cả
-                </Button>
-                <Button size="small" onClick={handleDeselectAllPermissions}>
-                  Bỏ chọn tất cả
-                </Button>
-              </div>
-            </div>
-
-            {/* Modules list */}
-            {Object.entries(
-              allPermissions.reduce((acc, perm) => {
-                const mod = perm.module || 'OTHER';
-                if (!acc[mod]) acc[mod] = [];
-                acc[mod].push(perm);
-                return acc;
-              }, {})
-            ).map(([moduleKey, perms]) => {
-              const moduleCheckedCount = perms.filter((p) => selectedPermCodes.includes(p.code)).length;
-              const allChecked = moduleCheckedCount === perms.length;
-              const indeterminate = moduleCheckedCount > 0 && moduleCheckedCount < perms.length;
-
-              return (
-                <div key={moduleKey} className="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-sm">
-                  <div className="bg-slate-50 px-4 py-2.5 flex items-center justify-between border-b border-slate-200">
-                    <div className="flex items-center gap-2">
-                      <Checkbox
-                        indeterminate={indeterminate}
-                        checked={allChecked}
-                        onChange={() => handleToggleModulePermissions(perms, allChecked)}
-                      />
-                      <span className="font-semibold text-sm text-slate-800">
-                        {PERMISSION_MODULE_LABELS[moduleKey] || moduleKey}
-                      </span>
-                    </div>
-                    <Tag color={moduleCheckedCount > 0 ? 'processing' : 'default'} className="rounded-full px-2">
-                      {moduleCheckedCount}/{perms.length} quyền
-                    </Tag>
-                  </div>
-                  <div className="p-3 grid grid-cols-1 md:grid-cols-2 gap-2">
-                    {perms.map((perm) => {
-                      const isChecked = selectedPermCodes.includes(perm.code);
-                      return (
-                        <label
-                          key={perm.code}
-                          className={`flex items-start gap-2.5 p-2 rounded-lg border transition-all cursor-pointer select-none ${
-                            isChecked
-                              ? 'bg-emerald-50/60 border-emerald-300'
-                              : 'bg-white border-slate-100 hover:border-slate-300'
-                          }`}
-                        >
-                          <Checkbox
-                            checked={isChecked}
-                            onChange={() => handleTogglePermission(perm.code)}
-                            className="mt-0.5"
-                          />
-                          <div className="flex-1 min-w-0">
-                            <div className="text-xs font-medium text-slate-800 leading-snug">
-                              {perm.name}
-                            </div>
-                            <div className="text-[11px] text-slate-500 leading-snug mt-0.5 line-clamp-2">
-                              {perm.description}
-                            </div>
-                          </div>
-                        </label>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
       </Modal>
     </div>
   );

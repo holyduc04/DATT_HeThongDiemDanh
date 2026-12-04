@@ -1,5 +1,13 @@
 # Core Backend Changelog
 
+2026-12-04 ; Refactor - Pha 0b (`IL-121` / `V94`): Gỡ bảng di sản `job_title_permissions` và endpoint phân quyền chức danh
+
+#### Mô tả:
+- Tạo Flyway migration `V94__drop_job_title_permissions.sql` (`DROP TABLE IF EXISTS job_title_permissions`).
+- Gỡ quan hệ `@ManyToMany permissions` trên `JobTitle`, `findByIdWithPermissions`/`findAllWithPermissions` ở `JobTitleRepository`, `getJobTitlePermissions`/`updateJobTitlePermissions` và `jobTitleRepository` khỏi `RbacService`, 2 endpoint `GET/PUT /api/v1/job-titles/{id}/permissions` khỏi `RbacController` cùng cập nhật `RbacMatrixV6Test`, `DemoDataResetHarnessTest` và regenerate `openapi.json`/`openapi.yaml`.
+
+---
+
 2026-12-04 ; Refactor - Pha 0 (`IL-121` / `V93`): Dọn 8 bảng chết và 3 cột di sản 0 nơi đọc
 
 #### Mô tả:

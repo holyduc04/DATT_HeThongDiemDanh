@@ -443,12 +443,6 @@ class DemoDataResetHarnessTest {
             for (String code:codes) roles.add(bean(SystemRoleRepository.class).findByRoleCode(code).orElseThrow().getId());
             bean(RbacService.class).assignRolesToUser(1L,userIds.get(text(item,"email")),roles,user("admin@congty.com"));
         }
-        for (JsonNode title:fixture.get("jobTitles")) {
-            jdbc.update("""
-                    INSERT INTO job_title_permissions(job_title_id,permission_id)
-                    SELECT ?,rp.permission_id FROM role_permissions rp JOIN system_roles r ON r.id=rp.role_id WHERE r.role_code=?
-                    """,titleIds.get(text(title,"key")),text(title,"primaryRuntimeRole"));
-        }
     }
     private void createCompensation() {
         JsonNode money=fixture.get("financialFixtureConfig");

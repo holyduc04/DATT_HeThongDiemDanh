@@ -2,7 +2,6 @@ package com.attendance.module.auth.service;
 
 import com.attendance.module.auth.model.AuthoritySource;
 import com.attendance.module.auth.model.AuthorizationScope;
-import com.attendance.module.auth.model.JobTitle;
 import com.attendance.module.auth.model.Permission;
 import com.attendance.module.auth.model.PermissionGrant;
 import com.attendance.module.auth.model.RolePermissionScopeType;
@@ -12,7 +11,6 @@ import com.attendance.module.auth.repository.AuthoritySourceRepository;
 import com.attendance.module.auth.repository.AuthorizationScopeRepository;
 import com.attendance.module.auth.repository.BranchRepository;
 import com.attendance.module.auth.repository.DepartmentRepository;
-import com.attendance.module.auth.repository.JobTitleRepository;
 import com.attendance.module.auth.repository.PermissionGrantRepository;
 import com.attendance.module.auth.repository.PermissionRepository;
 import com.attendance.module.auth.repository.RolePermissionScopeTypeRepository;
@@ -42,7 +40,6 @@ public class RbacService {
 
     private final PermissionRepository permissionRepository;
     private final SystemRoleRepository systemRoleRepository;
-    private final JobTitleRepository jobTitleRepository;
     private final UserRepository userRepository;
     private final AuditLogService auditLogService;
     private final PermissionGrantRepository permissionGrantRepository;
@@ -56,7 +53,6 @@ public class RbacService {
     public RbacService(
             PermissionRepository permissionRepository,
             SystemRoleRepository systemRoleRepository,
-            JobTitleRepository jobTitleRepository,
             UserRepository userRepository,
             AuditLogService auditLogService,
             PermissionGrantRepository permissionGrantRepository,
@@ -67,7 +63,6 @@ public class RbacService {
             BranchRepository branchRepository) {
         this.permissionRepository = permissionRepository;
         this.systemRoleRepository = systemRoleRepository;
-        this.jobTitleRepository = jobTitleRepository;
         this.userRepository = userRepository;
         this.auditLogService = auditLogService;
         this.permissionGrantRepository = permissionGrantRepository;
@@ -81,10 +76,9 @@ public class RbacService {
     public RbacService(
             PermissionRepository permissionRepository,
             SystemRoleRepository systemRoleRepository,
-            JobTitleRepository jobTitleRepository,
             UserRepository userRepository,
             AuditLogService auditLogService) {
-        this(permissionRepository, systemRoleRepository, jobTitleRepository, userRepository, auditLogService,
+        this(permissionRepository, systemRoleRepository, userRepository, auditLogService,
                 null, null, null, null, null, null);
     }
 
@@ -459,34 +453,5 @@ public class RbacService {
                 || departmentRepository == null || branchRepository == null) {
             throw new IllegalStateException("Hạ tầng cấp permission chưa được cấu hình");
         }
-    }
-
-    @Transactional(readOnly = true)
-    public Set<String> getJobTitlePermissions(Long jobTitleId) {
-        JobTitle jt = jobTitleRepository.findByIdWithPermissions(jobTitleId)
-                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy chức danh"));
-        if (jt.getPermissions() == null) {
-            return Collections.emptySet();
-        }
-        return jt.getPermissions().stream().map(Permission::getCode).collect(Collectors.toSet());
-    }
-
-    @Transactional
-    public Set<String> updateJobTitlePermissions(Long jobTitleId, Set<String> permissionCodes, User actor) {
-        JobTitle jt = jobTitleRepository.findByIdWithPermissions(jobTitleId)
-                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy chức danh"));
-
-        Set<Permission> perms = new HashSet<>();
-        if (permissionCodes != null && !permissionCodes.isEmpty()) {
-            perms.addAll(permissionRepository.findByCodeIn(permissionCodes));
-        }
-
-        jt.setPermissions(perms);
-        jobTitleRepository.save(jt);
-
-        auditLogService.record("UPDATE_JOB_TITLE_PERMISSIONS", "JobTitle", jobTitleId, actor, null,
-                permissionCodes != null ? String.join(", ", permissionCodes) : "");
-
-        return perms.stream().map(Permission::getCode).collect(Collectors.toSet());
     }
 }

@@ -1,5 +1,14 @@
 # Changelog
 
+2026-12-04 ; Refactor - Pha 0b (`IL-121` / `V94`): Gỡ bỏ bảng di sản `job_title_permissions` ở Backend, Frontend & OpenAPI
+
+#### Mô tả:
+- Tạo `core-backend/src/main/resources/db/migration/V94__drop_job_title_permissions.sql` để drop bảng `job_title_permissions` (chức danh không cấp quyền runtime theo `memory/permission-grant-runtime.md`).
+- Gỡ `@ManyToMany` trên `JobTitle`, endpoint `GET/PUT /api/v1/job-titles/{id}/permissions` ở `RbacController`/`RbacService` và gỡ API + modal phân quyền chức danh khỏi `frontend/src/api/rbacApi.js` & `frontend/src/pages/admin/ManageMetadata.jsx`.
+- Cập nhật `.agent/ISSUE_LOOP/issue-log.md` (`IL-121`), `core-backend/CHANGELOG.md`, `frontend/CHANGELOG.md` và regenerate `core-backend/openapi.{json,yaml}`.
+
+---
+
 2026-12-04 ; Refactor - Pha 0 (`IL-121` / `V93`): Dọn 8 bảng chết và 3 cột di sản 0 nơi đọc ở `core-backend`
 
 #### Mô tả:

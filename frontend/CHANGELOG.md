@@ -1,5 +1,12 @@
 # Frontend Changelog
 
+2026-12-04 ; Refactor - Pha 0b (`IL-121`): Gỡ API và modal phân quyền chức danh cũ không còn sử dụng ở runtime
+
+- Xóa `getJobTitlePermissions` và `updateJobTitlePermissions` khỏi `frontend/src/api/rbacApi.js`.
+- Gỡ nút mở modal, state/handlers và modal cấu hình quyền theo chức danh khỏi `frontend/src/pages/admin/ManageMetadata.jsx` (quyền runtime cấp qua vai trò, miền phòng ban và cấp trực tiếp).
+
+---
+
 2026-11-30 ; Fix - Đồng Bộ Ca Hành Chính Mặc Định Trên Trang Điểm Danh (`EmployeeDashboard.jsx`)
 
 - Chuyển `EmployeeDashboard.jsx` sang gọi `scheduleApi.getMyCalendar(date, date)` thay vì `getSchedules` để hiển thị đúng Ca hành chính mặc định (hoặc ngày nghỉ lễ / nghỉ hoán đổi) đồng bộ với trang Lịch làm việc của tôi.

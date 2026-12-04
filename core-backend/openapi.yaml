@@ -709,52 +709,6 @@ paths:
             '*/*':
               schema:
                 $ref: '#/components/schemas/ApiResponseVoid'
-  /api/v1/job-titles/{id}/permissions:
-    get:
-      tags:
-      - rbac-controller
-      operationId: getJobTitlePermissions
-      parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: integer
-          format: int64
-      responses:
-        "200":
-          description: OK
-          content:
-            '*/*':
-              schema:
-                $ref: '#/components/schemas/ApiResponseSetString'
-    put:
-      tags:
-      - rbac-controller
-      operationId: updateJobTitlePermissions
-      parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: integer
-          format: int64
-      requestBody:
-        content:
-          application/json:
-            schema:
-              uniqueItems: true
-              type: array
-              items:
-                type: string
-        required: true
-      responses:
-        "200":
-          description: OK
-          content:
-            '*/*':
-              schema:
-                $ref: '#/components/schemas/ApiResponseSetString'
   /api/v1/departments/{id}:
     get:
       tags:
@@ -5612,38 +5566,6 @@ components:
           type: integer
           format: int64
       description: Dữ liệu trả về (payload)
-    ApiResponseSetString:
-      type: object
-      properties:
-        success:
-          type: boolean
-          description: Trạng thái thành công của yêu cầu
-          example: true
-        code:
-          type: string
-          description: Mã kết quả hoặc mã lỗi chuẩn hóa
-          example: SUCCESS
-        message:
-          type: string
-          description: Thông báo mô tả kết quả hoặc lỗi
-          example: Thao tác thành công
-        data:
-          uniqueItems: true
-          type: array
-          description: Dữ liệu trả về (payload)
-          items:
-            type: string
-            description: Dữ liệu trả về (payload)
-        errors:
-          type: object
-          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
-        timestamp:
-          type: string
-          description: Thời điểm phản hồi theo chuẩn ISO-8601
-          format: date-time
-          example: 2026-09-15T14:15:30.123Z
-      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
-        thống
     DepartmentRequestDTO:
       required:
       - departmentCode
@@ -5976,11 +5898,6 @@ components:
           type: string
         description:
           type: string
-        permissions:
-          uniqueItems: true
-          type: array
-          items:
-            $ref: '#/components/schemas/Permission'
         status:
           type: string
           enum:
@@ -11135,6 +11052,12 @@ components:
         totalElements:
           type: integer
           format: int64
+        first:
+          type: boolean
+        last:
+          type: boolean
+        pageable:
+          $ref: '#/components/schemas/PageableObject'
         size:
           type: integer
           format: int32
@@ -11149,21 +11072,21 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SortObject'
-        first:
-          type: boolean
-        last:
-          type: boolean
         numberOfElements:
           type: integer
           format: int32
-        pageable:
-          $ref: '#/components/schemas/PageableObject'
         empty:
           type: boolean
       description: Dữ liệu trả về (payload)
     PageableObject:
       type: object
       properties:
+        pageNumber:
+          type: integer
+          format: int32
+        pageSize:
+          type: integer
+          format: int32
         offset:
           type: integer
           format: int64
@@ -11175,12 +11098,6 @@ components:
           type: boolean
         unpaged:
           type: boolean
-        pageNumber:
-          type: integer
-          format: int32
-        pageSize:
-          type: integer
-          format: int32
     SortObject:
       type: object
       properties:

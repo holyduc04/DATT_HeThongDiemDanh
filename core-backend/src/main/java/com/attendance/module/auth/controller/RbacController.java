@@ -86,20 +86,4 @@ public class RbacController {
         rbacService.assignRolesToUser(tenantId, id, request.getRoleIds(), actor);
         return ResponseEntity.ok(ApiResponse.successMessage("Phân vai trò cho người dùng thành công!"));
     }
-
-    @GetMapping("/job-titles/{id}/permissions")
-    @PreAuthorize("hasAuthority('role:manage')")
-    public ResponseEntity<ApiResponse<Set<String>>> getJobTitlePermissions(@PathVariable Long id) {
-        return ResponseEntity.ok(ApiResponse.success(rbacService.getJobTitlePermissions(id)));
-    }
-
-    @PutMapping("/job-titles/{id}/permissions")
-    @PreAuthorize("hasAuthority('role:manage')")
-    public ResponseEntity<ApiResponse<Set<String>>> updateJobTitlePermissions(
-            @PathVariable Long id,
-            @RequestBody Set<String> permissionCodes) {
-        User actor = authenticatedUserService.getCurrentUser();
-        Set<String> updated = rbacService.updateJobTitlePermissions(id, permissionCodes, actor);
-        return ResponseEntity.ok(ApiResponse.success("Cập nhật quyền cho chức danh thành công!", updated));
-    }
 }
