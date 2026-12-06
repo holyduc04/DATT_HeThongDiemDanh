@@ -127,6 +127,21 @@ class DetectorEmbedderTest(unittest.TestCase):
             self.assertEqual(resp_128.json["status"], "MATCH")
             mock_factory.assert_called_with(embedder_type="dlib")
 
+            with patch.object(ai_app, "ALLOWED_FACE_DIMENSIONS", {512}):
+                resp_disallowed = client.post(
+                    "/api/v1/verify",
+                    json={"image_base64": "x", "known_encoding": [0.1] * 128},
+                    headers=headers,
+                )
+                self.assertEqual(resp_disallowed.status_code, 400)
+                self.assertEqual(resp_disallowed.json["status"], "INVALID_INPUT")
+
+    @unittest.skipUnless(_HAS_APP, "app requires face_recognition (run inside Docker)")
+    def test_parse_allowed_dimensions_reads_csv_and_falls_back(self):
+        self.assertEqual(ai_app._parse_allowed_dimensions("512"), {512})
+        self.assertEqual(ai_app._parse_allowed_dimensions(" 128 , 512 , bad, -1 "), {128, 512})
+        self.assertEqual(ai_app._parse_allowed_dimensions(""), {128, 512})
+
 
 if __name__ == "__main__":
     unittest.main()

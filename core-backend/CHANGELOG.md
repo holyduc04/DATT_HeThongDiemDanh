@@ -1,5 +1,14 @@
 # Core Backend Changelog
 
+2026-12-06 ; Fix - Đọc danh sách số chiều embedding khuôn mặt hợp lệ từ `attendance.ai.allowed-face-dimensions` / `AI_FACE_ALLOWED_DIMENSIONS`
+
+#### Mô tả:
+- Bổ sung cấu hình `attendance.ai.allowed-face-dimensions: ${AI_FACE_ALLOWED_DIMENSIONS:128,512}` trong `application.yml`.
+- Thay thế kiểm tra cứng `vector.size() == 128` trong `AdminController.createUser` bằng helper `isAllowedFaceDimension(int)` đọc từ cấu hình chung, cho phép nhận cả vector ArcFace `512-D` và dlib `128-D`.
+- Thêm unit test trong `AdminControllerCreateUserTest` kiểm tra cả `512-D`, `128-D`, kích thước sai và cấu hình tùy chỉnh qua `allowedFaceDimensionsConfig`.
+
+---
+
 2026-12-06 ; Merge - Gộp `refactor/schema-39-tables` vào `fix-bug` (Java 21, Flyway `V105–V107`, port logic cốt lõi lên schema `V93–V104`)
 
 #### Mô tả:

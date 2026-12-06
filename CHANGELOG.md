@@ -1,5 +1,13 @@
 # Changelog
 
+2026-12-06 ; Config - Đồng bộ cấu hình số chiều embedding khuôn mặt (`AI_FACE_ALLOWED_DIMENSIONS`) qua `.env`/Docker
+
+#### Mô tả:
+- Đưa danh sách số chiều embedding khuôn mặt hợp lệ ra biến môi trường dùng chung `AI_FACE_ALLOWED_DIMENSIONS=128,512` trong `.env.example` (đồng bộ thêm `AI_DETECTOR_TYPE`, `AI_EMBEDDER_TYPE`, `AI_ARCFACE_TOLERANCE`, `RF_LIVENESS_THRESHOLD`, `AI_OCCLUSION_THRESHOLD`), `docker-compose.yml` (truyền cho cả `ai-service` và `backend`) và `core-backend/src/main/resources/application.yml`.
+- Cập nhật `core-backend` (`AdminController`), `ai-service` (`app.py`) đọc từ cấu hình chung và `frontend` (`AddUser.jsx`) hiển thị động theo số chiều vector trả về từ API.
+
+---
+
 2026-12-06 ; Merge - Gộp `refactor/schema-39-tables` vào `fix-bug` (giữ logic cốt lõi QA + chuẩn hóa schema `V93–V104` + AI PAD/SCRFD/ArcFace)
 
 #### Mô tả:

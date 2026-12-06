@@ -167,7 +167,8 @@ export const AddUser = () => {
         if (res.cropped_face) {
           setCroppedFace(res.cropped_face);
         }
-        message.success('Trích xuất đặc trưng khuôn mặt 128-D thành công!');
+        const vectorDim = res?.vector_dim || res?.face_encoding?.length;
+        message.success(vectorDim ? `Trích xuất đặc trưng khuôn mặt ${vectorDim}-D thành công!` : 'Trích xuất đặc trưng khuôn mặt thành công!');
       } catch {
         message.error('Ảnh chưa đạt yêu cầu nhận diện. Vui lòng dùng ảnh rõ mặt, không che mắt hoặc miệng và thử lại.');
         setExtractedFaceData(null);
@@ -203,7 +204,8 @@ export const AddUser = () => {
         if (res.cropped_face) {
           setCroppedFace(res.cropped_face);
         }
-        message.success('Trích xuất đặc trưng khuôn mặt 128-D thành công!');
+        const vectorDim = res?.vector_dim || res?.face_encoding?.length;
+        message.success(vectorDim ? `Trích xuất đặc trưng khuôn mặt ${vectorDim}-D thành công!` : 'Trích xuất đặc trưng khuôn mặt thành công!');
       } catch {
         message.error('Không tìm thấy khuôn mặt hợp lệ. Vui lòng chụp lại trong điều kiện đủ sáng.');
         setExtractedFaceData(null);
@@ -598,7 +600,7 @@ export const AddUser = () => {
           {extracting && (
             <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-xl text-xs text-indigo-700 flex items-center justify-center gap-2 animate-pulse">
               <RefreshCw size={14} className="animate-spin" />
-              <span>AI đang nhận diện và trích xuất vector 128 chiều...</span>
+              <span>AI đang nhận diện và trích xuất đặc trưng khuôn mặt...</span>
             </div>
           )}
 
@@ -607,7 +609,11 @@ export const AddUser = () => {
             <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
               <div className="text-xs font-bold text-slate-700 flex items-center justify-between">
                 <span>Khuôn mặt đã được AI nhận diện:</span>
-                <span className="text-emerald-600 text-[11px] font-mono">128-D Vector OK</span>
+                <span className="text-emerald-600 text-[11px] font-mono">
+                  {(extractedFaceData?.vector_dim || extractedFaceData?.face_encoding?.length)
+                    ? `${extractedFaceData.vector_dim || extractedFaceData.face_encoding.length}-D Vector OK`
+                    : 'Vector OK'}
+                </span>
               </div>
               <div className="flex items-center gap-4">
                 <img

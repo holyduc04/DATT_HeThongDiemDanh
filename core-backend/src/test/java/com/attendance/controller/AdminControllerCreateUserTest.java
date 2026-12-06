@@ -26,11 +26,15 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.Duration;
+import java.util.Collections;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -55,6 +59,8 @@ class AdminControllerCreateUserTest {
     @Mock private com.attendance.module.payroll.service.CompensationAdministrationService compensationAdministrationService;
     @Mock private com.attendance.module.system.service.MailProvisioningService mailProvisioningService;
     @Mock private com.attendance.module.auth.repository.DepartmentRepository departmentRepository;
+    @Mock private com.attendance.module.attendance.service.FaceAiClient faceAiClient;
+    @Mock private com.attendance.module.system.service.FileStorageService fileStorageService;
     @Mock private HttpServletRequest request;
 
     @Test
@@ -197,5 +203,100 @@ class AdminControllerCreateUserTest {
         org.junit.jupiter.api.Assertions.assertTrue(staff.getEmployeeCode().startsWith("VH"));
         assertEquals(UserRole.STAFF.value(), staff.getRole());
         verify(rbacService).assignRolesToUser(eq(1L), eq(3001L), eq(Set.of(3L)), eq(operator));
+    }
+
+    @Test
+    void createUserAccepts512DimArcFaceEncodingByDefault() {
+        User staff = buildValidStaffWithAvatar("arcface.512@congty.com");
+        stubValidStaffCreation(3002L);
+        when(faceAiClient.extractFaceBase64(anyString()))
+                .thenReturn(Map.of("face_encoding", Collections.nCopies(512, 0.125)));
+        when(fileStorageService.saveSnapshot(anyString(), eq("avatar"), anyLong()))
+                .thenReturn("/uploads/avatar/512.jpg");
+
+        var response = controller.createUser(staff, request);
+
+        assertEquals(200, response.getStatusCode().value());
+        org.junit.jupiter.api.Assertions.assertNotNull(staff.getFaceEncoding());
+        assertEquals("/uploads/avatar/512.jpg", staff.getAvatarPath());
+    }
+
+    @Test
+    void createUserAccepts128DimDlibEncodingByDefault() {
+        User staff = buildValidStaffWithAvatar("dlib.128@congty.com");
+        stubValidStaffCreation(3003L);
+        when(faceAiClient.extractFaceBase64(anyString()))
+                .thenReturn(Map.of("face_encoding", Collections.nCopies(128, 0.25)));
+        when(fileStorageService.saveSnapshot(anyString(), eq("avatar"), anyLong()))
+                .thenReturn("/uploads/avatar/128.jpg");
+
+        var response = controller.createUser(staff, request);
+
+        assertEquals(200, response.getStatusCode().value());
+        org.junit.jupiter.api.Assertions.assertNotNull(staff.getFaceEncoding());
+        assertEquals("/uploads/avatar/128.jpg", staff.getAvatarPath());
+    }
+
+    @Test
+    void createUserRespectsConfiguredAllowedFaceDimensions() {
+        User staff = buildValidStaffWithAvatar("bad.dim@congty.com");
+        stubValidStaffCreation(null);
+        when(faceAiClient.extractFaceBase64(anyString()))
+                .thenReturn(Map.of("face_encoding", Collections.nCopies(64, 0.1)));
+
+        var badDefault = org.junit.jupiter.api.Assertions.assertThrows(
+                com.attendance.exception.AppException.class,
+                () -> controller.createUser(staff, request));
+        assertEquals(com.attendance.enums.ErrorCode.VALIDATION_FAILED, badDefault.getErrorCode());
+
+        org.springframework.test.util.ReflectionTestUtils.setField(controller, "allowedFaceDimensionsConfig", "512");
+        when(faceAiClient.extractFaceBase64(anyString()))
+                .thenReturn(Map.of("face_encoding", Collections.nCopies(128, 0.1)));
+        var rejected128 = org.junit.jupiter.api.Assertions.assertThrows(
+                com.attendance.exception.AppException.class,
+                () -> controller.createUser(staff, request));
+        assertEquals(com.attendance.enums.ErrorCode.VALIDATION_FAILED, rejected128.getErrorCode());
+    }
+
+    private User buildValidStaffWithAvatar(String email) {
+        com.attendance.module.auth.model.Branch branchHn = com.attendance.module.auth.model.Branch.builder()
+                .id(4L).branchName("Chi nhánh Hà Nội").build();
+        com.attendance.module.auth.model.Department deptOps = com.attendance.module.auth.model.Department.builder()
+                .id(12L).departmentName("Phòng Vận hành").domain("BUSINESS").branch(branchHn).build();
+        return User.builder()
+                .fullName("Nhân Sự Ảnh")
+                .email(email)
+                .avatarBase64("data:image/jpeg;base64,/9j/4AAQ")
+                .branch(branchHn)
+                .departmentEntity(deptOps)
+                .jobTitleEntity(JobTitle.builder().id(8L).titleCode("OFFICIAL_STAFF")
+                        .titleName("Nhân viên").defaultRole(UserRole.EMPLOYEE.value()).build())
+                .build();
+    }
+
+    private void stubValidStaffCreation(Long savedUserId) {
+        User operator = User.builder().id(1L).build();
+        com.attendance.module.auth.model.Branch branchHn = com.attendance.module.auth.model.Branch.builder()
+                .id(4L).branchName("Chi nhánh Hà Nội").build();
+        com.attendance.module.auth.model.Department deptOps = com.attendance.module.auth.model.Department.builder()
+                .id(12L).departmentName("Phòng Vận hành").domain("BUSINESS").branch(branchHn).build();
+        when(authenticatedUserService.getCurrentUser()).thenReturn(operator);
+        when(branchRepository.findById(4L)).thenReturn(Optional.of(branchHn));
+        when(jobTitleRepository.findById(8L)).thenReturn(Optional.of(
+                JobTitle.builder().id(8L).titleCode("OFFICIAL_STAFF").titleName("Nhân viên")
+                        .defaultRole(UserRole.EMPLOYEE.value()).build()));
+        when(departmentRepository.findById(12L)).thenReturn(Optional.of(deptOps));
+        when(passwordEncoder.encode("123456")).thenReturn("hashed-password");
+        if (savedUserId != null) {
+            when(passwordResetTokenService.issueResetToken(any(User.class), any(Duration.class)))
+                    .thenReturn("reset-token");
+            when(userRepository.save(any(User.class))).thenAnswer(invocation -> {
+                User saved = invocation.getArgument(0);
+                saved.setId(savedUserId);
+                return saved;
+            });
+            when(systemRoleRepository.findByRoleCode(UserRole.STAFF.value()))
+                    .thenReturn(Optional.of(SystemRole.builder().id(3L).build()));
+        }
     }
 }

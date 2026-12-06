@@ -1,5 +1,12 @@
 # Frontend Changelog
 
+2026-12-06 ; Fix - Hiển thị động số chiều vector khuôn mặt trên `AddUser.jsx`
+
+#### Mô tả:
+- Thay thế các chuỗi cứng `128-D` / `128 chiều` trên [AddUser.jsx](frontend/src/pages/admin/AddUser.jsx) bằng số chiều thực tế đọc từ `res.vector_dim || res.face_encoding.length` trả về từ `/api/v1/admin/face/extract`.
+
+---
+
 2026-12-06 ; Merge - Đồng bộ giao diện `fix-bug` với `refactor/schema-39-tables` (5-domain UI, giữ `V94/V99`)
 
 #### Mô tả:

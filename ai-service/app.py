@@ -35,6 +35,25 @@ TEST_MODE = os.getenv("AI_TEST_MODE", "false").lower() == "true"
 # 0.60 chốt từ dữ liệu thật 2026-09-12: mặt thường 0.00-0.29, mask thật 0.7991.
 OCCLUSION_THRESHOLD = float(os.getenv("AI_OCCLUSION_THRESHOLD", "0.60"))
 
+
+def _parse_allowed_dimensions(raw: str | None) -> set[int]:
+    """Đọc danh sách số chiều embedding hợp lệ từ env AI_FACE_ALLOWED_DIMENSIONS."""
+    dims: set[int] = set()
+    for part in str(raw or "").split(","):
+        token = part.strip()
+        if not token:
+            continue
+        try:
+            val = int(token)
+            if val > 0:
+                dims.add(val)
+        except ValueError:
+            continue
+    return dims or {128, 512}
+
+
+ALLOWED_FACE_DIMENSIONS = _parse_allowed_dimensions(os.getenv("AI_FACE_ALLOWED_DIMENSIONS", "128,512"))
+
 logging.basicConfig(
     level=os.getenv("AI_SERVICE_LOG_LEVEL", "INFO"),
     format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
@@ -330,7 +349,7 @@ def verify_face():
         return jsonify({"error": "Missing input data"}), 400
 
     known_encoding = data["known_encoding"]
-    if not isinstance(known_encoding, list) or len(known_encoding) not in (128, 512):
+    if not isinstance(known_encoding, list) or len(known_encoding) not in ALLOWED_FACE_DIMENSIONS:
         return jsonify({"error": "Invalid known face encoding"}), 400
 
     image_b64 = data["image_base64"]
@@ -398,21 +417,22 @@ def test_verify_face():
         return jsonify({"error": "Invalid case. Use MATCH|MISMATCH|NO_FACE|MULTI_FACE|OCCLUDED"}), 400
 
     known_encoding = data.get("known_encoding")
-    if not isinstance(known_encoding, list) or len(known_encoding) != 128:
+    if not isinstance(known_encoding, list) or len(known_encoding) not in ALLOWED_FACE_DIMENSIONS:
         return jsonify({"error": "Invalid known face encoding"}), 400
     known = np.array(known_encoding, dtype=np.float64)
+    vec_dim = len(known_encoding)
 
     test_encoding = data.get("test_encoding")
     if test_encoding is not None:
-        if not isinstance(test_encoding, list) or len(test_encoding) != 128:
+        if not isinstance(test_encoding, list) or len(test_encoding) != vec_dim:
             return jsonify({"error": "Invalid test encoding"}), 400
         unknown = np.array(test_encoding, dtype=np.float64)
     elif case == "MATCH":
         rng = np.random.default_rng(7)
-        unknown = known + rng.normal(0, 0.02, 128)  # nhiễu nhỏ (~0.23) -> khớp
+        unknown = known + rng.normal(0, 0.02, vec_dim)  # nhiễu nhỏ -> khớp
     else:
         rng = np.random.default_rng(13)
-        unknown = rng.normal(0, 1.0, 128)  # vector ngẫu nhiên -> lệch xa
+        unknown = rng.normal(0, 1.0, vec_dim)  # vector ngẫu nhiên -> lệch xa
 
     distance_val = face_recognition.face_distance([known], unknown)[0]
     is_match = bool(distance_val <= FACE_TOLERANCE)
@@ -496,7 +516,7 @@ def verify():
         return jsonify({"match": False, "status": "INVALID_INPUT", "error": "Missing input data"}), 400
 
     known_encoding = data["known_encoding"]
-    if not isinstance(known_encoding, list) or len(known_encoding) == 0:
+    if not isinstance(known_encoding, list) or len(known_encoding) not in ALLOWED_FACE_DIMENSIONS:
         return jsonify({"match": False, "status": "INVALID_INPUT", "error": "Invalid known face encoding"}), 400
 
     image_b64 = data["image_base64"]

@@ -1,5 +1,13 @@
 # AI Face Service Changelog
 
+2026-12-06 ; Config - Đọc `AI_FACE_ALLOWED_DIMENSIONS` (mặc định `128,512`) thống nhất cho các endpoint verify
+
+#### Mô tả:
+- Bổ sung `_parse_allowed_dimensions` và `ALLOWED_FACE_DIMENSIONS` trong `app.py` đọc từ biến môi trường `AI_FACE_ALLOWED_DIMENSIONS`.
+- Áp dụng `ALLOWED_FACE_DIMENSIONS` đồng nhất trên `/api/v1/verify-face`, `/api/v1/verify` và `/api/v1/test/verify-face` (hỗ trợ động theo độ dài vector đã lưu).
+
+---
+
 2026-12-06 ; Feat - Nâng cấp Detector SCRFD-500M và ArcFace 512-D căn chỉnh 5 điểm mốc (Bước 2 — nhận diện mặt che 1 phần)
 
 #### Mô tả:
