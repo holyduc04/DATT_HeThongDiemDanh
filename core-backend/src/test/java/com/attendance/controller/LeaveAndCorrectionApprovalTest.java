@@ -1,18 +1,16 @@
 package com.attendance.controller;
 
+import com.attendance.enums.EmployeeRequestType;
 import com.attendance.module.attendance.model.Attendance;
-import com.attendance.module.attendance.model.AttendanceCorrection;
-import com.attendance.module.attendance.repository.AttendanceCorrectionRepository;
 import com.attendance.module.attendance.repository.AttendanceRepository;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.leave.model.ApprovalDecision;
-import com.attendance.module.leave.model.LeaveRequest;
+import com.attendance.module.leave.model.EmployeeRequest;
+import com.attendance.module.leave.model.EmployeeRequestPayload;
 import com.attendance.module.leave.repository.ApprovalDecisionRepository;
-import com.attendance.module.leave.repository.LeaveRequestRepository;
+import com.attendance.module.leave.repository.EmployeeRequestRepository;
 import com.attendance.module.schedule.model.Shift;
-import com.attendance.module.schedule.model.ShiftChangeRequest;
-import com.attendance.module.schedule.repository.ShiftChangeRequestRepository;
 import com.attendance.module.schedule.model.UserShiftSchedule;
 import com.attendance.module.schedule.repository.UserShiftScheduleRepository;
 import com.attendance.module.adjustment.service.LateRequestIntakeService;
@@ -26,6 +24,7 @@ import com.attendance.enums.UserRole;
 import com.attendance.module.auth.service.AuthenticatedUserService;
 import com.attendance.module.auth.service.DataScopeService;
 import com.attendance.module.leave.service.WorkingDayService;
+import com.attendance.module.system.service.AuditLogService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -66,13 +65,7 @@ public class LeaveAndCorrectionApprovalTest {
     private DataScopeService dataScopeService;
 
     @MockBean
-    private LeaveRequestRepository leaveRequestRepository;
-
-    @MockBean
-    private AttendanceCorrectionRepository correctionRepository;
-
-    @MockBean
-    private ShiftChangeRequestRepository shiftChangeRequestRepository;
+    private EmployeeRequestRepository employeeRequestRepository;
 
     @MockBean
     private AttendanceRepository attendanceRepository;
@@ -97,6 +90,9 @@ public class LeaveAndCorrectionApprovalTest {
 
     @MockBean
     private OvertimePolicyService overtimePolicyService;
+
+    @MockBean
+    private AuditLogService auditLogService;
 
     // Only replace the EntityManager intended for ordinary bean injection. Spring
     // Data's separately qualified repository EntityManager is not replaced.
@@ -133,16 +129,20 @@ public class LeaveAndCorrectionApprovalTest {
     @DisplayName("Cấm tự duyệt đơn nghỉ phép: Người nộp đơn là chính mình sẽ bị ném lỗi 403 Forbidden")
     @WithMockUser(authorities = {"leave:approve"})
     void testSelfApproval_LeaveRequest_Forbidden() throws Exception {
-        LeaveRequest ownLeave = LeaveRequest.builder()
+        EmployeeRequest ownLeave = EmployeeRequest.builder()
                 .id(1L)
                 .user(managerUser) // Người nộp là chính managerUser
-                .type(LeavePayPolicy.NGHI_PHEP.value())
+                .requestType(EmployeeRequestType.LEAVE)
                 .startDate(Date.valueOf(LocalDate.now().plusDays(1)))
                 .endDate(Date.valueOf(LocalDate.now().plusDays(2)))
                 .status(ApprovalStatus.PENDING)
+                .payloadJson(EmployeeRequestPayload.toJson(new EmployeeRequestPayload.LeavePayload(
+                        LeavePayPolicy.NGHI_PHEP.value(), null, false, false, false, null, null, null, null, List.of())))
                 .build();
 
-        when(leaveRequestRepository.findById(1L)).thenReturn(Optional.of(ownLeave));
+        when(employeeRequestRepository.findByIdAndRequestTypeIn(
+                1L, List.of(EmployeeRequestType.LEAVE, EmployeeRequestType.OVERTIME)))
+                .thenReturn(Optional.of(ownLeave));
 
         mockMvc.perform(put("/api/v1/leaves/1/status")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -162,20 +162,25 @@ public class LeaveAndCorrectionApprovalTest {
                 .startTime(LocalTime.of(8, 0)).endTime(LocalTime.of(17, 0)).build();
         UserShiftSchedule assignedSchedule = UserShiftSchedule.builder().id(30L)
                 .user(employeeUser).shift(assignedShift).scheduleDate(Date.valueOf(overtimeDate)).build();
-        LeaveRequest empLeave = LeaveRequest.builder()
+        EmployeeRequestPayload.LeavePayload otPayload = new EmployeeRequestPayload.LeavePayload(
+                "OT", null, false, false, false, null,
+                assignedShift.getId(),
+                EmployeeRequestPayload.formatLocalDateTime(overtimeDate.atTime(17, 0)),
+                EmployeeRequestPayload.formatLocalDateTime(overtimeDate.atTime(19, 0)),
+                List.of());
+        EmployeeRequest empLeave = EmployeeRequest.builder()
                 .id(2L)
                 .user(employeeUser)
-                .type("OT")
-                .requestKind("OVERTIME")
+                .requestType(EmployeeRequestType.OVERTIME)
                 .startDate(Date.valueOf(overtimeDate))
                 .endDate(Date.valueOf(overtimeDate))
-                .otShiftId(assignedShift.getId())
-                .otStartAt(overtimeDate.atTime(17, 0))
-                .otEndAt(overtimeDate.atTime(19, 0))
                 .status(ApprovalStatus.PENDING)
+                .payloadJson(EmployeeRequestPayload.toJson(otPayload))
                 .build();
 
-        when(leaveRequestRepository.findById(2L)).thenReturn(Optional.of(empLeave));
+        when(employeeRequestRepository.findByIdAndRequestTypeIn(
+                2L, List.of(EmployeeRequestType.LEAVE, EmployeeRequestType.OVERTIME)))
+                .thenReturn(Optional.of(empLeave));
         when(userRepository.findByIdForLeaveUpdate(employeeUser.getId())).thenReturn(Optional.of(employeeUser));
         when(scheduleRepository.findByUserIdAndScheduleDateAndShiftId(
                 employeeUser.getId(), Date.valueOf(overtimeDate), assignedShift.getId()))
@@ -201,7 +206,7 @@ public class LeaveAndCorrectionApprovalTest {
         org.junit.jupiter.api.Assertions.assertEquals(managerUser.getId(), decision.getApproverId());
         org.junit.jupiter.api.Assertions.assertEquals("APPROVED", decision.getDecision());
         org.junit.jupiter.api.Assertions.assertEquals(ApprovalStatus.APPROVED, empLeave.getStatus());
-        verify(leaveRequestRepository).save(empLeave);
+        verify(employeeRequestRepository).save(empLeave);
         verify(dataScopeService).canAccessUser(employeeUser.getId(), "leave:approve_ot");
     }
 
@@ -215,14 +220,18 @@ public class LeaveAndCorrectionApprovalTest {
                 .date(Date.valueOf(LocalDate.now()))
                 .build();
 
-        AttendanceCorrection ownCorrection = AttendanceCorrection.builder()
+        EmployeeRequest ownCorrection = EmployeeRequest.builder()
                 .id(1L)
                 .user(managerUser)
+                .requestType(EmployeeRequestType.ATTENDANCE_CORRECTION)
                 .attendance(ownAttendance)
+                .startDate(ownAttendance.getDate())
+                .endDate(ownAttendance.getDate())
                 .status(ApprovalStatus.PENDING)
                 .build();
 
-        when(correctionRepository.findById(1L)).thenReturn(Optional.of(ownCorrection));
+        when(employeeRequestRepository.findByIdAndRequestType(1L, EmployeeRequestType.ATTENDANCE_CORRECTION))
+                .thenReturn(Optional.of(ownCorrection));
 
         mockMvc.perform(post("/api/v1/corrections/1/approve"))
                 .andExpect(status().isForbidden())
@@ -238,22 +247,28 @@ public class LeaveAndCorrectionApprovalTest {
         Shift currentShift = Shift.builder().id(1L).shiftName("Ca Sang").startTime(LocalTime.of(8, 0)).endTime(LocalTime.of(17, 0)).build();
         Shift reqShift = Shift.builder().id(2L).shiftName("Ca Chieu").startTime(LocalTime.of(13, 0)).endTime(LocalTime.of(21, 0)).build();
 
-        ShiftChangeRequest ownRequest = ShiftChangeRequest.builder()
+        EmployeeRequestPayload.ShiftChangePayload ownPayload = new EmployeeRequestPayload.ShiftChangePayload(
+                null, null, currentShift.getId(), currentShift.getShiftName(),
+                reqShift.getId(), reqShift.getShiftName(), EmployeeRequestPayload.formatShiftTime(reqShift),
+                null, true, null, null, null, null);
+        Date targetDate = Date.valueOf(LocalDate.now().plusDays(2));
+        EmployeeRequest ownRequest = EmployeeRequest.builder()
                 .id(5L)
                 .user(managerUser) // Chính manager nộp
-                .currentShift(currentShift)
-                .requestedShift(reqShift)
-                .targetDate(Date.valueOf(LocalDate.now().plusDays(2)))
+                .requestType(EmployeeRequestType.SHIFT_CHANGE)
+                .startDate(targetDate)
+                .endDate(targetDate)
                 .status(ApprovalStatus.PENDING)
-                .peerAccepted(true)
+                .payloadJson(EmployeeRequestPayload.toJson(ownPayload))
                 .build();
 
-        when(shiftChangeRequestRepository.findById(5L)).thenReturn(Optional.of(ownRequest));
+        when(employeeRequestRepository.findByIdAndRequestType(5L, EmployeeRequestType.SHIFT_CHANGE))
+                .thenReturn(Optional.of(ownRequest));
 
         mockMvc.perform(post("/api/v1/shift-requests/5/approve"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("không được tự duyệt")));
-        verify(shiftChangeRequestRepository, never()).save(any());
+        verify(employeeRequestRepository, never()).save(any());
         verify(approvalDecisionRepository, never()).save(any());
     }
 
@@ -264,18 +279,23 @@ public class LeaveAndCorrectionApprovalTest {
         Shift currentShift = Shift.builder().id(1L).shiftName("Ca Sang").startTime(LocalTime.of(8, 0)).endTime(LocalTime.of(17, 0)).build();
         Shift reqShift = Shift.builder().id(2L).shiftName("Ca Chieu").startTime(LocalTime.of(13, 0)).endTime(LocalTime.of(21, 0)).build();
 
-        ShiftChangeRequest swapRequest = ShiftChangeRequest.builder()
+        EmployeeRequestPayload.ShiftChangePayload swapPayload = new EmployeeRequestPayload.ShiftChangePayload(
+                300L, "Peer B", currentShift.getId(), currentShift.getShiftName(),
+                reqShift.getId(), reqShift.getShiftName(), EmployeeRequestPayload.formatShiftTime(reqShift),
+                null, false, null, null, null, null);
+        Date targetDate = Date.valueOf(LocalDate.now().plusDays(2));
+        EmployeeRequest swapRequest = EmployeeRequest.builder()
                 .id(6L)
                 .user(employeeUser)
-                .targetUser(User.builder().id(300L).fullName("Peer B").build())
-                .currentShift(currentShift)
-                .requestedShift(reqShift)
-                .targetDate(Date.valueOf(LocalDate.now().plusDays(2)))
+                .requestType(EmployeeRequestType.SHIFT_CHANGE)
+                .startDate(targetDate)
+                .endDate(targetDate)
                 .status(ApprovalStatus.PENDING)
-                .peerAccepted(false) // Chưa chấp thuận
+                .payloadJson(EmployeeRequestPayload.toJson(swapPayload))
                 .build();
 
-        when(shiftChangeRequestRepository.findById(6L)).thenReturn(Optional.of(swapRequest));
+        when(employeeRequestRepository.findByIdAndRequestType(6L, EmployeeRequestType.SHIFT_CHANGE))
+                .thenReturn(Optional.of(swapRequest));
 
         mockMvc.perform(post("/api/v1/shift-requests/6/approve"))
                 .andExpect(status().isBadRequest())

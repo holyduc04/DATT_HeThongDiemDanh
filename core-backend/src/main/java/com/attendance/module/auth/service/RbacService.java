@@ -1,31 +1,25 @@
 package com.attendance.module.auth.service;
 
-import com.attendance.module.auth.model.AuthoritySource;
-import com.attendance.module.auth.model.AuthorizationScope;
 import com.attendance.module.auth.model.DomainPermission;
-import com.attendance.module.auth.model.JobTitle;
 import com.attendance.module.auth.model.Permission;
 import com.attendance.module.auth.model.PermissionGrant;
-import com.attendance.module.auth.model.RolePermissionScopeType;
+import com.attendance.module.auth.model.RolePermission;
 import com.attendance.module.auth.model.SystemRole;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.model.UserRoleLevel;
-import com.attendance.module.auth.repository.AuthoritySourceRepository;
-import com.attendance.module.auth.repository.AuthorizationScopeRepository;
 import com.attendance.module.auth.repository.BranchRepository;
 import com.attendance.module.auth.repository.DepartmentRepository;
 import com.attendance.module.auth.repository.DomainPermissionRepository;
-import com.attendance.module.auth.repository.JobTitleRepository;
 import com.attendance.module.auth.repository.PermissionGrantRepository;
 import com.attendance.module.auth.repository.PermissionRepository;
-import com.attendance.module.auth.repository.RolePermissionScopeTypeRepository;
+import com.attendance.module.auth.repository.RolePermissionRepository;
 import com.attendance.module.auth.repository.SystemRoleRepository;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.auth.repository.UserRoleLevelRepository;
 import com.attendance.module.system.service.AuditLogService;
 
 import com.attendance.enums.AuthorizationScopeType;
-import com.attendance.enums.AuthoritySourceStatus;
+import com.attendance.enums.PermissionGrantSourceType;
 import com.attendance.enums.PermissionGrantStatus;
 import com.attendance.module.auth.dto.PermissionDTO;
 import com.attendance.module.auth.dto.RoleDTO;
@@ -46,13 +40,10 @@ public class RbacService {
 
     private final PermissionRepository permissionRepository;
     private final SystemRoleRepository systemRoleRepository;
-    private final JobTitleRepository jobTitleRepository;
     private final UserRepository userRepository;
     private final AuditLogService auditLogService;
     private final PermissionGrantRepository permissionGrantRepository;
-    private final AuthorizationScopeRepository authorizationScopeRepository;
-    private final AuthoritySourceRepository authoritySourceRepository;
-    private final RolePermissionScopeTypeRepository rolePermissionScopeTypeRepository;
+    private final RolePermissionRepository rolePermissionRepository;
     private final DepartmentRepository departmentRepository;
     private final BranchRepository branchRepository;
     private final DomainPermissionRepository domainPermissionRepository;
@@ -62,26 +53,20 @@ public class RbacService {
     public RbacService(
             PermissionRepository permissionRepository,
             SystemRoleRepository systemRoleRepository,
-            JobTitleRepository jobTitleRepository,
             UserRepository userRepository,
             AuditLogService auditLogService,
             PermissionGrantRepository permissionGrantRepository,
-            AuthorizationScopeRepository authorizationScopeRepository,
-            AuthoritySourceRepository authoritySourceRepository,
-            RolePermissionScopeTypeRepository rolePermissionScopeTypeRepository,
+            RolePermissionRepository rolePermissionRepository,
             DepartmentRepository departmentRepository,
             BranchRepository branchRepository,
             DomainPermissionRepository domainPermissionRepository,
             UserRoleLevelRepository userRoleLevelRepository) {
         this.permissionRepository = permissionRepository;
         this.systemRoleRepository = systemRoleRepository;
-        this.jobTitleRepository = jobTitleRepository;
         this.userRepository = userRepository;
         this.auditLogService = auditLogService;
         this.permissionGrantRepository = permissionGrantRepository;
-        this.authorizationScopeRepository = authorizationScopeRepository;
-        this.authoritySourceRepository = authoritySourceRepository;
-        this.rolePermissionScopeTypeRepository = rolePermissionScopeTypeRepository;
+        this.rolePermissionRepository = rolePermissionRepository;
         this.departmentRepository = departmentRepository;
         this.branchRepository = branchRepository;
         this.domainPermissionRepository = domainPermissionRepository;
@@ -91,11 +76,10 @@ public class RbacService {
     public RbacService(
             PermissionRepository permissionRepository,
             SystemRoleRepository systemRoleRepository,
-            JobTitleRepository jobTitleRepository,
             UserRepository userRepository,
             AuditLogService auditLogService) {
-        this(permissionRepository, systemRoleRepository, jobTitleRepository, userRepository, auditLogService,
-                null, null, null, null, null, null, null, null);
+        this(permissionRepository, systemRoleRepository, userRepository, auditLogService,
+                null, null, null, null, null, null);
     }
 
     @Transactional(readOnly = true)
@@ -145,8 +129,7 @@ public class RbacService {
     }
 
     private boolean scopeAllows(PermissionGrant grant, Long userId, ResourceContext resource) {
-        AuthorizationScope scope = grant.getScope();
-        if (scope == null) {
+        if (grant == null || grant.getScopeType() == null) {
             return false;
         }
         if (resource == null) {
@@ -155,7 +138,7 @@ public class RbacService {
 
         AuthorizationScopeType scopeType;
         try {
-            scopeType = AuthorizationScopeType.fromValue(scope.getScopeType());
+            scopeType = AuthorizationScopeType.fromValue(grant.getScopeType());
         } catch (IllegalArgumentException ignored) {
             return false;
         }
@@ -164,10 +147,10 @@ public class RbacService {
             case SELF -> resource.getOwnerUserId() != null && resource.getOwnerUserId().equals(userId);
             case TENANT -> true;
             case DEPT_DIRECT -> resource.getDepartmentId() != null
-                    && resource.getDepartmentId().equals(scope.getDepartmentId());
+                    && resource.getDepartmentId().equals(grant.getDepartmentId());
             case ASSIGNED_BRANCH -> resource.getBranchId() != null
-                    && resource.getBranchId().equals(scope.getBranchId());
-            case UNIT_TREE -> isWithinUnitTree(1L, scope.getDepartmentId(), resource.getDepartmentId());
+                    && resource.getBranchId().equals(grant.getBranchId());
+            case UNIT_TREE -> isWithinUnitTree(1L, grant.getDepartmentId(), resource.getDepartmentId());
         };
     }
 
@@ -186,21 +169,22 @@ public class RbacService {
 
     @Transactional(readOnly = true)
     public List<RoleDTO> getRolesByTenant(Long tenantId) {
-        List<SystemRole> roles = systemRoleRepository.findAllWithPermissions();
+        List<SystemRole> roles = systemRoleRepository.findAll();
         Set<Long> roleIds = roles.stream().map(SystemRole::getId).collect(Collectors.toSet());
         Map<Long, String> permissionCodes = permissionRepository.findAll().stream()
                 .collect(Collectors.toMap(Permission::getId, Permission::getCode));
-        Map<Long, Map<String, String>> scopesByRole = rolePermissionScopeTypeRepository.findByRoleIdIn(roleIds).stream()
-                .collect(Collectors.groupingBy(RolePermissionScopeType::getRoleId,
-                        Collectors.toMap(mapping -> permissionCodes.getOrDefault(mapping.getPermissionId(), ""),
-                                RolePermissionScopeType::getScopeType)));
+        Map<Long, Map<String, String>> scopesByRole = rolePermissionRepository.findByRoleIdIn(roleIds).stream()
+                .filter(mapping -> permissionCodes.containsKey(mapping.getPermissionId()))
+                .collect(Collectors.groupingBy(RolePermission::getRoleId,
+                        Collectors.toMap(mapping -> permissionCodes.get(mapping.getPermissionId()),
+                                RolePermission::getScopeType)));
         return roles.stream().map(role -> RoleDTO.fromEntity(role, scopesByRole.getOrDefault(role.getId(), Collections.emptyMap())))
                 .collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
     public RoleDTO getRoleById(Long tenantId, Long roleId) {
-        SystemRole role = systemRoleRepository.findByIdWithPermissions(roleId)
+        SystemRole role = systemRoleRepository.findById(roleId)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy vai trò"));
         return toRoleDTO(role);
     }
@@ -232,10 +216,9 @@ public class RbacService {
                 .roleName(request.getRoleName())
                 .description(request.getDescription())
                 .isSystemDefault(false)
-                .permissions(permissions)
                 .build();
 
-        SystemRole saved = systemRoleRepository.save(newRole);
+        SystemRole saved = systemRoleRepository.saveAndFlush(newRole);
         savePermissionScopes(saved, permissions, request.getPermissionScopeTypes());
 
         auditLogService.record("CREATE_ROLE", "SystemRole", saved.getId(), actor, null, saved.getRoleCode());
@@ -245,7 +228,7 @@ public class RbacService {
 
     @Transactional
     public RoleDTO updateRole(Long tenantId, Long roleId, RoleRequestDTO request, User actor) {
-        SystemRole role = systemRoleRepository.findByIdWithPermissions(roleId)
+        SystemRole role = systemRoleRepository.findById(roleId)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy vai trò"));
 
         String oldDesc = role.getRoleName() + " (" + role.getRoleCode() + ")";
@@ -257,35 +240,69 @@ public class RbacService {
             role.setDescription(request.getDescription());
         }
 
+        SystemRole updated = systemRoleRepository.saveAndFlush(role);
+
         if (request.getPermissionCodes() != null) {
             Set<Permission> perms = new HashSet<>(permissionRepository.findByCodeIn(request.getPermissionCodes()));
             if (perms.size() != request.getPermissionCodes().size()) {
                 throw new AppException(ErrorCode.VALIDATION_FAILED, "Danh sách quyền có mã không hợp lệ");
             }
-            role.setPermissions(perms);
             if (request.getPermissionScopeTypes() == null) {
-                Map<String, String> existingScopes = rolePermissionScopeTypeRepository.findByRoleId(roleId).stream()
-                        .collect(Collectors.toMap(mapping -> permissionRepository.findById(mapping.getPermissionId())
-                                .map(Permission::getCode).orElse(""), RolePermissionScopeType::getScopeType));
-                savePermissionScopes(role, perms, existingScopes);
+                Map<Long, String> permIdToCode = permissionRepository
+                        .findAllById(rolePermissionRepository.findByRoleId(roleId).stream()
+                                .map(RolePermission::getPermissionId).collect(Collectors.toSet()))
+                        .stream()
+                        .collect(Collectors.toMap(Permission::getId, Permission::getCode));
+                Map<String, String> existingScopes = rolePermissionRepository.findByRoleId(roleId).stream()
+                        .filter(mapping -> permIdToCode.containsKey(mapping.getPermissionId()))
+                        .collect(Collectors.toMap(mapping -> permIdToCode.get(mapping.getPermissionId()),
+                                RolePermission::getScopeType));
+                savePermissionScopes(updated, perms, existingScopes);
             } else {
-                savePermissionScopes(role, perms, request.getPermissionScopeTypes());
+                savePermissionScopes(updated, perms, request.getPermissionScopeTypes());
             }
         }
 
-        SystemRole updated = systemRoleRepository.save(role);
+        if (request.getPermissionCodes() != null && hasProvisioningDependencies()) {
+            syncActiveGrantsForRole(updated);
+        }
 
         auditLogService.record("UPDATE_ROLE", "SystemRole", updated.getId(), actor, oldDesc, updated.getRoleName());
 
         return toRoleDTO(updated);
     }
 
+    private boolean hasProvisioningDependencies() {
+        return permissionGrantRepository != null && rolePermissionRepository != null
+                && departmentRepository != null && branchRepository != null;
+    }
+
+    private void syncActiveGrantsForRole(SystemRole role) {
+        List<User> affectedUsers = userRepository.findBySystemRoleId(role.getId());
+        if (affectedUsers == null || affectedUsers.isEmpty()) {
+            return;
+        }
+        for (User user : affectedUsers) {
+            String reference = "ROLE_ASSIGNMENT:" + user.getId() + ":" + role.getId();
+            List<PermissionGrant> existingGrants = permissionGrantRepository
+                    .findByUserIdAndSourceTypeAndSourceRefAndStatus(
+                            user.getId(), PermissionGrantSourceType.ROLE, reference, PermissionGrantStatus.ACTIVE);
+            if (!existingGrants.isEmpty()) {
+                existingGrants.forEach(grant -> grant.setStatus(PermissionGrantStatus.REVOKED));
+                permissionGrantRepository.saveAll(existingGrants);
+                permissionGrantRepository.flush();
+            }
+            provisionRoleAppointment(user, role);
+        }
+    }
+
     private RoleDTO toRoleDTO(SystemRole role) {
         Map<Long, String> permissionCodes = permissionRepository.findAll().stream()
                 .collect(Collectors.toMap(Permission::getId, Permission::getCode));
-        Map<String, String> scopes = rolePermissionScopeTypeRepository.findByRoleId(role.getId()).stream()
-                .collect(Collectors.toMap(mapping -> permissionCodes.getOrDefault(mapping.getPermissionId(), ""),
-                        RolePermissionScopeType::getScopeType));
+        Map<String, String> scopes = rolePermissionRepository.findByRoleId(role.getId()).stream()
+                .filter(mapping -> permissionCodes.containsKey(mapping.getPermissionId()))
+                .collect(Collectors.toMap(mapping -> permissionCodes.get(mapping.getPermissionId()),
+                        RolePermission::getScopeType));
         return RoleDTO.fromEntity(role, scopes);
     }
 
@@ -296,7 +313,8 @@ public class RbacService {
             throw new AppException(ErrorCode.VALIDATION_FAILED,
                     "Mỗi quyền được chọn phải có đúng một phạm vi dữ liệu");
         }
-        rolePermissionScopeTypeRepository.deleteByRoleId(role.getId());
+        rolePermissionRepository.deleteByRoleId(role.getId());
+        rolePermissionRepository.flush();
         for (Permission permission : permissions) {
             String scopeValue = scopes.get(permission.getCode());
             try {
@@ -304,7 +322,7 @@ public class RbacService {
             } catch (RuntimeException exception) {
                 throw new AppException(ErrorCode.VALIDATION_FAILED, "Phạm vi dữ liệu không hợp lệ");
             }
-            rolePermissionScopeTypeRepository.save(RolePermissionScopeType.builder()
+            rolePermissionRepository.save(RolePermission.builder()
                     .roleId(role.getId()).permissionId(permission.getId()).scopeType(scopeValue).build());
         }
     }
@@ -318,6 +336,9 @@ public class RbacService {
             throw new AppException(ErrorCode.VALIDATION_FAILED, "Không thể xóa vai trò mặc định của hệ thống");
         }
 
+        if (rolePermissionRepository != null) {
+            rolePermissionRepository.deleteByRoleId(roleId);
+        }
         systemRoleRepository.delete(role);
 
         auditLogService.record("DELETE_ROLE", "SystemRole", roleId, actor, role.getRoleCode(), null);
@@ -371,10 +392,7 @@ public class RbacService {
         user.setRole(selectedRole.getRoleCode());
         userRepository.saveAndFlush(user);
         if (userRoleLevelRepository != null) {
-            UserRoleLevel appointment = userRoleLevelRepository.findByUserIdAndRoleId(userId, selectedRole.getId())
-                    .orElseGet(() -> new UserRoleLevel(userId, selectedRole.getId(), level));
-            appointment.setLevel(level);
-            userRoleLevelRepository.save(appointment);
+            userRoleLevelRepository.updateLevel(userId, selectedRole.getId(), level);
         }
         roles.forEach(role -> provisionRoleAppointment(user, role));
 
@@ -384,58 +402,37 @@ public class RbacService {
 
     private void revokeRoleAppointmentSources(User user) {
         requireProvisioningDependencies();
-        List<AuthoritySource> sources = authoritySourceRepository.findBySubjectIdAndSourceType(
-                user.getId(), "ROLE_APPOINTMENT");
-        if (sources.isEmpty()) {
+        List<PermissionGrant> grants = permissionGrantRepository.findByUserIdAndSourceTypeAndStatus(
+                user.getId(), PermissionGrantSourceType.ROLE, PermissionGrantStatus.ACTIVE);
+        if (grants.isEmpty()) {
             return;
         }
-        sources.forEach(source -> source.setStatus(AuthoritySourceStatus.REVOKED));
-        authoritySourceRepository.saveAll(sources);
-
-        List<Long> sourceIds = sources.stream().map(AuthoritySource::getId).toList();
-        List<PermissionGrant> grants = permissionGrantRepository.findBySourceIdIn(sourceIds);
         grants.forEach(grant -> grant.setStatus(PermissionGrantStatus.REVOKED));
         permissionGrantRepository.saveAll(grants);
+        permissionGrantRepository.flush();
     }
 
     private void provisionRoleAppointment(User user, SystemRole role) {
         requireProvisioningDependencies();
         String reference = "ROLE_ASSIGNMENT:" + user.getId() + ":" + role.getId();
-        AuthoritySource source = authoritySourceRepository
-                .findFirstBySubjectIdAndSourceTypeAndRoleAssignmentRefAndStatus(
-                        user.getId(), "ROLE_APPOINTMENT", reference, AuthoritySourceStatus.ACTIVE)
-                .orElseGet(() -> AuthoritySource.builder()
-                        .subjectId(user.getId())
-                        .sourceType("ROLE_APPOINTMENT")
-                        .roleAssignmentRef(reference)
-                        .validFrom(LocalDateTime.now())
-                        .build());
-        source = authoritySourceRepository.save(source);
 
-        Map<Long, Permission> permissions = role.getPermissions().stream()
-                .collect(Collectors.toMap(Permission::getId, permission -> permission));
-        List<RolePermissionScopeType> scopeMappings = rolePermissionScopeTypeRepository.findByRoleId(role.getId());
-        if (!permissions.isEmpty() && scopeMappings.isEmpty()) {
-            throw new AppException(ErrorCode.VALIDATION_FAILED,
-                    "Vai trò chưa được cấu hình phạm vi cho các quyền được gán");
+        List<RolePermission> scopeMappings = rolePermissionRepository.findByRoleId(role.getId());
+        if (scopeMappings.isEmpty()) {
+            return;
         }
+        Map<Long, Permission> permissions = permissionRepository
+                .findAllById(scopeMappings.stream().map(RolePermission::getPermissionId).collect(Collectors.toSet()))
+                .stream()
+                .collect(Collectors.toMap(Permission::getId, permission -> permission));
 
-        Set<String> grantedKeys = new HashSet<>();
-        for (RolePermissionScopeType mapping : scopeMappings) {
+        LocalDateTime now = LocalDateTime.now();
+        for (RolePermission mapping : scopeMappings) {
             Permission permission = permissions.get(mapping.getPermissionId());
             if (permission == null) {
                 continue;
             }
-            for (AuthorizationScope scope : resolveConcreteScopes(user, mapping.getScopeType())) {
-                if (!grantedKeys.add(permission.getId() + ":" + scope.getId())) continue;
-                permissionGrantRepository.save(PermissionGrant.builder()
-                        .subjectId(user.getId())
-                        .source(source)
-                        .permission(permission)
-                        .scope(scope)
-                        .status(PermissionGrantStatus.ACTIVE)
-                        .validFrom(LocalDateTime.now())
-                        .build());
+            for (ConcreteScope scope : resolveConcreteScopes(user, mapping.getScopeType())) {
+                saveActiveGrant(user, permission, reference, scope, now);
             }
         }
         if (domainPermissionRepository != null && userRoleLevelRepository != null
@@ -444,8 +441,8 @@ public class RbacService {
             Map<String, Permission> domainCatalog = domainPermissionRepository.findByDomain(domain).stream()
                     .map(DomainPermission::getPermission).filter(Objects::nonNull)
                     .collect(Collectors.toMap(Permission::getCode, p -> p, (left, right) -> left));
-            Set<String> titleCodes = user.getJobTitleEntity() == null ? Set.of()
-                    : user.getJobTitleEntity().getPermissions().stream().map(Permission::getCode).collect(Collectors.toSet());
+            // V94 retired job_title_permissions; export extensions follow (role, domain) policy directly.
+            Set<String> domainExportExtensions = Set.of("attendance:export", "payroll:export");
             int level = userRoleLevelRepository.findByUserIdAndRoleId(user.getId(), role.getId())
                     .map(UserRoleLevel::getLevel).orElse(0);
             for (RoleDomainPermissionPolicy.Grant selected : RoleDomainPermissionPolicy.managementGrants(
@@ -453,27 +450,50 @@ public class RbacService {
                 Permission permission = permissionRepository.findByCode(selected.permissionCode())
                         .orElseThrow(() -> new AppException(ErrorCode.VALIDATION_FAILED,
                                 "Thiếu quyền quản lý nghiệp vụ trong danh mục"));
-                for (AuthorizationScope scope : resolveConcreteScopes(user, selected.scopeType())) {
-                    if (!grantedKeys.add(permission.getId() + ":" + scope.getId())) continue;
-                    permissionGrantRepository.save(PermissionGrant.builder()
-                            .subjectId(user.getId()).source(source).permission(permission).scope(scope)
-                            .status(PermissionGrantStatus.ACTIVE).validFrom(LocalDateTime.now()).build());
+                for (ConcreteScope scope : resolveConcreteScopes(user, selected.scopeType())) {
+                    saveActiveGrant(user, permission, reference, scope, now);
                 }
             }
             for (RoleDomainPermissionPolicy.Grant selected : RoleDomainPermissionPolicy.select(
-                    role.getRoleCode(), domain, level, domainCatalog.keySet(), titleCodes)) {
+                    role.getRoleCode(), domain, level, domainCatalog.keySet(), domainExportExtensions)) {
                 Permission permission = domainCatalog.get(selected.permissionCode());
-                for (AuthorizationScope scope : resolveConcreteScopes(user, selected.scopeType())) {
-                    if (!grantedKeys.add(permission.getId() + ":" + scope.getId())) continue;
-                    permissionGrantRepository.save(PermissionGrant.builder()
-                            .subjectId(user.getId()).source(source).permission(permission).scope(scope)
-                            .status(PermissionGrantStatus.ACTIVE).validFrom(LocalDateTime.now()).build());
+                if (permission == null) {
+                    continue;
+                }
+                for (ConcreteScope scope : resolveConcreteScopes(user, selected.scopeType())) {
+                    saveActiveGrant(user, permission, reference, scope, now);
                 }
             }
         }
     }
 
-    private List<AuthorizationScope> resolveConcreteScopes(User user, String persistedScopeType) {
+    private void saveActiveGrant(
+            User user,
+            Permission permission,
+            String reference,
+            ConcreteScope scope,
+            LocalDateTime now) {
+        PermissionGrant grant = permissionGrantRepository
+                .findByUserIdAndPermissionIdAndSourceTypeAndScopeKey(
+                        user.getId(), permission.getId(), PermissionGrantSourceType.ROLE, scope.scopeKey())
+                .orElseGet(PermissionGrant::new);
+        grant.setUserId(user.getId());
+        grant.setPermission(permission);
+        grant.setSourceType(PermissionGrantSourceType.ROLE);
+        grant.setSourceRef(reference);
+        grant.setScopeType(scope.scopeType());
+        grant.setScopeKey(scope.scopeKey());
+        grant.setBranchId(scope.branchId());
+        grant.setDepartmentId(scope.departmentId());
+        grant.setStatus(PermissionGrantStatus.ACTIVE);
+        grant.setValidFrom(now);
+        grant.setValidTo(null);
+        permissionGrantRepository.save(grant);
+    }
+
+    private record ConcreteScope(String scopeType, String scopeKey, Long branchId, Long departmentId) {}
+
+    private List<ConcreteScope> resolveConcreteScopes(User user, String persistedScopeType) {
         AuthorizationScopeType scopeType;
         try {
             scopeType = AuthorizationScopeType.fromValue(persistedScopeType);
@@ -482,68 +502,32 @@ public class RbacService {
         }
 
         return switch (scopeType) {
-            case SELF -> findScope(1L, scopeType, "SELF").stream().toList();
-            case TENANT -> findScope(1L, scopeType, "TENANT").stream().toList();
+            case SELF -> List.of(new ConcreteScope(scopeType.value(), "SELF", null, null));
+            case TENANT -> List.of(new ConcreteScope(scopeType.value(), "TENANT", null, null));
             case DEPT_DIRECT, UNIT_TREE -> departmentRepository.findByManagerId(user.getId())
                     .stream()
-                    .map(department -> authorizationScopeRepository.findByScopeTypeAndTargetKey(scopeType.value(), scopeType == AuthorizationScopeType.UNIT_TREE
-                                    ? "DEPARTMENT_TREE:" + department.getId()
-                                    : "DEPARTMENT:" + department.getId()))
-                    .flatMap(Optional::stream)
+                    .map(department -> new ConcreteScope(
+                            scopeType.value(),
+                            (scopeType == AuthorizationScopeType.UNIT_TREE ? "DEPARTMENT_TREE:" : "DEPARTMENT:")
+                                    + department.getId(),
+                            null,
+                            department.getId()))
                     .toList();
             case ASSIGNED_BRANCH -> branchRepository.findByManagerId(user.getId())
                     .stream()
-                    .map(branch -> authorizationScopeRepository.findByScopeTypeAndTargetKey(scopeType.value(), "BRANCH:" + branch.getId()))
-                    .flatMap(Optional::stream)
+                    .map(branch -> new ConcreteScope(
+                            scopeType.value(),
+                            "BRANCH:" + branch.getId(),
+                            branch.getId(),
+                            null))
                     .toList();
         };
     }
 
-    private Optional<AuthorizationScope> findScope(Long tenantId, AuthorizationScopeType scopeType, String targetKey) {
-        return authorizationScopeRepository.findByScopeTypeAndTargetKey(scopeType.value(), targetKey);
-    }
-
     private void requireProvisioningDependencies() {
-        if (permissionGrantRepository == null || authorizationScopeRepository == null
-                || authoritySourceRepository == null || rolePermissionScopeTypeRepository == null
+        if (permissionGrantRepository == null || rolePermissionRepository == null
                 || departmentRepository == null || branchRepository == null) {
             throw new IllegalStateException("Hạ tầng cấp permission chưa được cấu hình");
         }
-    }
-
-    @Transactional(readOnly = true)
-    public Set<String> getJobTitlePermissions(Long jobTitleId) {
-        JobTitle jt = jobTitleRepository.findByIdWithPermissions(jobTitleId)
-                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy chức danh"));
-        if (jt.getPermissions() == null) {
-            return Collections.emptySet();
-        }
-        return jt.getPermissions().stream().map(Permission::getCode).collect(Collectors.toSet());
-    }
-
-    @Transactional
-    public Set<String> updateJobTitlePermissions(Long jobTitleId, Set<String> permissionCodes, User actor) {
-        JobTitle jt = jobTitleRepository.findByIdWithPermissions(jobTitleId)
-                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy chức danh"));
-
-        Set<Permission> perms = new HashSet<>();
-        if (permissionCodes != null && !permissionCodes.isEmpty()) {
-            perms.addAll(permissionRepository.findByCodeIn(permissionCodes));
-        }
-
-        jt.setPermissions(perms);
-        jobTitleRepository.save(jt);
-
-        // Permission overlays are materialized grants; refresh every holder immediately.
-        for (User holder : userRepository.findByJobTitleEntityId(jobTitleId)) {
-            if (holder.getSystemRoles() == null || holder.getSystemRoles().isEmpty()) continue;
-            revokeRoleAppointmentSources(holder);
-            holder.getSystemRoles().forEach(role -> provisionRoleAppointment(holder, role));
-        }
-
-        auditLogService.record("UPDATE_JOB_TITLE_PERMISSIONS", "JobTitle", jobTitleId, actor, null,
-                permissionCodes != null ? String.join(", ", permissionCodes) : "");
-
-        return perms.stream().map(Permission::getCode).collect(Collectors.toSet());
     }
 }

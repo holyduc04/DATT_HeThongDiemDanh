@@ -27,6 +27,7 @@ public class DepartmentController {
     private final DepartmentService departmentService;
 
     @GetMapping
+    @PreAuthorize("hasAuthority('org:write')")
     @Operation(summary = "Lấy danh sách phòng ban (hỗ trợ lọc theo chi nhánh và trạng thái)")
     public ResponseEntity<ApiResponse<List<DepartmentResponseDTO>>> getDepartments(
             @RequestParam(name = "branchId", required = false) Long branchId,
@@ -43,6 +44,7 @@ public class DepartmentController {
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasAuthority('org:write')")
     @Operation(summary = "Lấy chi tiết phòng ban theo ID")
     public ResponseEntity<ApiResponse<DepartmentResponseDTO>> getDepartmentById(@PathVariable("id") Long id) {
         DepartmentResponseDTO dept = departmentService.getDepartmentById(id);
@@ -50,6 +52,7 @@ public class DepartmentController {
     }
 
     @GetMapping("/{id}/members")
+    @PreAuthorize("hasAuthority('org:write') and hasAuthority('user:read')")
     @Operation(summary = "Lấy danh sách nhân viên trực thuộc phòng ban")
     public ResponseEntity<ApiResponse<List<DepartmentMemberResponseDTO>>> getDepartmentMembers(@PathVariable("id") Long id) {
         List<DepartmentMemberResponseDTO> members = departmentService.getDepartmentMembers(id);

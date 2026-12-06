@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { departmentApi } from '../../api/departmentApi';
 import { branchApi } from '../../api/branchApi';
 import { userApi } from '../../api/userApi';
+import { organizationApi } from '../../api/organizationApi';
 import { getAccountStatusLabel, ACCOUNT_STATUS_OPTIONS } from '../../utils/displayLabels';
 import {
   Network,
@@ -31,6 +32,7 @@ export const ManageDepartments = () => {
   const { message } = App.useApp();
   const { hasPermission } = useAuth();
   const canWriteOrg = hasPermission('org:write');
+  const canReadUsers = hasPermission('user:read');
   const [searchParams, setSearchParams] = useSearchParams();
   const initialBranchId = searchParams.get('branchId') || 'ALL';
 
@@ -69,10 +71,22 @@ export const ManageDepartments = () => {
     setLoading(true);
     setLoadError('');
     try {
+      if (!canWriteOrg) {
+        const catalog = await organizationApi.getCatalog();
+        const catalogBranches = catalog?.branches || [];
+        const branchNames = new Map(catalogBranches.map((branch) => [branch.id, branch.branchName]));
+        setBranches(catalogBranches);
+        setDepartments((catalog?.departments || []).map((dept) => ({
+          ...dept,
+          branchName: branchNames.get(dept.branchId) || '',
+        })));
+        setUsers([]);
+        return;
+      }
       const [deptRes, branchRes, userRes] = await Promise.all([
         departmentApi.getAllDepartments(false),
         branchApi.getAllBranches(false),
-        userApi.getAllUsers().catch(() => []),
+        canReadUsers ? userApi.getAllUsers().catch(() => []) : Promise.resolve([]),
       ]);
       setDepartments(deptRes || []);
       setBranches(branchRes || []);
@@ -84,7 +98,7 @@ export const ManageDepartments = () => {
     } finally {
       setLoading(false);
     }
-  }, [message]);
+  }, [canWriteOrg, canReadUsers, message]);
 
   useEffect(() => {
     loadData();
@@ -177,6 +191,7 @@ export const ManageDepartments = () => {
 
   // Xem danh sách nhân viên trong phòng ban
   const handleViewMembers = async (dept) => {
+    if (!canWriteOrg || !canReadUsers) return;
     setSelectedDeptForMembers(dept);
     setMembersModalOpen(true);
     setLoadingMembers(true);
@@ -269,6 +284,49 @@ export const ManageDepartments = () => {
       return true;
     });
   }, [departments, branchFilter, statusFilter, searchQuery]);
+
+  if (!canWriteOrg) {
+    const departmentNames = new Map(departments.map((dept) => [dept.id, dept.departmentName]));
+    return (
+      <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-xl font-bold text-slate-800">Cơ cấu phòng ban</h2>
+          <button type="button" onClick={loadData} disabled={loading} className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-700">Làm mới</button>
+        </div>
+        <input
+          type="search"
+          value={searchQuery}
+          onChange={(event) => setSearchQuery(event.target.value)}
+          placeholder="Tìm theo tên phòng ban hoặc chi nhánh"
+          aria-label="Tìm kiếm phòng ban"
+          className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+        />
+        <select
+          value={branchFilter}
+          onChange={(event) => handleBranchFilterChange(event.target.value)}
+          aria-label="Lọc theo chi nhánh"
+          className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+        >
+          <option value="ALL">Tất cả chi nhánh</option>
+          {branches.map((branch) => <option key={branch.id} value={String(branch.id)}>{branch.branchName}</option>)}
+        </select>
+        {loadError && <p className="text-sm text-rose-600">{loadError}</p>}
+        {loading ? <p className="text-sm text-slate-500">Đang tải danh mục tổ chức...</p> : filteredDepartments.length === 0 ? (
+          <p className="text-sm text-slate-500">Không có phòng ban phù hợp.</p>
+        ) : (
+          <ul className="divide-y divide-slate-100 text-sm">
+            {filteredDepartments.map((dept) => (
+              <li key={dept.id} className="py-3">
+                <div className="font-medium text-slate-800" title={dept.departmentName}>{dept.departmentName}</div>
+                <div className="text-slate-500">{dept.branchName || 'Chưa liên kết'}</div>
+                {dept.parentId && <div className="text-slate-500">Trực thuộc: {departmentNames.get(dept.parentId) || 'Chưa xác định'}</div>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 pb-12">
@@ -447,7 +505,7 @@ export const ManageDepartments = () => {
 
                     {/* Nhân sự */}
                     <td className="py-3 px-3 text-center whitespace-nowrap">
-                      <Tooltip title="Nhấn để xem danh sách nhân sự trực thuộc">
+                      {canReadUsers ? <Tooltip title="Nhấn để xem danh sách nhân sự trực thuộc">
                         <button
                           type="button"
                           onClick={() => handleViewMembers(dept)}
@@ -457,7 +515,7 @@ export const ManageDepartments = () => {
                           <Users size={12} aria-hidden="true" />
                           <span>{dept.memberCount || 0}</span>
                         </button>
-                      </Tooltip>
+                      </Tooltip> : <span className="text-slate-400">—</span>}
                     </td>
 
                     {/* Trạng thái (Dấu chấm màu tròn + Tooltip) */}
@@ -770,7 +828,6 @@ export const ManageDepartments = () => {
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase tracking-wider text-[10px] font-semibold">
                     <th className="py-2.5 px-3">Nhân sự</th>
-                    <th className="py-2.5 px-3">Ca làm</th>
                     <th className="py-2.5 px-3 text-center">Trạng thái</th>
                   </tr>
                 </thead>
@@ -781,7 +838,6 @@ export const ManageDepartments = () => {
                         <div className="font-medium text-slate-900">{m.fullName}</div>
                         <div className="text-[10px] text-slate-400">{m.email}</div>
                       </td>
-                      <td className="py-2.5 px-3 text-slate-600">{m.shiftName || '—'}</td>
                       <td className="py-2.5 px-3 text-center">
                         <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ${
                           m.status === 'ACTIVE' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'

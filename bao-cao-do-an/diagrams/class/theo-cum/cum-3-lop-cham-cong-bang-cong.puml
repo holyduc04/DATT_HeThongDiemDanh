@@ -1,0 +1,114 @@
+@startuml
+!pragma layout smetana
+left to right direction
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+
+class User <<Cụm 1>> {
+  - id: Long
+  - employeeCode: String
+  - fullName: String
+}
+
+class Branch <<Cụm 1>> {
+  - id: Long
+  - branchCode: String
+  - branchName: String
+}
+
+class Department <<Cụm 1>> {
+  - id: Long
+  - departmentCode: String
+  - departmentName: String
+}
+
+class Shift <<Cụm 2>> {
+  - id: Long
+  - shiftCode: String
+  - shiftName: String
+}
+
+class Attendance {
+  - id: Long
+  - workDate: LocalDate
+  - checkInTime: LocalDateTime
+  - checkOutTime: LocalDateTime
+  - status: Enum
+  - workedMinutes: Integer
+  - overtimeMinutes: Integer
+  - nightMinutes: Integer
+  - note: String
+  + calculateWorkedMinutes(): Integer
+  + isLate(): Boolean
+  + isRemotePending(): Boolean
+}
+
+class AttendanceLog {
+  - id: Long
+  - eventType: Enum
+  - eventTime: LocalDateTime
+  - verifyMethod: Enum
+  - latitude: Double
+  - longitude: Double
+  - ipAddress: String
+  - snapshotPath: String
+  + isCheckIn(): Boolean
+  + isVerifiedAtBranch(): Boolean
+}
+
+class TimesheetPeriod {
+  - id: Long
+  - year: Integer
+  - month: Integer
+  - currentRevision: Integer
+  - status: Enum
+  - contentHash: String
+  - lockedAt: LocalDateTime
+  - lockedBy: Long
+  - reopenReason: String
+  + isLocked(): Boolean
+  + lock(lockerId: Long, hash: String): void
+  + reopenForAdjustment(reason: String): void
+}
+
+class TimesheetDeptConfirmation {
+  - id: Long
+  - revisionNumber: Integer
+  - status: Enum
+  - confirmedBy: Long
+  - confirmedAt: LocalDateTime
+  - note: String
+  + confirm(managerId: Long): void
+  + rejectByHr(reason: String): void
+  + isConfirmed(): Boolean
+}
+
+class TimesheetLine {
+  - id: Long
+  - revisionNumber: Integer
+  - nominalWorkdays: Integer
+  - standardHours: BigDecimal
+  - actualHours: BigDecimal
+  - paidHours: BigDecimal
+  - unpaidHours: BigDecimal
+  - unpaidLeaveWorkdays: Integer
+  - leaveDays: BigDecimal
+  - overtimeHours: BigDecimal
+  - lateMinutes: Integer
+  - earlyMinutes: Integer
+  + getPaidWorkRatio(): BigDecimal
+  + hasUnpaidAbsence(): Boolean
+}
+
+User "1" -- "0..*" Attendance : thực hiện chấm công >
+Shift "0..1" -- "0..*" Attendance : áp dụng cho >
+Attendance "1" *-- "0..*" AttendanceLog : ghi nhận lượt quẹt >
+Branch "0..1" -- "0..*" AttendanceLog : xác định vị trí quẹt tại >
+
+TimesheetPeriod "1" *-- "0..*" TimesheetDeptConfirmation : gồm xác nhận phòng >
+TimesheetPeriod "1" *-- "0..*" TimesheetLine : tổng hợp dòng công >
+
+Department "1" -- "0..*" TimesheetDeptConfirmation : xác nhận công trong >
+User "1" -- "0..*" TimesheetLine : có tổng hợp công >
+Department "1" -- "0..*" TimesheetLine : chụp phòng ban trong >
+@enduml

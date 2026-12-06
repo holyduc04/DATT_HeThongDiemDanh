@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { branchApi } from '../../api/branchApi';
+import { organizationApi } from '../../api/organizationApi';
 import {
   Building2,
   Plus,
@@ -148,6 +149,24 @@ const TreeNodeItem = ({
   );
 };
 
+const CatalogBranchNode = ({ node, departments }) => (
+  <li className="space-y-1">
+    <span className="font-medium text-slate-800" title={node.branchName}>{node.branchName}</span>
+    {departments.some((dept) => dept.branchId === node.id) && (
+      <ul className="ml-5 border-l border-slate-200 pl-3 text-slate-600">
+        {departments.filter((dept) => dept.branchId === node.id).map((dept) => (
+          <li key={dept.id} title={dept.departmentName}>{dept.departmentName}</li>
+        ))}
+      </ul>
+    )}
+    {node.children.length > 0 && (
+      <ul className="ml-5 border-l border-slate-200 pl-3 space-y-2">
+        {node.children.map((child) => <CatalogBranchNode key={child.id} node={child} departments={departments} />)}
+      </ul>
+    )}
+  </li>
+);
+
 // Component bản đồ tương tác trực quan Leaflet (Sử dụng CartoDB Voyager tiles từ OpenStreetMap, CDN không bị chặn tại VN)
 const BranchMapPicker = ({ lat, lng, radius, onLocationChange }) => {
   const mapContainerRef = useRef(null);
@@ -265,6 +284,7 @@ export const ManageBranches = () => {
   const { hasPermission } = useAuth();
   const canWriteOrg = hasPermission('org:write');
   const [branches, setBranches] = useState([]);
+  const [catalogDepartments, setCatalogDepartments] = useState([]);
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState('tree'); // 'tree' (Cây tổ chức) | 'list' (Danh sách)
@@ -332,14 +352,21 @@ export const ManageBranches = () => {
   const loadBranches = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await branchApi.getAllBranches(false);
-      setBranches(data || []);
+      if (canWriteOrg) {
+        const data = await branchApi.getAllBranches(false);
+        setBranches(data || []);
+        setCatalogDepartments([]);
+      } else {
+        const catalog = await organizationApi.getCatalog();
+        setBranches(catalog?.branches || []);
+        setCatalogDepartments(catalog?.departments || []);
+      }
     } catch (err) {
       message.error(err.message || 'Không thể tải danh sách chi nhánh!');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [canWriteOrg]);
 
   useEffect(() => {
     loadBranches();
@@ -655,6 +682,12 @@ export const ManageBranches = () => {
 
   // Xem danh sách phòng ban trực thuộc
   const handleViewDepartments = async (branch) => {
+    if (!canWriteOrg) {
+      setSelectedBranchDepts(catalogDepartments.filter((dept) => dept.branchId === branch.id));
+      setActiveBranchName(branch.branchName);
+      setDeptModalOpen(true);
+      return;
+    }
     setActiveBranchName(branch.branchName);
     setDeptModalOpen(true);
     setLoadingDepts(true);
@@ -678,6 +711,24 @@ export const ManageBranches = () => {
       b.address?.toLowerCase().includes(q)
     );
   });
+
+  if (!canWriteOrg) {
+    return (
+      <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-xl font-bold text-slate-800">Cơ cấu chi nhánh và phòng ban</h2>
+          <button type="button" onClick={loadBranches} disabled={loading} className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-700">Làm mới</button>
+        </div>
+        {loading ? <p className="text-sm text-slate-500">Đang tải danh mục tổ chức...</p> : branches.length === 0 ? (
+          <p className="text-sm text-slate-500">Chưa có dữ liệu tổ chức.</p>
+        ) : (
+          <ul className="space-y-3 text-sm">
+            {buildBranchTree(branches).map((root) => <CatalogBranchNode key={root.id} node={root} departments={catalogDepartments} />)}
+          </ul>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 pb-12">
@@ -708,7 +759,7 @@ export const ManageBranches = () => {
               className="inline-flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold shadow-sm transition"
             >
               <Plus size={16} />
-              <span>+ Thêm đơn vị</span>
+              <span>Thêm đơn vị</span>
             </button>
           )}
         </div>
@@ -1315,8 +1366,8 @@ export const ManageBranches = () => {
                 <Form.Item
                   name="accuracyToleranceMeters"
                   label="Dung sai kỹ thuật cho sai số định vị (mét)"
-                  tooltip="Trường kỹ thuật gửi kèm cho backend (accuracyToleranceMeters). Giữ mặc định 50 nếu bạn không chắc."
-                  extra="Backend vẫn nhận trường này; ẩn ở đây để người dùng phổ thông không bị rối."
+                  tooltip="Dung sai cho phép sai số định vị GPS (mặc định 50 mét)."
+                  extra="Chỉ điều chỉnh khi thiết bị định vị tại khu vực này có sai số GPS lớn."
                   className="mb-1"
                 >
                   <InputNumber min={10} max={500} className="w-full" />

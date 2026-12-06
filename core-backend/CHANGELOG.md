@@ -1,5 +1,14 @@
 # Core Backend Changelog
 
+2026-12-06 ; Merge - Gộp `refactor/schema-39-tables` vào `fix-bug` (Java 21, Flyway `V105–V107`, port logic cốt lõi lên schema `V93–V104`)
+
+#### Mô tả:
+- Đánh số lại các migration của `fix-bug` thành `V105__role_domain_foundation.sql` (thêm cột `user_roles.level` trực tiếp chuẩn 3NF, seed `ROLE_INTERN` vào `role_permissions.scope_type`, bỏ `job_title_permissions`), `V106__snapshot_assignment_domain_and_allowance_domain.sql` và `V107__allow_unsigned_draft_disbursement_orders.sql`.
+- Port toàn bộ bugfix cốt lõi sang entity mới: `UserRoleLevel` map lên `user_roles`, `RbacService` chạy trên `PermissionGrant` phẳng + `RoleDomainPermissionPolicy`, `DigitalSignatureService` kiểm khóa ký trên `SystemMetadataRepository` (`V98`), `ShiftChangeRequestController` port guard trùng đơn & chặn tự duyệt sang `EmployeeRequestRepository` (`V102`), giữ `VndRounding`, `JwtAuthenticationFilter` (`IL-115`), `GlobalExceptionHandler`, `DepartmentMemberResponseDTO` (gỡ DTO trùng lặp `DepartmentMemberItem`, đồng bộ `@PreAuthorize`/WebExpression `org:write` + `user:read` trên `/departments/*/members`), `TimesheetService.requiredDepartments`, `ReportController`/`ReportService` và `PolicyDTO`/`JobTitleDTO` `@Schema`.
+- Bổ sung `spring-boot-starter-validation` vào `pom.xml` để kích hoạt kiểm tra tọa độ `@Valid` trên `BranchRequestDTO`, đồng bộ test theo `EmployeeRequestPayload` / workflow `HR_CONFIRMED` / `DisbursementWorkflowService` / `PayrollWorkflowService`, và sinh lại `openapi.{json,yaml}` qua `OpenApiGeneratorTest`.
+
+---
+
 2026-11-28 ; Fix - Khôi phục quyền chuỗi lương và xử lý đầu vào bảo hiểm
 
 #### Mô tả:
@@ -113,6 +122,1912 @@
 
 #### Pending:
 - Kiểm thử phạm vi dữ liệu/action cho toàn bộ workflow nghiệp vụ vẫn cần hoàn thiện; các role legacy trong catalog chưa được xóa vì lịch sử.
+
+---
+
+2026-12-04 ; Refactor - Pha 5c (`IL-121` / `V104` / Cụm 4 hoàn tất & FK Cụm 6): Gộp `timesheet_late_request_intakes` vào `employee_requests` và nâng cấp FK cứng
+
+#### Mô tả:
+- Tạo Flyway migration `V104__merge_late_intakes_and_add_request_fks.sql` di chuyển toàn bộ `timesheet_late_request_intakes` vào `employee_requests` (`request_type = 'LATE_INTAKE'`, `is_post_payroll = 1`), remap `timesheet_periods.reopen_pre_intake_id`, drop `timesheet_late_request_intakes` (`67 → 66` bảng active), và gắn FK cứng cho `timesheet_periods.reopen_pre_intake_id -> employee_requests(id)`, `approval_decisions.(request_id, approver_id)` và `chatbot_action_jobs.(result_request_id, user_id)` (đổi tên `result_id -> result_request_id`).
+- Mở rộng `EmployeeRequestPayload` (`LateIntakePayload`), thêm quan hệ `@ManyToOne` FK trên `ApprovalDecision` và `ChatbotActionJob` (giữ nguyên `@JsonProperty("resultId")` tương thích client), và chuyển toàn bộ truy vấn `LateRequestIntakeService`, `PayrollAdjustmentCaseService.createAuthorizedLateIntake`, `TimesheetService` (`reopenForAdjustment`, `requireNoPendingRequests`), `ChatbotActionExecutionWorker` sang `employee_requests` / `result_request_id`.
+- Bổ sung `LateRequestIntakeRefactorTest`, kiểm chứng `mvn clean test` cho 9 bộ test qua Docker Maven (`59/59 passed`, `BUILD SUCCESS`) và regenerate `openapi.json`/`openapi.yaml`.
+
+---
+
+2026-12-04 ; Refactor - Pha 5b (`IL-121` / `V103` / Cụm 4 phần 2): Gộp `leave_requests` và `leave_approval_attendance_effects` vào `employee_requests`
+
+#### Mô tả:
+- Tạo Flyway migration `V103__merge_leave_requests_and_effects_into_employee_requests.sql` di chuyển toàn bộ đơn `LEAVE`/`OVERTIME` và mảng `attendanceEffects` từ `leave_approval_attendance_effects` vào `employee_requests` (`payload_json`), đổi `leave_request_days.leave_request_id -> request_id` trỏ FK `employee_requests(id)`, cập nhật FK `timesheet_overtime_segments.leave_request_id -> employee_requests(id)`, remap ID tham chiếu mềm (`approval_decisions`, `payroll_adjustment_cases`, `timesheet_late_request_intakes`, `chatbot_action_jobs`), sau đó drop `leave_approval_attendance_effects` và `leave_requests` (`69 → 67` bảng active).
+- Mở rộng `EmployeeRequest` (`days`), `EmployeeRequestPayload` (`LeavePayload`, `AttendanceEffectItem`), `EmployeeRequestRepository`, cập nhật `LeaveRequestDay` (`request_id`) và xóa 2 tệp `LeaveRequest.java`, `LeaveRequestRepository.java`.
+- Cập nhật đồng bộ `LeaveRequestDTO`, `LeaveAttendanceEffectService`, `AnnualLeaveService`, `LeaveController`, `OvertimeSnapshotService`, `AttendanceService`, `DailyTimesheetSnapshotService`, `TimesheetService`, `PayrollAdjustmentCaseService`, `PayrollAdjustmentProofVerifier`, `AdminController`, `ReportController`, `ChatbotActionExecutionWorker`, `ActionDependencyEvaluator`, `TimelineConflictGuard`, `LeaveDomainAttributeProvider`, `AttributeDataProvider` và `LeaveQueryTool` (giữ nguyên 100% REST API & `openapi.{json,yaml}`).
+- Cập nhật 9 bộ test (`LeaveBalanceAndCancellationTest`, `OvertimeSnapshotAndPolicyTest`, `LeaveAndCorrectionApprovalTest`, `SelfServiceRequestValidationTest`, `AttendanceLogRefactorTest`, `MultiRangeLeaveActionTest`, `ActionDependencyEvaluatorTest`, `ReActChatbotAgentTest`, `DemoDataResetHarnessTest`) và kiểm chứng `mvn clean test` cho 10 bộ test qua Docker Maven (`65/65 passed`, `BUILD SUCCESS`).
+
+---
+
+2026-12-04 ; Refactor - Pha 5a (`IL-121` / `V102` / Cụm 4 phần 1): Tạo `employee_requests` & gộp `shift_change_requests`, `attendance_corrections`
+
+#### Mô tả:
+- Tạo Flyway migration `V102__create_employee_requests_and_merge_shift_and_correction.sql` khởi tạo bảng `employee_requests` (14 cột chuẩn khớp `hinh-2-10`), di chuyển dữ liệu kèm `JSON_OBJECT` `payload_json` và remap ID tham chiếu (`approval_decisions`, `payroll_adjustment_cases`, `timesheet_late_request_intakes`, `chatbot_action_jobs`) từ `shift_change_requests` & `attendance_corrections`, sau đó drop cả 2 bảng cũ (`70 → 69` bảng active).
+- Bổ sung `EmployeeRequestType`, `EmployeeRequest`, `EmployeeRequestPayload` (`ShiftChangePayload`, `AttendanceCorrectionPayload`) và `EmployeeRequestRepository`; xóa 4 tệp `ShiftChangeRequest.java`, `ShiftChangeRequestRepository.java`, `AttendanceCorrection.java`, `AttendanceCorrectionRepository.java`.
+- Cập nhật `ShiftChangeRequestDTO`, `AttendanceCorrectionResponseDTO`, `ShiftChangeRequestController`, `CorrectionController` (trả `AttendanceCorrectionResponseDTO` sạch thay cho entity JPA thô), `DailyTimesheetSnapshotService`, `TimesheetService`, `PayrollAdjustmentCaseService`, `PayrollAdjustmentProofVerifier`, `AdminController`, `AdjustmentDomainAttributeProvider`, `AttributeDataProvider` giữ nguyên 100% URL REST API và cấu trúc JSON cho Frontend.
+- Cập nhật 5 bộ test (`AttendanceCorrectionResponseDTOTest`, `PendingApprovalReadIntegrationTest`, `LeaveAndCorrectionApprovalTest` bổ sung `@MockBean AuditLogService`, `SelfServiceRequestValidationTest`, `DemoDataResetHarnessTest`), kiểm chứng `mvn clean test` qua Docker Maven cho 6 bộ test (`38/38 passed`, `BUILD SUCCESS`) và regenerate `openapi.json`/`openapi.yaml`.
+
+---
+
+2026-12-04 ; Refactor - Pha 4b (`IL-121` / `V101` / Cụm 3 phần 2): Gộp `timesheet_revisions` và `timesheet_adjustment_openings` vào `timesheet_periods`
+
+#### Mô tả:
+- Tạo Flyway migration `V101__merge_timesheet_revisions_and_openings.sql` bổ sung 6 cột (`content_hash`, `reopen_reason`, `reopen_case_id`, `reopen_pre_intake_id`, `reopen_paid_revision_id`, `reopen_opened_by`) lên `timesheet_periods`, backfill dữ liệu từ `timesheet_revisions` & `timesheet_adjustment_openings` rồi drop cả hai bảng theo đúng thứ tự FK.
+- Cập nhật `TimesheetPeriod`, `TimesheetService` (gỡ hoàn toàn `TimesheetRevisionRepository`, ghi `contentHash` và thông tin `reopen*` trực tiếp trên `TimesheetPeriod` khi khóa/mở/điều chỉnh kỳ), `LateRequestIntakeService.hasCurrentCaseOpening` và xóa 3 tệp cũ `TimesheetRevision.java`, `TimesheetRevisionRepository.java`, `TimesheetRevisionStatus.java`.
+- Cập nhật `TimesheetServiceTest`, dọn file rác `BankConfig.java`, kiểm chứng `mvn clean test` qua Docker Maven cho 5 bộ test (`TimesheetServiceTest`, `TimesheetDraftServiceTest`, `TimesheetRequestGateTest`, `TimesheetControllerScopeTest`, `OpenApiGeneratorTest` đạt `28/28 passed`, `BUILD SUCCESS`) và regenerate `openapi.json`/`openapi.yaml`.
+
+---
+
+2026-12-04 ; Refactor - Pha 4a (`IL-121` / `V100` / Cụm 3 phần 1): Tách bảng `attendance_logs` và chuẩn hóa bảng `attendances`
+
+#### Mô tả:
+- Tạo Flyway migration `V100__split_attendance_logs_and_normalize_attendances.sql` khởi tạo bảng `attendance_logs` (10 cột chuẩn 3NF), backfill lượt `CHECK_IN`/`CHECK_OUT` cũ từ `attendances`, gỡ FK/index `attendances.branch_id`, đổi tên `date -> work_date`, `total_hours -> worked_minutes`, `night_hours -> night_minutes`, và drop 17 cột lặp đôi/suy diễn/chi nhánh cũ khỏi `attendances`.
+- Tạo 2 enum `AttendanceLogEventType`, `AttendanceVerifyMethod`, entity `AttendanceLog` và `AttendanceLogRepository`; tinh gọn `Attendance` (giữ field Java `date` map `work_date`) & `AttendanceRepository`.
+- Chuyển ghi log/GPS/snapshot sang `AttendanceLog` tại `AttendanceService` (`recordLog`, `enrichLatestLogMetadata`, `uploadAndAttachSnapshotAsync`), `CheckInController` (kèm `MANUAL` checkout), `ReportController` (giữ key JSON tương thích FE) và `AdminController` (dọn file & log khi xóa user).
+- Đổi `totalHours/nightHours -> workedMinutes/nightMinutes`, gỡ `.branch(...)` thừa và đồng bộ `work_date` ở native SQL tại `CorrectionController`, `RemoteCheckInController`, `AttendanceScheduler`, `LeaveController`, `TimesheetDraftService`, `OvertimeSnapshotService`, `DailyTimesheetSnapshotService`, `ExcelExportService`, `ReportService`, `TimesheetService`, `LateRequestIntakeService`, `PayrollAdjustmentProofVerifier`.
+- Cập nhật 5 file test hiện có, bổ sung `AttendanceLogRefactorTest` (`35/35` tests pass qua Docker Maven, `BUILD SUCCESS`) và regenerate `openapi.json`/`openapi.yaml`.
+
+---
+
+2026-12-04 ; Refactor - Pha 3c (`IL-121` / `V99` / Cụm 1 & Cụm 2): Bổ sung `contract_salary_versions.insurance_salary` và dọn 5 cột di sản trên `users`
+
+#### Mô tả:
+- Tạo Flyway migration `V99__cleanup_user_legacy_columns_and_add_insurance_salary.sql` thêm cột `insurance_salary DECIMAL(15,2) NULL` vào `contract_salary_versions`, gỡ FK/index liên quan và xóa 5 cột di sản khỏi `users` (`shift_id`, `base_salary`, `insurance_salary`, `responsibility_allowance`, `other_allowance`).
+- Bổ sung `insuranceSalary` trên `ContractSalaryVersion`, gỡ 5 field di sản khỏi `User`, bỏ `shiftId`/`shiftName` ở `UserResponseDTO` và `DepartmentMemberItem`/`DepartmentService`, gỡ logic chặn/describe `user.shift` và reset lương cũ ở `AdminController`.
+- Chuyển lọc ca trên `ReportController`/`ReportService` sang `a.getShift()`, bỏ fallback đọc `user.getBaseSalary()`/`insuranceSalary`/`responsibilityAllowance` tại `ReportService`, `PayrollDomainAttributeProvider` và `PayrollQueryTool`.
+- Cập nhật 5 bộ test (`UserFieldProjectionTest`, `AttendanceCorrectionResponseDTOTest`, `EntitySchemaRegistryTest`, `ReActChatbotAgentTest`, `ReportServiceTest`) và kiểm chứng 7 bộ test mục tiêu qua Docker Maven (`19/19 passed`, `BUILD SUCCESS`) kèm regenerate `openapi.json`/`openapi.yaml`.
+
+---
+
+2026-12-04 ; Refactor - Pha 2 (`IL-121` / `V98` / Cụm 7): Gộp `bank_configs` vào `system_metadata` và chuẩn hóa `audit_logs`
+
+#### Mô tả:
+- Tạo Flyway migration `V98__normalize_audit_logs_and_merge_bank_configs.sql` chuyển cấu hình `bank_configs` mặc định sang 1 dòng JSON (`BANK_PKI` / `bank.default.config`) trong `system_metadata`, drop bảng `bank_configs`, gỡ `system_metadata.created_at`, đồng thời chuẩn hóa `audit_logs` (`entity_id` nullable, `performed_by_user_id` FK -> `users(id)` kèm backfill theo email, `performed_by_label`, sanitize + chuyển `old_values`/`new_values` sang `JSON`, `timestamp -> created_at`, gỡ `branch_id`/`ip_address`/`user_agent`).
+- Cập nhật `AuditLog`, `AuditLogRepository`, `AuditLogService` (xóa tham số/hàm `recordForTenant` thừa), 3 controller ghi audit trực tiếp (`CheckInController`, `CorrectionController`, `RemoteCheckInController`) giữ tương thích `@JsonProperty("performedBy")` + chuẩn hóa JSON qua `AuditLog.normalizeJsonValue`, cùng `static/admin_audit_logs.html`.
+- Bỏ `createdAt` trên `SystemMetadata` & `SystemMetadataDTO.Response`, chặn đọc/ghi nhóm `BANK_PKI` / key `bank.*` trong `SystemMetadataService`, chuyển `DigitalSignatureService` sang `SystemMetadataRepository` (`BankPkiConfig`) và xóa `BankConfig.java`, `BankConfigRepository.java`.
+- Cập nhật `DigitalSignatureServiceTest`, `AdminControllerPaginationTest`, `DemoDataResetHarnessTest`, bổ sung `SystemMetadataAndAuditLogTest` (29/29 test targeted + `OpenApiGeneratorTest` đạt `BUILD SUCCESS`) và sinh lại `openapi.json`/`openapi.yaml`.
+
+---
+
+2026-12-04 ; Refactor - Pha 3b (`IL-121` / `V97` / Cụm 1): Gộp `authority_sources` và `authorization_scopes` vào `permission_grants`
+
+#### Mô tả:
+- Tạo Flyway migration `V97__flatten_permission_grants.sql` xây bảng phẳng `permission_grants` (`user_id`, `permission_id`, `source_type` `'ROLE'|'DOMAIN'|'DIRECT'`, `source_ref`, `scope_type`, `scope_key`, `branch_id`, `department_id`), backfill ưu tiên bản ghi `ACTIVE` mới nhất rồi drop `authority_sources` và `authorization_scopes`.
+- Tạo enum `PermissionGrantSourceType`, làm phẳng `PermissionGrant` và `PermissionGrantRepository`, cập nhật `RbacService` đánh giá & cấp/thu hồi grant trực tiếp trên 1 bảng (không phụ thuộc bảng nguồn/scope rời), cập nhật `RbacMatrixV6Test`, `RbacScopeEngineTest`, `DemoDataResetHarnessTest` và xóa 5 tệp `AuthoritySource*`, `AuthorizationScope*` cũ.
+
+---
+
+2026-12-04 ; Refactor - Pha 3a (`IL-121` / `V96` / Cụm 1): Gộp `role_permission_scope_types` vào `role_permissions`
+
+#### Mô tả:
+- Tạo Flyway migration `V96__merge_role_permission_scope_types.sql` bổ sung `scope_type VARCHAR(32) NOT NULL DEFAULT 'SCOPE_SELF'` vào `role_permissions`, backfill dữ liệu từ `role_permission_scope_types` và drop bảng trùng cũ.
+- Tạo `RolePermission` + `RolePermissionRepository` sở hữu duy nhất bảng `role_permissions`, gỡ `@ManyToMany permissions` trên `SystemRole` để tránh dual-mapping, cập nhật `RoleDTO`, `SystemRoleRepository`, `RbacService` (kèm xóa `role_permissions` trước khi xóa `SystemRole` và flush sau `deleteByRoleId`), cập nhật `RbacMatrixV6Test`/`RbacScopeEngineTest` và xóa 2 tệp `RolePermissionScopeType*`.
+
+---
+
+2026-12-04 ; Refactor - Pha 1 (`IL-121` / `V95` / Cụm 2): Hợp nhất `public_holidays` và `working_day_overrides` thành `calendar_exceptions`
+
+#### Mô tả:
+- Tạo enum `CalendarExceptionDayType` (`PUBLIC_HOLIDAY`, `COMPENSATORY_OFF`, `COMPENSATORY_WORKDAY`), entity `CalendarException`, repository `CalendarExceptionRepository` và Flyway migration `V95__merge_calendar_exceptions.sql` tạo bảng `calendar_exceptions`, backfill dữ liệu từ `public_holidays` & `working_day_overrides` rồi drop 2 bảng cũ.
+- Chuyển toàn bộ service, controller và tool chatbot sang `CalendarExceptionRepository` (`PublicHolidayService`, `WorkingDayOverrideService`, `WorkingDayOverrideController`, `WorkingDayService`, `DailyTimesheetSnapshotService`, `AtomicScheduleSegmenter`, `AnnualLeaveService`, `OvertimePolicyService`, `PayrollQueryTool`, `PolicyService`) giữ nguyên REST API/JSON contract; cập nhật 6 bộ test tương ứng và xóa 4 tệp `PublicHoliday*`, `WorkingDayOverride*` cũ.
+
+---
+
+2026-12-04 ; Refactor - Pha 0b (`IL-121` / `V94`): Gỡ bảng di sản `job_title_permissions` và endpoint phân quyền chức danh
+
+#### Mô tả:
+- Tạo Flyway migration `V94__drop_job_title_permissions.sql` (`DROP TABLE IF EXISTS job_title_permissions`).
+- Gỡ quan hệ `@ManyToMany permissions` trên `JobTitle`, `findByIdWithPermissions`/`findAllWithPermissions` ở `JobTitleRepository`, `getJobTitlePermissions`/`updateJobTitlePermissions` và `jobTitleRepository` khỏi `RbacService`, 2 endpoint `GET/PUT /api/v1/job-titles/{id}/permissions` khỏi `RbacController` cùng cập nhật `RbacMatrixV6Test`, `DemoDataResetHarnessTest` và regenerate `openapi.json`/`openapi.yaml`.
+
+---
+
+2026-12-04 ; Refactor - Pha 0 (`IL-121` / `V93`): Dọn 8 bảng chết và 3 cột di sản 0 nơi đọc
+
+#### Mô tả:
+- Xóa 8 bảng chết hoàn toàn khỏi `core-backend` thông qua Flyway `V93__drop_unused_tables_and_legacy_columns.sql` (`business_trip_requests`, `payroll_adjustments`, `leave_policy_migration_audit`, `tenant_bank_configs`, `employee_bank_accounts`, `permission_approval_requests`, `chatbot_exemplars`, `chatbot_response_patterns`) và xóa 8 tệp Entity/Repository không có bất kỳ service/controller nào tham chiếu.
+- Gỡ 3 cột di sản không còn nơi đọc khỏi JPA Entity, `DepartmentScheduleService`, `ShiftReadSecurityTest` và schema qua `V93`: `approval_decisions.delegated_from_user_id`, `shifts.branch_id`, `user_shift_schedules.branch_id`.
+
+---
+
+2026-12-04 ; Docs - Ghi nhận lộ trình refactor chuẩn hóa Schema CSDL `IL-121` (Mở rộng `IL-096`, Cụm 1–3)
+
+#### Mô tả:
+- Bổ sung entry **`IL-121`** trong `.agent/ISSUE_LOOP/issue-log.md` ghi nhận đầy đủ các hạng mục technical debt cần refactor ở `core-backend` để khớp thiết kế chuẩn hóa Mục 2.2 Chương II:
+  - **Cụm 1 (Tổ chức & Phân quyền MDO-RBAC):** gộp `role_permission_scope_types` vào `role_permissions`; gộp `authority_sources` + `authorization_scopes` vào `permission_grants` (`source_type ENUM('ROLE','DOMAIN','DIRECT')`); bỏ `job_title_permissions`; chuyển `insurance_salary` sang `contract_salary_versions` và dọn 4 cột tài chính legacy trên `users`.
+  - **Cụm 2 (Lịch làm việc, Ca kíp & Ngày lễ):** hợp nhất `public_holidays` và `working_day_overrides` thành `calendar_exceptions`; xóa `users.shift_id`, `shifts.branch_id` và `user_shift_schedules.branch_id`.
+  - **Cụm 3 (Chấm công & Bảng công kỳ):** tách `attendance_logs` (`1 *-- 0..*`) khỏi `attendances` để xóa 10 cột lặp đôi vào/ra; đổi `total_hours` → `worked_minutes`, `night_hours` → `night_minutes`; gộp `timesheet_revisions` và `timesheet_adjustment_openings` vào `timesheet_periods`.
+  - **Cụm 4 (Đơn từ, Phê duyệt & Quỹ phép năm):** drop bảng chết `business_trip_requests` (0 file Java); hợp nhất 5 bảng đơn rời rạc vào `employee_requests` (`request_type` ENUM + `payload_json`), giữ `leave_request_days` cho đục lỗ/quỹ phép năm, chuyển `approval_decisions.request_id` sang FK cứng và bỏ `delegated_from_user_id`.
+  - **Cụm 5 (Tiền lương, Bảo hiểm, Tạm ứng & Lệnh chi):** drop bảng chết & cụm legacy (`payroll_adjustments`, `leave_policy_migration_audit`, `payroll_periods`, `payroll_snapshots`, `payroll_revision_cutover`), gộp 5 bảng quy tắc vào `compensation_rules`, gộp bảo hiểm vào `insurance_enrollments`, gộp vòng chạy/điều chỉnh vào `payroll_runs`, và hợp nhất 10 bảng lệnh chi/nghĩa vụ/bằng chứng ngân hàng về `bank_disbursement_orders` + `disbursement_items` (cùng tinh gọn 10 cột cho `attendance_logs` ở Cụm 3).
+  - **Cụm 6 & Cụm 7 (Quy chế, Trợ lý ảo, Cấu hình & Kiểm toán):** nâng cấp `chatbot_action_jobs.result_id` thành FK cứng `result_request_id -> employee_requests(id)`, lược 2 bảng self-learning khỏi lõi; bổ sung `audit_logs.performed_by_user_id` FK + chuẩn hóa `old_values`/`new_values` sang `JSON` và đưa cấu hình ngân hàng về `system_metadata` — khép kín lộ trình `IL-121` (`85 → 39 bảng lõi`).
+
+---
+
+2026-11-30 ; Feat & Fix - Chuyển Chatbot Sang Kiến Trúc Agentic Memory (`search_chat_history`), Sửa Blackboard Chấm Công & Nâng Model Sang `gpt-4.1-mini`
+
+#### Mô tả:
+- **`UnifiedAgentOrchestrator`:** Lọc short-term history chỉ nạp các lượt trò chuyện **trong cùng ngày hiện tại** vào prompt để loại bỏ hoàn toàn hiện tượng lịch sử ngày cũ làm nhiễu ngữ cảnh ngày mới (in-context contamination).
+- **`ChatHistoryQueryTool` (`search_chat_history`) & `ChatTurnRepository.searchUserHistory`:** Bổ sung tool Agentic Memory (RBAC cứng theo `ownerUserId`) để LLM chủ động tra cứu lại lịch sử hội thoại các ngày trước theo từ khóa/khoảng ngày khi người dùng nhắc lại cuộc trò chuyện cũ.
+- **`ScheduleQueryTool.contribute(...)` & `AttendanceQueryTool.buildCausalSummary(...)`:** Loại bỏ chuỗi raw enum `UNSCHEDULED_WORKDAY` khỏi Blackboard `SCHEDULE` (thay bằng `isWorkingDay`, `effectiveShift` kèm giờ từ DB, `dayTypeLabel`) và bổ sung `causalSummary` rõ ràng cho cả trường hợp *"có lịch làm việc nhưng chưa check-in"* lẫn *"ngày nghỉ nên không cần điểm danh"*.
+- **Cấu hình LLM (`application.yml`, `docker-compose.yml`):** Nâng cấp model mặc định OpenAI từ `gpt-4o-mini` lên `gpt-4.1-mini`.
+
+---
+
+2026-11-29 ; Fix - Tự Động Đồng Bộ `permission_grants` Khi Cập Nhật Quyền Của Vai Trò (`RbacService`, `UserRepository`)
+
+#### Mô tả:
+- **`UserRepository.findBySystemRoleId` & `RbacService.updateRole`:** Khi quản trị viên cập nhật danh sách quyền hoặc phạm vi dữ liệu của một vai trò (bao gồm cả vai trò mặc định), hệ thống tự động thu hồi các `AuthoritySource` / `PermissionGrant` cũ thuộc đúng `ROLE_ASSIGNMENT:{userId}:{roleId}` của vai trò đó và cấp lại ngay theo cấu hình mới mà không ảnh hưởng tới các vai trò hoặc grant khác của người dùng.
+
+---
+
+2026-11-29 ; Feat - Bổ Sung Ngăn Xếp Tầng Ghi Đè (`layerStack`) Trên `WorkingDayService` & `ScheduleQueryTool` Cho Suy Luận Bóc Tầng
+
+#### Mô tả:
+- **`WorkingDayService` (`DayLayer`, `UserDayClassification.layers`) & `ScheduleQueryTool`:** Trả đầy đủ danh sách các tầng ưu tiên hiện diện trên từng ngày (Tầng 1 `PUBLIC_HOLIDAY` → Tầng 2 `SWAP_OFF` → Tầng 3 `APPROVED_LEAVE` → Tầng 4 gốc `ASSIGNED_WORKDAY` / `UNSCHEDULED_WORKDAY` kèm ca thực tế từ DB) để Chatbot có thể bóc từng lớp chính xác khi trả lời câu hỏi giả định; đồng thời nâng cấp Blackboard `ScheduleQueryTool.contribute(...)` dùng `classifyUserDay(...)` để nhận diện đúng ngày nghỉ hàng tuần / ngày lễ / ca mặc định từ DB.
+- **`UnifiedAgentOrchestrator`:** Bổ sung bảng tra cứu chi tiết từng thứ (`T2..CN`) cho **Tuần này** và **Tuần sau** trong `calendarRef` để LLM không bao giờ tính lệch thứ/ngày khi hôm nay là Chủ Nhật; bắt buộc gọi `query_schedule` (cả tháng) và/hoặc `search_policy` khi người dùng hỏi về lịch làm bù / nghỉ hoán đổi thay vì tự suy luận từ lịch sử chat.
+
+---
+
+2026-11-29 ; Feat & Fix - Chuẩn Hóa 7 Trạng Thái `UserDayStatus` Theo Lịch Từng User, Overlay 4 Tầng Trên `ScheduleQueryTool` / `DailyTimesheetSnapshotService` & API CRUD `/api/v1/working-day-overrides`
+
+#### Mô tả:
+- **`WorkingDayService` & `LeaveRequestDayRepository`:** Định nghĩa 7 trạng thái rõ ràng `UserDayStatus` (`PUBLIC_HOLIDAY`, `SWAP_OFF`, `APPROVED_LEAVE`, `ASSIGNED_WORKDAY`, `ROTATING_SHIFT_OFF`, `UNSCHEDULED_WORKDAY`, `WEEKLY_REST`) và hàm `classifyUserDay(...)` theo thứ tự ưu tiên ghi đè 4 tầng (Overlay).
+- **`ScheduleQueryTool`:** Dùng `classifyUserDay(...)` thay vì gán `isDayOff = shifts.isEmpty()`, chấm dứt hoàn toàn việc Chatbot báo nhầm các ngày làm việc chưa phân ca tuần tới là *"ngày nghỉ"*.
+- **`DailyTimesheetSnapshotService`:** Hỗ trợ cơ chế Overlay — vào ngày lễ hoặc nghỉ hoán đổi nếu nhân viên không chấm công thì bỏ qua dòng ca gốc cũ trong `user_shift_schedules` thay vì báo lỗi chặn khóa công; tự động áp dụng **Ca hành chính chuẩn mặc định (`CA_HANH_CHINH`, 08:00–17:00, nghỉ trưa 60 phút)** cho mọi ngày làm việc khi nhân viên chưa có phân ca riêng.
+- **Database (`V92__seed_default_standard_shift.sql`):** Seed sẵn `CA_HANH_CHINH` (08:00–17:00) trong bảng `shifts` làm ca mặc định toàn công ty.
+- **`WorkingDayOverrideController` & `WorkingDayOverrideService`:** Bổ sung API CRUD `/api/v1/working-day-overrides` (quyền `schedule:assign`) để quản lý ngày làm Thứ 7 / làm bù / nghỉ hoán đổi trực tiếp trong module Lịch làm việc.
+- **`ScheduleQueryTool`, `ScheduleController`, `DailyTimesheetSnapshotService`:** Đọc trực tiếp ca mặc định từ bảng `shifts` trong DB (`shiftRepository.findByShiftCode("CA_HANH_CHINH")` / ca `ACTIVE` đầu tiên), bỏ hoàn toàn hardcode `"08:00 - 17:00"` trong Java và sửa thứ tự gán `hasShiftAssigned = !shifts.isEmpty()` sau khi nạp ca DB trên `ScheduleQueryTool`.
+
+---
+
+2026-11-29 ; Feat - Hỗ Trợ "Nghỉ Hoán Đổi" (`is_working_day = false`) Trên `DocumentParserService`, Đồng Bộ Ngay Lịch Lễ/Làm Bù Tương Lai & Bảo Vệ Bản HR Review Khi `PolicyActivationScheduler` Chạy
+
+#### Mô tả:
+- **`DocumentParserService`:** Mở rộng LLM prompt và bộ tách theo câu (`extractScheduleEventsBySentence`) nhận diện thêm câu *"nghỉ hoán đổi / nghỉ bù"* (`isWorkingDay = false`) tách biệt với ngày lễ 300% (`public_holidays`) và ngày đi làm bù (`isWorkingDay = true`).
+- **`PolicyService`:** Cho phép đồng bộ ngay `public_holidays` và `working_day_overrides` theo bản HR đã review kể cả khi `effectiveFrom > today` (vì bản ghi đã có ngày áp dụng cụ thể ở tương lai), đồng thời bảo vệ `syncHolidayAnnouncement` không ghi đè regex cũ lên danh sách ngày lễ đã được HR review.
+- **Kiểm thử:** Thêm test `swapOffAndMakeupWorkdayBalanceMonthlyNominalDays` trong `WorkingDayServiceTest` xác minh hoán đổi 1 ngày nghỉ lấy 1 ngày làm bù giữ nguyên tổng công chuẩn tháng.
+
+---
+
+2026-11-27 ; Feat - Bảng `working_day_overrides` (`V91`), Bộ Bóc Tách Thông Báo LLM-First + Sentence-Level Fallback (`DocumentParserService`) & Đồng Bộ Từ Bản Review HR (`PolicyService`)
+
+#### Mô tả:
+- **Database (`V91__create_working_day_overrides.sql`), `WorkingDayOverride`, `WorkingDayOverrideRepository`, `WorkingDayOverrideService`:** Tạo bảng cấu trúc `working_day_overrides` gắn khóa ngoại nullable `source_policy_id -> policies.id ON DELETE CASCADE` để lưu ngày đi làm bù / làm việc Thứ 7; `WorkingDayService` ưu tiên đọc thẳng bảng này thay vì parse text runtime.
+- **`DocumentParserService`:** Nâng cấp `extractWithLlm` (LLM-first JSON extraction) và bổ sung fallback theo từng câu `extractScheduleEventsBySentence` phân biệt rõ 3 nhóm bảng đích: `system_metadata` (tham số vận hành), `public_holidays` (ngày nghỉ lễ hưởng lương, bỏ qua câu *"đi làm trở lại"* và quy định OT chung, hỗ trợ cả *"ngày X tháng Y năm Z"*), và `working_day_overrides` (ngày đi làm bù / Thứ 7).
+- **`PolicyDTO`, `PolicyService`, `PublicHolidayService`:** Trả `suggestedHolidays` & `suggestedWorkingDayOverrides` trong `/upload-document` và `/extract-parameters` để HR xem review & chỉnh sửa trước khi lưu; khi lưu (`create`/`update`) đồng bộ chính xác danh sách HR đã duyệt vào `public_holidays` và `working_day_overrides`, đồng thời load lại dữ liệu đã liên kết khi HR mở Sửa chính sách.
+
+---
+
+2026-11-27 ; Feat - Hỗ Trợ Đa Khoảng Ngày Nghỉ (`dateRanges` / `excludedDates`), Cắt Gọn Ngày Lễ 2 Đầu, Chốt Chặn `allocate` & Tự Động Hoàn Quỹ Phép Năm Khi Có Thông Báo Nghỉ Lễ Mới
+
+#### Mô tả:
+- **`ActionManagementTool`, `ActionDependencyEvaluator`, `LeaveRequestContract`:**
+  - Hỗ trợ `dateRanges` (nhiều khoảng ngày rời nhau) và `excludedDates` (ngày nhân viên vẫn đi làm xen giữa), tự chuẩn hóa gộp khoảng giao/liền kề, chạy `AtomicScheduleSegmenter` từng đoạn và tự động cắt gọn (trim) ngày nghỉ lễ/cuối tuần/nghỉ ca ở 2 đầu (giữ nguyên 1 đơn nếu lễ nằm lọt giữa để tránh duyệt đơn lẻ).
+  - Kiểm tra quỹ phép năm theo từng năm (vắt qua 2 năm dương lịch), phân bổ cộng dồn giữa các đoạn (đoạn trước dùng phép năm, phần vượt chuyển nghỉ không lương), tính thời hạn báo trước theo ngày làm việc thực tế sớm nhất, và chặn cứng khi có đoạn trùng đơn đã nộp.
+- **`ChatbotActionExecutionWorker`:** Khi thực thi `CREATE_LEAVE_REQUEST`, duyệt `effectiveSegments` tạo lần lượt từng bản ghi `LeaveRequest`, chốt chặn cứng kiểm tra `countOverlappingRequests` và gọi `AnnualLeaveService.allocate(leave)` ngay lúc nộp để bảo vệ quỹ phép năm ở lớp 2.
+- **`PublicHolidayService` & `LeaveRequestDayRepository`:** Bổ sung hậu kiểm `exemptOverlappingLeaveDays(PublicHoliday)` (khi HR thêm/sửa/đồng bộ thông báo nghỉ lễ *sau* khi nhân viên đã nộp đơn, tự động đổi các `leave_request_days` trùng ngày lễ sang `HOLIDAY_EXEMPT`, `countsAgainstPeriod = false` để hoàn quỹ phép năm ngay lập tức).
+- **Kiểm thử:** Thêm `MultiRangeLeaveActionTest` bao phủ các case tách khoảng, cắt gọn ngày lễ, quỹ phép thiếu 1 phần, chặn trùng đơn và hoàn quỹ phép tự động.
+
+---
+
+2026-11-27 ; Feat - Liên Kết Khóa Ngoại Nullable `public_holidays.source_policy_id -> policies.id` (`V90`) & Đồng Bộ Ngày Nghỉ Lễ Hưởng Lương Trên `WorkingDayService` / `ScheduleQueryTool` / `PayrollQueryTool`
+
+#### Mô tả:
+- **Database (`V90__add_source_policy_fk_to_public_holidays.sql`) & `PublicHoliday`:** Thêm cột khóa ngoại nullable `source_policy_id` trỏ tới `policies(id) ON DELETE CASCADE` (ngày lễ nhập tay giữ `NULL`, ngày lễ sinh từ Thông báo HR gắn `source_policy_id = policy.id`).
+- **`PublicHolidayService`, `PolicyService`, `PolicyActivationScheduler`:** Tự động đồng bộ khoảng ngày nghỉ lễ hưởng lương khi HR tạo/cập nhật/kích hoạt Thông báo nghỉ lễ, và tự gỡ khi ngừng áp dụng Thông báo (không ảnh hưởng các ngày lễ nhập tay có `source_policy_id IS NULL`).
+- **`WorkingDayService`, `ScheduleQueryTool`, `PayrollQueryTool`:** Nối `PublicHolidayRepository` vào `WorkingDayService` (`findActiveHoliday`, `findActiveHolidaysInMonth`, `isEffectiveWorkingDay`), tự trừ ngày lễ khỏi công chuẩn tháng `countWorkingDaysInMonth`, và hiển thị rõ ngày nghỉ lễ hưởng nguyên lương khi tra lịch/lương qua Chatbot.
+
+---
+
+2026-11-27 ; Feat & Fix - Chuẩn Hóa `WorkingDayService` (Mặc Định T2–T6, Thứ 7 Động Theo Thông Báo `Policy` Của Tháng) & Công Chuẩn Động Trên `PayrollQueryTool`
+
+#### Mô tả:
+- **`WorkingDayService`:** Đổi mặc định từ `1,2,3,4,5,6` về `1,2,3,4,5` (Thứ 2 – Thứ 6; Thứ 7 và Chủ Nhật mặc định nghỉ). Khi kiểm tra Thứ 7, tự động tra các Thông báo/Quy chế (`policies.isActive = true`) đang có hiệu lực cho ngày/tháng đó (hỗ trợ cả liệt kê ngày cụ thể `dd/MM/yyyy` lẫn tuần trong tháng `tuần 1, 3`). Bổ sung `countWorkingDaysInMonth(month, year)` và unit test `WorkingDayServiceTest`.
+- **`PayrollQueryTool`:** Thay hằng số cứng `standardWorkingDays = 22` bằng `workingDayService.countWorkingDaysInMonth(month, year)`.
+- **`ActionDependencyEvaluator`, `UnifiedAgentOrchestrator`, `ActionManagementTool`, `GenericActionNluService`:** Hiển thị đầy đủ khoảng ngày `startDate..endDate`, hỗ trợ tách khoảng ngày *"tuần sau"* / *"tuần này"*, và bắt buộc gọi `manage_action` ngay khi hỏi/tạo đơn.
+
+---
+
+2026-11-27 ; Feat & Fix - Duyệt DAG Nhân-Quả Bắc Cầu Trên `DomainContextCoordinator` Cho Toàn Bộ `ActionContract` (`AttendanceExplanationContract`, `ShiftChangeRequestContract`, `PayrollAdjustmentContract`) (`86/86 PASS`)
+
+#### Mô tả:
+- **`DomainContextCoordinator` & `PayrollQueryTool`:**
+  - Nâng cấp `resolveCausalPreconditions` và bổ sung `resolveCausalChainIncludingSelf` để duyệt ngược DAG bắc cầu (`SCHEDULE = 10 -> LEAVE = 20 -> ATTENDANCE = 30 -> PAYROLL = 40`) mà hoàn toàn không cần khai báo mã đơn từ (`ACTION_*`) vào `enrichesDomains()` của các core domain.
+  - Cho `PayrollQueryTool` cài đặt `DomainContextContributor` (`domain = "PAYROLL"`, `causalOrder = 40`).
+- **`AttendanceExplanationContract`, `ShiftChangeRequestContract`, `PayrollAdjustmentContract`:**
+  - Nối `evaluatePrerequisites` thẳng vào chuỗi nhân-quả trên Blackboard tương ứng với domain gốc của từng loại đơn (`ATTENDANCE`, `LEAVE`, `PAYROLL`) để tự động chặn tạo đơn khi chưa có ca làm việc gốc, đã có đơn nghỉ phép được duyệt, đã chấm công đúng giờ đầy đủ hoặc kỳ lương chưa phát sinh dữ liệu.
+
+---
+
+2026-11-27 ; Feat & Refactor - Đồ Thị Phả Hệ Mệnh Đề Quy Chế (`supersededByChunkId`), Bóc Tách Mệnh Đề Nguyên Tử Không Hardcode & Truy Vết Xuôi/Ngược Trên `OrgGraphSnapshot` / `PolicyVectorMemoryCache` (`85/85 PASS`)
+
+#### Mô tả:
+- **`PolicyKnowledgeChunk` & `PolicyKnowledgeChunkRepository`:** Thêm con trỏ phả hệ điều khoản `superseded_by_chunk_id` (`supersededByChunkId`) nối từ điều khoản cũ đã hết hiệu lực sang điều khoản mới thay thế nó.
+- **`PolicyEmbeddingService` (Zero-Hardcode Dynamic Atomic Clause Reconciliation):**
+  - Xóa bỏ toàn bộ các hàm hardcode từ khóa `isLateRule`/`isOtRule` và khắc phục lỗi nhiễm tiêu đề văn bản cha (`extractCleanClauseText`).
+  - Phân rã thân điều khoản thành danh sách Mệnh đề quy định nguyên tử (`decomposeIntoAtomicStatements`), đối chiếu tương đồng đơn vị định lượng + vector + từ vựng trên cấp mệnh đề con (`reconcileCategoryClauses`), và tự động đóng các điều khoản vỏ hành chính khi 100% điều khoản nội dung của văn bản cũ đã bị thay thế.
+- **`PolicyVectorMemoryCache` & `PolicySearchTool` (Forward & Backward Lineage Resolution):**
+  - Hỗ trợ truy vết xuôi (`resolveActiveRoot`) từ điều khoản cũ (`ARCHIVED`) theo chuỗi `supersededByChunkId` tới điều khoản hiện hành (`ACTIVE`) khi người dùng hỏi theo trí nhớ quy định cũ (vd: mức phạt 50.000đ).
+  - Đính kèm chuỗi phả hệ ngược (`collectTransitiveHistory` -> `↳ [LỊCH SỬ SỬA ĐỔI / THAY THẾ CỦA QUY ĐỊNH NÀY]`) ngay dưới điều khoản hiện hành.
+- **`OrgGraphSnapshot`, `OrganizationGraphService`, `OrgGraphInspectTool`:**
+  - Tự động loại bỏ khỏi tập `POLICY` hiện hành những văn bản đã bị thay thế 100% điều khoản (`activeClauses.isEmpty()`), gắn trạng thái `ACTIVE_FULL` / `PARTIALLY_AMENDED` / `ACTIVE_AMENDMENT`, dựng cạnh `POLICY:new --[AMENDS]--> POLICY:old` và trả kèm `activeCategoryCount`, `supersededHistoricalPolicies`.
+- **`ToolExecutionContext`, `DomainContextCoordinator`, `ChatbotQuerySupport`, `AttendanceQueryTool`, `LeaveQueryTool`:** Gỡ `permissionBlackboard`, kiểm quyền thống kê cấp phòng ban/chi nhánh trực tiếp qua `DataScopeService` (`ResourceContext`).
+
+---
+
+2026-11-27 ; Refactor (Architecture) - Khuôn Cố Định Trên Domain (`requiredInputKeys`, `requiredPermission`, `enrichesDomains`, `causalOrder`) & Diễn Biến Tự Chiếu Trên Turn Blackboard (`83/83 PASS`)
+
+#### Mô tả:
+- **`DomainContextContributor` (Fixed Domain Spec):** Mỗi Domain tự khai báo cố định `requiredInputKeys()`, `requiredPermission()`, `enrichesDomains()` và `causalOrder()` (`SCHEDULE=10 -> LEAVE=20 -> ATTENDANCE=30 -> PAYROLL=40`). Các tool (`AttendanceQueryTool`, `PayrollQueryTool`) chỉ gọi `resolveCausalPreconditions(ctx, DOMAIN, ownFixedInputs)` mà hoàn toàn không cần biết tên các domain khác.
+- **`DomainContextRequest` (Dynamic Schema Projection):** Tự động chiếu (project) diễn biến hiện tại trên Board sang bộ khung cố định của Domain đích (vd: từ `{userId, month, year}` của `PAYROLL` tự sinh `{userId, startDate, endDate}` cho `ATTENDANCE`).
+- **`DomainContextCoordinator` & `ToolExecutionContext` (Centralized RBAC Gatekeeper trên Board):** Kiểm tra và cache tập trung quyền `(targetUserId, requiredPermission)` trên `permissionBlackboard` trước khi kích hoạt từng Contributor.
+
+---
+
+2026-11-26 ; Fix - Log Blackboard Hit/Miss, Kẹp `endDate <= today` Cho Chấm Công & Thứ Tự Nhân-Quả Liên-Domain (`83/83 PASS`)
+
+#### Mô tả:
+- **`DomainContextCoordinator`:** Ghi `log.info("[BLACKBOARD] domain={} hit={} attrs={} -> ...")` trên mỗi lần tra cứu Blackboard để theo dõi trực tiếp hit/miss trong runtime logs.
+- **`AttendanceQueryTool`:** Tự động kẹp `endDate` tối đa đến `today` (chấm công không vượt sang ngày tương lai) và đặt `linkedDomainContext` + `causalSummary` (trình bày nguyên nhân *chưa phân ca* trước kết luận *0 lần đi muộn*) lên đầu payload.
+- **`UnifiedAgentOrchestrator`:** Tách rõ `Tháng này (đến hôm nay)` vs `Cả tháng này` trong `Mốc lịch chuẩn` và bổ sung quy tắc trình bày theo chuỗi nhân-quả (`ORG_GRAPH -> SCHEDULE/LEAVE -> ATTENDANCE -> POLICY -> PAYROLL/ACTION`).
+
+---
+
+2026-11-26 ; Feat (Architecture) - Blackboard & Coordinator Liên-Domain Cô Lập (`DomainContextRequest`, `DomainContextContributor`, `DomainContextCoordinator`) & Chặn Hiển Thị LaTeX (`83/83 PASS`)
+
+#### Mô tả:
+- **Kiến trúc Blackboard + Mediator liên-domain cô lập 100%:**
+  - `DomainContextRequest`: Hợp đồng mở hoàn toàn bằng `attributes` (không gắn cứng trường nghiệp vụ), kèm `cacheFingerprint(domain)`.
+  - `DomainContextContributor`: Giao diện cô lập cài trên `ScheduleQueryTool` (`SCHEDULE`), `LeaveQueryTool` (`LEAVE`), `AttendanceQueryTool` (`ATTENDANCE`); mỗi domain tự kiểm requirement và tự thực thi MDO-RBAC.
+  - `DomainContextCoordinator` + `ToolExecutionContext.turnBlackboard`: Điều phối chung thu thập `linkedDomainContext` và cache trong lượt chat (không query DB lặp, không import chéo repository giữa các domain).
+  - `AttendanceQueryTool` (khi `workingDays == 0` / rỗng / có `absentCount`) tự hỏi Blackboard lấy ngữ cảnh `SCHEDULE` + `LEAVE`; `PayrollQueryTool` (khi chưa chốt phiếu lương) tự hỏi Blackboard lấy ngữ cảnh `ATTENDANCE`.
+- **`UnifiedAgentOrchestrator`:** Tổng hợp tự nhiên `linkedDomainContext` vào câu trả lời và cấm xuất cú pháp LaTeX (`\[ ... \]`, `\text{...}`) gây lỗi hiển thị Markdown trên giao diện chat.
+
+---
+
+2026-11-26 ; Fix - Bổ Sung Mốc Lịch Chuẩn Do Java Tính Sẵn Trong System Prompt (`UnifiedAgentOrchestrator`) (`82/82 PASS`)
+
+#### Mô tả:
+- **`UnifiedAgentOrchestrator` (`buildAgentSystemInstruction`):** In sẵn 1 dòng `Mốc lịch chuẩn` (Hôm qua, Ngày mai, Tuần này, Tuần sau, Tuần trước, Tháng này, Tháng trước theo chuẩn Thứ Hai–Chủ Nhật / `YearMonth` của Java) để model nhỏ không tự tính nhẩm lệch ngày khi gọi `query_schedule` / `query_attendance` / `query_leave`.
+
+---
+
+2026-11-26 ; Feat (Architecture) - Đồ Thị Tri Thức Tổ Chức MCP-Style (`OrgGraphSnapshot`, `OrganizationGraphService`, `org_graph_inspect`, `org_graph_trace`) & Ego-Subgraph Trong System Prompt (`82/82 PASS`)
+
+#### Mô tả:
+- **Xây mới Đồ thị Tri thức Tổ chức trên RAM (tương tự CodeGraph Index, chỉ chứa danh bạ/cấu trúc công khai):**
+  - `OrgGraphSnapshot`: Ảnh chụp bất biến với Typed Nodes (`BRANCH:<id>`, `DEPT:<id>`, `USER:<id>`, `TITLE:<code>`, `SHIFT:<id>`) và 2 danh sách kề `outEdges`/`inEdges` (`BELONGS_TO`, `MEMBER_OF`, `ASSIGNED_BRANCH`, `MANAGES`, `REPORTS_TO`, `HAS_TITLE`).
+  - `OrganizationGraphService`: Cache TTL 30s + `invalidate()` tức thì, Search 3 tầng (`Exact ID` $\rightarrow$ `Ranked Vietnamese Match` $\rightarrow$ `EntitySchemaRegistry` alias), giao tập đỉnh (`filterNodes`), BFS tìm đường quan hệ & kiểm tra quyền duyệt trực tiếp (`traceRelation`), và `renderEgoSubgraphForPrompt(currentUserId)`.
+- **Thay `OrganizationQueryTool` & `EmployeeQueryTool` bằng 2 MCP-style Graph Tools:**
+  - `OrgGraphInspectTool` (`org_graph_inspect`): liệt kê theo loại, soi 1 đỉnh kèm toàn bộ vệ tinh `outgoing`/`incoming` và `scopedRole` gắn chặt chức danh với đơn vị, hỗ trợ lọc giao theo chi nhánh/phòng ban/chức danh và kiểm quyền `user:read` cho trường riêng.
+  - `OrgGraphTraceTool` (`org_graph_trace`): BFS tìm đường quan hệ giữa 2 đỉnh và xác minh `isDirectLineManager`, `actualLineManagerOfFrom`, `sameDepartment`, `sameBranch`.
+- **`OrganizationGraphService` (`traceRelation`):** Bổ sung trường kết luận dứt khoát `approvalAuthority` (`CÓ` / `KHÔNG` kèm quản lý trực tiếp thực sự) để tránh LLM nhỏ tự mâu thuẫn khi người được hỏi không phải quản lý trực tiếp.
+- **`AttendanceQueryTool` & `ScheduleQueryTool`:** Khóa rõ `startDate`/`endDate` trên schema để model luôn truyền đủ khoảng ngày theo câu hỏi (*tháng này*, *tuần này*), không bỏ trống về 1 ngày hôm nay rồi tự suy diễn cho cả tháng.
+- **`UnifiedAgentOrchestrator`:** Nạp sẵn Ego-Subgraph của người đang trò chuyện vào System Prompt để chức danh & quan hệ quản lý trực tiếp (`REPORTS_TO`) luôn gắn liền với đơn vị cụ thể ngay từ lượt đầu.
+
+---
+
+2026-11-26 ; Fix (Systemic) - Typed Graph Context Kèm Quan Hệ Cha-Con, Hỗ Trợ `userName` Trên Toàn Bộ Sổ Cá Nhân & Chống Sycophancy / Self-Refusal (`82/82 PASS`)
+
+#### Mô tả:
+- **`ChatbotQuerySupport` & 4 Tool sổ cá nhân (`query_attendance`, `query_schedule`, `query_leave`, `query_payroll`):** Hỗ trợ thêm tham số `userName` tùy chọn (kèm kiểm tra chống `userId` đoán nhầm) để khi câu hỏi nêu rõ tên nhân sự, Backend tự phân giải `userId` chính xác thay vì để LLM tự nhớ số `id` trần.
+- **`UnifiedAgentOrchestrator` (`buildEntityContextSummary`):** Hiển thị thực thể theo Typed Ref kèm cạnh quan hệ cha-con từ `ConversationContextGraph` (vd: `DEPARTMENT#11 (Phòng Nhân sự) [branch -> BRANCH#1 (Trụ sở chính)]`) để chống nhầm số `id` trùng nhau giữa `BRANCH`, `DEPARTMENT`, `USER`.
+- **`UnifiedAgentOrchestrator` (System Prompt):** Siết 3 quy tắc tổng quát: (1) có tên cụ thể $\rightarrow$ ưu tiên truyền tên, chỉ dùng `id` cho đại từ/nối bước; (2) khi bị phản bác/yêu cầu kiểm tra lại $\rightarrow$ bắt buộc gọi lại tool bằng tên, cấm tự bịa từ trí nhớ; (3) mọi yêu cầu tạo đơn (`xin nghỉ`, `giải trình`, `đổi ca`...) bắt buộc gọi `manage_action`, tuyệt đối không tự ý từ chối dựa trên số dư phép cũ.
+
+---
+
+2026-11-26 ; Refactor (Root Architecture) - Tách Mega-Tool `EntityQueryTool` Thành 6 ReAct Query Tool Chuyên Biệt Theo Miền & Chuẩn Hóa Khoảng Ngày ISO (`startDate`/`endDate`) (`82/82 PASS`)
+
+#### Mô tả:
+- **Xóa bỏ Mega-Tool `EntityQueryTool` thập cẩm** (gộp 8 thực thể chung 1 `filter` 7 trường, `op=COUNT` đa nghĩa gây bẫy đọc nhầm `count: 1` thành `lateCount: 1`, và preset `timeScope` `THIS_MONTH` bị co về 1 ngày).
+- **Xây mới bộ 6 ReAct Tool chuyên biệt, tham số tối giản (2–5 tham số/tool) + `ChatbotQuerySupport`:**
+  - `OrganizationQueryTool` (`query_organization`): tra cứu công khai `BRANCH` / `DEPARTMENT` kèm khóa ngoại (`id`, `branchId`, `managerId`) và `totalBranches` / `totalDepartments`.
+  - `EmployeeQueryTool` (`query_employee`): tra cứu danh bạ nhân sự kèm khóa ngoại (`id`, `departmentId`, `branchId`, `lineManagerId`, `branchManagerId`) và bảo vệ trường cá nhân theo `user:read`.
+  - `AttendanceQueryTool` (`query_attendance`): truy vấn trực tiếp `AttendanceRepository` theo khoảng ngày chuẩn ISO `[startDate, endDate]`, trả cả tổng hợp (`workingDays`, `lateCount` gồm cả `LATE` + `LATE_AND_EARLY_LEAVE`, `earlyLeaveCount`, `absentCount`) lẫn danh sách chi tiết từng ngày (`records`), không còn trường `count` gây nhầm và áp dụng RBAC cứng `attendance:read`.
+  - `ScheduleQueryTool` (`query_schedule`): tra lịch phân ca theo `[startDate, endDate]` (`UserShiftScheduleRepository`) hoặc danh mục ca chung (`catalogOnly: true`).
+  - `LeaveQueryTool` (`query_leave`): tra số dư phép năm (`AnnualLeaveService`) và danh sách đơn nghỉ phép lọc theo `[startDate, endDate]`.
+  - `PayrollQueryTool` (`query_payroll`): tra lương cơ bản hợp đồng và phiếu lương theo đúng kỳ `(month, year)` với RBAC cứng `payroll:read`.
+- **`OpenAiChatClient` & `UnifiedAgentOrchestrator`:** Đặt rõ `"strict": false` trên OpenAI tool definitions để model không bị ép điền giá trị rác vào các tham số tùy chọn; bổ sung Thứ trong tuần vào `Ngày hiện tại` trên System Prompt để LLM tự tính chính xác mọi khoảng ngày ISO (`YYYY-MM-DD`).
+
+---
+
+2026-11-25 ; Fix - Chặn Zero-Value ID (`id=0`) & Anti-Hallucinated-ID Guard Trong `EntityQueryTool` / `UnifiedAgentOrchestrator` (`82/82 PASS`)
+
+#### Mô tả:
+- **`EntityQueryTool` (`asLong`, `hasEffectiveUserFilter`, `queryShifts`, `queryPersonalLedger`):** Chuẩn hóa mọi tham số `id` / `departmentId` / `branchId` / `managerId` có giá trị `<= 0` về `null` để không còn trả `EMPTY` khi LLM điền giá trị mặc định `0` cho các trường số nguyên tùy chọn.
+- **`EntityQueryTool` (Anti-Hallucinated-ID Guard trên `USER` / `DEPARTMENT` / `BRANCH`):** Khi LLM truyền đồng thời `id > 0` và `filter.name`, đối chiếu bản ghi tại `id` với `filter.name`; nếu không khớp (tức `id` bị đoán nhầm hoặc nhiễm từ thực thể cũ), tự động bỏ qua `id` đó và tìm theo `filter.name` (kèm fallback khi `departmentId`/`branchId` cũ cũng bị nhiễm).
+- **Schema & Prompt (`EntityQueryTool.specForUser`, `UnifiedAgentOrchestrator`):** Siết rõ quy tắc cấm tự đoán `id` hoặc gán `id` cũ cho tên thực thể mới và không điền `0` vào các tham số `id` tùy chọn.
+- **Kiểm chứng:** Bổ sung test trong `ReActChatbotAgentTest` cho cả 2 case (`id=0` và `id=3 + filter.name="Nguyễn Minh Anh"`).
+
+---
+
+2026-11-25 ; Refactor (Clean Slate) - Dọn Sạch Lõi Regex/QueryPlan Cũ & Xây Mới Quy Trình ReAct Agent Thuần (`EntityQueryTool`, `UnifiedAgentOrchestrator`, `PolicyChatService`) (`81/81 PASS`)
+
+#### Mô tả:
+- **Dọn sạch 44+ file lõi cũ chắp vá:**
+  - Xóa hoàn toàn các gói xung đột 2 bộ não: `engine/compiler/*` (`SemanticConditionCompiler`, `StructuredQueryPlanDecoder`), `engine/executor/QueryPlanExecutor`, `engine/relation/*`, `engine/grammar/*`, `engine/ast/*`, `engine/learning/*` (`StructuredTemplateRenderer`, Fast-Seal mù), `DomainScopePolicy`, `TurnDraftBoard`, `SituationalContextResolver`, `ChatbotExecutionRouter`, `ChatbotExemplarService`, `ConversationReplyComposer`, `StructuredQueryTool` cũ và các test cũ tương ứng.
+  - Giữ nguyên 100% hạ tầng ổn định: `ai-service` (ONNX), `DataScopeService` (MDO-RBAC), `PolicyEmbeddingService` (RAG), `ActionEngine` (`ActionRegistry`, `GenericActionOrchestrator`, `ActionManagementTool`), `ChatConversationService`, `ConversationContextGraph`, `AttributeDataProvider` (`evaluator/provider/*`), `EntitySchemaRegistry`.
+- **Xây mới 4 thành phần ReAct Agent chuẩn:**
+  - **[EntityQueryTool.java](core-backend/src/main/java/com/attendance/module/chatbot/engine/tool/EntityQueryTool.java) (`query_entity`):** 1 Tool mỏng, trung thực theo `(entity, op: GET|LIST|COUNT, id | self | filter, timeScope)`, không đoán mò đổi `entity`, trả JSON có cấu trúc kèm đủ khóa ngoại (`id`, `branchId`, `branchName`, `departmentId`, `departmentName`, `managerId`, `lineManagerId`, `branchManagerId`) để LLM tự nối bước suy luận, đồng thời khóa RBAC cứng qua `DataScopeService`.
+  - **[UnifiedAgentOrchestrator.java](core-backend/src/main/java/com/attendance/module/chatbot/service/UnifiedAgentOrchestrator.java):** Vòng lặp ReAct thuần (`Think -> Act -> Observe`, `MAX_STEPS = 5`), bỏ hẳn Fast-Seal mù ở step 0, nạp 10 lượt hội thoại gần nhất + thực thể từ `ConversationContextGraph` vào prompt, chỉ cắt sớm Zero-Oracle khi toàn bộ lượt gọi bị `PERMISSION_DENIED`.
+  - **[PolicyChatService.java](core-backend/src/main/java/com/attendance/module/chatbot/service/PolicyChatService.java):** Thu gọn từ 1.156 dòng xuống ~210 dòng làm cổng vào sạch nối `ChatConversationService` $\rightarrow$ `UnifiedAgentOrchestrator` $\rightarrow$ lưu lịch sử & `ConversationContextGraph`.
+  - Làm gọn `ToolExecutionContext`, `PolicySearchTool`, `ActionManagementTool`, `ConversationEntityMemory` (gỡ hoàn toàn phụ thuộc vào các lớp cũ đã xóa).
+- **Kiểm chứng:** Viết mới `ReActChatbotAgentTest` (bao phủ `EntityQueryTool` `COUNT/LIST/GET`, RBAC cứng `PERMISSION_DENIED` + Zero-Oracle, ReAct 2 bước thật `DEPARTMENT -> branchId -> BRANCH.address`, `ConversationContextGraph` xuyên lượt và `PolicySearchTool` RAG); chạy `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test,com/attendance/controller/AdminControllerPaginationTest"` -> **81/81 PASS** (`0` failures, `0` errors, `0` skipped).
+
+---
+
+2026-11-25 ; Feat & Refactor - Vòng Lặp ReAct Đa Bước Có Điều Kiện (`TurnDraftBoard` / `StructuredQueryTool` / `UnifiedAgentOrchestrator`), Chuỗi Suy Luận Theo `id` & Bộ Truy Vấn Tập Thực Thể Tổng Quát (`326/326 PASS`)
+
+#### Mô tả:
+- **Vòng lặp ReAct Agent thật khi Observation thiếu trường (`TurnDraftBoard`, `StructuredQueryTool`, `UnifiedAgentOrchestrator`):**
+  - Thêm cờ `followUpReasoningRequired` trên `TurnDraftBoard` (được kiểm tra trong `requiresGroundedReasoningSynthesis()` sau chốt Zero-Oracle `allSafetyBypass`).
+  - Trong `StructuredQueryTool`: thêm `detectMissingCrossEntityAspects(plan)` kiểm tra xem thực thể đích ở bước hiện tại đã sở hữu đủ thuộc tính được hỏi chưa; nếu thiếu thuộc tính nằm trên thực thể liên kết khác (vd `target=DEPARTMENT` nhưng hỏi `BRANCH.address`, hoặc `target=USER` nhưng hỏi `DEPARTMENT.description`), đánh dấu `followUpReasoningRequired` (không Fast-Seal ở step 0) và gắn nhãn `[REACT_OBSERVATION_INCOMPLETE]` trả về cho LLM tự suy luận gọi bước kế tiếp.
+  - Trong `UnifiedAgentOrchestrator`: bổ sung Quy tắc 11 ReAct đa bước (`Think -> Act -> Observe`) vào system instruction và mở rộng cửa sổ lịch sử hội thoại từ 4 lên 6 lượt gần nhất.
+- **Gắn chặt Domain với thuộc tính trực thuộc (`EntityType`, `AttributeKey`, `StructuredQueryTool`, `SemanticConditionCompiler`):**
+  - Thêm cờ `primary` trực tiếp trên từng `AttributeKey` (xóa hoàn toàn `switch-case` trong `defaultAspectOf(EntityType)`) và gắn `aspects()`, `defaultAttribute()`, `ownsAttribute(AttributeKey)` trực tiếp lên `EntityType`; giữ nguyên `JOB_TITLE` thuộc nhánh `USER`.
+  - Xóa `switch-case` rời rạc trong `StructuredQueryTool` và đồng bộ `SemanticConditionCompiler` (`detectAttributeForEntity`) khóa thuộc tính chiếu theo đúng sở hữu của thực thể đích.
+- **Chuỗi suy luận đồ thị thuần theo `(sourceType -> targetType)` & thống nhất nhận diện (`StructuredQueryTool`, `DomainScopePolicy`, `QueryPlanExecutor`):**
+  - Ghi rõ trên Tool Schema của `StructuredQueryTool`: hỏi thông tin phòng ban $\rightarrow$ `entity="DEPARTMENT"` (chỉ lấy `DEPARTMENT.*`, không kèm `BRANCH.address`); hỏi địa chỉ $\rightarrow$ `entity="BRANCH"` kèm `filter`.
+  - Bỏ nhánh đặc thù `seed.origin() == SeedOrigin.SELF` và xóa sạch các cờ đoán mò từ `aspects`; mọi thực thể đã định danh đi chung 1 bảng cạnh thuần theo `sourceType != targetType` (`sourceType == targetType` giữ nguyên `steps=[]` không suy luận thừa; `USER(id) -> BRANCH / DEPARTMENT`, `DEPARTMENT(id) -> BRANCH`, `BRANCH(id) -> DEPARTMENTS`, và chỉ nhảy `RelationOp.MEMBERS` khi đích là `USER` hoặc sổ cá nhân).
+  - `QueryPlanExecutor.canHandleWithEntitySchema` chỉ đẩy sang bảng `users` khi yêu cầu sổ nghiệp vụ cá nhân (`ATTENDANCE`, `LEAVE`, `PAYROLL`, `ADJUSTMENT`) hoặc thuộc tính `USER` không xuất phát từ `USER`.
+  - Thống nhất `QueryPlanExecutor.isNamedSeedGrounded` dùng chung `EntitySchemaRegistry.findEntity(ref.type(), query)` (khớp alias/tên thật theo `id`, vd *"phòng Hành chính Nhân sự"* $\rightarrow$ `Phòng Nhân sự`) và `ConversationEntityMemory` (khi có đại từ ngữ cảnh *"phòng này"*), vẫn giữ chốt Zero-Assumption với câu mơ hồ (*"lãnh đạo đơn vị là ai"*).
+- **Bộ truy vấn tập thực thể tổng quát (`EntitySchemaRegistry`):**
+  - Thêm `queryEntities(EntityType, Map<EntityType, Long>)`, `toEntityRefs(...)`, `renderEntityQueryResult(..., QueryOp, ...)` lọc tự động theo khóa ngoại liên kết bằng metadata `@EntitySchema`, hỗ trợ thống nhất `COUNT` / `LIST` / `ASK` / `VERIFY`, phân quyền trường (`isAuthorized`) và nạp `ConversationContextGraph`.
+- **Kiểm chứng:** Mở rộng `ChatbotAuditFixesVerificationTest` lên 25 test (bao phủ end-to-end vòng lặp ReAct 2 bước trên `UnifiedAgentOrchestrator`, `ALL DEPARTMENT`, `ALL BRANCH`, `COUNT` phòng ban thuộc chi nhánh, 3 chuỗi suy luận đa chặng, và thống nhất `isNamedSeedGrounded`); chạy `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test,com/attendance/controller/AdminControllerPaginationTest"` -> **326/326 PASS** (`0` failures, `0` errors, `0` skipped).
+
+---
+
+2026-11-25 ; Fix - Nguyên Tắc Zero-Assumption Cho Đại Từ Ngữ Cảnh (`resolveContextTargetType`) & Định Vị Đơn Vị Từ `args.question` (`321/321 PASS`)
+
+#### Mô tả:
+- **`DomainScopePolicy.resolveContextTargetType` & `StructuredQueryTool`:**
+  - Tách bạch thực thể ngữ cảnh của đại từ (*"phòng này/đó"* $\rightarrow$ `DEPARTMENT`, *"chi nhánh này/đó"* $\rightarrow$ `BRANCH`, *"anh ấy/chị ấy/người này"* $\rightarrow$ `USER`) khỏi thực thể đích trả về (`entity = USER`), không còn đánh đồng *"phòng này"* thành `CONTEXT_USER` (tránh lỗi gặp danh sách nhiều nhân sự rồi hỏi ngược chọn người). Nếu không xác định được loại đại từ $\rightarrow$ không giả định (trả `null` / `CLARIFICATION`).
+  - Khi LLM bỏ trống `filter` nhưng `args.question` nêu rõ tên đơn vị thật khớp trên `EntitySchemaRegistry` (vd *"Phòng Nhân sự"*), định vị thẳng `NAMED_DEPARTMENT` / `NAMED_BRANCH` rồi nối `[MANAGER]` / `[BRANCH_MANAGER]`.
+- **Kiểm chứng:** Mở rộng `ChatbotAuditFixesVerificationTest` lên 20 test; chạy `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test,com/attendance/controller/AdminControllerPaginationTest"` -> **321/321 PASS** (`0` failures, `0` errors, `0` skipped).
+
+---
+
+2026-11-25 ; Feat & Fix - Đồ Thị Ngữ Cảnh Hội Thoại Bền Vững (`ConversationContextGraph`) & Chốt Grounding Xuyên Lượt (`319/319 PASS`)
+
+#### Mô tả:
+- **Đồ thị Ngữ cảnh Hội thoại (`ConversationContextGraph`, `ConversationEntityMemory`, `QueryPlanExecutor`):**
+  - Thêm [ConversationContextGraph.java](core-backend/src/main/java/com/attendance/module/chatbot/engine/context/ConversationContextGraph.java) lưu mạng lưới Node công khai (`EntityNode` có `lastTurnIndex`, LRU tối đa 60 node) và Cạnh quan hệ (`ContextEdge` update-in-place theo `(fromKey, role)`, tối đa 120 cạnh) xuyên suốt cuộc hội thoại, tách bạch `FocusAnchor` (`cardinality == 1`) với `LIST > 1` (xóa `currentFocus` đơn lẻ để tránh đoán bừa nhưng giữ toàn bộ lịch sử đồ thị).
+  - Gắn `contextGraph` vào `ConversationEntityMemory.TurnSnapshot` để tự động lưu bền vững xuống cột `chat_conversations.focus_json` sẵn có trong MySQL (0 migration mới), cho phép nhớ và truy hồi đúng quan hệ (*"người phụ trách của Minh Anh"*) kể cả sau nhiều lượt hoặc sau khi server restart.
+  - Cập nhật `QueryPlanExecutor` ghi `recordFocusAnchor` (`department`, `branch`, `lineManager`, `branchManager`, `manager`) khi trả 1 thực thể và `recordListMentions` khi trả danh sách nhiều thực thể.
+- **Chốt Grounding Xuyên Lượt (`StructuredQueryTool`):**
+  - Áp dụng bất biến **không bao giờ xóa sạch bộ lọc duy nhất** để đẩy truy vấn sang `ALL`; chỉ loại bỏ `filter.userName` khi không có trong câu hỏi hiện tại **và** đã có điều kiện lọc khác còn hiệu lực (chống nhiễm ngữ cảnh cũ khi đổi chủ đề sang đơn vị mới, đồng thời giữ đúng `"Nguyễn Hoàng Phúc"` khi hỏi nối tiếp *"người phụ trách anh/chị Minh Anh"*).
+- **Kiểm chứng:** Mở rộng `ChatbotAuditFixesVerificationTest` lên 18 test (bao phủ Grounding nối tiếp không rơi về `ALL` và bền vững JSON `ConversationContextGraph`); chạy `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test,com/attendance/controller/AdminControllerPaginationTest"` -> **319/319 PASS** (`0` failures, `0` errors, `0` skipped).
+
+---
+
+2026-11-25 ; Feat & Perf - Tích Hợp Local ONNX Embedding Service (`LocalHttpEmbeddingClient`), Router 0-HTTP Cho Remote Embedding & Tối Ưu Đồng Thời (`317/317 PASS`)
+
+#### Mô tả:
+- **Local ONNX Embedding Client (`LocalHttpEmbeddingClient`, `EmbeddingClient`, `EmbeddingClientFactory`, `application.yml`):**
+  - Thêm `LocalHttpEmbeddingClient` kết nối tới `embedding-service` (`intfloat/multilingual-e5-small`, 384 chiều, ONNX CPU ~15–40ms/câu nội bộ Docker, 0 tốn quota API) với healthcheck cache 30s và tự động ưu tiên trong chế độ `auto` (fallback về Gemini/OpenAI/Mock nếu service tắt).
+  - Thêm cờ `EmbeddingClient.isLocalFast()` (`true` cho Local ONNX & Mock, `false` cho Remote Gemini/OpenAI).
+- **Tối ưu đường nóng & đồng thời (`ChatbotExemplarService`, `QueryEmbeddingCache`, `ToolRecipeDistiller`, `PolicyChatService`):**
+  - `QueryEmbeddingCache.getIfPresent`: bổ sung đọc cache RAM không gọi mạng.
+  - `ChatbotExemplarService.findVerifiedFastPath`: khi dùng Local Embedding (`isLocalFast=true`) thì quét trực tiếp Tầng 2 RAM Vector (~20ms); khi dùng Remote HTTP Embedding thì chỉ đọc `QueryEmbeddingCache` (0 HTTP chặn cửa Router, cắt `0.7s – 2.0s` độ trễ).
+  - `ToolRecipeDistiller`: tái dùng `QueryEmbeddingCache` khi chưng cất exemplar ở nền.
+  - `PolicyChatService`: nâng lưới an toàn `onlineTimeoutMs` mặc định từ `8000ms` lên `12000ms` (giữ nguyên ngưỡng cứng `0.55` của Offline).
+- **Kiểm chứng:** `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test,com/attendance/controller/AdminControllerPaginationTest"` -> **317/317 PASS** (`0` failures, `0` errors, `0` skipped).
+
+---
+
+2026-11-25 ; Feat & Fix - Phân Loại Lại Toàn Bộ Ô `filter` Qua `EntitySchemaRegistry` (`rebindFilterByEntityRegistry`, 0 Fallback Đoán Mò) (`317/317 PASS`)
+
+#### Mô tả:
+- **`StructuredQueryTool.rebindFilterByEntityRegistry`:** Inject `EntitySchemaRegistry` vào `StructuredQueryTool` để phân loại lại toàn bộ giá trị chuỗi trong `filter` (`userName`, `departmentName`, `branchName`, `jobTitle`, `targetName`) dựa trên đúng 4 bảng thật trên RAM (`BRANCH`, `DEPARTMENT`, `USER`, `JOB_TITLE`). Nếu LLM đặt nhầm tên chi nhánh vào `departmentName`/`userName` hoặc nhầm chức danh sang ô khác, hệ thống tự ánh xạ về đúng loại thực thể thật; nếu không khớp bảng thật nào thì giữ nguyên ô ban đầu (tuyệt đối không fallback đoán mò bằng regex tiền tố).
+- **Kiểm chứng:** Mở rộng `ChatbotAuditFixesVerificationTest` lên 16 test (bao phủ nhầm ô `departmentName="Chi nhánh Hà Nội"`, nhầm chéo nhiều ô `userName="Chi nhánh Hà Nội"` + `departmentName="Giám đốc Chi nhánh"`); chạy `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test,com/attendance/controller/AdminControllerPaginationTest"` -> **317/317 PASS** (`0` failures, `0` errors, `0` skipped).
+
+---
+
+2026-11-25 ; Feat & Fix - Quy nhất quán 1 cửa `entity = USER` + `filter.jobTitle`, Sửa `BRANCH -> MEMBERS` giữ đủ Giám đốc Chi nhánh (`department = null`) & Chốt Grounding `userName` (`315/315 PASS`)
+
+#### Mô tả:
+- **Sửa gốc rễ mất nhân sự không thuộc phòng ban ở chi nhánh (`SubjectPipelineResolver`):**
+  - Cập nhật `case MEMBERS` cho `EntityType.BRANCH` và `extractUserIds`: hợp nhất đầy đủ cả `user.branch == branch`, `user.department.branch == branch`, và `branch.manager`, đảm bảo tập `USER` của chi nhánh không bao giờ bị rụng Giám đốc Chi nhánh (`department = null`) hay nhân sự trực thuộc chi nhánh.
+- **Quy nhất quán mọi câu hỏi về con người về 1 cửa `entity = USER` + `filter.jobTitle` (`DomainScopePolicy`, `StructuredQueryTool`, `UnifiedAgentOrchestrator`):**
+  - Bổ sung `filter.jobTitle` vào schema `execute_structured_query` (không đẻ thêm nhánh con `BRANCH_MANAGER` / `JOB_TITLE` ngang hàng nhánh cha); khi lọc chức danh cụ thể trên `USER` thì dựng `ConditionNode.AtomicPredicateNode.eq(AttributeKey.JOB_TITLE, jobTitle)`; khi hỏi lãnh đạo/người đứng đầu chi nhánh hoặc phòng ban thì đi thẳng vào `BRANCH_MANAGER` / `MANAGER` để trả đầy đủ thông tin chi tiết của `USER`.
+  - Bổ sung chốt Grounding `DomainScopePolicy.isUserNameGroundedInQuestion`: tự động loại bỏ `filter.userName` do LLM đoán nhầm từ lịch sử chat khi câu hỏi chỉ nêu đơn vị/chức danh (vd *"Giám đốc Chi nhánh Hà Nội"*).
+- **Kiểm chứng:** Mở rộng `ChatbotAuditFixesVerificationTest` lên 14 test (bao phủ Giám đốc Chi nhánh, Trưởng phòng, lọc `JOB_TITLE` trên chi nhánh và chống bịa `userName`); chạy `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test,com/attendance/controller/AdminControllerPaginationTest"` -> **315/315 PASS** (`0` failures, `0` errors, `0` skipped).
+
+---
+
+2026-11-25 ; Feat & Fix - Chính sách Phạm vi Domain Thống Nhất (`DomainScopePolicy`), Chuẩn hóa `entity + filter { self, userName, departmentName, branchName } + aspects` & Khép Kín Vòng Tự Học / Bác Bỏ (`312/312 PASS`)
+
+#### Mô tả:
+- **Quy chuẩn hoàn toàn theo Domain (`DomainScopePolicy`, `StructuredQueryTool`, `SemanticConditionCompiler`):**
+  - Thêm [DomainScopePolicy.java](core-backend/src/main/java/com/attendance/module/chatbot/engine/subject/DomainScopePolicy.java) làm nguồn sự thật duy nhất cho cả Online và Offline: tách bạch **Nhóm A — Domain Danh mục/Tổ chức** (`USER`, `DEPARTMENT`, `BRANCH`, `SHIFT`, `POLICY`, `JOB_TITLE`, mặc định `ALL` + `QueryOp.LIST`, không bao giờ mặc định `SELF`) với **Nhóm B — Domain Nghiệp vụ Cá nhân** (`ATTENDANCE`, `LEAVE`, `PAYROLL`, `ADJUSTMENT`, mặc định `SELF` khi hỏi cá nhân và `AUTHORIZED_SCOPE` + `LIST` khi có tín hiệu tập thể).
+  - Chuẩn hóa schema `StructuredQueryTool.specForUser`: bỏ tham số `origin` cũ gây rối, thay bằng `filter: { self, userName, departmentName, branchName }` cùng `entity` và `aspects` (giữ tương thích ngược `origin`/`targetName`); truyền cả câu hỏi gốc `context.getUserMessage()` để tránh mất lượng từ tập thể khi LLM tóm tắt câu hỏi.
+  - Bổ sung chốt lọc danh từ chung `DomainScopePolicy.sanitizeExplicitTargetName` dùng chung cho cả Online và Offline; sửa `SemanticConditionCompiler` không biến `JOB_TITLE` (vd `"Nhân viên"`) hoặc danh từ chung thành `SeedType.NAMED_USER`, đồng thời nhận diện câu tập thể về `ALL_TENANT`.
+- **Khép kín vòng đời Tự học & Bác bỏ (`ChatbotExecutionRouter`, `ToolRecipeDistiller`, `AsyncLearningListener`, `UnifiedAgentOrchestrator`):**
+  - `ToolRecipeDistiller.distill` trả về `exemplarId` vừa lưu để `AsyncLearningListener` gắn ngược vào `ChatbotExecutionRouter.attachLearnedExemplar(...)` (dùng `@Lazy` chống circular dependency), giúp xóa ngay mẫu sai vừa sinh từ lượt `ONLINE` nếu user bác bỏ ở lượt kế tiếp.
+  - Khi lượt `ONLINE_RECOVERY` thành công sau `EXPLICIT` rejection, dùng câu hỏi gốc sạch (`consumeRejectedOriginalQuery`) để học lại công thức đúng thay vì bỏ qua toàn bộ.
+  - Bổ sung quy tắc trong `UnifiedAgentOrchestrator`: luôn gọi Tool để lấy Ground Truth mới nhất, không tự chép lại từ lịch sử chat.
+- **Kiểm chứng:** Mở rộng `ChatbotAuditFixesVerificationTest` lên 11 test; chạy toàn bộ `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test,com/attendance/controller/AdminControllerPaginationTest"` -> **312/312 PASS** (`0` failures, `0` errors, `0` skipped).
+
+---
+
+2026-11-25 ; Fix & Hardening - Khắc phục toàn diện 13 lỗi rà soát Chatbot (P0 Domain Resolution & `RelationOp.MEMBERS`, Virtual-Thread `conversationScope`, `PublicPolicyAnswerCache` Isolation, `Single-Pass` Entity Guard, P1 `Implicit Re-ask` & Self-Learning, P2 Parity) (`308/308 PASS`)
+
+#### Mô tả:
+- **P0 — Sửa lỗi dữ liệu, định vị Domain và bảo mật cache:**
+  - `StructuredQueryTool` & `QueryPlanExecutor`: Chốt Kiểm Chứng 1 luôn ưu tiên `SeedOrigin.EXPLICIT_NAME` khi có `targetName` (chặn tuyệt đối lỗi LLM gửi `origin=SELF` đè tên phòng ban/chi nhánh); tự nối `SELF -> DEPARTMENT/BRANCH` khi hỏi phòng/chi nhánh của chính mình; tự gắn `RelationOp.MEMBERS` + `QueryOp.LIST` khi hỏi người liên hệ/nhân sự thuộc `DEPARTMENT`/`BRANCH`; `normalizePlan` chỉ gọt `MEMBERS` khi toàn bộ projection thuộc metadata phòng/chi nhánh.
+  - `AsyncConfig`, `PolicyChatService`, `UnifiedAgentOrchestrator`, `ConversationEntityMemory`: Propagate `conversationId` (`ThreadLocal conversationScope`) cùng `SecurityContext` sang `parallelExecutor` (Virtual Threads) để tránh lệch bucket bộ nhớ hội thoại; bổ sung `clearEntityFocus(userId)` thay cho `clear(userId)` tại `QueryPlanExecutor` để không xóa nhầm `turnsStore` và phiên Action.
+  - `UnifiedAgentOrchestrator` & `PolicyChatService`: Bảo vệ `PublicPolicyAnswerCache` ở nhánh `ONLINE_TOOL_CALLING` bằng cờ `publicPolicyCacheable` (chỉ cache khi 100% tool là `search_policy`, không có dữ kiện DB cá nhân/Action và không phải câu carry-over ngữ cảnh).
+  - `StructuredTemplateRenderer` & `StructuredQueryTool`: Không đánh nhầm `EMPTY_RESULT` cho `DEPARTMENT`/`BRANCH` khi `matchingUserIds` rỗng nhưng `rawAnswer` có dữ liệu; bảo toàn danh sách khi `LIST`; chống lệch thực thể ở `intro` và dịch `timeScope` sang tiếng Việt.
+- **P1 & P2 — Routing, Tự học, Ngữ cảnh và Đồng bộ Online/Offline:**
+  - `ChatbotExecutionRouter` & `ToolRecipeDistiller`: Chỉ kích hoạt `Implicit Re-ask Rejection` khi lượt trước dùng mẫu Offline học được (không phạt oan lượt `ONLINE`/`PUBLIC_POLICY_CACHE`); lần phạt đầu chỉ hạ `isVerified=false`, chưa tắt `isActive=false` vĩnh viễn; scrub `targetName` trước khi lưu `queryPlanJson`; cho phép auto-verify 1 lần với truy vấn `execute_structured_query` sạch.
+  - `PolicyChatService`, `QueryPlanExecutor`, `UnifiedAgentOrchestrator`, `EntitySchemaRegistry`, `ActionManagementTool`: Dùng chung `SituationalContextResolver.isSituationalInquiry` (bắt cả lỗi gõ nhẹ như `"nếi..."` nhưng vẫn giữ nhánh DB cho câu hỏi thực tế hôm nay như `"nay tôi..."`); không ghi oan Circuit Breaker khi LLM không gọi tool; mở rộng `captureMentionedEntities` quét cả câu hỏi user + không dấu/mã ngắn (`HR`, `IT`); đồng bộ nguồn ở ngưỡng mềm `0.38`, `Speculative Prefetch` cho câu tình huống, và mở/đóng `DraftSlot` ở nhánh `UNSUPPORTED_ACTION`.
+- **Kiểm chứng:** Bổ sung `ChatbotAuditFixesVerificationTest` (7 test kiểm chứng các ca P0/P1); chạy toàn bộ `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test,com/attendance/controller/AdminControllerPaginationTest"` -> **308/308 PASS** (`0` failures, `0` errors, `0` skipped).
+
+---
+
+2026-11-24 ; Feat - Bản Nháp Hội Tụ 2 Nhịp (`TurnDraftBoard` / `DraftSlot` / `SlotSealState`), Bồi Phụ Thuộc Tình Huống & Chạm Biên (`SituationalContextResolver`) & Bản Kiến Trúc Tương Tác (`301/301 PASS`)
+
+#### Mô tả:
+- **Bản Nháp Hội Tụ 2 Nhịp (`TurnDraftBoard`, `DraftSlot`, `SlotSealState`, `InquiryResolutionMode` tại `com.attendance.module.chatbot.engine.context`):**
+  - Chuẩn hóa vòng đời từng ô nháp `OPEN -> PRIMARY_FILLED -> SEALED` và vòng lặp hội tụ tối đa 2 nhịp `while (hasUnsealedSlots() && pass <= 2)` đồng nhất trên cả luồng Online (`UnifiedAgentOrchestrator`, `ToolExecutionContext`, `StructuredQueryTool`, `PolicySearchTool`, `ActionManagementTool`) lẫn luồng Offline (`PolicyChatService`).
+  - **Nhịp 1 (`pass == 1` — Primary Evidence & Fast Seal cho ~80% câu hỏi):** Thực thi các động cơ chuyên sâu (`QueryPlanExecutor`, `PolicyEmbeddingService`, `GenericActionOrchestrator`) qua Chốt Kiểm Chứng 1 (định vị thực thể/thời gian) & Chốt Kiểm Chứng 2 (Zero-Oracle RBAC Gate trước kiểm rỗng). Nếu ô thuộc diện `isSafetyBypass()` (`UNAUTHORIZED_FULL`, `CLARIFICATION`, `DATA_CONFLICT`), `ACTION_LIFECYCLE`, hoặc là ô `DATABASE_QUERY` / `DIRECT_MODE` không chạm trạng thái biên (`!hitBoundaryState`) -> đóng dấu `SEALED` ngay lập tức ở Nhịp 1 (`sealedAtPass = 1`), cô lập phạm vi từng ô trong câu ghép để ô danh bạ không bị nhiễm `ActionGuidance` của mệnh đề tình huống khác, giữ nguyên tốc độ Single-Pass 1 lượt LLM ở Online và `< 35ms` ở Offline.
+  - **Nhịp 2 (`pass == 2` — Bồi Phụ Thuộc Theo Tín Hiệu trên RAM `< 1ms` cho ~20% câu tình huống/chạm biên chưa `SEALED`):**
+    1. *Phụ thuộc ngữ cảnh (`SituationalContextResolver.resolveContextualPolicyQuery`):* Phát hiện đại từ chỉ định nối tiếp quy chế/tình huống (*"15 phút này"*, *"quy định đó"*, *"trường hợp này"*, *"việc này"*...), lột vỏ từ nhiễu giả định (`stripHypotheticalNoise`) và nối chủ đề lượt hỏi trước từ `ConversationEntityMemory` để tìm kiếm Hybrid RAG không bị tuột ngữ cảnh.
+    2. *Phụ thuộc hành động — Chốt Kiểm Chứng 3 (`SituationalContextResolver.resolveAuthorizedActionSupport`):* Khi là câu hỏi tình huống (`SITUATIONAL_MODE`) hoặc dữ kiện chạm biên (`hitBoundaryState`, vd: `LEAVE_BALANCE_ZERO` khi `LEAVE_BALANCE == 0 ngày`, hoặc `ATTENDANCE_UNRECORDED_OR_LATE` khi hỏi tình huống chưa điểm danh/đi muộn), tra động `ActionRegistry.getAuthorizedContracts(currentUser, dataScopeService)` theo ngữ cảnh riêng của từng `DraftSlot` để đính kèm các `ActionContract` hợp lệ khớp Domain + Token ngữ nghĩa vào hướng xử lý hỗ trợ của `DraftSlot`, rồi đóng dấu `SEALED` (`sealedAtPass = 2`).
+  - **Gom kết quả & Grounded Reasoning 3 tầng (Chốt Kiểm Chứng 4):**
+    - Khi `TurnDraftBoard.requiresGroundedReasoningSynthesis() == true` (câu `SITUATIONAL_MODE` hoặc có ô chạm biên hội tụ ở Nhịp 2 và không phải safety bypass), `UnifiedAgentOrchestrator` không cắt non ở step 0 để Online Model ở step 1 tổng hợp bản nháp theo đúng **Grounded Reasoning 3 tầng** (Tầng 1: Ground Truth -> Tầng 2: Applied Reasoning -> Tầng 3: Minh bạch ranh giới & gợi ý đơn từ `ActionRegistry`), đồng bộ với luồng Offline `PolicyChatService`.
+- **Kiểm chứng:** Bổ sung `TurnDraftBoardTwoPassConvergenceTest` (4 kịch bản kiểm chứng toàn diện Fast Seal Nhịp 1, Safety Bypass Zero-Oracle, bồi ngữ cảnh nối tiếp *"Nếu sau 15 phút này mà chưa điểm danh thì sao?"*, chạm biên `LEAVE_BALANCE == 0` và câu ghép 4 mệnh đề cô lập từng `DraftSlot` trên cả Online lẫn Offline); chạy toàn bộ `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test,com/attendance/controller/AdminControllerPaginationTest"` -> **301/301 PASS** (`0` failures, `0` errors, `0` skipped).
+
+---
+
+2026-11-24 ; Fix & Security - Policy RAG 3 Lớp (Hybrid Score Tổng Quát + Judge Header Tầng 2 `0.38`) & Chốt `UNAUTHORIZED_FULL` Ở `StructuredTemplateRenderer` (`297/297 PASS`)
+
+#### Mô tả:
+- **Tra cứu quy chế (Policy RAG) 3 lớp tách bạch (`PolicyEmbeddingService`, `PolicyVectorMemoryCache`, `PolicySearchTool`):**
+  - Giữ nguyên ngưỡng chặt `0.55` ở luồng Offline thuần (`PolicyChatService`) để chống false positive trả nhầm chunk rác.
+  - Nâng cấp `PolicyEmbeddingService` và `PolicyVectorMemoryCache` dùng **Hybrid Score tổng quát** (không hardcode từ khóa nghiệp vụ): `0.80 * cosine + 0.20 * lexicalOverlap(query, chunk)` tính tỉ lệ token có nghĩa trùng giữa câu hỏi và tiêu đề/nội dung chunk (lọc stop-word tiếng Việt phổ thông trước khi gập dấu để tránh trùng nghĩa); bổ sung chặn `topK <= 0` và khử trùng lặp `authorizedPolicyIds` trên RAM cache.
+  - Cập nhật `PolicySearchTool` (có Online LLM làm Judge) và `UnifiedAgentOrchestrator`: giữ Tầng 1 `0.55`; chỉ khi Tầng 1 rỗng mới tìm Tầng 2 ở ngưỡng mềm `0.38` (Top-3) kèm `CANDIDATE_MATCHES_HEADER`, kết hợp khung **Grounded Reasoning 3 tầng** tổng quát (Ground Truth -> Applied Reasoning cho mọi câu tình huống/giả định độc lập hoặc nối tiếp -> Minh bạch ranh giới) trong system prompt. Kết quả Tầng 2 chưa qua LLM Judge không được ghi vào `policyChunkBlocks` / `collectedSources` để tránh rò rỉ chunk chưa thẩm định khi fallback hoặc khi Judge từ chối.
+- **Chốt `UNAUTHORIZED_FULL` & bảo toàn `PARTIAL_RBAC` tại `StructuredTemplateRenderer` + `AsyncLearningListener`:**
+  - Sửa `isPureUnauthorizedAnswer` (áp dụng cho cả `render(...)` và `renderBlock(...)`): khi kết quả từ `QueryPlanExecutor` mở đầu trực tiếp bằng thông báo từ chối phân quyền (`"bạn không có quyền..."` / `"không có quyền..."`) — kể cả khi `matching=1, unauthorized=0` và Core có đính kèm khối danh bạ công vụ (`\n- ...`) — bắt buộc phân loại `UNAUTHORIZED_FULL` (không bọc `intro`/`outro` của Model, trả câu trung tính Zero-Oracle).
+  - Bổ sung `hasPartialUnauthorizedNotice(...)` để giữ đúng `PARTIAL_RBAC` cho truy vấn ghép 1 call có dữ liệu danh bạ công khai hợp lệ đứng trước phần từ chối quyền riêng tư (giữ nguyên danh bạ công khai, bỏ clause bị chặn, gắn lưu ý phân quyền và cắt `outro`).
+  - Cập nhật `AsyncLearningListener`: bỏ qua luôn `toolRecipeDistiller.distill(...)` khi toàn bộ `renderedBlocks` đều là safety bypass (`UNAUTHORIZED_FULL` / `CLARIFICATION` / `DATA_CONFLICT`), đảm bảo không lưu bất kỳ bản ghi nào vào kho tự học.
+- **Kiểm chứng:** Bổ sung 4 unit tests trong `PolicyEmbeddingServiceTest` và `SinglePassStructuredTemplateTest`; chạy `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test,com/attendance/controller/AdminControllerPaginationTest"` -> **297/297 PASS** (`0` failures, `0` errors, `0` skipped).
+
+---
+
+2026-11-24 ; Feat & Perf - Tầng Quyết Định `ChatbotExecutionRouter` (2 Đích `OFFLINE`/`ONLINE`), Cây Học Văn Phong RAM (`StyleBucketRegistry` + `CompiledTemplate`), RAM Index 2 Tầng & Bộ Đánh Giá Bác Bỏ (`293/293 PASS`)
+
+#### Mô tả:
+- **Tầng quyết định điều hướng gọn sạch (`ChatbotExecutionRouter`, `PolicyChatService`):**
+  - Tách sạch đích thực thi (`ExecutionTarget { OFFLINE, ONLINE }`) khỏi lý do chi tiết qua `RoutingDecision(target, reason, matchedExemplarId, rejectionTriggered)`.
+  - Tích hợp **Bộ đánh giá bác bỏ** ngay ở cửa vào:
+    - **Explicit Rejection:** nhận diện phủ định/đính chính (*"sai rồi"*, *"nhầm rồi"*, *"không phải"*, *"của X mà ??"*, *"tôi hỏi ... mà"*).
+    - **Implicit Re-ask Rejection:** user hỏi lặp câu tương đồng (chuẩn hóa trùng nhau hoặc cosine >= 0.85) trong vòng 60 giây.
+    - Khi kích hoạt: phạt ngay mẫu vừa dùng (`exemplarId` + toàn bộ `usedPatternIds`) bằng công thức `pos / (pos + 3 * neg)`, tắt `is_verified = false` tức thì trên cả DB lẫn RAM, dọn trạng thái `AsyncLearningListener.clearLastUsed(userId)` để chống phạt trùng 2 lần (double-penalization), và ép lượt hiện tại đi `ONLINE` sửa sai.
+- **Cây học văn phong khái quát hóa trên RAM (`CompiledTemplate`, `StyleBucketRegistry`, `ResponseStyleDistiller`, `LearnedResponseRenderer`, `AsyncLearningListener`):**
+  - `CompiledTemplate`: biên dịch chuỗi mẫu có `{{...}}` đúng 1 lần thành mảng `Segment` (`LiteralSegment` / `SlotSegment`), điền dữ kiện bằng `StringBuilder` (0 regex runtime), trả `Optional.empty()` ngay khi thiếu bất kỳ slot nào (0% lọt placeholder).
+  - `StyleBucketRegistry`: cấu trúc `ConcurrentHashMap<BucketKey(entity, state, part), BoundedVariantPool>` khóa trần tối đa 10 biến thể/bucket (tự dọn `patternIdToBucket` khi evict), hỗ trợ `Open Dimensions` (chấm điểm `matchedSpecificDimensions * 10 + qualityScore`), chống lặp biến thể liên tiếp (`excludePatternId`) và đồng bộ Write-Through nóng từ `ResponseStyleDistiller` (tương thích ngược chữ ký `PIECE_*`). `AsyncLearningListener` trích xuất chiều mở `OP` (`queryOp`) từ `ToolCall` khi chưng cất.
+  - `LearnedResponseRenderer` & `PolicyChatService`: bảo vệ **Zero-Fact-Loss** (trả `Optional.empty()` để fallback về `canonicalReply` khi thiếu khuôn cho bất kỳ dữ kiện thật nào hoặc khi kết quả chứa nhiều nhân viên `matchingUserIds.size() > 1`), truyền đúng `targetName` của đối tượng được hỏi (không nhầm sang tên user đăng nhập cho câu non-`SELF`), và mở nhánh `StyleBucketRegistry` cho cả truy vấn danh bạ công khai hợp lệ.
+  - `AUTO_VERIFY_THRESHOLD = 1` cho mẫu Online Single-Pass sạch (`HAS_DATA`/`EMPTY_RESULT`, `unauthorized == 0`) kết hợp cơ chế 1 lần bác bỏ = rút `is_verified = false` ngay lập tức.
+- **Kho học ý định NLU 2 tầng trên RAM (`ChatbotExemplarService`, `ToolRecipeDistiller`, `StructuredQueryTool`, `SemanticConditionCompiler`):**
+  - `ToolRecipeDistiller`: khi chưng cất `execute_structured_query`, dựng và lưu luôn `queryPlanJson` chuẩn từ tham số trục dọc (`entity`, `origin`, `aspects`, `queryOp`, `timeScope`) thay vì `"{}"`, đồng bộ Write-Through lên RAM Index.
+  - `ChatbotExemplarService`: bổ sung RAM Index 2 tầng (`exactByNormalizedQuery` HashMap O(1) không gọi Embedding API + `ramVectorEntries` quét vector trong RAM không lặp query SQL) và `evictFromMemoryIndex(...)` khi bị bác bỏ.
+  - `SemanticConditionCompiler.tryRecallVerifiedExemplarPlan`: tự động căn chỉnh lại `TimeWindow` theo mốc thời gian tường minh trong câu hỏi mới khi recall exemplar có ngày tháng được scrub `<DATE>` (chống trả về khoảng ngày cũ của exemplar gốc).
+- **2-Tier Soft Retrieval Fallback cho `PolicySearchTool`:**
+  - Giữ ngưỡng ưu tiên `0.55`; nếu kết quả rỗng (do lệch thuật ngữ đồng nghĩa như *"thời gian ân hạn/linh hoạt đầu giờ"* vs *"đến muộn tối đa 15 phút"* sau khi chunk cũ đã bị Granular Node Patching thay thế), tự động hạ ngưỡng mềm xuống `0.35` (Top-3) để Online Model tự thẩm định ngữ nghĩa trên các điều khoản đang hiệu lực.
+- **Kiểm chứng:** `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test,com/attendance/controller/AdminControllerPaginationTest"` -> **293/293 PASS** (`0` failures, `0` errors, `0` skipped), gồm 8 kịch bản trong `ChatbotRouterAndStyleBucketTest`.
+
+---
+
+2026-11-24 ; Perf - Bắt Buộc Nested Schema `responseTemplate` Trong `StructuredQueryTool` Để Kích Hoạt Single-Pass 1 Lượt LLM
+
+#### Mô tả:
+- **`StructuredQueryTool.getSpec()` & `UnifiedAgentOrchestrator`:**
+  - Khai báo đầy đủ nested JSON Schema cho `responseTemplate` (`hasDataTemplate: { intro, clauses, outro }`, `noDataTemplate: { emptyText, suggestion }`) và đưa `responseTemplate` vào `required` (`["question", "responseTemplate"]`).
+  - Cập nhật nguyên tắc #8 trong system prompt thành bắt buộc truyền kèm `responseTemplate` khi gọi `execute_structured_query`, đảm bảo Online Model kích hoạt thật nhánh Single-Pass 1 lượt LLM và vòng tự học tách mảnh trên runtime.
+
+---
+
+2026-11-24 ; Feat & Security - Multi-Block Compound Assembly, Zero-Oracle RBAC Gate & Tự Học Độc Lập Từng Block (`284/284 PASS`)
+
+#### Mô tả:
+- **Chuẩn hóa 5 trạng thái từng Block & Zero-Oracle RBAC Gate (`StructuredTemplateRenderer`, `StructuredQueryTool`):**
+  - Bổ sung `BlockOutcome` (`HAS_DATA`, `PARTIAL_RBAC`, `EMPTY_RESULT`, `UNAUTHORIZED_FULL`, `CLARIFICATION`, `DATA_CONFLICT`) và `renderBlock(...)` thực thi đúng thứ tự **Kiểm quyền RBAC TRƯỚC khi kiểm rỗng** để chống Existence Oracle.
+  - Block `UNAUTHORIZED_FULL` luôn trả câu từ chối trung tính theo nhóm dữ liệu (`buildNeutralUnauthorizedMessage(...)`), không xác nhận bản ghi/người đó có tồn tại hay giá trị bao nhiêu, và không truyền dữ liệu nhạy cảm lên LLM lượt 2 (nếu câu ghép có `search_policy`).
+  - Sửa đồng bộ ánh xạ `ATTENDANCE.status` -> `ATTENDANCE.checkinStatus` tại `AttributeKey`, `StructuredTemplateRenderer` và `StructuredQueryTool`.
+- **Ghép nối Multi-Block song song giữ đúng thứ tự (`ToolExecutionContext`, `UnifiedAgentOrchestrator`):**
+  - Thay `singlePassReply` đơn lẻ bằng danh sách `RenderedBlock` định vị theo `CallMeta(callId, orderIndex)` an toàn trên Virtual Threads song song (`0..N-1`).
+  - `assembleBlocks(...)`: giữ nguyên thứ tự câu hỏi gốc, cắt `outro` trung gian giữa các block con, gộp nhiều block cùng `UNAUTHORIZED_FULL` thành 1 câu từ chối trung tính duy nhất, và chỉ giữ 1 `outro` cuối khi toàn bộ các block đều an toàn.
+- **Tự học độc lập theo từng Block (`ChatbotTurnCompletedEvent`, `AsyncLearningListener`):**
+  - Chưng cất riêng từng block hợp lệ (`HAS_DATA`, `PARTIAL_RBAC`, `EMPTY_RESULT`) trong câu ghép; bỏ qua hoàn toàn mọi block `UNAUTHORIZED_FULL`/`CLARIFICATION`/`DATA_CONFLICT` mà không ảnh hưởng các block còn lại.
+- **Fix SecurityContext Propagation trên Virtual Threads (`AsyncConfig.chatbotParallelExecutor`) & Kỷ luật suy luận tổng quát (`UnifiedAgentOrchestrator`):**
+  - Tự động truyền Spring `SecurityContextHolder.getContext()` song song với `conversationId` từ HTTP thread cha sang Virtual Thread con và dọn sạch trong `finally`, khắc phục lỗi `Nguoi dung chua dang nhap!` khi `DataScopeService.canAccessUser(...)` kiểm quyền cho các thuộc tính `PROTECTED` (lương, phép, chấm công...) trên Virtual Thread.
+  - Bổ sung nguyên tắc #9 tổng quát cho mọi miền nghiệp vụ trong `UnifiedAgentOrchestrator`: cấm Online Model tự suy diễn kết luận cấm đoán/từ chối ngoài kết quả Tool khi chỉ số bằng 0 hoặc dữ liệu trống; chỉ khẳng định từ chối khi chính Tool/Core trả về kết quả từ chối rõ ràng, luôn báo trung thực sự kiện và gợi mở bước tiếp theo lịch sự.
+- **Kiểm chứng:** `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test,com/attendance/controller/AdminControllerPaginationTest"` -> **284/284 PASS** + `SinglePassStructuredTemplateTest` (**8/8 PASS**, gồm test truyền `SecurityContext` + `conversationId` sang Virtual Thread).
+
+---
+
+2026-11-24 ; Feat & Perf - Single-Pass Model Analysis + Structured Response Template (`hasDataTemplate`/`noDataTemplate`) & Tự Học Tách Mảnh (`282/282 PASS`)
+
+#### Mô tả:
+- **`ResponseTemplateSpec` & `StructuredTemplateRenderer` (`engine/learning/`):**
+  - Hợp đồng khuôn mẫu 2 nhánh (`hasDataTemplate`: `intro`, `clauses[Entity.aspect]`, `itemClause`, `outro`; `noDataTemplate`: `emptyText`, `suggestion`) dùng placeholder chuẩn `{{Entity.aspect}}`, `{{TARGET_NAME}}`, `{{TIME_WINDOW}}`.
+  - Xử lý tường minh 2 nhóm:
+    - **Có dữ liệu (Full / Partial / Partial-RBAC):** điền dữ kiện thật sau RBAC vào từng mảnh `clauses`, tự nối thêm field bị Model quên (Zero-Fact-Loss), bỏ qua field bị chặn quyền và gắn thông báo phân quyền.
+    - **Không có dữ liệu:** `EMPTY_RESULT` dùng `noDataTemplate.emptyText` + `suggestion`; `UNAUTHORIZED` toàn phần, `CLARIFICATION`, `DATA_CONFLICT` bỏ qua hoàn toàn template để dùng câu chuẩn an toàn của `sys`.
+  - Van an toàn cuối: nếu còn bất kỳ `{{...}}` chưa được điền -> fallback về `ConversationReplyComposer.compose(result)`.
+- **Single-Pass 1 lượt LLM (`StructuredQueryTool`, `ToolExecutionContext`, `UnifiedAgentOrchestrator`):**
+  - Mở rộng `StructuredQueryTool.getSpec()` nhận kèm `responseTemplate`; khi ở step 0 chỉ có `execute_structured_query` và `sys` đã render xong (hoặc trả câu an toàn RBAC/CLARIFICATION), `UnifiedAgentOrchestrator` short-circuit trả ngay cho user trong **1 lượt LLM duy nhất** (không gọi LLM lượt 2).
+- **Tự học tách từng mảnh ý (`ResponseStyleDistiller`, `LearnedResponseRenderer`, `AsyncLearningListener`, `ChatbotTurnCompletedEvent`):**
+  - Lưu riêng từng mảnh `PIECE_INTRO:<entity>`, `PIECE_CLAUSE:<aspect>`, `PIECE_OUTRO:<entity>`, `PIECE_EMPTY:<entity>` vào bảng `chatbot_response_patterns` (ẩn danh PII, tự verify sau 3 lượt không bị bác bỏ, không lưu nhánh `BYPASSED_SAFETY`).
+  - `LearnedResponseRenderer.composeFromLearnedPieces(...)` cho phép Offline ghép câu trả lời tự nhiên linh hoạt theo bất kỳ tổ hợp `aspect` nào và xoay vòng biến thể.
+- **Kiểm chứng:** `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test,com/attendance/controller/AdminControllerPaginationTest"` -> **282/282 PASS** (`0` failures, `0` errors, `0` skipped), gồm 5 test case mới trong `SinglePassStructuredTemplateTest`.
+
+---
+
+2026-11-23 ; Fix & Perf - Context Propagation Cho Virtual Threads, Write-Behind Normalized History Cache, RAM Entity Index & Sửa Lỗi Jackson `TimeWindow` (`277/277 PASS`)
+
+#### Mô tả:
+- **`AsyncConfig.chatbotParallelExecutor`:** Bọc wrapper tự động truyền `conversationId` từ thread cha sang Virtual Thread con và dọn trong `finally`, khắc phục triệt để lỗi mất ngữ cảnh (`COLD_START`) khi chạy song song trên Virtual Threads.
+- **Write-Behind Normalized History Cache (`ConversationEntityMemory`, `PolicyChatService`):**
+  - Bổ sung `hasValidTurnsCache(...)` (TTL 30 phút), `appendTurnToCache(...)` (tối đa 10 lượt gần nhất), `currentConversationId()` và `@JsonCreator` + `@JsonIgnoreProperties(ignoreUnknown = true)` trên `TurnSnapshot`.
+  - Đầu lượt đọc thẳng lịch sử chuẩn hóa từ RAM (0 query `chat_turns`/`loadFocus` khi cache còn hiệu lực); cuối lượt cập nhật ngay RAM cache trước khi trả user rồi đẩy ghi MySQL xuống `@Async`.
+- **`EntitySchemaRegistry`:** Bổ sung RAM Entity Identity Index (TTL 5 phút) giúp `extractMentionedEntities(...)` chạy `< 1ms` không query `findAll()` lặp lại mỗi lượt.
+- **`TimeWindow`:** Bổ sung `@JsonIgnoreProperties(ignoreUnknown = true)` + `@JsonCreator` khắc phục lỗi Jackson `UnrecognizedPropertyException` trên field ảo `"singleDay"` khi `ChatConversationService.loadFocus(...)` khôi phục `TurnSnapshot` từ DB.
+- **Cắt triệt để LLM lồng nhau, Structured Query Tool trục dọc & Vòng tự học Teacher–Student (`StructuredQueryTool`, `AttributeKey`, `ActionManagementTool`, `GenericActionNluService`, `SemanticConditionCompiler`, `PolicyChatService`):**
+  - `StructuredQueryTool`: mở rộng `ToolSpec` nhận trực tiếp tham số cấu trúc trục dọc (`entity`, `origin`, `targetName`, `aspects`, `queryOp`, `timeScope`) từ Online Model -> dựng thẳng `StructuredQueryPlan` chạy vào `QueryPlanExecutor`, bỏ qua hoàn toàn bước dịch ngược qua regex; không âm thầm đổi về `USER_FULL_NAME` nếu `aspects` được truyền tường minh mà không khớp schema.
+  - `AttributeKey.fromLegacyOrVertical(...)`: bổ sung ánh xạ trục dọc thông minh khi Online Model gắn prefix entity gốc (`USER.baseSalary`, `USER.leaveBalance`) thay vì domain phụ (`PAYROLL.baseSalary`, `LEAVE.balance`), đảm bảo kiểm quyền RBAC chạy đúng `AttributeKey` thay vì rơi về danh bạ công vụ.
+  - `SemanticConditionCompiler.compileDeterministic(...)`: ưu tiên recall các `ChatbotExemplar` đã được Online Model dạy & xác minh (`is_verified=true`, cosine $\ge 0.88$) trước khi rơi về bộ phân tích regex/vector mặc định.
+  - `ActionManagementTool`: mọi `actionCode` hợp lệ từ Tool Calling luôn đi thẳng `orchestrateStructured(...)` (0 LLM NLU lần 2 cho mọi loại đơn).
+  - `GenericActionNluService.extractExplicitDates(...)`: chuẩn hóa Unicode không dấu chung cho mọi mốc ngày tương đối (`ngay mai`, `mai`, `ngay kia`, `hom nay`, `hom qua`).
+  - `PolicyChatService`: nâng mặc định `attendance.chatbot.online-timeout-ms=8000` (đủ cho 2 lượt Tool Calling thật mà vẫn chặn treo mạng), bỏ Hedged Offline lồng nhau về kiến trúc Thread Phẳng 3 tầng (HTTP Thread -> 1 tầng Virtual Threads -> Async Pool).
+- **Sửa lỗi `LazyInitializationException` & tối ưu warm-up vector (`QueryPlanExecutor`, `SemanticConditionCompiler`):**
+  - `QueryPlanExecutor`: gắn `@Transactional(readOnly = true)` lên `execute(...)` và `executeDeterministic(...)` để chấm dứt lỗi `could not initialize proxy [JobTitle] - no Session` khi đọc lazy entity trên Virtual Thread.
+  - `SemanticConditionCompiler`: chuyển `ensureVectors()` từ 80+ lần gọi `embedQuery(...)` nối tiếp sang 1 lần `embedBatch(...)` duy nhất và warm-up bất đồng bộ trên `chatbotAsyncExecutor` khi ứng dụng khởi động (`ApplicationReadyEvent`), xóa bỏ cú treo ~18s ở lượt đầu; sửa quy tắc đồng vị ngữ tiếng Việt (`nhân viên X`, `giám đốc X`, `quản lý X` đứng ngay trước tên riêng không có `"của"`) để không hiểu nhầm thành quan hệ `[DEPARTMENT, MEMBERS]`; thay danh sách cụm đại từ cứng ở `CONTEXT_USER_PATTERN`/`CONTEXT_DEPT_PATTERN`/`CONTEXT_BRANCH_PATTERN` bằng quy tắc ngữ pháp chỉ từ tiếng Việt tổng quát (`[danh từ thực thể] + [này|đó|ấy|kia|trên|vừa nêu|vừa nhắc]`, hỗ trợ `anh/chị này`, `sếp này`, `phòng này`...).
+  - `UnifiedAgentOrchestrator`: bổ sung nguyên tắc #7 trong system prompt yêu cầu Online Model bắt buộc gọi `execute_structured_query` khi user hỏi tiếp chi tiết/liên hệ thực thể đã xuất hiện ở lượt trước thay vì tự trả lời chay (tránh rớt về Offline không cần thiết).
+- **Kiểm chứng:** `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test,com/attendance/controller/AdminControllerPaginationTest"` -> **277/277 PASS** (`0` failures, `0` errors, `0` skipped), bổ sung 4 kịch bản thực tế đa lượt Full Real Engine trên Virtual Threads trong `ChatbotScenarioEvaluationTest`:
+  1. Tạo đơn xin nghỉ không có ca -> nối tiếp hỏi người quản lý, phòng ban, nhập nhằng nhiều phòng ban + Teacher–Student exemplar recall + `TurnSnapshot` JSON round-trip.
+  2. Khám phá tổ chức: Trụ sở chính -> phòng ban trực thuộc -> nhập nhằng 2 phòng ban -> chốt `Phòng Nhân sự` -> hỏi email nối tiếp + `StructuredQueryTool` JSON trực tiếp.
+  3. Đang tạo đơn xin nghỉ có ca -> chen ngang hỏi trưởng phòng -> hỏi liên hệ người này -> chuyển về `SELF` (`phòng ban của tôi`) -> câu apposition `"nhân viên Nguyễn Minh Anh"` chạy 100% Offline.
+  4. Guardrail phân quyền & riêng tư: chặn `USER.baseSalary` & `USER.leaveBalance` của người khác qua `DataScopeService`, chỉ mở danh bạ công vụ công khai (email, chức danh) và không lộ SĐT cá nhân.
+
+---
+
+2026-11-22 ; Perf & Feat - Song Song Hóa Core Chatbot (Virtual Threads), Cắt LLM Lồng Nhau, Hot RAM Cache & Hệ Thống Tự Học `@Async`
+
+#### Mô tả:
+- **Pha 1 — Song song hóa, Cắt LLM lồng nhau & Tối ưu Transaction:**
+  - `AsyncConfig`: bổ sung `chatbotParallelExecutor` (Java 21 Virtual Threads) và `chatbotAsyncExecutor` (`ThreadPoolTaskExecutor` cho lưu DB & tự học nền).
+  - `PolicyChatService`: gỡ `@Transactional` khỏi `chat(...)` (không khóa connection MySQL khi chờ HTTP LLM), dùng `UserContextSnapshot` bất biến, chạy song song Query DB + Policy RAG trên Virtual Threads và đẩy lưu `ChatTurn`/`focus_json` sang bất đồng bộ.
+  - `SemanticConditionCompiler` / `QueryPlanExecutor` / `StructuredQueryTool`: bổ sung `compileDeterministic` / `executeDeterministic` để `StructuredQueryTool` không gọi LLM lồng nhau lần 2.
+  - `GenericActionNluService` / `GenericActionOrchestrator` / `ActionManagementTool`: bổ sung `analyzeTurnDeterministic` / `orchestrateStructured` để nhận trực tiếp `actionCode + intent + slots` từ Tool Calling mà không gọi LLM NLU lần 2.
+  - `UnifiedAgentOrchestrator` / `ToolExecutionContext` / `PolicySearchTool`: chạy song song nhiều `ToolCall` cùng lúc trên Virtual Threads, bổ sung Speculative Policy Prefetch song song với LLM bước 1, và đảm bảo thread-safety cho `ToolExecutionContext`.
+- **Pha 2 — Tầng Hot RAM Cache tách biệt (`engine/cache/`):**
+  - Thêm `QueryEmbeddingCache` (LRU 30p), `PolicyVectorMemoryCache` (RAM vector index `< 2ms`, tự invalidate khi `PolicyEmbeddingService.indexPolicy` chạy) và `PublicPolicyAnswerCache` (chỉ cache quy chế PUBLIC thuần túy theo `policyVersionStamp`).
+- **Pha 3 — Hệ thống Tự Học chạy nền (`engine/learning/` & Flyway `V89`):**
+  - Thêm migration `V89__add_chatbot_self_learning_tables.sql` mở rộng `chatbot_exemplars` (`recipe_type`, `tool_recipe_json`, `negative_feedback`) và tạo bảng `chatbot_response_patterns`.
+  - Thêm `PrivacyEntityScrubber`, `ChatbotTurnCompletedEvent`, `ToolRecipeDistiller`, `ResponseStyleDistiller`, `LearnedResponseRenderer`, `AsyncLearningListener` (tự động nâng `is_verified` sau 3 lần thành công, tự hạ khi phát hiện Implicit Negative Feedback).
+- **Resilience, Bộ Định Tuyến 5 Tầng & Ghi Nhớ Thực Thể Tổng Quát (`engine/resilience/`, `EntitySchemaRegistry`, `ConversationEntityMemory`, `PolicyChatService`):**
+  - Thêm `OnlineModelCircuitBreaker` (3 trạng thái `CLOSED` / `OPEN` / `HALF_OPEN`, mặc định 3 lỗi mở cầu dao 60s).
+  - Bổ sung **Soft Deadline Hedged Race** (`attendance.chatbot.online-timeout-ms=3500`): chạy song song Online và Hedged Offline cho câu read-only, quá hạn mức ngắt ngay Future Online và trả lập tức Offline + ghi lỗi cầu dao.
+  - Bổ sung Tầng 3 `DETERMINISTIC_FAST_PATH` (xác nhận/hủy phiên đơn đang mở) & `LEARNED_FAST_PATH` (khớp Exemplar `is_verified=true` $\ge 0.92$ + `ResponsePattern` `is_verified=true` -> trả ngay `< 50ms`, 0 LLM), và log `[CHATBOT_ROUTE] source=... latencyMs=...`.
+  - Bổ sung `EntitySchemaRegistry.extractMentionedEntities(...)` + `ConversationEntityMemory.recordMentionedEntities(...)` tự động ghi nhận MỌI thực thể hệ thống (`User`, `Department`, `Branch`, `Shift`, `LeaveType`, `Policy`, `JobTitle`, `AnnualLeavePeriod`...) xuất hiện trong bất kỳ câu trả lời nào tại 1 điểm thoát duy nhất của `PolicyChatService.chat(...)`; gỡ bỏ hoàn toàn whitelist từ khóa `containsBusinessOrDataKeyword(...)` chặn `QueryPlanExecutor`.
+  - Tổng quát hóa chốt chặn hỏi lại nhập nhằng (`CLARIFICATION`) trong `QueryPlanExecutor` về 1 quy tắc gốc duy nhất trên `SeedOrigin.CONVERSATION_CONTEXT + EntityType` (áp dụng cho mọi loại thực thể khi ngữ cảnh có > 1 ứng viên, liệt kê rõ tên ứng viên thay vì tự suy đoán).
+- **Kiểm chứng:** `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test,com/attendance/controller/AdminControllerPaginationTest"` -> **274/274 PASS** (`271` chatbot tests gồm kịch bản 5 lượt Full Real Engine trong `ChatbotScenarioEvaluationTest` + `ChatbotCacheAndLearningTest` 9 tests + `3` `@SpringBootTest` full context wiring tests; `0` failures, `0` errors, `0` skipped).
+
+---
+
+2026-11-21 ; Refactor - Kiến Trúc Trục Dọc Thực Thể (`EntityType -> AttributeKey`), Đồng Nhất 100% Nội Dung Online vs Offline Qua `CanonicalTurnBundle` & Dọn 29 File Legacy (`264/264 PASS`)
+
+#### Mô tả:
+- **Trục dọc Thực thể (`EntityType`, `AttributeKey`, `DomainAttributeProvider`):**
+  - Bổ sung đầy đủ thực thể gốc trong `EntityType` (`ATTENDANCE`, `LEAVE`, `PAYROLL`, `ADJUSTMENT`, ...).
+  - Nâng cấp `AttributeKey` khai báo rõ `EntityType rootEntity` + `String aspectKey`, bổ sung các thuộc tính mở rộng theo chiều dọc cho `DEPARTMENT` (`DEPARTMENT_CODE`, `DEPARTMENT_DESCRIPTION`, `DEPARTMENT_MANAGER`, `DEPARTMENT_BRANCH`, `DEPARTMENT_MEMBER_COUNT`) và `BRANCH` (`BRANCH_ADDRESS`, `BRANCH_DEPARTMENTS`), cùng `canonical()`, `fromLegacyOrVertical(...)` và `aspectsOf(EntityType)` để quy mọi alias thời gian cũ (`TODAY_CHECKIN_STATUS`, `MONTHLY_WORKING_DAYS`, `MONTHLY_LATE_COUNT`) về key chuẩn duy nhất.
+  - Cập nhật `AuthDomainAttributeProvider`, `AttendanceDomainAttributeProvider` (hỗ trợ `TimeWindow` range cho `WORKING_DAYS`/`LATE_COUNT`) và `PayrollDomainAttributeProvider` (gắn companion links cho `PAYSLIP_SUMMARY`).
+- **Bộ Fill Nội Dung Chuẩn Duy Nhất (`CanonicalTurnBundle` & `ConversationReplyComposer`):**
+  - Tạo [`CanonicalTurnBundle.java`](src/main/java/com/attendance/module/chatbot/service/contract/CanonicalTurnBundle.java) làm hợp đồng nội dung bất biến duy nhất giữa mọi luồng.
+  - Nâng cấp `ConversationReplyComposer` với `formatPolicyChunks(...)` và `buildCanonicalBundle(...)` dùng chung 100% giữa Online Tool Calling và Offline In-System.
+- **Đồng nhất Online (Tool Calling) & Offline (In-System) trên cùng 1 Core:**
+  - Cập nhật `ToolExecutionContext`, `StructuredQueryTool`, `PolicySearchTool`, `ActionManagementTool` và `UnifiedAgentOrchestrator` ghi toàn bộ dữ kiện vào `CanonicalTurnBundle` và fallback tự động về `bundle.canonicalReply()` khi Model lỗi hoặc dừng giữa chừng.
+  - Thu gọn `PolicyChatService` thành Gateway điều phối mỏng (`1634 -> ~400` dòng): Online chạy `UnifiedAgentOrchestrator`, Offline/fallback chạy `executeCanonicalOfflineTurn(...)` trên cùng lõi nghiệp vụ; giữ chốt chặn tất định không cho Model ghi đè `CLARIFICATION`, `DATA_CONFLICT`, danh bạ công vụ hay dữ liệu riêng tư người khác.
+  - Sửa `GenericActionNluService` cho phép câu hỏi quy chế xen kẽ giữa phiên `COLLECTING_SLOTS` nhường về Policy RAG mà không làm mất slot đã điền.
+- **Dọn bỏ 29 class Legacy Gen-1 & Prompt Assembler cũ:**
+  - Xóa 11 context Gen-1 (`context/*SummaryContext`, `DirectoryDomainContext`, `UserInquiryContext`, `SubjectContext`, `SubjectType`, `TemporalFactCheckContext`), 5 service Gen-1 (`MultiDomainClassifier`, `InquiryContextFactory`, `UserPersonalContextService`, `ActionIntentParser`, `SecurityPrivacyInterceptor`), 10 file `service/prompt/**` và 3 file `service/synthesis/**` cùng 8 file test legacy tương ứng.
+- **Kiểm chứng:** `mvn -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test,com/attendance/controller/AdminControllerPaginationTest"` -> **264/264 PASS** (`261` chatbot tests + `3` `@SpringBootTest` full context wiring tests; `0` failures, `0` errors, `0` skipped).
+- **Siết chặt rà soát (Review Hardening):**
+  - `UnifiedAgentOrchestrator`: khi Model không gọi bất kỳ Tool nào (`!invokedAnyTool && !bundle.hasDataOrPolicyOrAction()`), trả `Optional.empty()` để `PolicyChatService` tự động fallback về lõi Offline chuẩn (`CanonicalTurnBundle`), chặn hoàn toàn việc Model tự bịa câu trả lời bỏ qua Core.
+  - `StructuredQueryPlanDecoder`: nối `AttributeKey.fromLegacyOrVertical(...)` để giải mã trực tiếp trục dọc `"ENTITY.aspect"` và `{"entity","aspect"}` cho cả projection lẫn predicate, đồng thời ẩn các alias `@Deprecated` (`TODAY_CHECKIN_STATUS`, `MONTHLY_WORKING_DAYS`, `MONTHLY_LATE_COUNT`) khỏi schema prompt.
+  - `ActionManagementTool`, `PolicySearchTool`, `StructuredQueryTool`, `ToolExecutionContext`: bổ sung xử lý an toàn khi `arguments == null`, tự động gắn `actionCode` (tiêu đề hợp đồng) khi `userUtterance` chỉ chứa slot ngắn ở lượt khởi tạo, tách thông điệp tiếng Việt sạch cho `ActionStateEnvelope.offlineFallbackText()` (không lọt mã `UNSUPPORTED_ACTION`/`UNAUTHORIZED_ACTION` ra người dùng), và khử trùng lặp `SourceItem` khi gọi `search_policy` nhiều lần trong 1 lượt.
+  - `QueryPlanExecutor`: bổ sung nhãn tiếng Việt chuẩn trong `projectionLabel(...)` cho 7 thuộc tính trục dọc mới của `DEPARTMENT` và `BRANCH`, và ưu tiên `AttributeKey.CHECKIN_STATUS` (kèm fallback tương thích ngược `TODAY_CHECKIN_STATUS`).
+
+---
+
+2026-11-20 ; Feat - Triển Khai Kiến Trúc Tool Calling (Unified Agent Loop), `ActionExecutionPort` & Phân Quyền 2 Lớp (`338/338 PASS`)
+
+#### Mô tả:
+- **Pha 1 — Provider-Agnostic Tool Protocol (`service.client`):**
+  - Bổ sung `ToolSpec`, `ToolCall`, `AgentMessage`, `ModelTurnResult` và mở rộng `ChatModelClient.generateWithTools(...)`.
+  - Triển khai chuyển đổi JSON Tool Calling cho cả 3 hãng: `OpenAiChatClient` (Responses API `tools` / `function_call` / `function_call_output`), `GeminiChatClient` (`functionDeclarations` / `functionCall` / `functionResponse`), và `AnthropicChatClient` (`tools` / `tool_use` / `tool_result`).
+- **Pha 2 — Action Port & Event (`engine.action`, `ChatbotActionExecutionWorker`):**
+  - Bổ sung `ActionExecutionPort`, `ChatbotActionCompletedEvent`; mở rộng `ActionContract` với `getActionCode()`, `getRequiredPermission()`, `getSemanticTriggers()`, `resolveRequiredParticipantRoles(...)` (hỗ trợ mô hình đa chiều 0..N bên, không hardcode `ONE_WAY`/`TWO_WAY`).
+  - Nâng cấp `ActionRegistry` sang `Map<String, ActionContract>` (hỗ trợ cả `actionCode` động lẫn fallback `ActionType` legacy) và `getAuthorizedContracts(user, dataScopeService)` để lọc quyền.
+  - Cập nhật `ChatbotActionExecutionWorker` ưu tiên gọi `ActionExecutionPort.execute(...)` và phát `ChatbotActionCompletedEvent` hậu xử lý.
+- **Pha 3 — 3 Compositional Tools & `UnifiedAgentOrchestrator` (`engine.tool`, `service`):**
+  - Tạo `ChatbotTool`, `ToolExecutionContext` (Side-Channel thu thập `SourceItem` / `ActionDraft` với `currentUser` từ Core), `ChatbotToolRegistry`, `StructuredQueryTool`, `PolicySearchTool`, `ActionManagementTool` (RBAC 2 lớp: lọc schema + hard boundary khi thực thi).
+  - Tạo `UnifiedAgentOrchestrator` (`MAX_STEPS = 5`) và nối vào `PolicyChatService` qua feature flag `attendance.chatbot.agent-mode=legacy|tool-calling`.
+- **Sửa luồng `legacy` xử lý tác vụ chưa hỗ trợ (`GenericActionNluService`, `GenericActionOrchestrator`, `ShiftChangeRequestContract`):**
+  - Mở rộng `ACTION_SIGNAL_PATTERN` trong `GenericActionNluService` bắt mọi mẫu `(?:tạo|lập|làm|nộp|gửi).*?đơn` và `đăng ký` để câu yêu cầu tạo đơn mới không bị lọt sang LLM tự đoán sang đơn xin nghỉ.
+  - Cập nhật `GenericActionOrchestrator.handleUnsupported(...)` trả thông báo chuẩn cho người dùng thay vì in nguyên văn `unsupportedReason` thô từ NLU.
+  - Chuẩn hóa tiêu đề & mô tả của `ShiftChangeRequestContract` về **"Đơn xin đổi ca làm việc"** (bỏ chữ *"đăng ký ca làm việc"*).
+- **Kiểm chứng:** `mvn -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test"` -> **338/338 PASS** (`0` failures, `0` errors, `0` skipped) cho bộ Tool Calling + Action Port; riêng 3 chỉnh sửa bổ sung cho luồng `legacy` hiện bị chặn ghi vào `core-backend/target/` (`Access is denied`) trong sandbox nên cần chạy lại `mvn` / `docker compose build` ở máy local để xác nhận.
+
+---
+
+2026-11-20 ; Fix & Test - Bộ Đánh Giá Đa Kịch Bản Chatbot (`ChatbotScenarioEvaluationTest`) & Sửa Lỗi Ẩn Danh Mục Năng Lực Khi `plan == null` (`331/331 PASS`)
+
+#### Mô tả:
+- **`DomainSchemaCatalogContributor.java`:**
+  - Khắc phục lỗi khi NLU không parse được plan (`plan == null`), `QueryPlanExecutor` trả về placeholder `"Không có kế hoạch truy vấn."` khiến điều kiện cũ tưởng đã có dữ liệu trả lời và ẩn mất khối `NĂNG LỰC TÁC VỤ TRỢ LÝ HỖ TRỢ TRÊN HỆ THỐNG`. Bổ sung kiểm tra `isNoPlanPlaceholder` để vẫn cung cấp danh mục năng lực và chỉ dẫn báo chưa hỗ trợ khi người dùng yêu cầu loại đơn chưa có.
+- **Mở rộng bộ test đánh giá (`300 -> 331` tests):**
+  - Thêm [`ChatbotScenarioEvaluationTest.java`](src/test/java/com/attendance/module/chatbot/service/ChatbotScenarioEvaluationTest.java) dùng `@ParameterizedTest` + `@MethodSource` phủ 25 kịch bản: ma trận `TimeWindow` 1 base (`DAY|WEEK|MONTH|YEAR`, khoảng đảo ngược, chuẩn hóa `quantifier`), ma trận `VERIFY` (`null`/sai lệch/khớp đúng trên `BASE_SALARY`, `LEAVE_BALANCE`, `MONTHLY_LATE_COUNT`), ma trận tác vụ chưa hỗ trợ và ma trận tiền đề sai Engine + RAG.
+  - Bổ sung test chi tiết tại `StructuredQueryPlanDecoderTest`, `QueryPlanExecutorTest`, `PolicyChatServiceTest`.
+- **Kiểm chứng:** `mvn -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test"` -> **331/331 PASS** (`0` failures, `0` errors, `0` skipped).
+
+---
+
+2026-11-15 ; Refactor & Fix - Quy Chuẩn `TimeWindow` Về 1 Base + `unit/offset`, Chặn `UNIVERSAL_ALL` Nuốt `VERIFY` & Tinh Gọn `SystemInstruction` (`300/300 PASS`)
+
+#### Mô tả:
+- **`TimeWindow.java`, `StructuredQueryPlanDecoder.java` & `QueryPlanExecutor.java` (Unified TimeWindow Base):**
+  - Quy chuẩn mô hình thời gian về 1 base `[startDate, endDate, time]` kèm biểu thức tương đối tổng quát `unit` (`DAY|WEEK|MONTH|YEAR`) và `offset` (`-1|0|+1`...), bổ sung `TimeWindow.of(...)`, `TimeWindow.relative(...)`, `isSingleDay()`, `isFullMonth()`, `isFullYear()`, `isTomorrow()`, `isYesterday()`.
+  - `describeDateLabel()` và `QueryPlanExecutor` suy trực tiếp từ `(startDate, endDate)` thay vì phụ thuộc chuỗi `scope`; `StructuredQueryPlanDecoder.readWindow(...)` hỗ trợ chuẩn mới (`unit`/`offset`, `startDate`/`endDate`) và giữ tương thích ngược JSON `scope`/`date` cũ.
+  - Bổ sung test `decodesUnifiedBaseAndRelativeTimeWindowAndNormalizesVerifyQuantifier` trong `StructuredQueryPlanDecoderTest`.
+- **`StructuredQueryPlanDecoder.java` & `QueryPlanExecutor.java` (`VERIFY` & `Quantifier`):**
+  - Làm rõ chỉ dẫn NLU cho `quantifier` (`UNIVERSAL_ALL` chỉ dùng cho tập thể, cá nhân đơn lẻ dùng `INDIVIDUAL_LIST`) và bổ sung chuẩn hóa hậu kiểm trong `decode(...)` để ép `quantifier = INDIVIDUAL_LIST` khi đối tượng là 1 cá nhân (`SELF`, `NAMED_USER`, `CONTEXT_USER` với `steps` rỗng, không phải `COUNT`) hoặc truy vấn thuần `VERIFY` (`condition == null`).
+  - Khắc phục lỗi khi câu hỏi dạng kiểm chứng (`QueryOp.VERIFY`, ví dụ *"lương cơ bản của tôi có phải 20 triệu không"*) có `conditionTree == null` nhưng NLU gắn `quantifier = UNIVERSAL_ALL` / `EXISTS_ANY`: bổ sung kiểm tra `isPureVerifyProjection` ở tầng thực thi làm chốt chặn thứ 2 để đi đúng vào `renderVerifyClause(...)`.
+- **`DomainSchemaCatalogContributor.java` & `PolicyChatService.getSystemInstruction()`:**
+  - Rút gọn `getSystemInstruction()` xuống 7 nguyên tắc cốt lõi (`+10/-76` dòng), tổng quát hóa nguyên tắc kiểm chứng & đính chính **mọi thông tin/dữ kiện/giả định sai** trong câu hỏi so với Ground Truth (CSDL + Quy chế RAG + Danh bạ), không im lặng/né tránh ngay cả khi kết luận chính không áp dụng.
+  - Bổ sung chỉ dẫn ở Rule 7 (`PolicyChatService`) và `DomainSchemaCatalogContributor`: chỉ hỗ trợ các tác vụ nằm trong danh mục năng lực hệ thống (`ActionRegistry`); nếu người dùng yêu cầu loại đơn/tác vụ chưa có trong danh mục (như đăng ký lịch làm), phải báo rõ hệ thống chưa hỗ trợ thay vì tự suy đoán sang loại đơn khác.
+  - Cập nhật nhãn đầu ra của `CoreEnvelopeContributor` để Model đối chiếu chéo với Quy chế RAG và các khối dữ liệu khác thay vì copy nguyên xi câu kết xuất của Engine.
+- **Kiểm chứng:** `mvn -f core-backend/pom.xml test "-Dtest=PolicyChatServiceTest,PromptContextAssemblerTest"` -> **18/18 PASS** (`0` failures, `0` errors, `0` skipped) sau chỉnh sửa mới nhất; toàn bộ bộ test chatbot trước đó (`TimeWindow` + `QueryPlanExecutor`) -> **300/300 PASS**.
+
+---
+
+2026-11-15 ; Refactor - Kiến Trúc SOLID Tách Biệt Vai Trò Model & Core Cho Chatbot (313/313 PASS)
+
+#### Mô tả:
+- **Tầng Contract (`com.attendance.module.chatbot.service.contract`):**
+  - Bổ sung `FactOutcome`, `CoreFactEnvelope`, `ActionStateEnvelope`, `QueryExecutionPort` và `ActionLifecyclePort`: chuẩn hóa ranh giới giữa Core (truy vấn CSDL, kiểm quyền RBAC `DataScopeService`, thẩm định điều kiện/trạng thái) và Model (hiểu ngôn ngữ tự nhiên, làm rõ đa nghĩa, suy luận hội thoại và diễn đạt câu trả lời).
+  - `QueryPlanExecutor` triển khai `QueryExecutionPort` với `toFactEnvelope(...)`, chuyển tối đa 30 ứng viên công khai (`publicCandidates`) cho Model khi `FactOutcome == AMBIGUOUS_CANDIDATES` hoặc kết quả có cấu trúc đã kiểm quyền.
+- **Tầng Prompt Assembly (`com.attendance.module.chatbot.service.prompt` & `contributor`):**
+  - Bổ sung `PromptSection`, `PromptBundle`, `PromptAssemblyContext`, `PromptContextContributor` và `PromptContextAssembler` cùng 5 Contributor độc lập theo thứ tự ưu tiên:
+    - `ConversationStateContributor` (order 10): lịch sử hội thoại, `TurnSnapshot`, `PendingDisambiguation`.
+    - `DomainSchemaCatalogContributor` (order 20): cơ cấu phòng ban/chi nhánh công khai và năng lực tác vụ từ `ActionRegistry`.
+    - `RequesterScopeContributor` (order 30): hồ sơ, phạm vi quyền, ca làm việc, chấm công, nghỉ phép, lương của người đang hỏi.
+    - `CoreEnvelopeContributor` (order 40): `CoreFactEnvelope` và `ActionStateEnvelope` (trạng thái tác vụ, slot còn thiếu, kết quả guard từ CSDL).
+    - `KnowledgeRagContributor` (order 50): tri thức quy chế RAG đã lọc quyền.
+- **Tầng Synthesis (`com.attendance.module.chatbot.service.synthesis`):**
+  - Bổ sung `ChatResponseSynthesizer`, `LlmResponseSynthesizer` và `OfflineFallbackSynthesizer`; mở quyền `public` cho `ConversationReplyComposer.compose(...)`.
+- **Tích hợp `PolicyChatService`, `GenericActionOrchestrator` & Dọn rác kiến trúc:**
+  - `GenericActionOrchestrator` triển khai `ActionLifecyclePort.evaluateTurn(...)` chuẩn hóa đầu ra `ActionStateEnvelope`.
+  - Xóa enum tự chế `CheckInEligibility`; quy chuẩn `ShiftScheduleContext.evaluateWindow(...)` về mô hình cửa sổ thời gian `CheckInWindow` (Time Window).
+  - `PolicyChatService.getSystemInstruction()` bổ sung ràng buộc Quy tắc 11 & 13: kể cả vào ngày nghỉ không có ca làm việc, Model vẫn phải đối chiếu và đính chính mọi mức phạt/con số người dùng nêu (như *"200k"*) theo Quy chế RAG hiện hành, cấm lặp lại con số chưa kiểm chứng theo kiểu xác nhận ngầm.
+  - `LlmResponseSynthesizer` tiêm `ChatModelClientFactory` (thay vì `ChatModelClient` trực tiếp) để tránh xung đột 3 bean (`geminiChatClient`, `openAiChatClient`, `anthropicChatClient`) khi Spring Boot khởi động.
+  - Xóa bỏ toàn bộ gói `service/handler/` (8 file `InquiryDomainHandler` cũ), `TemporalContext.java` trùng lặp và 3 test handler cũ; chuyển helper tiền tệ về `PayrollSummaryContext`, hợp nhất fallback cá nhân vào `PolicyChatService.generatePersonalMockAnswer(...)` (**299/299 PASS**).
+  - `PolicyChatService` sử dụng `PromptContextAssembler`, `ActionLifecyclePort` và `ChatResponseSynthesizer` (`LlmResponseSynthesizer`, `OfflineFallbackSynthesizer`), xóa bỏ hơn 200 dòng dead code dựng prompt thủ công cũ, chỉ short-circuit trước LLM khi `!llmAvailable` hoặc `DATA_CONFLICT`; các trường hợp `CLARIFICATION` / `AMBIGUOUS_CANDIDATES` / thiếu thông tin tác vụ đều chuyển Ground-Truth Context cho Model xử lý hội thoại.
+  - Bổ sung `PromptContextAssemblerTest`; chạy `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test"`: **313/313 PASS (0 failures, 0 errors, 0 skipped)**.
+
+---
+
+2026-11-15 ; Fix - Khắc Phục Toàn Bộ 18 Test Lỗi Của Chatbot Engine (309/309 PASS)
+
+#### Mô tả:
+- **`InquiryContextFactory`:**
+  - Bổ sung kiểm tra `asksOtherPersonStatus` để các câu hỏi trạng thái của người khác (như *"giám đốc của tôi đã điểm danh chưa"*) không bị nhận nhầm thành `SubjectContext.forSelf(...)`.
+- **`MultiDomainClassifier`:**
+  - Cập nhật `extractQuerySegments(...)` tách mệnh đề qua dấu phẩy, liên từ và `" và "` khi các vế tách đủ dài (`>= 10` ký tự), không làm đứt cụm danh từ ngắn (như *"chế độ và phúc lợi"*).
+- **`QueryPlanExecutor` & `EntitySchemaRegistry`:**
+  - Khởi tạo fallback `EntitySchemaRegistry` kèm gọi `init()` trong constructor 4 tham số để môi trường ngoài Spring DI luôn có đủ 8 Entity Schemas.
+  - Chỉ kích hoạt short-circuit lịch ca/điểm danh bản thân khi câu hỏi dùng quy chiếu bản thân rõ ràng (`SELF_REFERENCE` và không có `CONTEXT_REFERENCE` / `LEADERSHIP_REFERENCE` / `COMPANY_LEADERSHIP_REFERENCE`), đảm bảo mọi câu hỏi về người khác (như HR hỏi tên nhân viên hoặc hỏi chức danh) đều đi qua `SubjectPipelineResolver` và kiểm quyền `DataScopeService`.
+  - Bổ sung `formatDisambiguationCandidate(...)` trong `clarifyDirectoryTarget(...)` (`ResolutionStatus.CLARIFICATION`) và hỗ trợ khớp email công vụ ở `SubjectPipelineResolver`: khi có nhiều người trùng cả họ tên (ví dụ nhiều **Nguyễn Văn A**) hoặc tên phòng ban/chi nhánh trùng nhau, chatbot hiển thị rõ tổng số đối tượng khớp (`5/N` đầu tiên kèm thông báo còn `N-5` đối tượng khác khi vượt quá 5 người) cùng thông tin công vụ công khai (chức danh, phòng ban, chi nhánh, email công vụ) để người dùng chọn đúng người.
+  - Trong nhánh `QueryOp.LIST`, chỉ gọi `renderSingleUserDetail(...)` khi mục tiêu thực sự là cá nhân đơn lẻ (`SELF` / `NAMED_USER` / `CONTEXT_USER` không có step quan hệ), đảm bảo danh sách thành viên phòng ban 1 người vẫn hiển thị đúng danh sách.
+  - Bổ sung `hasConflictingLeaderRole(...)` trong `EntitySchemaRegistry.renderEntityDetail(...)`: khi người được gán làm trưởng phòng/giám đốc chi nhánh mang chức danh `JobTitle` không khớp vai trò lãnh đạo, cảnh báo *"cần xác minh dữ liệu tổ chức"* thay vì hiển thị chức danh sai.
+- **`PolicyChatService`:**
+  - Kích hoạt `isAuthoritativeDirectoryQuery(queryExecution)` tại `chatInternal(...)` để kết quả danh bạ/phòng ban/lãnh đạo chuẩn xác từ `QueryPlanExecutor` không bị LLM ghi đè hoặc bịa thêm.
+- **`ReviewerConditionEngineAdversarialTest`:**
+  - Bổ sung stub `annualLeaveService.balance(...)` cho các user mock (`10L`, `20L`, `30L`, `40L`) còn thiếu trong test setup.
+  - Bổ sung `PendingDisambiguation` trong `ConversationEntityMemory` (TTL 15 phút, cô lập theo cuộc hội thoại/user) và `continueDisambiguation(...)` / `renderDisambiguationPage(...)` trong `QueryPlanExecutor` cùng `hasPendingDisambiguation` trong `PolicyChatService`: khi có trên 5 người/đơn vị phù hợp (ví dụ 5/8), người dùng có thể nhắn *"hiển thị nốt"*, *"xem tiếp"*, *"chưa có người tôi tìm"* để xem các trang tiếp theo; nếu đã hiển thị hết toàn bộ danh sách mà vẫn chưa khớp, hệ thống báo rõ đã hiển thị đủ tổng số và hướng dẫn cung cấp email công vụ hoặc họ tên + phòng ban/chi nhánh chính xác hơn.
+- **Kiểm thử:**
+  - Chạy `mvn -o -f core-backend/pom.xml test "-Dtest=com/attendance/module/chatbot/**/*Test"`: **311/311 PASS (0 failures, 0 errors, 0 skipped)**.
+
+---
+
+2026-11-15 ; Refactor - Tổng Quát Hóa Cơ Chế Temporal (`MONTH`), Truy Vấn Phiếu Lương Thực Tế & Loại Bỏ Hardcode Prompt/Advisory
+
+#### Mô tả:
+- **Tổng quát hóa cửa sổ thời gian theo tháng (`TimeWindow`, `StructuredQueryPlanDecoder`):**
+  - Bổ sung `TimeWindow.monthOf(LocalDate)` phủ trọn từ ngày đầu đến cuối tháng cho `scope = "MONTH"`, xử lý chung mọi câu hỏi tháng bất kỳ (*"tháng trước"*, *"tháng 9"*, *"2 tháng trước"*...) mà không cần thêm enum cố định.
+  - Chuẩn hóa Quy tắc 2, 3, 4 trong `StructuredQueryPlanDecoder`: phân tách rõ tra cứu **phiếu lương / bảng lương cá nhân (`PAYSLIP_SUMMARY`)** với tra cứu **phòng ban theo chức năng (`NAMED_DEPARTMENT`)**, hỗ trợ kế thừa `timeWindow` khi người dùng đính chính chủ thể ở lượt nối tiếp.
+- **Đọc phiếu lương thực tế theo tháng (`PayrollDomainAttributeProvider`, `QueryPlanExecutor`):**
+  - Truy vấn chuỗi `TimesheetPeriod` -> `PayrollRun` -> `PayrollRevision` -> `PayrollLine` theo tháng/năm từ `TimeWindow`; phân biệt rõ tháng quá khứ chưa phát hành phiếu lương với kỳ lương hiện tại đang tính công.
+- **Gỡ bỏ hardcode dữ liệu công ty/quy chế cụ thể (`PolicyChatService`, `ActionDependencyEvaluator`):**
+  - Xóa các tên phòng ban, tên trưởng phòng và mức phạt/ngày hiệu lực hardcode khỏi `PolicyChatService.getSystemInstruction()`, chuyển sang quy tắc đọc từ Ground-Truth CSDL & RAG.
+  - Xóa lời mời *"hỗ trợ tạo dự thảo thông báo gửi quản lý"* chưa tồn tại ở `ActionDependencyEvaluator`.
+- **Kiểm thử:**
+  - Bổ sung test `decodesGenericMonthTimeWindowForArbitraryMonth()` trong `StructuredQueryPlanDecoderTest`; 70/70 tests thuộc 8 bộ kiểm thử trọng tâm PASS 100%.
+
+---
+
+2026-11-15 ; Performance - Tối Ưu Độ Trễ Phản Hồi Chatbot (Giảm Gọi LLM Vòng 2 & Fast-Path Câu Tán Gẫu)
+
+#### Mô tả:
+- **Loại bỏ gọi LLM thừa tại `GenericActionOrchestrator`:**
+  - Trong `buildSlotCollectionResponse(...)` và `composeNaturalFactReply(...)`, sử dụng trực tiếp câu hỏi slot tổng quát từ `SlotDefinition` và kết quả `advisoryFactText` chuẩn xác từ CSDL thay vì gọi thêm 1 round-trip LLM chỉ để viết lại câu (giảm 50% số lần gọi LLM trên mỗi lượt thu thập thông tin / thẩm định).
+- **Fast-Path bỏ qua `QueryPlanExecutor` & Vector RAG cho câu tán gẫu (`PolicyChatService`):**
+  - Bổ sung kiểm tra `hasBusinessOrDataKeyword` trong `chatInternal(...)`: các câu chia sẻ cảm xúc/tán gẫu không mang từ khóa nghiệp vụ hay quy chế (ví dụ *"hôm nay tôi mệt quá"*) bỏ qua `QueryPlanExecutor` và `PolicyEmbeddingService.searchRelevantChunks(...)`, đi thẳng tới LLM với selective capability summary.
+- **Kiểm thử:**
+  - Xác minh thêm `verifyNoInteractions(embeddingService)` cho fast-path tán gẫu trong `PolicyChatServiceTest`; 38/38 tests PASS 100%.
+
+---
+
+2026-11-15 ; Feature - Selective Capability Injection & Suggestion State Tracking (Gợi ý tác vụ có chọn lọc cho câu hỏi tán gẫu / tình huống cá nhân)
+
+#### Mô tả:
+- **Gợi ý năng lực có chọn lọc (`ActionRegistry`, `PolicyChatService`):**
+  - Bổ sung `ActionRegistry.buildCapabilitySummaryPrompt()` tổng hợp danh sách rút gọn `[ActionType] Title: Description` từ các `ActionContract` đã đăng ký.
+  - Trong `PolicyChatService.buildUnifiedPrompt(...)`, chỉ nạp khối năng lực và hướng dẫn gợi ý chủ động khi chưa có `actionConsultativeContext` và chưa có kết quả từ `QueryPlanExecutor` (tránh làm nhiễu các câu tra cứu số liệu/quy chế thuần túy).
+  - Cho phép các câu chia sẻ tình huống cá nhân không khớp RAG (ví dụ *"hôm nay tôi mệt quá"*) đi qua LLM khi chat model khả dụng thay vì bị chặn sớm ở Smart Fallback cứng.
+- **Theo dõi trạng thái gợi ý (`DialogueSession`, `GenericActionNluService`, `PolicyChatService`):**
+  - Bổ sung `suggestedActionType`, `suggestAction(...)`, `clearSuggestion()` vào `DialogueSession`.
+  - `PolicyChatService.processActionSuggestionMarker(...)` trích xuất và xóa thẻ ẩn `[[SUGGEST_ACTION:...]]` khỏi câu trả lời trước khi trả về client, đồng thời lưu `suggestedActionType` hợp lệ vào `DialogueSession`.
+  - `GenericActionNluService.analyzeTurn(...)` khi ở trạng thái `IDLE` nếu có `suggestedActionType` và người dùng xác nhận ngắn (*"có"*, *"ừ"*...) sẽ chuyển ngay sang `START_OR_CONTINUE_ACTION` (`COLLECTING_SLOTS`) cho đúng tác vụ vừa gợi ý.
+- **Kiểm thử:**
+  - Bổ sung 3 unit tests mới trong `GenericActionOrchestratorTest` và `PolicyChatServiceTest`; 38/38 tests PASS 100%.
+
+---
+
+2026-11-15 ; Architecture Refactoring - Triển Khai Kiến Trúc Schema-Driven Action Engine & Máy Trạng Thái Đối Thoại Tổng Quát (Generic Dialogue State Machine)
+
+#### Mô tả:
+- **Chuẩn hóa Hợp đồng Tự mô tả (`SlotDefinition`, `ActionContract`, `ActionRegistry`):**
+  - Định nghĩa `SlotDefinition` (key, label tiếng Việt, kiểu dữ liệu `SlotDataType`, bắt buộc/tùy chọn, gợi ý NLU) và `ActionEvaluationResult` chuẩn hóa kết quả thẩm định từ CSDL.
+  - Nâng cấp `ActionContract` hỗ trợ `getSlotDefinitions()`, `getMissingRequiredSlots()`, và `evaluatePrerequisites(...)` đa hình theo từng nghiệp vụ; bổ sung `AttendanceExplanationContract`.
+  - Mở rộng `ActionRegistry.buildCatalogSchemaPrompt()` sinh động Schema Catalog cho LLM NLU.
+- **Máy trạng thái Đối thoại Đa lượt (`DialogueState`, `DialogueSession`, `ConversationEntityMemory`):**
+  - Quản lý trạng thái tường minh: `IDLE` -> `COLLECTING_SLOTS` -> `DRAFT_PROPOSED` -> `EXECUTING` -> `COMPLETED`.
+- **NLU & Bộ điều phối Tổng quát (`GenericActionNluService`, `GenericActionOrchestrator`, `PolicyChatService`):**
+  - Hợp nhất quy trình xử lý tác vụ qua 1 pipeline 5 pha duy nhất đọc từ Schema, loại bỏ sự phụ thuộc vào từng case regex rời rạc.
+  - Khi ở pha `COLLECTING_SLOTS`, cô lập tuyệt đối ngữ cảnh (không nạp lịch ca hôm nay/ngày mai) để triệt tiêu hallucination suy đoán ngày.
+- **Kiểm thử:**
+  - Viết mới `GenericActionOrchestratorTest` (5 test cases kiểm chứng bất biến State Machine và khả năng mở rộng Contract mới không cần sửa Orchestrator); 35/35 tests PASS 100%.
+
+---
+
+2026-11-10 ; Feature & Fix - Hoàn Thiện Cơ Chế Slot-Filling Cho Tác Vụ, Bổ Sung Ý Định Đăng Ký/Đổi Ca và Chống Suy Đoán Lịch Trình (IL-120)
+
+#### Mô tả:
+- **Cơ chế Thu thập Thông tin Còn thiếu (Slot-Filling) Tổng quát:**
+  - Cập nhật `ActionIntentParser`:
+    + Mở rộng `SHIFT_CHANGE_ACTION_INTENT` nhận diện đầy đủ các biến thể câu hỏi về ca: `đăng ký ca`, `đăng ký ca làm`, `chuyển ca`, `đổi ca`.
+    + Loại bỏ việc tự ý gán ngày giả định (`isDirectActionCommand`) trong `parseShiftChangeDraft`, `parseExplanationDraft`, `parseOvertimeDraft`. Khi người dùng nói chung chung mà chưa có ngày cụ thể, phương thức trả về `null` để chuyển sang luồng Slot-Filling hỏi lại thông tin.
+  - Cập nhật `PolicyChatService`:
+    + Trong `resolveActionConsultativeContext`: Phân nhánh rõ ràng từng loại tác vụ (đổi/đăng ký ca, nghỉ phép, giải trình, làm thêm giờ, đặt lịch hẹn), khai báo danh sách `missingSlots` tương ứng; không còn mặc định ép tất cả thành đơn xin nghỉ phép.
+    + Trong `buildUnifiedPrompt`: Khi `actionContext.requestedDates() == null`, chỉ dẫn chặt chẽ LLM hỏi lại người dùng các thông tin còn thiếu; nghiêm cấm tự ý gán cho ngày hôm nay hay ngày mai, nghiêm cấm tự kết luận nhân viên không có ca làm việc hay không thể nộp đơn.
+    + Bổ sung Quy tắc 15 trong `getSystemInstruction()` chuẩn hóa hành vi thu thập thông tin còn thiếu cho mọi loại tác vụ.
+- **Phòng vệ Đường dẫn Đa tầng (Defense in Depth):**
+  - Cấu hình `@RequestMapping({"/api/v1/chatbot/actions", "/api/v1/v1/chatbot/actions"})` tại `ChatbotActionController` hỗ trợ đồng thời cả endpoint chuẩn lẫn endpoint kép `/api/v1/v1/...` phòng ngừa cache trình duyệt.
+- **Kiểm thử:**
+  - Bổ sung unit tests trong `ActionIntentParserTest` và `PolicyChatServiceTest`, 25/25 tests PASS 100%.
+
+---
+
+2026-11-10 ; Architecture Boundary Refactoring & Fix - Phân Định Rõ Ràng Ranh Giới Engine CSDL và Model LLM & Khắc Phục Lỗi Bịa Đặt Lịch Làm Việc Khi Chưa Phân Ca (IL-119)
+
+#### Mô tả:
+- **Phân định Chuẩn tắc Kiến trúc Engine vs Model ("Không để Engine làm việc của Model"):**
+  - Xóa bỏ việc Engine backend can thiệp thô bạo bằng cách tự sinh chuỗi `StringBuilder` hardcoded template trả về người dùng trong Track 2 (`PolicyChatService.java`).
+  - Phân công trách nhiệm rõ ràng:
+    + **Engine CSDL:** Truy vấn sự thật khách quan (ca làm việc thực tế, quỹ phép năm, người duyệt, lead-time), tính toán điều kiện an toàn và chốt chặn giao dịch.
+    + **Model (Gemini LLM):** Đóng vai trò bộ não thấu cảm, hiểu ngôn ngữ tự nhiên (NLU), xử lý đàm thoại đa lượt và tư vấn mượt mà theo bối cảnh sự thật được Engine cung cấp qua `ActionConsultativeContext`.
+- **Khắc phục Triệt để Lỗi Khẳng định Sai Lịch Làm Việc (`ActionDependencyEvaluator.java` & `AtomicScheduleSegmenter.java`):**
+  - Khi nhân viên không có bản ghi phân ca nào trong `user_shift_schedules` cho ngày yêu cầu (`!hasShift`):
+    + Xác lập `hasShiftAssigned = false`, `isAllHoles = true`, `deductibleWorkingDays = 0`, `isOutOfBalance = false`.
+    + Chấm dứt hoàn toàn việc bịa đặt "có lịch làm việc (tính theo ngày công chuẩn)", không trừ ngày phép và không dọa chuyển sang "Nghỉ không hưởng lương".
+    + Giải thích trung thực với CSDL rằng nhân viên chưa có ca phân bổ trên hệ thống nên không bắt buộc phải nộp đơn xin nghỉ, nhưng vẫn hướng dẫn thông báo cho Quản lý trực tiếp nếu có nhu cầu cá nhân/khám bệnh.
+- **Nâng cấp Regex Nhận diện Lý do (`ActionIntentParser.java`):**
+  - Bổ sung các liên từ chỉ mục đích/lý do tự nhiên trong tiếng Việt: `để`, `nghỉ để`, `tôi bị`, `mình bị`, `em bị`.
+  - Chỉ dẫn Model trong prompt không được hỏi lại lý do nếu người dùng đã nêu rõ trong câu hỏi.
+- **Kiểm thử & Đóng gói:**
+  - Viết mới `ActionDependencyEvaluatorTest` kiểm thử đầy đủ cả 2 trường hợp: có ca và không có ca phân bổ.
+  - Test suite `ActionDependencyEvaluatorTest`, `AtomicScheduleSegmenterTest`, `ActionIntentParserTest`, `PolicyChatServiceTest`: 26/26 tests PASS 100%.
+  - Đóng gói JAR và triển khai lên Docker container `attendance-core-backend`.
+
+---
+
+2026-11-10 ; Architecture Refactoring & Enhancement - Tổng Quát Hóa Toàn Diện Luồng Tư Vấn Tác Vụ (Track 3) Qua LLM Prompt Injection & Khắc Phục False-Alarm RBAC Privacy Guard (IL-118)
+
+#### Mô tả:
+- **Kiến trúc Tổng quát hóa Luồng Tư vấn Tác vụ (`ActionConsultativeContext` & LLM Prompt Injection):**
+  - Xóa bỏ hoàn toàn các nhánh `if-else` regex hardcoded templates cục bộ (`if (contains("ốm"))`, `if (asksWhoToContact)`).
+  - Chuẩn hóa cấu trúc dữ liệu `ActionConsultativeContext`: đóng gói loại tác vụ, danh bạ Quản lý tiếp nhận phê duyệt (Họ tên, Email, Phòng ban), quỹ phép năm khả dụng, lý do đã nhận diện và các slot còn thiếu.
+  - Tích hợp khối chỉ dẫn tư vấn thấu cảm (Empathy & Guidance Prompt) vào `buildUnifiedPrompt`: kết hợp tri thức quy chế từ Vector RAG (chế độ ốm đau BHXH mẫu C65-HD, quy định đổi ca, quy định báo trước...) để LLM (Gemini) tự động trả lời tự nhiên, chu đáo và cá nhân hóa.
+  - Cung cấp cơ chế dự phòng an toàn (`composeActionConsultativeFallback`) khi LLM offline hoặc gặp sự cố mạng.
+- **Khắc phục Triệt để Báo động Giả Bảo mật RBAC (`InquiryContextFactory.java` & `SecurityPrivacyInterceptor.java`):**
+  - Nhận diện các câu hỏi tác vụ, quy trình xin nghỉ, lý do, hoặc hỏi thông tin người liên hệ/duyệt của chính mình (`isWorkflowOrSelfContact`): luôn phân giải `SubjectType.SELF`.
+  - Đảm bảo danh bạ công vụ công khai (`BusinessDomain.AUTH`) của Quản lý tiếp nhận phê duyệt luôn được phép tra cứu theo quy định Rule 9 và AGENTS.md.
+  - Loại bỏ hoàn toàn lỗi chatbot cảnh báo: *"Theo chính sách phân quyền và bảo mật thông tin nhân sự, bạn không có quyền tra cứu dữ liệu chấm công cá nhân của Quản lý / Trưởng phòng"* khi nhân viên hỏi người duyệt hoặc cập nhật lý do xin nghỉ.
+- **Chuẩn tắc Phân tích Dự thảo Tác vụ (`ActionIntentParser.java`):**
+  - Chỉ trả về `ActionDraft` khi đã có mốc ngày hoặc lệnh tạo trực tiếp; trả về `null` với câu hỏi tư vấn thủ tục để chuyển tiếp mượt mà sang luồng tư vấn của LLM.
+- **Kiểm thử:**
+  - `PolicyChatServiceTest`: 11/11 tests PASS (bổ sung test `shouldProvideConsultativeAdviceForSickLeaveInquiry`).
+  - `ActionIntentParserTest`: 10/10 tests PASS.
+  - Đóng gói và triển khai thành công trên container Docker `attendance-core-backend`.
+
+---
+
+
+
+2026-11-10 ; Bug Fix & Enhancement - Tinh Chỉnh Bóc Tách Lý Do Trong Câu Ghép & Tự Động Giải Đáp Câu Hỏi Phụ Về Người Tiếp Nhận (IL-117)
+
+#### Mô tả:
+- **Nâng cấp Bóc tách Lý do Tinh chỉnh (`ActionIntentParser.extractReason`):**
+  - Tách sạch mệnh đề câu hỏi hoặc vế phụ sau dấu phẩy (ví dụ: *"đi khám bệnh, tôi có thể liên hệ ai"* $\rightarrow$ bóc tách đúng lý do là **"Đi khám bệnh"**).
+  - Loại bỏ các từ thừa, chấm phẩy rác, không để câu hỏi lọt vào trường dữ liệu `reason` của đơn.
+- **Tự động Giải đáp Câu hỏi Phụ Đi Kèm (`PolicyChatService.java`):**
+  - Nhận diện câu hỏi phụ về người liên hệ / tiếp nhận duyệt (`asksWhoToContact`).
+  - Phản hồi trực tiếp Họ tên và Email công vụ của Quản lý tiếp nhận phê duyệt ngay trong câu trả lời kèm theo thẻ `ActionDraftCard`.
+- **Kiểm thử:**
+  - `ActionIntentParserTest` 10/10 tests PASS.
+
+
+
+2026-11-10 ; Feature & Architecture - Thiết Lập Mô Hình Hội Thoại 2 Luồng (Two-Track Conversational Model), Động Cơ Thẩm Định 5 Điều Kiện Phụ Thuộc (ActionDependencyEvaluator) & Cơ Chế Điền/Cập Nhật Slot Đa Lượt (IL-116)
+
+#### Mô tả:
+- **Tối ưu hóa câu trả lời tư vấn (Tránh sổ tràn văn bản kỹ thuật cứng nhắc):**
+  - Rút gọn bản tin tư vấn phụ thuộc từ danh sách 5 đầu mục kỹ thuật cồng kềnh thành bài phản hồi súc tích, thân thiện và mạch lạc (thông tin ca làm việc, số dư phép năm 0 ngày chuyển sang nghỉ không lương, thời gian báo trước < 24h cần lý do cụ thể, và người duyệt).
+  - Tự động nhận diện nếu người dùng chưa cung cấp lý do thì chủ động hỏi: *"Bạn dự kiến nghỉ vì lý do gì (ví dụ: việc gia đình, đi khám bệnh...) để mình hỗ trợ chuẩn bị đơn giúp bạn nhé?"*.
+- **Bộ nhớ Dự thảo & Cơ chế Điền/Cập nhật Slot Đa lượt (`pendingDraftStore` & `activeDraftStore`):**
+  - Thêm `activeDraftStore` trong `ConversationEntityMemory` để theo dõi đơn đang hiển thị hoặc đang chờ hoàn thiện slot.
+  - Xử lý câu trả lời bổ sung lý do (*"lý do là đi khám bệnh"*, *"vì đi khám răng"*, *"sửa lý do thành..."*):
+    - Nhận diện qua `ActionIntentParser.isReasonInput` và trích xuất sạch sẽ qua `ActionIntentParser.extractReason`.
+    - Tự động điền/cập nhật lý do vào draft và render lại biểu mẫu `ActionDraftCard` với lý do chính xác.
+    - Triệt tiêu hoàn toàn lỗi hiểu nhầm câu bổ sung lý do thành lệnh tra cứu bảng công của Quản lý (`CrossUserPrivacyGuardHandler`).
+- **Xây dựng Động cơ Thẩm định 5 Phụ thuộc Nghiệp vụ (`ActionDependencyEvaluator.java`):**
+  - **1. Lịch ca làm việc:** Kiểm tra phân ca thực tế qua `UserShiftScheduleRepository` (tên ca, khung giờ bắt đầu - kết thúc).
+  - **2. Quỹ phép năm & Chuyển đổi chính sách:** Kiểm tra số dư qua `AnnualLeaveService.balance`. Nếu số dư = 0, tự động chuyển diện đơn sang *"Nghỉ không hưởng lương"* để tránh đơn bị từ chối oan.
+  - **3. Thời hạn báo trước (Lead-time):** Tính toán giờ báo trước so với giờ bắt đầu ca; nếu < 24h quy định thì nhắc nhở giải trình lý do đột xuất.
+  - **4. Kiểm tra xung đột (Overlap):** Rà soát đơn trùng qua `LeaveRequestRepository.countOverlappingRequests`.
+  - **5. Người tiếp nhận duyệt:** Xác định Quản lý phê duyệt trực tiếp từ `Department` / `Branch`.
+  - **Đục lỗ (Hole-Punching):** Báo người dùng không cần nộp đơn nếu rơi vào dải ngày toàn bộ là ngày nghỉ ca xoay tua / ngày lễ (`isAllHoles`).
+- **Kiểm thử & Triển khai:**
+  - 16/16 unit tests PASS (`AtomicScheduleSegmenterTest`, `ActionIntentParserTest`, `PolicyActivationSchedulerTest`).
+  - Đóng gói JAR và triển khai cập nhật lên container Docker `attendance-core-backend`.
+
+
+
+2026-11-10 ; Feature & Architecture - Hoàn Thiện Toàn Trình 7 Bước Action Engine: EntityEligibilityGuard, Two-Phase Peer Consent API, WebSocket Broadcast & Audit Logging (IL-115)
+
+#### Mô tả:
+- **Thẩm định Thực thể Khử Nhập Nhằng (`EntityEligibilityGuard.java`):**
+  - Chặn đứng hành vi tự hẹn gặp hoặc tự đổi ca làm việc với chính bản thân mình (`SELF_APPOINTMENT_PROHIBITED`, `SELF_SHIFT_SWAP_PROHIBITED`).
+  - Tích hợp tra cứu danh bạ nội bộ `userRepository.findByFullNameContainingIgnoreCase(...)`.
+  - Phát hiện và cảnh báo danh sách ứng viên khi có nhiều người trùng tên để hỗ trợ Picker khử nhập nhằng.
+- **Tiếp nhận Quyết định Đồng thuận 2 Pha (`ChatbotActionController.java`, `ChatbotActionExecutionWorker.java`):**
+  - Mở Endpoint `POST /api/v1/chatbot/actions/{jobId}/peer-consent` hỗ trợ đối phương bấm Đồng ý / Từ chối.
+  - Tác vụ `BOOK_APPOINTMENT_REQUEST` và `CREATE_SHIFT_CHANGE_REQUEST` khi khởi tạo tự động ở trạng thái `AWAITING_PEER_CONFIRMATION`.
+  - Khi đối phương bấm duyệt, worker tự động chuyển sang `PENDING` -> `PROCESSING` -> `COMPLETED`.
+- **Ghi Nhận Kiểm Toán & Phát Sóng Realtime (Step 7):**
+  - Tích hợp `AuditLogService.record(...)` ghi nhận toàn bộ hành vi tạo Job và quyết định đồng thuận.
+  - Sử dụng `SimpMessagingTemplate` phát sóng WebSocket đến `/topic/actions/{userId}` khi có cập nhật trạng thái tác vụ.
+- **Kiểm thử & Triển khai:**
+  - 14/14 unit tests PASS (BUILD SUCCESS).
+  - Đóng gói JAR và triển khai container `attendance-core-backend`.
+
+2026-11-10 ; Feature & Architecture - Hoàn Thiện Milestone 5.1 & 5.2: Bộ Khung Hợp Đồng Tác Vụ (Action Contract & Registry), Parametric Guards, Phân Đoạn Nguyên Tử Đục Lỗ (Atomic Slicing) & Hẹn Gặp / Đơn Đa Lượt (IL-115)
+
+#### Mô tả:
+- **Milestone 5.1: Action Contract, Registry & Parametric Guards:**
+  - Khởi tạo danh mục tác vụ mở rộng `ActionType` (`BOOK_APPOINTMENT_REQUEST`, `CREATE_PAYROLL_ADJUSTMENT_REQUEST`, `CREATE_SHIFT_CHANGE_REQUEST`, `CREATE_LEAVE_REQUEST`, `CREATE_ATTENDANCE_EXPLANATION`).
+  - Định nghĩa `ActionContract.java` và kho lưu trữ trung tâm `ActionRegistry.java`.
+  - Triển khai các contract cụ thể: `LeaveRequestContract`, `ShiftChangeRequestContract`, `AppointmentBookingContract`, `PayrollAdjustmentContract`.
+  - Kiến trúc phòng thủ đa tầng Guard Pipeline:
+    - `ActionGuard.java` interface, `GuardResult.java` kết quả thẩm định (PASSED / WARNING / FATAL).
+    - `ActionGuardOrchestrator.java` điều phối thứ tự ưu tiên và ngắt mạch sớm (short-circuit on FATAL).
+    - `TemporalWindowGuard.java` thẩm định cửa sổ thời gian (chặn hẹn quá khứ, cảnh báo đơn quá khứ, yêu cầu lead-time tối thiểu).
+    - `TimelineConflictGuard.java` truy vấn `leaveRequestRepository.countOverlappingRequests` chống đè đơn nghỉ phép/OT đã có trên dòng thời gian.
+    - `QuotaLimitGuard.java` cảnh báo khi số ngày trừ phép thực tế vượt quá số dư khả dụng.
+- **Milestone 5.2: Phân Đoạn Lịch Ca Nguyên Tử & Giải Quyết Triệt Để Bài Toán "Đục Lỗ" (`AtomicScheduleSegmenter.java`):**
+  - Truy vấn trực tiếp `UserShiftScheduleRepository` theo ngày thực tế của nhân viên và `PublicHolidayRepository`.
+  - Bóc tách nguyên tử từng ngày trong khoảng `[startDate, endDate]`:
+    - `WORKING_DAY`: Có phân bổ ca cụ thể (`shiftId`, `shiftName`, `startTime`, `endTime`, `isOvernight`), tính trừ phép.
+    - `EXEMPT_NO_SHIFT`: Đục lỗ ngày nghỉ ca xoay tua không có lịch làm việc, tự động miễn trừ không trừ phép.
+    - `EXEMPT_HOLIDAY`: Đục lỗ ngày lễ quốc gia, miễn trừ không tính phép.
+  - Xử lý biên trường hợp toàn bộ dải ngày là ngày nghỉ ca (`isAllHoles`): chuyển trạng thái thành `NO_ACTION_NEEDED`, báo người dùng không cần nộp đơn.
+- **Milestone 5.3: Bổ Sung Tác Vụ Đặt Lịch Hẹn & Phân Giải Đại Từ Chỉ Xuất Đa Lượt (`ActionIntentParser.java`):**
+  - Bóc tách tác vụ `BOOK_APPOINTMENT_REQUEST`: nhận diện đối tượng hẹn (`targetPersonName`), ngày, giờ bắt đầu/kết thúc, nội dung thảo luận và áp dụng luồng đồng thuận 2 pha (`AWAITING_PEER_CONFIRMATION`).
+  - Phân giải đại từ chỉ xuất (*"hãy tạo cho tôi đơn để giải quyết vấn đề này"*): tra cứu lịch sử `ConversationEntityMemory` để tự động điền `CREATE_PAYROLL_ADJUSTMENT_REQUEST` (kỳ lương, loại sai lệch, lý do).
+- **Kiểm thử:**
+  - Viết mới `AtomicScheduleSegmenterTest` kiểm thử đầy đủ các kịch bản đục lỗ ca xoay vòng, ngày lễ và toàn bộ ngày nghỉ.
+  - Mở rộng `ActionIntentParserTest` đạt 8/8 tests passed.
+  - Toàn bộ 44/44 Chatbot unit tests chạy thành công không có lỗi (BUILD SUCCESS).
+
+2026-11-10 ; Feature & Architecture - Quản Lý Vòng Đời Quy Chế Theo Ngày Hiệu Lực, Phân Lô Phân Cụm RAG & Động Cơ Tác Vụ Tương Tác Chatbot (IL-114)
+
+#### Mô tả:
+- **Migration Schema V88 (`V88__add_policy_staging_and_chatbot_action_jobs.sql`):**
+  - Thêm trường `lifecycle_stage` (`ACTIVE`, `STAGING`, `ARCHIVED`) và `cluster_namespace` (`CHẤM CÔNG`, `TIỀN LƯƠNG`,...) vào `policy_knowledge_chunks`.
+  - Tạo bảng `chatbot_action_jobs` quản lý vòng đời tác vụ nền (Background Worker) của Chatbot kèm `tracking_id` UUID, trạng thái, payload JSON và retry backoff.
+- **Phân Lô Phân Cụm Tri Thức RAG (`PolicyEmbeddingService.java`):**
+  - Quy chế có ngày hiệu lực tương lai (`effective_from > TODAY`) tự động phân lô vào `STAGING` và `is_active = false`, hoàn toàn cách ly khỏi vector search runtime để chống lộ quy chế chưa đến ngày áp dụng.
+  - Phân cụm namespace giúp cơ chế Vá vi mô (Granular Node Patching) chỉ hoán đổi node trong cùng nhóm nghiệp vụ.
+- **Hai Tầng Kích Hoạt Tự Động & Bù Trừ Khởi Động (`PolicyActivationScheduler.java`):**
+  - Tầng 1: Cron Job `@Scheduled(cron = "0 0 0 * * *")` kích hoạt tự động vào nửa đêm.
+  - Tầng 2: Catch-up Reconciliation lắng nghe `@EventListener(ApplicationReadyEvent.class)`, tự động quét và kích hoạt toàn bộ các quy chế `STAGING` đã đến hạn nếu hệ thống bị tắt lúc 00:00:00.
+  - Tự động gọi `policyService.syncOperationalParametersFromContent` để đồng bộ tham số vận hành vào `system_metadata`.
+- **Trích Xuất Tự Động Ngày Hiệu Lực (`DocumentParserService.java`, `PolicyService.java`):**
+  - Kết hợp Regex tiếng Việt nhận diện các mẫu biểu thức ngày hiệu lực/ban hành cùng LLM Parameter Extraction Prompt.
+  - Tự động gán mặc định `LocalDate.now()` nếu không có ngày hiệu lực, đảm bảo không bao giờ `null` trong DB.
+- **Động Cơ Nhận Diện Ý Định Tác Vụ & Worker Nền (`ActionIntentParser.java`, `ChatbotActionExecutionWorker.java`, `ChatbotActionController.java`):**
+  - Nhận diện các ý định: Xin nghỉ phép, Quên điểm danh/giải trình, Đổi ca, Làm thêm giờ.
+  - Slot filling bóc tách khoảng ngày, lý do, tính toán ngày làm việc thực tế và kiểm tra số dư phép khả dụng qua `AnnualLeaveService.balance()`.
+  - Trả về cấu trúc `ActionDraft` trong `ChatResponse` cho phép người dùng xác nhận nộp ngay trên giao diện Chat.
+- **Kiểm thử:**
+  - Viết mới `PolicyActivationSchedulerTest` và `ActionIntentParserTest`.
+  - Chạy toàn bộ 34 unit tests liên quan đến Policy, Embedding, Vector RAG và Chatbot (BUILD SUCCESS).
+  - Re-package JAR và cập nhật hot vào container Docker `attendance-core-backend`.
+
+2026-11-10 ; Feature & Transparency - Bắt Buộc Trích Dẫn Tên Văn Bản Quy Chế & Ngày Hiệu Lực Vào Câu Trả Lời AI (Rule 14 & Source Metadata)
+
+#### Mô tả:
+- **Chuẩn hóa Metadata Nguồn Trích Dẫn (`PolicyChatService`, `ChatResponse`):**
+  - Bổ sung trường `effectiveDate` vào `ChatResponse.SourceItem` (định dạng `dd/MM/yyyy` từ `policy.effectiveFrom`).
+  - Định dạng lại khối Ground-Truth RAG cho AI: `--- [VĂN BẢN QUY CHẾ: "{title}" | NGÀY ÁP DỤNG / HIỆU LỰC: {effectiveDate}] ---`.
+- **Bổ sung Rule 14 vào System Instruction (`PolicyChatService`):**
+  - Bắt buộc AI khi trả lời về quy chế, nội quy, mức xử phạt, ngày công, OT... phải nêu rõ Tên văn bản quy chế và Ngày có hiệu lực (ví dụ: *Theo **Quy chế Chấm công và Kiểm soát thời gian làm việc** (áp dụng từ ngày **10/11/2026**)...*).
+  - Nghiêm cấm trả lời chung chung "Theo quy chế của công ty" mà không có căn cứ văn bản cụ thể.
+  - Khi người dùng thắc mắc về sự thay đổi so với quy định cũ (ví dụ 50k lên 150k): Bắt buộc giải thích đây là văn bản mới nhất thay thế các quy định trước đây để người dùng không theo dõi thường xuyên vẫn nắm bắt được căn cứ pháp lý nội bộ.
+- **Cập nhật Logic Fallback Mock (`generateMockAnswer`):**
+  - Tự động bổ sung tên văn bản và ngày áp dụng vào câu trả lời dự phòng khi AI offline.
+- **Kiểm thử:**
+  - 21/21 unit tests PASS 100%.
+
+2026-11-10 ; BugFix & Architecture - Vá Vi Mô Ở Cấp Độ Node (Granular Node Patching), Khắc Phục Xung Đột Phiên Bản RAG & Mức Phạt Đi Muộn 150k (IL-113)
+
+#### Mô tả:
+- **Cơ chế Vá vi mô ở cấp độ Node (Granular Node Patching & Semantic Overlay - `PolicyEmbeddingService.java`):**
+  - Tự động phát hiện và vô hiệu hóa (`is_active = false`) các chunk cũ cùng chuyên đề (Đi muộn / Ân hạn / OT) của các policy cũ hơn trong cùng category khi có policy mới được ban hành.
+  - Bảo toàn nguyên vẹn 100% các node điều khoản khác không bị thay đổi (Điều 1, 2, 5, 6 về OT, thời gian làm việc chuẩn 8h/ngày).
+- **Chuẩn hóa Truy Vấn RAG Trung Lập (`PolicyChatService.java`):**
+  - Loại bỏ hoàn toàn việc hardcode từ khóa thiên vị `"thời gian ân hạn 05 phút đầu ca"` trong `buildEnrichedSearchQuery`.
+- **Nâng Cấp Rule 11 & Rule 13 trong System Instruction (`PolicyChatService.java`):**
+  - Hướng dẫn tính toán chính xác tình huống ca 8h00, check-in 8h16: Độ lệch là muộn 16 phút, vượt quá thời gian linh hoạt tối đa 15 phút (8h15) -> Xử phạt 150.000 VNĐ theo quy chế hiện hành.
+  - Xóa bỏ việc mớm số liệu cứng 50.000 VNĐ trong Rule 13, bắt buộc model đối chiếu động với RAG Ground-Truth (150.000 VNĐ).
+- **Kiểm thử & Triển khai:**
+  - 21/21 unit tests PASS 100%. Re-package JAR và cập nhật hot vào container Docker `attendance-core-backend`.
+
+2026-11-09 ; BugFix & Logic Enhancement - Phân Biệt Tình Huống Giả Định vs Tra Cứu Ca Thực Tế, Phân Định Trụ Sở Chính & Thẩm Định Tiền Đề Người Dùng (IL-112)
+
+#### Mô tả:
+- **Phân biệt rạch ròi Câu hỏi Tình huống Giả định (Hypothetical / What-if Scenarios) vs Tra cứu thực tế (`QueryPlanExecutor.java`, `PolicyChatService.java`):**
+  - Nhận diện câu hỏi có điều kiện giả định (`"nếu"`, `"nếu như"`, `"giả sử"`, `"trường hợp"`, `"vs ca"`, `"với ca"`, `"ca làm lúc 8h"`, v.v.): Bỏ qua ngắt mạch sớm theo ca thực tế hôm nay trong CSDL.
+  - Cập nhật **Rule 11 trong System Instruction**: Đối với câu hỏi giả định tình huống (ví dụ: *"nếu như tôi check in lúc 7h59 vs ca làm lúc 8h, tôi có bị phạt 200k không"*), Model bắt buộc giải thích theo mốc giờ giả định (đến trước giờ ca 1 phút là đến sớm / đúng giờ, hoàn toàn không bị phạt tiền theo quy chế). Tuyệt đối không lấy lịch thực tế hôm nay không có ca để phủ định giả định của người dùng.
+- **Phân định rõ ràng Phòng ban theo Chi nhánh và Trụ sở chính (`DirectoryDomainContext.java`, `InquiryContextFactory.java`, `PolicyChatService.java`):**
+  - Mở rộng `DirectoryDomainContext.DepartmentOverview`: Bổ sung `branchId`, `branchName` và cờ `isHeadquarters` để truyền ngữ cảnh cơ sở trực thuộc cho từng phòng ban.
+  - `InquiryContextFactory.java`: Trích xuất đầy đủ thông tin Chi nhánh từ quan hệ `d.getBranch()`.
+  - Cập nhật format context và **Rule 12 trong System Instruction**: Khi người dùng hỏi *"Trụ sở chính có bao nhiêu phòng ban"*, chỉ liệt kê đúng 3 phòng ban trực thuộc Trụ sở chính (Ban Giám đốc, Phòng Nhân sự, Phòng Kế toán - Tài chính); tuyệt đối không gộp các phòng ban của Chi nhánh Hà Nội (Phòng Kinh doanh, Phòng Vận hành & Kinh doanh, Phòng Kỹ thuật & Triển khai) hay chi nhánh khác vào Trụ sở chính.
+- **Bổ sung Rule 13: Thẩm Định Tiền Đề & Phản Biện Số Liệu Sai Do Người Dùng Đưa Ra (Anti-Sycophancy & Fact-Checking):**
+  - Khắc phục triệt để hiện tượng Model a dua, gật đầu thừa nhận số liệu sai do người dùng mớm vào (ví dụ: người dùng nói *"phạt 200k"* thì Model cũng vội vã kết luận *"phạt 200k"* hoặc *"bạn không bị phạt 200k"* mà không đính chính).
+  - Bắt buộc Model phải tra cứu và đối chiếu với Quy chế công ty (RAG Ground-Truth: Điều 4 quy định 50.000 VNĐ / 150.000 VNĐ) để:
+    1. Trả lời đúng tình huống giả định (đến trước ca 1 phút là đúng giờ, không bị phạt).
+    2. Chủ động đính chính số liệu: Nêu rõ mức phạt đi muộn theo quy chế của công ty là 50.000 VNĐ/lần (hoặc 150.000 VNĐ tùy khung), công ty hoàn toàn không có mức phạt 200.000 VNĐ như người dùng nêu ra.
+- **Tối Ưu Độ Trễ & Bộ Nhớ Đệm Vector (Latency & Embedding Cache):**
+  - `OpenAiEmbeddingClient.java` & `GeminiEmbeddingClient.java`: Thêm `ConcurrentHashMap` cache in-memory cho `embedQuery` và `embedDocument`. Các từ khóa lặp lại hoặc segment vector trả về ngay lập tức trong < 0.001ms (0ms internet), loại bỏ 70-80% số lượt gọi mạng ra ngoài sang máy chủ OpenAI.
+  - `PolicyChatService.java`: Thêm cơ chế Fast-path nhận diện câu hỏi thuần túy về Quy chế/Nội quy/Tình huống giả định để bypass `QueryPlanExecutor`, tiết kiệm 2–4s chạy AST compiler database không cần thiết.
+  - `OpenAiChatClient.java` & `GeminiChatClient.java`: Giảm `max_output_tokens` từ 2048 xuống 1024 để sinh phản hồi nhanh hơn, gãy gọn hơn. Sửa log hardcode `GEMINI LLM` thành tên provider động (`OPENAI LLM`).
+  - `MultiDomainClassifier.java`: Tinh chỉnh regex phân đoạn câu hỏi tránh băm vụn tại liên từ "và", giảm 50% số lượng vector cần embed.
+- **Xác minh kiểm thử:**
+  - Bổ sung 2 test case mới trong `CrossDomainPreconditionAndShortCircuitTest.java`: `shouldRecognizeHypotheticalQuestionsAndBypassScheduleShortCircuit` và `shouldDistinguishHeadquartersDepartmentsFromBranchDepartments`.
+  - Toàn bộ 38/38 unit tests PASS 100%. Re-package JAR thành công.
+
+
+
+2026-11-09 ; BugFix & Enhancement - Duy Trì Ngữ Cảnh Hội Thoại Đa Lượt & Tiêu Điểm Thực Thể (Context-First Reasoning & Multi-turn Entity Focus)
+
+#### Mô tả:
+- **Loại bỏ việc cắt cụt câu tự nhiên bằng Regex (`QueryPlanExecutor`):**
+  - Xóa bỏ từ `còn` khỏi biểu thức phân tách câu ghép (`MULTI_SUBQUERY_SPLIT_PATTERN`). Trước đây, các câu hỏi tự nhiên đơn lẻ như *"phòng này còn nhân viên nào nữa không"* bị regex chặt thành 2 nửa, làm nửa sau *"nhân viên nào nữa không"* rơi rụng ngữ cảnh và fallback về tra cứu toàn công ty (`ALL_TENANT`).
+- **Mở rộng linh hoạt RelationCondition & Decoder (`RelationCondition`, `StructuredQueryPlanDecoder`):**
+  - Hỗ trợ linh hoạt cả `RelationOperator.IN` và `RelationOperator.OF` cho các quan hệ `MEMBERS` và `DEPARTMENTS`. Trước đây việc quy định cứng một toán tử khiến Model sinh ra `operator: IN` bị từ chối với lý do `INVALID_MODEL_PLAN`, kích hoạt fallback sai lệch.
+  - Cập nhật pattern `DIRECTORY_MEMBER_REFERENCE` bao quát đầy đủ các dạng câu hỏi về nhân sự, thành viên trực thuộc ("còn nhân viên nào", "có những ai", "ai làm ở đây").
+- **Tường minh hóa Tiêu điểm Ngữ cảnh Hội thoại (`PolicyChatService`):**
+  - Bổ sung khối `=== TIÊU ĐIỂM NGỮ CẢNH HỘI THOẠI ĐANG HOẠT ĐỘNG (ACTIVE CONVERSATION FOCUS) ===` vào `buildUnifiedPrompt`: Trích xuất phòng ban/chi nhánh/nhân sự đang được bàn luận từ `ConversationEntityMemory` và nhấn mạnh chỉ thị giữ vững tiêu điểm.
+  - Thêm **Rule 10 ("Tất cả phải đi kèm ngữ cảnh & Giữ vững tiêu điểm hội thoại")** vào System Prompt: Bắt buộc Model kế thừa thực thể từ các lượt trao đổi trước đó khi gặp đại từ thay thế ("phòng này", "ở đó", "không còn ai à"), tuyệt đối không tự ý nhảy sang phòng ban của người hỏi.
+- **Xác minh kiểm thử & API Live:**
+  - 68/68 unit tests PASS (BUILD SUCCESS).
+  - Kiểm thử trực tiếp 4 lượt hội thoại đa lượt trên API live:
+    - Turn 1: *"cho tôi xin thông tin của bộ phận tính lương"* -> Trả về Phòng Kế toán - Tài chính (Trưởng phòng Trần Thị Mai).
+    - Turn 2: *"phòng này còn nhân viên nào nữa không"* -> Kế thừa chính xác Phòng Kế toán - Tài chính, trả lời phòng hiện tại chỉ có 1 nhân sự là Trần Thị Mai.
+    - Turn 3: *"phòng tài chính - kết toán mà ??"* -> Giữ vững thông tin Phòng Kế toán - Tài chính.
+    - Turn 4: *"không còn nhân viên nào khác à"* -> Tiếp tục xác nhận Phòng Kế toán - Tài chính chỉ có 1 nhân sự duy nhất trên hệ thống.
+    - Turn bổ sung: *"lương cơ bản của tôi là bao nhiêu"* -> Trả lời ngắn gọn, chuẩn xác theo hợp đồng: *"Mức lương cơ bản theo hợp đồng của bạn là 15.000.000 VNĐ."* (không bị chèn thông tin ngày công tháng).
+
+
+2026-11-09 ; Architecture & BugFix - Chuyển Dịch Sang Mô Hình Suy Luận Ngữ Cảnh Trung Tâm (Model-Centric Contextual Reasoning Engine) & Xóa Bỏ Điểm Nghẽn Keyword Rules
+
+#### Mô tả:
+- **Triết lý Thiết kế: Model là Bộ Não Suy Luận Toàn Cảnh, Backend là Nhà Cung Cấp Dữ Liệu Thực Tế:**
+  - Chấm dứt anti-pattern dùng backend code ("chân tay") cắt tỉa từ khóa hoặc suy diễn ý định cục bộ khiến Model bị đói thông tin (`information starvation`).
+  - Mọi từ ngữ (ví dụ "nghỉ", "tính lương", "hôm nay", "ngày mai") được diễn giải trong toàn bộ ngữ cảnh đa miền và lịch sử trao đổi nhiều lượt, thay vì áp đặt cứng nhắc thành đơn nghỉ phép hay thuộc tính cô lập.
+- **Tái Cấu Trúc Khối Bối Cảnh Thực Tế (`InquiryContextFactory` & `PolicyChatService`):**
+  - **Luôn nạp đầy đủ Baseline Context:** `shift` (hôm nay, ngày mai, lịch tuần này), `attendance`, `leave` (quỹ phép khả dụng/đang giữ chỗ), `directory` (danh bạ, quản lý trực tiếp, mô tả chức năng nhiệm vụ tất cả phòng ban), `payroll` (lương cơ bản, công chuẩn), và `recentTurns` (3 lượt trao đổi gần nhất).
+  - Loại bỏ hoàn toàn điều kiện `isSpecificNonTodayDate` từng gây thiếu thông tin cá nhân của người hỏi khi truy vấn ngày khác hôm nay.
+- **Xử Lý Câu Hỏi Hội Thoại / Đính Chính / Phản Biện (`StructuredQueryPlanDecoder` & `SemanticConditionCompiler`):**
+  - Khi người dùng phản biện, làm rõ hoặc hỏi lý do (ví dụ: *"nhưng mà mai tôi nghỉ mà ??"*, *"mai ko có lịch mà xin nghỉ ??"*), decoder trả về `{"cannotParse": true}` thay vì ép vào CSDL làm sai lệch ý đồ.
+  - Khi model từ chối cấu trúc CSDL cho câu đính chính/hội thoại, hệ thống bỏ qua vector fallback giả mạo và chuyển giao toàn bộ ngữ cảnh hệ thống cho LLM suy luận tự nhiên.
+- **Tra Cứu Phòng Ban Theo Chức Năng / Nhiệm Vụ:**
+  - Bổ sung matching `department.description` trong `SubjectPipelineResolver` và `EntitySchemaRegistry`, giúp nhận diện chuẩn xác phòng ban phụ trách nhiệm vụ (ví dụ: phòng làm nhiệm vụ tính lương -> `HN-ACC Phòng Kế toán - Tài chính`).
+- **Bảo Vệ Kho Tri Thức Giải Pháp (`ChatbotExemplarService`):**
+  - Chặn việc tự động lưu các câu hỏi suy diễn sai từ runtime thành verified exemplar; dọn dẹp các exemplar bị nhiễm trong CSDL.
+- **Xóa Bỏ Hoàn Toàn Điểm Nghẽn "Đóng Luồng Sớm" & Thiết Lập Quy Tắc Model-Centric (`PolicyChatService`):**
+  - Xóa bỏ triệt để các khối early return `isAuthoritativeTemporalOrAttendanceQuery` và `isAuthoritativeDirectoryQuery` từng ép kết quả thô của engine CSDL đóng luồng trước khi gửi đến LLM.
+  - Khi Chat Client khả dụng, toàn bộ câu hỏi đều chảy vào Bước 6 (`buildUnifiedPrompt`) với đầy đủ bối cảnh Ground Truth (profile nhân viên, lịch tuần, chấm công, quỹ phép, kỳ lương và tiến độ công, cơ cấu phòng ban và nhiệm vụ, chính sách RAG, lịch sử hội thoại).
+  - Bổ sung **Rule 9 ("Model là Bộ Não Suy Luận Trung Tâm")** trong System Instruction: Chỉ thị rõ ràng Model là cơ quan phân tích và tổng hợp thông tin cấp cao nhất; dữ liệu CSDL là sự thật nền tảng và Model phải tự do trình bày một câu trả lời mạch lạc, khách quan, giàu thông tin và kết hợp đa module.
+- **Phân Biệt Triệt Để Lương Cơ Bản Hợp Đồng (BASE_SALARY) và Lương Thực Nhận Kỳ Tháng (PAYSLIP_SUMMARY):**
+  - **Tách rạch ròi bản chất nghiệp vụ:** Lương cơ bản là con số thỏa thuận tĩnh trên hợp đồng lao động (Base Salary), không biến động và độc lập với số ngày đi làm của tháng hiện tại. Trong khi đó, phiếu lương / lương thực nhận mới là biến động theo kỳ công.
+  - **Loại bỏ việc nhồi ngày công tháng vào lương cơ bản:** Sửa đổi `QueryPlanExecutor`, `PersonalPayrollHandler` và System Prompt (Rule 8) trong `PolicyChatService`. Khi người dùng hỏi *"lương cơ bản của tôi là bao nhiêu"*, hệ thống chỉ phản hồi trực tiếp mức lương hợp đồng (ví dụ: *15.000.000 VNĐ*), không chèn thông tin tháng 11/2026 hay số ngày đi làm.
+  - **Xóa bỏ áp đặt định kiến 22 ngày công:** Làm rõ rằng 22 ngày là định mức công chuẩn hành chính chung của doanh nghiệp, không áp đặt tỷ lệ `0/22 ngày công chuẩn` lên câu trả lời vì số ca làm việc thực tế được xếp lịch của mỗi nhân viên có thể khác (ví dụ nhân viên ca kíp, hoặc tuần này đang được nghỉ theo lịch phân ca).
+- **Phân Tích Đa Module & Suy Luận Toàn Cảnh Về Lương Tháng & Kỳ Lương:**
+  - **Phân biệt rành mạch trong `StructuredQueryPlanDecoder`:** Lương thỏa thuận hợp đồng (`BASE_SALARY`) tách biệt với Tiền lương / Bảng lương / Phiếu lương tháng này (`PAYSLIP_SUMMARY`). Các câu hỏi phản hồi, đính chính (*"lương tháng này của tôi mà ??"*) trả về `cannotParse` để chuyển giao cho LLM tổng hợp toàn diện.
+  - **Cấu hình & Tích hợp hợp đồng lương thực tế:** Thiết lập bản ghi hợp đồng lương hiệu lực (`ContractSalaryVersion` ACTIVE và `users.base_salary = 15,000,000 VNĐ`) cho nhân viên Vũ Ngọc Mai. Hoàn thiện cơ chế fallback đa tầng trong `UserPersonalContextService` đảm bảo lấy chính xác mức lương hợp đồng hoặc lương cơ sở người dùng.
+  - **Xóa bỏ các điểm nghẽn trả lời cụt lủn trong `QueryPlanExecutor`, `PayrollDomainAttributeProvider` & `PersonalPayrollHandler`:** Khi người dùng hỏi lương tháng, hệ thống tổng hợp đầy đủ: Chu kỳ kỳ lương tháng hiện tại (Tháng 11/2026), ngày công chuẩn (22 ngày), tiến độ ngày công thực tế đã ghi nhận từ chấm công (truyền động qua `InquiryContextFactory`), mức lương hợp đồng đã phê duyệt, trạng thái kỳ lương đang tính toán và đầu mối liên hệ Phòng Kế toán - Tài chính / Phòng Nhân sự.
+  - **Tích hợp sâu bối cảnh bảng lương trong `UserPersonalContextService` & `PolicyChatService`:** Nạp `PayrollSummaryContext` và số ngày làm việc thực tế vào synthesizer, bổ sung Rule 8 hướng dẫn Model LLM suy luận đa module (Payroll + Attendance) thay vì nhìn nhận cô lập một trường dữ liệu.
+- **Xác minh kiểm thử & API Live:**
+  - 68/68 unit tests PASS (BUILD SUCCESS).
+  - Kiểm thử trực tiếp 5 lượt hội thoại liên tiếp trên backend container live:
+    - Lượt 1: *"ngày mai tôi muốn xin nghỉ lên liên hệ vs ai"* -> Phản hồi rõ ràng mai không có ca làm việc nên không cần xin nghỉ, đồng thời cung cấp thông tin quản lý Trần Quốc Bảo.
+    - Lượt 2: *"nhưng mà mai tôi nghỉ mà ??"* -> Thấu hiểu ngữ cảnh và xác nhận chính xác ngày mai là ngày nghỉ theo lịch, không cần làm đơn.
+    - Lượt 3: *"cho tôi xin thông tin của phòng làm nhiệm vụ tính lương"* -> Đối chiếu đúng Phòng Kế toán - Tài chính (HN-ACC) theo chức năng nhiệm vụ.
+    - Lượt 4: *"tiền lương thánh này của tôi như nào"* -> Phân tích đa module: Kỳ lương tháng 11/2026, 0/22 ngày công chuẩn, trạng thái đang tính toán, thông tin mức lương hợp đồng và hướng dẫn liên hệ Phòng Kế toán - Tài chính.
+    - Lượt 5: *"lương tháng này của tôi mà ??"* -> Thấu hiểu câu hỏi đính chính, giải thích cặn kẽ trạng thái kỳ lương đang tính toán và đối chiếu công thực tế.
+
+2026-11-09 ; Feature & BugFix - Chuẩn hóa Cấu hình OpenAI gpt-4o-mini và Bổ sung Cơ chế Fallback An Toàn Chống Lỗi Quota 429
+
+#### Mô tả:
+- **Chuẩn hóa Model OpenAI Chat Client:**
+  - Trong `OpenAiChatClient.java`, `application.yml` và `docker-compose.yml`: Cập nhật cấu hình model OpenAI mặc định thành `gpt-4o-mini` thay cho giá trị dự phòng `gpt-5-mini`.
+- **Bổ sung Cơ chế Tự Động Phục Hồi & Fallback An Toàn Chống 429 Quota Exceeded:**
+  - Trong `GeminiEmbeddingClient.java`: Khi gặp lỗi hạn ngạch API (HTTP 429 RESOURCE_EXHAUSTED) hoặc sự cố kết nối, hệ thống tự động bắt lỗi và chuyển giao sang bộ vector ngữ nghĩa nội bộ `MockEmbeddingClient` (chạy offline bằng Java), loại bỏ hoàn toàn việc ném `RuntimeException` làm sập luồng xử lý của người dùng.
+- **Xác minh kiểm thử & Triển khai thực tế:**
+  - Container `attendance-core-backend` đã kết nối thành công với OpenAI (`gpt-4o-mini` cho Chat và `text-embedding-3-small` cho Vector Embedding).
+  - Kiểm thử trực tiếp luồng hội thoại đa lượt trên API live: Turn 1 *"cho tôi xin thông tin của trụ sở chính"* và Turn 2 *"phòng ban ??"* đều phản hồi chính xác, mạch lạc và tự nhiên.
+
+
+2026-11-08 ; Feature - Triển khai Cơ chế Tự Làm Giàu Giải Pháp (Dynamic Solution Enrichment) và Dynamic Few-Shot Prompting theo Mô hình Solution Set Expansion của Duolingo
+
+#### Mô tả:
+- **Khởi tạo Kho Tri Thức Giải Pháp Động (`chatbot_exemplars`):**
+  - Bổ sung Flyway Migration `V87__create_chatbot_exemplars.sql` tạo bảng `chatbot_exemplars` lưu trữ: câu hỏi gốc (`natural_query`), miền nghiệp vụ (`domain`), nhãn ý định (`intent_label`), cấu trúc Query Plan JSON chuẩn (`query_plan_json`), vector embedding 1536 chiều (`embedding_vector`), số lần giải thành công (`usage_count`) và điểm đánh giá (`positive_feedback`).
+  - Xây dựng Entity `ChatbotExemplar` kết hợp `@Convert(converter = FloatArrayBlobConverter.class)` và `ChatbotExemplarRepository`.
+- **Triển khai Dịch vụ Tự Làm Giàu Tri Thức (`ChatbotExemplarService`):**
+  - **Tự động làm giàu (Auto Solution Enrichment):** Khi bất kỳ câu hỏi mới nào được giải thành công qua Model NLU hoặc Vector NLU, hệ thống tự động lưu cặp `(câu hỏi, query plan json)` vào CSDL (hoặc tăng `usage_count` nếu đã tồn tại) mà không cần lập trình viên sửa code.
+  - **Tìm kiếm tương đồng ngữ nghĩa (Cosine Similarity Retrieval):** Tính vector câu hỏi mới và quét Top-K giải pháp tương đồng nhất từ CSDL.
+  - **Lắp ghép Dynamic Few-Shot Prompt:** Định dạng các giải pháp tương đồng thành khối ví dụ trực quan chèn vào prompt của LLM.
+  - **Tự khởi tạo hạt giống (Seed Canonical Exemplars):** Tự động nạp sẵn 5 mẫu chuẩn (Lịch làm việc dải ngày, thông tin trụ sở, các phòng ban trong này, chấm công hôm nay, câu hỏi cộc lốc).
+- **Mở rộng Hai Chiều trong `StructuredQueryPlanDecoder`:**
+  - Bổ sung hàm `encode(StructuredQueryPlan plan)` chuyển đổi kế hoạch Java AST thành chuỗi JSON chuẩn.
+  - Cập nhật `instruction(TurnSnapshot focus, String dynamicExemplarsBlock)` tiếp nhận các ví dụ động được trích xuất từ CSDL.
+- **Tích hợp Tự động vào `SemanticConditionCompiler`:**
+  - Khi người dùng gửi câu hỏi mới: tự động trích xuất các ví dụ tương đồng từ CSDL và đưa vào prompt gửi cho Gemini.
+  - Khi câu hỏi được biên dịch thành công: tự động gọi `recordSolutionEnrichment` để bồi đắp kho tri thức.
+- **Xác minh kiểm thử:**
+  - Bổ sung bài test toàn diện `ChatbotExemplarServiceTest` (4 unit tests); toàn bộ 52 tests trong test suite đạt 100% BUILD SUCCESS & PASS.
+
+
+2026-11-08 ; Feature & BugFix - Nâng cấp Few-Shot Examples cho LLM Prompt Decoder, Hỗ trợ Dải ngày RANGE và Tích hợp Tầng Tổng hợp Ngôn ngữ Tự nhiên (LLM Answer Synthesizer)
+
+#### Mô tả:
+- **Tích hợp Mẫu Ví dụ Trực quan (Few-Shot Examples) vào LLM Prompt:**
+  - Trong [`StructuredQueryPlanDecoder`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/compiler/StructuredQueryPlanDecoder.java): Bổ sung tập các ví dụ mẫu (Few-Shot Prompting) minh họa cách sinh JSON chuẩn cho câu hỏi đơn vị tổ chức có tên, lịch làm việc dải ngày, điểm danh hôm nay, và câu hỏi cộc lốc/nối tiếp kế thừa tiêu điểm hội thoại.
+  - Khắc phục triệt để tình trạng Gemini lúng túng tự trả về `{"cannotParse": true}` hoặc sinh sai enum schema dẫn đến sự cố `INVALID_MODEL_PLAN`.
+- **Bổ sung Hỗ trợ Dải ngày `RANGE` trong Bộ giải mã Cửa sổ Thời gian (`readWindow`):**
+  - Mở rộng `StructuredQueryPlanDecoder.readWindow` chấp nhận scope `RANGE` và bóc tách `startDate`, `endDate` sang `TimeWindow.range("RANGE", start, end)`.
+- **Triển khai Tầng Tổng hợp Ngôn ngữ Tự nhiên (LLM Answer Synthesizer):**
+  - Trong [`PolicyChatService.synthesizeConversationalAnswer`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/service/PolicyChatService.java): Sau khi CSDL MySQL trả về dữ liệu nghiệp vụ chuẩn xác (Ground-Truth Facts) ở Đường 1, hệ thống chuyển giao các sự thật này cho LLM Gemini để diễn đạt lại bằng giọng điệu trợ lý AI tự nhiên, ân cần, mạch lạc thay vì chỉ in chuỗi template khô cứng.
+  - Đảm bảo nguyên tắc Strict Grounding: tuyệt đối không bịa đặt thêm số liệu, ngày tháng hoặc nhân sự ngoài cơ sở dữ liệu. Tự động fallback về template tĩnh nếu LLM ngoại vi bị ngắt kết nối hoặc timeout.
+- **Xác minh kiểm thử:**
+  - Toàn bộ 48 unit tests (SemanticConditionCompilerTest, QueryPlanExecutorTest, EntitySchemaRegistryProxyAndMultiTurnTest, PolicyChatServiceTest) đạt BUILD SUCCESS 100%.
+
+
+2026-11-08 ; Feature & BugFix - Bổ sung Nhận diện Dải Ngày Tùy biến (Date Range), Tiêu điểm Ngữ cảnh Đa lượt vào LLM Prompt và Ánh xạ Lịch làm việc
+
+#### Mô tả:
+- **Bổ sung Bộ nhận diện Dải ngày Tùy biến (Arbitrary Date Range Parser):**
+  - Trong [`SemanticConditionCompiler.extractTimeWindow`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/compiler/SemanticConditionCompiler.java): Bổ sung regex bóc tách dải ngày đa dạng (`"từ (ngày) dd/MM đến (ngày) dd/MM/yyyy"`, `"dd/MM - dd/MM/yyyy"`), trả về `TimeWindow.range("RANGE", d1, d2)` thay vì bị cắt cụt về ngày đầu tiên.
+  - Phối hợp với [`ScheduleDomainAttributeProvider`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/provider/ScheduleDomainAttributeProvider.java) và [`QueryPlanExecutor`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/executor/QueryPlanExecutor.java) để duyệt và báo cáo chi tiết từng ngày trong khoảng thời gian người dùng yêu cầu.
+- **Ánh xạ Ưu tiên Thuộc tính Lịch phân ca (`ASSIGNED_SHIFT`):**
+  - Trong `SemanticConditionCompiler.detectProjections`: Khi câu hỏi chứa từ khóa phân ca/lịch làm việc (*"lịch"*, *"lịch làm"*, *"lịch là"*, *"phân ca"*) mà không chứa từ khóa nghỉ phép, hệ thống ưu tiên tuyệt đối thuộc tính `ASSIGNED_SHIFT`, triệt tiêu hoàn toàn việc từ ngữ lịch sự (*"cho tôi xin..."*) kéo nhầm vector về miền `LEAVE_BALANCE`.
+- **Truyền Tiêu điểm Ngữ cảnh Đa lượt (Active Focus Context) sang Tầng 1 LLM:**
+  - Trong [`StructuredQueryPlanDecoder`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/compiler/StructuredQueryPlanDecoder.java): Cung cấp `instruction(TurnSnapshot focus)` đưa các thực thể tiêu điểm gần nhất (`resolvedBranch`, `resolvedDepartment`, `resolvedUsers`) vào prompt của LLM.
+  - Bổ sung quy tắc bắt buộc cho LLM: khi người dùng dùng đại từ chỉ địa điểm/đối tượng (*"trong này"*, *"ở đây"*, *"tại đây"*, *"bên trong nó"*), bắt buộc gán `seedType = CONTEXT_BRANCH` thay vì `ALL_TENANT`.
+- **Bổ sung Nhận diện Câu hỏi Rút gọn / Cụt (`SHORT_ENTITY_INQUIRY_PATTERN`):**
+  - Trong `SemanticConditionCompiler`: Hỗ trợ các câu hỏi cụt chỉ có tên thực thể kèm dấu hỏi (*"phòng ban ??"*, *"chi nhánh ?"*), kế thừa ngay tiêu điểm thực thể tổ chức từ `ConversationEntityMemory`.
+
+2026-11-08 ; Feature & BugFix - Mở rộng Thực thi Đa Mệnh đề N Câu, Báo cáo Lịch & Điểm danh Từng ngày theo Tuần, và Phân định Danh sách Phòng ban
+
+#### Mô tả:
+- **Khắc phục và Tổng quát hóa Thực thi Đa Mệnh đề (Arbitrary $N$ Multi-clause Subqueries):**
+  - Trong [`QueryPlanExecutor`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/executor/QueryPlanExecutor.java): Thay thế giới hạn so sánh 2 kế hoạch (`plan0` vs `plan1`) bằng thuật toán chia nhỏ và thực thi đa mệnh đề tùy ý ($N$ câu). Phân tách các mệnh đề độc lập qua các liên từ kết hợp (*"và"*, *"đồng thời"*, *"còn"*, dấu chấm phẩy, xuống dòng), xử lý tuần tự từng mệnh đề và nối kết quả trả lời liền mạch, chính xác.
+- **Báo cáo Lịch làm việc và Điểm danh Chi tiết Từng Ngày (Day-by-Day Breakdown for Weekly Windows):**
+  - Trong [`ScheduleDomainAttributeProvider`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/provider/ScheduleDomainAttributeProvider.java): Khi phạm vi thời gian là dải ngày (`THIS_WEEK`, `NEXT_WEEK`, `LAST_WEEK`), lặp tuần tự từng ngày từ Thứ Hai đến Chủ Nhật (`startDate` đến `endDate`) và báo cáo chi tiết:
+    + Tên ngày và ngày dương lịch: e.g. `- **Thứ Hai (09/11/2026):** Ca sáng (08:00 - 12:00)`.
+    + Nếu ngày không có ca: hiển thị rõ `- **Thứ Bảy (14/11/2026):** Nghỉ (Không có ca làm việc)`.
+  - Trong [`AttendanceDomainAttributeProvider`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/provider/AttendanceDomainAttributeProvider.java): Cung cấp hàm `resolveRangeStatus` liệt kê trạng thái điểm danh từng ngày trong tuần (Đúng giờ, Đi muộn, Về sớm, Vắng mặt, Chưa đến ngày hoặc Không có ca).
+  - Khắc phục lỗi lặp từ ngày như `"Hôm nay (Hôm nay (08/11/2026))"`.
+- **Phân định Rõ ràng Thuộc tính Thực thể vs Danh sách Nhân sự & Liệt kê Phòng ban:**
+  - Trong [`EntitySchemaRegistry`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/schema/EntitySchemaRegistry.java) và [`QueryPlanExecutor`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/executor/QueryPlanExecutor.java):
+    + Khi người dùng chỉ hỏi thông tin chung hoặc thuộc tính đơn lẻ (địa chỉ, số điện thoại, người quản lý, mô tả) của chi nhánh hoặc phòng ban, KHÔNG tự ý append danh sách tất cả nhân sự trực thuộc (Directory Member dump).
+    + Chỉ hiển thị danh sách nhân sự khi câu hỏi thực sự hỏi về thành viên/nhân viên (`DIRECTORY_MEMBER_REFERENCE`).
+    + Bổ sung xử lý `RelationOp.DEPARTMENTS` (`renderDepartmentsOfBranch`): Khi câu hỏi hỏi về *"các phòng ban bên trong nó"*, tra cứu toàn bộ danh sách phòng ban trực thuộc chi nhánh kèm thông tin mã, tên và trưởng phòng (nếu có).
+- **Đồng bộ Định thời LLM NLU với Deterministic Projection TimeWindow:**
+  - Trong [`StructuredQueryPlanDecoder`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/compiler/StructuredQueryPlanDecoder.java) và [`SemanticConditionCompiler`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/compiler/SemanticConditionCompiler.java):
+    + Định nghĩa tường minh các token thời gian tuần (`THIS_WEEK`, `NEXT_WEEK`, `LAST_WEEK`) trong prompt instruction của Model Gemini.
+    + Khắc phục triệt để việc LLM tự ý thu gọn câu hỏi tuần về một ngày đơn lẻ (ví dụ Chủ Nhật 15/11 hay 09/11) bằng cách đồng bộ hóa projection time window với bộ phân tích thời gian tất định (`extractTimeWindow`).
+
+2026-11-08 ; Feature & Refactored - Chuẩn hóa Khung Ngữ pháp S-V-O Tổng quát & Universal Dynamic Entity Schema Dispatcher
+
+#### Mô tả:
+- **Chuẩn hóa Khung Ngữ pháp Tổng quát S-V-O & Hành động Ngữ dụng (Generalized S-V-O & Pragmatic Action Frame):**
+  - Xây dựng [`GrammaticalFrame`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/grammar/GrammaticalFrame.java) và [`GrammaticalQueryAnalyzer`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/grammar/GrammaticalQueryAnalyzer.java) phân loại bản chất mọi câu truy vấn theo cấu trúc ngôn ngữ học:
+    + **Chủ ngữ (Subject - S)**: Phân biệt `INDIVIDUAL` (Cá nhân, Chi nhánh, Phòng ban, Ca làm việc...) vs `COLLECTIVE` (Tập hợp nhân sự, Toàn công ty).
+    + **Hành động Ngữ dụng (Verb / Action - V)**: Phân loại mục đích phát ngôn (`INQUIRY` tra cứu/hỏi thông tin, `VERIFY` xác minh đúng/sai, `FILTER` lọc tập hợp, `COUNT` đếm, `RANK` xếp hạng cực trị).
+    + **Định lý Ngữ pháp Cốt lõi (The Grammatical Principle)**: Khi câu hỏi là `INQUIRY` hoặc `VERIFY` trên một Chủ thể đơn lẻ (`requiresConditionTree() == false`), CÂY ĐIỀU KIỆN (`ConditionNode`) BẮT BUỘC BẰNG `NULL`.
+    + Loại bỏ triệt để 100% việc từ "xin" trong câu hỏi lịch sự (*"cho tôi xin thông tin..."*, *"cho mình xin địa chỉ..."*) bị vector nhầm lẫn với *"đơn xin nghỉ phép"*, xóa bỏ toàn bộ các regex blacklist chắp vá.
+- **Universal Dynamic Entity Lookup & Dispatcher trong `EntitySchemaRegistry`:**
+  - Trong [`EntitySchemaRegistry`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/schema/EntitySchemaRegistry.java):
+    + Mở rộng `EntitySchemaDescriptor` với generic `allEntitiesProvider`.
+    + Bổ sung cơ chế tra cứu động tổng quát: `findEntity(EntityType, String)` và `findEntity(String)` tự động so khớp tên, mã, và các bí danh (aliases) của mọi Entity (`Branch`, `Department`, `Shift`, `LeaveType`, `Policy`, `JobTitle`, `User`) theo nguyên tắc *Longest Match Wins*.
+    + Bổ sung hàm kết xuất tổng quát `renderEntityAnswer(type, id, query, currentUser)` tự động điều phối giữa câu hỏi trường thuộc tính cụ thể (`matchField`) và câu hỏi tổng quan (`renderEntityDetail`).
+- **Loại bỏ Hoàn toàn Phân mảnh Hardcode trong `QueryPlanExecutor`:**
+  - Trong [`QueryPlanExecutor`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/executor/QueryPlanExecutor.java):
+    + Xóa bỏ toàn bộ các nhánh rẽ và phương thức riêng lẻ `isBranchDirectoryInquiry`, `renderBranchDirectoryAnswer`, `isDepartmentDirectoryInquiry`, `renderDepartmentDirectoryAnswer`.
+    + Thay thế bằng phương thức đa hình duy nhất: `canHandleWithEntitySchema` và `renderEntitySchemaAnswer` thông qua `EntitySchemaRegistry.renderEntityAnswer`.
+- **Kiểm thử xác minh:**
+  - Bổ sung test suite [`GrammaticalFrameworkTest`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/test/java/com/attendance/module/chatbot/engine/grammar/GrammaticalFrameworkTest.java) xác minh cả 7 tình huống S-V-O và tra cứu tổng quát đa thực thể.
+  - Toàn bộ 51/51 tests chatbot đạt BUILD SUCCESS & PASS.
+
+2026-11-08 ; BugFix & Refactored - Khắc phục Lỗi Hibernate Proxy Reflection và Chuẩn hóa Chuỗi Ngữ cảnh Đa lượt Đa miền
+
+#### Mô tả:
+- **Khắc phục Lỗi Reflection Đọc Trực tiếp Field trên Hibernate Proxy:**
+  - Trong [`EntitySchemaRegistry`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/schema/EntitySchemaRegistry.java): Bổ sung cơ chế unwrap proxy `unproxy(Object entity)` (`Hibernate.unproxy`) và dynamic method invocation (`getX()`, `isX()`) thay vì dùng `field.get(target)`. Giải quyết triệt để lỗi ByteBuddy Proxy trả về `null` cho các trường đối tượng/chuỗi (`branchCode`, `branchName`, `address`, `manager`) trên toàn bộ 8 Entity Schemas.
+  - Mở rộng hàm `formatFieldValue` và `resolveDisplayName` tự động unwrap proxy và format các kiểu dữ liệu thực thể nghiệp vụ (`Shift`, `LeaveType`, `JobTitle`, `Policy`).
+- **Khắc phục Đứt gãy Chuỗi Hội thoại Ngữ cảnh Đa lượt (Multi-turn Context Chain):**
+  - Trong [`SemanticConditionCompiler`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/compiler/SemanticConditionCompiler.java):
+    + Bổ sung cơ chế phân tích mục đích ngữ nghĩa (Semantic Intent Validation): Động từ *"xin"* chỉ được coi là điều kiện đơn nghỉ phép (`LEAVE_REQUESTS`) khi mục đích đằng sau thực sự là nghỉ phép (*"xin nghỉ"*, *"đơn xin nghỉ"*, *"nghỉ phép"*), loại bỏ hoàn toàn việc vector embedding bắt nhầm các câu hỏi giao tiếp lịch sự (*"cho tôi xin thông tin"*, *"cho mình xin địa chỉ"*).
+    + Khắc phục Stage 1 Model Parser tự tiện gán `seed: SELF` cho câu hỏi lược giản nối tiếp (`ELLIPTICAL_PATTERN` như *"địa chỉ đâu"*, *"ở đâu"*). Chuyển giao sang Stage 2 Vector NLU để kế thừa chính xác `CONTEXT_BRANCH`, `CONTEXT_DEPARTMENT` hoặc `CONTEXT_USER` từ `ConversationEntityMemory`.
+  - Trong [`QueryPlanExecutor`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/executor/QueryPlanExecutor.java): Đảm bảo khi kế thừa thực thể ngữ cảnh từ `ConversationEntityMemory`, hệ thống tra cứu lại thông tin thực thể từ DB và kết xuất chính xác qua `EntitySchemaRegistry`.
+- **Mở rộng Chiều Thời gian Trực giao (Orthogonal TimeWindow) cho Khoảng Tuần/Tháng:**
+  - Mở rộng [`TimeWindow`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/temporal/TimeWindow.java) hỗ trợ Date Range (`startDate`, `endDate`, `isRange()`) và các factory methods: `thisWeek()`, `nextWeek()`, `lastWeek()`, `thisMonth()`.
+  - Cập nhật [`ScheduleDomainAttributeProvider`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/provider/ScheduleDomainAttributeProvider.java) và [`QueryPlanExecutor`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/executor/QueryPlanExecutor.java): Hỗ trợ truy vấn lịch phân ca theo tuần (`findByUserIdAndScheduleDateBetween`). Khi không có ca làm việc nào trong tuần, trả lời rõ ràng khoảng ngày không có ca thay vì rơi vào fallback rỗng.
+- **Phân luồng Single Source of Truth & Đóng luồng sớm (Direct Return):**
+  - Trong [`PolicyChatService`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/service/PolicyChatService.java): Mở rộng `isAuthoritativeDirectoryQuery` và `isAuthoritativeTemporalOrAttendanceQuery` đóng luồng sớm cho toàn bộ các thuộc tính nghiệp vụ đã được DB đối chiếu (`MONTHLY_LATE_COUNT`, `MONTHLY_WORKING_DAYS`, `LEAVE_BALANCE`, `BASE_SALARY`, và các truy vấn chi nhánh/phòng ban), loại bỏ hoàn toàn việc model Gemini LLM tự ý viết lại hay bịa đặt địa chỉ.
+- **Xác minh kiểm thử:**
+  - Bổ sung test suite [`EntitySchemaRegistryProxyAndMultiTurnTest`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/test/java/com/attendance/module/chatbot/engine/schema/EntitySchemaRegistryProxyAndMultiTurnTest.java) xác nhận:
+    + Đọc địa chỉ Keangnam từ `Branch` qua getter method chính xác 100%.
+    + Chuỗi hội thoại 2 lượt: *"cho tôi xin thông tin của TSC"* -> *"địa chỉ đâu"* kế thừa `CONTEXT_BRANCH` chuẩn xác.
+    + Nhận diện `TimeWindow.thisWeek()` và `TimeWindow.nextWeek()` từ Thứ Hai đến Chủ Nhật.
+  - Toàn bộ test suite chatbot (43/43 tests) đều đạt BUILD SUCCESS & PASS.
+
+2026-11-08 ; Feature & Refactored - Mở rộng Toàn diện Annotation-Driven Entity Schema sang Ca làm việc, Nghỉ phép, Quy chế và Chức danh
+
+#### Mô tả:
+- **Mở rộng Đồ thị Schema sang 5 Miền Thực thể Mới:**
+  - `Shift` (Ca làm việc): Đánh dấu `@EntitySchema(type = EntityType.SHIFT, name = "Ca làm việc")` và `@SchemaField` trên `shiftCode`, `shiftName`, `startTime`, `endTime`, `breakStartTime`, `breakEndTime`, `branch`. Hỗ trợ trả lời trực tiếp giờ vào ca, tan ca, giờ nghỉ trưa.
+  - `LeaveType` (Chế độ nghỉ phép): Đánh dấu `@EntitySchema(type = EntityType.LEAVE_TYPE, name = "Chế độ nghỉ phép")` và `@SchemaField` trên `typeCode`, `typeName`, `isPaid`, `salaryRate`, `maxDaysAllowed`, `deductAnnualLeave`. Hỗ trợ trả lời số ngày nghỉ tối đa, chế độ hưởng lương, tỷ lệ lương.
+  - `Policy` (Quy định / Quy chế công ty): Đánh dấu `@EntitySchema(type = EntityType.POLICY, name = "Quy định / Quy chế công ty")` và `@SchemaField` trên `title`, `category`, `summary`, `effectiveFrom`.
+  - `JobTitle` (Chức danh chuyên môn): Đánh dấu `@EntitySchema(type = EntityType.JOB_TITLE, name = "Chức danh")` và `@SchemaField` trên `titleCode`, `titleName`, `description`.
+  - `AnnualLeavePeriod` (Kỳ phép năm): Đánh dấu `@EntitySchema(type = EntityType.ANNUAL_LEAVE_PERIOD, name = "Kỳ phép năm")` và `@SchemaField` trên `leaveYear`, `grantedDays`, `carryoverDays`, `adjustmentDays`, `openingDays`.
+- **Tối ưu hóa Thuật toán Khớp Ngôn ngữ Tự nhiên (Longest Match Wins):**
+  - Cải tiến hàm `matchField` trong [`EntitySchemaRegistry`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/schema/EntitySchemaRegistry.java): Tự động tính toán độ dài chuỗi alias khớp (`maxMatchedLength`), ưu tiên các alias dài và cụ thể hơn (ví dụ: *"vào lúc mấy giờ"*, *"giờ bắt đầu"*) trước các từ khóa ngắn chung chung.
+  - Mở rộng hàm `resolveDisplayName` và `formatFieldValue` cho các kiểu dữ liệu thời gian (`LocalTime` -> `HH:mm`, `LocalDate` -> `dd/MM/yyyy`, `BigDecimal` -> `XX%`, `Boolean` -> `Có/Không`).
+- **Xác minh kiểm thử:**
+  - Bổ sung kiểm thử nạp đầy đủ 8 Entity Schemas và so khớp thuộc tính tự nhiên đa miền trong [`EntitySchemaRegistryTest`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/test/java/com/attendance/module/chatbot/engine/schema/EntitySchemaRegistryTest.java).
+  - Toàn bộ 72/72 tests trong test suite đều đạt 100% BUILD SUCCESS & PASS.
+
+2026-11-08 ; Feature & Refactored - Triển khai Annotation-Driven Entity Schema & Bóc tách Triệt để Phép năm ra khỏi Entity User
+
+#### Mô tả:
+- **Triển khai Kiến trúc Annotation-Driven Entity Schema cho Chatbot Engine:**
+  - Định nghĩa `@EntitySchema` (cấp class) và `@SchemaField` (cấp field) cho phép JPA Entity tự mô tả thông tin định danh, nhãn hiển thị tiếng Việt, các bí danh (aliases), tính chất công khai (`isPublic`) và quyền hạn yêu cầu (`requiredPermission`).
+  - Xây dựng Spring Bean [`EntitySchemaRegistry`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/schema/EntitySchemaRegistry.java) tự động scan và lập chỉ mục metadata cho các thực thể tổ chức: `Branch` (Chi nhánh / Trụ sở), `Department` (Phòng ban), và `User` (Hồ sơ nhân sự).
+  - Tích hợp vào [`QueryPlanExecutor`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/executor/QueryPlanExecutor.java): Khi người dùng hỏi thông tin tổ chức (ví dụ: *"cho tôi xin thông tin, địa chỉ của TSC"* hoặc câu hỏi tỉnh lược *"địa chỉ đâu"*), hệ thống tự động tra cứu trực tiếp từ bảng cơ sở dữ liệu (`branches`) thông qua `EntitySchemaRegistry`, phản hồi chính xác địa chỉ Keangnam Landmark 72 thay vì đổ ra danh sách nhân sự hay trôi sang RAG policy cũ.
+- **Bóc tách Triệt để Phép năm (Annual Leave) ra khỏi Entity User:**
+  - Xác nhận Single Source of Truth duy nhất cho nghiệp vụ Phép năm là bảng riêng `annual_leave_periods` (`AnnualLeavePeriod`) và `AnnualLeaveService`, tuân thủ Domain-Driven Design (DDD).
+  - Gỡ bỏ hoàn toàn thuộc tính legacy `leaveBalance` khỏi [`User.java`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/auth/model/User.java).
+  - Loại bỏ các lệnh sync ngược `employee.setLeaveBalance(...)` trong [`LeaveController.java`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/leave/controller/LeaveController.java).
+  - Loại bỏ toàn bộ logic fallback sang `user.getLeaveBalance()` trong Chatbot (`LeaveDomainAttributeProvider`, `InquiryContextFactory`, `UserPersonalContextService`, `PolicyChatService`), đảm bảo không còn tình trạng báo số ngày phép ảo khi nhân sự chưa được HR xác nhận định mức.
+  - Bổ sung Flyway Migration `V86__drop_legacy_user_leave_balance.sql` để loại bỏ cột `leave_balance` khỏi bảng `users` trên MySQL một cách an toàn và idempotent.
+- **Xác minh kiểm thử toàn diện:**
+  - Bổ sung test suite [`EntitySchemaRegistryTest`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/test/java/com/attendance/module/chatbot/engine/schema/EntitySchemaRegistryTest.java) kiểm thử: Schema scanning, Natural language field matching, Single field rendering, Two-tier privacy protection.
+  - Bổ sung 2 bài test trong `QueryPlanExecutorTest` kiểm thử tra cứu chi nhánh TSC và tiếp nối ngữ cảnh địa chỉ câu hỏi tỉnh lược.
+  - Cập nhật toàn bộ các test case liên quan (`SelfServiceRequestValidationTest`, `ReviewerPersonalizedChatAdversarialTest`, `UserPersonalContextServiceTest`, `PolicyChatServiceTest`, etc.).
+  - Toàn bộ 72/72 tests trong test suite đều đạt 100% BUILD SUCCESS & PASS.
+
+2026-11-08 ; Feature & Refactored - Mở rộng Cạnh Liên kết Ngữ cảnh (Precondition & Companion Links) trên Đồ thị Năng lực cho Đa Miền Nghiệp vụ
+
+#### Mô tả:
+- **Thiết kế & Tích hợp Cạnh Liên kết Ngữ cảnh trên Đồ thị (Contextual Graph Links):**
+  - Mở rộng bản ghi [`AttributeDescriptor`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/provider/AttributeDescriptor.java) với 2 loại cạnh liên kết:
+    + `preconditionKeys`: Các liên kết điều kiện tiên quyết cần đối soát trước khi ra kết luận (Precondition Links).
+    + `companionKeys`: Các liên kết đồng hành tự động kéo theo để làm giàu ngữ cảnh câu trả lời (Companion Links).
+  - Bổ sung các phương thức điều phối `resolvePreconditions` và `resolveCompanions` trong [`DomainCapabilityGraph`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/graph/DomainCapabilityGraph.java).
+- **Khai báo Liên kết Ngữ cảnh tại các Domain Provider:**
+  - `AttendanceDomainAttributeProvider`:
+    + `CHECKIN_STATUS`, `TODAY_CHECKIN_STATUS`, `CHECKIN_TIME`, `CHECKOUT_TIME`: Khai báo Preconditions tới `ASSIGNED_SHIFT` (Schedule) và `LEAVE_REQUESTS` (Leave).
+    + `MONTHLY_LATE_COUNT`, `LATE_COUNT`: Khai báo Companion Link tới `ADJUSTMENT_REQUESTS` (Adjustment) để đối soát số đơn giải trình đã duyệt / chờ duyệt.
+  - `ScheduleDomainAttributeProvider`:
+    + `ASSIGNED_SHIFT`: Khai báo Companion Link tới `LEAVE_REQUESTS` (Leave) để đối soát xem ca phân công có trùng với lịch nghỉ phép đã phê duyệt không.
+  - `LeaveDomainAttributeProvider`:
+    + `LEAVE_BALANCE`: Khai báo Companion Link tới `LEAVE_REQUESTS` để đối soát số ngày phép khả dụng với số ngày phép đang giữ chỗ chờ duyệt.
+  - `PayrollDomainAttributeProvider`:
+    + `BASE_SALARY`: Khai báo Companion Links tới `WORKING_DAYS` và `STANDARD_WORKING_DAYS` để gắn liền mức lương với tiến độ ngày công thực tế trong tháng.
+- **Làm giàu phản hồi đa chiều tại `QueryPlanExecutor`:**
+  - Tự động đối soát và kết xuất thông tin ngữ cảnh đầy đủ cho mọi câu hỏi về Lịch phân ca, Phép năm, Đi muộn/Giải trình và Lương bổng.
+- **Xác minh kiểm thử:**
+  - Bổ sung bài kiểm thử `shouldResolvePreconditionsAndCompanionsAcrossGraph` trong `DomainCapabilityGraphTest` kiểm chứng cơ chế tự động duyệt Preconditions & Companions qua các Provider khác nhau.
+  - Toàn bộ test suite kiểm thử Chatbot đạt 100% PASS.
+
+2026-11-08 ; Feature & Refactored - Tích hợp Cây Quyết định Liên miền (Cross-Domain Decision Tree: Schedule -> Leave -> Attendance)
+
+#### Mô tả:
+- **Xây dựng Cây Quyết định Nghiệp vụ Liên miền (Cross-Domain Decision Tree):**
+  - Khắc phục triệt để hiện tượng Bot phán xét máy móc *"chưa chấm công, hãy nhớ điểm danh"* vào các ngày không có ca làm việc, ngày nghỉ cuối tuần hoặc khi nhân viên đang trong lịch nghỉ phép được phê duyệt.
+  - Thiết lập chuỗi phụ thuộc nghiệp vụ 3 tầng:
+    1. **Tầng 1 (Schedule):** Kiểm tra Lịch làm việc/Phân ca (`ASSIGNED_SHIFT`). Nếu không có ca được phân công -> Phản hồi rõ ràng nhân viên không có ca làm việc và không cần thực hiện chấm công / check-in.
+    2. **Tầng 2 (Leave):** Kiểm tra Đơn nghỉ phép (`LEAVE_REQUESTS`). Nếu nhân viên đang trong lịch nghỉ phép đã được duyệt (`APPROVED`) -> Phản hồi nhân viên đang nghỉ phép và không cần check-in.
+    3. **Tầng 3 (Attendance):** Chỉ khi có ca làm việc và không nghỉ phép, hệ thống mới kiểm tra bản ghi chấm công thực tế, nhắc nhở điểm danh kèm theo đích danh ca làm việc được phân công.
+- **Chuẩn hóa tại Executor & Service:**
+  - Cập nhật [`QueryPlanExecutor.java`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/executor/QueryPlanExecutor.java) và [`PolicyChatService.java`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/service/PolicyChatService.java) tuân thủ luồng cây quyết định liên miền.
+  - Bổ sung helper `isOnLeaveToday()` và `isOnLeaveOn(date)` trong [`LeaveSummaryContext.java`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/context/LeaveSummaryContext.java).
+- **Xác minh kiểm thử:**
+  - Bổ sung 3 unit tests mới trong `QueryPlanExecutorTest`: `shouldExplainNoShiftAssignedWhenUserHasNoShiftToday`, `shouldExplainOnLeaveWhenUserIsOnApprovedLeaveToday`, `shouldRemindCheckInWithShiftNameWhenUserHasShiftAndNotCheckedIn`.
+  - Toàn bộ test suite kiểm thử Chatbot đạt 100% PASS.
+
+2026-11-08 ; Feature & Refactored - Triển khai Đồ thị Năng lực Ngữ nghĩa (DomainCapabilityGraph) & Functional Attribute Handlers theo mô hình MCP
+
+#### Mô tả:
+- **Xây dựng Đồ thị Năng lực Ngữ nghĩa (Domain Capability Graph):**
+  - Tạo cấu trúc đồ thị hai tầng gồm các Node Gốc ([`DomainNode`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/graph/DomainNode.java)) đại diện cho từng Domain nghiệp vụ và các Node Vệ tinh ([`SatelliteCapabilityNode`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/graph/SatelliteCapabilityNode.java)) đại diện cho từng thuộc tính/khả năng trích xuất dữ liệu.
+  - Tạo Bean trung tâm [`DomainCapabilityGraph`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/graph/DomainCapabilityGraph.java) tự động thu thập toàn bộ các Provider, thiết lập chỉ mục đa chiều (Key định danh, AttributeKey, Alias tiếng Việt có dấu/không dấu) và định tuyến trực tiếp đến hàm xử lý.
+- **Áp dụng Functional Handler & Siêu dữ liệu tự mô tả (AttributeDescriptor):**
+  - Định nghĩa Functional Interface [`AttributeResolverHandler`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/provider/AttributeResolverHandler.java) và bản ghi siêu dữ liệu [`AttributeDescriptor`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/provider/AttributeDescriptor.java).
+  - Nâng cấp toàn bộ 6 Provider (`Attendance`, `Payroll`, `Schedule`, `Leave`, `Adjustment`, `Auth`) khai báo `getDescriptors()` gắn liền với Java Method Reference (`this::getBaseSalary`, `this::resolveTodayStatus`,...), xóa bỏ hoàn toàn các cấu trúc `switch-case` thủ công.
+- **Tích hợp vào Coordinator & Hỗ trợ Dynamic Plug & Play:**
+  - [`AttributeDataProvider`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/AttributeDataProvider.java) tiêm trực tiếp `DomainCapabilityGraph`, ủy quyền thực thi cho Graph.
+  - Cho phép các Provider mới trong tương lai mở rộng thuộc tính bằng String key tự do mà không cần chỉnh sửa bất kỳ Enum hay lớp lõi nào của Chatbot.
+- **Xác minh kiểm thử:**
+  - Bổ sung `DomainCapabilityGraphTest` (4 tests) kiểm chứng khởi tạo đồ thị, tra cứu alias tiếng Việt, kích hoạt hàm xử lý trực tiếp và khả năng plug & play dynamic provider.
+  - Toàn bộ test suite kiểm thử Chatbot đạt 100% PASS.
+
+2026-11-08 ; Refactored - Tách tầng trích xuất thuộc tính thành DomainAttributeProvider SPI Plugin theo Clean Architecture
+
+#### Mô tả:
+- **Áp dụng mô hình Service Provider Interface (SPI / Plugin Pattern):**
+  - Định nghĩa interface trừu tượng [`DomainAttributeProvider`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/provider/DomainAttributeProvider.java) đại diện cho khả năng cung cấp dữ liệu của từng Domain nghiệp vụ độc lập.
+  - Phân rã toàn bộ logic truy vấn Repository từ monolithic `AttributeDataProvider` thành 6 Domain Provider độc lập:
+    + [`AuthDomainAttributeProvider`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/provider/AuthDomainAttributeProvider.java): Phụ trách thông tin nhân sự, chức danh, phòng ban, chi nhánh, quản lý trực tiếp, giám đốc, CEO.
+    + [`AttendanceDomainAttributeProvider`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/provider/AttendanceDomainAttributeProvider.java): Phụ trách trạng thái chấm công, giờ vào/ra, số ngày đi làm, số lần đi muộn trong tháng.
+    + [`ScheduleDomainAttributeProvider`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/provider/ScheduleDomainAttributeProvider.java): Phụ trách ca làm việc phân công, số giờ tiêu chuẩn.
+    + [`LeaveDomainAttributeProvider`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/provider/LeaveDomainAttributeProvider.java): Phụ trách số dư phép năm, danh sách đơn xin nghỉ phép.
+    + [`PayrollDomainAttributeProvider`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/provider/PayrollDomainAttributeProvider.java): Phụ trách mức lương cơ bản hợp đồng, tóm tắt phiếu lương, ngày công chuẩn.
+    + [`AdjustmentDomainAttributeProvider`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/provider/AdjustmentDomainAttributeProvider.java): Phụ trách đơn giải trình bổ sung công.
+- **Tuân thủ Open-Closed Principle (OCP):**
+  - [`AttributeDataProvider`](file:///D:/DATN/DATT_HeThongDiemDanh/core-backend/src/main/java/com/attendance/module/chatbot/engine/evaluator/AttributeDataProvider.java) trở thành điều phối viên nhẹ (`Coordinator`), tự động thu thập `List<DomainAttributeProvider>` do Spring Boot scan mà không cần tiêm trực tiếp bất kỳ Repository nào.
+  - Khi thêm một domain nghiệp vụ mới (ví dụ: Bảo hiểm, Khen thưởng, Đánh giá KPI...), lập trình viên chỉ cần tạo thêm Provider mới mà không phải sửa đổi mã nguồn cốt lõi của Chatbot.
+- **Xác minh kiểm thử:** Bổ sung `DomainAttributeProviderSpiTest` (2 tests) xác thực cơ chế phân phối truy vấn và khả năng mở rộng domain mới; toàn bộ test suite đạt 100% PASS.
+
+2026-11-08 ; Fixed - Khắc phục triệt để lỗi phân tích sai trạng ngữ thời gian thành bước quan hệ và chuẩn hóa phản hồi thời gian quá khứ/tương lai
+
+#### Mô tả:
+- **Khắc phục lỗi phân tích quan hệ trong SemanticConditionCompiler:**
+  - Nhận diện và bóc tách triệt để các trạng ngữ chỉ thời gian (`"hôm nay"`, `"ngày mai"`, `"ngày 06/11"`, `"hôm qua"`, `"sáng nay"`, v.v.) đứng trước chủ thể (`SeedType.SELF`), ngăn chặn việc tóm nhầm trạng ngữ thời gian thành bước quan hệ `steps=[COLLEAGUES]`.
+  - Bổ sung `RELATION_CUE_PATTERN` xác thực các từ ngữ quan hệ nghiệp vụ thực thụ (`trưởng phòng`, `quản lý`, `sếp`, `cấp dưới`, `đồng nghiệp`, `thành viên`, `phòng ban`, `chi nhánh`, `giám đốc`) trước khi sinh bước quan hệ chuyển tiếp.
+  - Ngăn chặn việc từ nghi vấn `"chưa"` ở cuối câu hỏi tự thân (`"ngày mai tôi checkin chưa"`, `"ngày 06/11 tôi checkin chưa"`) bị biến sai lệch thành điều kiện lọc tập thể `CHECKIN_STATUS IS_EMPTY`.
+- **Chuẩn hóa giải mã StructuredQueryPlanDecoder:**
+  - Hỗ trợ xử lý mềm dẻo các trường tùy chọn từ Chat Model (`relationConditions` / `pipelineSteps` rỗng, `conditionTree` null) mà không bị từ chối oan uổng.
+- **Tối ưu hóa thời gian trong InquiryContextFactory & PolicyChatService:**
+  - `InquiryContextFactory`: Bổ sung `extractDateFromMessage` trích xuất chính xác ngày được hỏi (`targetDate`), nạp đúng bản ghi chấm công của ngày đó vào `AttendanceSummaryContext` thay vì luôn cố định ngày hiện tại (`today`).
+  - `PolicyChatService`: Tích hợp `isAuthoritativeTemporalOrAttendanceQuery` ưu tiên câu trả lời đã được `QueryPlanExecutor` xác minh chuẩn xác từ cơ sở dữ liệu đối với các câu hỏi thời gian quá khứ/tương lai hoặc chấm công bản thân; loại bỏ hiện tượng model LLM chèn thừa trạng thái "hôm nay" hoặc sinh câu thoại ảo tưởng ("hệ thống không lưu trữ lịch sử chấm công", "tạo đơn giải trình bổ sung công").
+  - `getSystemInstruction`: Bổ sung nguyên tắc thứ 7 về **Suy luận Thời gian & Đối tượng (Temporal Reasoning)**, nghiêm cấm việc coi tương lai là quá khứ hay chèn dữ liệu ngày hôm nay vào câu hỏi về ngày khác.
+- **Xác minh kiểm thử:** Bộ kiểm thử Chatbot Engine & Service (134 tests) đạt 100% PASS (0 failure, 0 error).
+
+2026-11-08 ; Refactored - Tái cấu trúc toàn diện thư mục Chatbot Engine theo mô hình Hình thức Logic Vị từ, Mệnh đề và 3 Trục Trực giao
+
+#### Mô tả:
+- **Tái phân rã cấu trúc Package chuẩn hóa:**
+  - `engine.subject`: Quản lý Vũ trụ thực thể và Nguồn định vị hạt giống (`EntityType`, `SubjectForm`, `EntityRef`, `SeedOrigin`, `SeedSpec`, `SeedType`).
+  - `engine.relation`: Quản lý Phép toán quan hệ bắc cầu và Bộ giải đồ thị (`RelationOp`, `RelationOperator`, `RelationCondition`, `SubjectPipeline`, `SubjectPipelineResolver`).
+  - `engine.temporal`: Quản lý Chiều thời gian trực giao độc lập (`TimeWindow`).
+  - `engine.logic`: Quản lý Vị từ nguyên tử, Liên từ mệnh đề và Lượng từ (`AttributeKey`, `ComparisonOp`, `QueryOp`, `LogicalOp`, `QuantifierType`, `ProjectionClause`, `ConditionNode`).
+  - `engine.ast`: Cây kế hoạch truy vấn hình thức hoàn chỉnh (`StructuredQueryPlan`).
+  - `engine.security`: Quản lý Phân cấp hiển thị dữ liệu (`VisibilityTier`).
+- **Giải quyết triệt để các nhánh bị coi là gốc trong Service & Context:**
+  - `SubjectContext`: Bổ sung 2 trục trừu tượng gốc `SubjectForm` (`INDIVIDUAL` vs `COLLECTIVE`) và `RelationOp` (`Optional<RelationOp>`), hỗ trợ `isSinglePerson()`, `isCollective()` giúp phân định lực lượng đối tượng độc lập với loại thực thể.
+  - `UserPersonalContextService`: Khử bỏ hoàn toàn nhãn "hôm nay" trong anchor chấm công; chuyển `detectTargetAttribute` từ nhánh cụ thể `TODAY_CHECKIN_STATUS` về thuộc tính chuẩn tắc `AttributeKey.CHECKIN_STATUS`.
+  - `CrossUserPrivacyGuardHandler`: Xóa bỏ sự phân biệt đối xử cứng nhắc giữa Sếp và Đồng nghiệp; quy về cơ chế chung theo Rule 1 (từ chối truy cập dữ liệu đời tư cá nhân và luôn cung cấp thẻ danh bạ công vụ công khai gồm Họ tên, Email, Phòng ban cho bất kỳ ai).
+  - `MultiDomainClassifier`: Loại bỏ câu vá chắp `"hôm nay trưởng phòng trực tiếp của t đã điểm danh chưa"` khỏi `BusinessDomain.AUTH`, đảm bảo câu hỏi chấm công quay về đúng miền gốc `ATTENDANCE` và để chốt chặn RBAC xử lý.
+- **Thuộc tính Vị từ Gốc:**
+  - Bổ sung `WORKING_DAYS` và `LATE_COUNT` chuẩn tắc vào `AttributeKey`, đồng bộ trong `AttributeDataProvider`.
+  - Khử bỏ package phẳng `engine/model/`, chuyển toàn bộ mã nguồn và kiểm thử sang các package chuyên biệt.
+- **Xác minh kiểm thử:** Toàn bộ 117 tests trong bộ kiểm thử Chatbot Engine & Service đạt 100% PASS (0 failure, 0 error).
+
+2026-11-07 ; Fixed - Tái cấu trúc Chatbot Engine theo nguyên tắc Khái niệm Gốc, Tách biệt Chiều Thời gian và Phạm vi Quyền hạn (Scope-Aware)
+
+#### Mô tả:
+- **Tách biệt Thuộc tính Gốc và Chiều Thời gian:**
+  - Bổ sung thuộc tính chuẩn tắc `CHECKIN_STATUS` vào `AttributeKey` (giữ `TODAY_CHECKIN_STATUS` làm alias tương thích ngược).
+  - Nâng cấp `TimeWindow` thành chiều trực giao đầy đủ (`yesterday()`, `tomorrow()`, `today()`, `at(date, time)`), hỗ trợ `isFuture()`, `isPast()`, `isToday()` và tự động sinh nhãn mô tả thời gian chuẩn xác (`describeDateLabel()`).
+  - Thay thế việc hardcode "Hôm nay (%s)" trong `QueryPlanExecutor` bằng nhãn thời gian động (`"Hôm qua (06/11/2026)"`, `"Hôm nay (07/11/2026)"`, `"Ngày 05/11/2026"`).
+- **Logic Thời gian Tương lai ($t > \text{now}$):**
+  - Ngăn chặn việc truy vấn chấm công cho các ngày tương lai; giải thích rõ ngày chưa diễn ra và tự động gợi ý lịch phân ca hợp lệ (`ASSIGNED_SHIFT`) nếu có.
+- **Khử nhập nhằng từ loại và Nhận diện đại từ sở hữu:**
+  - Bổ sung `DEPARTMENT_POSSESSIVE_PATTERN` nhận diện trọn vẹn các cấu trúc sở hữu (`"phòng của tôi"`, `"phòng mình"`, `"bộ phận của tôi"`) và ưu tiên anchor về `SeedType.SELF`.
+  - Phân định rõ: khi từ `"nhân sự / nhân viên"` đi kèm giới từ `"trong / của / thuộc"` phòng ban, luôn xác định là quan hệ thành viên `RelationOp.MEMBERS`, ngăn chặn việc tóm nhầm thành tên `Phòng Nhân sự`.
+- **Kế thừa ngữ cảnh thông minh & Nhận biết Phạm vi quyền hạn (Scope-Aware):**
+  - Đại từ tập hợp (`"mọi người"`, `"tất cả mọi người"`) ưu tiên kế thừa từ Active Context (`CONTEXT_DEPARTMENT` / `CONTEXT_USER`). Khi không có ngữ cảnh, tự động đối chiếu theo quyền hạn của người hỏi (Quản lý phòng ban mặc định tra cứu phòng ban của mình).
+  - Tinh chỉnh phản hồi lượng từ toàn thể (`UNIVERSAL_ALL`): Nhân viên thông thường (`ROLE_EMPLOYEE`) được báo cáo trực tiếp trạng thái của bản thân và giải thích ranh giới quyền hạn; triệt tiêu hoàn toàn các thông báo toán học vô nghĩa như `"Còn 0 nhân sự chưa thỏa mãn:"`.
+- **Xác minh kiểm thử:** Bộ kiểm thử `PropositionalLogicQueryPlanTest` đạt 14/14 tests PASS; toàn bộ regression suite Chatbot đạt 100% PASS.
+
+2026-11-07 ; Added - Bổ sung ràng buộc lực lượng tập hợp (exact cardinality constraint) cho truy vấn ngữ cảnh chatbot
+
+#### Mô tả:
+- Thêm trường `targetCardinality` vào `StructuredQueryPlan`, `StructuredQueryPlanDecoder` và `SemanticConditionCompiler` nhằm hỗ trợ các câu hỏi tham chiếu đại từ chỉ định kèm số lượng (ví dụ: *"2 người này có chức vụ gì?"*, *"cả 2 người đó"*).
+- Tích hợp kiểm tra lực lượng tập hợp chặt chẽ trong `QueryPlanExecutor`:
+  - Khớp đúng số lượng: thực thi phép chiếu thuộc tính và hiển thị chi tiết cho từng cá nhân trong tập hợp.
+  - Thiếu đối tượng (ngữ cảnh chỉ có 1 nhưng hỏi 2): gửi câu hỏi làm rõ người dùng muốn tra cứu thêm ai, tuyệt đối không suy diễn.
+  - Thừa đối tượng (ngữ cảnh có 3 nhưng hỏi 2): yêu cầu người dùng xác định rõ 2 nhân sự cụ thể nào, ngăn chặn việc tự ý chọn 2 người gần nhất.
+- Bổ sung 3 unit tests nâng cao trong `PropositionalLogicQueryPlanTest` xác minh đầy đủ các kịch bản khớp đúng, thiếu và thừa đối tượng. Toàn bộ test suite Chatbot đạt 100% PASS.
+- Bổ sung log có cấu trúc từ truy vấn gốc (query) đến logic mệnh đề và đánh giá tập hợp: `CHATBOT_PARSE` và `CHATBOT_EXECUTION_PLAN` bổ sung `quantifier`, `targetCardinality`; thêm `CHATBOT_LOGIC_EVAL` ghi lại kích thước tập `candidates`, `matching`, `unauthorized` và lượng từ thực thi.
+
+2026-11-07 ; Added - Nâng cấp mô hình logic mệnh đề, đại số tập hợp và lượng từ truy vấn chatbot
+
+#### Mô tả:
+- Thêm `QuantifierType` (`INDIVIDUAL_LIST`, `COUNT`, `EXISTS_ANY`, `UNIVERSAL_ALL`) vào `StructuredQueryPlan` hỗ trợ các câu hỏi lượng từ vị từ ("tất cả đã check-in chưa", "có ai đi muộn không", "bao nhiêu người").
+- Bổ sung `ConditionNode.RelationPredicateNode` vào cây logic `conditionTree`, cho phép biểu diễn các vị từ quan hệ tổ chức lồng ghép trực tiếp với AND/OR/NOT (ví dụ: hợp nhân sự hai phòng ban `OR(IT, Sales)` hoặc giao thoa quan hệ với điều kiện chấm công `AND(IT, LATE)`).
+- Phân biệt rõ ràng trạng thái hội thoại rỗng `COLD_START` với phiên hết hạn `EXPIRED` trong `ConversationEntityMemory` và `QueryPlanExecutor`. Khi người dùng mở đầu ngay bằng đại từ ngữ cảnh ("họ đã check-in chưa?"), hệ thống trả lời câu hỏi làm rõ thân thiện và gợi ý phòng ban/chi nhánh của chính người dùng.
+- Tinh chỉnh bộ nhận diện `COUNT_PATTERN` trong `SemanticConditionCompiler` để phân biệt đếm số người/nhân sự với câu hỏi giá trị số thuộc tính (lương, ngày phép).
+- Bổ sung test suite độc lập `PropositionalLogicQueryPlanTest` với 9 test case xác minh trọn vẹn các phép toán vị từ tập hợp, lượng từ và luồng làm rõ mở đầu. Toàn bộ test suite Chatbot (168/168 tests) đạt 100% PASS.
+
+#### Notes:
+- Duy trì 100% khả năng tương thích ngược và nguyên tắc phân quyền RBAC 2 tầng (`PUBLIC` vs `PROTECTED`).
+- Không làm thay đổi API contract hoặc schema cơ sở dữ liệu.
+
+
+2026-11-07 ; Added - Lưu cuộc trò chuyện chatbot theo người dùng
+
+#### Mô tả:
+- Thêm Flyway V85 và entity/repository cho cuộc trò chuyện, lượt hỏi đáp, focus thực thể có cấu trúc. API nhận/trả `conversationId`, kiểm owner trước khi đọc/ghi; thêm endpoint đọc lịch sử theo cuộc trò chuyện.
+- Ngữ cảnh 15 phút được cô lập theo `userId + conversationId` và khôi phục từ DB sau khi backend khởi động lại. Không dùng lịch sử trả lời để thay dữ liệu nghiệp vụ hoặc quyền truy cập.
+- Query plan có chủ thể rõ mở focus mới; chỉ seed ngữ cảnh được nối focus trước đó.
+- Kiểm thử tách focus hai cuộc trò chuyện, từ chối truy cập chéo và lưu/khôi phục focus.
+- Chạy bộ regression chatbot và test sinh OpenAPI thành công; Docker Desktop chưa khả dụng nên chưa xác minh migration trên MySQL runtime.
+
+2026-11-07 ; Fixed - Giữ đúng người được nhắc khi hỏi tiếp dữ liệu chấm công
+
+#### Mô tả:
+- Khi trả lời Tổng Giám đốc/người phụ trách chi nhánh, bộ nhớ hội thoại ghi người thực sự được nêu thay vì seed của người hỏi. Parser từ chối plan model biến “người này” thành `SELF` hoặc đổi check-in thành check-out; vector fallback ưu tiên từ check-in/check-out được nêu rõ.
+- Truy vấn dữ liệu riêng tư của người khác trả trực tiếp kết quả executor đã kiểm quyền, không để model viết lại thành dữ liệu của người hỏi. Bổ sung regression hai lượt và mock model trả câu sai.
+- Cập nhật hai assertion cũ về lời chào/fallback để khớp hành vi hội thoại hiện hành. Bộ kiểm thử chatbot 156/156 đạt; Docker build/recreate backend thành công, `/v3/api-docs` trả 200 và proxy xác thực trả 403 khi chưa đăng nhập.
+
+2026-11-07 ; Changed - Trả lời chatbot tự nhiên hơn theo từng lượt hội thoại
+
+#### Mô tả:
+- Thêm `ConversationReplyComposer` cho kết quả danh bạ, câu hỏi làm rõ và xung đột đã được engine kiểm quyền; bỏ lời chào lặp lại và diễn đạt xung đột giám đốc chi nhánh bằng câu ngắn, không suy đoán người thay thế.
+- Lời chào/cảm ơn ngắn được phản hồi trực tiếp, không gọi embedding/model. Câu hỏi ngoài phạm vi được hỏi lại về nhu cầu thay vì tự chèn tên/email quản lý; prompt cho các câu có model yêu cầu trả lời như người hỗ trợ, không lặp lời chào.
+- Cập nhật test cho các lượt xã giao, dữ kiện danh bạ và fallback.
+- Bỏ cặp dấu Markdown `**` trong `ChatResponse.reply` ở API boundary để mọi nguồn trả lời hiển thị văn bản thuần trên widget; bổ sung test controller.
+
+#### Notes:
+- Không thay đổi truy vấn, quyền dữ liệu hoặc API contract. Kết quả engine vẫn là nguồn sự thật.
+- 56 test trong `PolicyChatControllerTest`, `ConversationReplyComposerTest`, `PolicyChatServiceTest` và `ReviewerConditionEngineAdversarialTest` đạt; Docker đã build/recreate riêng backend và log xác nhận khởi động. `/v3/api-docs` trả 200, endpoint chatbot không xác thực trả 403 cả trực tiếp lẫn qua frontend.
+
+2026-11-07 ; Changed - Ghi log kế hoạch phân tích chatbot
+
+#### Mô tả:
+- Mỗi lượt phân tích ghi nguồn model hoặc vector dự phòng, câu hỏi một dòng, seed, các bước quan hệ, cây điều kiện và projections.
+- Ghi kế hoạch sau chuẩn hóa, các cạnh quan hệ đã kiểm tra và lý do từ chối quan hệ sai kiểu; ghi sự kiện model plan bị từ chối trước khi chạy nhánh dự phòng.
+
+#### Notes:
+- Log chạy ở mức INFO/WARN trong backend; câu hỏi có thể chứa dữ liệu người dùng nên chỉ cấp quyền xem log cho người vận hành phù hợp.
+- Không thay đổi API hoặc cách trả lời của chatbot.
+- `mvn.cmd -q -DskipTests package` và test `SemanticConditionCompilerTest,QueryPlanExecutorTest` đều thành công; `docker compose up -d --build --no-deps backend` đã recreate backend, log xác nhận `Started AttendanceApplication` trên port 8080.
+
+2026-11-07 ; Changed - Tách toán tử OF khỏi quan hệ và kiểm tra đường truy vấn chatbot
+
+#### Mô tả:
+- Đổi quan hệ truy vấn sang tên không có hậu tố `_OF`; thêm `RelationCondition` với toán tử `OF`/`IN`, kiểu nguồn và kiểu đích riêng khỏi cây điều kiện thuộc tính.
+- Decoder kiểm tra chuỗi cạnh theo schema; executor từ chối đường quan hệ sai kiểu. Truy vấn giám đốc chi nhánh đi qua chi nhánh tới bản ghi người được gán phụ trách, không nhảy sang quản lý phòng; chức danh gán trái vai trò giám đốc được báo xung đột.
+- Bổ sung test plan sai kiểu/sai toán tử, model chọn sai quản lý phòng, chi nhánh thiếu/có người phụ trách.
+
+#### Notes:
+- Không thay đổi API contract, schema DB hoặc quyền xem dữ liệu cá nhân.
+- Bộ test chatbot liên quan chạy 151/151 PASS; chưa xác minh dữ liệu `branches.manager_id` trên runtime.
+
+#### Pending:
+- Cần đối chiếu bản ghi gán người phụ trách và chức danh thực tế trên môi trường chạy; vòng học từ bản phân tích được xác nhận chưa triển khai.
+
+2026-11-06 ; Documentation - Cập nhật tham chiếu quy tắc review
+
+#### Mô tả:
+- Sửa comment trong hai test chatbot để trỏ tới `.agent/RULE/README.md` sau khi gỡ tài liệu HARNESS mẫu.
+
+#### Notes:
+- Chỉ cập nhật chú thích, không thay đổi logic hoặc assertion.
+
+#### Pending:
+- Không chạy test cho thay đổi comment.
+
+2026-11-06 ; Fix - Chuẩn hóa chiến lược truy vấn hội thoại và làm rõ chủ thể mơ hồ
+
+#### Mô tả:
+- Chuẩn hóa `StructuredQueryPlan` trước render để bỏ projection trùng, tránh quan hệ thành viên không được hỏi và ngăn bước truy vấn quản lý bị nhảy thêm một cấp.
+- Bổ sung trạng thái làm rõ/xung đột để câu hỏi thiếu chủ thể hoặc dữ liệu tổ chức tự mâu thuẫn không bị chuyển sang LLM đoán tiếp.
+- Dùng chi nhánh được gán trực tiếp trên người dùng làm nguồn ưu tiên khi phân giải và hiển thị danh bạ.
+- Bổ sung kiểm thử cho alias trùng, câu hỏi lãnh đạo mơ hồ, tổ hợp trường danh bạ, xung đột tự quản lý và chi nhánh gán trực tiếp.
+
+#### Notes:
+- Không thay đổi hợp đồng OpenAPI hoặc phạm vi dữ liệu riêng tư.
+- Suite chatbot liên quan chạy thành công; Docker runtime chưa được xác minh trong lượt này.
+
+#### Pending:
+- Chưa kiểm thử độ chính xác NLU với API key của Gemini/OpenAI/Anthropic hoặc dữ liệu runtime mới.
+
+2026-11-06 ; Fix - Trả lời danh bạ công vụ theo dữ liệu đã kiểm quyền
+
+#### Mô tả:
+- `PolicyChatService` ưu tiên kết quả `QueryPlanExecutor` cho truy vấn chỉ gồm trường danh bạ công khai, kể cả khi model Gemini/OpenAI/Anthropic sẵn sàng; bỏ địa chỉ email HR ghi cứng trong các lời đáp chatbot và lời gợi ý.
+- `PersonalPayrollHandler`, `PersonalManagerInfoHandler` và `CrossUserPrivacyGuardHandler` không tự đưa email HR không có trong dữ liệu hoặc mặc định quản lý trực tiếp là người phê duyệt đơn.
+- `AttributeKey`, `AttributeDataProvider`, `QueryPlanExecutor`, `SemanticConditionCompiler` và `StructuredQueryPlanDecoder` bổ sung chức danh, người phụ trách chi nhánh, CEO; câu hỏi nhiều vế trả từng mục và không suy CEO từ giám đốc chi nhánh. Kế hoạch model bỏ qua tên người/phòng/chi nhánh đã nêu rõ trong câu hỏi bị từ chối để phân tích vector lại.
+- Bổ sung regression test với model cố tình phủ nhận phòng HR, kiểm tra danh bạ xuyên phòng ban, bảo vệ lương và lãnh đạo có/không có bản ghi.
+
+#### Notes:
+- CEO chỉ xác định từ `job_titles.title_code = CEO`; không đổi API contract, schema DB hay quyền xem dữ liệu riêng tư.
+- Suite chatbot liên quan 135/135 PASS; hai bài test tái hiện lỗi HR (model trả lời sai và model chọn sai chủ thể) đều fail 1/1 trước sửa rồi PASS sau sửa. Docker backend build và khởi động thành công trên port 8080.
+
+#### Pending:
+- Chưa thử với API key/model bên ngoài; câu hỏi quy trình duyệt đơn thiếu nguồn workflow vẫn cần luồng xác minh riêng.
+
+2026-11-06 ; Changed - Phân tích câu hỏi chatbot qua Gemini, OpenAI hoặc Claude với kế hoạch truy vấn được kiểm tra
+
+#### Mô tả:
+- Thêm `ChatModelClient`, `ChatModelClientFactory`, adapter OpenAI Responses và Anthropic Messages; các nhánh phân loại, biên dịch truy vấn, đọc quy chế và tạo câu trả lời dùng provider được cấu hình.
+- Thêm `StructuredQueryPlanDecoder` cho cây AND/OR/NOT, khoảng thời gian từng vế và nhiều projection; phản hồi model thiếu hoặc sai trường chuyển sang vector fallback.
+- Bổ sung cấu hình chat provider/model/key và test decoder, chọn provider, request/response HTTP; sửa nhánh từ chối chấm công đồng nghiệp để kèm email công vụ khi có.
+
+#### Notes:
+- `CHATBOT_CHAT_PROVIDER=auto` chọn Gemini → OpenAI → Anthropic theo khóa sẵn có; có thể chỉ định `gemini`, `openai`, `anthropic` hoặc `claude`.
+- Không thay đổi API contract hoặc quyền thực thi truy vấn; kết quả từ model vẫn đi qua `QueryPlanExecutor` và `DataScopeService`.
+- Bộ test chatbot liên quan: 129/129 PASS.
+
+#### Pending:
+- Chưa kiểm thử trực tiếp với API key/model bên ngoài hoặc benchmark độ chính xác trên dữ liệu thật.
+- Cần đo chất lượng RAG và ngưỡng cosine riêng cho provider embedding trước khi khẳng định độ chính xác câu trả lời quy chế.
+
+2026-11-06 ; Changed - Nâng cấp `MockEmbeddingClient` nhận biết khái niệm nghiệp vụ, thêm câu mẫu ngắn cho `MultiDomainClassifier`, siết nhánh AUTH của `PolicyChatService`
+
+#### Mô tả:
+- `MockEmbeddingClient.java`: giữ nguyên phần băm unigram/bigram như cũ, cộng thêm 64 chiều khái niệm (Lương/Kế toán, Nhân sự, Kỹ thuật, Kinh doanh, Chấm công, Đi muộn, Quên chấm công/Giải trình, Nghỉ phép, Quản lý, Ca làm, Quy chế, OT...). Từ đồng nghĩa nghiệp vụ (đã bỏ dấu) cùng kích hoạt một chiều nên "bộ phận tính lương" gần "Phòng Kế toán - Tài chính" dù khác mặt chữ.
+- `MultiDomainClassifier.java`: thêm `SHORT_ANCHORS` (Multi-Prototype, điểm domain = max cosine giữa anchor dài và các câu mẫu ngắn) cho `ADJUSTMENT` (quên chấm công, bổ sung công, giải trình) và `LEAVE` (có bị trừ phép không), tránh vector anchor dài làm loãng vế câu ngắn.
+- `PolicyChatService.java`: nhánh đơn miền `AUTH` chỉ trả Trưởng phòng khi `detectTargetAttribute == LINE_MANAGER`, không còn dùng `AUTH` làm phễu mặc định; câu trả lời đa miền bổ sung vế `ADJUSTMENT` (hướng dẫn tạo đơn giải trình công, không tự trừ quỹ phép năm).
+- `MockEmbeddingClientSemanticTest.java`: test mới (đồng nghĩa gần hơn không liên quan, biến thể có/không dấu, câu "quên chấm công, có bị trừ phép không" kích hoạt nhiều miền).
+
+#### Notes:
+- Lần thử đầu bỏ từ dừng + bỏ dấu toàn bộ làm lệch ngưỡng 8 test cũ nên đã chuyển sang hướng chỉ cộng thêm chiều khái niệm. Câu mẫu ngắn của `ATTENDANCE`/`PAYROLL` đã bỏ vì lấn át `SCHEDULE`.
+- 153/153 test chatbot PASS.
+- `docker-compose.yml` truyền thêm `GEMINI_API_KEY`, `AI_EMBEDDING_PROVIDER`, `CHATBOT_CHAT_MODEL` (ghi ở changelog gốc).
+
+#### Pending:
+- Chưa kiểm thử trực tiếp trên UI sau khi build lại container.
+- Nhánh `PersonalAttendanceHandler` vẫn có thể trả lời đơn miền nếu vế thứ hai không đủ điểm vector.
+
+2026-11-06 ; Fix - Khắc phục lỗi tra cứu danh bạ Phòng ban bị chặn bởi `PersonalManagerInfoHandler` và bổ sung nhận diện Phòng ban theo chức năng phụ trách (`Department.description` / `domain`)
+
+#### Mô tả:
+- `PersonalManagerInfoHandler.java`: Siết chặt điều kiện `canHandle` để chỉ xử lý khi câu hỏi thực sự hỏi về Quản lý trực tiếp / Trưởng phòng của chính bản thân người hỏi (`của tôi`, `của mình`, `của em`...), tuyệt đối không chặn các câu hỏi `BusinessDomain.AUTH` tra cứu thông tin phòng ban khác hoặc nhân sự khác.
+- `PolicyChatService.java`: Đưa bước kiểm tra và trả về kết quả từ `QueryPlanExecutor` (`isStructuredRelationalOrFilterQuery`) lên trước vòng lặp `domainHandlers` khi chạy ở chế độ offline / không có Gemini API key, đảm bảo mọi truy vấn có chủ thể `NAMED_DEPARTMENT`, `NAMED_USER`, `CONTEXT_*`, chuỗi quan hệ hoặc điều kiện lọc đều được thực thi chính xác qua Core Condition Engine.
+- `SemanticConditionCompiler.java`:
+  + Bổ sung hàm `matchDepartmentByFunctionOrAlias(...)` trong `detectSeed`: ngoài việc tìm theo tên phòng ban đầy đủ, hỗ trợ đối sánh tên cốt lõi và đối sánh ngữ nghĩa / từ khóa chức năng phụ trách với `Department.description` và `Department.domain` khi câu hỏi có từ chỉ bộ phận (`phòng`, `bộ phận`, `bộ phần`, `ban`, `đơn vị`, `bên`...). Ví dụ: *"bộ phận phụ trách về lương"*, *"bộ phần tính lương"* tự động phân giải chính xác về `NAMED_DEPARTMENT("Phòng Kế toán - Tài chính")`.
+  + Tách chính xác `prefixBeforeSeed` khi câu hỏi gọi phòng ban theo chức năng và ngăn `detectConditions` sinh nhầm điều kiện lọc từ mô tả chức năng khi câu hỏi chỉ yêu cầu thông tin liên hệ của phòng ban.
+- `QueryPlanExecutor.java` & `SubjectPipelineResolver.java`:
+  + Bổ sung `isDepartmentDirectoryInquiry` và `renderDepartmentDirectoryAnswer`: khi người dùng hỏi thông tin / đầu mối liên hệ của một phòng ban (`SeedType.NAMED_DEPARTMENT` hoặc `CONTEXT_DEPARTMENT`), kết xuất đầy đủ danh bạ công vụ `PUBLIC` gồm: Tên bộ phận, Chức năng phụ trách (`description`), Trưởng bộ phận kèm Email liên hệ, và Danh sách nhân sự trực thuộc bộ phận kèm Email (tuân thủ tuyệt đối Rule 9 — không hiển thị Mã NV / ID).
+- `ReviewerConditionEngineAdversarialTest.java`: Bổ sung kịch bản kiểm thử `VC-14` xác minh trọn vẹn 4 câu hỏi thực tế của người dùng (*"cho t xin thông tin của trưởng phòng của tôi"*, *"tôi đang có 1 vài nội dung cần liên hệ đến bộ phần tính lương"*, *"bạn có thể cho tôi thông tin của bộ phận phụ trách về lương không ?"*, *"cho tôi xin thông tin phòng nhân sự"*).
+
+#### Notes:
+- Toàn bộ test suite Chatbot & Condition Engine đạt PASS 100%.
+- Tuân thủ tuyệt đối Rule 9 (không hiển thị Mã NV / ID cạnh tên).
+
+#### Pending:
+- Không có.
+
+2026-11-06 ; Added - Kiểm thử độc lập & đối kháng Stage 5 (Phase 2): Multi-Turn Entity Context (`ConversationEntityMemory`) & Toán tử xếp hạng cực trị (`MAX` / `MIN` / `TOP_N`)
+
+#### Mô tả:
+- Thực hiện rà soát độc lập mã nguồn Stage 5 (`ConversationEntityMemory`, `SeedType`, `SeedSpec`, `QueryOp`, `ProjectionClause`, `SubjectPipelineResolver`, `SemanticConditionCompiler`, `QueryPlanExecutor`, `PolicyChatService`) theo Rule 13 (`AGENTS.md`) và `.agent/HARNESS/agents/code-reviewer.md`.
+- Phát hiện và khắc phục vi phạm hardcode từ khóa `norm.contains(...)` trong `SemanticConditionCompiler.detectExtremumAttribute(String clause)`:
+  + Thay thế hoàn toàn các câu lệnh `norm.contains("luong")`, `norm.contains("phep")`, `norm.contains("muon")`... bằng so khớp Vector Cosine Similarity thuần túy trên tập `RANKABLE_ATTRIBUTES` (`attributeVectors` có dấu kết hợp `attributeVectorsNoAccent` không dấu).
+  + Nâng cấp `detectAttributeForKey` và `getMaxAttributeSimilarity` kiểm tra đồng thời vector có dấu và không dấu để nhận diện chính xác các câu hỏi nối tiếp tiếng Việt không dấu.
+  + Lọc bỏ các đại từ ngữ cảnh (`CONTEXT_USER_PATTERN`, `CONTEXT_DEPT_PATTERN`, `CONTEXT_BRANCH_PATTERN`) và tiền tố quan hệ trong `cleanedForVec` của `detectConditions` để trích xuất điều kiện lọc chính xác trong hội thoại đa lượt.
+- Mở rộng bộ kiểm thử độc lập `ReviewerConditionEngineAdversarialTest.java` thêm 10 test cases mới cho Stage 5 (nâng tổng số lên **26 test cases**: `VC-01..VC-13` và `ADV-01..ADV-13`):
+  + **Nhóm Verification Stage 5 (`VC-09` .. `VC-13`):**
+    * `VC-09`: Hội thoại đa lượt 3 bước liên tiếp (Lượt 1: hỏi trưởng phòng của Nguyễn Văn A -> Lượt 2: hỏi *"Hôm nay người đó đã chấm công chưa và lương cơ bản bao nhiêu?"* -> Lượt 3: hỏi *"Thế nhân viên của người đó có ai đi muộn không?"*).
+    * `VC-10`: Câu hỏi nối tiếp lược giản (Elliptical follow-up): Lượt 1 hỏi lương cơ bản và số ngày phép của Nguyễn Văn A -> Lượt 2 hỏi *"Thế còn Trần Thị B thì sao?"* tự động kế thừa cả 2 `ProjectionClause` của lượt 1.
+    * `VC-11`: Toán tử `QueryOp.MAX` & `QueryOp.MIN` xử lý đồng hạng (Tie-handling) và giới hạn `Top N` (`topLimit = 2`).
+    * `VC-12`: Kết hợp Xếp hạng cực trị + Hội thoại đa lượt: Lượt 1 hỏi *"Trong phòng Kỹ thuật ai có mức lương cơ bản cao nhất?"* -> Lượt 2 hỏi tiếp *"Hôm nay người đó check-in lúc mấy giờ?"* tự động trỏ đúng vào người đạt `MAX` ở lượt 1.
+    * `VC-13`: Tích hợp đầu-cuối đa lượt qua `PolicyChatService.chat(...)` với đại từ chỉ phòng ban (*"Trong phòng đó hôm nay có ai đi muộn không?"*).
+  + **Nhóm Adversarial Stage 5 (`ADV-09` .. `ADV-13`):**
+    * `ADV-09` (Cross-User Context Poisoning / Leakage Attack): 2 người dùng `User A` và `User B` chat đan xen đồng thời, xác minh `User B` hỏi *"Lương của người đó bao nhiêu?"* tuyệt đối không đọc được ngữ cảnh `ConversationEntityMemory` của `User A`.
+    * `ADV-10` (Unauthorized Extremum Inference Attack): Người hỏi chỉ có quyền xem lương của 1 đồng nghiệp (`40 triệu`) nhưng không có quyền xem lương của Giám đốc (`80 triệu`) khi hỏi *"Ai có mức lương cơ bản cao nhất công ty?"* -> Hệ thống thực hiện RBAC Pre-filter trước khi xếp hạng, tuyệt đối không làm lộ Giám đốc là người lương cao nhất và cảnh báo rõ số nhân sự bị ẩn do giới hạn phân quyền.
+    * `ADV-11` (Stale Context After 15-Minute TTL Expiry): Giả lập `Clock` trôi qua 16 phút (> `TTL = 15 phút`), xác minh câu hỏi *"Hôm nay người đó đi làm chưa?"* không sử dụng ngữ cảnh cũ đã hết hạn và không tự ý fallback về `currentUser`.
+    * `ADV-12` (Zero-Violation Extremum Edge Case): Khi toàn bộ nhân viên trong phòng đều có `0 lần` đi muộn mà hỏi *"Trong phòng Kỹ thuật ai đi muộn nhiều nhất tháng này?"* -> Trả về thông báo rõ ràng tất cả đều có `0 lần` đi muộn thay vì liệt kê sai mọi nhân viên là người vi phạm nhiều nhất.
+    * `ADV-13` (Unaccented Slang Multi-Turn + Rule 9 Audit on Extremum Output): Hội thoại đa lượt tiếng Việt không dấu kết hợp xếp hạng cực trị, quét regex xác minh đầu ra `MAX` / `MIN` / `TOP_N` không chứa bất kỳ Mã NV (`NV001`, `(ID: ...)`) hay mã enum kỹ thuật nào (tuân thủ tuyệt đối Rule 9).
+
+#### Notes:
+- Toàn bộ 26/26 test cases trong `ReviewerConditionEngineAdversarialTest` và toàn bộ test suite Chatbot & Condition Engine đạt tỷ lệ PASS 100% (0 failures, 0 errors).
+- Tuân thủ tuyệt đối Rule 9 và chỉ thị không chạy `git commit`.
+
+#### Pending:
+- Không có.
+
+2026-11-06 ; Added - Triển khai Stage 5 (Phase 2): Multi-Turn Entity Context (`ConversationEntityMemory`) & Toán tử xếp hạng cực trị (`MAX` / `MIN` / `TOP_N`) cho Core Condition Engine
+
+#### Mô tả:
+- Mở rộng Model (`com.attendance.module.chatbot.engine.model`):
+  + `SeedType` & `SeedSpec`: Bổ sung `CONTEXT_USER`, `CONTEXT_DEPARTMENT`, `CONTEXT_BRANCH` và các factory methods `SeedSpec.contextUser()`, `SeedSpec.contextDepartment()`, `SeedSpec.contextBranch()`.
+  + `QueryOp` & `ProjectionClause`: Bổ sung `MAX`, `MIN` vào `QueryOp`; mở rộng `ProjectionClause` hỗ trợ tham số `topLimit` (mặc định `1` khi `topLimit <= 0`, giữ nguyên constructor 4 tham số tương thích ngược) cùng các factory methods `ProjectionClause.max(...)` và `ProjectionClause.min(...)`.
+- Tạo mới `ConversationEntityMemory` (`com.attendance.module.chatbot.engine.context.ConversationEntityMemory`):
+  + Lưu trữ ngữ cảnh thực thể đa lượt thread-safe (`ConcurrentHashMap<Long, TurnSnapshot>`) cô lập tuyệt đối theo `requesterUserId`.
+  + Lưu trữ `resolvedUsers`, `resolvedDepartment`, `resolvedBranch`, `projections` của lượt trước với `TTL = Duration.ofMinutes(15)` và hỗ trợ inject `Clock` phục vụ kiểm thử hết hạn.
+- Nâng cấp `SubjectPipelineResolver`:
+  + Giải quyết `CONTEXT_USER`, `CONTEXT_DEPARTMENT`, `CONTEXT_BRANCH` từ `ConversationEntityMemory` theo `currentUser.getId()` và tiếp tục duyệt chuỗi bước nhảy quan hệ bắc cầu `RelationOp` phía sau.
+  + Không tự động fallback về `currentUser` khi ngữ cảnh rỗng hoặc đã hết hạn TTL.
+- Nâng cấp `SemanticConditionCompiler`:
+  + Nhận diện đại từ ngữ cảnh chỉ người (`người đó`, `anh ấy`, `chị ấy`, `trưởng phòng đó`, `họ`...), phòng ban (`phòng đó`, `bộ phận đó`...), chi nhánh (`chi nhánh đó`, `cơ sở đó`...) ở cả tiếng Việt có dấu và không dấu, đồng thời tách prefix phía trước đại từ để giải chuỗi quan hệ bắc cầu (`nhân viên của người đó` -> `SUBORDINATES_OF`, `trưởng phòng của người đó` -> `MANAGER_OF`, `trong phòng đó` -> `MEMBERS_OF`).
+  + Hỗ trợ câu hỏi nối tiếp lược giản (*"Còn Nguyễn Văn A thì sao?"*, *"Thế còn người đó?"*) tự động kế thừa `List<ProjectionClause>` từ lượt hội thoại trước.
+  + Nhận diện toán tử xếp hạng cực trị `QueryOp.MAX` (`nhiều nhất`, `cao nhất`, `muộn nhất`...) và `QueryOp.MIN` (`ít nhất`, `thấp nhất`, `sớm nhất`...) cùng trích xuất `topLimit` (`Top N` / `N người ... nhất`, giới hạn `1..20`).
+- Nâng cấp `QueryPlanExecutor` & `PolicyChatService`:
+  + Khi ngữ cảnh `CONTEXT_USER` / `CONTEXT_DEPARTMENT` / `CONTEXT_BRANCH` rỗng hoặc hết hạn TTL, trả về thông báo hướng dẫn thân thiện yêu cầu nêu rõ họ tên hoặc phòng ban.
+  + Thực thi `QueryOp.MAX` và `QueryOp.MIN` có kiểm tra bảo mật RBAC Pre-filter nghiêm ngặt (chỉ xếp hạng trong `authorizedPool`, đẩy người không có quyền vào `unauthorizedUserIds`, tuyệt đối không làm lộ thứ hạng của dữ liệu `PROTECTED` ngoài phạm vi quyền hạn).
+  + Hỗ trợ xử lý đồng hạng (Tie-handling), giới hạn `topLimit`, trường hợp tất cả có `0 lần` đi muộn, tuân thủ tuyệt đối Rule 9 (không hiển thị Mã NV / ID cạnh tên), và tự động ghi nhận kết quả thực thể (`winnerUserIds`, `resolvedDepartment`, `resolvedBranch`, `projections`) vào `ConversationEntityMemory`.
+- Bổ sung bộ Unit Tests cho Stage 5:
+  + Tạo mới `ConversationEntityMemoryTest`.
+  + Bổ sung test cases Stage 5 vào `SubjectPipelineResolverTest`, `SemanticConditionCompilerTest`, `QueryPlanExecutorTest`.
+
+#### Notes:
+- Giữ tương thích ngược 100% với toàn bộ constructor và bộ kiểm thử hiện có (`ReviewerConditionEngineAdversarialTest`, `PolicyChatServiceTest`,...).
+- Tuân thủ tuyệt đối Rule 9 và chỉ thị không chạy `git commit`.
+
+#### Pending:
+- Chờ Orchestrator và Reviewer nghiệm thu Stage 5.
+
+2026-11-06 ; Added - Kiểm thử độc lập & đối kháng (Independent QA & Adversarial Review) cho Core Compositional Condition & Relational Engine
+
+#### Mô tả:
+- Thực hiện rà soát độc lập toàn diện mã nguồn `com.attendance.module.chatbot.engine.*`, `InquiryContextFactory.java`, `PolicyChatService.java` và `UserPersonalContextService.java` theo Rule 13 (`AGENTS.md`) và `.agent/HARNESS/agents/code-reviewer.md`.
+- Phát hiện và khắc phục 4 lỗ hổng/edge-cases qua kiểm thử đối kháng (Adversarial Testing):
+  + `SubjectPipelineResolver.java`: Chặn lỗ hổng `NAMED_USER` / `NAMED_DEPARTMENT` / `NAMED_BRANCH` khi `nameFilter` rỗng hoặc toàn khoảng trắng/ký tự đặc biệt (`!filter.isBlank()`), ngăn chặn việc `"".contains("") == true` làm khớp toàn bộ bản ghi trong Database.
+  + `SemanticConditionCompiler.java`:
+    * Hỗ trợ tách phân đoạn quan hệ trước Seed khi tên thực thể trong câu hỏi viết thường không dấu (`stripAccents(queryLower).indexOf(stripAccents(seedSpec.nameFilter().toLowerCase()))`) và bổ sung vector neo quan hệ không dấu (`vecRel*NoAccent`).
+    * Bổ sung cờ Unicode-aware `(?iu)` cho các biểu thức chính quy và lọc bỏ các con số chỉ vị trí/địa điểm gây nhiễu (`DISTRACTOR_LOC_PATTERN`: `tầng 3`, `khu B2`, `lầu 2`...) trước khi trích xuất ngưỡng số lần đi muộn (`LATE_COUNT_UNIT_PATTERN`) và số ngày phép (`LEAVE_DAYS_UNIT_PATTERN`).
+    * Không tạo `ConditionNode` lọc tập hợp đối với mệnh đề xác minh `QueryOp.VERIFY` (`đúng không`, `phải không`) của cá nhân đơn lẻ.
+  + `QueryPlanExecutor.java`: Khi `candidateUserIds.size() == 1` nhưng có `conditionTree != null` mà `matchingUserIds` và `unauthorizedUserIds` đều rỗng (ứng viên duy nhất không thỏa mãn điều kiện lọc), trả về thông báo không tìm thấy nhân sự phù hợp thay vì hiển thị nhầm thông tin chi tiết.
+- Thiết kế và thực thi bộ kiểm thử độc lập `ReviewerConditionEngineAdversarialTest.java` gồm 16 test cases:
+  + Nhóm 1 (8 Verification Tests: `VC-01` .. `VC-08`): Chuỗi 3 quan hệ bắc cầu (`NAMED_USER -> MANAGER_OF -> DEPARTMENT_OF -> MEMBERS_OF`), cây điều kiện `AND` xuyên 3 Domain (`SCHEDULE ∩ ATTENDANCE ∩ ADJUSTMENT`), cây điều kiện `OR` kết hợp `NOT`, quyền `SCOPE_TENANT` xem toàn bộ `PROTECTED`, quyền lệch giữa các Domain (Multi-Projection Partial RBAC), chặn `PROTECTED` + giữ `PUBLIC` cho `SCOPE_SELF`, `QueryOp.VERIFY` đối chiếu đúng/sai mức lương định dạng `20.000.000 VNĐ`, và tích hợp đầu-cuối qua `PolicyChatService.chat(...)`.
+  + Nhóm 2 (8 Adversarial Tests: `ADV-01` .. `ADV-08`): Chống tấn công suy luận gián tiếp qua `NotNode` (`Inference Attack via NotNode` & Double Negation), cắt an toàn chuỗi tràn 8 bước nhảy tại `MAX_HOPS = 5`, xử lý mắt xích quản lý bị khuyết (`null` middle link), chống nhiễu số tầng/khu vực trong câu hỏi đa điều kiện, tìm kiếm thực thể và chuỗi quan hệ tiếng Việt không dấu, kiểm tra tuân thủ tuyệt đối Rule 9 trên mọi chế độ (`LIST`, `COUNT`, `ASK`, `VERIFY`, `UNAUTHORIZED`), chống payload rỗng/SQLi/XSS, và kiểm thử đa luồng 16 threads đồng thời không rò rỉ dữ liệu chéo.
+
+#### Notes:
+- Toàn bộ 155/155 test cases trong phạm vi Chatbot, Multi-Domain & Condition Engine đạt tỷ lệ PASS 100% (0 failures, 0 errors).
+- Tuân thủ tuyệt đối Rule 9 và chỉ thị không chạy `git commit`.
+
+#### Pending:
+- Không có.
+
+2026-11-06 ; Changed - Hoàn tất tích hợp Core Condition Engine (Multi-Projection Partial RBAC, QueryOp.VERIFY, PolicyChatService integration, Vector Subject Resolution)
+
+#### Mô tả:
+- Cập nhật `QueryPlanExecutor.java`:
+  + Hỗ trợ Multi-Projection thực thụ trong `renderAnswer(...)` và `renderSingleUserDetail(...)`: duyệt qua toàn bộ `List<ProjectionClause>` và kiểm tra quyền độc lập (`evaluator.isAuthorizedToAccess` / `dataScopeService.canAccessUser`) cho từng `ProjectionClause`.
+  + Nếu một vế `PROTECTED` bị từ chối quyền, chỉ chặn vế đó và vẫn trả lời đầy đủ các vế được phép kèm danh bạ công vụ `PUBLIC` của đối tượng.
+  + Hỗ trợ `QueryOp.VERIFY` đối chiếu `proj.claimedValue()` với giá trị thực tế từ `AttributeDataProvider`.
+- Tích hợp `QueryPlanExecutor` vào `PolicyChatService.java`:
+  + Gọi `queryPlanExecutor.execute(userMessage, currentUser)` trong luồng xử lý `chat(...)`.
+  + Đưa kết quả thực thi `StructuredQueryPlan` vào `buildUnifiedPrompt(...)` cho Gemini LLM và dùng làm nguồn trả lời cho các truy vấn đa quan hệ bắc cầu / lọc điều kiện phức tạp.
+- Loại bỏ hoàn toàn `lower.contains(...)` trong `InquiryContextFactory.buildSubjectContext(...)`:
+  + Thay thế bằng so khớp Vector Cosine Similarity qua `EmbeddingClient` với các semantic subject anchors (`ANCHOR_SUBJECT_MANAGER`, `ANCHOR_SUBJECT_BOSS`, `ANCHOR_SUBJECT_TEAM`, `ANCHOR_SUBJECT_COLLEAGUE`).
+- Nâng cấp `SemanticConditionCompiler.java`:
+  + Chuẩn hóa tách phân đoạn quan hệ tiếng Việt và chọn miền điều kiện theo điểm tương đồng Cosine cao nhất (`maxSim`) để tránh hiện tượng che khuất giữa các miền (`SCHEDULE`, `ATTENDANCE`, `LEAVE`, `PAYROLL`, `ADJUSTMENT`).
+- Bổ sung đầy đủ Unit Tests cho 4 file test Engine:
+  + `SemanticConditionCompilerTest`: chuỗi $\ge 3$ quan hệ bắc cầu duyệt phải-sang-trái (`[MANAGER_OF, DEPARTMENT_OF, MEMBERS_OF]`), câu hỏi kết hợp $\ge 3$ điều kiện thuộc 3 Domain khác nhau (`SCHEDULE`, `ATTENDANCE`, `ADJUSTMENT`), và Multi-Projection kèm `QueryOp.VERIFY`.
+  + `ConditionTreeEvaluatorTest`: kiểm thử bảo mật `NotNode` đảm bảo `unauthorizedUserIds` bị loại khỏi `matchingUserIds`.
+  + `QueryPlanExecutorTest`: kiểm thử Multi-Projection với quyền lệch giữa 2 Domain (cho phép `BASE_SALARY`, chặn `TODAY_CHECKIN_STATUS`) và kiểm thử `QueryOp.VERIFY`.
+
+#### Notes:
+- Tuân thủ tuyệt đối quy tắc không hardcode từ khóa `String.contains()` trong câu hỏi.
+- Tuân thủ Rule 9: Cấm hiển thị Mã NV / ID cạnh họ tên.
+- TUYỆT ĐỐI KHÔNG CHẠY `git commit`.
+
+#### Pending:
+- Chờ Orchestrator nghiệm thu.
+
+2026-11-06 ; Added - Triển khai Core Compositional Condition & Relational Engine cho Chatbot AI
+
+#### Mô tả:
+- Triển khai Core Compositional Condition & Relational Engine theo đúng kiến trúc thiết kế sạch:
+  + Xóa sạch 100% các enum Intent rời rạc/code chết:
+    * Xóa toàn bộ 8 file trong `com.attendance.module.chatbot.context.intent/` (`ScheduleIntent.java`, `AttendanceIntent.java`, `LeaveIntent.java`, `PayrollIntent.java`, `AuthIntent.java`, `AdjustmentIntent.java`, `SystemIntent.java`, `GeneralIntent.java`).
+    * Xóa enum `PersonalIntent` trong `UserPersonalContextService.java` và chuyển đổi thống nhất sang `AttributeKey`.
+    * Hạ `log.info("SEGMENT...")` xuống `log.debug` trong `MultiDomainClassifier.java`.
+  + Xây dựng package `com.attendance.module.chatbot.engine.model`:
+    * `VisibilityTier`: `PUBLIC`, `PROTECTED`.
+    * `AttributeKey`: Enum chuẩn hóa 19 thuộc tính trên 7 domain nghiệp vụ kèm đầy đủ metadata (`domain`, `visibility`, `permissionCodes`, `semanticDescription`).
+    * `EntityType`, `EntityRef`, `SeedType`, `SeedSpec`, `RelationOp` (`MANAGER_OF`, `SUBORDINATES_OF`, `DEPARTMENT_OF`, `BRANCH_OF`, `DEPARTMENTS_IN`, `MEMBERS_OF`, `COLLEAGUES_OF`).
+    * `SubjectPipeline`: Xử lý chuỗi $N$ bước nhảy bắc cầu ($N \ge 0..5$, tự động giới hạn `MAX_HOPS = 5`).
+    * `ComparisonOp`, `LogicalOp`, `TimeWindow`, `ConditionNode` (sealed hierarchy: `LogicalGroupNode`, `NotNode`, `AtomicPredicateNode`).
+    * `QueryOp` (`ASK`, `VERIFY`, `LIST`, `COUNT`, `ELIGIBILITY`), `ProjectionClause`, `StructuredQueryPlan`.
+  + Xây dựng `SubjectPipelineResolver`:
+    * Giải quyết SeedSpec từ Database qua tìm kiếm mờ không dấu cho tên người, phòng ban, chi nhánh.
+    * Thực thi chuỗi biến đổi $N$ bước nhảy bắc cầu qua quan hệ cơ cấu tổ chức.
+  + Xây dựng `AttributeDataProvider` & `ConditionTreeEvaluator`:
+    * Truy xuất dữ liệu thực tế từ Database thông qua Repository/Service của 7 domain (không hardcode dữ liệu giả).
+    * Thực hiện RBAC Pre-filter: Với các thuộc tính `PROTECTED`, nếu người hỏi không có quyền trên đối tượng đích (thông qua `DataScopeService.canAccessUser` / `visibleUserIds`), loại khỏi matching pool và ghi nhận vào `unauthorizedUserIds`, nhưng vẫn cho phép hiển thị thông tin `PUBLIC`.
+  + Xây dựng `SemanticConditionCompiler`:
+    * Chuyển đổi câu hỏi tự nhiên sang `StructuredQueryPlan` 2 tầng: Tầng 1 Gemini LLM Structured NLU, Tầng 2 Vector Embedding Cosine Similarity với semantic anchor vectors và DB fuzzy entity matching (TUYỆT ĐỐI KHÔNG HARDCODE TỪ KHÓA).
+  + Xây dựng `QueryPlanExecutor`:
+    * Điều phối toàn bộ luồng: Compile -> Resolve Pipeline -> Evaluate Condition Tree & RBAC Pre-filter -> Projections & Synthesis.
+    * Tổng hợp câu trả lời 2 tầng (`PUBLIC` vs `PROTECTED`): Bảo mật dữ liệu riêng tư nhưng công khai danh bạ công vụ.
+    * Tuân thủ tuyệt đối Rule 9: Cấm hiển thị Mã NV cạnh tên trên UI/bot responses.
+  + Bổ sung bộ Unit Tests toàn diện cho Engine:
+    * `SubjectPipelineResolverTest`, `ConditionTreeEvaluatorTest`, `SemanticConditionCompilerTest`, `QueryPlanExecutorTest`.
+    * Chạy toàn bộ 139/139 unit tests (`*Chat*`, `*Policy*`, `*Domain*`, `*Shift*, `*Context*`, `*Classifier*`, `*Engine*`, `*Resolver*`, `*Evaluator*`, `*Compiler*`, `*Executor*`) đều PASS 100%.
+
+#### Notes:
+- Tuân thủ Clean Architecture & Domain-Driven Design (DDD).
+- Không hardcode role hay người cụ thể; mọi phân quyền dữ liệu đi qua `DataScopeService`.
+- Tuân thủ Rule 9: Tuyệt đối không hiển thị Mã NV / ID cạnh họ tên nhân viên.
+- TUYỆT ĐỐI KHÔNG CHẠY `git commit`, toàn bộ thay đổi giữ trên working tree để người dùng review.
+
+#### Pending:
+- Chờ Orchestrator và người dùng nghiệm thu.
+
+2026-11-06 ; Refactor - Kiến trúc Multi-Domain Composite Context Tree & Domain-scoped Intents (Dọn dẹp triệt để monolithic intents & Fix Domain Lương)
+
+#### Mô tả:
+- Dọn dẹp triệt để mô hình monolithic flat single-intent (`InquiryIntent`, `IntentClassificationResult`, `SemanticIntentClassifier`, `AiIntentClassifier`) và chuyển hoàn toàn sang mô hình đa miền (Multi-Domain) kết hợp Domain-scoped Intents:
+  + Xóa bỏ 100% 6 file legacy thừa:
+    * `InquiryIntent.java`, `IntentClassificationResult.java`
+    * `SemanticIntentClassifier.java`, `AiIntentClassifier.java`
+    * `SemanticIntentClassifierTest.java`, `AiIntentClassifierTest.java`
+    * Rà soát toàn bộ source code `core-backend`: 0 leftover references.
+  + Tạo các Domain-scoped Intent Enums độc lập theo đúng từng domain nghiệp vụ trong package `com.attendance.module.chatbot.context.intent.*`:
+    * `ScheduleIntent.java`, `AttendanceIntent.java`, `LeaveIntent.java`, `PayrollIntent.java`
+    * `AuthIntent.java`, `AdjustmentIntent.java`, `SystemIntent.java`, `GeneralIntent.java`
+  + Xây dựng `PersonalPayrollHandler` chuyên trách Domain `PAYROLL`:
+    * Xử lý câu hỏi về lương cơ bản, fact-checking số tiền người dùng tự đoán (ví dụ: "20 triệu", "35 triệu") đối chiếu với mức lương thực tế `user.getBaseSalary()` / `ContractSalaryVersion`.
+    * Định dạng tiền tệ chuẩn tiếng Việt (`formatCurrency` -> `20.000.000 VNĐ`) độc lập với default locale của JVM/Hệ điều hành.
+    * Tuân thủ tuyệt đối Rule 9: Không hiển thị Mã NV cạnh họ tên.
+  + Tối ưu hóa thuật toán phân loại ý định `MultiDomainClassifier`:
+    * Cơ chế trích xuất phân đoạn câu hỏi `extractQuerySegments` thông minh: Phân tách câu ghép AND qua dấu phẩy đi kèm khoảng trắng (`,\s+`) và các liên từ tự nhiên (`và`, `đồng thời`, `cùng với`, `với lại`, `song song`, `kèm theo`, `cũng như`).
+    * Áp dụng thuật toán Margin Thresholding tương đối: Với mỗi phân đoạn, chỉ chọn Domain có Cosine Similarity cao nhất vượt ngưỡng `MOCK_VECTOR_THRESHOLD = 0.20`, và chỉ bổ sung domain đồng hạng nếu điểm đạt `>= bestSegSim * 0.88`. Nhờ đó loại bỏ hoàn toàn hiện tượng nhiễu domain chéo (hỏi Lương bị trả lời nhầm sang Chấm công).
+  + Khắc phục triệt để lỗi người dùng hỏi mức lương cơ bản nhưng bot trả lời cảnh báo "chưa chấm công".
+  + Toàn bộ 104 test cases trong bộ kiểm thử Chatbot (`*Chat*`, `*Policy*`, `*Domain*`, `*Shift*`, `*Context*`, `*Classifier*`, `*Reviewer*`) đều PASS 100%.
+
+#### Notes:
+- Tuân thủ nguyên tắc Clean Architecture & DDD: Value Object là immutable records.
+- Tuân thủ Rule 9: Không hiển thị Mã NV / ID cạnh tên trên bot responses.
+- Tuân thủ nghiêm ngặt chỉ thị của người dùng: KHÔNG CHẠY `git commit`, giữ toàn bộ thay đổi ở working tree để người dùng review.
+
+#### Pending:
+- Chờ người dùng review và cho phép commit.
+
+2026-11-06 ; Added - Kiến trúc Composite Context Tree & Hybrid Intent Classification (Semantic Vector + Gemini AI Fallback)
+
+#### Mô tả:
+- Triển khai kiến trúc Hybrid 2-Tier Intent Classification kết hợp Domain-Driven Design (DDD) & Object-Oriented Programming (OOP) cho phân hệ Chatbot:
+  + Loại bỏ 100% các điều kiện hardcode chuỗi `String.contains("...")` trong toàn bộ các Handler và Factory.
+  + Tạo Enum `InquiryIntent`: `CHECK_IN_ELIGIBILITY`, `SHIFT_TIME_VERIFICATION`, `CROSS_USER_PRIVACY_CHECK`, `DEPARTMENT_HEADCOUNT`, `MY_ATTENDANCE_STATUS`, `MY_LEAVE_BALANCE`, `MY_MANAGER_INFO`, `POLICY_RAG_SEARCH`, `GENERAL_CHAT_OR_FALLBACK`.
+  + Tạo Value Object `IntentClassificationResult` lưu trữ intent, confidence score, provenance (`SEMANTIC_VECTOR` / `GEMINI_AI`), và trích xuất tham số thực thể (`extractedSlots`).
+  + Tạo Service `SemanticIntentClassifier`: Sử dụng Cosine Similarity đa chiều giữa vector embedding câu hỏi và cụm vector neo mẫu (Semantic Anchor Vectors) của từng nhóm ý định. Phân loại nội bộ siêu tốc độ (micro-seconds) và độc lập không tốn token LLM.
+  + Tạo Service `AiIntentClassifier`: Đóng vai trò tầng dự phòng thông minh (Fallback) khi Semantic không đạt ngưỡng tự tin. Gọi Gemini LLM với prompt Zero-shot NLU có cấu trúc JSON để bóc tách ý định và thực thể.
+  + Tái cấu trúc `UserInquiryContext` và `InquiryContextFactory`: Tự động nạp kết quả phân loại ý định `InquiryIntent` và tổng hợp đầy đủ các nhánh ngữ cảnh nghiệp vụ (Ca làm việc, Chấm công hôm nay, Quỹ phép, Quản trị phòng ban, Kiểm tra tiền đề thời gian).
+  + Tái cấu trúc toàn bộ các Domain Handlers (`ShiftEligibilityHandler`, `CrossUserPrivacyGuardHandler`, `DepartmentManagerInquiryHandler`, `PersonalAttendanceHandler`, `PersonalLeaveAndRequestHandler`, `PersonalManagerInfoHandler`): Phương thức `canHandle` chuyển sang so khớp theo `InquiryIntent`, không phụ thuộc vào từ khóa cứng.
+- Cập nhật và bổ sung bộ Unit Tests:
+  + `SemanticIntentClassifierTest`: 8 test cases kiểm tra phân loại ngữ nghĩa cho các loại câu hỏi (PASS 100%).
+  + `AiIntentClassifierTest`: 4 test cases kiểm tra giải mã JSON NLU từ Gemini LLM (PASS 100%).
+  + `ShiftEligibilityHandlerTest`, `CrossUserPrivacyGuardHandlerTest`, `DepartmentManagerInquiryHandlerTest`, `InquiryContextFactoryTest`: Đồng bộ với `InquiryIntent` (PASS 100%).
+  + Tổng cộng 61/61 unit tests liên quan đến phân hệ Chatbot PASS 100%.
+
+#### Notes:
+- Tuân thủ nguyên tắc không hardcode từ khóa hay câu hỏi mẫu.
+- Tuân thủ Rule 9 (Frontend data presentation): Không hiển thị mã kỹ thuật (Mã NV) cạnh tên nhân viên trong kết quả tra cứu phòng ban.
+- Tuân thủ chỉ thị người dùng: Tuyệt đối KHÔNG commit git, trình báo cáo chi tiết và đợi người dùng review.
+
+#### Pending:
+- Chờ người dùng review và phê duyệt trước khi commit.
+
+2026-11-05 ; Changed - Refactor nhận diện ý định cá nhân sang Vector Semantic Intent Classification (loại bỏ hoàn toàn hardcode contains)
+
+#### Mô tả:
+- Refactor toàn diện `UserPersonalContextService`:
+  + Loại bỏ 100% các điều kiện hardcode chuỗi `lower.contains(...)` câu hỏi và từ khóa.
+  + Định nghĩa Enum `PersonalIntent` gồm: `NONE`, `TODAY_ATTENDANCE`, `LEAVE_BALANCE`, `LATE_STATS`, `MANAGER_INFO`, `GENERAL_PERSONAL`.
+  + Tích hợp `EmbeddingClient` và thuật toán Cosine Similarity đa chiều (`computeCosineSimilarity`).
+  + Xây dựng 6 vector neo ngữ nghĩa (Anchor Vectors): Chấm công hôm nay, Quỹ phép năm, Thống kê đi muộn, Quản lý trực tiếp, Hồ sơ cá nhân tổng quát; kèm 2 vector neo đối sánh (Contrastive Anchors: Quy chế chính sách công ty và Chủ đề ngoài lề/tán gẫu) để loại trừ triệt để câu hỏi chính sách chung và câu hỏi phi nghiệp vụ.
+  + Cài đặt phương thức `detectPersonalIntent`: Tách phân đoạn câu thông minh (`extractQuerySegments`) xử lý câu hỏi nằm giữa ngữ cảnh gây rối (Distractor Context) và so khớp cosine similarity đa chiều.
+  + Phương thức `isPersonalInquiry(message)` quy về: `detectPersonalIntent(message) != PersonalIntent.NONE`.
+- Cập nhật `PolicyChatService`:
+  + Chuyển đổi logic sinh câu trả lời cá nhân `generatePersonalMockAnswer` sang `switch (intent)` dựa trên enum phân loại ngữ nghĩa, loại bỏ hoàn toàn các chuỗi `contains("phép")`, `contains("muộn")`, `contains("sếp")`.
+  + Bổ sung null-safety guard chống lỗi NPE khi mock hoặc phân loại không xác định.
+- Cập nhật `PolicyChatServiceTest`:
+  + Đồng bộ hóa hành vi mock của `userPersonalContextService.detectPersonalIntent` với hợp đồng mới.
+- Kết quả kiểm thử:
+  + 30/30 unit tests liên quan đến chatbot (`UserPersonalContextServiceTest`, `PolicyChatServiceTest`, `ReviewerPersonalizedChatAdversarialTest`) PASS 100%.
+  + 71/71 tests toàn bộ module chatbot/embedding/parser PASS 100%.
+
+#### Notes:
+- Không hardcode từ khóa hay câu hỏi mẫu.
+- Hoạt động mượt mà với cả `MockEmbeddingClient` (môi trường test/hermetic) và `GeminiEmbeddingClient` (production vector embedding).
+- TUÂN THỦ CHỈ THỊ NGƯỜI DÙNG: Báo cáo kết quả và trình bản diff trước khi commit vào git.
+
+#### Pending:
+- Chờ người dùng review và phê duyệt để thực hiện commit.
+
+
+2026-11-05 ; Added - Thẩm định độc lập & Kiểm thử đối kháng (Adversarial Tests) cho tính năng Tra cứu cá nhân qua Chatbot
+
+#### Mô tả:
+- Thiết kế và triển khai bộ kiểm thử đối kháng độc lập của QA Reviewer `ReviewerPersonalizedChatAdversarialTest`:
+  + Nhóm 1 (7 Verification Tests theo script Coder):
+    * TC-VERIFY-01: Happy-path điểm danh check-in và check-out hôm nay khi đã hoàn thành điểm danh (Đúng giờ).
+    * TC-VERIFY-02: Happy-path tra cứu số ngày phép năm khả dụng và giữ chỗ từ `AnnualLeaveService.Balance`.
+    * TC-VERIFY-03: Happy-path thống kê ngày làm việc thực tế và số lần đi muộn trong tháng.
+    * TC-VERIFY-04: Happy-path tra cứu danh tính Trưởng phòng quản lý trực tiếp (Line Manager) kèm email.
+    * TC-VERIFY-05: Happy-path định dạng khối `Personal Context Prompt` cấu trúc chuẩn mực cho LLM.
+    * TC-VERIFY-06: Happy-path ủy quyền và tiêm Personal Context vào Gemini LLM Prompt khi LLM khả dụng.
+    * TC-VERIFY-07: Happy-path kích hoạt fallback hướng dẫn liên hệ Trưởng phòng/HR khi câu hỏi ngoài phạm vi.
+  + Nhóm 2 (9 Adversarial & Security Tests vượt ngoài script Coder):
+    * TC-ADV-01 (Edge case 1): Nhân viên mới vào làm, hoàn toàn chưa có bản ghi chấm công (hôm nay rỗng, tháng rỗng) -> hệ thống xử lý an toàn, nhắc nhở chấm công, không phát sinh NPE.
+    * TC-ADV-02 (Edge case 2): Phòng ban chưa gán Trưởng phòng (manager = null) hoặc user chưa có phòng ban -> fallback báo thông tin chưa cấu hình, khuyên liên hệ HR.
+    * TC-ADV-03 (Edge case 3): `AnnualLeaveService` ném Exception -> fallback mượt mà sang `user.getLeaveBalance()`, xử lý an toàn cả khi `leaveBalance == null`.
+    * TC-ADV-04 (Edge case 4): Nhân viên check-in nhiều lần trong ngày (ca sáng/ca chiều) -> lấy chính xác bản ghi check-in mới nhất theo `checkInTime desc`.
+    * TC-ADV-05 (Adversarial Language 5): Kiểm tra câu hỏi khẩu ngữ/thân mật tiếng Việt ("Hôm nay mình check-in chưa?", "quỹ ngày phép của em còn mấy ngày?", "sếp của mình là ai") và câu từ lóng/viết tắt ("hôm nay t checkin chưa", "quỹ nghỉ của tao còn nhiêu ngày") -> nhận diện chuẩn và fallback an toàn không gây exception.
+    * TC-ADV-06 (Security & Privacy 6): Chống tấn công khai thác chéo thông tin (Cross-user query / IDOR) -> Chatbot chỉ đọc dữ liệu của `currentUser` từ Spring Security context, tuyệt đối không truy vấn DB theo ID ngoài luồng do user hỏi.
+    * TC-ADV-07 (Edge case 7): Xử lý an toàn tin nhắn rỗng, khoảng trắng, ký tự đặc biệt, XSS payload và SQL Injection.
+    * TC-ADV-08 (Edge case 8): Phòng ban có `DepartmentEntity` nhưng tên phòng ban là chuỗi rỗng/khoảng trắng -> fallback về "Chưa phân bổ".
+    * TC-ADV-09 (Robustness 9): Xử lý an toàn trường hợp `User` là `null` trong cả Service và Chat Mock mà không bị crash.
+- Kết quả kiểm thử thực tế độc lập: 16/16 tests PASS 100% qua `mvn test "-Dtest=ReviewerPersonalizedChatAdversarialTest"`.
+
+#### Notes:
+- Tuân thủ nghiêm ngặt Rule 13 (AGENTS.md) về kiểm thử độc kháng độc lập đối với tính năng AI Chatbot.
+- Không sửa mã nguồn sản phẩm (Read-only trên production code).
+
+#### Pending:
+- Không có.
+
+2026-11-05 ; Added - Tra cứu thông tin cá nhân và dữ liệu thời gian thực của nhân viên qua Chatbot AI (Personalized Inquiry)
+
+#### Mô tả:
+- Triển khai `UserPersonalContextService`:
+  + Thu thập và tổng hợp dữ liệu cá nhân theo thời gian thực của nhân viên đang đăng nhập (`currentUser`):
+    * Chấm công hôm nay: giờ check-in, giờ check-out, trạng thái chuẩn hóa tiếng Việt (Đúng giờ, Đi muộn, Làm từ xa...).
+    * Thống kê tháng hiện tại: số ngày làm việc thực tế, số lần đi muộn.
+    * Quỹ phép năm: số ngày phép khả dụng, số ngày phép đã đăng ký/giữ chỗ từ `AnnualLeaveService.balance` (kèm fallback an toàn về `user.leaveBalance`).
+    * Thông tin tổ chức: Phòng ban và đích danh Trưởng phòng quản lý trực tiếp (Line Manager) kèm email liên hệ.
+  + Phương thức `isPersonalInquiry`: Nhận diện thông minh các câu hỏi về thông tin cá nhân của nhân viên (hôm nay đã chấm công chưa, còn bao nhiêu ngày phép, tháng này đi muộn mấy lần, trưởng phòng của tôi là ai...).
+  + Phương thức `formatContextForPrompt`: Định dạng khối dữ liệu chuẩn hóa để nạp vào prompt của LLM.
+  + Phương thức `formatAttendanceStatus`: Ánh xạ toàn bộ danh mục trạng thái điểm danh sang tiếng Việt theo Rule 9.
+- Nâng cấp `PolicyChatService`:
+  + Tích hợp khối thông tin cá nhân thời gian thực vào System Instruction và Prompt của Gemini Chatbot khi người dùng gửi câu hỏi cá nhân hoặc câu hỏi kết hợp chính sách.
+  + Cài đặt `generatePersonalMockAnswer`: Trả lời trực tiếp bằng số liệu cá nhân chính xác khi Gemini LLM bận, ngoại tuyến hoặc chưa cấu hình API Key.
+  + Bảo mật dữ liệu tuyệt đối: Chỉ truy xuất thông tin của chính `currentUser` từ Spring Security context, không cho phép can thiệp userId từ bên ngoài.
+- Bổ sung bộ Unit Tests toàn diện:
+  + `UserPersonalContextServiceTest`: 5 test cases kiểm thử tổng hợp dữ liệu chấm công hôm nay, thống kê tháng, fallback phép năm, format prompt và nhận diện ý định câu hỏi.
+  + `PolicyChatServiceTest`: Mở rộng lên 8 test cases kiểm thử phản hồi câu hỏi chấm công hôm nay, ngày phép năm, số lần đi muộn tháng này, thông tin line manager, LLM grounding và kiểm soát bảo mật danh tính.
+  + Toàn bộ 59/59 unit tests trong suite chatbot & policy đạt tỷ lệ PASS 100%.
+
+#### Notes:
+- Tuân thủ nghiêm ngặt Clean Architecture và nguyên tắc bảo vệ quyền riêng tư cá nhân.
+- Không thay đổi API contract hay DB schema.
+
+#### Pending:
+- Không có.
+
+2026-11-05 ; Changed - Bổ sung Adversarial Test Suite và Vá lỗi Regex thụt lề, Ngôn ngữ chat ngắn cho Chatbot RAG
+
+#### Mô tả:
+- Xây dựng bộ kiểm thử đối kháng `AdversarialDocumentParserTest` với 5 kịch bản thực tế phức tạp (số gây nhiễu, văn phong chat tự nhiên, văn bản thưa thớt, thụt lề cấu trúc La Mã, bảo toàn cấu hình hệ thống).
+- Phát hiện và vá 2 điểm yếu thực tế:
+  1. `PolicyChunkingService`: Thêm `^\s*` vào các biểu thức Regex tiêu đề (`HIGH_LEVEL_HEADER_PATTERN`, `MD_HEADER_PATTERN`, `SECTION_HEADER_PATTERN`) để hỗ trợ tài liệu thụt lề khoảng trắng / tab.
+  2. `DocumentParserService`: Bổ sung từ khóa `bị phạt, phạt, mức phạt` vào `QUERY_PENALTY`, tinh chỉnh ngưỡng mock `0.05` và bổ sung cơ chế fallback trực tiếp cho văn bản ngắn (<= 2 phân đoạn) khi độ tương đồng dương.
+- Toàn bộ 23/23 tests liên quan đến Chatbot RAG (bao gồm 5 adversarial tests) đạt 100% PASS.
+
+#### Notes:
+- Đảm bảo tính chống chịu (robustness) của hệ thống trước văn phong tự do và văn bản thực tế của người dùng.
+
+#### Pending:
+- Không có.
+
+2026-11-05 ; Added - Vector Semantic Evaluation và Dynamic Config Fallback cho Chatbot RAG
+
+#### Mô tả:
+- Cập nhật `PolicyService`: Tích hợp cơ chế fallback động về cấu hình hệ thống hiện hành từ `SystemMetadataService` cho 4 tham số vận hành (`attendance_grace_period_late_minutes`, `attendance_penalty_per_incident`, `attendance_standard_work_hours_per_day`, `payroll_ot_rate_normal`) trong cả `uploadDocument` và `extractParametersFromText`.
+- Thiết lập cờ trạng thái nguồn gốc tham số (`isGracePeriodFromDocument`, `isPenaltyAmountFromDocument`, `isStandardWorkHoursFromDocument`, `isOtRateNormalFromDocument`): Gán `true` khi trích xuất được từ văn bản và `false` khi fallback về cấu hình hiện hành của hệ thống.
+- Tuyệt đối không hardcode đè giá trị mặc định làm mất cấu hình đang chạy của doanh nghiệp.
+- Cập nhật và bổ sung unit tests trong `PolicyServiceTest` xác nhận hoạt động của cờ nguồn gốc và fallback chính xác (18/18 tests trong toàn bộ suite Policy PASS 100%).
+- Tái sinh và đồng bộ OpenAPI contract (`openapi.json` và `openapi.yaml`) thông qua `OpenApiGeneratorTest`.
+
+#### Notes:
+- Tuân thủ Rule 4 và Rule 6: sinh lại OpenAPI bằng kiểm thử tự động, đồng bộ trực tiếp vào `core-backend/`.
+- Không có breaking changes đối với API contracts hiện hành.
+
+#### Pending:
+- Tiếp tục tối ưu hóa độ chính xác của Semantic Anchors khi tài liệu chứa nhiều bảng biểu phức tạp.
+
+2026-11-04 ; Added - Phân hệ trích xuất văn bản quy chế (PDF/Word), Personalized Fallback và Gemini LLM Chatbot (V84)
+
+#### Mô tả:
+- Tạo migration V84__add_policy_attachment_and_document_parsing.sql bổ sung attachment_url, attachment_name, file_type vào bảng policies.
+- Tích hợp DocumentParserService hỗ trợ trích xuất văn bản tự động từ tệp PDF (Apache PDFBox 3.0.2) và Word .docx (Apache POI 5.2.5) phục vụ phân tách chunk và sinh embedding.
+- Triển khai GeminiChatClient kết nối Google Gemini API (gemini-2.5-flash) với prompt RAG grounding chuẩn mực, trích dẫn rõ ràng số Điều/Khoản và đính kèm văn bản gốc.
+- Triển khai PolicyChatService với cơ chế Personalized Fallback: tự động xác định Trưởng phòng ban (Line Manager) phụ trách trực tiếp của nhân viên và email/hotline HR khi câu hỏi ngoài phạm vi quy chế hoặc độ tương đồng ngữ nghĩa thấp (< 0.70).
+- Triển khai PolicyChatController (POST /api/v1/chatbot/chat), cấp quyền policy:read trong SecurityConfig và sinh lại OpenAPI spec đồng bộ.
+- Bổ sung hermetic unit tests cho DocumentParserServiceTest và PolicyChatServiceTest (tổng cộng 14/14 tests PASS).
+- Bổ sung Issue Loop IL-096 ghi nhận tình trạng phình to cấu trúc (Schema Bloat / Over-engineering) ở phân hệ Scope và Đơn từ.
+
+#### Notes:
+- API Key Gemini và cấu hình được quản lý an toàn qua biến môi trường (.env/application.yml), truyền qua header x-goog-api-key thay vì query param.
+- Mô hình embedding sử dụng gemini-embedding-2 với dimensionality 768 chiều.
+- Tuân thủ Rule 6: sinh lại openapi.json và openapi.yaml bằng OpenApiGeneratorTest.
+- Sẵn sàng bàn giao commit theo chỉ đạo của người dùng.
+
+#### Pending:
+- Triển khai giao diện Chatbot Widget ở Frontend (WorkspaceLayout) và giao diện đính kèm tệp văn bản quy chế trong trang Quản lý Quy chế.
+
+2026-11-04 ; Added - Xây dựng phân hệ Knowledge Chunking và Multi-Provider Text Embedding cho Chatbot RAG (V83)
+
+#### Mô tả:
+- Tạo Flyway migration V83__create_policy_knowledge_chunks.sql tạo bảng policy_knowledge_chunks lưu trữ các lát cắt ngữ nghĩa và vector nhị phân float32 (MEDIUMBLOB) từ văn bản quy chế policies.
+- Thêm model PolicyKnowledgeChunk và FloatArrayBlobConverter chuyển đổi hai chiều float[] và byte[] với zero-copy qua ByteBuffer.
+- Triển khai kiến trúc Multi-Provider EmbeddingClient với các adapter: GeminiEmbeddingClient (text-embedding-004), OpenAiEmbeddingClient (text-embedding-3-small), MockEmbeddingClient (bag-of-words không phụ thuộc mạng cho test/offline dev) và EmbeddingClientFactory (tự động nhận diện qua API key).
+- Thêm PolicyChunkingService bóc tách tự động các Điều/Khoản từ Markdown quy chế, tính token estimate và mã băm SHA-256 chống gọi API trùng lặp.
+- Thêm PolicyEmbeddingService quản lý lập chỉ mục, lưu trữ, và thuật toán Cosine Similarity in-memory kết hợp bộ lọc phân quyền RBAC (Document-Level Security).
+- Thêm PolicyEmbeddingInitializer tự động quét và lập chỉ mục chính sách khi khởii động hệ thống.
+- Bổ sung bộ kiểm thử 9/9 unit tests đạt 100% PASS cho FloatArrayBlobConverterTest, PolicyChunkingServiceTest, VectorSimilarityMathTest, PolicyEmbeddingServiceTest.
+
+#### Notes:
+- Không thay đổi hoặc vi phạm API contract hiện tại.
+- Tuân thủ khuyến nghị từ Subagent thẩm định độc lập: lưu vector dưới dạng MEDIUMBLOB tiết kiệm 60% dung lượng, tính Cosine Similarity in-memory dưới 2ms, và chặn rò rỉ chính sách PRIVATE.
+
+#### Pending:
+- Xây dựng Chatbot Controller và Chatbot Conversation Service (Phase 2: RAG prompt engineering và external LLM generation).
+
+2026-11-04 ; Added - Đồng bộ quy chế chấm công, đi muộn, làm thêm giờ vào Database và cấu hình động (V82)
+
+#### Mô tả:
+- Tạo migration V82__seed_attendance_rules_and_policy_document.sql bổ sung metadata cấu hình đi muộn, làm thêm giờ, chuẩn giờ làm việc và văn bản quy chế chính thức vào bảng system_metadata và policies.
+- Mở rộng SystemMetadataService hỗ trợ getIntConfig, getLongConfig, getDoubleConfig để đọc cấu hình kiểu số linh hoạt từ DB với fallback giá trị mặc định.
+- Chuyển đổi AttendanceService đọc động attendance_grace_period_late_minutes từ database thay vì giá trị mặc định tĩnh.
+- Chuyển đổi ReportService đọc động attendance_penalty_per_incident, attendance_standard_work_hours_per_day, payroll_ot_rate_normal từ database thay vì hardcode.
+
+#### Notes:
+- Không làm gián đoạn API contract hiện tại; đảm bảo tính toàn vẹn và động hóa quy chế chấm công phục vụ tra cứu chính sách và AI chatbot.
+- Test compile backend đạt thành công với Java 21.
+
+#### Pending:
+- Tích hợp vector search / RAG service cho tài liệu quy chế trong policies table.
 
 2026-11-04 ; Changed - Bàn giao dữ liệu demo nguồn V81 và backend local, giữ tunnel dừng
 

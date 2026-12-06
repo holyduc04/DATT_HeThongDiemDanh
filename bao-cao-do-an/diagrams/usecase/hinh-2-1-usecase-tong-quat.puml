@@ -1,0 +1,60 @@
+@startuml
+!pragma layout smetana
+left to right direction
+skinparam shadowing false
+
+actor "Người dùng" as NguoiDung
+actor "Nhân viên" as NhanVien
+actor "Trưởng phòng" as TruongPhong
+actor "Giám đốc" as GiamDoc
+actor "Quản trị viên" as QuanTriVien
+
+NguoiDung <|-- NhanVien
+NhanVien <|-- TruongPhong
+NhanVien <|-- GiamDoc
+NguoiDung <|-- QuanTriVien
+
+rectangle "Hệ thống Chấm công Thông minh, Quản trị Nhân sự và Tiền lương" {
+  usecase "UC-01: Xác thực tài khoản" as UC01
+
+  usecase "UC-02: Điểm danh khuôn mặt" as UC02
+  usecase "UC-03: Gửi và theo dõi đơn từ cá nhân" as UC03
+  usecase "UC-04: Tra cứu hồ sơ, thu nhập cá nhân\nvà hỏi đáp Trợ lý ảo" as UC04
+
+  usecase "UC-05: Phân công ca và phê duyệt\nđơn từ phòng ban" as UC05
+  usecase "UC-06: Xác nhận bảng công phòng ban" as UC06
+
+  usecase "UC-07: Tiếp nhận hồ sơ nhân sự,\nthiết lập khung ca và quy chế" as UC07
+  usecase "UC-08: Khóa kỳ công và xác nhận\nbảng lương vòng Nhân sự" as UC08
+
+  usecase "UC-09: Tính toán và kiểm tra\nbảng lương kỳ" as UC09
+  usecase "UC-10: Lập lệnh chi lương và đối soát\nthanh toán ngân hàng" as UC10
+
+  usecase "UC-11: Phê duyệt bảng lương và ký duyệt\nlệnh chi ngân hàng" as UC11
+  usecase "UC-12: Phê duyệt đơn vượt cấp, chế độ\nvà xem báo cáo điều hành" as UC12
+
+  usecase "UC-13: Cấu hình cơ cấu tổ chức,\ntài khoản và phân quyền theo miền" as UC13
+  usecase "UC-14: Cấu hình tham số hệ thống,\ngiám sát vận hành và tra cứu kiểm toán" as UC14
+}
+
+NguoiDung -- UC01
+
+NhanVien -- UC02
+NhanVien -- UC03
+NhanVien -- UC04
+
+TruongPhong -- UC05
+TruongPhong -- UC06
+
+NhanVien -- UC07 : khi được phân quyền\nmiền Nhân sự
+NhanVien -- UC08 : khi được phân quyền\nmiền Nhân sự
+
+NhanVien -- UC09 : khi được phân quyền\nmiền Tiền lương
+NhanVien -- UC10 : khi được phân quyền\nmiền Tiền lương
+
+GiamDoc -- UC11
+GiamDoc -- UC12
+
+QuanTriVien -- UC13
+QuanTriVien -- UC14
+@enduml

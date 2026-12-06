@@ -3,10 +3,12 @@ package com.attendance.service;
 import com.attendance.module.auth.service.RoleDomainPermissionPolicy;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.model.Department;
+import com.attendance.enums.EmployeeRequestType;
 import com.attendance.module.attendance.model.Attendance;
-import com.attendance.module.attendance.model.AttendanceCorrection;
 import com.attendance.module.attendance.dto.RemoteAttendanceResponseDTO;
 import com.attendance.module.attendance.dto.AttendanceCorrectionResponseDTO;
+import com.attendance.module.leave.model.EmployeeRequest;
+import com.attendance.module.leave.model.EmployeeRequestPayload;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import java.util.Set;
@@ -36,7 +38,14 @@ class AttendanceRoleDomainFixTest {
         department.setManager(user);
         user.setDepartmentEntity(department);
         Attendance attendance = Attendance.builder().id(2L).user(user).build();
-        AttendanceCorrection correction = AttendanceCorrection.builder().id(3L).user(user).attendance(attendance).build();
+        EmployeeRequest correction = EmployeeRequest.builder()
+                .id(3L)
+                .user(user)
+                .requestType(EmployeeRequestType.ATTENDANCE_CORRECTION)
+                .attendance(attendance)
+                .payloadJson(EmployeeRequestPayload.toJson(
+                        EmployeeRequestPayload.AttendanceCorrectionPayload.empty()))
+                .build();
         ObjectMapper mapper = new ObjectMapper();
         for (Object dto : new Object[]{RemoteAttendanceResponseDTO.fromEntity(attendance), AttendanceCorrectionResponseDTO.fromEntity(correction)}) {
             String json = mapper.writeValueAsString(dto);

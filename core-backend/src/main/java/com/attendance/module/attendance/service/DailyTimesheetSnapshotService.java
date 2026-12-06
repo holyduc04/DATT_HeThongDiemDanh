@@ -1,20 +1,21 @@
 package com.attendance.module.attendance.service;
 
 import com.attendance.module.attendance.model.Attendance;
-import com.attendance.module.attendance.model.AttendanceCorrection;
+import com.attendance.module.attendance.model.AttendanceLog;
 import com.attendance.module.attendance.model.TimesheetDailyLine;
 import com.attendance.module.attendance.model.TimesheetLine;
-import com.attendance.module.attendance.repository.AttendanceCorrectionRepository;
+import com.attendance.module.attendance.repository.AttendanceLogRepository;
 import com.attendance.module.attendance.repository.AttendanceRepository;
 import com.attendance.module.attendance.repository.TimesheetDailyLineRepository;
 import com.attendance.module.attendance.repository.TimesheetLineRepository;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.repository.UserRepository;
-import com.attendance.module.leave.model.LeaveRequest;
+import com.attendance.module.leave.model.EmployeeRequest;
+import com.attendance.module.leave.model.EmployeeRequestPayload;
 import com.attendance.module.leave.model.LeaveRequestDay;
-import com.attendance.module.leave.model.PublicHoliday;
-import com.attendance.module.leave.repository.LeaveRequestRepository;
-import com.attendance.module.leave.repository.PublicHolidayRepository;
+import com.attendance.module.leave.model.CalendarException;
+import com.attendance.module.leave.repository.CalendarExceptionRepository;
+import com.attendance.module.leave.repository.EmployeeRequestRepository;
 import com.attendance.module.leave.service.OvertimePolicyService;
 import com.attendance.module.leave.service.OvertimeSnapshotService;
 import com.attendance.module.leave.service.WorkingDayService;
@@ -56,13 +57,18 @@ public class DailyTimesheetSnapshotService {
     private final UserRepository userRepository;
     private final UserShiftScheduleRepository scheduleRepository;
     private final AttendanceRepository attendanceRepository;
-    private final LeaveRequestRepository leaveRepository;
-    private final AttendanceCorrectionRepository correctionRepository;
-    private final PublicHolidayRepository holidayRepository;
+    private final EmployeeRequestRepository employeeRequestRepository;
+    private final CalendarExceptionRepository calendarExceptionRepository;
     private final WorkingDayService workingDayService;
     private final AttendanceService attendanceService;
     private final OvertimePolicyService overtimePolicyService;
     private final OvertimeSnapshotService overtimeSnapshotService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.attendance.module.schedule.repository.ShiftRepository shiftRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AttendanceLogRepository attendanceLogRepository;
     private final TimesheetDailyLineRepository dailyRepository;
     private final TimesheetLineRepository lineRepository;
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
@@ -85,20 +91,22 @@ public class DailyTimesheetSnapshotService {
                 Date.valueOf(first.minusDays(1)), Date.valueOf(last));
         List<Attendance> attendances = overtimeSourceAttendances.stream()
                 .filter(a -> !a.getDate().toLocalDate().isBefore(first)).toList();
-        List<LeaveRequest> leaves = leaveRepository.findOverlappingPeriod(
+        List<EmployeeRequest> leaves = employeeRequestRepository.findOverlappingPeriod(
+                List.of(EmployeeRequestType.LEAVE, EmployeeRequestType.OVERTIME),
                 Date.valueOf(first.minusDays(1)), Date.valueOf(last));
-        Map<Long, List<Long>> approvedCorrectionsByAttendance = correctionRepository
-                .findByStatusAndTargetDateBetween(ApprovalStatus.APPROVED, Date.valueOf(first), Date.valueOf(last))
+        Map<Long, List<Long>> approvedCorrectionsByAttendance = employeeRequestRepository
+                .findByRequestTypeAndStatusAndStartDateBetween(
+                        EmployeeRequestType.ATTENDANCE_CORRECTION, ApprovalStatus.APPROVED, Date.valueOf(first), Date.valueOf(last))
                 .stream().filter(c -> c.getAttendance() != null)
                 .collect(Collectors.groupingBy(c -> c.getAttendance().getId(),
-                        Collectors.mapping(AttendanceCorrection::getId, Collectors.toList())));
+                        Collectors.mapping(EmployeeRequest::getId, Collectors.toList())));
         List<OvertimeSnapshotService.Slice> overtimeSlices = overtimeSnapshotService.capture(
                 first, last, overtimeSourceAttendances, leaves);
         Map<Long, EmploymentProfile> profiles = employmentProfileRepository.findAll().stream()
                 .collect(Collectors.toMap(EmploymentProfile::getUserId, Function.identity()));
         Map<Long, User> users = userRepository.findAll().stream()
                 .collect(Collectors.toMap(User::getId, Function.identity()));
-        List<PublicHoliday> holidays = holidayRepository.findAll();
+        List<CalendarException> holidays = calendarExceptionRepository.findByDayTypeOrderByStartDateAsc(CalendarExceptionDayType.PUBLIC_HOLIDAY);
 
         Set<Long> candidates = new TreeSet<>();
         // Every employment interval overlapping this period must be reconciled, even if no
@@ -122,7 +130,7 @@ public class DailyTimesheetSnapshotService {
                 .collect(Collectors.groupingBy(s -> s.getUser().getId()));
         Map<Long, List<Attendance>> attendanceByUser = attendances.stream()
                 .collect(Collectors.groupingBy(a -> a.getUser().getId()));
-        Map<Long, List<LeaveRequest>> leaveByUser = leaves.stream()
+        Map<Long, List<EmployeeRequest>> leaveByUser = leaves.stream()
                 .collect(Collectors.groupingBy(l -> l.getUser().getId()));
         Map<Long, List<OvertimeSnapshotService.Slice>> overtimeByUser = overtimeSlices.stream()
                 .collect(Collectors.groupingBy(OvertimeSnapshotService.Slice::userId));
@@ -151,7 +159,7 @@ public class DailyTimesheetSnapshotService {
             saveAttendanceInputs(periodId, revisionNumber, userId, overtimeSourceAttendances.stream()
                     .filter(a -> a.getUser().getId().equals(userId)
                             && a.getDate().toLocalDate().equals(first.minusDays(1))).toList());
-            List<LeaveRequest> userLeaves = leaveByUser.getOrDefault(userId, List.of());
+            List<EmployeeRequest> userLeaves = leaveByUser.getOrDefault(userId, List.of());
             List<OvertimeSnapshotService.Slice> userOvertime = overtimeByUser.getOrDefault(userId, List.of());
             if (userOvertime.stream().anyMatch(slice -> slice.workDate().isBefore(profile.getStartDate())
                     || profile.getEndDate() != null && slice.workDate().isAfter(profile.getEndDate()))) {
@@ -165,7 +173,7 @@ public class DailyTimesheetSnapshotService {
                 List<Attendance> dateAttendances = userAttendances.stream()
                         .filter(a -> a.getDate() != null && a.getDate().toLocalDate().equals(workDate)).toList();
                 saveAttendanceInputs(periodId, revisionNumber, userId, dateAttendances);
-                List<LeaveRequest> dateLeaves = userLeaves.stream()
+                List<EmployeeRequest> dateLeaves = userLeaves.stream()
                         .filter(l -> l.getStatus() == ApprovalStatus.APPROVED
                                 && !workDate.isBefore(l.getStartDate().toLocalDate())
                                 && !workDate.isAfter(l.getEndDate().toLocalDate())
@@ -185,18 +193,32 @@ public class DailyTimesheetSnapshotService {
                 boolean holiday = isHoliday(date, holidays);
                 boolean approvedOt = dateLeaves.stream().anyMatch(this::isOvertime) || !dateOvertime.isEmpty();
                 if ((!workingDayService.isWorkingDay(date) || holiday)
-                        && (!dateSchedules.isEmpty() || !dateAttendances.isEmpty()) && !approvedOt) {
-                    throw invalid("Có ca hoặc chấm công ngày nghỉ/lễ của nhân viên #" + userId
-                            + " ngày " + date + "; cần chính sách trả lương ngày nghỉ/lễ trước khi khóa công");
+                        && !dateAttendances.isEmpty() && !approvedOt) {
+                    throw invalid("Có chấm công ngày nghỉ/lễ của nhân viên #" + userId
+                            + " ngày " + date + "; cần đơn tăng ca được duyệt trước khi khóa công");
                 }
-                if (dateSchedules.isEmpty() && workingDayService.isWorkingDay(date) && !holiday) {
-                    throw invalid("Thiếu lịch phân ca của nhân viên #" + userId + " ngày " + date);
+                // Overlay: vào ngày nghỉ lễ hoặc nghỉ hoán đổi không có chấm công, bỏ qua dòng ca gốc cũ trong user_shift_schedules
+                List<UserShiftSchedule> effectiveSchedules = ((!workingDayService.isWorkingDay(date) || holiday) && dateAttendances.isEmpty() && !approvedOt)
+                        ? List.of()
+                        : dateSchedules;
+                if (effectiveSchedules.isEmpty() && workingDayService.isWorkingDay(date) && !holiday) {
+                    // Áp dụng tự động Ca hành chính chuẩn (08:00 - 17:00) khi nhân viên chưa có phân ca riêng
+                    Shift defaultShift = resolveDefaultStandardShift();
+                    if (defaultShift != null) {
+                        UserShiftSchedule fallbackSchedule = new UserShiftSchedule();
+                        fallbackSchedule.setUser(user);
+                        fallbackSchedule.setShift(defaultShift);
+                        fallbackSchedule.setScheduleDate(Date.valueOf(date));
+                        effectiveSchedules = List.of(fallbackSchedule);
+                    } else {
+                        throw invalid("Thiếu lịch phân ca của nhân viên #" + userId + " ngày " + date);
+                    }
                 }
-                if (dateSchedules.isEmpty() && !dateAttendances.isEmpty()) {
+                if (effectiveSchedules.isEmpty() && !dateAttendances.isEmpty()) {
                     throw invalid("Có chấm công nhưng không có lịch phân ca của nhân viên #" + userId + " ngày " + date);
                 }
                 TimesheetDailyLine row = buildDay(periodId, revisionNumber, userId, departmentId, date,
-                        dateSchedules, dateAttendances, dateLeaves, dateOvertime,
+                        effectiveSchedules, dateAttendances, dateLeaves, dateOvertime,
                         approvedCorrectionsByAttendance, profile, holiday);
                 daily.add(row);
             }
@@ -226,20 +248,23 @@ public class DailyTimesheetSnapshotService {
 
     private TimesheetDailyLine buildDay(Long periodId, int revision, Long userId, Long departmentId,
                                         LocalDate date, List<UserShiftSchedule> schedules,
-                                        List<Attendance> attendances, List<LeaveRequest> leaves,
+                                        List<Attendance> attendances, List<EmployeeRequest> leaves,
                                         List<OvertimeSnapshotService.Slice> overtimeSlices,
                                         Map<Long, List<Long>> approvedCorrectionsByAttendance,
                                         EmploymentProfile profile, boolean holiday) {
         String overtimeDayType = overtimePolicyService.dayType(date);
         long standardMinutes = "WORKDAY".equals(overtimeDayType)
                 ? schedules.stream().mapToLong(s -> shiftMinutes(s.getShift())).sum() : 0;
-        List<LeaveRequest> timeOff = leaves.stream().filter(l -> !isOvertime(l)).toList();
-        if (leaves.stream().anyMatch(l -> isOvertime(l)
-                && (l.getOtShiftId() == null || l.getOtStartAt() == null || l.getOtEndAt() == null))) {
+        List<EmployeeRequest> timeOff = leaves.stream().filter(l -> !isOvertime(l)).toList();
+        if (leaves.stream().anyMatch(l -> {
+            if (!isOvertime(l)) return false;
+            EmployeeRequestPayload.LeavePayload lp = EmployeeRequestPayload.parseLeave(l.getPayloadJson());
+            return lp.otShiftId() == null || lp.otStartLocalDateTime() == null || lp.otEndLocalDateTime() == null;
+        })) {
             throw invalid("Đơn tăng ca cũ thiếu ca hoặc khoảng giờ xác thực ngày " + date);
         }
         if (timeOff.size() > 1) throw invalid("Nhiều đơn nghỉ cùng ngày của nhân viên #" + userId + " ngày " + date);
-        LeaveRequest leave = timeOff.isEmpty() ? null : timeOff.get(0);
+        EmployeeRequest leave = timeOff.isEmpty() ? null : timeOff.get(0);
         String leavePayType = null;
         if (leave != null) {
             leavePayType = leave.getDays() == null ? null : leave.getDays().stream()
@@ -302,14 +327,14 @@ public class DailyTimesheetSnapshotService {
                     || a.getStatus() == AttendanceStatus.FORGOT_CHECKOUT) {
                 throw invalid("Chấm công chưa xử lý xong của nhân viên #" + userId + " ngày " + date);
             }
-            if (a.getCheckInTime() == null || a.getCheckOutTime() == null || a.getTotalHours() == null
-                    || a.getTotalHours() < 0 || a.getCheckOutTime().before(a.getCheckInTime())) {
+            if (a.getCheckInTime() == null || a.getCheckOutTime() == null || a.getWorkedMinutes() == null
+                    || a.getWorkedMinutes() < 0 || a.getCheckOutTime().before(a.getCheckInTime())) {
                 throw invalid("Thiếu giờ vào/ra hợp lệ của nhân viên #" + userId + " ngày " + date);
             }
             int verifiedMinutes = attendanceService.calculateActualWorkingMinutes(
                     a.getCheckInTime().toLocalDateTime(), a.getCheckOutTime().toLocalDateTime(),
                     schedule.getShift(), a.getUser(), Date.valueOf(date));
-            if (a.getTotalHours() != verifiedMinutes) {
+            if (a.getWorkedMinutes() != verifiedMinutes) {
                 throw invalid("Giờ công lưu chưa khớp giờ vào/ra và nghỉ giữa ca của nhân viên #"
                         + userId + " ngày " + date + "; cần đối soát trước khi khóa công");
             }
@@ -317,10 +342,10 @@ public class DailyTimesheetSnapshotService {
             int verifiedOt = attendanceService.calculateApprovedOvertimeMinutes(schedule.getShift(), a.getUser(),
                     Date.valueOf(date), a.getCheckInTime().toLocalDateTime(), a.getCheckOutTime().toLocalDateTime());
             if (ot != verifiedOt) throw invalid("Giờ tăng ca lưu không khớp khoảng giờ đã duyệt ngày " + date);
-            if (ot < 0 || ot > a.getTotalHours()) throw invalid("Số phút OT không hợp lệ ngày " + date);
-            actualMinutes += a.getTotalHours() - ot;
+            if (ot < 0 || ot > a.getWorkedMinutes()) throw invalid("Số phút OT không hợp lệ ngày " + date);
+            actualMinutes += a.getWorkedMinutes() - ot;
             paidMinutes += "WORKDAY".equals(overtimeDayType)
-                    ? Math.min(a.getTotalHours() - ot, shiftMinutes) : 0;
+                    ? Math.min(a.getWorkedMinutes() - ot, shiftMinutes) : 0;
             LocalDateTime plannedStart = date.atTime(schedule.getShift().getStartTime());
             LocalDateTime plannedEnd = date.atTime(schedule.getShift().getEndTime());
             if (!plannedEnd.isAfter(plannedStart)) plannedEnd = plannedEnd.plusDays(1);
@@ -366,31 +391,29 @@ public class DailyTimesheetSnapshotService {
 
     private void saveAttendanceInputs(Long periodId, int revision, Long userId, List<Attendance> attendances) {
         for (Attendance attendance : attendances) {
+            List<AttendanceLog> logs = attendanceLogRepository != null && attendance.getId() != null
+                    ? attendanceLogRepository.findByAttendanceIdOrderByEventTimeAsc(attendance.getId())
+                    : List.of();
+            String logDigest = logs.stream()
+                    .map(l -> String.join(":",
+                            Objects.toString(l.getEventType(), ""),
+                            Objects.toString(l.getEventTime(), ""),
+                            Objects.toString(l.getVerifyMethod(), ""),
+                            Objects.toString(l.getBranchId(), ""),
+                            Objects.toString(l.getLatitude(), ""),
+                            Objects.toString(l.getLongitude(), ""),
+                            Objects.toString(l.getIpAddress(), ""),
+                            Objects.toString(l.getSnapshotPath(), "")))
+                    .collect(Collectors.joining(","));
             String context = String.join("|", Long.toString(attendance.getId()),
                     Objects.toString(attendance.getUser().getId(), ""),
                     Objects.toString(attendance.getDate(), ""),
                     attendance.getShift() == null ? "" : attendance.getShift().getId().toString(),
-                    attendance.getBranch() == null ? "" : attendance.getBranch().getId().toString(),
-                    Objects.toString(attendance.getNightHours(), ""),
-                    Objects.toString(attendance.getBreakDurationMinutes(), ""),
-                    Objects.toString(attendance.getIsOvernight(), ""),
-                    Objects.toString(attendance.getIsCrossBranch(), ""),
-                    Objects.toString(attendance.getVerificationMode(), ""),
-                    Objects.toString(attendance.getActualLatitude(), ""),
-                    Objects.toString(attendance.getActualLongitude(), ""),
-                    Objects.toString(attendance.getActualAccuracy(), ""),
-                    Objects.toString(attendance.getActualDistanceMeters(), ""),
-                    Objects.toString(attendance.getActualIp(), ""),
-                    Objects.toString(attendance.getCheckOutLatitude(), ""),
-                    Objects.toString(attendance.getCheckOutLongitude(), ""),
-                    Objects.toString(attendance.getCheckOutAccuracy(), ""),
-                    Objects.toString(attendance.getCheckOutDistanceMeters(), ""),
-                    Objects.toString(attendance.getCheckOutIp(), ""),
-                    Objects.toString(attendance.getSnapshotPath(), ""),
-                    Objects.toString(attendance.getSnapshotOutPath(), ""));
+                    Objects.toString(attendance.getNightMinutes(), ""),
+                    logDigest);
             String baseSource = context + "|" + attendance.getStatus() + "|"
                     + attendance.getNote() + "|" + attendance.getCheckInTime() + "|"
-                    + attendance.getCheckOutTime() + "|" + attendance.getTotalHours();
+                    + attendance.getCheckOutTime() + "|" + attendance.getWorkedMinutes();
             try {
                 String contextHash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                         .digest(context.getBytes(StandardCharsets.UTF_8)));
@@ -408,7 +431,7 @@ public class DailyTimesheetSnapshotService {
                         """, periodId, revision, userId, attendance.getDate(), attendance.getId(), hash, baseHash,
                         contextHash, attendance.getStatus() == null ? null : attendance.getStatus().name(),
                         attendance.getCheckInTime(), attendance.getCheckOutTime(),
-                        attendance.getTotalHours(), attendance.getOvertimeMinutes());
+                        attendance.getWorkedMinutes(), attendance.getOvertimeMinutes());
             } catch (java.security.NoSuchAlgorithmException ex) {
                 throw new IllegalStateException(ex);
             }
@@ -460,32 +483,31 @@ public class DailyTimesheetSnapshotService {
         return duration - breakMinutes;
     }
 
-    private boolean isHoliday(LocalDate date, List<PublicHoliday> holidays) {
-        return holidays.stream().filter(h -> h.getStatus() == AccountStatus.ACTIVE)
-                .anyMatch(h -> {
-                    if (h.getStartDate() == null || h.getEndDate() == null) return false;
-                    if (Boolean.TRUE.equals(h.getIsRecurringYearly())) {
-                        MonthDay current = MonthDay.from(date);
-                        MonthDay start = MonthDay.from(h.getStartDate());
-                        MonthDay end = MonthDay.from(h.getEndDate());
-                        return start.compareTo(end) <= 0
-                                ? current.compareTo(start) >= 0 && current.compareTo(end) <= 0
-                                : current.compareTo(start) >= 0 || current.compareTo(end) <= 0;
-                    }
-                    return !date.isBefore(h.getStartDate()) && !date.isAfter(h.getEndDate());
-                });
+    private boolean isHoliday(LocalDate date, List<CalendarException> holidays) {
+        return holidays.stream().anyMatch(h -> h != null && h.isPublicHoliday() && h.matchesDate(date));
     }
 
     private BigDecimal sum(List<TimesheetDailyLine> days, Function<TimesheetDailyLine, BigDecimal> getter) {
         return days.stream().map(getter).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
-    private boolean isOvertime(LeaveRequest request) {
-        return "OVERTIME".equals(request.getRequestKind());
+    private boolean isOvertime(EmployeeRequest request) {
+        return request != null && request.getRequestType() == EmployeeRequestType.OVERTIME;
     }
 
     private BigDecimal hours(long minutes) {
         return BigDecimal.valueOf(minutes).divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP);
+    }
+
+    private Shift resolveDefaultStandardShift() {
+        if (shiftRepository == null) {
+            return null;
+        }
+        return shiftRepository.findByShiftCode("CA_HANH_CHINH")
+                .orElseGet(() -> shiftRepository.findAll().stream()
+                        .filter(s -> s.getStatus() == AccountStatus.ACTIVE)
+                        .findFirst()
+                        .orElse(null));
     }
 
     private AppException invalid(String message) {

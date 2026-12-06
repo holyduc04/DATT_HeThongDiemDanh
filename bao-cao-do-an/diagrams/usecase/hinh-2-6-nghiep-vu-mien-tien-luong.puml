@@ -1,0 +1,35 @@
+@startuml
+!pragma layout smetana
+left to right direction
+skinparam shadowing false
+
+actor "Nhân viên" as NhanVien
+note right of NhanVien
+  Nhân viên được phân quyền
+  miền Tiền lương và Phúc lợi
+end note
+
+rectangle "Hệ thống Chấm công Thông minh, Quản trị Nhân sự và Tiền lương" {
+  usecase "Đăng nhập hệ thống" as DangNhap
+
+  usecase "UC-09: Tính toán và kiểm tra\nbảng lương kỳ" as UC09
+  usecase "UC-10: Lập lệnh chi lương và đối soát\nthanh toán ngân hàng" as UC10
+  usecase "Kiểm tra phân quyền miền\nTiền lương và Phúc lợi" as KiemTraQuyenLuong
+  usecase "Tổng hợp bảng công đã khóa,\nbảo hiểm, thuế và tạm ứng" as TongHopDuLieuLuong
+  usecase "Lập và tính đợt điều chỉnh\nlương sau kỳ" as TinhDieuChinhLuong
+  usecase "Xuất tệp ủy nhiệm chi ngân hàng" as XuatUyNhiemChi
+  usecase "Xác minh chứng từ thu hồi\nchênh lệch" as XacMinhThuHoi
+
+  UC09 ..> DangNhap : <<include>>
+  UC09 ..> KiemTraQuyenLuong : <<include>>
+  UC09 ..> TongHopDuLieuLuong : <<include>>
+  UC10 ..> DangNhap : <<include>>
+  UC10 ..> KiemTraQuyenLuong : <<include>>
+  TinhDieuChinhLuong ..> UC09 : <<extend>>
+  XuatUyNhiemChi ..> UC10 : <<extend>>
+  XacMinhThuHoi ..> UC10 : <<extend>>
+}
+
+NhanVien -- UC09
+NhanVien -- UC10
+@enduml

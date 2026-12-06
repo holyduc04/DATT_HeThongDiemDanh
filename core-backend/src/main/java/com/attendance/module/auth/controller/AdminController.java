@@ -17,17 +17,16 @@ import com.attendance.module.system.dto.ApiResponse;
 import com.attendance.module.auth.dto.UserResponseDTO;
 import com.attendance.exception.AppException;
 import com.attendance.enums.ErrorCode;
+import com.attendance.enums.EmployeeRequestType;
 import com.attendance.module.attendance.model.Attendance;
 import com.attendance.module.system.model.AuditLog;
-import com.attendance.module.leave.model.LeaveRequest;
+import com.attendance.module.leave.model.EmployeeRequest;
 import com.attendance.module.auth.model.User;
 import com.attendance.enums.UserRole;
 import com.attendance.enums.AccountStatus;
-import com.attendance.module.attendance.repository.AttendanceCorrectionRepository;
+import com.attendance.module.leave.repository.EmployeeRequestRepository;
 import com.attendance.module.attendance.repository.AttendanceRepository;
 import com.attendance.module.system.repository.AuditLogRepository;
-import com.attendance.module.leave.repository.LeaveRequestRepository;
-import com.attendance.module.schedule.repository.ShiftChangeRequestRepository;
 import com.attendance.module.auth.repository.SystemRoleRepository;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.system.service.AppUrlService;
@@ -70,9 +69,8 @@ public class AdminController {
     private final UserRepository userRepository;
     private final com.attendance.module.schedule.repository.UserShiftScheduleRepository scheduleRepository;
     private final AttendanceRepository attendanceRepository;
-    private final LeaveRequestRepository leaveRequestRepository;
-    private final AttendanceCorrectionRepository attendanceCorrectionRepository;
-    private final ShiftChangeRequestRepository shiftChangeRequestRepository;
+    private final com.attendance.module.attendance.repository.AttendanceLogRepository attendanceLogRepository;
+    private final EmployeeRequestRepository employeeRequestRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuditLogRepository auditLogRepository;
     private final AuditLogService auditLogService;
@@ -148,13 +146,6 @@ public class AdminController {
             user.setGender(user.getGender().trim().toUpperCase());
         }
 
-        // Hồ sơ nhân sự không phải thao tác phân ca, kể cả khi client gửi shift.
-        user.setShift(null);
-        // Tài khoản không phải nơi xác lập lương, phụ cấp hoặc căn cứ đóng bảo hiểm.
-        user.setBaseSalary(null);
-        user.setInsuranceSalary(null);
-        user.setResponsibilityAllowance(null);
-        user.setOtherAllowance(null);
         // Only server-side extraction can establish an enrollment template.
         user.setFaceEncoding(null);
         user.setAvatarPath(null);
@@ -496,12 +487,6 @@ public class AdminController {
             }
         }
 
-        if (userDetails.getShift() != null && userDetails.getShift().getId() != null
-                && (existingUser.getShift() == null
-                || !userDetails.getShift().getId().equals(existingUser.getShift().getId()))) {
-            throw new AppException(ErrorCode.VALIDATION_FAILED,
-                    "Phân ca phải thực hiện trong màn Phân công ca làm việc");
-        }
         if (userDetails.getStatus() != null) {
             existingUser.setStatus(userDetails.getStatus());
         }
@@ -619,17 +604,13 @@ public class AdminController {
             return null;
         }
 
-        String shiftName = user.getShift() != null ? user.getShift().getShiftName() : null;
-        Long shiftId = user.getShift() != null ? user.getShift().getId() : null;
         return String.format(
-                "FullName: %s, Email: %s, EmployeeCode: %s, Role: %s, Department: %s, Status: %s, Shift: %s #%s",
+                "FullName: %s, Email: %s, EmployeeCode: %s, Role: %s, Department: %s, Status: %s",
                 user.getFullName(),
                 user.getEmail(),
                 user.getEmployeeCode(),
                 user.getRole(),
                 user.getDepartment(),
-                user.getStatus(),
-                shiftName,
-                shiftId);
+                user.getStatus());
     }
 }

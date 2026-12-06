@@ -149,10 +149,8 @@ export const AuthProvider = ({ children }) => {
   };
 
   const isAdmin = role === 'ROLE_ADMIN' || roles.includes('ROLE_ADMIN');
-  const isHrOfficer = role === 'ROLE_HR_OFFICER' || roles.includes('ROLE_HR_OFFICER');
-  const isExecutive = role === 'ROLE_EXECUTIVE' || roles.includes('ROLE_EXECUTIVE');
-  const isLineManager = role === 'ROLE_LINE_MANAGER' || roles.includes('ROLE_LINE_MANAGER') || role === 'ROLE_MANAGER' || roles.includes('ROLE_MANAGER');
-  const isPayrollOfficer = role === 'ROLE_PAYROLL_OFFICER' || roles.includes('ROLE_PAYROLL_OFFICER') || role === 'ROLE_HR_PAYROLL' || roles.includes('ROLE_HR_PAYROLL');
+  const isDirector = role === 'ROLE_DIRECTOR' || roles.includes('ROLE_DIRECTOR');
+  const isManager = role === 'ROLE_MANAGER' || roles.includes('ROLE_MANAGER');
   const isEmployee = role === 'ROLE_EMPLOYEE' || roles.includes('ROLE_EMPLOYEE');
 
   return (
@@ -174,11 +172,8 @@ export const AuthProvider = ({ children }) => {
         markPasswordChanged,
         isAuthenticated: Boolean(token),
         isAdmin,
-        isHrOfficer,
-        isExecutive,
-        isLineManager,
-        isManager: isLineManager,
-        isPayrollOfficer,
+        isDirector,
+        isManager,
         isEmployee,
       }}
     >

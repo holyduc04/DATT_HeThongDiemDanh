@@ -1,26 +1,21 @@
 package com.attendance.service;
 
 import com.attendance.module.attendance.model.TimesheetDeptConfirmation;
-import com.attendance.module.attendance.model.TimesheetLine;
 import com.attendance.module.attendance.model.TimesheetPeriod;
-import com.attendance.module.attendance.model.TimesheetRevision;
-import com.attendance.module.attendance.repository.AttendanceRepository;
 import com.attendance.module.attendance.repository.TimesheetDeptConfirmationRepository;
-import com.attendance.module.attendance.repository.TimesheetLineRepository;
 import com.attendance.module.attendance.repository.TimesheetPeriodRepository;
-import com.attendance.module.attendance.repository.TimesheetRevisionRepository;
 import com.attendance.module.attendance.service.TimesheetService;
+import com.attendance.module.attendance.service.TimesheetRequestGateService;
+import com.attendance.module.attendance.service.DailyTimesheetSnapshotService;
 import com.attendance.module.auth.model.Department;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.repository.DepartmentRepository;
-import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.auth.service.DataScopeService;
 import com.attendance.module.system.service.AuditLogService;
 
 import com.attendance.enums.DisbursementOrderStatus;
 import com.attendance.enums.TimesheetDeptConfirmationStatus;
 import com.attendance.enums.TimesheetPeriodStatus;
-import com.attendance.enums.TimesheetRevisionStatus;
 import com.attendance.module.payroll.model.BankDisbursementOrder;
 import com.attendance.module.payroll.model.PayrollPeriod;
 import com.attendance.module.payroll.repository.BankDisbursementOrderRepository;
@@ -35,6 +30,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.jdbc.core.JdbcTemplate;
+import jakarta.persistence.EntityManager;
 
 import java.util.List;
 import java.util.Optional;
@@ -50,23 +47,15 @@ public class TimesheetServiceTest {
     private TimesheetPeriodRepository periodRepository;
 
     @Mock
-    private TimesheetRevisionRepository revisionRepository;
-
-    @Mock
     private TimesheetDeptConfirmationRepository confirmationRepository;
-
-    @Mock
-    private TimesheetLineRepository lineRepository;
 
     @Mock
     private DepartmentRepository departmentRepository;
 
-    @Mock
-    private UserRepository userRepository;
-
-    @Mock
-    private AttendanceRepository attendanceRepository;
-
+    @Mock private DailyTimesheetSnapshotService dailyTimesheetSnapshotService;
+    @Mock private TimesheetRequestGateService requestGate;
+    @Mock private EntityManager entityManager;
+    @Mock private JdbcTemplate jdbc;
     @Mock
     private PayrollPeriodRepository payrollPeriodRepository;
 
@@ -109,14 +98,15 @@ public class TimesheetServiceTest {
         assertNotNull(period);
         assertEquals(com.attendance.enums.TimesheetPeriodStatus.OPEN, period.getStatus());
         assertEquals(1, period.getCurrentRevision());
-        verify(revisionRepository, times(1)).save(any(TimesheetRevision.class));
         verify(confirmationRepository, times(2)).save(any(TimesheetDeptConfirmation.class));
     }
 
     @Test
     @DisplayName("Xác nhận phòng ban: Cập nhật trạng thái CONFIRMED và lưu audit log")
     void testConfirmDepartment_Success() {
-        TimesheetPeriod period = TimesheetPeriod.builder().id(1L).status(com.attendance.enums.TimesheetPeriodStatus.OPEN).currentRevision(1).build();
+        TimesheetPeriod period = TimesheetPeriod.builder().id(1L).month(10).year(2026)
+                .status(com.attendance.enums.TimesheetPeriodStatus.OPEN).currentRevision(1).build();
+        when(dataScopeService.canAccessDepartment(101L, "timesheet:confirm_dept")).thenReturn(true);
         when(periodRepository.findById(1L)).thenReturn(Optional.of(period));
 
         TimesheetDeptConfirmation existingConf = TimesheetDeptConfirmation.builder()
@@ -136,7 +126,8 @@ public class TimesheetServiceTest {
     @Test
     @DisplayName("Khóa bảng công toàn công ty: Thất bại khi còn phòng ban chưa xác nhận")
     void testLockCompany_FailsWhenDepartmentNotConfirmed() {
-        TimesheetPeriod period = TimesheetPeriod.builder().id(1L).status(com.attendance.enums.TimesheetPeriodStatus.OPEN).currentRevision(1).build();
+        TimesheetPeriod period = TimesheetPeriod.builder().id(1L).month(10).year(2026)
+                .status(com.attendance.enums.TimesheetPeriodStatus.OPEN).currentRevision(1).build();
         when(periodRepository.findById(1L)).thenReturn(Optional.of(period));
         when(departmentRepository.findAll()).thenReturn(List.of(dept1, dept2));
 
@@ -154,8 +145,8 @@ public class TimesheetServiceTest {
     }
 
     @Test
-    @DisplayName("Khóa bảng công toàn công ty: Thành công khi 100% phòng ban đã CONFIRMED và sinh TimesheetLines")
-    void testLockCompany_Success_WhenAllDeptsConfirmed() {
+    @DisplayName("Khóa bảng công toàn công ty: xác nhận đủ phòng ban và gọi dịch vụ tạo snapshot")
+    void testLockCompany_DelegatesSnapshotWhenAllDeptsConfirmed() {
         TimesheetPeriod period = TimesheetPeriod.builder().id(1L).status(com.attendance.enums.TimesheetPeriodStatus.OPEN).currentRevision(1).month(10).year(2026).build();
         when(periodRepository.findById(1L)).thenReturn(Optional.of(period));
         when(departmentRepository.findAll()).thenReturn(List.of(dept1, dept2));
@@ -168,19 +159,11 @@ public class TimesheetServiceTest {
         when(confirmationRepository.findByPeriodIdAndRevisionNumber(1L, 1))
                 .thenReturn(List.of(conf1, conf2));
 
-        TimesheetRevision rev = TimesheetRevision.builder().id(10L).periodId(1L).revisionNumber(1).status(com.attendance.enums.TimesheetRevisionStatus.DRAFT).build();
-        when(revisionRepository.findByPeriodIdAndRevisionNumber(1L, 1))
-                .thenReturn(Optional.of(rev));
-
-        User emp = User.builder().id(50L).fullName("Staff").build();
-        when(userRepository.findAll()).thenReturn(List.of(emp));
-
         TimesheetPeriod locked = timesheetService.lockCompany(10L, 1L, operator);
 
         assertEquals(com.attendance.enums.TimesheetPeriodStatus.LOCKED, locked.getStatus());
-        assertEquals(com.attendance.enums.TimesheetRevisionStatus.LOCKED, rev.getStatus());
-        assertNotNull(rev.getContentHash());
-        verify(lineRepository, times(1)).save(any(TimesheetLine.class));
+        assertNotNull(locked.getContentHash());
+        verify(dailyTimesheetSnapshotService).snapshot(1L, 1, 10, 2026);
         verify(auditLogService, times(1)).record(eq("LOCK_TIMESHEET_COMPANY"), any(), any(), any(User.class), any(), any());
     }
 
@@ -218,8 +201,6 @@ public class TimesheetServiceTest {
 
         assertEquals(com.attendance.enums.TimesheetPeriodStatus.REOPENED, reopened.getStatus());
         assertEquals(2, reopened.getCurrentRevision());
-        verify(revisionRepository, times(1)).save(argThat(r -> r.getRevisionNumber() == 2
-                && r.getStatus() == com.attendance.enums.TimesheetRevisionStatus.DRAFT));
         verify(confirmationRepository, times(2)).save(argThat(c -> c.getRevisionNumber() == 2
                 && c.getStatus() == com.attendance.enums.TimesheetDeptConfirmationStatus.PENDING));
         verify(auditLogService, times(1)).record(eq("UNLOCK_TIMESHEET_COMPANY"), any(), any(), any(User.class), any(), any());

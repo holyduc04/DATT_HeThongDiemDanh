@@ -6,14 +6,11 @@ import com.attendance.module.system.service.AuditLogService;
 import com.attendance.module.auth.model.Permission;
 import com.attendance.module.auth.model.PermissionGrant;
 import com.attendance.module.auth.model.User;
-import com.attendance.module.auth.repository.AuthorizationScopeRepository;
-import com.attendance.module.auth.repository.AuthoritySourceRepository;
 import com.attendance.module.auth.repository.BranchRepository;
 import com.attendance.module.auth.repository.DepartmentRepository;
-import com.attendance.module.auth.repository.JobTitleRepository;
 import com.attendance.module.auth.repository.PermissionGrantRepository;
 import com.attendance.module.auth.repository.PermissionRepository;
-import com.attendance.module.auth.repository.RolePermissionScopeTypeRepository;
+import com.attendance.module.auth.repository.RolePermissionRepository;
 import com.attendance.module.auth.repository.SystemRoleRepository;
 import com.attendance.module.auth.repository.UserRepository;
 import org.junit.jupiter.api.DisplayName;
@@ -37,13 +34,10 @@ class RbacMatrixV6Test {
 
     @Mock private PermissionRepository permissionRepository;
     @Mock private SystemRoleRepository systemRoleRepository;
-    @Mock private JobTitleRepository jobTitleRepository;
     @Mock private UserRepository userRepository;
     @Mock private AuditLogService auditLogService;
     @Mock private PermissionGrantRepository permissionGrantRepository;
-    @Mock private AuthorizationScopeRepository authorizationScopeRepository;
-    @Mock private AuthoritySourceRepository authoritySourceRepository;
-    @Mock private RolePermissionScopeTypeRepository rolePermissionScopeTypeRepository;
+    @Mock private RolePermissionRepository rolePermissionRepository;
     @Mock private DepartmentRepository departmentRepository;
     @Mock private BranchRepository branchRepository;
 

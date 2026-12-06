@@ -1,0 +1,78 @@
+package com.attendance.module.chatbot.controller;
+
+import com.attendance.module.auth.model.User;
+import com.attendance.module.auth.service.AuthenticatedUserService;
+import com.attendance.module.chatbot.model.ChatbotActionJob;
+import com.attendance.module.chatbot.repository.ChatbotActionJobRepository;
+import com.attendance.module.chatbot.service.ChatbotActionExecutionWorker;
+import com.attendance.module.system.dto.ApiResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.Data;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.Map;
+
+@RestController
+@RequestMapping({"/api/v1/chatbot/actions", "/api/v1/v1/chatbot/actions"})
+@RequiredArgsConstructor
+@Tag(name = "Chatbot Action Execution", description = "Thực thi các tác vụ CRUD do Chatbot khởi tạo qua Job nền bất đồng bộ")
+public class ChatbotActionController {
+
+    private final ChatbotActionExecutionWorker actionWorker;
+    private final ChatbotActionJobRepository jobRepository;
+    private final AuthenticatedUserService authenticatedUserService;
+
+    @Data
+    public static class ExecuteActionRequest {
+        private String actionType;
+        private Map<String, Object> payload;
+    }
+
+    @Data
+    public static class PeerConsentRequest {
+        private boolean approved;
+        private String note;
+    }
+
+    @PostMapping("/execute")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Tiếp nhận tác vụ từ Chatbot và đẩy vào hàng đợi Job nền")
+    public ResponseEntity<ApiResponse<ChatbotActionJob>> executeAction(@RequestBody ExecuteActionRequest request) {
+        User currentUser = authenticatedUserService.getCurrentUser();
+        ChatbotActionJob job = actionWorker.queueActionJob(
+                currentUser.getId(),
+                request.getActionType(),
+                request.getPayload()
+        );
+        return ResponseEntity.ok(ApiResponse.success(job));
+    }
+
+    @PostMapping("/{jobId}/peer-consent")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Phản hồi đồng thuận từ đối phương (Two-Phase Peer Consent) cho lịch hẹn hoặc đổi ca")
+    public ResponseEntity<ApiResponse<ChatbotActionJob>> submitPeerConsent(
+            @PathVariable Long jobId,
+            @RequestBody PeerConsentRequest request) {
+        User currentUser = authenticatedUserService.getCurrentUser();
+        ChatbotActionJob job = actionWorker.handlePeerConsent(
+                jobId,
+                currentUser.getId(),
+                request.isApproved(),
+                request.getNote()
+        );
+        return ResponseEntity.ok(ApiResponse.success(job));
+    }
+
+    @GetMapping("/status/{jobId}")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Kiểm tra tiến độ thực thi của Job nền")
+    public ResponseEntity<ApiResponse<ChatbotActionJob>> getJobStatus(@PathVariable Long jobId) {
+        return jobRepository.findById(jobId)
+                .map(job -> ResponseEntity.ok(ApiResponse.success(job)))
+                .orElse(ResponseEntity.notFound().build());
+    }
+}

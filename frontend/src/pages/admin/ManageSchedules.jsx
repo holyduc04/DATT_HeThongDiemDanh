@@ -34,9 +34,55 @@ export const ManageSchedules = () => {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [onboardingModalOpen, setOnboardingModalOpen] = useState(false);
+  const [overrideModalOpen, setOverrideModalOpen] = useState(false);
+  const [overrides, setOverrides] = useState([]);
+  const [loadingOverrides, setLoadingOverrides] = useState(false);
+  const [savingOverride, setSavingOverride] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [form] = Form.useForm();
   const [onboardingForm] = Form.useForm();
+  const [overrideForm] = Form.useForm();
+
+  const loadOverrides = useCallback(async () => {
+    setLoadingOverrides(true);
+    try {
+      const data = await scheduleApi.getWorkingDayOverrides();
+      setOverrides(Array.isArray(data) ? data : []);
+    } catch {
+      setOverrides([]);
+    } finally {
+      setLoadingOverrides(false);
+    }
+  }, []);
+
+  const handleSaveOverride = async (values) => {
+    setSavingOverride(true);
+    try {
+      await scheduleApi.saveWorkingDayOverride({
+        workDate: values.workDate.format('YYYY-MM-DD'),
+        isWorkingDay: values.isWorkingDay,
+        reason: values.reason || '',
+      });
+      message.success('Đã lưu ngày điều chỉnh lịch làm việc!');
+      overrideForm.resetFields();
+      overrideForm.setFieldsValue({ isWorkingDay: true });
+      await loadOverrides();
+    } catch (err) {
+      message.error(err.response?.data?.message || 'Không thể lưu ngày điều chỉnh lịch làm việc!');
+    } finally {
+      setSavingOverride(false);
+    }
+  };
+
+  const handleDeleteOverride = async (id) => {
+    try {
+      await scheduleApi.deleteWorkingDayOverride(id);
+      message.success('Đã xóa ngày điều chỉnh lịch làm việc.');
+      await loadOverrides();
+    } catch {
+      message.error('Không thể xóa ngày điều chỉnh!');
+    }
+  };
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -191,6 +237,18 @@ export const ManageSchedules = () => {
 
         {canAssignSchedule && (
           <div className="flex items-center gap-2 flex-wrap">
+            <button
+              onClick={() => {
+                overrideForm.resetFields();
+                overrideForm.setFieldsValue({ isWorkingDay: true });
+                setOverrideModalOpen(true);
+                loadOverrides();
+              }}
+              className="inline-flex items-center gap-2 px-3.5 py-2.5 border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 rounded-xl text-xs font-semibold transition"
+            >
+              <Calendar size={15} />
+              <span>Lịch làm Thứ 7 / Hoán đổi</span>
+            </button>
             <button
               onClick={() => setCapacityModalOpen(true)}
               className="inline-flex items-center gap-2 px-3.5 py-2.5 border border-indigo-200 bg-indigo-50 text-indigo-700 rounded-xl text-xs font-semibold"
@@ -580,6 +638,134 @@ export const ManageSchedules = () => {
             </button>
           </div>
         </Form>
+      </Modal>
+
+      {/* Modal quản lý Lịch làm Thứ 7 / Làm bù & Nghỉ hoán đổi */}
+      <Modal
+        title="Thiết lập ngày làm Thứ 7 / Làm bù & Nghỉ hoán đổi"
+        open={overrideModalOpen}
+        onCancel={() => setOverrideModalOpen(false)}
+        footer={null}
+        width={680}
+        destroyOnHidden
+      >
+        <p className="text-xs text-slate-500 mb-4">
+          Cấu hình các ngày Thứ 7 đi làm bù (tính công chuẩn 100%) hoặc ngày làm việc thường được nghỉ hoán đổi.
+          Sau khi bật ngày đi làm Thứ 7, bạn có thể phân ca trực tiếp cho nhân viên ngay trên trang này.
+        </p>
+
+        <Form
+          form={overrideForm}
+          layout="vertical"
+          onFinish={handleSaveOverride}
+          initialValues={{ isWorkingDay: true }}
+          className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 mb-4"
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <Form.Item
+              name="workDate"
+              label="Ngày áp dụng"
+              rules={[{ required: true, message: 'Vui lòng chọn ngày!' }]}
+              className="sm:col-span-4 !mb-2"
+            >
+              <DatePicker className="w-full" format="DD/MM/YYYY" placeholder="Chọn ngày" />
+            </Form.Item>
+            <Form.Item
+              name="isWorkingDay"
+              label="Hình thức"
+              rules={[{ required: true }]}
+              className="sm:col-span-4 !mb-2"
+            >
+              <Select
+                options={[
+                  { value: true, label: 'Đi làm bù / Làm Thứ 7' },
+                  { value: false, label: 'Nghỉ hoán đổi' },
+                ]}
+              />
+            </Form.Item>
+            <Form.Item
+              name="reason"
+              label="Lý do / Ghi chú"
+              className="sm:col-span-4 !mb-2"
+            >
+              <Input placeholder="VD: Làm bù Thứ 7 tháng 12" />
+            </Form.Item>
+          </div>
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={savingOverride}
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-semibold disabled:opacity-50"
+            >
+              <Plus size={14} />
+              <span>{savingOverride ? 'Đang lưu...' : 'Lưu ngày điều chỉnh'}</span>
+            </button>
+          </div>
+        </Form>
+
+        <div className="border border-slate-200 rounded-xl overflow-hidden">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                <th className="py-2.5 px-3">Ngày</th>
+                <th className="py-2.5 px-3">Hình thức</th>
+                <th className="py-2.5 px-3">Ghi chú</th>
+                <th className="py-2.5 px-3 text-right">Xóa</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {loadingOverrides ? (
+                <tr>
+                  <td colSpan={4} className="py-6 text-center text-slate-400">
+                    Đang tải danh sách...
+                  </td>
+                </tr>
+              ) : overrides.length === 0 ? (
+                <tr>
+                  <td colSpan={4} className="py-6 text-center text-slate-400">
+                    Chưa có ngày làm Thứ 7 / nghỉ hoán đổi nào được thiết lập.
+                  </td>
+                </tr>
+              ) : (
+                overrides.map((item) => (
+                  <tr key={item.id} className="hover:bg-slate-50">
+                    <td className="py-2.5 px-3 font-medium text-slate-800 whitespace-nowrap">
+                      {dayjs(item.workDate).format('DD/MM/YYYY')}
+                    </td>
+                    <td className="py-2.5 px-3 whitespace-nowrap">
+                      {item.isWorkingDay ? (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-100 text-amber-800">
+                          Đi làm bù / Làm Thứ 7
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-100 text-emerald-800">
+                          Nghỉ hoán đổi
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-600">{item.reason || '—'}</td>
+                    <td className="py-2.5 px-3 text-right">
+                      <Popconfirm
+                        title="Xóa ngày điều chỉnh này?"
+                        okText="Xóa"
+                        cancelText="Hủy"
+                        onConfirm={() => handleDeleteOverride(item.id)}
+                      >
+                        <button
+                          type="button"
+                          className="p-1 text-rose-500 hover:bg-rose-50 rounded"
+                          title="Xóa"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </Popconfirm>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
       </Modal>
     </div>
   );

@@ -37,28 +37,44 @@ public class PolicyController {
     }
 
     @GetMapping("/permissions")
-    @PreAuthorize("hasAnyAuthority('policy:manage', 'system:config')")
+    @PreAuthorize("hasAuthority('policy:manage')")
     @Operation(summary = "Lấy danh sách quyền để giới hạn chính sách riêng tư")
     public ResponseEntity<ApiResponse<List<PolicyDTO.PermissionOption>>> permissions() {
         return ResponseEntity.ok(ApiResponse.success(policyService.permissionOptions()));
     }
 
     @GetMapping("/departments")
-    @PreAuthorize("hasAnyAuthority('policy:manage', 'system:config')")
+    @PreAuthorize("hasAuthority('policy:manage')")
     @Operation(summary = "Lấy danh sách phòng ban để giới hạn phạm vi chính sách riêng tư")
     public ResponseEntity<ApiResponse<List<PolicyDTO.DepartmentOption>>> departments() {
         return ResponseEntity.ok(ApiResponse.success(policyService.departmentOptions()));
     }
 
+    @PostMapping(value = "/upload-document", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasAuthority('policy:manage')")
+    @Operation(summary = "Tải lên tài liệu chính sách (PDF/DOCX) và tự động bóc tách nội dung")
+    public ResponseEntity<ApiResponse<PolicyDTO.DocumentUploadResponse>> uploadDocument(
+            @RequestParam("file") org.springframework.web.multipart.MultipartFile file) {
+        return ResponseEntity.ok(ApiResponse.success(policyService.uploadDocument(file)));
+    }
+
+    @PostMapping("/extract-parameters")
+    @PreAuthorize("hasAuthority('policy:manage')")
+    @Operation(summary = "Phân tích nội dung văn bản để tự động trích xuất các tham số vận hành")
+    public ResponseEntity<ApiResponse<PolicyDTO.ExtractParametersResponse>> extractParameters(
+            @Valid @RequestBody PolicyDTO.ExtractParametersRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(policyService.extractParametersFromText(request.getText())));
+    }
+
     @PostMapping
-    @PreAuthorize("hasAnyAuthority('policy:manage', 'system:config')")
+    @PreAuthorize("hasAuthority('policy:manage')")
     @Operation(summary = "Tạo chính sách")
     public ResponseEntity<ApiResponse<PolicyDTO.Response>> create(@Valid @RequestBody PolicyDTO.Request request) {
         return ResponseEntity.ok(ApiResponse.success(policyService.create(request)));
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('policy:manage', 'system:config')")
+    @PreAuthorize("hasAuthority('policy:manage')")
     @Operation(summary = "Cập nhật chính sách")
     public ResponseEntity<ApiResponse<PolicyDTO.Response>> update(
             @PathVariable Long id, @Valid @RequestBody PolicyDTO.Request request) {
@@ -66,7 +82,7 @@ public class PolicyController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('policy:manage', 'system:config')")
+    @PreAuthorize("hasAuthority('policy:manage')")
     @Operation(summary = "Ngừng áp dụng chính sách")
     public ResponseEntity<ApiResponse<Void>> deactivate(@PathVariable Long id) {
         policyService.deactivate(id);

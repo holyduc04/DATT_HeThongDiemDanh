@@ -1,0 +1,187 @@
+@startuml
+!pragma layout smetana
+left to right direction
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+
+class Branch <<Cụm 1>> {
+  - id: Long
+  - branchCode: String
+  - branchName: String
+}
+
+class JobTitle <<Cụm 1>> {
+  - id: Long
+  - titleCode: String
+  - titleName: String
+}
+
+class User <<Cụm 1>> {
+  - id: Long
+  - employeeCode: String
+  - fullName: String
+}
+
+class ContractSalaryVersion <<Cụm 1>> {
+  - id: Long
+  - versionNumber: Integer
+  - baseSalary: BigDecimal
+}
+
+class TimesheetPeriod <<Cụm 3>> {
+  - id: Long
+  - year: Integer
+  - month: Integer
+  - currentRevision: Integer
+}
+
+class CompensationRule {
+  - id: Long
+  - ruleType: Enum
+  - ruleName: String
+  - effectiveFrom: LocalDate
+  - effectiveTo: LocalDate
+  - decisionReference: String
+  - rulePayload: String
+  - status: Enum
+  - approvedBy: Long
+  - approvedAt: LocalDateTime
+  + isEffectiveOn(date: LocalDate): Boolean
+  + isApproved(): Boolean
+}
+
+class InsuranceEnrollment {
+  - id: Long
+  - contractType: Enum
+  - nationality: String
+  - isRetired: Boolean
+  - participatesBhxh: Boolean
+  - participatesBhyt: Boolean
+  - participatesBhtn: Boolean
+  - insuranceBasisOverride: BigDecimal
+  - declarationYear: Integer
+  - declarationMonth: Integer
+  - effectiveFrom: LocalDate
+  - effectiveTo: LocalDate
+  - decisionReference: String
+  - status: Enum
+  - approvedBy: Long
+  + isEligibleForMandatoryInsurance(): Boolean
+  + isActiveOn(date: LocalDate): Boolean
+}
+
+class PayrollRun {
+  - id: Long
+  - timesheetRevisionNumber: Integer
+  - runType: Enum
+  - runNo: Integer
+  - state: Enum
+  - contentHash: String
+  - makerId: Long
+  - checkerId: Long
+  - hrConfirmerId: Long
+  - approverId: Long
+  - verifiedAt: LocalDateTime
+  - hrConfirmedAt: LocalDateTime
+  - approvedAt: LocalDateTime
+  - rejectionReason: String
+  - createdAt: LocalDateTime
+  + isAdjustmentRun(): Boolean
+  + canApprove(): Boolean
+  + invalidate(reason: String): void
+}
+
+class PayrollLine {
+  - id: Long
+  - baseSalary: BigDecimal
+  - allowance: BigDecimal
+  - otSalary: BigDecimal
+  - insuranceBasis: BigDecimal
+  - employeeInsurance: BigDecimal
+  - employerInsurance: BigDecimal
+  - personalIncomeTax: BigDecimal
+  - deductions: BigDecimal
+  - advanceAmount: BigDecimal
+  - netSalary: BigDecimal
+  - deltaAmount: BigDecimal
+  - currency: String
+  - policyInputSha256: String
+  + calculateNetSalary(): BigDecimal
+  + requiresRecovery(): Boolean
+}
+
+class SalaryAdvance {
+  - id: Long
+  - year: Integer
+  - month: Integer
+  - amount: BigDecimal
+  - reason: String
+  - status: Enum
+  - approvedBy: Long
+  - approvedAt: LocalDateTime
+  - rejectionReason: String
+  - createdAt: LocalDateTime
+  + isDeductibleInPayroll(): Boolean
+  + isApproved(): Boolean
+}
+
+class BankDisbursementOrder {
+  - id: Long
+  - orderCode: String
+  - orderType: Enum
+  - bankProvider: String
+  - totalAmount: BigDecimal
+  - totalRecipients: Integer
+  - payloadHash: String
+  - digitalSignature: String
+  - createdBy: Long
+  - signedBy: Long
+  - signedAt: LocalDateTime
+  - status: Enum
+  - createdAt: LocalDateTime
+  + isSigned(): Boolean
+  + verifySignature(): Boolean
+}
+
+class DisbursementItem {
+  - id: Long
+  - direction: Enum
+  - amount: BigDecimal
+  - currency: String
+  - recipientName: String
+  - recipientAccountName: String
+  - recipientBankName: String
+  - recipientAccountLast4: String
+  - recipientAccountHash: String
+  - attemptNo: Integer
+  - status: Enum
+  - bankTransactionId: String
+  - bankEventId: String
+  - evidenceReference: String
+  - evidencePayloadHash: String
+  - failureReason: String
+  - reconciledBy: Long
+  - reconciledAt: LocalDateTime
+  + isSettled(): Boolean
+  + isRecoveryItem(): Boolean
+}
+
+Branch "0..1" -- "0..*" CompensationRule : áp dụng lương vùng cho >
+JobTitle "0..1" -- "0..*" CompensationRule : áp dụng phụ cấp cho >
+User "1" -- "0..*" InsuranceEnrollment : đăng ký bảo hiểm >
+
+TimesheetPeriod "1" -- "0..*" PayrollRun : cung cấp kỳ công cho >
+PayrollRun "0..1" -- "0..*" PayrollRun : làm kỳ gốc điều chỉnh cho >
+PayrollRun "1" *-- "0..*" PayrollLine : chứa phiếu lương >
+User "1" -- "0..*" PayrollLine : nhận phiếu lương >
+ContractSalaryVersion "1" -- "0..*" PayrollLine : cấp căn cứ lương cho >
+
+User "1" -- "0..*" SalaryAdvance : đề nghị tạm ứng >
+CompensationRule "1" -- "0..*" SalaryAdvance : giới hạn hạn mức cho >
+
+PayrollRun "0..1" -- "0..*" BankDisbursementOrder : phát sinh lệnh chi >
+BankDisbursementOrder "1" *-- "0..*" DisbursementItem : gồm khoản chi >
+User "1" -- "0..*" DisbursementItem : là người thụ hưởng >
+PayrollLine "0..1" -- "0..*" DisbursementItem : tất toán qua >
+SalaryAdvance "0..1" -- "0..*" DisbursementItem : giải ngân qua >
+@enduml

@@ -8,7 +8,6 @@ import com.attendance.module.system.dto.DigitalSignatureVerifyResponseDTO;
 import com.attendance.enums.DisbursementOrderStatus;
 import com.attendance.enums.PayrollPeriodStatus;
 import com.attendance.module.payroll.dto.DisbursementOrderResponseDTO;
-import com.attendance.module.payroll.model.BankConfig;
 import com.attendance.module.payroll.model.BankDisbursementOrder;
 import com.attendance.module.payroll.model.PayrollPeriod;
 import com.attendance.module.payroll.model.PayrollSnapshot;
@@ -18,10 +17,16 @@ import com.attendance.enums.ErrorCode;
 import com.attendance.module.payroll.repository.BankDisbursementOrderRepository;
 import com.attendance.module.payroll.repository.PayrollPeriodRepository;
 import com.attendance.module.payroll.repository.PayrollSnapshotRepository;
-import com.attendance.module.payroll.repository.BankConfigRepository;
+import com.attendance.module.system.model.SystemMetadata;
+import com.attendance.module.system.repository.SystemMetadataRepository;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -43,7 +48,10 @@ import java.util.*;
 @RequiredArgsConstructor
 public class DigitalSignatureService {
 
-    private final BankConfigRepository bankConfigRepository;
+    public static final String BANK_PKI_CONFIG_GROUP = "BANK_PKI";
+    public static final String BANK_PKI_CONFIG_KEY = "bank.default.config";
+
+    private final SystemMetadataRepository systemMetadataRepository;
     private final BankDisbursementOrderRepository bankDisbursementOrderRepository;
     private final PayrollPeriodRepository payrollPeriodRepository;
     private final PayrollSnapshotRepository payrollSnapshotRepository;
@@ -130,11 +138,53 @@ public class DigitalSignatureService {
         }
     }
 
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class BankPkiConfig {
+        @Builder.Default
+        private String bankProvider = "VIETINBANK";
+        private String corporateAccountNo;
+        private String corporateAccountName;
+        private String clientId;
+        private String clientSecret;
+        private String publicKey;
+        private String privateKey;
+        private String bankPublicKey;
+        private String apiEndpoint;
+        private String webhookSecret;
+    }
+
+    private BankPkiConfig parseBankConfig(SystemMetadata metadata) {
+        if (metadata == null || metadata.getConfigValue() == null || metadata.getConfigValue().isBlank()) {
+            return BankPkiConfig.builder().build();
+        }
+        try {
+            return canonicalObjectMapper.readValue(metadata.getConfigValue(), BankPkiConfig.class);
+        } catch (JsonProcessingException e) {
+            log.error("Lỗi phân tích cấu hình ngân hàng PKI từ system_metadata: {}", e.getMessage());
+            throw new AppException(ErrorCode.INTERNAL_SERVER_ERROR, "Dữ liệu cấu hình ngân hàng & chữ ký số không hợp lệ");
+        }
+    }
+
+    private String serializeBankConfig(BankPkiConfig config) {
+        try {
+            return canonicalObjectMapper.writeValueAsString(config);
+        } catch (JsonProcessingException e) {
+            log.error("Lỗi tuần tự hóa cấu hình ngân hàng PKI: {}", e.getMessage());
+            throw new AppException(ErrorCode.INTERNAL_SERVER_ERROR, "Không thể lưu cấu hình ngân hàng & chữ ký số");
+        }
+    }
+
     public PrivateKey getTenantPrivateKey(Long tenantId) {
         if (tenantId == null) return null;
-        BankConfig config = bankConfigRepository.findByIsDefaultTrue().orElse(null);
-        if (config == null || config.getPrivateKey() == null) return null;
+        SystemMetadata metadata = systemMetadataRepository.findByConfigKey(BANK_PKI_CONFIG_KEY).orElse(null);
+        if (metadata == null) return null;
         try {
+            BankPkiConfig config = parseBankConfig(metadata);
+            if (config.getPrivateKey() == null) return null;
             String pem = decryptAesGcm(config.getPrivateKey(), serverAesSecretKey);
             return parsePrivateKeyFromPem(pem);
         } catch (Exception e) {
@@ -328,10 +378,18 @@ public class DigitalSignatureService {
 
         String provider = (bankProvider != null && !bankProvider.isBlank()) ? bankProvider.toUpperCase() : "VIETINBANK";
 
-        var existingKey = bankConfigRepository.findByBankProvider(provider)
-                .or(() -> bankConfigRepository.findByIsDefaultTrue());
-        if (existingKey.isPresent() && existingKey.get().getPrivateKey() != null
-                && !existingKey.get().getPrivateKey().isBlank()) {
+        SystemMetadata metadata = systemMetadataRepository.findByConfigKey(BANK_PKI_CONFIG_KEY)
+                .orElseGet(() -> SystemMetadata.builder()
+                        .configGroup(BANK_PKI_CONFIG_GROUP)
+                        .configKey(BANK_PKI_CONFIG_KEY)
+                        .configName("Cấu hình ngân hàng & chữ ký số PKI mặc định")
+                        .dataType("JSON")
+                        .description("Cấu hình kết nối ngân hàng và cặp khóa RSA PKI (dùng nội bộ bởi DigitalSignatureService)")
+                        .isSystem(true)
+                        .build());
+
+        BankPkiConfig bankConfig = parseBankConfig(metadata);
+        if (bankConfig.getPrivateKey() != null && !bankConfig.getPrivateKey().isBlank()) {
             throw new AppException(ErrorCode.VALIDATION_FAILED,
                     "Doanh nghiệp đã có khóa ký. Không thể khởi tạo đè lên khóa đang dùng.");
         }
@@ -342,18 +400,12 @@ public class DigitalSignatureService {
 
         String encryptedPrivateKey = encryptAesGcm(privateKeyPem, serverAesSecretKey);
 
-        BankConfig bankConfig = bankConfigRepository.findByBankProvider(provider)
-                .orElseGet(() -> bankConfigRepository.findByIsDefaultTrue()
-                        .orElse(BankConfig.builder()
-                                .bankProvider(provider)
-                                .isDefault(true)
-                                .build()));
-
         bankConfig.setBankProvider(provider);
         bankConfig.setPublicKey(publicKeyPem);
         bankConfig.setPrivateKey(encryptedPrivateKey);
 
-        bankConfigRepository.save(bankConfig);
+        metadata.setConfigValue(serializeBankConfig(bankConfig));
+        systemMetadataRepository.save(metadata);
 
         log.info("Đã sinh và lưu thành công cặp khóa RSA 2048-bit cho Tenant {}", tenantId);
 
@@ -372,14 +424,9 @@ public class DigitalSignatureService {
      */
     @Transactional(readOnly = true)
     public DigitalSignatureKeyResponseDTO getTenantPublicKey(Long tenantId) {
-        BankConfig bankConfig = bankConfigRepository.findByIsDefaultTrue()
-                .orElseGet(() -> {
-                    List<BankConfig> configs = bankConfigRepository.findAll();
-                    if (!configs.isEmpty()) {
-                        return configs.get(0);
-                    }
-                    throw new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Chưa tìm thấy cấu hình ngân hàng & chữ ký số cho tổ chức này.");
-                });
+        SystemMetadata metadata = systemMetadataRepository.findByConfigKey(BANK_PKI_CONFIG_KEY)
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Chưa tìm thấy cấu hình ngân hàng & chữ ký số cho tổ chức này."));
+        BankPkiConfig bankConfig = parseBankConfig(metadata);
 
         if (bankConfig.getPublicKey() == null || bankConfig.getPublicKey().isBlank()) {
             throw new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Tổ chức chưa khởi tạo cặp khóa ký số. Vui lòng tạo khóa trước khi sử dụng.");
@@ -390,7 +437,7 @@ public class DigitalSignatureService {
                 .corporateAccountNo(bankConfig.getCorporateAccountNo())
                 .corporateAccountName(bankConfig.getCorporateAccountName())
                 .publicKeyPem(bankConfig.getPublicKey())
-                .updatedAt(bankConfig.getUpdatedAt())
+                .updatedAt(metadata.getUpdatedAt() != null ? metadata.getUpdatedAt().toLocalDateTime() : null)
                 .message("Lấy Public Key thành công")
                 .build();
     }
@@ -425,14 +472,9 @@ public class DigitalSignatureService {
             throw new AppException(ErrorCode.INVALID_REQUEST, "Bảng lương chưa được khóa sổ! Kỳ lương phải ở trạng thái LOCKED mới được phép ký số phát lệnh chi.");
         }
 
-        BankConfig bankConfig = bankConfigRepository.findByIsDefaultTrue()
-                .orElseGet(() -> {
-                    List<BankConfig> configs = bankConfigRepository.findAll();
-                    if (!configs.isEmpty()) {
-                        return configs.get(0);
-                    }
-                    throw new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Chưa thiết lập chữ ký số cho Tenant. Vui lòng khởi tạo cặp khóa trước!");
-                });
+        SystemMetadata metadata = systemMetadataRepository.findByConfigKey(BANK_PKI_CONFIG_KEY)
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Chưa thiết lập chữ ký số cho Tenant. Vui lòng khởi tạo cặp khóa trước!"));
+        BankPkiConfig bankConfig = parseBankConfig(metadata);
 
         if (bankConfig.getPrivateKey() == null || bankConfig.getPrivateKey().isBlank()) {
             throw new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy Private Key của Tenant. Vui lòng khởi tạo lại cặp khóa!");
@@ -525,12 +567,9 @@ public class DigitalSignatureService {
             PayrollPeriod period = payrollPeriodRepository.findById(periodId)
                     .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy thông tin kỳ lương!"));
 
-            BankConfig bankConfig = bankConfigRepository.findByIsDefaultTrue()
-                    .orElseGet(() -> {
-                        List<BankConfig> configs = bankConfigRepository.findAll();
-                        if (!configs.isEmpty()) return configs.get(0);
-                        throw new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Chưa có Public Key để xác thực!");
-                    });
+            SystemMetadata metadata = systemMetadataRepository.findByConfigKey(BANK_PKI_CONFIG_KEY)
+                    .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Chưa có Public Key để xác thực!"));
+            BankPkiConfig bankConfig = parseBankConfig(metadata);
 
             if (bankConfig.getPublicKey() == null || bankConfig.getPublicKey().isBlank()) {
                 throw new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Public Key của tổ chức không tồn tại!");
@@ -578,9 +617,9 @@ public class DigitalSignatureService {
         if (request.getPayload() != null && request.getSignature() != null) {
             String pem = request.getPublicKeyPem();
             if (pem == null || pem.isBlank()) {
-                BankConfig bankConfig = bankConfigRepository.findByIsDefaultTrue()
+                SystemMetadata metadata = systemMetadataRepository.findByConfigKey(BANK_PKI_CONFIG_KEY)
                         .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy Public Key mặc định!"));
-                pem = bankConfig.getPublicKey();
+                pem = parseBankConfig(metadata).getPublicKey();
             }
 
             PublicKey publicKey = parsePublicKeyFromPem(pem);

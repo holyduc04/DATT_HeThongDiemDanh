@@ -1,0 +1,40 @@
+@startuml
+!pragma layout smetana
+left to right direction
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+
+class User <<Cụm 1>> {
+  - id: Long
+  - employeeCode: String
+  - fullName: String
+}
+
+class SystemMetadata {
+  - id: Long
+  - configGroup: String
+  - configKey: String
+  - configName: String
+  - configValue: String
+  - dataType: String
+  - description: String
+  - isSystem: Boolean
+  - updatedAt: LocalDateTime
+  + getNumericValue(): Double
+  + restoreDefault(defaultValue: String): void
+}
+
+class AuditLog {
+  - id: Long
+  - action: String
+  - entityName: String
+  - entityId: Long
+  - performedByLabel: String
+  - oldValues: String
+  - newValues: String
+  - createdAt: LocalDateTime
+  + matchesEntity(name: String, id: Long): Boolean
+}
+
+User "0..1" -- "0..*" AuditLog : thực hiện thao tác >
+@enduml

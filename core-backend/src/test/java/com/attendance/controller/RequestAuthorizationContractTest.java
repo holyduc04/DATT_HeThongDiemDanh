@@ -1,9 +1,11 @@
 package com.attendance.controller;
 
+import com.attendance.enums.EmployeeRequestType;
 import com.attendance.module.auth.service.DataScopeService;
 import com.attendance.module.auth.model.User;
-import com.attendance.module.leave.model.LeaveRequest;
-import com.attendance.module.leave.repository.LeaveRequestRepository;
+import com.attendance.module.leave.model.EmployeeRequest;
+import com.attendance.module.leave.model.EmployeeRequestPayload;
+import com.attendance.module.leave.repository.EmployeeRequestRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -24,7 +26,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class RequestAuthorizationContractTest {
     @Autowired MockMvc mvc;
     @MockBean DataScopeService scope;
-    @MockBean LeaveRequestRepository requests;
+    @MockBean EmployeeRequestRepository requests;
     @MockBean com.attendance.module.auth.repository.UserRepository users;
 
     @Test @WithMockUser(authorities = "salary-advance:create_for_employee")
@@ -64,9 +66,23 @@ class RequestAuthorizationContractTest {
             default -> Set.of();
         });
         var user = User.builder().id(2L).fullName("QA").build();
-        var ot = LeaveRequest.builder().id(1L).user(user).type("OT").requestKind("OVERTIME").build();
-        var leave = LeaveRequest.builder().id(2L).user(user).type("LEAVE").requestKind("LEAVE").build();
-        when(requests.findByUserIdInOrderByCreatedAtDesc(Set.of(2L))).thenReturn(List.of(ot, leave));
+        var ot = EmployeeRequest.builder()
+                .id(1L)
+                .user(user)
+                .requestType(EmployeeRequestType.OVERTIME)
+                .payloadJson(EmployeeRequestPayload.toJson(
+                        new EmployeeRequestPayload.LeavePayload("OT", "OVERTIME", false, false, false, null, null, null, null, List.of())))
+                .build();
+        var leave = EmployeeRequest.builder()
+                .id(2L)
+                .user(user)
+                .requestType(EmployeeRequestType.LEAVE)
+                .payloadJson(EmployeeRequestPayload.toJson(
+                        new EmployeeRequestPayload.LeavePayload("LEAVE", "LEAVE", false, false, false, null, null, null, null, List.of())))
+                .build();
+        when(requests.findByRequestTypeInAndUserIdInOrderByCreatedAtDesc(
+                List.of(EmployeeRequestType.LEAVE, EmployeeRequestType.OVERTIME), Set.of(2L)))
+                .thenReturn(List.of(ot, leave));
         mvc.perform(get("/api/v1/leaves/all")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.length()").value(1)).andExpect(jsonPath("$.data[0].id").value(1));
         verify(scope, never()).visibleUserIds("leave:policy_manage");

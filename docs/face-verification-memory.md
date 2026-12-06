@@ -289,6 +289,9 @@ message riêng ("Vui lòng bỏ khẩu trang/kính và thử lại").
 - Enroll ảnh vẫn mặc định yêu cầu khuôn mặt rõ, không dùng ảnh che phủ làm template chính.
 - Backend buộc buffer 3 frame phải khác nhau và luôn đánh giá frame thứ ba trước majority vote; frame tĩnh trùng lặp bị trả `SPOOF`.
 - PAD MiniFASNetV2 + Random Forest vẫn là lớp quyết định ảnh/màn hình/video; chưa có bằng chứng đủ để kết luận chống deepfake tinh vi.
+- Bổ sung điều kiện dừng: nếu đồng thời `mouth_score` và `eyes_score` đạt ngưỡng che phủ, ảnh không đủ vùng quan sát để xác thực; AI trả `OCCLUDED` trước PAD và so khớp. Backend/camera hướng dẫn tháo khẩu trang hoặc kính che mắt rồi chụp lại. Một vùng bị che vẫn được thử so khớp với PAD. Đây là heuristic, chưa phải bằng chứng định lượng rằng mọi tổ hợp khẩu trang/kính đều nhận diện được.
+- Nếu một vùng bị che và PAD đạt nhưng dlib không khớp, AI trả `OCCLUDED` để hướng dẫn tháo phụ kiện và thử lại; vẫn từ chối check-in. Backend ưu tiên `SPOOF` từ bất kỳ frame nào của buffer, kể cả frame thứ ba khi hai frame đầu khớp.
+- Kiểm thử tự động: 6/6 test AI trong Docker pass (gồm route verify và thứ tự PAD), 1/1 test bỏ phiếu backend pass. Chưa có ảnh/camera thật đủ nhãn để đo độ chính xác dưới phụ kiện hoặc video replay.
 - Đã xác minh syntax Python, Maven compile và frontend build; chưa có e2e camera thật cho mask/kính/video replay.
 
 ## CASE C9 — QR động chống sai tầng — ❌ BỎ (không có tablet)
@@ -393,3 +396,59 @@ Local disk: không dùng (dù Dockerfile tạo `/app/uploads`). Cloudinary lỗi
   - Concurrency 20: RPS = 44.5 req/s, P50 = 372.7 ms, Success = 100%
   - Concurrency 50: RPS = 39.7 req/s, P50 = 1186.3 ms, Success = 100%
   - Concurrency 100: RPS = 19.4 req/s, Success = 96.3%
+
+## CẬP NHẬT 2026-11-03 — Smoke-test subset PAD qua Docker
+
+**Trạng thái:** Đã chạy được batch test qua `ai-face-service` Docker.
+
+**Thực tế:**
+- Container load thành công MiniFASNetV2 và Random Forest liveness.
+- Manifest gồm 2 ảnh và 1 video; script lấy tổng cộng 5 mẫu/frame.
+- 4/5 request trả HTTP 200; 1 frame video trả `NO_FACE`.
+- 4 frame hợp lệ đều có `live=true`, `rf_live=true`, `rf_proba` trong khoảng 0.678--0.766.
+- Đây chưa phải kết luận dữ liệu spoof bị nhận nhầm thành live vì subset mirror chưa có nhãn `LIVE/SPOOF` đáng tin cậy.
+
+**Kết luận:** pipeline gọi API, encode frame và ghi kết quả hoạt động; chưa đủ dữ liệu có nhãn để train hoặc đo FAR/FRR. Cần subset PAD chính thức hoặc dữ liệu tự quay có ground truth.
+## CẬP NHẬT 2026-11-03 — Model zoo PAD
+
+**Trạng thái:** Đã thêm pipeline train, chưa có model mới được train thành công.
+
+**Thực tế:** `testbench/train_pad_model_zoo.py` hỗ trợ Random Forest, Extra Trees, HistGradientBoosting, Logistic Regression và soft-voting ensemble. Lần chạy kiểm tra dừng với mã 2 vì thiếu dataset có nhãn tại `dataset/_celeba_full/CelebA_Spoof/Data/test`; đây là hành vi fail-safe, không dùng subset `UNKNOWN`.
+
+**Quyết định:** Giữ MiniFASNetV2 + RF hiện tại làm production baseline. Chỉ tích hợp model zoo sau khi có ground truth và đo được FAR/FRR/APCER/BPCER trên split theo người/thiết bị.
+## CẬP NHẬT 2026-11-03 — Điều chỉnh ngưỡng liveness
+
+**Trạng thái:** Đã điều chỉnh cấu hình, chưa hiệu chuẩn bằng ground truth.
+
+**Thực tế:** Ngưỡng RF mặc định đổi từ `0.65` lên `0.70`; MiniFASNet giữ `0.50`. RF vẫn là verdict chính của endpoint liveness. Có thể override bằng `RF_LIVENESS_THRESHOLD` khi chạy Docker.
+
+**Đánh đổi:** Ưu tiên giảm false accept ảnh/video giả, nhưng có thể tăng false reject người thật; cần đo FAR/FRR sau khi có dữ liệu có nhãn.
+
+## CẬP NHẬT 2026-12-06 — Nâng cấp PAD classifier lên HistGradientBoosting (50k CelebA-Spoof)
+
+**Trạng thái:** Đã trích xuất 50k mẫu trên Kaggle GPU, huấn luyện lại model cục bộ bằng `scikit-learn 1.9.1`, cập nhật `models/liveness_rf.pkl`, rebuild/restart container `ai-service` (`healthy`) và vượt qua 9/9 unit test trong Docker; chưa hiệu chuẩn thêm trên webcam thật.
+
+**Thực tế:**
+- Trích xuất 50.000 mẫu cân bằng (35.000 train / 15.000 val tách tuyệt đối theo `subject_id`, `0` subject trùng lặp) từ `CelebA-Spoof` trên Kaggle GPU T4 (`52.2 img/s`), đã sửa lỗi scale tọa độ `*_BB.txt` từ hệ quy chiếu `224×224` sang kích thước ảnh gốc → lưu tại `ai-service/data/features_50k.parquet` (ignored trên Git).
+- So sánh Model Zoo trên 15.000 mẫu val: `minifas_baseline` AUC `0.8802` < `logistic_regression` `0.9396` < `extra_trees` `0.9577` < `random_forest` `0.9698` < `soft_voting_ensemble` `0.9792` < `hist_gradient_boosting` `0.9818` < `lightgbm` `0.9829`.
+- Tái huấn luyện `HistGradientBoostingClassifier` cục bộ bằng `scikit-learn 1.9.1` qua `ai-service/testbench/train_pad_from_parquet.py` → `ai-service/models/liveness_rf.pkl` (`1.13 MB`, `AUC = 0.982133`).
+- Tại `RF_LIVENESS_THRESHOLD = 0.70`: `FAR = 4.47%`, `FRR = 9.85%`, `HTER = 7.16%`; riêng ảnh in/thẻ (`spoof_type` 1–3) `FAR = 2.59%`, video/màn hình (`spoof_type` 7–9) `FAR = 1.31%`, người đeo kính `FRR = 9.26%` (giảm hơn một nửa so với `RandomForest@0.70` `20.93%`).
+- Cập nhật `ai-service/rf_liveness.py` để guard thuộc tính `n_jobs` cho estimator không dùng `n_jobs`, giữ nguyên API contract `predict_rf` và 56 features.
+
+**Pending:** Hiệu chuẩn bổ sung trên dữ liệu webcam thật (bao gồm mặt che 1 phần + ảnh thẻ/video thật), nâng cấp detector/embedder (`ArcFaceEmbedder`) cho mặt che khuất, và rebuild container `ai-service` khi triển khai.
+
+## CẬP NHẬT 2026-12-06 (Bước 2) — Nâng cấp Detector SCRFD-500M & ArcFace 512-D (hỗ trợ mặt che 1 phần)
+
+**Trạng thái:** Đã triển khai hoàn chỉnh, đo benchmark trên LFW + che khuất giả lập, rebuild/restart container `ai-service` (`healthy`) và vượt qua 12/12 unit test trong Docker; chưa đo lại bằng webcam người Việt thật có khẩu trang/kính.
+
+**Thực tế:**
+- **Detector (`ai-service/detector.py`):** Thay `dlib HOG` mặc định bằng **SCRFD-500M ONNX** (`models/det_500m.onnx`, `2.41 MB`, `score_thr=0.45`, pure numpy + PIL, có fallback edge-pad khi ảnh crop sát mặt và fallback về `dlib HOG`), trả kèm **5 điểm mốc khuôn mặt** để căn chỉnh.
+- **Embedder (`ai-service/embedder.py`):** Nạp model chính thức InsightFace **MobileFaceNet ArcFace 512-D** (`models/arcface_mobilefacenet.onnx` từ `w600k_mbf.onnx` trong `buffalo_s.zip`, `12.99 MB`), bổ sung căn chỉnh 5 điểm (`estimate_similarity_matrix` + `align_face_112`, sai lệch tối đa so với OpenCV `4.14e-6`) và cache singleton `_embedder_cache`.
+- **Tương thích ngược (`ai-service/app.py`):** `/api/v1/extract-face` dùng `create_embedder()` mặc định (`arcface` 512-D); `/api/v1/verify` và `/api/v1/verify-face` tự động định tuyến theo `len(known_encoding)` (`512` → `ArcFaceEmbedder`, `128` → `DlibEmbedder`, độ dài khác → `400 INVALID_INPUT` sau bước check che mặt kép và PAD).
+- **Benchmark hiệu chuẩn (`ai-service/testbench/benchmark_arcface_threshold.py`, 1.000 cặp LFW `250×250` chọn mặt trung tâm):**
+  - Tỉ lệ phát hiện khuôn mặt: **1.000/1.000** cặp mặt trần, **500/500** cặp che 42% nửa mặt dưới, **500/500** cặp che vùng mắt (`missed = 0`).
+  - `ROC-AUC = 0.997500`; khoảng cách cặp cùng người `mean = 0.3829` (`p95 = 0.5693`), khác người `mean = 0.9959` (`p05 = 0.8902`).
+  - Chốt ngưỡng mặc định `AI_ARCFACE_TOLERANCE = 0.70` (đồng bộ `docker-compose.yml` & `embedder.py`): Clean `FAR = 0.00%`, Clean `FRR = 1.80%`, Clean `HTER = 0.90%`, Lower-mask `FRR = 14.40%`, Sunglasses `FRR = 10.20%`.
+- **Kiểm thử trong Docker (`datt_hethongdiemdanh-ai-service:latest`):** `12/12` tests pass (`test_pad_liveness.py` + `test_occlusion_policy.py` + `test_detector_embedder.py`).
+
+**Pending:** Đăng ký lại vector 512-D cho user test đang giữ 128-D (tài khoản cũ vẫn chạy bình thường qua auto-dispatch `128 → dlib`) và thử nghiệm E2E trên webcam thật với khẩu trang, kính, ảnh thẻ, video replay.

@@ -1,0 +1,344 @@
+package com.attendance.module.chatbot.engine.tool;
+
+import com.attendance.module.auth.model.Branch;
+import com.attendance.module.auth.model.Department;
+import com.attendance.module.auth.model.User;
+import com.attendance.module.auth.repository.BranchRepository;
+import com.attendance.module.auth.repository.DepartmentRepository;
+import com.attendance.module.auth.repository.UserRepository;
+import com.attendance.module.auth.service.DataScopeService;
+import com.attendance.module.chatbot.engine.context.ConversationEntityMemory;
+import com.attendance.module.chatbot.engine.schema.EntitySchemaRegistry;
+import com.attendance.module.chatbot.engine.subject.EntityRef;
+import com.attendance.module.chatbot.engine.subject.EntityType;
+import com.attendance.security.ResourceContext;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Component;
+
+import java.text.Normalizer;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+import java.util.regex.Pattern;
+
+/**
+ * Tiện ích dùng chung cho các ReAct Query Tool chuyên biệt:
+ * chuẩn hóa tham số, kiểm quyền RBAC cứng ({@link DataScopeService}),
+ * đối chiếu tên thực thể tiếng Việt và ghi nhớ {@link ConversationEntityMemory}.
+ */
+@Slf4j
+@Component
+@RequiredArgsConstructor
+public class ChatbotQuerySupport {
+
+    public static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+    public static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm");
+    private static final Pattern COMBINING_MARKS = Pattern.compile("\\p{InCombiningDiacriticalMarks}+");
+
+    private final ObjectMapper objectMapper;
+
+    @Autowired(required = false)
+    private UserRepository userRepository;
+
+    @Autowired(required = false)
+    private DepartmentRepository departmentRepository;
+
+    @Autowired(required = false)
+    private BranchRepository branchRepository;
+
+    @Autowired(required = false)
+    private DataScopeService dataScopeService;
+
+    @Autowired(required = false)
+    private EntitySchemaRegistry entitySchemaRegistry;
+
+    @Autowired(required = false)
+    private ConversationEntityMemory conversationEntityMemory;
+
+    public Long parsePositiveLong(Object raw) {
+        if (raw == null) return null;
+        long val;
+        if (raw instanceof Number n) {
+            val = n.longValue();
+        } else {
+            try {
+                String s = String.valueOf(raw).trim();
+                if (s.isEmpty()) return null;
+                val = Long.parseLong(s);
+            } catch (Exception e) {
+                return null;
+            }
+        }
+        return val > 0 ? val : null;
+    }
+
+    public Integer parsePositiveInt(Object raw) {
+        Long val = parsePositiveLong(raw);
+        return val != null ? val.intValue() : null;
+    }
+
+    public String asString(Object raw) {
+        if (raw == null) return null;
+        String s = String.valueOf(raw).trim();
+        return (s.isEmpty() || "null".equalsIgnoreCase(s)) ? null : s;
+    }
+
+    public boolean asBoolean(Object raw) {
+        return Boolean.TRUE.equals(raw) || "true".equalsIgnoreCase(String.valueOf(raw));
+    }
+
+    public LocalDate parseDate(Object raw, LocalDate fallback) {
+        String s = asString(raw);
+        if (s == null) return fallback;
+        try {
+            return LocalDate.parse(s);
+        } catch (Exception ignored) {
+            return fallback;
+        }
+    }
+
+    public String fold(String input) {
+        if (input == null || input.isBlank()) return "";
+        String norm = Normalizer.normalize(input.trim().toLowerCase(Locale.ROOT), Normalizer.Form.NFD);
+        return COMBINING_MARKS.matcher(norm).replaceAll("").replace('đ', 'd').replaceAll("\\s+", " ").trim();
+    }
+
+    public String formatDayOfWeek(DayOfWeek dow) {
+        if (dow == null) return "";
+        return switch (dow) {
+            case MONDAY -> "Thứ Hai";
+            case TUESDAY -> "Thứ Ba";
+            case WEDNESDAY -> "Thứ Tư";
+            case THURSDAY -> "Thứ Năm";
+            case FRIDAY -> "Thứ Sáu";
+            case SATURDAY -> "Thứ Bảy";
+            case SUNDAY -> "Chủ Nhật";
+        };
+    }
+
+    public boolean canAccessPrivateUser(Long targetUserId, User currentUser, String permission) {
+        if (currentUser == null || targetUserId == null) return false;
+        if (Objects.equals(targetUserId, currentUser.getId())) return true;
+        if (dataScopeService != null) {
+            if ( dataScopeService.canAccessUser(targetUserId, permission)) {
+                return true;
+            }
+        }
+        return "ROLE_ADMIN".equalsIgnoreCase(currentUser.getRole()) || "ROLE_HR".equalsIgnoreCase(currentUser.getRole());
+    }
+
+    public boolean canAccessDepartment(Long departmentId, User currentUser, String permission) {
+        if (currentUser == null || departmentId == null) return false;
+        if (dataScopeService != null && dataScopeService.canAccessDepartment(departmentId, permission)) {
+            return true;
+        }
+        return "ROLE_ADMIN".equalsIgnoreCase(currentUser.getRole()) || "ROLE_HR".equalsIgnoreCase(currentUser.getRole());
+    }
+
+    public boolean canAccessBranch(Long branchId, User currentUser, String permission) {
+        if (currentUser == null || branchId == null) return false;
+        if (dataScopeService != null) {
+            ResourceContext rc = ResourceContext.builder()
+                    .resourceKind("BRANCH")
+                    .resourceId(branchId)
+                    .branchId(branchId)
+                    .build();
+            if (dataScopeService.authorize(permission, rc)) {
+                return true;
+            }
+        }
+        return "ROLE_ADMIN".equalsIgnoreCase(currentUser.getRole()) || "ROLE_HR".equalsIgnoreCase(currentUser.getRole());
+    }
+
+    public List<User> resolveUsersInUnit(Long departmentId, Long branchId) {
+        if (userRepository == null) return List.of();
+        List<User> all = userRepository.findAll();
+        List<User> out = new ArrayList<>();
+        for (User u : all) {
+            if (u == null || u.getId() == null) continue;
+            if (departmentId != null) {
+                if (u.getDepartmentEntity() != null && Objects.equals(u.getDepartmentEntity().getId(), departmentId)) {
+                    out.add(u);
+                }
+            } else if (branchId != null) {
+                Branch eff = resolveEffectiveBranch(u);
+                if (eff != null && Objects.equals(eff.getId(), branchId)) {
+                    out.add(u);
+                }
+            }
+        }
+        return out;
+    }
+
+    public Optional<User> resolveTargetUser(Long userId, boolean self, User currentUser) {
+        return resolveTargetUser(userId, self, null, currentUser);
+    }
+
+    public Optional<User> resolveTargetUser(Long userId, boolean self, String userName, User currentUser) {
+        if (self) {
+            return resolveCurrentUser(currentUser);
+        }
+        String name = asString(userName);
+        if (userId != null && userRepository != null) {
+            Optional<User> byId = userRepository.findById(userId);
+            if (byId.isPresent() && (name == null || matchesUserName(byId.get(), name))) {
+                return byId;
+            }
+            if (name == null) {
+                return Optional.empty();
+            }
+        }
+        if (name != null && userRepository != null) {
+            List<User> matched = userRepository.findAll().stream()
+                    .filter(u -> matchesUserName(u, name))
+                    .toList();
+            if (matched.size() == 1) {
+                return Optional.of(matched.get(0));
+            }
+            if (!matched.isEmpty()) {
+                return Optional.of(matched.get(0));
+            }
+            return Optional.empty();
+        }
+        return resolveCurrentUser(currentUser);
+    }
+
+    private Optional<User> resolveCurrentUser(User currentUser) {
+        if (currentUser == null) return Optional.empty();
+        if (userRepository != null && currentUser.getId() != null) {
+            return userRepository.findById(currentUser.getId()).or(() -> Optional.of(currentUser));
+        }
+        return Optional.of(currentUser);
+    }
+
+    public Branch resolveEffectiveBranch(User u) {
+        if (u == null) return null;
+        if (u.getBranch() != null) return u.getBranch();
+        if (u.getDepartmentEntity() != null && u.getDepartmentEntity().getBranch() != null) {
+            return u.getDepartmentEntity().getBranch();
+        }
+        return null;
+    }
+
+    public String resolveJobTitleDisplay(User u) {
+        if (u == null) return null;
+        if (u.getJobTitleEntity() != null && u.getJobTitleEntity().getTitleName() != null) {
+            return u.getJobTitleEntity().getTitleName();
+        }
+        return u.getJobTitle();
+    }
+
+    public boolean matchesDepartmentName(Department d, String query) {
+        String q = fold(query);
+        if (q.isEmpty()) return true;
+        String name = fold(d.getDepartmentName());
+        String code = fold(d.getDepartmentCode());
+        if (name.contains(q) || q.contains(name) || (!code.isEmpty() && code.equals(q))) return true;
+        String core = name.replaceAll("^(?:phong|ban|bo phan)\\s+", "").trim();
+        return core.length() >= 3 && q.contains(core);
+    }
+
+    public boolean matchesBranchName(Branch b, String query) {
+        String q = fold(query);
+        if (q.isEmpty()) return true;
+        String name = fold(b.getBranchName());
+        String code = fold(b.getBranchCode());
+        if (name.contains(q) || q.contains(name) || (!code.isEmpty() && code.equals(q))) return true;
+        return Boolean.TRUE.equals(b.getIsHeadquarters()) && (q.contains("tru so") || q.equals("tsc"));
+    }
+
+    public boolean matchesUserName(User u, String query) {
+        String q = fold(query);
+        if (q.isEmpty()) return true;
+        String full = fold(u.getFullName());
+        String email = fold(u.getEmail());
+        return full.contains(q) || q.contains(full) || (!email.isEmpty() && email.contains(q));
+    }
+
+    public boolean matchesJobTitle(User u, String query) {
+        String q = fold(query);
+        if (q.isEmpty()) return true;
+        String title = fold(resolveJobTitleDisplay(u));
+        if (title.contains(q) || q.contains(title)) return true;
+        if (u.getJobTitleEntity() != null) {
+            var jt = u.getJobTitleEntity();
+            String code = fold(jt.getTitleCode());
+            if (!code.isEmpty() && code.equals(q)) return true;
+            boolean isMgr = "dept_head".equals(code);
+            boolean isDir = "ceo".equals(code) || "director".equals(code)
+                    || (jt.getLevel() != null && jt.getLevel() >= 2)
+                    || fold(jt.getTitleName()).contains("giam doc");
+            if ((q.contains("truong phong") || q.contains("lanh dao") || q.contains("quan ly")) && isMgr) {
+                return true;
+            }
+            if ((q.contains("giam doc") || q.contains("lanh dao")) && isDir) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public Long resolveBranchIdByName(String branchName) {
+        if (branchRepository == null || branchName == null || branchName.isBlank()) return null;
+        for (Branch b : branchRepository.findAll()) {
+            if (matchesBranchName(b, branchName)) return b.getId();
+        }
+        if (entitySchemaRegistry != null) {
+            return entitySchemaRegistry.findEntity(EntityType.BRANCH, branchName)
+                    .map(EntitySchemaRegistry.EntityLookupResult::id).orElse(null);
+        }
+        return null;
+    }
+
+    public Long resolveDepartmentIdByName(String deptName) {
+        if (departmentRepository == null || deptName == null || deptName.isBlank()) return null;
+        for (Department d : departmentRepository.findAll()) {
+            if (matchesDepartmentName(d, deptName)) return d.getId();
+        }
+        if (entitySchemaRegistry != null) {
+            return entitySchemaRegistry.findEntity(EntityType.DEPARTMENT, deptName)
+                    .map(EntitySchemaRegistry.EntityLookupResult::id).orElse(null);
+        }
+        return null;
+    }
+
+    public Optional<EntitySchemaRegistry.EntityLookupResult> findSchemaAlias(EntityType type, String name) {
+        if (entitySchemaRegistry == null || type == null || name == null || name.isBlank()) {
+            return Optional.empty();
+        }
+        return entitySchemaRegistry.findEntity(type, name);
+    }
+
+    public void recordMemory(User currentUser, List<EntityRef> refs, Map<String, EntityRef> relations) {
+        if (conversationEntityMemory == null || currentUser == null || currentUser.getId() == null || refs == null || refs.isEmpty()) {
+            return;
+        }
+        if (refs.size() == 1) {
+            conversationEntityMemory.recordFocusAnchor(currentUser.getId(), refs.get(0), relations);
+        } else {
+            conversationEntityMemory.recordListMentions(currentUser.getId(), refs);
+        }
+    }
+
+    public Map<String, Object> buildUserBrief(User u) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", u.getId());
+        m.put("fullName", u.getFullName());
+        if (u.getDepartmentEntity() != null) {
+            m.put("departmentName", u.getDepartmentEntity().getDepartmentName());
+        }
+        return m;
+    }
+
+    public String toJson(Object obj) {
+        try {
+            return objectMapper.writeValueAsString(obj);
+        } catch (Exception e) {
+            return String.valueOf(obj);
+        }
+    }
+}

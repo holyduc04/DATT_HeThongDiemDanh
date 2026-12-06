@@ -4,7 +4,6 @@ import com.attendance.module.auth.model.User;
 import com.attendance.module.system.service.DigitalSignatureService;
 
 import com.attendance.enums.PayrollPeriodStatus;
-import com.attendance.module.payroll.model.BankConfig;
 import com.attendance.module.payroll.model.BankDisbursementOrder;
 import com.attendance.module.payroll.model.PayrollPeriod;
 import com.attendance.module.payroll.model.PayrollSnapshot;
@@ -17,7 +16,9 @@ import com.attendance.exception.AppException;
 import com.attendance.module.payroll.repository.BankDisbursementOrderRepository;
 import com.attendance.module.payroll.repository.PayrollPeriodRepository;
 import com.attendance.module.payroll.repository.PayrollSnapshotRepository;
-import com.attendance.module.payroll.repository.BankConfigRepository;
+import com.attendance.module.system.model.SystemMetadata;
+import com.attendance.module.system.repository.SystemMetadataRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -42,7 +43,7 @@ import static org.mockito.Mockito.*;
 public class DigitalSignatureServiceTest {
 
     @Mock
-    private BankConfigRepository bankConfigRepository;
+    private SystemMetadataRepository systemMetadataRepository;
 
     @Mock
     private BankDisbursementOrderRepository bankDisbursementOrderRepository;
@@ -151,15 +152,13 @@ public class DigitalSignatureServiceTest {
     }
 
     @Test
-    @DisplayName("5. Nghiệp vụ: Khởi tạo cặp khóa PKI và lưu trữ vào BankConfig")
+    @DisplayName("5. Nghiệp vụ: Khởi tạo cặp khóa PKI và lưu trữ vào SystemMetadata")
     void testGenerateAndSaveTenantKeyPair() {
         Long tenantId = 1L;
-        when(bankConfigRepository.findByBankProvider(eq("VIETINBANK")))
-                .thenReturn(Optional.empty());
-        when(bankConfigRepository.findByIsDefaultTrue())
+        when(systemMetadataRepository.findByConfigKey(eq(DigitalSignatureService.BANK_PKI_CONFIG_KEY)))
                 .thenReturn(Optional.empty());
 
-        when(bankConfigRepository.save(any(BankConfig.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(systemMetadataRepository.save(any(SystemMetadata.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         DigitalSignatureKeyResponseDTO response = digitalSignatureService.generateAndSaveTenantKeyPair(tenantId, "VIETINBANK");
 
@@ -167,11 +166,22 @@ public class DigitalSignatureServiceTest {
         assertEquals("VIETINBANK", response.getBankProvider());
         assertTrue(response.getPublicKeyPem().startsWith("-----BEGIN PUBLIC KEY-----"));
 
-        verify(bankConfigRepository, times(1)).save(argThat(config ->
-                config.getPublicKey().startsWith("-----BEGIN PUBLIC KEY-----") &&
-                config.getPrivateKey() != null &&
-                !config.getPrivateKey().contains("BEGIN PRIVATE KEY") // Đã mã hóa AES-256
-        ));
+        verify(systemMetadataRepository, times(1)).save(argThat(metadata -> {
+            if (!DigitalSignatureService.BANK_PKI_CONFIG_GROUP.equals(metadata.getConfigGroup())
+                    || !DigitalSignatureService.BANK_PKI_CONFIG_KEY.equals(metadata.getConfigKey())) {
+                return false;
+            }
+            try {
+                DigitalSignatureService.BankPkiConfig cfg = new ObjectMapper()
+                        .readValue(metadata.getConfigValue(), DigitalSignatureService.BankPkiConfig.class);
+                return cfg.getPublicKey() != null
+                        && cfg.getPublicKey().startsWith("-----BEGIN PUBLIC KEY-----")
+                        && cfg.getPrivateKey() != null
+                        && !cfg.getPrivateKey().contains("BEGIN PRIVATE KEY"); // Đã mã hóa AES-256
+            } catch (Exception e) {
+                return false;
+            }
+        }));
     }
 
     @Test
@@ -217,12 +227,23 @@ public class DigitalSignatureServiceTest {
         String privPem = digitalSignatureService.exportPrivateKeyToPem(keyPair.getPrivate());
         String encPriv = digitalSignatureService.encryptAesGcm(privPem, TEST_SECRET_KEY);
 
-        BankConfig bankConfig = BankConfig.builder()
-
-                .bankProvider("VIETINBANK")
-                .publicKey(pubPem)
-                .privateKey(encPriv)
-                .isDefault(true)
+        String metadataJson;
+        try {
+            metadataJson = new ObjectMapper().writeValueAsString(DigitalSignatureService.BankPkiConfig.builder()
+                    .bankProvider("VIETINBANK")
+                    .publicKey(pubPem)
+                    .privateKey(encPriv)
+                    .build());
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+        SystemMetadata bankMetadata = SystemMetadata.builder()
+                .configGroup(DigitalSignatureService.BANK_PKI_CONFIG_GROUP)
+                .configKey(DigitalSignatureService.BANK_PKI_CONFIG_KEY)
+                .configName("Bank PKI")
+                .dataType("JSON")
+                .configValue(metadataJson)
+                .isSystem(true)
                 .build();
 
         User emp = User.builder()
@@ -244,7 +265,8 @@ public class DigitalSignatureServiceTest {
                 .build();
 
         when(payrollPeriodRepository.findById(periodId)).thenReturn(Optional.of(lockedPeriod));
-        when(bankConfigRepository.findByIsDefaultTrue()).thenReturn(Optional.of(bankConfig));
+        when(systemMetadataRepository.findByConfigKey(DigitalSignatureService.BANK_PKI_CONFIG_KEY))
+                .thenReturn(Optional.of(bankMetadata));
         when(payrollSnapshotRepository.findByPeriodId(periodId)).thenReturn(List.of(snapshot));
         when(bankDisbursementOrderRepository.findByPeriodId(periodId)).thenReturn(Optional.empty());
         when(bankDisbursementOrderRepository.save(any(BankDisbursementOrder.class))).thenAnswer(invocation -> {
@@ -286,10 +308,22 @@ public class DigitalSignatureServiceTest {
         KeyPair keyPair = digitalSignatureService.generateRsaKeyPair();
         String pubPem = digitalSignatureService.exportPublicKeyToPem(keyPair.getPublic());
 
-        BankConfig bankConfig = BankConfig.builder()
-
-                .publicKey(pubPem)
-                .isDefault(true)
+        String metadataJson;
+        try {
+            metadataJson = new ObjectMapper().writeValueAsString(DigitalSignatureService.BankPkiConfig.builder()
+                    .bankProvider("VIETINBANK")
+                    .publicKey(pubPem)
+                    .build());
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+        SystemMetadata bankMetadata = SystemMetadata.builder()
+                .configGroup(DigitalSignatureService.BANK_PKI_CONFIG_GROUP)
+                .configKey(DigitalSignatureService.BANK_PKI_CONFIG_KEY)
+                .configName("Bank PKI")
+                .dataType("JSON")
+                .configValue(metadataJson)
+                .isSystem(true)
                 .build();
 
         // Giả sử lúc ký số, snapshot có lương là 25tr -> tạo signature và hash tương ứng
@@ -324,7 +358,8 @@ public class DigitalSignatureServiceTest {
 
         when(bankDisbursementOrderRepository.findByPeriodId(periodId)).thenReturn(Optional.of(order));
         when(payrollPeriodRepository.findById(periodId)).thenReturn(Optional.of(lockedPeriod));
-        when(bankConfigRepository.findByIsDefaultTrue()).thenReturn(Optional.of(bankConfig));
+        when(systemMetadataRepository.findByConfigKey(DigitalSignatureService.BANK_PKI_CONFIG_KEY))
+                .thenReturn(Optional.of(bankMetadata));
         when(payrollSnapshotRepository.findByPeriodId(periodId)).thenReturn(List.of(tamperedSnapshot));
 
         DigitalSignatureVerifyRequestDTO request = DigitalSignatureVerifyRequestDTO.builder()

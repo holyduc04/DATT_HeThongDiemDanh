@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Activity, BadgeDollarSign, Building2, CalendarDays, CalendarClock, Camera, ChevronDown,
+  Activity, BadgeDollarSign, Building2, CalendarDays, CalendarClock, Camera, ChevronDown, ChevronRight,
   Clock, FileCheck, FileText, History, KeyRound, LayoutDashboard, LogOut,
   Menu, Network, Shield, ShieldAlert, Sliders, UserPlus, UserRound, Users, Wallet, X,
 } from 'lucide-react';
@@ -9,8 +9,9 @@ import { notification } from 'antd';
 import { Client } from '@stomp/stompjs';
 import SockJS from 'sockjs-client';
 import { useAuth } from '../../context/AuthContext';
-import { getUiRoute, getVisibleUiRoutes } from '../../config/roleUiMap';
+import { UI_DOMAINS, getUiRoute, getVisibleUiRoutes } from '../../config/roleUiMap';
 import { getRoleLabel } from '../../utils/displayLabels';
+import { ChatbotWidget } from '../chatbot/ChatbotWidget';
 
 const icons = {
   dashboard: LayoutDashboard,
@@ -23,6 +24,7 @@ const icons = {
   users: Users,
   'users/add': UserPlus,
   branches: Building2,
+  organization: Network,
   departments: Network,
   schedules: CalendarDays,
   shifts: Clock,
@@ -39,47 +41,97 @@ const icons = {
   roles: Shield,
 };
 
+const domainIcons = {
+  personal: UserRound,
+  hr_org: Users,
+  attendance_shift: CalendarClock,
+  payroll: BadgeDollarSign,
+  system: Shield,
+};
+
+const LEAVE_WS_PERMISSIONS = ['leave:approve', 'leave:approve_ot', 'leave:read_all', 'leave:read_scope', 'leave:read'];
+
 export const WorkspaceLayout = () => {
   const { user, role, roles, permissions, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [flyoutDomainId, setFlyoutDomainId] = useState(null);
+  const [mobileOpenDomainId, setMobileOpenDomainId] = useState(null);
   const [notify, notificationHolder] = notification.useNotification();
-  const visibleRoutes = getVisibleUiRoutes(permissions, [role, ...roles]);
-  const hasBusinessAccess = visibleRoutes.some((entry) => !['employee', 'admin'].includes(entry.portal));
-  const pageTitle = getUiRoute(location.pathname)?.label || 'Không gian làm việc';
-  const sections = visibleRoutes.reduce((result, entry) => {
-    const key = `${entry.portal}:${entry.section}`;
-    let section = result.find((item) => item.key === key);
-    if (!section) {
-      section = { key, title: entry.section, portal: entry.portal, routes: [] };
-      result.push(section);
+  const flyoutRef = useRef(null);
+  const domainNavRef = useRef(null);
+
+  const visibleRoutes = useMemo(
+    () => getVisibleUiRoutes(permissions, [role, ...roles]),
+    [permissions, role, roles]
+  );
+  const hasBusinessAccess = visibleRoutes.some((entry) => entry.domain !== 'personal');
+  const canReceiveLeaveNotifications = useMemo(
+    () => LEAVE_WS_PERMISSIONS.some((code) => permissions.includes(code)),
+    [permissions]
+  );
+  const activeRoute = visibleRoutes.find((entry) => entry.path === location.pathname) || getUiRoute(location.pathname);
+  const activeDomainId = activeRoute?.domain || null;
+  const activeDomainMeta = UI_DOMAINS.find((d) => d.id === activeDomainId) || null;
+  const pageTitle = activeRoute?.label || 'Không gian làm việc';
+  const roleDisplayName = user?.roleName || getRoleLabel(role);
+
+  const visibleDomains = useMemo(() => {
+    const grouped = UI_DOMAINS.map((meta) => {
+      const domainRoutes = visibleRoutes.filter((r) => r.domain === meta.id);
+      if (domainRoutes.length === 0) return null;
+      const sections = domainRoutes.reduce((acc, entry) => {
+        let sec = acc.find((s) => s.title === entry.section);
+        if (!sec) {
+          sec = { title: entry.section, routes: [] };
+          acc.push(sec);
+        }
+        sec.routes.push(entry);
+        return acc;
+      }, []);
+      return { ...meta, routes: domainRoutes, sections };
+    }).filter(Boolean);
+
+    if (hasBusinessAccess) {
+      return [...grouped.filter((d) => d.id !== 'personal'), ...grouped.filter((d) => d.id === 'personal')];
     }
-    section.routes.push(entry);
-    return result;
-  }, []);
-  const orderedSections = hasBusinessAccess
-    ? [...sections.filter((section) => section.portal !== 'employee'), ...sections.filter((section) => section.portal === 'employee')]
-    : sections;
-  const activeRoute = visibleRoutes.find((entry) => entry.path === location.pathname);
-  const activeSection = activeRoute ? `${activeRoute.portal}:${activeRoute.section}` : orderedSections[0]?.key;
-  const [openSections, setOpenSections] = useState(() => new Set(activeSection ? [activeSection] : []));
+    return grouped;
+  }, [visibleRoutes, hasBusinessAccess]);
+
+  const activeFlyoutDomain = visibleDomains.find((d) => d.id === flyoutDomainId) || null;
 
   useEffect(() => {
-    if (activeSection) {
-      setOpenSections((current) => new Set([...current, activeSection]));
+    setFlyoutDomainId(null);
+    if (activeDomainId) {
+      setMobileOpenDomainId(activeDomainId);
     }
-  }, [activeSection]);
-
-  const toggleSection = (key) => setOpenSections((current) => {
-    const next = new Set(current);
-    if (next.has(key)) next.delete(key);
-    else next.add(key);
-    return next;
-  });
+  }, [location.pathname, activeDomainId]);
 
   useEffect(() => {
-    if (!hasBusinessAccess) return undefined;
+    if (!flyoutDomainId) return undefined;
+    const onMouseDown = (event) => {
+      const clickedInsideFlyout = flyoutRef.current && flyoutRef.current.contains(event.target);
+      const clickedInsideNav = domainNavRef.current && domainNavRef.current.contains(event.target);
+      if (!clickedInsideFlyout && !clickedInsideNav) {
+        setFlyoutDomainId(null);
+      }
+    };
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setFlyoutDomainId(null);
+      }
+    };
+    document.addEventListener('mousedown', onMouseDown, true);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown, true);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [flyoutDomainId]);
+
+  useEffect(() => {
+    if (!canReceiveLeaveNotifications) return undefined;
     const client = new Client({
       webSocketFactory: () => new SockJS('/ws-attendance'),
       reconnectDelay: 5000,
@@ -91,61 +143,253 @@ export const WorkspaceLayout = () => {
     });
     client.activate();
     return () => { client.deactivate(); };
-  }, [hasBusinessAccess, notify]);
+  }, [canReceiveLeaveNotifications, notify]);
 
-  return <div className="flex h-screen max-h-screen w-full overflow-hidden bg-slate-100">
-    {notificationHolder}
-    {sidebarOpen && <button type="button" aria-label="Đóng menu" onClick={() => setSidebarOpen(false)} className="fixed inset-0 z-40 bg-slate-950/50 lg:hidden" />}
-    <aside className={`fixed inset-y-0 left-0 z-50 flex w-72 flex-col bg-slate-900 text-white transition-transform lg:static lg:shrink-0 lg:translate-x-0 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
-      <div className="flex h-16 shrink-0 items-center gap-3 border-b border-slate-800 px-5">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-indigo-600"><Camera size={19} /></div>
-        <div className="min-w-0 flex-1"><div className="truncate text-sm font-bold">Chấm Công AI</div><div className="truncate text-xs text-slate-400">Không gian làm việc</div></div>
-        <button type="button" aria-label="Đóng menu" onClick={() => setSidebarOpen(false)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-800 lg:hidden"><X size={18} /></button>
-      </div>
-      <nav aria-label="Điều hướng chính" className="flex-1 space-y-2 overflow-y-auto px-3 py-4">
-        {orderedSections.map((section, index) => {
-          const isOpen = openSections.has(section.key);
-          const isActiveSection = section.key === activeSection;
-          const panelId = `sidebar-group-${index}`;
-          return <div key={section.key} className={`rounded-xl border transition-colors ${isActiveSection ? 'border-slate-700 bg-slate-800/70' : 'border-slate-800/70 bg-slate-900'}`}>
-          <button type="button" aria-expanded={isOpen} aria-controls={panelId} onClick={() => toggleSection(section.key)} className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-3 text-left text-xs font-semibold uppercase tracking-wide transition hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-indigo-400 ${isActiveSection ? 'text-white' : 'text-slate-400'}`}>
-            <span className="truncate" title={section.title}>{section.title}</span>
-            <ChevronDown size={16} className={`shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
-          </button>
-          {isOpen && <div id={panelId} className="space-y-1 px-2 pb-2">{section.routes.map((entry) => {
-            const Icon = entry.portal === 'employee' && entry.slug === 'dashboard' ? Camera : (icons[entry.slug] || LayoutDashboard);
-            return <NavLink key={entry.path} to={entry.path} end onClick={() => setSidebarOpen(false)} className={({ isActive }) => `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition ${isActive ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white'}`}>
-              <Icon size={18} className="shrink-0" /><span className="truncate" title={entry.label}>{entry.label}</span>
-            </NavLink>;
-          })}</div>}
-        </div>})}
-      </nav>
-      <div className="shrink-0 border-t border-slate-800 bg-slate-950/40 p-4">
-        <div className="mb-3 flex items-center gap-3">
-          {user?.avatarPath
-            ? <img src={user.avatarPath} alt="Ảnh đại diện" className="h-10 w-10 rounded-full border border-slate-700 object-cover" />
-            : <div className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-700 text-slate-300"><UserRound size={20} /></div>}
+  const handleDomainClick = (domainId) => {
+    setFlyoutDomainId((cur) => (cur === domainId ? null : domainId));
+    setMobileOpenDomainId((cur) => (cur === domainId ? null : domainId));
+  };
+
+  return (
+    <div className="flex h-dvh max-h-dvh w-full overflow-hidden bg-slate-100">
+      {notificationHolder}
+      {sidebarOpen && (
+        <button
+          type="button"
+          aria-label="Đóng menu"
+          onClick={() => setSidebarOpen(false)}
+          className="fixed inset-0 z-40 bg-slate-950/50 lg:hidden"
+        />
+      )}
+
+      {/* Backdrop mờ đóng Flyout eOffice trên desktop */}
+      {activeFlyoutDomain && (
+        <div
+          aria-hidden="true"
+          onClick={() => setFlyoutDomainId(null)}
+          className="fixed inset-0 z-40 hidden bg-slate-950/15 lg:block"
+        />
+      )}
+
+      {/* Sidebar chính siêu gọn theo 5 Domain nghiệp vụ */}
+      <aside className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col bg-slate-900 text-white transition-transform lg:static lg:z-50 lg:shrink-0 lg:translate-x-0 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+        <div className="flex h-14 shrink-0 items-center gap-3 border-b border-slate-800 px-4">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-indigo-600">
+            <Camera size={18} />
+          </div>
           <div className="min-w-0 flex-1">
-            <div className="truncate text-xs font-semibold text-white" title={user?.fullName}>{user?.fullName || 'Người dùng'}</div>
-            <div className="truncate text-[11px] text-slate-400" title={getRoleLabel(role)}>{getRoleLabel(role)}</div>
+            <div className="truncate text-sm font-bold">Chấm Công AI</div>
+            <div className="truncate text-[11px] text-slate-400">Không gian làm việc</div>
+          </div>
+          <button
+            type="button"
+            aria-label="Đóng menu"
+            onClick={() => setSidebarOpen(false)}
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 lg:hidden"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <nav ref={domainNavRef} aria-label="Phân hệ nghiệp vụ" className="flex-1 space-y-1.5 overflow-y-auto px-3 py-3">
+          {visibleDomains.map((domain) => {
+            const DomainIcon = domainIcons[domain.id] || LayoutDashboard;
+            const isActiveDomain = domain.id === activeDomainId;
+            const isFlyoutOpen = domain.id === flyoutDomainId;
+            const isMobileOpen = domain.id === mobileOpenDomainId;
+
+            return (
+              <div key={domain.id}>
+                <button
+                  type="button"
+                  aria-expanded={isFlyoutOpen || isMobileOpen}
+                  onClick={() => handleDomainClick(domain.id)}
+                  className={`flex w-full items-center justify-between gap-2.5 rounded-xl px-3.5 py-2.5 text-left text-sm font-semibold transition ${
+                    isFlyoutOpen
+                      ? 'bg-indigo-600 text-white shadow-sm'
+                      : isActiveDomain
+                      ? 'bg-slate-800 text-white ring-1 ring-indigo-500/50'
+                      : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+                  }`}
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <DomainIcon size={17} className="shrink-0" />
+                    <span className="truncate">{domain.label}</span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                      isFlyoutOpen ? 'bg-indigo-500/70 text-white' : 'bg-slate-800 text-slate-400'
+                    }`}>
+                      {domain.routes.length}
+                    </span>
+                    <ChevronRight
+                      size={15}
+                      className={`hidden transition-transform lg:block ${isFlyoutOpen ? 'translate-x-0.5 text-white' : 'text-slate-500'}`}
+                    />
+                    <ChevronDown
+                      size={15}
+                      className={`transition-transform lg:hidden ${isMobileOpen ? 'rotate-180' : ''}`}
+                    />
+                  </div>
+                </button>
+
+                {/* Mobile inline fallback */}
+                {isMobileOpen && (
+                  <div className="mt-1 space-y-1 pl-3 lg:hidden">
+                    {domain.routes.map((entry) => {
+                      const Icon = entry.portal === 'employee' && entry.slug === 'dashboard' ? Camera : (icons[entry.slug] || LayoutDashboard);
+                      return (
+                        <NavLink
+                          key={entry.path}
+                          to={entry.path}
+                          end
+                          onClick={() => setSidebarOpen(false)}
+                          className={({ isActive }) =>
+                            `flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition ${
+                              isActive ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                            }`
+                          }
+                        >
+                          <Icon size={15} className="shrink-0" />
+                          <span className="truncate">{entry.label}</span>
+                        </NavLink>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </nav>
+
+        <div className="shrink-0 border-t border-slate-800 bg-slate-950/60 p-3">
+          <div className="mb-2.5 flex items-center gap-2.5">
+            {user?.avatarPath ? (
+              <img src={user.avatarPath} alt="Ảnh đại diện" className="h-9 w-9 shrink-0 rounded-full border border-slate-700 object-cover" />
+            ) : (
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-700 text-slate-300">
+                <UserRound size={18} />
+              </div>
+            )}
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-xs font-semibold text-white" title={user?.fullName}>
+                {user?.fullName || 'Người dùng'}
+              </div>
+              <div className="truncate text-[11px] text-slate-400" title={roleDisplayName}>
+                {roleDisplayName}
+              </div>
+            </div>
+          </div>
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              onClick={() => navigate('/change-password')}
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
+            >
+              <KeyRound size={13} />
+              <span>Đổi mật khẩu</span>
+            </button>
+            <button
+              type="button"
+              aria-label="Đăng xuất"
+              title="Đăng xuất"
+              onClick={logout}
+              className="flex items-center justify-center rounded-lg bg-red-900/40 px-2.5 py-1.5 text-red-300 transition hover:bg-red-800/60"
+            >
+              <LogOut size={15} />
+            </button>
           </div>
         </div>
-        <div className="flex gap-2">
-          <button type="button" onClick={() => navigate('/change-password')} className="flex flex-1 items-center justify-center gap-1.5 rounded bg-slate-800 px-2 py-1.5 text-xs text-slate-300 transition hover:bg-slate-700"><KeyRound size={14} /><span>Đổi mật khẩu</span></button>
-          <button type="button" aria-label="Đăng xuất" title="Đăng xuất" onClick={logout} className="flex items-center justify-center rounded bg-red-900/30 p-1.5 text-red-400 transition hover:bg-red-800/50"><LogOut size={16} /></button>
+      </aside>
+
+      {/* Panel Flyout xổ ngang kiểu eOffice (Desktop) */}
+      {activeFlyoutDomain && (
+        <div
+          ref={flyoutRef}
+          role="dialog"
+          aria-label={`Menu phân hệ ${activeFlyoutDomain.label}`}
+          className="fixed inset-y-0 left-64 z-50 hidden w-72 flex-col border-r border-slate-200 bg-white shadow-2xl lg:flex"
+        >
+          <div className="flex h-14 shrink-0 items-center justify-between border-b border-slate-100 px-5">
+            <div className="min-w-0">
+              <div className="truncate text-sm font-bold text-slate-900">{activeFlyoutDomain.label}</div>
+              <div className="truncate text-[11px] text-slate-500">{activeFlyoutDomain.description}</div>
+            </div>
+            <button
+              type="button"
+              aria-label="Đóng bảng"
+              onClick={() => setFlyoutDomainId(null)}
+              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+            >
+              <X size={16} />
+            </button>
+          </div>
+          <div className="flex-1 space-y-5 overflow-y-auto p-4">
+            {activeFlyoutDomain.sections.map((sec) => (
+              <div key={sec.title}>
+                {activeFlyoutDomain.sections.length > 1 && (
+                  <div className="mb-1.5 px-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    {sec.title}
+                  </div>
+                )}
+                <div className="space-y-1">
+                  {sec.routes.map((entry) => {
+                    const Icon = entry.portal === 'employee' && entry.slug === 'dashboard' ? Camera : (icons[entry.slug] || LayoutDashboard);
+                    return (
+                      <NavLink
+                        key={entry.path}
+                        to={entry.path}
+                        end
+                        onClick={() => setFlyoutDomainId(null)}
+                        className={({ isActive }) =>
+                          `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition ${
+                            isActive
+                              ? 'bg-indigo-50 text-indigo-700 font-semibold'
+                              : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                          }`
+                        }
+                      >
+                        <Icon size={17} className="shrink-0" />
+                        <span className="truncate" title={entry.label}>{entry.label}</span>
+                      </NavLink>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
+      )}
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 shadow-sm sm:px-6">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <button
+              type="button"
+              aria-label="Mở menu"
+              onClick={() => setSidebarOpen(true)}
+              className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 lg:hidden"
+            >
+              <Menu size={20} />
+            </button>
+            {activeDomainMeta && (
+              <>
+                <span className="hidden truncate text-xs font-medium text-slate-400 sm:inline">
+                  {activeDomainMeta.label}
+                </span>
+                <ChevronRight size={14} className="hidden shrink-0 text-slate-300 sm:inline" />
+              </>
+            )}
+            <h1 className="truncate text-sm font-bold text-slate-900 sm:text-base">{pageTitle}</h1>
+          </div>
+        </header>
+        <main className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+          <div className="mx-auto w-full max-w-7xl p-4 sm:p-6">
+            <Outlet />
+          </div>
+        </main>
       </div>
-    </aside>
-    <div className="flex min-w-0 flex-1 flex-col">
-      <header className="flex h-16 shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-4 shadow-sm sm:px-6">
-        <div className="flex min-w-0 items-center gap-3">
-          <button type="button" aria-label="Mở menu" onClick={() => setSidebarOpen(true)} className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 lg:hidden"><Menu size={20} /></button>
-          <h1 className="truncate text-base font-bold text-slate-900 sm:text-lg">{pageTitle}</h1>
-        </div>
-      </header>
-      <main className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-        <div className="mx-auto w-full max-w-7xl p-4 sm:p-6"><Outlet /></div>
-      </main>
+      <ChatbotWidget />
     </div>
-  </div>;
+  );
 };

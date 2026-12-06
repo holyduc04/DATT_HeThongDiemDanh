@@ -2,12 +2,20 @@ package com.attendance.module.attendance.service;
 
 import com.attendance.module.leave.service.OvertimePolicyService;
 import com.attendance.module.system.service.FileStorageService;
+import com.attendance.module.system.service.SystemMetadataService;
 
+import com.attendance.enums.AttendanceLogEventType;
+import com.attendance.enums.AttendanceVerifyMethod;
 import com.attendance.module.attendance.model.Attendance;
+import com.attendance.module.attendance.model.AttendanceLog;
 import com.attendance.enums.AttendanceStatus;
 import com.attendance.module.auth.model.User;
+import com.attendance.enums.ApprovalStatus;
+import com.attendance.enums.EmployeeRequestType;
+import com.attendance.module.attendance.repository.AttendanceLogRepository;
 import com.attendance.module.attendance.repository.AttendanceRepository;
-import com.attendance.module.leave.repository.LeaveRequestRepository;
+import com.attendance.module.leave.model.EmployeeRequestPayload;
+import com.attendance.module.leave.repository.EmployeeRequestRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -32,13 +40,22 @@ import com.attendance.module.schedule.repository.UserShiftScheduleRepository;
 public class AttendanceService {
 
     private final AttendanceRepository attendanceRepository;
+    private final AttendanceLogRepository attendanceLogRepository;
     private final UserShiftScheduleRepository userShiftScheduleRepository;
-    private final LeaveRequestRepository leaveRequestRepository;
+    private final EmployeeRequestRepository employeeRequestRepository;
     private final OvertimePolicyService overtimePolicyService;
     private final FileStorageService fileStorageService;
+    private final SystemMetadataService systemMetadataService;
 
     @Value("${attendance.policy.grace-period-minutes:5}")
     private int gracePeriodMinutes;
+
+    public int getEffectiveGracePeriodMinutes() {
+        if (systemMetadataService != null) {
+            return systemMetadataService.getIntConfig("attendance_grace_period_late_minutes", gracePeriodMinutes);
+        }
+        return gracePeriodMinutes;
+    }
 
     public Shift getEffectiveShift(User user, Date date) {
         return getScheduledShift(user, date, null);
@@ -78,14 +95,17 @@ public class AttendanceService {
         Attendance attendance = Attendance.builder()
                 .user(user)
                 .shift(shift)
-                .branch(user.getBranch())
                 .date(today)
                 .checkInTime(Timestamp.valueOf(now))
-                .snapshotPath(snapshotPath)
                 .build();
-        
+
         calculateAndSetCheckInStatus(attendance, user, now, today);
-        return attendanceRepository.save(attendance);
+        Attendance saved = attendanceRepository.save(attendance);
+        recordLog(saved.getId(), AttendanceLogEventType.CHECK_IN, saved.getCheckInTime(),
+                AttendanceVerifyMethod.FACE_GPS,
+                user.getBranch() != null ? user.getBranch().getId() : null,
+                null, null, null, snapshotPath);
+        return saved;
     }
 
     public void calculateAndSetCheckInStatus(Attendance attendance, User user, LocalDateTime now, Date today) {
@@ -94,7 +114,7 @@ public class AttendanceService {
         LocalTime workingStart = effectiveShift.getStartTime();
         LocalTime workingEnd = effectiveShift.getEndTime();
 
-        LocalTime allowedLateTime = workingStart.plusMinutes(gracePeriodMinutes);
+        LocalTime allowedLateTime = workingStart.plusMinutes(getEffectiveGracePeriodMinutes());
         boolean isOvernight = workingEnd.isBefore(workingStart);
 
         if (!isOvernight) {
@@ -122,10 +142,14 @@ public class AttendanceService {
     public Attendance reCheckIn(Attendance attendance, User user, String snapshotPath) {
         LocalDateTime now = LocalDateTime.now();
         attendance.setCheckInTime(Timestamp.valueOf(now));
-        attendance.setSnapshotPath(snapshotPath);
         attendance.setNote("Đã check-in lại bằng camera sau khi bị từ chối đơn từ xa");
         calculateAndSetCheckInStatus(attendance, user, now, Date.valueOf(now.toLocalDate()));
-        return attendanceRepository.save(attendance);
+        Attendance saved = attendanceRepository.save(attendance);
+        recordLog(saved.getId(), AttendanceLogEventType.CHECK_IN, saved.getCheckInTime(),
+                AttendanceVerifyMethod.FACE_GPS,
+                user.getBranch() != null ? user.getBranch().getId() : null,
+                null, null, null, snapshotPath);
+        return saved;
     }
 
     @Transactional
@@ -139,7 +163,6 @@ public class AttendanceService {
 
         LocalDateTime now = LocalDateTime.now();
         attendance.setCheckOutTime(Timestamp.valueOf(now));
-        attendance.setSnapshotOutPath(snapshotPath);
 
         // Tính toán tổng thời gian làm việc (LƯU DƯỚI DẠNG PHÚT)
         LocalDateTime checkInTime = new java.sql.Timestamp(attendance.getCheckInTime().getTime()).toLocalDateTime();
@@ -149,19 +172,70 @@ public class AttendanceService {
         
         int totalMinutes = calculateActualWorkingMinutes(checkInTime, now, effectiveShift, user, today);
 
-        attendance.setTotalHours(totalMinutes); // Lưu số phút vào DB
+        attendance.setWorkedMinutes(totalMinutes); // Lưu số phút vào DB
         attendance.setOvertimeMinutes(calculateApprovedOvertimeMinutes(effectiveShift, user, today, checkInTime, now));
 
         calculateAndSetCheckOutStatus(attendance, user, now, today);
-        return attendanceRepository.save(attendance);
+        Attendance saved = attendanceRepository.save(attendance);
+        AttendanceVerifyMethod verifyMethod = attendance.getStatus() == AttendanceStatus.REMOTE
+                ? AttendanceVerifyMethod.REMOTE
+                : AttendanceVerifyMethod.FACE_GPS;
+        recordLog(saved.getId(), AttendanceLogEventType.CHECK_OUT, saved.getCheckOutTime(),
+                verifyMethod,
+                user.getBranch() != null ? user.getBranch().getId() : null,
+                null, null, null, snapshotPath);
+        return saved;
     }
 
     public String saveCheckOut(User user, String snapshotPath) {
         Attendance attendance = saveCheckOutRecord(user, snapshotPath);
-        int totalMinutes = attendance.getTotalHours() != null ? attendance.getTotalHours() : 0;
+        int totalMinutes = attendance.getWorkedMinutes() != null ? attendance.getWorkedMinutes() : 0;
         long hours = totalMinutes / 60;
         long mins = totalMinutes % 60;
         return String.format("Check-out thành công! Tổng thời gian: %d giờ %d phút.", hours, mins);
+    }
+
+    public void recordLog(Long attendanceId, AttendanceLogEventType eventType, Timestamp eventTime,
+                          AttendanceVerifyMethod verifyMethod, Long branchId,
+                          Double latitude, Double longitude, String ipAddress, String snapshotPath) {
+        if (attendanceLogRepository == null || attendanceId == null || eventType == null || eventTime == null) {
+            return;
+        }
+        attendanceLogRepository.save(AttendanceLog.builder()
+                .attendanceId(attendanceId)
+                .eventType(eventType)
+                .eventTime(eventTime)
+                .verifyMethod(verifyMethod != null ? verifyMethod : AttendanceVerifyMethod.FACE_GPS)
+                .branchId(branchId)
+                .latitude(latitude)
+                .longitude(longitude)
+                .ipAddress(ipAddress)
+                .snapshotPath(snapshotPath)
+                .build());
+    }
+
+    @Transactional
+    public void enrichLatestLogMetadata(Long attendanceId, AttendanceLogEventType eventType,
+                                        Double latitude, Double longitude, String ipAddress) {
+        if (attendanceLogRepository == null || attendanceId == null || eventType == null) {
+            return;
+        }
+        if (latitude == null && longitude == null && (ipAddress == null || ipAddress.isBlank())) {
+            return;
+        }
+        attendanceLogRepository.findTopByAttendanceIdAndEventTypeOrderByEventTimeDescIdDesc(attendanceId, eventType)
+                .ifPresent(log -> {
+                    if (latitude != null) {
+                        log.setLatitude(latitude);
+                    }
+                    if (longitude != null) {
+                        log.setLongitude(longitude);
+                    }
+                    if (ipAddress != null && !ipAddress.isBlank()) {
+                        log.setIpAddress(ipAddress);
+                    }
+                    attendanceLogRepository.save(log);
+                });
     }
 
     @org.springframework.scheduling.annotation.Async("snapshotExecutor")
@@ -172,12 +246,19 @@ public class AttendanceService {
         try {
             String prefix = isCheckOut ? "snapshot_out" : "checkin";
             String url = fileStorageService.saveSnapshot(frameBase64, prefix, userId);
-            if (url != null) {
-                if (isCheckOut) {
-                    attendanceRepository.updateSnapshotOutPath(attendanceId, url);
-                } else {
-                    attendanceRepository.updateSnapshotPath(attendanceId, url);
-                }
+            if (url != null && attendanceLogRepository != null) {
+                AttendanceLogEventType eventType = isCheckOut ? AttendanceLogEventType.CHECK_OUT : AttendanceLogEventType.CHECK_IN;
+                attendanceLogRepository.findTopByAttendanceIdAndEventTypeOrderByEventTimeDescIdDesc(attendanceId, eventType)
+                        .ifPresentOrElse(
+                                log -> attendanceLogRepository.updateSnapshotPath(log.getId(), url),
+                                () -> attendanceLogRepository.save(AttendanceLog.builder()
+                                        .attendanceId(attendanceId)
+                                        .eventType(eventType)
+                                        .eventTime(new Timestamp(System.currentTimeMillis()))
+                                        .verifyMethod(AttendanceVerifyMethod.FACE_GPS)
+                                        .snapshotPath(url)
+                                        .build())
+                        );
             }
         } catch (Exception e) {
             System.err.println("Async snapshot upload failed for attendance ID " + attendanceId + ": " + e.getMessage());
@@ -264,10 +345,15 @@ public class AttendanceService {
                                                  LocalDateTime checkIn, LocalDateTime checkOut) {
         if (shift == null || checkIn == null || checkOut == null || !checkOut.isAfter(checkIn)) return 0;
         int minutes = 0;
-        for (var request : leaveRequestRepository.findApprovedOvertimeForShift(user.getId(), workDate, shift.getId())) {
-            if (request.getOtStartAt() == null || request.getOtEndAt() == null) continue;
-            LocalDateTime start = checkIn.isAfter(request.getOtStartAt()) ? checkIn : request.getOtStartAt();
-            LocalDateTime end = checkOut.isBefore(request.getOtEndAt()) ? checkOut : request.getOtEndAt();
+        for (var request : employeeRequestRepository.findByRequestTypeAndUserIdAndStartDateAndStatus(
+                EmployeeRequestType.OVERTIME, user.getId(), workDate, ApprovalStatus.APPROVED)) {
+            EmployeeRequestPayload.LeavePayload payload = EmployeeRequestPayload.parseLeave(request.getPayloadJson());
+            if (!shift.getId().equals(payload.otShiftId())) continue;
+            LocalDateTime otStart = payload.otStartLocalDateTime();
+            LocalDateTime otEnd = payload.otEndLocalDateTime();
+            if (otStart == null || otEnd == null) continue;
+            LocalDateTime start = checkIn.isAfter(otStart) ? checkIn : otStart;
+            LocalDateTime end = checkOut.isBefore(otEnd) ? checkOut : otEnd;
             if (end.isAfter(start)) minutes += (int) java.time.Duration.between(start, end).toMinutes();
         }
         return minutes;

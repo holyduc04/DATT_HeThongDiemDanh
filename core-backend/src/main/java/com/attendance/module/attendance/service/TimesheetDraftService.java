@@ -87,13 +87,13 @@ public class TimesheetDraftService {
             if (item.getStatus() == AttendanceStatus.PENDING_REMOTE
                     || item.getStatus() == AttendanceStatus.REJECTED
                     || item.getStatus() == AttendanceStatus.FORGOT_CHECKOUT
-                    || item.getCheckOutTime() == null || item.getTotalHours() == null
-                    || item.getTotalHours() < 0) {
+                    || item.getCheckOutTime() == null || item.getWorkedMinutes() == null
+                    || item.getWorkedMinutes() < 0) {
                 unresolved++;
                 continue;
             }
             recorded++;
-            recordedMinutes += item.getTotalHours();
+            recordedMinutes += item.getWorkedMinutes();
             overtimeMinutes += Math.max(0, item.getOvertimeMinutes() == null ? 0 : item.getOvertimeMinutes());
         }
         return new TimesheetDepartmentDraftDTO(period.getId(), period.getCurrentRevision(), departmentId,

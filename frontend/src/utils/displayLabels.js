@@ -1,6 +1,5 @@
 const ROLE_LABELS = {
   ROLE_ADMIN: 'Quản trị viên IT',
-  ROLE_INTERN: 'Thực tập sinh',
   ROLE_HR_OFFICER: 'Chuyên viên Nhân sự (HR)',
   ROLE_PAYROLL_OFFICER: 'Kế toán Tiền lương (Payroll)',
   ROLE_HR_PAYROLL: 'Kế toán Tiền lương (Payroll)',
@@ -11,6 +10,7 @@ const ROLE_LABELS = {
   ROLE_SPECIALIST: 'Chuyên viên',
   ROLE_STAFF: 'Nhân viên',
   ROLE_EMPLOYEE: 'Nhân viên',
+  ROLE_INTERN: 'Thực tập sinh',
 };
 
 const DEPARTMENT_DOMAIN_LABELS = {
@@ -25,6 +25,17 @@ const ALLOWANCE_DOMAIN_LABELS = { ALL: 'Toàn công ty', ...DEPARTMENT_DOMAIN_LA
 const POLICY_VISIBILITY_LABELS = {
   PUBLIC: 'Công khai',
   PRIVATE: 'Giới hạn quyền xem',
+};
+
+const POLICY_CATEGORY_LABELS = {
+  'CHẤM CÔNG': 'Chấm công và thời gian làm việc',
+  'NGHỈ PHÉP': 'Nghỉ phép và chế độ nghỉ',
+  'TIỀN LƯƠNG': 'Tiền lương và phúc lợi',
+  'VĂN HÓA DOANH NGHIỆP': 'Văn hóa và tác phong doanh nghiệp',
+  'QUY CHẾ CHUNG': 'Quy chế chung',
+  'CHẾ TÀI & XỬ PHẠT': 'Chế tài và xử phạt',
+  'LÀM THÊM GIỜ (OT)': 'Làm thêm giờ',
+  'NỘI QUY CHUNG': 'Nội quy chung',
 };
 
 const AUTHORIZATION_SCOPE_LABELS = {
@@ -109,6 +120,28 @@ const PERMISSION_LABELS = {
   'user:read_core': 'Xem thông tin cơ bản nhân sự',
   'user:onboard': 'Tiếp nhận nhân sự mới',
   'face:manage': 'Quản lý dữ liệu khuôn mặt',
+  'user:create': 'Tạo nhân sự mới',
+  'user:update': 'Cập nhật hồ sơ nhân sự',
+  'user:delete': 'Khóa tài khoản nhân sự',
+  'user:reset_password': 'Đặt lại mật khẩu nhân sự',
+  'attendance:read': 'Xem dữ liệu chấm công',
+  'audit:read_platform': 'Xem nhật ký toàn hệ thống',
+  'contract:salary_read': 'Xem hợp đồng và mức lương',
+  'contract:salary_propose': 'Đề xuất điều chỉnh lương',
+  'disbursement:sign_approve': 'Ký duyệt lệnh chi lương',
+  'holiday:manage': 'Quản lý ngày nghỉ lễ',
+  'leave:read': 'Xem danh sách đơn từ',
+  'org:write': 'Quản lý chi nhánh và phòng ban',
+  'payroll:adjustment_create': 'Tạo kỳ điều chỉnh lương',
+  'payroll:export_excel': 'Xuất bảng lương Excel',
+  'payroll:hr_confirm': 'Nhân sự xác nhận bảng lương',
+  'role:manage': 'Quản lý vai trò và phân quyền',
+  'salary-advance:approve': 'Duyệt tạm ứng lương',
+  'salary-advance:create_for_employee': 'Tạo tạm ứng cho nhân viên',
+  'shift:write': 'Quản lý khung giờ ca',
+  'timesheet:lock_company': 'Khóa bảng công toàn công ty',
+  'timesheet:read_locked': 'Xem bảng công đã khóa',
+  'timesheet:reject_dept': 'Trả lại bảng công phòng ban',
 };
 
 const ACCOUNT_STATUS_LABELS = {
@@ -236,6 +269,21 @@ const AUDIT_ACTION_LABELS = {
   REJECT_LEAVE: 'Từ chối đơn nghỉ phép',
   UPDATE_SHIFT: 'Cập nhật ca làm việc',
   DELETE_SHIFT: 'Xóa ca làm việc',
+  RESET_PASSWORD: 'Đặt lại mật khẩu',
+  CREATE_ROLE: 'Tạo vai trò',
+  UPDATE_ROLE: 'Cập nhật vai trò',
+  DELETE_ROLE: 'Xóa vai trò',
+  ASSIGN_USER_ROLES: 'Phân vai trò cho nhân sự',
+  UPDATE_JOB_TITLE_PERMISSIONS: 'Cập nhật quyền chức danh',
+  CREATE_DEPARTMENT: 'Tạo phòng ban',
+  UPDATE_DEPARTMENT: 'Cập nhật phòng ban',
+  CREATE_BRANCH: 'Tạo chi nhánh',
+  UPDATE_BRANCH: 'Cập nhật chi nhánh',
+  CONFIRM_TIMESHEET: 'Xác nhận bảng công',
+  LOCK_TIMESHEET: 'Khóa bảng công kỳ',
+  APPROVE_PAYROLL: 'Phê duyệt bảng lương',
+  CREATE_POLICY: 'Tạo chính sách',
+  UPDATE_POLICY: 'Cập nhật chính sách',
 };
 
 const METADATA_GROUP_LABELS = {
@@ -315,6 +363,14 @@ export const getRoleLabel = (value) => labelFrom(ROLE_LABELS, value);
 export const getDepartmentDomainLabel = (value) => labelFrom(DEPARTMENT_DOMAIN_LABELS, value);
 export const getAllowanceDomainLabel = (value) => labelFrom(ALLOWANCE_DOMAIN_LABELS, value);
 export const getPolicyVisibilityLabel = (value) => labelFrom(POLICY_VISIBILITY_LABELS, value);
+export const getPolicyCategoryLabel = (value) => labelFrom(POLICY_CATEGORY_LABELS, value);
+export const POLICY_CATEGORY_OPTIONS = [
+  { value: 'CHẤM CÔNG', label: 'Chấm công và thời gian làm việc' },
+  { value: 'NGHỈ PHÉP', label: 'Nghỉ phép và chế độ nghỉ' },
+  { value: 'TIỀN LƯƠNG', label: 'Tiền lương và phúc lợi' },
+  { value: 'VĂN HÓA DOANH NGHIỆP', label: 'Văn hóa và tác phong doanh nghiệp' },
+  { value: 'QUY CHẾ CHUNG', label: 'Quy chế chung' },
+];
 export const getPermissionLabel = (value) => labelFrom(PERMISSION_LABELS, value);
 export const DEPARTMENT_DOMAIN_OPTIONS = Object.entries(DEPARTMENT_DOMAIN_LABELS).map(([value, label]) => ({ value, label }));
 export const ALLOWANCE_DOMAIN_OPTIONS = Object.entries(ALLOWANCE_DOMAIN_LABELS).map(([value, label]) => ({ value, label }));
@@ -364,7 +420,7 @@ export const getPayrollRevisionStatusLabel = (value) => labelFrom(PAYROLL_REVISI
 export const getAuthorizationScopeLabel = (value) => labelFrom(AUTHORIZATION_SCOPE_LABELS, value);
 export const AUTHORIZATION_SCOPE_OPTIONS = Object.entries(AUTHORIZATION_SCOPE_LABELS).map(([value, label]) => ({ value, label }));
 
-export const ROLE_OPTIONS = Object.entries(ROLE_LABELS).map(([value, label]) => ({ value, label }));
+export const ROLE_OPTIONS = ['ROLE_ADMIN', 'ROLE_DIRECTOR', 'ROLE_MANAGER', 'ROLE_EMPLOYEE', 'ROLE_INTERN'].map((value) => ({ value, label: ROLE_LABELS[value] }));
 export const ACCOUNT_STATUS_OPTIONS = Object.entries(ACCOUNT_STATUS_LABELS).map(([value, label]) => ({ value, label }));
 export const ANNUAL_LEAVE_CATEGORY_OPTIONS = Object.entries(ANNUAL_LEAVE_CATEGORY_LABELS).map(([value, label]) => ({ value, label }));
 export const REQUEST_STATUS_OPTIONS = Object.entries(REQUEST_STATUS_LABELS).map(([value, label]) => ({ value, label }));
@@ -384,13 +440,14 @@ export const hasServiceStatusLabel = (value) => Object.prototype.hasOwnProperty.
 export const cleanVietnameseText = (str) => {
   if (!str) return '';
   if (typeof str !== 'string') return str;
-  if (!str.includes('Ã') && !str.includes('Â') && !str.includes('â') && !str.includes('¢') && !str.includes('áº')) {
+  if (!str.includes('Ã') && !str.includes('Â') && !str.includes('áº') && !str.includes('á»')) {
     return str;
   }
   try {
-    const bytes = Uint8Array.from([...str].map((c) => c.charCodeAt(0) & 0xff));
-    const decoded = new TextDecoder('utf-8').decode(bytes);
-    return decoded;
+    const codePoints = [...str].map((c) => c.codePointAt(0));
+    if (codePoints.some((codePoint) => codePoint > 0xff)) return str;
+    const decoded = new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(codePoints));
+    return decoded.includes('�') ? str : decoded;
   } catch (e) {
     return str;
   }

@@ -1,0 +1,661 @@
+@startuml
+skinparam linetype ortho
+
+' === Cụm 1: Tổ chức, Nhân sự và Phân quyền ===
+entity "branches" as branches {
+  * id : BIGINT <<PK>>
+  --
+  * branch_code : VARCHAR(50) <<UK>>
+  * branch_name : VARCHAR(255)
+  address : VARCHAR(500)
+  latitude : DOUBLE
+  longitude : DOUBLE
+  radius_meters : DOUBLE
+  accuracy_tolerance_meters : DOUBLE
+  allowed_ip_ranges : VARCHAR(500)
+  wifi_ssid : VARCHAR(255)
+  verification_mode : VARCHAR(30)
+  * is_headquarters : BOOLEAN
+  manager_id : BIGINT <<FK>>
+  parent_id : BIGINT <<FK>>
+  * status : VARCHAR(30)
+}
+
+entity "departments" as departments {
+  * id : BIGINT <<PK>>
+  --
+  * department_code : VARCHAR(50) <<UK>>
+  * department_name : VARCHAR(255)
+  * domain : ENUM('GENERAL','HR','PAYROLL','TECH','BUSINESS')
+  description : VARCHAR(500)
+  * branch_id : BIGINT <<FK>>
+  manager_id : BIGINT <<FK>>
+  parent_id : BIGINT <<FK>>
+  * status : VARCHAR(30)
+}
+
+entity "job_titles" as job_titles {
+  * id : BIGINT <<PK>>
+  --
+  * title_code : VARCHAR(50) <<UK>>
+  * title_name : VARCHAR(255)
+  * level : INT
+  default_role : VARCHAR(50)
+  description : VARCHAR(500)
+  * status : VARCHAR(30)
+}
+
+entity "users" as users {
+  * id : BIGINT <<PK>>
+  --
+  employee_code : VARCHAR(50) <<UK>>
+  * full_name : VARCHAR(255)
+  * email : VARCHAR(255) <<UK>>
+  * password : VARCHAR(255)
+  * status : VARCHAR(30)
+  * must_change_password : BOOLEAN
+  face_encoding : TEXT
+  avatar_path : VARCHAR(500)
+  phone_number : VARCHAR(30)
+  personal_email : VARCHAR(255)
+  citizen_id : VARCHAR(30)
+  gender : VARCHAR(20)
+  bank_account_number : VARCHAR(50)
+  bank_account_name : VARCHAR(255)
+  bank_name : VARCHAR(255)
+  bank_bin : VARCHAR(20)
+  branch_id : BIGINT <<FK>>
+  department_id : BIGINT <<FK>>
+  job_title_id : BIGINT <<FK>>
+}
+
+entity "contract_salary_versions" as contract_salary_versions {
+  * id : BIGINT <<PK>>
+  --
+  * user_id : BIGINT <<FK>>
+  * version_number : INT
+  * base_salary : DECIMAL(15,2)
+  insurance_salary : DECIMAL(15,2)
+  * allowance : DECIMAL(15,2)
+  * status : VARCHAR(24)
+  * effective_date : DATE
+  decision_reference : VARCHAR(255)
+  proposed_by : BIGINT <<FK>>
+  approved_by : BIGINT <<FK>>
+  approved_at : DATETIME
+  created_at : TIMESTAMP
+}
+
+entity "system_roles" as system_roles {
+  * id : BIGINT <<PK>>
+  --
+  * role_code : VARCHAR(50) <<UK>>
+  * role_name : VARCHAR(255)
+  description : VARCHAR(500)
+  * is_system_default : BOOLEAN
+}
+
+entity "permissions" as permissions {
+  * id : BIGINT <<PK>>
+  --
+  * code : VARCHAR(100) <<UK>>
+  * name : VARCHAR(255)
+  * module : VARCHAR(50)
+  description : VARCHAR(500)
+}
+
+entity "user_roles" as user_roles {
+  * user_id : BIGINT <<PK,FK>>
+  * role_id : BIGINT <<PK,FK>>
+}
+
+entity "role_permissions" as role_permissions {
+  * role_id : BIGINT <<PK,FK>>
+  * permission_id : BIGINT <<PK,FK>>
+  --
+  * scope_type : ENUM('SELF','DEPT_DIRECT','UNIT_TREE','ASSIGNED_BRANCH','COMPANY')
+}
+
+entity "domain_permissions" as domain_permissions {
+  * id : BIGINT <<PK>>
+  --
+  * domain : ENUM('GENERAL','HR','PAYROLL','TECH','BUSINESS') <<UK>>
+  * permission_id : BIGINT <<FK,UK>>
+  * scope_type : ENUM('SELF','DEPT_DIRECT','UNIT_TREE','ASSIGNED_BRANCH','COMPANY')
+  description : VARCHAR(255)
+}
+
+entity "permission_grants" as permission_grants {
+  * id : BIGINT <<PK>>
+  --
+  * user_id : BIGINT <<FK,UK>>
+  * permission_id : BIGINT <<FK,UK>>
+  * source_type : ENUM('ROLE','DOMAIN','DIRECT') <<UK>>
+  * scope_type : ENUM('SELF','DEPT_DIRECT','UNIT_TREE','ASSIGNED_BRANCH','COMPANY')
+  * scope_key : VARCHAR(64) <<UK>>
+  branch_id : BIGINT <<FK>>
+  department_id : BIGINT <<FK>>
+  * status : ENUM('ACTIVE','REVOKED','EXPIRED','SUSPENDED')
+  * valid_from : DATETIME
+  valid_to : DATETIME
+  created_at : TIMESTAMP
+}
+
+' === Cụm 2: Lịch làm việc, Ca kíp và Ngày lễ ===
+entity "shifts" as shifts {
+  * id : BIGINT <<PK>>
+  --
+  * shift_code : VARCHAR(50) <<UK>>
+  * shift_name : VARCHAR(255)
+  * start_time : TIME
+  * end_time : TIME
+  break_start_time : TIME
+  break_end_time : TIME
+  break_duration_minutes : INT
+  * is_overnight : BOOLEAN
+  night_allowance_percent : DOUBLE
+  * is_split_shift : BOOLEAN
+  * status : VARCHAR(30)
+}
+
+entity "department_shift_capacities" as department_shift_capacities {
+  * id : BIGINT <<PK>>
+  --
+  * department_id : BIGINT <<FK,UK>>
+  * shift_id : BIGINT <<FK,UK>>
+  * max_slots : INT
+}
+
+entity "user_shift_schedules" as user_shift_schedules {
+  * id : BIGINT <<PK>>
+  --
+  * user_id : BIGINT <<FK,UK>>
+  * shift_id : BIGINT <<FK,UK>>
+  * department_id : BIGINT <<FK>>
+  * schedule_date : DATE <<UK>>
+  note : VARCHAR(500)
+  assigned_by : BIGINT <<FK>>
+}
+
+entity "calendar_exceptions" as calendar_exceptions {
+  * id : BIGINT <<PK>>
+  --
+  * title : VARCHAR(255)
+  * day_type : ENUM('PUBLIC_HOLIDAY','COMPENSATORY_OFF','COMPENSATORY_WORKDAY')
+  * start_date : DATE
+  * end_date : DATE
+  * total_days : INT
+  * pay_multiplier : DECIMAL(5,2)
+  * is_recurring_yearly : BOOLEAN
+  description : VARCHAR(500)
+  source_policy_id : BIGINT <<FK>>
+  * status : VARCHAR(30)
+}
+
+' === Cụm 3: Chấm công và Bảng công kỳ ===
+entity "attendances" as attendances {
+  * id : BIGINT <<PK>>
+  --
+  * user_id : BIGINT <<FK,UK>>
+  shift_id : BIGINT <<FK,UK>>
+  * work_date : DATE <<UK>>
+  check_in_time : DATETIME
+  check_out_time : DATETIME
+  * status : ENUM('PRESENT','LATE','EARLY_LEAVE','ABSENT','PENDING_REMOTE','REMOTE_APPROVED','REMOTE_REJECTED')
+  worked_minutes : INT
+  * overtime_minutes : INT
+  * night_minutes : INT
+  note : VARCHAR(500)
+}
+
+entity "attendance_logs" as attendance_logs {
+  * id : BIGINT <<PK>>
+  --
+  * attendance_id : BIGINT <<FK>>
+  * event_type : ENUM('CHECK_IN','CHECK_OUT')
+  * event_time : DATETIME
+  * verify_method : ENUM('FACE_GPS','FACE_IP','REMOTE','MANUAL')
+  branch_id : BIGINT <<FK>>
+  latitude : DOUBLE
+  longitude : DOUBLE
+  ip_address : VARCHAR(45)
+  snapshot_path : VARCHAR(500)
+}
+
+entity "timesheet_periods" as timesheet_periods {
+  * id : BIGINT <<PK>>
+  --
+  * year : INT <<UK>>
+  * month : INT <<UK>>
+  * current_revision : INT
+  * status : ENUM('OPEN','LOCKED','REOPENED_FOR_ADJUSTMENT')
+  content_hash : VARCHAR(64)
+  locked_at : DATETIME
+  locked_by : BIGINT <<FK>>
+  reopen_reason : VARCHAR(500)
+}
+
+entity "timesheet_dept_confirmations" as timesheet_dept_confirmations {
+  * id : BIGINT <<PK>>
+  --
+  * period_id : BIGINT <<FK,UK>>
+  * revision_number : INT <<UK>>
+  * department_id : BIGINT <<FK,UK>>
+  * status : ENUM('DRAFT','CONFIRMED','REJECTED_BY_HR')
+  confirmed_by : BIGINT <<FK>>
+  confirmed_at : DATETIME
+  note : VARCHAR(500)
+}
+
+entity "timesheet_lines" as timesheet_lines {
+  * id : BIGINT <<PK>>
+  --
+  * period_id : BIGINT <<FK,UK>>
+  * revision_number : INT <<UK>>
+  * user_id : BIGINT <<FK,UK>>
+  * department_id : BIGINT <<FK>>
+  * nominal_workdays : INT
+  * standard_hours : DECIMAL(10,2)
+  * actual_hours : DECIMAL(10,2)
+  * paid_hours : DECIMAL(10,2)
+  * unpaid_hours : DECIMAL(10,2)
+  * unpaid_leave_workdays : INT
+  * leave_days : DECIMAL(5,2)
+  * overtime_hours : DECIMAL(10,2)
+  * late_minutes : INT
+  * early_minutes : INT
+}
+
+' === Cụm 4: Đơn từ, Phê duyệt và Quỹ phép năm ===
+entity "leave_types" as leave_types {
+  * id : BIGINT <<PK>>
+  --
+  * type_code : VARCHAR(50) <<UK>>
+  * type_name : VARCHAR(255)
+  * is_paid : BOOLEAN
+  * salary_rate : DECIMAL(5,2)
+  * deduct_annual_leave : BOOLEAN
+  * requires_attachment : BOOLEAN
+  max_days_allowed : INT
+  * approval_tiers : INT
+  * status : VARCHAR(30)
+}
+
+entity "annual_leave_periods" as annual_leave_periods {
+  * id : BIGINT <<PK>>
+  --
+  * user_id : BIGINT <<FK,UK>>
+  * leave_year : INT <<UK>>
+  * granted_days : INT
+  * carryover_days : INT
+  * adjustment_days : INT
+  entitlement_basis : VARCHAR(100)
+  certified_by : BIGINT <<FK>>
+  certified_at : DATETIME
+  source_note : VARCHAR(500)
+}
+
+entity "employee_requests" as employee_requests {
+  * id : BIGINT <<PK>>
+  --
+  * user_id : BIGINT <<FK>>
+  * request_type : ENUM('LEAVE','OVERTIME','ATTENDANCE_CORRECTION','SHIFT_CHANGE','LATE_INTAKE')
+  leave_type_id : BIGINT <<FK>>
+  attendance_id : BIGINT <<FK>>
+  * start_date : DATE
+  * end_date : DATE
+  * reason : VARCHAR(500)
+  attachment_path : VARCHAR(500)
+  * is_post_payroll : BOOLEAN
+  payload_json : JSON
+  * status : ENUM('PENDING_PEER','PENDING','APPROVED','REJECTED','CANCELLED')
+  * created_at : TIMESTAMP
+  * updated_at : TIMESTAMP
+}
+
+entity "leave_request_days" as leave_request_days {
+  * id : BIGINT <<PK>>
+  --
+  * request_id : BIGINT <<FK,UK>>
+  * leave_date : DATE <<UK>>
+  annual_leave_period_id : BIGINT <<FK>>
+  * pay_type : ENUM('PAID_ANNUAL','PAID_STATUTORY','SOCIAL_INSURANCE','UNPAID_EXCESS','UNPAID_FULL')
+  * counts_against_period : BOOLEAN
+}
+
+entity "approval_decisions" as approval_decisions {
+  * id : BIGINT <<PK>>
+  --
+  * request_id : BIGINT <<FK>>
+  * approver_id : BIGINT <<FK>>
+  * decision : ENUM('APPROVED','REJECTED')
+  reason : VARCHAR(500)
+  * created_at : TIMESTAMP
+}
+
+' === Cụm 5: Tiền lương, Bảo hiểm, Tạm ứng và Lệnh chi ===
+entity "compensation_rules" as compensation_rules {
+  * id : BIGINT <<PK>>
+  --
+  * rule_type : ENUM('ALLOWANCE','INSURANCE_RATE','REGIONAL_MIN_WAGE','OVERTIME_RATE','SALARY_ADVANCE_LIMIT')
+  * rule_name : VARCHAR(255)
+  branch_id : BIGINT <<FK>>
+  job_title_id : BIGINT <<FK>>
+  * effective_from : DATE
+  effective_to : DATE
+  * decision_reference : VARCHAR(255)
+  * rule_payload : JSON
+  * status : ENUM('DRAFT','APPROVED','EXPIRED','REJECTED')
+  approved_by : BIGINT <<FK>>
+  approved_at : DATETIME
+}
+
+entity "insurance_enrollments" as insurance_enrollments {
+  * id : BIGINT <<PK>>
+  --
+  * user_id : BIGINT <<FK>>
+  * contract_type : ENUM('INDEFINITE','FIXED_TERM','PROBATION','SHORT_TERM','RETIREE','FOREIGN')
+  * nationality : VARCHAR(50)
+  * is_retired : BOOLEAN
+  * participates_bhxh : BOOLEAN
+  * participates_bhyt : BOOLEAN
+  * participates_bhtn : BOOLEAN
+  insurance_basis_override : DECIMAL(15,2)
+  declaration_year : INT
+  declaration_month : INT
+  * effective_from : DATE
+  effective_to : DATE
+  decision_reference : VARCHAR(255)
+  * status : ENUM('PENDING','ACTIVE','INACTIVE','REJECTED')
+  approved_by : BIGINT <<FK>>
+}
+
+entity "payroll_runs" as payroll_runs {
+  * id : BIGINT <<PK>>
+  --
+  * timesheet_period_id : BIGINT <<FK,UK>>
+  * timesheet_revision_number : INT
+  * run_type : ENUM('REGULAR','ADJUSTMENT') <<UK>>
+  * run_no : INT <<UK>>
+  base_run_id : BIGINT <<FK>>
+  * state : ENUM('CALCULATED','VERIFIED','HR_CONFIRMED','APPROVED','PAID','REJECTED','INVALIDATED')
+  content_hash : VARCHAR(64)
+  * maker_id : BIGINT <<FK>>
+  checker_id : BIGINT <<FK>>
+  hr_confirmer_id : BIGINT <<FK>>
+  approver_id : BIGINT <<FK>>
+  verified_at : DATETIME
+  hr_confirmed_at : DATETIME
+  approved_at : DATETIME
+  rejection_reason : VARCHAR(500)
+  * created_at : TIMESTAMP
+}
+
+entity "payroll_lines" as payroll_lines {
+  * id : BIGINT <<PK>>
+  --
+  * payroll_run_id : BIGINT <<FK,UK>>
+  * user_id : BIGINT <<FK,UK>>
+  * salary_version_id : BIGINT <<FK>>
+  * base_salary : DECIMAL(15,2)
+  * allowance : DECIMAL(15,2)
+  * ot_salary : DECIMAL(15,2)
+  * insurance_basis : DECIMAL(15,2)
+  * employee_insurance : DECIMAL(15,2)
+  * employer_insurance : DECIMAL(15,2)
+  * personal_income_tax : DECIMAL(15,2)
+  * deductions : DECIMAL(15,2)
+  * advance_amount : DECIMAL(15,2)
+  * net_salary : DECIMAL(15,2)
+  delta_amount : DECIMAL(15,2)
+  * currency : VARCHAR(10)
+  * policy_input_sha256 : VARCHAR(64)
+}
+
+entity "salary_advances" as salary_advances {
+  * id : BIGINT <<PK>>
+  --
+  * user_id : BIGINT <<FK>>
+  * year : INT
+  * month : INT
+  * amount : DECIMAL(15,2)
+  * rule_id : BIGINT <<FK>>
+  reason : VARCHAR(500)
+  * status : ENUM('PENDING','APPROVED','REJECTED','DISBURSED','DEDUCTED')
+  approved_by : BIGINT <<FK>>
+  approved_at : DATETIME
+  rejection_reason : VARCHAR(500)
+  * created_at : TIMESTAMP
+}
+
+entity "bank_disbursement_orders" as bank_disbursement_orders {
+  * id : BIGINT <<PK>>
+  --
+  * order_code : VARCHAR(64) <<UK>>
+  * order_type : ENUM('PAYROLL','SALARY_ADVANCE','ADJUSTMENT')
+  payroll_run_id : BIGINT <<FK>>
+  * bank_provider : VARCHAR(50)
+  * total_amount : DECIMAL(15,2)
+  * total_recipients : INT
+  * payload_hash : VARCHAR(64)
+  digital_signature : TEXT
+  * created_by : BIGINT <<FK>>
+  signed_by : BIGINT <<FK>>
+  signed_at : DATETIME
+  * status : ENUM('DRAFT','SIGNED','EXPORTED','PARTIALLY_PAID','PAID','FAILED')
+  * created_at : TIMESTAMP
+}
+
+entity "disbursement_items" as disbursement_items {
+  * id : BIGINT <<PK>>
+  --
+  * order_id : BIGINT <<FK>>
+  * user_id : BIGINT <<FK>>
+  payroll_line_id : BIGINT <<FK>>
+  salary_advance_id : BIGINT <<FK>>
+  * direction : ENUM('PAY','RECOVER')
+  * amount : DECIMAL(15,2)
+  * currency : VARCHAR(10)
+  * recipient_name : VARCHAR(255)
+  * recipient_account_name : VARCHAR(255)
+  * recipient_bank_name : VARCHAR(255)
+  * recipient_account_last4 : VARCHAR(4)
+  * recipient_account_hash : VARCHAR(64)
+  * attempt_no : INT
+  * status : ENUM('PENDING','SUCCESS','FAILED','VERIFIED_RECOVERY')
+  bank_transaction_id : VARCHAR(100)
+  bank_event_id : VARCHAR(100) <<UK>>
+  evidence_reference : VARCHAR(255)
+  evidence_payload_hash : VARCHAR(64)
+  failure_reason : VARCHAR(500)
+  reconciled_by : BIGINT <<FK>>
+  reconciled_at : DATETIME
+}
+
+' === Cụm 6: Quy chế nội bộ và Trợ lý ảo Chatbot ===
+entity "policies" as policies {
+  * id : BIGINT <<PK>>
+  --
+  * title : VARCHAR(255)
+  * category : VARCHAR(100)
+  summary : VARCHAR(500)
+  * content : TEXT
+  attachment_url : VARCHAR(500)
+  attachment_name : VARCHAR(255)
+  file_type : VARCHAR(50)
+  * visibility : ENUM('PUBLIC','PRIVATE')
+  required_permission_id : BIGINT <<FK>>
+  department_id : BIGINT <<FK>>
+  * effective_from : DATE
+  effective_to : DATE
+  * is_active : BOOLEAN
+  * created_by : BIGINT <<FK>>
+  updated_by : BIGINT <<FK>>
+  * created_at : TIMESTAMP
+}
+
+entity "policy_knowledge_chunks" as policy_knowledge_chunks {
+  * id : BIGINT <<PK>>
+  --
+  * policy_id : BIGINT <<FK>>
+  section_code : VARCHAR(100)
+  title : VARCHAR(255)
+  * chunk_content : TEXT
+  * content_hash : VARCHAR(64)
+  * embedding_provider : VARCHAR(50)
+  * embedding_dimension : INT
+  embedding_vector : MEDIUMBLOB
+  * token_estimate : INT
+  * lifecycle_stage : ENUM('ACTIVE','STAGING','ARCHIVED')
+  cluster_namespace : VARCHAR(100)
+  * is_active : BOOLEAN
+  superseded_by_chunk_id : BIGINT <<FK>>
+}
+
+entity "chat_conversations" as chat_conversations {
+  * id : VARCHAR(64) <<PK>>
+  --
+  * owner_user_id : BIGINT <<FK>>
+  focus_json : JSON
+  * created_at : TIMESTAMP
+  * updated_at : TIMESTAMP
+}
+
+entity "chat_turns" as chat_turns {
+  * id : BIGINT <<PK>>
+  --
+  * conversation_id : VARCHAR(64) <<FK>>
+  * user_message : TEXT
+  * bot_reply : TEXT
+  * created_at : TIMESTAMP
+}
+
+entity "chatbot_action_jobs" as chatbot_action_jobs {
+  * id : BIGINT <<PK>>
+  --
+  * tracking_id : VARCHAR(64) <<UK>>
+  * user_id : BIGINT <<FK>>
+  * action_type : VARCHAR(64)
+  * payload : JSON
+  * status : ENUM('PENDING','AWAITING_PEER','PROCESSING','COMPLETED','FAILED')
+  result_request_id : BIGINT <<FK>>
+  error_message : VARCHAR(500)
+  * retry_count : INT
+  * max_retries : INT
+  next_retry_at : DATETIME
+  * created_at : TIMESTAMP
+}
+
+' === Cụm 7: Cấu hình hệ thống và Nhật ký kiểm toán ===
+entity "system_metadata" as system_metadata {
+  * id : BIGINT <<PK>>
+  --
+  * config_group : VARCHAR(50)
+  * config_key : VARCHAR(100) <<UK>>
+  * config_name : VARCHAR(255)
+  * config_value : TEXT
+  * data_type : VARCHAR(30)
+  description : VARCHAR(500)
+  * is_system : BOOLEAN
+  * updated_at : TIMESTAMP
+}
+
+entity "audit_logs" as audit_logs {
+  * id : BIGINT <<PK>>
+  --
+  * action : VARCHAR(100)
+  * entity_name : VARCHAR(100)
+  entity_id : BIGINT
+  performed_by_user_id : BIGINT <<FK>>
+  * performed_by_label : VARCHAR(255)
+  old_values : JSON
+  new_values : JSON
+  * created_at : TIMESTAMP
+}
+
+' === QUAN HỆ KHÓA NGOẠI TOÀN HỆ THỐNG (83 khóa ngoại) ===
+branches ||--o{ departments : "branch_id"
+branches |o--o{ branches : "parent_id"
+departments |o--o{ departments : "parent_id"
+branches |o--o{ users : "branch_id"
+departments |o--o{ users : "department_id"
+job_titles |o--o{ users : "job_title_id"
+users |o--o{ branches : "manager_id"
+users |o--o{ departments : "manager_id"
+users ||--o{ contract_salary_versions : "user_id"
+users |o--o{ contract_salary_versions : "proposed_by"
+users |o--o{ contract_salary_versions : "approved_by"
+users ||--o{ user_roles : "user_id"
+system_roles ||--o{ user_roles : "role_id"
+system_roles ||--o{ role_permissions : "role_id"
+permissions ||--o{ role_permissions : "permission_id"
+permissions ||--o{ domain_permissions : "permission_id"
+users ||--o{ permission_grants : "user_id"
+permissions ||--o{ permission_grants : "permission_id"
+branches |o--o{ permission_grants : "branch_id"
+departments |o--o{ permission_grants : "department_id"
+departments ||--o{ department_shift_capacities : "department_id"
+shifts ||--o{ department_shift_capacities : "shift_id"
+users ||--o{ user_shift_schedules : "user_id"
+users |o--o{ user_shift_schedules : "assigned_by"
+shifts ||--o{ user_shift_schedules : "shift_id"
+departments ||--o{ user_shift_schedules : "department_id"
+policies |o--o{ calendar_exceptions : "source_policy_id"
+users ||--o{ attendances : "user_id"
+shifts |o--o{ attendances : "shift_id"
+attendances ||--o{ attendance_logs : "attendance_id"
+branches |o--o{ attendance_logs : "branch_id"
+users |o--o{ timesheet_periods : "locked_by"
+timesheet_periods ||--o{ timesheet_dept_confirmations : "period_id"
+departments ||--o{ timesheet_dept_confirmations : "department_id"
+users |o--o{ timesheet_dept_confirmations : "confirmed_by"
+timesheet_periods ||--o{ timesheet_lines : "period_id"
+users ||--o{ timesheet_lines : "user_id"
+departments ||--o{ timesheet_lines : "department_id"
+users ||--o{ annual_leave_periods : "user_id"
+users |o--o{ annual_leave_periods : "certified_by"
+users ||--o{ employee_requests : "user_id"
+leave_types |o--o{ employee_requests : "leave_type_id"
+attendances |o--o{ employee_requests : "attendance_id"
+employee_requests ||--o{ leave_request_days : "request_id"
+annual_leave_periods |o--o{ leave_request_days : "annual_leave_period_id"
+employee_requests ||--o{ approval_decisions : "request_id"
+users ||--o{ approval_decisions : "approver_id"
+branches |o--o{ compensation_rules : "branch_id"
+job_titles |o--o{ compensation_rules : "job_title_id"
+users |o--o{ compensation_rules : "approved_by"
+users ||--o{ insurance_enrollments : "user_id"
+users |o--o{ insurance_enrollments : "approved_by"
+timesheet_periods ||--o{ payroll_runs : "timesheet_period_id"
+payroll_runs |o--o{ payroll_runs : "base_run_id"
+users ||--o{ payroll_runs : "maker_id"
+users |o--o{ payroll_runs : "checker_id"
+users |o--o{ payroll_runs : "hr_confirmer_id"
+users |o--o{ payroll_runs : "approver_id"
+payroll_runs ||--o{ payroll_lines : "payroll_run_id"
+users ||--o{ payroll_lines : "user_id"
+contract_salary_versions ||--o{ payroll_lines : "salary_version_id"
+users ||--o{ salary_advances : "user_id"
+compensation_rules ||--o{ salary_advances : "rule_id"
+users |o--o{ salary_advances : "approved_by"
+payroll_runs |o--o{ bank_disbursement_orders : "payroll_run_id"
+users ||--o{ bank_disbursement_orders : "created_by"
+users |o--o{ bank_disbursement_orders : "signed_by"
+bank_disbursement_orders ||--o{ disbursement_items : "order_id"
+users ||--o{ disbursement_items : "user_id"
+payroll_lines |o--o{ disbursement_items : "payroll_line_id"
+salary_advances |o--o{ disbursement_items : "salary_advance_id"
+users |o--o{ disbursement_items : "reconciled_by"
+departments |o--o{ policies : "department_id"
+permissions |o--o{ policies : "required_permission_id"
+users ||--o{ policies : "created_by"
+users |o--o{ policies : "updated_by"
+policies ||--o{ policy_knowledge_chunks : "policy_id"
+policy_knowledge_chunks |o--o{ policy_knowledge_chunks : "superseded_by_chunk_id"
+users ||--o{ chat_conversations : "owner_user_id"
+chat_conversations ||--o{ chat_turns : "conversation_id"
+users ||--o{ chatbot_action_jobs : "user_id"
+employee_requests |o--o{ chatbot_action_jobs : "result_request_id"
+users |o--o{ audit_logs : "performed_by_user_id"
+
+@enduml

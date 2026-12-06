@@ -1,6 +1,7 @@
 package com.attendance.module.schedule.dto;
 
-import com.attendance.module.schedule.model.ShiftChangeRequest;
+import com.attendance.module.leave.model.EmployeeRequest;
+import com.attendance.module.leave.model.EmployeeRequestPayload;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -37,38 +38,33 @@ public class ShiftChangeRequestDTO {
     private String rejectionReason;
     private Timestamp createdAt;
 
-    public static ShiftChangeRequestDTO fromEntity(ShiftChangeRequest entity) {
+    public static ShiftChangeRequestDTO fromEntity(EmployeeRequest entity) {
         if (entity == null) {
             return null;
         }
-
-        String shiftTime = null;
-        if (entity.getRequestedShift() != null) {
-            String start = entity.getRequestedShift().getStartTime() != null ? entity.getRequestedShift().getStartTime().toString().substring(0, 5) : "";
-            String end = entity.getRequestedShift().getEndTime() != null ? entity.getRequestedShift().getEndTime().toString().substring(0, 5) : "";
-            shiftTime = start + " - " + end;
-        }
+        EmployeeRequestPayload.ShiftChangePayload payload =
+                EmployeeRequestPayload.parseShiftChange(entity.getPayloadJson());
 
         return ShiftChangeRequestDTO.builder()
                 .id(entity.getId())
                 .userId(entity.getUser() != null ? entity.getUser().getId() : null)
                 .userName(entity.getUser() != null ? entity.getUser().getFullName() : null)
-                .targetUserId(entity.getTargetUser() != null ? entity.getTargetUser().getId() : null)
-                .targetUserName(entity.getTargetUser() != null ? entity.getTargetUser().getFullName() : null)
+                .targetUserId(payload.targetUserId())
+                .targetUserName(payload.targetUserName())
                 .employeeCode(entity.getUser() != null ? entity.getUser().getEmployeeCode() : null)
                 .department(entity.getUser() != null ? entity.getUser().getDepartment() : null)
-                .targetDate(entity.getTargetDate())
-                .currentShiftId(entity.getCurrentShift() != null ? entity.getCurrentShift().getId() : null)
-                .currentShiftName(entity.getCurrentShift() != null ? entity.getCurrentShift().getShiftName() : "Mặc định")
-                .requestedShiftId(entity.getRequestedShift() != null ? entity.getRequestedShift().getId() : null)
-                .requestedShiftName(entity.getRequestedShift() != null ? entity.getRequestedShift().getShiftName() : null)
-                .requestedShiftTime(shiftTime)
+                .targetDate(entity.getStartDate())
+                .currentShiftId(payload.currentShiftId())
+                .currentShiftName(payload.currentShiftName() != null ? payload.currentShiftName() : "Mặc định")
+                .requestedShiftId(payload.requestedShiftId())
+                .requestedShiftName(payload.requestedShiftName())
+                .requestedShiftTime(payload.requestedShiftTime())
                 .reason(entity.getReason())
-                .status(entity.getStatus().value())
-                .peerAccepted(entity.getPeerAccepted())
-                .peerAcceptedAt(entity.getPeerAcceptedAt())
-                .approverName(entity.getApprover() != null ? entity.getApprover().getFullName() : null)
-                .rejectionReason(entity.getRejectionReason())
+                .status(entity.getStatus() != null ? entity.getStatus().value() : null)
+                .peerAccepted(Boolean.TRUE.equals(payload.peerAccepted()))
+                .peerAcceptedAt(EmployeeRequestPayload.parseTimestamp(payload.peerAcceptedAt()))
+                .approverName(payload.approverName())
+                .rejectionReason(payload.rejectionReason())
                 .createdAt(entity.getCreatedAt())
                 .build();
     }

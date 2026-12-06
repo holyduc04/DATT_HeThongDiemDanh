@@ -20,6 +20,10 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     Optional<User> findByEmailIgnoreCase(String email);
 
+    java.util.List<User> findByFullNameContainingIgnoreCase(String fullName);
+
+    java.util.List<User> findByJobTitleEntity_TitleCodeIgnoreCase(String titleCode);
+
     Optional<User> findByResetToken(String resetToken);
 
     @Query("SELECT COUNT(u) FROM User u WHERE u.role = :role AND u.status != 'INACTIVE'")
@@ -55,6 +59,9 @@ public interface UserRepository extends JpaRepository<User, Long> {
     java.util.List<User> findByDepartmentEntityIdIn(java.util.Collection<Long> departmentIds);
 
     java.util.List<User> findByBranchIdIn(java.util.Collection<Long> branchIds);
+
+    @Query("SELECT DISTINCT u FROM User u JOIN u.systemRoles r WHERE r.id = :roleId")
+    java.util.List<User> findBySystemRoleId(@Param("roleId") Long roleId);
 
     @Query("SELECT u FROM User u WHERE u.id IN :ids " +
             "AND (:search IS NULL OR LOWER(u.fullName) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(u.email) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(u.employeeCode) LIKE LOWER(CONCAT('%', :search, '%'))) " +

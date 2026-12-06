@@ -1,8 +1,8 @@
-# Architecture Base
+# Architecture
 
-Khung tài liệu kết hợp arc42 (context/constraints/decisions) và C4 (context/container/component). Tham khảo [arc42](https://docs.arc42.org/) và [C4 model](https://c4model.com/diagrams).
+Tài liệu kiến trúc chuyên cho câu hỏi về boundary, module và dữ liệu. Đọc phần liên quan; implementation và config hiện hành là nguồn xác minh cuối cùng.
 
-## 1. System context
+## System context
 
 ```mermaid
 flowchart LR
@@ -17,18 +17,11 @@ flowchart LR
     BE --> AI
 ```
 
-## 2. Container responsibilities
+Backend thực thi nghiệp vụ và quyền; frontend trình bày/gọi API; AI service xử lý khuôn mặt; MySQL lưu dữ liệu nghiệp vụ. Xác minh lại boundary với code/config khi sửa kiến trúc.
 
-| Container | Trách nhiệm | Boundary |
-|---|---|---|
-| React Frontend | UI, route guard, form, API consumption, display mapping | Không quyết định quyền bảo mật |
-| Core Backend | Auth, RBAC, nghiệp vụ, transaction, audit | Source of truth nghiệp vụ |
-| AI Face Service | Face encoding, match, anti-spoof/liveness | Không sở hữu nghiệp vụ chấm công |
-| MySQL | Persistence và integrity constraint | Không truy cập trực tiếp từ FE/AI |
+## Ghi quyết định kiến trúc
 
-## 3. Architecture decision record
-
-Mỗi quyết định quan trọng ghi theo mẫu:
+Quyết định dài hạn được ghi ở memory theo miền. Dùng cấu trúc sau khi cần lưu ADR riêng:
 
 ```markdown
 ## ADR-NNN: Tên quyết định
@@ -41,8 +34,7 @@ Mỗi quyết định quan trọng ghi theo mẫu:
 ### Security/operational impact
 ```
 
-## 4. Tài liệu liên quan
-
-- [database.md](database.md): schema, ownership, migration, data lifecycle.
-- [modules.md](modules.md): module boundaries và trách nhiệm.
-- `.agent/SEQUENCE_DIAGRAM/README.md`: luồng runtime.
+- [modules.md](modules.md): ownership và trách nhiệm giữa backend, frontend, AI service.
+- [database.md](database.md): nhóm dữ liệu, boundary tenant, integrity và migration.
+- [Sơ đồ luồng runtime](../SEQUENCE_DIAGRAM/README.md): danh mục sequence diagram và quy tắc cập nhật.
+- Quyết định lâu dài theo miền nằm trong `memory/`; hồ sơ milestone chỉ dùng khi task thuộc milestone.

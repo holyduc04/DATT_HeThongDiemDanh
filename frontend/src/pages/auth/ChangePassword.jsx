@@ -142,13 +142,23 @@ export const ChangePassword = () => {
               </div>
 
               <div className="pt-2 flex gap-3">
-                <button
-                  type="button"
-                  onClick={logout}
-                  className="flex-1 py-2.5 px-3 rounded-lg border border-slate-600 text-xs font-semibold text-slate-300 hover:bg-slate-700 transition"
-                >
-                  Đăng xuất
-                </button>
+                {mustChangePassword ? (
+                  <button
+                    type="button"
+                    onClick={logout}
+                    className="flex-1 py-2.5 px-3 rounded-lg border border-slate-600 text-xs font-semibold text-slate-300 hover:bg-slate-700 transition"
+                  >
+                    Đăng xuất
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => navigate(-1)}
+                    className="flex-1 py-2.5 px-3 rounded-lg border border-slate-600 text-xs font-semibold text-slate-300 hover:bg-slate-700 transition"
+                  >
+                    Quay lại
+                  </button>
+                )}
                 <button
                   type="submit"
                   disabled={loading}

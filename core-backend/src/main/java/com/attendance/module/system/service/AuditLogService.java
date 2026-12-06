@@ -1,7 +1,7 @@
 package com.attendance.module.system.service;
 
-import com.attendance.module.system.model.AuditLog;
 import com.attendance.module.auth.model.User;
+import com.attendance.module.system.model.AuditLog;
 import com.attendance.module.system.repository.AuditLogRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -19,14 +19,19 @@ public class AuditLogService {
             User performedBy,
             String oldValues,
             String newValues) {
-        return recordForTenant(
-                performedBy != null ? 1L : null,
-                action,
-                entityName,
-                entityId,
-                performedBy != null ? performedBy.getEmail() : null,
-                oldValues,
-                newValues);
+        String label = (performedBy != null && performedBy.getEmail() != null && !performedBy.getEmail().isBlank())
+                ? performedBy.getEmail()
+                : "SYSTEM";
+        AuditLog log = AuditLog.builder()
+                .action(action)
+                .entityName(entityName)
+                .entityId(entityId)
+                .performedByUserId(performedBy != null ? performedBy.getId() : null)
+                .performedByLabel(label)
+                .oldValues(AuditLog.normalizeJsonValue(oldValues))
+                .newValues(AuditLog.normalizeJsonValue(newValues))
+                .build();
+        return auditLogRepository.save(log);
     }
 
     public AuditLog record(
@@ -36,24 +41,15 @@ public class AuditLogService {
             String performedBy,
             String oldValues,
             String newValues) {
-        return recordForTenant(null, action, entityName, entityId, performedBy, oldValues, newValues);
-    }
-
-    private AuditLog recordForTenant(
-            Long tenantId,
-            String action,
-            String entityName,
-            Long entityId,
-            String performedBy,
-            String oldValues,
-            String newValues) {
+        String label = (performedBy != null && !performedBy.isBlank()) ? performedBy : "SYSTEM";
         AuditLog log = AuditLog.builder()
                 .action(action)
                 .entityName(entityName)
                 .entityId(entityId)
-                .performedBy(performedBy != null && !performedBy.isBlank() ? performedBy : "SYSTEM")
-                .oldValues(oldValues)
-                .newValues(newValues)
+                .performedByUserId(null)
+                .performedByLabel(label)
+                .oldValues(AuditLog.normalizeJsonValue(oldValues))
+                .newValues(AuditLog.normalizeJsonValue(newValues))
                 .build();
         return auditLogRepository.save(log);
     }

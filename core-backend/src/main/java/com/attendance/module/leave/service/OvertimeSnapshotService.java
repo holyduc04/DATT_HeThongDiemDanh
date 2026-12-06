@@ -1,10 +1,12 @@
 package com.attendance.module.leave.service;
 
 import com.attendance.enums.ApprovalStatus;
+import com.attendance.enums.EmployeeRequestType;
 import com.attendance.enums.ErrorCode;
 import com.attendance.exception.AppException;
 import com.attendance.module.attendance.model.Attendance;
-import com.attendance.module.leave.model.LeaveRequest;
+import com.attendance.module.leave.model.EmployeeRequest;
+import com.attendance.module.leave.model.EmployeeRequestPayload;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -29,27 +31,33 @@ public class OvertimeSnapshotService {
                         LocalDateTime startAt, LocalDateTime endAt, int minutes,
                         String dayType, String timeBand, long policyId) { }
 
+    private record OtEntry(EmployeeRequest request, Long otShiftId, LocalDateTime startAt, LocalDateTime endAt) { }
+
     public List<Slice> capture(LocalDate first, LocalDate last,
-                               List<Attendance> attendances, List<LeaveRequest> requests) {
+                               List<Attendance> attendances, List<EmployeeRequest> requests) {
         List<Slice> captured = new ArrayList<>();
         for (Attendance attendance : attendances) {
             if (attendance.getDate() == null || attendance.getUser() == null) continue;
             int storedMinutes = attendance.getOvertimeMinutes() == null ? 0 : attendance.getOvertimeMinutes();
             LocalDate anchor = attendance.getDate().toLocalDate();
-            List<LeaveRequest> approved = requests.stream()
+            List<OtEntry> approved = requests.stream()
                     .filter(r -> r.getStatus() == ApprovalStatus.APPROVED
-                            && "OVERTIME".equals(r.getRequestKind())
+                            && r.getRequestType() == EmployeeRequestType.OVERTIME
                             && r.getUser().getId().equals(attendance.getUser().getId())
-                            && r.getStartDate().toLocalDate().equals(anchor)
-                            && attendance.getShift() != null
-                            && attendance.getShift().getId().equals(r.getOtShiftId()))
-                    .sorted(Comparator.comparing(LeaveRequest::getOtStartAt,
+                            && r.getStartDate().toLocalDate().equals(anchor))
+                    .map(r -> {
+                        EmployeeRequestPayload.LeavePayload lp = EmployeeRequestPayload.parseLeave(r.getPayloadJson());
+                        return new OtEntry(r, lp.otShiftId(), lp.otStartLocalDateTime(), lp.otEndLocalDateTime());
+                    })
+                    .filter(e -> attendance.getShift() != null
+                            && attendance.getShift().getId().equals(e.otShiftId))
+                    .sorted(Comparator.comparing(e -> e.startAt,
                             Comparator.nullsFirst(Comparator.naturalOrder())))
                     .toList();
             if (storedMinutes == 0 && approved.isEmpty()) continue;
             if (attendance.getCheckInTime() == null || attendance.getCheckOutTime() == null
-                    || attendance.getShift() == null || attendance.getTotalHours() == null
-                    || storedMinutes < 0 || storedMinutes > attendance.getTotalHours()) {
+                    || attendance.getShift() == null || attendance.getWorkedMinutes() == null
+                    || storedMinutes < 0 || storedMinutes > attendance.getWorkedMinutes()) {
                 throw invalid("Giờ chấm công tăng ca chưa được đối soát ngày " + anchor);
             }
             LocalDateTime checkIn = attendance.getCheckInTime().toLocalDateTime();
@@ -59,13 +67,13 @@ public class OvertimeSnapshotService {
             int segmentedMinutes = 0;
             boolean carriesIntoPeriod = false;
             LocalDateTime previousEnd = null;
-            for (LeaveRequest request : approved) {
-                if (request.getOtStartAt() == null || request.getOtEndAt() == null
-                        || !request.getOtEndAt().isAfter(request.getOtStartAt())) {
+            for (OtEntry entry : approved) {
+                if (entry.startAt == null || entry.endAt == null
+                        || !entry.endAt.isAfter(entry.startAt)) {
                     throw invalid("Đơn tăng ca thiếu khoảng giờ xác thực ngày " + anchor);
                 }
-                LocalDateTime start = checkIn.isAfter(request.getOtStartAt()) ? checkIn : request.getOtStartAt();
-                LocalDateTime end = checkOut.isBefore(request.getOtEndAt()) ? checkOut : request.getOtEndAt();
+                LocalDateTime start = checkIn.isAfter(entry.startAt) ? checkIn : entry.startAt;
+                LocalDateTime end = checkOut.isBefore(entry.endAt) ? checkOut : entry.endAt;
                 if (!end.isAfter(start)) continue;
                 if (previousEnd != null && start.isBefore(previousEnd)) {
                     throw invalid("Các đơn tăng ca đã duyệt bị chồng giờ ngày " + anchor);
@@ -89,7 +97,7 @@ public class OvertimeSnapshotService {
                         String band = night ? "NIGHT" : "DAY";
                         OvertimePolicyService.Rate rate = policyService.resolve(date, band);
                         captured.add(new Slice(attendance.getUser().getId(), date, anchor,
-                                request.getId(), attendance.getId(), start, sliceEnd, minutes,
+                                entry.request.getId(), attendance.getId(), start, sliceEnd, minutes,
                                 rate.dayType(), band, rate.id()));
                     }
                     start = sliceEnd;

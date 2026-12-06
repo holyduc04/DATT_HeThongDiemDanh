@@ -1,0 +1,635 @@
+@startuml
+skinparam linetype ortho
+skinparam classAttributeIconSize 0
+
+' === Cụm 1: Tổ chức, Nhân sự và Phân quyền ===
+class Branch {
+  - id: Long
+  - branchCode: String
+  - branchName: String
+  - address: String
+  - latitude: Double
+  - longitude: Double
+  - radiusMeters: Double
+  - accuracyToleranceMeters: Double
+  - allowedIpRanges: String
+  - wifiSsid: String
+  - verificationMode: String
+  - isHeadquarters: Boolean
+  - managerId: Long
+  - status: String
+  + isWithinGeofence(lat: Double, lng: Double): Boolean
+  + isAllowedIp(ipAddress: String): Boolean
+}
+
+class Department {
+  - id: Long
+  - departmentCode: String
+  - departmentName: String
+  - domain: Enum
+  - description: String
+  - managerId: Long
+  - status: String
+  + hasDomain(domainName: String): Boolean
+  + isActive(): Boolean
+}
+
+class JobTitle {
+  - id: Long
+  - titleCode: String
+  - titleName: String
+  - level: Integer
+  - defaultRole: String
+  - description: String
+  - status: String
+  + outranks(other: JobTitle): Boolean
+}
+
+class User {
+  - id: Long
+  - employeeCode: String
+  - fullName: String
+  - email: String
+  - password: String
+  - status: String
+  - mustChangePassword: Boolean
+  - faceEncoding: String
+  - avatarPath: String
+  - phoneNumber: String
+  - personalEmail: String
+  - citizenId: String
+  - gender: String
+  - bankAccountNumber: String
+  - bankAccountName: String
+  - bankName: String
+  - bankBin: String
+  + isActive(): Boolean
+  + updateContact(phone: String, personalEmail: String): void
+  + updateBankAccount(accNo: String, accName: String, bankName: String, bankBin: String): void
+  + registerFaceSample(encoding: String, avatarPath: String): void
+}
+
+class ContractSalaryVersion {
+  - id: Long
+  - versionNumber: Integer
+  - baseSalary: BigDecimal
+  - insuranceSalary: BigDecimal
+  - allowance: BigDecimal
+  - status: String
+  - effectiveDate: LocalDate
+  - decisionReference: String
+  - proposedBy: Long
+  - approvedBy: Long
+  - approvedAt: LocalDateTime
+  + isEffectiveOn(date: LocalDate): Boolean
+  + approve(approverId: Long): void
+}
+
+class SystemRole {
+  - id: Long
+  - roleCode: String
+  - roleName: String
+  - description: String
+  - isSystemDefault: Boolean
+  + isSystemDefault(): Boolean
+}
+
+class Permission {
+  - id: Long
+  - code: String
+  - name: String
+  - module: String
+  - description: String
+  + matchesCode(permissionCode: String): Boolean
+}
+
+class UserRole {
+  - userId: Long
+  - roleId: Long
+  + isAssignedTo(targetRoleId: Long): Boolean
+}
+
+class RolePermission {
+  - roleId: Long
+  - permissionId: Long
+  - scopeType: Enum
+  + getDefaultScopeType(): String
+}
+
+class DomainPermission {
+  - id: Long
+  - domain: Enum
+  - scopeType: Enum
+  - description: String
+  + appliesToDomain(targetDomain: String): Boolean
+}
+
+class PermissionGrant {
+  - id: Long
+  - sourceType: Enum
+  - scopeType: Enum
+  - scopeKey: String
+  - status: Enum
+  - validFrom: LocalDateTime
+  - validTo: LocalDateTime
+  - createdAt: LocalDateTime
+  + isEffectiveAt(time: LocalDateTime): Boolean
+  + coversDepartment(deptId: Long): Boolean
+  + coversBranch(targetBranchId: Long): Boolean
+  + revoke(): void
+}
+
+' === Cụm 2: Lịch làm việc, Ca kíp và Ngày lễ ===
+class Shift {
+  - id: Long
+  - shiftCode: String
+  - shiftName: String
+  - startTime: LocalTime
+  - endTime: LocalTime
+  - breakStartTime: LocalTime
+  - breakEndTime: LocalTime
+  - breakDurationMinutes: Integer
+  - isOvernight: Boolean
+  - nightAllowancePercent: Double
+  - isSplitShift: Boolean
+  - status: String
+  + getStandardWorkMinutes(): Integer
+  + isOvernightShift(): Boolean
+  + isActive(): Boolean
+}
+
+class DepartmentShiftCapacity {
+  - id: Long
+  - maxSlots: Integer
+  + isUnlimited(): Boolean
+  + canAcceptMore(currentAssigned: Integer): Boolean
+}
+
+class UserShiftSchedule {
+  - id: Long
+  - scheduleDate: LocalDate
+  - note: String
+  - assignedBy: Long
+  + isOnDate(targetDate: LocalDate): Boolean
+  + belongsToDepartment(deptId: Long): Boolean
+}
+
+class CalendarException {
+  - id: Long
+  - title: String
+  - dayType: Enum
+  - startDate: LocalDate
+  - endDate: LocalDate
+  - totalDays: Integer
+  - payMultiplier: BigDecimal
+  - isRecurringYearly: Boolean
+  - description: String
+  - status: String
+  + coversDate(date: LocalDate): Boolean
+  + isCompensatoryWorkday(): Boolean
+  + isPublicHoliday(): Boolean
+}
+
+' === Cụm 3: Chấm công và Bảng công kỳ ===
+class Attendance {
+  - id: Long
+  - workDate: LocalDate
+  - checkInTime: LocalDateTime
+  - checkOutTime: LocalDateTime
+  - status: Enum
+  - workedMinutes: Integer
+  - overtimeMinutes: Integer
+  - nightMinutes: Integer
+  - note: String
+  + calculateWorkedMinutes(): Integer
+  + isLate(): Boolean
+  + isRemotePending(): Boolean
+}
+
+class AttendanceLog {
+  - id: Long
+  - eventType: Enum
+  - eventTime: LocalDateTime
+  - verifyMethod: Enum
+  - latitude: Double
+  - longitude: Double
+  - ipAddress: String
+  - snapshotPath: String
+  + isCheckIn(): Boolean
+  + isVerifiedAtBranch(): Boolean
+}
+
+class TimesheetPeriod {
+  - id: Long
+  - year: Integer
+  - month: Integer
+  - currentRevision: Integer
+  - status: Enum
+  - contentHash: String
+  - lockedAt: LocalDateTime
+  - lockedBy: Long
+  - reopenReason: String
+  + isLocked(): Boolean
+  + lock(lockerId: Long, hash: String): void
+  + reopenForAdjustment(reason: String): void
+}
+
+class TimesheetDeptConfirmation {
+  - id: Long
+  - revisionNumber: Integer
+  - status: Enum
+  - confirmedBy: Long
+  - confirmedAt: LocalDateTime
+  - note: String
+  + confirm(managerId: Long): void
+  + rejectByHr(reason: String): void
+  + isConfirmed(): Boolean
+}
+
+class TimesheetLine {
+  - id: Long
+  - revisionNumber: Integer
+  - nominalWorkdays: Integer
+  - standardHours: BigDecimal
+  - actualHours: BigDecimal
+  - paidHours: BigDecimal
+  - unpaidHours: BigDecimal
+  - unpaidLeaveWorkdays: Integer
+  - leaveDays: BigDecimal
+  - overtimeHours: BigDecimal
+  - lateMinutes: Integer
+  - earlyMinutes: Integer
+  + getPaidWorkRatio(): BigDecimal
+  + hasUnpaidAbsence(): Boolean
+}
+
+' === Cụm 4: Đơn từ, Phê duyệt và Quỹ phép năm ===
+class LeaveType {
+  - id: Long
+  - typeCode: String
+  - typeName: String
+  - isPaid: Boolean
+  - salaryRate: BigDecimal
+  - deductAnnualLeave: Boolean
+  - requiresAttachment: Boolean
+  - maxDaysAllowed: Integer
+  - approvalTiers: Integer
+  - status: String
+  + deductsFromAnnualQuota(): Boolean
+  + isActive(): Boolean
+}
+
+class AnnualLeavePeriod {
+  - id: Long
+  - leaveYear: Integer
+  - grantedDays: Integer
+  - carryoverDays: Integer
+  - adjustmentDays: Integer
+  - entitlementBasis: String
+  - certifiedBy: Long
+  - certifiedAt: LocalDateTime
+  - sourceNote: String
+  + getTotalEntitlement(): Integer
+  + isCertified(): Boolean
+}
+
+class EmployeeRequest {
+  - id: Long
+  - requestType: Enum
+  - startDate: LocalDate
+  - endDate: LocalDate
+  - reason: String
+  - attachmentPath: String
+  - isPostPayroll: Boolean
+  - payloadJson: String
+  - status: Enum
+  - createdAt: LocalDateTime
+  - updatedAt: LocalDateTime
+  + isPending(): Boolean
+  + canBeCancelled(): Boolean
+  + cancel(): void
+}
+
+class LeaveRequestDay {
+  - id: Long
+  - leaveDate: LocalDate
+  - payType: Enum
+  - countsAgainstPeriod: Boolean
+  + isDeductingQuota(): Boolean
+  + isUnpaid(): Boolean
+}
+
+class ApprovalDecision {
+  - id: Long
+  - decision: Enum
+  - reason: String
+  - createdAt: LocalDateTime
+  + isApproved(): Boolean
+}
+
+' === Cụm 5: Tiền lương, Bảo hiểm, Tạm ứng và Lệnh chi ===
+class CompensationRule {
+  - id: Long
+  - ruleType: Enum
+  - ruleName: String
+  - effectiveFrom: LocalDate
+  - effectiveTo: LocalDate
+  - decisionReference: String
+  - rulePayload: String
+  - status: Enum
+  - approvedBy: Long
+  - approvedAt: LocalDateTime
+  + isEffectiveOn(date: LocalDate): Boolean
+  + isApproved(): Boolean
+}
+
+class InsuranceEnrollment {
+  - id: Long
+  - contractType: Enum
+  - nationality: String
+  - isRetired: Boolean
+  - participatesBhxh: Boolean
+  - participatesBhyt: Boolean
+  - participatesBhtn: Boolean
+  - insuranceBasisOverride: BigDecimal
+  - declarationYear: Integer
+  - declarationMonth: Integer
+  - effectiveFrom: LocalDate
+  - effectiveTo: LocalDate
+  - decisionReference: String
+  - status: Enum
+  - approvedBy: Long
+  + isEligibleForMandatoryInsurance(): Boolean
+  + isActiveOn(date: LocalDate): Boolean
+}
+
+class PayrollRun {
+  - id: Long
+  - timesheetRevisionNumber: Integer
+  - runType: Enum
+  - runNo: Integer
+  - state: Enum
+  - contentHash: String
+  - makerId: Long
+  - checkerId: Long
+  - hrConfirmerId: Long
+  - approverId: Long
+  - verifiedAt: LocalDateTime
+  - hrConfirmedAt: LocalDateTime
+  - approvedAt: LocalDateTime
+  - rejectionReason: String
+  - createdAt: LocalDateTime
+  + isAdjustmentRun(): Boolean
+  + canApprove(): Boolean
+  + invalidate(reason: String): void
+}
+
+class PayrollLine {
+  - id: Long
+  - baseSalary: BigDecimal
+  - allowance: BigDecimal
+  - otSalary: BigDecimal
+  - insuranceBasis: BigDecimal
+  - employeeInsurance: BigDecimal
+  - employerInsurance: BigDecimal
+  - personalIncomeTax: BigDecimal
+  - deductions: BigDecimal
+  - advanceAmount: BigDecimal
+  - netSalary: BigDecimal
+  - deltaAmount: BigDecimal
+  - currency: String
+  - policyInputSha256: String
+  + calculateNetSalary(): BigDecimal
+  + requiresRecovery(): Boolean
+}
+
+class SalaryAdvance {
+  - id: Long
+  - year: Integer
+  - month: Integer
+  - amount: BigDecimal
+  - reason: String
+  - status: Enum
+  - approvedBy: Long
+  - approvedAt: LocalDateTime
+  - rejectionReason: String
+  - createdAt: LocalDateTime
+  + isDeductibleInPayroll(): Boolean
+  + isApproved(): Boolean
+}
+
+class BankDisbursementOrder {
+  - id: Long
+  - orderCode: String
+  - orderType: Enum
+  - bankProvider: String
+  - totalAmount: BigDecimal
+  - totalRecipients: Integer
+  - payloadHash: String
+  - digitalSignature: String
+  - createdBy: Long
+  - signedBy: Long
+  - signedAt: LocalDateTime
+  - status: Enum
+  - createdAt: LocalDateTime
+  + isSigned(): Boolean
+  + verifySignature(): Boolean
+}
+
+class DisbursementItem {
+  - id: Long
+  - direction: Enum
+  - amount: BigDecimal
+  - currency: String
+  - recipientName: String
+  - recipientAccountName: String
+  - recipientBankName: String
+  - recipientAccountLast4: String
+  - recipientAccountHash: String
+  - attemptNo: Integer
+  - status: Enum
+  - bankTransactionId: String
+  - bankEventId: String
+  - evidenceReference: String
+  - evidencePayloadHash: String
+  - failureReason: String
+  - reconciledBy: Long
+  - reconciledAt: LocalDateTime
+  + isSettled(): Boolean
+  + isRecoveryItem(): Boolean
+}
+
+' === Cụm 6: Quy chế nội bộ và Trợ lý ảo Chatbot ===
+class Policy {
+  - id: Long
+  - title: String
+  - category: String
+  - summary: String
+  - content: String
+  - attachmentUrl: String
+  - attachmentName: String
+  - fileType: String
+  - visibility: Enum
+  - effectiveFrom: LocalDate
+  - effectiveTo: LocalDate
+  - isActive: Boolean
+  - updatedBy: Long
+  - createdAt: LocalDateTime
+  + isEffectiveOn(date: LocalDate): Boolean
+  + isPublic(): Boolean
+}
+
+class PolicyKnowledgeChunk {
+  - id: Long
+  - sectionCode: String
+  - title: String
+  - chunkContent: String
+  - contentHash: String
+  - embeddingProvider: String
+  - embeddingDimension: Integer
+  - tokenEstimate: Integer
+  - lifecycleStage: Enum
+  - clusterNamespace: String
+  - isActive: Boolean
+  + isSearchable(): Boolean
+  + supersedeBy(newerChunkId: Long): void
+}
+
+class ChatConversation {
+  - id: String
+  - focusJson: String
+  - createdAt: LocalDateTime
+  - updatedAt: LocalDateTime
+  + updateFocus(focusPayload: String): void
+}
+
+class ChatTurn {
+  - id: Long
+  - userMessage: String
+  - botReply: String
+  - createdAt: LocalDateTime
+  + matchesKeyword(keyword: String): Boolean
+}
+
+class ChatbotActionJob {
+  - id: Long
+  - trackingId: String
+  - actionType: String
+  - payload: String
+  - status: Enum
+  - errorMessage: String
+  - retryCount: Integer
+  - maxRetries: Integer
+  - nextRetryAt: LocalDateTime
+  - createdAt: LocalDateTime
+  + canRetry(): Boolean
+  + markCompleted(requestId: Long): void
+}
+
+' === Cụm 7: Cấu hình hệ thống và Nhật ký kiểm toán ===
+class SystemMetadata {
+  - id: Long
+  - configGroup: String
+  - configKey: String
+  - configName: String
+  - configValue: String
+  - dataType: String
+  - description: String
+  - isSystem: Boolean
+  - updatedAt: LocalDateTime
+  + getNumericValue(): Double
+  + restoreDefault(defaultValue: String): void
+}
+
+class AuditLog {
+  - id: Long
+  - action: String
+  - entityName: String
+  - entityId: Long
+  - performedByLabel: String
+  - oldValues: String
+  - newValues: String
+  - createdAt: LocalDateTime
+  + matchesEntity(name: String, id: Long): Boolean
+}
+
+' === MỐI QUAN HỆ GIỮA CÁC LỚP (64 quan hệ) ===
+' Cụm 1: Tổ chức, Nhân sự và Phân quyền
+Branch "1" o-- "0..*" Department : chứa >
+Branch "0..1" -- "0..*" Branch : quản lý chi nhánh con >
+Department "0..1" -- "0..*" Department : quản lý phòng con >
+Branch "1" o-- "0..*" User : có nhân sự >
+Department "0..1" o-- "0..*" User : gồm nhân viên >
+JobTitle "0..1" -- "0..*" User : gán cho >
+User "1" *-- "0..*" ContractSalaryVersion : có lịch sử lương >
+User "1" *-- "0..*" UserRole : nắm giữ >
+SystemRole "1" -- "0..*" UserRole : được gán trong >
+SystemRole "1" *-- "0..*" RolePermission : cấu hình >
+Permission "1" -- "0..*" RolePermission : xuất hiện trong >
+Permission "1" -- "0..*" DomainPermission : ánh xạ vào >
+User "1" *-- "0..*" PermissionGrant : sở hữu >
+Permission "1" -- "0..*" PermissionGrant : được cấp trong >
+Branch "0..1" -- "0..*" PermissionGrant : giới hạn chi nhánh >
+Department "0..1" -- "0..*" PermissionGrant : giới hạn phòng ban >
+
+' Cụm 2: Lịch làm việc, Ca kíp và Ngày lễ
+Department "1" *-- "0..*" DepartmentShiftCapacity : đặt định biên >
+Shift "1" -- "0..*" DepartmentShiftCapacity : giới hạn suất trong >
+User "1" -- "0..*" UserShiftSchedule : có lịch làm việc >
+Shift "1" -- "0..*" UserShiftSchedule : áp dụng cho >
+Department "1" -- "0..*" UserShiftSchedule : ghi nhận phân ca >
+Policy "0..1" -- "0..*" CalendarException : ban hành >
+
+' Cụm 3: Chấm công và Bảng công kỳ
+User "1" -- "0..*" Attendance : thực hiện chấm công >
+Shift "0..1" -- "0..*" Attendance : áp dụng cho >
+Attendance "1" *-- "0..*" AttendanceLog : ghi nhận lượt quẹt >
+Branch "0..1" -- "0..*" AttendanceLog : xác định vị trí quẹt tại >
+TimesheetPeriod "1" *-- "0..*" TimesheetDeptConfirmation : gồm xác nhận phòng >
+TimesheetPeriod "1" *-- "0..*" TimesheetLine : tổng hợp dòng công >
+Department "1" -- "0..*" TimesheetDeptConfirmation : xác nhận công trong >
+User "1" -- "0..*" TimesheetLine : có tổng hợp công >
+Department "1" -- "0..*" TimesheetLine : chụp phòng ban trong >
+
+' Cụm 4: Đơn từ, Phê duyệt và Quỹ phép năm
+User "1" -- "0..*" AnnualLeavePeriod : sở hữu quỹ phép >
+User "1" -- "0..*" EmployeeRequest : gửi đơn từ >
+LeaveType "0..1" -- "0..*" EmployeeRequest : phân loại chế độ cho >
+Attendance "0..1" -- "0..*" EmployeeRequest : đối chiếu giải trình trong >
+EmployeeRequest "1" *-- "0..*" LeaveRequestDay : phân bổ ngày nghỉ >
+AnnualLeavePeriod "0..1" -- "0..*" LeaveRequestDay : khấu trừ quỹ qua >
+EmployeeRequest "1" *-- "0..*" ApprovalDecision : ghi nhận duyệt >
+User "1" -- "0..*" ApprovalDecision : thực hiện phê duyệt >
+
+' Cụm 5: Tiền lương, Bảo hiểm, Tạm ứng và Lệnh chi
+Branch "0..1" -- "0..*" CompensationRule : áp dụng lương vùng cho >
+JobTitle "0..1" -- "0..*" CompensationRule : áp dụng phụ cấp cho >
+User "1" -- "0..*" InsuranceEnrollment : đăng ký bảo hiểm >
+TimesheetPeriod "1" -- "0..*" PayrollRun : cung cấp kỳ công cho >
+PayrollRun "0..1" -- "0..*" PayrollRun : làm kỳ gốc điều chỉnh cho >
+PayrollRun "1" *-- "0..*" PayrollLine : chứa phiếu lương >
+User "1" -- "0..*" PayrollLine : nhận phiếu lương >
+ContractSalaryVersion "1" -- "0..*" PayrollLine : cấp căn cứ lương cho >
+User "1" -- "0..*" SalaryAdvance : đề nghị tạm ứng >
+CompensationRule "1" -- "0..*" SalaryAdvance : giới hạn hạn mức cho >
+PayrollRun "0..1" -- "0..*" BankDisbursementOrder : phát sinh lệnh chi >
+BankDisbursementOrder "1" *-- "0..*" DisbursementItem : gồm khoản chi >
+User "1" -- "0..*" DisbursementItem : là người thụ hưởng >
+PayrollLine "0..1" -- "0..*" DisbursementItem : tất toán qua >
+SalaryAdvance "0..1" -- "0..*" DisbursementItem : giải ngân qua >
+
+' Cụm 6: Quy chế nội bộ và Trợ lý ảo Chatbot
+Department "0..1" -- "0..*" Policy : giới hạn phòng xem >
+Permission "0..1" -- "0..*" Policy : yêu cầu quyền xem >
+User "1" -- "0..*" Policy : soạn thảo >
+Policy "1" *-- "0..*" PolicyKnowledgeChunk : phân mảnh tri thức >
+PolicyKnowledgeChunk "0..1" -- "0..*" PolicyKnowledgeChunk : thay thế lát cắt cũ >
+User "1" *-- "0..*" ChatConversation : sở hữu phiên hội thoại >
+ChatConversation "1" *-- "0..*" ChatTurn : gồm lượt hỏi đáp >
+User "1" -- "0..*" ChatbotActionJob : khởi tạo tác vụ >
+ChatbotActionJob "0..*" -- "0..1" EmployeeRequest : tạo kết quả đơn >
+
+' Cụm 7: Cấu hình hệ thống và Nhật ký kiểm toán
+User "0..1" -- "0..*" AuditLog : thực hiện thao tác >
+
+@enduml

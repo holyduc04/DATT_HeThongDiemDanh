@@ -2,6 +2,9 @@ package com.attendance.module.auth.model;
 
 import com.attendance.enums.AccountStatus;
 import com.attendance.enums.UserRole;
+import com.attendance.module.chatbot.engine.schema.EntitySchema;
+import com.attendance.module.chatbot.engine.schema.SchemaField;
+import com.attendance.module.chatbot.engine.subject.EntityType;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.persistence.*;
 import lombok.*;
@@ -9,8 +12,6 @@ import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
 import java.sql.Timestamp;
-import java.util.HashSet;
-import java.util.Set;
 
 @Entity
 @Table(name = "job_titles")
@@ -20,15 +21,22 @@ import java.util.Set;
 @NoArgsConstructor
 @AllArgsConstructor
 @JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
+@EntitySchema(
+        type = EntityType.JOB_TITLE,
+        name = "Chức danh",
+        aliases = {"chức danh", "vị trí", "chức vụ", "vị trí công việc", "job title"}
+)
 public class JobTitle {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @SchemaField(label = "Mã chức danh", aliases = {"mã", "ký hiệu"}, isPublic = true)
     @Column(name = "title_code", unique = true, nullable = false, length = 50)
     private String titleCode;
 
+    @SchemaField(label = "Tên chức danh", aliases = {"tên chức danh", "tên vị trí"}, isPublic = true)
     @Column(name = "title_name", nullable = false)
     private String titleName;
 
@@ -40,17 +48,9 @@ public class JobTitle {
     @Column(name = "default_role", nullable = false, length = 50)
     private String defaultRole = UserRole.STAFF.value();
 
+    @SchemaField(label = "Mô tả công việc", aliases = {"mô tả", "nhiệm vụ"}, isPublic = true)
     @Column(name = "description", length = 500)
     private String description;
-
-    @ManyToMany(fetch = FetchType.LAZY)
-    @JoinTable(
-            name = "job_title_permissions",
-            joinColumns = @JoinColumn(name = "job_title_id"),
-            inverseJoinColumns = @JoinColumn(name = "permission_id")
-    )
-    @Builder.Default
-    private Set<Permission> permissions = new HashSet<>();
 
     @Builder.Default
     @Column(name = "status", nullable = false, length = 50)

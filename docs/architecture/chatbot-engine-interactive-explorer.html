@@ -1,0 +1,1912 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kiến Trúc Tổng Quát Chatbot Engine — Bản Nháp Hội Tụ 2 Nhịp & Data-Flow Explorer</title>
+  <style>
+    :root {
+      --bg-dark: #0b1020;
+      --bg-panel: #131b31;
+      --bg-card: #1a2442;
+      --bg-card-hover: #223056;
+      --bg-code: #0d1326;
+      --border: #2a3966;
+      --border-active: #38bdf8;
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --accent-blue: #38bdf8;
+      --accent-indigo: #818cf8;
+      --accent-emerald: #34d399;
+      --accent-amber: #fbbf24;
+      --accent-rose: #fb7185;
+      --accent-purple: #c084fc;
+      --font-sans: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: 'Cascadia Code', 'Fira Code', Consolas, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background: var(--bg-dark);
+      color: var(--text-main);
+      font-family: var(--font-sans);
+      line-height: 1.5;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Header */
+    .top-header {
+      background: linear-gradient(90deg, #0f172a 0%, #1e1b4b 50%, #0f172a 100%);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .brand-title {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-badge {
+      background: linear-gradient(135deg, #0284c7, #6366f1);
+      color: #fff;
+      font-weight: 700;
+      font-size: 13px;
+      padding: 5px 11px;
+      border-radius: 6px;
+      letter-spacing: 0.4px;
+      box-shadow: 0 2px 10px rgba(56, 189, 248, 0.25);
+    }
+
+    .brand-title h1 {
+      font-size: 18px;
+      font-weight: 700;
+      color: #fff;
+    }
+
+    .brand-title p {
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+
+    .metrics-pill-bar {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .metric-pill {
+      background: rgba(26, 36, 66, 0.85);
+      border: 1px solid var(--border);
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .metric-pill strong {
+      color: var(--accent-emerald);
+      font-family: var(--font-mono);
+    }
+
+    /* Scenario & Playback Bar */
+    .control-bar {
+      background: var(--bg-panel);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .scenario-tabs {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 8px;
+    }
+
+    .scenario-btn {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      color: var(--text-main);
+      padding: 9px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      text-align: left;
+      transition: all 0.18s ease;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .scenario-btn:hover {
+      background: var(--bg-card-hover);
+      border-color: #475569;
+    }
+
+    .scenario-btn.active {
+      background: rgba(56, 189, 248, 0.14);
+      border-color: var(--accent-blue);
+      box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35);
+    }
+
+    .scenario-btn .sc-tag {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--accent-blue);
+    }
+
+    .scenario-btn .sc-title {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #fff;
+    }
+
+    .playback-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding-top: 4px;
+      border-top: 1px dashed rgba(148, 163, 184, 0.2);
+    }
+
+    .utterance-box {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: var(--bg-code);
+      border: 1px solid var(--border);
+      padding: 7px 14px;
+      border-radius: 8px;
+      flex: 1;
+      min-width: 280px;
+    }
+
+    .utterance-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: var(--accent-amber);
+      white-space: nowrap;
+    }
+
+    .utterance-text {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: #fff;
+    }
+
+    .action-buttons {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      color: var(--text-main);
+      padding: 7px 14px;
+      border-radius: 6px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn:hover:not(:disabled) {
+      background: var(--bg-card-hover);
+      border-color: var(--accent-blue);
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #0284c7, #2563eb);
+      border-color: #38bdf8;
+      color: #fff;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: linear-gradient(135deg, #0369a1, #1d4ed8);
+    }
+
+    .step-counter {
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      background: var(--bg-code);
+      border: 1px solid var(--border);
+      padding: 6px 12px;
+      border-radius: 6px;
+      color: var(--accent-blue);
+    }
+
+    /* Main Workspace Grid */
+    .workspace {
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      gap: 16px;
+      padding: 16px 24px;
+      flex: 1;
+    }
+
+    @media (max-width: 1180px) {
+      .workspace {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .left-column, .right-column {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .panel {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+
+    .panel-header {
+      background: rgba(15, 23, 42, 0.65);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .panel-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .panel-subtitle {
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
+    .panel-body {
+      padding: 14px 16px;
+    }
+
+    /* 6 Architecture Blocks Pipeline */
+    .pipeline-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+    }
+
+    @media (max-width: 780px) {
+      .pipeline-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .arch-block {
+      background: var(--bg-card);
+      border: 1.5px solid var(--border);
+      border-radius: 9px;
+      padding: 12px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .arch-block:hover {
+      background: var(--bg-card-hover);
+      transform: translateY(-1px);
+    }
+
+    .arch-block.visited {
+      border-color: rgba(52, 211, 153, 0.55);
+      background: rgba(16, 185, 129, 0.07);
+    }
+
+    .arch-block.current {
+      border-color: var(--accent-blue);
+      background: rgba(56, 189, 248, 0.14);
+      box-shadow: 0 0 16px rgba(56, 189, 248, 0.25);
+    }
+
+    .arch-block.skipped {
+      opacity: 0.48;
+      border-style: dashed;
+    }
+
+    .arch-block.selected-inspect {
+      outline: 2px solid var(--accent-amber);
+      outline-offset: 1px;
+    }
+
+    .block-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .block-num {
+      font-size: 11px;
+      font-weight: 700;
+      font-family: var(--font-mono);
+      padding: 2px 7px;
+      border-radius: 4px;
+      background: rgba(56, 189, 248, 0.15);
+      color: var(--accent-blue);
+    }
+
+    .block-status-badge {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 99px;
+      font-family: var(--font-mono);
+    }
+
+    .status-idle { background: rgba(148, 163, 184, 0.15); color: var(--text-muted); }
+    .status-running { background: rgba(56, 189, 248, 0.2); color: var(--accent-blue); }
+    .status-done { background: rgba(52, 211, 153, 0.2); color: var(--accent-emerald); }
+    .status-skip { background: rgba(251, 191, 36, 0.15); color: var(--accent-amber); }
+
+    .block-name {
+      font-size: 13px;
+      font-weight: 700;
+      color: #fff;
+    }
+
+    .block-classes {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--accent-indigo);
+      word-break: break-word;
+    }
+
+    .block-desc {
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
+    /* 4 Checkpoints Strip */
+    .checkpoints-strip {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    @media (max-width: 780px) {
+      .checkpoints-strip {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+
+    .checkpoint-card {
+      background: var(--bg-code);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 11px;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+
+    .checkpoint-card:hover {
+      border-color: var(--accent-purple);
+    }
+
+    .checkpoint-card.active-gate {
+      border-color: var(--accent-emerald);
+      background: rgba(52, 211, 153, 0.1);
+    }
+
+    .checkpoint-card.triggered-alert {
+      border-color: var(--accent-rose);
+      background: rgba(251, 113, 133, 0.12);
+    }
+
+    .cp-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--accent-purple);
+      margin-bottom: 3px;
+    }
+
+    .cp-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: #fff;
+    }
+
+    .cp-state {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--text-muted);
+      margin-top: 3px;
+    }
+
+    /* TurnDraftBoard Scratchpad Visualizer */
+    .board-meta-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 12px;
+      padding: 8px 12px;
+      background: var(--bg-code);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .board-meta-item {
+      font-size: 12px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .code-tag {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: 600;
+    }
+
+    .tag-direct { background: rgba(52, 211, 153, 0.18); color: var(--accent-emerald); }
+    .tag-situational { background: rgba(251, 191, 36, 0.2); color: var(--accent-amber); }
+    .tag-open { background: rgba(148, 163, 184, 0.2); color: #cbd5e1; }
+    .tag-primary { background: rgba(56, 189, 248, 0.22); color: var(--accent-blue); }
+    .tag-sealed { background: rgba(52, 211, 153, 0.22); color: var(--accent-emerald); }
+    .tag-unauth { background: rgba(251, 113, 133, 0.22); color: var(--accent-rose); }
+
+    .slots-container {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(235px, 1fr));
+      gap: 10px;
+    }
+
+    .slot-card {
+      background: var(--bg-card);
+      border: 1.5px solid var(--border);
+      border-radius: 8px;
+      padding: 11px;
+      cursor: pointer;
+      transition: all 0.18s ease;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .slot-card:hover {
+      background: var(--bg-card-hover);
+      border-color: var(--accent-blue);
+    }
+
+    .slot-card.state-OPEN {
+      border-color: #475569;
+    }
+
+    .slot-card.state-PRIMARY_FILLED {
+      border-color: var(--accent-blue);
+      background: rgba(56, 189, 248, 0.08);
+    }
+
+    .slot-card.state-SEALED {
+      border-color: var(--accent-emerald);
+      background: rgba(16, 185, 129, 0.08);
+    }
+
+    .slot-card.outcome-UNAUTHORIZED_FULL {
+      border-color: var(--accent-rose);
+      background: rgba(251, 113, 133, 0.09);
+    }
+
+    .slot-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .slot-id {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 700;
+      color: #fff;
+    }
+
+    .slot-row {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      display: flex;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .slot-row span.val {
+      font-family: var(--font-mono);
+      color: var(--text-main);
+      font-weight: 600;
+    }
+
+    .slot-evidence-preview {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      background: var(--bg-code);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      padding: 6px 8px;
+      border-radius: 5px;
+      color: #cbd5e1;
+      max-height: 76px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+    }
+
+    /* Right Column: Deep Inspector & RAM Structures */
+    .inspector-tabs {
+      display: flex;
+      gap: 6px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+
+    .insp-tab {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      padding: 5px 11px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .insp-tab.active {
+      background: rgba(56, 189, 248, 0.16);
+      border-color: var(--accent-blue);
+      color: #fff;
+    }
+
+    .step-banner {
+      background: linear-gradient(90deg, rgba(56, 189, 248, 0.15), rgba(99, 102, 241, 0.1));
+      border-left: 3px solid var(--accent-blue);
+      padding: 10px 12px;
+      border-radius: 6px;
+      margin-bottom: 12px;
+    }
+
+    .step-banner h3 {
+      font-size: 14px;
+      color: #fff;
+      margin-bottom: 3px;
+    }
+
+    .step-banner p {
+      font-size: 12.5px;
+      color: #cbd5e1;
+    }
+
+    .io-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    @media (max-width: 680px) {
+      .io-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .code-box {
+      background: var(--bg-code);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      overflow: hidden;
+    }
+
+    .code-box-header {
+      background: rgba(26, 36, 66, 0.7);
+      border-bottom: 1px solid var(--border);
+      padding: 5px 10px;
+      font-size: 11px;
+      font-weight: 700;
+      font-family: var(--font-mono);
+      color: var(--accent-blue);
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .code-box pre {
+      padding: 10px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: #e2e8f0;
+      overflow-x: auto;
+      max-height: 220px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    /* RAM Structures Grid */
+    .ram-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+    }
+
+    @media (max-width: 680px) {
+      .ram-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .ram-card {
+      background: var(--bg-code);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 10px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .ram-card:hover {
+      border-color: var(--accent-indigo);
+    }
+
+    .ram-card h4 {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--accent-indigo);
+      margin-bottom: 4px;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .ram-card pre {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: #cbd5e1;
+      white-space: pre-wrap;
+      max-height: 115px;
+      overflow-y: auto;
+    }
+
+    .final-reply-box {
+      background: rgba(16, 185, 129, 0.08);
+      border: 1px solid rgba(52, 211, 153, 0.4);
+      border-radius: 8px;
+      padding: 12px;
+      margin-top: 10px;
+    }
+
+    .final-reply-box h4 {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--accent-emerald);
+      margin-bottom: 6px;
+    }
+
+    .final-reply-content {
+      font-size: 13px;
+      color: #fff;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Header -->
+  <header class="top-header">
+    <div class="brand-title">
+      <span class="brand-badge">6 KHỐI + BẢN NHÁP 2 NHỊP</span>
+      <div>
+        <h1>Kiến Trúc Tổng Quát Chatbot Engine &amp; Luồng Dữ Liệu Tương Tác</h1>
+        <p>Thao tác từng bước để quan sát dữ liệu biến đổi qua 6 Khối, Vòng lặp Bản Nháp 2 Nhịp (OPEN &rarr; PRIMARY_FILLED &rarr; SEALED), 4 Chốt Kiểm Chứng &amp; RAM Index</p>
+      </div>
+    </div>
+    <div class="metrics-pill-bar">
+      <div class="metric-pill">Router RAM: <strong>&lt; 1ms</strong></div>
+      <div class="metric-pill">Offline Fast-Path: <strong>&lt; 35ms (0 LLM)</strong></div>
+      <div class="metric-pill">Online Single-Pass: <strong>1 lượt LLM (~80% câu)</strong></div>
+      <div class="metric-pill">Hội tụ Tình huống/Chạm biên: <strong>Tối đa 2 Nhịp</strong></div>
+    </div>
+  </header>
+
+  <!-- Scenario Selection & Playback Controls -->
+  <section class="control-bar">
+    <div class="scenario-tabs" id="scenarioTabs"></div>
+    <div class="playback-row">
+      <div class="utterance-box">
+        <span class="utterance-label" id="currentRoleBadge">ROLE_EMPLOYEE</span>
+        <span class="utterance-text" id="currentUtteranceText"></span>
+      </div>
+      <div class="action-buttons">
+        <button class="btn" id="btnPrev" onclick="prevStep()">&larr; Lùi bước</button>
+        <button class="btn btn-primary" id="btnNext" onclick="nextStep()">Chạy bước tiếp &rarr;</button>
+        <button class="btn" id="btnAuto" onclick="toggleAutoPlay()">&#9654; Tự động chạy</button>
+        <button class="btn" id="btnReset" onclick="resetScenario()">&#8634; Đặt lại</button>
+        <span class="step-counter" id="stepCounter">Bước 1 / 5</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Main Interactive Workspace -->
+  <main class="workspace">
+    <!-- Left Column: 6 Blocks + 4 Checkpoints + 2-Pass TurnDraftBoard -->
+    <div class="left-column">
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">Sơ Đồ 6 Khối Kiến Trúc &amp; 4 Chốt Kiểm Chứng (Click vào từng khối để xem bên trong)</div>
+          <div class="panel-subtitle" id="routeDecisionBadge">Đích: ONLINE</div>
+        </div>
+        <div class="panel-body">
+          <div class="pipeline-grid" id="blocksGrid"></div>
+          <div class="checkpoints-strip" id="checkpointsGrid"></div>
+        </div>
+      </div>
+
+      <!-- 2-Pass TurnDraftBoard / DraftSlot[0..N-1] Visualizer -->
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">Bản Nháp Hội Tụ 2 Nhịp (TurnDraftBoard &mdash; while (hasUnsealedSlots() &amp;&amp; pass &lt;= 2))</div>
+          <div class="panel-subtitle">Click vào từng Ô Nháp (DraftSlot) để xem JSON trạng thái</div>
+        </div>
+        <div class="panel-body">
+          <div class="board-meta-bar" id="boardMetaBar"></div>
+          <div class="slots-container" id="slotsContainer"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right Column: Deep Data-Flow Inspector & RAM Memory State -->
+    <div class="right-column">
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title" id="inspectorTitle">Chi Tiết Luồng Dữ Liệu &amp; Biến Đổi Bên Trong</div>
+          <div class="panel-subtitle" id="inspectorClassBadge">PolicyChatService &rarr; ChatbotExecutionRouter</div>
+        </div>
+        <div class="panel-body">
+          <div class="step-banner">
+            <h3 id="stepBannerTitle"></h3>
+            <p id="stepBannerDesc"></p>
+          </div>
+          <div class="io-grid">
+            <div class="code-box">
+              <div class="code-box-header">
+                <span>1. DỮ LIỆU ĐẦU VÀO (INPUT PAYLOAD)</span>
+                <span id="inputTypeTag">JSON</span>
+              </div>
+              <pre id="inputPayloadPre"></pre>
+            </div>
+            <div class="code-box">
+              <div class="code-box-header">
+                <span>2. KẾT QUẢ BIẾN ĐỔI (OUTPUT / STATE)</span>
+                <span id="outputTypeTag">JSON</span>
+              </div>
+              <pre id="outputPayloadPre"></pre>
+            </div>
+          </div>
+          <div class="code-box">
+            <div class="code-box-header">
+              <span>3. LOGIC XỬ LÝ BÊN TRONG &amp; THUẬT TOÁN THỰC THI</span>
+              <span>Java Core Engine</span>
+            </div>
+            <pre id="internalLogicPre"></pre>
+          </div>
+          <div class="final-reply-box" id="finalReplyBox">
+            <h4>Phản Hồi Cuối Cùng Trả Về Người Dùng (ChatResponse.reply)</h4>
+            <div class="final-reply-content" id="finalReplyContent"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- In-Memory (RAM) Data Structures Inspector -->
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">Trạng Thái Các Cấu Trúc Dữ Liệu Trên RAM (Live RAM Snapshot)</div>
+          <div class="panel-subtitle">Write-Behind &amp; Write-Through O(1)</div>
+        </div>
+        <div class="panel-body">
+          <div class="ram-grid" id="ramGrid"></div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const ARCH_BLOCKS = [
+      {
+        id: "B1",
+        num: "KHỐI 1",
+        name: "Cửa Vào, Bộ Nhớ Đa Lượt & Router",
+        classes: "PolicyChatService • ConversationEntityMemory • ChatbotExecutionRouter",
+        desc: "Đọc RAM cache lịch sử (< 0.1ms), bắt tín hiệu Bác bỏ (Explicit / Implicit <= 60s), quyết định đích thực thi duy nhất: OFFLINE hoặc ONLINE."
+      },
+      {
+        id: "B2",
+        num: "KHỐI 2",
+        name: "Bản Nháp Hội Tụ 2 Nhịp",
+        classes: "TurnDraftBoard • DraftSlot[0..N-1] • SlotSealState • InquiryResolutionMode",
+        desc: "Quản lý các ô nháp OPEN -> PRIMARY_FILLED -> SEALED. Khóa sổ sớm (Fast Seal) ở Nhịp 1 cho câu tra cứu thẳng; mở Nhịp 2 cho câu tình huống/chạm biên."
+      },
+      {
+        id: "B3",
+        num: "KHỐI 3",
+        name: "Động Cơ Bằng Chứng Gốc (Nhịp 1)",
+        classes: "QueryPlanExecutor • PolicyEmbeddingService • GenericActionOrchestrator",
+        desc: "Chạy song song trên Virtual Threads: Truy vấn CSDL trục dọc, Hybrid Policy RAG 3 tầng (BM25 + Vector + RRF) và Máy trạng thái đơn từ."
+      },
+      {
+        id: "B4",
+        num: "KHỐI 4",
+        name: "Bồi Phụ Thuộc Theo Tín Hiệu (Nhịp 2)",
+        classes: "SituationalContextResolver • ActionRegistry • DataScopeService",
+        desc: "Lột vỏ từ nhiễu giả định nối chủ đề lượt trước từ ConversationEntityMemory & tra động ActionRegistry đính kèm ActionContract hợp lệ (< 1ms)."
+      },
+      {
+        id: "B5",
+        num: "KHỐI 5",
+        name: "Lắp Ghép & Grounded Reasoning 3 Tầng",
+        classes: "StructuredTemplateRenderer • UnifiedAgentOrchestrator • LearnedResponseRenderer",
+        desc: "Ghép Multi-Block cắt outro trung gian (Single-Pass) hoặc tổng hợp theo Grounded Reasoning 3 tầng (Ground Truth -> Applied Reasoning -> Action Guidance)."
+      },
+      {
+        id: "B6",
+        num: "KHỐI 6",
+        name: "Tự Học Ngầm @Async & RAM Index",
+        classes: "AsyncLearningListener • ToolRecipeDistiller • ResponseStyleDistiller • StyleBucketRegistry",
+        desc: "Scrub PII, tự học Exemplar + mảnh câu trả lời ở nền (0ms block user), Write-Through lên ExemplarMemoryIndex 2 tầng & cây StyleBucketRegistry."
+      }
+    ];
+
+    const CHECKPOINTS = [
+      {
+        id: "CP1",
+        code: "CHỐT KIỂM CHỨNG 1",
+        title: "Định Vị Thực Thể & Thời Gian",
+        detail: "SubjectPipelineResolver + EntitySchemaRegistry + TimeWindow"
+      },
+      {
+        id: "CP2",
+        code: "CHỐT KIỂM CHỨNG 2",
+        title: "Zero-Oracle RBAC Gate",
+        detail: "Kiểm quyền DataScopeService trước kiểm rỗng; chặn quyền -> Fast Seal Nhịp 1"
+      },
+      {
+        id: "CP3",
+        code: "CHỐT KIỂM CHỨNG 3",
+        title: "Bồi Ngữ Cảnh & ActionRegistry",
+        detail: "Chỉ chạy ở Nhịp 2 khi SITUATIONAL_MODE hoặc chạm biên (LEAVE_BALANCE == 0)"
+      },
+      {
+        id: "CP4",
+        code: "CHỐT KIỂM CHỨNG 4",
+        title: "Single-Pass vs 3-Tier Reasoning",
+        detail: "DIRECT_MODE cắt non step 0 (1 LLM); SITUATIONAL_MODE tổng hợp 3 tầng ở step 1"
+      }
+    ];
+
+    const SCENARIOS = [
+      {
+        id: "sc1",
+        tag: "Kịch bản 1 • Single-Pass (80%)",
+        title: "Tra cứu đơn: Fast Seal ở Nhịp 1 (1 lượt LLM)",
+        role: "ROLE_EMPLOYEE (Lê Hoàng Nam, id=10)",
+        utterance: "Cho tôi xin thông tin liên hệ của Nguyễn Minh Anh",
+        target: "ONLINE (NEW_OR_UNLEARNED_QUERY)",
+        mode: "DIRECT_MODE",
+        executedPasses: 1,
+        finalReply: "Dưới đây là thông tin liên hệ của Nguyễn Minh Anh:\n- Email công vụ: ceo@demo.local\n- Chức vụ: Tổng Giám đốc\n- **Chi nhánh:** Trụ sở chính\n\nBạn cần hỗ trợ thêm gì không?",
+        steps: [
+          {
+            activeBlock: "B1",
+            visitedBlocks: ["B1"],
+            skippedBlocks: [],
+            activeCheckpoints: [],
+            alertCheckpoints: [],
+            bannerTitle: "Bước 1/4: Cửa Vào & ChatbotExecutionRouter điều hướng (< 0.2ms)",
+            bannerDesc: "Kiểm tra RAM cache hội thoại, bộ phát hiện bác bỏ và tra ExemplarMemoryIndex 2 tầng. Câu hỏi mới chưa có trong RAM Index nên điều hướng sang ONLINE.",
+            inspectorClass: "PolicyChatService.chatInternal() -> ChatbotExecutionRouter.decide()",
+            inputPayload: {
+              conversationId: "conv-101",
+              userId: 10,
+              userMessage: "Cho tôi xin thông tin liên hệ của Nguyễn Minh Anh",
+              activeActionSessionCmd: false,
+              publicPolicyCacheHit: false
+            },
+            outputPayload: {
+              target: "ONLINE",
+              reason: "NEW_OR_UNLEARNED_QUERY",
+              matchedExemplarId: null,
+              rejectionTriggered: false,
+              routerLatencyUs: 42
+            },
+            internalLogic: "1. ConversationReplyComposer.socialReply(msg) -> null (không phải câu chào xã giao)\n2. ChatbotExecutionRouter.isExplicitRejection(msg) -> false\n3. ChatbotExemplarService.findVerifiedFastPath(msg, 0.92) -> Optional.empty()\n4. Quyết định: ExecutionTarget.ONLINE (reason = NEW_OR_UNLEARNED_QUERY)",
+            slots: [
+              {
+                slotId: "c1",
+                orderIndex: 0,
+                domainType: "DATABASE_QUERY",
+                entityOrTopic: "USER",
+                sealState: "OPEN",
+                sealedAtPass: 0,
+                sealReason: "Đang chờ Nhịp 1",
+                blockOutcome: "PENDING",
+                hitBoundaryState: false,
+                evidence: "(Ô nháp vừa khởi tạo trên TurnDraftBoard)"
+              }
+            ]
+          },
+          {
+            activeBlock: "B3",
+            visitedBlocks: ["B1", "B2", "B3"],
+            skippedBlocks: [],
+            activeCheckpoints: ["CP1", "CP2"],
+            alertCheckpoints: [],
+            bannerTitle: "Bước 2/4: Nhịp 1 (Pass 1) — Thực thi QueryPlanExecutor & Chốt Kiểm Chứng 1, 2",
+            bannerDesc: "Online Model ở step 0 gọi execute_structured_query kèm responseTemplate. QueryPlanExecutor định vị Nguyễn Minh Anh (Chốt 1) và kiểm quyền danh bạ công vụ PUBLIC (Chốt 2).",
+            inspectorClass: "StructuredQueryTool.execute() -> QueryPlanExecutor.execute()",
+            inputPayload: {
+              tool: "execute_structured_query",
+              entity: "USER",
+              origin: "EXPLICIT_NAME",
+              targetName: "Nguyễn Minh Anh",
+              aspects: ["USER.fullName", "USER.email", "USER.jobTitle"],
+              responseTemplate: {
+                hasDataTemplate: {
+                  intro: "Dưới đây là thông tin liên hệ của {{USER.fullName}}:",
+                  clauses: {
+                    "USER.email": "Email công vụ: {{USER.email}}",
+                    "USER.jobTitle": "Chức vụ: {{USER.jobTitle}}"
+                  },
+                  outro: "Bạn cần hỗ trợ thêm gì không?"
+                },
+                noDataTemplate: { emptyText: "Chưa tìm thấy thông tin của {{TARGET_NAME}}." }
+              }
+            },
+            outputPayload: {
+              resolutionStatus: "ANSWER",
+              matchingUserIds: [99],
+              unauthorizedUserIds: [],
+              extractedFacts: {
+                "USER.fullName": "Nguyễn Minh Anh",
+                "USER.email": "ceo@demo.local",
+                "USER.jobTitle": "Tổng Giám đốc",
+                "BRANCH.name": "Trụ sở chính"
+              }
+            },
+            internalLogic: "1. Chốt 1 (Entity Grounding): Định vị chính xác User#99 (Nguyễn Minh Anh).\n2. Chốt 2 (RBAC Gate): Họ tên, Email công vụ, Chức danh, Chi nhánh là danh bạ công vụ PUBLIC -> Cho phép 100%.\n3. Điền bằng chứng vào DraftSlot[c1] -> chuyển trạng thái OPEN -> PRIMARY_FILLED.",
+            slots: [
+              {
+                slotId: "c1",
+                orderIndex: 0,
+                domainType: "DATABASE_QUERY",
+                entityOrTopic: "USER",
+                sealState: "PRIMARY_FILLED",
+                sealedAtPass: 0,
+                sealReason: "Vừa nạp xong bằng chứng gốc Nhịp 1",
+                blockOutcome: "HAS_DATA",
+                hitBoundaryState: false,
+                evidence: "- Họ và tên: Nguyễn Minh Anh\n- Email công vụ: ceo@demo.local\n- Chức danh: Tổng Giám đốc\n- Chi nhánh: Trụ sở chính"
+              }
+            ]
+          },
+          {
+            activeBlock: "B2",
+            visitedBlocks: ["B1", "B2", "B3", "B5"],
+            skippedBlocks: ["B4"],
+            activeCheckpoints: ["CP1", "CP2", "CP4"],
+            alertCheckpoints: [],
+            bannerTitle: "Bước 3/4: Khóa Sổ Sớm (Fast Seal ngay Nhịp 1) & Zero-Fact-Loss Render",
+            bannerDesc: "Câu hỏi thuộc DIRECT_MODE và không chạm trạng thái biên (!hitBoundaryState). DraftSlot[c1] đóng dấu SEALED ngay ở Nhịp 1 (bỏ qua Nhịp 2) và cắt non Single-Pass ở step 0!",
+            inspectorClass: "TurnDraftBoard.convergeSlot() -> StructuredTemplateRenderer.renderBlock()",
+            inputPayload: {
+              resolutionMode: "DIRECT_MODE",
+              hitBoundaryState: false,
+              requiresContextualPolicyEnrichment: false,
+              pass: 1
+            },
+            outputPayload: {
+              sealState: "SEALED",
+              sealedAtPass: 1,
+              sealReason: "DIRECT_FAST_SEAL_PASS_1",
+              requiresGroundedReasoningSynthesis: false,
+              llmCallsCount: 1,
+              zeroFactLossAppended: "- **Chi nhánh:** Trụ sở chính"
+            },
+            internalLogic: "1. DraftSlot.canFastSealAtPass1(DIRECT_MODE) == true -> Đóng dấu SEALED ở Pass 1, thoát vòng lặp while (hasUnsealedSlots() && pass <= 2).\n2. StructuredTemplateRenderer điền clauses[USER.email, USER.jobTitle] và phát hiện Model quên khai báo BRANCH.name -> Tự động nối thêm '- **Chi nhánh:** Trụ sở chính' (Zero-Fact-Loss)!\n3. Chốt 4: UnifiedAgentOrchestrator trả kết quả ngay ở step 0 (chỉ tốn đúng 1 lượt gọi LLM).",
+            slots: [
+              {
+                slotId: "c1",
+                orderIndex: 0,
+                domainType: "DATABASE_QUERY",
+                entityOrTopic: "USER",
+                sealState: "SEALED",
+                sealedAtPass: 1,
+                sealReason: "DIRECT_FAST_SEAL_PASS_1",
+                blockOutcome: "HAS_DATA",
+                hitBoundaryState: false,
+                evidence: "Dưới đây là thông tin liên hệ của Nguyễn Minh Anh:\n- Email công vụ: ceo@demo.local\n- Chức vụ: Tổng Giám đốc\n- **Chi nhánh:** Trụ sở chính"
+              }
+            ]
+          },
+          {
+            activeBlock: "B6",
+            visitedBlocks: ["B1", "B2", "B3", "B5", "B6"],
+            skippedBlocks: ["B4"],
+            activeCheckpoints: ["CP1", "CP2", "CP4"],
+            alertCheckpoints: [],
+            bannerTitle: "Bước 4/4: Tự Học Ngầm @Async & Write-Through Lên RAM Index (0ms block user)",
+            bannerDesc: "Sau khi trả HTTP response, AsyncLearningListener scrub tên riêng thành <PERSON>, bật is_verified=true (AUTO_VERIFY=1) và ghi thẳng lên ExemplarMemoryIndex + StyleBucketRegistry.",
+            inspectorClass: "AsyncLearningListener -> ToolRecipeDistiller & ResponseStyleDistiller",
+            inputPayload: {
+              rawQuery: "Cho tôi xin thông tin liên hệ của Nguyễn Minh Anh",
+              scrubbedPattern: "cho tôi xin thông tin liên hệ của <PERSON>",
+              singlePassClean: true
+            },
+            outputPayload: {
+              exemplarId: 101,
+              isVerified: true,
+              memoryIndexTier1Key: "cho tôi xin thông tin liên hệ của <person>",
+              styleBucketsUpserted: [
+                "BUCKET:USER:HAS_DATA:INTRO",
+                "BUCKET:USER:HAS_DATA:CLAUSE|ASPECT=USER.email|OP=ASK",
+                "BUCKET:USER:HAS_DATA:CLAUSE|ASPECT=USER.jobTitle|OP=ASK",
+                "BUCKET:USER:HAS_DATA:OUTRO"
+              ]
+            },
+            internalLogic: "1. PrivacyEntityScrubber thay 'Nguyễn Minh Anh' -> '<PERSON>'.\n2. ToolRecipeDistiller dựng StructuredQueryPlan chuẩn, lưu DB và gọi ChatbotExemplarService.upsertInMemoryIndex().\n3. ResponseStyleDistiller biên dịch từng mảnh qua CompiledTemplate.compile() (0-regex) và nạp vào cây StyleBucketRegistry trong RAM.",
+            slots: [
+              {
+                slotId: "c1",
+                orderIndex: 0,
+                domainType: "DATABASE_QUERY",
+                entityOrTopic: "USER",
+                sealState: "SEALED",
+                sealedAtPass: 1,
+                sealReason: "DIRECT_FAST_SEAL_PASS_1",
+                blockOutcome: "HAS_DATA",
+                hitBoundaryState: false,
+                evidence: "Dưới đây là thông tin liên hệ của Nguyễn Minh Anh:\n- Email công vụ: ceo@demo.local\n- Chức vụ: Tổng Giám đốc\n- **Chi nhánh:** Trụ sở chính"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        id: "sc2",
+        tag: "Kịch bản 2 • Câu ghép + Zero-Oracle RBAC",
+        title: "Câu ghép 3 nội dung: Có dữ liệu + Rỗng + Chặn quyền",
+        role: "ROLE_EMPLOYEE (Lê Hoàng Nam, id=10)",
+        utterance: "Chấm công hôm nay, lịch ngày mai và lương của Nguyễn Minh Anh",
+        target: "ONLINE (3 Parallel Tool Calls on Virtual Threads)",
+        mode: "DIRECT_MODE",
+        executedPasses: 1,
+        finalReply: "1. Chấm công hôm nay:\n- Trạng thái: Đã check-in lúc 08:05 (đúng giờ)\n\n2. Lịch làm việc ngày mai: Hiện chưa có ca làm việc nào được phân công cho Lê Hoàng Nam.\n\nBạn không có quyền truy cập thông tin lương ngoài phạm vi được cấp phép.",
+        steps: [
+          {
+            activeBlock: "B2",
+            visitedBlocks: ["B1", "B2"],
+            skippedBlocks: [],
+            activeCheckpoints: [],
+            alertCheckpoints: [],
+            bannerTitle: "Bước 1/3: Mở 3 Ô Nháp Song Song (DraftSlot[0..2]) Trên TurnDraftBoard",
+            bannerDesc: "Online Model tách câu ghép thành 3 ToolCall chạy song song trên Virtual Threads (chatbotParallelExecutor tự truyền SecurityContext + conversationId).",
+            inspectorClass: "UnifiedAgentOrchestrator -> ToolExecutionContext.beginCall(callId, orderIndex)",
+            inputPayload: {
+              parallelCalls: [
+                { callId: "c0", orderIndex: 0, entity: "ATTENDANCE", origin: "SELF", question: "chấm công hôm nay của tôi" },
+                { callId: "c1", orderIndex: 1, entity: "SHIFT", origin: "SELF", timeScope: "TOMORROW", question: "lịch ngày mai" },
+                { callId: "c2", orderIndex: 2, entity: "PAYROLL", origin: "EXPLICIT_NAME", targetName: "Nguyễn Minh Anh", question: "lương của Nguyễn Minh Anh" }
+              ]
+            },
+            outputPayload: {
+              virtualThreadPropagation: "SecurityContext + conversationId propagated 100%",
+              openedSlots: ["c0 (order=0, OPEN)", "c1 (order=1, OPEN)", "c2 (order=2, OPEN)"]
+            },
+            internalLogic: "Mỗi Virtual Thread con được gắn CallMeta(callId, orderIndex) độc lập trong ThreadLocal và mở 1 DraftSlot tương ứng trên TurnDraftBoard.",
+            slots: [
+              { slotId: "c0", orderIndex: 0, domainType: "DATABASE_QUERY", entityOrTopic: "ATTENDANCE", sealState: "OPEN", sealedAtPass: 0, sealReason: "Đang chạy Virtual Thread #0", blockOutcome: "PENDING", hitBoundaryState: false, evidence: "(Đang truy vấn chấm công hôm nay...)" },
+              { slotId: "c1", orderIndex: 1, domainType: "DATABASE_QUERY", entityOrTopic: "SHIFT", sealState: "OPEN", sealedAtPass: 0, sealReason: "Đang chạy Virtual Thread #1", blockOutcome: "PENDING", hitBoundaryState: false, evidence: "(Đang truy vấn lịch phân ca ngày mai...)" },
+              { slotId: "c2", orderIndex: 2, domainType: "DATABASE_QUERY", entityOrTopic: "PAYROLL", sealState: "OPEN", sealedAtPass: 0, sealReason: "Đang chạy Virtual Thread #2", blockOutcome: "PENDING", hitBoundaryState: false, evidence: "(Đang kiểm tra quyền xem lương User#99...)" }
+            ]
+          },
+          {
+            activeBlock: "B3",
+            visitedBlocks: ["B1", "B2", "B3"],
+            skippedBlocks: ["B4"],
+            activeCheckpoints: ["CP1", "CP2"],
+            alertCheckpoints: ["CP2"],
+            bannerTitle: "Bước 2/3: Nhịp 1 & Chốt Kiểm Chứng 2 (Zero-Oracle RBAC Gate Trước Kiểm Rỗng)",
+            bannerDesc: "Ô c0 có dữ liệu (HAS_DATA), ô c1 rỗng (EMPTY_RESULT), ô c2 bị chặn quyền (UNAUTHORIZED_FULL). Chốt 2 cắt bỏ hoàn toàn tên Nguyễn Minh Anh & số lương 50 triệu, Fast Seal cả 3 ô ngay ở Nhịp 1!",
+            inspectorClass: "StructuredTemplateRenderer.renderBlock() -> DraftSlot.tryFastSealAtPass1()",
+            inputPayload: {
+              rawCoreResults: {
+                c0: "- **Trạng thái chấm công:** Đã check-in lúc 08:05 (đúng giờ)",
+                c1: "Không tìm thấy ca làm việc ngày mai.",
+                c2: "Bạn không có quyền xem lương của nhân viên Nguyễn Minh Anh (50.000.000 VNĐ)."
+              }
+            },
+            outputPayload: {
+              c0_outcome: "HAS_DATA -> SEALED (Pass 1)",
+              c1_outcome: "EMPTY_RESULT (dùng noDataTemplate) -> SEALED (Pass 1)",
+              c2_outcome: "UNAUTHORIZED_FULL (Zero-Oracle Neutral Message) -> SEALED (Pass 1)",
+              leakedTargetNameOrSalary: false
+            },
+            internalLogic: "1. Chốt 2 (RBAC Gate): Xét quyền TRƯỚC khi xét rỗng trên ô c2 -> Phát hiện UNAUTHORIZED_FULL.\n2. Thay thế toàn bộ câu trả lời ô c2 bằng thông điệp trung tính Zero-Oracle: 'Bạn không có quyền truy cập thông tin lương ngoài phạm vi được cấp phép.' (Không lộ tên Nguyễn Minh Anh, không xác nhận bản ghi lương tồn tại, đặt templateSpec = null để cấm tự học).\n3. Cả 3 ô đều thỏa canFastSealAtPass1() -> Đóng dấu SEALED ở Nhịp 1.",
+            slots: [
+              { slotId: "c0", orderIndex: 0, domainType: "DATABASE_QUERY", entityOrTopic: "ATTENDANCE", sealState: "SEALED", sealedAtPass: 1, sealReason: "DIRECT_FAST_SEAL_PASS_1", blockOutcome: "HAS_DATA", hitBoundaryState: false, evidence: "1. Chấm công hôm nay:\n- Trạng thái: Đã check-in lúc 08:05 (đúng giờ)" },
+              { slotId: "c1", orderIndex: 1, domainType: "DATABASE_QUERY", entityOrTopic: "SHIFT", sealState: "SEALED", sealedAtPass: 1, sealReason: "DIRECT_FAST_SEAL_PASS_1", blockOutcome: "EMPTY_RESULT", hitBoundaryState: false, evidence: "2. Lịch làm việc ngày mai: Hiện chưa có ca làm việc nào được phân công cho Lê Hoàng Nam." },
+              { slotId: "c2", orderIndex: 2, domainType: "DATABASE_QUERY", entityOrTopic: "PAYROLL", sealState: "SEALED", sealedAtPass: 1, sealReason: "SAFETY_BYPASS_FAST_SEAL_PASS_1", blockOutcome: "UNAUTHORIZED_FULL", hitBoundaryState: false, evidence: "Bạn không có quyền truy cập thông tin lương ngoài phạm vi được cấp phép." }
+            ]
+          },
+          {
+            activeBlock: "B5",
+            visitedBlocks: ["B1", "B2", "B3", "B5", "B6"],
+            skippedBlocks: ["B4"],
+            activeCheckpoints: ["CP1", "CP2", "CP4"],
+            alertCheckpoints: ["CP2"],
+            bannerTitle: "Bước 3/3: Ghép Multi-Block Đúng Thứ Tự Gốc, Cắt Outro Trung Gian & Học Độc Lập",
+            bannerDesc: "StructuredTemplateRenderer.assembleBlocks() sắp xếp theo orderIndex (0 -> 1 -> 2), cắt bỏ câu chúc 'Chúc bạn làm việc hiệu quả!' để không lệch tông với câu từ chối quyền. Khối 6 chỉ học ô c0 & c1, bỏ qua ô c2.",
+            inspectorClass: "StructuredTemplateRenderer.assembleBlocks() & AsyncLearningListener",
+            inputPayload: {
+              orderedBlocks: ["c0 (order=0, HAS_DATA)", "c1 (order=1, EMPTY_RESULT)", "c2 (order=2, UNAUTHORIZED_FULL)"],
+              anySafetyBlock: true
+            },
+            outputPayload: {
+              intermediateOutroStripped: "Đã cắt 'Chúc bạn làm việc hiệu quả!' của ô c0",
+              learnedBlocks: ["ATTENDANCE (HAS_DATA)", "SHIFT (EMPTY_RESULT)"],
+              ignoredSafetyBlocks: ["PAYROLL (UNAUTHORIZED_FULL)"]
+            },
+            internalLogic: "1. Dù Virtual Thread c0 hoàn thành trễ hơn c1, assembleBlocks() vẫn sắp xếp theo orderIndex 0 -> 1 -> 2.\n2. Vì anySafetyBlock == true (có ô c2 bị chặn quyền), hệ thống cắt toàn bộ outro chúc mừng để đảm bảo văn phong nghiêm túc, chuẩn mực.\n3. AsyncLearningListener chỉ chưng cất khuôn của ô c0 và c1 vào StyleBucketRegistry; tuyệt đối không học câu chặn quyền của ô c2.",
+            slots: [
+              { slotId: "c0", orderIndex: 0, domainType: "DATABASE_QUERY", entityOrTopic: "ATTENDANCE", sealState: "SEALED", sealedAtPass: 1, sealReason: "DIRECT_FAST_SEAL_PASS_1", blockOutcome: "HAS_DATA", hitBoundaryState: false, evidence: "1. Chấm công hôm nay:\n- Trạng thái: Đã check-in lúc 08:05 (đúng giờ)" },
+              { slotId: "c1", orderIndex: 1, domainType: "DATABASE_QUERY", entityOrTopic: "SHIFT", sealState: "SEALED", sealedAtPass: 1, sealReason: "DIRECT_FAST_SEAL_PASS_1", blockOutcome: "EMPTY_RESULT", hitBoundaryState: false, evidence: "2. Lịch làm việc ngày mai: Hiện chưa có ca làm việc nào được phân công cho Lê Hoàng Nam." },
+              { slotId: "c2", orderIndex: 2, domainType: "DATABASE_QUERY", entityOrTopic: "PAYROLL", sealState: "SEALED", sealedAtPass: 1, sealReason: "SAFETY_BYPASS_FAST_SEAL_PASS_1", blockOutcome: "UNAUTHORIZED_FULL", hitBoundaryState: false, evidence: "Bạn không có quyền truy cập thông tin lương ngoài phạm vi được cấp phép." }
+            ]
+          }
+        ]
+      },
+      {
+        id: "sc3",
+        tag: "Kịch bản 3 • Tình huống nối tiếp (Nhịp 2)",
+        title: "Câu giả định: 'Nếu sau 15 phút này mà chưa điểm danh thì sao?'",
+        role: "ROLE_EMPLOYEE (Lê Hoàng Nam, id=10)",
+        utterance: "Nếu sau 15 phút này mà chưa điểm danh thì sao?",
+        target: "ONLINE / OFFLINE 2-Pass Convergence",
+        mode: "SITUATIONAL_MODE",
+        executedPasses: 2,
+        finalReply: "Theo Quy chế chấm công 2026 (Hiệu lực: 01/11/2026 | Mục: Điều 4 - Xử lý đi muộn & quên chấm công):\n- Thời gian linh hoạt đầu giờ tối đa là 15 phút đầu ca. Nếu sau 15 phút này hệ thống vẫn chưa ghi nhận điểm danh, ca làm việc đó sẽ bị tính là đi muộn hoặc thiếu dữ liệu chấm công.\n\nHướng xử lý gợi ý (từ danh mục tác vụ hệ thống): Trong trường hợp chưa kịp điểm danh, quên chấm công, lỗi thiết bị hoặc đi muộn có lý do chính đáng, bạn có thể tạo **Đơn giải trình chấm công** (`CREATE_ATTENDANCE_EXPLANATION`) để gửi người quản lý phê duyệt.",
+        steps: [
+          {
+            activeBlock: "B1",
+            visitedBlocks: ["B1", "B2"],
+            skippedBlocks: [],
+            activeCheckpoints: [],
+            alertCheckpoints: [],
+            bannerTitle: "Bước 1/4: Phát Hiện Chế Độ SITUATIONAL_MODE & Đại Từ Chỉ Định '15 phút này'",
+            bannerDesc: "Lượt 1 trong ConversationEntityMemory vừa hỏi 'Thời gian linh hoạt đầu giờ khi chấm công là bao lâu?'. Ở Lượt 2, SituationalContextResolver phát hiện cấu trúc 'Nếu... thì sao' và đại từ '15 phút này'.",
+            inspectorClass: "SituationalContextResolver.classifyResolutionMode()",
+            inputPayload: {
+              previousTurnInRAM: {
+                userMessage: "Thời gian linh hoạt đầu giờ khi chấm công là bao lâu?",
+                botReply: "Theo [VĂN BẢN: \"Quy chế chấm công 2026\"], thời gian linh hoạt đầu giờ là 15 phút đầu ca."
+              },
+              currentMessage: "Nếu sau 15 phút này mà chưa điểm danh thì sao?"
+            },
+            outputPayload: {
+              resolutionMode: "SITUATIONAL_MODE",
+              hasContextualCarryOverCue: true,
+              detectedCue: "15 phút này"
+            },
+            internalLogic: "TurnDraftBoard được khởi tạo ở chế độ SITUATIONAL_MODE. Khi ở SITUATIONAL_MODE hoặc có đại từ nối tiếp quy chế, ô nháp sẽ KHÔNG Fast Seal ở Nhịp 1 mà bắt buộc đi qua Nhịp 2.",
+            slots: [
+              { slotId: "policy-0", orderIndex: 0, domainType: "POLICY_RAG", entityOrTopic: "POLICY", sealState: "OPEN", sealedAtPass: 0, sealReason: "Mở ô nháp Policy RAG", blockOutcome: "PENDING", hitBoundaryState: false, evidence: "(Chờ Nhịp 1 tìm kiếm quy chế...)" }
+            ]
+          },
+          {
+            activeBlock: "B3",
+            visitedBlocks: ["B1", "B2", "B3"],
+            skippedBlocks: [],
+            activeCheckpoints: ["CP1", "CP2"],
+            alertCheckpoints: [],
+            bannerTitle: "Bước 2/4: Nhịp 1 (Pass 1) — Câu Hỏi Tỉnh Lược Thiếu Chủ Đề Nên Chưa Khóa Sổ",
+            bannerDesc: "Ở Nhịp 1, truy vấn thô 'sau 15 phút này mà chưa điểm danh' bị nhiễu bởi từ giả định và thiếu chủ đề 'thời gian linh hoạt đầu giờ'. Ô policy-0 chuyển sang PRIMARY_FILLED và giữ mở để vào Nhịp 2.",
+            inspectorClass: "PolicySearchTool.execute() [Pass 1]",
+            inputPayload: {
+              pass: 1,
+              rawSearchQuery: "sau 15 phút này mà chưa điểm danh",
+              threshold: 0.55
+            },
+            outputPayload: {
+              sealState: "PRIMARY_FILLED",
+              canFastSealAtPass1: false,
+              requiresContextualPolicyEnrichment: true
+            },
+            internalLogic: "1. DraftSlot[policy-0] chuyển từ OPEN -> PRIMARY_FILLED.\n2. Do boardMode == SITUATIONAL_MODE và requiresContextualPolicyEnrichment == true, tryFastSealAtPass1() trả về false.\n3. Vòng lặp while (hasUnsealedSlots() && pass <= 2) tự động bước sang Nhịp 2 (pass = 2).",
+            slots: [
+              { slotId: "policy-0", orderIndex: 0, domainType: "POLICY_RAG", entityOrTopic: "POLICY", sealState: "PRIMARY_FILLED", sealedAtPass: 0, sealReason: "Chờ Nhịp 2 bồi ngữ cảnh lượt trước & ActionRegistry", blockOutcome: "EMPTY_RESULT", hitBoundaryState: false, evidence: "(Chưa khóa sổ: cần bồi chủ đề từ lượt 1 trong ConversationEntityMemory)" }
+            ]
+          },
+          {
+            activeBlock: "B4",
+            visitedBlocks: ["B1", "B2", "B3", "B4"],
+            skippedBlocks: [],
+            activeCheckpoints: ["CP1", "CP2", "CP3"],
+            alertCheckpoints: [],
+            bannerTitle: "Bước 3/4: Nhịp 2 (Pass 2) — Lột Vỏ Giả Định, Nối Chủ Đề Lượt 1 & Tra Động ActionRegistry",
+            bannerDesc: "SituationalContextResolver lột bỏ 'Nếu', 'này', 'mà', 'thì sao', nối chủ đề 'Thời gian linh hoạt đầu giờ khi chấm công Quy chế chấm công 2026' từ RAM để tìm trúng Điều 4, đồng thời đính kèm CREATE_ATTENDANCE_EXPLANATION.",
+            inspectorClass: "SituationalContextResolver.resolveContextualPolicyQuery() & resolveAuthorizedActionSupport()",
+            inputPayload: {
+              pass: 2,
+              rawQuery: "Nếu sau 15 phút này mà chưa điểm danh thì sao?",
+              carriedTurn1Topic: "Thời gian linh hoạt đầu giờ khi chấm công là bao lâu Quy chế chấm công 2026"
+            },
+            outputPayload: {
+              cleanedQuery: "sau 15 phút chưa điểm danh",
+              resolvedContextualQuery: "sau 15 phút chưa điểm danh Thời gian linh hoạt đầu giờ khi chấm công là bao lâu Quy chế chấm công 2026 quy định thời gian làm việc thời gian linh hoạt đầu giờ chấm công đi muộn xử lý vi phạm",
+              ragMatchedChunk: "Điều 4 - Xử lý đi muộn & quên chấm công (score = 0.89)",
+              matchedAuthorizedActions: ["CREATE_ATTENDANCE_EXPLANATION (Đơn giải trình chấm công)"],
+              sealState: "SEALED (sealedAtPass = 2, reason = CONTEXTUAL_CARRY_OVER_PASS_2)"
+            },
+            internalLogic: "1. Phụ thuộc ngữ cảnh: Lột từ nhiễu giả định + nối chủ đề lượt 1 từ ConversationEntityMemory -> Hybrid RAG tìm trúng ngay Điều 4 (0.89 >= 0.55).\n2. Phụ thuộc hành động (Chốt 3): Tra ActionRegistry.getAuthorizedContracts(user, dataScopeService) -> Khớp Domain ATTENDANCE + token 'điểm danh/chấm công' -> Đính kèm CREATE_ATTENDANCE_EXPLANATION.\n3. Đóng dấu SEALED ở Nhịp 2.",
+            slots: [
+              { slotId: "policy-0", orderIndex: 0, domainType: "POLICY_RAG", entityOrTopic: "POLICY", sealState: "SEALED", sealedAtPass: 2, sealReason: "CONTEXTUAL_CARRY_OVER_PASS_2", blockOutcome: "HAS_DATA", hitBoundaryState: false, evidence: "--- [VĂN BẢN: \"Quy chế chấm công 2026\" | HIỆU LỰC: 01/11/2026 | MỤC: Điều 4] ---\nQuá 15 phút thời gian linh hoạt đầu giờ mà chưa điểm danh tính là đi muộn/thiếu chấm công.\n\n+ Hướng xử lý gợi ý: Đơn giải trình chấm công (CREATE_ATTENDANCE_EXPLANATION)" }
+            ]
+          },
+          {
+            activeBlock: "B5",
+            visitedBlocks: ["B1", "B2", "B3", "B4", "B5"],
+            skippedBlocks: [],
+            activeCheckpoints: ["CP1", "CP2", "CP3", "CP4"],
+            alertCheckpoints: [],
+            bannerTitle: "Bước 4/4: Chốt Kiểm Chứng 4 — Tổng Hợp Theo Grounded Reasoning 3 Tầng",
+            bannerDesc: "Khi toàn bộ ô đạt SEALED ở Nhịp 2, câu trả lời được tổng hợp theo đúng 3 tầng: (1) Ground Truth Điều 4 -> (2) Suy luận áp dụng hệ quả sau 15 phút -> (3) Gợi ý tạo Đơn giải trình chấm công.",
+            inspectorClass: "UnifiedAgentOrchestrator / PolicyChatService",
+            inputPayload: {
+              tier1_GroundTruth: "Quy chế chấm công 2026 - Điều 4 (15 phút linh hoạt đầu giờ)",
+              tier2_AppliedReasoning: "Sau 15 phút chưa điểm danh -> ghi nhận đi muộn hoặc thiếu dữ liệu chấm công",
+              tier3_ActionGuidance: "CREATE_ATTENDANCE_EXPLANATION (Đơn giải trình chấm công)"
+            },
+            outputPayload: {
+              allSlotsSealed: true,
+              executedPasses: 2,
+              sourcesCount: 1
+            },
+            internalLogic: "Đảm bảo 100% không bịa số tiền phạt ngoài văn bản, giải thích rõ hệ quả logic từ điều khoản hiện có và chỉ gợi ý đúng loại đơn nhân viên có quyền tạo trong ActionRegistry.",
+            slots: [
+              { slotId: "policy-0", orderIndex: 0, domainType: "POLICY_RAG", entityOrTopic: "POLICY", sealState: "SEALED", sealedAtPass: 2, sealReason: "CONTEXTUAL_CARRY_OVER_PASS_2", blockOutcome: "HAS_DATA", hitBoundaryState: false, evidence: "--- [VĂN BẢN: \"Quy chế chấm công 2026\" | HIỆU LỰC: 01/11/2026 | MỤC: Điều 4] ---\nQuá 15 phút thời gian linh hoạt đầu giờ mà chưa điểm danh tính là đi muộn/thiếu chấm công.\n\n+ Hướng xử lý gợi ý: Đơn giải trình chấm công (CREATE_ATTENDANCE_EXPLANATION)" }
+            ]
+          }
+        ]
+      },
+      {
+        id: "sc4",
+        tag: "Kịch bản 4 • Chạm biên Phép = 0 (Nhịp 2)",
+        title: "Chạm trạng thái biên: 'Tuần sau muốn nghỉ, phép năm còn 0 ngày'",
+        role: "ROLE_EMPLOYEE (Lê Hoàng Nam, id=10)",
+        utterance: "Tuần sau tôi muốn nghỉ 2 ngày, kiểm tra phép năm còn lại giúp tôi",
+        target: "ONLINE / OFFLINE 2-Pass Boundary Convergence",
+        mode: "SITUATIONAL_MODE",
+        executedPasses: 2,
+        finalReply: "Thông tin phép năm của Lê Hoàng Nam:\n- Số ngày phép còn lại: 0 ngày\n\nHướng xử lý gợi ý (từ danh mục tác vụ hệ thống): Mặc dù quỹ phép năm hiện tại là **0 ngày**, hệ thống không khóa quyền xin nghỉ của bạn. Bạn vẫn có thể trao đổi với quản lý hoặc tạo **Đơn xin nghỉ phép** (`CREATE_LEAVE_REQUEST` — Tạo đơn xin nghỉ phép năm, nghỉ ốm, nghỉ việc riêng hoặc nghỉ không hưởng lương theo khoảng ngày cụ thể.) theo diện **Nghỉ không hưởng lương**, **Nghỉ việc riêng** hoặc **Nghỉ ốm** tùy trường hợp thực tế.",
+        steps: [
+          {
+            activeBlock: "B3",
+            visitedBlocks: ["B1", "B2", "B3"],
+            skippedBlocks: [],
+            activeCheckpoints: ["CP1", "CP2"],
+            alertCheckpoints: ["CP3"],
+            bannerTitle: "Bước 1/3: Nhịp 1 (Pass 1) — Truy Vấn CSDL Phát Hiện Trạng Thái Biên LEAVE_BALANCE == 0",
+            bannerDesc: "QueryPlanExecutor đọc bảng annual_leave_periods trả về 'Số ngày phép còn lại: 0 ngày'. SituationalContextResolver.detectBoundaryState() bật cờ hitBoundaryState = true (LEAVE_BALANCE_ZERO)!",
+            inspectorClass: "StructuredQueryTool.execute() -> SituationalContextResolver.detectBoundaryState()",
+            inputPayload: {
+              entity: "LEAVE",
+              origin: "SELF",
+              aspects: ["LEAVE.balance"],
+              rawDbOutput: "- **Họ và tên:** Lê Hoàng Nam\n- **Số ngày phép còn lại:** 0 ngày"
+            },
+            outputPayload: {
+              sealState: "PRIMARY_FILLED",
+              hitBoundaryState: true,
+              boundarySignalCode: "LEAVE_BALANCE_ZERO",
+              canFastSealAtPass1: false
+            },
+            internalLogic: "1. Nhịp 1 điền dữ kiện gốc '0 ngày' vào DraftSlot[c-leave] (OPEN -> PRIMARY_FILLED).\n2. ZERO_LEAVE_BALANCE_VALUE khớp 'Số ngày phép còn lại: 0 ngày' -> hitBoundaryState = true (LEAVE_BALANCE_ZERO).\n3. Vì hitBoundaryState == true, canFastSealAtPass1() trả về false -> Bắt buộc chuyển sang Nhịp 2!",
+            slots: [
+              { slotId: "c-leave", orderIndex: 0, domainType: "DATABASE_QUERY", entityOrTopic: "LEAVE", sealState: "PRIMARY_FILLED", sealedAtPass: 0, sealReason: "Chạm biên LEAVE_BALANCE_ZERO -> Chuyển sang Nhịp 2", blockOutcome: "HAS_DATA", hitBoundaryState: true, evidence: "Thông tin phép năm của Lê Hoàng Nam:\n- Số ngày phép còn lại: 0 ngày" }
+            ]
+          },
+          {
+            activeBlock: "B4",
+            visitedBlocks: ["B1", "B2", "B3", "B4"],
+            skippedBlocks: [],
+            activeCheckpoints: ["CP1", "CP2", "CP3"],
+            alertCheckpoints: ["CP3"],
+            bannerTitle: "Bước 2/3: Nhịp 2 (Pass 2) — Tra Động ActionRegistry Bồi Hướng Xử Lý Khi Hết Phép Năm",
+            bannerDesc: "SituationalContextResolver tra ActionRegistry.getAuthorizedContracts(), lọc bỏ action admin (ACTIVATE_COMPANY_POLICY) và đính kèm CREATE_LEAVE_REQUEST (hỗ trợ Nghỉ không hưởng lương / Nghỉ việc riêng / Nghỉ ốm).",
+            inspectorClass: "SituationalContextResolver.enrichAndSealSlotAtPass2()",
+            inputPayload: {
+              pass: 2,
+              slotId: "c-leave",
+              boundarySignalCode: "LEAVE_BALANCE_ZERO",
+              authorizedContractsInRegistry: [
+                "CREATE_ATTENDANCE_EXPLANATION",
+                "CREATE_LEAVE_REQUEST",
+                "CREATE_PAYROLL_ADJUSTMENT_REQUEST",
+                "CREATE_SHIFT_CHANGE_REQUEST"
+              ]
+            },
+            outputPayload: {
+              matchedActionCodes: ["CREATE_LEAVE_REQUEST"],
+              sealState: "SEALED",
+              sealedAtPass: 2,
+              sealReason: "BOUNDARY_STATE_CONVERGED_PASS_2"
+            },
+            internalLogic: "1. Khớp SIGNAL_LEAVE_BALANCE_ZERO với LeaveRequestContract (CREATE_LEAVE_REQUEST).\n2. Sinh hướng dẫn hỗ trợ tuân thủ kỷ luật suy luận: không tự cấm đoán nhân viên nghỉ, mà gợi mở rõ phương án tạo Đơn xin nghỉ phép theo diện Nghỉ không hưởng lương / Nghỉ việc riêng.\n3. Đóng dấu SEALED ở Nhịp 2.",
+            slots: [
+              { slotId: "c-leave", orderIndex: 0, domainType: "DATABASE_QUERY", entityOrTopic: "LEAVE", sealState: "SEALED", sealedAtPass: 2, sealReason: "BOUNDARY_STATE_CONVERGED_PASS_2", blockOutcome: "HAS_DATA", hitBoundaryState: true, evidence: "Thông tin phép năm của Lê Hoàng Nam:\n- Số ngày phép còn lại: 0 ngày\n\n+ Hướng xử lý gợi ý: CREATE_LEAVE_REQUEST (Đơn xin nghỉ phép — Nghỉ không hưởng lương / Nghỉ việc riêng / Nghỉ ốm)" }
+            ]
+          },
+          {
+            activeBlock: "B5",
+            visitedBlocks: ["B1", "B2", "B3", "B4", "B5"],
+            skippedBlocks: [],
+            activeCheckpoints: ["CP1", "CP2", "CP3", "CP4"],
+            alertCheckpoints: [],
+            bannerTitle: "Bước 3/3: Chốt Kiểm Chứng 4 — Không Cắt Non Ở Step 0 Để Tổng Hợp Grounded Reasoning 3 Tầng",
+            bannerDesc: "Vì TurnDraftBoard.requiresGroundedReasoningSynthesis() == true (có ô chạm biên hội tụ ở Nhịp 2), UnifiedAgentOrchestrator không cắt non ở step 0 mà để Online Model tổng hợp đủ 3 tầng (đồng bộ 100% với luồng Offline).",
+            inspectorClass: "UnifiedAgentOrchestrator.runLoop() [Step 1 Synthesis]",
+            inputPayload: {
+              requiresGroundedReasoningSynthesis: true,
+              sealedAtPass: 2,
+              enrichedToolResultSentToStep1: true
+            },
+            outputPayload: {
+              tier1: "Quỹ phép năm còn 0 ngày",
+              tier2: "Không khóa quyền xin nghỉ khi phép năm = 0",
+              tier3: "Gợi ý tạo CREATE_LEAVE_REQUEST (Nghỉ không hưởng lương / Nghỉ việc riêng)"
+            },
+            internalLogic: "Cả luồng Online (Step 1 LLM Synthesis) và luồng Offline (PolicyChatService.appendActionGuidancesIfMissing) đều bảo toàn 100% hướng dẫn từ Nhịp 2.",
+            slots: [
+              { slotId: "c-leave", orderIndex: 0, domainType: "DATABASE_QUERY", entityOrTopic: "LEAVE", sealState: "SEALED", sealedAtPass: 2, sealReason: "BOUNDARY_STATE_CONVERGED_PASS_2", blockOutcome: "HAS_DATA", hitBoundaryState: true, evidence: "Thông tin phép năm của Lê Hoàng Nam:\n- Số ngày phép còn lại: 0 ngày\n\n+ Hướng xử lý gợi ý: CREATE_LEAVE_REQUEST (Đơn xin nghỉ phép — Nghỉ không hưởng lương / Nghỉ việc riêng / Nghỉ ốm)" }
+            ]
+          }
+        ]
+      },
+      {
+        id: "sc5",
+        tag: "Kịch bản 5 • Offline Fast-Path (< 35ms)",
+        title: "Lượt 2 trúng RAM ExemplarIndex + StyleBucketRegistry (0 LLM)",
+        role: "ROLE_EMPLOYEE (Lê Hoàng Nam, id=10)",
+        utterance: "Kiểm tra số ngày phép năm còn lại?",
+        target: "OFFLINE (LEARNED_EXEMPLAR_EXACT)",
+        mode: "DIRECT_MODE",
+        executedPasses: 1,
+        finalReply: "Dưới đây là thông tin phép năm của Lê Hoàng Nam:\n- Quỹ phép năm còn lại: 11 ngày\n\nBạn cần tạo đơn nghỉ phép không?",
+        steps: [
+          {
+            activeBlock: "B1",
+            visitedBlocks: ["B1"],
+            skippedBlocks: [],
+            activeCheckpoints: [],
+            alertCheckpoints: [],
+            bannerTitle: "Bước 1/3: Trúng Tầng 1 Exact Normalized HashMap O(1) Trong RAM (< 0.1ms, 0 Embedding API)",
+            bannerDesc: "ChatbotExecutionRouter chuẩn hóa câu hỏi thành 'kiểm tra số ngày phép năm còn lại' -> tra trúng ngay exactNormalizedIndex trong RAM mà không tốn bất kỳ lệnh gọi Embedding hay SQL nào!",
+            inspectorClass: "ChatbotExecutionRouter.decide() -> ChatbotExemplarService.findVerifiedFastPath()",
+            inputPayload: {
+              rawMessage: "Kiểm tra số ngày phép năm còn lại?",
+              normalizedKey: "kiểm tra số ngày phép năm còn lại"
+            },
+            outputPayload: {
+              target: "OFFLINE",
+              reason: "LEARNED_EXEMPLAR_EXACT",
+              matchedExemplarId: 11,
+              matchTier: "EXACT_HASH (O(1))",
+              embeddingApiCalls: 0,
+              llmCalls: 0
+            },
+            internalLogic: "1. Tầng 1 Exact Hash O(1) trong ExemplarMemoryIndex khớp ngay Exemplar#11 (is_verified = true).\n2. Router trả về ExecutionTarget.OFFLINE (reason = LEARNED_EXEMPLAR_EXACT) trong 18 micro-giây.",
+            slots: [
+              { slotId: "db-0", orderIndex: 0, domainType: "DATABASE_QUERY", entityOrTopic: "LEAVE", sealState: "OPEN", sealedAtPass: 0, sealReason: "Mở ô nháp Offline Fast-Path", blockOutcome: "PENDING", hitBoundaryState: false, evidence: "(Chờ lấy dữ liệu sống từ CSDL...)" }
+            ]
+          },
+          {
+            activeBlock: "B3",
+            visitedBlocks: ["B1", "B2", "B3"],
+            skippedBlocks: ["B4"],
+            activeCheckpoints: ["CP1", "CP2"],
+            alertCheckpoints: [],
+            bannerTitle: "Bước 2/3: Nhịp 1 — Lấy Dữ Liệu Sống Mới Nhất Từ CSDL (11 ngày) & Fast Seal",
+            bannerDesc: "Không bao giờ cache kết quả cũ (12 ngày)! QueryPlanExecutor luôn đọc dữ liệu sống mới nhất từ bảng annual_leave_periods (nay còn 11 ngày) và kiểm quyền RBAC lại từ đầu. Vì 11 > 0 (!hitBoundaryState), ô db-0 Fast Seal ngay ở Nhịp 1.",
+            inspectorClass: "PolicyChatService.executeCanonicalOfflineTurnDetailed() -> TurnDraftBoard",
+            inputPayload: {
+              exemplarPlan: { seedType: "SELF", projections: [{ attribute: "LEAVE_BALANCE", queryOp: "ASK" }] },
+              liveDbQuery: "SELECT * FROM annual_leave_periods WHERE user_id = 10 AND leave_year = 2026"
+            },
+            outputPayload: {
+              liveFactValue: "11 ngày (cập nhật mới nhất, không dùng số 12 ngày cũ)",
+              hitBoundaryState: false,
+              sealState: "SEALED (sealedAtPass = 1, DIRECT_FAST_SEAL_PASS_1)"
+            },
+            internalLogic: "TurnDraftBoard chạy Nhịp 1 -> nạp '11 ngày' -> tryFastSealAtPass1(DIRECT_MODE) == true -> Đóng dấu SEALED ngay ở Nhịp 1 (executedPasses = 1).",
+            slots: [
+              { slotId: "db-0", orderIndex: 0, domainType: "DATABASE_QUERY", entityOrTopic: "LEAVE", sealState: "SEALED", sealedAtPass: 1, sealReason: "DIRECT_FAST_SEAL_PASS_1", blockOutcome: "HAS_DATA", hitBoundaryState: false, evidence: "Thông tin phép năm của **Lê Hoàng Nam**:\n- **Số ngày phép còn lại:** 11 ngày" }
+            ]
+          },
+          {
+            activeBlock: "B5",
+            visitedBlocks: ["B1", "B2", "B3", "B5"],
+            skippedBlocks: ["B4", "B6"],
+            activeCheckpoints: ["CP1", "CP2", "CP4"],
+            alertCheckpoints: [],
+            bannerTitle: "Bước 3/3: Đổ Dữ Kiện Vào Cây StyleBucketRegistry & CompiledTemplate (0-Regex, < 35ms)",
+            bannerDesc: "LearnedResponseRenderer tra cây StyleBucketRegistry theo BucketKey(LEAVE, HAS_DATA, INTRO/CLAUSE/OUTRO) + chiều mở ASPECT=LEAVE.balance, OP=ASK và điền qua CompiledTemplate[] (0-regex, 0% lọt placeholder).",
+            inspectorClass: "LearnedResponseRenderer.composeFromStyleBuckets() -> CompiledTemplate.fill()",
+            inputPayload: {
+              bucketLookups: [
+                "BUCKET:LEAVE:HAS_DATA:INTRO",
+                "BUCKET:LEAVE:HAS_DATA:CLAUSE | {ASPECT=LEAVE.balance, OP=ASK}",
+                "BUCKET:LEAVE:HAS_DATA:OUTRO"
+              ],
+              liveFacts: { "USER.fullName": "Lê Hoàng Nam", "LEAVE.balance": "11 ngày" }
+            },
+            outputPayload: {
+              usedPatternIds: [101, 102, 103],
+              totalTurnLatencyMs: 24,
+              recordedInRouterLastTurn: "userId=10 -> exemplarId=11, patternIds=[101, 102, 103]"
+            },
+            internalLogic: "1. Chọn biến thể có specificity cao nhất (khớp cả ASPECT + OP), chống lặp biến thể vừa dùng ở lượt trước.\n2. CompiledTemplate.fill() ghép mảng Segment[] trong < 0.05ms.\n3. ChatbotExecutionRouter.recordLastTurn() lưu dấu vết exemplarId=11 & patternIds=[101,102,103] để sẵn sàng phạt nếu user bác bỏ ở lượt sau.",
+            slots: [
+              { slotId: "db-0", orderIndex: 0, domainType: "DATABASE_QUERY", entityOrTopic: "LEAVE", sealState: "SEALED", sealedAtPass: 1, sealReason: "DIRECT_FAST_SEAL_PASS_1", blockOutcome: "HAS_DATA", hitBoundaryState: false, evidence: "Dưới đây là thông tin phép năm của Lê Hoàng Nam:\n- Quỹ phép năm còn lại: 11 ngày\n\nBạn cần tạo đơn nghỉ phép không?" }
+            ]
+          }
+        ]
+      },
+      {
+        id: "sc6",
+        tag: "Kịch bản 6 • Bác bỏ & Phạt mẫu Recovery",
+        title: "User bác bỏ: 'của Nguyễn Minh Anh mà ??' -> Phạt RAM & Ép Online",
+        role: "ROLE_EMPLOYEE (Lê Hoàng Nam, id=10)",
+        utterance: "của Nguyễn Minh Anh mà ??",
+        target: "ONLINE (REJECTION_EXPLICIT -> Recovery)",
+        mode: "DIRECT_MODE",
+        executedPasses: 1,
+        finalReply: "Bạn không có quyền truy cập thông tin nghỉ phép ngoài phạm vi được cấp phép.",
+        steps: [
+          {
+            activeBlock: "B1",
+            visitedBlocks: ["B1"],
+            skippedBlocks: [],
+            activeCheckpoints: [],
+            alertCheckpoints: ["CP2"],
+            bannerTitle: "Bước 1/2: Bộ Đánh Giá Bác Bỏ Ở Cửa Vào Phạt Tức Thì Exemplar & StyleBucket Trên RAM",
+            bannerDesc: "ChatbotExecutionRouter bắt khớp mẫu EXPLICIT_REJECTION_CORRECTION ('của ... mà ??') -> Lập tức phạt mẫu vừa dùng ở lượt trước (is_verified = false, evict khỏi RAM Index) và ép lượt hiện tại đi ONLINE_RECOVERY!",
+            inspectorClass: "ChatbotExecutionRouter.evaluate() -> penalizeLastTurn()",
+            inputPayload: {
+              userMessage: "của Nguyễn Minh Anh mà ??",
+              lastTurnRecordInRAM: {
+                prevMessage: "Kiểm tra số ngày phép năm còn lại?",
+                exemplarId: 11,
+                patternIds: [101, 102, 103],
+                elapsedSeconds: 10
+              }
+            },
+            outputPayload: {
+              target: "ONLINE",
+              reason: "REJECTION_EXPLICIT",
+              rejectionTriggered: true,
+              penalizedExemplar11: "is_verified = false, evicted from ExemplarMemoryIndex",
+              penalizedPatterns: "patternIds [101, 102, 103] -> negativeFeedback++, score=0.25, is_verified=false in StyleBucketRegistry"
+            },
+            internalLogic: "1. isExplicitRejection('của Nguyễn Minh Anh mà ??') == true.\n2. Gọi asyncLearningListener.clearLastUsed(userId) để chống phạt kép (No Double-Penalize).\n3. Gọi toolRecipeDistiller.recordNegativeFeedback(11) & responseStyleDistiller.recordNegativeFeedbackAll([101,102,103]).\n4. Ép đích thực thi sang ExecutionTarget.ONLINE (reason = REJECTION_EXPLICIT).",
+            slots: [
+              { slotId: "c-rec", orderIndex: 0, domainType: "DATABASE_QUERY", entityOrTopic: "LEAVE", sealState: "OPEN", sealedAtPass: 0, sealReason: "Mở ô nháp Online Recovery", blockOutcome: "PENDING", hitBoundaryState: false, evidence: "(Đang chạy Online Recovery với đầy đủ lịch sử 4 lượt gần nhất...)" }
+            ]
+          },
+          {
+            activeBlock: "B3",
+            visitedBlocks: ["B1", "B2", "B3", "B5"],
+            skippedBlocks: ["B4", "B6"],
+            activeCheckpoints: ["CP1", "CP2", "CP4"],
+            alertCheckpoints: ["CP2"],
+            bannerTitle: "Bước 2/2: Online Recovery Hiểu Ngữ Cảnh Đính Chính & Chốt 2 Chặn Quyền Xem Phép Của Người Khác",
+            bannerDesc: "Online Model đọc lịch sử biết user đính chính sang hỏi phép năm của Nguyễn Minh Anh -> gọi execute_structured_query(entity=LEAVE, targetName='Nguyễn Minh Anh'). Chốt 2 (Zero-Oracle RBAC Gate) chặn quyền và Fast Seal ngay ở Nhịp 1!",
+            inspectorClass: "UnifiedAgentOrchestrator -> StructuredQueryTool -> Chốt Kiểm Chứng 2",
+            inputPayload: {
+              recoveredToolCall: {
+                entity: "LEAVE",
+                origin: "EXPLICIT_NAME",
+                targetName: "Nguyễn Minh Anh",
+                aspects: ["LEAVE.balance"]
+              }
+            },
+            outputPayload: {
+              blockOutcome: "UNAUTHORIZED_FULL",
+              sealState: "SEALED (Pass 1, SAFETY_BYPASS_FAST_SEAL_PASS_1)",
+              zeroOracleReply: "Bạn không có quyền truy cập thông tin nghỉ phép ngoài phạm vi được cấp phép.",
+              distilledToLearning: false
+            },
+            internalLogic: "1. Online Model khôi phục chính xác ý định đính chính của user.\n2. Core thực thi RBAC Gate: nhân viên thường không được xem phép năm của Tổng Giám đốc -> trả UNAUTHORIZED_FULL trung tính.\n3. Ô nháp Fast Seal ở Nhịp 1 và không lưu vào kho tự học.",
+            slots: [
+              { slotId: "c-rec", orderIndex: 0, domainType: "DATABASE_QUERY", entityOrTopic: "LEAVE", sealState: "SEALED", sealedAtPass: 1, sealReason: "SAFETY_BYPASS_FAST_SEAL_PASS_1", blockOutcome: "UNAUTHORIZED_FULL", hitBoundaryState: false, evidence: "Bạn không có quyền truy cập thông tin nghỉ phép ngoài phạm vi được cấp phép." }
+            ]
+          }
+        ]
+      }
+    ];
+
+    let currentScenarioIdx = 0;
+    let currentStepIdx = 0;
+    let autoPlayTimer = null;
+
+    function initExplorer() {
+      renderScenarioTabs();
+      selectScenario(0);
+    }
+
+    function renderScenarioTabs() {
+      const container = document.getElementById("scenarioTabs");
+      container.innerHTML = SCENARIOS.map((sc, idx) => `
+        <button class="scenario-btn ${idx === currentScenarioIdx ? 'active' : ''}" onclick="selectScenario(${idx})">
+          <span class="sc-tag">${sc.tag}</span>
+          <span class="sc-title">${sc.title}</span>
+        </button>
+      `).join("");
+    }
+
+    function selectScenario(idx) {
+      stopAutoPlay();
+      currentScenarioIdx = idx;
+      currentStepIdx = 0;
+      renderScenarioTabs();
+      renderView();
+    }
+
+    function nextStep() {
+      const sc = SCENARIOS[currentScenarioIdx];
+      if (currentStepIdx < sc.steps.length - 1) {
+        currentStepIdx++;
+        renderView();
+      } else {
+        stopAutoPlay();
+      }
+    }
+
+    function prevStep() {
+      stopAutoPlay();
+      if (currentStepIdx > 0) {
+        currentStepIdx--;
+        renderView();
+      }
+    }
+
+    function resetScenario() {
+      stopAutoPlay();
+      currentStepIdx = 0;
+      renderView();
+    }
+
+    function toggleAutoPlay() {
+      if (autoPlayTimer) {
+        stopAutoPlay();
+        return;
+      }
+      const sc = SCENARIOS[currentScenarioIdx];
+      if (currentStepIdx >= sc.steps.length - 1) {
+        currentStepIdx = 0;
+        renderView();
+      }
+      document.getElementById("btnAuto").innerHTML = "&#9208; Tạm dừng";
+      autoPlayTimer = setInterval(() => {
+        const s = SCENARIOS[currentScenarioIdx];
+        if (currentStepIdx < s.steps.length - 1) {
+          currentStepIdx++;
+          renderView();
+        } else {
+          stopAutoPlay();
+        }
+      }, 2200);
+    }
+
+    function stopAutoPlay() {
+      if (autoPlayTimer) {
+        clearInterval(autoPlayTimer);
+        autoPlayTimer = null;
+      }
+      const btn = document.getElementById("btnAuto");
+      if (btn) btn.innerHTML = "&#9654; Tự động chạy";
+    }
+
+    function renderView() {
+      const sc = SCENARIOS[currentScenarioIdx];
+      const step = sc.steps[currentStepIdx];
+
+      document.getElementById("currentRoleBadge").textContent = sc.role;
+      document.getElementById("currentUtteranceText").textContent = `"${sc.utterance}"`;
+      document.getElementById("routeDecisionBadge").textContent = `Đích Router: ${sc.target}`;
+      document.getElementById("stepCounter").textContent = `Bước ${currentStepIdx + 1} / ${sc.steps.length}`;
+
+      document.getElementById("btnPrev").disabled = currentStepIdx === 0;
+      document.getElementById("btnNext").disabled = currentStepIdx === sc.steps.length - 1;
+
+      // Render 6 Architecture Blocks
+      const blocksGrid = document.getElementById("blocksGrid");
+      blocksGrid.innerHTML = ARCH_BLOCKS.map(b => {
+        const isCurrent = step.activeBlock === b.id;
+        const isVisited = step.visitedBlocks.includes(b.id);
+        const isSkipped = step.skippedBlocks.includes(b.id);
+        let stateClass = "";
+        let badgeHtml = `<span class="block-status-badge status-idle">CHỜ</span>`;
+        if (isCurrent) {
+          stateClass = "current";
+          badgeHtml = `<span class="block-status-badge status-running">ĐANG XỬ LÝ</span>`;
+        } else if (isSkipped) {
+          stateClass = "skipped";
+          badgeHtml = `<span class="block-status-badge status-skip">FAST-SEAL BYPASS</span>`;
+        } else if (isVisited) {
+          stateClass = "visited";
+          badgeHtml = `<span class="block-status-badge status-done">HOÀN TẤT</span>`;
+        }
+        return `
+          <div class="arch-block ${stateClass}" onclick="inspectArchBlock('${b.id}')">
+            <div class="block-top">
+              <span class="block-num">${b.num}</span>
+              ${badgeHtml}
+            </div>
+            <div class="block-name">${b.name}</div>
+            <div class="block-classes">${b.classes}</div>
+            <div class="block-desc">${b.desc}</div>
+          </div>
+        `;
+      }).join("");
+
+      // Render 4 Verification Checkpoints
+      const cpGrid = document.getElementById("checkpointsGrid");
+      cpGrid.innerHTML = CHECKPOINTS.map(cp => {
+        const isAlert = step.alertCheckpoints.includes(cp.id);
+        const isActive = step.activeCheckpoints.includes(cp.id);
+        const cls = isAlert ? "triggered-alert" : (isActive ? "active-gate" : "");
+        const stateText = isAlert
+          ? "KÍCH HOẠT CHẶN / NHỊP 2"
+          : (isActive ? "ĐÃ KIỂM CHỨNG PASS" : "Đang chờ...");
+        return `
+          <div class="checkpoint-card ${cls}" onclick="inspectCheckpoint('${cp.id}')">
+            <div class="cp-head">
+              <span>${cp.code}</span>
+              <span>${isAlert ? "&#9888;" : (isActive ? "&#10003;" : "&#8226;")}</span>
+            </div>
+            <div class="cp-title">${cp.title}</div>
+            <div class="cp-state">${stateText}</div>
+          </div>
+        `;
+      }).join("");
+
+      // Render TurnDraftBoard Meta & Slots
+      const modeTagClass = sc.mode === "DIRECT_MODE" ? "tag-direct" : "tag-situational";
+      const allSealed = step.slots.every(s => s.sealState === "SEALED");
+      document.getElementById("boardMetaBar").innerHTML = `
+        <div class="board-meta-item">
+          <span>Chế độ Hội tụ:</span>
+          <span class="code-tag ${modeTagClass}">${sc.mode}</span>
+        </div>
+        <div class="board-meta-item">
+          <span>Số nhịp tối đa:</span>
+          <span class="code-tag tag-primary"> Đã chạy ${allSealed ? sc.executedPasses : 1} / 2 Nhịp</span>
+        </div>
+        <div class="board-meta-item">
+          <span>hasUnsealedSlots():</span>
+          <span class="code-tag ${allSealed ? 'tag-sealed' : 'tag-situational'}">${!allSealed}</span>
+        </div>
+      `;
+
+      const slotsContainer = document.getElementById("slotsContainer");
+      slotsContainer.innerHTML = step.slots.map((s, idx) => {
+        const stateTagClass = s.sealState === "SEALED"
+          ? "tag-sealed"
+          : (s.sealState === "PRIMARY_FILLED" ? "tag-primary" : "tag-open");
+        const outcomeClass = s.blockOutcome === "UNAUTHORIZED_FULL" ? "outcome-UNAUTHORIZED_FULL" : "";
+        return `
+          <div class="slot-card state-${s.sealState} ${outcomeClass}" onclick="inspectSlot(${idx})">
+            <div class="slot-header">
+              <span class="slot-id">DraftSlot[${s.slotId}] (order=${s.orderIndex})</span>
+              <span class="code-tag ${stateTagClass}">${s.sealState}</span>
+            </div>
+            <div class="slot-row">
+              <span>Miền / Thực thể:</span>
+              <span class="val">${s.domainType} &rarr; ${s.entityOrTopic}</span>
+            </div>
+            <div class="slot-row">
+              <span>Outcome / Chạm biên:</span>
+              <span class="val">${s.blockOutcome} | boundary=${s.hitBoundaryState}</span>
+            </div>
+            <div class="slot-row">
+              <span>Khóa sổ tại:</span>
+              <span class="val">${s.sealedAtPass > 0 ? 'Nhịp ' + s.sealedAtPass + ' (' + s.sealReason + ')' : s.sealReason}</span>
+            </div>
+            <div class="slot-evidence-preview">${escapeHtml(s.evidence)}</div>
+          </div>
+        `;
+      }).join("");
+
+      // Render Right Inspector
+      document.getElementById("inspectorClassBadge").textContent = step.inspectorClass;
+      document.getElementById("stepBannerTitle").textContent = step.bannerTitle;
+      document.getElementById("stepBannerDesc").textContent = step.bannerDesc;
+      document.getElementById("inputPayloadPre").textContent = JSON.stringify(step.inputPayload, null, 2);
+      document.getElementById("outputPayloadPre").textContent = JSON.stringify(step.outputPayload, null, 2);
+      document.getElementById("internalLogicPre").textContent = step.internalLogic;
+      document.getElementById("finalReplyContent").textContent = sc.finalReply;
+
+      // Render Live RAM Structures
+      renderRamStructures(sc, step);
+    }
+
+    function renderRamStructures(sc, step) {
+      const ramGrid = document.getElementById("ramGrid");
+      const ramSnapshots = [
+        {
+          name: "ConversationEntityMemory (RAM)",
+          badge: "TTL 15m / Turns 30m",
+          content: {
+            key: "10:conv-101",
+            recentTurnsCount: sc.id === "sc3" ? 2 : 1,
+            resolvedEntities: {
+              USER: sc.id === "sc1" ? ["Nguyễn Minh Anh (id=99)"] : ["Lê Hoàng Nam (id=10)"],
+              BRANCH: ["Trụ sở chính"]
+            },
+            writeBehindSqlQueue: "Async non-blocking (0ms wait)"
+          }
+        },
+        {
+          name: "ExemplarMemoryIndex (2-Tier RAM)",
+          badge: "O(1) Hash + Vector >= 0.92",
+          content: {
+            tier1_exactNormalizedIndex: {
+              "kiểm tra số ngày phép năm còn lại": sc.id === "sc6" ? "EVICTED (is_verified=false)" : "Exemplar#11 (domain=LEAVE, verified=true)",
+              "cho tôi xin thông tin liên hệ của <person>": "Exemplar#101 (domain=USER, verified=true)"
+            },
+            tier2_verifiedVectorSnapshot: "Copy-on-Write array (0 SQL repeat)"
+          }
+        },
+        {
+          name: "StyleBucketRegistry (RAM Tree)",
+          badge: "Max 10 variants/bucket",
+          content: {
+            bucketKey: "BucketKey(entity, dataState, part)",
+            openDimensions: "{ASPECT=LEAVE.balance, OP=ASK}",
+            compiledTemplate: "Segment[TEXT, SLOT(LEAVE.balance), TEXT] (0-Regex fill)",
+            status: sc.id === "sc6" ? "Penalized patternIds [101..103] -> score=0.25, verified=false" : "Active & Verified"
+          }
+        },
+        {
+          name: "ActionRegistry & Router State",
+          badge: "RBAC-Filtered",
+          content: {
+            authorizedForEmployee: [
+              "CREATE_ATTENDANCE_EXPLANATION",
+              "CREATE_LEAVE_REQUEST",
+              "CREATE_SHIFT_CHANGE_REQUEST",
+              "CREATE_PAYROLL_ADJUSTMENT_REQUEST"
+            ],
+            hiddenAdminOnly: ["ACTIVATE_COMPANY_POLICY (policy:manage)"],
+            routerLastTurn: { userId: 10, target: sc.target }
+          }
+        }
+      ];
+
+      ramGrid.innerHTML = ramSnapshots.map((r, i) => `
+        <div class="ram-card" onclick="inspectRam(${i})">
+          <h4><span>${r.name}</span><span>${r.badge}</span></h4>
+          <pre>${JSON.stringify(r.content, null, 2)}</pre>
+        </div>
+      `).join("");
+    }
+
+    function inspectArchBlock(blockId) {
+      const b = ARCH_BLOCKS.find(x => x.id === blockId);
+      if (!b) return;
+      const sc = SCENARIOS[currentScenarioIdx];
+      const step = sc.steps[currentStepIdx];
+      document.getElementById("stepBannerTitle").textContent = `${b.num}: ${b.name}`;
+      document.getElementById("stepBannerDesc").textContent = b.desc;
+      document.getElementById("inspectorClassBadge").textContent = b.classes;
+      document.getElementById("inputPayloadPre").textContent = JSON.stringify({
+        inspectedBlock: b.id,
+        currentScenario: sc.title,
+        activeInCurrentStep: step.activeBlock === b.id,
+        visitedInCurrentStep: step.visitedBlocks.includes(b.id)
+      }, null, 2);
+      document.getElementById("outputPayloadPre").textContent = JSON.stringify(step.outputPayload, null, 2);
+    }
+
+    function inspectCheckpoint(cpId) {
+      const cp = CHECKPOINTS.find(x => x.id === cpId);
+      if (!cp) return;
+      document.getElementById("stepBannerTitle").textContent = `${cp.code}: ${cp.title}`;
+      document.getElementById("stepBannerDesc").textContent = cp.detail;
+    }
+
+    function inspectSlot(slotIdx) {
+      const sc = SCENARIOS[currentScenarioIdx];
+      const step = sc.steps[currentStepIdx];
+      const slot = step.slots[slotIdx];
+      if (!slot) return;
+      document.getElementById("stepBannerTitle").textContent = `Chi tiết Ô Nháp DraftSlot[${slot.slotId}] (orderIndex = ${slot.orderIndex})`;
+      document.getElementById("stepBannerDesc").textContent = `Vòng đời: OPEN -> PRIMARY_FILLED -> SEALED | Hiện tại: ${slot.sealState} (${slot.sealReason})`;
+      document.getElementById("inputPayloadPre").textContent = JSON.stringify({
+        slotId: slot.slotId,
+        orderIndex: slot.orderIndex,
+        domainType: slot.domainType,
+        entityOrTopic: slot.entityOrTopic,
+        boardResolutionMode: sc.mode
+      }, null, 2);
+      document.getElementById("outputPayloadPre").textContent = JSON.stringify({
+        sealState: slot.sealState,
+        sealedAtPass: slot.sealedAtPass,
+        sealReason: slot.sealReason,
+        blockOutcome: slot.blockOutcome,
+        hitBoundaryState: slot.hitBoundaryState,
+        composedEvidence: slot.evidence
+      }, null, 2);
+    }
+
+    function inspectRam(ramIdx) {
+      const cards = document.querySelectorAll(".ram-card h4 span:first-child");
+      if (cards[ramIdx]) {
+        document.getElementById("stepBannerTitle").textContent = `Cấu trúc RAM: ${cards[ramIdx].textContent}`;
+      }
+    }
+
+    function escapeHtml(str) {
+      if (!str) return "";
+      return str
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+    }
+
+    window.addEventListener("DOMContentLoaded", initExplorer);
+  </script>
+</body>
+</html>

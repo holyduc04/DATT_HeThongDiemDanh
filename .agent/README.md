@@ -1,54 +1,50 @@
-# Project Agent Playbook
+# Hướng dẫn agent
 
-Bộ tài liệu này là nguồn hướng dẫn làm việc thống nhất cho dự án **Hệ Thống Điểm Danh AI**.
+## Thứ tự đọc
 
-## Phạm vi hệ thống
+1. `AGENTS.md` — ranh giới và quy tắc chung.
+2. Tài liệu này — định tuyến theo phạm vi.
+3. `.agent/ISSUE_LOOP/README.md` và `issue-log.md` — trước khi sửa repository.
+4. `memory/README.md` và memory theo miền — khi task chạm quyết định/quy tắc tương ứng.
+5. Chỉ đọc hướng dẫn chuyên biệt cần cho task:
 
-- `core-backend/`: Spring Boot 3.5.16, Java 25 LTS, port `8080`, cung cấp REST API và frontend tĩnh legacy.
-- `frontend/`: React + Vite, port mặc định `5173`, giao diện quản trị và nhân viên.
-- `ai-face-service/`: Flask + `face_recognition`, port `5000`, xác minh khuôn mặt/liveness.
-- MySQL 8: dữ liệu nghiệp vụ, người dùng, chấm công, nghỉ phép, metadata.
+| Phạm vi | Tài liệu |
+|---|---|
+| API/backend contract | `.agent/API/README.md` |
+| Backend | `.agent/BE/README.md` |
+| Frontend | `.agent/FE/README.md` |
+| Role, permission, route, menu | `frontend/src/config/roleUiMap.tsx` |
+| Bảo mật | `.agent/SECURITY/README.md` |
+| Kiến trúc/database | `.agent/ARCHITECTURE/README.md` |
+| Luồng liên module | `.agent/SEQUENCE_DIAGRAM/README.md` |
+| UI/design | `.agent/DESIGN/README.md` |
+| Xác minh khuôn mặt | `docs/face-verification-memory.md`, `memory/face-verification-policy.md` |
+| Xác định & mô hình hóa OOAD | `.agent/skills/ptit-ooad-modeling/SKILL.md` (Actor, UC, Entity, BCE, Sequence, Class) |
+| Báo cáo đồ án / Tài liệu PTTK & Audit | `.agent/skills/se-doc-audit/SKILL.md` (ref: `.agent/skills/se-doc-audit/references/Nhập môn công nghệ phần mềm.pdf`) |
 
-## Cách sử dụng
+## Quy trình làm việc
 
-1. Đọc `.agent/RULE/README.md` trước mọi task.
-2. Đọc `.agent/ISSUE_LOOP/README.md` và `.agent/ISSUE_LOOP/issue-log.md` trước khi coding; ghi nhận issue mới hoặc recurrence sau khi verify.
-3. Chọn tài liệu theo phạm vi thay đổi:
-   - Backend: `.agent/BE/README.md`
-   - Frontend: `.agent/FE/README.md`
-   - API: `.agent/API/README.md`
-   - UI/UX/design: `.agent/DESGIN/README.md`
-   - Security: `.agent/SECURITY/README.md`
-   - Luồng tuần tự: `.agent/SEQUENCE_DIAGRAM/README.md`
-   - Kiến trúc và database: `.agent/ARCHITECTURE/README.md`
-4. Khi thêm module hoặc quyết định quan trọng, cập nhật tài liệu liên quan và `CHANGELOG.md`.
-5. Không ghi secret, token thật, dữ liệu khuôn mặt thật hoặc thông tin cá nhân thật vào tài liệu.
+`Hiểu yêu cầu → tra issue liên quan → đọc contract/quyết định liên quan → sửa đúng phạm vi → audit & xác minh → cập nhật nguồn tài liệu và changelog → bàn giao`
 
-## Sơ đồ thư mục
+- Mọi thao tác trước khi bàn giao đều bắt buộc có bước audit (đối với tài liệu phân tích thiết kế/báo cáo đồ án dùng `.agent/skills/se-doc-audit/SKILL.md` và tài liệu tham chiếu `.agent/skills/se-doc-audit/references/Nhập môn công nghệ phần mềm.pdf`).
+- Với yêu cầu rõ, bắt đầu làm luôn. Hỏi khi thiếu thông tin có thể đổi phạm vi/thiết kế đáng kể hoặc cần quyết định của người dùng.
+- Kiểm tra thay đổi sẵn có trước khi sửa; giữ nguyên thay đổi ngoài task.
+- Dùng graph cho khám phá cấu trúc code nếu graph đang hoạt động; dùng `rg` cho text/config/literal và xác nhận các vùng graph bỏ qua.
+- Chạy kiểm tra phù hợp với rủi ro và phạm vi; báo chính xác lệnh, kết quả và phần chưa kiểm chứng.
 
-```text
-.agent/
-├── README.md
-├── ISSUE_LOOP/
-│   ├── README.md
-│   └── issue-log.md
-├── BE/README.md
-├── FE/README.md
-├── API/README.md
-├── DESGIN/README.md
-├── SECURITY/README.md
-├── SEQUENCE_DIAGRAM/README.md
-├── ARCHITECTURE/
-│   ├── README.md
-│   ├── database.md
-│   └── modules.md
-└── RULE/README.md
-```
+## Cập nhật tài liệu
 
-## Nguồn tham khảo chuẩn
+- Tìm nguồn hiện có trước khi tạo file mới; sửa nguồn có thẩm quyền thay vì chép sang file khác.
+- Đổi/xóa tài liệu: tìm liên kết và tham chiếu, chuyển nội dung còn hiệu lực về đúng nguồn, cập nhật index, rồi mới xóa.
+- Không sửa lịch sử changelog để làm nó giống hiện trạng; thêm entry mới. Loại bỏ tài liệu lỗi thời phải được ghi nhận trong changelog.
+- Quyết định lâu dài cập nhật memory; issue phát hiện/cách phòng cập nhật issue log; thay đổi triển khai cập nhật changelog. Không ghi một nội dung vào cả ba nơi.
+- Thay đổi flow runtime đáng kể cập nhật sequence diagram hiện có. Chỉ tạo tài liệu mới khi có chủ đề/audience/lifecycle riêng.
 
-- [OpenAPI Specification](https://spec.openapis.org/oas/)
-- [OWASP ASVS](https://owasp.org/www-project-application-security-verification-standard/)
-- [C4 Model](https://c4model.com/diagrams)
-- [arc42 Architecture Documentation](https://docs.arc42.org/)
-- [Mermaid C4 diagrams](https://mermaid.js.org/syntax/c4.html)
+Xem `memory/README.md` để biết cách đọc, tạo, sửa, gộp và xóa memory.
+## Tài liệu hướng dẫn
+
+1. `AGENTS.md` là quy tắc chung và định tuyến task.
+2. `.agent/README.md` chỉ ra thứ tự đọc và tài liệu theo phạm vi.
+3. Trước thay đổi repository, đọc `.agent/ISSUE_LOOP/README.md` và tra `issue-log.md`.
+4. `memory/README.md` hướng dẫn chọn, cập nhật, gộp và bỏ memory; chỉ mở memory theo miền liên quan.
+5. Với khám phá cấu trúc code: nếu `.codegraph/` tồn tại, chạy `codegraph explore` trước grep/đọc file. Nếu MCP codebase-memory khả dụng, xác nhận project/generation, dùng `search_graph`/`trace_path`/`get_code_snippet`, rồi kiểm coverage cho các đường dẫn dùng làm bằng chứng. Khi graph thiếu hoặc task tra literal/config/docs, dùng `rg`/đọc file.

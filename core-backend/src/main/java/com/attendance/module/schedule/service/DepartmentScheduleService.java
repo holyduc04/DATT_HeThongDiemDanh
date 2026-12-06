@@ -106,7 +106,6 @@ public class DepartmentScheduleService {
         schedule.setShift(shift);
         schedule.setScheduleDate(date);
         schedule.setNote(note);
-        schedule.setBranch(user.getBranch());
         schedule.setDepartment(user.getDepartmentEntity());
         schedule.setAssignedBy(operator);
         return scheduleRepository.saveAndFlush(schedule);
@@ -161,7 +160,6 @@ public class DepartmentScheduleService {
         schedule.setShift(shift);
         schedule.setScheduleDate(date);
         schedule.setNote(note);
-        schedule.setBranch(user.getBranch());
         schedule.setDepartment(user.getDepartmentEntity());
         schedule.setAssignedBy(operator);
         scheduleRepository.saveAndFlush(schedule);

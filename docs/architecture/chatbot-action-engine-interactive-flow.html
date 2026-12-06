@@ -1,0 +1,802 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sơ Đồ Giao Tiếp Nội Bộ & Luồng Dữ Liệu Của Action Engine</title>
+  <style>
+    :root {
+      --bg: #070b14;
+      --panel: #0d1424;
+      --card: #151f32;
+      --card-border: #23334d;
+      --text: #f1f5f9;
+      --text-muted: #94a3b8;
+      --blue: #38bdf8;
+      --blue-glow: rgba(56, 189, 248, 0.45);
+      --emerald: #34d399;
+      --emerald-glow: rgba(52, 211, 153, 0.45);
+      --amber: #fbbf24;
+      --amber-glow: rgba(251, 191, 36, 0.45);
+      --purple: #c084fc;
+      --purple-glow: rgba(192, 132, 252, 0.45);
+      --rose: #fb7185;
+      --rose-glow: rgba(251, 113, 133, 0.45);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+    body { background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+
+    header {
+      background: var(--panel);
+      border-bottom: 1px solid var(--card-border);
+      padding: 12px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-shrink: 0;
+    }
+    .title { font-size: 1.1rem; font-weight: 700; display: flex; align-items: center; gap: 10px; }
+    .badge { padding: 3px 9px; border-radius: 9999px; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; }
+    .badge-blue { background: rgba(56, 189, 248, 0.15); color: var(--blue); border: 1px solid rgba(56, 189, 248, 0.35); }
+
+    /* Channel / Phase Navigator Bar */
+    .nav-bar {
+      background: #0b1120;
+      border-bottom: 1px solid var(--card-border);
+      padding: 8px 24px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      overflow-x: auto;
+      flex-shrink: 0;
+    }
+    .phase-btn {
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      color: var(--text-muted);
+      padding: 6px 14px;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.2s ease;
+      white-space: nowrap;
+    }
+    .phase-btn:hover { border-color: var(--blue); color: var(--text); }
+    .phase-btn.active { background: #0369a1; border-color: #38bdf8; color: #fff; box-shadow: 0 0 12px var(--blue-glow); }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-left: auto;
+    }
+    .ctrl-btn {
+      background: #1e293b;
+      border: 1px solid var(--card-border);
+      color: white;
+      padding: 5px 12px;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .ctrl-btn:hover { background: #334155; }
+    .ctrl-btn-play { background: #059669; border-color: #10b981; }
+    .ctrl-btn-play:hover { background: #047857; }
+
+    /* Main Workspace */
+    .main-stage {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+      position: relative;
+    }
+
+    /* Diagram Pane */
+    .topology-pane {
+      flex: 1;
+      position: relative;
+      overflow: auto;
+      padding: 30px;
+      display: flex;
+      flex-direction: column;
+      gap: 28px;
+      background: radial-gradient(circle at 50% 50%, #0d1527 0%, #070b14 100%);
+    }
+
+    /* Architectural Layers */
+    .layer-group {
+      border: 1px dashed #23334d;
+      border-radius: 12px;
+      padding: 16px 20px;
+      position: relative;
+      background: rgba(13, 20, 36, 0.4);
+    }
+    .layer-title {
+      position: absolute;
+      top: -10px;
+      left: 18px;
+      background: #0d1424;
+      padding: 0 8px;
+      font-size: 0.7rem;
+      font-weight: 800;
+      color: #64748b;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      border: 1px solid var(--card-border);
+      border-radius: 4px;
+    }
+
+    .components-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+    }
+
+    /* Component Cards */
+    .comp-card {
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      border-radius: 10px;
+      padding: 14px;
+      cursor: pointer;
+      position: relative;
+      transition: all 0.25s ease;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 2;
+    }
+    .comp-card:hover { border-color: var(--blue); transform: translateY(-2px); }
+    .comp-card.active-sender {
+      border-color: var(--blue);
+      box-shadow: 0 0 18px var(--blue-glow);
+      background: #192742;
+    }
+    .comp-card.active-receiver {
+      border-color: var(--emerald);
+      box-shadow: 0 0 18px var(--emerald-glow);
+      background: #142a38;
+      animation: pulse 1.2s infinite alternate;
+    }
+    @keyframes pulse {
+      from { transform: scale(1); }
+      to { transform: scale(1.02); }
+    }
+
+    .comp-header { display: flex; justify-content: space-between; align-items: center; }
+    .comp-title { font-size: 0.88rem; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+    .comp-type { font-size: 0.65rem; padding: 2px 6px; border-radius: 4px; font-weight: 700; text-transform: uppercase; }
+    .type-orchestrator { background: rgba(192, 132, 252, 0.2); color: var(--purple); border: 1px solid rgba(192, 132, 252, 0.35); }
+    .type-parser { background: rgba(56, 189, 248, 0.2); color: var(--blue); border: 1px solid rgba(56, 189, 248, 0.35); }
+    .type-evaluator { background: rgba(52, 211, 153, 0.2); color: var(--emerald); border: 1px solid rgba(52, 211, 153, 0.35); }
+    .type-worker { background: rgba(251, 191, 36, 0.2); color: var(--amber); border: 1px solid rgba(251, 191, 36, 0.35); }
+    .type-store { background: rgba(148, 163, 184, 0.2); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.35); }
+
+    .comp-role { font-size: 0.74rem; color: var(--text-muted); line-height: 1.4; }
+    .comp-channels { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
+    .channel-tag { font-size: 0.65rem; padding: 2px 6px; border-radius: 4px; background: rgba(255, 255, 255, 0.05); color: #94a3b8; font-family: monospace; }
+
+    /* Right Inspector Pane */
+    .inspector-pane {
+      width: 480px;
+      background: var(--panel);
+      border-left: 1px solid var(--card-border);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      z-index: 10;
+    }
+    .inspector-header {
+      padding: 14px 20px;
+      border-bottom: 1px solid var(--card-border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .inspector-title { font-size: 0.95rem; font-weight: 700; }
+    .phase-badge { font-size: 0.72rem; padding: 3px 8px; border-radius: 12px; font-weight: 700; background: rgba(56, 189, 248, 0.15); color: var(--blue); }
+
+    .inspector-body {
+      padding: 18px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      flex: 1;
+    }
+    .block {
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      border-radius: 8px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .block-label {
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .route-banner {
+      font-size: 0.9rem;
+      font-weight: 700;
+      color: #38bdf8;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .comm-spec {
+      font-size: 0.74rem;
+      color: #a7f3d0;
+      font-family: monospace;
+      background: #090e18;
+      padding: 6px 10px;
+      border-radius: 6px;
+      border: 1px solid #1c2b42;
+    }
+    .narrative-text { font-size: 0.84rem; line-height: 1.5; color: #cbd5e1; }
+    .code-preview {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.74rem;
+      line-height: 1.45;
+      background: #080d1a;
+      border: 1px solid #1c283d;
+      padding: 10px;
+      border-radius: 6px;
+      color: #38bdf8;
+      white-space: pre-wrap;
+      overflow-x: auto;
+    }
+
+    /* SVG Canvas for dynamic bus arrows */
+    #bus-canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 1;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Brand Header -->
+  <header>
+    <div class="title">
+      <span>🌐 Sơ Đồ Giao Tiếp Nội Bộ Của Action Engine (Inter-Component Communication Bus)</span>
+      <span class="badge badge-blue">Engine Topology</span>
+    </div>
+    <div style="font-size: 0.78rem; color: var(--text-muted);">
+      Kiến trúc Thành phần Lõi & Luồng Giao Thức (Domain-Agnostic Engine)
+    </div>
+  </header>
+
+  <!-- Navigation Bar: Cycle through Engine Communication Channels -->
+  <div class="nav-bar">
+    <div style="font-size: 0.78rem; font-weight: 700; color: #cbd5e1;">LUỒNG GIAO TIẾP LÕI:</div>
+    <button class="phase-btn active" onclick="switchPhase(0)">
+      <span>1️⃣ Dispatcher ➔ Compiler ➔ Contract Registry</span>
+    </button>
+    <button class="phase-btn" onclick="switchPhase(1)">
+      <span>2️⃣ Compiler ➔ Conversation Memory (Anaphora)</span>
+    </button>
+    <button class="phase-btn" onclick="switchPhase(2)">
+      <span>3️⃣ Resource Segmenter ➔ Domain Providers (Hole Slicing)</span>
+    </button>
+    <button class="phase-btn" onclick="switchPhase(3)">
+      <span>4️⃣ Guard Orchestrator ➔ Guard Pipeline (Preconditions)</span>
+    </button>
+    <button class="phase-btn" onclick="switchPhase(4)">
+      <span>5️⃣ Proposal Composer ➔ Client Gate (Human-in-the-Loop)</span>
+    </button>
+    <button class="phase-btn" onclick="switchPhase(5)">
+      <span>6️⃣ Settlement Worker ➔ DB (Idempotency & ACID)</span>
+    </button>
+    <button class="phase-btn" onclick="switchPhase(6)">
+      <span>7️⃣ Event Bus ➔ Audit & WebSocket Notification</span>
+    </button>
+
+    <div class="controls">
+      <button class="ctrl-btn" onclick="prevStep()">◀ Kênh trước</button>
+      <button class="ctrl-btn" onclick="nextStep()">Kênh sau ▶</button>
+      <button class="ctrl-btn ctrl-btn-play" id="playBtn" onclick="togglePlay()">
+        <span id="playIcon">▶</span> <span id="playText">Tự động chạy</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Main Stage -->
+  <div class="main-stage">
+    
+    <!-- Left: Topology of 8 Engine Components in 3 Layers -->
+    <div class="topology-pane" id="diagramPane">
+      <svg id="bus-canvas"></svg>
+
+      <!-- LAYER 1: INGRESS, COMPILATION & MEMORY -->
+      <div class="layer-group">
+        <div class="layer-title">TẦNG 1: ĐIỀU PHỐI, BIÊN DỊCH & BỘ NHỚ NGỮ CẢNH (PERCEPTION & CONTEXT LAYER)</div>
+        <div class="components-grid">
+          
+          <!-- Comp 1: Ingress Dispatcher -->
+          <div class="comp-card" id="comp-dispatcher" onclick="focusComponent('comp-dispatcher')">
+            <div class="comp-header">
+              <span class="comp-title"><span>🚪</span> Ingress Dispatcher</span>
+              <span class="comp-type type-orchestrator">Gateway</span>
+            </div>
+            <div class="comp-role">Phân loại Intent (Query vs Action vs Clarification), kiểm tra Authentication và phân luồng.</div>
+            <div class="comp-channels">
+              <span class="channel-tag">PolicyChatController</span>
+              <span class="channel-tag">JwtScopeFilter</span>
+            </div>
+          </div>
+
+          <!-- Comp 2: Semantic Compiler -->
+          <div class="comp-card" id="comp-compiler" onclick="focusComponent('comp-compiler')">
+            <div class="comp-header">
+              <span class="comp-title"><span>🧠</span> Semantic Compiler</span>
+              <span class="comp-type type-parser">Compiler</span>
+            </div>
+            <div class="comp-role">Bóc tách slot theo Schema, phân giải thực thể và xây dựng AST kế hoạch thực thi.</div>
+            <div class="comp-channels">
+              <span class="channel-tag">SemanticConditionCompiler</span>
+              <span class="channel-tag">ActionIntentParser</span>
+            </div>
+          </div>
+
+          <!-- Comp 3: Action Contract Store -->
+          <div class="comp-card" id="comp-contract-store" onclick="focusComponent('comp-contract-store')">
+            <div class="comp-header">
+              <span class="comp-title"><span>📜</span> Action Contract Registry</span>
+              <span class="comp-type type-store">Registry</span>
+            </div>
+            <div class="comp-role">Kho lưu trữ bản kê khai (Manifest) của mọi Action: schema, required slots, danh sách Guard bắt buộc.</div>
+            <div class="comp-channels">
+              <span class="channel-tag">ActionRegistry</span>
+              <span class="channel-tag">EntitySchemaRegistry</span>
+            </div>
+          </div>
+
+          <!-- Comp 4: Conversation Memory -->
+          <div class="comp-card" id="comp-memory" onclick="focusComponent('comp-memory')">
+            <div class="comp-header">
+              <span class="comp-title"><span>💾</span> Context Entity Memory</span>
+              <span class="comp-type type-store">State Memory</span>
+            </div>
+            <div class="comp-role">Bộ nhớ đệm hội thoại đa lượt (TTL 15m), phân giải đại từ chỉ xuất ('vấn đề này', 'cái đó').</div>
+            <div class="comp-channels">
+              <span class="channel-tag">ConversationEntityMemory</span>
+              <span class="channel-tag">TurnSnapshot</span>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- LAYER 2: REASONING, TOPOLOGY SLICING & GUARD ORCHESTRATION -->
+      <div class="layer-group">
+        <div class="layer-title">TẦNG 2: PHÂN RÃ NGUYÊN TỬ & THẨM ĐỊNH BẤT BIẾN (REASONING & VALIDATION LAYER)</div>
+        <div class="components-grid">
+
+          <!-- Comp 5: Resource Slicer -->
+          <div class="comp-card" id="comp-slicer" onclick="focusComponent('comp-slicer')">
+            <div class="comp-header">
+              <span class="comp-title"><span>✂️</span> Resource Slicer</span>
+              <span class="comp-type type-evaluator">Segmenter</span>
+            </div>
+            <div class="comp-role">Rã khoảng tác động thành các đơn vị nguyên tử; loại bỏ các slot đục lỗ / không khả dụng.</div>
+            <div class="comp-channels">
+              <span class="channel-tag">AtomicScheduleSegmenter</span>
+              <span class="channel-tag">TopologyHoleDetector</span>
+            </div>
+          </div>
+
+          <!-- Comp 6: Domain Provider SPI -->
+          <div class="comp-card" id="comp-providers" onclick="focusComponent('comp-providers')">
+            <div class="comp-header">
+              <span class="comp-title"><span>🕸️</span> Domain Providers SPI</span>
+              <span class="comp-type type-evaluator">SPI Provider</span>
+            </div>
+            <div class="comp-role">Cung cấp dữ liệu nghiệp vụ cô lập: Schedule, Leave, Attendance, Payroll, Auth Directory.</div>
+            <div class="comp-channels">
+              <span class="channel-tag">DomainCapabilityGraph</span>
+              <span class="channel-tag">DomainAttributeProvider</span>
+            </div>
+          </div>
+
+          <!-- Comp 7: Guard Pipeline Orchestrator -->
+          <div class="comp-card" id="comp-guard-orchestrator" onclick="focusComponent('comp-guard-orchestrator')">
+            <div class="comp-header">
+              <span class="comp-title"><span>🛡️</span> Guard Pipeline Orchestrator</span>
+              <span class="comp-type type-orchestrator">Guard Bus</span>
+            </div>
+            <div class="comp-role">Điều phối chạy chuỗi Guard tham số: Xung đột, Quota, Bằng chứng, Luật 12h; ngắt mạch sớm nếu lỗi.</div>
+            <div class="comp-channels">
+              <span class="channel-tag">ActionGuardRegistry</span>
+              <span class="channel-tag">ParametricGuardPipeline</span>
+            </div>
+          </div>
+
+          <!-- Comp 8: Proposal Composer -->
+          <div class="comp-card" id="comp-proposal" onclick="focusComponent('comp-proposal')">
+            <div class="comp-header">
+              <span class="comp-title"><span>📝</span> Proposal Composer</span>
+              <span class="comp-type type-parser">Synthesizer</span>
+            </div>
+            <div class="comp-role">Đóng gói bản Preview minh bạch (Dry-run), cấp mã UUID tracking_id và hiển thị thẻ chờ User duyệt.</div>
+            <div class="comp-channels">
+              <span class="channel-tag">ActionDraftComposer</span>
+              <span class="channel-tag">IdempotencyIssuer</span>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- LAYER 3: EXECUTION SETTLEMENT & ASYNC PERSISTENCE -->
+      <div class="layer-group">
+        <div class="layer-title">TẦNG 3: THỰC THI GIAO DỊCH, BẤT ĐỒNG BỘ & SỰ KIỆN (TRANSACTION & SETTLEMENT LAYER)</div>
+        <div class="components-grid" style="grid-template-columns: repeat(3, 1fr);">
+
+          <!-- Comp 9: Execution Worker -->
+          <div class="comp-card" id="comp-worker" onclick="focusComponent('comp-worker')">
+            <div class="comp-header">
+              <span class="comp-title"><span>⚙️</span> Settlement Worker</span>
+              <span class="comp-type type-worker">Async Engine</span>
+            </div>
+            <div class="comp-role">Thực thi giao dịch bất đồng bộ (@Async), kiểm tra khóa lũy thừa, quản lý cơ chế Retry Backoff.</div>
+            <div class="comp-channels">
+              <span class="channel-tag">ChatbotActionExecutionWorker</span>
+              <span class="channel-tag">chatbot_action_jobs</span>
+            </div>
+          </div>
+
+          <!-- Comp 10: Unified Storage -->
+          <div class="comp-card" id="comp-storage" onclick="focusComponent('comp-storage')">
+            <div class="comp-header">
+              <span class="comp-title"><span>🗄️</span> Unified Database (RDBMS)</span>
+              <span class="comp-type type-store">ACID Storage</span>
+            </div>
+            <div class="comp-role">Lưu trữ quan hệ nhất quán: leave_requests, user_shift_schedules, policy_knowledge_chunks.</div>
+            <div class="comp-channels">
+              <span class="channel-tag">MySQL 8.0</span>
+              <span class="channel-tag">JpaRepositories</span>
+            </div>
+          </div>
+
+          <!-- Comp 11: Event & Audit Bus -->
+          <div class="comp-card" id="comp-event-bus" onclick="focusComponent('comp-event-bus')">
+            <div class="comp-header">
+              <span class="comp-title"><span>📢</span> Event & Audit Publisher</span>
+              <span class="comp-type type-orchestrator">Event Bus</span>
+            </div>
+            <div class="comp-role">Ghi sổ cái kiểm toán bất biến (Audit Trail), phát tán WebSocket STOMP realtime cập nhật màn hình Quản lý.</div>
+            <div class="comp-channels">
+              <span class="channel-tag">AuditLogService</span>
+              <span class="channel-tag">SimpMessagingTemplate</span>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Right: Protocol & Message Detail Inspector -->
+    <div class="inspector-pane">
+      <div class="inspector-header">
+        <div class="inspector-title" id="phaseTitle">Kênh 1: Phân Giải Giao Kèo Hành Động</div>
+        <div class="phase-badge" id="phaseTag">Kênh 1 / 7</div>
+      </div>
+
+      <div class="inspector-body">
+        
+        <!-- Communication Route Banner -->
+        <div class="block">
+          <div class="block-label"><span>🔄</span> Tuyến Giao Tiếp Giữa Các Thành Phần (Call Route)</div>
+          <div class="route-banner" id="routeBanner">
+            Ingress Dispatcher ➔ Semantic Compiler ➔ Contract Registry
+          </div>
+          <div class="comm-spec" id="commProtocol">
+            Giao thức: In-Process Synchronous Call (Java Interface SPI)
+          </div>
+        </div>
+
+        <!-- Narrative Explanation -->
+        <div class="block">
+          <div class="block-label"><span>📖</span> Cơ Chế Giao Tiếp Cụ Thể (Communication Dynamics)</div>
+          <div class="narrative-text" id="phaseNarrative">
+            Khi người dùng gửi input, Ingress Dispatcher gọi Semantic Compiler. Compiler gửi truy vấn sang Action Contract Registry để lấy định nghĩa hợp đồng của Action tương ứng.
+          </div>
+        </div>
+
+        <!-- Inbound / Outbound Interface Signature -->
+        <div class="block">
+          <div class="block-label"><span>📥</span> Lời Gọi Phương Thức & Interface (Method Signature)</div>
+          <div class="code-preview" id="interfaceCode">
+// 1. Dispatcher gọi Compiler:
+ActionParseResult result = compiler.compile(rawMessage, userContext);
+
+// 2. Compiler tra cứu Contract Registry:
+ActionContract contract = contractRegistry.getContract(actionType);
+// Trả về: Manifest, RequiredSlots, BoundGuardSet, TargetHandler
+          </div>
+        </div>
+
+        <!-- Data Packet Transferred -->
+        <div class="block">
+          <div class="block-label"><span>📦</span> Gói Tin Dữ Liệu Trao Đổi (Interchanged Message Packet)</div>
+          <div class="code-preview" id="packetCode">{
+  "actionType": "CREATE_LEAVE_REQUEST",
+  "actorId": 10,
+  "requiredSlots": ["startDate", "endDate", "reason"],
+  "boundGuards": ["TemporalWindowGuard", "QuotaLimitGuard", "TimelineConflictGuard"],
+  "handlerBean": "LeaveActionHandler"
+}</div>
+        </div>
+
+        <!-- Architectural Value -->
+        <div class="block">
+          <div class="block-label"><span>💡</span> Giá Trị Kiến Trúc Của Kênh Này</div>
+          <div class="narrative-text" id="archValue">
+            Tách biệt hoàn toàn tầng nhận diện ngôn ngữ khỏi tầng lưu trữ logic nghiệp vụ. Khi có một Action mới phát sinh, chỉ cần đăng ký thêm 1 Contract vào Registry mà không sửa đổi Compiler.
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    // 7 Pure Engine Inter-Component Communication Channels
+    const channels = [
+      {
+        id: 0,
+        title: "Kênh 1: Phân Giải Giao Kèo (Contract Binding)",
+        sender: "comp-dispatcher",
+        receiver: "comp-contract-store",
+        intermediates: ["comp-compiler"],
+        route: "Dispatcher ➔ Semantic Compiler ➔ Contract Registry",
+        protocol: "In-Process Synchronous Call (Java Interface SPI / Direct Call)",
+        narrative: "Ingress Dispatcher tiếp nhận request và chuyển tiếp sang Semantic Compiler. Compiler bóc tách intent và gọi sang Action Contract Registry để nạp bản giao kèo (Contract Manifest: danh sách slots, guards, handler).",
+        methodSignature: `// 1. Dispatcher gọi Compiler:\nActionParseResult result = compiler.compile(rawMessage, userContext);\n\n// 2. Compiler tra cứu Registry để lấy hợp đồng:\nActionContract contract = contractRegistry.getContract(actionType);\n// Trả về: Manifest, RequiredSlots, BoundGuards, TargetHandler`,
+        packet: `{\n  "actionType": "CREATE_LEAVE_REQUEST",\n  "callerId": 10,\n  "requiredSlots": ["startDate", "endDate", "reason"],\n  "boundGuards": ["TemporalWindowGuard", "TimelineConflictGuard", "QuotaLimitGuard"],\n  "handlerBean": "LeaveActionExecutionHandler"\n}`,
+        archValue: "Tách rời tầng nhận diện khỏi logic nghiệp vụ (OCP). Thêm action mới chỉ cần cắm thêm Contract vào Registry mà không sửa đổi bộ Compiler."
+      },
+      {
+        id: 1,
+        title: "Kênh 2: Kế Thừa Ngữ Cảnh Hội Thoại (Anaphora Resolution)",
+        sender: "comp-compiler",
+        receiver: "comp-memory",
+        intermediates: [],
+        route: "Semantic Compiler ➔ Context Entity Memory (Đọc/Ghi 2 chiều)",
+        protocol: "In-Memory State Hook (ConcurrentHashMap với TTL 15 phút)",
+        narrative: "Khi người dùng nói câu tỉnh lược ('vấn đề này', 'cái đơn vừa nãy'), Compiler không đoán mò mà gọi sang ConversationEntityMemory để rút trích Snapshot của lượt trò chuyện trước (phiếu lương bị lệch, ngày xảy ra sự cố).",
+        methodSignature: `// 1. Đọc ngữ cảnh lượt trước:\nOptional<TurnSnapshot> snapshot = memory.getSnapshot(userId, conversationId);\n\n// 2. Tự động điền tham số (Zero-typing Slot Filling):\nPayload normalizedPayload = memoryResolver.fillFromSnapshot(rawSlots, snapshot.get());`,
+        packet: `{\n  "anaphoraReference": "vấn đề này",\n  "resolvedFocusEntity": "PAYSLIP_2026_10",\n  "extractedDiscrepancy": {\n    "date": "2026-10-05",\n    "amount": 150000,\n    "issue": "KHOAN_TRU_DI_MUON"\n  }\n}`,
+        archValue: "Giải quyết triệt để bài toán đứt gãy ngữ cảnh đa lượt mà không lưu trữ trạng thái vào CSDL, bảo vệ quyền riêng tư và tự động giải phóng sau 15 phút."
+      },
+      {
+        id: 2,
+        title: "Kênh 3: Phân Rã Nguyên Tử & Xử Lý Đục Lỗ (Resource Slicing)",
+        sender: "comp-slicer",
+        receiver: "comp-providers",
+        intermediates: [],
+        route: "Resource Slicer ➔ Domain Providers SPI (Schedule / Holiday)",
+        protocol: "Domain SPI Read-Only Boundary (Tách biệt truy cập dữ liệu)",
+        narrative: "Resource Slicer nhận khoảng tác động [A, B] từ Compiler và gọi sang Domain Providers SPI để lấy lịch tài nguyên hiện hữu. Slicer chạy thuật toán trừ tập hợp để bóc tách các điểm đục lỗ (ngày nghỉ ca, ngày lễ, giờ bảo trì).",
+        methodSignature: `// 1. Slicer yêu cầu Provider cung cấp dải tài nguyên:\nList<ResourceSlot> slots = scheduleProvider.getAssignedSlots(userId, startDate, endDate);\n\n// 2. Chạy thuật toán trừ tập hợp (Topology Puncture Detection):\nSlicingResult result = atomicSegmenter.sliceAndFilterHoles(slots, holidayProvider.getHolidays());`,
+        packet: `{\n  "totalRange": "2026-11-16 -> 2026-11-18 (3 ngày lịch)",\n  "activeSlices": [\n    { "date": "2026-11-16", "status": "ASSIGNED_SHIFT" },\n    { "date": "2026-11-18", "status": "ASSIGNED_SHIFT" }\n  ],\n  "puncturedHoles": [\n    { "date": "2026-11-17", "reason": "EXEMPT_NO_SHIFT (Nghỉ ca xoay vòng)" }\n  ],\n  "actualDeductibleCount": 2\n}`,
+        archValue: "Tổng quát hóa khái niệm 'đục lỗ' cho bất kỳ tài nguyên rời rạc nào (thời gian, phòng họp, dải IP) mà không bị phụ thuộc vào thực thể cụ thể."
+      },
+      {
+        id: 3,
+        title: "Kênh 4: Điều Phối Thẩm Định Tiền Đề (Guard Pipeline)",
+        sender: "comp-guard-orchestrator",
+        receiver: "comp-providers",
+        intermediates: [],
+        route: "Guard Pipeline Orchestrator ➔ Parametric Guards ➔ Domain Providers",
+        protocol: "Chain of Responsibility Pattern với cơ chế Ngắt mạch (Short-Circuit)",
+        narrative: "Guard Orchestrator nạp danh sách Guard do Contract yêu cầu (Temporal, Conflict, Quota, Fatigue, Evidence). Các Guard đối soát qua Domain Providers. Nếu gặp lỗi FATAL, Orchestrator ngắt mạch ngay lập tức.",
+        methodSignature: `// Điều phối thực thi chuỗi Guard tuần tự theo độ ưu tiên getOrder():\nfor (ActionGuard guard : boundGuards) {\n    GuardResult res = guard.evaluate(actionContext, guardParams);\n    if (res.isFatal()) return EvaluationVerdict.reject(res.getReason()); // Ngắt mạch\n    if (res.isWarning()) verdict.addWarning(res.getMessage());\n}`,
+        packet: `{\n  "evaluatedGuards": [\n    { "guard": "AccountStatusGuard", "result": "PASSED" },\n    { "guard": "TimelineConflictGuard", "result": "PASSED (No overlap)" },\n    { "guard": "QuotaLimitGuard", "result": "PASSED (2 days <= 5 available)" },\n    { "guard": "FatigueRestInvariant", "result": "PASSED (Gap = 14.5h >= 12h)" }\n  ],\n  "verdict": "APPROVED_READY_TO_SUBMIT"\n}`,
+        archValue: "Tránh bùng nổ Guard (Guard Explosion). Toàn bộ nghiệp vụ được giải quyết bằng 4 mẫu Guard gốc có tham số kết hợp cơ chế ngắt mạch sớm tiết kiệm tài nguyên."
+      },
+      {
+        id: 4,
+        title: "Kênh 5: Tổng Hợp Dự Thảo & Cổng Đồng Thuận (Consent Gate)",
+        sender: "comp-proposal",
+        receiver: "comp-dispatcher",
+        intermediates: [],
+        route: "Proposal Composer ➔ Idempotency Issuer ➔ Ingress / Client UI",
+        protocol: "DTO Delivery & Human-in-the-Loop Gate (Chặn ghi ngầm CSDL)",
+        narrative: "Proposal Composer tổng hợp kết quả phân rã (bước 3) và thẩm định (bước 4), sinh mã UUID tracking_id duy nhất và đóng gói DTO ActionDraft gửi ra UI. Hệ thống dừng lại chờ con người bấm xác nhận.",
+        methodSignature: `// Sinh Proposal và cấp Idempotency Key:\nString trackingId = idempotencyIssuer.generateKey();\nActionProposal proposal = ActionProposal.builder()\n    .actionType(actionType)\n    .trackingId(trackingId)\n    .impactBreakdown(slices)\n    .status(verdict.getStatus())\n    .build();\nreturn ChatResponse.actionDraft(proposal);`,
+        packet: `{\n  "trackingId": "uuid-7a89-4bc2-91e0-3382901a884f",\n  "status": "READY_TO_SUBMIT",\n  "preview": {\n    "actualDeductibleDays": 2,\n    "exemptDates": ["2026-11-17"],\n    "remainingBalanceAfter": 3\n  },\n  "consentActionUrl": "/api/v1/chatbot/actions/execute"\n}`,
+        archValue: "Bảo đảm nguyên tắc con người nắm quyền kiểm soát cuối cùng (Human-in-the-Loop) và cấp phát khóa lũy thừa bảo vệ giao dịch ở tầng tiếp theo."
+      },
+      {
+        id: 5,
+        title: "Kênh 6: Giao Dịch Bất Đồng Bộ & Lũy Thừa (Settlement Worker)",
+        sender: "comp-worker",
+        receiver: "comp-storage",
+        intermediates: [],
+        route: "Settlement Worker ➔ Idempotency Check ➔ Storage Repositories",
+        protocol: "Asynchronous Background Thread (@Async Worker + Spring @Transactional)",
+        narrative: "Khi nhận tín hiệu xác nhận từ người dùng, Worker kiểm tra tracking_id trên bảng chatbot_action_jobs (nếu đã có thì trả ngay kết quả cũ). Mở Transaction ghi nhận nghiệp vụ vào DB và quản lý Retry Backoff.",
+        methodSignature: `// 1. Kiểm tra lũy thừa chống click đúp:\nif (jobRepo.existsByTrackingId(trackingId)) return jobRepo.getByTrackingId(trackingId);\n\n// 2. Chạy Async Worker trong Transaction:\n@Transactional\npublic ExecutionResult execute(ActionJob job) {\n    Entity entity = domainRepository.save(newEntity);\n    slices.forEach(s -> sliceRepository.save(s));\n    return ExecutionResult.success(entity.getId());\n}`,
+        packet: `{\n  "transactionId": "TX-99042-88",\n  "trackingId": "uuid-7a89-4bc2-91e0-3382901a884f",\n  "jobStatus": "COMPLETED",\n  "persistedEntityId": 1045,\n  "retryCount": 0\n}`,
+        archValue: "Giải phóng hoàn toàn luồng chat của người dùng (< 50ms), chống click tặc triệt để và bảo đảm tính nguyên tử ACID (commit 100% hoặc rollback)."
+      },
+      {
+        id: 6,
+        title: "Kênh 7: Phát Tán Sự Kiện, Kiểm Toán & Đồng Bộ (Event Bus)",
+        sender: "comp-event-bus",
+        receiver: "comp-memory",
+        intermediates: ["comp-storage"],
+        route: "Event Publisher ➔ Audit Log ➔ WebSocket Broker ➔ Context Memory",
+        protocol: "Event Fan-out & Reactive WebSocket STOMP Push",
+        narrative: "Sau khi Transaction commit thành công, Event Bus phát tán sự kiện theo 3 hướng: Ghi sổ cái AuditLog pháp lý, bắn WebSocket realtime cập nhật màn hình Quản lý, và đồng bộ ID thực thể mới vào ConversationEntityMemory.",
+        methodSignature: `// 1. Ghi Audit Log:\nauditLogService.record("ACTION_EXECUTED", entityName, entityId, performedBy, null, details);\n\n// 2. Bắn WebSocket Realtime:\nmessagingTemplate.convertAndSend("/topic/approvals/" + approverId, notificationEvent);\n\n// 3. Đồng bộ Memory cho câu hỏi tiếp nối:\nmemory.updateLastCreatedEntity(userId, entityRef);`,
+        packet: `{\n  "event": "ACTION_COMMITTED",\n  "auditRecordId": 88401,\n  "webSocketTopic": "/topic/approvals/dept-4",\n  "updatedMemoryFocus": { "lastEntity": "LeaveRequest#1045", "status": "PENDING" }\n}`,
+        archValue: "Bảo đảm tính giải trình pháp lý, cập nhật giao diện thời gian thực không cần reload trang và giữ cho mạch hội thoại AI thông minh liền mạch."
+      }
+    ];
+
+    let currentPhaseIdx = 0;
+    let isPlaying = false;
+    let playTimer = null;
+
+    function renderPhase() {
+      const channel = channels[currentPhaseIdx];
+
+      // Update Inspector Header
+      document.getElementById("phaseTitle").innerText = channel.title;
+      document.getElementById("phaseTag").innerText = `Kênh ${currentPhaseIdx + 1} / ${channels.length}`;
+
+      // Update Details
+      document.getElementById("routeBanner").innerText = channel.route;
+      document.getElementById("commProtocol").innerText = channel.protocol;
+      document.getElementById("phaseNarrative").innerText = channel.narrative;
+      document.getElementById("interfaceCode").innerText = channel.methodSignature;
+      document.getElementById("packetCode").innerText = channel.packet;
+      document.getElementById("archValue").innerText = channel.archValue;
+
+      // Highlight Components on Diagram
+      document.querySelectorAll(".comp-card").forEach(el => {
+        el.classList.remove("active-sender", "active-receiver");
+      });
+
+      const senderEl = document.getElementById(channel.sender);
+      const receiverEl = document.getElementById(channel.receiver);
+
+      if (senderEl) senderEl.classList.add("active-sender");
+      if (receiverEl) receiverEl.classList.add("active-receiver");
+
+      channel.intermediates.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.classList.add("active-sender");
+      });
+
+      drawBusArrow(channel.sender, channel.receiver);
+    }
+
+    function drawBusArrow(fromId, toId) {
+      const svg = document.getElementById("bus-canvas");
+      svg.innerHTML = "";
+
+      const fromEl = document.getElementById(fromId);
+      const toEl = document.getElementById(toId);
+      if (!fromEl || !toEl) return;
+
+      const paneRect = document.getElementById("diagramPane").getBoundingClientRect();
+      const fromRect = fromEl.getBoundingClientRect();
+      const toRect = toEl.getBoundingClientRect();
+
+      const x1 = fromRect.left + fromRect.width / 2 - paneRect.left;
+      const y1 = fromRect.top + fromRect.height / 2 - paneRect.top;
+      const x2 = toRect.left + toRect.width / 2 - paneRect.left;
+      const y2 = toRect.top + toRect.height / 2 - paneRect.top;
+
+      // Draw SVG Curved Arrow with glow
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      const dx = (x2 - x1) / 2;
+      const dy = (y2 - y1) / 2;
+      const d = `M ${x1} ${y1} Q ${x1 + dx} ${y1 - 40}, ${x2} ${y2}`;
+
+      path.setAttribute("d", d);
+      path.setAttribute("stroke", "#38bdf8");
+      path.setAttribute("stroke-width", "3");
+      path.setAttribute("stroke-dasharray", "8,8");
+      path.setAttribute("fill", "none");
+      path.setAttribute("filter", "drop-shadow(0 0 8px rgba(56, 189, 248, 0.7))");
+
+      // Animated Pulse dot along path
+      const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      circle.setAttribute("r", "6");
+      circle.setAttribute("fill", "#38bdf8");
+      circle.innerHTML = `<animateMotion path="${d}" dur="1.4s" repeatCount="indefinite" />`;
+
+      svg.appendChild(path);
+      svg.appendChild(circle);
+    }
+
+    function switchPhase(idx) {
+      currentPhaseIdx = idx;
+      stopPlay();
+      document.querySelectorAll(".phase-btn").forEach((btn, i) => {
+        if (i === idx) btn.classList.add("active");
+        else btn.classList.remove("active");
+      });
+      renderPhase();
+    }
+
+    function nextStep() {
+      if (currentPhaseIdx < channels.length - 1) {
+        currentPhaseIdx++;
+      } else {
+        currentPhaseIdx = 0;
+      }
+      switchPhase(currentPhaseIdx);
+    }
+
+    function prevStep() {
+      if (currentPhaseIdx > 0) {
+        currentPhaseIdx--;
+        switchPhase(currentPhaseIdx);
+      }
+    }
+
+    function togglePlay() {
+      if (isPlaying) stopPlay();
+      else startPlay();
+    }
+
+    function startPlay() {
+      isPlaying = true;
+      document.getElementById("playIcon").innerText = "⏸";
+      document.getElementById("playText").innerText = "Tạm dừng";
+      document.getElementById("playBtn").style.background = "#f59e0b";
+      playTimer = setInterval(() => {
+        nextStep();
+      }, 4000);
+    }
+
+    function stopPlay() {
+      isPlaying = false;
+      clearInterval(playTimer);
+      document.getElementById("playIcon").innerText = "▶";
+      document.getElementById("playText").innerText = "Tự động chạy";
+      document.getElementById("playBtn").style.background = "#059669";
+    }
+
+    function focusComponent(compId) {
+      document.querySelectorAll(".comp-card").forEach(el => el.classList.remove("active-sender", "active-receiver"));
+      const el = document.getElementById(compId);
+      if (el) el.classList.add("active-sender");
+    }
+
+    window.addEventListener("DOMContentLoaded", () => {
+      renderPhase();
+      window.addEventListener("resize", () => {
+        const channel = channels[currentPhaseIdx];
+        drawBusArrow(channel.sender, channel.receiver);
+      });
+    });
+  </script>
+</body>
+</html>

@@ -1,39 +1,41 @@
 package com.attendance.module.attendance.controller;
 
-import com.attendance.module.schedule.model.Shift;
+import com.attendance.enums.ApprovalStatus;
+import com.attendance.enums.EmployeeRequestType;
+import com.attendance.enums.ErrorCode;
+import com.attendance.exception.AppException;
 import com.attendance.module.adjustment.dto.PayrollAdjustmentCaseRequest;
-import com.attendance.module.attendance.service.AttendanceService;
-import com.attendance.module.auth.service.DataScopeService;
-import com.attendance.module.attendance.service.TimesheetRequestGateService;
-
-import com.attendance.module.system.dto.ApiResponse;
-import com.attendance.module.system.dto.RequestRejectionReason;
+import com.attendance.module.adjustment.service.LateRequestIntakeService;
 import com.attendance.module.attendance.dto.AttendanceCorrectionResponseDTO;
 import com.attendance.module.attendance.dto.SubmitAttendanceCorrectionRequest;
-import com.attendance.exception.AppException;
-import com.attendance.enums.ErrorCode;
 import com.attendance.module.attendance.model.Attendance;
-import com.attendance.module.attendance.model.AttendanceCorrection;
-import com.attendance.module.system.model.AuditLog;
-import com.attendance.module.auth.model.User;
-import com.attendance.enums.ApprovalStatus;
-import com.attendance.module.leave.model.ApprovalDecision;
-import com.attendance.module.attendance.repository.AttendanceCorrectionRepository;
 import com.attendance.module.attendance.repository.AttendanceRepository;
-import com.attendance.module.system.repository.AuditLogRepository;
-import com.attendance.module.leave.repository.ApprovalDecisionRepository;
+import com.attendance.module.attendance.service.AttendanceService;
+import com.attendance.module.attendance.service.TimesheetRequestGateService;
+import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.service.AuthenticatedUserService;
-import com.attendance.module.adjustment.service.LateRequestIntakeService;
+import com.attendance.module.auth.service.DataScopeService;
+import com.attendance.module.leave.model.ApprovalDecision;
+import com.attendance.module.leave.model.EmployeeRequest;
+import com.attendance.module.leave.model.EmployeeRequestPayload;
+import com.attendance.module.leave.repository.ApprovalDecisionRepository;
+import com.attendance.module.leave.repository.EmployeeRequestRepository;
+import com.attendance.module.schedule.model.Shift;
+import com.attendance.module.system.dto.ApiResponse;
+import com.attendance.module.system.dto.RequestRejectionReason;
+import com.attendance.module.system.model.AuditLog;
+import com.attendance.module.system.repository.AuditLogRepository;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.web.bind.annotation.*;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
 
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Set;
 
 @RestController
 @RequestMapping("/api/v1/corrections")
@@ -41,14 +43,14 @@ import java.util.List;
 @RequiredArgsConstructor
 public class CorrectionController {
 
-    private final AttendanceCorrectionRepository correctionRepository;
+    private final EmployeeRequestRepository employeeRequestRepository;
     private final AttendanceRepository attendanceRepository;
     private final AuditLogRepository auditLogRepository;
     private final ApprovalDecisionRepository approvalDecisionRepository;
     private final AuthenticatedUserService authenticatedUserService;
-    private final com.attendance.module.attendance.service.AttendanceService attendanceService;
-    private final com.attendance.module.auth.service.DataScopeService dataScopeService;
-    private final com.attendance.module.attendance.service.TimesheetRequestGateService requestGate;
+    private final AttendanceService attendanceService;
+    private final DataScopeService dataScopeService;
+    private final TimesheetRequestGateService requestGate;
     private final LateRequestIntakeService lateRequestIntakeService;
     private final jakarta.persistence.EntityManager entityManager;
 
@@ -74,7 +76,8 @@ public class CorrectionController {
         if (attendance.getUser() == null || !attendance.getUser().getId().equals(user.getId())) {
             throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền gửi yêu cầu sửa công cho bản ghi này!");
         }
-        if (correctionRepository.existsByAttendanceIdAndStatus(attendanceId, ApprovalStatus.PENDING)) {
+        if (employeeRequestRepository.existsByRequestTypeAndAttendanceIdAndStatus(
+                EmployeeRequestType.ATTENDANCE_CORRECTION, attendanceId, ApprovalStatus.PENDING)) {
             throw new AppException(ErrorCode.VALIDATION_FAILED,
                     "Bản chấm công đã có một giải trình đang chờ xử lý");
         }
@@ -108,17 +111,6 @@ public class CorrectionController {
                     "Giải trình phải thay đổi ít nhất giờ vào hoặc giờ ra");
         }
 
-        AttendanceCorrection correction = AttendanceCorrection.builder()
-                .user(user)
-                .attendance(attendance)
-                .targetDate(attendance.getDate())
-                .requestedCheckInTime(reqInTs)
-                .requestedCheckOutTime(reqOutTs)
-                .reason(reason.trim())
-                .status(ApprovalStatus.PENDING)
-                .createdAt(new Timestamp(System.currentTimeMillis()))
-                .build();
-
         if (reqIn != null && !reqIn.toLocalDate().equals(attendance.getDate().toLocalDate())) {
             throw new AppException(ErrorCode.VAL_INVALID_INPUT, "Ngày Check-in yêu cầu sửa phải trùng với ngày của bản ghi gốc!");
         }
@@ -143,12 +135,36 @@ public class CorrectionController {
                     "ATTENDANCE_CORRECTION", "CORRECTION", attendance.getDate().toLocalDate(),
                     attendance.getDate().toLocalDate(), attendanceId, null, null, null, reason);
         }
-        AttendanceCorrection saved = correctionRepository.save(correction);
+
+        EmployeeRequestPayload.AttendanceCorrectionPayload correctionPayload =
+                new EmployeeRequestPayload.AttendanceCorrectionPayload(
+                        EmployeeRequestPayload.formatTimestamp(reqInTs),
+                        EmployeeRequestPayload.formatTimestamp(reqOutTs),
+                        null,
+                        null,
+                        null
+                );
+
+        EmployeeRequest correction = EmployeeRequest.builder()
+                .user(user)
+                .requestType(EmployeeRequestType.ATTENDANCE_CORRECTION)
+                .attendance(attendance)
+                .startDate(attendance.getDate())
+                .endDate(attendance.getDate())
+                .reason(reason.trim())
+                .isPostPayroll(lateIntake != null)
+                .payloadJson(EmployeeRequestPayload.toJson(correctionPayload))
+                .status(ApprovalStatus.PENDING)
+                .createdAt(new Timestamp(System.currentTimeMillis()))
+                .build();
+
+        EmployeeRequest saved = employeeRequestRepository.save(correction);
         if (lateIntake != null) {
-            correctionRepository.flush();
+            employeeRequestRepository.flush();
             lateRequestIntakeService.consume(lateIntake, saved.getId(), user);
         }
-        return ApiResponse.success("Gửi yêu cầu chỉnh sửa công thành công! Vui lòng chờ duyệt.", AttendanceCorrectionResponseDTO.fromEntity(saved));
+        return ApiResponse.success("Gửi yêu cầu chỉnh sửa công thành công! Vui lòng chờ duyệt.",
+                AttendanceCorrectionResponseDTO.fromEntity(saved));
     }
 
     @PostMapping("/{correctionId}/approve")
@@ -156,7 +172,8 @@ public class CorrectionController {
     @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public ApiResponse<Void> approveCorrection(@PathVariable Long correctionId) {
         User approver = authenticatedUserService.getCurrentUser();
-        AttendanceCorrection correction = correctionRepository.findById(correctionId)
+        EmployeeRequest correction = employeeRequestRepository
+                .findByIdAndRequestType(correctionId, EmployeeRequestType.ATTENDANCE_CORRECTION)
                 .orElseThrow(() -> new AppException(ErrorCode.REQ_NOT_FOUND, "Không tìm thấy yêu cầu chỉnh sửa công!"));
 
         Attendance attendance = correction.getAttendance();
@@ -179,26 +196,31 @@ public class CorrectionController {
             throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền duyệt yêu cầu ngoài phòng ban của mình!");
         }
 
-        String oldValues = String.format("CheckIn: %s, CheckOut: %s, TotalHours: %s",
-                attendance.getCheckInTime(), attendance.getCheckOutTime(), attendance.getTotalHours());
+        EmployeeRequestPayload.AttendanceCorrectionPayload payload =
+                EmployeeRequestPayload.parseCorrection(correction.getPayloadJson());
+        Timestamp requestedIn = payload.requestedCheckInTimestamp();
+        Timestamp requestedOut = payload.requestedCheckOutTimestamp();
 
-        if (correction.getRequestedCheckInTime() != null) {
-            attendance.setCheckInTime(correction.getRequestedCheckInTime());
+        String oldValues = String.format("CheckIn: %s, CheckOut: %s, WorkedMinutes: %s",
+                attendance.getCheckInTime(), attendance.getCheckOutTime(), attendance.getWorkedMinutes());
+
+        if (requestedIn != null) {
+            attendance.setCheckInTime(requestedIn);
             attendanceService.calculateAndSetCheckInStatus(attendance, attendance.getUser(),
-                    correction.getRequestedCheckInTime().toLocalDateTime(), attendance.getDate());
+                    requestedIn.toLocalDateTime(), attendance.getDate());
         }
-        if (correction.getRequestedCheckOutTime() != null) {
-            attendance.setCheckOutTime(correction.getRequestedCheckOutTime());
+        if (requestedOut != null) {
+            attendance.setCheckOutTime(requestedOut);
             attendanceService.calculateAndSetCheckOutStatus(attendance, attendance.getUser(),
-                    correction.getRequestedCheckOutTime().toLocalDateTime(), attendance.getDate());
+                    requestedOut.toLocalDateTime(), attendance.getDate());
         }
 
         if (attendance.getCheckInTime() != null && attendance.getCheckOutTime() != null) {
             LocalDateTime in = attendance.getCheckInTime().toLocalDateTime();
             LocalDateTime out = attendance.getCheckOutTime().toLocalDateTime();
-            com.attendance.module.schedule.model.Shift effectiveShift = attendance.getShift();
+            Shift effectiveShift = attendance.getShift();
             int totalMinutes = attendanceService.calculateActualWorkingMinutes(in, out, effectiveShift, attendance.getUser(), attendance.getDate());
-            attendance.setTotalHours(totalMinutes);
+            attendance.setWorkedMinutes(totalMinutes);
             attendance.setOvertimeMinutes(attendanceService.calculateApprovedOvertimeMinutes(
                     effectiveShift, attendance.getUser(), attendance.getDate(), in, out));
         }
@@ -208,8 +230,8 @@ public class CorrectionController {
         attendanceRepository.save(attendance);
 
         correction.setStatus(ApprovalStatus.APPROVED);
-        correction.setApprover(approver);
-        correctionRepository.save(correction);
+        correction.setPayloadJson(EmployeeRequestPayload.toJson(payload.withDecision(approver, null)));
+        employeeRequestRepository.save(correction);
 
         if (approvalDecisionRepository != null && approver != null) {
             approvalDecisionRepository.save(ApprovalDecision.builder()
@@ -221,16 +243,19 @@ public class CorrectionController {
                     .build());
         }
 
-        String newValues = String.format("CheckIn: %s, CheckOut: %s, TotalHours: %s",
-                attendance.getCheckInTime(), attendance.getCheckOutTime(), attendance.getTotalHours());
+        String newValues = String.format("CheckIn: %s, CheckOut: %s, WorkedMinutes: %s",
+                attendance.getCheckInTime(), attendance.getCheckOutTime(), attendance.getWorkedMinutes());
 
         AuditLog log = AuditLog.builder()
                 .action("APPROVE_TIME_CORRECTION")
                 .entityName("Attendance")
                 .entityId(attendance.getId())
-                .performedBy(approver != null ? approver.getEmail() : "system")
-                .oldValues(oldValues)
-                .newValues(newValues)
+                .performedByUserId(approver != null ? approver.getId() : null)
+                .performedByLabel(approver != null && approver.getEmail() != null && !approver.getEmail().isBlank()
+                        ? approver.getEmail()
+                        : "SYSTEM")
+                .oldValues(AuditLog.normalizeJsonValue(oldValues))
+                .newValues(AuditLog.normalizeJsonValue(newValues))
                 .build();
         auditLogRepository.save(log);
 
@@ -243,7 +268,8 @@ public class CorrectionController {
     public ApiResponse<Void> rejectCorrection(@PathVariable Long correctionId,
             @Valid @RequestBody RequestRejectionReason body) {
         User approver = authenticatedUserService.getCurrentUser();
-        AttendanceCorrection correction = correctionRepository.findById(correctionId)
+        EmployeeRequest correction = employeeRequestRepository
+                .findByIdAndRequestType(correctionId, EmployeeRequestType.ATTENDANCE_CORRECTION)
                 .orElseThrow(() -> new AppException(ErrorCode.REQ_NOT_FOUND, "Không tìm thấy yêu cầu chỉnh sửa công!"));
 
         Attendance attendance = correction.getAttendance();
@@ -266,14 +292,15 @@ public class CorrectionController {
         }
 
         String rejectionReason = body.trimmedReason();
+        EmployeeRequestPayload.AttendanceCorrectionPayload payload =
+                EmployeeRequestPayload.parseCorrection(correction.getPayloadJson());
 
         correction.setStatus(ApprovalStatus.REJECTED);
-        correction.setApprover(approver);
-        correction.setRejectionReason(rejectionReason);
-        correctionRepository.save(correction);
-        correctionRepository.flush();
+        correction.setPayloadJson(EmployeeRequestPayload.toJson(payload.withDecision(approver, rejectionReason)));
+        employeeRequestRepository.save(correction);
+        employeeRequestRepository.flush();
         lateRequestIntakeService.closeRejectedSource(
-                com.attendance.module.adjustment.dto.PayrollAdjustmentCaseRequest.SourceKind.ATTENDANCE_CORRECTION,
+                PayrollAdjustmentCaseRequest.SourceKind.ATTENDANCE_CORRECTION,
                 correctionId, approver);
 
         if (approvalDecisionRepository != null && approver != null) {
@@ -293,19 +320,26 @@ public class CorrectionController {
     @Transactional(readOnly = true)
     public ApiResponse<List<AttendanceCorrectionResponseDTO>> getMyCorrections() {
         User user = authenticatedUserService.getCurrentUser();
-        return ApiResponse.success(correctionRepository.findByUserIdOrderByCreatedAtDesc(user.getId())
-                .stream().map(AttendanceCorrectionResponseDTO::fromEntity).toList());
+        return ApiResponse.success(employeeRequestRepository
+                .findByRequestTypeAndUserIdOrderByCreatedAtDesc(EmployeeRequestType.ATTENDANCE_CORRECTION, user.getId())
+                .stream()
+                .map(AttendanceCorrectionResponseDTO::fromEntity)
+                .toList());
     }
 
     @GetMapping("/pending")
     @PreAuthorize("hasAuthority('correction:approve')")
     @Transactional(readOnly = true)
     public ApiResponse<List<AttendanceCorrectionResponseDTO>> getPendingCorrections() {
-        return ApiResponse.success(correctionRepository
-                .findByStatusAndUserIdInOrderByCreatedAtDesc(ApprovalStatus.PENDING, dataScopeService.visibleUserIds("correction:approve"))
+        Set<Long> visible = dataScopeService.visibleUserIds("correction:approve");
+        if (visible == null || visible.isEmpty()) {
+            return ApiResponse.success(List.of());
+        }
+        return ApiResponse.success(employeeRequestRepository
+                .findByRequestTypeAndStatusAndUserIdInOrderByCreatedAtDesc(
+                        EmployeeRequestType.ATTENDANCE_CORRECTION, ApprovalStatus.PENDING, visible)
                 .stream()
                 .map(AttendanceCorrectionResponseDTO::fromEntity)
                 .toList());
     }
-
 }

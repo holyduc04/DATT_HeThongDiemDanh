@@ -1,5 +1,12 @@
 # Frontend Changelog
 
+2026-12-06 ; Merge - Đồng bộ giao diện `fix-bug` với `refactor/schema-39-tables` (5-domain UI, giữ `V94/V99`)
+
+#### Mô tả:
+- Hợp nhất `roleUiMap.tsx`, `displayLabels.js`, `rbacApi.js`, `AddUser.jsx`, `ManageUsers.jsx`, `ManageDepartments.jsx`, `ManageMetadata.jsx`, `ManageRoles.jsx`: giữ 5-domain Permission-Driven UI (`supersededByPermissions`), giữ bỏ cột ca/lương legacy (`V99`) và bỏ modal `job_title_permissions` (`V94`), đồng thời giữ `ROLE_INTERN`, `roleLevel`, nút khởi tạo khóa ký CEO (`bank:config`), và tách `leave:policy_manage` khỏi danh sách đơn.
+
+---
+
 2026-11-28 ; Fix - Đồng bộ preview quyền HR và Payroll
 
 #### Mô tả:
@@ -74,6 +81,145 @@
 #### Pending:
 - Chưa có route/action riêng cho quyền quản lý vị trí thiết bị của trưởng phòng TECH; nghiệm thu từng action/API và scope còn theo IL-096.
 
+---
+
+2026-12-04 ; Refactor - Pha 3c (`IL-121` / Cụm 2): Gỡ hiển thị ca làm cố định (`user.shift` / `shiftName`) trên hồ sơ & danh sách nhân sự
+
+- Xóa cột `Ca làm` tại `frontend/src/pages/admin/ManageUsers.jsx` và `frontend/src/pages/admin/ManageDepartments.jsx` (modal thành viên phòng ban).
+- Gỡ dòng hiển thị `Ca làm việc` cố định trên `frontend/src/pages/employee/EmployeeProfile.jsx` (ca thực tế được quản lý theo lịch phân công `user_shift_schedules`).
+
+---
+
+2026-12-04 ; Refactor - Pha 0b (`IL-121`): Gỡ API và modal phân quyền chức danh cũ không còn sử dụng ở runtime
+
+- Xóa `getJobTitlePermissions` và `updateJobTitlePermissions` khỏi `frontend/src/api/rbacApi.js`.
+- Gỡ nút mở modal, state/handlers và modal cấu hình quyền theo chức danh khỏi `frontend/src/pages/admin/ManageMetadata.jsx` (quyền runtime cấp qua vai trò, miền phòng ban và cấp trực tiếp).
+
+---
+
+2026-11-30 ; Fix - Đồng Bộ Ca Hành Chính Mặc Định Trên Trang Điểm Danh (`EmployeeDashboard.jsx`)
+
+- Chuyển `EmployeeDashboard.jsx` sang gọi `scheduleApi.getMyCalendar(date, date)` thay vì `getSchedules` để hiển thị đúng Ca hành chính mặc định (hoặc ngày nghỉ lễ / nghỉ hoán đổi) đồng bộ với trang Lịch làm việc của tôi.
+
+---
+
+2026-11-29 ; Fix & UX - Nâng Cấp Toàn Diện UI/UX Phân Quyền, Hồ Sơ Nhân Sự, Flyout Sidebar & Chuẩn Hóa Nhãn Tiếng Việt
+
+- **`ManageRoles.jsx`:** Mở thao tác **Xem & Sửa** cho cả 4 vai trò mặc định (chỉ ẩn nút Xóa), thiết kế lại hoàn toàn modal thành **Drawer ma trận phân quyền (820px)** gom theo nhóm nghiệp vụ, hỗ trợ tìm kiếm nhanh, lọc quyền đã chọn, chọn tất cả theo nhóm và chọn phạm vi dữ liệu ngay cùng dòng.
+- **`WorkspaceLayout.jsx`:** Khắc phục triệt để lỗi click ra ngoài không ẩn panel flyout bằng global `mousedown` listener (capture phase) và chuẩn hóa `z-index`; nâng cấp header sang **Breadcrumb phân hệ**; đổi sang `h-dvh` giúp footer *Đổi mật khẩu / Đăng xuất* không bị cắt; hiển thị badge đếm chức năng trên từng phân hệ và chỉ subscribe WebSocket `/topic/leaves` cho user có quyền xem/duyệt đơn.
+- **`ManageUsers.jsx` & `AddUser.jsx`:** Bỏ check `portalBase === '/hr'` để khôi phục nút **Thêm Nhân Viên Mới**, nút **Lương và chế độ**, và luồng onboarding lương sau khi tạo nhân sự; bổ sung nút & modal **Phân vai trò** (`role:manage`) gọi `rbacApi.assignUserRoles`; thay nhãn kỹ thuật `Face ID` bằng tiếng Việt tự nhiên.
+- **`displayLabels.js`, `AuthContext.jsx`, `ChangePassword.jsx`, `Timesheets.jsx`, `ManageBranches.jsx`, `ManageMetadata.jsx`, `AuditLogs.jsx`, `EmployeeProfile.jsx`, `EmployeePolicies.jsx`:** Chuẩn hóa `ROLE_LABELS`/`ROLE_OPTIONS` (khớp DB, thêm `ROLE_INTERN`), bổ sung 22 mã quyền và 15 hành động kiểm toán, bỏ cờ role legacy trong `AuthContext`, thêm nút **Quay lại** trên trang Đổi mật khẩu, sửa nút `Xem & Xác nhận` trên Bảng công kỳ và dọn cảnh báo Ant Design v5 (`onOpenChange`, `direction`, `styles.body`).
+
+---
+
+2026-11-29 ; Feat - Thiết Kế Lại Sidebar Kiểu eOffice (Xổ Menu Con Sang Ngang Theo 5 Domain Nghiệp Vụ, Không Trùng Lặp) (`WorkspaceLayout.jsx`, `roleUiMap.tsx`)
+
+- Gom toàn bộ route về đúng **5 Domain nghiệp vụ chuẩn** (`Cá nhân`, `Nhân sự & Tổ chức`, `Ca kíp & Chấm công`, `Tiền lương & Chế độ`, `Hệ thống`), loại bỏ trùng lặp các nhóm (*Tổ chức*, *Khung giờ ca*, *Chính sách*); tự ẩn trang chỉ-đọc khi user đã có quyền quản trị tương ứng (`supersededByPermissions`).
+- Nâng cấp `WorkspaceLayout.jsx` sang phong cách **eOffice Flyout**: sidebar trái siêu gọn chỉ hiển thị tối đa 5 phân hệ theo permission hiệu lực; bấm vào phân hệ sẽ xổ panel chức năng con sang ngang bên phải (tự đóng khi chọn trang, bấm ngoài hoặc `Esc`; tự fallback xổ dọc trên mobile).
+
+---
+
+2026-11-29 ; Refactor - Chuyển Giao Diện & Routing Sang 100% Permission-Driven (`roleUiMap.tsx`, `App.jsx`, `ManageMetadata.jsx`)
+
+- Chuyển `canOpenUiRoute` trong `roleUiMap.tsx` và `<ProtectedRoute>` trong `App.jsx` sang kiểm tra **100% theo `permission` hiệu lực** (bỏ chặn cứng theo `role`; mỗi màn hình chỉ khai báo duy nhất 1 route không trùng lặp giữa `/employee`, `/manager`, `/admin`).
+- Gỡ toàn bộ các role phụ đã loại bỏ (`ROLE_HR_OFFICER`, `ROLE_PAYROLL_OFFICER`, `ROLE_HR_PAYROLL`, `ROLE_EXECUTIVE`, `ROLE_STAFF`, `ROLE_SPECIALIST`, `ROLE_LINE_MANAGER`) khỏi `roleUiMap.tsx`; `ROLE_ADMIN` hay bất kỳ role nào được cấp permission đều tự động hiện đúng màn hình tương ứng.
+- Nâng cấp dropdown *"Vai trò hệ thống mặc định"* trên `ManageMetadata.jsx` lấy động trực tiếp từ bảng `system_roles` qua `rbacApi.getRoles()` thay vì hardcode tĩnh.
+
+---
+
+2026-11-29 ; Feat - Tách Chức Năng "Lịch Làm Thứ 7 / Hoán Đổi" Về Trang Phân Công Ca Làm Việc (`ManageSchedules.jsx`) & Gỡ Khỏi Form Quy Chế (`EmployeePolicies.jsx`)
+
+- Thêm nút và modal **"Lịch làm Thứ 7 / Hoán đổi"** trên `ManageSchedules.jsx` (gọi `/api/v1/working-day-overrides` qua `scheduleApi.js`) để HR/Quản lý thiết lập ngày đi làm bù Thứ 7 / nghỉ hoán đổi ngay cùng màn hình phân ca.
+- Nâng cấp trang **Lịch làm việc của tôi (`EmployeeSchedule.jsx`)** gọi `/api/v1/schedules/my-calendar` để hiển thị trực tiếp **Ca hành chính (08:00 – 17:00)** mặc định, badge **Nghỉ lễ hưởng lương**, **Nghỉ hoán đổi**, **Đi làm bù** và **Nghỉ phép đã duyệt** thay vì báo *"Chưa có ca phân công"*.
+- Gỡ khối `working_day_overrides` khỏi `EmployeePolicies.jsx` để tách đúng phạm vi nghiệp vụ (Quy chế chỉ giữ văn bản, tham số chấm công/lương có thay đổi và Lịch nghỉ Lễ/Tết).
+
+---
+
+2026-11-29 ; Feat & Fix - Thiết Kế Lại Modal Review Chính Sách Chỉ Hiện Phần Thay Đổi, Gỡ Tên Bảng DB Kỹ Thuật & Hỗ Trợ "Nghỉ Hoán Đổi" (`EmployeePolicies.jsx`)
+
+- Nâng cấp khối review lịch làm bù / nghỉ hoán đổi trong modal quản lý chính sách: cho phép HR chọn từng dòng là **Đi làm bù (tính công chuẩn)** (`isWorkingDay = true`) hoặc **Nghỉ hoán đổi (miễn đi làm)** (`isWorkingDay = false`), kèm lưu ý phân ca cho ngày đi làm bù Thứ 7.
+- Thiết kế lại UX modal sạch sẽ: xóa toàn bộ tên bảng DB kỹ thuật khỏi giao diện, chỉ hiển thị các khối và các trường tham số thực sự có thay đổi/trích xuất từ văn bản, thêm tiêu đề cột rõ ràng và thanh nút khai báo thủ công gọn nhẹ.
+
+---
+
+2026-11-27 ; Feat - Luồng HR Review & Chỉnh Sửa Lịch Nghỉ Lễ (`public_holidays`) và Ngày Làm Bù Thứ 7 (`working_day_overrides`) Trước Khi Lưu Chính Sách (`EmployeePolicies.jsx`)
+
+- Nâng cấp modal tạo/sửa chính sách trên `EmployeePolicies.jsx`: sau khi tải tệp PDF/Word hoặc bấm *"AI Quét tham số từ văn bản"*, hiển thị bản review có thể thêm/sửa/xóa phân rõ theo từng bảng đích (`system_metadata`, `public_holidays`, `working_day_overrides`).
+- Chỉ đồng bộ vào `public_holidays` / `working_day_overrides` khi HR xác nhận tích chọn và bấm Lưu; tự động nạp lại các ngày lễ/làm bù đang gắn với chính sách khi HR mở Sửa.
+
+---
+
+2026-11-15 ; Enhancement - Render Thẻ Dự Thảo Tác Vụ Động Theo Schema `displayFields` (`ActionDraftCard.jsx`)
+
+- Nâng cấp `ActionDraftCard.jsx` ưu tiên render danh sách `displayFields` (`[{ label, value }]`) từ Backend Schema, giúp tự động hiển thị mọi loại tác vụ/đơn mới mà không cần viết thêm nhánh UI thủ công; vẫn giữ fallback tương thích ngược cho các draft cũ.
+
+---
+
+2026-11-10 ; Bug Fix - Khắc Phục Lỗi Lặp Đường Dẫn API `/api/v1/v1/` Khi Xác Nhận Tác Vụ (`chatbotApi.js`) (IL-117)
+
+#### Mô tả:
+- Sửa lỗi đường dẫn gọi API của `chatbotApi.js`: chuyển `/v1/chatbot/actions/execute` thành `/chatbot/actions/execute` do `axiosClient` vốn đã có tiền tố `baseURL: '/api/v1'`.
+- Chấm dứt triệt để lỗi `404 No static resource api/v1/v1/chatbot/actions/execute` khi người dùng bấm nút *"Xác nhận gửi duyệt ngay"*.
+- Kiểm tra build `npm --prefix frontend run build` thành công 100%.
+
+
+
+2026-11-10 ; Feature & UI - Tích Hợp Thẻ Tác Vụ Tương Tác Chatbot (ActionDraftCard), Hiển Thị Đục Lỗ Minh Bạch & Luồng Đồng Thuận 2 Pha (IL-115)
+
+#### Mô tả:
+- **Tạo Component Thẻ Tác Vụ Tương Tác (`ActionDraftCard.jsx`):**
+  - Hiển thị trực tiếp trong bong bóng chat của AI khi Backend phát hiện ý định hành động (`ActionDraft`).
+  - Hỗ trợ các trạng thái: `READY_TO_SUBMIT`, `AWAITING_PEER_CONFIRMATION`, `NO_ACTION_NEEDED`, `WARNING_EXCEED_BALANCE`, `FATAL_GUARD_REJECTED`.
+  - Hiển thị khối cảnh báo minh bạch cho ngày "đục lỗ" (`exemptExplanation`): ví dụ ngày nghỉ ca xoay tua, ngày lễ không tính trừ phép.
+  - Tích hợp nút tương tác gửi duyệt nhanh (`confirmButtonText`), nút hủy (`cancelButtonText`) và trạng thái loading spinner (`Loader2`).
+  - Báo kết quả thực thi thời gian thực kèm mã theo dõi tracking UUID (`tracking_id`).
+- **Nâng Cấp Widget Chatbot (`ChatbotWidget.jsx`):**
+  - Lưu giữ và hiển thị `actionDraft` từ `ChatResponse`.
+  - Tự động cuộn xuống dưới cùng khi thẻ tác vụ hoặc kết quả nộp đơn xuất hiện.
+- **Bổ Sung Client API (`chatbotApi.js`):**
+  - Thêm `executeAction`, `getActionStatus`, `peerConsent`.
+- **Kiểm thử:**
+  - `npm --prefix frontend run build` thành công không có lỗi cú pháp.
+
+2026-11-09 ; Enhancement - Tăng Timeout Nginx Lên 180s (Chống 504 Gateway Timeout) & Cung Cấp Bản Đồ Luồng Tương Tác
+
+#### Mô tả:
+- **Khắc phục triệt để lỗi 504 Gateway Timeout (`nginx.conf`):**
+  - Cấu hình bổ sung `proxy_read_timeout 180s;`, `proxy_connect_timeout 60s;`, `proxy_send_timeout 180s;` cho route `/api/`.
+  - Giúp Frontend duy trì kết nối ổn định khi Backend thực hiện các chuỗi truy vấn suy luận LLM đa tầng phức tạp mà không bị drop kết nối ở giây 60.
+- **Tài liệu Trực Quan Hóa Tương Tác:**
+  - Cung cấp file ứng dụng trực quan tương tác mô phỏng toàn bộ luồng chạy của hệ thống tại `frontend/public/inter-module-flow.html` (truy cập qua `/inter-module-flow.html`).
+
+
+2026-11-07 ; Added - Khôi phục lịch sử chatbot theo cuộc trò chuyện
+
+#### Mô tả:
+- Widget giữ `conversationId` theo tài khoản, tải lại các lượt đã lưu khi mở lại và bắt đầu phiên mới bằng ID mới khi bấm reset.
+- `npm.cmd run build` và `npm.cmd run lint` thành công; lint còn các warning sẵn có ngoài widget.
+
+2026-11-07 ; Fixed - Giữ nguyên tiếng Việt hợp lệ khi phục hồi chuỗi mojibake
+
+#### Mô tả:
+- `cleanVietnameseText` chỉ thử giải mã chuỗi có dấu hiệu mojibake khi toàn bộ codepoint nằm trong byte range; dùng UTF-8 decoder fatal và giữ bản gốc khi đầu vào không hợp lệ.
+- Xác minh 6 trường hợp Unicode đúng/legacy/trộn; `npm.cmd run lint` và `npm.cmd run build` thành công. Theo dõi DOM thực tế ở IL-093.
+
+2026-11-05 ; Changed - Chuẩn hóa thuật ngữ linh hoạt đầu giờ và hiển thị nguồn gốc tham số quy chế
+
+#### Mô tả:
+- Cập nhật `EmployeePolicies.jsx`:
+  + Thay toàn bộ thuật ngữ "ân hạn" bằng "Thời gian linh hoạt đầu giờ" / "Linh hoạt đầu giờ".
+  + Hiển thị tag phân biệt trực quan cạnh từng ô tham số: Màu xanh lá (`success`) "Trích xuất từ tài liệu" khi tham số bóc tách được từ văn bản (`is...FromDocument === true`) và Màu xanh dương nhạt / Slate (`default`) "Giữ nguyên cấu hình hiện tại" khi sử dụng cấu hình hệ thống đang chạy (`is...FromDocument === false`).
+  + Giữ nguyên cơ chế kiểm soát của HR: chỉ khi HR chủ động tích chọn "Xác nhận đồng bộ vào Cấu hình hệ thống" (`syncOperationalParameters`) thì backend mới thực hiện cập nhật `system_metadata`.
+- Bổ sung `getPolicyCategoryLabel` và `POLICY_CATEGORY_OPTIONS` vào `displayLabels.js` tuân thủ nghiêm ngặt Rule 9 (nhãn thuần tiếng Việt, không mã enum, không tiếng Anh).
+- Chuẩn hóa gợi ý câu hỏi trong `ChatbotWidget.jsx` về thời gian linh hoạt đầu giờ.
+- Kiểm tra toàn bộ mã nguồn frontend: `oxlint` đạt 0 errors, `vite build` thành công 100%.
+
+#### Notes:
+- Đảm bảo quyền quản lý `policy:manage` không cấp cho Admin IT theo đúng nguyên tắc MDO-RBAC.
+
+#### Pending:
+- Không có.
+
 2026-11-04 ; Changed - Dùng nhãn tiếng Việt chung cho nhân sự đang hoạt động trên trang giám sát
 
 #### Mô tả:
@@ -88,6 +234,134 @@
 
 #### Pending:
 - IL-089 ghi quan sát nút Làm mới của toolbar mobile chạm/cắt mép phải, chưa xác minh root cause hoặc before-mobile và chưa sửa trong task nhãn. Chưa commit/push.
+2026-11-04 ; Fix - Khép lại IL-076: Cập nhật modal danh sách nhân sự phòng ban theo DTO allowlist
+
+#### Mô tả:
+- Cập nhật `ManageDepartments.jsx`: modal thành viên phòng ban hiển thị `shiftName` an toàn từ DTO allowlist (`m.shiftName || m.shift?.shiftName || '—'`).
+- Tương thích hoàn toàn với response kiểu mới của endpoint `GET /api/v1/departments/{id}/members`.
+
+#### Notes:
+- Không còn phụ thuộc vào các trường dữ liệu nhạy cảm đã bị loại bỏ.
+- `npm run build` thành công 100% không cảnh báo/lỗi mới.
+
+#### Pending:
+- Không có.
+
+2026-11-03 ; Changed - Chuyển màn tổ chức HR sang catalog theo quyền (IL-076 phase 2)
+
+#### Mô tả:
+- `ManageBranches.jsx` và `ManageDepartments.jsx` dùng catalog tối thiểu khi chỉ có `org:read`; tài khoản có `org:write` tiếp tục dùng GET cấu hình và thao tác quản trị.
+- Màn chỉ đọc không gọi GET thành viên hoặc GET chi nhánh/phòng ban DTO rộng; đường xem thành viên của màn quản trị cần thêm `user:read`.
+
+#### Notes:
+- Phân nhánh theo grant hiệu lực, không dựa vào mã role. Lint hai trang đạt 0 lỗi, còn 4 cảnh báo hiện hữu.
+
+#### Pending:
+- Backend cần siết các GET legacy ở HTTP/method và kiểm test quyền; build tích hợp chạy sau khi ghép mọi consumer.
+
+2026-11-03 ; Changed - Chuyển AddUser sang danh mục tổ chức an toàn (IL-076 phase 1)
+
+#### Mô tả:
+- `AddUser.jsx` lấy chi nhánh và phòng ban từ `organizationApi.getCatalog()`, chỉ dùng bản ghi ACTIVE và lọc phòng ban theo `branchId`.
+- Giữ giá trị ID trong form, tên phòng ban trong payload, bản xem trước quyền chuyên môn và nhãn miền nhiệm vụ từ `DepartmentItem.domain`.
+
+#### Notes:
+- Chỉ triển khai sau khi `core-backend/openapi.yaml` generated khai báo `DepartmentItem.domain`; không suy đoán miền từ tên phòng ban.
+- Khi không tải được catalog, xóa lựa chọn phòng ban để tránh gửi ID cũ không còn được xác thực.
+- `npm.cmd run lint -- src/pages/admin/AddUser.jsx` và `npm.cmd run build` đạt; lint còn 5 warning có sẵn về hook và biến chưa dùng.
+
+#### Pending:
+- Chưa nghiệm thu runtime với tài khoản có grant `org:read`; các consumer ngoài `AddUser.jsx` thuộc task khác.
+
+2026-11-03 ; Changed - Chuyển ba consumer danh mục tổ chức sang catalog tối thiểu (IL-076 phase 1)
+
+#### Mô tả:
+- `CompensationPolicies.jsx` lấy chi nhánh từ `organizationApi.getCatalog()`, chỉ giữ bản ghi ACTIVE như bộ lọc cũ.
+- `ManageUsers.jsx` lấy chi nhánh và phòng ban từ catalog, giữ ID cho form và lọc phòng ban theo `branchId`.
+- `Timesheets.jsx` dùng tên phòng ban từ catalog để hiển thị bảng công kỳ.
+
+#### Notes:
+- Theo `core-backend/openapi.yaml` generated, catalog cung cấp ID, tên, quan hệ cha, trạng thái và miền phòng ban; không dùng DTO legacy rộng ở ba consumer đã chuyển.
+- `AddUser.jsx` được chuyển ở entry tiếp theo sau khi contract catalog bổ sung `department.domain`; không suy diễn miền quyền từ tên phòng ban.
+- `npm.cmd run build` đạt; lint targeted ba trang đã chuyển đạt 0 lỗi, còn warning hook/biến chưa dùng vốn có trong các trang.
+
+#### Pending:
+- `ManageBranches.jsx` và `ManageDepartments.jsx` được chuyển trong phase 2 riêng; API legacy cần guard tương ứng.
+
+2026-11-03 ; Added - Danh mục tổ chức chỉ đọc cho quyền org:read
+
+#### Mô tả:
+- Thêm `/employee/organization` với cây chi nhánh và phòng ban, hiển thị tên và quan hệ cha từ GET `/api/v1/organization/catalog`.
+- Đăng ký menu và route theo grant `org:read` trong `roleUiMap.tsx`, gồm Admin khi có grant; giữ các route quản trị HR hiện có.
+
+#### Notes:
+- Trang chỉ dùng dữ liệu catalog tối thiểu, không hiển thị mã định danh hoặc trạng thái và không có thao tác ghi.
+- `axiosClient` giải bọc `ApiResponse`; API helper chỉ gọi endpoint catalog.
+- `npm.cmd run build` đạt; lint các file liên quan đạt, còn cảnh báo hook của trang mới và layout hiện có.
+
+#### Pending:
+- Chưa nghiệm thu giao diện với tài khoản thực; không thực hiện live acceptance trong task này.
+- Các route quản trị HR cũ vẫn dùng GET legacy theo IL-076; việc chuyển consumer và siết dữ liệu là phần việc riêng.
+
+2026-11-03 ; Changed - Đồng bộ danh mục ca với response tối thiểu
+
+#### Mô tả:
+- Xác nhận trang danh mục ca, đơn từ và trang phân công chỉ dùng ID, tên ca, giờ bắt đầu/kết thúc từ OpenAPI generated mới; không cần đổi mã frontend.
+
+#### Notes:
+- Backend không còn gửi mã ca, phụ cấp đêm và quan hệ chi nhánh trong GET danh mục.
+- `npm.cmd run build` đạt với 3.541 module sau khi OpenAPI được sinh lại; còn cảnh báo kích thước bundle, không phải lỗi build.
+
+#### Pending:
+- Chưa nghiệm thu giao diện bằng tài khoản demo; hai review độc lập đã chấp nhận contract mới.
+
+2026-11-03 ; Added - Danh mục khung giờ ca chỉ đọc
+
+#### Mô tả:
+- Thêm `/employee/shifts` với menu theo `shift:read`, hiển thị tên và giờ ca qua API hiện có; xóa quyền này khỏi danh sách pending của các role cá nhân và quản lý.
+
+#### Notes:
+- Trang đọc không có thao tác tạo, sửa, xóa; `/hr/shifts` tiếp tục dùng `shift:write`.
+
+#### Pending:
+- Chưa nghiệm thu giao diện bằng tài khoản demo.
+
+2026-11-03 ; Fix - Giữ hồ sơ khi lưu liên hệ và mở hồ sơ cho Admin IT
+
+#### Mô tả:
+- Ghép hai trường response liên hệ vào hồ sơ đang hiển thị, không thay toàn bộ hồ sơ bằng response hẹp.
+- Cho `ROLE_ADMIN` mở đúng `/employee/profile` theo grant, không mở các route nhân viên khác.
+
+#### Notes:
+- Route hồ sơ vẫn có một entry trong `UI_ROUTES`; menu dùng layout chung.
+
+#### Pending:
+- Chưa kiểm tra trực quan bằng tài khoản Admin demo.
+
+2026-11-03 ; Added - Form liên hệ tự phục vụ trên hồ sơ cá nhân
+
+#### Mô tả:
+- Thêm form cập nhật số điện thoại/email cá nhân có điều kiện theo grant `user:update_contact_own` và gọi PUT `/api/v1/profile/contact` theo OpenAPI generated.
+- Xóa grant liên hệ khỏi danh sách pending của các role nhân viên; giữ email công vụ và dữ liệu nhân sự chỉ đọc.
+
+#### Notes:
+- Trường để trống được gửi thành chuỗi rỗng để xóa giá trị; backend chuẩn hóa thành null.
+
+#### Pending:
+- Chưa nghiệm thu trực quan bằng tài khoản demo.
+
+2026-11-03 ; Changed - Hiển thị hướng dẫn tháo phụ kiện khi mặt không đủ vùng quan sát
+
+#### Mô tả:
+- Camera hiển thị hướng dẫn tháo khẩu trang hoặc kính che mắt khi backend trả lỗi che mặt.
+
+#### Notes:
+- Không đổi giao diện camera hoặc payload gửi API.
+- `oxlint` trên `FaceCamera.jsx` không có lỗi; còn hai warning hook hiện hữu ở dòng 60.
+- Đã build và cập nhật container frontend; trang trả HTTP 200.
+
+#### Pending:
+- Cần xác nhận nội dung cảnh báo trên camera thật.
 
 2026-11-03 ; Changed - Cập nhật thông báo xác thực khi dùng khẩu trang/kính
 

@@ -7,4 +7,12 @@ export const policyApi = {
   deactivate: (id) => axiosClient.delete(`/policies/${id}`),
   getPermissionOptions: () => axiosClient.get('/policies/permissions'),
   getDepartmentOptions: () => axiosClient.get('/policies/departments'),
+  uploadDocument: (file) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return axiosClient.post('/policies/upload-document', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+  },
+  extractParameters: (text) => axiosClient.post('/policies/extract-parameters', { text }),
 };

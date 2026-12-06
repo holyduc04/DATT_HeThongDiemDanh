@@ -21,7 +21,6 @@ public class SystemMetadataDTO {
         private String dataType;
         private String description;
         private Boolean isSystem;
-        private Timestamp createdAt;
         private Timestamp updatedAt;
     }
 

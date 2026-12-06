@@ -93,16 +93,16 @@ public class RemoteCheckInController {
                     .action("RESUBMIT_REMOTE_CHECKIN")
                     .entityName("Attendance")
                     .entityId(attendance.getId())
-                    .performedBy(user.getEmail())
-                    .oldValues("status=REJECTED; checkIn=" + previousCheckIn + "; note=" + previousNote)
-                    .newValues("status=PENDING_REMOTE; checkIn=" + attendance.getCheckInTime()
-                            + "; note=" + attendance.getNote())
+                    .performedByUserId(user.getId())
+                    .performedByLabel(user.getEmail() != null && !user.getEmail().isBlank() ? user.getEmail() : "SYSTEM")
+                    .oldValues(AuditLog.normalizeJsonValue("status=REJECTED; checkIn=" + previousCheckIn + "; note=" + previousNote))
+                    .newValues(AuditLog.normalizeJsonValue("status=PENDING_REMOTE; checkIn=" + attendance.getCheckInTime()
+                            + "; note=" + attendance.getNote()))
                     .build());
         } else {
             attendance = Attendance.builder()
                     .user(user)
                     .shift(shift)
-                    .branch(user.getBranch())
                     .date(today)
                     .checkInTime(new Timestamp(System.currentTimeMillis()))
                     .status(AttendanceStatus.PENDING_REMOTE)
@@ -185,9 +185,10 @@ public class RemoteCheckInController {
                 .action("APPROVE_REMOTE_CHECKIN")
                 .entityName("Attendance")
                 .entityId(att.getId())
-                .performedBy(approver.getEmail())
-                .oldValues("Trạng thái cũ: " + (oldStatus != null ? oldStatus.getDescription() : "N/A"))
-                .newValues("Trạng thái mới: " + (att.getStatus() != null ? att.getStatus().getDescription() : "N/A"))
+                .performedByUserId(approver.getId())
+                .performedByLabel(approver.getEmail() != null && !approver.getEmail().isBlank() ? approver.getEmail() : "SYSTEM")
+                .oldValues(AuditLog.normalizeJsonValue("Trạng thái cũ: " + (oldStatus != null ? oldStatus.getDescription() : "N/A")))
+                .newValues(AuditLog.normalizeJsonValue("Trạng thái mới: " + (att.getStatus() != null ? att.getStatus().getDescription() : "N/A")))
                 .build();
         auditLogRepository.save(log);
 

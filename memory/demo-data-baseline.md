@@ -1,22 +1,10 @@
 # Bộ tài khoản demo gọn cho database local
 
-## Baseline chức danh sau chuẩn hóa V83
+## Ghi chú về container `attendance_sys` ngày 2026-11-07
 
-- Database local có đúng 6 chức danh: `CEO`, `DIRECTOR`, `DEPT_HEAD`, `OFFICIAL_STAFF`, `SYS_ADMIN`, `INTERN`. Hai nhân viên HR/Payroll dùng `OFFICIAL_STAFF`, vẫn nhận quyền chuyên môn từ `ROLE_STAFF` + domain. Bảy chức danh `DEMO_*` và hai chức danh chuyên viên đã bị xóa sau khi chuyển tham chiếu; không dùng số liệu 8 chức danh active/15 bản ghi của giai đoạn V82 làm baseline hiện hành.
-- V83 lưu domain trong lịch sử bổ nhiệm và quy tắc phụ cấp để bảo toàn sáu mức phụ cấp demo khi gộp chức danh. Cleanup xóa dữ liệu chỉ dành cho `attendance_current` đã khóa UUID và các count, có rehearsal clone và backup private. Khi reset về fixture V81, phải chạy lại seed V82 và cleanup V83 theo đúng thứ tự; không chạy trực tiếp script seed V82 trên database V83.
-
-## Quyết định phân quyền mới ngày 23/11/2026
-
-- Lớp seed 16 tài khoản/bốn role bên dưới là giai đoạn đầu. Mô hình hiện hành có bốn role nghiệp vụ `ROLE_INTERN`, `ROLE_STAFF`, `ROLE_MANAGER`, `ROLE_DIRECTOR` và ngoại lệ kỹ thuật `ROLE_ADMIN`; `system role + domain` tạo grant nền, chức danh chỉ mô tả hoặc mở rộng quyền trong giới hạn đó. Cấp bổ nhiệm của CEO là 2, giám đốc chi nhánh là 1 trong `user_role_levels`, không lấy từ chức danh khi chạy.
-- Seed tiếp nối thêm bốn tài khoản thực tập sinh theo HR/PAYROLL/TECH/BUSINESS và đổi chức danh hai tài khoản chuyên môn HR/lương. Bảy user demo mới qua hai lượt seed có mã nhân viên duy nhất và employment profile (bốn `INTERN`, ba `ACTIVE`); admin IT chủ ý không có profile lao động. Danh sách tài khoản hiện hành ở `docs/testing/domain-role-seed-2026-11-23.md`. Script giai đoạn đầu `seed_domain_roles_20261123.mjs` chỉ dùng với baseline V81/13 tài khoản; sau V82 dùng `seed_role_domain_foundation_20261123.mjs`.
-- Grant phải được cấp lại qua API role assignment sau khi thay chức danh hoặc thêm user. Không xem `users.role`, job title, domain metadata hoặc đăng nhập thành công là bằng chứng quyền hiệu lực.
-
-## Quyết định tiếp nối ngày 23/11/2026
-
-- User xác nhận lớp seed mới cho database local: giữ 5 domain và danh mục permission, dùng bốn role `ROLE_DIRECTOR`, `ROLE_MANAGER`, `ROLE_STAFF`, `ROLE_ADMIN` cho toàn bộ cohort. Mười role trong catalog được giữ vì có tham chiếu lịch sử; chỉ assignment hiện hành của cohort được đổi.
-- Năm chức danh `CEO` cấp 2, `DIRECTOR`, `DEPT_HEAD`, `OFFICIAL_STAFF`, `SYS_ADMIN` cấp 1 là danh mục ACTIVE theo ảnh. Bảy chức danh demo cũ chuyển INACTIVE. Từ 13 user cũ thêm ba user để có 16, mỗi user một role. Script seed bổ sung tách khỏi fixture reset 04/11 đã pin hash; sau reset cũ phải chạy lại seed bổ sung.
-- Trước ghi dữ liệu phải kiểm server UUID/Flyway/FK và backup private; sau ghi phải kiểm `users.role`, `user_roles`, `authority_sources`, `permission_grants` và đăng nhập. Role mới có bundle hẹp hơn các role HR/Payroll/Executive cũ; domain metadata không tự materialize permission grant. Chưa được dùng chứng cứ QA workflow cũ để kết luận workflow mới đạt.
-- Danh sách tài khoản theo domain và giới hạn nghiệm thu nằm trong `docs/testing/domain-role-seed-2026-11-23.md`. Credential không được ghi vào memory/tài liệu/Git.
+- Container Docker hiện dùng schema `attendance_sys` với 11 tài khoản, 2 chi nhánh, 6 phòng và 5 chức danh; khác bộ `attendance_current` 13 tài khoản được ghi lại ở mốc 2026-11-04 bên dưới. Không dùng số liệu lịch sử đó để suy ra trạng thái của container này.
+- Dữ liệu của container là giả lập nhưng tên hiển thị và quan hệ tổ chức phải tự nhiên, nhất quán: trưởng phòng Nhân sự và Kế toán mang chức danh Trưởng phòng; người gán phụ trách chi nhánh mang chức danh Giám đốc Chi nhánh và thuộc chính chi nhánh đó. Chức danh không tự thay đổi `users.role`, `user_roles` hoặc grant.
+- Bản sao lưu trước chỉnh sửa nằm trong `.local-backups/org-demo-repair-20261107/` (ignored); SQL cập nhật có điều kiện ở `scripts/testing/repair_demo_org_directory_20261107.sql`. Không thay thế dữ liệu thật, thông tin riêng tư hoặc quyền truy cập bằng tên/chức danh mẫu.
 
 ## Trạng thái thực thi 2026-11-04
 

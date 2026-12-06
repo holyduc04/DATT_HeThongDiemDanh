@@ -23,8 +23,6 @@ public class UserResponseDTO {
     private String jobTitle;
     private Long jobTitleId;
     private String avatarPath;
-    private Long shiftId;
-    private String shiftName;
     private Long branchId;
     private String branchName;
     private String branchCode;
@@ -71,8 +69,6 @@ public class UserResponseDTO {
                 .jobTitle(user.getJobTitle())
                 .jobTitleId(user.getJobTitleEntity() == null ? null : user.getJobTitleEntity().getId())
                 .avatarPath(user.getAvatarPath())
-                .shiftId(user.getShift() == null ? null : user.getShift().getId())
-                .shiftName(user.getShift() == null ? null : user.getShift().getShiftName())
                 .branchId(user.getBranch() == null ? null : user.getBranch().getId())
                 .branchName(user.getBranch() == null ? null : user.getBranch().getBranchName())
                 .branchCode(user.getBranch() == null ? null : user.getBranch().getBranchCode())
@@ -88,8 +84,8 @@ public class UserResponseDTO {
             return null;
         }
 
-        String bankAcc = canViewFullBank 
-                ? user.getBankAccountNumber() 
+        String bankAcc = canViewFullBank
+                ? user.getBankAccountNumber()
                 : maskBankAccount(user.getBankAccountNumber());
 
         return UserResponseDTO.builder()
@@ -109,8 +105,6 @@ public class UserResponseDTO {
                 .bankAccountName(user.getBankAccountName())
                 .bankName(user.getBankName())
                 .bankBin(user.getBankBin())
-                .shiftId(user.getShift() != null ? user.getShift().getId() : null)
-                .shiftName(user.getShift() != null ? user.getShift().getShiftName() : null)
                 .branchId(user.getBranch() != null ? user.getBranch().getId() : null)
                 .branchName(user.getBranch() != null ? user.getBranch().getBranchName() : null)
                 .branchCode(user.getBranch() != null ? user.getBranch().getBranchCode() : null)

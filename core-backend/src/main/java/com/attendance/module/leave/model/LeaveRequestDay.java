@@ -13,8 +13,8 @@ public class LeaveRequestDay {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "leave_request_id", nullable = false)
-    private LeaveRequest leaveRequest;
+    @JoinColumn(name = "request_id", nullable = false)
+    private EmployeeRequest leaveRequest;
     @Column(name = "leave_date", nullable = false)
     private LocalDate leaveDate;
     @Column(name = "pay_type", nullable = false)

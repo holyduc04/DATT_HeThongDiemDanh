@@ -81,14 +81,4 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
     @Transactional
     @Query("DELETE FROM Attendance a WHERE a.user.id = :userId")
     void deleteByUserId(@Param("userId") Long userId);
-
-    @Modifying
-    @Transactional
-    @Query("UPDATE Attendance a SET a.snapshotPath = :path WHERE a.id = :id")
-    void updateSnapshotPath(@Param("id") Long id, @Param("path") String path);
-
-    @Modifying
-    @Transactional
-    @Query("UPDATE Attendance a SET a.snapshotOutPath = :path WHERE a.id = :id")
-    void updateSnapshotOutPath(@Param("id") Long id, @Param("path") String path);
 }

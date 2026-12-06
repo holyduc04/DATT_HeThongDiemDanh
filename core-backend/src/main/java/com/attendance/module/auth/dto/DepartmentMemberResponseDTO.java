@@ -8,7 +8,7 @@ public record DepartmentMemberResponseDTO(Long id, String fullName, String email
     public static DepartmentMemberResponseDTO fromEntity(User user) {
         return new DepartmentMemberResponseDTO(
                 user.getId(), user.getFullName(), user.getEmail(),
-                user.getShift() == null ? null : user.getShift().getShiftName(),
+                null,
                 user.getStatus() == null ? null : user.getStatus().value());
     }
 }

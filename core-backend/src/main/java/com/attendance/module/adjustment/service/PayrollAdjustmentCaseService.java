@@ -10,14 +10,14 @@ import com.attendance.module.adjustment.dto.PayrollAdjustmentLeaveCandidateRespo
 import com.attendance.module.adjustment.dto.PayrollAdjustmentComparisonRevisionResponse;
 import com.attendance.module.adjustment.dto.PayrollAdjustmentSalaryAdvanceCandidateResponse;
 import com.attendance.enums.ApprovalStatus;
+import com.attendance.enums.EmployeeRequestType;
 import com.attendance.enums.ErrorCode;
 import com.attendance.exception.AppException;
-import com.attendance.module.attendance.model.AttendanceCorrection;
-import com.attendance.module.leave.model.LeaveRequest;
+import com.attendance.module.leave.model.EmployeeRequest;
+import com.attendance.module.leave.model.EmployeeRequestPayload;
 import com.attendance.module.payroll.model.SalaryAdvance;
 import com.attendance.module.auth.model.User;
-import com.attendance.module.attendance.repository.AttendanceCorrectionRepository;
-import com.attendance.module.leave.repository.LeaveRequestRepository;
+import com.attendance.module.leave.repository.EmployeeRequestRepository;
 import com.attendance.module.payroll.repository.SalaryAdvanceRepository;
 import com.attendance.module.auth.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -40,8 +40,7 @@ import java.util.Set;
 public class PayrollAdjustmentCaseService {
     private final JdbcTemplate jdbc;
     private final DataScopeService dataScopeService;
-    private final LeaveRequestRepository leaveRepository;
-    private final AttendanceCorrectionRepository correctionRepository;
+    private final EmployeeRequestRepository employeeRequestRepository;
     private final SalaryAdvanceRepository advanceRepository;
     private final UserRepository userRepository;
     private final TimesheetRequestGateService requestGate;
@@ -76,34 +75,59 @@ public class PayrollAdjustmentCaseService {
     public PayrollAdjustmentCaseResponse createAuthorizedLateIntake(Long preIntakeId, Long sourceId,
                                                                      User submitter) {
         jdbc.queryForObject("SELECT id FROM compensation_policy_locks WHERE id = 1 FOR UPDATE", Long.class);
-        List<Object[]> periodRows = jdbc.query("""
-                SELECT p.id,p.`month`,p.`year` FROM timesheet_late_request_intakes i
-                JOIN timesheet_periods p ON p.id=i.period_id WHERE i.id=?
-                """, (rs, n) -> new Object[] {rs.getLong(1), rs.getInt(2), rs.getInt(3)}, preIntakeId);
+        List<String> intakePayloads = jdbc.queryForList(
+                "SELECT payload_json FROM employee_requests WHERE id = ? AND request_type = 'LATE_INTAKE'",
+                String.class, preIntakeId);
+        if (intakePayloads.size() != 1) throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
+        Long targetPeriodId = EmployeeRequestPayload.parseLateIntake(intakePayloads.get(0)).periodId();
+        if (targetPeriodId == null) throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
+        List<Object[]> periodRows = jdbc.query(
+                "SELECT id, `month`, `year` FROM timesheet_periods WHERE id = ?",
+                (rs, n) -> new Object[] {rs.getLong(1), rs.getInt(2), rs.getInt(3)}, targetPeriodId);
         if (periodRows.size() != 1) throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
         Object[] period = periodRows.get(0);
         requestGate.lockMonth((Integer) period[1], (Integer) period[2]);
         jdbc.queryForObject("SELECT id FROM timesheet_periods WHERE id=? FOR UPDATE", Long.class, period[0]);
         List<Object[]> rows = jdbc.query("""
-                SELECT i.user_id,i.source_kind,i.authorized_by,p.`month`,p.`year`,i.reason
-                FROM timesheet_late_request_intakes i
-                JOIN timesheet_periods p ON p.id=i.period_id
-                WHERE i.id=? AND i.status='OPENED' AND i.submitted_by=?
-                  AND i.user_id=? AND i.authorized_by IS NOT NULL
-                  AND i.authorized_by<>i.user_id AND i.expires_at>NOW(6)
-                  AND i.opened_revision=p.current_revision AND p.status='REOPENED'
-                FOR UPDATE
-                """, (rs, n) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getLong(3),
-                rs.getInt(4), rs.getInt(5), rs.getString(6)}, preIntakeId, submitter.getId(), submitter.getId());
+                SELECT r.user_id, r.reason, r.payload_json, p.`month`, p.`year`, p.current_revision, p.status AS period_status
+                FROM employee_requests r
+                JOIN timesheet_periods p ON p.id = ?
+                WHERE r.id = ? AND r.request_type = 'LATE_INTAKE' FOR UPDATE
+                """, (rs, n) -> new Object[] {
+                rs.getLong("user_id"), rs.getString("reason"), rs.getString("payload_json"),
+                rs.getInt("month"), rs.getInt("year"),
+                rs.getObject("current_revision") == null ? null : rs.getInt("current_revision"),
+                rs.getString("period_status")
+        }, period[0], preIntakeId);
         if (rows.size() != 1) throw new AppException(ErrorCode.VALIDATION_FAILED,
                 "Hồ sơ nộp muộn chưa được ủy quyền hoặc kỳ điều chỉnh đã đóng");
         Object[] row = rows.get(0);
-        User authorizer = userRepository.findById((Long) row[2])
+        Long intakeUserId = (Long) row[0];
+        String reason = (String) row[1];
+        EmployeeRequestPayload.LateIntakePayload lp =
+                EmployeeRequestPayload.parseLateIntake((String) row[2]);
+        Integer month = (Integer) row[3];
+        Integer year = (Integer) row[4];
+        Integer currentRevision = (Integer) row[5];
+        String periodStatus = (String) row[6];
+        if (!java.util.Objects.equals(lp.periodId(), period[0])
+                || !"OPENED".equals(lp.intakeStatus())
+                || !java.util.Objects.equals(lp.submittedBy(), submitter.getId())
+                || !java.util.Objects.equals(intakeUserId, submitter.getId())
+                || lp.authorizedBy() == null
+                || java.util.Objects.equals(lp.authorizedBy(), intakeUserId)
+                || !lp.isUnexpired(java.time.LocalDateTime.now())
+                || !java.util.Objects.equals(lp.openedRevision(), currentRevision)
+                || !"REOPENED".equals(periodStatus)) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Hồ sơ nộp muộn chưa được ủy quyền hoặc kỳ điều chỉnh đã đóng");
+        }
+        User authorizer = userRepository.findById(lp.authorizedBy())
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
-        PayrollAdjustmentCaseRequest request = new PayrollAdjustmentCaseRequest((Long) row[0],
-                (Integer) row[3], (Integer) row[4],
-                PayrollAdjustmentCaseRequest.SourceKind.valueOf((String) row[1]), sourceId,
-                PayrollAdjustmentCaseRequest.CaseKind.LATE_REQUEST, (String) row[5]);
+        PayrollAdjustmentCaseRequest request = new PayrollAdjustmentCaseRequest(intakeUserId,
+                month, year,
+                PayrollAdjustmentCaseRequest.SourceKind.valueOf(lp.sourceKind()), sourceId,
+                PayrollAdjustmentCaseRequest.CaseKind.LATE_REQUEST, reason);
         return createChecked(request, authorizer, true);
     }
 
@@ -114,10 +138,13 @@ public class PayrollAdjustmentCaseService {
                 && kind != PayrollAdjustmentCaseRequest.SourceKind.ATTENDANCE_CORRECTION) {
             throw new AppException(ErrorCode.VALIDATION_FAILED);
         }
-        String table = kind == PayrollAdjustmentCaseRequest.SourceKind.LEAVE
-                ? "leave_requests" : "attendance_corrections";
-        List<String> statuses = jdbc.queryForList("SELECT status FROM " + table + " WHERE id=? FOR UPDATE",
-                String.class, sourceId);
+        List<String> statuses = kind == PayrollAdjustmentCaseRequest.SourceKind.LEAVE
+                ? jdbc.queryForList(
+                        "SELECT status FROM employee_requests WHERE id=? AND request_type IN ('LEAVE','OVERTIME') FOR UPDATE",
+                        String.class, sourceId)
+                : jdbc.queryForList(
+                        "SELECT status FROM employee_requests WHERE id=? AND request_type='ATTENDANCE_CORRECTION' FOR UPDATE",
+                        String.class, sourceId);
         if (statuses.size() != 1 || !Set.of("REJECTED", "CANCELLED").contains(statuses.get(0))) {
             throw new AppException(ErrorCode.VALIDATION_FAILED, "Nguồn chưa bị từ chối hoặc hủy");
         }
@@ -159,13 +186,16 @@ public class PayrollAdjustmentCaseService {
         YearMonth period = YearMonth.of(request.year(), request.month());
         // Hold the source row through the intake snapshot so its status cannot change
         // between validation and INSERT. Table names are constants from the enum.
-        String sourceTable = switch (request.sourceKind()) {
-            case LEAVE -> "leave_requests";
-            case ATTENDANCE_CORRECTION -> "attendance_corrections";
-            case SALARY_ADVANCE -> "salary_advances";
+        List<Long> sourceRows = switch (request.sourceKind()) {
+            case LEAVE -> jdbc.queryForList(
+                    "SELECT id FROM employee_requests WHERE id = ? AND request_type IN ('LEAVE','OVERTIME') FOR UPDATE",
+                    Long.class, request.sourceId());
+            case ATTENDANCE_CORRECTION -> jdbc.queryForList(
+                    "SELECT id FROM employee_requests WHERE id = ? AND request_type = 'ATTENDANCE_CORRECTION' FOR UPDATE",
+                    Long.class, request.sourceId());
+            case SALARY_ADVANCE -> jdbc.queryForList(
+                    "SELECT id FROM salary_advances WHERE id = ? FOR UPDATE", Long.class, request.sourceId());
         };
-        List<Long> sourceRows = jdbc.queryForList(
-                "SELECT id FROM " + sourceTable + " WHERE id = ? FOR UPDATE", Long.class, request.sourceId());
         if (sourceRows.isEmpty()) throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
         String sourceStatus = validateSource(request, period);
         List<Origin> origins = jdbc.query("""
@@ -279,14 +309,14 @@ public class PayrollAdjustmentCaseService {
         }
         YearMonth period = YearMonth.of(year, month);
         return jdbc.query("""
-                SELECT l.id,l.user_id,u.full_name,l.request_kind,l.start_date,l.end_date,l.reason,l.status
-                FROM leave_requests l JOIN users u ON u.id=l.user_id
-                WHERE l.user_id=? AND l.status='APPROVED'
-                  AND l.start_date<=? AND l.end_date>=?
-                ORDER BY l.start_date DESC,l.id DESC
+                SELECT r.id,r.user_id,u.full_name,r.request_type,r.start_date,r.end_date,r.reason,r.status
+                FROM employee_requests r JOIN users u ON u.id=r.user_id
+                WHERE r.user_id=? AND r.request_type IN ('LEAVE','OVERTIME') AND r.status='APPROVED'
+                  AND r.start_date<=? AND r.end_date>=?
+                ORDER BY r.start_date DESC,r.id DESC
                 """, (rs, ignored) -> new PayrollAdjustmentLeaveCandidateResponse(
                 rs.getLong("id"), rs.getLong("user_id"), rs.getString("full_name"),
-                rs.getString("request_kind"), rs.getDate("start_date").toLocalDate(),
+                rs.getString("request_type"), rs.getDate("start_date").toLocalDate(),
                 rs.getDate("end_date").toLocalDate(), rs.getString("reason"), rs.getString("status")),
                 userId, java.sql.Date.valueOf(period.atEndOfMonth()), java.sql.Date.valueOf(period.atDay(1)));
     }
@@ -343,7 +373,8 @@ public class PayrollAdjustmentCaseService {
     private String validateSource(PayrollAdjustmentCaseRequest request, YearMonth period) {
         switch (request.sourceKind()) {
             case LEAVE -> {
-                LeaveRequest source = leaveRepository.findById(request.sourceId())
+                EmployeeRequest source = employeeRequestRepository.findByIdAndRequestTypeIn(
+                                request.sourceId(), List.of(EmployeeRequestType.LEAVE, EmployeeRequestType.OVERTIME))
                         .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy đơn nghỉ/tăng ca"));
                 if (!source.getUser().getId().equals(request.userId())
                         || source.getStartDate().toLocalDate().isAfter(period.atEndOfMonth())
@@ -358,11 +389,12 @@ public class PayrollAdjustmentCaseService {
                 }
             }
             case ATTENDANCE_CORRECTION -> {
-                AttendanceCorrection source = correctionRepository.findById(request.sourceId())
+                EmployeeRequest source = employeeRequestRepository
+                        .findByIdAndRequestType(request.sourceId(), EmployeeRequestType.ATTENDANCE_CORRECTION)
                         .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy đơn giải trình"));
                 if (source.getUser() != null && source.getUser().getId().equals(request.userId())
-                        && source.getTargetDate() != null
-                        && YearMonth.from(source.getTargetDate().toLocalDate()).equals(period)
+                        && source.getStartDate() != null
+                        && YearMonth.from(source.getStartDate().toLocalDate()).equals(period)
                         && request.caseKind() == PayrollAdjustmentCaseRequest.CaseKind.LATE_REQUEST
                         && source.getStatus() == ApprovalStatus.PENDING) {
                     return source.getStatus().value();

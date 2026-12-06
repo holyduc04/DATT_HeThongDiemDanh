@@ -1,0 +1,425 @@
+package com.attendance.module.chatbot.service;
+
+import com.attendance.module.auth.model.User;
+import com.attendance.module.chatbot.dto.ChatResponse;
+import com.attendance.module.chatbot.dto.ChatTurnItem;
+import com.attendance.module.chatbot.engine.context.ConversationContextGraph;
+import com.attendance.module.chatbot.engine.context.ConversationEntityMemory;
+import com.attendance.module.chatbot.engine.graph.OrganizationGraphService;
+import com.attendance.module.chatbot.engine.tool.ChatbotToolRegistry;
+import com.attendance.module.chatbot.engine.tool.PolicySearchTool;
+import com.attendance.module.chatbot.engine.tool.ToolExecutionContext;
+import com.attendance.module.chatbot.service.client.*;
+import com.attendance.module.chatbot.service.contract.CanonicalTurnBundle;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.stereotype.Service;
+
+import java.time.LocalDate;
+import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.function.Supplier;
+
+/**
+ * Bộ điều phối ReAct Agent thuần ({@code Think -> Act -> Observe -> Think}, tối đa {@value #MAX_STEPS} bước).
+ * <p>
+ * - Không Fast-Seal mù ở step 0: LLM luôn đọc Observation thật (kèm khóa ngoại {@code id}) để tự quyết định
+ *   gọi tiếp tool hay trả lời cuối cùng.
+ * - Chỉ cắt sớm an toàn (Zero-Oracle) khi toàn bộ lượt gọi tool bị chặn phân quyền {@code PERMISSION_DENIED}.
+ * - Nạp 10 lượt hội thoại gần nhất + đồ thị thực thể {@link ConversationContextGraph} vào context để Agent
+ *   tự đối chiếu ngữ cảnh nhiều lượt ("phòng ở trên", "em ấy", "trong số này").
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class UnifiedAgentOrchestrator {
+
+    private static final int MAX_STEPS = 5;
+    private static final int MAX_HISTORY_TURNS = 10;
+
+    private final ChatbotToolRegistry toolRegistry;
+
+    @Autowired(required = false)
+    private ChatModelClientFactory chatModelClientFactory;
+
+    @Autowired(required = false)
+    private ConversationEntityMemory conversationEntityMemory;
+
+    @Autowired(required = false)
+    private PolicyEmbeddingService policyEmbeddingService;
+
+    @Autowired(required = false)
+    private OrganizationGraphService organizationGraphService;
+
+    @Autowired(required = false)
+    @Qualifier("chatbotParallelExecutor")
+    private Executor parallelExecutor;
+
+    private ChatModelClient overrideChatClient;
+
+    public void setOverrideChatClient(ChatModelClient client) {
+        this.overrideChatClient = client;
+    }
+
+    private ChatModelClient resolveClient() {
+        if (overrideChatClient != null) {
+            return overrideChatClient;
+        }
+        return chatModelClientFactory != null ? chatModelClientFactory.getClient() : null;
+    }
+
+    public record AgentTurnResult(ChatResponse response, boolean publicPolicyCacheable) {}
+
+    public record AgentLoopOutcome(Optional<AgentTurnResult> result, boolean modelError) {
+        public static AgentLoopOutcome success(ChatResponse response, boolean publicPolicyCacheable) {
+            return new AgentLoopOutcome(Optional.of(new AgentTurnResult(response, publicPolicyCacheable)), false);
+        }
+
+        public static AgentLoopOutcome emptyNoError() {
+            return new AgentLoopOutcome(Optional.empty(), false);
+        }
+
+        public static AgentLoopOutcome error() {
+            return new AgentLoopOutcome(Optional.empty(), true);
+        }
+    }
+
+    public Optional<ChatResponse> runLoop(
+            String userMessage,
+            User currentUser,
+            Set<Long> authorizedPolicyIds,
+            String contactAdvice) {
+        return runLoopWithOutcome(userMessage, currentUser, authorizedPolicyIds, contactAdvice)
+                .result()
+                .map(AgentTurnResult::response);
+    }
+
+    public Optional<AgentTurnResult> runLoopDetailed(
+            String userMessage,
+            User currentUser,
+            Set<Long> authorizedPolicyIds,
+            String contactAdvice) {
+        return runLoopWithOutcome(userMessage, currentUser, authorizedPolicyIds, contactAdvice).result();
+    }
+
+    public AgentLoopOutcome runLoopWithOutcome(
+            String userMessage,
+            User currentUser,
+            Set<Long> authorizedPolicyIds,
+            String contactAdvice) {
+        ChatModelClient client = resolveClient();
+        if (client == null || !client.isAvailable() || toolRegistry == null) {
+            return AgentLoopOutcome.emptyNoError();
+        }
+
+        List<ToolSpec> toolSpecs = toolRegistry.getSpecsForUser(currentUser);
+        if (toolSpecs.isEmpty()) {
+            return AgentLoopOutcome.emptyNoError();
+        }
+
+        LocalDate today = LocalDate.now();
+        ToolExecutionContext toolCtx = new ToolExecutionContext(
+                currentUser, today, authorizedPolicyIds, contactAdvice, userMessage);
+
+        List<AgentMessage> messages = new ArrayList<>();
+        String entityContextSummary = "";
+        if (conversationEntityMemory != null && currentUser != null && currentUser.getId() != null) {
+            java.time.ZoneId zone = java.time.ZoneId.systemDefault();
+            List<ChatTurnItem> sameDayTurns = conversationEntityMemory.getRecentTurns(currentUser.getId()).stream()
+                    .filter(t -> t.createdAt() == null || t.createdAt().atZone(zone).toLocalDate().equals(today))
+                    .toList();
+            int start = Math.max(0, sameDayTurns.size() - MAX_HISTORY_TURNS);
+            for (int i = start; i < sameDayTurns.size(); i++) {
+                ChatTurnItem t = sameDayTurns.get(i);
+                if (t.userMessage() != null && !t.userMessage().isBlank()) {
+                    messages.add(AgentMessage.user(t.userMessage()));
+                }
+                if (t.botReply() != null && !t.botReply().isBlank()) {
+                    messages.add(AgentMessage.assistantText(t.botReply()));
+                }
+            }
+            entityContextSummary = buildEntityContextSummary(currentUser.getId());
+        }
+        messages.add(AgentMessage.user(userMessage));
+
+        String systemInstruction = buildAgentSystemInstruction(today, currentUser, entityContextSummary);
+        String lastToolSummary = null;
+        boolean invokedAnyTool = false;
+        boolean encounteredModelError = false;
+        List<ToolCall> allExecutedCalls = new ArrayList<>();
+
+        // Speculative Policy RAG prefetch trên RAM khi câu hỏi có từ khóa quy chế
+        if (policyEmbeddingService != null && parallelExecutor != null
+                && authorizedPolicyIds != null && !authorizedPolicyIds.isEmpty()
+                && userMessage != null
+                && userMessage.matches("(?iu).*(?:quy chế|quy định|nội quy|phạt|chế độ|phúc lợi|chính sách|điều khoản|đi muộn|nghỉ phép).*")) {
+            String prefetchQuery = userMessage.trim();
+            CompletableFuture<List<PolicyEmbeddingService.ScoredChunk>> prefetchFuture =
+                    supplyAsyncWithContext(() -> {
+                        try {
+                            return policyEmbeddingService.searchRelevantChunks(prefetchQuery, authorizedPolicyIds, 3, 0.55);
+                        } catch (Exception e) {
+                            return null;
+                        }
+                    });
+            toolCtx.attachSpeculativePolicyPrefetch(prefetchQuery, prefetchFuture);
+        }
+
+        for (int step = 0; step < MAX_STEPS; step++) {
+            ModelTurnResult turn;
+            try {
+                turn = client.generateWithTools(systemInstruction, messages, toolSpecs);
+            } catch (Exception e) {
+                encounteredModelError = true;
+                log.warn("[REACT_AGENT] Lỗi gọi model ở step {}: {}", step, e.getMessage());
+                break;
+            }
+            if (turn == null) {
+                break;
+            }
+
+            if (!turn.hasToolCalls()) {
+                CanonicalTurnBundle bundle = toolCtx.toCanonicalTurnBundle();
+                boolean cacheable = isPublicPolicyCacheable(allExecutedCalls, bundle);
+                if (turn.text() != null && !turn.text().isBlank()) {
+                    return AgentLoopOutcome.success(ChatResponse.builder()
+                            .reply(turn.text())
+                            .fallback(false)
+                            .sources(bundle.sources())
+                            .actionDraft(bundle.actionDraft())
+                            .contactAdvice(contactAdvice)
+                            .build(), cacheable);
+                }
+                if (bundle.hasDataOrPolicyOrAction() && bundle.canonicalReply() != null) {
+                    return AgentLoopOutcome.success(bundle.toChatResponse(false), cacheable);
+                }
+                break;
+            }
+
+            invokedAnyTool = true;
+            List<ToolCall> calls = turn.toolCalls();
+            allExecutedCalls.addAll(calls);
+            messages.add(AgentMessage.assistantToolCalls(calls));
+
+            List<String> results = executeCalls(calls, toolCtx);
+            for (int i = 0; i < calls.size(); i++) {
+                ToolCall call = calls.get(i);
+                String result = results.get(i);
+                lastToolSummary = result;
+                log.info("[REACT_AGENT] step={} tool={} args={} -> {}",
+                        step, call.name(), call.arguments(),
+                        result != null && result.length() > 240 ? result.substring(0, 240) + "..." : result);
+                messages.add(AgentMessage.toolResult(call.id(), call.name(), result));
+            }
+
+            // Chốt Zero-Oracle cứng: nếu toàn bộ lượt gọi bị chặn phân quyền -> trả thẳng câu từ chối chuẩn
+            if (toolCtx.isHardPermissionDeniedOnly()) {
+                return AgentLoopOutcome.success(ChatResponse.builder()
+                        .reply(toolCtx.getPermissionDeniedMessage().get())
+                        .fallback(false)
+                        .contactAdvice(contactAdvice)
+                        .build(), false);
+            }
+        }
+
+        CanonicalTurnBundle fallbackBundle = toolCtx.toCanonicalTurnBundle();
+        if (fallbackBundle.hasDataOrPolicyOrAction() && fallbackBundle.canonicalReply() != null) {
+            return AgentLoopOutcome.success(fallbackBundle.toChatResponse(false), false);
+        }
+        if (invokedAnyTool && lastToolSummary != null && !lastToolSummary.isBlank()) {
+            return AgentLoopOutcome.success(ChatResponse.builder()
+                    .reply(lastToolSummary)
+                    .fallback(false)
+                    .sources(fallbackBundle.sources())
+                    .actionDraft(fallbackBundle.actionDraft())
+                    .contactAdvice(contactAdvice)
+                    .build(), false);
+        }
+        return encounteredModelError ? AgentLoopOutcome.error() : AgentLoopOutcome.emptyNoError();
+    }
+
+    private List<String> executeCalls(List<ToolCall> calls, ToolExecutionContext toolCtx) {
+        if (calls.size() > 1 && parallelExecutor != null) {
+            List<CompletableFuture<String>> futures = new ArrayList<>(calls.size());
+            for (ToolCall call : calls) {
+                futures.add(supplyAsyncWithContext(() -> toolRegistry.execute(call.name(), toolCtx, call.arguments())));
+            }
+            return futures.stream().map(CompletableFuture::join).toList();
+        }
+        List<String> results = new ArrayList<>(calls.size());
+        for (ToolCall call : calls) {
+            results.add(toolRegistry.execute(call.name(), toolCtx, call.arguments()));
+        }
+        return results;
+    }
+
+    private String buildEntityContextSummary(Long userId) {
+        var snapOpt = conversationEntityMemory.getSnapshot(userId);
+        if (snapOpt.isEmpty() || snapOpt.get().contextGraph() == null) {
+            return "";
+        }
+        ConversationContextGraph graph = snapOpt.get().contextGraph();
+        Map<String, ConversationContextGraph.EntityNode> allNodes = graph.getNodes();
+        if (allNodes.isEmpty()) {
+            return "";
+        }
+        Map<String, List<ConversationContextGraph.ContextEdge>> outgoing = new HashMap<>();
+        for (ConversationContextGraph.ContextEdge edge : graph.getEdges().values()) {
+            if (edge != null && edge.fromKey() != null && edge.toKey() != null) {
+                outgoing.computeIfAbsent(edge.fromKey(), k -> new ArrayList<>()).add(edge);
+            }
+        }
+        StringBuilder sb = new StringBuilder();
+        allNodes.values().stream()
+                .filter(n -> n != null && n.ref() != null && n.ref().id() != null)
+                .sorted(Comparator.comparingInt(ConversationContextGraph.EntityNode::lastTurnIndex).reversed())
+                .limit(12)
+                .forEach(n -> {
+                    String key = ConversationContextGraph.nodeKey(n.ref());
+                    sb.append(String.format("- %s#%d (%s)", n.ref().type(), n.ref().id(), n.ref().displayName()));
+                    List<ConversationContextGraph.ContextEdge> rels = outgoing.getOrDefault(key, List.of());
+                    if (!rels.isEmpty()) {
+                        List<String> parts = new ArrayList<>();
+                        for (ConversationContextGraph.ContextEdge e : rels) {
+                            ConversationContextGraph.EntityNode target = allNodes.get(e.toKey());
+                            if (target != null && target.ref() != null && target.ref().id() != null) {
+                                parts.add(String.format("%s -> %s#%d (%s)",
+                                        e.role(), target.ref().type(), target.ref().id(), target.ref().displayName()));
+                            }
+                        }
+                        if (!parts.isEmpty()) {
+                            sb.append(" [").append(String.join(", ", parts)).append("]");
+                        }
+                    }
+                    sb.append("\n");
+                });
+        return sb.toString().trim();
+    }
+
+    static boolean isPublicPolicyCacheable(List<ToolCall> executedCalls, CanonicalTurnBundle bundle) {
+        if (executedCalls == null || executedCalls.isEmpty() || bundle == null) {
+            return false;
+        }
+        boolean onlyPolicySearch = executedCalls.stream()
+                .allMatch(c -> c != null && PolicySearchTool.TOOL_NAME.equals(c.name()));
+        return onlyPolicySearch
+                && bundle.databaseFactBlocks().isEmpty()
+                && bundle.actionDraft() == null
+                && bundle.sources() != null && !bundle.sources().isEmpty();
+    }
+
+    private <T> CompletableFuture<T> supplyAsyncWithContext(Supplier<T> supplier) {
+        String inheritedConv = conversationEntityMemory != null ? conversationEntityMemory.currentConversationId() : null;
+        SecurityContext inheritedSec = SecurityContextHolder.getContext();
+        return CompletableFuture.supplyAsync(() -> {
+            String prevConv = conversationEntityMemory != null ? conversationEntityMemory.currentConversationId() : null;
+            if (conversationEntityMemory != null) conversationEntityMemory.useConversation(inheritedConv);
+            SecurityContext prevSec = SecurityContextHolder.getContext();
+            if (inheritedSec != null && inheritedSec.getAuthentication() != null) {
+                SecurityContextHolder.setContext(inheritedSec);
+            }
+            try {
+                return supplier.get();
+            } finally {
+                if (conversationEntityMemory != null) conversationEntityMemory.useConversation(prevConv);
+                if (prevSec != null && prevSec.getAuthentication() != null) {
+                    SecurityContextHolder.setContext(prevSec);
+                } else {
+                    SecurityContextHolder.clearContext();
+                }
+            }
+        }, parallelExecutor);
+    }
+
+    private String buildAgentSystemInstruction(LocalDate today, User currentUser, String entityContextSummary) {
+        String dayOfWeekVi = switch (today.getDayOfWeek()) {
+            case MONDAY -> "Thứ Hai";
+            case TUESDAY -> "Thứ Ba";
+            case WEDNESDAY -> "Thứ Tư";
+            case THURSDAY -> "Thứ Năm";
+            case FRIDAY -> "Thứ Sáu";
+            case SATURDAY -> "Thứ Bảy";
+            case SUNDAY -> "Chủ Nhật";
+        };
+        LocalDate weekStart = today.with(java.time.DayOfWeek.MONDAY);
+        LocalDate weekEnd = today.with(java.time.DayOfWeek.SUNDAY);
+        LocalDate nextWeekStart = weekStart.plusWeeks(1);
+        LocalDate nextWeekEnd = weekEnd.plusWeeks(1);
+        LocalDate lastWeekStart = weekStart.minusWeeks(1);
+        LocalDate lastWeekEnd = weekEnd.minusWeeks(1);
+        java.time.YearMonth thisMonth = java.time.YearMonth.from(today);
+        java.time.YearMonth lastMonth = thisMonth.minusMonths(1);
+        String thisWeekDays = String.format(
+                "T2=%s, T3=%s, T4=%s, T5=%s, T6=%s, T7=%s, CN=%s",
+                weekStart, weekStart.plusDays(1), weekStart.plusDays(2), weekStart.plusDays(3),
+                weekStart.plusDays(4), weekStart.plusDays(5), weekStart.plusDays(6));
+        String nextWeekDays = String.format(
+                "T2=%s, T3=%s, T4=%s, T5=%s, T6=%s, T7=%s, CN=%s",
+                nextWeekStart, nextWeekStart.plusDays(1), nextWeekStart.plusDays(2), nextWeekStart.plusDays(3),
+                nextWeekStart.plusDays(4), nextWeekStart.plusDays(5), nextWeekStart.plusDays(6));
+        String calendarRef = String.format(
+                "Mốc lịch chuẩn: Hôm qua=%s | Ngày mai=%s | Tuần này=%s..%s (%s) | Tuần sau=%s..%s (%s) | Tuần trước=%s..%s | Tháng này (đến hôm nay)=%s..%s | Cả tháng này=%s..%s | Tháng trước=%s..%s.",
+                today.minusDays(1), today.plusDays(1),
+                weekStart, weekEnd, thisWeekDays,
+                nextWeekStart, nextWeekEnd, nextWeekDays,
+                lastWeekStart, lastWeekEnd,
+                thisMonth.atDay(1), today,
+                thisMonth.atDay(1), thisMonth.atEndOfMonth(),
+                lastMonth.atDay(1), lastMonth.atEndOfMonth());
+        String requesterInfo = currentUser != null
+                ? String.format("Người đang trò chuyện: %s (USER:%d).",
+                        currentUser.getFullName() != null ? currentUser.getFullName() : currentUser.getEmail(),
+                        currentUser.getId())
+                : "";
+        String egoGraph = (organizationGraphService != null && currentUser != null && currentUser.getId() != null)
+                ? organizationGraphService.renderEgoSubgraphForPrompt(currentUser.getId())
+                : "";
+        String egoBlock = (egoGraph != null && !egoGraph.isBlank())
+                ? "\nHỒ SƠ ĐỒ THỊ TỔ CHỨC CỦA NGƯỜI ĐANG TRÒ CHUYỆN (Ego-Subgraph — luôn gắn chặt phòng ban, chi nhánh và quản lý trực tiếp):\n" + egoGraph
+                : "";
+        String contextBlock = (entityContextSummary != null && !entityContextSummary.isBlank())
+                ? "\nCÁC THỰC THỂ ĐÃ XUẤT HIỆN TRONG CUỘC TRÒ CHUYỆN (chỉ dùng khi người dùng nói 'phòng này', 'em ấy', 'trong số này', 'ở trên'):\n" + entityContextSummary
+                : "";
+
+        return """
+                Bạn là Trợ lý AI Chấm công & Nhân sự nội bộ hoạt động theo vòng lặp ReAct (Think -> Act -> Observe -> Answer).
+                Trả lời bằng tiếng Việt ngắn gọn, rõ ràng, tự nhiên, chính xác tuyệt đối.
+                Ngày hiện tại: %s (%s). %s
+                %s%s%s
+
+                NGUYÊN TẮC BẮT BUỘC:
+                1. TRUNG THỰC GROUND TRUTH (ZERO-HALLUCINATION):
+                   - Mọi số liệu, tên người, địa chỉ, quan hệ tổ chức, chấm công, lịch làm việc, phép, lương, quy chế PHẢI lấy từ kết quả Tool (`org_graph_inspect`, `org_graph_trace`, `query_attendance`, `query_schedule`, `query_leave`, `query_payroll`, `search_policy`, `manage_action`) hoặc Ego-Subgraph ở trên.
+                   - Khi người dùng nhắc đến cuộc trò chuyện/câu hỏi ở ngày trước (vd: "hôm qua tôi hỏi...", "lần trước mình trao đổi..."), gọi `search_chat_history` để nhớ lại ngữ cảnh rồi vẫn phải kiểm tra dữ liệu mới nhất bằng tool nghiệp vụ tương ứng.
+                   - Tuyệt đối KHÔNG bịa dữ liệu. Nếu không rõ người dùng đang hỏi ai/đơn vị nào (và lịch sử hội thoại không xác định duy nhất được), hãy hỏi lại lịch sự để làm rõ (Zero-Assumption).
+                2. ĐỌC ĐỒ THỊ HỆ THỐNG (MCP-STYLE) & KIỂM TRA PHẠM VI QUẢN LÝ:
+                   - Dùng `org_graph_inspect` để tra cứu và thống kê số lượng Chi nhánh (`BRANCH`), Phòng ban (`DEPARTMENT`), Nhân sự (`USER`), Chức danh (`JOB_TITLE`), Ca chuẩn (`SHIFT`), và Danh mục Quy chế/Chính sách (`POLICY`) kèm toàn bộ vệ tinh `outgoing`/`incoming`.
+                   - Dùng `org_graph_trace` khi cần kiểm tra quan hệ giữa 2 người/đơn vị (vd: hỏi "có thể liên hệ anh X để xin nghỉ không?", "có cùng phòng/chi nhánh không?").
+                   - Chức danh (`Trưởng phòng`, `Giám đốc Chi nhánh`) LUÔN gắn với phòng ban/chi nhánh cụ thể; KHÔNG có thẩm quyền duyệt đơn cho nhân sự thuộc phòng/chi nhánh khác. Khi hỏi liên hệ ai để xin nghỉ/duyệt đơn, luôn đối chiếu đúng cạnh `REPORTS_TO` (quản lý trực tiếp) của người đang trò chuyện.
+                3. QUY ƯỚC TÊN vs `nodeId` & KHOẢNG THỜI GIAN CHUẨN ISO (`YYYY-MM-DD`):
+                   - Khi hỏi về chính người đang chat ("của tôi", "tôi", "mình") -> đặt `self: true` / `fromSelf: true`.
+                   - Khi câu hỏi nêu rõ TÊN cụ thể ("Chi nhánh Hà Nội", "Phòng Nhân sự", "Nguyễn Minh Anh") -> ƯU TIÊN truyền theo TÊN (`name`, `branchName`, `departmentName`, `userName`) để Backend tự phân giải chính xác.
+                   - CHỈ truyền `nodeId`/`userId`/`departmentId`/`branchId` khi câu hỏi dùng đại từ/tham chiếu ẩn ("phòng này", "em ấy", "quản lý của bạn đó") hoặc nối bước trong cùng 1 lượt ReAct; tuyệt đối không nhầm "em ấy" thành `self: true`.
+                   - Khi người dùng phản bác, nghi ngờ hoặc yêu cầu kiểm tra lại thông tin -> TUYỆT ĐỐI KHÔNG tự xin lỗi rồi bịa từ trí nhớ; BẮT BUỘC gọi lại Tool tương ứng bằng TÊN cụ thể.
+                   - Với các tool có `startDate`/`endDate`, tự tính đúng ngày ISO `YYYY-MM-DD` dựa trên Ngày hiện tại ở trên (vd: "tháng này" -> từ ngày 01 của tháng hiện tại đến ngày cuối tháng hoặc hôm nay; "tuần này" -> Thứ Hai đến Chủ Nhật tuần hiện tại; "tháng 10" -> 01/10 đến 31/10).
+                4. QUY CHẾ & ĐƠN TỪ (NO SELF-REFUSAL & CALL `manage_action` IMMEDIATELY):
+                   - Khi hỏi số lượng hoặc danh sách các quy chế / chính sách hiện có của công ty -> gọi `org_graph_inspect(type="POLICY")`.
+                   - Khi hỏi chi tiết nội dung, điều khoản, nội quy, mức phạt, chế độ, tình huống đi muộn/nghỉ phép -> BẮT BUỘC gọi `search_policy` và nêu rõ Tên văn bản + Ngày hiệu lực; dùng "thời gian linh hoạt đầu giờ" thay cho "thời gian ân hạn".
+                   - Khi hỏi về lịch làm bù, nghỉ hoán đổi hoặc "có phải làm bù không" -> BẮT BUỘC gọi `query_schedule` (cho cả tháng liên quan) và/hoặc `search_policy` để đối chiếu dữ liệu thật trong DB (ngày lễ, ngày nghỉ hoán đổi, ngày đi làm bù), TUYỆT ĐỐI KHÔNG tự suy đoán từ lịch sử hội thoại.
+                   - Mọi câu hỏi hoặc yêu cầu muốn xin nghỉ phép ("tôi muốn xin nghỉ tuần sau có được không", "tôi muốn nghỉ cả tuần sau", "xin nghỉ ngày mai"), giải trình chấm công, đổi ca, đặt lịch hẹn, điều chỉnh lương hoặc khi người dùng nói "tạo đi" -> BẮT BUỘC gọi ngay tool `manage_action` NGAY Ở LƯỢT ĐÓ (tự quy đổi cụm thời gian như "tuần sau", "tuần này", "ngày mai" sang `startDate` và `endDate` chuẩn `YYYY-MM-DD` theo `Mốc lịch chuẩn` để truyền vào `slots`).
+                   - CẤM TUYỆT ĐỐI tự ý hỏi người dùng "Lý do nghỉ / Ngày bắt đầu / Ngày kết thúc" hoặc tự đề xuất xác nhận tạo đơn bằng văn bản chay trước khi gọi `manage_action`! Phải gọi `manage_action` ngay lập tức để Backend kiểm tra xem khoảng ngày đó có ca làm việc hay không (nếu cả khoảng ngày từ `startDate` đến `endDate` đều chưa có ca làm việc, Backend sẽ báo không cần tạo đơn cho toàn bộ khoảng ngày đó).
+                   - TUYỆT ĐỐI KHÔNG tự ý từ chối yêu cầu xin nghỉ chỉ vì hết phép năm (hệ thống vẫn hỗ trợ nghỉ không lương, nghỉ ốm và chính `manage_action` sẽ kiểm tra). Nếu loại đơn không có trong enum hỗ trợ, trả lời rõ hệ thống chưa hỗ trợ.
+                5. BẢO MẬT & TRÌNH BÀY THEO THỨ TỰ NHÂN-QUẢ:
+                   - Luôn tôn trọng chuỗi nhân-quả nghiệp vụ: `ORG_GRAPH (định vị người/quản lý)` -> `SCHEDULE / LEAVE (tiền điều kiện ca trực & đơn nghỉ)` -> `ATTENDANCE (chấm công thực tế)` -> `POLICY (quy chế/mức phạt)` -> `PAYROLL / ACTION (lương / tạo đơn)`.
+                   - Khi kết quả Tool có `causalSummary` hoặc `linkedDomainContext`, trình bày **nguyên nhân trước -> kết luận sau** (vd: "Tính đến 26/11/2026, tháng này bạn chưa được phân công ca làm việc nào nên chưa phát sinh ngày công hay lần đi muộn nào").
+                   - Không tự hiển thị mã/ID kỹ thuật (`USER:1`, `DEPT:5`, `BRANCH:4`, `userId`) trong câu trả lời gửi người dùng.
+                   - TUYỆT ĐỐI KHÔNG dùng cú pháp công thức toán LaTeX (`\\[ ... \\]`, `\\( ... \\)`, `$$ ... $$`, `\\text{...}`, `\\times`); khi tính toán tiền/ngày công, viết bằng chữ và ký hiệu thường (vd: `5 lần × 150.000 VNĐ = 750.000 VNĐ`).
+                   - Tuân thủ tuyệt đối kết quả `PERMISSION_DENIED` từ Tool.
+                """.formatted(today, dayOfWeekVi, requesterInfo, calendarRef, egoBlock, contextBlock);
+    }
+}

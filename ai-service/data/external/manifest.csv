@@ -1,0 +1,4 @@
+path,modality,source,label,status
+celeba-spoof-hf-sample/photo/0.jpg,image,UniqueData/celeba-spoof-dataset,UNKNOWN,downloaded
+celeba-spoof-hf-sample/photo/1.jpg,image,UniqueData/celeba-spoof-dataset,UNKNOWN,downloaded
+celeba-spoof-hf-sample/video/0.mp4,video,UniqueData/celeba-spoof-dataset,UNKNOWN,downloaded

@@ -1,6 +1,8 @@
 package com.attendance.module.attendance.controller;
 
+import com.attendance.enums.AttendanceLogEventType;
 import com.attendance.enums.AttendanceStatus;
+import com.attendance.enums.AttendanceVerifyMethod;
 import com.attendance.module.schedule.model.Shift;
 import com.attendance.module.system.repository.AuditLogRepository;
 import com.attendance.module.auth.service.AuthenticatedUserService;
@@ -57,7 +59,8 @@ public class CheckInController {
 
     @PostMapping("/face-check-in")
     public ResponseEntity<ApiResponse<Map<String, Object>>> checkInWithFace(@RequestBody Map<String, Object> payload) {
-        String gpsError = locationService.validateGps(extractGps(payload), "Check-in");
+        Map<String, String> gps = extractGps(payload);
+        String gpsError = locationService.validateGps(gps, "Check-in");
         if (gpsError != null) {
             throw new AppException(ErrorCode.OUT_OF_GEOFENCE, gpsError);
         }
@@ -108,6 +111,11 @@ public class CheckInController {
                 savedAtt = attendanceContext.getCurrentState().handleCheckIn(attendanceContext, shift.getId());
             }
 
+            if (savedAtt != null) {
+                attendanceService.enrichLatestLogMetadata(savedAtt.getId(), AttendanceLogEventType.CHECK_IN,
+                        parseCoordinate(gps.get("lat")), parseCoordinate(gps.get("lng")), null);
+            }
+
             // Async snapshot upload - non-blocking for client response (<100ms)
             if (framesResult.bestFrame != null && savedAtt != null) {
                 attendanceService.uploadAndAttachSnapshotAsync(savedAtt.getId(), false, framesResult.bestFrame, user.getId());
@@ -129,7 +137,8 @@ public class CheckInController {
 
     @PostMapping("/face-check-out")
     public ResponseEntity<ApiResponse<Map<String, Object>>> checkOutWithFace(@RequestBody Map<String, Object> payload) {
-        String gpsError = locationService.validateGps(extractGps(payload), "Check-out");
+        Map<String, String> gpsOut = extractGps(payload);
+        String gpsError = locationService.validateGps(gpsOut, "Check-out");
         if (gpsError != null) {
             throw new AppException(ErrorCode.OUT_OF_GEOFENCE, gpsError);
         }
@@ -166,12 +175,17 @@ public class CheckInController {
 
             Attendance savedAtt = attendanceContext.getCurrentState().handleCheckOut(attendanceContext, null);
 
+            if (savedAtt != null) {
+                attendanceService.enrichLatestLogMetadata(savedAtt.getId(), AttendanceLogEventType.CHECK_OUT,
+                        parseCoordinate(gpsOut.get("lat")), parseCoordinate(gpsOut.get("lng")), null);
+            }
+
             // Async snapshot upload - non-blocking
             if (framesResult.bestFrame != null && savedAtt != null) {
                 attendanceService.uploadAndAttachSnapshotAsync(savedAtt.getId(), true, framesResult.bestFrame, user.getId());
             }
 
-            int totalMinutes = savedAtt.getTotalHours() != null ? savedAtt.getTotalHours() : 0;
+            int totalMinutes = savedAtt.getWorkedMinutes() != null ? savedAtt.getWorkedMinutes() : 0;
             long hours = totalMinutes / 60;
             long mins = totalMinutes % 60;
             String resultMessage = String.format("Check-out thành công! Tổng thời gian: %d giờ %d phút.", hours, mins);
@@ -248,18 +262,29 @@ public class CheckInController {
             LocalDateTime checkIn = att.getCheckInTime().toLocalDateTime();
             LocalDateTime checkOut = now.toLocalDateTime();
             Duration duration = Duration.between(checkIn, checkOut);
-            att.setTotalHours((int) duration.toMinutes());
+            att.setWorkedMinutes((int) duration.toMinutes());
         }
 
         attendanceRepository.save(att);
+        attendanceService.recordLog(
+                att.getId(),
+                AttendanceLogEventType.CHECK_OUT,
+                now,
+                AttendanceVerifyMethod.MANUAL,
+                att.getUser() != null && att.getUser().getBranch() != null ? att.getUser().getBranch().getId() : null,
+                null,
+                null,
+                null,
+                null);
 
         AuditLog log = AuditLog.builder()
                 .action("MANUAL_CHECKOUT")
                 .entityName("Attendance")
                 .entityId(att.getId())
-                .performedBy(operator.getEmail())
-                .oldValues(oldValues)
-                .newValues(describeAttendance(att))
+                .performedByUserId(operator.getId())
+                .performedByLabel(operator.getEmail() != null && !operator.getEmail().isBlank() ? operator.getEmail() : "SYSTEM")
+                .oldValues(AuditLog.normalizeJsonValue(oldValues))
+                .newValues(AuditLog.normalizeJsonValue(describeAttendance(att)))
                 .build();
         auditLogRepository.save(log);
 
@@ -285,6 +310,17 @@ public class CheckInController {
         if (lat != null) gps.put("lat", lat.toString());
         if (lng != null) gps.put("lng", lng.toString());
         return gps;
+    }
+
+    private Double parseCoordinate(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return Double.parseDouble(raw.trim());
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
     }
 
     /**
@@ -338,8 +374,9 @@ public class CheckInController {
             String firstMatchFrame = r0 == FaceVerifyResult.MATCH ? frames.get(0) : (r1 == FaceVerifyResult.MATCH ? frames.get(1) : null);
             FaceVerifyResult firstFailure = r0 != FaceVerifyResult.MATCH ? r0 : r1;
 
+            FaceVerifyResult r2 = null;
             if (frames.size() > 2) {
-                FaceVerifyResult r2 = faceAiClient.verifySinglePass(frames.get(2), knownEncoding);
+                r2 = faceAiClient.verifySinglePass(frames.get(2), knownEncoding);
                 if (r2 == FaceVerifyResult.MATCH) {
                     match++;
                     if (firstMatchFrame == null) firstMatchFrame = frames.get(2);
@@ -351,7 +388,9 @@ public class CheckInController {
             }
 
             int required = frames.size() >= 3 ? 2 : frames.size();
-            if (match < required && (r0 == FaceVerifyResult.SPOOF || r1 == FaceVerifyResult.SPOOF)) {
+            // Một frame bị PAD xác định giả mạo phải chặn cả buffer, kể cả khi
+            // hai frame còn lại MATCH (tránh majority vote bỏ qua tín hiệu spoof).
+            if (r0 == FaceVerifyResult.SPOOF || r1 == FaceVerifyResult.SPOOF || r2 == FaceVerifyResult.SPOOF) {
                 return new FramesResult(FaceVerifyResult.SPOOF, null);
             }
             return match >= required
@@ -385,7 +424,7 @@ public class CheckInController {
             case MULTI_FACE:
                 throw new AppException(ErrorCode.MULTIPLE_FACES_DETECTED, "Ảnh có nhiều hơn 1 khuôn mặt! Vui lòng chỉ để 1 người trong khung rồi thử lại.");
             case OCCLUDED:
-                throw new AppException(ErrorCode.FACE_NOT_DETECTED, "Không nhận đủ khuôn mặt. Vui lòng chỉnh khẩu trang/kính để mắt và khuôn mặt nằm rõ trong khung.");
+                throw new AppException(ErrorCode.FACE_NOT_DETECTED, "Không đủ vùng mặt để xác thực. Vui lòng tháo khẩu trang hoặc kính che mắt, đưa mặt vào khung hình rồi thử lại.");
             case SPOOF:
                 throw new AppException(ErrorCode.FACE_SPOOF_DETECTED, "Phát hiện ảnh/video giả mạo! Vui lòng đưa mặt thật trước camera rồi thử lại.");
             case MISMATCH:
@@ -411,6 +450,6 @@ public class CheckInController {
                 attendance.getStatus(),
                 attendance.getCheckInTime(),
                 attendance.getCheckOutTime(),
-                attendance.getTotalHours());
+                attendance.getWorkedMinutes());
     }
 }

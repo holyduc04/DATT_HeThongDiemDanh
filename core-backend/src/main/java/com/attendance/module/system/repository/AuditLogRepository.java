@@ -15,8 +15,8 @@ public interface AuditLogRepository extends JpaRepository<AuditLog, Long> {
             SELECT a FROM AuditLog a
             WHERE (:action IS NULL OR LOWER(a.action) LIKE LOWER(CONCAT('%', :action, '%')))
               AND (:entityName IS NULL OR LOWER(a.entityName) LIKE LOWER(CONCAT('%', :entityName, '%')))
-              AND (:performedBy IS NULL OR LOWER(a.performedBy) LIKE LOWER(CONCAT('%', :performedBy, '%')))
-            ORDER BY a.timestamp DESC
+              AND (:performedBy IS NULL OR LOWER(a.performedByLabel) LIKE LOWER(CONCAT('%', :performedBy, '%')))
+            ORDER BY a.createdAt DESC
             """)
     List<AuditLog> searchAuditLogs(
             @Param("action") String action,

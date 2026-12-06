@@ -1,0 +1,20 @@
+@startuml
+!pragma layout smetana
+left to right direction
+skinparam shadowing false
+
+actor "Người dùng" as NguoiDung
+
+rectangle "Hệ thống Chấm công Thông minh, Quản trị Nhân sự và Tiền lương" {
+  usecase "UC-01: Xác thực tài khoản" as UC01
+  usecase "Đăng nhập hệ thống" as DangNhap
+  usecase "Đăng xuất hệ thống" as DangXuat
+  usecase "Đổi và khôi phục mật khẩu" as DoiMatKhau
+
+  UC01 <|-- DangNhap
+  UC01 <|-- DangXuat
+  DoiMatKhau ..> UC01 : <<extend>>
+}
+
+NguoiDung -- UC01
+@enduml

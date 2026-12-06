@@ -1,6 +1,8 @@
 package com.attendance.module.leave.dto;
 
-import com.attendance.module.leave.model.LeaveRequest;
+import com.attendance.enums.EmployeeRequestType;
+import com.attendance.module.leave.model.EmployeeRequest;
+import com.attendance.module.leave.model.EmployeeRequestPayload;
 import com.attendance.module.leave.model.LeaveRequestDay;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -50,11 +52,13 @@ public class LeaveRequestDTO {
         }
     }
 
-    // Hàm chuyển đổi từ Entity sang DTO sử dụng Builder
-    public static LeaveRequestDTO fromEntity(LeaveRequest entity) {
+    public static LeaveRequestDTO fromEntity(EmployeeRequest entity) {
         if (entity == null) {
             return null;
         }
+        EmployeeRequestPayload.LeavePayload payload = EmployeeRequestPayload.parseLeave(entity.getPayloadJson());
+        List<LeaveRequestDay> days = entity.getDays() != null ? entity.getDays() : List.of();
+        String kind = entity.getRequestType() == EmployeeRequestType.OVERTIME ? "OVERTIME" : "LEAVE";
 
         return LeaveRequestDTO.builder()
                 .id(entity.getId())
@@ -62,24 +66,24 @@ public class LeaveRequestDTO {
                 .userName(entity.getUser() != null ? entity.getUser().getFullName() : null)
                 .department(entity.getUser() != null ? entity.getUser().getDepartment() : null)
                 .employeeCode(entity.getUser() != null ? entity.getUser().getEmployeeCode() : null)
-                .type(entity.getType())
-                .requestKind(entity.getRequestKind())
-                .payPolicy(entity.getPayPolicy())
-                .acceptUnpaidExcess(entity.getAcceptUnpaidExcess())
-                .acceptUnpaidLeave(entity.getAcceptUnpaidLeave())
+                .type(payload.type() != null ? payload.type() : ("OVERTIME".equals(kind) ? "OT" : "LEAVE"))
+                .requestKind(kind)
+                .payPolicy(payload.payPolicy())
+                .acceptUnpaidExcess(Boolean.TRUE.equals(payload.acceptUnpaidExcess()))
+                .acceptUnpaidLeave(Boolean.TRUE.equals(payload.acceptUnpaidLeave()))
                 .startDate(entity.getStartDate())
                 .endDate(entity.getEndDate())
                 .reason(entity.getReason())
-                .status(entity.getStatus().value())
+                .status(entity.getStatus() != null ? entity.getStatus().value() : null)
                 .createdAt(entity.getCreatedAt())
                 .attachmentPath(entity.getAttachmentPath())
-                .days(entity.getDays().stream().map(Day::fromEntity).toList())
-                .paidAnnualDays(entity.getDays().stream().filter(d -> "PAID_ANNUAL".equals(d.getPayType())).count())
-                .unpaidDays(entity.getDays().stream().filter(d -> "UNPAID".equals(d.getPayType())).count())
-                .rejectionReason(entity.getRejectionReason())
-                .otShiftId(entity.getOtShiftId())
-                .otStartAt(entity.getOtStartAt())
-                .otEndAt(entity.getOtEndAt())
+                .days(days.stream().map(Day::fromEntity).toList())
+                .paidAnnualDays(days.stream().filter(d -> "PAID_ANNUAL".equals(d.getPayType())).count())
+                .unpaidDays(days.stream().filter(d -> "UNPAID".equals(d.getPayType())).count())
+                .rejectionReason(payload.rejectionReason())
+                .otShiftId(payload.otShiftId())
+                .otStartAt(payload.otStartLocalDateTime())
+                .otEndAt(payload.otEndLocalDateTime())
                 .build();
     }
 }

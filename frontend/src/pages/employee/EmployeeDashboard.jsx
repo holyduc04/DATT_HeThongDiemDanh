@@ -59,8 +59,17 @@ export const EmployeeDashboard = () => {
       setHistory(histRes || []);
       if (hasPermission('schedule:read_own')) {
         const date = new Date().toLocaleDateString('en-CA');
-        const scheduled = await scheduleApi.getSchedules(date, date);
-        const mine = Array.isArray(scheduled) ? scheduled.filter((item) => String(item.userId) === String(user?.id)) : [];
+        const calendar = await scheduleApi.getMyCalendar(date, date);
+        const todayEntry = Array.isArray(calendar) ? calendar.find((item) => item.date === date) : null;
+        const mine = todayEntry && !todayEntry.isDayOff && Array.isArray(todayEntry.shifts)
+          ? todayEntry.shifts.map((s) => ({
+              shiftId: s.shiftId ?? s.id,
+              shiftName: s.shiftName,
+              startTime: s.startTime,
+              endTime: s.endTime,
+              isDefault: Boolean(s.isDefault),
+            }))
+          : [];
         setTodayShifts(mine);
         setSelectedShiftId((current) => mine.some((item) => item.shiftId === current) ? current : (mine.length === 1 ? mine[0].shiftId : null));
       }

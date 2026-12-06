@@ -21,12 +21,6 @@ export const rbacApi = {
 
   // Phân vai trò cho người dùng
   assignUserRoles: (userId, roleIds, roleLevel) => axiosClient.post(`/users/${userId}/roles`, { userId, roleIds, roleLevel }),
-
-  // Lấy danh sách quyền của chức danh
-  getJobTitlePermissions: (jobTitleId) => axiosClient.get(`/job-titles/${jobTitleId}/permissions`),
-
-  // Cập nhật danh sách quyền cho chức danh
-  updateJobTitlePermissions: (jobTitleId, permissionCodes) => axiosClient.put(`/job-titles/${jobTitleId}/permissions`, permissionCodes),
 };
 
 export default rbacApi;

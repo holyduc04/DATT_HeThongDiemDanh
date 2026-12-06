@@ -1,42 +1,42 @@
 package com.attendance.module.schedule.controller;
 
-import com.attendance.module.schedule.service.DepartmentScheduleService;
-import com.attendance.module.attendance.service.TimesheetRequestGateService;
-
-import com.attendance.module.system.dto.ApiResponse;
-import com.attendance.module.system.dto.RequestRejectionReason;
-import com.attendance.module.schedule.dto.ShiftChangeRequestDTO;
-import com.attendance.module.schedule.dto.SubmitShiftChangeRequest;
-import com.attendance.exception.AppException;
-import com.attendance.enums.ErrorCode;
-import com.attendance.module.leave.model.ApprovalDecision;
 import com.attendance.enums.ApprovalStatus;
-import com.attendance.module.schedule.model.Shift;
-import com.attendance.module.schedule.model.ShiftChangeRequest;
+import com.attendance.enums.EmployeeRequestType;
+import com.attendance.enums.ErrorCode;
+import com.attendance.exception.AppException;
+import com.attendance.module.attendance.service.TimesheetRequestGateService;
 import com.attendance.module.auth.model.User;
-import com.attendance.module.schedule.model.UserShiftSchedule;
-import com.attendance.module.leave.repository.ApprovalDecisionRepository;
-import com.attendance.module.schedule.repository.ShiftChangeRequestRepository;
-import com.attendance.module.schedule.repository.ShiftRepository;
 import com.attendance.module.auth.repository.UserRepository;
-import com.attendance.module.schedule.repository.UserShiftScheduleRepository;
-import com.attendance.module.system.service.AuditLogService;
 import com.attendance.module.auth.service.AuthenticatedUserService;
 import com.attendance.module.auth.service.DataScopeService;
+import com.attendance.module.leave.model.ApprovalDecision;
+import com.attendance.module.leave.model.EmployeeRequest;
+import com.attendance.module.leave.model.EmployeeRequestPayload;
+import com.attendance.module.leave.repository.ApprovalDecisionRepository;
+import com.attendance.module.leave.repository.EmployeeRequestRepository;
+import com.attendance.module.schedule.dto.ShiftChangeRequestDTO;
+import com.attendance.module.schedule.dto.SubmitShiftChangeRequest;
+import com.attendance.module.schedule.model.Shift;
+import com.attendance.module.schedule.model.UserShiftSchedule;
+import com.attendance.module.schedule.repository.ShiftRepository;
+import com.attendance.module.schedule.repository.UserShiftScheduleRepository;
+import com.attendance.module.schedule.service.DepartmentScheduleService;
+import com.attendance.module.system.dto.ApiResponse;
+import com.attendance.module.system.dto.RequestRejectionReason;
+import com.attendance.module.system.service.AuditLogService;
 import com.attendance.module.system.service.IdempotencyService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.security.access.prepost.PreAuthorize;
 
 import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.stream.Collectors;
 
 @RestController
@@ -45,7 +45,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class ShiftChangeRequestController {
 
-    private final ShiftChangeRequestRepository shiftChangeRequestRepository;
+    private final EmployeeRequestRepository employeeRequestRepository;
     private final UserRepository userRepository;
     private final ShiftRepository shiftRepository;
     private final UserShiftScheduleRepository scheduleRepository;
@@ -54,8 +54,8 @@ public class ShiftChangeRequestController {
     private final AuthenticatedUserService authenticatedUserService;
     private final DataScopeService dataScopeService;
     private final IdempotencyService idempotencyService;
-    private final com.attendance.module.schedule.service.DepartmentScheduleService departmentScheduleService;
-    private final com.attendance.module.attendance.service.TimesheetRequestGateService requestGate;
+    private final DepartmentScheduleService departmentScheduleService;
+    private final TimesheetRequestGateService requestGate;
     private final jakarta.persistence.EntityManager entityManager;
 
     // 1. Nộp đơn xin đổi ca (Áp dụng Idempotency Key & In-Memory Quota Check chống quá tải định biên)
@@ -158,20 +158,37 @@ public class ShiftChangeRequestController {
                 assertNoPendingSwap(targetUserId, requestedShiftId, targetDate);
             }
 
-            ShiftChangeRequest request = ShiftChangeRequest.builder()
+            boolean autoPeerAccepted = targetUser == null;
+            Timestamp peerAcceptedAt = autoPeerAccepted ? new Timestamp(System.currentTimeMillis()) : null;
+            EmployeeRequestPayload.ShiftChangePayload reqPayload = new EmployeeRequestPayload.ShiftChangePayload(
+                    targetUser != null ? targetUser.getId() : null,
+                    targetUser != null ? targetUser.getFullName() : null,
+                    currentShift.getId(),
+                    currentShift.getShiftName(),
+                    requestedShift.getId(),
+                    requestedShift.getShiftName(),
+                    EmployeeRequestPayload.formatShiftTime(requestedShift),
+                    currentSchedule.getId(),
+                    autoPeerAccepted,
+                    EmployeeRequestPayload.formatTimestamp(peerAcceptedAt),
+                    null,
+                    null,
+                    null
+            );
+
+            EmployeeRequest request = EmployeeRequest.builder()
                     .user(user)
-                    .targetUser(targetUser)
-                    .targetDate(targetDate)
-                    .currentShift(currentShift)
-                    .targetScheduleId(currentSchedule.getId())
-                    .requestedShift(requestedShift)
+                    .requestType(EmployeeRequestType.SHIFT_CHANGE)
+                    .startDate(targetDate)
+                    .endDate(targetDate)
                     .reason(reason)
+                    .isPostPayroll(false)
+                    .payloadJson(EmployeeRequestPayload.toJson(reqPayload))
                     .status(ApprovalStatus.PENDING)
-                    .peerAccepted(targetUser == null) // Đổi ca 1 mình thì coi như xong bước peer
-                    .peerAcceptedAt(targetUser == null ? new Timestamp(System.currentTimeMillis()) : null)
                     .build();
 
-            ShiftChangeRequest saved = shiftChangeRequestRepository.save(request);
+            requestGate.assertOpenForRequest(targetDate.toLocalDate(), targetDate.toLocalDate(), user.getDepartmentId());
+            EmployeeRequest saved = employeeRequestRepository.save(request);
             ApiResponse<ShiftChangeRequestDTO> response = ApiResponse.success("Nộp đơn đổi ca thành công!", ShiftChangeRequestDTO.fromEntity(saved));
             idempotencyService.complete(effectiveKey, response, ttl);
             return ResponseEntity.ok(response);
@@ -186,25 +203,29 @@ public class ShiftChangeRequestController {
     @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public ResponseEntity<ApiResponse<ShiftChangeRequestDTO>> peerAcceptShiftRequest(@PathVariable Long id) {
         User currentUser = authenticatedUserService.getCurrentUser();
-        ShiftChangeRequest request = shiftChangeRequestRepository.findById(id)
+        EmployeeRequest request = employeeRequestRepository.findByIdAndRequestType(id, EmployeeRequestType.SHIFT_CHANGE)
                 .orElseThrow(() -> new AppException(ErrorCode.SHIFT_REQUEST_NOT_FOUND));
 
-        if (request.getTargetUser() == null || currentUser == null || !request.getTargetUser().getId().equals(currentUser.getId())) {
+        EmployeeRequestPayload.ShiftChangePayload shiftPayload =
+                EmployeeRequestPayload.parseShiftChange(request.getPayloadJson());
+        if (shiftPayload.targetUserId() == null || currentUser == null
+                || !shiftPayload.targetUserId().equals(currentUser.getId())) {
             throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không phải là đồng nghiệp được chỉ định đổi ca trong yêu cầu này!");
         }
-        assertOpenForShiftRequest(request);
+        assertOpenForShiftRequest(request, shiftPayload);
         entityManager.refresh(request);
+        shiftPayload = EmployeeRequestPayload.parseShiftChange(request.getPayloadJson());
 
         if (request.getStatus() != ApprovalStatus.PENDING) {
             throw new AppException(ErrorCode.REQUEST_ALREADY_PROCESSED, "Yêu cầu đổi ca này đã kết thúc xử lý!");
         }
-        if (Boolean.TRUE.equals(request.getPeerAccepted())) {
+        if (Boolean.TRUE.equals(shiftPayload.peerAccepted())) {
             throw new AppException(ErrorCode.REQUEST_ALREADY_PROCESSED, "Đồng nghiệp đã xác nhận yêu cầu này");
         }
 
-        request.setPeerAccepted(true);
-        request.setPeerAcceptedAt(new Timestamp(System.currentTimeMillis()));
-        ShiftChangeRequest updated = shiftChangeRequestRepository.save(request);
+        request.setPayloadJson(EmployeeRequestPayload.toJson(
+                shiftPayload.withPeerAccepted(true, new Timestamp(System.currentTimeMillis()))));
+        EmployeeRequest updated = employeeRequestRepository.save(request);
 
         return ResponseEntity.ok(ApiResponse.success("Xác nhận chấp thuận đổi ca thành công! Yêu cầu đang chờ cấp quản lý phê duyệt.", ShiftChangeRequestDTO.fromEntity(updated)));
     }
@@ -213,7 +234,12 @@ public class ShiftChangeRequestController {
     @GetMapping("/my-requests")
     public ResponseEntity<ApiResponse<List<ShiftChangeRequestDTO>>> getMyShiftRequests(@RequestParam(required = false) Long userId) {
         User current = authenticatedUserService.getCurrentUser();
-        List<ShiftChangeRequest> list = shiftChangeRequestRepository.findVisibleToPeer(current.getId());
+        List<EmployeeRequest> list = employeeRequestRepository
+                .findByRequestTypeOrderByCreatedAtDesc(EmployeeRequestType.SHIFT_CHANGE)
+                .stream()
+                .filter(r -> (r.getUser() != null && current.getId().equals(r.getUser().getId()))
+                        || current.getId().equals(EmployeeRequestPayload.parseShiftChange(r.getPayloadJson()).targetUserId()))
+                .toList();
         List<ShiftChangeRequestDTO> dtos = list.stream()
                 .map(ShiftChangeRequestDTO::fromEntity)
                 .collect(Collectors.toList());
@@ -243,20 +269,23 @@ public class ShiftChangeRequestController {
     public ResponseEntity<ApiResponse<ShiftChangeRequestDTO>> peerRejectShiftRequest(
             @PathVariable Long id, @Valid @RequestBody RequestRejectionReason body) {
         User current = authenticatedUserService.getCurrentUser();
-        ShiftChangeRequest request = shiftChangeRequestRepository.findById(id)
+        EmployeeRequest request = employeeRequestRepository.findByIdAndRequestType(id, EmployeeRequestType.SHIFT_CHANGE)
                 .orElseThrow(() -> new AppException(ErrorCode.SHIFT_REQUEST_NOT_FOUND));
-        if (request.getTargetUser() == null || !request.getTargetUser().getId().equals(current.getId())) {
+        EmployeeRequestPayload.ShiftChangePayload shiftPayload =
+                EmployeeRequestPayload.parseShiftChange(request.getPayloadJson());
+        if (shiftPayload.targetUserId() == null || !shiftPayload.targetUserId().equals(current.getId())) {
             throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không phải đồng nghiệp được mời");
         }
-        assertOpenForShiftRequest(request);
+        assertOpenForShiftRequest(request, shiftPayload);
         entityManager.refresh(request);
-        if (request.getStatus() != ApprovalStatus.PENDING || Boolean.TRUE.equals(request.getPeerAccepted())) {
+        shiftPayload = EmployeeRequestPayload.parseShiftChange(request.getPayloadJson());
+        if (request.getStatus() != ApprovalStatus.PENDING || Boolean.TRUE.equals(shiftPayload.peerAccepted())) {
             throw new AppException(ErrorCode.REQUEST_ALREADY_PROCESSED);
         }
         String reason = body.trimmedReason();
         request.setStatus(ApprovalStatus.REJECTED);
-        request.setRejectionReason(reason);
-        shiftChangeRequestRepository.save(request);
+        request.setPayloadJson(EmployeeRequestPayload.toJson(shiftPayload.withRejection(null, reason)));
+        employeeRequestRepository.save(request);
         approvalDecisionRepository.save(ApprovalDecision.builder()
                 .requestType("SHIFT_SWAP_PEER").requestId(id).approverId(current.getId())
                 .decision(ApprovalStatus.REJECTED.value()).reason(reason).build());
@@ -267,7 +296,8 @@ public class ShiftChangeRequestController {
     @GetMapping("/pending")
     @Transactional(readOnly = true)
     public ResponseEntity<ApiResponse<List<ShiftChangeRequestDTO>>> getPendingShiftRequests() {
-        List<ShiftChangeRequest> list = shiftChangeRequestRepository.findByStatusOrderByCreatedAtDesc(ApprovalStatus.PENDING)
+        List<EmployeeRequest> list = employeeRequestRepository
+                .findByRequestTypeAndStatusOrderByCreatedAtDesc(EmployeeRequestType.SHIFT_CHANGE, ApprovalStatus.PENDING)
                 .stream()
                 .filter(this::canReviewBothParticipants)
                 .toList();
@@ -281,18 +311,21 @@ public class ShiftChangeRequestController {
     @PostMapping("/{id}/approve")
     @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public ResponseEntity<ApiResponse<ShiftChangeRequestDTO>> approveShiftRequest(@PathVariable Long id, @RequestParam(required = false) Long approverId) {
-        ShiftChangeRequest request = shiftChangeRequestRepository.findById(id)
+        EmployeeRequest request = employeeRequestRepository.findByIdAndRequestType(id, EmployeeRequestType.SHIFT_CHANGE)
                 .orElseThrow(() -> new AppException(ErrorCode.SHIFT_REQUEST_NOT_FOUND));
+        EmployeeRequestPayload.ShiftChangePayload shiftPayload =
+                EmployeeRequestPayload.parseShiftChange(request.getPayloadJson());
 
         if (!canReviewBothParticipants(request)) {
             throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền xử lý đơn ngoài phạm vi quản lý.");
         }
-        if (request.getTargetUser() != null
-                && !dataScopeService.canAccessUser(request.getTargetUser().getId(), "shift:swap_approve")) {
+        if (shiftPayload.targetUserId() != null
+                && !dataScopeService.canAccessUser(shiftPayload.targetUserId(), "shift:swap_approve")) {
             throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền đổi lịch của đồng nghiệp ngoài phạm vi quản lý.");
         }
-        assertOpenForShiftRequest(request);
+        assertOpenForShiftRequest(request, shiftPayload);
         entityManager.refresh(request);
+        shiftPayload = EmployeeRequestPayload.parseShiftChange(request.getPayloadJson());
         if (request.getStatus() != ApprovalStatus.PENDING) {
             throw new AppException(ErrorCode.REQUEST_ALREADY_PROCESSED);
         }
@@ -301,18 +334,30 @@ public class ShiftChangeRequestController {
         assertIndependentApprover(request, approver);
 
         // Nếu là đổi ca 2 người, bắt buộc Peer B đã xác nhận chấp thuận
-        if (request.getTargetUser() != null && !Boolean.TRUE.equals(request.getPeerAccepted())) {
+        if (shiftPayload.targetUserId() != null && !Boolean.TRUE.equals(shiftPayload.peerAccepted())) {
             throw new AppException(ErrorCode.VAL_INVALID_INPUT, "Đồng nghiệp được đổi ca chưa xác nhận đồng ý yêu cầu này!");
         }
 
+        Shift requestedShift = shiftPayload.requestedShiftId() != null
+                ? shiftRepository.findById(shiftPayload.requestedShiftId())
+                        .orElseThrow(() -> new AppException(ErrorCode.SHIFT_NOT_FOUND))
+                : null;
+        Shift currentShift = shiftPayload.currentShiftId() != null
+                ? shiftRepository.findById(shiftPayload.currentShiftId()).orElse(null)
+                : null;
+        User targetUser = shiftPayload.targetUserId() != null
+                ? userRepository.findById(shiftPayload.targetUserId())
+                        .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND))
+                : null;
+
         request.setStatus(ApprovalStatus.APPROVED);
-        request.setApprover(approver);
-        shiftChangeRequestRepository.save(request);
+        request.setPayloadJson(EmployeeRequestPayload.toJson(shiftPayload.withApproved(approver)));
+        employeeRequestRepository.save(request);
 
         // Kiểm định biên của cả hai phòng ban và ghi lịch trong cùng giao dịch.
-        departmentScheduleService.assignSwap(request.getUser(), request.getRequestedShift(), request.getCurrentShift(),
-                request.getTargetUser(), request.getCurrentShift(), request.getRequestedShift(),
-                request.getTargetDate(), approver, request.getId());
+        departmentScheduleService.assignSwap(request.getUser(), requestedShift, currentShift,
+                targetUser, currentShift, requestedShift,
+                request.getStartDate(), approver, request.getId());
 
         // Lưu vết quyết định phê duyệt ApprovalDecision
         if (approvalDecisionRepository != null && approver != null) {
@@ -325,13 +370,14 @@ public class ShiftChangeRequestController {
                     .build());
         }
 
+        String requestedShiftName = requestedShift != null ? requestedShift.getShiftName() : shiftPayload.requestedShiftName();
         auditLogService.record(
                 "APPROVE_SHIFT_CHANGE_REQUEST",
                 "ShiftChangeRequest",
                 request.getId(),
                 approver,
                 ApprovalStatus.PENDING.value(),
-                ApprovalStatus.APPROVED.value() + " -> Assigned shift: " + request.getRequestedShift().getShiftName() + " on " + request.getTargetDate());
+                ApprovalStatus.APPROVED.value() + " -> Assigned shift: " + requestedShiftName + " on " + request.getStartDate());
 
         return ResponseEntity.ok(ApiResponse.success("Đã phê duyệt đơn xin đổi ca và cập nhật lịch xếp ca thành công!", ShiftChangeRequestDTO.fromEntity(request)));
     }
@@ -343,8 +389,10 @@ public class ShiftChangeRequestController {
             @PathVariable Long id,
             @RequestParam(required = false) Long approverId,
             @Valid @RequestBody RequestRejectionReason body) {
-        ShiftChangeRequest request = shiftChangeRequestRepository.findById(id)
+        EmployeeRequest request = employeeRequestRepository.findByIdAndRequestType(id, EmployeeRequestType.SHIFT_CHANGE)
                 .orElseThrow(() -> new AppException(ErrorCode.SHIFT_REQUEST_NOT_FOUND));
+        EmployeeRequestPayload.ShiftChangePayload shiftPayload =
+                EmployeeRequestPayload.parseShiftChange(request.getPayloadJson());
 
         if (request.getStatus() != ApprovalStatus.PENDING) {
             throw new AppException(ErrorCode.REQUEST_ALREADY_PROCESSED);
@@ -353,8 +401,9 @@ public class ShiftChangeRequestController {
         if (!canReviewBothParticipants(request)) {
             throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền xử lý đơn ngoài phạm vi quản lý.");
         }
-        assertOpenForShiftRequest(request);
+        assertOpenForShiftRequest(request, shiftPayload);
         entityManager.refresh(request);
+        shiftPayload = EmployeeRequestPayload.parseShiftChange(request.getPayloadJson());
         if (request.getStatus() != ApprovalStatus.PENDING) {
             throw new AppException(ErrorCode.REQUEST_ALREADY_PROCESSED);
         }
@@ -365,9 +414,8 @@ public class ShiftChangeRequestController {
         String rejectionReason = body.trimmedReason();
 
         request.setStatus(ApprovalStatus.REJECTED);
-        request.setApprover(approver);
-        request.setRejectionReason(rejectionReason);
-        shiftChangeRequestRepository.save(request);
+        request.setPayloadJson(EmployeeRequestPayload.toJson(shiftPayload.withRejection(approver, rejectionReason)));
+        employeeRequestRepository.save(request);
 
         // Lưu vết quyết định từ chối ApprovalDecision
         if (approvalDecisionRepository != null && approver != null) {
@@ -392,30 +440,50 @@ public class ShiftChangeRequestController {
     }
 
     private void assertNoPendingSwap(Long userId, Long shiftId, Date date) {
-        if (shiftChangeRequestRepository.countPendingForSchedule(userId, shiftId, date, ApprovalStatus.PENDING) > 0) {
+        boolean hasPending = employeeRequestRepository
+                .findByRequestTypeAndStatusOrderByCreatedAtDesc(EmployeeRequestType.SHIFT_CHANGE, ApprovalStatus.PENDING)
+                .stream()
+                .filter(r -> date.equals(r.getStartDate()))
+                .anyMatch(r -> {
+                    EmployeeRequestPayload.ShiftChangePayload p =
+                            EmployeeRequestPayload.parseShiftChange(r.getPayloadJson());
+                    boolean asRequester = r.getUser() != null && userId.equals(r.getUser().getId())
+                            && shiftId.equals(p.currentShiftId());
+                    boolean asTarget = userId.equals(p.targetUserId())
+                            && shiftId.equals(p.requestedShiftId());
+                    return asRequester || asTarget;
+                });
+        if (hasPending) {
             throw new AppException(ErrorCode.VALIDATION_FAILED, "Ca này đã có đơn đổi ca đang chờ xử lý");
         }
     }
 
-    private boolean canReviewBothParticipants(ShiftChangeRequest request) {
+    private boolean canReviewBothParticipants(EmployeeRequest request) {
+        EmployeeRequestPayload.ShiftChangePayload p =
+                EmployeeRequestPayload.parseShiftChange(request.getPayloadJson());
         return dataScopeService.canAccessUser(request.getUser().getId(), "shift:swap_approve")
-                && (request.getTargetUser() == null
-                || dataScopeService.canAccessUser(request.getTargetUser().getId(), "shift:swap_approve"));
+                && (p.targetUserId() == null
+                || dataScopeService.canAccessUser(p.targetUserId(), "shift:swap_approve"));
     }
 
-    private void assertIndependentApprover(ShiftChangeRequest request, User approver) {
+    private void assertIndependentApprover(EmployeeRequest request, User approver) {
+        EmployeeRequestPayload.ShiftChangePayload p =
+                EmployeeRequestPayload.parseShiftChange(request.getPayloadJson());
         if (approver == null || approver.getId().equals(request.getUser().getId())
-                || (request.getTargetUser() != null && approver.getId().equals(request.getTargetUser().getId()))) {
+                || (p.targetUserId() != null && approver.getId().equals(p.targetUserId()))) {
             throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Người tham gia đổi ca không được tự duyệt hoặc từ chối đơn");
         }
     }
 
-    private void assertOpenForShiftRequest(ShiftChangeRequest request) {
-        java.time.LocalDate date = request.getTargetDate().toLocalDate();
+    private void assertOpenForShiftRequest(EmployeeRequest request, EmployeeRequestPayload.ShiftChangePayload shiftPayload) {
+        java.time.LocalDate date = request.getStartDate().toLocalDate();
         requestGate.assertOpenForRequest(date, date, request.getUser().getDepartmentId());
-        if (request.getTargetUser() != null
-                && !java.util.Objects.equals(request.getUser().getDepartmentId(), request.getTargetUser().getDepartmentId())) {
-            requestGate.assertOpenForRequest(date, date, request.getTargetUser().getDepartmentId());
+        if (shiftPayload.targetUserId() != null) {
+            userRepository.findById(shiftPayload.targetUserId()).ifPresent(targetUser -> {
+                if (!java.util.Objects.equals(request.getUser().getDepartmentId(), targetUser.getDepartmentId())) {
+                    requestGate.assertOpenForRequest(date, date, targetUser.getDepartmentId());
+                }
+            });
         }
     }
 }

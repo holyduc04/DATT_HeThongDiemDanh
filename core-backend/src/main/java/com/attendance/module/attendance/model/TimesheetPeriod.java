@@ -39,11 +39,29 @@ public class TimesheetPeriod {
     @Builder.Default
     private Integer currentRevision = 1;
 
+    @Column(name = "content_hash", length = 64)
+    private String contentHash;
+
     @Column(name = "locked_at")
     private LocalDateTime lockedAt;
 
     @Column(name = "locked_by")
     private Long lockedBy;
+
+    @Column(name = "reopen_reason", length = 500)
+    private String reopenReason;
+
+    @Column(name = "reopen_case_id")
+    private Long reopenCaseId;
+
+    @Column(name = "reopen_pre_intake_id")
+    private Long reopenPreIntakeId;
+
+    @Column(name = "reopen_paid_revision_id")
+    private Long reopenPaidRevisionId;
+
+    @Column(name = "reopen_opened_by")
+    private Long reopenOpenedBy;
 
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)

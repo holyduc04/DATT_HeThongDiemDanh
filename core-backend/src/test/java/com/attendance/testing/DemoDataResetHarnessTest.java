@@ -11,7 +11,6 @@ import com.attendance.module.attendance.repository.AttendanceRepository;
 import com.attendance.module.attendance.service.*;
 import com.attendance.module.adjustment.service.*;
 import com.attendance.module.leave.controller.LeaveController;
-import com.attendance.module.leave.repository.PublicHolidayRepository;
 import com.attendance.module.leave.service.*;
 import com.attendance.module.payroll.dto.*;
 import com.attendance.module.payroll.controller.PayrollWorkflowController;
@@ -415,7 +414,7 @@ class DemoDataResetHarnessTest {
             Department d=bean(DepartmentRepository.class).getReferenceById(departmentIds.get(text(item,"department")));
             String role=text(item,"primaryRole");
             User u=User.builder().email(text(item,"email")).fullName(text(item,"syntheticFullName"))
-                    .password(passwords.encode(env("RESET_DEMO_PASSWORD"))).status(AccountStatus.ACTIVE).leaveBalance(0)
+                    .password(passwords.encode(env("RESET_DEMO_PASSWORD"))).status(AccountStatus.ACTIVE)
                     .role("ROLE_LINE_MANAGER".equals(role)?"ROLE_MANAGER":role).employeeCode("DEMO%03d".formatted(++index))
                     .branch(d.getBranch()).passwordUpdatedAt(Timestamp.from(Instant.now())).build();
             u.setDepartmentEntity(d); u.setJobTitleEntity(bean(JobTitleRepository.class).getReferenceById(titleIds.get(text(item,"jobTitle"))));
@@ -426,14 +425,6 @@ class DemoDataResetHarnessTest {
         for (JsonNode item : fixture.get("departments")) {
             jdbc.update("UPDATE departments SET manager_id=? WHERE id=?",userIds.get(text(item,"headEmail")),departmentIds.get(text(item,"key")));
         }
-        bean(AuthorizationScopeRepository.class).save(AuthorizationScope.builder().scopeType("SCOPE_SELF").targetKey("SELF").build());
-        bean(AuthorizationScopeRepository.class).save(AuthorizationScope.builder().scopeType("SCOPE_TENANT").targetKey("TENANT").build());
-        for (Long id : departmentIds.values()) for (String type : List.of("SCOPE_DEPT_DIRECT","SCOPE_UNIT_TREE")) {
-            bean(AuthorizationScopeRepository.class).save(AuthorizationScope.builder().scopeType(type).targetKind("DEPARTMENT")
-                    .departmentId(id).targetKey((type.equals("SCOPE_UNIT_TREE")?"DEPARTMENT_TREE:":"DEPARTMENT:")+id).build());
-        }
-        for (Long id : branchIds.values()) bean(AuthorizationScopeRepository.class).save(AuthorizationScope.builder()
-                .scopeType("SCOPE_ASSIGNED_BRANCH").targetKind("BRANCH").branchId(id).targetKey("BRANCH:"+id).build());
     }
     private void provisionRbac() {
         for (JsonNode item : fixture.get("accounts")) {
@@ -442,12 +433,6 @@ class DemoDataResetHarnessTest {
             item.get("additionalRoles").forEach(n -> codes.add(n.asText()));
             for (String code:codes) roles.add(bean(SystemRoleRepository.class).findByRoleCode(code).orElseThrow().getId());
             bean(RbacService.class).assignRolesToUser(1L,userIds.get(text(item,"email")),roles,user("admin@congty.com"));
-        }
-        for (JsonNode title:fixture.get("jobTitles")) {
-            jdbc.update("""
-                    INSERT INTO job_title_permissions(job_title_id,permission_id)
-                    SELECT ?,rp.permission_id FROM role_permissions rp JOIN system_roles r ON r.id=rp.role_id WHERE r.role_code=?
-                    """,titleIds.get(text(title,"key")),text(title,"primaryRuntimeRole"));
         }
     }
     private void createCompensation() {
@@ -534,19 +519,19 @@ class DemoDataResetHarnessTest {
         bean(DepartmentScheduleService.class).assign(u.getId(),shift.getId(),java.sql.Date.valueOf(date),NOTE,user("nhung.dh@demo.local"));
         if (!completed) return;
         LocalDateTime in=date.atTime(shift.getStartTime()),out=date.atTime(shift.getEndTime());
-        Attendance a=Attendance.builder().user(u).shift(shift).branch(u.getBranch()).date(java.sql.Date.valueOf(date))
-                .checkInTime(Timestamp.valueOf(in)).checkOutTime(Timestamp.valueOf(out)).note(NOTE).verificationMode("SYNTHETIC_DEMO")
+        Attendance a=Attendance.builder().user(u).shift(shift).date(java.sql.Date.valueOf(date))
+                .checkInTime(Timestamp.valueOf(in)).checkOutTime(Timestamp.valueOf(out)).note(NOTE)
                 .build();
         bean(AttendanceService.class).calculateAndSetCheckInStatus(a,u,in,java.sql.Date.valueOf(date));
         bean(AttendanceService.class).calculateAndSetCheckOutStatus(a,u,out,java.sql.Date.valueOf(date));
-        a.setTotalHours(bean(AttendanceService.class).calculateActualWorkingMinutes(in,out,shift,u,java.sql.Date.valueOf(date)));
+        a.setWorkedMinutes(bean(AttendanceService.class).calculateActualWorkingMinutes(in,out,shift,u,java.sql.Date.valueOf(date)));
         bean(AttendanceRepository.class).saveAndFlush(a);
     }
     private void submitPendingCases() {
         JsonNode pending=fixture.get("pendingNovemberFixtures");
         for (JsonNode p:pending.get("corrections")) transaction(() -> as(text(p,"applicant"),() -> {
             User u=user(text(p,"applicant")); requirePermission(u.getEmail(),"correction:submit",u);
-            Long id=jdbc.queryForObject("SELECT id FROM attendances WHERE user_id=? AND date=?",Long.class,u.getId(),text(p,"targetDate"));
+            Long id=jdbc.queryForObject("SELECT id FROM attendances WHERE user_id=? AND work_date=?",Long.class,u.getId(),text(p,"targetDate"));
             bean(CorrectionController.class).submitCorrection(new SubmitAttendanceCorrectionRequest(id,text(p,"targetDate")+" 08:01:00",null,NOTE,null));
             return null;
         }));
@@ -629,7 +614,7 @@ class DemoDataResetHarnessTest {
         assertEquals("APPROVED",jdbc.queryForObject("SELECT state FROM payroll_revisions WHERE id=?",String.class,revision));
         String novemberBefore=rowsDigest("SELECT * FROM timesheet_periods WHERE id="+november);
         Map<String,String> pendingBefore=new TreeMap<>();
-        for(String table:List.of("attendance_corrections","leave_requests","shift_change_requests","salary_advances")) pendingBefore.put(table,rowsDigest("SELECT * FROM "+table));
+        for(String table:List.of("employee_requests","salary_advances")) pendingBefore.put(table,rowsDigest("SELECT * FROM "+table));
         String auditBeforeNovember=rowsDigest("SELECT * FROM audit_logs");
         // Report the actual first guard (e.g. department confirmations), without
         // claiming the date-specific guard was reached or altering the clock.
@@ -653,15 +638,17 @@ class DemoDataResetHarnessTest {
         assertEquals(7L,count("job_titles")); assertEquals(2L,count("shifts")); assertEquals(16L,count("user_roles"));
         assertEquals(12L,count("employment_profiles")); assertEquals(12L,count("contract_salary_versions"));
         assertEquals(12L,count("employment_assignment_versions")); assertEquals(12L,count("employee_insurance_enrollments"));
-        assertEquals(12L,count("insurance_monthly_declarations")); assertEquals(0L,count("bank_configs"));
+        assertEquals(12L,count("insurance_monthly_declarations"));
+        assertEquals(0L,jdbc.queryForObject("SELECT COUNT(*) FROM system_metadata WHERE config_group='BANK_PKI'",Long.class));
         assertEquals(0L,jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE face_encoding IS NOT NULL OR reset_token IS NOT NULL",Long.class));
         assertEquals(0L,jdbc.queryForObject("SELECT COUNT(*) FROM employment_profiles WHERE user_id=?",Long.class,userIds.get("admin@congty.com")));
         assertEquals(0L,jdbc.queryForObject("SELECT COUNT(*) FROM attendances WHERE user_id=?",Long.class,userIds.get("admin@congty.com")));
-        assertEquals(0L,jdbc.queryForObject("SELECT COUNT(*) FROM attendances WHERE actual_latitude IS NOT NULL OR actual_ip IS NOT NULL OR snapshot_path IS NOT NULL OR note NOT LIKE 'SYNTHETIC_DEMO:%' OR verification_mode<>'SYNTHETIC_DEMO'",Long.class));
+        assertEquals(0L,jdbc.queryForObject("SELECT COUNT(*) FROM attendances WHERE note NOT LIKE 'SYNTHETIC_DEMO:%'",Long.class));
+        assertEquals(0L,count("attendance_logs"));
         assertEquals(2L,jdbc.queryForObject("SELECT COUNT(*) FROM timesheet_periods WHERE status='OPEN'",Long.class));
-        assertEquals(3L,jdbc.queryForObject("SELECT COUNT(*) FROM attendance_corrections WHERE status='PENDING'",Long.class));
-        assertEquals(4L,jdbc.queryForObject("SELECT COUNT(*) FROM leave_requests WHERE status='PENDING'",Long.class));
-        assertEquals(3L,jdbc.queryForObject("SELECT COUNT(*) FROM shift_change_requests WHERE status='PENDING'",Long.class));
+        assertEquals(3L,jdbc.queryForObject("SELECT COUNT(*) FROM employee_requests WHERE request_type='ATTENDANCE_CORRECTION' AND status='PENDING'",Long.class));
+        assertEquals(4L,jdbc.queryForObject("SELECT COUNT(*) FROM employee_requests WHERE request_type IN ('LEAVE','OVERTIME') AND status='PENDING'",Long.class));
+        assertEquals(3L,jdbc.queryForObject("SELECT COUNT(*) FROM employee_requests WHERE request_type='SHIFT_CHANGE' AND status='PENDING'",Long.class));
         assertEquals(1L,jdbc.queryForObject("SELECT COUNT(*) FROM salary_advances WHERE status='PENDING'",Long.class));
         assertEquals(7L,jdbc.queryForObject("SELECT COUNT(*) FROM departments WHERE manager_id IS NOT NULL",Long.class));
         for(JsonNode p:fixture.get("accounts")) {
@@ -685,3 +672,4 @@ class DemoDataResetHarnessTest {
         Files.writeString(output,JSON.writerWithDefaultPrettyPrinter().writeValueAsString(evidence)+"\n",StandardCharsets.UTF_8);
     }
 }
+

@@ -44,6 +44,96 @@ public class ScheduleController {
     private final IdempotencyService idempotencyService;
     private final com.attendance.module.schedule.service.DepartmentScheduleService departmentScheduleService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.attendance.module.leave.service.WorkingDayService workingDayService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.attendance.module.leave.repository.LeaveRequestDayRepository leaveRequestDayRepository;
+
+    @GetMapping("/my-calendar")
+    public ApiResponse<List<java.util.Map<String, Object>>> getMyCalendar(
+            @RequestParam java.time.LocalDate startDate,
+            @RequestParam java.time.LocalDate endDate) {
+        User currentUser = authenticatedUserService.getCurrentUser();
+        Long userId = currentUser.getId();
+        java.time.LocalDate start = startDate;
+        java.time.LocalDate end = endDate.isBefore(start) ? start : endDate;
+
+        List<UserShiftSchedule> assigned = scheduleRepository.findByUserIdAndScheduleDateBetween(
+                userId, Date.valueOf(start), Date.valueOf(end));
+        java.util.Map<java.time.LocalDate, List<UserShiftSchedule>> byDate = new java.util.HashMap<>();
+        if (assigned != null) {
+            for (UserShiftSchedule s : assigned) {
+                if (s.getScheduleDate() != null) {
+                    byDate.computeIfAbsent(s.getScheduleDate().toLocalDate(), k -> new java.util.ArrayList<>()).add(s);
+                }
+            }
+        }
+        boolean hasRosterInPeriod = !byDate.isEmpty();
+        Set<java.time.LocalDate> approvedLeaves = new java.util.HashSet<>();
+        if (leaveRequestDayRepository != null) {
+            List<java.time.LocalDate> dates = leaveRequestDayRepository.findApprovedLeaveDatesForUserBetween(userId, start, end);
+            if (dates != null) approvedLeaves.addAll(dates);
+        }
+
+        Shift dbDefaultShift = shiftRepository.findByShiftCode("CA_HANH_CHINH")
+                .orElseGet(() -> shiftRepository.findAll().stream()
+                        .filter(s -> s.getStatus() == com.attendance.enums.AccountStatus.ACTIVE)
+                        .findFirst()
+                        .orElse(null));
+
+        List<java.util.Map<String, Object>> days = new java.util.ArrayList<>();
+        java.time.LocalDate cur = start;
+        int guard = 0;
+        while (!cur.isAfter(end) && guard++ < 62) {
+            List<UserShiftSchedule> dayList = byDate.getOrDefault(cur, List.of());
+            List<java.util.Map<String, Object>> shifts = new java.util.ArrayList<>();
+            for (UserShiftSchedule s : dayList) {
+                if (s.getShift() != null) {
+                    java.util.Map<String, Object> sh = new java.util.LinkedHashMap<>();
+                    sh.put("id", s.getId());
+                    sh.put("shiftId", s.getShift().getId());
+                    sh.put("shiftName", s.getShift().getShiftName());
+                    sh.put("startTime", s.getShift().getStartTime() != null ? s.getShift().getStartTime().toString().substring(0, 5) : "");
+                    sh.put("endTime", s.getShift().getEndTime() != null ? s.getShift().getEndTime().toString().substring(0, 5) : "");
+                    sh.put("note", s.getNote());
+                    sh.put("isDefaultShift", false);
+                    shifts.add(sh);
+                }
+            }
+
+            java.util.Map<String, Object> row = new java.util.LinkedHashMap<>();
+            row.put("date", cur.toString());
+            if (workingDayService != null) {
+                var cls = workingDayService.classifyUserDay(cur, !shifts.isEmpty(), hasRosterInPeriod, approvedLeaves.contains(cur));
+                if (cls.status() == com.attendance.module.leave.service.WorkingDayService.UserDayStatus.UNSCHEDULED_WORKDAY
+                        && shifts.isEmpty() && dbDefaultShift != null) {
+                    java.util.Map<String, Object> def = new java.util.LinkedHashMap<>();
+                    def.put("shiftId", dbDefaultShift.getId());
+                    def.put("shiftName", dbDefaultShift.getShiftName());
+                    def.put("startTime", dbDefaultShift.getStartTime() != null ? dbDefaultShift.getStartTime().toString().substring(0, 5) : "");
+                    def.put("endTime", dbDefaultShift.getEndTime() != null ? dbDefaultShift.getEndTime().toString().substring(0, 5) : "");
+                    def.put("isDefaultShift", true);
+                    shifts.add(def);
+                }
+                row.put("dayStatus", cls.status().name());
+                row.put("isDayOff", cls.isDayOff());
+                row.put("isPublicHoliday", cls.isPublicHoliday());
+                row.put("isMakeupWorkday", cls.isMakeupWorkday());
+                row.put("label", cls.label());
+                row.put("note", cls.note());
+            } else {
+                row.put("dayStatus", shifts.isEmpty() ? "WEEKLY_REST" : "ASSIGNED_WORKDAY");
+                row.put("isDayOff", shifts.isEmpty());
+                row.put("label", shifts.isEmpty() ? "Ngày nghỉ" : "Ngày làm việc");
+            }
+            row.put("shifts", shifts);
+            days.add(row);
+            cur = cur.plusDays(1);
+        }
+        return ApiResponse.success(days);
+    }
+
     @GetMapping("/assignable-users")
     public ApiResponse<List<com.attendance.module.schedule.service.DepartmentScheduleService.AssignableUser>> assignableUsers() {
         return ApiResponse.success(departmentScheduleService.assignableUsers());

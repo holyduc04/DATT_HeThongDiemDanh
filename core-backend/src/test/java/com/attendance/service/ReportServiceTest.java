@@ -82,8 +82,6 @@ public class ReportServiceTest {
                 .department("Kỹ thuật")
                 .role("ROLE_EMPLOYEE")
                 .status(com.attendance.enums.AccountStatus.ACTIVE)
-                .baseSalary(10000000L)
-                .insuranceSalary(0L) // Không trích BHXH trong unit test cơ bản
                 .build();
     }
 
@@ -97,7 +95,7 @@ public class ReportServiceTest {
                 .user(mockUser)
                 .date(Date.valueOf("2026-09-01"))
                 .status(AttendanceStatus.LATE_AND_EARLY_LEAVE)
-                .totalHours(480) // 8 giờ
+                .workedMinutes(480) // 8 giờ
                 .build();
 
         when(attendanceRepository.findByDateBetween(any(Date.class), any(Date.class)))
@@ -126,7 +124,7 @@ public class ReportServiceTest {
                 .user(mockUser)
                 .date(Date.valueOf("2026-09-02"))
                 .status(AttendanceStatus.ON_TIME)
-                .totalHours(600)
+                .workedMinutes(600)
                 .build();
 
         when(attendanceRepository.findByDateBetween(any(Date.class), any(Date.class)))

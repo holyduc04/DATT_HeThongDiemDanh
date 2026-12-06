@@ -1,58 +1,30 @@
-# Issue Loop — Vòng lặp ghi nhận và phòng tránh lỗi
+# Issue Loop
 
-## Mục đích
+Sổ issue là nguồn sự thật cho lỗi đã gặp, nguyên nhân, cách xử lý và biện pháp tránh tái diễn. Quy trình này áp dụng trước mọi thay đổi repository.
 
-Issue Loop là bộ nhớ bắt buộc cho các lỗi, workaround, nguyên nhân và cách phòng tránh đã được phát hiện trong quá trình làm dự án. Mục tiêu là để agent/người phát triển không lặp lại cùng một lỗi ở các task sau.
+## Trước khi sửa
 
-## Quy định bắt buộc trước khi coding
+1. Lọc `.agent/ISSUE_LOOP/issue-log.md` theo module, tag và triệu chứng.
+2. Đọc các issue còn liên quan, gồm `Open`, `Investigating`, `Workaround`, `Recurring` và các issue `Resolved` có prevention áp dụng được.
+3. Đưa issue liên quan vào quyết định triển khai; không lặp workaround đã biết.
 
-Trước mỗi task có thay đổi code, tài liệu, API, database hoặc cấu hình:
+Task chỉ phân tích không sửa repository không cần ghi issue mới, trừ khi phát hiện nguyên nhân hoặc recurrence có giá trị phòng ngừa.
 
-1. Đọc `AGENTS.md`.
-2. Đọc `memory/memory-required.md`.
-3. Đọc file này.
-4. Đọc `.agent/ISSUE_LOOP/issue-log.md` và lọc theo module, keyword, công nghệ hoặc loại task đang làm.
-5. Nếu issue đã có cách xử lý, áp dụng cách đó trước khi thử hướng mới.
-6. Nếu issue đã lặp lại, phải ghi rõ `Recurrence` và bổ sung biện pháp ngăn tái diễn trong cùng entry.
+## Khi cập nhật sổ
 
-Không được bắt đầu coding khi chưa hoàn thành bước đọc Issue Loop. Với task chỉ trả lời/phân tích không thay đổi repository, có thể đọc ở mức cần thiết nhưng vẫn phải tra cứu nếu câu hỏi liên quan issue đã biết.
-
-## Quy trình vòng lặp
-
-```text
-READ -> MATCH -> PLAN -> CODE -> VERIFY -> RECORD -> PREVENT
-  ^                                             |
-  └────────────── đọc lại ở task kế tiếp ───────┘
-```
-
-- `READ`: đọc các issue cùng module và các issue `Open`, `Workaround`, `Recurring`.
-- `MATCH`: đối chiếu `Tags`, `Symptom`, `Root cause`, `Prevention`; không tạo issue trùng.
-- `PLAN`: ghi issue liên quan vào kế hoạch task, ví dụ `Đã kiểm tra IL-004`.
-- `CODE`: triển khai theo nguyên nhân và prevention đã biết.
-- `VERIFY`: chạy test, lint, build, Playwright, API contract hoặc kiểm tra log phù hợp.
-- `RECORD`: ghi issue mới hoặc phát hiện mới trong cùng task.
-- `PREVENT`: mọi issue `Resolved` phải có biện pháp phòng tránh kiểm tra được.
-
-## Trạng thái issue
-
-- `Open`: đã ghi nhận nhưng chưa có cách xử lý hoàn chỉnh.
-- `Investigating`: đang xác minh nguyên nhân.
-- `Workaround`: có cách tránh tạm thời nhưng chưa xử lý gốc.
-- `Resolved`: đã xử lý và có bằng chứng verify.
-- `Recurring`: lỗi tái diễn; bắt buộc bổ sung prevention mạnh hơn.
-- `Obsolete`: không còn áp dụng vì kiến trúc/công nghệ đã thay đổi.
-
-## Quy tắc ghi issue
-
-- Mỗi issue có ID tăng dần dạng `IL-001`.
+- Tạo ID tăng dần `IL-XXX`; kiểm tra trùng symptom/root cause trước khi thêm.
+- Ghi riêng điều đã quan sát, nguyên nhân đã xác minh và giả thuyết chưa xác minh.
+- Lỗi tái diễn: tăng `Recurrence`, ghi task và thêm prevention có thể kiểm tra.
+- Lỗi do hệ thống ngoài phạm vi: nêu rõ boundary và module chịu trách nhiệm.
+- `Resolved` cần bằng chứng xác minh; `Obsolete` cần lý do không còn áp dụng.
+- Thay đổi issue log phải có entry changelog ở module/root tương ứng. Quyết định lâu dài được ghi vào memory theo `memory/README.md`.
 - Không ghi secret, token, password, PII hoặc dữ liệu khuôn mặt thật.
-- Phân biệt rõ `Observed`, `Verified root cause` và `Hypothesis`.
-- Nếu lỗi do môi trường bên ngoài, ghi rõ boundary và không tự đánh dấu module đã sửa.
-- Nếu cùng một lỗi xuất hiện lần thứ hai, tăng `Recurrence`, ghi task gây tái diễn và cập nhật prevention.
-- Issue thay đổi convention hoặc quyết định lâu dài phải đồng bộ vào `memory/`.
-- Mọi thay đổi `issue-log.md` phải được ghi vào changelog tương ứng.
 
-## Mẫu issue
+## Trạng thái
+
+`Open` — chưa xử lý; `Investigating` — đang xác minh; `Workaround` — có cách tránh tạm; `Resolved` — xử lý và xác minh; `Recurring` — tái diễn, cần recurrence/prevention; `Obsolete` — không còn áp dụng.
+
+## Mẫu entry
 
 ```markdown
 ## IL-XXX — Tiêu đề ngắn
@@ -60,40 +32,18 @@ READ -> MATCH -> PLAN -> CODE -> VERIFY -> RECORD -> PREVENT
 - Status: Open | Investigating | Workaround | Resolved | Recurring | Obsolete
 - Severity: Low | Medium | High | Critical
 - Module: frontend | core-backend | ai-face-service | docs | infrastructure
-- Tags: `keyword-1`, `keyword-2`
+- Tags: `tag-1`, `tag-2`
 - First seen: YYYY-MM-DD
 - Last seen: YYYY-MM-DD
 - Recurrence: 0
-- Owner/agent: tên agent hoặc người xử lý
 
 ### Symptom
-- Triệu chứng quan sát được, route/command/context liên quan.
-
 ### Reproduction
-- Các bước tái hiện và điều kiện môi trường.
-
 ### Root cause
-- Verified root cause: nguyên nhân đã có bằng chứng.
-- Hypothesis: giả thuyết chưa xác minh, nếu có.
-
+- Verified:
+- Hypothesis:
 ### Resolution / workaround
-- Cách xử lý hoặc workaround hiện tại.
-
 ### Prevention
-- Biện pháp cụ thể để không lặp lại.
-
 ### Verification
-- Test/log/build/API check đã chạy và kết quả.
-
 ### History
-- YYYY-MM-DD: thay đổi trạng thái, recurrence hoặc phát hiện mới.
 ```
-
-## Definition of Done liên quan Issue Loop
-
-- [ ] Đã đọc Issue Loop trước khi coding.
-- [ ] Đã tra cứu issue theo module/tag.
-- [ ] Issue mới hoặc phát hiện mới đã được ghi lại.
-- [ ] Issue tái diễn đã tăng `Recurrence` và có prevention mới.
-- [ ] Đã ghi bằng chứng verification.
-- [ ] Changelog đã cập nhật.

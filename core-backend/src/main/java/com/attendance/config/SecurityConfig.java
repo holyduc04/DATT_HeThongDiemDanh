@@ -18,6 +18,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.expression.WebExpressionAuthorizationManager;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
@@ -75,6 +76,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/auth/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/profile").hasAuthority("user:read_own")
                         .requestMatchers(HttpMethod.PUT, "/api/v1/profile/bank-account").hasAuthority("user:update_bank_own")
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/profile/contact").hasAuthority("user:update_contact_own")
                         .requestMatchers("/uploads/**").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
 
@@ -97,6 +99,10 @@ public class SecurityConfig {
                         .hasAnyAuthority("policy:manage", "system:config")
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/policies/*")
                         .hasAnyAuthority("policy:manage", "system:config")
+
+                        // Policy AI Chatbot
+                        .requestMatchers(HttpMethod.POST, "/api/v1/chatbot/chat")
+                        .hasAuthority("policy:read")
 
                         .requestMatchers(HttpMethod.POST, "/api/v1/admin/face/**").hasAuthority("face:manage")
                         .requestMatchers(HttpMethod.POST, "/api/v1/admin/users/**")
@@ -175,14 +181,22 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/v1/shift-requests/*/reject").hasAuthority("shift:swap_approve")
 
                         // Shift & Branch configuration
+                        .requestMatchers(HttpMethod.GET, "/api/v1/shifts/all")
+                        .hasAnyAuthority("shift:read", "shift:write")
                         .requestMatchers(HttpMethod.POST, "/api/v1/shifts/**").hasAuthority("shift:write")
                         .requestMatchers(HttpMethod.PUT, "/api/v1/shifts/**").hasAuthority("shift:write")
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/shifts/**").hasAuthority("shift:write")
                         .requestMatchers(HttpMethod.POST, "/api/v1/branches/**").hasAuthority("org:write")
                         .requestMatchers(HttpMethod.PUT, "/api/v1/branches/**").hasAuthority("org:write")
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/branches/**").hasAuthority("org:write")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/organization/catalog").hasAuthority("org:read")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/branches", "/api/v1/branches/**")
+                        .hasAuthority("org:write")
                         .requestMatchers(HttpMethod.GET, "/api/v1/departments/*/members")
-                        .hasAnyAuthority("org:read", "user:read", "user:read_core", "user:onboard")
+                        .access(new WebExpressionAuthorizationManager(
+                                "hasAuthority('org:write') and hasAuthority('user:read')"))
+                        .requestMatchers(HttpMethod.GET, "/api/v1/departments", "/api/v1/departments/*")
+                        .hasAuthority("org:write")
 
                         // Approval queues
                         .requestMatchers(HttpMethod.POST, "/api/v1/leaves/submit")

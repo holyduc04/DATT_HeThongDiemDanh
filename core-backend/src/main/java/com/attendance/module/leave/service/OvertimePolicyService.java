@@ -1,10 +1,11 @@
 package com.attendance.module.leave.service;
 
 import com.attendance.enums.AccountStatus;
+import com.attendance.enums.CalendarExceptionDayType;
 import com.attendance.enums.ErrorCode;
 import com.attendance.exception.AppException;
-import com.attendance.module.leave.model.PublicHoliday;
-import com.attendance.module.leave.repository.PublicHolidayRepository;
+import com.attendance.module.leave.model.CalendarException;
+import com.attendance.module.leave.repository.CalendarExceptionRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -21,7 +22,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class OvertimePolicyService {
     private final JdbcTemplate jdbc;
-    private final PublicHolidayRepository holidayRepository;
+    private final CalendarExceptionRepository calendarExceptionRepository;
     private final WorkingDayService workingDayService;
 
     public record Rate(long id, String dayType, String timeBand, BigDecimal multiplier) { }
@@ -40,22 +41,13 @@ public class OvertimePolicyService {
     }
 
     public String dayType(LocalDate date) {
-        if (holidayRepository.findAll().stream().anyMatch(h -> applies(h, date))) return "HOLIDAY";
+        if (calendarExceptionRepository.findByDayTypeOrderByStartDateAsc(CalendarExceptionDayType.PUBLIC_HOLIDAY)
+                .stream().anyMatch(h -> applies(h, date))) return "HOLIDAY";
         return workingDayService.isWorkingDay(date) ? "WORKDAY" : "REST_DAY";
     }
 
-    private boolean applies(PublicHoliday holiday, LocalDate date) {
-        if (holiday.getStatus() != AccountStatus.ACTIVE || holiday.getStartDate() == null
-                || holiday.getEndDate() == null) return false;
-        if (!Boolean.TRUE.equals(holiday.getIsRecurringYearly())) {
-            return !date.isBefore(holiday.getStartDate()) && !date.isAfter(holiday.getEndDate());
-        }
-        MonthDay value = MonthDay.from(date);
-        MonthDay start = MonthDay.from(holiday.getStartDate());
-        MonthDay end = MonthDay.from(holiday.getEndDate());
-        return start.compareTo(end) <= 0
-                ? value.compareTo(start) >= 0 && value.compareTo(end) <= 0
-                : value.compareTo(start) >= 0 || value.compareTo(end) <= 0;
+    private boolean applies(CalendarException holiday, LocalDate date) {
+        return holiday != null && holiday.isPublicHoliday() && holiday.matchesDate(date);
     }
 
     public Rate resolve(LocalDate date) {

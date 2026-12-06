@@ -1,6 +1,8 @@
 package com.attendance.service;
 
 import com.attendance.module.auth.model.User;
+import com.attendance.module.auth.repository.UserRepository;
+import com.attendance.module.system.dto.DigitalSignatureKeyResponseDTO;
 import com.attendance.module.system.service.AuditLogService;
 import com.attendance.module.system.service.DigitalSignatureService;
 
@@ -57,6 +59,9 @@ public class DisbursementWorkflowTest {
 
     @Mock
     private PaymentObligationRepository paymentObligationRepository;
+
+    @Mock
+    private UserRepository userRepository;
 
     @Mock
     private DisbursementItemRepository disbursementItemRepository;
@@ -137,8 +142,18 @@ public class DisbursementWorkflowTest {
                 .thenReturn(Optional.empty());
 
         PaymentObligation savedObl = PaymentObligation.builder()
-                .id(1001L).payrollLineId(1L).payrollRevisionId(50L).amount(BigDecimal.valueOf(10000000)).status(com.attendance.enums.PaymentObligationStatus.PENDING).build();
+                .id(1001L).payrollLineId(1L).payrollRevisionId(50L).userId(10L).amount(BigDecimal.valueOf(10000000)).status(com.attendance.enums.PaymentObligationStatus.PENDING).build();
         when(paymentObligationRepository.save(any(PaymentObligation.class))).thenReturn(savedObl);
+
+        User recipient = User.builder()
+                .id(10L)
+                .fullName("Nguyễn Văn An")
+                .bankAccountNumber("0123456789")
+                .bankAccountName("NGUYEN VAN AN")
+                .bankName("Vietcombank")
+                .build();
+        when(userRepository.findById(10L)).thenReturn(Optional.of(recipient));
+        when(digitalSignatureService.sha256Hex("0123456789")).thenReturn("b".repeat(64));
 
         when(disbursementOrderRepository.save(any(BankDisbursementOrder.class))).thenAnswer(inv -> {
             BankDisbursementOrder o = inv.getArgument(0);
@@ -162,7 +177,7 @@ public class DisbursementWorkflowTest {
     void testSignOrder_FailsWhenCreatorIsSigner_SoDViolation() {
         BankDisbursementOrder order = BankDisbursementOrder.builder()
                 .id(888L).status(com.attendance.enums.DisbursementOrderStatus.DRAFT).createdByUserId(creator.getId()).build();
-        when(disbursementOrderRepository.findById(888L)).thenReturn(Optional.of(order));
+        when(disbursementOrderRepository.findForUpdate(888L)).thenReturn(Optional.of(order));
 
         // Người gọi sign chính là creator
         AppException ex = assertThrows(AppException.class,
@@ -177,11 +192,22 @@ public class DisbursementWorkflowTest {
         BankDisbursementOrder order = BankDisbursementOrder.builder()
                 .id(888L).orderCode("DISB-001").totalAmount(10000000L).totalRecipients(1)
                 .status(com.attendance.enums.DisbursementOrderStatus.DRAFT).createdByUserId(creator.getId()).build();
-        when(disbursementOrderRepository.findById(888L)).thenReturn(Optional.of(order));
+        when(disbursementOrderRepository.findForUpdate(888L)).thenReturn(Optional.of(order));
+        DisbursementItem item = DisbursementItem.builder().id(1L).orderId(888L).obligationId(1001L)
+                .amount(BigDecimal.valueOf(10000000)).currency("VND")
+                .recipientUserId(10L).recipientName("Nguyễn Văn An")
+                .recipientAccountName("NGUYEN VAN AN").recipientBankName("Vietcombank")
+                .recipientAccountHash("b".repeat(64)).recipientAccountLast4("6789").build();
+        when(disbursementItemRepository.findByOrderId(888L)).thenReturn(List.of(item));
         when(digitalSignatureService.sha256Hex(anyString())).thenReturn("abc123hash");
         java.security.PrivateKey mockKey = mock(java.security.PrivateKey.class);
+        java.security.PublicKey mockPubKey = mock(java.security.PublicKey.class);
         when(digitalSignatureService.getTenantPrivateKey(1L)).thenReturn(mockKey);
+        when(digitalSignatureService.getTenantPublicKey(1L)).thenReturn(
+                DigitalSignatureKeyResponseDTO.builder().publicKeyPem("tenant-pub-pem").build());
+        when(digitalSignatureService.parsePublicKeyFromPem("tenant-pub-pem")).thenReturn(mockPubKey);
         when(digitalSignatureService.signSha256WithRsa(anyString(), any())).thenReturn("base64Signature==");
+        when(digitalSignatureService.verifySha256WithRsa(anyString(), eq("base64Signature=="), eq(mockPubKey))).thenReturn(true);
         when(disbursementOrderRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
         BankDisbursementOrder signed = workflowService.signDisbursementOrder(1L, 888L, signer);
@@ -198,7 +224,7 @@ public class DisbursementWorkflowTest {
     void testExportUnc_FailsWhenOrderNotSigned() {
         BankDisbursementOrder draftOrder = BankDisbursementOrder.builder()
                 .id(888L).status(com.attendance.enums.DisbursementOrderStatus.DRAFT).build();
-        when(disbursementOrderRepository.findById(888L)).thenReturn(Optional.of(draftOrder));
+        when(disbursementOrderRepository.findForUpdate(888L)).thenReturn(Optional.of(draftOrder));
 
         AppException ex = assertThrows(AppException.class,
                 () -> workflowService.exportUnc(1L, 888L, creator));
@@ -211,10 +237,14 @@ public class DisbursementWorkflowTest {
         BankDisbursementOrder order = BankDisbursementOrder.builder()
                 .id(888L).payrollRevisionId(50L).orderCode("UNC-888")
                 .totalAmount(10L).totalRecipients(1)
+                .bankProvider("VIETINBANK")
                 .payloadHash("signed-payload")
+                .signature("signed-order-signature")
                 .status(com.attendance.enums.DisbursementOrderStatus.EXPORTED_PENDING_RECONCILIATION).build();
         when(disbursementOrderRepository.findForUpdate(888L)).thenReturn(Optional.of(order));
         when(digitalSignatureService.sha256Hex(anyString())).thenReturn("signed-payload");
+        when(digitalSignatureService.getTenantPublicKey(1L)).thenReturn(
+                DigitalSignatureKeyResponseDTO.builder().publicKeyPem("tenant-pub-pem").build());
 
         DisbursementItem item = DisbursementItem.builder().id(1L).orderId(888L).obligationId(1001L)
                 .amount(java.math.BigDecimal.TEN).status(com.attendance.enums.DisbursementItemStatus.EXPORTED)

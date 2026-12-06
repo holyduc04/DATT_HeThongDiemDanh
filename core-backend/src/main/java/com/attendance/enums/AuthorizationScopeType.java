@@ -3,8 +3,8 @@ package com.attendance.enums;
 import java.util.Arrays;
 
 /**
- * Canonical scopes used to evaluate a permission grant. Persisted values stay
- * compatible with the existing authorization_scopes table.
+ * Canonical scopes used to evaluate a flattened {@code permission_grants} row.
+ * Persisted values stay compatible with existing runtime scope codes.
  */
 public enum AuthorizationScopeType {
     SELF("SCOPE_SELF"),

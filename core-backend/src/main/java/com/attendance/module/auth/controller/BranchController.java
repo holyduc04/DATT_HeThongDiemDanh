@@ -28,6 +28,7 @@ public class BranchController {
     private final com.attendance.module.auth.service.DepartmentService departmentService;
 
     @GetMapping
+    @PreAuthorize("hasAuthority('org:write')")
     @Operation(summary = "Lấy danh sách chi nhánh (Tất cả hoặc chỉ ACTIVE)")
     public ResponseEntity<ApiResponse<List<BranchResponseDTO>>> getBranches(
             @RequestParam(name = "activeOnly", defaultValue = "false") boolean activeOnly) {
@@ -36,6 +37,7 @@ public class BranchController {
     }
 
     @GetMapping("/tree")
+    @PreAuthorize("hasAuthority('org:write')")
     @Operation(summary = "Lấy cây cơ cấu tổ chức phân cấp chi nhánh & đơn vị trực thuộc")
     public ResponseEntity<ApiResponse<List<BranchResponseDTO>>> getBranchTree() {
         List<BranchResponseDTO> tree = branchService.getBranchTree();
@@ -43,6 +45,7 @@ public class BranchController {
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasAuthority('org:write')")
     @Operation(summary = "Lấy chi tiết chi nhánh theo ID")
     public ResponseEntity<ApiResponse<BranchResponseDTO>> getBranchById(@PathVariable("id") Long id) {
         BranchResponseDTO branch = branchService.getBranchById(id);
@@ -50,6 +53,7 @@ public class BranchController {
     }
 
     @GetMapping("/{id}/departments")
+    @PreAuthorize("hasAuthority('org:write')")
     @Operation(summary = "Lấy danh sách các phòng ban trực thuộc chi nhánh")
     public ResponseEntity<ApiResponse<List<com.attendance.module.auth.dto.DepartmentResponseDTO>>> getBranchDepartments(
             @PathVariable("id") Long id) {

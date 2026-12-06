@@ -243,7 +243,7 @@ export const FaceCamera = ({ mode = 'check-in', actionTitle, onSuccess, selected
         setVerdict({
           type: 'warning',
           title: 'Chưa Nhận Đủ Khuôn Mặt',
-          message: 'Vui lòng điều chỉnh vị trí, khẩu trang hoặc kính để mắt và khuôn mặt nằm rõ trong khung hình.',
+          message: 'Không đủ vùng mặt để xác thực. Vui lòng tháo khẩu trang hoặc kính che mắt, đưa mặt vào khung hình rồi thử lại.',
         });
       } else if (code === 'ATT_004' || msg.includes('giả mạo') || msg.includes('SPOOF')) {
         setVerdict({
