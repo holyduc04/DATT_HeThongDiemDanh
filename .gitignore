@@ -21,6 +21,8 @@ ai-face-service/models/pad_model_zoo.pkl
 ai-face-service/data/celeba_spoof_subset.csv
 ai-face-service/data/nuaa_manifest.csv
 ai-face-service/data/external/nuaa/
+ai-service/data/*.parquet
+ai-service/data/external/
 
 # IDE / OS
 .idea/

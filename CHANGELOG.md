@@ -1,5 +1,21 @@
 # Changelog
 
+2026-12-06 ; Feat - Nâng cấp nhận diện mặt che khuất 1 phần: SCRFD-500M Detector + ArcFace 512-D ONNX (`AI_ARCFACE_TOLERANCE=0.70`)
+
+#### Mô tả:
+- Triển khai `ai-service/detector.py` (InsightFace `det_500m.onnx`), hoàn thiện `ai-service/embedder.py` (`arcface_mobilefacenet.onnx` + căn chỉnh 5 điểm mốc + singleton cache) và cập nhật `ai-service/app.py`, `ai-service/Dockerfile`, `docker-compose.yml` để mặc định dùng SCRFD + ArcFace 512-D nhưng vẫn tự động tương thích vector 128-D `dlib` cũ.
+- Đo chuẩn trên 1.000 cặp LFW + che khuất giả lập qua `ai-service/testbench/benchmark_arcface_threshold.py` (`ROC-AUC = 0.997500`, chốt `AI_ARCFACE_TOLERANCE = 0.70`, Clean `FAR = 0.00%`, `FRR = 1.80%`), rebuild Docker `attendance-ai-service` (`healthy`) với **12/12 unit test PASS** và cập nhật `docs/face-verification-memory.md`, `ai-service/CHANGELOG.md`, `.gitignore`.
+
+---
+
+2026-12-06 ; Feat - Nâng cấp mô hình PAD chống giả mạo khuôn mặt (`HistGradientBoostingClassifier`, 50k CelebA-Spoof)
+
+#### Mô tả:
+- Trích xuất 50.000 mẫu CelebA-Spoof tách `subject_id` (`35k train / 15k val`, sửa lỗi scale `_BB.txt` từ `224×224`) trên Kaggle GPU → lưu `ai-service/data/features_50k.parquet` và bổ sung `ai-service/data/*.parquet` vào `.gitignore` (tránh phình Docker image `models/`).
+- Bổ sung `ai-service/testbench/train_pad_from_parquet.py`, huấn luyện lại `ai-service/models/liveness_rf.pkl` (`1.13 MB`, `scikit-learn 1.9.1`, `AUC = 0.982133`) bằng `HistGradientBoostingClassifier`; cập nhật `ai-service/rf_liveness.py`, thêm `ai-service/test_pad_liveness.py` và cập nhật `docs/face-verification-memory.md`, `ai-service/CHANGELOG.md`.
+
+---
+
 2026-12-04 ; Refactor - Pha 5c (`IL-121` / `V104` / Cụm 4 & Cụm 6): Gộp `timesheet_late_request_intakes` vào `employee_requests` và hoàn tất FK cứng đơn từ / chatbot
 
 #### Mô tả:

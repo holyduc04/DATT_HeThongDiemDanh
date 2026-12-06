@@ -1,5 +1,32 @@
 # AI Face Service Changelog
 
+2026-12-06 ; Feat - Nâng cấp Detector SCRFD-500M và ArcFace 512-D căn chỉnh 5 điểm mốc (Bước 2 — nhận diện mặt che 1 phần)
+
+#### Mô tả:
+- Bổ sung `detector.py` dùng `SCRFD-500M` ONNX (`models/det_500m.onnx`, `2.41 MB`, pure numpy/PIL, fallback edge-pad + `dlib HOG`) trả bounding box kèm 5 điểm mốc khuôn mặt.
+- Nạp weights chính thức `models/arcface_mobilefacenet.onnx` (`12.99 MB`, `w600k_mbf.onnx`), nâng cấp `embedder.py` với biến đổi tương đồng 5 điểm mốc (`112×112`), chuẩn hóa RGB InsightFace và cache singleton `_embedder_cache`.
+- Cập nhật `app.py`, `Dockerfile` và `docker-compose.yml`: `/api/v1/extract-face` sinh vector `512-D` khi bật `AI_EMBEDDER_TYPE=arcface`; `/api/v1/verify` và `/api/v1/verify-face` tự động chọn `ArcFaceEmbedder (512-D)` hoặc `DlibEmbedder (128-D)` theo `len(known_encoding)`, giữ nguyên tương thích ngược cho tài khoản cũ và pre-warm cả 2 engine.
+- Tạo `testbench/benchmark_arcface_threshold.py` đo trên 1.000 cặp LFW: `ROC-AUC = 0.997500`, `100%` detect trên mặt trần / che nửa dưới / che mắt; chốt `AI_ARCFACE_TOLERANCE = 0.70` (Clean `FAR = 0.00%`, Clean `FRR = 1.80%`, `HTER = 0.90%`, Mask `FRR = 14.40%`, Glasses `FRR = 10.20%`).
+- Thêm `test_detector_embedder.py`; rebuild `attendance-ai-service` (`healthy`) và xác nhận **12/12 unit test PASS** trong image Docker (`test_pad_liveness.py`, `test_occlusion_policy.py`, `test_detector_embedder.py`).
+
+#### Pending:
+- Thử nghiệm E2E trên webcam thật (khẩu trang, kính râm, ảnh thẻ, video replay) và cập nhật mẫu 512-D cho tài khoản test.
+
+---
+
+2026-12-06 ; Feat - Nâng cấp PAD liveness classifier lên HistGradientBoostingClassifier (50k CelebA-Spoof)
+
+#### Mô tả:
+- Bổ sung `testbench/train_pad_from_parquet.py` để tái huấn luyện mô hình PAD 56 đặc trưng trên 50.000 mẫu CelebA-Spoof (`35.000 train / 15.000 val` tách theo `subject_id` từ `data/features_50k.parquet`, đã sửa scale `_BB.txt` từ hệ `224×224`) bằng đúng `scikit-learn 1.9.1`.
+- Xuất `models/liveness_rf.pkl` dùng `HistGradientBoostingClassifier` (`1.13 MB`, `AUC = 0.982133`; tại ngưỡng `0.70`: `FAR = 4.47%`, `FRR = 9.85%`, `HTER = 7.16%`, Print `FAR = 2.59%`, Video `FAR = 1.31%`, Eyeglasses `FRR = 9.26%`).
+- Cập nhật `rf_liveness.py` để guard `hasattr(clf, "n_jobs")`, ép vector đầu vào `float32` và giữ nguyên 100% contract `predict_rf`; bổ sung `test_pad_liveness.py` kiểm chứng load bundle và 56 features.
+
+#### Pending:
+- Kiểm thử hiệu chuẩn bổ sung trên webcam thật (mặt che 1 phần, ảnh thẻ, video replay) và triển khai Bước 2 (`ArcFaceEmbedder`/detector).
+- Đã kiểm chứng sau build: container `attendance-ai-service` nạp thành công `HistGradientBoostingClassifier (56 features, sklearn=1.9.1)` và vượt qua 9/9 unit test (`test_pad_liveness.py` + `test_occlusion_policy.py`) trong image Docker.
+
+---
+
 2026-11-25 ; Feat - Gộp Local ONNX Text Embedding (`text_embedder.py`, `GET /embed/health`, `POST /embed`) vào Dịch Vụ AI Hợp Nhất (`ai-service`)
 
 #### Mô tả:

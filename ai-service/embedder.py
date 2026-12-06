@@ -10,18 +10,105 @@ from __future__ import annotations
 import abc
 import logging
 import os
-from typing import List, Tuple, Union
+from typing import Dict, Optional, Tuple
 
 import numpy as np
+from PIL import Image
 
 logger = logging.getLogger("ai-face-service")
+
+# Standard ArcFace 112x112 5-point destination template (InsightFace norm_crop)
+ARCFACE_DST_112 = np.array(
+    [
+        [38.2946, 51.6963],
+        [73.5318, 51.5014],
+        [56.0252, 71.7366],
+        [41.5493, 92.3655],
+        [70.7299, 92.2041],
+    ],
+    dtype=np.float64,
+)
+
+DEFAULT_ARCFACE_MODEL_PATH = os.getenv("AI_ARCFACE_MODEL_PATH", "models/arcface_mobilefacenet.onnx")
+DEFAULT_ARCFACE_TOLERANCE = float(os.getenv("AI_ARCFACE_TOLERANCE", "0.70"))
+
+_embedder_cache: Dict[tuple[str, float, str], "FaceEmbedder"] = {}
+
+
+def estimate_similarity_matrix(src_pts: np.ndarray, dst_pts: np.ndarray) -> np.ndarray:
+    """Compute 2x3 Umeyama 2D similarity matrix mapping src_pts (5,2) -> dst_pts (5,2)."""
+    src = np.asarray(src_pts, dtype=np.float64)
+    dst = np.asarray(dst_pts, dtype=np.float64)
+    src_mean = src.mean(axis=0)
+    dst_mean = dst.mean(axis=0)
+    src_centered = src - src_mean
+    dst_centered = dst - dst_mean
+
+    src_var = np.mean(np.sum(src_centered ** 2, axis=1))
+    if src_var < 1e-8:
+        raise ValueError("Degenerate landmarks for similarity alignment")
+
+    cov = (dst_centered.T @ src_centered) / float(src.shape[0])
+    u, singular_vals, vt = np.linalg.svd(cov)
+    d = np.ones(2, dtype=np.float64)
+    if np.linalg.det(cov) < 0:
+        d[-1] = -1.0
+    rot = u @ np.diag(d) @ vt
+    scale = float(np.sum(singular_vals * d) / src_var)
+    trans = dst_mean - scale * (rot @ src_mean)
+
+    mat = np.zeros((2, 3), dtype=np.float64)
+    mat[:, :2] = scale * rot
+    mat[:, 2] = trans
+    return mat
+
+
+def align_face_112(
+    image_np: np.ndarray,
+    location: Tuple[int, int, int, int],
+    landmarks: Optional[np.ndarray] = None,
+) -> Image.Image:
+    """Align face to 112x112 using 5 landmarks when available, else clamped bbox resize."""
+    if landmarks is not None:
+        pts = np.asarray(landmarks, dtype=np.float64)
+        if pts.shape == (5, 2):
+            try:
+                fwd = estimate_similarity_matrix(pts, ARCFACE_DST_112)
+                fwd_3x3 = np.vstack([fwd, [0.0, 0.0, 1.0]])
+                inv = np.linalg.inv(fwd_3x3)
+                coeffs = (
+                    float(inv[0, 0]), float(inv[0, 1]), float(inv[0, 2]),
+                    float(inv[1, 0]), float(inv[1, 1]), float(inv[1, 2]),
+                )
+                return Image.fromarray(image_np).transform(
+                    (112, 112),
+                    Image.Transform.AFFINE,
+                    coeffs,
+                    resample=Image.Resampling.BILINEAR,
+                )
+            except Exception as exc:
+                logger.warning("5-point alignment failed, falling back to bbox crop: %s", exc)
+
+    src_h, src_w = image_np.shape[:2]
+    top, right, bottom, left = (int(v) for v in location)
+    top = max(0, min(src_h - 1, top))
+    left = max(0, min(src_w - 1, left))
+    bottom = max(top + 1, min(src_h, bottom))
+    right = max(left + 1, min(src_w, right))
+    crop = image_np[top:bottom, left:right]
+    return Image.fromarray(crop).resize((112, 112), Image.Resampling.BILINEAR)
 
 
 class FaceEmbedder(abc.ABC):
     """Lop co so truu tuong cho cac bo trich xuat dac trung khuon mat."""
 
     @abc.abstractmethod
-    def embed(self, image_np: np.ndarray, location: Tuple[int, int, int, int]) -> np.ndarray:
+    def embed(
+        self,
+        image_np: np.ndarray,
+        location: Tuple[int, int, int, int],
+        landmarks: Optional[np.ndarray] = None,
+    ) -> np.ndarray:
         """Trich xuat vector dac trung khuon mat tu anh RGB va toa do Bounding Box.
 
         Args:
@@ -62,7 +149,12 @@ class DlibEmbedder(FaceEmbedder):
         self._tolerance = tolerance
         logger.info("Initialized DlibEmbedder (128-D, tolerance=%.2f)", self._tolerance)
 
-    def embed(self, image_np: np.ndarray, location: Tuple[int, int, int, int]) -> np.ndarray:
+    def embed(
+        self,
+        image_np: np.ndarray,
+        location: Tuple[int, int, int, int],
+        landmarks: Optional[np.ndarray] = None,
+    ) -> np.ndarray:
         # face_recognition.face_encodings nhan vao danh sach locations [(top, right, bottom, left)]
         encodings = self._fr.face_encodings(image_np, known_face_locations=[location])
         if not encodings:
@@ -84,7 +176,11 @@ class DlibEmbedder(FaceEmbedder):
 class ArcFaceEmbedder(FaceEmbedder):
     """SOTA Engine: Su dung MobileFaceNet / ArcFace ONNX sinh vector 512 chieu."""
 
-    def __init__(self, model_path: str = "models/arcface_mobilefacenet.onnx", tolerance: float = 0.40):
+    def __init__(
+        self,
+        model_path: str = DEFAULT_ARCFACE_MODEL_PATH,
+        tolerance: float = DEFAULT_ARCFACE_TOLERANCE,
+    ):
         self._model_path = model_path
         self._tolerance = tolerance
         self._session = None
@@ -100,27 +196,26 @@ class ArcFaceEmbedder(FaceEmbedder):
         else:
             logger.warning("ArcFace model not found at %s. ArcFaceEmbedder will fallback or raise on embed().", self._model_path)
 
-    def embed(self, image_np: np.ndarray, location: Tuple[int, int, int, int]) -> np.ndarray:
+    def embed(
+        self,
+        image_np: np.ndarray,
+        location: Tuple[int, int, int, int],
+        landmarks: Optional[np.ndarray] = None,
+    ) -> np.ndarray:
         if self._session is None:
             raise FileNotFoundError(f"Chua nap duoc mo hinh ArcFace tai: {self._model_path}")
 
-        top, right, bottom, left = location
-        # Crop khuon mat va resize ve 112x112 chuan ArcFace
-        from PIL import Image
-        crop = image_np[top:bottom, left:right]
-        pil_img = Image.fromarray(crop).resize((112, 112))
-        
-        # Preprocess chuan ArcFace: (X - 127.5) / 128.0, transpose ve NCHW
-        img_data = np.array(pil_img).astype(np.float32)
-        img_data = (img_data - 127.5) / 128.0
-        img_data = np.transpose(img_data, (2, 0, 1))  # HWC -> CHW
-        img_data = np.expand_dims(img_data, axis=0)   # CHW -> NCHW
+        pil_img = align_face_112(image_np, location, landmarks=landmarks)
 
-        # Inference qua ONNX Runtime
+        # InsightFace w600k_mbf.onnx expects RGB (swapRB=True), (X - 127.5) / 127.5, NCHW
+        img_data = np.asarray(pil_img, dtype=np.float32)
+        img_data = (img_data - 127.5) / 127.5
+        img_data = np.transpose(img_data, (2, 0, 1))
+        img_data = np.expand_dims(img_data, axis=0)
+
         outputs = self._session.run([self._output_name], {self._input_name: img_data})
-        embedding = outputs[0][0]
+        embedding = outputs[0][0].astype(np.float64)
 
-        # L2-normalization
         norm = np.linalg.norm(embedding)
         if norm > 0:
             embedding = embedding / norm
@@ -142,13 +237,26 @@ class ArcFaceEmbedder(FaceEmbedder):
 
 
 def create_embedder(embedder_type: str | None = None, tolerance: float | None = None) -> FaceEmbedder:
-    """Factory method khoi tao FaceEmbedder phu hop theo bien moi truong hoac tham so."""
-    selected_type = (embedder_type or os.getenv("AI_EMBEDDER_TYPE", "dlib")).lower().strip()
-    
+    """Factory method khoi tao va cache FaceEmbedder theo bien moi truong hoac tham so."""
+    default_type = "arcface" if os.path.exists(DEFAULT_ARCFACE_MODEL_PATH) else "dlib"
+    selected_type = (embedder_type or os.getenv("AI_EMBEDDER_TYPE", default_type)).lower().strip()
+
     if selected_type == "arcface":
-        tol = tolerance if tolerance is not None else float(os.getenv("AI_ARCFACE_TOLERANCE", "0.40"))
-        model_path = os.getenv("AI_ARCFACE_MODEL_PATH", "models/arcface_mobilefacenet.onnx")
-        return ArcFaceEmbedder(model_path=model_path, tolerance=tol)
-    else:
-        tol = tolerance if tolerance is not None else float(os.getenv("AI_FACE_TOLERANCE", "0.45"))
-        return DlibEmbedder(tolerance=tol)
+        tol = float(tolerance if tolerance is not None else os.getenv("AI_ARCFACE_TOLERANCE", str(DEFAULT_ARCFACE_TOLERANCE)))
+        model_path = os.getenv("AI_ARCFACE_MODEL_PATH", DEFAULT_ARCFACE_MODEL_PATH)
+        cache_key = ("arcface", tol, model_path)
+        cached = _embedder_cache.get(cache_key)
+        if cached is not None:
+            return cached
+        inst = ArcFaceEmbedder(model_path=model_path, tolerance=tol)
+        _embedder_cache[cache_key] = inst
+        return inst
+
+    tol = float(tolerance if tolerance is not None else os.getenv("AI_FACE_TOLERANCE", "0.45"))
+    cache_key = ("dlib", tol, "")
+    cached = _embedder_cache.get(cache_key)
+    if cached is not None:
+        return cached
+    inst = DlibEmbedder(tolerance=tol)
+    _embedder_cache[cache_key] = inst
+    return inst

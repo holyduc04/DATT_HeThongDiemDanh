@@ -13,6 +13,7 @@ from flask import Flask, jsonify, request
 from PIL import Image, ImageOps, UnidentifiedImageError
 from werkzeug.exceptions import RequestEntityTooLarge
 
+from detector import detect_faces, get_scrfd_detector
 from liveness import laplacian_variance, occlusion_scores, predict_live
 from rf_liveness import predict_rf
 from embedder import create_embedder
@@ -212,44 +213,42 @@ MAX_DETECTION_WIDTH = int(os.getenv("AI_MAX_DETECTION_WIDTH", "480"))
 
 
 def detect_face_locations_fast(image_np: np.ndarray, model: str = "hog") -> list[tuple[int, int, int, int]]:
-    """Phát hiện khuôn mặt kết hợp dynamic downsampling.
-
-    Nếu ảnh có chiều rộng > 480px, tự động scale về 480px để chạy HOG detector nhanh gấp 5-10 lần,
-    sau đó chiếu ngược toạ độ bounding box về kích thước ảnh gốc.
-    Fallback an toàn về ảnh gốc nếu ảnh thu nhỏ không thấy mặt (100% không bỏ sót mặt).
-    """
-    h, w = image_np.shape[:2]
-    if w <= MAX_DETECTION_WIDTH:
-        return face_recognition.face_locations(image_np, model=model)
-
-    scale = MAX_DETECTION_WIDTH / float(w)
-    new_h = int(h * scale)
-    small_img = np.array(Image.fromarray(image_np).resize((MAX_DETECTION_WIDTH, new_h), Image.Resampling.BILINEAR))
-    small_locs = face_recognition.face_locations(small_img, model=model)
-    if not small_locs:
-        return face_recognition.face_locations(image_np, model=model)
-
-    inv_scale = 1.0 / scale
-    scaled_locs = []
-    for (top, right, bottom, left) in small_locs:
-        orig_top = max(0, min(h, int(round(top * inv_scale))))
-        orig_right = max(0, min(w, int(round(right * inv_scale))))
-        orig_bottom = max(0, min(h, int(round(bottom * inv_scale))))
-        orig_left = max(0, min(w, int(round(left * inv_scale))))
-        scaled_locs.append((orig_top, orig_right, orig_bottom, orig_left))
-    return scaled_locs
+    """Phát hiện khuôn mặt (SCRFD ONNX hoặc fallback dlib HOG qua detector.py)."""
+    return [det[0] for det in detect_faces(image_np)]
 
 
-def get_single_face_encoding(image_np: np.ndarray, allow_masked: bool = False):
+_DEFAULT_DETECT_LOCATIONS_FN = detect_face_locations_fast
+
+
+def _detect_faces_and_landmarks(image_np: np.ndarray) -> list[tuple[tuple[int, int, int, int], np.ndarray | None]]:
+    """Detect bboxes (+ 5-pt landmarks khi dung SCRFD); van tuong thich mock detect_face_locations_fast."""
+    if detect_face_locations_fast is _DEFAULT_DETECT_LOCATIONS_FN:
+        return [(loc, lm) for (loc, lm, _score) in detect_faces(image_np)]
+    return [(loc, None) for loc in detect_face_locations_fast(image_np)]
+
+
+def _resolve_embedder_type(known_encoding, requested_type: str | None = None) -> str | None:
+    """Tu dong chon ArcFace (512-D) hoac dlib (128-D) theo vector da luu neu client khong chi dinh."""
+    if requested_type and str(requested_type).strip():
+        return str(requested_type).strip().lower()
+    if isinstance(known_encoding, list):
+        if len(known_encoding) == 512:
+            return "arcface"
+        if len(known_encoding) == 128:
+            return "dlib"
+    return None
+
+
+def get_single_face_encoding(image_np: np.ndarray, allow_masked: bool = False, embedder_type: str | None = None):
     """Detect + encode, đối xứng cho mọi route.
 
     0 mặt -> NO_FACE (hoặc OCCLUDED nếu vẫn thấy da người: mask kín tới mức
     detector mù); >1 mặt -> MULTI_FACE; che mặt -> OCCLUDED (case C8).
     allow_masked=True (chỉ enroll): miệng che + mắt rõ thì cho qua, gắn cờ masked.
-    Trả về (encoding_128d, (top, right, bottom, left), masked).
+    Trả về (encoding, (top, right, bottom, left), masked, embedder_used).
     """
-    locations = detect_face_locations_fast(image_np)
-    if len(locations) == 0:
+    detections = _detect_faces_and_landmarks(image_np)
+    if len(detections) == 0:
         ratio = skin_ratio(image_np)
         logger.info("No face detected, skin_ratio=%.4f threshold=%.3f", ratio, SKIN_HINT_THRESHOLD)
         if ratio >= SKIN_HINT_THRESHOLD:
@@ -259,22 +258,22 @@ def get_single_face_encoding(image_np: np.ndarray, allow_masked: bool = False):
                 400,
             )
         raise FaceError(NO_FACE, "No face found", 400)
-    if len(locations) > 1:
+    if len(detections) > 1:
         raise FaceError(
             MULTI_FACE,
             "Multiple faces found. Please ensure only one face is in frame",
             400,
         )
+    face_loc, face_lm = detections[0]
     _, _, masked = check_occlusion(
         image_np,
-        locations[0],
+        face_loc,
         tolerate_mouth=allow_masked,
         tolerate_eyes=allow_masked,
     )
-    encodings = face_recognition.face_encodings(image_np, locations)
-    if len(encodings) == 0:
-        raise FaceError(NO_FACE, "No face found", 400)
-    return encodings[0], locations[0], masked
+    embedder = create_embedder(embedder_type=embedder_type)
+    encoding = embedder.embed(image_np, face_loc, landmarks=face_lm)
+    return encoding, face_loc, masked, embedder
 
 
 @app.route("/api/v1/extract-face", methods=["POST"])
@@ -287,6 +286,7 @@ def extract_face():
     # Template mask la suy giam (thieu nua mat duoi) -> can enroll lai mat tran sau khi khoi.
     # Verify van reject mask nhu cu (allow_masked mac dinh false).
     allow_masked = str(request.form.get("allow_masked", "")).lower() == "true"
+    embedder_type = request.form.get("embedder_type") or None
 
     try:
         image = load_upload_image(request.files["image"])
@@ -296,8 +296,8 @@ def extract_face():
         return jsonify({"error": "Invalid image file"}), 400
 
     try:
-        face_encoding, (top, right, bottom, left), masked = get_single_face_encoding(
-            image, allow_masked=allow_masked)
+        face_encoding, (top, right, bottom, left), masked, embedder = get_single_face_encoding(
+            image, allow_masked=allow_masked, embedder_type=embedder_type)
     except FaceError as e:
         return jsonify({"error": e.code, "message": str(e)}), e.http_status
     encoding_list = face_encoding.tolist()
@@ -308,13 +308,17 @@ def extract_face():
     pil_image.save(buffered, format="JPEG")
     cropped_base64 = base64.b64encode(buffered.getvalue()).decode("utf-8")
 
-    logger.info("Face encoding extracted (masked=%s) for request from %s",
-                masked, request.remote_addr)
+    vec_dim = len(encoding_list)
+    used_type = "arcface" if vec_dim == 512 else "dlib"
+    logger.info("Face encoding extracted (dim=%d embedder=%s masked=%s) for request from %s",
+                vec_dim, embedder.__class__.__name__, masked, request.remote_addr)
     return jsonify({
         "status": "success",
         "face_encoding": encoding_list,
         "cropped_face": cropped_base64,
         "masked": masked,
+        "embedder_type": used_type,
+        "vector_dim": vec_dim,
     })
 
 
@@ -326,12 +330,14 @@ def verify_face():
         return jsonify({"error": "Missing input data"}), 400
 
     known_encoding = data["known_encoding"]
-    if not isinstance(known_encoding, list) or len(known_encoding) != 128:
+    if not isinstance(known_encoding, list) or len(known_encoding) not in (128, 512):
         return jsonify({"error": "Invalid known face encoding"}), 400
 
     image_b64 = data["image_base64"]
     if not isinstance(image_b64, str) or not image_b64.strip():
         return jsonify({"error": "Missing input data"}), 400
+
+    resolved_type = _resolve_embedder_type(known_encoding, data.get("embedder_type"))
 
     try:
         unknown_image = base64_to_image(image_b64)
@@ -342,14 +348,17 @@ def verify_face():
 
     try:
         # Verify cho phep khau trang/kinh; enroll van mac dinh yeu cau mat ro.
-        unknown_encoding, _, _ = get_single_face_encoding(unknown_image, allow_masked=True)
+        unknown_encoding, _, _, embedder = get_single_face_encoding(
+            unknown_image, allow_masked=True, embedder_type=resolved_type)
     except FaceError as e:
         return jsonify({"match": False, "error": e.code, "message": str(e)}), e.http_status
-    known_encoding_array = np.array(known_encoding)
-    distance_val = face_recognition.face_distance([known_encoding_array], unknown_encoding)[0]
-    is_match = bool(distance_val <= FACE_TOLERANCE)
+    known_encoding_array = np.array(known_encoding, dtype=np.float64)
+    distance_val = embedder.compute_distance(known_encoding_array, unknown_encoding)
+    tol = embedder.get_tolerance()
+    is_match = bool(distance_val <= tol)
 
-    logger.info("Face verification completed: match=%s distance=%.4f", is_match, distance_val)
+    logger.info("Face verification completed: match=%s distance=%.4f (tol=%.2f embedder=%s)",
+                is_match, distance_val, tol, embedder.__class__.__name__)
     return jsonify({
         "match": is_match,
         "distance": float(distance_val),
@@ -494,7 +503,7 @@ def verify():
     if not isinstance(image_b64, str) or not image_b64.strip():
         return jsonify({"match": False, "status": "INVALID_INPUT", "error": "Missing image_base64"}), 400
 
-    embedder_type = data.get("embedder_type", os.getenv("AI_EMBEDDER_TYPE", "dlib"))
+    embedder_type = _resolve_embedder_type(known_encoding, data.get("embedder_type"))
 
     try:
         image_np = base64_to_image(image_b64)
@@ -503,11 +512,11 @@ def verify():
     except (binascii.Error, UnidentifiedImageError):
         return jsonify({"match": False, "status": "INVALID_IMAGE", "error": "Invalid image_base64"}), 400
 
-    # 1. Detect mat 1 lan duy nhat bang Fast Downsampling
-    locations = detect_face_locations_fast(image_np)
+    # 1. Detect mat 1 lan duy nhat (SCRFD + 5 landmarks hoac dlib fallback)
+    detections = _detect_faces_and_landmarks(image_np)
 
     # 2. Xu ly khi khong thay mat (0 mat): check ty le da xem co bi che mat kin khong
-    if len(locations) == 0:
+    if len(detections) == 0:
         ratio = skin_ratio(image_np)
         logger.info("Single-pass verify: 0 faces detected, skin_ratio=%.4f threshold=%.3f", ratio, SKIN_HINT_THRESHOLD)
         if ratio >= SKIN_HINT_THRESHOLD:
@@ -525,7 +534,7 @@ def verify():
         }), 400
 
     # 3. Xu ly khi co nhieu hon 1 mat
-    if len(locations) > 1:
+    if len(detections) > 1:
         return jsonify({
             "match": False,
             "status": MULTI_FACE,
@@ -533,7 +542,7 @@ def verify():
             "message": "Multiple faces found. Please ensure only one face is in frame",
         }), 400
 
-    face_loc = locations[0]
+    face_loc, face_lm = detections[0]
 
     # 4. Kiem tra che khuat (Texture loss: kinh ram, khau trang ho, tay che)
     try:
@@ -580,7 +589,14 @@ def verify():
     # 6. Trich xuat vector khuon mat & So khop khoang cach bang FaceEmbedder
     try:
         embedder = create_embedder(embedder_type=embedder_type)
-        unknown_vec = embedder.embed(image_np, face_loc)
+        expected_dim = embedder.get_vector_dimension()
+        if isinstance(expected_dim, int) and expected_dim > 0 and len(known_encoding) != expected_dim:
+            return jsonify({
+                "match": False,
+                "status": "INVALID_INPUT",
+                "error": f"Invalid known_encoding length {len(known_encoding)} for embedder {embedder.__class__.__name__} (expected {expected_dim})",
+            }), 400
+        unknown_vec = embedder.embed(image_np, face_loc, landmarks=face_lm)
         known_vec = np.array(known_encoding, dtype=np.float64)
 
         distance_val = embedder.compute_distance(known_vec, unknown_vec)
@@ -620,24 +636,38 @@ def verify():
 
 
 def warmup_models():
-    """Pre-warm tất cả mô hình AI (ONNX, RF, dlib) ngay khi worker khởi động để loại bỏ 100% cold-start."""
+    """Pre-warm tất cả mô hình AI (SCRFD, MiniFASNet, HistGB PAD, ArcFace, dlib) ngay khi worker khởi động."""
     try:
         logger.info("Pre-warming AI models on worker startup...")
         from liveness import get_session
         from rf_liveness import get_bundle
 
-        # 1. Warm MiniFASNet ONNX session
+        # 1. Warm SCRFD face detector
+        try:
+            get_scrfd_detector()
+        except Exception as det_err:
+            logger.warning("SCRFD detector preload deferred: %s", det_err)
+
+        # 2. Warm MiniFASNet ONNX session
         get_session()
 
-        # 2. Warm RF Liveness bundle
+        # 3. Warm PAD liveness bundle
         get_bundle()
 
-        # 3. Warm Embedder
+        # 4. Warm Embedders (default + legacy dlib for 128-D backwards compatibility)
         embedder = create_embedder()
+        try:
+            create_embedder("dlib")
+        except Exception as dlib_err:
+            logger.warning("Legacy dlib embedder preload deferred: %s", dlib_err)
 
-        # 4. Dummy inference để JIT/C runtime nạp toàn bộ weights vào RAM
+        # 5. Dummy inference để JIT/C runtime nạp toàn bộ weights vào RAM
         dummy_img = np.zeros((160, 160, 3), dtype=np.uint8)
         dummy_loc = (20, 140, 140, 20)
+        try:
+            detect_faces(dummy_img)
+        except Exception:
+            pass
         try:
             predict_live(dummy_img, dummy_loc)
         except Exception:

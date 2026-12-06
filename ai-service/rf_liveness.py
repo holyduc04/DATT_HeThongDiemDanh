@@ -1,9 +1,9 @@
-"""RF liveness verdict - dung Random Forest vua train (case C4/C6).
+"""PAD liveness verdict - model HistGradientBoostingClassifier train tren 50k CelebA-Spoof (case C4/C6).
 
-Model `models/liveness_rf.pkl` train tren CelebA-Spoof (4232 mau, accuracy 94%):
-input 59 features tay (MiniFASNet score + Laplacian + occlusion + histogram RGB +
-brightness/contrast + face_ratio), output proba live. Verdict: proba >=
-RF_LIVENESS_THRESHOLD (default 0.70; 0.65 la baseline da train tren tap cu).
+Model `models/liveness_rf.pkl` train tren 50,000 mau CelebA-Spoof (35k train / 15k val tach subject_id,
+scikit-learn 1.9.1, AUC 0.9821): input 56 features (MiniFASNet score/live + Laplacian + occlusion +
+histogram RGB 16-bin x 3 + brightness/contrast + face_ratio), output proba live.
+Verdict: proba >= RF_LIVENESS_THRESHOLD (default 0.70).
 
 Features tai tao bang numpy/PIL thuan (khong them opencv vao container):
 - gray = 0.299R+0.587G+0.114B, DUNG cong thuc cv2.BGR2GRAY nen khop train.
@@ -40,12 +40,16 @@ def get_bundle():
             raise FileNotFoundError(f"RF liveness model not found: {RF_MODEL_PATH}")
         with open(RF_MODEL_PATH, "rb") as f:
             _bundle = pickle.load(f)
-        if "classifier" in _bundle:
+        clf = _bundle.get("classifier")
+        if clf is not None and hasattr(clf, "n_jobs"):
             # Set n_jobs=1 de tranh joblib thread overhead trong Gunicorn (giam tu 81ms xuong 21ms)
-            _bundle["classifier"].n_jobs = 1
+            clf.n_jobs = 1
         logger.info(
-            "RF liveness model loaded: %s (%d features, n_jobs=1)",
-            RF_MODEL_PATH, len(_bundle["feature_names"]),
+            "PAD liveness model loaded: %s (%s, %d features, sklearn=%s)",
+            RF_MODEL_PATH,
+            type(clf).__name__ if clf is not None else "unknown",
+            len(_bundle["feature_names"]),
+            _bundle.get("sklearn_version", "unknown"),
         )
     return _bundle
 
@@ -92,7 +96,7 @@ def predict_rf(face_rgb_np: np.ndarray, location,
     feat_names = bundle["feature_names"]
 
     feats = extract_rf_features(face_rgb_np, location, minifas_score, minifas_live)
-    vec = np.array([[feats[f] for f in feat_names]])
+    vec = np.array([[feats[f] for f in feat_names]], dtype=np.float32)
     proba = float(clf.predict_proba(vec)[0][1])
     live = bool(proba >= RF_THRESHOLD)
 
