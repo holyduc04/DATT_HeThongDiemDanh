@@ -1,5 +1,15 @@
 # Frontend Changelog
 
+2026-12-06 ; Feat - Theo dõi xác thực khuôn mặt realtime (`FaceCamera`) và bảng quản trị hàng đợi AI (`VerificationQueuePanel`)
+
+#### Mô tả:
+- Cập nhật [FaceCamera.jsx](frontend/src/components/camera/FaceCamera.jsx) và [attendanceApi.js](frontend/src/api/attendanceApi.js): chuẩn hóa khung hình tối đa `640×480` (JPEG 0.80), chụp 3 frame cách `150ms`, gửi header `X-Idempotency-Key`, xử lý song song cả phản hồi đồng bộ (`200`) và bất đồng bộ (`202 Accepted` với `jobUuid` + `capturedAt`), lắng nghe kết quả realtime qua STOMP `/topic/attendance-verification/{userId}` kết hợp polling `/api/v1/attendance/verification-jobs/{jobUuid}`.
+- Bổ sung map nhãn tiếng Việt cho `FACE_VERIFICATION_JOB_STATUS_LABELS`, `FACE_VERIFY_RESULT_LABELS`, `FACE_REVIEW_ACTION_LABELS`, `FACE_EVENT_TYPE_LABELS` trong [displayLabels.js](frontend/src/utils/displayLabels.js).
+- Tạo component [VerificationQueuePanel.jsx](frontend/src/components/attendance/VerificationQueuePanel.jsx) và tích hợp vào [AdminAttendance.jsx](frontend/src/pages/admin/AdminAttendance.jsx) cho phép quản trị viên lọc theo trạng thái/ngày, xem thumbnail frame gốc, nhấn **Chạy lại** hoặc **Duyệt thủ công** / **Từ chối** kèm lý do bắt buộc (hiển thị cảnh báo đỏ khi AI gắn cờ `SPOOF_REJECTED`).
+- Kiểm thử `node --test src/utils/permissionPreview.test.mjs` (1/1 pass) và `npm run build` (`vite build` hoàn tất trong `3.40s`, 0 lỗi).
+
+---
+
 2026-12-06 ; Fix - Hiển thị động số chiều vector khuôn mặt trên `AddUser.jsx`
 
 #### Mô tả:

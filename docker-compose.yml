@@ -32,8 +32,11 @@ services:
       AI_TEST_MODE: ${AI_TEST_MODE:-false}
       AI_SERVICE_MAX_IMAGE_BYTES: ${AI_SERVICE_MAX_IMAGE_BYTES:-4194304}
       AI_DETECTOR_TYPE: ${AI_DETECTOR_TYPE:-scrfd}
+      AI_DETECTOR_INPUT_SIZE: ${AI_DETECTOR_INPUT_SIZE:-320}
       AI_EMBEDDER_TYPE: ${AI_EMBEDDER_TYPE:-arcface}
       AI_FACE_ALLOWED_DIMENSIONS: ${AI_FACE_ALLOWED_DIMENSIONS:-128,512}
+      AI_ONNX_INTRA_THREADS: ${AI_ONNX_INTRA_THREADS:-2}
+      AI_ONNX_INTER_THREADS: ${AI_ONNX_INTER_THREADS:-1}
       AI_FACE_TOLERANCE: ${AI_FACE_TOLERANCE:-0.45}
       AI_ARCFACE_TOLERANCE: ${AI_ARCFACE_TOLERANCE:-0.70}
       LIVENESS_THRESHOLD: ${LIVENESS_THRESHOLD:-0.5}
@@ -60,6 +63,60 @@ services:
       retries: 15
       start_period: 30s
 
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: attendance-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-attendance}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:-attendance123}
+    ports:
+      - "${RABBITMQ_PORT:-5672}:5672"
+      - "${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  ai-verify-worker:
+    build:
+      context: ./ai-service
+    container_name: attendance-ai-verify-worker
+    command: ["python", "worker.py"]
+    restart: unless-stopped
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment:
+      AI_SERVICE_LOG_LEVEL: ${AI_SERVICE_LOG_LEVEL:-INFO}
+      AI_DETECTOR_TYPE: ${AI_DETECTOR_TYPE:-scrfd}
+      AI_DETECTOR_INPUT_SIZE: ${AI_DETECTOR_INPUT_SIZE:-320}
+      AI_EMBEDDER_TYPE: ${AI_EMBEDDER_TYPE:-arcface}
+      AI_FACE_ALLOWED_DIMENSIONS: ${AI_FACE_ALLOWED_DIMENSIONS:-128,512}
+      AI_ONNX_INTRA_THREADS: ${AI_ONNX_INTRA_THREADS:-2}
+      AI_ONNX_INTER_THREADS: ${AI_ONNX_INTER_THREADS:-1}
+      AI_FACE_TOLERANCE: ${AI_FACE_TOLERANCE:-0.45}
+      AI_ARCFACE_TOLERANCE: ${AI_ARCFACE_TOLERANCE:-0.70}
+      LIVENESS_THRESHOLD: ${LIVENESS_THRESHOLD:-0.5}
+      RF_LIVENESS_THRESHOLD: ${RF_LIVENESS_THRESHOLD:-0.70}
+      AI_OCCLUSION_THRESHOLD: ${AI_OCCLUSION_THRESHOLD:-0.75}
+      RABBITMQ_HOST: ${RABBITMQ_HOST:-rabbitmq}
+      RABBITMQ_PORT: ${RABBITMQ_PORT:-5672}
+      RABBITMQ_USER: ${RABBITMQ_USER:-attendance}
+      RABBITMQ_PASS: ${RABBITMQ_PASS:-attendance123}
+      AI_QUEUE_REQUEST: ${AI_QUEUE_REQUEST:-verify.request.q}
+      AI_QUEUE_RESULT: ${AI_QUEUE_RESULT:-verify.result.q}
+      AI_QUEUE_DLQ: ${AI_QUEUE_DLQ:-verify.dlq.q}
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-http://minio:9000}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minioadmin}
+      MINIO_BUCKET_NAME: ${MINIO_BUCKET_NAME:-attendance}
+
   backend:
     build:
       context: ./core-backend
@@ -71,6 +128,8 @@ services:
       ai-service:
         condition: service_healthy
       minio:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
     environment:
       SERVER_PORT: 8080
@@ -103,6 +162,17 @@ services:
       AI_SERVICE_BASE_URL: ${AI_SERVICE_BASE_URL:-http://ai-service:5000}
       AI_SERVICE_API_KEY: ${AI_SERVICE_API_KEY:-attendance-local-dev-key}
       AI_FACE_ALLOWED_DIMENSIONS: ${AI_FACE_ALLOWED_DIMENSIONS:-128,512}
+      AI_VERIFY_ASYNC_ENABLED: ${AI_VERIFY_ASYNC_ENABLED:-true}
+      RABBITMQ_HOST: ${RABBITMQ_HOST:-rabbitmq}
+      RABBITMQ_PORT: ${RABBITMQ_PORT:-5672}
+      RABBITMQ_USER: ${RABBITMQ_USER:-attendance}
+      RABBITMQ_PASS: ${RABBITMQ_PASS:-attendance123}
+      AI_QUEUE_REQUEST: ${AI_QUEUE_REQUEST:-verify.request.q}
+      AI_QUEUE_RESULT: ${AI_QUEUE_RESULT:-verify.result.q}
+      AI_QUEUE_DLQ: ${AI_QUEUE_DLQ:-verify.dlq.q}
+      AI_VERIFY_STUCK_TIMEOUT_SECONDS: ${AI_VERIFY_STUCK_TIMEOUT_SECONDS:-60}
+      AI_VERIFY_MAX_RETRIES: ${AI_VERIFY_MAX_RETRIES:-3}
+      AI_VERIFY_FRAME_RETENTION_DAYS: ${AI_VERIFY_FRAME_RETENTION_DAYS:-7}
       AI_SERVICE_CONNECT_TIMEOUT_MS: ${AI_SERVICE_CONNECT_TIMEOUT_MS:-3000}
       AI_SERVICE_READ_TIMEOUT_MS: ${AI_SERVICE_READ_TIMEOUT_MS:-15000}
       STORAGE_TYPE: ${STORAGE_TYPE:-minio}
@@ -174,5 +244,6 @@ services:
 volumes:
   mysql-data:
   minio-data:
+  rabbitmq-data:
   embedding-cache:
 

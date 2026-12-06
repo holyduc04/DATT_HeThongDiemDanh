@@ -1,5 +1,15 @@
 # AI Face Service Changelog
 
+2026-12-06 ; Feat - Worker RabbitMQ `worker.py` và pipeline 2 tầng có Early Breaker (`verify_pipeline.py`)
+
+#### Mô tả:
+- Tách pipeline xử lý khuôn mặt 2 tầng kèm cơ chế ngắt sớm (`Early Breaker`) vào [verify_pipeline.py](ai-service/verify_pipeline.py) (`verify_frames_batch`, `compute_yaw_ratio`, `parse_allowed_dimensions`) và endpoint HTTP `/api/v1/verify-batch` trên [app.py](ai-service/app.py): giả mạo (`SPOOF`) dừng ngay với 0ms ArcFace; >=2 frame lỗi Stage-1 dừng trước frame 3; ưu tiên Top-2 frame không che khuất & ít nghiêng mặt (`|yaw_ratio|`), chỉ đánh giá frame 3 khi 1/2 frame khớp.
+- Ghim thread ONNXRuntime CPU (`AI_ONNX_INTRA_THREADS=2`, `AI_ONNX_INTER_THREADS=1`, `ORT_ENABLE_ALL`) trên [liveness.py](ai-service/liveness.py), [detector.py](ai-service/detector.py) (`AI_DETECTOR_INPUT_SIZE=320`) và [embedder.py](ai-service/embedder.py) (bổ sung `embed_batch`).
+- Bổ sung consumer hàng đợi độc lập [worker.py](ai-service/worker.py) (`pika==1.3.2`, `minio==7.2.7` trong `requirements.txt`, `Dockerfile`): `prefetch_count=1`, tải frame từ MinIO theo Claim-Check, chạy pipeline 2 tầng và publish sang `verify.result.q` trước khi ACK (hoặc đẩy DLQ `verify.dlq.q` khi message hỏng).
+- Thêm bộ unit test [test_verify_batch.py](ai-service/test_verify_batch.py); chạy trong Docker pass **18/18 tests** (`test_pad_liveness.py`, `test_occlusion_policy.py`, `test_detector_embedder.py`, `test_verify_batch.py`).
+
+---
+
 2026-12-06 ; Config - Đọc `AI_FACE_ALLOWED_DIMENSIONS` (mặc định `128,512`) thống nhất cho các endpoint verify
 
 #### Mô tả:

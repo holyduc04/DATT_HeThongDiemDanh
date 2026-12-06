@@ -209,6 +209,71 @@ public class FaceAiClient {
         return verifySinglePass(imageBase64, knownEncoding, null);
     }
 
+    public record BatchVerifyOutcome(FaceVerifyResult result, Integer bestFrameIndex) {}
+
+    public BatchVerifyOutcome verifyBatch(List<String> frames, List<Double> knownEncoding) {
+        if (frames == null || frames.isEmpty()) {
+            return new BatchVerifyOutcome(FaceVerifyResult.NO_FACE, null);
+        }
+        HttpHeaders headers = createAuthenticatedHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+
+        Map<String, Object> requestBody = new HashMap<>();
+        requestBody.put("frames", frames);
+        requestBody.put("known_encoding", knownEncoding);
+
+        HttpEntity<Map<String, Object>> request = new HttpEntity<>(requestBody, headers);
+        try {
+            ResponseEntity<Map<String, Object>> response = restTemplate.exchange(
+                    baseUrl + "/api/v1/verify-batch",
+                    HttpMethod.POST,
+                    request,
+                    new ParameterizedTypeReference<Map<String, Object>>() {
+                    });
+            Map<String, Object> body = response.getBody();
+            if (body != null) {
+                FaceVerifyResult result = mapVerifyBody(body);
+                Object idxObj = body.get("best_frame_index");
+                Integer bestIdx = idxObj instanceof Number n ? n.intValue() : null;
+                return new BatchVerifyOutcome(result, bestIdx);
+            }
+        } catch (RestClientResponseException e) {
+            String raw = e.getResponseBodyAsString();
+            FaceVerifyResult mapped = mapVerifyErrorString(raw);
+            if (mapped != null) {
+                return new BatchVerifyOutcome(mapped, null);
+            }
+        } catch (Exception e) {
+            System.err.println("AI Service Error (verifyBatch): " + e.getMessage());
+        }
+        return new BatchVerifyOutcome(FaceVerifyResult.AI_DOWN, null);
+    }
+
+    private FaceVerifyResult mapVerifyBody(Map<String, Object> body) {
+        String status = body.get("status") == null ? null : body.get("status").toString();
+        if ("MATCH".equalsIgnoreCase(status) || Boolean.TRUE.equals(body.get("match"))) {
+            return FaceVerifyResult.MATCH;
+        }
+        if ("SPOOF_SUSPECTED".equalsIgnoreCase(status) || "SPOOF".equalsIgnoreCase(status)
+                || Boolean.FALSE.equals(body.get("is_real"))) {
+            return FaceVerifyResult.SPOOF;
+        }
+        if ("MULTI_FACE".equalsIgnoreCase(status)) return FaceVerifyResult.MULTI_FACE;
+        if ("OCCLUDED".equalsIgnoreCase(status)) return FaceVerifyResult.OCCLUDED;
+        if ("NO_FACE".equalsIgnoreCase(status)) return FaceVerifyResult.NO_FACE;
+        return FaceVerifyResult.MISMATCH;
+    }
+
+    private FaceVerifyResult mapVerifyErrorString(String body) {
+        if (body == null) return null;
+        if (body.contains("\"MULTI_FACE\"")) return FaceVerifyResult.MULTI_FACE;
+        if (body.contains("\"OCCLUDED\"")) return FaceVerifyResult.OCCLUDED;
+        if (body.contains("\"NO_FACE\"")) return FaceVerifyResult.NO_FACE;
+        if (body.contains("\"SPOOF\"") || body.contains("\"SPOOF_SUSPECTED\"")) return FaceVerifyResult.SPOOF;
+        if (body.contains("\"MISMATCH\"")) return FaceVerifyResult.MISMATCH;
+        return null;
+    }
+
     public FaceVerifyResult verifySinglePass(String imageBase64, List<Double> knownEncoding, String embedderType) {
         HttpHeaders headers = createAuthenticatedHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);

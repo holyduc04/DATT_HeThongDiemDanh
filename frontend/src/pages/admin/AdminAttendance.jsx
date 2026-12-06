@@ -6,12 +6,15 @@ import { reportApi } from '../../api/reportApi';
 import { attendanceApi } from '../../api/attendanceApi';
 import { useAuth } from '../../context/AuthContext';
 import { getAttendanceStatusLabel } from '../../utils/displayLabels';
+import { VerificationQueuePanel } from '../../components/attendance/VerificationQueuePanel';
 
 export const AdminAttendance = () => {
   const { message } = AntdApp.useApp();
   const { hasPermission, hasAnyPermission } = useAuth();
   const canRead = hasAnyPermission(['attendance:read', 'attendance:read_all', 'attendance:read_dept', 'attendance:read_scope']);
   const canApproveRemote = hasPermission('attendance:approve_remote');
+  const canReadQueue = canRead || hasAnyPermission(['attendance:approve_remote', 'attendance:manual_checkout']);
+  const canReviewQueue = hasAnyPermission(['attendance:approve_remote', 'attendance:manual_checkout']);
   const [date, setDate] = useState(dayjs());
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -85,6 +88,12 @@ export const AdminAttendance = () => {
           <div className="flex gap-2"><Popconfirm title="Duyệt yêu cầu này?" onConfirm={() => decideRemote(item.id, 'APPROVED')}><button type="button" disabled={submittingId === item.id} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-white disabled:opacity-50">Duyệt</button></Popconfirm><Popconfirm title="Từ chối yêu cầu này?" onConfirm={() => decideRemote(item.id, 'REJECTED')}><button type="button" disabled={submittingId === item.id} className="rounded-lg border border-red-300 px-3 py-1.5 text-red-700 disabled:opacity-50">Từ chối</button></Popconfirm></div>
         </div>)}</div>
       </section>}
+      <VerificationQueuePanel
+        date={date}
+        canReadQueue={canReadQueue}
+        canReviewQueue={canReviewQueue}
+        onAttendanceMutated={load}
+      />
       {canRead && <>
       {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>}
       <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">

@@ -94,7 +94,7 @@ BEGIN
     -- Backfill performed_by_user_id từ users.email qua dynamic SQL
     SET @sql_backfill = '
         UPDATE `audit_logs` a
-        JOIN `users` u ON LOWER(TRIM(a.`performed_by_label`)) = LOWER(TRIM(u.`email`))
+        JOIN `users` u ON LOWER(TRIM(a.`performed_by_label`)) COLLATE utf8mb4_unicode_ci = LOWER(TRIM(u.`email`)) COLLATE utf8mb4_unicode_ci
         SET a.`performed_by_user_id` = u.`id`
         WHERE a.`performed_by_user_id` IS NULL';
     PREPARE stmt_backfill FROM @sql_backfill;

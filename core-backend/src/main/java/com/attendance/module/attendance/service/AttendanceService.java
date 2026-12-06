@@ -76,6 +76,8 @@ public class AttendanceService {
                 .orElseThrow(() -> new AppException(ErrorCode.VALIDATION_FAILED, "Ca được chọn không nằm trong lịch làm việc của bạn."));
     }
 
+    public record AttendanceApplyResult(Attendance attendance, AttendanceLog attendanceLog) {}
+
     @Transactional
     public Attendance saveCheckIn(User user, String snapshotPath) {
         return saveCheckIn(user, snapshotPath, null);
@@ -83,29 +85,42 @@ public class AttendanceService {
 
     @Transactional
     public Attendance saveCheckIn(User user, String snapshotPath, Long shiftId) {
-        Date today = Date.valueOf(LocalDate.now());
+        return saveCheckInAt(user, shiftId, LocalDateTime.now(), null, null, snapshotPath,
+                AttendanceVerifyMethod.FACE_GPS, null).attendance();
+    }
 
-        Shift shift = getScheduledShift(user, today, shiftId);
-        Optional<Attendance> existingRecord = attendanceRepository.findByUserIdAndDateAndShiftId(user.getId(), today, shift.getId());
+    @Transactional
+    public AttendanceApplyResult saveCheckInAt(User user, Long shiftId, LocalDateTime capturedAt,
+                                               Double latitude, Double longitude, String snapshotPath,
+                                               AttendanceVerifyMethod verifyMethod, String note) {
+        LocalDateTime effectiveTime = capturedAt != null ? capturedAt : LocalDateTime.now();
+        Date workDate = Date.valueOf(effectiveTime.toLocalDate());
+
+        Shift shift = getScheduledShift(user, workDate, shiftId);
+        Optional<Attendance> existingRecord = attendanceRepository.findByUserIdAndDateAndShiftId(user.getId(), workDate, shift.getId());
         if (existingRecord.isPresent()) {
-            throw new RuntimeException("Bạn đã điểm danh trong ngày hôm nay rồi!");
+            Attendance existing = existingRecord.get();
+            if (existing.getStatus() == AttendanceStatus.REJECTED) {
+                return reCheckInAt(existing, user, effectiveTime, latitude, longitude, snapshotPath, verifyMethod, note);
+            }
+            throw new AppException(ErrorCode.ATTENDANCE_ALREADY_CHECKED_IN, "Bạn đã điểm danh ca này rồi!");
         }
 
-        LocalDateTime now = LocalDateTime.now();
         Attendance attendance = Attendance.builder()
                 .user(user)
                 .shift(shift)
-                .date(today)
-                .checkInTime(Timestamp.valueOf(now))
+                .date(workDate)
+                .checkInTime(Timestamp.valueOf(effectiveTime))
+                .note(note)
                 .build();
 
-        calculateAndSetCheckInStatus(attendance, user, now, today);
+        calculateAndSetCheckInStatus(attendance, user, effectiveTime, workDate);
         Attendance saved = attendanceRepository.save(attendance);
-        recordLog(saved.getId(), AttendanceLogEventType.CHECK_IN, saved.getCheckInTime(),
-                AttendanceVerifyMethod.FACE_GPS,
+        AttendanceLog savedLog = recordLog(saved.getId(), AttendanceLogEventType.CHECK_IN, saved.getCheckInTime(),
+                verifyMethod != null ? verifyMethod : AttendanceVerifyMethod.FACE_GPS,
                 user.getBranch() != null ? user.getBranch().getId() : null,
-                null, null, null, snapshotPath);
-        return saved;
+                latitude, longitude, null, snapshotPath);
+        return new AttendanceApplyResult(saved, savedLog);
     }
 
     public void calculateAndSetCheckInStatus(Attendance attendance, User user, LocalDateTime now, Date today) {
@@ -140,51 +155,78 @@ public class AttendanceService {
 
     @Transactional
     public Attendance reCheckIn(Attendance attendance, User user, String snapshotPath) {
-        LocalDateTime now = LocalDateTime.now();
-        attendance.setCheckInTime(Timestamp.valueOf(now));
-        attendance.setNote("Đã check-in lại bằng camera sau khi bị từ chối đơn từ xa");
-        calculateAndSetCheckInStatus(attendance, user, now, Date.valueOf(now.toLocalDate()));
+        return reCheckInAt(attendance, user, LocalDateTime.now(), null, null, snapshotPath,
+                AttendanceVerifyMethod.FACE_GPS, "Đã check-in lại bằng camera sau khi bị từ chối đơn từ xa").attendance();
+    }
+
+    @Transactional
+    public AttendanceApplyResult reCheckInAt(Attendance attendance, User user, LocalDateTime capturedAt,
+                                             Double latitude, Double longitude, String snapshotPath,
+                                             AttendanceVerifyMethod verifyMethod, String note) {
+        LocalDateTime effectiveTime = capturedAt != null ? capturedAt : LocalDateTime.now();
+        attendance.setCheckInTime(Timestamp.valueOf(effectiveTime));
+        attendance.setNote(note != null ? note : "Đã check-in lại bằng camera sau khi bị từ chối đơn từ xa");
+        calculateAndSetCheckInStatus(attendance, user, effectiveTime, Date.valueOf(effectiveTime.toLocalDate()));
         Attendance saved = attendanceRepository.save(attendance);
-        recordLog(saved.getId(), AttendanceLogEventType.CHECK_IN, saved.getCheckInTime(),
-                AttendanceVerifyMethod.FACE_GPS,
+        AttendanceLog savedLog = recordLog(saved.getId(), AttendanceLogEventType.CHECK_IN, saved.getCheckInTime(),
+                verifyMethod != null ? verifyMethod : AttendanceVerifyMethod.FACE_GPS,
                 user.getBranch() != null ? user.getBranch().getId() : null,
-                null, null, null, snapshotPath);
-        return saved;
+                latitude, longitude, null, snapshotPath);
+        return new AttendanceApplyResult(saved, savedLog);
     }
 
     @Transactional
     public Attendance saveCheckOutRecord(User user, String snapshotPath) {
-        Attendance attendance = attendanceRepository.findActiveCheckInForCheckOut(user.getId())
-                .orElseThrow(() -> new RuntimeException("Bạn chưa Check-in cho ca làm việc mới, hoặc đơn chờ đã kết thúc!"));
+        return saveCheckOutAt(user, null, LocalDateTime.now(), null, null, snapshotPath, null, null).attendance();
+    }
+
+    @Transactional
+    public AttendanceApplyResult saveCheckOutAt(User user, Long shiftId, LocalDateTime capturedAt,
+                                                Double latitude, Double longitude, String snapshotPath,
+                                                AttendanceVerifyMethod overrideMethod, String note) {
+        Attendance attendance = (shiftId != null
+                ? attendanceRepository.findByUserIdAndDateAndShiftId(
+                        user.getId(),
+                        Date.valueOf((capturedAt != null ? capturedAt : LocalDateTime.now()).toLocalDate()),
+                        shiftId)
+                        .filter(a -> a.getCheckInTime() != null)
+                : Optional.<Attendance>empty())
+                .or(() -> attendanceRepository.findActiveCheckInForCheckOut(user.getId()))
+                .orElseThrow(() -> new AppException(ErrorCode.ATTENDANCE_NOT_CHECKED_IN,
+                        "Bạn chưa Check-in cho ca làm việc mới, hoặc đơn chờ đã kết thúc!"));
 
         if (attendance.getCheckOutTime() != null) {
-            throw new RuntimeException("Bạn chưa Check-in cho ca làm mới, hoặc đã Check-out kết thúc ca làm việc trước đó rồi!");
+            throw new AppException(ErrorCode.ATTENDANCE_ALREADY_CHECKED_OUT,
+                    "Bạn chưa Check-in cho ca làm mới, hoặc đã Check-out kết thúc ca làm việc trước đó rồi!");
         }
 
-        LocalDateTime now = LocalDateTime.now();
-        attendance.setCheckOutTime(Timestamp.valueOf(now));
+        LocalDateTime effectiveTime = capturedAt != null ? capturedAt : LocalDateTime.now();
+        attendance.setCheckOutTime(Timestamp.valueOf(effectiveTime));
+        if (note != null && !note.isBlank()) {
+            attendance.setNote(attendance.getNote() == null || attendance.getNote().isBlank()
+                    ? note : attendance.getNote() + " | " + note);
+        }
 
-        // Tính toán tổng thời gian làm việc (LƯU DƯỚI DẠNG PHÚT)
-        LocalDateTime checkInTime = new java.sql.Timestamp(attendance.getCheckInTime().getTime()).toLocalDateTime();
-        
-        Date today = attendance.getDate();
+        LocalDateTime checkInTime = new Timestamp(attendance.getCheckInTime().getTime()).toLocalDateTime();
+        Date workDate = attendance.getDate();
         Shift effectiveShift = attendance.getShift();
-        
-        int totalMinutes = calculateActualWorkingMinutes(checkInTime, now, effectiveShift, user, today);
 
-        attendance.setWorkedMinutes(totalMinutes); // Lưu số phút vào DB
-        attendance.setOvertimeMinutes(calculateApprovedOvertimeMinutes(effectiveShift, user, today, checkInTime, now));
+        int totalMinutes = calculateActualWorkingMinutes(checkInTime, effectiveTime, effectiveShift, user, workDate);
+        attendance.setWorkedMinutes(totalMinutes);
+        attendance.setOvertimeMinutes(calculateApprovedOvertimeMinutes(effectiveShift, user, workDate, checkInTime, effectiveTime));
 
-        calculateAndSetCheckOutStatus(attendance, user, now, today);
+        calculateAndSetCheckOutStatus(attendance, user, effectiveTime, workDate);
         Attendance saved = attendanceRepository.save(attendance);
-        AttendanceVerifyMethod verifyMethod = attendance.getStatus() == AttendanceStatus.REMOTE
-                ? AttendanceVerifyMethod.REMOTE
-                : AttendanceVerifyMethod.FACE_GPS;
-        recordLog(saved.getId(), AttendanceLogEventType.CHECK_OUT, saved.getCheckOutTime(),
+        AttendanceVerifyMethod verifyMethod = overrideMethod != null
+                ? overrideMethod
+                : (attendance.getStatus() == AttendanceStatus.REMOTE
+                    ? AttendanceVerifyMethod.REMOTE
+                    : AttendanceVerifyMethod.FACE_GPS);
+        AttendanceLog savedLog = recordLog(saved.getId(), AttendanceLogEventType.CHECK_OUT, saved.getCheckOutTime(),
                 verifyMethod,
                 user.getBranch() != null ? user.getBranch().getId() : null,
-                null, null, null, snapshotPath);
-        return saved;
+                latitude, longitude, null, snapshotPath);
+        return new AttendanceApplyResult(saved, savedLog);
     }
 
     public String saveCheckOut(User user, String snapshotPath) {
@@ -195,13 +237,13 @@ public class AttendanceService {
         return String.format("Check-out thành công! Tổng thời gian: %d giờ %d phút.", hours, mins);
     }
 
-    public void recordLog(Long attendanceId, AttendanceLogEventType eventType, Timestamp eventTime,
-                          AttendanceVerifyMethod verifyMethod, Long branchId,
-                          Double latitude, Double longitude, String ipAddress, String snapshotPath) {
+    public AttendanceLog recordLog(Long attendanceId, AttendanceLogEventType eventType, Timestamp eventTime,
+                                   AttendanceVerifyMethod verifyMethod, Long branchId,
+                                   Double latitude, Double longitude, String ipAddress, String snapshotPath) {
         if (attendanceLogRepository == null || attendanceId == null || eventType == null || eventTime == null) {
-            return;
+            return null;
         }
-        attendanceLogRepository.save(AttendanceLog.builder()
+        return attendanceLogRepository.save(AttendanceLog.builder()
                 .attendanceId(attendanceId)
                 .eventType(eventType)
                 .eventTime(eventTime)

@@ -19,8 +19,18 @@ attendance:
     base-url: ${AI_SERVICE_BASE_URL:http://localhost:5000}
     api-key: ${AI_SERVICE_API_KEY:attendance-local-dev-key}
     allowed-face-dimensions: ${AI_FACE_ALLOWED_DIMENSIONS:128,512}
+    verify-async-enabled: ${AI_VERIFY_ASYNC_ENABLED:false}
     connect-timeout-ms: ${AI_SERVICE_CONNECT_TIMEOUT_MS:3000}
     read-timeout-ms: ${AI_SERVICE_READ_TIMEOUT_MS:15000}
+    queue:
+      request: ${AI_QUEUE_REQUEST:verify.request.q}
+      result: ${AI_QUEUE_RESULT:verify.result.q}
+      dlq: ${AI_QUEUE_DLQ:verify.dlq.q}
+    verify:
+      stuck-timeout-seconds: ${AI_VERIFY_STUCK_TIMEOUT_SECONDS:60}
+      max-retries: ${AI_VERIFY_MAX_RETRIES:3}
+      frame-retention-days: ${AI_VERIFY_FRAME_RETENTION_DAYS:7}
+      max-publish-attempts: ${AI_VERIFY_MAX_PUBLISH_ATTEMPTS:5}
   policy:
     penalty-per-incident: ${PENALTY_PER_INCIDENT:50000}
     grace-period-minutes: ${GRACE_PERIOD_MINUTES:5}
@@ -75,6 +85,15 @@ spring:
   threads:
     virtual:
       enabled: true
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:attendance}
+    password: ${RABBITMQ_PASS:attendance123}
+    listener:
+      simple:
+        acknowledge-mode: manual
+        auto-startup: ${AI_VERIFY_ASYNC_ENABLED:false}
   servlet:
     multipart:
       max-file-size: ${MAX_UPLOAD_FILE_SIZE:4MB}

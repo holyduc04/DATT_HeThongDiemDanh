@@ -53,7 +53,7 @@ public class SecurityConfig {
 
         configuration.setAllowedOriginPatterns(origins.isEmpty() ? List.of("*") : origins);
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"));
-        configuration.setAllowedHeaders(Arrays.asList("Authorization", "Content-Type", "X-Requested-With", "Accept", "Origin", "Access-Control-Request-Method", "Access-Control-Request-Headers", "ngrok-skip-browser-warning"));
+        configuration.setAllowedHeaders(Arrays.asList("Authorization", "Content-Type", "X-Requested-With", "Accept", "Origin", "Access-Control-Request-Method", "Access-Control-Request-Headers", "ngrok-skip-browser-warning", "X-Idempotency-Key"));
         configuration.setExposedHeaders(List.of("Authorization"));
         configuration.setAllowCredentials(true);
 
@@ -232,6 +232,13 @@ public class SecurityConfig {
                         .hasAuthority("correction:approve")
                         .requestMatchers(HttpMethod.POST, "/api/v1/attendance/manual-checkout/**")
                         .hasAuthority("attendance:manual_checkout")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/attendance/verification-jobs/**")
+                        .hasAnyAuthority("attendance:checkin", "attendance:read_own")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/admin/verification-jobs/**")
+                        .hasAnyAuthority("attendance:read", "attendance:read_all", "attendance:read_dept",
+                                "attendance:read_scope", "attendance:approve_remote", "attendance:manual_checkout")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/admin/verification-jobs/**")
+                        .hasAnyAuthority("attendance:approve_remote", "attendance:manual_checkout")
                         .requestMatchers(HttpMethod.GET, "/api/v1/attendance/pending-remote")
                         .hasAuthority("attendance:approve_remote")
                         .requestMatchers(HttpMethod.POST, "/api/v1/attendance/approve-remote/**")

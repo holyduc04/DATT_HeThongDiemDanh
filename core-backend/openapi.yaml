@@ -23,6 +23,9 @@ tags:
   description: "Trợ lý AI hỏi đáp quy chế, thời gian làm việc và chính sách nội bộ"
 - name: Public Holiday Management
   description: APIs quản lý danh mục lịch nghỉ Lễ / Tết toàn quốc
+- name: Admin Face Verification Queue
+  description: APIs quản lý hàng đợi xác thực khuôn mặt bất đồng bộ (Retry / Duyệt
+    thủ công)
 - name: System Monitoring
   description: "APIs giám sát sức khỏe, tài nguyên và lưu lượng hệ thống dành cho\
     \ Quản trị viên"
@@ -3216,6 +3219,12 @@ paths:
       tags:
       - check-in-controller
       operationId: checkOutWithFace
+      parameters:
+      - name: X-Idempotency-Key
+        in: header
+        required: false
+        schema:
+          type: string
       requestBody:
         content:
           application/json:
@@ -3236,6 +3245,12 @@ paths:
       tags:
       - check-in-controller
       operationId: checkInWithFace
+      parameters:
+      - name: X-Idempotency-Key
+        in: header
+        required: false
+        schema:
+          type: string
       requestBody:
         content:
           application/json:
@@ -3282,6 +3297,73 @@ paths:
             '*/*':
               schema:
                 $ref: '#/components/schemas/ApiResponseRemoteAttendanceResponseDTO'
+  /api/v1/admin/verification-jobs/{jobUuid}/retry:
+    post:
+      tags:
+      - Admin Face Verification Queue
+      summary: Đẩy lại phiên xác thực khuôn mặt vào hàng đợi AI
+      operationId: retryJob
+      parameters:
+      - name: jobUuid
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseVerificationJobStatusDto'
+  /api/v1/admin/verification-jobs/{jobUuid}/manual-reject:
+    post:
+      tags:
+      - Admin Face Verification Queue
+      summary: Xác nhận từ chối phiên xác thực khuôn mặt lỗi
+      operationId: manualReject
+      parameters:
+      - name: jobUuid
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminReviewRequest'
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseVerificationJobStatusDto'
+  /api/v1/admin/verification-jobs/{jobUuid}/manual-approve:
+    post:
+      tags:
+      - Admin Face Verification Queue
+      summary: Duyệt thủ công ghi nhận chấm công theo giờ bấm nút ban đầu
+      operationId: manualApprove
+      parameters:
+      - name: jobUuid
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminReviewRequest'
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseVerificationJobStatusDto'
   /api/v1/admin/users:
     get:
       tags:
@@ -4569,6 +4651,24 @@ paths:
             '*/*':
               schema:
                 $ref: '#/components/schemas/ApiResponseMapStringObject'
+  /api/v1/attendance/verification-jobs/{jobUuid}:
+    get:
+      tags:
+      - check-in-controller
+      operationId: getVerificationJobStatus
+      parameters:
+      - name: jobUuid
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseVerificationJobStatusDto'
   /api/v1/attendance/pending-remote:
     get:
       tags:
@@ -4593,6 +4693,31 @@ paths:
             '*/*':
               schema:
                 $ref: '#/components/schemas/ApiResponseMapStringObject'
+  /api/v1/admin/verification-jobs:
+    get:
+      tags:
+      - Admin Face Verification Queue
+      summary: Lấy danh sách các phiên xác thực khuôn mặt theo trạng thái
+      operationId: listJobs
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: date
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/ApiResponseListAdminVerificationJobDto'
   /api/v1/admin/users/all:
     get:
       tags:
@@ -8769,6 +8894,70 @@ components:
           format: int64
         fullName:
           type: string
+    ApiResponseVerificationJobStatusDto:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          $ref: '#/components/schemas/VerificationJobStatusDto'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
+    VerificationJobStatusDto:
+      type: object
+      properties:
+        jobUuid:
+          type: string
+        status:
+          type: string
+        eventType:
+          type: string
+        verifyResultCode:
+          type: string
+        message:
+          type: string
+        capturedAt:
+          type: string
+          format: date-time
+        attendanceId:
+          type: integer
+          format: int64
+        attendanceLogId:
+          type: integer
+          format: int64
+        distance:
+          type: number
+          format: double
+        minRfProba:
+          type: number
+          format: double
+        workedMinutes:
+          type: integer
+          format: int32
+      description: Dữ liệu trả về (payload)
+    AdminReviewRequest:
+      type: object
+      properties:
+        reason:
+          type: string
     ApiResponseListWorkingDayOverrideResponse:
       type: object
       properties:
@@ -11188,6 +11377,126 @@ components:
           example: 2026-09-15T14:15:30.123Z
       description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
         thống
+    AdminVerificationJobDto:
+      type: object
+      properties:
+        jobUuid:
+          type: string
+        userId:
+          type: integer
+          format: int64
+        employeeName:
+          type: string
+        employeeEmail:
+          type: string
+        shiftId:
+          type: integer
+          format: int64
+        shiftName:
+          type: string
+        workDate:
+          type: string
+        eventType:
+          type: string
+        status:
+          type: string
+        verifyResultCode:
+          type: string
+        errorMessage:
+          type: string
+        capturedAt:
+          type: string
+          format: date-time
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
+        retryCount:
+          type: integer
+          format: int32
+        publishAttempts:
+          type: integer
+          format: int32
+        attendanceId:
+          type: integer
+          format: int64
+        attendanceLogId:
+          type: integer
+          format: int64
+        bestFrameUrl:
+          type: string
+        frameUrls:
+          type: array
+          items:
+            type: string
+        resultPayloadJson:
+          type: string
+        reviewAction:
+          type: string
+        reviewReason:
+          type: string
+        reviewedAt:
+          type: string
+          format: date-time
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminVerificationMessageDto'
+      description: Dữ liệu trả về (payload)
+    AdminVerificationMessageDto:
+      type: object
+      properties:
+        messageId:
+          type: string
+        direction:
+          type: string
+        queueName:
+          type: string
+        deliveryStatus:
+          type: string
+        attemptNo:
+          type: integer
+          format: int32
+        errorDetail:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        processedAt:
+          type: string
+          format: date-time
+    ApiResponseListAdminVerificationJobDto:
+      type: object
+      properties:
+        success:
+          type: boolean
+          description: Trạng thái thành công của yêu cầu
+          example: true
+        code:
+          type: string
+          description: Mã kết quả hoặc mã lỗi chuẩn hóa
+          example: SUCCESS
+        message:
+          type: string
+          description: Thông báo mô tả kết quả hoặc lỗi
+          example: Thao tác thành công
+        data:
+          type: array
+          description: Dữ liệu trả về (payload)
+          items:
+            $ref: '#/components/schemas/AdminVerificationJobDto'
+        errors:
+          type: object
+          description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
+        timestamp:
+          type: string
+          description: Thời điểm phản hồi theo chuẩn ISO-8601
+          format: date-time
+          example: 2026-09-15T14:15:30.123Z
+      description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
+        thống
     ApiResponsePageUserResponseDTO:
       type: object
       properties:
@@ -11242,11 +11551,11 @@ components:
           type: boolean
         last:
           type: boolean
+        pageable:
+          $ref: '#/components/schemas/PageableObject'
         numberOfElements:
           type: integer
           format: int32
-        pageable:
-          $ref: '#/components/schemas/PageableObject'
         empty:
           type: boolean
       description: Dữ liệu trả về (payload)
@@ -11260,16 +11569,16 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SortObject'
-        paged:
-          type: boolean
-        unpaged:
-          type: boolean
         pageSize:
           type: integer
           format: int32
+        unpaged:
+          type: boolean
         pageNumber:
           type: integer
           format: int32
+        paged:
+          type: boolean
     SortObject:
       type: object
       properties:

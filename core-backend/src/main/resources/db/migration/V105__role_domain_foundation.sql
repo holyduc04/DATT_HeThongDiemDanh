@@ -2,9 +2,28 @@
 -- descriptive HR metadata only (job_title_permissions retired in V94).
 -- Level is stored directly on user_roles (0=staff/intern, 1=manager/branch director, 2=CEO).
 
-ALTER TABLE `user_roles`
-    ADD COLUMN `level` INT NOT NULL DEFAULT 0,
-    ADD CONSTRAINT `chk_user_role_level` CHECK (`level` BETWEEN 0 AND 2);
+DROP PROCEDURE IF EXISTS `sp_v105_add_user_role_level`;
+DELIMITER //
+CREATE PROCEDURE `sp_v105_add_user_role_level`()
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'user_roles' AND COLUMN_NAME = 'level'
+    ) THEN
+        ALTER TABLE `user_roles` ADD COLUMN `level` INT NOT NULL DEFAULT 0;
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'user_roles'
+          AND CONSTRAINT_TYPE = 'CHECK' AND CONSTRAINT_NAME = 'chk_user_role_level'
+    ) THEN
+        ALTER TABLE `user_roles` ADD CONSTRAINT `chk_user_role_level` CHECK (`level` BETWEEN 0 AND 2);
+    END IF;
+END //
+DELIMITER ;
+CALL `sp_v105_add_user_role_level`();
+DROP PROCEDURE IF EXISTS `sp_v105_add_user_role_level`;
 
 UPDATE `user_roles` ur
 JOIN `system_roles` sr ON sr.id = ur.role_id
@@ -30,7 +49,7 @@ WHERE sr.role_code = 'ROLE_INTERN'
                  'schedule:read_own', 'user:read_own', 'policy:read');
 
 INSERT INTO `job_titles` (`title_code`, `title_name`, `level`, `default_role`, `status`, `description`)
-VALUES ('HR_SPECIALIST', 'Chuyên viên nhân sự', 1, 'ROLE_STAFF', 'ACTIVE', 'Nghiệp vụ nhân sự thuộc domain HR'),
-       ('PAYROLL_SPECIALIST', 'Chuyên viên tiền lương', 1, 'ROLE_STAFF', 'ACTIVE', 'Nghiệp vụ tiền lương thuộc domain PAYROLL'),
-       ('INTERN', 'Thực tập sinh', 1, 'ROLE_STAFF', 'ACTIVE', 'Chức danh thực tập; vai trò cấp riêng khi phân công')
+VALUES ('HR_SPECIALIST', 'Chuyên viên nhân sự', 1, 'ROLE_EMPLOYEE', 'ACTIVE', 'Nghiệp vụ nhân sự thuộc domain HR'),
+       ('PAYROLL_SPECIALIST', 'Chuyên viên tiền lương', 1, 'ROLE_EMPLOYEE', 'ACTIVE', 'Nghiệp vụ tiền lương thuộc domain PAYROLL'),
+       ('INTERN', 'Thực tập sinh', 1, 'ROLE_EMPLOYEE', 'ACTIVE', 'Chức danh thực tập; vai trò cấp riêng khi phân công')
 ON DUPLICATE KEY UPDATE `title_name` = VALUES(`title_name`), `description` = VALUES(`description`);

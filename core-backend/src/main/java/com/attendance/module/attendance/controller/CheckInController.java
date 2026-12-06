@@ -57,8 +57,37 @@ public class CheckInController {
     private final DataScopeService dataScopeService;
     private final com.attendance.module.attendance.statemachine.AttendanceStateFactory attendanceStateFactory;
 
+    @org.springframework.beans.factory.annotation.Value("${attendance.ai.verify-async-enabled:false}")
+    private boolean verifyAsyncEnabled = false;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.attendance.module.attendance.verification.AttendanceIntakeService attendanceIntakeService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.attendance.module.attendance.verification.FaceVerificationJobRepository verificationJobRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.attendance.module.attendance.verification.VerificationNotifier verificationNotifier;
+
     @PostMapping("/face-check-in")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> checkInWithFace(@RequestBody Map<String, Object> payload) {
+    public ResponseEntity<ApiResponse<Map<String, Object>>> checkInWithFace(
+            @RequestHeader(value = "X-Idempotency-Key", required = false) String idempotencyKey,
+            @RequestBody Map<String, Object> payload) {
+        if (verifyAsyncEnabled && attendanceIntakeService != null) {
+            User currentUser = authenticatedUserService.getCurrentUser();
+            Map<String, String> gps = extractGps(payload);
+            Long shiftId = payload.get("shiftId") == null ? null : Long.valueOf(payload.get("shiftId").toString());
+            var accepted = attendanceIntakeService.intake(
+                    currentUser, AttendanceLogEventType.CHECK_IN, shiftId, extractFrames(payload),
+                    parseCoordinate(gps.get("lat")), parseCoordinate(gps.get("lng")), idempotencyKey);
+            Map<String, Object> data = new HashMap<>();
+            data.put("jobUuid", accepted.jobUuid());
+            data.put("status", accepted.status());
+            data.put("capturedAt", accepted.capturedAt());
+            data.put("message", accepted.message());
+            return ResponseEntity.status(org.springframework.http.HttpStatus.ACCEPTED)
+                    .body(ApiResponse.success(accepted.message(), data));
+        }
         Map<String, String> gps = extractGps(payload);
         String gpsError = locationService.validateGps(gps, "Check-in");
         if (gpsError != null) {
@@ -136,7 +165,24 @@ public class CheckInController {
     }
 
     @PostMapping("/face-check-out")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> checkOutWithFace(@RequestBody Map<String, Object> payload) {
+    public ResponseEntity<ApiResponse<Map<String, Object>>> checkOutWithFace(
+            @RequestHeader(value = "X-Idempotency-Key", required = false) String idempotencyKey,
+            @RequestBody Map<String, Object> payload) {
+        if (verifyAsyncEnabled && attendanceIntakeService != null) {
+            User currentUser = authenticatedUserService.getCurrentUser();
+            Map<String, String> gps = extractGps(payload);
+            Long shiftId = payload.get("shiftId") == null ? null : Long.valueOf(payload.get("shiftId").toString());
+            var accepted = attendanceIntakeService.intake(
+                    currentUser, AttendanceLogEventType.CHECK_OUT, shiftId, extractFrames(payload),
+                    parseCoordinate(gps.get("lat")), parseCoordinate(gps.get("lng")), idempotencyKey);
+            Map<String, Object> data = new HashMap<>();
+            data.put("jobUuid", accepted.jobUuid());
+            data.put("status", accepted.status());
+            data.put("capturedAt", accepted.capturedAt());
+            data.put("message", accepted.message());
+            return ResponseEntity.status(org.springframework.http.HttpStatus.ACCEPTED)
+                    .body(ApiResponse.success(accepted.message(), data));
+        }
         Map<String, String> gpsOut = extractGps(payload);
         String gpsError = locationService.validateGps(gpsOut, "Check-out");
         if (gpsError != null) {
@@ -201,6 +247,28 @@ public class CheckInController {
         } catch (Exception e) {
             throw new AppException(ErrorCode.INTERNAL_SERVER_ERROR, "Lỗi Server khi check-out: " + e.getMessage());
         }
+    }
+
+    @GetMapping("/verification-jobs/{jobUuid}")
+    public ResponseEntity<ApiResponse<com.attendance.module.attendance.verification.VerificationDtos.VerificationJobStatusDto>> getVerificationJobStatus(
+            @PathVariable("jobUuid") String jobUuid) {
+        if (verificationJobRepository == null || verificationNotifier == null) {
+            throw new AppException(ErrorCode.VERIFICATION_JOB_NOT_FOUND);
+        }
+        User user = authenticatedUserService.getCurrentUser();
+        var job = verificationJobRepository.findByJobUuid(jobUuid)
+                .orElseThrow(() -> new AppException(ErrorCode.VERIFICATION_JOB_NOT_FOUND));
+        if (!java.util.Objects.equals(job.getUserId(), user.getId())) {
+            throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền xem phiên xác thực này.");
+        }
+        Integer workedMinutes = null;
+        if (job.getAttendanceId() != null) {
+            workedMinutes = attendanceRepository.findById(job.getAttendanceId())
+                    .map(Attendance::getWorkedMinutes)
+                    .orElse(null);
+        }
+        var dto = verificationNotifier.toStatusDto(job, workedMinutes);
+        return ResponseEntity.ok(ApiResponse.success(dto.message(), dto));
     }
 
     @GetMapping("/check-status")
@@ -305,8 +373,8 @@ public class CheckInController {
     /** Trích lat/lng từ payload Object để gọi validateGps (giữ nguyên LocationService). */
     private Map<String, String> extractGps(Map<String, Object> payload) {
         Map<String, String> gps = new HashMap<>();
-        Object lat = payload.get("lat");
-        Object lng = payload.get("lng");
+        Object lat = payload.get("lat") != null ? payload.get("lat") : payload.get("latitude");
+        Object lng = payload.get("lng") != null ? payload.get("lng") : payload.get("longitude");
         if (lat != null) gps.put("lat", lat.toString());
         if (lng != null) gps.put("lng", lng.toString());
         return gps;

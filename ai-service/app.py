@@ -655,6 +655,49 @@ def verify():
         return jsonify({"match": False, "status": "AI_ERROR", "error": str(e)}), 500
 
 
+@app.route("/api/v1/verify-batch", methods=["POST"])
+@require_api_key
+def verify_batch():
+    """Verify gộp chuỗi frame (1 HTTP = N frames) với 2 tầng + Early Breaker."""
+    from verify_pipeline import verify_frames_batch
+
+    data = request.get_json(silent=True) or {}
+    frames = data.get("frames")
+    known_encoding = data.get("known_encoding")
+    if not isinstance(frames, list) or len(frames) == 0 or len(frames) > 5 or known_encoding is None:
+        return jsonify({"match": False, "status": "INVALID_INPUT", "error": "Missing frames or known_encoding"}), 400
+    if not isinstance(known_encoding, list) or len(known_encoding) not in ALLOWED_FACE_DIMENSIONS:
+        return jsonify({"match": False, "status": "INVALID_INPUT", "error": "Invalid known face encoding"}), 400
+
+    decoded_images: list[np.ndarray] = []
+    for raw_b64 in frames:
+        if not isinstance(raw_b64, str) or not raw_b64.strip():
+            return jsonify({"match": False, "status": "INVALID_INPUT", "error": "Empty frame payload"}), 400
+        try:
+            decoded_images.append(base64_to_image(raw_b64))
+        except ValueError:
+            return jsonify({"match": False, "status": "IMAGE_TOO_LARGE", "error": f"Image is too large. Max size is {MAX_IMAGE_BYTES} bytes"}), 413
+        except (binascii.Error, UnidentifiedImageError):
+            return jsonify({"match": False, "status": "INVALID_IMAGE", "error": "Invalid frame image_base64"}), 400
+
+    result = verify_frames_batch(
+        decoded_images,
+        known_encoding,
+        allowed_dims=ALLOWED_FACE_DIMENSIONS,
+        embedder_type=data.get("embedder_type"),
+        detect_fn=_detect_faces_and_landmarks,
+        occlusion_fn=lambda img, loc: check_occlusion(img, loc, tolerate_mouth=True, tolerate_eyes=True),
+        liveness_fn=predict_live,
+        rf_fn=predict_rf,
+        skin_ratio_fn=skin_ratio,
+        embedder_factory=lambda et: create_embedder(embedder_type=et),
+    )
+    status_code = 400 if result.get("status") in (NO_FACE, MULTI_FACE, OCCLUDED, "INVALID_INPUT") else 200
+    if result.get("status") == "AI_ERROR":
+        status_code = 500
+    return jsonify(result), status_code
+
+
 def warmup_models():
     """Pre-warm tất cả mô hình AI (SCRFD, MiniFASNet, HistGB PAD, ArcFace, dlib) ngay khi worker khởi động."""
     try:

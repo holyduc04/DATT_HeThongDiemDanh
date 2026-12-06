@@ -18,7 +18,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir --timeout 300 --retries 10 -r requirements.txt
 RUN pip install --no-cache-dir --timeout 300 --retries 10 fastembed==0.4.2
 
-COPY app.py detector.py embedder.py liveness.py rf_liveness.py text_embedder.py ./
+COPY app.py detector.py embedder.py liveness.py rf_liveness.py text_embedder.py verify_pipeline.py worker.py ./
 COPY models/ ./models/
 RUN mkdir -p /app/model-cache
 

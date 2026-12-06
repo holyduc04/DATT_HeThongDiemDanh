@@ -1,14 +1,80 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
-import { Camera, CheckCircle2, AlertTriangle, XCircle, RefreshCw, MapPin } from 'lucide-react';
+import { Camera, CheckCircle2, AlertTriangle, XCircle, RefreshCw, MapPin, Clock } from 'lucide-react';
+import { Client } from '@stomp/stompjs';
+import SockJS from 'sockjs-client';
 import { attendanceApi } from '../../api/attendanceApi';
+import { useAuth } from '../../context/AuthContext';
+import { getFaceVerificationJobStatusLabel, getFaceVerifyResultLabel } from '../../utils/displayLabels';
+
+const TERMINAL_JOB_STATUSES = new Set([
+  'APPLIED',
+  'MANUALLY_OVERRIDDEN',
+  'FAILED_VERIFY',
+  'SPOOF_REJECTED',
+  'FAILED_SYSTEM',
+]);
+
+const createIdempotencyKey = () => {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `face-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+};
+
+const formatCapturedTime = (isoOrDate) => {
+  if (!isoOrDate) return '';
+  const d = new Date(isoOrDate);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+};
+
+const buildAsyncVerdict = (jobStatus, mode) => {
+  const status = jobStatus?.status;
+  const resultCode = jobStatus?.verifyResultCode;
+  const fallbackLabel = getFaceVerificationJobStatusLabel(status);
+  const message = jobStatus?.message || fallbackLabel;
+
+  if (status === 'APPLIED' || status === 'MANUALLY_OVERRIDDEN') {
+    return {
+      type: 'success',
+      title: mode === 'check-in' ? 'Check-in Thành Công!' : 'Check-out Thành Công!',
+      message,
+    };
+  }
+  if (status === 'SPOOF_REJECTED') {
+    return {
+      type: 'error',
+      title: 'Cảnh Báo Giả Mạo (Anti-Spoofing)',
+      message,
+    };
+  }
+  if (status === 'FAILED_SYSTEM') {
+    return {
+      type: 'warning',
+      title: 'Hệ Thống AI Tạm Gián Đoạn',
+      message,
+    };
+  }
+  const warningCodes = new Set(['OCCLUDED', 'NO_FACE', 'MULTI_FACE']);
+  return {
+    type: warningCodes.has(resultCode) ? 'warning' : 'error',
+    title: resultCode ? getFaceVerifyResultLabel(resultCode) : fallbackLabel,
+    message,
+  };
+};
 
 export const FaceCamera = ({ mode = 'check-in', actionTitle, onSuccess, selectedShiftId }) => {
+  const { user } = useAuth();
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
+  const activeMonitorCleanupRef = useRef(null);
+  const mountedRef = useRef(true);
   const [stream, setStream] = useState(null);
   const [cameraError, setCameraError] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
   const [stepText, setStepText] = useState('');
+  const [slowQueueNotice, setSlowQueueNotice] = useState(false);
+  const [queuedMeta, setQueuedMeta] = useState(null);
   const [verdict, setVerdict] = useState(null); // { type: 'success'|'warning'|'error', title, message }
   const [gps, setGps] = useState(null);
   const [gpsStatus, setGpsStatus] = useState('Đang lấy vị trí GPS...');
@@ -57,9 +123,15 @@ export const FaceCamera = ({ mode = 'check-in', actionTitle, onSuccess, selected
   }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     startCamera();
     fetchGps();
     return () => {
+      mountedRef.current = false;
+      if (activeMonitorCleanupRef.current) {
+        activeMonitorCleanupRef.current();
+        activeMonitorCleanupRef.current = null;
+      }
       if (stream) {
         stream.getTracks().forEach((track) => track.stop());
       }
@@ -138,20 +210,118 @@ export const FaceCamera = ({ mode = 'check-in', actionTitle, onSuccess, selected
     }
   };
 
-  // 3. Chụp 1 frame từ video element
+  // 3. Chụp 1 frame từ video element (giới hạn tối đa 640x480 giữ đúng tỉ lệ)
   const captureFrame = () => {
     if (!videoRef.current || !canvasRef.current) return null;
     const video = videoRef.current;
     const canvas = canvasRef.current;
-    canvas.width = video.videoWidth || 640;
-    canvas.height = video.videoHeight || 480;
+    const srcW = video.videoWidth || 640;
+    const srcH = video.videoHeight || 480;
+    const scale = Math.min(1, 640 / srcW, 480 / srcH);
+    canvas.width = Math.max(1, Math.round(srcW * scale));
+    canvas.height = Math.max(1, Math.round(srcH * scale));
     const ctx = canvas.getContext('2d');
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
     return {
-      dataUrl: canvas.toDataURL('image/jpeg', 0.85),
+      dataUrl: canvas.toDataURL('image/jpeg', 0.80),
       canvas,
     };
   };
+
+  // Theo dõi tiến trình xác thực bất đồng bộ qua WebSocket STOMP + Polling fallback
+  const waitForVerificationResult = (jobUuid) =>
+    new Promise((resolve) => {
+      if (activeMonitorCleanupRef.current) {
+        activeMonitorCleanupRef.current();
+      }
+      let settled = false;
+      let pollIntervalId = null;
+      let slowTimerId = null;
+      let stompClient = null;
+
+      const cleanup = () => {
+        if (pollIntervalId) {
+          clearInterval(pollIntervalId);
+          pollIntervalId = null;
+        }
+        if (slowTimerId) {
+          clearTimeout(slowTimerId);
+          slowTimerId = null;
+        }
+        if (stompClient) {
+          try {
+            stompClient.deactivate();
+          } catch {
+            // ignore disconnect errors
+          }
+          stompClient = null;
+        }
+        activeMonitorCleanupRef.current = null;
+      };
+
+      const handleUpdate = (dto) => {
+        if (!dto || dto.jobUuid !== jobUuid || settled) return;
+        if (mountedRef.current && dto.status) {
+          setStepText(getFaceVerificationJobStatusLabel(dto.status));
+        }
+        if (TERMINAL_JOB_STATUSES.has(dto.status)) {
+          settled = true;
+          cleanup();
+          resolve(dto);
+        }
+      };
+
+      activeMonitorCleanupRef.current = () => {
+        if (!settled) {
+          settled = true;
+          cleanup();
+          resolve(null);
+        }
+      };
+
+      slowTimerId = setTimeout(() => {
+        if (!settled && mountedRef.current) {
+          setSlowQueueNotice(true);
+        }
+      }, 5000);
+
+      if (user?.id) {
+        try {
+          stompClient = new Client({
+            webSocketFactory: () => new SockJS('/ws-attendance'),
+            reconnectDelay: 3000,
+            heartbeatIncoming: 4000,
+            heartbeatOutgoing: 4000,
+            onConnect: () => {
+              stompClient?.subscribe(`/topic/attendance-verification/${user.id}`, (msg) => {
+                if (!msg?.body) return;
+                try {
+                  handleUpdate(JSON.parse(msg.body));
+                } catch {
+                  // ignore malformed JSON
+                }
+              });
+            },
+          });
+          stompClient.activate();
+        } catch (wsErr) {
+          console.warn('WebSocket setup skipped, using polling fallback:', wsErr);
+        }
+      }
+
+      const pollOnce = async () => {
+        if (settled) return;
+        try {
+          const statusDto = await attendanceApi.getVerificationJob(jobUuid);
+          handleUpdate(statusDto);
+        } catch {
+          // keep retrying until terminal or unmount
+        }
+      };
+
+      pollOnce();
+      pollIntervalId = setInterval(pollOnce, 1000);
+    });
 
   // 4. Thực hiện kiểm tra FIQA, chụp 3-frame buffer và gọi API
   const handleVerify = async () => {
@@ -161,6 +331,8 @@ export const FaceCamera = ({ mode = 'check-in', actionTitle, onSuccess, selected
       return;
     }
     setIsProcessing(true);
+    setSlowQueueNotice(false);
+    setQueuedMeta(null);
     setVerdict(null);
 
     try {
@@ -173,7 +345,6 @@ export const FaceCamera = ({ mode = 'check-in', actionTitle, onSuccess, selected
           title: 'Lỗi Camera',
           message: 'Không thể chụp ảnh từ Camera. Vui lòng thử lại!',
         });
-        setIsProcessing(false);
         return;
       }
 
@@ -184,15 +355,14 @@ export const FaceCamera = ({ mode = 'check-in', actionTitle, onSuccess, selected
           title: 'Chất Lượng Ảnh Chưa Đạt',
           message: quality.reason,
         });
-        setIsProcessing(false);
         return;
       }
 
-      // BƯỚC 2: Thu thập 3 frame buffer cách nhau 250ms
+      // BƯỚC 2: Thu thập 3 frame buffer cách nhau 150ms
       const frames = [initialFrame.dataUrl];
       for (let i = 2; i <= 3; i++) {
         setStepText(`Đang chụp ảnh mẫu (${i}/3)...`);
-        await new Promise((r) => setTimeout(r, 250));
+        await new Promise((r) => setTimeout(r, 150));
         const f = captureFrame();
         if (f) frames.push(f.dataUrl);
       }
@@ -203,11 +373,10 @@ export const FaceCamera = ({ mode = 'check-in', actionTitle, onSuccess, selected
           title: 'Lỗi Camera',
           message: 'Không thể chụp ảnh từ Camera. Vui lòng thử lại!',
         });
-        setIsProcessing(false);
         return;
       }
 
-      setStepText('Đang xác thực liveness & nhận diện khuôn mặt (Single-Pass)...');
+      setStepText('Đang gửi yêu cầu xác thực khuôn mặt...');
 
       const payload = {
         frames,
@@ -216,12 +385,29 @@ export const FaceCamera = ({ mode = 'check-in', actionTitle, onSuccess, selected
         latitude: gps?.latitude || null,
         longitude: gps?.longitude || null,
       };
+      const requestConfig = {
+        headers: { 'X-Idempotency-Key': createIdempotencyKey() },
+      };
 
-      let res;
-      if (mode === 'check-in') {
-        res = await attendanceApi.checkIn(payload);
-      } else {
-        res = await attendanceApi.checkOut(payload);
+      const res = mode === 'check-in'
+        ? await attendanceApi.checkIn(payload, requestConfig)
+        : await attendanceApi.checkOut(payload, requestConfig);
+
+      if (res && typeof res === 'object' && res.jobUuid) {
+        setQueuedMeta({
+          jobUuid: res.jobUuid,
+          capturedAt: res.capturedAt,
+        });
+        setStepText(getFaceVerificationJobStatusLabel(res.status || 'PENDING_PUBLISH'));
+        const finalStatus = await waitForVerificationResult(res.jobUuid);
+        if (!mountedRef.current || !finalStatus) return;
+
+        const nextVerdict = buildAsyncVerdict(finalStatus, mode);
+        setVerdict(nextVerdict);
+        if (nextVerdict.type === 'success' && onSuccess) {
+          onSuccess();
+        }
+        return;
       }
 
       setVerdict({
@@ -289,8 +475,11 @@ export const FaceCamera = ({ mode = 'check-in', actionTitle, onSuccess, selected
         });
       }
     } finally {
-      setIsProcessing(false);
-      setStepText('');
+      if (mountedRef.current) {
+        setIsProcessing(false);
+        setStepText('');
+        setSlowQueueNotice(false);
+      }
     }
   };
 
@@ -358,10 +547,20 @@ export const FaceCamera = ({ mode = 'check-in', actionTitle, onSuccess, selected
 
             {/* Processing Banner với Laser Scanner */}
             {isProcessing && (
-              <div className="absolute inset-0 bg-slate-950/70 backdrop-blur-xs flex flex-col items-center justify-center text-white space-y-3 p-4">
+              <div className="absolute inset-0 bg-slate-950/75 backdrop-blur-xs flex flex-col items-center justify-center text-white space-y-2.5 p-4">
                 <div className="w-12 h-12 border-3 border-indigo-400 border-t-transparent rounded-full animate-spin" />
                 <div className="text-sm font-semibold tracking-wide text-center">{stepText}</div>
-                <div className="text-xs text-slate-400">Vui lòng giữ nguyên khuôn mặt trước camera</div>
+                {queuedMeta?.capturedAt && (
+                  <div className="inline-flex items-center gap-1.5 rounded-full bg-slate-800/90 px-3 py-1 text-xs text-indigo-200 border border-indigo-500/30">
+                    <Clock size={12} />
+                    <span>Đã chốt giờ bấm: {formatCapturedTime(queuedMeta.capturedAt)}</span>
+                  </div>
+                )}
+                <div className="text-xs text-slate-300 text-center max-w-xs">
+                  {slowQueueNotice
+                    ? 'Hệ thống AI đang xử lý hàng đợi, kết quả sẽ tự động cập nhật theo đúng giờ bạn đã bấm.'
+                    : 'Vui lòng giữ nguyên khuôn mặt trước camera'}
+                </div>
               </div>
             )}
           </>

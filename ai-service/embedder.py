@@ -139,6 +139,13 @@ class FaceEmbedder(abc.ABC):
         """Do dai chieu cua vector embedding (128 hoac 512)."""
         pass
 
+    def embed_batch(
+        self,
+        items: list[Tuple[np.ndarray, Tuple[int, int, int, int], Optional[np.ndarray]]],
+    ) -> list[np.ndarray]:
+        """Trich xuat nhieu khuon mat; mac dinh fallback tuan tu tung anh."""
+        return [self.embed(img, loc, landmarks=lm) for (img, loc, lm) in items]
+
 
 class DlibEmbedder(FaceEmbedder):
     """Baseline Engine: Su dung mo hinh dlib ResNet-34 sinh vector 128 chieu."""
@@ -188,13 +195,24 @@ class ArcFaceEmbedder(FaceEmbedder):
         self._output_name = None
 
         if os.path.exists(self._model_path):
-            import onnxruntime as ort
-            self._session = ort.InferenceSession(self._model_path, providers=["CPUExecutionProvider"])
+            from liveness import build_onnx_session
+            self._session = build_onnx_session(self._model_path)
             self._input_name = self._session.get_inputs()[0].name
             self._output_name = self._session.get_outputs()[0].name
             logger.info("Initialized ArcFaceEmbedder from %s (512-D, tolerance=%.2f)", self._model_path, self._tolerance)
         else:
             logger.warning("ArcFace model not found at %s. ArcFaceEmbedder will fallback or raise on embed().", self._model_path)
+
+    def _preprocess_aligned(
+        self,
+        image_np: np.ndarray,
+        location: Tuple[int, int, int, int],
+        landmarks: Optional[np.ndarray] = None,
+    ) -> np.ndarray:
+        pil_img = align_face_112(image_np, location, landmarks=landmarks)
+        img_data = np.asarray(pil_img, dtype=np.float32)
+        img_data = (img_data - 127.5) / 127.5
+        return np.transpose(img_data, (2, 0, 1))
 
     def embed(
         self,
@@ -205,14 +223,7 @@ class ArcFaceEmbedder(FaceEmbedder):
         if self._session is None:
             raise FileNotFoundError(f"Chua nap duoc mo hinh ArcFace tai: {self._model_path}")
 
-        pil_img = align_face_112(image_np, location, landmarks=landmarks)
-
-        # InsightFace w600k_mbf.onnx expects RGB (swapRB=True), (X - 127.5) / 127.5, NCHW
-        img_data = np.asarray(pil_img, dtype=np.float32)
-        img_data = (img_data - 127.5) / 127.5
-        img_data = np.transpose(img_data, (2, 0, 1))
-        img_data = np.expand_dims(img_data, axis=0)
-
+        img_data = np.expand_dims(self._preprocess_aligned(image_np, location, landmarks=landmarks), axis=0)
         outputs = self._session.run([self._output_name], {self._input_name: img_data})
         embedding = outputs[0][0].astype(np.float64)
 
@@ -221,6 +232,35 @@ class ArcFaceEmbedder(FaceEmbedder):
             embedding = embedding / norm
 
         return embedding
+
+    def embed_batch(
+        self,
+        items: list[Tuple[np.ndarray, Tuple[int, int, int, int], Optional[np.ndarray]]],
+    ) -> list[np.ndarray]:
+        if not items:
+            return []
+        if self._session is None:
+            raise FileNotFoundError(f"Chua nap duoc mo hinh ArcFace tai: {self._model_path}")
+        if len(items) == 1:
+            return [self.embed(items[0][0], items[0][1], landmarks=items[0][2])]
+
+        batch_dim = self._session.get_inputs()[0].shape[0]
+        if isinstance(batch_dim, int) and batch_dim == 1:
+            return [self.embed(img, loc, landmarks=lm) for (img, loc, lm) in items]
+
+        tensors = np.stack(
+            [self._preprocess_aligned(img, loc, landmarks=lm) for (img, loc, lm) in items],
+            axis=0,
+        ).astype(np.float32)
+        outputs = self._session.run([self._output_name], {self._input_name: tensors})[0]
+        result: list[np.ndarray] = []
+        for row in outputs:
+            vec = row.astype(np.float64)
+            norm = np.linalg.norm(vec)
+            if norm > 0:
+                vec = vec / norm
+            result.append(vec)
+        return result
 
     def compute_distance(self, embedding1: np.ndarray, embedding2: np.ndarray) -> float:
         # Khoang cach Cosine: d = 1.0 - cos_sim

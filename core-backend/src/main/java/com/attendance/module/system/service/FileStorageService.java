@@ -183,6 +183,75 @@ public class FileStorageService {
         }
     }
 
+    public String saveVerificationFrame(String jobUuid, int frameIndex, String imageBase64) {
+        if (imageBase64 == null || imageBase64.isEmpty() || jobUuid == null || jobUuid.isBlank()) {
+            return null;
+        }
+        String objectPath = "verification-jobs/" + jobUuid + "/f" + frameIndex + ".jpg";
+        try {
+            String[] parts = imageBase64.split(",");
+            String imageString = parts.length > 1 ? parts[1] : parts[0];
+            byte[] imageBytes = Base64.getDecoder().decode(imageString);
+            if ("minio".equalsIgnoreCase(storageType) && minioClient != null) {
+                try (InputStream stream = new ByteArrayInputStream(imageBytes)) {
+                    minioClient.putObject(
+                            PutObjectArgs.builder()
+                                    .bucket(minioBucketName)
+                                    .object(objectPath)
+                                    .stream(stream, imageBytes.length, -1)
+                                    .contentType("image/jpeg")
+                                    .build()
+                    );
+                }
+                return objectPath;
+            }
+            if (cloudinary != null) {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> uploadResult = cloudinary.uploader().upload(imageBytes, ObjectUtils.asMap(
+                        "folder", "attendance-system/verification-jobs/" + jobUuid,
+                        "public_id", "f" + frameIndex
+                ));
+                return uploadResult.get("secure_url").toString();
+            }
+            return objectPath;
+        } catch (Exception e) {
+            log.error("Failed to store verification frame {}: {}", objectPath, e.getMessage(), e);
+            return null;
+        }
+    }
+
+    public String buildObjectUrl(String objectKeyOrUrl) {
+        if (objectKeyOrUrl == null || objectKeyOrUrl.isBlank()) {
+            return null;
+        }
+        if (objectKeyOrUrl.startsWith("http://") || objectKeyOrUrl.startsWith("https://")) {
+            return objectKeyOrUrl;
+        }
+        return trimTrailingSlash(minioExternalEndpoint) + "/" + minioBucketName + "/" + objectKeyOrUrl;
+    }
+
+    public void deleteObjectByKey(String objectKeyOrUrl) {
+        if (objectKeyOrUrl == null || objectKeyOrUrl.isBlank()) {
+            return;
+        }
+        if (objectKeyOrUrl.startsWith("http://") || objectKeyOrUrl.startsWith("https://")) {
+            deleteFile(objectKeyOrUrl);
+            return;
+        }
+        try {
+            if (minioClient != null) {
+                minioClient.removeObject(
+                        RemoveObjectArgs.builder()
+                                .bucket(minioBucketName)
+                                .object(objectKeyOrUrl)
+                                .build()
+                );
+            }
+        } catch (Exception e) {
+            log.warn("Failed to remove verification frame {}: {}", objectKeyOrUrl, e.getMessage());
+        }
+    }
+
     private String trimTrailingSlash(String value) {
         if (value == null || value.isBlank()) {
             return "http://localhost:9000";

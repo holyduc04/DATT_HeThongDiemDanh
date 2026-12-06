@@ -1,5 +1,14 @@
 # Changelog
 
+2026-12-06 ; Feat - Kiến trúc hàng đợi xác thực khuôn mặt bất đồng bộ 11 thành phần (RabbitMQ + MinIO Claim-Check + Outbox/Inbox)
+
+#### Mô tả:
+- Bổ sung dịch vụ `rabbitmq` (`rabbitmq:3.13-management-alpine`) và worker tách biệt `ai-verify-worker` (`python worker.py`) vào `docker-compose.yml`, cùng các biến cấu hình thread ONNX (`AI_ONNX_INTRA_THREADS=2`, `AI_ONNX_INTER_THREADS=1`), kích thước đầu vào SCRFD (`AI_DETECTOR_INPUT_SIZE=320`) và hàng đợi (`AI_VERIFY_ASYNC_ENABLED=false` mặc định, RabbitMQ queues `verify.request.q`, `verify.result.q`, `verify.dlq.q`) trong `.env.example`.
+- Thiết kế kiến trúc đơn nhiệm 11 thành phần từ Frontend → `AttendanceIntakeService` (`202 Accepted` chốt giờ `capturedAt`, nối CHECK-IN/CHECK-OUT theo `attendance_id`) → `OutboxPublisherJob` → `ai-verify-worker` (pipeline 2 tầng + Early Breaker) → `ResultInboxConsumer` → `AttendanceApplyJob` → `VerificationNotifier` (WebSocket STOMP `/topic/attendance-verification/{userId}`) + DLQ, phục hồi job kẹt, dọn ảnh MinIO theo TTL và màn hình Quản trị (`AdminAttendance` / `VerificationQueuePanel`) duyệt/chạy lại khi có sự cố AI.
+- Đồng bộ lại hợp đồng `openapi.json` và `openapi.yaml` ở thư mục gốc từ `core-backend`.
+
+---
+
 2026-12-06 ; Config - Đồng bộ cấu hình số chiều embedding khuôn mặt (`AI_FACE_ALLOWED_DIMENSIONS`) qua `.env`/Docker
 
 #### Mô tả:

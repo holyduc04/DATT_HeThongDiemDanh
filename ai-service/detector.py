@@ -77,7 +77,8 @@ class SCRFDDetector:
         if not os.path.exists(self.model_path):
             raise FileNotFoundError(f"SCRFD model not found: {self.model_path}")
 
-        self.session = ort.InferenceSession(self.model_path, providers=["CPUExecutionProvider"])
+        from liveness import build_onnx_session
+        self.session = build_onnx_session(self.model_path)
         self.input_name = self.session.get_inputs()[0].name
         self.output_names = [o.name for o in self.session.get_outputs()]
         if len(self.output_names) != 9:

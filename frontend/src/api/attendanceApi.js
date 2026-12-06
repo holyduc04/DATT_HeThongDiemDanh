@@ -1,8 +1,15 @@
 import axiosClient from './axiosClient';
 
 export const attendanceApi = {
-  checkIn: (payload) => axiosClient.post('/attendance/face-check-in', payload),
-  checkOut: (payload) => axiosClient.post('/attendance/face-check-out', payload),
+  checkIn: (payload, config = {}) => axiosClient.post('/attendance/face-check-in', payload, config),
+  checkOut: (payload, config = {}) => axiosClient.post('/attendance/face-check-out', payload, config),
+  getVerificationJob: (jobUuid) => axiosClient.get(`/attendance/verification-jobs/${jobUuid}`),
+  getAdminVerificationJobs: (params = {}) => axiosClient.get('/admin/verification-jobs', { params }),
+  retryVerificationJob: (jobUuid) => axiosClient.post(`/admin/verification-jobs/${jobUuid}/retry`),
+  manualApproveVerificationJob: (jobUuid, reason) =>
+    axiosClient.post(`/admin/verification-jobs/${jobUuid}/manual-approve`, { reason }),
+  manualRejectVerificationJob: (jobUuid, reason) =>
+    axiosClient.post(`/admin/verification-jobs/${jobUuid}/manual-reject`, { reason }),
   remoteCheckIn: (payload) => axiosClient.post('/attendance/remote-check-in', payload),
   checkStatus: () => axiosClient.get('/attendance/check-status'),
   manualCheckout: (id) => axiosClient.post(`/attendance/manual-checkout/${id}`),

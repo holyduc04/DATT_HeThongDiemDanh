@@ -25,15 +25,28 @@ CROP_SIZE = 80
 _session = None
 
 
+def build_onnx_session(model_path: str):
+    """Tạo ONNXRuntime InferenceSession có ghim thread CPU qua env để tránh thrashing lúc cao tải."""
+    import onnxruntime as ort
+
+    opts = ort.SessionOptions()
+    intra = int(os.getenv("AI_ONNX_INTRA_THREADS", "2"))
+    inter = int(os.getenv("AI_ONNX_INTER_THREADS", "1"))
+    if intra > 0:
+        opts.intra_op_num_threads = intra
+    if inter > 0:
+        opts.inter_op_num_threads = inter
+    opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+    return ort.InferenceSession(model_path, sess_options=opts, providers=["CPUExecutionProvider"])
+
+
 def get_session():
     """Lazy-load onnx session (model ~1.7MB, load 1 lan duy nhat)."""
     global _session
     if _session is None:
-        import onnxruntime as ort
-
         if not os.path.exists(MODEL_PATH):
             raise FileNotFoundError(f"Liveness model not found: {MODEL_PATH}")
-        _session = ort.InferenceSession(MODEL_PATH, providers=["CPUExecutionProvider"])
+        _session = build_onnx_session(MODEL_PATH)
         logger.info("Liveness model loaded: %s", MODEL_PATH)
     return _session
 

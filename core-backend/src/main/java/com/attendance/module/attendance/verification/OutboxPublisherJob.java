@@ -1,0 +1,121 @@
+package com.attendance.module.attendance.verification;
+
+import com.attendance.enums.FaceVerificationDeliveryStatus;
+import com.attendance.enums.FaceVerificationJobStatus;
+import com.attendance.enums.FaceVerificationMessageDirection;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.amqp.core.MessageDeliveryMode;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.util.List;
+
+/**
+ * Mắt xích #3: CHỈ đọc outbox PENDING và đẩy message vào verify.request.q.
+ */
+@Slf4j
+@Component
+@RequiredArgsConstructor
+public class OutboxPublisherJob {
+
+    private final FaceVerificationMessageRepository messageRepository;
+    private final FaceVerificationJobRepository jobRepository;
+    private final VerificationNotifier notifier;
+
+    @Autowired(required = false)
+    private RabbitTemplate rabbitTemplate;
+
+    @Value("${attendance.ai.verify-async-enabled:false}")
+    private boolean verifyAsyncEnabled = false;
+
+    @Value("${attendance.ai.queue.request:verify.request.q}")
+    private String requestQueueName = "verify.request.q";
+
+    @Value("${attendance.ai.verify.max-publish-attempts:5}")
+    private int maxPublishAttempts = 5;
+
+    @Scheduled(fixedDelay = 3000)
+    @Transactional
+    public void scheduledFlush() {
+        if (!verifyAsyncEnabled) {
+            return;
+        }
+        publishPendingMessages();
+    }
+
+    @Transactional
+    public void publishPendingMessages() {
+        if (rabbitTemplate == null) {
+            return;
+        }
+        List<FaceVerificationMessage> pending = messageRepository.findByDirectionAndDeliveryStatusOrderByCreatedAtAsc(
+                FaceVerificationMessageDirection.OUTBOX_REQUEST,
+                FaceVerificationDeliveryStatus.PENDING,
+                PageRequest.of(0, 50));
+        for (FaceVerificationMessage msg : pending) {
+            publishSingle(msg);
+        }
+    }
+
+    private void publishSingle(FaceVerificationMessage msg) {
+        FaceVerificationJob job = jobRepository.findById(msg.getJobId()).orElse(null);
+        if (job == null) {
+            msg.setDeliveryStatus(FaceVerificationDeliveryStatus.FAILED);
+            msg.setErrorDetail("Job not found");
+            messageRepository.save(msg);
+            return;
+        }
+        try {
+            byte[] body = msg.getPayloadJson().getBytes(StandardCharsets.UTF_8);
+            rabbitTemplate.send("", requestQueueName,
+                    org.springframework.amqp.core.MessageBuilder.withBody(body)
+                            .setDeliveryMode(MessageDeliveryMode.PERSISTENT)
+                            .setContentType("application/json")
+                            .setMessageId(msg.getMessageId())
+                            .setCorrelationId(job.getJobUuid())
+                            .build());
+
+            LocalDateTime now = LocalDateTime.now();
+            msg.setDeliveryStatus(FaceVerificationDeliveryStatus.PUBLISHED);
+            msg.setProcessedAt(now);
+            messageRepository.save(msg);
+
+            job.setPublishAttempts(job.getPublishAttempts() + 1);
+            job.setPublishedAt(now);
+            if (job.getStatus() == FaceVerificationJobStatus.PENDING_PUBLISH) {
+                job.setStatus(FaceVerificationJobStatus.QUEUED);
+            }
+            jobRepository.save(job);
+        } catch (Exception ex) {
+            int attempts = job.getPublishAttempts() + 1;
+            job.setPublishAttempts(attempts);
+            if (attempts >= maxPublishAttempts) {
+                msg.setDeliveryStatus(FaceVerificationDeliveryStatus.FAILED);
+                msg.setErrorDetail(truncate(ex.getMessage(), 450));
+                messageRepository.save(msg);
+
+                job.setStatus(FaceVerificationJobStatus.FAILED_SYSTEM);
+                job.setVerifyResultCode("BROKER_ERROR");
+                job.setErrorMessage("Không thể đẩy yêu cầu vào hàng đợi xác thực.");
+                jobRepository.save(job);
+                notifier.notifyUser(job, null);
+            } else {
+                jobRepository.save(job);
+            }
+            log.warn("Outbox publish failed for job={} attempt={}: {}", job.getJobUuid(), attempts, ex.getMessage());
+        }
+    }
+
+    private String truncate(String s, int max) {
+        if (s == null) return null;
+        return s.length() <= max ? s : s.substring(0, max);
+    }
+}

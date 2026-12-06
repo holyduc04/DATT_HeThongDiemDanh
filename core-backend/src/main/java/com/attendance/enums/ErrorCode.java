@@ -51,6 +51,8 @@ public enum ErrorCode {
     AI_SERVICE_UNAVAILABLE("ATT_007", "Dịch vụ AI nhận diện khuôn mặt tạm thời mất kết nối.", HttpStatus.SERVICE_UNAVAILABLE),
     OUT_OF_GEOFENCE("ATT_008", "Vị trí của bạn nằm ngoài bán kính cho phép của cơ quan.", HttpStatus.BAD_REQUEST),
     GPS_INVALID("ATT_009", "Tọa độ GPS không hợp lệ hoặc thiết bị chưa cấp quyền vị trí.", HttpStatus.BAD_REQUEST),
+    VERIFICATION_JOB_NOT_FOUND("ATT_016", "Không tìm thấy phiên xác thực khuôn mặt.", HttpStatus.NOT_FOUND),
+    VERIFICATION_JOB_IN_PROGRESS("ATT_017", "Yêu cầu chấm công cho ca này đang được xác thực, vui lòng đợi hoàn tất.", HttpStatus.CONFLICT),
     ATTENDANCE_ALREADY_CHECKED_IN("ATT_010", "Hôm nay bạn đã check-in rồi.", HttpStatus.BAD_REQUEST),
     ATT_ALREADY_CHECKED_IN("ATT_010", "Hôm nay bạn đã check-in rồi.", HttpStatus.BAD_REQUEST),
     ATTENDANCE_NOT_CHECKED_IN("ATT_011", "Bạn chưa thực hiện check-in ca hôm nay.", HttpStatus.BAD_REQUEST),

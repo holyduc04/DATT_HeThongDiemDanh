@@ -357,6 +357,39 @@ const OVERTIME_DAY_TYPE_LABELS = {
   WORKDAY: 'Ngày làm việc', REST_DAY: 'Ngày nghỉ hằng tuần', HOLIDAY: 'Ngày lễ, tết',
 };
 
+const FACE_VERIFICATION_JOB_STATUS_LABELS = {
+  PENDING_PUBLISH: 'Đang chờ xếp hàng',
+  QUEUED: 'Đang trong hàng đợi AI',
+  PROCESSING: 'AI đang xác thực',
+  VERIFIED_MATCH: 'Khớp khuôn mặt (đang ghi sổ)',
+  APPLIED: 'Đã ghi nhận chấm công',
+  FAILED_VERIFY: 'Không khớp khuôn mặt',
+  SPOOF_REJECTED: 'Cảnh báo giả mạo',
+  FAILED_SYSTEM: 'Lỗi hệ thống AI',
+  MANUALLY_OVERRIDDEN: 'Admin đã xử lý thủ công',
+};
+
+const FACE_VERIFY_RESULT_LABELS = {
+  MATCH: 'Khớp khuôn mặt',
+  MISMATCH: 'Khuôn mặt không khớp',
+  SPOOF: 'Phát hiện giả mạo',
+  OCCLUDED: 'Khuôn mặt bị che khuất',
+  NO_FACE: 'Không tìm thấy khuôn mặt',
+  MULTI_FACE: 'Nhiều khuôn mặt trong khung hình',
+  SYSTEM_ERROR: 'Lỗi xử lý AI',
+};
+
+const FACE_REVIEW_ACTION_LABELS = {
+  RETRY: 'Chạy lại xác thực',
+  MANUAL_APPROVE: 'Duyệt thủ công',
+  MANUAL_REJECT: 'Từ chối thủ công',
+};
+
+const FACE_EVENT_TYPE_LABELS = {
+  CHECK_IN: 'Vào ca (Check-in)',
+  CHECK_OUT: 'Tan ca (Check-out)',
+};
+
 const labelFrom = (labels, value) => labels[value] || 'Chưa xác định';
 
 export const getRoleLabel = (value) => labelFrom(ROLE_LABELS, value);
@@ -411,6 +444,11 @@ export const getOvertimeTimeBandLabel = (value) => labelFrom(OVERTIME_TIME_BAND_
 export const OVERTIME_TIME_BAND_OPTIONS = Object.entries(OVERTIME_TIME_BAND_LABELS).map(([value, label]) => ({ value, label }));
 export const getOvertimeDayTypeLabel = (value) => labelFrom(OVERTIME_DAY_TYPE_LABELS, value);
 export const OVERTIME_DAY_TYPE_OPTIONS = Object.entries(OVERTIME_DAY_TYPE_LABELS).map(([value, label]) => ({ value, label }));
+export const getFaceVerificationJobStatusLabel = (value) => labelFrom(FACE_VERIFICATION_JOB_STATUS_LABELS, value);
+export const FACE_VERIFICATION_JOB_STATUS_OPTIONS = Object.entries(FACE_VERIFICATION_JOB_STATUS_LABELS).map(([value, label]) => ({ value, label }));
+export const getFaceVerifyResultLabel = (value) => labelFrom(FACE_VERIFY_RESULT_LABELS, value);
+export const getFaceReviewActionLabel = (value) => labelFrom(FACE_REVIEW_ACTION_LABELS, value);
+export const getFaceEventTypeLabel = (value) => labelFrom(FACE_EVENT_TYPE_LABELS, value);
 export const getDisbursementStatusLabel = (value) => labelFrom(DISBURSEMENT_STATUS_LABELS, value);
 export const getDisbursementItemStatusLabel = (value) => labelFrom(DISBURSEMENT_ITEM_STATUS_LABELS, value);
 export const getServiceStatusLabel = (value) => labelFrom(SERVICE_STATUS_LABELS, value);

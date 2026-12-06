@@ -1,5 +1,26 @@
 # Core Backend Changelog
 
+2026-12-06 ; Fix - Sửa lỗi Flyway `V98`, `V105` và `V106` khi migrate trên MySQL 8 dữ liệu thực tế
+
+#### Mô tả:
+- [V98__normalize_audit_logs_and_merge_bank_configs.sql](core-backend/src/main/resources/db/migration/V98__normalize_audit_logs_and_merge_bank_configs.sql): ép cùng `COLLATE utf8mb4_unicode_ci` cho `a.performed_by_label` và `u.email` trong lệnh backfill `audit_logs`, tránh lỗi `1267 Illegal mix of collations`.
+- [V105__role_domain_foundation.sql](core-backend/src/main/resources/db/migration/V105__role_domain_foundation.sql): bọc `ALTER TABLE user_roles ADD COLUMN level` + `chk_user_role_level` vào stored procedure kiểm tra `INFORMATION_SCHEMA` (idempotent khi chạy lại) và đổi `default_role` của `HR_SPECIALIST`, `PAYROLL_SPECIALIST`, `INTERN` từ `ROLE_STAFF` sang `ROLE_EMPLOYEE` để khớp constraint `chk_job_title_role`.
+- [V106__snapshot_assignment_domain_and_allowance_domain.sql](core-backend/src/main/resources/db/migration/V106__snapshot_assignment_domain_and_allowance_domain.sql): chuyển backfill `employment_assignment_versions.domain` sang `LEFT JOIN` với fallback `'GENERAL'` cho các bản ghi `ROLE_DIRECTOR` có `department_id IS NULL`.
+- Xác nhận toàn bộ chuỗi migration `V98–V108` đạt `success = 1`, sinh đủ `face_verification_jobs` & `face_verification_messages`, và `attendance-core-backend` khởi động thành công cùng Docker stack.
+
+---
+
+2026-12-06 ; Feat - Kiến trúc hàng đợi xác thực khuôn mặt bất đồng bộ (Flyway `V108`, Outbox/Inbox, Admin Retry/Manual Review)
+
+#### Mô tả:
+- Thêm `spring-boot-starter-amqp` vào `pom.xml`, cấu hình RabbitMQ và cờ bật/tắt `attendance.ai.verify-async-enabled` (mặc định `false`, tắt `RabbitAutoConfiguration` trong `application-test.yml`), bổ sung `ErrorCode.VERIFICATION_JOB_NOT_FOUND` (`ATT_016`) và `VERIFICATION_JOB_IN_PROGRESS` (`ATT_017`), mở CORS header `X-Idempotency-Key` và matcher `/api/v1/attendance/verification-jobs/**`, `/api/v1/admin/verification-jobs/**` trong `SecurityConfig`.
+- Bổ sung migration [V108__create_face_verification_queue_tables.sql](core-backend/src/main/resources/db/migration/V108__create_face_verification_queue_tables.sql) tạo `face_verification_jobs` (gắn `UNIQUE(attendance_id, event_type)` và `UNIQUE(attendance_log_id)` nối chặt cặp Check-in / Check-out) và `face_verification_messages` (`OUTBOX_REQUEST`, `INBOX_RESULT`, `DEAD_LETTER`).
+- Triển khai các thành phần đơn nhiệm trong gói `com.attendance.module.attendance.verification`: `AttendanceIntakeService` (`202 Accepted` với `capturedAt`, chống checkout khi check-in chưa `APPLIED`), `OutboxPublisherJob`, `ResultInboxConsumer`, `AttendanceApplyJob` (chạy batch theo `captured_at ASC` gọi `saveCheckInAt`/`saveCheckOutAt` giữ nguyên giờ bấm gốc trên `AttendanceService`), `VerificationNotifier` (`/topic/attendance-verification/{userId}`), `DeadLetterConsumer`, `StuckJobRecoveryJob`, `FrameCleanupJob`, `AdminVerificationReviewService` & `AdminVerificationJobController` (`GET /api/v1/admin/verification-jobs`, `retry`, `manual-approve`, `manual-reject` có kiểm soát `DataScopeService`, chặn tự duyệt, khóa công `TimesheetRequestGateService` và ghi `AuditLogService`).
+- Cập nhật `CheckInController` hỗ trợ luồng đồng bộ/bất đồng bộ theo cờ `AI_VERIFY_ASYNC_ENABLED` và thêm `GET /api/v1/attendance/verification-jobs/{jobUuid}`, bổ sung `saveVerificationFrame`/`buildObjectUrl`/`deleteObjectByKey` trên `FileStorageService` và `verifyBatch` trên `FaceAiClient`.
+- Thêm bộ test `AttendanceIntakeServiceTest`, `VerificationPipelineJobsTest`, `AdminVerificationReviewServiceTest` và chạy toàn bộ suite `mvn clean test` (367 tests run, 0 failures, 0 errors; 1 pre-existing skipped ở `DemoDataResetHarnessTest`), sinh lại `openapi.{json,yaml}`.
+
+---
+
 2026-12-06 ; Fix - Đọc danh sách số chiều embedding khuôn mặt hợp lệ từ `attendance.ai.allowed-face-dimensions` / `AI_FACE_ALLOWED_DIMENSIONS`
 
 #### Mô tả:

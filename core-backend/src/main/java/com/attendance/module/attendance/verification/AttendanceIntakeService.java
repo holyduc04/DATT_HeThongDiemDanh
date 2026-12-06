@@ -1,0 +1,269 @@
+package com.attendance.module.attendance.verification;
+
+import com.attendance.enums.*;
+import com.attendance.exception.AppException;
+import com.attendance.module.attendance.model.Attendance;
+import com.attendance.module.attendance.repository.AttendanceRepository;
+import com.attendance.module.attendance.service.AttendanceService;
+import com.attendance.module.attendance.service.LocationService;
+import com.attendance.module.attendance.statemachine.AttendanceContext;
+import com.attendance.module.attendance.statemachine.AttendanceStateFactory;
+import com.attendance.module.auth.model.User;
+import com.attendance.module.schedule.model.Shift;
+import com.attendance.module.system.service.FileStorageService;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.sql.Date;
+import java.time.LocalDateTime;
+import java.util.*;
+
+/**
+ * Mắt xích #2: Tiếp nhận yêu cầu Check-in/Check-out bất đồng bộ, khóa thứ tự ca,
+ * tải 3 frame lên MinIO (Claim-Check), ghi TX1 (Job PENDING_PUBLISH + Outbox PENDING) và trả ngay 202.
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class AttendanceIntakeService {
+
+    private static final List<FaceVerificationJobStatus> IN_FLIGHT_STATUSES = List.of(
+            FaceVerificationJobStatus.PENDING_PUBLISH,
+            FaceVerificationJobStatus.QUEUED,
+            FaceVerificationJobStatus.PROCESSING,
+            FaceVerificationJobStatus.VERIFIED_MATCH
+    );
+
+    private final FaceVerificationJobRepository jobRepository;
+    private final FaceVerificationMessageRepository messageRepository;
+    private final AttendanceRepository attendanceRepository;
+    private final AttendanceService attendanceService;
+    private final LocationService locationService;
+    private final AttendanceStateFactory attendanceStateFactory;
+    private final FileStorageService fileStorageService;
+    private final ObjectMapper objectMapper;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private OutboxPublisherJob outboxPublisherJob;
+
+    @Value("${attendance.ai.queue.request:verify.request.q}")
+    private String requestQueueName = "verify.request.q";
+
+    @Transactional
+    public VerificationDtos.VerificationJobStatusDto intake(
+            User user,
+            AttendanceLogEventType eventType,
+            Long requestedShiftId,
+            List<String> frames,
+            Double latitude,
+            Double longitude,
+            String idempotencyKeyHeader) {
+
+        if (user == null || user.getId() == null) {
+            throw new AppException(ErrorCode.UNAUTHENTICATED);
+        }
+        Map<String, String> gpsMap = new HashMap<>();
+        if (latitude != null) gpsMap.put("lat", String.valueOf(latitude));
+        if (longitude != null) gpsMap.put("lng", String.valueOf(longitude));
+        String gpsError = locationService.validateGps(gpsMap, eventType == AttendanceLogEventType.CHECK_OUT ? "Check-out" : "Check-in");
+        if (gpsError != null) {
+            throw new AppException(ErrorCode.OUT_OF_GEOFENCE, gpsError);
+        }
+
+        if (frames == null || frames.isEmpty()) {
+            throw new AppException(ErrorCode.FACE_IMAGE_MISSING);
+        }
+        if (frames.size() >= 3 && distinctFrameCount(frames) < 3) {
+            throw new AppException(ErrorCode.FACE_SPOOF_DETECTED,
+                    "Ảnh chấm công trùng lặp liên tiếp; vui lòng giữ camera trực tiếp trước mặt.");
+        }
+        if (user.getFaceEncoding() == null || user.getFaceEncoding().isBlank()) {
+            throw new AppException(ErrorCode.FACE_NOT_REGISTERED);
+        }
+
+        if (idempotencyKeyHeader != null && !idempotencyKeyHeader.isBlank()) {
+            Optional<FaceVerificationJob> existingByKey = jobRepository.findByIdempotencyKey(idempotencyKeyHeader.trim());
+            if (existingByKey.isPresent()) {
+                FaceVerificationJob found = existingByKey.get();
+                if (!found.getUserId().equals(user.getId())) {
+                    throw new AppException(ErrorCode.AUTH_FORBIDDEN);
+                }
+                return toAcceptedDto(found);
+            }
+        }
+
+        LocalDateTime capturedAt = LocalDateTime.now();
+        Date today = Date.valueOf(capturedAt.toLocalDate());
+        AttendanceContext attendanceContext = attendanceStateFactory.createContextForUser(user);
+        Long targetShiftId;
+        Date workDate = today;
+
+        if (eventType == AttendanceLogEventType.CHECK_IN) {
+            if (!attendanceContext.getCurrentState().canCheckIn()) {
+                throw new AppException(ErrorCode.INVALID_ATTENDANCE_STATE,
+                        String.format("Không thể Check-in! Trạng thái hiện tại: %s",
+                                attendanceContext.getCurrentState().getLifecycleState().getDescription()));
+            }
+            Shift shift = attendanceService.getScheduledShift(user, today, requestedShiftId);
+            targetShiftId = shift.getId();
+            Optional<Attendance> optAtt = attendanceRepository.findByUserIdAndDateAndShiftId(user.getId(), today, targetShiftId);
+            if (optAtt.isPresent() && optAtt.get().getStatus() != AttendanceStatus.REJECTED) {
+                throw new AppException(ErrorCode.INVALID_ATTENDANCE_STATE,
+                        "Ca này đã có bản ghi chấm công hoặc đơn từ xa đang chờ duyệt.");
+            }
+        } else {
+            // Chính sách chặt: CHECK_IN đang chờ trong queue thì chặn CHECK_OUT (409); cần CHECK_IN đã APPLIED.
+            Optional<Attendance> activeAtt = Optional.ofNullable(attendanceContext.getAttendance())
+                    .filter(a -> a.getCheckInTime() != null && a.getCheckOutTime() == null);
+            if (activeAtt.isEmpty() && requestedShiftId != null) {
+                boolean checkInInFlight = jobRepository.existsActiveJob(
+                        user.getId(), today, requestedShiftId, AttendanceLogEventType.CHECK_IN, IN_FLIGHT_STATUSES);
+                if (checkInInFlight) {
+                    throw new AppException(ErrorCode.VERIFICATION_JOB_IN_PROGRESS,
+                            "Lượt Check-in của ca này đang được xác thực, vui lòng đợi hoàn tất trước khi Check-out.");
+                }
+            }
+            if (!attendanceContext.getCurrentState().canCheckOut()) {
+                if (jobRepository.existsActiveJob(
+                        user.getId(), today, requestedShiftId != null ? requestedShiftId : 0L,
+                        AttendanceLogEventType.CHECK_IN, IN_FLIGHT_STATUSES)) {
+                    throw new AppException(ErrorCode.VERIFICATION_JOB_IN_PROGRESS,
+                            "Lượt Check-in đang được xác thực, vui lòng đợi hoàn tất trước khi Check-out.");
+                }
+                throw new AppException(ErrorCode.INVALID_ATTENDANCE_STATE,
+                        String.format("Không thể Check-out! Trạng thái hiện tại: %s",
+                                attendanceContext.getCurrentState().getLifecycleState().getDescription()));
+            }
+            Attendance att = attendanceContext.getAttendance();
+            targetShiftId = att != null && att.getShift() != null ? att.getShift().getId() : requestedShiftId;
+            if (att != null && att.getDate() != null) {
+                workDate = att.getDate();
+            }
+            if (targetShiftId == null) {
+                throw new AppException(ErrorCode.ATTENDANCE_NOT_CHECKED_IN);
+            }
+            if (jobRepository.existsActiveJob(
+                    user.getId(), workDate, targetShiftId, AttendanceLogEventType.CHECK_IN, IN_FLIGHT_STATUSES)) {
+                throw new AppException(ErrorCode.VERIFICATION_JOB_IN_PROGRESS,
+                        "Lượt Check-in của ca này đang được xác thực, vui lòng đợi hoàn tất trước khi Check-out.");
+            }
+        }
+
+        if (jobRepository.existsActiveJob(user.getId(), workDate, targetShiftId, eventType, IN_FLIGHT_STATUSES)) {
+            throw new AppException(ErrorCode.VERIFICATION_JOB_IN_PROGRESS);
+        }
+
+        String jobUuid = UUID.randomUUID().toString();
+        List<String> storedKeys = new ArrayList<>(frames.size());
+        for (int i = 0; i < frames.size(); i++) {
+            String key = fileStorageService.saveVerificationFrame(jobUuid, i, frames.get(i));
+            if (key == null) {
+                for (String uploaded : storedKeys) {
+                    fileStorageService.deleteObjectByKey(uploaded);
+                }
+                throw new AppException(ErrorCode.FILE_STORAGE_ERROR, "Không thể lưu ảnh tạm xác thực lên MinIO.");
+            }
+            storedKeys.add(key);
+        }
+
+        List<Double> knownEncoding;
+        String frameKeysJson;
+        String outboxPayloadJson;
+        String messageId = UUID.randomUUID().toString();
+        try {
+            knownEncoding = objectMapper.readValue(user.getFaceEncoding(), new TypeReference<>() {});
+            frameKeysJson = objectMapper.writeValueAsString(storedKeys);
+            Map<String, Object> outboxPayload = new LinkedHashMap<>();
+            outboxPayload.put("messageId", messageId);
+            outboxPayload.put("jobUuid", jobUuid);
+            outboxPayload.put("userId", user.getId());
+            outboxPayload.put("eventType", eventType.name());
+            outboxPayload.put("frameKeys", storedKeys);
+            outboxPayload.put("knownEncoding", knownEncoding);
+            outboxPayload.put("capturedAt", capturedAt.toString());
+            outboxPayloadJson = objectMapper.writeValueAsString(outboxPayload);
+        } catch (Exception e) {
+            throw new AppException(ErrorCode.INTERNAL_SERVER_ERROR, "Không thể chuẩn bị dữ liệu xác thực: " + e.getMessage());
+        }
+
+        String idempKey = (idempotencyKeyHeader != null && !idempotencyKeyHeader.isBlank())
+                ? idempotencyKeyHeader.trim()
+                : jobUuid;
+
+        FaceVerificationJob job = FaceVerificationJob.builder()
+                .jobUuid(jobUuid)
+                .idempotencyKey(idempKey)
+                .userId(user.getId())
+                .shiftId(targetShiftId)
+                .workDate(workDate)
+                .eventType(eventType)
+                .capturedAt(capturedAt)
+                .latitude(latitude)
+                .longitude(longitude)
+                .frameKeysJson(frameKeysJson)
+                .status(FaceVerificationJobStatus.PENDING_PUBLISH)
+                .build();
+        FaceVerificationJob savedJob = jobRepository.save(job);
+
+        FaceVerificationMessage outboxMsg = FaceVerificationMessage.builder()
+                .messageId(messageId)
+                .jobId(savedJob.getId())
+                .direction(FaceVerificationMessageDirection.OUTBOX_REQUEST)
+                .queueName(requestQueueName)
+                .deliveryStatus(FaceVerificationDeliveryStatus.PENDING)
+                .attemptNo(1)
+                .payloadJson(outboxPayloadJson)
+                .build();
+        messageRepository.save(outboxMsg);
+
+        if (outboxPublisherJob != null && TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    outboxPublisherJob.publishPendingMessages();
+                }
+            });
+        }
+
+        return toAcceptedDto(savedJob);
+    }
+
+    private VerificationDtos.VerificationJobStatusDto toAcceptedDto(FaceVerificationJob job) {
+        return new VerificationDtos.VerificationJobStatusDto(
+                job.getJobUuid(),
+                job.getStatus().name(),
+                job.getEventType().name(),
+                job.getVerifyResultCode(),
+                "Đã tiếp nhận yêu cầu chấm công, đang xác thực khuôn mặt...",
+                job.getCapturedAt(),
+                job.getAttendanceId(),
+                job.getAttendanceLogId(),
+                null,
+                null,
+                null
+        );
+    }
+
+    private int distinctFrameCount(List<String> frames) {
+        return (int) frames.stream().filter(Objects::nonNull)
+                .map(frame -> {
+                    try {
+                        return Arrays.toString(MessageDigest.getInstance("SHA-256")
+                                .digest(frame.getBytes(StandardCharsets.UTF_8)));
+                    } catch (Exception e) {
+                        return frame;
+                    }
+                })
+                .distinct()
+                .count();
+    }
+}
