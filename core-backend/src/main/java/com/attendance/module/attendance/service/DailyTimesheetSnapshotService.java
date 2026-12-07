@@ -202,17 +202,7 @@ public class DailyTimesheetSnapshotService {
                         ? List.of()
                         : dateSchedules;
                 if (effectiveSchedules.isEmpty() && workingDayService.isWorkingDay(date) && !holiday) {
-                    // Áp dụng tự động Ca hành chính chuẩn (08:00 - 17:00) khi nhân viên chưa có phân ca riêng
-                    Shift defaultShift = resolveDefaultStandardShift();
-                    if (defaultShift != null) {
-                        UserShiftSchedule fallbackSchedule = new UserShiftSchedule();
-                        fallbackSchedule.setUser(user);
-                        fallbackSchedule.setShift(defaultShift);
-                        fallbackSchedule.setScheduleDate(Date.valueOf(date));
-                        effectiveSchedules = List.of(fallbackSchedule);
-                    } else {
-                        throw invalid("Thiếu lịch phân ca của nhân viên #" + userId + " ngày " + date);
-                    }
+                    throw invalid("Thiếu lịch phân ca của nhân viên #" + userId + " ngày " + date);
                 }
                 if (effectiveSchedules.isEmpty() && !dateAttendances.isEmpty()) {
                     throw invalid("Có chấm công nhưng không có lịch phân ca của nhân viên #" + userId + " ngày " + date);
@@ -497,17 +487,6 @@ public class DailyTimesheetSnapshotService {
 
     private BigDecimal hours(long minutes) {
         return BigDecimal.valueOf(minutes).divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP);
-    }
-
-    private Shift resolveDefaultStandardShift() {
-        if (shiftRepository == null) {
-            return null;
-        }
-        return shiftRepository.findByShiftCode("CA_HANH_CHINH")
-                .orElseGet(() -> shiftRepository.findAll().stream()
-                        .filter(s -> s.getStatus() == AccountStatus.ACTIVE)
-                        .findFirst()
-                        .orElse(null));
     }
 
     private AppException invalid(String message) {

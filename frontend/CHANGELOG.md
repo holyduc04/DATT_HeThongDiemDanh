@@ -1,5 +1,13 @@
 # Frontend Changelog
 
+2026-12-07 ; Fix - Lọc bỏ ca ảo `isDefaultShift` tại màn hình Check-in (`EmployeeDashboard.jsx`)
+
+#### Mô tả:
+- Cập nhật [EmployeeDashboard.jsx](frontend/src/pages/employee/EmployeeDashboard.jsx): lọc bỏ các bản ghi `isDefaultShift` / `isDefault` từ `/schedules/my-calendar` để UI Check-in chỉ hiển thị ca được phân thật trong `user_shift_schedules`.
+- Kiểm thử `node --test src/utils/permissionPreview.test.mjs` (1/1 pass) và `npm run build` (`vite build` hoàn tất, 0 lỗi).
+
+---
+
 2026-12-06 ; Feat - Theo dõi xác thực khuôn mặt realtime (`FaceCamera`) và bảng quản trị hàng đợi AI (`VerificationQueuePanel`)
 
 #### Mô tả:

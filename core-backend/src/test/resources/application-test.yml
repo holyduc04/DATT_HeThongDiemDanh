@@ -17,3 +17,5 @@ spring:
 attendance:
   seed-admin:
     enabled: false
+  schedule:
+    auto-seed-default-enabled: false

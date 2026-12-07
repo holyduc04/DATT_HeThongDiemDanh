@@ -62,7 +62,9 @@ export const EmployeeDashboard = () => {
         const calendar = await scheduleApi.getMyCalendar(date, date);
         const todayEntry = Array.isArray(calendar) ? calendar.find((item) => item.date === date) : null;
         const mine = todayEntry && !todayEntry.isDayOff && Array.isArray(todayEntry.shifts)
-          ? todayEntry.shifts.map((s) => ({
+          ? todayEntry.shifts
+              .filter((s) => !s.isDefaultShift && !s.isDefault)
+              .map((s) => ({
               shiftId: s.shiftId ?? s.id,
               shiftName: s.shiftName,
               startTime: s.startTime,

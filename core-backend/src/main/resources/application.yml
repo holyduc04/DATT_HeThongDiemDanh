@@ -36,6 +36,9 @@ attendance:
     grace-period-minutes: ${GRACE_PERIOD_MINUTES:5}
     standard-work-hours-per-day: ${STANDARD_WORK_HOURS_PER_DAY:8}
     ot-multiplier: ${OT_MULTIPLIER:1.5}
+  schedule:
+    auto-seed-default-enabled: ${ATTENDANCE_AUTO_SEED_DEFAULT_SCHEDULE:true}
+    monthly-seed-cron: ${ATTENDANCE_MONTHLY_SEED_CRON:0 5 0 1 * *}
   geofence:
     lat: ${GEOFENCE_LAT:21.01839650660064}
     lng: ${GEOFENCE_LNG:105.80957065556404}

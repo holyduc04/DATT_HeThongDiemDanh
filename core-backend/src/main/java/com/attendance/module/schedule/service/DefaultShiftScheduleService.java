@@ -1,0 +1,176 @@
+package com.attendance.module.schedule.service;
+
+import com.attendance.enums.AccountStatus;
+import com.attendance.module.auth.model.User;
+import com.attendance.module.auth.repository.UserRepository;
+import com.attendance.module.leave.service.WorkingDayService;
+import com.attendance.module.schedule.model.Shift;
+import com.attendance.module.schedule.model.UserShiftSchedule;
+import com.attendance.module.schedule.repository.ShiftRepository;
+import com.attendance.module.schedule.repository.UserShiftScheduleRepository;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.scheduling.annotation.Async;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.sql.Date;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * Tự động phân ca hành chính mặc định ({@code CA_HANH_CHINH}) thành bản ghi thật
+ * trong {@code user_shift_schedules} thay vì tạo ca ảo lúc đọc.
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class DefaultShiftScheduleService {
+
+    public static final String DEFAULT_SHIFT_CODE = "CA_HANH_CHINH";
+    private static final String AUTO_NOTE = "Tự động phân ca hành chính mặc định";
+
+    private final UserRepository userRepository;
+    private final ShiftRepository shiftRepository;
+    private final UserShiftScheduleRepository userShiftScheduleRepository;
+    private final WorkingDayService workingDayService;
+
+    public Optional<Shift> resolveDefaultShift() {
+        Optional<Shift> standard = shiftRepository.findByShiftCode(DEFAULT_SHIFT_CODE)
+                .filter(s -> s.getStatus() == null || s.getStatus() == AccountStatus.ACTIVE);
+        if (standard.isPresent()) {
+            return standard;
+        }
+        return shiftRepository.findAll().stream()
+                .filter(s -> s.getStatus() == AccountStatus.ACTIVE)
+                .findFirst();
+    }
+
+    @Transactional
+    public int assignDefaultShiftsForUser(Long userId, Long assignedByUserId, LocalDate fromDate, LocalDate toDate) {
+        if (userId == null || fromDate == null || toDate == null || toDate.isBefore(fromDate)) {
+            return 0;
+        }
+        User user = userRepository.findById(userId).orElse(null);
+        if (user == null || user.getStatus() == AccountStatus.INACTIVE) {
+            return 0;
+        }
+        Shift defaultShift = resolveDefaultShift().orElse(null);
+        if (defaultShift == null) {
+            log.warn("Không tìm thấy ca mặc định {} trong bảng shifts; bỏ qua phân ca userId={}", DEFAULT_SHIFT_CODE, userId);
+            return 0;
+        }
+
+        User assignedBy = assignedByUserId != null
+                ? userRepository.findById(assignedByUserId).orElse(null)
+                : null;
+
+        List<UserShiftSchedule> existing = userShiftScheduleRepository.findByUserIdAndScheduleDateBetween(
+                userId, Date.valueOf(fromDate), Date.valueOf(toDate));
+        Set<LocalDate> existingDates = new HashSet<>();
+        if (existing != null) {
+            for (UserShiftSchedule row : existing) {
+                if (row.getScheduleDate() != null) {
+                    existingDates.add(row.getScheduleDate().toLocalDate());
+                }
+            }
+        }
+
+        List<UserShiftSchedule> toCreate = new ArrayList<>();
+        LocalDate cur = fromDate;
+        while (!cur.isAfter(toDate)) {
+            if (!existingDates.contains(cur)
+                    && workingDayService.isWorkingDay(cur)
+                    && workingDayService.findActiveHoliday(cur).isEmpty()) {
+                toCreate.add(UserShiftSchedule.builder()
+                        .user(user)
+                        .shift(defaultShift)
+                        .department(user.getDepartmentEntity())
+                        .scheduleDate(Date.valueOf(cur))
+                        .assignedBy(assignedBy)
+                        .note(AUTO_NOTE)
+                        .build());
+            }
+            cur = cur.plusDays(1);
+        }
+
+        if (toCreate.isEmpty()) {
+            return 0;
+        }
+
+        int saved = 0;
+        try {
+            saved = userShiftScheduleRepository.saveAll(toCreate).size();
+        } catch (DataIntegrityViolationException ex) {
+            for (UserShiftSchedule item : toCreate) {
+                try {
+                    userShiftScheduleRepository.save(item);
+                    saved++;
+                } catch (DataIntegrityViolationException ignored) {
+                    // Đồng thời ghi trùng ngày/ca -> bỏ qua an toàn
+                }
+            }
+        }
+        log.info("Đã tự động phân {} ca '{}' cho userId={} ({} -> {})",
+                saved, defaultShift.getShiftCode(), userId, fromDate, toDate);
+        return saved;
+    }
+
+    public int ensureDefaultShiftsForActiveUsers(LocalDate fromDate, LocalDate toDate) {
+        if (fromDate == null || toDate == null || toDate.isBefore(fromDate)) {
+            return 0;
+        }
+        if (resolveDefaultShift().isEmpty()) {
+            log.warn("Bỏ qua seed lịch mặc định ({} -> {}) do chưa có ca {}", fromDate, toDate, DEFAULT_SHIFT_CODE);
+            return 0;
+        }
+
+        int totalCreated = 0;
+        int usersAssigned = 0;
+        List<User> allUsers = userRepository.findAll();
+        for (User user : allUsers) {
+            if (user.getId() == null || user.getStatus() == AccountStatus.INACTIVE) {
+                continue;
+            }
+            List<UserShiftSchedule> existing = userShiftScheduleRepository.findByUserIdAndScheduleDateBetween(
+                    user.getId(), Date.valueOf(fromDate), Date.valueOf(toDate));
+            if (existing != null && !existing.isEmpty()) {
+                continue;
+            }
+            int created = assignDefaultShiftsForUser(user.getId(), null, fromDate, toDate);
+            if (created > 0) {
+                totalCreated += created;
+                usersAssigned++;
+            }
+        }
+        log.info("Hoàn tất đồng bộ phân ca mặc định ({} -> {}): {} nhân viên được gán mới, tổng {} ca.",
+                fromDate, toDate, usersAssigned, totalCreated);
+        return totalCreated;
+    }
+
+    @Async("scheduleAsyncExecutor")
+    public void assignDefaultShiftsForNewUserAsync(Long userId, Long assignedByUserId) {
+        try {
+            LocalDate from = LocalDate.now();
+            LocalDate to = YearMonth.now().plusMonths(1).atEndOfMonth();
+            assignDefaultShiftsForUser(userId, assignedByUserId, from, to);
+        } catch (Exception ex) {
+            log.error("Lỗi phân ca bất đồng bộ cho nhân viên mới userId={}: {}", userId, ex.getMessage(), ex);
+        }
+    }
+
+    @Async("scheduleAsyncExecutor")
+    public void ensureDefaultShiftsForActiveUsersAsync(LocalDate fromDate, LocalDate toDate) {
+        try {
+            ensureDefaultShiftsForActiveUsers(fromDate, toDate);
+        } catch (Exception ex) {
+            log.error("Lỗi phân ca mặc định bất đồng bộ ({} -> {}): {}", fromDate, toDate, ex.getMessage(), ex);
+        }
+    }
+}

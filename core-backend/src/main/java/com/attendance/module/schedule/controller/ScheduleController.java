@@ -76,12 +76,6 @@ public class ScheduleController {
             if (dates != null) approvedLeaves.addAll(dates);
         }
 
-        Shift dbDefaultShift = shiftRepository.findByShiftCode("CA_HANH_CHINH")
-                .orElseGet(() -> shiftRepository.findAll().stream()
-                        .filter(s -> s.getStatus() == com.attendance.enums.AccountStatus.ACTIVE)
-                        .findFirst()
-                        .orElse(null));
-
         List<java.util.Map<String, Object>> days = new java.util.ArrayList<>();
         java.time.LocalDate cur = start;
         int guard = 0;
@@ -97,7 +91,6 @@ public class ScheduleController {
                     sh.put("startTime", s.getShift().getStartTime() != null ? s.getShift().getStartTime().toString().substring(0, 5) : "");
                     sh.put("endTime", s.getShift().getEndTime() != null ? s.getShift().getEndTime().toString().substring(0, 5) : "");
                     sh.put("note", s.getNote());
-                    sh.put("isDefaultShift", false);
                     shifts.add(sh);
                 }
             }
@@ -106,16 +99,6 @@ public class ScheduleController {
             row.put("date", cur.toString());
             if (workingDayService != null) {
                 var cls = workingDayService.classifyUserDay(cur, !shifts.isEmpty(), hasRosterInPeriod, approvedLeaves.contains(cur));
-                if (cls.status() == com.attendance.module.leave.service.WorkingDayService.UserDayStatus.UNSCHEDULED_WORKDAY
-                        && shifts.isEmpty() && dbDefaultShift != null) {
-                    java.util.Map<String, Object> def = new java.util.LinkedHashMap<>();
-                    def.put("shiftId", dbDefaultShift.getId());
-                    def.put("shiftName", dbDefaultShift.getShiftName());
-                    def.put("startTime", dbDefaultShift.getStartTime() != null ? dbDefaultShift.getStartTime().toString().substring(0, 5) : "");
-                    def.put("endTime", dbDefaultShift.getEndTime() != null ? dbDefaultShift.getEndTime().toString().substring(0, 5) : "");
-                    def.put("isDefaultShift", true);
-                    shifts.add(def);
-                }
                 row.put("dayStatus", cls.status().name());
                 row.put("isDayOff", cls.isDayOff());
                 row.put("isPublicHoliday", cls.isPublicHoliday());

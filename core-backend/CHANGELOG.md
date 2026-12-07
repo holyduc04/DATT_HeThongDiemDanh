@@ -1,5 +1,15 @@
 # Core Backend Changelog
 
+2026-12-07 ; Feat - Đồng bộ 1 nguồn sự thật `user_shift_schedules` và phân ca mặc định bất đồng bộ (`DefaultShiftScheduleService`)
+
+#### Mô tả:
+- Bổ sung executor `scheduleAsyncExecutor` (`ScheduleAsync-`) trong [AsyncConfig.java](core-backend/src/main/java/com/attendance/config/AsyncConfig.java), tạo [DefaultShiftScheduleService.java](core-backend/src/main/java/com/attendance/module/schedule/service/DefaultShiftScheduleService.java) và [DefaultShiftScheduleScheduler.java](core-backend/src/main/java/com/attendance/module/schedule/service/DefaultShiftScheduleScheduler.java) cùng cấu hình `attendance.schedule.auto-seed-default-enabled` trong [application.yml](core-backend/src/main/resources/application.yml) (`false` trong `application-test.yml`).
+- Tự động phân ca thật `CA_HANH_CHINH` vào `user_shift_schedules` bất đồng bộ khi tạo nhân viên mới ([AdminController.java](core-backend/src/main/java/com/attendance/module/auth/controller/AdminController.java) sau commit), khi khởi động ứng dụng (từ đầu tháng hiện tại đến hết tháng kế tiếp cho các nhân viên chưa có lịch trong khoảng đó) và định kỳ đầu mỗi tháng qua `@Scheduled`, không ghi đè lịch xoay ca đã phân.
+- Gỡ bỏ hoàn toàn nhánh sinh ca ảo mặc định (`isDefaultShift` / `fallbackSchedule`) khỏi [ScheduleController.java](core-backend/src/main/java/com/attendance/module/schedule/controller/ScheduleController.java), [ScheduleQueryTool.java](core-backend/src/main/java/com/attendance/module/chatbot/engine/tool/ScheduleQueryTool.java) (Chatbot), [DailyTimesheetSnapshotService.java](core-backend/src/main/java/com/attendance/module/attendance/service/DailyTimesheetSnapshotService.java) (chốt công) và cập nhật nhãn `UNSCHEDULED_WORKDAY` trong [WorkingDayService.java](core-backend/src/main/java/com/attendance/module/leave/service/WorkingDayService.java), bảo đảm Lịch, Chatbot, Chấm công (`AttendanceService`) và Chốt công dùng chung 1 nguồn dữ liệu thật.
+- Thêm [DefaultShiftScheduleServiceTest.java](core-backend/src/test/java/com/attendance/module/schedule/service/DefaultShiftScheduleServiceTest.java) và chạy nhóm test liên quan (**53/53 pass**, 0 lỗi).
+
+---
+
 2026-12-06 ; Fix - Sửa lỗi Flyway `V98`, `V105` và `V106` khi migrate trên MySQL 8 dữ liệu thực tế
 
 #### Mô tả:

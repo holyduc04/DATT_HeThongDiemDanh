@@ -222,9 +222,9 @@ public class WorkingDayService {
                     : baseLabel;
         } else if (isMakeupWorkday || workingDays.contains(date.getDayOfWeek())) {
             baseStatus = UserDayStatus.UNSCHEDULED_WORKDAY;
-            baseLabel = isMakeupWorkday ? "Ngày đi làm bù (áp dụng ca mặc định)" : "Ngày làm việc (áp dụng ca mặc định)";
+            baseLabel = isMakeupWorkday ? "Ngày đi làm bù (chưa được phân ca)" : "Ngày làm việc (chưa được phân ca)";
             baseDetail = baseShiftSummary != null && !baseShiftSummary.isBlank()
-                    ? (isMakeupWorkday ? "Đi làm bù — " + baseShiftSummary : baseShiftSummary + " (ca mặc định từ DB)")
+                    ? (isMakeupWorkday ? "Đi làm bù — " + baseShiftSummary : baseShiftSummary)
                     : baseLabel;
         } else {
             baseStatus = UserDayStatus.WEEKLY_REST;

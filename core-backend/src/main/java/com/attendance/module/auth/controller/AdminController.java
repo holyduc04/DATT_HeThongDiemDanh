@@ -90,6 +90,9 @@ public class AdminController {
     private final com.attendance.module.payroll.service.CompensationAdministrationService compensationAdministrationService;
     private final com.attendance.module.system.service.MailProvisioningService mailProvisioningService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.attendance.module.schedule.service.DefaultShiftScheduleService defaultShiftScheduleService;
+
     @org.springframework.beans.factory.annotation.Value("${attendance.ai.allowed-face-dimensions:128,512}")
     private String allowedFaceDimensionsConfig = "128,512";
 
@@ -288,6 +291,22 @@ public class AdminController {
                         "Chưa cấu hình vai trò nhân viên cơ bản."))
                 .getId();
         rbacService.assignRolesToUser(1L, savedUser.getId(), Set.of(initialRoleId), operator);
+
+        if (defaultShiftScheduleService != null) {
+            final Long createdUserId = savedUser.getId();
+            final Long operatorId = operator != null ? operator.getId() : null;
+            if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
+                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                        new org.springframework.transaction.support.TransactionSynchronization() {
+                            @Override
+                            public void afterCommit() {
+                                defaultShiftScheduleService.assignDefaultShiftsForNewUserAsync(createdUserId, operatorId);
+                            }
+                        });
+            } else {
+                defaultShiftScheduleService.assignDefaultShiftsForNewUserAsync(createdUserId, operatorId);
+            }
+        }
 
         String appBaseUrl = appUrlService.resolveBaseUrl(request);
         java.util.concurrent.CompletableFuture.runAsync(() -> {
