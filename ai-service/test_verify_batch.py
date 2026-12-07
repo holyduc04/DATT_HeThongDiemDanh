@@ -6,6 +6,7 @@ from unittest.mock import MagicMock
 
 import numpy as np
 
+from liveness import occlusion_scores
 from verify_pipeline import compute_yaw_ratio, verify_frames_batch
 
 
@@ -59,7 +60,6 @@ class VerifyBatchPipelineTest(unittest.TestCase):
             detect_fn=detect_fn,
             occlusion_fn=lambda _i, _l: (0.1, 0.1, False),
             liveness_fn=lambda _i, _l: {"score": 0.1, "live": False},
-            rf_fn=lambda _i, _l, _s, _lv: {"rf_live": False, "rf_proba": 0.12},
             embedder_factory=lambda _t: emb,
         )
 
@@ -96,8 +96,8 @@ class VerifyBatchPipelineTest(unittest.TestCase):
         # Frame 0: turned + occluded; Frame 1: straight + clean (distance 0.28); Frame 2: straight + clean (distance 0.19)
         landmarks_by_call = [_turned_landmarks(), _straight_landmarks(), _straight_landmarks()]
         occ_by_call = [(0.8, 0.1, True), (0.1, 0.1, False), (0.1, 0.1, False)]
-        rf_by_call = [0.95, 0.90, 0.96]
-        idx_holder = {"d": 0, "o": 0, "r": 0}
+        pad_by_call = [0.95, 0.90, 0.96]
+        idx_holder = {"d": 0, "o": 0, "l": 0}
 
         def detect_fn(_img):
             i = idx_holder["d"]
@@ -109,10 +109,10 @@ class VerifyBatchPipelineTest(unittest.TestCase):
             idx_holder["o"] += 1
             return occ_by_call[i]
 
-        def rf_fn(_img, _loc, _s, _l):
-            i = idx_holder["r"]
-            idx_holder["r"] += 1
-            return {"rf_live": True, "rf_proba": rf_by_call[i]}
+        def live_fn(_img, _loc):
+            i = idx_holder["l"]
+            idx_holder["l"] += 1
+            return {"score": pad_by_call[i], "live": True}
 
         # Ranked order should be [Frame 2, Frame 1, Frame 0]; Top-2 = [2, 1] -> both match -> early accept!
         emb = self._mock_embedder([0.19, 0.28])
@@ -122,8 +122,7 @@ class VerifyBatchPipelineTest(unittest.TestCase):
             allowed_dims={512},
             detect_fn=detect_fn,
             occlusion_fn=occ_fn,
-            liveness_fn=lambda _i, _l: {"score": 0.95, "live": True},
-            rf_fn=rf_fn,
+            liveness_fn=live_fn,
             embedder_factory=lambda _t: emb,
         )
 
@@ -146,7 +145,6 @@ class VerifyBatchPipelineTest(unittest.TestCase):
             detect_fn=lambda _img: [(self.loc, _straight_landmarks())],
             occlusion_fn=lambda _i, _l: (0.1, 0.1, False),
             liveness_fn=lambda _i, _l: {"score": 0.95, "live": True},
-            rf_fn=lambda _i, _l, _s, _lv: {"rf_live": True, "rf_proba": 0.92},
             embedder_factory=lambda _t: emb,
         )
 
@@ -157,6 +155,15 @@ class VerifyBatchPipelineTest(unittest.TestCase):
     def test_compute_yaw_ratio(self):
         self.assertAlmostEqual(compute_yaw_ratio(_straight_landmarks()), 0.0, places=4)
         self.assertGreater(abs(compute_yaw_ratio(_turned_landmarks())), 0.3)
+
+    def test_occlusion_scores_backlit_upper_band_does_not_false_trigger(self):
+        rng = np.random.default_rng(7)
+        base_tex = rng.integers(80, 140, size=(90, 60), dtype=np.uint8).astype(np.float32)
+        # Simulate backlit upper face (darker by 0.45x) while preserving edge texture
+        base_tex[:30, :] = base_tex[:30, :] * 0.45
+        mouth_sc, eyes_sc = occlusion_scores(base_tex)
+        self.assertLess(eyes_sc, 0.40)
+        self.assertLess(mouth_sc, 0.40)
 
 
 if __name__ == "__main__":

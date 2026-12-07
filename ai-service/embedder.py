@@ -63,6 +63,23 @@ def estimate_similarity_matrix(src_pts: np.ndarray, dst_pts: np.ndarray) -> np.n
     return mat
 
 
+def _normalize_aligned_chip_112(pil_img: Image.Image) -> Image.Image:
+    """Chuan hoa do sang cuc bo tren rieng chip mat 112x112 cho ArcFace (<0.2ms)."""
+    arr = np.asarray(pil_img, dtype=np.float32)
+    if arr.ndim != 3 or arr.shape[2] < 3:
+        return pil_img
+    y = 0.299 * arr[:, :, 0] + 0.587 * arr[:, :, 1] + 0.114 * arr[:, :, 2]
+    mean_y = float(np.mean(y))
+    if mean_y <= 1.0 or (85.0 <= mean_y <= 175.0):
+        return pil_img
+    clamped = max(min(mean_y, 250.0), 5.0)
+    gamma = float(np.clip(np.log(120.0 / 255.0) / np.log(clamped / 255.0), 0.65, 1.65))
+    y_new = ((np.clip(y, 0.0, 255.0) / 255.0) ** gamma) * 255.0
+    ratio = (y_new / np.maximum(y, 1.0))[..., None]
+    normalized = np.clip(arr * ratio, 0.0, 255.0).astype(np.uint8)
+    return Image.fromarray(normalized)
+
+
 def align_face_112(
     image_np: np.ndarray,
     location: Tuple[int, int, int, int],
@@ -80,12 +97,13 @@ def align_face_112(
                     float(inv[0, 0]), float(inv[0, 1]), float(inv[0, 2]),
                     float(inv[1, 0]), float(inv[1, 1]), float(inv[1, 2]),
                 )
-                return Image.fromarray(image_np).transform(
+                aligned = Image.fromarray(image_np).transform(
                     (112, 112),
                     Image.Transform.AFFINE,
                     coeffs,
                     resample=Image.Resampling.BILINEAR,
                 )
+                return _normalize_aligned_chip_112(aligned)
             except Exception as exc:
                 logger.warning("5-point alignment failed, falling back to bbox crop: %s", exc)
 
@@ -96,7 +114,7 @@ def align_face_112(
     bottom = max(top + 1, min(src_h, bottom))
     right = max(left + 1, min(src_w, right))
     crop = image_np[top:bottom, left:right]
-    return Image.fromarray(crop).resize((112, 112), Image.Resampling.BILINEAR)
+    return _normalize_aligned_chip_112(Image.fromarray(crop).resize((112, 112), Image.Resampling.BILINEAR))
 
 
 class FaceEmbedder(abc.ABC):

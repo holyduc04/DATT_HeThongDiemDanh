@@ -17,6 +17,7 @@ import org.springframework.amqp.core.Message;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.data.domain.Pageable;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import java.sql.Date;
@@ -38,6 +39,7 @@ class VerificationPipelineJobsTest {
     @Mock private AttendanceService attendanceService;
     @Mock private FileStorageService fileStorageService;
     @Mock private VerificationNotifier notifier;
+    @Mock private AttendanceApplyJob attendanceApplyJob;
     @Mock private RabbitTemplate rabbitTemplate;
     @Mock private PlatformTransactionManager transactionManager;
 
@@ -45,8 +47,10 @@ class VerificationPipelineJobsTest {
 
     @Test
     void outboxPublisher_PublishesPendingAndTransitionsJobToQueued() {
-        OutboxPublisherJob publisher = new OutboxPublisherJob(messageRepository, jobRepository, notifier);
+        OutboxPublisherJob publisher = new OutboxPublisherJob(
+                messageRepository, jobRepository, notifier, transactionManager);
         org.springframework.test.util.ReflectionTestUtils.setField(publisher, "rabbitTemplate", rabbitTemplate);
+        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
 
         FaceVerificationMessage msg = FaceVerificationMessage.builder()
                 .id(1L).messageId("msg-1").jobId(10L)
@@ -67,6 +71,9 @@ class VerificationPipelineJobsTest {
 
         publisher.publishPendingMessages();
 
+        ArgumentCaptor<TransactionDefinition> txDefCaptor = ArgumentCaptor.forClass(TransactionDefinition.class);
+        verify(transactionManager).getTransaction(txDefCaptor.capture());
+        assertEquals(TransactionDefinition.PROPAGATION_REQUIRES_NEW, txDefCaptor.getValue().getPropagationBehavior());
         verify(rabbitTemplate).send(eq(""), eq("verify.request.q"), any(Message.class));
         assertEquals(FaceVerificationDeliveryStatus.PUBLISHED, msg.getDeliveryStatus());
         assertEquals(FaceVerificationJobStatus.QUEUED, job.getStatus());
@@ -76,7 +83,7 @@ class VerificationPipelineJobsTest {
     @Test
     void resultInboxConsumer_IsIdempotentAndMapsSpoofVsMatch() {
         ResultInboxConsumer consumer = new ResultInboxConsumer(
-                jobRepository, messageRepository, notifier, objectMapper, transactionManager);
+                jobRepository, messageRepository, notifier, attendanceApplyJob, objectMapper, transactionManager);
 
         // Duplicate messageId ignored immediately
         var dupPayload = new VerificationDtos.VerificationResultPayload(
@@ -196,7 +203,7 @@ class VerificationPipelineJobsTest {
     @Test
     void resultInboxConsumer_OnResultMessageRunsInsideTransactionAndAcks() throws Exception {
         ResultInboxConsumer consumer = new ResultInboxConsumer(
-                jobRepository, messageRepository, notifier, objectMapper, transactionManager);
+                jobRepository, messageRepository, notifier, attendanceApplyJob, objectMapper, transactionManager);
         when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
 
         FaceVerificationJob job = FaceVerificationJob.builder()
@@ -215,6 +222,7 @@ class VerificationPipelineJobsTest {
 
         verify(transactionManager).getTransaction(any());
         verify(transactionManager).commit(any());
+        verify(attendanceApplyJob).applySingleJobInTransaction("job-tx");
         verify(channel).basicAck(7L, false);
         assertEquals(FaceVerificationJobStatus.VERIFIED_MATCH, job.getStatus());
     }

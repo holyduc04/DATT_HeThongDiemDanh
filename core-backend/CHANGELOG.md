@@ -1,5 +1,15 @@
 # Core Backend Changelog
 
+2026-12-07 ; Perf/Fix - Fix triệt để double-publish Outbox (`REQUIRES_NEW`), upload MinIO song song & apply `MATCH` tức thì
+
+#### Mô tả:
+- Dùng `PROPAGATION_REQUIRES_NEW` + `ReentrantLock` trong [OutboxPublisherJob.java](core-backend/src/main/java/com/attendance/module/attendance/verification/OutboxPublisherJob.java) để transaction sau `afterCommit()` luôn commit thật trạng thái `PUBLISHED` xuống MySQL, chấm dứt việc `@Scheduled` đẩy lặp lần 2 sang RabbitMQ.
+- Upload 3 frame tạm lên MinIO song song bằng virtual thread trong [AttendanceIntakeService.java](core-backend/src/main/java/com/attendance/module/attendance/verification/AttendanceIntakeService.java) (vẫn giữ đúng thứ tự key và thu dọn khi lỗi).
+- Bổ sung `applySingleJobInTransaction` trong [AttendanceApplyJob.java](core-backend/src/main/java/com/attendance/module/attendance/verification/AttendanceApplyJob.java) và gọi apply ngay khi nhận kết quả `MATCH` trong [ResultInboxConsumer.java](core-backend/src/main/java/com/attendance/module/attendance/verification/ResultInboxConsumer.java) (giữ `@Scheduled` làm lưới quét bù), cắt ~1.1–1.5s độ trễ ghi công.
+- Cập nhật [VerificationPipelineJobsTest.java](core-backend/src/test/java/com/attendance/module/attendance/verification/VerificationPipelineJobsTest.java).
+
+---
+
 2026-12-07 ; Fix - Khắc phục lỗi `TransactionRequiredException` do self-invocation trong `ResultInboxConsumer` và `DeadLetterConsumer`
 
 #### Mô tả:

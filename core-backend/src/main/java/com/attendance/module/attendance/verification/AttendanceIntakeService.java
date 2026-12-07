@@ -26,6 +26,8 @@ import java.security.MessageDigest;
 import java.sql.Date;
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
 
 /**
  * Mắt xích #2: Tiếp nhận yêu cầu Check-in/Check-out bất đồng bộ, khóa thứ tự ca,
@@ -163,17 +165,7 @@ public class AttendanceIntakeService {
         }
 
         String jobUuid = UUID.randomUUID().toString();
-        List<String> storedKeys = new ArrayList<>(frames.size());
-        for (int i = 0; i < frames.size(); i++) {
-            String key = fileStorageService.saveVerificationFrame(jobUuid, i, frames.get(i));
-            if (key == null) {
-                for (String uploaded : storedKeys) {
-                    fileStorageService.deleteObjectByKey(uploaded);
-                }
-                throw new AppException(ErrorCode.FILE_STORAGE_ERROR, "Không thể lưu ảnh tạm xác thực lên MinIO.");
-            }
-            storedKeys.add(key);
-        }
+        List<String> storedKeys = uploadFramesInParallel(jobUuid, frames);
 
         List<Double> knownEncoding;
         String frameKeysJson;
@@ -251,6 +243,46 @@ public class AttendanceIntakeService {
                 null,
                 null
         );
+    }
+
+    private List<String> uploadFramesInParallel(String jobUuid, List<String> frames) {
+        if (frames.size() == 1) {
+            String key = fileStorageService.saveVerificationFrame(jobUuid, 0, frames.get(0));
+            if (key == null) {
+                throw new AppException(ErrorCode.FILE_STORAGE_ERROR, "Không thể lưu ảnh tạm xác thực lên MinIO.");
+            }
+            return List.of(key);
+        }
+        List<String> keys = new ArrayList<>(frames.size());
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            List<CompletableFuture<String>> futures = new ArrayList<>(frames.size());
+            for (int i = 0; i < frames.size(); i++) {
+                final int idx = i;
+                final String frame = frames.get(i);
+                futures.add(CompletableFuture.supplyAsync(
+                        () -> fileStorageService.saveVerificationFrame(jobUuid, idx, frame), executor));
+            }
+            boolean failed = false;
+            for (CompletableFuture<String> future : futures) {
+                try {
+                    String key = future.join();
+                    if (key == null) {
+                        failed = true;
+                    } else {
+                        keys.add(key);
+                    }
+                } catch (Exception ex) {
+                    failed = true;
+                }
+            }
+            if (failed || keys.size() != frames.size()) {
+                for (String uploaded : keys) {
+                    fileStorageService.deleteObjectByKey(uploaded);
+                }
+                throw new AppException(ErrorCode.FILE_STORAGE_ERROR, "Không thể lưu ảnh tạm xác thực lên MinIO.");
+            }
+            return keys;
+        }
     }
 
     private int distinctFrameCount(List<String> frames) {

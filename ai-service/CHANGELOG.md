@@ -1,5 +1,15 @@
 # AI Face Service Changelog
 
+2026-12-07 ; Perf/Fix - Tinh gọn pipeline PAD thuần `MiniFASNetV2`, chuẩn hóa sáng cục bộ chip `112×112` & tải MinIO song song
+
+#### Mô tả:
+- Loại bỏ `predict_rf` / `liveness_rf.pkl` (dính shortcut histogram hậu cảnh & domain CelebA-Spoof) và bỏ `normalize_photometric_gamma` toàn khung khỏi [verify_pipeline.py](ai-service/verify_pipeline.py), [app.py](ai-service/app.py), [worker.py](ai-service/worker.py); chuyển sang chống giả mạo thuần `MiniFASNetV2` (`2.7×` quanh mặt, giữ nguyên ngưỡng `LIVENESS_THRESHOLD=0.50`).
+- Bổ sung chuẩn hóa sáng cục bộ theo dải trong `occlusion_scores` ([liveness.py](ai-service/liveness.py)) để giảm báo nhầm che mắt khi ngược sáng, và chuẩn hóa ánh sáng riêng trên chip `112×112` sau căn chỉnh 5 điểm mốc trong `align_face_112` ([embedder.py](ai-service/embedder.py)).
+- Tải song song `frame_keys` từ MinIO trong [worker.py](ai-service/worker.py) (`ThreadPoolExecutor`) và ưu tiên chọn `best_frame_index` theo không che, thẳng mặt (`|yaw_ratio|`), `distance` thấp và sắc nét nhất trong [verify_pipeline.py](ai-service/verify_pipeline.py).
+- Thêm script huấn luyện tham khảo [train_pad_cnn_kaggle.py](ai-service/testbench/train_pad_cnn_kaggle.py) và cập nhật unit tests [test_occlusion_policy.py](ai-service/test_occlusion_policy.py), [test_detector_embedder.py](ai-service/test_detector_embedder.py), [test_verify_batch.py](ai-service/test_verify_batch.py).
+
+---
+
 2026-12-06 ; Feat - Worker RabbitMQ `worker.py` và pipeline 2 tầng có Early Breaker (`verify_pipeline.py`)
 
 #### Mô tả:

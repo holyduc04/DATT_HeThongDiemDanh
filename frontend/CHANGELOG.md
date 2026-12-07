@@ -1,5 +1,12 @@
 # Frontend Changelog
 
+2026-12-07 ; Perf/Fix - Tối ưu chụp mẫu & lọc FIQA vùng mặt trung tâm trên `FaceCamera.jsx`
+
+#### Mô tả:
+- Cập nhật [FaceCamera.jsx](frontend/src/components/camera/FaceCamera.jsx): nâng độ phân giải camera tối đa lên `800×600` (JPEG `0.88`), giảm khoảng cách lấy mẫu 3 frame xuống `100ms`, và chuyển bộ lọc FIQA (`evaluateImageQuality`) sang đo độ sáng + Laplacian trong vùng ROI mặt trung tâm (`x:[40..120), y:[18..102)`), bổ sung cảnh báo ngược sáng sớm trước khi gửi server.
+
+---
+
 2026-12-07 ; Fix - Lọc bỏ ca ảo `isDefaultShift` tại màn hình Check-in (`EmployeeDashboard.jsx`)
 
 #### Mô tả:

@@ -15,6 +15,7 @@ import socket
 import sys
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlparse
 
 import numpy as np
@@ -23,7 +24,6 @@ from PIL import Image, ImageOps
 from detector import detect_faces, get_scrfd_detector
 from embedder import create_embedder
 from liveness import get_session as get_liveness_session
-from rf_liveness import get_bundle as get_rf_bundle
 from verify_pipeline import parse_allowed_dimensions, verify_frames_batch
 
 logging.basicConfig(
@@ -87,7 +87,6 @@ def _warmup_face_models() -> None:
     logger.info("Pre-warming Face AI models for worker %s...", WORKER_ID)
     get_scrfd_detector()
     get_liveness_session()
-    get_rf_bundle()
     default_emb = create_embedder()
     try:
         create_embedder("dlib")
@@ -131,7 +130,11 @@ def process_request_payload(payload: dict, minio_client) -> dict:
             "errorMessage": "Missing jobUuid or frameKeys",
         }
 
-    images = [_download_frame_rgb(minio_client, key) for key in frame_keys]
+    if len(frame_keys) > 1:
+        with ThreadPoolExecutor(max_workers=min(3, len(frame_keys))) as pool:
+            images = list(pool.map(lambda key: _download_frame_rgb(minio_client, key), frame_keys))
+    else:
+        images = [_download_frame_rgb(minio_client, key) for key in frame_keys]
     outcome = verify_frames_batch(
         images,
         known_encoding,

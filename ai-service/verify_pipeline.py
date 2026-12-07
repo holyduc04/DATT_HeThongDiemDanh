@@ -20,7 +20,6 @@ from typing import Callable, Optional
 import numpy as np
 
 from liveness import chip_gray, laplacian_variance, occlusion_scores, predict_live
-from rf_liveness import predict_rf
 
 logger = logging.getLogger("ai-face-service")
 
@@ -154,8 +153,6 @@ def verify_frames_batch(
         detect_fn = lambda img: [(loc, lm) for (loc, lm, _score) in detect_faces(img)]
     if liveness_fn is None:
         liveness_fn = predict_live
-    if rf_fn is None:
-        rf_fn = predict_rf
     if skin_ratio_fn is None:
         skin_ratio_fn = default_skin_ratio
     if embedder_factory is None:
@@ -198,13 +195,17 @@ def verify_frames_batch(
 
             if hard_occ is None:
                 live_raw = liveness_fn(image_np, face_loc)
-                rf_res = rf_fn(np.asarray(image_np), face_loc, live_raw["score"], live_raw["live"])
-                is_live = bool(rf_res["rf_live"])
-                rf_proba = float(rf_res["rf_proba"])
-                min_rf_proba = rf_proba if min_rf_proba is None else min(min_rf_proba, rf_proba)
+                if rf_fn is not None:
+                    rf_res = rf_fn(np.asarray(image_np), face_loc, live_raw["score"], live_raw["live"])
+                    is_live = bool(rf_res["rf_live"])
+                    pad_score = float(rf_res["rf_proba"])
+                else:
+                    is_live = bool(live_raw["live"])
+                    pad_score = float(live_raw["score"])
+                min_rf_proba = pad_score if min_rf_proba is None else min(min_rf_proba, pad_score)
 
                 if not is_live:
-                    per_frame.append({"index": idx, "status": "SPOOF_SUSPECTED", "pad": rf_proba})
+                    per_frame.append({"index": idx, "status": "SPOOF_SUSPECTED", "pad": pad_score})
                     return {
                         "status": "SPOOF_SUSPECTED",
                         "match": False,
@@ -229,14 +230,14 @@ def verify_frames_batch(
                     occluded=any_occ,
                     mouth_score=m_sc,
                     eyes_score=e_sc,
-                    rf_proba=rf_proba,
+                    rf_proba=pad_score,
                     yaw_ratio=yaw,
                     sharpness=sharpness,
                 ))
                 per_frame.append({
                     "index": idx,
                     "status": "PAD_OK",
-                    "pad": rf_proba,
+                    "pad": pad_score,
                     "yaw_ratio": round(yaw, 4),
                     "occluded": any_occ,
                 })
@@ -352,7 +353,7 @@ def verify_frames_batch(
     if is_match:
         best_cand, best_dist, _ = min(
             [e for e in evaluated if e[2]],
-            key=lambda e: (e[1], e[0].index),
+            key=lambda e: (1 if e[0].occluded else 0, round(abs(e[0].yaw_ratio), 2), e[1], -e[0].sharpness, e[0].index),
         )
         return {
             "status": "MATCH",

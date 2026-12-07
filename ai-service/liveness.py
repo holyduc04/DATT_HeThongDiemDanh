@@ -62,6 +62,15 @@ def laplacian_variance(gray: np.ndarray) -> float:
     return float(lap.var())
 
 
+def _norm_band(band: np.ndarray) -> np.ndarray:
+    """Chuan hoa do sang tung dai mat de giam bao nham che mat khi nguoc sang."""
+    mean_val = float(np.mean(band))
+    if mean_val < 1.0:
+        return band
+    scale = 100.0 / max(mean_val, 25.0)
+    return np.clip(band.astype(np.float32) * scale, 0.0, 255.0)
+
+
 def occlusion_scores(face_chip_gray: np.ndarray):
     """Diem che mat theo tung vung (case C8).
 
@@ -69,9 +78,9 @@ def occlusion_scores(face_chip_gray: np.ndarray):
     Tra ve (mouth_score, eyes_score) trong [0, 1].
     """
     thirds = np.array_split(face_chip_gray, 3, axis=0)
-    var_top = laplacian_variance(thirds[0])
-    var_mid = laplacian_variance(thirds[1])
-    var_bot = laplacian_variance(thirds[2])
+    var_top = laplacian_variance(_norm_band(thirds[0]))
+    var_mid = laplacian_variance(_norm_band(thirds[1]))
+    var_bot = laplacian_variance(_norm_band(thirds[2]))
     eps = 1e-6
     mouth_score = max(0.0, 1.0 - var_bot / max(var_top, var_mid, eps))
     eyes_score = max(0.0, 1.0 - var_top / max(var_mid, var_bot, eps))

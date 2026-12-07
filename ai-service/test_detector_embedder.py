@@ -80,7 +80,6 @@ class DetectorEmbedderTest(unittest.TestCase):
             patch("app._detect_faces_and_landmarks", return_value=[(loc, None)]),
             patch("app.occlusion_scores", return_value=(0.1, 0.1)),
             patch("app.predict_live", return_value={"score": 0.95, "live": True}),
-            patch("app.predict_rf", return_value={"rf_live": True, "rf_proba": 0.95}),
         ):
             resp_bad = client.post(
                 "/api/v1/verify",
@@ -95,7 +94,6 @@ class DetectorEmbedderTest(unittest.TestCase):
             patch("app._detect_faces_and_landmarks", return_value=[(loc, None)]),
             patch("app.occlusion_scores", return_value=(0.1, 0.1)),
             patch("app.predict_live", return_value={"score": 0.95, "live": True}),
-            patch("app.predict_rf", return_value={"rf_live": True, "rf_proba": 0.95}),
             patch("app.create_embedder") as mock_factory,
         ):
             mock_factory.return_value.get_vector_dimension.return_value = 512
@@ -141,6 +139,20 @@ class DetectorEmbedderTest(unittest.TestCase):
         self.assertEqual(ai_app._parse_allowed_dimensions("512"), {512})
         self.assertEqual(ai_app._parse_allowed_dimensions(" 128 , 512 , bad, -1 "), {128, 512})
         self.assertEqual(ai_app._parse_allowed_dimensions(""), {128, 512})
+
+    def test_normalize_aligned_chip_112(self):
+        from PIL import Image as PilImage
+
+        balanced = PilImage.fromarray(np.full((112, 112, 3), 120, dtype=np.uint8))
+        self.assertIs(embedder._normalize_aligned_chip_112(balanced), balanced)
+
+        dark = PilImage.fromarray(np.full((112, 112, 3), 60, dtype=np.uint8))
+        norm_dark = np.asarray(embedder._normalize_aligned_chip_112(dark))
+        self.assertGreater(float(norm_dark.mean()), 60.0)
+
+        bright = PilImage.fromarray(np.full((112, 112, 3), 200, dtype=np.uint8))
+        norm_bright = np.asarray(embedder._normalize_aligned_chip_112(bright))
+        self.assertLess(float(norm_bright.mean()), 200.0)
 
 
 if __name__ == "__main__":

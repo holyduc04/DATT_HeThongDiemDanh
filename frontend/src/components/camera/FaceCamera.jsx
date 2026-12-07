@@ -88,7 +88,7 @@ export const FaceCamera = ({ mode = 'check-in', actionTitle, onSuccess, selected
         stream.getTracks().forEach((track) => track.stop());
       }
       const mediaStream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
+        video: { width: { ideal: 800 }, height: { ideal: 600 }, facingMode: 'user' },
         audio: false,
       });
       setStream(mediaStream);
@@ -139,7 +139,7 @@ export const FaceCamera = ({ mode = 'check-in', actionTitle, onSuccess, selected
   }, []);
 
   // 2. Bộ lọc chất lượng ảnh tiền kỳ tại Client (Client-side FIQA):
-  // Phân tích độ nét (Laplacian Variance) và độ sáng (Brightness) trên Canvas phụ 160x120 (< 5ms)
+  // Đo độ sáng & độ nét trên ROI vùng mặt trung tâm (x:[40..120), y:[18..102)) để tránh đèn trần làm nhiễu
   const evaluateImageQuality = (canvas) => {
     try {
       const smallCanvas = document.createElement('canvas');
@@ -155,34 +155,54 @@ export const FaceCamera = ({ mode = 'check-in', actionTitle, onSuccess, selected
       const h = 120;
       const gray = new Float32Array(w * h);
 
-      let sum = 0;
-      for (let i = 0; i < data.length; i += 4) {
-        const g = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-        gray[i / 4] = g;
-        sum += g;
+      let centerSum = 0;
+      let centerCount = 0;
+      let outerSum = 0;
+      let outerCount = 0;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const pIdx = y * w + x;
+          const dIdx = pIdx * 4;
+          const g = 0.299 * data[dIdx] + 0.587 * data[dIdx + 1] + 0.114 * data[dIdx + 2];
+          gray[pIdx] = g;
+          if (x >= 40 && x < 120 && y >= 18 && y < 102) {
+            centerSum += g;
+            centerCount++;
+          } else {
+            outerSum += g;
+            outerCount++;
+          }
+        }
       }
 
-      const avgBrightness = sum / (w * h);
-      if (avgBrightness < 35) {
+      const centerBrightness = centerSum / Math.max(centerCount, 1);
+      const outerBrightness = outerSum / Math.max(outerCount, 1);
+      if (centerBrightness < 65 && outerBrightness > 170) {
         return {
           ok: false,
-          reason: 'Ánh sáng quá tối! Vui lòng tăng độ sáng hoặc hướng khuôn mặt về phía nguồn sáng.',
+          reason: 'Đang bị ngược sáng mạnh! Vui lòng đổi góc hoặc tránh nguồn sáng phía sau lưng.',
         };
       }
-      if (avgBrightness > 225) {
+      if (centerBrightness < 35) {
         return {
           ok: false,
-          reason: 'Ánh sáng quá chói hoặc ngược sáng! Vui lòng tránh đèn rọi thẳng vào camera.',
+          reason: 'Ánh sáng vùng mặt quá tối! Vui lòng tăng độ sáng hoặc hướng mặt về phía nguồn sáng.',
+        };
+      }
+      if (centerBrightness > 230) {
+        return {
+          ok: false,
+          reason: 'Ánh sáng quá chói hoặc lóa! Vui lòng tránh đèn rọi thẳng vào mặt.',
         };
       }
 
-      // Laplacian kernel: [0, 1, 0; 1, -4, 1; 0, 1, 0]
+      // Laplacian kernel: [0, 1, 0; 1, -4, 1; 0, 1, 0] trên ROI vùng mặt trung tâm
       let lapSum = 0;
       let lapSqSum = 0;
       let count = 0;
 
-      for (let y = 1; y < h - 1; y++) {
-        for (let x = 1; x < w - 1; x++) {
+      for (let y = 19; y < 101; y++) {
+        for (let x = 41; x < 119; x++) {
           const idx = y * w + x;
           const lap = gray[idx - w] + gray[idx + w] + gray[idx - 1] + gray[idx + 1] - 4 * gray[idx];
           lapSum += lap;
@@ -194,36 +214,35 @@ export const FaceCamera = ({ mode = 'check-in', actionTitle, onSuccess, selected
       const mean = lapSum / count;
       const variance = lapSqSum / count - mean * mean;
 
-      // Chuẩn Milestone 2: Ngưỡng phương sai Laplacian tối thiểu 80.0
-      if (variance < 80.0) {
+      if (variance < 65.0) {
         return {
           ok: false,
-          reason: `Ảnh bị nhòe/mờ (Độ sắc nét: ${Math.round(variance)}/80). Vui lòng giữ yên camera và khuôn mặt!`,
+          reason: `Ảnh bị nhòe/mờ (Độ sắc nét: ${Math.round(variance)}/65). Vui lòng giữ yên camera và khuôn mặt!`,
           variance,
         };
       }
 
-      return { ok: true, brightness: avgBrightness, variance };
+      return { ok: true, brightness: centerBrightness, variance };
     } catch (e) {
       console.warn('FIQA error, fallback to pass:', e);
       return { ok: true };
     }
   };
 
-  // 3. Chụp 1 frame từ video element (giới hạn tối đa 640x480 giữ đúng tỉ lệ)
+  // 3. Chụp 1 frame từ video element (giới hạn tối đa 800x600 giữ đúng tỉ lệ, JPEG 0.88)
   const captureFrame = () => {
     if (!videoRef.current || !canvasRef.current) return null;
     const video = videoRef.current;
     const canvas = canvasRef.current;
     const srcW = video.videoWidth || 640;
     const srcH = video.videoHeight || 480;
-    const scale = Math.min(1, 640 / srcW, 480 / srcH);
+    const scale = Math.min(1, 800 / srcW, 600 / srcH);
     canvas.width = Math.max(1, Math.round(srcW * scale));
     canvas.height = Math.max(1, Math.round(srcH * scale));
     const ctx = canvas.getContext('2d');
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
     return {
-      dataUrl: canvas.toDataURL('image/jpeg', 0.80),
+      dataUrl: canvas.toDataURL('image/jpeg', 0.88),
       canvas,
     };
   };
@@ -358,11 +377,11 @@ export const FaceCamera = ({ mode = 'check-in', actionTitle, onSuccess, selected
         return;
       }
 
-      // BƯỚC 2: Thu thập 3 frame buffer cách nhau 150ms
+      // BƯỚC 2: Thu thập 3 frame buffer cách nhau 100ms
       const frames = [initialFrame.dataUrl];
       for (let i = 2; i <= 3; i++) {
         setStepText(`Đang chụp ảnh mẫu (${i}/3)...`);
-        await new Promise((r) => setTimeout(r, 150));
+        await new Promise((r) => setTimeout(r, 100));
         const f = captureFrame();
         if (f) frames.push(f.dataUrl);
       }

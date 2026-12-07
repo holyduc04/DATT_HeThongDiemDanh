@@ -33,6 +33,7 @@ public class ResultInboxConsumer {
     private final FaceVerificationJobRepository jobRepository;
     private final FaceVerificationMessageRepository messageRepository;
     private final VerificationNotifier notifier;
+    private final AttendanceApplyJob attendanceApplyJob;
     private final ObjectMapper objectMapper;
     private final PlatformTransactionManager transactionManager;
 
@@ -47,8 +48,16 @@ public class ResultInboxConsumer {
         try {
             VerificationDtos.VerificationResultPayload payload =
                     objectMapper.readValue(rawJson, VerificationDtos.VerificationResultPayload.class);
-            new TransactionTemplate(transactionManager)
-                    .executeWithoutResult(status -> processResultPayload(payload, rawJson));
+            Boolean readyToApply = new TransactionTemplate(transactionManager)
+                    .execute(status -> processResultPayload(payload, rawJson));
+            if (Boolean.TRUE.equals(readyToApply)) {
+                try {
+                    attendanceApplyJob.applySingleJobInTransaction(payload.jobUuid());
+                } catch (Exception applyEx) {
+                    log.warn("Immediate apply deferred to scheduler for job={}: {}",
+                            payload.jobUuid(), applyEx.getMessage());
+                }
+            }
             channel.basicAck(tag, false);
         } catch (Exception ex) {
             log.error("Failed processing result message: {}", ex.getMessage(), ex);
@@ -57,20 +66,20 @@ public class ResultInboxConsumer {
     }
 
     @Transactional
-    public void processResultPayload(VerificationDtos.VerificationResultPayload payload, String rawJson) {
+    public boolean processResultPayload(VerificationDtos.VerificationResultPayload payload, String rawJson) {
         if (payload == null || payload.jobUuid() == null || payload.messageId() == null) {
             log.warn("Ignoring malformed verification result payload");
-            return;
+            return false;
         }
         if (messageRepository.existsByMessageId(payload.messageId())) {
             log.debug("Duplicate result messageId={} ignored idempotently", payload.messageId());
-            return;
+            return false;
         }
 
         FaceVerificationJob job = jobRepository.findByJobUuidForUpdate(payload.jobUuid()).orElse(null);
         if (job == null) {
             log.warn("Result arrived for unknown jobUuid={}", payload.jobUuid());
-            return;
+            return false;
         }
 
         messageRepository.save(FaceVerificationMessage.builder()
@@ -87,7 +96,7 @@ public class ResultInboxConsumer {
         // Chốt bất biến: không ghi đè job đã APPLIED hoặc MANUALLY_OVERRIDDEN
         if (job.getStatus() == FaceVerificationJobStatus.APPLIED
                 || job.getStatus() == FaceVerificationJobStatus.MANUALLY_OVERRIDDEN) {
-            return;
+            return false;
         }
 
         String code = payload.resultCode() != null ? payload.resultCode().toUpperCase() : "AI_ERROR";
@@ -99,8 +108,12 @@ public class ResultInboxConsumer {
         job.setErrorMessage(payload.errorMessage());
 
         boolean notifyImmediate = false;
+        boolean matched = false;
         switch (code) {
-            case "MATCH" -> job.setStatus(FaceVerificationJobStatus.VERIFIED_MATCH);
+            case "MATCH" -> {
+                job.setStatus(FaceVerificationJobStatus.VERIFIED_MATCH);
+                matched = true;
+            }
             case "SPOOF", "SPOOF_SUSPECTED" -> {
                 job.setVerifyResultCode("SPOOF");
                 job.setStatus(FaceVerificationJobStatus.SPOOF_REJECTED);
@@ -120,6 +133,7 @@ public class ResultInboxConsumer {
         if (notifyImmediate) {
             notifyAfterCommit(saved);
         }
+        return matched;
     }
 
     private void notifyAfterCommit(FaceVerificationJob saved) {

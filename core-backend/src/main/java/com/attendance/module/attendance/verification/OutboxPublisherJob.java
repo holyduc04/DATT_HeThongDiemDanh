@@ -12,14 +12,16 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
- * Mắt xích #3: CHỈ đọc outbox PENDING và đẩy message vào verify.request.q.
+ * Mắt xích #3: CHỈ đọc outbox PENDING và đẩy message vào verify.request.q (tuần tự hóa để không đẩy trùng).
  */
 @Slf4j
 @Component
@@ -29,6 +31,8 @@ public class OutboxPublisherJob {
     private final FaceVerificationMessageRepository messageRepository;
     private final FaceVerificationJobRepository jobRepository;
     private final VerificationNotifier notifier;
+    private final PlatformTransactionManager transactionManager;
+    private final ReentrantLock publishLock = new ReentrantLock();
 
     @Autowired(required = false)
     private RabbitTemplate rabbitTemplate;
@@ -43,7 +47,6 @@ public class OutboxPublisherJob {
     private int maxPublishAttempts = 5;
 
     @Scheduled(fixedDelay = 3000)
-    @Transactional
     public void scheduledFlush() {
         if (!verifyAsyncEnabled) {
             return;
@@ -51,11 +54,22 @@ public class OutboxPublisherJob {
         publishPendingMessages();
     }
 
-    @Transactional
     public void publishPendingMessages() {
         if (rabbitTemplate == null) {
             return;
         }
+        publishLock.lock();
+        try {
+            // PROPAGATION_REQUIRES_NEW: tránh bám ThreadLocal của TX đã commit khi gọi từ afterCommit()
+            TransactionTemplate tx = new TransactionTemplate(transactionManager);
+            tx.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            tx.executeWithoutResult(status -> flushPendingInsideTransaction());
+        } finally {
+            publishLock.unlock();
+        }
+    }
+
+    private void flushPendingInsideTransaction() {
         List<FaceVerificationMessage> pending = messageRepository.findByDirectionAndDeliveryStatusOrderByCreatedAtAsc(
                 FaceVerificationMessageDirection.OUTBOX_REQUEST,
                 FaceVerificationDeliveryStatus.PENDING,

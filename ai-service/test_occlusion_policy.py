@@ -65,7 +65,6 @@ class OcclusionPolicyTest(unittest.TestCase):
             patch("app.detect_face_locations_fast", return_value=[self.location]),
             patch("app.occlusion_scores", return_value=(OCCLUSION_THRESHOLD, 0.0)),
             patch("app.predict_live", return_value={"score": 0.9, "live": True}) as predict_live,
-            patch("app.predict_rf", return_value={"rf_live": True, "rf_proba": 0.9}),
             patch("app.create_embedder") as create_embedder,
         ):
             create_embedder.return_value.embed.return_value = np.zeros(128)
@@ -86,7 +85,6 @@ class OcclusionPolicyTest(unittest.TestCase):
             patch("app.detect_face_locations_fast", return_value=[self.location]),
             patch("app.occlusion_scores", return_value=(OCCLUSION_THRESHOLD, 0.0)),
             patch("app.predict_live", return_value={"score": 0.9, "live": True}),
-            patch("app.predict_rf", return_value={"rf_live": True, "rf_proba": 0.9}),
             patch("app.create_embedder") as create_embedder,
         ):
             create_embedder.return_value.embed.return_value = np.zeros(128)

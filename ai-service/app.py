@@ -15,7 +15,6 @@ from werkzeug.exceptions import RequestEntityTooLarge
 
 from detector import detect_faces, get_scrfd_detector
 from liveness import laplacian_variance, occlusion_scores, predict_live
-from rf_liveness import predict_rf
 from embedder import create_embedder
 
 
@@ -483,20 +482,6 @@ def liveness():
     except FileNotFoundError as e:
         logger.error("Liveness model missing: %s", e)
         return jsonify({"error": "Liveness model not loaded"}), 500
-
-    # RF verdict (chinh, case C4/C6): MiniFASNet lui ve feature + log doi soat.
-    # Fail-closed: thieu pkl -> 500 (backend map AI_DOWN, chan check-in).
-    try:
-        rf = predict_rf(
-            np.asarray(unknown_image), locations[0],
-            result["score"], result["live"],
-        )
-    except FileNotFoundError as e:
-        logger.error("RF liveness model missing: %s", e)
-        return jsonify({"error": "RF liveness model not loaded"}), 500
-    result["rf_proba"] = rf["rf_proba"]
-    result["rf_live"] = rf["rf_live"]
-    result["live"] = rf["rf_live"]
     return jsonify(result)
 
 
@@ -578,15 +563,11 @@ def verify():
             "message": str(e),
         }), e.http_status
 
-    # 5. Kiem tra Passive Liveness (MiniFASNetV2 + Random Forest tren Bounding Box)
+    # 5. Kiem tra Passive Liveness thuan MiniFASNetV2 (khong can thiep histogram toan khung)
     try:
         liveness_raw = predict_live(image_np, face_loc)
-        rf_result = predict_rf(
-            np.asarray(image_np), face_loc,
-            liveness_raw["score"], liveness_raw["live"],
-        )
-        is_live = bool(rf_result["rf_live"])
-        liveness_score = float(rf_result["rf_proba"])
+        is_live = bool(liveness_raw["live"])
+        liveness_score = float(liveness_raw["score"])
     except FileNotFoundError as e:
         logger.error("Liveness model missing in verify route: %s", e)
         return jsonify({"match": False, "status": "AI_ERROR", "error": "Liveness model not loaded"}), 500
@@ -688,7 +669,6 @@ def verify_batch():
         detect_fn=_detect_faces_and_landmarks,
         occlusion_fn=lambda img, loc: check_occlusion(img, loc, tolerate_mouth=True, tolerate_eyes=True),
         liveness_fn=predict_live,
-        rf_fn=predict_rf,
         skin_ratio_fn=skin_ratio,
         embedder_factory=lambda et: create_embedder(embedder_type=et),
     )
@@ -699,11 +679,10 @@ def verify_batch():
 
 
 def warmup_models():
-    """Pre-warm tất cả mô hình AI (SCRFD, MiniFASNet, HistGB PAD, ArcFace, dlib) ngay khi worker khởi động."""
+    """Pre-warm tất cả mô hình AI (SCRFD, MiniFASNetV2, ArcFace, dlib) ngay khi worker khởi động."""
     try:
         logger.info("Pre-warming AI models on worker startup...")
         from liveness import get_session
-        from rf_liveness import get_bundle
 
         # 1. Warm SCRFD face detector
         try:
@@ -714,17 +693,14 @@ def warmup_models():
         # 2. Warm MiniFASNet ONNX session
         get_session()
 
-        # 3. Warm PAD liveness bundle
-        get_bundle()
-
-        # 4. Warm Embedders (default + legacy dlib for 128-D backwards compatibility)
+        # 3. Warm Embedders (default + legacy dlib for 128-D backwards compatibility)
         embedder = create_embedder()
         try:
             create_embedder("dlib")
         except Exception as dlib_err:
             logger.warning("Legacy dlib embedder preload deferred: %s", dlib_err)
 
-        # 5. Dummy inference để JIT/C runtime nạp toàn bộ weights vào RAM
+        # 4. Dummy inference để JIT/C runtime nạp toàn bộ weights vào RAM
         dummy_img = np.zeros((160, 160, 3), dtype=np.uint8)
         dummy_loc = (20, 140, 140, 20)
         try:
@@ -733,10 +709,6 @@ def warmup_models():
             pass
         try:
             predict_live(dummy_img, dummy_loc)
-        except Exception:
-            pass
-        try:
-            predict_rf(dummy_img, dummy_loc, 0.9, True)
         except Exception:
             pass
         try:

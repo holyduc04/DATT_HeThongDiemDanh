@@ -47,6 +47,11 @@ public class AttendanceApplyJob {
         }
     }
 
+    public void applySingleJobInTransaction(String jobUuid) {
+        new TransactionTemplate(transactionManager)
+                .executeWithoutResult(status -> applySingleJob(jobUuid));
+    }
+
     public void applySingleJob(String jobUuid) {
         FaceVerificationJob job = jobRepository.findByJobUuidForUpdate(jobUuid).orElse(null);
         if (job == null || job.getStatus() != FaceVerificationJobStatus.VERIFIED_MATCH) {
