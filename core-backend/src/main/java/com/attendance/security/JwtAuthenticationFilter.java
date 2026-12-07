@@ -47,12 +47,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             List<String> permissions = jwtUtils.getPermissionsFromToken(token);
 
             String status = jwtUtils.getStatusFromToken(token);
-            Boolean mustChangePassword = jwtUtils.getMustChangePasswordFromToken(token);
+            User dbUser = userId == null ? null : userRepository.findById(userId).orElse(null);
 
             // Từ chối cả token cũ của vai trò nền tảng đã ngừng sử dụng.
             if (status == null || AccountStatus.fromValue(status) == AccountStatus.INACTIVE
-                    || userId == null || userRepository.findById(userId)
-                        .map(u -> u.getStatus() != AccountStatus.ACTIVE).orElse(true)
+                    || dbUser == null || dbUser.getStatus() != AccountStatus.ACTIVE
                     || "ROLE_SUPER_ADMIN".equals(role) || roles.contains("ROLE_SUPER_ADMIN")) {
                 response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
                 response.setContentType("application/json;charset=UTF-8");
@@ -60,12 +59,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 return;
             }
 
-            if (Boolean.TRUE.equals(mustChangePassword)) {
+            boolean effectiveMustChangePassword = Boolean.TRUE.equals(dbUser.getMustChangePassword());
+            if (effectiveMustChangePassword) {
                 String requestURI = request.getRequestURI();
                 if (requestURI.startsWith("/api/v1/") && !requestURI.startsWith("/api/v1/auth/")) {
                     response.setStatus(HttpServletResponse.SC_FORBIDDEN);
                     response.setContentType("application/json;charset=UTF-8");
-                    response.getWriter().write("{\"error\": \"Bạn phải đổi mật khẩu mặc định trước khi sử dụng hệ thống!\"}");
+                    response.getWriter().write(
+                            "{\"success\": false, \"code\": \"AUTH_006\", \"message\": \"Bạn phải đổi mật khẩu mặc định trước khi sử dụng hệ thống!\", \"error\": \"Bạn phải đổi mật khẩu mặc định trước khi sử dụng hệ thống!\"}");
                     return;
                 }
             }
@@ -86,12 +87,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 }
             }
 
-            // Tạo đối tượng User nhẹ (in-memory) từ thông tin Token để cấp cho SecurityContext
+            // Tạo đối tượng User nhẹ (in-memory) từ thông tin Token + trạng thái thực tế trong DB
             User userPrincipal = User.builder()
                     .id(userId)
                     .role(role)
-                .status(com.attendance.enums.AccountStatus.fromValue(status))
-                    .mustChangePassword(mustChangePassword)
+                    .status(com.attendance.enums.AccountStatus.fromValue(status))
+                    .mustChangePassword(effectiveMustChangePassword)
                     .build();
 
             UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(

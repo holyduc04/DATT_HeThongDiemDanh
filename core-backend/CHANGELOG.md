@@ -1,5 +1,14 @@
 # Core Backend Changelog
 
+2026-12-07 ; Fix - Cấp lại JWT mới sau khi đổi mật khẩu và đọc `mustChangePassword` từ DB trong `JwtAuthenticationFilter`
+
+#### Mô tả:
+- Cập nhật [JwtAuthenticationFilter.java](core-backend/src/main/java/com/attendance/security/JwtAuthenticationFilter.java): dùng `must_change_password` thực tế từ DB làm nguồn sự thật thay vì tin claim cũ trong JWT (giải quyết dứt điểm lỗi tài khoản mới bị 403 toàn bộ quyền sau khi đổi mật khẩu lần đầu) và trả mã lỗi `AUTH_006` + `message` chuẩn.
+- Cập nhật [AuthController.java](core-backend/src/main/java/com/attendance/module/auth/controller/AuthController.java): cấp lại JWT token mới (`mustChangePassword: false`, `roles`, `permissions`, `user`) ngay trong phản hồi `POST /api/v1/auth/change-password`.
+- Bổ sung [ChangePasswordSessionTest.java](core-backend/src/test/java/com/attendance/module/auth/controller/ChangePasswordSessionTest.java) kiểm chứng 3 kịch bản token cũ/mới và filter 403.
+
+---
+
 2026-12-07 ; Perf/Fix - Fix triệt để double-publish Outbox (`REQUIRES_NEW`), upload MinIO song song & apply `MATCH` tức thì
 
 #### Mô tả:

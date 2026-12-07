@@ -75,19 +75,7 @@ public class AuthController {
 
             if (password != null && passwordEncoder.matches(password, user.getPassword())) {
                 logger.info("Login successful for email: {}", email);
-                java.util.Set<String> roles = rbacService.getRoleCodesForUser(user);
-                java.util.Set<String> permissions = rbacService.getPermissionsForUser(user);
-                String token = jwtUtils.generateToken(user, roles, permissions);
-
-                Map<String, Object> responseObj = new HashMap<>();
-                responseObj.put("token", token);
-                responseObj.put("user", UserResponseDTO.fromEntity(user));
-                responseObj.put("employeeCode", user.getEmployeeCode());
-                responseObj.put("mustChangePassword", Boolean.TRUE.equals(user.getMustChangePassword()));
-                responseObj.put("roles", roles);
-                responseObj.put("permissions", permissions);
-
-                return ResponseEntity.ok(ApiResponse.success("Đăng nhập thành công!", responseObj));
+                return ResponseEntity.ok(ApiResponse.success("Đăng nhập thành công!", buildAuthSessionPayload(user)));
             } else {
                 logger.warn("Login failed for email: {}. Password mismatch.", email);
             }
@@ -119,7 +107,7 @@ public class AuthController {
     }
 
     @PostMapping("/change-password")
-    public ResponseEntity<ApiResponse<Void>> changePassword(@RequestBody Map<String, String> payload) {
+    public ResponseEntity<ApiResponse<Map<String, Object>>> changePassword(@RequestBody Map<String, String> payload) {
         User user = authenticatedUserService.getCurrentUser();
         String currentPassword = payload.get("currentPassword");
         String newPassword = payload.get("newPassword");
@@ -138,7 +126,22 @@ public class AuthController {
 
         updatePassword(user, newPassword);
         userRepository.save(user);
-        return ResponseEntity.ok(ApiResponse.successMessage("Đổi mật khẩu thành công!"));
+        return ResponseEntity.ok(ApiResponse.success("Đổi mật khẩu thành công!", buildAuthSessionPayload(user)));
+    }
+
+    private Map<String, Object> buildAuthSessionPayload(User user) {
+        java.util.Set<String> roles = rbacService.getRoleCodesForUser(user);
+        java.util.Set<String> permissions = rbacService.getPermissionsForUser(user);
+        String token = jwtUtils.generateToken(user, roles, permissions);
+
+        Map<String, Object> responseObj = new HashMap<>();
+        responseObj.put("token", token);
+        responseObj.put("user", UserResponseDTO.fromEntity(user));
+        responseObj.put("employeeCode", user.getEmployeeCode());
+        responseObj.put("mustChangePassword", Boolean.TRUE.equals(user.getMustChangePassword()));
+        responseObj.put("roles", roles);
+        responseObj.put("permissions", permissions);
+        return responseObj;
     }
 
     @PostMapping("/forgot-password")

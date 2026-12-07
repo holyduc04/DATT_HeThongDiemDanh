@@ -125,9 +125,34 @@ export const AuthProvider = ({ children }) => {
     window.location.href = '/login';
   };
 
-  const markPasswordChanged = () => {
+  const markPasswordChanged = (authData) => {
     setMustChangePassword(false);
     localStorage.setItem('must_change_password', 'false');
+    if (authData && typeof authData === 'object') {
+      if (authData.token) {
+        localStorage.setItem('jwt_token', authData.token);
+        setToken(authData.token);
+      }
+      if (authData.user && typeof authData.user === 'object') {
+        setUser((prev) => ({ ...prev, ...authData.user }));
+        if (authData.user.id) localStorage.setItem('user_id', authData.user.id);
+        if (authData.user.fullName) localStorage.setItem('user_name', authData.user.fullName);
+        if (authData.user.avatarPath) localStorage.setItem('user_avatar', authData.user.avatarPath);
+      }
+      if (Array.isArray(authData.roles)) {
+        const nextRole = authData.roles[0] || authData.user?.role || role;
+        localStorage.setItem('user_roles', JSON.stringify(authData.roles));
+        if (nextRole) {
+          localStorage.setItem('user_role', nextRole);
+          setRole(nextRole);
+        }
+        setRoles(authData.roles);
+      }
+      if (Array.isArray(authData.permissions)) {
+        localStorage.setItem('user_permissions', JSON.stringify(authData.permissions));
+        setPermissions(authData.permissions);
+      }
+    }
   };
 
   const hasPermission = (code) => {

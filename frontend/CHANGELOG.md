@@ -1,5 +1,12 @@
 # Frontend Changelog
 
+2026-12-07 ; Fix - Cập nhật JWT token & permissions mới ngay sau khi đổi mật khẩu lần đầu (`AuthContext`, `ChangePassword`)
+
+#### Mô tả:
+- Cập nhật [AuthContext.jsx](frontend/src/context/AuthContext.jsx) (`markPasswordChanged(authData)`) và [ChangePassword.jsx](frontend/src/pages/auth/ChangePassword.jsx) để lưu ngay `token`, `roles`, `permissions` mới trả về từ `POST /api/v1/auth/change-password`, không bắt người dùng mới phải đăng xuất đăng nhập lại mới có quyền.
+
+---
+
 2026-12-07 ; Perf/Fix - Tối ưu chụp mẫu & lọc FIQA vùng mặt trung tâm trên `FaceCamera.jsx`
 
 #### Mô tả:

@@ -32,11 +32,13 @@ export const ChangePassword = () => {
 
     setLoading(true);
     try {
-      await authApi.changePassword({ currentPassword, newPassword, confirmPassword });
-      markPasswordChanged();
+      const res = await authApi.changePassword({ currentPassword, newPassword, confirmPassword });
+      markPasswordChanged(res);
+      const nextPermissions = Array.isArray(res?.permissions) ? res.permissions : permissions;
+      const nextRoles = Array.isArray(res?.roles) ? res.roles : [role, ...roles];
       setSuccessMsg('Đổi mật khẩu thành công! Đang chuyển hướng...');
       setTimeout(() => {
-        navigate(getLandingPath(permissions, [role, ...roles]));
+        navigate(getLandingPath(nextPermissions, nextRoles));
       }, 1500);
     } catch (err) {
       setErrorMsg(err.response?.data?.message || (typeof err.response?.data === 'string' ? err.response?.data : null) || 'Đổi mật khẩu thất bại. Vui lòng kiểm tra lại mật khẩu hiện tại!');
