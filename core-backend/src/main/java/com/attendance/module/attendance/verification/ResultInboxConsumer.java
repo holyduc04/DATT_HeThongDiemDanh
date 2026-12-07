@@ -12,7 +12,11 @@ import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
@@ -30,6 +34,7 @@ public class ResultInboxConsumer {
     private final FaceVerificationMessageRepository messageRepository;
     private final VerificationNotifier notifier;
     private final ObjectMapper objectMapper;
+    private final PlatformTransactionManager transactionManager;
 
     @Value("${attendance.ai.queue.result:verify.result.q}")
     private String resultQueueName = "verify.result.q";
@@ -42,7 +47,8 @@ public class ResultInboxConsumer {
         try {
             VerificationDtos.VerificationResultPayload payload =
                     objectMapper.readValue(rawJson, VerificationDtos.VerificationResultPayload.class);
-            processResultPayload(payload, rawJson);
+            new TransactionTemplate(transactionManager)
+                    .executeWithoutResult(status -> processResultPayload(payload, rawJson));
             channel.basicAck(tag, false);
         } catch (Exception ex) {
             log.error("Failed processing result message: {}", ex.getMessage(), ex);
@@ -112,6 +118,19 @@ public class ResultInboxConsumer {
 
         FaceVerificationJob saved = jobRepository.save(job);
         if (notifyImmediate) {
+            notifyAfterCommit(saved);
+        }
+    }
+
+    private void notifyAfterCommit(FaceVerificationJob saved) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    notifier.notifyUser(saved, null);
+                }
+            });
+        } else {
             notifier.notifyUser(saved, null);
         }
     }

@@ -75,7 +75,8 @@ class VerificationPipelineJobsTest {
 
     @Test
     void resultInboxConsumer_IsIdempotentAndMapsSpoofVsMatch() {
-        ResultInboxConsumer consumer = new ResultInboxConsumer(jobRepository, messageRepository, notifier, objectMapper);
+        ResultInboxConsumer consumer = new ResultInboxConsumer(
+                jobRepository, messageRepository, notifier, objectMapper, transactionManager);
 
         // Duplicate messageId ignored immediately
         var dupPayload = new VerificationDtos.VerificationResultPayload(
@@ -193,8 +194,35 @@ class VerificationPipelineJobsTest {
     }
 
     @Test
+    void resultInboxConsumer_OnResultMessageRunsInsideTransactionAndAcks() throws Exception {
+        ResultInboxConsumer consumer = new ResultInboxConsumer(
+                jobRepository, messageRepository, notifier, objectMapper, transactionManager);
+        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+
+        FaceVerificationJob job = FaceVerificationJob.builder()
+                .id(30L).jobUuid("job-tx").userId(5L).status(FaceVerificationJobStatus.QUEUED).retryCount(0).build();
+        String json = "{\"messageId\":\"msg-tx\",\"jobUuid\":\"job-tx\",\"workerId\":\"w1\",\"resultCode\":\"MATCH\",\"bestFrameKey\":\"k1\"}";
+        org.springframework.amqp.core.MessageProperties props = new org.springframework.amqp.core.MessageProperties();
+        props.setDeliveryTag(7L);
+        Message amqpMessage = new Message(json.getBytes(java.nio.charset.StandardCharsets.UTF_8), props);
+        com.rabbitmq.client.Channel channel = mock(com.rabbitmq.client.Channel.class);
+
+        when(messageRepository.existsByMessageId("msg-tx")).thenReturn(false);
+        when(jobRepository.findByJobUuidForUpdate("job-tx")).thenReturn(Optional.of(job));
+        when(jobRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        consumer.onResultMessage(amqpMessage, channel);
+
+        verify(transactionManager).getTransaction(any());
+        verify(transactionManager).commit(any());
+        verify(channel).basicAck(7L, false);
+        assertEquals(FaceVerificationJobStatus.VERIFIED_MATCH, job.getStatus());
+    }
+
+    @Test
     void deadLetterAndCleanupJobs_HandleFailureAndDeleteOnlyNonBestFrames() {
-        DeadLetterConsumer dlqConsumer = new DeadLetterConsumer(jobRepository, messageRepository, notifier, objectMapper);
+        DeadLetterConsumer dlqConsumer = new DeadLetterConsumer(
+                jobRepository, messageRepository, notifier, objectMapper, transactionManager);
         FaceVerificationJob dlqJob = FaceVerificationJob.builder()
                 .id(50L).jobUuid("job-dlq").userId(5L).status(FaceVerificationJobStatus.QUEUED).retryCount(3).build();
         when(jobRepository.findByJobUuidForUpdate("job-dlq")).thenReturn(Optional.of(dlqJob));

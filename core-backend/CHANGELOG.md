@@ -1,5 +1,13 @@
 # Core Backend Changelog
 
+2026-12-07 ; Fix - Khắc phục lỗi `TransactionRequiredException` do self-invocation trong `ResultInboxConsumer` và `DeadLetterConsumer`
+
+#### Mô tả:
+- Tiêm `PlatformTransactionManager` vào [ResultInboxConsumer.java](core-backend/src/main/java/com/attendance/module/attendance/verification/ResultInboxConsumer.java) và [DeadLetterConsumer.java](core-backend/src/main/java/com/attendance/module/attendance/verification/DeadLetterConsumer.java), dùng `TransactionTemplate` bọc xử lý message trong listener AMQP để luôn mở transaction hợp lệ cho truy vấn khóa `PESSIMISTIC_WRITE` (`findByJobUuidForUpdate`) trước khi `basicAck`, và chỉ gửi WebSocket `VerificationNotifier` sau khi commit DB (`TransactionSynchronizationManager.registerSynchronization`).
+- Bổ sung unit test `resultInboxConsumer_OnResultMessageRunsInsideTransactionAndAcks` trong [VerificationPipelineJobsTest.java](core-backend/src/test/java/com/attendance/module/attendance/verification/VerificationPipelineJobsTest.java).
+
+---
+
 2026-12-07 ; Feat - Đồng bộ 1 nguồn sự thật `user_shift_schedules` và phân ca mặc định bất đồng bộ (`DefaultShiftScheduleService`)
 
 #### Mô tả:

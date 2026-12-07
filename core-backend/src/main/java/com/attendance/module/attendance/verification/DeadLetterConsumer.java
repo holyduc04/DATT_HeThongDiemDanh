@@ -13,7 +13,11 @@ import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
@@ -31,6 +35,7 @@ public class DeadLetterConsumer {
     private final FaceVerificationMessageRepository messageRepository;
     private final VerificationNotifier notifier;
     private final ObjectMapper objectMapper;
+    private final PlatformTransactionManager transactionManager;
 
     @Value("${attendance.ai.queue.dlq:verify.dlq.q}")
     private String dlqQueueName = "verify.dlq.q";
@@ -41,7 +46,8 @@ public class DeadLetterConsumer {
         long tag = message.getMessageProperties().getDeliveryTag();
         String rawJson = new String(message.getBody(), StandardCharsets.UTF_8);
         try {
-            handleDeadLetter(rawJson, "Delivered to DLQ");
+            new TransactionTemplate(transactionManager)
+                    .executeWithoutResult(status -> handleDeadLetter(rawJson, "Delivered to DLQ"));
             channel.basicAck(tag, false);
         } catch (Exception ex) {
             log.error("Failed handling DLQ message: {}", ex.getMessage(), ex);
@@ -94,6 +100,15 @@ public class DeadLetterConsumer {
         job.setErrorMessage("Xác thực khuôn mặt gặp sự cố hàng đợi (DLQ). Vui lòng liên hệ Quản trị viên.");
         job.setCompletedAt(LocalDateTime.now());
         FaceVerificationJob saved = jobRepository.save(job);
-        notifier.notifyUser(saved, null);
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    notifier.notifyUser(saved, null);
+                }
+            });
+        } else {
+            notifier.notifyUser(saved, null);
+        }
     }
 }
