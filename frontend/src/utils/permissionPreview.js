@@ -21,9 +21,10 @@ const STAFF_DOMAIN_CORE = {
 export const buildPermissionPreview = (roleCode, domainCode) => {
   const role = String(roleCode || '').toUpperCase();
   const domain = String(domainCode || '').toUpperCase();
+  const isStaff = role === 'ROLE_STAFF' || role === 'ROLE_EMPLOYEE';
   return {
-    selfService: role === 'ROLE_STAFF' ? SELF_SERVICE_PERMISSIONS : [],
-    domain: role === 'ROLE_STAFF' ? (STAFF_DOMAIN_CORE[domain] || []) : [],
+    selfService: isStaff ? SELF_SERVICE_PERMISSIONS : [],
+    domain: isStaff ? (STAFF_DOMAIN_CORE[domain] || []) : [],
     domainCode: domain || null,
   };
 };

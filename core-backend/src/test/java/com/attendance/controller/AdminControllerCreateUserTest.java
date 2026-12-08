@@ -87,12 +87,12 @@ class AdminControllerCreateUserTest {
             saved.setId(1303L);
             return saved;
         });
-        when(systemRoleRepository.findByRoleCode(UserRole.STAFF.value()))
-                .thenReturn(Optional.of(SystemRole.builder().id(5L).build()));
+        when(systemRoleRepository.findByRoleCode(UserRole.EMPLOYEE.value()))
+                .thenReturn(Optional.of(SystemRole.builder().id(5L).roleCode(UserRole.EMPLOYEE.value()).build()));
 
         controller.createUser(newUser, request);
 
-        assertEquals(UserRole.STAFF.value(), newUser.getRole());
+        assertEquals(UserRole.EMPLOYEE.value(), newUser.getRole());
         verify(rbacService).assignRolesToUser(eq(1L), eq(1303L), eq(Set.of(5L)), eq(operator));
     }
 
@@ -193,16 +193,55 @@ class AdminControllerCreateUserTest {
             saved.setId(3001L);
             return saved;
         });
-        when(systemRoleRepository.findByRoleCode(UserRole.STAFF.value()))
-                .thenReturn(Optional.of(SystemRole.builder().id(3L).build()));
+        when(systemRoleRepository.findByRoleCode(UserRole.EMPLOYEE.value()))
+                .thenReturn(Optional.of(SystemRole.builder().id(3L).roleCode(UserRole.EMPLOYEE.value()).build()));
 
         var response = controller.createUser(staff, request);
 
         assertEquals(200, response.getStatusCode().value());
         org.junit.jupiter.api.Assertions.assertEquals("Phòng Vận hành & Kinh doanh", staff.getDepartment());
         org.junit.jupiter.api.Assertions.assertTrue(staff.getEmployeeCode().startsWith("VH"));
-        assertEquals(UserRole.STAFF.value(), staff.getRole());
+        assertEquals(UserRole.EMPLOYEE.value(), staff.getRole());
         verify(rbacService).assignRolesToUser(eq(1L), eq(3001L), eq(Set.of(3L)), eq(operator));
+    }
+
+    @Test
+    void createUserFallsBackToStaffRoleWhenEmployeeRoleIsAbsent() {
+        User operator = User.builder().id(1L).build();
+        com.attendance.module.auth.model.Branch branchHn = com.attendance.module.auth.model.Branch.builder()
+                .id(4L).branchName("Chi nhánh Hà Nội").build();
+        com.attendance.module.auth.model.Department deptHr = com.attendance.module.auth.model.Department.builder()
+                .id(3L).departmentName("Phòng Nhân sự").domain("HR").branch(branchHn).build();
+        User staff = User.builder()
+                .fullName("Lê Thu Hà")
+                .email("ha.le@congty.com")
+                .branch(branchHn)
+                .departmentEntity(deptHr)
+                .jobTitleEntity(JobTitle.builder().id(8L).titleCode("OFFICIAL_STAFF")
+                        .titleName("Nhân viên").defaultRole(UserRole.EMPLOYEE.value()).build())
+                .build();
+
+        when(authenticatedUserService.getCurrentUser()).thenReturn(operator);
+        when(branchRepository.findById(4L)).thenReturn(Optional.of(branchHn));
+        when(jobTitleRepository.findById(8L)).thenReturn(Optional.of(
+                JobTitle.builder().id(8L).titleCode("OFFICIAL_STAFF").titleName("Nhân viên").build()));
+        when(departmentRepository.findById(3L)).thenReturn(Optional.of(deptHr));
+        when(passwordEncoder.encode("123456")).thenReturn("hashed-password");
+        when(passwordResetTokenService.issueResetToken(any(User.class), any(Duration.class))).thenReturn("reset-token");
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> {
+            User saved = invocation.getArgument(0);
+            saved.setId(3009L);
+            return saved;
+        });
+        when(systemRoleRepository.findByRoleCode(UserRole.EMPLOYEE.value())).thenReturn(Optional.empty());
+        when(systemRoleRepository.findByRoleCode(UserRole.STAFF.value()))
+                .thenReturn(Optional.of(SystemRole.builder().id(4L).roleCode(UserRole.STAFF.value()).build()));
+
+        var response = controller.createUser(staff, request);
+
+        assertEquals(200, response.getStatusCode().value());
+        assertEquals(UserRole.STAFF.value(), staff.getRole());
+        verify(rbacService).assignRolesToUser(eq(1L), eq(3009L), eq(Set.of(4L)), eq(operator));
     }
 
     @Test
@@ -295,8 +334,8 @@ class AdminControllerCreateUserTest {
                 saved.setId(savedUserId);
                 return saved;
             });
-            when(systemRoleRepository.findByRoleCode(UserRole.STAFF.value()))
-                    .thenReturn(Optional.of(SystemRole.builder().id(3L).build()));
+            when(systemRoleRepository.findByRoleCode(UserRole.EMPLOYEE.value()))
+                    .thenReturn(Optional.of(SystemRole.builder().id(3L).roleCode(UserRole.EMPLOYEE.value()).build()));
         }
     }
 }

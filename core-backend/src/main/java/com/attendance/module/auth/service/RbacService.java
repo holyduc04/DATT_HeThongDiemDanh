@@ -362,7 +362,7 @@ public class RbacService {
             throw new AppException(ErrorCode.VALIDATION_FAILED, "Mỗi tài khoản phải có đúng một vai trò hệ thống");
         }
         List<SystemRole> roles = systemRoleRepository.findByIdIn(roleIds);
-        if (roles.size() != 1 || !Set.of("ROLE_INTERN", "ROLE_STAFF", "ROLE_MANAGER", "ROLE_DIRECTOR", "ROLE_ADMIN")
+        if (roles.size() != 1 || !Set.of("ROLE_INTERN", "ROLE_EMPLOYEE", "ROLE_STAFF", "ROLE_MANAGER", "ROLE_DIRECTOR", "ROLE_ADMIN")
                 .contains(roles.getFirst().getRoleCode())) {
             throw new AppException(ErrorCode.VALIDATION_FAILED, "Vai trò hệ thống không thuộc bộ vai trò đang sử dụng");
         }

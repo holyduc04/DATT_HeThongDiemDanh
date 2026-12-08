@@ -50,9 +50,12 @@ export const ManageUsers = () => {
   const [roleModalOpen, setRoleModalOpen] = useState(false);
   const [roleTargetUser, setRoleTargetUser] = useState(null);
   const [availableRoles, setAvailableRoles] = useState([]);
-  const [selectedRoleIds, setSelectedRoleIds] = useState([]);
+  const [selectedRoleId, setSelectedRoleId] = useState(null);
+  const [selectedRoleLevel, setSelectedRoleLevel] = useState(undefined);
   const [loadingRoles, setLoadingRoles] = useState(false);
   const [savingRoles, setSavingRoles] = useState(false);
+
+  const selectedRoleObj = availableRoles.find((r) => r.id === selectedRoleId);
 
   const handleOpenRoleModal = async (u) => {
     setRoleTargetUser(u);
@@ -62,7 +65,8 @@ export const ManageUsers = () => {
       setLoadingRoles(true);
       try {
         const res = await rbacApi.getRoles();
-        roleList = Array.isArray(res) ? res : [];
+        const activeRoleCodes = new Set(['ROLE_INTERN', 'ROLE_EMPLOYEE', 'ROLE_STAFF', 'ROLE_MANAGER', 'ROLE_DIRECTOR', 'ROLE_ADMIN']);
+        roleList = Array.isArray(res) ? res.filter((role) => activeRoleCodes.has(role.roleCode)) : [];
         setAvailableRoles(roleList);
       } catch {
         message.error('Không thể tải danh sách vai trò.');
@@ -77,21 +81,25 @@ export const ManageUsers = () => {
     const matchedIds = Array.isArray(u.roleIds) && u.roleIds.length > 0
       ? u.roleIds
       : roleList.filter((r) => existingCodes.has(r.roleCode)).map((r) => r.id);
-    setSelectedRoleIds(matchedIds);
+    const initialRoleId = matchedIds[0] ?? null;
+    setSelectedRoleId(initialRoleId);
+    const matchedRole = roleList.find((r) => r.id === initialRoleId);
+    setSelectedRoleLevel(matchedRole?.roleCode === 'ROLE_DIRECTOR' ? (u.roleLevel ?? 1) : undefined);
   };
 
   const handleSaveUserRoles = async () => {
     if (!roleTargetUser) return;
-    if (selectedRoleIds.length === 0) {
-      message.warning('Vui lòng chọn ít nhất một vai trò.');
+    if (!selectedRoleId) {
+      message.warning('Vui lòng chọn một vai trò.');
       return;
     }
     setSavingRoles(true);
     try {
-      await rbacApi.assignUserRoles(roleTargetUser.id, selectedRoleIds);
+      const roleLevelPayload = selectedRoleObj?.roleCode === 'ROLE_DIRECTOR' ? selectedRoleLevel : undefined;
+      await rbacApi.assignUserRoles(roleTargetUser.id, [selectedRoleId], roleLevelPayload);
       message.success(`Đã cập nhật vai trò cho ${cleanVietnameseText(roleTargetUser.fullName)}.`);
       setRoleModalOpen(false);
-      fetchUsers();
+      loadData();
     } catch (err) {
       message.error(err?.response?.data?.message || 'Không thể cập nhật vai trò.');
     } finally {
@@ -688,14 +696,17 @@ export const ManageUsers = () => {
       >
         <div className="space-y-3 py-2">
           <p className="text-xs text-slate-500">
-            Chọn một hoặc nhiều vai trò áp dụng cho nhân sự này. Hệ thống sẽ tự động cấp quyền hiệu lực theo các vai trò đã chọn.
+            Chọn một vai trò hệ thống cho nhân sự này. Hệ thống sẽ tự động cấp lại quyền hiệu lực theo vai trò và miền phòng ban.
           </p>
           <Select
-            mode="multiple"
             className="w-full"
             loading={loadingRoles}
-            value={selectedRoleIds}
-            onChange={setSelectedRoleIds}
+            value={selectedRoleId}
+            onChange={(val) => {
+              setSelectedRoleId(val);
+              const picked = availableRoles.find((r) => r.id === val);
+              setSelectedRoleLevel(picked?.roleCode === 'ROLE_DIRECTOR' ? 1 : undefined);
+            }}
             placeholder="Chọn vai trò..."
             optionFilterProp="label"
             options={availableRoles.map((r) => ({
@@ -716,6 +727,20 @@ export const ManageUsers = () => {
               );
             }}
           />
+          {selectedRoleObj?.roleCode === 'ROLE_DIRECTOR' && (
+            <div className="space-y-1">
+              <label className="block text-xs font-medium text-slate-700">Cấp bậc Giám đốc</label>
+              <Select
+                className="w-full"
+                value={selectedRoleLevel}
+                onChange={setSelectedRoleLevel}
+                options={[
+                  { value: 1, label: 'Giám đốc chi nhánh (miền Kinh doanh)' },
+                  { value: 2, label: 'Tổng Giám đốc (miền Ban Giám đốc)' },
+                ]}
+              />
+            </div>
+          )}
         </div>
       </Modal>
     </div>

@@ -1,5 +1,14 @@
 # Core Backend Changelog
 
+2026-12-07 ; Fix - Chuẩn hóa phân vai trò `ROLE_EMPLOYEE` (tương thích `ROLE_STAFF`) trong `RbacService` và `AdminController`
+
+#### Mô tả:
+- Cập nhật [RbacService.java](core-backend/src/main/java/com/attendance/module/auth/service/RbacService.java): bổ sung `ROLE_EMPLOYEE` vào tập vai trò hợp lệ trong `assignRolesToUser` cùng với `ROLE_STAFF`, không còn chặn thao tác cấp lại quyền hoặc chuyển vai trò đối với nhân viên.
+- Cập nhật [AdminController.java](core-backend/src/main/java/com/attendance/module/auth/controller/AdminController.java): ưu tiên gán vai trò nền `ROLE_EMPLOYEE` khi tạo tài khoản mới và giữ fallback sang `ROLE_STAFF`.
+- Cập nhật [AdminControllerCreateUserTest.java](core-backend/src/test/java/com/attendance/controller/AdminControllerCreateUserTest.java) và bổ sung [RbacRoleAssignmentTest.java](core-backend/src/test/java/com/attendance/service/RbacRoleAssignmentTest.java) kiểm chứng vật chất hóa grant `ROLE_EMPLOYEE` + domain `HR` và từ chối vai trò cũ đã loại bỏ.
+
+---
+
 2026-12-07 ; Fix - Cấp lại JWT mới sau khi đổi mật khẩu và đọc `mustChangePassword` từ DB trong `JwtAuthenticationFilter`
 
 #### Mô tả:

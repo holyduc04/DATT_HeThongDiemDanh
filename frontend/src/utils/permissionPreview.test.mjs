@@ -19,4 +19,7 @@ test('tài khoản mới chỉ xem trước quyền nền theo vai trò nhân vi
 
   const business = buildPermissionPreview('ROLE_STAFF', 'BUSINESS');
   assert.deepEqual(business.domain, []);
+
+  const employeeHr = buildPermissionPreview('ROLE_EMPLOYEE', 'HR');
+  assert.deepEqual(employeeHr, hr);
 });

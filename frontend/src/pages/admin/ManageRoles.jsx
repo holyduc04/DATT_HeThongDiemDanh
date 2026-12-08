@@ -66,7 +66,7 @@ export const ManageRoles = () => {
     setError('');
     try {
       const [roleData, permissionData] = await Promise.all([rbacApi.getRoles(), rbacApi.getAllPermissions()]);
-      const activeRoleCodes = new Set(['ROLE_INTERN', 'ROLE_STAFF', 'ROLE_MANAGER', 'ROLE_DIRECTOR', 'ROLE_ADMIN']);
+      const activeRoleCodes = new Set(['ROLE_INTERN', 'ROLE_EMPLOYEE', 'ROLE_STAFF', 'ROLE_MANAGER', 'ROLE_DIRECTOR', 'ROLE_ADMIN']);
       setRoles(Array.isArray(roleData) ? roleData.filter((role) => activeRoleCodes.has(role.roleCode)) : []);
       setPermissions(Array.isArray(permissionData) ? permissionData : []);
     } catch {

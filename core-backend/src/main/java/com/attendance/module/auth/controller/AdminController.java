@@ -233,7 +233,7 @@ public class AdminController {
             throw new AppException(ErrorCode.USER_EMAIL_EXISTS);
         }
         // Account starts at the base business role. Title never assigns authority.
-        user.setRole(UserRole.STAFF.value());
+        user.setRole(UserRole.EMPLOYEE.value());
         if (user.getStatus() == null) {
             user.setStatus(AccountStatus.ACTIVE);
         }
@@ -285,12 +285,15 @@ public class AdminController {
                 .startDate(effectiveStartDate)
                 .notes(policyNotes)
                 .build());
-        Long initialRoleId = systemRoleRepository
-                .findByRoleCode(UserRole.STAFF.value())
+        com.attendance.module.auth.model.SystemRole initialRole = systemRoleRepository
+                .findByRoleCode(UserRole.EMPLOYEE.value())
+                .or(() -> systemRoleRepository.findByRoleCode(UserRole.STAFF.value()))
                 .orElseThrow(() -> new AppException(ErrorCode.VALIDATION_FAILED,
-                        "Chưa cấu hình vai trò nhân viên cơ bản."))
-                .getId();
-        rbacService.assignRolesToUser(1L, savedUser.getId(), Set.of(initialRoleId), operator);
+                        "Chưa cấu hình vai trò nhân viên cơ bản."));
+        if (initialRole.getRoleCode() != null && !initialRole.getRoleCode().isBlank()) {
+            savedUser.setRole(initialRole.getRoleCode());
+        }
+        rbacService.assignRolesToUser(1L, savedUser.getId(), Set.of(initialRole.getId()), operator);
 
         if (defaultShiftScheduleService != null) {
             final Long createdUserId = savedUser.getId();

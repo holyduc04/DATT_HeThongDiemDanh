@@ -1,5 +1,14 @@
 # Frontend Changelog
 
+2026-12-07 ; Fix - Hiển thị `ROLE_EMPLOYEE`, sửa modal phân vai trò (`ManageUsers`) và xem trước quyền (`permissionPreview`)
+
+#### Mô tả:
+- Cập nhật [ManageRoles.jsx](frontend/src/pages/admin/ManageRoles.jsx): bổ sung `ROLE_EMPLOYEE` vào `activeRoleCodes` để vai trò `Nhân viên` hiển thị trong danh sách cấu hình vai trò.
+- Cập nhật [ManageUsers.jsx](frontend/src/pages/admin/ManageUsers.jsx): chuyển modal phân vai trò sang chọn 1 vai trò khớp rule backend, bổ sung chọn cấp bậc khi gán `ROLE_DIRECTOR`, và sửa lỗi gọi nhầm `fetchUsers()` thành `loadData()`.
+- Cập nhật [permissionPreview.js](frontend/src/utils/permissionPreview.js) và [permissionPreview.test.mjs](frontend/src/utils/permissionPreview.test.mjs) hỗ trợ đồng thời `ROLE_EMPLOYEE` và `ROLE_STAFF`.
+
+---
+
 2026-12-07 ; Fix - Cập nhật JWT token & permissions mới ngay sau khi đổi mật khẩu lần đầu (`AuthContext`, `ChangePassword`)
 
 #### Mô tả:
