@@ -78,9 +78,7 @@ export const AddUser = () => {
         dept.status === 'ACTIVE' && (!branchId || dept.branchId === Number(branchId))
       );
       setDepartments(depts);
-      if (isDirector) {
-        form.setFieldsValue({ departmentId: undefined });
-      } else if (depts && depts.length > 0) {
+      if (depts && depts.length > 0) {
         const currentDeptId = form.getFieldValue('departmentId');
         if (!currentDeptId || !depts.some((d) => d.id === currentDeptId)) {
           form.setFieldsValue({ departmentId: depts[0].id });

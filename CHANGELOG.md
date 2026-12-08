@@ -1,5 +1,14 @@
 # Changelog
 
+2026-12-08 ; Fix - Khắc phục toàn bộ 9 lỗi còn lại từ báo cáo kiểm thử vai trò `role-audit-20261207` (xuyên module Backend & Frontend)
+
+#### Mô tả:
+- Backend (`core-backend`): mở `GET /api/v1/organization/catalog` cho các quyền nhân sự/tiền lương/tổ chức, cho phép `timesheet:read_locked` đọc trạng thái rỗng khi kỳ công chưa tạo (`period == null`) mà vẫn chặn `403` kỳ đang `OPEN`, và sửa lỗi biên dịch `UserRoleLevel.builder()` ở `RbacRoleAssignmentTest` (48/48 test liên quan đạt).
+- Frontend (`frontend`): sửa crash `isDirector` ở `AddUser`, bỏ gọi chéo endpoint thiếu quyền ở `AdminDashboard`/`ManageSchedules`/`ManageLeaves`/`ManageUsers`, Việt hóa lỗi Axios ở `axiosClient`, định dạng giờ giải trình `DD/MM/YYYY HH:mm` ở `ManageLeaves`/`EmployeeLeaves`, và tách trạng thái kỳ rỗng (`404`/`400 VAL_001`) khỏi banner lỗi đỏ ở `PayrollWorkflow`/`Disbursements`/`SalaryAdvances`/`EmployeeCompensation`.
+- Kiểm chứng lại toàn bộ trên Docker (`backend`, `frontend`) và trình duyệt Chrome thực tế cho 7 tài khoản đại diện (đạt 100%, `0× 403`).
+
+---
+
 2026-12-07 ; Documentation - Xuất báo cáo kiểm thử E2E theo từng vai trò trên trình duyệt và 15 snapshot lỗi (`main@2467373`)
 
 #### Mô tả:

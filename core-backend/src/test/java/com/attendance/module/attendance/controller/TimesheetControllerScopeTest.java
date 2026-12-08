@@ -224,6 +224,21 @@ class TimesheetControllerScopeTest {
     }
 
     @Test
+    @WithMockUser(authorities = "timesheet:read_locked")
+    void httpReadLockedGrantReceivesEmptyPeriodWhenNotCreatedYet() throws Exception {
+        when(periodRepository.findByMonthAndYear(12, 2026)).thenReturn(Optional.empty());
+        when(departmentRepository.findAll()).thenReturn(List.of(Department.builder().id(11L).build()));
+        when(dataScopeService.canAccessDepartment(anyLong(), anyString())).thenAnswer(invocation ->
+                invocation.getArgument(0, Long.class) == 11L
+                        && "timesheet:read_locked".equals(invocation.getArgument(1, String.class)));
+
+        mockMvc.perform(get("/api/v1/timesheets/period").param("month", "12").param("year", "2026"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").doesNotExist());
+        verifyNoInteractions(timesheetService);
+    }
+
+    @Test
     void readLockedGrantCannotReadDraftPeriod() {
         when(periodRepository.findByMonthAndYear(11, 2026)).thenReturn(Optional.of(
                 TimesheetPeriod.builder().id(7L).status(TimesheetPeriodStatus.OPEN).build()));

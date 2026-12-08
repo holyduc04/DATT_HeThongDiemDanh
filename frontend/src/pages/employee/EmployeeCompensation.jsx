@@ -46,7 +46,15 @@ export const EmployeeCompensation = () => {
     setAdvancePolicy(null);
     salaryAdvanceApi.getCurrentPolicy(selectedAdvanceMonth, selectedAdvanceYear)
       .then((policy) => { if (active) setAdvancePolicy(policy?.id ? policy : null); })
-      .catch(() => { if (active) { setAdvancePolicy(null); setPolicyError('Không tải được chính sách tạm ứng của kỳ. Vui lòng thử lại.'); } })
+      .catch((err) => {
+        if (!active) return;
+        setAdvancePolicy(null);
+        const status = err?.response?.status;
+        const code = err?.response?.data?.code;
+        if (!((status === 400 && code === 'VAL_001') || status === 404)) {
+          setPolicyError('Không tải được chính sách tạm ứng của kỳ. Vui lòng thử lại.');
+        }
+      })
       .finally(() => { if (active) setPolicyLoading(false); });
     return () => { active = false; };
   }, [selectedAdvanceMonth, selectedAdvanceYear]);

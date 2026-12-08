@@ -38,10 +38,12 @@ export const PayrollWorkflow = () => {
       setPeriod(next);
       const latest = [...(next?.revisions || [])].sort((a, b) => (b.revisionNumber || 0) - (a.revisionNumber || 0))[0];
       setSelectedRevisionId(latest?.id || null);
-    } catch {
+    } catch (err) {
       setPeriod(null);
       setSelectedRevisionId(null);
-      setError('Không tải được kỳ lương. Vui lòng kiểm tra quyền và thử lại.');
+      if (err?.response?.status !== 404) {
+        setError('Không tải được kỳ lương. Vui lòng kiểm tra quyền và thử lại.');
+      }
     } finally { setLoading(false); }
   }, [month, year]);
 

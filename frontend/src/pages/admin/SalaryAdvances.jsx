@@ -58,7 +58,15 @@ export const SalaryAdvances = () => {
         canManagePolicy ? salaryAdvanceApi.getPolicies() : Promise.resolve([]),
       ]);
       if (currentResult.status === 'fulfilled') setCurrentPolicy(currentResult.value?.id ? currentResult.value : null);
-      else { setCurrentPolicy(null); setPolicyError('Không tải được chính sách tạm ứng của kỳ. Vui lòng thử lại.'); }
+      else {
+        const err = currentResult.reason;
+        const status = err?.response?.status;
+        const code = err?.response?.data?.code;
+        setCurrentPolicy(null);
+        if (!((status === 400 && code === 'VAL_001') || status === 404)) {
+          setPolicyError('Không tải được chính sách tạm ứng của kỳ. Vui lòng thử lại.');
+        }
+      }
       if (historyResult.status === 'fulfilled') setPolicies(Array.isArray(historyResult.value) ? historyResult.value : []);
       else { setPolicies([]); message.error('Không tải được lịch sử chính sách tạm ứng.'); }
     } finally { setPolicyLoading(false); }

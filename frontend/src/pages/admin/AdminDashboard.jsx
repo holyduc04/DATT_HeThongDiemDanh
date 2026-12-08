@@ -24,9 +24,11 @@ ChartJS.register(ArcElement, Tooltip, Legend, CategoryScale, LinearScale, BarEle
 
 export const AdminDashboard = () => {
   const { message } = App.useApp();
-  const { hasPermission } = useAuth();
+  const { user, hasPermission, hasAnyPermission } = useAuth();
   const canExportReport = hasPermission('report:export');
   const canManualCheckout = hasPermission('attendance:manual_checkout');
+  const canReadUsers = hasAnyPermission(['user:read', 'user:read_core', 'user:onboard']);
+  const hasExecutiveReport = hasPermission('report:executive');
   const [selectedDate, setSelectedDate] = useState(dayjs().format('YYYY-MM-DD'));
   const [selectedDept, setSelectedDept] = useState('ALL');
   const [summary, setSummary] = useState(null);
@@ -50,7 +52,7 @@ export const AdminDashboard = () => {
           date: selectedDate,
           department: selectedDept === 'ALL' ? undefined : selectedDept,
         }),
-        userApi.getAllUsers(),
+        canReadUsers ? userApi.getAllUsers().catch(() => []) : Promise.resolve([]),
       ]);
 
       setSummary(sumRes);
@@ -58,7 +60,10 @@ export const AdminDashboard = () => {
 
       const safeUsers = usersRes || [];
       setUsers(safeUsers);
-      const depts = ['ALL', ...new Set(safeUsers.map((u) => u.department).filter(Boolean))];
+      const sourceDepts = safeUsers.length > 0
+        ? safeUsers.map((u) => u.department)
+        : (recordsRes || []).map((r) => r.department || r.departmentName);
+      const depts = ['ALL', ...new Set(sourceDepts.filter(Boolean))];
       setDepartments(depts);
     } catch (err) {
       console.error('Error loading dashboard:', err);
@@ -66,7 +71,7 @@ export const AdminDashboard = () => {
     } finally {
       setLoading(false);
     }
-  }, [selectedDate, selectedDept]);
+  }, [selectedDate, selectedDept, canReadUsers]);
 
   useEffect(() => {
     loadDashboard();
@@ -111,8 +116,15 @@ export const AdminDashboard = () => {
   // nếu không "Chưa có mặt" sẽ lấy tổng toàn công ty trừ số đã check-in của phòng ban khác.
   const totalEmployees = useMemo(() => {
     if (selectedDept === 'ALL') return summary?.totalEmployees || 0;
-    return users.filter((u) => u.department === selectedDept).length;
-  }, [selectedDept, summary, users]);
+    if (users.length > 0) return users.filter((u) => u.department === selectedDept).length;
+    return dailyRecords.length || summary?.totalEmployees || 0;
+  }, [selectedDept, summary, users, dailyRecords]);
+
+  const scopeLabel = hasExecutiveReport
+    ? 'Toàn công ty'
+    : (user?.branchName && user?.role === 'ROLE_DIRECTOR'
+      ? user.branchName
+      : user?.department || user?.branchName || 'Phạm vi quản lý');
 
   const checkedInCount = dailyRecords.filter((r) => r.checkInTime && r.checkInTime !== '--:--:--').length;
   const lateCount = dailyRecords.filter((r) => (r.status || '').includes('LATE')).length;
@@ -270,7 +282,7 @@ export const AdminDashboard = () => {
           <div>
             <h3 className="text-sm font-bold text-slate-800 mb-2">Tóm tắt tình hình vận hành ca</h3>
             <p className="text-xs text-slate-500 mb-4">
-              Ngày ghi nhận: <strong>{selectedDate}</strong> • Khu vực: <strong>{selectedDept === 'ALL' ? 'Toàn công ty' : selectedDept}</strong>
+              Ngày ghi nhận: <strong>{selectedDate}</strong> • Khu vực: <strong>{selectedDept === 'ALL' ? scopeLabel : selectedDept}</strong>
             </p>
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">

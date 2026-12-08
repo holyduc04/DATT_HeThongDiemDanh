@@ -79,7 +79,17 @@ export const getErrorMessage = (error, fallback = 'Đã có lỗi xảy ra. Vui 
     }
     return raw;
   }
-  if (error.message && typeof error.message === 'string') return error.message;
+  if (error.message && typeof error.message === 'string') {
+    const match = error.message.match(/^Request failed with status code (\d+)/);
+    const status = error.response?.status || (match ? Number(match[1]) : null);
+    if (match || (status && status >= 400)) {
+      if (status === 403) return 'Bạn không có quyền thực hiện thao tác này.';
+      if (status === 404) return 'Không tìm thấy dữ liệu yêu cầu.';
+      if (status === 401) return 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.';
+      return fallback;
+    }
+    return error.message;
+  }
   return fallback;
 };
 

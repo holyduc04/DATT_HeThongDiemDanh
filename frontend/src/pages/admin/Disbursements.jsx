@@ -44,10 +44,12 @@ export const Disbursements = () => {
       const eligible = (period?.revisions || []).filter((item) => ['APPROVED', 'PAID'].includes(item.state));
       setRevisions(eligible);
       setRevisionId((current) => eligible.some((item) => item.id === current) ? current : eligible[0]?.id || null);
-    } catch {
+    } catch (err) {
       setRevisions([]);
       setRevisionId(null);
-      setError('Không tải được kỳ lương trong phạm vi được phép.');
+      if (err?.response?.status !== 404) {
+        setError('Không tải được kỳ lương trong phạm vi được phép.');
+      }
     } finally { setLoading(false); }
   }, [month, year]);
   useEffect(() => { loadPeriod(); }, [loadPeriod]);

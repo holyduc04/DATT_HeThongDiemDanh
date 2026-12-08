@@ -147,7 +147,7 @@ export const ManageUsers = () => {
 
       const [uRes, catalog] = await Promise.all([
         userApi.getUsersPaged(params),
-        organizationApi.getCatalog(),
+        organizationApi.getCatalog().catch(() => ({ branches: [], departments: [] })),
       ]);
 
       if (uRes && uRes.content) {

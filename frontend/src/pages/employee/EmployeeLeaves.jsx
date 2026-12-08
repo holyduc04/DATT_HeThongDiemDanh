@@ -20,6 +20,12 @@ import dayjs from 'dayjs';
 import { getLeavePayPolicyLabel, getRequestKindLabel, getRequestStatusLabel, getLeavePayTypeLabel } from '../../utils/displayLabels';
 import { useAuth } from '../../context/AuthContext';
 
+const formatCorrectionTime = (value) => {
+  if (!value) return '—';
+  const parsed = dayjs(value);
+  return parsed.isValid() ? parsed.format('DD/MM/YYYY HH:mm') : String(value);
+};
+
 export const EmployeeLeaves = () => {
   const { message, modal } = App.useApp();
   const { user, hasPermission, hasAnyPermission } = useAuth();
@@ -607,8 +613,8 @@ export const EmployeeLeaves = () => {
                       ) : (
                         corrections.map((c) => (
                           <tr key={c.id} className="hover:bg-slate-50/80 transition">
-                            <td className="py-3 px-2 sm:px-3 whitespace-nowrap font-mono text-emerald-700">{c.requestedCheckInTime || '—'}</td>
-                            <td className="py-3 px-2 sm:px-3 whitespace-nowrap font-mono text-indigo-700">{c.requestedCheckOutTime || '—'}</td>
+                            <td className="py-3 px-2 sm:px-3 whitespace-nowrap font-mono text-emerald-700">{formatCorrectionTime(c.requestedCheckInTime)}</td>
+                            <td className="py-3 px-2 sm:px-3 whitespace-nowrap font-mono text-indigo-700">{formatCorrectionTime(c.requestedCheckOutTime)}</td>
                             <td className="py-3 px-2 sm:px-3 min-w-0 text-slate-700 truncate max-w-[260px]" title={c.reason}>{c.reason}</td>
                             <td className="py-3 px-2 sm:px-3 text-center">{getStatusBadge(c.status)}
                               {c.rejectionReason && <div className="mt-1 max-w-[180px] text-rose-700" title={c.rejectionReason}>{c.rejectionReason}</div>}

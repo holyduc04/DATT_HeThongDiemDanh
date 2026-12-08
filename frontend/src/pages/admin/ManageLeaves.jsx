@@ -8,7 +8,14 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { App as AntdApp, Tabs, Modal, Input, InputNumber, Select, Form, DatePicker, Tooltip, Pagination } from 'antd';
+import dayjs from 'dayjs';
 import { getLeavePayPolicyLabel, getRequestKindLabel, getRequestStatusLabel, getOvertimeDayTypeLabel, getOvertimeTimeBandLabel, LEAVE_PAY_POLICY_OPTIONS, OVERTIME_DAY_TYPE_OPTIONS, OVERTIME_TIME_BAND_OPTIONS, REQUEST_STATUS } from '../../utils/displayLabels';
+
+const formatCorrectionTime = (value) => {
+  if (!value) return '—';
+  const parsed = dayjs(value);
+  return parsed.isValid() ? parsed.format('DD/MM/YYYY HH:mm') : String(value);
+};
 
 
 export const ManageLeaves = () => {
@@ -23,6 +30,7 @@ export const ManageLeaves = () => {
   const canApproveShifts = hasPermission('shift:swap_approve');
   const canApplyShiftChange = canApproveShifts && hasPermission('schedule:assign');
   const canManagePolicy = hasPermission('leave:policy_manage');
+  const canBrowseEmployees = hasAnyPermission(['user:read', 'user:read_core', 'user:onboard']);
   const canViewLeaves = hasAnyPermission(['leave:read_all', 'leave:read_scope', 'leave:approve', 'leave:approve_ot']);
   const availableTabs = [
     ...(canViewLeaves ? ['leaves'] : []),
@@ -269,7 +277,7 @@ export const ManageLeaves = () => {
         </div>
       </div>
 
-      {canManagePolicy && <AnnualEntitlementPanel />}
+      {canManagePolicy && canBrowseEmployees && <AnnualEntitlementPanel />}
       {canManagePolicy && <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div><h3 className="text-sm font-semibold text-slate-800">Chính sách hệ số làm thêm giờ</h3><p className="mt-1 text-xs text-slate-500">Áp dụng theo loại ngày và thời gian hiệu lực; hệ thống kiểm tra chính sách khi tính lương.</p></div>
@@ -578,9 +586,9 @@ export const ManageLeaves = () => {
                               <div className="font-semibold text-slate-800 text-xs truncate" title={c.employeeName}>{c.employeeName}</div>
                             </td>
                             <td className="py-3 px-2 sm:px-3 whitespace-nowrap text-xs font-mono">
-                              <span className="text-emerald-700">Vào: {c.requestedCheckIn}</span>
+                              <span className="text-emerald-700">Vào: {formatCorrectionTime(c.requestedCheckIn)}</span>
                               <span className="text-slate-300 mx-1">|</span>
-                              <span className="text-indigo-700">Ra: {c.requestedCheckOut}</span>
+                              <span className="text-indigo-700">Ra: {formatCorrectionTime(c.requestedCheckOut)}</span>
                             </td>
                             <td className="py-3 px-2 sm:px-3 min-w-0 text-slate-700 text-xs truncate max-w-[280px]" title={c.reason}>
                               {c.reason}

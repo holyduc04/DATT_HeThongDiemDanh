@@ -1,5 +1,14 @@
 # Core Backend Changelog
 
+2026-12-08 ; Fix - Mở quyền đọc danh mục tổ chức tối thiểu, sửa `TimesheetController.getPeriod` khi kỳ chưa tạo và sửa lỗi biên dịch `RbacRoleAssignmentTest`
+
+#### Mô tả:
+- Cập nhật [SecurityConfig.java](core-backend/src/main/java/com/attendance/config/SecurityConfig.java) và [OrganizationCatalogController.java](core-backend/src/main/java/com/attendance/module/auth/controller/OrganizationCatalogController.java): mở `GET /api/v1/organization/catalog` cho các quyền nhân sự/tiền lương/tổ chức (`org:read`, `org:write`, `user:read`, `user:read_core`, `user:onboard`, `user:create`, `contract:salary_read`, `insurance:enrollment_manage`, `payroll:read_all`, `payroll:calculate`, `payroll:verify`, `payroll:approve`, `timesheet:read_locked`), giữ nguyên chặn `403` với `anonymous` và `user:read_own`.
+- Cập nhật [TimesheetController.java](core-backend/src/main/java/com/attendance/module/attendance/controller/TimesheetController.java): dùng `READ_GRANTS` khi `period == null` trong `GET /api/v1/timesheets/period` để quyền `timesheet:read_locked` xem được trạng thái chưa có kỳ mà vẫn chặn `403` khi kỳ đang ở trạng thái mở/nháp (`OPEN`).
+- Cập nhật [RbacRoleAssignmentTest.java](core-backend/src/test/java/com/attendance/service/RbacRoleAssignmentTest.java): sửa khởi tạo `UserRoleLevel` dùng constructor thay cho `.builder()` không tồn tại để khôi phục biên dịch test; bổ sung test trong [OrganizationCatalogSecurityTest.java](core-backend/src/test/java/com/attendance/module/auth/controller/OrganizationCatalogSecurityTest.java) và [TimesheetControllerScopeTest.java](core-backend/src/test/java/com/attendance/module/attendance/controller/TimesheetControllerScopeTest.java).
+
+---
+
 2026-12-07 ; Fix - Chuẩn hóa phân vai trò `ROLE_EMPLOYEE` (tương thích `ROLE_STAFF`) trong `RbacService` và `AdminController`
 
 #### Mô tả:

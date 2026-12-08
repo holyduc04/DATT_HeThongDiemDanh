@@ -25,7 +25,7 @@ public class OrganizationCatalogController {
     private final DepartmentRepository departmentRepository;
 
     @GetMapping("/catalog")
-    @PreAuthorize("hasAuthority('org:read')")
+    @PreAuthorize("hasAnyAuthority('org:read', 'org:write', 'user:read', 'user:read_core', 'user:onboard', 'user:create', 'contract:salary_read', 'insurance:enrollment_manage', 'payroll:read_all', 'payroll:calculate', 'payroll:verify', 'payroll:approve', 'timesheet:read_locked')")
     @Transactional(readOnly = true)
     @Operation(summary = "Lấy ID, tên và quan hệ cha của chi nhánh, phòng ban")
     public ResponseEntity<ApiResponse<OrganizationCatalogDTO>> getCatalog() {

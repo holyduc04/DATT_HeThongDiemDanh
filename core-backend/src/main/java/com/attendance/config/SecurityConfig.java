@@ -189,7 +189,11 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/v1/branches/**").hasAuthority("org:write")
                         .requestMatchers(HttpMethod.PUT, "/api/v1/branches/**").hasAuthority("org:write")
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/branches/**").hasAuthority("org:write")
-                        .requestMatchers(HttpMethod.GET, "/api/v1/organization/catalog").hasAuthority("org:read")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/organization/catalog")
+                        .hasAnyAuthority("org:read", "org:write", "user:read", "user:read_core", "user:onboard",
+                                "user:create", "contract:salary_read", "insurance:enrollment_manage",
+                                "payroll:read_all", "payroll:calculate", "payroll:verify", "payroll:approve",
+                                "timesheet:read_locked")
                         .requestMatchers(HttpMethod.GET, "/api/v1/branches", "/api/v1/branches/**")
                         .hasAuthority("org:write")
                         .requestMatchers(HttpMethod.GET, "/api/v1/departments/*/members")

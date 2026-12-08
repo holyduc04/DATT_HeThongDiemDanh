@@ -61,7 +61,7 @@ public class TimesheetController {
         int targetYear = year != null ? year : now.getYear();
         validatePeriod(targetMonth, targetYear);
         TimesheetPeriod period = periodRepository.findByMonthAndYear(targetMonth, targetYear).orElse(null);
-        requireVisibleDepartments(readGrants(period));
+        requireVisibleDepartments(period == null ? READ_GRANTS : readGrants(period));
         return ResponseEntity.ok(ApiResponse.success(TimesheetPeriodViewDTO.fromEntity(period)));
     }
 

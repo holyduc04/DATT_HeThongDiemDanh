@@ -109,7 +109,7 @@ class RbacRoleAssignmentTest {
         when(userRepository.findById(1305L)).thenReturn(Optional.of(target));
         when(systemRoleRepository.findByIdIn(Set.of(5L))).thenReturn(List.of(employeeRole));
         when(userRoleLevelRepository.findByUserIdAndRoleId(1305L, 5L))
-                .thenReturn(Optional.of(UserRoleLevel.builder().userId(1305L).roleId(5L).level(0).build()));
+                .thenReturn(Optional.of(new UserRoleLevel(1305L, 5L, 0)));
         when(permissionGrantRepository.findByUserIdAndSourceTypeAndStatus(
                 1305L, PermissionGrantSourceType.ROLE, PermissionGrantStatus.ACTIVE))
                 .thenReturn(List.of());

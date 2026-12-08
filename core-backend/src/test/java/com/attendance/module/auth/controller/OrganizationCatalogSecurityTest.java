@@ -80,4 +80,30 @@ class OrganizationCatalogSecurityTest {
                 .andExpect(jsonPath("$.data.departments[0].branchId").value(2))
                 .andExpect(jsonPath("$.data.departments[0].parentId").value(3));
     }
+
+    @Test
+    @WithMockUser(authorities = "user:onboard")
+    void hrOnboardGrantCanReadMinimalCatalog() throws Exception {
+        Branch branch = Branch.builder().id(2L).branchName("Chi nhánh Hà Nội").status(AccountStatus.ACTIVE).build();
+        Department department = Department.builder().id(4L).departmentName("Phòng nhân sự")
+                .branch(branch).status(AccountStatus.ACTIVE).domain("HR").build();
+        when(branchRepository.findAll()).thenReturn(List.of(branch));
+        when(departmentRepository.findAll()).thenReturn(List.of(department));
+
+        mockMvc.perform(get("/api/v1/organization/catalog"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.branches.length()").value(1))
+                .andExpect(jsonPath("$.data.departments.length()").value(1));
+    }
+
+    @Test
+    @WithMockUser(authorities = "payroll:calculate")
+    void payrollGrantCanReadMinimalCatalog() throws Exception {
+        when(branchRepository.findAll()).thenReturn(List.of());
+        when(departmentRepository.findAll()).thenReturn(List.of());
+
+        mockMvc.perform(get("/api/v1/organization/catalog"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.branches.length()").value(0));
+    }
 }

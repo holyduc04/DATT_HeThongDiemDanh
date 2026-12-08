@@ -1,5 +1,18 @@
 # Frontend Changelog
 
+2026-12-08 ; Fix - Khắc phục 9 lỗi giao diện và xử lý phân quyền từ báo cáo kiểm thử `role-audit-20261207`
+
+#### Mô tả:
+- [AddUser.jsx](frontend/src/pages/admin/AddUser.jsx): gỡ nhánh dead-code `if (isDirector)` gây `ReferenceError` làm trống dropdown phòng ban trực thuộc.
+- [ManageUsers.jsx](frontend/src/pages/admin/ManageUsers.jsx): bọc `organizationApi.getCatalog()` không chặn khi tải bảng nhân sự.
+- [AdminDashboard.jsx](frontend/src/pages/admin/AdminDashboard.jsx): chỉ gọi `userApi.getAllUsers()` khi có quyền đọc nhân sự, suy danh sách lọc phòng ban từ dữ liệu chấm công nếu không có `user:read*`, và hiển thị nhãn phạm vi khu vực theo đúng quyền/chi nhánh/phòng ban thay vì cứng `"Toàn công ty"`.
+- [ManageSchedules.jsx](frontend/src/pages/admin/ManageSchedules.jsx): chỉ gọi `getAssignableUsers()` và `getAssignableDepartments()` khi có quyền `schedule:assign`.
+- [Timesheets.jsx](frontend/src/pages/admin/Timesheets.jsx): hiển thị thông báo rõ ràng khi người chỉ có `timesheet:read_locked` mở kỳ công chưa khóa.
+- [ManageLeaves.jsx](frontend/src/pages/admin/ManageLeaves.jsx), [EmployeeLeaves.jsx](frontend/src/pages/employee/EmployeeLeaves.jsx) và [axiosClient.js](frontend/src/api/axiosClient.js): ẩn `AnnualEntitlementPanel` nếu thiếu quyền đọc nhân sự, Việt hóa thông điệp lỗi HTTP mặc định của Axios và định dạng `DD/MM/YYYY HH:mm` cho cột giờ vào/ra giải trình công.
+- [PayrollWorkflow.jsx](frontend/src/pages/admin/PayrollWorkflow.jsx), [Disbursements.jsx](frontend/src/pages/admin/Disbursements.jsx), [SalaryAdvances.jsx](frontend/src/pages/admin/SalaryAdvances.jsx) và [EmployeeCompensation.jsx](frontend/src/pages/employee/EmployeeCompensation.jsx): tách trạng thái chưa có kỳ lương (`404`) và chưa có chính sách tạm ứng kỳ (`400 VAL_001`) khỏi banner báo lỗi đỏ.
+
+---
+
 2026-12-07 ; Fix - Hiển thị `ROLE_EMPLOYEE`, sửa modal phân vai trò (`ManageUsers`) và xem trước quyền (`permissionPreview`)
 
 #### Mô tả:

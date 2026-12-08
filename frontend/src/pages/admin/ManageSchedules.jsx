@@ -92,9 +92,9 @@ export const ManageSchedules = () => {
       const end = dateRange[1].format('YYYY-MM-DD');
       const [schRes, uRes, shRes, deptRes] = await Promise.all([
         scheduleApi.getSchedules(start, end),
-        scheduleApi.getAssignableUsers(),
+        canAssignSchedule ? scheduleApi.getAssignableUsers() : Promise.resolve([]),
         shiftApi.getAllShifts(),
-        scheduleApi.getAssignableDepartments(),
+        canAssignSchedule ? scheduleApi.getAssignableDepartments() : Promise.resolve([]),
       ]);
       setSchedules(schRes || []);
       setUsers(uRes || []);
@@ -106,7 +106,7 @@ export const ManageSchedules = () => {
     } finally {
       setLoading(false);
     }
-  }, [dateRange, message]);
+  }, [dateRange, canAssignSchedule, message]);
 
   useEffect(() => {
     loadData();

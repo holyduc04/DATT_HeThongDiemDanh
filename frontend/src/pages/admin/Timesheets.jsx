@@ -52,15 +52,19 @@ export const Timesheets = () => {
       setConfirmations(Array.isArray(nextConfirmations) ? nextConfirmations : []);
       setLines(Array.isArray(nextLines) ? nextLines : []);
       setDepartments(Array.isArray(nextDepartments) ? nextDepartments : []);
-    } catch {
+    } catch (err) {
       setPeriod(null);
       setConfirmations([]);
       setLines([]);
-      setError('Không thể tải kỳ công. Vui lòng thử lại.');
+      if (err?.response?.status === 403 && !canConfirm && !canReject && !canLock && !canUnlock) {
+        setError('Kỳ công này chưa được khóa. Bạn chỉ có quyền xem dữ liệu sau khi kỳ công đã khóa.');
+      } else {
+        setError('Không thể tải kỳ công. Vui lòng thử lại.');
+      }
     } finally {
       setLoading(false);
     }
-  }, [month, year, canReadLines]);
+  }, [month, year, canReadLines, canConfirm, canReject, canLock, canUnlock]);
 
   useEffect(() => { load(); }, [load]);
 
