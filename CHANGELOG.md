@@ -1,5 +1,12 @@
 # Changelog
 
+2026-12-07 ; Documentation - Xuất báo cáo kiểm thử E2E theo từng vai trò trên trình duyệt và 15 snapshot lỗi (`main@2467373`)
+
+#### Mô tả:
+- Lưu báo cáo kiểm thử chức năng cho đủ 5 vai trò hệ thống (9 tài khoản đại diện across IT Admin, CEO, Giám đốc Chi nhánh HCM, Trưởng phòng HR/Payroll/Vận hành, Chuyên viên HR/C&B/Nhân viên, Thực tập sinh) tại `docs/evidence/role-audit-20261207/role-testing-report.md` kèm 15 ảnh snapshot lỗi trong `docs/evidence/role-audit-20261207/screenshots/` (không lưu mật khẩu/secret trong tài liệu).
+
+---
+
 2026-12-06 ; Feat - Kiến trúc hàng đợi xác thực khuôn mặt bất đồng bộ 11 thành phần (RabbitMQ + MinIO Claim-Check + Outbox/Inbox)
 
 #### Mô tả:
