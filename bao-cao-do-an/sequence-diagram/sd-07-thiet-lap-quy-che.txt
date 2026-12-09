@@ -1,0 +1,105 @@
+@startuml
+autonumber
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+
+actor "Nhân viên" as HrStaffActor
+boundary "PolicyManagementView" as PolicyView
+control "PolicyService" as PolicyService
+control "RbacService" as RbacService
+control "KnowledgeIndexingService" as IndexingService
+entity "PermissionGrant" as PermEntity
+entity "Policy" as PolicyEntity
+entity "PolicyKnowledgeChunk" as ChunkEntity
+entity "AuditLog" as AuditEntity
+
+' --- Bước 1 & 2: Truy cập chức năng, kiểm tra thẩm quyền Nhân sự & hiển thị danh sách quy chế ---
+HrStaffActor -> PolicyView : Truy cập phân hệ Quản lý quy chế nội bộ,\nchọn chức năng Thiết lập quy chế
+activate PolicyView
+
+PolicyView -> PolicyService : getPolicyList(userId: Long)
+activate PolicyService
+
+PolicyService -> RbacService : verifyHrPolicyPermission(userId: Long)
+activate RbacService
+
+RbacService -> PermEntity : hasEffectivePermission(userId: Long, code: "policy:manage")
+activate PermEntity
+PermEntity --> RbacService : return true
+deactivate PermEntity
+
+RbacService --> PolicyService : return true
+deactivate RbacService
+
+PolicyService -> PolicyEntity : findAll()
+activate PolicyEntity
+PolicyEntity --> PolicyService : return policies: List<Policy>
+deactivate PolicyEntity
+
+PolicyService --> PolicyView : return policyDTOs: List<PolicyDTO>
+deactivate PolicyService
+
+PolicyView --> HrStaffActor : Hiển thị danh sách quy chế hiện hành cùng các nút\nThêm mới, Chỉnh sửa, Ban hành
+
+' --- Bước 3 & 4: Nhập/cập nhật quy chế, nhấn Lưu hoặc Ban hành, kiểm tra hợp lệ, lưu CSDL & ghi AuditLog ---
+HrStaffActor -> PolicyView : Chọn Thêm mới (hoặc Chỉnh sửa), nhập thông tin quy chế\n(tiêu đề, loại, nội dung/tệp, ngày hiệu lực) và nhấn Lưu hoặc Ban hành
+
+PolicyView -> PolicyService : saveOrPublishPolicy(userId: Long, policyRequest: PolicyRequestDTO)
+activate PolicyService
+
+PolicyService -> PolicyService : validatePolicyInput(policyRequest: PolicyRequestDTO)
+
+PolicyService -> PolicyEntity : save(policy: Policy)
+activate PolicyEntity
+PolicyEntity --> PolicyService : return savedPolicy: Policy
+deactivate PolicyEntity
+
+PolicyService -> AuditEntity : saveAuditLog(userId: Long, action: "SAVE_OR_PUBLISH_POLICY", entityId: Long)
+activate AuditEntity
+AuditEntity --> PolicyService : return logId: Long
+deactivate AuditEntity
+
+PolicyService --> PolicyView : return PolicyResultDTO(success: true, savedPolicy)
+deactivate PolicyService
+
+PolicyView --> HrStaffActor : Hiển thị thông báo thiết lập quy chế thành công
+
+' --- Bước 5: Luồng mở rộng tùy chọn Nạp tài liệu quy chế vào kho tri thức Trợ lý ảo ---
+opt Nhân viên chọn đồng bộ cho Trợ lý ảo [<<Extend>> Nạp tài liệu quy chế vào kho tri thức Trợ lý ảo]
+    HrStaffActor -> PolicyView : Chọn Nạp tài liệu quy chế vào kho tri thức Trợ lý ảo
+
+    PolicyView -> PolicyService : ingestPolicyToKnowledgeBase(userId: Long, policyId: Long)
+    activate PolicyService
+
+    PolicyService -> PolicyEntity : findById(policyId: Long)
+    activate PolicyEntity
+    PolicyEntity --> PolicyService : return policy: Policy
+    deactivate PolicyEntity
+
+    PolicyService -> IndexingService : extractAndEmbedPolicy(policy: Policy)
+    activate IndexingService
+
+    IndexingService -> IndexingService : extractTextAndSplitChunks(policy.content, policy.attachmentUrl)
+    IndexingService -> IndexingService : generateEmbeddings(chunks: List<String>)
+
+    IndexingService --> PolicyService : return embeddedChunks: List<PolicyKnowledgeChunk>
+    deactivate IndexingService
+
+    PolicyService -> ChunkEntity : saveIndexedChunks(policyId: Long, embeddedChunks: List<PolicyKnowledgeChunk>)
+    activate ChunkEntity
+    ChunkEntity --> PolicyService : return indexedCount: Integer
+    deactivate ChunkEntity
+
+    PolicyService -> AuditEntity : saveAuditLog(userId: Long, action: "INDEX_POLICY_KNOWLEDGE", entityId: Long)
+    activate AuditEntity
+    AuditEntity --> PolicyService : return logId: Long
+    deactivate AuditEntity
+
+    PolicyService --> PolicyView : return IndexResultDTO(success: true, indexedCount)
+    deactivate PolicyService
+
+    PolicyView --> HrStaffActor : Hiển thị thông báo nạp kho tri thức Trợ lý ảo thành công
+end
+
+deactivate PolicyView
+@enduml
