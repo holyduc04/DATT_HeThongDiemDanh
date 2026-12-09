@@ -1,5 +1,12 @@
 # Changelog
 
+2026-12-09 ; Documentation - Chuẩn hóa điểm khởi phát 3 nhánh `alt` trong `sd-12-phe-duyet-vuot-cap-che-do-va-bao-cao-dieu-hanh.txt` (`bao-cao-do-an/sequence-diagram/`)
+
+#### Mô tả:
+- Báo cáo đồ án (`bao-cao-do-an/sequence-diagram/sd-12-phe-duyet-vuot-cap-che-do-va-bao-cao-dieu-hanh.txt`): hiển thị giao diện phân hệ Điều hành chung trước `alt`, bổ sung thao tác khởi phát `DirectorActor -> ExecView` ở đầu `Nhánh 3a` & `Nhánh 3b`, và bỏ mũi tên trả về nét đứt thừa ở đầu `Nhánh 3c` (bước 22–23 và 35–36).
+
+---
+
 2026-12-09 ; Documentation - Bổ sung tệp Sequence Diagram phê duyệt vượt cấp, chế độ và báo cáo điều hành (`bao-cao-do-an/sequence-diagram/sd-12-phe-duyet-vuot-cap-che-do-va-bao-cao-dieu-hanh.txt`)
 
 #### Mô tả:

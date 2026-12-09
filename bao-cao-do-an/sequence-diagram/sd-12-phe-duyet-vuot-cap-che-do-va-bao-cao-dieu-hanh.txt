@@ -15,10 +15,10 @@ entity "CompensationRule" as PolicyRuleEntity
 entity "AuditLog" as AuditEntity
 
 ' --- Bước 1 & 2: Truy cập phân hệ Điều hành chung & kiểm tra phân quyền miền Điều hành chung, phạm vi đơn vị ---
-DirectorActor -> ExecView : Truy cập phân hệ Điều hành chung và chọn chức năng\n(Đơn vượt cấp / Chế độ - chính sách / Báo cáo điều hành)
+DirectorActor -> ExecView : Truy cập phân hệ Điều hành chung
 activate ExecView
 
-ExecView -> ExecService : enterExecutiveModule(directorId: Long, moduleType: Enum)
+ExecView -> ExecService : enterExecutiveWorkspace(directorId: Long)
 activate ExecService
 
 ExecService -> ScopeService : verifyExecutiveDomainAndScope(directorId: Long)
@@ -32,11 +32,15 @@ deactivate PermEntity
 ScopeService --> ExecService : return unitScope: UnitScopeDTO
 deactivate ScopeService
 
-ExecService --> ExecView : return AccessContextDTO(moduleType, unitScope)
+ExecService --> ExecView : return AccessContextDTO(unitScope)
 deactivate ExecService
+
+ExecView --> DirectorActor : Hiển thị giao diện phân hệ Điều hành chung\n(Đơn vượt cấp / Chế độ - chính sách / Báo cáo điều hành)
 
 ' --- Bước 3: Xử lý theo một trong ba nhánh chức năng đã chọn ---
 alt Nhánh 3a: Phê duyệt đơn vượt cấp
+    DirectorActor -> ExecView : Chọn chức năng Phê duyệt đơn vượt cấp
+
     ExecView -> ExecService : getEscalatedRequests(directorId: Long, unitScope: UnitScopeDTO)
     activate ExecService
 
@@ -76,6 +80,8 @@ alt Nhánh 3a: Phê duyệt đơn vượt cấp
     ExecView --> DirectorActor : Hiển thị thông báo phê duyệt đơn vượt cấp thành công
 
 else Nhánh 3b: Phê duyệt chế độ – chính sách
+    DirectorActor -> ExecView : Chọn chức năng Phê duyệt chế độ – chính sách
+
     ExecView -> ExecService : getPendingPolicyProposals(directorId: Long, unitScope: UnitScopeDTO)
     activate ExecService
 
@@ -110,9 +116,7 @@ else Nhánh 3b: Phê duyệt chế độ – chính sách
     ExecView --> DirectorActor : Hiển thị thông báo phê duyệt chế độ – chính sách thành công
 
 else Nhánh 3c: Xem báo cáo điều hành
-    ExecView --> DirectorActor : Hiển thị giao diện bộ lọc loại báo cáo và kỳ thống kê
-
-    DirectorActor -> ExecView : Chọn loại báo cáo (nhân sự, chấm công, quỹ lương, chi phí)\nvà kỳ thống kê
+    DirectorActor -> ExecView : Chọn chức năng Xem báo cáo điều hành,\nchọn loại báo cáo (nhân sự, chấm công, quỹ lương, chi phí) và kỳ thống kê
 
     ExecView -> ExecService : getExecutiveReport(directorId: Long, reportType: Enum, periodRange: DateRange, unitScope: UnitScopeDTO)
     activate ExecService
