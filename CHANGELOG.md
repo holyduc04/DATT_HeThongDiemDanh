@@ -1,5 +1,12 @@
 # Changelog
 
+2026-12-09 ; Documentation - Bổ sung tệp Sequence Diagram phê duyệt vượt cấp, chế độ và báo cáo điều hành (`bao-cao-do-an/sequence-diagram/sd-12-phe-duyet-vuot-cap-che-do-va-bao-cao-dieu-hanh.txt`)
+
+#### Mô tả:
+- Báo cáo đồ án (`bao-cao-do-an/sequence-diagram/`): thêm `sd-12-phe-duyet-vuot-cap-che-do-va-bao-cao-dieu-hanh.txt` (mã PlantUML chuẩn BCE theo kịch bản chính bước 1 → 3 gồm nhánh 3a, 3b, 3c và khối `opt` ứng với `<<Extend>> Xuất báo cáo điều hành tổng hợp`, bỏ phần ngoại lệ, không có `title` và `note`).
+
+---
+
 2026-12-09 ; Documentation - Bổ sung tệp Sequence Diagram lập lệnh chi lương và đối soát ngân hàng (`bao-cao-do-an/sequence-diagram/sd-10-lap-lenh-chi-va-doi-soat-ngan-hang.txt`)
 
 #### Mô tả:
