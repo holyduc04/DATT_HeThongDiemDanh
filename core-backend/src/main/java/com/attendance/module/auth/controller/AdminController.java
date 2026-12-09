@@ -96,7 +96,10 @@ public class AdminController {
     @org.springframework.beans.factory.annotation.Value("${attendance.ai.allowed-face-dimensions:128,512}")
     private String allowedFaceDimensionsConfig = "128,512";
 
-    /** Parse configured face embedding vector lengths from {@code AI_FACE_ALLOWED_DIMENSIONS}. */
+    /**
+     * Parse configured face embedding vector lengths from
+     * {@code AI_FACE_ALLOWED_DIMENSIONS}.
+     */
     private boolean isAllowedFaceDimension(int dim) {
         if (dim <= 0) {
             return false;
@@ -131,11 +134,14 @@ public class AdminController {
             throw new AppException(ErrorCode.VALIDATION_FAILED, "Vui lòng tải ảnh lên!");
         }
         try {
-            return ResponseEntity.ok(ApiResponse.success("Trích xuất khuôn mặt thành công!", faceAiClient.extractFace(image)));
+            return ResponseEntity
+                    .ok(ApiResponse.success("Trích xuất khuôn mặt thành công!", faceAiClient.extractFace(image)));
         } catch (org.springframework.web.client.HttpClientErrorException e) {
-            throw new AppException(ErrorCode.VALIDATION_FAILED, "Ảnh chưa đạt yêu cầu nhận diện. Vui lòng dùng ảnh rõ mặt, không che mắt hoặc miệng.");
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Ảnh chưa đạt yêu cầu nhận diện. Vui lòng dùng ảnh rõ mặt, không che mắt hoặc miệng.");
         } catch (Exception e) {
-            throw new AppException(ErrorCode.AI_SERVICE_UNAVAILABLE, "Dịch vụ nhận diện tạm thời không khả dụng. Vui lòng thử lại sau.");
+            throw new AppException(ErrorCode.AI_SERVICE_UNAVAILABLE,
+                    "Dịch vụ nhận diện tạm thời không khả dụng. Vui lòng thử lại sau.");
         }
     }
 
@@ -150,7 +156,8 @@ public class AdminController {
         int effectiveLimit = limit != null ? limit : size;
         int safeLimit = Math.max(1, Math.min(effectiveLimit, 500));
         int safePage = Math.max(0, page);
-        List<AuditLog> logs = auditLogRepository.searchAuditLogs(normalizeFilter(action), normalizeFilter(entityName), normalizeFilter(performedBy), PageRequest.of(safePage, safeLimit));
+        List<AuditLog> logs = auditLogRepository.searchAuditLogs(normalizeFilter(action), normalizeFilter(entityName),
+                normalizeFilter(performedBy), PageRequest.of(safePage, safeLimit));
         return ResponseEntity.ok(ApiResponse.success(logs));
     }
 
@@ -189,15 +196,16 @@ public class AdminController {
         if (user.getBranch() == null || user.getBranch().getId() == null) {
             branchRepository.findById(1L).ifPresent(user::setBranch);
         } else {
-            user.setBranch(branchRepository.findById(user.getBranch().getId()).orElseThrow(() -> new AppException(ErrorCode.VALIDATION_FAILED, "Chi nhánh không tồn tại")));
+            user.setBranch(branchRepository.findById(user.getBranch().getId())
+                    .orElseThrow(() -> new AppException(ErrorCode.VALIDATION_FAILED, "Chi nhánh không tồn tại")));
         }
 
         // 2. Phân giải Chức danh
         if (user.getJobTitleEntity() != null && user.getJobTitleEntity().getId() != null) {
-            user.setJobTitleEntity(jobTitleRepository.findById(user.getJobTitleEntity().getId()).orElseThrow(() -> new AppException(ErrorCode.VALIDATION_FAILED, "Chức danh không tồn tại")));
+            user.setJobTitleEntity(jobTitleRepository.findById(user.getJobTitleEntity().getId())
+                    .orElseThrow(() -> new AppException(ErrorCode.VALIDATION_FAILED, "Chức danh không tồn tại")));
         } else if (user.getJobTitle() != null && !user.getJobTitle().isBlank()) {
-            jobTitleRepository.findByTitleCode(user.getJobTitle().trim().toUpperCase())
-                    .ifPresent(user::setJobTitleEntity);
+            user.setJobTitleEntity(resolveOrCreateJobTitle(user.getJobTitle()));
         }
 
         // 3. Phân giải Phòng ban theo mô hình phân cấp:
@@ -209,7 +217,8 @@ public class AdminController {
                     .ifPresent(user::setDepartmentEntity);
         }
         if (user.getDepartmentEntity() == null || user.getDepartmentEntity().getDomain() == null) {
-            throw new AppException(ErrorCode.VALIDATION_FAILED, "Tài khoản nghiệp vụ phải thuộc phòng ban có domain hợp lệ");
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Tài khoản nghiệp vụ phải thuộc phòng ban có domain hợp lệ");
         }
         user.setDepartment(user.getDepartmentEntity().getDepartmentName());
         if (user.getBranch() != null && user.getDepartmentEntity().getBranch() != null
@@ -223,8 +232,8 @@ public class AdminController {
 
         // Tự động cấp phát Email công ty nếu không truyền thủ công
         if (user.getEmail() == null || user.getEmail().isBlank()) {
-            com.attendance.module.system.service.MailProvisioningService.ProvisionResult mailResult =
-                    mailProvisioningService.provisionMailbox(user.getFullName(), newSmartCode);
+            com.attendance.module.system.service.MailProvisioningService.ProvisionResult mailResult = mailProvisioningService
+                    .provisionMailbox(user.getFullName(), newSmartCode);
             user.setEmail(mailResult.getAssignedEmail());
         } else {
             user.setEmail(user.getEmail().trim().toLowerCase());
@@ -257,12 +266,16 @@ public class AdminController {
                     com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
                     String jsonEncoding = mapper.writeValueAsString(aiResult.get("face_encoding"));
                     user.setFaceEncoding(jsonEncoding);
-                } else throw new AppException(ErrorCode.VALIDATION_FAILED, "Chưa trích xuất được khuôn mặt hợp lệ. Vui lòng kiểm tra ảnh.");
-                user.setAvatarPath(fileStorageService.saveSnapshot(user.getAvatarBase64(), "avatar", System.currentTimeMillis()));
+                } else
+                    throw new AppException(ErrorCode.VALIDATION_FAILED,
+                            "Chưa trích xuất được khuôn mặt hợp lệ. Vui lòng kiểm tra ảnh.");
+                user.setAvatarPath(
+                        fileStorageService.saveSnapshot(user.getAvatarBase64(), "avatar", System.currentTimeMillis()));
             } catch (AppException e) {
                 throw e;
             } catch (Exception e) {
-                throw new AppException(ErrorCode.AI_SERVICE_UNAVAILABLE, "Không thể lưu đăng ký khuôn mặt. Vui lòng thử lại sau.");
+                throw new AppException(ErrorCode.AI_SERVICE_UNAVAILABLE,
+                        "Không thể lưu đăng ký khuôn mặt. Vui lòng thử lại sau.");
             }
         }
         String resetToken = passwordResetTokenService.issueResetToken(user, Duration.ofDays(7));
@@ -274,19 +287,14 @@ public class AdminController {
                 ? user.getEmploymentStatus()
                 : com.attendance.enums.EmploymentStatus.ACTIVE;
 
-        compensationAdministrationService.recordAssignment(savedUser, operator, effectiveStartDate);
-        String policyNotes = (effectiveStatus == com.attendance.enums.EmploymentStatus.PROBATION 
-                || effectiveStatus == com.attendance.enums.EmploymentStatus.INTERN)
-                ? "CHÍNH SÁCH ĐẶC BIỆT: Kích hoạt quyền check-in/out linh hoạt trước khi hết ca"
-                : null;
-        employmentProfileRepository.save(com.attendance.module.payroll.model.EmploymentProfile.builder()
-                .userId(savedUser.getId())
-                .employmentStatus(effectiveStatus)
-                .startDate(effectiveStartDate)
-                .notes(policyNotes)
-                .build());
-        com.attendance.module.auth.model.SystemRole initialRole = systemRoleRepository
-                .findByRoleCode(UserRole.EMPLOYEE.value())
+        Long dynamicRoleId = compensationAdministrationService.resolveDefaultEntryRoleId(effectiveStatus.name());
+        com.attendance.module.auth.model.SystemRole initialRole = (dynamicRoleId != null
+                ? systemRoleRepository.findById(dynamicRoleId)
+                : Optional.<com.attendance.module.auth.model.SystemRole>empty())
+                .or(() -> effectiveStatus == com.attendance.enums.EmploymentStatus.INTERN
+                        ? systemRoleRepository.findByRoleCode(UserRole.INTERN.value())
+                        : Optional.empty())
+                .or(() -> systemRoleRepository.findByRoleCode(UserRole.EMPLOYEE.value()))
                 .or(() -> systemRoleRepository.findByRoleCode(UserRole.STAFF.value()))
                 .orElseThrow(() -> new AppException(ErrorCode.VALIDATION_FAILED,
                         "Chưa cấu hình vai trò nhân viên cơ bản."));
@@ -294,6 +302,26 @@ public class AdminController {
             savedUser.setRole(initialRole.getRoleCode());
         }
         rbacService.assignRolesToUser(1L, savedUser.getId(), Set.of(initialRole.getId()), operator);
+
+        compensationAdministrationService.recordAssignment(savedUser, operator, effectiveStartDate);
+        if (user.getInitialBaseSalary() != null) {
+            compensationAdministrationService.recordInitialSalary(
+                    savedUser,
+                    user.getInitialBaseSalary(),
+                    effectiveStartDate,
+                    user.getSalaryDecisionReference(),
+                    operator);
+        }
+        String policyNotes = (effectiveStatus == com.attendance.enums.EmploymentStatus.PROBATION
+                || effectiveStatus == com.attendance.enums.EmploymentStatus.INTERN)
+                        ? "CHÍNH SÁCH ĐẶC BIỆT: Kích hoạt quyền check-in/out linh hoạt trước khi hết ca"
+                        : null;
+        employmentProfileRepository.save(com.attendance.module.payroll.model.EmploymentProfile.builder()
+                .userId(savedUser.getId())
+                .employmentStatus(effectiveStatus)
+                .startDate(effectiveStartDate)
+                .notes(policyNotes)
+                .build());
 
         if (defaultShiftScheduleService != null) {
             final Long createdUserId = savedUser.getId();
@@ -303,7 +331,8 @@ public class AdminController {
                         new org.springframework.transaction.support.TransactionSynchronization() {
                             @Override
                             public void afterCommit() {
-                                defaultShiftScheduleService.assignDefaultShiftsForNewUserAsync(createdUserId, operatorId);
+                                defaultShiftScheduleService.assignDefaultShiftsForNewUserAsync(createdUserId,
+                                        operatorId);
                             }
                         });
             } else {
@@ -322,7 +351,8 @@ public class AdminController {
                             "123456",
                             resetToken,
                             appBaseUrl);
-                    System.out.println("-> Đã gửi thư chào mừng onboarding thành công tới email cá nhân: " + savedUser.getPersonalEmail());
+                    System.out.println("-> Đã gửi thư chào mừng onboarding thành công tới email cá nhân: "
+                            + savedUser.getPersonalEmail());
                 } else {
                     emailService.sendWelcomeEmail(
                             savedUser.getEmail(),
@@ -344,7 +374,8 @@ public class AdminController {
                 null,
                 describeUser(savedUser));
 
-        return ResponseEntity.ok(ApiResponse.success("Tạo nhân viên mới thành công!", toProjectedDTO(operator, savedUser)));
+        return ResponseEntity
+                .ok(ApiResponse.success("Tạo nhân viên mới thành công!", toProjectedDTO(operator, savedUser)));
     }
 
     private User getCurrentUserSafely() {
@@ -356,12 +387,14 @@ public class AdminController {
     }
 
     private UserResponseDTO toProjectedDTO(User operator, User targetUser) {
-        if (targetUser == null) return null;
+        if (targetUser == null)
+            return null;
         if (operator == null) {
             return UserResponseDTO.fromEntityCore(targetUser);
         }
         ResourceContext resource = dataScopeService.createResourceContext(targetUser);
-        // Onboarding and core-read grants open the roster, not private identity or banking fields.
+        // Onboarding and core-read grants open the roster, not private identity or
+        // banking fields.
         if (!dataScopeService.authorize("user:read", resource)) {
             return UserResponseDTO.fromEntityCore(targetUser);
         }
@@ -382,7 +415,8 @@ public class AdminController {
         Set<Long> visible = new LinkedHashSet<>();
         for (String permission : List.of("user:read", "user:read_core", "user:onboard")) {
             Set<Long> ids = dataScopeService.visibleUserIds(permission);
-            if (ids != null) visible.addAll(ids);
+            if (ids != null)
+                visible.addAll(ids);
         }
         return visible;
     }
@@ -428,7 +462,8 @@ public class AdminController {
             return ResponseEntity.ok(ApiResponse.success(Page.empty(pageable)));
         }
 
-        Page<User> usersPage = userRepository.findUsersPaged(visibleUserIds, normalizeFilter(search), departmentId, branchId, normalizeFilter(status), pageable);
+        Page<User> usersPage = userRepository.findUsersPaged(visibleUserIds, normalizeFilter(search), departmentId,
+                branchId, normalizeFilter(status), pageable);
 
         User operator = getCurrentUserSafely();
         return ResponseEntity.ok(ApiResponse.success(usersPage.map(u -> toProjectedDTO(operator, u))));
@@ -449,7 +484,8 @@ public class AdminController {
     // API 4: Cập nhật thông tin nhân viên
     @Transactional
     @PutMapping("/users/{id}")
-    public ResponseEntity<ApiResponse<UserResponseDTO>> updateUser(@PathVariable Long id, @RequestBody User userDetails) {
+    public ResponseEntity<ApiResponse<UserResponseDTO>> updateUser(@PathVariable Long id,
+            @RequestBody User userDetails) {
         User operator = authenticatedUserService.getCurrentUser();
         Optional<User> userOpt = userRepository.findById(id);
         if (userOpt.isEmpty()) {
@@ -461,7 +497,8 @@ public class AdminController {
         Long oldDepartmentId = existingUser.getDepartmentId();
         Long oldBranchId = existingUser.getBranch() == null ? null : existingUser.getBranch().getId();
         if (!dataScopeService.canAccessUser(existingUser.getId(), "user:update")) {
-            throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền cập nhật nhân viên ngoài phạm vi quản lý!");
+            throw new AppException(ErrorCode.AUTH_FORBIDDEN,
+                    "Bạn không có quyền cập nhật nhân viên ngoài phạm vi quản lý!");
         }
         String oldValues = describeUser(existingUser);
         existingUser.setFullName(userDetails.getFullName());
@@ -476,7 +513,8 @@ public class AdminController {
         }
         if (userDetails.getCitizenId() != null && !userDetails.getCitizenId().isBlank()) {
             String trimmedCitizenId = userDetails.getCitizenId().trim();
-            if (!trimmedCitizenId.equals(existingUser.getCitizenId()) && userRepository.existsByCitizenId(trimmedCitizenId)) {
+            if (!trimmedCitizenId.equals(existingUser.getCitizenId())
+                    && userRepository.existsByCitizenId(trimmedCitizenId)) {
                 throw new AppException(ErrorCode.VALIDATION_FAILED, "Số CCCD/Định danh đã tồn tại trong hệ thống!");
             }
             existingUser.setCitizenId(trimmedCitizenId);
@@ -490,7 +528,8 @@ public class AdminController {
             existingUser.setGender(userDetails.getGender().trim().toUpperCase());
         }
 
-        // Role changes must pass through the role assignment endpoint, which rematerializes grants.
+        // Role changes must pass through the role assignment endpoint, which
+        // rematerializes grants.
         if (userDetails.getDepartmentEntity() != null && userDetails.getDepartmentEntity().getId() != null) {
             Long nextDepartmentId = userDetails.getDepartmentEntity().getId();
             if (!nextDepartmentId.equals(existingUser.getDepartmentId())
@@ -511,22 +550,24 @@ public class AdminController {
         if (userDetails.getJobTitleEntity() != null && userDetails.getJobTitleEntity().getId() != null) {
             existingUser.setJobTitleEntity(jobTitleRepository.findById(userDetails.getJobTitleEntity().getId())
                     .orElseThrow(() -> new AppException(ErrorCode.VALIDATION_FAILED, "Chức danh không tồn tại")));
-        } else if (userDetails.getJobTitle() != null) {
-            existingUser.setJobTitle(userDetails.getJobTitle());
+        } else if (userDetails.getJobTitle() != null && !userDetails.getJobTitle().isBlank()) {
+            existingUser.setJobTitleEntity(resolveOrCreateJobTitle(userDetails.getJobTitle()));
         }
         if (userDetails.getBranch() != null && userDetails.getBranch().getId() != null) {
             existingUser.setBranch(branchRepository.findById(userDetails.getBranch().getId())
                     .orElseThrow(() -> new AppException(ErrorCode.VALIDATION_FAILED, "Chi nhánh không tồn tại")));
         }
         if (existingUser.getDepartmentEntity() != null && existingUser.getDepartmentEntity().getBranch() != null
-                && (existingUser.getBranch() == null || !existingUser.getDepartmentEntity().getBranch().getId().equals(existingUser.getBranch().getId())))
+                && (existingUser.getBranch() == null || !existingUser.getDepartmentEntity().getBranch().getId()
+                        .equals(existingUser.getBranch().getId())))
             throw new AppException(ErrorCode.VALIDATION_FAILED, "Phòng ban không thuộc chi nhánh làm việc");
 
         // Các trường tài chính legacy trong payload bị bỏ qua. Quyết định lương và
         // chính sách phụ cấp/bảo hiểm có workflow độc lập và ngày hiệu lực riêng.
 
-        boolean canEditBank = operator.getId().equals(existingUser.getId()) 
-                || dataScopeService.authorize("user:read_bank_details", dataScopeService.createResourceContext(existingUser));
+        boolean canEditBank = operator.getId().equals(existingUser.getId())
+                || dataScopeService.authorize("user:read_bank_details",
+                        dataScopeService.createResourceContext(existingUser));
         if (canEditBank) {
             if (userDetails.getBankAccountNumber() != null) {
                 existingUser.setBankAccountNumber(userDetails.getBankAccountNumber());
@@ -567,7 +608,8 @@ public class AdminController {
                 operator,
                 oldValues,
                 describeUser(updatedUser));
-        return ResponseEntity.ok(ApiResponse.success("Cập nhật thông tin nhân viên thành công!", toProjectedDTO(operator, updatedUser)));
+        return ResponseEntity.ok(
+                ApiResponse.success("Cập nhật thông tin nhân viên thành công!", toProjectedDTO(operator, updatedUser)));
     }
 
     // API 5: Xóa nhân viên
@@ -602,13 +644,49 @@ public class AdminController {
                 oldValues,
                 describeUser(user));
 
-        return ResponseEntity.ok(ApiResponse.successMessage("Đã chuyển hồ sơ nhân viên sang ngừng hoạt động, giữ nguyên lịch sử."));
+        return ResponseEntity
+                .ok(ApiResponse.successMessage("Đã chuyển hồ sơ nhân viên sang ngừng hoạt động, giữ nguyên lịch sử."));
+    }
+
+    private com.attendance.module.auth.model.JobTitle resolveOrCreateJobTitle(String rawJobTitle) {
+        if (rawJobTitle == null || rawJobTitle.isBlank()) {
+            return null;
+        }
+        String trimmed = rawJobTitle.trim();
+        return jobTitleRepository.findFirstByTitleNameIgnoreCase(trimmed)
+                .or(() -> jobTitleRepository.findByTitleCode(trimmed.toUpperCase(java.util.Locale.ROOT)))
+                .orElseGet(() -> {
+                    String normalized = java.text.Normalizer.normalize(
+                            trimmed.replace('Đ', 'D').replace('đ', 'd'),
+                            java.text.Normalizer.Form.NFD)
+                            .replaceAll("\\p{M}+", "")
+                            .toUpperCase(java.util.Locale.ROOT)
+                            .replaceAll("[^A-Z0-9]+", "_")
+                            .replaceAll("^_+|_+$", "");
+                    if (normalized.isEmpty()) {
+                        normalized = "CUSTOM_TITLE";
+                    }
+                    if (normalized.length() > 42) {
+                        normalized = normalized.substring(0, 42).replaceAll("_+$", "");
+                    }
+                    String uniqueCode = normalized;
+                    int suffix = 2;
+                    while (jobTitleRepository.existsByTitleCode(uniqueCode)) {
+                        uniqueCode = normalized + "_" + suffix++;
+                    }
+                    return jobTitleRepository.save(com.attendance.module.auth.model.JobTitle.builder()
+                            .titleCode(uniqueCode)
+                            .titleName(trimmed)
+                            .level(1)
+                            .defaultRole(UserRole.EMPLOYEE.value())
+                            .status(AccountStatus.ACTIVE)
+                            .build());
+                });
     }
 
     private String generateSmartEmployeeCode(String department, com.attendance.module.auth.model.JobTitle jobTitle) {
         String deptPrefix = "NV";
-        if (jobTitle != null && (
-                "DIRECTOR".equalsIgnoreCase(jobTitle.getTitleCode())
+        if (jobTitle != null && ("DIRECTOR".equalsIgnoreCase(jobTitle.getTitleCode())
                 || "CEO".equalsIgnoreCase(jobTitle.getTitleCode())
                 || (jobTitle.getTitleName() != null && jobTitle.getTitleName().toLowerCase().contains("giám đốc")))) {
             deptPrefix = "GD";

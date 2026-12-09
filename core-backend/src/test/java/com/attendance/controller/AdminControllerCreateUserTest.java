@@ -338,4 +338,170 @@ class AdminControllerCreateUserTest {
                     .thenReturn(Optional.of(SystemRole.builder().id(3L).roleCode(UserRole.EMPLOYEE.value()).build()));
         }
     }
+
+    @Test
+    void createUserAutoCreatesJobTitleWhenFreeformTitleNotFound() {
+        User operator = User.builder().id(1L).build();
+        com.attendance.module.auth.model.Branch branchHn = com.attendance.module.auth.model.Branch.builder()
+                .id(4L).branchName("Chi nhánh Hà Nội").build();
+        com.attendance.module.auth.model.Department deptTech = com.attendance.module.auth.model.Department.builder()
+                .id(40L).departmentName("Kỹ thuật").domain("TECH").branch(branchHn).build();
+        User newUser = User.builder()
+                .fullName("Nguyễn Văn Hùng")
+                .email("hung.nguyen@congty.com")
+                .branch(branchHn)
+                .departmentEntity(deptTech)
+                .jobTitle("Senior Backend Java")
+                .build();
+
+        when(authenticatedUserService.getCurrentUser()).thenReturn(operator);
+        when(branchRepository.findById(4L)).thenReturn(Optional.of(branchHn));
+        when(departmentRepository.findById(40L)).thenReturn(Optional.of(deptTech));
+        when(jobTitleRepository.findFirstByTitleNameIgnoreCase("Senior Backend Java")).thenReturn(Optional.empty());
+        when(jobTitleRepository.findByTitleCode("SENIOR BACKEND JAVA")).thenReturn(Optional.empty());
+        when(jobTitleRepository.existsByTitleCode("SENIOR_BACKEND_JAVA")).thenReturn(false);
+        when(jobTitleRepository.save(any(JobTitle.class))).thenAnswer(invocation -> {
+            JobTitle jt = invocation.getArgument(0);
+            jt.setId(99L);
+            return jt;
+        });
+        when(passwordEncoder.encode("123456")).thenReturn("hashed-password");
+        when(passwordResetTokenService.issueResetToken(any(User.class), any(Duration.class))).thenReturn("reset-token");
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> {
+            User saved = invocation.getArgument(0);
+            saved.setId(1501L);
+            return saved;
+        });
+        when(systemRoleRepository.findByRoleCode(UserRole.EMPLOYEE.value()))
+                .thenReturn(Optional.of(SystemRole.builder().id(5L).roleCode(UserRole.EMPLOYEE.value()).build()));
+
+        controller.createUser(newUser, request);
+
+        assertEquals(99L, newUser.getJobTitleId());
+        assertEquals("SENIOR_BACKEND_JAVA", newUser.getJobTitleEntity().getTitleCode());
+        assertEquals("Senior Backend Java", newUser.getJobTitle());
+        verify(jobTitleRepository).save(any(JobTitle.class));
+    }
+
+    @Test
+    void createUserReusesExistingJobTitleByNameIgnoreCase() {
+        User operator = User.builder().id(1L).build();
+        com.attendance.module.auth.model.Branch branchHn = com.attendance.module.auth.model.Branch.builder()
+                .id(4L).branchName("Chi nhánh Hà Nội").build();
+        com.attendance.module.auth.model.Department deptOps = com.attendance.module.auth.model.Department.builder()
+                .id(12L).departmentName("Phòng Vận hành").domain("BUSINESS").branch(branchHn).build();
+        JobTitle existing = JobTitle.builder().id(83L).titleCode("OFFICIAL_STAFF")
+                .titleName("Nhân viên").defaultRole(UserRole.EMPLOYEE.value()).build();
+        User newUser = User.builder()
+                .fullName("Lê Thị Hoa")
+                .email("hoa.le@congty.com")
+                .branch(branchHn)
+                .departmentEntity(deptOps)
+                .jobTitle("nhân viên")
+                .build();
+
+        when(authenticatedUserService.getCurrentUser()).thenReturn(operator);
+        when(branchRepository.findById(4L)).thenReturn(Optional.of(branchHn));
+        when(departmentRepository.findById(12L)).thenReturn(Optional.of(deptOps));
+        when(jobTitleRepository.findFirstByTitleNameIgnoreCase("nhân viên")).thenReturn(Optional.of(existing));
+        when(passwordEncoder.encode("123456")).thenReturn("hashed-password");
+        when(passwordResetTokenService.issueResetToken(any(User.class), any(Duration.class))).thenReturn("reset-token");
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> {
+            User saved = invocation.getArgument(0);
+            saved.setId(1502L);
+            return saved;
+        });
+        when(systemRoleRepository.findByRoleCode(UserRole.EMPLOYEE.value()))
+                .thenReturn(Optional.of(SystemRole.builder().id(5L).roleCode(UserRole.EMPLOYEE.value()).build()));
+
+        controller.createUser(newUser, request);
+
+        assertEquals(83L, newUser.getJobTitleId());
+        assertEquals("Nhân viên", newUser.getJobTitle());
+        verify(jobTitleRepository, org.mockito.Mockito.never()).save(any(JobTitle.class));
+    }
+
+    @Test
+    void createUserRecordsInitialActiveSalaryWhenProvided() {
+        User operator = User.builder().id(1L).build();
+        com.attendance.module.auth.model.Branch branchHn = com.attendance.module.auth.model.Branch.builder()
+                .id(4L).branchName("Chi nhánh Hà Nội").build();
+        com.attendance.module.auth.model.Department deptOps = com.attendance.module.auth.model.Department.builder()
+                .id(12L).departmentName("Phòng Vận hành").domain("BUSINESS").branch(branchHn).build();
+        java.time.LocalDate start = java.time.LocalDate.of(2026, 12, 8);
+        java.math.BigDecimal initialSalary = new java.math.BigDecimal("15000000");
+        User newUser = User.builder()
+                .fullName("Phạm Văn An")
+                .email("an.pham@congty.com")
+                .branch(branchHn)
+                .departmentEntity(deptOps)
+                .jobTitleEntity(JobTitle.builder().id(8L).titleCode("OFFICIAL_STAFF")
+                        .titleName("Nhân viên").defaultRole(UserRole.EMPLOYEE.value()).build())
+                .startDate(start)
+                .initialBaseSalary(initialSalary)
+                .salaryDecisionReference("HDLD-2026-088")
+                .build();
+
+        when(authenticatedUserService.getCurrentUser()).thenReturn(operator);
+        when(branchRepository.findById(4L)).thenReturn(Optional.of(branchHn));
+        when(jobTitleRepository.findById(8L)).thenReturn(Optional.of(
+                JobTitle.builder().id(8L).titleCode("OFFICIAL_STAFF").titleName("Nhân viên")
+                        .defaultRole(UserRole.EMPLOYEE.value()).build()));
+        when(departmentRepository.findById(12L)).thenReturn(Optional.of(deptOps));
+        when(passwordEncoder.encode("123456")).thenReturn("hashed-password");
+        when(passwordResetTokenService.issueResetToken(any(User.class), any(Duration.class))).thenReturn("reset-token");
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> {
+            User saved = invocation.getArgument(0);
+            saved.setId(1503L);
+            return saved;
+        });
+        when(systemRoleRepository.findByRoleCode(UserRole.EMPLOYEE.value()))
+                .thenReturn(Optional.of(SystemRole.builder().id(5L).roleCode(UserRole.EMPLOYEE.value()).build()));
+
+        controller.createUser(newUser, request);
+
+        verify(compensationAdministrationService).recordAssignment(newUser, operator, start);
+        verify(compensationAdministrationService).recordInitialSalary(
+                newUser, initialSalary, start, "HDLD-2026-088", operator);
+    }
+
+    @Test
+    void createUserAssignsInternRoleWhenEmploymentStatusIsIntern() {
+        User operator = User.builder().id(1L).build();
+        com.attendance.module.auth.model.Branch branchHn = com.attendance.module.auth.model.Branch.builder()
+                .id(4L).branchName("Chi nhánh Hà Nội").build();
+        com.attendance.module.auth.model.Department deptTech = com.attendance.module.auth.model.Department.builder()
+                .id(40L).departmentName("Kỹ thuật").domain("TECH").branch(branchHn).build();
+        User intern = User.builder()
+                .fullName("Nguyễn Thực Tập")
+                .email("intern.nguyen@congty.com")
+                .branch(branchHn)
+                .departmentEntity(deptTech)
+                .employmentStatus(com.attendance.enums.EmploymentStatus.INTERN)
+                .jobTitleEntity(JobTitle.builder().id(87L).titleCode("INTERN")
+                        .titleName("Thực tập sinh").defaultRole(UserRole.INTERN.value()).build())
+                .build();
+
+        when(authenticatedUserService.getCurrentUser()).thenReturn(operator);
+        when(branchRepository.findById(4L)).thenReturn(Optional.of(branchHn));
+        when(jobTitleRepository.findById(87L)).thenReturn(Optional.of(
+                JobTitle.builder().id(87L).titleCode("INTERN").titleName("Thực tập sinh")
+                        .defaultRole(UserRole.INTERN.value()).build()));
+        when(departmentRepository.findById(40L)).thenReturn(Optional.of(deptTech));
+        when(passwordEncoder.encode("123456")).thenReturn("hashed-password");
+        when(passwordResetTokenService.issueResetToken(any(User.class), any(Duration.class))).thenReturn("reset-token");
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> {
+            User saved = invocation.getArgument(0);
+            saved.setId(1504L);
+            return saved;
+        });
+        when(systemRoleRepository.findByRoleCode(UserRole.INTERN.value()))
+                .thenReturn(Optional.of(SystemRole.builder().id(12L).roleCode(UserRole.INTERN.value()).build()));
+
+        var response = controller.createUser(intern, request);
+
+        assertEquals(200, response.getStatusCode().value());
+        assertEquals(UserRole.INTERN.value(), intern.getRole());
+        verify(rbacService).assignRolesToUser(eq(1L), eq(1504L), eq(Set.of(12L)), eq(operator));
+    }
 }

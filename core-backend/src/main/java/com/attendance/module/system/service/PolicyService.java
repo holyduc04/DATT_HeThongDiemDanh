@@ -49,6 +49,10 @@ public class PolicyService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.attendance.module.leave.service.WorkingDayOverrideService workingDayOverrideService;
 
+    @org.springframework.context.annotation.Lazy
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.attendance.module.payroll.service.CompensationAdministrationService compensationAdministrationService;
+
     @Transactional(readOnly = true)
     public List<PolicyDTO.Response> listVisible(Authentication authentication) {
         User currentUser = authenticatedUserService.getCurrentUser();
@@ -96,6 +100,7 @@ public class PolicyService {
         Policy saved = policyRepository.save(policy);
         // Lịch nghỉ lễ & làm bù đã có ngày cụ thể (startDate/workDate), nên đồng bộ ngay theo bản HR review kể cả khi effectiveFrom ở tương lai
         syncReviewedScheduleData(saved, request);
+        syncReviewedRoleCompensationPolicies(saved, request, actor);
         try {
             policyEmbeddingService.indexPolicy(saved);
         } catch (Exception e) {
@@ -120,6 +125,7 @@ public class PolicyService {
         policy.setUpdatedBy(actor);
         Policy saved = policyRepository.save(policy);
         syncReviewedScheduleData(saved, request);
+        syncReviewedRoleCompensationPolicies(saved, request, actor);
         try {
             policyEmbeddingService.indexPolicy(saved);
         } catch (Exception e) {
@@ -198,6 +204,37 @@ public class PolicyService {
         }
     }
 
+    private void syncReviewedRoleCompensationPolicies(Policy saved, PolicyDTO.Request request, User actor) {
+        if (compensationAdministrationService == null || saved == null || saved.getId() == null) {
+            return;
+        }
+        boolean shouldSync = Boolean.TRUE.equals(request.getSyncRoleCompensationPolicies())
+                || (request.getRoleCompensationPolicies() != null && !request.getRoleCompensationPolicies().isEmpty());
+        if (!shouldSync || request.getRoleCompensationPolicies() == null || request.getRoleCompensationPolicies().isEmpty()) {
+            return;
+        }
+        List<com.attendance.module.payroll.service.CompensationAdministrationService.RoleCompensationPolicyRequest> mapped =
+                request.getRoleCompensationPolicies().stream()
+                        .filter(item -> item != null && (item.getRoleId() != null || (item.getRoleCode() != null && !item.getRoleCode().isBlank())))
+                        .map(item -> new com.attendance.module.payroll.service.CompensationAdministrationService.RoleCompensationPolicyRequest(
+                                item.getRoleId(),
+                                item.getRoleCode(),
+                                item.getRoleLevel(),
+                                item.getDomain(),
+                                item.getMinBaseSalary(),
+                                item.getReferenceBaseSalary(),
+                                item.getMaxBaseSalary(),
+                                item.getMonthlyAllowance(),
+                                item.getEffectiveFrom() != null ? item.getEffectiveFrom() : saved.getEffectiveFrom(),
+                                item.getDecisionReference(),
+                                saved.getId(),
+                                item.getNotes(),
+                                false,
+                                null))
+                        .toList();
+        compensationAdministrationService.syncRolePoliciesFromPolicy(saved, mapped, actor);
+    }
+
     public void syncHolidayAnnouncement(Policy policy) {
         if (publicHolidayService == null || policy == null || policy.getId() == null) {
             return;
@@ -268,6 +305,7 @@ public class PolicyService {
         response.setExtractedText(extractedText);
         response.setSuggestedHolidays(toHolidayItems(extractedParams.suggestedHolidays()));
         response.setSuggestedWorkingDayOverrides(toOverrideItems(extractedParams.suggestedWorkingDayOverrides()));
+        response.setSuggestedRoleCompensationPolicies(toRolePolicyItems(extractedParams.suggestedRoleCompensationPolicies()));
         return response;
     }
 
@@ -298,7 +336,26 @@ public class PolicyService {
         response.setIsOtRateNormalFromDocument(isOtRateDoc);
         response.setSuggestedHolidays(toHolidayItems(extractedParams.suggestedHolidays()));
         response.setSuggestedWorkingDayOverrides(toOverrideItems(extractedParams.suggestedWorkingDayOverrides()));
+        response.setSuggestedRoleCompensationPolicies(toRolePolicyItems(extractedParams.suggestedRoleCompensationPolicies()));
         return response;
+    }
+
+    private List<PolicyDTO.RoleCompensationPolicyItem> toRolePolicyItems(
+            List<DocumentParserService.SuggestedRoleCompensationPolicy> list) {
+        if (list == null || list.isEmpty()) return List.of();
+        return list.stream().map(r -> {
+            PolicyDTO.RoleCompensationPolicyItem item = new PolicyDTO.RoleCompensationPolicyItem();
+            item.setRoleCode(r.roleCode());
+            item.setRoleLevel(r.roleLevel());
+            item.setDomain(r.domain());
+            item.setMinBaseSalary(r.minBaseSalary());
+            item.setReferenceBaseSalary(r.referenceBaseSalary());
+            item.setMaxBaseSalary(r.maxBaseSalary());
+            item.setMonthlyAllowance(r.monthlyAllowance());
+            item.setDecisionReference(r.decisionReference());
+            item.setNotes(r.notes());
+            return item;
+        }).toList();
     }
 
     private List<PolicyDTO.HolidayItem> toHolidayItems(List<DocumentParserService.SuggestedHoliday> list) {
@@ -483,6 +540,28 @@ public class PolicyService {
             }).toList());
         } else {
             response.setWorkingDayOverrides(List.of());
+        }
+        if (compensationAdministrationService != null && policy.getId() != null) {
+            response.setRoleCompensationPolicies(
+                    compensationAdministrationService.roleCompensationPoliciesBySourcePolicy(policy.getId()).stream()
+                            .map(r -> {
+                                PolicyDTO.RoleCompensationPolicyItem item = new PolicyDTO.RoleCompensationPolicyItem();
+                                item.setRoleId(r.roleId());
+                                item.setRoleCode(r.roleCode());
+                                item.setRoleName(r.roleName());
+                                item.setRoleLevel(r.roleLevel());
+                                item.setDomain(r.domain());
+                                item.setMinBaseSalary(r.minBaseSalary());
+                                item.setReferenceBaseSalary(r.referenceBaseSalary());
+                                item.setMaxBaseSalary(r.maxBaseSalary());
+                                item.setMonthlyAllowance(r.monthlyAllowance());
+                                item.setEffectiveFrom(r.effectiveFrom());
+                                item.setDecisionReference(r.decisionReference());
+                                item.setNotes(r.notes());
+                                return item;
+                            }).toList());
+        } else {
+            response.setRoleCompensationPolicies(List.of());
         }
         return response;
     }

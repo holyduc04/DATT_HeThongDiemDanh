@@ -36,8 +36,15 @@ import {
   Trash2,
 } from 'lucide-react';
 import { policyApi } from '../../api/policyApi';
+import { compensationApi } from '../../api/compensationApi';
 import { useAuth } from '../../context/AuthContext';
-import { getPolicyCategoryLabel, getPolicyVisibilityLabel, POLICY_CATEGORY_OPTIONS } from '../../utils/displayLabels';
+import {
+  ALLOWANCE_DOMAIN_OPTIONS,
+  getAllowanceDomainLabel,
+  getPolicyCategoryLabel,
+  getPolicyVisibilityLabel,
+  POLICY_CATEGORY_OPTIONS,
+} from '../../utils/displayLabels';
 
 const { Text, Title, Paragraph } = Typography;
 
@@ -60,8 +67,11 @@ export const EmployeePolicies = () => {
   const [scanningText, setScanningText] = useState(false);
   const [reviewedHolidays, setReviewedHolidays] = useState([]);
   const [reviewedOverrides, setReviewedOverrides] = useState([]);
+  const [reviewedRolePolicies, setReviewedRolePolicies] = useState([]);
+  const [roleOptions, setRoleOptions] = useState([]);
   const [syncHolidays, setSyncHolidays] = useState(false);
   const [syncOverrides, setSyncOverrides] = useState(false);
+  const [syncRolePolicies, setSyncRolePolicies] = useState(false);
 
   const visibility = Form.useWatch('visibility', form);
   const syncOperational = Form.useWatch('syncOperationalParameters', form);
@@ -91,8 +101,10 @@ export const EmployeePolicies = () => {
     setExtractedInfo(null);
     setReviewedHolidays([]);
     setReviewedOverrides([]);
+    setReviewedRolePolicies([]);
     setSyncHolidays(false);
     setSyncOverrides(false);
+    setSyncRolePolicies(false);
     form.resetFields();
     form.setFieldsValue({
       visibility: 'PUBLIC',
@@ -121,10 +133,28 @@ export const EmployeePolicies = () => {
       isWorkingDay: o.isWorkingDay !== false,
       reason: o.reason || '',
     })) : [];
+    const existingRolePolicies = Array.isArray(policy.roleCompensationPolicies)
+      ? policy.roleCompensationPolicies.map((r) => ({
+          roleId: r.roleId || null,
+          roleCode: r.roleCode || null,
+          roleName: r.roleName || null,
+          roleLevel: r.roleLevel ?? 0,
+          domain: r.domain || 'ALL',
+          minBaseSalary: r.minBaseSalary ?? null,
+          referenceBaseSalary: r.referenceBaseSalary ?? null,
+          maxBaseSalary: r.maxBaseSalary ?? null,
+          monthlyAllowance: r.monthlyAllowance ?? 0,
+          effectiveFrom: r.effectiveFrom || null,
+          decisionReference: r.decisionReference || '',
+          notes: r.notes || '',
+        }))
+      : [];
     setReviewedHolidays(existingHolidays);
     setReviewedOverrides(existingOverrides);
+    setReviewedRolePolicies(existingRolePolicies);
     setSyncHolidays(existingHolidays.length > 0);
     setSyncOverrides(existingOverrides.length > 0);
+    setSyncRolePolicies(existingRolePolicies.length > 0);
     setAttachment(
       policy.attachmentUrl
         ? {
@@ -208,6 +238,10 @@ export const EmployeePolicies = () => {
         })));
         setSyncOverrides(true);
       }
+      if (Array.isArray(res.suggestedRoleCompensationPolicies) && res.suggestedRoleCompensationPolicies.length > 0) {
+        setReviewedRolePolicies(mapSuggestedRolePolicies(res.suggestedRoleCompensationPolicies));
+        setSyncRolePolicies(true);
+      }
 
       // Populate detected operational parameters ONLY when extracted from document
       const isGraceDoc = Boolean(res.isGracePeriodFromDocument);
@@ -281,6 +315,11 @@ export const EmployeePolicies = () => {
         })));
         setSyncOverrides(true);
       }
+      const suggestedRoles = Array.isArray(res.suggestedRoleCompensationPolicies) ? res.suggestedRoleCompensationPolicies : [];
+      if (suggestedRoles.length > 0) {
+        setReviewedRolePolicies(mapSuggestedRolePolicies(suggestedRoles));
+        setSyncRolePolicies(true);
+      }
 
       const isGraceDoc = Boolean(res.isGracePeriodFromDocument);
       const isPenaltyDoc = Boolean(res.isPenaltyAmountFromDocument);
@@ -311,14 +350,15 @@ export const EmployeePolicies = () => {
         setExtractedInfo(null);
       }
 
-      if (hasDetected || suggestedHols.length > 0 || suggestedOvs.length > 0) {
+      if (hasDetected || suggestedHols.length > 0 || suggestedOvs.length > 0 || suggestedRoles.length > 0) {
         const parts = [];
         if (hasDetected) parts.push('tham số vận hành');
         if (suggestedHols.length > 0) parts.push(`${suggestedHols.length} kỳ nghỉ lễ`);
         if (suggestedOvs.length > 0) parts.push(`${suggestedOvs.length} ngày làm bù`);
+        if (suggestedRoles.length > 0) parts.push(`${suggestedRoles.length} khung lương & phụ cấp`);
         message.success(`AI đã bóc tách ${parts.join(', ')} — vui lòng xem review & chỉnh sửa trước khi lưu!`);
       } else {
-        message.info('Không phát hiện thấy tham số vận hành, lịch nghỉ lễ hoặc ngày làm bù trong văn bản này.');
+        message.info('Không phát hiện thấy tham số vận hành, khung lương, lịch nghỉ lễ hoặc ngày làm bù trong văn bản này.');
       }
     } catch (err) {
       message.error(err.response?.data?.message || 'Lỗi khi phân tích nội dung văn bản.');
@@ -365,6 +405,24 @@ export const EmployeePolicies = () => {
                 reason: o.reason || `Lịch làm bù từ ${values.title}`,
               }))
           : [],
+        syncRoleCompensationPolicies: Boolean(syncRolePolicies && reviewedRolePolicies.length > 0),
+        roleCompensationPolicies: syncRolePolicies
+          ? reviewedRolePolicies
+              .filter((r) => r.roleId || r.roleCode)
+              .map((r) => ({
+                roleId: r.roleId ? Number(r.roleId) : null,
+                roleCode: r.roleCode || null,
+                roleLevel: Number(r.roleLevel ?? 0),
+                domain: r.domain || 'ALL',
+                minBaseSalary: r.minBaseSalary != null ? Number(r.minBaseSalary) : null,
+                referenceBaseSalary: r.referenceBaseSalary != null ? Number(r.referenceBaseSalary) : null,
+                maxBaseSalary: r.maxBaseSalary != null ? Number(r.maxBaseSalary) : null,
+                monthlyAllowance: r.monthlyAllowance != null ? Number(r.monthlyAllowance) : 0,
+                effectiveFrom: r.effectiveFrom || values.effectiveFrom?.format('YYYY-MM-DD') || null,
+                decisionReference: r.decisionReference?.trim() || null,
+                notes: r.notes?.trim() || null,
+              }))
+          : [],
       };
 
       if (editing) {
@@ -392,15 +450,114 @@ export const EmployeePolicies = () => {
 
   const openManagement = async () => {
     try {
-      const [permissions, departments] = await Promise.all([
+      const [permissions, departments, roles] = await Promise.all([
         policyApi.getPermissionOptions(),
         policyApi.getDepartmentOptions(),
+        compensationApi.getRoleOptions().catch(() => []),
       ]);
       setPermissionOptions(permissions || []);
       setDepartmentOptions(departments || []);
+      setRoleOptions(Array.isArray(roles) ? roles : []);
     } catch {
       message.error('Không tải được danh mục phạm vi phân quyền.');
     }
+  };
+
+  const matchRoleOption = (roleId, roleCode, roleLevel) => {
+    if (!roleOptions.length) return null;
+    if (roleId) {
+      const exact = roleOptions.find((o) => o.roleId === Number(roleId) && Number(o.roleLevel) === Number(roleLevel ?? 0));
+      if (exact) return exact;
+      const byId = roleOptions.find((o) => o.roleId === Number(roleId));
+      if (byId) return byId;
+    }
+    if (roleCode) {
+      const upper = String(roleCode).trim().toUpperCase();
+      const aliasMap = {
+        ROLE_STAFF: ['ROLE_STAFF', 'ROLE_EMPLOYEE'],
+        ROLE_EMPLOYEE: ['ROLE_EMPLOYEE', 'ROLE_STAFF'],
+        ROLE_MANAGER: ['ROLE_MANAGER', 'ROLE_LINE_MANAGER'],
+        ROLE_LINE_MANAGER: ['ROLE_LINE_MANAGER', 'ROLE_MANAGER'],
+        ROLE_DIRECTOR: ['ROLE_DIRECTOR', 'ROLE_EXECUTIVE'],
+        ROLE_EXECUTIVE: ['ROLE_EXECUTIVE', 'ROLE_DIRECTOR'],
+      };
+      const candidates = aliasMap[upper] || [upper];
+      return (
+        roleOptions.find((o) => candidates.includes(String(o.roleCode).toUpperCase()) && Number(o.roleLevel) === Number(roleLevel ?? 0)) ||
+        roleOptions.find((o) => candidates.includes(String(o.roleCode).toUpperCase())) ||
+        null
+      );
+    }
+    return null;
+  };
+
+  const mapSuggestedRolePolicies = (items) => (items || []).map((r) => {
+    const matched = matchRoleOption(r.roleId, r.roleCode, r.roleLevel);
+    return {
+      roleId: matched?.roleId ?? r.roleId ?? null,
+      roleCode: matched?.roleCode ?? r.roleCode ?? null,
+      roleName: matched?.roleName ?? r.roleName ?? null,
+      roleLevel: matched?.roleLevel ?? r.roleLevel ?? 0,
+      domain: r.domain || 'ALL',
+      minBaseSalary: r.minBaseSalary ?? null,
+      referenceBaseSalary: r.referenceBaseSalary ?? null,
+      maxBaseSalary: r.maxBaseSalary ?? null,
+      monthlyAllowance: r.monthlyAllowance ?? 0,
+      effectiveFrom: r.effectiveFrom || null,
+      decisionReference: r.decisionReference || '',
+      notes: r.notes || '',
+    };
+  });
+
+  const buildEmptyRolePolicyRow = () => {
+    const firstRole = roleOptions[0];
+    return {
+      roleId: firstRole?.roleId ?? null,
+      roleCode: firstRole?.roleCode ?? null,
+      roleName: firstRole?.roleName ?? null,
+      roleLevel: firstRole?.roleLevel ?? 0,
+      domain: 'ALL',
+      minBaseSalary: null,
+      referenceBaseSalary: null,
+      maxBaseSalary: null,
+      monthlyAllowance: 0,
+      effectiveFrom: null,
+      decisionReference: '',
+      notes: '',
+    };
+  };
+
+  const syncRolePolicyTableIntoContent = () => {
+    if (!reviewedRolePolicies.length) return;
+    const fmt = (val) => `${Number(val || 0).toLocaleString('vi-VN')} VNĐ/tháng`;
+    const effDate = form.getFieldValue('effectiveFrom')
+      ? form.getFieldValue('effectiveFrom').format('DD/MM/YYYY')
+      : dayjs().format('DD/MM/YYYY');
+    const lines = reviewedRolePolicies.map((r) => {
+      const opt = matchRoleOption(r.roleId, r.roleCode, r.roleLevel);
+      const roleLabel = opt?.displayName || r.roleName || 'Vai trò chưa chọn';
+      const domainLabel = getAllowanceDomainLabel(r.domain || 'ALL');
+      const hasRange = r.minBaseSalary != null || r.referenceBaseSalary != null || r.maxBaseSalary != null;
+      const salaryDesc = hasRange
+        ? `lương tối thiểu ${fmt(r.minBaseSalary ?? r.referenceBaseSalary ?? 0)}, chuẩn tham khảo ${fmt(r.referenceBaseSalary ?? r.minBaseSalary ?? 0)}, tối đa ${fmt(r.maxBaseSalary ?? r.referenceBaseSalary ?? 0)}, `
+        : '';
+      const refDesc = r.decisionReference ? ` (Quyết định: ${r.decisionReference})` : '';
+      return `- ${roleLabel} (Miền: ${domainLabel}): ${salaryDesc}phụ cấp cố định ${fmt(r.monthlyAllowance ?? 0)}${refDesc}.`;
+    });
+    const generatedBlock = [
+      `Điều 1. Bảng khung lương tham khảo và phụ cấp cố định (Hiệu lực từ ${effDate})`,
+      ...lines,
+      '',
+      'Điều 2. Nguyên tắc bất hồi tố',
+      `Quy chế này chỉ áp dụng từ ngày ${effDate} trở đi cho nhân sự mới hoặc đề xuất điều chỉnh mới; không tự động làm thay đổi mức lương hợp đồng đã phê duyệt hoặc đã nhận của nhân viên cũ.`,
+    ].join('\n');
+    const currentContent = (form.getFieldValue('content') || '').trim();
+    const nextContent = currentContent ? `${currentContent}\n\n${generatedBlock}` : generatedBlock;
+    form.setFieldsValue({
+      content: nextContent,
+      category: 'TIỀN LƯƠNG',
+    });
+    message.success('Đã chèn bảng quy chế lương & phụ cấp vào nội dung văn bản để Chatbot tra cứu.');
   };
 
   const deactivate = async (id) => {
@@ -631,6 +788,49 @@ export const EmployeePolicies = () => {
                   >
                     {policy.content || 'Chưa có nội dung văn bản.'}
                   </div>
+                  {Array.isArray(policy.roleCompensationPolicies) && policy.roleCompensationPolicies.length > 0 && (
+                    <div className="pt-3 border-t border-slate-200">
+                      <Text strong className="text-xs text-slate-700 block mb-2">
+                        Bảng khung lương tham khảo &amp; phụ cấp gắn với quy chế này:
+                      </Text>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-xs bg-white border border-slate-200 rounded-md">
+                          <thead className="bg-slate-100 text-slate-600">
+                            <tr>
+                              <th className="text-left px-3 py-1.5">Vai trò</th>
+                              <th className="text-left px-3 py-1.5">Miền</th>
+                              <th className="text-right px-3 py-1.5">Khung lương tham khảo</th>
+                              <th className="text-right px-3 py-1.5">Phụ cấp/tháng</th>
+                              <th className="text-left px-3 py-1.5">Quyết định</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {policy.roleCompensationPolicies.map((rp, rIdx) => {
+                              const hasSalary = rp.minBaseSalary != null || rp.referenceBaseSalary != null || rp.maxBaseSalary != null;
+                              return (
+                                <tr key={`view-rp-${policy.id}-${rIdx}`} className="border-t border-slate-100">
+                                  <td className="px-3 py-1.5 font-medium text-slate-800">
+                                    {rp.roleName || rp.roleCode || '—'}
+                                    {Number(rp.roleLevel) > 0 ? ` (Bậc ${rp.roleLevel})` : ''}
+                                  </td>
+                                  <td className="px-3 py-1.5">{getAllowanceDomainLabel(rp.domain || 'ALL')}</td>
+                                  <td className="px-3 py-1.5 text-right">
+                                    {hasSalary
+                                      ? `${Number(rp.minBaseSalary || 0).toLocaleString('vi-VN')} – ${Number(rp.maxBaseSalary || 0).toLocaleString('vi-VN')} đ (chuẩn ${Number(rp.referenceBaseSalary || 0).toLocaleString('vi-VN')} đ)`
+                                      : 'Chưa quy định'}
+                                  </td>
+                                  <td className="px-3 py-1.5 text-right font-medium">
+                                    {Number(rp.monthlyAllowance || 0).toLocaleString('vi-VN')} đ
+                                  </td>
+                                  <td className="px-3 py-1.5 text-slate-600">{rp.decisionReference || '—'}</td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
                 </div>
               ),
             }}
@@ -801,27 +1001,45 @@ export const EmployeePolicies = () => {
             Nội dung này được dùng để huấn luyện và trả lời thắc mắc của nhân viên qua AI Chatbot.
           </div>
 
-          {/* Thanh nút khai báo thủ công (chỉ hiện khi chưa mở khối Lịch nghỉ lễ) */}
-          {reviewedHolidays.length === 0 && (
+          {/* Thanh nút khai báo thủ công */}
+          {(reviewedHolidays.length === 0 || reviewedRolePolicies.length === 0) && (
             <div className="flex flex-wrap items-center gap-2 my-3">
-              <Button
-                size="small"
-                type="dashed"
-                icon={<Plus size={13} />}
-                onClick={() => {
-                  setReviewedHolidays([
-                    {
-                      holidayName: form.getFieldValue('title') || 'Nghỉ lễ theo thông báo',
-                      startDate: dayjs().format('YYYY-MM-DD'),
-                      endDate: dayjs().format('YYYY-MM-DD'),
-                      payMultiplier: 3.0,
-                    },
-                  ]);
-                  setSyncHolidays(true);
-                }}
-              >
-                Khai báo lịch nghỉ lễ
-              </Button>
+              {reviewedHolidays.length === 0 && (
+                <Button
+                  size="small"
+                  type="dashed"
+                  icon={<Plus size={13} />}
+                  onClick={() => {
+                    setReviewedHolidays([
+                      {
+                        holidayName: form.getFieldValue('title') || 'Nghỉ lễ theo thông báo',
+                        startDate: dayjs().format('YYYY-MM-DD'),
+                        endDate: dayjs().format('YYYY-MM-DD'),
+                        payMultiplier: 3.0,
+                      },
+                    ]);
+                    setSyncHolidays(true);
+                  }}
+                >
+                  Khai báo lịch nghỉ lễ
+                </Button>
+              )}
+              {reviewedRolePolicies.length === 0 && (
+                <Button
+                  size="small"
+                  type="dashed"
+                  icon={<Sliders size={13} />}
+                  onClick={() => {
+                    setReviewedRolePolicies([buildEmptyRolePolicyRow()]);
+                    setSyncRolePolicies(true);
+                    if (!form.getFieldValue('category')) {
+                      form.setFieldValue('category', 'TIỀN LƯƠNG');
+                    }
+                  }}
+                >
+                  Khai báo / sửa khung lương &amp; phụ cấp
+                </Button>
+              )}
             </div>
           )}
 
@@ -1042,6 +1260,200 @@ export const EmployeePolicies = () => {
                 <Checkbox checked={syncHolidays} onChange={(e) => setSyncHolidays(e.target.checked)}>
                   <span className="font-semibold text-slate-800 text-xs">
                     Cập nhật vào Lịch nghỉ lễ toàn công ty & tự động hoàn phép năm nếu có đơn cũ trùng ngày
+                  </span>
+                </Checkbox>
+              </div>
+            </div>
+          )}
+
+          {reviewedRolePolicies.length > 0 && (
+            <div className="my-4 rounded-xl border border-amber-200 bg-amber-50/40 p-4 shadow-sm space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Sliders size={16} className="text-amber-700" />
+                  <Text strong className="text-slate-800 text-sm">
+                    Khung lương tham khảo &amp; Phụ cấp theo Vai trò hệ thống
+                  </Text>
+                </div>
+                <Space size="small" wrap>
+                  <Button size="small" onClick={syncRolePolicyTableIntoContent}>
+                    Chèn vào nội dung (Chatbot)
+                  </Button>
+                  <Button
+                    size="small"
+                    icon={<Plus size={13} />}
+                    onClick={() => {
+                      setReviewedRolePolicies((prev) => [...prev, buildEmptyRolePolicyRow()]);
+                      setSyncRolePolicies(true);
+                    }}
+                  >
+                    Thêm vai trò
+                  </Button>
+                </Space>
+              </div>
+
+              <Alert
+                type="info"
+                showIcon
+                message="Quy chế mới chỉ áp dụng từ ngày hiệu lực trở đi; không làm thay đổi mức lương hợp đồng đã phê duyệt hoặc đã nhận của nhân viên cũ."
+                className="text-xs"
+              />
+
+              <div className="space-y-2.5">
+                {reviewedRolePolicies.map((item, idx) => {
+                  const selectedRoleKey = item.roleId ? `${item.roleId}|${item.roleLevel ?? 0}` : undefined;
+                  return (
+                    <div
+                      key={`rp-edit-${idx}`}
+                      className="bg-white p-3 rounded-lg border border-amber-100 space-y-2"
+                    >
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                        <div className="sm:col-span-5">
+                          <span className="text-[11px] text-slate-500 block mb-0.5">Vai trò hệ thống</span>
+                          <Select
+                            size="small"
+                            className="w-full"
+                            placeholder="Chọn vai trò"
+                            value={selectedRoleKey}
+                            options={roleOptions.map((opt) => ({
+                              value: `${opt.roleId}|${opt.roleLevel}`,
+                              label: opt.displayName,
+                            }))}
+                            onChange={(val) => {
+                              const [rId, rLvl] = String(val).split('|');
+                              const chosen = roleOptions.find(
+                                (o) => o.roleId === Number(rId) && Number(o.roleLevel) === Number(rLvl)
+                              );
+                              setReviewedRolePolicies((prev) =>
+                                prev.map((row, i) =>
+                                  i === idx
+                                    ? {
+                                        ...row,
+                                        roleId: chosen?.roleId ?? Number(rId),
+                                        roleCode: chosen?.roleCode ?? row.roleCode,
+                                        roleName: chosen?.roleName ?? row.roleName,
+                                        roleLevel: chosen?.roleLevel ?? Number(rLvl),
+                                      }
+                                    : row
+                                )
+                              );
+                            }}
+                          />
+                        </div>
+                        <div className="sm:col-span-3">
+                          <span className="text-[11px] text-slate-500 block mb-0.5">Miền áp dụng</span>
+                          <Select
+                            size="small"
+                            className="w-full"
+                            value={item.domain || 'ALL'}
+                            options={ALLOWANCE_DOMAIN_OPTIONS}
+                            onChange={(val) =>
+                              setReviewedRolePolicies((prev) =>
+                                prev.map((row, i) => (i === idx ? { ...row, domain: val } : row))
+                              )
+                            }
+                          />
+                        </div>
+                        <div className="sm:col-span-3">
+                          <span className="text-[11px] text-slate-500 block mb-0.5">Số quyết định</span>
+                          <Input
+                            size="small"
+                            value={item.decisionReference}
+                            placeholder="VD: QD-2027-01"
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setReviewedRolePolicies((prev) =>
+                                prev.map((row, i) => (i === idx ? { ...row, decisionReference: val } : row))
+                              );
+                            }}
+                          />
+                        </div>
+                        <div className="sm:col-span-1 flex justify-end pt-4">
+                          <Button
+                            size="small"
+                            type="text"
+                            danger
+                            icon={<Trash2 size={14} />}
+                            onClick={() => {
+                              const next = reviewedRolePolicies.filter((_, i) => i !== idx);
+                              setReviewedRolePolicies(next);
+                              if (next.length === 0) setSyncRolePolicies(false);
+                            }}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        <div>
+                          <span className="text-[11px] text-slate-500 block mb-0.5">Lương tối thiểu (đ)</span>
+                          <InputNumber
+                            size="small"
+                            className="w-full"
+                            min={0}
+                            precision={0}
+                            value={item.minBaseSalary}
+                            onChange={(val) =>
+                              setReviewedRolePolicies((prev) =>
+                                prev.map((row, i) => (i === idx ? { ...row, minBaseSalary: val } : row))
+                              )
+                            }
+                          />
+                        </div>
+                        <div>
+                          <span className="text-[11px] text-slate-500 block mb-0.5">Lương chuẩn (đ)</span>
+                          <InputNumber
+                            size="small"
+                            className="w-full"
+                            min={0}
+                            precision={0}
+                            value={item.referenceBaseSalary}
+                            onChange={(val) =>
+                              setReviewedRolePolicies((prev) =>
+                                prev.map((row, i) => (i === idx ? { ...row, referenceBaseSalary: val } : row))
+                              )
+                            }
+                          />
+                        </div>
+                        <div>
+                          <span className="text-[11px] text-slate-500 block mb-0.5">Lương tối đa (đ)</span>
+                          <InputNumber
+                            size="small"
+                            className="w-full"
+                            min={0}
+                            precision={0}
+                            value={item.maxBaseSalary}
+                            onChange={(val) =>
+                              setReviewedRolePolicies((prev) =>
+                                prev.map((row, i) => (i === idx ? { ...row, maxBaseSalary: val } : row))
+                              )
+                            }
+                          />
+                        </div>
+                        <div>
+                          <span className="text-[11px] text-slate-500 block mb-0.5">Phụ cấp/tháng (đ)</span>
+                          <InputNumber
+                            size="small"
+                            className="w-full"
+                            min={0}
+                            precision={0}
+                            value={item.monthlyAllowance}
+                            onChange={(val) =>
+                              setReviewedRolePolicies((prev) =>
+                                prev.map((row, i) => (i === idx ? { ...row, monthlyAllowance: val ?? 0 } : row))
+                              )
+                            }
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="pt-2 border-t border-amber-200">
+                <Checkbox checked={syncRolePolicies} onChange={(e) => setSyncRolePolicies(e.target.checked)}>
+                  <span className="font-semibold text-slate-800 text-xs">
+                    Đồng bộ vào Chính sách khung lương &amp; phụ cấp hệ thống (theo ngày hiệu lực)
                   </span>
                 </Checkbox>
               </div>

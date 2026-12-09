@@ -75,8 +75,9 @@ export const EmployeeCompensation = () => {
     { title: 'Số quyết định', dataIndex: 'decisionReference', key: 'decisionReference', render: (value) => <span title={value}>{value || 'Chưa xác định'}</span> },
   ];
   const allowanceColumns = [
+    { title: 'Vai trò', key: 'roleName', render: (_, row) => row.roleName ? (row.roleLevel > 0 ? `${row.roleName} (Bậc ${row.roleLevel})` : row.roleName) : '—' },
     { title: 'Ngày hiệu lực', dataIndex: 'effectiveFrom', key: 'effectiveFrom', render: date },
-    { title: 'Phụ cấp cố định/tháng', dataIndex: 'monthlyAmount', key: 'monthlyAmount', render: money },
+    { title: 'Phụ cấp cố định/tháng', key: 'monthlyAllowance', render: (_, row) => money(row.monthlyAllowance ?? row.monthlyAmount) },
     { title: 'Số quyết định', dataIndex: 'decisionReference', key: 'decisionReference', render: (value) => <span title={value}>{value || 'Chưa xác định'}</span> },
   ];
   const insuranceColumns = [
@@ -137,7 +138,7 @@ export const EmployeeCompensation = () => {
     {error && <Alert type="error" showIcon message={error} />}
     {[
       ['Quyết định lương', 'salaryDecisions', salaryColumns],
-      ['Phụ cấp chức danh', 'titleAllowances', allowanceColumns],
+      ['Phụ cấp theo vai trò hệ thống', 'titleAllowances', allowanceColumns],
       ['Tham gia bảo hiểm', 'insuranceEnrollments', insuranceColumns],
       ['Phiếu lương đã duyệt', 'approvedPayrollSlips', slipColumns],
     ].map(([title, key, columns]) => <section key={key} className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">

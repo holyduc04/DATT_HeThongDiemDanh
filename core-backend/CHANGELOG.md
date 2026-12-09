@@ -1,5 +1,33 @@
 # Core Backend Changelog
 
+2026-12-09 ; Feat - Hợp nhất khung lương tham khảo và phụ cấp cố định động theo vai trò hệ thống (`role_compensation_policies`, V109) liên kết quy chế nội bộ
+
+#### Mô tả:
+- Migration [V109__unify_role_compensation_policies_and_policy_link.sql](core-backend/src/main/resources/db/migration/V109__unify_role_compensation_policies_and_policy_link.sql): đổi tên `job_title_allowance_rules` thành `role_compensation_policies`, thay `job_title_id` bằng `role_id` (FK tới `system_roles(id)`) và `role_level` được backfill động từ `user_roles`/`system_roles`, bổ sung khung lương `min_base_salary`, `reference_base_salary`, `max_base_salary`, `source_policy_id` (FK tới `policies(id)`), cập nhật `employment_assignment_versions` theo `(role_id, role_level)`, đồng thời bảo đảm grant `policy:manage` cho HR Manager và Top Director.
+- [CompensationAdministrationService.java](core-backend/src/main/java/com/attendance/module/payroll/service/CompensationAdministrationService.java) & [CompensationPolicyService.java](core-backend/src/main/java/com/attendance/module/payroll/service/CompensationPolicyService.java): gỡ bỏ mọi mapping/constants vai trò cứng và `job_title_id` trong tính chế độ; thêm `listRoleOptions`, `publishRoleCompensationPolicy`, `syncRolePoliciesFromPolicy` (bảo vệ rule đã dùng trong bảng lương/BHXH và giữ nguyên `contract_salary_versions` hiện có), `resolveRoleCompensation` (kế thừa khung lương `ALL` khi dòng theo `domain` để trống mốc lương, kèm lương tối thiểu vùng theo chi nhánh) và `resolveDefaultEntryRoleId`.
+- [CompensationController.java](core-backend/src/main/java/com/attendance/module/payroll/controller/CompensationController.java): thay endpoint `job-titles/*/allowances` bằng `/role-options`, `/role-policies`, `/role-policies/resolve`; cập nhật [RbacService.java](core-backend/src/main/java/com/attendance/module/auth/service/RbacService.java), [AdminController.java](core-backend/src/main/java/com/attendance/module/auth/controller/AdminController.java) và [RoleDomainPermissionPolicy.java](core-backend/src/main/java/com/attendance/module/auth/service/RoleDomainPermissionPolicy.java).
+- [PolicyDTO.java](core-backend/src/main/java/com/attendance/module/system/dto/PolicyDTO.java), [PolicyService.java](core-backend/src/main/java/com/attendance/module/system/service/PolicyService.java) và [DocumentParserService.java](core-backend/src/main/java/com/attendance/module/chatbot/service/DocumentParserService.java): trích xuất và đồng bộ 2 chiều quy chế lương/phụ cấp theo vai trò giữa `policies` và `role_compensation_policies`, kích hoạt lập chỉ mục RAG cho Chatbot.
+- Bổ sung [RoleCompensationPolicyTest.java](core-backend/src/test/java/com/attendance/module/payroll/service/RoleCompensationPolicyTest.java), cập nhật [AdminControllerCreateUserTest.java](core-backend/src/test/java/com/attendance/controller/AdminControllerCreateUserTest.java), [DemoDataResetHarnessTest.java](core-backend/src/test/java/com/attendance/testing/DemoDataResetHarnessTest.java), [OpenApiGeneratorTest.java](core-backend/src/test/java/com/attendance/OpenApiGeneratorTest.java) và đồng bộ [openapi.json](core-backend/openapi.json) / [openapi.yaml](core-backend/openapi.yaml).
+
+---
+
+2026-12-08 ; Feat - Ghi nhận lương hợp đồng ban đầu (`ACTIVE`) trực tiếp trong luồng tạo nhân viên (`AdminController` / `CompensationAdministrationService`)
+
+#### Mô tả:
+- Bổ sung trường write-only `initialBaseSalary` và `salaryDecisionReference` trên [User.java](core-backend/src/main/java/com/attendance/module/auth/model/User.java).
+- Bổ sung `recordInitialSalary(...)` trong [CompensationAdministrationService.java](core-backend/src/main/java/com/attendance/module/payroll/service/CompensationAdministrationService.java) và gọi từ `AdminController.createUser(...)` ([AdminController.java](core-backend/src/main/java/com/attendance/module/auth/controller/AdminController.java)) sau `recordAssignment`: kiểm tra `> 0` và đối chiếu lương tối thiểu vùng theo chi nhánh nếu có quy tắc hiệu lực, lưu thẳng bản ghi v1 trạng thái `ACTIVE` vào `contract_salary_versions` (tách biệt với luồng đề xuất tăng/giảm lương sau này).
+- Bổ sung test `createUserRecordsInitialActiveSalaryWhenProvided` trong [AdminControllerCreateUserTest.java](core-backend/src/test/java/com/attendance/controller/AdminControllerCreateUserTest.java) và đồng bộ lại [openapi.json](core-backend/openapi.json) / [openapi.yaml](core-backend/openapi.yaml).
+
+---
+
+2026-12-08 ; Feat - Hỗ trợ nhập tay chức danh tự do khi tạo/cập nhật nhân viên (`AdminController`)
+
+#### Mô tả:
+- Cập nhật [JobTitleRepository.java](core-backend/src/main/java/com/attendance/module/auth/repository/JobTitleRepository.java) (`findFirstByTitleNameIgnoreCase`) và [AdminController.java](core-backend/src/main/java/com/attendance/module/auth/controller/AdminController.java) (`resolveOrCreateJobTitle`): khi payload truyền tên `jobTitle` nhập tay mà chưa có `jobTitleEntity.id`, backend tự khớp theo tên/mã không phân biệt hoa thường và tự tạo bản ghi `JobTitle` (`ACTIVE`) với mã ASCII duy nhất nếu chưa tồn tại.
+- Bổ sung 2 unit test `createUserAutoCreatesJobTitleWhenFreeformTitleNotFound` và `createUserReusesExistingJobTitleByNameIgnoreCase` trong [AdminControllerCreateUserTest.java](core-backend/src/test/java/com/attendance/controller/AdminControllerCreateUserTest.java).
+
+---
+
 2026-12-08 ; Fix - Mở quyền đọc danh mục tổ chức tối thiểu, sửa `TimesheetController.getPeriod` khi kỳ chưa tạo và sửa lỗi biên dịch `RbacRoleAssignmentTest`
 
 #### Mô tả:

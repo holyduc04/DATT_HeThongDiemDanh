@@ -174,4 +174,12 @@ public class User {
 
     @Transient
     private com.attendance.enums.EmploymentStatus employmentStatus;
+
+    @Transient
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
+    private java.math.BigDecimal initialBaseSalary;
+
+    @Transient
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
+    private String salaryDecisionReference;
 }

@@ -12,6 +12,8 @@ public interface JobTitleRepository extends JpaRepository<JobTitle, Long> {
 
     Optional<JobTitle> findByTitleCode(String titleCode);
 
+    Optional<JobTitle> findFirstByTitleNameIgnoreCase(String titleName);
+
     boolean existsByTitleCode(String titleCode);
 
     boolean existsByTitleCodeAndIdNot(String titleCode, Long id);

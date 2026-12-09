@@ -459,7 +459,7 @@ class DemoDataResetHarnessTest {
             jdbc.update("INSERT INTO payroll_revision_cutover(id,migration_date,first_revision_period) VALUES(1,?,?)",
                     LocalDate.parse(text(fixture.get("marker"),"migrationDate")),LocalDate.parse(text(fixture.get("marker"),"firstRevisionPeriod")));
         });
-        Set<Long> allowanceTitles=new HashSet<>();
+        Set<String> allowanceScopes=new HashSet<>();
         for (JsonNode item:fixture.get("accounts")) if (item.get("payrollSubject").asBoolean()) {
             transaction(() -> {
                 User u=user(text(item,"email")), hr=user("nhung.dh@demo.local"), ceo=user("ceo@demo.local");
@@ -469,9 +469,16 @@ class DemoDataResetHarnessTest {
                 requirePermission(hr.getEmail(),"contract:salary_propose",u);
                 var proposal=service.proposeSalary(u.getId(),new CompensationAdministrationService.SalaryProposal(decimal(group,"monthlyBaseSalary"),effective,NOTE),hr);
                 requirePermission(ceo.getEmail(),"salary:change_approve",u); service.approveSalary(proposal.getId(),ceo);
-                if (allowanceTitles.add(u.getJobTitleId())) {
+                String domain=u.getDepartmentEntity()!=null&&u.getDepartmentEntity().getDomain()!=null?u.getDepartmentEntity().getDomain():"ALL";
+                String roleCode=text(item,"primaryRole");
+                Long roleId=bean(SystemRoleRepository.class).findByRoleCode(roleCode).orElseThrow().getId();
+                Integer roleLevel=jdbc.query("SELECT level FROM user_roles WHERE user_id=? AND role_id=? LIMIT 1",
+                        rs -> rs.next()?rs.getInt(1):0,u.getId(),roleId);
+                if (allowanceScopes.add(roleId+":"+roleLevel+":"+domain)) {
                     requirePermission(ceo.getEmail(),"allowance:policy_approve",null);
-                    service.publishAllowance(new CompensationAdministrationService.AllowancePolicy(u.getJobTitleId(),decimal(group,"monthlyAllowance"),effective,NOTE),ceo);
+                    service.publishRoleCompensationPolicy(new CompensationAdministrationService.RoleCompensationPolicyRequest(
+                            roleId,roleCode,roleLevel,domain,null,null,null,
+                            decimal(group,"monthlyAllowance"),effective,NOTE,null,null,false,null),ceo);
                 }
                 requirePermission(hr.getEmail(),"insurance:enrollment_manage",u);
                 service.publishEnrollment(new CompensationAdministrationService.InsuranceEnrollment(u.getId(),effective,

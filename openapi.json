@@ -4161,15 +4161,48 @@
         }
       }
     },
-    "/api/v1/compensation/job-titles/allowances" : {
+    "/api/v1/compensation/role-policies" : {
+      "get" : {
+        "tags" : [ "compensation-controller" ],
+        "operationId" : "rolePolicies",
+        "parameters" : [ {
+          "name" : "roleId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "roleLevel",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListRoleCompensationPolicyView"
+                }
+              }
+            }
+          }
+        }
+      },
       "post" : {
         "tags" : [ "compensation-controller" ],
-        "operationId" : "publishAllowance",
+        "operationId" : "publishRolePolicy",
         "requestBody" : {
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/AllowancePolicy"
+                "$ref" : "#/components/schemas/RoleCompensationPolicyRequest"
               }
             }
           },
@@ -4181,7 +4214,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                  "$ref" : "#/components/schemas/ApiResponseRoleCompensationPolicyView"
                 }
               }
             }
@@ -4591,7 +4624,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                  "$ref" : "#/components/schemas/ApiResponseMapStringObject"
                 }
               }
             }
@@ -6487,6 +6520,97 @@
         }
       }
     },
+    "/api/v1/compensation/role-policies/resolve" : {
+      "get" : {
+        "tags" : [ "compensation-controller" ],
+        "operationId" : "resolveRolePolicy",
+        "parameters" : [ {
+          "name" : "roleId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "roleLevel",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }, {
+          "name" : "userId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "employmentStatus",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "domain",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "branchId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "asOf",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseResolvedRoleCompensationView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/compensation/role-options" : {
+      "get" : {
+        "tags" : [ "compensation-controller" ],
+        "operationId" : "roleOptions",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListRoleOptionView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/compensation/me" : {
       "get" : {
         "tags" : [ "compensation-controller" ],
@@ -6498,33 +6622,6 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ApiResponseOwnCompensation"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/compensation/job-titles/{jobTitleId}/allowances" : {
-      "get" : {
-        "tags" : [ "compensation-controller" ],
-        "operationId" : "allowances",
-        "parameters" : [ {
-          "name" : "jobTitleId",
-          "in" : "path",
-          "required" : true,
-          "schema" : {
-            "type" : "integer",
-            "format" : "int64"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "description" : "OK",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseListAllowanceRuleView"
                 }
               }
             }
@@ -7659,6 +7756,59 @@
             "items" : {
               "$ref" : "#/components/schemas/WorkingDayOverrideItem"
             }
+          },
+          "syncRoleCompensationPolicies" : {
+            "type" : "boolean"
+          },
+          "roleCompensationPolicies" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/RoleCompensationPolicyItem"
+            }
+          }
+        }
+      },
+      "RoleCompensationPolicyItem" : {
+        "type" : "object",
+        "properties" : {
+          "roleId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "roleCode" : {
+            "type" : "string"
+          },
+          "roleName" : {
+            "type" : "string"
+          },
+          "roleLevel" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "domain" : {
+            "type" : "string"
+          },
+          "minBaseSalary" : {
+            "type" : "number"
+          },
+          "referenceBaseSalary" : {
+            "type" : "number"
+          },
+          "maxBaseSalary" : {
+            "type" : "number"
+          },
+          "monthlyAllowance" : {
+            "type" : "number"
+          },
+          "effectiveFrom" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "decisionReference" : {
+            "type" : "string"
+          },
+          "notes" : {
+            "type" : "string"
           }
         }
       },
@@ -7790,6 +7940,12 @@
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/WorkingDayOverrideItem"
+            }
+          },
+          "roleCompensationPolicies" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/RoleCompensationPolicyItem"
             }
           }
         },
@@ -9015,11 +9171,19 @@
             "type" : "string",
             "enum" : [ "ACTIVE", "PROBATION", "INTERN", "SUSPENDED", "TERMINATED" ]
           },
-          "departmentId" : {
+          "initialBaseSalary" : {
+            "type" : "number",
+            "writeOnly" : true
+          },
+          "salaryDecisionReference" : {
+            "type" : "string",
+            "writeOnly" : true
+          },
+          "jobTitleId" : {
             "type" : "integer",
             "format" : "int64"
           },
-          "jobTitleId" : {
+          "departmentId" : {
             "type" : "integer",
             "format" : "int64"
           }
@@ -10399,6 +10563,12 @@
             "items" : {
               "$ref" : "#/components/schemas/WorkingDayOverrideItem"
             }
+          },
+          "suggestedRoleCompensationPolicies" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/RoleCompensationPolicyItem"
+            }
           }
         },
         "description" : "Dữ liệu trả về (payload)"
@@ -10494,6 +10664,12 @@
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/WorkingDayOverrideItem"
+            }
+          },
+          "suggestedRoleCompensationPolicies" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/RoleCompensationPolicyItem"
             }
           }
         },
@@ -11797,17 +11973,33 @@
         },
         "description" : "Dữ liệu trả về (payload)"
       },
-      "AllowancePolicy" : {
+      "RoleCompensationPolicyRequest" : {
         "type" : "object",
         "properties" : {
-          "jobTitleId" : {
+          "roleId" : {
             "type" : "integer",
             "format" : "int64"
+          },
+          "roleCode" : {
+            "type" : "string"
+          },
+          "roleLevel" : {
+            "type" : "integer",
+            "format" : "int32"
           },
           "domain" : {
             "type" : "string"
           },
-          "monthlyAmount" : {
+          "minBaseSalary" : {
+            "type" : "number"
+          },
+          "referenceBaseSalary" : {
+            "type" : "number"
+          },
+          "maxBaseSalary" : {
+            "type" : "number"
+          },
+          "monthlyAllowance" : {
             "type" : "number"
           },
           "effectiveFrom" : {
@@ -11816,8 +12008,125 @@
           },
           "decisionReference" : {
             "type" : "string"
+          },
+          "sourcePolicyId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "notes" : {
+            "type" : "string"
+          },
+          "autoPublishPolicyDocument" : {
+            "type" : "boolean"
+          },
+          "policyVisibility" : {
+            "type" : "string"
           }
         }
+      },
+      "ApiResponseRoleCompensationPolicyView" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/RoleCompensationPolicyView"
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "RoleCompensationPolicyView" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "roleId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "roleCode" : {
+            "type" : "string"
+          },
+          "roleName" : {
+            "type" : "string"
+          },
+          "roleLevel" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "domain" : {
+            "type" : "string"
+          },
+          "minBaseSalary" : {
+            "type" : "number"
+          },
+          "referenceBaseSalary" : {
+            "type" : "number"
+          },
+          "maxBaseSalary" : {
+            "type" : "number"
+          },
+          "monthlyAllowance" : {
+            "type" : "number"
+          },
+          "includedInInsuranceBasis" : {
+            "type" : "boolean"
+          },
+          "effectiveFrom" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "effectiveTo" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "decisionReference" : {
+            "type" : "string"
+          },
+          "legalReference" : {
+            "type" : "string"
+          },
+          "approvedBy" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "sourcePolicyId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "sourcePolicyTitle" : {
+            "type" : "string"
+          },
+          "notes" : {
+            "type" : "string"
+          }
+        },
+        "description" : "Dữ liệu trả về (payload)"
       },
       "SalaryProposal" : {
         "type" : "object",
@@ -14839,25 +15148,109 @@
         },
         "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
       },
-      "AllowanceRuleView" : {
+      "ApiResponseListRoleCompensationPolicyView" : {
         "type" : "object",
         "properties" : {
-          "id" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "array",
+            "description" : "Dữ liệu trả về (payload)",
+            "items" : {
+              "$ref" : "#/components/schemas/RoleCompensationPolicyView"
+            }
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "ApiResponseResolvedRoleCompensationView" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/ResolvedRoleCompensationView"
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "ResolvedRoleCompensationView" : {
+        "type" : "object",
+        "properties" : {
+          "roleId" : {
             "type" : "integer",
             "format" : "int64"
           },
-          "jobTitleId" : {
+          "roleCode" : {
+            "type" : "string"
+          },
+          "roleName" : {
+            "type" : "string"
+          },
+          "roleLevel" : {
             "type" : "integer",
-            "format" : "int64"
+            "format" : "int32"
           },
           "domain" : {
             "type" : "string"
           },
-          "monthlyAmount" : {
+          "minBaseSalary" : {
             "type" : "number"
           },
-          "includedInInsuranceBasis" : {
-            "type" : "boolean"
+          "referenceBaseSalary" : {
+            "type" : "number"
+          },
+          "maxBaseSalary" : {
+            "type" : "number"
+          },
+          "monthlyAllowance" : {
+            "type" : "number"
           },
           "effectiveFrom" : {
             "type" : "string",
@@ -14870,14 +15263,87 @@
           "decisionReference" : {
             "type" : "string"
           },
-          "legalReference" : {
+          "sourcePolicyId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "sourcePolicyTitle" : {
             "type" : "string"
           },
-          "approvedBy" : {
+          "branchMinimumWage" : {
+            "type" : "number"
+          },
+          "branchWageEffectiveFrom" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        },
+        "description" : "Dữ liệu trả về (payload)"
+      },
+      "ApiResponseListRoleOptionView" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "array",
+            "description" : "Dữ liệu trả về (payload)",
+            "items" : {
+              "$ref" : "#/components/schemas/RoleOptionView"
+            }
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "RoleOptionView" : {
+        "type" : "object",
+        "properties" : {
+          "roleId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "roleCode" : {
+            "type" : "string"
+          },
+          "roleName" : {
+            "type" : "string"
+          },
+          "roleLevel" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "displayName" : {
+            "type" : "string"
+          },
+          "assignedUsersCount" : {
             "type" : "integer",
             "format" : "int64"
           }
-        }
+        },
+        "description" : "Dữ liệu trả về (payload)"
       },
       "ApiResponseOwnCompensation" : {
         "type" : "object",
@@ -14984,7 +15450,7 @@
           "titleAllowances" : {
             "type" : "array",
             "items" : {
-              "$ref" : "#/components/schemas/AllowanceRuleView"
+              "$ref" : "#/components/schemas/RoleCompensationPolicyView"
             }
           },
           "insuranceEnrollments" : {
@@ -15039,44 +15505,6 @@
             "type" : "string"
           }
         }
-      },
-      "ApiResponseListAllowanceRuleView" : {
-        "type" : "object",
-        "properties" : {
-          "success" : {
-            "type" : "boolean",
-            "description" : "Trạng thái thành công của yêu cầu",
-            "example" : true
-          },
-          "code" : {
-            "type" : "string",
-            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
-            "example" : "SUCCESS"
-          },
-          "message" : {
-            "type" : "string",
-            "description" : "Thông báo mô tả kết quả hoặc lỗi",
-            "example" : "Thao tác thành công"
-          },
-          "data" : {
-            "type" : "array",
-            "description" : "Dữ liệu trả về (payload)",
-            "items" : {
-              "$ref" : "#/components/schemas/AllowanceRuleView"
-            }
-          },
-          "errors" : {
-            "type" : "object",
-            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
-          },
-          "timestamp" : {
-            "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
-            "format" : "date-time",
-            "example" : "2026-09-15T14:15:30.123Z"
-          }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
       },
       "ApiResponseListInsuranceRuleView" : {
         "type" : "object",
@@ -15734,13 +16162,13 @@
       "PageUserResponseDTO" : {
         "type" : "object",
         "properties" : {
-          "totalPages" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
           "totalElements" : {
             "type" : "integer",
             "format" : "int64"
+          },
+          "totalPages" : {
+            "type" : "integer",
+            "format" : "int32"
           },
           "size" : {
             "type" : "integer",
@@ -15794,9 +16222,8 @@
               "$ref" : "#/components/schemas/SortObject"
             }
           },
-          "pageSize" : {
-            "type" : "integer",
-            "format" : "int32"
+          "paged" : {
+            "type" : "boolean"
           },
           "unpaged" : {
             "type" : "boolean"
@@ -15805,8 +16232,9 @@
             "type" : "integer",
             "format" : "int32"
           },
-          "paged" : {
-            "type" : "boolean"
+          "pageSize" : {
+            "type" : "integer",
+            "format" : "int32"
           }
         }
       },

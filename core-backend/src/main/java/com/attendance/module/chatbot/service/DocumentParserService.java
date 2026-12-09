@@ -149,6 +149,18 @@ public class DocumentParserService {
             String reason
     ) {}
 
+    public record SuggestedRoleCompensationPolicy(
+            String roleCode,
+            Integer roleLevel,
+            String domain,
+            java.math.BigDecimal minBaseSalary,
+            java.math.BigDecimal referenceBaseSalary,
+            java.math.BigDecimal maxBaseSalary,
+            java.math.BigDecimal monthlyAllowance,
+            String decisionReference,
+            String notes
+    ) {}
+
     public record ExtractedParameters(
             String detectedCategory,
             Integer suggestedGracePeriodMinutes,
@@ -157,7 +169,8 @@ public class DocumentParserService {
             Double suggestedOtRateNormal,
             LocalDate suggestedEffectiveFrom,
             List<SuggestedHoliday> suggestedHolidays,
-            List<SuggestedWorkingDayOverride> suggestedWorkingDayOverrides
+            List<SuggestedWorkingDayOverride> suggestedWorkingDayOverrides,
+            List<SuggestedRoleCompensationPolicy> suggestedRoleCompensationPolicies
     ) {
         public ExtractedParameters(
                 String detectedCategory,
@@ -166,7 +179,7 @@ public class DocumentParserService {
                 Double suggestedStandardWorkHours,
                 Double suggestedOtRateNormal) {
             this(detectedCategory, suggestedGracePeriodMinutes, suggestedPenaltyAmount,
-                    suggestedStandardWorkHours, suggestedOtRateNormal, null, List.of(), List.of());
+                    suggestedStandardWorkHours, suggestedOtRateNormal, null, List.of(), List.of(), List.of());
         }
 
         public ExtractedParameters(
@@ -177,7 +190,21 @@ public class DocumentParserService {
                 Double suggestedOtRateNormal,
                 LocalDate suggestedEffectiveFrom) {
             this(detectedCategory, suggestedGracePeriodMinutes, suggestedPenaltyAmount,
-                    suggestedStandardWorkHours, suggestedOtRateNormal, suggestedEffectiveFrom, List.of(), List.of());
+                    suggestedStandardWorkHours, suggestedOtRateNormal, suggestedEffectiveFrom, List.of(), List.of(), List.of());
+        }
+
+        public ExtractedParameters(
+                String detectedCategory,
+                Integer suggestedGracePeriodMinutes,
+                Long suggestedPenaltyAmount,
+                Double suggestedStandardWorkHours,
+                Double suggestedOtRateNormal,
+                LocalDate suggestedEffectiveFrom,
+                List<SuggestedHoliday> suggestedHolidays,
+                List<SuggestedWorkingDayOverride> suggestedWorkingDayOverrides) {
+            this(detectedCategory, suggestedGracePeriodMinutes, suggestedPenaltyAmount,
+                    suggestedStandardWorkHours, suggestedOtRateNormal, suggestedEffectiveFrom,
+                    suggestedHolidays, suggestedWorkingDayOverrides, List.of());
         }
     }
 
@@ -217,6 +244,9 @@ public class DocumentParserService {
             3. Lịch đi làm bù / làm việc Thứ 7 HOẶC nghỉ hoán đổi ngày thường (lưu bảng working_day_overrides): mảng "workingDayOverrides".
                - Ngày Thứ 7 / Chủ Nhật được thông báo ĐI LÀM BÙ hoặc LÀM VIỆC: isWorkingDay = true.
                - Ngày Thứ 2..Thứ 6 được thông báo NGHỈ HOÁN ĐỔI / NGHỈ BÙ (không phải ngày lễ luật định 300%%): isWorkingDay = false.
+            4. Chính sách khung lương cơ bản tham khảo & phụ cấp cố định theo Vai trò hệ thống (lưu bảng role_compensation_policies): mảng "roleCompensationPolicies".
+               - roleCode: mã vai trò tương ứng nếu có trong văn bản (ví dụ ROLE_INTERN, ROLE_STAFF, ROLE_EMPLOYEE, ROLE_MANAGER, ROLE_DIRECTOR, ROLE_ADMIN hoặc tên vai trò).
+               - domain hợp lệ: "ALL", "GENERAL", "HR", "PAYROLL", "BUSINESS", "TECH".
             Chỉ trả về chuỗi JSON thuần túy, KHÔNG dùng markdown ```json, KHÔNG giải thích.
             Schema JSON:
             {
@@ -239,6 +269,19 @@ public class DocumentParserService {
                   "workDate": "<YYYY-MM-DD>",
                   "isWorkingDay": true,
                   "reason": "<lý do làm bù / lịch làm Thứ 7>"
+                }
+              ],
+              "roleCompensationPolicies": [
+                {
+                  "roleCode": "ROLE_STAFF",
+                  "roleLevel": 0,
+                  "domain": "ALL",
+                  "minBaseSalary": 8000000,
+                  "referenceBaseSalary": 10000000,
+                  "maxBaseSalary": 18000000,
+                  "monthlyAllowance": 0,
+                  "decisionReference": "<số quyết định nếu có>",
+                  "notes": "<ghi chú nếu có>"
                 }
               ]
             }
@@ -313,7 +356,44 @@ public class DocumentParserService {
                 }
             }
 
-            return new ExtractedParameters(category, grace, penalty, workHours, ot, effectiveFrom, holidays, overrides);
+            List<SuggestedRoleCompensationPolicy> rolePolicies = new ArrayList<>();
+            if (root.has("roleCompensationPolicies") && root.get("roleCompensationPolicies").isArray()) {
+                for (JsonNode rNode : root.get("roleCompensationPolicies")) {
+                    try {
+                        if (!rNode.hasNonNull("roleCode")) continue;
+                        String rCode = normalizeRoleCodeForPolicy(rNode.get("roleCode").asText());
+                        if (rCode == null) continue;
+                        int rLevel = rNode.hasNonNull("roleLevel") ? rNode.get("roleLevel").asInt()
+                                : ("ROLE_DIRECTOR".equals(rCode) ? 2 : "ROLE_MANAGER".equals(rCode) ? 1 : 0);
+                        String dom = rNode.hasNonNull("domain") && !rNode.get("domain").asText().isBlank()
+                                ? rNode.get("domain").asText().trim().toUpperCase(Locale.ROOT)
+                                : "ALL";
+                        java.math.BigDecimal minSal = rNode.hasNonNull("minBaseSalary")
+                                ? java.math.BigDecimal.valueOf(rNode.get("minBaseSalary").asDouble())
+                                : java.math.BigDecimal.ZERO;
+                        java.math.BigDecimal refSal = rNode.hasNonNull("referenceBaseSalary")
+                                ? java.math.BigDecimal.valueOf(rNode.get("referenceBaseSalary").asDouble())
+                                : minSal;
+                        java.math.BigDecimal maxSal = rNode.hasNonNull("maxBaseSalary")
+                                ? java.math.BigDecimal.valueOf(rNode.get("maxBaseSalary").asDouble())
+                                : refSal;
+                        java.math.BigDecimal allowance = rNode.hasNonNull("monthlyAllowance")
+                                ? java.math.BigDecimal.valueOf(rNode.get("monthlyAllowance").asDouble())
+                                : java.math.BigDecimal.ZERO;
+                        String decRef = rNode.hasNonNull("decisionReference") && !rNode.get("decisionReference").asText().isBlank()
+                                ? rNode.get("decisionReference").asText().trim() : null;
+                        String notes = rNode.hasNonNull("notes") && !rNode.get("notes").asText().isBlank()
+                                ? rNode.get("notes").asText().trim() : null;
+                        rolePolicies.add(new SuggestedRoleCompensationPolicy(
+                                rCode, rLevel, dom, minSal, refSal, maxSal, allowance, decRef, notes));
+                    } catch (Exception ignored) {}
+                }
+            }
+            if (rolePolicies.isEmpty()) {
+                rolePolicies = extractRoleCompensationFromText(text);
+            }
+
+            return new ExtractedParameters(category, grace, penalty, workHours, ot, effectiveFrom, holidays, overrides, rolePolicies);
         } catch (Exception e) {
             log.warn("Không thể parse JSON từ phản hồi LLM: {}", e.getMessage());
             return null;
@@ -375,6 +455,7 @@ public class DocumentParserService {
         LocalDate effectiveDate = extractEffectiveDateFromText(text);
         int fallbackYear = effectiveDate != null ? effectiveDate.getYear() : LocalDate.now().getYear();
         ScheduleExtractionResult scheduleExtracted = extractScheduleEventsBySentence(text, fallbackYear);
+        List<SuggestedRoleCompensationPolicy> rolePolicies = extractRoleCompensationFromText(text);
         return new ExtractedParameters(
                 detectedCategory,
                 gracePeriod,
@@ -383,8 +464,114 @@ public class DocumentParserService {
                 otRate,
                 effectiveDate,
                 scheduleExtracted.holidays(),
-                scheduleExtracted.workingDayOverrides()
+                scheduleExtracted.workingDayOverrides(),
+                rolePolicies
         );
+    }
+
+    private String normalizeRoleCodeForPolicy(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String upper = raw.trim().toUpperCase(Locale.ROOT);
+        return switch (upper) {
+            case "ROLE_EMPLOYEE", "ROLE_STAFF", "NHÂN VIÊN", "NHAN VIEN" -> "ROLE_STAFF";
+            case "ROLE_INTERN", "THỰC TẬP SINH", "THUC TAP SINH" -> "ROLE_INTERN";
+            case "ROLE_MANAGER", "ROLE_LINE_MANAGER", "TRƯỞNG PHÒNG", "TRUONG PHONG", "QUẢN LÝ", "QUAN LY" -> "ROLE_MANAGER";
+            case "ROLE_DIRECTOR", "ROLE_EXECUTIVE", "GIÁM ĐỐC", "GIAM DOC", "TỔNG GIÁM ĐỐC", "TONG GIAM DOC" -> "ROLE_DIRECTOR";
+            case "ROLE_ADMIN", "QUẢN TRỊ VIÊN IT", "IT ADMIN" -> "ROLE_ADMIN";
+            default -> upper.startsWith("ROLE_") ? upper : null;
+        };
+    }
+
+    public List<SuggestedRoleCompensationPolicy> extractRoleCompensationFromText(String text) {
+        if (text == null || text.isBlank()) {
+            return List.of();
+        }
+        String decisionRef = null;
+        Matcher decMatcher = Pattern.compile("(?iu)(?:số\\s*quyết\\s*định|quyết\\s*định|qđ)\\s*[:#]?\\s*([A-Z0-9][A-Z0-9._/-]{2,40})").matcher(text);
+        if (decMatcher.find()) {
+            decisionRef = decMatcher.group(1).trim();
+        }
+        List<SuggestedRoleCompensationPolicy> results = new ArrayList<>();
+        String[] lines = text.split("\\r?\\n");
+        for (String line : lines) {
+            String trimmed = line.trim();
+            if (trimmed.isEmpty()) continue;
+            String lower = trimmed.toLowerCase(Locale.ROOT);
+            String roleCode = null;
+            int roleLevel = 0;
+            if (lower.contains("tổng giám đốc")) {
+                roleCode = "ROLE_DIRECTOR";
+                roleLevel = 2;
+            } else if (lower.contains("giám đốc chi nhánh") || lower.contains("giám đốc")) {
+                roleCode = "ROLE_DIRECTOR";
+                roleLevel = lower.contains("tổng") ? 2 : 1;
+            } else if (lower.contains("trưởng phòng") || lower.contains("quản lý")) {
+                roleCode = "ROLE_MANAGER";
+                roleLevel = 1;
+            } else if (lower.contains("thực tập sinh")) {
+                roleCode = "ROLE_INTERN";
+                roleLevel = 0;
+            } else if (lower.contains("quản trị viên it") || lower.contains("it admin")) {
+                roleCode = "ROLE_ADMIN";
+                roleLevel = 0;
+            } else if (lower.contains("nhân viên")) {
+                roleCode = "ROLE_STAFF";
+                roleLevel = 0;
+            }
+            if (roleCode == null) continue;
+
+            java.math.BigDecimal minSal = extractVndAfterKeyword(trimmed, "(?:tối\\s*thiểu|thấp\\s*nhất|min)");
+            java.math.BigDecimal refSal = extractVndAfterKeyword(trimmed, "(?:chuẩn\\s*tham\\s*khảo|mức\\s*chuẩn|chuẩn|tham\\s*khảo)");
+            java.math.BigDecimal maxSal = extractVndAfterKeyword(trimmed, "(?:tối\\s*đa|cao\\s*nhất|max)");
+            java.math.BigDecimal allowance = extractVndAfterKeyword(trimmed, "(?:phụ\\s*cấp(?:\\s*cố\\s*định)?(?:\\s*hằng\\s*tháng|/tháng)?)");
+            if (minSal == null && refSal == null && maxSal == null && allowance == null) {
+                continue;
+            }
+            if (minSal == null) minSal = refSal != null ? refSal : java.math.BigDecimal.ZERO;
+            if (refSal == null) refSal = minSal;
+            if (maxSal == null) maxSal = refSal;
+            if (allowance == null) allowance = java.math.BigDecimal.ZERO;
+            if (refSal.compareTo(minSal) < 0) refSal = minSal;
+            if (maxSal.compareTo(refSal) < 0) maxSal = refSal;
+
+            String domain = "ALL";
+            if (lower.contains("nhân sự") || lower.contains(" hr")) domain = "HR";
+            else if (lower.contains("tiền lương") || lower.contains("payroll")) domain = "PAYROLL";
+            else if (lower.contains("kinh doanh") || lower.contains("vận hành") || lower.contains("business")) domain = "BUSINESS";
+            else if (lower.contains("kỹ thuật") || lower.contains("công nghệ") || lower.contains("tech")) domain = "TECH";
+            else if (lower.contains("điều hành chung") || lower.contains("general")) domain = "GENERAL";
+
+            results.add(new SuggestedRoleCompensationPolicy(
+                    roleCode, roleLevel, domain, minSal, refSal, maxSal, allowance, decisionRef, null));
+        }
+        return results;
+    }
+
+    private java.math.BigDecimal extractVndAfterKeyword(String text, String keywordRegex) {
+        Pattern p = Pattern.compile(
+                "(?iu)" + keywordRegex + "[^0-9\\n\\r]{0,20}?([0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]+(?:[.,][0-9]+)?)\\s*(triệu|tr|k|nghìn|ngàn)?\\s*(?:vnđ|vnd|đồng|đ)?");
+        Matcher m = p.matcher(text);
+        if (!m.find()) {
+            return null;
+        }
+        try {
+            String rawNum = m.group(1);
+            String unit = m.group(2) != null ? m.group(2).toLowerCase(Locale.ROOT) : "";
+            double parsed;
+            if (rawNum.matches("\\d{1,3}(?:[.,]\\d{3})+")) {
+                parsed = Double.parseDouble(rawNum.replace(".", "").replace(",", ""));
+            } else {
+                parsed = Double.parseDouble(rawNum.replace(",", "."));
+            }
+            if (unit.equals("triệu") || unit.equals("tr")) {
+                parsed *= 1_000_000d;
+            } else if (unit.equals("k") || unit.equals("nghìn") || unit.equals("ngàn")) {
+                parsed *= 1_000d;
+            }
+            return java.math.BigDecimal.valueOf(Math.round(parsed));
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     public record ScheduleExtractionResult(

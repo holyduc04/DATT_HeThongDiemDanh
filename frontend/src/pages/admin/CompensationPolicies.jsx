@@ -4,7 +4,7 @@ import dayjs from 'dayjs';
 import { useLocation } from 'react-router-dom';
 import { compensationApi } from '../../api/compensationApi';
 import { organizationApi } from '../../api/organizationApi';
-import { metadataApi } from '../../api/metadataApi';
+import { policyApi } from '../../api/policyApi';
 import { useAuth } from '../../context/AuthContext';
 import { ALLOWANCE_DOMAIN_OPTIONS, getAllowanceDomainLabel, getCitizenshipLabel, getContractKindLabel, getSalaryDecisionStatusLabel } from '../../utils/displayLabels';
 
@@ -15,12 +15,12 @@ const date = (value) => value ? dayjs(value).format('DD/MM/YYYY') : 'Không gi�
 export const CompensationPolicies = () => {
   const location = useLocation();
   const onboarding = Boolean(location.state?.onboarding);
-  const onboardingJobTitleId = location.state?.jobTitleId || null;
-  const onboardingDomain = location.state?.domain || null;
   const { message } = App.useApp();
   const { hasPermission, user } = useAuth();
   const canApproveSalary = hasPermission('salary:change_approve');
   const canPublishAllowance = hasPermission('allowance:policy_approve');
+  const canManagePolicy = hasPermission('policy:manage');
+  const canManageRolePolicy = canPublishAllowance || canApproveSalary || canManagePolicy;
   const canManageEnrollment = hasPermission('insurance:enrollment_manage');
   const canDeclareInsurance = hasPermission('insurance:declaration_approve');
   const canReadContractSalary = hasPermission('contract:salary_read');
@@ -28,15 +28,15 @@ export const CompensationPolicies = () => {
   const canReadEnrollment = canReadContractSalary || canManageEnrollment || canDeclareInsurance;
   const canReadDeclarations = canReadContractSalary || canDeclareInsurance;
   const canReadInsurancePolicy = hasPermission('contract:salary_read') || hasPermission('payroll:read_all') || canManageEnrollment || canDeclareInsurance;
-  const canReadAllowancePolicy = canReadInsurancePolicy || canPublishAllowance;
+  const canReadAllowancePolicy = canReadInsurancePolicy || canPublishAllowance || canManagePolicy || hasPermission('policy:read');
   const canSeePolicies = canReadInsurancePolicy || canReadAllowancePolicy;
   const canPropose = hasPermission('contract:salary_propose');
   const [insuranceRules, setInsuranceRules] = useState([]);
-  const [allowanceRules, setAllowanceRules] = useState([]);
-  const [jobTitles, setJobTitles] = useState([]);
-  const [jobTitleId, setJobTitleId] = useState(onboardingJobTitleId);
-  const [onboardingAllowanceRules, setOnboardingAllowanceRules] = useState([]);
-  const [onboardingAllowanceLoading, setOnboardingAllowanceLoading] = useState(Boolean(onboardingJobTitleId));
+  const [roleOptions, setRoleOptions] = useState([]);
+  const [selectedRoleKey, setSelectedRoleKey] = useState('ALL');
+  const [rolePolicies, setRolePolicies] = useState([]);
+  const [policiesCatalog, setPoliciesCatalog] = useState([]);
+  const [salaryBenchmark, setSalaryBenchmark] = useState(null);
   const [branches, setBranches] = useState([]);
   const [branchId, setBranchId] = useState(null);
   const [branchWageRules, setBranchWageRules] = useState([]);
@@ -63,10 +63,13 @@ export const CompensationPolicies = () => {
   const declarationRequest = useRef(0);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [allowanceForm] = Form.useForm();
+  const [rolePolicyForm] = Form.useForm();
   const [salaryForm] = Form.useForm();
   const [enrollmentForm] = Form.useForm();
   const [declarationForm] = Form.useForm();
+  const selectedSourcePolicyId = Form.useWatch('sourcePolicyId', rolePolicyForm);
+  const salaryEffectiveDate = Form.useWatch('effectiveDate', salaryForm);
+  const proposedBaseSalary = Form.useWatch('baseSalary', salaryForm);
   const contractKind = Form.useWatch('contractKind', enrollmentForm);
   const citizenship = Form.useWatch('citizenship', enrollmentForm);
   const pensionRecipient = Form.useWatch('pensionRecipient', enrollmentForm);
@@ -84,15 +87,20 @@ export const CompensationPolicies = () => {
     }
   }, [canReadInsurancePolicy, message]);
 
-  const loadAllowanceRules = useCallback(async (id) => {
-    if (!id || !canReadAllowancePolicy) return;
+  const loadRolePolicies = useCallback(async (roleKey = selectedRoleKey) => {
+    if (!canReadAllowancePolicy) return;
     try {
-      setAllowanceRules(await compensationApi.getAllowanceRules(id) || []);
+      let params;
+      if (roleKey && roleKey !== 'ALL') {
+        const [roleId, roleLevel] = String(roleKey).split('|');
+        params = { roleId: Number(roleId), roleLevel: Number(roleLevel) };
+      }
+      setRolePolicies(await compensationApi.getRolePolicies(params) || []);
     } catch {
-      setAllowanceRules([]);
-      message.error('Không tải được quy định phụ cấp của chức danh.');
+      setRolePolicies([]);
+      message.error('Không tải được chính sách khung lương và phụ cấp theo vai trò.');
     }
-  }, [canReadAllowancePolicy, message]);
+  }, [canReadAllowancePolicy, message, selectedRoleKey]);
 
   const loadSalaryDecisions = useCallback(async (id) => {
     const request = ++salaryRequest.current;
@@ -171,11 +179,12 @@ export const CompensationPolicies = () => {
     setLoading(true);
     Promise.all([
       loadInsuranceRules(),
-      metadataApi.getAllJobTitles(true).then((items) => {
-        const titles = items || [];
-        setJobTitles(titles);
-        if (titles.length) setJobTitleId((current) => current || titles[0].id);
-      }).catch(() => message.error('Không tải được danh sách chức vụ.')),
+      (canReadAllowancePolicy ? compensationApi.getRoleOptions() : Promise.resolve([])).then((items) => {
+        setRoleOptions(Array.isArray(items) ? items : []);
+      }).catch(() => message.error('Không tải được danh sách vai trò hệ thống.')),
+      (hasPermission('policy:read') ? policyApi.list() : Promise.resolve([])).then((items) => {
+        setPoliciesCatalog(Array.isArray(items) ? items.filter((p) => p.active !== false) : []);
+      }).catch(() => {}),
       (canReadInsurancePolicy ? organizationApi.getCatalog().then((catalog) => catalog.branches) : Promise.resolve([])).then((items) => {
         const activeBranches = (items || []).filter((item) => item.status === 'ACTIVE');
         setBranches(activeBranches);
@@ -183,36 +192,61 @@ export const CompensationPolicies = () => {
       }).catch(() => message.error('Không tải được danh sách chi nhánh.')),
       loadEmployees(),
     ]).finally(() => setLoading(false));
-  }, [loadInsuranceRules, loadEmployees, canReadInsurancePolicy, message]);
+  }, [loadInsuranceRules, loadEmployees, canReadInsurancePolicy, canReadAllowancePolicy, hasPermission, message]);
 
-  useEffect(() => { loadAllowanceRules(jobTitleId); }, [jobTitleId, loadAllowanceRules]);
+  useEffect(() => { loadRolePolicies(selectedRoleKey); }, [selectedRoleKey, loadRolePolicies]);
   useEffect(() => {
-    if (!onboardingJobTitleId || !canReadAllowancePolicy) return;
+    if (!employeeId) {
+      setSalaryBenchmark(null);
+      return;
+    }
     let active = true;
-    compensationApi.getAllowanceRules(onboardingJobTitleId)
-      .then((rows) => { if (active) setOnboardingAllowanceRules(rows || []); })
-      .catch(() => { if (active) message.error('Không kiểm tra được phụ cấp chức danh.'); })
-      .finally(() => { if (active) setOnboardingAllowanceLoading(false); });
+    compensationApi.resolveRolePolicy({
+      userId: employeeId,
+      asOf: salaryEffectiveDate ? salaryEffectiveDate.format('YYYY-MM-DD') : undefined,
+    }).then((res) => {
+      if (active) setSalaryBenchmark(res || null);
+    }).catch(() => {
+      if (active) setSalaryBenchmark(null);
+    });
     return () => { active = false; };
-  }, [onboardingJobTitleId, canReadAllowancePolicy, message]);
+  }, [employeeId, salaryEffectiveDate]);
   useEffect(() => { loadBranchWageRules(branchId); }, [branchId, loadBranchWageRules]);
   useEffect(() => { loadSalaryDecisions(employeeId); }, [employeeId, loadSalaryDecisions]);
   useEffect(() => { loadEnrollments(employeeId); }, [employeeId, loadEnrollments]);
   useEffect(() => { loadDeclarations(employeeId, declarationMonth); }, [employeeId, declarationMonth, loadDeclarations]);
 
-  const saveAllowance = async (values) => {
+  const saveRolePolicy = async (values) => {
+    const [rId, rLevel] = String(values.roleKey || '').split('|');
+    if (!rId) {
+      message.error('Vui lòng chọn vai trò hệ thống.');
+      return;
+    }
     setSaving(true);
     try {
-      await compensationApi.publishAllowanceRule({
-        ...values,
-        jobTitleId,
+      await compensationApi.publishRolePolicy({
+        roleId: Number(rId),
+        roleLevel: Number(rLevel ?? 0),
+        domain: values.domain || 'ALL',
+        minBaseSalary: values.minBaseSalary != null ? Number(values.minBaseSalary) : null,
+        referenceBaseSalary: values.referenceBaseSalary != null ? Number(values.referenceBaseSalary) : null,
+        maxBaseSalary: values.maxBaseSalary != null ? Number(values.maxBaseSalary) : null,
+        monthlyAllowance: values.monthlyAllowance != null ? Number(values.monthlyAllowance) : 0,
         effectiveFrom: values.effectiveFrom.format('YYYY-MM-DD'),
+        decisionReference: values.decisionReference.trim(),
+        sourcePolicyId: values.sourcePolicyId || null,
+        notes: values.notes?.trim() || null,
+        autoPublishPolicyDocument: !values.sourcePolicyId,
+        policyVisibility: values.policyVisibility || 'PUBLIC',
       });
-      allowanceForm.resetFields();
-      await loadAllowanceRules(jobTitleId);
-      message.success('Đã ban hành phụ cấp chức danh.');
-    } catch {
-      message.error('Không thể ban hành phụ cấp. Kiểm tra ngày hiệu lực và căn cứ quyết định.');
+      rolePolicyForm.resetFields();
+      await Promise.all([
+        loadRolePolicies(selectedRoleKey),
+        hasPermission('policy:read') ? policyApi.list().then((items) => setPoliciesCatalog(Array.isArray(items) ? items.filter((p) => p.active !== false) : [])).catch(() => {}) : Promise.resolve(),
+      ]);
+      message.success('Đã ban hành chính sách khung lương & phụ cấp mới và đồng bộ quy chế.');
+    } catch (err) {
+      message.error(err?.response?.data?.message || 'Không thể ban hành chính sách. Kiểm tra khung lương, ngày hiệu lực và số quyết định.');
     } finally { setSaving(false); }
   };
 
@@ -296,12 +330,44 @@ export const CompensationPolicies = () => {
     { title: 'Căn cứ pháp lý', dataIndex: 'legalReference', key: 'legalReference', render: (value) => <span title={value}>{value || 'Chưa xác định'}</span> },
   ];
 
-  const allowanceColumns = [
+  const rolePolicyColumns = [
+    {
+      title: 'Vai trò hệ thống',
+      key: 'role',
+      render: (_, row) => (
+        <span className="font-medium text-slate-800">
+          {row.roleName || row.roleCode || '—'}
+          {Number(row.roleLevel) > 0 ? ` (Bậc ${row.roleLevel})` : ''}
+        </span>
+      ),
+    },
     { title: 'Miền áp dụng', dataIndex: 'domain', key: 'domain', render: getAllowanceDomainLabel },
     { title: 'Hiệu lực', key: 'dates', render: (_, row) => `${date(row.effectiveFrom)} – ${date(row.effectiveTo)}` },
-    { title: 'Mức phụ cấp/tháng', dataIndex: 'monthlyAmount', key: 'monthlyAmount', render: money },
-    { title: 'Quyết định', dataIndex: 'decisionReference', key: 'decisionReference', render: (value) => <span title={value}>{value || 'Chưa xác định'}</span> },
-    { title: 'Căn cứ pháp lý', dataIndex: 'legalReference', key: 'legalReference', render: (value) => <span title={value}>{value || 'Chưa xác định'}</span> },
+    {
+      title: 'Khung lương tham khảo',
+      key: 'salaryRange',
+      render: (_, row) => {
+        const hasSalary = row.minBaseSalary != null || row.referenceBaseSalary != null || row.maxBaseSalary != null;
+        if (!hasSalary) return <span className="text-slate-400">Chưa quy định</span>;
+        return (
+          <div className="text-xs">
+            <div>{money(row.minBaseSalary)} – {money(row.maxBaseSalary)}</div>
+            <div className="text-indigo-700 font-medium">Chuẩn: {money(row.referenceBaseSalary)}</div>
+          </div>
+        );
+      },
+    },
+    { title: 'Phụ cấp/tháng', dataIndex: 'monthlyAllowance', key: 'monthlyAllowance', render: money },
+    {
+      title: 'Quyết định & Quy chế',
+      key: 'decision',
+      render: (_, row) => (
+        <div className="text-xs">
+          <div className="font-medium text-slate-800" title={row.decisionReference}>{row.decisionReference || 'Chưa xác định'}</div>
+          {row.sourcePolicyTitle && <div className="text-slate-500 max-w-52 truncate" title={row.sourcePolicyTitle}>{row.sourcePolicyTitle}</div>}
+        </div>
+      ),
+    },
   ];
 
   const salaryColumns = [
@@ -345,10 +411,11 @@ export const CompensationPolicies = () => {
   const hasPendingSalary = salaryDecisions.some((item) => item.status === 'PENDING_APPROVAL');
   const hasEffectiveEnrollment = enrollments.some((item) => item.effectiveFrom <= today && (!item.effectiveTo || item.effectiveTo >= today));
   const hasFutureEnrollment = enrollments.some((item) => item.effectiveFrom > today);
-  const hasEffectiveAllowance = onboardingAllowanceRules.some((item) =>
-    (item.domain === onboardingDomain || item.domain === 'ALL') && item.effectiveFrom <= today && (!item.effectiveTo || item.effectiveTo >= today));
-  const hasFutureAllowance = onboardingAllowanceRules.some((item) =>
-    (item.domain === onboardingDomain || item.domain === 'ALL') && item.effectiveFrom > today);
+  const salaryBenchmarkOutsideRange = salaryBenchmark
+    && proposedBaseSalary != null
+    && salaryBenchmark.minBaseSalary != null
+    && salaryBenchmark.maxBaseSalary != null
+    && (Number(proposedBaseSalary) < Number(salaryBenchmark.minBaseSalary) || Number(proposedBaseSalary) > Number(salaryBenchmark.maxBaseSalary));
 
   const policyTab = <div className="space-y-6">
     {canReadInsurancePolicy && <>
@@ -365,18 +432,86 @@ export const CompensationPolicies = () => {
     </>}
     {canReadAllowancePolicy &&
     <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
-      <div><h3 className="font-bold text-slate-800">Phụ cấp theo chức danh</h3><p className="text-xs text-slate-500">Công ty ban hành khoản cố định hằng tháng theo chức danh. Khoản này được tính vào căn cứ đóng bảo hiểm theo quy định áp dụng.</p></div>
-      <Select className="w-full md:w-80" placeholder="Chọn chức danh" value={jobTitleId} onChange={setJobTitleId} options={jobTitles.map((item) => ({ value: item.id, label: item.titleName }))} />
-      <Table rowKey="id" columns={allowanceColumns} dataSource={allowanceRules} pagination={{ pageSize: 5 }} scroll={{ x: 900 }} size="small" />
-      {canPublishAllowance && jobTitleId && <Form form={allowanceForm} layout="vertical" initialValues={{ domain: 'ALL' }} onFinish={saveAllowance} className="border-t border-slate-100 pt-4">
-        <h4 className="font-semibold text-sm mb-3">Ban hành mức phụ cấp mới</h4>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4">
-          <Form.Item name="domain" label="Miền áp dụng" rules={[{ required: true, message: 'Chọn miền áp dụng' }]}><Select options={ALLOWANCE_DOMAIN_OPTIONS} /></Form.Item>
-          <Form.Item name="monthlyAmount" label="Mức phụ cấp/tháng (đ)" rules={[{ required: true, message: 'Nhập mức phụ cấp' }]}><InputNumber className="w-full" min={0} precision={0} /></Form.Item>
-          <Form.Item name="effectiveFrom" label="Ngày hiệu lực" rules={[{ required: true, message: 'Chọn ngày hiệu lực' }]}><DatePicker className="w-full" format="DD/MM/YYYY" /></Form.Item>
-          <Form.Item name="decisionReference" label="Quyết định của công ty" rules={[{ required: true, whitespace: true, message: 'Nhập số quyết định' }]}><Input /></Form.Item>
+      <div>
+        <h3 className="font-bold text-slate-800">Chính sách khung lương tham khảo &amp; phụ cấp theo Vai trò hệ thống</h3>
+        <p className="text-xs text-slate-500">Ban hành khung lương cơ bản tham khảo (dùng khi tạo nhân sự &amp; đề xuất lương) và phụ cấp cố định hằng tháng theo vai trò + miền nhiệm vụ. Mọi thay đổi đều lưu phiên bản theo ngày hiệu lực và liên kết kho Quy chế cho AI Chatbot.</p>
+      </div>
+      <Select
+        className="w-full md:w-80"
+        placeholder="Lọc theo vai trò hệ thống"
+        value={selectedRoleKey}
+        onChange={setSelectedRoleKey}
+        options={[
+          { value: 'ALL', label: 'Tất cả vai trò hệ thống' },
+          ...roleOptions.map((item) => ({ value: `${item.roleId}|${item.roleLevel}`, label: item.displayName })),
+        ]}
+      />
+      <Table rowKey="id" columns={rolePolicyColumns} dataSource={rolePolicies} pagination={{ pageSize: 6 }} scroll={{ x: 960 }} size="small" />
+      {canManageRolePolicy && <Form
+        form={rolePolicyForm}
+        layout="vertical"
+        initialValues={{ domain: 'ALL', monthlyAllowance: 0, policyVisibility: 'PUBLIC' }}
+        onFinish={saveRolePolicy}
+        className="border-t border-slate-100 pt-4 space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="font-semibold text-sm">Ban hành / Sửa đổi khung lương &amp; phụ cấp mới</h4>
         </div>
-        <Button type="primary" htmlType="submit" loading={saving}>Ban hành phụ cấp</Button>
+        <Alert
+          type="info"
+          showIcon
+          message="Ban hành quy chế mới sẽ tự động chốt ngày kết thúc của phiên bản cũ, đồng bộ văn bản quy chế cho Chatbot và không làm thay đổi mức lương hợp đồng đã duyệt hoặc đã nhận của nhân viên cũ."
+        />
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-x-4">
+          <Form.Item name="roleKey" label="Vai trò hệ thống" rules={[{ required: true, message: 'Chọn vai trò hệ thống' }]}>
+            <Select
+              placeholder="Chọn vai trò"
+              options={roleOptions.map((item) => ({ value: `${item.roleId}|${item.roleLevel}`, label: item.displayName }))}
+            />
+          </Form.Item>
+          <Form.Item name="domain" label="Miền áp dụng" rules={[{ required: true, message: 'Chọn miền áp dụng' }]}>
+            <Select options={ALLOWANCE_DOMAIN_OPTIONS} />
+          </Form.Item>
+          <Form.Item name="effectiveFrom" label="Ngày hiệu lực" rules={[{ required: true, message: 'Chọn ngày hiệu lực' }]}>
+            <DatePicker className="w-full" format="DD/MM/YYYY" />
+          </Form.Item>
+          <Form.Item name="minBaseSalary" label="Lương tối thiểu tham khảo (đ)">
+            <InputNumber className="w-full" min={0} precision={0} placeholder="Để trống nếu không giới hạn" />
+          </Form.Item>
+          <Form.Item name="referenceBaseSalary" label="Lương chuẩn tham khảo (đ)">
+            <InputNumber className="w-full" min={0} precision={0} placeholder="VD: 12000000" />
+          </Form.Item>
+          <Form.Item name="maxBaseSalary" label="Lương tối đa tham khảo (đ)">
+            <InputNumber className="w-full" min={0} precision={0} placeholder="Để trống nếu không giới hạn" />
+          </Form.Item>
+          <Form.Item name="monthlyAllowance" label="Phụ cấp cố định/tháng (đ)" rules={[{ required: true, message: 'Nhập mức phụ cấp' }]}>
+            <InputNumber className="w-full" min={0} precision={0} />
+          </Form.Item>
+          <Form.Item name="decisionReference" label="Số quyết định / văn bản" rules={[{ required: true, whitespace: true, message: 'Nhập số quyết định' }]}>
+            <Input placeholder="VD: QD-KL-2027-01" />
+          </Form.Item>
+          <Form.Item name="sourcePolicyId" label="Gắn Quy chế văn bản (Chatbot)">
+            <Select
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              placeholder="Để trống: tự tạo Quy chế mới"
+              options={policiesCatalog.map((p) => ({ value: p.id, label: p.title }))}
+            />
+          </Form.Item>
+          {!selectedSourcePolicyId && (
+            <Form.Item name="policyVisibility" label="Phạm vi Quy chế tự tạo cho Chatbot">
+              <Select options={[
+                { value: 'PUBLIC', label: 'Công khai (mọi nhân viên hỏi được)' },
+                { value: 'PRIVATE', label: 'Giới hạn người có quyền đọc lương' },
+              ]} />
+            </Form.Item>
+          )}
+          <Form.Item name="notes" label="Ghi chú chính sách" className={!selectedSourcePolicyId ? 'md:col-span-2' : 'md:col-span-3'}>
+            <Input placeholder="Ghi chú ngắn gọn (không bắt buộc)" maxLength={500} />
+          </Form.Item>
+        </div>
+        <Button type="primary" htmlType="submit" loading={saving}>Ban hành chính sách &amp; Đồng bộ quy chế</Button>
       </Form>}
     </section>
     }
@@ -394,8 +529,44 @@ export const CompensationPolicies = () => {
       options={employees.map((item) => ({ value: item.id, label: item.fullName }))}
     />
     {employeeId && selectedCanReadSalary && <Table rowKey="id" columns={salaryColumns} dataSource={salaryDecisions} pagination={{ pageSize: 5 }} scroll={{ x: 720 }} size="small" />}
-    {selectedCanPropose && <Form form={salaryForm} layout="vertical" onFinish={proposeSalary} className="border-t border-slate-100 pt-4">
-      <h4 className="font-semibold text-sm mb-3">Đề xuất mức lương hợp đồng</h4>
+    {selectedCanPropose && <Form form={salaryForm} layout="vertical" onFinish={proposeSalary} className="border-t border-slate-100 pt-4 space-y-3">
+      <h4 className="font-semibold text-sm">Đề xuất mức lương hợp đồng</h4>
+      {salaryBenchmark && (
+        <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3 text-xs space-y-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-indigo-900">
+              Tham khảo theo vai trò: {salaryBenchmark.roleName || salaryBenchmark.roleCode || '—'}
+              {Number(salaryBenchmark.roleLevel) > 0 ? ` (Bậc ${salaryBenchmark.roleLevel})` : ''} · {getAllowanceDomainLabel(salaryBenchmark.domain || 'ALL')}
+            </span>
+            {salaryBenchmark.referenceBaseSalary != null && (
+              <Button size="small" onClick={() => salaryForm.setFieldValue('baseSalary', Number(salaryBenchmark.referenceBaseSalary))}>
+                Điền mức chuẩn ({money(salaryBenchmark.referenceBaseSalary)})
+              </Button>
+            )}
+          </div>
+          <div className="text-slate-600 flex flex-wrap gap-x-4 gap-y-1">
+            {salaryBenchmark.minBaseSalary != null && salaryBenchmark.maxBaseSalary != null ? (
+              <span>Khung lương: <strong>{money(salaryBenchmark.minBaseSalary)} – {money(salaryBenchmark.maxBaseSalary)}</strong></span>
+            ) : (
+              <span>Chưa ban hành khung lương tham khảo cho vai trò này</span>
+            )}
+            {salaryBenchmark.monthlyAllowance != null && <span>Phụ cấp chính sách: <strong>{money(salaryBenchmark.monthlyAllowance)}</strong></span>}
+            {salaryBenchmark.branchMinimumWage != null && <span>Sàn tối thiểu vùng: <strong>{money(salaryBenchmark.branchMinimumWage)}</strong></span>}
+          </div>
+          {(salaryBenchmark.decisionReference || salaryBenchmark.sourcePolicyTitle) && (
+            <div className="text-[11px] text-slate-500">
+              Căn cứ: {salaryBenchmark.decisionReference}{salaryBenchmark.sourcePolicyTitle ? ` — ${salaryBenchmark.sourcePolicyTitle}` : ''}
+            </div>
+          )}
+        </div>
+      )}
+      {salaryBenchmarkOutsideRange && (
+        <Alert
+          type="warning"
+          showIcon
+          message={`Mức lương đang nhập nằm ngoài khung tham khảo (${money(salaryBenchmark.minBaseSalary)} – ${money(salaryBenchmark.maxBaseSalary)}); vẫn có thể trình phê duyệt theo thỏa thuận.`}
+        />
+      )}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-x-4">
         <Form.Item name="baseSalary" label="Lương hợp đồng (đ)" rules={[{ required: true, message: 'Nhập mức lương' }]}><InputNumber className="w-full" min={0} precision={0} /></Form.Item>
         <Form.Item name="effectiveDate" label="Ngày hiệu lực" rules={[{ required: true, message: 'Chọn ngày hiệu lực' }]}><DatePicker className="w-full" format="DD/MM/YYYY" /></Form.Item>
@@ -438,7 +609,7 @@ export const CompensationPolicies = () => {
   </section>;
 
   return <div className="space-y-5 pb-12">
-    <header className="bg-white border border-slate-200 rounded-2xl p-5"><h2 className="text-xl font-bold text-slate-800">Lương và chế độ nhân viên</h2><p className="text-sm text-slate-500 mt-1">Quản lý phụ cấp theo chức danh, quy định bảo hiểm và quyết định lương có hiệu lực.</p></header>
+    <header className="bg-white border border-slate-200 rounded-2xl p-5"><h2 className="text-xl font-bold text-slate-800">Lương và chế độ nhân viên</h2><p className="text-sm text-slate-500 mt-1">Quản lý khung lương tham khảo và phụ cấp theo vai trò, quy định bảo hiểm và quyết định lương cá nhân.</p></header>
     {onboarding && <Alert
       type="info"
       showIcon
@@ -446,11 +617,10 @@ export const CompensationPolicies = () => {
       description={<div className="space-y-1 text-sm">
         <div>Quyết định lương: {!selectedCanReadSalary ? 'Cần quyền đọc lương trong phạm vi nhân viên để kiểm tra' : salaryLoading ? 'Đang kiểm tra' : hasEffectiveSalary ? 'Đã có mức hiệu lực' : hasFutureSalary ? 'Đã duyệt, chờ ngày hiệu lực' : hasPendingSalary ? 'Đang chờ phê duyệt' : 'Chưa có mức được duyệt. Nhân sự cần gửi đề xuất ở bên dưới.'}</div>
         <div>Tham gia bảo hiểm: {!selectedCanReadEnrollment ? 'Cần quyền đọc hồ sơ bảo hiểm trong phạm vi nhân viên để kiểm tra' : enrollmentLoading ? 'Đang kiểm tra' : hasEffectiveEnrollment ? 'Đã có hồ sơ hiệu lực' : hasFutureEnrollment ? 'Đã có hồ sơ chờ ngày hiệu lực' : 'Chưa có hồ sơ hiệu lực. Người có quyền cần xác định theo hợp đồng.'}</div>
-        <div>Phụ cấp chức danh: {!onboardingJobTitleId ? 'Chưa xác định chức danh' : onboardingAllowanceLoading ? 'Đang kiểm tra' : hasEffectiveAllowance ? 'Đã có quy định hiệu lực' : hasFutureAllowance ? 'Đã có quy định chờ ngày hiệu lực' : 'Chưa có quy định hiệu lực. Xem tab chính sách để ban hành theo chức danh.'}</div>
       </div>}
     />}
     <Tabs activeKey={activeTab} onChange={setActiveTab} items={[
-      ...(canSeePolicies ? [{ key: 'policies', label: 'Chính sách phụ cấp & bảo hiểm', children: policyTab }] : []),
+      ...(canSeePolicies ? [{ key: 'policies', label: 'Chính sách lương, phụ cấp & bảo hiểm', children: policyTab }] : []),
       ...(canReadSalary || canPropose || canReadEnrollment || canReadDeclarations ? [{ key: 'salary', label: 'Quyết định lương', children: salaryTab }] : []),
     ]} />
   </div>;

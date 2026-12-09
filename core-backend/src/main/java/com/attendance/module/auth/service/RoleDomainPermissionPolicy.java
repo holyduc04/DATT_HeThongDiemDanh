@@ -16,9 +16,12 @@ public final class RoleDomainPermissionPolicy {
         if (("ROLE_MANAGER".equals(role) || "ROLE_LINE_MANAGER".equals(role)) && level == 1 && "HR".equals(domain)) {
             grants.add(new Grant("user:update", "SCOPE_TENANT"));
             grants.add(new Grant("user:delete", "SCOPE_TENANT"));
+            grants.add(new Grant("policy:manage", "SCOPE_TENANT"));
         }
-        if ("ROLE_DIRECTOR".equals(role) && level == 2 && "GENERAL".equals(domain))
+        if ("ROLE_DIRECTOR".equals(role) && level == 2 && "GENERAL".equals(domain)) {
             grants.add(new Grant("bank:config", "SCOPE_TENANT"));
+            grants.add(new Grant("policy:manage", "SCOPE_TENANT"));
+        }
         return Collections.unmodifiableSet(grants);
     }
 

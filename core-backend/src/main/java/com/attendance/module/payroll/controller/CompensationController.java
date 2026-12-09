@@ -57,7 +57,7 @@ public class CompensationController {
     }
 
     public record OwnCompensation(List<ContractSalaryVersion> salaryDecisions,
-            List<CompensationAdministrationService.AllowanceRuleView> titleAllowances,
+            List<CompensationAdministrationService.RoleCompensationPolicyView> titleAllowances,
             List<CompensationAdministrationService.InsuranceEnrollmentView> insuranceEnrollments,
             List<CompensationAdministrationService.PayrollSlipView> approvedPayrollSlips) {}
 
@@ -97,18 +97,43 @@ public class CompensationController {
                 authenticatedUsers.getCurrentUser())));
     }
 
-    @GetMapping("/job-titles/{jobTitleId}/allowances")
-    @PreAuthorize("hasAnyAuthority('contract:salary_read', 'payroll:read_all', 'allowance:policy_approve', 'insurance:enrollment_manage', 'insurance:declaration_approve')")
-    public ResponseEntity<ApiResponse<List<CompensationAdministrationService.AllowanceRuleView>>> allowances(@PathVariable Long jobTitleId) {
-        return ResponseEntity.ok(ApiResponse.success(service.allowanceHistory(jobTitleId)));
+    @GetMapping("/role-options")
+    @PreAuthorize("hasAnyAuthority('policy:read', 'policy:manage', 'user:create', 'user:onboard', 'contract:salary_read', 'contract:salary_propose', 'salary:change_approve', 'allowance:policy_approve', 'payroll:read_all')")
+    public ResponseEntity<ApiResponse<List<CompensationAdministrationService.RoleOptionView>>> roleOptions() {
+        return ResponseEntity.ok(ApiResponse.success(service.listRoleOptions()));
     }
 
-    @PostMapping("/job-titles/allowances")
-    @PreAuthorize("hasAuthority('allowance:policy_approve')")
-    public ResponseEntity<ApiResponse<Void>> publishAllowance(
-            @RequestBody CompensationAdministrationService.AllowancePolicy request) {
-        service.publishAllowance(request, authenticatedUsers.getCurrentUser());
-        return ResponseEntity.ok(ApiResponse.successMessage("Đã ban hành phụ cấp chức danh"));
+    @GetMapping("/role-policies")
+    @PreAuthorize("hasAnyAuthority('policy:read', 'policy:manage', 'user:create', 'user:onboard', 'contract:salary_read', 'contract:salary_propose', 'salary:change_approve', 'allowance:policy_approve', 'payroll:read_all')")
+    public ResponseEntity<ApiResponse<List<CompensationAdministrationService.RoleCompensationPolicyView>>> rolePolicies(
+            @RequestParam(required = false) Long roleId,
+            @RequestParam(required = false) Integer roleLevel) {
+        return ResponseEntity.ok(ApiResponse.success(service.roleCompensationPolicyHistory(roleId, roleLevel)));
+    }
+
+    @GetMapping("/role-policies/resolve")
+    @PreAuthorize("hasAnyAuthority('policy:read', 'policy:manage', 'user:create', 'user:onboard', 'contract:salary_read', 'contract:salary_propose', 'salary:change_approve', 'allowance:policy_approve', 'payroll:read_all')")
+    public ResponseEntity<ApiResponse<CompensationAdministrationService.ResolvedRoleCompensationView>> resolveRolePolicy(
+            @RequestParam(required = false) Long roleId,
+            @RequestParam(required = false) Integer roleLevel,
+            @RequestParam(required = false) Long userId,
+            @RequestParam(required = false) String employmentStatus,
+            @RequestParam(required = false) String domain,
+            @RequestParam(required = false) Long branchId,
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate asOf) {
+        if (userId != null) {
+            requireAnyScope(userId, "contract:salary_read", "contract:salary_propose", "salary:change_approve");
+        }
+        return ResponseEntity.ok(ApiResponse.success(
+                service.resolveRoleCompensation(roleId, roleLevel, userId, employmentStatus, domain, asOf, branchId)));
+    }
+
+    @PostMapping("/role-policies")
+    @PreAuthorize("hasAnyAuthority('policy:manage', 'allowance:policy_approve', 'salary:change_approve')")
+    public ResponseEntity<ApiResponse<CompensationAdministrationService.RoleCompensationPolicyView>> publishRolePolicy(
+            @RequestBody CompensationAdministrationService.RoleCompensationPolicyRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(
+                service.publishRoleCompensationPolicy(request, authenticatedUsers.getCurrentUser())));
     }
 
     @GetMapping("/insurance-rules")

@@ -49,6 +49,10 @@ public class RbacService {
     private final DomainPermissionRepository domainPermissionRepository;
     private final UserRoleLevelRepository userRoleLevelRepository;
 
+    @org.springframework.context.annotation.Lazy
+    @Autowired(required = false)
+    private com.attendance.module.payroll.service.CompensationAdministrationService compensationAdministrationService;
+
     @Autowired
     public RbacService(
             PermissionRepository permissionRepository,
@@ -395,6 +399,13 @@ public class RbacService {
             userRoleLevelRepository.updateLevel(userId, selectedRole.getId(), level);
         }
         roles.forEach(role -> provisionRoleAppointment(user, role));
+        if (compensationAdministrationService != null
+                && user.getJobTitleEntity() != null && user.getJobTitleEntity().getId() != null
+                && user.getBranch() != null && user.getBranch().getId() != null
+                && user.getDepartmentEntity() != null && user.getDepartmentEntity().getDomain() != null
+                && compensationAdministrationService.hasAssignment(userId)) {
+            compensationAdministrationService.recordAssignment(user, actor, java.time.LocalDate.now());
+        }
 
         auditLogService.record("ASSIGN_USER_ROLES", "User", userId, actor, null,
                 roles.stream().map(SystemRole::getRoleCode).collect(Collectors.joining(", ")));

@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { userApi } from '../../api/userApi';
 import { organizationApi } from '../../api/organizationApi';
 import { metadataApi } from '../../api/metadataApi';
+import { compensationApi } from '../../api/compensationApi';
 import {
   UserPlus,
   Camera,
@@ -12,25 +13,8 @@ import {
   ArrowLeft,
   RefreshCw,
 } from 'lucide-react';
-import { Form, Input, Select, App, DatePicker } from 'antd';
-import { GENDER_OPTIONS, EMPLOYMENT_STATUS_OPTIONS, getDepartmentDomainLabel, getPermissionLabel } from '../../utils/displayLabels';
-import { buildPermissionPreview } from '../../utils/permissionPreview';
-
-const PermissionGroup = ({ title, hint, codes, tone }) => (
-  <div className={`rounded-xl border p-3 ${tone}`}>
-    <div className="text-xs font-semibold">{title}</div>
-    <div className="mt-0.5 text-[11px] opacity-80">{hint}</div>
-    {codes.length ? (
-      <div className="mt-2 flex flex-wrap gap-1.5">
-        {codes.map((code) => (
-          <span key={code} className="rounded-md bg-white/80 px-2 py-0.5 text-[11px] font-medium" title={getPermissionLabel(code)}>
-            {getPermissionLabel(code)}
-          </span>
-        ))}
-      </div>
-    ) : <div className="mt-2 text-[11px] italic opacity-70">Không có</div>}
-  </div>
-);
+import { AutoComplete, Form, Input, InputNumber, Select, App, DatePicker } from 'antd';
+import { GENDER_OPTIONS, EMPLOYMENT_STATUS_OPTIONS, getAllowanceDomainLabel } from '../../utils/displayLabels';
 
 export const AddUser = () => {
   const { message } = App.useApp();
@@ -47,16 +31,20 @@ export const AddUser = () => {
   const [submitting, setSubmitting] = useState(false);
   const [form] = Form.useForm();
   const selectedBranchId = Form.useWatch('branchId', form);
-  const selectedJobTitleId = Form.useWatch('jobTitleId', form);
-  const employmentStatus = Form.useWatch('employmentStatus', form);
-
-  const selectedJobTitle = jobTitles.find((item) => item.id === selectedJobTitleId);
-  const isFlexibleCheckInEligible = employmentStatus === 'PROBATION' || employmentStatus === 'INTERN';
   const selectedDepartmentId = Form.useWatch('departmentId', form);
+  const selectedStartDate = Form.useWatch('startDate', form);
+  const employmentStatus = Form.useWatch('employmentStatus', form);
+  const initialBaseSalary = Form.useWatch('initialBaseSalary', form);
+  const salaryDecisionReference = Form.useWatch('salaryDecisionReference', form);
+  const [roleBenchmark, setRoleBenchmark] = useState(null);
+
+  const isFlexibleCheckInEligible = employmentStatus === 'PROBATION' || employmentStatus === 'INTERN';
   const selectedDepartment = departments.find((d) => d.id === selectedDepartmentId);
-  const permissionPreview = selectedDepartment
-    ? buildPermissionPreview('ROLE_STAFF', selectedDepartment.domain)
-    : null;
+  const canResolveBenchmark = hasPermission('policy:read')
+    || hasPermission('contract:salary_read')
+    || hasPermission('contract:salary_propose')
+    || hasPermission('user:create')
+    || hasPermission('user:onboard');
 
   // Face Enroll state
   const [enrollMode, setEnrollMode] = useState('upload'); // 'upload' | 'camera'
@@ -125,6 +113,22 @@ export const AddUser = () => {
     fetchJobTitles();
     fetchBranches();
   }, []);
+
+  useEffect(() => {
+    if (!canResolveBenchmark) return;
+    let active = true;
+    compensationApi.resolveRolePolicy({
+      employmentStatus: employmentStatus || 'ACTIVE',
+      domain: selectedDepartment?.domain || 'ALL',
+      branchId: selectedBranchId || undefined,
+      asOf: selectedStartDate ? selectedStartDate.format('YYYY-MM-DD') : undefined,
+    }).then((res) => {
+      if (active) setRoleBenchmark(res || null);
+    }).catch(() => {
+      if (active) setRoleBenchmark(null);
+    });
+    return () => { active = false; };
+  }, [canResolveBenchmark, employmentStatus, selectedDepartment?.domain, selectedBranchId, selectedStartDate]);
 
   // Bật/tắt camera khi đổi tab
   useEffect(() => {
@@ -217,7 +221,10 @@ export const AddUser = () => {
   const handleFormSubmit = async (values) => {
     setSubmitting(true);
     try {
-      const selectedJobTitleObj = jobTitles.find((item) => item.id === values.jobTitleId);
+      const rawTitle = values.jobTitle?.trim() || '';
+      const matchedTitle = jobTitles.find((item) =>
+        (item.titleName || item.name || '').trim().toLowerCase() === rawTitle.toLowerCase()
+      );
       const selectedDept = departments.find((d) => d.id === values.departmentId);
 
       const payload = {
@@ -231,24 +238,37 @@ export const AddUser = () => {
         employmentStatus: values.employmentStatus || 'ACTIVE',
         department: selectedDept ? selectedDept.departmentName : null,
         departmentEntity: values.departmentId ? { id: values.departmentId } : null,
-        jobTitleEntity: selectedJobTitleObj ? { id: selectedJobTitleObj.id } : null,
+        jobTitle: rawTitle,
+        jobTitleEntity: matchedTitle ? { id: matchedTitle.id } : null,
         branch: values.branchId ? { id: values.branchId } : null,
         avatarBase64: previewImage || null,
+        initialBaseSalary: values.initialBaseSalary ? Number(values.initialBaseSalary) : null,
+        salaryDecisionReference: values.salaryDecisionReference?.trim() || null,
       };
 
       const createdUser = await userApi.createUser(payload);
+      const hasInitialSalary = Boolean(values.initialBaseSalary);
+      const resolvedJobTitleId = createdUser?.jobTitleId || matchedTitle?.id || null;
       if (createdUser?.id && compensationPath && (hasPermission('contract:salary_read') || hasPermission('contract:salary_propose') || hasPermission('insurance:enrollment_manage') || hasPermission('salary:change_approve'))) {
-        message.success('Đã tạo tài khoản và tự động cấp email công vụ. Tiếp tục thiết lập lương và chế độ.');
+        message.success(
+          hasInitialSalary
+            ? 'Đã tạo tài khoản và ghi nhận mức lương hợp đồng ban đầu có hiệu lực.'
+            : 'Đã tạo tài khoản và tự động cấp email công vụ. Tiếp tục thiết lập lương và chế độ.'
+        );
         navigate(compensationPath, {
           state: {
             employee: { id: createdUser.id, fullName: createdUser.fullName || payload.fullName },
             onboarding: true,
-            jobTitleId: selectedJobTitle?.id,
+            jobTitleId: resolvedJobTitleId,
             domain: selectedDept?.domain || null,
           },
         });
       } else {
-        message.success('Đã tạo tài khoản và tự động cấp email công vụ. Thông tin đăng nhập đã được gửi về email cá nhân.');
+        message.success(
+          hasInitialSalary
+            ? 'Đã tạo tài khoản, ghi nhận mức lương hợp đồng ban đầu và gửi thông tin đăng nhập về email cá nhân.'
+            : 'Đã tạo tài khoản và tự động cấp email công vụ. Thông tin đăng nhập đã được gửi về email cá nhân.'
+        );
         navigate(listPath);
       }
     } catch (err) {
@@ -378,22 +398,22 @@ export const AddUser = () => {
               </Form.Item>
 
               <Form.Item
-                name="jobTitleId"
+                name="jobTitle"
                 label="Chức danh"
-                rules={[{ required: true, message: 'Vui lòng chọn chức danh!' }]}
+                rules={[{ required: true, whitespace: true, message: 'Vui lòng nhập hoặc chọn chức danh!' }]}
               >
-                <Select
-                  placeholder="Chọn chức danh"
-                  showSearch
-                  optionFilterProp="label"
-                  loading={jobTitles.length === 0}
-                  onOpenChange={(open) => {
-                    if (open && jobTitles.length === 0) fetchJobTitles();
+                <AutoComplete
+                  placeholder="Nhập tay hoặc chọn chức danh (VD: Senior Backend, Nhân viên...)"
+                  options={jobTitles.map((item) => {
+                    const title = item.titleName || item.name || item.titleCode;
+                    return { value: title, label: title };
+                  })}
+                  filterOption={(inputValue, option) =>
+                    (option?.value || '').toLowerCase().includes((inputValue || '').toLowerCase())
+                  }
+                  onFocus={() => {
+                    if (jobTitles.length === 0) fetchJobTitles();
                   }}
-                  options={jobTitles.map((item) => ({
-                    value: item.id,
-                    label: item.titleName || item.name || item.titleCode,
-                  }))}
                 />
               </Form.Item>
             </div>
@@ -448,32 +468,6 @@ export const AddUser = () => {
               </div>
             )}
 
-            {permissionPreview && (
-              <div className="mb-4 space-y-2 rounded-2xl border border-slate-200 bg-slate-50 p-3">
-                <div className="text-xs font-bold text-slate-800">
-                  Quyền nền dự kiến của tài khoản Nhân viên
-                  {selectedDepartment?.domain && (
-                    <span className="ml-2 font-normal text-slate-500">
-                      Miền nhiệm vụ: {getDepartmentDomainLabel(selectedDepartment.domain)}
-                    </span>
-                  )}
-                </div>
-                <PermissionGroup
-                  title="Lớp 1 – Quyền lợi cá nhân (mọi nhân sự đều có)"
-                  hint="Chỉ xem và thao tác trên dữ liệu của chính mình, áp dụng cho mọi miền nghiệp vụ."
-                  codes={permissionPreview.selfService}
-                  tone="border-emerald-200 bg-emerald-50 text-emerald-900"
-                />
-                <PermissionGroup
-                  title="Quyền nghiệp vụ theo miền phòng ban"
-                  hint="Quyền nền của vai trò Nhân viên trong miền đã chọn; chức danh không cấp quyền quản lý."
-                  codes={permissionPreview.domain}
-                  tone="border-amber-200 bg-amber-50 text-amber-900"
-                />
-                <div className="text-[11px] text-slate-500">Quyền mở rộng theo chức danh và quyền hiệu lực cuối cùng do hệ thống xác định khi tạo tài khoản.</div>
-              </div>
-            )}
-
             <Form.Item
               name="startDate"
               label="Ngày bắt đầu làm việc"
@@ -482,13 +476,117 @@ export const AddUser = () => {
               <DatePicker className="w-full" format="DD/MM/YYYY" placeholder="Chọn ngày vào làm" />
             </Form.Item>
 
+            <div className="mb-3 rounded-2xl border border-indigo-200 bg-indigo-50/50 p-4 space-y-3">
+              <div>
+                <h4 className="text-xs font-bold uppercase tracking-wider text-indigo-900">
+                  Lương hợp đồng ban đầu (Tùy chọn)
+                </h4>
+                <p className="text-[11px] text-slate-600 mt-0.5">
+                  Mức lương ký kết lúc nhận việc sẽ có hiệu lực ngay từ Ngày bắt đầu làm việc. Các đợt tăng/giảm lương về sau thực hiện qua quy trình đề xuất &amp; phê duyệt tại mục Lương &amp; chế độ.
+                </p>
+              </div>
+              {roleBenchmark && (
+                <div className="rounded-xl border border-indigo-200/80 bg-white/85 px-3 py-2 text-xs space-y-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-800">
+                      Mốc tham khảo ({roleBenchmark.roleName || roleBenchmark.roleCode || 'Nhân sự mới'} · {getAllowanceDomainLabel(roleBenchmark.domain || 'ALL')}):
+                    </span>
+                    {roleBenchmark.referenceBaseSalary != null && (
+                      <button
+                        type="button"
+                        onClick={() => form.setFieldValue('initialBaseSalary', Number(roleBenchmark.referenceBaseSalary))}
+                        className="px-2.5 py-1 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-indigo-800 font-semibold text-[11px] transition"
+                      >
+                        Điền mức chuẩn ({Number(roleBenchmark.referenceBaseSalary).toLocaleString('vi-VN')} đ)
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-[11px] text-slate-600">
+                    {roleBenchmark.minBaseSalary != null && roleBenchmark.maxBaseSalary != null ? (
+                      <span>
+                        Khung lương:{' '}
+                        <strong className="text-slate-800">
+                          {Number(roleBenchmark.minBaseSalary).toLocaleString('vi-VN')} – {Number(roleBenchmark.maxBaseSalary).toLocaleString('vi-VN')} đ
+                        </strong>
+                      </span>
+                    ) : (
+                      <span className="italic text-slate-500">Chưa ban hành khung lương tham khảo cho vai trò này (có thể thiết lập tại mục Quy chế / Lương &amp; chế độ)</span>
+                    )}
+                    {roleBenchmark.monthlyAllowance != null && (
+                      <span>
+                        Phụ cấp quy chế: <strong className="text-slate-800">{Number(roleBenchmark.monthlyAllowance).toLocaleString('vi-VN')} đ/tháng</strong>
+                      </span>
+                    )}
+                    {roleBenchmark.branchMinimumWage != null && (
+                      <span>
+                        Sàn tối thiểu vùng: <strong className="text-slate-800">{Number(roleBenchmark.branchMinimumWage).toLocaleString('vi-VN')} đ</strong>
+                      </span>
+                    )}
+                  </div>
+                  {(roleBenchmark.decisionReference || roleBenchmark.sourcePolicyTitle) && (
+                    <div className="text-[11px] text-slate-500">
+                      Căn cứ: {roleBenchmark.decisionReference}
+                      {roleBenchmark.sourcePolicyTitle ? ` — ${roleBenchmark.sourcePolicyTitle}` : ''}
+                    </div>
+                  )}
+                </div>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Form.Item
+                  name="initialBaseSalary"
+                  label="Lương hợp đồng ban đầu (VNĐ/tháng)"
+                  dependencies={['salaryDecisionReference']}
+                  rules={[
+                    {
+                      validator: (_, value) => {
+                        if (!value && salaryDecisionReference?.trim()) {
+                          return Promise.reject(new Error('Vui lòng nhập mức lương ban đầu!'));
+                        }
+                        if (value && roleBenchmark?.branchMinimumWage != null
+                            && Number(value) < Number(roleBenchmark.branchMinimumWage)) {
+                          return Promise.reject(new Error(
+                            `Lương hợp đồng ban đầu không được thấp hơn sàn tối thiểu vùng (${Number(roleBenchmark.branchMinimumWage).toLocaleString('vi-VN')} đ)!`
+                          ));
+                        }
+                        return Promise.resolve();
+                      },
+                    },
+                  ]}
+                  className="mb-0"
+                >
+                  <InputNumber
+                    className="w-full"
+                    min={1}
+                    precision={0}
+                    formatter={(value) => (value ? `${value}`.replace(/\B(?=(\d{3})+(?!\d))/g, '.') : '')}
+                    parser={(value) => (value || '').replace(/\./g, '')}
+                    placeholder={roleBenchmark?.referenceBaseSalary != null
+                      ? `Chuẩn tham khảo: ${Number(roleBenchmark.referenceBaseSalary).toLocaleString('vi-VN')}`
+                      : 'VD: 15.000.000'}
+                  />
+                </Form.Item>
+                <Form.Item
+                  name="salaryDecisionReference"
+                  label="Số hợp đồng / Quyết định (tùy chọn)"
+                  className="mb-0"
+                >
+                  <Input placeholder="VD: HDLD-2026-001 (để trống tự gắn theo mã NV)" maxLength={255} />
+                </Form.Item>
+              </div>
+              {initialBaseSalary != null
+                && roleBenchmark?.minBaseSalary != null
+                && roleBenchmark?.maxBaseSalary != null
+                && (roleBenchmark?.branchMinimumWage == null || Number(initialBaseSalary) >= Number(roleBenchmark.branchMinimumWage))
+                && (Number(initialBaseSalary) < Number(roleBenchmark.minBaseSalary) || Number(initialBaseSalary) > Number(roleBenchmark.maxBaseSalary)) && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
+                  Mức lương đang nhập nằm ngoài khung tham khảo ({Number(roleBenchmark.minBaseSalary).toLocaleString('vi-VN')} – {Number(roleBenchmark.maxBaseSalary).toLocaleString('vi-VN')} đ) của vai trò; hệ thống vẫn cho phép lưu theo thỏa thuận hợp đồng.
+                </div>
+              )}
+            </div>
+
             <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200 text-xs text-emerald-800 space-y-1">
               <div>• <strong>Email công vụ:</strong> Hệ thống tự động cấp phát hòm thư công ty (theo quy tắc tên định danh) và gửi thông tin đăng nhập về email cá nhân.</div>
               <div>• <strong>Mật khẩu mặc định:</strong> <span className="font-mono font-bold text-emerald-900">123456</span> (Bắt buộc đổi sau lần đăng nhập đầu tiên).</div>
-            </div>
-
-            <div className="p-3 bg-indigo-50 rounded-xl border border-indigo-100 text-xs text-indigo-800 mt-2">
-              Lương theo hợp đồng, phụ cấp chức danh và bảo hiểm được quản lý theo quyết định và chính sách có hiệu lực. Không nhập các khoản này khi tạo tài khoản.
             </div>
 
             <div className="mt-6 pt-4 border-t border-slate-100 flex justify-end gap-3">

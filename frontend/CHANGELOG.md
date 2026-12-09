@@ -1,5 +1,32 @@
 # Frontend Changelog
 
+2026-12-09 ; Feat - Hợp nhất màn hình Quy chế Lương & Phụ cấp theo vai trò động và hiển thị mốc tham khảo khi tạo nhân viên / đề xuất lương
+
+#### Mô tả:
+- [compensationApi.js](frontend/src/api/compensationApi.js): thay API phụ cấp theo chức danh bằng `getRoleOptions`, `getRolePolicies`, `getRolePoliciesBySourcePolicy`, `resolveRoleCompensation`, `publishRolePolicy`.
+- [CompensationPolicies.jsx](frontend/src/pages/admin/CompensationPolicies.jsx): hợp nhất giao diện tạo/xem quy chế khung lương & phụ cấp cố định theo danh sách vai trò hệ thống động, liên kết trực tiếp với văn bản quy chế nội bộ, đồng thời giữ thông báo rõ ràng rằng thay đổi quy chế không tự động sửa hợp đồng lương đang hiệu lực.
+- [EmployeePolicies.jsx](frontend/src/pages/employee/EmployeePolicies.jsx): tích hợp bảng quy chế khung lương & phụ cấp theo vai trò (trích xuất từ văn bản quy chế / chỉnh sửa thủ công) để đồng bộ 2 chiều với phân hệ lương & phụ cấp.
+- [AddUser.jsx](frontend/src/pages/admin/AddUser.jsx) & [EmployeeCompensation.jsx](frontend/src/pages/employee/EmployeeCompensation.jsx): tự động tra cứu và hiển thị mốc lương tham khảo (`min/chuẩn/max`), phụ cấp cố định, nguồn quyết định và lương tối thiểu vùng theo vai trò/trạng thái, miền phòng ban và chi nhánh.
+
+---
+
+2026-12-08 ; Changed - Xóa khối UI xem trước quyền nền (`permissionPreview` / `PermissionGroup`) khỏi màn hình tạo nhân viên (`AddUser.jsx`)
+
+2026-12-08 ; Feat - Mở ô nhập lương hợp đồng ban đầu trên `AddUser.jsx` cho mọi tài khoản có quyền tạo nhân viên
+
+#### Mô tả:
+- Cập nhật [AddUser.jsx](frontend/src/pages/admin/AddUser.jsx): gỡ giới hạn theo `contract:salary_propose` và thay khối *Đề xuất lương* bằng khối **Lương hợp đồng ban đầu (Tùy chọn)** hiển thị cho mọi tài khoản vào được trang thêm nhân viên (`user:create` / `user:onboard`), gửi trực tiếp `initialBaseSalary` và `salaryDecisionReference` trong payload `POST /api/v1/admin/users`.
+
+---
+
+2026-12-08 ; Feat - Cho phép nhập tay chức danh và đề xuất lương hợp đồng ban đầu theo quyền trên `AddUser.jsx`
+
+#### Mô tả:
+- Cập nhật [AddUser.jsx](frontend/src/pages/admin/AddUser.jsx): đổi trường `* Chức danh` từ `<Select>` sang `<AutoComplete>` cho phép vừa chọn gợi ý vừa nhập tay tự do tên chức danh mới; đồng bộ lại ghi chú xem trước quyền theo vai trò hệ thống + miền phòng ban.
+- Hiển thị khối **Đề xuất lương hợp đồng ban đầu (Tùy chọn)** hoàn toàn theo permission grant `contract:salary_propose` (gồm lương đề xuất VNĐ/tháng và số hợp đồng/quyết định, ngày hiệu lực lấy theo ngày bắt đầu làm việc), tự động gọi `compensationApi.proposeSalary` nối tiếp ngay sau khi tạo tài khoản thành công.
+
+---
+
 2026-12-08 ; Fix - Khắc phục 9 lỗi giao diện và xử lý phân quyền từ báo cáo kiểm thử `role-audit-20261207`
 
 #### Mô tả:

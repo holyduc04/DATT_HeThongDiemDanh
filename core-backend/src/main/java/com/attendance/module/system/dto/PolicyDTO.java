@@ -28,6 +28,22 @@ public class PolicyDTO {
     }
 
     @Data
+    public static class RoleCompensationPolicyItem {
+        private Long roleId;
+        private String roleCode;
+        private String roleName;
+        private Integer roleLevel = 0;
+        private String domain = "ALL";
+        private BigDecimal minBaseSalary;
+        private BigDecimal referenceBaseSalary;
+        private BigDecimal maxBaseSalary;
+        private BigDecimal monthlyAllowance;
+        private LocalDate effectiveFrom;
+        private String decisionReference;
+        private String notes;
+    }
+
+    @Data
     @io.swagger.v3.oas.annotations.media.Schema(name = "PolicyRequest")
     public static class Request {
         @NotBlank
@@ -72,6 +88,9 @@ public class PolicyDTO {
 
         private Boolean syncWorkingDayOverrides = false;
         private List<WorkingDayOverrideItem> workingDayOverrides;
+
+        private Boolean syncRoleCompensationPolicies = false;
+        private List<RoleCompensationPolicyItem> roleCompensationPolicies;
     }
 
     @Data
@@ -98,6 +117,7 @@ public class PolicyDTO {
         private Double otRateNormal;
         private List<HolidayItem> holidays;
         private List<WorkingDayOverrideItem> workingDayOverrides;
+        private List<RoleCompensationPolicyItem> roleCompensationPolicies;
     }
 
     @Data
@@ -118,6 +138,7 @@ public class PolicyDTO {
         private Boolean isOtRateNormalFromDocument;
         private List<HolidayItem> suggestedHolidays;
         private List<WorkingDayOverrideItem> suggestedWorkingDayOverrides;
+        private List<RoleCompensationPolicyItem> suggestedRoleCompensationPolicies;
     }
 
     @Data
@@ -140,6 +161,7 @@ public class PolicyDTO {
         private Boolean isOtRateNormalFromDocument;
         private List<HolidayItem> suggestedHolidays;
         private List<WorkingDayOverrideItem> suggestedWorkingDayOverrides;
+        private List<RoleCompensationPolicyItem> suggestedRoleCompensationPolicies;
     }
 
     @Data

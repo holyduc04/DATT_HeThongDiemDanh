@@ -1,5 +1,34 @@
 # Changelog
 
+2026-12-09 ; Feat - Hệ thống khung lương & phụ cấp cố định động theo vai trò hệ thống (`V109`) liên kết 2 chiều với Quy chế nội bộ & Chatbot RAG
+
+#### Mô tả:
+- Backend (`core-backend`): thêm migration `V109` thay `job_title_allowance_rules` bằng `role_compensation_policies` khóa ngoại động theo `system_roles(id)` + `role_level` + `domain` + `source_policy_id`, tách `job_titles` khỏi nghiệp vụ lương/RBAC; bổ sung API tra cứu/ban hành theo vai trò động (`resolveRoleCompensation` kế thừa khung `ALL` khi dòng `domain` để trống mốc lương), đồng bộ 2 chiều với `policies` & Chatbot RAG và giữ nguyên `contract_salary_versions`/bảng lương đã duyệt; đồng bộ `openapi.json` và `openapi.yaml`.
+- Frontend (`frontend`): hợp nhất UI quy chế lương & phụ cấp trong `CompensationPolicies.jsx` và `EmployeePolicies.jsx`, hiển thị mốc lương tham khảo + phụ cấp + lương tối thiểu vùng theo vai trò/miền/chi nhánh trên `AddUser.jsx` và `EmployeeCompensation.jsx`.
+- Memory (`memory/compensation-policy.md`): cập nhật quy tắc nguồn sự thật mới về `role_compensation_policies`, kế thừa khung `ALL -> domain` và tính bất biến của hợp đồng lương lịch sử.
+
+---
+
+2026-12-08 ; Changed - Ẩn/xóa khối UI xem trước quyền nền dự kiến trên màn hình tạo nhân viên (`AddUser.jsx`)
+
+2026-12-08 ; Feat - Ghi nhận lương hợp đồng ban đầu (`ACTIVE`) trực tiếp khi tạo nhân viên (`user:create` / `user:onboard`)
+
+#### Mô tả:
+- Backend (`core-backend`): thêm `initialBaseSalary`, `salaryDecisionReference` (write-only) vào `User`, triển khai `CompensationAdministrationService.recordInitialSalary` kiểm tra lương tối thiểu vùng và lưu bản ghi `ACTIVE` v1 vào `contract_salary_versions` ngay trong `POST /api/v1/admin/users`; đồng bộ lại `openapi.json` và `openapi.yaml`.
+- Frontend (`frontend`): hiển thị khối **Lương hợp đồng ban đầu (Tùy chọn)** trên `AddUser.jsx` cho mọi tài khoản có quyền tạo nhân viên (tách biệt với luồng đề xuất tăng/giảm lương ở `/manager/compensation`).
+- Kiểm chứng: **16/16 test** (`AdminControllerCreateUserTest`, `PayrollInputAndScopeContractTest`, `OpenApiGeneratorTest`) đạt, `vite build` 0 lỗi, rebuild Docker `backend`/`frontend` và xác minh trực tiếp trên Chrome với cả `admin@congty.com` và `nhung.dh@demo.local`.
+
+---
+
+2026-12-08 ; Feat - Hỗ trợ nhập tay chức danh tự do và đề xuất lương hợp đồng ban đầu theo quyền khi thêm nhân viên
+
+#### Mô tả:
+- Backend (`core-backend`): cập nhật `JobTitleRepository` và `AdminController` (`resolveOrCreateJobTitle`) tự động tái sử dụng hoặc khởi tạo chức danh mới theo tên nhập tay khi tạo/sửa tài khoản, bổ sung unit test tại `AdminControllerCreateUserTest` (**14/14 test** `AdminControllerCreateUserTest` + `PayrollInputAndScopeContractTest` đạt).
+- Frontend (`frontend`): đổi ô `* Chức danh` trên `AddUser.jsx` sang `<AutoComplete>` nhập tay tự do có gợi ý, đồng thời mở mục **Đề xuất lương hợp đồng ban đầu (Tùy chọn)** theo quyền `contract:salary_propose` (`node --test` 1/1 pass, `vite build` 0 lỗi).
+- Đã rebuild Docker (`backend`, `frontend`) và kiểm chứng trực tiếp trên Chrome với tài khoản có/không có quyền `contract:salary_propose`.
+
+---
+
 2026-12-08 ; Fix - Khắc phục toàn bộ 9 lỗi còn lại từ báo cáo kiểm thử vai trò `role-audit-20261207` (xuyên module Backend & Frontend)
 
 #### Mô tả:

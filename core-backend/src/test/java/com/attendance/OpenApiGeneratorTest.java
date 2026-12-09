@@ -59,8 +59,9 @@ public class OpenApiGeneratorTest {
         assertTrue(document.at("/components/schemas/JobTitleResponse/properties/titleName").isObject());
         assertFalse(document.at("/components/schemas/JobTitleRequest/properties/defaultRole").isObject());
         assertFalse(document.at("/components/schemas/JobTitleResponse/properties/defaultRole").isObject());
-        assertTrue(document.at("/components/schemas/AllowancePolicy/properties/domain").isObject());
-        assertTrue(document.at("/components/schemas/AllowanceRuleView/properties/domain").isObject());
+        assertTrue(document.at("/components/schemas/RoleCompensationPolicyRequest/properties/domain").isObject());
+        assertTrue(document.at("/components/schemas/RoleCompensationPolicyView/properties/domain").isObject());
+        assertTrue(document.at("/components/schemas/RoleOptionView/properties/roleId").isObject());
         assertEquals("date", document.at("/paths/~1api~1v1~1schedules/get/parameters/0/schema/format").asText());
         assertEquals("date", document.at("/paths/~1api~1v1~1schedules/get/parameters/1/schema/format").asText());
         assertEquals("date", document.at("/paths/~1api~1v1~1schedules/delete/parameters/1/schema/format").asText());

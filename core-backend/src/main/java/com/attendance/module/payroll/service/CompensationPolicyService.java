@@ -56,38 +56,39 @@ public class CompensationPolicyService {
                     "Quyết định lương chưa có thông tin phê duyệt");
         }
         List<Assignment> assignments = jdbc.query("""
-                SELECT id, job_title_id, branch_id, domain FROM employment_assignment_versions
+                SELECT id, role_id, role_level, branch_id, domain FROM employment_assignment_versions
                 WHERE user_id = ? AND effective_from <= ?
                   AND (effective_to IS NULL OR effective_to >= ?)
                 ORDER BY effective_from DESC LIMIT 2
-                """, (rs, row) -> new Assignment(rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getString(4)),
+                """, (rs, row) -> new Assignment(rs.getLong(1), rs.getLong(2), rs.getInt(3),
+                        rs.getLong(4), rs.getString(5)),
                 user.getId(), periodDate, periodDate);
         if (assignments.size() != 1) {
             throw new AppException(ErrorCode.VALIDATION_FAILED,
-                    "Nhân viên chưa có lịch sử chức danh và chi nhánh cho kỳ lương");
+                    "Nhân viên chưa có lịch sử phân công vai trò và chi nhánh cho kỳ lương");
         }
         Assignment assignment = assignments.get(0);
         List<AllowanceRule> allowances = jdbc.query("""
                 SELECT id, monthly_amount, included_in_insurance_basis
-                FROM job_title_allowance_rules
-                WHERE job_title_id = ? AND domain = ? AND effective_from <= ?
+                FROM role_compensation_policies
+                WHERE role_id = ? AND role_level = ? AND domain = ? AND effective_from <= ?
                   AND (effective_to IS NULL OR effective_to >= ?)
                 ORDER BY effective_from DESC LIMIT 2
                 """, (rs, row) -> new AllowanceRule(rs.getLong(1), rs.getBigDecimal(2), rs.getBoolean(3)),
-                assignment.jobTitleId, assignment.domain, periodDate, periodDate);
+                assignment.roleId, assignment.roleLevel, assignment.domain, periodDate, periodDate);
         if (allowances.isEmpty()) {
             allowances = jdbc.query("""
                     SELECT id, monthly_amount, included_in_insurance_basis
-                    FROM job_title_allowance_rules
-                    WHERE job_title_id = ? AND domain = 'ALL' AND effective_from <= ?
+                    FROM role_compensation_policies
+                    WHERE role_id = ? AND role_level = ? AND domain = 'ALL' AND effective_from <= ?
                       AND (effective_to IS NULL OR effective_to >= ?)
                     ORDER BY effective_from DESC LIMIT 2
                     """, (rs, row) -> new AllowanceRule(rs.getLong(1), rs.getBigDecimal(2), rs.getBoolean(3)),
-                    assignment.jobTitleId, periodDate, periodDate);
+                    assignment.roleId, assignment.roleLevel, periodDate, periodDate);
         }
         if (allowances.size() != 1) {
             throw new AppException(ErrorCode.VALIDATION_FAILED,
-                    "Cần đúng một quy định phụ cấp chức danh có hiệu lực trong kỳ");
+                    "Cần đúng một quy định phụ cấp theo vai trò hệ thống có hiệu lực trong kỳ");
         }
         List<InsuranceRule> insurance = jdbc.query("""
                 SELECT id, employee_social_rate, employee_health_rate, employee_unemployment_rate,
@@ -166,5 +167,5 @@ public class CompensationPolicyService {
             BigDecimal employerUnemploymentRate, BigDecimal socialHealthMaxBasis) {}
     private record BranchWageRule(Long id, BigDecimal minimumMonthlyWage, BigDecimal unemploymentMaxBasis) {}
     private record Enrollment(Long id, boolean social, boolean health, boolean unemployment) {}
-    private record Assignment(Long id, Long jobTitleId, Long branchId, String domain) {}
+    private record Assignment(Long id, Long roleId, int roleLevel, Long branchId, String domain) {}
 }
