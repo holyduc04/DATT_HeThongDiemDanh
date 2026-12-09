@@ -1,5 +1,12 @@
 # Changelog
 
+2026-12-09 ; Documentation - Bổ sung tệp Sequence Diagram phân công ca làm việc (`bao-cao-do-an/sequence-diagram/sd-05-phan-cong-ca-lam-viec.txt`)
+
+#### Mô tả:
+- Báo cáo đồ án (`bao-cao-do-an/sequence-diagram/`): thêm `sd-05-phan-cong-ca-lam-viec.txt` (mã PlantUML chuẩn BCE theo kịch bản chính bước 1 → 5 kèm khối `opt` ứng với `<<Extend>> Hỗ trợ chốt ra ca thủ công`, bỏ phần ngoại lệ, không có `title` và `note`).
+
+---
+
 2026-12-09 ; Documentation - Gỡ bỏ `title` và các khối `note` trong 3 tệp Sequence Diagram (`bao-cao-do-an/sequence-diagram/`)
 
 #### Mô tả:

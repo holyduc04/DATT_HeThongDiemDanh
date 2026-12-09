@@ -1,0 +1,113 @@
+@startuml
+autonumber
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+
+actor "Trưởng phòng" as ManagerActor
+boundary "ShiftScheduleView" as ScheduleView
+control "ShiftScheduleService" as ScheduleService
+control "DataScopeService" as ScopeService
+entity "PermissionGrant" as PermEntity
+entity "User" as UserEntity
+entity "DepartmentShiftCapacity" as CapacityEntity
+entity "UserShiftSchedule" as ScheduleEntity
+entity "EmployeeRequest" as RequestEntity
+entity "Attendance" as AttendanceEntity
+entity "AuditLog" as AuditEntity
+
+' --- Bước 1 & 2: Truy cập chức năng, kiểm tra phạm vi phòng ban & tải danh sách nhân sự, lịch ca ---
+ManagerActor -> ScheduleView : Truy cập phân hệ Quản lý phòng ban,\nchọn chức năng Phân công ca làm việc
+activate ScheduleView
+
+ScheduleView -> ScheduleService : loadDepartmentSchedule(managerId: Long, deptId: Long, dateRange: DateRange)
+activate ScheduleService
+
+ScheduleService -> ScopeService : verifyDepartmentScope(managerId: Long, deptId: Long)
+activate ScopeService
+
+ScopeService -> PermEntity : coversDepartment(deptId: Long)
+activate PermEntity
+PermEntity --> ScopeService : return true
+deactivate PermEntity
+
+ScopeService --> ScheduleService : return true
+deactivate ScopeService
+
+ScheduleService -> UserEntity : findActiveByDepartmentId(deptId: Long)
+activate UserEntity
+UserEntity --> ScheduleService : return staffList: List<User>
+deactivate UserEntity
+
+ScheduleService -> ScheduleEntity : findByDepartmentAndRange(deptId: Long, dateRange: DateRange)
+activate ScheduleEntity
+ScheduleEntity --> ScheduleService : return schedules: List<UserShiftSchedule>
+deactivate ScheduleEntity
+
+ScheduleService --> ScheduleView : return ScheduleBoardDTO(staffList, schedules)
+deactivate ScheduleService
+
+ScheduleView --> ManagerActor : Hiển thị danh sách nhân sự trực thuộc\nvà bảng lịch phân ca theo tuần/tháng
+
+' --- Bước 3 & 4: Chọn nhân viên, ngày làm việc, khung giờ ca & nhấn Lưu ---
+ManagerActor -> ScheduleView : Chọn nhân viên, ngày làm việc và gán khung giờ ca\n(hoặc lịch làm bù)
+ManagerActor -> ScheduleView : Nhấn nút Lưu lịch phân ca
+
+ScheduleView -> ScheduleService : assignShift(managerId: Long, deptId: Long, userId: Long, scheduleDate: LocalDate, shiftId: Long, note: String)
+activate ScheduleService
+
+' --- Bước 5: Kiểm tra định biên ca, trùng ca, trùng nghỉ phép, lưu CSDL & ghi nhật ký kiểm toán ---
+ScheduleService -> CapacityEntity : canAcceptMore(deptId: Long, shiftId: Long, scheduleDate: LocalDate)
+activate CapacityEntity
+CapacityEntity --> ScheduleService : return true
+deactivate CapacityEntity
+
+ScheduleService -> ScheduleEntity : existsConflictSchedule(userId: Long, scheduleDate: LocalDate, shiftId: Long)
+activate ScheduleEntity
+ScheduleEntity --> ScheduleService : return false
+deactivate ScheduleEntity
+
+ScheduleService -> RequestEntity : existsApprovedLeaveOnDate(userId: Long, scheduleDate: LocalDate)
+activate RequestEntity
+RequestEntity --> ScheduleService : return false
+deactivate RequestEntity
+
+ScheduleService -> ScheduleEntity : save(userId: Long, shiftId: Long, scheduleDate: LocalDate, assignedBy: Long, note: String)
+activate ScheduleEntity
+ScheduleEntity --> ScheduleService : return savedSchedule: UserShiftSchedule
+deactivate ScheduleEntity
+
+ScheduleService -> AuditEntity : saveAuditLog(managerId: Long, action: "ASSIGN_SHIFT", entityId: Long)
+activate AuditEntity
+AuditEntity --> ScheduleService : return logId: Long
+deactivate AuditEntity
+
+ScheduleService --> ScheduleView : return ShiftAssignResultDTO(success: true, savedSchedule)
+deactivate ScheduleService
+
+ScheduleView --> ManagerActor : Hiển thị thông báo phân công ca thành công
+
+' --- Mở rộng <<Extend>> từ sơ đồ Use Case ---
+opt Nhân viên trong phòng quên chốt ra ca [<<Extend>> Hỗ trợ chốt ra ca thủ công]
+    ManagerActor -> ScheduleView : Chọn Hỗ trợ chốt ra ca thủ công,\nnhập giờ ra ca và lý do xác nhận
+
+    ScheduleView -> ScheduleService : manualCheckOut(managerId: Long, userId: Long, workDate: LocalDate, checkOutTime: LocalDateTime, reason: String)
+    activate ScheduleService
+
+    ScheduleService -> AttendanceEntity : updateManualCheckOut(userId: Long, workDate: LocalDate, checkOutTime: LocalDateTime, reason: String)
+    activate AttendanceEntity
+    AttendanceEntity --> ScheduleService : return attendance: Attendance
+    deactivate AttendanceEntity
+
+    ScheduleService -> AuditEntity : saveAuditLog(managerId: Long, action: "MANUAL_CHECKOUT", entityId: Long)
+    activate AuditEntity
+    AuditEntity --> ScheduleService : return logId: Long
+    deactivate AuditEntity
+
+    ScheduleService --> ScheduleView : return ManualCheckOutResultDTO(success: true, attendance)
+    deactivate ScheduleService
+
+    ScheduleView --> ManagerActor : Hiển thị thông báo chốt ra ca thủ công thành công
+end
+
+deactivate ScheduleView
+@enduml
