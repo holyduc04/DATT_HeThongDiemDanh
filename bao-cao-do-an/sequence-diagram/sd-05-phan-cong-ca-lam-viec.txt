@@ -49,8 +49,7 @@ deactivate ScheduleService
 ScheduleView --> ManagerActor : Hiển thị danh sách nhân sự trực thuộc\nvà bảng lịch phân ca theo tuần/tháng
 
 ' --- Bước 3 & 4: Chọn nhân viên, ngày làm việc, khung giờ ca & nhấn Lưu ---
-ManagerActor -> ScheduleView : Chọn nhân viên, ngày làm việc và gán khung giờ ca\n(hoặc lịch làm bù)
-ManagerActor -> ScheduleView : Nhấn nút Lưu lịch phân ca
+ManagerActor -> ScheduleView : Chọn nhân viên, ngày làm việc, gán khung giờ ca\n(hoặc lịch làm bù) và nhấn Lưu lịch phân ca
 
 ScheduleView -> ScheduleService : assignShift(managerId: Long, deptId: Long, userId: Long, scheduleDate: LocalDate, shiftId: Long, note: String)
 activate ScheduleService

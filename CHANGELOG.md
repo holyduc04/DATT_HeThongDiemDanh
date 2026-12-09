@@ -1,5 +1,12 @@
 # Changelog
 
+2026-12-09 ; Documentation - Gộp thao tác liên tiếp trên màn hình trong `sd-05-phan-cong-ca-lam-viec.txt` (`bao-cao-do-an/sequence-diagram/`)
+
+#### Mô tả:
+- Báo cáo đồ án (`bao-cao-do-an/sequence-diagram/sd-05-phan-cong-ca-lam-viec.txt`): gộp 2 thông điệp liên tiếp chọn nhân viên/ngày/ca và nhấn Lưu (bước 13–14) thành 1 bước thao tác trên cùng màn hình `ShiftScheduleView`.
+
+---
+
 2026-12-09 ; Documentation - Bổ sung tệp Sequence Diagram phân công ca làm việc (`bao-cao-do-an/sequence-diagram/sd-05-phan-cong-ca-lam-viec.txt`)
 
 #### Mô tả:
