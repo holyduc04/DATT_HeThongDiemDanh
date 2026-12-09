@@ -43,7 +43,7 @@ class JobTitle {
   - defaultRole: String
   - description: String
   - status: String
-  + outranks(other: JobTitle): Boolean
+  + isActive(): Boolean
 }
 
 class User {
@@ -107,7 +107,9 @@ class Permission {
 class UserRole {
   - userId: Long
   - roleId: Long
+  - level: Integer
   + isAssignedTo(targetRoleId: Long): Boolean
+  + outranks(other: UserRole): Boolean
 }
 
 class RolePermission {

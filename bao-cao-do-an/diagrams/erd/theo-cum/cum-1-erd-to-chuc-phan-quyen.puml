@@ -108,6 +108,8 @@ entity "permissions" as permissions {
 entity "user_roles" as user_roles {
   * user_id : BIGINT <<PK,FK>>
   * role_id : BIGINT <<PK,FK>>
+  --
+  * level : INT
 }
 
 entity "role_permissions" as role_permissions {

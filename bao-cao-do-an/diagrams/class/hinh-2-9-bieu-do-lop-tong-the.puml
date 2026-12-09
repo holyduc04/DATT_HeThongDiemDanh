@@ -42,7 +42,7 @@ class JobTitle {
   - defaultRole: String
   - description: String
   - status: String
-  + outranks(other: JobTitle): Boolean
+  + isActive(): Boolean
 }
 
 class User {
@@ -106,7 +106,9 @@ class Permission {
 class UserRole {
   - userId: Long
   - roleId: Long
+  - level: Integer
   + isAssignedTo(targetRoleId: Long): Boolean
+  + outranks(other: UserRole): Boolean
 }
 
 class RolePermission {
@@ -332,6 +334,8 @@ class CompensationRule {
   - id: Long
   - ruleType: Enum
   - ruleName: String
+  - roleLevel: Integer
+  - domain: Enum
   - effectiveFrom: LocalDate
   - effectiveTo: LocalDate
   - decisionReference: String
@@ -553,7 +557,7 @@ class AuditLog {
   + matchesEntity(name: String, id: Long): Boolean
 }
 
-' === MỐI QUAN HỆ GIỮA CÁC LỚP (64 quan hệ) ===
+' === MỐI QUAN HỆ GIỮA CÁC LỚP (65 quan hệ) ===
 ' Cụm 1: Tổ chức, Nhân sự và Phân quyền
 Branch "1" o-- "0..*" Department : chứa >
 Branch "0..1" -- "0..*" Branch : quản lý chi nhánh con >
@@ -603,7 +607,8 @@ User "1" -- "0..*" ApprovalDecision : thực hiện phê duyệt >
 
 ' Cụm 5: Tiền lương, Bảo hiểm, Tạm ứng và Lệnh chi
 Branch "0..1" -- "0..*" CompensationRule : áp dụng lương vùng cho >
-JobTitle "0..1" -- "0..*" CompensationRule : áp dụng phụ cấp cho >
+SystemRole "0..1" -- "0..*" CompensationRule : áp dụng khung lương, phụ cấp cho >
+Policy "0..1" -- "0..*" CompensationRule : ban hành căn cứ >
 User "1" -- "0..*" InsuranceEnrollment : đăng ký bảo hiểm >
 TimesheetPeriod "1" -- "0..*" PayrollRun : cung cấp kỳ công cho >
 PayrollRun "0..1" -- "0..*" PayrollRun : làm kỳ gốc điều chỉnh cho >

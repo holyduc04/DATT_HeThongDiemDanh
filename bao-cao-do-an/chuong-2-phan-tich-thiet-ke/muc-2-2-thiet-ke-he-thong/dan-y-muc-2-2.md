@@ -21,9 +21,9 @@ Tài liệu này định hình cấu trúc chuẩn của **Mục 2.2** trong **C
     - **a) Trích rút danh từ và lựa chọn lớp thực thể:** Viết đoạn tóm lược luồng xử lý toàn hệ thống, sàng lọc danh từ qua 5 nhóm chuẩn PTIT (loại danh từ mơ hồ & phần cứng ngoài biên, chuyển danh từ giá trị thành thuộc tính, gộp vai trò người dùng về thực thể tài khoản, bẻ gãy quan hệ `n-n` thành thực thể liên kết) để chốt danh sách **39 lớp thực thể** theo 7 cụm.
     - **b) Xác định thuộc tính và phương thức cho các lớp:** Chuẩn hóa khóa chính định danh (`id`), tính bao đóng `private (-)` kèm kiểu dữ liệu tường minh, và gán phương thức nghiệp vụ `public (+)` xuất phát từ các Use Case (`UC-01` → `UC-14`).
     - **c) Xác định mối quan hệ giữa các lớp:** Đặc tả rõ Kết hợp (Association + bội số hai đầu), Thu nạp (`◇`), Hợp thành (`◆`), Kế thừa (`--|>`) và Phụ thuộc (`..>`).
-    - **d) Biểu đồ lớp:** Trình bày **1 biểu đồ lớp tổng thể toàn hệ thống (`Hình 2.9`)** gồm 39 lớp thực thể và 64 mối quan hệ; bộ 7 sơ đồ tách theo cụm nằm tại thư mục phụ lục `diagrams/class/theo-cum/`.
+    - **d) Biểu đồ lớp:** Trình bày **1 biểu đồ lớp tổng thể toàn hệ thống (`Hình 2.9`)** gồm 39 lớp thực thể và 65 mối quan hệ; bộ 7 sơ đồ tách theo cụm nằm tại thư mục phụ lục `diagrams/class/theo-cum/`.
   - **2.2.2 Xây dựng cơ sở dữ liệu**
-    - **a) Lược đồ cơ sở dữ liệu (ERD):** Trình bày **1 lược đồ cơ sở dữ liệu tổng thể (`Hình 2.10`)** chuẩn hóa trên MySQL 8 gồm 39 bảng và 83 khóa ngoại; bộ 7 lược đồ phóng to theo cụm nằm tại thư mục phụ lục `diagrams/erd/theo-cum/`.
+    - **a) Lược đồ cơ sở dữ liệu (ERD):** Trình bày **1 lược đồ cơ sở dữ liệu tổng thể (`Hình 2.10`)** chuẩn hóa trên MySQL 8 gồm 39 bảng và 84 khóa ngoại; bộ 7 lược đồ phóng to theo cụm nằm tại thư mục phụ lục `diagrams/erd/theo-cum/`.
     - **b) Đặc tả chi tiết các bảng dữ liệu:** Lập bảng đặc tả đầy đủ toàn bộ **39 bảng dữ liệu (`Bảng 2.15` → `Bảng 2.53`)** ngay trong `muc-2-2-thiet-ke-he-thong.md` (tên cột, kiểu dữ liệu MySQL, khóa chính `PK`, khóa ngoại `FK`, khóa duy nhất `UK`, giá trị mặc định `DEFAULT`, ý nghĩa nghiệp vụ) cùng các quy tắc toàn vẹn dữ liệu trọng tâm.
   - **2.2.3 Ma trận truy vết chéo (`UC ↔ Lớp thực thể ↔ Bảng CSDL`):** Bảo đảm mọi dữ liệu vào/ra trong 14 kịch bản Use Case ở Mục 2.1 đều có thuộc tính và cột lưu trữ tương ứng trong Mục 2.2 (tiêu chí `XA-3`).
 

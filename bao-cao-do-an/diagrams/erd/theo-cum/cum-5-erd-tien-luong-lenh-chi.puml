@@ -10,11 +10,18 @@ entity "branches" as branches {
   * branch_name : VARCHAR(255)
 }
 
-entity "job_titles" as job_titles {
+entity "system_roles" as system_roles {
   * id : BIGINT <<PK>>
   --
-  * title_code : VARCHAR(50) <<UK>>
-  * title_name : VARCHAR(255)
+  * role_code : VARCHAR(50) <<UK>>
+  * role_name : VARCHAR(255)
+}
+
+entity "policies" as policies {
+  * id : BIGINT <<PK>>
+  --
+  * title : VARCHAR(255)
+  * category : VARCHAR(100)
 }
 
 entity "users" as users {
@@ -46,7 +53,10 @@ entity "compensation_rules" as compensation_rules {
   * rule_type : ENUM('ALLOWANCE','INSURANCE_RATE','REGIONAL_MIN_WAGE','OVERTIME_RATE','SALARY_ADVANCE_LIMIT')
   * rule_name : VARCHAR(255)
   branch_id : BIGINT <<FK>>
-  job_title_id : BIGINT <<FK>>
+  role_id : BIGINT <<FK>>
+  role_level : INT
+  domain : ENUM('ALL','GENERAL','HR','PAYROLL','TECH','BUSINESS')
+  source_policy_id : BIGINT <<FK>>
   * effective_from : DATE
   effective_to : DATE
   * decision_reference : VARCHAR(255)
@@ -179,7 +189,8 @@ entity "disbursement_items" as disbursement_items {
 }
 
 branches |o--o{ compensation_rules : "branch_id"
-job_titles |o--o{ compensation_rules : "job_title_id"
+system_roles |o--o{ compensation_rules : "role_id"
+policies |o--o{ compensation_rules : "source_policy_id"
 users |o--o{ compensation_rules : "approved_by"
 
 users ||--o{ insurance_enrollments : "user_id"

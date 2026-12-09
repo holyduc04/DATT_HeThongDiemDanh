@@ -1,5 +1,12 @@
 # Changelog
 
+2026-12-09 ; Documentation - Đồng bộ thiết kế Mục 2.2, Biểu đồ lớp (`Hình 2.9`) và ERD/DDL (`Hình 2.10`) với nghiệp vụ `V105`/`V109` (`bao-cao-do-an/`)
+
+#### Mô tả:
+- Báo cáo đồ án (`muc-2-2-thiet-ke-he-thong.md`, `diagrams/class/`, `diagrams/erd/`, `dan-y-bao-cao.md`, `dan-y-muc-2-2.md`): giữ nguyên 39 lớp / 39 bảng lõi, chuyển `CompensationRule` từ `JobTitle` sang `SystemRole` (`role_id`, `role_level`, `domain`) và `Policy` (`source_policy_id`) (64 → 65 quan hệ lớp, 83 → 84 khóa ngoại ERD); bổ sung `level` cho `UserRole` / `user_roles`, cập nhật `JobTitle` thuần danh mục hiển thị, sửa mô tả `face_encoding` (128/512 chiều) và thống nhất luồng trạng thái `PayrollRun` (`CALCULATED → VERIFIED → HR_CONFIRMED → APPROVED`).
+
+---
+
 2026-12-09 ; Documentation - Bổ sung tệp Sequence Diagram quản trị hệ thống (`bao-cao-do-an/sequence-diagram/sd-13-quan-tri-he-thong.txt`)
 
 #### Mô tả:

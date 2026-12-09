@@ -10,10 +10,16 @@ class Branch <<Cụm 1>> {
   - branchName: String
 }
 
-class JobTitle <<Cụm 1>> {
+class SystemRole <<Cụm 1>> {
   - id: Long
-  - titleCode: String
-  - titleName: String
+  - roleCode: String
+  - roleName: String
+}
+
+class Policy <<Cụm 6>> {
+  - id: Long
+  - title: String
+  - category: String
 }
 
 class User <<Cụm 1>> {
@@ -39,6 +45,8 @@ class CompensationRule {
   - id: Long
   - ruleType: Enum
   - ruleName: String
+  - roleLevel: Integer
+  - domain: Enum
   - effectiveFrom: LocalDate
   - effectiveTo: LocalDate
   - decisionReference: String
@@ -167,7 +175,8 @@ class DisbursementItem {
 }
 
 Branch "0..1" -- "0..*" CompensationRule : áp dụng lương vùng cho >
-JobTitle "0..1" -- "0..*" CompensationRule : áp dụng phụ cấp cho >
+SystemRole "0..1" -- "0..*" CompensationRule : áp dụng khung lương, phụ cấp cho >
+Policy "0..1" -- "0..*" CompensationRule : ban hành căn cứ >
 User "1" -- "0..*" InsuranceEnrollment : đăng ký bảo hiểm >
 
 TimesheetPeriod "1" -- "0..*" PayrollRun : cung cấp kỳ công cho >

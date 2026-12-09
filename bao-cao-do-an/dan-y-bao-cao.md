@@ -69,9 +69,9 @@ Dàn ý được xây dựng theo cấu trúc chuẩn của mẫu báo cáo PTIT
     - **a) Trích rút danh từ và lựa chọn danh từ làm thực thể** (sàng lọc 5 nhóm chuẩn PTIT, bẻ gãy quan hệ `n-n`, co gọn theo 7 cụm: Tổ chức – Nhân sự – Phân quyền MDO-RBAC; Lịch làm việc – Ca kíp – Ngày lễ; Chấm công & Bảng công kỳ; Đơn từ – Phê duyệt – Quỹ phép; Tiền lương – Bảo hiểm – Tạm ứng – Lệnh chi; Quy chế – Trợ lý ảo; Cấu hình – Kiểm toán).
     - **b) Xác định thuộc tính và phương thức cho các lớp**
     - **c) Xác định mối quan hệ giữa các lớp**
-    - **d) Biểu đồ lớp** *(Hoàn thành `Hình 2.9: Biểu đồ lớp hệ thống` — 39 lớp, 64 quan hệ)*
+    - **d) Biểu đồ lớp** *(Hoàn thành `Hình 2.9: Biểu đồ lớp hệ thống` — 39 lớp, 65 quan hệ)*
   - **2.2.2 Xây dựng cơ sở dữ liệu** *(Lược đồ tổng thể `Hình 2.10` trên MySQL 8, kèm phụ lục `theo-cum/`)*
-    - Lược đồ cơ sở dữ liệu (ERD) chuẩn hóa **39 bảng cốt lõi** cho mô hình một doanh nghiệp đa chi nhánh/phòng ban *(Hoàn thành `Hình 2.10: Lược đồ cơ sở dữ liệu hệ thống` — 39 bảng, 83 khóa ngoại)*.
+    - Lược đồ cơ sở dữ liệu (ERD) chuẩn hóa **39 bảng cốt lõi** cho mô hình một doanh nghiệp đa chi nhánh/phòng ban *(Hoàn thành `Hình 2.10: Lược đồ cơ sở dữ liệu hệ thống` — 39 bảng, 84 khóa ngoại)*.
     - Đặc tả các bảng cốt lõi (`Bảng 2.15 – Bảng 2.53`), khóa chính/ngoại, ràng buộc toàn vẹn, tách `annual_leave_periods` cho phép năm, quản lý phiên bản bảng công/bảng lương và đối chiếu tầng cài đặt **Flyway Migration**.
   - **2.2.3 Ma trận truy vết chéo (`UC ↔ Lớp thực thể ↔ Bảng CSDL`)**
 

@@ -125,6 +125,7 @@ CREATE TABLE `permissions` (
 CREATE TABLE `user_roles` (
   `user_id` BIGINT NOT NULL,
   `role_id` BIGINT NOT NULL,
+  `level` INT NOT NULL DEFAULT 0,
   PRIMARY KEY (`user_id`, `role_id`),
   CONSTRAINT `fk_user_roles_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`),
   CONSTRAINT `fk_user_roles_role_id` FOREIGN KEY (`role_id`) REFERENCES `system_roles` (`id`)
@@ -418,7 +419,10 @@ CREATE TABLE `compensation_rules` (
   `rule_type` ENUM('ALLOWANCE','INSURANCE_RATE','REGIONAL_MIN_WAGE','OVERTIME_RATE','SALARY_ADVANCE_LIMIT') NOT NULL,
   `rule_name` VARCHAR(255) NOT NULL,
   `branch_id` BIGINT,
-  `job_title_id` BIGINT,
+  `role_id` BIGINT,
+  `role_level` INT,
+  `domain` ENUM('ALL','GENERAL','HR','PAYROLL','TECH','BUSINESS'),
+  `source_policy_id` BIGINT,
   `effective_from` DATE NOT NULL,
   `effective_to` DATE,
   `decision_reference` VARCHAR(255) NOT NULL,
@@ -428,7 +432,8 @@ CREATE TABLE `compensation_rules` (
   `approved_at` DATETIME,
   PRIMARY KEY (`id`),
   CONSTRAINT `fk_compensation_rules_branch_id` FOREIGN KEY (`branch_id`) REFERENCES `branches` (`id`),
-  CONSTRAINT `fk_compensation_rules_job_title_id` FOREIGN KEY (`job_title_id`) REFERENCES `job_titles` (`id`),
+  CONSTRAINT `fk_compensation_rules_role_id` FOREIGN KEY (`role_id`) REFERENCES `system_roles` (`id`),
+  CONSTRAINT `fk_compensation_rules_source_policy_id` FOREIGN KEY (`source_policy_id`) REFERENCES `policies` (`id`),
   CONSTRAINT `fk_compensation_rules_approved_by` FOREIGN KEY (`approved_by`) REFERENCES `users` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

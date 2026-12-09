@@ -37,10 +37,10 @@ Mỗi lớp thực thể được xác định đầy đủ thuộc tính riêng
    - *Thuộc tính:* `- id: Long`; `- departmentCode: String`; `- departmentName: String`; `- domain: Enum`; `- description: String`; `- managerId: Long`; `- status: String`.
    - *Phương thức:* `+ hasDomain(domainName: String): Boolean`; `+ isActive(): Boolean`.
 
-3. **Lớp `JobTitle`** *(Chức danh nhân sự & thứ bậc phê duyệt)*
+3. **Lớp `JobTitle`** *(Danh mục chức danh nhân sự hiển thị, không tham gia tính lương hay phân quyền)*
 
    - *Thuộc tính:* `- id: Long`; `- titleCode: String`; `- titleName: String`; `- level: Integer`; `- defaultRole: String`; `- description: String`; `- status: String`.
-   - *Phương thức:* `+ outranks(other: JobTitle): Boolean`.
+   - *Phương thức:* `+ isActive(): Boolean`.
 
 4. **Lớp `User`** *(Tài khoản định danh, hồ sơ cá nhân, sinh trắc học & ngân hàng)*
 
@@ -62,10 +62,10 @@ Mỗi lớp thực thể được xác định đầy đủ thuộc tính riêng
    - *Thuộc tính:* `- id: Long`; `- code: String`; `- name: String`; `- module: String`; `- description: String`.
    - *Phương thức:* `+ matchesCode(permissionCode: String): Boolean`.
 
-8. **Lớp `UserRole`** *(Lớp liên kết gán vai trò cho tài khoản)*
+8. **Lớp `UserRole`** *(Lớp liên kết gán vai trò và cấp bậc phê duyệt cho tài khoản)*
 
-   - *Thuộc tính:* `- userId: Long`; `- roleId: Long`.
-   - *Phương thức:* `+ isAssignedTo(targetRoleId: Long): Boolean`.
+   - *Thuộc tính:* `- userId: Long`; `- roleId: Long`; `- level: Integer`.
+   - *Phương thức:* `+ isAssignedTo(targetRoleId: Long): Boolean`; `+ outranks(other: UserRole): Boolean`.
 
 9. **Lớp `RolePermission`** *(Lớp liên kết gán quyền và phạm vi mặc định theo vai trò)*
 
@@ -160,9 +160,9 @@ Mỗi lớp thực thể được xác định đầy đủ thuộc tính riêng
 
 **Cụm 5: Tiền lương, Bảo hiểm, Tạm ứng và Lệnh chi**
 
-26. **Lớp `CompensationRule`** *(Quy tắc phụ cấp, lương vùng, công thức tính lương và hạn mức tạm ứng)*
+26. **Lớp `CompensationRule`** *(Quy tắc khung lương tham khảo, phụ cấp cố định theo vai trò/miền, lương vùng, hệ số tăng ca và hạn mức tạm ứng)*
 
-   - *Thuộc tính:* `- id: Long`; `- ruleType: Enum`; `- ruleName: String`; `- effectiveFrom: LocalDate`; `- effectiveTo: LocalDate`; `- decisionReference: String`; `- rulePayload: String`; `- status: Enum`; `- approvedBy: Long`; `- approvedAt: LocalDateTime`.
+   - *Thuộc tính:* `- id: Long`; `- ruleType: Enum`; `- ruleName: String`; `- roleLevel: Integer`; `- domain: Enum`; `- effectiveFrom: LocalDate`; `- effectiveTo: LocalDate`; `- decisionReference: String`; `- rulePayload: String`; `- status: Enum`; `- approvedBy: Long`; `- approvedAt: LocalDateTime`.
    - *Phương thức:* `+ isEffectiveOn(date: LocalDate): Boolean`; `+ isApproved(): Boolean`.
 
 27. **Lớp `InsuranceEnrollment`** *(Hồ sơ đăng ký đóng bảo hiểm bắt buộc và tỷ lệ khấu trừ)*
@@ -236,7 +236,7 @@ Mỗi lớp thực thể được xác định đầy đủ thuộc tính riêng
 
 #### c) Xác định mối quan hệ giữa các lớp
 
-Toàn hệ thống gồm **64 mối quan hệ** được chuẩn hóa theo ba loại cơ bản: **Kết hợp** (Association – ký hiệu `--` kèm bội số hai đầu), **Thu nạp** (Aggregation – ký hiệu `o--`) và **Hợp thành** (Composition – ký hiệu `*--`). Toàn bộ quan hệ nhiều – nhiều (`n-n`) đã được phân rã triệt để thông qua các lớp trung gian.
+Toàn hệ thống gồm **65 mối quan hệ** được chuẩn hóa theo ba loại cơ bản: **Kết hợp** (Association – ký hiệu `--` kèm bội số hai đầu), **Thu nạp** (Aggregation – ký hiệu `o--`) và **Hợp thành** (Composition – ký hiệu `*--`). Toàn bộ quan hệ nhiều – nhiều (`n-n`) đã được phân rã triệt để thông qua các lớp trung gian.
 
 **Cụm 1: Tổ chức, Nhân sự và Phân quyền**
 
@@ -292,7 +292,8 @@ Toàn hệ thống gồm **64 mối quan hệ** được chuẩn hóa theo ba lo
 **Cụm 5: Tiền lương, Bảo hiểm, Tạm ứng và Lệnh chi**
 
 - 1 chi nhánh (`Branch`) có thể gắn với nhiều quy tắc lương vùng (`CompensationRule`) => Mối quan hệ giữa `Branch` và `CompensationRule` là `0..1-n`: Mối quan hệ kết hợp.
-- 1 chức danh (`JobTitle`) có thể được áp dụng nhiều quy tắc phụ cấp cố định (`CompensationRule`) => Mối quan hệ giữa `JobTitle` và `CompensationRule` là `0..1-n`: Mối quan hệ kết hợp.
+- 1 vai trò hệ thống (`SystemRole`) có thể được áp dụng nhiều quy tắc khung lương và phụ cấp cố định (`CompensationRule`) => Mối quan hệ giữa `SystemRole` và `CompensationRule` là `0..1-n`: Mối quan hệ kết hợp.
+- 1 văn bản quy chế (`Policy`) có thể là nguồn ban hành của nhiều quy tắc đãi ngộ (`CompensationRule`) => Mối quan hệ giữa `Policy` và `CompensationRule` là `0..1-n`: Mối quan hệ kết hợp.
 - 1 nhân sự (`User`) có thể có nhiều tờ khai tham gia bảo hiểm (`InsuranceEnrollment`) theo giai đoạn => Mối quan hệ giữa `User` và `InsuranceEnrollment` là `1-n`: Mối quan hệ kết hợp.
 - 1 kỳ bảng công (`TimesheetPeriod`) cung cấp dữ liệu ngày công cho một hoặc nhiều đợt tính lương (`PayrollRun`) => Mối quan hệ giữa `TimesheetPeriod` và `PayrollRun` là `1-n`: Mối quan hệ kết hợp.
 - 1 đợt tính lương chính thức (`PayrollRun`) có thể làm kỳ gốc cho các đợt điều chỉnh sau (`PayrollRun`) => Mối quan hệ giữa `PayrollRun` và `PayrollRun` là `0..1-n`: Mối quan hệ kết hợp.
@@ -325,7 +326,7 @@ Toàn hệ thống gồm **64 mối quan hệ** được chuẩn hóa theo ba lo
 
 #### d) Biểu đồ lớp
 
-Tổng hợp 39 lớp thực thể và 64 mối quan hệ trên, biểu đồ lớp tổng thể của toàn hệ thống được thể hiện tại `Hình 2.9`.
+Tổng hợp 39 lớp thực thể và 65 mối quan hệ trên, biểu đồ lớp tổng thể của toàn hệ thống được thể hiện tại `Hình 2.9`.
 
 *(Chèn **Hình 2.9: Biểu đồ lớp hệ thống** từ tệp PlantUML [hinh-2-9-bieu-do-lop-tong-the.puml](../diagrams/class/hinh-2-9-bieu-do-lop-tong-the.puml))*
 
@@ -337,7 +338,7 @@ Tổng hợp 39 lớp thực thể và 64 mối quan hệ trên, biểu đồ l�
 
 #### a) Lược đồ cơ sở dữ liệu
 
-Ánh xạ trực tiếp 1–1 từ 39 lớp thực thể ở Mục 2.2.1 sang mô hình cơ sở dữ liệu quan hệ trên MySQL 8 (Engine `InnoDB`, bộ mã `utf8mb4`), lược đồ cơ sở dữ liệu tổng thể toàn hệ thống gồm 39 bảng và 83 liên kết khóa ngoại được thể hiện tại `Hình 2.10`.
+Ánh xạ trực tiếp 1–1 từ 39 lớp thực thể ở Mục 2.2.1 sang mô hình cơ sở dữ liệu quan hệ trên MySQL 8 (Engine `InnoDB`, bộ mã `utf8mb4`), lược đồ cơ sở dữ liệu tổng thể toàn hệ thống gồm 39 bảng và 84 liên kết khóa ngoại được thể hiện tại `Hình 2.10`.
 
 *(Chèn **Hình 2.10: Lược đồ cơ sở dữ liệu hệ thống** từ tệp PlantUML [hinh-2-10-luoc-do-csdl-tong-the.puml](../diagrams/erd/hinh-2-10-luoc-do-csdl-tong-the.puml))*
 
@@ -390,7 +391,7 @@ Dưới đây là đặc tả chi tiết toàn bộ **39 bảng dữ liệu** c�
 | `id` | `BIGINT` | `PK, AUTO_INCREMENT` | Khóa chính chức danh |
 | `title_code` | `VARCHAR(50)` | `NOT NULL, UK` | Mã chức danh |
 | `title_name` | `VARCHAR(255)` | `NOT NULL` | Tên chức danh |
-| `level` | `INT` | `NOT NULL, DEFAULT 0` | Thứ bậc phân cấp (0: Nhân viên, 1: Trưởng phòng/GĐ chi nhánh, 2: Tổng Giám đốc) |
+| `level` | `INT` | `NOT NULL, DEFAULT 0` | Thứ bậc hiển thị danh mục *(không dùng làm thứ bậc phê duyệt runtime)* |
 | `default_role` | `VARCHAR(50)` | `NULL` | Mã vai trò gợi ý hiển thị trên biểu mẫu |
 | `description` | `VARCHAR(500)` | `NULL` | Mô tả chức danh |
 | `status` | `VARCHAR(30)` | `NOT NULL, DEFAULT 'ACTIVE'` | Trạng thái sử dụng |
@@ -406,7 +407,7 @@ Dưới đây là đặc tả chi tiết toàn bộ **39 bảng dữ liệu** c�
 | `password` | `VARCHAR(255)` | `NOT NULL` | Mật khẩu đã băm |
 | `status` | `VARCHAR(30)` | `NOT NULL, DEFAULT 'ACTIVE'` | Trạng thái tài khoản (`ACTIVE`, `LOCKED`, `RESIGNED`) |
 | `must_change_password` | `BOOLEAN` | `NOT NULL, DEFAULT TRUE` | Bắt buộc đổi mật khẩu ở lần đăng nhập đầu |
-| `face_encoding` | `TEXT` | `NULL` | Véc-tơ đặc trưng khuôn mặt 128 chiều đã duyệt |
+| `face_encoding` | `TEXT` | `NULL` | Véc-tơ đặc trưng khuôn mặt (128/512 chiều) đã duyệt |
 | `avatar_path` | `VARCHAR(500)` | `NULL` | Đường dẫn ảnh khuôn mặt đối soát |
 | `phone_number` | `VARCHAR(30)` | `NULL` | Số điện thoại liên hệ cá nhân |
 | `personal_email` | `VARCHAR(255)` | `NULL` | Thư điện tử cá nhân nhận thông báo khôi phục |
@@ -420,7 +421,7 @@ Dưới đây là đặc tả chi tiết toàn bộ **39 bảng dữ liệu** c�
 | `department_id` | `BIGINT` | `FK -> departments(id), NULL` | Phòng ban trực thuộc |
 | `job_title_id` | `BIGINT` | `FK -> job_titles(id), NULL` | Chức danh nhân sự |
 
-> *Ghi chú tách bạch dữ liệu tài khoản và tiền lương:* Toàn bộ 4 cột tài chính di sản (`base_salary`, `insurance_salary`, `responsibility_allowance`, `other_allowance`) đã được loại bỏ khỏi `users`. Lương cơ sở và căn cứ bảo hiểm cá nhân lấy từ nguồn sự thật duy nhất `contract_salary_versions` (bảng 2.19), còn phụ cấp cố định theo chức danh lấy từ bảng `compensation_rules` (Bảng 2.40).
+> *Ghi chú tách bạch dữ liệu tài khoản và tiền lương:* Toàn bộ 4 cột tài chính di sản (`base_salary`, `insurance_salary`, `responsibility_allowance`, `other_allowance`) đã được loại bỏ khỏi `users`. Lương cơ sở và căn cứ bảo hiểm cá nhân lấy từ nguồn sự thật duy nhất `contract_salary_versions` (bảng 2.19), còn khung lương và phụ cấp cố định theo vai trò hệ thống lấy từ bảng `compensation_rules` (Bảng 2.40).
 >
 > *Ghi chú giữ đồng thời `branch_id` và `department_id` trên `users`:* Nhân sự từ cấp Trưởng phòng trở xuống bắt buộc thuộc một phòng ban thuộc cùng chi nhánh (`department_id` không rỗng); riêng Giám đốc Chi nhánh và Tổng Giám đốc không thuộc phòng ban tác nghiệp cụ thể (`department_id` có thể `NULL`) nên cần giữ `branch_id` trực tiếp trên `users` để xác định chi nhánh công tác và phạm vi điều hành. Trên Biểu đồ lớp `Biểu đồ lớp hệ thống (Hình 2.9)`, `managerId` được giữ làm thuộc tính của `Branch` và `Department` để tránh vẽ dây song song với quan hệ nhân sự thuộc đơn vị.
 
@@ -447,7 +448,7 @@ Dưới đây là đặc tả chi tiết toàn bộ **39 bảng dữ liệu** c�
 | Tên cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
 | :--- | :--- | :--- | :--- |
 | `id` | `BIGINT` | `PK, AUTO_INCREMENT` | Khóa chính vai trò |
-| `role_code` | `VARCHAR(50)` | `NOT NULL, UK` | Mã vai trò (`ROLE_EMPLOYEE`, `ROLE_MANAGER`, `ROLE_EXECUTIVE`, `ROLE_ADMIN`) |
+| `role_code` | `VARCHAR(50)` | `NOT NULL, UK` | Mã vai trò (`ROLE_EMPLOYEE`, `ROLE_INTERN`, `ROLE_MANAGER`, `ROLE_DIRECTOR`, `ROLE_EXECUTIVE`, `ROLE_ADMIN`) |
 | `role_name` | `VARCHAR(255)` | `NOT NULL` | Tên hiển thị tiếng Việt |
 | `description` | `VARCHAR(500)` | `NULL` | Mô tả trách nhiệm vai trò |
 | `is_system_default` | `BOOLEAN` | `NOT NULL, DEFAULT FALSE` | Đánh dấu vai trò lõi không được xóa |
@@ -468,6 +469,7 @@ Dưới đây là đặc tả chi tiết toàn bộ **39 bảng dữ liệu** c�
 | :--- | :--- | :--- | :--- |
 | `user_id` | `BIGINT` | `PK, FK -> users(id)` | Mã nhân viên |
 | `role_id` | `BIGINT` | `PK, FK -> system_roles(id)` | Mã vai trò hệ thống |
+| `level` | `INT` | `NOT NULL, DEFAULT 0` | Cấp bậc vai trò phục vụ thứ bậc phê duyệt (0: Nhân viên/TTS, 1: Trưởng phòng/GĐ chi nhánh, 2: Tổng Giám đốc) |
 
 **Bảng 2.23: Đặc tả bảng `role_permissions` (Quyền & phạm vi mặc định của vai trò)**
 
@@ -723,7 +725,10 @@ Dưới đây là đặc tả chi tiết toàn bộ **39 bảng dữ liệu** c�
 | `rule_type` | `ENUM('ALLOWANCE','INSURANCE_RATE','REGIONAL_MIN_WAGE','OVERTIME_RATE','SALARY_ADVANCE_LIMIT')` | `NOT NULL` | Nhóm quy tắc đãi ngộ |
 | `rule_name` | `VARCHAR(255)` | `NOT NULL` | Tên quy tắc hiển thị |
 | `branch_id` | `BIGINT` | `FK -> branches(id), NULL` | Chi nhánh áp dụng *(với lương tối thiểu vùng)* |
-| `job_title_id` | `BIGINT` | `FK -> job_titles(id), NULL` | Chức danh áp dụng *(với phụ cấp chức danh)* |
+| `role_id` | `BIGINT` | `FK -> system_roles(id), NULL` | Vai trò hệ thống áp dụng *(với khung lương & phụ cấp cố định)* |
+| `role_level` | `INT` | `NULL` | Cấp bậc vai trò áp dụng *(0, 1, 2)* |
+| `domain` | `ENUM('ALL','GENERAL','HR','PAYROLL','TECH','BUSINESS')` | `NULL` | Miền nghiệp vụ áp dụng *(hoặc `ALL` cho toàn công ty)* |
+| `source_policy_id` | `BIGINT` | `FK -> policies(id), NULL` | Văn bản quy chế nguồn liên kết |
 | `effective_from` | `DATE` | `NOT NULL` | Ngày bắt đầu hiệu lực |
 | `effective_to` | `DATE` | `NULL` | Ngày hết hiệu lực *(NULL nếu đang hiệu lực)* |
 | `decision_reference` | `VARCHAR(255)` | `NOT NULL` | Số quyết định công ty hoặc văn bản pháp luật |
@@ -974,7 +979,7 @@ Dưới đây là đặc tả chi tiết toàn bộ **39 bảng dữ liệu** c�
 
 1. **Ràng buộc phân tách tài khoản và thu nhập:** Mọi mức lương hợp đồng và căn cứ đóng bảo hiểm đều được quản lý theo phiên bản hiệu lực tại `contract_salary_versions`, tuyệt đối không lưu trực tiếp lên bảng hồ sơ nhân sự `users`.
 2. **Ràng buộc đồng thời khi phân ca và khóa bảng công:** Trước khi ghi nhận phân ca (`user_shift_schedules`), hệ thống khóa hàng định biên phòng ban (`department_shift_capacities`) để không vượt định mức; mọi chỉnh sửa chấm công, duyệt đơn hoặc chạy lại lương đều bị chặn khi `timesheet_periods.status` là `LOCKED`.
-3. **Chuỗi dấu vết chấm công và duyệt công – lương đa cấp:** Dữ liệu quẹt khuôn mặt thô nằm tách tại `attendance_logs` và tổng hợp vào `attendances`; bảng công kỳ chỉ hợp lệ để tính lương sau khi đủ xác nhận phòng ban (`timesheet_dept_confirmations`); đợt tính lương đi qua quy trình kiểm soát 4 bước (`DRAFT` → `REVIEWED` → `HR_CONFIRMED` → `APPROVED`) kèm băm kiểm toàn vẹn dữ liệu `content_hash`.
+3. **Chuỗi dấu vết chấm công và duyệt công – lương đa cấp:** Dữ liệu quẹt khuôn mặt thô nằm tách tại `attendance_logs` và tổng hợp vào `attendances`; bảng công kỳ chỉ hợp lệ để tính lương sau khi đủ xác nhận phòng ban (`timesheet_dept_confirmations`); đợt tính lương đi qua quy trình kiểm soát 4 bước (`CALCULATED` → `VERIFIED` → `HR_CONFIRMED` → `APPROVED`) kèm băm kiểm toàn vẹn dữ liệu `content_hash`.
 4. **Hợp nhất đơn từ và kiểm soát quỹ phép năm:** Năm nhóm đơn hành chính dùng chung bảng `employee_requests` kèm khóa chống trùng đơn cùng loại trong một ngày; quỹ phép năm (`annual_leave_periods`) theo dõi tách biệt theo từng năm dương lịch và khóa bi quan khi phát sinh trừ hoặc hoàn phép qua `leave_request_days`.
 5. **Bất biến chứng từ ngân hàng và tác vụ Trợ lý ảo:** Khoản chi tại `disbursement_items` lưu bản chụp số tài khoản thụ hưởng tại thời điểm lập lệnh để không bị sai lệch nếu nhân viên đổi ngân hàng sau này; tác vụ Trợ lý ảo (`chatbot_action_jobs`) chỉ được tạo đơn hợp lệ trong `employee_requests` khi đã qua bước xác nhận rõ ràng của người dùng.
 
@@ -994,7 +999,7 @@ Ma trận dưới đây đối soát 14 nhóm chức năng / Use Case đã đặ
 | `FR-06` | **UC-06:** Quản lý công & xác nhận bảng công | `TimesheetPeriod`, `TimesheetDeptConfirmation`, `TimesheetLine`, `Attendance`, `Department`, `AuditLog` | `timesheet_periods`, `timesheet_dept_confirmations`, `timesheet_lines`, `attendances`, `departments`, `audit_logs` | Trạng thái xác nhận công phòng ban theo kỳ, tổng hợp công tháng và dấu vết mở khóa |
 | `FR-07` | **UC-07:** Nghiệp vụ nhân sự tổng hợp | `User`, `Department`, `JobTitle`, `ContractSalaryVersion`, `PermissionGrant`, `Shift`, `DepartmentShiftCapacity`, `CalendarException`, `LeaveType`, `AnnualLeavePeriod`, `Policy`, `PolicyKnowledgeChunk`, `AuditLog` | `users`, `departments`, `job_titles`, `contract_salary_versions`, `permission_grants`, `shifts`, `department_shift_capacities`, `calendar_exceptions`, `leave_types`, `annual_leave_periods`, `policies`, `policy_knowledge_chunks`, `audit_logs` | Hồ sơ nhân sự mới, duyệt sinh trắc học, đề xuất lương HĐ, ca – lễ, quỹ phép và tri thức quy chế |
 | `FR-08` | **UC-08:** Chốt kỳ bảng công & xác nhận bảng lương | `TimesheetPeriod`, `TimesheetDeptConfirmation`, `TimesheetLine`, `PayrollRun`, `PayrollLine`, `AuditLog` | `timesheet_periods`, `timesheet_dept_confirmations`, `timesheet_lines`, `payroll_runs`, `payroll_lines`, `audit_logs` | Khóa kỳ công (`LOCKED`), đối soát công – lương vòng Nhân sự (`HR_CONFIRMED`) và băm dữ liệu |
-| `FR-09` | **UC-09:** Tính lương, điều chỉnh, bảo hiểm & tạm ứng | `CompensationRule`, `InsuranceEnrollment`, `PayrollRun`, `PayrollLine`, `SalaryAdvance`, `ContractSalaryVersion`, `TimesheetLine`, `EmployeeRequest` | `compensation_rules`, `insurance_enrollments`, `payroll_runs`, `payroll_lines`, `salary_advances`, `contract_salary_versions`, `timesheet_lines`, `employee_requests` | Công thức đãi ngộ, tỷ lệ bảo hiểm, kết quả tính lương, kiểm tra chéo, tạm ứng và đợt điều chỉnh |
+| `FR-09` | **UC-09:** Tính lương, điều chỉnh, bảo hiểm & tạm ứng | `CompensationRule`, `SystemRole`, `Policy`, `InsuranceEnrollment`, `PayrollRun`, `PayrollLine`, `SalaryAdvance`, `ContractSalaryVersion`, `TimesheetLine`, `EmployeeRequest` | `compensation_rules`, `system_roles`, `policies`, `insurance_enrollments`, `payroll_runs`, `payroll_lines`, `salary_advances`, `contract_salary_versions`, `timesheet_lines`, `employee_requests` | Công thức đãi ngộ theo vai trò/miền, quy chế nguồn, tỷ lệ bảo hiểm, kết quả tính lương, kiểm tra chéo, tạm ứng và đợt điều chỉnh |
 | `FR-10` | **UC-10:** Quản lý chi trả & đối soát ngân hàng | `BankDisbursementOrder`, `DisbursementItem`, `PayrollLine`, `SalaryAdvance`, `AuditLog` | `bank_disbursement_orders`, `disbursement_items`, `payroll_lines`, `salary_advances`, `audit_logs` | Lệnh chi tổng hợp, bản chụp tài khoản thụ hưởng, mã giao dịch ngân hàng và thu hồi chi sai |
 | `FR-11` | **UC-11:** Phê duyệt bảng lương & ký lệnh chi | `PayrollRun`, `BankDisbursementOrder`, `DisbursementItem`, `AuditLog` | `payroll_runs`, `bank_disbursement_orders`, `disbursement_items`, `audit_logs` | Quyết định duyệt bảng lương (`APPROVED`), chữ ký số trên lệnh chi và dấu vết ký duyệt |
 | `FR-12` | **UC-12:** Giám đốc duyệt chính sách, lương HĐ & đơn vượt cấp | `ContractSalaryVersion`, `Branch`, `Department`, `PermissionGrant`, `EmployeeRequest`, `ApprovalDecision`, `CompensationRule`, `InsuranceEnrollment`, `AuditLog` | `contract_salary_versions`, `branches`, `departments`, `permission_grants`, `employee_requests`, `approval_decisions`, `compensation_rules`, `insurance_enrollments`, `audit_logs` | Phê duyệt nâng lương HĐ, quy tắc đãi ngộ, tờ khai bảo hiểm và đơn từ vượt cấp |

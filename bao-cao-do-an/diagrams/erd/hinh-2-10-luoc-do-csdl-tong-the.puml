@@ -107,6 +107,8 @@ entity "permissions" as permissions {
 entity "user_roles" as user_roles {
   * user_id : BIGINT <<PK,FK>>
   * role_id : BIGINT <<PK,FK>>
+  --
+  * level : INT
 }
 
 entity "role_permissions" as role_permissions {
@@ -340,7 +342,10 @@ entity "compensation_rules" as compensation_rules {
   * rule_type : ENUM('ALLOWANCE','INSURANCE_RATE','REGIONAL_MIN_WAGE','OVERTIME_RATE','SALARY_ADVANCE_LIMIT')
   * rule_name : VARCHAR(255)
   branch_id : BIGINT <<FK>>
-  job_title_id : BIGINT <<FK>>
+  role_id : BIGINT <<FK>>
+  role_level : INT
+  domain : ENUM('ALL','GENERAL','HR','PAYROLL','TECH','BUSINESS')
+  source_policy_id : BIGINT <<FK>>
   * effective_from : DATE
   effective_to : DATE
   * decision_reference : VARCHAR(255)
@@ -573,7 +578,7 @@ entity "audit_logs" as audit_logs {
   * created_at : TIMESTAMP
 }
 
-' === QUAN HỆ KHÓA NGOẠI TOÀN HỆ THỐNG (83 khóa ngoại) ===
+' === QUAN HỆ KHÓA NGOẠI TOÀN HỆ THỐNG (84 khóa ngoại) ===
 branches ||--o{ departments : "branch_id"
 branches |o--o{ branches : "parent_id"
 departments |o--o{ departments : "parent_id"
@@ -622,7 +627,8 @@ annual_leave_periods |o--o{ leave_request_days : "annual_leave_period_id"
 employee_requests ||--o{ approval_decisions : "request_id"
 users ||--o{ approval_decisions : "approver_id"
 branches |o--o{ compensation_rules : "branch_id"
-job_titles |o--o{ compensation_rules : "job_title_id"
+system_roles |o--o{ compensation_rules : "role_id"
+policies |o--o{ compensation_rules : "source_policy_id"
 users |o--o{ compensation_rules : "approved_by"
 users ||--o{ insurance_enrollments : "user_id"
 users |o--o{ insurance_enrollments : "approved_by"
