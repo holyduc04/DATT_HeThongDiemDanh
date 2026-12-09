@@ -2,7 +2,6 @@
 autonumber
 skinparam shadowing false
 skinparam sequenceMessageAlign center
-title SD-01.1: Biểu đồ tuần tự - Đăng nhập hệ thống (Kịch bản chính - UC-01)
 
 actor "Người dùng" as UserActor
 boundary "LoginView" as LoginView
@@ -34,10 +33,6 @@ deactivate UserEntity
 
 AuthService -> AuthService : verifyPassword(password, user.password)
 
-note over AuthService, PermEntity
-    Thực thi <<Include>> Kiểm tra phân quyền
-    theo vai trò và phòng ban
-end note
 AuthService -> RbacService : resolveEffectivePermissions(userId: Long)
 activate RbacService
 

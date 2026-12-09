@@ -2,7 +2,6 @@
 autonumber
 skinparam shadowing false
 skinparam sequenceMessageAlign center
-title SD-02: Biểu đồ tuần tự - Điểm danh khuôn mặt (Kịch bản chính - UC-02)
 
 actor "Người dùng" as UserActor
 boundary "AttendanceView" as AttendanceView
@@ -40,9 +39,6 @@ AttendanceView -> AttendanceView : getCurrentGpsCoordinates()
 AttendanceView -> AttendanceService : verifyLocation(userId: Long, lat: Double, lng: Double)
 activate AttendanceService
 
-note over AttendanceService, BranchEntity
-    Thực thi <<Include>> Kiểm tra vị trí địa lý hợp lệ
-end note
 AttendanceService -> GeofenceService : checkValidBranchLocation(userId: Long, lat: Double, lng: Double)
 activate GeofenceService
 
@@ -79,9 +75,6 @@ activate UserEntity
 UserEntity --> AttendanceService : return faceEncoding: String
 deactivate UserEntity
 
-note over AttendanceService, FaceService
-    Thực thi <<Include>> Xác thực khuôn mặt và chống giả mạo
-end note
 AttendanceService -> FaceService : verifyFaceAndLiveness(frames: List<Image>, faceEncoding: String)
 activate FaceService
 

@@ -1,5 +1,12 @@
 # Changelog
 
+2026-12-09 ; Documentation - Gỡ bỏ `title` và các khối `note` trong 3 tệp Sequence Diagram (`bao-cao-do-an/sequence-diagram/`)
+
+#### Mô tả:
+- Báo cáo đồ án (`bao-cao-do-an/sequence-diagram/`): xóa dòng `title` và các khối `note over ... end note` trong `sd-01-dang-nhap-he-thong.txt`, `sd-02-diem-danh-khuon-mat.txt` và `sd-04-tro-ly-ao-chatbot.txt`.
+
+---
+
 2026-12-09 ; Documentation - Bổ sung 3 tệp mã nguồn PlantUML Sequence Diagram (`bao-cao-do-an/sequence-diagram/`)
 
 #### Mô tả:

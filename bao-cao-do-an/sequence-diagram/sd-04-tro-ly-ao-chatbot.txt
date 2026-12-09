@@ -2,7 +2,6 @@
 autonumber
 skinparam shadowing false
 skinparam sequenceMessageAlign center
-title SD-04: Biểu đồ tuần tự - Tra cứu, hỏi đáp và thực thi yêu cầu qua Trợ lý ảo (Kịch bản chính)
 
 actor "Người dùng" as UserActor
 boundary "ChatbotView" as ChatView
