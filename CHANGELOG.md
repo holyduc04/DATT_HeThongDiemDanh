@@ -1,5 +1,12 @@
 # Changelog
 
+2026-12-09 ; Documentation - Bổ sung tệp Sequence Diagram lập lệnh chi lương và đối soát ngân hàng (`bao-cao-do-an/sequence-diagram/sd-10-lap-lenh-chi-va-doi-soat-ngan-hang.txt`)
+
+#### Mô tả:
+- Báo cáo đồ án (`bao-cao-do-an/sequence-diagram/`): thêm `sd-10-lap-lenh-chi-va-doi-soat-ngan-hang.txt` (mã PlantUML chuẩn BCE theo kịch bản chính bước 1 → 5 gồm nhánh 4a, 4b và 2 nhánh `<<Extend>>` Xuất tệp ủy nhiệm chi ngân hàng & Xác minh chứng từ thu hồi chênh lệch, bỏ phần ngoại lệ, không có `title` và `note`).
+
+---
+
 2026-12-09 ; Documentation - Bổ sung tệp Sequence Diagram tính toán và kiểm tra bảng lương kỳ (`bao-cao-do-an/sequence-diagram/sd-09-tinh-toan-va-kiem-tra-bang-luong-ky.txt`)
 
 #### Mô tả:
