@@ -1,0 +1,101 @@
+@startuml
+autonumber
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+
+actor "Trưởng phòng" as ManagerActor
+boundary "DeptTimesheetView" as TimesheetView
+control "TimesheetConfirmationService" as TimesheetService
+control "DataScopeService" as ScopeService
+control "ReportExportService" as ExportService
+control "NotificationService" as NotifyService
+entity "PermissionGrant" as PermEntity
+entity "TimesheetLine" as LineEntity
+entity "EmployeeRequest" as RequestEntity
+entity "Attendance" as AttendanceEntity
+entity "TimesheetDeptConfirmation" as ConfirmEntity
+entity "AuditLog" as AuditEntity
+
+' --- Bước 1 & 2: Truy cập chức năng, kiểm tra thẩm quyền phòng ban & tổng hợp bảng công kỳ ---
+ManagerActor -> TimesheetView : Truy cập phân hệ Quản lý phòng ban,\nchọn chức năng Xác nhận bảng công phòng ban
+activate TimesheetView
+
+TimesheetView -> TimesheetService : getDepartmentTimesheet(managerId: Long, deptId: Long, periodId: Long)
+activate TimesheetService
+
+TimesheetService -> ScopeService : verifyDepartmentScope(managerId: Long, deptId: Long)
+activate ScopeService
+
+ScopeService -> PermEntity : coversDepartment(deptId: Long)
+activate PermEntity
+PermEntity --> ScopeService : return true
+deactivate PermEntity
+
+ScopeService --> TimesheetService : return true
+deactivate ScopeService
+
+TimesheetService -> LineEntity : aggregateByDepartmentAndPeriod(deptId: Long, periodId: Long)
+activate LineEntity
+LineEntity --> TimesheetService : return lines: List<TimesheetLine>
+deactivate LineEntity
+
+TimesheetService --> TimesheetView : return DeptTimesheetDTO(periodId, lines)
+deactivate TimesheetService
+
+TimesheetView --> ManagerActor : Hiển thị bảng công kỳ của toàn bộ nhân sự phòng ban
+
+' --- Bước 3: Rà soát & tùy chọn mở rộng Xuất báo cáo chấm công phòng ban ---
+opt Trưởng phòng cần xuất báo cáo đối soát [<<Extend>> Xuất báo cáo chấm công phòng ban]
+    ManagerActor -> TimesheetView : Chọn Xuất báo cáo chấm công phòng ban (Excel/PDF)
+
+    TimesheetView -> TimesheetService : exportDepartmentReport(managerId: Long, deptId: Long, periodId: Long, format: Enum)
+    activate TimesheetService
+
+    TimesheetService -> ExportService : generateTimesheetFile(deptId: Long, periodId: Long, format: Enum)
+    activate ExportService
+    ExportService --> TimesheetService : return reportFile: ByteArray
+    deactivate ExportService
+
+    TimesheetService --> TimesheetView : return ReportFileDTO(fileName, reportFile)
+    deactivate TimesheetService
+
+    TimesheetView --> ManagerActor : Tải xuống tệp báo cáo chấm công phòng ban
+end
+
+' --- Bước 4 & 5: Nhấn xác nhận, kiểm tra điều kiện chốt công, cập nhật trạng thái, thông báo HR & ghi AuditLog ---
+ManagerActor -> TimesheetView : Rà soát số liệu và nhấn nút Xác nhận bảng công phòng ban
+
+TimesheetView -> TimesheetService : confirmDepartmentTimesheet(managerId: Long, deptId: Long, periodId: Long)
+activate TimesheetService
+
+TimesheetService -> RequestEntity : countPendingByDepartmentAndPeriod(deptId: Long, periodId: Long)
+activate RequestEntity
+RequestEntity --> TimesheetService : return 0
+deactivate RequestEntity
+
+TimesheetService -> AttendanceEntity : countIncompleteByDepartmentAndPeriod(deptId: Long, periodId: Long)
+activate AttendanceEntity
+AttendanceEntity --> TimesheetService : return 0
+deactivate AttendanceEntity
+
+TimesheetService -> ConfirmEntity : confirm(managerId: Long)
+activate ConfirmEntity
+ConfirmEntity --> TimesheetService : return confirmation: TimesheetDeptConfirmation
+deactivate ConfirmEntity
+
+TimesheetService -> NotifyService : notifyHrDeptConfirmed(deptId: Long, periodId: Long, managerId: Long)
+activate NotifyService
+NotifyService --> TimesheetService : return true
+deactivate NotifyService
+
+TimesheetService -> AuditEntity : saveAuditLog(managerId: Long, action: "CONFIRM_DEPT_TIMESHEET", entityId: Long)
+activate AuditEntity
+AuditEntity --> TimesheetService : return logId: Long
+deactivate AuditEntity
+
+TimesheetService --> TimesheetView : return ConfirmationResultDTO(success: true, confirmation)
+deactivate TimesheetService
+
+TimesheetView --> ManagerActor : Hiển thị thông báo xác nhận bảng công hoàn tất
+deactivate TimesheetView
+@enduml

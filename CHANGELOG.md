@@ -1,5 +1,12 @@
 # Changelog
 
+2026-12-09 ; Documentation - Bổ sung tệp Sequence Diagram xác nhận bảng công phòng ban (`bao-cao-do-an/sequence-diagram/sd-06-xac-nhan-bang-cong-phong-ban.txt`)
+
+#### Mô tả:
+- Báo cáo đồ án (`bao-cao-do-an/sequence-diagram/`): thêm `sd-06-xac-nhan-bang-cong-phong-ban.txt` (mã PlantUML chuẩn BCE theo kịch bản chính bước 1 → 5 kèm khối `opt` ứng với `<<Extend>> Xuất báo cáo chấm công phòng ban`, bỏ phần ngoại lệ, không có `title` và `note`).
+
+---
+
 2026-12-09 ; Documentation - Bổ sung tệp Sequence Diagram phê duyệt đơn từ phòng ban (`bao-cao-do-an/sequence-diagram/sd-05b-phe-duyet-don-tu-phong-ban.txt`)
 
 #### Mô tả:
