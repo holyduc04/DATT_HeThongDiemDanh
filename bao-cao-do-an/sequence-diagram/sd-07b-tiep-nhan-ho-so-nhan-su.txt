@@ -1,0 +1,83 @@
+@startuml
+autonumber
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+
+actor "Nhân viên" as HrStaffActor
+boundary "EmployeeOnboardingView" as OnboardingView
+control "EmployeeOnboardingService" as OnboardingService
+control "RbacService" as RbacService
+entity "PermissionGrant" as PermEntity
+entity "Department" as DeptEntity
+entity "User" as UserEntity
+entity "ContractSalaryVersion" as SalaryEntity
+entity "AuditLog" as AuditEntity
+
+' --- Bước 1, 2 & 3: Truy cập Tiếp nhận hồ sơ nhân sự, kiểm tra quyền nhóm Nhân sự & hiển thị biểu mẫu ---
+HrStaffActor -> OnboardingView : Truy cập phân hệ Quản lý nhân sự,\nchọn chức năng Tiếp nhận hồ sơ nhân sự
+activate OnboardingView
+
+OnboardingView -> OnboardingService : initOnboardingForm(hrUserId: Long)
+activate OnboardingService
+
+OnboardingService -> RbacService : verifyHrDomainPermission(hrUserId: Long, code: "user:onboard")
+activate RbacService
+
+RbacService -> DeptEntity : hasDomain("HR")
+activate DeptEntity
+DeptEntity --> RbacService : return true
+deactivate DeptEntity
+
+RbacService -> PermEntity : hasEffectivePermission(hrUserId: Long, code: "user:onboard")
+activate PermEntity
+PermEntity --> RbacService : return true
+deactivate PermEntity
+
+RbacService --> OnboardingService : return true
+deactivate RbacService
+
+OnboardingService -> DeptEntity : findActiveOrgCatalog()
+activate DeptEntity
+DeptEntity --> OnboardingService : return orgCatalog: OrgCatalogDTO
+deactivate DeptEntity
+
+OnboardingService --> OnboardingView : return OnboardingFormDTO(orgCatalog)
+deactivate OnboardingService
+
+OnboardingView --> HrStaffActor : Hiển thị biểu mẫu nhập thông tin hồ sơ nhân sự mới
+
+' --- Bước 4 & 5: Nhập đầy đủ thông tin cá nhân, công việc, đính kèm giấy tờ & nhấn Lưu hồ sơ ---
+HrStaffActor -> OnboardingView : Nhập thông tin cá nhân, thông tin công việc,\nđính kèm giấy tờ (nếu có) và nhấn Lưu hồ sơ
+
+OnboardingView -> OnboardingService : createEmployeeProfile(hrUserId: Long, profileDTO: EmployeeOnboardingDTO)
+activate OnboardingService
+
+' --- Bước 6: Kiểm tra hợp lệ, định dạng tệp, tính duy nhất, lưu CSDL, ghi AuditLog & thông báo thành công ---
+OnboardingService -> OnboardingService : validateInputAndAttachments(profileDTO: EmployeeOnboardingDTO)
+
+OnboardingService -> UserEntity : existsDuplicateIdentity(employeeCode: String, citizenId: String, email: String)
+activate UserEntity
+UserEntity --> OnboardingService : return false
+deactivate UserEntity
+
+OnboardingService -> UserEntity : save(newUser: User)
+activate UserEntity
+UserEntity --> OnboardingService : return savedUser: User
+deactivate UserEntity
+
+OnboardingService -> SalaryEntity : saveInitialContract(userId: Long, baseSalary: BigDecimal, effectiveDate: LocalDate)
+activate SalaryEntity
+SalaryEntity --> OnboardingService : return salaryVersion: ContractSalaryVersion
+deactivate SalaryEntity
+
+OnboardingService -> AuditEntity : saveAuditLog(hrUserId: Long, action: "ONBOARD_EMPLOYEE", entityId: Long)
+activate AuditEntity
+AuditEntity --> OnboardingService : return logId: Long
+deactivate AuditEntity
+
+OnboardingService --> OnboardingView : return OnboardingResultDTO(success: true, savedUser)
+deactivate OnboardingService
+
+OnboardingView --> HrStaffActor : Hiển thị thông báo tiếp nhận hồ sơ nhân sự thành công
+deactivate OnboardingView
+@enduml

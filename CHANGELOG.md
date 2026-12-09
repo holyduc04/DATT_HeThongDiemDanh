@@ -1,5 +1,12 @@
 # Changelog
 
+2026-12-09 ; Documentation - Bổ sung tệp Sequence Diagram tiếp nhận hồ sơ nhân sự (`bao-cao-do-an/sequence-diagram/sd-07b-tiep-nhan-ho-so-nhan-su.txt`)
+
+#### Mô tả:
+- Báo cáo đồ án (`bao-cao-do-an/sequence-diagram/`): thêm `sd-07b-tiep-nhan-ho-so-nhan-su.txt` (mã PlantUML chuẩn BCE theo kịch bản chính bước 1 → 6, bỏ phần ngoại lệ, không có `title` và `note`).
+
+---
+
 2026-12-09 ; Documentation - Bổ sung tệp Sequence Diagram thiết lập quy chế (`bao-cao-do-an/sequence-diagram/sd-07-thiet-lap-quy-che.txt`)
 
 #### Mô tả:
