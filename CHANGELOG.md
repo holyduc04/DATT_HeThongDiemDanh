@@ -1,5 +1,12 @@
 # Changelog
 
+2026-12-09 ; Documentation - Bổ sung tệp Sequence Diagram khóa kỳ công và xác nhận bảng lương vòng Nhân sự (`bao-cao-do-an/sequence-diagram/sd-08-khoa-ky-cong-va-xac-nhan-bang-luong-hr.txt`)
+
+#### Mô tả:
+- Báo cáo đồ án (`bao-cao-do-an/sequence-diagram/`): thêm `sd-08-khoa-ky-cong-va-xac-nhan-bang-luong-hr.txt` (mã PlantUML chuẩn BCE theo kịch bản chính bước 1 → 5 gồm nhánh 4a, 2 nhánh `<<Extend>>` và nhánh 4b, bỏ phần ngoại lệ, không có `title` và `note`).
+
+---
+
 2026-12-09 ; Documentation - Bổ sung tệp Sequence Diagram tiếp nhận hồ sơ nhân sự (`bao-cao-do-an/sequence-diagram/sd-07b-tiep-nhan-ho-so-nhan-su.txt`)
 
 #### Mô tả:

@@ -1,0 +1,158 @@
+@startuml
+autonumber
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+
+actor "Nhân viên" as HrStaffActor
+boundary "HrPeriodPayrollView" as HrView
+control "HrPeriodPayrollService" as HrService
+control "RbacService" as RbacService
+entity "Department" as DeptEntity
+entity "PermissionGrant" as PermEntity
+entity "TimesheetDeptConfirmation" as DeptConfirmEntity
+entity "TimesheetPeriod" as PeriodEntity
+entity "EmployeeRequest" as RequestEntity
+entity "PayrollRun" as PayrollEntity
+entity "AuditLog" as AuditEntity
+
+' --- Bước 1, 2 & 3: Truy cập phân hệ, kiểm tra quyền nhóm Nhân sự & tải tổng quan kỳ công, bảng lương ---
+HrStaffActor -> HrView : Truy cập phân hệ Quản lý kỳ công và tiền lương,\nchọn kỳ công/kỳ lương cần xử lý
+activate HrView
+
+HrView -> HrService : getPeriodAndPayrollOverview(hrUserId: Long, periodId: Long)
+activate HrService
+
+HrService -> RbacService : verifyHrDomainPermission(hrUserId: Long)
+activate RbacService
+
+RbacService -> DeptEntity : hasDomain("HR")
+activate DeptEntity
+DeptEntity --> RbacService : return true
+deactivate DeptEntity
+
+RbacService -> PermEntity : hasEffectivePermission(hrUserId: Long, code: "timesheet_payroll:hr_manage")
+activate PermEntity
+PermEntity --> RbacService : return true
+deactivate PermEntity
+
+RbacService --> HrService : return true
+deactivate RbacService
+
+HrService -> DeptConfirmEntity : findAllByPeriod(periodId: Long)
+activate DeptConfirmEntity
+DeptConfirmEntity --> HrService : return deptConfirmations: List<TimesheetDeptConfirmation>
+deactivate DeptConfirmEntity
+
+HrService -> PayrollEntity : findCurrentRunByPeriod(periodId: Long)
+activate PayrollEntity
+PayrollEntity --> HrService : return payrollRun: PayrollRun
+deactivate PayrollEntity
+
+HrService --> HrView : return HrOverviewDTO(deptConfirmations, payrollRun)
+deactivate HrService
+
+HrView --> HrStaffActor : Hiển thị tổng quan trạng thái kỳ công các phòng ban\nvà trạng thái bảng lương hiện tại
+
+' --- Bước 4 & 5: Thực hiện nhánh xử lý tương ứng giai đoạn kỳ công / bảng lương ---
+alt Nhánh 4a: Khóa kỳ công toàn công ty
+    HrStaffActor -> HrView : Rà soát số liệu và nhấn Khóa kỳ công toàn công ty
+
+    HrView -> HrService : lockCompanyTimesheet(hrUserId: Long, periodId: Long)
+    activate HrService
+
+    HrService -> DeptConfirmEntity : areAllDepartmentsConfirmed(periodId: Long)
+    activate DeptConfirmEntity
+    DeptConfirmEntity --> HrService : return true
+    deactivate DeptConfirmEntity
+
+    HrService -> PeriodEntity : lock(hrUserId: Long, contentHash: String)
+    activate PeriodEntity
+    PeriodEntity --> HrService : return lockedPeriod: TimesheetPeriod
+    deactivate PeriodEntity
+
+    HrService -> AuditEntity : saveAuditLog(hrUserId: Long, action: "LOCK_TIMESHEET_PERIOD", entityId: Long)
+    activate AuditEntity
+    AuditEntity --> HrService : return logId: Long
+    deactivate AuditEntity
+
+    HrService --> HrView : return ActionResultDTO(success: true, lockedPeriod)
+    deactivate HrService
+
+    HrView --> HrStaffActor : Hiển thị thông báo khóa kỳ công toàn công ty thành công
+
+else Mở rộng 4a [<<Extend>> Trả lại bảng công phòng ban]
+    HrStaffActor -> HrView : Chọn phòng ban có sai lệch, nhập lý do và nhấn Trả lại bảng công
+
+    HrView -> HrService : rejectDepartmentTimesheet(hrUserId: Long, deptConfirmId: Long, reason: String)
+    activate HrService
+
+    HrService -> DeptConfirmEntity : rejectByHr(reason: String)
+    activate DeptConfirmEntity
+    DeptConfirmEntity --> HrService : return rejectedConfirmation: TimesheetDeptConfirmation
+    deactivate DeptConfirmEntity
+
+    HrService -> AuditEntity : saveAuditLog(hrUserId: Long, action: "REJECT_DEPT_TIMESHEET", entityId: Long)
+    activate AuditEntity
+    AuditEntity --> HrService : return logId: Long
+    deactivate AuditEntity
+
+    HrService --> HrView : return ActionResultDTO(success: true, rejectedConfirmation)
+    deactivate HrService
+
+    HrView --> HrStaffActor : Hiển thị thông báo đã trả lại bảng công phòng ban
+
+else Mở rộng 4a [<<Extend>> Tiếp nhận đơn muộn và mở điều chỉnh kỳ công]
+    HrStaffActor -> HrView : Chọn đơn bổ sung hợp lệ, nhập lý do và nhấn Mở điều chỉnh kỳ công
+
+    HrView -> HrService : reopenForPostPayrollRequest(hrUserId: Long, periodId: Long, requestId: Long, reason: String)
+    activate HrService
+
+    HrService -> RequestEntity : acceptPostPayrollRequest(requestId: Long, hrUserId: Long)
+    activate RequestEntity
+    RequestEntity --> HrService : return acceptedRequest: EmployeeRequest
+    deactivate RequestEntity
+
+    HrService -> PeriodEntity : reopenForAdjustment(reason: String)
+    activate PeriodEntity
+    PeriodEntity --> HrService : return reopenedPeriod: TimesheetPeriod
+    deactivate PeriodEntity
+
+    HrService -> AuditEntity : saveAuditLog(hrUserId: Long, action: "REOPEN_TIMESHEET_ADJUSTMENT", entityId: Long)
+    activate AuditEntity
+    AuditEntity --> HrService : return logId: Long
+    deactivate AuditEntity
+
+    HrService --> HrView : return ActionResultDTO(success: true, reopenedPeriod)
+    deactivate HrService
+
+    HrView --> HrStaffActor : Hiển thị thông báo tiếp nhận đơn muộn và mở điều chỉnh thành công
+
+else Nhánh 4b: Xác nhận bảng lương vòng Nhân sự
+    HrStaffActor -> HrView : Rà soát bảng lương kỳ và nhấn Xác nhận bảng lương vòng Nhân sự
+
+    HrView -> HrService : confirmPayrollByHr(hrUserId: Long, payrollRunId: Long)
+    activate HrService
+
+    HrService -> PayrollEntity : isVerifiedByChecker(payrollRunId: Long)
+    activate PayrollEntity
+    PayrollEntity --> HrService : return true
+    deactivate PayrollEntity
+
+    HrService -> PayrollEntity : confirmByHr(hrUserId: Long)
+    activate PayrollEntity
+    PayrollEntity --> HrService : return confirmedRun: PayrollRun
+    deactivate PayrollEntity
+
+    HrService -> AuditEntity : saveAuditLog(hrUserId: Long, action: "HR_CONFIRM_PAYROLL", entityId: Long)
+    activate AuditEntity
+    AuditEntity --> HrService : return logId: Long
+    deactivate AuditEntity
+
+    HrService --> HrView : return ActionResultDTO(success: true, confirmedRun)
+    deactivate HrService
+
+    HrView --> HrStaffActor : Hiển thị thông báo xác nhận bảng lương vòng Nhân sự thành công
+end
+
+deactivate HrView
+@enduml
