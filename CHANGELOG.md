@@ -1,5 +1,12 @@
 # Changelog
 
+2026-12-09 ; Documentation - Bổ sung tệp Sequence Diagram phê duyệt đơn từ phòng ban (`bao-cao-do-an/sequence-diagram/sd-05b-phe-duyet-don-tu-phong-ban.txt`)
+
+#### Mô tả:
+- Báo cáo đồ án (`bao-cao-do-an/sequence-diagram/`): thêm `sd-05b-phe-duyet-don-tu-phong-ban.txt` (mã PlantUML chuẩn BCE theo kịch bản chính bước 1 → 5, bỏ phần ngoại lệ, không có `title` và `note`).
+
+---
+
 2026-12-09 ; Documentation - Gộp thao tác liên tiếp trên màn hình trong `sd-05-phan-cong-ca-lam-viec.txt` (`bao-cao-do-an/sequence-diagram/`)
 
 #### Mô tả:

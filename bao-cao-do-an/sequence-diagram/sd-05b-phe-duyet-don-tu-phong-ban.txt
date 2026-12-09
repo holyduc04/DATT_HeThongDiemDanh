@@ -1,0 +1,99 @@
+@startuml
+autonumber
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+
+actor "Trưởng phòng" as ManagerActor
+boundary "RequestApprovalView" as ApprovalView
+control "RequestApprovalService" as ApprovalService
+control "DataScopeService" as ScopeService
+control "WorkDataSyncService" as SyncService
+control "NotificationService" as NotifyService
+entity "PermissionGrant" as PermEntity
+entity "EmployeeRequest" as RequestEntity
+entity "ApprovalDecision" as DecisionEntity
+entity "AuditLog" as AuditEntity
+
+' --- Bước 1 & 2: Truy cập Phê duyệt đơn từ, kiểm tra thẩm quyền phòng ban & hiển thị danh sách chờ duyệt ---
+ManagerActor -> ApprovalView : Truy cập phân hệ Quản lý phòng ban,\nchọn chức năng Phê duyệt đơn từ
+activate ApprovalView
+
+ApprovalView -> ApprovalService : getPendingRequests(managerId: Long, deptId: Long)
+activate ApprovalService
+
+ApprovalService -> ScopeService : verifyDepartmentScope(managerId: Long, deptId: Long)
+activate ScopeService
+
+ScopeService -> PermEntity : coversDepartment(deptId: Long)
+activate PermEntity
+PermEntity --> ScopeService : return true
+deactivate PermEntity
+
+ScopeService --> ApprovalService : return true
+deactivate ScopeService
+
+ApprovalService -> RequestEntity : findPendingByDepartment(deptId: Long)
+activate RequestEntity
+RequestEntity --> ApprovalService : return pendingList: List<EmployeeRequest>
+deactivate RequestEntity
+
+ApprovalService --> ApprovalView : return pendingDTOs: List<RequestSummaryDTO>
+deactivate ApprovalService
+
+ApprovalView --> ManagerActor : Hiển thị danh sách đơn từ đang chờ duyệt của phòng ban
+
+' --- Bước 3: Chọn một đơn từ để xem chi tiết ---
+ManagerActor -> ApprovalView : Chọn một đơn từ để xem chi tiết
+
+ApprovalView -> ApprovalService : getRequestDetail(managerId: Long, requestId: Long)
+activate ApprovalService
+
+ApprovalService -> RequestEntity : findById(requestId: Long)
+activate RequestEntity
+RequestEntity --> ApprovalService : return request: EmployeeRequest
+deactivate RequestEntity
+
+ApprovalService --> ApprovalView : return detailDTO: RequestDetailDTO
+deactivate ApprovalService
+
+ApprovalView --> ManagerActor : Hiển thị chi tiết đơn từ (loại đơn, thời gian, lý do, minh chứng)
+
+' --- Bước 4 & 5: Xử lý quyết định, cập nhật CSDL, đồng bộ công/phép/ca, ghi AuditLog & thông báo ---
+ManagerActor -> ApprovalView : Chọn Phê duyệt, Từ chối (nhập lý do) hoặc\nYêu cầu bổ sung minh chứng (nhập nội dung) và xác nhận
+
+ApprovalView -> ApprovalService : processDecision(managerId: Long, requestId: Long, decision: Enum, reason: String)
+activate ApprovalService
+
+ApprovalService -> RequestEntity : updateStatus(requestId: Long, newStatus: Enum)
+activate RequestEntity
+RequestEntity --> ApprovalService : return updatedRequest: EmployeeRequest
+deactivate RequestEntity
+
+ApprovalService -> DecisionEntity : saveDecision(requestId: Long, approverId: Long, decision: Enum, reason: String)
+activate DecisionEntity
+DecisionEntity --> ApprovalService : return decisionId: Long
+deactivate DecisionEntity
+
+opt decision == APPROVED [Đồng bộ dữ liệu công, quỹ phép và lịch ca liên quan]
+    ApprovalService -> SyncService : syncRelatedWorkData(updatedRequest: EmployeeRequest)
+    activate SyncService
+    SyncService --> ApprovalService : return true
+    deactivate SyncService
+end
+
+ApprovalService -> AuditEntity : saveAuditLog(managerId: Long, action: String, entityId: Long)
+activate AuditEntity
+AuditEntity --> ApprovalService : return logId: Long
+deactivate AuditEntity
+
+ApprovalService -> NotifyService : notifyEmployeeDecision(employeeId: Long, requestId: Long, decision: Enum)
+activate NotifyService
+NotifyService --> ApprovalService : return true
+deactivate NotifyService
+
+ApprovalService --> ApprovalView : return ApprovalResultDTO(success: true, updatedRequest)
+deactivate ApprovalService
+
+ApprovalView --> ManagerActor : Hiển thị thông báo xử lý đơn từ thành công
+deactivate ApprovalView
+@enduml
