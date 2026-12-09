@@ -1,0 +1,199 @@
+@startuml
+autonumber
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+
+actor "Quản trị viên" as AdminActor
+boundary "SystemAdminView" as AdminView
+control "SystemAdminService" as AdminService
+control "RbacService" as RbacService
+control "SystemMonitoringService" as MonitorService
+entity "PermissionGrant" as PermEntity
+entity "Branch" as BranchEntity
+entity "Department" as DeptEntity
+entity "User" as UserEntity
+entity "SystemRole" as RoleEntity
+entity "CalendarException" as CalendarEntity
+entity "SystemMetadata" as MetadataEntity
+entity "AuditLog" as AuditEntity
+
+' --- Bước 1 & 2: Truy cập Quản trị hệ thống, kiểm tra thẩm quyền quản trị viên & hiển thị bảng điều khiển ---
+AdminActor -> AdminView : Truy cập phân hệ Quản trị hệ thống trên giao diện trang chủ
+activate AdminView
+
+AdminView -> AdminService : openAdminDashboard(adminId: Long)
+activate AdminService
+
+AdminService -> RbacService : verifyAdminDomainPermission(adminId: Long)
+activate RbacService
+
+RbacService -> PermEntity : hasAdminRoleAndTechScope(adminId: Long)
+activate PermEntity
+PermEntity --> RbacService : return true
+deactivate PermEntity
+
+RbacService --> AdminService : return true
+deactivate RbacService
+
+AdminService --> AdminView : return AdminDashboardDTO(modules)
+deactivate AdminService
+
+AdminView --> AdminActor : Hiển thị bảng điều khiển Quản trị hệ thống\n(Tổ chức & GPS, Tài khoản, Vai trò, Ngày lễ & AI, Giám sát & Kiểm toán)
+
+' --- Bước 3 & 4: Xử lý theo nhánh chức năng quản trị được chọn ---
+alt Nhánh 3a: Quản lý chi nhánh, GPS và phòng ban
+    AdminActor -> AdminView : Thêm/sửa chi nhánh, thiết lập tọa độ GPS & bán kính\nhoặc cập nhật cây phòng ban, chức danh và nhấn Lưu
+
+    AdminView -> AdminService : saveOrganizationAndGps(adminId: Long, orgDTO: OrganizationConfigDTO)
+    activate AdminService
+
+    AdminService -> AdminService : validateOrgAndGeofence(orgDTO: OrganizationConfigDTO)
+
+    AdminService -> BranchEntity : saveBranchAndGeofence(orgDTO.branchConfig)
+    activate BranchEntity
+    BranchEntity --> AdminService : return savedBranch: Branch
+    deactivate BranchEntity
+
+    AdminService -> DeptEntity : saveDepartmentTree(orgDTO.departmentConfig)
+    activate DeptEntity
+    DeptEntity --> AdminService : return savedDept: Department
+    deactivate DeptEntity
+
+    AdminService -> AuditEntity : saveAuditLog(adminId: Long, action: "UPDATE_ORG_AND_GPS", entityId: Long)
+    activate AuditEntity
+    AuditEntity --> AdminService : return logId: Long
+    deactivate AuditEntity
+
+    AdminService --> AdminView : return ActionResultDTO(success: true)
+    deactivate AdminService
+
+    AdminView --> AdminActor : Hiển thị thông báo lưu cấu hình tổ chức & GPS thành công
+
+else Nhánh 3b: Quản lý tài khoản người dùng
+    AdminActor -> AdminView : Tạo mới/cập nhật tài khoản, gán vai trò & Domain phòng ban\n(hoặc khóa/mở khóa, đặt lại mật khẩu) và nhấn Lưu
+
+    AdminView -> AdminService : saveOrUpdateAccount(adminId: Long, accountDTO: AccountConfigDTO)
+    activate AdminService
+
+    AdminService -> UserEntity : existsDuplicateUsernameOrEmail(accountDTO.email)
+    activate UserEntity
+    UserEntity --> AdminService : return false
+    deactivate UserEntity
+
+    AdminService -> UserEntity : saveOrResetAccount(accountDTO: AccountConfigDTO)
+    activate UserEntity
+    UserEntity --> AdminService : return savedUser: User
+    deactivate UserEntity
+
+    AdminService -> PermEntity : syncEffectiveGrants(userId: Long, roleIds: Set<Long>, deptId: Long)
+    activate PermEntity
+    PermEntity --> AdminService : return true
+    deactivate PermEntity
+
+    AdminService -> AuditEntity : saveAuditLog(adminId: Long, action: "MANAGE_USER_ACCOUNT", entityId: Long)
+    activate AuditEntity
+    AuditEntity --> AdminService : return logId: Long
+    deactivate AuditEntity
+
+    AdminService --> AdminView : return ActionResultDTO(success: true, savedUser)
+    deactivate AdminService
+
+    AdminView --> AdminActor : Hiển thị thông báo lưu tài khoản người dùng thành công
+
+else Nhánh 3c: Quản lý vai trò và phân quyền
+    AdminActor -> AdminView : Cấu hình bộ quyền cơ bản/chuyên môn, phạm vi dữ liệu\ntheo Domain cho từng vai trò và nhấn Lưu
+
+    AdminView -> AdminService : saveRoleAndDomainPermissions(adminId: Long, rbacDTO: RolePermissionDTO)
+    activate AdminService
+
+    AdminService -> AdminService : verifySeparationOfDuties(rbacDTO: RolePermissionDTO)
+
+    AdminService -> RoleEntity : saveRoleAndPermissions(rbacDTO: RolePermissionDTO)
+    activate RoleEntity
+    RoleEntity --> AdminService : return savedRole: SystemRole
+    deactivate RoleEntity
+
+    AdminService -> PermEntity : rebuildGrantsByRole(roleId: Long)
+    activate PermEntity
+    PermEntity --> AdminService : return true
+    deactivate PermEntity
+
+    AdminService -> AuditEntity : saveAuditLog(adminId: Long, action: "UPDATE_ROLE_PERMISSIONS", entityId: Long)
+    activate AuditEntity
+    AuditEntity --> AdminService : return logId: Long
+    deactivate AuditEntity
+
+    AdminService --> AdminView : return ActionResultDTO(success: true, savedRole)
+    deactivate AdminService
+
+    AdminView --> AdminActor : Hiển thị thông báo lưu cấu hình phân quyền thành công
+
+else Nhánh 3d: Cấu hình ngày lễ và tham số AI khuôn mặt
+    AdminActor -> AdminView : Thiết lập lịch nghỉ lễ/làm bù hoặc điều chỉnh ngưỡng AI\n(tùy chọn: khôi phục tham số mặc định) và nhấn Lưu
+
+    AdminView -> AdminService : saveCalendarAndAiConfig(adminId: Long, configDTO: SystemConfigDTO)
+    activate AdminService
+
+    AdminService -> AdminService : validateCalendarAndAiParams(configDTO: SystemConfigDTO)
+
+    AdminService -> CalendarEntity : saveCalendarException(configDTO.calendarConfig)
+    activate CalendarEntity
+    CalendarEntity --> AdminService : return savedCalendar: CalendarException
+    deactivate CalendarEntity
+
+    AdminService -> MetadataEntity : saveOrRestoreAiThreshold(configDTO.aiThresholdConfig)
+    activate MetadataEntity
+    MetadataEntity --> AdminService : return savedMetadata: SystemMetadata
+    deactivate MetadataEntity
+
+    AdminService -> AuditEntity : saveAuditLog(adminId: Long, action: "UPDATE_CALENDAR_AI_CONFIG", entityId: Long)
+    activate AuditEntity
+    AuditEntity --> AdminService : return logId: Long
+    deactivate AuditEntity
+
+    AdminService --> AdminView : return ActionResultDTO(success: true)
+    deactivate AdminService
+
+    AdminView --> AdminActor : Hiển thị thông báo lưu cấu hình ngày lễ & AI thành công
+
+else Nhánh 3e: Giám sát vận hành và tra cứu kiểm toán
+    AdminActor -> AdminView : Xem trạng thái vận hành hệ thống hoặc lọc/tra cứu\nnhật ký kiểm toán theo thời gian, đối tượng
+
+    AdminView -> AdminService : getSystemHealthAndAuditLogs(adminId: Long, filter: AuditFilterDTO)
+    activate AdminService
+
+    AdminService -> MonitorService : checkServicesHealth()
+    activate MonitorService
+    MonitorService --> AdminService : return healthStatus: SystemHealthDTO
+    deactivate MonitorService
+
+    AdminService -> AuditEntity : searchAuditLogs(filter: AuditFilterDTO)
+    activate AuditEntity
+    AuditEntity --> AdminService : return auditLogs: List<AuditLog>
+    deactivate AuditEntity
+
+    AdminService --> AdminView : return MonitoringAuditDTO(healthStatus, auditLogs)
+    deactivate AdminService
+
+    AdminView --> AdminActor : Hiển thị trạng thái vận hành và danh sách nhật ký kiểm toán
+
+    opt Quản trị viên chọn xuất tệp nhật ký kiểm toán
+        AdminActor -> AdminView : Chọn Xuất tệp nhật ký kiểm toán (Excel/CSV)
+
+        AdminView -> AdminService : exportAuditLogs(adminId: Long, filter: AuditFilterDTO, format: Enum)
+        activate AdminService
+
+        AdminService -> MonitorService : exportAuditLogsFile(filter: AuditFilterDTO, format: Enum)
+        activate MonitorService
+        MonitorService --> AdminService : return exportFile: ByteArray
+        deactivate MonitorService
+
+        AdminService --> AdminView : return ReportFileDTO(fileName, exportFile)
+        deactivate AdminService
+
+        AdminView --> AdminActor : Tải xuống tệp nhật ký kiểm toán
+    end
+end
+
+deactivate AdminView
+@enduml

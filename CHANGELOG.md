@@ -1,5 +1,12 @@
 # Changelog
 
+2026-12-09 ; Documentation - Bổ sung tệp Sequence Diagram quản trị hệ thống (`bao-cao-do-an/sequence-diagram/sd-13-quan-tri-he-thong.txt`)
+
+#### Mô tả:
+- Báo cáo đồ án (`bao-cao-do-an/sequence-diagram/`): thêm `sd-13-quan-tri-he-thong.txt` (mã PlantUML chuẩn BCE theo kịch bản chính bước 1 → 4 gồm 5 nhánh `alt` 3a–3e và khối `opt` xuất tệp kiểm toán, bỏ phần ngoại lệ, không có `title` và `note`).
+
+---
+
 2026-12-09 ; Documentation - Bổ sung tệp Sequence Diagram phê duyệt bảng lương và ký duyệt lệnh chi (`bao-cao-do-an/sequence-diagram/sd-11-phe-duyet-bang-luong-va-ky-duyet-lenh-chi.txt`)
 
 #### Mô tả:
