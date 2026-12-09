@@ -1,8 +1,5 @@
 @startuml
-skinparam linetype ortho
-skinparam classAttributeIconSize 0
 
-' === Cụm 1: Tổ chức, Nhân sự và Phân quyền ===
 class Branch {
   - id: Long
   - branchCode: String
@@ -141,7 +138,6 @@ class PermissionGrant {
   + revoke(): void
 }
 
-' === Cụm 2: Lịch làm việc, Ca kíp và Ngày lễ ===
 class Shift {
   - id: Long
   - shiftCode: String
@@ -192,7 +188,6 @@ class CalendarException {
   + isPublicHoliday(): Boolean
 }
 
-' === Cụm 3: Chấm công và Bảng công kỳ ===
 class Attendance {
   - id: Long
   - workDate: LocalDate
@@ -265,7 +260,6 @@ class TimesheetLine {
   + hasUnpaidAbsence(): Boolean
 }
 
-' === Cụm 4: Đơn từ, Phê duyệt và Quỹ phép năm ===
 class LeaveType {
   - id: Long
   - typeCode: String
@@ -329,7 +323,6 @@ class ApprovalDecision {
   + isApproved(): Boolean
 }
 
-' === Cụm 5: Tiền lương, Bảo hiểm, Tạm ứng và Lệnh chi ===
 class CompensationRule {
   - id: Long
   - ruleType: Enum
@@ -463,7 +456,6 @@ class DisbursementItem {
   + isRecoveryItem(): Boolean
 }
 
-' === Cụm 6: Quy chế nội bộ và Trợ lý ảo Chatbot ===
 class Policy {
   - id: Long
   - title: String
@@ -530,7 +522,6 @@ class ChatbotActionJob {
   + markCompleted(requestId: Long): void
 }
 
-' === Cụm 7: Cấu hình hệ thống và Nhật ký kiểm toán ===
 class SystemMetadata {
   - id: Long
   - configGroup: String
@@ -557,84 +548,76 @@ class AuditLog {
   + matchesEntity(name: String, id: Long): Boolean
 }
 
-' === MỐI QUAN HỆ GIỮA CÁC LỚP (65 quan hệ) ===
-' Cụm 1: Tổ chức, Nhân sự và Phân quyền
-Branch "1" o-- "0..*" Department : chứa >
-Branch "0..1" -- "0..*" Branch : quản lý chi nhánh con >
-Department "0..1" -- "0..*" Department : quản lý phòng con >
-Branch "1" o-- "0..*" User : có nhân sự >
-Department "0..1" o-- "0..*" User : gồm nhân viên >
-JobTitle "0..1" -- "0..*" User : gán cho >
-User "1" *-- "0..*" ContractSalaryVersion : có lịch sử lương >
-User "1" *-- "0..*" UserRole : nắm giữ >
-SystemRole "1" -- "0..*" UserRole : được gán trong >
-SystemRole "1" *-- "0..*" RolePermission : cấu hình >
-Permission "1" -- "0..*" RolePermission : xuất hiện trong >
-Permission "1" -- "0..*" DomainPermission : ánh xạ vào >
-User "1" *-- "0..*" PermissionGrant : sở hữu >
-Permission "1" -- "0..*" PermissionGrant : được cấp trong >
-Branch "0..1" -- "0..*" PermissionGrant : giới hạn chi nhánh >
-Department "0..1" -- "0..*" PermissionGrant : giới hạn phòng ban >
+Branch "1" o-- "0..*" Department : chứa
+Branch "0..1" -- "0..*" Branch : quản lý chi nhánh con
+Department "0..1" -- "0..*" Department : quản lý phòng con
+Branch "1" o-- "0..*" User : có nhân sự
+Department "0..1" o-- "0..*" User : gồm nhân viên
+JobTitle "0..1" -- "0..*" User : gán cho
+User "1" *-- "0..*" ContractSalaryVersion : có lịch sử lương
+User "1" *-- "0..*" UserRole : nắm giữ
+SystemRole "1" -- "0..*" UserRole : được gán trong
+SystemRole "1" *-- "0..*" RolePermission : cấu hình
+Permission "1" -- "0..*" RolePermission : xuất hiện trong
+Permission "1" -- "0..*" DomainPermission : ánh xạ vào
+User "1" *-- "0..*" PermissionGrant : sở hữu
+Permission "1" -- "0..*" PermissionGrant : được cấp trong
+Branch "0..1" -- "0..*" PermissionGrant : giới hạn chi nhánh
+Department "0..1" -- "0..*" PermissionGrant : giới hạn phòng ban
 
-' Cụm 2: Lịch làm việc, Ca kíp và Ngày lễ
-Department "1" *-- "0..*" DepartmentShiftCapacity : đặt định biên >
-Shift "1" -- "0..*" DepartmentShiftCapacity : giới hạn suất trong >
-User "1" -- "0..*" UserShiftSchedule : có lịch làm việc >
-Shift "1" -- "0..*" UserShiftSchedule : áp dụng cho >
-Department "1" -- "0..*" UserShiftSchedule : ghi nhận phân ca >
-Policy "0..1" -- "0..*" CalendarException : ban hành >
+Department "1" *-- "0..*" DepartmentShiftCapacity : đặt định biên
+Shift "1" -- "0..*" DepartmentShiftCapacity : giới hạn suất trong
+User "1" -- "0..*" UserShiftSchedule : có lịch làm việc
+Shift "1" -- "0..*" UserShiftSchedule : áp dụng cho
+Department "1" -- "0..*" UserShiftSchedule : ghi nhận phân ca
+Policy "0..1" -- "0..*" CalendarException : ban hành
 
-' Cụm 3: Chấm công và Bảng công kỳ
-User "1" -- "0..*" Attendance : thực hiện chấm công >
-Shift "0..1" -- "0..*" Attendance : áp dụng cho >
-Attendance "1" *-- "0..*" AttendanceLog : ghi nhận lượt quẹt >
-Branch "0..1" -- "0..*" AttendanceLog : xác định vị trí quẹt tại >
-TimesheetPeriod "1" *-- "0..*" TimesheetDeptConfirmation : gồm xác nhận phòng >
-TimesheetPeriod "1" *-- "0..*" TimesheetLine : tổng hợp dòng công >
-Department "1" -- "0..*" TimesheetDeptConfirmation : xác nhận công trong >
-User "1" -- "0..*" TimesheetLine : có tổng hợp công >
-Department "1" -- "0..*" TimesheetLine : chụp phòng ban trong >
+User "1" -- "0..*" Attendance : thực hiện chấm công
+Shift "0..1" -- "0..*" Attendance : áp dụng cho
+Attendance "1" *-- "0..*" AttendanceLog : ghi nhận lượt quẹt
+Branch "0..1" -- "0..*" AttendanceLog : xác định vị trí quẹt tại
+TimesheetPeriod "1" *-- "0..*" TimesheetDeptConfirmation : gồm xác nhận phòng
+TimesheetPeriod "1" *-- "0..*" TimesheetLine : tổng hợp dòng công
+Department "1" -- "0..*" TimesheetDeptConfirmation : xác nhận công trong
+User "1" -- "0..*" TimesheetLine : có tổng hợp công
+Department "1" -- "0..*" TimesheetLine : chụp phòng ban trong
 
-' Cụm 4: Đơn từ, Phê duyệt và Quỹ phép năm
-User "1" -- "0..*" AnnualLeavePeriod : sở hữu quỹ phép >
-User "1" -- "0..*" EmployeeRequest : gửi đơn từ >
-LeaveType "0..1" -- "0..*" EmployeeRequest : phân loại chế độ cho >
-Attendance "0..1" -- "0..*" EmployeeRequest : đối chiếu giải trình trong >
-EmployeeRequest "1" *-- "0..*" LeaveRequestDay : phân bổ ngày nghỉ >
-AnnualLeavePeriod "0..1" -- "0..*" LeaveRequestDay : khấu trừ quỹ qua >
-EmployeeRequest "1" *-- "0..*" ApprovalDecision : ghi nhận duyệt >
-User "1" -- "0..*" ApprovalDecision : thực hiện phê duyệt >
+User "1" -- "0..*" AnnualLeavePeriod : sở hữu quỹ phép
+User "1" -- "0..*" EmployeeRequest : gửi đơn từ
+LeaveType "0..1" -- "0..*" EmployeeRequest : phân loại chế độ cho
+Attendance "0..1" -- "0..*" EmployeeRequest : đối chiếu giải trình trong
+EmployeeRequest "1" *-- "0..*" LeaveRequestDay : phân bổ ngày nghỉ
+AnnualLeavePeriod "0..1" -- "0..*" LeaveRequestDay : khấu trừ quỹ qua
+EmployeeRequest "1" *-- "0..*" ApprovalDecision : ghi nhận duyệt
+User "1" -- "0..*" ApprovalDecision : thực hiện phê duyệt
 
-' Cụm 5: Tiền lương, Bảo hiểm, Tạm ứng và Lệnh chi
-Branch "0..1" -- "0..*" CompensationRule : áp dụng lương vùng cho >
-SystemRole "0..1" -- "0..*" CompensationRule : áp dụng khung lương, phụ cấp cho >
-Policy "0..1" -- "0..*" CompensationRule : ban hành căn cứ >
-User "1" -- "0..*" InsuranceEnrollment : đăng ký bảo hiểm >
-TimesheetPeriod "1" -- "0..*" PayrollRun : cung cấp kỳ công cho >
-PayrollRun "0..1" -- "0..*" PayrollRun : làm kỳ gốc điều chỉnh cho >
-PayrollRun "1" *-- "0..*" PayrollLine : chứa phiếu lương >
-User "1" -- "0..*" PayrollLine : nhận phiếu lương >
-ContractSalaryVersion "1" -- "0..*" PayrollLine : cấp căn cứ lương cho >
-User "1" -- "0..*" SalaryAdvance : đề nghị tạm ứng >
-CompensationRule "1" -- "0..*" SalaryAdvance : giới hạn hạn mức cho >
-PayrollRun "0..1" -- "0..*" BankDisbursementOrder : phát sinh lệnh chi >
-BankDisbursementOrder "1" *-- "0..*" DisbursementItem : gồm khoản chi >
-User "1" -- "0..*" DisbursementItem : là người thụ hưởng >
-PayrollLine "0..1" -- "0..*" DisbursementItem : tất toán qua >
-SalaryAdvance "0..1" -- "0..*" DisbursementItem : giải ngân qua >
+Branch "0..1" -- "0..*" CompensationRule : áp dụng lương vùng cho
+SystemRole "0..1" -- "0..*" CompensationRule : áp dụng khung lương và phụ cấp cho
+Policy "0..1" -- "0..*" CompensationRule : ban hành căn cứ
+User "1" -- "0..*" InsuranceEnrollment : đăng ký bảo hiểm
+TimesheetPeriod "1" -- "0..*" PayrollRun : cung cấp kỳ công cho
+PayrollRun "0..1" -- "0..*" PayrollRun : làm kỳ gốc điều chỉnh cho
+PayrollRun "1" *-- "0..*" PayrollLine : chứa phiếu lương
+User "1" -- "0..*" PayrollLine : nhận phiếu lương
+ContractSalaryVersion "1" -- "0..*" PayrollLine : cấp căn cứ lương cho
+User "1" -- "0..*" SalaryAdvance : đề nghị tạm ứng
+CompensationRule "1" -- "0..*" SalaryAdvance : giới hạn hạn mức cho
+PayrollRun "0..1" -- "0..*" BankDisbursementOrder : phát sinh lệnh chi
+BankDisbursementOrder "1" *-- "0..*" DisbursementItem : gồm khoản chi
+User "1" -- "0..*" DisbursementItem : là người thụ hưởng
+PayrollLine "0..1" -- "0..*" DisbursementItem : tất toán qua
+SalaryAdvance "0..1" -- "0..*" DisbursementItem : giải ngân qua
 
-' Cụm 6: Quy chế nội bộ và Trợ lý ảo Chatbot
-Department "0..1" -- "0..*" Policy : giới hạn phòng xem >
-Permission "0..1" -- "0..*" Policy : yêu cầu quyền xem >
-User "1" -- "0..*" Policy : soạn thảo >
-Policy "1" *-- "0..*" PolicyKnowledgeChunk : phân mảnh tri thức >
-PolicyKnowledgeChunk "0..1" -- "0..*" PolicyKnowledgeChunk : thay thế lát cắt cũ >
-User "1" *-- "0..*" ChatConversation : sở hữu phiên hội thoại >
-ChatConversation "1" *-- "0..*" ChatTurn : gồm lượt hỏi đáp >
-User "1" -- "0..*" ChatbotActionJob : khởi tạo tác vụ >
-ChatbotActionJob "0..*" -- "0..1" EmployeeRequest : tạo kết quả đơn >
+Department "0..1" -- "0..*" Policy : giới hạn phòng xem
+Permission "0..1" -- "0..*" Policy : yêu cầu quyền xem
+User "1" -- "0..*" Policy : soạn thảo
+Policy "1" *-- "0..*" PolicyKnowledgeChunk : phân mảnh tri thức
+PolicyKnowledgeChunk "0..1" -- "0..*" PolicyKnowledgeChunk : thay thế lát cắt cũ
+User "1" *-- "0..*" ChatConversation : sở hữu phiên hội thoại
+ChatConversation "1" *-- "0..*" ChatTurn : gồm lượt hỏi đáp
+User "1" -- "0..*" ChatbotActionJob : khởi tạo tác vụ
+ChatbotActionJob "0..*" -- "0..1" EmployeeRequest : tạo kết quả đơn
 
-' Cụm 7: Cấu hình hệ thống và Nhật ký kiểm toán
-User "0..1" -- "0..*" AuditLog : thực hiện thao tác >
+User "0..1" -- "0..*" AuditLog : thực hiện thao tác
 
 @enduml

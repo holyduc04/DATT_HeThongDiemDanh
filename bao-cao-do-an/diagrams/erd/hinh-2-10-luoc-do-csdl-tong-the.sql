@@ -20,8 +20,7 @@ CREATE TABLE `branches` (
   `status` VARCHAR(30) NOT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_branches_branch_code` (`branch_code`),
-  CONSTRAINT `fk_branches_parent_id` FOREIGN KEY (`parent_id`) REFERENCES `branches` (`id`),
-  CONSTRAINT `fk_branches_manager_id` FOREIGN KEY (`manager_id`) REFERENCES `users` (`id`)
+  CONSTRAINT `fk_branches_parent_id` FOREIGN KEY (`parent_id`) REFERENCES `branches` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `departments` (
@@ -37,8 +36,7 @@ CREATE TABLE `departments` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_departments_department_code` (`department_code`),
   CONSTRAINT `fk_departments_branch_id` FOREIGN KEY (`branch_id`) REFERENCES `branches` (`id`),
-  CONSTRAINT `fk_departments_parent_id` FOREIGN KEY (`parent_id`) REFERENCES `departments` (`id`),
-  CONSTRAINT `fk_departments_manager_id` FOREIGN KEY (`manager_id`) REFERENCES `users` (`id`)
+  CONSTRAINT `fk_departments_parent_id` FOREIGN KEY (`parent_id`) REFERENCES `departments` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `job_titles` (
@@ -71,7 +69,7 @@ CREATE TABLE `users` (
   `bank_account_name` VARCHAR(255),
   `bank_name` VARCHAR(255),
   `bank_bin` VARCHAR(20),
-  `branch_id` BIGINT,
+  `branch_id` BIGINT NOT NULL,
   `department_id` BIGINT,
   `job_title_id` BIGINT,
   PRIMARY KEY (`id`),
@@ -95,11 +93,8 @@ CREATE TABLE `contract_salary_versions` (
   `proposed_by` BIGINT,
   `approved_by` BIGINT,
   `approved_at` DATETIME,
-  `created_at` TIMESTAMP,
   PRIMARY KEY (`id`),
-  CONSTRAINT `fk_contract_salary_versions_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`),
-  CONSTRAINT `fk_contract_salary_versions_proposed_by` FOREIGN KEY (`proposed_by`) REFERENCES `users` (`id`),
-  CONSTRAINT `fk_contract_salary_versions_approved_by` FOREIGN KEY (`approved_by`) REFERENCES `users` (`id`)
+  CONSTRAINT `fk_contract_salary_versions_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `system_roles` (
@@ -218,7 +213,6 @@ CREATE TABLE `user_shift_schedules` (
   UNIQUE KEY `uk_user_shift_schedules_shift_id` (`shift_id`),
   UNIQUE KEY `uk_user_shift_schedules_schedule_date` (`schedule_date`),
   CONSTRAINT `fk_user_shift_schedules_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`),
-  CONSTRAINT `fk_user_shift_schedules_assigned_by` FOREIGN KEY (`assigned_by`) REFERENCES `users` (`id`),
   CONSTRAINT `fk_user_shift_schedules_shift_id` FOREIGN KEY (`shift_id`) REFERENCES `shifts` (`id`),
   CONSTRAINT `fk_user_shift_schedules_department_id` FOREIGN KEY (`department_id`) REFERENCES `departments` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -287,8 +281,7 @@ CREATE TABLE `timesheet_periods` (
   `reopen_reason` VARCHAR(500),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_timesheet_periods_year` (`year`),
-  UNIQUE KEY `uk_timesheet_periods_month` (`month`),
-  CONSTRAINT `fk_timesheet_periods_locked_by` FOREIGN KEY (`locked_by`) REFERENCES `users` (`id`)
+  UNIQUE KEY `uk_timesheet_periods_month` (`month`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `timesheet_dept_confirmations` (
@@ -305,8 +298,7 @@ CREATE TABLE `timesheet_dept_confirmations` (
   UNIQUE KEY `uk_timesheet_dept_confirmations_revision_number` (`revision_number`),
   UNIQUE KEY `uk_timesheet_dept_confirmations_department_id` (`department_id`),
   CONSTRAINT `fk_timesheet_dept_confirmations_period_id` FOREIGN KEY (`period_id`) REFERENCES `timesheet_periods` (`id`),
-  CONSTRAINT `fk_timesheet_dept_confirmations_department_id` FOREIGN KEY (`department_id`) REFERENCES `departments` (`id`),
-  CONSTRAINT `fk_timesheet_dept_confirmations_confirmed_by` FOREIGN KEY (`confirmed_by`) REFERENCES `users` (`id`)
+  CONSTRAINT `fk_timesheet_dept_confirmations_department_id` FOREIGN KEY (`department_id`) REFERENCES `departments` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `timesheet_lines` (
@@ -363,8 +355,7 @@ CREATE TABLE `annual_leave_periods` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_annual_leave_periods_user_id` (`user_id`),
   UNIQUE KEY `uk_annual_leave_periods_leave_year` (`leave_year`),
-  CONSTRAINT `fk_annual_leave_periods_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`),
-  CONSTRAINT `fk_annual_leave_periods_certified_by` FOREIGN KEY (`certified_by`) REFERENCES `users` (`id`)
+  CONSTRAINT `fk_annual_leave_periods_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `employee_requests` (
@@ -433,8 +424,7 @@ CREATE TABLE `compensation_rules` (
   PRIMARY KEY (`id`),
   CONSTRAINT `fk_compensation_rules_branch_id` FOREIGN KEY (`branch_id`) REFERENCES `branches` (`id`),
   CONSTRAINT `fk_compensation_rules_role_id` FOREIGN KEY (`role_id`) REFERENCES `system_roles` (`id`),
-  CONSTRAINT `fk_compensation_rules_source_policy_id` FOREIGN KEY (`source_policy_id`) REFERENCES `policies` (`id`),
-  CONSTRAINT `fk_compensation_rules_approved_by` FOREIGN KEY (`approved_by`) REFERENCES `users` (`id`)
+  CONSTRAINT `fk_compensation_rules_source_policy_id` FOREIGN KEY (`source_policy_id`) REFERENCES `policies` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `insurance_enrollments` (
@@ -455,8 +445,7 @@ CREATE TABLE `insurance_enrollments` (
   `status` ENUM('PENDING','ACTIVE','INACTIVE','REJECTED') NOT NULL,
   `approved_by` BIGINT,
   PRIMARY KEY (`id`),
-  CONSTRAINT `fk_insurance_enrollments_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`),
-  CONSTRAINT `fk_insurance_enrollments_approved_by` FOREIGN KEY (`approved_by`) REFERENCES `users` (`id`)
+  CONSTRAINT `fk_insurance_enrollments_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `payroll_runs` (
@@ -482,11 +471,7 @@ CREATE TABLE `payroll_runs` (
   UNIQUE KEY `uk_payroll_runs_run_type` (`run_type`),
   UNIQUE KEY `uk_payroll_runs_run_no` (`run_no`),
   CONSTRAINT `fk_payroll_runs_timesheet_period_id` FOREIGN KEY (`timesheet_period_id`) REFERENCES `timesheet_periods` (`id`),
-  CONSTRAINT `fk_payroll_runs_base_run_id` FOREIGN KEY (`base_run_id`) REFERENCES `payroll_runs` (`id`),
-  CONSTRAINT `fk_payroll_runs_maker_id` FOREIGN KEY (`maker_id`) REFERENCES `users` (`id`),
-  CONSTRAINT `fk_payroll_runs_checker_id` FOREIGN KEY (`checker_id`) REFERENCES `users` (`id`),
-  CONSTRAINT `fk_payroll_runs_hr_confirmer_id` FOREIGN KEY (`hr_confirmer_id`) REFERENCES `users` (`id`),
-  CONSTRAINT `fk_payroll_runs_approver_id` FOREIGN KEY (`approver_id`) REFERENCES `users` (`id`)
+  CONSTRAINT `fk_payroll_runs_base_run_id` FOREIGN KEY (`base_run_id`) REFERENCES `payroll_runs` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `payroll_lines` (
@@ -530,8 +515,7 @@ CREATE TABLE `salary_advances` (
   `created_at` TIMESTAMP NOT NULL,
   PRIMARY KEY (`id`),
   CONSTRAINT `fk_salary_advances_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`),
-  CONSTRAINT `fk_salary_advances_rule_id` FOREIGN KEY (`rule_id`) REFERENCES `compensation_rules` (`id`),
-  CONSTRAINT `fk_salary_advances_approved_by` FOREIGN KEY (`approved_by`) REFERENCES `users` (`id`)
+  CONSTRAINT `fk_salary_advances_rule_id` FOREIGN KEY (`rule_id`) REFERENCES `compensation_rules` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `bank_disbursement_orders` (
@@ -551,9 +535,7 @@ CREATE TABLE `bank_disbursement_orders` (
   `created_at` TIMESTAMP NOT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_bank_disbursement_orders_order_code` (`order_code`),
-  CONSTRAINT `fk_bank_disbursement_orders_payroll_run_id` FOREIGN KEY (`payroll_run_id`) REFERENCES `payroll_runs` (`id`),
-  CONSTRAINT `fk_bank_disbursement_orders_created_by` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`),
-  CONSTRAINT `fk_bank_disbursement_orders_signed_by` FOREIGN KEY (`signed_by`) REFERENCES `users` (`id`)
+  CONSTRAINT `fk_bank_disbursement_orders_payroll_run_id` FOREIGN KEY (`payroll_run_id`) REFERENCES `payroll_runs` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `disbursement_items` (
@@ -584,8 +566,7 @@ CREATE TABLE `disbursement_items` (
   CONSTRAINT `fk_disbursement_items_order_id` FOREIGN KEY (`order_id`) REFERENCES `bank_disbursement_orders` (`id`),
   CONSTRAINT `fk_disbursement_items_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`),
   CONSTRAINT `fk_disbursement_items_payroll_line_id` FOREIGN KEY (`payroll_line_id`) REFERENCES `payroll_lines` (`id`),
-  CONSTRAINT `fk_disbursement_items_salary_advance_id` FOREIGN KEY (`salary_advance_id`) REFERENCES `salary_advances` (`id`),
-  CONSTRAINT `fk_disbursement_items_reconciled_by` FOREIGN KEY (`reconciled_by`) REFERENCES `users` (`id`)
+  CONSTRAINT `fk_disbursement_items_salary_advance_id` FOREIGN KEY (`salary_advance_id`) REFERENCES `salary_advances` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `policies` (
@@ -609,8 +590,7 @@ CREATE TABLE `policies` (
   PRIMARY KEY (`id`),
   CONSTRAINT `fk_policies_department_id` FOREIGN KEY (`department_id`) REFERENCES `departments` (`id`),
   CONSTRAINT `fk_policies_required_permission_id` FOREIGN KEY (`required_permission_id`) REFERENCES `permissions` (`id`),
-  CONSTRAINT `fk_policies_created_by` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`),
-  CONSTRAINT `fk_policies_updated_by` FOREIGN KEY (`updated_by`) REFERENCES `users` (`id`)
+  CONSTRAINT `fk_policies_created_by` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `policy_knowledge_chunks` (
@@ -622,7 +602,6 @@ CREATE TABLE `policy_knowledge_chunks` (
   `content_hash` VARCHAR(64) NOT NULL,
   `embedding_provider` VARCHAR(50) NOT NULL,
   `embedding_dimension` INT NOT NULL,
-  `embedding_vector` MEDIUMBLOB,
   `token_estimate` INT NOT NULL,
   `lifecycle_stage` ENUM('ACTIVE','STAGING','ARCHIVED') NOT NULL,
   `cluster_namespace` VARCHAR(100),

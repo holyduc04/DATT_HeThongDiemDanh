@@ -55,7 +55,7 @@ entity "user_shift_schedules" as user_shift_schedules {
   * department_id : BIGINT <<FK>>
   * schedule_date : DATE <<UK>>
   note : VARCHAR(500)
-  assigned_by : BIGINT <<FK>>
+  assigned_by : BIGINT
 }
 
 entity "calendar_exceptions" as calendar_exceptions {
@@ -77,7 +77,6 @@ departments ||--o{ department_shift_capacities : "department_id"
 shifts ||--o{ department_shift_capacities : "shift_id"
 
 users ||--o{ user_shift_schedules : "user_id"
-users |o--o{ user_shift_schedules : "assigned_by"
 shifts ||--o{ user_shift_schedules : "shift_id"
 departments ||--o{ user_shift_schedules : "department_id"
 

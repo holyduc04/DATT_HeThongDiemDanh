@@ -41,7 +41,7 @@ entity "annual_leave_periods" as annual_leave_periods {
   * carryover_days : INT
   * adjustment_days : INT
   entitlement_basis : VARCHAR(100)
-  certified_by : BIGINT <<FK>>
+  certified_by : BIGINT
   certified_at : DATETIME
   source_note : VARCHAR(500)
 }
@@ -85,7 +85,6 @@ entity "approval_decisions" as approval_decisions {
 }
 
 users ||--o{ annual_leave_periods : "user_id"
-users |o--o{ annual_leave_periods : "certified_by"
 users ||--o{ employee_requests : "user_id"
 leave_types |o--o{ employee_requests : "leave_type_id"
 attendances |o--o{ employee_requests : "attendance_id"

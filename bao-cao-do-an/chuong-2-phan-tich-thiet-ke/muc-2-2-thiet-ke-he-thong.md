@@ -338,7 +338,7 @@ Tổng hợp 39 lớp thực thể và 65 mối quan hệ trên, biểu đồ l�
 
 #### a) Lược đồ cơ sở dữ liệu
 
-Ánh xạ trực tiếp 1–1 từ 39 lớp thực thể ở Mục 2.2.1 sang mô hình cơ sở dữ liệu quan hệ trên MySQL 8 (Engine `InnoDB`, bộ mã `utf8mb4`), lược đồ cơ sở dữ liệu tổng thể toàn hệ thống gồm 39 bảng và 84 liên kết khóa ngoại được thể hiện tại `Hình 2.10`.
+Ánh xạ trực tiếp 1–1 từ 39 lớp thực thể ở Mục 2.2.1 sang mô hình cơ sở dữ liệu quan hệ trên MySQL 8 (Engine `InnoDB`, bộ mã `utf8mb4`), lược đồ cơ sở dữ liệu tổng thể toàn hệ thống gồm 39 bảng và 65 liên kết khóa ngoại tương ứng 1–1 với 65 mối quan hệ trên Biểu đồ lớp (`Hình 2.9`), được thể hiện tại `Hình 2.10`.
 
 *(Chèn **Hình 2.10: Lược đồ cơ sở dữ liệu hệ thống** từ tệp PlantUML [hinh-2-10-luoc-do-csdl-tong-the.puml](../diagrams/erd/hinh-2-10-luoc-do-csdl-tong-the.puml))*
 
@@ -366,7 +366,7 @@ Dưới đây là đặc tả chi tiết toàn bộ **39 bảng dữ liệu** c�
 | `wifi_ssid` | `VARCHAR(255)` | `NULL` | Tên mạng Wi-Fi chi nhánh |
 | `verification_mode` | `VARCHAR(30)` | `NULL` | Chế độ xác minh vị trí chấm công |
 | `is_headquarters` | `BOOLEAN` | `NOT NULL, DEFAULT FALSE` | Đánh dấu trụ sở chính |
-| `manager_id` | `BIGINT` | `FK -> users(id), NULL` | Giám đốc / người phụ trách chi nhánh |
+| `manager_id` | `BIGINT` | `NULL` | Mã người phụ trách / Giám đốc chi nhánh |
 | `parent_id` | `BIGINT` | `FK -> branches(id), NULL` | Chi nhánh cấp cha |
 | `status` | `VARCHAR(30)` | `NOT NULL, DEFAULT 'ACTIVE'` | Trạng thái hoạt động |
 
@@ -380,7 +380,7 @@ Dưới đây là đặc tả chi tiết toàn bộ **39 bảng dữ liệu** c�
 | `domain` | `ENUM('GENERAL','HR','PAYROLL','TECH','BUSINESS')` | `NOT NULL` | Miền nhiệm vụ chuyên môn của phòng ban |
 | `description` | `VARCHAR(500)` | `NULL` | Mô tả chức năng phòng ban |
 | `branch_id` | `BIGINT` | `NOT NULL, FK -> branches(id)` | Chi nhánh trực thuộc |
-| `manager_id` | `BIGINT` | `FK -> users(id), NULL` | Trưởng phòng phụ trách |
+| `manager_id` | `BIGINT` | `NULL` | Mã trưởng phòng phụ trách |
 | `parent_id` | `BIGINT` | `FK -> departments(id), NULL` | Phòng ban cấp cha |
 | `status` | `VARCHAR(30)` | `NOT NULL, DEFAULT 'ACTIVE'` | Trạng thái hoạt động |
 
@@ -417,7 +417,7 @@ Dưới đây là đặc tả chi tiết toàn bộ **39 bảng dữ liệu** c�
 | `bank_account_name` | `VARCHAR(255)` | `NULL` | Tên chủ tài khoản |
 | `bank_name` | `VARCHAR(255)` | `NULL` | Tên ngân hàng theo danh mục ngân hàng Việt Nam |
 | `bank_bin` | `VARCHAR(20)` | `NULL` | Mã định danh liên ngân hàng |
-| `branch_id` | `BIGINT` | `FK -> branches(id), NULL` | Chi nhánh công tác |
+| `branch_id` | `BIGINT` | `NOT NULL, FK -> branches(id)` | Chi nhánh công tác |
 | `department_id` | `BIGINT` | `FK -> departments(id), NULL` | Phòng ban trực thuộc |
 | `job_title_id` | `BIGINT` | `FK -> job_titles(id), NULL` | Chức danh nhân sự |
 
@@ -438,10 +438,9 @@ Dưới đây là đặc tả chi tiết toàn bộ **39 bảng dữ liệu** c�
 | `status` | `VARCHAR(24)` | `NOT NULL` | Trạng thái đề xuất (`PENDING`, `ACTIVE`, `REJECTED`, `SUPERSEDED`) |
 | `effective_date` | `DATE` | `NOT NULL` | Ngày bắt đầu áp dụng mức lương |
 | `decision_reference` | `VARCHAR(255)` | `NULL` | Số hiệu quyết định nhân sự |
-| `proposed_by` | `BIGINT` | `FK -> users(id), NULL` | Người đề xuất *(miền Nhân sự)* |
-| `approved_by` | `BIGINT` | `FK -> users(id), NULL` | Người phê duyệt *(Giám đốc)* |
+| `proposed_by` | `BIGINT` | `NULL` | Mã người đề xuất *(miền Nhân sự)* |
+| `approved_by` | `BIGINT` | `NULL` | Mã người phê duyệt *(Giám đốc)* |
 | `approved_at` | `DATETIME` | `NULL` | Thời điểm phê duyệt |
-| `created_at` | `TIMESTAMP` | `NOT NULL, DEFAULT CURRENT_TIMESTAMP` | Thời điểm tạo bản ghi |
 
 **Bảng 2.20: Đặc tả bảng `system_roles` (Vai trò hệ thống)**
 
@@ -544,7 +543,7 @@ Dưới đây là đặc tả chi tiết toàn bộ **39 bảng dữ liệu** c�
 | `department_id` | `BIGINT` | `NOT NULL, FK -> departments(id)` | Phòng ban chụp tại thời điểm phân ca để kiểm định biên |
 | `schedule_date` | `DATE` | `NOT NULL, UK(user_id, schedule_date, shift_id)` | Ngày làm việc |
 | `note` | `VARCHAR(500)` | `NULL` | Ghi chú phân công *(ví dụ lịch làm bù)* |
-| `assigned_by` | `BIGINT` | `FK -> users(id), NULL` | Người lập lịch phân công |
+| `assigned_by` | `BIGINT` | `NULL` | Mã người lập lịch phân công |
 
 **Bảng 2.29: Đặc tả bảng `calendar_exceptions` (Lịch ngày nghỉ lễ và ngày làm bù)**
 
@@ -606,7 +605,7 @@ Dưới đây là đặc tả chi tiết toàn bộ **39 bảng dữ liệu** c�
 | `status` | `ENUM('OPEN','LOCKED','REOPENED_FOR_ADJUSTMENT')` | `NOT NULL, DEFAULT 'OPEN'` | Trạng thái kỳ công |
 | `content_hash` | `VARCHAR(64)` | `NULL` | Mã băm SHA-256 kiểm chứng toàn vẹn số liệu khi khóa |
 | `locked_at` | `DATETIME` | `NULL` | Thời điểm khóa kỳ công |
-| `locked_by` | `BIGINT` | `FK -> users(id), NULL` | Nhân sự miền Nhân sự thực hiện khóa kỳ |
+| `locked_by` | `BIGINT` | `NULL` | Mã nhân sự miền Nhân sự thực hiện khóa kỳ |
 | `reopen_reason` | `VARCHAR(500)` | `NULL` | Lý do mở điều chỉnh kỳ công sau khóa |
 
 **Bảng 2.33: Đặc tả bảng `timesheet_dept_confirmations` (Xác nhận bảng công phòng ban)**
@@ -618,7 +617,7 @@ Dưới đây là đặc tả chi tiết toàn bộ **39 bảng dữ liệu** c�
 | `revision_number` | `INT` | `NOT NULL, UK(period_id, revision_number, department_id)` | Phiên bản bảng công được xác nhận |
 | `department_id` | `BIGINT` | `NOT NULL, FK -> departments(id), UK(period_id, revision_number, department_id)` | Phòng ban xác nhận |
 | `status` | `ENUM('DRAFT','CONFIRMED','REJECTED_BY_HR')` | `NOT NULL, DEFAULT 'DRAFT'` | Trạng thái xác nhận phòng ban |
-| `confirmed_by` | `BIGINT` | `FK -> users(id), NULL` | Trưởng phòng thực hiện xác nhận |
+| `confirmed_by` | `BIGINT` | `NULL` | Mã trưởng phòng thực hiện xác nhận |
 | `confirmed_at` | `DATETIME` | `NULL` | Thời điểm xác nhận |
 | `note` | `VARCHAR(500)` | `NULL` | Ghi chú xác nhận hoặc lý do Nhân sự trả lại |
 
@@ -670,7 +669,7 @@ Dưới đây là đặc tả chi tiết toàn bộ **39 bảng dữ liệu** c�
 | `carryover_days` | `INT` | `NOT NULL, DEFAULT 0` | Số ngày phép chuyển từ năm trước |
 | `adjustment_days` | `INT` | `NOT NULL, DEFAULT 0` | Số ngày điều chỉnh tăng/giảm có căn cứ |
 | `entitlement_basis` | `VARCHAR(100)` | `NULL` | Căn cứ định mức thâm niên (12/14/16 ngày) |
-| `certified_by` | `BIGINT` | `FK -> users(id), NULL` | Nhân sự miền Nhân sự xác nhận định mức |
+| `certified_by` | `BIGINT` | `NULL` | Mã nhân sự miền Nhân sự xác nhận định mức |
 | `certified_at` | `DATETIME` | `NULL` | Thời điểm xác nhận |
 | `source_note` | `VARCHAR(500)` | `NULL` | Ghi chú căn cứ cấp hoặc điều chỉnh phép |
 
@@ -734,7 +733,7 @@ Dưới đây là đặc tả chi tiết toàn bộ **39 bảng dữ liệu** c�
 | `decision_reference` | `VARCHAR(255)` | `NOT NULL` | Số quyết định công ty hoặc văn bản pháp luật |
 | `rule_payload` | `JSON` | `NOT NULL` | Tham số định lượng *(mức tiền, tỷ lệ %, hệ số ngày/đêm, trần tạm ứng)* |
 | `status` | `ENUM('DRAFT','APPROVED','EXPIRED','REJECTED')` | `NOT NULL, DEFAULT 'DRAFT'` | Trạng thái phê duyệt quy tắc |
-| `approved_by` | `BIGINT` | `FK -> users(id), NULL` | Giám đốc phê duyệt |
+| `approved_by` | `BIGINT` | `NULL` | Mã Giám đốc phê duyệt |
 | `approved_at` | `DATETIME` | `NULL` | Thời điểm phê duyệt |
 
 **Bảng 2.41: Đặc tả bảng `insurance_enrollments` (Hồ sơ tham gia & khai báo bảo hiểm)**
@@ -756,7 +755,7 @@ Dưới đây là đặc tả chi tiết toàn bộ **39 bảng dữ liệu** c�
 | `effective_to` | `DATE` | `NULL` | Ngày kết thúc |
 | `decision_reference` | `VARCHAR(255)` | `NULL` | Số văn bản / phụ lục kê khai |
 | `status` | `ENUM('PENDING','ACTIVE','INACTIVE','REJECTED')` | `NOT NULL, DEFAULT 'PENDING'` | Trạng thái hồ sơ |
-| `approved_by` | `BIGINT` | `FK -> users(id), NULL` | Giám đốc duyệt tờ khai |
+| `approved_by` | `BIGINT` | `NULL` | Mã Giám đốc duyệt tờ khai |
 
 **Bảng 2.42: Đặc tả bảng `payroll_runs` (Đợt tính lương & điều chỉnh)**
 
@@ -770,10 +769,10 @@ Dưới đây là đặc tả chi tiết toàn bộ **39 bảng dữ liệu** c�
 | `base_run_id` | `BIGINT` | `FK -> payroll_runs(id), NULL` | Đợt lương gốc đối chiếu *(khi là đợt điều chỉnh)* |
 | `state` | `ENUM('CALCULATED','VERIFIED','HR_CONFIRMED','APPROVED','PAID','REJECTED','INVALIDATED')` | `NOT NULL` | Trạng thái phê duyệt 4 vòng và thanh toán |
 | `content_hash` | `VARCHAR(64)` | `NULL` | Mã băm SHA-256 niêm phong toàn bộ dòng lương |
-| `maker_id` | `BIGINT` | `NOT NULL, FK -> users(id)` | Kế toán lập và tính lương |
-| `checker_id` | `BIGINT` | `FK -> users(id), NULL` | Kế toán kiểm tra chéo độc lập |
-| `hr_confirmer_id` | `BIGINT` | `FK -> users(id), NULL` | Nhân sự xác nhận vòng Nhân sự |
-| `approver_id` | `BIGINT` | `FK -> users(id), NULL` | Giám đốc phê duyệt chi trả |
+| `maker_id` | `BIGINT` | `NOT NULL` | Mã kế toán lập và tính lương |
+| `checker_id` | `BIGINT` | `NULL` | Mã kế toán kiểm tra chéo độc lập |
+| `hr_confirmer_id` | `BIGINT` | `NULL` | Mã nhân sự xác nhận vòng Nhân sự |
+| `approver_id` | `BIGINT` | `NULL` | Mã Giám đốc phê duyệt chi trả |
 | `verified_at` | `DATETIME` | `NULL` | Thời điểm kiểm tra chéo |
 | `hr_confirmed_at` | `DATETIME` | `NULL` | Thời điểm Nhân sự xác nhận |
 | `approved_at` | `DATETIME` | `NULL` | Thời điểm Giám đốc phê duyệt |
@@ -814,7 +813,7 @@ Dưới đây là đặc tả chi tiết toàn bộ **39 bảng dữ liệu** c�
 | `rule_id` | `BIGINT` | `NOT NULL, FK -> compensation_rules(id)` | Chính sách hạn mức tạm ứng hiệu lực lúc nộp/duyệt |
 | `reason` | `VARCHAR(500)` | `NOT NULL` | Lý do tạm ứng |
 | `status` | `ENUM('PENDING','APPROVED','REJECTED','DISBURSED','DEDUCTED')` | `NOT NULL, DEFAULT 'PENDING'` | Trạng thái xử lý & khấu trừ |
-| `approved_by` | `BIGINT` | `FK -> users(id), NULL` | Nhân sự Tiền lương duyệt tạm ứng |
+| `approved_by` | `BIGINT` | `NULL` | Mã nhân sự Tiền lương duyệt tạm ứng |
 | `approved_at` | `DATETIME` | `NULL` | Thời điểm duyệt |
 | `rejection_reason` | `VARCHAR(500)` | `NULL` | Lý do từ chối nếu không đạt |
 | `created_at` | `TIMESTAMP` | `NOT NULL, DEFAULT CURRENT_TIMESTAMP` | Thời điểm tạo đề nghị |
@@ -832,8 +831,8 @@ Dưới đây là đặc tả chi tiết toàn bộ **39 bảng dữ liệu** c�
 | `total_recipients` | `INT` | `NOT NULL` | Tổng số người nhận / khoản xử lý |
 | `payload_hash` | `VARCHAR(64)` | `NOT NULL` | Mã băm SHA-256 nội dung lệnh |
 | `digital_signature` | `TEXT` | `NULL` | Chữ ký số điện tử của Giám đốc |
-| `created_by` | `BIGINT` | `NOT NULL, FK -> users(id)` | Kế toán lập lệnh chi |
-| `signed_by` | `BIGINT` | `FK -> users(id), NULL` | Giám đốc ký duyệt lệnh chi |
+| `created_by` | `BIGINT` | `NOT NULL` | Mã kế toán lập lệnh chi |
+| `signed_by` | `BIGINT` | `NULL` | Mã Giám đốc ký duyệt lệnh chi |
 | `signed_at` | `DATETIME` | `NULL` | Thời điểm ký duyệt |
 | `status` | `ENUM('DRAFT','SIGNED','EXPORTED','PARTIALLY_PAID','PAID','FAILED')` | `NOT NULL, DEFAULT 'DRAFT'` | Trạng thái lệnh chi |
 | `created_at` | `TIMESTAMP` | `NOT NULL, DEFAULT CURRENT_TIMESTAMP` | Thời điểm lập lệnh |
@@ -862,7 +861,7 @@ Dưới đây là đặc tả chi tiết toàn bộ **39 bảng dữ liệu** c�
 | `evidence_reference` | `VARCHAR(255)` | `NULL` | Số chứng từ ngân hàng hoặc biên lai thu hồi |
 | `evidence_payload_hash` | `VARCHAR(64)` | `NULL` | Mã băm chứng từ đã ký xác thực |
 | `failure_reason` | `VARCHAR(500)` | `NULL` | Lý do thất bại nếu ngân hàng từ chối |
-| `reconciled_by` | `BIGINT` | `FK -> users(id), NULL` | Kế toán xác minh đối soát *(bốn mắt với thu hồi)* |
+| `reconciled_by` | `BIGINT` | `NULL` | Mã kế toán xác minh đối soát *(bốn mắt với thu hồi)* |
 | `reconciled_at` | `DATETIME` | `NULL` | Thời điểm hoàn tất đối soát |
 
 ##### Cụm 6: Quy chế nội bộ và Trợ lý ảo Chatbot (Bảng 2.47 – Bảng 2.51)
@@ -886,7 +885,7 @@ Dưới đây là đặc tả chi tiết toàn bộ **39 bảng dữ liệu** c�
 | `effective_to` | `DATE` | `NULL` | Ngày hết hiệu lực |
 | `is_active` | `BOOLEAN` | `NOT NULL, DEFAULT TRUE` | Trạng thái còn hiệu lực |
 | `created_by` | `BIGINT` | `NOT NULL, FK -> users(id)` | Người soạn thảo *(miền Nhân sự)* |
-| `updated_by` | `BIGINT` | `FK -> users(id), NULL` | Người cập nhật gần nhất |
+| `updated_by` | `BIGINT` | `NULL` | Mã người cập nhật gần nhất |
 | `created_at` | `TIMESTAMP` | `NOT NULL, DEFAULT CURRENT_TIMESTAMP` | Thời điểm ban hành |
 
 **Bảng 2.48: Đặc tả bảng `policy_knowledge_chunks` (Lát cắt tri thức quy chế)**
@@ -901,7 +900,6 @@ Dưới đây là đặc tả chi tiết toàn bộ **39 bảng dữ liệu** c�
 | `content_hash` | `VARCHAR(64)` | `NOT NULL` | Mã băm nội dung chống nạp trùng |
 | `embedding_provider` | `VARCHAR(50)` | `NOT NULL` | Tên mô hình nhúng véc-tơ |
 | `embedding_dimension` | `INT` | `NOT NULL` | Số chiều véc-tơ nhúng |
-| `embedding_vector` | `MEDIUMBLOB` | `NULL` | Dữ liệu nhị phân véc-tơ ngữ nghĩa |
 | `token_estimate` | `INT` | `NOT NULL, DEFAULT 0` | Số lượng token ước lượng |
 | `lifecycle_stage` | `ENUM('ACTIVE','STAGING','ARCHIVED')` | `NOT NULL, DEFAULT 'ACTIVE'` | Giai đoạn vòng đời lát cắt |
 | `cluster_namespace` | `VARCHAR(100)` | `NULL` | Cụm chuyên đề phục vụ thay thế vi mô |

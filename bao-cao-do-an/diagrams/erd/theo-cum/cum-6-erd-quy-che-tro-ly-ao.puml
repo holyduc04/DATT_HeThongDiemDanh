@@ -48,7 +48,7 @@ entity "policies" as policies {
   effective_to : DATE
   * is_active : BOOLEAN
   * created_by : BIGINT <<FK>>
-  updated_by : BIGINT <<FK>>
+  updated_by : BIGINT
   * created_at : TIMESTAMP
 }
 
@@ -62,7 +62,6 @@ entity "policy_knowledge_chunks" as policy_knowledge_chunks {
   * content_hash : VARCHAR(64)
   * embedding_provider : VARCHAR(50)
   * embedding_dimension : INT
-  embedding_vector : MEDIUMBLOB
   * token_estimate : INT
   * lifecycle_stage : ENUM('ACTIVE','STAGING','ARCHIVED')
   cluster_namespace : VARCHAR(100)
@@ -107,7 +106,6 @@ entity "chatbot_action_jobs" as chatbot_action_jobs {
 departments |o--o{ policies : "department_id"
 permissions |o--o{ policies : "required_permission_id"
 users ||--o{ policies : "created_by"
-users |o--o{ policies : "updated_by"
 
 policies ||--o{ policy_knowledge_chunks : "policy_id"
 policy_knowledge_chunks |o--o{ policy_knowledge_chunks : "superseded_by_chunk_id"

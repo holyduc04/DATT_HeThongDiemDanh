@@ -1,5 +1,19 @@
 # Changelog
 
+2026-12-10 ; Documentation - Chuẩn hóa ánh xạ 1–1 tuyệt đối giữa Lược đồ CSDL (`Hình 2.10`) và Biểu đồ lớp (`Hình 2.9`) (`bao-cao-do-an/`)
+
+#### Mô tả:
+- Báo cáo đồ án (`diagrams/erd/hinh-2-10-luoc-do-csdl-tong-the.puml`, `hinh-2-10-luoc-do-csdl-tong-the.sql`, `diagrams/erd/theo-cum/*.puml`, `diagrams/erd/README.md`, `chuong-2-phan-tich-thiet-ke/muc-2-2-thiet-ke-he-thong.md`): chuẩn hóa 39 bảng và **65 khóa ngoại** khớp 1–1 với 39 lớp và 65 quan hệ trên Biểu đồ lớp `Hình 2.9` (giữ 19 cột ID người quản lý/thao tác dạng `BIGINT` bỏ liên kết FK trỏ về `users`, sửa `users.branch_id` thành `NOT NULL` khớp bội số `1-n`, và gỡ 2 cột dư `contract_salary_versions.created_at`, `policy_knowledge_chunks.embedding_vector`).
+
+---
+
+2026-12-09 ; Documentation - Làm sạch cú pháp PlantUML trong `hinh-2-9-bieu-do-lop-tong-the.puml` để tương thích Import Visual Paradigm
+
+#### Mô tả:
+- Báo cáo đồ án (`bao-cao-do-an/diagrams/class/hinh-2-9-bieu-do-lop-tong-the.puml`): xóa `skinparam` (`linetype ortho`, `classAttributeIconSize 0`), xóa các dòng comment `' ...` và gỡ hậu tố `>` / dấu phẩy ở nhãn quan hệ để Visual Paradigm import được 39 lớp và 65 quan hệ.
+
+---
+
 2026-12-09 ; Documentation - Đồng bộ thiết kế Mục 2.2, Biểu đồ lớp (`Hình 2.9`) và ERD/DDL (`Hình 2.10`) với nghiệp vụ `V105`/`V109` (`bao-cao-do-an/`)
 
 #### Mô tả:

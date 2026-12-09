@@ -6,7 +6,7 @@ Bộ lược đồ quan hệ chuẩn hóa cho hệ quản trị cơ sở dữ li
 
 | Ký hiệu | Tên lược đồ | Phạm vi | Số bảng | Số FK | Tệp nguồn | Trạng thái |
 | :---: | :--- | :--- | :---: | :---: | :--- | :---: |
-| **Hình 2.10** | Lược đồ cơ sở dữ liệu hệ thống | Toàn hệ thống (7 phân hệ) | 39 | 84 | [hinh-2-10-luoc-do-csdl-tong-the.puml](hinh-2-10-luoc-do-csdl-tong-the.puml) / [SQL DDL](hinh-2-10-luoc-do-csdl-tong-the.sql) | Hoàn thành |
+| **Hình 2.10** | Lược đồ cơ sở dữ liệu hệ thống | Toàn hệ thống (7 phân hệ) | 39 | 65 | [hinh-2-10-luoc-do-csdl-tong-the.puml](hinh-2-10-luoc-do-csdl-tong-the.puml) / [SQL DDL](hinh-2-10-luoc-do-csdl-tong-the.sql) | Hoàn thành |
 
 ## Phụ lục 7 lược đồ ERD theo phân hệ (`theo-cum/`)
 
@@ -23,4 +23,4 @@ Bộ lược đồ quan hệ chuẩn hóa cho hệ quản trị cơ sở dữ li
 ## Hướng dẫn xuất ảnh & nạp vào Visual Paradigm
 
 - **Xuất ảnh PlantUML:** Truy cập `planttext.com` hoặc dùng extension *PlantUML* trong VS Code (`Alt + D`), dán nội dung tệp `.puml` và xuất **PNG/SVG**.
-- **Nạp ERD gốc vào Visual Paradigm:** Tính năng Import PlantUML của Visual Paradigm không hỗ trợ trực tiếp cú pháp ERD (`entity`/`||--o{`). Thay vào đó, mở Visual Paradigm chọn **`Tools → DB → Reverse DDL`** (hoặc tạo ERD rồi **Import DDL**) và trỏ tới tệp MySQL 8 DDL [hinh-2-10-luoc-do-csdl-tong-the.sql](hinh-2-10-luoc-do-csdl-tong-the.sql) (đủ 39 bảng và 84 khóa ngoại).
+- **Nạp ERD gốc vào Visual Paradigm:** Tính năng Import PlantUML của Visual Paradigm không hỗ trợ trực tiếp cú pháp ERD (`entity`/`||--o{`). Thay vào đó, mở Visual Paradigm chọn **`Tools → DB → Reverse DDL`** (hoặc tạo ERD rồi **Import DDL**) và trỏ tới tệp MySQL 8 DDL [hinh-2-10-luoc-do-csdl-tong-the.sql](hinh-2-10-luoc-do-csdl-tong-the.sql) (đủ 39 bảng và 65 khóa ngoại).

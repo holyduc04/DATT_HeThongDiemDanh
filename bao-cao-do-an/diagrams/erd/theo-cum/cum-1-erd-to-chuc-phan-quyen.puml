@@ -17,7 +17,7 @@ entity "branches" as branches {
   wifi_ssid : VARCHAR(255)
   verification_mode : VARCHAR(30)
   * is_headquarters : BOOLEAN
-  manager_id : BIGINT <<FK>>
+  manager_id : BIGINT
   parent_id : BIGINT <<FK>>
   * status : VARCHAR(30)
 }
@@ -30,7 +30,7 @@ entity "departments" as departments {
   * domain : ENUM('GENERAL','HR','PAYROLL','TECH','BUSINESS')
   description : VARCHAR(500)
   * branch_id : BIGINT <<FK>>
-  manager_id : BIGINT <<FK>>
+  manager_id : BIGINT
   parent_id : BIGINT <<FK>>
   * status : VARCHAR(30)
 }
@@ -65,7 +65,7 @@ entity "users" as users {
   bank_account_name : VARCHAR(255)
   bank_name : VARCHAR(255)
   bank_bin : VARCHAR(20)
-  branch_id : BIGINT <<FK>>
+  * branch_id : BIGINT <<FK>>
   department_id : BIGINT <<FK>>
   job_title_id : BIGINT <<FK>>
 }
@@ -81,10 +81,9 @@ entity "contract_salary_versions" as contract_salary_versions {
   * status : VARCHAR(24)
   * effective_date : DATE
   decision_reference : VARCHAR(255)
-  proposed_by : BIGINT <<FK>>
-  approved_by : BIGINT <<FK>>
+  proposed_by : BIGINT
+  approved_by : BIGINT
   approved_at : DATETIME
-  created_at : TIMESTAMP
 }
 
 entity "system_roles" as system_roles {
@@ -147,15 +146,11 @@ entity "permission_grants" as permission_grants {
 branches ||--o{ departments : "branch_id"
 branches |o--o{ branches : "parent_id"
 departments |o--o{ departments : "parent_id"
-branches |o--o{ users : "branch_id"
+branches ||--o{ users : "branch_id"
 departments |o--o{ users : "department_id"
 job_titles |o--o{ users : "job_title_id"
-users |o--o{ branches : "manager_id"
-users |o--o{ departments : "manager_id"
 
 users ||--o{ contract_salary_versions : "user_id"
-users |o--o{ contract_salary_versions : "proposed_by"
-users |o--o{ contract_salary_versions : "approved_by"
 
 users ||--o{ user_roles : "user_id"
 system_roles ||--o{ user_roles : "role_id"
