@@ -1,5 +1,12 @@
 # Changelog
 
+2026-12-09 ; Documentation - Bổ sung 3 tệp mã nguồn PlantUML Sequence Diagram (`bao-cao-do-an/sequence-diagram/`)
+
+#### Mô tả:
+- Báo cáo đồ án (`bao-cao-do-an/sequence-diagram/`): thêm 3 tệp `.txt` biểu đồ tuần tự chuẩn BCE theo kịch bản chính (đã bỏ ngoại lệ và tự audit `se-doc-audit`) gồm `sd-01-dang-nhap-he-thong.txt`, `sd-02-diem-danh-khuon-mat.txt` và `sd-04-tro-ly-ao-chatbot.txt`.
+
+---
+
 2026-12-09 ; Feat - Hệ thống khung lương & phụ cấp cố định động theo vai trò hệ thống (`V109`) liên kết 2 chiều với Quy chế nội bộ & Chatbot RAG
 
 #### Mô tả:

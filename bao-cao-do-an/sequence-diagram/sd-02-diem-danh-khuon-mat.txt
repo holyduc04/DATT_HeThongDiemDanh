@@ -1,0 +1,111 @@
+@startuml
+autonumber
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+title SD-02: Biểu đồ tuần tự - Điểm danh khuôn mặt (Kịch bản chính - UC-02)
+
+actor "Người dùng" as UserActor
+boundary "AttendanceView" as AttendanceView
+control "AttendanceService" as AttendanceService
+control "GeofenceService" as GeofenceService
+control "FaceVerificationService" as FaceService
+entity "UserShiftSchedule" as ScheduleEntity
+entity "Branch" as BranchEntity
+entity "User" as UserEntity
+entity "Attendance" as AttendanceEntity
+entity "AttendanceLog" as LogEntity
+
+' --- Bước 1 & 2: Truy cập chức năng & hiển thị ca hiện tại ---
+UserActor -> AttendanceView : Truy cập chức năng Điểm danh khuôn mặt
+activate AttendanceView
+
+AttendanceView -> AttendanceService : getCurrentShift(userId: Long, currentTime: LocalDateTime)
+activate AttendanceService
+
+AttendanceService -> ScheduleEntity : findActiveShift(userId: Long, workDate: LocalDate)
+activate ScheduleEntity
+ScheduleEntity --> AttendanceService : return shiftSchedule: UserShiftSchedule
+deactivate ScheduleEntity
+
+AttendanceService --> AttendanceView : return shiftDTO: CurrentShiftDTO
+deactivate AttendanceService
+
+AttendanceView --> UserActor : Hiển thị thông tin ca làm việc hiện tại\nvà 2 nút: Điểm danh vào ca, Điểm danh ra ca
+
+' --- Bước 3 & 4: Chọn vào/ra ca, lấy GPS & kiểm tra vị trí địa lý ---
+UserActor -> AttendanceView : Click chọn Điểm danh vào ca (hoặc Điểm danh ra ca)
+
+AttendanceView -> AttendanceView : getCurrentGpsCoordinates()
+
+AttendanceView -> AttendanceService : verifyLocation(userId: Long, lat: Double, lng: Double)
+activate AttendanceService
+
+note over AttendanceService, BranchEntity
+    Thực thi <<Include>> Kiểm tra vị trí địa lý hợp lệ
+end note
+AttendanceService -> GeofenceService : checkValidBranchLocation(userId: Long, lat: Double, lng: Double)
+activate GeofenceService
+
+GeofenceService -> BranchEntity : findByUserId(userId: Long)
+activate BranchEntity
+BranchEntity --> GeofenceService : return branch: Branch
+deactivate BranchEntity
+
+GeofenceService -> BranchEntity : isWithinGeofence(lat: Double, lng: Double)
+activate BranchEntity
+BranchEntity --> GeofenceService : return true
+deactivate BranchEntity
+
+GeofenceService --> AttendanceService : return LocationCheckDTO(valid: true)
+deactivate GeofenceService
+
+AttendanceService --> AttendanceView : return LocationCheckDTO(valid: true)
+deactivate AttendanceService
+
+' --- Bước 5 & 6: Mở camera & người dùng thực hiện cử động ---
+AttendanceView -> AttendanceView : openCameraStream()
+AttendanceView --> UserActor : Mở giao diện camera, yêu cầu đưa khuôn mặt vào khung hình
+
+UserActor -> AttendanceView : Nhìn thẳng vào camera và thực hiện cử động theo hướng dẫn
+
+' --- Bước 7: Thu nhận khung hình, kiểm tra che khuất, chống giả mạo & so khớp ---
+AttendanceView -> AttendanceView : captureFrameSequence()
+
+AttendanceView -> AttendanceService : submitAttendance(userId: Long, eventType: Enum, frames: List<Image>, lat: Double, lng: Double)
+activate AttendanceService
+
+AttendanceService -> UserEntity : findFaceEncodingById(userId: Long)
+activate UserEntity
+UserEntity --> AttendanceService : return faceEncoding: String
+deactivate UserEntity
+
+note over AttendanceService, FaceService
+    Thực thi <<Include>> Xác thực khuôn mặt và chống giả mạo
+end note
+AttendanceService -> FaceService : verifyFaceAndLiveness(frames: List<Image>, faceEncoding: String)
+activate FaceService
+
+FaceService -> FaceService : checkOcclusion(frames)
+FaceService -> FaceService : checkAntiSpoofing(frames)
+FaceService -> FaceService : compareFaceEmbedding(frames, faceEncoding)
+
+FaceService --> AttendanceService : return FaceVerifyDTO(status: "MATCH", liveness: true)
+deactivate FaceService
+
+' --- Bước 8: Lưu bản ghi chấm công, nhật ký & thông báo thành công ---
+AttendanceService -> AttendanceEntity : saveCheckInOrCheckOut(userId: Long, shiftId: Long, eventType: Enum, eventTime: LocalDateTime)
+activate AttendanceEntity
+AttendanceEntity --> AttendanceService : return attendance: Attendance
+deactivate AttendanceEntity
+
+AttendanceService -> LogEntity : saveLog(attendanceId: Long, eventType: Enum, lat: Double, lng: Double, snapshotPath: String)
+activate LogEntity
+LogEntity --> AttendanceService : return logId: Long
+deactivate LogEntity
+
+AttendanceService --> AttendanceView : return AttendanceResultDTO(success: true, attendance)
+deactivate AttendanceService
+
+AttendanceView --> UserActor : Hiển thị thông báo điểm danh thành công
+deactivate AttendanceView
+@enduml

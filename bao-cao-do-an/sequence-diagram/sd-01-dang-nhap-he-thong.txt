@@ -1,0 +1,95 @@
+@startuml
+autonumber
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+title SD-01.1: Biểu đồ tuần tự - Đăng nhập hệ thống (Kịch bản chính - UC-01)
+
+actor "Người dùng" as UserActor
+boundary "LoginView" as LoginView
+boundary "ForceChangePasswordView" as ForcePwdView
+boundary "MainDashboardView" as MainView
+control "AuthService" as AuthService
+control "RbacService" as RbacService
+entity "User" as UserEntity
+entity "PermissionGrant" as PermEntity
+entity "AuditLog" as AuditEntity
+
+UserActor -> LoginView : Truy cập màn hình đăng nhập,\nnhập tài khoản/email & mật khẩu
+activate LoginView
+
+LoginView -> AuthService : login(identifier: String, password: String)
+activate AuthService
+
+AuthService -> AuthService : validateInputFormat(identifier, password)
+
+AuthService -> UserEntity : findByIdentifier(identifier: String)
+activate UserEntity
+UserEntity --> AuthService : return user: User
+deactivate UserEntity
+
+AuthService -> UserEntity : isActive()
+activate UserEntity
+UserEntity --> AuthService : return true
+deactivate UserEntity
+
+AuthService -> AuthService : verifyPassword(password, user.password)
+
+note over AuthService, PermEntity
+    Thực thi <<Include>> Kiểm tra phân quyền
+    theo vai trò và phòng ban
+end note
+AuthService -> RbacService : resolveEffectivePermissions(userId: Long)
+activate RbacService
+
+RbacService -> PermEntity : findEffectiveByUserId(userId: Long, now: LocalDateTime)
+activate PermEntity
+PermEntity --> RbacService : return grants: List<PermissionGrant>
+deactivate PermEntity
+
+RbacService --> AuthService : return authz: EffectivePermissionDTO
+deactivate RbacService
+
+AuthService -> AuditEntity : saveLoginLog(userId: Long, action: "LOGIN_SUCCESS")
+activate AuditEntity
+AuditEntity --> AuthService : return logId: Long
+deactivate AuditEntity
+
+AuthService -> AuthService : generateToken(user: User, authz: EffectivePermissionDTO)
+AuthService --> LoginView : return session: AuthSessionDTO
+deactivate AuthService
+
+opt session.mustChangePassword == true [<<Extend>> Đổi mật khẩu bắt buộc, lần đầu]
+    LoginView -> ForcePwdView : open(token: String)
+    activate ForcePwdView
+    ForcePwdView --> UserActor : Hiển thị biểu mẫu đổi mật khẩu bắt buộc
+
+    UserActor -> ForcePwdView : Nhập mật khẩu mới & xác nhận mật khẩu
+    ForcePwdView -> AuthService : forceChangePassword(userId: Long, newPassword: String, confirmPassword: String)
+    activate AuthService
+
+    AuthService -> AuthService : validatePasswordPolicy(newPassword, confirmPassword)
+
+    AuthService -> UserEntity : updatePassword(hashedPassword: String, mustChangePassword: false)
+    activate UserEntity
+    UserEntity --> AuthService : return true
+    deactivate UserEntity
+
+    AuthService -> AuditEntity : saveLoginLog(userId: Long, action: "PASSWORD_CHANGED_FIRST_LOGIN")
+    activate AuditEntity
+    AuditEntity --> AuthService : return logId: Long
+    deactivate AuditEntity
+
+    AuthService --> ForcePwdView : return updatedSession: AuthSessionDTO
+    deactivate AuthService
+
+    ForcePwdView --> LoginView : return updatedSession: AuthSessionDTO
+    deactivate ForcePwdView
+end
+
+LoginView -> MainView : navigateByRoleAndDept(roles: Set<String>, permissions: Set<String>)
+activate MainView
+deactivate LoginView
+
+MainView --> UserActor : Hiển thị màn hình chính theo vai trò và phòng ban
+deactivate MainView
+@enduml
