@@ -1,5 +1,12 @@
 # Changelog
 
+2026-12-09 ; Documentation - Bổ sung tệp Sequence Diagram tính toán và kiểm tra bảng lương kỳ (`bao-cao-do-an/sequence-diagram/sd-09-tinh-toan-va-kiem-tra-bang-luong-ky.txt`)
+
+#### Mô tả:
+- Báo cáo đồ án (`bao-cao-do-an/sequence-diagram/`): thêm `sd-09-tinh-toan-va-kiem-tra-bang-luong-ky.txt` (mã PlantUML chuẩn BCE theo kịch bản chính bước 1 → 5 gồm nhánh 4a, 4b và nhánh `<<Extend>> Lập và tính đợt điều chỉnh lương sau kỳ`, bỏ phần ngoại lệ, không có `title` và `note`).
+
+---
+
 2026-12-09 ; Documentation - Bổ sung tệp Sequence Diagram khóa kỳ công và xác nhận bảng lương vòng Nhân sự (`bao-cao-do-an/sequence-diagram/sd-08-khoa-ky-cong-va-xac-nhan-bang-luong-hr.txt`)
 
 #### Mô tả:
