@@ -1,5 +1,12 @@
 # Changelog
 
+2026-12-09 ; Documentation - Bổ sung tệp Sequence Diagram phê duyệt bảng lương và ký duyệt lệnh chi (`bao-cao-do-an/sequence-diagram/sd-11-phe-duyet-bang-luong-va-ky-duyet-lenh-chi.txt`)
+
+#### Mô tả:
+- Báo cáo đồ án (`bao-cao-do-an/sequence-diagram/`): thêm `sd-11-phe-duyet-bang-luong-va-ky-duyet-lenh-chi.txt` (mã PlantUML chuẩn BCE theo kịch bản chính bước 1 → 4 gồm nhánh 4a, nhánh mở rộng `<<Extend>> Từ chối và yêu cầu tính lại bảng lương` và nhánh 4b kèm xác thực chữ ký số, bỏ phần ngoại lệ, không có `title` và `note`).
+
+---
+
 2026-12-09 ; Documentation - Chuẩn hóa điểm khởi phát 3 nhánh `alt` trong `sd-12-phe-duyet-vuot-cap-che-do-va-bao-cao-dieu-hanh.txt` (`bao-cao-do-an/sequence-diagram/`)
 
 #### Mô tả:

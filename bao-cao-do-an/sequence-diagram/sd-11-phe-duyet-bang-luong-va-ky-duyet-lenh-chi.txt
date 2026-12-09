@@ -1,0 +1,145 @@
+@startuml
+autonumber
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+
+actor "Giám đốc" as DirectorActor
+boundary "PayrollDisbursementApprovalView" as ApprovalView
+control "ExecutiveApprovalService" as ExecApprovalService
+control "DataScopeService" as ScopeService
+control "DigitalSignatureService" as SignService
+entity "PermissionGrant" as PermEntity
+entity "PayrollRun" as PayrollEntity
+entity "BankDisbursementOrder" as OrderEntity
+entity "AuditLog" as AuditEntity
+
+' --- Bước 1, 2 & 3: Truy cập chức năng, kiểm tra phân quyền miền Điều hành chung & hiển thị danh sách chờ duyệt ---
+DirectorActor -> ApprovalView : Truy cập phân hệ Điều hành chung,\nchọn chức năng Phê duyệt bảng lương và ký duyệt lệnh chi ngân hàng
+activate ApprovalView
+
+ApprovalView -> ExecApprovalService : getPendingPayrollAndOrders(directorId: Long)
+activate ExecApprovalService
+
+ExecApprovalService -> ScopeService : verifyExecutiveDomainAndScope(directorId: Long)
+activate ScopeService
+
+ScopeService -> PermEntity : resolveExecutiveUnitScope(directorId: Long)
+activate PermEntity
+PermEntity --> ScopeService : return unitScope: UnitScopeDTO
+deactivate PermEntity
+
+ScopeService --> ExecApprovalService : return unitScope: UnitScopeDTO
+deactivate ScopeService
+
+ExecApprovalService -> PayrollEntity : findPendingApprovalByScope(unitScope: UnitScopeDTO)
+activate PayrollEntity
+PayrollEntity --> ExecApprovalService : return payrollRuns: List<PayrollRun>
+deactivate PayrollEntity
+
+ExecApprovalService -> OrderEntity : findPendingSigningByScope(unitScope: UnitScopeDTO)
+activate OrderEntity
+OrderEntity --> ExecApprovalService : return orders: List<BankDisbursementOrder>
+deactivate OrderEntity
+
+ExecApprovalService --> ApprovalView : return PendingApprovalDTO(payrollRuns, orders)
+deactivate ExecApprovalService
+
+ApprovalView --> DirectorActor : Hiển thị danh sách bảng lương kỳ, đợt điều chỉnh\nvà lệnh chi ngân hàng đang chờ duyệt
+
+' --- Bước 4: Xử lý phê duyệt bảng lương, từ chối tính lại hoặc ký duyệt lệnh chi ---
+alt Nhánh 4a: Phê duyệt bảng lương / đợt điều chỉnh
+    DirectorActor -> ApprovalView : Xem chi tiết tổng quỹ lương, thu nhập/khấu trừ\nvà nhấn Phê duyệt bảng lương
+
+    ApprovalView -> ExecApprovalService : approvePayrollRun(directorId: Long, runId: Long)
+    activate ExecApprovalService
+
+    ExecApprovalService -> PayrollEntity : canApprove(runId: Long)
+    activate PayrollEntity
+    PayrollEntity --> ExecApprovalService : return true
+    deactivate PayrollEntity
+
+    ExecApprovalService -> PayrollEntity : approveByDirector(runId: Long, directorId: Long)
+    activate PayrollEntity
+    PayrollEntity --> ExecApprovalService : return approvedRun: PayrollRun
+    deactivate PayrollEntity
+
+    ExecApprovalService -> AuditEntity : saveAuditLog(directorId: Long, action: "APPROVE_PAYROLL", entityId: Long)
+    activate AuditEntity
+    AuditEntity --> ExecApprovalService : return logId: Long
+    deactivate AuditEntity
+
+    ExecApprovalService --> ApprovalView : return ActionResultDTO(success: true, approvedRun)
+    deactivate ExecApprovalService
+
+    ApprovalView --> DirectorActor : Hiển thị thông báo phê duyệt bảng lương thành công
+
+else Mở rộng 4a [<<Extend>> Từ chối và yêu cầu tính lại bảng lương]
+    DirectorActor -> ApprovalView : Chọn Từ chối và yêu cầu tính lại bảng lương,\nnhập lý do bắt buộc và nhấn Xác nhận
+
+    ApprovalView -> ExecApprovalService : rejectPayrollRun(directorId: Long, runId: Long, reason: String)
+    activate ExecApprovalService
+
+    ExecApprovalService -> PayrollEntity : invalidate(runId: Long, reason: String)
+    activate PayrollEntity
+    PayrollEntity --> ExecApprovalService : return rejectedRun: PayrollRun
+    deactivate PayrollEntity
+
+    ExecApprovalService -> AuditEntity : saveAuditLog(directorId: Long, action: "REJECT_PAYROLL", entityId: Long)
+    activate AuditEntity
+    AuditEntity --> ExecApprovalService : return logId: Long
+    deactivate AuditEntity
+
+    ExecApprovalService --> ApprovalView : return ActionResultDTO(success: true, rejectedRun)
+    deactivate ExecApprovalService
+
+    ApprovalView --> DirectorActor : Thông báo đã từ chối và trả bảng lương về nhóm Tiền lương
+
+else Nhánh 4b: Ký duyệt lệnh chi ngân hàng
+    DirectorActor -> ApprovalView : Rà soát danh sách chi trả, tổng số tiền và chọn Ký duyệt lệnh chi
+
+    ApprovalView -> ExecApprovalService : initiateOrderSigning(directorId: Long, orderId: Long)
+    activate ExecApprovalService
+
+    ExecApprovalService -> OrderEntity : findById(orderId: Long)
+    activate OrderEntity
+    OrderEntity --> ExecApprovalService : return order: BankDisbursementOrder
+    deactivate OrderEntity
+
+    ExecApprovalService -> SignService : requestSigningChallenge(directorId: Long, payloadHash: String)
+    activate SignService
+    SignService --> ExecApprovalService : return challenge: SigningChallengeDTO
+    deactivate SignService
+
+    ExecApprovalService --> ApprovalView : return challenge: SigningChallengeDTO
+    deactivate ExecApprovalService
+
+    ApprovalView --> DirectorActor : Hiển thị yêu cầu nhập mã PIN/OTP xác thực chữ ký số
+
+    DirectorActor -> ApprovalView : Nhập mã PIN/OTP và xác nhận ký số
+
+    ApprovalView -> ExecApprovalService : confirmDigitalSignature(directorId: Long, orderId: Long, pinOrOtp: String)
+    activate ExecApprovalService
+
+    ExecApprovalService -> SignService : verifyAndSign(directorId: Long, payloadHash: String, pinOrOtp: String)
+    activate SignService
+    SignService --> ExecApprovalService : return digitalSignature: String
+    deactivate SignService
+
+    ExecApprovalService -> OrderEntity : saveSignedOrder(orderId: Long, directorId: Long, digitalSignature: String)
+    activate OrderEntity
+    OrderEntity --> ExecApprovalService : return signedOrder: BankDisbursementOrder
+    deactivate OrderEntity
+
+    ExecApprovalService -> AuditEntity : saveAuditLog(directorId: Long, action: "SIGN_DISBURSEMENT_ORDER", entityId: Long)
+    activate AuditEntity
+    AuditEntity --> ExecApprovalService : return logId: Long
+    deactivate AuditEntity
+
+    ExecApprovalService --> ApprovalView : return ActionResultDTO(success: true, signedOrder)
+    deactivate ExecApprovalService
+
+    ApprovalView --> DirectorActor : Hiển thị thông báo ký duyệt lệnh chi ngân hàng thành công
+end
+
+deactivate ApprovalView
+@enduml
