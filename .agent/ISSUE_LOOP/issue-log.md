@@ -1,5 +1,48 @@
 # Issue Log
 
+## IL-118 — Độ trễ xử lý verify chấm công bất đồng bộ
+
+- Status: Investigating
+- Severity: Medium
+- Module: core-backend / ai-face-service / infrastructure
+- Tags: `attendance`, `face-verification`, `async`, `latency`, `observability`
+- First seen: 2026-12-10
+- Last seen: 2026-12-10
+- Recurrence: 0
+
+### Symptom
+- Người dùng phải chờ verify check-in; có lúc yêu cầu bị trả `ATT_017` khi lượt trước vẫn đang xử lý.
+
+### Root cause
+- Verified: log runtime ghi nhận một job được tạo trước khi worker sẵn sàng, publish sau khoảng 86 giây; một job khác có thời gian AI worker khoảng 23.97 giây. Hai job đều kết thúc `MATCH`/`APPLIED`.
+- Hypothesis: chưa tách được thời gian chờ queue, tải frame, từng bước model và áp dụng attendance từ log cũ.
+
+### Resolution / workaround
+- Bổ sung marker `[PIPELINE_TIMING]` xuyên backend và AI worker, nối theo `jobUuid`; chốt `queue_wait_ms` tại lúc worker nhận message để không gộp thời gian xử lý AI vào queue wait. Chưa thay đổi thuật toán xác minh hoặc số worker.
+
+### Prevention / Verification
+- Dùng thời gian outbox, broker, worker và attendance apply để xác định chính xác chặng gây trễ trước khi tối ưu. Lần checkout quan sát được `worker_total_ms=12399`, `verify_pipeline_ms=9213`, `frame_download_ms=3184`, `capture_to_apply_ms=28726`; số queue wait lần đó bị tính trễ và không dùng làm số liệu.
+
+## IL-117 — Truy vấn kỳ công dùng tên cột ngày attendance cũ
+
+- Status: Resolved
+- Severity: Medium
+- Module: core-backend / timesheet
+- Tags: `timesheet`, `attendance`, `schema-drift`, `mysql`
+- First seen: 2026-12-10
+- Last seen: 2026-12-10
+- Recurrence: 0
+
+### Symptom
+- Tạo/đọc kỳ công phát sinh `BadSqlGrammarException`; MySQL báo `Unknown column 'a.date'` trong truy vấn tìm phòng ban có dữ liệu attendance lịch sử.
+
+### Root cause / Resolution
+- Migration V100 đổi `attendances.date` thành `attendances.work_date`, nhưng `TimesheetService.requiredDepartments()` còn tham chiếu tên cột cũ.
+- Đổi điều kiện lọc sang `a.work_date` để khớp schema hiện tại.
+
+### Prevention / Verification
+- Đối chiếu cột truy vấn với schema sau migration V100. Xác nhận source không còn tham chiếu `a.date` tại truy vấn này; chưa chạy test theo yêu cầu task.
+
 ## IL-116 — Ràng buộc chữ ký legacy chặn tạo lệnh chi DRAFT
 
 - Status: Resolved

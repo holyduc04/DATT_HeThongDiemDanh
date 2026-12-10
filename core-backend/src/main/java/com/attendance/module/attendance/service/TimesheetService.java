@@ -53,7 +53,7 @@ public class TimesheetService {
         Set<Long> historical = new HashSet<>(jdbc.queryForList("""
                 SELECT department_id FROM timesheet_daily_lines WHERE period_id = ? AND department_id IS NOT NULL
                 UNION SELECT u.department_id FROM users u JOIN attendances a ON a.user_id = u.id
-                  WHERE a.date BETWEEN ? AND ? AND u.department_id IS NOT NULL
+                  WHERE a.work_date BETWEEN ? AND ? AND u.department_id IS NOT NULL
                 UNION SELECT u.department_id FROM users u JOIN user_shift_schedules s ON s.user_id = u.id
                   WHERE s.schedule_date BETWEEN ? AND ? AND u.department_id IS NOT NULL
                 """, Long.class, period.getId(), start, end, start, end));
