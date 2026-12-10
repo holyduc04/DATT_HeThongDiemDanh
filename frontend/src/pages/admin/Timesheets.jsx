@@ -71,6 +71,7 @@ export const Timesheets = () => {
 
   const departmentNames = useMemo(() => new Map(departments.map((item) => [item.id, item.departmentName])), [departments]);
   const getDepartmentName = (id) => departmentNames.get(id) || 'Chưa xác định';
+  const unconfirmedDepartments = useMemo(() => confirmations.filter((item) => item.status !== 'CONFIRMED'), [confirmations]);
   const lineTotals = useMemo(() => {
     const totals = new Map();
     lines.forEach((item) => {
@@ -124,6 +125,36 @@ export const Timesheets = () => {
     }
   };
 
+  const lockCompany = () => {
+    const action = () => runAction(
+      () => timesheetApi.lockCompany(period.id, unconfirmedDepartments.length > 0),
+      unconfirmedDepartments.length > 0
+        ? 'Đã khóa bảng công. Các phòng ban chưa xác nhận được ghi nhận trong lịch sử thao tác.'
+        : 'Đã khóa bảng công kỳ.',
+    );
+    if (unconfirmedDepartments.length > 0) {
+      Modal.confirm({
+        title: 'Khóa bảng công khi còn phòng ban chưa xác nhận?',
+        content: <div className="space-y-2">
+          <p>Còn {unconfirmedDepartments.length} phòng ban chưa xác nhận hoặc đã trả lại bảng công.</p>
+          <p>Khi tiếp tục, bạn chịu trách nhiệm khóa kỳ với dữ liệu hiện có. Snapshot này sẽ được dùng để tính lương; sai sót có thể cần mở kỳ và lập phiên bản điều chỉnh theo quy trình.</p>
+          <ul className="list-inside list-disc">{unconfirmedDepartments.map((item) => <li key={item.id}>{getDepartmentName(item.departmentId)}</li>)}</ul>
+        </div>,
+        okText: 'Tôi hiểu rủi ro, vẫn khóa',
+        cancelText: 'Quay lại',
+        okButtonProps: { danger: true },
+        onOk: action,
+      });
+      return;
+    }
+    Modal.confirm({
+      title: 'Khóa bảng công kỳ này?',
+      content: 'Sau khi khóa, dữ liệu công được chụp thành snapshot để tính lương.',
+      okText: 'Khóa bảng công',
+      cancelText: 'Hủy',
+      onOk: action,
+    });
+  };
   return <div className="space-y-5 pb-10">
     <header className="rounded-2xl border border-slate-200 bg-white p-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -140,7 +171,7 @@ export const Timesheets = () => {
       {period && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 text-sm">
         <p>Trạng thái: <span className="font-semibold text-slate-800">{getTimesheetStatusLabel(period.status)}</span></p>
         <div className="flex gap-2">
-          {canLock && period.status !== 'LOCKED' && <Popconfirm title="Khóa bảng công kỳ này?" onConfirm={() => runAction(() => timesheetApi.lockCompany(period.id), 'Đã khóa bảng công kỳ.')}><button type="button" disabled={busy} className="rounded-lg bg-indigo-600 px-3 py-2 font-medium text-white disabled:opacity-50">Khóa bảng công</button></Popconfirm>}
+          {canLock && period.status !== 'LOCKED' && <button type="button" disabled={busy} onClick={lockCompany} className="rounded-lg bg-indigo-600 px-3 py-2 font-medium text-white disabled:opacity-50">Khóa bảng công</button>}
           {canUnlock && period.status === 'LOCKED' && <Popconfirm title="Mở lại bảng công kỳ này?" onConfirm={() => runAction(() => timesheetApi.unlock(period.id), 'Đã mở lại bảng công kỳ.')}><button type="button" disabled={busy} className="rounded-lg border border-amber-300 px-3 py-2 font-medium text-amber-800 disabled:opacity-50">Mở lại bảng công</button></Popconfirm>}
         </div>
       </div>}

@@ -1,3 +1,9 @@
+2026-12-10 ; Feat - Bổ sung xác nhận rủi ro khi khóa kỳ công chưa đủ xác nhận phòng ban
+
+#### Mô tả:
+- Cho phép khóa kỳ công chưa đủ xác nhận phòng ban chỉ khi người có quyền khóa toàn công ty gửi xác nhận tường minh; giao diện cảnh báo người dùng và backend ghi nhận phòng ban bị bỏ qua. Kiểm tra đơn chờ trong kỳ vẫn được áp dụng.
+
+---
 2026-12-10 ; Fix - Chuẩn hóa hệ thống thông báo UI tập trung và ẩn điều khiển không thao tác được (IL-074)
 
 #### Mô tả:

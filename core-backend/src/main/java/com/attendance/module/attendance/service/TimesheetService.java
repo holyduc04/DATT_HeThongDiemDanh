@@ -167,6 +167,12 @@ public class TimesheetService {
 
     @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public TimesheetPeriod lockCompany(Long tenantId, Long periodId, User operator) {
+        return lockCompany(tenantId, periodId, operator, false);
+    }
+
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    public TimesheetPeriod lockCompany(Long tenantId, Long periodId, User operator,
+                                       boolean acknowledgeUnconfirmedDepartments) {
         TimesheetPeriod period = periodRepository.findById(periodId)
                 .orElseThrow(() -> new AppException(ErrorCode.REQ_NOT_FOUND, "Không tìm thấy kỳ bảng công"));
         requestGate.lockMonth(period.getMonth(), period.getYear());
@@ -194,7 +200,7 @@ public class TimesheetService {
             }
         }
 
-        if (!unconfirmedDepts.isEmpty()) {
+        if (!unconfirmedDepts.isEmpty() && !acknowledgeUnconfirmedDepartments) {
             throw new AppException(ErrorCode.VAL_INVALID_INPUT,
                     "Không thể khóa bảng công! Còn " + unconfirmedDepts.size() + " phòng ban chưa xác nhận hoặc bị từ chối: " +
                             String.join(", ", unconfirmedDepts));
@@ -215,7 +221,10 @@ public class TimesheetService {
         snapshotTimesheetLines(tenantId, periodId, period.getCurrentRevision(), period.getMonth(), period.getYear());
 
         auditLogService.record("LOCK_TIMESHEET_COMPANY", "TimesheetPeriod", period.getId(), operator,
-                "OPEN", "LOCKED with revision " + period.getCurrentRevision());
+                "OPEN", "LOCKED with revision " + period.getCurrentRevision()
+                        + (acknowledgeUnconfirmedDepartments && !unconfirmedDepts.isEmpty()
+                        ? "; operator acknowledged unconfirmed departments: " + String.join(", ", unconfirmedDepts)
+                        : ""));
 
         return period;
     }

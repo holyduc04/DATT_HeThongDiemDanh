@@ -8,6 +8,10 @@ export const timesheetApi = {
   getDepartmentDraft: (periodId, departmentId) => axiosClient.get(`/timesheets/periods/${periodId}/departments/${departmentId}/draft`),
   confirmDepartment: (periodId, departmentId) => axiosClient.post(`/timesheets/periods/${periodId}/departments/${departmentId}/confirm`),
   rejectDepartment: (periodId, departmentId, note) => axiosClient.post(`/timesheets/periods/${periodId}/departments/${departmentId}/reject`, { note }),
-  lockCompany: (periodId) => axiosClient.post(`/timesheets/periods/${periodId}/lock`),
+  lockCompany: (periodId, acknowledgeUnconfirmedDepartments = false) => axiosClient.post(
+    `/timesheets/periods/${periodId}/lock`,
+    null,
+    { params: acknowledgeUnconfirmedDepartments ? { acknowledgeUnconfirmedDepartments: true } : {} },
+  ),
   unlock: (periodId) => axiosClient.post(`/timesheets/periods/${periodId}/unlock`),
 };

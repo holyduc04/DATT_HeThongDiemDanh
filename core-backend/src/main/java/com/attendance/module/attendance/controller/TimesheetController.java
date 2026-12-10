@@ -118,12 +118,15 @@ public class TimesheetController {
 
     @PostMapping("/periods/{periodId}/lock")
     @PreAuthorize("hasAuthority('timesheet:lock_company')")
-    public ResponseEntity<ApiResponse<TimesheetPeriod>> lockCompany(@PathVariable Long periodId) {
+    public ResponseEntity<ApiResponse<TimesheetPeriod>> lockCompany(
+            @PathVariable Long periodId,
+            @RequestParam(defaultValue = "false") boolean acknowledgeUnconfirmedDepartments) {
         requireCompanyScope("timesheet:lock_company");
         Long tenantId = dataScopeService.currentTenantId();
         User operator = authenticatedUserService.getCurrentUser();
 
-        TimesheetPeriod locked = timesheetService.lockCompany(tenantId, periodId, operator);
+        TimesheetPeriod locked = timesheetService.lockCompany(
+                tenantId, periodId, operator, acknowledgeUnconfirmedDepartments);
         return ResponseEntity.ok(ApiResponse.success("Đã khóa bảng công toàn công ty thành công!", locked));
     }
 

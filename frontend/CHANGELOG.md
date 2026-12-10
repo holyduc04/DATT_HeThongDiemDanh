@@ -1,3 +1,11 @@
+2026-12-10 ; Feat - Cho phép khóa kỳ công khi phòng ban chưa xác nhận sau khi người khóa xác nhận chịu trách nhiệm
+
+#### Mô tả:
+- `Timesheets.jsx` hiển thị hộp xác nhận liệt kê phòng ban chưa xác nhận/bị trả lại, nêu snapshot sẽ được dùng tính lương và yêu cầu người khóa xác nhận rủi ro.
+- `TimesheetController` / `TimesheetService` chỉ bỏ qua cổng xác nhận khi request gửi `acknowledgeUnconfirmedDepartments=true`; quyền khóa toàn công ty và kiểm tra đơn chờ vẫn giữ nguyên. Audit log ghi các phòng ban chưa xác nhận bị bỏ qua.
+- Cập nhật `timesheetApi.js` để gửi cờ đồng ý tường minh.
+
+---
 # Frontend Changelog
 
 2026-12-10 ; Fix - Chuẩn hóa thông báo tập trung (`uiMessages.js`) và ẩn UI không thể thao tác (IL-074)
