@@ -100,6 +100,61 @@ public class AdminController {
         return dim == FACE_VECTOR_DIMENSION;
     }
 
+    private void enrollFaceFromBase64(User targetUser, String avatarBase64) {
+        try {
+            Map<String, Object> aiResult = faceAiClient.extractFaceBase64(avatarBase64);
+            if (aiResult != null && aiResult.get("face_encoding") instanceof java.util.List<?> vector
+                    && isAllowedFaceDimension(vector.size())
+                    && vector.stream().allMatch(v -> v instanceof Number n && Double.isFinite(n.doubleValue()))) {
+                com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+                String jsonEncoding = mapper.writeValueAsString(aiResult.get("face_encoding"));
+                targetUser.setFaceEncoding(jsonEncoding);
+            } else {
+                throw new AppException(ErrorCode.VALIDATION_FAILED,
+                        "Chưa trích xuất được khuôn mặt hợp lệ. Vui lòng dùng ảnh rõ mặt, không che mắt hoặc miệng.");
+            }
+            targetUser.setAvatarPath(
+                    fileStorageService.saveSnapshot(avatarBase64, "avatar", System.currentTimeMillis()));
+        } catch (AppException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new AppException(ErrorCode.AI_SERVICE_UNAVAILABLE,
+                    "Không thể lưu đăng ký khuôn mặt. Vui lòng thử lại sau.");
+        }
+    }
+
+    @Transactional
+    @PostMapping("/face/users/{id}")
+    public ResponseEntity<ApiResponse<UserResponseDTO>> updateUserFace(
+            @PathVariable Long id,
+            @RequestBody(required = false) Map<String, String> payload) {
+        User operator = authenticatedUserService.getCurrentUser();
+        User existingUser = userRepository.findById(id)
+                .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
+        if (!dataScopeService.canAccessUser(existingUser.getId(), "face:manage")) {
+            throw new AppException(ErrorCode.AUTH_FORBIDDEN,
+                    "Bạn không có quyền cập nhật ảnh khuôn mặt cho nhân viên ngoài phạm vi quản lý!");
+        }
+        String avatarBase64 = payload != null ? payload.get("avatarBase64") : null;
+        if (avatarBase64 == null || avatarBase64.isBlank()) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Vui lòng chọn hoặc chụp ảnh khuôn mặt hợp lệ.");
+        }
+        String oldValues = describeUser(existingUser);
+        enrollFaceFromBase64(existingUser, avatarBase64);
+        User updatedUser = userRepository.save(existingUser);
+        auditLogService.record(
+                "UPDATE_USER_FACE",
+                "User",
+                updatedUser.getId(),
+                operator,
+                oldValues,
+                describeUser(updatedUser));
+        return ResponseEntity.ok(ApiResponse.success(
+                "Cập nhật ảnh hồ sơ và khuôn mặt thành công!",
+                toProjectedDTO(operator, updatedUser)));
+    }
+
     @PostMapping(value = "/face/extract", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ApiResponse<Map<String, Object>>> extractFace(@RequestParam("image") MultipartFile image) {
         if (image == null || image.isEmpty()) {
@@ -227,28 +282,9 @@ public class AdminController {
         }
         user.setMustChangePassword(true);
 
-        // --- LƯU ẢNH LÊN CLOUDINARY ---
+        // --- LƯU ẢNH HỒ SƠ & TRÍCH XUẤT KHUÔN MẶT ---
         if (user.getAvatarBase64() != null && !user.getAvatarBase64().isEmpty()) {
-            try {
-                // --- BỔ SUNG: TRÍCH XUẤT KHUÔN MẶT BẰNG AI ---
-                Map<String, Object> aiResult = faceAiClient.extractFaceBase64(user.getAvatarBase64());
-                if (aiResult != null && aiResult.get("face_encoding") instanceof java.util.List<?> vector
-                        && isAllowedFaceDimension(vector.size())
-                        && vector.stream().allMatch(v -> v instanceof Number n && Double.isFinite(n.doubleValue()))) {
-                    com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
-                    String jsonEncoding = mapper.writeValueAsString(aiResult.get("face_encoding"));
-                    user.setFaceEncoding(jsonEncoding);
-                } else
-                    throw new AppException(ErrorCode.VALIDATION_FAILED,
-                            "Chưa trích xuất được khuôn mặt hợp lệ. Vui lòng kiểm tra ảnh.");
-                user.setAvatarPath(
-                        fileStorageService.saveSnapshot(user.getAvatarBase64(), "avatar", System.currentTimeMillis()));
-            } catch (AppException e) {
-                throw e;
-            } catch (Exception e) {
-                throw new AppException(ErrorCode.AI_SERVICE_UNAVAILABLE,
-                        "Không thể lưu đăng ký khuôn mặt. Vui lòng thử lại sau.");
-            }
+            enrollFaceFromBase64(user, user.getAvatarBase64());
         }
         String resetToken = passwordResetTokenService.issueResetToken(user, Duration.ofDays(7));
 
@@ -557,6 +593,14 @@ public class AdminController {
 
         if (userDetails.getStatus() != null) {
             existingUser.setStatus(userDetails.getStatus());
+        }
+
+        if (userDetails.getAvatarBase64() != null && !userDetails.getAvatarBase64().isBlank()) {
+            if (!dataScopeService.canAccessUser(existingUser.getId(), "face:manage")) {
+                throw new AppException(ErrorCode.AUTH_FORBIDDEN,
+                        "Bạn không có quyền cập nhật ảnh khuôn mặt cho nhân viên này!");
+            }
+            enrollFaceFromBase64(existingUser, userDetails.getAvatarBase64());
         }
 
         User updatedUser = userRepository.save(existingUser);

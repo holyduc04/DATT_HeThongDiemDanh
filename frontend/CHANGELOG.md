@@ -1,3 +1,12 @@
+2026-12-10 ; Feat - Thêm tính năng cập nhật ảnh hồ sơ & sửa ngày sinh nhân viên trong Quản lý Hồ sơ Nhân sự
+
+#### Mô tả:
+- `userApi.js`: thêm `updateUserFace(id, avatarBase64)` gọi `POST /admin/face/users/{id}`.
+- `uiMessages.js`: bổ sung thông báo lỗi chuẩn hóa cho thao tác tạo/cập nhật thông tin và trích xuất/cập nhật ảnh khuôn mặt.
+- `ManageUsers.jsx`: bổ sung nút và modal **Cập nhật ảnh hồ sơ & khuôn mặt** (tải ảnh hoặc chụp camera, kiểm tra nhận diện AI 512-D trước khi lưu, hiển thị theo quyền `face:manage`), đồng thời thêm trường **Ngày sinh** và phần đổi ảnh hồ sơ vào modal chỉnh sửa thông tin cá nhân (`user:update`).
+
+---
+
 2026-12-10 ; Feat - Cho phép khóa kỳ công khi phòng ban chưa xác nhận sau khi người khóa xác nhận chịu trách nhiệm
 
 #### Mô tả:

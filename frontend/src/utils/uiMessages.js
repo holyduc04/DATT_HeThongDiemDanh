@@ -185,8 +185,17 @@ export const UI_MESSAGES = {
   user: {
     loadFailed: 'Không thể tải danh sách nhân viên.',
     saveFailed: 'Không thể lưu thông tin nhân viên.',
+    createFailed: 'Không thể tạo nhân viên mới. Vui lòng kiểm tra thông tin và thử lại.',
+    updateFailed: 'Không thể cập nhật thông tin nhân viên.',
+    updateFaceFailed: 'Không thể cập nhật ảnh hồ sơ và khuôn mặt.',
+    extractFaceFailed: 'Ảnh chưa đạt yêu cầu nhận diện. Vui lòng dùng ảnh rõ mặt, không che mắt hoặc miệng và thử lại.',
+    extractFaceCameraFailed: 'Không tìm thấy khuôn mặt hợp lệ. Vui lòng chụp lại trong điều kiện đủ sáng.',
+    cameraAccessFailed: 'Không thể truy cập camera thiết bị.',
     resetPasswordFailed: 'Không thể đặt lại mật khẩu.',
+    deactivateFailed: 'Không thể vô hiệu hóa tài khoản nhân viên.',
+    loadRolesFailed: 'Không thể tải danh sách vai trò.',
     roleUpdateFailed: 'Không thể cập nhật vai trò.',
+    updateRoleFailed: 'Không thể cập nhật vai trò.',
     profileLoadFailed: 'Không tải được thông tin cá nhân.',
   },
   policy: {

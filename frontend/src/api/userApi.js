@@ -5,6 +5,7 @@ export const userApi = {
   getAllUsers: () => axiosClient.get('/admin/users/all'),
   createUser: (userData) => axiosClient.post('/admin/users', userData),
   updateUser: (id, userData) => axiosClient.put(`/admin/users/${id}`, userData),
+  updateUserFace: (id, avatarBase64) => axiosClient.post(`/admin/face/users/${id}`, { avatarBase64 }),
   deleteUser: (id) => axiosClient.delete(`/admin/users/${id}`),
   resetPassword: (id) => axiosClient.post(`/admin/users/${id}/reset-password`),
   extractFace: (formData) =>

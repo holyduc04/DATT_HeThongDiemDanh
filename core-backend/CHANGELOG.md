@@ -1,3 +1,12 @@
+2026-12-10 ; Feat - Bổ sung API cập nhật ảnh hồ sơ & khuôn mặt 512-D cho nhân viên hiện có
+
+#### Mô tả:
+- `AdminController.java`: tách helper `enrollFaceFromBase64`, thêm endpoint `POST /api/v1/admin/face/users/{id}` (quyền `face:manage` + kiểm tra `dataScopeService.canAccessUser`) để cập nhật ảnh hồ sơ và vector nhận diện ArcFace 512-D kèm ghi audit log `UPDATE_USER_FACE`.
+- Nâng cấp `PUT /api/v1/admin/users/{id}` hỗ trợ xử lý `avatarBase64` khi có quyền `face:manage` trong phạm vi được phép.
+- Bổ sung 4 unit test cho `updateUserFace` và `updateUser` kèm `avatarBase64` trong `AdminControllerCreateUserTest.java`.
+
+---
+
 2026-12-10 ; Feat - Cho phép khóa kỳ công khi phòng ban chưa xác nhận sau khi người khóa xác nhận chịu trách nhiệm
 
 #### Mô tả:

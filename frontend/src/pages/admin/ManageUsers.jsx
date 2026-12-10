@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import dayjs from 'dayjs';
 import { userApi } from '../../api/userApi';
 import { getErrorMessage, UI_MESSAGES } from '../../api/axiosClient';
 import { organizationApi } from '../../api/organizationApi';
@@ -15,9 +16,12 @@ import {
   AlertTriangle,
   BadgeDollarSign,
   Shield,
+  Camera,
+  Upload,
+  CheckCircle2,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { Modal, Form, Input, Select, App, Popconfirm, Tooltip, Pagination, Tag } from 'antd';
+import { Modal, Form, Input, Select, DatePicker, App, Popconfirm, Tooltip, Pagination, Tag } from 'antd';
 import { getAccountStatusLabel, cleanVietnameseText, GENDER_OPTIONS } from '../../utils/displayLabels';
 
 export const ManageUsers = () => {
@@ -29,6 +33,7 @@ export const ManageUsers = () => {
   const canDeleteUser = hasPermission('user:delete');
   const canResetPassword = hasPermission('user:reset_password');
   const canManageRoles = hasPermission('role:manage');
+  const canManageFace = hasPermission('face:manage');
   const canOpenCompensation = (hasPermission('contract:salary_read') || hasPermission('contract:salary_propose') || hasPermission('salary:change_approve') || hasPermission('insurance:enrollment_manage') || hasPermission('insurance:declaration_approve'));
   const [users, setUsers] = useState([]);
   const [currentPage, setCurrentPage] = useState(1);
@@ -111,6 +116,170 @@ export const ManageUsers = () => {
   const [loadingModalDepts, setLoadingModalDepts] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [editForm] = Form.useForm();
+  const [editAvatarPreview, setEditAvatarPreview] = useState(null);
+  const [editCroppedFace, setEditCroppedFace] = useState(null);
+  const [editFaceExtracted, setEditFaceExtracted] = useState(null);
+  const [editExtractingFace, setEditExtractingFace] = useState(false);
+
+  // Modal Cập nhật ảnh hồ sơ & khuôn mặt
+  const [faceModalOpen, setFaceModalOpen] = useState(false);
+  const [faceTargetUser, setFaceTargetUser] = useState(null);
+  const [faceEnrollMode, setFaceEnrollMode] = useState('upload'); // 'upload' | 'camera'
+  const [facePreviewImage, setFacePreviewImage] = useState(null);
+  const [faceCroppedImage, setFaceCroppedImage] = useState(null);
+  const [faceExtractedData, setFaceExtractedData] = useState(null);
+  const [faceExtracting, setFaceExtracting] = useState(false);
+  const [faceSaving, setFaceSaving] = useState(false);
+  const [faceStream, setFaceStream] = useState(null);
+  const faceVideoRef = useRef(null);
+  const faceCanvasRef = useRef(null);
+
+  const stopFaceCamera = useCallback(() => {
+    setFaceStream((current) => {
+      if (current) {
+        current.getTracks().forEach((track) => track.stop());
+      }
+      return null;
+    });
+  }, []);
+
+  useEffect(() => {
+    if (faceModalOpen && faceEnrollMode === 'camera') {
+      let active = true;
+      navigator.mediaDevices
+        ?.getUserMedia({ video: { width: 480, height: 480 } })
+        .then((stream) => {
+          if (!active) {
+            stream.getTracks().forEach((track) => track.stop());
+            return;
+          }
+          setFaceStream(stream);
+          if (faceVideoRef.current) {
+            faceVideoRef.current.srcObject = stream;
+          }
+        })
+        .catch(() => {
+          if (active) {
+            message.error(UI_MESSAGES.user.cameraAccessFailed);
+          }
+        });
+      return () => {
+        active = false;
+        stopFaceCamera();
+      };
+    }
+    stopFaceCamera();
+    return undefined;
+  }, [faceModalOpen, faceEnrollMode, stopFaceCamera, message]);
+
+  const extractFaceTemplate = async (file, fallbackMsg) => {
+    const formData = new FormData();
+    formData.append('image', file);
+    try {
+      const res = await userApi.extractFace(formData);
+      const vectorDim = res?.vector_dim || res?.face_encoding?.length;
+      message.success(vectorDim ? `Trích xuất đặc trưng khuôn mặt ${vectorDim}-D thành công!` : 'Trích xuất đặc trưng khuôn mặt thành công!');
+      return res;
+    } catch (err) {
+      message.error(getErrorMessage(err, fallbackMsg));
+      return null;
+    }
+  };
+
+  const resetEditFaceState = () => {
+    setEditAvatarPreview(null);
+    setEditCroppedFace(null);
+    setEditFaceExtracted(null);
+    setEditExtractingFace(false);
+  };
+
+  const closeEditModal = () => {
+    setEditModalOpen(false);
+    resetEditFaceState();
+  };
+
+  const handleOpenFaceModal = (targetUser) => {
+    setFaceTargetUser(targetUser);
+    setFaceEnrollMode('upload');
+    setFacePreviewImage(null);
+    setFaceCroppedImage(null);
+    setFaceExtractedData(null);
+    setFaceModalOpen(true);
+  };
+
+  const closeFaceModal = () => {
+    stopFaceCamera();
+    setFaceModalOpen(false);
+    setFaceTargetUser(null);
+    setFacePreviewImage(null);
+    setFaceCroppedImage(null);
+    setFaceExtractedData(null);
+  };
+
+  const handleFaceModalFile = async (file) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (event) => {
+      setFacePreviewImage(event.target.result);
+      setFaceExtracting(true);
+      const res = await extractFaceTemplate(file, UI_MESSAGES.user.extractFaceFailed);
+      setFaceExtractedData(res);
+      setFaceCroppedImage(res?.cropped_face || null);
+      setFaceExtracting(false);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleCaptureFaceCamera = () => {
+    if (!faceVideoRef.current || !faceCanvasRef.current) return;
+    const video = faceVideoRef.current;
+    const canvas = faceCanvasRef.current;
+    canvas.width = video.videoWidth || 480;
+    canvas.height = video.videoHeight || 480;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const base64 = canvas.toDataURL('image/jpeg', 0.9);
+    setFacePreviewImage(base64);
+
+    canvas.toBlob(async (blob) => {
+      if (!blob) return;
+      const file = new File([blob], 'user_face_capture.jpg', { type: 'image/jpeg' });
+      setFaceExtracting(true);
+      const res = await extractFaceTemplate(file, UI_MESSAGES.user.extractFaceCameraFailed);
+      setFaceExtractedData(res);
+      setFaceCroppedImage(res?.cropped_face || null);
+      setFaceExtracting(false);
+    }, 'image/jpeg');
+  };
+
+  const handleSaveUserFace = async () => {
+    if (!faceTargetUser || !facePreviewImage || !faceExtractedData) return;
+    setFaceSaving(true);
+    try {
+      await userApi.updateUserFace(faceTargetUser.id, facePreviewImage);
+      message.success('Cập nhật ảnh hồ sơ và khuôn mặt thành công!');
+      closeFaceModal();
+      loadData();
+    } catch (err) {
+      message.error(getErrorMessage(err, UI_MESSAGES.user.updateFaceFailed));
+    } finally {
+      setFaceSaving(false);
+    }
+  };
+
+  const handleEditAvatarFile = (file) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (event) => {
+      setEditAvatarPreview(event.target.result);
+      setEditExtractingFace(true);
+      const res = await extractFaceTemplate(file, UI_MESSAGES.user.extractFaceFailed);
+      setEditFaceExtracted(res);
+      setEditCroppedFace(res?.cropped_face || null);
+      setEditExtractingFace(false);
+    };
+    reader.readAsDataURL(file);
+  };
 
   const loadModalDepartments = async (branchId) => {
     setLoadingModalDepts(true);
@@ -192,6 +361,7 @@ export const ManageUsers = () => {
 
   const handleEditClick = (user) => {
     setEditingUser(user);
+    resetEditFaceState();
     const bId = user.branchId || (user.branch ? user.branch.id : null);
     editForm.setFieldsValue({
       fullName: user.fullName,
@@ -199,6 +369,7 @@ export const ManageUsers = () => {
       personalEmail: user.personalEmail,
       phoneNumber: user.phoneNumber,
       citizenId: user.citizenId,
+      dateOfBirth: user.dateOfBirth ? dayjs(user.dateOfBirth) : null,
       gender: user.gender,
       branchId: bId,
       departmentId: user.departmentId,
@@ -213,6 +384,10 @@ export const ManageUsers = () => {
   };
 
   const handleEditSubmit = async (values) => {
+    if (editAvatarPreview && !editFaceExtracted) {
+      message.warning('Ảnh hồ sơ mới chưa đạt yêu cầu nhận diện. Vui lòng chọn ảnh khác hoặc xóa ảnh mới.');
+      return;
+    }
     setSubmitting(true);
     try {
       const selectedDept = modalDepartments.find((d) => d.id === values.departmentId);
@@ -223,14 +398,16 @@ export const ManageUsers = () => {
         personalEmail: values.personalEmail?.trim()?.toLowerCase() || null,
         phoneNumber: values.phoneNumber?.trim() || null,
         citizenId: values.citizenId?.trim() || null,
+        dateOfBirth: values.dateOfBirth ? values.dateOfBirth.format('YYYY-MM-DD') : null,
         gender: values.gender || null,
         department: selectedDept ? selectedDept.departmentName : values.department,
         departmentEntity: values.departmentId ? { id: values.departmentId } : null,
         branch: values.branchId ? { id: values.branchId } : null,
+        ...(canManageFace && editAvatarPreview && editFaceExtracted ? { avatarBase64: editAvatarPreview } : {}),
       };
       await userApi.updateUser(editingUser.id, payload);
       message.success('Cập nhật thông tin nhân viên thành công!');
-      setEditModalOpen(false);
+      closeEditModal();
       loadData();
     } catch (err) {
       message.error(getErrorMessage(err, UI_MESSAGES.user.updateFailed));
@@ -448,8 +625,20 @@ export const ManageUsers = () => {
                       </span>
                     </td>
                     <td className="py-3 px-3 sm:px-4 text-right whitespace-nowrap">
-                      {canUpdateUser || canDeleteUser || canResetPassword || canOpenCompensation || canManageRoles ? (
+                      {canUpdateUser || canDeleteUser || canResetPassword || canOpenCompensation || canManageRoles || canManageFace ? (
                         <div className="flex items-center justify-end gap-1">
+                          {canManageFace && (
+                            <Tooltip title="Cập nhật ảnh hồ sơ & khuôn mặt">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenFaceModal(u)}
+                                aria-label={`Cập nhật ảnh hồ sơ cho ${u.fullName || 'nhân viên'}`}
+                                className="p-1 hover:bg-emerald-50 text-slate-500 hover:text-emerald-600 rounded transition"
+                              >
+                                <Camera size={13} />
+                              </button>
+                            </Tooltip>
+                          )}
                           {canOpenCompensation && (
                             <Tooltip title="Lương và chế độ">
                               <button
@@ -562,11 +751,68 @@ export const ManageUsers = () => {
       <Modal
         title="Chỉnh Sửa Thông Tin Nhân Viên"
         open={editModalOpen}
-        onCancel={() => setEditModalOpen(false)}
+        onCancel={closeEditModal}
         footer={null}
+        width={640}
         destroyOnHidden
       >
         <Form form={editForm} layout="vertical" onFinish={handleEditSubmit} className="mt-4">
+          {canManageFace && (
+            <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50/70 p-3 flex flex-col sm:flex-row items-center gap-3">
+              <div className="w-16 h-16 rounded-full overflow-hidden border border-slate-200 bg-white flex items-center justify-center shrink-0">
+                {editCroppedFace || editAvatarPreview || editingUser?.avatarPath ? (
+                  <img
+                    src={editCroppedFace || editAvatarPreview || editingUser?.avatarPath}
+                    alt="Ảnh hồ sơ nhân viên"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <span className="text-lg font-bold text-slate-400">
+                    {editingUser?.fullName ? cleanVietnameseText(editingUser.fullName).charAt(0).toUpperCase() : 'U'}
+                  </span>
+                )}
+              </div>
+              <div className="flex-1 min-w-0 text-center sm:text-left">
+                <p className="text-xs font-semibold text-slate-700">Ảnh hồ sơ & nhận diện khuôn mặt</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  {editExtractingFace
+                    ? 'Hệ thống đang kiểm tra khuôn mặt...'
+                    : editFaceExtracted
+                    ? 'Ảnh mới hợp lệ (512-D). Bấm Lưu thay đổi để cập nhật.'
+                    : editingUser?.hasFaceEnrolled
+                    ? 'Đã có mẫu khuôn mặt. Tải ảnh mới nếu muốn thay thế.'
+                    : 'Chưa có ảnh hồ sơ / khuôn mặt.'}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50 text-xs font-medium transition">
+                  <Upload size={13} />
+                  <span>Chọn ảnh</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    disabled={editExtractingFace || submitting}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) handleEditAvatarFile(file);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+                {editAvatarPreview && (
+                  <button
+                    type="button"
+                    onClick={resetEditFaceState}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 text-xs"
+                  >
+                    Bỏ chọn
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           <Form.Item
             name="fullName"
             label="Họ và tên"
@@ -593,7 +839,7 @@ export const ManageUsers = () => {
             </Form.Item>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Form.Item
               name="citizenId"
               label="Số CCCD"
@@ -608,6 +854,13 @@ export const ManageUsers = () => {
               rules={[{ pattern: /^[0-9]{10,11}$/, message: '10-11 chữ số' }]}
             >
               <Input placeholder="0912345678" maxLength={11} />
+            </Form.Item>
+
+            <Form.Item
+              name="dateOfBirth"
+              label="Ngày sinh"
+            >
+              <DatePicker className="w-full" format="DD/MM/YYYY" placeholder="Chọn ngày sinh" />
             </Form.Item>
 
             <Form.Item
@@ -664,14 +917,14 @@ export const ManageUsers = () => {
           <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
             <button
               type="button"
-              onClick={() => setEditModalOpen(false)}
+              onClick={closeEditModal}
               className="px-4 py-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-50"
             >
               Hủy
             </button>
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || editExtractingFace}
               className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 rounded-lg text-xs font-semibold text-white disabled:opacity-50"
             >
               {submitting ? 'Đang lưu...' : 'Lưu thay đổi'}
@@ -742,6 +995,135 @@ export const ManageUsers = () => {
               />
             </div>
           )}
+        </div>
+      </Modal>
+
+      {/* Modal Cập nhật ảnh hồ sơ & khuôn mặt */}
+      <Modal
+        title={
+          <div className="flex items-center gap-2 text-slate-800">
+            <Camera size={18} className="text-emerald-600" />
+            <span>Cập nhật ảnh hồ sơ: {cleanVietnameseText(faceTargetUser?.fullName || '')}</span>
+          </div>
+        }
+        open={faceModalOpen}
+        onCancel={closeFaceModal}
+        footer={null}
+        width={560}
+        destroyOnHidden
+      >
+        <div className="space-y-4 pt-2">
+          <p className="text-xs text-slate-500">
+            Ảnh cần nhìn rõ khuôn mặt, không đeo khẩu trang hoặc kính râm để hệ thống trích xuất mẫu nhận diện ArcFace 512-D.
+          </p>
+
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setFaceEnrollMode('upload')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
+                faceEnrollMode === 'upload'
+                  ? 'border-indigo-600 bg-indigo-50 text-indigo-700'
+                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              <Upload size={14} />
+              <span>Tải ảnh từ máy</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setFaceEnrollMode('camera')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
+                faceEnrollMode === 'camera'
+                  ? 'border-indigo-600 bg-indigo-50 text-indigo-700'
+                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              <Camera size={14} />
+              <span>Chụp từ Camera</span>
+            </button>
+          </div>
+
+          {faceEnrollMode === 'upload' ? (
+            <label className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/70 p-6 cursor-pointer hover:border-indigo-400 transition">
+              <Upload size={24} className="text-slate-400 mb-2" />
+              <span className="text-xs font-semibold text-slate-700">Chọn ảnh khuôn mặt (JPG, PNG)</span>
+              <span className="text-[11px] text-slate-400 mt-0.5">Hệ thống tự động kiểm tra chất lượng nhận diện</span>
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                disabled={faceExtracting || faceSaving}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) handleFaceModalFile(file);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+          ) : (
+            <div className="space-y-3">
+              <div className="relative overflow-hidden rounded-xl bg-slate-900 aspect-square max-w-[300px] mx-auto border border-slate-200">
+                <video ref={faceVideoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
+              </div>
+              <canvas ref={faceCanvasRef} className="hidden" />
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  onClick={handleCaptureFaceCamera}
+                  disabled={faceExtracting || !faceStream}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold disabled:opacity-50"
+                >
+                  <Camera size={14} />
+                  <span>{faceExtracting ? 'Đang phân tích...' : 'Chụp & kiểm tra khuôn mặt'}</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {(facePreviewImage || faceTargetUser?.avatarPath) && (
+            <div className="flex items-center gap-4 rounded-xl border border-slate-200 p-3 bg-white">
+              <img
+                src={faceCroppedImage || facePreviewImage || faceTargetUser?.avatarPath}
+                alt="Xem trước ảnh hồ sơ"
+                className="w-16 h-16 rounded-full object-cover border border-slate-200 shrink-0"
+              />
+              <div className="text-xs space-y-1">
+                {faceExtracting ? (
+                  <p className="text-indigo-600 font-medium">Đang trích xuất đặc trưng khuôn mặt...</p>
+                ) : faceExtractedData ? (
+                  <p className="text-emerald-700 font-semibold flex items-center gap-1.5">
+                    <CheckCircle2 size={15} />
+                    <span>Khuôn mặt hợp lệ (vector {faceExtractedData.vector_dim || faceExtractedData.face_encoding?.length || 512}-D)</span>
+                  </p>
+                ) : facePreviewImage ? (
+                  <p className="text-rose-600 font-medium">Ảnh chưa đạt chuẩn nhận diện. Vui lòng chọn hoặc chụp lại ảnh khác.</p>
+                ) : (
+                  <p className="text-slate-500">Ảnh hồ sơ hiện tại của nhân viên.</p>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={closeFaceModal}
+              className="px-4 py-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-50"
+            >
+              Hủy
+            </button>
+            {faceExtractedData && facePreviewImage && (
+              <button
+                type="button"
+                disabled={faceSaving || faceExtracting}
+                onClick={handleSaveUserFace}
+                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 rounded-lg text-xs font-semibold text-white disabled:opacity-50"
+              >
+                {faceSaving ? 'Đang lưu...' : 'Lưu ảnh hồ sơ'}
+              </button>
+            )}
+          </div>
         </div>
       </Modal>
     </div>

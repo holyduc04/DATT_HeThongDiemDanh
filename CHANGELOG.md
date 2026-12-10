@@ -1,3 +1,11 @@
+2026-12-10 ; Feat - Bổ sung cập nhật ảnh hồ sơ, khuôn mặt 512-D và ngày sinh cho nhân viên hiện có
+
+#### Mô tả:
+- `core-backend`: bổ sung `POST /api/v1/admin/face/users/{id}` (quyền `face:manage` + kiểm tra scope) và hỗ trợ `avatarBase64` trong `PUT /api/v1/admin/users/{id}` kèm unit test.
+- `frontend`: thêm modal tải ảnh/chụp camera kiểm tra khuôn mặt 512-D (`face:manage`), bổ sung trường Ngày sinh và đổi ảnh trong modal chỉnh sửa nhân viên (`ManageUsers.jsx`, `userApi.js`, `uiMessages.js`).
+
+---
+
 2026-12-10 ; Feat - Bổ sung xác nhận rủi ro khi khóa kỳ công chưa đủ xác nhận phòng ban
 
 #### Mô tả:
