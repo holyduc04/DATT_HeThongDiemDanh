@@ -76,6 +76,9 @@ export const Payroll = () => {
   const canExportExcel = hasPermission('payroll:export_excel') || hasPermission('payroll:export');
   const canExportUnc = hasPermission('payroll:export_unc');
   const canSignLock = hasPermission('payroll:sign_lock');
+  const canCreateAdvance = hasPermission('salary-advance:create_for_employee');
+  const canApproveAdvance = hasPermission('salary-advance:approve');
+  const canViewAdvances = hasPermission('salary-advance:read') || canCreateAdvance || canApproveAdvance;
 
   const loadDisbursementOrder = useCallback(async (periodId) => {
     try {
@@ -473,12 +476,14 @@ export const Payroll = () => {
             </Button>
           )}
 
-          <Button
-            icon={<Wallet size={14} className="text-amber-600" />}
-            onClick={handleOpenAdvanceModal}
-          >
-            Quản lý tạm ứng ({advancesList.filter(a => a.status === 'APPROVED').length > 0 ? advancesList.filter(a => a.status === 'APPROVED').length : payrollList.filter(p => p.advanceAmount > 0).length})
-          </Button>
+          {canViewAdvances && (
+            <Button
+              icon={<Wallet size={14} className="text-amber-600" />}
+              onClick={handleOpenAdvanceModal}
+            >
+              Quản lý tạm ứng ({advancesList.filter(a => a.status === 'APPROVED').length > 0 ? advancesList.filter(a => a.status === 'APPROVED').length : payrollList.filter(p => p.advanceAmount > 0).length})
+            </Button>
+          )}
 
           {canExportExcel && payrollList.length > 0 && (
             <button
@@ -876,7 +881,7 @@ export const Payroll = () => {
               <Wallet className="text-amber-600" size={20} />
               <span>Danh Sách Tạm Ứng Lương Tháng {month}/{year}</span>
             </span>
-            {periodInfo.status !== "LOCKED" && (
+            {canCreateAdvance && periodInfo.status !== "LOCKED" && (
               <Button
                 type="primary"
                 icon={<Plus size={14} />}
@@ -908,7 +913,7 @@ export const Payroll = () => {
                   <th className="py-2.5 px-3 text-right">Số tiền tạm ứng</th>
                   <th className="py-2.5 px-3">Lý do</th>
                   <th className="py-2.5 px-3 text-center">Trạng thái</th>
-                  <th className="py-2.5 px-3 text-right">Thao tác</th>
+                  {canApproveAdvance && <th className="py-2.5 px-3 text-right">Thao tác</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -942,38 +947,40 @@ export const Payroll = () => {
                         </Tag>
                         {adv.rejectionReason && <div className="mt-1 max-w-[160px] whitespace-normal text-xs text-rose-700" title={adv.rejectionReason}>Lý do từ chối: {adv.rejectionReason}</div>}
                       </td>
-                      <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                        {adv.status === 'PENDING' && periodInfo.status !== 'LOCKED' ? (
-                          <div className="flex items-center justify-end gap-1">
-                            <Popconfirm
-                              title="Xác nhận phê duyệt đơn tạm ứng?"
-                              onConfirm={() => handleApproveAdvance(adv.id)}
-                              okText="Duyệt"
-                              cancelText="Hủy"
-                            >
+                      {canApproveAdvance && (
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                          {adv.status === 'PENDING' && periodInfo.status !== 'LOCKED' ? (
+                            <div className="flex items-center justify-end gap-1">
+                              <Popconfirm
+                                title="Xác nhận phê duyệt đơn tạm ứng?"
+                                onConfirm={() => handleApproveAdvance(adv.id)}
+                                okText="Duyệt"
+                                cancelText="Hủy"
+                              >
+                                <button
+                                  type="button"
+                                  className="p-1 text-emerald-600 hover:bg-emerald-50 rounded"
+                                  title="Phê duyệt"
+                                >
+                                  <Check size={15} />
+                                </button>
+                              </Popconfirm>
                               <button
                                 type="button"
-                                className="p-1 text-emerald-600 hover:bg-emerald-50 rounded"
-                                title="Phê duyệt"
+                                onClick={() => { setRejectingAdvance(adv); rejectAdvanceForm.resetFields(); }}
+                                className="p-1 text-red-600 hover:bg-red-50 rounded"
+                                title="Từ chối"
                               >
-                                <Check size={15} />
+                                <X size={15} />
                               </button>
-                            </Popconfirm>
-                            <button
-                              type="button"
-                              onClick={() => { setRejectingAdvance(adv); rejectAdvanceForm.resetFields(); }}
-                              className="p-1 text-red-600 hover:bg-red-50 rounded"
-                              title="Từ chối"
-                            >
-                              <X size={15} />
-                            </button>
-                          </div>
+                            </div>
                         ) : (
                           <span className="text-[11px] text-slate-400">
                             {adv.approvedByName ? `Duyệt bởi: ${adv.approvedByName}` : '—'}
                           </span>
                         )}
                       </td>
+                      )}
                     </tr>
                   ))
                 )}
