@@ -66,6 +66,8 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class AdminController {
 
+    private static final int FACE_VECTOR_DIMENSION = 512;
+
     private final UserRepository userRepository;
     private final com.attendance.module.schedule.repository.UserShiftScheduleRepository scheduleRepository;
     private final AttendanceRepository attendanceRepository;
@@ -93,39 +95,9 @@ public class AdminController {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.attendance.module.schedule.service.DefaultShiftScheduleService defaultShiftScheduleService;
 
-    @org.springframework.beans.factory.annotation.Value("${attendance.ai.allowed-face-dimensions:128,512}")
-    private String allowedFaceDimensionsConfig = "128,512";
-
-    /**
-     * Parse configured face embedding vector lengths from
-     * {@code AI_FACE_ALLOWED_DIMENSIONS}.
-     */
+    /** Only 512-D ArcFace face templates are accepted. */
     private boolean isAllowedFaceDimension(int dim) {
-        if (dim <= 0) {
-            return false;
-        }
-        String raw = (allowedFaceDimensionsConfig == null || allowedFaceDimensionsConfig.isBlank())
-                ? "128,512"
-                : allowedFaceDimensionsConfig;
-        Set<Integer> allowed = new LinkedHashSet<>();
-        for (String part : raw.split(",")) {
-            String trimmed = part.trim();
-            if (!trimmed.isEmpty()) {
-                try {
-                    int parsed = Integer.parseInt(trimmed);
-                    if (parsed > 0) {
-                        allowed.add(parsed);
-                    }
-                } catch (NumberFormatException ignored) {
-                    // Skip malformed entries so valid dimensions remain effective.
-                }
-            }
-        }
-        if (allowed.isEmpty()) {
-            allowed.add(128);
-            allowed.add(512);
-        }
-        return allowed.contains(dim);
+        return dim == FACE_VECTOR_DIMENSION;
     }
 
     @PostMapping(value = "/face/extract", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)

@@ -206,7 +206,41 @@ public class FaceAiClient {
      * Giảm 50% call mạng nội bộ và triệt tiêu lỗi nghịch đảo pipeline C8 vs C4.
      */
     public FaceVerifyResult verifySinglePass(String imageBase64, List<Double> knownEncoding) {
-        return verifySinglePass(imageBase64, knownEncoding, null);
+        HttpHeaders headers = createAuthenticatedHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+
+        Map<String, Object> requestBody = new HashMap<>();
+        requestBody.put("image_base64", imageBase64);
+        requestBody.put("known_encoding", knownEncoding);
+
+        HttpEntity<Map<String, Object>> request = new HttpEntity<>(requestBody, headers);
+        try {
+            ResponseEntity<Map<String, Object>> response = restTemplate.exchange(
+                    baseUrl + "/api/v1/verify",
+                    HttpMethod.POST,
+                    request,
+                    new ParameterizedTypeReference<Map<String, Object>>() {
+                    });
+
+            if (response.getStatusCode() == HttpStatus.OK && response.getBody() != null) {
+                Map<String, Object> body = response.getBody();
+                String status = (String) body.get("status");
+                if ("MATCH".equalsIgnoreCase(status) || Boolean.TRUE.equals(body.get("match"))) {
+                    return FaceVerifyResult.MATCH;
+                }
+                if ("SPOOF_SUSPECTED".equalsIgnoreCase(status) || "SPOOF".equalsIgnoreCase(status)
+                        || Boolean.FALSE.equals(body.get("is_real"))) {
+                    return FaceVerifyResult.SPOOF;
+                }
+                return FaceVerifyResult.MISMATCH;
+            }
+        } catch (RestClientResponseException e) {
+            FaceVerifyResult mapped = mapVerifyErrorString(e.getResponseBodyAsString());
+            if (mapped != null) return mapped;
+        } catch (Exception e) {
+            System.err.println("AI Service Error (verifySinglePass): " + e.getMessage());
+        }
+        return FaceVerifyResult.AI_DOWN;
     }
 
     public record BatchVerifyOutcome(FaceVerifyResult result, Integer bestFrameIndex) {}
@@ -272,53 +306,6 @@ public class FaceAiClient {
         if (body.contains("\"SPOOF\"") || body.contains("\"SPOOF_SUSPECTED\"")) return FaceVerifyResult.SPOOF;
         if (body.contains("\"MISMATCH\"")) return FaceVerifyResult.MISMATCH;
         return null;
-    }
-
-    public FaceVerifyResult verifySinglePass(String imageBase64, List<Double> knownEncoding, String embedderType) {
-        HttpHeaders headers = createAuthenticatedHeaders();
-        headers.setContentType(MediaType.APPLICATION_JSON);
-
-        Map<String, Object> requestBody = new HashMap<>();
-        requestBody.put("image_base64", imageBase64);
-        requestBody.put("known_encoding", knownEncoding);
-        if (embedderType != null && !embedderType.isBlank()) {
-            requestBody.put("embedder_type", embedderType);
-        }
-
-        HttpEntity<Map<String, Object>> request = new HttpEntity<>(requestBody, headers);
-        try {
-            ResponseEntity<Map<String, Object>> response = restTemplate.exchange(
-                    baseUrl + "/api/v1/verify",
-                    HttpMethod.POST,
-                    request,
-                    new ParameterizedTypeReference<Map<String, Object>>() {
-                    });
-
-            if (response.getStatusCode() == HttpStatus.OK && response.getBody() != null) {
-                Map<String, Object> body = response.getBody();
-                String status = (String) body.get("status");
-                if ("MATCH".equalsIgnoreCase(status) || Boolean.TRUE.equals(body.get("match"))) {
-                    return FaceVerifyResult.MATCH;
-                }
-                if ("SPOOF_SUSPECTED".equalsIgnoreCase(status) || "SPOOF".equalsIgnoreCase(status)
-                        || Boolean.FALSE.equals(body.get("is_real"))) {
-                    return FaceVerifyResult.SPOOF;
-                }
-                return FaceVerifyResult.MISMATCH;
-            }
-        } catch (RestClientResponseException e) {
-            String body = e.getResponseBodyAsString();
-            if (body != null) {
-                if (body.contains("\"MULTI_FACE\"")) return FaceVerifyResult.MULTI_FACE;
-                if (body.contains("\"OCCLUDED\"")) return FaceVerifyResult.OCCLUDED;
-                if (body.contains("\"NO_FACE\"")) return FaceVerifyResult.NO_FACE;
-                if (body.contains("\"SPOOF\"") || body.contains("\"SPOOF_SUSPECTED\"")) return FaceVerifyResult.SPOOF;
-                if (body.contains("\"MISMATCH\"")) return FaceVerifyResult.MISMATCH;
-            }
-        } catch (Exception e) {
-            System.err.println("AI Service Error (verifySinglePass): " + e.getMessage());
-        }
-        return FaceVerifyResult.AI_DOWN;
     }
 
     private HttpHeaders createAuthenticatedHeaders() {

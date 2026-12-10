@@ -21,6 +21,7 @@ from typing import Callable, Optional
 import numpy as np
 
 from liveness import chip_gray, laplacian_variance, occlusion_scores, predict_live
+from embedder import FACE_VECTOR_DIMENSION
 
 logger = logging.getLogger("ai-face-service")
 
@@ -30,34 +31,6 @@ OCCLUDED = "OCCLUDED"
 
 OCCLUSION_THRESHOLD = float(os.getenv("AI_OCCLUSION_THRESHOLD", "0.60"))
 SKIN_HINT_THRESHOLD = float(os.getenv("AI_SKIN_HINT_THRESHOLD", "0.03"))
-
-
-def parse_allowed_dimensions(raw: str | None) -> set[int]:
-    """Đọc danh sách số chiều embedding hợp lệ từ env AI_FACE_ALLOWED_DIMENSIONS."""
-    dims: set[int] = set()
-    for part in str(raw or "").split(","):
-        token = part.strip()
-        if not token:
-            continue
-        try:
-            val = int(token)
-            if val > 0:
-                dims.add(val)
-        except ValueError:
-            continue
-    return dims or {128, 512}
-
-
-def resolve_embedder_type(known_encoding, requested_type: str | None = None) -> str | None:
-    """Tự động chọn ArcFace (512-D) hoặc dlib (128-D) theo vector đã lưu nếu client không chỉ định."""
-    if requested_type and str(requested_type).strip():
-        return str(requested_type).strip().lower()
-    if isinstance(known_encoding, list):
-        if len(known_encoding) == 512:
-            return "arcface"
-        if len(known_encoding) == 128:
-            return "dlib"
-    return None
 
 
 def compute_yaw_ratio(landmarks: Optional[np.ndarray]) -> float:
@@ -116,8 +89,6 @@ class _Stage1Candidate:
 def verify_frames_batch(
     images: list[np.ndarray],
     known_encoding: list[float],
-    allowed_dims: Optional[set[int]] = None,
-    embedder_type: Optional[str] = None,
     *,
     detect_fn: Optional[Callable[[np.ndarray], list[tuple[tuple[int, int, int, int], Optional[np.ndarray]]]]] = None,
     occlusion_fn: Optional[Callable[[np.ndarray, tuple], tuple[float, float, bool]]] = None,
@@ -128,8 +99,7 @@ def verify_frames_batch(
     job_uuid: Optional[str] = None,
 ) -> dict:
     """Chạy verify 2 tầng với Early Breaker & Batch ArcFace trên tối đa N frame."""
-    dims = allowed_dims if allowed_dims else parse_allowed_dimensions(os.getenv("AI_FACE_ALLOWED_DIMENSIONS", "128,512"))
-    if not isinstance(known_encoding, list) or len(known_encoding) not in dims:
+    if not isinstance(known_encoding, list) or len(known_encoding) != FACE_VECTOR_DIMENSION:
         return {
             "status": "INVALID_INPUT",
             "match": False,
@@ -159,7 +129,7 @@ def verify_frames_batch(
         skin_ratio_fn = default_skin_ratio
     if embedder_factory is None:
         from embedder import create_embedder
-        embedder_factory = lambda et: create_embedder(embedder_type=et)
+        embedder_factory = lambda _et: create_embedder("arcface")
 
     total = len(images)
     required_matches = 2 if total >= 3 else total
@@ -314,8 +284,7 @@ def verify_frames_batch(
         key=lambda c: (1 if c.occluded else 0, abs(c.yaw_ratio), -c.rf_proba, -c.sharpness, c.index),
     )
 
-    resolved_type = resolve_embedder_type(known_encoding, embedder_type)
-    embedder = embedder_factory(resolved_type)
+    embedder = embedder_factory("arcface")
     expected_dim = embedder.get_vector_dimension()
     if isinstance(expected_dim, int) and expected_dim > 0 and len(known_encoding) != expected_dim:
         return {
@@ -330,7 +299,7 @@ def verify_frames_batch(
 
     known_vec = np.array(known_encoding, dtype=np.float64)
     tol = float(embedder.get_tolerance())
-    used_embedder_name = "arcface" if len(known_encoding) == 512 else "dlib"
+    used_embedder_name = "arcface"
 
     def _run_batch(batch: list[_Stage1Candidate]) -> list[tuple[_Stage1Candidate, float, bool]]:
         embed_started = time.perf_counter()

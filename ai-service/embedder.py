@@ -1,10 +1,4 @@
-"""Interface FaceEmbedder va cac implementation ho tro da mo hinh sinh trac hoc (Milestone 2).
-
-Kien truc Abstract Base Class giup cam rut linh hoat giua:
-- Baseline Engine: dlib ResNet-34 128-D (hien tai).
-- SOTA Engine: MobileFaceNet / ArcFace 512-D ONNX (chay inference CPU sieu toc).
-Phuc vu thuc nghiem doi chuan A/B testing trong Chuong 4 Luan van.
-"""
+"""ArcFace 512-D face embedding implementation."""
 from __future__ import annotations
 
 import abc
@@ -31,6 +25,7 @@ ARCFACE_DST_112 = np.array(
 
 DEFAULT_ARCFACE_MODEL_PATH = os.getenv("AI_ARCFACE_MODEL_PATH", "models/arcface_mobilefacenet.onnx")
 DEFAULT_ARCFACE_TOLERANCE = float(os.getenv("AI_ARCFACE_TOLERANCE", "0.70"))
+FACE_VECTOR_DIMENSION = 512
 
 _embedder_cache: Dict[tuple[str, float, str], "FaceEmbedder"] = {}
 
@@ -134,7 +129,7 @@ class FaceEmbedder(abc.ABC):
             location: Toa do mat dang (top, right, bottom, left).
 
         Returns:
-            Vector dac trung dang 1D numpy array (128-D hoac 512-D), da L2-normalized.
+            Vector dac trung dang 1D numpy array 512-D, da L2-normalized.
         """
         pass
 
@@ -154,7 +149,7 @@ class FaceEmbedder(abc.ABC):
 
     @abc.abstractmethod
     def get_vector_dimension(self) -> int:
-        """Do dai chieu cua vector embedding (128 hoac 512)."""
+        """Do dai chieu cua vector embedding (512)."""
         pass
 
     def embed_batch(
@@ -163,39 +158,6 @@ class FaceEmbedder(abc.ABC):
     ) -> list[np.ndarray]:
         """Trich xuat nhieu khuon mat; mac dinh fallback tuan tu tung anh."""
         return [self.embed(img, loc, landmarks=lm) for (img, loc, lm) in items]
-
-
-class DlibEmbedder(FaceEmbedder):
-    """Baseline Engine: Su dung mo hinh dlib ResNet-34 sinh vector 128 chieu."""
-
-    def __init__(self, tolerance: float = 0.45):
-        import face_recognition
-        self._fr = face_recognition
-        self._tolerance = tolerance
-        logger.info("Initialized DlibEmbedder (128-D, tolerance=%.2f)", self._tolerance)
-
-    def embed(
-        self,
-        image_np: np.ndarray,
-        location: Tuple[int, int, int, int],
-        landmarks: Optional[np.ndarray] = None,
-    ) -> np.ndarray:
-        # face_recognition.face_encodings nhan vao danh sach locations [(top, right, bottom, left)]
-        encodings = self._fr.face_encodings(image_np, known_face_locations=[location])
-        if not encodings:
-            raise ValueError("Khong the trich xuat vector tu vi tri mat da cho")
-        return encodings[0]
-
-    def compute_distance(self, embedding1: np.ndarray, embedding2: np.ndarray) -> float:
-        # Khoang cach Euclidean theo chuan dlib
-        dist = self._fr.face_distance([embedding1], embedding2)[0]
-        return float(dist)
-
-    def get_tolerance(self) -> float:
-        return self._tolerance
-
-    def get_vector_dimension(self) -> int:
-        return 128
 
 
 class ArcFaceEmbedder(FaceEmbedder):
@@ -295,26 +257,15 @@ class ArcFaceEmbedder(FaceEmbedder):
 
 
 def create_embedder(embedder_type: str | None = None, tolerance: float | None = None) -> FaceEmbedder:
-    """Factory method khoi tao va cache FaceEmbedder theo bien moi truong hoac tham so."""
-    default_type = "arcface" if os.path.exists(DEFAULT_ARCFACE_MODEL_PATH) else "dlib"
-    selected_type = (embedder_type or os.getenv("AI_EMBEDDER_TYPE", default_type)).lower().strip()
-
-    if selected_type == "arcface":
-        tol = float(tolerance if tolerance is not None else os.getenv("AI_ARCFACE_TOLERANCE", str(DEFAULT_ARCFACE_TOLERANCE)))
-        model_path = os.getenv("AI_ARCFACE_MODEL_PATH", DEFAULT_ARCFACE_MODEL_PATH)
-        cache_key = ("arcface", tol, model_path)
-        cached = _embedder_cache.get(cache_key)
-        if cached is not None:
-            return cached
-        inst = ArcFaceEmbedder(model_path=model_path, tolerance=tol)
-        _embedder_cache[cache_key] = inst
-        return inst
-
-    tol = float(tolerance if tolerance is not None else os.getenv("AI_FACE_TOLERANCE", "0.45"))
-    cache_key = ("dlib", tol, "")
+    """Create and cache the sole supported 512-D ArcFace embedder."""
+    if embedder_type and embedder_type.lower().strip() not in ("arcface",):
+        raise ValueError(f"Unsupported face embedder: {embedder_type}")
+    tol = float(tolerance if tolerance is not None else os.getenv("AI_ARCFACE_TOLERANCE", str(DEFAULT_ARCFACE_TOLERANCE)))
+    model_path = os.getenv("AI_ARCFACE_MODEL_PATH", DEFAULT_ARCFACE_MODEL_PATH)
+    cache_key = ("arcface", tol, model_path)
     cached = _embedder_cache.get(cache_key)
     if cached is not None:
         return cached
-    inst = DlibEmbedder(tolerance=tol)
+    inst = ArcFaceEmbedder(model_path=model_path, tolerance=tol)
     _embedder_cache[cache_key] = inst
     return inst

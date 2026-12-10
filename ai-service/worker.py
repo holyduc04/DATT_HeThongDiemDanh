@@ -22,9 +22,9 @@ import numpy as np
 from PIL import Image, ImageOps
 
 from detector import detect_faces, get_scrfd_detector
-from embedder import create_embedder
+from embedder import FACE_VECTOR_DIMENSION, create_embedder
 from liveness import get_session as get_liveness_session
-from verify_pipeline import parse_allowed_dimensions, verify_frames_batch
+from verify_pipeline import verify_frames_batch
 
 logging.basicConfig(
     level=os.getenv("AI_SERVICE_LOG_LEVEL", "INFO"),
@@ -48,8 +48,6 @@ MINIO_SECRET_KEY = os.getenv("MINIO_SECRET_KEY", "minioadmin")
 MINIO_BUCKET = os.getenv("MINIO_BUCKET_NAME", "attendance")
 
 WORKER_ID = os.getenv("AI_WORKER_ID", socket.gethostname())
-ALLOWED_DIMS = parse_allowed_dimensions(os.getenv("AI_FACE_ALLOWED_DIMENSIONS", "128,512"))
-
 _running = True
 
 
@@ -88,10 +86,6 @@ def _warmup_face_models() -> None:
     get_scrfd_detector()
     get_liveness_session()
     default_emb = create_embedder()
-    try:
-        create_embedder("dlib")
-    except Exception as exc:
-        logger.warning("Legacy dlib preload skipped: %s", exc)
     dummy = np.zeros((160, 160, 3), dtype=np.uint8)
     try:
         detect_faces(dummy)
@@ -101,7 +95,7 @@ def _warmup_face_models() -> None:
         default_emb.embed(dummy, (20, 140, 140, 20))
     except Exception:
         pass
-    logger.info("Worker %s ready (allowed_dims=%s)", WORKER_ID, sorted(ALLOWED_DIMS))
+    logger.info("Worker %s ready (face_vector_dimension=%s)", WORKER_ID, FACE_VECTOR_DIMENSION)
 
 
 def process_request_payload(payload: dict, minio_client, queued_at_ms: int | None = None) -> dict:
@@ -112,8 +106,24 @@ def process_request_payload(payload: dict, minio_client, queued_at_ms: int | Non
     req_msg_id = payload.get("messageId")
     frame_keys = payload.get("frameKeys") or []
     known_encoding = payload.get("knownEncoding") or []
-    embedder_type = payload.get("embedderType")
     queue_wait_ms = max(0, worker_started_epoch_ms - queued_at_ms) if queued_at_ms else None
+
+    if not isinstance(known_encoding, list) or len(known_encoding) != FACE_VECTOR_DIMENSION:
+        return {
+            "messageId": str(uuid.uuid4()),
+            "requestMessageId": req_msg_id,
+            "jobUuid": job_uuid,
+            "workerId": WORKER_ID,
+            "resultCode": "INVALID_INPUT",
+            "bestFrameKey": None,
+            "minRfProba": None,
+            "distance": None,
+            "tolerance": None,
+            "embedderType": "arcface",
+            "processedMs": int((time.perf_counter() - t0) * 1000),
+            "perFrame": [],
+            "errorMessage": "Invalid known face encoding; expected 512-D ArcFace",
+        }
 
     download_started = time.perf_counter()
 
@@ -128,7 +138,7 @@ def process_request_payload(payload: dict, minio_client, queued_at_ms: int | Non
             "minRfProba": None,
             "distance": None,
             "tolerance": None,
-            "embedderType": embedder_type,
+            "embedderType": "arcface",
             "processedMs": int((time.perf_counter() - t0) * 1000),
             "perFrame": [],
             "errorMessage": "Missing jobUuid or frameKeys",
@@ -144,8 +154,6 @@ def process_request_payload(payload: dict, minio_client, queued_at_ms: int | Non
     outcome = verify_frames_batch(
         images,
         known_encoding,
-        allowed_dims=ALLOWED_DIMS,
-        embedder_type=embedder_type,
         job_uuid=job_uuid,
     )
     verify_pipeline_ms = int((time.perf_counter() - verify_started) * 1000)

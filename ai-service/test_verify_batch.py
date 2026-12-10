@@ -56,7 +56,6 @@ class VerifyBatchPipelineTest(unittest.TestCase):
         res = verify_frames_batch(
             self.images,
             self.known_512,
-            allowed_dims={512},
             detect_fn=detect_fn,
             occlusion_fn=lambda _i, _l: (0.1, 0.1, False),
             liveness_fn=lambda _i, _l: {"score": 0.1, "live": False},
@@ -81,7 +80,6 @@ class VerifyBatchPipelineTest(unittest.TestCase):
         res = verify_frames_batch(
             self.images,
             self.known_512,
-            allowed_dims={512},
             detect_fn=detect_fn,
             skin_ratio_fn=lambda _img: 0.0,
             embedder_factory=lambda _t: emb,
@@ -119,7 +117,6 @@ class VerifyBatchPipelineTest(unittest.TestCase):
         res = verify_frames_batch(
             self.images,
             self.known_512,
-            allowed_dims={512},
             detect_fn=detect_fn,
             occlusion_fn=occ_fn,
             liveness_fn=live_fn,
@@ -141,7 +138,6 @@ class VerifyBatchPipelineTest(unittest.TestCase):
         res = verify_frames_batch(
             self.images,
             self.known_512,
-            allowed_dims={512},
             detect_fn=lambda _img: [(self.loc, _straight_landmarks())],
             occlusion_fn=lambda _i, _l: (0.1, 0.1, False),
             liveness_fn=lambda _i, _l: {"score": 0.95, "live": True},

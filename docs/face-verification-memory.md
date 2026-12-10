@@ -452,3 +452,10 @@ Local disk: không dùng (dù Dockerfile tạo `/app/uploads`). Cloudinary lỗi
 - **Kiểm thử trong Docker (`datt_hethongdiemdanh-ai-service:latest`):** `12/12` tests pass (`test_pad_liveness.py` + `test_occlusion_policy.py` + `test_detector_embedder.py`).
 
 **Pending:** Đăng ký lại vector 512-D cho user test đang giữ 128-D (tài khoản cũ vẫn chạy bình thường qua auto-dispatch `128 → dlib`) và thử nghiệm E2E trên webcam thật với khẩu trang, kính, ảnh thẻ, video replay.
+
+
+## CẬP NHẬT 2026-12-10 — Chỉ hỗ trợ embedding ArcFace 512-D
+
+Kiểm tra dữ liệu runtime cho thấy 11 tài khoản có vector 512-D và không có vector 128-D. Quyết định hỗ trợ ngược 128-D cùng pending yêu cầu đăng ký lại user 128-D trong các mục lịch sử đã được thay thế: source hiện chỉ dùng ArcFace 512-D; API/worker từ chối chiều khác và không prewarm Dlib. Chiều vector là invariant trong code, không cấu hình bằng env.
+
+Dlib HOG vẫn có thể tồn tại làm detector fallback; nó không phải model embedding danh tính và không nằm trong bước prewarm identity.

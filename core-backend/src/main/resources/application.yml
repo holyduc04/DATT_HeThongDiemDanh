@@ -18,7 +18,6 @@ attendance:
   ai:
     base-url: ${AI_SERVICE_BASE_URL:http://localhost:5000}
     api-key: ${AI_SERVICE_API_KEY:attendance-local-dev-key}
-    allowed-face-dimensions: ${AI_FACE_ALLOWED_DIMENSIONS:128,512}
     verify-async-enabled: ${AI_VERIFY_ASYNC_ENABLED:false}
     connect-timeout-ms: ${AI_SERVICE_CONNECT_TIMEOUT_MS:3000}
     read-timeout-ms: ${AI_SERVICE_READ_TIMEOUT_MS:15000}

@@ -2,7 +2,7 @@
 
 ## Context
 
-Luồng điểm danh dùng webcam RGB, dlib/FaceEmbedder và MiniFASNetV2 + Random Forest. Người dùng cần được xác thực khi có khẩu trang, kính mắt hoặc thay đổi diện mạo, đồng thời phải giảm nguy cơ qua mặt bằng ảnh và video replay.
+Luồng điểm danh dùng webcam RGB, SCRFD với fallback HOG, ArcFace 512-D cho identity embedding và MiniFASNetV2 cho anti-spoofing. Người dùng cần được xác thực khi có khẩu trang, kính mắt hoặc thay đổi diện mạo, đồng thời phải giảm nguy cơ qua mặt bằng ảnh và video replay.
 
 ## Decision
 
@@ -23,3 +23,10 @@ Heuristic texture không đủ tin cậy để phân biệt kính/khẩu trang h
 - Ngưỡng FAR/FRR và liveness phải được đo lại bằng dữ liệu thật trước khi chốt vận hành.
 - Webcam RGB không cung cấp bảo đảm tuyệt đối trước deepfake tinh vi hoặc tấn công có thiết bị chuyên dụng.
 - Thay đổi API public phải bắt đầu từ backend source rồi regenerate OpenAPI; không sửa OpenAPI thủ công.
+
+
+## Quyết định model embedding hiện hành (2026-12-10)
+
+- **Decision:** Chỉ dùng ArcFace 512-D cho enrollment và verification. Vector khác 512 bị từ chối; không còn Dlib 128-D identity embedder hoặc prewarm. Chiều 512 là invariant của contract trong source code, không phải danh sách cấu hình env.
+- **Reason:** Kiểm tra DB runtime chỉ ghi nhận 11 account có vector 512-D và không có account 128-D. Bỏ nhánh Dlib tránh nạp thêm model khi khởi động.
+- **Impact:** Account cần enrollment mới phải dùng endpoint extraction ArcFace hiện hành. Detector vẫn có thể dùng fallback HOG độc lập; quyết định này chỉ gỡ Dlib khỏi identity embedding.

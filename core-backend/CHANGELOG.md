@@ -1,3 +1,11 @@
+2026-12-10 ; Breaking - Chỉ chấp nhận face encoding ArcFace 512-D
+
+#### Mô tả:
+- Bỏ cấu hình env cho danh sách chiều embedding; backend chỉ chấp nhận vector 512-D khi lưu template.
+- Bỏ trường chọn embedder khỏi request verify nội bộ; migration V110 cập nhật comment cột `users.face_encoding` cho schema đang chạy.
+
+---
+
 # Core Backend Changelog
 
 2026-12-10 ; Chore - Ghi timing từng chặng xử lý verify chấm công bất đồng bộ
@@ -4650,4 +4658,3 @@ epository, dto, statemachine, scheduler).
 
 #### Pending:
 - Chưa có dữ liệu phản hồi ngân hàng để hoàn thành đối soát/PAID; false-positive occlusion còn mở.
-

@@ -1,3 +1,12 @@
+2026-12-10 ; Perf/Breaking - Bỏ Dlib 128-D, chỉ hỗ trợ ArcFace 512-D
+
+#### Mô tả:
+- Chốt chiều vector 512 ngay trong code; bỏ `AI_FACE_ALLOWED_DIMENSIONS` khỏi `.env`, Compose và backend config. Các API/worker từ chối vector khác 512.
+- Xóa `DlibEmbedder` và prewarm Dlib khỏi API service và worker; extraction/verification chỉ dùng ArcFace. Gỡ lựa chọn model và tolerance Dlib đã không còn dùng.
+- Cập nhật kiểm thử contract để khẳng định vector 128-D bị từ chối; chưa chạy test theo yêu cầu hiện tại.
+
+---
+
 # AI Face Service Changelog
 
 2026-12-10 ; Fix - Chốt thời gian chờ queue tại lúc worker nhận job

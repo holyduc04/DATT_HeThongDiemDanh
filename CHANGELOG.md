@@ -1,3 +1,11 @@
+2026-12-10 ; Face verification - Bỏ nhánh Dlib 128-D và cố định ArcFace 512-D
+
+#### Mô tả:
+- Cố định 512 chiều ở backend và AI service, gỡ `AI_FACE_ALLOWED_DIMENSIONS` cùng cấu hình chọn Dlib không còn dùng khỏi env/Compose.
+- Gỡ Dlib identity embedder và prewarm; API verify và worker chỉ nhận vector ArcFace 512-D. Ghi quyết định vào `memory/face-verification-policy.md`, cập nhật tài liệu runtime và schema.
+
+---
+
 # Changelog
 
 2026-12-10 ; Documentation - Chuẩn hóa ánh xạ 1–1 tuyệt đối giữa Lược đồ CSDL (`Hình 2.10`) và Biểu đồ lớp (`Hình 2.9`) (`bao-cao-do-an/`)
@@ -5523,4 +5531,3 @@
 
 #### Pending:
 - Ảnh user vẫn bị occlusion; camera/liveness/GPS và phản hồi ngân hàng ký số chưa được kiểm.
-

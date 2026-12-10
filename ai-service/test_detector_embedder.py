@@ -1,4 +1,4 @@
-"""Unit tests for SCRFD detector, 5-point ArcFace alignment, and 128-D/512-D auto-dispatch."""
+"""Unit tests for SCRFD detector and the sole 512-D ArcFace embedder."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -67,14 +67,14 @@ class DetectorEmbedderTest(unittest.TestCase):
         v_masked = e1.embed(masked, loc_m, landmarks=lm_m)
         self.assertLessEqual(e1.compute_distance(v_clean, v_masked), e1.get_tolerance())
 
-    @unittest.skipUnless(_HAS_APP, "app requires face_recognition (run inside Docker)")
+    @unittest.skipUnless(_HAS_APP, "Flask AI application unavailable")
     def test_verify_route_auto_dispatches_512d_and_rejects_bad_dim(self):
         dummy_img = np.zeros((160, 160, 3), dtype=np.uint8)
         loc = (20, 140, 140, 20)
         client = ai_app.app.test_client()
         headers = {"X-API-Key": ai_app.API_KEY}
 
-        # 512-D -> ArcFaceEmbedder, 128-D -> DlibEmbedder, invalid dim -> 400 INVALID_INPUT
+        # 512-D is accepted; legacy 128-D and other dimensions are rejected.
         with (
             patch("app.base64_to_image", return_value=dummy_img),
             patch("app._detect_faces_and_landmarks", return_value=[(loc, None)]),
@@ -108,37 +108,20 @@ class DetectorEmbedderTest(unittest.TestCase):
             )
             self.assertEqual(resp_512.status_code, 200)
             self.assertEqual(resp_512.json["status"], "MATCH")
-            mock_factory.assert_called_with(embedder_type="arcface")
-
-            mock_factory.reset_mock()
-            mock_factory.return_value.get_vector_dimension.return_value = 128
-            mock_factory.return_value.embed.return_value = np.zeros(128, dtype=np.float64)
-            mock_factory.return_value.compute_distance.return_value = 0.25
-            mock_factory.return_value.get_tolerance.return_value = 0.45
+            mock_factory.assert_called_with("arcface")
 
             resp_128 = client.post(
                 "/api/v1/verify",
                 json={"image_base64": "x", "known_encoding": [0.1] * 128},
                 headers=headers,
             )
-            self.assertEqual(resp_128.status_code, 200)
-            self.assertEqual(resp_128.json["status"], "MATCH")
-            mock_factory.assert_called_with(embedder_type="dlib")
+            self.assertEqual(resp_128.status_code, 400)
+            self.assertEqual(resp_128.json["status"], "INVALID_INPUT")
 
-            with patch.object(ai_app, "ALLOWED_FACE_DIMENSIONS", {512}):
-                resp_disallowed = client.post(
-                    "/api/v1/verify",
-                    json={"image_base64": "x", "known_encoding": [0.1] * 128},
-                    headers=headers,
-                )
-                self.assertEqual(resp_disallowed.status_code, 400)
-                self.assertEqual(resp_disallowed.json["status"], "INVALID_INPUT")
-
-    @unittest.skipUnless(_HAS_APP, "app requires face_recognition (run inside Docker)")
-    def test_parse_allowed_dimensions_reads_csv_and_falls_back(self):
-        self.assertEqual(ai_app._parse_allowed_dimensions("512"), {512})
-        self.assertEqual(ai_app._parse_allowed_dimensions(" 128 , 512 , bad, -1 "), {128, 512})
-        self.assertEqual(ai_app._parse_allowed_dimensions(""), {128, 512})
+    @unittest.skipUnless(_HAS_APP, "Flask AI application unavailable")
+    def test_dlib_embedder_is_no_longer_supported(self):
+        with self.assertRaises(ValueError):
+            embedder.create_embedder("dlib")
 
     def test_normalize_aligned_chip_112(self):
         from PIL import Image as PilImage

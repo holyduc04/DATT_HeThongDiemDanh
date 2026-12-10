@@ -52,7 +52,7 @@ class OcclusionPolicyTest(unittest.TestCase):
         ):
             response = app.test_client().post(
                 "/api/v1/verify",
-                json={"image_base64": "image", "known_encoding": [0.0] * 128},
+                json={"image_base64": "image", "known_encoding": [0.0] * 512},
                 headers={"X-API-Key": API_KEY},
             )
         self.assertEqual(response.status_code, 400)
@@ -67,12 +67,12 @@ class OcclusionPolicyTest(unittest.TestCase):
             patch("app.predict_live", return_value={"score": 0.9, "live": True}) as predict_live,
             patch("app.create_embedder") as create_embedder,
         ):
-            create_embedder.return_value.embed.return_value = np.zeros(128)
+            create_embedder.return_value.embed.return_value = np.zeros(512)
             create_embedder.return_value.compute_distance.return_value = 0.8
-            create_embedder.return_value.get_tolerance.return_value = 0.45
+            create_embedder.return_value.get_tolerance.return_value = 0.70
             response = app.test_client().post(
                 "/api/v1/verify",
-                json={"image_base64": "image", "known_encoding": [0.0] * 128},
+                json={"image_base64": "image", "known_encoding": [0.0] * 512},
                 headers={"X-API-Key": API_KEY},
             )
         self.assertEqual(response.status_code, 400)
@@ -87,12 +87,12 @@ class OcclusionPolicyTest(unittest.TestCase):
             patch("app.predict_live", return_value={"score": 0.9, "live": True}),
             patch("app.create_embedder") as create_embedder,
         ):
-            create_embedder.return_value.embed.return_value = np.zeros(128)
+            create_embedder.return_value.embed.return_value = np.zeros(512)
             create_embedder.return_value.compute_distance.return_value = 0.3
-            create_embedder.return_value.get_tolerance.return_value = 0.45
+            create_embedder.return_value.get_tolerance.return_value = 0.70
             response = app.test_client().post(
                 "/api/v1/verify",
-                json={"image_base64": "image", "known_encoding": [0.0] * 128},
+                json={"image_base64": "image", "known_encoding": [0.0] * 512},
                 headers={"X-API-Key": API_KEY},
             )
         self.assertEqual(response.status_code, 200)

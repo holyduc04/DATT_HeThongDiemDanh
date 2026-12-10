@@ -103,7 +103,7 @@ CREATE TABLE IF NOT EXISTS `users` (
     `status` VARCHAR(50) NOT NULL DEFAULT 'ACTIVE' COMMENT 'Trạng thái nhân sự: ACTIVE, INACTIVE',
     `must_change_password` BOOLEAN NOT NULL DEFAULT FALSE COMMENT 'Cờ bắt buộc đổi mật khẩu ở lần đăng nhập đầu tiên',
     `leave_balance` INT NOT NULL DEFAULT 12 COMMENT 'Quỹ số ngày phép năm còn lại',
-    `face_encoding` TEXT NULL COMMENT 'Vector đặc trưng sinh trắc học khuôn mặt AI (128 hoặc 512 số thực dạng JSON)',
+    `face_encoding` TEXT NULL COMMENT 'Vector ArcFace 512 chiều dạng JSON',
     `avatar_path` VARCHAR(500) NULL COMMENT 'Đường dẫn URL ảnh chân dung trên Cloudinary/S3',
     `shift_id` BIGINT NULL COMMENT 'Ca làm việc mặc định của nhân viên',
     `base_salary` DECIMAL(15, 2) NOT NULL DEFAULT 10000000.00 COMMENT 'Mức lương cơ bản hàng tháng (VNĐ)',
