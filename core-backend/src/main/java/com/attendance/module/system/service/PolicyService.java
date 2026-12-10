@@ -53,6 +53,9 @@ public class PolicyService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.attendance.module.payroll.service.CompensationAdministrationService compensationAdministrationService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.attendance.module.leave.service.OvertimePolicyService overtimePolicyService;
+
     @Transactional(readOnly = true)
     public List<PolicyDTO.Response> listVisible(Authentication authentication) {
         User currentUser = authenticatedUserService.getCurrentUser();
@@ -101,6 +104,7 @@ public class PolicyService {
         // Lịch nghỉ lễ & làm bù đã có ngày cụ thể (startDate/workDate), nên đồng bộ ngay theo bản HR review kể cả khi effectiveFrom ở tương lai
         syncReviewedScheduleData(saved, request);
         syncReviewedRoleCompensationPolicies(saved, request, actor);
+        syncReviewedOvertimeRatePolicies(saved, request, actor);
         try {
             policyEmbeddingService.indexPolicy(saved);
         } catch (Exception e) {
@@ -124,8 +128,13 @@ public class PolicyService {
         }
         policy.setUpdatedBy(actor);
         Policy saved = policyRepository.save(policy);
-        syncReviewedScheduleData(saved, request);
-        syncReviewedRoleCompensationPolicies(saved, request, actor);
+        if (!Boolean.TRUE.equals(saved.getIsActive())) {
+            deactivateLinkedEffects(saved.getId());
+        } else {
+            syncReviewedScheduleData(saved, request);
+            syncReviewedRoleCompensationPolicies(saved, request, actor);
+            syncReviewedOvertimeRatePolicies(saved, request, actor);
+        }
         try {
             policyEmbeddingService.indexPolicy(saved);
         } catch (Exception e) {
@@ -143,20 +152,7 @@ public class PolicyService {
         policy.setIsActive(false);
         policy.setUpdatedBy(actor);
         policyRepository.save(policy);
-        if (publicHolidayService != null) {
-            try {
-                publicHolidayService.removeBySourcePolicyId(id);
-            } catch (Exception e) {
-                log.warn("Không thể gỡ ngày lễ liên kết khi ngừng chính sách id={}: {}", id, e.getMessage());
-            }
-        }
-        if (workingDayOverrideService != null) {
-            try {
-                workingDayOverrideService.removeBySourcePolicyId(id);
-            } catch (Exception e) {
-                log.warn("Không thể gỡ ngày làm bù liên kết khi ngừng chính sách id={}: {}", id, e.getMessage());
-            }
-        }
+        deactivateLinkedEffects(id);
         try {
             policyEmbeddingService.indexPolicy(policy);
         } catch (Exception e) {
@@ -235,6 +231,131 @@ public class PolicyService {
         compensationAdministrationService.syncRolePoliciesFromPolicy(saved, mapped, actor);
     }
 
+    private void deactivateLinkedEffects(Long policyId) {
+        if (publicHolidayService != null) {
+            try {
+                publicHolidayService.removeBySourcePolicyId(policyId);
+            } catch (Exception e) {
+                log.warn("Không thể gỡ ngày lễ liên kết khi ngừng chính sách id={}: {}", policyId, e.getMessage());
+            }
+        }
+        if (workingDayOverrideService != null) {
+            try {
+                workingDayOverrideService.removeBySourcePolicyId(policyId);
+            } catch (Exception e) {
+                log.warn("Không thể gỡ ngày làm bù liên kết khi ngừng chính sách id={}: {}", policyId, e.getMessage());
+            }
+        }
+        if (overtimePolicyService != null) {
+            try {
+                overtimePolicyService.deactivateBySourcePolicy(policyId);
+            } catch (Exception e) {
+                log.warn("Không thể đóng chính sách tăng ca liên kết khi ngừng quy chế id={}: {}", policyId, e.getMessage());
+            }
+        }
+    }
+
+    private void syncReviewedOvertimeRatePolicies(Policy saved, PolicyDTO.Request request, User actor) {
+        if (overtimePolicyService == null || saved == null || saved.getId() == null
+                || !Boolean.TRUE.equals(saved.getIsActive())) {
+            return;
+        }
+        List<PolicyDTO.OvertimeRatePolicyItem> items = new java.util.ArrayList<>();
+        if (Boolean.TRUE.equals(request.getSyncOvertimeRatePolicies()) && request.getOvertimeRatePolicies() != null) {
+            items.addAll(request.getOvertimeRatePolicies());
+        } else if (Boolean.TRUE.equals(request.getSyncOperationalParameters()) && request.getOtRateNormal() != null) {
+            PolicyDTO.OvertimeRatePolicyItem normalItem = new PolicyDTO.OvertimeRatePolicyItem();
+            normalItem.setDayType("WORKDAY");
+            normalItem.setTimeBand("DAY");
+            normalItem.setMultiplier(java.math.BigDecimal.valueOf(request.getOtRateNormal())
+                    .setScale(2, java.math.RoundingMode.HALF_UP));
+            items.add(normalItem);
+        } else {
+            return;
+        }
+        if (items.isEmpty()) {
+            overtimePolicyService.deactivateBySourcePolicy(saved.getId());
+            return;
+        }
+        String note = "Đồng bộ từ Quy chế #" + saved.getId() + ": " + saved.getTitle();
+        List<com.attendance.module.leave.service.OvertimePolicyService.RateSyncItem> syncItems = items.stream()
+                .filter(i -> i != null && i.getDayType() != null && i.getMultiplier() != null)
+                .map(i -> new com.attendance.module.leave.service.OvertimePolicyService.RateSyncItem(
+                        i.getDayType().trim().toUpperCase(java.util.Locale.ROOT),
+                        i.getTimeBand() == null || i.getTimeBand().isBlank()
+                                ? "DAY" : i.getTimeBand().trim().toUpperCase(java.util.Locale.ROOT),
+                        i.getMultiplier(),
+                        saved.getEffectiveFrom(),
+                        saved.getEffectiveTo(),
+                        note))
+                .toList();
+        overtimePolicyService.syncPolicyRates(saved.getId(), syncItems, actor != null ? actor.getId() : null);
+
+        if (saved.getEffectiveFrom() == null || !saved.getEffectiveFrom().isAfter(LocalDate.now())) {
+            syncOvertimeRatesToMetadata(syncItems);
+        }
+    }
+
+    public void syncOvertimePoliciesFromPolicyContent(Policy policy, User actor) {
+        if (overtimePolicyService == null || policy == null || policy.getId() == null
+                || !Boolean.TRUE.equals(policy.getIsActive())) {
+            return;
+        }
+        try {
+            if (!overtimePolicyService.findBySourcePolicyId(policy.getId()).isEmpty()) {
+                return;
+            }
+            if (documentParserService == null || policy.getContent() == null || policy.getContent().isBlank()) {
+                return;
+            }
+            DocumentParserService.ExtractedParameters extracted = documentParserService.extractParameters(policy.getContent());
+            if (extracted == null || extracted.suggestedOvertimeRatePolicies() == null
+                    || extracted.suggestedOvertimeRatePolicies().isEmpty()) {
+                return;
+            }
+            String note = "Đồng bộ từ Quy chế #" + policy.getId() + ": " + policy.getTitle();
+            List<com.attendance.module.leave.service.OvertimePolicyService.RateSyncItem> syncItems =
+                    extracted.suggestedOvertimeRatePolicies().stream()
+                            .map(r -> new com.attendance.module.leave.service.OvertimePolicyService.RateSyncItem(
+                                    r.dayType(), r.timeBand(), r.multiplier(),
+                                    policy.getEffectiveFrom(), policy.getEffectiveTo(), note))
+                            .toList();
+            Long actorId = actor != null ? actor.getId()
+                    : (policy.getUpdatedBy() != null ? policy.getUpdatedBy().getId()
+                    : (policy.getCreatedBy() != null ? policy.getCreatedBy().getId() : null));
+            overtimePolicyService.syncPolicyRates(policy.getId(), syncItems, actorId);
+            if (policy.getEffectiveFrom() == null || !policy.getEffectiveFrom().isAfter(LocalDate.now())) {
+                syncOvertimeRatesToMetadata(syncItems);
+            }
+        } catch (Exception e) {
+            log.warn("Không thể đồng bộ hệ số tăng ca từ quy chế id={}: {}", policy.getId(), e.getMessage());
+        }
+    }
+
+    private void syncOvertimeRatesToMetadata(
+            List<com.attendance.module.leave.service.OvertimePolicyService.RateSyncItem> items) {
+        if (systemMetadataService == null || items == null) return;
+        for (var item : items) {
+            String key = metadataKeyForRate(item.dayType(), item.timeBand());
+            if (key != null && item.multiplier() != null) {
+                systemMetadataService.updateConfigValue(key, item.multiplier().stripTrailingZeros().toPlainString());
+            }
+        }
+    }
+
+    private String metadataKeyForRate(String dayType, String timeBand) {
+        if (dayType == null || timeBand == null) return null;
+        return switch (dayType + "|" + timeBand) {
+            case "WORKDAY|DAY" -> "payroll_ot_rate_normal";
+            case "WORKDAY|NIGHT" -> "payroll_ot_rate_normal_night";
+            case "REST_DAY|DAY" -> "payroll_ot_rate_weekend";
+            case "REST_DAY|NIGHT" -> "payroll_ot_rate_weekend_night";
+            case "HOLIDAY|DAY" -> "payroll_ot_rate_holiday";
+            case "HOLIDAY|NIGHT" -> "payroll_ot_rate_holiday_night";
+            default -> null;
+        };
+    }
+
     public void syncHolidayAnnouncement(Policy policy) {
         if (publicHolidayService == null || policy == null || policy.getId() == null) {
             return;
@@ -306,6 +427,7 @@ public class PolicyService {
         response.setSuggestedHolidays(toHolidayItems(extractedParams.suggestedHolidays()));
         response.setSuggestedWorkingDayOverrides(toOverrideItems(extractedParams.suggestedWorkingDayOverrides()));
         response.setSuggestedRoleCompensationPolicies(toRolePolicyItems(extractedParams.suggestedRoleCompensationPolicies()));
+        response.setSuggestedOvertimeRatePolicies(toOvertimeRateItems(extractedParams.suggestedOvertimeRatePolicies()));
         return response;
     }
 
@@ -337,7 +459,20 @@ public class PolicyService {
         response.setSuggestedHolidays(toHolidayItems(extractedParams.suggestedHolidays()));
         response.setSuggestedWorkingDayOverrides(toOverrideItems(extractedParams.suggestedWorkingDayOverrides()));
         response.setSuggestedRoleCompensationPolicies(toRolePolicyItems(extractedParams.suggestedRoleCompensationPolicies()));
+        response.setSuggestedOvertimeRatePolicies(toOvertimeRateItems(extractedParams.suggestedOvertimeRatePolicies()));
         return response;
+    }
+
+    private List<PolicyDTO.OvertimeRatePolicyItem> toOvertimeRateItems(
+            List<DocumentParserService.SuggestedOvertimeRatePolicy> list) {
+        if (list == null || list.isEmpty()) return List.of();
+        return list.stream().map(r -> {
+            PolicyDTO.OvertimeRatePolicyItem item = new PolicyDTO.OvertimeRatePolicyItem();
+            item.setDayType(r.dayType());
+            item.setTimeBand(r.timeBand());
+            item.setMultiplier(r.multiplier());
+            return item;
+        }).toList();
     }
 
     private List<PolicyDTO.RoleCompensationPolicyItem> toRolePolicyItems(
@@ -562,6 +697,23 @@ public class PolicyService {
                             }).toList());
         } else {
             response.setRoleCompensationPolicies(List.of());
+        }
+        if (overtimePolicyService != null && policy.getId() != null) {
+            List<PolicyDTO.OvertimeRatePolicyItem> otItems = overtimePolicyService.findBySourcePolicyId(policy.getId())
+                    .stream()
+                    .map(r -> {
+                        PolicyDTO.OvertimeRatePolicyItem item = new PolicyDTO.OvertimeRatePolicyItem();
+                        item.setDayType(r.dayType());
+                        item.setTimeBand(r.timeBand());
+                        item.setMultiplier(r.multiplier());
+                        if ("WORKDAY".equals(r.dayType()) && "DAY".equals(r.timeBand()) && r.multiplier() != null) {
+                            response.setOtRateNormal(r.multiplier().doubleValue());
+                        }
+                        return item;
+                    }).toList();
+            response.setOvertimeRatePolicies(otItems);
+        } else {
+            response.setOvertimeRatePolicies(List.of());
         }
         return response;
     }

@@ -83,8 +83,9 @@ public class PolicyActivationScheduler {
                 // 1. Chuyển phân lô STAGING -> ACTIVE và chạy Granular Node Patching đè chunk cũ
                 embeddingService.promotePolicyToActive(policy);
 
-                // 2. Đồng bộ tham số vận hành vào system_metadata (phạt tiền, ân hạn) và ngày nghỉ lễ vào public_holidays
+                // 2. Đồng bộ tham số vận hành vào system_metadata, hệ số tăng ca và ngày nghỉ lễ
                 policyService.syncOperationalParametersFromContent(policy.getContent());
+                policyService.syncOvertimePoliciesFromPolicyContent(policy, policy.getCreatedBy());
                 policyService.syncHolidayAnnouncement(policy);
 
                 // 3. Ghi log kiểm toán

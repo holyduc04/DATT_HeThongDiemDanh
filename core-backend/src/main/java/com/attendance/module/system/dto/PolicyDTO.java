@@ -44,6 +44,13 @@ public class PolicyDTO {
     }
 
     @Data
+    public static class OvertimeRatePolicyItem {
+        private String dayType;
+        private String timeBand;
+        private BigDecimal multiplier;
+    }
+
+    @Data
     @io.swagger.v3.oas.annotations.media.Schema(name = "PolicyRequest")
     public static class Request {
         @NotBlank
@@ -91,6 +98,9 @@ public class PolicyDTO {
 
         private Boolean syncRoleCompensationPolicies = false;
         private List<RoleCompensationPolicyItem> roleCompensationPolicies;
+
+        private Boolean syncOvertimeRatePolicies = false;
+        private List<OvertimeRatePolicyItem> overtimeRatePolicies;
     }
 
     @Data
@@ -118,6 +128,7 @@ public class PolicyDTO {
         private List<HolidayItem> holidays;
         private List<WorkingDayOverrideItem> workingDayOverrides;
         private List<RoleCompensationPolicyItem> roleCompensationPolicies;
+        private List<OvertimeRatePolicyItem> overtimeRatePolicies;
     }
 
     @Data
@@ -139,6 +150,7 @@ public class PolicyDTO {
         private List<HolidayItem> suggestedHolidays;
         private List<WorkingDayOverrideItem> suggestedWorkingDayOverrides;
         private List<RoleCompensationPolicyItem> suggestedRoleCompensationPolicies;
+        private List<OvertimeRatePolicyItem> suggestedOvertimeRatePolicies;
     }
 
     @Data
@@ -162,6 +174,7 @@ public class PolicyDTO {
         private List<HolidayItem> suggestedHolidays;
         private List<WorkingDayOverrideItem> suggestedWorkingDayOverrides;
         private List<RoleCompensationPolicyItem> suggestedRoleCompensationPolicies;
+        private List<OvertimeRatePolicyItem> suggestedOvertimeRatePolicies;
     }
 
     @Data

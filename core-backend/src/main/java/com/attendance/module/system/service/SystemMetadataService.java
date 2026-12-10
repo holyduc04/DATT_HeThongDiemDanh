@@ -24,6 +24,10 @@ public class SystemMetadataService {
 
     private final SystemMetadataRepository metadataRepository;
 
+    @org.springframework.context.annotation.Lazy
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.attendance.module.leave.service.OvertimePolicyService overtimePolicyService;
+
     private boolean isRestricted(SystemMetadata item) {
         return item != null && (isRestrictedGroup(item.getConfigGroup()) || isRestrictedKey(item.getConfigKey()));
     }
@@ -123,8 +127,31 @@ public class SystemMetadataService {
 
         item.setConfigValue(request.getConfigValue().trim());
         SystemMetadata saved = metadataRepository.save(item);
+        syncOvertimePolicyFromMetadata(saved);
         log.info("Cap nhat tham so he thong [{}] = {}", saved.getConfigKey(), saved.getConfigValue());
         return fromEntity(saved);
+    }
+
+    private void syncOvertimePolicyFromMetadata(SystemMetadata saved) {
+        if (overtimePolicyService == null || saved == null || saved.getConfigKey() == null) {
+            return;
+        }
+        String dayType;
+        String timeBand;
+        switch (saved.getConfigKey()) {
+            case "payroll_ot_rate_normal" -> { dayType = "WORKDAY"; timeBand = "DAY"; }
+            case "payroll_ot_rate_normal_night" -> { dayType = "WORKDAY"; timeBand = "NIGHT"; }
+            case "payroll_ot_rate_weekend" -> { dayType = "REST_DAY"; timeBand = "DAY"; }
+            case "payroll_ot_rate_weekend_night" -> { dayType = "REST_DAY"; timeBand = "NIGHT"; }
+            case "payroll_ot_rate_holiday" -> { dayType = "HOLIDAY"; timeBand = "DAY"; }
+            case "payroll_ot_rate_holiday_night" -> { dayType = "HOLIDAY"; timeBand = "NIGHT"; }
+            default -> { return; }
+        }
+        java.math.BigDecimal multiplier = new java.math.BigDecimal(saved.getConfigValue().trim())
+                .setScale(2, java.math.RoundingMode.HALF_UP);
+        overtimePolicyService.syncSingleFromMetadata(
+                dayType, timeBand, multiplier,
+                "Đồng bộ từ Cấu hình hệ thống (" + saved.getConfigKey() + ")", null);
     }
 
     @Transactional

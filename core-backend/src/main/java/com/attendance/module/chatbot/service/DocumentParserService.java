@@ -161,6 +161,12 @@ public class DocumentParserService {
             String notes
     ) {}
 
+    public record SuggestedOvertimeRatePolicy(
+            String dayType,
+            String timeBand,
+            java.math.BigDecimal multiplier
+    ) {}
+
     public record ExtractedParameters(
             String detectedCategory,
             Integer suggestedGracePeriodMinutes,
@@ -170,7 +176,8 @@ public class DocumentParserService {
             LocalDate suggestedEffectiveFrom,
             List<SuggestedHoliday> suggestedHolidays,
             List<SuggestedWorkingDayOverride> suggestedWorkingDayOverrides,
-            List<SuggestedRoleCompensationPolicy> suggestedRoleCompensationPolicies
+            List<SuggestedRoleCompensationPolicy> suggestedRoleCompensationPolicies,
+            List<SuggestedOvertimeRatePolicy> suggestedOvertimeRatePolicies
     ) {
         public ExtractedParameters(
                 String detectedCategory,
@@ -179,7 +186,7 @@ public class DocumentParserService {
                 Double suggestedStandardWorkHours,
                 Double suggestedOtRateNormal) {
             this(detectedCategory, suggestedGracePeriodMinutes, suggestedPenaltyAmount,
-                    suggestedStandardWorkHours, suggestedOtRateNormal, null, List.of(), List.of(), List.of());
+                    suggestedStandardWorkHours, suggestedOtRateNormal, null, List.of(), List.of(), List.of(), List.of());
         }
 
         public ExtractedParameters(
@@ -190,7 +197,7 @@ public class DocumentParserService {
                 Double suggestedOtRateNormal,
                 LocalDate suggestedEffectiveFrom) {
             this(detectedCategory, suggestedGracePeriodMinutes, suggestedPenaltyAmount,
-                    suggestedStandardWorkHours, suggestedOtRateNormal, suggestedEffectiveFrom, List.of(), List.of(), List.of());
+                    suggestedStandardWorkHours, suggestedOtRateNormal, suggestedEffectiveFrom, List.of(), List.of(), List.of(), List.of());
         }
 
         public ExtractedParameters(
@@ -204,7 +211,22 @@ public class DocumentParserService {
                 List<SuggestedWorkingDayOverride> suggestedWorkingDayOverrides) {
             this(detectedCategory, suggestedGracePeriodMinutes, suggestedPenaltyAmount,
                     suggestedStandardWorkHours, suggestedOtRateNormal, suggestedEffectiveFrom,
-                    suggestedHolidays, suggestedWorkingDayOverrides, List.of());
+                    suggestedHolidays, suggestedWorkingDayOverrides, List.of(), List.of());
+        }
+
+        public ExtractedParameters(
+                String detectedCategory,
+                Integer suggestedGracePeriodMinutes,
+                Long suggestedPenaltyAmount,
+                Double suggestedStandardWorkHours,
+                Double suggestedOtRateNormal,
+                LocalDate suggestedEffectiveFrom,
+                List<SuggestedHoliday> suggestedHolidays,
+                List<SuggestedWorkingDayOverride> suggestedWorkingDayOverrides,
+                List<SuggestedRoleCompensationPolicy> suggestedRoleCompensationPolicies) {
+            this(detectedCategory, suggestedGracePeriodMinutes, suggestedPenaltyAmount,
+                    suggestedStandardWorkHours, suggestedOtRateNormal, suggestedEffectiveFrom,
+                    suggestedHolidays, suggestedWorkingDayOverrides, suggestedRoleCompensationPolicies, List.of());
         }
     }
 
@@ -282,6 +304,13 @@ public class DocumentParserService {
                   "monthlyAllowance": 0,
                   "decisionReference": "<số quyết định nếu có>",
                   "notes": "<ghi chú nếu có>"
+                }
+              ],
+              "overtimeRatePolicies": [
+                {
+                  "dayType": "WORKDAY | REST_DAY | HOLIDAY",
+                  "timeBand": "DAY | NIGHT",
+                  "multiplier": 1.5
                 }
               ]
             }
@@ -393,7 +422,30 @@ public class DocumentParserService {
                 rolePolicies = extractRoleCompensationFromText(text);
             }
 
-            return new ExtractedParameters(category, grace, penalty, workHours, ot, effectiveFrom, holidays, overrides, rolePolicies);
+            List<SuggestedOvertimeRatePolicy> overtimePolicies = new ArrayList<>();
+            if (root.has("overtimeRatePolicies") && root.get("overtimeRatePolicies").isArray()) {
+                for (JsonNode otNode : root.get("overtimeRatePolicies")) {
+                    try {
+                        if (!otNode.hasNonNull("dayType") || !otNode.hasNonNull("multiplier")) continue;
+                        String dt = otNode.get("dayType").asText().trim().toUpperCase(Locale.ROOT);
+                        if (!Set.of("WORKDAY", "REST_DAY", "HOLIDAY").contains(dt)) continue;
+                        String tb = otNode.hasNonNull("timeBand")
+                                ? otNode.get("timeBand").asText().trim().toUpperCase(Locale.ROOT) : "DAY";
+                        if (!Set.of("DAY", "NIGHT").contains(tb)) tb = "DAY";
+                        java.math.BigDecimal mult = java.math.BigDecimal.valueOf(otNode.get("multiplier").asDouble())
+                                .setScale(2, java.math.RoundingMode.HALF_UP);
+                        if (mult.signum() > 0) {
+                            overtimePolicies.add(new SuggestedOvertimeRatePolicy(dt, tb, mult));
+                        }
+                    } catch (Exception ignored) {}
+                }
+            }
+            if (overtimePolicies.isEmpty()) {
+                overtimePolicies = extractOvertimeRatesFromText(text, ot);
+            }
+
+            return new ExtractedParameters(category, grace, penalty, workHours, ot, effectiveFrom,
+                    holidays, overrides, rolePolicies, overtimePolicies);
         } catch (Exception e) {
             log.warn("Không thể parse JSON từ phản hồi LLM: {}", e.getMessage());
             return null;
@@ -456,6 +508,7 @@ public class DocumentParserService {
         int fallbackYear = effectiveDate != null ? effectiveDate.getYear() : LocalDate.now().getYear();
         ScheduleExtractionResult scheduleExtracted = extractScheduleEventsBySentence(text, fallbackYear);
         List<SuggestedRoleCompensationPolicy> rolePolicies = extractRoleCompensationFromText(text);
+        List<SuggestedOvertimeRatePolicy> overtimePolicies = extractOvertimeRatesFromText(text, otRate);
         return new ExtractedParameters(
                 detectedCategory,
                 gracePeriod,
@@ -465,8 +518,48 @@ public class DocumentParserService {
                 effectiveDate,
                 scheduleExtracted.holidays(),
                 scheduleExtracted.workingDayOverrides(),
-                rolePolicies
+                rolePolicies,
+                overtimePolicies
         );
+    }
+
+    public List<SuggestedOvertimeRatePolicy> extractOvertimeRatesFromText(String text, Double normalRateHint) {
+        Map<String, SuggestedOvertimeRatePolicy> found = new LinkedHashMap<>();
+        if (normalRateHint != null && normalRateHint > 0) {
+            found.put("WORKDAY|DAY", new SuggestedOvertimeRatePolicy(
+                    "WORKDAY", "DAY",
+                    java.math.BigDecimal.valueOf(normalRateHint).setScale(2, java.math.RoundingMode.HALF_UP)));
+        }
+        if (text == null || text.isBlank()) {
+            return new ArrayList<>(found.values());
+        }
+        for (String line : text.split("\\r?\\n")) {
+            String trimmed = line == null ? "" : line.trim();
+            if (trimmed.isEmpty()) continue;
+            String folded = foldVietnamese(trimmed);
+            boolean mentionsOt = folded.contains("lam them gio") || folded.contains("tang ca")
+                    || folded.contains(" ot ") || folded.contains("(ot)") || folded.startsWith("ot ");
+            if (!mentionsOt && !folded.contains("he so") && !folded.contains("%")) continue;
+            Double rate = extractOtRate(trimmed);
+            if (rate == null || rate <= 0) continue;
+            java.math.BigDecimal mult = java.math.BigDecimal.valueOf(rate)
+                    .setScale(2, java.math.RoundingMode.HALF_UP);
+            String timeBand = (folded.contains("ban dem") || folded.contains("ca dem") || folded.contains("dem"))
+                    ? "NIGHT" : "DAY";
+            String dayType = null;
+            if (folded.contains("le") || folded.contains("tet")) {
+                dayType = "HOLIDAY";
+            } else if (folded.contains("nghi hang tuan") || folded.contains("chu nhat")
+                    || folded.contains("thu 7") || folded.contains("cuoi tuan") || folded.contains("ngay nghi")) {
+                dayType = "REST_DAY";
+            } else if (folded.contains("ngay thuong") || folded.contains("binh thuong") || folded.contains("ngay lam viec")) {
+                dayType = "WORKDAY";
+            }
+            if (dayType != null) {
+                found.put(dayType + "|" + timeBand, new SuggestedOvertimeRatePolicy(dayType, timeBand, mult));
+            }
+        }
+        return new ArrayList<>(found.values());
     }
 
     private String normalizeRoleCodeForPolicy(String raw) {
