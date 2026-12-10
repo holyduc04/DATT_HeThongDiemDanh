@@ -593,6 +593,7 @@ public class SelfServiceRequestValidationTest {
         @Mock private EmployeeRequestRepository employeeRequestRepository;
         @Mock private AttendanceRepository attendanceRepository;
         @Mock private UserShiftScheduleRepository scheduleRepository;
+        @Mock private ShiftRepository shiftRepository;
         @Mock private SimpMessagingTemplate messagingTemplate;
         @Mock private AuthenticatedUserService authenticatedUserService;
         @Mock private AuditLogService auditLogService;
@@ -617,6 +618,7 @@ public class SelfServiceRequestValidationTest {
                     employeeRequestRepository,
                     attendanceRepository,
                     scheduleRepository,
+                    shiftRepository,
                     messagingTemplate,
                     authenticatedUserService,
                     auditLogService,

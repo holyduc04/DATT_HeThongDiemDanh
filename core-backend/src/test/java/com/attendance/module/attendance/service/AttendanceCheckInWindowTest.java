@@ -14,6 +14,7 @@ import com.attendance.module.leave.repository.EmployeeRequestRepository;
 import com.attendance.module.leave.service.OvertimePolicyService;
 import com.attendance.module.schedule.model.Shift;
 import com.attendance.module.schedule.model.UserShiftSchedule;
+import com.attendance.module.schedule.repository.ShiftRepository;
 import com.attendance.module.schedule.repository.UserShiftScheduleRepository;
 import com.attendance.module.system.service.FileStorageService;
 import com.attendance.module.system.service.SystemMetadataService;
@@ -28,6 +29,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -40,6 +42,7 @@ class AttendanceCheckInWindowTest {
     @Mock private AttendanceRepository attendanceRepository;
     @Mock private AttendanceLogRepository attendanceLogRepository;
     @Mock private UserShiftScheduleRepository userShiftScheduleRepository;
+    @Mock private ShiftRepository shiftRepository;
     @Mock private EmployeeRequestRepository employeeRequestRepository;
     @Mock private OvertimePolicyService overtimePolicyService;
     @Mock private FileStorageService fileStorageService;
@@ -56,6 +59,7 @@ class AttendanceCheckInWindowTest {
                 attendanceRepository,
                 attendanceLogRepository,
                 userShiftScheduleRepository,
+                shiftRepository,
                 employeeRequestRepository,
                 overtimePolicyService,
                 fileStorageService,
@@ -123,5 +127,62 @@ class AttendanceCheckInWindowTest {
         assertTrue(window.outsideShiftWindow());
         assertEquals(dayShift, window.referenceShift());
         assertNotNull(window.message());
+    }
+
+    @Test
+    void calculateActualWorkingMinutes_DoesNotDoubleCountOvertimeOnlyShift() {
+        Shift nightShift = Shift.builder()
+                .id(8L)
+                .shiftName("Ca đêm")
+                .startTime(LocalTime.of(22, 0))
+                .endTime(LocalTime.of(6, 0))
+                .build();
+        EmployeeRequest otRequest = EmployeeRequest.builder()
+                .id(56L)
+                .payloadJson("{\"otShiftId\":8,\"otStartAt\":\"2026-12-10T22:00:00\",\"otEndAt\":\"2026-12-11T00:00:00\"}")
+                .build();
+        when(overtimePolicyService.dayType(today)).thenReturn("WORKDAY");
+        when(userShiftScheduleRepository.findByUserIdAndScheduleDateAndShiftId(11L, Date.valueOf(today), 8L))
+                .thenReturn(Optional.empty());
+        when(employeeRequestRepository.findByRequestTypeAndUserIdAndStartDateAndStatus(
+                EmployeeRequestType.OVERTIME, 11L, Date.valueOf(today), ApprovalStatus.APPROVED))
+                .thenReturn(List.of(otRequest));
+
+        int worked = attendanceService.calculateActualWorkingMinutes(
+                LocalDateTime.of(2026, 12, 10, 22, 0),
+                LocalDateTime.of(2026, 12, 11, 0, 0),
+                nightShift,
+                user,
+                Date.valueOf(today));
+
+        assertEquals(120, worked);
+    }
+
+    @Test
+    void evaluateTodayCheckInWindow_AllowsApprovedOvertimeOnlyShiftAfterMainShiftEnded() {
+        Shift nightShift = Shift.builder()
+                .id(8L)
+                .shiftName("Ca đêm")
+                .startTime(LocalTime.of(22, 0))
+                .endTime(LocalTime.of(6, 0))
+                .build();
+        EmployeeRequest otRequest = EmployeeRequest.builder()
+                .id(57L)
+                .payloadJson("{\"otShiftId\":8,\"otStartAt\":\"2026-12-10T22:00:00\",\"otEndAt\":\"2026-12-11T00:00:00\"}")
+                .build();
+        when(userShiftScheduleRepository.findByUserIdAndScheduleDateOrderByShiftStartTimeAsc(eq(11L), any(Date.class)))
+                .thenReturn(List.of(UserShiftSchedule.builder().user(user).shift(dayShift).build()));
+        when(employeeRequestRepository.findByRequestTypeAndUserIdAndStartDateAndStatus(
+                eq(EmployeeRequestType.OVERTIME), eq(11L), eq(Date.valueOf(today)), eq(ApprovalStatus.APPROVED)))
+                .thenReturn(List.of(otRequest));
+        when(shiftRepository.findById(8L)).thenReturn(Optional.of(nightShift));
+        when(attendanceRepository.findByUserIdAndDateOrderByCheckInTimeDesc(eq(11L), any(Date.class)))
+                .thenReturn(List.of(Attendance.builder().shift(dayShift).status(AttendanceStatus.ON_TIME).build()));
+
+        var window = attendanceService.evaluateTodayCheckInWindow(
+                user, LocalDateTime.of(today, LocalTime.of(22, 15)));
+
+        assertFalse(window.outsideShiftWindow());
+        assertEquals(nightShift, window.referenceShift());
     }
 }

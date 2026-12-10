@@ -1,3 +1,18 @@
+2026-12-10 ; Fix - Bỏ 2 ô chọn giờ lẻ trong modal Đăng ký làm thêm giờ
+
+#### Mô tả:
+- `EmployeeLeaves.jsx`: bỏ `Bắt đầu lúc`, `Kết thúc lúc` (`TimePicker`) và dòng chú thích chồng chữ trong modal **Đăng ký làm thêm giờ**; tự động lấy trọn khung giờ của `Ca làm thêm` đã chọn khi gửi đơn (kể cả ca qua đêm sang ngày hôm sau).
+
+---
+
+2026-12-10 ; Feat - Chọn ca làm thêm không trùng ca chính từ API `/leaves/overtime-shifts` tại màn hình Đơn từ
+
+#### Mô tả:
+- `leaveApi.js` & `uiMessages.js`: thêm `getAvailableOvertimeShifts(date)` và bổ sung thông báo tập trung (`otShiftsLoadFailed`, `otShiftsEmpty`).
+- `EmployeeLeaves.jsx`: thay danh sách `Ca đã phân` trong modal **Đăng ký làm thêm giờ** bằng `Ca làm thêm` lấy từ `GET /api/v1/leaves/overtime-shifts`, hiển thị kèm khung giờ của từng ca, xử lý tính ngày bắt đầu/kết thúc cho cả ca làm thêm qua đêm và ẩn nút gửi khi ngày đó không còn ca khả dụng không trùng ca chính.
+
+---
+
 2026-12-10 ; Fix - Đồng bộ giao diện trạng thái chấm công ngoài giờ (`OUT_TIME` / ngoài khung giờ ca)
 
 #### Mô tả:

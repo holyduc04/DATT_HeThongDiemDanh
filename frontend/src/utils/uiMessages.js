@@ -110,6 +110,8 @@ export const UI_MESSAGES = {
     cancelFailed: 'Không thể hủy đơn xin nghỉ.',
     confirmUnpaidFailed: 'Không thể xác nhận phương án nghỉ không hưởng lương.',
     otSubmitFailed: 'Không thể gửi đăng ký làm thêm giờ.',
+    otShiftsLoadFailed: 'Không thể tải danh sách ca làm thêm khả dụng.',
+    otShiftsEmpty: 'Ngày này không có ca làm thêm khả dụng (các ca khác đều trùng thời gian với ca chính của bạn).',
     shiftSwapSubmitFailed: 'Không thể gửi yêu cầu đổi ca.',
     shiftSwapAcceptFailed: 'Không thể xác nhận đổi ca.',
     shiftSwapRejectFailed: 'Không thể phản hồi đề nghị đổi ca.',

@@ -1,3 +1,20 @@
+2026-12-10 ; Feat - Đăng ký tăng ca trọn khung giờ ca làm thêm (tối đa 12 giờ)
+
+#### Mô tả:
+- `LeaveController.java`: tự suy `otStartAt`/`otEndAt`/`endDate` theo trọn khung giờ của `otShiftId` nếu client không truyền hoặc đăng ký trọn ca, đồng thời nới giới hạn thời lượng đơn tăng ca từ 4 giờ (240 phút) lên tối đa 12 giờ (720 phút) để phù hợp độ dài một ca làm việc.
+- `LeaveAndCorrectionApprovalTest.java`: bổ sung test cho đơn tăng ca trọn ca đêm 8 giờ và đơn tự suy khung giờ từ `otShiftId`.
+
+---
+
+2026-12-10 ; Feat - Lọc ca làm thêm khả dụng từ danh mục ca khác không trùng ca chính & tương thích chấm công/chốt công OT
+
+#### Mô tả:
+- `LeaveController.java` & `SecurityConfig.java`: bổ sung `GET /api/v1/leaves/overtime-shifts?date=YYYY-MM-DD` (quyền `leave:submit` / `leave:submit_own`) trả về các ca đang hoạt động trong danh mục không trùng với ca chính và không chồng khung giờ với các ca chính của nhân viên (kiểm cả ca qua đêm liền kề); cập nhật `validateOvertime` kiểm tra `otShiftId` từ `ShiftRepository`, bắt buộc `[otStartAt, otEndAt]` nằm trong khung giờ của `otShiftId` và không trùng ca chính / khung giờ ca chính.
+- `AttendanceService.java`, `DailyTimesheetSnapshotService.java` & `TimesheetDraftService.java`: hỗ trợ chấm công và khóa bảng công cho ca OT-only (đã duyệt OT nhưng không nằm trong `user_shift_schedules`), không tính `regularMinutes` hay `standardHours` cho ca OT-only.
+- Cập nhật `LeaveAndCorrectionApprovalTest.java`, `AttendanceCheckInWindowTest.java` và `SelfServiceRequestValidationTest.java`.
+
+---
+
 2026-12-10 ; Fix - Chặn check-in ngoài khung giờ ca không có OT duyệt và đồng bộ trạng thái `/attendance/check-status`
 
 #### Mô tả:

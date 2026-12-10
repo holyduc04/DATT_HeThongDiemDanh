@@ -1,12 +1,17 @@
 package com.attendance.module.attendance.service;
 
 import com.attendance.module.attendance.dto.TimesheetDepartmentDraftDTO;
+import com.attendance.enums.ApprovalStatus;
 import com.attendance.enums.AttendanceStatus;
+import com.attendance.enums.EmployeeRequestType;
 import com.attendance.module.attendance.model.Attendance;
 import com.attendance.module.schedule.model.Shift;
 import com.attendance.module.attendance.model.TimesheetPeriod;
 import com.attendance.module.schedule.model.UserShiftSchedule;
 import com.attendance.module.attendance.repository.AttendanceRepository;
+import com.attendance.module.leave.model.EmployeeRequest;
+import com.attendance.module.leave.model.EmployeeRequestPayload;
+import com.attendance.module.leave.repository.EmployeeRequestRepository;
 import com.attendance.module.schedule.repository.UserShiftScheduleRepository;
 import com.attendance.module.auth.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -32,6 +37,8 @@ public class TimesheetDraftService {
     private final UserShiftScheduleRepository scheduleRepository;
     private final AttendanceRepository attendanceRepository;
     private final UserRepository userRepository;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private EmployeeRequestRepository employeeRequestRepository;
 
     private record ShiftKey(Long userId, LocalDate date, Long shiftId) { }
 
@@ -57,10 +64,29 @@ public class TimesheetDraftService {
                 .map(schedule -> new ShiftKey(schedule.getUser().getId(),
                         schedule.getScheduleDate().toLocalDate(), schedule.getShift().getId()))
                 .collect(Collectors.toSet());
+        Set<ShiftKey> approvedOtKeys = new LinkedHashSet<>();
+        if (employeeRequestRepository != null && !userIds.isEmpty()) {
+            List<EmployeeRequest> otRequests = employeeRequestRepository.findOverlappingPeriod(
+                    List.of(EmployeeRequestType.OVERTIME), Date.valueOf(first), Date.valueOf(last));
+            for (EmployeeRequest ot : otRequests) {
+                if (ot.getStatus() != ApprovalStatus.APPROVED || ot.getUser() == null
+                        || !userIds.contains(ot.getUser().getId()) || ot.getStartDate() == null) {
+                    continue;
+                }
+                Long otShiftId = EmployeeRequestPayload.parseLeave(ot.getPayloadJson()).otShiftId();
+                if (otShiftId != null) {
+                    approvedOtKeys.add(new ShiftKey(ot.getUser().getId(),
+                            ot.getStartDate().toLocalDate(), otShiftId));
+                }
+            }
+        }
         long unmatched = attendanceRows.stream()
                 .filter(item -> departmentId.equals(item.getUser().getDepartmentId()))
-                .filter(item -> item.getShift() == null || !scheduledKeys.contains(new ShiftKey(
-                        item.getUser().getId(), item.getDate().toLocalDate(), item.getShift().getId())))
+                .filter(item -> {
+                    if (item.getShift() == null || item.getDate() == null) return true;
+                    ShiftKey key = new ShiftKey(item.getUser().getId(), item.getDate().toLocalDate(), item.getShift().getId());
+                    return !scheduledKeys.contains(key) && !approvedOtKeys.contains(key);
+                })
                 .count();
         Map<ShiftKey, Attendance> attendance = attendanceRows.stream()
                 .filter(item -> item.getShift() != null)
@@ -95,6 +121,17 @@ public class TimesheetDraftService {
             recorded++;
             recordedMinutes += item.getWorkedMinutes();
             overtimeMinutes += Math.max(0, item.getOvertimeMinutes() == null ? 0 : item.getOvertimeMinutes());
+        }
+        for (ShiftKey otKey : approvedOtKeys) {
+            if (scheduledKeys.contains(otKey) || otKey.date().isAfter(asOf)) continue;
+            Attendance otItem = attendance.get(otKey);
+            if (otItem != null && otItem.getCheckOutTime() != null
+                    && otItem.getWorkedMinutes() != null && otItem.getWorkedMinutes() >= 0
+                    && otItem.getStatus() != AttendanceStatus.PENDING_REMOTE
+                    && otItem.getStatus() != AttendanceStatus.REJECTED
+                    && otItem.getStatus() != AttendanceStatus.FORGOT_CHECKOUT) {
+                overtimeMinutes += Math.max(0, otItem.getOvertimeMinutes() == null ? 0 : otItem.getOvertimeMinutes());
+            }
         }
         return new TimesheetDepartmentDraftDTO(period.getId(), period.getCurrentRevision(), departmentId,
                 asOf, false, schedules.size(), recorded, approvedLeave, absent, unresolved, unmatched,

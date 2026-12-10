@@ -204,7 +204,7 @@ public class DailyTimesheetSnapshotService {
                 if (effectiveSchedules.isEmpty() && workingDayService.isWorkingDay(date) && !holiday) {
                     throw invalid("Thiếu lịch phân ca của nhân viên #" + userId + " ngày " + date);
                 }
-                if (effectiveSchedules.isEmpty() && !dateAttendances.isEmpty()) {
+                if (effectiveSchedules.isEmpty() && !dateAttendances.isEmpty() && !approvedOt) {
                     throw invalid("Có chấm công nhưng không có lịch phân ca của nhân viên #" + userId + " ngày " + date);
                 }
                 TimesheetDailyLine row = buildDay(periodId, revisionNumber, userId, departmentId, date,
@@ -291,6 +291,11 @@ public class DailyTimesheetSnapshotService {
         if (leave != null) references.add("leave:" + leave.getId());
         overtimeSlices.stream().map(OvertimeSnapshotService.Slice::leaveRequestId).distinct()
                 .forEach(id -> references.add("overtime:" + id));
+        Set<Long> approvedOtShiftIds = leaves.stream()
+                .filter(this::isOvertime)
+                .map(l -> EmployeeRequestPayload.parseLeave(l.getPayloadJson()).otShiftId())
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
         for (UserShiftSchedule schedule : schedules) {
             long shiftMinutes = shiftMinutes(schedule.getShift());
             Attendance a = attendanceByShift.remove(schedule.getShift().getId());
@@ -344,8 +349,31 @@ public class DailyTimesheetSnapshotService {
             earlyMinutes += Math.max(0, (int) Duration.between(a.getCheckOutTime().toLocalDateTime(),
                     plannedEnd).toMinutes());
         }
-        if (!attendanceByShift.isEmpty()) {
-            throw invalid("Chấm công có ca không thuộc lịch phân công ngày " + date);
+        for (Map.Entry<Long, Attendance> remaining : attendanceByShift.entrySet()) {
+            if (!approvedOtShiftIds.contains(remaining.getKey())) {
+                throw invalid("Chấm công có ca không thuộc lịch phân công ngày " + date);
+            }
+            Attendance a = remaining.getValue();
+            references.add("attendance:" + a.getId());
+            approvedCorrectionsByAttendance.getOrDefault(a.getId(), List.of()).stream().sorted()
+                    .forEach(id -> references.add("correction:" + id));
+            if (a.getStatus() == AttendanceStatus.ABSENT) continue;
+            if (a.getStatus() == AttendanceStatus.APPROVED_LEAVE
+                    || a.getStatus() == AttendanceStatus.PENDING_REMOTE
+                    || a.getStatus() == AttendanceStatus.REJECTED
+                    || a.getStatus() == AttendanceStatus.FORGOT_CHECKOUT) {
+                throw invalid("Chấm công tăng ca chưa xử lý xong của nhân viên #" + userId + " ngày " + date);
+            }
+            if (a.getCheckInTime() == null || a.getCheckOutTime() == null || a.getWorkedMinutes() == null
+                    || a.getWorkedMinutes() < 0 || a.getCheckOutTime().before(a.getCheckInTime())) {
+                throw invalid("Thiếu giờ vào/ra hợp lệ cho ca tăng ca của nhân viên #" + userId + " ngày " + date);
+            }
+            int ot = a.getOvertimeMinutes() == null ? 0 : a.getOvertimeMinutes();
+            int verifiedOt = attendanceService.calculateApprovedOvertimeMinutes(a.getShift(), a.getUser(),
+                    Date.valueOf(date), a.getCheckInTime().toLocalDateTime(), a.getCheckOutTime().toLocalDateTime());
+            if (ot != verifiedOt || !Objects.equals(a.getWorkedMinutes(), verifiedOt)) {
+                throw invalid("Giờ tăng ca lưu không khớp khoảng giờ đã duyệt ngày " + date);
+            }
         }
         actualMinutes += overtimeMinutes;
         long unpaidMinutes = Math.max(standardMinutes - paidMinutes, 0);

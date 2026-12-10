@@ -12,6 +12,7 @@ import com.attendance.module.leave.repository.ApprovalDecisionRepository;
 import com.attendance.module.leave.repository.EmployeeRequestRepository;
 import com.attendance.module.schedule.model.Shift;
 import com.attendance.module.schedule.model.UserShiftSchedule;
+import com.attendance.module.schedule.repository.ShiftRepository;
 import com.attendance.module.schedule.repository.UserShiftScheduleRepository;
 import com.attendance.module.adjustment.service.LateRequestIntakeService;
 import com.attendance.module.attendance.service.TimesheetRequestGateService;
@@ -45,6 +46,7 @@ import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -87,6 +89,9 @@ public class LeaveAndCorrectionApprovalTest {
 
     @MockBean
     private UserShiftScheduleRepository scheduleRepository;
+
+    @MockBean
+    private ShiftRepository shiftRepository;
 
     @MockBean
     private OvertimePolicyService overtimePolicyService;
@@ -158,22 +163,24 @@ public class LeaveAndCorrectionApprovalTest {
     @WithMockUser(authorities = {"leave:approve_ot"})
     void testApprove_LeaveRequest_Success_RecordsDecision() throws Exception {
         LocalDate overtimeDate = LocalDate.of(2026, 11, 5);
-        Shift assignedShift = Shift.builder().id(1L).shiftName("Synthetic Shift")
+        Shift assignedShift = Shift.builder().id(1L).shiftName("Ca hành chính")
                 .startTime(LocalTime.of(8, 0)).endTime(LocalTime.of(17, 0)).build();
+        Shift otShift = Shift.builder().id(2L).shiftName("Ca đêm")
+                .startTime(LocalTime.of(22, 0)).endTime(LocalTime.of(6, 0)).build();
         UserShiftSchedule assignedSchedule = UserShiftSchedule.builder().id(30L)
                 .user(employeeUser).shift(assignedShift).scheduleDate(Date.valueOf(overtimeDate)).build();
         EmployeeRequestPayload.LeavePayload otPayload = new EmployeeRequestPayload.LeavePayload(
                 "OT", null, false, false, false, null,
-                assignedShift.getId(),
-                EmployeeRequestPayload.formatLocalDateTime(overtimeDate.atTime(17, 0)),
-                EmployeeRequestPayload.formatLocalDateTime(overtimeDate.atTime(19, 0)),
+                otShift.getId(),
+                EmployeeRequestPayload.formatLocalDateTime(overtimeDate.atTime(22, 0)),
+                EmployeeRequestPayload.formatLocalDateTime(overtimeDate.plusDays(1).atTime(0, 0)),
                 List.of());
         EmployeeRequest empLeave = EmployeeRequest.builder()
                 .id(2L)
                 .user(employeeUser)
                 .requestType(EmployeeRequestType.OVERTIME)
                 .startDate(Date.valueOf(overtimeDate))
-                .endDate(Date.valueOf(overtimeDate))
+                .endDate(Date.valueOf(overtimeDate.plusDays(1)))
                 .status(ApprovalStatus.PENDING)
                 .payloadJson(EmployeeRequestPayload.toJson(otPayload))
                 .build();
@@ -182,14 +189,11 @@ public class LeaveAndCorrectionApprovalTest {
                 2L, List.of(EmployeeRequestType.LEAVE, EmployeeRequestType.OVERTIME)))
                 .thenReturn(Optional.of(empLeave));
         when(userRepository.findByIdForLeaveUpdate(employeeUser.getId())).thenReturn(Optional.of(employeeUser));
-        when(scheduleRepository.findByUserIdAndScheduleDateAndShiftId(
-                employeeUser.getId(), Date.valueOf(overtimeDate), assignedShift.getId()))
-                .thenReturn(Optional.of(assignedSchedule));
+        when(shiftRepository.findById(otShift.getId())).thenReturn(Optional.of(otShift));
         when(scheduleRepository.findByUserIdAndScheduleDateBetween(eq(employeeUser.getId()), any(), any()))
                 .thenReturn(List.of(assignedSchedule));
-        when(overtimePolicyService.dayType(overtimeDate)).thenReturn("WORKDAY");
         when(attendanceRepository.findByUserIdAndDateAndShiftId(
-                employeeUser.getId(), Date.valueOf(overtimeDate), assignedShift.getId()))
+                employeeUser.getId(), Date.valueOf(overtimeDate), otShift.getId()))
                 .thenReturn(Optional.empty());
 
         mockMvc.perform(put("/api/v1/leaves/2/status")
@@ -208,6 +212,140 @@ public class LeaveAndCorrectionApprovalTest {
         org.junit.jupiter.api.Assertions.assertEquals(ApprovalStatus.APPROVED, empLeave.getStatus());
         verify(employeeRequestRepository).save(empLeave);
         verify(dataScopeService).canAccessUser(employeeUser.getId(), "leave:approve_ot");
+    }
+
+    @Test
+    @DisplayName("GET /api/v1/leaves/overtime-shifts lọc bỏ ca chính và các ca trùng giờ (kể cả ca đêm hôm trước)")
+    @WithMockUser(authorities = {"leave:submit_own"})
+    void testAvailableOvertimeShifts_FiltersOutMainAndOverlappingShifts() throws Exception {
+        LocalDate targetDate = LocalDate.of(2026, 11, 5);
+        when(authenticatedUserService.getCurrentUser()).thenReturn(employeeUser);
+
+        Shift dayMainShift = Shift.builder().id(7L).shiftName("Ca hành chính")
+                .startTime(LocalTime.of(8, 0)).endTime(LocalTime.of(17, 0)).build();
+        Shift overlapMorning = Shift.builder().id(5L).shiftName("Ca ngày thử nghiệm")
+                .startTime(LocalTime.of(8, 0)).endTime(LocalTime.of(16, 0)).build();
+        Shift overlapLate = Shift.builder().id(6L).shiftName("Ca muộn thử nghiệm")
+                .startTime(LocalTime.of(9, 0)).endTime(LocalTime.of(17, 0)).build();
+        Shift validNightShift = Shift.builder().id(8L).shiftName("Ca đêm")
+                .startTime(LocalTime.of(22, 0)).endTime(LocalTime.of(6, 0)).build();
+        Shift earlyShiftBlockedByPrevNight = Shift.builder().id(9L).shiftName("Ca sáng sớm")
+                .startTime(LocalTime.of(5, 0)).endTime(LocalTime.of(7, 30)).build();
+
+        UserShiftSchedule todaySchedule = UserShiftSchedule.builder().id(31L)
+                .user(employeeUser).shift(dayMainShift).scheduleDate(Date.valueOf(targetDate)).build();
+        UserShiftSchedule prevDayNightSchedule = UserShiftSchedule.builder().id(32L)
+                .user(employeeUser).shift(validNightShift).scheduleDate(Date.valueOf(targetDate.minusDays(1))).build();
+
+        when(scheduleRepository.findByUserIdAndScheduleDateBetween(
+                employeeUser.getId(), Date.valueOf(targetDate.minusDays(1)), Date.valueOf(targetDate.plusDays(1))))
+                .thenReturn(List.of(todaySchedule, prevDayNightSchedule));
+        when(shiftRepository.findAll()).thenReturn(List.of(
+                dayMainShift, overlapMorning, overlapLate, validNightShift, earlyShiftBlockedByPrevNight));
+
+        mockMvc.perform(get("/api/v1/leaves/overtime-shifts").param("date", targetDate.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].id").value(8))
+                .andExpect(jsonPath("$.data[0].shiftName").value("Ca đêm"));
+    }
+
+    @Test
+    @DisplayName("POST /api/v1/leaves/submit OT thành công với ca khác không trùng giờ và từ chối ca/giờ trùng hoặc ngoài khung ca")
+    @WithMockUser(authorities = {"leave:submit_own"})
+    void testSubmitOvertime_ValidatesNonOverlappingShiftAndHours() throws Exception {
+        LocalDate targetDate = LocalDate.of(2026, 11, 5);
+        when(authenticatedUserService.getCurrentUser()).thenReturn(employeeUser);
+        when(userRepository.findById(employeeUser.getId())).thenReturn(Optional.of(employeeUser));
+        when(userRepository.findByIdForLeaveUpdate(employeeUser.getId())).thenReturn(Optional.of(employeeUser));
+
+        Shift dayMainShift = Shift.builder().id(7L).shiftName("Ca hành chính")
+                .startTime(LocalTime.of(8, 0)).endTime(LocalTime.of(17, 0)).build();
+        Shift overlapShift = Shift.builder().id(6L).shiftName("Ca muộn thử nghiệm")
+                .startTime(LocalTime.of(9, 0)).endTime(LocalTime.of(17, 0)).build();
+        Shift nightShift = Shift.builder().id(8L).shiftName("Ca đêm")
+                .startTime(LocalTime.of(22, 0)).endTime(LocalTime.of(6, 0)).build();
+
+        UserShiftSchedule todaySchedule = UserShiftSchedule.builder().id(40L)
+                .user(employeeUser).shift(dayMainShift).scheduleDate(Date.valueOf(targetDate)).build();
+        when(scheduleRepository.findByUserIdAndScheduleDateBetween(
+                eq(employeeUser.getId()), any(), any())).thenReturn(List.of(todaySchedule));
+        when(shiftRepository.findById(7L)).thenReturn(Optional.of(dayMainShift));
+        when(shiftRepository.findById(6L)).thenReturn(Optional.of(overlapShift));
+        when(shiftRepository.findById(8L)).thenReturn(Optional.of(nightShift));
+        when(employeeRequestRepository.save(any(EmployeeRequest.class))).thenAnswer(inv -> {
+            EmployeeRequest saved = inv.getArgument(0);
+            saved.setId(901L);
+            return saved;
+        });
+
+        // 1. Thành công: chọn trọn Ca đêm 8 tiếng (22:00 - 06:00 hôm sau)
+        mockMvc.perform(post("/api/v1/leaves/submit")
+                        .contentType(MediaType.MULTIPART_FORM_DATA)
+                        .param("requestKind", "OVERTIME")
+                        .param("startDate", "2026-11-05")
+                        .param("endDate", "2026-11-06")
+                        .param("otShiftId", "8")
+                        .param("otStartAt", "2026-11-05T22:00:00")
+                        .param("otEndAt", "2026-11-06T06:00:00")
+                        .param("reason", "Trực vận hành trọn ca đêm"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.otShiftId").value(8))
+                .andExpect(jsonPath("$.data.otStartAt").value("2026-11-05T22:00:00"))
+                .andExpect(jsonPath("$.data.otEndAt").value("2026-11-06T06:00:00"));
+
+        // 1b. Thành công: không truyền otStartAt/otEndAt/endDate -> backend tự lấy trọn khung giờ Ca đêm
+        mockMvc.perform(post("/api/v1/leaves/submit")
+                        .contentType(MediaType.MULTIPART_FORM_DATA)
+                        .param("requestKind", "OVERTIME")
+                        .param("startDate", "2026-11-05")
+                        .param("otShiftId", "8")
+                        .param("reason", "Đăng ký theo trọn ca"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.otShiftId").value(8))
+                .andExpect(jsonPath("$.data.otStartAt").value("2026-11-05T22:00:00"))
+                .andExpect(jsonPath("$.data.otEndAt").value("2026-11-06T06:00:00"));
+
+        // 2. Từ chối: chọn trùng ca chính đã phân
+        mockMvc.perform(post("/api/v1/leaves/submit")
+                        .contentType(MediaType.MULTIPART_FORM_DATA)
+                        .param("requestKind", "OVERTIME")
+                        .param("startDate", "2026-11-05")
+                        .param("endDate", "2026-11-05")
+                        .param("otShiftId", "7")
+                        .param("otStartAt", "2026-11-05T10:00:00")
+                        .param("otEndAt", "2026-11-05T12:00:00")
+                        .param("reason", "Tăng ca sai ca chính"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("Ca làm thêm không được trùng với ca chính")));
+
+        // 3. Từ chối: chọn ca khác nhưng khung giờ trùng ca chính
+        mockMvc.perform(post("/api/v1/leaves/submit")
+                        .contentType(MediaType.MULTIPART_FORM_DATA)
+                        .param("requestKind", "OVERTIME")
+                        .param("startDate", "2026-11-05")
+                        .param("endDate", "2026-11-05")
+                        .param("otShiftId", "6")
+                        .param("otStartAt", "2026-11-05T14:00:00")
+                        .param("otEndAt", "2026-11-05T16:00:00")
+                        .param("reason", "Tăng ca trùng khung giờ ca chính"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("trùng với ca chính")));
+
+        // 4. Từ chối: khoảng giờ OT nằm ngoài khung giờ của Ca đêm (18:00-20:00)
+        mockMvc.perform(post("/api/v1/leaves/submit")
+                        .contentType(MediaType.MULTIPART_FORM_DATA)
+                        .param("requestKind", "OVERTIME")
+                        .param("startDate", "2026-11-05")
+                        .param("endDate", "2026-11-05")
+                        .param("otShiftId", "8")
+                        .param("otStartAt", "2026-11-05T18:00:00")
+                        .param("otEndAt", "2026-11-05T20:00:00")
+                        .param("reason", "Ngoài khung ca đêm"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("nằm trong khung giờ của ca làm thêm")));
     }
 
     @Test

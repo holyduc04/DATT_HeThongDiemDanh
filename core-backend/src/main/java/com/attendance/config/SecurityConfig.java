@@ -207,7 +207,7 @@ public class SecurityConfig {
                         .hasAnyAuthority("leave:submit", "leave:submit_own")
                         .requestMatchers(HttpMethod.GET, "/api/v1/leaves/my-requests", "/api/v1/leaves/my-balance")
                         .hasAnyAuthority("leave:read_own", "leave:submit", "leave:submit_own")
-                        .requestMatchers(HttpMethod.GET, "/api/v1/leaves/preview")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/leaves/preview", "/api/v1/leaves/overtime-shifts")
                         .hasAnyAuthority("leave:submit", "leave:submit_own")
                         .requestMatchers(HttpMethod.GET, "/api/v1/leaves/all")
                         .hasAnyAuthority("leave:read_all", "leave:read_scope", "leave:approve", "leave:approve_ot")

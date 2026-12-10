@@ -1,5 +1,6 @@
 package com.attendance.module.leave.controller;
 
+import com.attendance.enums.AccountStatus;
 import com.attendance.enums.ApprovalStatus;
 import com.attendance.enums.AttendanceStatus;
 import com.attendance.enums.EmployeeRequestType;
@@ -25,6 +26,9 @@ import com.attendance.module.leave.repository.EmployeeRequestRepository;
 import com.attendance.module.leave.service.AnnualLeaveService;
 import com.attendance.module.leave.service.LeaveAttendanceEffectService;
 import com.attendance.module.leave.service.OvertimePolicyService;
+import com.attendance.module.schedule.dto.ShiftCatalogItem;
+import com.attendance.module.schedule.model.Shift;
+import com.attendance.module.schedule.repository.ShiftRepository;
 import com.attendance.module.schedule.repository.UserShiftScheduleRepository;
 import com.attendance.module.system.dto.ApiResponse;
 import com.attendance.module.system.service.AuditLogService;
@@ -44,6 +48,8 @@ import java.sql.Date;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeParseException;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -62,6 +68,7 @@ public class LeaveController {
     private final EmployeeRequestRepository employeeRequestRepository;
     private final AttendanceRepository attendanceRepository;
     private final UserShiftScheduleRepository scheduleRepository;
+    private final ShiftRepository shiftRepository;
     private final SimpMessagingTemplate messagingTemplate;
     private final AuthenticatedUserService authenticatedUserService;
     private final AuditLogService auditLogService;
@@ -79,24 +86,25 @@ public class LeaveController {
 
     @Operation(summary = "Gửi đơn xin nghỉ hoặc đăng ký tăng ca",
             description = "Đơn tăng ca dùng requestKind=OVERTIME, reason là lý do tự nhập. "
-                    + "startDate là ngày neo lịch ca; endDate là ngày lịch của otEndAt. "
-                    + "otStartAt/otEndAt là thời điểm thực chính xác đến phút, có thể qua nửa đêm "
-                    + "và kết thúc chậm nhất ngày kế tiếp, tối đa 4 giờ.")
+                    + "startDate là ngày thực hiện làm thêm; endDate là ngày lịch của otEndAt. "
+                    + "otShiftId là ca làm thêm trong danh mục không trùng và không chồng giờ với ca chính đã phân. "
+                    + "Nếu bỏ trống otStartAt/otEndAt, hệ thống tự lấy trọn khung giờ của otShiftId "
+                    + "(có thể qua nửa đêm và kết thúc chậm nhất ngày kế tiếp, tối đa 12 giờ).")
     @PostMapping(value = "/submit", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
     @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public ResponseEntity<ApiResponse<LeaveRequestDTO>> submitLeaveRequest(
             @RequestParam(value = "userId", required = false) Long userId,
             @Parameter(description = "LEAVE hoặc OVERTIME; mặc định LEAVE")
             @RequestParam(value = "requestKind", required = false) String requestKind,
-            @Parameter(description = "Ngày bắt đầu nghỉ; với OT là ngày neo lịch ca được phân (YYYY-MM-DD)")
+            @Parameter(description = "Ngày bắt đầu nghỉ; với OT là ngày thực hiện làm thêm (YYYY-MM-DD)")
             @RequestParam("startDate") String startDate,
-            @Parameter(description = "Ngày kết thúc nghỉ; với OT phải bằng ngày lịch của otEndAt (YYYY-MM-DD)")
-            @RequestParam("endDate") String endDate,
+            @Parameter(description = "Ngày kết thúc nghỉ; với OT mặc định theo ngày kết thúc của ca làm thêm (YYYY-MM-DD)")
+            @RequestParam(value = "endDate", required = false) String endDate,
             @RequestParam("reason") String reason,
             @RequestParam(value = "otShiftId", required = false) Long otShiftId,
-            @Parameter(description = "Bắt đầu OT theo thời gian thực, chính xác đến phút (yyyy-MM-dd'T'HH:mm)")
+            @Parameter(description = "Bắt đầu OT theo thời gian thực, chính xác đến phút (tùy chọn; mặc định giờ bắt đầu ca)")
             @RequestParam(value = "otStartAt", required = false) LocalDateTime otStartAt,
-            @Parameter(description = "Kết thúc OT theo thời gian thực, có thể ở ngày kế tiếp (yyyy-MM-dd'T'HH:mm)")
+            @Parameter(description = "Kết thúc OT theo thời gian thực, có thể ở ngày kế tiếp (tùy chọn; mặc định giờ kết thúc ca)")
             @RequestParam(value = "otEndAt", required = false) LocalDateTime otEndAt,
             @RequestParam(value = "file", required = false) MultipartFile file,
             @RequestParam(value = "lateIntakeId", required = false) Long lateIntakeId) {
@@ -109,15 +117,37 @@ public class LeaveController {
         if (!Set.of("LEAVE", "OVERTIME").contains(kind)) {
             throw new AppException(ErrorCode.VALIDATION_FAILED, "Loại đơn không hợp lệ");
         }
+        boolean overtime = "OVERTIME".equals(kind);
         // Lý do do nhân viên nhập là văn bản tự do. HR phân loại chế độ trước khi duyệt.
 
         Date sqlStartDate;
         Date sqlEndDate;
         try {
             sqlStartDate = Date.valueOf(startDate);
-            sqlEndDate = Date.valueOf(endDate);
+            if (!overtime && (endDate == null || endDate.isBlank())) {
+                throw new AppException(ErrorCode.VALIDATION_FAILED, "Thiếu ngày kết thúc nghỉ (YYYY-MM-DD)!");
+            }
+            sqlEndDate = (endDate == null || endDate.isBlank()) ? sqlStartDate : Date.valueOf(endDate);
         } catch (IllegalArgumentException e) {
             throw new AppException(ErrorCode.VALIDATION_FAILED, "Định dạng ngày không hợp lệ (YYYY-MM-DD)!");
+        }
+
+        LocalDateTime effectiveOtStartAt = otStartAt;
+        LocalDateTime effectiveOtEndAt = otEndAt;
+        if (overtime && otShiftId != null && (effectiveOtStartAt == null || effectiveOtEndAt == null)) {
+            Shift resolvedShift = shiftRepository.findById(otShiftId).orElse(null);
+            if (resolvedShift != null && resolvedShift.getStartTime() != null && resolvedShift.getEndTime() != null) {
+                ShiftWindow defaultWindow = toShiftWindow(sqlStartDate.toLocalDate(), resolvedShift);
+                if (effectiveOtStartAt == null) {
+                    effectiveOtStartAt = defaultWindow.start();
+                }
+                if (effectiveOtEndAt == null) {
+                    effectiveOtEndAt = defaultWindow.end();
+                }
+                if (endDate == null || endDate.isBlank()) {
+                    sqlEndDate = Date.valueOf(effectiveOtEndAt.toLocalDate());
+                }
+            }
         }
 
         if (sqlStartDate.after(sqlEndDate)) {
@@ -134,26 +164,27 @@ public class LeaveController {
         } else {
             lateIntake = lateRequestIntakeService.assertSubmit(lateIntakeId, user.getId(), "LEAVE", kind,
                     sqlStartDate.toLocalDate(), sqlEndDate.toLocalDate(), null,
-                    otShiftId, otStartAt, otEndAt, reason);
+                    otShiftId, effectiveOtStartAt, effectiveOtEndAt, reason);
         }
         user = userRepository.findByIdForLeaveUpdate(currentUserId)
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
 
-        boolean overtime = "OVERTIME".equals(kind);
         if (overtime) {
-            validateOvertime(user.getId(), sqlStartDate, sqlEndDate, otShiftId, otStartAt, otEndAt);
+            validateOvertime(user.getId(), sqlStartDate, sqlEndDate, otShiftId, effectiveOtStartAt, effectiveOtEndAt);
             List<EmployeeRequest> candidateOts = employeeRequestRepository
                     .findByRequestTypeAndUserIdAndStatusInAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
                             EmployeeRequestType.OVERTIME,
                             user.getId(),
                             List.of(ApprovalStatus.PENDING, ApprovalStatus.APPROVED),
-                            Date.valueOf(otEndAt.toLocalDate()),
-                            Date.valueOf(otStartAt.toLocalDate().minusDays(1)));
+                            Date.valueOf(effectiveOtEndAt.toLocalDate()),
+                            Date.valueOf(effectiveOtStartAt.toLocalDate().minusDays(1)));
+            final LocalDateTime submittedStart = effectiveOtStartAt;
+            final LocalDateTime submittedEnd = effectiveOtEndAt;
             boolean overlapsOt = candidateOts.stream().anyMatch(existing -> {
                 EmployeeRequestPayload.LeavePayload p = EmployeeRequestPayload.parseLeave(existing.getPayloadJson());
                 LocalDateTime exStart = p.otStartLocalDateTime();
                 LocalDateTime exEnd = p.otEndLocalDateTime();
-                return exStart != null && exEnd != null && exStart.isBefore(otEndAt) && exEnd.isAfter(otStartAt);
+                return exStart != null && exEnd != null && exStart.isBefore(submittedEnd) && exEnd.isAfter(submittedStart);
             });
             if (overlapsOt) {
                 throw new AppException(ErrorCode.LEAVE_DATE_OVERLAPPING);
@@ -181,8 +212,8 @@ public class LeaveController {
                 false,
                 null,
                 overtime ? otShiftId : null,
-                overtime ? EmployeeRequestPayload.formatLocalDateTime(otStartAt) : null,
-                overtime ? EmployeeRequestPayload.formatLocalDateTime(otEndAt) : null,
+                overtime ? EmployeeRequestPayload.formatLocalDateTime(effectiveOtStartAt) : null,
+                overtime ? EmployeeRequestPayload.formatLocalDateTime(effectiveOtEndAt) : null,
                 List.of()
         );
 
@@ -344,53 +375,119 @@ public class LeaveController {
         return ResponseEntity.ok(ApiResponse.success(null));
     }
 
+    private record ShiftWindow(LocalDateTime start, LocalDateTime end) { }
+
+    private ShiftWindow toShiftWindow(LocalDate anchorDate, Shift shift) {
+        LocalDateTime start = anchorDate.atTime(shift.getStartTime());
+        LocalDateTime end = anchorDate.atTime(shift.getEndTime());
+        if (!end.isAfter(start)) {
+            end = end.plusDays(1);
+        }
+        return new ShiftWindow(start, end);
+    }
+
+    private boolean overlaps(LocalDateTime s1, LocalDateTime e1, LocalDateTime s2, LocalDateTime e2) {
+        return s1.isBefore(e2) && e1.isAfter(s2);
+    }
+
+    @GetMapping("/overtime-shifts")
+    @Transactional(readOnly = true)
+    public ResponseEntity<ApiResponse<List<ShiftCatalogItem>>> listAvailableOvertimeShifts(
+            @RequestParam("date") String date) {
+        LocalDate targetDate;
+        try {
+            targetDate = LocalDate.parse(date);
+        } catch (DateTimeParseException e) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Định dạng ngày không hợp lệ (YYYY-MM-DD)!");
+        }
+        Long userId = authenticatedUserService.getCurrentUser().getId();
+        var schedules = scheduleRepository.findByUserIdAndScheduleDateBetween(
+                userId,
+                Date.valueOf(targetDate.minusDays(1)),
+                Date.valueOf(targetDate.plusDays(1)));
+        Set<Long> sameDayAssignedShiftIds = schedules.stream()
+                .filter(s -> s.getScheduleDate() != null
+                        && s.getScheduleDate().toLocalDate().equals(targetDate)
+                        && s.getShift() != null
+                        && s.getShift().getId() != null)
+                .map(s -> s.getShift().getId())
+                .collect(Collectors.toSet());
+
+        List<ShiftCatalogItem> available = shiftRepository.findAll().stream()
+                .filter(shift -> shift != null
+                        && (shift.getStatus() == null || shift.getStatus() == AccountStatus.ACTIVE)
+                        && shift.getStartTime() != null
+                        && shift.getEndTime() != null)
+                .filter(shift -> !sameDayAssignedShiftIds.contains(shift.getId()))
+                .filter(shift -> {
+                    ShiftWindow candidateWindow = toShiftWindow(targetDate, shift);
+                    return schedules.stream().noneMatch(assigned -> {
+                        Shift mainShift = assigned.getShift();
+                        if (mainShift == null || mainShift.getStartTime() == null || mainShift.getEndTime() == null
+                                || assigned.getScheduleDate() == null) {
+                            return false;
+                        }
+                        ShiftWindow mainWindow = toShiftWindow(assigned.getScheduleDate().toLocalDate(), mainShift);
+                        return overlaps(candidateWindow.start(), candidateWindow.end(),
+                                mainWindow.start(), mainWindow.end());
+                    });
+                })
+                .sorted(Comparator.comparing(Shift::getStartTime).thenComparing(Shift::getId))
+                .map(ShiftCatalogItem::from)
+                .toList();
+        return ResponseEntity.ok(ApiResponse.success(available));
+    }
+
     private void validateOvertime(Long userId, Date startDate, Date endDate, Long shiftId,
                                   LocalDateTime startAt, LocalDateTime endAt) {
         if (shiftId == null || startAt == null || endAt == null || !endAt.isAfter(startAt)
                 || startAt.getSecond() != 0 || startAt.getNano() != 0
                 || endAt.getSecond() != 0 || endAt.getNano() != 0
-                || Duration.between(startAt, endAt).toMinutes() > 240
+                || Duration.between(startAt, endAt).toMinutes() > 720
                 || startAt.toLocalDate().isBefore(startDate.toLocalDate())
                 || startAt.toLocalDate().isAfter(startDate.toLocalDate().plusDays(1))
                 || !endDate.toLocalDate().equals(endAt.toLocalDate())
                 || endDate.toLocalDate().isAfter(startDate.toLocalDate().plusDays(1))) {
             throw new AppException(ErrorCode.VALIDATION_FAILED,
-                    "Tăng ca cần ca, ngày neo lịch ca và khoảng giờ thực không quá 4 giờ, kết thúc chậm nhất ngày kế tiếp");
+                    "Tăng ca cần ca làm thêm, ngày làm thêm và khoảng giờ thực tối đa 12 giờ, kết thúc chậm nhất ngày kế tiếp");
         }
-        var schedule = scheduleRepository.findByUserIdAndScheduleDateAndShiftId(userId, startDate, shiftId)
-                .orElseThrow(() -> new AppException(ErrorCode.VALIDATION_FAILED,
-                        "Ca tăng ca không nằm trong lịch phân ca"));
-        var shift = schedule.getShift();
+        Shift shift = shiftRepository.findById(shiftId)
+                .orElseThrow(() -> new AppException(ErrorCode.VALIDATION_FAILED, "Ca làm thêm không tồn tại"));
+        if (shift.getStatus() != null && shift.getStatus() != AccountStatus.ACTIVE) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Ca làm thêm đã ngừng hoạt động");
+        }
         if (shift.getStartTime() == null || shift.getEndTime() == null) {
             throw new AppException(ErrorCode.VALIDATION_FAILED,
-                    "Ca tăng ca chưa có giờ bắt đầu/kết thúc hợp lệ");
+                    "Ca làm thêm chưa có giờ bắt đầu/kết thúc hợp lệ");
         }
-        LocalDateTime normalStart = startDate.toLocalDate().atTime(shift.getStartTime());
-        LocalDateTime normalEnd = startDate.toLocalDate().atTime(shift.getEndTime());
-        if (!normalEnd.isAfter(normalStart)) normalEnd = normalEnd.plusDays(1);
-        String dayType = overtimePolicyService.dayType(startDate.toLocalDate());
-        if ("WORKDAY".equals(dayType)) {
-            boolean before = !endAt.isAfter(normalStart) && !startAt.isBefore(normalStart.minusHours(4));
-            boolean after = !startAt.isBefore(normalEnd) && !endAt.isAfter(normalEnd.plusHours(4));
-            if (!before && !after) {
-                throw new AppException(ErrorCode.VALIDATION_FAILED,
-                        "Giờ tăng ca ngày làm việc phải sát trước hoặc sau ca và không trùng giờ thường");
-            }
-        } else if (startAt.isBefore(normalStart) || endAt.isAfter(normalEnd)) {
+        ShiftWindow otShiftWindow = toShiftWindow(startDate.toLocalDate(), shift);
+        if (startAt.isBefore(otShiftWindow.start()) || endAt.isAfter(otShiftWindow.end())) {
             throw new AppException(ErrorCode.VALIDATION_FAILED,
-                    "Tăng ca ngày nghỉ hoặc lễ phải nằm trong ca được phân");
+                    "Giờ làm thêm đăng ký phải nằm trong khung giờ của ca làm thêm đã chọn");
         }
         for (var assigned : scheduleRepository.findByUserIdAndScheduleDateBetween(userId,
-                Date.valueOf(startDate.toLocalDate().minusDays(1)), endDate)) {
-            if (assigned.getId().equals(schedule.getId())) continue;
-            LocalDateTime otherStart = assigned.getScheduleDate().toLocalDate()
-                    .atTime(assigned.getShift().getStartTime());
-            LocalDateTime otherEnd = assigned.getScheduleDate().toLocalDate()
-                    .atTime(assigned.getShift().getEndTime());
-            if (!otherEnd.isAfter(otherStart)) otherEnd = otherEnd.plusDays(1);
-            if (startAt.isBefore(otherEnd) && endAt.isAfter(otherStart)) {
+                Date.valueOf(startDate.toLocalDate().minusDays(1)),
+                Date.valueOf(startDate.toLocalDate().plusDays(1)))) {
+            Shift mainShift = assigned.getShift();
+            if (mainShift == null || assigned.getScheduleDate() == null) {
+                continue;
+            }
+            if (assigned.getScheduleDate().toLocalDate().equals(startDate.toLocalDate())
+                    && shiftId.equals(mainShift.getId())) {
                 throw new AppException(ErrorCode.VALIDATION_FAILED,
-                        "Giờ tăng ca trùng với ca khác đã phân cho nhân viên");
+                        "Ca làm thêm không được trùng với ca chính đã phân cho nhân viên");
+            }
+            if (mainShift.getStartTime() == null || mainShift.getEndTime() == null) {
+                continue;
+            }
+            ShiftWindow mainWindow = toShiftWindow(assigned.getScheduleDate().toLocalDate(), mainShift);
+            if (overlaps(otShiftWindow.start(), otShiftWindow.end(), mainWindow.start(), mainWindow.end())) {
+                throw new AppException(ErrorCode.VALIDATION_FAILED,
+                        "Khung giờ của ca làm thêm bị trùng với ca chính đã phân cho nhân viên");
+            }
+            if (overlaps(startAt, endAt, mainWindow.start(), mainWindow.end())) {
+                throw new AppException(ErrorCode.VALIDATION_FAILED,
+                        "Giờ làm thêm bị trùng với ca chính đã phân cho nhân viên");
             }
         }
         overtimePolicyService.requireRates(startAt, endAt);

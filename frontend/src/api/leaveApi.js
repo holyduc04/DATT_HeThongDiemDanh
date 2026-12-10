@@ -20,6 +20,8 @@ export const leaveApi = {
     axiosClient.get('/leaves/preview', { params: { startDate, endDate } }),
   getAllLeaves: () => axiosClient.get('/leaves/all'),
   getOvertimePolicies: () => axiosClient.get('/leaves/overtime-policies'),
+  getAvailableOvertimeShifts: (date) =>
+    axiosClient.get('/leaves/overtime-shifts', { params: { date } }),
   createOvertimePolicy: (payload) => axiosClient.post('/leaves/overtime-policies', payload),
   cancelOwnLeave: (id, reason) => axiosClient.put(`/leaves/${id}/cancel`, reason ? { reason } : {}),
   acceptUnpaidExcess: (id) => axiosClient.post(`/leaves/${id}/accept-unpaid-excess`),

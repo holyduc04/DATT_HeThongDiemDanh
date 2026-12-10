@@ -1,3 +1,20 @@
+2026-12-10 ; Feat - Đăng ký tăng ca theo trọn ca làm thêm không trùng ca chính
+
+#### Mô tả:
+- `frontend`: bỏ 2 ô chọn giờ lẻ (`Bắt đầu lúc` / `Kết thúc lúc`) trong modal **Đăng ký làm thêm giờ** (`EmployeeLeaves.jsx`), tự động gửi trọn khung giờ của ca làm thêm đã chọn.
+- `core-backend`: cho phép đăng ký trọn ca làm thêm tối đa 12 giờ và tự suy `otStartAt`/`otEndAt`/`endDate` từ `otShiftId` khi không truyền giờ lẻ (`LeaveController.java`); cập nhật `LeaveAndCorrectionApprovalTest.java` và `memory/overtime-interval.md`.
+
+---
+
+2026-12-10 ; Feat - Chọn ca làm thêm từ danh mục ca khác không trùng khung giờ với ca chính
+
+#### Mô tả:
+- `core-backend`: bổ sung API `GET /api/v1/leaves/overtime-shifts` lọc ca đang hoạt động không trùng ca chính và không chồng khung giờ với các ca chính (kể cả qua đêm); cập nhật `validateOvertime`, `AttendanceService`, `DailyTimesheetSnapshotService`, `TimesheetDraftService` và các unit/MVC test tương ứng.
+- `frontend`: cập nhật modal Đăng ký làm thêm giờ (`EmployeeLeaves.jsx`, `leaveApi.js`, `uiMessages.js`) để tải danh sách ca làm thêm khả dụng và tính chính xác mốc giờ làm thêm qua đêm.
+- `memory/overtime-interval.md`: cập nhật quy tắc chọn ca làm thêm không trùng khung giờ ca chính.
+
+---
+
 2026-12-10 ; Fix - Đồng bộ kiểm tra khung giờ ca (Backend) và hiển thị trạng thái ngoài giờ (Frontend)
 
 #### Mô tả:

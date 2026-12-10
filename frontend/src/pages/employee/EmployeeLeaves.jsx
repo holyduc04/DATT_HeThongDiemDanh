@@ -16,15 +16,28 @@ import {
   Paperclip,
   RefreshCw,
 } from 'lucide-react';
-import { Modal, Form, Input, Select, DatePicker, TimePicker, Upload, App, Tabs, Tooltip, Alert } from 'antd';
+import { Modal, Form, Input, Select, DatePicker, Upload, App, Tabs, Tooltip, Alert } from 'antd';
 import dayjs from 'dayjs';
 import { getLeavePayPolicyLabel, getRequestKindLabel, getRequestStatusLabel, getLeavePayTypeLabel } from '../../utils/displayLabels';
+import { UI_MESSAGES } from '../../utils/uiMessages';
 import { useAuth } from '../../context/AuthContext';
 
 const formatCorrectionTime = (value) => {
   if (!value) return '—';
   const parsed = dayjs(value);
   return parsed.isValid() ? parsed.format('DD/MM/YYYY HH:mm') : String(value);
+};
+
+const formatShiftTime = (value) => (value ? String(value).slice(0, 5) : '--:--');
+
+const parseShiftMinutes = (value) => {
+  if (!value) return null;
+  const parts = String(value).split(':');
+  if (parts.length < 2) return null;
+  const hours = Number(parts[0]);
+  const minutes = Number(parts[1]);
+  if (Number.isNaN(hours) || Number.isNaN(minutes)) return null;
+  return hours * 60 + minutes;
 };
 
 export const EmployeeLeaves = () => {
@@ -67,7 +80,8 @@ export const EmployeeLeaves = () => {
   const [peersLoading, setPeersLoading] = useState(false);
   const [peerRejectId, setPeerRejectId] = useState(null);
   const [peerRejectReason, setPeerRejectReason] = useState('');
-  const [otSchedules, setOtSchedules] = useState([]);
+  const [otShifts, setOtShifts] = useState([]);
+  const [otShiftsLoading, setOtShiftsLoading] = useState(false);
 
   const acceptShiftChange = async (id) => {
     setSubmitting(true);
@@ -113,18 +127,28 @@ export const EmployeeLeaves = () => {
   useEffect(() => {
     otForm.setFieldValue('otShiftId', undefined);
     if (!otModalOpen || !selectedOtDate) {
-      setOtSchedules([]);
+      setOtShifts([]);
+      setOtShiftsLoading(false);
       return;
     }
     let active = true;
+    setOtShiftsLoading(true);
     const date = selectedOtDate.format('YYYY-MM-DD');
-    scheduleApi.getSchedules(date, date)
+    leaveApi.getAvailableOvertimeShifts(date)
       .then((rows) => {
-        if (active) setOtSchedules(Array.isArray(rows) ? rows.filter((item) => String(item.userId) === String(user?.id)) : []);
+        if (active) setOtShifts(Array.isArray(rows) ? rows : []);
       })
-      .catch(() => { if (active) { setOtSchedules([]); message.warning('Không tải được ca đã phân cho ngày làm thêm.'); } });
+      .catch((err) => {
+        if (active) {
+          setOtShifts([]);
+          message.warning(getErrorMessage(err, UI_MESSAGES.leave.otShiftsLoadFailed));
+        }
+      })
+      .finally(() => {
+        if (active) setOtShiftsLoading(false);
+      });
     return () => { active = false; };
-  }, [otModalOpen, selectedOtDate, otForm, user?.id, message]);
+  }, [otModalOpen, selectedOtDate, otForm, message]);
 
   useEffect(() => {
     shiftForm.setFieldValue('targetUserId', undefined);
@@ -267,24 +291,27 @@ export const EmployeeLeaves = () => {
   };
 
   const handleOtSubmit = async (values) => {
-    const start = values.otStartTime;
-    const end = values.otEndTime;
-    const startMinutes = start.hour() * 60 + start.minute();
-    const endMinutes = end.hour() * 60 + end.minute();
-    const durationMinutes = endMinutes <= startMinutes
-      ? endMinutes + 24 * 60 - startMinutes
-      : endMinutes - startMinutes;
+    const selectedShift = otShifts.find((s) => String(s.id) === String(values.otShiftId));
+    const shiftStartMinutes = parseShiftMinutes(selectedShift?.startTime);
+    const shiftEndMinutes = parseShiftMinutes(selectedShift?.endTime);
+    if (!selectedShift || shiftStartMinutes === null || shiftEndMinutes === null) {
+      message.warning('Vui lòng chọn ca làm thêm hợp lệ.');
+      return;
+    }
     const date = values.targetDate.format('YYYY-MM-DD');
-    const endDate = endMinutes <= startMinutes ? values.targetDate.add(1, 'day').format('YYYY-MM-DD') : date;
+    const isOvernightShift = shiftEndMinutes <= shiftStartMinutes;
+    const otEndDate = isOvernightShift ? values.targetDate.add(1, 'day').format('YYYY-MM-DD') : date;
+    const startHm = formatShiftTime(selectedShift.startTime);
+    const endHm = formatShiftTime(selectedShift.endTime);
     setSubmitting(true);
     try {
       await leaveApi.submitLeave({
         requestKind: 'OVERTIME',
         startDate: date,
-        endDate,
+        endDate: otEndDate,
         otShiftId: values.otShiftId,
-        otStartAt: `${date}T${start.format('HH:mm:ss')}`,
-        otEndAt: `${endDate}T${end.format('HH:mm:ss')}`,
+        otStartAt: `${date}T${startHm}:00`,
+        otEndAt: `${otEndDate}T${endHm}:00`,
         reason: values.reason.trim(),
       });
       message.success('Đã gửi đăng ký làm thêm giờ, đang chờ duyệt.');
@@ -292,7 +319,7 @@ export const EmployeeLeaves = () => {
       otForm.resetFields();
       await loadData();
     } catch (err) {
-      message.error(getErrorMessage(err, 'Không thể gửi đăng ký làm thêm giờ.'));
+      message.error(getErrorMessage(err, UI_MESSAGES.leave.otSubmitFailed));
     } finally {
       setSubmitting(false);
     }
@@ -717,21 +744,25 @@ export const EmployeeLeaves = () => {
           <Form.Item name="targetDate" label="Ngày làm thêm" rules={[{ required: true, message: 'Chọn ngày làm thêm' }]}>
             <DatePicker className="w-full" format="YYYY-MM-DD" />
           </Form.Item>
-          <Form.Item name="otShiftId" label="Ca đã phân" rules={[{ required: true, message: 'Chọn ca đã phân trong ngày' }]}>
-            <Select placeholder={selectedOtDate ? 'Chọn ca đã phân' : 'Chọn ngày trước'} options={otSchedules.map((item) => ({ value: item.shiftId, label: item.shiftName }))} />
+          <Form.Item name="otShiftId" label="Ca làm thêm" rules={[{ required: true, message: 'Chọn ca làm thêm' }]}>
+            <Select
+              loading={otShiftsLoading}
+              placeholder={selectedOtDate ? 'Chọn ca làm thêm' : 'Chọn ngày trước'}
+              options={otShifts.map((item) => ({
+                value: item.id,
+                label: `${item.shiftName} (${formatShiftTime(item.startTime)} – ${formatShiftTime(item.endTime)})`,
+              }))}
+            />
           </Form.Item>
-          {selectedOtDate && otSchedules.length === 0 && <Alert type="warning" showIcon className="mb-4" message="Ngày này chưa có ca được phân hoặc chưa tải được lịch. Cần có ca hợp lệ trước khi đăng ký làm thêm." />}
-          <div className="grid grid-cols-1 gap-x-3 sm:grid-cols-2">
-            <Form.Item name="otStartTime" label="Bắt đầu lúc" rules={[{ required: true, message: 'Chọn giờ bắt đầu' }]}><TimePicker className="w-full" format="HH:mm" minuteStep={5} /></Form.Item>
-            <Form.Item name="otEndTime" label="Kết thúc lúc" rules={[{ required: true, message: 'Chọn giờ kết thúc' }]}><TimePicker className="w-full" format="HH:mm" minuteStep={5} /></Form.Item>
-          </div>
-          <p className="-mt-3 mb-4 text-xs text-slate-500">Nếu giờ kết thúc sớm hơn hoặc bằng giờ bắt đầu, hệ thống hiểu là ngày kế tiếp. Giới hạn thời lượng được kiểm theo chính sách có hiệu lực của từng đoạn ban ngày/ban đêm.</p>
+          {selectedOtDate && !otShiftsLoading && otShifts.length === 0 && (
+            <Alert type="warning" showIcon className="mb-4" message={UI_MESSAGES.leave.otShiftsEmpty} />
+          )}
           <Form.Item name="reason" label="Nội dung công việc làm thêm" rules={[{ required: true, whitespace: true, message: 'Nhập nội dung công việc làm thêm' }]}>
             <Input.TextArea rows={3} maxLength={1000} />
           </Form.Item>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setOtModalOpen(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold">Hủy</button>
-            {otSchedules.length > 0 && <button type="submit" disabled={submitting} className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">Gửi đăng ký</button>}
+            {otShifts.length > 0 && <button type="submit" disabled={submitting} className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">Gửi đăng ký</button>}
           </div>
         </Form>
       </Modal>

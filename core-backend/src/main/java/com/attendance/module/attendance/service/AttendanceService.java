@@ -26,13 +26,17 @@ import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
-import java.util.Optional;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 import com.attendance.module.schedule.model.Shift;
 import com.attendance.module.schedule.model.UserShiftSchedule;
 import com.attendance.exception.AppException;
 import com.attendance.enums.ErrorCode;
+import com.attendance.module.schedule.repository.ShiftRepository;
 import com.attendance.module.schedule.repository.UserShiftScheduleRepository;
 
 @Service
@@ -42,6 +46,7 @@ public class AttendanceService {
     private final AttendanceRepository attendanceRepository;
     private final AttendanceLogRepository attendanceLogRepository;
     private final UserShiftScheduleRepository userShiftScheduleRepository;
+    private final ShiftRepository shiftRepository;
     private final EmployeeRequestRepository employeeRequestRepository;
     private final OvertimePolicyService overtimePolicyService;
     private final FileStorageService fileStorageService;
@@ -64,16 +69,51 @@ public class AttendanceService {
     public Shift getScheduledShift(User user, Date date, Long shiftId) {
         List<UserShiftSchedule> schedules = userShiftScheduleRepository
                 .findByUserIdAndScheduleDateOrderByShiftStartTimeAsc(user.getId(), date);
-        if (schedules.isEmpty()) {
+        Map<Long, Shift> eligibleShifts = new LinkedHashMap<>();
+        for (UserShiftSchedule schedule : schedules) {
+            if (schedule.getShift() != null && schedule.getShift().getId() != null) {
+                eligibleShifts.putIfAbsent(schedule.getShift().getId(), schedule.getShift());
+            }
+        }
+        for (Shift otShift : findApprovedOvertimeShifts(user, date)) {
+            if (otShift.getId() != null) {
+                eligibleShifts.putIfAbsent(otShift.getId(), otShift);
+            }
+        }
+        if (eligibleShifts.isEmpty()) {
             throw new AppException(ErrorCode.VALIDATION_FAILED, "Bạn chưa được phân ca cho ngày này.");
         }
-        if (shiftId == null && schedules.size() != 1) {
-            throw new AppException(ErrorCode.VALIDATION_FAILED, "Ngày này có nhiều ca; vui lòng chọn ca cần chấm công.");
+        if (shiftId != null) {
+            Shift matched = eligibleShifts.get(shiftId);
+            if (matched != null) {
+                return matched;
+            }
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Ca được chọn không nằm trong lịch làm việc của bạn.");
         }
-        return schedules.stream()
-                .filter(schedule -> shiftId == null || schedule.getShift().getId().equals(shiftId))
-                .findFirst().map(UserShiftSchedule::getShift)
-                .orElseThrow(() -> new AppException(ErrorCode.VALIDATION_FAILED, "Ca được chọn không nằm trong lịch làm việc của bạn."));
+        if (eligibleShifts.size() == 1) {
+            return eligibleShifts.values().iterator().next();
+        }
+        List<Attendance> existing = attendanceRepository != null
+                ? attendanceRepository.findByUserIdAndDateOrderByCheckInTimeDesc(user.getId(), date)
+                : List.of();
+        List<Shift> pendingShifts = eligibleShifts.values().stream()
+                .filter(shift -> existing.stream().noneMatch(record ->
+                        record.getShift() != null
+                                && java.util.Objects.equals(record.getShift().getId(), shift.getId())
+                                && record.getStatus() != AttendanceStatus.REJECTED))
+                .toList();
+        if (pendingShifts.size() == 1) {
+            return pendingShifts.get(0);
+        }
+        LocalDateTime now = LocalDateTime.now();
+        List<Shift> inWindowShifts = (pendingShifts.isEmpty() ? new ArrayList<>(eligibleShifts.values()) : pendingShifts)
+                .stream()
+                .filter(shift -> !isOutsideShiftCheckInWindow(shift, user, now, date))
+                .toList();
+        if (inWindowShifts.size() == 1) {
+            return inWindowShifts.get(0);
+        }
+        throw new AppException(ErrorCode.VALIDATION_FAILED, "Ngày này có nhiều ca; vui lòng chọn ca cần chấm công.");
     }
 
     public record AttendanceApplyResult(Attendance attendance, AttendanceLog attendanceLog) {}
@@ -115,15 +155,26 @@ public class AttendanceService {
         Date today = Date.valueOf(effectiveNow.toLocalDate());
         List<UserShiftSchedule> schedules = userShiftScheduleRepository
                 .findByUserIdAndScheduleDateOrderByShiftStartTimeAsc(user.getId(), today);
-        if (schedules == null || schedules.isEmpty()) {
+        Map<Long, Shift> candidateShifts = new LinkedHashMap<>();
+        if (schedules != null) {
+            for (UserShiftSchedule schedule : schedules) {
+                if (schedule.getShift() != null && schedule.getShift().getId() != null) {
+                    candidateShifts.putIfAbsent(schedule.getShift().getId(), schedule.getShift());
+                }
+            }
+        }
+        for (Shift otShift : findApprovedOvertimeShifts(user, today)) {
+            if (otShift.getId() != null) {
+                candidateShifts.putIfAbsent(otShift.getId(), otShift);
+            }
+        }
+        if (candidateShifts.isEmpty()) {
             return new CheckInWindowStatus(false, null, null);
         }
         List<Attendance> records = attendanceRepository != null
                 ? attendanceRepository.findByUserIdAndDateOrderByCheckInTimeDesc(user.getId(), today)
                 : List.of();
-        List<Shift> pendingShifts = schedules.stream()
-                .map(UserShiftSchedule::getShift)
-                .filter(java.util.Objects::nonNull)
+        List<Shift> pendingShifts = candidateShifts.values().stream()
                 .filter(shift -> records.stream().noneMatch(record ->
                         record.getShift() != null
                                 && java.util.Objects.equals(record.getShift().getId(), shift.getId())
@@ -139,6 +190,39 @@ public class AttendanceService {
         }
         Shift reference = pendingShifts.get(0);
         return new CheckInWindowStatus(true, formatOutsideShiftMessage(reference), reference);
+    }
+
+    private List<Shift> findApprovedOvertimeShifts(User user, Date workDate) {
+        if (employeeRequestRepository == null || shiftRepository == null
+                || user == null || user.getId() == null || workDate == null) {
+            return List.of();
+        }
+        Map<Long, Shift> shifts = new LinkedHashMap<>();
+        for (var request : employeeRequestRepository.findByRequestTypeAndUserIdAndStartDateAndStatus(
+                EmployeeRequestType.OVERTIME, user.getId(), workDate, ApprovalStatus.APPROVED)) {
+            EmployeeRequestPayload.LeavePayload payload = EmployeeRequestPayload.parseLeave(request.getPayloadJson());
+            Long otShiftId = payload.otShiftId();
+            if (otShiftId != null && !shifts.containsKey(otShiftId)) {
+                shiftRepository.findById(otShiftId).ifPresent(shift -> shifts.put(otShiftId, shift));
+            }
+        }
+        return new ArrayList<>(shifts.values());
+    }
+
+    private boolean isOvertimeOnlyShift(User user, Date workDate, Shift shift) {
+        if (user == null || user.getId() == null || workDate == null || shift == null || shift.getId() == null
+                || userShiftScheduleRepository == null || employeeRequestRepository == null) {
+            return false;
+        }
+        if (userShiftScheduleRepository.findByUserIdAndScheduleDateAndShiftId(
+                user.getId(), workDate, shift.getId()).isPresent()) {
+            return false;
+        }
+        return employeeRequestRepository.findByRequestTypeAndUserIdAndStartDateAndStatus(
+                        EmployeeRequestType.OVERTIME, user.getId(), workDate, ApprovalStatus.APPROVED)
+                .stream()
+                .map(req -> EmployeeRequestPayload.parseLeave(req.getPayloadJson()).otShiftId())
+                .anyMatch(otShiftId -> shift.getId().equals(otShiftId));
     }
 
     private boolean hasActiveApprovedOvertime(Shift shift, User user, Date workDate, LocalDateTime capturedAt) {
@@ -216,8 +300,14 @@ public class AttendanceService {
     }
 
     public void calculateAndSetCheckInStatus(Attendance attendance, User user, LocalDateTime now, Date today) {
-        LocalTime checkInTime = now.toLocalTime();
         Shift effectiveShift = attendance.getShift();
+        if (isOvertimeOnlyShift(user, today, effectiveShift)) {
+            attendance.setStatus(hasActiveApprovedOvertime(effectiveShift, user, today, now)
+                    ? AttendanceStatus.ON_TIME
+                    : AttendanceStatus.OUT_TIME);
+            return;
+        }
+        LocalTime checkInTime = now.toLocalTime();
         LocalTime workingStart = effectiveShift.getStartTime();
         LocalTime workingEnd = effectiveShift.getEndTime();
 
@@ -405,8 +495,11 @@ public class AttendanceService {
     }
 
     public void calculateAndSetCheckOutStatus(Attendance attendance, User user, LocalDateTime now, Date today) {
-        LocalTime checkOutTime = now.toLocalTime();
         Shift effectiveShift = attendance.getShift();
+        if (isOvertimeOnlyShift(user, today, effectiveShift)) {
+            return;
+        }
+        LocalTime checkOutTime = now.toLocalTime();
         LocalTime workingEnd = effectiveShift.getEndTime();
         LocalTime workingStart = effectiveShift.getStartTime();
 
@@ -447,7 +540,8 @@ public class AttendanceService {
         }
 
         int regularMinutes = 0;
-        if ("WORKDAY".equals(overtimePolicyService.dayType(today.toLocalDate()))) {
+        if ("WORKDAY".equals(overtimePolicyService.dayType(today.toLocalDate()))
+                && !isOvertimeOnlyShift(user, today, shift)) {
             LocalDateTime validIn = inTime.isBefore(startCap) ? startCap : inTime;
             LocalDateTime validOut = outTime.isAfter(endCap) ? endCap : outTime;
             if (validOut.isAfter(validIn)) {
