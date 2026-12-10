@@ -19,10 +19,12 @@ import java.sql.Date;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.LinkedHashSet;
+import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -34,6 +36,21 @@ public class TimesheetDraftService {
     private final UserRepository userRepository;
 
     private record ShiftKey(Long userId, LocalDate date, Long shiftId) { }
+    private record EmployeeDateKey(Long userId, LocalDate date) { }
+
+    private static final class DailyTotals {
+        private Long userId;
+        private String employeeName;
+        private long scheduledShifts;
+        private long recordedShifts;
+        private long approvedLeaveShifts;
+        private long absentShifts;
+        private long unresolvedShifts;
+        private long unmatchedAttendances;
+        private long scheduledMinutes;
+        private long recordedMinutes;
+        private long overtimeMinutes;
+    }
 
     /** Read-only operational preview; it does not create a payroll snapshot. */
     @Transactional(readOnly = true)
@@ -41,9 +58,10 @@ public class TimesheetDraftService {
         YearMonth target = YearMonth.of(period.getYear(), period.getMonth());
         LocalDate first = target.atDay(1);
         LocalDate last = target.atEndOfMonth();
-        LocalDate asOf = LocalDate.now().isBefore(last) ? LocalDate.now() : last;
-        List<UserShiftSchedule> schedules = scheduleRepository
-                .findByScheduleDateBetween(Date.valueOf(first), Date.valueOf(last)).stream()
+        LocalDate today = LocalDate.now();
+        LocalDate asOf = today.isBefore(first) ? null : today.isBefore(last) ? today : last;
+        List<UserShiftSchedule> schedules = asOf == null ? List.of() : scheduleRepository
+                .findByScheduleDateBetween(Date.valueOf(first), Date.valueOf(asOf)).stream()
                 .filter(schedule -> departmentId.equals(schedule.getDepartment() != null
                         ? schedule.getDepartment().getId() : schedule.getUser().getDepartmentId()))
                 .toList();
@@ -51,54 +69,84 @@ public class TimesheetDraftService {
         schedules.forEach(schedule -> userIds.add(schedule.getUser().getId()));
         userRepository.findAll().stream().filter(user -> departmentId.equals(user.getDepartmentId()))
                 .forEach(user -> userIds.add(user.getId()));
-        List<Attendance> attendanceRows = userIds.isEmpty() ? List.of() : attendanceRepository
-                .findByDateBetweenAndUserIdIn(Date.valueOf(first), Date.valueOf(last), userIds);
+        List<Attendance> attendanceRows = userIds.isEmpty() || asOf == null ? List.of() : attendanceRepository
+                .findByDateBetweenAndUserIdIn(Date.valueOf(first), Date.valueOf(asOf), userIds);
         Set<ShiftKey> scheduledKeys = schedules.stream()
                 .map(schedule -> new ShiftKey(schedule.getUser().getId(),
                         schedule.getScheduleDate().toLocalDate(), schedule.getShift().getId()))
                 .collect(Collectors.toSet());
-        long unmatched = attendanceRows.stream()
-                .filter(item -> departmentId.equals(item.getUser().getDepartmentId()))
-                .filter(item -> item.getShift() == null || !scheduledKeys.contains(new ShiftKey(
-                        item.getUser().getId(), item.getDate().toLocalDate(), item.getShift().getId())))
-                .count();
         Map<ShiftKey, Attendance> attendance = attendanceRows.stream()
                 .filter(item -> item.getShift() != null)
                 .collect(Collectors.toMap(item -> new ShiftKey(item.getUser().getId(),
                         item.getDate().toLocalDate(), item.getShift().getId()), Function.identity(),
                         (firstMatch, ignored) -> firstMatch));
 
-        long scheduledMinutes = 0;
-        long recordedMinutes = 0;
-        long overtimeMinutes = 0;
-        long recorded = 0;
-        long approvedLeave = 0;
-        long absent = 0;
-        long unresolved = 0;
+        Map<EmployeeDateKey, DailyTotals> totalsByEmployeeDate = new TreeMap<>(
+                java.util.Comparator.comparing(EmployeeDateKey::date)
+                        .thenComparing(EmployeeDateKey::userId));
         for (UserShiftSchedule schedule : schedules) {
-            scheduledMinutes += plannedMinutes(schedule.getShift());
             LocalDate date = schedule.getScheduleDate().toLocalDate();
-            if (date.isAfter(asOf)) continue;
+            var user = schedule.getUser();
+            DailyTotals daily = totalsByEmployeeDate.computeIfAbsent(
+                    new EmployeeDateKey(user.getId(), date), ignored -> {
+                        DailyTotals totals = new DailyTotals();
+                        totals.userId = user.getId();
+                        totals.employeeName = user.getFullName();
+                        return totals;
+                    });
+            daily.scheduledShifts++;
+            daily.scheduledMinutes += plannedMinutes(schedule.getShift());
             Attendance item = attendance.get(new ShiftKey(schedule.getUser().getId(), date,
                     schedule.getShift().getId()));
-            if (item == null) { unresolved++; continue; }
-            if (item.getStatus() == AttendanceStatus.APPROVED_LEAVE) { approvedLeave++; continue; }
-            if (item.getStatus() == AttendanceStatus.ABSENT) { absent++; continue; }
+            if (item == null) { daily.unresolvedShifts++; continue; }
+            if (item.getStatus() == AttendanceStatus.APPROVED_LEAVE) { daily.approvedLeaveShifts++; continue; }
+            if (item.getStatus() == AttendanceStatus.ABSENT) { daily.absentShifts++; continue; }
             if (item.getStatus() == AttendanceStatus.PENDING_REMOTE
                     || item.getStatus() == AttendanceStatus.REJECTED
                     || item.getStatus() == AttendanceStatus.FORGOT_CHECKOUT
                     || item.getCheckOutTime() == null || item.getWorkedMinutes() == null
                     || item.getWorkedMinutes() < 0) {
-                unresolved++;
+                daily.unresolvedShifts++;
                 continue;
             }
-            recorded++;
-            recordedMinutes += item.getWorkedMinutes();
-            overtimeMinutes += Math.max(0, item.getOvertimeMinutes() == null ? 0 : item.getOvertimeMinutes());
+            daily.recordedShifts++;
+            daily.recordedMinutes += item.getWorkedMinutes();
+            daily.overtimeMinutes += Math.max(0, item.getOvertimeMinutes() == null ? 0 : item.getOvertimeMinutes());
         }
+
+        attendanceRows.stream()
+                .filter(item -> departmentId.equals(item.getUser().getDepartmentId()))
+                .filter(item -> item.getShift() == null || !scheduledKeys.contains(new ShiftKey(
+                        item.getUser().getId(), item.getDate().toLocalDate(), item.getShift().getId())))
+                .forEach(item -> {
+                    var user = item.getUser();
+                    totalsByEmployeeDate.computeIfAbsent(
+                            new EmployeeDateKey(user.getId(), item.getDate().toLocalDate()), ignored -> {
+                                DailyTotals totals = new DailyTotals();
+                                totals.userId = user.getId();
+                                totals.employeeName = user.getFullName();
+                                return totals;
+                            }).unmatchedAttendances++;
+                });
+
+        List<TimesheetDepartmentDraftDTO.DailyLine> dailyLines = new ArrayList<>();
+        totalsByEmployeeDate.forEach((key, daily) -> dailyLines.add(new TimesheetDepartmentDraftDTO.DailyLine(
+                daily.userId, daily.employeeName, key.date(), daily.scheduledShifts, daily.recordedShifts, daily.approvedLeaveShifts,
+                daily.absentShifts, daily.unresolvedShifts, daily.unmatchedAttendances,
+                hours(daily.scheduledMinutes), hours(daily.recordedMinutes), hours(daily.overtimeMinutes))));
+        long scheduledShifts = dailyLines.stream().mapToLong(TimesheetDepartmentDraftDTO.DailyLine::scheduledShifts).sum();
+        long recordedShifts = dailyLines.stream().mapToLong(TimesheetDepartmentDraftDTO.DailyLine::recordedShifts).sum();
+        long approvedLeaveShifts = dailyLines.stream().mapToLong(TimesheetDepartmentDraftDTO.DailyLine::approvedLeaveShifts).sum();
+        long absentShifts = dailyLines.stream().mapToLong(TimesheetDepartmentDraftDTO.DailyLine::absentShifts).sum();
+        long unresolvedShifts = dailyLines.stream().mapToLong(TimesheetDepartmentDraftDTO.DailyLine::unresolvedShifts).sum();
+        long unmatchedAttendances = dailyLines.stream().mapToLong(TimesheetDepartmentDraftDTO.DailyLine::unmatchedAttendances).sum();
+        long scheduledMinutes = totalsByEmployeeDate.values().stream().mapToLong(daily -> daily.scheduledMinutes).sum();
+        long recordedMinutes = totalsByEmployeeDate.values().stream().mapToLong(daily -> daily.recordedMinutes).sum();
+        long overtimeMinutes = totalsByEmployeeDate.values().stream().mapToLong(daily -> daily.overtimeMinutes).sum();
         return new TimesheetDepartmentDraftDTO(period.getId(), period.getCurrentRevision(), departmentId,
-                asOf, false, schedules.size(), recorded, approvedLeave, absent, unresolved, unmatched,
-                hours(scheduledMinutes), hours(recordedMinutes), hours(overtimeMinutes));
+                asOf, false, scheduledShifts, recordedShifts, approvedLeaveShifts, absentShifts,
+                unresolvedShifts, unmatchedAttendances, hours(scheduledMinutes), hours(recordedMinutes),
+                hours(overtimeMinutes), dailyLines);
     }
 
     private long plannedMinutes(Shift shift) {

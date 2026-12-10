@@ -10,6 +10,11 @@ import { getTimesheetStatusLabel, getTimesheetConfirmStatusLabel } from '../../u
 const currentDate = new Date();
 const months = Array.from({ length: 12 }, (_, index) => ({ value: index + 1, label: `Tháng ${index + 1}` }));
 const years = Array.from({ length: 5 }, (_, index) => currentDate.getFullYear() - 2 + index);
+const formatLocalDate = (value) => {
+  if (!value) return 'Chưa bắt đầu kỳ';
+  const [year, month, day] = value.split('-');
+  return `${day}/${month}/${year}`;
+};
 
 export const Timesheets = () => {
   const { message } = AntdApp.useApp();
@@ -33,6 +38,9 @@ export const Timesheets = () => {
   const [draftDepartment, setDraftDepartment] = useState(null);
   const [draft, setDraft] = useState(null);
   const [draftLoading, setDraftLoading] = useState(false);
+  const [draftEmployeeFilter, setDraftEmployeeFilter] = useState(null);
+  const [draftDateFilter, setDraftDateFilter] = useState(null);
+  const [draftPage, setDraftPage] = useState(1);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -70,6 +78,21 @@ export const Timesheets = () => {
   useEffect(() => { load(); }, [load]);
 
   const departmentNames = useMemo(() => new Map(departments.map((item) => [item.id, item.departmentName])), [departments]);
+  const draftLines = draft?.dailyLines || [];
+  const draftEmployeeOptions = useMemo(() => {
+    const employees = new Map();
+    draftLines.forEach((line) => employees.set(line.userId, line.employeeName || 'Chưa xác định'));
+    return [...employees].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label, 'vi'));
+  }, [draftLines]);
+  const draftDateOptions = useMemo(() => [...new Set(draftLines.map((line) => line.workDate))]
+    .sort().map((value) => ({ value, label: formatLocalDate(value) })), [draftLines]);
+  const filteredDraftLines = useMemo(() => draftLines.filter((line) =>
+    (draftEmployeeFilter == null || line.userId === draftEmployeeFilter)
+    && (draftDateFilter == null || line.workDate === draftDateFilter)),
+  [draftLines, draftEmployeeFilter, draftDateFilter]);
+  const draftPageSize = 10;
+  const draftPageCount = Math.max(1, Math.ceil(filteredDraftLines.length / draftPageSize));
+  const visibleDraftLines = filteredDraftLines.slice((draftPage - 1) * draftPageSize, draftPage * draftPageSize);
   const getDepartmentName = (id) => departmentNames.get(id) || 'Chưa xác định';
   const unconfirmedDepartments = useMemo(() => confirmations.filter((item) => item.status !== 'CONFIRMED'), [confirmations]);
   const lineTotals = useMemo(() => {
@@ -103,6 +126,9 @@ export const Timesheets = () => {
   const openDraft = async (item) => {
     setDraftDepartment(item);
     setDraft(null);
+    setDraftEmployeeFilter(null);
+    setDraftDateFilter(null);
+    setDraftPage(1);
     setDraftLoading(true);
     try {
       setDraft(await timesheetApi.getDepartmentDraft(period.id, item.departmentId));
@@ -219,6 +245,7 @@ export const Timesheets = () => {
 
     <Modal
       title={`Số liệu công nháp: ${getDepartmentName(draftDepartment?.departmentId)}`}
+      width="min(1200px, calc(100vw - 32px))"
       open={draftDepartment !== null}
       onCancel={() => { if (!busy) { setDraftDepartment(null); setDraft(null); } }}
       footer={draft && canConfirm && draftDepartment?.status !== 'CONFIRMED' && period?.status !== 'LOCKED' ? <button type="button" disabled={busy} onClick={async () => { if (await runAction(() => timesheetApi.confirmDepartment(period.id, draftDepartment.departmentId), 'Đã xác nhận công phòng ban.')) { setDraftDepartment(null); setDraft(null); } }} className="rounded-lg bg-emerald-600 px-4 py-2 text-white disabled:opacity-50">Xác nhận bảng công</button> : null}
@@ -227,7 +254,7 @@ export const Timesheets = () => {
       {draftLoading && <p className="text-sm text-slate-500">Đang tải số liệu công nháp...</p>}
       {!draftLoading && !draft && <p className="text-sm text-rose-700">Không tải được số liệu. Vui lòng thử lại.</p>}
       {draft && <div className="grid grid-cols-2 gap-3 text-sm text-slate-700">
-        <p>Ngày tổng hợp: {draft.asOfDate || 'Chưa xác định'}</p>
+        <p>Ngày tổng hợp: {formatLocalDate(draft.asOfDate)}</p>
         <p>Phiên bản: {draft.revisionNumber ?? '—'}</p>
         <p>Ca đã phân: {draft.scheduledShifts ?? 0}</p>
         <p>Ca có chấm công: {draft.recordedShifts ?? 0}</p>
@@ -238,6 +265,52 @@ export const Timesheets = () => {
         <p>Giờ theo lịch: {draft.scheduledHours ?? 0}</p>
         <p>Giờ đã ghi nhận: {draft.recordedHours ?? 0}</p>
         <p>Giờ làm thêm: {draft.overtimeHours ?? 0}</p>
+      </div>}
+      {draft && <div className="mt-5">
+        <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
+          <h3 className="text-sm font-semibold text-slate-800">Chi tiết công nhân viên</h3>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="text-xs text-slate-600">Nhân viên
+              <Select aria-label="Lọc theo nhân viên" allowClear showSearch optionFilterProp="label"
+                placeholder="Tất cả nhân viên" value={draftEmployeeFilter} options={draftEmployeeOptions}
+                onChange={(value) => { setDraftEmployeeFilter(value ?? null); setDraftPage(1); }} className="mt-1 block w-56" />
+            </label>
+            <label className="text-xs text-slate-600">Ngày
+              <Select aria-label="Lọc theo ngày" allowClear placeholder="Tất cả ngày" value={draftDateFilter}
+                options={draftDateOptions} onChange={(value) => { setDraftDateFilter(value ?? null); setDraftPage(1); }}
+                className="mt-1 block w-40" />
+            </label>
+          </div>
+        </div>
+        <div className="overflow-x-auto rounded-lg border border-slate-200">
+          <table className="w-full min-w-[1050px] text-left text-xs text-slate-700">
+            <thead className="bg-slate-50 text-slate-600"><tr>
+                <th className="px-3 py-2">Nhân viên</th><th className="px-3 py-2">Ngày</th><th className="px-3 py-2">Ca lịch</th>
+              <th className="px-3 py-2">Đã ghi nhận</th><th className="px-3 py-2">Nghỉ duyệt</th>
+              <th className="px-3 py-2">Vắng</th><th className="px-3 py-2">Chưa xử lý</th>
+              <th className="px-3 py-2">Lệch ca</th><th className="px-3 py-2">Giờ lịch</th>
+              <th className="px-3 py-2">Giờ làm</th><th className="px-3 py-2">Giờ OT</th>
+            </tr></thead>
+            <tbody className="divide-y divide-slate-100">{visibleDraftLines.map((item) => <tr key={`${item.userId}-${item.workDate}`}>
+                <td className="whitespace-nowrap px-3 py-2 font-medium">{item.employeeName || 'Chưa xác định'}</td>
+              <td className="whitespace-nowrap px-3 py-2 font-medium">{formatLocalDate(item.workDate)}</td>
+              <td className="px-3 py-2">{item.scheduledShifts}</td><td className="px-3 py-2">{item.recordedShifts}</td>
+              <td className="px-3 py-2">{item.approvedLeaveShifts}</td><td className="px-3 py-2">{item.absentShifts}</td>
+              <td className="px-3 py-2">{item.unresolvedShifts}</td><td className="px-3 py-2">{item.unmatchedAttendances}</td>
+              <td className="px-3 py-2">{item.scheduledHours}</td><td className="px-3 py-2">{item.recordedHours}</td>
+              <td className="px-3 py-2">{item.overtimeHours}</td>
+            </tr>)}</tbody>
+          </table>
+          {filteredDraftLines.length === 0 && <p className="p-4 text-sm text-slate-500">Không có dữ liệu phù hợp bộ lọc.</p>}
+        </div>
+        {filteredDraftLines.length > 0 && <div className="mt-3 flex items-center justify-between text-xs text-slate-600">
+          <span>Hiển thị {(draftPage - 1) * draftPageSize + 1}–{Math.min(draftPage * draftPageSize, filteredDraftLines.length)} / {filteredDraftLines.length} dòng</span>
+          <div className="flex items-center gap-2">
+            <button type="button" disabled={draftPage <= 1} onClick={() => setDraftPage((page) => page - 1)} className="rounded border px-2 py-1 disabled:opacity-40">Trước</button>
+            <span>{draftPage} / {draftPageCount}</span>
+            <button type="button" disabled={draftPage >= draftPageCount} onClick={() => setDraftPage((page) => page + 1)} className="rounded border px-2 py-1 disabled:opacity-40">Tiếp</button>
+          </div>
+        </div>}
       </div>}
       {draft && <p className="mt-4 text-xs text-slate-500">Đây là số liệu tạm tại thời điểm xem, chưa phải bảng công đã khóa.</p>}
     </Modal>
