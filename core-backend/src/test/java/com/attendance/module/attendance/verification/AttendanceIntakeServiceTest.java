@@ -141,4 +141,35 @@ class AttendanceIntakeServiceTest {
                         null));
         assertEquals(ErrorCode.FACE_SPOOF_DETECTED, ex.getErrorCode());
     }
+
+    @Test
+    void intakeCheckIn_UsesBranchGeofenceWhenUserBranchConfigured() {
+        com.attendance.module.auth.model.Branch branch = com.attendance.module.auth.model.Branch.builder()
+                .id(8L)
+                .branchName("Chi nhánh Hà Nội thử nghiệm")
+                .latitude(20.979848)
+                .longitude(105.780347)
+                .radiusMeters(100.0)
+                .build();
+        user.setBranch(branch);
+
+        when(locationService.validateBranchLocation(eq(branch), anyMap(), eq("192.168.4.15"), eq("Check-in")))
+                .thenReturn("Check-in thất bại: Bạn đang cách Chi nhánh Hà Nội thử nghiệm 250m (bán kính cho phép 100m).");
+
+        AppException ex = assertThrows(AppException.class, () ->
+                intakeService.intake(
+                        user,
+                        AttendanceLogEventType.CHECK_IN,
+                        1L,
+                        List.of("f1", "f2", "f3"),
+                        20.9820,
+                        105.7803,
+                        12.0,
+                        null,
+                        "192.168.4.15"));
+
+        assertEquals(ErrorCode.OUT_OF_GEOFENCE, ex.getErrorCode());
+        verify(locationService).validateBranchLocation(eq(branch), anyMap(), eq("192.168.4.15"), eq("Check-in"));
+        verify(locationService, never()).validateGps(anyMap(), anyString());
+    }
 }

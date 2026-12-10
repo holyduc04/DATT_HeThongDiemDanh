@@ -1,3 +1,12 @@
+2026-12-10 ; Fix - Kiểm tra GPS và IP khi check-in/check-out theo cấu hình chi nhánh của nhân viên (IL-122)
+
+#### Mô tả:
+- `CheckInController.java` & `AttendanceIntakeService.java`: truyền `user.getBranch()`, `accuracy` và `clientIp` để kiểm tra qua `LocationService.validateBranchLocation(...)` thay vì luôn so với tọa độ mặc định `validateGps(...)` (chỉ fallback khi user/chi nhánh chưa có tọa độ).
+- `LocationService.java`: bổ sung so khớp CIDR IPv4 cho `allowedIpRanges`, fallback an toàn nếu chi nhánh thiếu tọa độ và hiển thị khoảng cách thực tế + bán kính của đúng chi nhánh trong thông báo lỗi.
+- Thêm `LocationServiceTest.java` (4 tests) và cập nhật `AttendanceIntakeServiceTest.java` (+1 test); ghi nhận `IL-122` vào `.agent/ISSUE_LOOP/issue-log.md`.
+
+---
+
 2026-12-10 ; Feat - Bổ sung API cập nhật ảnh hồ sơ & khuôn mặt 512-D cho nhân viên hiện có
 
 #### Mô tả:

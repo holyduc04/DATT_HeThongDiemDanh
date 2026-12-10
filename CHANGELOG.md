@@ -1,3 +1,10 @@
+2026-12-10 ; Fix - Kiểm tra GPS/IP check-in và check-out theo chi nhánh của nhân viên (IL-122)
+
+#### Mô tả:
+- `core-backend`: sửa `CheckInController`, `AttendanceIntakeService` và `LocationService` để dùng tọa độ, bán kính, chế độ xác thực và dải IP (hỗ trợ CIDR IPv4) của chi nhánh nhân viên đang thuộc về khi check-in/check-out; thêm `LocationServiceTest` và cập nhật `AttendanceIntakeServiceTest`, `issue-log.md` (`IL-122`).
+
+---
+
 2026-12-10 ; Feat - Bổ sung cập nhật ảnh hồ sơ, khuôn mặt 512-D và ngày sinh cho nhân viên hiện có
 
 #### Mô tả:

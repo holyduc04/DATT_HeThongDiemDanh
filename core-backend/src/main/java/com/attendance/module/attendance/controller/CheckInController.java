@@ -72,14 +72,17 @@ public class CheckInController {
     @PostMapping("/face-check-in")
     public ResponseEntity<ApiResponse<Map<String, Object>>> checkInWithFace(
             @RequestHeader(value = "X-Idempotency-Key", required = false) String idempotencyKey,
-            @RequestBody Map<String, Object> payload) {
+            @RequestBody Map<String, Object> payload,
+            jakarta.servlet.http.HttpServletRequest request) {
+        String clientIp = extractClientIp(request);
         if (verifyAsyncEnabled && attendanceIntakeService != null) {
             User currentUser = authenticatedUserService.getCurrentUser();
             Map<String, String> gps = extractGps(payload);
             Long shiftId = payload.get("shiftId") == null ? null : Long.valueOf(payload.get("shiftId").toString());
             var accepted = attendanceIntakeService.intake(
                     currentUser, AttendanceLogEventType.CHECK_IN, shiftId, extractFrames(payload),
-                    parseCoordinate(gps.get("lat")), parseCoordinate(gps.get("lng")), idempotencyKey);
+                    parseCoordinate(gps.get("lat")), parseCoordinate(gps.get("lng")),
+                    parseCoordinate(gps.get("accuracy")), idempotencyKey, clientIp);
             Map<String, Object> data = new HashMap<>();
             data.put("jobUuid", accepted.jobUuid());
             data.put("status", accepted.status());
@@ -88,13 +91,13 @@ public class CheckInController {
             return ResponseEntity.status(org.springframework.http.HttpStatus.ACCEPTED)
                     .body(ApiResponse.success(accepted.message(), data));
         }
+        User user = authenticatedUserService.getCurrentUser();
         Map<String, String> gps = extractGps(payload);
-        String gpsError = locationService.validateGps(gps, "Check-in");
+        String gpsError = validateLocationForUser(user, gps, clientIp, "Check-in");
         if (gpsError != null) {
             throw new AppException(ErrorCode.OUT_OF_GEOFENCE, gpsError);
         }
 
-        User user = authenticatedUserService.getCurrentUser();
         List<String> frames = extractFrames(payload);
         if (frames.isEmpty()) {
             throw new AppException(ErrorCode.FACE_IMAGE_MISSING);
@@ -167,14 +170,17 @@ public class CheckInController {
     @PostMapping("/face-check-out")
     public ResponseEntity<ApiResponse<Map<String, Object>>> checkOutWithFace(
             @RequestHeader(value = "X-Idempotency-Key", required = false) String idempotencyKey,
-            @RequestBody Map<String, Object> payload) {
+            @RequestBody Map<String, Object> payload,
+            jakarta.servlet.http.HttpServletRequest request) {
+        String clientIp = extractClientIp(request);
         if (verifyAsyncEnabled && attendanceIntakeService != null) {
             User currentUser = authenticatedUserService.getCurrentUser();
             Map<String, String> gps = extractGps(payload);
             Long shiftId = payload.get("shiftId") == null ? null : Long.valueOf(payload.get("shiftId").toString());
             var accepted = attendanceIntakeService.intake(
                     currentUser, AttendanceLogEventType.CHECK_OUT, shiftId, extractFrames(payload),
-                    parseCoordinate(gps.get("lat")), parseCoordinate(gps.get("lng")), idempotencyKey);
+                    parseCoordinate(gps.get("lat")), parseCoordinate(gps.get("lng")),
+                    parseCoordinate(gps.get("accuracy")), idempotencyKey, clientIp);
             Map<String, Object> data = new HashMap<>();
             data.put("jobUuid", accepted.jobUuid());
             data.put("status", accepted.status());
@@ -183,13 +189,13 @@ public class CheckInController {
             return ResponseEntity.status(org.springframework.http.HttpStatus.ACCEPTED)
                     .body(ApiResponse.success(accepted.message(), data));
         }
+        User user = authenticatedUserService.getCurrentUser();
         Map<String, String> gpsOut = extractGps(payload);
-        String gpsError = locationService.validateGps(gpsOut, "Check-out");
+        String gpsError = validateLocationForUser(user, gpsOut, clientIp, "Check-out");
         if (gpsError != null) {
             throw new AppException(ErrorCode.OUT_OF_GEOFENCE, gpsError);
         }
 
-        User user = authenticatedUserService.getCurrentUser();
         List<String> frames = extractFrames(payload);
         if (frames.isEmpty()) {
             throw new AppException(ErrorCode.FACE_IMAGE_MISSING);
@@ -371,12 +377,35 @@ public class CheckInController {
     }
 
     /** Trích lat/lng từ payload Object để gọi validateGps (giữ nguyên LocationService). */
+    private String validateLocationForUser(User user, Map<String, String> gps, String clientIp, String actionName) {
+        if (user != null
+                && user.getBranch() != null
+                && user.getBranch().getLatitude() != null
+                && user.getBranch().getLongitude() != null) {
+            return locationService.validateBranchLocation(user.getBranch(), gps, clientIp, actionName);
+        }
+        return locationService.validateGps(gps, actionName);
+    }
+
+    private String extractClientIp(jakarta.servlet.http.HttpServletRequest request) {
+        if (request == null) {
+            return null;
+        }
+        String forwarded = request.getHeader("X-Forwarded-For");
+        if (forwarded != null && !forwarded.isBlank()) {
+            return forwarded.split(",")[0].trim();
+        }
+        return request.getRemoteAddr();
+    }
+
     private Map<String, String> extractGps(Map<String, Object> payload) {
         Map<String, String> gps = new HashMap<>();
         Object lat = payload.get("lat") != null ? payload.get("lat") : payload.get("latitude");
         Object lng = payload.get("lng") != null ? payload.get("lng") : payload.get("longitude");
+        Object acc = payload.get("accuracy");
         if (lat != null) gps.put("lat", lat.toString());
         if (lng != null) gps.put("lng", lng.toString());
+        if (acc != null) gps.put("accuracy", acc.toString());
         return gps;
     }
 

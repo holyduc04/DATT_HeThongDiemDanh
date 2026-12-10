@@ -69,6 +69,20 @@ public class AttendanceIntakeService {
             Double latitude,
             Double longitude,
             String idempotencyKeyHeader) {
+        return intake(user, eventType, requestedShiftId, frames, latitude, longitude, null, idempotencyKeyHeader, null);
+    }
+
+    @Transactional
+    public VerificationDtos.VerificationJobStatusDto intake(
+            User user,
+            AttendanceLogEventType eventType,
+            Long requestedShiftId,
+            List<String> frames,
+            Double latitude,
+            Double longitude,
+            Double accuracy,
+            String idempotencyKeyHeader,
+            String clientIp) {
 
         long intakeStartedNanos = System.nanoTime();
 
@@ -78,7 +92,13 @@ public class AttendanceIntakeService {
         Map<String, String> gpsMap = new HashMap<>();
         if (latitude != null) gpsMap.put("lat", String.valueOf(latitude));
         if (longitude != null) gpsMap.put("lng", String.valueOf(longitude));
-        String gpsError = locationService.validateGps(gpsMap, eventType == AttendanceLogEventType.CHECK_OUT ? "Check-out" : "Check-in");
+        if (accuracy != null) gpsMap.put("accuracy", String.valueOf(accuracy));
+        String actionName = eventType == AttendanceLogEventType.CHECK_OUT ? "Check-out" : "Check-in";
+        String gpsError = (user.getBranch() != null
+                && user.getBranch().getLatitude() != null
+                && user.getBranch().getLongitude() != null)
+                ? locationService.validateBranchLocation(user.getBranch(), gpsMap, clientIp, actionName)
+                : locationService.validateGps(gpsMap, actionName);
         if (gpsError != null) {
             throw new AppException(ErrorCode.OUT_OF_GEOFENCE, gpsError);
         }
