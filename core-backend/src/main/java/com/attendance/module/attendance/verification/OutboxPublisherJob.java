@@ -17,6 +17,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
+import java.time.Duration;
+import java.util.Date;
 import java.util.List;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -89,13 +91,17 @@ public class OutboxPublisherJob {
         }
         try {
             byte[] body = msg.getPayloadJson().getBytes(StandardCharsets.UTF_8);
+            long publishStartedNanos = System.nanoTime();
             rabbitTemplate.send("", requestQueueName,
                     org.springframework.amqp.core.MessageBuilder.withBody(body)
                             .setDeliveryMode(MessageDeliveryMode.PERSISTENT)
                             .setContentType("application/json")
                             .setMessageId(msg.getMessageId())
                             .setCorrelationId(job.getJobUuid())
+                            .setTimestamp(new Date())
+                            .setHeader("x-published-at-ms", System.currentTimeMillis())
                             .build());
+            long brokerPublishMs = (System.nanoTime() - publishStartedNanos) / 1_000_000;
 
             LocalDateTime now = LocalDateTime.now();
             msg.setDeliveryStatus(FaceVerificationDeliveryStatus.PUBLISHED);
@@ -108,6 +114,10 @@ public class OutboxPublisherJob {
                 job.setStatus(FaceVerificationJobStatus.QUEUED);
             }
             jobRepository.save(job);
+            long outboxWaitMs = msg.getCreatedAt() == null ? -1
+                    : Duration.between(msg.getCreatedAt(), now).toMillis();
+            log.info("[PIPELINE_TIMING] job={} stage=outbox outbox_wait_ms={} broker_publish_ms={} attempt={}",
+                    job.getJobUuid(), outboxWaitMs, brokerPublishMs, msg.getAttemptNo());
         } catch (Exception ex) {
             int attempts = job.getPublishAttempts() + 1;
             job.setPublishAttempts(attempts);

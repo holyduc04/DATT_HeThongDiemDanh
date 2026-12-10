@@ -104,14 +104,18 @@ def _warmup_face_models() -> None:
     logger.info("Worker %s ready (allowed_dims=%s)", WORKER_ID, sorted(ALLOWED_DIMS))
 
 
-def process_request_payload(payload: dict, minio_client) -> dict:
+def process_request_payload(payload: dict, minio_client, queued_at_ms: int | None = None) -> dict:
     """Xử lý 1 job verify bất đồng bộ (tách khỏi pika để unit test dễ dàng)."""
     t0 = time.perf_counter()
+    worker_started_epoch_ms = int(time.time() * 1000)
     job_uuid = payload.get("jobUuid")
     req_msg_id = payload.get("messageId")
     frame_keys = payload.get("frameKeys") or []
     known_encoding = payload.get("knownEncoding") or []
     embedder_type = payload.get("embedderType")
+    queue_wait_ms = max(0, worker_started_epoch_ms - queued_at_ms) if queued_at_ms else None
+
+    download_started = time.perf_counter()
 
     if not job_uuid or not isinstance(frame_keys, list) or len(frame_keys) == 0:
         return {
@@ -135,19 +139,23 @@ def process_request_payload(payload: dict, minio_client) -> dict:
             images = list(pool.map(lambda key: _download_frame_rgb(minio_client, key), frame_keys))
     else:
         images = [_download_frame_rgb(minio_client, key) for key in frame_keys]
+    frame_download_ms = int((time.perf_counter() - download_started) * 1000)
+    verify_started = time.perf_counter()
     outcome = verify_frames_batch(
         images,
         known_encoding,
         allowed_dims=ALLOWED_DIMS,
         embedder_type=embedder_type,
+        job_uuid=job_uuid,
     )
+    verify_pipeline_ms = int((time.perf_counter() - verify_started) * 1000)
 
     best_idx = outcome.get("best_frame_index")
     best_key = frame_keys[best_idx] if isinstance(best_idx, int) and 0 <= best_idx < len(frame_keys) else None
     raw_status = outcome.get("status", "AI_ERROR")
     result_code = "SPOOF" if raw_status in ("SPOOF", "SPOOF_SUSPECTED") else raw_status
 
-    return {
+    result = {
         "messageId": str(uuid.uuid4()),
         "requestMessageId": req_msg_id,
         "jobUuid": job_uuid,
@@ -164,6 +172,12 @@ def process_request_payload(payload: dict, minio_client) -> dict:
         "perFrame": outcome.get("per_frame") or [],
         "errorMessage": None if result_code == "MATCH" else outcome.get("message") or outcome.get("error"),
     }
+    logger.info(
+        "[PIPELINE_TIMING] job=%s stage=worker queue_wait_ms=%s frame_download_ms=%s "
+        "verify_pipeline_ms=%s worker_total_ms=%s frame_count=%d result=%s",
+        job_uuid, queue_wait_ms, frame_download_ms, verify_pipeline_ms, result["processedMs"], len(frame_keys), result_code,
+    )
+    return result
 
 
 def _declare_queues(channel) -> None:
@@ -207,12 +221,15 @@ def run_worker() -> None:
             channel.basic_qos(prefetch_count=1)
             logger.info("Connected to RabbitMQ %s:%d queue=%s", RABBITMQ_HOST, RABBITMQ_PORT, QUEUE_REQUEST)
 
-            def on_message(ch, method, _properties, body):
+            def on_message(ch, method, properties, body):
+                callback_started = time.perf_counter()
                 job_uuid = None
                 try:
                     payload = json.loads(body.decode("utf-8"))
                     job_uuid = payload.get("jobUuid")
-                    result = process_request_payload(payload, minio_client)
+                    request_headers = properties.headers or {}
+                    result = process_request_payload(payload, minio_client, request_headers.get("x-published-at-ms"))
+                    result_publish_started = time.perf_counter()
                     ch.basic_publish(
                         exchange="",
                         routing_key=QUEUE_RESULT,
@@ -222,9 +239,16 @@ def run_worker() -> None:
                             content_type="application/json",
                             correlation_id=str(job_uuid or ""),
                             message_id=result["messageId"],
+                            timestamp=int(time.time()),
+                            headers={"x-published-at-ms": int(time.time() * 1000)},
                         ),
                     )
+                    result_publish_ms = int((time.perf_counter() - result_publish_started) * 1000)
                     ch.basic_ack(delivery_tag=method.delivery_tag)
+                    logger.info(
+                        "[PIPELINE_TIMING] job=%s stage=worker_delivery result_publish_ms=%d callback_total_ms=%d",
+                        job_uuid, result_publish_ms, int((time.perf_counter() - callback_started) * 1000),
+                    )
                     logger.info(
                         "Processed job=%s result=%s ms=%s early_break=%s",
                         job_uuid, result.get("resultCode"), result.get("processedMs"), result.get("earlyBreakReason"),

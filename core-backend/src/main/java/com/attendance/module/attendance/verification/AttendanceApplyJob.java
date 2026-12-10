@@ -16,6 +16,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
+import java.time.Duration;
+import java.time.LocalDateTime;
 
 /**
  * Mắt xích #6: Scheduled Batch Job gom lô các job VERIFIED_MATCH sắp theo captured_at ASC,
@@ -53,6 +55,7 @@ public class AttendanceApplyJob {
     }
 
     public void applySingleJob(String jobUuid) {
+        long applyStartedNanos = System.nanoTime();
         FaceVerificationJob job = jobRepository.findByJobUuidForUpdate(jobUuid).orElse(null);
         if (job == null || job.getStatus() != FaceVerificationJobStatus.VERIFIED_MATCH) {
             return;
@@ -95,10 +98,18 @@ public class AttendanceApplyJob {
             if (applied.attendanceLog() != null) {
                 job.setAttendanceLogId(applied.attendanceLog().getId());
             }
-            job.setAppliedAt(java.time.LocalDateTime.now());
+            LocalDateTime appliedAt = LocalDateTime.now();
+            long resultToApplyMs = job.getCompletedAt() == null ? -1
+                    : Duration.between(job.getCompletedAt(), appliedAt).toMillis();
+            job.setAppliedAt(appliedAt);
             job.setStatus(FaceVerificationJobStatus.APPLIED);
             FaceVerificationJob saved = jobRepository.save(job);
             notifier.notifyUser(saved, applied.attendance().getWorkedMinutes());
+            long applyMs = (System.nanoTime() - applyStartedNanos) / 1_000_000;
+            long endToEndMs = job.getCapturedAt() == null ? -1
+                    : Duration.between(job.getCapturedAt(), LocalDateTime.now()).toMillis();
+            log.info("[PIPELINE_TIMING] job={} stage=attendance_apply apply_ms={} result_to_apply_ms={} capture_to_apply_ms={} result=APPLIED",
+                    jobUuid, applyMs, resultToApplyMs, endToEndMs);
         } catch (AppException bizEx) {
             log.warn("AttendanceApplyJob business failure for job={}: {}", jobUuid, bizEx.getMessage());
             job.setStatus(FaceVerificationJobStatus.FAILED_SYSTEM);

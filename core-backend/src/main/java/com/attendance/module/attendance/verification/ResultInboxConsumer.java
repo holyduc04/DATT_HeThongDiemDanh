@@ -43,21 +43,31 @@ public class ResultInboxConsumer {
     @ConditionalOnProperty(name = "attendance.ai.verify-async-enabled", havingValue = "true")
     @RabbitListener(queues = "${attendance.ai.queue.result:verify.result.q}")
     public void onResultMessage(Message amqpMessage, Channel channel) throws Exception {
+        long inboxStartedNanos = System.nanoTime();
         long tag = amqpMessage.getMessageProperties().getDeliveryTag();
+        Object publishedAtHeader = amqpMessage.getMessageProperties().getHeaders().get("x-published-at-ms");
+        long resultQueueMs = publishedAtHeader instanceof Number publishedAt
+                ? Math.max(0, System.currentTimeMillis() - publishedAt.longValue()) : -1;
         String rawJson = new String(amqpMessage.getBody(), StandardCharsets.UTF_8);
         try {
             VerificationDtos.VerificationResultPayload payload =
                     objectMapper.readValue(rawJson, VerificationDtos.VerificationResultPayload.class);
             Boolean readyToApply = new TransactionTemplate(transactionManager)
                     .execute(status -> processResultPayload(payload, rawJson));
+            long inboxCommitMs = (System.nanoTime() - inboxStartedNanos) / 1_000_000;
+            long applyMs = -1;
             if (Boolean.TRUE.equals(readyToApply)) {
                 try {
+                    long applyStartedNanos = System.nanoTime();
                     attendanceApplyJob.applySingleJobInTransaction(payload.jobUuid());
+                    applyMs = (System.nanoTime() - applyStartedNanos) / 1_000_000;
                 } catch (Exception applyEx) {
                     log.warn("Immediate apply deferred to scheduler for job={}: {}",
                             payload.jobUuid(), applyEx.getMessage());
                 }
             }
+            log.info("[PIPELINE_TIMING] job={} stage=result_inbox result_queue_ms={} inbox_commit_ms={} immediate_apply_ms={} ready_to_apply={}",
+                    payload.jobUuid(), resultQueueMs, inboxCommitMs, applyMs, Boolean.TRUE.equals(readyToApply));
             channel.basicAck(tag, false);
         } catch (Exception ex) {
             log.error("Failed processing result message: {}", ex.getMessage(), ex);

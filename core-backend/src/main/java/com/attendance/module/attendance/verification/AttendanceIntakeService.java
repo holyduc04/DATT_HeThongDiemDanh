@@ -70,6 +70,8 @@ public class AttendanceIntakeService {
             Double longitude,
             String idempotencyKeyHeader) {
 
+        long intakeStartedNanos = System.nanoTime();
+
         if (user == null || user.getId() == null) {
             throw new AppException(ErrorCode.UNAUTHENTICATED);
         }
@@ -165,7 +167,9 @@ public class AttendanceIntakeService {
         }
 
         String jobUuid = UUID.randomUUID().toString();
+        long frameUploadStartedNanos = System.nanoTime();
         List<String> storedKeys = uploadFramesInParallel(jobUuid, frames);
+        long frameUploadMs = (System.nanoTime() - frameUploadStartedNanos) / 1_000_000;
 
         List<Double> knownEncoding;
         String frameKeysJson;
@@ -225,6 +229,10 @@ public class AttendanceIntakeService {
                 }
             });
         }
+
+        log.info("[PIPELINE_TIMING] job={} stage=intake event={} frame_count={} frame_upload_ms={} intake_total_ms={}",
+                jobUuid, eventType, frames.size(), frameUploadMs,
+                (System.nanoTime() - intakeStartedNanos) / 1_000_000);
 
         return toAcceptedDto(savedJob);
     }

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from dataclasses import dataclass
 from typing import Callable, Optional
 
@@ -124,6 +125,7 @@ def verify_frames_batch(
     rf_fn: Optional[Callable[[np.ndarray, tuple, float, bool], dict]] = None,
     skin_ratio_fn: Optional[Callable[[np.ndarray], float]] = None,
     embedder_factory: Optional[Callable[[Optional[str]], object]] = None,
+    job_uuid: Optional[str] = None,
 ) -> dict:
     """Chạy verify 2 tầng với Early Breaker & Batch ArcFace trên tối đa N frame."""
     dims = allowed_dims if allowed_dims else parse_allowed_dimensions(os.getenv("AI_FACE_ALLOWED_DIMENSIONS", "128,512"))
@@ -170,7 +172,12 @@ def verify_frames_batch(
 
     # --- TẦNG 1: Detect -> Occlusion -> Passive PAD (với Early Breaker) ---
     for idx, image_np in enumerate(images):
+        frame_started = time.perf_counter()
+        detect_started = frame_started
         detections = detect_fn(image_np)
+        detect_ms = int((time.perf_counter() - detect_started) * 1000)
+        occlusion_ms = 0
+        pad_ms = 0
         if len(detections) == 0:
             ratio = skin_ratio_fn(image_np)
             code = OCCLUDED if ratio >= SKIN_HINT_THRESHOLD else NO_FACE
@@ -181,6 +188,7 @@ def verify_frames_batch(
             per_frame.append({"index": idx, "status": MULTI_FACE})
         else:
             face_loc, face_lm = detections[0]
+            occlusion_started = time.perf_counter()
             if occlusion_fn is not None:
                 try:
                     m_sc, e_sc, any_occ = occlusion_fn(image_np, face_loc)
@@ -192,8 +200,10 @@ def verify_frames_batch(
                 sharpness = laplacian_variance(chip_gray(image_np, face_loc))
             else:
                 m_sc, e_sc, any_occ, hard_occ, sharpness = default_occlusion_check(image_np, face_loc)
+            occlusion_ms = int((time.perf_counter() - occlusion_started) * 1000)
 
             if hard_occ is None:
+                pad_started = time.perf_counter()
                 live_raw = liveness_fn(image_np, face_loc)
                 if rf_fn is not None:
                     rf_res = rf_fn(np.asarray(image_np), face_loc, live_raw["score"], live_raw["live"])
@@ -202,10 +212,17 @@ def verify_frames_batch(
                 else:
                     is_live = bool(live_raw["live"])
                     pad_score = float(live_raw["score"])
+                pad_ms = int((time.perf_counter() - pad_started) * 1000)
                 min_rf_proba = pad_score if min_rf_proba is None else min(min_rf_proba, pad_score)
 
                 if not is_live:
                     per_frame.append({"index": idx, "status": "SPOOF_SUSPECTED", "pad": pad_score})
+                    logger.info(
+                        "[PIPELINE_TIMING] job=%s stage=frame index=%d detect_ms=%d occlusion_ms=%d "
+                        "pad_ms=%d frame_total_ms=%d outcome=SPOOF_SUSPECTED",
+                        job_uuid, idx, detect_ms, occlusion_ms, pad_ms,
+                        int((time.perf_counter() - frame_started) * 1000),
+                    )
                     return {
                         "status": "SPOOF_SUSPECTED",
                         "match": False,
@@ -241,7 +258,21 @@ def verify_frames_batch(
                     "yaw_ratio": round(yaw, 4),
                     "occluded": any_occ,
                 })
+                logger.info(
+                    "[PIPELINE_TIMING] job=%s stage=frame index=%d detect_ms=%d occlusion_ms=%d "
+                    "pad_ms=%d frame_total_ms=%d outcome=PAD_OK",
+                    job_uuid, idx, detect_ms, occlusion_ms, pad_ms,
+                    int((time.perf_counter() - frame_started) * 1000),
+                )
                 continue
+
+        logger.info(
+            "[PIPELINE_TIMING] job=%s stage=frame index=%d detect_ms=%d occlusion_ms=%d "
+            "pad_ms=%d frame_total_ms=%d outcome=%s",
+            job_uuid, idx, detect_ms, occlusion_ms, pad_ms,
+            int((time.perf_counter() - frame_started) * 1000),
+            per_frame[-1].get("status") if per_frame else "UNKNOWN",
+        )
 
         if len(stage1_failures) > max_failures_allowed:
             first_code = stage1_failures[0]
@@ -302,15 +333,22 @@ def verify_frames_batch(
     used_embedder_name = "arcface" if len(known_encoding) == 512 else "dlib"
 
     def _run_batch(batch: list[_Stage1Candidate]) -> list[tuple[_Stage1Candidate, float, bool]]:
+        embed_started = time.perf_counter()
         if hasattr(embedder, "embed_batch"):
             vecs = embedder.embed_batch([(c.image_np, c.location, c.landmarks) for c in batch])
         else:
             vecs = [embedder.embed(c.image_np, c.location, landmarks=c.landmarks) for c in batch]
+        embed_ms = int((time.perf_counter() - embed_started) * 1000)
+        distance_started = time.perf_counter()
         out = []
         for cand, vec in zip(batch, vecs):
             dist = float(embedder.compute_distance(known_vec, vec))
             matched = bool(dist <= tol)
             out.append((cand, dist, matched))
+        logger.info(
+            "[PIPELINE_TIMING] job=%s stage=face_match frame_count=%d embed_ms=%d distance_ms=%d",
+            job_uuid, len(batch), embed_ms, int((time.perf_counter() - distance_started) * 1000),
+        )
         return out
 
     primary_batch = ranked[:required_matches]

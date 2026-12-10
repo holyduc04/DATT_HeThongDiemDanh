@@ -1,5 +1,20 @@
 # AI Face Service Changelog
 
+2026-12-10 ; Fix - Chốt thời gian chờ queue tại lúc worker nhận job
+
+#### Mô tả:
+- Tính `queue_wait_ms` tại đầu xử lý message, tránh cộng nhầm thời gian tải frame và chạy AI vào thời gian chờ queue.
+
+---
+
+2026-12-10 ; Chore - Đo thời gian tải frame và các bước pipeline verify async
+
+#### Mô tả:
+- Worker log `[PIPELINE_TIMING]` cho thời gian chờ queue, tải frame MinIO, tổng verify, từng frame (detect/occlusion/PAD), face embedding/so khớp và publish kết quả.
+- Truyền `jobUuid` nội bộ vào pipeline để đối chiếu log; không ghi dữ liệu ảnh hoặc face encoding.
+
+---
+
 2026-12-07 ; Perf/Fix - Tinh gọn pipeline PAD thuần `MiniFASNetV2`, chuẩn hóa sáng cục bộ chip `112×112` & tải MinIO song song
 
 #### Mô tả:
