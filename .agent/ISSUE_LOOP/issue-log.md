@@ -4393,13 +4393,13 @@ equest_type ENUM và JSON payload).
 
 ## IL-060 — Docker build và Flyway dừng vì mã test cũ và DDL MySQL dang dở
 
-- Status: Resolved
+- Status: Recurring
 - Severity: High
 - Module: core-backend / infrastructure
 - Tags: `docker`, `testCompile`, `flyway`, `mysql`, `migration-recovery`
 - First seen: 2026-10-25
-- Last seen: 2026-10-26
-- Recurrence: 1
+- Last seen: 2026-12-10
+- Recurrence: 2
 - Owner/agent: Codex
 
 ### Symptom
@@ -4423,6 +4423,13 @@ equest_type ENUM và JSON payload).
 
 ### Verification
 - Image backend đóng gói thành công; Flyway V42–V48 đều ghi `success=1` trên MySQL Docker. Bảy dòng quỹ phép được giữ nguyên. Backend `/v3/api-docs` và frontend `/` đều trả HTTP 200 qua cổng máy host; DB, AI và MinIO báo healthy. Không chạy test nghiệp vụ trong task này.
+
+### Tái diễn 2026-12-10
+- V109 lần lượt dừng ở `ADD COLUMN role_id` (MySQL 1060), `ADD KEY idx_assignment_role` (1061), rồi `job_title_allowance_rules.ADD COLUMN role_id` (1060). Mỗi lần retry đi xa hơn vì MySQL giữ DDL đã chạy trước đó; Flyway startup repair không hoàn tác schema.
+- DB runtime đã có phần lớn cột chuyển đổi trên `job_title_allowance_rules`, nhưng `job_title_id` đã bị xóa; vì vậy câu backfill theo khóa legacy lỗi MySQL 1054. V109 hiện bỏ qua backfill đó khi khóa legacy không còn, đồng thời kiểm tra các cột, index, khóa ngoại, CHECK constraint và tên bảng trước các DDL tiếp theo.
+- Schema runtime cho thấy bảng vẫn tên `job_title_allowance_rules`, còn role snapshot/index trên `employment_assignment_versions` đã tồn tại. Sau cập nhật, Flyway ghi V109 `success=1`, backend khởi động thành công; xác nhận dòng ID 3 còn `1500000.00`, ID 5 đã được gộp/xóa.
+- Sau khi qua các bước schema, tạo unique key phát hiện dữ liệu trùng theo `(role_id, role_level, domain, effective_from)`: hai dòng ID 3 và 5 cùng `(9, 1, ALL, 2026-01-01)` nhưng `monthly_amount` lần lượt là `1500000.00` và `0.00`; các trường còn lại giống nhau. User chọn giữ `1500000.00`.
+- V109 gộp nhóm có metadata giống hệt, giữ ID thấp nhất, đặt `monthly_amount` thành giá trị lớn nhất và chuyển FK lịch sử trước khi xóa ID trùng. Nhóm có metadata khác nhau không bị gộp tự động và sẽ tiếp tục fail khi tạo unique key.
 ## IL-064 — Hủy đơn nghỉ đã duyệt thiếu dấu vết tác động chấm công
 
 - Status: Open

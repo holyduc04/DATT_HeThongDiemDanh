@@ -1,5 +1,30 @@
 # Core Backend Changelog
 
+2026-12-10 ; Chore - Ghi timing từng chặng xử lý verify chấm công bất đồng bộ
+
+#### Mô tả:
+- Thêm log `[PIPELINE_TIMING]` cho thời gian intake/tải frame, chờ outbox, publish RabbitMQ, nhận kết quả, áp dụng attendance và tổng thời gian từ lúc chụp đến khi áp dụng.
+- Dùng `jobUuid` để nối log giữa các chặng; không ghi ảnh hoặc face encoding.
+- Ghi nhận đợt chẩn đoán độ trễ verify vào IL-118.
+
+---
+
+2026-12-10 ; Fix - Dùng đúng cột work_date khi lấy phòng ban lịch sử cho kỳ công
+
+#### Mô tả:
+- Sửa truy vấn `TimesheetService.requiredDepartments()` dùng `attendances.work_date`, khớp với schema sau migration V100 đổi tên `date`.
+- Ghi nhận lỗi SQL `Unknown column 'a.date'` vào IL-117.
+
+---
+
+2026-12-10 ; Fix - Cho V109 tiếp tục khi cột role snapshot đã tồn tại
+
+#### Mô tả:
+- Migration `V109__unify_role_compensation_policies_and_policy_link.sql` kiểm tra cột, index, khóa ngoại, CHECK constraint và tên bảng trước DDL; gộp quy tắc trùng có cùng metadata bằng mức phụ cấp cao nhất và chuyển tham chiếu lịch sử sang dòng được giữ.
+- Ghi nhận lỗi Flyway MySQL tái diễn vào IL-060; không xóa dữ liệu hoặc đánh dấu migration thành công thủ công.
+
+---
+
 2026-12-09 ; Feat - Hợp nhất khung lương tham khảo và phụ cấp cố định động theo vai trò hệ thống (`role_compensation_policies`, V109) liên kết quy chế nội bộ
 
 #### Mô tả:
