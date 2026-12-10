@@ -15,6 +15,14 @@
 
 ---
 
+2026-12-10 ; Feat - Hiển thị số liệu công nháp theo từng ngày trong phòng ban
+
+#### Mô tả:
+- Mở rộng `TimesheetDepartmentDraftDTO` với `dailyLines`; `TimesheetDraftService` nhóm số ca, trạng thái xử lý và giờ công theo ngày, chỉ đến ngày hiện tại (hoặc cuối kỳ đã qua). Các tổng giờ/ca trong phần nháp cũng chỉ cộng các ngày đã đến.
+- `Timesheets.jsx` hiển thị bảng chi tiết ngày trong hộp số liệu nháp, tách biệt snapshot đã khóa và nguồn tính lương chính thức.
+
+---
+
 2026-12-10 ; Fix - Chặn check-in ngoài khung giờ ca không có OT duyệt và đồng bộ trạng thái `/attendance/check-status`
 
 #### Mô tả:
@@ -4740,3 +4748,10 @@ epository, dto, statemachine, scheduler).
 
 #### Pending:
 - Chưa có dữ liệu phản hồi ngân hàng để hoàn thành đối soát/PAID; false-positive occlusion còn mở.
+2026-12-10 ; Fix - Tách dữ liệu công nháp theo nhân viên và ngày
+
+#### Mô tả:
+- Mỗi dòng xem trước gắn với một nhân viên trong một ngày; số ca và giờ trong ngày được cộng theo nhân viên.
+- Giữ tổng hợp toàn phòng ban nhất quán bằng cách cộng từ các dòng nhân viên-ngày.
+
+---

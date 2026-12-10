@@ -2,6 +2,7 @@ package com.attendance.module.attendance.dto;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 
 /** Provisional source summary; the locked daily snapshot remains payroll's source. */
 public record TimesheetDepartmentDraftDTO(
@@ -18,4 +19,20 @@ public record TimesheetDepartmentDraftDTO(
         long unmatchedAttendances,
         BigDecimal scheduledHours,
         BigDecimal recordedHours,
-        BigDecimal overtimeHours) { }
+        BigDecimal overtimeHours,
+        List<DailyLine> dailyLines) {
+
+    public record DailyLine(
+            Long userId,
+            String employeeName,
+            LocalDate workDate,
+            long scheduledShifts,
+            long recordedShifts,
+            long approvedLeaveShifts,
+            long absentShifts,
+            long unresolvedShifts,
+            long unmatchedAttendances,
+            BigDecimal scheduledHours,
+            BigDecimal recordedHours,
+            BigDecimal overtimeHours) { }
+}

@@ -15,6 +15,12 @@
 
 ---
 
+2026-12-10 ; Feat - Xem trước bảng công theo ngày đến thời điểm hiện tại
+
+#### Mô tả:
+- Bổ sung số liệu nháp theo từng ngày cho mỗi phòng ban trước ngày chốt kỳ; không tạo snapshot hoặc thay đổi luồng khóa và tính lương chính thức.
+
+---
 2026-12-10 ; Fix - Đồng bộ kiểm tra khung giờ ca (Backend) và hiển thị trạng thái ngoài giờ (Frontend)
 
 #### Mô tả:
@@ -5586,3 +5592,15 @@
 
 #### Pending:
 - Ảnh user vẫn bị occlusion; camera/liveness/GPS và phản hồi ngân hàng ký số chưa được kiểm.
+2026-12-10 ; Fix - Hiển thị xem trước công theo nhân viên trong ngày
+
+#### Mô tả:
+- Bảng xem trước công nháp trong phòng ban hiển thị từng nhân viên-ngày, vẫn giữ số tổng phòng ban và luồng khóa công hiện tại.
+
+---
+2026-12-10 ; Fix - Lọc và phân trang bảng xem trước công theo nhân viên/ngày
+
+#### Mô tả:
+- Bảng chi tiết công nháp có bộ lọc nhân viên, ngày và phân trang 10 dòng để tra cứu theo từng phần.
+
+---

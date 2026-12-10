@@ -13,6 +13,14 @@
 
 ---
 
+2026-12-10 ; Feat - Hiển thị số liệu công nháp theo từng ngày trong phòng ban
+
+#### Mô tả:
+- Mở rộng `TimesheetDepartmentDraftDTO` với `dailyLines`; `TimesheetDraftService` nhóm số ca, trạng thái xử lý và giờ công theo ngày, chỉ đến ngày hiện tại (hoặc cuối kỳ đã qua). Các tổng giờ/ca trong phần nháp cũng chỉ cộng các ngày đã đến.
+- `Timesheets.jsx` hiển thị bảng chi tiết ngày trong hộp số liệu nháp, tách biệt snapshot đã khóa và nguồn tính lương chính thức.
+
+---
+
 2026-12-10 ; Fix - Đồng bộ giao diện trạng thái chấm công ngoài giờ (`OUT_TIME` / ngoài khung giờ ca)
 
 #### Mô tả:
@@ -40,6 +48,20 @@
 
 ---
 # Frontend Changelog
+
+2026-12-10 ; Fix - Bổ sung lọc và phân trang cho chi tiết công nháp
+
+#### Mô tả:
+- Cho phép lọc các dòng công nháp theo nhân viên và ngày; giới hạn 10 dòng mỗi trang để không dồn toàn bộ dữ liệu vào bảng.
+
+---
+
+2026-12-10 ; Fix - Hiển thị nhân viên trong chi tiết công nháp
+
+#### Mô tả:
+- Thêm cột nhân viên và hiển thị riêng từng nhân viên theo ngày trong bảng xem trước công phòng ban.
+
+---
 
 2026-12-10 ; Fix - Chuẩn hóa thông báo tập trung (`uiMessages.js`) và ẩn UI không thể thao tác (IL-074)
 
