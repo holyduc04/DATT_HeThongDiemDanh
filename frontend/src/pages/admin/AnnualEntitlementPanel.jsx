@@ -129,7 +129,11 @@ export const AnnualEntitlementPanel = () => {
         <Form.Item name="qualifyingMonths" label="Số tháng đủ điều kiện trong năm" rules={[{ required: true, message: 'Nhập số tháng đủ điều kiện' }]}><InputNumber min={0} max={12} precision={0} className="w-full" /></Form.Item>
         {entitlement?.legacyUnverifiedOpeningDays != null && <Form.Item name="verifiedLegacyRemainingDays" label="Số dư cũ đã đối chiếu còn lại" rules={[{ required: true, message: 'Nhập số dư đã đối chiếu, kể cả khi bằng 0' }]}><InputNumber min={0} max={proposedDays ?? undefined} precision={0} className="w-full" /></Form.Item>}
         <Form.Item name="basis" label="Căn cứ xác nhận kỳ phép" rules={[{ required: true, whitespace: true, message: 'Nhập căn cứ xác nhận' }]}><Input.TextArea rows={2} maxLength={1000} /></Form.Item>
-        <button type="submit" disabled={saving || !profile?.verifiedAt} className="rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">Xác nhận quyền phép</button>
+        {profile?.verifiedAt ? (
+          <button type="submit" disabled={saving} className="rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">Xác nhận quyền phép</button>
+        ) : (
+          <p className="text-xs text-amber-700">Vui lòng lưu căn cứ lao động trước khi xác nhận quyền phép năm.</p>
+        )}
       </Form>
     </div>}
   </section>;

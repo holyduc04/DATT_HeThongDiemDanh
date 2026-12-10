@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, App, Button, Form, Input, InputNumber, Select, Table } from 'antd';
 import dayjs from 'dayjs';
+import { getErrorMessage } from '../../api/axiosClient';
 import { compensationApi } from '../../api/compensationApi';
 import { salaryAdvanceApi } from '../../api/salaryAdvanceApi';
 import { payrollWorkflowApi } from '../../api/payrollWorkflowApi';
@@ -126,7 +127,7 @@ export const EmployeeCompensation = () => {
       message.success('Đã gửi yêu cầu tạm ứng.');
       form.resetFields();
       setAdvances(await salaryAdvanceApi.getMyAdvances() || []);
-    } catch { message.error('Không thể gửi yêu cầu tạm ứng. Vui lòng kiểm tra hạn mức và thử lại.'); }
+    } catch (err) { message.error(getErrorMessage(err, 'Không thể gửi yêu cầu tạm ứng.')); }
     finally { setSaving(false); }
   };
 
@@ -158,11 +159,13 @@ export const EmployeeCompensation = () => {
         <div className="grid grid-cols-1 gap-x-4 md:grid-cols-3">
           <Form.Item name="month" label="Tháng" rules={[{ required: true, message: 'Chọn tháng' }]} initialValue={dayjs().month() + 1}><Select options={Array.from({ length: 12 }, (_, index) => ({ value: index + 1, label: `Tháng ${index + 1}` }))} /></Form.Item>
           <Form.Item name="year" label="Năm" rules={[{ required: true, message: 'Chọn năm' }]} initialValue={dayjs().year()}><InputNumber className="w-full" min={2020} max={dayjs().year() + 1} precision={0} /></Form.Item>
-          <Form.Item name="amount" label="Số tiền (đ)" rules={[{ required: true, message: 'Nhập số tiền' }, { validator: (_, value) => value && advancePolicy && value > advancePolicy.maxPerRequest ? Promise.reject(new Error('Số tiền vượt hạn mức mỗi đơn.')) : Promise.resolve() }]}><InputNumber className="w-full" min={1} max={advancePolicy?.maxPerRequest} precision={0} disabled={!advancePolicy} /></Form.Item>
+          {advancePolicy && <Form.Item name="amount" label="Số tiền (đ)" rules={[{ required: true, message: 'Nhập số tiền' }, { validator: (_, value) => value && advancePolicy && value > advancePolicy.maxPerRequest ? Promise.reject(new Error('Số tiền vượt hạn mức mỗi đơn.')) : Promise.resolve() }]}><InputNumber className="w-full" min={1} max={advancePolicy.maxPerRequest} precision={0} /></Form.Item>}
         </div>
-        {policyLoading ? <p className="mb-3 text-sm text-slate-500">Đang tải chính sách tạm ứng của kỳ...</p> : policyError ? <Alert className="mb-3" type="error" showIcon message={policyError} /> : advancePolicy ? <div className="mb-3 rounded-lg border border-indigo-100 bg-indigo-50 p-3 text-sm text-slate-700"><p>Hạn mức mỗi đơn: <strong>{money(advancePolicy.maxPerRequest)}</strong> · Tối đa mỗi tháng: <strong>{money(advancePolicy.maxPerMonth)}</strong></p><p className="mt-1 break-words" title={advancePolicy.sourceNote}>Căn cứ: {advancePolicy.sourceNote}</p></div> : <Alert className="mb-3" type="warning" showIcon message="Kỳ này chưa có chính sách tạm ứng. Chưa thể gửi yêu cầu." />}
-        <Form.Item name="reason" label="Lý do"><Input.TextArea rows={2} maxLength={1000} /></Form.Item>
-        <Button type="primary" htmlType="submit" loading={saving} disabled={!advancePolicy || policyLoading}>Gửi yêu cầu tạm ứng</Button>
+        {policyLoading ? <p className="mb-3 text-sm text-slate-500">Đang tải chính sách tạm ứng của kỳ...</p> : policyError ? <Alert className="mb-3" type="error" showIcon message={policyError} /> : advancePolicy ? <>
+          <div className="mb-3 rounded-lg border border-indigo-100 bg-indigo-50 p-3 text-sm text-slate-700"><p>Hạn mức mỗi đơn: <strong>{money(advancePolicy.maxPerRequest)}</strong> · Tối đa mỗi tháng: <strong>{money(advancePolicy.maxPerMonth)}</strong></p><p className="mt-1 break-words" title={advancePolicy.sourceNote}>Căn cứ: {advancePolicy.sourceNote}</p></div>
+          <Form.Item name="reason" label="Lý do"><Input.TextArea rows={2} maxLength={1000} /></Form.Item>
+          <Button type="primary" htmlType="submit" loading={saving}>Gửi yêu cầu tạm ứng</Button>
+        </> : <Alert className="mb-3" type="warning" showIcon message="Kỳ này chưa có chính sách tạm ứng. Chưa thể gửi yêu cầu." />}
       </Form>}
     </section>
   </div>;

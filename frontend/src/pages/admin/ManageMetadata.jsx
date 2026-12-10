@@ -43,6 +43,7 @@ import {
   Col,
 } from 'antd';
 import metadataApi from '../../api/metadataApi';
+import { getErrorMessage, UI_MESSAGES } from '../../api/axiosClient';
 import rbacApi from '../../api/rbacApi';
 import { useAuth } from '../../context/AuthContext';
 
@@ -95,7 +96,7 @@ export const ManageMetadata = () => {
       });
       setEditingValues(initialValues);
     } catch (err) {
-      message.error('Lỗi khi tải tham số hệ thống: ' + (err.message || 'Không thể kết nối'));
+      message.error(getErrorMessage(err, UI_MESSAGES.system.loadMetadataFailed));
     } finally {
       setLoading(false);
     }
@@ -117,7 +118,7 @@ export const ManageMetadata = () => {
       message.success(`Đã cập nhật tham số "${item.configName}"`);
       loadMetadata();
     } catch (err) {
-      message.error('Lỗi cập nhật tham số: ' + (err.response?.data?.message || err.message));
+      message.error(getErrorMessage(err, UI_MESSAGES.system.updateMetadataFailed));
     } finally {
       setSavingKeys((prev) => ({ ...prev, [item.configKey]: false }));
     }
@@ -139,7 +140,7 @@ export const ManageMetadata = () => {
       const data = await metadataApi.getAllJobTitles(true);
       setJobTitles(data || []);
     } catch (err) {
-      message.error('Lỗi khi tải danh mục chức danh: ' + (err.message || ''));
+      message.error(getErrorMessage(err, UI_MESSAGES.system.loadJobTitlesFailed));
     } finally {
       setLoadingJobs(false);
     }
@@ -179,7 +180,7 @@ export const ManageMetadata = () => {
       loadJobTitles();
     } catch (err) {
       if (err.errorFields) return;
-      message.error('Thao tác thất bại: ' + (err.response?.data?.message || err.message));
+      message.error(getErrorMessage(err, UI_MESSAGES.system.saveJobTitleFailed));
     } finally {
       setJobSubmitting(false);
     }
@@ -191,7 +192,7 @@ export const ManageMetadata = () => {
       message.success('Đã xóa chức danh thành công');
       loadJobTitles();
     } catch (err) {
-      message.error('Xóa chức danh thất bại: ' + (err.response?.data?.message || err.message));
+      message.error(getErrorMessage(err, UI_MESSAGES.system.deleteJobTitleFailed));
     }
   };
 
@@ -211,7 +212,7 @@ export const ManageMetadata = () => {
       const data = await metadataApi.getAllHolidays();
       setHolidays(data || []);
     } catch (err) {
-      message.error('Lỗi khi tải lịch nghỉ lễ: ' + (err.message || ''));
+      message.error(getErrorMessage(err, UI_MESSAGES.system.loadHolidaysFailed));
     } finally {
       setLoadingHolidays(false);
     }
@@ -259,7 +260,7 @@ export const ManageMetadata = () => {
       loadHolidays();
     } catch (err) {
       if (err.errorFields) return;
-      message.error('Thao tác thất bại: ' + (err.response?.data?.message || err.message));
+      message.error(getErrorMessage(err, UI_MESSAGES.system.saveHolidayFailed));
     } finally {
       setHolidaySubmitting(false);
     }
@@ -271,7 +272,7 @@ export const ManageMetadata = () => {
       message.success('Đã xóa ngày lễ thành công');
       loadHolidays();
     } catch (err) {
-      message.error('Xóa ngày lễ thất bại: ' + (err.response?.data?.message || err.message));
+      message.error(getErrorMessage(err, UI_MESSAGES.system.deleteHolidayFailed));
     }
   };
 
@@ -291,7 +292,7 @@ export const ManageMetadata = () => {
       const data = await metadataApi.getAllLeaveTypes();
       setLeaveTypes(data || []);
     } catch (err) {
-      message.error('Lỗi khi tải loại nghỉ phép: ' + (err.message || ''));
+      message.error(getErrorMessage(err, UI_MESSAGES.system.loadLeaveTypesFailed));
     } finally {
       setLoadingLeaveTypes(false);
     }
@@ -342,7 +343,7 @@ export const ManageMetadata = () => {
       loadLeaveTypes();
     } catch (err) {
       if (err.errorFields) return;
-      message.error('Thao tác thất bại: ' + (err.response?.data?.message || err.message));
+      message.error(getErrorMessage(err, UI_MESSAGES.system.saveLeaveTypeFailed));
     } finally {
       setLeaveSubmitting(false);
     }
@@ -354,7 +355,7 @@ export const ManageMetadata = () => {
       message.success('Đã xóa loại nghỉ phép');
       loadLeaveTypes();
     } catch (err) {
-      message.error('Xóa loại nghỉ phép thất bại: ' + (err.response?.data?.message || err.message));
+      message.error(getErrorMessage(err, UI_MESSAGES.system.deleteLeaveTypeFailed));
     }
   };
 

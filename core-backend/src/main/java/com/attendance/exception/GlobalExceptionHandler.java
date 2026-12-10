@@ -63,7 +63,8 @@ public class GlobalExceptionHandler {
         ApiResponse<Object> response = ApiResponse.builder()
                 .success(false)
                 .code(ErrorCode.VALIDATION_FAILED.getCode())
-                .message("Tham số không hợp lệ: " + name)
+                .message("Dữ liệu tham số gửi lên không đúng định dạng.")
+                .errors(name != null ? Map.of(name, "Giá trị không đúng định dạng") : null)
                 .build();
         return ResponseEntity.status(ErrorCode.VALIDATION_FAILED.getHttpStatus()).body(response);
     }

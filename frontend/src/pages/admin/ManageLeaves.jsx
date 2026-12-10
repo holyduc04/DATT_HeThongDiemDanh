@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { leaveApi } from '../../api/leaveApi';
+import { getErrorMessage, UI_MESSAGES } from '../../api/axiosClient';
 import { AnnualEntitlementPanel } from './AnnualEntitlementPanel';
 import { useAuth } from '../../context/AuthContext';
 import {
@@ -85,8 +86,8 @@ export const ManageLeaves = () => {
     try {
       setPolicies(await leaveApi.getOvertimePolicies() || []);
       setPolicyError('');
-    } catch {
-      setPolicyError('Không tải được chính sách làm thêm giờ.');
+    } catch (err) {
+      setPolicyError(getErrorMessage(err, UI_MESSAGES.leave.loadOvertimePoliciesFailed));
     }
   }, []);
 
@@ -107,8 +108,8 @@ export const ManageLeaves = () => {
       setPolicyModalOpen(false);
       policyForm.resetFields();
       await loadPolicies();
-    } catch {
-      uiMessage.error('Không thể ban hành chính sách. Vui lòng kiểm tra hệ số và ngày hiệu lực.');
+    } catch (err) {
+      uiMessage.error(getErrorMessage(err, UI_MESSAGES.leave.saveOvertimePolicyFailed));
     } finally { setSubmitting(false); }
   };
 
@@ -123,8 +124,8 @@ export const ManageLeaves = () => {
       setPayPolicyItem(null);
       payPolicyForm.resetFields();
       await loadData();
-    } catch {
-      uiMessage.error('Không thể xác định chế độ nghỉ. Vui lòng kiểm tra căn cứ và số ngày.');
+    } catch (err) {
+      uiMessage.error(getErrorMessage(err, UI_MESSAGES.leave.savePayPolicyFailed));
     } finally { setSubmitting(false); }
   };
 
@@ -158,9 +159,10 @@ export const ManageLeaves = () => {
         setLoadError('Một số danh sách chưa tải được. Bạn vẫn có thể xem các tab đã tải và thử tải lại.');
         uiMessage.warning('Một số loại đơn chưa tải được, vui lòng thử lại.');
       }
-    } catch {
-      setLoadError('Không thể tải danh sách đơn từ. Vui lòng kiểm tra kết nối và thử lại.');
-      uiMessage.error('Không thể tải danh sách đơn từ!');
+    } catch (err) {
+      const msg = getErrorMessage(err, UI_MESSAGES.leave.loadRequestsFailed);
+      setLoadError(msg);
+      uiMessage.error(msg);
     } finally {
       setLoading(false);
     }
@@ -177,7 +179,7 @@ export const ManageLeaves = () => {
       uiMessage.success('Đã phê duyệt đơn thành công!');
       loadData();
     } catch (err) {
-      uiMessage.error(err.response?.data?.message || (typeof err.response?.data === 'string' ? err.response?.data : null) || 'Không thể phê duyệt đơn!');
+      uiMessage.error(getErrorMessage(err, UI_MESSAGES.leave.approveFailed));
     }
   };
 
@@ -188,18 +190,7 @@ export const ManageLeaves = () => {
       uiMessage.success('Đã phê duyệt đổi ca thành công!');
       loadData();
     } catch (err) {
-      uiMessage.error(err.response?.data?.message || (typeof err.response?.data === 'string' ? err.response?.data : null) || 'Thao tác thất bại!');
-    }
-  };
-
-  // Duyệt đơn Giải trình
-  const handleApproveCorrection = async (id) => {
-    try {
-      await leaveApi.updateCorrectionStatus(id, REQUEST_STATUS.APPROVED);
-      uiMessage.success('Đã phê duyệt điều chỉnh công!');
-      loadData();
-    } catch (err) {
-      uiMessage.error(err.response?.data?.message || (typeof err.response?.data === 'string' ? err.response?.data : null) || 'Thao tác thất bại!');
+      uiMessage.error(getErrorMessage(err, UI_MESSAGES.leave.approveShiftFailed));
     }
   };
 
@@ -231,7 +222,7 @@ export const ManageLeaves = () => {
       setRejectModalOpen(false);
       loadData();
     } catch (err) {
-      uiMessage.error(err.response?.data?.message || (typeof err.response?.data === 'string' ? err.response?.data : null) || 'Thao tác thất bại!');
+      uiMessage.error(getErrorMessage(err, UI_MESSAGES.leave.rejectFailed));
     } finally {
       setSubmitting(false);
     }

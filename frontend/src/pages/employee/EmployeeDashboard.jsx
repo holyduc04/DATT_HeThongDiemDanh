@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { attendanceApi } from '../../api/attendanceApi';
+import { getErrorMessage } from '../../api/axiosClient';
 import { reportApi } from '../../api/reportApi';
 import { scheduleApi } from '../../api/scheduleApi';
 import { FaceCamera } from '../../components/camera/FaceCamera';
@@ -111,7 +112,7 @@ export const EmployeeDashboard = () => {
       remoteForm.resetFields();
       loadData();
     } catch (err) {
-      message.error(err.response?.data?.message || (typeof err.response?.data === 'string' ? err.response?.data : null) || 'Không thể check-in từ xa. Vui lòng thử lại!');
+      message.error(getErrorMessage(err, 'Không thể gửi yêu cầu chấm công từ xa.'));
     } finally {
       setRemoteSubmitting(false);
     }

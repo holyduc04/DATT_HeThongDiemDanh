@@ -1,4 +1,6 @@
 import axios from 'axios';
+import { getErrorMessage } from '../utils/errorMessage';
+import { UI_MESSAGES } from '../utils/uiMessages';
 
 const axiosClient = axios.create({
   baseURL: '/api/v1',
@@ -44,8 +46,20 @@ axiosClient.interceptors.response.use(
 
     return payload;
   },
-  (error) => {
+  async (error) => {
     if (error.response) {
+      if (typeof Blob !== 'undefined' && error.response.data instanceof Blob) {
+        try {
+          const text = await error.response.data.text();
+          try {
+            error.response.data = JSON.parse(text);
+          } catch {
+            error.response.data = text;
+          }
+        } catch {
+          // ignore blob decode failure
+        }
+      }
       const { status, data } = error.response;
       if (status === 401) {
         localStorage.removeItem('jwt_token');
@@ -65,33 +79,7 @@ axiosClient.interceptors.response.use(
   }
 );
 
-/**
- * Helper to safely extract error message from ApiResponse or Error object
- */
-export const getErrorMessage = (error, fallback = 'Đã có lỗi xảy ra. Vui lòng thử lại!') => {
-  if (!error) return fallback;
-  if (typeof error === 'string') return error;
-  if (error.response?.data?.message) return error.response.data.message;
-  if (typeof error.response?.data === 'string') {
-    const raw = error.response.data.trim();
-    if (raw.startsWith('<') || raw.includes('<html') || raw.includes('<!DOCTYPE')) {
-      return `Máy chủ đang bận hoặc phản hồi lỗi (${error.response.status}). Vui lòng thử lại sau!`;
-    }
-    return raw;
-  }
-  if (error.message && typeof error.message === 'string') {
-    const match = error.message.match(/^Request failed with status code (\d+)/);
-    const status = error.response?.status || (match ? Number(match[1]) : null);
-    if (match || (status && status >= 400)) {
-      if (status === 403) return 'Bạn không có quyền thực hiện thao tác này.';
-      if (status === 404) return 'Không tìm thấy dữ liệu yêu cầu.';
-      if (status === 401) return 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.';
-      return fallback;
-    }
-    return error.message;
-  }
-  return fallback;
-};
+export { getErrorMessage, UI_MESSAGES };
 
 export default axiosClient;
 

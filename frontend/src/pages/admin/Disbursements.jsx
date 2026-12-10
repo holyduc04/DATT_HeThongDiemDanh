@@ -3,6 +3,7 @@ import { Alert, App, Button, Input, Modal, Popconfirm, Select, Table, Tag } from
 import dayjs from 'dayjs';
 import { disbursementApi } from '../../api/disbursementApi';
 import { payrollWorkflowApi } from '../../api/payrollWorkflowApi';
+import { getErrorMessage, UI_MESSAGES } from '../../api/axiosClient';
 import { useAuth } from '../../context/AuthContext';
 import { getDisbursementItemStatusLabel, getDisbursementStatusLabel, getPayrollRevisionStatusLabel } from '../../utils/displayLabels';
 
@@ -48,7 +49,7 @@ export const Disbursements = () => {
       setRevisions([]);
       setRevisionId(null);
       if (err?.response?.status !== 404) {
-        setError('Không tải được kỳ lương trong phạm vi được phép.');
+        setError(getErrorMessage(err, UI_MESSAGES.disbursement.loadPeriodFailed));
       }
     } finally { setLoading(false); }
   }, [month, year]);
@@ -65,7 +66,7 @@ export const Disbursements = () => {
     } catch (err) {
       setOrder(null);
       setItems([]);
-      if (err?.response?.status !== 404) message.error('Không tải được lệnh chi của bản lương.');
+      if (err?.response?.status !== 404) message.error(getErrorMessage(err, UI_MESSAGES.disbursement.loadOrderFailed));
     } finally { setOrderLoading(false); }
   }, [canReadItems, message]);
   useEffect(() => { loadOrder(revisionId); }, [revisionId, loadOrder]);
@@ -78,7 +79,7 @@ export const Disbursements = () => {
       message.success(success);
       await loadOrder(revisionId);
       return true;
-    } catch (err) { message.error(err?.response?.data?.message || 'Không thể xử lý lệnh chi.'); return false; }
+    } catch (err) { message.error(getErrorMessage(err, UI_MESSAGES.disbursement.actionFailed)); return false; }
     finally { setBusy(false); }
   };
   const readBankResultFile = async (file) => {
@@ -93,7 +94,7 @@ export const Disbursements = () => {
       }
       setBankResult({ payload: parsed.payload, signature: parsed.signature });
       setBankFileName(file.name);
-    } catch (err) { message.error(err.message || 'Không đọc được tệp phản hồi ngân hàng.'); }
+    } catch (err) { message.error(getErrorMessage(err, UI_MESSAGES.disbursement.readBankFileFailed)); }
   };
   const receiveBankResult = async () => {
     if (!bankResult || !order) return;

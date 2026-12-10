@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { MessageCircle, Minus, RotateCcw, Send, Sparkles, X } from 'lucide-react';
 import { chatbotApi } from '../../api/chatbotApi';
+import { getErrorMessage, UI_MESSAGES } from '../../api/axiosClient';
 import { ActionDraftCard } from './ActionDraftCard';
 
 const QUICK_PROMPTS = [
@@ -102,12 +103,12 @@ export const ChatbotWidget = () => {
       };
 
       setMessages((prev) => [...prev, botMessage]);
-    } catch {
+    } catch (err) {
       if (generation !== conversationGenerationRef.current) return;
       const errorMessage = {
         id: `err-${Date.now()}`,
         sender: 'bot',
-        text: 'Đã xảy ra lỗi kết nối tới máy chủ. Vui lòng thử lại sau ít phút.',
+        text: getErrorMessage(err, UI_MESSAGES.chatbot.sendFailed),
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       };
       setMessages((prev) => [...prev, errorMessage]);

@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { authApi } from '../api/authApi';
+import { getErrorMessage } from '../api/axiosClient';
 
 const AuthContext = createContext(null);
 
@@ -98,7 +99,7 @@ export const AuthProvider = ({ children }) => {
 
       return { success: true, role: userRole, roles: userRoles, permissions: userPermissions, mustChangePassword: changePass };
     } catch (error) {
-      const message = error.response?.data?.message || (typeof error.response?.data === 'string' ? error.response?.data : error.message) || 'Đăng nhập thất bại. Vui lòng kiểm tra lại!';
+      const message = getErrorMessage(error, 'Đăng nhập thất bại. Vui lòng kiểm tra lại!');
       return { success: false, message };
     } finally {
       setLoading(false);

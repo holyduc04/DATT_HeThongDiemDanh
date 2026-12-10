@@ -3,6 +3,7 @@ import { App as AntdApp, Input, Modal, Popconfirm, Select } from 'antd';
 import { CalendarClock, RefreshCw } from 'lucide-react';
 import { timesheetApi } from '../../api/timesheetApi';
 import { organizationApi } from '../../api/organizationApi';
+import { getErrorMessage, UI_MESSAGES } from '../../api/axiosClient';
 import { useAuth } from '../../context/AuthContext';
 import { getTimesheetStatusLabel, getTimesheetConfirmStatusLabel } from '../../utils/displayLabels';
 
@@ -59,7 +60,7 @@ export const Timesheets = () => {
       if (err?.response?.status === 403 && !canConfirm && !canReject && !canLock && !canUnlock) {
         setError('Kỳ công này chưa được khóa. Bạn chỉ có quyền xem dữ liệu sau khi kỳ công đã khóa.');
       } else {
-        setError('Không thể tải kỳ công. Vui lòng thử lại.');
+        setError(getErrorMessage(err, UI_MESSAGES.timesheet.loadFailed));
       }
     } finally {
       setLoading(false);
@@ -90,8 +91,8 @@ export const Timesheets = () => {
       message.success(successText);
       await load();
       return true;
-    } catch {
-      message.error('Không thể xử lý kỳ công. Vui lòng kiểm tra điều kiện nghiệp vụ và thử lại.');
+    } catch (err) {
+      message.error(getErrorMessage(err, UI_MESSAGES.timesheet.actionFailed));
       return false;
     } finally {
       setBusy(false);
@@ -104,8 +105,8 @@ export const Timesheets = () => {
     setDraftLoading(true);
     try {
       setDraft(await timesheetApi.getDepartmentDraft(period.id, item.departmentId));
-    } catch {
-      message.error('Không tải được số liệu công nháp của phòng ban.');
+    } catch (err) {
+      message.error(getErrorMessage(err, UI_MESSAGES.timesheet.draftLoadFailed));
     } finally {
       setDraftLoading(false);
     }

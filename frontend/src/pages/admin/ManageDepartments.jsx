@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { departmentApi } from '../../api/departmentApi';
+import { getErrorMessage, UI_MESSAGES } from '../../api/axiosClient';
 import { branchApi } from '../../api/branchApi';
 import { userApi } from '../../api/userApi';
 import { organizationApi } from '../../api/organizationApi';
@@ -92,9 +93,9 @@ export const ManageDepartments = () => {
       setBranches(branchRes || []);
       setUsers(userRes || []);
     } catch (err) {
-      console.error('Lỗi tải dữ liệu phòng ban:', err);
-      setLoadError('Không thể tải danh sách phòng ban và đơn vị. Vui lòng thử lại.');
-      message.error('Không thể tải danh sách phòng ban và đơn vị!');
+      const msg = getErrorMessage(err, UI_MESSAGES.organization.loadDepartmentsFailed);
+      setLoadError(msg);
+      message.error(msg);
     } finally {
       setLoading(false);
     }
@@ -162,12 +163,7 @@ export const ManageDepartments = () => {
       setModalOpen(false);
       loadData();
     } catch (err) {
-      console.error('Lỗi lưu phòng ban:', err);
-      const errMsg =
-        err.response?.data?.message ||
-        (typeof err.response?.data === 'string' ? err.response?.data : null) ||
-        'Thao tác lưu phòng ban thất bại!';
-      message.error(errMsg);
+      message.error(getErrorMessage(err, UI_MESSAGES.organization.saveDepartmentFailed));
     } finally {
       setSubmitting(false);
     }
@@ -180,12 +176,7 @@ export const ManageDepartments = () => {
       message.success('Đã vô hiệu hóa phòng ban thành công!');
       loadData();
     } catch (err) {
-      console.error('Lỗi vô hiệu hóa phòng ban:', err);
-      const errMsg =
-        err.response?.data?.message ||
-        (typeof err.response?.data === 'string' ? err.response?.data : null) ||
-        'Không thể vô hiệu hóa phòng ban!';
-      message.error(errMsg);
+      message.error(getErrorMessage(err, UI_MESSAGES.organization.deleteDepartmentFailed));
     }
   };
 
@@ -199,8 +190,7 @@ export const ManageDepartments = () => {
       const res = await departmentApi.getDepartmentMembers(dept.id);
       setMembersList(res || []);
     } catch (err) {
-      console.error('Lỗi tải nhân viên phòng ban:', err);
-      message.error('Không thể tải danh sách nhân viên của phòng ban!');
+      message.error(getErrorMessage(err, UI_MESSAGES.organization.loadDepartmentMembersFailed));
     } finally {
       setLoadingMembers(false);
     }
@@ -228,12 +218,7 @@ export const ManageDepartments = () => {
       setAssignModalOpen(false);
       loadData();
     } catch (err) {
-      console.error('Lỗi bổ nhiệm trưởng phòng:', err);
-      const errMsg =
-        err.response?.data?.message ||
-        (typeof err.response?.data === 'string' ? err.response?.data : null) ||
-        'Bổ nhiệm trưởng phòng thất bại!';
-      message.error(errMsg);
+      message.error(getErrorMessage(err, UI_MESSAGES.organization.assignManagerFailed));
     } finally {
       setSubmittingAssign(false);
     }

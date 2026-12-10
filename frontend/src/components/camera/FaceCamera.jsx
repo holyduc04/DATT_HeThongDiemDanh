@@ -44,7 +44,7 @@ const buildAsyncVerdict = (jobStatus, mode) => {
   if (status === 'SPOOF_REJECTED') {
     return {
       type: 'error',
-      title: 'Cảnh Báo Giả Mạo (Anti-Spoofing)',
+      title: 'Cảnh Báo Giả Mạo',
       message,
     };
   }
@@ -453,7 +453,7 @@ export const FaceCamera = ({ mode = 'check-in', actionTitle, onSuccess, selected
       } else if (code === 'ATT_004' || msg.includes('giả mạo') || msg.includes('SPOOF')) {
         setVerdict({
           type: 'error',
-          title: 'Cảnh Báo Giả Mạo (Anti-Spoofing)',
+          title: 'Cảnh Báo Giả Mạo',
           message: 'Phát hiện ảnh in hoặc màn hình video trước camera! Hành vi này đã bị ghi nhận.',
         });
       } else if (code === 'ATT_005' || msg.includes('Không tìm thấy khuôn mặt') || msg.includes('NO_FACE')) {
@@ -512,7 +512,7 @@ export const FaceCamera = ({ mode = 'check-in', actionTitle, onSuccess, selected
             <span>{actionTitle || (mode === 'check-in' ? 'Xác thực Vào Ca (Check-in)' : 'Xác thực Tan Ca (Check-out)')}</span>
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
-            Cơ chế xác thực bảo mật 3-frame buffer & Anti-spoofing
+            Cơ chế xác thực bảo mật nhiều khung hình &amp; chống giả mạo
           </p>
         </div>
 

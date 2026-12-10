@@ -116,8 +116,11 @@ public class RemoteCheckInController {
                 new org.springframework.transaction.support.TransactionSynchronization() {
                     @Override
                     public void afterCommit() {
-                        messagingTemplate.convertAndSend("/topic/leaves",
-                                "🔔 Yêu cầu check-in từ xa mới từ: " + user.getFullName());
+                        messagingTemplate.convertAndSend("/topic/remote-checkins", java.util.Map.of(
+                                "type", "REMOTE_CHECKIN",
+                                "title", "Yêu cầu chấm công từ xa mới",
+                                "message", "Yêu cầu chấm công từ xa mới từ: " + user.getFullName()
+                        ));
                     }
                 });
 

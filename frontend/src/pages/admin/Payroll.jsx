@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { reportApi } from '../../api/reportApi';
+import { getErrorMessage, UI_MESSAGES } from '../../api/axiosClient';
 import { salaryAdvanceApi } from '../../api/salaryAdvanceApi';
 import { digitalSignatureApi } from '../../api/digitalSignatureApi';
 import { getRequestStatusLabel, getDisbursementStatusLabel } from '../../utils/displayLabels';
@@ -112,9 +113,10 @@ export const Payroll = () => {
         setOrderData(null);
         setVerifyResult(null);
       }
-    } catch {
-      setLoadError('Không thể tải bảng lương tháng. Vui lòng kiểm tra kết nối và thử lại.');
-      message.error('Không thể tải bảng lương tháng!');
+    } catch (err) {
+      const msg = getErrorMessage(err, UI_MESSAGES.payroll.loadFailed);
+      setLoadError(msg);
+      message.error(msg);
     } finally {
       setLoading(false);
     }
@@ -142,8 +144,7 @@ export const Payroll = () => {
         await loadPayroll();
       }
     } catch (err) {
-      const errMsg = err.response?.data?.message || "Không thể khóa sổ kỳ lương!";
-      message.error(errMsg);
+      message.error(getErrorMessage(err, UI_MESSAGES.payroll.lockFailed));
     } finally {
       setLocking(false);
     }
@@ -163,8 +164,7 @@ export const Payroll = () => {
       setOrderData(res);
       setVerifyResult(null);
     } catch (err) {
-      const errMsg = err?.response?.data?.message || err?.message || 'Ký số bảng lương thất bại!';
-      message.error(errMsg);
+      message.error(getErrorMessage(err, UI_MESSAGES.payroll.signFailed));
     } finally {
       setSigning(false);
     }
@@ -185,8 +185,7 @@ export const Payroll = () => {
         message.error('Cảnh báo: Chữ ký số không khớp hoặc dữ liệu bị chỉnh sửa!');
       }
     } catch (err) {
-      const errMsg = err?.response?.data?.message || err?.message || 'Không thể xác minh chữ ký số!';
-      message.error(errMsg);
+      message.error(getErrorMessage(err, UI_MESSAGES.payroll.verifySignatureFailed));
     } finally {
       setVerifying(false);
     }
@@ -210,8 +209,8 @@ export const Payroll = () => {
       link.click();
       link.remove();
       message.success('Đã tải xuống file Public Key (.pem) để doanh nghiệp nộp cho ngân hàng!');
-    } catch {
-      message.error('Không thể tải khóa công khai của doanh nghiệp!');
+    } catch (err) {
+      message.error(getErrorMessage(err, UI_MESSAGES.payroll.downloadKeyFailed));
     } finally {
       setDownloadingKey(false);
     }
@@ -223,8 +222,7 @@ export const Payroll = () => {
       await digitalSignatureApi.generateKeys({ bankProvider: 'VIETINBANK' });
       message.success('Đã khởi tạo và lưu trữ cặp khóa PKI RSA-2048 cho doanh nghiệp thành công!');
     } catch (err) {
-      const errMsg = err?.response?.data?.message || 'Không thể tạo cặp khóa PKI!';
-      message.error(errMsg);
+      message.error(getErrorMessage(err, UI_MESSAGES.payroll.generateKeysFailed));
     } finally {
       setGeneratingKeys(false);
     }
@@ -250,8 +248,8 @@ export const Payroll = () => {
       link.click();
       link.remove();
       message.success('Đã tải xuống file Excel bảng lương!');
-    } catch {
-      message.error('Không thể xuất file Excel bảng lương!');
+    } catch (err) {
+      message.error(getErrorMessage(err, UI_MESSAGES.payroll.exportExcelFailed));
     } finally {
       setExporting(false);
     }
@@ -292,8 +290,8 @@ export const Payroll = () => {
       link.click();
       link.remove();
       message.success('Đã kết xuất file Lệnh chi UNC điện tử kèm chữ ký số và mã hash!');
-    } catch {
-      message.error('Không thể kết xuất file UNC ngân hàng!');
+    } catch (err) {
+      message.error(getErrorMessage(err, UI_MESSAGES.payroll.exportUncFailed));
     }
   };
 
@@ -303,8 +301,8 @@ export const Payroll = () => {
     try {
       const res = await salaryAdvanceApi.getAdvances(month, year);
       setAdvancesList(Array.isArray(res) ? res : res?.data || []);
-    } catch {
-      message.error('Không thể tải danh sách tạm ứng!');
+    } catch (err) {
+      message.error(getErrorMessage(err, UI_MESSAGES.advance.loadFailed));
     } finally {
       setLoadingAdvances(false);
     }
@@ -321,8 +319,8 @@ export const Payroll = () => {
       message.success('Đã phê duyệt yêu cầu tạm ứng!');
       loadAdvances();
       loadPayroll();
-    } catch {
-      message.error('Không thể phê duyệt tạm ứng!');
+    } catch (err) {
+      message.error(getErrorMessage(err, UI_MESSAGES.advance.approveFailed));
     }
   };
 
@@ -334,8 +332,8 @@ export const Payroll = () => {
       rejectAdvanceForm.resetFields();
       loadAdvances();
       loadPayroll();
-    } catch {
-      message.error('Không thể từ chối tạm ứng!');
+    } catch (err) {
+      message.error(getErrorMessage(err, UI_MESSAGES.advance.rejectFailed));
     }
   };
 
@@ -355,7 +353,7 @@ export const Payroll = () => {
       loadAdvances();
       loadPayroll();
     } catch (err) {
-      message.error(err.response?.data?.message || 'Không thể tạo phiếu tạm ứng!');
+      message.error(getErrorMessage(err, UI_MESSAGES.advance.createFailed));
     } finally {
       setSubmittingAdv(false);
     }
@@ -482,10 +480,10 @@ export const Payroll = () => {
             Quản lý tạm ứng ({advancesList.filter(a => a.status === 'APPROVED').length > 0 ? advancesList.filter(a => a.status === 'APPROVED').length : payrollList.filter(p => p.advanceAmount > 0).length})
           </Button>
 
-          {canExportExcel && (
+          {canExportExcel && payrollList.length > 0 && (
             <button
               onClick={handleExportExcel}
-              disabled={exporting || payrollList.length === 0}
+              disabled={exporting}
               className="inline-flex items-center gap-2 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold shadow-xs disabled:opacity-50 transition"
             >
               <Download size={15} />
@@ -503,7 +501,7 @@ export const Payroll = () => {
             </button>
           )}
 
-          {canLock && (
+          {canLock && payrollList.length > 0 && periodInfo.status !== 'LOCKED' && (
             <Popconfirm
               title="Xác nhận khóa sổ kỳ lương?"
               description={`Sau khi khóa sổ kỳ lương Tháng ${month}/${year}, toàn bộ số liệu công và lương sẽ được niêm phong bất biến.`}
@@ -512,11 +510,11 @@ export const Payroll = () => {
               cancelText="Hủy"
             >
               <button
-                disabled={payrollList.length === 0 || periodInfo.status === "LOCKED" || locking}
+                disabled={locking}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs font-semibold shadow-xs disabled:opacity-50 transition"
               >
                 <Lock size={14} />
-                <span>{periodInfo.status === "LOCKED" ? "Đã khóa sổ" : locking ? "Đang khóa..." : "Khóa sổ kỳ lương"}</span>
+                <span>{locking ? 'Đang khóa...' : 'Khóa sổ kỳ lương'}</span>
               </button>
             </Popconfirm>
           )}

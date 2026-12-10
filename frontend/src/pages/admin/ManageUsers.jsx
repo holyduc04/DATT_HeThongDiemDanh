@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { userApi } from '../../api/userApi';
+import { getErrorMessage, UI_MESSAGES } from '../../api/axiosClient';
 import { organizationApi } from '../../api/organizationApi';
 import rbacApi from '../../api/rbacApi';
 import {
@@ -68,8 +69,8 @@ export const ManageUsers = () => {
         const activeRoleCodes = new Set(['ROLE_INTERN', 'ROLE_EMPLOYEE', 'ROLE_STAFF', 'ROLE_MANAGER', 'ROLE_DIRECTOR', 'ROLE_ADMIN']);
         roleList = Array.isArray(res) ? res.filter((role) => activeRoleCodes.has(role.roleCode)) : [];
         setAvailableRoles(roleList);
-      } catch {
-        message.error('Không thể tải danh sách vai trò.');
+      } catch (err) {
+        message.error(getErrorMessage(err, UI_MESSAGES.user.loadRolesFailed));
       } finally {
         setLoadingRoles(false);
       }
@@ -101,7 +102,7 @@ export const ManageUsers = () => {
       setRoleModalOpen(false);
       loadData();
     } catch (err) {
-      message.error(err?.response?.data?.message || 'Không thể cập nhật vai trò.');
+      message.error(getErrorMessage(err, UI_MESSAGES.user.updateRoleFailed));
     } finally {
       setSavingRoles(false);
     }
@@ -162,9 +163,9 @@ export const ManageUsers = () => {
       }
       setBranches(catalog.branches || []);
     } catch (err) {
-      console.error('Lỗi tải danh sách nhân viên:', err);
-      setLoadError('Không thể tải danh sách nhân viên. Vui lòng thử lại.');
-      message.error('Không thể tải danh sách nhân viên!');
+      const msg = getErrorMessage(err, UI_MESSAGES.user.loadFailed);
+      setLoadError(msg);
+      message.error(msg);
     } finally {
       setLoading(false);
     }
@@ -232,7 +233,7 @@ export const ManageUsers = () => {
       setEditModalOpen(false);
       loadData();
     } catch (err) {
-      message.error(err.response?.data?.message || (typeof err.response?.data === 'string' ? err.response?.data : null) || 'Cập nhật thất bại!');
+      message.error(getErrorMessage(err, UI_MESSAGES.user.updateFailed));
     } finally {
       setSubmitting(false);
     }
@@ -243,7 +244,7 @@ export const ManageUsers = () => {
       await userApi.resetPassword(id);
       message.success('Đã đặt lại mật khẩu về mặc định (123456) và yêu cầu đổi pass lần đầu!');
     } catch (err) {
-      message.error(err.response?.data?.message || (typeof err.response?.data === 'string' ? err.response?.data : null) || 'Không thể đặt lại mật khẩu!');
+      message.error(getErrorMessage(err, UI_MESSAGES.user.resetPasswordFailed));
     }
   };
 
@@ -253,7 +254,7 @@ export const ManageUsers = () => {
       message.success('Đã vô hiệu hóa tài khoản nhân viên!');
       loadData();
     } catch (err) {
-      message.error(err.response?.data?.message || (typeof err.response?.data === 'string' ? err.response?.data : null) || 'Thao tác thất bại!');
+      message.error(getErrorMessage(err, UI_MESSAGES.user.deactivateFailed));
     }
   };
 

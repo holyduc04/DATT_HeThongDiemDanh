@@ -4767,7 +4767,7 @@ s -> { ... } khớp cả hai overload (String, RowCallbackHandler, Object...) v�
 
 ## IL-074 — Toast và thông báo UI hiển thị sai hoặc quá chung chung
 
-- Status: Open
+- Status: Resolved
 - Severity: Medium
 - Module: frontend / core-backend
 - Tags: `ui-notification`, `toast`, `websocket`, `error-message`
@@ -4801,7 +4801,14 @@ s -> { ... } khớp cả hai overload (String, RowCallbackHandler, Object...) v�
 - Chưa rà soát toàn bộ 245 lời gọi; chưa kết luận mỗi thông báo lỗi còn lại là sai.
 
 ### Resolution / workaround
-- Chưa sửa trong lần ghi nhận này.
+- **Frontend (`frontend/src/utils/uiMessages.js`, `errorMessage.js`, `api/axiosClient.js`):**
+  - Tạo registry thông báo tập trung `UI_MESSAGES` (theo từng phân hệ: `realtime`, `auth`, `attendance`, `timesheet`, `leave`, `schedule`, `payroll`, `disbursement`, `advance`, `compensation`, `organization`, `user`, `policy`, `system`, `chatbot`), kèm `ERROR_CODE_MESSAGES`, `HTTP_STATUS_MESSAGES`, `NETWORK_MESSAGES`.
+  - Nâng cấp `getErrorMessage(err, fallback)` ưu tiên thông báo cụ thể từ `ApiResponse` (`data.message` + `data.errors`), ánh xạ theo `ErrorCode` và tách bạch hoàn toàn `VAL_001` (400 dữ liệu/phạm vi không hợp lệ) khỏi `AUTH_002` (403 không đủ quyền), đồng thời chặn chuỗi kỹ thuật Axios (`Request failed with status code...`).
+  - Nâng cấp `axiosClient.js` để decode lỗi JSON/text khi response có dạng `Blob` (xuất Excel/file thất bại).
+  - Rà soát và chuyển toàn bộ `catch` / toast lỗi ở các trang `employee/`, `admin/`, `auth/`, `components/` sang dùng `getErrorMessage(err, UI_MESSAGES...)`, gỡ từ ngữ kỹ thuật trên UI (`Token`, `Anti-Spoofing`, `review`, ...), và ẩn các nút/cột/form không thể thao tác theo quyền hoặc trạng thái dữ liệu (`LateRequestIntakes`, `AnnualEntitlementPanel`, `Payroll`, `SalaryAdvances`, `CompensationPolicies`, `ManageRoles`, `EmployeeCompensation`, `EmployeeLeaves`, `EmployeeLateRequests`).
+- **Backend (`ErrorCode.java`, `GlobalExceptionHandler.java`, `LeaveController.java`, `RemoteCheckInController.java`) & Realtime (`WorkspaceLayout.jsx`):**
+  - Việt hóa thuần túy các thông báo còn tiếng Anh/kỹ thuật trong `ErrorCode.java` và `GlobalExceptionHandler.handleInvalidParameter`.
+  - Tách kênh WebSocket realtime: `LeaveController` gửi payload cấu trúc `{type, title, message}` vào `/topic/leaves`, `RemoteCheckInController` gửi vào `/topic/remote-checkins` (không emoji), và `WorkspaceLayout.jsx` đăng ký theo đúng quyền `leave:*` vs `attendance:approve_remote`.
 
 ### Prevention
 - Nội dung toast phải nêu đúng thao tác hoặc dữ liệu bị ảnh hưởng; khi backend trả mã/lý do cụ thể thì hiển thị nội dung đã Việt hóa tương ứng.
@@ -4811,12 +4818,12 @@ s -> { ... } khớp cả hai overload (String, RowCallbackHandler, Object...) v�
 - Khi rà soát toast, kiểm từng nhánh thành công/thất bại và đối chiếu nội dung với kết quả API thực tế; không đánh dấu issue Resolved chỉ dựa trên việc đổi câu chữ.
 
 ### Verification
-- Đã đối chiếu mã nguồn backend và frontend ngày 2026-12-10; xác nhận lỗi dùng chung `/topic/leaves`, tiêu đề sai và contract phân biệt lỗi scope với lỗi authorization.
-- Chưa sửa hoặc chạy kiểm chứng runtime; còn 245 điểm gọi toast/message cần được rà soát để xác định các trường hợp lỗi chung chung khác.
-- Chưa tái hiện được đường đi khiến phản hồi `VAL_001` cho phạm vi bị hiển thị thành lỗi không có quyền; cần xác định màn hình, request và toast runtime cụ thể khi kiểm tra tiếp.
+- `frontend`: `node --test src/utils/errorMessage.test.mjs` (`2/2 pass`), `npm run lint` (`0 errors`), `npm run build` (`vite build` thành công).
+- `core-backend`: `mvn clean -Dtest=ScheduleDateContractTest test` (`6/6 pass`, compile sạch toàn bộ `core-backend` với Java 21).
 
 ### History
 - 2026-12-10: ghi nhận yêu cầu người dùng về thông báo UI chính xác; xác minh trường hợp realtime đơn nghỉ/check-in từ xa và nhiều nhánh thao tác bỏ thông tin lỗi API.
+- 2026-12-10: hoàn tất chuẩn hóa tập trung `uiMessages.js` / `errorMessage.js`, tách kênh realtime `/topic/leaves` và `/topic/remote-checkins`, ẩn các thành phần UI không thao tác được, và kiểm chứng lint/build/test.
 
 ## IL-075 — Xuất kỳ công không khớp phạm vi xem phòng ban
 

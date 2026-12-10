@@ -1,5 +1,15 @@
 # Frontend Changelog
 
+2026-12-10 ; Fix - Chuẩn hóa thông báo tập trung (`uiMessages.js`) và ẩn UI không thể thao tác (IL-074)
+
+#### Mô tả:
+- Tạo [uiMessages.js](frontend/src/utils/uiMessages.js) quản lý tập trung `ERROR_CODE_MESSAGES`, `HTTP_STATUS_MESSAGES`, `NETWORK_MESSAGES` và `UI_MESSAGES` theo từng phân hệ; nâng cấp [errorMessage.js](frontend/src/utils/errorMessage.js) (ưu tiên `data.message` + `data.errors`, tách bạch `VAL_001`/400 với `AUTH_002`/403, chặn chuỗi kỹ thuật Axios) kèm unit test [errorMessage.test.mjs](frontend/src/utils/errorMessage.test.mjs).
+- Cập nhật [axiosClient.js](frontend/src/api/axiosClient.js) để giải mã JSON/text từ `Blob` khi tải file lỗi và re-export `getErrorMessage`, `UI_MESSAGES`.
+- Cập nhật [WorkspaceLayout.jsx](frontend/src/components/layout/WorkspaceLayout.jsx) tách đăng ký `/topic/leaves` và `/topic/remote-checkins` theo quyền tương ứng.
+- Chuyển các màn hình `admin/`, `employee/`, `auth/`, `components/camera/`, `components/chatbot/` sang dùng `getErrorMessage(..., UI_MESSAGES...)`, loại bỏ từ ngữ kỹ thuật trên UI (`Token`, `Anti-Spoofing`, `review`), và ẩn các nút/cột/form không thể thao tác theo quyền hoặc trạng thái dữ liệu.
+
+---
+
 2026-12-10 ; Documentation - Ghi nhận lệch phạm vi giữa xuất kỳ công và xem chi tiết phòng ban (IL-075)
 
 #### Mô tả:

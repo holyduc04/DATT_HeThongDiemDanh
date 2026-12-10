@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { scheduleApi } from '../../api/scheduleApi';
 import { shiftApi } from '../../api/shiftApi';
+import { getErrorMessage, UI_MESSAGES } from '../../api/axiosClient';
 import { Calendar, Plus, Trash2, RefreshCw, UserCheck, Search } from 'lucide-react';
 import { Modal, Form, Select, DatePicker, Input, InputNumber, App, Popconfirm, Tooltip, Pagination } from 'antd';
 import dayjs from 'dayjs';
@@ -68,7 +69,7 @@ export const ManageSchedules = () => {
       overrideForm.setFieldsValue({ isWorkingDay: true });
       await loadOverrides();
     } catch (err) {
-      message.error(err.response?.data?.message || 'Không thể lưu ngày điều chỉnh lịch làm việc!');
+      message.error(getErrorMessage(err, UI_MESSAGES.schedule.saveOverrideFailed));
     } finally {
       setSavingOverride(false);
     }
@@ -79,8 +80,8 @@ export const ManageSchedules = () => {
       await scheduleApi.deleteWorkingDayOverride(id);
       message.success('Đã xóa ngày điều chỉnh lịch làm việc.');
       await loadOverrides();
-    } catch {
-      message.error('Không thể xóa ngày điều chỉnh!');
+    } catch (err) {
+      message.error(getErrorMessage(err, UI_MESSAGES.schedule.deleteOverrideFailed));
     }
   };
 
@@ -100,9 +101,10 @@ export const ManageSchedules = () => {
       setUsers(uRes || []);
       setShifts(shRes || []);
       setDepartments(deptRes || []);
-    } catch {
-      setLoadError('Không thể tải lịch phân công ca. Vui lòng kiểm tra kết nối và thử lại.');
-      message.error('Không thể tải lịch phân công ca!');
+    } catch (err) {
+      const msg = getErrorMessage(err, UI_MESSAGES.schedule.loadFailed);
+      setLoadError(msg);
+      message.error(msg);
     } finally {
       setLoading(false);
     }
@@ -130,7 +132,7 @@ export const ManageSchedules = () => {
       form.resetFields();
       loadData();
     } catch (err) {
-      message.error(err.response?.data?.message || (typeof err.response?.data === 'string' ? err.response?.data : null) || 'Không thể lưu lịch phân công!');
+      message.error(getErrorMessage(err, UI_MESSAGES.schedule.saveFailed));
     } finally {
       setSubmitting(false);
     }
@@ -163,7 +165,7 @@ export const ManageSchedules = () => {
       onboardingForm.resetFields();
       loadData();
     } catch (err) {
-      message.error(err.response?.data?.message || (typeof err.response?.data === 'string' ? err.response?.data : null) || 'Không thể lưu lịch tuần Onboarding!');
+      message.error(getErrorMessage(err, UI_MESSAGES.schedule.saveOnboardingFailed));
     } finally {
       setSubmitting(false);
     }
@@ -175,7 +177,7 @@ export const ManageSchedules = () => {
       message.success('Đã xóa phân công ca!');
       loadData();
     } catch (err) {
-      message.error(err.response?.data?.message || (typeof err.response?.data === 'string' ? err.response?.data : null) || 'Thao tác thất bại!');
+      message.error(getErrorMessage(err, UI_MESSAGES.schedule.deleteFailed));
     }
   };
 
@@ -191,8 +193,8 @@ export const ManageSchedules = () => {
       const values = Object.fromEntries((rows || []).map((row) => [row.shiftId, row.maxSlots]));
       setCapacities(values);
       setCapacityDraft(values);
-    } catch {
-      message.error('Không thể tải định biên của phòng ban.');
+    } catch (err) {
+      message.error(getErrorMessage(err, UI_MESSAGES.schedule.loadCapacitiesFailed));
     }
   };
 
@@ -203,7 +205,7 @@ export const ManageSchedules = () => {
       setCapacities((current) => ({ ...current, [shiftId]: maxSlots }));
       message.success('Đã lưu định biên phòng ban.');
     } catch (err) {
-      message.error(err.response?.data?.message || 'Không thể lưu định biên phòng ban.');
+      message.error(getErrorMessage(err, UI_MESSAGES.schedule.saveCapacityFailed));
     }
   };
 

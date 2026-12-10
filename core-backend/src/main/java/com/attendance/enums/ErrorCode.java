@@ -13,7 +13,7 @@ public enum ErrorCode {
     INTERNAL_SERVER_ERROR("SYS_001", "Lỗi máy chủ nội bộ. Vui lòng thử lại sau.", HttpStatus.INTERNAL_SERVER_ERROR),
     INVALID_REQUEST("SYS_002", "Yêu cầu không hợp lệ hoặc sai định dạng dữ liệu.", HttpStatus.BAD_REQUEST),
     RESOURCE_NOT_FOUND("SYS_003", "Không tìm thấy tài nguyên yêu cầu.", HttpStatus.NOT_FOUND),
-    METHOD_NOT_ALLOWED("SYS_004", "Phương thức HTTP không được hỗ trợ.", HttpStatus.METHOD_NOT_ALLOWED),
+    METHOD_NOT_ALLOWED("SYS_004", "Phương thức yêu cầu không được hỗ trợ.", HttpStatus.METHOD_NOT_ALLOWED),
     DATABASE_ERROR("SYS_005", "Lỗi xử lý dữ liệu hệ thống.", HttpStatus.INTERNAL_SERVER_ERROR),
     FILE_STORAGE_ERROR("SYS_006", "Lỗi lưu trữ tệp tin.", HttpStatus.INTERNAL_SERVER_ERROR),
 
@@ -25,8 +25,8 @@ public enum ErrorCode {
     FORBIDDEN("AUTH_002", "Bạn không có quyền thực hiện hành động này.", HttpStatus.FORBIDDEN),
     AUTH_FORBIDDEN("AUTH_002", "Bạn không có quyền thực hiện hành động này.", HttpStatus.FORBIDDEN),
     INVALID_CREDENTIALS("AUTH_003", "Sai email hoặc mật khẩu.", HttpStatus.BAD_REQUEST),
-    ACCOUNT_LOCKED("AUTH_004", "Tài khoản của bạn đã bị vô hiệu hóa. Vui lòng liên hệ Admin.", HttpStatus.FORBIDDEN),
-    TOKEN_EXPIRED("AUTH_005", "Token đăng nhập đã hết hạn. Vui lòng đăng nhập lại.", HttpStatus.UNAUTHORIZED),
+    ACCOUNT_LOCKED("AUTH_004", "Tài khoản của bạn đã bị vô hiệu hóa. Vui lòng liên hệ Quản trị viên.", HttpStatus.FORBIDDEN),
+    TOKEN_EXPIRED("AUTH_005", "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.", HttpStatus.UNAUTHORIZED),
     MUST_CHANGE_PASSWORD("AUTH_006", "Tài khoản cần đổi mật khẩu trước khi tiếp tục thao tác.", HttpStatus.FORBIDDEN),
     OLD_PASSWORD_INCORRECT("AUTH_007", "Mật khẩu hiện tại không chính xác.", HttpStatus.BAD_REQUEST),
     PASSWORD_CONFIRM_MISMATCH("AUTH_008", "Mật khẩu xác nhận không khớp.", HttpStatus.BAD_REQUEST),
@@ -94,7 +94,7 @@ public enum ErrorCode {
     // ==========================================
     // 7. CHỐNG SPAM & IDEMPOTENCY (IDEMP_xxx)
     // ==========================================
-    IDEMPOTENCY_KEY_IN_PROGRESS("IDEMP_001", "Yêu cầu với Idempotency Key này đang được xử lý hoặc vừa hoàn tất, vui lòng không gửi lại liên tục.", HttpStatus.CONFLICT);
+    IDEMPOTENCY_KEY_IN_PROGRESS("IDEMP_001", "Yêu cầu này đang được xử lý hoặc vừa hoàn tất, vui lòng không gửi lại liên tục.", HttpStatus.CONFLICT);
 
     private final String code;
     private final String message;

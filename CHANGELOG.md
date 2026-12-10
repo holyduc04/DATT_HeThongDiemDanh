@@ -1,3 +1,12 @@
+2026-12-10 ; Fix - Chuẩn hóa hệ thống thông báo UI tập trung và ẩn điều khiển không thao tác được (IL-074)
+
+#### Mô tả:
+- `frontend`: tạo kho thông báo tập trung `frontend/src/utils/uiMessages.js`, nâng cấp `errorMessage.js` + `axiosClient.js` (hỗ trợ decode lỗi `Blob`), chuẩn hóa toàn bộ toast/alert ở các màn hình và ẩn nút/cột/form không đủ quyền hoặc sai trạng thái.
+- `core-backend`: tách kênh realtime `/topic/leaves` và `/topic/remote-checkins` kèm payload có cấu trúc; Việt hóa thông báo lỗi trong `ErrorCode.java` và `GlobalExceptionHandler.java`.
+- Cập nhật trạng thái `IL-074` thành `Resolved` trong `.agent/ISSUE_LOOP/issue-log.md`.
+
+---
+
 2026-12-10 ; Face verification - Bỏ nhánh Dlib 128-D và cố định ArcFace 512-D
 
 #### Mô tả:

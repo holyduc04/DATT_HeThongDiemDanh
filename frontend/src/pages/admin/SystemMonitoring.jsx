@@ -31,6 +31,7 @@ import {
   message,
 } from 'antd';
 import systemMonitoringApi from '../../api/systemMonitoringApi';
+import { getErrorMessage, UI_MESSAGES } from '../../api/axiosClient';
 import { getAccountStatusLabel, getServiceStatusLabel } from '../../utils/displayLabels';
 
 export const SystemMonitoring = () => {
@@ -78,10 +79,10 @@ export const SystemMonitoring = () => {
         setFetchError('Không thể đồng bộ dữ liệu đo đạc thời gian thực từ trạm telemetry');
       }
     } catch (err) {
-      console.error('Lỗi khi tải dữ liệu giám sát:', err);
-      setFetchError('Không thể đồng bộ dữ liệu đo đạc thời gian thực từ trạm telemetry');
+      const msg = getErrorMessage(err, UI_MESSAGES.system.loadMonitoringFailed);
+      setFetchError(msg);
       if (!isSilent) {
-        message.error('Không thể kết nối đến máy chủ giám sát hệ thống');
+        message.error(msg);
       }
     } finally {
       if (!isSilent) setLoading(false);

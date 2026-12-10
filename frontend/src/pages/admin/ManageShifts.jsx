@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { shiftApi } from '../../api/shiftApi';
+import { getErrorMessage, UI_MESSAGES } from '../../api/axiosClient';
 import { Clock, Plus, Edit2, Trash2, Moon, Sun, RefreshCw, AlertTriangle } from 'lucide-react';
 import { Modal, Form, Input, TimePicker, App, Popconfirm } from 'antd';
 import dayjs from 'dayjs';
@@ -24,8 +25,9 @@ export const ManageShifts = () => {
       const res = await shiftApi.getAllShifts();
       setShifts(res || []);
     } catch (err) {
-      setLoadError('Không thể tải danh sách ca làm việc. Vui lòng thử lại.');
-      message.error('Không thể tải danh sách ca làm việc!');
+      const msg = getErrorMessage(err, UI_MESSAGES.organization.loadShiftsFailed);
+      setLoadError(msg);
+      message.error(msg);
     } finally {
       setLoading(false);
     }
@@ -70,7 +72,7 @@ export const ManageShifts = () => {
       setModalOpen(false);
       loadShifts();
     } catch (err) {
-      message.error(err.response?.data?.message || (typeof err.response?.data === 'string' ? err.response?.data : null) || 'Thao tác thất bại!');
+      message.error(getErrorMessage(err, UI_MESSAGES.organization.saveShiftFailed));
     } finally {
       setSubmitting(false);
     }
@@ -82,7 +84,7 @@ export const ManageShifts = () => {
       message.success('Đã xóa ca làm việc!');
       loadShifts();
     } catch (err) {
-      message.error(err.response?.data?.message || (typeof err.response?.data === 'string' ? err.response?.data : null) || 'Không thể xóa ca làm việc đang được sử dụng!');
+      message.error(getErrorMessage(err, UI_MESSAGES.organization.deleteShiftFailed));
     }
   };
 

@@ -23,6 +23,7 @@ import {
   Upload,
 } from 'antd';
 import dayjs from 'dayjs';
+import { getErrorMessage } from '../../api/axiosClient';
 import {
   Download,
   FileCheck,
@@ -273,7 +274,7 @@ export const EmployeePolicies = () => {
         setExtractedInfo(null);
       }
     } catch (err) {
-      message.error(err.response?.data?.message || err.message || 'Không thể trích xuất tệp tài liệu.');
+      message.error(getErrorMessage(err, 'Không thể trích xuất tệp tài liệu.'));
     } finally {
       setUploadingDoc(false);
     }
@@ -356,12 +357,12 @@ export const EmployeePolicies = () => {
         if (suggestedHols.length > 0) parts.push(`${suggestedHols.length} kỳ nghỉ lễ`);
         if (suggestedOvs.length > 0) parts.push(`${suggestedOvs.length} ngày làm bù`);
         if (suggestedRoles.length > 0) parts.push(`${suggestedRoles.length} khung lương & phụ cấp`);
-        message.success(`AI đã bóc tách ${parts.join(', ')} — vui lòng xem review & chỉnh sửa trước khi lưu!`);
+        message.success(`AI đã bóc tách ${parts.join(', ')} — vui lòng xem lại và chỉnh sửa trước khi lưu!`);
       } else {
         message.info('Không phát hiện thấy tham số vận hành, khung lương, lịch nghỉ lễ hoặc ngày làm bù trong văn bản này.');
       }
     } catch (err) {
-      message.error(err.response?.data?.message || 'Lỗi khi phân tích nội dung văn bản.');
+      message.error(getErrorMessage(err, 'Không thể phân tích nội dung văn bản quy chế.'));
     } finally {
       setScanningText(false);
     }
@@ -442,7 +443,7 @@ export const EmployeePolicies = () => {
       setModalOpen(false);
       await loadPolicies();
     } catch (saveError) {
-      message.error(saveError.response?.data?.message || 'Không lưu được chính sách. Vui lòng kiểm tra dữ liệu và quyền thao tác.');
+      message.error(getErrorMessage(saveError, 'Không lưu được chính sách quy chế.'));
     } finally {
       setSaving(false);
     }
@@ -458,8 +459,8 @@ export const EmployeePolicies = () => {
       setPermissionOptions(permissions || []);
       setDepartmentOptions(departments || []);
       setRoleOptions(Array.isArray(roles) ? roles : []);
-    } catch {
-      message.error('Không tải được danh mục phạm vi phân quyền.');
+    } catch (err) {
+      message.error(getErrorMessage(err, 'Không tải được danh mục phạm vi phân quyền.'));
     }
   };
 
@@ -565,8 +566,8 @@ export const EmployeePolicies = () => {
       await policyApi.deactivate(id);
       message.success('Đã ngừng áp dụng chính sách.');
       await loadPolicies();
-    } catch {
-      message.error('Không ngừng được chính sách.');
+    } catch (err) {
+      message.error(getErrorMessage(err, 'Không ngừng áp dụng được chính sách.'));
     }
   };
 

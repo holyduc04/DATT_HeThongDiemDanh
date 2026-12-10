@@ -3,6 +3,7 @@ import { Alert, App, Button, Input, Modal, Popconfirm, Select, Table, Tag } from
 import dayjs from 'dayjs';
 import { BadgeDollarSign, RefreshCw } from 'lucide-react';
 import { payrollWorkflowApi } from '../../api/payrollWorkflowApi';
+import { getErrorMessage, UI_MESSAGES } from '../../api/axiosClient';
 import { useAuth } from '../../context/AuthContext';
 import { getPayrollRevisionStatusLabel, getTimesheetStatusLabel } from '../../utils/displayLabels';
 
@@ -42,7 +43,7 @@ export const PayrollWorkflow = () => {
       setPeriod(null);
       setSelectedRevisionId(null);
       if (err?.response?.status !== 404) {
-        setError('Không tải được kỳ lương. Vui lòng kiểm tra quyền và thử lại.');
+        setError(getErrorMessage(err, UI_MESSAGES.payroll.loadFailed));
       }
     } finally { setLoading(false); }
   }, [month, year]);
@@ -54,7 +55,7 @@ export const PayrollWorkflow = () => {
     setLinesLoading(true);
     payrollWorkflowApi.getLines(selectedRevisionId)
       .then((rows) => { if (active) setLines(rows || []); })
-      .catch(() => { if (active) { setLines([]); message.error('Không tải được chi tiết bản lương.'); } })
+      .catch((err) => { if (active) { setLines([]); message.error(getErrorMessage(err, UI_MESSAGES.payroll.loadLinesFailed)); } })
       .finally(() => { if (active) setLinesLoading(false); });
     return () => { active = false; };
   }, [selectedRevisionId, message]);
@@ -70,7 +71,7 @@ export const PayrollWorkflow = () => {
     if (!selectedRevisionId) return;
     setBusy(true);
     try { await operation(selectedRevisionId); message.success(success); await load(); }
-    catch (err) { message.error(err?.response?.data?.message || 'Không thể xử lý bản lương.'); }
+    catch (err) { message.error(getErrorMessage(err, UI_MESSAGES.payroll.actionFailed)); }
     finally { setBusy(false); }
   };
 
@@ -86,7 +87,7 @@ export const PayrollWorkflow = () => {
       setRejectStage(null);
       setRejectReason('');
       await load();
-    } catch (err) { message.error(err?.response?.data?.message || 'Không thể trả lại bản lương.'); }
+    } catch (err) { message.error(getErrorMessage(err, UI_MESSAGES.payroll.rejectFailed)); }
     finally { setBusy(false); }
   };
 
@@ -97,7 +98,7 @@ export const PayrollWorkflow = () => {
       await payrollWorkflowApi.calculate({ timesheetPeriodId: period.timesheetPeriodId });
       message.success('Đã tạo bản tính lương mới để thẩm tra.');
       await load();
-    } catch (err) { message.error(err?.response?.data?.message || 'Không thể tính lương kỳ này.'); }
+    } catch (err) { message.error(getErrorMessage(err, UI_MESSAGES.payroll.calculateFailed)); }
     finally { setBusy(false); }
   };
 

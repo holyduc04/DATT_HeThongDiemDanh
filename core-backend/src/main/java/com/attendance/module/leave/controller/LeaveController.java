@@ -206,7 +206,11 @@ public class LeaveController {
 
         String requestLabel = overtime ? "làm thêm giờ" : "xin nghỉ";
         String thongBao = "Có đơn " + requestLabel + " mới từ: " + user.getFullName();
-        messagingTemplate.convertAndSend("/topic/leaves", thongBao);
+        messagingTemplate.convertAndSend("/topic/leaves", java.util.Map.of(
+                "type", overtime ? "OVERTIME_REQUEST" : "LEAVE_REQUEST",
+                "title", overtime ? "Đơn làm thêm giờ mới" : "Đơn xin nghỉ mới",
+                "message", thongBao
+        ));
 
         return ResponseEntity.ok(ApiResponse.success("Gửi đơn thành công!", LeaveRequestDTO.fromEntity(saved)));
     }

@@ -11,6 +11,7 @@ import SockJS from 'sockjs-client';
 import { useAuth } from '../../context/AuthContext';
 import { UI_DOMAINS, getUiRoute, getVisibleUiRoutes } from '../../config/roleUiMap';
 import { getRoleLabel } from '../../utils/displayLabels';
+import { UI_MESSAGES } from '../../utils/uiMessages';
 import { ChatbotWidget } from '../chatbot/ChatbotWidget';
 
 const icons = {
@@ -50,6 +51,23 @@ const domainIcons = {
 };
 
 const LEAVE_WS_PERMISSIONS = ['leave:approve', 'leave:approve_ot', 'leave:read_all', 'leave:read_scope', 'leave:read'];
+const REMOTE_WS_PERMISSIONS = ['attendance:approve_remote'];
+
+const parseWsNotification = (rawBody, defaultTitle) => {
+  if (!rawBody) return null;
+  try {
+    const parsed = JSON.parse(rawBody);
+    if (parsed && typeof parsed === 'object') {
+      return {
+        title: parsed.title || defaultTitle,
+        description: parsed.message || parsed.description || '',
+      };
+    }
+  } catch {
+    // fallback plain text
+  }
+  return { title: defaultTitle, description: String(rawBody) };
+};
 
 export const WorkspaceLayout = () => {
   const { user, role, roles, permissions, logout } = useAuth();
@@ -69,6 +87,10 @@ export const WorkspaceLayout = () => {
   const hasBusinessAccess = visibleRoutes.some((entry) => entry.domain !== 'personal');
   const canReceiveLeaveNotifications = useMemo(
     () => LEAVE_WS_PERMISSIONS.some((code) => permissions.includes(code)),
+    [permissions]
+  );
+  const canReceiveRemoteNotifications = useMemo(
+    () => REMOTE_WS_PERMISSIONS.some((code) => permissions.includes(code)),
     [permissions]
   );
   const activeRoute = visibleRoutes.find((entry) => entry.path === location.pathname) || getUiRoute(location.pathname);
@@ -131,19 +153,34 @@ export const WorkspaceLayout = () => {
   }, [flyoutDomainId]);
 
   useEffect(() => {
-    if (!canReceiveLeaveNotifications) return undefined;
+    if (!canReceiveLeaveNotifications && !canReceiveRemoteNotifications) return undefined;
     const client = new Client({
       webSocketFactory: () => new SockJS('/ws-attendance'),
       reconnectDelay: 5000,
       heartbeatIncoming: 4000,
       heartbeatOutgoing: 4000,
-      onConnect: () => client.subscribe('/topic/leaves', (message) => {
-        if (message.body) notify.info({ message: 'Thông báo đơn mới', description: message.body, placement: 'topRight', duration: 5 });
-      }),
+      onConnect: () => {
+        if (canReceiveLeaveNotifications) {
+          client.subscribe('/topic/leaves', (message) => {
+            const payload = parseWsNotification(message.body, UI_MESSAGES.realtime.leaveTitle);
+            if (payload?.description) {
+              notify.info({ message: payload.title, description: payload.description, placement: 'topRight', duration: 5 });
+            }
+          });
+        }
+        if (canReceiveRemoteNotifications) {
+          client.subscribe('/topic/remote-checkins', (message) => {
+            const payload = parseWsNotification(message.body, UI_MESSAGES.realtime.remoteCheckInTitle);
+            if (payload?.description) {
+              notify.info({ message: payload.title, description: payload.description, placement: 'topRight', duration: 5 });
+            }
+          });
+        }
+      },
     });
     client.activate();
     return () => { client.deactivate(); };
-  }, [canReceiveLeaveNotifications, notify]);
+  }, [canReceiveLeaveNotifications, canReceiveRemoteNotifications, notify]);
 
   const handleDomainClick = (domainId) => {
     setFlyoutDomainId((cur) => (cur === domainId ? null : domainId));

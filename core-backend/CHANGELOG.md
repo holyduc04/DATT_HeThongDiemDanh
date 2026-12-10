@@ -1,3 +1,19 @@
+2026-12-10 ; Fix - Tách kênh realtime đơn nghỉ / chấm công từ xa và chuẩn hóa thông báo lỗi tiếng Việt (IL-074)
+
+#### Mô tả:
+- Cập nhật `LeaveController` và `RemoteCheckInController` gửi payload có cấu trúc (`type`, `title`, `message`) vào hai kênh riêng `/topic/leaves` và `/topic/remote-checkins`.
+- Chuẩn hóa thông báo tiếng Việt thuần túy, không suy đoán nguyên nhân trong `ErrorCode.java` và `GlobalExceptionHandler.java` (giữ nguyên mã lỗi `VAL_001` / `AUTH_002` và HTTP status).
+
+---
+
+2026-12-10 ; Fix - Tách kênh realtime đơn nghỉ / chấm công từ xa và chuẩn hóa thông báo lỗi tiếng Việt (IL-074)
+
+#### Mô tả:
+- Cập nhật `LeaveController` và `RemoteCheckInController` gửi payload có cấu trúc (`type`, `title`, `message`) vào hai kênh riêng `/topic/leaves` và `/topic/remote-checkins`.
+- Chuẩn hóa thông báo tiếng Việt thuần túy, không suy đoán nguyên nhân trong `ErrorCode.java` và `GlobalExceptionHandler.java` (giữ nguyên mã lỗi `VAL_001` / `AUTH_002` và HTTP status).
+
+---
+
 2026-12-10 ; Breaking - Chỉ chấp nhận face encoding ArcFace 512-D
 
 #### Mô tả:

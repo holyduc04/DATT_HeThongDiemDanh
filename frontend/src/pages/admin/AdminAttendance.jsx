@@ -4,6 +4,7 @@ import dayjs from 'dayjs';
 import { Clock, RefreshCw } from 'lucide-react';
 import { reportApi } from '../../api/reportApi';
 import { attendanceApi } from '../../api/attendanceApi';
+import { getErrorMessage, UI_MESSAGES } from '../../api/axiosClient';
 import { useAuth } from '../../context/AuthContext';
 import { getAttendanceStatusLabel } from '../../utils/displayLabels';
 import { VerificationQueuePanel } from '../../components/attendance/VerificationQueuePanel';
@@ -30,9 +31,9 @@ export const AdminAttendance = () => {
     try {
       const data = await reportApi.getDailyRecords({ date: date.format('YYYY-MM-DD') });
       setRecords(Array.isArray(data) ? data : []);
-    } catch {
+    } catch (err) {
       setRecords([]);
-      setError('Không thể tải bảng chấm công. Vui lòng thử lại.');
+      setError(getErrorMessage(err, UI_MESSAGES.attendance.loadDailyFailed));
     } finally {
       setLoading(false);
     }
@@ -44,9 +45,9 @@ export const AdminAttendance = () => {
     try {
       const data = await attendanceApi.getPendingRemote();
       setPending(Array.isArray(data) ? data : []);
-    } catch {
+    } catch (err) {
       setPending([]);
-      setPendingError('Không thể tải yêu cầu chấm công từ xa.');
+      setPendingError(getErrorMessage(err, UI_MESSAGES.attendance.loadPendingRemoteFailed));
     }
   }, [canApproveRemote]);
 
@@ -57,8 +58,8 @@ export const AdminAttendance = () => {
       message.success(action === 'APPROVED' ? 'Đã duyệt yêu cầu.' : 'Đã từ chối yêu cầu.');
       await loadPending();
       if (canRead) await load();
-    } catch {
-      message.error('Không thể xử lý yêu cầu. Vui lòng thử lại.');
+    } catch (err) {
+      message.error(getErrorMessage(err, UI_MESSAGES.attendance.decideRemoteFailed));
     } finally {
       setSubmittingId(null);
     }

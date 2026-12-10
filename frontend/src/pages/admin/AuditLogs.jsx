@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { userApi } from '../../api/userApi';
+import { getErrorMessage, UI_MESSAGES } from '../../api/axiosClient';
 import { ShieldAlert, RefreshCw, AlertTriangle } from 'lucide-react';
 import { Modal, App, Select, Input, Pagination } from 'antd';
 import { getAuditActionLabel, AUDIT_ACTION_OPTIONS } from '../../utils/displayLabels';
@@ -34,8 +35,9 @@ export const AuditLogs = () => {
       setLogs(res || []);
       setCurrentPage(1);
     } catch (err) {
-      setLoadError('Không thể tải nhật ký kiểm toán. Vui lòng thử lại.');
-      message.error('Không thể tải nhật ký kiểm toán!');
+      const msg = getErrorMessage(err, UI_MESSAGES.system.loadAuditLogsFailed);
+      setLoadError(msg);
+      message.error(msg);
     } finally {
       setLoading(false);
     }

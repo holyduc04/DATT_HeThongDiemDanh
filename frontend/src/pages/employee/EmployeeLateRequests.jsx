@@ -3,6 +3,7 @@ import { Alert, App, Button, Card, DatePicker, Empty, Form, Input, Select, Spin,
 import { FileClock, Plus, RefreshCw } from 'lucide-react';
 import dayjs from 'dayjs';
 import { lateRequestApi } from '../../api/lateRequestApi';
+import { getErrorMessage } from '../../api/axiosClient';
 import { reportApi } from '../../api/reportApi';
 import { scheduleApi } from '../../api/scheduleApi';
 import { shiftApi } from '../../api/shiftApi';
@@ -200,8 +201,8 @@ export const EmployeeLateRequests = () => {
       form.resetFields();
       setShowForm(false);
       await loadRequests();
-    } catch {
-      message.error('Không gửi được đề nghị. Vui lòng kiểm tra nội dung và thử lại.');
+    } catch (err) {
+      message.error(getErrorMessage(err, 'Không gửi được đề nghị tiếp nhận đơn muộn.'));
     } finally {
       setSubmitting(false);
     }
@@ -214,7 +215,7 @@ export const EmployeeLateRequests = () => {
           <h1 className="flex items-center gap-2 text-xl font-bold text-slate-800"><FileClock size={22} className="text-indigo-600" />Đơn từ sau kỳ lương</h1>
           <p className="mt-1 text-sm text-slate-500">Đề nghị Nhân sự tiếp nhận đơn phát sinh sau khi kỳ lương đã được chi trả.</p>
         </div>
-        <Button type="primary" icon={<Plus size={16} />} disabled={!showForm && requestTypes.length === 0} onClick={toggleForm}>{showForm ? 'Đóng biểu mẫu' : 'Tạo đề nghị'}</Button>
+        {(showForm || requestTypes.length > 0) && <Button type="primary" icon={<Plus size={16} />} onClick={toggleForm}>{showForm ? 'Đóng biểu mẫu' : 'Tạo đề nghị'}</Button>}
       </div>
     </header>
     <Alert type="info" showIcon message="Đề nghị cần được Nhân sự cho phép trước khi kỳ công được mở lại." description="Sau khi kỳ công được mở, bạn có 48 giờ để nộp đơn đúng loại, thời gian và nội dung đã được tiếp nhận." />

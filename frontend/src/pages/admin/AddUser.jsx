@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { userApi } from '../../api/userApi';
+import { getErrorMessage, UI_MESSAGES } from '../../api/axiosClient';
 import { organizationApi } from '../../api/organizationApi';
 import { metadataApi } from '../../api/metadataApi';
 import { compensationApi } from '../../api/compensationApi';
@@ -171,8 +172,8 @@ export const AddUser = () => {
         }
         const vectorDim = res?.vector_dim || res?.face_encoding?.length;
         message.success(vectorDim ? `Trích xuất đặc trưng khuôn mặt ${vectorDim}-D thành công!` : 'Trích xuất đặc trưng khuôn mặt thành công!');
-      } catch {
-        message.error('Ảnh chưa đạt yêu cầu nhận diện. Vui lòng dùng ảnh rõ mặt, không che mắt hoặc miệng và thử lại.');
+      } catch (err) {
+        message.error(getErrorMessage(err, UI_MESSAGES.user.extractFaceFailed));
         setExtractedFaceData(null);
         setCroppedFace(null);
       } finally {
@@ -208,8 +209,8 @@ export const AddUser = () => {
         }
         const vectorDim = res?.vector_dim || res?.face_encoding?.length;
         message.success(vectorDim ? `Trích xuất đặc trưng khuôn mặt ${vectorDim}-D thành công!` : 'Trích xuất đặc trưng khuôn mặt thành công!');
-      } catch {
-        message.error('Không tìm thấy khuôn mặt hợp lệ. Vui lòng chụp lại trong điều kiện đủ sáng.');
+      } catch (err) {
+        message.error(getErrorMessage(err, UI_MESSAGES.user.extractFaceCameraFailed));
         setExtractedFaceData(null);
         setCroppedFace(null);
       } finally {
@@ -272,8 +273,7 @@ export const AddUser = () => {
         navigate(listPath);
       }
     } catch (err) {
-      const errorMsg = err?.response?.data?.message || 'Không thể tạo nhân viên. Vui lòng kiểm tra thông tin và thử lại.';
-      message.error(errorMsg);
+      message.error(getErrorMessage(err, UI_MESSAGES.user.createFailed));
     } finally {
       setSubmitting(false);
     }

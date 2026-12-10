@@ -3,6 +3,7 @@ import { Alert, App, Button, DatePicker, Form, Input, InputNumber, Select, Switc
 import dayjs from 'dayjs';
 import { useLocation } from 'react-router-dom';
 import { compensationApi } from '../../api/compensationApi';
+import { getErrorMessage, UI_MESSAGES } from '../../api/axiosClient';
 import { organizationApi } from '../../api/organizationApi';
 import { policyApi } from '../../api/policyApi';
 import { useAuth } from '../../context/AuthContext';
@@ -82,8 +83,8 @@ export const CompensationPolicies = () => {
     if (!canReadInsurancePolicy) return;
     try {
       setInsuranceRules(await compensationApi.getInsuranceRules() || []);
-    } catch {
-      message.error('Không tải được quy định bảo hiểm.');
+    } catch (err) {
+      message.error(getErrorMessage(err, UI_MESSAGES.compensation.loadInsuranceRulesFailed));
     }
   }, [canReadInsurancePolicy, message]);
 
@@ -96,9 +97,9 @@ export const CompensationPolicies = () => {
         params = { roleId: Number(roleId), roleLevel: Number(roleLevel) };
       }
       setRolePolicies(await compensationApi.getRolePolicies(params) || []);
-    } catch {
+    } catch (err) {
       setRolePolicies([]);
-      message.error('Không tải được chính sách khung lương và phụ cấp theo vai trò.');
+      message.error(getErrorMessage(err, UI_MESSAGES.compensation.loadRolePoliciesFailed));
     }
   }, [canReadAllowancePolicy, message, selectedRoleKey]);
 
@@ -110,8 +111,8 @@ export const CompensationPolicies = () => {
     try {
       const rows = await compensationApi.getSalaryDecisions(id);
       if (request === salaryRequest.current) setSalaryDecisions(rows || []);
-    } catch {
-      if (request === salaryRequest.current) message.error('Không tải được lịch sử quyết định lương.');
+    } catch (err) {
+      if (request === salaryRequest.current) message.error(getErrorMessage(err, UI_MESSAGES.compensation.loadSalaryDecisionsFailed));
     } finally { if (request === salaryRequest.current) setSalaryLoading(false); }
   }, [hasEmployeePermission, message]);
 
@@ -119,9 +120,9 @@ export const CompensationPolicies = () => {
     if (!id || !canReadInsurancePolicy) return;
     try {
       setBranchWageRules(await compensationApi.getBranchWageRules(id) || []);
-    } catch {
+    } catch (err) {
       setBranchWageRules([]);
-      message.error('Không tải được mức lương vùng của chi nhánh.');
+      message.error(getErrorMessage(err, UI_MESSAGES.compensation.loadBranchWageRulesFailed));
     }
   }, [canReadInsurancePolicy, message]);
 
@@ -133,8 +134,8 @@ export const CompensationPolicies = () => {
     try {
       const rows = await compensationApi.getInsuranceEnrollments(id);
       if (request === enrollmentRequest.current) setEnrollments(rows || []);
-    } catch {
-      if (request === enrollmentRequest.current) message.error('Không tải được hồ sơ bảo hiểm của nhân viên.');
+    } catch (err) {
+      if (request === enrollmentRequest.current) message.error(getErrorMessage(err, UI_MESSAGES.compensation.loadEnrollmentsFailed));
     } finally { if (request === enrollmentRequest.current) setEnrollmentLoading(false); }
   }, [hasEmployeePermission, message]);
 
@@ -145,8 +146,8 @@ export const CompensationPolicies = () => {
     try {
       const rows = await compensationApi.getInsuranceDeclarations(id, selectedMonth.year(), selectedMonth.month() + 1);
       if (request === declarationRequest.current) setDeclarations(rows || []);
-    } catch {
-      if (request === declarationRequest.current) message.error('Không tải được kê khai căn cứ bảo hiểm của tháng.');
+    } catch (err) {
+      if (request === declarationRequest.current) message.error(getErrorMessage(err, UI_MESSAGES.compensation.loadDeclarationsFailed));
     }
   }, [hasEmployeePermission, message]);
 
@@ -246,7 +247,7 @@ export const CompensationPolicies = () => {
       ]);
       message.success('Đã ban hành chính sách khung lương & phụ cấp mới và đồng bộ quy chế.');
     } catch (err) {
-      message.error(err?.response?.data?.message || 'Không thể ban hành chính sách. Kiểm tra khung lương, ngày hiệu lực và số quyết định.');
+      message.error(getErrorMessage(err, UI_MESSAGES.compensation.publishRolePolicyFailed));
     } finally { setSaving(false); }
   };
 
@@ -271,8 +272,8 @@ export const CompensationPolicies = () => {
       enrollmentForm.resetFields();
       await loadEnrollments(employeeId);
       message.success('Đã cập nhật hồ sơ tham gia bảo hiểm theo hợp đồng.');
-    } catch {
-      message.error('Không thể cập nhật hồ sơ bảo hiểm. Kiểm tra hợp đồng và căn cứ pháp lý.');
+    } catch (err) {
+      message.error(getErrorMessage(err, UI_MESSAGES.compensation.saveEnrollmentFailed));
     } finally { setSaving(false); }
   };
 
@@ -289,8 +290,8 @@ export const CompensationPolicies = () => {
       declarationForm.resetFields();
       await loadDeclarations(employeeId, declarationMonth);
       message.success('Đã ghi nhận kê khai căn cứ bảo hiểm.');
-    } catch {
-      message.error('Không thể kê khai căn cứ bảo hiểm. Kiểm tra quyết định lương, phụ cấp, hợp đồng và ngày hiệu lực.');
+    } catch (err) {
+      message.error(getErrorMessage(err, UI_MESSAGES.compensation.declareInsuranceFailed));
     } finally { setSaving(false); }
   };
 
@@ -306,8 +307,8 @@ export const CompensationPolicies = () => {
       salaryForm.resetFields();
       await loadSalaryDecisions(employeeId);
       message.success('Đã gửi đề xuất lương để phê duyệt.');
-    } catch {
-      message.error('Không thể tạo đề xuất lương. Kiểm tra mức lương, ngày hiệu lực và phạm vi nhân sự.');
+    } catch (err) {
+      message.error(getErrorMessage(err, UI_MESSAGES.compensation.proposeSalaryFailed));
     } finally { setSaving(false); }
   };
 
@@ -318,8 +319,8 @@ export const CompensationPolicies = () => {
       await compensationApi.approveSalary(id);
       await loadSalaryDecisions(employeeId);
       message.success('Đã phê duyệt quyết định lương.');
-    } catch {
-      message.error('Không thể phê duyệt quyết định lương. Người đề xuất không được tự phê duyệt.');
+    } catch (err) {
+      message.error(getErrorMessage(err, UI_MESSAGES.compensation.approveSalaryFailed));
     } finally { setSaving(false); }
   };
 
@@ -589,8 +590,11 @@ export const CompensationPolicies = () => {
           <Form.Item name="contractEndDate" label="Ngày kết thúc hợp đồng (nếu có)"><DatePicker className="w-full" format="DD/MM/YYYY" /></Form.Item>
           <Form.Item name="contractReference" label="Số hợp đồng" rules={[{ required: true, whitespace: true, message: 'Nhập số hợp đồng' }]}><Input /></Form.Item>
         </div>
-        {needsSeparateReview && <Alert className="mb-3" type="warning" showIcon message="Trường hợp này cần thẩm định bảo hiểm riêng; chưa thể ghi nhận tự động tại đây." />}
-        <Button type="primary" htmlType="submit" loading={saving} disabled={Boolean(needsSeparateReview)}>Lưu hồ sơ bảo hiểm</Button>
+        {needsSeparateReview ? (
+          <Alert className="mb-3" type="warning" showIcon message="Trường hợp này cần thẩm định bảo hiểm riêng; chưa thể ghi nhận tự động tại đây." />
+        ) : (
+          <Button type="primary" htmlType="submit" loading={saving}>Lưu hồ sơ bảo hiểm</Button>
+        )}
       </Form>}
     </div>}
     {employeeId && selectedCanReadDeclarations && <div className="border-t border-slate-100 pt-5 space-y-3">

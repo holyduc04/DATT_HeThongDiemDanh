@@ -3,6 +3,7 @@ import { Alert, App, Button, DatePicker, Descriptions, Form, Input, InputNumber,
 import { BadgeDollarSign, Plus, RefreshCw, Upload as UploadIcon } from 'lucide-react';
 import { compensationApi } from '../../api/compensationApi';
 import { payrollAdjustmentApi } from '../../api/payrollAdjustmentApi';
+import { getErrorMessage, UI_MESSAGES } from '../../api/axiosClient';
 import { useAuth } from '../../context/AuthContext';
 import {
   getPayrollAdjustmentCaseKindLabel,
@@ -104,7 +105,7 @@ export const PayrollAdjustments = () => {
       const next = await payrollAdjustmentApi.listCases() || [];
       setCases(next);
       setCaseId((current) => next.some((item) => item.id === current) ? current : next[0]?.id || null);
-    } catch { setCases([]); setCaseId(null); setError('Không tải được hồ sơ điều chỉnh trong phạm vi được phân quyền.'); }
+    } catch (err) { setCases([]); setCaseId(null); setError(getErrorMessage(err, UI_MESSAGES.payroll.loadAdjustmentCasesFailed)); }
     finally { setLoading(false); }
   }, []);
   useEffect(() => { loadCases(); }, [loadCases]);
@@ -116,7 +117,7 @@ export const PayrollAdjustments = () => {
       const next = await payrollAdjustmentApi.listRuns(selectedCaseId) || [];
       setRuns(next);
       setRunId((current) => next.some((item) => item.id === current) ? current : next[0]?.id || null);
-    } catch { setRuns([]); setRunId(null); message.error('Không tải được các lần tính của hồ sơ.'); }
+    } catch (err) { setRuns([]); setRunId(null); message.error(getErrorMessage(err, UI_MESSAGES.payroll.loadAdjustmentRunsFailed)); }
     finally { setDetailLoading(false); }
   }, [message]);
   useEffect(() => { loadRuns(caseId); }, [caseId, loadRuns]);
@@ -130,7 +131,7 @@ export const PayrollAdjustments = () => {
       const next = await payrollAdjustmentApi.getSettlement(selectedRun.id);
       setSettlement(next || null);
       if (next?.direction === 'RECOVER') setEvidence(await payrollAdjustmentApi.listRecoveryEvidence(selectedRun.id) || []);
-    } catch (err) { if (err?.response?.status !== 404) message.error('Không tải được thông tin tất toán của đợt điều chỉnh.'); }
+    } catch (err) { if (err?.response?.status !== 404) message.error(getErrorMessage(err, UI_MESSAGES.payroll.loadAdjustmentSettlementFailed)); }
   }, [message]);
   useEffect(() => { loadSettlement(selectedRun); }, [selectedRun, loadSettlement]);
 
@@ -138,7 +139,7 @@ export const PayrollAdjustments = () => {
   const execute = async (operation, success) => {
     setBusy(true);
     try { await operation(); message.success(success); await refreshDetail(); return true; }
-    catch { message.error('Không thể xử lý đợt điều chỉnh. Vui lòng kiểm tra trạng thái và quyền thao tác.'); return false; }
+    catch (err) { message.error(getErrorMessage(err, UI_MESSAGES.payroll.adjustmentActionFailed)); return false; }
     finally { setBusy(false); }
   };
   const createCase = async (values) => {
@@ -162,8 +163,8 @@ export const PayrollAdjustments = () => {
           label: `Bản lương lần ${item.revisionNumber || 1} · Bản công lần ${item.timesheetRevisionNumber || 1} · ${getPayrollRevisionStatusLabel(item.state)}`,
         })));
       setCalculateOpen(true);
-    } catch {
-      message.error('Không tải được các bản lương so sánh đủ điều kiện.');
+    } catch (err) {
+      message.error(getErrorMessage(err, UI_MESSAGES.payroll.loadComparisonRevisionsFailed));
     } finally {
       setRevisionLoading(false);
     }

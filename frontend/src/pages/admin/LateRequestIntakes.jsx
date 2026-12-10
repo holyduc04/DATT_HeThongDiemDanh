@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, App, Button, Input, Modal, Popconfirm, Table, Tag } from 'antd';
 import { ClipboardCheck, RefreshCw } from 'lucide-react';
 import { lateRequestAdminApi } from '../../api/lateRequestAdminApi';
+import { getErrorMessage, UI_MESSAGES } from '../../api/axiosClient';
 import { useAuth } from '../../context/AuthContext';
 import { getLateRequestStatusLabel, getPayrollAdjustmentSourceLabel, getRequestKindLabel } from '../../utils/displayLabels';
 
@@ -29,7 +30,7 @@ export const LateRequestIntakes = () => {
     setLoading(true);
     setError('');
     try { setRows(await lateRequestAdminApi.list() || []); }
-    catch { setRows([]); setError('Không tải được hồ sơ tiếp nhận trong phạm vi được phân quyền.'); }
+    catch (err) { setRows([]); setError(getErrorMessage(err, UI_MESSAGES.leave.loadLateIntakesFailed)); }
     finally { setLoading(false); }
   }, []);
   useEffect(() => { load(); }, [load]);
@@ -37,7 +38,7 @@ export const LateRequestIntakes = () => {
   const execute = async (id, operation, success) => {
     setBusyId(id);
     try { await operation(); message.success(success); await load(); return true; }
-    catch { message.error('Không thể xử lý hồ sơ tiếp nhận. Vui lòng kiểm tra trạng thái và quyền thao tác.'); return false; }
+    catch (err) { message.error(getErrorMessage(err, UI_MESSAGES.leave.lateIntakeActionFailed)); return false; }
     finally { setBusyId(null); }
   };
   const reject = async () => {
@@ -64,11 +65,11 @@ export const LateRequestIntakes = () => {
     { title: 'Lý do', dataIndex: 'reason', key: 'reason', render: (value) => <span className="block max-w-72 truncate" title={value}>{value || 'Không có lý do'}</span> },
     { title: 'Trạng thái', dataIndex: 'status', key: 'status', render: (value) => <Tag color={value === 'REQUESTED' ? 'processing' : value === 'REJECTED' || value === 'EXPIRED' ? 'error' : 'success'}>{getLateRequestStatusLabel(value)}</Tag> },
     { title: 'Hạn xử lý', dataIndex: 'expiresAt', key: 'expiresAt', render: (value) => formatDate(value, true) },
-    { title: 'Thao tác', key: 'actions', fixed: 'right', render: (_, item) => canProcess && ['REQUESTED', 'AUTHORIZED', 'OPENED'].includes(item.status) ? <div className="flex gap-2">
+    ...(canProcess ? [{ title: 'Thao tác', key: 'actions', fixed: 'right', render: (_, item) => ['REQUESTED', 'AUTHORIZED', 'OPENED'].includes(item.status) ? <div className="flex gap-2">
       {item.status === 'REQUESTED' && <Popconfirm title="Cho phép người lao động nộp đơn muộn theo đúng nội dung hồ sơ?" onConfirm={() => execute(item.id, () => lateRequestAdminApi.authorize(item.id), 'Đã cho phép nộp đơn muộn.')}><Button type="primary" size="small" loading={busyId === item.id}>Cho phép</Button></Popconfirm>}
       {item.status === 'AUTHORIZED' && <Button type="primary" size="small" loading={busyId === item.id} onClick={() => setOpening(item)}>Mở kỳ công</Button>}
       <Button danger size="small" disabled={Boolean(busyId)} onClick={() => setRejecting(item)}>Từ chối</Button>
-    </div> : null },
+    </div> : null }] : []),
   ];
 
   return <div className="space-y-5 pb-12">

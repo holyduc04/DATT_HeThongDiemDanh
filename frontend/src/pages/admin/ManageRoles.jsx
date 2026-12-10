@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { App as AntdApp, Button, Checkbox, Drawer, Form, Input, Popconfirm, Select, Switch, Table, Tag } from 'antd';
 import { Edit2, Plus, RefreshCw, Search, Shield, Trash2 } from 'lucide-react';
 import rbacApi from '../../api/rbacApi';
+import { getErrorMessage, UI_MESSAGES } from '../../api/axiosClient';
+import { useAuth } from '../../context/AuthContext';
 import { AUTHORIZATION_SCOPE_OPTIONS, getPermissionLabel } from '../../utils/displayLabels';
 
 const MODULE_LABELS = {
@@ -46,6 +48,8 @@ const inferDefaultScope = (permissionCode) => {
 
 export const ManageRoles = () => {
   const { message } = AntdApp.useApp();
+  const { hasPermission } = useAuth();
+  const canManageRoles = hasPermission('role:manage');
   const [form] = Form.useForm();
   const [roles, setRoles] = useState([]);
   const [permissions, setPermissions] = useState([]);
@@ -69,8 +73,8 @@ export const ManageRoles = () => {
       const activeRoleCodes = new Set(['ROLE_INTERN', 'ROLE_EMPLOYEE', 'ROLE_STAFF', 'ROLE_MANAGER', 'ROLE_DIRECTOR', 'ROLE_ADMIN']);
       setRoles(Array.isArray(roleData) ? roleData.filter((role) => activeRoleCodes.has(role.roleCode)) : []);
       setPermissions(Array.isArray(permissionData) ? permissionData : []);
-    } catch {
-      setError('Không thể tải vai trò và danh mục quyền. Vui lòng thử lại.');
+    } catch (err) {
+      setError(getErrorMessage(err, UI_MESSAGES.system.loadRolesFailed));
     } finally {
       setLoading(false);
     }
@@ -189,7 +193,7 @@ export const ManageRoles = () => {
       setDrawerOpen(false);
       await load();
     } catch (err) {
-      message.error(err?.response?.data?.message || 'Không thể lưu vai trò. Vui lòng kiểm tra dữ liệu và thử lại.');
+      message.error(getErrorMessage(err, UI_MESSAGES.system.saveRoleFailed));
     } finally {
       setSaving(false);
     }
@@ -201,7 +205,7 @@ export const ManageRoles = () => {
       message.success('Đã xóa vai trò.');
       await load();
     } catch (err) {
-      message.error(err?.response?.data?.message || 'Không thể xóa vai trò này.');
+      message.error(getErrorMessage(err, UI_MESSAGES.system.deleteRoleFailed));
     }
   };
 
@@ -219,7 +223,7 @@ export const ManageRoles = () => {
         </div>
         <div className="flex gap-2">
           <Button icon={<RefreshCw size={15} />} onClick={load} loading={loading}>Làm mới</Button>
-          <Button type="primary" icon={<Plus size={15} />} onClick={openCreate}>Thêm vai trò</Button>
+          {canManageRoles && <Button type="primary" icon={<Plus size={15} />} onClick={openCreate}>Thêm vai trò</Button>}
         </div>
       </div>
 
@@ -263,7 +267,7 @@ export const ManageRoles = () => {
                 </button>
               ),
             },
-            {
+            ...(canManageRoles ? [{
               title: 'Thao tác',
               width: 180,
               render: (_, role) => (
@@ -286,7 +290,7 @@ export const ManageRoles = () => {
                   )}
                 </div>
               ),
-            },
+            }] : []),
           ]}
         />
       </div>
@@ -304,8 +308,8 @@ export const ManageRoles = () => {
         destroyOnClose
         extra={
           <div className="flex gap-2">
-            <Button onClick={() => setDrawerOpen(false)}>Hủy</Button>
-            <Button type="primary" loading={saving} onClick={() => form.submit()}>Lưu thay đổi</Button>
+            <Button onClick={() => setDrawerOpen(false)}>{canManageRoles ? 'Hủy' : 'Đóng'}</Button>
+            {canManageRoles && <Button type="primary" loading={saving} onClick={() => form.submit()}>Lưu thay đổi</Button>}
           </div>
         }
       >

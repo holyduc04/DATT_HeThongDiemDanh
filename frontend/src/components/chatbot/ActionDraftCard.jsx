@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Calendar, Clock, CheckCircle2, AlertTriangle, Users, Loader2, ArrowRight } from 'lucide-react';
 import { chatbotApi } from '../../api/chatbotApi';
+import { getErrorMessage, UI_MESSAGES } from '../../api/axiosClient';
 
 export const ActionDraftCard = ({ draft, onSubmitted }) => {
   const [submitting, setSubmitting] = useState(false);
@@ -34,7 +35,7 @@ export const ActionDraftCard = ({ draft, onSubmitted }) => {
     } catch (err) {
       setResult({
         success: false,
-        message: err?.response?.data?.message || 'Có lỗi xảy ra khi gửi yêu cầu. Vui lòng thử lại.',
+        message: getErrorMessage(err, UI_MESSAGES.chatbot.draftExecuteFailed),
       });
     } finally {
       setSubmitting(false);

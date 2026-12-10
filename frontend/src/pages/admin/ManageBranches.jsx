@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { branchApi } from '../../api/branchApi';
+import { getErrorMessage, UI_MESSAGES } from '../../api/axiosClient';
 import { organizationApi } from '../../api/organizationApi';
 import {
   Building2,
@@ -362,7 +363,7 @@ export const ManageBranches = () => {
         setCatalogDepartments(catalog?.departments || []);
       }
     } catch (err) {
-      message.error(err.message || 'Không thể tải danh sách chi nhánh!');
+      message.error(getErrorMessage(err, UI_MESSAGES.organization.loadBranchesFailed));
     } finally {
       setLoading(false);
     }
@@ -663,7 +664,7 @@ export const ManageBranches = () => {
       setModalOpen(false);
       loadBranches();
     } catch (err) {
-      message.error(err.message || 'Lưu thông tin chi nhánh thất bại!');
+      message.error(getErrorMessage(err, UI_MESSAGES.organization.saveBranchFailed));
     } finally {
       setSubmitting(false);
     }
@@ -676,7 +677,7 @@ export const ManageBranches = () => {
       message.success('Đã ngừng hoạt động chi nhánh thành công!');
       loadBranches();
     } catch (err) {
-      message.error(err.message || 'Không thể thực hiện thao tác ngừng hoạt động chi nhánh!');
+      message.error(getErrorMessage(err, UI_MESSAGES.organization.deleteBranchFailed));
     }
   };
 
@@ -695,7 +696,7 @@ export const ManageBranches = () => {
       const depts = await branchApi.getBranchDepartments(branch.id);
       setSelectedBranchDepts(depts || []);
     } catch (err) {
-      message.error('Không thể tải danh sách phòng ban của chi nhánh!');
+      message.error(getErrorMessage(err, UI_MESSAGES.organization.loadBranchDeptsFailed));
     } finally {
       setLoadingDepts(false);
     }

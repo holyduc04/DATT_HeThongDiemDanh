@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { leaveApi } from '../../api/leaveApi';
+import { getErrorMessage } from '../../api/axiosClient';
 import { shiftApi } from '../../api/shiftApi';
 import { scheduleApi } from '../../api/scheduleApi';
 import { reportApi } from '../../api/reportApi';
@@ -74,8 +75,8 @@ export const EmployeeLeaves = () => {
       await leaveApi.acceptShiftSwap(id);
       message.success('Đã xác nhận đổi ca.');
       await loadData();
-    } catch {
-      message.error('Không thể xác nhận đổi ca. Vui lòng thử lại.');
+    } catch (err) {
+      message.error(getErrorMessage(err, 'Không thể xác nhận đổi ca.'));
     } finally {
       setSubmitting(false);
     }
@@ -93,8 +94,8 @@ export const EmployeeLeaves = () => {
       setPeerRejectId(null);
       setPeerRejectReason('');
       await loadData();
-    } catch {
-      message.error('Không thể phản hồi đề nghị đổi ca. Vui lòng thử lại.');
+    } catch (err) {
+      message.error(getErrorMessage(err, 'Không thể phản hồi đề nghị đổi ca.'));
     } finally {
       setSubmitting(false);
     }
@@ -185,9 +186,10 @@ export const EmployeeLeaves = () => {
       if ([lRes, sRes, scRes, cRes, hRes].some((result) => result.status === 'rejected')) {
         setLoadError('Một số dữ liệu chưa tải được. Vui lòng thử lại.');
       }
-    } catch {
-      setLoadError('Không thể tải danh sách đơn từ. Vui lòng kiểm tra kết nối và thử lại.');
-      message.error('Không thể tải danh sách đơn từ!');
+    } catch (err) {
+      const msg = getErrorMessage(err, 'Không thể tải danh sách đơn từ.');
+      setLoadError(msg);
+      message.error(msg);
     } finally {
       setLoading(false);
     }
@@ -211,8 +213,8 @@ export const EmployeeLeaves = () => {
       setLeaveModalOpen(false);
       leaveForm.resetFields();
       loadData();
-    } catch {
-      message.error('Không thể gửi đơn. Vui lòng kiểm tra thời gian, nội dung và thử lại.');
+    } catch (err) {
+      message.error(getErrorMessage(err, 'Không thể gửi đơn xin nghỉ.'));
     } finally {
       setSubmitting(false);
     }
@@ -234,8 +236,8 @@ export const EmployeeLeaves = () => {
     } catch (err) {
       const status = err?.response?.status;
       message.error([409, 423].includes(status)
-        ? 'Kỳ công đã khóa hoặc đơn đã đổi trạng thái. Vui lòng tải lại danh sách.'
-        : 'Không thể hủy đơn này. Vui lòng kiểm tra trạng thái rồi thử lại.');
+        ? getErrorMessage(err, 'Kỳ công đã khóa hoặc đơn đã đổi trạng thái. Vui lòng tải lại danh sách.')
+        : getErrorMessage(err, 'Không thể hủy đơn này.'));
     } finally {
       setSubmitting(false);
     }
@@ -257,7 +259,7 @@ export const EmployeeLeaves = () => {
           message.success('Đã ghi nhận xác nhận của bạn. Đơn tiếp tục chờ xét duyệt.');
           await loadData();
         } catch (err) {
-          message.error('Không thể xác nhận phương án nghỉ không hưởng lương. Vui lòng tải lại đơn và thử lại.');
+          message.error(getErrorMessage(err, 'Không thể xác nhận phương án nghỉ không hưởng lương.'));
           throw err;
         }
       },
@@ -289,8 +291,8 @@ export const EmployeeLeaves = () => {
       setOtModalOpen(false);
       otForm.resetFields();
       await loadData();
-    } catch {
-      message.error('Không thể gửi đăng ký làm thêm giờ. Vui lòng kiểm tra ca và chính sách áp dụng.');
+    } catch (err) {
+      message.error(getErrorMessage(err, 'Không thể gửi đăng ký làm thêm giờ.'));
     } finally {
       setSubmitting(false);
     }
@@ -321,8 +323,8 @@ export const EmployeeLeaves = () => {
       setShiftModalOpen(false);
       shiftForm.resetFields();
       loadData();
-    } catch {
-      message.error('Không thể gửi yêu cầu đổi ca. Vui lòng kiểm tra ca, đồng nghiệp và thử lại.');
+    } catch (err) {
+      message.error(getErrorMessage(err, 'Không thể gửi yêu cầu đổi ca.'));
     } finally {
       setSubmitting(false);
     }
@@ -349,8 +351,8 @@ export const EmployeeLeaves = () => {
       setCorrectionModalOpen(false);
       correctionForm.resetFields();
       loadData();
-    } catch {
-      message.error('Không thể gửi giải trình. Vui lòng kiểm tra bản chấm công và thử lại.');
+    } catch (err) {
+      message.error(getErrorMessage(err, 'Không thể gửi đơn giải trình công.'));
     } finally {
       setSubmitting(false);
     }
@@ -729,7 +731,7 @@ export const EmployeeLeaves = () => {
           </Form.Item>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setOtModalOpen(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold">Hủy</button>
-            <button type="submit" disabled={submitting || otSchedules.length === 0} className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">Gửi đăng ký</button>
+            {otSchedules.length > 0 && <button type="submit" disabled={submitting} className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">Gửi đăng ký</button>}
           </div>
         </Form>
       </Modal>
@@ -759,8 +761,8 @@ export const EmployeeLeaves = () => {
                 const schedules = await scheduleApi.getSchedules(day, day);
                 setCurrentSchedules(Array.isArray(schedules)
                   ? schedules.filter((item) => String(item.userId) === String(user?.id)) : []);
-              } catch {
-                message.error('Không tải được ca đã phân công cho ngày này.');
+              } catch (err) {
+                message.error(getErrorMessage(err, 'Không tải được ca đã phân công cho ngày này.'));
               }
             }} />
           </Form.Item>

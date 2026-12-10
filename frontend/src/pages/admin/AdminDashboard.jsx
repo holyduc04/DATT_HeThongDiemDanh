@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { reportApi } from '../../api/reportApi';
 import { userApi } from '../../api/userApi';
 import { attendanceApi } from '../../api/attendanceApi';
+import { getErrorMessage, UI_MESSAGES } from '../../api/axiosClient';
 import {
   LayoutDashboard,
   Users,
@@ -95,7 +96,7 @@ export const AdminDashboard = () => {
       link.remove();
       message.success('Đã tải xuống file báo cáo chấm công!');
     } catch (err) {
-      message.error('Không thể xuất báo cáo!');
+      message.error(getErrorMessage(err, UI_MESSAGES.attendance.exportFailed));
     } finally {
       setExporting(false);
     }
@@ -108,7 +109,7 @@ export const AdminDashboard = () => {
       message.success('Đã ghi nhận check-out thủ công thành công!');
       loadDashboard();
     } catch (err) {
-      message.error(err.response?.data?.message || (typeof err.response?.data === 'string' ? err.response?.data : null) || 'Không thể check-out thủ công!');
+      message.error(getErrorMessage(err, UI_MESSAGES.attendance.manualCheckoutFailed));
     }
   };
 

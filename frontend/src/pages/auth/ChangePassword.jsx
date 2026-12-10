@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { getLandingPath } from '../../utils/navigation';
 import { authApi } from '../../api/authApi';
+import { getErrorMessage } from '../../api/axiosClient';
 import { KeyRound, Lock, AlertCircle, CheckCircle2, ShieldAlert } from 'lucide-react';
 
 export const ChangePassword = () => {
@@ -41,7 +42,7 @@ export const ChangePassword = () => {
         navigate(getLandingPath(nextPermissions, nextRoles));
       }, 1500);
     } catch (err) {
-      setErrorMsg(err.response?.data?.message || (typeof err.response?.data === 'string' ? err.response?.data : null) || 'Đổi mật khẩu thất bại. Vui lòng kiểm tra lại mật khẩu hiện tại!');
+      setErrorMsg(getErrorMessage(err, 'Đổi mật khẩu thất bại.'));
     } finally {
       setLoading(false);
     }

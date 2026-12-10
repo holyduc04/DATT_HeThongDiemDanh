@@ -3,6 +3,7 @@ import { App as AntdApp, Input, Modal, Popconfirm, Select } from 'antd';
 import { AlertTriangle, CheckCircle2, RefreshCw, RotateCcw, ShieldAlert, XCircle } from 'lucide-react';
 import dayjs from 'dayjs';
 import { attendanceApi } from '../../api/attendanceApi';
+import { getErrorMessage, UI_MESSAGES } from '../../api/axiosClient';
 import {
   getFaceEventTypeLabel,
   getFaceReviewActionLabel,
@@ -62,9 +63,9 @@ export const VerificationQueuePanel = ({ date, canReadQueue, canReviewQueue, onA
       }
       const data = await attendanceApi.getAdminVerificationJobs(params);
       setJobs(Array.isArray(data) ? data : []);
-    } catch {
+    } catch (err) {
       setJobs([]);
-      setError('Không thể tải hàng đợi xác thực khuôn mặt.');
+      setError(getErrorMessage(err, UI_MESSAGES.attendance.loadQueueFailed));
     } finally {
       setLoading(false);
     }
@@ -83,7 +84,7 @@ export const VerificationQueuePanel = ({ date, canReadQueue, canReviewQueue, onA
       message.success('Đã xếp lại phiên xác thực vào hàng đợi AI.');
       await loadJobs();
     } catch (err) {
-      message.error(err.response?.data?.message || err.message || 'Không thể chạy lại phiên xác thực.');
+      message.error(getErrorMessage(err, UI_MESSAGES.attendance.retryQueueFailed));
     } finally {
       setSubmittingUuid(null);
     }
@@ -119,7 +120,7 @@ export const VerificationQueuePanel = ({ date, canReadQueue, canReviewQueue, onA
       await loadJobs();
       if (onAttendanceMutated) onAttendanceMutated();
     } catch (err) {
-      message.error(err.response?.data?.message || err.message || 'Không thể xử lý phiên xác thực.');
+      message.error(getErrorMessage(err, UI_MESSAGES.attendance.reviewQueueFailed));
     } finally {
       setSubmittingUuid(null);
     }
@@ -320,7 +321,7 @@ export const VerificationQueuePanel = ({ date, canReadQueue, canReviewQueue, onA
             <div className="flex items-start gap-2 rounded-lg border border-red-300 bg-red-50 p-3 text-xs text-red-800">
               <AlertTriangle size={16} className="shrink-0 text-red-600 mt-0.5" />
               <div>
-                <div className="font-semibold">Cảnh báo gian lận từ AI (Anti-Spoofing)</div>
+                <div className="font-semibold">Cảnh báo gian lận từ hệ thống nhận diện</div>
                 <div>
                   Phiên này bị AI đánh dấu giả mạo. Chỉ duyệt thủ công nếu bạn đã kiểm tra ảnh và xác nhận nhân viên có mặt thực tế.
                 </div>

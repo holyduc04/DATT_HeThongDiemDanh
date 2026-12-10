@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useSearchParams, useNavigate, Link } from 'react-router-dom';
 import { authApi } from '../../api/authApi';
+import { getErrorMessage } from '../../api/axiosClient';
 import { Lock, AlertCircle, CheckCircle2, ArrowLeft } from 'lucide-react';
 
 export const ResetPassword = () => {
@@ -19,7 +20,7 @@ export const ResetPassword = () => {
     setErrorMsg('');
 
     if (!token) {
-      setErrorMsg('Mã token không hợp lệ hoặc thiếu!');
+      setErrorMsg('Liên kết đặt lại mật khẩu không hợp lệ hoặc thiếu mã xác nhận!');
       return;
     }
     if (newPassword.length < 8) {
@@ -37,7 +38,7 @@ export const ResetPassword = () => {
       setSuccess(true);
       setTimeout(() => navigate('/login'), 2500);
     } catch (err) {
-      setErrorMsg(err.response?.data?.message || (typeof err.response?.data === 'string' ? err.response?.data : null) || 'Đặt lại mật khẩu thất bại. Token có thể đã hết hạn.');
+      setErrorMsg(getErrorMessage(err, 'Đặt lại mật khẩu thất bại. Liên kết có thể đã hết hạn.'));
     } finally {
       setLoading(false);
     }
