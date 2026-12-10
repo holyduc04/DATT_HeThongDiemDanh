@@ -72,14 +72,17 @@ public class CheckInController {
     @PostMapping("/face-check-in")
     public ResponseEntity<ApiResponse<Map<String, Object>>> checkInWithFace(
             @RequestHeader(value = "X-Idempotency-Key", required = false) String idempotencyKey,
-            @RequestBody Map<String, Object> payload) {
+            @RequestBody Map<String, Object> payload,
+            jakarta.servlet.http.HttpServletRequest request) {
+        String clientIp = extractClientIp(request);
         if (verifyAsyncEnabled && attendanceIntakeService != null) {
             User currentUser = authenticatedUserService.getCurrentUser();
             Map<String, String> gps = extractGps(payload);
             Long shiftId = payload.get("shiftId") == null ? null : Long.valueOf(payload.get("shiftId").toString());
             var accepted = attendanceIntakeService.intake(
                     currentUser, AttendanceLogEventType.CHECK_IN, shiftId, extractFrames(payload),
-                    parseCoordinate(gps.get("lat")), parseCoordinate(gps.get("lng")), idempotencyKey);
+                    parseCoordinate(gps.get("lat")), parseCoordinate(gps.get("lng")),
+                    parseCoordinate(gps.get("accuracy")), idempotencyKey, clientIp);
             Map<String, Object> data = new HashMap<>();
             data.put("jobUuid", accepted.jobUuid());
             data.put("status", accepted.status());
@@ -88,13 +91,13 @@ public class CheckInController {
             return ResponseEntity.status(org.springframework.http.HttpStatus.ACCEPTED)
                     .body(ApiResponse.success(accepted.message(), data));
         }
+        User user = authenticatedUserService.getCurrentUser();
         Map<String, String> gps = extractGps(payload);
-        String gpsError = locationService.validateGps(gps, "Check-in");
+        String gpsError = validateLocationForUser(user, gps, clientIp, "Check-in");
         if (gpsError != null) {
             throw new AppException(ErrorCode.OUT_OF_GEOFENCE, gpsError);
         }
 
-        User user = authenticatedUserService.getCurrentUser();
         List<String> frames = extractFrames(payload);
         if (frames.isEmpty()) {
             throw new AppException(ErrorCode.FACE_IMAGE_MISSING);
@@ -105,18 +108,22 @@ public class CheckInController {
 
         try {
             // Guard kiểm tra State Machine hợp lệ trước khi gọi AI và cập nhật DB
-            com.attendance.module.attendance.statemachine.AttendanceContext attendanceContext = attendanceStateFactory.createContextForUser(user);
+            com.attendance.module.attendance.statemachine.AttendanceContext attendanceContext = attendanceStateFactory
+                    .createContextForUser(user);
             if (!attendanceContext.getCurrentState().canCheckIn()) {
                 throw new AppException(
                         ErrorCode.INVALID_ATTENDANCE_STATE,
-                        String.format("Không thể Check-in! Trạng thái hiện tại: %s", attendanceContext.getCurrentState().getLifecycleState().getDescription())
-                );
+                        String.format("Không thể Check-in! Trạng thái hiện tại: %s",
+                                attendanceContext.getCurrentState().getLifecycleState().getDescription()));
             }
 
             java.sql.Date today = new java.sql.Date(System.currentTimeMillis());
             Long shiftId = payload.get("shiftId") == null ? null : Long.valueOf(payload.get("shiftId").toString());
-            com.attendance.module.schedule.model.Shift shift = attendanceService.getScheduledShift(user, today, shiftId);
-            Optional<Attendance> optAtt = attendanceRepository.findByUserIdAndDateAndShiftId(user.getId(), today, shift.getId());
+            com.attendance.module.schedule.model.Shift shift = attendanceService.getScheduledShift(user, today,
+                    shiftId);
+            attendanceService.assertWithinCheckInWindow(shift, user, LocalDateTime.now(), today);
+            Optional<Attendance> optAtt = attendanceRepository.findByUserIdAndDateAndShiftId(user.getId(), today,
+                    shift.getId());
             if (optAtt.isPresent() && optAtt.get().getStatus() != com.attendance.enums.AttendanceStatus.REJECTED) {
                 throw new AppException(ErrorCode.INVALID_ATTENDANCE_STATE,
                         "Ca này đã có bản ghi chấm công hoặc đơn từ xa đang chờ duyệt.");
@@ -147,7 +154,8 @@ public class CheckInController {
 
             // Async snapshot upload - non-blocking for client response (<100ms)
             if (framesResult.bestFrame != null && savedAtt != null) {
-                attendanceService.uploadAndAttachSnapshotAsync(savedAtt.getId(), false, framesResult.bestFrame, user.getId());
+                attendanceService.uploadAndAttachSnapshotAsync(savedAtt.getId(), false, framesResult.bestFrame,
+                        user.getId());
             }
 
             Map<String, Object> responseData = new HashMap<>();
@@ -167,14 +175,17 @@ public class CheckInController {
     @PostMapping("/face-check-out")
     public ResponseEntity<ApiResponse<Map<String, Object>>> checkOutWithFace(
             @RequestHeader(value = "X-Idempotency-Key", required = false) String idempotencyKey,
-            @RequestBody Map<String, Object> payload) {
+            @RequestBody Map<String, Object> payload,
+            jakarta.servlet.http.HttpServletRequest request) {
+        String clientIp = extractClientIp(request);
         if (verifyAsyncEnabled && attendanceIntakeService != null) {
             User currentUser = authenticatedUserService.getCurrentUser();
             Map<String, String> gps = extractGps(payload);
             Long shiftId = payload.get("shiftId") == null ? null : Long.valueOf(payload.get("shiftId").toString());
             var accepted = attendanceIntakeService.intake(
                     currentUser, AttendanceLogEventType.CHECK_OUT, shiftId, extractFrames(payload),
-                    parseCoordinate(gps.get("lat")), parseCoordinate(gps.get("lng")), idempotencyKey);
+                    parseCoordinate(gps.get("lat")), parseCoordinate(gps.get("lng")),
+                    parseCoordinate(gps.get("accuracy")), idempotencyKey, clientIp);
             Map<String, Object> data = new HashMap<>();
             data.put("jobUuid", accepted.jobUuid());
             data.put("status", accepted.status());
@@ -183,13 +194,13 @@ public class CheckInController {
             return ResponseEntity.status(org.springframework.http.HttpStatus.ACCEPTED)
                     .body(ApiResponse.success(accepted.message(), data));
         }
+        User user = authenticatedUserService.getCurrentUser();
         Map<String, String> gpsOut = extractGps(payload);
-        String gpsError = locationService.validateGps(gpsOut, "Check-out");
+        String gpsError = validateLocationForUser(user, gpsOut, clientIp, "Check-out");
         if (gpsError != null) {
             throw new AppException(ErrorCode.OUT_OF_GEOFENCE, gpsError);
         }
 
-        User user = authenticatedUserService.getCurrentUser();
         List<String> frames = extractFrames(payload);
         if (frames.isEmpty()) {
             throw new AppException(ErrorCode.FACE_IMAGE_MISSING);
@@ -200,12 +211,13 @@ public class CheckInController {
 
         try {
             // Guard kiểm tra State Machine hợp lệ trước khi gọi AI và cập nhật DB
-            com.attendance.module.attendance.statemachine.AttendanceContext attendanceContext = attendanceStateFactory.createContextForUser(user);
+            com.attendance.module.attendance.statemachine.AttendanceContext attendanceContext = attendanceStateFactory
+                    .createContextForUser(user);
             if (!attendanceContext.getCurrentState().canCheckOut()) {
                 throw new AppException(
                         ErrorCode.INVALID_ATTENDANCE_STATE,
-                        String.format("Không thể Check-out! Trạng thái hiện tại: %s", attendanceContext.getCurrentState().getLifecycleState().getDescription())
-                );
+                        String.format("Không thể Check-out! Trạng thái hiện tại: %s",
+                                attendanceContext.getCurrentState().getLifecycleState().getDescription()));
             }
 
             List<Double> knownEncoding = objectMapper.readValue(
@@ -228,7 +240,8 @@ public class CheckInController {
 
             // Async snapshot upload - non-blocking
             if (framesResult.bestFrame != null && savedAtt != null) {
-                attendanceService.uploadAndAttachSnapshotAsync(savedAtt.getId(), true, framesResult.bestFrame, user.getId());
+                attendanceService.uploadAndAttachSnapshotAsync(savedAtt.getId(), true, framesResult.bestFrame,
+                        user.getId());
             }
 
             int totalMinutes = savedAtt.getWorkedMinutes() != null ? savedAtt.getWorkedMinutes() : 0;
@@ -276,18 +289,39 @@ public class CheckInController {
         User user = authenticatedUserService.getCurrentUser();
 
         // Cố gắng tìm ca chưa check-out (có thể là ca đêm bắt đầu từ hôm qua)
-        com.attendance.module.attendance.statemachine.AttendanceContext attendanceContext = attendanceStateFactory.createContextForUser(user);
-        com.attendance.module.attendance.statemachine.AttendanceState currentState = attendanceContext.getCurrentState();
+        com.attendance.module.attendance.statemachine.AttendanceContext attendanceContext = attendanceStateFactory
+                .createContextForUser(user);
+        com.attendance.module.attendance.statemachine.AttendanceState currentState = attendanceContext
+                .getCurrentState();
         // The current shift may be awaiting check-in even when an earlier split shift
         // on the same day is already completed.
         Optional<Attendance> attendanceOpt = Optional.ofNullable(attendanceContext.getAttendance());
 
         Map<String, Object> statusMap = new HashMap<>();
+        java.time.format.DateTimeFormatter timeFmt = java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss");
+        java.time.format.DateTimeFormatter hmFmt = java.time.format.DateTimeFormatter.ofPattern("HH:mm");
         if (attendanceOpt.isPresent()) {
             Attendance att = attendanceOpt.get();
             statusMap.put("checkedIn", att.getCheckInTime() != null);
             statusMap.put("checkedOut", att.getCheckOutTime() != null);
             statusMap.put("status", att.getStatus());
+            if (att.getCheckInTime() != null) {
+                statusMap.put("checkInTime",
+                        new Timestamp(att.getCheckInTime().getTime()).toLocalDateTime().format(timeFmt));
+            }
+            if (att.getCheckOutTime() != null) {
+                statusMap.put("checkOutTime",
+                        new Timestamp(att.getCheckOutTime().getTime()).toLocalDateTime().format(timeFmt));
+            }
+            if (att.getShift() != null) {
+                statusMap.put("shiftName", att.getShift().getShiftName());
+                if (att.getShift().getStartTime() != null) {
+                    statusMap.put("shiftStartTime", att.getShift().getStartTime().format(hmFmt));
+                }
+                if (att.getShift().getEndTime() != null) {
+                    statusMap.put("shiftEndTime", att.getShift().getEndTime().format(hmFmt));
+                }
+            }
         } else {
             statusMap.put("checkedIn", false);
             statusMap.put("checkedOut", false);
@@ -295,10 +329,35 @@ public class CheckInController {
         }
 
         // Bổ sung State Machine Lifecycle State đồng bộ trực tiếp với Frontend
+        boolean canCheckIn = currentState.canCheckIn();
+        boolean outsideShiftWindow = false;
+        String outsideShiftMessage = null;
+        if (canCheckIn) {
+            AttendanceService.CheckInWindowStatus window = attendanceService.evaluateTodayCheckInWindow(user,
+                    LocalDateTime.now());
+            outsideShiftWindow = window.outsideShiftWindow();
+            outsideShiftMessage = window.message();
+            if (outsideShiftWindow) {
+                canCheckIn = false;
+            }
+            if (window.referenceShift() != null && !statusMap.containsKey("shiftName")) {
+                statusMap.put("shiftName", window.referenceShift().getShiftName());
+                if (window.referenceShift().getStartTime() != null) {
+                    statusMap.put("shiftStartTime", window.referenceShift().getStartTime().format(hmFmt));
+                }
+                if (window.referenceShift().getEndTime() != null) {
+                    statusMap.put("shiftEndTime", window.referenceShift().getEndTime().format(hmFmt));
+                }
+            }
+        }
         statusMap.put("lifecycleState", currentState.getLifecycleState().getCode());
-        statusMap.put("canCheckIn", currentState.canCheckIn());
+        statusMap.put("canCheckIn", canCheckIn);
         statusMap.put("canCheckOut", currentState.canCheckOut());
         statusMap.put("canSubmitRemote", currentState.canSubmitRemote());
+        statusMap.put("outsideShiftWindow", outsideShiftWindow);
+        if (outsideShiftMessage != null) {
+            statusMap.put("outsideShiftMessage", outsideShiftMessage);
+        }
 
         statusMap.put("department", user.getDepartment() != null ? user.getDepartment() : "Chưa xếp phòng");
         statusMap.put("avatar", user.getAvatarPath());
@@ -315,7 +374,8 @@ public class CheckInController {
         }
 
         if (att.getUser() == null || !dataScopeService.canAccessUser(att.getUser().getId())) {
-            throw new AppException(ErrorCode.UNAUTHORIZED, "Bạn không có quyền check-out thủ công ngoài phòng ban của mình!");
+            throw new AppException(ErrorCode.UNAUTHORIZED,
+                    "Bạn không có quyền check-out thủ công ngoài phòng ban của mình!");
         }
 
         if (att.getCheckOutTime() != null) {
@@ -350,7 +410,8 @@ public class CheckInController {
                 .entityName("Attendance")
                 .entityId(att.getId())
                 .performedByUserId(operator.getId())
-                .performedByLabel(operator.getEmail() != null && !operator.getEmail().isBlank() ? operator.getEmail() : "SYSTEM")
+                .performedByLabel(
+                        operator.getEmail() != null && !operator.getEmail().isBlank() ? operator.getEmail() : "SYSTEM")
                 .oldValues(AuditLog.normalizeJsonValue(oldValues))
                 .newValues(AuditLog.normalizeJsonValue(describeAttendance(att)))
                 .build();
@@ -370,13 +431,42 @@ public class CheckInController {
         }
     }
 
-    /** Trích lat/lng từ payload Object để gọi validateGps (giữ nguyên LocationService). */
+    /**
+     * Trích lat/lng từ payload Object để gọi validateGps (giữ nguyên
+     * LocationService).
+     */
+    private String validateLocationForUser(User user, Map<String, String> gps, String clientIp, String actionName) {
+        if (user != null
+                && user.getBranch() != null
+                && user.getBranch().getLatitude() != null
+                && user.getBranch().getLongitude() != null) {
+            return locationService.validateBranchLocation(user.getBranch(), gps, clientIp, actionName);
+        }
+        return locationService.validateGps(gps, actionName);
+    }
+
+    private String extractClientIp(jakarta.servlet.http.HttpServletRequest request) {
+        if (request == null) {
+            return null;
+        }
+        String forwarded = request.getHeader("X-Forwarded-For");
+        if (forwarded != null && !forwarded.isBlank()) {
+            return forwarded.split(",")[0].trim();
+        }
+        return request.getRemoteAddr();
+    }
+
     private Map<String, String> extractGps(Map<String, Object> payload) {
         Map<String, String> gps = new HashMap<>();
         Object lat = payload.get("lat") != null ? payload.get("lat") : payload.get("latitude");
         Object lng = payload.get("lng") != null ? payload.get("lng") : payload.get("longitude");
-        if (lat != null) gps.put("lat", lat.toString());
-        if (lng != null) gps.put("lng", lng.toString());
+        Object acc = payload.get("accuracy");
+        if (lat != null)
+            gps.put("lat", lat.toString());
+        if (lng != null)
+            gps.put("lng", lng.toString());
+        if (acc != null)
+            gps.put("accuracy", acc.toString());
         return gps;
     }
 
@@ -400,12 +490,15 @@ public class CheckInController {
         if (f instanceof List) {
             List<String> out = new ArrayList<>();
             for (Object o : (List<?>) f) {
-                if (o != null && !o.toString().isEmpty()) out.add(o.toString());
+                if (o != null && !o.toString().isEmpty())
+                    out.add(o.toString());
             }
-            if (!out.isEmpty()) return out;
+            if (!out.isEmpty())
+                return out;
         }
         Object single = payload.get("image_base64");
-        if (single != null && !single.toString().isEmpty()) return List.of(single.toString());
+        if (single != null && !single.toString().isEmpty())
+            return List.of(single.toString());
         return List.of();
     }
 
@@ -429,17 +522,18 @@ public class CheckInController {
         }
 
         // Chạy song song frame 0 và frame 1 để giảm 50% thời gian chờ
-        java.util.concurrent.CompletableFuture<FaceVerifyResult> f0 =
-                java.util.concurrent.CompletableFuture.supplyAsync(() -> faceAiClient.verifySinglePass(frames.get(0), knownEncoding));
-        java.util.concurrent.CompletableFuture<FaceVerifyResult> f1 =
-                java.util.concurrent.CompletableFuture.supplyAsync(() -> faceAiClient.verifySinglePass(frames.get(1), knownEncoding));
+        java.util.concurrent.CompletableFuture<FaceVerifyResult> f0 = java.util.concurrent.CompletableFuture
+                .supplyAsync(() -> faceAiClient.verifySinglePass(frames.get(0), knownEncoding));
+        java.util.concurrent.CompletableFuture<FaceVerifyResult> f1 = java.util.concurrent.CompletableFuture
+                .supplyAsync(() -> faceAiClient.verifySinglePass(frames.get(1), knownEncoding));
 
         try {
             FaceVerifyResult r0 = f0.get();
             FaceVerifyResult r1 = f1.get();
 
             int match = (r0 == FaceVerifyResult.MATCH ? 1 : 0) + (r1 == FaceVerifyResult.MATCH ? 1 : 0);
-            String firstMatchFrame = r0 == FaceVerifyResult.MATCH ? frames.get(0) : (r1 == FaceVerifyResult.MATCH ? frames.get(1) : null);
+            String firstMatchFrame = r0 == FaceVerifyResult.MATCH ? frames.get(0)
+                    : (r1 == FaceVerifyResult.MATCH ? frames.get(1) : null);
             FaceVerifyResult firstFailure = r0 != FaceVerifyResult.MATCH ? r0 : r1;
 
             FaceVerifyResult r2 = null;
@@ -447,7 +541,8 @@ public class CheckInController {
                 r2 = faceAiClient.verifySinglePass(frames.get(2), knownEncoding);
                 if (r2 == FaceVerifyResult.MATCH) {
                     match++;
-                    if (firstMatchFrame == null) firstMatchFrame = frames.get(2);
+                    if (firstMatchFrame == null)
+                        firstMatchFrame = frames.get(2);
                 } else if (firstFailure == FaceVerifyResult.MATCH) {
                     firstFailure = r2;
                 } else if (firstFailure == FaceVerifyResult.MISMATCH && r2 != FaceVerifyResult.MISMATCH) {
@@ -488,17 +583,22 @@ public class CheckInController {
     private void throwFaceErrorException(FaceVerifyResult result) {
         switch (result) {
             case NO_FACE:
-                throw new AppException(ErrorCode.FACE_NOT_DETECTED, "Không tìm thấy khuôn mặt trong ảnh! Vui lòng đưa mặt vào khung, đủ sáng rồi thử lại.");
+                throw new AppException(ErrorCode.FACE_NOT_DETECTED,
+                        "Không tìm thấy khuôn mặt trong ảnh! Vui lòng đưa mặt vào khung, đủ sáng rồi thử lại.");
             case MULTI_FACE:
-                throw new AppException(ErrorCode.MULTIPLE_FACES_DETECTED, "Ảnh có nhiều hơn 1 khuôn mặt! Vui lòng chỉ để 1 người trong khung rồi thử lại.");
+                throw new AppException(ErrorCode.MULTIPLE_FACES_DETECTED,
+                        "Ảnh có nhiều hơn 1 khuôn mặt! Vui lòng chỉ để 1 người trong khung rồi thử lại.");
             case OCCLUDED:
-                throw new AppException(ErrorCode.FACE_NOT_DETECTED, "Không đủ vùng mặt để xác thực. Vui lòng tháo khẩu trang hoặc kính che mắt, đưa mặt vào khung hình rồi thử lại.");
+                throw new AppException(ErrorCode.FACE_NOT_DETECTED,
+                        "Không đủ vùng mặt để xác thực. Vui lòng tháo khẩu trang hoặc kính che mắt, đưa mặt vào khung hình rồi thử lại.");
             case SPOOF:
-                throw new AppException(ErrorCode.FACE_SPOOF_DETECTED, "Phát hiện ảnh/video giả mạo! Vui lòng đưa mặt thật trước camera rồi thử lại.");
+                throw new AppException(ErrorCode.FACE_SPOOF_DETECTED,
+                        "Phát hiện ảnh/video giả mạo! Vui lòng đưa mặt thật trước camera rồi thử lại.");
             case MISMATCH:
                 throw new AppException(ErrorCode.FACE_NOT_MATCH, "Khuôn mặt không khớp với hồ sơ đăng ký!");
             case AI_DOWN:
-                throw new AppException(ErrorCode.AI_SERVICE_UNAVAILABLE, "Hệ thống nhận diện đang bận/sự cố, vui lòng thử lại sau hoặc liên hệ quản lý!");
+                throw new AppException(ErrorCode.AI_SERVICE_UNAVAILABLE,
+                        "Hệ thống nhận diện đang bận/sự cố, vui lòng thử lại sau hoặc liên hệ quản lý!");
             default:
                 throw new AppException(ErrorCode.INTERNAL_SERVER_ERROR, "Lỗi xác thực khuôn mặt!");
         }

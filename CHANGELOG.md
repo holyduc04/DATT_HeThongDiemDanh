@@ -4,6 +4,29 @@
 - Bổ sung số liệu nháp theo từng ngày cho mỗi phòng ban trước ngày chốt kỳ; không tạo snapshot hoặc thay đổi luồng khóa và tính lương chính thức.
 
 ---
+2026-12-10 ; Fix - Đồng bộ kiểm tra khung giờ ca (Backend) và hiển thị trạng thái ngoài giờ (Frontend)
+
+#### Mô tả:
+- `core-backend`: chặn check-in ngoài khung giờ ca không có đơn OT `APPROVED` tại API (`ATT_013` cả async/sync) và đồng bộ trạng thái `outsideShiftWindow` / `checkInTime` từ `/api/v1/attendance/check-status`.
+- `frontend`: ẩn camera/nút check-in khi ngoài khung giờ ca và đồng bộ nhãn/banner trạng thái `OUT_TIME` tại `AwaitingCheckInState.jsx`, `InShiftState.jsx`, `EmployeeDashboard.jsx`.
+
+---
+
+2026-12-10 ; Fix - Kiểm tra GPS/IP check-in và check-out theo chi nhánh của nhân viên (IL-122)
+
+#### Mô tả:
+- `core-backend`: sửa `CheckInController`, `AttendanceIntakeService` và `LocationService` để dùng tọa độ, bán kính, chế độ xác thực và dải IP (hỗ trợ CIDR IPv4) của chi nhánh nhân viên đang thuộc về khi check-in/check-out; thêm `LocationServiceTest` và cập nhật `AttendanceIntakeServiceTest`, `issue-log.md` (`IL-122`).
+
+---
+
+2026-12-10 ; Feat - Bổ sung cập nhật ảnh hồ sơ, khuôn mặt 512-D và ngày sinh cho nhân viên hiện có
+
+#### Mô tả:
+- `core-backend`: bổ sung `POST /api/v1/admin/face/users/{id}` (quyền `face:manage` + kiểm tra scope) và hỗ trợ `avatarBase64` trong `PUT /api/v1/admin/users/{id}` kèm unit test.
+- `frontend`: thêm modal tải ảnh/chụp camera kiểm tra khuôn mặt 512-D (`face:manage`), bổ sung trường Ngày sinh và đổi ảnh trong modal chỉnh sửa nhân viên (`ManageUsers.jsx`, `userApi.js`, `uiMessages.js`).
+
+---
+
 2026-12-10 ; Feat - Bổ sung xác nhận rủi ro khi khóa kỳ công chưa đủ xác nhận phòng ban
 
 #### Mô tả:

@@ -5,6 +5,24 @@
 - `Timesheets.jsx` hiển thị bảng chi tiết ngày trong hộp số liệu nháp, tách biệt snapshot đã khóa và nguồn tính lương chính thức.
 
 ---
+2026-12-10 ; Fix - Đồng bộ giao diện trạng thái chấm công ngoài giờ (`OUT_TIME` / ngoài khung giờ ca)
+
+#### Mô tả:
+- `AwaitingCheckInState.jsx`: ẩn camera và nút Check-in khi `outsideShiftWindow = true`, hiển thị thông báo rõ ràng từ backend và nút làm mới trạng thái.
+- `InShiftState.jsx`: phân biệt `status === 'OUT_TIME'` với trạng thái trong ca, hiển thị banner cảnh báo *"Đã ghi nhận chấm công ngoài giờ làm việc — Không tính công thường"* và nút *"Xác thực Kết thúc (Ngoài giờ)"* thay vì ghi *"Check-in Vào Ca"* / *"Đang tính công"*.
+- `EmployeeDashboard.jsx`: hiển thị badge `Ngoài giờ làm việc` khi ngoài khung giờ ca hoặc đang mở bản ghi `OUT_TIME`, không hiển thị nhầm thành *"Đã vào ca"*.
+
+---
+
+2026-12-10 ; Feat - Thêm tính năng cập nhật ảnh hồ sơ & sửa ngày sinh nhân viên trong Quản lý Hồ sơ Nhân sự
+
+#### Mô tả:
+- `userApi.js`: thêm `updateUserFace(id, avatarBase64)` gọi `POST /admin/face/users/{id}`.
+- `uiMessages.js`: bổ sung thông báo lỗi chuẩn hóa cho thao tác tạo/cập nhật thông tin và trích xuất/cập nhật ảnh khuôn mặt.
+- `ManageUsers.jsx`: bổ sung nút và modal **Cập nhật ảnh hồ sơ & khuôn mặt** (tải ảnh hoặc chụp camera, kiểm tra nhận diện AI 512-D trước khi lưu, hiển thị theo quyền `face:manage`), đồng thời thêm trường **Ngày sinh** và phần đổi ảnh hồ sơ vào modal chỉnh sửa thông tin cá nhân (`user:update`).
+
+---
+
 2026-12-10 ; Feat - Cho phép khóa kỳ công khi phòng ban chưa xác nhận sau khi người khóa xác nhận chịu trách nhiệm
 
 #### Mô tả:

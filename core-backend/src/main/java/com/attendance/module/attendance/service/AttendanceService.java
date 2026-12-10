@@ -78,6 +78,98 @@ public class AttendanceService {
 
     public record AttendanceApplyResult(Attendance attendance, AttendanceLog attendanceLog) {}
 
+    public record CheckInWindowStatus(boolean outsideShiftWindow, String message, Shift referenceShift) {}
+
+    public boolean isOutsideShiftCheckInWindow(Shift shift, User user, LocalDateTime capturedAt, Date workDate) {
+        if (shift == null || shift.getStartTime() == null || shift.getEndTime() == null) {
+            return false;
+        }
+        LocalDateTime effectiveTime = capturedAt != null ? capturedAt : LocalDateTime.now();
+        LocalTime checkInTime = effectiveTime.toLocalTime();
+        LocalTime workingStart = shift.getStartTime();
+        LocalTime workingEnd = shift.getEndTime();
+        boolean isOvernight = workingEnd.isBefore(workingStart);
+        boolean pastShiftEnd = isOvernight
+                ? (checkInTime.isAfter(workingEnd) && checkInTime.isBefore(workingStart))
+                : checkInTime.isAfter(workingEnd);
+        if (!pastShiftEnd) {
+            return false;
+        }
+        if (hasActiveApprovedOvertime(shift, user, workDate, effectiveTime)) {
+            return false;
+        }
+        return true;
+    }
+
+    public void assertWithinCheckInWindow(Shift shift, User user, LocalDateTime capturedAt, Date workDate) {
+        if (isOutsideShiftCheckInWindow(shift, user, capturedAt, workDate)) {
+            throw new AppException(ErrorCode.OUTSIDE_SHIFT_TIME, formatOutsideShiftMessage(shift));
+        }
+    }
+
+    public CheckInWindowStatus evaluateTodayCheckInWindow(User user, LocalDateTime now) {
+        if (user == null || user.getId() == null || userShiftScheduleRepository == null) {
+            return new CheckInWindowStatus(false, null, null);
+        }
+        LocalDateTime effectiveNow = now != null ? now : LocalDateTime.now();
+        Date today = Date.valueOf(effectiveNow.toLocalDate());
+        List<UserShiftSchedule> schedules = userShiftScheduleRepository
+                .findByUserIdAndScheduleDateOrderByShiftStartTimeAsc(user.getId(), today);
+        if (schedules == null || schedules.isEmpty()) {
+            return new CheckInWindowStatus(false, null, null);
+        }
+        List<Attendance> records = attendanceRepository != null
+                ? attendanceRepository.findByUserIdAndDateOrderByCheckInTimeDesc(user.getId(), today)
+                : List.of();
+        List<Shift> pendingShifts = schedules.stream()
+                .map(UserShiftSchedule::getShift)
+                .filter(java.util.Objects::nonNull)
+                .filter(shift -> records.stream().noneMatch(record ->
+                        record.getShift() != null
+                                && java.util.Objects.equals(record.getShift().getId(), shift.getId())
+                                && record.getStatus() != AttendanceStatus.REJECTED))
+                .toList();
+        if (pendingShifts.isEmpty()) {
+            return new CheckInWindowStatus(false, null, null);
+        }
+        for (Shift shift : pendingShifts) {
+            if (!isOutsideShiftCheckInWindow(shift, user, effectiveNow, today)) {
+                return new CheckInWindowStatus(false, null, shift);
+            }
+        }
+        Shift reference = pendingShifts.get(0);
+        return new CheckInWindowStatus(true, formatOutsideShiftMessage(reference), reference);
+    }
+
+    private boolean hasActiveApprovedOvertime(Shift shift, User user, Date workDate, LocalDateTime capturedAt) {
+        if (employeeRequestRepository == null || shift == null || user == null || user.getId() == null || workDate == null) {
+            return false;
+        }
+        for (var request : employeeRequestRepository.findByRequestTypeAndUserIdAndStartDateAndStatus(
+                EmployeeRequestType.OVERTIME, user.getId(), workDate, ApprovalStatus.APPROVED)) {
+            EmployeeRequestPayload.LeavePayload payload = EmployeeRequestPayload.parseLeave(request.getPayloadJson());
+            if (!java.util.Objects.equals(shift.getId(), payload.otShiftId())) {
+                continue;
+            }
+            LocalDateTime otEnd = payload.otEndLocalDateTime();
+            if (otEnd != null && !capturedAt.isAfter(otEnd)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String formatOutsideShiftMessage(Shift shift) {
+        String name = shift != null && shift.getShiftName() != null ? shift.getShiftName() : "ca làm việc";
+        java.time.format.DateTimeFormatter hm = java.time.format.DateTimeFormatter.ofPattern("HH:mm");
+        if (shift != null && shift.getStartTime() != null && shift.getEndTime() != null) {
+            return String.format(
+                    "Ngoài khung giờ làm việc của %s (%s – %s). Hiện không trong thời gian điểm danh của ca làm việc nào.",
+                    name, shift.getStartTime().format(hm), shift.getEndTime().format(hm));
+        }
+        return "Hiện không trong thời gian điểm danh của ca làm việc nào.";
+    }
+
     @Transactional
     public Attendance saveCheckIn(User user, String snapshotPath) {
         return saveCheckIn(user, snapshotPath, null);

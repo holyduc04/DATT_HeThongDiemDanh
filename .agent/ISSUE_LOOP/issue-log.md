@@ -4865,3 +4865,40 @@ s -> { ... } khớp cả hai overload (String, RowCallbackHandler, Object...) v�
 
 ### History
 - 2026-12-10: người dùng báo lệch giữa dữ liệu export kỳ công và quyền xem phòng ban; ghi nhận để điều tra cả FE lẫn BE.
+
+## IL-122 — Check-in / Check-out bỏ qua tọa độ GPS chi nhánh và kiểm tra theo tọa độ mặc định
+
+- Status: Resolved
+- Severity: High
+- Module: core-backend (`attendance`)
+- Tags: `gps`, `geofence`, `branch`, `check-in`, `check-out`
+- First seen: 2026-12-10
+- Last seen: 2026-12-10
+- Recurrence: 0
+- Owner/agent: Antigravity
+
+### Symptom
+- Sau khi cập nhật tọa độ GPS và bán kính của chi nhánh trong màn Quản lý Chi nhánh, nhân viên thuộc chi nhánh đó khi check-in/check-out ngay tại vị trí vừa cập nhật vẫn bị báo lỗi `ATT_008`: `"Check-in thất bại: Bạn đang cách công ty 5249m. Bán kính cho phép là 100.0m."`
+
+### Reproduction
+- Chi nhánh Hà Nội thử nghiệm (`id=8`) đã lưu trong DB `branches` tọa độ `20.979848, 105.780347`, bán kính `100m`, chế độ `GPS_OR_IP`.
+- Khi `nhung.dh@demo.local` thực hiện check-in tại đúng tọa độ này, log container `attendance-core-backend` ghi nhận lỗi `AppException [ATT_008]` báo cách công ty `5250m`.
+- Nguyên nhân đối chiếu code: cả `CheckInController` và `AttendanceIntakeService` đều gọi `locationService.validateGps(...)` thay vì `locationService.validateBranchLocation(user.getBranch(), ...)`, khiến hệ thống luôn tính khoảng cách tới tọa độ mặc định `@Value("${attendance.geofence.lat:21.01839650660064}")`, `@Value("${attendance.geofence.lng:105.80957065556404}")`.
+
+### Root cause
+- Verified: `CheckInController` và `AttendanceIntakeService` gọi hàm kiểm tra GPS đơn chi nhánh mặc định (`validateGps`) và không truyền `user.getBranch()`, `accuracy`, hay `clientIp` vào `LocationService.validateBranchLocation(...)`.
+- Verified: `LocationService.validateBranchLocation` trước đó chỉ so khớp chuỗi IP chính xác (`equalsIgnoreCase`), chưa hỗ trợ dải CIDR IPv4 (ví dụ `192.168.4.0/24` đang lưu trong DB) và chưa thông báo rõ khoảng cách + bán kính chi nhánh.
+
+### Resolution / workaround
+- Cập nhật `LocationService.validateBranchLocation` hỗ trợ kiểm tra CIDR IPv4, fallback an toàn sang `validateGps` khi chi nhánh chưa có tọa độ, và hiển thị rõ khoảng cách đo được cùng bán kính cho phép của đúng chi nhánh đó.
+- Cập nhật `AttendanceIntakeService.intake(...)` và `CheckInController` (`checkInWithFace` / `checkOutWithFace`) để ưu tiên gọi `validateBranchLocation(user.getBranch(), ...)` cho cả luồng async và sync, truyền kèm `accuracy` và `clientIp`.
+
+### Prevention
+- Mọi endpoint xác thực vị trí điểm danh phải kiểm tra theo `user.getBranch()` trước khi fallback cấu hình mặc định, và giữ unit test `LocationServiceTest` + `AttendanceIntakeServiceTest` xác minh cập nhật GPS chi nhánh có hiệu lực ngay.
+
+### Verification
+- `mvn clean "-Dtest=LocationServiceTest,AttendanceIntakeServiceTest,CheckInControllerFaceVoteTest" test`: **9/9 pass** (`BUILD SUCCESS`).
+- Đã cập nhật changelog và rebuild container `attendance-core-backend`.
+
+### History
+- 2026-12-10: phát hiện và sửa triệt để lỗi check-in/check-out bỏ qua geofence chi nhánh (`IL-122`).

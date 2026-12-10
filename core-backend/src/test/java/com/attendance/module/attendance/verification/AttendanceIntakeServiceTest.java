@@ -141,4 +141,64 @@ class AttendanceIntakeServiceTest {
                         null));
         assertEquals(ErrorCode.FACE_SPOOF_DETECTED, ex.getErrorCode());
     }
+
+    @Test
+    void intakeCheckIn_UsesBranchGeofenceWhenUserBranchConfigured() {
+        com.attendance.module.auth.model.Branch branch = com.attendance.module.auth.model.Branch.builder()
+                .id(8L)
+                .branchName("Chi nhánh Hà Nội thử nghiệm")
+                .latitude(20.979848)
+                .longitude(105.780347)
+                .radiusMeters(100.0)
+                .build();
+        user.setBranch(branch);
+
+        when(locationService.validateBranchLocation(eq(branch), anyMap(), eq("192.168.4.15"), eq("Check-in")))
+                .thenReturn("Check-in thất bại: Bạn đang cách Chi nhánh Hà Nội thử nghiệm 250m (bán kính cho phép 100m).");
+
+        AppException ex = assertThrows(AppException.class, () ->
+                intakeService.intake(
+                        user,
+                        AttendanceLogEventType.CHECK_IN,
+                        1L,
+                        List.of("f1", "f2", "f3"),
+                        20.9820,
+                        105.7803,
+                        12.0,
+                        null,
+                        "192.168.4.15"));
+
+        assertEquals(ErrorCode.OUT_OF_GEOFENCE, ex.getErrorCode());
+        verify(locationService).validateBranchLocation(eq(branch), anyMap(), eq("192.168.4.15"), eq("Check-in"));
+        verify(locationService, never()).validateGps(anyMap(), anyString());
+    }
+
+    @Test
+    void intakeCheckIn_FailsFastWhenOutsideShiftWindow() {
+        AttendanceState state = mock(AttendanceState.class);
+        when(state.canCheckIn()).thenReturn(true);
+        AttendanceContext ctx = mock(AttendanceContext.class);
+        when(ctx.getCurrentState()).thenReturn(state);
+
+        Shift shift = Shift.builder().id(7L).shiftName("Ca hành chính").build();
+        when(locationService.validateGps(anyMap(), eq("Check-in"))).thenReturn(null);
+        when(stateFactory.createContextForUser(user)).thenReturn(ctx);
+        when(attendanceService.getScheduledShift(eq(user), any(Date.class), eq(7L))).thenReturn(shift);
+        doThrow(new AppException(ErrorCode.OUTSIDE_SHIFT_TIME, "Ngoài khung giờ làm việc"))
+                .when(attendanceService).assertWithinCheckInWindow(eq(shift), eq(user), any(), any(Date.class));
+
+        AppException ex = assertThrows(AppException.class, () ->
+                intakeService.intake(
+                        user,
+                        AttendanceLogEventType.CHECK_IN,
+                        7L,
+                        List.of("f1", "f2", "f3"),
+                        21.02,
+                        105.81,
+                        null));
+
+        assertEquals(ErrorCode.OUTSIDE_SHIFT_TIME, ex.getErrorCode());
+        verify(fileStorageService, never()).saveVerificationFrame(anyString(), anyInt(), anyString());
+        verify(jobRepository, never()).save(any(FaceVerificationJob.class));
+    }
 }

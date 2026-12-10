@@ -71,24 +71,21 @@ public class LocationService {
     /**
      * Xác thực vị trí và IP đối với một Chi nhánh cụ thể theo cấu hình đa cơ sở.
      */
-    public String validateBranchLocation(com.attendance.module.auth.model.Branch branch, Map<String, String> payload, String clientIp, String actionName) {
-        if (!gpsRequired || branch == null) {
+    public String validateBranchLocation(Branch branch, Map<String, String> payload, String clientIp, String actionName) {
+        if (!gpsRequired) {
             return null;
+        }
+        if (branch == null || branch.getLatitude() == null || branch.getLongitude() == null) {
+            return validateGps(payload != null ? payload : Map.of(), actionName);
         }
 
         String mode = branch.getVerificationMode() != null ? branch.getVerificationMode() : "GPS_OR_IP";
         boolean isGpsValid = false;
-        boolean isIpValid = false;
-
-        // 1. Kiểm tra IP mạng văn phòng
-        if (clientIp != null && branch.getAllowedIpRanges() != null && !branch.getAllowedIpRanges().isBlank()) {
-            for (String range : branch.getAllowedIpRanges().split(",")) {
-                if (range.trim().equalsIgnoreCase(clientIp.trim())) {
-                    isIpValid = true;
-                    break;
-                }
-            }
-        }
+        boolean hasGpsInput = false;
+        Double measuredDistanceMeters = null;
+        double baseRadius = branch.getRadiusMeters() != null ? branch.getRadiusMeters() : 100.0;
+        double allowedDistanceMeters = baseRadius;
+        boolean isIpValid = isIpAllowed(clientIp, branch.getAllowedIpRanges());
 
         // 2. Kiểm tra GPS
         String latStr = payload != null ? payload.get("lat") : null;
@@ -96,6 +93,7 @@ public class LocationService {
         String accStr = payload != null ? payload.get("accuracy") : null;
 
         if (latStr != null && lngStr != null && !latStr.isEmpty() && !lngStr.isEmpty()) {
+            hasGpsInput = true;
             try {
                 double lat = Double.parseDouble(latStr);
                 double lng = Double.parseDouble(lngStr);
@@ -104,42 +102,117 @@ public class LocationService {
                 double maxAcc = branch.getMaxAllowedAccuracy() != null ? branch.getMaxAllowedAccuracy() : 150.0;
                 if (accuracy > maxAcc) {
                     if ("GPS_ONLY".equals(mode) || "GPS_AND_IP".equals(mode) || (!isIpValid && "GPS_OR_IP".equals(mode))) {
-                        return "Sai số GPS quá lớn (" + Math.round(accuracy) + "m > " + Math.round(maxAcc) + "m). Vui lòng di chuyển ra nơi thoáng đãng hoặc kết nối Wi-Fi văn phòng.";
+                        return "Sai số GPS quá lớn (" + Math.round(accuracy) + "m > " + Math.round(maxAcc)
+                                + "m). Vui lòng di chuyển ra nơi thoáng đãng hoặc kết nối Wi-Fi văn phòng.";
                     }
                 }
 
                 double distance = calculateDistance(branch.getLatitude(), branch.getLongitude(), lat, lng);
                 double tolerance = branch.getAccuracyToleranceMeters() != null ? branch.getAccuracyToleranceMeters() : 50.0;
-                double allowedDistance = (branch.getRadiusMeters() != null ? branch.getRadiusMeters() : 100.0) + Math.min(accuracy * 0.5, tolerance);
+                allowedDistanceMeters = baseRadius + Math.min(accuracy * 0.5, tolerance);
+                measuredDistanceMeters = distance;
 
-                isGpsValid = distance <= allowedDistance;
-            } catch (NumberFormatException ignored) {}
+                isGpsValid = distance <= allowedDistanceMeters;
+            } catch (NumberFormatException e) {
+                if ("GPS_ONLY".equals(mode) || "GPS_AND_IP".equals(mode) || (!isIpValid && "GPS_OR_IP".equals(mode))) {
+                    return "Lỗi: Định dạng tọa độ GPS không hợp lệ!";
+                }
+            }
         }
 
+        String branchName = branch.getBranchName() != null ? branch.getBranchName() : "chi nhánh";
         switch (mode) {
             case "GPS_ONLY":
                 if (!isGpsValid) {
-                    return actionName + " thất bại: Vị trí GPS nằm ngoài bán kính cho phép của chi nhánh " + branch.getBranchName();
+                    return formatOutOfBranchGpsMessage(actionName, branchName, hasGpsInput, measuredDistanceMeters, allowedDistanceMeters, null);
                 }
                 break;
             case "IP_ONLY":
                 if (!isIpValid) {
-                    return actionName + " thất bại: Địa chỉ IP không thuộc danh sách cho phép của chi nhánh " + branch.getBranchName();
+                    return actionName + " thất bại: Địa chỉ IP không thuộc danh sách cho phép của chi nhánh " + branchName + ".";
                 }
                 break;
             case "GPS_AND_IP":
                 if (!isGpsValid || !isIpValid) {
-                    return actionName + " thất bại: Yêu cầu cả GPS hợp lệ và kết nối Wi-Fi/LAN của chi nhánh " + branch.getBranchName();
+                    return formatOutOfBranchGpsMessage(actionName, branchName, hasGpsInput, measuredDistanceMeters, allowedDistanceMeters,
+                            "Yêu cầu cả GPS hợp lệ và kết nối Wi-Fi/LAN của chi nhánh " + branchName + ".");
                 }
                 break;
             case "GPS_OR_IP":
             default:
                 if (!isGpsValid && !isIpValid) {
-                    return actionName + " thất bại: Vị trí ngoài bán kính và IP không thuộc chi nhánh " + branch.getBranchName();
+                    return formatOutOfBranchGpsMessage(actionName, branchName, hasGpsInput, measuredDistanceMeters, allowedDistanceMeters,
+                            "IP mạng hiện tại cũng không thuộc chi nhánh " + branchName + ".");
                 }
                 break;
         }
 
         return null;
+    }
+
+    private String formatOutOfBranchGpsMessage(
+            String actionName,
+            String branchName,
+            boolean hasGpsInput,
+            Double measuredDistanceMeters,
+            double allowedDistanceMeters,
+            String extraReason) {
+        if (!hasGpsInput) {
+            return "Lỗi: Không lấy được vị trí GPS. Vui lòng bật định vị trên trình duyệt!";
+        }
+        if (measuredDistanceMeters != null) {
+            return actionName + " thất bại: Bạn đang cách " + branchName + " "
+                    + Math.round(measuredDistanceMeters) + "m (bán kính cho phép "
+                    + Math.round(allowedDistanceMeters) + "m)."
+                    + (extraReason != null && !extraReason.isBlank() ? " " + extraReason : "");
+        }
+        return actionName + " thất bại: Vị trí GPS không hợp lệ đối với chi nhánh " + branchName + ".";
+    }
+
+    private boolean isIpAllowed(String clientIp, String allowedIpRanges) {
+        if (clientIp == null || clientIp.isBlank() || allowedIpRanges == null || allowedIpRanges.isBlank()) {
+            return false;
+        }
+        String normalizedClient = clientIp.trim();
+        for (String rawRange : allowedIpRanges.split(",")) {
+            String range = rawRange.trim();
+            if (range.isEmpty()) {
+                continue;
+            }
+            if (range.equalsIgnoreCase(normalizedClient)) {
+                return true;
+            }
+            if (range.contains("/") && matchesIpv4Cidr(normalizedClient, range)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean matchesIpv4Cidr(String ip, String cidr) {
+        try {
+            String[] parts = cidr.split("/", 2);
+            int prefix = Integer.parseInt(parts[1].trim());
+            if (prefix < 0 || prefix > 32) {
+                return false;
+            }
+            byte[] targetBytes = java.net.InetAddress.getByName(ip).getAddress();
+            byte[] networkBytes = java.net.InetAddress.getByName(parts[0].trim()).getAddress();
+            if (targetBytes.length != 4 || networkBytes.length != 4) {
+                return false;
+            }
+            int mask = prefix == 0 ? 0 : (0xFFFFFFFF << (32 - prefix));
+            int targetInt = ((targetBytes[0] & 0xFF) << 24)
+                    | ((targetBytes[1] & 0xFF) << 16)
+                    | ((targetBytes[2] & 0xFF) << 8)
+                    | (targetBytes[3] & 0xFF);
+            int networkInt = ((networkBytes[0] & 0xFF) << 24)
+                    | ((networkBytes[1] & 0xFF) << 16)
+                    | ((networkBytes[2] & 0xFF) << 8)
+                    | (networkBytes[3] & 0xFF);
+            return (targetInt & mask) == (networkInt & mask);
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 }

@@ -504,4 +504,96 @@ class AdminControllerCreateUserTest {
         assertEquals(UserRole.INTERN.value(), intern.getRole());
         verify(rbacService).assignRolesToUser(eq(1L), eq(1504L), eq(Set.of(12L)), eq(operator));
     }
+
+    @Test
+    void updateUserFaceEnrollsArcFace512AndSavesAvatar() {
+        User operator = User.builder().id(1L).build();
+        User target = User.builder().id(1601L).fullName("Nhân viên A").email("a@demo.local").build();
+        java.util.List<Double> vector512 = java.util.Collections.nCopies(512, 0.1d);
+
+        when(authenticatedUserService.getCurrentUser()).thenReturn(operator);
+        when(userRepository.findById(1601L)).thenReturn(Optional.of(target));
+        when(dataScopeService.canAccessUser(1601L, "face:manage")).thenReturn(true);
+        when(faceAiClient.extractFaceBase64("data:image/jpeg;base64,abc"))
+                .thenReturn(Map.of("face_encoding", vector512));
+        when(fileStorageService.saveSnapshot(eq("data:image/jpeg;base64,abc"), eq("avatar"), anyLong()))
+                .thenReturn("/uploads/avatar_1601.jpg");
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(dataScopeService.createResourceContext(target)).thenReturn(null);
+        when(dataScopeService.authorize("user:read", null)).thenReturn(true);
+
+        var response = controller.updateUserFace(1601L, Map.of("avatarBase64", "data:image/jpeg;base64,abc"));
+
+        assertEquals(200, response.getStatusCode().value());
+        assertEquals("/uploads/avatar_1601.jpg", target.getAvatarPath());
+        assertEquals(Boolean.TRUE, response.getBody().getData().getHasFaceEnrolled());
+        verify(auditLogService).record(eq("UPDATE_USER_FACE"), eq("User"), eq(1601L), eq(operator), any(), any());
+    }
+
+    @Test
+    void updateUserFaceRejectsWhenOutOfScope() {
+        User operator = User.builder().id(1L).build();
+        User target = User.builder().id(1602L).fullName("Nhân viên B").email("b@demo.local").build();
+
+        when(authenticatedUserService.getCurrentUser()).thenReturn(operator);
+        when(userRepository.findById(1602L)).thenReturn(Optional.of(target));
+        when(dataScopeService.canAccessUser(1602L, "face:manage")).thenReturn(false);
+
+        com.attendance.exception.AppException ex = org.junit.jupiter.api.Assertions.assertThrows(
+                com.attendance.exception.AppException.class,
+                () -> controller.updateUserFace(1602L, Map.of("avatarBase64", "data:image/jpeg;base64,abc")));
+
+        assertEquals(com.attendance.enums.ErrorCode.AUTH_FORBIDDEN, ex.getErrorCode());
+    }
+
+    @Test
+    void updateUserFaceRejectsNon512Vector() {
+        User operator = User.builder().id(1L).build();
+        User target = User.builder().id(1603L).fullName("Nhân viên C").email("c@demo.local").build();
+        java.util.List<Double> vector128 = java.util.Collections.nCopies(128, 0.1d);
+
+        when(authenticatedUserService.getCurrentUser()).thenReturn(operator);
+        when(userRepository.findById(1603L)).thenReturn(Optional.of(target));
+        when(dataScopeService.canAccessUser(1603L, "face:manage")).thenReturn(true);
+        when(faceAiClient.extractFaceBase64("data:image/jpeg;base64,abc"))
+                .thenReturn(Map.of("face_encoding", vector128));
+
+        com.attendance.exception.AppException ex = org.junit.jupiter.api.Assertions.assertThrows(
+                com.attendance.exception.AppException.class,
+                () -> controller.updateUserFace(1603L, Map.of("avatarBase64", "data:image/jpeg;base64,abc")));
+
+        assertEquals(com.attendance.enums.ErrorCode.VALIDATION_FAILED, ex.getErrorCode());
+    }
+
+    @Test
+    void updateUserSupportsAvatarBase64WithFaceManagePermissionAndRejectsWithoutIt() {
+        User operator = User.builder().id(1L).build();
+        User existing = User.builder().id(1604L).fullName("Nhân viên D").email("d@demo.local").build();
+        User patch = User.builder().fullName("Nhân viên D Mới").avatarBase64("data:image/jpeg;base64,xyz").build();
+        java.util.List<Double> vector512 = java.util.Collections.nCopies(512, 0.2d);
+
+        when(authenticatedUserService.getCurrentUser()).thenReturn(operator);
+        when(userRepository.findById(1604L)).thenReturn(Optional.of(existing));
+        when(dataScopeService.canAccessUser(1604L, "user:update")).thenReturn(true);
+        when(dataScopeService.canAccessUser(1604L, "face:manage")).thenReturn(true);
+        when(faceAiClient.extractFaceBase64("data:image/jpeg;base64,xyz"))
+                .thenReturn(Map.of("face_encoding", vector512));
+        when(fileStorageService.saveSnapshot(eq("data:image/jpeg;base64,xyz"), eq("avatar"), anyLong()))
+                .thenReturn("/uploads/avatar_1604.jpg");
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(dataScopeService.createResourceContext(existing)).thenReturn(null);
+        when(dataScopeService.authorize("user:read", null)).thenReturn(true);
+        when(dataScopeService.authorize("user:read_bank_details", null)).thenReturn(false);
+
+        var response = controller.updateUser(1604L, patch);
+        assertEquals(200, response.getStatusCode().value());
+        assertEquals("/uploads/avatar_1604.jpg", existing.getAvatarPath());
+        assertEquals(Boolean.TRUE, response.getBody().getData().getHasFaceEnrolled());
+
+        when(dataScopeService.canAccessUser(1604L, "face:manage")).thenReturn(false);
+        com.attendance.exception.AppException ex = org.junit.jupiter.api.Assertions.assertThrows(
+                com.attendance.exception.AppException.class,
+                () -> controller.updateUser(1604L, patch));
+        assertEquals(com.attendance.enums.ErrorCode.AUTH_FORBIDDEN, ex.getErrorCode());
+    }
 }

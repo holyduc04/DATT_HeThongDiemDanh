@@ -5,6 +5,33 @@
 - `Timesheets.jsx` hiển thị bảng chi tiết ngày trong hộp số liệu nháp, tách biệt snapshot đã khóa và nguồn tính lương chính thức.
 
 ---
+2026-12-10 ; Fix - Chặn check-in ngoài khung giờ ca không có OT duyệt và đồng bộ trạng thái `/attendance/check-status`
+
+#### Mô tả:
+- `AttendanceService.java`: bổ sung `isOutsideShiftCheckInWindow`, `assertWithinCheckInWindow` (ném `ErrorCode.OUTSIDE_SHIFT_TIME` / `ATT_013` nếu đã qua giờ kết thúc ca mà không có đơn OT `APPROVED` còn hiệu lực) và `evaluateTodayCheckInWindow`.
+- `AttendanceIntakeService.java` & `CheckInController.java`: chặn sớm check-in ngoài khung giờ ở cả luồng async và sync; đồng thời cập nhật `/api/v1/attendance/check-status` trả thêm `outsideShiftWindow`, `outsideShiftMessage`, `checkInTime`, `checkOutTime`, thông tin ca và set `canCheckIn = false` khi đã ngoài giờ ca.
+- Thêm `AttendanceCheckInWindowTest.java` (4 tests) và cập nhật `AttendanceIntakeServiceTest.java` (+1 test).
+
+---
+
+2026-12-10 ; Fix - Kiểm tra GPS và IP khi check-in/check-out theo cấu hình chi nhánh của nhân viên (IL-122)
+
+#### Mô tả:
+- `CheckInController.java` & `AttendanceIntakeService.java`: truyền `user.getBranch()`, `accuracy` và `clientIp` để kiểm tra qua `LocationService.validateBranchLocation(...)` thay vì luôn so với tọa độ mặc định `validateGps(...)` (chỉ fallback khi user/chi nhánh chưa có tọa độ).
+- `LocationService.java`: bổ sung so khớp CIDR IPv4 cho `allowedIpRanges`, fallback an toàn nếu chi nhánh thiếu tọa độ và hiển thị khoảng cách thực tế + bán kính của đúng chi nhánh trong thông báo lỗi.
+- Thêm `LocationServiceTest.java` (4 tests) và cập nhật `AttendanceIntakeServiceTest.java` (+1 test); ghi nhận `IL-122` vào `.agent/ISSUE_LOOP/issue-log.md`.
+
+---
+
+2026-12-10 ; Feat - Bổ sung API cập nhật ảnh hồ sơ & khuôn mặt 512-D cho nhân viên hiện có
+
+#### Mô tả:
+- `AdminController.java`: tách helper `enrollFaceFromBase64`, thêm endpoint `POST /api/v1/admin/face/users/{id}` (quyền `face:manage` + kiểm tra `dataScopeService.canAccessUser`) để cập nhật ảnh hồ sơ và vector nhận diện ArcFace 512-D kèm ghi audit log `UPDATE_USER_FACE`.
+- Nâng cấp `PUT /api/v1/admin/users/{id}` hỗ trợ xử lý `avatarBase64` khi có quyền `face:manage` trong phạm vi được phép.
+- Bổ sung 4 unit test cho `updateUserFace` và `updateUser` kèm `avatarBase64` trong `AdminControllerCreateUserTest.java`.
+
+---
+
 2026-12-10 ; Feat - Cho phép khóa kỳ công khi phòng ban chưa xác nhận sau khi người khóa xác nhận chịu trách nhiệm
 
 #### Mô tả:
