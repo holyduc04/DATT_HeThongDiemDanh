@@ -36,28 +36,31 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class TimesheetDraftService {
-    private final UserShiftScheduleRepository scheduleRepository;
-    private final AttendanceRepository attendanceRepository;
-    private final UserRepository userRepository;
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private EmployeeRequestRepository employeeRequestRepository;
+        private final UserShiftScheduleRepository scheduleRepository;
+        private final AttendanceRepository attendanceRepository;
+        private final UserRepository userRepository;
+        @org.springframework.beans.factory.annotation.Autowired(required = false)
+        private EmployeeRequestRepository employeeRequestRepository;
 
-    private record ShiftKey(Long userId, LocalDate date, Long shiftId) { }
-    private record EmployeeDateKey(Long userId, LocalDate date) { }
+        private record ShiftKey(Long userId, LocalDate date, Long shiftId) {
+        }
 
-    private static final class DailyTotals {
-        private Long userId;
-        private String employeeName;
-        private long scheduledShifts;
-        private long recordedShifts;
-        private long approvedLeaveShifts;
-        private long absentShifts;
-        private long unresolvedShifts;
-        private long unmatchedAttendances;
-        private long scheduledMinutes;
-        private long recordedMinutes;
-        private long overtimeMinutes;
-    }
+        private record EmployeeDateKey(Long userId, LocalDate date) {
+        }
+
+        private static final class DailyTotals {
+                private Long userId;
+                private String employeeName;
+                private long scheduledShifts;
+                private long recordedShifts;
+                private long approvedLeaveShifts;
+                private long absentShifts;
+                private long unresolvedShifts;
+                private long unmatchedAttendances;
+                private long scheduledMinutes;
+                private long recordedMinutes;
+                private long overtimeMinutes;
+        }
 
     /** Read-only operational preview; it does not create a payroll snapshot. */
     @Transactional(readOnly = true)
@@ -193,19 +196,22 @@ public class TimesheetDraftService {
                 hours(overtimeMinutes), dailyLines);
     }
 
-    private long plannedMinutes(Shift shift) {
-        if (shift == null || shift.getStartTime() == null || shift.getEndTime() == null) return 0;
-        long duration = Duration.between(shift.getStartTime(), shift.getEndTime()).toMinutes();
-        if (duration <= 0) duration += 24 * 60;
-        long breakMinutes = shift.getBreakDurationMinutes() == null ? 0 : shift.getBreakDurationMinutes();
-        if (shift.getBreakStartTime() != null && shift.getBreakEndTime() != null) {
-            breakMinutes = Duration.between(shift.getBreakStartTime(), shift.getBreakEndTime()).toMinutes();
-            if (breakMinutes < 0) breakMinutes += 24 * 60;
+        private long plannedMinutes(Shift shift) {
+                if (shift == null || shift.getStartTime() == null || shift.getEndTime() == null)
+                        return 0;
+                long duration = Duration.between(shift.getStartTime(), shift.getEndTime()).toMinutes();
+                if (duration <= 0)
+                        duration += 24 * 60;
+                long breakMinutes = shift.getBreakDurationMinutes() == null ? 0 : shift.getBreakDurationMinutes();
+                if (shift.getBreakStartTime() != null && shift.getBreakEndTime() != null) {
+                        breakMinutes = Duration.between(shift.getBreakStartTime(), shift.getBreakEndTime()).toMinutes();
+                        if (breakMinutes < 0)
+                                breakMinutes += 24 * 60;
+                }
+                return Math.max(0, duration - breakMinutes);
         }
-        return Math.max(0, duration - breakMinutes);
-    }
 
-    private BigDecimal hours(long minutes) {
-        return BigDecimal.valueOf(minutes).divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP);
-    }
+        private BigDecimal hours(long minutes) {
+                return BigDecimal.valueOf(minutes).divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP);
+        }
 }
