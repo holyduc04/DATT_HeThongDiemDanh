@@ -270,17 +270,29 @@ export const EmployeeDashboard = () => {
             <div className="space-y-4">
               <div className="flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-100">
                 <div className="text-xs text-slate-500">Trạng thái hiện tại:</div>
-                <div>{getStatusBadge(statusData?.status)}</div>
+                <div>
+                  {getStatusBadge(
+                    statusData?.status === 'NONE' && statusData?.outsideShiftWindow
+                      ? 'OUT_TIME'
+                      : statusData?.status
+                  )}
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 text-center">
                   <div className="text-[11px] text-slate-400 font-medium mb-1">Check-in Vào Ca</div>
                   <div className="text-sm font-bold text-slate-800">
-                    {statusData?.checkedIn ? (
+                    {statusData?.checkedIn && statusData?.status === 'OUT_TIME' ? (
+                      <span className="text-amber-600 flex items-center justify-center gap-1">
+                        <AlertCircle size={15} /> Chấm ngoài giờ
+                      </span>
+                    ) : statusData?.checkedIn ? (
                       <span className="text-emerald-600 flex items-center justify-center gap-1">
                         <CheckCircle size={15} /> Đã vào ca
                       </span>
+                    ) : statusData?.outsideShiftWindow ? (
+                      <span className="text-slate-500">Ngoài giờ ca</span>
                     ) : (
                       <span className="text-slate-400">Chưa check-in</span>
                     )}
@@ -292,8 +304,12 @@ export const EmployeeDashboard = () => {
                   <div className="text-sm font-bold text-slate-800">
                     {statusData?.checkedOut ? (
                       <span className="text-indigo-600 flex items-center justify-center gap-1">
-                        <CheckCircle size={15} /> Đã tan ca
+                        <CheckCircle size={15} /> {statusData?.status === 'OUT_TIME' ? 'Đã kết thúc' : 'Đã tan ca'}
                       </span>
+                    ) : statusData?.checkedIn && statusData?.status === 'OUT_TIME' ? (
+                      <span className="text-slate-500">Chưa kết thúc</span>
+                    ) : statusData?.outsideShiftWindow ? (
+                      <span className="text-slate-400">Ngoài giờ ca</span>
                     ) : (
                       <span className="text-slate-400">Chưa check-out</span>
                     )}

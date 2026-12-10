@@ -1,3 +1,12 @@
+2026-12-10 ; Fix - Chặn check-in ngoài khung giờ ca không có OT duyệt và đồng bộ trạng thái `/attendance/check-status`
+
+#### Mô tả:
+- `AttendanceService.java`: bổ sung `isOutsideShiftCheckInWindow`, `assertWithinCheckInWindow` (ném `ErrorCode.OUTSIDE_SHIFT_TIME` / `ATT_013` nếu đã qua giờ kết thúc ca mà không có đơn OT `APPROVED` còn hiệu lực) và `evaluateTodayCheckInWindow`.
+- `AttendanceIntakeService.java` & `CheckInController.java`: chặn sớm check-in ngoài khung giờ ở cả luồng async và sync; đồng thời cập nhật `/api/v1/attendance/check-status` trả thêm `outsideShiftWindow`, `outsideShiftMessage`, `checkInTime`, `checkOutTime`, thông tin ca và set `canCheckIn = false` khi đã ngoài giờ ca.
+- Thêm `AttendanceCheckInWindowTest.java` (4 tests) và cập nhật `AttendanceIntakeServiceTest.java` (+1 test).
+
+---
+
 2026-12-10 ; Fix - Kiểm tra GPS và IP khi check-in/check-out theo cấu hình chi nhánh của nhân viên (IL-122)
 
 #### Mô tả:

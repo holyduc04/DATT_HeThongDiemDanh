@@ -138,6 +138,7 @@ public class AttendanceIntakeService {
                                 attendanceContext.getCurrentState().getLifecycleState().getDescription()));
             }
             Shift shift = attendanceService.getScheduledShift(user, today, requestedShiftId);
+            attendanceService.assertWithinCheckInWindow(shift, user, capturedAt, today);
             targetShiftId = shift.getId();
             Optional<Attendance> optAtt = attendanceRepository.findByUserIdAndDateAndShiftId(user.getId(), today, targetShiftId);
             if (optAtt.isPresent() && optAtt.get().getStatus() != AttendanceStatus.REJECTED) {

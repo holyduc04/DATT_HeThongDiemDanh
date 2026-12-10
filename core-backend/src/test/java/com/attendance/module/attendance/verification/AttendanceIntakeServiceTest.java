@@ -172,4 +172,33 @@ class AttendanceIntakeServiceTest {
         verify(locationService).validateBranchLocation(eq(branch), anyMap(), eq("192.168.4.15"), eq("Check-in"));
         verify(locationService, never()).validateGps(anyMap(), anyString());
     }
+
+    @Test
+    void intakeCheckIn_FailsFastWhenOutsideShiftWindow() {
+        AttendanceState state = mock(AttendanceState.class);
+        when(state.canCheckIn()).thenReturn(true);
+        AttendanceContext ctx = mock(AttendanceContext.class);
+        when(ctx.getCurrentState()).thenReturn(state);
+
+        Shift shift = Shift.builder().id(7L).shiftName("Ca hành chính").build();
+        when(locationService.validateGps(anyMap(), eq("Check-in"))).thenReturn(null);
+        when(stateFactory.createContextForUser(user)).thenReturn(ctx);
+        when(attendanceService.getScheduledShift(eq(user), any(Date.class), eq(7L))).thenReturn(shift);
+        doThrow(new AppException(ErrorCode.OUTSIDE_SHIFT_TIME, "Ngoài khung giờ làm việc"))
+                .when(attendanceService).assertWithinCheckInWindow(eq(shift), eq(user), any(), any(Date.class));
+
+        AppException ex = assertThrows(AppException.class, () ->
+                intakeService.intake(
+                        user,
+                        AttendanceLogEventType.CHECK_IN,
+                        7L,
+                        List.of("f1", "f2", "f3"),
+                        21.02,
+                        105.81,
+                        null));
+
+        assertEquals(ErrorCode.OUTSIDE_SHIFT_TIME, ex.getErrorCode());
+        verify(fileStorageService, never()).saveVerificationFrame(anyString(), anyInt(), anyString());
+        verify(jobRepository, never()).save(any(FaceVerificationJob.class));
+    }
 }

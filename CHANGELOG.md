@@ -1,3 +1,11 @@
+2026-12-10 ; Fix - Đồng bộ kiểm tra khung giờ ca (Backend) và hiển thị trạng thái ngoài giờ (Frontend)
+
+#### Mô tả:
+- `core-backend`: chặn check-in ngoài khung giờ ca không có đơn OT `APPROVED` tại API (`ATT_013` cả async/sync) và đồng bộ trạng thái `outsideShiftWindow` / `checkInTime` từ `/api/v1/attendance/check-status`.
+- `frontend`: ẩn camera/nút check-in khi ngoài khung giờ ca và đồng bộ nhãn/banner trạng thái `OUT_TIME` tại `AwaitingCheckInState.jsx`, `InShiftState.jsx`, `EmployeeDashboard.jsx`.
+
+---
+
 2026-12-10 ; Fix - Kiểm tra GPS/IP check-in và check-out theo chi nhánh của nhân viên (IL-122)
 
 #### Mô tả:
