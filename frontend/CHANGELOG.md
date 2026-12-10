@@ -1,5 +1,26 @@
 # Frontend Changelog
 
+2026-12-10 ; Documentation - Ghi nhận lệch phạm vi giữa xuất kỳ công và xem chi tiết phòng ban (IL-075)
+
+#### Mô tả:
+- Ghi nhận báo cáo và ảnh `/manager/timesheets`: tài khoản nhân sự thấy nhiều phòng ban/số liệu nháp nhưng bị từ chối khi chọn phòng ban ngoài phạm vi; toast xử lý kỳ công hiện chỉ báo điều kiện nghiệp vụ chung. Chưa xác minh response API/file xuất.
+
+---
+
+2026-12-10 ; Documentation - Ghi nhận yêu cầu thông báo UI phải đúng nội dung, không báo lỗi chung chung (IL-074)
+
+#### Mô tả:
+- Ghi nhận lỗi thông báo realtime đang dùng chung tiêu đề cho đơn nghỉ và yêu cầu check-in từ xa; yêu cầu rà soát toast theo thao tác/API và phân biệt lỗi phạm vi dữ liệu (`VAL_001`) với lỗi không đủ quyền (`AUTH_002`).
+
+---
+
+2026-12-10 ; Fix - Gửi đúng mã phạm vi mặc định khi lưu vai trò
+
+#### Mô tả:
+- Cập nhật `ManageRoles.jsx` để phạm vi mặc định dùng `SCOPE_SELF` / `SCOPE_TENANT`, khớp với backend; các lựa chọn `SCOPE_DEPT_DIRECT`, `SCOPE_UNIT_TREE`, `SCOPE_ASSIGNED_BRANCH` vẫn chọn trực tiếp từ danh sách.
+
+---
+
 2026-12-09 ; Feat - Hợp nhất màn hình Quy chế Lương & Phụ cấp theo vai trò động và hiển thị mốc tham khảo khi tạo nhân viên / đề xuất lương
 
 #### Mô tả:

@@ -6,6 +6,20 @@
 
 ---
 
+2026-12-10 ; Documentation - Ghi nhận export kỳ công lệch phạm vi truy cập phòng ban (IL-075)
+
+#### Mô tả:
+- Ghi nhận báo cáo và ảnh trang `/manager/timesheets`: tài khoản nhân sự thấy dữ liệu nhiều phòng ban nhưng bị từ chối khi xem phòng ban ngoài phạm vi; cần đối chiếu enforcement và response của endpoint export với endpoint chi tiết.
+
+---
+
+2026-12-10 ; Documentation - Ghi nhận kênh realtime dùng chung cho đơn nghỉ và check-in từ xa (IL-074)
+
+#### Mô tả:
+- Ghi nhận backend đang phát cả hai loại sự kiện vào `/topic/leaves`, khiến frontend không thể phân biệt đúng nội dung thông báo; đồng thời ghi rõ contract tách scope sai (`VAL_001`/400) khỏi thiếu quyền (`AUTH_002`/403).
+
+---
+
 # Core Backend Changelog
 
 2026-12-10 ; Chore - Ghi timing từng chặng xử lý verify chấm công bất đồng bộ

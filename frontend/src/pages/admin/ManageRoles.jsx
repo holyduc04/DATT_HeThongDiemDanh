@@ -39,9 +39,9 @@ const getModuleLabel = (moduleKey) => {
 const inferDefaultScope = (permissionCode) => {
   const code = String(permissionCode || '').toLowerCase();
   if (code.includes('_own') || code.endsWith(':checkin') || code.includes('swap_propose') || code.includes('swap_accept')) {
-    return 'SELF';
+    return 'SCOPE_SELF';
   }
-  return 'TENANT';
+  return 'SCOPE_TENANT';
 };
 
 export const ManageRoles = () => {

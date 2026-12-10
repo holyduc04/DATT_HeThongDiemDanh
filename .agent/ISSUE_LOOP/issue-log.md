@@ -4764,3 +4764,97 @@ s -> { ... } khớp cả hai overload (String, RowCallbackHandler, Object...) v�
 
 ### History
 - 2026-11-03: ghi nhận 401 từ Quay, thay nguồn image và pull thành công.
+
+## IL-074 — Toast và thông báo UI hiển thị sai hoặc quá chung chung
+
+- Status: Open
+- Severity: Medium
+- Module: frontend / core-backend
+- Tags: `ui-notification`, `toast`, `websocket`, `error-message`
+- First seen: 2026-12-10
+- Last seen: 2026-12-10
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom
+- Nhiều thao tác lỗi hiện cùng một câu dự phòng hoặc bỏ qua nguyên nhân API, nên người dùng không biết vì sao thao tác cụ thể thất bại.
+- Người dùng phản ánh lỗi cấu hình phạm vi dữ liệu cũng bị UI báo như lỗi không có quyền; cần phân biệt lỗi dữ liệu/phạm vi không hợp lệ với lỗi authorization.
+- Đã xác nhận riêng ở thông báo realtime: yêu cầu check-in từ xa có thể hiện dưới tiêu đề "Thông báo đơn mới".
+- Frontend có 245 lời gọi toast/message; con số này là phạm vi cần rà soát, chưa phải số lỗi đã xác nhận.
+
+### Reproduction
+- Backend `RemoteCheckInController` và `LeaveController` cùng phát nội dung dạng chuỗi vào `/topic/leaves`.
+- `WorkspaceLayout` đăng ký kênh này theo quyền nhận thông báo đơn nghỉ và luôn dùng tiêu đề "Thông báo đơn mới".
+- `EmployeeCompensation.jsx` bỏ đối tượng lỗi khi gửi yêu cầu tạm ứng rồi chỉ báo kiểm tra hạn mức.
+- `EmployeeLeaves.jsx` có các nhánh gửi đơn nghỉ, đăng ký làm thêm, đổi ca và giải trình bỏ đối tượng lỗi rồi dùng câu dự phòng.
+- `AdminAttendance.jsx` và một số thao tác trong `Payroll.jsx` cũng bỏ đối tượng lỗi trước khi hiện toast cố định.
+- Ảnh người dùng gửi tại `/manager/timesheets` cho thấy toast sau thao tác kỳ công là "Không thể xử lý kỳ công. Vui lòng kiểm tra điều kiện nghiệp vụ và thử lại."; nội dung không nêu thao tác cụ thể hoặc nguyên nhân backend.
+- `axiosClient.js` có `getErrorMessage`, nhưng trong frontend chỉ ba file khác `axiosClient.js` gọi hàm này.
+- Backend hiện phân biệt scope không hợp lệ (`VAL_001`, HTTP 400; ví dụ `RbacService` trả "Phạm vi dữ liệu không hợp lệ") với thiếu quyền (`AUTH_002`, HTTP 403; `ErrorCode` trả "Bạn không có quyền thực hiện hành động này").
+- `ManageRoles.jsx` hiện ưu tiên hiển thị `response.data.message` khi lưu vai trò; chưa tái hiện được vì sao UI ở runtime lại hiện lỗi không có quyền cho phản hồi scope `VAL_001`.
+
+### Root cause
+- Verified: hai loại sự kiện nghiệp vụ khác nhau dùng chung topic; frontend không có loại sự kiện để chọn tiêu đề và quyền nhận phù hợp.
+- Verified: nhiều nhánh `catch` không đọc `err`, làm mất `code`, `message` và `errors` backend trả trong `ApiResponse`; một số nơi chỉ giữ câu lỗi viết cứng.
+- Verified: helper lấy lỗi tập trung hiện chưa được dùng rộng rãi; logic fallback theo HTTP status có thể thay một lỗi nghiệp vụ cụ thể bằng câu chung.
+- Verified: contract backend đã có mã/trạng thái khác nhau cho lỗi scope (`VAL_001`/400) và lỗi thiếu quyền (`AUTH_002`/403); đường đi cụ thể gây nhầm hai loại ở runtime chưa xác định.
+- Chưa rà soát toàn bộ 245 lời gọi; chưa kết luận mỗi thông báo lỗi còn lại là sai.
+
+### Resolution / workaround
+- Chưa sửa trong lần ghi nhận này.
+
+### Prevention
+- Nội dung toast phải nêu đúng thao tác hoặc dữ liệu bị ảnh hưởng; khi backend trả mã/lý do cụ thể thì hiển thị nội dung đã Việt hóa tương ứng.
+- Không ánh xạ `VAL_001` hoặc lỗi phạm vi dữ liệu thành "không có quyền"; chỉ dùng thông báo authorization khi mã/trạng thái xác nhận đúng lỗi quyền (`AUTH_002`/403), đồng thời giữ nguyên thông báo nghiệp vụ cụ thể backend trả về.
+- Chỉ dùng câu dự phòng chung khi không có thông tin lỗi cụ thể, và câu đó phải chỉ rõ thao tác thất bại cùng hướng xử lý khả thi.
+- Thông báo realtime phải phân biệt loại sự kiện và gắn với đúng nhóm quyền nhận; không phát nhiều loại nghiệp vụ vào một topic mang tên riêng của một loại.
+- Khi rà soát toast, kiểm từng nhánh thành công/thất bại và đối chiếu nội dung với kết quả API thực tế; không đánh dấu issue Resolved chỉ dựa trên việc đổi câu chữ.
+
+### Verification
+- Đã đối chiếu mã nguồn backend và frontend ngày 2026-12-10; xác nhận lỗi dùng chung `/topic/leaves`, tiêu đề sai và contract phân biệt lỗi scope với lỗi authorization.
+- Chưa sửa hoặc chạy kiểm chứng runtime; còn 245 điểm gọi toast/message cần được rà soát để xác định các trường hợp lỗi chung chung khác.
+- Chưa tái hiện được đường đi khiến phản hồi `VAL_001` cho phạm vi bị hiển thị thành lỗi không có quyền; cần xác định màn hình, request và toast runtime cụ thể khi kiểm tra tiếp.
+
+### History
+- 2026-12-10: ghi nhận yêu cầu người dùng về thông báo UI chính xác; xác minh trường hợp realtime đơn nghỉ/check-in từ xa và nhiều nhánh thao tác bỏ thông tin lỗi API.
+
+## IL-075 — Xuất kỳ công không khớp phạm vi xem phòng ban
+
+- Status: Investigating
+- Severity: High
+- Module: frontend / core-backend
+- Tags: `timesheet`, `data-scope`, `authorization`, `export`
+- First seen: 2026-12-10
+- Last seen: 2026-12-10
+- Recurrence: 0
+- Owner/agent: Codex
+
+### Symptom
+- Người dùng ở vị trí nhân sự báo rằng xuất bảng kỳ công trả dữ liệu của tất cả phòng ban.
+- Khi chọn một phòng ban không thuộc phạm vi tài khoản đó, UI báo không có quyền.
+- Kết quả xuất và quyền xem chi tiết theo phòng ban không nhất quán; nếu file thực sự chứa dữ liệu ngoài phạm vi thì có nguy cơ lộ dữ liệu chấm công.
+
+### Reproduction
+- Theo báo cáo người dùng: đăng nhập bằng tài khoản nhân sự, mở xuất bảng kỳ công và thấy nhiều/toàn bộ phòng ban; sau đó chọn một phòng ban ngoài phạm vi của tài khoản và nhận lỗi không có quyền.
+- Ảnh màn `/manager/timesheets` xác nhận bảng "Xác nhận theo phòng ban" đang liệt kê nhiều phòng ban và modal đang mở số liệu nháp "Ban Giám đốc". Toast trên ảnh báo lỗi xử lý kỳ công chung chung.
+- Chưa có URL/method/request body/status/response của API xuất và API tải chi tiết để tái hiện độc lập.
+
+### Root cause
+- Chưa xác định; chưa có vòng tái hiện/request capture để xếp hạng giả thuyết theo hướng dẫn chẩn đoán.
+- Chưa xác minh được API nào trả danh sách và file, phạm vi nào được cấp cho user, hoặc việc lọc bị bỏ ở frontend hay backend.
+
+### Resolution / workaround
+- Chưa sửa; không mở rộng quyền truy cập để làm hai kết quả giống nhau trước khi xác định phạm vi nhân sự dự kiến.
+
+### Prevention
+- Áp cùng chính sách phạm vi ở endpoint xuất và endpoint xem chi tiết; frontend lọc không thay thế authorization backend.
+- Kiểm tra bằng tài khoản có phạm vi giới hạn: export không được chứa bản ghi phòng ban ngoài quyền; truy cập trực tiếp endpoint cũng phải bị từ chối.
+- Thông báo khi bị từ chối phải phân biệt thiếu quyền với scope/request không hợp lệ (IL-074).
+
+### Verification
+- `docker compose ps` xác nhận frontend, backend và database đang chạy.
+- Ảnh giao diện xác nhận trang `/manager/timesheets` hiển thị danh sách nhiều phòng ban và modal số liệu nháp cho Ban Giám đốc; ảnh không xác nhận nội dung file xuất hoặc response API.
+- Chưa tái hiện qua phiên người dùng hoặc request API; cần request đã lược bỏ token/cookie của cả thao tác xuất và thao tác chọn phòng ban bị từ chối.
+
+### History
+- 2026-12-10: người dùng báo lệch giữa dữ liệu export kỳ công và quyền xem phòng ban; ghi nhận để điều tra cả FE lẫn BE.
