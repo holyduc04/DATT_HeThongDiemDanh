@@ -133,6 +133,18 @@ public class GlobalExceptionHandler {
                 "Dữ liệu không hợp lệ hoặc đang được sử dụng. Vui lòng kiểm tra lại thông tin."));
     }
 
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiResponse<Object>> handleMaxUploadSize(
+            org.springframework.web.multipart.MaxUploadSizeExceededException ex) {
+        logger.warn("Upload exceeded max file size: {}", ex.getMessage());
+        ApiResponse<Object> response = ApiResponse.builder()
+                .success(false)
+                .code(ErrorCode.VALIDATION_FAILED.getCode())
+                .message("Tệp tải lên vượt quá dung lượng cho phép (tối đa 4MB).")
+                .build();
+        return ResponseEntity.status(org.springframework.http.HttpStatus.PAYLOAD_TOO_LARGE).body(response);
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Object>> handleGenericException(Exception ex) {
         logger.error("Unhandled server exception: ", ex);

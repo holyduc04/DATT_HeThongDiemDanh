@@ -23,6 +23,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { Modal, Form, Input, Select, DatePicker, App, Popconfirm, Tooltip, Pagination, Tag } from 'antd';
 import { getAccountStatusLabel, cleanVietnameseText, GENDER_OPTIONS } from '../../utils/displayLabels';
+import { normalizeCroppedFaceUrl, prepareFaceUploadImage } from '../../utils/faceImage';
 
 export const ManageUsers = () => {
   const { message } = App.useApp();
@@ -216,18 +217,22 @@ export const ManageUsers = () => {
     setFaceExtractedData(null);
   };
 
-  const handleFaceModalFile = async (file) => {
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      setFacePreviewImage(event.target.result);
-      setFaceExtracting(true);
+  const handleFaceModalFile = async (rawFile) => {
+    if (!rawFile) return;
+    setFaceExtracting(true);
+    try {
+      const { file, dataUrl } = await prepareFaceUploadImage(rawFile);
+      setFacePreviewImage(dataUrl);
       const res = await extractFaceTemplate(file, UI_MESSAGES.user.extractFaceFailed);
       setFaceExtractedData(res);
-      setFaceCroppedImage(res?.cropped_face || null);
+      setFaceCroppedImage(normalizeCroppedFaceUrl(res?.cropped_face));
+    } catch (err) {
+      message.error(err?.message || UI_MESSAGES.user.extractFaceFailed);
+      setFaceExtractedData(null);
+      setFaceCroppedImage(null);
+    } finally {
       setFaceExtracting(false);
-    };
-    reader.readAsDataURL(file);
+    }
   };
 
   const handleCaptureFaceCamera = () => {
@@ -245,10 +250,13 @@ export const ManageUsers = () => {
       if (!blob) return;
       const file = new File([blob], 'user_face_capture.jpg', { type: 'image/jpeg' });
       setFaceExtracting(true);
-      const res = await extractFaceTemplate(file, UI_MESSAGES.user.extractFaceCameraFailed);
-      setFaceExtractedData(res);
-      setFaceCroppedImage(res?.cropped_face || null);
-      setFaceExtracting(false);
+      try {
+        const res = await extractFaceTemplate(file, UI_MESSAGES.user.extractFaceCameraFailed);
+        setFaceExtractedData(res);
+        setFaceCroppedImage(normalizeCroppedFaceUrl(res?.cropped_face));
+      } finally {
+        setFaceExtracting(false);
+      }
     }, 'image/jpeg');
   };
 
@@ -267,18 +275,22 @@ export const ManageUsers = () => {
     }
   };
 
-  const handleEditAvatarFile = (file) => {
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      setEditAvatarPreview(event.target.result);
-      setEditExtractingFace(true);
+  const handleEditAvatarFile = async (rawFile) => {
+    if (!rawFile) return;
+    setEditExtractingFace(true);
+    try {
+      const { file, dataUrl } = await prepareFaceUploadImage(rawFile);
+      setEditAvatarPreview(dataUrl);
       const res = await extractFaceTemplate(file, UI_MESSAGES.user.extractFaceFailed);
       setEditFaceExtracted(res);
-      setEditCroppedFace(res?.cropped_face || null);
+      setEditCroppedFace(normalizeCroppedFaceUrl(res?.cropped_face));
+    } catch (err) {
+      message.error(err?.message || UI_MESSAGES.user.extractFaceFailed);
+      setEditFaceExtracted(null);
+      setEditCroppedFace(null);
+    } finally {
       setEditExtractingFace(false);
-    };
-    reader.readAsDataURL(file);
+    }
   };
 
   const loadModalDepartments = async (branchId) => {

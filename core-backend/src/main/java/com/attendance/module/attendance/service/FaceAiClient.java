@@ -1,6 +1,10 @@
 package com.attendance.module.attendance.service;
 
+import com.attendance.enums.ErrorCode;
 import com.attendance.enums.FaceVerifyResult;
+import com.attendance.exception.AppException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.client.RestTemplateBuilder;
 import org.springframework.core.ParameterizedTypeReference;
@@ -28,6 +32,8 @@ import java.util.Map;
 @Service
 public class FaceAiClient {
 
+    private static final Logger log = LoggerFactory.getLogger(FaceAiClient.class);
+
     private final RestTemplate restTemplate;
     private final String baseUrl;
     private final String apiKey;
@@ -37,7 +43,7 @@ public class FaceAiClient {
             @Value("${attendance.ai.base-url:http://localhost:5000}") String baseUrl,
             @Value("${attendance.ai.api-key:attendance-local-dev-key}") String apiKey,
             @Value("${attendance.ai.connect-timeout-ms:3000}") long connectTimeoutMs,
-            @Value("${attendance.ai.read-timeout-ms:15000}") long readTimeoutMs) {
+            @Value("${attendance.ai.read-timeout-ms:30000}") long readTimeoutMs) {
         this.restTemplate = restTemplateBuilder
                 .setConnectTimeout(Duration.ofMillis(connectTimeoutMs))
                 .setReadTimeout(Duration.ofMillis(readTimeoutMs))
@@ -61,42 +67,7 @@ public class FaceAiClient {
         body.add("image", imageResource);
 
         HttpEntity<MultiValueMap<String, Object>> request = new HttpEntity<>(body, headers);
-        ResponseEntity<Map<String, Object>> response = restTemplate.exchange(
-                baseUrl + "/api/v1/extract-face",
-                HttpMethod.POST,
-                request,
-                new ParameterizedTypeReference<Map<String, Object>>() {
-                });
-
-        if (!response.getStatusCode().is2xxSuccessful() || response.getBody() == null) {
-            throw new RestClientException("AI service extract-face failed with status " + response.getStatusCode());
-        }
-
-        return response.getBody();
-    }
-
-    public Map<String, Object> extractFaceBase64(String imageBase64) {
-        if (imageBase64 == null || imageBase64.isEmpty()) return null;
-
         try {
-            String[] parts = imageBase64.split(",");
-            String imageString = parts.length > 1 ? parts[1] : parts[0];
-            byte[] imageBytes = java.util.Base64.getDecoder().decode(imageString);
-
-            HttpHeaders headers = createAuthenticatedHeaders();
-            headers.setContentType(MediaType.MULTIPART_FORM_DATA);
-
-            ByteArrayResource imageResource = new ByteArrayResource(imageBytes) {
-                @Override
-                public String getFilename() {
-                    return "face-image.jpg";
-                }
-            };
-
-            MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
-            body.add("image", imageResource);
-
-            HttpEntity<MultiValueMap<String, Object>> request = new HttpEntity<>(body, headers);
             ResponseEntity<Map<String, Object>> response = restTemplate.exchange(
                     baseUrl + "/api/v1/extract-face",
                     HttpMethod.POST,
@@ -104,13 +75,102 @@ public class FaceAiClient {
                     new ParameterizedTypeReference<Map<String, Object>>() {
                     });
 
-            if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
-                return response.getBody();
+            if (!response.getStatusCode().is2xxSuccessful() || response.getBody() == null) {
+                throw new RestClientException("AI service extract-face failed with status " + response.getStatusCode());
             }
+
+            return response.getBody();
         } catch (Exception e) {
-            System.err.println("AI Service Error (extractFaceBase64): " + e.getMessage());
+            throw mapExtractException(e);
         }
-        return null;
+    }
+
+    public Map<String, Object> extractFaceBase64(String imageBase64) {
+        if (imageBase64 == null || imageBase64.isBlank()) {
+            return null;
+        }
+
+        byte[] imageBytes;
+        try {
+            String[] parts = imageBase64.split(",", 2);
+            String imageString = parts.length > 1 ? parts[1] : parts[0];
+            imageBytes = java.util.Base64.getMimeDecoder().decode(imageString.trim());
+        } catch (IllegalArgumentException e) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Dữ liệu ảnh tải lên không đúng định dạng Base64.");
+        }
+
+        HttpHeaders headers = createAuthenticatedHeaders();
+        headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+
+        ByteArrayResource imageResource = new ByteArrayResource(imageBytes) {
+            @Override
+            public String getFilename() {
+                return "face-image.jpg";
+            }
+        };
+
+        MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
+        body.add("image", imageResource);
+
+        HttpEntity<MultiValueMap<String, Object>> request = new HttpEntity<>(body, headers);
+        try {
+            ResponseEntity<Map<String, Object>> response = restTemplate.exchange(
+                    baseUrl + "/api/v1/extract-face",
+                    HttpMethod.POST,
+                    request,
+                    new ParameterizedTypeReference<Map<String, Object>>() {
+                    });
+
+            if (!response.getStatusCode().is2xxSuccessful() || response.getBody() == null) {
+                throw new RestClientException("AI service extract-face failed with status " + response.getStatusCode());
+            }
+
+            return response.getBody();
+        } catch (Exception e) {
+            throw mapExtractException(e);
+        }
+    }
+
+    private RuntimeException mapExtractException(Exception e) {
+        if (e instanceof AppException appEx) {
+            return appEx;
+        }
+        if (e instanceof RestClientResponseException respEx) {
+            int status = respEx.getStatusCode().value();
+            String body = respEx.getResponseBodyAsString();
+            if (status == 401 || status == 403) {
+                log.error("AI service rejected API key at {} (HTTP {})", baseUrl, status);
+                return new AppException(ErrorCode.AI_SERVICE_UNAVAILABLE,
+                        "Dịch vụ nhận diện khuôn mặt chưa đồng bộ khóa xác thực nội bộ.");
+            }
+            if (status == 413) {
+                return new AppException(ErrorCode.VALIDATION_FAILED,
+                        "Ảnh tải lên vượt quá dung lượng cho phép (tối đa 4MB).");
+            }
+            if (status >= 400 && status < 500) {
+                if (body != null && body.contains("\"NO_FACE\"")) {
+                    return new AppException(ErrorCode.FACE_NOT_DETECTED,
+                            "Không nhận diện được khuôn mặt trong ảnh. Vui lòng dùng ảnh rõ mặt, nhìn thẳng.");
+                }
+                if (body != null && body.contains("\"MULTI_FACE\"")) {
+                    return new AppException(ErrorCode.MULTIPLE_FACES_DETECTED,
+                            "Phát hiện nhiều hơn 1 khuôn mặt trong ảnh. Vui lòng dùng ảnh chỉ có 1 người.");
+                }
+                if (body != null && body.contains("\"OCCLUDED\"")) {
+                    return new AppException(ErrorCode.VALIDATION_FAILED,
+                            "Khuôn mặt bị che khuất (khẩu trang, kính râm hoặc thiếu sáng). Vui lòng dùng ảnh rõ mặt.");
+                }
+                return new AppException(ErrorCode.VALIDATION_FAILED,
+                        "Ảnh chưa đạt yêu cầu nhận diện. Vui lòng dùng ảnh rõ mặt, không che mắt hoặc miệng.");
+            }
+            log.error("AI service extract-face error (HTTP {}): {}", status, body);
+            return new AppException(ErrorCode.AI_SERVICE_UNAVAILABLE,
+                    "Dịch vụ nhận diện khuôn mặt đang gặp sự cố xử lý ảnh. Vui lòng thử lại sau.");
+        }
+        log.error("Cannot connect to AI service at {}: {}", baseUrl, e.getMessage());
+        return new AppException(ErrorCode.AI_SERVICE_UNAVAILABLE,
+                "Không kết nối được tới dịch vụ nhận diện khuôn mặt. Vui lòng kiểm tra AI service và thử lại.");
     }
 
     /**

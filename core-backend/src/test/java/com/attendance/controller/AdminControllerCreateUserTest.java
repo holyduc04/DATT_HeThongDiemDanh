@@ -261,40 +261,29 @@ class AdminControllerCreateUserTest {
     }
 
     @Test
-    void createUserAccepts128DimDlibEncodingByDefault() {
+    void createUserRejects128DimLegacyEncoding() {
         User staff = buildValidStaffWithAvatar("dlib.128@congty.com");
-        stubValidStaffCreation(3003L);
+        stubValidStaffCreation(null);
         when(faceAiClient.extractFaceBase64(anyString()))
                 .thenReturn(Map.of("face_encoding", Collections.nCopies(128, 0.25)));
-        when(fileStorageService.saveSnapshot(anyString(), eq("avatar"), anyLong()))
-                .thenReturn("/uploads/avatar/128.jpg");
 
-        var response = controller.createUser(staff, request);
-
-        assertEquals(200, response.getStatusCode().value());
-        org.junit.jupiter.api.Assertions.assertNotNull(staff.getFaceEncoding());
-        assertEquals("/uploads/avatar/128.jpg", staff.getAvatarPath());
+        var rejected128 = org.junit.jupiter.api.Assertions.assertThrows(
+                com.attendance.exception.AppException.class,
+                () -> controller.createUser(staff, request));
+        assertEquals(com.attendance.enums.ErrorCode.VALIDATION_FAILED, rejected128.getErrorCode());
     }
 
     @Test
-    void createUserRespectsConfiguredAllowedFaceDimensions() {
+    void createUserRejectsUnexpectedFaceDimension() {
         User staff = buildValidStaffWithAvatar("bad.dim@congty.com");
         stubValidStaffCreation(null);
         when(faceAiClient.extractFaceBase64(anyString()))
                 .thenReturn(Map.of("face_encoding", Collections.nCopies(64, 0.1)));
 
-        var badDefault = org.junit.jupiter.api.Assertions.assertThrows(
+        var rejected = org.junit.jupiter.api.Assertions.assertThrows(
                 com.attendance.exception.AppException.class,
                 () -> controller.createUser(staff, request));
-        assertEquals(com.attendance.enums.ErrorCode.VALIDATION_FAILED, badDefault.getErrorCode());
-
-        org.springframework.test.util.ReflectionTestUtils.setField(controller, "allowedFaceDimensionsConfig", "512");
-        when(faceAiClient.extractFaceBase64(anyString()))
-                .thenReturn(Map.of("face_encoding", Collections.nCopies(128, 0.1)));
-        var rejected128 = org.junit.jupiter.api.Assertions.assertThrows(
-                com.attendance.exception.AppException.class,
-                () -> controller.createUser(staff, request));
-        assertEquals(com.attendance.enums.ErrorCode.VALIDATION_FAILED, rejected128.getErrorCode());
+        assertEquals(com.attendance.enums.ErrorCode.VALIDATION_FAILED, rejected.getErrorCode());
     }
 
     private User buildValidStaffWithAvatar(String email) {
@@ -595,5 +584,47 @@ class AdminControllerCreateUserTest {
                 com.attendance.exception.AppException.class,
                 () -> controller.updateUser(1604L, patch));
         assertEquals(com.attendance.enums.ErrorCode.AUTH_FORBIDDEN, ex.getErrorCode());
+    }
+
+    @Test
+    void updateUserFaceThrowsFileStorageErrorWhenSnapshotSaveReturnsNull() {
+        User operator = User.builder().id(1L).build();
+        User target = User.builder()
+                .id(1605L)
+                .fullName("Nhân viên E")
+                .email("e@demo.local")
+                .avatarPath("/uploads/old.jpg")
+                .build();
+        java.util.List<Double> vector512 = java.util.Collections.nCopies(512, 0.3d);
+
+        when(authenticatedUserService.getCurrentUser()).thenReturn(operator);
+        when(userRepository.findById(1605L)).thenReturn(Optional.of(target));
+        when(dataScopeService.canAccessUser(1605L, "face:manage")).thenReturn(true);
+        when(faceAiClient.extractFaceBase64("data:image/jpeg;base64,abc"))
+                .thenReturn(Map.of("face_encoding", vector512));
+        when(fileStorageService.saveSnapshot("data:image/jpeg;base64,abc", "avatar", 1605L))
+                .thenReturn(null);
+
+        com.attendance.exception.AppException ex = org.junit.jupiter.api.Assertions.assertThrows(
+                com.attendance.exception.AppException.class,
+                () -> controller.updateUserFace(1605L, Map.of("avatarBase64", "data:image/jpeg;base64,abc")));
+
+        assertEquals(com.attendance.enums.ErrorCode.FILE_STORAGE_ERROR, ex.getErrorCode());
+        assertEquals("/uploads/old.jpg", target.getAvatarPath());
+    }
+
+    @Test
+    void extractFacePropagatesSpecificAppExceptionFromAiClient() throws Exception {
+        org.springframework.mock.web.MockMultipartFile file = new org.springframework.mock.web.MockMultipartFile(
+                "image", "face.jpg", "image/jpeg", new byte[]{1, 2, 3});
+        when(faceAiClient.extractFace(file))
+                .thenThrow(new com.attendance.exception.AppException(
+                        com.attendance.enums.ErrorCode.FACE_NOT_DETECTED, "Không nhận diện được khuôn mặt trong ảnh."));
+
+        com.attendance.exception.AppException ex = org.junit.jupiter.api.Assertions.assertThrows(
+                com.attendance.exception.AppException.class,
+                () -> controller.extractFace(file));
+
+        assertEquals(com.attendance.enums.ErrorCode.FACE_NOT_DETECTED, ex.getErrorCode());
     }
 }

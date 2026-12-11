@@ -66,6 +66,7 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class AdminController {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(AdminController.class);
     private static final int FACE_VECTOR_DIMENSION = 512;
 
     private final UserRepository userRepository;
@@ -113,11 +114,17 @@ public class AdminController {
                 throw new AppException(ErrorCode.VALIDATION_FAILED,
                         "Chưa trích xuất được khuôn mặt hợp lệ. Vui lòng dùng ảnh rõ mặt, không che mắt hoặc miệng.");
             }
-            targetUser.setAvatarPath(
-                    fileStorageService.saveSnapshot(avatarBase64, "avatar", System.currentTimeMillis()));
+            long ownerRef = targetUser.getId() != null ? targetUser.getId() : System.currentTimeMillis();
+            String avatarPath = fileStorageService.saveSnapshot(avatarBase64, "avatar", ownerRef);
+            if (avatarPath == null || avatarPath.isBlank()) {
+                throw new AppException(ErrorCode.FILE_STORAGE_ERROR,
+                        "Không thể lưu ảnh hồ sơ lên kho lưu trữ. Vui lòng kiểm tra dịch vụ lưu trữ và thử lại.");
+            }
+            targetUser.setAvatarPath(avatarPath);
         } catch (AppException e) {
             throw e;
         } catch (Exception e) {
+            log.error("Failed to enroll face for user {}: {}", targetUser.getId(), e.getMessage(), e);
             throw new AppException(ErrorCode.AI_SERVICE_UNAVAILABLE,
                     "Không thể lưu đăng ký khuôn mặt. Vui lòng thử lại sau.");
         }
@@ -163,10 +170,13 @@ public class AdminController {
         try {
             return ResponseEntity
                     .ok(ApiResponse.success("Trích xuất khuôn mặt thành công!", faceAiClient.extractFace(image)));
+        } catch (AppException e) {
+            throw e;
         } catch (org.springframework.web.client.HttpClientErrorException e) {
             throw new AppException(ErrorCode.VALIDATION_FAILED,
                     "Ảnh chưa đạt yêu cầu nhận diện. Vui lòng dùng ảnh rõ mặt, không che mắt hoặc miệng.");
         } catch (Exception e) {
+            log.error("Face extract failed: {}", e.getMessage(), e);
             throw new AppException(ErrorCode.AI_SERVICE_UNAVAILABLE,
                     "Dịch vụ nhận diện tạm thời không khả dụng. Vui lòng thử lại sau.");
         }

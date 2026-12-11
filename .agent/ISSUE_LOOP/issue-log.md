@@ -1,5 +1,46 @@
 # Issue Log
 
+## IL-125 — Cập nhật ảnh hồ sơ / khuôn mặt nhân viên báo lỗi dịch vụ AI
+
+- Status: Investigating
+- Severity: High
+- Module: ai-face-service / core-backend / frontend / infrastructure
+- Tags: `face`, `enrollment`, `onnx`, `nginx`, `error-handling`, `minio`
+- First seen: 2026-12-11
+- Last seen: 2026-12-11
+- Recurrence: 0
+
+### Symptom
+- Khi tải hoặc cập nhật ảnh hồ sơ/khuôn mặt cho nhân viên ở `ManageUsers.jsx` / `AddUser.jsx`, giao diện liên tục báo lỗi kết nối hoặc không xử lý được ở dịch vụ AI.
+
+### Reproduction
+- Chọn ảnh nhân viên trong modal Cập nhật ảnh hồ sơ (`POST /api/v1/admin/face/extract` và `POST /api/v1/admin/face/users/{id}`) trên stack Docker đang chạy.
+
+### Root cause
+- Verified (container AI): container `attendance-ai-service` trước đó mang file `/app/models/arcface_mobilefacenet.onnx` bản cũ/lỗi (`sha256 d202cf42...`, 12MB) gây `ONNXRuntimeError: INVALID_PROTOBUF` ngay khi nạp `ArcFaceEmbedder` (khác bản chuẩn `9cc6e4a7...` trên workspace).
+- Verified (code & proxy):
+  - `frontend/nginx.conf` không khai báo `client_max_body_size`, nên Nginx chặn mặc định ở 1MB (`413`) với ảnh gốc hoặc payload JSON Base64.
+  - `AdminController.extractFace` / `enrollFaceFromBase64` bắt chung `Exception` thành `503 ATT_007` (kể cả lỗi lưu MinIO hoặc lỗi không thấy/nhiều mặt), còn `FaceAiClient.extractFaceBase64` nuốt exception thành `null`.
+  - `ManageUsers.jsx` / `AddUser.jsx` gửi ảnh gốc chưa nén, giữ header cứng `'Content-Type': 'multipart/form-data'` khi gửi `FormData`, và gán thẳng chuỗi `cropped_face` Base64 chưa có prefix `data:image/jpeg;base64,` vào thẻ `<img>`.
+
+### Resolution / workaround
+- Frontend: tạo `frontend/src/utils/faceImage.js` (`prepareFaceUploadImage`, `normalizeCroppedFaceUrl`), chuẩn hóa ảnh về JPEG `≤1280px` trước khi gọi API, bỏ `Content-Type` cứng cho `FormData` trong `axiosClient.js`/`userApi.js`, và thêm `client_max_body_size 10M;` vào `frontend/nginx.conf`.
+- Backend: cập nhật `FaceAiClient.java` (MIME Base64 decoder, timeout mặc định `30000ms`, phân loại lỗi `NO_FACE`/`MULTI_FACE`/`OCCLUDED`/`413` tách khỏi `401`/`5xx`/lỗi mạng), `AdminController.java` (giữ `AppException` chi tiết, truyền `targetUser.getId()`, tách lỗi `FILE_STORAGE_ERROR`), `FileStorageService.java` (tự tạo bucket MinIO nếu thiếu), `GlobalExceptionHandler.java` (trả `413` cho `MaxUploadSizeExceededException`).
+- AI service: trả `cropped_face` dạng `data:image/jpeg;base64,...` trong `ai-service/app.py` và rebuild container `ai-service` + `ai-verify-worker`.
+
+### Prevention
+- Sau khi thay model `.onnx`, phải rebuild image `ai-service` và `ai-verify-worker` và kiểm tra log `AI models pre-warmed successfully` không có warning `INVALID_PROTOBUF`.
+- Không bắt gộp exception từ AI và kho lưu trữ (MinIO) vào cùng một mã lỗi `503 ATT_007`.
+
+### Verification
+- `ai-service`: `python -m unittest discover -s . -p "test_*.py" -v` pass **20/20**; container `attendance-ai-service` sau rebuild log `AI models pre-warmed successfully` và khớp SHA-256 `9cc6e4a7...`.
+- `frontend`: `node --test src/utils/permissionPreview.test.mjs src/utils/faceImage.test.mjs` (**2/2 pass**), `oxlint` (**0 error**), `vite build` (**3.549 modules**).
+- `core-backend`: `AdminControllerCreateUserTest` (19), `FaceAiClientTest` (3), `ChangePasswordSessionTest` (3), `RbacRoleAssignmentTest` (2) đạt **27/27 pass**.
+- Chờ rebuild và kiểm chứng end-to-end trên container `backend` và `frontend`.
+
+### History
+- 2026-12-11: phát hiện `INVALID_PROTOBUF` trên `attendance-ai-service` và các điểm nghẽn upload/error-mapping xuyên Frontend-Nginx-Backend; triển khai sửa và kiểm thử đơn vị, đang rebuild `backend` + `frontend`.
+
 ## IL-124 — Cần xác nhận cách tính lương kỳ đầu theo ngày vào làm
 
 - Status: Investigating

@@ -20,7 +20,7 @@ attendance:
     api-key: ${AI_SERVICE_API_KEY:attendance-local-dev-key}
     verify-async-enabled: ${AI_VERIFY_ASYNC_ENABLED:false}
     connect-timeout-ms: ${AI_SERVICE_CONNECT_TIMEOUT_MS:3000}
-    read-timeout-ms: ${AI_SERVICE_READ_TIMEOUT_MS:15000}
+    read-timeout-ms: ${AI_SERVICE_READ_TIMEOUT_MS:30000}
     queue:
       request: ${AI_QUEUE_REQUEST:verify.request.q}
       result: ${AI_QUEUE_RESULT:verify.result.q}

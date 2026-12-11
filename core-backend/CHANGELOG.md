@@ -1,3 +1,13 @@
+2026-12-11 ; Fix - Phân loại đúng lỗi AI/MinIO, giải mã MIME Base64 và mở giới hạn upload ảnh hồ sơ (IL-125)
+
+#### Mô tả:
+- Cập nhật [FaceAiClient.java](core-backend/src/main/java/com/attendance/module/attendance/service/FaceAiClient.java): nâng `read-timeout-ms` mặc định lên `30000ms` ([application.yml](core-backend/src/main/resources/application.yml), [docker-compose.yml](docker-compose.yml)), dùng `Base64.getMimeDecoder()` trong `extractFaceBase64`, và phân loại rõ lỗi 4xx (`NO_FACE` -> `ATT_005`, `MULTI_FACE` -> `ATT_006`, `OCCLUDED`/`413` -> `VAL_001`) tách khỏi lỗi 401/5xx/mất kết nối (`ATT_007` kèm log chi tiết) thay vì nuốt thành `null`.
+- Cập nhật [AdminController.java](core-backend/src/main/java/com/attendance/module/auth/controller/AdminController.java): giữ nguyên `AppException` chi tiết từ `FaceAiClient` ở `extractFace`, truyền `targetUser.getId()` khi lưu ảnh trong `enrollFaceFromBase64`, và kiểm tra kết quả `fileStorageService.saveSnapshot(...)` để báo đúng `FILE_STORAGE_ERROR` (`SYS_006`) khi MinIO lỗi thay vì ghi đè `avatarPath = null` hay báo nhầm lỗi AI.
+- Cập nhật [FileStorageService.java](core-backend/src/main/java/com/attendance/module/system/service/FileStorageService.java) (tự tạo bucket MinIO nếu thiếu, dùng `Base64.getMimeDecoder()`) và [GlobalExceptionHandler.java](core-backend/src/main/java/com/attendance/exception/GlobalExceptionHandler.java) (bổ sung handler `MaxUploadSizeExceededException` trả `413`).
+- Cập nhật [AdminControllerCreateUserTest.java](core-backend/src/test/java/com/attendance/controller/AdminControllerCreateUserTest.java) (19 test) và thêm [FaceAiClientTest.java](core-backend/src/test/java/com/attendance/module/attendance/service/FaceAiClientTest.java) (3 test); chạy `AdminControllerCreateUserTest`, `FaceAiClientTest`, `ChangePasswordSessionTest`, `RbacRoleAssignmentTest` đạt **27/27 pass**.
+
+---
+
 2026-12-11 ; Fix - Ràng buộc phân ca theo khoảng làm việc `startDate`/`endDate` và rút gọn ghi chú xung đột (IL-124, IL-123)
 
 #### Mô tả:
