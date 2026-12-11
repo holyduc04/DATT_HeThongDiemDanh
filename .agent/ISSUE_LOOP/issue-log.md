@@ -1,5 +1,40 @@
 # Issue Log
 
+## IL-124 — Cần xác nhận cách tính lương kỳ đầu theo ngày vào làm
+
+- Status: Investigating
+- Severity: Medium
+- Module: core-backend / timesheet / payroll
+- Tags: `employment-period`, `timesheet`, `payroll`, `insurance`
+- First seen: 2026-12-11
+- Last seen: 2026-12-11
+- Recurrence: 0
+
+### Symptom
+- Người dùng hỏi ngày vào làm có ảnh hưởng đến tính lương tháng đầu tiên hay không, sau khi bản xem trước công đã được giới hạn theo ngày bắt đầu làm việc.
+- Cần thấy rõ nhân viên vào giữa tháng được tổng hợp công và tính lương từ ngày nào; đồng thời tránh hiểu nhầm rằng các ngày trước ngày vào làm là ngày nhân viên nghỉ không lương.
+
+### Reproduction
+- Nhân viên có `EmploymentProfile.startDate` nằm giữa kỳ; xem bản công nháp và kỳ lương đầu tiên tương ứng.
+
+### Root cause
+- Verified: bản xem trước và snapshot công chỉ tạo dữ liệu trong khoảng `startDate`–`endDate`.
+- Verified: quy tắc payroll hiện mô tả lương cơ bản/phụ cấp theo tỷ lệ `paidHours/standardHours/nominalWorkdays`, trong đó `nominalWorkdays` là chuẩn của toàn tháng.
+- Verified: quy tắc xác định ngày không hưởng lương cho bảo hiểm hiện lấy ngày chuẩn toàn tháng trừ các ngày snapshot có `standardHours > 0` và `paidHours > 0`, nên có tính cả ngày trước/sau thời hạn làm việc trong tháng.
+- Hypothesis: cần xác nhận ngày trước ngày vào làm có chủ ý được tính vào ngưỡng ngày không hưởng lương để xác định nghĩa vụ bảo hiểm hay không; chưa có kết luận đây là lỗi.
+
+### Resolution / workaround
+- Chưa thay đổi chính sách tính payroll. Cần đối chiếu hành vi tính lương tháng đầu với quy chế được duyệt và quyết định rõ cách tính tỷ lệ lương, phụ cấp, ngày không hưởng lương và bảo hiểm.
+
+### Prevention
+- Khi xử lý ngày vào/ngày nghỉ việc, kiểm tra riêng bản xem trước công, snapshot đã khóa, phân bổ lương theo ngày và ngưỡng ngày không hưởng lương; không suy chính sách bảo hiểm chỉ từ việc loại ngày ngoài thời hạn làm việc khỏi bảng công.
+
+### Verification
+- Đã đối chiếu quy tắc tại `memory/compensation-policy.md`; chưa kiểm chứng bằng một hồ sơ payroll tháng đầu cụ thể và chưa xác nhận ý định chính sách bảo hiểm với người dùng.
+
+### History
+- 2026-12-11: người dùng hỏi luồng tính lương tháng đầu tiên có bị ảnh hưởng bởi ngày vào làm không; ghi nhận cần xác minh cả phân bổ lương và cách tính ngày không hưởng lương/bảo hiểm.
+
 ## IL-123 — Kỳ công thiếu hướng dẫn ngày chốt và vòng đời tạo kỳ theo tháng
 
 - Status: Investigating

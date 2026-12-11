@@ -1,3 +1,11 @@
+2026-12-11 ; Documentation - Ghi nhận cần xác nhận cách tính lương kỳ đầu theo ngày vào làm (IL-124)
+
+#### Mô tả:
+- Ghi nhận câu hỏi về tác động của ngày vào làm đến lương tháng đầu; nêu các quy tắc hiện có về tỷ lệ lương theo công thực tế và cách đếm ngày không hưởng lương cho bảo hiểm cần được đối chiếu với chính sách được duyệt.
+- Chưa kết luận đây là lỗi và chưa thay đổi cách tính payroll; cần xác minh với một kỳ lương đầu cụ thể.
+
+---
+
 2026-12-11 ; Fix - Rút gọn cột Note của bảng công nháp
 
 #### Mô tả:

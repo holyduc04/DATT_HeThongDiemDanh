@@ -1,3 +1,10 @@
+2026-12-11 ; Documentation - Ghi nhận cần xác nhận cách tính lương kỳ đầu theo ngày vào làm (IL-124)
+
+#### Mô tả:
+- Ghi nhận cần xác minh cách ngày bắt đầu làm việc tác động đến phân bổ lương tháng đầu và số ngày không hưởng lương dùng cho bảo hiểm; chưa thay đổi logic payroll.
+
+---
+
 2026-12-11 ; Fix - Rút gọn ghi chú bảng công nháp
 
 #### Mô tả:
