@@ -316,20 +316,6 @@ export const Timesheets = () => {
       </div>}
     </header>
 
-    <section className="grid gap-4 rounded-xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-950 md:grid-cols-2">
-      <div className="flex items-start gap-3">
-        <CalendarClock size={18} className="mt-0.5 shrink-0 text-sky-700" />
-        <div>
-          <p className="font-semibold">Tự động bổ sung kỳ công còn thiếu</p>
-          <p className="mt-1 text-sky-800">Trạng thái tháng {month}/{year}: {period ? getTimesheetStatusLabel(period.status) : 'chưa có kỳ'}. Hệ thống tạo các kỳ từ tháng có dữ liệu công đầu tiên đến tháng hiện tại.</p>
-        </div>
-      </div>
-      <div className="border-t border-sky-200 pt-3 md:border-l md:border-t-0 md:pl-4 md:pt-0">
-        <p className="font-semibold">Chốt công sau khi đối soát</p>
-        <p className="mt-1 text-sky-800">Cột Ghi chú hiển thị nhãn ngắn theo dữ liệu đơn từ, lịch nghỉ/làm bù và chấm công. Không có ngày khóa cố định; người có quyền chủ động khóa sau đối soát.</p>
-      </div>
-    </section>
-
     {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</p>}
     {!loading && !error && !period && <div className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">
       <p className="font-medium text-slate-800">Chưa có kỳ công cho tháng {month}/{year}.</p>

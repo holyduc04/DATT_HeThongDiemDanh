@@ -18,6 +18,7 @@ export const PayrollWorkflow = () => {
   const [year, setYear] = useState(today.year());
   const [period, setPeriod] = useState(null);
   const [selectedRevisionId, setSelectedRevisionId] = useState(null);
+  const [linesRefreshKey, setLinesRefreshKey] = useState(0);
   const [lines, setLines] = useState([]);
   const [loading, setLoading] = useState(false);
   const [linesLoading, setLinesLoading] = useState(false);
@@ -33,15 +34,20 @@ export const PayrollWorkflow = () => {
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
-    setLines([]);
     try {
       const next = await payrollWorkflowApi.getPeriod(month, year);
       setPeriod(next);
       const latest = [...(next?.revisions || [])].sort((a, b) => (b.revisionNumber || 0) - (a.revisionNumber || 0))[0];
       setSelectedRevisionId(latest?.id || null);
+      if (latest?.id) {
+        setLinesRefreshKey((value) => value + 1);
+      } else {
+        setLines([]);
+      }
     } catch (err) {
       setPeriod(null);
       setSelectedRevisionId(null);
+      setLines([]);
       if (err?.response?.status !== 404) {
         setError(getErrorMessage(err, UI_MESSAGES.payroll.loadFailed));
       }
@@ -58,7 +64,7 @@ export const PayrollWorkflow = () => {
       .catch((err) => { if (active) { setLines([]); message.error(getErrorMessage(err, UI_MESSAGES.payroll.loadLinesFailed)); } })
       .finally(() => { if (active) setLinesLoading(false); });
     return () => { active = false; };
-  }, [selectedRevisionId, message]);
+  }, [selectedRevisionId, linesRefreshKey, message]);
 
   const revisions = period?.revisions || [];
   const selectedRevision = revisions.find((item) => item.id === selectedRevisionId);

@@ -1,7 +1,21 @@
 
-2026-12-11 ; Feat - Thiết kế lại bảng công nháp dạng gộp ô dọc (`rowSpan`) và tiêu đề 2 tầng kiểu Excel
+2026-12-12 ; Fix - Sửa lỗi bảng lương bị trống sau khi thẩm tra, xác nhận HR, phê duyệt hoặc tải lại
 
 #### Mô tả:
+- `PayrollWorkflow.jsx`: bỏ `setLines([])` khi bản lương giữ nguyên `selectedRevisionId` và bổ sung `linesRefreshKey` vào `useEffect` tải `getLines` để luôn nạp lại danh sách dòng lương sau mọi thao tác đổi trạng thái hoặc bấm `Tải lại`.
+
+---
+
+2026-12-12 ; Fix - Xóa khối ghi chú hướng dẫn màu xanh trên trang Bảng công kỳ
+
+#### Mô tả:
+- `Timesheets.jsx`: xóa khung ghi chú hướng dẫn màu xanh (`Tự động bổ sung kỳ công còn thiếu` / `Chốt công sau khi đối soát`) để màn hình Bảng công kỳ gọn gàng hơn.
+
+---
+
+2026-12-11 ; Feat - Thiết kế lại bảng công nháp dạng gộp ô dọc (`rowSpan`) và tiêu đề 2 tầng kiểu Excel
+
+#### Mô tả: 
 - `displayLabels.js`: bổ sung `TIMESHEET_SHIFT_TYPE_LABELS` (`MAIN`, `OVERTIME`, `UNMATCHED`), `TIMESHEET_SHIFT_STATUS_LABELS` (`RECORDED`, `APPROVED_LEAVE`, `ABSENT`, `UNRESOLVED`, `UNMATCHED`, `CONFLICT`, `APPROVED_NOT_RECORDED`) cùng các hàm helper `getTimesheetShiftTypeLabel`, `getTimesheetShiftStatusLabel`.
 - `Timesheets.jsx`: chuyển bảng chi tiết công nháp từ dạng số `0/1` sang bảng chi tiết từng ca gộp ô dọc (`rowSpan`) theo Nhân viên & Ngày và tiêu đề 2 tầng (`Chi tiết ca làm việc`, `Thời lượng (giờ)`), bổ sung bộ lọc `Ẩn ngày không có ca`, tách khối tổng hợp thành 2 nhóm (**Công chuẩn theo lịch** & **Tăng ca & Ngoại lệ**), hiển thị dải tóm tắt theo bộ lọc hiện tại và đổi hướng dẫn sang cột `Ghi chú`.
 
