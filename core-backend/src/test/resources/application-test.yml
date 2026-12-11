@@ -19,3 +19,5 @@ attendance:
     enabled: false
   schedule:
     auto-seed-default-enabled: false
+  timesheet:
+    auto-create-enabled: false

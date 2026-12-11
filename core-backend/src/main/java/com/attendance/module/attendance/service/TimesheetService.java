@@ -63,6 +63,7 @@ public class TimesheetService {
 
     @Transactional
     public TimesheetPeriod getOrCreatePeriod(Long tenantId, Integer month, Integer year) {
+        requestGate.lockMonth(month, year);
         return periodRepository.findByMonthAndYear(month, year)
                 .orElseGet(() -> {
                     TimesheetPeriod period = TimesheetPeriod.builder()
@@ -87,6 +88,25 @@ public class TimesheetService {
 
                     return period;
                 });
+    }
+
+    /** Backfills missing monthly periods from the earliest attendance-related data through the current month. */
+    @Transactional
+    public void ensurePeriodsThroughCurrentMonth() {
+        java.time.YearMonth current = java.time.YearMonth.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+        java.sql.Date earliestDataDate = jdbc.queryForObject("""
+                SELECT MIN(activity_date) FROM (
+                    SELECT MIN(work_date) AS activity_date FROM attendances
+                    UNION ALL SELECT MIN(schedule_date) AS activity_date FROM user_shift_schedules
+                    UNION ALL SELECT MIN(start_date) AS activity_date FROM employee_requests
+                ) activity_dates
+                """, java.sql.Date.class);
+        java.time.YearMonth firstMonth = earliestDataDate == null
+                ? current
+                : java.time.YearMonth.from(earliestDataDate.toLocalDate());
+        for (java.time.YearMonth month = firstMonth; !month.isAfter(current); month = month.plusMonths(1)) {
+            getOrCreatePeriod(1L, month.getMonthValue(), month.getYear());
+        }
     }
 
     @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)

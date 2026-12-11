@@ -1,5 +1,61 @@
 # Issue Log
 
+## IL-123 — Kỳ công thiếu hướng dẫn ngày chốt và vòng đời tạo kỳ theo tháng
+
+- Status: Investigating
+- Severity: Medium
+- Module: frontend / core-backend / timesheet
+- Tags: `timesheet`, `period-lifecycle`, `cutoff-date`, `usability`
+- First seen: 2026-12-11
+- Last seen: 2026-12-11
+- Recurrence: 0
+
+### Symptom
+- Ảnh trang `/manager/timesheets` hiển thị danh sách phòng ban chờ xác nhận/đã xác nhận/bị từ chối nhưng không cho người dùng biết rõ kỳ/tháng nào đang được thao tác hoặc khi nào cần chốt.
+- Người dùng hỏi kỳ công có ngày chốt cố định không; nếu không thể hiện mốc này, trạng thái chờ xác nhận và thao tác khóa kỳ dễ gây nhầm lẫn.
+- Người dùng kỳ vọng kỳ công tự được tạo theo tháng để theo dõi, thay vì payroll phải tạo kỳ thủ công.
+
+### Reproduction
+- Theo ảnh người dùng gửi ngày 2026-12-11 tại `/manager/timesheets`: bảng xác nhận phòng ban có trạng thái và nút thao tác nhưng ảnh không thể hiện mốc ngày chốt hoặc giải thích vòng đời kỳ.
+- Trong giao diện hiện tại, khi tháng chưa có kỳ, người có quyền phải bấm tạo kỳ công trước khi xem dữ liệu.
+
+### Root cause
+- Verified: `TimesheetService.lockCompany(...)` không kiểm tra ngày hiện tại so với ngày kết thúc tháng; kỳ có thể được khóa thủ công bất kỳ lúc nào khi qua các điều kiện xác nhận/đơn chờ.
+- Verified: hệ thống chưa tự bù các kỳ tháng bị thiếu trong lịch sử.
+- Verified: bản xem trước chỉ tạo dòng khi có lịch ca hoặc chấm công; chưa có ghi chú theo ngày cho nhân viên không có ca hoặc có đơn khác.
+- Verified: bản xem trước ngày ban đầu tạo đủ ngày từ đầu tháng cho mọi nhân viên phòng ban, chưa giới hạn theo `EmploymentProfile.startDate`/`endDate`; nhân sự mới có thể bị hiển thị ngày trước khi vào làm.
+- Verified: ghi chú ban đầu chỉ liệt kê loại đơn/trạng thái, chưa giải thích căn cứ tạo ra số công; chưa đối chiếu lịch nghỉ hoán đổi/làm bù, OT và chênh lệch giữa giờ vào với trạng thái.
+- Verified: giao diện chưa giải thích vòng đời kỳ và quy tắc không có ngày khóa cố định.
+- Hypothesis: không còn.
+
+### Resolution / workaround
+- Tự động bù các kỳ còn thiếu từ tháng có dữ liệu chấm công/lịch ca/đơn từ sớm nhất đến tháng hiện tại khi backend khởi động và vào đầu tháng; thao tác idempotent, có khóa theo tháng để tránh tạo trùng.
+- Không áp đặt ngày khóa cố định. Người có quyền chủ động khóa sau đối soát; việc khóa tạo snapshot công cho payroll. Kỳ chưa khóa chưa phải dữ liệu tính lương chính thức.
+- Bản xem trước tạo một dòng cho mỗi nhân viên/ngày đến ngày tổng hợp. Cột Note chỉ hiển thị nhãn ngắn lấy từ dữ liệu nguồn, như đơn nghỉ/OT/đổi ca/điều chỉnh, nghỉ lễ/hoán đổi/làm bù và tình trạng cần lưu ý; không liệt kê giờ hoặc diễn giải thành câu dài.
+- Ngày và số liệu nháp chỉ nằm trong thời gian làm việc từ `EmploymentProfile.startDate` đến hết `endDate` (nếu có); dữ liệu lịch, chấm công, đơn và OT ngoài khoảng này không tham gia tổng hợp.
+- Giao diện nêu rõ bù kỳ tự động, tháng đang xem, quy tắc chốt và ghi chú từng ngày trong bản xem trước phòng ban.
+
+### Prevention
+- Giữ thông báo về bù kỳ, vòng đời kỳ và chính sách chốt cạnh bộ chọn tháng/năm.
+- Việc tự tạo kỳ phải idempotent và tách metadata kỳ OPEN khỏi khóa snapshot/tính lương.
+- Bản xem trước theo ngày phải nằm trong khoảng làm việc hiệu lực của nhân viên; Note chỉ có nhãn ngắn truy được về dữ liệu nguồn. Không thêm câu mặc định khi không có ghi chú và không đưa đoạn giải thích dài vào bảng.
+
+### Verification
+- Đã đối chiếu `TimesheetService.lockCompany(...)`: không có điều kiện khóa theo ngày kết thúc kỳ; chính sách vận hành được chốt là người có quyền chủ động khóa.
+- Backend có scheduler bù kỳ theo tháng lúc khởi động và 00:05 ngày đầu tháng theo `Asia/Ho_Chi_Minh`; mốc bắt đầu lấy từ dữ liệu lịch ca/chấm công/đơn sớm nhất. `getOrCreatePeriod` khóa theo tháng để tránh race và không tạo snapshot.
+- DTO xem trước có `notes`; service phát sinh nhãn ngắn từ đơn theo ngày, ngày nghỉ/lễ/làm bù, ghi chú đổi ca, chấm công từ xa chờ duyệt, thiếu giờ ra và chấm công lệch ca. Không hiển thị mô tả ca, nội dung tự do, khung giờ hoặc lời giải thích dài.
+- Bản xem trước hiện dùng cùng khoảng việc làm với snapshot khóa công: `startDate` đến hết `endDate` (bao gồm cả ngày kết thúc); áp dụng giới hạn trước khi cộng lịch, attendance, request và OT.
+- Cột Note được đặt cuối bảng và chỉ hiển thị nhãn ngắn; không có câu mặc định khi danh sách ghi chú rỗng.
+- Frontend production build thành công. `git diff --check` cần bỏ qua CRLF hiện hành của issue log (`core.whitespace=cr-at-eol`).
+- Backend package chưa xác minh: `docker compose build backend` bị Windows từ chối truy cập Docker buildx config; lần chạy xin quyền đã bị hủy. Không chạy test theo chỉ dẫn task.
+- Chưa xác minh backend compile/runtime cho cập nhật giải thích mới; không có lệnh build backend khả dụng trong phiên này. Kết luận note chỉ theo các nguồn hiện được mô hình hóa; dữ liệu không có nguồn thì không suy diễn.
+
+### History
+- 2026-12-11: người dùng gửi ảnh trang xác nhận kỳ công, yêu cầu ghi nhận sự khó hiểu về ngày chốt cố định và việc tạo kỳ thủ công theo tháng.
+- 2026-12-11: triển khai tự tạo kỳ tháng hiện tại, giữ khóa thủ công sau đối soát, cập nhật hướng dẫn UI; frontend build đạt, backend build còn chờ xác minh.
+- 2026-12-11: điều chỉnh Note theo yêu cầu người dùng: nhãn ngắn, cột ở cuối bảng, chỉ ghi nguồn có dữ liệu; bỏ đoạn giải thích dài và câu mặc định.
+- 2026-12-11: giới hạn ngày và dữ liệu công nháp theo ngày vào làm/ngày kết thúc trong hồ sơ việc làm để nhân sự mới không bị tính từ đầu tháng.
+
 ## IL-118 — Độ trễ xử lý verify chấm công bất đồng bộ
 
 - Status: Investigating

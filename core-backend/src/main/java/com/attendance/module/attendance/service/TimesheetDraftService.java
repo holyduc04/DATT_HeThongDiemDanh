@@ -11,9 +11,14 @@ import com.attendance.module.schedule.model.UserShiftSchedule;
 import com.attendance.module.attendance.repository.AttendanceRepository;
 import com.attendance.module.leave.model.EmployeeRequest;
 import com.attendance.module.leave.model.EmployeeRequestPayload;
+import com.attendance.module.leave.model.CalendarException;
 import com.attendance.module.leave.repository.EmployeeRequestRepository;
+import com.attendance.module.leave.repository.CalendarExceptionRepository;
+import com.attendance.module.leave.service.WorkingDayService;
 import com.attendance.module.schedule.repository.UserShiftScheduleRepository;
 import com.attendance.module.auth.repository.UserRepository;
+import com.attendance.module.payroll.model.EmploymentProfile;
+import com.attendance.module.payroll.repository.EmploymentProfileRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,6 +30,7 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -39,6 +45,9 @@ public class TimesheetDraftService {
         private final UserShiftScheduleRepository scheduleRepository;
         private final AttendanceRepository attendanceRepository;
         private final UserRepository userRepository;
+        private final EmploymentProfileRepository employmentProfileRepository;
+        private final CalendarExceptionRepository calendarExceptionRepository;
+        private final WorkingDayService workingDayService;
         @org.springframework.beans.factory.annotation.Autowired(required = false)
         private EmployeeRequestRepository employeeRequestRepository;
 
@@ -60,6 +69,7 @@ public class TimesheetDraftService {
                 private long scheduledMinutes;
                 private long recordedMinutes;
                 private long overtimeMinutes;
+                private final Set<String> notes = new LinkedHashSet<>();
         }
 
     /** Read-only operational preview; it does not create a payroll snapshot. */
@@ -68,30 +78,69 @@ public class TimesheetDraftService {
         YearMonth target = YearMonth.of(period.getYear(), period.getMonth());
         LocalDate first = target.atDay(1);
         LocalDate last = target.atEndOfMonth();
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
         LocalDate asOf = today.isBefore(first) ? null : today.isBefore(last) ? today : last;
-        List<UserShiftSchedule> schedules = asOf == null ? List.of() : scheduleRepository
+        List<UserShiftSchedule> allSchedules = asOf == null ? List.of() : scheduleRepository
                 .findByScheduleDateBetween(Date.valueOf(first), Date.valueOf(asOf)).stream()
                 .filter(schedule -> departmentId.equals(schedule.getDepartment() != null
                         ? schedule.getDepartment().getId() : schedule.getUser().getDepartmentId()))
                 .toList();
         Set<Long> userIds = new LinkedHashSet<>();
-        schedules.forEach(schedule -> userIds.add(schedule.getUser().getId()));
-        userRepository.findAll().stream().filter(user -> departmentId.equals(user.getDepartmentId()))
-                .forEach(user -> userIds.add(user.getId()));
+        allSchedules.forEach(schedule -> userIds.add(schedule.getUser().getId()));
+        var departmentUsers = userRepository.findAll().stream()
+                .filter(user -> departmentId.equals(user.getDepartmentId()))
+                .toList();
+        departmentUsers.forEach(user -> userIds.add(user.getId()));
+        Map<Long, EmploymentProfile> employmentProfiles = employmentProfileRepository.findAll().stream()
+                .filter(profile -> userIds.contains(profile.getUserId()))
+                .collect(Collectors.toMap(EmploymentProfile::getUserId, Function.identity(),
+                        (firstProfile, ignored) -> firstProfile));
+        allSchedules = allSchedules.stream()
+                .filter(schedule -> isWithinEmploymentPeriod(schedule.getUser().getId(),
+                        schedule.getScheduleDate().toLocalDate(), employmentProfiles))
+                .toList();
+        Map<Long, String> employeeNames = departmentUsers.stream()
+                .collect(Collectors.toMap(user -> user.getId(), user -> user.getFullName(), (firstName, ignored) -> firstName));
+        allSchedules.forEach(schedule -> employeeNames.putIfAbsent(
+                schedule.getUser().getId(), schedule.getUser().getFullName()));
+        Map<EmployeeDateKey, DailyTotals> totalsByEmployeeDate = new TreeMap<>(
+                java.util.Comparator.comparing(EmployeeDateKey::date)
+                        .thenComparing(EmployeeDateKey::userId));
+        if (asOf != null) {
+            for (Long userId : userIds) {
+                for (LocalDate date = first; !date.isAfter(asOf); date = date.plusDays(1)) {
+                    if (!isWithinEmploymentPeriod(userId, date, employmentProfiles)) continue;
+                    EmployeeDateKey key = new EmployeeDateKey(userId, date);
+                    DailyTotals totals = totalsByEmployeeDate.computeIfAbsent(key, ignored -> new DailyTotals());
+                    totals.userId = userId;
+                    totals.employeeName = employeeNames.get(userId);
+                }
+            }
+        }
         List<Attendance> attendanceRows = userIds.isEmpty() || asOf == null ? List.of() : attendanceRepository
-                .findByDateBetweenAndUserIdIn(Date.valueOf(first), Date.valueOf(asOf), userIds);
-        Set<ShiftKey> scheduledKeys = schedules.stream()
-                .map(schedule -> new ShiftKey(schedule.getUser().getId(),
-                        schedule.getScheduleDate().toLocalDate(), schedule.getShift().getId()))
-                .collect(Collectors.toSet());
+                .findByDateBetweenAndUserIdIn(Date.valueOf(first), Date.valueOf(asOf), userIds).stream()
+                .filter(item -> item.getUser() != null && item.getDate() != null
+                        && isWithinEmploymentPeriod(item.getUser().getId(), item.getDate().toLocalDate(), employmentProfiles))
+                .toList();
+        Set<LocalDate> effectiveWorkingDates = new LinkedHashSet<>();
+        if (asOf != null) {
+            for (LocalDate date = first; !date.isAfter(asOf); date = date.plusDays(1)) {
+                if (workingDayService.isEffectiveWorkingDay(date)) effectiveWorkingDates.add(date);
+            }
+        }
+        List<EmployeeRequest> requests = employeeRequestRepository == null || userIds.isEmpty() || asOf == null
+                ? List.of()
+                : employeeRequestRepository.findOverlappingPeriod(
+                        EnumSet.allOf(EmployeeRequestType.class), Date.valueOf(first), Date.valueOf(asOf));
         Set<ShiftKey> approvedOtKeys = new LinkedHashSet<>();
-        if (employeeRequestRepository != null && !userIds.isEmpty() && asOf != null) {
-            List<EmployeeRequest> otRequests = employeeRequestRepository.findOverlappingPeriod(
-                    List.of(EmployeeRequestType.OVERTIME), Date.valueOf(first), Date.valueOf(asOf));
-            for (EmployeeRequest ot : otRequests) {
+        if (!requests.isEmpty()) {
+            for (EmployeeRequest ot : requests) {
+                if (ot.getRequestType() != EmployeeRequestType.OVERTIME) continue;
                 if (ot.getStatus() != ApprovalStatus.APPROVED || ot.getUser() == null
                         || !userIds.contains(ot.getUser().getId()) || ot.getStartDate() == null) {
+                    continue;
+                }
+                if (!isWithinEmploymentPeriod(ot.getUser().getId(), ot.getStartDate().toLocalDate(), employmentProfiles)) {
                     continue;
                 }
                 Long otShiftId = EmployeeRequestPayload.parseLeave(ot.getPayloadJson()).otShiftId();
@@ -101,15 +150,42 @@ public class TimesheetDraftService {
                 }
             }
         }
+        Map<EmployeeDateKey, List<Attendance>> attendancesByEmployeeDate = attendanceRows.stream()
+                .filter(item -> item.getUser() != null && item.getDate() != null)
+                .collect(Collectors.groupingBy(item -> new EmployeeDateKey(
+                        item.getUser().getId(), item.getDate().toLocalDate())));
+        List<UserShiftSchedule> schedules = allSchedules.stream().filter(schedule -> {
+            LocalDate date = schedule.getScheduleDate().toLocalDate();
+            if (effectiveWorkingDates.contains(date)) return true;
+            EmployeeDateKey dayKey = new EmployeeDateKey(schedule.getUser().getId(), date);
+            boolean hasAttendance = !attendancesByEmployeeDate.getOrDefault(dayKey, List.of()).isEmpty();
+            boolean hasApprovedOvertime = approvedOtKeys.stream().anyMatch(ot ->
+                    ot.userId().equals(schedule.getUser().getId()) && ot.date().equals(date));
+            return hasAttendance || hasApprovedOvertime;
+        }).toList();
+        Set<ShiftKey> scheduledKeys = schedules.stream()
+                .map(schedule -> new ShiftKey(schedule.getUser().getId(),
+                        schedule.getScheduleDate().toLocalDate(), schedule.getShift().getId()))
+                .collect(Collectors.toSet());
+        Map<EmployeeDateKey, List<UserShiftSchedule>> schedulesByEmployeeDate = schedules.stream()
+                .collect(Collectors.groupingBy(schedule -> new EmployeeDateKey(
+                        schedule.getUser().getId(), schedule.getScheduleDate().toLocalDate())));
+        Set<EmployeeDateKey> approvedLeaveDates = new LinkedHashSet<>();
+        for (EmployeeRequest request : requests) {
+            if (request.getRequestType() == EmployeeRequestType.LEAVE
+                    && request.getStatus() == ApprovalStatus.APPROVED
+                    && request.getUser() != null && request.getDays() != null) {
+                request.getDays().stream().map(day -> day.getLeaveDate()).filter(java.util.Objects::nonNull)
+                        .map(date -> new EmployeeDateKey(request.getUser().getId(), date))
+                        .forEach(approvedLeaveDates::add);
+            }
+        }
         Map<ShiftKey, Attendance> attendance = attendanceRows.stream()
                 .filter(item -> item.getShift() != null)
                 .collect(Collectors.toMap(item -> new ShiftKey(item.getUser().getId(),
                         item.getDate().toLocalDate(), item.getShift().getId()), Function.identity(),
                         (firstMatch, ignored) -> firstMatch));
 
-        Map<EmployeeDateKey, DailyTotals> totalsByEmployeeDate = new TreeMap<>(
-                java.util.Comparator.comparing(EmployeeDateKey::date)
-                        .thenComparing(EmployeeDateKey::userId));
         for (UserShiftSchedule schedule : schedules) {
             LocalDate date = schedule.getScheduleDate().toLocalDate();
             var user = schedule.getUser();
@@ -119,14 +195,34 @@ public class TimesheetDraftService {
                         totals.userId = user.getId();
                         totals.employeeName = user.getFullName();
                         return totals;
-                    });
+            });
             daily.scheduledShifts++;
             daily.scheduledMinutes += plannedMinutes(schedule.getShift());
             Attendance item = attendance.get(new ShiftKey(schedule.getUser().getId(), date,
                     schedule.getShift().getId()));
-            if (item == null) { daily.unresolvedShifts++; continue; }
-            if (item.getStatus() == AttendanceStatus.APPROVED_LEAVE) { daily.approvedLeaveShifts++; continue; }
-            if (item.getStatus() == AttendanceStatus.ABSENT) { daily.absentShifts++; continue; }
+            boolean approvedLeaveForDate = approvedLeaveDates.contains(new EmployeeDateKey(user.getId(), date));
+            if (approvedLeaveForDate && (item == null || item.getStatus() == AttendanceStatus.APPROVED_LEAVE
+                    || item.getStatus() == AttendanceStatus.ABSENT)) {
+                daily.approvedLeaveShifts++;
+                continue;
+            }
+            if (approvedLeaveForDate) {
+                daily.unresolvedShifts++;
+                daily.notes.add("Đơn nghỉ đã duyệt cùng ngày có lượt chấm công khác trạng thái nghỉ/vắng; hai nguồn đang xung đột và cần đối soát.");
+                continue;
+            }
+            if (item == null) {
+                daily.unresolvedShifts++;
+                continue;
+            }
+            if (item.getStatus() == AttendanceStatus.APPROVED_LEAVE) {
+                daily.approvedLeaveShifts++;
+                continue;
+            }
+            if (item.getStatus() == AttendanceStatus.ABSENT) {
+                daily.absentShifts++;
+                continue;
+            }
             if (item.getStatus() == AttendanceStatus.PENDING_REMOTE
                     || item.getStatus() == AttendanceStatus.REJECTED
                     || item.getStatus() == AttendanceStatus.FORGOT_CHECKOUT
@@ -173,14 +269,63 @@ public class TimesheetDraftService {
                                 totals.userId = user.getId();
                                 totals.employeeName = user.getFullName();
                                 return totals;
-                            }).unmatchedAttendances++;
+                    });
+                    DailyTotals daily = totalsByEmployeeDate.get(new EmployeeDateKey(user.getId(), item.getDate().toLocalDate()));
+                    daily.unmatchedAttendances++;
                 });
 
+        Map<EmployeeDateKey, List<EmployeeRequest>> requestsByEmployeeDate = new java.util.HashMap<>();
+        if (asOf != null) {
+            for (EmployeeRequest request : requests) {
+                if (request.getStartDate() == null || request.getEndDate() == null) continue;
+                Set<Long> affectedUsers = new LinkedHashSet<>();
+                if (request.getUser() != null && userIds.contains(request.getUser().getId())) {
+                    affectedUsers.add(request.getUser().getId());
+                }
+                if (request.getRequestType() == EmployeeRequestType.SHIFT_CHANGE) {
+                    Long targetId = EmployeeRequestPayload.parseShiftChange(request.getPayloadJson()).targetUserId();
+                    if (targetId != null && userIds.contains(targetId)) affectedUsers.add(targetId);
+                }
+                if (affectedUsers.isEmpty()) continue;
+                LocalDate requestStart = request.getStartDate().toLocalDate().isBefore(first)
+                        ? first : request.getStartDate().toLocalDate();
+                LocalDate requestEnd = request.getEndDate().toLocalDate().isAfter(asOf)
+                        ? asOf : request.getEndDate().toLocalDate();
+                Set<LocalDate> affectedDates = new LinkedHashSet<>();
+                if (request.getRequestType() == EmployeeRequestType.LEAVE && request.getDays() != null) {
+                    request.getDays().stream().map(day -> day.getLeaveDate())
+                            .filter(date -> date != null && !date.isBefore(requestStart) && !date.isAfter(requestEnd))
+                            .forEach(affectedDates::add);
+                }
+                if (affectedDates.isEmpty()) {
+                    for (LocalDate date = requestStart; !date.isAfter(requestEnd); date = date.plusDays(1)) {
+                        affectedDates.add(date);
+                    }
+                }
+                for (Long userId : affectedUsers) {
+                    for (LocalDate date : affectedDates) {
+                        if (!isWithinEmploymentPeriod(userId, date, employmentProfiles)) continue;
+                        EmployeeDateKey key = new EmployeeDateKey(userId, date);
+                        if (totalsByEmployeeDate.containsKey(key)) {
+                            requestsByEmployeeDate.computeIfAbsent(key, ignored -> new ArrayList<>()).add(request);
+                        }
+                    }
+                }
+            }
+        }
+        List<CalendarException> calendarExceptions = calendarExceptionRepository.findAllByOrderByStartDateAsc();
+
         List<TimesheetDepartmentDraftDTO.DailyLine> dailyLines = new ArrayList<>();
-        totalsByEmployeeDate.forEach((key, daily) -> dailyLines.add(new TimesheetDepartmentDraftDTO.DailyLine(
-                daily.userId, daily.employeeName, key.date(), daily.scheduledShifts, daily.recordedShifts, daily.approvedLeaveShifts,
-                daily.absentShifts, daily.unresolvedShifts, daily.unmatchedAttendances,
-                hours(daily.scheduledMinutes), hours(daily.recordedMinutes), hours(daily.overtimeMinutes))));
+        totalsByEmployeeDate.forEach((key, daily) -> {
+            addExplanations(daily, key, schedulesByEmployeeDate.getOrDefault(key, List.of()),
+                    attendancesByEmployeeDate.getOrDefault(key, List.of()),
+                    requestsByEmployeeDate.getOrDefault(key, List.of()), calendarExceptions);
+            dailyLines.add(new TimesheetDepartmentDraftDTO.DailyLine(
+                    daily.userId, daily.employeeName, key.date(), daily.scheduledShifts, daily.recordedShifts, daily.approvedLeaveShifts,
+                    daily.absentShifts, daily.unresolvedShifts, daily.unmatchedAttendances,
+                    hours(daily.scheduledMinutes), hours(daily.recordedMinutes), hours(daily.overtimeMinutes),
+                    List.copyOf(daily.notes)));
+        });
         long scheduledShifts = dailyLines.stream().mapToLong(TimesheetDepartmentDraftDTO.DailyLine::scheduledShifts).sum();
         long recordedShifts = dailyLines.stream().mapToLong(TimesheetDepartmentDraftDTO.DailyLine::recordedShifts).sum();
         long approvedLeaveShifts = dailyLines.stream().mapToLong(TimesheetDepartmentDraftDTO.DailyLine::approvedLeaveShifts).sum();
@@ -194,6 +339,53 @@ public class TimesheetDraftService {
                 asOf, false, scheduledShifts, recordedShifts, approvedLeaveShifts, absentShifts,
                 unresolvedShifts, unmatchedAttendances, hours(scheduledMinutes), hours(recordedMinutes),
                 hours(overtimeMinutes), dailyLines);
+    }
+
+    private boolean isWithinEmploymentPeriod(Long userId, LocalDate date,
+                                             Map<Long, EmploymentProfile> employmentProfiles) {
+        EmploymentProfile profile = employmentProfiles.get(userId);
+        if (profile == null || profile.getStartDate() == null || date == null) return true;
+        return !date.isBefore(profile.getStartDate())
+                && (profile.getEndDate() == null || !date.isAfter(profile.getEndDate()));
+    }
+
+    private void addExplanations(DailyTotals daily, EmployeeDateKey key,
+                                 List<UserShiftSchedule> schedules, List<Attendance> attendances,
+                                 List<EmployeeRequest> requests, List<CalendarException> exceptions) {
+        LocalDate date = key.date();
+        List<CalendarException> activeExceptions = exceptions.stream().filter(item -> item.matchesDate(date)).toList();
+        activeExceptions.forEach(item -> {
+            if (item.isPublicHoliday()) daily.notes.add("Nghỉ lễ");
+            else if (item.isCompensatoryOff()) daily.notes.add("Nghỉ hoán đổi");
+            else if (item.isCompensatoryWorkday()) daily.notes.add("Ngày làm bù");
+        });
+        schedules.stream().filter(schedule -> schedule.getNote() != null
+                        && schedule.getNote().toLowerCase(java.util.Locale.ROOT).contains("đổi ca"))
+                .findAny().ifPresent(ignored -> daily.notes.add("Đổi ca"));
+
+        requests.stream().distinct().forEach(request -> {
+            if (request.getStatus() == ApprovalStatus.CANCELLED) return;
+            String kind = switch (request.getRequestType()) {
+                case LEAVE -> "đơn xin nghỉ";
+                case OVERTIME -> "đơn OT";
+                case SHIFT_CHANGE -> "đơn đổi ca";
+                case ATTENDANCE_CORRECTION -> "đơn điều chỉnh công";
+                case LATE_INTAKE -> "hồ sơ bổ sung công";
+            };
+            String note = request.getStatus() == ApprovalStatus.APPROVED ? "Có " + kind
+                    : request.getStatus() == ApprovalStatus.PENDING ? "Có " + kind + " chờ duyệt"
+                    : "Có " + kind + " bị từ chối";
+            daily.notes.add(note);
+        });
+
+        if (attendances.stream().anyMatch(item -> item.getStatus() == AttendanceStatus.PENDING_REMOTE)) {
+            daily.notes.add("Chấm công từ xa chờ duyệt");
+        }
+        if (attendances.stream().anyMatch(item -> item.getStatus() == AttendanceStatus.FORGOT_CHECKOUT
+                || (item.getCheckInTime() != null && item.getCheckOutTime() == null))) {
+            daily.notes.add("Thiếu giờ ra");
+        }
+        if (daily.unmatchedAttendances > 0) daily.notes.add("Chấm công lệch ca");
     }
 
         private long plannedMinutes(Shift shift) {

@@ -1,3 +1,11 @@
+2026-12-11 ; Fix - Rút gọn cột Note của bảng công nháp
+
+#### Mô tả:
+- `TimesheetDraftService`: chỉ tạo nhãn ngắn từ đơn, lịch ngày, đổi ca và tình trạng chấm công cần lưu ý; bỏ diễn giải dài, giờ chi tiết và ghi chú tự do.
+- `Timesheets.jsx`: chuyển cột `Note` xuống cuối bảng, bỏ câu mặc định khi không có ghi chú.
+
+---
+
 2026-12-10 ; Feat - Đăng ký tăng ca theo trọn ca làm thêm không trùng ca chính
 
 #### Mô tả:
@@ -5602,5 +5610,32 @@
 
 #### Mô tả:
 - Bảng chi tiết công nháp có bộ lọc nhân viên, ngày và phân trang 10 dòng để tra cứu theo từng phần.
+
+---
+2026-12-11 ; Documentation - Ghi nhận thiếu rõ ràng về ngày chốt và tạo kỳ công theo tháng (IL-123)
+
+#### Mô tả:
+- Ghi nhận ảnh trang kỳ công, câu hỏi về ngày chốt cố định và kỳ vọng tự tạo kỳ hằng tháng; xác minh hiện tại khóa kỳ là thao tác thủ công, không có kiểm tra ngày kết thúc tháng.
+
+---
+2026-12-11 ; Timesheet - Bù kỳ tháng thiếu và ghi chú công theo ngày
+
+#### Mô tả:
+- `core-backend`: tự bù kỳ còn thiếu từ tháng có dữ liệu lịch ca/chấm công/đơn sớm nhất đến hiện tại lúc khởi động và đầu tháng; kỳ vẫn mở, không tạo snapshot. Bản xem trước tạo dòng từng nhân viên/ngày đến ngày tổng hợp và ghi chú loại đơn/trạng thái duyệt; trạng thái ca/chấm công ở cột riêng.
+- `frontend`: ghi chú đơn từ theo từng ngày, gồm ngày không phân ca; tách rõ ghi chú đơn từ với trạng thái ca/chấm công và nêu vòng đời kỳ, tháng đang xem cùng chính sách người có quyền chủ động khóa sau đối soát.
+- Xử lý issue [IL-123](.agent/ISSUE_LOOP/issue-log.md); frontend build thành công. Backend build chưa xác minh do Docker buildx config bị Windows từ chối truy cập.
+
+2026-12-11 ; Timesheet - Giải thích số công theo căn cứ dữ liệu ngày
+
+#### Mô tả:
+- `core-backend`: bản xem trước đối chiếu lịch ca/ghi chú đổi ca, ngày lễ/nghỉ hoán đổi/làm bù, chấm công, OT và các yêu cầu nghỉ/điều chỉnh; phát hiện chênh lệch giờ vào với trạng thái theo cùng quy tắc check-in. Không suy đoán khi thiếu căn cứ.
+- `frontend`: đổi cột note thành “Giải thích dữ liệu ngày” và làm rõ mục đích đối soát.
+- Cập nhật issue [IL-123](.agent/ISSUE_LOOP/issue-log.md). Frontend production build thành công; backend compile chưa xác minh.
+
+---
+2026-12-11 ; Fix - Giới hạn bản xem trước công theo thời gian làm việc
+
+#### Mô tả:
+- Bản xem trước kỳ công chỉ tạo ngày và cộng số liệu trong khoảng `startDate`–`endDate` của hồ sơ nhân sự; nhân sự mới không bị tính từ đầu tháng trước ngày nhận việc.
 
 ---

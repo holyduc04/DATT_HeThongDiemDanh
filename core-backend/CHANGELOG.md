@@ -1,3 +1,10 @@
+2026-12-11 ; Fix - Rút gọn ghi chú bảng công nháp
+
+#### Mô tả:
+- `TimesheetDraftService`: thay các đoạn mô tả dài bằng nhãn ngắn theo dữ liệu nguồn (đơn nghỉ/OT/đổi ca/điều chỉnh, ngày lễ/hoán đổi/làm bù, thiếu giờ ra, chấm công từ xa chờ duyệt, lệch ca); bỏ dữ liệu tự do và không tạo ghi chú khi không có căn cứ.
+
+---
+
 2026-12-10 ; Feat - Đăng ký tăng ca trọn khung giờ ca làm thêm (tối đa 12 giờ)
 
 #### Mô tả:
@@ -4778,5 +4785,34 @@ epository, dto, statemachine, scheduler).
 #### Mô tả:
 - Mỗi dòng xem trước gắn với một nhân viên trong một ngày; số ca và giờ trong ngày được cộng theo nhân viên.
 - Giữ tổng hợp toàn phòng ban nhất quán bằng cách cộng từ các dòng nhân viên-ngày.
+
+---
+2026-12-11 ; Documentation - Ghi nhận kỳ công chưa có ngày khóa cố định (IL-123)
+
+#### Mô tả:
+- Đối chiếu `TimesheetService.lockCompany(...)`: hiện chưa áp điều kiện khóa theo ngày kết thúc tháng; ghi nhận yêu cầu làm rõ ngày chốt và tự tạo kỳ theo tháng.
+
+---
+2026-12-11 ; Feat - Bù kỳ công thiếu và giải thích công theo ngày
+
+#### Mô tả:
+- Thêm scheduler idempotent bù các kỳ từ tháng có dữ liệu lịch ca/chấm công/đơn sớm nhất đến tháng hiện tại khi ứng dụng sẵn sàng và vào 00:05 ngày đầu tháng theo múi giờ `Asia/Ho_Chi_Minh`; không khóa kỳ hoặc tạo snapshot.
+- `TimesheetDepartmentDraftDTO`/`TimesheetDraftService`: tạo dòng theo từng nhân viên/ngày đến ngày tổng hợp; ghi chú loại đơn và trạng thái duyệt theo ngày, kèm thông tin ngày không phân ca. Trạng thái ca/chấm công vẫn ở các cột số liệu riêng.
+- Tuần tự hóa thao tác lấy/tạo kỳ theo tháng để tránh race condition; có thể tắt scheduler qua `ATTENDANCE_TIMESHEET_AUTO_CREATE_ENABLED` và tắt trong cấu hình test.
+- Chưa xác minh build backend trong môi trường hiện tại do Docker từ chối quyền truy cập buildx config.
+
+2026-12-11 ; Fix - Giải thích căn cứ công theo dữ liệu ngày
+
+#### Mô tả:
+- `TimesheetDraftService`: giải thích ngày từ lịch ca và ghi chú phân ca, ngày lễ/nghỉ hoán đổi/làm bù, yêu cầu nghỉ/OT/đổi ca/điều chỉnh, trạng thái chấm công và giờ thực tế được lưu; ghi rõ khi cần đối soát.
+- Bỏ ca lịch cũ khỏi ngày nghỉ/lễ không có chấm công hoặc OT được duyệt, để tổng ca nháp khớp lịch ngày áp dụng.
+- `AttendanceService`: dùng chung phép đánh giá trạng thái check-in cho ghi nhận và giải thích bản ghi; nêu ngưỡng trễ khi giờ vào sau giờ bắt đầu nhưng vẫn được tính đúng giờ.
+- Chưa xác minh backend compile trong môi trường này; frontend build được chạy riêng ở module frontend.
+
+---
+2026-12-11 ; Fix - Áp dụng ngày vào làm cho công nháp
+
+#### Mô tả:
+- `TimesheetDraftService`: đối chiếu `EmploymentProfile.startDate`/`endDate` trước khi tạo dòng ngày, gom lịch ca, chấm công, đơn và OT để số công ngoài thời gian làm việc không xuất hiện trong bản xem trước.
 
 ---

@@ -175,7 +175,7 @@ export const Timesheets = () => {
     }
     Modal.confirm({
       title: 'Khóa bảng công kỳ này?',
-      content: 'Sau khi khóa, dữ liệu công được chụp thành snapshot để tính lương.',
+      content: 'Kỳ không có ngày khóa cố định. Chỉ khóa sau khi đã đối soát: hệ thống sẽ chụp dữ liệu hiện có của kỳ làm snapshot tính lương; các yêu cầu bổ sung hoặc điều chỉnh thuộc kỳ này có thể bị chặn.',
       okText: 'Khóa bảng công',
       cancelText: 'Hủy',
       onOk: action,
@@ -186,7 +186,7 @@ export const Timesheets = () => {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="flex items-center gap-2 text-xl font-bold text-slate-800"><CalendarClock size={22} className="text-indigo-600" />Bảng công kỳ</h1>
-          <p className="mt-1 text-sm text-slate-500">Xác nhận công phòng ban và khóa kỳ theo quyền được cấp.</p>
+          <p className="mt-1 text-sm text-slate-500">Theo dõi số liệu công theo tháng, đối soát cùng các phòng ban rồi khóa kỳ.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Select aria-label="Chọn tháng" value={month} options={months} onChange={setMonth} className="w-28" />
@@ -203,10 +203,25 @@ export const Timesheets = () => {
       </div>}
     </header>
 
+    <section className="grid gap-4 rounded-xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-950 md:grid-cols-2">
+      <div className="flex items-start gap-3">
+        <CalendarClock size={18} className="mt-0.5 shrink-0 text-sky-700" />
+        <div>
+          <p className="font-semibold">Tự động bổ sung kỳ công còn thiếu</p>
+          <p className="mt-1 text-sky-800">Trạng thái tháng {month}/{year}: {period ? getTimesheetStatusLabel(period.status) : 'chưa có kỳ'}. Hệ thống tạo các kỳ từ tháng có dữ liệu công đầu tiên đến tháng hiện tại.</p>
+        </div>
+      </div>
+      <div className="border-t border-sky-200 pt-3 md:border-l md:border-t-0 md:pl-4 md:pt-0">
+        <p className="font-semibold">Chốt công sau khi đối soát</p>
+        <p className="mt-1 text-sky-800">Cột Note hiển thị nhãn ngắn theo dữ liệu đơn từ, lịch nghỉ/làm bù và chấm công. Không có ngày khóa cố định; người có quyền chủ động khóa sau đối soát.</p>
+      </div>
+    </section>
+
     {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</p>}
     {!loading && !error && !period && <div className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">
-      <p>Chưa có bảng công cho kỳ đã chọn.</p>
-      {canLock && <button type="button" disabled={busy} onClick={() => runAction(() => timesheetApi.createPeriod(month, year), 'Đã tạo kỳ công.')} className="mt-3 rounded-lg bg-indigo-600 px-3 py-2 font-medium text-white disabled:opacity-50">Tạo kỳ công</button>}
+      <p className="font-medium text-slate-800">Chưa có kỳ công cho tháng {month}/{year}.</p>
+      <p className="mt-1 text-slate-500">Hệ thống tự bổ sung kỳ từ tháng có dữ liệu công đầu tiên đến tháng hiện tại. Nếu cần xem tháng trước mốc dữ liệu này, người có quyền có thể khởi tạo riêng.</p>
+      {canLock && <button type="button" disabled={busy} onClick={() => runAction(() => timesheetApi.createPeriod(month, year), 'Đã khởi tạo kỳ công.')} className="mt-3 rounded-lg bg-indigo-600 px-3 py-2 font-medium text-white disabled:opacity-50">Khởi tạo kỳ {month}/{year}</button>}
     </div>}
 
     {period && <section className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
@@ -283,13 +298,13 @@ export const Timesheets = () => {
           </div>
         </div>
         <div className="overflow-x-auto rounded-lg border border-slate-200">
-          <table className="w-full min-w-[1050px] text-left text-xs text-slate-700">
+          <table className="w-full min-w-[1280px] text-left text-xs text-slate-700">
             <thead className="bg-slate-50 text-slate-600"><tr>
                 <th className="px-3 py-2">Nhân viên</th><th className="px-3 py-2">Ngày</th><th className="px-3 py-2">Ca lịch</th>
               <th className="px-3 py-2">Đã ghi nhận</th><th className="px-3 py-2">Nghỉ duyệt</th>
               <th className="px-3 py-2">Vắng</th><th className="px-3 py-2">Chưa xử lý</th>
               <th className="px-3 py-2">Lệch ca</th><th className="px-3 py-2">Giờ lịch</th>
-              <th className="px-3 py-2">Giờ làm</th><th className="px-3 py-2">Giờ OT</th>
+              <th className="px-3 py-2">Giờ làm</th><th className="px-3 py-2">Giờ OT</th><th className="min-w-40 px-3 py-2">Note</th>
             </tr></thead>
             <tbody className="divide-y divide-slate-100">{visibleDraftLines.map((item) => <tr key={`${item.userId}-${item.workDate}`}>
                 <td className="whitespace-nowrap px-3 py-2 font-medium">{item.employeeName || 'Chưa xác định'}</td>
@@ -299,6 +314,7 @@ export const Timesheets = () => {
               <td className="px-3 py-2">{item.unresolvedShifts}</td><td className="px-3 py-2">{item.unmatchedAttendances}</td>
               <td className="px-3 py-2">{item.scheduledHours}</td><td className="px-3 py-2">{item.recordedHours}</td>
               <td className="px-3 py-2">{item.overtimeHours}</td>
+              <td className="whitespace-normal px-3 py-2">{(item.notes || []).join(', ')}</td>
             </tr>)}</tbody>
           </table>
           {filteredDraftLines.length === 0 && <p className="p-4 text-sm text-slate-500">Không có dữ liệu phù hợp bộ lọc.</p>}

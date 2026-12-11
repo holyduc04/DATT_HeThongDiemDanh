@@ -1,3 +1,10 @@
+2026-12-11 ; Fix - Đưa cột Note xuống cuối bảng công nháp
+
+#### Mô tả:
+- `Timesheets.jsx`: đổi tiêu đề cột thành `Note`, đặt sau giờ OT, hiển thị các nhãn ngắn ngăn cách bằng dấu phẩy và để trống khi không có ghi chú; rút gọn hướng dẫn trên trang cho khớp với nội dung cột.
+
+---
+
 2026-12-10 ; Fix - Bỏ 2 ô chọn giờ lẻ trong modal Đăng ký làm thêm giờ
 
 #### Mô tả:
@@ -48,6 +55,13 @@
 
 ---
 # Frontend Changelog
+
+2026-12-11 ; Documentation - Ghi nhận UX kỳ công chưa rõ mốc chốt (IL-123)
+
+#### Mô tả:
+- Ghi nhận ảnh trang xác nhận theo phòng ban chưa làm rõ kỳ đang thao tác và mốc chốt để người dùng theo dõi.
+
+---
 
 2026-12-10 ; Fix - Bổ sung lọc và phân trang cho chi tiết công nháp
 
@@ -2302,3 +2316,10 @@ equestedCheckOutTime), kiểm tra giờ ra sau giờ vào và buộc lý do có 
 #### Pending:
 - Kiểm UI theo tài khoản CEO, Payroll và Admin sau build QA.
 
+2026-12-11 ; UX - Ghi chú lý do công theo từng ngày
+
+#### Mô tả:
+- `Timesheets.jsx`: đổi cột thành “Giải thích dữ liệu ngày”, mô tả căn cứ lịch/ca, ngày nghỉ-lễ-làm bù, chấm công, OT và yêu cầu điều chỉnh; nêu rõ khi cần đối soát thay vì chỉ liệt kê đơn.
+- Cập nhật hướng dẫn trong hộp xác nhận khóa để cảnh báo việc khóa có thể chặn yêu cầu bổ sung/điều chỉnh thuộc kỳ.
+
+---

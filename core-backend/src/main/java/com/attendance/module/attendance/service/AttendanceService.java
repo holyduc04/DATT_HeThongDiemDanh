@@ -300,14 +300,22 @@ public class AttendanceService {
     }
 
     public void calculateAndSetCheckInStatus(Attendance attendance, User user, LocalDateTime now, Date today) {
-        Shift effectiveShift = attendance.getShift();
-        if (isOvertimeOnlyShift(user, today, effectiveShift)) {
-            attendance.setStatus(hasActiveApprovedOvertime(effectiveShift, user, today, now)
+        attendance.setStatus(evaluateCheckInStatus(attendance.getShift(), user, today, now));
+    }
+
+    /** Re-evaluates a stored check-in using the same live shift and grace-period rules as check-in. */
+    public AttendanceStatus evaluateCheckInStatus(Shift effectiveShift, User user, Date workDate, LocalDateTime checkInAt) {
+        if (isOvertimeOnlyShift(user, workDate, effectiveShift)) {
+            return hasActiveApprovedOvertime(effectiveShift, user, workDate, checkInAt)
                     ? AttendanceStatus.ON_TIME
-                    : AttendanceStatus.OUT_TIME);
-            return;
+                    : AttendanceStatus.OUT_TIME;
         }
-        LocalTime checkInTime = now.toLocalTime();
+        return evaluateScheduledShiftCheckInStatus(effectiveShift, checkInAt);
+    }
+
+    /** Applies shift and grace-period rules without querying whether the shift is OT-only. */
+    public AttendanceStatus evaluateScheduledShiftCheckInStatus(Shift effectiveShift, LocalDateTime checkInAt) {
+        LocalTime checkInTime = checkInAt.toLocalTime();
         LocalTime workingStart = effectiveShift.getStartTime();
         LocalTime workingEnd = effectiveShift.getEndTime();
 
@@ -316,22 +324,15 @@ public class AttendanceService {
 
         if (!isOvernight) {
             if (checkInTime.isAfter(workingEnd)) {
-                attendance.setStatus(AttendanceStatus.OUT_TIME);
-            } else if (checkInTime.isAfter(allowedLateTime)) {
-                attendance.setStatus(AttendanceStatus.LATE);
-            } else {
-                attendance.setStatus(AttendanceStatus.ON_TIME);
+                return AttendanceStatus.OUT_TIME;
             }
+            return checkInTime.isAfter(allowedLateTime) ? AttendanceStatus.LATE : AttendanceStatus.ON_TIME;
         } else {
             if (checkInTime.isAfter(workingEnd) && checkInTime.isBefore(workingStart)) {
-                attendance.setStatus(AttendanceStatus.OUT_TIME);
-            } else {
-                if (checkInTime.isAfter(allowedLateTime) || checkInTime.isBefore(workingEnd) || checkInTime.equals(workingEnd)) {
-                    attendance.setStatus(AttendanceStatus.LATE);
-                } else {
-                    attendance.setStatus(AttendanceStatus.ON_TIME);
-                }
+                return AttendanceStatus.OUT_TIME;
             }
+            return checkInTime.isAfter(allowedLateTime) || checkInTime.isBefore(workingEnd)
+                    || checkInTime.equals(workingEnd) ? AttendanceStatus.LATE : AttendanceStatus.ON_TIME;
         }
     }
 

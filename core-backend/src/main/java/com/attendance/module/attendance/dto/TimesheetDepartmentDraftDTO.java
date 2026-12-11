@@ -34,5 +34,6 @@ public record TimesheetDepartmentDraftDTO(
             long unmatchedAttendances,
             BigDecimal scheduledHours,
             BigDecimal recordedHours,
-            BigDecimal overtimeHours) { }
+            BigDecimal overtimeHours,
+            List<String> notes) { }
 }
