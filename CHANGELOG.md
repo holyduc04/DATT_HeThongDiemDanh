@@ -1,3 +1,20 @@
+2026-12-12 ; Fix - Bổ sung mã tham chiếu ngân hàng cấp lệnh chi và sửa nhãn cột `Lần chi` trên UI
+
+#### Mô tả:
+- `bank-sim-worker` & `core-backend`: trả thêm `bankBatchTransactionId` trong kết quả lô từ ngân hàng mô phỏng và lưu vào `bank_disbursement_orders.bank_transaction_id` khi đối soát lô thành công (kèm fallback lưu mã tham chiếu cho đối soát từng khoản khi lệnh hoàn tất `SUCCESS`).
+- `frontend`: sửa nhãn cột `Lần chi` (`activeAttempt`) trên `Disbursements.jsx` từ `Đang xử lý` / `Lịch sử` thành `Lần hiện tại` / `Lần trước` để không mâu thuẫn với trạng thái `Đã chi trả`.
+
+---
+
+2026-12-12 ; Feat - Tách service giả lập ngân hàng (`bank-sim-worker`) giao tiếp 2 chiều theo lô qua RabbitMQ
+
+#### Mô tả:
+- `bank-sim-worker/` & `docker-compose.yml`: bổ sung container Node.js `bank-sim-worker` tự sinh cặp khóa RSA-2048 trong Docker volume dùng chung (giữ private key nội bộ, chia sẻ public key read-only cho `core-backend`), lắng nghe `bank.transfer.request.q`, giả lập thời gian ngân hàng hạch toán lô (`BANK_SIM_BATCH_DELAY_MS`, mặc định `60000ms` = 1 phút), ký số RSA-SHA256 từng khoản chi và trả bảng kê kết quả lô về `bank.reconciliation.result.q`.
+- `core-backend`: bổ sung Flyway `V112`, `V113`, `BankReconciliationJobService`, `BankReconciliationConsumer`, `BankReconciliationResultConsumer`, `BankReconciliationDlqConsumer` và các endpoint `/dispatch-bank`, `/bank-result/batch`, `/reconciliation-jobs` trên `DisbursementWorkflowController`.
+- `frontend`: cập nhật `Disbursements.jsx`, `disbursementApi.js` và `displayLabels.js` hỗ trợ gửi lô sang ngân hàng xử lý bất đồng bộ, nạp file batch và theo dõi tiến độ trực tiếp.
+
+---
+
 2026-12-11 ; Fix - Khắc phục lỗi cập nhật ảnh hồ sơ và trích xuất khuôn mặt qua AI service (IL-125)
 
 #### Mô tả:

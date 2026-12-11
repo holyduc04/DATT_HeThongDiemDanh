@@ -133,8 +133,14 @@ services:
       APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS:-https://subadjacent-shirlene-caenogenetically.ngrok-free.dev,http://localhost:5173,http://localhost:3000,http://localhost:8080,http://localhost}
       JWT_SECRET: ${JWT_SECRET:-attendance-dev-only-secret-must-be-changed-32chars}
       JWT_EXPIRATION_MS: ${JWT_EXPIRATION_MS:-86400000}
-      BANK_RECONCILIATION_PROVIDER: ${BANK_RECONCILIATION_PROVIDER:-}
-      BANK_RECONCILIATION_PUBLIC_KEY_PATH: ${BANK_RECONCILIATION_PUBLIC_KEY_PATH:-}
+      BANK_RECONCILIATION_PROVIDER: ${BANK_RECONCILIATION_PROVIDER:-VIETINBANK}
+      BANK_RECONCILIATION_PUBLIC_KEY_PATH: ${BANK_RECONCILIATION_PUBLIC_KEY_PATH:-/app/keys/bank-public.pem}
+      BANK_RECONCILIATION_ASYNC_ENABLED: ${BANK_RECONCILIATION_ASYNC_ENABLED:-true}
+      BANK_QUEUE_RECONCILIATION: ${BANK_QUEUE_RECONCILIATION:-bank.reconciliation.q}
+      BANK_QUEUE_TRANSFER_REQUEST: ${BANK_QUEUE_TRANSFER_REQUEST:-bank.transfer.request.q}
+      BANK_QUEUE_RECONCILIATION_RESULT: ${BANK_QUEUE_RECONCILIATION_RESULT:-bank.reconciliation.result.q}
+      BANK_QUEUE_DLQ: ${BANK_QUEUE_DLQ:-bank.reconciliation.dlq.q}
+      BANK_SIM_EXPECTED_DELAY_SECONDS: ${BANK_SIM_EXPECTED_DELAY_SECONDS:-60}
       ATTENDANCE_GEOFENCE_LAT: ${GEOFENCE_LAT:-21.01839650660064}
       ATTENDANCE_GEOFENCE_LNG: ${GEOFENCE_LNG:-105.80957065556404}
       ATTENDANCE_GEOFENCE_RADIUS_METERS: ${GEOFENCE_RADIUS_METERS:-100.0}
@@ -187,6 +193,32 @@ services:
       ANTHROPIC_CHAT_MODEL: ${ANTHROPIC_CHAT_MODEL:-claude-haiku-4-5-20251001}
     ports:
       - "${BACKEND_PORT:-8080}:8080"
+    volumes:
+      - bank-sim-public-keys:/app/keys:ro
+
+  bank-sim-worker:
+    build:
+      context: ./bank-sim-worker
+    container_name: attendance-bank-sim-worker
+    restart: unless-stopped
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      RABBITMQ_HOST: ${RABBITMQ_HOST:-rabbitmq}
+      RABBITMQ_PORT: ${RABBITMQ_PORT:-5672}
+      RABBITMQ_USER: ${RABBITMQ_USER:-attendance}
+      RABBITMQ_PASS: ${RABBITMQ_PASS:-attendance123}
+      BANK_SIM_PROVIDER: ${BANK_RECONCILIATION_PROVIDER:-VIETINBANK}
+      BANK_SIM_BATCH_DELAY_MS: ${BANK_SIM_BATCH_DELAY_MS:-60000}
+      BANK_QUEUE_TRANSFER_REQUEST: ${BANK_QUEUE_TRANSFER_REQUEST:-bank.transfer.request.q}
+      BANK_QUEUE_RECONCILIATION_RESULT: ${BANK_QUEUE_RECONCILIATION_RESULT:-bank.reconciliation.result.q}
+      BANK_QUEUE_DLQ: ${BANK_QUEUE_DLQ:-bank.reconciliation.dlq.q}
+      BANK_SIM_PRIVATE_KEY_PATH: /private-keys/bank-private.pem
+      BANK_SIM_PUBLIC_KEY_PATH: /shared-keys/bank-public.pem
+    volumes:
+      - bank-sim-private-keys:/private-keys
+      - bank-sim-public-keys:/shared-keys
 
   minio:
     image: pgsty/minio:latest
@@ -239,4 +271,6 @@ volumes:
   minio-data:
   rabbitmq-data:
   embedding-cache:
+  bank-sim-private-keys:
+  bank-sim-public-keys:
 

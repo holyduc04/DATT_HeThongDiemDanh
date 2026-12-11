@@ -7,7 +7,11 @@ export const disbursementApi = {
   retry: (orderId, reason) => axiosClient.post(`/disbursements/orders/${orderId}/retry`, { reason }),
   sign: (orderId) => axiosClient.post(`/disbursements/orders/${orderId}/sign`),
   exportUnc: (orderId) => axiosClient.post(`/disbursements/orders/${orderId}/export-unc`),
+  dispatchToBank: (orderId) => axiosClient.post(`/disbursements/orders/${orderId}/dispatch-bank`),
   receiveSignedBankResult: (orderId, payload, signature) =>
     axiosClient.post(`/disbursements/orders/${orderId}/bank-result`, { payload, signature }),
+  submitBankResultBatch: (orderId, fileName, items) =>
+    axiosClient.post(`/disbursements/orders/${orderId}/bank-result/batch`, { fileName, items }),
+  getReconciliationJobs: (orderId) => axiosClient.get(`/disbursements/orders/${orderId}/reconciliation-jobs`),
   getItems: (orderId) => axiosClient.get(`/disbursements/orders/${orderId}/items`),
 };

@@ -406,6 +406,23 @@ const TIMESHEET_SHIFT_STATUS_LABELS = {
   APPROVED_NOT_RECORDED: 'Chưa chấm OT',
 };
 
+const BANK_RECONCILIATION_JOB_STATUS_LABELS = {
+  WAITING_BANK: 'Đang chờ ngân hàng xử lý',
+  QUEUED: 'Đang chờ trong hàng đợi',
+  PROCESSING: 'Đang đối soát',
+  COMPLETED: 'Hoàn tất đối soát',
+  COMPLETED_WITH_ERRORS: 'Hoàn tất (có dòng lỗi)',
+  FAILED: 'Đối soát thất bại',
+};
+
+const BANK_RECONCILIATION_ITEM_STATUS_LABELS = {
+  QUEUED: 'Đang chờ xử lý',
+  SUCCEEDED: 'Thành công',
+  SKIPPED_DUPLICATE: 'Bỏ qua (đã đối soát trước đó)',
+  FAILED_VALIDATION: 'Lỗi xác minh / sai lệch',
+  FAILED_DLQ: 'Lỗi hệ thống (DLQ)',
+};
+
 const labelFrom = (labels, value) => labels[value] || 'Chưa xác định';
 
 export const getRoleLabel = (value) => labelFrom(ROLE_LABELS, value);
@@ -472,6 +489,8 @@ export const getTimesheetStatusLabel = (value) => labelFrom(TIMESHEET_STATUS_LAB
 export const getTimesheetConfirmStatusLabel = (value) => labelFrom(TIMESHEET_CONFIRM_STATUS_LABELS, value);
 export const getTimesheetShiftTypeLabel = (value) => labelFrom(TIMESHEET_SHIFT_TYPE_LABELS, value);
 export const getTimesheetShiftStatusLabel = (value) => labelFrom(TIMESHEET_SHIFT_STATUS_LABELS, value);
+export const getBankReconciliationJobStatusLabel = (value) => labelFrom(BANK_RECONCILIATION_JOB_STATUS_LABELS, value);
+export const getBankReconciliationItemStatusLabel = (value) => labelFrom(BANK_RECONCILIATION_ITEM_STATUS_LABELS, value);
 export const getPayrollRevisionStatusLabel = (value) => labelFrom(PAYROLL_REVISION_STATUS_LABELS, value);
 export const getAuthorizationScopeLabel = (value) => labelFrom(AUTHORIZATION_SCOPE_LABELS, value);
 export const AUTHORIZATION_SCOPE_OPTIONS = Object.entries(AUTHORIZATION_SCOPE_LABELS).map(([value, label]) => ({ value, label }));

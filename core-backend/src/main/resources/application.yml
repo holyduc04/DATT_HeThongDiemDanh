@@ -40,6 +40,14 @@ attendance:
     monthly-seed-cron: ${ATTENDANCE_MONTHLY_SEED_CRON:0 5 0 1 * *}
   timesheet:
     auto-create-enabled: ${ATTENDANCE_TIMESHEET_AUTO_CREATE_ENABLED:true}
+  bank-reconciliation:
+    async-enabled: ${BANK_RECONCILIATION_ASYNC_ENABLED:false}
+    expected-delay-seconds: ${BANK_SIM_EXPECTED_DELAY_SECONDS:60}
+    queue:
+      request: ${BANK_QUEUE_RECONCILIATION:bank.reconciliation.q}
+      transfer-request: ${BANK_QUEUE_TRANSFER_REQUEST:bank.transfer.request.q}
+      result: ${BANK_QUEUE_RECONCILIATION_RESULT:bank.reconciliation.result.q}
+      dlq: ${BANK_QUEUE_DLQ:bank.reconciliation.dlq.q}
   geofence:
     lat: ${GEOFENCE_LAT:21.01839650660064}
     lng: ${GEOFENCE_LNG:105.80957065556404}

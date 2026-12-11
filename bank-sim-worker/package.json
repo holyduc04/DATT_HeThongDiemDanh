@@ -1,0 +1,13 @@
+{
+  "name": "bank-sim-worker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Simulated corporate bank batch disbursement worker over RabbitMQ",
+  "main": "worker.js",
+  "scripts": {
+    "start": "node worker.js"
+  },
+  "dependencies": {
+    "amqplib": "^0.10.4"
+  }
+}

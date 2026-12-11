@@ -1,4 +1,29 @@
 
+2026-12-12 ; Fix - Sửa nhãn cột `Lần chi` trên màn hình Lệnh chi lương
+
+#### Mô tả:
+- `Disbursements.jsx`: đổi nhãn `activeAttempt` ở cột `Lần chi` từ `Đang xử lý` / `Lịch sử` sang `Lần hiện tại` / `Lần trước` để phân biệt đúng với trạng thái `Đã chi trả` của khoản chi.
+
+---
+
+2026-12-12 ; Feat - Thêm nút "Gửi ngân hàng xử lý" tự động qua RabbitMQ và theo dõi tiến độ chờ ngân hàng
+
+#### Mô tả:
+- `displayLabels.js`: bổ sung nhãn `WAITING_BANK` (`Đang chờ ngân hàng xử lý`).
+- `disbursementApi.js`: bổ sung `dispatchToBank(orderId)`.
+- `Disbursements.jsx`: bổ sung nút `Gửi ngân hàng xử lý` (hỗ trợ cả lệnh đang `SIGNED` lẫn `EXPORTED_PENDING_RECONCILIATION`), polling trạng thái `WAITING_BANK` mỗi `2s`, hiển thị mốc `expectedSettlementAt` dự kiến ngân hàng trả kết quả.
+
+---
+
+2026-12-12 ; Feat - Hỗ trợ nạp tệp đối soát ngân hàng theo lô (batch) và theo dõi tiến độ RabbitMQ
+
+#### Mô tả:
+- `displayLabels.js`: bổ sung `BANK_RECONCILIATION_JOB_STATUS_LABELS`, `BANK_RECONCILIATION_ITEM_STATUS_LABELS` và hai hàm `getBankReconciliationJobStatusLabel`, `getBankReconciliationItemStatusLabel`.
+- `disbursementApi.js`: bổ sung `submitBankResultBatch` và `getReconciliationJobs`.
+- `Disbursements.jsx`: hỗ trợ đọc cả tệp đơn lẫn tệp lô (`items`) khi nạp phản hồi ngân hàng ký số, bổ sung khối **Tiến độ đối soát bất đồng bộ (RabbitMQ)** kèm tự động polling đến khi hoàn tất để cập nhật trạng thái lệnh chi và các khoản chi.
+
+---
+
 2026-12-12 ; Fix - Sửa lỗi bảng lương bị trống sau khi thẩm tra, xác nhận HR, phê duyệt hoặc tải lại
 
 #### Mô tả:
