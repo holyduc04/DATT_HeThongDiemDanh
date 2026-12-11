@@ -390,6 +390,22 @@ const FACE_EVENT_TYPE_LABELS = {
   CHECK_OUT: 'Tan ca (Check-out)',
 };
 
+const TIMESHEET_SHIFT_TYPE_LABELS = {
+  MAIN: 'Ca chính',
+  OVERTIME: 'Tăng ca',
+  UNMATCHED: 'Ngoài lịch',
+};
+
+const TIMESHEET_SHIFT_STATUS_LABELS = {
+  RECORDED: 'Đã chấm công',
+  APPROVED_LEAVE: 'Nghỉ phép',
+  ABSENT: 'Vắng mặt',
+  UNRESOLVED: 'Chưa xử lý',
+  UNMATCHED: 'Lệch ca',
+  CONFLICT: 'Xung đột',
+  APPROVED_NOT_RECORDED: 'Chưa chấm OT',
+};
+
 const labelFrom = (labels, value) => labels[value] || 'Chưa xác định';
 
 export const getRoleLabel = (value) => labelFrom(ROLE_LABELS, value);
@@ -454,6 +470,8 @@ export const getDisbursementItemStatusLabel = (value) => labelFrom(DISBURSEMENT_
 export const getServiceStatusLabel = (value) => labelFrom(SERVICE_STATUS_LABELS, value);
 export const getTimesheetStatusLabel = (value) => labelFrom(TIMESHEET_STATUS_LABELS, value);
 export const getTimesheetConfirmStatusLabel = (value) => labelFrom(TIMESHEET_CONFIRM_STATUS_LABELS, value);
+export const getTimesheetShiftTypeLabel = (value) => labelFrom(TIMESHEET_SHIFT_TYPE_LABELS, value);
+export const getTimesheetShiftStatusLabel = (value) => labelFrom(TIMESHEET_SHIFT_STATUS_LABELS, value);
 export const getPayrollRevisionStatusLabel = (value) => labelFrom(PAYROLL_REVISION_STATUS_LABELS, value);
 export const getAuthorizationScopeLabel = (value) => labelFrom(AUTHORIZATION_SCOPE_LABELS, value);
 export const AUTHORIZATION_SCOPE_OPTIONS = Object.entries(AUTHORIZATION_SCOPE_LABELS).map(([value, label]) => ({ value, label }));

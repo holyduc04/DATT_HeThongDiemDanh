@@ -1,3 +1,11 @@
+2026-12-11 ; Feat - Thiết kế lại bảng công nháp dạng gộp ô dọc (`rowSpan`) và tiêu đề 2 tầng kiểu Excel
+
+#### Mô tả:
+- `displayLabels.js`: bổ sung `TIMESHEET_SHIFT_TYPE_LABELS` (`MAIN`, `OVERTIME`, `UNMATCHED`), `TIMESHEET_SHIFT_STATUS_LABELS` (`RECORDED`, `APPROVED_LEAVE`, `ABSENT`, `UNRESOLVED`, `UNMATCHED`, `CONFLICT`, `APPROVED_NOT_RECORDED`) cùng các hàm helper `getTimesheetShiftTypeLabel`, `getTimesheetShiftStatusLabel`.
+- `Timesheets.jsx`: chuyển bảng chi tiết công nháp từ dạng số `0/1` sang bảng chi tiết từng ca gộp ô dọc (`rowSpan`) theo Nhân viên & Ngày và tiêu đề 2 tầng (`Chi tiết ca làm việc`, `Thời lượng (giờ)`), bổ sung bộ lọc `Ẩn ngày không có ca`, tách khối tổng hợp thành 2 nhóm (**Công chuẩn theo lịch** & **Tăng ca & Ngoại lệ**), hiển thị dải tóm tắt theo bộ lọc hiện tại và đổi hướng dẫn sang cột `Ghi chú`.
+
+---
+
 2026-12-11 ; Fix - Đưa cột Note xuống cuối bảng công nháp
 
 #### Mô tả:

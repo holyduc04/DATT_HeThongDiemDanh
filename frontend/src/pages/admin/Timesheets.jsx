@@ -1,11 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { App as AntdApp, Input, Modal, Popconfirm, Select } from 'antd';
+import { App as AntdApp, Checkbox, Input, Modal, Popconfirm, Select } from 'antd';
 import { CalendarClock, RefreshCw } from 'lucide-react';
 import { timesheetApi } from '../../api/timesheetApi';
 import { organizationApi } from '../../api/organizationApi';
 import { getErrorMessage, UI_MESSAGES } from '../../api/axiosClient';
 import { useAuth } from '../../context/AuthContext';
-import { getTimesheetStatusLabel, getTimesheetConfirmStatusLabel } from '../../utils/displayLabels';
+import {
+  getTimesheetConfirmStatusLabel,
+  getTimesheetShiftStatusLabel,
+  getTimesheetShiftTypeLabel,
+  getTimesheetStatusLabel,
+} from '../../utils/displayLabels';
 
 const currentDate = new Date();
 const months = Array.from({ length: 12 }, (_, index) => ({ value: index + 1, label: `Tháng ${index + 1}` }));
@@ -14,6 +19,84 @@ const formatLocalDate = (value) => {
   if (!value) return 'Chưa bắt đầu kỳ';
   const [year, month, day] = value.split('-');
   return `${day}/${month}/${year}`;
+};
+
+const formatHours = (value) => {
+  const num = Number(value) || 0;
+  return Number(num.toFixed(2));
+};
+
+const SHIFT_TYPE_BADGES = {
+  MAIN: 'border-slate-200 bg-slate-100 text-slate-700',
+  OVERTIME: 'border-indigo-200 bg-indigo-50 text-indigo-700',
+  UNMATCHED: 'border-rose-200 bg-rose-50 text-rose-700',
+};
+
+const SHIFT_STATUS_BADGES = {
+  RECORDED: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+  APPROVED_LEAVE: 'border-sky-200 bg-sky-50 text-sky-700',
+  ABSENT: 'border-rose-200 bg-rose-50 text-rose-700',
+  UNMATCHED: 'border-rose-200 bg-rose-50 text-rose-700',
+  CONFLICT: 'border-rose-200 bg-rose-50 text-rose-700',
+  UNRESOLVED: 'border-amber-200 bg-amber-50 text-amber-800',
+  APPROVED_NOT_RECORDED: 'border-violet-200 bg-violet-50 text-violet-700',
+};
+
+const resolveShiftNoteText = (shift, shiftIndex, lineNotes, allShifts) => {
+  const notes = [];
+  if (shift?.note) notes.push(shift.note);
+  if (shiftIndex === 0 && Array.isArray(lineNotes) && lineNotes.length > 0) {
+    const hasOtShift = allShifts.some((item) => item?.shiftType === 'OVERTIME');
+    const coveredNotes = new Set(allShifts.map((item) => item?.note).filter(Boolean));
+    lineNotes.forEach((dayNote) => {
+      if (!dayNote) return;
+      if (hasOtShift && dayNote === 'Có đơn OT') return;
+      if (coveredNotes.has(dayNote)) return;
+      notes.push(dayNote);
+    });
+  }
+  return notes.join(' • ');
+};
+
+const buildMergedDraftRows = (dayLines) => {
+  const rows = [];
+  let cursor = 0;
+  while (cursor < dayLines.length) {
+    const currentUserId = dayLines[cursor].userId;
+    let groupEnd = cursor;
+    let employeeRowSpan = 0;
+    while (groupEnd < dayLines.length && dayLines[groupEnd].userId === currentUserId) {
+      const shiftCount = Array.isArray(dayLines[groupEnd].shifts) && dayLines[groupEnd].shifts.length > 0
+        ? dayLines[groupEnd].shifts.length
+        : 1;
+      employeeRowSpan += shiftCount;
+      groupEnd += 1;
+    }
+
+    for (let dayIdx = cursor; dayIdx < groupEnd; dayIdx += 1) {
+      const line = dayLines[dayIdx];
+      const dayShifts = Array.isArray(line.shifts) && line.shifts.length > 0 ? line.shifts : [null];
+      const isLastDayOfEmployee = dayIdx === groupEnd - 1;
+
+      dayShifts.forEach((shift, shiftIdx) => {
+        rows.push({
+          key: `${line.userId}-${line.workDate}-${shift?.shiftType || 'EMPTY'}-${shift?.shiftId || shiftIdx}`,
+          line,
+          shift,
+          shiftIdx,
+          allShifts: dayShifts,
+          isFirstOfEmployee: dayIdx === cursor && shiftIdx === 0,
+          employeeRowSpan,
+          isFirstOfDay: shiftIdx === 0,
+          dayRowSpan: dayShifts.length,
+          isLastOfDay: shiftIdx === dayShifts.length - 1,
+          isLastOfEmployee: isLastDayOfEmployee && shiftIdx === dayShifts.length - 1,
+        });
+      });
+    }
+    cursor = groupEnd;
+  }
+  return rows;
 };
 
 export const Timesheets = () => {
@@ -40,6 +123,7 @@ export const Timesheets = () => {
   const [draftLoading, setDraftLoading] = useState(false);
   const [draftEmployeeFilter, setDraftEmployeeFilter] = useState(null);
   const [draftDateFilter, setDraftDateFilter] = useState(null);
+  const [hideEmptyDraftDays, setHideEmptyDraftDays] = useState(false);
   const [draftPage, setDraftPage] = useState(1);
 
   const load = useCallback(async () => {
@@ -86,13 +170,41 @@ export const Timesheets = () => {
   }, [draftLines]);
   const draftDateOptions = useMemo(() => [...new Set(draftLines.map((line) => line.workDate))]
     .sort().map((value) => ({ value, label: formatLocalDate(value) })), [draftLines]);
-  const filteredDraftLines = useMemo(() => draftLines.filter((line) =>
-    (draftEmployeeFilter == null || line.userId === draftEmployeeFilter)
-    && (draftDateFilter == null || line.workDate === draftDateFilter)),
-  [draftLines, draftEmployeeFilter, draftDateFilter]);
+  const filteredDraftLines = useMemo(() => {
+    const matched = draftLines.filter((line) => {
+      if (draftEmployeeFilter != null && line.userId !== draftEmployeeFilter) return false;
+      if (draftDateFilter != null && line.workDate !== draftDateFilter) return false;
+      if (hideEmptyDraftDays) {
+        const hasShifts = Array.isArray(line.shifts) && line.shifts.length > 0;
+        if (!hasShifts && !line.scheduledShifts && !line.unmatchedAttendances && !(Number(line.overtimeHours) > 0)) {
+          return false;
+        }
+      }
+      return true;
+    });
+    return [...matched].sort((a, b) => {
+      const nameCompare = (a.employeeName || '').localeCompare(b.employeeName || '', 'vi');
+      if (nameCompare !== 0) return nameCompare;
+      if ((a.userId ?? 0) !== (b.userId ?? 0)) return (a.userId ?? 0) - (b.userId ?? 0);
+      return (a.workDate || '').localeCompare(b.workDate || '');
+    });
+  }, [draftLines, draftEmployeeFilter, draftDateFilter, hideEmptyDraftDays]);
+  const hasDraftFilter = draftEmployeeFilter != null || draftDateFilter != null;
+  const filteredSummary = useMemo(() => filteredDraftLines.reduce((acc, line) => ({
+    scheduledShifts: acc.scheduledShifts + (Number(line.scheduledShifts) || 0),
+    recordedShifts: acc.recordedShifts + (Number(line.recordedShifts) || 0),
+    absentShifts: acc.absentShifts + (Number(line.absentShifts) || 0),
+    unresolvedShifts: acc.unresolvedShifts + (Number(line.unresolvedShifts) || 0),
+    recordedHours: formatHours(acc.recordedHours + (Number(line.recordedHours) || 0)),
+    overtimeHours: formatHours(acc.overtimeHours + (Number(line.overtimeHours) || 0)),
+  }), { scheduledShifts: 0, recordedShifts: 0, absentShifts: 0, unresolvedShifts: 0, recordedHours: 0, overtimeHours: 0 }), [filteredDraftLines]);
   const draftPageSize = 10;
   const draftPageCount = Math.max(1, Math.ceil(filteredDraftLines.length / draftPageSize));
-  const visibleDraftLines = filteredDraftLines.slice((draftPage - 1) * draftPageSize, draftPage * draftPageSize);
+  const visibleDraftLines = useMemo(
+    () => filteredDraftLines.slice((draftPage - 1) * draftPageSize, draftPage * draftPageSize),
+    [filteredDraftLines, draftPage],
+  );
+  const mergedDraftRows = useMemo(() => buildMergedDraftRows(visibleDraftLines), [visibleDraftLines]);
   const getDepartmentName = (id) => departmentNames.get(id) || 'Chưa xác định';
   const unconfirmedDepartments = useMemo(() => confirmations.filter((item) => item.status !== 'CONFIRMED'), [confirmations]);
   const lineTotals = useMemo(() => {
@@ -128,6 +240,7 @@ export const Timesheets = () => {
     setDraft(null);
     setDraftEmployeeFilter(null);
     setDraftDateFilter(null);
+    setHideEmptyDraftDays(false);
     setDraftPage(1);
     setDraftLoading(true);
     try {
@@ -213,7 +326,7 @@ export const Timesheets = () => {
       </div>
       <div className="border-t border-sky-200 pt-3 md:border-l md:border-t-0 md:pl-4 md:pt-0">
         <p className="font-semibold">Chốt công sau khi đối soát</p>
-        <p className="mt-1 text-sky-800">Cột Note hiển thị nhãn ngắn theo dữ liệu đơn từ, lịch nghỉ/làm bù và chấm công. Không có ngày khóa cố định; người có quyền chủ động khóa sau đối soát.</p>
+        <p className="mt-1 text-sky-800">Cột Ghi chú hiển thị nhãn ngắn theo dữ liệu đơn từ, lịch nghỉ/làm bù và chấm công. Không có ngày khóa cố định; người có quyền chủ động khóa sau đối soát.</p>
       </div>
     </section>
 
@@ -268,23 +381,51 @@ export const Timesheets = () => {
     >
       {draftLoading && <p className="text-sm text-slate-500">Đang tải số liệu công nháp...</p>}
       {!draftLoading && !draft && <p className="text-sm text-rose-700">Không tải được số liệu. Vui lòng thử lại.</p>}
-      {draft && <div className="grid grid-cols-2 gap-3 text-sm text-slate-700">
-        <p>Ngày tổng hợp: {formatLocalDate(draft.asOfDate)}</p>
-        <p>Phiên bản: {draft.revisionNumber ?? '—'}</p>
-        <p>Ca đã phân: {draft.scheduledShifts ?? 0}</p>
-        <p>Ca có chấm công: {draft.recordedShifts ?? 0}</p>
-        <p>Ca nghỉ đã duyệt: {draft.approvedLeaveShifts ?? 0}</p>
-        <p>Ca vắng: {draft.absentShifts ?? 0}</p>
-        <p>Ca chưa giải quyết: {draft.unresolvedShifts ?? 0}</p>
-        <p>Chấm công chưa khớp ca: {draft.unmatchedAttendances ?? 0}</p>
-        <p>Giờ theo lịch: {draft.scheduledHours ?? 0}</p>
-        <p>Giờ đã ghi nhận: {draft.recordedHours ?? 0}</p>
-        <p>Giờ làm thêm: {draft.overtimeHours ?? 0}</p>
+      {draft && <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+          <span className="font-semibold text-slate-700">Tổng toàn phòng ban</span>
+          <div className="flex flex-wrap gap-4">
+            <span>Ngày tổng hợp: <strong className="text-slate-800">{formatLocalDate(draft.asOfDate)}</strong></span>
+            <span>Phiên bản: <strong className="text-slate-800">{draft.revisionNumber ?? '—'}</strong></span>
+          </div>
+        </div>
+        <div className="grid gap-3 md:grid-cols-3">
+          <div className="rounded-xl border border-slate-200 bg-white p-3 md:col-span-2">
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Công chuẩn theo lịch (Ca chính)</p>
+            <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm text-slate-700 sm:grid-cols-4">
+              <p>Ca đã phân: <strong className="tabular-nums text-slate-900">{draft.scheduledShifts ?? 0}</strong></p>
+              <p>Đã chấm công: <strong className="tabular-nums text-emerald-700">{draft.recordedShifts ?? 0}</strong></p>
+              <p>Nghỉ duyệt: <strong className="tabular-nums text-sky-700">{draft.approvedLeaveShifts ?? 0}</strong></p>
+              <p>Vắng: <strong className="tabular-nums text-rose-700">{draft.absentShifts ?? 0}</strong></p>
+              <p>Chưa xử lý: <strong className="tabular-nums text-amber-700">{draft.unresolvedShifts ?? 0}</strong></p>
+              <p>Giờ lịch: <strong className="tabular-nums text-slate-900">{draft.scheduledHours ?? 0}</strong></p>
+              <p>Giờ đã ghi nhận: <strong className="tabular-nums text-slate-900">{draft.recordedHours ?? 0}</strong></p>
+            </div>
+          </div>
+          <div className="rounded-xl border border-indigo-100 bg-indigo-50/40 p-3">
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-indigo-700">Tăng ca &amp; Ngoại lệ</p>
+            <div className="space-y-1.5 text-sm text-slate-700">
+              <p>Giờ làm thêm (OT): <strong className="tabular-nums text-indigo-700">{draft.overtimeHours ?? 0}</strong></p>
+              <p>Chấm công lệch ca: <strong className="tabular-nums text-rose-700">{draft.unmatchedAttendances ?? 0}</strong></p>
+            </div>
+          </div>
+        </div>
+        {hasDraftFilter && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs text-indigo-900">
+          <span className="font-semibold">Tổng theo bộ lọc hiện tại ({filteredDraftLines.length} ngày):</span>
+          <div className="flex flex-wrap gap-3 tabular-nums">
+            <span>Ca lịch: <strong>{filteredSummary.scheduledShifts}</strong></span>
+            <span>Đã chấm: <strong>{filteredSummary.recordedShifts}</strong></span>
+            <span>Vắng: <strong>{filteredSummary.absentShifts}</strong></span>
+            <span>Chưa xử lý: <strong>{filteredSummary.unresolvedShifts}</strong></span>
+            <span>Giờ làm: <strong>{filteredSummary.recordedHours}</strong></span>
+            <span>Giờ OT: <strong>{filteredSummary.overtimeHours}</strong></span>
+          </div>
+        </div>}
       </div>}
       {draft && <div className="mt-5">
         <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
           <h3 className="text-sm font-semibold text-slate-800">Chi tiết công nhân viên</h3>
-          <div className="flex flex-wrap items-end gap-2">
+          <div className="flex flex-wrap items-end gap-3">
             <label className="text-xs text-slate-600">Nhân viên
               <Select aria-label="Lọc theo nhân viên" allowClear showSearch optionFilterProp="label"
                 placeholder="Tất cả nhân viên" value={draftEmployeeFilter} options={draftEmployeeOptions}
@@ -295,32 +436,89 @@ export const Timesheets = () => {
                 options={draftDateOptions} onChange={(value) => { setDraftDateFilter(value ?? null); setDraftPage(1); }}
                 className="mt-1 block w-40" />
             </label>
+            <div className="pb-1">
+              <Checkbox
+                checked={hideEmptyDraftDays}
+                onChange={(event) => { setHideEmptyDraftDays(event.target.checked); setDraftPage(1); }}
+              >
+                <span className="text-xs text-slate-600">Ẩn ngày không có ca</span>
+              </Checkbox>
+            </div>
           </div>
         </div>
-        <div className="overflow-x-auto rounded-lg border border-slate-200">
-          <table className="w-full min-w-[1280px] text-left text-xs text-slate-700">
-            <thead className="bg-slate-50 text-slate-600"><tr>
-                <th className="px-3 py-2">Nhân viên</th><th className="px-3 py-2">Ngày</th><th className="px-3 py-2">Ca lịch</th>
-              <th className="px-3 py-2">Đã ghi nhận</th><th className="px-3 py-2">Nghỉ duyệt</th>
-              <th className="px-3 py-2">Vắng</th><th className="px-3 py-2">Chưa xử lý</th>
-              <th className="px-3 py-2">Lệch ca</th><th className="px-3 py-2">Giờ lịch</th>
-              <th className="px-3 py-2">Giờ làm</th><th className="px-3 py-2">Giờ OT</th><th className="min-w-40 px-3 py-2">Note</th>
-            </tr></thead>
-            <tbody className="divide-y divide-slate-100">{visibleDraftLines.map((item) => <tr key={`${item.userId}-${item.workDate}`}>
-                <td className="whitespace-nowrap px-3 py-2 font-medium">{item.employeeName || 'Chưa xác định'}</td>
-              <td className="whitespace-nowrap px-3 py-2 font-medium">{formatLocalDate(item.workDate)}</td>
-              <td className="px-3 py-2">{item.scheduledShifts}</td><td className="px-3 py-2">{item.recordedShifts}</td>
-              <td className="px-3 py-2">{item.approvedLeaveShifts}</td><td className="px-3 py-2">{item.absentShifts}</td>
-              <td className="px-3 py-2">{item.unresolvedShifts}</td><td className="px-3 py-2">{item.unmatchedAttendances}</td>
-              <td className="px-3 py-2">{item.scheduledHours}</td><td className="px-3 py-2">{item.recordedHours}</td>
-              <td className="px-3 py-2">{item.overtimeHours}</td>
-              <td className="whitespace-normal px-3 py-2">{(item.notes || []).join(', ')}</td>
-            </tr>)}</tbody>
+        <div className="overflow-x-auto rounded-lg border border-slate-300">
+          <table className="w-full min-w-[980px] border-collapse text-left text-xs text-slate-700">
+            <thead className="bg-slate-100 text-slate-700">
+              <tr>
+                <th rowSpan={2} className="border border-slate-200 px-3 py-2 font-semibold">Nhân viên</th>
+                <th rowSpan={2} className="border border-slate-200 px-3 py-2 font-semibold">Ngày</th>
+                <th colSpan={3} className="border border-slate-200 px-3 py-1.5 text-center font-semibold">Chi tiết ca làm việc</th>
+                <th colSpan={3} className="border border-slate-200 px-3 py-1.5 text-center font-semibold">Thời lượng (giờ)</th>
+                <th rowSpan={2} className="min-w-44 border border-slate-200 px-3 py-2 font-semibold">Ghi chú</th>
+              </tr>
+              <tr className="bg-slate-50 text-slate-600">
+                <th className="border border-slate-200 px-3 py-1.5 font-medium">Ca làm việc</th>
+                <th className="border border-slate-200 px-3 py-1.5 text-center font-medium">Giờ vào – ra</th>
+                <th className="border border-slate-200 px-3 py-1.5 text-center font-medium">Trạng thái</th>
+                <th className="border border-slate-200 px-3 py-1.5 text-right font-medium">Lịch</th>
+                <th className="border border-slate-200 px-3 py-1.5 text-right font-medium">Làm</th>
+                <th className="border border-slate-200 px-3 py-1.5 text-right font-medium">OT</th>
+              </tr>
+            </thead>
+            <tbody>{mergedDraftRows.map(({ key, line, shift, shiftIdx, allShifts, isFirstOfEmployee, employeeRowSpan, isFirstOfDay, dayRowSpan, isLastOfDay, isLastOfEmployee }) => {
+              const rowBottomBorder = isLastOfEmployee
+                ? 'border-b-2 border-b-slate-300'
+                : isLastOfDay
+                  ? 'border-b border-b-slate-300'
+                  : '';
+              const employeeCellBorder = 'border border-slate-200 border-b-2 border-b-slate-300';
+              const dayCellBorder = isLastOfEmployee
+                ? 'border border-slate-200 border-b-2 border-b-slate-300'
+                : 'border border-slate-200 border-b-slate-300';
+
+              if (!shift) {
+                const emptyDayNote = (line.notes || []).join(' • ');
+                return <tr key={key} className="bg-slate-50/50 text-slate-500">
+                  {isFirstOfEmployee && <td rowSpan={employeeRowSpan} className={`whitespace-nowrap bg-white px-3 py-2 align-top font-medium text-slate-800 ${employeeCellBorder}`}>{line.employeeName || 'Chưa xác định'}</td>}
+                  {isFirstOfDay && <td rowSpan={dayRowSpan} className={`whitespace-nowrap bg-white px-3 py-2 align-top font-medium text-slate-700 ${dayCellBorder}`}>{formatLocalDate(line.workDate)}</td>}
+                  <td className={`border border-slate-200 px-3 py-2 italic ${rowBottomBorder}`}>Không có lịch ca</td>
+                  <td className={`border border-slate-200 px-3 py-2 text-center ${rowBottomBorder}`}>—</td>
+                  <td className={`border border-slate-200 px-3 py-2 text-center ${rowBottomBorder}`}>—</td>
+                  <td className={`border border-slate-200 px-3 py-2 text-right tabular-nums ${rowBottomBorder}`}>0</td>
+                  <td className={`border border-slate-200 px-3 py-2 text-right tabular-nums ${rowBottomBorder}`}>0</td>
+                  <td className={`border border-slate-200 px-3 py-2 text-right tabular-nums ${rowBottomBorder}`}>0</td>
+                  <td className={`border border-slate-200 px-3 py-2 ${rowBottomBorder}`}>{emptyDayNote || '—'}</td>
+                </tr>;
+              }
+
+              const typeBadge = SHIFT_TYPE_BADGES[shift.shiftType] || SHIFT_TYPE_BADGES.MAIN;
+              const statusBadge = SHIFT_STATUS_BADGES[shift.status] || SHIFT_STATUS_BADGES.UNRESOLVED;
+              const otNum = formatHours(shift.overtimeHours);
+              const noteText = resolveShiftNoteText(shift, shiftIdx, line.notes, allShifts);
+              return <tr key={key} className="bg-white hover:bg-slate-50/70">
+                {isFirstOfEmployee && <td rowSpan={employeeRowSpan} className={`whitespace-nowrap bg-white px-3 py-2 align-top font-medium text-slate-800 ${employeeCellBorder}`}>{line.employeeName || 'Chưa xác định'}</td>}
+                {isFirstOfDay && <td rowSpan={dayRowSpan} className={`whitespace-nowrap bg-white px-3 py-2 align-top font-medium text-slate-700 ${dayCellBorder}`}>{formatLocalDate(line.workDate)}</td>}
+                <td className={`border border-slate-200 px-3 py-2 ${rowBottomBorder}`}>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-medium text-slate-800">{shift.shiftName || 'Ca làm việc'}</span>
+                    <span className={`inline-flex rounded border px-1.5 py-0.5 text-[10px] font-medium ${typeBadge}`}>{getTimesheetShiftTypeLabel(shift.shiftType)}</span>
+                  </div>
+                </td>
+                <td className={`whitespace-nowrap border border-slate-200 px-3 py-2 text-center tabular-nums text-slate-600 ${rowBottomBorder}`}>{shift.checkInTime || '--:--'} → {shift.checkOutTime || '--:--'}</td>
+                <td className={`whitespace-nowrap border border-slate-200 px-3 py-2 text-center ${rowBottomBorder}`}>
+                  <span className={`inline-flex rounded border px-2 py-0.5 text-[11px] font-medium ${statusBadge}`}>{getTimesheetShiftStatusLabel(shift.status)}</span>
+                </td>
+                <td className={`border border-slate-200 px-3 py-2 text-right tabular-nums ${rowBottomBorder}`}>{formatHours(shift.scheduledHours)}</td>
+                <td className={`border border-slate-200 px-3 py-2 text-right tabular-nums ${rowBottomBorder}`}>{formatHours(shift.recordedHours)}</td>
+                <td className={`border border-slate-200 px-3 py-2 text-right tabular-nums ${otNum > 0 ? 'font-semibold text-indigo-700' : ''} ${rowBottomBorder}`}>{otNum}</td>
+                <td className={`whitespace-normal border border-slate-200 px-3 py-2 text-slate-600 ${rowBottomBorder}`}>{noteText || '—'}</td>
+              </tr>;
+            })}</tbody>
           </table>
           {filteredDraftLines.length === 0 && <p className="p-4 text-sm text-slate-500">Không có dữ liệu phù hợp bộ lọc.</p>}
         </div>
         {filteredDraftLines.length > 0 && <div className="mt-3 flex items-center justify-between text-xs text-slate-600">
-          <span>Hiển thị {(draftPage - 1) * draftPageSize + 1}–{Math.min(draftPage * draftPageSize, filteredDraftLines.length)} / {filteredDraftLines.length} dòng</span>
+          <span>Hiển thị {(draftPage - 1) * draftPageSize + 1}–{Math.min(draftPage * draftPageSize, filteredDraftLines.length)} / {filteredDraftLines.length} ngày</span>
           <div className="flex items-center gap-2">
             <button type="button" disabled={draftPage <= 1} onClick={() => setDraftPage((page) => page - 1)} className="rounded border px-2 py-1 disabled:opacity-40">Trước</button>
             <span>{draftPage} / {draftPageCount}</span>

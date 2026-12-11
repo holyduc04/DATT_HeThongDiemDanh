@@ -35,5 +35,23 @@ public record TimesheetDepartmentDraftDTO(
             BigDecimal scheduledHours,
             BigDecimal recordedHours,
             BigDecimal overtimeHours,
-            List<String> notes) { }
+            List<String> notes,
+            List<ShiftDetail> shifts) {
+        public DailyLine {
+            notes = notes == null ? List.of() : List.copyOf(notes);
+            shifts = shifts == null ? List.of() : List.copyOf(shifts);
+        }
+    }
+
+    public record ShiftDetail(
+            Long shiftId,
+            String shiftName,
+            String shiftType,
+            String status,
+            String checkInTime,
+            String checkOutTime,
+            BigDecimal scheduledHours,
+            BigDecimal recordedHours,
+            BigDecimal overtimeHours,
+            String note) { }
 }

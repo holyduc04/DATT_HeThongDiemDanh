@@ -1,3 +1,12 @@
+2026-12-11 ; Feat - Bổ sung chi tiết từng ca (`shifts`) vào số liệu công nháp phòng ban
+
+#### Mô tả:
+- `TimesheetDepartmentDraftDTO`: bổ sung nested record `ShiftDetail` (`shiftId`, `shiftName`, `shiftType`, `status`, `checkInTime`, `checkOutTime`, `scheduledHours`, `recordedHours`, `overtimeHours`, `note`) và trường `List<ShiftDetail> shifts` vào `DailyLine` (giữ nguyên toàn bộ trường tổng hợp cũ).
+- `TimesheetDraftService`: ghi nhận chi tiết cho từng ca chính (`MAIN`), ca OT đã duyệt ngoài lịch chính (`OVERTIME`, lấy tên ca qua `ShiftRepository`), và chấm công lệch ca (`UNMATCHED`) kèm giờ vào/ra định dạng `HH:mm` và lý do cụ thể.
+- `TimesheetDraftServiceTest`: bổ sung các mock còn thiếu (`EmploymentProfileRepository`, `CalendarExceptionRepository`, `WorkingDayService`, `EmployeeRequestRepository`, `ShiftRepository`) và thêm test cho trường hợp 1 ngày có 1 ca hành chính chưa xử lý + 1 ca đêm OT đã duyệt chấm công (`0.02` giờ).
+
+---
+
 2026-12-11 ; Fix - Ràng buộc phân ca theo khoảng làm việc `startDate`/`endDate` và rút gọn ghi chú xung đột (IL-124, IL-123)
 
 #### Mô tả:
