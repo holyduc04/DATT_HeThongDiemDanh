@@ -2,6 +2,8 @@ package com.attendance.module.system.service;
 
 import com.cloudinary.Cloudinary;
 import com.cloudinary.utils.ObjectUtils;
+import io.minio.BucketExistsArgs;
+import io.minio.MakeBucketArgs;
 import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
 import io.minio.RemoveObjectArgs;
@@ -43,15 +45,16 @@ public class FileStorageService {
         }
 
         try {
-            String[] parts = imageBase64.split(",");
+            String[] parts = imageBase64.split(",", 2);
             String imageString = parts.length > 1 ? parts[1] : parts[0];
-            byte[] imageBytes = Base64.getDecoder().decode(imageString);
+            byte[] imageBytes = Base64.getMimeDecoder().decode(imageString.trim());
 
             String fileName = filePrefix + "_" + userId + "_" + System.currentTimeMillis() + ".jpg";
             String subFolder = "avatar".equals(filePrefix) ? "avatars" : "snapshots";
 
             // Ưu tiên MinIO Self-Hosted Object Storage
             if ("minio".equalsIgnoreCase(storageType) && minioClient != null) {
+                ensureMinioBucketExists();
                 String objectPath = subFolder + "/" + fileName;
                 try (InputStream stream = new ByteArrayInputStream(imageBytes)) {
                     minioClient.putObject(
@@ -104,6 +107,7 @@ public class FileStorageService {
 
             // Ưu tiên MinIO
             if ("minio".equalsIgnoreCase(storageType) && minioClient != null) {
+                ensureMinioBucketExists();
                 String objectPath = subFolder + "/" + fileName;
                 String contentType = file.getContentType() != null ? file.getContentType() : "application/octet-stream";
                 try (InputStream stream = file.getInputStream()) {
@@ -249,6 +253,16 @@ public class FileStorageService {
             }
         } catch (Exception e) {
             log.warn("Failed to remove verification frame {}: {}", objectKeyOrUrl, e.getMessage());
+        }
+    }
+
+    private void ensureMinioBucketExists() throws Exception {
+        boolean exists = minioClient.bucketExists(
+                BucketExistsArgs.builder().bucket(minioBucketName).build());
+        if (!exists) {
+            minioClient.makeBucket(
+                    MakeBucketArgs.builder().bucket(minioBucketName).build());
+            log.info("Created missing MinIO bucket: {}", minioBucketName);
         }
     }
 

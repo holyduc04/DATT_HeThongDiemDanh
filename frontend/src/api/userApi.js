@@ -8,10 +8,7 @@ export const userApi = {
   updateUserFace: (id, avatarBase64) => axiosClient.post(`/admin/face/users/${id}`, { avatarBase64 }),
   deleteUser: (id) => axiosClient.delete(`/admin/users/${id}`),
   resetPassword: (id) => axiosClient.post(`/admin/users/${id}/reset-password`),
-  extractFace: (formData) =>
-    axiosClient.post('/admin/face/extract', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    }),
+  extractFace: (formData) => axiosClient.post('/admin/face/extract', formData),
   getAuditLogs: (params) => axiosClient.get('/admin/audit-logs', { params }),
   getDashboardSummary: () => axiosClient.get('/admin/dashboard/summary'),
 };

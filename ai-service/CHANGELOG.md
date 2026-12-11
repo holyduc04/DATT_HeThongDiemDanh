@@ -1,3 +1,12 @@
+2026-12-11 ; Fix - Trả `cropped_face` dạng Data-URL và đồng bộ image Docker `arcface_mobilefacenet.onnx` (IL-125)
+
+#### Mô tả:
+- Cập nhật [app.py](ai-service/app.py): trả `cropped_face` với tiền tố `data:image/jpeg;base64,` ở `/api/v1/extract-face`.
+- Rebuild `ai-service` và `ai-verify-worker` để đồng bộ bản model `/app/models/arcface_mobilefacenet.onnx` hợp lệ (khắc phục lỗi `INVALID_PROTOBUF` trên container cũ).
+- Kiểm thử `python -m unittest discover -s . -p "test_*.py" -v` đạt **20/20 pass**.
+
+---
+
 2026-12-10 ; Perf/Breaking - Bỏ Dlib 128-D, chỉ hỗ trợ ArcFace 512-D
 
 #### Mô tả:

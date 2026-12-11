@@ -1,3 +1,11 @@
+2026-12-11 ; Fix - Khắc phục lỗi cập nhật ảnh hồ sơ và trích xuất khuôn mặt qua AI service (IL-125)
+
+#### Mô tả:
+- `.agent/ISSUE_LOOP/issue-log.md`: ghi nhận `IL-125` (container `ai-service` cũ chứa `arcface_mobilefacenet.onnx` lỗi `INVALID_PROTOBUF`, Nginx thiếu `client_max_body_size`, `FaceAiClient` nuốt lỗi/`503` chung và lỗi xử lý ảnh multipart/Data-URL ở frontend).
+- `ai-service`, `core-backend`, `frontend`, `docker-compose.yml`: đồng bộ model ArcFace ONNX trong container, chuẩn hóa ảnh upload ≤ 1280px JPEG, mở giới hạn Nginx `10M`, phân loại đúng mã lỗi AI/MinIO và nâng `read-timeout-ms` mặc định lên `30000ms`.
+
+---
+
 2026-12-11 ; Fix - Ràng buộc phân ca theo `startDate`/`endDate` và đối soát `IL-124`/`IL-123`
 
 #### Mô tả:

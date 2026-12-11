@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { AutoComplete, Form, Input, InputNumber, Select, App, DatePicker } from 'antd';
 import { GENDER_OPTIONS, EMPLOYMENT_STATUS_OPTIONS, getAllowanceDomainLabel } from '../../utils/displayLabels';
+import { normalizeCroppedFaceUrl, prepareFaceUploadImage } from '../../utils/faceImage';
 
 export const AddUser = () => {
   const { message } = App.useApp();
@@ -153,34 +154,28 @@ export const AddUser = () => {
   }, [enrollMode]);
 
   // Trích xuất khuôn mặt bằng AI
-  const handleExtractFromFile = async (file) => {
-    const reader = new FileReader();
-    reader.onload = async (e) => {
-      const base64 = e.target.result;
-      setPreviewImage(base64);
+  const handleExtractFromFile = async (rawFile) => {
+    if (!rawFile) return;
+    setExtracting(true);
+    try {
+      const { file, dataUrl } = await prepareFaceUploadImage(rawFile);
+      setPreviewImage(dataUrl);
 
-      setExtracting(true);
-      try {
-        const formData = new FormData();
-        formData.append('image', file);
-        const res = await userApi.extractFace(formData);
+      const formData = new FormData();
+      formData.append('image', file);
+      const res = await userApi.extractFace(formData);
 
-        // res: { face_encoding: [...], cropped_face: "data:image/jpeg;base64,..." }
-        setExtractedFaceData(res);
-        if (res.cropped_face) {
-          setCroppedFace(res.cropped_face);
-        }
-        const vectorDim = res?.vector_dim || res?.face_encoding?.length;
-        message.success(vectorDim ? `Trích xuất đặc trưng khuôn mặt ${vectorDim}-D thành công!` : 'Trích xuất đặc trưng khuôn mặt thành công!');
-      } catch (err) {
-        message.error(getErrorMessage(err, UI_MESSAGES.user.extractFaceFailed));
-        setExtractedFaceData(null);
-        setCroppedFace(null);
-      } finally {
-        setExtracting(false);
-      }
-    };
-    reader.readAsDataURL(file);
+      setExtractedFaceData(res);
+      setCroppedFace(normalizeCroppedFaceUrl(res?.cropped_face));
+      const vectorDim = res?.vector_dim || res?.face_encoding?.length;
+      message.success(vectorDim ? `Trích xuất đặc trưng khuôn mặt ${vectorDim}-D thành công!` : 'Trích xuất đặc trưng khuôn mặt thành công!');
+    } catch (err) {
+      message.error(getErrorMessage(err, UI_MESSAGES.user.extractFaceFailed));
+      setExtractedFaceData(null);
+      setCroppedFace(null);
+    } finally {
+      setExtracting(false);
+    }
   };
 
   const handleCaptureCamera = async () => {
@@ -197,6 +192,7 @@ export const AddUser = () => {
 
     // Chuyển base64 sang Blob/File để gửi lên API extract
     canvas.toBlob(async (blob) => {
+      if (!blob) return;
       const file = new File([blob], 'enroll_capture.jpg', { type: 'image/jpeg' });
       setExtracting(true);
       try {
@@ -204,9 +200,7 @@ export const AddUser = () => {
         formData.append('image', file);
         const res = await userApi.extractFace(formData);
         setExtractedFaceData(res);
-        if (res.cropped_face) {
-          setCroppedFace(res.cropped_face);
-        }
+        setCroppedFace(normalizeCroppedFaceUrl(res?.cropped_face));
         const vectorDim = res?.vector_dim || res?.face_encoding?.length;
         message.success(vectorDim ? `Trích xuất đặc trưng khuôn mặt ${vectorDim}-D thành công!` : 'Trích xuất đặc trưng khuôn mặt thành công!');
       } catch (err) {

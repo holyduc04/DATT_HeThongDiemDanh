@@ -300,7 +300,7 @@ def extract_face():
     return jsonify({
         "status": "success",
         "face_encoding": encoding_list,
-        "cropped_face": cropped_base64,
+        "cropped_face": f"data:image/jpeg;base64,{cropped_base64}",
         "masked": masked,
         "embedder_type": used_type,
         "vector_dim": vec_dim,

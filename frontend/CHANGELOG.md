@@ -1,8 +1,20 @@
+
 2026-12-11 ; Feat - Thiết kế lại bảng công nháp dạng gộp ô dọc (`rowSpan`) và tiêu đề 2 tầng kiểu Excel
 
 #### Mô tả:
 - `displayLabels.js`: bổ sung `TIMESHEET_SHIFT_TYPE_LABELS` (`MAIN`, `OVERTIME`, `UNMATCHED`), `TIMESHEET_SHIFT_STATUS_LABELS` (`RECORDED`, `APPROVED_LEAVE`, `ABSENT`, `UNRESOLVED`, `UNMATCHED`, `CONFLICT`, `APPROVED_NOT_RECORDED`) cùng các hàm helper `getTimesheetShiftTypeLabel`, `getTimesheetShiftStatusLabel`.
 - `Timesheets.jsx`: chuyển bảng chi tiết công nháp từ dạng số `0/1` sang bảng chi tiết từng ca gộp ô dọc (`rowSpan`) theo Nhân viên & Ngày và tiêu đề 2 tầng (`Chi tiết ca làm việc`, `Thời lượng (giờ)`), bổ sung bộ lọc `Ẩn ngày không có ca`, tách khối tổng hợp thành 2 nhóm (**Công chuẩn theo lịch** & **Tăng ca & Ngoại lệ**), hiển thị dải tóm tắt theo bộ lọc hiện tại và đổi hướng dẫn sang cột `Ghi chú`.
+
+
+2026-12-11 ; Fix - Chuẩn hóa ảnh khuôn mặt trước upload, sửa preview Data-URL và nâng giới hạn Nginx (IL-125)
+
+#### Mô tả:
+- Tạo [faceImage.js](frontend/src/utils/faceImage.js) (`prepareFaceUploadImage`, `normalizeCroppedFaceUrl`) và [faceImage.test.mjs](frontend/src/utils/faceImage.test.mjs) để resize/nén ảnh chọn từ máy về JPEG tối đa `1280×1280` (quality `0.90`) và chuẩn hóa chuỗi `cropped_face` Base64 (bao gồm tiền tố JPEG `/9j/...`) thành Data-URL hợp lệ.
+- Cập nhật [ManageUsers.jsx](frontend/src/pages/admin/ManageUsers.jsx) và [AddUser.jsx](frontend/src/pages/admin/AddUser.jsx) dùng helper chuẩn hóa ảnh trước khi gọi `/admin/face/extract` và lưu `avatarBase64`.
+- Cập nhật [axiosClient.js](frontend/src/api/axiosClient.js) và [userApi.js](frontend/src/api/userApi.js) bỏ header `Content-Type` cứng khi gửi `FormData` để trình duyệt tự sinh `boundary` multipart chuẩn.
+- Bổ sung `client_max_body_size 10M;` vào [nginx.conf](frontend/nginx.conf).
+- Kiểm thử `node --test src/utils/permissionPreview.test.mjs src/utils/faceImage.test.mjs` (**2/2 pass**), `oxlint` (**0 error**) và `vite build` (**3.549 modules**, 0 lỗi).
+
 
 ---
 
