@@ -8,6 +8,8 @@ import com.attendance.exception.AppException;
 import com.attendance.module.attendance.model.Attendance;
 import com.attendance.module.attendance.repository.AttendanceLogRepository;
 import com.attendance.module.attendance.repository.AttendanceRepository;
+import com.attendance.module.attendance.statemachine.AttendanceStateFactory;
+import com.attendance.module.attendance.statemachine.AwaitingCheckInState;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.leave.model.EmployeeRequest;
 import com.attendance.module.leave.repository.EmployeeRequestRepository;
@@ -184,5 +186,42 @@ class AttendanceCheckInWindowTest {
 
         assertFalse(window.outsideShiftWindow());
         assertEquals(nightShift, window.referenceShift());
+    }
+
+    @Test
+    void attendanceStateFactory_OpensCheckInWhenMainShiftCompletedAndApprovedOtRemains() {
+        Shift nightShift = Shift.builder()
+                .id(8L)
+                .shiftName("Ca đêm")
+                .startTime(LocalTime.of(22, 0))
+                .endTime(LocalTime.of(6, 0))
+                .build();
+        EmployeeRequest otRequest = EmployeeRequest.builder()
+                .id(58L)
+                .payloadJson("{\"otShiftId\":8,\"otStartAt\":\"2026-12-11T21:00:00\",\"otEndAt\":\"2026-12-12T06:00:00\"}")
+                .build();
+        Attendance completedMain = Attendance.builder()
+                .id(901L)
+                .shift(dayShift)
+                .status(AttendanceStatus.ON_TIME)
+                .checkInTime(java.sql.Timestamp.valueOf(LocalDateTime.now().withHour(8).withMinute(0)))
+                .checkOutTime(java.sql.Timestamp.valueOf(LocalDateTime.now().withHour(17).withMinute(0)))
+                .build();
+        when(attendanceRepository.findActiveCheckInForCheckOut(11L)).thenReturn(Optional.empty());
+        when(attendanceRepository.findByUserIdAndDateOrderByCheckInTimeDesc(eq(11L), any(Date.class)))
+                .thenReturn(List.of(completedMain));
+        when(userShiftScheduleRepository.findByUserIdAndScheduleDateOrderByShiftStartTimeAsc(eq(11L), any(Date.class)))
+                .thenReturn(List.of(UserShiftSchedule.builder().user(user).shift(dayShift).build()));
+        when(employeeRequestRepository.findByRequestTypeAndUserIdAndStartDateAndStatus(
+                eq(EmployeeRequestType.OVERTIME), eq(11L), any(Date.class), eq(ApprovalStatus.APPROVED)))
+                .thenReturn(List.of(otRequest));
+        when(shiftRepository.findById(8L)).thenReturn(Optional.of(nightShift));
+
+        AttendanceStateFactory factory = new AttendanceStateFactory(
+                attendanceService, attendanceRepository, userShiftScheduleRepository);
+        var context = factory.createContextForUser(user);
+
+        assertInstanceOf(AwaitingCheckInState.class, context.getCurrentState());
+        assertTrue(context.getCurrentState().canCheckIn());
     }
 }

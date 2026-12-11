@@ -414,5 +414,46 @@ class OvertimeSnapshotAndPolicyTest {
                     .isInstanceOf(AppException.class)
                     .hasMessageContaining("Thiếu hoặc trùng chính sách tăng ca có hiệu lực");
         }
+
+        @Test
+        @DisplayName("syncPolicyRates chấp nhận HOLIDAY >= 3.00 theo Quy chế và chèn trực tiếp đúng hệ số được cấu hình")
+        @SuppressWarnings("unchecked")
+        void testSyncPolicyRatesUsesExplicitRatesAndPreservesHistory() {
+            LocalDate today = LocalDate.now();
+            when(jdbcTemplate.query(contains("FROM compensation_policy_locks"), any(RowMapper.class)))
+                    .thenReturn(List.of(1L));
+            when(jdbcTemplate.query(contains("FROM overtime_rate_policies"), any(RowMapper.class), any(), any()))
+                    .thenReturn(List.of(
+                            new OvertimePolicyService.ExistingRate(
+                                    1L, new BigDecimal("1.50"),
+                                    today.minusDays(60), today.minusDays(1), null)));
+            when(jdbcTemplate.queryForList(contains("FROM overtime_rate_policies WHERE source_policy_id"), eq(1L)))
+                    .thenReturn(Collections.emptyList());
+
+            int changed = realPolicyService.syncPolicyRates(1L, List.of(
+                    new OvertimePolicyService.RateSyncItem(
+                            "HOLIDAY", "DAY", new BigDecimal("3.00"),
+                            today.minusDays(90), null, "Đồng bộ từ Quy chế #1")
+            ), 100L);
+
+            assertThat(changed).isEqualTo(1);
+            org.mockito.Mockito.verify(jdbcTemplate).update(
+                    contains("INSERT INTO overtime_rate_policies"),
+                    eq("HOLIDAY"), eq("DAY"), eq(new BigDecimal("3.00")),
+                    eq(today), org.mockito.ArgumentMatchers.isNull(),
+                    eq("Đồng bộ từ Quy chế #1"), eq(100L), eq(1L));
+        }
+
+        @Test
+        @DisplayName("syncPolicyRates từ chối hệ số thấp hơn mức sàn tối thiểu (HOLIDAY < 3.00)")
+        void testSyncPolicyRatesRejectsBelowFloor() {
+            assertThatThrownBy(() -> realPolicyService.syncPolicyRates(1L, List.of(
+                    new OvertimePolicyService.RateSyncItem(
+                            "HOLIDAY", "DAY", new BigDecimal("2.50"),
+                            LocalDate.now(), null, "Sai mức sàn")
+            ), 100L))
+                    .isInstanceOf(AppException.class)
+                    .hasMessageContaining("thấp hơn mức tối thiểu");
+        }
     }
 }

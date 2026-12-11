@@ -44,8 +44,12 @@ import {
   getAllowanceDomainLabel,
   getPolicyCategoryLabel,
   getPolicyVisibilityLabel,
+  OVERTIME_DAY_TYPE_OPTIONS,
+  OVERTIME_TIME_BAND_OPTIONS,
   POLICY_CATEGORY_OPTIONS,
 } from '../../utils/displayLabels';
+
+const minFloorForOtDayType = (dayType) => (dayType === 'HOLIDAY' ? 3.0 : dayType === 'REST_DAY' ? 2.0 : 1.5);
 
 const { Text, Title, Paragraph } = Typography;
 
@@ -69,12 +73,15 @@ export const EmployeePolicies = () => {
   const [reviewedHolidays, setReviewedHolidays] = useState([]);
   const [reviewedOverrides, setReviewedOverrides] = useState([]);
   const [reviewedRolePolicies, setReviewedRolePolicies] = useState([]);
+  const [reviewedOvertimeRates, setReviewedOvertimeRates] = useState([]);
   const [roleOptions, setRoleOptions] = useState([]);
   const [syncHolidays, setSyncHolidays] = useState(false);
   const [syncOverrides, setSyncOverrides] = useState(false);
   const [syncRolePolicies, setSyncRolePolicies] = useState(false);
+  const [syncOvertimeRates, setSyncOvertimeRates] = useState(false);
 
   const visibility = Form.useWatch('visibility', form);
+  const selectedCategory = Form.useWatch('category', form);
   const syncOperational = Form.useWatch('syncOperationalParameters', form);
   const canManage = hasPermission('policy:manage');
 
@@ -103,9 +110,11 @@ export const EmployeePolicies = () => {
     setReviewedHolidays([]);
     setReviewedOverrides([]);
     setReviewedRolePolicies([]);
+    setReviewedOvertimeRates([]);
     setSyncHolidays(false);
     setSyncOverrides(false);
     setSyncRolePolicies(false);
+    setSyncOvertimeRates(false);
     form.resetFields();
     form.setFieldsValue({
       visibility: 'PUBLIC',
@@ -150,12 +159,21 @@ export const EmployeePolicies = () => {
           notes: r.notes || '',
         }))
       : [];
+    const existingOvertimeRates = Array.isArray(policy.overtimeRatePolicies)
+      ? policy.overtimeRatePolicies.map((o) => ({
+          dayType: o.dayType || 'WORKDAY',
+          timeBand: o.timeBand || 'DAY',
+          multiplier: o.multiplier ?? minFloorForOtDayType(o.dayType),
+        }))
+      : [];
     setReviewedHolidays(existingHolidays);
     setReviewedOverrides(existingOverrides);
     setReviewedRolePolicies(existingRolePolicies);
+    setReviewedOvertimeRates(existingOvertimeRates);
     setSyncHolidays(existingHolidays.length > 0);
     setSyncOverrides(existingOverrides.length > 0);
     setSyncRolePolicies(existingRolePolicies.length > 0);
+    setSyncOvertimeRates(existingOvertimeRates.length > 0);
     setAttachment(
       policy.attachmentUrl
         ? {
@@ -243,6 +261,14 @@ export const EmployeePolicies = () => {
         setReviewedRolePolicies(mapSuggestedRolePolicies(res.suggestedRoleCompensationPolicies));
         setSyncRolePolicies(true);
       }
+      if (Array.isArray(res.suggestedOvertimeRatePolicies) && res.suggestedOvertimeRatePolicies.length > 0) {
+        setReviewedOvertimeRates(res.suggestedOvertimeRatePolicies.map((o) => ({
+          dayType: o.dayType || 'WORKDAY',
+          timeBand: o.timeBand || 'DAY',
+          multiplier: o.multiplier ?? minFloorForOtDayType(o.dayType),
+        })));
+        setSyncOvertimeRates(true);
+      }
 
       // Populate detected operational parameters ONLY when extracted from document
       const isGraceDoc = Boolean(res.isGracePeriodFromDocument);
@@ -321,6 +347,15 @@ export const EmployeePolicies = () => {
         setReviewedRolePolicies(mapSuggestedRolePolicies(suggestedRoles));
         setSyncRolePolicies(true);
       }
+      const suggestedOtRates = Array.isArray(res.suggestedOvertimeRatePolicies) ? res.suggestedOvertimeRatePolicies : [];
+      if (suggestedOtRates.length > 0) {
+        setReviewedOvertimeRates(suggestedOtRates.map((o) => ({
+          dayType: o.dayType || 'WORKDAY',
+          timeBand: o.timeBand || 'DAY',
+          multiplier: o.multiplier ?? minFloorForOtDayType(o.dayType),
+        })));
+        setSyncOvertimeRates(true);
+      }
 
       const isGraceDoc = Boolean(res.isGracePeriodFromDocument);
       const isPenaltyDoc = Boolean(res.isPenaltyAmountFromDocument);
@@ -351,12 +386,13 @@ export const EmployeePolicies = () => {
         setExtractedInfo(null);
       }
 
-      if (hasDetected || suggestedHols.length > 0 || suggestedOvs.length > 0 || suggestedRoles.length > 0) {
+      if (hasDetected || suggestedHols.length > 0 || suggestedOvs.length > 0 || suggestedRoles.length > 0 || suggestedOtRates.length > 0) {
         const parts = [];
         if (hasDetected) parts.push('tham số vận hành');
         if (suggestedHols.length > 0) parts.push(`${suggestedHols.length} kỳ nghỉ lễ`);
         if (suggestedOvs.length > 0) parts.push(`${suggestedOvs.length} ngày làm bù`);
         if (suggestedRoles.length > 0) parts.push(`${suggestedRoles.length} khung lương & phụ cấp`);
+        if (suggestedOtRates.length > 0) parts.push(`${suggestedOtRates.length} mức hệ số tăng ca`);
         message.success(`AI đã bóc tách ${parts.join(', ')} — vui lòng xem lại và chỉnh sửa trước khi lưu!`);
       } else {
         message.info('Không phát hiện thấy tham số vận hành, khung lương, lịch nghỉ lễ hoặc ngày làm bù trong văn bản này.');
@@ -424,6 +460,16 @@ export const EmployeePolicies = () => {
                 notes: r.notes?.trim() || null,
               }))
           : [],
+        syncOvertimeRatePolicies: Boolean(syncOvertimeRates),
+        overtimeRatePolicies: syncOvertimeRates
+          ? reviewedOvertimeRates
+              .filter((o) => o.dayType && o.timeBand && o.multiplier != null)
+              .map((o) => ({
+                dayType: o.dayType,
+                timeBand: o.timeBand,
+                multiplier: Number(o.multiplier),
+              }))
+          : [],
       };
 
       if (editing) {
@@ -432,9 +478,10 @@ export const EmployeePolicies = () => {
         await policyApi.create(payload);
       }
 
-      const syncNotice = payload.syncOperationalParameters
-        ? ' và tự động cập nhật Cấu hình hệ thống (Linh hoạt đầu giờ, Tiền phạt)'
-        : '';
+      const syncedParts = [];
+      if (payload.syncOperationalParameters) syncedParts.push('Cấu hình hệ thống');
+      if (payload.syncOvertimeRatePolicies) syncedParts.push('Chính sách tăng ca');
+      const syncNotice = syncedParts.length > 0 ? ` và đồng bộ ${syncedParts.join(', ')}` : '';
       message.success(
         editing
           ? `Đã cập nhật chính sách${syncNotice}.`
@@ -1455,6 +1502,111 @@ export const EmployeePolicies = () => {
                 <Checkbox checked={syncRolePolicies} onChange={(e) => setSyncRolePolicies(e.target.checked)}>
                   <span className="font-semibold text-slate-800 text-xs">
                     Đồng bộ vào Chính sách khung lương &amp; phụ cấp hệ thống (theo ngày hiệu lực)
+                  </span>
+                </Checkbox>
+              </div>
+            </div>
+          )}
+
+          {/* Khối 4: Chính sách hệ số tăng ca gắn trực tiếp với Quy chế */}
+          {(reviewedOvertimeRates.length > 0 || editing || ['CHẤM CÔNG', 'TIỀN LƯƠNG'].includes(selectedCategory)) && (
+            <div className="my-4 rounded-xl border border-violet-200 bg-violet-50/40 p-4 shadow-sm space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Sliders size={16} className="text-violet-700" />
+                  <Text strong className="text-slate-800 text-sm">
+                    Hệ số tăng ca áp dụng theo Quy chế (Ban ngày / Ban đêm)
+                  </Text>
+                </div>
+                <Button
+                  size="small"
+                  icon={<Plus size={13} />}
+                  onClick={() => {
+                    setReviewedOvertimeRates((prev) => [
+                      ...prev,
+                      { dayType: 'WORKDAY', timeBand: 'DAY', multiplier: 1.5 },
+                    ]);
+                    setSyncOvertimeRates(true);
+                  }}
+                >
+                  Thêm mức tăng ca
+                </Button>
+              </div>
+
+              {reviewedOvertimeRates.length > 0 && (
+                <div className="space-y-2">
+                  {reviewedOvertimeRates.map((item, idx) => (
+                    <div
+                      key={`ot-rate-${idx}`}
+                      className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white p-2 rounded-lg border border-violet-100"
+                    >
+                      <div className="sm:col-span-4">
+                        <Select
+                          size="small"
+                          className="w-full"
+                          value={item.dayType}
+                          options={OVERTIME_DAY_TYPE_OPTIONS}
+                          onChange={(val) => {
+                            const floor = minFloorForOtDayType(val);
+                            setReviewedOvertimeRates((prev) =>
+                              prev.map((row, i) =>
+                                i === idx
+                                  ? { ...row, dayType: val, multiplier: Math.max(Number(row.multiplier || 0), floor) }
+                                  : row
+                              )
+                            );
+                          }}
+                        />
+                      </div>
+                      <div className="sm:col-span-4">
+                        <Select
+                          size="small"
+                          className="w-full"
+                          value={item.timeBand}
+                          options={OVERTIME_TIME_BAND_OPTIONS}
+                          onChange={(val) =>
+                            setReviewedOvertimeRates((prev) =>
+                              prev.map((row, i) => (i === idx ? { ...row, timeBand: val } : row))
+                            )
+                          }
+                        />
+                      </div>
+                      <div className="sm:col-span-4 flex items-center gap-1">
+                        <InputNumber
+                          size="small"
+                          className="w-full"
+                          min={minFloorForOtDayType(item.dayType)}
+                          max={10}
+                          step={0.1}
+                          precision={2}
+                          addonAfter="lần"
+                          value={item.multiplier}
+                          onChange={(val) =>
+                            setReviewedOvertimeRates((prev) =>
+                              prev.map((row, i) => (i === idx ? { ...row, multiplier: val } : row))
+                            )
+                          }
+                        />
+                        <Button
+                          size="small"
+                          type="text"
+                          danger
+                          icon={<Trash2 size={14} />}
+                          onClick={() => {
+                            const next = reviewedOvertimeRates.filter((_, i) => i !== idx);
+                            setReviewedOvertimeRates(next);
+                          }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="pt-2 border-t border-violet-200">
+                <Checkbox checked={syncOvertimeRates} onChange={(e) => setSyncOvertimeRates(e.target.checked)}>
+                  <span className="font-semibold text-slate-800 text-xs">
+                    Đồng bộ hệ số tăng ca sang bảng tính công, tính lương &amp; Cấu hình hệ thống
                   </span>
                 </Checkbox>
               </div>

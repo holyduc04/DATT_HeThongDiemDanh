@@ -192,7 +192,7 @@ public class AttendanceService {
         return new CheckInWindowStatus(true, formatOutsideShiftMessage(reference), reference);
     }
 
-    private List<Shift> findApprovedOvertimeShifts(User user, Date workDate) {
+    public List<Shift> findApprovedOvertimeShifts(User user, Date workDate) {
         if (employeeRequestRepository == null || shiftRepository == null
                 || user == null || user.getId() == null || workDate == null) {
             return List.of();
