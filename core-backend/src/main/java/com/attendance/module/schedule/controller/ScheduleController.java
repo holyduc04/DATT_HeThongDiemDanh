@@ -50,6 +50,9 @@ public class ScheduleController {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.attendance.module.leave.repository.LeaveRequestDayRepository leaveRequestDayRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.attendance.module.leave.repository.EmployeeRequestRepository employeeRequestRepository;
+
     @GetMapping("/my-calendar")
     public ApiResponse<List<java.util.Map<String, Object>>> getMyCalendar(
             @RequestParam java.time.LocalDate startDate,
@@ -75,30 +78,75 @@ public class ScheduleController {
             List<java.time.LocalDate> dates = leaveRequestDayRepository.findApprovedLeaveDatesForUserBetween(userId, start, end);
             if (dates != null) approvedLeaves.addAll(dates);
         }
+        java.util.Map<java.time.LocalDate, List<com.attendance.module.leave.model.EmployeeRequest>> otByDate = new java.util.HashMap<>();
+        if (employeeRequestRepository != null) {
+            List<com.attendance.module.leave.model.EmployeeRequest> approvedOts = employeeRequestRepository
+                    .findByRequestTypeAndUserIdAndStatusInAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
+                            com.attendance.enums.EmployeeRequestType.OVERTIME,
+                            userId,
+                            List.of(com.attendance.enums.ApprovalStatus.APPROVED),
+                            Date.valueOf(end),
+                            Date.valueOf(start));
+            if (approvedOts != null) {
+                for (var ot : approvedOts) {
+                    if (ot.getStartDate() != null) {
+                        otByDate.computeIfAbsent(ot.getStartDate().toLocalDate(), k -> new java.util.ArrayList<>()).add(ot);
+                    }
+                }
+            }
+        }
 
         List<java.util.Map<String, Object>> days = new java.util.ArrayList<>();
         java.time.LocalDate cur = start;
         int guard = 0;
+        java.time.format.DateTimeFormatter hmFmt = java.time.format.DateTimeFormatter.ofPattern("HH:mm");
         while (!cur.isAfter(end) && guard++ < 62) {
             List<UserShiftSchedule> dayList = byDate.getOrDefault(cur, List.of());
             List<java.util.Map<String, Object>> shifts = new java.util.ArrayList<>();
+            java.util.Set<Long> includedShiftIds = new java.util.HashSet<>();
             for (UserShiftSchedule s : dayList) {
                 if (s.getShift() != null) {
+                    includedShiftIds.add(s.getShift().getId());
                     java.util.Map<String, Object> sh = new java.util.LinkedHashMap<>();
                     sh.put("id", s.getId());
                     sh.put("shiftId", s.getShift().getId());
                     sh.put("shiftName", s.getShift().getShiftName());
                     sh.put("startTime", s.getShift().getStartTime() != null ? s.getShift().getStartTime().toString().substring(0, 5) : "");
                     sh.put("endTime", s.getShift().getEndTime() != null ? s.getShift().getEndTime().toString().substring(0, 5) : "");
+                    sh.put("isOvertime", false);
                     sh.put("note", s.getNote());
                     shifts.add(sh);
                 }
+            }
+            for (var ot : otByDate.getOrDefault(cur, List.of())) {
+                var otPayload = com.attendance.module.leave.model.EmployeeRequestPayload.parseLeave(ot.getPayloadJson());
+                Long otShiftId = otPayload.otShiftId();
+                if (otShiftId == null || includedShiftIds.contains(otShiftId)) continue;
+                Shift otShift = shiftRepository.findById(otShiftId).orElse(null);
+                if (otShift == null) continue;
+                includedShiftIds.add(otShiftId);
+                java.util.Map<String, Object> sh = new java.util.LinkedHashMap<>();
+                sh.put("id", "ot-" + ot.getId());
+                sh.put("shiftId", otShift.getId());
+                sh.put("shiftName", otShift.getShiftName());
+                String st = otPayload.otStartLocalDateTime() != null
+                        ? otPayload.otStartLocalDateTime().format(hmFmt)
+                        : (otShift.getStartTime() != null ? otShift.getStartTime().format(hmFmt) : "");
+                String et = otPayload.otEndLocalDateTime() != null
+                        ? otPayload.otEndLocalDateTime().format(hmFmt)
+                        : (otShift.getEndTime() != null ? otShift.getEndTime().format(hmFmt) : "");
+                sh.put("startTime", st);
+                sh.put("endTime", et);
+                sh.put("isOvertime", true);
+                sh.put("otRequestId", ot.getId());
+                sh.put("note", "Tăng ca đã duyệt");
+                shifts.add(sh);
             }
 
             java.util.Map<String, Object> row = new java.util.LinkedHashMap<>();
             row.put("date", cur.toString());
             if (workingDayService != null) {
-                var cls = workingDayService.classifyUserDay(cur, !shifts.isEmpty(), hasRosterInPeriod, approvedLeaves.contains(cur));
+                var cls = workingDayService.classifyUserDay(cur, !dayList.isEmpty(), hasRosterInPeriod, approvedLeaves.contains(cur));
                 row.put("dayStatus", cls.status().name());
                 row.put("isDayOff", cls.isDayOff());
                 row.put("isPublicHoliday", cls.isPublicHoliday());

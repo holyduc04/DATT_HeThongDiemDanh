@@ -62,19 +62,28 @@ export const EmployeeDashboard = () => {
         const date = new Date().toLocaleDateString('en-CA');
         const calendar = await scheduleApi.getMyCalendar(date, date);
         const todayEntry = Array.isArray(calendar) ? calendar.find((item) => item.date === date) : null;
-        const mine = todayEntry && !todayEntry.isDayOff && Array.isArray(todayEntry.shifts)
+        const mine = todayEntry && Array.isArray(todayEntry.shifts)
           ? todayEntry.shifts
-              .filter((s) => !s.isDefaultShift && !s.isDefault)
+              .filter((s) => (!todayEntry.isDayOff || s.isOvertime) && !s.isDefaultShift && !s.isDefault)
               .map((s) => ({
-              shiftId: s.shiftId ?? s.id,
-              shiftName: s.shiftName,
-              startTime: s.startTime,
-              endTime: s.endTime,
-              isDefault: Boolean(s.isDefault),
-            }))
+                shiftId: s.shiftId ?? s.id,
+                shiftName: s.shiftName,
+                startTime: s.startTime,
+                endTime: s.endTime,
+                isDefault: Boolean(s.isDefault),
+                isOvertime: Boolean(s.isOvertime),
+              }))
           : [];
         setTodayShifts(mine);
-        setSelectedShiftId((current) => mine.some((item) => item.shiftId === current) ? current : (mine.length === 1 ? mine[0].shiftId : null));
+        setSelectedShiftId((current) => {
+          if (statusRes?.recommendedShiftId && mine.some((item) => item.shiftId === statusRes.recommendedShiftId)) {
+            return statusRes.recommendedShiftId;
+          }
+          if (mine.some((item) => item.shiftId === current)) {
+            return current;
+          }
+          return mine.length === 1 ? mine[0].shiftId : null;
+        });
       }
 
 
@@ -239,8 +248,20 @@ export const EmployeeDashboard = () => {
           {attendanceContext?.canCheckIn() && (
             <div className="rounded-xl border border-slate-200 bg-white p-4">
               <label className="mb-2 block text-sm font-semibold text-slate-700">Ca làm việc hôm nay</label>
-              <Select className="w-full" placeholder="Chọn ca cần chấm công" value={selectedShiftId}
-                onChange={setSelectedShiftId} options={todayShifts.map((item) => ({ value: item.shiftId, label: item.shiftName }))} />
+              <Select
+                className="w-full"
+                placeholder="Chọn ca cần chấm công"
+                value={selectedShiftId}
+                onChange={setSelectedShiftId}
+                options={todayShifts.map((item) => {
+                  const timeRange = item.startTime && item.endTime ? `${item.startTime} – ${item.endTime}` : '';
+                  const tag = item.isOvertime ? ' — Tăng ca' : '';
+                  return {
+                    value: item.shiftId,
+                    label: timeRange ? `${item.shiftName}${tag} (${timeRange})` : `${item.shiftName}${tag}`,
+                  };
+                })}
+              />
               {todayShifts.length === 0 && <p className="mt-2 text-sm text-amber-700">Bạn chưa được phân ca hôm nay. Vui lòng liên hệ quản lý hoặc nhân sự.</p>}
             </div>
           )}
@@ -271,10 +292,16 @@ export const EmployeeDashboard = () => {
               <div className="flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-100">
                 <div className="text-xs text-slate-500">Trạng thái hiện tại:</div>
                 <div>
-                  {getStatusBadge(
-                    statusData?.status === 'NONE' && statusData?.outsideShiftWindow
-                      ? 'OUT_TIME'
-                      : statusData?.status
+                  {statusData?.status === 'NONE' ? (
+                    statusData?.outsideShiftWindow ? (
+                      getStatusBadge('OUT_TIME')
+                    ) : (
+                      <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-700">
+                        Chưa vào ca
+                      </span>
+                    )
+                  ) : (
+                    getStatusBadge(statusData?.status)
                   )}
                 </div>
               </div>

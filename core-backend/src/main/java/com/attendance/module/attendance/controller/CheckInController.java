@@ -340,13 +340,19 @@ public class CheckInController {
             if (outsideShiftWindow) {
                 canCheckIn = false;
             }
-            if (window.referenceShift() != null && !statusMap.containsKey("shiftName")) {
-                statusMap.put("shiftName", window.referenceShift().getShiftName());
-                if (window.referenceShift().getStartTime() != null) {
-                    statusMap.put("shiftStartTime", window.referenceShift().getStartTime().format(hmFmt));
+            if (window.referenceShift() != null) {
+                statusMap.put("recommendedShiftId", window.referenceShift().getId());
+                if (!statusMap.containsKey("shiftId")) {
+                    statusMap.put("shiftId", window.referenceShift().getId());
                 }
-                if (window.referenceShift().getEndTime() != null) {
-                    statusMap.put("shiftEndTime", window.referenceShift().getEndTime().format(hmFmt));
+                if (!statusMap.containsKey("shiftName")) {
+                    statusMap.put("shiftName", window.referenceShift().getShiftName());
+                    if (window.referenceShift().getStartTime() != null) {
+                        statusMap.put("shiftStartTime", window.referenceShift().getStartTime().format(hmFmt));
+                    }
+                    if (window.referenceShift().getEndTime() != null) {
+                        statusMap.put("shiftEndTime", window.referenceShift().getEndTime().format(hmFmt));
+                    }
                 }
             }
         }

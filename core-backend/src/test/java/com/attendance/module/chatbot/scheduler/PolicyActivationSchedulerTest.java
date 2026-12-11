@@ -77,6 +77,7 @@ class PolicyActivationSchedulerTest {
         assertEquals(1, count);
         verify(embeddingService, times(1)).promotePolicyToActive(testPolicy);
         verify(policyService, times(1)).syncOperationalParametersFromContent(testPolicy.getContent());
+        verify(policyService, times(1)).syncOvertimePoliciesFromPolicyContent(testPolicy, testPolicy.getCreatedBy());
         verify(auditLogService, times(1)).record(eq("ACTIVATE_POLICY_EFFECTIVE_DATE"), eq("Policy"), eq(5L), eq(adminUser), isNull(), any(String.class));
     }
 

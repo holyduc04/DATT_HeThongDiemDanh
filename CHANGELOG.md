@@ -22,6 +22,14 @@
 
 ---
 
+2026-12-11 ; Feat - Đồng bộ hệ số tăng ca hai chiều từ Quy chế/Tham số hệ thống và ghép ca OT đã duyệt vào Điểm danh
+
+#### Mô tả:
+- `core-backend`: thêm migration `V111`, đồng bộ trực tiếp hệ số tăng ca `DAY`/`NIGHT` giữa `policies` ↔ `overtime_rate_policies` ↔ `system_metadata` (bỏ hardcode và hạ sàn `HOLIDAY >= 3.00`), ghép ca OT đã `APPROVED` vào `/schedules/my-calendar`, `AttendanceStateFactory` và `/attendance/check-status` (`recommendedShiftId`).
+- `frontend`: cập nhật `EmployeeDashboard.jsx` hiển thị/chọn đúng ca OT đã duyệt và sửa nhãn `Chưa vào ca`; cập nhật `EmployeePolicies.jsx` cho phép xem/chỉnh và đồng bộ 6 mức hệ số tăng ca ngay trong Quy chế.
+
+---
+
 2026-12-10 ; Feat - Đăng ký tăng ca theo trọn ca làm thêm không trùng ca chính
 
 #### Mô tả:

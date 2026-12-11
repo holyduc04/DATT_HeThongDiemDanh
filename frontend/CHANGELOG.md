@@ -5,6 +5,14 @@
 
 ---
 
+2026-12-11 ; Fix & Feat - Hiển thị ca tăng ca đã duyệt khi điểm danh & cấu hình hệ số tăng ca theo Quy chế
+
+#### Mô tả:
+- `EmployeeDashboard.jsx`: hiển thị cả ca tăng ca đã duyệt (`— Tăng ca`) trong dropdown chọn ca hôm nay (kể cả vào ngày nghỉ/lễ), tự động chọn `recommendedShiftId` từ `/attendance/check-status` và hiển thị `Chưa vào ca` thay cho `Chưa xác định` khi `status = NONE`.
+- `EmployeePolicies.jsx`: bổ sung khối xem/chỉnh/thêm trực tiếp các mức hệ số tăng ca (`WORKDAY/REST_DAY/HOLIDAY × DAY/NIGHT`) trên modal Quy chế và gửi cờ `syncOvertimeRatePolicies` để đồng bộ toàn hệ thống khi tạo hoặc sửa Quy chế.
+
+---
+
 2026-12-10 ; Fix - Bỏ 2 ô chọn giờ lẻ trong modal Đăng ký làm thêm giờ
 
 #### Mô tả:

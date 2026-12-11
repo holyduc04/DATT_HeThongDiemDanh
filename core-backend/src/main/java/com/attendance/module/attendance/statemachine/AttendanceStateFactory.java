@@ -40,12 +40,26 @@ public class AttendanceStateFactory {
         } else {
             var records = attendanceRepository.findByUserIdAndDateOrderByCheckInTimeDesc(user.getId(), today);
             var schedules = scheduleRepository.findByUserIdAndScheduleDateOrderByShiftStartTimeAsc(user.getId(), today);
+            var otShifts = attendanceService != null ? attendanceService.findApprovedOvertimeShifts(user, today) : java.util.List.<com.attendance.module.schedule.model.Shift>of();
+            java.util.Set<Long> eligibleShiftIds = new java.util.LinkedHashSet<>();
+            if (schedules != null) {
+                schedules.stream()
+                        .map(s -> s.getShift() != null ? s.getShift().getId() : null)
+                        .filter(java.util.Objects::nonNull)
+                        .forEach(eligibleShiftIds::add);
+            }
+            if (otShifts != null) {
+                otShifts.stream()
+                        .map(com.attendance.module.schedule.model.Shift::getId)
+                        .filter(java.util.Objects::nonNull)
+                        .forEach(eligibleShiftIds::add);
+            }
             Attendance pending = records.stream()
                     .filter(record -> record.getStatus() == AttendanceStatus.PENDING_REMOTE)
                     .findFirst().orElse(null);
-            if (schedules.stream().anyMatch(schedule -> records.stream()
+            if (eligibleShiftIds.stream().anyMatch(shiftId -> records.stream()
                     .noneMatch(record -> record.getShift() != null
-                            && record.getShift().getId().equals(schedule.getShift().getId())
+                            && shiftId.equals(record.getShift().getId())
                             && record.getStatus() != AttendanceStatus.REJECTED))) {
                 attendance = null;
                 state = new AwaitingCheckInState(attendanceService);

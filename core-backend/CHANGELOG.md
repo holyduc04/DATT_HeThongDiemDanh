@@ -22,28 +22,13 @@
 
 ---
 
-2026-12-10 ; Feat - Đăng ký tăng ca trọn khung giờ ca làm thêm (tối đa 12 giờ)
+2026-12-11 ; Feat - Đồng bộ hệ số tăng ca từ Quy chế & Cấu hình hệ thống; hiển thị ca OT đã duyệt khi điểm danh
 
 #### Mô tả:
-- `LeaveController.java`: tự suy `otStartAt`/`otEndAt`/`endDate` theo trọn khung giờ của `otShiftId` nếu client không truyền hoặc đăng ký trọn ca, đồng thời nới giới hạn thời lượng đơn tăng ca từ 4 giờ (240 phút) lên tối đa 12 giờ (720 phút) để phù hợp độ dài một ca làm việc.
-- `LeaveAndCorrectionApprovalTest.java`: bổ sung test cho đơn tăng ca trọn ca đêm 8 giờ và đơn tự suy khung giờ từ `otShiftId`.
-
----
-
-2026-12-10 ; Feat - Lọc ca làm thêm khả dụng từ danh mục ca khác không trùng ca chính & tương thích chấm công/chốt công OT
-
-#### Mô tả:
-- `LeaveController.java` & `SecurityConfig.java`: bổ sung `GET /api/v1/leaves/overtime-shifts?date=YYYY-MM-DD` (quyền `leave:submit` / `leave:submit_own`) trả về các ca đang hoạt động trong danh mục không trùng với ca chính và không chồng khung giờ với các ca chính của nhân viên (kiểm cả ca qua đêm liền kề); cập nhật `validateOvertime` kiểm tra `otShiftId` từ `ShiftRepository`, bắt buộc `[otStartAt, otEndAt]` nằm trong khung giờ của `otShiftId` và không trùng ca chính / khung giờ ca chính.
-- `AttendanceService.java`, `DailyTimesheetSnapshotService.java` & `TimesheetDraftService.java`: hỗ trợ chấm công và khóa bảng công cho ca OT-only (đã duyệt OT nhưng không nằm trong `user_shift_schedules`), không tính `regularMinutes` hay `standardHours` cho ca OT-only.
-- Cập nhật `LeaveAndCorrectionApprovalTest.java`, `AttendanceCheckInWindowTest.java` và `SelfServiceRequestValidationTest.java`.
-
----
-
-2026-12-10 ; Feat - Hiển thị số liệu công nháp theo từng ngày trong phòng ban
-
-#### Mô tả:
-- Mở rộng `TimesheetDepartmentDraftDTO` với `dailyLines`; `TimesheetDraftService` nhóm số ca, trạng thái xử lý và giờ công theo ngày, chỉ đến ngày hiện tại (hoặc cuối kỳ đã qua). Các tổng giờ/ca trong phần nháp cũng chỉ cộng các ngày đã đến.
-- `Timesheets.jsx` hiển thị bảng chi tiết ngày trong hộp số liệu nháp, tách biệt snapshot đã khóa và nguồn tính lương chính thức.
+- `V111__link_overtime_policies_to_policy_and_rates.sql`: liên kết `overtime_rate_policies.source_policy_id` tới `policies(id)`, cập nhật mức sàn `HOLIDAY >= 3.00` khớp quy chế 300%, bổ sung các key `payroll_ot_rate_*_night` trong `system_metadata` và nạp các chính sách OT còn thiếu từ quy chế/metadata hiện hành (bảo toàn bản ghi lịch sử).
+- `OvertimePolicyService.java`, `PolicyService.java`, `PolicyDTO.java`, `DocumentParserService.java`, `PolicyActivationScheduler.java` & `SystemMetadataService.java`: đồng bộ hai chiều hệ số tăng ca tường minh `(WORKDAY/REST_DAY/HOLIDAY × DAY/NIGHT)` khi tạo/sửa/ngừng Quy chế hoặc cập nhật Tham số hệ thống (không hardcode công thức tính ngầm; tách hiệu lực mới từ ngày hiện tại để không ảnh hưởng kỳ lương cũ).
+- `ScheduleController.java`, `AttendanceStateFactory.java`, `AttendanceService.java` & `CheckInController.java`: gộp ca OT đã `APPROVED` vào `GET /api/v1/schedules/my-calendar` (`isOvertime: true`), hỗ trợ mở trạng thái check-in cho ca OT ngay cả sau khi đã tan ca chính, và trả `recommendedShiftId` trong `/attendance/check-status`.
+- Bổ sung unit tests trong `OvertimeSnapshotAndPolicyTest.java`, `AttendanceCheckInWindowTest.java` và `PolicyActivationSchedulerTest.java`.
 
 ---
 
