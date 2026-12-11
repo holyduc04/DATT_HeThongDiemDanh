@@ -5,6 +5,8 @@ import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.repository.DepartmentRepository;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.auth.service.DataScopeService;
+import com.attendance.module.payroll.model.EmploymentProfile;
+import com.attendance.module.payroll.repository.EmploymentProfileRepository;
 import com.attendance.module.schedule.model.DepartmentShiftCapacity;
 import com.attendance.module.schedule.model.Shift;
 import com.attendance.module.schedule.model.UserShiftSchedule;
@@ -21,6 +23,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.Date;
+import java.time.LocalDate;
 import java.util.*;
 
 /** Schedules and department capacity are checked and written in one database transaction. */
@@ -33,6 +36,7 @@ public class DepartmentScheduleService {
     private final ShiftRepository shiftRepository;
     private final DepartmentRepository departmentRepository;
     private final DataScopeService dataScopeService;
+    private final EmploymentProfileRepository employmentProfileRepository;
 
     public record CapacityView(Long departmentId, Long shiftId, int maxSlots) {}
     public record AssignableDepartment(Long id, String name) {}
@@ -97,6 +101,7 @@ public class DepartmentScheduleService {
     @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public UserShiftSchedule assign(Long userId, Long shiftId, Date date, String note, User operator) {
         User user = requireUser(userId);
+        assertWithinEmploymentPeriod(userId, date);
         Shift shift = shiftRepository.findById(shiftId)
                 .orElseThrow(() -> new AppException(ErrorCode.SHIFT_NOT_FOUND));
         checkCapacity(user.getDepartmentId(), shiftId, date, List.of(userId), 1);
@@ -122,7 +127,13 @@ public class DepartmentScheduleService {
             throw new AppException(ErrorCode.VALIDATION_FAILED, "Chưa có ca hiện tại để đổi chéo cho đồng nghiệp");
         }
         first = requireUser(first.getId());
-        if (second != null) second = requireUser(second.getId());
+        assertWithinEmploymentPeriod(first.getId(), date);
+        if (second != null) {
+            second = requireUser(second.getId());
+            if (secondShift != null) {
+                assertWithinEmploymentPeriod(second.getId(), date);
+            }
+        }
         Map<String, AssignmentTarget> targets = new TreeMap<>();
         addTarget(targets, first, firstShift);
         if (second != null && secondShift != null) addTarget(targets, second, secondShift);
@@ -196,6 +207,25 @@ public class DepartmentScheduleService {
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
         requireDepartment(user);
         return user;
+    }
+
+    private void assertWithinEmploymentPeriod(Long userId, Date date) {
+        if (employmentProfileRepository == null || date == null) {
+            return;
+        }
+        EmploymentProfile profile = employmentProfileRepository.findByUserId(userId).orElse(null);
+        if (profile == null) {
+            return;
+        }
+        LocalDate targetDate = date.toLocalDate();
+        if (profile.getStartDate() != null && targetDate.isBefore(profile.getStartDate())) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Không thể phân ca trước ngày bắt đầu làm việc (" + profile.getStartDate() + ") của nhân viên");
+        }
+        if (profile.getEndDate() != null && targetDate.isAfter(profile.getEndDate())) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Không thể phân ca sau ngày kết thúc làm việc (" + profile.getEndDate() + ") của nhân viên");
+        }
     }
 
     private void requireDepartment(User user) {

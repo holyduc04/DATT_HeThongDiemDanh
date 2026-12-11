@@ -1,3 +1,13 @@
+2026-12-11 ; Fix - Ràng buộc phân ca theo khoảng làm việc `startDate`/`endDate` và rút gọn ghi chú xung đột (IL-124, IL-123)
+
+#### Mô tả:
+- `DefaultShiftScheduleService`: kẹp khoảng phân ca mặc định trong `[EmploymentProfile.startDate, endDate]` ở `assignDefaultShiftsForUser`, `ensureDefaultShiftsForActiveUsers` và `assignDefaultShiftsForNewUserAsync` (lấy từ `startDate` và mở rộng horizon nếu vào làm ở tháng sau).
+- `DepartmentScheduleService`: chặn phân ca (`assign`) và đổi ca (`assignSwap`) cho ngày trước `startDate` hoặc sau `endDate`.
+- `TimesheetDraftService`: rút gọn câu ghi chú xung đột đơn nghỉ và chấm công còn sót thành `"Xung đột đơn nghỉ và chấm công"`.
+- Bổ sung unit test trong `DefaultShiftScheduleServiceTest` và `DepartmentScheduleServiceTest` (chưa chạy Maven test do môi trường chưa có Docker/`mvn` cục bộ).
+
+---
+
 2026-12-11 ; Documentation - Ghi nhận cần xác nhận cách tính lương kỳ đầu theo ngày vào làm (IL-124)
 
 #### Mô tả:

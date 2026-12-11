@@ -6,6 +6,8 @@ import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.leave.model.CalendarException;
 import com.attendance.module.leave.service.WorkingDayService;
+import com.attendance.module.payroll.model.EmploymentProfile;
+import com.attendance.module.payroll.repository.EmploymentProfileRepository;
 import com.attendance.module.schedule.model.Shift;
 import com.attendance.module.schedule.model.UserShiftSchedule;
 import com.attendance.module.schedule.repository.ShiftRepository;
@@ -19,6 +21,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.sql.Date;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.List;
 import java.util.Optional;
 
@@ -33,6 +36,7 @@ class DefaultShiftScheduleServiceTest {
     @Mock private ShiftRepository shiftRepository;
     @Mock private UserShiftScheduleRepository userShiftScheduleRepository;
     @Mock private WorkingDayService workingDayService;
+    @Mock private EmploymentProfileRepository employmentProfileRepository;
 
     private DefaultShiftScheduleService service;
     private Shift defaultShift;
@@ -40,7 +44,8 @@ class DefaultShiftScheduleServiceTest {
     @BeforeEach
     void setUp() {
         service = new DefaultShiftScheduleService(
-                userRepository, shiftRepository, userShiftScheduleRepository, workingDayService);
+                userRepository, shiftRepository, userShiftScheduleRepository,
+                workingDayService, employmentProfileRepository);
         defaultShift = Shift.builder()
                 .id(5L)
                 .shiftCode("CA_HANH_CHINH")
@@ -114,5 +119,138 @@ class DefaultShiftScheduleServiceTest {
         assertEquals(2, total);
         verify(userRepository, never()).findById(2L);
         verify(userRepository, never()).findById(3L);
+    }
+
+    @Test
+    void assignDefaultShiftsForUser_ClampsToEmploymentStartAndEndDate() {
+        User user = User.builder().id(11L).status(AccountStatus.ACTIVE).build();
+        LocalDate from = LocalDate.of(2026, 12, 7);   // Mon
+        LocalDate start = LocalDate.of(2026, 12, 9);  // Wed
+        LocalDate end = LocalDate.of(2026, 12, 10);   // Thu
+        LocalDate to = LocalDate.of(2026, 12, 11);    // Fri
+
+        when(userRepository.findById(11L)).thenReturn(Optional.of(user));
+        when(employmentProfileRepository.findByUserId(11L)).thenReturn(Optional.of(
+                EmploymentProfile.builder().userId(11L).startDate(start).endDate(end).build()));
+        when(shiftRepository.findByShiftCode("CA_HANH_CHINH")).thenReturn(Optional.of(defaultShift));
+        when(userShiftScheduleRepository.findByUserIdAndScheduleDateBetween(11L, Date.valueOf(start), Date.valueOf(end)))
+                .thenReturn(List.of());
+        when(workingDayService.isWorkingDay(any(LocalDate.class))).thenReturn(true);
+        when(workingDayService.findActiveHoliday(any(LocalDate.class))).thenReturn(Optional.empty());
+        when(userShiftScheduleRepository.saveAll(anyList())).thenAnswer(inv -> inv.getArgument(0));
+
+        int created = service.assignDefaultShiftsForUser(11L, null, from, to);
+
+        assertEquals(2, created);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<UserShiftSchedule>> captor = ArgumentCaptor.forClass(List.class);
+        verify(userShiftScheduleRepository).saveAll(captor.capture());
+        List<LocalDate> dates = captor.getValue().stream()
+                .map(s -> s.getScheduleDate().toLocalDate())
+                .toList();
+        assertEquals(List.of(start, end), dates);
+    }
+
+    @Test
+    void assignDefaultShiftsForUser_ReturnsZeroWhenWindowOutsideEmploymentPeriod() {
+        User user = User.builder().id(12L).status(AccountStatus.ACTIVE).build();
+        LocalDate from = LocalDate.of(2026, 12, 1);
+        LocalDate to = LocalDate.of(2026, 12, 10);
+
+        when(userRepository.findById(12L)).thenReturn(Optional.of(user));
+        when(employmentProfileRepository.findByUserId(12L)).thenReturn(Optional.of(
+                EmploymentProfile.builder().userId(12L).startDate(LocalDate.of(2026, 12, 15)).build()));
+
+        int beforeStart = service.assignDefaultShiftsForUser(12L, null, from, to);
+
+        assertEquals(0, beforeStart);
+        verifyNoInteractions(userShiftScheduleRepository);
+
+        when(employmentProfileRepository.findByUserId(12L)).thenReturn(Optional.of(
+                EmploymentProfile.builder().userId(12L)
+                        .startDate(LocalDate.of(2026, 10, 1))
+                        .endDate(LocalDate.of(2026, 11, 30))
+                        .build()));
+
+        int afterEnd = service.assignDefaultShiftsForUser(12L, null, from, to);
+
+        assertEquals(0, afterEnd);
+        verifyNoInteractions(userShiftScheduleRepository);
+    }
+
+    @Test
+    void assignDefaultShiftsForNewUserAsync_UsesProfileStartDateAndExtendsHorizon() {
+        LocalDate today = LocalDate.now();
+        LocalDate futureStart = today.plusMonths(2).withDayOfMonth(10);
+        LocalDate expectedFutureEnd = YearMonth.from(futureStart).plusMonths(1).atEndOfMonth();
+        User futureUser = User.builder().id(13L).status(AccountStatus.ACTIVE).build();
+
+        when(employmentProfileRepository.findByUserId(13L)).thenReturn(Optional.of(
+                EmploymentProfile.builder().userId(13L).startDate(futureStart).build()));
+        when(userRepository.findById(13L)).thenReturn(Optional.of(futureUser));
+        when(shiftRepository.findByShiftCode("CA_HANH_CHINH")).thenReturn(Optional.of(defaultShift));
+        when(userShiftScheduleRepository.findByUserIdAndScheduleDateBetween(
+                13L, Date.valueOf(futureStart), Date.valueOf(expectedFutureEnd)))
+                .thenReturn(List.of());
+        when(workingDayService.isWorkingDay(any(LocalDate.class))).thenReturn(true);
+        when(workingDayService.findActiveHoliday(any(LocalDate.class))).thenReturn(Optional.empty());
+        when(userShiftScheduleRepository.saveAll(anyList())).thenAnswer(inv -> inv.getArgument(0));
+
+        service.assignDefaultShiftsForNewUserAsync(13L, null);
+
+        verify(userShiftScheduleRepository).findByUserIdAndScheduleDateBetween(
+                13L, Date.valueOf(futureStart), Date.valueOf(expectedFutureEnd));
+
+        LocalDate pastStart = today.minusDays(5);
+        LocalDate expectedDefaultEnd = YearMonth.from(today).plusMonths(1).atEndOfMonth();
+        User backdatedUser = User.builder().id(14L).status(AccountStatus.ACTIVE).build();
+
+        when(employmentProfileRepository.findByUserId(14L)).thenReturn(Optional.of(
+                EmploymentProfile.builder().userId(14L).startDate(pastStart).build()));
+        when(userRepository.findById(14L)).thenReturn(Optional.of(backdatedUser));
+        when(userShiftScheduleRepository.findByUserIdAndScheduleDateBetween(
+                14L, Date.valueOf(pastStart), Date.valueOf(expectedDefaultEnd)))
+                .thenReturn(List.of());
+
+        service.assignDefaultShiftsForNewUserAsync(14L, null);
+
+        verify(userShiftScheduleRepository).findByUserIdAndScheduleDateBetween(
+                14L, Date.valueOf(pastStart), Date.valueOf(expectedDefaultEnd));
+    }
+
+    @Test
+    void ensureDefaultShiftsForActiveUsers_ClampsEachUserToEmploymentPeriod() {
+        User midMonthHire = User.builder().id(21L).status(AccountStatus.ACTIVE).build();
+        User futureHire = User.builder().id(22L).status(AccountStatus.ACTIVE).build();
+        User endedEmployee = User.builder().id(23L).status(AccountStatus.ACTIVE).build();
+
+        LocalDate from = LocalDate.of(2026, 12, 1);
+        LocalDate to = LocalDate.of(2026, 12, 10);
+        LocalDate hireStart = LocalDate.of(2026, 12, 8);
+
+        when(shiftRepository.findByShiftCode("CA_HANH_CHINH")).thenReturn(Optional.of(defaultShift));
+        when(userRepository.findAll()).thenReturn(List.of(midMonthHire, futureHire, endedEmployee));
+        when(employmentProfileRepository.findByUserId(21L)).thenReturn(Optional.of(
+                EmploymentProfile.builder().userId(21L).startDate(hireStart).build()));
+        when(employmentProfileRepository.findByUserId(22L)).thenReturn(Optional.of(
+                EmploymentProfile.builder().userId(22L).startDate(LocalDate.of(2026, 12, 20)).build()));
+        when(employmentProfileRepository.findByUserId(23L)).thenReturn(Optional.of(
+                EmploymentProfile.builder().userId(23L)
+                        .startDate(LocalDate.of(2026, 10, 1))
+                        .endDate(LocalDate.of(2026, 11, 30))
+                        .build()));
+        when(userShiftScheduleRepository.findByUserIdAndScheduleDateBetween(21L, Date.valueOf(hireStart), Date.valueOf(to)))
+                .thenReturn(List.of());
+        when(userRepository.findById(21L)).thenReturn(Optional.of(midMonthHire));
+        when(workingDayService.isWorkingDay(any(LocalDate.class))).thenReturn(true);
+        when(workingDayService.findActiveHoliday(any(LocalDate.class))).thenReturn(Optional.empty());
+        when(userShiftScheduleRepository.saveAll(anyList())).thenAnswer(inv -> inv.getArgument(0));
+
+        int total = service.ensureDefaultShiftsForActiveUsers(from, to);
+
+        assertEquals(3, total);
+        verify(userShiftScheduleRepository).findByUserIdAndScheduleDateBetween(21L, Date.valueOf(hireStart), Date.valueOf(to));
+        verify(userRepository, never()).findById(22L);
+        verify(userRepository, never()).findById(23L);
     }
 }

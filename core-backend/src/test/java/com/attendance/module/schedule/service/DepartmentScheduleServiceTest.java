@@ -1,11 +1,14 @@
 package com.attendance.module.schedule.service;
 
+import com.attendance.enums.ErrorCode;
 import com.attendance.exception.AppException;
 import com.attendance.module.auth.model.Department;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.repository.DepartmentRepository;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.auth.service.DataScopeService;
+import com.attendance.module.payroll.model.EmploymentProfile;
+import com.attendance.module.payroll.repository.EmploymentProfileRepository;
 import com.attendance.module.schedule.model.DepartmentShiftCapacity;
 import com.attendance.module.schedule.model.Shift;
 import com.attendance.module.schedule.model.UserShiftSchedule;
@@ -19,6 +22,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.sql.Date;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
@@ -35,6 +39,7 @@ class DepartmentScheduleServiceTest {
     @Mock private ShiftRepository shiftRepository;
     @Mock private DepartmentRepository departmentRepository;
     @Mock private DataScopeService dataScopeService;
+    @Mock private EmploymentProfileRepository employmentProfileRepository;
     @InjectMocks private DepartmentScheduleService service;
 
     @Test
@@ -164,6 +169,62 @@ class DepartmentScheduleServiceTest {
         assertThat(saved).isSameAs(existing);
         assertThat(saved.getNote()).isEqualTo("updated");
         verify(scheduleRepository).saveAndFlush(existing);
+    }
+
+    @Test
+    void assignRejectsDateBeforeEmploymentStartDate() {
+        Department department = department(11L);
+        User user = user(23L, department);
+        Date date = Date.valueOf("2026-11-03");
+        givenAccessibleUser(user);
+        when(employmentProfileRepository.findByUserId(23L)).thenReturn(Optional.of(
+                EmploymentProfile.builder().userId(23L).startDate(LocalDate.of(2026, 11, 10)).build()));
+
+        assertThatThrownBy(() -> service.assign(23L, 5L, date, null, User.builder().id(99L).build()))
+                .isInstanceOf(AppException.class)
+                .satisfies(ex -> assertThat(((AppException) ex).getErrorCode()).isEqualTo(ErrorCode.VALIDATION_FAILED));
+        verifyNoInteractions(shiftRepository, departmentRepository, capacityRepository);
+        verify(scheduleRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void assignRejectsDateAfterEmploymentEndDate() {
+        Department department = department(11L);
+        User user = user(23L, department);
+        Date date = Date.valueOf("2026-11-25");
+        givenAccessibleUser(user);
+        when(employmentProfileRepository.findByUserId(23L)).thenReturn(Optional.of(
+                EmploymentProfile.builder().userId(23L)
+                        .startDate(LocalDate.of(2026, 10, 1))
+                        .endDate(LocalDate.of(2026, 11, 20))
+                        .build()));
+
+        assertThatThrownBy(() -> service.assign(23L, 5L, date, null, User.builder().id(99L).build()))
+                .isInstanceOf(AppException.class)
+                .satisfies(ex -> assertThat(((AppException) ex).getErrorCode()).isEqualTo(ErrorCode.VALIDATION_FAILED));
+        verifyNoInteractions(shiftRepository, departmentRepository, capacityRepository);
+        verify(scheduleRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void assignAllowsDateOnStartDateWhenEndDateIsNull() {
+        Department department = department(11L);
+        User user = user(23L, department);
+        Shift shift = shift(5L);
+        Date date = Date.valueOf("2026-11-10");
+        givenAccessibleUser(user);
+        when(employmentProfileRepository.findByUserId(23L)).thenReturn(Optional.of(
+                EmploymentProfile.builder().userId(23L).startDate(LocalDate.of(2026, 11, 10)).build()));
+        when(shiftRepository.findById(5L)).thenReturn(Optional.of(shift));
+        when(departmentRepository.lockById(11L)).thenReturn(Optional.of(department));
+        when(capacityRepository.lockByDepartmentAndShift(11L, 5L)).thenReturn(Optional.empty());
+        when(scheduleRepository.findByUserIdAndScheduleDateAndShiftId(23L, date, 5L)).thenReturn(Optional.empty());
+        when(scheduleRepository.saveAndFlush(any(UserShiftSchedule.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        UserShiftSchedule saved = service.assign(23L, 5L, date, null, User.builder().id(99L).build());
+
+        assertThat(saved.getScheduleDate()).isEqualTo(date);
+        verify(scheduleRepository).saveAndFlush(any(UserShiftSchedule.class));
     }
 
     private void givenAccessibleUser(User user) {

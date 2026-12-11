@@ -18,22 +18,30 @@
 - Nhân viên có `EmploymentProfile.startDate` nằm giữa kỳ; xem bản công nháp và kỳ lương đầu tiên tương ứng.
 
 ### Root cause
-- Verified: bản xem trước và snapshot công chỉ tạo dữ liệu trong khoảng `startDate`–`endDate`.
-- Verified: quy tắc payroll hiện mô tả lương cơ bản/phụ cấp theo tỷ lệ `paidHours/standardHours/nominalWorkdays`, trong đó `nominalWorkdays` là chuẩn của toàn tháng.
-- Verified: quy tắc xác định ngày không hưởng lương cho bảo hiểm hiện lấy ngày chuẩn toàn tháng trừ các ngày snapshot có `standardHours > 0` và `paidHours > 0`, nên có tính cả ngày trước/sau thời hạn làm việc trong tháng.
-- Hypothesis: cần xác nhận ngày trước ngày vào làm có chủ ý được tính vào ngưỡng ngày không hưởng lương để xác định nghĩa vụ bảo hiểm hay không; chưa có kết luận đây là lỗi.
+- Verified: bản xem trước (`TimesheetDraftService`) và snapshot công (`DailyTimesheetSnapshotService`) chỉ tạo dữ liệu trong khoảng `EmploymentProfile.startDate`–`endDate`.
+- Verified: quy tắc payroll hiện tính lương cơ bản/phụ cấp theo tỷ lệ `paidHours / standardHours / nominalWorkdays`, trong đó `nominalWorkdays` là chuẩn toàn tháng; quy tắc này đã được chốt có chủ ý trong `memory/compensation-policy.md`.
+- Verified: quy tắc xác định ngày không hưởng lương cho bảo hiểm (`PayrollWorkflowService`) lấy `nominalWorkdays` toàn tháng trừ số ngày snapshot có `standardHours > 0` và `paidHours > 0`, nên chủ đích bao gồm cả ngày trước/sau thời hạn làm việc trong tháng theo hướng dẫn BHXH Việt Nam (dẫn chiếu trong `memory/compensation-policy.md`).
+- Verified (lỗi thực tế liên quan `startDate`/`endDate`): `DefaultShiftScheduleService` trước khi sửa luôn phân ca mặc định từ `LocalDate.now()` (hoặc từ ngày 1 khi scheduler đầu tháng chạy) mà không kẹp theo `[startDate, endDate]`, và `DepartmentScheduleService` chưa chặn phân ca/đổi ca thủ công ngoài `[startDate, endDate]`, dễ gây xung đột khi khóa công tại `DailyTimesheetSnapshotService`.
+- Verified (phạm vi chưa làm): chưa có luồng đơn/quyết định nghỉ việc để cập nhật `EmploymentProfile.endDate`; không thêm ô nhập `endDate` ad-hoc lên UI `ManageUsers.jsx`.
+- Hypothesis: không còn.
 
 ### Resolution / workaround
-- Chưa thay đổi chính sách tính payroll. Cần đối chiếu hành vi tính lương tháng đầu với quy chế được duyệt và quyết định rõ cách tính tỷ lệ lương, phụ cấp, ngày không hưởng lương và bảo hiểm.
+- Giữ nguyên logic payroll và quy tắc ngưỡng 14 ngày BHXH theo `memory/compensation-policy.md`.
+- Cập nhật `DefaultShiftScheduleService` để `assignDefaultShiftsForUser`, `ensureDefaultShiftsForActiveUsers` và `assignDefaultShiftsForNewUserAsync` kẹp khoảng phân ca vào `[EmploymentProfile.startDate, endDate]` và mở rộng horizon tới cuối tháng sau `startDate` khi tạo nhân viên trước ngày vào làm.
+- Cập nhật `DepartmentScheduleService` (`assign`, `assignSwap`) để từ chối phân ca/đổi ca ngoài `[startDate, endDate]`.
+- Việc ghi nhận `EmploymentProfile.endDate` khi nghỉ việc sẽ đi qua quy trình đơn/quyết định nghỉ việc riêng.
 
 ### Prevention
-- Khi xử lý ngày vào/ngày nghỉ việc, kiểm tra riêng bản xem trước công, snapshot đã khóa, phân bổ lương theo ngày và ngưỡng ngày không hưởng lương; không suy chính sách bảo hiểm chỉ từ việc loại ngày ngoài thời hạn làm việc khỏi bảng công.
+- Khi xử lý ngày vào/ngày nghỉ việc, kiểm tra đồng bộ cả sinh lịch phân ca (`DefaultShiftScheduleService`, `DepartmentScheduleService`), bản xem trước công, snapshot đã khóa, phân bổ lương theo ngày và ngưỡng ngày không hưởng lương; không suy chính sách bảo hiểm chỉ từ việc loại ngày ngoài thời hạn làm việc khỏi bảng công.
 
 ### Verification
-- Đã đối chiếu quy tắc tại `memory/compensation-policy.md`; chưa kiểm chứng bằng một hồ sơ payroll tháng đầu cụ thể và chưa xác nhận ý định chính sách bảo hiểm với người dùng.
+- Đã đối chiếu mã nguồn (`DailyTimesheetSnapshotService`, `PayrollWorkflowService`, `DefaultShiftScheduleService`, `DepartmentScheduleService`) và `memory/compensation-policy.md`.
+- Đã bổ sung unit test trong `DefaultShiftScheduleServiceTest` và `DepartmentScheduleServiceTest` cho các case kẹp/chặn `[startDate, endDate]`.
+- Chưa biên dịch/chạy Maven unit test do máy hiện không có Docker và không có `mvn`/`java` cục bộ.
 
 ### History
 - 2026-12-11: người dùng hỏi luồng tính lương tháng đầu tiên có bị ảnh hưởng bởi ngày vào làm không; ghi nhận cần xác minh cả phân bổ lương và cách tính ngày không hưởng lương/bảo hiểm.
+- 2026-12-11: xác minh lại chính sách trong `memory/compensation-policy.md` đã chốt chủ đích tỷ lệ `nominalWorkdays` toàn tháng và ngưỡng 14 ngày BHXH; sửa lỗi phân ca tự động/thủ công lệch `[startDate, endDate]` trong `DefaultShiftScheduleService` và `DepartmentScheduleService`, bổ sung unit test (chưa chạy được test do chưa có Docker/Maven).
 
 ## IL-123 — Kỳ công thiếu hướng dẫn ngày chốt và vòng đời tạo kỳ theo tháng
 
@@ -55,7 +63,7 @@
 - Trong giao diện hiện tại, khi tháng chưa có kỳ, người có quyền phải bấm tạo kỳ công trước khi xem dữ liệu.
 
 ### Root cause
-- Verified: `TimesheetService.lockCompany(...)` không kiểm tra ngày hiện tại so với ngày kết thúc tháng; kỳ có thể được khóa thủ công bất kỳ lúc nào khi qua các điều kiện xác nhận/đơn chờ.
+- Verified: `TimesheetService.lockCompany(...)` không kiểm tra trực tiếp ngày hiện tại, nhưng gọi `DailyTimesheetSnapshotService.snapshot(...)` để chụp công và chặn khóa nếu chưa hết tháng (`if (last.isAfter(LocalDate.now()))`); không có ngày khóa cố định sau khi kết thúc tháng (người có quyền chủ động khóa sau đối soát).
 - Verified: hệ thống chưa tự bù các kỳ tháng bị thiếu trong lịch sử.
 - Verified: bản xem trước chỉ tạo dòng khi có lịch ca hoặc chấm công; chưa có ghi chú theo ngày cho nhân viên không có ca hoặc có đơn khác.
 - Verified: bản xem trước ngày ban đầu tạo đủ ngày từ đầu tháng cho mọi nhân viên phòng ban, chưa giới hạn theo `EmploymentProfile.startDate`/`endDate`; nhân sự mới có thể bị hiển thị ngày trước khi vào làm.
@@ -76,9 +84,9 @@
 - Bản xem trước theo ngày phải nằm trong khoảng làm việc hiệu lực của nhân viên; Note chỉ có nhãn ngắn truy được về dữ liệu nguồn. Không thêm câu mặc định khi không có ghi chú và không đưa đoạn giải thích dài vào bảng.
 
 ### Verification
-- Đã đối chiếu `TimesheetService.lockCompany(...)`: không có điều kiện khóa theo ngày kết thúc kỳ; chính sách vận hành được chốt là người có quyền chủ động khóa.
+- Đã đối chiếu `TimesheetService.lockCompany(...)` và `DailyTimesheetSnapshotService.snapshot(...)`: không có ngày khóa cố định sau khi kết thúc tháng, nhưng việc khóa bị chặn khi kỳ chưa kết thúc (`last.isAfter(LocalDate.now())`); chính sách vận hành được chốt là người có quyền chủ động khóa sau đối soát.
 - Backend có scheduler bù kỳ theo tháng lúc khởi động và 00:05 ngày đầu tháng theo `Asia/Ho_Chi_Minh`; mốc bắt đầu lấy từ dữ liệu lịch ca/chấm công/đơn sớm nhất. `getOrCreatePeriod` khóa theo tháng để tránh race và không tạo snapshot.
-- DTO xem trước có `notes`; service phát sinh nhãn ngắn từ đơn theo ngày, ngày nghỉ/lễ/làm bù, ghi chú đổi ca, chấm công từ xa chờ duyệt, thiếu giờ ra và chấm công lệch ca. Không hiển thị mô tả ca, nội dung tự do, khung giờ hoặc lời giải thích dài.
+- DTO xem trước có `notes`; service phát sinh nhãn ngắn từ đơn theo ngày, ngày nghỉ/lễ/làm bù, ghi chú đổi ca, chấm công từ xa chờ duyệt, thiếu giờ ra và chấm công lệch ca (đã rút gọn nốt câu xung đột đơn nghỉ/chấm công thành `"Xung đột đơn nghỉ và chấm công"`). Không hiển thị mô tả ca, nội dung tự do, khung giờ hoặc lời giải thích dài.
 - Bản xem trước hiện dùng cùng khoảng việc làm với snapshot khóa công: `startDate` đến hết `endDate` (bao gồm cả ngày kết thúc); áp dụng giới hạn trước khi cộng lịch, attendance, request và OT.
 - Cột Note được đặt cuối bảng và chỉ hiển thị nhãn ngắn; không có câu mặc định khi danh sách ghi chú rỗng.
 - Frontend production build thành công. `git diff --check` cần bỏ qua CRLF hiện hành của issue log (`core.whitespace=cr-at-eol`).
@@ -90,6 +98,7 @@
 - 2026-12-11: triển khai tự tạo kỳ tháng hiện tại, giữ khóa thủ công sau đối soát, cập nhật hướng dẫn UI; frontend build đạt, backend build còn chờ xác minh.
 - 2026-12-11: điều chỉnh Note theo yêu cầu người dùng: nhãn ngắn, cột ở cuối bảng, chỉ ghi nguồn có dữ liệu; bỏ đoạn giải thích dài và câu mặc định.
 - 2026-12-11: giới hạn ngày và dữ liệu công nháp theo ngày vào làm/ngày kết thúc trong hồ sơ việc làm để nhân sự mới không bị tính từ đầu tháng.
+- 2026-12-11: đính chính ghi nhận về điều kiện hết tháng của `lockCompany`/`DailyTimesheetSnapshotService.snapshot` và rút gọn câu ghi chú xung đột còn sót trong `TimesheetDraftService`.
 
 ## IL-118 — Độ trễ xử lý verify chấm công bất đồng bộ
 

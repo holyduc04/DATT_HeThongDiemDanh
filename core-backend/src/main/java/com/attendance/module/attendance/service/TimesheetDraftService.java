@@ -208,7 +208,7 @@ public class TimesheetDraftService {
             }
             if (approvedLeaveForDate) {
                 daily.unresolvedShifts++;
-                daily.notes.add("Đơn nghỉ đã duyệt cùng ngày có lượt chấm công khác trạng thái nghỉ/vắng; hai nguồn đang xung đột và cần đối soát.");
+                daily.notes.add("Xung đột đơn nghỉ và chấm công");
                 continue;
             }
             if (item == null) {

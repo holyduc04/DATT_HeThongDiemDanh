@@ -4,6 +4,8 @@ import com.attendance.enums.AccountStatus;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.leave.service.WorkingDayService;
+import com.attendance.module.payroll.model.EmploymentProfile;
+import com.attendance.module.payroll.repository.EmploymentProfileRepository;
 import com.attendance.module.schedule.model.Shift;
 import com.attendance.module.schedule.model.UserShiftSchedule;
 import com.attendance.module.schedule.repository.ShiftRepository;
@@ -40,6 +42,9 @@ public class DefaultShiftScheduleService {
     private final ShiftRepository shiftRepository;
     private final UserShiftScheduleRepository userShiftScheduleRepository;
     private final WorkingDayService workingDayService;
+    private final EmploymentProfileRepository employmentProfileRepository;
+
+    private record DateRange(LocalDate from, LocalDate to) {}
 
     public Optional<Shift> resolveDefaultShift() {
         Optional<Shift> standard = shiftRepository.findByShiftCode(DEFAULT_SHIFT_CODE)
@@ -61,6 +66,10 @@ public class DefaultShiftScheduleService {
         if (user == null || user.getStatus() == AccountStatus.INACTIVE) {
             return 0;
         }
+        DateRange range = clampToEmploymentPeriod(userId, fromDate, toDate);
+        if (range == null) {
+            return 0;
+        }
         Shift defaultShift = resolveDefaultShift().orElse(null);
         if (defaultShift == null) {
             log.warn("Không tìm thấy ca mặc định {} trong bảng shifts; bỏ qua phân ca userId={}", DEFAULT_SHIFT_CODE, userId);
@@ -72,7 +81,7 @@ public class DefaultShiftScheduleService {
                 : null;
 
         List<UserShiftSchedule> existing = userShiftScheduleRepository.findByUserIdAndScheduleDateBetween(
-                userId, Date.valueOf(fromDate), Date.valueOf(toDate));
+                userId, Date.valueOf(range.from()), Date.valueOf(range.to()));
         Set<LocalDate> existingDates = new HashSet<>();
         if (existing != null) {
             for (UserShiftSchedule row : existing) {
@@ -83,8 +92,8 @@ public class DefaultShiftScheduleService {
         }
 
         List<UserShiftSchedule> toCreate = new ArrayList<>();
-        LocalDate cur = fromDate;
-        while (!cur.isAfter(toDate)) {
+        LocalDate cur = range.from();
+        while (!cur.isAfter(range.to())) {
             if (!existingDates.contains(cur)
                     && workingDayService.isWorkingDay(cur)
                     && workingDayService.findActiveHoliday(cur).isEmpty()) {
@@ -118,7 +127,7 @@ public class DefaultShiftScheduleService {
             }
         }
         log.info("Đã tự động phân {} ca '{}' cho userId={} ({} -> {})",
-                saved, defaultShift.getShiftCode(), userId, fromDate, toDate);
+                saved, defaultShift.getShiftCode(), userId, range.from(), range.to());
         return saved;
     }
 
@@ -138,12 +147,16 @@ public class DefaultShiftScheduleService {
             if (user.getId() == null || user.getStatus() == AccountStatus.INACTIVE) {
                 continue;
             }
+            DateRange range = clampToEmploymentPeriod(user.getId(), fromDate, toDate);
+            if (range == null) {
+                continue;
+            }
             List<UserShiftSchedule> existing = userShiftScheduleRepository.findByUserIdAndScheduleDateBetween(
-                    user.getId(), Date.valueOf(fromDate), Date.valueOf(toDate));
+                    user.getId(), Date.valueOf(range.from()), Date.valueOf(range.to()));
             if (existing != null && !existing.isEmpty()) {
                 continue;
             }
-            int created = assignDefaultShiftsForUser(user.getId(), null, fromDate, toDate);
+            int created = assignDefaultShiftsForUser(user.getId(), null, range.from(), range.to());
             if (created > 0) {
                 totalCreated += created;
                 usersAssigned++;
@@ -157,12 +170,33 @@ public class DefaultShiftScheduleService {
     @Async("scheduleAsyncExecutor")
     public void assignDefaultShiftsForNewUserAsync(Long userId, Long assignedByUserId) {
         try {
-            LocalDate from = LocalDate.now();
-            LocalDate to = YearMonth.now().plusMonths(1).atEndOfMonth();
+            EmploymentProfile profile = employmentProfileRepository == null
+                    ? null
+                    : employmentProfileRepository.findByUserId(userId).orElse(null);
+            LocalDate today = LocalDate.now();
+            LocalDate from = (profile != null && profile.getStartDate() != null)
+                    ? profile.getStartDate()
+                    : today;
+            LocalDate defaultHorizonEnd = YearMonth.from(today).plusMonths(1).atEndOfMonth();
+            LocalDate startHorizonEnd = YearMonth.from(from).plusMonths(1).atEndOfMonth();
+            LocalDate to = startHorizonEnd.isAfter(defaultHorizonEnd) ? startHorizonEnd : defaultHorizonEnd;
             assignDefaultShiftsForUser(userId, assignedByUserId, from, to);
         } catch (Exception ex) {
             log.error("Lỗi phân ca bất đồng bộ cho nhân viên mới userId={}: {}", userId, ex.getMessage(), ex);
         }
+    }
+
+    private DateRange clampToEmploymentPeriod(Long userId, LocalDate fromDate, LocalDate toDate) {
+        EmploymentProfile profile = employmentProfileRepository == null
+                ? null
+                : employmentProfileRepository.findByUserId(userId).orElse(null);
+        LocalDate effectiveFrom = (profile != null && profile.getStartDate() != null && fromDate.isBefore(profile.getStartDate()))
+                ? profile.getStartDate()
+                : fromDate;
+        LocalDate effectiveTo = (profile != null && profile.getEndDate() != null && toDate.isAfter(profile.getEndDate()))
+                ? profile.getEndDate()
+                : toDate;
+        return effectiveTo.isBefore(effectiveFrom) ? null : new DateRange(effectiveFrom, effectiveTo);
     }
 
     @Async("scheduleAsyncExecutor")

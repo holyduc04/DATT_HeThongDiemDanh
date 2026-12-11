@@ -1,3 +1,11 @@
+2026-12-11 ; Fix - Ràng buộc phân ca theo `startDate`/`endDate` và đối soát `IL-124`/`IL-123`
+
+#### Mô tả:
+- `core-backend`: kẹp phân ca mặc định (`DefaultShiftScheduleService`) và chặn phân ca/đổi ca thủ công (`DepartmentScheduleService`) trong khoảng `[EmploymentProfile.startDate, endDate]`; rút gọn ghi chú xung đột còn sót ở `TimesheetDraftService`; bổ sung unit test ở `DefaultShiftScheduleServiceTest` và `DepartmentScheduleServiceTest` (chưa chạy được do chưa có Docker/Maven).
+- `.agent/ISSUE_LOOP/issue-log.md`: cập nhật `IL-124` (khẳng định logic payroll/14 ngày BHXH khớp `memory/compensation-policy.md`, ghi nhận lỗi phân ca đã sửa) và đính chính `IL-123` về điều kiện hết tháng khi khóa kỳ công.
+
+---
+
 2026-12-11 ; Documentation - Ghi nhận cần xác nhận cách tính lương kỳ đầu theo ngày vào làm (IL-124)
 
 #### Mô tả:
