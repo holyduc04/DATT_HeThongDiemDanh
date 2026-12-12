@@ -1,8 +1,57 @@
 # Issue Log
 
+## IL-128 — Chatbot ánh xạ sai slot đặt lịch/bịa trạng thái và lỗi SockJS streaming exception
+
+- Status: Resolved
+- Severity: High
+- Module: core-backend / chatbot / websocket / frontend-nginx
+- Tags: `chatbot`, `slot-normalization`, `hallucination`, `sockjs`, `websocket`, `nginx`, `global-exception-handler`
+- First seen: 2026-12-12
+- Last seen: 2026-12-12
+- Recurrence: 0
+
+### Symptom
+- Khi người dùng yêu cầu đặt lịch hẹn (`BOOK_APPOINTMENT_REQUEST`) hoặc nhập câu ngắn bổ sung giờ (như `"14h chiều"`) qua Chatbot, hệ thống ánh xạ lệch khóa slot (`date`/`time` thay vì `appointmentDate`/`appointmentTime`), bỏ sót trích xuất `TIME`/`ENTITY_USER`, và LLM tự trả lời kiểu `"Đang tiến hành..."` dù phiên hành động vẫn đang ở trạng thái `COLLECTING_SLOTS` và chưa tạo `actionDraft`.
+- Trong log backend xuất hiện lặp `HttpMessageNotWritableException` tại `GlobalExceptionHandler` mỗi khi kết nối SockJS streaming (`/ws-attendance/.../eventsource`, `application/javascript`) bị ngắt, đồng thời Nginx cấu hình cứng `Connection "Upgrade"` gây ảnh hưởng fallback SockJS streaming.
+
+### Reproduction
+- Gửi yêu cầu đặt lịch hẹn qua Chatbot với tham số alias `{date, time}` hoặc bổ sung câu ngắn `"14h chiều"` khi đang `COLLECTING_SLOTS`.
+- Mở kết nối SockJS qua Nginx `/ws-attendance/` và ngắt kết nối streaming (`text/event-stream` / `application/javascript`) trong khi backend phát sinh ngoại lệ.
+
+### Root cause
+- Verified (Chatbot slot & chống bịa trạng thái):
+  - 5 `ActionContract` (`AppointmentBookingContract`, `AttendanceExplanationContract`, `LeaveRequestContract`, `PayrollAdjustmentContract`, `ShiftChangeRequestContract`) chưa chuẩn hóa tập trung alias về khóa canonical; `ActionManagementTool.specForUser` chưa sinh schema danh sách slot chuẩn theo từng contract để ép LLM gọi đúng khóa.
+  - `GenericActionNluService` thiếu nhánh trích xuất `TIME` và `ENTITY_USER`; `SlotNormalizer` cần chặn khớp nhầm chuỗi ngày kiểu `12/12 gặp...` thành giờ.
+  - `UnifiedAgentOrchestrator` thiếu chốt chặn tất định khi tool trả `COLLECTING_SLOTS` mà chưa có `actionDraft`, khiến LLM có thể tự diễn giải thành thông báo đang xử lý/hoàn tất.
+- Verified (SockJS streaming & Nginx):
+  - `GlobalExceptionHandler.handleGenericException` luôn cố ghi `ResponseEntity<ApiResponse>` dạng JSON kể cả khi URI là `/ws-attendance*`, response đã `committed`, `Content-Type` không phải JSON (`text/event-stream`, `application/javascript`), hoặc lỗi là `HttpMessageNotWritableException`/`AsyncRequestNotUsableException`.
+  - `frontend/nginx.conf` ghi cứng `proxy_set_header Connection "Upgrade";` và chưa tắt `proxy_buffering` trong `location /ws-attendance/`.
+
+### Resolution / workaround
+- Chatbot (`core-backend`):
+  - Bổ sung `SlotNormalizer.java` và mở rộng `SlotDefinition.java` cùng 5 `ActionContract` để khai báo alias và chuẩn hóa về khóa canonical (thêm alias `date, startDate, targetDate, workDate` cho `attendanceDate`; chặn ranh giới từ `(?!\p{L})` trong `TIME_PATTERN`).
+  - Cập nhật `ActionManagementTool.java` (`specForUser` tự sinh schema slot chuẩn theo từng contract, `execute` dùng `orchestrateStructuredEnvelope` giữ nguyên kiểm tra quyền `hasActionPermission`).
+  - Cập nhật `GenericActionOrchestrator.java` (chuẩn hóa cả slot trích xuất lẫn `preExtractedSlots` qua `SlotNormalizer.normalize`, bổ sung `orchestrateStructuredEnvelope` và `buildEnvelopeForSession`) và `GenericActionNluService.java` (hỗ trợ `TIME` và `ENTITY_USER`).
+  - Cập nhật `UnifiedAgentOrchestrator.java`: bổ sung luật cấm bịa trạng thái vào system prompt và chốt chặn tất định `isCollectingSlotsWithoutDraft` trả thẳng câu hỏi slot chuẩn khi chưa có `actionDraft`.
+- SockJS/Streaming & Nginx:
+  - Cập nhật `GlobalExceptionHandler.java` (`handleGenericException(ex, request, response)`): log mức `debug` và `return null;` khi URI bắt đầu `/ws-attendance`, `response.isCommitted()`, `Content-Type` không chứa `json`, hoặc gặp `HttpMessageNotWritableException`/`AsyncRequestNotUsableException`; giữ nguyên HTTP 500 JSON cho REST API bình thường.
+  - Cập nhật `core-backend/src/main/resources/application.yml`: thêm `server.error.whitelabel.enabled: false`.
+  - Cập nhật `frontend/nginx.conf`: thêm `map $http_upgrade $connection_upgrade { default upgrade; '' close; }` trước `server {`, đổi `Connection` sang `$connection_upgrade` và thêm `proxy_buffering off;` trong `location /ws-attendance/`.
+
+### Prevention
+- Mọi `ActionContract` mới phải khai báo rõ `SlotDefinition` (khóa chuẩn + alias) để `ActionManagementTool.specForUser` tự sinh schema và đi qua `SlotNormalizer.normalize`; giữ test hồi quy `ChatbotSlotNormalizationTest` cho alias, multi-turn và chốt chặn `COLLECTING_SLOTS`.
+- Không ghi JSON error response lên endpoint streaming/WebSocket hoặc response đã committed; giữ test hồi quy `GlobalExceptionHandlerStreamingTest` và kiểm tra cú pháp `nginx -t` khi chỉnh `frontend/nginx.conf`.
+
+### Verification
+- Backend unit/regression tests (Docker Maven, `-DforkCount=0`): **45/45 PASS** (`GlobalExceptionHandlerStreamingTest` 5/5, `ChatbotSlotNormalizationTest` 6/6, `ReActChatbotAgentTest` 9/9, `ChatbotPayrollAndWithdrawalTest` 5/5, `GenericActionOrchestratorTest` 6/6, `SelfServiceRequestValidationTest` 14/14).
+- Nginx config check: `nginx -t` trên `frontend/nginx.conf` đạt **PASS** (`syntax is ok`, `test is successful`).
+
+### History
+- 2026-12-12: phát hiện, phân tích nguyên nhân gốc, triển khai sửa đồng bộ Chatbot slot/anti-hallucination và SockJS/Nginx; đã kiểm thử 45/45 test PASS và `nginx -t` PASS.
+
 ## IL-127 — Thiếu các API thu hồi đơn đã gửi trên các phân hệ đơn từ và tác vụ Chatbot
 
-- Status: Open
+- Status: Resolved
 - Severity: Medium
 - Module: core-backend / chatbot / leave / schedule / attendance / payroll / frontend
 - Tags: `request-withdrawal`, `cancel-api`, `chatbot-action`, `shift-swap`, `correction`, `salary-advance`, `remote-checkin`
@@ -26,20 +75,22 @@
 - Hypothesis: Cần chốt với người dùng phạm vi trạng thái cho phép thu hồi theo từng loại đơn (chỉ thu hồi khi `PENDING` / `AWAITING_PEER_CONFIRMATION` hay hỗ trợ cả đề nghị hủy sau duyệt như đơn nghỉ `V54`).
 
 ### Resolution / workaround
-- Chưa sửa mã nguồn; ghi nhận yêu cầu để thiết kế đồng bộ contract REST API thu hồi đơn (kiểm quyền chính chủ, khóa bản ghi, kiểm `TimesheetRequestGateService`, ghi `AuditLog` và đóng hồ sơ liên quan nếu có) trước khi mở rộng `ActionType` cho Chatbot và nút thao tác trên UI.
+- Backend: triển khai `RequestWithdrawalService.java`, `RequestCancellationReason.java` và mở các API thu hồi đơn (`/cancel`) có kiểm quyền chính chủ, khóa bản ghi và kiểm tra kỳ công trên `ShiftChangeRequestController`, `CorrectionController`, `SalaryAdvanceController`, `RemoteCheckInController`, `ChatbotActionController`; bổ sung `ActionType.CANCEL_SUBMITTED_REQUEST`, `CancelSubmittedRequestContract.java` và hỗ trợ thực thi trong `ChatbotActionExecutionWorker.java`.
+- Frontend: bổ sung các hàm `cancel*` trong `leaveApi.js`, `attendanceApi.js`, `salaryAdvanceApi.js`, `chatbotApi.js` và nút Thu hồi đơn trên `EmployeeLeaves.jsx`, `EmployeeDashboard.jsx`, `EmployeeCompensation.jsx`.
 
 ### Prevention
 - Mỗi loại đơn tự phục vụ khi mở API `submit` phải có cặp trạng thái/API thu hồi (`cancel`/`withdraw`) tương ứng kèm kiểm tra khóa kỳ công (`TimesheetRequestGateService`), phân quyền chính chủ, idempotency/locking chống race với người duyệt và sinh lại OpenAPI contract.
 
 ### Verification
-- Đã đối chiếu tĩnh `LeaveController`, `ShiftChangeRequestController`, `CorrectionController`, `SalaryAdvanceController`, `RemoteCheckInController`, `ChatbotActionController`, `ChatbotActionExecutionWorker` và `ActionType`.
+- Backend unit/regression tests (Docker Maven, `-DforkCount=0`): **45/45 PASS** (gồm `ChatbotPayrollAndWithdrawalTest` 5/5 và `SelfServiceRequestValidationTest` 14/14).
 
 ### History
 - 2026-12-12: ghi nhận thiếu các API thu hồi đơn đã gửi theo phản ánh của người dùng.
+- 2026-12-12: hoàn tất triển khai REST API thu hồi đơn, tác vụ Chatbot `CANCEL_SUBMITTED_REQUEST`, nút Thu hồi trên UI và xác minh test PASS.
 
 ## IL-126 — Chatbot nhầm lẫn giữa lương cơ bản và lương thực nhận
 
-- Status: Open
+- Status: Resolved
 - Severity: High
 - Module: core-backend / chatbot / payroll
 - Tags: `chatbot`, `payroll`, `base-salary`, `net-salary`, `semantic-mapping`, `grounding`
@@ -60,16 +111,17 @@
 - Hypothesis: Cần thu thêm mẫu hội thoại cụ thể từ người dùng để xác định thêm các câu hỏi đang đi qua Track Condition Engine (`QueryPlanExecutor`) hay Track Tool-Calling (`PayrollQueryTool` + LLM diễn giải).
 
 ### Resolution / workaround
-- Chưa sửa mã nguồn; chờ chốt thiết kế tách bạch `CONTRACT_BASE_SALARY` / `EARNED_BASE_SALARY` / `NET_SALARY` trong `AttributeKey`, `PayrollDomainAttributeProvider`, `PayrollQueryTool` và quy tắc lọc `PayrollRevision` hợp lệ.
+- Tách bạch thuộc tính và alias giữa lương cơ bản hợp đồng, lương cơ bản theo công và lương thực nhận (`NET_SALARY`) trong `AttributeKey.java`, `PayrollDomainAttributeProvider.java`, `PayrollQueryTool.java`, `ChatbotQuerySupport.java` và prompt điều phối `UnifiedAgentOrchestrator.java`; bổ sung lọc revision hợp lệ và kiểm thử chống nhầm lẫn trong `ChatbotPayrollAndWithdrawalTest.java`.
 
 ### Prevention
 - Không gán từ khóa chung (`"thu nhập"`, `"lương tháng"`, `"thực lĩnh"`, `"thực nhận"`) vào `BASE_SALARY`; tách riêng thuộc tính và nhãn hiển thị cho **Lương cơ bản hợp đồng**, **Lương cơ bản theo công trong kỳ** và **Lương thực nhận (Net)**, kèm unit test chống nhầm lẫn giữa hai chỉ tiêu.
 
 ### Verification
-- Đã đối chiếu tĩnh `AttributeKey.java`, `PayrollDomainAttributeProvider.java` và `PayrollQueryTool.java`.
+- Backend unit/regression tests (Docker Maven, `-DforkCount=0`): `ChatbotPayrollAndWithdrawalTest` đạt **5/5 PASS** (trong tổng 45/45 test PASS).
 
 ### History
 - 2026-12-12: ghi nhận lỗi Chatbot nhầm lẫn lương cơ bản và lương thực nhận theo phản ánh của người dùng.
+- 2026-12-12: hoàn tất tách bạch thuộc tính/nhãn `BASE_SALARY` và `NET_SALARY`, bổ sung unit test `ChatbotPayrollAndWithdrawalTest` và xác minh PASS.
 
 ## IL-125 — Cập nhật ảnh hồ sơ / khuôn mặt nhân viên báo lỗi dịch vụ AI
 

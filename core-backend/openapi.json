@@ -64,6 +64,80 @@
     "description" : "APIs quản lý danh mục chức danh & vị trí công việc doanh nghiệp"
   } ],
   "paths" : {
+    "/api/v1/v1/chatbot/actions/{jobId}/cancel" : {
+      "put" : {
+        "tags" : [ "Chatbot Action Execution" ],
+        "summary" : "Thu hồi / hủy tác vụ Chatbot đang chờ thực thi",
+        "operationId" : "cancelActionJob",
+        "parameters" : [ {
+          "name" : "jobId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RequestCancellationReason"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseChatbotActionJob"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/chatbot/actions/{jobId}/cancel" : {
+      "put" : {
+        "tags" : [ "Chatbot Action Execution" ],
+        "summary" : "Thu hồi / hủy tác vụ Chatbot đang chờ thực thi",
+        "operationId" : "cancelActionJob_1",
+        "parameters" : [ {
+          "name" : "jobId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RequestCancellationReason"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseChatbotActionJob"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/shifts/update/{id}" : {
       "put" : {
         "tags" : [ "shift-controller" ],
@@ -94,6 +168,42 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ApiResponseShift"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shift-requests/{id}/cancel" : {
+      "put" : {
+        "tags" : [ "shift-change-request-controller" ],
+        "operationId" : "cancelShiftRequest",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RequestCancellationReason"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseShiftChangeRequestDTO"
                 }
               }
             }
@@ -139,6 +249,42 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ApiResponseCapacityView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/salary-advances/{id}/cancel" : {
+      "put" : {
+        "tags" : [ "salary-advance-controller" ],
+        "operationId" : "cancelAdvance",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RequestCancellationReason"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseSalaryAdvanceResponseDTO"
                 }
               }
             }
@@ -1112,6 +1258,42 @@
         }
       }
     },
+    "/api/v1/corrections/{id}/cancel" : {
+      "put" : {
+        "tags" : [ "correction-controller" ],
+        "operationId" : "cancelCorrection",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RequestCancellationReason"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseAttendanceCorrectionResponseDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/branches/{id}" : {
       "get" : {
         "tags" : [ "Branch Management" ],
@@ -1188,6 +1370,42 @@
             "format" : "int64"
           }
         } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/attendance/remote-check-in/{id}/cancel" : {
+      "put" : {
+        "tags" : [ "remote-check-in-controller" ],
+        "operationId" : "cancelRemoteCheckIn",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RequestCancellationReason"
+              }
+            }
+          }
+        },
         "responses" : {
           "200" : {
             "description" : "OK",
@@ -1591,6 +1809,14 @@
           "schema" : {
             "type" : "integer",
             "format" : "int64"
+          }
+        }, {
+          "name" : "acknowledgeUnconfirmedDepartments",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "default" : false
           }
         } ],
         "responses" : {
@@ -3439,7 +3665,7 @@
       "post" : {
         "tags" : [ "leave-controller" ],
         "summary" : "Gửi đơn xin nghỉ hoặc đăng ký tăng ca",
-        "description" : "Đơn tăng ca dùng requestKind=OVERTIME, reason là lý do tự nhập. startDate là ngày neo lịch ca; endDate là ngày lịch của otEndAt. otStartAt/otEndAt là thời điểm thực chính xác đến phút, có thể qua nửa đêm và kết thúc chậm nhất ngày kế tiếp, tối đa 4 giờ.",
+        "description" : "Đơn tăng ca dùng requestKind=OVERTIME, reason là lý do tự nhập. startDate là ngày thực hiện làm thêm; endDate là ngày lịch của otEndAt. otShiftId là ca làm thêm trong danh mục không trùng và không chồng giờ với ca chính đã phân. Nếu bỏ trống otStartAt/otEndAt, hệ thống tự lấy trọn khung giờ của otShiftId (có thể qua nửa đêm và kết thúc chậm nhất ngày kế tiếp, tối đa 12 giờ).",
         "operationId" : "submitLeaveRequest",
         "parameters" : [ {
           "name" : "userId",
@@ -3460,7 +3686,7 @@
         }, {
           "name" : "startDate",
           "in" : "query",
-          "description" : "Ngày bắt đầu nghỉ; với OT là ngày neo lịch ca được phân (YYYY-MM-DD)",
+          "description" : "Ngày bắt đầu nghỉ; với OT là ngày thực hiện làm thêm (YYYY-MM-DD)",
           "required" : true,
           "schema" : {
             "type" : "string"
@@ -3468,8 +3694,8 @@
         }, {
           "name" : "endDate",
           "in" : "query",
-          "description" : "Ngày kết thúc nghỉ; với OT phải bằng ngày lịch của otEndAt (YYYY-MM-DD)",
-          "required" : true,
+          "description" : "Ngày kết thúc nghỉ; với OT mặc định theo ngày kết thúc của ca làm thêm (YYYY-MM-DD)",
+          "required" : false,
           "schema" : {
             "type" : "string"
           }
@@ -3491,7 +3717,7 @@
         }, {
           "name" : "otStartAt",
           "in" : "query",
-          "description" : "Bắt đầu OT theo thời gian thực, chính xác đến phút (yyyy-MM-dd'T'HH:mm)",
+          "description" : "Bắt đầu OT theo thời gian thực, chính xác đến phút (tùy chọn; mặc định giờ bắt đầu ca)",
           "required" : false,
           "schema" : {
             "type" : "string",
@@ -3500,7 +3726,7 @@
         }, {
           "name" : "otEndAt",
           "in" : "query",
-          "description" : "Kết thúc OT theo thời gian thực, có thể ở ngày kế tiếp (yyyy-MM-dd'T'HH:mm)",
+          "description" : "Kết thúc OT theo thời gian thực, có thể ở ngày kế tiếp (tùy chọn; mặc định giờ kết thúc ca)",
           "required" : false,
           "schema" : {
             "type" : "string",
@@ -3817,6 +4043,33 @@
         }
       }
     },
+    "/api/v1/disbursements/orders/{id}/dispatch-bank" : {
+      "post" : {
+        "tags" : [ "disbursement-workflow-controller" ],
+        "operationId" : "dispatchOrderToBank",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseBankReconciliationJobDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/disbursements/orders/{id}/bank-result" : {
       "post" : {
         "tags" : [ "disbursement-workflow-controller" ],
@@ -3847,6 +4100,43 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ApiResponseBankDisbursementOrder"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/disbursements/orders/{id}/bank-result/batch" : {
+      "post" : {
+        "tags" : [ "disbursement-workflow-controller" ],
+        "operationId" : "receiveSignedBankResultBatch",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SignedBankDisbursementBatchRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseBankReconciliationJobDTO"
                 }
               }
             }
@@ -4979,6 +5269,33 @@
           },
           "required" : true
         },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseUserResponseDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/face/users/{id}" : {
+      "post" : {
+        "tags" : [ "admin-controller" ],
+        "operationId" : "updateUserFace",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
         "responses" : {
           "200" : {
             "description" : "OK",
@@ -6274,6 +6591,32 @@
         }
       }
     },
+    "/api/v1/leaves/overtime-shifts" : {
+      "get" : {
+        "tags" : [ "leave-controller" ],
+        "operationId" : "listAvailableOvertimeShifts",
+        "parameters" : [ {
+          "name" : "date",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListShiftCatalogItem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/leaves/my-requests" : {
       "get" : {
         "tags" : [ "leave-controller" ],
@@ -6330,6 +6673,33 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ApiResponseListLeaveRequestDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/disbursements/orders/{id}/reconciliation-jobs" : {
+      "get" : {
+        "tags" : [ "disbursement-workflow-controller" ],
+        "operationId" : "getReconciliationJobs",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListBankReconciliationJobDTO"
                 }
               }
             }
@@ -7049,6 +7419,105 @@
   },
   "components" : {
     "schemas" : {
+      "RequestCancellationReason" : {
+        "type" : "object",
+        "properties" : {
+          "reason" : {
+            "type" : "string"
+          }
+        }
+      },
+      "ApiResponseChatbotActionJob" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/ChatbotActionJob"
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "ChatbotActionJob" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "trackingId" : {
+            "type" : "string"
+          },
+          "userId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "actionType" : {
+            "type" : "string"
+          },
+          "payload" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "resultRequestId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "errorMessage" : {
+            "type" : "string"
+          },
+          "retryCount" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "maxRetries" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "nextRetryAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "createdAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "updatedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "resultId" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        },
+        "description" : "Dữ liệu trả về (payload)"
+      },
       "LocalTime" : {
         "type" : "object",
         "properties" : {
@@ -7165,6 +7634,114 @@
         },
         "description" : "Dữ liệu trả về (payload)"
       },
+      "ApiResponseShiftChangeRequestDTO" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/ShiftChangeRequestDTO"
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "ShiftChangeRequestDTO" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "userId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "userName" : {
+            "type" : "string"
+          },
+          "targetUserId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "targetUserName" : {
+            "type" : "string"
+          },
+          "employeeCode" : {
+            "type" : "string"
+          },
+          "department" : {
+            "type" : "string"
+          },
+          "targetDate" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "currentShiftId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "currentShiftName" : {
+            "type" : "string"
+          },
+          "requestedShiftId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "requestedShiftName" : {
+            "type" : "string"
+          },
+          "requestedShiftTime" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "peerAccepted" : {
+            "type" : "boolean"
+          },
+          "peerAcceptedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "approverName" : {
+            "type" : "string"
+          },
+          "rejectionReason" : {
+            "type" : "string"
+          },
+          "createdAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        },
+        "description" : "Dữ liệu trả về (payload)"
+      },
       "CapacityUpdateRequest" : {
         "required" : [ "maxSlots" ],
         "type" : "object",
@@ -7224,6 +7801,143 @@
           "maxSlots" : {
             "type" : "integer",
             "format" : "int32"
+          }
+        },
+        "description" : "Dữ liệu trả về (payload)"
+      },
+      "ApiResponseSalaryAdvanceResponseDTO" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/SalaryAdvanceResponseDTO"
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "SalaryAdvanceResponseDTO" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "userId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "fullName" : {
+            "type" : "string"
+          },
+          "employeeCode" : {
+            "type" : "string"
+          },
+          "department" : {
+            "type" : "string"
+          },
+          "month" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "year" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "amount" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "submittedPolicyId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "approvedPolicyId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "rejectionReason" : {
+            "type" : "string"
+          },
+          "approvedBy" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "approvedByName" : {
+            "type" : "string"
+          },
+          "approvedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "disbursementStatus" : {
+            "type" : "string"
+          },
+          "disbursementReference" : {
+            "type" : "string"
+          },
+          "disbursementEvidence" : {
+            "type" : "string"
+          },
+          "bankProvider" : {
+            "type" : "string"
+          },
+          "bankEventId" : {
+            "type" : "string"
+          },
+          "bankTransactionId" : {
+            "type" : "string"
+          },
+          "bankEvidenceReference" : {
+            "type" : "string"
+          },
+          "bankVerifiedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "disbursementFailureReason" : {
+            "type" : "string"
+          },
+          "disbursedBy" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "disbursedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "createdAt" : {
+            "type" : "string",
+            "format" : "date-time"
           }
         },
         "description" : "Dữ liệu trả về (payload)"
@@ -7661,6 +8375,20 @@
           }
         }
       },
+      "OvertimeRatePolicyItem" : {
+        "type" : "object",
+        "properties" : {
+          "dayType" : {
+            "type" : "string"
+          },
+          "timeBand" : {
+            "type" : "string"
+          },
+          "multiplier" : {
+            "type" : "number"
+          }
+        }
+      },
       "PolicyRequest" : {
         "required" : [ "category", "content", "title", "visibility" ],
         "type" : "object",
@@ -7764,6 +8492,15 @@
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/RoleCompensationPolicyItem"
+            }
+          },
+          "syncOvertimeRatePolicies" : {
+            "type" : "boolean"
+          },
+          "overtimeRatePolicies" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OvertimeRatePolicyItem"
             }
           }
         }
@@ -7946,6 +8683,12 @@
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/RoleCompensationPolicyItem"
+            }
+          },
+          "overtimeRatePolicies" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OvertimeRatePolicyItem"
             }
           }
         },
@@ -8707,6 +9450,118 @@
         },
         "description" : "Dữ liệu trả về (payload)"
       },
+      "ApiResponseAttendanceCorrectionResponseDTO" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/AttendanceCorrectionResponseDTO"
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "AttendanceCorrectionResponseDTO" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "user" : {
+            "$ref" : "#/components/schemas/CorrectionUserSummary"
+          },
+          "attendance" : {
+            "$ref" : "#/components/schemas/CorrectionAttendanceSummary"
+          },
+          "targetDate" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "requestedCheckInTime" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "requestedCheckOutTime" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "PENDING", "APPROVED", "REJECTED", "CANCELLED" ]
+          },
+          "approver" : {
+            "$ref" : "#/components/schemas/CorrectionUserSummary"
+          },
+          "rejectionReason" : {
+            "type" : "string"
+          },
+          "createdAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        },
+        "description" : "Dữ liệu trả về (payload)"
+      },
+      "CorrectionAttendanceSummary" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "date" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "checkInTime" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "checkOutTime" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
+      "CorrectionUserSummary" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "fullName" : {
+            "type" : "string"
+          }
+        }
+      },
       "BranchRequestDTO" : {
         "type" : "object",
         "properties" : {
@@ -9179,11 +10034,11 @@
             "type" : "string",
             "writeOnly" : true
           },
-          "jobTitleId" : {
+          "departmentId" : {
             "type" : "integer",
             "format" : "int64"
           },
-          "departmentId" : {
+          "jobTitleId" : {
             "type" : "integer",
             "format" : "int64"
           }
@@ -9280,97 +10135,6 @@
             "type" : "string"
           }
         }
-      },
-      "ApiResponseChatbotActionJob" : {
-        "type" : "object",
-        "properties" : {
-          "success" : {
-            "type" : "boolean",
-            "description" : "Trạng thái thành công của yêu cầu",
-            "example" : true
-          },
-          "code" : {
-            "type" : "string",
-            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
-            "example" : "SUCCESS"
-          },
-          "message" : {
-            "type" : "string",
-            "description" : "Thông báo mô tả kết quả hoặc lỗi",
-            "example" : "Thao tác thành công"
-          },
-          "data" : {
-            "$ref" : "#/components/schemas/ChatbotActionJob"
-          },
-          "errors" : {
-            "type" : "object",
-            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
-          },
-          "timestamp" : {
-            "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
-            "format" : "date-time",
-            "example" : "2026-09-15T14:15:30.123Z"
-          }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
-      },
-      "ChatbotActionJob" : {
-        "type" : "object",
-        "properties" : {
-          "id" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "trackingId" : {
-            "type" : "string"
-          },
-          "userId" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "actionType" : {
-            "type" : "string"
-          },
-          "payload" : {
-            "type" : "string"
-          },
-          "status" : {
-            "type" : "string"
-          },
-          "resultRequestId" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "errorMessage" : {
-            "type" : "string"
-          },
-          "retryCount" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "maxRetries" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "nextRetryAt" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "createdAt" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "updatedAt" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "resultId" : {
-            "type" : "integer",
-            "format" : "int64"
-          }
-        },
-        "description" : "Dữ liệu trả về (payload)"
       },
       "ExecuteActionRequest" : {
         "type" : "object",
@@ -9787,114 +10551,6 @@
           }
         }
       },
-      "ApiResponseShiftChangeRequestDTO" : {
-        "type" : "object",
-        "properties" : {
-          "success" : {
-            "type" : "boolean",
-            "description" : "Trạng thái thành công của yêu cầu",
-            "example" : true
-          },
-          "code" : {
-            "type" : "string",
-            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
-            "example" : "SUCCESS"
-          },
-          "message" : {
-            "type" : "string",
-            "description" : "Thông báo mô tả kết quả hoặc lỗi",
-            "example" : "Thao tác thành công"
-          },
-          "data" : {
-            "$ref" : "#/components/schemas/ShiftChangeRequestDTO"
-          },
-          "errors" : {
-            "type" : "object",
-            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
-          },
-          "timestamp" : {
-            "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
-            "format" : "date-time",
-            "example" : "2026-09-15T14:15:30.123Z"
-          }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
-      },
-      "ShiftChangeRequestDTO" : {
-        "type" : "object",
-        "properties" : {
-          "id" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "userId" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "userName" : {
-            "type" : "string"
-          },
-          "targetUserId" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "targetUserName" : {
-            "type" : "string"
-          },
-          "employeeCode" : {
-            "type" : "string"
-          },
-          "department" : {
-            "type" : "string"
-          },
-          "targetDate" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "currentShiftId" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "currentShiftName" : {
-            "type" : "string"
-          },
-          "requestedShiftId" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "requestedShiftName" : {
-            "type" : "string"
-          },
-          "requestedShiftTime" : {
-            "type" : "string"
-          },
-          "reason" : {
-            "type" : "string"
-          },
-          "status" : {
-            "type" : "string"
-          },
-          "peerAccepted" : {
-            "type" : "boolean"
-          },
-          "peerAcceptedAt" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "approverName" : {
-            "type" : "string"
-          },
-          "rejectionReason" : {
-            "type" : "string"
-          },
-          "createdAt" : {
-            "type" : "string",
-            "format" : "date-time"
-          }
-        },
-        "description" : "Dữ liệu trả về (payload)"
-      },
       "SubmitShiftChangeRequest" : {
         "required" : [ "requestedShiftId", "targetDate", "userId" ],
         "type" : "object",
@@ -10047,143 +10703,6 @@
             "type" : "string"
           }
         }
-      },
-      "ApiResponseSalaryAdvanceResponseDTO" : {
-        "type" : "object",
-        "properties" : {
-          "success" : {
-            "type" : "boolean",
-            "description" : "Trạng thái thành công của yêu cầu",
-            "example" : true
-          },
-          "code" : {
-            "type" : "string",
-            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
-            "example" : "SUCCESS"
-          },
-          "message" : {
-            "type" : "string",
-            "description" : "Thông báo mô tả kết quả hoặc lỗi",
-            "example" : "Thao tác thành công"
-          },
-          "data" : {
-            "$ref" : "#/components/schemas/SalaryAdvanceResponseDTO"
-          },
-          "errors" : {
-            "type" : "object",
-            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
-          },
-          "timestamp" : {
-            "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
-            "format" : "date-time",
-            "example" : "2026-09-15T14:15:30.123Z"
-          }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
-      },
-      "SalaryAdvanceResponseDTO" : {
-        "type" : "object",
-        "properties" : {
-          "id" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "userId" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "fullName" : {
-            "type" : "string"
-          },
-          "employeeCode" : {
-            "type" : "string"
-          },
-          "department" : {
-            "type" : "string"
-          },
-          "month" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "year" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "amount" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "submittedPolicyId" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "approvedPolicyId" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "status" : {
-            "type" : "string"
-          },
-          "reason" : {
-            "type" : "string"
-          },
-          "rejectionReason" : {
-            "type" : "string"
-          },
-          "approvedBy" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "approvedByName" : {
-            "type" : "string"
-          },
-          "approvedAt" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "disbursementStatus" : {
-            "type" : "string"
-          },
-          "disbursementReference" : {
-            "type" : "string"
-          },
-          "disbursementEvidence" : {
-            "type" : "string"
-          },
-          "bankProvider" : {
-            "type" : "string"
-          },
-          "bankEventId" : {
-            "type" : "string"
-          },
-          "bankTransactionId" : {
-            "type" : "string"
-          },
-          "bankEvidenceReference" : {
-            "type" : "string"
-          },
-          "bankVerifiedAt" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "disbursementFailureReason" : {
-            "type" : "string"
-          },
-          "disbursedBy" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "disbursedAt" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "createdAt" : {
-            "type" : "string",
-            "format" : "date-time"
-          }
-        },
-        "description" : "Dữ liệu trả về (payload)"
       },
       "RejectSalaryAdvanceRequest" : {
         "required" : [ "reason" ],
@@ -10569,6 +11088,12 @@
             "items" : {
               "$ref" : "#/components/schemas/RoleCompensationPolicyItem"
             }
+          },
+          "suggestedOvertimeRatePolicies" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OvertimeRatePolicyItem"
+            }
           }
         },
         "description" : "Dữ liệu trả về (payload)"
@@ -10670,6 +11195,12 @@
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/RoleCompensationPolicyItem"
+            }
+          },
+          "suggestedOvertimeRatePolicies" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OvertimeRatePolicyItem"
             }
           }
         },
@@ -11434,6 +11965,154 @@
           }
         }
       },
+      "ApiResponseBankReconciliationJobDTO" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/BankReconciliationJobDTO"
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "BankReconciliationJobDTO" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "orderId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "fileName" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "totalItems" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "processedItems" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "succeededItems" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "skippedDuplicateItems" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "failedItems" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "errorMessage" : {
+            "type" : "string"
+          },
+          "createdAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "startedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "expectedSettlementAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "completedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/JobItemView"
+            }
+          }
+        },
+        "description" : "Dữ liệu trả về (payload)"
+      },
+      "JobItemView" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "itemIndex" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "disbursementItemId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "eventId" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "errorMessage" : {
+            "type" : "string"
+          },
+          "processedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
+      "SignedBankDisbursementBatchRequest" : {
+        "required" : [ "items" ],
+        "type" : "object",
+        "properties" : {
+          "fileName" : {
+            "maxLength" : 255,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "items" : {
+            "maxItems" : 5000,
+            "minItems" : 0,
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SignedBankDisbursementResultRequest"
+            }
+          }
+        }
+      },
       "DigitalSignatureVerifyRequestDTO" : {
         "type" : "object",
         "properties" : {
@@ -11772,118 +12451,6 @@
           }
         },
         "description" : "Giải trình giờ vào/ra của bản chấm công thuộc người đang đăng nhập"
-      },
-      "ApiResponseAttendanceCorrectionResponseDTO" : {
-        "type" : "object",
-        "properties" : {
-          "success" : {
-            "type" : "boolean",
-            "description" : "Trạng thái thành công của yêu cầu",
-            "example" : true
-          },
-          "code" : {
-            "type" : "string",
-            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
-            "example" : "SUCCESS"
-          },
-          "message" : {
-            "type" : "string",
-            "description" : "Thông báo mô tả kết quả hoặc lỗi",
-            "example" : "Thao tác thành công"
-          },
-          "data" : {
-            "$ref" : "#/components/schemas/AttendanceCorrectionResponseDTO"
-          },
-          "errors" : {
-            "type" : "object",
-            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
-          },
-          "timestamp" : {
-            "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
-            "format" : "date-time",
-            "example" : "2026-09-15T14:15:30.123Z"
-          }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
-      },
-      "AttendanceCorrectionResponseDTO" : {
-        "type" : "object",
-        "properties" : {
-          "id" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "user" : {
-            "$ref" : "#/components/schemas/CorrectionUserSummary"
-          },
-          "attendance" : {
-            "$ref" : "#/components/schemas/CorrectionAttendanceSummary"
-          },
-          "targetDate" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "requestedCheckInTime" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "requestedCheckOutTime" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "reason" : {
-            "type" : "string"
-          },
-          "status" : {
-            "type" : "string",
-            "enum" : [ "PENDING", "APPROVED", "REJECTED", "CANCELLED" ]
-          },
-          "approver" : {
-            "$ref" : "#/components/schemas/CorrectionUserSummary"
-          },
-          "rejectionReason" : {
-            "type" : "string"
-          },
-          "createdAt" : {
-            "type" : "string",
-            "format" : "date-time"
-          }
-        },
-        "description" : "Dữ liệu trả về (payload)"
-      },
-      "CorrectionAttendanceSummary" : {
-        "type" : "object",
-        "properties" : {
-          "id" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "date" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "checkInTime" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "checkOutTime" : {
-            "type" : "string",
-            "format" : "date-time"
-          }
-        }
-      },
-      "CorrectionUserSummary" : {
-        "type" : "object",
-        "properties" : {
-          "id" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "fullName" : {
-            "type" : "string"
-          }
-        }
       },
       "ApiResponseContractSalaryVersion" : {
         "type" : "object",
@@ -12863,6 +13430,103 @@
         },
         "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
       },
+      "DailyLine" : {
+        "type" : "object",
+        "properties" : {
+          "userId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "employeeName" : {
+            "type" : "string"
+          },
+          "workDate" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "scheduledShifts" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "recordedShifts" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "approvedLeaveShifts" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "absentShifts" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "unresolvedShifts" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "unmatchedAttendances" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "scheduledHours" : {
+            "type" : "number"
+          },
+          "recordedHours" : {
+            "type" : "number"
+          },
+          "overtimeHours" : {
+            "type" : "number"
+          },
+          "notes" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "shifts" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ShiftDetail"
+            }
+          }
+        }
+      },
+      "ShiftDetail" : {
+        "type" : "object",
+        "properties" : {
+          "shiftId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "shiftName" : {
+            "type" : "string"
+          },
+          "shiftType" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "checkInTime" : {
+            "type" : "string"
+          },
+          "checkOutTime" : {
+            "type" : "string"
+          },
+          "scheduledHours" : {
+            "type" : "number"
+          },
+          "recordedHours" : {
+            "type" : "number"
+          },
+          "overtimeHours" : {
+            "type" : "number"
+          },
+          "note" : {
+            "type" : "string"
+          }
+        }
+      },
       "TimesheetDepartmentDraftDTO" : {
         "type" : "object",
         "properties" : {
@@ -12917,6 +13581,12 @@
           },
           "overtimeHours" : {
             "type" : "number"
+          },
+          "dailyLines" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/DailyLine"
+            }
           }
         },
         "description" : "Dữ liệu trả về (payload)"
@@ -14823,6 +15493,10 @@
           "createdBy" : {
             "type" : "integer",
             "format" : "int64"
+          },
+          "sourcePolicyId" : {
+            "type" : "integer",
+            "format" : "int64"
           }
         },
         "description" : "Dữ liệu trả về (payload)"
@@ -14888,6 +15562,44 @@
             "description" : "Dữ liệu trả về (payload)",
             "items" : {
               "$ref" : "#/components/schemas/JobTitleResponse"
+            }
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "ApiResponseListBankReconciliationJobDTO" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "array",
+            "description" : "Dữ liệu trả về (payload)",
+            "items" : {
+              "$ref" : "#/components/schemas/BankReconciliationJobDTO"
             }
           },
           "errors" : {
@@ -16162,13 +16874,22 @@
       "PageUserResponseDTO" : {
         "type" : "object",
         "properties" : {
+          "totalPages" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
           "totalElements" : {
             "type" : "integer",
             "format" : "int64"
           },
-          "totalPages" : {
-            "type" : "integer",
-            "format" : "int32"
+          "first" : {
+            "type" : "boolean"
+          },
+          "last" : {
+            "type" : "boolean"
+          },
+          "pageable" : {
+            "$ref" : "#/components/schemas/PageableObject"
           },
           "size" : {
             "type" : "integer",
@@ -16190,15 +16911,6 @@
               "$ref" : "#/components/schemas/SortObject"
             }
           },
-          "first" : {
-            "type" : "boolean"
-          },
-          "last" : {
-            "type" : "boolean"
-          },
-          "pageable" : {
-            "$ref" : "#/components/schemas/PageableObject"
-          },
           "numberOfElements" : {
             "type" : "integer",
             "format" : "int32"
@@ -16212,6 +16924,14 @@
       "PageableObject" : {
         "type" : "object",
         "properties" : {
+          "pageNumber" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "pageSize" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
           "offset" : {
             "type" : "integer",
             "format" : "int64"
@@ -16227,14 +16947,6 @@
           },
           "unpaged" : {
             "type" : "boolean"
-          },
-          "pageNumber" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "pageSize" : {
-            "type" : "integer",
-            "format" : "int32"
           }
         }
       },

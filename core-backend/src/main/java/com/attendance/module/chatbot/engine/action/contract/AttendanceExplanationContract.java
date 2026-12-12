@@ -61,7 +61,8 @@ public class AttendanceExplanationContract implements ActionContract {
     public List<SlotDefinition> getSlotDefinitions() {
         return List.of(
                 SlotDefinition.required("attendanceDate", "Ngày cần giải trình", SlotDefinition.SlotDataType.DATE,
-                        "Ngày phát sinh sự cố chấm công định dạng YYYY-MM-DD (chỉ điền khi người dùng nêu rõ)"),
+                        "Ngày phát sinh sự cố chấm công định dạng YYYY-MM-DD (chỉ điền khi người dùng nêu rõ)")
+                        .withAliases("date", "startDate", "targetDate", "workDate"),
                 SlotDefinition.required("reason", "Lý do giải trình", SlotDefinition.SlotDataType.TEXT,
                         "Nguyên nhân cụ thể dẫn đến thiếu hoặc sai dữ liệu chấm công"),
                 SlotDefinition.optional("explanationType", "Loại giải trình", SlotDefinition.SlotDataType.TEXT,

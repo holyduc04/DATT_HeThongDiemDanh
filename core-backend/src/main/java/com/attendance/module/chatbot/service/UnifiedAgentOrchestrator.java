@@ -5,6 +5,7 @@ import com.attendance.module.chatbot.dto.ChatResponse;
 import com.attendance.module.chatbot.dto.ChatTurnItem;
 import com.attendance.module.chatbot.engine.context.ConversationContextGraph;
 import com.attendance.module.chatbot.engine.context.ConversationEntityMemory;
+import com.attendance.module.chatbot.engine.context.DialogueState;
 import com.attendance.module.chatbot.engine.graph.OrganizationGraphService;
 import com.attendance.module.chatbot.engine.tool.ChatbotToolRegistry;
 import com.attendance.module.chatbot.engine.tool.PolicySearchTool;
@@ -185,6 +186,16 @@ public class UnifiedAgentOrchestrator {
 
             if (!turn.hasToolCalls()) {
                 CanonicalTurnBundle bundle = toolCtx.toCanonicalTurnBundle();
+                // Chốt chặn tất định chống bịa trạng thái khi manage_action còn thiếu slot (COLLECTING_SLOTS, chưa có actionDraft)
+                if (isCollectingSlotsWithoutDraft(bundle)) {
+                    return AgentLoopOutcome.success(ChatResponse.builder()
+                            .reply(resolveCollectingSlotsReply(bundle))
+                            .fallback(false)
+                            .sources(bundle.sources())
+                            .actionDraft(null)
+                            .contactAdvice(contactAdvice)
+                            .build(), false);
+                }
                 boolean cacheable = isPublicPolicyCacheable(allExecutedCalls, bundle);
                 if (turn.text() != null && !turn.text().isBlank()) {
                     return AgentLoopOutcome.success(ChatResponse.builder()
@@ -301,6 +312,32 @@ public class UnifiedAgentOrchestrator {
         return sb.toString().trim();
     }
 
+    static boolean isCollectingSlotsWithoutDraft(CanonicalTurnBundle bundle) {
+        if (bundle == null || bundle.actionEnvelope() == null || bundle.actionDraft() != null) {
+            return false;
+        }
+        var env = bundle.actionEnvelope();
+        boolean collecting = DialogueState.COLLECTING_SLOTS.name().equalsIgnoreCase(env.lifecycleState())
+                || (env.missingSlots() != null && !env.missingSlots().isEmpty());
+        if (!collecting) {
+            return false;
+        }
+        String reply = resolveCollectingSlotsReply(bundle);
+        return reply != null && !reply.isBlank();
+    }
+
+    private static String resolveCollectingSlotsReply(CanonicalTurnBundle bundle) {
+        if (bundle == null) {
+            return null;
+        }
+        if (bundle.actionEnvelope() != null
+                && bundle.actionEnvelope().offlineFallbackText() != null
+                && !bundle.actionEnvelope().offlineFallbackText().isBlank()) {
+            return bundle.actionEnvelope().offlineFallbackText();
+        }
+        return bundle.canonicalReply();
+    }
+
     static boolean isPublicPolicyCacheable(List<ToolCall> executedCalls, CanonicalTurnBundle bundle) {
         if (executedCalls == null || executedCalls.isEmpty() || bundle == null) {
             return false;
@@ -414,6 +451,7 @@ public class UnifiedAgentOrchestrator {
                    - Mọi câu hỏi hoặc yêu cầu muốn xin nghỉ phép ("tôi muốn xin nghỉ tuần sau có được không", "tôi muốn nghỉ cả tuần sau", "xin nghỉ ngày mai"), giải trình chấm công, đổi ca, đặt lịch hẹn, điều chỉnh lương, THU HỒI / HỦY ĐƠN ĐÃ GỬI hoặc khi người dùng nói "tạo đi" -> BẮT BUỘC gọi ngay tool `manage_action` NGAY Ở LƯỢT ĐÓ (với tạo đơn nghỉ tự quy đổi khoảng ngày `startDate`/`endDate` chuẩn `YYYY-MM-DD`; với thu hồi/hủy đơn đã gửi dùng `actionCode="CANCEL_SUBMITTED_REQUEST"` và truyền loại đơn/ngày vào `slots`).
                    - CẤM TUYỆT ĐỐI tự ý hỏi người dùng "Lý do nghỉ / Ngày bắt đầu / Ngày kết thúc" hoặc tự đề xuất xác nhận tạo đơn bằng văn bản chay trước khi gọi `manage_action`! Phải gọi `manage_action` ngay lập tức để Backend kiểm tra xem khoảng ngày đó có ca làm việc hay không (nếu cả khoảng ngày từ `startDate` đến `endDate` đều chưa có ca làm việc, Backend sẽ báo không cần tạo đơn cho toàn bộ khoảng ngày đó).
                    - TUYỆT ĐỐI KHÔNG tự ý từ chối yêu cầu xin nghỉ chỉ vì hết phép năm (hệ thống vẫn hỗ trợ nghỉ không lương, nghỉ ốm và chính `manage_action` sẽ kiểm tra). Nếu loại đơn không có trong enum hỗ trợ, trả lời rõ hệ thống chưa hỗ trợ.
+                   - CẤM BỊA TRẠNG THÁI TÁC VỤ: Khi `manage_action` trả về thông báo còn thiếu thông tin hoặc chưa sinh được thẻ dự thảo (`actionDraft`), TUYỆT ĐỐI CẤM viết các câu giả định như "Đang tiến hành đặt lịch...", "Đã đặt lịch / đã tạo đơn...", "Tôi sẽ gửi thông báo cho..." hay tự khẳng định đã thực hiện; BẮT BUỘC hỏi lại người dùng đúng các thông tin (slot) còn thiếu.
                 5. PHÂN BIỆT LƯƠNG CƠ BẢN HỢP ĐỒNG vs LƯƠNG THỰC NHẬN (KHI GỌI `query_payroll`):
                    - `contractSalary.contractBaseSalaryVnd` là **Lương cơ bản hợp đồng** (cố định theo tháng, trả lời ngay khi `contractSalary.configured = true`, không phụ thuộc kỳ lương đã chốt hay chưa). Nếu `contractSalary.configured = false`, phải nói rõ là *nhân sự chưa được thiết lập quyết định lương hợp đồng đã phê duyệt trên hệ thống*, TUYỆT ĐỐI KHÔNG đổ lỗi do chưa chốt phiếu lương tháng.
                    - `payslip.earnedBaseSalaryByWorkdaysVnd` là lương cơ bản tính theo ngày công thực tế trong kỳ; `payslip.netSalaryVnd` là **Lương thực nhận (Net)** sau cộng phụ cấp/OT và trừ bảo hiểm/khấu trừ/tạm ứng, chỉ chính thức khi `payslip.issued = true`. Nếu `payslip.status = IN_REVIEW`, nêu rõ đây là số *tạm tính đang chờ phê duyệt*; nếu `payslip.status = NOT_ISSUED`, nêu rõ kỳ lương chưa chốt phiếu lương nên chưa có số thực nhận, TUYỆT ĐỐI KHÔNG lấy lương cơ bản hợp đồng để báo thành lương thực nhận.

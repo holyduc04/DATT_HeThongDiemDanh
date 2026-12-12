@@ -1,3 +1,14 @@
+2026-12-12 ; Fix - Chuẩn hóa slot Chatbot, chống bịa trạng thái và xử lý lỗi SockJS/streaming trong `GlobalExceptionHandler` (IL-128)
+
+#### Mô tả:
+- `SlotDefinition.java`, `SlotNormalizer.java` và 5 `ActionContract` (`AppointmentBookingContract`, `AttendanceExplanationContract`, `LeaveRequestContract`, `PayrollAdjustmentContract`, `ShiftChangeRequestContract`): bổ sung chuẩn hóa alias về khóa canonical (gồm `date, startDate, targetDate, workDate` -> `attendanceDate`) và ranh giới từ `(?!\p{L})` trong `TIME_PATTERN` tránh bắt nhầm ngày thành giờ.
+- `ActionManagementTool.java`, `GenericActionOrchestrator.java`, `GenericActionNluService.java`: tự sinh schema danh sách slot chuẩn theo contract trong `specForUser`, chuẩn hóa cả slot trích xuất lẫn `preExtractedSlots`, bổ sung `orchestrateStructuredEnvelope` / `buildEnvelopeForSession` và trích xuất `TIME`, `ENTITY_USER` (hỗ trợ câu ngắn như `"14h chiều"` khi `COLLECTING_SLOTS`).
+- `UnifiedAgentOrchestrator.java`: thêm luật cấm bịa trạng thái vào system prompt và chốt chặn tất định `isCollectingSlotsWithoutDraft` trả thẳng câu hỏi slot chuẩn khi chưa có `actionDraft`.
+- `GlobalExceptionHandler.java` & `application.yml`: trong `handleGenericException(ex, request, response)`, chỉ log `debug` và trả `null` khi URI bắt đầu `/ws-attendance`, response đã committed, `Content-Type` không chứa `json`, hoặc gặp `HttpMessageNotWritableException`/`AsyncRequestNotUsableException` (giữ nguyên HTTP 500 JSON cho REST API thường); thêm `server.error.whitelabel.enabled: false`.
+- Kiểm thử: thêm `ChatbotSlotNormalizationTest.java` (6 test) và `GlobalExceptionHandlerStreamingTest.java` (5 test); chạy tập trung đạt **45/45 PASS** (`GlobalExceptionHandlerStreamingTest`, `ChatbotSlotNormalizationTest`, `ReActChatbotAgentTest`, `ChatbotPayrollAndWithdrawalTest`, `GenericActionOrchestratorTest`, `SelfServiceRequestValidationTest`).
+
+---
+
 2026-12-12 ; Documentation - Ghi nhận `IL-126` (Chatbot lương cơ bản vs thực nhận) và `IL-127` (thiếu API thu hồi đơn đã gửi)
 
 #### Mô tả:

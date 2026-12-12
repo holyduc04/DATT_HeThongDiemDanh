@@ -1,4 +1,12 @@
 
+2026-12-12 ; Feat & Fix - Bổ sung nút thu hồi đơn đã gửi (IL-127) và tối ưu proxy WebSocket/SockJS trong Nginx (IL-128)
+
+#### Mô tả:
+- `IL-127` — Thu hồi đơn tự phục vụ: bổ sung các hàm gọi API `cancel*` trong `leaveApi.js`, `attendanceApi.js`, `salaryAdvanceApi.js`, `chatbotApi.js` và nút **Thu hồi** cho đơn đổi ca, giải trình chấm công, tạm ứng lương, điểm danh từ xa đang chờ xử lý trên `EmployeeLeaves.jsx`, `EmployeeDashboard.jsx`, `EmployeeCompensation.jsx`.
+- `IL-128` — Proxy WebSocket/SockJS: cập nhật `frontend/nginx.conf` thêm khối `map $http_upgrade $connection_upgrade { default upgrade; '' close; }` trước `server {`, chuyển `proxy_set_header Connection` sang `$connection_upgrade` và thêm `proxy_buffering off;` trong `location /ws-attendance/` để hỗ trợ đồng thời WebSocket upgrade và SockJS streaming fallback (đã kiểm chứng `nginx -t` PASS).
+
+---
+
 2026-12-12 ; Fix - Sửa nhãn cột `Lần chi` trên màn hình Lệnh chi lương
 
 #### Mô tả:

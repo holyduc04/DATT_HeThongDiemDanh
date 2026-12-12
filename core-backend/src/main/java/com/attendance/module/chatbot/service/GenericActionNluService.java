@@ -3,8 +3,11 @@ package com.attendance.module.chatbot.service;
 import com.attendance.module.chatbot.engine.action.ActionContract;
 import com.attendance.module.chatbot.engine.action.ActionRegistry;
 import com.attendance.module.chatbot.engine.action.SlotDefinition;
+import com.attendance.module.chatbot.engine.action.SlotNormalizer;
 import com.attendance.module.chatbot.engine.context.DialogueSession;
 import com.attendance.module.chatbot.engine.context.DialogueState;
+import com.attendance.module.chatbot.engine.graph.OrgGraphSnapshot;
+import com.attendance.module.chatbot.engine.graph.OrganizationGraphService;
 import com.attendance.module.chatbot.service.client.ChatModelClient;
 import com.attendance.module.chatbot.service.client.ChatModelClientFactory;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -36,6 +39,9 @@ public class GenericActionNluService {
 
     @Autowired(required = false)
     private ChatModelClientFactory chatModelClientFactory;
+
+    @Autowired(required = false)
+    private OrganizationGraphService organizationGraphService;
 
     private ChatModelClient chatClient;
 
@@ -292,10 +298,21 @@ public class GenericActionNluService {
         return null;
     }
 
-    private Map<String, Object> extractSlotsByDataType(String message, ActionContract contract) {
+    private static final Pattern TIME_TOKEN_PATTERN = Pattern.compile(
+            "(?iu)(?<!\\d)\\d{1,2}(?:\\s*(?:h|giờ|g)(?!\\p{L})\\s*(?:\\d{2})?|:\\s*\\d{2})(?:\\s*(?:phút|p)(?!\\p{L}))?(?:\\s*(?:sáng|trưa|chiều|tối|đêm|am|pm)(?!\\p{L}))?");
+
+    private static final Pattern PERSON_AFTER_KEYWORD_PATTERN = Pattern.compile(
+            "(?iu)(?:(?:với|cùng|gặp|hẹn\\s+gặp)\\s+|hẹn\\s+(?=(?:anh|chị|chi|em|bạn|ông|bà|cô|chú|sếp|mr\\.?|ms\\.?)\\s+))([^,\\.;?!\\d]+?)(?=\\s+(?:vào|ngày|lúc|từ|hôm|tuần|tháng|để|về|nội dung|mục đích|trực tiếp|online)\\b|[,.;?!\\d]|$)");
+
+    Map<String, Object> extractSlotsByDataType(String message, ActionContract contract) {
         Map<String, Object> slots = new LinkedHashMap<>();
+        if (message == null || message.isBlank() || contract == null) {
+            return slots;
+        }
         List<LocalDate> dates = extractExplicitDates(message);
         int dateIdx = 0;
+        List<String> times = extractExplicitTimes(message);
+        int timeIdx = 0;
 
         for (SlotDefinition def : contract.getSlotDefinitions()) {
             switch (def.dataType()) {
@@ -305,6 +322,18 @@ public class GenericActionNluService {
                         dateIdx++;
                     } else if (dates.size() == 1 && "endDate".equals(def.key())) {
                         slots.put(def.key(), dates.get(0).toString());
+                    }
+                }
+                case TIME -> {
+                    if (timeIdx < times.size()) {
+                        slots.put(def.key(), times.get(timeIdx));
+                        timeIdx++;
+                    }
+                }
+                case ENTITY_USER -> {
+                    String personName = extractPersonName(message);
+                    if (personName != null && !personName.isBlank()) {
+                        slots.put(def.key(), personName);
                     }
                 }
                 case ENTITY_SHIFT -> {
@@ -327,6 +356,59 @@ public class GenericActionNluService {
             }
         }
         return slots;
+    }
+
+    private List<String> extractExplicitTimes(String message) {
+        List<String> result = new java.util.ArrayList<>();
+        Matcher m = TIME_TOKEN_PATTERN.matcher(message);
+        while (m.find()) {
+            SlotNormalizer.parseTime(m.group()).ifPresent(result::add);
+        }
+        if (result.isEmpty()) {
+            SlotNormalizer.parseTime(message).ifPresent(result::add);
+        }
+        return result;
+    }
+
+    private String extractPersonName(String message) {
+        if (message == null || message.isBlank()) {
+            return null;
+        }
+        String candidate = null;
+        Matcher m = PERSON_AFTER_KEYWORD_PATTERN.matcher(message);
+        if (m.find()) {
+            String raw = m.group(1) != null ? m.group(1).trim() : "";
+            String stripped = SlotNormalizer.stripHonorific(raw);
+            if (!stripped.isBlank() && !stripped.matches("(?iu)^(?:làm việc|họp|trao đổi|phỏng vấn|online|trực tiếp|tôi|mình|em)$")) {
+                candidate = stripped;
+            }
+        }
+        if (organizationGraphService != null) {
+            try {
+                OrgGraphSnapshot snap = organizationGraphService.getSnapshot();
+                if (snap != null) {
+                    if (candidate != null) {
+                        List<OrgGraphSnapshot.GraphNode> matches =
+                                organizationGraphService.searchNodes(snap, OrgGraphSnapshot.TYPE_USER, candidate);
+                        if (!matches.isEmpty()) {
+                            return matches.get(0).label();
+                        }
+                    } else {
+                        String strippedWhole = SlotNormalizer.stripHonorific(message.trim());
+                        if (!strippedWhole.isBlank() && strippedWhole.length() <= 60) {
+                            List<OrgGraphSnapshot.GraphNode> matches =
+                                    organizationGraphService.searchNodes(snap, OrgGraphSnapshot.TYPE_USER, strippedWhole);
+                            if (matches.size() == 1) {
+                                return matches.get(0).label();
+                            }
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                log.debug("[GENERIC_NLU] Không đối chiếu được ENTITY_USER qua OrganizationGraphService: {}", e.getMessage());
+            }
+        }
+        return candidate;
     }
 
     private String inferTargetKindFromMessage(String message) {

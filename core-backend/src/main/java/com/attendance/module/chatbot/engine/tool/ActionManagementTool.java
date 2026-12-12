@@ -5,6 +5,7 @@ import com.attendance.module.auth.service.DataScopeService;
 import com.attendance.module.chatbot.dto.ChatResponse;
 import com.attendance.module.chatbot.engine.action.ActionContract;
 import com.attendance.module.chatbot.engine.action.ActionRegistry;
+import com.attendance.module.chatbot.engine.action.SlotDefinition;
 import com.attendance.module.chatbot.service.GenericActionOrchestrator;
 import com.attendance.module.chatbot.service.client.ToolSpec;
 import com.attendance.module.chatbot.service.contract.ActionStateEnvelope;
@@ -65,13 +66,29 @@ public class ActionManagementTool implements ChatbotTool {
                 "enum", List.of("START_OR_CONTINUE_ACTION", "CONFIRM_ACTION", "CANCEL_ACTION"),
                 "description", "Tùy chọn: ý định tác vụ (mặc định START_OR_CONTINUE_ACTION)."
         ));
+        StringBuilder slotSchemaDesc = new StringBuilder();
+        slotSchemaDesc.append("BẮT BUỘC truyền ngay các slot thời gian/người liên hệ/lý do đã có trong câu nói hoặc ngữ cảnh hội thoại ")
+                .append("(vd: 'tuần sau' -> truyền startDate và endDate chuẩn YYYY-MM-DD; ")
+                .append("nếu xin nghỉ nhiều khoảng rời -> truyền dateRanges: [{startDate, endDate}, ...]; ")
+                .append("nếu trừ ngày cụ thể -> truyền excludedDates: ['YYYY-MM-DD']; ")
+                .append("không cần chờ người dùng nhập reason mới gọi tool). ")
+                .append("LUẬT BẮT BUỘC: CHỈ dùng đúng tên key trong danh sách slot chuẩn của actionCode tương ứng dưới đây, tuyệt đối KHÔNG tự đặt tên key khác:");
+        for (ActionContract contract : allowed) {
+            List<SlotDefinition> defs = contract.getSlotDefinitions();
+            if (defs == null || defs.isEmpty()) {
+                continue;
+            }
+            slotSchemaDesc.append("\n- ").append(contract.getActionCode()).append(": ");
+            StringJoiner sj = new StringJoiner(", ");
+            for (SlotDefinition def : defs) {
+                sj.add(def.key() + " (" + def.dataType().name() + ", " + (def.required() ? "bắt buộc" : "tùy chọn") + ")");
+            }
+            slotSchemaDesc.append(sj);
+        }
+
         props.put("slots", Map.of(
                 "type", "object",
-                "description", "BẮT BUỘC truyền ngay các slot thời gian/lý do đã có trong câu nói hoặc ngữ cảnh hội thoại "
-                        + "(vd: 'tuần sau' -> truyền startDate và endDate chuẩn YYYY-MM-DD; "
-                        + "nếu người dùng xin nghỉ nhiều khoảng rời như 'nghỉ T2, T3 và T5, T6' -> truyền dateRanges: [{startDate, endDate}, ...]; "
-                        + "nếu nói 'nghỉ cả tuần sau trừ thứ 4' -> truyền startDate, endDate và excludedDates: ['YYYY-MM-DD']; "
-                        + "không cần chờ người dùng nhập reason mới gọi tool)."
+                "description", slotSchemaDesc.toString()
         ));
 
         return new ToolSpec(
@@ -122,25 +139,16 @@ public class ActionManagementTool implements ChatbotTool {
             return "PERMISSION_DENIED: " + msg;
         }
 
-        Optional<ChatResponse> res = actionOrchestrator.orchestrateStructured(
+        Optional<ActionStateEnvelope> envelopeOpt = actionOrchestrator.orchestrateStructuredEnvelope(
                 actionCode, intent, slots, utterance, context.getCurrentUser(), context.getContactAdvice());
-        if (res.isEmpty()) {
-            res = actionOrchestrator.orchestrate(utterance, context.getCurrentUser(), context.getContactAdvice());
+        if (envelopeOpt.isEmpty()) {
+            envelopeOpt = actionOrchestrator.evaluateTurn(utterance, context.getCurrentUser(), context.getContactAdvice());
         }
-        if (res.isEmpty()) {
+        if (envelopeOpt.isEmpty()) {
             return "NO_ACTION_CHANGE: Yêu cầu chưa kích hoạt thay đổi trạng thái đơn.";
         }
-        ChatResponse actionRes = res.get();
-        ActionStateEnvelope envelope = new ActionStateEnvelope(
-                actionCode,
-                contractOpt.get().getTitle(),
-                actionRes.getActionDraft() != null ? actionRes.getActionDraft().getStatus() : "EVALUATED",
-                actionRes.getActionDraft(),
-                List.of(),
-                List.of(),
-                actionRes.getReply()
-        );
+        ActionStateEnvelope envelope = envelopeOpt.get();
         context.setActionEnvelope(envelope);
-        return actionRes.getReply();
+        return envelope.offlineFallbackText() != null ? envelope.offlineFallbackText() : "";
     }
 }

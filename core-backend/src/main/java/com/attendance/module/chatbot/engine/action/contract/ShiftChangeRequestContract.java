@@ -61,11 +61,14 @@ public class ShiftChangeRequestContract implements ActionContract {
     public List<SlotDefinition> getSlotDefinitions() {
         return List.of(
                 SlotDefinition.required("targetDate", "Ngày làm việc mong muốn", SlotDefinition.SlotDataType.DATE,
-                        "Ngày muốn đổi hoặc đăng ký ca định dạng YYYY-MM-DD (chỉ điền khi người dùng nêu rõ ngày)"),
+                        "Ngày muốn đổi hoặc đăng ký ca định dạng YYYY-MM-DD (chỉ điền khi người dùng nêu rõ ngày)")
+                        .withAliases("date", "startDate", "shiftDate"),
                 SlotDefinition.required("requestedShift", "Ca làm việc mong muốn", SlotDefinition.SlotDataType.ENTITY_SHIFT,
-                        "Tên hoặc khung giờ ca làm việc muốn chuyển sang hoặc đăng ký (vd: Ca sáng, Ca chiều, Ca hành chính)"),
+                        "Tên hoặc khung giờ ca làm việc muốn chuyển sang hoặc đăng ký (vd: Ca sáng, Ca chiều, Ca hành chính)")
+                        .withAliases("shift", "shiftName", "newShift", "toShift"),
                 SlotDefinition.optional("peerUserName", "Đồng nghiệp đổi ca cùng", SlotDefinition.SlotDataType.ENTITY_USER,
-                        "Họ tên đồng nghiệp đổi ca chéo nếu có"),
+                        "Họ tên đồng nghiệp đổi ca chéo nếu có")
+                        .withAliases("peerName", "colleague", "targetUserName"),
                 SlotDefinition.optional("reason", "Lý do", SlotDefinition.SlotDataType.TEXT,
                         "Lý do đổi hoặc đăng ký ca")
         );

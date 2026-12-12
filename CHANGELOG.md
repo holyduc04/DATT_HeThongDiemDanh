@@ -1,3 +1,12 @@
+2026-12-12 ; Fix - Sửa chuẩn hóa slot Chatbot, chống bịa trạng thái, xử lý lỗi SockJS/Nginx (IL-128) và hoàn tất IL-126, IL-127
+
+#### Mô tả:
+- `.agent/ISSUE_LOOP/issue-log.md`: bổ sung `IL-128` (`Resolved`) và cập nhật `IL-126`, `IL-127` sang trạng thái `Resolved` kèm bằng chứng kiểm thử **45/45** backend unit/regression tests PASS và `nginx -t` PASS.
+- `core-backend`: chuẩn hóa alias slot Chatbot (`SlotDefinition`, `SlotNormalizer`, 5 `ActionContract`, `ActionManagementTool`, `GenericActionOrchestrator`, `GenericActionNluService`), bổ sung chốt chặn chống bịa trạng thái khi `COLLECTING_SLOTS` (`UnifiedAgentOrchestrator`), bỏ ghi JSON lỗi cho response streaming/SockJS trong `GlobalExceptionHandler`, tắt whitelabel error trong `application.yml`, và bổ sung 2 bộ test `ChatbotSlotNormalizationTest` & `GlobalExceptionHandlerStreamingTest`.
+- `frontend`: bổ sung `map $http_upgrade $connection_upgrade` và `proxy_buffering off;` trong `frontend/nginx.conf` cho `/ws-attendance/` (IL-128); đồng bộ tài liệu changelog cho luồng nút Thu hồi đơn và API `cancel*` (IL-127).
+
+---
+
 2026-12-12 ; Documentation - Ghi nhận lỗi Chatbot nhầm lương cơ bản/thực nhận và thiếu API thu hồi đơn đã gửi (IL-126, IL-127)
 
 #### Mô tả:

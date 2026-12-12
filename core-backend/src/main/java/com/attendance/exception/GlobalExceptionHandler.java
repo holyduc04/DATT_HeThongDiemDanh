@@ -2,20 +2,25 @@ package com.attendance.exception;
 
 import com.attendance.enums.ErrorCode;
 import com.attendance.module.system.dto.ApiResponse;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotWritableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.servlet.NoHandlerFoundException;
 
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 
 @RestControllerAdvice
@@ -146,9 +151,26 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<ApiResponse<Object>> handleGenericException(Exception ex) {
+    public ResponseEntity<ApiResponse<Object>> handleGenericException(
+            Exception ex,
+            HttpServletRequest request,
+            HttpServletResponse response) {
+        String requestUri = request != null ? request.getRequestURI() : null;
+        String contentType = response != null ? response.getContentType() : null;
+        boolean isWebSocketOrSockJsPath = requestUri != null && requestUri.startsWith("/ws-attendance");
+        boolean isCommitted = response != null && response.isCommitted();
+        boolean isNonJsonResponse = contentType != null && !contentType.toLowerCase(Locale.ROOT).contains("json");
+        boolean isNonWritableOrAsyncClosed = ex instanceof HttpMessageNotWritableException
+                || ex instanceof AsyncRequestNotUsableException;
+
+        if (isWebSocketOrSockJsPath || isCommitted || isNonJsonResponse || isNonWritableOrAsyncClosed) {
+            logger.debug("Skipping JSON error response for uri={}, contentType={}, committed={}, ex={}",
+                    requestUri, contentType, isCommitted, ex.toString());
+            return null;
+        }
+
         logger.error("Unhandled server exception: ", ex);
-        ApiResponse<Object> response = ApiResponse.error(ErrorCode.INTERNAL_SERVER_ERROR);
-        return ResponseEntity.status(ErrorCode.INTERNAL_SERVER_ERROR.getHttpStatus()).body(response);
+        ApiResponse<Object> responseBody = ApiResponse.error(ErrorCode.INTERNAL_SERVER_ERROR);
+        return ResponseEntity.status(ErrorCode.INTERNAL_SERVER_ERROR.getHttpStatus()).body(responseBody);
     }
 }

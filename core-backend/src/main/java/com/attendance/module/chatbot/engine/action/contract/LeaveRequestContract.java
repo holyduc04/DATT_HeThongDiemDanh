@@ -62,15 +62,18 @@ public class LeaveRequestContract implements ActionContract {
     public List<SlotDefinition> getSlotDefinitions() {
         return List.of(
                 SlotDefinition.required("startDate", "Ngày bắt đầu nghỉ", SlotDefinition.SlotDataType.DATE,
-                        "Ngày bắt đầu nghỉ định dạng YYYY-MM-DD (chỉ điền khi người dùng nêu rõ ngày, tuyệt đối không tự đoán)"),
+                        "Ngày bắt đầu nghỉ định dạng YYYY-MM-DD (chỉ điền khi người dùng nêu rõ ngày, tuyệt đối không tự đoán)")
+                        .withAliases("fromDate", "from", "leaveDate", "date", "start"),
                 SlotDefinition.required("endDate", "Ngày kết thúc nghỉ", SlotDefinition.SlotDataType.DATE,
-                        "Ngày kết thúc nghỉ định dạng YYYY-MM-DD (nếu nghỉ 1 ngày thì bằng startDate; chỉ điền khi người dùng nêu rõ ngày)"),
+                        "Ngày kết thúc nghỉ định dạng YYYY-MM-DD (nếu nghỉ 1 ngày thì bằng startDate; chỉ điền khi người dùng nêu rõ ngày)")
+                        .withAliases("toDate", "to", "end"),
                 SlotDefinition.optional("dateRanges", "Danh sách khoảng ngày nghỉ rời nhau", SlotDefinition.SlotDataType.TEXT,
                         "Mảng [{startDate, endDate}] khi nhân viên xin nghỉ nhiều khoảng rời nhau"),
                 SlotDefinition.optional("excludedDates", "Ngày loại trừ (vẫn đi làm)", SlotDefinition.SlotDataType.TEXT,
                         "Mảng YYYY-MM-DD các ngày nhân viên vẫn đi làm trong khoảng xin nghỉ"),
                 SlotDefinition.optional("leaveTypeName", "Loại hình nghỉ", SlotDefinition.SlotDataType.TEXT,
-                        "Nghỉ phép năm | Nghỉ ốm | Nghỉ việc riêng | Nghỉ không hưởng lương"),
+                        "Nghỉ phép năm | Nghỉ ốm | Nghỉ việc riêng | Nghỉ không hưởng lương")
+                        .withAliases("leaveType", "type"),
                 SlotDefinition.optional("reason", "Lý do xin nghỉ", SlotDefinition.SlotDataType.TEXT,
                         "Lý do xin nghỉ cụ thể do nhân viên cung cấp")
         );

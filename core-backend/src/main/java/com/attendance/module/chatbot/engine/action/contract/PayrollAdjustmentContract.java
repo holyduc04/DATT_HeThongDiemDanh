@@ -63,7 +63,8 @@ public class PayrollAdjustmentContract implements ActionContract {
     public List<SlotDefinition> getSlotDefinitions() {
         return List.of(
                 SlotDefinition.required("payPeriod", "Kỳ lương", SlotDefinition.SlotDataType.TEXT,
-                        "Tháng/năm kỳ lương cần rà soát, ví dụ 11/2026"),
+                        "Tháng/năm kỳ lương cần rà soát, ví dụ 11/2026")
+                        .withAliases("period", "month", "payrollPeriod"),
                 SlotDefinition.required("discrepancyType", "Khoản mục sai lệch", SlotDefinition.SlotDataType.TEXT,
                         "Loại sai lệch lương hoặc phụ cấp cần điều chỉnh"),
                 SlotDefinition.optional("reason", "Chi tiết kiến nghị", SlotDefinition.SlotDataType.TEXT,

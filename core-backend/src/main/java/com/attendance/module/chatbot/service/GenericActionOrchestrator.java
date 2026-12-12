@@ -6,6 +6,7 @@ import com.attendance.module.chatbot.engine.action.ActionContract;
 import com.attendance.module.chatbot.engine.action.ActionEvaluationResult;
 import com.attendance.module.chatbot.engine.action.ActionRegistry;
 import com.attendance.module.chatbot.engine.action.SlotDefinition;
+import com.attendance.module.chatbot.engine.action.SlotNormalizer;
 import com.attendance.module.chatbot.engine.context.ConversationEntityMemory;
 import com.attendance.module.chatbot.engine.context.DialogueSession;
 import com.attendance.module.chatbot.engine.context.DialogueState;
@@ -20,7 +21,9 @@ import org.springframework.stereotype.Service;
 
 import java.time.Instant;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
@@ -61,27 +64,14 @@ public class GenericActionOrchestrator implements ActionLifecyclePort {
             return Optional.empty();
         }
         ChatResponse res = orchestrated.get();
-        ChatResponse.ActionDraft draft = res.getActionDraft();
         Long userId = currentUser != null ? currentUser.getId() : null;
         DialogueSession session = conversationEntityMemory != null && userId != null
                 ? conversationEntityMemory.getOrCreateDialogueSession(userId)
                 : null;
-        String actionType = draft != null && draft.getActionType() != null
-                ? draft.getActionType()
-                : (session != null && session.getActiveActionType() != null ? session.getActiveActionType().name() : "GENERIC_ACTION");
-        String actionTitle = draft != null && draft.getTitle() != null ? draft.getTitle() : actionType;
-        String lifecycleState = session != null && session.getState() != null
-                ? session.getState().name()
-                : (draft != null ? draft.getStatus() : "EVALUATED");
-        return Optional.of(new ActionStateEnvelope(
-                actionType,
-                actionTitle,
-                lifecycleState,
-                draft,
-                Collections.emptyList(),
-                Collections.emptyList(),
-                res.getReply()
-        ));
+        ActionContract contract = (session != null && session.getActiveActionType() != null && actionRegistry != null)
+                ? actionRegistry.getContract(session.getActiveActionType()).orElse(null)
+                : null;
+        return Optional.of(buildEnvelopeForSession(null, contract, res, session));
     }
 
     public Optional<ChatResponse> orchestrate(String userMessage, User currentUser, String contactAdvice) {
@@ -106,13 +96,40 @@ public class GenericActionOrchestrator implements ActionLifecyclePort {
         };
     }
 
+    private record StructuredOutcome(ChatResponse response, ActionStateEnvelope envelope) {}
+
     /**
      * Điều phối tác vụ trực tiếp từ tham số có cấu trúc do Tool Calling cung cấp (KHÔNG gọi LLM lồng nhau).
      */
     public Optional<ChatResponse> orchestrateStructured(
             String actionCode,
             String intentStr,
-            java.util.Map<String, Object> preExtractedSlots,
+            Map<String, Object> preExtractedSlots,
+            String userUtterance,
+            User currentUser,
+            String contactAdvice) {
+        return orchestrateStructuredInternal(actionCode, intentStr, preExtractedSlots, userUtterance, currentUser, contactAdvice)
+                .map(StructuredOutcome::response);
+    }
+
+    /**
+     * Phiên bản trả về {@link ActionStateEnvelope} đầy đủ trạng thái vòng đời (gồm {@code COLLECTING_SLOTS} và danh sách slot còn thiếu).
+     */
+    public Optional<ActionStateEnvelope> orchestrateStructuredEnvelope(
+            String actionCode,
+            String intentStr,
+            Map<String, Object> preExtractedSlots,
+            String userUtterance,
+            User currentUser,
+            String contactAdvice) {
+        return orchestrateStructuredInternal(actionCode, intentStr, preExtractedSlots, userUtterance, currentUser, contactAdvice)
+                .map(StructuredOutcome::envelope);
+    }
+
+    private Optional<StructuredOutcome> orchestrateStructuredInternal(
+            String actionCode,
+            String intentStr,
+            Map<String, Object> preExtractedSlots,
             String userUtterance,
             User currentUser,
             String contactAdvice) {
@@ -124,39 +141,100 @@ public class GenericActionOrchestrator implements ActionLifecyclePort {
                 ? conversationEntityMemory.getOrCreateDialogueSession(userId)
                 : new DialogueSession();
 
+        Optional<ActionContract> contractOpt = actionRegistry.getContractByName(actionCode);
+        if (contractOpt.isEmpty() && session.getActiveActionType() != null) {
+            contractOpt = actionRegistry.getContract(session.getActiveActionType());
+        }
+        ActionContract contract = contractOpt.orElse(null);
+
         if (intentStr != null && !intentStr.isBlank()) {
             String upper = intentStr.trim().toUpperCase();
             if ("CANCEL_ACTION".equals(upper)) {
-                return Optional.of(handleCancel(session, userId, contactAdvice));
+                ChatResponse res = handleCancel(session, userId, contactAdvice);
+                return Optional.of(new StructuredOutcome(res, buildEnvelopeForSession(actionCode, contract, res, session)));
             }
             if ("CONFIRM_ACTION".equals(upper)) {
-                return Optional.of(handleConfirm(session, userId, contactAdvice));
+                ChatResponse res = handleConfirm(session, userId, contactAdvice);
+                return Optional.of(new StructuredOutcome(res, buildEnvelopeForSession(actionCode, contract, res, session)));
             }
         }
 
-        java.util.Map<String, Object> mergedSlots = new java.util.LinkedHashMap<>();
+        Map<String, Object> mergedSlots = new LinkedHashMap<>();
         if (nluService != null && userUtterance != null && !userUtterance.isBlank()) {
             NluTurnResult det = nluService.analyzeTurnDeterministic(userUtterance, session);
             if (det.turnIntent() == NluTurnResult.TurnIntent.CANCEL_ACTION) {
-                return Optional.of(handleCancel(session, userId, contactAdvice));
+                ChatResponse res = handleCancel(session, userId, contactAdvice);
+                return Optional.of(new StructuredOutcome(res, buildEnvelopeForSession(actionCode, contract, res, session)));
             }
             if (det.turnIntent() == NluTurnResult.TurnIntent.CONFIRM_ACTION) {
-                return Optional.of(handleConfirm(session, userId, contactAdvice));
+                ChatResponse res = handleConfirm(session, userId, contactAdvice);
+                return Optional.of(new StructuredOutcome(res, buildEnvelopeForSession(actionCode, contract, res, session)));
             }
-            if (det.extractedSlots() != null) {
-                mergedSlots.putAll(det.extractedSlots());
+            Map<String, Object> detSlots = det.extractedSlots();
+            if ((detSlots == null || detSlots.isEmpty()) && contract != null) {
+                detSlots = nluService.extractSlotsByDataType(userUtterance, contract);
+            }
+            if (detSlots != null && !detSlots.isEmpty()) {
+                mergedSlots.putAll(SlotNormalizer.normalize(contract, detSlots));
             }
         }
-        if (preExtractedSlots != null) {
-            preExtractedSlots.forEach((k, v) -> {
-                if (k != null && v != null && !String.valueOf(v).isBlank()) {
-                    mergedSlots.put(k, v);
-                }
-            });
+        if (preExtractedSlots != null && !preExtractedSlots.isEmpty()) {
+            Map<String, Object> normalizedPre = SlotNormalizer.normalize(contract, preExtractedSlots);
+            mergedSlots.putAll(normalizedPre);
         }
 
-        NluTurnResult structuredNlu = NluTurnResult.action(actionCode, mergedSlots);
-        return handleActionTurn(userUtterance != null ? userUtterance : "", structuredNlu, session, currentUser, contactAdvice);
+        Map<String, Object> finalSlots = SlotNormalizer.normalize(contract, mergedSlots);
+        NluTurnResult structuredNlu = NluTurnResult.action(actionCode, finalSlots);
+        Optional<ChatResponse> resOpt = handleActionTurn(
+                userUtterance != null ? userUtterance : "", structuredNlu, session, currentUser, contactAdvice);
+        return resOpt.map(res -> new StructuredOutcome(res, buildEnvelopeForSession(actionCode, contract, res, session)));
+    }
+
+    private ActionStateEnvelope buildEnvelopeForSession(
+            String actionCode,
+            ActionContract contract,
+            ChatResponse res,
+            DialogueSession session) {
+        ChatResponse.ActionDraft draft = res.getActionDraft();
+        String resolvedActionType = draft != null && draft.getActionType() != null
+                ? draft.getActionType()
+                : (contract != null ? contract.getActionCode()
+                : (session != null && session.getActiveActionType() != null ? session.getActiveActionType().name()
+                : (actionCode != null && !actionCode.isBlank() ? actionCode : "GENERIC_ACTION")));
+        String resolvedTitle = draft != null && draft.getTitle() != null
+                ? draft.getTitle()
+                : (contract != null ? contract.getTitle() : resolvedActionType);
+
+        List<String> missingKeys = Collections.emptyList();
+        String lifecycleState;
+        if (draft != null) {
+            lifecycleState = draft.getStatus() != null ? draft.getStatus() : DialogueState.DRAFT_PROPOSED.name();
+        } else if (session != null && session.getState() == DialogueState.COLLECTING_SLOTS) {
+            lifecycleState = DialogueState.COLLECTING_SLOTS.name();
+            ActionContract activeContract = contract;
+            if (activeContract == null && session.getActiveActionType() != null) {
+                activeContract = actionRegistry.getContract(session.getActiveActionType()).orElse(null);
+            }
+            if (activeContract != null) {
+                missingKeys = activeContract.getMissingRequiredSlots(session.getCollectedSlots()).stream()
+                        .map(SlotDefinition::key)
+                        .toList();
+            }
+        } else if (session != null && session.getState() != null) {
+            lifecycleState = session.getState().name();
+        } else {
+            lifecycleState = "EVALUATED";
+        }
+
+        return new ActionStateEnvelope(
+                resolvedActionType,
+                resolvedTitle,
+                lifecycleState,
+                draft,
+                missingKeys,
+                Collections.emptyList(),
+                res.getReply()
+        );
     }
 
     private ChatResponse handleCancel(DialogueSession session, Long userId, String contactAdvice) {
@@ -247,7 +325,7 @@ public class GenericActionOrchestrator implements ActionLifecyclePort {
         ActionContract contract = contractOpt.get();
         Instant now = Instant.now();
         session.startAction(contract.getActionType(), now);
-        session.mergeSlots(nlu.extractedSlots(), now);
+        session.mergeSlots(SlotNormalizer.normalize(contract, nlu.extractedSlots()), now);
 
         // PHA 2: Kiểm tra tổng quát các Slot bắt buộc theo Schema
         List<SlotDefinition> missing = contract.getMissingRequiredSlots(session.getCollectedSlots());
