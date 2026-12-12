@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { leaveApi } from '../../api/leaveApi';
 import { getErrorMessage, UI_MESSAGES } from '../../api/axiosClient';
-import { AnnualEntitlementPanel } from './AnnualEntitlementPanel';
 import { useAuth } from '../../context/AuthContext';
 import {
   FileCheck,
@@ -40,7 +39,6 @@ export const ManageLeaves = () => {
   const canApproveShifts = hasPermission('shift:swap_approve');
   const canApplyShiftChange = canApproveShifts && hasPermission('schedule:assign');
   const canManagePolicy = hasPermission('leave:policy_manage');
-  const canBrowseEmployees = hasAnyPermission(['user:read', 'user:read_core', 'user:onboard']);
   const canViewLeaves = hasAnyPermission(['leave:read_all', 'leave:read_scope', 'leave:approve', 'leave:approve_ot']);
   const availableTabs = [
     ...(canViewLeaves ? ['leaves'] : []),
@@ -246,8 +244,6 @@ export const ManageLeaves = () => {
           </p>
         </div>
       </div>
-
-      {canManagePolicy && canBrowseEmployees && <AnnualEntitlementPanel />}
 
       {/* Tabs */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5">

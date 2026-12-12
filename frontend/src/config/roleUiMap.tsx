@@ -101,7 +101,7 @@ const businessSpecs: readonly RouteSpec[] = [
   route('payroll-adjustments', PayrollAdjustments, 'Kỳ điều chỉnh lương', 'Tiền lương', 'payroll', ['payroll:adjustment_create', 'payroll:hr_confirm', 'payroll:approve', 'disbursement:create', 'disbursement:sign_approve', 'payroll:export_unc', 'payroll:reconcile_paid']),
   route('advances', SalaryAdvances, 'Tạm ứng lương', 'Tiền lương', 'payroll', ['salary-advance:read', 'salary-advance:approve', 'salary-advance:create_for_employee', 'disbursement:create', 'payroll:reconcile_paid', 'salary-advance:policy_manage']),
   route('disbursements', Disbursements, 'Lệnh chi lương', 'Tiền lương', 'payroll', ['disbursement:create', 'disbursement:sign_approve', 'payroll:export_unc', 'payroll:reconcile_paid', 'payroll:read_all', 'bank:config']),
-  route('compensation', CompensationPolicies, 'Lương & chế độ', 'Tiền lương', 'payroll', ['contract:salary_read', 'contract:salary_propose', 'payroll:read_all', 'salary:change_approve', 'allowance:policy_approve', 'insurance:enrollment_manage', 'insurance:declaration_approve']),
+  route('compensation', CompensationPolicies, 'Lương & chế độ', 'Tiền lương', 'payroll', ['contract:salary_read', 'contract:salary_propose', 'payroll:read_all', 'salary:change_approve', 'allowance:policy_approve', 'insurance:enrollment_manage', 'insurance:declaration_approve', 'leave:policy_manage']),
 ];
 
 // 3. Màn hình tổ chức & quản trị hệ thống

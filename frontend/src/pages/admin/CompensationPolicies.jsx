@@ -6,6 +6,7 @@ import { compensationApi } from '../../api/compensationApi';
 import { getErrorMessage, UI_MESSAGES } from '../../api/axiosClient';
 import { organizationApi } from '../../api/organizationApi';
 import { policyApi } from '../../api/policyApi';
+import { AnnualEntitlementPanel } from './AnnualEntitlementPanel';
 import { useAuth } from '../../context/AuthContext';
 import { ALLOWANCE_DOMAIN_OPTIONS, getAllowanceDomainLabel, getCitizenshipLabel, getContractKindLabel, getSalaryDecisionStatusLabel } from '../../utils/displayLabels';
 
@@ -32,6 +33,10 @@ export const CompensationPolicies = () => {
   const canReadAllowancePolicy = canReadInsurancePolicy || canPublishAllowance || canManagePolicy || hasPermission('policy:read');
   const canSeePolicies = canReadInsurancePolicy || canReadAllowancePolicy;
   const canPropose = hasPermission('contract:salary_propose');
+  const canSeeSalaryTab = canReadSalary || canPropose || canReadEnrollment || canReadDeclarations;
+  const canManageLeavePolicy = hasPermission('leave:policy_manage');
+  const canBrowseEmployees = hasPermission('user:read') || hasPermission('user:read_core') || hasPermission('user:onboard');
+  const canManageAnnualLeave = canManageLeavePolicy && canBrowseEmployees;
   const [insuranceRules, setInsuranceRules] = useState([]);
   const [roleOptions, setRoleOptions] = useState([]);
   const [selectedRoleKey, setSelectedRoleKey] = useState('ALL');
@@ -58,7 +63,7 @@ export const CompensationPolicies = () => {
   const [declarationMonth, setDeclarationMonth] = useState(dayjs().startOf('month'));
   const [salaryLoading, setSalaryLoading] = useState(false);
   const [enrollmentLoading, setEnrollmentLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState(onboarding || !canSeePolicies ? 'salary' : 'policies');
+  const [activeTab, setActiveTab] = useState(onboarding || !canSeePolicies ? (canSeeSalaryTab ? 'salary' : 'annual_leave') : 'policies');
   const salaryRequest = useRef(0);
   const enrollmentRequest = useRef(0);
   const declarationRequest = useRef(0);
@@ -612,8 +617,27 @@ export const CompensationPolicies = () => {
     </div>}
   </section>;
 
+  const selectedEmployee = employees.find((item) => item.id === employeeId)
+    || (location.state?.employee?.id === employeeId ? location.state.employee : null);
+  const tabItems = [
+    ...(canSeePolicies ? [{ key: 'policies', label: 'Chính sách lương, phụ cấp & bảo hiểm', children: policyTab }] : []),
+    ...(canSeeSalaryTab ? [{ key: 'salary', label: 'Quyết định lương', children: salaryTab }] : []),
+    ...(canManageAnnualLeave ? [{
+      key: 'annual_leave',
+      label: 'Quyền phép năm',
+      children: (
+        <AnnualEntitlementPanel
+          selectedUserId={employeeId}
+          selectedUserName={selectedEmployee?.fullName || null}
+          onSelectUser={setEmployeeId}
+        />
+      ),
+    }] : []),
+  ];
+  const effectiveActiveTab = tabItems.some((item) => item.key === activeTab) ? activeTab : tabItems[0]?.key;
+
   return <div className="space-y-5 pb-12">
-    <header className="bg-white border border-slate-200 rounded-2xl p-5"><h2 className="text-xl font-bold text-slate-800">Lương và chế độ nhân viên</h2><p className="text-sm text-slate-500 mt-1">Quản lý khung lương tham khảo và phụ cấp theo vai trò, quy định bảo hiểm và quyết định lương cá nhân.</p></header>
+    <header className="bg-white border border-slate-200 rounded-2xl p-5"><h2 className="text-xl font-bold text-slate-800">Lương và chế độ nhân viên</h2><p className="text-sm text-slate-500 mt-1">Quản lý khung lương tham khảo và phụ cấp theo vai trò, quy định bảo hiểm, quyết định lương cá nhân và quyền phép năm.</p></header>
     {onboarding && <Alert
       type="info"
       showIcon
@@ -623,9 +647,6 @@ export const CompensationPolicies = () => {
         <div>Tham gia bảo hiểm: {!selectedCanReadEnrollment ? 'Cần quyền đọc hồ sơ bảo hiểm trong phạm vi nhân viên để kiểm tra' : enrollmentLoading ? 'Đang kiểm tra' : hasEffectiveEnrollment ? 'Đã có hồ sơ hiệu lực' : hasFutureEnrollment ? 'Đã có hồ sơ chờ ngày hiệu lực' : 'Chưa có hồ sơ hiệu lực. Người có quyền cần xác định theo hợp đồng.'}</div>
       </div>}
     />}
-    <Tabs activeKey={activeTab} onChange={setActiveTab} items={[
-      ...(canSeePolicies ? [{ key: 'policies', label: 'Chính sách lương, phụ cấp & bảo hiểm', children: policyTab }] : []),
-      ...(canReadSalary || canPropose || canReadEnrollment || canReadDeclarations ? [{ key: 'salary', label: 'Quyết định lương', children: salaryTab }] : []),
-    ]} />
+    <Tabs activeKey={effectiveActiveTab} onChange={setActiveTab} items={tabItems} />
   </div>;
 };

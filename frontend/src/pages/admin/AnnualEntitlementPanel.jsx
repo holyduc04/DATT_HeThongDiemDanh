@@ -8,10 +8,18 @@ import { ANNUAL_LEAVE_CATEGORY_OPTIONS } from '../../utils/displayLabels';
 
 const BASE_DAYS = { NORMAL: 12, MINOR_OR_DISABLED_OR_HAZARDOUS: 14, ESPECIALLY_HAZARDOUS: 16 };
 
-export const AnnualEntitlementPanel = () => {
+export const AnnualEntitlementPanel = ({ selectedUserId = null, selectedUserName = null, onSelectUser = null } = {}) => {
   const [employees, setEmployees] = useState([]);
   const [search, setSearch] = useState('');
-  const [userId, setUserId] = useState(null);
+  const [userId, setUserId] = useState(selectedUserId);
+  const effectiveUserId = onSelectUser ? selectedUserId : userId;
+  const handleUserChange = (nextId) => {
+    if (onSelectUser) {
+      onSelectUser(nextId);
+    } else {
+      setUserId(nextId);
+    }
+  };
   const [year, setYear] = useState(new Date().getFullYear());
   const [profile, setProfile] = useState(null);
   const [entitlement, setEntitlement] = useState(null);
@@ -42,13 +50,13 @@ export const AnnualEntitlementPanel = () => {
   }, [search]);
 
   const load = useCallback(async () => {
-    if (!userId) { setProfile(null); setEntitlement(null); return; }
+    if (!effectiveUserId) { setProfile(null); setEntitlement(null); return; }
     setLoading(true);
     setError('');
     try {
       const [nextProfile, nextEntitlement] = await Promise.all([
-        leaveApi.getEntitlementProfile(userId),
-        leaveApi.getAnnualEntitlement(userId, year),
+        leaveApi.getEntitlementProfile(effectiveUserId),
+        leaveApi.getAnnualEntitlement(effectiveUserId, year),
       ]);
       setProfile(nextProfile);
       setEntitlement(nextEntitlement);
@@ -65,14 +73,14 @@ export const AnnualEntitlementPanel = () => {
     } catch (err) {
       setError(getErrorMessage(err, 'Không tải được căn cứ phép năm.'));
     } finally { setLoading(false); }
-  }, [userId, year, profileForm, entitlementForm]);
+  }, [effectiveUserId, year, profileForm, entitlementForm]);
 
   useEffect(() => { load(); }, [load]);
 
   const saveProfile = async (values) => {
     setSaving(true); setError(''); setNotice('');
     try {
-      await leaveApi.saveEntitlementProfile(userId, {
+      await leaveApi.saveEntitlementProfile(effectiveUserId, {
         serviceStartDate: values.serviceStartDate.format('YYYY-MM-DD'),
         category: values.category,
         basis: values.basis.trim(),
@@ -86,7 +94,7 @@ export const AnnualEntitlementPanel = () => {
   const certify = async (values) => {
     setSaving(true); setError(''); setNotice('');
     try {
-      await leaveApi.certifyAnnualEntitlement(userId, year, {
+      await leaveApi.certifyAnnualEntitlement(effectiveUserId, year, {
         qualifyingMonths: values.qualifyingMonths,
         verifiedLegacyRemainingDays: entitlement?.legacyUnverifiedOpeningDays == null
           ? null : values.verifiedLegacyRemainingDays,
@@ -98,18 +106,23 @@ export const AnnualEntitlementPanel = () => {
     finally { setSaving(false); }
   };
 
+  const employeeOptions = employees.map((employee) => ({ value: employee.id, label: employee.fullName }));
+  if (effectiveUserId && !employees.some((employee) => employee.id === effectiveUserId) && selectedUserName) {
+    employeeOptions.unshift({ value: effectiveUserId, label: selectedUserName });
+  }
+
   return <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
     <h3 className="text-sm font-semibold text-slate-800">Xác nhận quyền phép năm</h3>
     <p className="mt-1 text-xs text-slate-500">HR xác minh căn cứ trước khi cấp quyền. Số dư cũ chỉ là dữ liệu để đối chiếu.</p>
     <div className="mt-4 flex flex-wrap gap-3">
-      <Select showSearch filterOption={false} onSearch={setSearch} value={userId} onChange={setUserId}
-        placeholder="Tìm nhân viên theo tên" className="min-w-64 flex-1" options={employees.map((employee) => ({ value: employee.id, label: employee.fullName }))} />
+      <Select showSearch filterOption={false} onSearch={setSearch} value={effectiveUserId} onChange={handleUserChange}
+        placeholder="Tìm nhân viên theo tên" className="min-w-64 flex-1" options={employeeOptions} />
       <InputNumber min={2000} max={new Date().getFullYear()} value={year} onChange={(value) => setYear(value || new Date().getFullYear())} aria-label="Năm phép" />
     </div>
     {loading && <p className="mt-3 text-xs text-slate-500">Đang tải căn cứ phép năm...</p>}
     {error && <p role="alert" className="mt-3 text-xs text-rose-700">{error}</p>}
     {notice && <p role="status" className="mt-3 text-xs text-emerald-700">{notice}</p>}
-    {userId && !loading && <div className="mt-4 grid gap-5 lg:grid-cols-2">
+    {effectiveUserId && !loading && <div className="mt-4 grid gap-5 lg:grid-cols-2">
       <Form form={profileForm} layout="vertical" onFinish={saveProfile} className="rounded-xl border border-slate-200 p-4">
         <h4 className="mb-3 text-sm font-semibold text-slate-700">Căn cứ lao động</h4>
         <Form.Item name="serviceStartDate" label="Ngày bắt đầu tính thâm niên đã xác minh" rules={[{ required: true, message: 'Chọn ngày đã xác minh' }]}><DatePicker format="DD/MM/YYYY" className="w-full" /></Form.Item>
