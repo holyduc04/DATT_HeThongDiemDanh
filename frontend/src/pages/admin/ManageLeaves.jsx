@@ -8,9 +8,9 @@ import {
   AlertCircle,
   RefreshCw,
 } from 'lucide-react';
-import { App as AntdApp, Tabs, Modal, Input, InputNumber, Select, Form, DatePicker, Tooltip, Pagination } from 'antd';
+import { App as AntdApp, Tabs, Modal, Input, Select, Form, Tooltip, Pagination } from 'antd';
 import dayjs from 'dayjs';
-import { getLeavePayPolicyLabel, getRequestKindLabel, getRequestStatusLabel, getOvertimeDayTypeLabel, getOvertimeTimeBandLabel, LEAVE_PAY_POLICY_OPTIONS, OVERTIME_DAY_TYPE_OPTIONS, OVERTIME_TIME_BAND_OPTIONS, REQUEST_STATUS } from '../../utils/displayLabels';
+import { getLeavePayPolicyLabel, getRequestKindLabel, getRequestStatusLabel, LEAVE_PAY_POLICY_OPTIONS, REQUEST_STATUS } from '../../utils/displayLabels';
 
 const formatCorrectionTime = (value) => {
   if (!value) return '—';
@@ -75,43 +75,8 @@ export const ManageLeaves = () => {
   const [rejectingItem, setRejectingItem] = useState(null); // { type, id }
   const [rejectionReason, setRejectionReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [policyForm] = Form.useForm();
-  const [policies, setPolicies] = useState([]);
-  const [policyError, setPolicyError] = useState('');
-  const [policyModalOpen, setPolicyModalOpen] = useState(false);
   const [payPolicyItem, setPayPolicyItem] = useState(null);
   const [payPolicyForm] = Form.useForm();
-
-  const loadPolicies = useCallback(async () => {
-    try {
-      setPolicies(await leaveApi.getOvertimePolicies() || []);
-      setPolicyError('');
-    } catch (err) {
-      setPolicyError(getErrorMessage(err, UI_MESSAGES.leave.loadOvertimePoliciesFailed));
-    }
-  }, []);
-
-  useEffect(() => { if (canManagePolicy) loadPolicies(); }, [canManagePolicy, loadPolicies]);
-
-  const savePolicy = async (values) => {
-    setSubmitting(true);
-    try {
-      await leaveApi.createOvertimePolicy({
-        dayType: values.dayType,
-        timeBand: values.timeBand,
-        multiplier: values.multiplier,
-        effectiveFrom: values.effectiveFrom.format('YYYY-MM-DD'),
-        effectiveTo: values.effectiveTo?.format('YYYY-MM-DD') || null,
-        sourceNote: values.sourceNote?.trim() || null,
-      });
-      uiMessage.success('Đã ban hành chính sách làm thêm giờ.');
-      setPolicyModalOpen(false);
-      policyForm.resetFields();
-      await loadPolicies();
-    } catch (err) {
-      uiMessage.error(getErrorMessage(err, UI_MESSAGES.leave.saveOvertimePolicyFailed));
-    } finally { setSubmitting(false); }
-  };
 
   const savePayPolicy = async (values) => {
     setSubmitting(true);
@@ -269,21 +234,6 @@ export const ManageLeaves = () => {
       </div>
 
       {canManagePolicy && canBrowseEmployees && <AnnualEntitlementPanel />}
-      {canManagePolicy && <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div><h3 className="text-sm font-semibold text-slate-800">Chính sách hệ số làm thêm giờ</h3><p className="mt-1 text-xs text-slate-500">Áp dụng theo loại ngày và thời gian hiệu lực; hệ thống kiểm tra chính sách khi tính lương.</p></div>
-          <button type="button" onClick={() => setPolicyModalOpen(true)} className="rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white">Ban hành chính sách</button>
-        </div>
-        {policyError && <p role="alert" className="mt-3 text-xs text-rose-700">{policyError}</p>}
-        <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-          {policies.map((policy) => <div key={policy.id} className="rounded-lg border border-slate-200 p-3 text-xs text-slate-700">
-            <div className="font-semibold">{getOvertimeDayTypeLabel(policy.dayType)} · {getOvertimeTimeBandLabel(policy.timeBand)} · {policy.multiplier} lần</div>
-            <div className="mt-1">Hiệu lực: {policy.effectiveFrom} → {policy.effectiveTo || 'Không giới hạn'}</div>
-            {policy.sourceNote && <div className="mt-1 break-words" title={policy.sourceNote}>{policy.sourceNote}</div>}
-          </div>)}
-          {!policyError && policies.length === 0 && <p className="text-xs text-slate-500">Chưa có chính sách làm thêm giờ được ban hành.</p>}
-        </div>
-      </section>}
 
       {/* Tabs */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5">
@@ -683,17 +633,6 @@ export const ManageLeaves = () => {
           <Form.Item name="payPolicy" label="Chế độ tính công/lương" rules={[{ required: true, message: 'Chọn chế độ theo hồ sơ' }]}><Select options={LEAVE_PAY_POLICY_OPTIONS} /></Form.Item>
           <Form.Item name="basis" label="Căn cứ xác định" rules={[{ required: true, whitespace: true, message: 'Ghi căn cứ xác định chế độ' }]}><Input.TextArea rows={3} maxLength={500} /></Form.Item>
           <button type="submit" disabled={submitting} className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">Lưu chế độ</button>
-        </Form>
-      </Modal>
-      <Modal title="Ban hành hệ số làm thêm giờ" open={policyModalOpen} onCancel={() => { setPolicyModalOpen(false); policyForm.resetFields(); }} footer={null} destroyOnHidden>
-        <Form form={policyForm} layout="vertical" onFinish={savePolicy}>
-          <Form.Item name="dayType" label="Loại ngày" rules={[{ required: true, message: 'Chọn loại ngày' }]}><Select options={OVERTIME_DAY_TYPE_OPTIONS} /></Form.Item>
-          <Form.Item name="timeBand" label="Khung giờ" rules={[{ required: true, message: 'Chọn khung giờ' }]}><Select options={OVERTIME_TIME_BAND_OPTIONS} /></Form.Item>
-          <Form.Item name="multiplier" label="Hệ số trả lương" rules={[{ required: true, message: 'Nhập hệ số trả lương' }]}><InputNumber className="w-full" min={1} precision={2} /></Form.Item>
-          <Form.Item name="effectiveFrom" label="Hiệu lực từ ngày" rules={[{ required: true, message: 'Chọn ngày hiệu lực' }]}><DatePicker className="w-full" format="YYYY-MM-DD" /></Form.Item>
-          <Form.Item name="effectiveTo" label="Đến ngày (nếu có)"><DatePicker className="w-full" format="YYYY-MM-DD" /></Form.Item>
-          <Form.Item name="sourceNote" label="Căn cứ quyết định / ghi chú"><Input.TextArea rows={2} maxLength={1000} /></Form.Item>
-          <button type="submit" disabled={submitting} className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">Lưu chính sách</button>
         </Form>
       </Modal>
     </div>

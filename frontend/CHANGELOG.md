@@ -1,4 +1,5 @@
 
+
 2026-12-12 ; Fix - Tinh chỉnh UI trang Bảng công kỳ (`Timesheets.jsx`) dịu mắt, sắp xếp Trụ sở chính lên đầu và tách cột Lý do từ chối
 
 #### Mô tả:
@@ -20,6 +21,12 @@
   - Trong Modal **Số liệu công nháp**: thêm bộ lọc **Chỉ xem bất thường** (`ABSENT`, `UNRESOLVED`, `UNMATCHED`, `CONFLICT`) và bổ sung nút `Đóng`, `Trả lại` cạnh `Xác nhận bảng công` ở footer; hỗ trợ cơ chế **xác nhận thay** (nhãn `Khuyết trưởng phòng` trên bảng, thẻ ghi chú xác nhận thay màu chàm, khối nhập lý do bắt buộc kèm chip điền nhanh và nút `Xác nhận thay bảng công`).
   - Chuẩn hóa bảng **Số liệu công theo phòng ban** dùng `formatHours(...)` và căn phải `tabular-nums`.
 - `timesheetApi.js`: cập nhật `confirmDepartment(periodId, departmentId, note)` gửi kèm `{ note }` khi có lý do xác nhận thay.
+
+---
+2026-12-12 ; Fix - Gỡ khối cấu hình "Chính sách hệ số làm thêm giờ" trùng lặp khỏi `/manager/leaves`
+
+#### Mô tả:
+- `ManageLeaves.jsx`: gỡ bỏ khối hiển thị và modal ban hành **Chính sách hệ số làm thêm giờ** khỏi màn hình Phê duyệt đơn từ để tránh trùng chức năng cấu hình hệ số OT vốn đã quản lý tập trung tại `/admin/metadata` (nhóm *Lương & Phúc lợi*) và `/employee/policies` (*Chính sách và quy chế*).
 
 ---
 
