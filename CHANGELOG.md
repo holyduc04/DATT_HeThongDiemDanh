@@ -1,3 +1,10 @@
+2026-12-12 ; Fix - Gỡ khối cấu hình "Chính sách hệ số làm thêm giờ" trùng lặp khỏi màn hình duyệt đơn
+
+#### Mô tả:
+- `frontend`: gỡ bỏ khối và modal **Chính sách hệ số làm thêm giờ** khỏi `ManageLeaves.jsx` (`/manager/leaves`) do toàn bộ 6 hệ số tăng ca đã được quản lý tập trung tại `/admin/metadata` (*Tham số cấu hình hệ thống* -> *Lương & Phúc lợi*) và `/employee/policies` (*Chính sách và quy chế*).
+
+---
+
 2026-12-12 ; Fix - Sửa chuẩn hóa slot Chatbot, chống bịa trạng thái, xử lý lỗi SockJS/Nginx (IL-128) và hoàn tất IL-126, IL-127
 
 #### Mô tả:

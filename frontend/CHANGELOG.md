@@ -1,4 +1,11 @@
 
+2026-12-12 ; Fix - Gỡ khối cấu hình "Chính sách hệ số làm thêm giờ" trùng lặp khỏi `/manager/leaves`
+
+#### Mô tả:
+- `ManageLeaves.jsx`: gỡ bỏ khối hiển thị và modal ban hành **Chính sách hệ số làm thêm giờ** khỏi màn hình Phê duyệt đơn từ để tránh trùng chức năng cấu hình hệ số OT vốn đã quản lý tập trung tại `/admin/metadata` (nhóm *Lương & Phúc lợi*) và `/employee/policies` (*Chính sách và quy chế*).
+
+---
+
 2026-12-12 ; Feat & Fix - Bổ sung nút thu hồi đơn đã gửi (IL-127) và tối ưu proxy WebSocket/SockJS trong Nginx (IL-128)
 
 #### Mô tả:
