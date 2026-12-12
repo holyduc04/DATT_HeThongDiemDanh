@@ -2,9 +2,12 @@ package com.attendance.module.leave.service;
 
 import com.attendance.enums.AccountStatus;
 import com.attendance.enums.CalendarExceptionDayType;
+import com.attendance.enums.EmploymentStatus;
 import com.attendance.enums.ErrorCode;
 import com.attendance.enums.LeavePayPolicy;
+import com.attendance.enums.UserRole;
 import com.attendance.exception.AppException;
+import com.attendance.module.auth.model.User;
 import com.attendance.module.leave.model.AnnualLeavePeriod;
 import com.attendance.module.payroll.model.EmploymentProfile;
 import com.attendance.module.leave.model.CalendarException;
@@ -22,11 +25,13 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
-import java.time.MonthDay;
+import java.time.YearMonth;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.sql.Date;
 import java.math.BigDecimal;
@@ -56,6 +61,226 @@ public class AnnualLeaveService {
                               BigDecimal exactDays, int minimumWholeDays,
                               Integer legacyUnverifiedOpeningDays, Integer verifiedLegacyRemainingDays,
                               String basis, Long certifiedBy, LocalDateTime certifiedAt) { }
+
+    public record EmployeeAnnualLeaveOverview(
+            Long userId, String employeeCode, String fullName, String departmentName, String jobTitle,
+            String role, String employmentStatus, LocalDate hireDate, LocalDate serviceStartDate,
+            String category, LocalDateTime profileVerifiedAt, String profileBasis, int leaveYear,
+            int qualifyingMonths, int baseDays, int seniorityDays, int statutoryRoundedDays,
+            int grantedDays, int openingDays, int carryoverDays, int adjustmentDays,
+            int totalDays, long reservedDays, long availableDays,
+            Integer legacyUnverifiedOpeningDays, boolean legacyOpeningVerified,
+            LocalDateTime certifiedAt, String basis, boolean autoInitialized, String status) { }
+
+    private record StatutorySnapshot(int baseDays, int seniorityDays, BigDecimal exactDays, int roundedDays) { }
+
+    /** Tính số tháng đủ điều kiện phép năm đầu (vào làm từ ngày 1..15 tính luôn tháng đó). */
+    public int calculateFirstYearQualifyingMonths(LocalDate startDate, int year) {
+        if (startDate == null || startDate.getYear() > year) {
+            return 0;
+        }
+        if (startDate.getYear() < year) {
+            return 12;
+        }
+        return startDate.getDayOfMonth() <= 15
+                ? (12 - startDate.getMonthValue() + 1)
+                : (12 - startDate.getMonthValue());
+    }
+
+    /** Tự động khởi tạo căn cứ và quỹ phép năm hiện tại khi tiếp nhận nhân sự mới (cho phép HR ghi đè số ngày). */
+    public boolean initializeOnOnboarding(Long userId, LocalDate startDate, String requestedCategory,
+                                          Integer overrideAnnualLeaveDays, Long actorId) {
+        if (overrideAnnualLeaveDays != null && (overrideAnnualLeaveDays < 0 || overrideAnnualLeaveDays > 366)) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Số ngày phép năm ban đầu không hợp lệ (0–366)");
+        }
+        User user = userRepository.findById(userId).orElse(null);
+        EmploymentProfile profile = employmentProfileRepository.findByUserId(userId).orElse(null);
+        if (user == null || profile == null) {
+            return false;
+        }
+        boolean isIntern = profile.getEmploymentStatus() == EmploymentStatus.INTERN
+                || UserRole.INTERN.value().equals(user.getRole());
+        if (isIntern && (overrideAnnualLeaveDays == null || overrideAnnualLeaveDays <= 0)) {
+            return false;
+        }
+
+        String category = normalizeAnnualLeaveCategory(requestedCategory);
+        LocalDate effectiveStart = startDate != null
+                ? startDate
+                : (profile.getStartDate() != null ? profile.getStartDate() : LocalDate.now());
+        LocalDateTime now = LocalDateTime.now();
+
+        profile.setAnnualLeaveServiceStartDate(effectiveStart);
+        profile.setAnnualLeaveCategory(category);
+        profile.setAnnualLeaveBasis("Khởi tạo khi tiếp nhận nhân sự (ngày vào làm " + effectiveStart + ")");
+        profile.setAnnualLeaveVerifiedBy(actorId);
+        profile.setAnnualLeaveVerifiedAt(now);
+        employmentProfileRepository.save(profile);
+
+        int currentYear = LocalDate.now().getYear();
+        if (effectiveStart.getYear() > currentYear
+                || periodRepository.findByUserIdAndLeaveYear(userId, currentYear).isPresent()) {
+            return false;
+        }
+
+        int qualifyingMonths = computeQualifyingMonthsForYear(effectiveStart, profile.getEndDate(), currentYear);
+        StatutorySnapshot snap = computeStatutorySnapshot(effectiveStart, profile.getEndDate(), category,
+                currentYear, qualifyingMonths);
+        int finalGrantedDays = overrideAnnualLeaveDays != null ? overrideAnnualLeaveDays : snap.roundedDays();
+        String basis = overrideAnnualLeaveDays != null && !Objects.equals(overrideAnnualLeaveDays, snap.roundedDays())
+                ? "Khởi tạo khi tiếp nhận (HR nhập " + overrideAnnualLeaveDays + " ngày; hệ thống tham khảo "
+                    + snap.roundedDays() + " ngày)"
+                : "Tự động khởi tạo khi tiếp nhận nhân sự";
+
+        AnnualLeavePeriod period = new AnnualLeavePeriod();
+        period.setUserId(userId);
+        period.setLeaveYear(currentYear);
+        applyStatutoryCertification(period, profile, snap, qualifyingMonths, finalGrantedDays, basis, actorId, now);
+        periodRepository.save(period);
+        return true;
+    }
+
+    /** Khởi tạo bù kỳ phép năm cho các nhân sự chính thức đang hoạt động nhưng chưa có bản ghi của năm. */
+    public int initializeMissingForYear(int year, Set<Long> allowedUserIds, Long actorId) {
+        LocalDate yearStart = LocalDate.of(year, 1, 1);
+        LocalDate yearEnd = LocalDate.of(year, 12, 31);
+        LocalDateTime now = LocalDateTime.now();
+        int initializedCount = 0;
+
+        for (User user : userRepository.findAll()) {
+            if (user.getStatus() != AccountStatus.ACTIVE) continue;
+            if (allowedUserIds != null && !allowedUserIds.contains(user.getId())) continue;
+            if (UserRole.INTERN.value().equals(user.getRole())) continue;
+
+            EmploymentProfile profile = employmentProfileRepository.findByUserId(user.getId()).orElse(null);
+            if (profile == null || profile.getEmploymentStatus() == EmploymentStatus.INTERN) continue;
+            if (profile.getStartDate() == null || profile.getStartDate().isAfter(yearEnd)) continue;
+            if (profile.getEndDate() != null && profile.getEndDate().isBefore(yearStart)) continue;
+            if (periodRepository.findByUserIdAndLeaveYear(user.getId(), year).isPresent()) continue;
+
+            if (profile.getAnnualLeaveVerifiedAt() == null
+                    || profile.getAnnualLeaveServiceStartDate() == null
+                    || profile.getAnnualLeaveCategory() == null) {
+                if (profile.getAnnualLeaveServiceStartDate() == null) {
+                    profile.setAnnualLeaveServiceStartDate(profile.getStartDate());
+                }
+                if (profile.getAnnualLeaveCategory() == null
+                        || !isValidAnnualLeaveCategory(profile.getAnnualLeaveCategory())) {
+                    profile.setAnnualLeaveCategory("NORMAL");
+                }
+                profile.setAnnualLeaveBasis("Tự động khởi tạo từ hồ sơ nhân sự (kỳ phép năm " + year + ")");
+                profile.setAnnualLeaveVerifiedBy(actorId);
+                profile.setAnnualLeaveVerifiedAt(now);
+                employmentProfileRepository.save(profile);
+            }
+
+            LocalDate serviceStart = profile.getAnnualLeaveServiceStartDate();
+            if (serviceStart.isAfter(yearEnd)) continue;
+
+            int qualifyingMonths = computeQualifyingMonthsForYear(serviceStart, profile.getEndDate(), year);
+            StatutorySnapshot snap = computeStatutorySnapshot(serviceStart, profile.getEndDate(),
+                    profile.getAnnualLeaveCategory(), year, qualifyingMonths);
+            String basis = "Tự động khởi tạo kỳ phép năm " + year;
+
+            AnnualLeavePeriod period = new AnnualLeavePeriod();
+            period.setUserId(user.getId());
+            period.setLeaveYear(year);
+            applyStatutoryCertification(period, profile, snap, qualifyingMonths, snap.roundedDays(), basis, actorId, now);
+            periodRepository.save(period);
+            initializedCount++;
+        }
+        return initializedCount;
+    }
+
+    /** Trả bảng tổng quan quyền phép năm của toàn bộ nhân sự trong phạm vi quản lý. */
+    public List<EmployeeAnnualLeaveOverview> listOverview(int year, Set<Long> allowedUserIds) {
+        Map<Long, AnnualLeavePeriod> periodsByUser = new HashMap<>();
+        for (AnnualLeavePeriod p : periodRepository.findByLeaveYear(year)) {
+            periodsByUser.put(p.getUserId(), p);
+        }
+
+        return userRepository.findAll().stream()
+                .filter(u -> u.getStatus() == AccountStatus.ACTIVE)
+                .filter(u -> allowedUserIds == null || allowedUserIds.contains(u.getId()))
+                .sorted(Comparator.comparing(u -> u.getFullName() == null ? "" : u.getFullName()))
+                .map(user -> toOverviewRow(user,
+                        employmentProfileRepository.findByUserId(user.getId()).orElse(null),
+                        periodsByUser.get(user.getId()),
+                        year))
+                .toList();
+    }
+
+    /** Cập nhật căn cứ, nhóm quyền phép và số ngày phép năm (cho phép HR điều chỉnh theo thỏa thuận). */
+    public EmployeeAnnualLeaveOverview upsertEmployeeAnnualLeave(
+            Long userId, int year, LocalDate serviceStartDate, String category,
+            int qualifyingMonths, Integer grantedDaysOverride, int carryoverDays,
+            int adjustmentDays, Integer verifiedLegacyRemainingDays, String basis, Long actorId) {
+        LocalDate today = LocalDate.now();
+        if (year < 2000 || year > today.getYear() || qualifyingMonths < 0 || qualifyingMonths > 12
+                || basis == null || basis.isBlank() || basis.length() > 500) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Năm, số tháng đủ điều kiện hoặc căn cứ chỉnh sửa không hợp lệ");
+        }
+        if (grantedDaysOverride != null && (grantedDaysOverride < 0 || grantedDaysOverride > 366)) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Số ngày phép cấp trong năm không hợp lệ (0–366)");
+        }
+        if (carryoverDays < 0 || carryoverDays > 366 || adjustmentDays < -366 || adjustmentDays > 366) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Số ngày phép tồn hoặc điều chỉnh không hợp lệ");
+        }
+
+        verifyEntitlementProfile(userId, serviceStartDate, category, basis, actorId);
+        EmploymentProfile profile = employmentProfileRepository.findByUserId(userId)
+                .orElseThrow(() -> new AppException(ErrorCode.VALIDATION_FAILED,
+                        "Chưa có hồ sơ làm việc để xác minh quyền phép năm"));
+        if (serviceStartDate.isAfter(LocalDate.of(year, 12, 31))
+                || (profile.getEndDate() != null && profile.getEndDate().isBefore(LocalDate.of(year, 1, 1)))) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Năm cấp phép nằm ngoài khoảng làm việc đã xác minh");
+        }
+
+        StatutorySnapshot snap = computeStatutorySnapshot(serviceStartDate, profile.getEndDate(),
+                profile.getAnnualLeaveCategory(), year, qualifyingMonths);
+        AnnualLeavePeriod period = periodRepository.findByUserIdAndLeaveYear(userId, year).orElseGet(() -> {
+            AnnualLeavePeriod created = new AnnualLeavePeriod();
+            created.setUserId(userId);
+            created.setLeaveYear(year);
+            return created;
+        });
+
+        boolean migratedPeriod = period.getLegacyUnverifiedOpeningDays() != null;
+        if (migratedPeriod && (verifiedLegacyRemainingDays == null
+                || verifiedLegacyRemainingDays < 0 || verifiedLegacyRemainingDays > 366)) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Cần xác minh số ngày phép còn lại tại thời điểm chuyển đổi dữ liệu");
+        }
+        if (!migratedPeriod && verifiedLegacyRemainingDays != null) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Kỳ phép mới không có số dư chuyển đổi cần xác minh");
+        }
+
+        int opening = migratedPeriod ? verifiedLegacyRemainingDays : period.getOpeningDays();
+        int finalGrant = grantedDaysOverride != null ? grantedDaysOverride
+                : (migratedPeriod ? period.getGrantedDays() : snap.roundedDays());
+        long reserved = dayRepository.countReservedAnnualDays(userId, year, null);
+        if ((long) opening + finalGrant + carryoverDays + adjustmentDays < reserved) {
+            throw new AppException(ErrorCode.INSUFFICIENT_LEAVE_BALANCE,
+                    "Quỹ phép sau chỉnh sửa thấp hơn số ngày đã dùng hoặc đang giữ chỗ");
+        }
+
+        if (migratedPeriod) {
+            period.setOpeningDays(opening);
+            period.setLegacyOpeningVerified(true);
+        }
+        period.setCarryoverDays(carryoverDays);
+        period.setAdjustmentDays(adjustmentDays);
+        applyStatutoryCertification(period, profile, snap, qualifyingMonths, finalGrant, basis.trim(), actorId,
+                LocalDateTime.now());
+        periodRepository.save(period);
+
+        return listOverview(year, Set.of(userId)).stream()
+                .findFirst()
+                .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
+    }
 
     public EntitlementProfile entitlementProfile(Long userId) {
         EmploymentProfile profile = employmentProfileRepository.findByUserId(userId)
@@ -361,5 +586,132 @@ public class AnnualLeaveService {
             throw new AppException(ErrorCode.VALIDATION_FAILED,
                     "Hồ sơ thâm niên hoặc nhóm quyền đã đổi; cần xác nhận lại định mức phép năm");
         }
+    }
+
+    private EmployeeAnnualLeaveOverview toOverviewRow(User user, EmploymentProfile profile,
+                                                      AnnualLeavePeriod period, int year) {
+        long reserved = dayRepository.countReservedAnnualDays(user.getId(), year, null);
+        boolean isIntern = UserRole.INTERN.value().equals(user.getRole())
+                || (profile != null && profile.getEmploymentStatus() == EmploymentStatus.INTERN);
+
+        String status;
+        if (period != null && period.getEntitlementCertifiedAt() != null) {
+            status = "CERTIFIED";
+        } else if (period != null && period.getLegacyUnverifiedOpeningDays() != null
+                && !Boolean.TRUE.equals(period.getLegacyOpeningVerified())) {
+            status = "PENDING_LEGACY";
+        } else if (isIntern) {
+            status = "NOT_APPLICABLE";
+        } else {
+            status = "UNINITIALIZED";
+        }
+
+        String basis = period != null ? period.getEntitlementBasis() : null;
+        boolean autoInitialized = basis != null && basis.startsWith("Tự động khởi tạo");
+        String deptName = user.getDepartmentEntity() != null
+                ? user.getDepartmentEntity().getDepartmentName()
+                : user.getDepartment();
+        String jobTitleName = user.getJobTitleEntity() != null
+                ? user.getJobTitleEntity().getTitleName()
+                : user.getJobTitle();
+        int totalDays = period != null ? period.totalDays() : 0;
+
+        return new EmployeeAnnualLeaveOverview(
+                user.getId(),
+                user.getEmployeeCode(),
+                user.getFullName(),
+                deptName,
+                jobTitleName,
+                user.getRole(),
+                profile != null && profile.getEmploymentStatus() != null ? profile.getEmploymentStatus().name() : null,
+                profile != null ? profile.getStartDate() : null,
+                profile != null ? profile.getAnnualLeaveServiceStartDate() : null,
+                profile != null ? profile.getAnnualLeaveCategory() : null,
+                profile != null ? profile.getAnnualLeaveVerifiedAt() : null,
+                profile != null ? profile.getAnnualLeaveBasis() : null,
+                year,
+                period != null && period.getQualifyingMonths() != null ? period.getQualifyingMonths() : 0,
+                period != null && period.getStatutoryBaseDays() != null ? period.getStatutoryBaseDays() : 0,
+                period != null && period.getStatutorySeniorityDays() != null ? period.getStatutorySeniorityDays() : 0,
+                period != null && period.getStatutoryRoundedDays() != null ? period.getStatutoryRoundedDays() : 0,
+                period != null ? period.getGrantedDays() : 0,
+                period != null ? period.getOpeningDays() : 0,
+                period != null ? period.getCarryoverDays() : 0,
+                period != null ? period.getAdjustmentDays() : 0,
+                totalDays,
+                reserved,
+                totalDays - reserved,
+                period != null ? period.getLegacyUnverifiedOpeningDays() : null,
+                period != null && Boolean.TRUE.equals(period.getLegacyOpeningVerified()),
+                period != null ? period.getEntitlementCertifiedAt() : null,
+                basis,
+                autoInitialized,
+                status
+        );
+    }
+
+    private int computeQualifyingMonthsForYear(LocalDate serviceStart, LocalDate endDate, int year) {
+        LocalDate yearEnd = LocalDate.of(year, 12, 31);
+        int monthsFromStart = calculateFirstYearQualifyingMonths(serviceStart, year);
+        if (monthsFromStart == 0 || endDate == null || !endDate.isBefore(yearEnd)) {
+            return monthsFromStart;
+        }
+        LocalDate yearStart = LocalDate.of(year, 1, 1);
+        if (endDate.isBefore(yearStart)) {
+            return 0;
+        }
+        int endMonth = endDate.getDayOfMonth() >= 15 ? endDate.getMonthValue() : endDate.getMonthValue() - 1;
+        int startMonth = serviceStart.getYear() < year
+                ? 1
+                : (serviceStart.getDayOfMonth() <= 15 ? serviceStart.getMonthValue() : serviceStart.getMonthValue() + 1);
+        return Math.max(0, Math.min(monthsFromStart, endMonth - startMonth + 1));
+    }
+
+    private StatutorySnapshot computeStatutorySnapshot(LocalDate start, LocalDate endDate, String category,
+                                                       int year, int qualifyingMonths) {
+        LocalDate today = LocalDate.now();
+        LocalDate cutoff = LocalDate.of(year, 12, 31);
+        if (cutoff.isAfter(today)) {
+            cutoff = today;
+        }
+        if (endDate != null && endDate.isBefore(cutoff)) {
+            cutoff = endDate;
+        }
+        int base = categoryDays(category);
+        int bonus = cutoff.isBefore(start) ? 0 : Math.toIntExact(ChronoUnit.YEARS.between(start, cutoff) / 5);
+        BigDecimal exact = BigDecimal.valueOf(base + bonus)
+                .multiply(BigDecimal.valueOf(qualifyingMonths))
+                .divide(BigDecimal.valueOf(12), 4, RoundingMode.HALF_UP);
+        int wholeDays = exact.setScale(0, RoundingMode.CEILING).intValueExact();
+        return new StatutorySnapshot(base, bonus, exact, wholeDays);
+    }
+
+    private void applyStatutoryCertification(AnnualLeavePeriod period, EmploymentProfile profile,
+                                             StatutorySnapshot snap, int qualifyingMonths, int grantedDays,
+                                             String basis, Long actorId, LocalDateTime certifiedAt) {
+        period.setGrantedDays(grantedDays);
+        period.setQualifyingMonths(qualifyingMonths);
+        period.setStatutoryExactDays(snap.exactDays());
+        period.setStatutoryRoundedDays(snap.roundedDays());
+        period.setStatutoryBaseDays(snap.baseDays());
+        period.setStatutorySeniorityDays(snap.seniorityDays());
+        period.setEntitlementBasis(basis);
+        period.setEntitlementCertifiedBy(actorId);
+        period.setEntitlementCertifiedAt(certifiedAt);
+        period.setEntitlementCategory(profile.getAnnualLeaveCategory());
+        period.setEntitlementServiceStartDate(profile.getAnnualLeaveServiceStartDate());
+        period.setSourceNote(basis);
+    }
+
+    private String normalizeAnnualLeaveCategory(String category) {
+        if (category == null || category.isBlank()) {
+            return "NORMAL";
+        }
+        String trimmed = category.trim();
+        return isValidAnnualLeaveCategory(trimmed) ? trimmed : "NORMAL";
+    }
+
+    private boolean isValidAnnualLeaveCategory(String category) {
+        return Set.of("NORMAL", "MINOR_OR_DISABLED_OR_HAZARDOUS", "ESPECIALLY_HAZARDOUS").contains(category);
     }
 }

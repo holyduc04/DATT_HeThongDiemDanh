@@ -221,6 +221,8 @@ public class SecurityConfig {
                         .hasAnyAuthority("leave:submit", "leave:submit_own")
                         .requestMatchers(HttpMethod.PUT, "/api/v1/leaves/annual-balance/**")
                         .hasAuthority("leave:policy_manage")
+                        .requestMatchers("/api/v1/leaves/annual-entitlement/**")
+                        .hasAuthority("leave:policy_manage")
                         .requestMatchers(HttpMethod.POST, "/api/v1/leaves/overtime-policies")
                         .hasAuthority("leave:policy_manage")
                         .requestMatchers(HttpMethod.GET, "/api/v1/leaves/overtime-policies")
