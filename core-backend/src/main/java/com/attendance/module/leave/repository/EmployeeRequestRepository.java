@@ -63,5 +63,7 @@ public interface EmployeeRequestRepository extends JpaRepository<EmployeeRequest
     boolean existsByRequestTypeAndAttendanceIdAndStatus(
             EmployeeRequestType requestType, Long attendanceId, ApprovalStatus status);
 
+    boolean existsByAttendanceId(Long attendanceId);
+
     void deleteByUserId(Long userId);
 }

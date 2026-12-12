@@ -6,6 +6,7 @@ import com.attendance.exception.AppException;
 import com.attendance.module.payroll.model.SalaryAdvance;
 
 import com.attendance.module.system.dto.ApiResponse;
+import com.attendance.module.system.dto.RequestCancellationReason;
 import com.attendance.module.payroll.dto.SalaryAdvanceRequestDTO;
 import com.attendance.module.payroll.dto.SalaryAdvanceResponseDTO;
 import com.attendance.module.payroll.dto.RejectSalaryAdvanceRequest;
@@ -118,6 +119,17 @@ public class SalaryAdvanceController {
         User currentUser = authenticatedUserService.getCurrentUser();
         SalaryAdvanceResponseDTO rejected = salaryAdvanceService.rejectAdvance(id, currentUser, request.reason());
         return ResponseEntity.ok(ApiResponse.success("Đã từ chối đơn tạm ứng!", rejected));
+    }
+
+    @PutMapping("/{id}/cancel")
+    @PreAuthorize("hasAnyAuthority('salary-advance:submit_own', 'salary-advance:create_for_employee')")
+    public ResponseEntity<ApiResponse<SalaryAdvanceResponseDTO>> cancelAdvance(
+            @PathVariable Long id,
+            @RequestBody(required = false) RequestCancellationReason body) {
+        User currentUser = authenticatedUserService.getCurrentUser();
+        String reason = body != null ? body.normalizedReason() : null;
+        SalaryAdvanceResponseDTO cancelled = salaryAdvanceService.cancelAdvance(id, currentUser, reason);
+        return ResponseEntity.ok(ApiResponse.success("Đã thu hồi yêu cầu tạm ứng lương!", cancelled));
     }
 
     @PostMapping("/{id}/disburse")

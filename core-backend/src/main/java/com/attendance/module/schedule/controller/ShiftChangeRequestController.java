@@ -14,6 +14,7 @@ import com.attendance.module.leave.model.EmployeeRequest;
 import com.attendance.module.leave.model.EmployeeRequestPayload;
 import com.attendance.module.leave.repository.ApprovalDecisionRepository;
 import com.attendance.module.leave.repository.EmployeeRequestRepository;
+import com.attendance.module.leave.service.RequestWithdrawalService;
 import com.attendance.module.schedule.dto.ShiftChangeRequestDTO;
 import com.attendance.module.schedule.dto.SubmitShiftChangeRequest;
 import com.attendance.module.schedule.model.Shift;
@@ -22,6 +23,7 @@ import com.attendance.module.schedule.repository.ShiftRepository;
 import com.attendance.module.schedule.repository.UserShiftScheduleRepository;
 import com.attendance.module.schedule.service.DepartmentScheduleService;
 import com.attendance.module.system.dto.ApiResponse;
+import com.attendance.module.system.dto.RequestCancellationReason;
 import com.attendance.module.system.dto.RequestRejectionReason;
 import com.attendance.module.system.service.AuditLogService;
 import com.attendance.module.system.service.IdempotencyService;
@@ -56,6 +58,7 @@ public class ShiftChangeRequestController {
     private final IdempotencyService idempotencyService;
     private final DepartmentScheduleService departmentScheduleService;
     private final TimesheetRequestGateService requestGate;
+    private final RequestWithdrawalService requestWithdrawalService;
     private final jakarta.persistence.EntityManager entityManager;
 
     // 1. Nộp đơn xin đổi ca (Áp dụng Idempotency Key & In-Memory Quota Check chống quá tải định biên)
@@ -437,6 +440,16 @@ public class ShiftChangeRequestController {
                 ApprovalStatus.REJECTED.value() + ": " + rejectionReason);
 
         return ResponseEntity.ok(ApiResponse.success("Đã từ chối đơn xin đổi ca!", ShiftChangeRequestDTO.fromEntity(request)));
+    }
+
+    @PutMapping("/{id}/cancel")
+    public ResponseEntity<ApiResponse<ShiftChangeRequestDTO>> cancelShiftRequest(
+            @PathVariable Long id,
+            @RequestBody(required = false) RequestCancellationReason body) {
+        User actor = authenticatedUserService.getCurrentUser();
+        String reason = body != null ? body.normalizedReason() : null;
+        ShiftChangeRequestDTO cancelled = requestWithdrawalService.cancelShiftChange(id, actor, reason);
+        return ResponseEntity.ok(ApiResponse.success("Đã thu hồi đơn xin đổi ca!", cancelled));
     }
 
     private void assertNoPendingSwap(Long userId, Long shiftId, Date date) {

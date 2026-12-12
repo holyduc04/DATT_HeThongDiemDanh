@@ -1,3 +1,10 @@
+2026-12-12 ; Documentation - Ghi nhận `IL-126` (Chatbot lương cơ bản vs thực nhận) và `IL-127` (thiếu API thu hồi đơn đã gửi)
+
+#### Mô tả:
+- Ghi nhận vào `.agent/ISSUE_LOOP/issue-log.md` kết quả đối chiếu tĩnh mã nguồn cho `IL-126` (`AttributeKey`, `PayrollDomainAttributeProvider`, `PayrollQueryTool`) và `IL-127` (`ShiftChangeRequestController`, `CorrectionController`, `SalaryAdvanceController`, `RemoteCheckInController`, `ActionType`, `ChatbotActionController`); chưa thay đổi code runtime.
+
+---
+
 2026-12-12 ; Fix - Lưu `bank_transaction_id` cấp lệnh chi sau khi đối soát thành công
 
 #### Mô tả:

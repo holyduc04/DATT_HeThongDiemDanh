@@ -20,8 +20,10 @@ import com.attendance.module.leave.model.EmployeeRequest;
 import com.attendance.module.leave.model.EmployeeRequestPayload;
 import com.attendance.module.leave.repository.ApprovalDecisionRepository;
 import com.attendance.module.leave.repository.EmployeeRequestRepository;
+import com.attendance.module.leave.service.RequestWithdrawalService;
 import com.attendance.module.schedule.model.Shift;
 import com.attendance.module.system.dto.ApiResponse;
+import com.attendance.module.system.dto.RequestCancellationReason;
 import com.attendance.module.system.dto.RequestRejectionReason;
 import com.attendance.module.system.model.AuditLog;
 import com.attendance.module.system.repository.AuditLogRepository;
@@ -52,6 +54,7 @@ public class CorrectionController {
     private final DataScopeService dataScopeService;
     private final TimesheetRequestGateService requestGate;
     private final LateRequestIntakeService lateRequestIntakeService;
+    private final RequestWithdrawalService requestWithdrawalService;
     private final jakarta.persistence.EntityManager entityManager;
 
     @PostMapping("/submit")
@@ -314,6 +317,16 @@ public class CorrectionController {
         }
 
         return ApiResponse.success("Đã từ chối yêu cầu sửa công!", null);
+    }
+
+    @PutMapping("/{id}/cancel")
+    public ApiResponse<AttendanceCorrectionResponseDTO> cancelCorrection(
+            @PathVariable("id") Long correctionId,
+            @RequestBody(required = false) RequestCancellationReason body) {
+        User actor = authenticatedUserService.getCurrentUser();
+        String reason = body != null ? body.normalizedReason() : null;
+        return ApiResponse.success("Đã thu hồi yêu cầu giải trình chấm công!",
+                requestWithdrawalService.cancelAttendanceCorrection(correctionId, actor, reason));
     }
 
     @GetMapping("/my-requests")

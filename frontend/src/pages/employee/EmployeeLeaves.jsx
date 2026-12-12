@@ -267,6 +267,50 @@ export const EmployeeLeaves = () => {
     }
   };
 
+  const cancelShiftChangeRequest = (sc) => {
+    modal.confirm({
+      title: 'Thu hồi đơn đổi ca',
+      content: `Bạn có chắc muốn thu hồi đơn đổi ca ngày ${sc.targetDate} không?`,
+      okText: 'Thu hồi đơn',
+      okType: 'danger',
+      cancelText: 'Đóng',
+      async onOk() {
+        setSubmitting(true);
+        try {
+          await leaveApi.cancelShiftChange(sc.id);
+          message.success('Đã thu hồi đơn đổi ca.');
+          await loadData();
+        } catch (err) {
+          message.error(getErrorMessage(err, 'Không thể thu hồi đơn đổi ca này.'));
+        } finally {
+          setSubmitting(false);
+        }
+      },
+    });
+  };
+
+  const cancelCorrectionRequest = (c) => {
+    modal.confirm({
+      title: 'Thu hồi đơn giải trình chấm công',
+      content: 'Bạn có chắc muốn thu hồi đơn giải trình chấm công đang chờ duyệt này không?',
+      okText: 'Thu hồi đơn',
+      okType: 'danger',
+      cancelText: 'Đóng',
+      async onOk() {
+        setSubmitting(true);
+        try {
+          await leaveApi.cancelCorrection(c.id);
+          message.success('Đã thu hồi đơn giải trình chấm công.');
+          await loadData();
+        } catch (err) {
+          message.error(getErrorMessage(err, 'Không thể thu hồi đơn giải trình này.'));
+        } finally {
+          setSubmitting(false);
+        }
+      },
+    });
+  };
+
   const confirmUnpaidLeave = (leave) => {
     const isAnnualExcess = leave.payPolicy === 'NGHI_PHEP';
     const action = isAnnualExcess ? leaveApi.acceptUnpaidExcess : leaveApi.acceptUnpaidLeave;
@@ -594,13 +638,22 @@ export const EmployeeLeaves = () => {
                               </div>}
                             </td>
                             <td className="py-3 px-2 sm:px-3 text-center whitespace-nowrap">{getStatusBadge(sc.status)}</td>
-                            <td className="py-3 px-2 sm:px-3 text-right min-w-0 text-slate-500 max-w-[140px]" title={sc.rejectionReason || ''}>
-                              {canAcceptShiftChange && Number(sc.targetUserId) === Number(user?.id) && !sc.peerAccepted && sc.status === 'PENDING' ?
-                                <div className="flex flex-wrap justify-end gap-1">
-                                  <button type="button" disabled={submitting} onClick={() => acceptShiftChange(sc.id)} className="rounded-lg border border-indigo-300 px-2 py-1 font-medium text-indigo-700 disabled:opacity-50">Đồng ý</button>
-                                  <button type="button" disabled={submitting} onClick={() => setPeerRejectId(sc.id)} className="rounded-lg border border-rose-300 px-2 py-1 font-medium text-rose-700 disabled:opacity-50">Từ chối</button>
-                                </div> :
-                                (sc.rejectionReason || (sc.targetUserId && !sc.peerAccepted && sc.status === 'PENDING' ? 'Chờ đồng nghiệp xác nhận' : '—'))}
+                            <td className="py-3 px-2 sm:px-3 text-right min-w-0 text-slate-500 max-w-[160px]" title={sc.rejectionReason || ''}>
+                              <div className="flex flex-wrap justify-end items-center gap-1.5">
+                                {canAcceptShiftChange && Number(sc.targetUserId) === Number(user?.id) && !sc.peerAccepted && sc.status === 'PENDING' && (
+                                  <>
+                                    <button type="button" disabled={submitting} onClick={() => acceptShiftChange(sc.id)} className="rounded-lg border border-indigo-300 px-2 py-1 font-medium text-indigo-700 disabled:opacity-50">Đồng ý</button>
+                                    <button type="button" disabled={submitting} onClick={() => setPeerRejectId(sc.id)} className="rounded-lg border border-rose-300 px-2 py-1 font-medium text-rose-700 disabled:opacity-50">Từ chối</button>
+                                  </>
+                                )}
+                                {canSubmitShiftChange && Number(sc.userId) === Number(user?.id) && sc.status === 'PENDING' && (
+                                  <button type="button" disabled={submitting} onClick={() => cancelShiftChangeRequest(sc)} className="rounded-lg border border-rose-300 px-2 py-1 font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-50">Thu hồi</button>
+                                )}
+                                {!((canAcceptShiftChange && Number(sc.targetUserId) === Number(user?.id) && !sc.peerAccepted && sc.status === 'PENDING')
+                                  || (canSubmitShiftChange && Number(sc.userId) === Number(user?.id) && sc.status === 'PENDING')) && (
+                                  <span>{sc.rejectionReason || (sc.targetUserId && !sc.peerAccepted && sc.status === 'PENDING' ? 'Chờ đồng nghiệp xác nhận' : '—')}</span>
+                                )}
+                              </div>
                             </td>
                           </tr>
                         ))
@@ -618,16 +671,17 @@ export const EmployeeLeaves = () => {
                   <table className="w-full text-left text-xs">
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase tracking-wider text-[11px] font-semibold">
-                        <th className="w-[22%] py-3 px-2 sm:px-3 whitespace-nowrap">Check-in đề xuất</th>
-                        <th className="w-[22%] py-3 px-2 sm:px-3 whitespace-nowrap">Check-out đề xuất</th>
-                        <th className="w-[31%] py-3 px-2 sm:px-3 whitespace-nowrap">Lý do giải trình</th>
-                        <th className="w-[10%] py-3 px-2 sm:px-3 text-center whitespace-nowrap">Trạng thái</th>
+                        <th className="w-[20%] py-3 px-2 sm:px-3 whitespace-nowrap">Check-in đề xuất</th>
+                        <th className="w-[20%] py-3 px-2 sm:px-3 whitespace-nowrap">Check-out đề xuất</th>
+                        <th className="w-[30%] py-3 px-2 sm:px-3 whitespace-nowrap">Lý do giải trình</th>
+                        <th className="w-[15%] py-3 px-2 sm:px-3 text-center whitespace-nowrap">Trạng thái</th>
+                        <th className="w-[15%] py-3 px-2 sm:px-3 text-right whitespace-nowrap">Thao tác</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {loading && corrections.length === 0 ? (
                         <tr>
-                          <td colSpan={4} className="py-6 text-center text-slate-400">
+                          <td colSpan={5} className="py-6 text-center text-slate-400">
                             <span className="inline-flex items-center gap-2">
                               <RefreshCw size={14} className="animate-spin" /> Đang tải đơn giải trình...
                             </span>
@@ -635,7 +689,7 @@ export const EmployeeLeaves = () => {
                         </tr>
                       ) : corrections.length === 0 ? (
                         <tr>
-                          <td colSpan={4} className="py-6 text-center text-slate-400">
+                          <td colSpan={5} className="py-6 text-center text-slate-400">
                             {loadError ? 'Không tải được đơn giải trình. Vui lòng thử lại.' : 'Chưa có đơn giải trình nào.'}
                           </td>
                         </tr>
@@ -647,6 +701,13 @@ export const EmployeeLeaves = () => {
                             <td className="py-3 px-2 sm:px-3 min-w-0 text-slate-700 truncate max-w-[260px]" title={c.reason}>{c.reason}</td>
                             <td className="py-3 px-2 sm:px-3 text-center">{getStatusBadge(c.status)}
                               {c.rejectionReason && <div className="mt-1 max-w-[180px] text-rose-700" title={c.rejectionReason}>{c.rejectionReason}</div>}
+                            </td>
+                            <td className="py-3 px-2 sm:px-3 text-right whitespace-nowrap">
+                              {canSubmitCorrection && c.status === 'PENDING' ? (
+                                <button type="button" disabled={submitting} onClick={() => cancelCorrectionRequest(c)} className="rounded-lg border border-rose-300 px-2 py-1 font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-50">Thu hồi</button>
+                              ) : (
+                                <span className="text-slate-400">—</span>
+                              )}
                             </td>
                           </tr>
                         ))

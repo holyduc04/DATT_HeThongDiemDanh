@@ -29,6 +29,7 @@ import com.attendance.module.leave.model.EmployeeRequest;
 import com.attendance.module.leave.model.EmployeeRequestPayload;
 import com.attendance.module.leave.repository.ApprovalDecisionRepository;
 import com.attendance.module.leave.repository.EmployeeRequestRepository;
+import com.attendance.module.leave.service.RequestWithdrawalService;
 import com.attendance.module.leave.service.AnnualLeaveService;
 import com.attendance.module.leave.service.LeaveAttendanceEffectService;
 import com.attendance.module.leave.service.OvertimePolicyService;
@@ -126,6 +127,7 @@ public class SelfServiceRequestValidationTest {
                     dataScopeService,
                     requestGate,
                     lateRequestIntakeService,
+                    mock(RequestWithdrawalService.class),
                     entityManager
             );
             when(authenticatedUserService.getCurrentUser()).thenReturn(currentUser);
@@ -341,6 +343,7 @@ public class SelfServiceRequestValidationTest {
                     dataScopeService,
                     attendanceStateFactory,
                     requestGate,
+                    mock(RequestWithdrawalService.class),
                     entityManager
             );
             when(authenticatedUserService.getCurrentUser()).thenReturn(currentUser);
@@ -498,6 +501,7 @@ public class SelfServiceRequestValidationTest {
                     idempotencyService,
                     departmentScheduleService,
                     requestGate,
+                    mock(RequestWithdrawalService.class),
                     entityManager
             );
             when(dataScopeService.currentTenantId()).thenReturn(1L);

@@ -45,7 +45,7 @@ public class GenericActionNluService {
     }
 
     private static final Pattern ACTION_SIGNAL_PATTERN = Pattern.compile(
-            "(?iu).*(?:(?:tạo|lập|làm|nộp|gửi).*?đơn|xin nghỉ|nghỉ phép|nghỉ ốm|nghỉ việc|đổi ca|chuyển ca|đăng ký|xếp ca|giải trình|quên chấm công|điều chỉnh lương|khiếu nại lương|đặt lịch|hẹn gặp|book lịch|tạo giúp|lập giúp|làm giúp|kích hoạt|muốn\\s+(?:tạo|làm|lập|nộp|gửi|đăng ký|đặt|kích hoạt|xin)).*"
+            "(?iu).*(?:(?:tạo|lập|làm|nộp|gửi|thu hồi|rút lại|rút|hủy|huỷ).*?đơn|(?:thu hồi|rút lại|hủy|huỷ)\\s+(?:yêu cầu|xin nghỉ|nghỉ phép|tăng ca|đổi ca|giải trình|tạm ứng|chấm công từ xa|điểm danh từ xa)|xin nghỉ|nghỉ phép|nghỉ ốm|nghỉ việc|đổi ca|chuyển ca|đăng ký|xếp ca|giải trình|quên chấm công|điều chỉnh lương|khiếu nại lương|đặt lịch|hẹn gặp|book lịch|tạo giúp|lập giúp|làm giúp|kích hoạt|muốn\\s+(?:tạo|làm|lập|nộp|gửi|đăng ký|đặt|kích hoạt|xin|thu hồi|hủy|huỷ|rút)).*"
     );
 
     private static final Pattern POLICY_ONLY_PATTERN = Pattern.compile(
@@ -271,6 +271,9 @@ public class GenericActionNluService {
     }
 
     private ActionContract findBestContractMatch(String lower) {
+        if (lower.matches("(?iu).*(?:thu hồi|rút lại|rút\\s+đơn|hủy\\s+đơn|huỷ\\s+đơn|hủy\\s+yêu\\s+cầu|huỷ\\s+yêu\\s+cầu).*")) {
+            return actionRegistry.getContractByName("CANCEL_SUBMITTED_REQUEST").orElse(null);
+        }
         if (lower.contains("đổi ca") || lower.contains("chuyển ca") || lower.contains("đăng ký ca") || lower.contains("xếp ca")) {
             return actionRegistry.getContractByName("CREATE_SHIFT_CHANGE_REQUEST").orElse(null);
         }
@@ -313,12 +316,29 @@ public class GenericActionNluService {
                 case TEXT -> {
                     if ("reason".equals(def.key()) && isReasonInput(message)) {
                         slots.put(def.key(), extractReason(message));
+                    } else if ("targetKind".equals(def.key())) {
+                        String inferredKind = inferTargetKindFromMessage(message);
+                        if (inferredKind != null) {
+                            slots.put(def.key(), inferredKind);
+                        }
                     }
                 }
                 default -> { }
             }
         }
         return slots;
+    }
+
+    private String inferTargetKindFromMessage(String message) {
+        if (message == null || message.isBlank()) return null;
+        String lower = message.toLowerCase();
+        if (lower.contains("tạm ứng") || lower.contains("ứng lương")) return "SALARY_ADVANCE";
+        if (lower.contains("từ xa") || lower.contains("remote")) return "REMOTE_CHECKIN";
+        if (lower.contains("giải trình") || lower.contains("sửa công")) return "ATTENDANCE_CORRECTION";
+        if (lower.contains("đổi ca") || lower.contains("chuyển ca") || lower.contains("đăng ký ca")) return "SHIFT_CHANGE";
+        if (lower.contains("tăng ca") || lower.contains("làm thêm") || lower.matches(".*\\bot\\b.*")) return "OVERTIME";
+        if (lower.contains("nghỉ")) return "LEAVE";
+        return null;
     }
 
     private List<LocalDate> extractExplicitDates(String message) {

@@ -120,38 +120,61 @@ public class ChatbotQuerySupport {
         };
     }
 
+    private static final Set<String> PAYROLL_READ_EQUIVALENTS = Set.of(
+            "payroll:read",
+            "payroll:read_all",
+            "payroll:calculate",
+            "payroll:verify",
+            "payroll:hr_confirm",
+            "payroll:approve",
+            "contract:salary_read",
+            "contract:salary_propose",
+            "salary:change_approve"
+    );
+
     public boolean canAccessPrivateUser(Long targetUserId, User currentUser, String permission) {
         if (currentUser == null || targetUserId == null) return false;
         if (Objects.equals(targetUserId, currentUser.getId())) return true;
-        if (dataScopeService != null) {
-            if ( dataScopeService.canAccessUser(targetUserId, permission)) {
+        if ("payroll:read".equals(permission)) {
+            return canAccessPrivateUserAny(targetUserId, currentUser, PAYROLL_READ_EQUIVALENTS.toArray(String[]::new));
+        }
+        if (dataScopeService != null && permission != null && !permission.isBlank()) {
+            return dataScopeService.canAccessUser(targetUserId, permission);
+        }
+        return false;
+    }
+
+    public boolean canAccessPrivateUserAny(Long targetUserId, User currentUser, String... permissions) {
+        if (currentUser == null || targetUserId == null) return false;
+        if (Objects.equals(targetUserId, currentUser.getId())) return true;
+        if (dataScopeService == null || permissions == null) return false;
+        for (String permission : permissions) {
+            if (permission != null && !permission.isBlank() && dataScopeService.canAccessUser(targetUserId, permission)) {
                 return true;
             }
         }
-        return "ROLE_ADMIN".equalsIgnoreCase(currentUser.getRole()) || "ROLE_HR".equalsIgnoreCase(currentUser.getRole());
+        return false;
     }
 
     public boolean canAccessDepartment(Long departmentId, User currentUser, String permission) {
         if (currentUser == null || departmentId == null) return false;
-        if (dataScopeService != null && dataScopeService.canAccessDepartment(departmentId, permission)) {
-            return true;
+        if (dataScopeService != null && permission != null && !permission.isBlank()) {
+            return dataScopeService.canAccessDepartment(departmentId, permission);
         }
-        return "ROLE_ADMIN".equalsIgnoreCase(currentUser.getRole()) || "ROLE_HR".equalsIgnoreCase(currentUser.getRole());
+        return false;
     }
 
     public boolean canAccessBranch(Long branchId, User currentUser, String permission) {
         if (currentUser == null || branchId == null) return false;
-        if (dataScopeService != null) {
+        if (dataScopeService != null && permission != null && !permission.isBlank()) {
             ResourceContext rc = ResourceContext.builder()
                     .resourceKind("BRANCH")
                     .resourceId(branchId)
                     .branchId(branchId)
                     .build();
-            if (dataScopeService.authorize(permission, rc)) {
-                return true;
-            }
+            return dataScopeService.authorize(permission, rc);
         }
-        return "ROLE_ADMIN".equalsIgnoreCase(currentUser.getRole()) || "ROLE_HR".equalsIgnoreCase(currentUser.getRole());
+        return false;
     }
 
     public List<User> resolveUsersInUnit(Long departmentId, Long branchId) {

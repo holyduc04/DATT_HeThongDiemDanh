@@ -1,5 +1,76 @@
 # Issue Log
 
+## IL-127 — Thiếu các API thu hồi đơn đã gửi trên các phân hệ đơn từ và tác vụ Chatbot
+
+- Status: Open
+- Severity: Medium
+- Module: core-backend / chatbot / leave / schedule / attendance / payroll / frontend
+- Tags: `request-withdrawal`, `cancel-api`, `chatbot-action`, `shift-swap`, `correction`, `salary-advance`, `remote-checkin`
+- First seen: 2026-12-12
+- Last seen: 2026-12-12
+- Recurrence: 0
+
+### Symptom
+- Người dùng sau khi gửi đơn (qua giao diện hoặc qua Chatbot) không có đầy đủ API để chủ động thu hồi/hủy các đơn đã gửi khi đơn còn chờ xử lý.
+
+### Reproduction
+- Đối chiếu danh mục endpoint trên các controller đơn từ và danh mục tác vụ thực thi của Chatbot (`ChatbotActionController`, `ActionType`).
+
+### Root cause
+- Verified (REST API đơn từ): Hiện chỉ có `LeaveController` hỗ trợ `PUT /api/v1/leaves/{id}/cancel` (cho đơn nghỉ phép/OT). Các luồng đơn còn lại chưa có endpoint thu hồi/hủy đơn đã gửi:
+  1. Đơn đổi/đăng ký ca (`ShiftChangeRequestController` — `/api/v1/shift-requests`): chỉ có `submit`, `peer-accept`, `peer-reject`, `approve`, `reject`.
+  2. Đơn giải trình chấm công (`CorrectionController` — `/api/v1/corrections`): chỉ có `submit`, `approve`, `reject`, `my-requests`, `pending`.
+  3. Đơn tạm ứng lương (`SalaryAdvanceController` — `/api/v1/salary-advances`): chỉ có tạo đơn (`POST`), `approve`, `reject`, `disburse`, `bank-result`.
+  4. Yêu cầu điểm danh từ xa (`RemoteCheckInController` — `/api/v1/attendance/remote-check-in`): chưa có API thu hồi bản ghi đang ở trạng thái `PENDING_REMOTE`.
+- Verified (Chatbot Action): `ActionType` (`com.attendance.module.chatbot.engine.action.ActionType`) chỉ mới có các tác vụ khởi tạo (`CREATE_LEAVE_REQUEST`, `CREATE_ATTENDANCE_EXPLANATION`, `CREATE_SHIFT_CHANGE_REQUEST`, `CREATE_PAYROLL_ADJUSTMENT_REQUEST`, `BOOK_APPOINTMENT_REQUEST`, `ACTIVATE_POLICY_REQUEST`), chưa có `ActionType`/contract thu hồi đơn đã gửi (kể cả đơn nghỉ phép) và `ChatbotActionController` chưa có endpoint hủy `ChatbotActionJob` đang `PENDING` hoặc `AWAITING_PEER_CONFIRMATION`.
+- Hypothesis: Cần chốt với người dùng phạm vi trạng thái cho phép thu hồi theo từng loại đơn (chỉ thu hồi khi `PENDING` / `AWAITING_PEER_CONFIRMATION` hay hỗ trợ cả đề nghị hủy sau duyệt như đơn nghỉ `V54`).
+
+### Resolution / workaround
+- Chưa sửa mã nguồn; ghi nhận yêu cầu để thiết kế đồng bộ contract REST API thu hồi đơn (kiểm quyền chính chủ, khóa bản ghi, kiểm `TimesheetRequestGateService`, ghi `AuditLog` và đóng hồ sơ liên quan nếu có) trước khi mở rộng `ActionType` cho Chatbot và nút thao tác trên UI.
+
+### Prevention
+- Mỗi loại đơn tự phục vụ khi mở API `submit` phải có cặp trạng thái/API thu hồi (`cancel`/`withdraw`) tương ứng kèm kiểm tra khóa kỳ công (`TimesheetRequestGateService`), phân quyền chính chủ, idempotency/locking chống race với người duyệt và sinh lại OpenAPI contract.
+
+### Verification
+- Đã đối chiếu tĩnh `LeaveController`, `ShiftChangeRequestController`, `CorrectionController`, `SalaryAdvanceController`, `RemoteCheckInController`, `ChatbotActionController`, `ChatbotActionExecutionWorker` và `ActionType`.
+
+### History
+- 2026-12-12: ghi nhận thiếu các API thu hồi đơn đã gửi theo phản ánh của người dùng.
+
+## IL-126 — Chatbot nhầm lẫn giữa lương cơ bản và lương thực nhận
+
+- Status: Open
+- Severity: High
+- Module: core-backend / chatbot / payroll
+- Tags: `chatbot`, `payroll`, `base-salary`, `net-salary`, `semantic-mapping`, `grounding`
+- First seen: 2026-12-12
+- Last seen: 2026-12-12
+- Recurrence: 0
+
+### Symptom
+- Khi người dùng hỏi hoặc tra cứu/so sánh lương qua Chatbot, câu trả lời và bước ánh xạ thuộc tính bị nhầm lẫn giữa **lương cơ bản** (mức lương hợp đồng hoặc lương cơ bản tính theo công trong kỳ) và **lương thực nhận** (`netSalary` sau cộng phụ cấp/OT và trừ bảo hiểm/khấu trừ/tạm ứng).
+
+### Reproduction
+- Đặt câu hỏi trên Chatbot về lương/thu nhập/lương thực nhận của kỳ lương hoặc lọc/đối chiếu mức lương.
+
+### Root cause
+- Verified (`AttributeKey` & `PayrollDomainAttributeProvider`): Miền `PAYROLL` trong Condition Engine hiện chỉ định nghĩa một thuộc tính tiền tệ dạng số là `AttributeKey.BASE_SALARY` (cùng chuỗi tóm tắt `PAYSLIP_SUMMARY` và `STANDARD_WORKING_DAYS` cố định `22`), chưa có `AttributeKey.NET_SALARY` (cũng như các thành phần lương cơ bản theo công thực tế, phụ cấp, OT, khấu trừ riêng biệt).
+- Verified (chồng lấn từ khóa ngữ nghĩa): `AttributeKey.BASE_SALARY` (`"Mức lương cơ bản tiền lương thu nhập theo hợp đồng lao động"`) và `PayrollDomainAttributeProvider` (`aliases`: `"lương cơ bản"`, `"mức lương"`, `"lương cứng"`, `"lương thỏa thuận"`, `"thu nhập"`) gán các từ khóa chung như `"tiền lương"`, `"mức lương"`, `"thu nhập"` thẳng vào `ContractSalaryVersion.baseSalary`, khiến truy vấn về lương/thu nhập thực nhận bị ánh xạ nhầm sang lương cơ bản hợp đồng.
+- Verified (ba khái niệm lương trong `PayrollQueryTool` & trạng thái revision): Kết quả `query_payroll` trả đồng thời `contractBaseSalaryVnd` (lương cơ bản hợp đồng), `payslip.baseSalaryVnd` (lương cơ bản theo ngày công thực tế trên `PayrollLine`) và `payslip.netSalaryVnd` (thực nhận) mà chưa tách nhãn/ràng buộc prompt đủ chặt; đồng thời `findLatestPayrollLine(...)` ở cả `PayrollQueryTool` và `PayrollDomainAttributeProvider` lấy `PayrollRevision` mới nhất bất kể `state` (`DRAFT`, `CALCULATED`, `INVALIDATED`...).
+- Hypothesis: Cần thu thêm mẫu hội thoại cụ thể từ người dùng để xác định thêm các câu hỏi đang đi qua Track Condition Engine (`QueryPlanExecutor`) hay Track Tool-Calling (`PayrollQueryTool` + LLM diễn giải).
+
+### Resolution / workaround
+- Chưa sửa mã nguồn; chờ chốt thiết kế tách bạch `CONTRACT_BASE_SALARY` / `EARNED_BASE_SALARY` / `NET_SALARY` trong `AttributeKey`, `PayrollDomainAttributeProvider`, `PayrollQueryTool` và quy tắc lọc `PayrollRevision` hợp lệ.
+
+### Prevention
+- Không gán từ khóa chung (`"thu nhập"`, `"lương tháng"`, `"thực lĩnh"`, `"thực nhận"`) vào `BASE_SALARY`; tách riêng thuộc tính và nhãn hiển thị cho **Lương cơ bản hợp đồng**, **Lương cơ bản theo công trong kỳ** và **Lương thực nhận (Net)**, kèm unit test chống nhầm lẫn giữa hai chỉ tiêu.
+
+### Verification
+- Đã đối chiếu tĩnh `AttributeKey.java`, `PayrollDomainAttributeProvider.java` và `PayrollQueryTool.java`.
+
+### History
+- 2026-12-12: ghi nhận lỗi Chatbot nhầm lẫn lương cơ bản và lương thực nhận theo phản ánh của người dùng.
+
 ## IL-125 — Cập nhật ảnh hồ sơ / khuôn mặt nhân viên báo lỗi dịch vụ AI
 
 - Status: Investigating

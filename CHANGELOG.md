@@ -1,3 +1,11 @@
+2026-12-12 ; Documentation - Ghi nhận lỗi Chatbot nhầm lương cơ bản/thực nhận và thiếu API thu hồi đơn đã gửi (IL-126, IL-127)
+
+#### Mô tả:
+- `.agent/ISSUE_LOOP/issue-log.md`: ghi nhận `IL-126` (Chatbot thiếu thuộc tính `NET_SALARY` độc lập, gộp alias `"thu nhập"`/`"mức lương"` vào `BASE_SALARY` gây nhầm lẫn giữa lương cơ bản và lương thực nhận) và `IL-127` (thiếu các API thu hồi đơn đã gửi cho đổi ca, giải trình chấm công, tạm ứng, điểm danh từ xa và thiếu tác vụ thu hồi đơn trên Chatbot).
+- Chưa thay đổi mã nguồn nghiệp vụ; chờ chốt phương án thiết kế trước khi triển khai.
+
+---
+
 2026-12-12 ; Fix - Bổ sung mã tham chiếu ngân hàng cấp lệnh chi và sửa nhãn cột `Lần chi` trên UI
 
 #### Mô tả:

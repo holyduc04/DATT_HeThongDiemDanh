@@ -1,13 +1,15 @@
 package com.attendance.module.chatbot.engine.evaluator.provider;
 
+import com.attendance.enums.PayrollRevisionState;
 import com.attendance.module.attendance.repository.TimesheetPeriodRepository;
-import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.chatbot.context.BusinessDomain;
 import com.attendance.module.chatbot.engine.logic.AttributeKey;
 import com.attendance.module.chatbot.engine.temporal.TimeWindow;
+import com.attendance.module.leave.service.WorkingDayService;
 import com.attendance.module.payroll.model.ContractSalaryVersion;
 import com.attendance.module.payroll.model.PayrollLine;
+import com.attendance.module.payroll.model.PayrollRevision;
 import com.attendance.module.payroll.repository.ContractSalaryVersionRepository;
 import com.attendance.module.payroll.repository.PayrollLineRepository;
 import com.attendance.module.payroll.repository.PayrollRevisionRepository;
@@ -38,12 +40,22 @@ public class PayrollDomainAttributeProvider implements DomainAttributeProvider {
     private PayrollRevisionRepository payrollRevisionRepository;
     @Autowired(required = false)
     private PayrollLineRepository payrollLineRepository;
+    @Autowired(required = false)
+    private WorkingDayService workingDayService;
 
     private static final Set<AttributeKey> SUPPORTED = Set.of(
             AttributeKey.BASE_SALARY,
+            AttributeKey.NET_SALARY,
             AttributeKey.PAYSLIP_SUMMARY,
             AttributeKey.STANDARD_WORKING_DAYS
     );
+
+    private static final Set<PayrollRevisionState> OFFICIAL_ISSUED_STATES = Set.of(
+            PayrollRevisionState.APPROVED,
+            PayrollRevisionState.PAID
+    );
+
+    private record ResolvedLine(PayrollLine line, PayrollRevisionState state, boolean officiallyIssued) {}
 
     @Autowired
     public PayrollDomainAttributeProvider(
@@ -68,18 +80,28 @@ public class PayrollDomainAttributeProvider implements DomainAttributeProvider {
                 new AttributeDescriptor(
                         AttributeKey.BASE_SALARY,
                         domain(),
-                        "Lương cơ bản",
-                        List.of("lương cơ bản", "mức lương", "lương cứng", "lương thỏa thuận", "thu nhập"),
-                        "Mức lương cơ bản thỏa thuận ghi trên hợp đồng lao động",
+                        "Lương cơ bản hợp đồng",
+                        List.of("lương cơ bản", "mức lương cơ bản", "lương cứng", "lương hợp đồng", "lương thỏa thuận"),
+                        "Mức lương cơ bản cố định thỏa thuận ghi trên hợp đồng lao động",
                         List.of(),
                         List.of(AttributeKey.WORKING_DAYS, AttributeKey.STANDARD_WORKING_DAYS),
                         (userId, window) -> resolveBaseSalary(userId, extractDate(window))
                 ),
                 new AttributeDescriptor(
+                        AttributeKey.NET_SALARY,
+                        domain(),
+                        "Lương thực nhận",
+                        List.of("lương thực nhận", "lương thực lĩnh", "thực nhận", "thực lĩnh", "lương net", "tiền lương thực nhận"),
+                        "Số tiền lương thực nhận (Net) trên phiếu lương đã chốt của kỳ",
+                        List.of(),
+                        List.of(AttributeKey.BASE_SALARY, AttributeKey.WORKING_DAYS),
+                        (userId, window) -> resolveNetSalary(userId, extractDate(window))
+                ),
+                new AttributeDescriptor(
                         AttributeKey.PAYSLIP_SUMMARY,
                         domain(),
                         "Tóm tắt phiếu lương",
-                        List.of("phiếu lương", "bảng lương", "tổng lương", "thu nhập tháng"),
+                        List.of("phiếu lương", "bảng lương", "thu nhập tháng", "chi tiết lương"),
                         "Tóm tắt tổng quan phiếu lương của nhân viên",
                         List.of(),
                         List.of(AttributeKey.WORKING_DAYS, AttributeKey.STANDARD_WORKING_DAYS),
@@ -90,8 +112,8 @@ public class PayrollDomainAttributeProvider implements DomainAttributeProvider {
                         domain(),
                         "Ngày công chuẩn",
                         List.of("ngày công chuẩn", "công chuẩn", "chuẩn công tháng"),
-                        "Số ngày công chuẩn quy định trong tháng (22 ngày)",
-                        (userId, window) -> 22
+                        "Số ngày công chuẩn quy định trong tháng",
+                        (userId, window) -> resolveStandardWorkingDays(extractDate(window))
                 )
         );
     }
@@ -111,8 +133,11 @@ public class PayrollDomainAttributeProvider implements DomainAttributeProvider {
     }
 
     private BigDecimal resolveBaseSalary(Long userId, LocalDate date) {
-        if (contractSalaryVersionRepository != null) {
-            List<ContractSalaryVersion> versions = contractSalaryVersionRepository.findEffectiveApproved(userId, date);
+        if (contractSalaryVersionRepository != null && userId != null) {
+            LocalDate targetDate = date != null ? date : LocalDate.now();
+            YearMonth targetYm = YearMonth.from(targetDate);
+            LocalDate asOf = targetYm.equals(YearMonth.now()) ? LocalDate.now() : targetYm.atEndOfMonth();
+            List<ContractSalaryVersion> versions = contractSalaryVersionRepository.findEffectiveApproved(userId, asOf);
             if (versions != null && !versions.isEmpty() && versions.get(0).getBaseSalary() != null) {
                 return versions.get(0).getBaseSalary();
             }
@@ -120,54 +145,110 @@ public class PayrollDomainAttributeProvider implements DomainAttributeProvider {
         return null;
     }
 
+    private BigDecimal resolveNetSalary(Long userId, LocalDate date) {
+        LocalDate targetDate = date != null ? date : LocalDate.now();
+        return resolveLatestPayrollLine(userId, targetDate.getMonthValue(), targetDate.getYear())
+                .filter(ResolvedLine::officiallyIssued)
+                .map(r -> r.line().getNetSalary())
+                .orElse(null);
+    }
+
+    private int resolveStandardWorkingDays(LocalDate date) {
+        LocalDate targetDate = date != null ? date : LocalDate.now();
+        if (workingDayService != null) {
+            return workingDayService.countWorkingDaysInMonth(targetDate.getMonthValue(), targetDate.getYear());
+        }
+        return 22;
+    }
+
     private String resolvePayslipSummary(Long userId, LocalDate date) {
         LocalDate targetDate = date != null ? date : LocalDate.now();
         int month = targetDate.getMonthValue();
         int year = targetDate.getYear();
+        int standardDays = resolveStandardWorkingDays(targetDate);
+        BigDecimal contractBase = resolveBaseSalary(userId, targetDate);
 
-        Optional<PayrollLine> lineOpt = findLatestPayrollLine(userId, month, year);
-        if (lineOpt.isPresent()) {
-            PayrollLine line = lineOpt.get();
+        Optional<ResolvedLine> lineOpt = resolveLatestPayrollLine(userId, month, year);
+        if (lineOpt.isPresent() && lineOpt.get().officiallyIssued()) {
+            PayrollLine line = lineOpt.get().line();
+            String contractLine = contractBase != null
+                    ? String.format("- Lương cơ bản hợp đồng: **%,.0f VNĐ**\n", contractBase)
+                    : "";
             return String.format(
-                    "Phiếu lương tháng %d/%d:\n"
-                            + "- Lương cơ bản: **%,.0f VNĐ**\n"
+                    "Phiếu lương chính thức tháng %d/%d:\n"
+                            + "%s"
+                            + "- Lương cơ bản theo công thực tế: **%,.0f VNĐ**\n"
                             + "- Phụ cấp: **%,.0f VNĐ** | Lương OT: **%,.0f VNĐ**\n"
                             + "- Khấu trừ: **%,.0f VNĐ** | Tạm ứng: **%,.0f VNĐ**\n"
-                            + "- **Thực nhận (Net): %,.0f VNĐ**",
+                            + "- **Lương thực nhận (Net): %,.0f VNĐ**",
                     month, year,
+                    contractLine,
                     line.getBaseSalary(), line.getAllowance(), line.getOtSalary(),
                     line.getDeductions(), line.getAdvanceAmount(), line.getNetSalary()
             );
         }
 
-        BigDecimal base = resolveBaseSalary(userId, targetDate);
+        if (lineOpt.isPresent()) {
+            PayrollLine line = lineOpt.get().line();
+            String contractNote = contractBase != null
+                    ? String.format(" Mức lương cơ bản hợp đồng: **%,.0f VNĐ**.", contractBase)
+                    : "";
+            return String.format(
+                    "Kỳ lương tháng %d/%d: Bảng lương đang chờ phê duyệt (%s), chưa phát hành phiếu lương chính thức (Lương thực nhận tạm tính: **%,.0f VNĐ**).%s",
+                    month, year, lineOpt.get().state().name(), line.getNetSalary(), contractNote
+            );
+        }
+
         boolean isPastMonth = YearMonth.of(year, month).isBefore(YearMonth.now());
         if (isPastMonth) {
-            if (base != null) {
+            if (contractBase != null) {
                 return String.format(
-                        "Kỳ lương tháng %d/%d: Chưa có phiếu lương được chốt/phát hành trên hệ thống (Mức lương cơ bản hợp đồng hiện tại: %,.0f VNĐ).",
-                        month, year, base
+                        "Kỳ lương tháng %d/%d: Chưa có phiếu lương được chốt nên chưa có số lương thực nhận (Mức lương cơ bản hợp đồng: %,.0f VNĐ).",
+                        month, year, contractBase
                 );
             }
-            return String.format("Kỳ lương tháng %d/%d: Chưa có phiếu lương được chốt/phát hành trên hệ thống.", month, year);
+            return String.format("Kỳ lương tháng %d/%d: Chưa có phiếu lương được chốt và nhân sự chưa có quyết định lương hợp đồng được duyệt.", month, year);
         }
-        if (base != null) {
-            return String.format("Kỳ lương %d/%d: Lương cơ bản %,.0f VNĐ, công chuẩn 22 ngày (Đang trong chu kỳ tính công)", month, year, base);
+        if (contractBase != null) {
+            return String.format("Kỳ lương %d/%d: Lương cơ bản hợp đồng %,.0f VNĐ, công chuẩn %d ngày (Đang trong chu kỳ tính công, chưa chốt phiếu lương thực nhận)",
+                    month, year, contractBase, standardDays);
         }
-        return String.format("Kỳ lương %d/%d: Công chuẩn 22 ngày (Đang trong kỳ tính công, mức lương hợp đồng chưa cập nhật trên hồ sơ)", month, year);
+        return String.format("Kỳ lương %d/%d: Công chuẩn %d ngày (Đang trong kỳ tính công, chưa có quyết định lương hợp đồng được duyệt và chưa chốt phiếu lương thực nhận)",
+                month, year, standardDays);
     }
 
-    private Optional<PayrollLine> findLatestPayrollLine(Long userId, int month, int year) {
+    private Optional<ResolvedLine> resolveLatestPayrollLine(Long userId, int month, int year) {
         if (userId == null || timesheetPeriodRepository == null || payrollRunRepository == null
                 || payrollRevisionRepository == null || payrollLineRepository == null) {
             return Optional.empty();
         }
-        return timesheetPeriodRepository.findByMonthAndYear(month, year)
-                .flatMap(period -> payrollRunRepository.findByTimesheetPeriodIdOrderByCreatedAtDesc(period.getId()).stream()
-                        .flatMap(run -> payrollRevisionRepository.findByRunIdOrderByRevisionNumberDesc(run.getId()).stream())
-                        .map(rev -> payrollLineRepository.findByPayrollRevisionIdAndUserId(rev.getId(), userId))
-                        .filter(Optional::isPresent)
-                        .map(Optional::get)
-                        .findFirst());
+        var periodOpt = timesheetPeriodRepository.findByMonthAndYear(month, year);
+        if (periodOpt.isEmpty()) {
+            return Optional.empty();
+        }
+        List<PayrollRevision> revisions = payrollRunRepository
+                .findByTimesheetPeriodIdOrderByCreatedAtDesc(periodOpt.get().getId())
+                .stream()
+                .flatMap(run -> payrollRevisionRepository.findByRunIdOrderByRevisionNumberDesc(run.getId()).stream())
+                .filter(rev -> rev != null && rev.getState() != null
+                        && rev.getState() != PayrollRevisionState.INVALIDATED
+                        && rev.getState() != PayrollRevisionState.DRAFT)
+                .toList();
+
+        for (PayrollRevision rev : revisions) {
+            if (OFFICIAL_ISSUED_STATES.contains(rev.getState())) {
+                Optional<PayrollLine> lineOpt = payrollLineRepository.findByPayrollRevisionIdAndUserId(rev.getId(), userId);
+                if (lineOpt.isPresent()) {
+                    return Optional.of(new ResolvedLine(lineOpt.get(), rev.getState(), true));
+                }
+            }
+        }
+        for (PayrollRevision rev : revisions) {
+            Optional<PayrollLine> lineOpt = payrollLineRepository.findByPayrollRevisionIdAndUserId(rev.getId(), userId);
+            if (lineOpt.isPresent()) {
+                return Optional.of(new ResolvedLine(lineOpt.get(), rev.getState(), false));
+            }
+        }
+        return Optional.empty();
     }
 }

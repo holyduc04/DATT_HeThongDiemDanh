@@ -154,6 +154,36 @@ public class ChatbotActionExecutionWorker {
         }
     }
 
+    @Transactional
+    public ChatbotActionJob cancelActionJob(Long jobId, Long actorUserId, String reason) {
+        ChatbotActionJob job = jobRepository.findById(jobId)
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy tác vụ ID: " + jobId));
+        if (actorUserId == null || !actorUserId.equals(job.getUserId())) {
+            throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền hủy tác vụ này");
+        }
+        String currStatus = job.getStatus() != null ? job.getStatus().trim().toUpperCase() : "";
+        if (!java.util.Set.of("PENDING", "AWAITING_PEER_CONFIRMATION", "RETRY_PENDING").contains(currStatus)) {
+            throw new AppException(ErrorCode.REQUEST_ALREADY_PROCESSED,
+                    "Tác vụ đã hoàn tất hoặc không còn ở trạng thái chờ (Hiện tại: " + job.getStatus() + ")");
+        }
+        String cleanReason = (reason != null && !reason.isBlank()) ? reason.trim() : null;
+        job.setStatus("CANCELLED");
+        job.setErrorMessage(cleanReason != null ? "Người dùng hủy: " + cleanReason : "Người dùng chủ động thu hồi tác vụ");
+        ChatbotActionJob saved = jobRepository.save(job);
+
+        if (auditLogService != null) {
+            try {
+                User user = userRepository.findById(actorUserId).orElse(null);
+                auditLogService.record("CANCEL_ACTION_JOB", "ChatbotActionJob", saved.getId(), user,
+                        currStatus, "CANCELLED" + (cleanReason != null ? "; reason=" + cleanReason : ""));
+            } catch (Exception e) {
+                log.warn("Không thể ghi audit log khi hủy job: {}", e.getMessage());
+            }
+        }
+        broadcastActionUpdate(saved, "ACTION_CANCELLED");
+        return saved;
+    }
+
     /**
      * Thực thi Job ở background thread.
      */

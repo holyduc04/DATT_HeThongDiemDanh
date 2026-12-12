@@ -10,6 +10,9 @@ export const salaryAdvanceApi = {
   createAdvance: (payload) =>
     axiosClient.post('/salary-advances', payload),
 
+  cancelAdvance: (id, reason) =>
+    axiosClient.put(`/salary-advances/${id}/cancel`, reason ? { reason } : {}),
+
   approveAdvance: (id) =>
     axiosClient.post(`/salary-advances/${id}/approve`),
 

@@ -144,6 +144,35 @@ public class SalaryAdvanceService {
     }
 
     @Transactional
+    public SalaryAdvanceResponseDTO cancelAdvance(Long advanceId, User actor, String reason) {
+        salaryAdvancePolicyService.lockPolicy();
+        SalaryAdvance advance = salaryAdvanceRepository.findById(advanceId)
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy yêu cầu tạm ứng!"));
+        Long ownerId = advance.getUser().getId();
+        boolean isOwner = actor != null && ownerId.equals(actor.getId());
+        if (!isOwner && !dataScopeService.canAccessUser(ownerId, "salary-advance:create_for_employee")) {
+            throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Chỉ chủ đơn hoặc người lập hồ sơ trong phạm vi mới được thu hồi yêu cầu tạm ứng");
+        }
+        requirePendingAndOpenPayroll(advance);
+        if (!"PENDING".equals(advance.getDisbursementStatus())) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Không thể thu hồi yêu cầu tạm ứng đã chuyển sang bước chi");
+        }
+        String cleanReason = (reason == null || reason.isBlank()) ? null : reason.trim();
+        if (cleanReason != null && cleanReason.length() > 500) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Lý do thu hồi tối đa 500 ký tự");
+        }
+        advance.setStatus(ApprovalStatus.CANCELLED);
+        if (cleanReason != null) {
+            advance.setRejectionReason("Người gửi thu hồi: " + cleanReason);
+        }
+        SalaryAdvance saved = salaryAdvanceRepository.save(advance);
+        auditLogService.record("CANCEL_SALARY_ADVANCE", "SalaryAdvance", saved.getId(), actor,
+                "status=PENDING", "status=CANCELLED" + (cleanReason != null ? "; reason=" + cleanReason : ""));
+        log.info("Thu hồi yêu cầu tạm ứng ID={} bởi User={}", advanceId, actor != null ? actor.getId() : null);
+        return SalaryAdvanceResponseDTO.fromEntity(saved, null);
+    }
+
+    @Transactional
     public SalaryAdvanceResponseDTO recordDisbursement(Long advanceId, User operator,
             String reference, String evidence) {
         salaryAdvancePolicyService.lockPolicy();

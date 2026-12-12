@@ -11,6 +11,8 @@ export const attendanceApi = {
   manualRejectVerificationJob: (jobUuid, reason) =>
     axiosClient.post(`/admin/verification-jobs/${jobUuid}/manual-reject`, { reason }),
   remoteCheckIn: (payload) => axiosClient.post('/attendance/remote-check-in', payload),
+  cancelRemoteCheckIn: (id, reason) =>
+    axiosClient.put(`/attendance/remote-check-in/${id}/cancel`, reason ? { reason } : {}),
   checkStatus: () => axiosClient.get('/attendance/check-status'),
   manualCheckout: (id) => axiosClient.post(`/attendance/manual-checkout/${id}`),
   getPendingRemote: () => axiosClient.get('/attendance/pending-remote'),

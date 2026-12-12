@@ -6,6 +6,7 @@ import com.attendance.module.chatbot.model.ChatbotActionJob;
 import com.attendance.module.chatbot.repository.ChatbotActionJobRepository;
 import com.attendance.module.chatbot.service.ChatbotActionExecutionWorker;
 import com.attendance.module.system.dto.ApiResponse;
+import com.attendance.module.system.dto.RequestCancellationReason;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.Data;
@@ -74,5 +75,17 @@ public class ChatbotActionController {
         return jobRepository.findById(jobId)
                 .map(job -> ResponseEntity.ok(ApiResponse.success(job)))
                 .orElse(ResponseEntity.notFound().build());
+    }
+
+    @PutMapping("/{jobId}/cancel")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Thu hồi / hủy tác vụ Chatbot đang chờ thực thi")
+    public ResponseEntity<ApiResponse<ChatbotActionJob>> cancelActionJob(
+            @PathVariable Long jobId,
+            @RequestBody(required = false) RequestCancellationReason body) {
+        User currentUser = authenticatedUserService.getCurrentUser();
+        String reason = body != null ? body.normalizedReason() : null;
+        ChatbotActionJob cancelled = actionWorker.cancelActionJob(jobId, currentUser.getId(), reason);
+        return ResponseEntity.ok(ApiResponse.success("Đã thu hồi tác vụ Chatbot!", cancelled));
     }
 }

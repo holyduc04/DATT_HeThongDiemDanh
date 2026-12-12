@@ -1,10 +1,12 @@
 package com.attendance.module.chatbot.engine.tool;
 
+import com.attendance.enums.PayrollRevisionState;
 import com.attendance.module.attendance.repository.TimesheetPeriodRepository;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.chatbot.service.client.ToolSpec;
 import com.attendance.module.payroll.model.ContractSalaryVersion;
 import com.attendance.module.payroll.model.PayrollLine;
+import com.attendance.module.payroll.model.PayrollRevision;
 import com.attendance.module.payroll.repository.ContractSalaryVersionRepository;
 import com.attendance.module.payroll.repository.PayrollLineRepository;
 import com.attendance.module.payroll.repository.PayrollRevisionRepository;
@@ -21,7 +23,7 @@ import java.time.YearMonth;
 import java.util.*;
 
 /**
- * Tool tra cứu lương cơ bản và phiếu lương theo đúng kỳ {@code (month, year)} với RBAC cứng.
+ * Tool tra cứu lương cơ bản hợp đồng và phiếu lương thực nhận theo đúng kỳ {@code (month, year)} với RBAC cứng.
  */
 @Slf4j
 @Component
@@ -30,6 +32,27 @@ public class PayrollQueryTool implements ChatbotTool, DomainContextContributor {
 
     public static final String TOOL_NAME = "query_payroll";
     public static final String DOMAIN = "PAYROLL";
+
+    private static final String[] CONTRACT_SALARY_PERMS = {
+            "contract:salary_read", "contract:salary_propose", "salary:change_approve",
+            "payroll:read_all", "payroll:calculate", "payroll:verify", "payroll:hr_confirm", "payroll:approve",
+            "payroll:read"
+    };
+    private static final String[] PAYSLIP_PERMS = {
+            "payroll:read_all", "payroll:calculate", "payroll:verify", "payroll:hr_confirm", "payroll:approve",
+            "payroll:read"
+    };
+    private static final Set<PayrollRevisionState> OFFICIAL_ISSUED_STATES = Set.of(
+            PayrollRevisionState.APPROVED,
+            PayrollRevisionState.PAID
+    );
+    private static final Set<PayrollRevisionState> IN_REVIEW_STATES = Set.of(
+            PayrollRevisionState.CALCULATED,
+            PayrollRevisionState.VERIFIED,
+            PayrollRevisionState.HR_CONFIRMED
+    );
+
+    private record ResolvedPayslip(PayrollLine line, PayrollRevisionState state, boolean officiallyIssued) {}
 
     private final ChatbotQuerySupport support;
 
@@ -64,7 +87,7 @@ public class PayrollQueryTool implements ChatbotTool, DomainContextContributor {
         Map<String, Object> props = new LinkedHashMap<>();
         props.put("self", Map.of(
                 "type", "boolean",
-                "description", "Đặt true khi hỏi lương / phiếu lương của chính người đang chat."
+                "description", "Đặt true khi hỏi lương cơ bản / lương thực nhận / phiếu lương của chính người đang chat."
         ));
         props.put("userId", Map.of(
                 "type", "integer",
@@ -85,7 +108,7 @@ public class PayrollQueryTool implements ChatbotTool, DomainContextContributor {
 
         return new ToolSpec(
                 TOOL_NAME,
-                "Tra cứu mức lương cơ bản hợp đồng và phiếu lương chi tiết của 1 nhân sự theo kỳ (month, year). Có kiểm quyền RBAC cứng.",
+                "Tra cứu tách biệt Mức lương cơ bản hợp đồng (contractSalary) và Phiếu lương / Lương thực nhận (payslip.netSalaryVnd) của 1 nhân sự theo kỳ (month, year). Có kiểm quyền RBAC cứng.",
                 Map.of(
                         "type", "object",
                         "properties", props
@@ -115,15 +138,18 @@ public class PayrollQueryTool implements ChatbotTool, DomainContextContributor {
 
         log.info("[TOOL:query_payroll] targetUserId={} period={}/{}", target.getId(), month, year);
 
-        if (!support.canAccessPrivateUser(target.getId(), currentUser, "payroll:read")) {
+        boolean canReadContract = support.canAccessPrivateUserAny(target.getId(), currentUser, CONTRACT_SALARY_PERMS);
+        boolean canReadPayslip = support.canAccessPrivateUserAny(target.getId(), currentUser, PAYSLIP_PERMS);
+
+        if (!canReadContract && !canReadPayslip) {
             String deniedMsg = "Bạn không có quyền xem dữ liệu lương của nhân sự được yêu cầu.";
             context.markPermissionDenied(deniedMsg);
             return support.toJson(Map.of("status", "PERMISSION_DENIED", "message", deniedMsg));
         }
 
-        LocalDate refDate = LocalDate.of(year, month, 1);
-        BigDecimal contractBase = resolveBaseSalary(target, refDate);
-        Optional<PayrollLine> lineOpt = findLatestPayrollLine(target.getId(), month, year);
+        YearMonth requestedYm = YearMonth.of(year, month);
+        YearMonth currentYm = YearMonth.from(today);
+        LocalDate refDate = requestedYm.equals(currentYm) ? today : requestedYm.atEndOfMonth();
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("status", "OK");
@@ -146,42 +172,88 @@ public class PayrollQueryTool implements ChatbotTool, DomainContextContributor {
                         .toList());
             }
         }
-        if (contractBase != null) {
-            out.put("contractBaseSalaryVnd", contractBase);
+
+        if (canReadContract) {
+            Optional<ContractSalaryVersion> contractOpt = resolveEffectiveContractVersion(target, refDate);
+            if (contractOpt.isPresent() && contractOpt.get().getBaseSalary() != null) {
+                ContractSalaryVersion contract = contractOpt.get();
+                BigDecimal contractBase = contract.getBaseSalary();
+                out.put("contractBaseSalaryVnd", contractBase);
+                Map<String, Object> contractInfo = new LinkedHashMap<>();
+                contractInfo.put("configured", true);
+                contractInfo.put("contractBaseSalaryVnd", contractBase);
+                if (contract.getEffectiveDate() != null) {
+                    contractInfo.put("effectiveDate", contract.getEffectiveDate().toString());
+                }
+                contractInfo.put("meaning", "Mức lương cơ bản thỏa thuận theo hợp đồng lao động (cố định theo tháng, độc lập với việc kỳ lương đã chốt phiếu lương hay chưa).");
+                out.put("contractSalary", contractInfo);
+            } else {
+                Map<String, Object> contractInfo = new LinkedHashMap<>();
+                contractInfo.put("configured", false);
+                contractInfo.put("meaning", "Nhân sự chưa được thiết lập quyết định lương hợp đồng đã phê duyệt (contract_salary_versions) trên hệ thống. Đây là thiếu hồ sơ quyết định lương hợp đồng, KHÔNG PHẢI do chưa chốt phiếu lương tháng.");
+                out.put("contractSalary", contractInfo);
+            }
         }
 
-        if (lineOpt.isPresent()) {
-            PayrollLine line = lineOpt.get();
-            Map<String, Object> payslip = new LinkedHashMap<>();
-            payslip.put("issued", true);
-            payslip.put("baseSalaryVnd", line.getBaseSalary());
-            payslip.put("allowanceVnd", line.getAllowance());
-            payslip.put("otSalaryVnd", line.getOtSalary());
-            payslip.put("deductionsVnd", line.getDeductions());
-            payslip.put("advanceAmountVnd", line.getAdvanceAmount());
-            payslip.put("netSalaryVnd", line.getNetSalary());
-            out.put("payslip", payslip);
-        } else {
-            YearMonth ym = YearMonth.of(year, month);
-            boolean isPastMonth = ym.isBefore(YearMonth.from(today));
-            out.put("payslip", Map.of(
-                    "issued", false,
-                    "note", isPastMonth
-                            ? "Chưa có phiếu lương được chốt/phát hành trên hệ thống cho kỳ " + month + "/" + year + "."
-                            : "Đang trong chu kỳ tính công tháng " + month + "/" + year + ", chưa chốt phiếu lương."
-            ));
-            if (domainContextCoordinator != null) {
-                Map<String, Object> linked = domainContextCoordinator.resolveCausalPreconditions(
-                        context,
-                        DOMAIN,
-                        Map.of(
-                                DomainContextRequest.KEY_USER_ID, target.getId(),
-                                DomainContextRequest.KEY_MONTH, month,
-                                DomainContextRequest.KEY_YEAR, year));
-                if (!linked.isEmpty()) {
-                    out.put("linkedDomainContext", linked);
+        if (canReadPayslip) {
+            Optional<ResolvedPayslip> resolvedOpt = resolvePayslipForPeriod(target.getId(), month, year);
+            if (resolvedOpt.isPresent() && resolvedOpt.get().officiallyIssued()) {
+                ResolvedPayslip resolved = resolvedOpt.get();
+                PayrollLine line = resolved.line();
+                Map<String, Object> payslip = new LinkedHashMap<>();
+                payslip.put("issued", true);
+                payslip.put("status", "ISSUED");
+                payslip.put("revisionState", resolved.state().name());
+                payslip.put("earnedBaseSalaryByWorkdaysVnd", line.getBaseSalary());
+                payslip.put("baseSalaryVnd", line.getBaseSalary());
+                payslip.put("allowanceVnd", line.getAllowance());
+                payslip.put("otSalaryVnd", line.getOtSalary());
+                payslip.put("employeeInsuranceVnd", line.getEmployeeInsurance());
+                payslip.put("deductionsVnd", line.getDeductions());
+                payslip.put("advanceAmountVnd", line.getAdvanceAmount());
+                payslip.put("netSalaryVnd", line.getNetSalary());
+                payslip.put("meaning", "netSalaryVnd là lương thực nhận (thực lĩnh) sau khi tính theo ngày công thực tế, cộng phụ cấp/OT và trừ bảo hiểm, khấu trừ, tạm ứng.");
+                out.put("payslip", payslip);
+            } else if (resolvedOpt.isPresent()) {
+                ResolvedPayslip resolved = resolvedOpt.get();
+                PayrollLine line = resolved.line();
+                Map<String, Object> payslip = new LinkedHashMap<>();
+                payslip.put("issued", false);
+                payslip.put("status", "IN_REVIEW");
+                payslip.put("revisionState", resolved.state().name());
+                payslip.put("provisionalEarnedBaseSalaryVnd", line.getBaseSalary());
+                payslip.put("provisionalNetSalaryVnd", line.getNetSalary());
+                payslip.put("note", "Bảng lương kỳ " + month + "/" + year + " đang trong quy trình thẩm tra/phê duyệt (" + resolved.state().name() + "), chưa phát hành phiếu lương thực nhận chính thức.");
+                out.put("payslip", payslip);
+            } else {
+                boolean isPastMonth = requestedYm.isBefore(currentYm);
+                out.put("payslip", Map.of(
+                        "issued", false,
+                        "status", "NOT_ISSUED",
+                        "note", (isPastMonth
+                                ? "Chưa có phiếu lương được chốt/phát hành trên hệ thống cho kỳ " + month + "/" + year + "."
+                                : "Đang trong chu kỳ tính công tháng " + month + "/" + year + ", chưa chốt phiếu lương.")
+                                + " Chưa có số lương thực nhận (Net). KHÔNG dùng mức lương cơ bản hợp đồng thay cho lương thực nhận."
+                ));
+                if (domainContextCoordinator != null) {
+                    Map<String, Object> linked = domainContextCoordinator.resolveCausalPreconditions(
+                            context,
+                            DOMAIN,
+                            Map.of(
+                                    DomainContextRequest.KEY_USER_ID, target.getId(),
+                                    DomainContextRequest.KEY_MONTH, month,
+                                    DomainContextRequest.KEY_YEAR, year));
+                    if (!linked.isEmpty()) {
+                        out.put("linkedDomainContext", linked);
+                    }
                 }
             }
+        } else {
+            out.put("payslip", Map.of(
+                    "issued", false,
+                    "status", "RESTRICTED",
+                    "note", "Tài khoản của bạn có quyền xem mức lương cơ bản hợp đồng nhưng không có quyền xem chi tiết phiếu lương thực nhận của nhân sự này."
+            ));
         }
 
         String json = support.toJson(out);
@@ -189,28 +261,51 @@ public class PayrollQueryTool implements ChatbotTool, DomainContextContributor {
         return json;
     }
 
-    private BigDecimal resolveBaseSalary(User user, LocalDate date) {
-        if (contractSalaryVersionRepository != null && user != null) {
+    private Optional<ContractSalaryVersion> resolveEffectiveContractVersion(User user, LocalDate date) {
+        if (contractSalaryVersionRepository != null && user != null && user.getId() != null) {
             List<ContractSalaryVersion> versions = contractSalaryVersionRepository.findEffectiveApproved(user.getId(), date);
-            if (versions != null && !versions.isEmpty() && versions.get(0).getBaseSalary() != null) {
-                return versions.get(0).getBaseSalary();
+            if (versions != null && !versions.isEmpty()) {
+                return Optional.of(versions.get(0));
             }
         }
-        return null;
+        return Optional.empty();
     }
 
-    private Optional<PayrollLine> findLatestPayrollLine(Long userId, int month, int year) {
+    private Optional<ResolvedPayslip> resolvePayslipForPeriod(Long userId, int month, int year) {
         if (userId == null || timesheetPeriodRepository == null || payrollRunRepository == null
                 || payrollRevisionRepository == null || payrollLineRepository == null) {
             return Optional.empty();
         }
-        return timesheetPeriodRepository.findByMonthAndYear(month, year)
-                .flatMap(period -> payrollRunRepository.findByTimesheetPeriodIdOrderByCreatedAtDesc(period.getId()).stream()
-                        .flatMap(run -> payrollRevisionRepository.findByRunIdOrderByRevisionNumberDesc(run.getId()).stream())
-                        .map(rev -> payrollLineRepository.findByPayrollRevisionIdAndUserId(rev.getId(), userId))
-                        .filter(Optional::isPresent)
-                        .map(Optional::get)
-                        .findFirst());
+        var periodOpt = timesheetPeriodRepository.findByMonthAndYear(month, year);
+        if (periodOpt.isEmpty()) {
+            return Optional.empty();
+        }
+        List<PayrollRevision> candidateRevisions = payrollRunRepository
+                .findByTimesheetPeriodIdOrderByCreatedAtDesc(periodOpt.get().getId())
+                .stream()
+                .flatMap(run -> payrollRevisionRepository.findByRunIdOrderByRevisionNumberDesc(run.getId()).stream())
+                .filter(rev -> rev != null && rev.getState() != null
+                        && rev.getState() != PayrollRevisionState.INVALIDATED
+                        && rev.getState() != PayrollRevisionState.DRAFT)
+                .toList();
+
+        for (PayrollRevision rev : candidateRevisions) {
+            if (OFFICIAL_ISSUED_STATES.contains(rev.getState())) {
+                Optional<PayrollLine> lineOpt = payrollLineRepository.findByPayrollRevisionIdAndUserId(rev.getId(), userId);
+                if (lineOpt.isPresent()) {
+                    return Optional.of(new ResolvedPayslip(lineOpt.get(), rev.getState(), true));
+                }
+            }
+        }
+        for (PayrollRevision rev : candidateRevisions) {
+            if (IN_REVIEW_STATES.contains(rev.getState())) {
+                Optional<PayrollLine> lineOpt = payrollLineRepository.findByPayrollRevisionIdAndUserId(rev.getId(), userId);
+                if (lineOpt.isPresent()) {
+                    return Optional.of(new ResolvedPayslip(lineOpt.get(), rev.getState(), false));
+                }
+            }
+        }
+        return Optional.empty();
     }
 
     @Override
@@ -255,18 +350,17 @@ public class PayrollQueryTool implements ChatbotTool, DomainContextContributor {
             return Optional.empty();
         }
         User currentUser = request.executionContext().getCurrentUser();
-        if (!support.canAccessPrivateUser(targetUserId, currentUser, "payroll:read")) {
+        if (!support.canAccessPrivateUserAny(targetUserId, currentUser, PAYSLIP_PERMS)) {
             return Optional.empty();
         }
-        Optional<PayrollLine> lineOpt = findLatestPayrollLine(targetUserId, month, year);
+        Optional<ResolvedPayslip> resolvedOpt = resolvePayslipForPeriod(targetUserId, month, year);
         Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("period", String.format("%02d/%d", month, year));
-        summary.put("payslipIssued", lineOpt.isPresent());
-        lineOpt.ifPresent(line -> {
-            if (line.getNetSalary() != null) {
-                summary.put("netSalaryVnd", line.getNetSalary());
-            }
-        });
+        boolean issued = resolvedOpt.isPresent() && resolvedOpt.get().officiallyIssued();
+        summary.put("payslipIssued", issued);
+        if (issued && resolvedOpt.get().line().getNetSalary() != null) {
+            summary.put("netSalaryVnd", resolvedOpt.get().line().getNetSalary());
+        }
         return Optional.of(summary);
     }
 }

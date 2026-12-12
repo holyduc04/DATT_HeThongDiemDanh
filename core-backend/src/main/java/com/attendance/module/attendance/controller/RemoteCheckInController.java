@@ -8,6 +8,8 @@ import com.attendance.module.attendance.statemachine.AttendanceContext;
 import com.attendance.module.attendance.statemachine.AttendanceStateFactory;
 
 import com.attendance.module.system.dto.ApiResponse;
+import com.attendance.module.system.dto.RequestCancellationReason;
+import com.attendance.module.leave.service.RequestWithdrawalService;
 import com.attendance.module.attendance.dto.RemoteCheckInRequest;
 import com.attendance.module.attendance.dto.RemoteAttendanceResponseDTO;
 import com.attendance.exception.AppException;
@@ -48,6 +50,7 @@ public class RemoteCheckInController {
     private final DataScopeService dataScopeService;
     private final com.attendance.module.attendance.statemachine.AttendanceStateFactory attendanceStateFactory;
     private final com.attendance.module.attendance.service.TimesheetRequestGateService requestGate;
+    private final RequestWithdrawalService requestWithdrawalService;
     private final jakarta.persistence.EntityManager entityManager;
 
     @PostMapping("/remote-check-in")
@@ -196,6 +199,16 @@ public class RemoteCheckInController {
         auditLogRepository.save(log);
 
         return ApiResponse.success("Xử lý yêu cầu làm từ xa thành công!", RemoteAttendanceResponseDTO.fromEntity(saved));
+    }
+
+    @PutMapping("/remote-check-in/{id}/cancel")
+    public ApiResponse<Void> cancelRemoteCheckIn(
+            @PathVariable Long id,
+            @RequestBody(required = false) RequestCancellationReason body) {
+        User actor = authenticatedUserService.getCurrentUser();
+        String reason = body != null ? body.normalizedReason() : null;
+        requestWithdrawalService.cancelRemoteCheckIn(id, actor, reason);
+        return ApiResponse.successMessage("Đã thu hồi yêu cầu điểm danh từ xa!");
     }
 
 }

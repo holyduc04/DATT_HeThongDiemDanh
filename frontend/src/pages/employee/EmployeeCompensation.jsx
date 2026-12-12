@@ -12,7 +12,7 @@ const money = (value) => `${Number(value || 0).toLocaleString('vi-VN')} đ`;
 const date = (value) => value ? dayjs(value).format('DD/MM/YYYY') : 'Chưa xác định';
 
 export const EmployeeCompensation = () => {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const { hasPermission } = useAuth();
   const canSubmitAdvance = hasPermission('salary-advance:submit_own');
   const [form] = Form.useForm();
@@ -110,6 +110,9 @@ export const EmployeeCompensation = () => {
       {row.bankEvidenceReference && <div className="text-xs text-slate-600" title={row.bankEvidenceReference}>Chứng từ ngân hàng: {row.bankEvidenceReference}</div>}
       {row.disbursementFailureReason && <div className="text-xs text-rose-700" title={row.disbursementFailureReason}>{row.disbursementFailureReason}</div>}
     </div> },
+    { title: 'Thao tác', key: 'action', render: (_, row) => canSubmitAdvance && row.status === 'PENDING' ? (
+      <Button size="small" danger loading={saving} onClick={() => cancelAdvanceRequest(row)}>Thu hồi</Button>
+    ) : <span className="text-slate-400">—</span> },
   ];
   const slipDetailColumns = [
     { title: 'Lương hợp đồng', dataIndex: 'baseSalary', key: 'baseSalary', render: money },
@@ -129,6 +132,28 @@ export const EmployeeCompensation = () => {
       setAdvances(await salaryAdvanceApi.getMyAdvances() || []);
     } catch (err) { message.error(getErrorMessage(err, 'Không thể gửi yêu cầu tạm ứng.')); }
     finally { setSaving(false); }
+  };
+
+  const cancelAdvanceRequest = (row) => {
+    modal.confirm({
+      title: 'Thu hồi yêu cầu tạm ứng lương',
+      content: `Bạn có chắc muốn thu hồi yêu cầu tạm ứng ${money(row.amount)} kỳ ${row.month}/${row.year} không?`,
+      okText: 'Thu hồi đơn',
+      okType: 'danger',
+      cancelText: 'Đóng',
+      async onOk() {
+        setSaving(true);
+        try {
+          await salaryAdvanceApi.cancelAdvance(row.id);
+          message.success('Đã thu hồi yêu cầu tạm ứng.');
+          setAdvances(await salaryAdvanceApi.getMyAdvances() || []);
+        } catch (err) {
+          message.error(getErrorMessage(err, 'Không thể thu hồi yêu cầu tạm ứng.'));
+        } finally {
+          setSaving(false);
+        }
+      },
+    });
   };
 
   return <div className="space-y-5 pb-12">

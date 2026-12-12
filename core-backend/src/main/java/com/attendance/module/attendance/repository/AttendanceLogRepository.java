@@ -18,6 +18,8 @@ public interface AttendanceLogRepository extends JpaRepository<AttendanceLog, Lo
 
     List<AttendanceLog> findByAttendanceIdOrderByEventTimeAsc(Long attendanceId);
 
+    boolean existsByAttendanceId(Long attendanceId);
+
     List<AttendanceLog> findByAttendanceIdInOrderByEventTimeAsc(Collection<Long> attendanceIds);
 
     Optional<AttendanceLog> findTopByAttendanceIdAndEventTypeOrderByEventTimeDescIdDesc(

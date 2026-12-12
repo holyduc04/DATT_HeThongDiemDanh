@@ -22,7 +22,7 @@ import { Modal, Form, Input, Select, App } from 'antd';
 import { getAttendanceStatusLabel } from '../../utils/displayLabels';
 
 export const EmployeeDashboard = () => {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const { user, permissions, hasPermission } = useAuth();
   const [statusData, setStatusData] = useState(null);
   const [stats, setStats] = useState(null);
@@ -125,6 +125,25 @@ export const EmployeeDashboard = () => {
     } finally {
       setRemoteSubmitting(false);
     }
+  };
+
+  const handleCancelRemoteRequest = (item) => {
+    modal.confirm({
+      title: 'Thu hồi yêu cầu chấm công từ xa',
+      content: `Bạn có chắc muốn thu hồi yêu cầu làm từ xa ngày ${item.date} không?`,
+      okText: 'Thu hồi',
+      okType: 'danger',
+      cancelText: 'Đóng',
+      async onOk() {
+        try {
+          await attendanceApi.cancelRemoteCheckIn(item.id);
+          message.success('Đã thu hồi yêu cầu chấm công từ xa.');
+          loadData();
+        } catch (err) {
+          message.error(getErrorMessage(err, 'Không thể thu hồi yêu cầu chấm công từ xa.'));
+        }
+      },
+    });
   };
 
   const getStatusBadge = (status) => {
@@ -382,7 +401,18 @@ export const EmployeeDashboard = () => {
                         {item.checkInTime || '--:--'} → {item.checkOutTime || '--:--'}
                       </div>
                     </div>
-                    <div>{getStatusBadge(item.status)}</div>
+                    <div className="flex items-center gap-2">
+                      {getStatusBadge(item.status)}
+                      {item.status === 'PENDING_REMOTE' && hasPermission('attendance:checkin') && (
+                        <button
+                          type="button"
+                          onClick={() => handleCancelRemoteRequest(item)}
+                          className="rounded-md border border-rose-300 px-1.5 py-0.5 text-[10px] font-medium text-rose-700 hover:bg-rose-50"
+                        >
+                          Thu hồi
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))
               )}

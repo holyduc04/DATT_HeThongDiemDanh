@@ -44,6 +44,8 @@ export const leaveApi = {
   acceptShiftSwap: (id) => axiosClient.post(`/shift-requests/${id}/peer-accept`),
   rejectShiftSwap: (id, reason) => axiosClient.post(`/shift-requests/${id}/peer-reject`, { reason }),
   getAllShiftChanges: () => axiosClient.get('/shift-requests/pending'),
+  cancelShiftChange: (id, reason) =>
+    axiosClient.put(`/shift-requests/${id}/cancel`, reason ? { reason } : {}),
   updateShiftChangeStatus: (id, status, rejectionReason = '') =>
     status === 'APPROVED'
       ? axiosClient.post(`/shift-requests/${id}/approve`)
@@ -56,6 +58,8 @@ export const leaveApi = {
     }),
   getMyCorrections: () => axiosClient.get('/corrections/my-requests'),
   getAllCorrections: () => axiosClient.get('/corrections/pending'),
+  cancelCorrection: (id, reason) =>
+    axiosClient.put(`/corrections/${id}/cancel`, reason ? { reason } : {}),
   updateCorrectionStatus: (id, status, rejectionReason = '') =>
     status === 'APPROVED'
       ? axiosClient.post(`/corrections/${id}/approve`)

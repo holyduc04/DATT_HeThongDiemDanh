@@ -264,7 +264,7 @@ public enum AttributeKey {
             "standardWorkingDays",
             BusinessDomain.PAYROLL,
             VisibilityTier.PUBLIC,
-            List.of("payroll:read"),
+            List.of("payroll:read", "payroll:read_own", "payroll:read_all"),
             "Số ngày công chuẩn định mức trong tháng kỳ lương"
     ),
     BASE_SALARY(
@@ -272,17 +272,25 @@ public enum AttributeKey {
             "baseSalary",
             BusinessDomain.PAYROLL,
             VisibilityTier.PROTECTED,
-            List.of("payroll:read", "compensation:read"),
-            "Mức lương cơ bản tiền lương thu nhập theo hợp đồng lao động",
+            List.of("contract:salary_read", "payroll:read_all", "payroll:read_own", "compensation:read_own", "payroll:read"),
+            "Mức lương cơ bản lương cứng lương hợp đồng thỏa thuận cố định ghi trên hợp đồng lao động",
             true
+    ),
+    NET_SALARY(
+            EntityType.PAYROLL,
+            "netSalary",
+            BusinessDomain.PAYROLL,
+            VisibilityTier.PROTECTED,
+            List.of("payroll:read_all", "payroll:read_own", "payroll:calculate", "payroll:verify", "payroll:hr_confirm", "payroll:approve", "payroll:read"),
+            "Lương thực nhận lương thực lĩnh lương net số tiền thực tế nhận về trong kỳ lương"
     ),
     PAYSLIP_SUMMARY(
             EntityType.PAYROLL,
             "payslipSummary",
             BusinessDomain.PAYROLL,
             VisibilityTier.PROTECTED,
-            List.of("payroll:read", "payroll:calculate"),
-            "Phiếu lương bảng lương tổng thu nhập thực nhận tiến độ công và trạng thái kỳ lương"
+            List.of("payroll:read_all", "payroll:read_own", "payroll:calculate", "payroll:verify", "payroll:hr_confirm", "payroll:approve", "payroll:read"),
+            "Phiếu lương bảng lương chi tiết lương cơ bản theo công phụ cấp khấu trừ và lương thực nhận"
     ),
 
     // === ADJUSTMENT ENTITY (PROTECTED) ===

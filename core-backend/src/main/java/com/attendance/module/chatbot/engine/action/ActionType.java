@@ -9,7 +9,8 @@ public enum ActionType {
     CREATE_SHIFT_CHANGE_REQUEST("Tạo yêu cầu đổi ca làm việc"),
     CREATE_PAYROLL_ADJUSTMENT_REQUEST("Tạo đơn đề nghị điều chỉnh lương"),
     BOOK_APPOINTMENT_REQUEST("Đặt lịch hẹn làm việc"),
-    ACTIVATE_POLICY_REQUEST("Kích hoạt quy chế có hiệu lực");
+    ACTIVATE_POLICY_REQUEST("Kích hoạt quy chế có hiệu lực"),
+    CANCEL_SUBMITTED_REQUEST("Thu hồi đơn đã gửi");
 
     private final String title;
 

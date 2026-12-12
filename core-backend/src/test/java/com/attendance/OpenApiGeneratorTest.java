@@ -73,6 +73,11 @@ public class OpenApiGeneratorTest {
                 "/paths/~1api~1v1~1corrections~1submit/post/responses/200/content/*~1*/schema/$ref").asText());
         assertEquals("#/components/schemas/ApiResponseListAttendanceCorrectionResponseDTO", document.at(
                 "/paths/~1api~1v1~1corrections~1my-requests/get/responses/200/content/*~1*/schema/$ref").asText());
+        assertTrue(document.at("/paths/~1api~1v1~1shift-requests~1{id}~1cancel/put").isObject());
+        assertTrue(document.at("/paths/~1api~1v1~1corrections~1{id}~1cancel/put").isObject());
+        assertTrue(document.at("/paths/~1api~1v1~1salary-advances~1{id}~1cancel/put").isObject());
+        assertTrue(document.at("/paths/~1api~1v1~1attendance~1remote-check-in~1{id}~1cancel/put").isObject());
+        assertTrue(document.at("/paths/~1api~1v1~1chatbot~1actions~1{jobId}~1cancel/put").isObject());
         Object jsonNode = objectMapper.readValue(jsonRaw, Object.class);
         String jsonPretty = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(jsonNode);
 

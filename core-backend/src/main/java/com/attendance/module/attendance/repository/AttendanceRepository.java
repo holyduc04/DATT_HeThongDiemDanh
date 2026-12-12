@@ -76,6 +76,8 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
 
     List<Attendance> findByStatusOrderByDateDesc(com.attendance.enums.AttendanceStatus status);
 
+    List<Attendance> findByUserIdAndStatusOrderByDateDesc(Long userId, AttendanceStatus status);
+
 
     @Modifying
     @Transactional
