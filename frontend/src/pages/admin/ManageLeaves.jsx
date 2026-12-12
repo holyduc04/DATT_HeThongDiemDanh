@@ -10,7 +10,16 @@ import {
 } from 'lucide-react';
 import { App as AntdApp, Tabs, Modal, Input, Select, Form, Tooltip, Pagination } from 'antd';
 import dayjs from 'dayjs';
-import { getLeavePayPolicyLabel, getRequestKindLabel, getRequestStatusLabel, LEAVE_PAY_POLICY_OPTIONS, REQUEST_STATUS } from '../../utils/displayLabels';
+import { getLeavePayPolicyLabel, getLeavePayTypeLabel, getRequestKindLabel, getRequestStatusLabel, LEAVE_PAY_POLICY_OPTIONS, REQUEST_STATUS } from '../../utils/displayLabels';
+
+const formatLeaveDayBreakdown = (leave) => {
+  const parts = [];
+  if (Number(leave?.paidAnnualDays) > 0) parts.push(`${leave.paidAnnualDays} ngày phép năm`);
+  if (Number(leave?.paidPersonalDays) > 0) parts.push(`${leave.paidPersonalDays} ngày hưởng lương`);
+  if (Number(leave?.socialInsuranceDays) > 0) parts.push(`${leave.socialInsuranceDays} ngày BHXH`);
+  if (Number(leave?.unpaidDays) > 0) parts.push(`${leave.unpaidDays} ngày không lương`);
+  return parts.join(' · ');
+};
 
 const formatCorrectionTime = (value) => {
   if (!value) return '—';
@@ -59,6 +68,7 @@ export const ManageLeaves = () => {
 
   const [activeTab, setActiveTab] = useState('leaves');
   const [leaves, setLeaves] = useState([]);
+  const [leaveTypes, setLeaveTypes] = useState([]);
   const [shiftChanges, setShiftChanges] = useState([]);
   const [corrections, setCorrections] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -83,6 +93,7 @@ export const ManageLeaves = () => {
     try {
       await leaveApi.updatePayPolicy(payPolicyItem.id, {
         payPolicy: values.payPolicy,
+        ...(values.leaveTypeId ? { leaveTypeId: values.leaveTypeId } : {}),
         basis: values.basis.trim(),
       });
       uiMessage.success('Đã xác định chế độ tính công/lương cho đơn nghỉ.');
@@ -110,17 +121,20 @@ export const ManageLeaves = () => {
         canViewLeaves ? leaveApi.getAllLeaves() : Promise.resolve([]),
         canApproveShifts ? leaveApi.getAllShiftChanges() : Promise.resolve([]),
         canApproveCorrections ? leaveApi.getAllCorrections() : Promise.resolve([]),
+        canManagePolicy ? leaveApi.getActiveLeaveTypes() : Promise.resolve([]),
       ]);
 
-      const [leaveResult, shiftResult, correctionResult] = results;
+      const [leaveResult, shiftResult, correctionResult, leaveTypesResult] = results;
       setLeaves(leaveResult.status === 'fulfilled' && Array.isArray(leaveResult.value)
         ? leaveResult.value.map(normalizeRequest) : []);
       setShiftChanges(shiftResult.status === 'fulfilled' && Array.isArray(shiftResult.value)
         ? shiftResult.value.map(normalizeRequest) : []);
       setCorrections(correctionResult.status === 'fulfilled' && Array.isArray(correctionResult.value)
         ? correctionResult.value.map(normalizeRequest) : []);
+      setLeaveTypes(leaveTypesResult.status === 'fulfilled' && Array.isArray(leaveTypesResult.value)
+        ? leaveTypesResult.value : []);
 
-      if (results.some((result) => result.status === 'rejected')) {
+      if ([leaveResult, shiftResult, correctionResult].some((result) => result.status === 'rejected')) {
         setLoadError('Một số danh sách chưa tải được. Bạn vẫn có thể xem các tab đã tải và thử tải lại.');
         uiMessage.warning('Một số loại đơn chưa tải được, vui lòng thử lại.');
       }
@@ -131,7 +145,7 @@ export const ManageLeaves = () => {
     } finally {
       setLoading(false);
     }
-  }, [uiMessage, canViewLeaves, canApproveShifts, canApproveCorrections]);
+  }, [uiMessage, canViewLeaves, canApproveShifts, canApproveCorrections, canManagePolicy]);
 
   useEffect(() => {
     loadData();
@@ -300,8 +314,28 @@ export const ManageLeaves = () => {
                             </td>
                             <td className="py-3 px-2 sm:px-3 whitespace-nowrap font-medium">
                               <span className="text-blue-600">{getRequestKindLabel(l.requestKind || (l.type === 'OT' ? 'OVERTIME' : 'LEAVE'))}</span>
-                              {(l.requestKind !== 'OVERTIME' && l.type !== 'OT') && <div className="text-[11px] text-slate-500">Chế độ tính công/lương: {getLeavePayPolicyLabel(l.payPolicy || l.type)}</div>}
-                              {(l.payPolicy || l.type) === 'NGHI_PHEP' && l.paidAnnualDays != null && <div className="text-[11px] text-slate-500">{l.paidAnnualDays} ngày có lương{l.unpaidDays > 0 ? ` · ${l.unpaidDays} ngày không lương` : ''}</div>}
+                              {(l.requestKind !== 'OVERTIME' && l.type !== 'OT') && (
+                                <div className="text-[11px] text-slate-600">
+                                  {l.leaveTypeName || getLeavePayPolicyLabel(l.payPolicy || l.type)}
+                                </div>
+                              )}
+                              {formatLeaveDayBreakdown(l) && (
+                                <Tooltip
+                                  title={Array.isArray(l.days) && l.days.length > 0 ? (
+                                    <div className="space-y-0.5 text-[11px]">
+                                      {l.days.map((day) => (
+                                        <div key={day.date}>
+                                          {dayjs(day.date).format('DD/MM/YYYY')}: {getLeavePayTypeLabel(day.payType)}
+                                        </div>
+                                      ))}
+                                    </div>
+                                  ) : undefined}
+                                >
+                                  <div className="text-[11px] text-slate-500 underline decoration-dotted cursor-help">
+                                    {formatLeaveDayBreakdown(l)}
+                                  </div>
+                                </Tooltip>
+                              )}
                             </td>
                             <td className="py-3 px-2 sm:px-3 whitespace-nowrap text-slate-700 text-xs font-mono">
                               {l.startDate} → {l.endDate}
@@ -323,10 +357,21 @@ export const ManageLeaves = () => {
                               ) : (
                                 <span className="text-slate-300">—</span>
                               )}
-                              {canManagePolicy && l.status === REQUEST_STATUS.PENDING && l.requestKind !== 'OVERTIME' && l.type !== 'OT' && <div><button type="button" onClick={() => { setPayPolicyItem(l); payPolicyForm.setFieldsValue({ payPolicy: l.payPolicy || l.type, basis: '' }); }} className="mt-1 text-xs text-indigo-700 underline">Xác định chế độ</button></div>}
+                              {canManagePolicy && l.status === REQUEST_STATUS.PENDING && l.requestKind !== 'OVERTIME' && l.type !== 'OT' && <div><button type="button" onClick={() => { setPayPolicyItem(l); payPolicyForm.setFieldsValue({ payPolicy: l.payPolicy || l.type, leaveTypeId: l.leaveTypeId ?? undefined, basis: '' }); }} className="mt-1 text-xs text-indigo-700 underline">Xác định chế độ</button></div>}
                             </td>
                             <td className="py-3 px-2 sm:px-3 text-center whitespace-nowrap">
                               {renderStatusBadge(l.status)}
+                              {l.approvalTiers >= 2 && l.status === REQUEST_STATUS.PENDING && (
+                                <div className="mt-1">
+                                  <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                                    l.currentApprovalTier === 2
+                                      ? 'border-indigo-200 bg-indigo-50 text-indigo-700'
+                                      : 'border-sky-200 bg-sky-50 text-sky-700'
+                                  }`}>
+                                    {l.currentApprovalTier === 2 ? 'Chờ duyệt cấp 2' : 'Cấp 1/2'}
+                                  </span>
+                                </div>
+                              )}
                               {l.rejectionReason && <div className="mt-1 text-[11px] text-rose-700" title={l.rejectionReason}>{l.rejectionReason}</div>}
                             </td>
                             <td className="py-3 px-2 sm:px-3 text-right whitespace-nowrap">
@@ -630,6 +675,15 @@ export const ManageLeaves = () => {
       <Modal title="Xác định chế độ tính công/lương" open={payPolicyItem != null} onCancel={() => { setPayPolicyItem(null); payPolicyForm.resetFields(); }} footer={null} destroyOnHidden>
         <p className="mb-3 text-sm text-slate-600">Lý do nhân viên nhập: {payPolicyItem?.reason}</p>
         <Form form={payPolicyForm} layout="vertical" onFinish={savePayPolicy}>
+          {leaveTypes.length > 0 && (
+            <Form.Item name="leaveTypeId" label="Loại nghỉ phép (tùy chọn)">
+              <Select
+                allowClear
+                placeholder="Giữ nguyên hoặc chọn loại nghỉ phép mới"
+                options={leaveTypes.map((t) => ({ value: t.id, label: `${t.typeName} (${t.isPaid ? `${Number(t.salaryRate ?? 100)}% lương` : 'Không lương'})` }))}
+              />
+            </Form.Item>
+          )}
           <Form.Item name="payPolicy" label="Chế độ tính công/lương" rules={[{ required: true, message: 'Chọn chế độ theo hồ sơ' }]}><Select options={LEAVE_PAY_POLICY_OPTIONS} /></Form.Item>
           <Form.Item name="basis" label="Căn cứ xác định" rules={[{ required: true, whitespace: true, message: 'Ghi căn cứ xác định chế độ' }]}><Input.TextArea rows={3} maxLength={500} /></Form.Item>
           <button type="submit" disabled={submitting} className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">Lưu chế độ</button>

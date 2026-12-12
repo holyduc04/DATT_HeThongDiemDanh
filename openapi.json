@@ -3740,6 +3740,28 @@
             "type" : "integer",
             "format" : "int64"
           }
+        }, {
+          "name" : "leaveTypeId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "acceptUnpaidExcess",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean"
+          }
+        }, {
+          "name" : "acceptUnpaidLeave",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean"
+          }
         } ],
         "requestBody" : {
           "content" : {
@@ -6576,6 +6598,14 @@
             "type" : "string",
             "format" : "date"
           }
+        }, {
+          "name" : "leaveTypeId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
         } ],
         "responses" : {
           "200" : {
@@ -8798,6 +8828,10 @@
           },
           "basis" : {
             "type" : "string"
+          },
+          "leaveTypeId" : {
+            "type" : "integer",
+            "format" : "int64"
           }
         }
       },
@@ -8920,6 +8954,44 @@
           "unpaidDays" : {
             "type" : "integer",
             "format" : "int64"
+          },
+          "paidPersonalDays" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "socialInsuranceDays" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "leaveTypeId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "leaveTypeCode" : {
+            "type" : "string"
+          },
+          "leaveTypeName" : {
+            "type" : "string"
+          },
+          "isPaid" : {
+            "type" : "boolean"
+          },
+          "salaryRate" : {
+            "type" : "number"
+          },
+          "deductAnnualLeave" : {
+            "type" : "boolean"
+          },
+          "requiresAttachment" : {
+            "type" : "boolean"
+          },
+          "approvalTiers" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "currentApprovalTier" : {
+            "type" : "integer",
+            "format" : "int32"
           },
           "rejectionReason" : {
             "type" : "string"
@@ -15441,6 +15513,31 @@
             "items" : {
               "$ref" : "#/components/schemas/Day"
             }
+          },
+          "paidPersonalDays" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "socialInsuranceDays" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "maxDaysAllowed" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "exceedsMaxDays" : {
+            "type" : "boolean"
+          },
+          "leaveTypeId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "leaveTypeCode" : {
+            "type" : "string"
+          },
+          "leaveTypeName" : {
+            "type" : "string"
           }
         },
         "description" : "Dữ liệu trả về (payload)"
@@ -16902,6 +16999,12 @@
             "type" : "integer",
             "format" : "int64"
           },
+          "last" : {
+            "type" : "boolean"
+          },
+          "pageable" : {
+            "$ref" : "#/components/schemas/PageableObject"
+          },
           "size" : {
             "type" : "integer",
             "format" : "int32"
@@ -16929,12 +17032,6 @@
             "type" : "integer",
             "format" : "int32"
           },
-          "pageable" : {
-            "$ref" : "#/components/schemas/PageableObject"
-          },
-          "last" : {
-            "type" : "boolean"
-          },
           "empty" : {
             "type" : "boolean"
           }
@@ -16944,6 +17041,14 @@
       "PageableObject" : {
         "type" : "object",
         "properties" : {
+          "pageNumber" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "pageSize" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
           "offset" : {
             "type" : "integer",
             "format" : "int64"
@@ -16959,14 +17064,6 @@
           },
           "unpaged" : {
             "type" : "boolean"
-          },
-          "pageNumber" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "pageSize" : {
-            "type" : "integer",
-            "format" : "int32"
           }
         }
       },

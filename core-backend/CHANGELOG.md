@@ -1,3 +1,15 @@
+2026-12-12 ; Feat - Liên kết đầy đủ Chính sách loại nghỉ phép (`LeaveType`) vào luồng nộp đơn, phân bổ ngày nghỉ, duyệt 1/2 cấp và bảng công/lương
+
+#### Mô tả:
+- `SecurityConfig.java`: khai báo tường minh `GET /api/v1/leave-types` và `/api/v1/leave-types/*` cho mọi tài khoản đã đăng nhập (`authenticated()`).
+- `EmployeeRequestPayload.java` (`LeavePayload`): bổ sung snapshot `leaveTypeId`, `leaveTypeCode`, `leaveTypeName`, `isPaid`, `salaryRate`, `deductAnnualLeave`, `approvalTiers`, `currentApprovalTier`, `tier1ApprovedBy`, `tier1ApprovedAt` (giữ nguyên constructor 10 tham số cũ tương thích ngược).
+- `AnnualLeaveService.java`: cập nhật `allocate(EmployeeRequest)` phân bổ theo `LeaveType` (`deductAnnualLeave` -> `PAID_ANNUAL` + `UNPAID` vượt quỹ khi `acceptUnpaidExcess=true`; `!isPaid` -> `UNPAID`; `SICK_LEAVE`/`MATERNITY_LEAVE` hoặc `salaryRate < 100` -> `SOCIAL_INSURANCE`; nghỉ hưởng 100% không trừ phép năm -> `PAID_PERSONAL`), giữ nguyên logic cũ cho đơn không gắn `LeaveType`.
+- `LeaveController.java` & `LeaveRequestDTO.java`: hỗ trợ `leaveTypeId`, `acceptUnpaidExcess`, `acceptUnpaidLeave` trong `submitLeaveRequest` (kiểm tra `ACTIVE`, `requiresAttachment`, `maxDaysAllowed`, chụp snapshot & phân bổ ngay), mở rộng `previewAnnualLeave` theo `leaveTypeId`, hỗ trợ đổi `leaveTypeId` trong `updatePayPolicy`, hỗ trợ duyệt 2 cấp (`approvalTiers >= 2`) trong `updateStatus`, và trả đầy đủ metadata + bộ đếm `paidPersonalDays`/`socialInsuranceDays` trong `LeaveRequestDTO`.
+- `DailyTimesheetSnapshotService.java`: tính `paidMinutes = Math.round(shiftMinutes * salaryRate / 100.0)` cho ngày `SOCIAL_INSURANCE` có `isPaid=true` và `0 < salaryRate < 100` (vd nghỉ ốm hưởng 75% lương).
+- `LeaveTypeIntegrationTest.java`: thêm 6 unit test kiểm chứng `requiresAttachment`, `maxDaysAllowed`, tách `PAID_ANNUAL` + `UNPAID`, `PAID_PERSONAL` không trừ quỹ phép năm, duyệt 2 cấp (`approvalTiers=2`) và `SOCIAL_INSURANCE`.
+
+---
+
 2026-12-12 ; Feat - Bổ sung `TimesheetDeptConfirmationDTO` (tên phòng ban, chi nhánh, trưởng phòng, người xác nhận), cơ chế ký thay bắt buộc lý do và ràng buộc phòng ban khi cập nhật nhân sự
 
 #### Mô tả:

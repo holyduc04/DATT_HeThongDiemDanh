@@ -11,13 +11,14 @@ export const leaveApi = {
     });
   },
   getMyLeaves: () => axiosClient.get('/leaves/my-requests'),
+  getActiveLeaveTypes: () => axiosClient.get('/leave-types', { params: { activeOnly: true } }),
   getMyBalance: (year) => axiosClient.get('/leaves/my-balance', { params: { year } }),
   getEntitlementProfile: (userId) => axiosClient.get(`/leaves/annual-entitlement/profile/${userId}`),
   saveEntitlementProfile: (userId, payload) => axiosClient.put(`/leaves/annual-entitlement/profile/${userId}`, payload),
   getAnnualEntitlement: (userId, year) => axiosClient.get(`/leaves/annual-entitlement/${userId}/${year}`),
   certifyAnnualEntitlement: (userId, year, payload) => axiosClient.put(`/leaves/annual-entitlement/${userId}/${year}`, payload),
-  previewAnnualLeave: (startDate, endDate) =>
-    axiosClient.get('/leaves/preview', { params: { startDate, endDate } }),
+  previewAnnualLeave: (startDate, endDate, leaveTypeId) =>
+    axiosClient.get('/leaves/preview', { params: { startDate, endDate, ...(leaveTypeId ? { leaveTypeId } : {}) } }),
   getAllLeaves: () => axiosClient.get('/leaves/all'),
   getOvertimePolicies: () => axiosClient.get('/leaves/overtime-policies'),
   getAvailableOvertimeShifts: (date) =>

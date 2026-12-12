@@ -1,4 +1,11 @@
 <<<<<<< HEAD
+2026-12-12 ; Feat - Liên kết đầy đủ Chính sách loại nghỉ phép (`LeaveType`) từ nộp đơn, duyệt 1/2 cấp đến bảng công và bảng lương
+
+#### Mô tả:
+- `core-backend`: mở `GET /api/v1/leave-types` cho user đã đăng nhập (`SecurityConfig`), mở rộng `EmployeeRequestPayload.LeavePayload` & `LeaveRequestDTO` lưu snapshot `LeaveType` và trạng thái duyệt 2 cấp, cập nhật `AnnualLeaveService.allocate` phân bổ `PAID_ANNUAL`/`UNPAID`/`PAID_PERSONAL`/`SOCIAL_INSURANCE`, cập nhật `LeaveController` (`submitLeaveRequest`, `previewAnnualLeave`, `updatePayPolicy`, `updateStatus` 2 cấp), cập nhật `DailyTimesheetSnapshotService` áp tỷ lệ `salaryRate` cho `SOCIAL_INSURANCE` hưởng lương theo phần trăm, và bổ sung `LeaveTypeIntegrationTest` (6 tests).
+
+---
+
 2026-12-12 ; Feat - Bổ sung `TimesheetDeptConfirmationDTO`, cơ chế xác nhận thay bảng công bắt buộc lý do và chuẩn hóa phòng ban Ban Giám đốc
 
 #### Mô tả:

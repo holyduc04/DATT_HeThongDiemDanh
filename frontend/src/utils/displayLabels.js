@@ -297,7 +297,10 @@ const LEAVE_PAY_POLICY_LABELS = {
 const REQUEST_KIND_LABELS = { LEAVE: 'Đơn xin nghỉ', OVERTIME: 'Đăng ký làm thêm giờ' };
 
 const LEAVE_PAY_TYPE_LABELS = {
-  PAID_ANNUAL: 'Phép năm hưởng lương', UNPAID: 'Nghỉ không hưởng lương',
+  PAID_ANNUAL: 'Phép năm hưởng lương',
+  UNPAID: 'Nghỉ không hưởng lương',
+  PAID_PERSONAL: 'Nghỉ việc riêng hưởng lương',
+  SOCIAL_INSURANCE: 'Nghỉ chế độ BHXH',
 };
 
 const ADVANCE_DISBURSEMENT_STATUS_LABELS = {

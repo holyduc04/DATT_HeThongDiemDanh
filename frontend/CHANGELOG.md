@@ -1,5 +1,17 @@
 
 
+2026-12-12 ; Feat - Liên kết Chính sách loại nghỉ phép (`LeaveType`) vào luồng nộp đơn và phê duyệt đơn nghỉ
+
+#### Mô tả:
+- `leaveApi.js`: bổ sung `getActiveLeaveTypes()` (`GET /leave-types?activeOnly=true`) và cập nhật `previewAnnualLeave(startDate, endDate, leaveTypeId)`.
+- `displayLabels.js`: bổ sung nhãn `PAID_PERSONAL` (`Nghỉ việc riêng hưởng lương`) và `SOCIAL_INSURANCE` (`Nghỉ chế độ BHXH`) trong `LEAVE_PAY_TYPE_LABELS`.
+- `EmployeeLeaves.jsx`:
+  - Modal **Gửi đơn xin nghỉ**: thêm trường bắt buộc **Loại nghỉ phép** kèm tag chính sách và dải thông tin quy tắc (tỷ lệ lương, trừ phép năm, giới hạn tối đa, số cấp duyệt); tự động bắt buộc đính kèm minh chứng khi `requiresAttachment = true`; khóa nộp đơn khi vượt `maxDaysAllowed`; hiển thị chip phân bổ từng ngày (`Phép năm 100%` vs `Không lương 0%`), nút 1-click chuyển sang Nghỉ việc riêng không hưởng lương khi hết phép năm và checkbox xác nhận phần vượt quỹ trước khi gửi `leaveTypeId` / `acceptUnpaidExcess` / `acceptUnpaidLeave`.
+  - Bảng **Đơn xin nghỉ và làm thêm**: hiển thị `leaveTypeName`, tóm tắt phân bổ ngày kèm `Tooltip` từng ngày và badge `Chờ duyệt cấp 2`.
+- `ManageLeaves.jsx`: hiển thị `leaveTypeName`, phân bổ ngày (`paidAnnualDays` / `paidPersonalDays` / `socialInsuranceDays` / `unpaidDays`) kèm `Tooltip` từng ngày, badge cấp duyệt (`Cấp 1/2` / `Chờ duyệt cấp 2`), và hỗ trợ chọn `leaveTypeId` tùy chọn trong modal xác định chế độ của HR.
+
+---
+
 2026-12-12 ; Fix - Tinh chỉnh UI trang Bảng công kỳ (`Timesheets.jsx`) dịu mắt, sắp xếp Trụ sở chính lên đầu và tách cột Lý do từ chối
 
 #### Mô tả:

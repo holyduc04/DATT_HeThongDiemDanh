@@ -301,7 +301,20 @@ public class DailyTimesheetSnapshotService {
             Attendance a = attendanceByShift.remove(schedule.getShift().getId());
             references.add("schedule:" + schedule.getId());
             if (leave != null) {
-                paidMinutes += paidLeave ? shiftMinutes : 0;
+                if (paidLeave) {
+                    paidMinutes += shiftMinutes;
+                } else if (socialInsuranceLeave) {
+                    EmployeeRequestPayload.LeavePayload lp = EmployeeRequestPayload.parseLeave(leave.getPayloadJson());
+                    Boolean lpIsPaid = lp.isPaid() != null ? lp.isPaid()
+                            : (leave.getLeaveType() != null ? leave.getLeaveType().getIsPaid() : null);
+                    BigDecimal lpSalaryRate = lp.salaryRate() != null ? lp.salaryRate()
+                            : (leave.getLeaveType() != null ? leave.getLeaveType().getSalaryRate() : null);
+                    if (Boolean.TRUE.equals(lpIsPaid) && lpSalaryRate != null
+                            && lpSalaryRate.compareTo(BigDecimal.ZERO) > 0
+                            && lpSalaryRate.compareTo(new BigDecimal("100")) < 0) {
+                        paidMinutes += Math.round(shiftMinutes * lpSalaryRate.doubleValue() / 100.0);
+                    }
+                }
                 if (a != null && a.getStatus() != AttendanceStatus.APPROVED_LEAVE
                         && a.getStatus() != AttendanceStatus.ABSENT) {
                     throw invalid("Công và đơn nghỉ không khớp ngày " + date);
