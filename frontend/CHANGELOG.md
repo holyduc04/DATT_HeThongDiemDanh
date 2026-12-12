@@ -1,4 +1,20 @@
 
+2026-12-12 ; Fix - Ẩn mã key kỹ thuật và nhãn `Lõi hệ thống` khỏi thẻ tham số trên `/admin/metadata`
+
+#### Mô tả:
+- `ManageMetadata.jsx`: gỡ bỏ badge `item.configKey` và nhãn `Lõi hệ thống` khỏi tiêu đề từng thẻ tham số cấu hình hệ thống, đồng thời cập nhật placeholder tìm kiếm thành `"Tìm kiếm tham số hoặc mô tả..."`.
+
+---
+
+2026-12-12 ; Refactor - Chuyển khối "Xác nhận quyền phép năm" từ `/manager/leaves` sang tab trong `/manager/compensation`
+
+#### Mô tả:
+- `ManageLeaves.jsx`: gỡ `<AnnualEntitlementPanel />` khỏi màn hình Phê duyệt đơn từ để tách biệt hoàn toàn nghiệp vụ duyệt đơn hằng ngày.
+- `AnnualEntitlementPanel.jsx` & `CompensationPolicies.jsx`: bổ sung tab **Quyền phép năm** trong *Lương & chế độ* (`/manager/compensation`), đồng bộ nhân viên đang chọn (`selectedUserId` / `onSelectUser` / `selectedUserName`) giữa tab lương, bảo hiểm và quyền phép năm.
+- `roleUiMap.tsx` & `ManageUsers.jsx`: bổ sung quyền `leave:policy_manage` vào route `/manager/compensation` và điều kiện mở nút *Lương & chế độ* trên từng dòng nhân sự.
+
+---
+
 2026-12-12 ; Fix - Gỡ khối cấu hình "Chính sách hệ số làm thêm giờ" trùng lặp khỏi `/manager/leaves`
 
 #### Mô tả:

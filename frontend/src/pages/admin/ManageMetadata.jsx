@@ -717,7 +717,7 @@ export const ManageMetadata = () => {
                       </div>
                       <div className="w-full md:w-72">
                         <Input
-                          placeholder="Tìm kiếm tham số, mã key hoặc mô tả..."
+                          placeholder="Tìm kiếm tham số hoặc mô tả..."
                           prefix={<Search size={15} className="text-slate-400" />}
                           value={searchConfig}
                           onChange={(e) => setSearchConfig(e.target.value)}
@@ -744,12 +744,6 @@ export const ManageMetadata = () => {
                               <span className="font-semibold text-slate-900 text-sm">
                                 {item.configName}
                               </span>
-                              <span className="font-mono text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded border border-slate-200">
-                                {item.configKey}
-                              </span>
-                              {item.isSystem && (
-                                <Tag color="geekblue" className="text-[10px]">Lõi hệ thống</Tag>
-                              )}
                             </div>
                             <p className="text-xs text-slate-500 leading-relaxed max-w-3xl">
                               {item.description}
