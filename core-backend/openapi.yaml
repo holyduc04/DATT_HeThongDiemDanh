@@ -1301,7 +1301,7 @@ paths:
           content:
             '*/*':
               schema:
-                $ref: '#/components/schemas/ApiResponseTimesheetDeptConfirmation'
+                $ref: '#/components/schemas/ApiResponseTimesheetDeptConfirmationDTO'
   /api/v1/timesheets/periods/{periodId}/departments/{departmentId}/confirm:
     post:
       tags:
@@ -1326,7 +1326,7 @@ paths:
           content:
             '*/*':
               schema:
-                $ref: '#/components/schemas/ApiResponseTimesheetDeptConfirmation'
+                $ref: '#/components/schemas/ApiResponseTimesheetDeptConfirmationDTO'
   /api/v1/timesheets/late-requests:
     get:
       tags:
@@ -3799,7 +3799,7 @@ paths:
           content:
             '*/*':
               schema:
-                $ref: '#/components/schemas/ApiResponseListTimesheetDeptConfirmation'
+                $ref: '#/components/schemas/ApiResponseListTimesheetDeptConfirmationDTO'
   /api/v1/timesheets/period:
     get:
       tags:
@@ -7306,7 +7306,7 @@ components:
           maxLength: 500
           minLength: 0
           type: string
-    ApiResponseTimesheetDeptConfirmation:
+    ApiResponseTimesheetDeptConfirmationDTO:
       type: object
       properties:
         success:
@@ -7322,7 +7322,7 @@ components:
           description: Thông báo mô tả kết quả hoặc lỗi
           example: Thao tác thành công
         data:
-          $ref: '#/components/schemas/TimesheetDeptConfirmation'
+          $ref: '#/components/schemas/TimesheetDeptConfirmationDTO'
         errors:
           type: object
           description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
@@ -7333,7 +7333,7 @@ components:
           example: 2026-09-15T14:15:30.123Z
       description: Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ
         thống
-    TimesheetDeptConfirmation:
+    TimesheetDeptConfirmationDTO:
       type: object
       properties:
         id:
@@ -7348,6 +7348,18 @@ components:
         departmentId:
           type: integer
           format: int64
+        departmentName:
+          type: string
+        branchId:
+          type: integer
+          format: int64
+        branchName:
+          type: string
+        managerId:
+          type: integer
+          format: int64
+        managerName:
+          type: string
         status:
           type: string
           enum:
@@ -7357,6 +7369,8 @@ components:
         confirmedBy:
           type: integer
           format: int64
+        confirmedByName:
+          type: string
         confirmedAt:
           type: string
           format: date-time
@@ -9823,7 +9837,7 @@ components:
           items:
             $ref: '#/components/schemas/DailyLine'
       description: Dữ liệu trả về (payload)
-    ApiResponseListTimesheetDeptConfirmation:
+    ApiResponseListTimesheetDeptConfirmationDTO:
       type: object
       properties:
         success:
@@ -9842,7 +9856,7 @@ components:
           type: array
           description: Dữ liệu trả về (payload)
           items:
-            $ref: '#/components/schemas/TimesheetDeptConfirmation'
+            $ref: '#/components/schemas/TimesheetDeptConfirmationDTO'
         errors:
           type: object
           description: Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)
@@ -12346,12 +12360,6 @@ components:
         totalElements:
           type: integer
           format: int64
-        first:
-          type: boolean
-        last:
-          type: boolean
-        pageable:
-          $ref: '#/components/schemas/PageableObject'
         size:
           type: integer
           format: int32
@@ -12366,21 +12374,21 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SortObject'
+        first:
+          type: boolean
         numberOfElements:
           type: integer
           format: int32
+        pageable:
+          $ref: '#/components/schemas/PageableObject'
+        last:
+          type: boolean
         empty:
           type: boolean
       description: Dữ liệu trả về (payload)
     PageableObject:
       type: object
       properties:
-        pageNumber:
-          type: integer
-          format: int32
-        pageSize:
-          type: integer
-          format: int32
         offset:
           type: integer
           format: int64
@@ -12392,6 +12400,12 @@ components:
           type: boolean
         unpaged:
           type: boolean
+        pageNumber:
+          type: integer
+          format: int32
+        pageSize:
+          type: integer
+          format: int32
     SortObject:
       type: object
       properties:

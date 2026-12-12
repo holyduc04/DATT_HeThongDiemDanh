@@ -1,3 +1,11 @@
+2026-12-12 ; Feat - Bổ sung `TimesheetDeptConfirmationDTO`, cơ chế xác nhận thay bảng công bắt buộc lý do và chuẩn hóa phòng ban Ban Giám đốc
+
+#### Mô tả:
+- `core-backend`: thêm `TimesheetDeptConfirmationDTO` (kèm `departmentName`, `branchId`, `branchName`, `managerId`, `managerName`, `confirmedByName`), cập nhật `TimesheetController` & `DepartmentRepository.findByIdInWithBranch` (batch lookup, tránh N+1), bổ sung kiểm tra bắt buộc lý do + tiền tố `[Xác nhận thay] ` + audit log trong `TimesheetService.confirmDepartment`, siết kiểm tra `departmentEntity` trong `AdminController.updateUser`, cập nhật `TimesheetControllerScopeTest` & `TimesheetServiceTest`.
+- Dữ liệu vận hành (`attendance-db`, không tạo Flyway migration): tạo phòng `Ban Giám đốc Chi nhánh` (`BGD_HN`, `branch_id=4`, `manager_id=1306`), gán `id=2, 1304` -> `Ban Giám đốc` (`dept 1`) và `id=1306` -> `Ban Giám đốc Chi nhánh` (`dept 17`), đồng bộ `timesheet_dept_confirmations` (`PENDING`) cho các kỳ đang mở, cấp grant `timesheet:confirm_dept` (`permission_id=43`) phạm vi chi nhánh cho `user 1306` và toàn công ty cho `user 2, 19`; xác minh còn `0` nhân sự `ACTIVE` thiếu phòng ban.
+
+---
+
 2026-12-12 ; Fix - Sửa chuẩn hóa slot Chatbot, chống bịa trạng thái, xử lý lỗi SockJS/Nginx (IL-128) và hoàn tất IL-126, IL-127
 
 #### Mô tả:

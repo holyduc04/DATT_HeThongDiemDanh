@@ -124,6 +124,26 @@ public class TimesheetService {
         }
         requireNoPendingRequests(period, departmentId);
 
+        Department department = departmentRepository.findById(departmentId).orElse(null);
+        boolean isDirectManager = department != null
+                && department.getManager() != null
+                && operator != null
+                && Objects.equals(department.getManager().getId(), operator.getId());
+        String finalNote;
+        if (!isDirectManager) {
+            if (note == null || note.isBlank()) {
+                throw new AppException(ErrorCode.VALIDATION_FAILED,
+                        "Xác nhận thay bảng công phòng ban bắt buộc phải nêu rõ lý do (ví dụ: phòng khuyết trưởng phòng, trưởng phòng vắng mặt...)");
+            }
+            String trimmed = note.trim();
+            finalNote = trimmed.startsWith("[Xác nhận thay]") ? trimmed : "[Xác nhận thay] " + trimmed;
+            if (finalNote.length() > 500) {
+                finalNote = finalNote.substring(0, 500);
+            }
+        } else {
+            finalNote = (note != null && !note.isBlank()) ? note.trim() : null;
+        }
+
         TimesheetDeptConfirmation conf = confirmationRepository
                 .findByPeriodIdAndRevisionNumberAndDepartmentId(periodId, period.getCurrentRevision(), departmentId)
                 .orElseGet(() -> TimesheetDeptConfirmation.builder()
@@ -135,12 +155,15 @@ public class TimesheetService {
         conf.setStatus(com.attendance.enums.TimesheetDeptConfirmationStatus.CONFIRMED);
         conf.setConfirmedBy(operator != null ? operator.getId() : null);
         conf.setConfirmedAt(LocalDateTime.now());
-        conf.setNote(note);
+        conf.setNote(finalNote);
 
         TimesheetDeptConfirmation saved = confirmationRepository.save(conf);
 
+        String auditDetail = isDirectManager
+                ? "CONFIRMED on dept " + departmentId
+                : "PROXY CONFIRMED on dept " + departmentId + ": " + finalNote;
         auditLogService.record("CONFIRM_TIMESHEET_DEPT", "TimesheetDeptConfirmation", saved.getId(), operator,
-                "PENDING", "CONFIRMED on dept " + departmentId);
+                "PENDING", auditDetail);
 
         return saved;
     }

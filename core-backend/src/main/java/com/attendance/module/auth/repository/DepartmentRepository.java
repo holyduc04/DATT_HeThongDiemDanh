@@ -37,6 +37,9 @@ public interface DepartmentRepository extends JpaRepository<Department, Long> {
 
     List<Department> findByManagerId(Long managerId);
 
+    @Query("select d from Department d left join fetch d.branch left join fetch d.manager where d.id in :ids")
+    List<Department> findByIdInWithBranch(@Param("ids") Collection<Long> ids);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select d from Department d where d.id = :id")
     Optional<Department> lockById(@Param("id") Long id);

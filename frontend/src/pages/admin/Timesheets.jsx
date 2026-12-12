@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { App as AntdApp, Checkbox, Input, Modal, Popconfirm, Select } from 'antd';
-import { CalendarClock, RefreshCw } from 'lucide-react';
+import { App as AntdApp, Checkbox, Input, Modal, Popconfirm, Select, Tooltip } from 'antd';
+import { CalendarClock, ClipboardCheck, Eye, RefreshCw, RotateCcw } from 'lucide-react';
 import { timesheetApi } from '../../api/timesheetApi';
 import { organizationApi } from '../../api/organizationApi';
 import { getErrorMessage, UI_MESSAGES } from '../../api/axiosClient';
@@ -25,6 +25,37 @@ const formatHours = (value) => {
   const num = Number(value) || 0;
   return Number(num.toFixed(2));
 };
+
+const formatDateTime = (value) => {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = (num) => String(num).padStart(2, '0');
+  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+};
+
+const CONFIRM_STATUS_STYLES = {
+  CONFIRMED: {
+    pill: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+    dot: 'bg-emerald-500',
+  },
+  PENDING: {
+    pill: 'border-amber-200 bg-amber-50 text-amber-800',
+    dot: 'bg-amber-500',
+  },
+  REJECTED: {
+    pill: 'border-rose-200 bg-rose-50 text-rose-700',
+    dot: 'bg-rose-500',
+  },
+};
+
+const ANOMALY_SHIFT_STATUSES = new Set(['ABSENT', 'UNRESOLVED', 'UNMATCHED', 'CONFLICT']);
+
+const PROXY_CONFIRM_PRESETS = [
+  'Phòng ban chưa có trưởng phòng',
+  'Xác nhận thay do trưởng phòng vắng mặt',
+  'HR đối soát công khối Ban Giám đốc',
+];
 
 const SHIFT_TYPE_BADGES = {
   MAIN: 'border-slate-200 bg-slate-100 text-slate-700',
@@ -101,7 +132,7 @@ const buildMergedDraftRows = (dayLines) => {
 
 export const Timesheets = () => {
   const { message } = AntdApp.useApp();
-  const { hasPermission, hasAnyPermission } = useAuth();
+  const { user, hasPermission, hasAnyPermission } = useAuth();
   const canConfirm = hasPermission('timesheet:confirm_dept');
   const canReject = hasPermission('timesheet:reject_dept');
   const canLock = hasPermission('timesheet:lock_company');
@@ -113,6 +144,9 @@ export const Timesheets = () => {
   const [confirmations, setConfirmations] = useState([]);
   const [lines, setLines] = useState([]);
   const [departments, setDepartments] = useState([]);
+  const [branches, setBranches] = useState([]);
+  const [confirmBranchFilter, setConfirmBranchFilter] = useState(null);
+  const [confirmStatusFilter, setConfirmStatusFilter] = useState('ALL');
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -121,9 +155,11 @@ export const Timesheets = () => {
   const [draftDepartment, setDraftDepartment] = useState(null);
   const [draft, setDraft] = useState(null);
   const [draftLoading, setDraftLoading] = useState(false);
+  const [confirmNote, setConfirmNote] = useState('');
   const [draftEmployeeFilter, setDraftEmployeeFilter] = useState(null);
   const [draftDateFilter, setDraftDateFilter] = useState(null);
   const [hideEmptyDraftDays, setHideEmptyDraftDays] = useState(false);
+  const [onlyAnomalyDraftDays, setOnlyAnomalyDraftDays] = useState(false);
   const [draftPage, setDraftPage] = useState(1);
 
   const load = useCallback(async () => {
@@ -137,14 +173,15 @@ export const Timesheets = () => {
         setLines([]);
         return;
       }
-      const [nextConfirmations, nextLines, nextDepartments] = await Promise.all([
+      const [nextConfirmations, nextLines, catalog] = await Promise.all([
         timesheetApi.getConfirmations(nextPeriod.id),
         canReadLines ? timesheetApi.getLines(nextPeriod.id) : Promise.resolve([]),
-        organizationApi.getCatalog().then((catalog) => catalog.departments).catch(() => []),
+        organizationApi.getCatalog().catch(() => ({ departments: [], branches: [] })),
       ]);
       setConfirmations(Array.isArray(nextConfirmations) ? nextConfirmations : []);
       setLines(Array.isArray(nextLines) ? nextLines : []);
-      setDepartments(Array.isArray(nextDepartments) ? nextDepartments : []);
+      setDepartments(Array.isArray(catalog?.departments) ? catalog.departments : []);
+      setBranches(Array.isArray(catalog?.branches) ? catalog.branches : []);
     } catch (err) {
       setPeriod(null);
       setConfirmations([]);
@@ -159,9 +196,130 @@ export const Timesheets = () => {
     }
   }, [month, year, canReadLines, canConfirm, canReject, canLock, canUnlock]);
 
+  useEffect(() => {
+    setConfirmBranchFilter(null);
+    setConfirmStatusFilter('ALL');
+  }, [month, year]);
+
   useEffect(() => { load(); }, [load]);
 
-  const departmentNames = useMemo(() => new Map(departments.map((item) => [item.id, item.departmentName])), [departments]);
+  const departmentMap = useMemo(() => new Map(departments.map((item) => [item.id, item])), [departments]);
+  const branchMap = useMemo(() => new Map(branches.map((item) => [item.id, item])), [branches]);
+  const branchNames = useMemo(() => new Map(branches.map((item) => [item.id, item.branchName || item.name])), [branches]);
+  const compareBranchOrder = useCallback((a, b) => {
+    const isRoot = (branchId, branchName) => {
+      const catalogBranch = branchId != null ? branchMap.get(branchId) : null;
+      if (catalogBranch) return catalogBranch.parentId == null;
+      return (branchName || '').toLowerCase().includes('trụ sở chính');
+    };
+    const rootA = isRoot(a.branchId, a.branchName);
+    const rootB = isRoot(b.branchId, b.branchName);
+    if (rootA !== rootB) return rootA ? -1 : 1;
+    const idA = a.branchId ?? Number.MAX_SAFE_INTEGER;
+    const idB = b.branchId ?? Number.MAX_SAFE_INTEGER;
+    if (idA !== idB) return idA - idB;
+    return (a.branchName || '').localeCompare(b.branchName || '', 'vi');
+  }, [branchMap]);
+  const getDepartmentName = useCallback(
+    (id, fallbackName) => fallbackName || departmentMap.get(id)?.departmentName || 'Chưa xác định',
+    [departmentMap],
+  );
+  const enrichedConfirmations = useMemo(() => confirmations.map((item) => {
+    const dept = departmentMap.get(item.departmentId);
+    const branchId = item.branchId ?? dept?.branchId ?? null;
+    const branchName = item.branchName || (branchId != null ? branchNames.get(branchId) : null) || 'Chưa phân chi nhánh';
+    const branchKey = branchId != null ? `branch-${branchId}` : `name-${branchName}`;
+    return {
+      ...item,
+      resolvedDepartmentName: getDepartmentName(item.departmentId, item.departmentName),
+      resolvedBranchId: branchId,
+      resolvedBranchName: branchName,
+      branchKey,
+    };
+  }), [confirmations, departmentMap, branchNames, getDepartmentName]);
+
+  const branchStats = useMemo(() => {
+    const stats = new Map();
+    enrichedConfirmations.forEach((item) => {
+      const current = stats.get(item.branchKey) || {
+        branchKey: item.branchKey,
+        branchId: item.resolvedBranchId,
+        branchName: item.resolvedBranchName,
+        total: 0,
+        confirmed: 0,
+      };
+      current.total += 1;
+      if (item.status === 'CONFIRMED') current.confirmed += 1;
+      stats.set(item.branchKey, current);
+    });
+    return stats;
+  }, [enrichedConfirmations]);
+
+  const branchFilterOptions = useMemo(
+    () => [...branchStats.values()]
+      .sort(compareBranchOrder)
+      .map((item) => ({ value: item.branchKey, label: item.branchName })),
+    [branchStats, compareBranchOrder],
+  );
+
+  const branchScopedConfirmations = useMemo(() => {
+    if (!confirmBranchFilter) return enrichedConfirmations;
+    return enrichedConfirmations.filter((item) => item.branchKey === confirmBranchFilter);
+  }, [enrichedConfirmations, confirmBranchFilter]);
+
+  const confirmStatusCounts = useMemo(() => ({
+    ALL: branchScopedConfirmations.length,
+    PENDING: branchScopedConfirmations.filter((item) => item.status === 'PENDING').length,
+    REJECTED: branchScopedConfirmations.filter((item) => item.status === 'REJECTED').length,
+    CONFIRMED: branchScopedConfirmations.filter((item) => item.status === 'CONFIRMED').length,
+  }), [branchScopedConfirmations]);
+
+  const groupedConfirmationRows = useMemo(() => {
+    const filtered = confirmStatusFilter === 'ALL'
+      ? branchScopedConfirmations
+      : branchScopedConfirmations.filter((item) => item.status === confirmStatusFilter);
+
+    const sorted = [...filtered].sort((a, b) => {
+      const branchCmp = compareBranchOrder(
+        { branchId: a.resolvedBranchId, branchName: a.resolvedBranchName },
+        { branchId: b.resolvedBranchId, branchName: b.resolvedBranchName },
+      );
+      if (branchCmp !== 0) return branchCmp;
+      const deptCmp = a.resolvedDepartmentName.localeCompare(b.resolvedDepartmentName, 'vi');
+      if (deptCmp !== 0) return deptCmp;
+      return (a.departmentId ?? 0) - (b.departmentId ?? 0);
+    });
+
+    const rows = [];
+    let cursor = 0;
+    while (cursor < sorted.length) {
+      const currentKey = sorted[cursor].branchKey;
+      let groupEnd = cursor;
+      while (groupEnd < sorted.length && sorted[groupEnd].branchKey === currentKey) {
+        groupEnd += 1;
+      }
+      const groupSize = groupEnd - cursor;
+      for (let idx = cursor; idx < groupEnd; idx += 1) {
+        rows.push({
+          item: sorted[idx],
+          isFirstOfBranch: idx === cursor,
+          branchRowSpan: groupSize,
+          isLastOfBranch: idx === groupEnd - 1,
+        });
+      }
+      cursor = groupEnd;
+    }
+    return rows;
+  }, [branchScopedConfirmations, confirmStatusFilter]);
+
+  const confirmedTotalCount = useMemo(
+    () => confirmations.filter((item) => item.status === 'CONFIRMED').length,
+    [confirmations],
+  );
+  const confirmedPercent = confirmations.length > 0
+    ? Math.round((confirmedTotalCount / confirmations.length) * 100)
+    : 0;
+
   const draftLines = draft?.dailyLines || [];
   const draftEmployeeOptions = useMemo(() => {
     const employees = new Map();
@@ -180,6 +338,13 @@ export const Timesheets = () => {
           return false;
         }
       }
+      if (onlyAnomalyDraftDays) {
+        const hasAnomalyShift = Array.isArray(line.shifts) && line.shifts.some((shift) => ANOMALY_SHIFT_STATUSES.has(shift?.status));
+        const hasAnomalyMetric = Number(line.absentShifts) > 0 || Number(line.unresolvedShifts) > 0 || Number(line.unmatchedAttendances) > 0;
+        if (!hasAnomalyShift && !hasAnomalyMetric) {
+          return false;
+        }
+      }
       return true;
     });
     return [...matched].sort((a, b) => {
@@ -188,8 +353,8 @@ export const Timesheets = () => {
       if ((a.userId ?? 0) !== (b.userId ?? 0)) return (a.userId ?? 0) - (b.userId ?? 0);
       return (a.workDate || '').localeCompare(b.workDate || '');
     });
-  }, [draftLines, draftEmployeeFilter, draftDateFilter, hideEmptyDraftDays]);
-  const hasDraftFilter = draftEmployeeFilter != null || draftDateFilter != null;
+  }, [draftLines, draftEmployeeFilter, draftDateFilter, hideEmptyDraftDays, onlyAnomalyDraftDays]);
+  const hasDraftFilter = draftEmployeeFilter != null || draftDateFilter != null || hideEmptyDraftDays || onlyAnomalyDraftDays;
   const filteredSummary = useMemo(() => filteredDraftLines.reduce((acc, line) => ({
     scheduledShifts: acc.scheduledShifts + (Number(line.scheduledShifts) || 0),
     recordedShifts: acc.recordedShifts + (Number(line.recordedShifts) || 0),
@@ -205,7 +370,6 @@ export const Timesheets = () => {
     [filteredDraftLines, draftPage],
   );
   const mergedDraftRows = useMemo(() => buildMergedDraftRows(visibleDraftLines), [visibleDraftLines]);
-  const getDepartmentName = (id) => departmentNames.get(id) || 'Chưa xác định';
   const unconfirmedDepartments = useMemo(() => confirmations.filter((item) => item.status !== 'CONFIRMED'), [confirmations]);
   const lineTotals = useMemo(() => {
     const totals = new Map();
@@ -235,12 +399,22 @@ export const Timesheets = () => {
     }
   };
 
+  const closeDraftModal = () => {
+    if (!busy) {
+      setDraftDepartment(null);
+      setDraft(null);
+      setConfirmNote('');
+    }
+  };
+
   const openDraft = async (item) => {
     setDraftDepartment(item);
     setDraft(null);
+    setConfirmNote('');
     setDraftEmployeeFilter(null);
     setDraftDateFilter(null);
     setHideEmptyDraftDays(false);
+    setOnlyAnomalyDraftDays(false);
     setDraftPage(1);
     setDraftLoading(true);
     try {
@@ -261,8 +435,20 @@ export const Timesheets = () => {
     if (await runAction(() => timesheetApi.rejectDepartment(period.id, rejectedDepartment.departmentId, note), 'Đã trả lại bảng công phòng ban.')) {
       setRejectedDepartment(null);
       setRejectionReason('');
+      if (draftDepartment?.departmentId === rejectedDepartment?.departmentId) {
+        setDraftDepartment(null);
+        setDraft(null);
+        setConfirmNote('');
+      }
     }
   };
+
+  const isProxyConfirm = Boolean(
+    draftDepartment && (!draftDepartment.managerId || Number(user?.id) !== Number(draftDepartment.managerId)),
+  );
+  const canConfirmDraft = Boolean(
+    draft && canConfirm && draftDepartment?.status !== 'CONFIRMED' && period?.status !== 'LOCKED',
+  );
 
   const lockCompany = () => {
     const action = () => runAction(
@@ -277,7 +463,7 @@ export const Timesheets = () => {
         content: <div className="space-y-2">
           <p>Còn {unconfirmedDepartments.length} phòng ban chưa xác nhận hoặc đã trả lại bảng công.</p>
           <p>Khi tiếp tục, bạn chịu trách nhiệm khóa kỳ với dữ liệu hiện có. Snapshot này sẽ được dùng để tính lương; sai sót có thể cần mở kỳ và lập phiên bản điều chỉnh theo quy trình.</p>
-          <ul className="list-inside list-disc">{unconfirmedDepartments.map((item) => <li key={item.id}>{getDepartmentName(item.departmentId)}</li>)}</ul>
+          <ul className="list-inside list-disc">{unconfirmedDepartments.map((item) => <li key={item.id}>{getDepartmentName(item.departmentId, item.departmentName)}</li>)}</ul>
         </div>,
         okText: 'Tôi hiểu rủi ro, vẫn khóa',
         cancelText: 'Quay lại',
@@ -295,51 +481,190 @@ export const Timesheets = () => {
     });
   };
   return <div className="space-y-5 pb-10">
-    <header className="rounded-2xl border border-slate-200 bg-white p-5">
+    <header className="rounded-2xl border border-slate-200/90 bg-[#f8fafc] p-5 shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="flex items-center gap-2 text-xl font-bold text-slate-800"><CalendarClock size={22} className="text-indigo-600" />Bảng công kỳ</h1>
+          <h1 className="flex items-center gap-2 text-xl font-bold text-slate-800"><CalendarClock size={22} className="text-slate-700" />Bảng công kỳ</h1>
           <p className="mt-1 text-sm text-slate-500">Theo dõi số liệu công theo tháng, đối soát cùng các phòng ban rồi khóa kỳ.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Select aria-label="Chọn tháng" value={month} options={months} onChange={setMonth} className="w-28" />
           <Select aria-label="Chọn năm" value={year} options={years.map((value) => ({ value, label: String(value) }))} onChange={setYear} className="w-24" />
-          <button type="button" onClick={load} disabled={loading} aria-label="Làm mới bảng công kỳ" className="rounded-lg border border-slate-300 p-2 text-slate-600 hover:bg-slate-50 disabled:opacity-50"><RefreshCw size={17} className={loading ? 'animate-spin' : ''} /></button>
+          <button type="button" onClick={load} disabled={loading} aria-label="Làm mới bảng công kỳ" className="rounded-lg border border-slate-300 bg-white/80 p-2 text-slate-600 hover:bg-slate-100 disabled:opacity-50"><RefreshCw size={17} className={loading ? 'animate-spin' : ''} /></button>
         </div>
       </div>
-      {period && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 text-sm">
-        <p>Trạng thái: <span className="font-semibold text-slate-800">{getTimesheetStatusLabel(period.status)}</span></p>
+      {period && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 pt-4 text-sm">
+        <p className="text-slate-600">Trạng thái: <span className="font-semibold text-slate-800">{getTimesheetStatusLabel(period.status)}</span></p>
         <div className="flex gap-2">
-          {canLock && period.status !== 'LOCKED' && <button type="button" disabled={busy} onClick={lockCompany} className="rounded-lg bg-indigo-600 px-3 py-2 font-medium text-white disabled:opacity-50">Khóa bảng công</button>}
-          {canUnlock && period.status === 'LOCKED' && <Popconfirm title="Mở lại bảng công kỳ này?" onConfirm={() => runAction(() => timesheetApi.unlock(period.id), 'Đã mở lại bảng công kỳ.')}><button type="button" disabled={busy} className="rounded-lg border border-amber-300 px-3 py-2 font-medium text-amber-800 disabled:opacity-50">Mở lại bảng công</button></Popconfirm>}
+          {canLock && period.status !== 'LOCKED' && <button type="button" disabled={busy} onClick={lockCompany} className="rounded-lg bg-slate-800 px-3.5 py-2 font-medium text-white transition hover:bg-slate-700 disabled:opacity-50">Khóa bảng công</button>}
+          {canUnlock && period.status === 'LOCKED' && <Popconfirm title="Mở lại bảng công kỳ này?" onConfirm={() => runAction(() => timesheetApi.unlock(period.id), 'Đã mở lại bảng công kỳ.')}><button type="button" disabled={busy} className="rounded-lg border border-amber-300 bg-amber-50/80 px-3.5 py-2 font-medium text-amber-800 hover:bg-amber-100/70 disabled:opacity-50">Mở lại bảng công</button></Popconfirm>}
         </div>
       </div>}
     </header>
 
     {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</p>}
-    {!loading && !error && !period && <div className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">
+    {!loading && !error && !period && <div className="rounded-xl border border-slate-200/90 bg-[#f8fafc] p-5 text-sm text-slate-600 shadow-sm">
       <p className="font-medium text-slate-800">Chưa có kỳ công cho tháng {month}/{year}.</p>
       <p className="mt-1 text-slate-500">Hệ thống tự bổ sung kỳ từ tháng có dữ liệu công đầu tiên đến tháng hiện tại. Nếu cần xem tháng trước mốc dữ liệu này, người có quyền có thể khởi tạo riêng.</p>
-      {canLock && <button type="button" disabled={busy} onClick={() => runAction(() => timesheetApi.createPeriod(month, year), 'Đã khởi tạo kỳ công.')} className="mt-3 rounded-lg bg-indigo-600 px-3 py-2 font-medium text-white disabled:opacity-50">Khởi tạo kỳ {month}/{year}</button>}
+      {canLock && <button type="button" disabled={busy} onClick={() => runAction(() => timesheetApi.createPeriod(month, year), 'Đã khởi tạo kỳ công.')} className="mt-3 rounded-lg bg-slate-800 px-3.5 py-2 font-medium text-white transition hover:bg-slate-700 disabled:opacity-50">Khởi tạo kỳ {month}/{year}</button>}
     </div>}
 
-    {period && <section className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
-      <div className="p-5"><h2 className="font-semibold text-slate-800">Xác nhận theo phòng ban</h2></div>
-      <table className="w-full min-w-[620px] text-left text-sm">
-        <thead className="bg-slate-50 text-slate-600"><tr><th className="px-4 py-3">Phòng ban</th><th className="px-4 py-3">Trạng thái</th><th className="px-4 py-3">Ghi chú</th><th className="px-4 py-3">Thao tác</th></tr></thead>
-        <tbody className="divide-y divide-slate-100">{confirmations.map((item) => <tr key={item.id}>
-          <td className="px-4 py-3 font-medium" title={getDepartmentName(item.departmentId)}>{getDepartmentName(item.departmentId)}</td>
-          <td className="px-4 py-3">{getTimesheetConfirmStatusLabel(item.status)}</td>
-          <td className="max-w-64 truncate px-4 py-3" title={item.note || ''}>{item.note || '—'}</td>
-          <td className="px-4 py-3"><div className="flex gap-2">
-            <button type="button" disabled={draftLoading} onClick={() => openDraft(item)} className="rounded-lg border border-indigo-300 px-3 py-1.5 text-indigo-700 disabled:opacity-50">
-              {canConfirm && item.status !== 'CONFIRMED' && period.status !== 'LOCKED' ? 'Xem & Xác nhận' : 'Xem số liệu'}
-            </button>
-            {canReject && item.status !== 'REJECTED' && period.status !== 'LOCKED' && <button type="button" disabled={busy} onClick={() => { setRejectedDepartment(item); setRejectionReason(''); }} className="rounded-lg border border-rose-300 px-3 py-1.5 text-rose-700 disabled:opacity-50">Trả lại</button>}
-          </div></td>
-        </tr>)}</tbody>
-      </table>
+    {period && <section className="overflow-hidden rounded-2xl border border-slate-200/90 bg-[#f8fafc] shadow-sm">
+      <div className="space-y-3 border-b border-slate-200/80 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-semibold text-slate-800">Xác nhận theo phòng ban</h2>
+          <div className="flex items-center gap-3 text-xs text-slate-600">
+            <span className="tabular-nums font-medium text-slate-700">
+              {confirmedTotalCount} / {confirmations.length} phòng ban đã xác nhận
+            </span>
+            <div className="h-1.5 w-32 overflow-hidden rounded-full bg-slate-200/80" aria-label={`Tiến độ xác nhận ${confirmedPercent}%`}>
+              <div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${confirmedPercent}%` }} />
+            </div>
+          </div>
+        </div>
+        {confirmations.length > 0 && <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Lọc trạng thái xác nhận">
+            {[
+              { key: 'ALL', label: 'Tất cả', count: confirmStatusCounts.ALL, active: 'border-slate-800 bg-slate-800 text-white' },
+              { key: 'PENDING', label: getTimesheetConfirmStatusLabel('PENDING'), count: confirmStatusCounts.PENDING, active: 'border-amber-400 bg-amber-50 text-amber-800' },
+              { key: 'REJECTED', label: getTimesheetConfirmStatusLabel('REJECTED'), count: confirmStatusCounts.REJECTED, active: 'border-rose-400 bg-rose-50 text-rose-700' },
+              { key: 'CONFIRMED', label: getTimesheetConfirmStatusLabel('CONFIRMED'), count: confirmStatusCounts.CONFIRMED, active: 'border-emerald-400 bg-emerald-50 text-emerald-700' },
+            ].map((pill) => {
+              const isSelected = confirmStatusFilter === pill.key;
+              return <button
+                key={pill.key}
+                type="button"
+                onClick={() => setConfirmStatusFilter(pill.key)}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition ${
+                  isSelected
+                    ? pill.active
+                    : 'border-slate-200 bg-white/80 text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                <span>{pill.label}</span>
+                <span className={`rounded-full px-1.5 py-0.5 text-[11px] tabular-nums ${
+                  isSelected ? 'bg-black/10' : 'bg-slate-200/70 text-slate-600'
+                }`}>{pill.count}</span>
+              </button>;
+            })}
+          </div>
+          {branchFilterOptions.length > 1 && <Select
+            aria-label="Lọc theo chi nhánh"
+            allowClear
+            placeholder="Tất cả chi nhánh"
+            value={confirmBranchFilter}
+            options={branchFilterOptions}
+            onChange={(value) => setConfirmBranchFilter(value ?? null)}
+            className="w-56"
+          />}
+        </div>}
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[960px] border-collapse text-left text-sm">
+          <thead className="bg-slate-200/60 text-xs font-semibold uppercase tracking-wide text-slate-700">
+            <tr className="border-b border-slate-200">
+              <th className="px-4 py-3 text-center">Chi nhánh</th>
+              <th className="px-4 py-3">Phòng ban</th>
+              <th className="px-4 py-3">Trạng thái</th>
+              <th className="px-4 py-3">Người xác nhận</th>
+              <th className="px-4 py-3">Ghi chú</th>
+              <th className="px-4 py-3">Lý do từ chối</th>
+              <th className="px-4 py-3 text-right">Thao tác</th>
+            </tr>
+          </thead>
+          <tbody>{groupedConfirmationRows.map(({ item, isFirstOfBranch, branchRowSpan, isLastOfBranch }) => {
+            const statusStyle = CONFIRM_STATUS_STYLES[item.status] || CONFIRM_STATUS_STYLES.PENDING;
+            const branchInfo = branchStats.get(item.branchKey);
+            const allBranchConfirmed = branchInfo && branchInfo.total > 0 && branchInfo.confirmed === branchInfo.total;
+            const actionTime = formatDateTime(item.confirmedAt || item.updatedAt);
+            const canConfirmRow = canConfirm && item.status !== 'CONFIRMED' && period.status !== 'LOCKED';
+            const canRejectRow = canReject && item.status !== 'REJECTED' && period.status !== 'LOCKED';
+            const rowDivider = isLastOfBranch ? 'border-b-2 border-slate-200' : 'border-b border-slate-200/60';
+
+            return <tr key={item.id} className="bg-[#fcfdff] transition-colors hover:bg-slate-100/70">
+              {isFirstOfBranch && <td
+                rowSpan={branchRowSpan}
+                className="w-52 border-b-2 border-r border-slate-200 bg-slate-100/70 px-4 py-3 text-center align-middle"
+              >
+                <div className="flex flex-col items-center justify-center gap-1.5">
+                  <p className="font-semibold text-slate-800">{item.resolvedBranchName}</p>
+                  {branchInfo && <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-medium tabular-nums ${
+                    allBranchConfirmed
+                      ? 'border-emerald-200 bg-emerald-50/90 text-emerald-700'
+                      : 'border-slate-200/90 bg-white/80 text-slate-600'
+                  }`}>
+                    {branchInfo.confirmed}/{branchInfo.total} đã xác nhận
+                  </span>}
+                </div>
+              </td>}
+              <td className={`px-4 py-3 font-medium text-slate-800 ${rowDivider}`} title={item.resolvedDepartmentName}>
+                <div>{item.resolvedDepartmentName}</div>
+                {!item.managerId && <span className="mt-1 inline-flex rounded-full border border-amber-200 bg-amber-50/90 px-2 py-0.5 text-[11px] font-medium text-amber-700">
+                  Khuyết trưởng phòng
+                </span>}
+              </td>
+              <td className={`whitespace-nowrap px-4 py-3 ${rowDivider}`}>
+                <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${statusStyle.pill}`}>
+                  <span className={`h-1.5 w-1.5 rounded-full ${statusStyle.dot}`} />
+                  {getTimesheetConfirmStatusLabel(item.status)}
+                </span>
+              </td>
+              <td className={`whitespace-nowrap px-4 py-3 ${rowDivider}`}>
+                {item.confirmedByName ? <div>
+                  <p className="text-sm font-medium text-slate-700">{item.confirmedByName}</p>
+                  {actionTime && <p className="text-xs tabular-nums text-slate-500">{actionTime}</p>}
+                </div> : <span className="text-xs italic text-slate-400">Chưa xác nhận</span>}
+              </td>
+              <td className={`max-w-56 px-4 py-3 ${rowDivider}`}>
+                {item.status !== 'REJECTED' && item.note ? <Tooltip title={item.note}>
+                  <span className="inline-block max-w-52 truncate rounded-md border border-indigo-200/90 bg-indigo-50/80 px-2 py-0.5 text-xs text-indigo-800">
+                    {item.note}
+                  </span>
+                </Tooltip> : <span className="text-slate-400">—</span>}
+              </td>
+              <td className={`max-w-56 px-4 py-3 ${rowDivider}`}>
+                {item.status === 'REJECTED' && item.note ? <Tooltip title={item.note}>
+                  <span className="inline-block max-w-52 truncate rounded-md border border-rose-200/90 bg-rose-50/80 px-2 py-0.5 text-xs text-rose-700">
+                    {item.note}
+                  </span>
+                </Tooltip> : <span className="text-slate-400">—</span>}
+              </td>
+              <td className={`whitespace-nowrap px-4 py-3 text-right ${rowDivider}`}>
+                <div className="inline-flex items-center justify-end gap-1.5">
+                  <Tooltip title={canConfirmRow ? 'Xem & Xác nhận' : 'Xem số liệu'}>
+                    <button
+                      type="button"
+                      disabled={draftLoading}
+                      aria-label={canConfirmRow ? 'Xem & Xác nhận' : 'Xem số liệu'}
+                      onClick={() => openDraft(item)}
+                      className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition disabled:opacity-50 ${
+                        canConfirmRow
+                          ? 'border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      {canConfirmRow ? <ClipboardCheck size={16} /> : <Eye size={16} />}
+                    </button>
+                  </Tooltip>
+                  {canRejectRow && <Tooltip title="Trả lại">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      aria-label="Trả lại"
+                      onClick={() => { setRejectedDepartment(item); setRejectionReason(''); }}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
+                    >
+                      <RotateCcw size={16} />
+                    </button>
+                  </Tooltip>}
+                </div>
+              </td>
+            </tr>;
+          })}</tbody>
+        </table>
+      </div>
       {confirmations.length === 0 && <p className="p-5 text-sm text-slate-500">Chưa có phòng ban cần xác nhận trong kỳ này.</p>}
+      {confirmations.length > 0 && groupedConfirmationRows.length === 0 && <p className="p-5 text-sm text-slate-500">Không có phòng ban nào khớp bộ lọc hiện tại.</p>}
     </section>}
 
     <Modal
@@ -352,17 +677,56 @@ export const Timesheets = () => {
       okButtonProps={{ disabled: !rejectionReason.trim() || busy }}
       destroyOnHidden
     >
-      <p className="mb-3 text-sm text-slate-600">Phòng ban: {getDepartmentName(rejectedDepartment?.departmentId)}</p>
+      <p className="mb-3 text-sm text-slate-600">Phòng ban: {getDepartmentName(rejectedDepartment?.departmentId, rejectedDepartment?.departmentName)}</p>
       <label htmlFor="timesheet-rejection-reason" className="mb-2 block text-sm font-medium text-slate-700">Lý do trả lại</label>
       <Input.TextArea id="timesheet-rejection-reason" rows={4} maxLength={500} showCount value={rejectionReason} onChange={(event) => setRejectionReason(event.target.value)} placeholder="Nêu rõ số liệu hoặc chứng từ cần rà soát" />
     </Modal>
 
     <Modal
-      title={`Số liệu công nháp: ${getDepartmentName(draftDepartment?.departmentId)}`}
+      title={`Số liệu công nháp: ${getDepartmentName(draftDepartment?.departmentId, draftDepartment?.departmentName)}`}
       width="min(1200px, calc(100vw - 32px))"
       open={draftDepartment !== null}
-      onCancel={() => { if (!busy) { setDraftDepartment(null); setDraft(null); } }}
-      footer={draft && canConfirm && draftDepartment?.status !== 'CONFIRMED' && period?.status !== 'LOCKED' ? <button type="button" disabled={busy} onClick={async () => { if (await runAction(() => timesheetApi.confirmDepartment(period.id, draftDepartment.departmentId), 'Đã xác nhận công phòng ban.')) { setDraftDepartment(null); setDraft(null); } }} className="rounded-lg bg-emerald-600 px-4 py-2 text-white disabled:opacity-50">Xác nhận bảng công</button> : null}
+      onCancel={closeDraftModal}
+      footer={<div className="flex flex-wrap items-center justify-end gap-2">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={closeDraftModal}
+          className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+        >
+          Đóng
+        </button>
+        {draft && canReject && draftDepartment?.status !== 'REJECTED' && period?.status !== 'LOCKED' && <button
+          type="button"
+          disabled={busy}
+          onClick={() => { setRejectedDepartment(draftDepartment); setRejectionReason(''); }}
+          className="rounded-lg border border-rose-300 bg-rose-50 px-4 py-2 text-sm font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+        >
+          Trả lại
+        </button>}
+        {canConfirmDraft && <button
+          type="button"
+          disabled={busy || (isProxyConfirm && !confirmNote.trim())}
+          onClick={async () => {
+            const trimmedNote = confirmNote.trim();
+            if (isProxyConfirm && !trimmedNote) {
+              message.warning('Vui lòng nhập lý do xác nhận thay bảng công.');
+              return;
+            }
+            if (await runAction(
+              () => timesheetApi.confirmDepartment(period.id, draftDepartment.departmentId, trimmedNote || undefined),
+              isProxyConfirm ? 'Đã xác nhận thay bảng công phòng ban.' : 'Đã xác nhận công phòng ban.',
+            )) {
+              setDraftDepartment(null);
+              setDraft(null);
+              setConfirmNote('');
+            }
+          }}
+          className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+        >
+          {isProxyConfirm ? 'Xác nhận thay bảng công' : 'Xác nhận bảng công'}
+        </button>}
+      </div>}
       destroyOnHidden
     >
       {draftLoading && <p className="text-sm text-slate-500">Đang tải số liệu công nháp...</p>}
@@ -422,12 +786,18 @@ export const Timesheets = () => {
                 options={draftDateOptions} onChange={(value) => { setDraftDateFilter(value ?? null); setDraftPage(1); }}
                 className="mt-1 block w-40" />
             </label>
-            <div className="pb-1">
+            <div className="flex flex-wrap items-center gap-3 pb-1">
               <Checkbox
                 checked={hideEmptyDraftDays}
                 onChange={(event) => { setHideEmptyDraftDays(event.target.checked); setDraftPage(1); }}
               >
                 <span className="text-xs text-slate-600">Ẩn ngày không có ca</span>
+              </Checkbox>
+              <Checkbox
+                checked={onlyAnomalyDraftDays}
+                onChange={(event) => { setOnlyAnomalyDraftDays(event.target.checked); setDraftPage(1); }}
+              >
+                <span className="text-xs text-slate-600">Chỉ xem bất thường</span>
               </Checkbox>
             </div>
           </div>
@@ -513,13 +883,51 @@ export const Timesheets = () => {
         </div>}
       </div>}
       {draft && <p className="mt-4 text-xs text-slate-500">Đây là số liệu tạm tại thời điểm xem, chưa phải bảng công đã khóa.</p>}
+      {canConfirmDraft && isProxyConfirm && <div className="mt-4 space-y-2.5 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5">
+        <label htmlFor="timesheet-proxy-confirm-note" className="block text-xs font-medium text-amber-900">
+          Bạn đang xác nhận thay cho phòng ban này (không phải trưởng phòng trực tiếp). Vui lòng nêu rõ lý do:
+        </label>
+        <div className="flex flex-wrap gap-1.5">
+          {PROXY_CONFIRM_PRESETS.map((preset) => <button
+            key={preset}
+            type="button"
+            onClick={() => setConfirmNote(preset)}
+            className="rounded-full border border-amber-300 bg-white px-2.5 py-1 text-xs text-amber-800 transition hover:bg-amber-100/70"
+          >
+            {preset}
+          </button>)}
+        </div>
+        <Input.TextArea
+          id="timesheet-proxy-confirm-note"
+          rows={2}
+          maxLength={500}
+          showCount
+          value={confirmNote}
+          onChange={(event) => setConfirmNote(event.target.value)}
+          placeholder="Nhập lý do xác nhận thay bảng công..."
+        />
+      </div>}
     </Modal>
 
-    {period && canReadLines && <section className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
-      <div className="p-5"><h2 className="font-semibold text-slate-800">Số liệu công theo phòng ban</h2></div>
+    {period && canReadLines && <section className="overflow-x-auto rounded-2xl border border-slate-200/90 bg-[#f8fafc] shadow-sm">
+      <div className="border-b border-slate-200/80 p-5"><h2 className="font-semibold text-slate-800">Số liệu công theo phòng ban</h2></div>
       <table className="w-full min-w-[650px] text-left text-sm">
-        <thead className="bg-slate-50 text-slate-600"><tr><th className="px-4 py-3">Phòng ban</th><th className="px-4 py-3">Giờ chuẩn</th><th className="px-4 py-3">Giờ thực tế</th><th className="px-4 py-3">Đi muộn (phút)</th><th className="px-4 py-3">Giờ làm thêm</th></tr></thead>
-        <tbody className="divide-y divide-slate-100">{lineTotals.map((item) => <tr key={item.departmentId}><td className="px-4 py-3" title={getDepartmentName(item.departmentId)}>{getDepartmentName(item.departmentId)}</td><td className="px-4 py-3">{item.standardHours}</td><td className="px-4 py-3">{item.actualHours}</td><td className="px-4 py-3">{item.lateMinutes}</td><td className="px-4 py-3">{item.otHours}</td></tr>)}</tbody>
+        <thead className="bg-slate-200/60 text-xs font-semibold uppercase tracking-wide text-slate-700">
+          <tr className="border-b border-slate-200">
+            <th className="px-4 py-3">Phòng ban</th>
+            <th className="px-4 py-3 text-right">Giờ chuẩn</th>
+            <th className="px-4 py-3 text-right">Giờ thực tế</th>
+            <th className="px-4 py-3 text-right">Đi muộn (phút)</th>
+            <th className="px-4 py-3 text-right">Giờ làm thêm</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-200/60">{lineTotals.map((item) => <tr key={item.departmentId} className="bg-[#fcfdff] transition-colors hover:bg-slate-100/70">
+          <td className="px-4 py-3 font-medium text-slate-800" title={getDepartmentName(item.departmentId)}>{getDepartmentName(item.departmentId)}</td>
+          <td className="px-4 py-3 text-right tabular-nums">{formatHours(item.standardHours)}</td>
+          <td className="px-4 py-3 text-right tabular-nums">{formatHours(item.actualHours)}</td>
+          <td className="px-4 py-3 text-right tabular-nums">{formatHours(item.lateMinutes)}</td>
+          <td className="px-4 py-3 text-right tabular-nums">{formatHours(item.otHours)}</td>
+        </tr>)}</tbody>
       </table>
       {lines.length === 0 && <p className="p-5 text-sm text-slate-500">Chưa có số liệu công trong kỳ này.</p>}
     </section>}

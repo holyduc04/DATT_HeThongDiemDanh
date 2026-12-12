@@ -1870,7 +1870,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseTimesheetDeptConfirmation"
+                  "$ref" : "#/components/schemas/ApiResponseTimesheetDeptConfirmationDTO"
                 }
               }
             }
@@ -1905,7 +1905,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseTimesheetDeptConfirmation"
+                  "$ref" : "#/components/schemas/ApiResponseTimesheetDeptConfirmationDTO"
                 }
               }
             }
@@ -5481,7 +5481,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseListTimesheetDeptConfirmation"
+                  "$ref" : "#/components/schemas/ApiResponseListTimesheetDeptConfirmationDTO"
                 }
               }
             }
@@ -10299,7 +10299,7 @@
           }
         }
       },
-      "ApiResponseTimesheetDeptConfirmation" : {
+      "ApiResponseTimesheetDeptConfirmationDTO" : {
         "type" : "object",
         "properties" : {
           "success" : {
@@ -10318,7 +10318,7 @@
             "example" : "Thao tác thành công"
           },
           "data" : {
-            "$ref" : "#/components/schemas/TimesheetDeptConfirmation"
+            "$ref" : "#/components/schemas/TimesheetDeptConfirmationDTO"
           },
           "errors" : {
             "type" : "object",
@@ -10333,7 +10333,7 @@
         },
         "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
       },
-      "TimesheetDeptConfirmation" : {
+      "TimesheetDeptConfirmationDTO" : {
         "type" : "object",
         "properties" : {
           "id" : {
@@ -10352,6 +10352,23 @@
             "type" : "integer",
             "format" : "int64"
           },
+          "departmentName" : {
+            "type" : "string"
+          },
+          "branchId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "branchName" : {
+            "type" : "string"
+          },
+          "managerId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "managerName" : {
+            "type" : "string"
+          },
           "status" : {
             "type" : "string",
             "enum" : [ "PENDING", "CONFIRMED", "REJECTED" ]
@@ -10359,6 +10376,9 @@
           "confirmedBy" : {
             "type" : "integer",
             "format" : "int64"
+          },
+          "confirmedByName" : {
+            "type" : "string"
           },
           "confirmedAt" : {
             "type" : "string",
@@ -13591,7 +13611,7 @@
         },
         "description" : "Dữ liệu trả về (payload)"
       },
-      "ApiResponseListTimesheetDeptConfirmation" : {
+      "ApiResponseListTimesheetDeptConfirmationDTO" : {
         "type" : "object",
         "properties" : {
           "success" : {
@@ -13613,7 +13633,7 @@
             "type" : "array",
             "description" : "Dữ liệu trả về (payload)",
             "items" : {
-              "$ref" : "#/components/schemas/TimesheetDeptConfirmation"
+              "$ref" : "#/components/schemas/TimesheetDeptConfirmationDTO"
             }
           },
           "errors" : {
@@ -16882,15 +16902,6 @@
             "type" : "integer",
             "format" : "int64"
           },
-          "first" : {
-            "type" : "boolean"
-          },
-          "last" : {
-            "type" : "boolean"
-          },
-          "pageable" : {
-            "$ref" : "#/components/schemas/PageableObject"
-          },
           "size" : {
             "type" : "integer",
             "format" : "int32"
@@ -16911,9 +16922,18 @@
               "$ref" : "#/components/schemas/SortObject"
             }
           },
+          "first" : {
+            "type" : "boolean"
+          },
           "numberOfElements" : {
             "type" : "integer",
             "format" : "int32"
+          },
+          "pageable" : {
+            "$ref" : "#/components/schemas/PageableObject"
+          },
+          "last" : {
+            "type" : "boolean"
           },
           "empty" : {
             "type" : "boolean"
@@ -16924,14 +16944,6 @@
       "PageableObject" : {
         "type" : "object",
         "properties" : {
-          "pageNumber" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "pageSize" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
           "offset" : {
             "type" : "integer",
             "format" : "int64"
@@ -16947,6 +16959,14 @@
           },
           "unpaged" : {
             "type" : "boolean"
+          },
+          "pageNumber" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "pageSize" : {
+            "type" : "integer",
+            "format" : "int32"
           }
         }
       },

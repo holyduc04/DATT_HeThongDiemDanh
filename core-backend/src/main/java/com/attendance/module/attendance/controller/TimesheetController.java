@@ -4,6 +4,7 @@ import com.attendance.module.system.dto.ApiResponse;
 import com.attendance.module.adjustment.dto.OpenPaidTimesheetAdjustmentRequest;
 import com.attendance.module.attendance.dto.RejectTimesheetDepartmentRequest;
 import com.attendance.module.attendance.dto.TimesheetDepartmentDraftDTO;
+import com.attendance.module.attendance.dto.TimesheetDeptConfirmationDTO;
 import com.attendance.module.attendance.dto.TimesheetPeriodViewDTO;
 import com.attendance.enums.ErrorCode;
 import com.attendance.enums.TimesheetPeriodStatus;
@@ -12,11 +13,13 @@ import jakarta.validation.Valid;
 import com.attendance.module.attendance.model.TimesheetDeptConfirmation;
 import com.attendance.module.attendance.model.TimesheetLine;
 import com.attendance.module.attendance.model.TimesheetPeriod;
+import com.attendance.module.auth.model.Department;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.attendance.repository.TimesheetDeptConfirmationRepository;
 import com.attendance.module.attendance.repository.TimesheetLineRepository;
 import com.attendance.module.attendance.repository.TimesheetPeriodRepository;
 import com.attendance.module.auth.repository.DepartmentRepository;
+import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.auth.service.AuthenticatedUserService;
 import com.attendance.module.auth.service.DataScopeService;
 import com.attendance.module.attendance.service.TimesheetService;
@@ -27,10 +30,14 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
-import java.util.LinkedHashSet;
+import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/v1/timesheets")
@@ -45,6 +52,7 @@ public class TimesheetController {
     private final AuthenticatedUserService authenticatedUserService;
     private final DataScopeService dataScopeService;
     private final DepartmentRepository departmentRepository;
+    private final UserRepository userRepository;
     private final TimesheetDraftService draftService;
     private static final List<String> READ_GRANTS = List.of("timesheet:confirm_dept", "timesheet:reject_dept",
             "timesheet:lock_company", "timesheet:unlock", "timesheet:read_locked");
@@ -77,18 +85,20 @@ public class TimesheetController {
 
     @GetMapping("/periods/{periodId}/confirmations")
     @PreAuthorize("hasAnyAuthority('timesheet:confirm_dept', 'timesheet:reject_dept', 'timesheet:lock_company', 'timesheet:unlock', 'timesheet:read_locked')")
-    public ResponseEntity<ApiResponse<List<TimesheetDeptConfirmation>>> getConfirmations(@PathVariable Long periodId) {
+    public ResponseEntity<ApiResponse<List<TimesheetDeptConfirmationDTO>>> getConfirmations(@PathVariable Long periodId) {
         TimesheetPeriod period = requirePeriod(periodId);
-        Set<Long> departments = requireVisibleDepartments(readGrants(period));
+        Map<Long, Department> visibleDepts = requireVisibleDepartmentMap(readGrants(period));
         List<TimesheetDeptConfirmation> list = confirmationRepository
-                .findByPeriodIdAndRevisionNumber(periodId, period.getCurrentRevision());
-        return ResponseEntity.ok(ApiResponse.success(list.stream()
-                .filter(item -> departments.contains(item.getDepartmentId())).toList()));
+                .findByPeriodIdAndRevisionNumber(periodId, period.getCurrentRevision())
+                .stream()
+                .filter(item -> visibleDepts.containsKey(item.getDepartmentId()))
+                .toList();
+        return ResponseEntity.ok(ApiResponse.success(toConfirmationDTOs(list, visibleDepts)));
     }
 
     @PostMapping("/periods/{periodId}/departments/{departmentId}/confirm")
     @PreAuthorize("hasAuthority('timesheet:confirm_dept')")
-    public ResponseEntity<ApiResponse<TimesheetDeptConfirmation>> confirmDepartment(
+    public ResponseEntity<ApiResponse<TimesheetDeptConfirmationDTO>> confirmDepartment(
             @PathVariable Long periodId,
             @PathVariable Long departmentId,
             @RequestBody(required = false) Map<String, String> body) {
@@ -98,12 +108,13 @@ public class TimesheetController {
 
         TimesheetDeptConfirmation result = timesheetService.confirmDepartment(
                 tenantId, periodId, departmentId, operator, note);
-        return ResponseEntity.ok(ApiResponse.success("Xác nhận bảng công phòng ban thành công!", result));
+        return ResponseEntity.ok(ApiResponse.success(
+                "Xác nhận bảng công phòng ban thành công!", toConfirmationDTO(result, operator)));
     }
 
     @PostMapping("/periods/{periodId}/departments/{departmentId}/reject")
     @PreAuthorize("hasAnyAuthority('timesheet:confirm_dept', 'timesheet:reject_dept')")
-    public ResponseEntity<ApiResponse<TimesheetDeptConfirmation>> rejectDepartment(
+    public ResponseEntity<ApiResponse<TimesheetDeptConfirmationDTO>> rejectDepartment(
             @PathVariable Long periodId,
             @PathVariable Long departmentId,
             @Valid @RequestBody RejectTimesheetDepartmentRequest body) {
@@ -113,7 +124,8 @@ public class TimesheetController {
 
         TimesheetDeptConfirmation result = timesheetService.rejectDepartment(
                 tenantId, periodId, departmentId, operator, note);
-        return ResponseEntity.ok(ApiResponse.success("Đã từ chối xác nhận bảng công phòng ban!", result));
+        return ResponseEntity.ok(ApiResponse.success(
+                "Đã từ chối xác nhận bảng công phòng ban!", toConfirmationDTO(result, operator)));
     }
 
     @PostMapping("/periods/{periodId}/lock")
@@ -185,16 +197,92 @@ public class TimesheetController {
     }
 
     private Set<Long> requireVisibleDepartments(List<String> grants) {
-        Set<Long> visible = new LinkedHashSet<>();
+        return requireVisibleDepartmentMap(grants).keySet();
+    }
+
+    private Map<Long, Department> requireVisibleDepartmentMap(List<String> grants) {
+        Map<Long, Department> visible = new LinkedHashMap<>();
         departmentRepository.findAll().forEach(department -> {
             if (grants.stream().anyMatch(grant -> dataScopeService.canAccessDepartment(department.getId(), grant))) {
-                visible.add(department.getId());
+                visible.put(department.getId(), department);
             }
         });
         if (visible.isEmpty()) {
             throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Không có phạm vi phòng ban được xem bảng công");
         }
         return visible;
+    }
+
+    private List<TimesheetDeptConfirmationDTO> toConfirmationDTOs(
+            List<TimesheetDeptConfirmation> items,
+            Map<Long, Department> fallbackDepartments) {
+        if (items == null || items.isEmpty()) {
+            return List.of();
+        }
+        Set<Long> deptIds = items.stream()
+                .map(TimesheetDeptConfirmation::getDepartmentId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        Map<Long, Department> deptMap = new HashMap<>();
+        if (fallbackDepartments != null) {
+            deptMap.putAll(fallbackDepartments);
+        }
+        if (!deptIds.isEmpty()) {
+            List<Department> loadedDepts = departmentRepository.findByIdInWithBranch(deptIds);
+            if (loadedDepts != null) {
+                for (Department dept : loadedDepts) {
+                    if (dept != null && dept.getId() != null) {
+                        deptMap.put(dept.getId(), dept);
+                    }
+                }
+            }
+        }
+
+        Set<Long> confirmerIds = items.stream()
+                .map(TimesheetDeptConfirmation::getConfirmedBy)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        Map<Long, String> userNameMap = new HashMap<>();
+        if (!confirmerIds.isEmpty()) {
+            userRepository.findAllById(confirmerIds).forEach(u -> {
+                if (u != null && u.getId() != null) {
+                    userNameMap.put(u.getId(), u.getFullName());
+                }
+            });
+        }
+
+        return items.stream()
+                .map(item -> TimesheetDeptConfirmationDTO.fromEntity(
+                        item,
+                        deptMap.get(item.getDepartmentId()),
+                        item.getConfirmedBy() != null ? userNameMap.get(item.getConfirmedBy()) : null))
+                .toList();
+    }
+
+    private TimesheetDeptConfirmationDTO toConfirmationDTO(TimesheetDeptConfirmation item, User operator) {
+        if (item == null) {
+            return null;
+        }
+        Department dept = null;
+        if (item.getDepartmentId() != null) {
+            List<Department> loaded = departmentRepository.findByIdInWithBranch(List.of(item.getDepartmentId()));
+            if (loaded != null && !loaded.isEmpty()) {
+                dept = loaded.get(0);
+            } else {
+                dept = departmentRepository.findById(item.getDepartmentId()).orElse(null);
+            }
+        }
+        String confirmedByName = null;
+        if (item.getConfirmedBy() != null) {
+            if (operator != null && item.getConfirmedBy().equals(operator.getId())) {
+                confirmedByName = operator.getFullName();
+            } else {
+                confirmedByName = userRepository.findById(item.getConfirmedBy())
+                        .map(User::getFullName)
+                        .orElse(null);
+            }
+        }
+        return TimesheetDeptConfirmationDTO.fromEntity(item, dept, confirmedByName);
     }
 
     private void requireCompanyScope(String grant) {

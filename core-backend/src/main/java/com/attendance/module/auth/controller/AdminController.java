@@ -548,7 +548,11 @@ public class AdminController {
 
         // Role changes must pass through the role assignment endpoint, which
         // rematerializes grants.
-        if (userDetails.getDepartmentEntity() != null && userDetails.getDepartmentEntity().getId() != null) {
+        if (userDetails.getDepartmentEntity() != null) {
+            if (userDetails.getDepartmentEntity().getId() == null) {
+                throw new AppException(ErrorCode.VALIDATION_FAILED,
+                        "Tài khoản nghiệp vụ phải thuộc phòng ban có domain hợp lệ");
+            }
             Long nextDepartmentId = userDetails.getDepartmentEntity().getId();
             if (!nextDepartmentId.equals(existingUser.getDepartmentId())
                     && scheduleRepository.existsByUserIdAndScheduleDateGreaterThanEqual(
@@ -559,10 +563,15 @@ public class AdminController {
             if (!dataScopeService.canAccessDepartment(nextDepartmentId, "user:update")) {
                 throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Phòng ban mới ngoài phạm vi cập nhật");
             }
-            existingUser.setDepartmentEntity(departmentRepository.findById(nextDepartmentId)
-                    .orElseThrow(() -> new AppException(ErrorCode.VALIDATION_FAILED, "Phòng ban không tồn tại")));
-            existingUser.setDepartment(existingUser.getDepartmentEntity().getDepartmentName());
-        } else if (userDetails.getDepartment() != null) {
+            Department nextDept = departmentRepository.findById(nextDepartmentId)
+                    .orElseThrow(() -> new AppException(ErrorCode.VALIDATION_FAILED, "Phòng ban không tồn tại"));
+            if (nextDept.getDomain() == null) {
+                throw new AppException(ErrorCode.VALIDATION_FAILED,
+                        "Tài khoản nghiệp vụ phải thuộc phòng ban có domain hợp lệ");
+            }
+            existingUser.setDepartmentEntity(nextDept);
+            existingUser.setDepartment(nextDept.getDepartmentName());
+        } else if (userDetails.getDepartment() != null && !userDetails.getDepartment().isBlank()) {
             existingUser.setDepartment(userDetails.getDepartment());
         }
         if (userDetails.getJobTitleEntity() != null && userDetails.getJobTitleEntity().getId() != null) {

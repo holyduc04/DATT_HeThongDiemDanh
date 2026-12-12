@@ -1,3 +1,15 @@
+2026-12-12 ; Feat - Bổ sung `TimesheetDeptConfirmationDTO` (tên phòng ban, chi nhánh, trưởng phòng, người xác nhận), cơ chế ký thay bắt buộc lý do và ràng buộc phòng ban khi cập nhật nhân sự
+
+#### Mô tả:
+- `TimesheetDeptConfirmationDTO.java`: tạo DTO mới giữ nguyên 100% các trường của `TimesheetDeptConfirmation` (`id`, `periodId`, `revisionNumber`, `departmentId`, `status`, `confirmedBy`, `confirmedAt`, `note`, `createdAt`, `updatedAt`) và bổ sung `departmentName`, `branchId`, `branchName`, `managerId`, `managerName`, `confirmedByName`.
+- `DepartmentRepository.java` & `TimesheetController.java`: bổ sung truy vấn `findByIdInWithBranch` (`LEFT JOIN FETCH d.branch LEFT JOIN FETCH d.manager`) và batch lookup `userRepository.findAllById(...)` (tránh N+1) để trả về `TimesheetDeptConfirmationDTO` cho các endpoint `getConfirmations`, `confirmDepartment`, `rejectDepartment`.
+- `TimesheetService.java`: trong `confirmDepartment`, kiểm tra `operator` có phải Trưởng phòng trực tiếp không; nếu là xác nhận thay (Giám đốc Chi nhánh / HR / Tổng Giám đốc hoặc phòng khuyết trưởng phòng) bắt buộc phải có `note` lý do (nếu trống ném `AppException(VALIDATION_FAILED)`), tự động gắn tiền tố `[Xác nhận thay] ` và ghi rõ `PROXY CONFIRMED` vào `auditLogService`.
+- `AdminController.java`: siết kiểm tra trong `updateUser` không cho phép truyền `departmentEntity` rỗng hoặc phòng ban thiếu `domain` (đồng bộ với `createUser`).
+- `TimesheetControllerScopeTest.java` & `TimesheetServiceTest.java`: bổ sung test enrichment (`departmentName`, `branchId`, `branchName`, `managerId`, `managerName`, `confirmedByName`) và unit test cho xác nhận thay thiếu lý do (`VALIDATION_FAILED`) / có lý do (`[Xác nhận thay] ...`).
+- Dữ liệu DB `attendance-db` (không tạo Flyway migration): tạo phòng `Ban Giám đốc Chi nhánh` (`BGD_HN`, `branch_id=4`, `manager_id=1306`), gán `id=2, 1304` -> `Ban Giám đốc` (`dept 1`), `id=1306` -> `Ban Giám đốc Chi nhánh` (`dept 17`), đồng bộ `timesheet_dept_confirmations` (`PENDING`) cho các kỳ `OPEN`, cấp grant `timesheet:confirm_dept` (`permission_id=43`) cho `user 1306` (`SCOPE_ASSIGNED_BRANCH`, `BRANCH:4`) và `user 2, 19` (`SCOPE_TENANT`); xác minh `users` `ACTIVE` có `department_id IS NULL` = `0`.
+
+---
+
 2026-12-12 ; Fix - Chuẩn hóa slot Chatbot, chống bịa trạng thái và xử lý lỗi SockJS/streaming trong `GlobalExceptionHandler` (IL-128)
 
 #### Mô tả:
