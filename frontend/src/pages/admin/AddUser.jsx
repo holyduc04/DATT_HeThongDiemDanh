@@ -14,8 +14,9 @@ import {
   ArrowLeft,
   RefreshCw,
 } from 'lucide-react';
+import dayjs from 'dayjs';
 import { AutoComplete, Form, Input, InputNumber, Select, App, DatePicker } from 'antd';
-import { GENDER_OPTIONS, EMPLOYMENT_STATUS_OPTIONS, getAllowanceDomainLabel } from '../../utils/displayLabels';
+import { GENDER_OPTIONS, EMPLOYMENT_STATUS_OPTIONS, ANNUAL_LEAVE_CATEGORY_OPTIONS, getAllowanceDomainLabel } from '../../utils/displayLabels';
 import { normalizeCroppedFaceUrl, prepareFaceUploadImage } from '../../utils/faceImage';
 
 export const AddUser = () => {
@@ -38,9 +39,28 @@ export const AddUser = () => {
   const employmentStatus = Form.useWatch('employmentStatus', form);
   const initialBaseSalary = Form.useWatch('initialBaseSalary', form);
   const salaryDecisionReference = Form.useWatch('salaryDecisionReference', form);
+  const annualLeaveCategory = Form.useWatch('annualLeaveCategory', form);
   const [roleBenchmark, setRoleBenchmark] = useState(null);
 
   const isFlexibleCheckInEligible = employmentStatus === 'PROBATION' || employmentStatus === 'INTERN';
+  const currentYear = dayjs().year();
+  const baseAnnualLeaveDays = annualLeaveCategory === 'ESPECIALLY_HAZARDOUS'
+    ? 16
+    : annualLeaveCategory === 'MINOR_OR_DISABLED_OR_HAZARDOUS'
+      ? 14
+      : 12;
+  const effectiveRefStart = selectedStartDate || dayjs();
+  const referenceMonths = (() => {
+    if (employmentStatus === 'INTERN') return 0;
+    if (effectiveRefStart.year() > currentYear) return 0;
+    if (effectiveRefStart.year() < currentYear) return 12;
+    return effectiveRefStart.date() <= 15
+      ? (12 - effectiveRefStart.month())
+      : (11 - effectiveRefStart.month());
+  })();
+  const referenceAnnualLeaveDays = employmentStatus === 'INTERN'
+    ? 0
+    : Math.ceil((baseAnnualLeaveDays * referenceMonths) / 12);
   const selectedDepartment = departments.find((d) => d.id === selectedDepartmentId);
   const canResolveBenchmark = hasPermission('policy:read')
     || hasPermission('contract:salary_read')
@@ -239,6 +259,10 @@ export const AddUser = () => {
         avatarBase64: previewImage || null,
         initialBaseSalary: values.initialBaseSalary ? Number(values.initialBaseSalary) : null,
         salaryDecisionReference: values.salaryDecisionReference?.trim() || null,
+        annualLeaveCategory: values.annualLeaveCategory || 'NORMAL',
+        initialAnnualLeaveDays: values.initialAnnualLeaveDays != null && values.initialAnnualLeaveDays !== ''
+          ? Number(values.initialAnnualLeaveDays)
+          : null,
       };
 
       const createdUser = await userApi.createUser(payload);
@@ -301,7 +325,7 @@ export const AddUser = () => {
           <Form
             form={form}
             layout="vertical"
-            initialValues={{ employmentStatus: 'ACTIVE', gender: 'MALE' }}
+            initialValues={{ employmentStatus: 'ACTIVE', gender: 'MALE', annualLeaveCategory: 'NORMAL' }}
             onFinish={handleFormSubmit}
           >
             <Form.Item
@@ -469,6 +493,46 @@ export const AddUser = () => {
             >
               <DatePicker className="w-full" format="DD/MM/YYYY" placeholder="Chọn ngày vào làm" />
             </Form.Item>
+
+            <div className="mb-4 rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-900">
+                    Quỹ phép năm ban đầu (Năm {currentYear})
+                  </h4>
+                  <p className="text-[11px] text-slate-600 mt-0.5">
+                    {employmentStatus === 'INTERN'
+                      ? 'Thực tập sinh mặc định không áp dụng quỹ phép năm (0 ngày). HR vẫn có thể nhập số ngày riêng nếu công ty cấp phép.'
+                      : `Hệ thống tính tham khảo theo ngày vào làm (${referenceMonths} tháng × ${baseAnnualLeaveDays}/12 = ${referenceAnnualLeaveDays} ngày). HR có thể giữ trống để dùng mức tham khảo hoặc tự nhập số ngày phép.`}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => form.setFieldValue('initialAnnualLeaveDays', referenceAnnualLeaveDays)}
+                  className="px-2.5 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-900 font-semibold text-[11px] transition shrink-0"
+                >
+                  Điền mức tham khảo ({referenceAnnualLeaveDays} ngày)
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Form.Item name="annualLeaveCategory" label="Nhóm quyền phép năm" className="mb-0">
+                  <Select options={ANNUAL_LEAVE_CATEGORY_OPTIONS} disabled={employmentStatus === 'INTERN'} />
+                </Form.Item>
+                <Form.Item
+                  name="initialAnnualLeaveDays"
+                  label="Số ngày phép cấp ban đầu (Tham khảo / Tùy chỉnh)"
+                  className="mb-0"
+                >
+                  <InputNumber
+                    className="w-full"
+                    min={0}
+                    max={366}
+                    precision={0}
+                    placeholder={employmentStatus === 'INTERN' ? 'Mặc định: 0 ngày' : `Để trống = ${referenceAnnualLeaveDays} ngày`}
+                  />
+                </Form.Item>
+              </div>
+            </div>
 
             <div className="mb-3 rounded-2xl border border-indigo-200 bg-indigo-50/50 p-4 space-y-3">
               <div>

@@ -182,4 +182,10 @@ public class User {
     @Transient
     @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
     private String salaryDecisionReference;
+
+    @Transient
+    private String annualLeaveCategory;
+
+    @Transient
+    private Integer initialAnnualLeaveDays;
 }

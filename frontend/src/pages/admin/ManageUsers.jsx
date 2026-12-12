@@ -35,7 +35,7 @@ export const ManageUsers = () => {
   const canResetPassword = hasPermission('user:reset_password');
   const canManageRoles = hasPermission('role:manage');
   const canManageFace = hasPermission('face:manage');
-  const canOpenCompensation = (hasPermission('contract:salary_read') || hasPermission('contract:salary_propose') || hasPermission('salary:change_approve') || hasPermission('insurance:enrollment_manage') || hasPermission('insurance:declaration_approve') || hasPermission('leave:policy_manage'));
+  const canOpenCompensation = (hasPermission('contract:salary_read') || hasPermission('contract:salary_propose') || hasPermission('salary:change_approve') || hasPermission('insurance:enrollment_manage') || hasPermission('insurance:declaration_approve'));
   const [users, setUsers] = useState([]);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(15);

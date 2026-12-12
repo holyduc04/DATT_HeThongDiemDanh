@@ -412,6 +412,75 @@ public class LeaveController {
     public record EntitlementProfileRequest(LocalDate serviceStartDate, String category, String basis) { }
     public record AnnualEntitlementRequest(int qualifyingMonths, Integer verifiedLegacyRemainingDays,
                                            String basis) { }
+    public record ManageAnnualLeaveRequest(LocalDate serviceStartDate, String category, int qualifyingMonths,
+                                           Integer grantedDays, int carryoverDays, int adjustmentDays,
+                                           Integer verifiedLegacyRemainingDays, String basis) { }
+
+    @GetMapping("/annual-entitlement/overview")
+    @Transactional(readOnly = true)
+    public ResponseEntity<ApiResponse<List<AnnualLeaveService.EmployeeAnnualLeaveOverview>>> getAnnualEntitlementOverview(
+            @RequestParam(required = false) Integer year) {
+        int targetYear = year != null ? year : LocalDate.now().getYear();
+        if (targetYear < 2000 || targetYear > 2100) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Năm phép không hợp lệ");
+        }
+        Set<Long> allowedUserIds = userRepository.findAll().stream()
+                .map(User::getId)
+                .filter(id -> dataScopeService.canAccessUser(id, "leave:policy_manage"))
+                .collect(java.util.stream.Collectors.toSet());
+        return ResponseEntity.ok(ApiResponse.success(annualLeaveService.listOverview(targetYear, allowedUserIds)));
+    }
+
+    @PostMapping("/annual-entitlement/initialize-year")
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    public ResponseEntity<ApiResponse<Map<String, Object>>> initializeAnnualEntitlementYear(
+            @RequestParam(required = false) Integer year) {
+        int targetYear = year != null ? year : LocalDate.now().getYear();
+        if (targetYear < 2000 || targetYear > LocalDate.now().getYear()) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Chỉ khởi tạo kỳ phép đến năm hiện tại");
+        }
+        User actor = authenticatedUserService.getCurrentUser();
+        Set<Long> allowedUserIds = userRepository.findAll().stream()
+                .map(User::getId)
+                .filter(id -> dataScopeService.canAccessUser(id, "leave:policy_manage"))
+                .collect(java.util.stream.Collectors.toSet());
+        int initializedCount = annualLeaveService.initializeMissingForYear(targetYear, allowedUserIds, actor.getId());
+        auditLogService.record("INITIALIZE_ANNUAL_LEAVE_YEAR", "AnnualLeavePeriod", (long) targetYear,
+                actor, null, "initializedCount=" + initializedCount);
+        return ResponseEntity.ok(ApiResponse.success(Map.of(
+                "year", targetYear,
+                "initializedCount", initializedCount
+        )));
+    }
+
+    @PutMapping("/annual-entitlement/{userId}/{year}/manage")
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    public ResponseEntity<ApiResponse<AnnualLeaveService.EmployeeAnnualLeaveOverview>> manageEmployeeAnnualLeave(
+            @PathVariable Long userId, @PathVariable int year, @RequestBody ManageAnnualLeaveRequest request) {
+        if (!dataScopeService.canAccessUser(userId, "leave:policy_manage")) {
+            throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Không có quyền quản lý quỹ phép năm của nhân viên này");
+        }
+        User actor = authenticatedUserService.getCurrentUser();
+        userRepository.findByIdForLeaveUpdate(userId)
+                .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
+        int beforeAvailable = (int) Math.max(0, annualLeaveService.balance(userId, year).availableDays());
+        var updated = annualLeaveService.upsertEmployeeAnnualLeave(
+                userId,
+                year,
+                request.serviceStartDate(),
+                request.category(),
+                request.qualifyingMonths(),
+                request.grantedDays(),
+                request.carryoverDays(),
+                request.adjustmentDays(),
+                request.verifiedLegacyRemainingDays(),
+                request.basis(),
+                actor.getId()
+        );
+        auditLogService.record("MANAGE_ANNUAL_LEAVE_ENTITLEMENT", "AnnualLeavePeriod", userId,
+                actor, Integer.toString(beforeAvailable), updated.toString());
+        return ResponseEntity.ok(ApiResponse.success(updated));
+    }
 
     @GetMapping("/annual-entitlement/profile/{userId}")
     @Transactional(readOnly = true)

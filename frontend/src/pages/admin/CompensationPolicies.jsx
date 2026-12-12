@@ -63,7 +63,11 @@ export const CompensationPolicies = () => {
   const [declarationMonth, setDeclarationMonth] = useState(dayjs().startOf('month'));
   const [salaryLoading, setSalaryLoading] = useState(false);
   const [enrollmentLoading, setEnrollmentLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState(onboarding || !canSeePolicies ? (canSeeSalaryTab ? 'salary' : 'annual_leave') : 'policies');
+  const [activeTab, setActiveTab] = useState(
+    onboarding || location.state?.employee?.id || !canSeePolicies
+      ? (canSeeSalaryTab ? 'salary' : 'annual_leave')
+      : 'policies'
+  );
   const salaryRequest = useRef(0);
   const enrollmentRequest = useRef(0);
   const declarationRequest = useRef(0);
@@ -617,21 +621,13 @@ export const CompensationPolicies = () => {
     </div>}
   </section>;
 
-  const selectedEmployee = employees.find((item) => item.id === employeeId)
-    || (location.state?.employee?.id === employeeId ? location.state.employee : null);
   const tabItems = [
     ...(canSeePolicies ? [{ key: 'policies', label: 'Chính sách lương, phụ cấp & bảo hiểm', children: policyTab }] : []),
     ...(canSeeSalaryTab ? [{ key: 'salary', label: 'Quyết định lương', children: salaryTab }] : []),
     ...(canManageAnnualLeave ? [{
       key: 'annual_leave',
       label: 'Quyền phép năm',
-      children: (
-        <AnnualEntitlementPanel
-          selectedUserId={employeeId}
-          selectedUserName={selectedEmployee?.fullName || null}
-          onSelectUser={setEmployeeId}
-        />
-      ),
+      children: <AnnualEntitlementPanel />,
     }] : []),
   ];
   const effectiveActiveTab = tabItems.some((item) => item.key === activeTab) ? activeTab : tabItems[0]?.key;

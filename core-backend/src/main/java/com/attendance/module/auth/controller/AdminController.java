@@ -92,6 +92,7 @@ public class AdminController {
     private final com.attendance.module.payroll.repository.EmploymentProfileRepository employmentProfileRepository;
     private final com.attendance.module.payroll.service.CompensationAdministrationService compensationAdministrationService;
     private final com.attendance.module.system.service.MailProvisioningService mailProvisioningService;
+    private final com.attendance.module.leave.service.AnnualLeaveService annualLeaveService;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.attendance.module.schedule.service.DefaultShiftScheduleService defaultShiftScheduleService;
@@ -340,6 +341,13 @@ public class AdminController {
                 .startDate(effectiveStartDate)
                 .notes(policyNotes)
                 .build());
+
+        annualLeaveService.initializeOnOnboarding(
+                savedUser.getId(),
+                effectiveStartDate,
+                user.getAnnualLeaveCategory(),
+                user.getInitialAnnualLeaveDays(),
+                operator != null ? operator.getId() : null);
 
         if (defaultShiftScheduleService != null) {
             final Long createdUserId = savedUser.getId();
