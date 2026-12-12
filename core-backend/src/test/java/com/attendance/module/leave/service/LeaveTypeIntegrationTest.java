@@ -330,4 +330,22 @@ class LeaveTypeIntegrationTest {
         assertEquals(new BigDecimal("75.00"), dto.getSalaryRate());
         assertEquals(Boolean.TRUE, dto.getRequiresAttachment());
     }
+
+    @Test
+    @DisplayName("7. LeaveTypeService.getActiveLeaveTypes() truy vấn bằng enum AccountStatus.ACTIVE (không truyền String)")
+    void shouldQueryActiveLeaveTypesUsingAccountStatusEnum() {
+        LeaveType annualLeave = LeaveType.builder()
+                .id(1L).typeCode("ANNUAL_LEAVE").typeName("Nghỉ phép năm")
+                .isPaid(true).salaryRate(new BigDecimal("100.00")).deductAnnualLeave(true)
+                .requiresAttachment(false).approvalTiers(1).status(AccountStatus.ACTIVE).build();
+        when(leaveTypeRepository.findByStatus(AccountStatus.ACTIVE)).thenReturn(List.of(annualLeave));
+
+        LeaveTypeService service = new LeaveTypeService(leaveTypeRepository);
+        var active = service.getActiveLeaveTypes();
+
+        assertEquals(1, active.size());
+        assertEquals("ANNUAL_LEAVE", active.get(0).getTypeCode());
+        assertEquals("ACTIVE", active.get(0).getStatus());
+        verify(leaveTypeRepository, times(1)).findByStatus(AccountStatus.ACTIVE);
+    }
 }

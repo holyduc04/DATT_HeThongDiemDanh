@@ -28,7 +28,7 @@ public class LeaveTypeService {
     }
 
     public List<LeaveTypeDTO.Response> getActiveLeaveTypes() {
-        return leaveTypeRepository.findByStatus(AccountStatus.ACTIVE.value()).stream()
+        return leaveTypeRepository.findByStatus(AccountStatus.ACTIVE).stream()
                 .map(this::fromEntity)
                 .collect(Collectors.toList());
     }

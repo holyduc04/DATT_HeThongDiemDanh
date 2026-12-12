@@ -1,3 +1,11 @@
+2026-12-12 ; Fix - Sửa kiểu tham số `LeaveTypeRepository.findByStatus(AccountStatus)` tránh `QueryArgumentException` ở `GET /api/v1/leave-types?activeOnly=true`
+
+#### Mô tả:
+- `LeaveTypeRepository.java` & `LeaveTypeService.java`: đổi `findByStatus(String)` sang `findByStatus(AccountStatus)` và truyền `AccountStatus.ACTIVE` khớp kiểu enum của trường `LeaveType.status`.
+- `LeaveTypeIntegrationTest.java`: bổ sung unit test `shouldQueryActiveLeaveTypesUsingAccountStatusEnum()` cho `LeaveTypeService.getActiveLeaveTypes()`.
+
+---
+
 2026-12-12 ; Feat - Liên kết đầy đủ Chính sách loại nghỉ phép (`LeaveType`) vào luồng nộp đơn, phân bổ ngày nghỉ, duyệt 1/2 cấp và bảng công/lương
 
 #### Mô tả:
