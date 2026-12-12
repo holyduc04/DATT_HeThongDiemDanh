@@ -1,3 +1,20 @@
+<<<<<<< HEAD
+<<<<<<< HEAD
+2026-12-12 ; Feat - Liên kết đầy đủ Chính sách loại nghỉ phép (`LeaveType`) từ nộp đơn, duyệt 1/2 cấp đến bảng công và bảng lương
+
+#### Mô tả:
+- `core-backend`: mở `GET /api/v1/leave-types` cho user đã đăng nhập (`SecurityConfig`), mở rộng `EmployeeRequestPayload.LeavePayload` & `LeaveRequestDTO` lưu snapshot `LeaveType` và trạng thái duyệt 2 cấp, cập nhật `AnnualLeaveService.allocate` phân bổ `PAID_ANNUAL`/`UNPAID`/`PAID_PERSONAL`/`SOCIAL_INSURANCE`, cập nhật `LeaveController` (`submitLeaveRequest`, `previewAnnualLeave`, `updatePayPolicy`, `updateStatus` 2 cấp), cập nhật `DailyTimesheetSnapshotService` áp tỷ lệ `salaryRate` cho `SOCIAL_INSURANCE` hưởng lương theo phần trăm, và bổ sung `LeaveTypeIntegrationTest` (6 tests).
+
+---
+
+2026-12-12 ; Feat - Bổ sung `TimesheetDeptConfirmationDTO`, cơ chế xác nhận thay bảng công bắt buộc lý do và chuẩn hóa phòng ban Ban Giám đốc
+
+#### Mô tả:
+- `core-backend`: thêm `TimesheetDeptConfirmationDTO` (kèm `departmentName`, `branchId`, `branchName`, `managerId`, `managerName`, `confirmedByName`), cập nhật `TimesheetController` & `DepartmentRepository.findByIdInWithBranch` (batch lookup, tránh N+1), bổ sung kiểm tra bắt buộc lý do + tiền tố `[Xác nhận thay] ` + audit log trong `TimesheetService.confirmDepartment`, siết kiểm tra `departmentEntity` trong `AdminController.updateUser`, cập nhật `TimesheetControllerScopeTest` & `TimesheetServiceTest`.
+- Dữ liệu vận hành (`attendance-db`, không tạo Flyway migration): tạo phòng `Ban Giám đốc Chi nhánh` (`BGD_HN`, `branch_id=4`, `manager_id=1306`), gán `id=2, 1304` -> `Ban Giám đốc` (`dept 1`) và `id=1306` -> `Ban Giám đốc Chi nhánh` (`dept 17`), đồng bộ `timesheet_dept_confirmations` (`PENDING`) cho các kỳ đang mở, cấp grant `timesheet:confirm_dept` (`permission_id=43`) phạm vi chi nhánh cho `user 1306` và toàn công ty cho `user 2, 19`; xác minh còn `0` nhân sự `ACTIVE` thiếu phòng ban.
+=======
+=======
+>>>>>>> 8a0962bf81d0a39a0ad3cf3938491ca0aa8b54ce
 2026-12-12 ; Fix - Gỡ khối cấu hình "Chính sách hệ số làm thêm giờ" trùng lặp khỏi màn hình duyệt đơn
 
 #### Mô tả:

@@ -1,13 +1,3 @@
-2026-12-12 ; Feat - Tự động khởi tạo quỹ phép năm khi tiếp nhận nhân sự, lịch reset đầu năm và API quản lý toàn công ty
-
-#### Mô tả:
-- `User`, `AdminController` & `AnnualLeaveService`: tự động tính và khởi tạo căn cứ + quỹ phép năm hiện tại ngay khi tiếp nhận nhân sự mới (`initializeOnOnboarding`), đồng thời hỗ trợ HR nhập ghi đè `initialAnnualLeaveDays` (mức tính theo quy chế chỉ làm tham khảo); bỏ qua tự động cấp cho `INTERN` trừ khi HR nhập số ngày > 0.
-- `AnnualLeaveResetScheduler`: bổ sung cron đầu năm (`0 5 0 1 1 *`) và catch-up lúc khởi động (`ApplicationReadyEvent`) gọi `initializeMissingForYear` để tự khởi tạo kỳ phép năm còn thiếu cho nhân sự chính thức đang hoạt động (không ghi đè bản ghi đã có).
-- `LeaveController`, `AnnualLeavePeriodRepository` & `SecurityConfig`: bổ sung các endpoint `GET /api/v1/leaves/annual-entitlement/overview`, `POST /api/v1/leaves/annual-entitlement/initialize-year` và `PUT /api/v1/leaves/annual-entitlement/{userId}/{year}/manage` gắn quyền `leave:policy_manage` cho phép chỉnh sửa linh hoạt quỹ phép của từng nhân viên kèm audit log.
-- `AnnualLeaveAutoInitializationTest`: bổ sung unit test cho tính tháng năm đầu, khởi tạo khi tiếp nhận (tham khảo và ghi đè), loại trừ `INTERN`, `initializeMissingForYear` và `upsertEmployeeAnnualLeave`.
-
----
-
 2026-12-12 ; Feat - Bổ sung `TimesheetDeptConfirmationDTO` (tên phòng ban, chi nhánh, trưởng phòng, người xác nhận), cơ chế ký thay bắt buộc lý do và ràng buộc phòng ban khi cập nhật nhân sự
 
 #### Mô tả:

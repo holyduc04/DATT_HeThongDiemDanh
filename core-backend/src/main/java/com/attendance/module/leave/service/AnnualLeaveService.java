@@ -14,6 +14,7 @@ import com.attendance.module.leave.model.CalendarException;
 import com.attendance.module.leave.model.EmployeeRequest;
 import com.attendance.module.leave.model.EmployeeRequestPayload;
 import com.attendance.module.leave.model.LeaveRequestDay;
+import com.attendance.module.leave.model.LeaveType;
 import com.attendance.module.schedule.model.UserShiftSchedule;
 import com.attendance.module.leave.repository.AnnualLeavePeriodRepository;
 import com.attendance.module.payroll.repository.EmploymentProfileRepository;
@@ -506,27 +507,30 @@ public class AnnualLeaveService {
         boolean hasAssignedSchedule = !assignedDates.isEmpty();
         List<CalendarException> holidays = calendarExceptionRepository
                 .findByDayTypeOrderByStartDateAsc(CalendarExceptionDayType.PUBLIC_HOLIDAY);
+        LeaveType lt = leave.getLeaveType();
+        boolean hasLeaveType = lt != null || (payload.leaveTypeCode() != null && !payload.leaveTypeCode().isBlank());
+        String ltCode = lt != null ? lt.getTypeCode() : payload.leaveTypeCode();
+        Boolean ltIsPaid = lt != null ? lt.getIsPaid() : payload.isPaid();
+        BigDecimal ltSalaryRate = lt != null ? lt.getSalaryRate() : payload.salaryRate();
+        Boolean ltDeductAnnual = lt != null ? lt.getDeductAnnualLeave() : payload.deductAnnualLeave();
+
         while (!date.isAfter(end)) {
             if ((hasAssignedSchedule ? assignedDates.contains(date) : workingDayService.isWorkingDay(date))
                     && !isHoliday(date, holidays)) {
                 String payType;
-                if (LeavePayPolicy.NGHI_PHEP.value().equals(payPolicy)) {
-                    int year = date.getYear();
-                    long available = remaining.computeIfAbsent(year, y -> {
-                        AnnualLeavePeriod period = periodRepository.findByUserIdAndLeaveYear(leave.getUser().getId(), y).orElse(null);
-                        requireCurrentCertification(leave.getUser().getId(), period);
-                        long total = period == null ? 0 : period.totalDays();
-                        return total - dayRepository.countReservedAnnualDays(leave.getUser().getId(), y, leave.getId());
-                    });
-                    if (available > 0) {
-                        payType = "PAID_ANNUAL";
-                        remaining.put(year, available - 1);
-                    } else if (acceptUnpaidExcess) {
+                if (hasLeaveType) {
+                    if (Boolean.TRUE.equals(ltDeductAnnual)) {
+                        payType = allocateAnnualLeaveDay(leave, date, remaining, acceptUnpaidExcess);
+                    } else if (Boolean.FALSE.equals(ltIsPaid)) {
                         payType = "UNPAID";
                     } else {
-                        throw new AppException(ErrorCode.INSUFFICIENT_LEAVE_BALANCE,
-                                "Không đủ phép năm; cần xác nhận phần nghỉ không hưởng lương");
+                        boolean isSocialInsurance = "SICK_LEAVE".equalsIgnoreCase(ltCode)
+                                || "MATERNITY_LEAVE".equalsIgnoreCase(ltCode)
+                                || (ltSalaryRate != null && ltSalaryRate.compareTo(new BigDecimal("100")) < 0);
+                        payType = isSocialInsurance ? "SOCIAL_INSURANCE" : "PAID_PERSONAL";
                     }
+                } else if (LeavePayPolicy.NGHI_PHEP.value().equals(payPolicy)) {
+                    payType = allocateAnnualLeaveDay(leave, date, remaining, acceptUnpaidExcess);
                 } else if (LeavePayPolicy.NGHI_KHONG_LUONG.value().equals(payPolicy)) {
                     payType = "UNPAID";
                 } else {
@@ -544,6 +548,29 @@ public class AnnualLeaveService {
         }
         if (leave.getDays().isEmpty()) {
             throw new AppException(ErrorCode.VALIDATION_FAILED, "Khoảng nghỉ không có ngày làm việc theo lịch hiện tại");
+        }
+    }
+
+    private String allocateAnnualLeaveDay(
+            EmployeeRequest leave,
+            LocalDate date,
+            Map<Integer, Long> remaining,
+            boolean acceptUnpaidExcess) {
+        int year = date.getYear();
+        long available = remaining.computeIfAbsent(year, y -> {
+            AnnualLeavePeriod period = periodRepository.findByUserIdAndLeaveYear(leave.getUser().getId(), y).orElse(null);
+            requireCurrentCertification(leave.getUser().getId(), period);
+            long total = period == null ? 0 : period.totalDays();
+            return total - dayRepository.countReservedAnnualDays(leave.getUser().getId(), y, leave.getId());
+        });
+        if (available > 0) {
+            remaining.put(year, available - 1);
+            return "PAID_ANNUAL";
+        } else if (acceptUnpaidExcess) {
+            return "UNPAID";
+        } else {
+            throw new AppException(ErrorCode.INSUFFICIENT_LEAVE_BALANCE,
+                    "Không đủ phép năm; cần xác nhận phần nghỉ không hưởng lương");
         }
     }
 

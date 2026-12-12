@@ -2596,6 +2596,22 @@ paths:
         schema:
           type: integer
           format: int64
+      - name: leaveTypeId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+      - name: acceptUnpaidExcess
+        in: query
+        required: false
+        schema:
+          type: boolean
+      - name: acceptUnpaidLeave
+        in: query
+        required: false
+        schema:
+          type: boolean
       requestBody:
         content:
           multipart/form-data:
@@ -4570,6 +4586,12 @@ paths:
         schema:
           type: string
           format: date
+      - name: leaveTypeId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
       responses:
         "200":
           description: OK
@@ -6187,6 +6209,9 @@ components:
           type: string
         basis:
           type: string
+        leaveTypeId:
+          type: integer
+          format: int64
     ApiResponseLeaveRequestDTO:
       type: object
       properties:
@@ -6275,6 +6300,33 @@ components:
         unpaidDays:
           type: integer
           format: int64
+        paidPersonalDays:
+          type: integer
+          format: int64
+        socialInsuranceDays:
+          type: integer
+          format: int64
+        leaveTypeId:
+          type: integer
+          format: int64
+        leaveTypeCode:
+          type: string
+        leaveTypeName:
+          type: string
+        isPaid:
+          type: boolean
+        salaryRate:
+          type: number
+        deductAnnualLeave:
+          type: boolean
+        requiresAttachment:
+          type: boolean
+        approvalTiers:
+          type: integer
+          format: int32
+        currentApprovalTier:
+          type: integer
+          format: int32
         rejectionReason:
           type: string
         otShiftId:
@@ -11253,6 +11305,24 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Day'
+        paidPersonalDays:
+          type: integer
+          format: int64
+        socialInsuranceDays:
+          type: integer
+          format: int64
+        maxDaysAllowed:
+          type: integer
+          format: int32
+        exceedsMaxDays:
+          type: boolean
+        leaveTypeId:
+          type: integer
+          format: int64
+        leaveTypeCode:
+          type: string
+        leaveTypeName:
+          type: string
       description: Dữ liệu trả về (payload)
     ApiResponseListPolicy:
       type: object
@@ -12360,6 +12430,10 @@ components:
         totalElements:
           type: integer
           format: int64
+        last:
+          type: boolean
+        pageable:
+          $ref: '#/components/schemas/PageableObject'
         size:
           type: integer
           format: int32
@@ -12379,16 +12453,18 @@ components:
         numberOfElements:
           type: integer
           format: int32
-        pageable:
-          $ref: '#/components/schemas/PageableObject'
-        last:
-          type: boolean
         empty:
           type: boolean
       description: Dữ liệu trả về (payload)
     PageableObject:
       type: object
       properties:
+        pageNumber:
+          type: integer
+          format: int32
+        pageSize:
+          type: integer
+          format: int32
         offset:
           type: integer
           format: int64
@@ -12400,12 +12476,6 @@ components:
           type: boolean
         unpaged:
           type: boolean
-        pageNumber:
-          type: integer
-          format: int32
-        pageSize:
-          type: integer
-          format: int32
     SortObject:
       type: object
       properties:

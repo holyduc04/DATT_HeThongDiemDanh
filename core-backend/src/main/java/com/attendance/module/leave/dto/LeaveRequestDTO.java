@@ -4,12 +4,14 @@ import com.attendance.enums.EmployeeRequestType;
 import com.attendance.module.leave.model.EmployeeRequest;
 import com.attendance.module.leave.model.EmployeeRequestPayload;
 import com.attendance.module.leave.model.LeaveRequestDay;
+import com.attendance.module.leave.model.LeaveType;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.math.BigDecimal;
 import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.LocalDate;
@@ -41,6 +43,17 @@ public class LeaveRequestDTO {
     private List<Day> days;
     private Long paidAnnualDays;
     private Long unpaidDays;
+    private Long paidPersonalDays;
+    private Long socialInsuranceDays;
+    private Long leaveTypeId;
+    private String leaveTypeCode;
+    private String leaveTypeName;
+    private Boolean isPaid;
+    private BigDecimal salaryRate;
+    private Boolean deductAnnualLeave;
+    private Boolean requiresAttachment;
+    private Integer approvalTiers;
+    private Integer currentApprovalTier;
     private String rejectionReason;
     private Long otShiftId;
     private LocalDateTime otStartAt;
@@ -59,6 +72,7 @@ public class LeaveRequestDTO {
         EmployeeRequestPayload.LeavePayload payload = EmployeeRequestPayload.parseLeave(entity.getPayloadJson());
         List<LeaveRequestDay> days = entity.getDays() != null ? entity.getDays() : List.of();
         String kind = entity.getRequestType() == EmployeeRequestType.OVERTIME ? "OVERTIME" : "LEAVE";
+        LeaveType lt = entity.getLeaveType();
 
         return LeaveRequestDTO.builder()
                 .id(entity.getId())
@@ -80,6 +94,17 @@ public class LeaveRequestDTO {
                 .days(days.stream().map(Day::fromEntity).toList())
                 .paidAnnualDays(days.stream().filter(d -> "PAID_ANNUAL".equals(d.getPayType())).count())
                 .unpaidDays(days.stream().filter(d -> "UNPAID".equals(d.getPayType())).count())
+                .paidPersonalDays(days.stream().filter(d -> "PAID_PERSONAL".equals(d.getPayType())).count())
+                .socialInsuranceDays(days.stream().filter(d -> "SOCIAL_INSURANCE".equals(d.getPayType())).count())
+                .leaveTypeId(payload.leaveTypeId() != null ? payload.leaveTypeId() : (lt != null ? lt.getId() : null))
+                .leaveTypeCode(payload.leaveTypeCode() != null ? payload.leaveTypeCode() : (lt != null ? lt.getTypeCode() : null))
+                .leaveTypeName(payload.leaveTypeName() != null ? payload.leaveTypeName() : (lt != null ? lt.getTypeName() : null))
+                .isPaid(payload.isPaid() != null ? payload.isPaid() : (lt != null ? lt.getIsPaid() : null))
+                .salaryRate(payload.salaryRate() != null ? payload.salaryRate() : (lt != null ? lt.getSalaryRate() : null))
+                .deductAnnualLeave(payload.deductAnnualLeave() != null ? payload.deductAnnualLeave() : (lt != null ? lt.getDeductAnnualLeave() : null))
+                .requiresAttachment(lt != null ? lt.getRequiresAttachment() : null)
+                .approvalTiers(payload.approvalTiers() != null ? payload.approvalTiers() : (lt != null && lt.getApprovalTiers() != null ? lt.getApprovalTiers() : 1))
+                .currentApprovalTier(payload.currentApprovalTier() != null ? payload.currentApprovalTier() : 1)
                 .rejectionReason(payload.rejectionReason())
                 .otShiftId(payload.otShiftId())
                 .otStartAt(payload.otStartLocalDateTime())
