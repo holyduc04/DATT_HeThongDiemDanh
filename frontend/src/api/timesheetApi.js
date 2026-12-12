@@ -6,7 +6,10 @@ export const timesheetApi = {
   getLines: (periodId) => axiosClient.get(`/timesheets/periods/${periodId}/lines`),
   getConfirmations: (periodId) => axiosClient.get(`/timesheets/periods/${periodId}/confirmations`),
   getDepartmentDraft: (periodId, departmentId) => axiosClient.get(`/timesheets/periods/${periodId}/departments/${departmentId}/draft`),
-  confirmDepartment: (periodId, departmentId) => axiosClient.post(`/timesheets/periods/${periodId}/departments/${departmentId}/confirm`),
+  confirmDepartment: (periodId, departmentId, note) => axiosClient.post(
+    `/timesheets/periods/${periodId}/departments/${departmentId}/confirm`,
+    note ? { note } : {},
+  ),
   rejectDepartment: (periodId, departmentId, note) => axiosClient.post(`/timesheets/periods/${periodId}/departments/${departmentId}/reject`, { note }),
   lockCompany: (periodId, acknowledgeUnconfirmedDepartments = false) => axiosClient.post(
     `/timesheets/periods/${periodId}/lock`,

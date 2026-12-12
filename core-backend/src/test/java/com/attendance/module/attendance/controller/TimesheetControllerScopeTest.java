@@ -5,6 +5,7 @@ import com.attendance.enums.ErrorCode;
 import com.attendance.exception.AppException;
 import com.attendance.module.attendance.model.TimesheetDeptConfirmation;
 import com.attendance.module.attendance.dto.TimesheetDepartmentDraftDTO;
+import com.attendance.module.attendance.dto.TimesheetDeptConfirmationDTO;
 import com.attendance.module.attendance.model.TimesheetLine;
 import com.attendance.module.attendance.model.TimesheetPeriod;
 import com.attendance.module.attendance.repository.TimesheetDeptConfirmationRepository;
@@ -12,8 +13,11 @@ import com.attendance.module.attendance.repository.TimesheetLineRepository;
 import com.attendance.module.attendance.repository.TimesheetPeriodRepository;
 import com.attendance.module.attendance.service.TimesheetDraftService;
 import com.attendance.module.attendance.service.TimesheetService;
+import com.attendance.module.auth.model.Branch;
 import com.attendance.module.auth.model.Department;
+import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.repository.DepartmentRepository;
+import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.auth.service.AuthenticatedUserService;
 import com.attendance.module.auth.service.DataScopeService;
 import com.attendance.config.SecurityConfig;
@@ -62,6 +66,7 @@ class TimesheetControllerScopeTest {
     @MockBean private AuthenticatedUserService authenticatedUserService;
     @MockBean private DataScopeService dataScopeService;
     @MockBean private DepartmentRepository departmentRepository;
+    @MockBean private UserRepository userRepository;
     @MockBean private TimesheetDraftService draftService;
     @Autowired private TimesheetController controller;
     @Autowired private MockMvc mockMvc;
@@ -220,7 +225,37 @@ class TimesheetControllerScopeTest {
 
         var confirmations = controller.getConfirmations(7L).getBody().getData();
 
-        assertThat(confirmations).extracting(TimesheetDeptConfirmation::getDepartmentId).containsExactly(11L);
+        assertThat(confirmations).extracting(TimesheetDeptConfirmationDTO::getDepartmentId).containsExactly(11L);
+    }
+
+    @Test
+    void confirmationsEnrichDepartmentBranchAndConfirmerName() {
+        Branch branch = Branch.builder().id(1L).branchName("Trụ sở chính").build();
+        User confirmer = User.builder().id(50L).fullName("Đặng Hồng Nhung").build();
+        Department dept = Department.builder().id(11L).departmentName("Phòng Nhân sự").branch(branch).manager(confirmer).build();
+        TimesheetPeriod period = TimesheetPeriod.builder().id(7L).status(TimesheetPeriodStatus.LOCKED)
+                .currentRevision(2).build();
+
+        when(periodRepository.findById(7L)).thenReturn(Optional.of(period));
+        when(departmentRepository.findAll()).thenReturn(List.of(dept));
+        when(departmentRepository.findByIdInWithBranch(anyCollection())).thenReturn(List.of(dept));
+        when(userRepository.findAllById(anyCollection())).thenReturn(List.of(confirmer));
+        when(dataScopeService.canAccessDepartment(11L, "timesheet:read_locked")).thenReturn(true);
+        when(confirmationRepository.findByPeriodIdAndRevisionNumber(7L, 2)).thenReturn(List.of(
+                TimesheetDeptConfirmation.builder().id(99L).periodId(7L).revisionNumber(2)
+                        .departmentId(11L).confirmedBy(50L).build()));
+
+        var confirmations = controller.getConfirmations(7L).getBody().getData();
+
+        assertThat(confirmations).hasSize(1);
+        TimesheetDeptConfirmationDTO dto = confirmations.get(0);
+        assertThat(dto.getDepartmentId()).isEqualTo(11L);
+        assertThat(dto.getDepartmentName()).isEqualTo("Phòng Nhân sự");
+        assertThat(dto.getBranchId()).isEqualTo(1L);
+        assertThat(dto.getBranchName()).isEqualTo("Trụ sở chính");
+        assertThat(dto.getManagerId()).isEqualTo(50L);
+        assertThat(dto.getManagerName()).isEqualTo("Đặng Hồng Nhung");
+        assertThat(dto.getConfirmedByName()).isEqualTo("Đặng Hồng Nhung");
     }
 
     @Test

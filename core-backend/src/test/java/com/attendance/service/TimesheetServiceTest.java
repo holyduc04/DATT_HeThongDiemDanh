@@ -102,12 +102,14 @@ public class TimesheetServiceTest {
     }
 
     @Test
-    @DisplayName("Xác nhận phòng ban: Cập nhật trạng thái CONFIRMED và lưu audit log")
+    @DisplayName("Xác nhận phòng ban: Trưởng phòng trực tiếp cập nhật trạng thái CONFIRMED và lưu audit log")
     void testConfirmDepartment_Success() {
+        dept1.setManager(operator);
         TimesheetPeriod period = TimesheetPeriod.builder().id(1L).month(10).year(2026)
                 .status(com.attendance.enums.TimesheetPeriodStatus.OPEN).currentRevision(1).build();
         when(dataScopeService.canAccessDepartment(101L, "timesheet:confirm_dept")).thenReturn(true);
         when(periodRepository.findById(1L)).thenReturn(Optional.of(period));
+        when(departmentRepository.findById(101L)).thenReturn(Optional.of(dept1));
 
         TimesheetDeptConfirmation existingConf = TimesheetDeptConfirmation.builder()
                 .id(5L).periodId(1L).revisionNumber(1).departmentId(101L).status(com.attendance.enums.TimesheetDeptConfirmationStatus.PENDING).build();
@@ -120,7 +122,54 @@ public class TimesheetServiceTest {
         assertEquals(com.attendance.enums.TimesheetDeptConfirmationStatus.CONFIRMED, result.getStatus());
         assertEquals(1L, result.getConfirmedBy());
         assertEquals("Đã kiểm tra đủ công", result.getNote());
-        verify(auditLogService, times(1)).record(eq("CONFIRM_TIMESHEET_DEPT"), any(), any(), any(User.class), any(), any());
+        verify(auditLogService, times(1)).record(eq("CONFIRM_TIMESHEET_DEPT"), any(), any(), any(User.class), any(), eq("CONFIRMED on dept 101"));
+    }
+
+    @Test
+    @DisplayName("Xác nhận thay phòng ban: Thiếu lý do -> ném AppException VALIDATION_FAILED")
+    void testConfirmDepartment_ProxyWithoutNote_ThrowsValidationFailed() {
+        TimesheetPeriod period = TimesheetPeriod.builder().id(1L).month(10).year(2026)
+                .status(com.attendance.enums.TimesheetPeriodStatus.OPEN).currentRevision(1).build();
+        when(dataScopeService.canAccessDepartment(101L, "timesheet:confirm_dept")).thenReturn(true);
+        when(periodRepository.findById(1L)).thenReturn(Optional.of(period));
+        when(departmentRepository.findById(101L)).thenReturn(Optional.of(dept1)); // khuyết trưởng phòng
+
+        AppException ex = assertThrows(AppException.class,
+                () -> timesheetService.confirmDepartment(10L, 1L, 101L, operator, "   "));
+
+        assertEquals(com.attendance.enums.ErrorCode.VALIDATION_FAILED, ex.getErrorCode());
+        assertTrue(ex.getMessage().contains("bắt buộc phải nêu rõ lý do"));
+        verify(confirmationRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Xác nhận thay phòng ban: Có lý do -> tự gắn tiền tố [Xác nhận thay] và ghi audit log")
+    void testConfirmDepartment_ProxyWithNote_PrefixesNoteAndRecordsAudit() {
+        User otherManager = User.builder().id(99L).fullName("Trưởng phòng A").build();
+        dept1.setManager(otherManager);
+        TimesheetPeriod period = TimesheetPeriod.builder().id(1L).month(10).year(2026)
+                .status(com.attendance.enums.TimesheetPeriodStatus.OPEN).currentRevision(1).build();
+        when(dataScopeService.canAccessDepartment(101L, "timesheet:confirm_dept")).thenReturn(true);
+        when(periodRepository.findById(1L)).thenReturn(Optional.of(period));
+        when(departmentRepository.findById(101L)).thenReturn(Optional.of(dept1));
+
+        TimesheetDeptConfirmation existingConf = TimesheetDeptConfirmation.builder()
+                .id(6L).periodId(1L).revisionNumber(1).departmentId(101L).status(com.attendance.enums.TimesheetDeptConfirmationStatus.PENDING).build();
+        when(confirmationRepository.findByPeriodIdAndRevisionNumberAndDepartmentId(1L, 1, 101L))
+                .thenReturn(Optional.of(existingConf));
+        when(confirmationRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        TimesheetDeptConfirmation result = timesheetService.confirmDepartment(10L, 1L, 101L, operator, "Trưởng phòng đi công tác");
+
+        assertEquals(com.attendance.enums.TimesheetDeptConfirmationStatus.CONFIRMED, result.getStatus());
+        assertEquals("[Xác nhận thay] Trưởng phòng đi công tác", result.getNote());
+        verify(auditLogService, times(1)).record(
+                eq("CONFIRM_TIMESHEET_DEPT"),
+                eq("TimesheetDeptConfirmation"),
+                eq(6L),
+                eq(operator),
+                eq("PENDING"),
+                contains("PROXY CONFIRMED on dept 101: [Xác nhận thay] Trưởng phòng đi công tác"));
     }
 
     @Test

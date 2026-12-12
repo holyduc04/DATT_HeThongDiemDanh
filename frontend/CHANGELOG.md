@@ -15,6 +15,30 @@
 
 ---
 
+
+2026-12-12 ; Fix - Tinh chỉnh UI trang Bảng công kỳ (`Timesheets.jsx`) dịu mắt, sắp xếp Trụ sở chính lên đầu và tách cột Lý do từ chối
+
+#### Mô tả:
+- `Timesheets.jsx`:
+  - Làm dịu bề mặt các card (`bg-[#f8fafc]`, viền `border-slate-200/90`, `shadow-sm`), header bảng (`bg-slate-200/60`), hàng bảng (`bg-[#fcfdff]` hover `bg-slate-100/70`), ô gộp Chi nhánh (`bg-slate-100/70`) và đồng bộ nút chính (`Khóa bảng công`, `Khởi tạo kỳ`) sang tone `bg-slate-800 hover:bg-slate-700` hài hòa với sidebar tối.
+  - Bỏ icon `Building2` ở cột `Chi nhánh` (`rowSpan`), căn giữa dọc và ngang (`align-middle text-center`) cho tên chi nhánh cùng badge tiến độ.
+  - Sắp xếp nhóm chi nhánh và dropdown lọc theo cơ cấu tổ chức: chi nhánh gốc (`parentId == null`, fallback tên chứa `"trụ sở chính"`) luôn đứng đầu tiên, kế tiếp theo `branchId` tăng dần rồi theo tên tiếng Việt.
+  - Tách riêng 2 cột **Ghi chú** (`status !== 'REJECTED'`, thẻ chàm dịu có `Tooltip`) và **Lý do từ chối** (`status === 'REJECTED'`, thẻ hồng dịu không lặp chữ `"Lý do:"`, có `Tooltip`) thành bảng 7 cột rõ ràng.
+
+---
+
+2026-12-12 ; Feat - Thiết kế lại bảng Xác nhận theo phòng ban gộp Chi nhánh (`rowSpan`) và nâng cấp Modal công nháp trên `Timesheets.jsx`
+
+#### Mô tả:
+- `Timesheets.jsx`:
+  - Lưu `catalog.branches` từ `organizationApi.getCatalog()` làm fallback cùng dữ liệu mới (`departmentName`, `branchId`, `branchName`, `confirmedByName`) từ `timesheetApi.getConfirmations(periodId)`.
+  - Bổ sung thanh tiến độ xác nhận (`X / Y phòng ban đã xác nhận`), bộ lọc chọn Chi nhánh (khi có `> 1` chi nhánh) và các pill trạng thái (`Tất cả`, `Chờ xác nhận`, `Bị từ chối`, `Đã xác nhận`) có bộ đếm.
+  - Gộp dòng (`rowSpan`) theo Chi nhánh kèm badge tiến độ từng chi nhánh, 6 cột (Chi nhánh, Phòng ban, Trạng thái pill có chấm màu, Người xác nhận + mốc `DD/MM/YYYY HH:mm`, Ghi chú có `Tooltip`, Thao tác bằng nút icon vuông `h-8 w-8` có `Tooltip`).
+  - Trong Modal **Số liệu công nháp**: thêm bộ lọc **Chỉ xem bất thường** (`ABSENT`, `UNRESOLVED`, `UNMATCHED`, `CONFLICT`) và bổ sung nút `Đóng`, `Trả lại` cạnh `Xác nhận bảng công` ở footer; hỗ trợ cơ chế **xác nhận thay** (nhãn `Khuyết trưởng phòng` trên bảng, thẻ ghi chú xác nhận thay màu chàm, khối nhập lý do bắt buộc kèm chip điền nhanh và nút `Xác nhận thay bảng công`).
+  - Chuẩn hóa bảng **Số liệu công theo phòng ban** dùng `formatHours(...)` và căn phải `tabular-nums`.
+- `timesheetApi.js`: cập nhật `confirmDepartment(periodId, departmentId, note)` gửi kèm `{ note }` khi có lý do xác nhận thay.
+
+---
 2026-12-12 ; Fix - Gỡ khối cấu hình "Chính sách hệ số làm thêm giờ" trùng lặp khỏi `/manager/leaves`
 
 #### Mô tả:
