@@ -1,3 +1,34 @@
+2026-12-12 ; Fix - Lưu `bank_transaction_id` cấp lệnh chi sau khi đối soát thành công
+
+#### Mô tả:
+- `BankReconciliationResultConsumer` & `BankReconciliationJobService`: đọc `bankBatchTransactionId` từ kết quả lô trên `bank.reconciliation.result.q` và lưu vào `bank_disbursement_orders.bank_transaction_id` khi lô có khoản đối soát thành công.
+- `DisbursementWorkflowService`: trong `reconcileVerifiedItem`, bổ sung fallback gán `order.setBankTransactionId(transactionId)` khi toàn bộ khoản chi hoàn tất `SUCCESS` mà mã tham chiếu cấp lệnh còn trống.
+- `BankReconciliationJobServiceTest`: cập nhật test `ingestBankResultBatchSavesItemsAndCompletesJob` kiểm chứng cập nhật `order.bankTransactionId`.
+
+---
+
+2026-12-12 ; Feat - Luồng gửi lệnh chi & trả kết quả theo lô 2 chiều qua RabbitMQ (`bank-sim-worker` + `core-backend`)
+
+#### Mô tả:
+- `V113__add_expected_settlement_at_to_bank_recon_jobs.sql`, `BankReconciliationJob` & `BankReconciliationJobDTO`: bổ sung cột `expected_settlement_at` để theo dõi thời điểm dự kiến ngân hàng trả kết quả đối soát lô.
+- `application.yml` & `RabbitMqBankReconciliationConfig`: khai báo thêm `bank.transfer.request.q` và `bank.reconciliation.result.q` (gắn DLQ `bank.reconciliation.dlq.q`).
+- `BankReconciliationJobService` & `BankReconciliationResultConsumer`: bổ sung `dispatchOrderToBank` (tự động xuất UNC nếu lệnh đang `SIGNED`, tạo job `WAITING_BANK`, đẩy 1 message trọn lô lên `bank.transfer.request.q`) và `ingestBankResultBatch` (nhận bảng kê kết quả lô ký số RSA từ `bank.reconciliation.result.q` để đối soát toàn bộ khoản chi và chốt lệnh chi/bảng lương `PAID`).
+- `DisbursementWorkflowController`: bổ sung endpoint `POST /api/v1/disbursements/orders/{id}/dispatch-bank` (`202 Accepted`).
+- `BankReconciliationJobServiceTest`: bổ sung unit test cho `dispatchOrderToBank` và `ingestBankResultBatch`.
+
+---
+
+2026-12-12 ; Feat - Đối soát ngân hàng bất đồng bộ theo lô (batch) qua RabbitMQ + Job DB + DLQ
+
+#### Mô tả:
+- `V112__add_bank_reconciliation_jobs.sql`, `BankReconciliationJob` & `BankReconciliationJobItem`: bổ sung hai bảng lưu lô đối soát ngân hàng, trạng thái từng khoản (`QUEUED`, `SUCCEEDED`, `SKIPPED_DUPLICATE`, `FAILED_VALIDATION`, `FAILED_DLQ`) và bộ đếm tiến độ.
+- `RabbitMqBankReconciliationConfig`, `BankReconciliationConsumer` & `BankReconciliationDlqConsumer`: cấu hình hàng đợi `bank.reconciliation.q` gắn dead-letter `bank.reconciliation.dlq.q` với cơ chế manual ACK/NACK và cập nhật job lỗi DLQ.
+- `BankReconciliationJobService`, `SignedBankDisbursementBatchRequest` & `BankReconciliationJobDTO`: tiếp nhận tệp batch gồm nhiều khoản đã ký số RSA, đẩy message `afterCommit` qua RabbitMQ, xử lý từng khoản trong transaction riêng (`REQUIRES_NEW`) qua `DisbursementWorkflowService.applySignedBankResult` để chống lỗi chéo và đảm bảo idempotent.
+- `DisbursementWorkflowController`: bổ sung `POST /api/v1/disbursements/orders/{id}/bank-result/batch` (`202 Accepted`) và `GET /api/v1/disbursements/orders/{id}/reconciliation-jobs`.
+- `BankReconciliationJobServiceTest`: kiểm thử submit batch qua RabbitMQ, xử lý độc lập thành công/trùng lặp/lỗi chữ ký và xử lý DLQ.
+
+---
+
 2026-12-11 ; Feat - Bổ sung chi tiết từng ca (`shifts`) vào số liệu công nháp phòng ban
 
 #### Mô tả:

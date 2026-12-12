@@ -389,6 +389,9 @@ public class DisbursementWorkflowService {
                         "Còn nghĩa vụ thanh toán chưa được ngân hàng xác nhận thành công");
             }
             order.setStatus(com.attendance.enums.DisbursementOrderStatus.SUCCESS);
+            if (order.getBankTransactionId() == null || order.getBankTransactionId().isBlank()) {
+                order.setBankTransactionId(transactionId.trim());
+            }
             order.setErrorDetails(null);
             PayrollRevision revision = payrollRevisionRepository.findById(order.getPayrollRevisionId())
                     .orElseThrow(() -> new AppException(ErrorCode.REQ_NOT_FOUND, "Không tìm thấy bản lương"));
