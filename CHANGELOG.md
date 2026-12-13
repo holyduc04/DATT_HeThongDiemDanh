@@ -1,7 +1,14 @@
+<<<<<<< HEAD
 2026-12-13 ; Docs - Biên soạn Mục 2.3 (Thiết kế phân hệ Nhận diện khuôn mặt & Chống giả mạo) và xuất bộ sơ đồ Hình 2.11 – 2.12
 
 #### Mô tả:
 - `bao-cao-do-an`: hoàn thiện toàn văn `chuong-2-phan-tich-thiet-ke/muc-2-3-thiet-ke-nhan-dien-khuon-mat.md` thuần kiến trúc/luồng xử lý (không chèn code, tách bạch công nghệ sang Chương III); tạo `diagrams/face-ai/` gồm `Hình 2.11` (Kiến trúc tổng thể tổng quát các khối & 12 bước điều phối khép kín từ CSDL qua Khối điều phối đến Khối ghi nhận kết quả) và `Hình 2.12` (Đường ống xác thực 2 tầng ngắt sớm) ở cả định dạng `.puml` và `.png` kiểm tra trực quan; cập nhật đồng bộ `dan-y-bao-cao.md`, `chuong-2-phan-tich-thiet-ke/README.md` và `chuong-3-cong-nghe/README.md`.
+=======
+2026-12-13 ; Docs - Bổ sung biểu đồ tuần tự `sd-03-gui-va-theo-doi-don-tu-ca-nhan.txt` cho `UC-03`
+
+#### Mô tả:
+- `bao-cao-do-an/sequence-diagram/sd-03-gui-va-theo-doi-don-tu-ca-nhan.txt`: bổ sung sơ đồ tuần tự chuẩn BCE (Boundary-Control-Entity) cho `UC-03: Gửi và theo dõi đơn từ cá nhân`, phủ luồng tải danh mục `LeaveType`/quỹ phép/đơn đã gửi, rẽ nhánh kỳ công khóa (`<<extend>>` đơn bổ sung sau kỳ), `<<include>>` kiểm tra quỹ phép/phân bổ ngày nghỉ, luồng đổi ca chờ đồng nghiệp xác nhận, ngoại lệ vượt quỹ/trùng lịch và nhánh `opt` hủy đơn.
+>>>>>>> f244e37a056afd6eeba2a3a994e5882b6c2c8cf7
 
 ---
 
