@@ -1,3 +1,10 @@
+2026-12-13 ; Docs - Bổ sung chi tiết CSDL đoạn chat, nguồn dữ liệu, phân tích câu hỏi và tìm kiếm/liên kết nội dung cho Mục 2.4
+
+#### Mô tả:
+- `bao-cao-do-an`: nâng cấp `chuong-2-phan-tich-thiet-ke/muc-2-4-thiet-ke-tro-ly-ao-chatbot.md` thành 5 tiểu mục (`Bảng 2.58–2.63`), làm rõ 3 nguồn nội dung (`Bảng 2.58`), tổ chức 5 bảng CSDL chuyên trách & cơ chế lưu đoạn chat 2 tầng bộ nhớ (`Bảng 2.59`), giải thích chi tiết 4 cơ chế phân tích câu hỏi (xác định hành động 3 tầng theo hợp đồng tác vụ động, xác định chủ thể 3 nguồn & quan hệ đồ thị tổ chức, chuẩn hóa thời gian/cây điều kiện/lượng từ và vòng lặp gọi công cụ tối đa 5 bước kèm `Bảng 2.60`), tìm kiếm lai (`80%` Cosine + `20%` từ khóa tiếng Việt giữ dấu lọc hư từ) và liên kết nội dung 3 tầng (thay thế phiên bản quy chế, đồ thị liên miền tiền đề/đồng hành, ngữ cảnh 15 phút); đồng bộ `dan-y-bao-cao.md` và `chuong-2-phan-tich-thiet-ke/README.md`.
+
+---
+
 2026-12-13 ; Docs - Biên soạn Mục 2.4 (Thiết kế phân hệ Trợ lý ảo nhân sự & quy chế) và xuất bộ sơ đồ Hình 2.13 – 2.14
 
 #### Mô tả:
@@ -35,6 +42,27 @@
 
 <<<<<<< HEAD
 <<<<<<< HEAD
+2026-12-13 ; Feat - Đồng bộ 2 chiều có kiểm toán giữa `system_metadata` ↔ Quy chế và ưu tiên thông số thực tế cho Chatbot
+
+#### Mô tả:
+- `core-backend` & `attendance-db`: bật lại quy chế `id=5`, xóa 8 key `PAYROLL_POLICIES` trùng lặp trong `system_metadata`; bổ sung audit trách nhiệm + liên kết `sourcePolicyId` + tự đăng `ANNOUNCEMENT` trong `SystemMetadataService`; cập nhật đồng bộ 2 tham số an toàn từ `PolicyService`; gắn khối `[THÔNG SỐ ĐANG ÁP DỤNG THỰC TẾ TRONG HỆ THỐNG]` vào `PolicySearchTool` cùng luật ưu tiên trong `UnifiedAgentOrchestrator`; thêm `SystemMetadataServiceTest` và cập nhật `PolicyServiceTest`.
+
+---
+
+2026-12-13 ; Feat - Tách bạch Quy chế (`POLICY`) ↔ Thông báo (`ANNOUNCEMENT`), bảo vệ dữ liệu lịch sử và kiểm soát tag Chatbot RAG
+
+#### Mô tả:
+- `core-backend`: thêm Flyway `V114__add_policy_document_type.sql`, enum `PolicyDocumentType`, tách bạch đồng bộ theo loại văn bản trong `PolicyService` (`POLICY` -> 2 tham số `system_metadata` an toàn & OT; `ANNOUNCEMENT` -> lịch lễ & làm bù), bảo vệ dữ liệu lịch sử khi tắt/thay thế văn bản, bổ sung hệ số OT vào `GET /api/v1/policies/live-parameters`, gắn tag `[QUY CHẾ]`/`[THÔNG BÁO]` trong `PolicyEmbeddingService` + lọc `documentType` & loại thông báo hết hạn trong `PolicySearchTool`, và cập nhật `PolicyServiceTest`.
+
+---
+
+2026-12-13 ; Feat - Đồng bộ Quy chế văn bản (`policies`) với tham số vận hành thật (`live-parameters` & `replacesPolicyId`)
+
+#### Mô tả:
+- `core-backend`: ngừng tự động ghi đè `system_metadata` từ văn bản trong `PolicyService.create`/`update`, bổ sung `replacesPolicyId` tự tắt & cập nhật index Chatbot cho văn bản cũ, thêm endpoint `GET /api/v1/policies/live-parameters` trả thông số đang áp dụng thật từ DB (`SystemMetadataService` + `SalaryAdvancePolicyService`), và cập nhật `PolicyServiceTest`.
+
+---
+
 2026-12-13 ; Refactor - Gỡ `LeaveType` khỏi Chatbot Schema Registry và đồng bộ prompt 1 loại đơn nghỉ phép duy nhất
 
 #### Mô tả:

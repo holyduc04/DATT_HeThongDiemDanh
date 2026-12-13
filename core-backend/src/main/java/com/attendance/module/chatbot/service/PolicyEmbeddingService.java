@@ -5,6 +5,7 @@ import com.attendance.module.chatbot.repository.PolicyKnowledgeChunkRepository;
 import com.attendance.module.chatbot.service.client.EmbeddingClient;
 import com.attendance.module.chatbot.service.client.EmbeddingClientFactory;
 import com.attendance.module.system.model.Policy;
+import com.attendance.module.system.model.PolicyDocumentType;
 import com.attendance.module.system.repository.PolicyRepository;
 import lombok.Builder;
 import lombok.Getter;
@@ -105,6 +106,38 @@ public class PolicyEmbeddingService {
         }
     }
 
+    private static final java.time.format.DateTimeFormatter TAG_DATE_FMT =
+            java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy");
+
+    static String buildDocumentTag(Policy policy) {
+        String category = (policy != null && policy.getCategory() != null && !policy.getCategory().isBlank())
+                ? policy.getCategory().trim()
+                : "CHUNG";
+        PolicyDocumentType docType = (policy != null && policy.getDocumentType() != null)
+                ? policy.getDocumentType()
+                : PolicyDocumentType.POLICY;
+        if (docType == PolicyDocumentType.ANNOUNCEMENT) {
+            String from = (policy != null && policy.getEffectiveFrom() != null)
+                    ? policy.getEffectiveFrom().format(TAG_DATE_FMT)
+                    : "—";
+            String to = (policy != null && policy.getEffectiveTo() != null)
+                    ? policy.getEffectiveTo().format(TAG_DATE_FMT)
+                    : "không giới hạn";
+            return "[THÔNG BÁO | " + category + " | Hiệu lực: " + from + " - " + to + "]";
+        }
+        return "[QUY CHẾ | " + category + "]";
+    }
+
+    private static String applyDocumentTag(String tag, String content) {
+        if (content == null || content.isBlank()) {
+            return tag;
+        }
+        if (content.startsWith(tag)) {
+            return content;
+        }
+        return tag + "\n" + content;
+    }
+
     /**
      * Parse and index a policy into vector knowledge chunks.
      * Uses SHA-256 hash caching to prevent redundant API calls, and automatically
@@ -162,6 +195,7 @@ public class PolicyEmbeddingService {
         boolean isFuture = policy.getEffectiveFrom() != null && policy.getEffectiveFrom().isAfter(LocalDate.now());
         String lifecycleStage = isFuture ? "STAGING" : "ACTIVE";
         String clusterNamespace = policy.getCategory() != null ? policy.getCategory().trim().toUpperCase() : "CHẤM CÔNG";
+        String documentTag = buildDocumentTag(policy);
 
         List<PolicyKnowledgeChunk> currentPolicyChunks = new ArrayList<>();
 
@@ -173,6 +207,8 @@ public class PolicyEmbeddingService {
                 PolicyKnowledgeChunk chunk = existing.get();
                 chunk.setTitle(raw.getTitle());
                 chunk.setSectionCode(raw.getSectionCode());
+                String taggedContent = applyDocumentTag(documentTag, raw.getEnrichedContent());
+                chunk.setChunkContent(taggedContent);
                 chunk.setLifecycleStage(lifecycleStage);
                 chunk.setClusterNamespace(clusterNamespace);
                 chunk.setIsActive(!isFuture);
@@ -186,7 +222,7 @@ public class PolicyEmbeddingService {
 
         if (!needEmbedding.isEmpty()) {
             List<String> textsToEmbed = needEmbedding.stream()
-                    .map(PolicyChunkingService.RawChunk::getEnrichedContent)
+                    .map(raw -> applyDocumentTag(documentTag, raw.getEnrichedContent()))
                     .toList();
 
             log.info("Generating embeddings for policy [{}] - {} new chunks via provider {}",
@@ -202,7 +238,7 @@ public class PolicyEmbeddingService {
                         .policy(policy)
                         .sectionCode(raw.getSectionCode())
                         .title(raw.getTitle())
-                        .chunkContent(raw.getEnrichedContent())
+                        .chunkContent(applyDocumentTag(documentTag, raw.getEnrichedContent()))
                         .contentHash(raw.getContentHash())
                         .embeddingProvider(provider)
                         .embeddingDimension(dimension)

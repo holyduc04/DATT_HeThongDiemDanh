@@ -19,11 +19,17 @@ import {
 import {
   getAccountStatusLabel,
   getMetadataGroupLabel,
+  getOvertimeDayTypeLabel,
+  getOvertimeTimeBandLabel,
   ACCOUNT_STATUS_OPTIONS,
   METADATA_GROUP_OPTIONS,
+  OVERTIME_DAY_TYPE_OPTIONS,
+  OVERTIME_TIME_BAND_OPTIONS,
 } from '../../utils/displayLabels';
 import {
+  Alert,
   Card,
+  Checkbox,
   Tabs,
   Table,
   Button,
@@ -41,7 +47,10 @@ import {
   Row,
   Col,
 } from 'antd';
+import dayjs from 'dayjs';
 import metadataApi from '../../api/metadataApi';
+import { leaveApi } from '../../api/leaveApi';
+import { policyApi } from '../../api/policyApi';
 import { getErrorMessage, UI_MESSAGES } from '../../api/axiosClient';
 import rbacApi from '../../api/rbacApi';
 import { useAuth } from '../../context/AuthContext';
@@ -51,9 +60,13 @@ export const ManageMetadata = () => {
   const { hasPermission } = useAuth();
   const canConfig = hasPermission('system:config');
   const canManageHolidays = hasPermission('holiday:manage');
+  const canAssignSchedule = hasPermission('schedule:assign');
+  const canManageOvertimePolicies = canConfig || hasPermission('leave:policy_manage');
+  const canReadPolicies = hasPermission('policy:read');
   const availableTabs = [
     ...(canConfig ? ['system_config', 'job_titles'] : []),
-    ...(canManageHolidays ? ['public_holidays'] : []),
+    ...(canManageHolidays || canAssignSchedule ? ['public_holidays'] : []),
+    ...(canManageOvertimePolicies ? ['overtime_policies'] : []),
   ];
   const [activeTab, setActiveTab] = useState('system_config');
   const [loading, setLoading] = useState(false);
@@ -81,6 +94,10 @@ export const ManageMetadata = () => {
   const [searchConfig, setSearchConfig] = useState('');
   const [editingValues, setEditingValues] = useState({});
   const [savingKeys, setSavingKeys] = useState({});
+  const [activePolicies, setActivePolicies] = useState([]);
+  const [confirmingConfig, setConfirmingConfig] = useState(null);
+  const [configConfirmForm] = Form.useForm();
+  const [configConfirmSubmitting, setConfigConfirmSubmitting] = useState(false);
 
   const loadMetadata = async () => {
     setLoading(true);
@@ -99,25 +116,69 @@ export const ManageMetadata = () => {
     }
   };
 
+  const loadActivePolicies = async () => {
+    if (!canReadPolicies) return;
+    try {
+      const data = await policyApi.list();
+      setActivePolicies(Array.isArray(data) ? data.filter((p) => p.active) : []);
+    } catch {
+      setActivePolicies([]);
+    }
+  };
+
   const handleValueChange = (key, value) => {
     setEditingValues((prev) => ({ ...prev, [key]: value }));
   };
 
-  const handleSaveSingleConfig = async (item) => {
+  const handleSaveSingleConfig = (item) => {
     const val = editingValues[item.configKey];
     if (val === undefined || val === null || String(val).trim() === '') {
       message.warning('Giá trị tham số không được để trống');
       return;
     }
-    setSavingKeys((prev) => ({ ...prev, [item.configKey]: true }));
+    configConfirmForm.resetFields();
+    configConfirmForm.setFieldsValue({
+      reason: '',
+      sourcePolicyId: undefined,
+      publishAnnouncement: false,
+      acknowledgedResponsibility: false,
+    });
+    setConfirmingConfig({
+      item,
+      oldValue: item.configValue,
+      newValue: String(val).trim(),
+    });
+  };
+
+  const handleConfirmSaveConfig = async () => {
+    if (!confirmingConfig) return;
     try {
-      await metadataApi.updateMetadata(item.configKey, String(val));
-      message.success(`Đã cập nhật tham số "${item.configName}"`);
+      const values = await configConfirmForm.validateFields();
+      const { item, newValue } = confirmingConfig;
+      setConfigConfirmSubmitting(true);
+      setSavingKeys((prev) => ({ ...prev, [item.configKey]: true }));
+      await metadataApi.updateMetadata(item.configKey, newValue, {
+        reason: values.reason.trim(),
+        sourcePolicyId: values.sourcePolicyId || null,
+        publishAnnouncement: Boolean(values.publishAnnouncement),
+        acknowledgedResponsibility: true,
+      });
+      message.success(
+        values.publishAnnouncement
+          ? `Đã cập nhật tham số "${item.configName}" và tự động đăng Thông báo tới nhân viên.`
+          : `Đã cập nhật tham số "${item.configName}" và ghi nhật ký kiểm toán.`
+      );
+      setConfirmingConfig(null);
+      configConfirmForm.resetFields();
       loadMetadata();
     } catch (err) {
+      if (err?.errorFields) return;
       message.error(getErrorMessage(err, UI_MESSAGES.system.updateMetadataFailed));
     } finally {
-      setSavingKeys((prev) => ({ ...prev, [item.configKey]: false }));
+      setConfigConfirmSubmitting(false);
+      if (confirmingConfig?.item?.configKey) {
+        setSavingKeys((prev) => ({ ...prev, [confirmingConfig.item.configKey]: false }));
+      }
     }
   };
 
@@ -273,14 +334,134 @@ export const ManageMetadata = () => {
     }
   };
 
+  // ==========================================
+  // TAB 3B: WORKING DAY OVERRIDES (LÀM BÙ / HOÁN ĐỔI)
+  // ==========================================
+  const [overrides, setOverrides] = useState([]);
+  const [loadingOverrides, setLoadingOverrides] = useState(false);
+  const [overrideModalVisible, setOverrideModalVisible] = useState(false);
+  const [overrideForm] = Form.useForm();
+  const [overrideSubmitting, setOverrideSubmitting] = useState(false);
+
+  const loadOverrides = async () => {
+    setLoadingOverrides(true);
+    try {
+      const data = await metadataApi.getAllWorkingDayOverrides();
+      setOverrides(Array.isArray(data) ? data : []);
+    } catch {
+      setOverrides([]);
+    } finally {
+      setLoadingOverrides(false);
+    }
+  };
+
+  const openCreateOverrideModal = () => {
+    overrideForm.resetFields();
+    overrideForm.setFieldsValue({ isWorkingDay: true });
+    setOverrideModalVisible(true);
+  };
+
+  const handleSaveOverride = async () => {
+    try {
+      const values = await overrideForm.validateFields();
+      setOverrideSubmitting(true);
+      await metadataApi.upsertWorkingDayOverride({
+        workDate: values.workDate,
+        isWorkingDay: values.isWorkingDay !== false,
+        reason: values.reason?.trim() || '',
+      });
+      message.success('Đã lưu ngày điều chỉnh lịch làm việc');
+      setOverrideModalVisible(false);
+      loadOverrides();
+    } catch (err) {
+      if (err.errorFields) return;
+      message.error(getErrorMessage(err, 'Không lưu được ngày điều chỉnh lịch làm việc'));
+    } finally {
+      setOverrideSubmitting(false);
+    }
+  };
+
+  const handleDeleteOverride = async (id) => {
+    try {
+      await metadataApi.deleteWorkingDayOverride(id);
+      message.success('Đã xóa ngày điều chỉnh lịch làm việc');
+      loadOverrides();
+    } catch (err) {
+      message.error(getErrorMessage(err, 'Không xóa được ngày điều chỉnh lịch làm việc'));
+    }
+  };
+
+  // ==========================================
+  // TAB 4: OVERTIME RATE POLICIES (HỆ SỐ TĂNG CA)
+  // ==========================================
+  const [overtimePolicies, setOvertimePolicies] = useState([]);
+  const [loadingOvertimePolicies, setLoadingOvertimePolicies] = useState(false);
+  const [otModalVisible, setOtModalVisible] = useState(false);
+  const [otForm] = Form.useForm();
+  const [otSubmitting, setOtSubmitting] = useState(false);
+  const selectedOtDayType = Form.useWatch('dayType', otForm);
+  const minOtFloor = selectedOtDayType === 'HOLIDAY' ? 3.0 : selectedOtDayType === 'REST_DAY' ? 2.0 : 1.5;
+
+  const loadOvertimePolicies = async () => {
+    setLoadingOvertimePolicies(true);
+    try {
+      const data = await leaveApi.getOvertimePolicies();
+      setOvertimePolicies(Array.isArray(data) ? data : []);
+    } catch {
+      setOvertimePolicies([]);
+    } finally {
+      setLoadingOvertimePolicies(false);
+    }
+  };
+
+  const openCreateOtModal = () => {
+    otForm.resetFields();
+    otForm.setFieldsValue({
+      dayType: 'WORKDAY',
+      timeBand: 'DAY',
+      multiplier: 1.5,
+      effectiveFrom: new Date().toISOString().slice(0, 10),
+    });
+    setOtModalVisible(true);
+  };
+
+  const handleSaveOtPolicy = async () => {
+    try {
+      const values = await otForm.validateFields();
+      setOtSubmitting(true);
+      await leaveApi.createOvertimePolicy({
+        dayType: values.dayType,
+        timeBand: values.timeBand || 'DAY',
+        multiplier: Number(values.multiplier),
+        effectiveFrom: values.effectiveFrom,
+        effectiveTo: values.effectiveTo || null,
+        sourceNote: values.sourceNote?.trim() || '',
+      });
+      message.success('Đã thêm mức hệ số tăng ca mới');
+      setOtModalVisible(false);
+      loadOvertimePolicies();
+    } catch (err) {
+      if (err.errorFields) return;
+      message.error(getErrorMessage(err, 'Không lưu được mức hệ số tăng ca'));
+    } finally {
+      setOtSubmitting(false);
+    }
+  };
+
   // Load all initial data on mount
   useEffect(() => {
     if (canConfig) {
       loadMetadata();
       loadJobTitles();
+      loadActivePolicies();
     }
     if (canManageHolidays) loadHolidays();
+    if (canManageHolidays || canAssignSchedule) loadOverrides();
+    if (canManageOvertimePolicies) loadOvertimePolicies();
   }, []);
+
+  const availableGroupSet = new Set(metadataList.map((item) => item.configGroup).filter(Boolean));
+  const availableMetadataGroupOptions = METADATA_GROUP_OPTIONS.filter((opt) => availableGroupSet.has(opt.value));
 
   // Filtered metadata
   const filteredMetadata = metadataList.filter((item) => {
@@ -474,6 +655,84 @@ export const ManageMetadata = () => {
     },
   ];
 
+  const overrideColumns = [
+    {
+      title: 'Ngày áp dụng',
+      dataIndex: 'workDate',
+      key: 'workDate',
+      render: (val) => <span className="font-mono font-medium text-slate-800">{val}</span>,
+    },
+    {
+      title: 'Loại điều chỉnh',
+      dataIndex: 'isWorkingDay',
+      key: 'isWorkingDay',
+      align: 'center',
+      render: (isWorking) => (
+        isWorking ? <Tag color="blue">Đi làm bù</Tag> : <Tag color="orange">Nghỉ hoán đổi</Tag>
+      ),
+    },
+    {
+      title: 'Lý do / Ghi chú',
+      dataIndex: 'reason',
+      key: 'reason',
+      render: (val) => <span className="text-slate-600 text-xs">{val || '—'}</span>,
+    },
+    ...(canAssignSchedule ? [{
+      title: 'Hành động',
+      key: 'actions',
+      align: 'center',
+      render: (_, record) => (
+        <Popconfirm
+          title="Xác nhận xóa ngày điều chỉnh lịch này?"
+          onConfirm={() => handleDeleteOverride(record.id)}
+          okText="Xóa"
+          cancelText="Hủy"
+          okButtonProps={{ danger: true }}
+        >
+          <Button type="text" aria-label={`Xóa ngày điều chỉnh ${record.workDate}`} icon={<Trash2 size={15} className="text-rose-500" />} />
+        </Popconfirm>
+      ),
+    }] : []),
+  ];
+
+  const overtimePolicyColumns = [
+    {
+      title: 'Loại ngày',
+      dataIndex: 'dayType',
+      key: 'dayType',
+      render: (val) => <span className="font-medium text-slate-800">{getOvertimeDayTypeLabel(val)}</span>,
+    },
+    {
+      title: 'Khung giờ',
+      dataIndex: 'timeBand',
+      key: 'timeBand',
+      align: 'center',
+      render: (val) => <Tag color={val === 'NIGHT' ? 'purple' : 'blue'}>{getOvertimeTimeBandLabel(val)}</Tag>,
+    },
+    {
+      title: 'Hệ số tăng ca',
+      dataIndex: 'multiplier',
+      key: 'multiplier',
+      align: 'center',
+      render: (val) => <Tag color="magenta" className="font-semibold">x{Number(val).toFixed(2)}</Tag>,
+    },
+    {
+      title: 'Hiệu lực',
+      key: 'validity',
+      render: (_, record) => (
+        <span className="font-mono text-xs text-slate-600">
+          {record.effectiveFrom || '—'} &rarr; {record.effectiveTo || 'Vô thời hạn'}
+        </span>
+      ),
+    },
+    {
+      title: 'Căn cứ / Nguồn',
+      dataIndex: 'sourceNote',
+      key: 'sourceNote',
+      render: (val) => <span className="text-slate-600 text-xs">{val || '—'}</span>,
+    },
+  ];
+
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
       {/* Header */}
@@ -488,7 +747,7 @@ export const ManageMetadata = () => {
             </h1>
           </div>
           <p className="text-sm text-slate-500 mt-1">
-            Quản trị tập trung toàn bộ tham số vận hành, danh mục chức danh và lịch nghỉ lễ.
+            Quản trị tập trung tham số vận hành, chức danh, lịch nghỉ lễ &amp; đổi lịch làm và hệ số tăng ca.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -497,6 +756,8 @@ export const ManageMetadata = () => {
             onClick={() => {
               if (canConfig) { loadMetadata(); loadJobTitles(); }
               if (canManageHolidays) loadHolidays();
+              if (canManageHolidays || canAssignSchedule) loadOverrides();
+              if (canManageOvertimePolicies) loadOvertimePolicies();
             }}
           >
             Làm mới
@@ -536,7 +797,7 @@ export const ManageMetadata = () => {
                           aria-label="Lọc tham số theo phân hệ"
                           options={[
                             { value: 'ALL', label: `Tất cả phân hệ (${metadataList.length})` },
-                            ...METADATA_GROUP_OPTIONS,
+                            ...availableMetadataGroupOptions,
                           ]}
                         />
                       </div>
@@ -678,33 +939,104 @@ export const ManageMetadata = () => {
               label: (
                 <span className="flex items-center gap-2 px-1">
                   <CalendarDays size={16} />
-                  <span>Lịch nghỉ Lễ / Tết</span>
-                  <Badge count={holidays.length} style={{ backgroundColor: '#ec4899' }} />
+                  <span>Lịch nghỉ Lễ &amp; Đổi lịch làm</span>
+                  <Badge count={holidays.length + overrides.length} style={{ backgroundColor: '#ec4899' }} />
+                </span>
+              ),
+              children: (
+                <div className="space-y-6 pt-2">
+                  <div className="space-y-4">
+                    <div className="flex justify-between items-center bg-slate-50 p-4 rounded-xl border border-slate-200">
+                      <div>
+                        <h3 className="font-semibold text-slate-800 text-sm">Lịch Ngày Nghỉ Lễ / Tết Toàn Quốc</h3>
+                        <p className="text-xs text-slate-500">Căn cứ tự động miễn trừ chấm công &amp; tính hệ số lương OT Lễ x300%</p>
+                      </div>
+                      {canManageHolidays && (
+                        <Button
+                          type="primary"
+                          icon={<Plus size={16} />}
+                          className="bg-indigo-600"
+                          onClick={openCreateHolidayModal}
+                        >
+                          Thêm ngày nghỉ lễ
+                        </Button>
+                      )}
+                    </div>
+                    <Table
+                      columns={holidayColumns}
+                      dataSource={holidays}
+                      rowKey="id"
+                      loading={loadingHolidays}
+                      scroll={{ x: 'max-content' }}
+                      locale={{ emptyText: 'Chưa có ngày nghỉ lễ nào được khai báo.' }}
+                      pagination={{ pageSize: 10 }}
+                      size="middle"
+                    />
+                  </div>
+
+                  <div className="space-y-4 pt-2 border-t border-slate-200">
+                    <div className="flex justify-between items-center bg-slate-50 p-4 rounded-xl border border-slate-200">
+                      <div>
+                        <h3 className="font-semibold text-slate-800 text-sm">Ngày làm bù / Nghỉ hoán đổi</h3>
+                        <p className="text-xs text-slate-500">Điều chỉnh ngày Thứ 7/Chủ nhật đi làm bù hoặc ngày thường nghỉ hoán đổi theo thông báo</p>
+                      </div>
+                      {canAssignSchedule && (
+                        <Button
+                          type="primary"
+                          icon={<Plus size={16} />}
+                          className="bg-slate-800"
+                          onClick={openCreateOverrideModal}
+                        >
+                          Thêm ngày đổi lịch
+                        </Button>
+                      )}
+                    </div>
+                    <Table
+                      columns={overrideColumns}
+                      dataSource={overrides}
+                      rowKey="id"
+                      loading={loadingOverrides}
+                      scroll={{ x: 'max-content' }}
+                      locale={{ emptyText: 'Chưa có ngày làm bù hoặc nghỉ hoán đổi nào.' }}
+                      pagination={{ pageSize: 10 }}
+                      size="middle"
+                    />
+                  </div>
+                </div>
+              ),
+            },
+            {
+              key: 'overtime_policies',
+              label: (
+                <span className="flex items-center gap-2 px-1">
+                  <Clock size={16} />
+                  <span>Hệ số tăng ca (OT)</span>
+                  <Badge count={overtimePolicies.length} style={{ backgroundColor: '#7c3aed' }} />
                 </span>
               ),
               children: (
                 <div className="space-y-4 pt-2">
                   <div className="flex justify-between items-center bg-slate-50 p-4 rounded-xl border border-slate-200">
                     <div>
-                      <h3 className="font-semibold text-slate-800 text-sm">Lịch Ngày Nghỉ Lễ / Tết Toàn Quốc</h3>
-                      <p className="text-xs text-slate-500">Căn cứ tự động miễn trừ chấm công & tính hệ số lương OT Lễ x300%</p>
+                      <h3 className="font-semibold text-slate-800 text-sm">Bảng Hệ số Tăng ca (Ban ngày / Ban đêm)</h3>
+                      <p className="text-xs text-slate-500">Áp dụng theo loại ngày (Ngày làm việc, Cuối tuần, Ngày lễ) và thời gian hiệu lực để tính lương OT</p>
                     </div>
                     <Button
                       type="primary"
                       icon={<Plus size={16} />}
-                      className="bg-indigo-600"
-                      onClick={openCreateHolidayModal}
+                      className="bg-slate-800"
+                      onClick={openCreateOtModal}
                     >
-                      Thêm ngày nghỉ lễ
+                      Thêm mức hệ số OT
                     </Button>
                   </div>
                   <Table
-                    columns={holidayColumns}
-                    dataSource={holidays}
+                    columns={overtimePolicyColumns}
+                    dataSource={overtimePolicies}
                     rowKey="id"
-                    loading={loadingHolidays}
+                    loading={loadingOvertimePolicies}
                     scroll={{ x: 'max-content' }}
-                    locale={{ emptyText: 'Chưa có ngày nghỉ lễ nào được khai báo.' }}
+                    locale={{ emptyText: 'Chưa có mức hệ số tăng ca nào được cấu hình.' }}
                     pagination={{ pageSize: 10 }}
                     size="middle"
                   />
@@ -714,6 +1046,109 @@ export const ManageMetadata = () => {
           ].filter((item) => availableTabs.includes(item.key))}
         />
       </Card>
+
+      {/* MODAL: XÁC NHẬN TRÁCH NHIỆM THAY ĐỔI THAM SỐ HỆ THỐNG */}
+      <Modal
+        title="Xác nhận trách nhiệm thay đổi tham số hệ thống"
+        open={confirmingConfig !== null}
+        onOk={handleConfirmSaveConfig}
+        onCancel={() => {
+          if (!configConfirmSubmitting) {
+            setConfirmingConfig(null);
+            configConfirmForm.resetFields();
+          }
+        }}
+        confirmLoading={configConfirmSubmitting}
+        okText="Xác nhận & Lưu thay đổi"
+        cancelText="Hủy"
+        okButtonProps={{ className: 'bg-slate-800' }}
+        destroyOnHidden
+        width={600}
+      >
+        {confirmingConfig && (
+          <div className="space-y-4 mt-3">
+            <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm">
+              <div className="font-semibold text-slate-800">{confirmingConfig.item.configName}</div>
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                <span>Giá trị thay đổi:</span>
+                <span className="rounded bg-slate-200/80 px-2 py-0.5 font-mono font-semibold text-slate-700">
+                  {confirmingConfig.oldValue}
+                </span>
+                <span>&rarr;</span>
+                <span className="rounded bg-indigo-100 px-2 py-0.5 font-mono font-semibold text-indigo-800">
+                  {confirmingConfig.newValue}
+                </span>
+              </div>
+            </div>
+
+            <Alert
+              type="warning"
+              showIcon
+              className="border-amber-300 bg-amber-50/90"
+              message="Cảnh báo ảnh hưởng vận hành & trách nhiệm kiểm toán"
+              description="Thay đổi tham số này ảnh hưởng trực tiếp đến chấm công, tính công/lương và câu trả lời của Chatbot AI. Người thao tác chịu hoàn toàn trách nhiệm về tính chính xác của thay đổi này."
+            />
+
+            <Form form={configConfirmForm} layout="vertical">
+              <Form.Item
+                name="reason"
+                label="Căn cứ / Lý do thay đổi"
+                rules={[{ required: true, whitespace: true, message: 'Vui lòng nhập căn cứ / lý do thay đổi tham số.' }]}
+              >
+                <Input.TextArea
+                  rows={3}
+                  maxLength={500}
+                  showCount
+                  placeholder="VD: Điều chỉnh theo Quyết định số 12/QĐ-BGĐ về thời gian ân hạn đi muộn..."
+                />
+              </Form.Item>
+
+              <Form.Item
+                name="sourcePolicyId"
+                label="Liên kết Quy chế / Quyết định gốc (tùy chọn)"
+              >
+                <Select
+                  allowClear
+                  showSearch
+                  optionFilterProp="label"
+                  placeholder="Chọn văn bản quy chế đang áp dụng liên quan (nếu có)"
+                  options={activePolicies.map((p) => ({
+                    value: p.id,
+                    label: `${p.title}${p.effectiveFrom ? ` (Hiệu lực: ${dayjs(p.effectiveFrom).format('DD/MM/YYYY')})` : ''}`,
+                  }))}
+                />
+              </Form.Item>
+
+              <Form.Item name="publishAnnouncement" valuePropName="checked" className="!mb-2">
+                <Checkbox>
+                  <span className="text-xs text-slate-700">
+                    Tự động đăng Thông báo thay đổi tới nhân viên &amp; cập nhật cho Chatbot
+                  </span>
+                </Checkbox>
+              </Form.Item>
+
+              <Form.Item
+                name="acknowledgedResponsibility"
+                valuePropName="checked"
+                rules={[
+                  {
+                    validator: (_, value) => (value
+                      ? Promise.resolve()
+                      : Promise.reject(new Error('Bạn phải xác nhận chịu trách nhiệm trước khi lưu thay đổi.'))),
+                  },
+                ]}
+                className="!mb-0"
+              >
+                <Checkbox>
+                  <span className="text-xs font-semibold text-rose-700">
+                    Tôi đã kiểm tra kỹ và chịu hoàn toàn trách nhiệm về thay đổi này
+                  </span>
+                </Checkbox>
+              </Form.Item>
+            </Form>
+          </div>
+        )}
+      </Modal>
 
       {/* MODAL: CHỨC DANH */}
       <Modal
@@ -832,6 +1267,113 @@ export const ManageMetadata = () => {
           </Form.Item>
           <Form.Item name="description" label="Ghi chú chi tiết">
             <Input.TextArea rows={2} placeholder="Căn cứ quyết định nghỉ lễ..." />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      {/* MODAL: NGÀY LÀM BÙ / NGHỈ HOÁN ĐỔI */}
+      <Modal
+        title="Thêm ngày làm bù / Nghỉ hoán đổi"
+        open={overrideModalVisible}
+        onOk={handleSaveOverride}
+        onCancel={() => setOverrideModalVisible(false)}
+        confirmLoading={overrideSubmitting}
+        okText="Lưu điều chỉnh"
+        cancelText="Hủy"
+        destroyOnHidden
+      >
+        <Form form={overrideForm} layout="vertical" className="mt-4">
+          <Form.Item
+            name="workDate"
+            label="Ngày áp dụng"
+            rules={[{ required: true, message: 'Vui lòng chọn ngày áp dụng' }]}
+          >
+            <Input type="date" />
+          </Form.Item>
+          <Form.Item
+            name="isWorkingDay"
+            label="Loại điều chỉnh"
+            rules={[{ required: true }]}
+          >
+            <Select
+              options={[
+                { value: true, label: 'Đi làm bù (tính là ngày làm việc)' },
+                { value: false, label: 'Nghỉ hoán đổi (miễn chấm công)' },
+              ]}
+            />
+          </Form.Item>
+          <Form.Item
+            name="reason"
+            label="Lý do / Căn cứ"
+            rules={[{ required: true, whitespace: true, message: 'Vui lòng nhập lý do điều chỉnh' }]}
+          >
+            <Input.TextArea rows={2} maxLength={500} placeholder="VD: Làm bù Thứ 7 cho ngày nghỉ hoán đổi dịp lễ 30/4..." />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      {/* MODAL: HỆ SỐ TĂNG CA (OT) */}
+      <Modal
+        title="Thêm mức hệ số tăng ca (OT)"
+        open={otModalVisible}
+        onOk={handleSaveOtPolicy}
+        onCancel={() => setOtModalVisible(false)}
+        confirmLoading={otSubmitting}
+        okText="Lưu hệ số OT"
+        cancelText="Hủy"
+        destroyOnHidden
+      >
+        <Form form={otForm} layout="vertical" className="mt-4">
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item
+                name="dayType"
+                label="Loại ngày"
+                rules={[{ required: true, message: 'Chọn loại ngày' }]}
+              >
+                <Select options={OVERTIME_DAY_TYPE_OPTIONS} />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item
+                name="timeBand"
+                label="Khung giờ"
+                rules={[{ required: true, message: 'Chọn khung giờ' }]}
+              >
+                <Select options={OVERTIME_TIME_BAND_OPTIONS} />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Form.Item
+            name="multiplier"
+            label="Hệ số nhân lương OT"
+            rules={[{ required: true, message: 'Nhập hệ số tăng ca' }]}
+            extra={`Mức sàn luật định tối thiểu cho loại ngày này: x${minOtFloor.toFixed(1)}`}
+          >
+            <InputNumber style={{ width: '100%' }} min={minOtFloor} max={10} step={0.1} precision={2} addonAfter="lần" />
+          </Form.Item>
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item
+                name="effectiveFrom"
+                label="Hiệu lực từ ngày"
+                rules={[{ required: true, message: 'Chọn ngày hiệu lực' }]}
+              >
+                <Input type="date" />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="effectiveTo" label="Đến ngày (tùy chọn)">
+                <Input type="date" />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Form.Item
+            name="sourceNote"
+            label="Căn cứ ban hành"
+            rules={[{ required: true, whitespace: true, message: 'Nhập căn cứ ban hành hệ số OT' }]}
+          >
+            <Input.TextArea rows={2} maxLength={500} placeholder="VD: Quy chế làm thêm giờ ban hành theo QĐ số..." />
           </Form.Item>
         </Form>
       </Modal>

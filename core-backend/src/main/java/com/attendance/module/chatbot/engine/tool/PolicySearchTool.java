@@ -4,13 +4,18 @@ import com.attendance.module.auth.model.User;
 import com.attendance.module.chatbot.dto.ChatResponse;
 import com.attendance.module.chatbot.service.PolicyEmbeddingService;
 import com.attendance.module.chatbot.service.client.ToolSpec;
+import com.attendance.module.system.dto.PolicyDTO;
 import com.attendance.module.system.model.Policy;
+import com.attendance.module.system.model.PolicyDocumentType;
 import com.attendance.module.system.repository.PolicyRepository;
+import com.attendance.module.system.service.PolicyService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
@@ -38,6 +43,10 @@ public class PolicySearchTool implements ChatbotTool {
     @Autowired(required = false)
     private PolicyRepository policyRepository;
 
+    @Lazy
+    @Autowired(required = false)
+    private PolicyService policyService;
+
     @Override
     public String getName() {
         return TOOL_NAME;
@@ -47,13 +56,18 @@ public class PolicySearchTool implements ChatbotTool {
     public ToolSpec specForUser(User currentUser) {
         return new ToolSpec(
                 TOOL_NAME,
-                "Tìm kiếm nội quy, quy chế, mức phạt đi muộn, phụ cấp, chế độ nghỉ phép từ kho văn bản quy chế công ty (đã lọc theo quyền người dùng).",
+                "Tìm kiếm nội quy, quy chế, thông báo lịch nghỉ lễ/làm bù, sự kiện nội bộ và chính sách công ty từ kho văn bản (đã lọc theo quyền người dùng và tự loại bỏ thông báo hết hạn).",
                 Map.of(
                         "type", "object",
                         "properties", Map.of(
                                 "query", Map.of(
                                         "type", "string",
-                                        "description", "Từ khóa hoặc mô tả quy định cần tra cứu (vd: 'mức phạt đi muộn quá 15 phút', 'chế độ nghỉ phép năm')."
+                                        "description", "Từ khóa hoặc mô tả quy định/thông báo cần tra cứu (vd: 'thời gian linh hoạt đầu giờ', 'lịch nghỉ lễ tháng 12')."
+                                ),
+                                "documentType", Map.of(
+                                        "type", "string",
+                                        "enum", List.of("POLICY", "ANNOUNCEMENT", "ALL"),
+                                        "description", "Tùy chọn lọc loại văn bản: POLICY (quy chế/nội quy dài hạn), ANNOUNCEMENT (thông báo nghỉ lễ/làm bù/sự kiện), ALL (tìm cả hai, mặc định)."
                                 )
                         ),
                         "required", List.of("query")
@@ -72,6 +86,9 @@ public class PolicySearchTool implements ChatbotTool {
         if (query.isBlank()) {
             return "NO_POLICY_MATCH: Thiếu từ khóa tìm kiếm quy chế.";
         }
+        String requestedDocType = safeArgs.get("documentType") != null
+                ? String.valueOf(safeArgs.get("documentType")).trim().toUpperCase()
+                : "ALL";
 
         List<PolicyEmbeddingService.ScoredChunk> chunks = context.tryConsumePrefetchedPolicy(query);
         if (chunks == null) {
@@ -107,11 +124,30 @@ public class PolicySearchTool implements ChatbotTool {
                         .stream().collect(Collectors.toMap(Policy::getId, p -> p))
                 : Map.of();
 
+        LocalDate today = context.getToday() != null ? context.getToday() : LocalDate.now();
         List<String> blocks = new ArrayList<>(chunks.size());
         List<ChatResponse.SourceItem> sources = new ArrayList<>(chunks.size());
         for (PolicyEmbeddingService.ScoredChunk chunk : chunks) {
             Policy policy = policyMap.get(chunk.getPolicyId());
-            String title = policy != null && policy.getTitle() != null ? policy.getTitle() : "Quy chế #" + chunk.getPolicyId();
+            PolicyDocumentType docType = (policy != null && policy.getDocumentType() != null)
+                    ? policy.getDocumentType()
+                    : PolicyDocumentType.POLICY;
+            // Tự động loại bỏ thông báo đã hết hạn
+            if (docType == PolicyDocumentType.ANNOUNCEMENT
+                    && policy != null
+                    && policy.getEffectiveTo() != null
+                    && policy.getEffectiveTo().isBefore(today)) {
+                continue;
+            }
+            if ("POLICY".equals(requestedDocType) && docType != PolicyDocumentType.POLICY) {
+                continue;
+            }
+            if ("ANNOUNCEMENT".equals(requestedDocType) && docType != PolicyDocumentType.ANNOUNCEMENT) {
+                continue;
+            }
+            String typePrefix = docType == PolicyDocumentType.ANNOUNCEMENT ? "[Thông báo] " : "[Quy chế] ";
+            String rawTitle = policy != null && policy.getTitle() != null ? policy.getTitle() : "Quy chế #" + chunk.getPolicyId();
+            String title = typePrefix + rawTitle;
             String effective = (policy != null && policy.getEffectiveFrom() != null)
                     ? " (Hiệu lực từ " + policy.getEffectiveFrom().format(DATE_FMT) + ")"
                     : "";
@@ -149,13 +185,64 @@ public class PolicySearchTool implements ChatbotTool {
                     .build());
         }
 
+        if (blocks.isEmpty()) {
+            return "NO_POLICY_MATCH: Không tìm thấy văn bản còn hiệu lực khớp với '" + query + "' theo bộ lọc đã chọn.";
+        }
+
         if (!usedSoftFallback) {
             context.addPolicyChunks(blocks);
             context.addSources(sources);
         }
         String joined = String.join("\n\n", blocks);
-        return usedSoftFallback
-                ? CANDIDATE_MATCHES_HEADER + "\n\n" + joined
+        String liveHeader = buildLiveParametersHeader();
+        String body = (liveHeader != null && !liveHeader.isBlank())
+                ? liveHeader + "\n\n" + joined
                 : joined;
+        return usedSoftFallback
+                ? CANDIDATE_MATCHES_HEADER + "\n\n" + body
+                : body;
+    }
+
+    private String buildLiveParametersHeader() {
+        if (policyService == null) {
+            return null;
+        }
+        try {
+            PolicyDTO.LiveParametersResponse live = policyService.getLiveParameters();
+            if (live == null) {
+                return null;
+            }
+            StringBuilder sb = new StringBuilder("[THÔNG SỐ ĐANG ÁP DỤNG THỰC TẾ TRONG HỆ THỐNG]");
+            if (live.getGracePeriodMinutes() != null) {
+                sb.append("\n- Thời gian linh hoạt đầu giờ (ân hạn đi muộn): ").append(live.getGracePeriodMinutes()).append(" phút");
+            }
+            if (live.getStandardWorkHoursPerDay() != null) {
+                sb.append("\n- Giờ làm chuẩn/ngày: ").append(live.getStandardWorkHoursPerDay()).append(" giờ");
+            }
+            if (live.getOtWeekdayRate() != null || live.getOtWeekendRate() != null || live.getOtHolidayRate() != null) {
+                sb.append("\n- Hệ số tăng ca (OT) đang áp dụng:");
+                if (live.getOtWeekdayRate() != null) {
+                    sb.append(" Ngày thường x").append(live.getOtWeekdayRate());
+                }
+                if (live.getOtWeekendRate() != null) {
+                    sb.append(" | Cuối tuần x").append(live.getOtWeekendRate());
+                }
+                if (live.getOtHolidayRate() != null) {
+                    sb.append(" | Ngày lễ x").append(live.getOtHolidayRate());
+                }
+            }
+            if (live.getAdvanceMaxPerRequest() != null || live.getAdvanceMaxPerMonth() != null) {
+                sb.append("\n- Hạn mức tạm ứng tháng ").append(live.getMonth()).append("/").append(live.getYear()).append(":");
+                if (live.getAdvanceMaxPerRequest() != null) {
+                    sb.append(" tối đa ").append(live.getAdvanceMaxPerRequest()).append(" VNĐ/đơn");
+                }
+                if (live.getAdvanceMaxPerMonth() != null) {
+                    sb.append(", tối đa ").append(live.getAdvanceMaxPerMonth()).append(" VNĐ/tháng");
+                }
+            }
+            return sb.toString();
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 }

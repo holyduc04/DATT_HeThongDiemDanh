@@ -6,8 +6,8 @@ export const metadataApi = {
   getGroupedMetadata: () => axiosClient.get('/metadata/grouped'),
   getMetadataByGroup: (group) => axiosClient.get(`/metadata/group/${group}`),
   getMetadataByKey: (key) => axiosClient.get(`/metadata/${key}`),
-  updateMetadata: (configKey, configValue) =>
-    axiosClient.put('/metadata', { configKey, configValue }),
+  updateMetadata: (configKey, configValue, options = {}) =>
+    axiosClient.put('/metadata', { configKey, configValue, ...options }),
   bulkUpdateMetadata: (configs) =>
     axiosClient.put('/metadata/bulk', { configs }),
 
@@ -34,6 +34,11 @@ export const metadataApi = {
   createLeaveType: (data) => axiosClient.post('/leave-types', data),
   updateLeaveType: (id, data) => axiosClient.put(`/leave-types/${id}`, data),
   deleteLeaveType: (id) => axiosClient.delete(`/leave-types/${id}`),
+
+  // 5. Ngày làm bù / Nghỉ hoán đổi (Working Day Overrides)
+  getAllWorkingDayOverrides: () => axiosClient.get('/working-day-overrides'),
+  upsertWorkingDayOverride: (data) => axiosClient.post('/working-day-overrides', data),
+  deleteWorkingDayOverride: (id) => axiosClient.delete(`/working-day-overrides/${id}`),
 };
 
 export default metadataApi;

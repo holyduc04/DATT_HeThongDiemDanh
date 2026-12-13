@@ -1,5 +1,6 @@
 package com.attendance.module.system.dto;
 
+import com.attendance.module.system.model.PolicyDocumentType;
 import com.attendance.module.system.model.PolicyVisibility;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -61,6 +62,8 @@ public class PolicyDTO {
         @Size(max = 80)
         private String category;
 
+        private PolicyDocumentType documentType = PolicyDocumentType.POLICY;
+
         @Size(max = 500)
         private String summary;
 
@@ -75,6 +78,7 @@ public class PolicyDTO {
         private LocalDate effectiveFrom;
         private LocalDate effectiveTo;
         private Boolean active = true;
+        private Long replacesPolicyId;
 
         @Size(max = 500)
         private String attachmentUrl;
@@ -88,6 +92,7 @@ public class PolicyDTO {
         private Integer gracePeriodMinutes;
         private Long penaltyAmount;
         private Double standardWorkHours;
+        private Double standardWorkHoursPerDay;
         private Double otRateNormal;
 
         private Boolean syncHolidays = false;
@@ -109,6 +114,7 @@ public class PolicyDTO {
         private Long id;
         private String title;
         private String category;
+        private PolicyDocumentType documentType;
         private String summary;
         private String content;
         private String attachmentUrl;
@@ -124,6 +130,7 @@ public class PolicyDTO {
         private Integer gracePeriodMinutes;
         private Long penaltyAmount;
         private Double standardWorkHours;
+        private Double standardWorkHoursPerDay;
         private Double otRateNormal;
         private List<HolidayItem> holidays;
         private List<WorkingDayOverrideItem> workingDayOverrides;
@@ -175,6 +182,20 @@ public class PolicyDTO {
         private List<WorkingDayOverrideItem> suggestedWorkingDayOverrides;
         private List<RoleCompensationPolicyItem> suggestedRoleCompensationPolicies;
         private List<OvertimeRatePolicyItem> suggestedOvertimeRatePolicies;
+    }
+
+    @Data
+    public static class LiveParametersResponse {
+        private Integer gracePeriodMinutes;
+        private Double standardWorkHoursPerDay;
+        private Long advanceMaxPerRequest;
+        private Long advanceMaxPerMonth;
+        private String advancePolicySourceNote;
+        private BigDecimal otWeekdayRate;
+        private BigDecimal otWeekendRate;
+        private BigDecimal otHolidayRate;
+        private Integer month;
+        private Integer year;
     }
 
     @Data

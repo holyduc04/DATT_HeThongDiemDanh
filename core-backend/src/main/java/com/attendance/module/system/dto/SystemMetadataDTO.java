@@ -1,6 +1,7 @@
 package com.attendance.module.system.dto;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import lombok.*;
 
 import java.sql.Timestamp;
@@ -34,6 +35,18 @@ public class SystemMetadataDTO {
 
         @NotBlank(message = "Giá trị tham số không được để trống")
         private String configValue;
+
+        @Size(max = 500, message = "Lý do thay đổi không được vượt quá 500 ký tự")
+        private String reason;
+
+        private Long sourcePolicyId;
+        private Boolean publishAnnouncement;
+        private Boolean acknowledgedResponsibility;
+
+        public UpdateRequest(String configKey, String configValue) {
+            this.configKey = configKey;
+            this.configValue = configValue;
+        }
     }
 
     @Data

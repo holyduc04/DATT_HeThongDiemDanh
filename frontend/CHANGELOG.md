@@ -1,4 +1,67 @@
 
+2026-12-13 ; Feat - Bổ sung Modal xác nhận trách nhiệm & Audit khi đổi tham số hệ thống (`ManageMetadata.jsx`) và cảnh báo đồng bộ từ Quy chế (`EmployeePolicies.jsx`)
+
+#### Mô tả:
+- `metadataApi.js`: mở rộng `updateMetadata(configKey, configValue, options = {})` gửi kèm `reason`, `sourcePolicyId`, `publishAnnouncement`, `acknowledgedResponsibility`.
+- `ManageMetadata.jsx`:
+  - Lọc dropdown phân hệ ở Tab 1 theo các nhóm thực sự tồn tại trong `metadataList` (loại bỏ `PAYROLL_POLICIES` đã gỡ).
+  - Thêm **Modal xác nhận trách nhiệm thay đổi tham số hệ thống** khi bấm Lưu (hiển thị giá trị cũ → mới, cảnh báo ảnh hưởng chấm công/tính lương/Chatbot, bắt buộc nhập lý do ≤ 500 ký tự, tùy chọn liên kết Quy chế gốc và tự động đăng Thông báo, bắt buộc tích xác nhận chịu trách nhiệm).
+- `EmployeePolicies.jsx`: bổ sung dòng cảnh báo trách nhiệm (màu hổ phách) khi bật checkbox `syncOperationalParameters` hoặc `syncOvertimeRates` trong modal tạo/sửa Quy chế.
+
+---
+
+2026-12-13 ; Feat - Tách bạch Quy chế & Thông báo (`EmployeePolicies.jsx`) và bổ sung Đổi lịch làm + Tab Hệ số OT (`ManageMetadata.jsx`)
+
+#### Mô tả:
+- `displayLabels.js`: bổ sung `POLICY_DOCUMENT_TYPE_LABELS` (`POLICY`, `ANNOUNCEMENT`), `getPolicyDocumentTypeLabel`, `ANNOUNCEMENT_CATEGORY_OPTIONS` và các nhóm chủ đề thông báo (`LICH_NGHI_LE`, `DOI_LICH_LAM`, `NHAN_SU_TO_CHUC`, `SU_KIEN_NOI_BO`, `THONG_BAO_CHUNG`), thêm `LÀM THÊM GIỜ (OT)` vào `POLICY_CATEGORY_OPTIONS`.
+- `EmployeePolicies.jsx`:
+  - Đổi tiêu đề thành **Quy chế & Thông báo**, thêm bộ lọc pill (`Tất cả` · `Quy chế & Nội quy` · `Thông báo`), bộ lọc chủ đề, badge phân biệt `[Quy chế]` vs `[Thông báo]`, và hiển thị thêm hệ số OT trên dải **Thông số đang áp dụng hiện tại**.
+  - Tách 2 nút `+ Tạo Quy chế` (`POLICY`) và `+ Tạo Thông báo` (`ANNOUNCEMENT`) đều hỗ trợ upload `.pdf`/`.docx`, gỡ hoàn toàn khối khai báo khung lương/phụ cấp thừa khỏi trang quy chế.
+  - Mode `POLICY`: giữ `replacesPolicyId`; chỉ hiện 2 tham số `system_metadata` (ân hạn, giờ chuẩn) khi chọn `CHẤM CÔNG` và khối Hệ số tăng ca khi chọn `LÀM THÊM GIỜ (OT)`.
+  - Mode `ANNOUNCEMENT`: chỉ hiện khai báo Ngày nghỉ lễ khi chọn `LICH_NGHI_LE`, chỉ hiện Ngày làm bù/Nghỉ hoán đổi khi chọn `DOI_LICH_LAM`; các loại thông báo khác dùng form văn bản thuần.
+- `metadataApi.js` & `ManageMetadata.jsx`: bổ sung API `working-day-overrides` (`GET/POST/DELETE`), đổi tên Tab 3 thành **Lịch nghỉ Lễ & Đổi lịch làm** kèm bảng + modal quản lý ngày làm bù/nghỉ hoán đổi, và thêm Tab 4 **Hệ số tăng ca (OT)** gọi `GET/POST /leaves/overtime-policies`.
+
+---
+
+2026-12-13 ; Feat - Đồng bộ hiển thị Thông số đang áp dụng hiện tại và cơ chế thay thế văn bản quy chế (`EmployeePolicies.jsx`)
+
+#### Mô tả:
+- `policyApi.js`: bổ sung `getLiveParameters()` (`GET /policies/live-parameters`).
+- `EmployeePolicies.jsx`:
+  - Hiển thị dải **Thông số đang áp dụng hiện tại** (ân hạn đi muộn, giờ chuẩn/ngày, hạn mức tạm ứng tháng hiện tại hoặc *Chưa ban hành*) đọc trực tiếp từ DB cho mọi nhân viên và quản trị viên.
+  - Gỡ bỏ nút *AI Quét tham số từ văn bản* và khối đồng bộ ghi đè tham số vận hành từ văn bản (`syncOperationalParameters`, `Sparkles`).
+  - Trong form tạo mới văn bản quy chế: thêm dropdown tùy chọn **Thay thế văn bản cũ** (`replacesPolicyId`, lọc các văn bản đang áp dụng) kèm ghi chú phân tách rõ phạm vi văn bản nội quy/Chatbot và cấu hình số liệu tính công/lương.
+
+---
+
+2026-12-13 ; Fix - Bỏ `max` tự clamp trên `InputNumber` số tiền tạm ứng để hiển thị đúng lỗi vượt hạn mức
+
+#### Mô tả:
+- `SalaryAdvances.jsx` & `EmployeeCompensation.jsx`: gỡ prop `max={...maxPerRequest}` khỏi ô `InputNumber` nhập số tiền tạm ứng (tránh Ant Design âm thầm ép giá trị về mức tối đa làm ẩn lỗi), cập nhật thông báo validator rõ mức trần (`Số tiền vượt hạn mức mỗi đơn (tối đa ...).`).
+- `EmployeeCompensation.jsx`: bổ sung `style={{ width: '100%' }}` cho ô `Năm` và `Số tiền (đ)`, kèm `formatter`/`parser` phân cách hàng nghìn (`1,000,000`) và placeholder mẫu.
+
+---
+
+2026-12-13 ; Fix - Tinh chỉnh modal Ban hành chính sách tạm ứng và ô nhập tiền trên `SalaryAdvances.jsx`
+
+#### Mô tả:
+- `SalaryAdvances.jsx`:
+  - Đổi 2 ô hiệu lực sang chọn theo tháng (`DatePicker picker="month"`, `format="MM/YYYY"`, nhãn gọn `Áp dụng từ tháng` / `Đến tháng (tùy chọn)`), thêm validator không cho `effectiveTo` trước `effectiveFrom`, và quy đổi `startOf('month')` / `endOf('month')` trong `createPolicy` khớp luật hiệu lực trọn tháng của backend.
+  - Sửa các ô nhập tiền (`maxPerRequest`, `maxPerMonth`, và `amount` ở form tạo yêu cầu cho nhân viên) dùng `style={{ width: '100%' }}`, `formatter`/`parser` phân cách hàng nghìn bằng dấu phẩy, placeholder ví dụ và validator `maxPerMonth >= maxPerRequest`.
+  - Giới hạn `Căn cứ ban hành` ở `maxLength={500}` kèm placeholder mẫu, và chuẩn hóa footer modal gồm 2 nút `Hủy` + `Ban hành` (`bg-slate-800`) căn phải.
+
+---
+
+2026-12-13 ; Fix - Tinh chỉnh bố cục và thẩm mỹ bảng Quỹ phép năm (`AnnualEntitlementPanel.jsx`)
+
+#### Mô tả:
+- `AnnualEntitlementPanel.jsx`:
+  - Gỡ bỏ hoàn toàn icon `Sparkles` (kể cả import); đổi nút `Khởi tạo kỳ {year}` sang tone tối đồng điệu sidebar (`bg-slate-800 hover:bg-slate-700 text-white`) kèm icon `CalendarPlus` nhỏ.
+  - Chế độ xem toàn công ty: header chỉ giữ tiêu đề + mô tả trải trọn dòng, đưa cụm `[Năm] [Làm mới] [Khởi tạo kỳ {year}]` xuống ngang hàng bên phải thanh tìm kiếm & lọc trạng thái (bên trái `w-full sm:w-80` + `w-full sm:w-52`); chế độ lọc riêng nhân viên vẫn giữ `[Năm] [Làm mới]` ở header.
+  - Đồng bộ nền dịu mắt (`bg-[#f8fafc] border-slate-200/90 shadow-sm`) và hỗ trợ bấm trực tiếp vào 4 thẻ thống kê để lọc nhanh trạng thái (có viền highlight khi đang chọn).
+
+---
+
 2026-12-13 ; Refactor - Gỡ tab "Chính sách loại nghỉ phép" khỏi trang Danh mục quản trị (`ManageMetadata.jsx`)
 
 #### Mô tả:

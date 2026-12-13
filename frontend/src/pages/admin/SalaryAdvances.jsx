@@ -8,6 +8,8 @@ import { useAuth } from '../../context/AuthContext';
 import { getRequestStatusLabel, getAdvanceDisbursementStatusLabel } from '../../utils/displayLabels';
 
 const money = (value) => `${Number(value || 0).toLocaleString('vi-VN')} đ`;
+const formatVndInput = (value) => (value == null || value === '' ? '' : String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ','));
+const parseVndInput = (value) => (value ? value.replace(/[^\d]/g, '') : '');
 
 export const SalaryAdvances = () => {
   const { message } = App.useApp();
@@ -175,8 +177,8 @@ export const SalaryAdvances = () => {
     setBusy(true);
     try {
       await salaryAdvanceApi.createPolicy({
-        effectiveFrom: values.effectiveFrom.format('YYYY-MM-DD'),
-        effectiveTo: values.effectiveTo?.format('YYYY-MM-DD') || null,
+        effectiveFrom: values.effectiveFrom.startOf('month').format('YYYY-MM-DD'),
+        effectiveTo: values.effectiveTo ? values.effectiveTo.endOf('month').format('YYYY-MM-DD') : null,
         maxPerRequest: values.maxPerRequest,
         maxPerMonth: values.maxPerMonth,
         sourceNote: values.sourceNote.trim(),
@@ -210,22 +212,120 @@ export const SalaryAdvances = () => {
       <Form form={form} layout="vertical" onFinish={createForEmployee}>
         <div className="grid grid-cols-1 gap-x-4 md:grid-cols-2">
           <Form.Item name="userId" label="Nhân viên" rules={[{ required: true, message: 'Chọn nhân viên' }]}><Select showSearch optionFilterProp="label" options={employees.map((item) => ({ value: item.id, label: item.fullName }))} placeholder="Chọn nhân viên trong phạm vi quản lý" /></Form.Item>
-          <Form.Item name="amount" label="Số tiền (đ)" rules={[{ required: true, message: 'Nhập số tiền' }, { validator: (_, value) => value && currentPolicy && value > currentPolicy.maxPerRequest ? Promise.reject(new Error('Số tiền vượt hạn mức mỗi đơn.')) : Promise.resolve() }]}><InputNumber className="w-full" min={1} max={currentPolicy?.maxPerRequest} precision={0} disabled={policyLoading} /></Form.Item>
+          <Form.Item name="amount" label="Số tiền (đ)" rules={[{ required: true, message: 'Nhập số tiền' }, { validator: (_, value) => value && currentPolicy && value > currentPolicy.maxPerRequest ? Promise.reject(new Error(`Số tiền vượt hạn mức mỗi đơn (tối đa ${money(currentPolicy.maxPerRequest)}).`)) : Promise.resolve() }]}><InputNumber style={{ width: '100%' }} min={1} precision={0} formatter={formatVndInput} parser={parseVndInput} placeholder="VD: 2,000,000" disabled={policyLoading} /></Form.Item>
         </div>
         <Form.Item name="reason" label="Lý do"><Input.TextArea rows={2} maxLength={1000} /></Form.Item>
         <Button type="primary" htmlType="submit" loading={busy} disabled={policyLoading}>Tạo yêu cầu tạm ứng</Button>
       </Form>
     </section>}
     <Modal title="Ban hành chính sách tạm ứng" open={policyOpen} onCancel={() => { if (!busy) { setPolicyOpen(false); policyForm.resetFields(); } }} footer={null} destroyOnHidden>
-      <Form form={policyForm} layout="vertical" onFinish={createPolicy}>
-        <div className="grid grid-cols-1 gap-x-3 sm:grid-cols-2">
-          <Form.Item name="effectiveFrom" label="Áp dụng từ ngày" rules={[{ required: true, message: 'Chọn ngày bắt đầu' }]}><DatePicker className="w-full" format="DD/MM/YYYY" /></Form.Item>
-          <Form.Item name="effectiveTo" label="Đến ngày (để trống nếu chưa xác định)"><DatePicker className="w-full" format="DD/MM/YYYY" /></Form.Item>
-          <Form.Item name="maxPerRequest" label="Tối đa mỗi đơn (đ)" rules={[{ required: true, message: 'Nhập hạn mức mỗi đơn' }]}><InputNumber className="w-full" min={1} precision={0} /></Form.Item>
-          <Form.Item name="maxPerMonth" label="Tối đa mỗi tháng (đ)" rules={[{ required: true, message: 'Nhập hạn mức tháng' }]}><InputNumber className="w-full" min={1} precision={0} /></Form.Item>
+      <Form form={policyForm} layout="vertical" onFinish={createPolicy} className="mt-3">
+        <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
+          <Form.Item
+            name="effectiveFrom"
+            label="Áp dụng từ tháng"
+            rules={[{ required: true, message: 'Chọn tháng bắt đầu' }]}
+          >
+            <DatePicker
+              picker="month"
+              format="MM/YYYY"
+              placeholder="Chọn tháng bắt đầu"
+              style={{ width: '100%' }}
+            />
+          </Form.Item>
+          <Form.Item
+            name="effectiveTo"
+            label="Đến tháng (tùy chọn)"
+            dependencies={['effectiveFrom']}
+            rules={[
+              ({ getFieldValue }) => ({
+                validator(_, value) {
+                  const start = getFieldValue('effectiveFrom');
+                  if (value && start && value.startOf('month').isBefore(start.startOf('month'))) {
+                    return Promise.reject(new Error('Tháng kết thúc không được trước tháng bắt đầu.'));
+                  }
+                  return Promise.resolve();
+                },
+              }),
+            ]}
+          >
+            <DatePicker
+              picker="month"
+              format="MM/YYYY"
+              placeholder="Để trống nếu chưa xác định"
+              style={{ width: '100%' }}
+            />
+          </Form.Item>
+          <Form.Item
+            name="maxPerRequest"
+            label="Tối đa mỗi đơn (đ)"
+            rules={[{ required: true, message: 'Nhập hạn mức mỗi đơn' }]}
+          >
+            <InputNumber
+              style={{ width: '100%' }}
+              min={1}
+              precision={0}
+              formatter={formatVndInput}
+              parser={parseVndInput}
+              placeholder="VD: 3,000,000"
+            />
+          </Form.Item>
+          <Form.Item
+            name="maxPerMonth"
+            label="Tối đa mỗi tháng (đ)"
+            dependencies={['maxPerRequest']}
+            rules={[
+              { required: true, message: 'Nhập hạn mức mỗi tháng' },
+              ({ getFieldValue }) => ({
+                validator(_, value) {
+                  const perRequest = getFieldValue('maxPerRequest');
+                  if (value != null && perRequest != null && Number(value) < Number(perRequest)) {
+                    return Promise.reject(new Error('Tối đa mỗi tháng phải lớn hơn hoặc bằng tối đa mỗi đơn.'));
+                  }
+                  return Promise.resolve();
+                },
+              }),
+            ]}
+          >
+            <InputNumber
+              style={{ width: '100%' }}
+              min={1}
+              precision={0}
+              formatter={formatVndInput}
+              parser={parseVndInput}
+              placeholder="VD: 5,000,000"
+            />
+          </Form.Item>
         </div>
-        <Form.Item name="sourceNote" label="Căn cứ ban hành" rules={[{ required: true, whitespace: true, message: 'Nhập căn cứ ban hành' }]}><Input.TextArea rows={3} maxLength={1000} showCount /></Form.Item>
-        <Button type="primary" htmlType="submit" loading={busy}>Ban hành</Button>
+        <Form.Item
+          name="sourceNote"
+          label="Căn cứ ban hành"
+          rules={[{ required: true, whitespace: true, message: 'Nhập căn cứ ban hành' }]}
+        >
+          <Input.TextArea
+            rows={3}
+            maxLength={500}
+            showCount
+            placeholder="VD: Quyết định số 05/QĐ-BGĐ về hạn mức tạm ứng lương tháng..."
+          />
+        </Form.Item>
+        <div className="mt-4 flex justify-end gap-2 border-t border-slate-100 pt-3">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => { if (!busy) { setPolicyOpen(false); policyForm.resetFields(); } }}
+            className="rounded-lg border border-slate-300 bg-white px-4 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+          >
+            Hủy
+          </button>
+          <button
+            type="submit"
+            disabled={busy}
+            className="rounded-lg bg-slate-800 px-4 py-1.5 text-sm font-medium text-white transition hover:bg-slate-700 disabled:opacity-50"
+          >
+            {busy ? 'Đang ban hành...' : 'Ban hành'}
+          </button>
+        </div>
       </Form>
     </Modal>
     <Modal title="Từ chối tạm ứng" open={rejectingAdvance != null} onCancel={() => { if (!busy) { setRejectingAdvance(null); rejectionForm.resetFields(); } }} footer={null} destroyOnHidden>

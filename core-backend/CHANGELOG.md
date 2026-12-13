@@ -1,4 +1,43 @@
 
+2026-12-13 ; Feat - Audit trách nhiệm sửa `system_metadata`, liên kết Quy chế, tự đăng Thông báo và ưu tiên thông số thực tế cho Chatbot
+
+#### Mô tả:
+- Dữ liệu `attendance-db`: bật lại quy chế `policies.id = 5` (`is_active = 1, document_type = 'POLICY'`) và xóa 8 key trùng lặp thuộc nhóm `PAYROLL_POLICIES` khỏi `system_metadata` (còn 10 key thuộc `ATTENDANCE_RULES`, `GEOFENCE_GPS`, `AI_BIOMETRICS`, `attendance_grace_period_late_minutes = 15`).
+- `SystemMetadataDTO.java` & `SystemMetadataService.java`:
+  - Mở rộng `UpdateRequest` thêm `reason` (≤ 500 ký tự), `sourcePolicyId`, `publishAnnouncement`, `acknowledgedResponsibility` (giữ tương thích ngược 2 tham số).
+  - Bỏ `syncOvertimePolicyFromMetadata`, ghi `AuditLog` (`UPDATE_SYSTEM_METADATA`) dạng JSON hợp lệ, tùy chọn tự tạo `PolicyDocumentType.ANNOUNCEMENT` công khai qua `PolicyService.create` khi `publishAnnouncement=true`.
+  - Thêm overload `updateConfigValue(key, val, sourcePolicyId, sourcePolicyTitle)` ghi `AuditLog` (`SYNC_METADATA_FROM_POLICY`).
+- `PolicyService.java`: bỏ `syncOvertimeRatesToMetadata` / `metadataKeyForRate`, chỉ đồng bộ `attendance_grace_period_late_minutes` và `attendance_standard_work_hours_per_day` qua overload 4 tham số kèm `policyId` và `policyTitle`.
+- `PolicySearchTool.java` & `UnifiedAgentOrchestrator.java`: gắn khối `[THÔNG SỐ ĐANG ÁP DỤNG THỰC TẾ TRONG HỆ THỐNG]` (từ `PolicyService.getLiveParameters()`) lên đầu kết quả `search_policy` và thêm luật cứng ưu tiên thông số thực tế khi văn bản cũ ghi khác.
+- Kiểm thử: thêm `SystemMetadataServiceTest.java` (3 tests) và cập nhật `PolicyServiceTest.java`.
+
+---
+
+2026-12-13 ; Feat - Tách bạch Quy chế (`POLICY`) ↔ Thông báo (`ANNOUNCEMENT`), bảo vệ dữ liệu lịch sử và gắn tag kiểm soát Chatbot RAG
+
+#### Mô tả:
+- `V114__add_policy_document_type.sql`, `PolicyDocumentType.java`, `Policy.java`, `PolicyDTO.java`: bổ sung cột `document_type` (`POLICY` / `ANNOUNCEMENT`, backfill `ANNOUNCEMENT` cho `id=8` hoặc tiêu đề bắt đầu bằng `Thông báo`) và thêm `otWeekdayRate`, `otWeekendRate`, `otHolidayRate` vào `PolicyDTO.LiveParametersResponse`.
+- `PolicyService.java`:
+  - Tách bạch luồng đồng bộ theo `documentType`: `POLICY` chỉ cho phép đồng bộ 2 tham số vận hành an toàn (`attendance_grace_period_late_minutes`, `attendance_standard_work_hours_per_day`, tuyệt đối không ghi `penalty_per_incident`) và `overtime_policies`; `ANNOUNCEMENT` chỉ đồng bộ `public_holidays` và `working_day_overrides`.
+  - Bảo vệ dữ liệu lịch sử: ngừng gọi `deactivateLinkedEffects` khi `deactivate` hoặc `replacesPolicyId` (chỉ tắt văn bản và cập nhật index Chatbot).
+  - Bổ sung tóm tắt hệ số OT ngày thường/cuối tuần/ngày lễ đang áp dụng trong `GET /api/v1/policies/live-parameters`.
+- `PolicyEmbeddingService.java`, `PolicySearchTool.java`, `UnifiedAgentOrchestrator.java`: gắn tag `[QUY CHẾ | <category>]` và `[THÔNG BÁO | <category> | Hiệu lực: <from> - <to>]` vào nội dung chunk nhúng; bổ sung lọc `documentType` (`POLICY`/`ANNOUNCEMENT`/`ALL`), tự loại bỏ `ANNOUNCEMENT` đã hết hạn (`effectiveTo < today`), và gắn tiền tố `[Quy chế]` / `[Thông báo]` cho kết quả và `sources`.
+- `PolicyServiceTest.java`: bổ sung unit test cho tách luồng `POLICY`/`ANNOUNCEMENT`, bảo vệ dữ liệu lịch sử khi thay thế văn bản, hệ số OT trong `live-parameters`, và lọc `documentType`/loại thông báo hết hạn trong `PolicySearchTool`.
+
+---
+
+2026-12-13 ; Feat - Đồng bộ Quy chế văn bản (`policies`) ↔ Tham số vận hành thật (`GET /api/v1/policies/live-parameters` & `replacesPolicyId`)
+
+#### Mô tả:
+- `PolicyDTO.java`: bổ sung `replacesPolicyId` vào `PolicyDTO.Request` và thêm `PolicyDTO.LiveParametersResponse` (`gracePeriodMinutes`, `standardWorkHoursPerDay`, `advanceMaxPerRequest`, `advanceMaxPerMonth`, `advancePolicySourceNote`, `month`, `year`).
+- `PolicyService.java` & `PolicyController.java`:
+  - Ngừng tự động ghi đè `system_metadata` từ nội dung văn bản trong `create`/`update` (giữ nguyên endpoint `/extract-parameters` ở dạng read-only để tương thích ngược).
+  - Khi `replacesPolicyId != null` trong `create`, tự động tắt văn bản cũ (`isActive = false`), gỡ hiệu lực liên kết, gọi `policyEmbeddingService.indexPolicy(oldPolicy)` để Chatbot ngừng đọc bản cũ và ghi `REPLACE_POLICY` vào `audit_logs`.
+  - Bổ sung endpoint read-only `GET /api/v1/policies/live-parameters` (`policy:read`) đọc trực tiếp thông số vận hành từ `SystemMetadataService` và `SalaryAdvancePolicyService` cho kỳ hiện tại.
+- `PolicyServiceTest.java`: cập nhật test xác nhận `create` không ghi đè `system_metadata`, bổ sung unit test cho `replacesPolicyId` và `getLiveParameters()`.
+
+---
+
 2026-12-13 ; Refactor - Gỡ `LeaveType` khỏi danh mục tra cứu Chatbot và đồng bộ prompt 1 loại đơn nghỉ phép duy nhất
 
 #### Mô tả:

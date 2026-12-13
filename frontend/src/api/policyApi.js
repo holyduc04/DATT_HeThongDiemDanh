@@ -15,4 +15,5 @@ export const policyApi = {
     });
   },
   extractParameters: (text) => axiosClient.post('/policies/extract-parameters', { text }),
+  getLiveParameters: () => axiosClient.get('/policies/live-parameters'),
 };

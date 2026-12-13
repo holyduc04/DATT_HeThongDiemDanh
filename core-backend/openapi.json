@@ -6176,6 +6176,25 @@
         }
       }
     },
+    "/api/v1/policies/live-parameters" : {
+      "get" : {
+        "tags" : [ "Policy Catalog" ],
+        "summary" : "Lấy thông số vận hành đang áp dụng hiện tại từ hệ thống",
+        "operationId" : "liveParameters",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseLiveParametersResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/policies/departments" : {
       "get" : {
         "tags" : [ "Policy Catalog" ],
@@ -8532,6 +8551,10 @@
             "minLength" : 0,
             "type" : "string"
           },
+          "documentType" : {
+            "type" : "string",
+            "enum" : [ "POLICY", "ANNOUNCEMENT" ]
+          },
           "summary" : {
             "maxLength" : 500,
             "minLength" : 0,
@@ -8562,6 +8585,10 @@
           "active" : {
             "type" : "boolean"
           },
+          "replacesPolicyId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
           "attachmentUrl" : {
             "maxLength" : 500,
             "minLength" : 0,
@@ -8589,6 +8616,10 @@
             "format" : "int64"
           },
           "standardWorkHours" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "standardWorkHoursPerDay" : {
             "type" : "number",
             "format" : "double"
           },
@@ -8740,6 +8771,10 @@
           "category" : {
             "type" : "string"
           },
+          "documentType" : {
+            "type" : "string",
+            "enum" : [ "POLICY", "ANNOUNCEMENT" ]
+          },
           "summary" : {
             "type" : "string"
           },
@@ -8792,6 +8827,10 @@
             "type" : "number",
             "format" : "double"
           },
+          "standardWorkHoursPerDay" : {
+            "type" : "number",
+            "format" : "double"
+          },
           "otRateNormal" : {
             "type" : "number",
             "format" : "double"
@@ -8832,6 +8871,21 @@
           },
           "configValue" : {
             "type" : "string"
+          },
+          "reason" : {
+            "maxLength" : 500,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "sourcePolicyId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "publishAnnouncement" : {
+            "type" : "boolean"
+          },
+          "acknowledgedResponsibility" : {
+            "type" : "boolean"
           }
         }
       },
@@ -14875,6 +14929,82 @@
         },
         "description" : "Dữ liệu trả về (payload)"
       },
+      "ApiResponseLiveParametersResponse" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/LiveParametersResponse"
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "LiveParametersResponse" : {
+        "type" : "object",
+        "properties" : {
+          "gracePeriodMinutes" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "standardWorkHoursPerDay" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "advanceMaxPerRequest" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "advanceMaxPerMonth" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "advancePolicySourceNote" : {
+            "type" : "string"
+          },
+          "otWeekdayRate" : {
+            "type" : "number"
+          },
+          "otWeekendRate" : {
+            "type" : "number"
+          },
+          "otHolidayRate" : {
+            "type" : "number"
+          },
+          "month" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "year" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        },
+        "description" : "Dữ liệu trả về (payload)"
+      },
       "ApiResponseListDepartmentOption" : {
         "type" : "object",
         "properties" : {
@@ -17318,19 +17448,13 @@
       "PageUserResponseDTO" : {
         "type" : "object",
         "properties" : {
-          "totalPages" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
           "totalElements" : {
             "type" : "integer",
             "format" : "int64"
           },
-          "last" : {
-            "type" : "boolean"
-          },
-          "pageable" : {
-            "$ref" : "#/components/schemas/PageableObject"
+          "totalPages" : {
+            "type" : "integer",
+            "format" : "int32"
           },
           "size" : {
             "type" : "integer",
@@ -17355,6 +17479,12 @@
           "first" : {
             "type" : "boolean"
           },
+          "pageable" : {
+            "$ref" : "#/components/schemas/PageableObject"
+          },
+          "last" : {
+            "type" : "boolean"
+          },
           "numberOfElements" : {
             "type" : "integer",
             "format" : "int32"
@@ -17368,14 +17498,6 @@
       "PageableObject" : {
         "type" : "object",
         "properties" : {
-          "pageNumber" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "pageSize" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
           "offset" : {
             "type" : "integer",
             "format" : "int64"
@@ -17389,8 +17511,16 @@
           "paged" : {
             "type" : "boolean"
           },
+          "pageSize" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
           "unpaged" : {
             "type" : "boolean"
+          },
+          "pageNumber" : {
+            "type" : "integer",
+            "format" : "int32"
           }
         }
       },

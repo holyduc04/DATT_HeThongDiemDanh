@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   App,
@@ -29,19 +29,18 @@ import {
   FileCheck,
   FileText,
   Inbox,
+  Megaphone,
   Plus,
   Search,
   Sliders,
-  Sparkles,
   Trash2,
 } from 'lucide-react';
 import { policyApi } from '../../api/policyApi';
-import { compensationApi } from '../../api/compensationApi';
 import { useAuth } from '../../context/AuthContext';
 import {
-  ALLOWANCE_DOMAIN_OPTIONS,
-  getAllowanceDomainLabel,
+  ANNOUNCEMENT_CATEGORY_OPTIONS,
   getPolicyCategoryLabel,
+  getPolicyDocumentTypeLabel,
   getPolicyVisibilityLabel,
   OVERTIME_DAY_TYPE_OPTIONS,
   OVERTIME_TIME_BAND_OPTIONS,
@@ -64,35 +63,39 @@ export const EmployeePolicies = () => {
   const [uploadingDoc, setUploadingDoc] = useState(false);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(null);
+  const [modalDocType, setModalDocType] = useState('POLICY');
   const [modalOpen, setModalOpen] = useState(false);
   const [searchText, setSearchText] = useState('');
+  const [docTypeFilter, setDocTypeFilter] = useState('ALL');
+  const [categoryFilter, setCategoryFilter] = useState(null);
   const [attachment, setAttachment] = useState(null);
-  const [extractedInfo, setExtractedInfo] = useState(null);
-  const [scanningText, setScanningText] = useState(false);
+  const [liveParameters, setLiveParameters] = useState(null);
   const [reviewedHolidays, setReviewedHolidays] = useState([]);
   const [reviewedOverrides, setReviewedOverrides] = useState([]);
-  const [reviewedRolePolicies, setReviewedRolePolicies] = useState([]);
   const [reviewedOvertimeRates, setReviewedOvertimeRates] = useState([]);
-  const [roleOptions, setRoleOptions] = useState([]);
   const [syncHolidays, setSyncHolidays] = useState(false);
   const [syncOverrides, setSyncOverrides] = useState(false);
-  const [syncRolePolicies, setSyncRolePolicies] = useState(false);
   const [syncOvertimeRates, setSyncOvertimeRates] = useState(false);
 
   const visibility = Form.useWatch('visibility', form);
   const selectedCategory = Form.useWatch('category', form);
-  const syncOperational = Form.useWatch('syncOperationalParameters', form);
+  const watchSyncOperational = Form.useWatch('syncOperationalParameters', form);
   const canManage = hasPermission('policy:manage');
+  const isAnnouncementModal = modalDocType === 'ANNOUNCEMENT';
 
   const loadPolicies = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const data = await policyApi.list();
+      const [data, liveParams] = await Promise.all([
+        policyApi.list(),
+        policyApi.getLiveParameters().catch(() => null),
+      ]);
       setPolicies(Array.isArray(data) ? data : []);
+      setLiveParameters(liveParams || null);
     } catch {
       setPolicies([]);
-      setError('Không tải được danh sách chính sách trong phạm vi tài khoản được xem.');
+      setError('Không tải được danh sách quy chế và thông báo trong phạm vi tài khoản được xem.');
     } finally {
       setLoading(false);
     }
@@ -102,35 +105,48 @@ export const EmployeePolicies = () => {
     loadPolicies();
   }, [loadPolicies]);
 
-  const openCreate = () => {
+  const openManagement = async () => {
+    try {
+      const [permissions, departments] = await Promise.all([
+        policyApi.getPermissionOptions(),
+        policyApi.getDepartmentOptions(),
+      ]);
+      setPermissionOptions(permissions || []);
+      setDepartmentOptions(departments || []);
+    } catch (err) {
+      message.error(getErrorMessage(err, 'Không tải được danh mục phạm vi phân quyền.'));
+    }
+  };
+
+  const openCreate = (docType = 'POLICY') => {
     setEditing(null);
+    setModalDocType(docType);
     setAttachment(null);
-    setExtractedInfo(null);
     setReviewedHolidays([]);
     setReviewedOverrides([]);
-    setReviewedRolePolicies([]);
     setReviewedOvertimeRates([]);
     setSyncHolidays(false);
     setSyncOverrides(false);
-    setSyncRolePolicies(false);
     setSyncOvertimeRates(false);
     form.resetFields();
     form.setFieldsValue({
+      documentType: docType,
       visibility: 'PUBLIC',
       active: true,
-      category: 'CHẤM CÔNG',
+      category: docType === 'ANNOUNCEMENT' ? 'THONG_BAO_CHUNG' : 'CHẤM CÔNG',
+      replacesPolicyId: null,
       syncOperationalParameters: false,
-      gracePeriodMinutes: null,
-      penaltyAmount: null,
-      standardWorkHours: null,
-      otRateNormal: null,
+      gracePeriodMinutes: liveParameters?.gracePeriodMinutes ?? null,
+      standardWorkHours: liveParameters?.standardWorkHoursPerDay ?? null,
     });
     setModalOpen(true);
+    openManagement();
   };
 
   const openEdit = (policy) => {
+    const docType = policy.documentType === 'ANNOUNCEMENT' ? 'ANNOUNCEMENT' : 'POLICY';
     setEditing(policy);
-    setExtractedInfo(null);
+    setModalDocType(docType);
     const existingHolidays = Array.isArray(policy.holidays) ? policy.holidays.map((h) => ({
       holidayName: h.holidayName || policy.title || '',
       startDate: h.startDate || null,
@@ -142,22 +158,6 @@ export const EmployeePolicies = () => {
       isWorkingDay: o.isWorkingDay !== false,
       reason: o.reason || '',
     })) : [];
-    const existingRolePolicies = Array.isArray(policy.roleCompensationPolicies)
-      ? policy.roleCompensationPolicies.map((r) => ({
-          roleId: r.roleId || null,
-          roleCode: r.roleCode || null,
-          roleName: r.roleName || null,
-          roleLevel: r.roleLevel ?? 0,
-          domain: r.domain || 'ALL',
-          minBaseSalary: r.minBaseSalary ?? null,
-          referenceBaseSalary: r.referenceBaseSalary ?? null,
-          maxBaseSalary: r.maxBaseSalary ?? null,
-          monthlyAllowance: r.monthlyAllowance ?? 0,
-          effectiveFrom: r.effectiveFrom || null,
-          decisionReference: r.decisionReference || '',
-          notes: r.notes || '',
-        }))
-      : [];
     const existingOvertimeRates = Array.isArray(policy.overtimeRatePolicies)
       ? policy.overtimeRatePolicies.map((o) => ({
           dayType: o.dayType || 'WORKDAY',
@@ -167,11 +167,9 @@ export const EmployeePolicies = () => {
       : [];
     setReviewedHolidays(existingHolidays);
     setReviewedOverrides(existingOverrides);
-    setReviewedRolePolicies(existingRolePolicies);
     setReviewedOvertimeRates(existingOvertimeRates);
     setSyncHolidays(existingHolidays.length > 0);
     setSyncOverrides(existingOverrides.length > 0);
-    setSyncRolePolicies(existingRolePolicies.length > 0);
     setSyncOvertimeRates(existingOvertimeRates.length > 0);
     setAttachment(
       policy.attachmentUrl
@@ -184,16 +182,17 @@ export const EmployeePolicies = () => {
     );
     form.setFieldsValue({
       ...policy,
+      documentType: docType,
       active: policy.active,
+      replacesPolicyId: null,
       syncOperationalParameters: false,
-      gracePeriodMinutes: policy.gracePeriodMinutes ?? null,
-      penaltyAmount: policy.penaltyAmount ?? null,
-      standardWorkHours: policy.standardWorkHours ?? null,
-      otRateNormal: policy.otRateNormal ?? null,
+      gracePeriodMinutes: policy.gracePeriodMinutes ?? liveParameters?.gracePeriodMinutes ?? null,
+      standardWorkHours: policy.standardWorkHours ?? liveParameters?.standardWorkHoursPerDay ?? null,
       effectiveFrom: policy.effectiveFrom ? dayjs(policy.effectiveFrom) : null,
       effectiveTo: policy.effectiveTo ? dayjs(policy.effectiveTo) : null,
     });
     setModalOpen(true);
+    openManagement();
   };
 
   const handleDocumentUpload = async (file) => {
@@ -221,14 +220,10 @@ export const EmployeePolicies = () => {
         type: res.fileType,
       });
 
-      // Auto populate fields
       const currentValues = form.getFieldsValue();
       if (!currentValues.title) {
         const cleanName = res.fileName.replace(/\.[^/.]+$/, '').replace(/[_-]/g, ' ');
         form.setFieldValue('title', cleanName);
-      }
-      if (res.detectedCategory) {
-        form.setFieldValue('category', res.detectedCategory);
       }
       if (res.extractedText) {
         form.setFieldValue('content', res.extractedText);
@@ -238,65 +233,31 @@ export const EmployeePolicies = () => {
         }
       }
 
-      // Populate suggested holidays & make-up working days for HR review (NOT saved yet)
-      if (Array.isArray(res.suggestedHolidays) && res.suggestedHolidays.length > 0) {
-        setReviewedHolidays(res.suggestedHolidays.map((h) => ({
-          holidayName: h.holidayName || form.getFieldValue('title') || 'Nghỉ lễ theo thông báo',
-          startDate: h.startDate || null,
-          endDate: h.endDate || h.startDate || null,
-          payMultiplier: h.payMultiplier ?? 3.0,
-        })));
-        setSyncHolidays(true);
-      }
-      if (Array.isArray(res.suggestedWorkingDayOverrides) && res.suggestedWorkingDayOverrides.length > 0) {
-        setReviewedOverrides(res.suggestedWorkingDayOverrides.map((o) => ({
-          workDate: o.workDate || null,
-          isWorkingDay: o.isWorkingDay !== false,
-          reason: o.reason || 'Lịch đi làm bù theo thông báo',
-        })));
-        setSyncOverrides(true);
-      }
-      if (Array.isArray(res.suggestedRoleCompensationPolicies) && res.suggestedRoleCompensationPolicies.length > 0) {
-        setReviewedRolePolicies(mapSuggestedRolePolicies(res.suggestedRoleCompensationPolicies));
-        setSyncRolePolicies(true);
-      }
-      if (Array.isArray(res.suggestedOvertimeRatePolicies) && res.suggestedOvertimeRatePolicies.length > 0) {
+      if (isAnnouncementModal) {
+        if (Array.isArray(res.suggestedHolidays) && res.suggestedHolidays.length > 0) {
+          setReviewedHolidays(res.suggestedHolidays.map((h) => ({
+            holidayName: h.holidayName || form.getFieldValue('title') || 'Nghỉ lễ theo thông báo',
+            startDate: h.startDate || null,
+            endDate: h.endDate || h.startDate || null,
+            payMultiplier: h.payMultiplier ?? 3.0,
+          })));
+          setSyncHolidays(true);
+        }
+        if (Array.isArray(res.suggestedWorkingDayOverrides) && res.suggestedWorkingDayOverrides.length > 0) {
+          setReviewedOverrides(res.suggestedWorkingDayOverrides.map((o) => ({
+            workDate: o.workDate || null,
+            isWorkingDay: o.isWorkingDay !== false,
+            reason: o.reason || 'Lịch đi làm bù theo thông báo',
+          })));
+          setSyncOverrides(true);
+        }
+      } else if (Array.isArray(res.suggestedOvertimeRatePolicies) && res.suggestedOvertimeRatePolicies.length > 0) {
         setReviewedOvertimeRates(res.suggestedOvertimeRatePolicies.map((o) => ({
           dayType: o.dayType || 'WORKDAY',
           timeBand: o.timeBand || 'DAY',
           multiplier: o.multiplier ?? minFloorForOtDayType(o.dayType),
         })));
         setSyncOvertimeRates(true);
-      }
-
-      // Populate detected operational parameters ONLY when extracted from document
-      const isGraceDoc = Boolean(res.isGracePeriodFromDocument);
-      const isPenaltyDoc = Boolean(res.isPenaltyAmountFromDocument);
-      const isWorkHoursDoc = Boolean(res.isStandardWorkHoursFromDocument);
-      const isOtRateDoc = Boolean(res.isOtRateNormalFromDocument);
-      const hasDetected = isGraceDoc || isPenaltyDoc || isWorkHoursDoc || isOtRateDoc;
-
-      if (hasDetected) {
-        form.setFieldsValue({
-          gracePeriodMinutes: isGraceDoc ? res.suggestedGracePeriodMinutes : null,
-          penaltyAmount: isPenaltyDoc ? res.suggestedPenaltyAmount : null,
-          standardWorkHours: isWorkHoursDoc ? res.suggestedStandardWorkHours : null,
-          otRateNormal: isOtRateDoc ? res.suggestedOtRateNormal : null,
-          syncOperationalParameters: false,
-        });
-        setExtractedInfo({
-          category: res.detectedCategory,
-          grace: res.suggestedGracePeriodMinutes,
-          penalty: res.suggestedPenaltyAmount,
-          workHours: res.suggestedStandardWorkHours,
-          ot: res.suggestedOtRateNormal,
-          isGraceDoc,
-          isPenaltyDoc,
-          isWorkHoursDoc,
-          isOtRateDoc,
-        });
-      } else {
-        setExtractedInfo(null);
       }
     } catch (err) {
       message.error(getErrorMessage(err, 'Không thể trích xuất tệp tài liệu.'));
@@ -310,109 +271,25 @@ export const EmployeePolicies = () => {
     setAttachment(null);
   };
 
-  const handleScanText = async () => {
-    const text = form.getFieldValue('content');
-    if (!text || !text.trim()) {
-      message.warning('Vui lòng nhập nội dung quy chế trước khi quét tham số.');
-      return;
-    }
-    setScanningText(true);
-    try {
-      const res = await policyApi.extractParameters(text);
-      if (res.detectedCategory) {
-        form.setFieldValue('category', res.detectedCategory);
-      }
-      const suggestedHols = Array.isArray(res.suggestedHolidays) ? res.suggestedHolidays : [];
-      const suggestedOvs = Array.isArray(res.suggestedWorkingDayOverrides) ? res.suggestedWorkingDayOverrides : [];
-      if (suggestedHols.length > 0) {
-        setReviewedHolidays(suggestedHols.map((h) => ({
-          holidayName: h.holidayName || form.getFieldValue('title') || 'Nghỉ lễ theo thông báo',
-          startDate: h.startDate || null,
-          endDate: h.endDate || h.startDate || null,
-          payMultiplier: h.payMultiplier ?? 3.0,
-        })));
-        setSyncHolidays(true);
-      }
-      if (suggestedOvs.length > 0) {
-        setReviewedOverrides(suggestedOvs.map((o) => ({
-          workDate: o.workDate || null,
-          isWorkingDay: o.isWorkingDay !== false,
-          reason: o.reason || 'Lịch đi làm bù theo thông báo',
-        })));
-        setSyncOverrides(true);
-      }
-      const suggestedRoles = Array.isArray(res.suggestedRoleCompensationPolicies) ? res.suggestedRoleCompensationPolicies : [];
-      if (suggestedRoles.length > 0) {
-        setReviewedRolePolicies(mapSuggestedRolePolicies(suggestedRoles));
-        setSyncRolePolicies(true);
-      }
-      const suggestedOtRates = Array.isArray(res.suggestedOvertimeRatePolicies) ? res.suggestedOvertimeRatePolicies : [];
-      if (suggestedOtRates.length > 0) {
-        setReviewedOvertimeRates(suggestedOtRates.map((o) => ({
-          dayType: o.dayType || 'WORKDAY',
-          timeBand: o.timeBand || 'DAY',
-          multiplier: o.multiplier ?? minFloorForOtDayType(o.dayType),
-        })));
-        setSyncOvertimeRates(true);
-      }
-
-      const isGraceDoc = Boolean(res.isGracePeriodFromDocument);
-      const isPenaltyDoc = Boolean(res.isPenaltyAmountFromDocument);
-      const isWorkHoursDoc = Boolean(res.isStandardWorkHoursFromDocument);
-      const isOtRateDoc = Boolean(res.isOtRateNormalFromDocument);
-      const hasDetected = isGraceDoc || isPenaltyDoc || isWorkHoursDoc || isOtRateDoc;
-
-      if (hasDetected) {
-        form.setFieldsValue({
-          gracePeriodMinutes: isGraceDoc ? res.suggestedGracePeriodMinutes : null,
-          penaltyAmount: isPenaltyDoc ? res.suggestedPenaltyAmount : null,
-          standardWorkHours: isWorkHoursDoc ? res.suggestedStandardWorkHours : null,
-          otRateNormal: isOtRateDoc ? res.suggestedOtRateNormal : null,
-          syncOperationalParameters: false,
-        });
-        setExtractedInfo({
-          category: res.detectedCategory,
-          grace: res.suggestedGracePeriodMinutes,
-          penalty: res.suggestedPenaltyAmount,
-          workHours: res.suggestedStandardWorkHours,
-          ot: res.suggestedOtRateNormal,
-          isGraceDoc,
-          isPenaltyDoc,
-          isWorkHoursDoc,
-          isOtRateDoc,
-        });
-      } else {
-        setExtractedInfo(null);
-      }
-
-      if (hasDetected || suggestedHols.length > 0 || suggestedOvs.length > 0 || suggestedRoles.length > 0 || suggestedOtRates.length > 0) {
-        const parts = [];
-        if (hasDetected) parts.push('tham số vận hành');
-        if (suggestedHols.length > 0) parts.push(`${suggestedHols.length} kỳ nghỉ lễ`);
-        if (suggestedOvs.length > 0) parts.push(`${suggestedOvs.length} ngày làm bù`);
-        if (suggestedRoles.length > 0) parts.push(`${suggestedRoles.length} khung lương & phụ cấp`);
-        if (suggestedOtRates.length > 0) parts.push(`${suggestedOtRates.length} mức hệ số tăng ca`);
-        message.success(`AI đã bóc tách ${parts.join(', ')} — vui lòng xem lại và chỉnh sửa trước khi lưu!`);
-      } else {
-        message.info('Không phát hiện thấy tham số vận hành, khung lương, lịch nghỉ lễ hoặc ngày làm bù trong văn bản này.');
-      }
-    } catch (err) {
-      message.error(getErrorMessage(err, 'Không thể phân tích nội dung văn bản quy chế.'));
-    } finally {
-      setScanningText(false);
-    }
-  };
-
   const save = async (values) => {
     setSaving(true);
     try {
+      const isPolicyAttendance = !isAnnouncementModal && values.category === 'CHẤM CÔNG';
+      const isPolicyOt = !isAnnouncementModal && values.category === 'LÀM THÊM GIỜ (OT)';
+      const isAnnouncementHoliday = isAnnouncementModal && values.category === 'LICH_NGHI_LE';
+      const isAnnouncementOverride = isAnnouncementModal && values.category === 'DOI_LICH_LAM';
+
       const payload = {
         ...values,
-        syncOperationalParameters: Boolean(values.syncOperationalParameters),
-        gracePeriodMinutes: values.gracePeriodMinutes != null ? Number(values.gracePeriodMinutes) : null,
-        penaltyAmount: values.penaltyAmount != null ? Number(values.penaltyAmount) : null,
-        standardWorkHours: values.standardWorkHours != null ? Number(values.standardWorkHours) : null,
-        otRateNormal: values.otRateNormal != null ? Number(values.otRateNormal) : null,
+        documentType: modalDocType,
+        replacesPolicyId: !editing && !isAnnouncementModal && values.replacesPolicyId
+          ? Number(values.replacesPolicyId)
+          : null,
+        syncOperationalParameters: isPolicyAttendance && Boolean(values.syncOperationalParameters),
+        gracePeriodMinutes: isPolicyAttendance && values.gracePeriodMinutes != null ? Number(values.gracePeriodMinutes) : null,
+        standardWorkHours: isPolicyAttendance && values.standardWorkHours != null ? Number(values.standardWorkHours) : null,
+        penaltyAmount: null,
+        otRateNormal: null,
         attachmentUrl: attachment?.url || null,
         attachmentName: attachment?.name || null,
         fileType: attachment?.type || null,
@@ -420,8 +297,8 @@ export const EmployeePolicies = () => {
         effectiveTo: values.effectiveTo?.format('YYYY-MM-DD') || null,
         requiredPermission: values.visibility === 'PRIVATE' ? values.requiredPermission : null,
         departmentId: values.visibility === 'PRIVATE' ? values.departmentId || null : null,
-        syncHolidays: Boolean(syncHolidays),
-        holidays: syncHolidays
+        syncHolidays: isAnnouncementHoliday && Boolean(syncHolidays),
+        holidays: isAnnouncementHoliday && syncHolidays
           ? reviewedHolidays
               .filter((h) => h.startDate)
               .map((h) => ({
@@ -431,36 +308,20 @@ export const EmployeePolicies = () => {
                 payMultiplier: h.payMultiplier != null ? Number(h.payMultiplier) : 3.0,
               }))
           : [],
-        syncWorkingDayOverrides: Boolean(syncOverrides),
-        workingDayOverrides: syncOverrides
+        syncWorkingDayOverrides: isAnnouncementOverride && Boolean(syncOverrides),
+        workingDayOverrides: isAnnouncementOverride && syncOverrides
           ? reviewedOverrides
               .filter((o) => o.workDate)
               .map((o) => ({
                 workDate: o.workDate,
                 isWorkingDay: o.isWorkingDay !== false,
-                reason: o.reason || `Lịch làm bù từ ${values.title}`,
+                reason: o.reason || `Lịch đổi làm từ ${values.title}`,
               }))
           : [],
-        syncRoleCompensationPolicies: Boolean(syncRolePolicies && reviewedRolePolicies.length > 0),
-        roleCompensationPolicies: syncRolePolicies
-          ? reviewedRolePolicies
-              .filter((r) => r.roleId || r.roleCode)
-              .map((r) => ({
-                roleId: r.roleId ? Number(r.roleId) : null,
-                roleCode: r.roleCode || null,
-                roleLevel: Number(r.roleLevel ?? 0),
-                domain: r.domain || 'ALL',
-                minBaseSalary: r.minBaseSalary != null ? Number(r.minBaseSalary) : null,
-                referenceBaseSalary: r.referenceBaseSalary != null ? Number(r.referenceBaseSalary) : null,
-                maxBaseSalary: r.maxBaseSalary != null ? Number(r.maxBaseSalary) : null,
-                monthlyAllowance: r.monthlyAllowance != null ? Number(r.monthlyAllowance) : 0,
-                effectiveFrom: r.effectiveFrom || values.effectiveFrom?.format('YYYY-MM-DD') || null,
-                decisionReference: r.decisionReference?.trim() || null,
-                notes: r.notes?.trim() || null,
-              }))
-          : [],
-        syncOvertimeRatePolicies: Boolean(syncOvertimeRates),
-        overtimeRatePolicies: syncOvertimeRates
+        syncRoleCompensationPolicies: false,
+        roleCompensationPolicies: [],
+        syncOvertimeRatePolicies: isPolicyOt && Boolean(syncOvertimeRates),
+        overtimeRatePolicies: isPolicyOt && syncOvertimeRates
           ? reviewedOvertimeRates
               .filter((o) => o.dayType && o.timeBand && o.multiplier != null)
               .map((o) => ({
@@ -477,188 +338,103 @@ export const EmployeePolicies = () => {
         await policyApi.create(payload);
       }
 
-      const syncedParts = [];
-      if (payload.syncOperationalParameters) syncedParts.push('Cấu hình hệ thống');
-      if (payload.syncOvertimeRatePolicies) syncedParts.push('Chính sách tăng ca');
-      const syncNotice = syncedParts.length > 0 ? ` và đồng bộ ${syncedParts.join(', ')}` : '';
+      const label = isAnnouncementModal ? 'thông báo' : 'quy chế';
       message.success(
         editing
-          ? `Đã cập nhật chính sách${syncNotice}.`
-          : `Đã tạo chính sách${syncNotice} và lập chỉ mục AI.`
+          ? `Đã cập nhật ${label}.`
+          : `Đã tạo ${label} và lập chỉ mục cho Chatbot.`
       );
       setModalOpen(false);
       await loadPolicies();
     } catch (saveError) {
-      message.error(getErrorMessage(saveError, 'Không lưu được chính sách quy chế.'));
+      message.error(getErrorMessage(saveError, 'Không lưu được văn bản.'));
     } finally {
       setSaving(false);
     }
   };
 
-  const openManagement = async () => {
-    try {
-      const [permissions, departments, roles] = await Promise.all([
-        policyApi.getPermissionOptions(),
-        policyApi.getDepartmentOptions(),
-        compensationApi.getRoleOptions().catch(() => []),
-      ]);
-      setPermissionOptions(permissions || []);
-      setDepartmentOptions(departments || []);
-      setRoleOptions(Array.isArray(roles) ? roles : []);
-    } catch (err) {
-      message.error(getErrorMessage(err, 'Không tải được danh mục phạm vi phân quyền.'));
-    }
-  };
-
-  const matchRoleOption = (roleId, roleCode, roleLevel) => {
-    if (!roleOptions.length) return null;
-    if (roleId) {
-      const exact = roleOptions.find((o) => o.roleId === Number(roleId) && Number(o.roleLevel) === Number(roleLevel ?? 0));
-      if (exact) return exact;
-      const byId = roleOptions.find((o) => o.roleId === Number(roleId));
-      if (byId) return byId;
-    }
-    if (roleCode) {
-      const upper = String(roleCode).trim().toUpperCase();
-      const aliasMap = {
-        ROLE_STAFF: ['ROLE_STAFF', 'ROLE_EMPLOYEE'],
-        ROLE_EMPLOYEE: ['ROLE_EMPLOYEE', 'ROLE_STAFF'],
-        ROLE_MANAGER: ['ROLE_MANAGER', 'ROLE_LINE_MANAGER'],
-        ROLE_LINE_MANAGER: ['ROLE_LINE_MANAGER', 'ROLE_MANAGER'],
-        ROLE_DIRECTOR: ['ROLE_DIRECTOR', 'ROLE_EXECUTIVE'],
-        ROLE_EXECUTIVE: ['ROLE_EXECUTIVE', 'ROLE_DIRECTOR'],
-      };
-      const candidates = aliasMap[upper] || [upper];
-      return (
-        roleOptions.find((o) => candidates.includes(String(o.roleCode).toUpperCase()) && Number(o.roleLevel) === Number(roleLevel ?? 0)) ||
-        roleOptions.find((o) => candidates.includes(String(o.roleCode).toUpperCase())) ||
-        null
-      );
-    }
-    return null;
-  };
-
-  const mapSuggestedRolePolicies = (items) => (items || []).map((r) => {
-    const matched = matchRoleOption(r.roleId, r.roleCode, r.roleLevel);
-    return {
-      roleId: matched?.roleId ?? r.roleId ?? null,
-      roleCode: matched?.roleCode ?? r.roleCode ?? null,
-      roleName: matched?.roleName ?? r.roleName ?? null,
-      roleLevel: matched?.roleLevel ?? r.roleLevel ?? 0,
-      domain: r.domain || 'ALL',
-      minBaseSalary: r.minBaseSalary ?? null,
-      referenceBaseSalary: r.referenceBaseSalary ?? null,
-      maxBaseSalary: r.maxBaseSalary ?? null,
-      monthlyAllowance: r.monthlyAllowance ?? 0,
-      effectiveFrom: r.effectiveFrom || null,
-      decisionReference: r.decisionReference || '',
-      notes: r.notes || '',
-    };
-  });
-
-  const buildEmptyRolePolicyRow = () => {
-    const firstRole = roleOptions[0];
-    return {
-      roleId: firstRole?.roleId ?? null,
-      roleCode: firstRole?.roleCode ?? null,
-      roleName: firstRole?.roleName ?? null,
-      roleLevel: firstRole?.roleLevel ?? 0,
-      domain: 'ALL',
-      minBaseSalary: null,
-      referenceBaseSalary: null,
-      maxBaseSalary: null,
-      monthlyAllowance: 0,
-      effectiveFrom: null,
-      decisionReference: '',
-      notes: '',
-    };
-  };
-
-  const syncRolePolicyTableIntoContent = () => {
-    if (!reviewedRolePolicies.length) return;
-    const fmt = (val) => `${Number(val || 0).toLocaleString('vi-VN')} VNĐ/tháng`;
-    const effDate = form.getFieldValue('effectiveFrom')
-      ? form.getFieldValue('effectiveFrom').format('DD/MM/YYYY')
-      : dayjs().format('DD/MM/YYYY');
-    const lines = reviewedRolePolicies.map((r) => {
-      const opt = matchRoleOption(r.roleId, r.roleCode, r.roleLevel);
-      const roleLabel = opt?.displayName || r.roleName || 'Vai trò chưa chọn';
-      const domainLabel = getAllowanceDomainLabel(r.domain || 'ALL');
-      const hasRange = r.minBaseSalary != null || r.referenceBaseSalary != null || r.maxBaseSalary != null;
-      const salaryDesc = hasRange
-        ? `lương tối thiểu ${fmt(r.minBaseSalary ?? r.referenceBaseSalary ?? 0)}, chuẩn tham khảo ${fmt(r.referenceBaseSalary ?? r.minBaseSalary ?? 0)}, tối đa ${fmt(r.maxBaseSalary ?? r.referenceBaseSalary ?? 0)}, `
-        : '';
-      const refDesc = r.decisionReference ? ` (Quyết định: ${r.decisionReference})` : '';
-      return `- ${roleLabel} (Miền: ${domainLabel}): ${salaryDesc}phụ cấp cố định ${fmt(r.monthlyAllowance ?? 0)}${refDesc}.`;
-    });
-    const generatedBlock = [
-      `Điều 1. Bảng khung lương tham khảo và phụ cấp cố định (Hiệu lực từ ${effDate})`,
-      ...lines,
-      '',
-      'Điều 2. Nguyên tắc bất hồi tố',
-      `Quy chế này chỉ áp dụng từ ngày ${effDate} trở đi cho nhân sự mới hoặc đề xuất điều chỉnh mới; không tự động làm thay đổi mức lương hợp đồng đã phê duyệt hoặc đã nhận của nhân viên cũ.`,
-    ].join('\n');
-    const currentContent = (form.getFieldValue('content') || '').trim();
-    const nextContent = currentContent ? `${currentContent}\n\n${generatedBlock}` : generatedBlock;
-    form.setFieldsValue({
-      content: nextContent,
-      category: 'TIỀN LƯƠNG',
-    });
-    message.success('Đã chèn bảng quy chế lương & phụ cấp vào nội dung văn bản để Chatbot tra cứu.');
-  };
-
   const deactivate = async (id) => {
     try {
       await policyApi.deactivate(id);
-      message.success('Đã ngừng áp dụng chính sách.');
+      message.success('Đã ngừng áp dụng văn bản.');
       await loadPolicies();
     } catch (err) {
-      message.error(getErrorMessage(err, 'Không ngừng áp dụng được chính sách.'));
+      message.error(getErrorMessage(err, 'Không ngừng áp dụng được văn bản.'));
     }
   };
 
-  const filteredPolicies = policies.filter((p) => {
+  const docTypeCounts = useMemo(() => ({
+    ALL: policies.length,
+    POLICY: policies.filter((p) => (p.documentType || 'POLICY') !== 'ANNOUNCEMENT').length,
+    ANNOUNCEMENT: policies.filter((p) => p.documentType === 'ANNOUNCEMENT').length,
+  }), [policies]);
+
+  const allCategoryFilterOptions = useMemo(() => {
+    const map = new Map();
+    [...POLICY_CATEGORY_OPTIONS, ...ANNOUNCEMENT_CATEGORY_OPTIONS].forEach((opt) => map.set(opt.value, opt.label));
+    policies.forEach((p) => {
+      if (p.category && !map.has(p.category)) {
+        map.set(p.category, getPolicyCategoryLabel(p.category));
+      }
+    });
+    return [...map.entries()].map(([value, label]) => ({ value, label }));
+  }, [policies]);
+
+  const filteredPolicies = useMemo(() => policies.filter((p) => {
+    const normalizedType = p.documentType === 'ANNOUNCEMENT' ? 'ANNOUNCEMENT' : 'POLICY';
+    if (docTypeFilter !== 'ALL' && normalizedType !== docTypeFilter) return false;
+    if (categoryFilter && p.category !== categoryFilter) return false;
     if (!searchText) return true;
     const query = searchText.toLowerCase();
     return (
       p.title?.toLowerCase().includes(query) ||
       p.category?.toLowerCase().includes(query) ||
+      getPolicyCategoryLabel(p.category).toLowerCase().includes(query) ||
       p.summary?.toLowerCase().includes(query)
     );
-  });
+  }), [policies, docTypeFilter, categoryFilter, searchText]);
+
+  const hasOtLiveRates = liveParameters
+    && (liveParameters.otWeekdayRate != null || liveParameters.otWeekendRate != null || liveParameters.otHolidayRate != null);
 
   const columns = [
     {
-      title: 'Tên chính sách & Nhóm',
+      title: 'Tên văn bản & Phân loại',
       key: 'title',
-      width: 280,
-      render: (_, policy) => (
-        <div className="space-y-1">
-          <Text strong className="text-slate-800 text-sm block">
-            {policy.title}
-          </Text>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Tag color="blue" className="text-xs font-normal">
-              {getPolicyCategoryLabel(policy.category)}
-            </Tag>
-            {policy.active ? (
-              <Tag color="success" className="text-xs font-normal">
-                Áp dụng
+      width: 300,
+      render: (_, policy) => {
+        const isAnn = policy.documentType === 'ANNOUNCEMENT';
+        return (
+          <div className="space-y-1">
+            <Text strong className="text-slate-800 text-sm block">
+              {policy.title}
+            </Text>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Tag color={isAnn ? 'orange' : 'geekblue'} className="text-xs font-medium mr-0">
+                {isAnn ? 'Thông báo' : 'Quy chế'}
               </Tag>
-            ) : (
-              <Tag color="default" className="text-xs font-normal">
-                Tạm ngừng
+              <Tag color="blue" className="text-xs font-normal mr-0">
+                {getPolicyCategoryLabel(policy.category)}
               </Tag>
-            )}
+              {policy.active ? (
+                <Tag color="success" className="text-xs font-normal mr-0">
+                  Áp dụng
+                </Tag>
+              ) : (
+                <Tag color="default" className="text-xs font-normal mr-0">
+                  Tạm ngừng
+                </Tag>
+              )}
+            </div>
           </div>
-        </div>
-      ),
+        );
+      },
     },
     {
       title: 'Tóm tắt nội dung',
       dataIndex: 'summary',
       key: 'summary',
-      width: 320,
+      width: 310,
       render: (value) => (
         <Paragraph
           ellipsis={{ rows: 2, tooltip: value || '' }}
@@ -671,7 +447,7 @@ export const EmployeePolicies = () => {
     {
       title: 'Tài liệu đính kèm',
       key: 'attachment',
-      width: 200,
+      width: 190,
       render: (_, policy) => {
         if (!policy.attachmentUrl) {
           return <Text type="secondary" className="text-xs italic">Không có</Text>;
@@ -729,12 +505,12 @@ export const EmployeePolicies = () => {
             fixed: 'right',
             render: (_, policy) => (
               <Space direction="horizontal" size="small">
-                <Button size="small" onClick={() => { openEdit(policy); openManagement(); }}>
+                <Button size="small" onClick={() => openEdit(policy)}>
                   Sửa
                 </Button>
                 <Popconfirm
-                  title="Ngừng áp dụng chính sách này?"
-                  description="AI Chatbot sẽ không trích dẫn chính sách này nữa."
+                  title="Ngừng áp dụng văn bản này?"
+                  description="AI Chatbot sẽ không trích dẫn văn bản này nữa; dữ liệu công/lương lịch sử vẫn được giữ nguyên."
                   okText="Ngừng áp dụng"
                   cancelText="Hủy"
                   okButtonProps={{ danger: true }}
@@ -752,38 +528,135 @@ export const EmployeePolicies = () => {
   ];
 
   return (
-    <div className="mx-auto max-w-7xl space-y-5 p-4 sm:p-6">
+    <div className="mx-auto max-w-7xl space-y-4 p-4 sm:p-6">
       {/* Header bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <Title level={3} className="!mb-1">
-            Chính sách & Quy chế Công ty
+            Quy chế &amp; Thông báo
           </Title>
           <Text type="secondary" className="text-xs sm:text-sm">
-            Quản lý văn bản quy chế, tự động bóc tách tham số và đồng bộ cấu hình chấm công & AI Chatbot.
+            Công bố nội quy, văn bản quy chế, thông báo nội bộ và phục vụ tra cứu qua AI Chatbot.
           </Text>
         </div>
-        <div className="flex items-center gap-2">
-          <Input
-            placeholder="Tìm theo tên hoặc nhóm..."
-            prefix={<Search size={16} className="text-slate-400" />}
-            value={searchText}
-            onChange={(e) => setSearchText(e.target.value)}
-            allowClear
-            className="w-64"
-          />
-          {canManage && (
-            <Button
-              type="primary"
-              icon={<Plus size={16} />}
-              onClick={() => {
-                openCreate();
-                openManagement();
-              }}
+        {canManage && (
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => openCreate('POLICY')}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-3.5 py-2 text-xs font-medium text-white transition hover:bg-slate-700"
             >
-              Tạo chính sách
-            </Button>
-          )}
+              <Plus size={15} />
+              <span>Tạo Quy chế</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => openCreate('ANNOUNCEMENT')}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-medium text-amber-800 transition hover:bg-amber-100"
+            >
+              <Megaphone size={15} />
+              <span>Tạo Thông báo</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Live parameters strip */}
+      {liveParameters && (
+        <div className="rounded-2xl border border-slate-200/90 bg-[#f8fafc] px-4 py-3 shadow-xs">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-600">
+            <span className="font-semibold text-slate-800">Thông số đang áp dụng hiện tại:</span>
+            <span>
+              Ân hạn đi muộn:{' '}
+              <strong className="tabular-nums text-slate-800">
+                {liveParameters.gracePeriodMinutes != null ? `${liveParameters.gracePeriodMinutes} phút` : '—'}
+              </strong>
+            </span>
+            <span className="text-slate-300">·</span>
+            <span>
+              Giờ chuẩn:{' '}
+              <strong className="tabular-nums text-slate-800">
+                {liveParameters.standardWorkHoursPerDay != null ? `${liveParameters.standardWorkHoursPerDay} giờ/ngày` : '—'}
+              </strong>
+            </span>
+            {hasOtLiveRates && (
+              <>
+                <span className="text-slate-300">·</span>
+                <span>
+                  Hệ số OT:{' '}
+                  <strong className="tabular-nums text-slate-800">
+                    Ngày thường x{liveParameters.otWeekdayRate ?? 1.5}
+                    {liveParameters.otWeekendRate != null ? ` / Cuối tuần x${liveParameters.otWeekendRate}` : ''}
+                    {liveParameters.otHolidayRate != null ? ` / Lễ x${liveParameters.otHolidayRate}` : ''}
+                  </strong>
+                </span>
+              </>
+            )}
+            <span className="text-slate-300">·</span>
+            <span>
+              Tạm ứng tháng{' '}
+              {liveParameters.month && liveParameters.year
+                ? `${String(liveParameters.month).padStart(2, '0')}/${liveParameters.year}`
+                : dayjs().format('MM/YYYY')}
+              :{' '}
+              {liveParameters.advanceMaxPerRequest != null ? (
+                <strong className="tabular-nums text-slate-800">
+                  {Number(liveParameters.advanceMaxPerRequest).toLocaleString('vi-VN')} đ/đơn, tối đa{' '}
+                  {Number(liveParameters.advanceMaxPerMonth || 0).toLocaleString('vi-VN')} đ/tháng
+                </strong>
+              ) : (
+                <span className="italic text-slate-500">Chưa ban hành</span>
+              )}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Filter toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Lọc theo loại văn bản">
+          {[
+            { key: 'ALL', label: 'Tất cả', count: docTypeCounts.ALL, active: 'border-slate-800 bg-slate-800 text-white' },
+            { key: 'POLICY', label: getPolicyDocumentTypeLabel('POLICY'), count: docTypeCounts.POLICY, active: 'border-indigo-500 bg-indigo-50 text-indigo-700' },
+            { key: 'ANNOUNCEMENT', label: getPolicyDocumentTypeLabel('ANNOUNCEMENT'), count: docTypeCounts.ANNOUNCEMENT, active: 'border-amber-500 bg-amber-50 text-amber-800' },
+          ].map((pill) => {
+            const selected = docTypeFilter === pill.key;
+            return (
+              <button
+                key={pill.key}
+                type="button"
+                onClick={() => setDocTypeFilter(pill.key)}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition ${
+                  selected ? pill.active : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <span>{pill.label}</span>
+                <span className={`rounded-full px-1.5 py-0.5 text-[11px] tabular-nums ${
+                  selected ? 'bg-black/10' : 'bg-slate-100 text-slate-600'
+                }`}>{pill.count}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Select
+            allowClear
+            placeholder="Tất cả chủ đề"
+            value={categoryFilter}
+            onChange={(val) => setCategoryFilter(val ?? null)}
+            options={allCategoryFilterOptions}
+            className="w-56"
+            aria-label="Lọc theo chủ đề"
+          />
+          <div className="w-64">
+            <Input
+              placeholder="Tìm theo tên hoặc nội dung..."
+              prefix={<Search size={15} className="text-slate-400" />}
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              allowClear
+            />
+          </div>
         </div>
       </div>
 
@@ -795,7 +668,7 @@ export const EmployeePolicies = () => {
           <div className="py-12">
             <Empty
               image={<FileText size={48} className="mx-auto text-slate-300" />}
-              description="Chưa có chính sách hoặc quy chế nào khả dụng"
+              description="Chưa có quy chế hoặc thông báo nào khả dụng"
             />
           </div>
         ) : (
@@ -809,14 +682,14 @@ export const EmployeePolicies = () => {
               pageSize: 10,
               showSizeChanger: true,
               pageSizeOptions: ['10', '20', '50'],
-              showTotal: (total) => `Tổng cộng ${total} chính sách`,
+              showTotal: (total) => `Tổng cộng ${total} văn bản`,
             }}
             expandable={{
               expandedRowRender: (policy) => (
                 <div className="bg-slate-50 p-4 rounded-md border border-slate-200 space-y-3">
                   <div className="flex items-center justify-between border-b pb-2 border-slate-200">
                     <Text strong className="text-slate-700">
-                      Nội dung chi tiết quy chế / chính sách:
+                      Nội dung chi tiết:
                     </Text>
                     {policy.attachmentUrl && (
                       <Button
@@ -835,49 +708,6 @@ export const EmployeePolicies = () => {
                   >
                     {policy.content || 'Chưa có nội dung văn bản.'}
                   </div>
-                  {Array.isArray(policy.roleCompensationPolicies) && policy.roleCompensationPolicies.length > 0 && (
-                    <div className="pt-3 border-t border-slate-200">
-                      <Text strong className="text-xs text-slate-700 block mb-2">
-                        Bảng khung lương tham khảo &amp; phụ cấp gắn với quy chế này:
-                      </Text>
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-xs bg-white border border-slate-200 rounded-md">
-                          <thead className="bg-slate-100 text-slate-600">
-                            <tr>
-                              <th className="text-left px-3 py-1.5">Vai trò</th>
-                              <th className="text-left px-3 py-1.5">Miền</th>
-                              <th className="text-right px-3 py-1.5">Khung lương tham khảo</th>
-                              <th className="text-right px-3 py-1.5">Phụ cấp/tháng</th>
-                              <th className="text-left px-3 py-1.5">Quyết định</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {policy.roleCompensationPolicies.map((rp, rIdx) => {
-                              const hasSalary = rp.minBaseSalary != null || rp.referenceBaseSalary != null || rp.maxBaseSalary != null;
-                              return (
-                                <tr key={`view-rp-${policy.id}-${rIdx}`} className="border-t border-slate-100">
-                                  <td className="px-3 py-1.5 font-medium text-slate-800">
-                                    {rp.roleName || rp.roleCode || '—'}
-                                    {Number(rp.roleLevel) > 0 ? ` (Bậc ${rp.roleLevel})` : ''}
-                                  </td>
-                                  <td className="px-3 py-1.5">{getAllowanceDomainLabel(rp.domain || 'ALL')}</td>
-                                  <td className="px-3 py-1.5 text-right">
-                                    {hasSalary
-                                      ? `${Number(rp.minBaseSalary || 0).toLocaleString('vi-VN')} – ${Number(rp.maxBaseSalary || 0).toLocaleString('vi-VN')} đ (chuẩn ${Number(rp.referenceBaseSalary || 0).toLocaleString('vi-VN')} đ)`
-                                      : 'Chưa quy định'}
-                                  </td>
-                                  <td className="px-3 py-1.5 text-right font-medium">
-                                    {Number(rp.monthlyAllowance || 0).toLocaleString('vi-VN')} đ
-                                  </td>
-                                  <td className="px-3 py-1.5 text-slate-600">{rp.decisionReference || '—'}</td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  )}
                 </div>
               ),
             }}
@@ -887,24 +717,28 @@ export const EmployeePolicies = () => {
 
       {/* Create / Edit Modal */}
       <Modal
-        title={editing ? 'Cập nhật chính sách & quy chế' : 'Thêm mới chính sách & quy chế'}
+        title={
+          isAnnouncementModal
+            ? (editing ? 'Cập nhật Thông báo' : 'Tạo Thông báo mới')
+            : (editing ? 'Cập nhật Quy chế & Nội quy' : 'Tạo Quy chế & Nội quy mới')
+        }
         open={modalOpen}
         onCancel={() => setModalOpen(false)}
         onOk={() => form.submit()}
         confirmLoading={saving}
-        okText="Lưu & Áp dụng chính sách"
+        okText={isAnnouncementModal ? 'Lưu & Công bố thông báo' : 'Lưu & Áp dụng quy chế'}
         cancelText="Hủy"
         destroyOnHidden
-        width={780}
+        width={760}
       >
         <Form form={form} layout="vertical" onFinish={save}>
-          {/* Document Upload Area */}
+          {/* Document Upload Area (kept for both modes) */}
           <div className="mb-4 p-4 border border-dashed border-indigo-200 bg-indigo-50/30 rounded-lg">
             <Text strong className="text-slate-700 block mb-1">
-              Đính kèm tệp văn bản quy chế (PDF hoặc Word):
+              Đính kèm tệp văn bản (PDF hoặc Word):
             </Text>
             <Text type="secondary" className="text-xs block mb-3">
-              Tải lên tài liệu chính sách (.pdf, .docx, .doc). Hệ thống sẽ tự động bóc tách nội dung văn bản, nhận diện nhóm và trích xuất các tham số chấm công bên dưới.
+              Tải lên tài liệu (.pdf, .docx, .doc). Hệ thống sẽ tự động bóc tách nội dung văn bản để điền vào ô Nội dung bên dưới.
             </Text>
 
             {attachment ? (
@@ -962,26 +796,33 @@ export const EmployeePolicies = () => {
                 </Upload.Dragger>
               </Spin>
             )}
-
           </div>
 
           <Form.Item
             name="title"
-            label="Tên chính sách"
-            rules={[{ required: true, whitespace: true, message: 'Vui lòng nhập tên chính sách.' }]}
+            label={isAnnouncementModal ? 'Tiêu đề thông báo' : 'Tên quy chế / nội quy'}
+            rules={[{ required: true, whitespace: true, message: 'Vui lòng nhập tiêu đề văn bản.' }]}
           >
-            <Input maxLength={200} showCount placeholder="Ví dụ: Quy chế Kiểm soát Thời gian Làm việc, Đi muộn và Làm thêm giờ (OT)" />
+            <Input
+              maxLength={200}
+              showCount
+              placeholder={
+                isAnnouncementModal
+                  ? 'Ví dụ: Thông báo Lịch nghỉ Lễ 30/4 - 01/5 năm 2026'
+                  : 'Ví dụ: Quy chế Kiểm soát Thời gian Làm việc và Đi muộn'
+              }
+            />
           </Form.Item>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <Form.Item
               name="category"
-              label="Nhóm chính sách"
-              rules={[{ required: true, message: 'Vui lòng chọn nhóm chính sách.' }]}
+              label={isAnnouncementModal ? 'Loại thông báo' : 'Chủ đề quy chế'}
+              rules={[{ required: true, message: 'Vui lòng chọn phân loại.' }]}
             >
               <Select
-                options={POLICY_CATEGORY_OPTIONS}
-                placeholder="Chọn nhóm chính sách"
+                options={isAnnouncementModal ? ANNOUNCEMENT_CATEGORY_OPTIONS : POLICY_CATEGORY_OPTIONS}
+                placeholder={isAnnouncementModal ? 'Chọn loại thông báo' : 'Chọn chủ đề quy chế'}
               />
             </Form.Item>
 
@@ -999,6 +840,31 @@ export const EmployeePolicies = () => {
             </Form.Item>
           </div>
 
+          {!editing && !isAnnouncementModal && (
+            <Form.Item
+              name="replacesPolicyId"
+              label="Thay thế văn bản cũ (tùy chọn)"
+              extra="Nếu chọn, văn bản cũ sẽ tự động ngừng áp dụng (giữ nguyên dữ liệu lịch sử) và không còn được Chatbot trích dẫn."
+            >
+              <Select
+                allowClear
+                showSearch
+                optionFilterProp="label"
+                placeholder="Chọn văn bản quy chế đang áp dụng cần thay thế (nếu có)"
+                options={policies
+                  .filter((p) => p.active && (p.documentType || 'POLICY') !== 'ANNOUNCEMENT')
+                  .map((p) => ({
+                    value: p.id,
+                    label: `${p.title} (${getPolicyCategoryLabel(p.category)})`,
+                  }))}
+              />
+            </Form.Item>
+          )}
+
+          <div className="mb-4 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+            Văn bản này phục vụ công bố nội quy &amp; Chatbot tra cứu; để đổi số liệu tính công/lương khác vui lòng cập nhật tại Cấu hình hệ thống / Lương &amp; Chế độ.
+          </div>
+
           <Form.Item name="summary" label="Tóm tắt ngắn gọn">
             <Input.TextArea
               rows={2}
@@ -1008,502 +874,60 @@ export const EmployeePolicies = () => {
             />
           </Form.Item>
 
-          <div className="flex items-center justify-between mb-1">
-            <span className="font-semibold text-slate-700 text-sm">
-              <span className="text-rose-500 mr-1">*</span>Nội dung chi tiết quy chế:
-            </span>
-            <Button
-              type="dashed"
-              size="small"
-              icon={<Sparkles size={14} className="text-indigo-600" />}
-              loading={scanningText}
-              onClick={handleScanText}
-              className="border-indigo-300 text-indigo-700 hover:text-indigo-800 hover:border-indigo-500 text-xs"
-            >
-              AI Quét tham số từ văn bản
-            </Button>
-          </div>
           <Form.Item
             name="content"
-            noStyle
-            rules={[{ required: true, whitespace: true, message: 'Nội dung quy chế không được để trống.' }]}
+            label={isAnnouncementModal ? 'Nội dung chi tiết thông báo' : 'Nội dung chi tiết quy chế'}
+            rules={[{ required: true, whitespace: true, message: 'Nội dung văn bản không được để trống.' }]}
+            extra="Nội dung này được lập chỉ mục để trả lời thắc mắc của nhân viên qua AI Chatbot."
           >
             <Input.TextArea
               rows={7}
-              placeholder="Nhập hoặc dán nội dung chi tiết quy chế tại đây, hoặc tải tệp PDF/Word ở trên để tự động điền..."
+              placeholder="Nhập hoặc dán nội dung chi tiết tại đây, hoặc tải tệp PDF/Word ở trên để tự động điền..."
             />
           </Form.Item>
-          <div className="text-[11px] text-slate-400 mt-1 mb-3">
-            Nội dung này được dùng để huấn luyện và trả lời thắc mắc của nhân viên qua AI Chatbot.
-          </div>
 
-          {/* Thanh nút khai báo thủ công */}
-          {(reviewedHolidays.length === 0 || reviewedRolePolicies.length === 0) && (
-            <div className="flex flex-wrap items-center gap-2 my-3">
-              {reviewedHolidays.length === 0 && (
-                <Button
-                  size="small"
-                  type="dashed"
-                  icon={<Plus size={13} />}
-                  onClick={() => {
-                    setReviewedHolidays([
-                      {
-                        holidayName: form.getFieldValue('title') || 'Nghỉ lễ theo thông báo',
-                        startDate: dayjs().format('YYYY-MM-DD'),
-                        endDate: dayjs().format('YYYY-MM-DD'),
-                        payMultiplier: 3.0,
-                      },
-                    ]);
-                    setSyncHolidays(true);
-                  }}
-                >
-                  Khai báo lịch nghỉ lễ
-                </Button>
-              )}
-              {reviewedRolePolicies.length === 0 && (
-                <Button
-                  size="small"
-                  type="dashed"
-                  icon={<Sliders size={13} />}
-                  onClick={() => {
-                    setReviewedRolePolicies([buildEmptyRolePolicyRow()]);
-                    setSyncRolePolicies(true);
-                    if (!form.getFieldValue('category')) {
-                      form.setFieldValue('category', 'TIỀN LƯƠNG');
-                    }
-                  }}
-                >
-                  Khai báo / sửa khung lương &amp; phụ cấp
-                </Button>
-              )}
-            </div>
-          )}
-
-          {/* Khối 1: Chỉ hiển thị những tham số chấm công/chế tài THỰC SỰ thay đổi trong văn bản */}
-          {((extractedInfo && (extractedInfo.isGraceDoc || extractedInfo.isPenaltyDoc || extractedInfo.isWorkHoursDoc || extractedInfo.isOtRateDoc))
-            || editing?.gracePeriodMinutes != null
-            || editing?.penaltyAmount != null
-            || editing?.standardWorkHours != null
-            || editing?.otRateNormal != null) && (
-            <div className="my-4 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 shadow-sm">
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2">
-                  <Sparkles size={16} className="text-indigo-600" />
-                  <Text strong className="text-slate-800 text-sm">
-                    Thay đổi cấu hình chấm công & lương phát hiện từ văn bản
-                  </Text>
-                </div>
-                <Tag color="blue" className="text-xs mr-0">
-                  AI Đề xuất
-                </Tag>
+          {/* MODE POLICY + CHẤM CÔNG: 2 tham số system_metadata */}
+          {!isAnnouncementModal && selectedCategory === 'CHẤM CÔNG' && (
+            <div className="my-4 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-3">
+              <div className="flex items-center gap-2">
+                <Sliders size={15} className="text-indigo-600" />
+                <Text strong className="text-slate-800 text-sm">
+                  Tham số vận hành chấm công (tùy chọn đồng bộ)
+                </Text>
               </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-3">
-                {(extractedInfo?.isGraceDoc || editing?.gracePeriodMinutes != null) && (
-                  <div>
-                    <Text type="secondary" className="text-xs block mb-1.5">
-                      Thời gian linh hoạt đầu giờ
-                    </Text>
-                    <Form.Item name="gracePeriodMinutes" noStyle>
-                      <InputNumber
-                        placeholder="Nhập số phút"
-                        addonAfter="phút"
-                        min={0}
-                        max={120}
-                        className="w-full"
-                      />
-                    </Form.Item>
-                  </div>
-                )}
-                {(extractedInfo?.isPenaltyDoc || editing?.penaltyAmount != null) && (
-                  <div>
-                    <Text type="secondary" className="text-xs block mb-1.5">
-                      Mức phạt đi muộn
-                    </Text>
-                    <Form.Item name="penaltyAmount" noStyle>
-                      <InputNumber
-                        placeholder="Nhập mức phạt"
-                        addonAfter="VNĐ"
-                        min={0}
-                        step={10000}
-                        formatter={(value) => `${value}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
-                        parser={(value) => value.replace(/\$\s?|(,*)/g, '')}
-                        className="w-full"
-                      />
-                    </Form.Item>
-                  </div>
-                )}
-                {(extractedInfo?.isWorkHoursDoc || editing?.standardWorkHours != null) && (
-                  <div>
-                    <Text type="secondary" className="text-xs block mb-1.5">
-                      Giờ làm việc chuẩn mỗi ngày
-                    </Text>
-                    <Form.Item name="standardWorkHours" noStyle>
-                      <InputNumber
-                        placeholder="Nhập số giờ"
-                        addonAfter="giờ/ngày"
-                        min={1}
-                        max={24}
-                        step={0.5}
-                        className="w-full"
-                      />
-                    </Form.Item>
-                  </div>
-                )}
-                {(extractedInfo?.isOtRateDoc || editing?.otRateNormal != null) && (
-                  <div>
-                    <Text type="secondary" className="text-xs block mb-1.5">
-                      Hệ số tăng ca ngày thường
-                    </Text>
-                    <Form.Item name="otRateNormal" noStyle>
-                      <InputNumber
-                        placeholder="Nhập hệ số"
-                        addonAfter="x"
-                        min={1}
-                        max={5}
-                        step={0.1}
-                        className="w-full"
-                      />
-                    </Form.Item>
-                  </div>
-                )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Form.Item name="gracePeriodMinutes" label="Phút ân hạn đi muộn" className="!mb-0">
+                  <InputNumber style={{ width: '100%' }} min={0} max={120} addonAfter="phút" placeholder="VD: 15" />
+                </Form.Item>
+                <Form.Item name="standardWorkHours" label="Giờ chuẩn/ngày" className="!mb-0">
+                  <InputNumber style={{ width: '100%' }} min={1} max={24} step={0.5} addonAfter="giờ/ngày" placeholder="VD: 8" />
+                </Form.Item>
               </div>
-
-              <div className="pt-2 border-t border-indigo-100 flex items-start gap-3">
+              <div className="pt-2 border-t border-indigo-100 space-y-2">
                 <Form.Item name="syncOperationalParameters" valuePropName="checked" noStyle>
-                  <Checkbox className="mt-0.5">
+                  <Checkbox>
                     <span className="font-semibold text-slate-800 text-xs">
-                      Áp dụng các thay đổi này vào cấu hình chấm công & tính lương của hệ thống
+                      Xác nhận đồng bộ sang Cấu hình hệ thống
                     </span>
                   </Checkbox>
                 </Form.Item>
-              </div>
-              <p className="text-[11px] text-slate-500 mt-1 pl-6 mb-0">
-                Nếu không tích chọn, các giá trị trên chỉ lưu tham khảo theo văn bản và không thay đổi cấu hình hiện hành.
-              </p>
-            </div>
-          )}
-
-          {/* Khối 2: Lịch nghỉ Lễ / Tết hưởng nguyên lương (chỉ hiện khi có dữ liệu) */}
-          {reviewedHolidays.length > 0 && (
-            <div className="my-4 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-sm">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                <div className="flex items-center gap-2">
-                  <Sparkles size={16} className="text-emerald-600" />
-                  <Text strong className="text-slate-800 text-sm">
-                    Lịch nghỉ Lễ / Tết hưởng nguyên lương
-                  </Text>
-                </div>
-                <Button
-                  size="small"
-                  icon={<Plus size={13} />}
-                  onClick={() => {
-                    setReviewedHolidays((prev) => [
-                      ...prev,
-                      {
-                        holidayName: form.getFieldValue('title') || 'Nghỉ lễ theo thông báo',
-                        startDate: dayjs().format('YYYY-MM-DD'),
-                        endDate: dayjs().format('YYYY-MM-DD'),
-                        payMultiplier: 3.0,
-                      },
-                    ]);
-                    setSyncHolidays(true);
-                  }}
-                >
-                  Thêm kỳ nghỉ
-                </Button>
-              </div>
-
-              <div className="hidden sm:grid sm:grid-cols-12 gap-2 px-2 pb-1 text-[11px] font-medium text-slate-500">
-                <div className="sm:col-span-4">Tên kỳ nghỉ lễ</div>
-                <div className="sm:col-span-3">Từ ngày</div>
-                <div className="sm:col-span-3">Đến ngày</div>
-                <div className="sm:col-span-2">Hệ số lương</div>
-              </div>
-
-              <div className="space-y-2 mb-3">
-                {reviewedHolidays.map((item, idx) => (
-                  <div
-                    key={`hol-${idx}`}
-                    className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white p-2 rounded-lg border border-emerald-100"
-                  >
-                    <div className="sm:col-span-4">
-                      <Input
-                        size="small"
-                        value={item.holidayName}
-                        placeholder="Tên kỳ nghỉ lễ"
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setReviewedHolidays((prev) => prev.map((row, i) => (i === idx ? { ...row, holidayName: val } : row)));
-                        }}
-                      />
-                    </div>
-                    <div className="sm:col-span-3">
-                      <DatePicker
-                        size="small"
-                        className="w-full"
-                        format="DD/MM/YYYY"
-                        placeholder="Từ ngày"
-                        value={item.startDate ? dayjs(item.startDate) : null}
-                        onChange={(d) => {
-                          const str = d ? d.format('YYYY-MM-DD') : null;
-                          setReviewedHolidays((prev) => prev.map((row, i) => (i === idx ? { ...row, startDate: str, endDate: row.endDate || str } : row)));
-                        }}
-                      />
-                    </div>
-                    <div className="sm:col-span-3">
-                      <DatePicker
-                        size="small"
-                        className="w-full"
-                        format="DD/MM/YYYY"
-                        placeholder="Đến ngày"
-                        value={item.endDate ? dayjs(item.endDate) : null}
-                        onChange={(d) => {
-                          const str = d ? d.format('YYYY-MM-DD') : null;
-                          setReviewedHolidays((prev) => prev.map((row, i) => (i === idx ? { ...row, endDate: str } : row)));
-                        }}
-                      />
-                    </div>
-                    <div className="sm:col-span-2 flex items-center gap-1">
-                      <InputNumber
-                        size="small"
-                        min={1}
-                        max={5}
-                        step={0.5}
-                        value={item.payMultiplier ?? 3.0}
-                        className="w-full"
-                        onChange={(val) => {
-                          setReviewedHolidays((prev) => prev.map((row, i) => (i === idx ? { ...row, payMultiplier: val } : row)));
-                        }}
-                      />
-                      <Button
-                        size="small"
-                        type="text"
-                        danger
-                        icon={<Trash2 size={14} />}
-                        onClick={() => {
-                          const next = reviewedHolidays.filter((_, i) => i !== idx);
-                          setReviewedHolidays(next);
-                          if (next.length === 0) setSyncHolidays(false);
-                        }}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="pt-2 border-t border-emerald-100">
-                <Checkbox checked={syncHolidays} onChange={(e) => setSyncHolidays(e.target.checked)}>
-                  <span className="font-semibold text-slate-800 text-xs">
-                    Cập nhật vào Lịch nghỉ lễ toàn công ty & tự động hoàn phép năm nếu có đơn cũ trùng ngày
-                  </span>
-                </Checkbox>
+                {watchSyncOperational && (
+                  <p className="mb-0 rounded-lg border border-amber-200 bg-amber-50/90 px-2.5 py-1.5 text-xs text-amber-900">
+                    Lưu ý trách nhiệm: Lưu Quy chế sẽ cập nhật trực tiếp tham số vận hành thực tế (<code>system_metadata</code>) áp dụng cho chấm công, tính công/lương &amp; Chatbot, và được ghi nhật ký kiểm toán (<code>audit_logs</code>).
+                  </p>
+                )}
               </div>
             </div>
           )}
 
-          {reviewedRolePolicies.length > 0 && (
-            <div className="my-4 rounded-xl border border-amber-200 bg-amber-50/40 p-4 shadow-sm space-y-3">
+          {/* MODE POLICY + LÀM THÊM GIỜ (OT): Hệ số tăng ca */}
+          {!isAnnouncementModal && selectedCategory === 'LÀM THÊM GIỜ (OT)' && (
+            <div className="my-4 rounded-xl border border-violet-200 bg-violet-50/40 p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <Sliders size={16} className="text-amber-700" />
+                  <Sliders size={15} className="text-violet-700" />
                   <Text strong className="text-slate-800 text-sm">
-                    Khung lương tham khảo &amp; Phụ cấp theo Vai trò hệ thống
-                  </Text>
-                </div>
-                <Space size="small" wrap>
-                  <Button size="small" onClick={syncRolePolicyTableIntoContent}>
-                    Chèn vào nội dung (Chatbot)
-                  </Button>
-                  <Button
-                    size="small"
-                    icon={<Plus size={13} />}
-                    onClick={() => {
-                      setReviewedRolePolicies((prev) => [...prev, buildEmptyRolePolicyRow()]);
-                      setSyncRolePolicies(true);
-                    }}
-                  >
-                    Thêm vai trò
-                  </Button>
-                </Space>
-              </div>
-
-              <Alert
-                type="info"
-                showIcon
-                message="Quy chế mới chỉ áp dụng từ ngày hiệu lực trở đi; không làm thay đổi mức lương hợp đồng đã phê duyệt hoặc đã nhận của nhân viên cũ."
-                className="text-xs"
-              />
-
-              <div className="space-y-2.5">
-                {reviewedRolePolicies.map((item, idx) => {
-                  const selectedRoleKey = item.roleId ? `${item.roleId}|${item.roleLevel ?? 0}` : undefined;
-                  return (
-                    <div
-                      key={`rp-edit-${idx}`}
-                      className="bg-white p-3 rounded-lg border border-amber-100 space-y-2"
-                    >
-                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-                        <div className="sm:col-span-5">
-                          <span className="text-[11px] text-slate-500 block mb-0.5">Vai trò hệ thống</span>
-                          <Select
-                            size="small"
-                            className="w-full"
-                            placeholder="Chọn vai trò"
-                            value={selectedRoleKey}
-                            options={roleOptions.map((opt) => ({
-                              value: `${opt.roleId}|${opt.roleLevel}`,
-                              label: opt.displayName,
-                            }))}
-                            onChange={(val) => {
-                              const [rId, rLvl] = String(val).split('|');
-                              const chosen = roleOptions.find(
-                                (o) => o.roleId === Number(rId) && Number(o.roleLevel) === Number(rLvl)
-                              );
-                              setReviewedRolePolicies((prev) =>
-                                prev.map((row, i) =>
-                                  i === idx
-                                    ? {
-                                        ...row,
-                                        roleId: chosen?.roleId ?? Number(rId),
-                                        roleCode: chosen?.roleCode ?? row.roleCode,
-                                        roleName: chosen?.roleName ?? row.roleName,
-                                        roleLevel: chosen?.roleLevel ?? Number(rLvl),
-                                      }
-                                    : row
-                                )
-                              );
-                            }}
-                          />
-                        </div>
-                        <div className="sm:col-span-3">
-                          <span className="text-[11px] text-slate-500 block mb-0.5">Miền áp dụng</span>
-                          <Select
-                            size="small"
-                            className="w-full"
-                            value={item.domain || 'ALL'}
-                            options={ALLOWANCE_DOMAIN_OPTIONS}
-                            onChange={(val) =>
-                              setReviewedRolePolicies((prev) =>
-                                prev.map((row, i) => (i === idx ? { ...row, domain: val } : row))
-                              )
-                            }
-                          />
-                        </div>
-                        <div className="sm:col-span-3">
-                          <span className="text-[11px] text-slate-500 block mb-0.5">Số quyết định</span>
-                          <Input
-                            size="small"
-                            value={item.decisionReference}
-                            placeholder="VD: QD-2027-01"
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setReviewedRolePolicies((prev) =>
-                                prev.map((row, i) => (i === idx ? { ...row, decisionReference: val } : row))
-                              );
-                            }}
-                          />
-                        </div>
-                        <div className="sm:col-span-1 flex justify-end pt-4">
-                          <Button
-                            size="small"
-                            type="text"
-                            danger
-                            icon={<Trash2 size={14} />}
-                            onClick={() => {
-                              const next = reviewedRolePolicies.filter((_, i) => i !== idx);
-                              setReviewedRolePolicies(next);
-                              if (next.length === 0) setSyncRolePolicies(false);
-                            }}
-                          />
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                        <div>
-                          <span className="text-[11px] text-slate-500 block mb-0.5">Lương tối thiểu (đ)</span>
-                          <InputNumber
-                            size="small"
-                            className="w-full"
-                            min={0}
-                            precision={0}
-                            value={item.minBaseSalary}
-                            onChange={(val) =>
-                              setReviewedRolePolicies((prev) =>
-                                prev.map((row, i) => (i === idx ? { ...row, minBaseSalary: val } : row))
-                              )
-                            }
-                          />
-                        </div>
-                        <div>
-                          <span className="text-[11px] text-slate-500 block mb-0.5">Lương chuẩn (đ)</span>
-                          <InputNumber
-                            size="small"
-                            className="w-full"
-                            min={0}
-                            precision={0}
-                            value={item.referenceBaseSalary}
-                            onChange={(val) =>
-                              setReviewedRolePolicies((prev) =>
-                                prev.map((row, i) => (i === idx ? { ...row, referenceBaseSalary: val } : row))
-                              )
-                            }
-                          />
-                        </div>
-                        <div>
-                          <span className="text-[11px] text-slate-500 block mb-0.5">Lương tối đa (đ)</span>
-                          <InputNumber
-                            size="small"
-                            className="w-full"
-                            min={0}
-                            precision={0}
-                            value={item.maxBaseSalary}
-                            onChange={(val) =>
-                              setReviewedRolePolicies((prev) =>
-                                prev.map((row, i) => (i === idx ? { ...row, maxBaseSalary: val } : row))
-                              )
-                            }
-                          />
-                        </div>
-                        <div>
-                          <span className="text-[11px] text-slate-500 block mb-0.5">Phụ cấp/tháng (đ)</span>
-                          <InputNumber
-                            size="small"
-                            className="w-full"
-                            min={0}
-                            precision={0}
-                            value={item.monthlyAllowance}
-                            onChange={(val) =>
-                              setReviewedRolePolicies((prev) =>
-                                prev.map((row, i) => (i === idx ? { ...row, monthlyAllowance: val ?? 0 } : row))
-                              )
-                            }
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="pt-2 border-t border-amber-200">
-                <Checkbox checked={syncRolePolicies} onChange={(e) => setSyncRolePolicies(e.target.checked)}>
-                  <span className="font-semibold text-slate-800 text-xs">
-                    Đồng bộ vào Chính sách khung lương &amp; phụ cấp hệ thống (theo ngày hiệu lực)
-                  </span>
-                </Checkbox>
-              </div>
-            </div>
-          )}
-
-          {/* Khối 4: Chính sách hệ số tăng ca gắn trực tiếp với Quy chế */}
-          {(reviewedOvertimeRates.length > 0 || editing || ['CHẤM CÔNG', 'TIỀN LƯƠNG'].includes(selectedCategory)) && (
-            <div className="my-4 rounded-xl border border-violet-200 bg-violet-50/40 p-4 shadow-sm space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Sliders size={16} className="text-violet-700" />
-                  <Text strong className="text-slate-800 text-sm">
-                    Hệ số tăng ca áp dụng theo Quy chế (Ban ngày / Ban đêm)
+                    Hệ số tăng ca áp dụng theo Quy chế
                   </Text>
                 </div>
                 <Button
@@ -1562,7 +986,7 @@ export const EmployeePolicies = () => {
                       <div className="sm:col-span-4 flex items-center gap-1">
                         <InputNumber
                           size="small"
-                          className="w-full"
+                          style={{ width: '100%' }}
                           min={minFloorForOtDayType(item.dayType)}
                           max={10}
                           step={0.1}
@@ -1583,6 +1007,7 @@ export const EmployeePolicies = () => {
                           onClick={() => {
                             const next = reviewedOvertimeRates.filter((_, i) => i !== idx);
                             setReviewedOvertimeRates(next);
+                            if (next.length === 0) setSyncOvertimeRates(false);
                           }}
                         />
                       </div>
@@ -1591,10 +1016,230 @@ export const EmployeePolicies = () => {
                 </div>
               )}
 
-              <div className="pt-2 border-t border-violet-200">
+              <div className="pt-2 border-t border-violet-200 space-y-2">
                 <Checkbox checked={syncOvertimeRates} onChange={(e) => setSyncOvertimeRates(e.target.checked)}>
                   <span className="font-semibold text-slate-800 text-xs">
-                    Đồng bộ hệ số tăng ca sang bảng tính công, tính lương &amp; Cấu hình hệ thống
+                    Đồng bộ sang bảng Hệ số tăng ca
+                  </span>
+                </Checkbox>
+                {syncOvertimeRates && (
+                  <p className="mb-0 rounded-lg border border-amber-200 bg-amber-50/90 px-2.5 py-1.5 text-xs text-amber-900">
+                    Lưu ý trách nhiệm: Lưu Quy chế sẽ cập nhật trực tiếp bảng hệ số tăng ca thực tế (<code>overtime_policies</code>) áp dụng cho tính lương OT &amp; Chatbot, và được ghi nhật ký kiểm toán (<code>audit_logs</code>).
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* MODE ANNOUNCEMENT + LICH_NGHI_LE: Ngày nghỉ lễ */}
+          {isAnnouncementModal && selectedCategory === 'LICH_NGHI_LE' && (
+            <div className="my-4 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <FileText size={15} className="text-emerald-600" />
+                  <Text strong className="text-slate-800 text-sm">
+                    Khai báo Ngày nghỉ lễ (tùy chọn đồng bộ)
+                  </Text>
+                </div>
+                <Button
+                  size="small"
+                  icon={<Plus size={13} />}
+                  onClick={() => {
+                    setReviewedHolidays((prev) => [
+                      ...prev,
+                      {
+                        holidayName: form.getFieldValue('title') || 'Nghỉ lễ theo thông báo',
+                        startDate: dayjs().format('YYYY-MM-DD'),
+                        endDate: dayjs().format('YYYY-MM-DD'),
+                        payMultiplier: 3.0,
+                      },
+                    ]);
+                    setSyncHolidays(true);
+                  }}
+                >
+                  Thêm kỳ nghỉ
+                </Button>
+              </div>
+
+              {reviewedHolidays.length > 0 && (
+                <div className="space-y-2">
+                  {reviewedHolidays.map((item, idx) => (
+                    <div
+                      key={`hol-${idx}`}
+                      className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white p-2 rounded-lg border border-emerald-100"
+                    >
+                      <div className="sm:col-span-4">
+                        <Input
+                          size="small"
+                          value={item.holidayName}
+                          placeholder="Tên kỳ nghỉ lễ"
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setReviewedHolidays((prev) => prev.map((row, i) => (i === idx ? { ...row, holidayName: val } : row)));
+                          }}
+                        />
+                      </div>
+                      <div className="sm:col-span-3">
+                        <DatePicker
+                          size="small"
+                          style={{ width: '100%' }}
+                          format="DD/MM/YYYY"
+                          placeholder="Từ ngày"
+                          value={item.startDate ? dayjs(item.startDate) : null}
+                          onChange={(d) => {
+                            const str = d ? d.format('YYYY-MM-DD') : null;
+                            setReviewedHolidays((prev) => prev.map((row, i) => (i === idx ? { ...row, startDate: str, endDate: row.endDate || str } : row)));
+                          }}
+                        />
+                      </div>
+                      <div className="sm:col-span-3">
+                        <DatePicker
+                          size="small"
+                          style={{ width: '100%' }}
+                          format="DD/MM/YYYY"
+                          placeholder="Đến ngày"
+                          value={item.endDate ? dayjs(item.endDate) : null}
+                          onChange={(d) => {
+                            const str = d ? d.format('YYYY-MM-DD') : null;
+                            setReviewedHolidays((prev) => prev.map((row, i) => (i === idx ? { ...row, endDate: str } : row)));
+                          }}
+                        />
+                      </div>
+                      <div className="sm:col-span-2 flex items-center gap-1">
+                        <InputNumber
+                          size="small"
+                          min={1}
+                          max={5}
+                          step={0.5}
+                          value={item.payMultiplier ?? 3.0}
+                          style={{ width: '100%' }}
+                          onChange={(val) => {
+                            setReviewedHolidays((prev) => prev.map((row, i) => (i === idx ? { ...row, payMultiplier: val } : row)));
+                          }}
+                        />
+                        <Button
+                          size="small"
+                          type="text"
+                          danger
+                          icon={<Trash2 size={14} />}
+                          onClick={() => {
+                            const next = reviewedHolidays.filter((_, i) => i !== idx);
+                            setReviewedHolidays(next);
+                            if (next.length === 0) setSyncHolidays(false);
+                          }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="pt-2 border-t border-emerald-100">
+                <Checkbox checked={syncHolidays} onChange={(e) => setSyncHolidays(e.target.checked)}>
+                  <span className="font-semibold text-slate-800 text-xs">
+                    Đồng bộ vào Lịch nghỉ lễ toàn công ty
+                  </span>
+                </Checkbox>
+              </div>
+            </div>
+          )}
+
+          {/* MODE ANNOUNCEMENT + DOI_LICH_LAM: Ngày làm bù / Nghỉ hoán đổi */}
+          {isAnnouncementModal && selectedCategory === 'DOI_LICH_LAM' && (
+            <div className="my-4 rounded-xl border border-amber-200 bg-amber-50/40 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <FileText size={15} className="text-amber-700" />
+                  <Text strong className="text-slate-800 text-sm">
+                    Khai báo Ngày làm bù / Nghỉ hoán đổi (tùy chọn đồng bộ)
+                  </Text>
+                </div>
+                <Button
+                  size="small"
+                  icon={<Plus size={13} />}
+                  onClick={() => {
+                    setReviewedOverrides((prev) => [
+                      ...prev,
+                      {
+                        workDate: dayjs().format('YYYY-MM-DD'),
+                        isWorkingDay: true,
+                        reason: form.getFieldValue('title') || 'Đi làm bù theo thông báo',
+                      },
+                    ]);
+                    setSyncOverrides(true);
+                  }}
+                >
+                  Thêm ngày đổi lịch
+                </Button>
+              </div>
+
+              {reviewedOverrides.length > 0 && (
+                <div className="space-y-2">
+                  {reviewedOverrides.map((item, idx) => (
+                    <div
+                      key={`ov-${idx}`}
+                      className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white p-2 rounded-lg border border-amber-100"
+                    >
+                      <div className="sm:col-span-3">
+                        <DatePicker
+                          size="small"
+                          style={{ width: '100%' }}
+                          format="DD/MM/YYYY"
+                          placeholder="Chọn ngày"
+                          value={item.workDate ? dayjs(item.workDate) : null}
+                          onChange={(d) => {
+                            const str = d ? d.format('YYYY-MM-DD') : null;
+                            setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, workDate: str } : row)));
+                          }}
+                        />
+                      </div>
+                      <div className="sm:col-span-3">
+                        <Select
+                          size="small"
+                          className="w-full"
+                          value={item.isWorkingDay !== false}
+                          options={[
+                            { value: true, label: 'Đi làm bù' },
+                            { value: false, label: 'Nghỉ hoán đổi' },
+                          ]}
+                          onChange={(val) => {
+                            setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, isWorkingDay: val } : row)));
+                          }}
+                        />
+                      </div>
+                      <div className="sm:col-span-5">
+                        <Input
+                          size="small"
+                          value={item.reason}
+                          placeholder="Lý do đổi lịch"
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, reason: val } : row)));
+                          }}
+                        />
+                      </div>
+                      <div className="sm:col-span-1 flex justify-end">
+                        <Button
+                          size="small"
+                          type="text"
+                          danger
+                          icon={<Trash2 size={14} />}
+                          onClick={() => {
+                            const next = reviewedOverrides.filter((_, i) => i !== idx);
+                            setReviewedOverrides(next);
+                            if (next.length === 0) setSyncOverrides(false);
+                          }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="pt-2 border-t border-amber-100">
+                <Checkbox checked={syncOverrides} onChange={(e) => setSyncOverrides(e.target.checked)}>
+                  <span className="font-semibold text-slate-800 text-xs">
+                    Đồng bộ vào bảng Ngày làm bù / Nghỉ hoán đổi
                   </span>
                 </Checkbox>
               </div>
@@ -1606,7 +1251,7 @@ export const EmployeePolicies = () => {
               <Form.Item
                 name="requiredPermission"
                 label="Quyền cần có để xem"
-                rules={[{ required: true, message: 'Chọn quyền được phép xem chính sách này.' }]}
+                rules={[{ required: true, message: 'Chọn quyền được phép xem văn bản này.' }]}
                 className="!mb-2"
               >
                 <Select
@@ -1640,10 +1285,10 @@ export const EmployeePolicies = () => {
 
           <div className="grid gap-4 sm:grid-cols-3 items-center">
             <Form.Item name="effectiveFrom" label="Có hiệu lực từ" className="!mb-0">
-              <DatePicker className="w-full" format="DD/MM/YYYY" placeholder="Chọn ngày" />
+              <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" placeholder="Chọn ngày" />
             </Form.Item>
             <Form.Item name="effectiveTo" label="Có hiệu lực đến" className="!mb-0">
-              <DatePicker className="w-full" format="DD/MM/YYYY" placeholder="Không thời hạn" />
+              <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" placeholder="Không thời hạn" />
             </Form.Item>
             <Form.Item
               name="active"

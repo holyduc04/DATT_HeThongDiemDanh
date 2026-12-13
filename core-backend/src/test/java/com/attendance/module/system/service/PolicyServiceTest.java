@@ -210,19 +210,22 @@ class PolicyServiceTest {
     }
 
     @Test
-    void createPolicyWithSyncOperationalParametersUpdatesSystemMetadata() {
+    void createPolicyWithSyncOperationalParametersUpdatesOnlySafeMetadataAndNeverPenalty() {
         User actor = new User();
         actor.setId(1L);
         when(authenticatedUserService.getCurrentUser()).thenReturn(actor);
         when(policyRepository.save(any(Policy.class))).thenAnswer(invocation -> {
             Policy p = invocation.getArgument(0);
-            p.setId(10L);
+            if (p.getId() == null) {
+                p.setId(10L);
+            }
             return p;
         });
 
         PolicyDTO.Request request = new PolicyDTO.Request();
         request.setTitle("Quy chế 2026");
         request.setCategory("CHẤM CÔNG");
+        request.setDocumentType(com.attendance.module.system.model.PolicyDocumentType.POLICY);
         request.setContent("Nội dung quy chế...");
         request.setVisibility(PolicyVisibility.PUBLIC);
         request.setSyncOperationalParameters(true);
@@ -234,10 +237,180 @@ class PolicyServiceTest {
         PolicyDTO.Response response = policyService.create(request);
 
         org.junit.jupiter.api.Assertions.assertNotNull(response);
-        org.mockito.Mockito.verify(systemMetadataService).updateConfigValue("attendance_grace_period_late_minutes", "10");
-        org.mockito.Mockito.verify(systemMetadataService).updateConfigValue("attendance_penalty_per_incident", "100000");
-        org.mockito.Mockito.verify(systemMetadataService).updateConfigValue("attendance_standard_work_hours_per_day", "8.0");
-        org.mockito.Mockito.verify(systemMetadataService).updateConfigValue("payroll_ot_rate_normal", "1.5");
+        assertEquals(com.attendance.module.system.model.PolicyDocumentType.POLICY, response.getDocumentType());
+        org.mockito.Mockito.verify(systemMetadataService)
+                .updateConfigValue("attendance_grace_period_late_minutes", "10", 10L, "Quy chế 2026");
+        org.mockito.Mockito.verify(systemMetadataService)
+                .updateConfigValue("attendance_standard_work_hours_per_day", "8.0", 10L, "Quy chế 2026");
+        org.mockito.Mockito.verify(systemMetadataService, org.mockito.Mockito.never())
+                .updateConfigValue(org.mockito.ArgumentMatchers.eq("attendance_penalty_per_incident"), anyString(), any(), any());
+        org.mockito.Mockito.verify(systemMetadataService, org.mockito.Mockito.never())
+                .updateConfigValue(org.mockito.ArgumentMatchers.eq("payroll_ot_rate_normal"), anyString(), any(), any());
+    }
+
+    @Test
+    void createAnnouncementNeverWritesSystemMetadataAndOnlySyncsSchedule() {
+        User actor = new User();
+        actor.setId(1L);
+        when(authenticatedUserService.getCurrentUser()).thenReturn(actor);
+        when(policyRepository.save(any(Policy.class))).thenAnswer(invocation -> {
+            Policy p = invocation.getArgument(0);
+            if (p.getId() == null) {
+                p.setId(12L);
+            }
+            return p;
+        });
+        var holidayService = mock(com.attendance.module.leave.service.PublicHolidayService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(policyService, "publicHolidayService", holidayService);
+
+        PolicyDTO.Request request = new PolicyDTO.Request();
+        request.setTitle("Thông báo nghỉ lễ Quốc khánh");
+        request.setCategory("LICH_NGHI_LE");
+        request.setDocumentType(com.attendance.module.system.model.PolicyDocumentType.ANNOUNCEMENT);
+        request.setContent("Nghỉ ngày 02/09");
+        request.setVisibility(PolicyVisibility.PUBLIC);
+        request.setSyncOperationalParameters(true);
+        request.setGracePeriodMinutes(30);
+        request.setSyncHolidays(true);
+        PolicyDTO.HolidayItem h = new PolicyDTO.HolidayItem();
+        h.setHolidayName("Quốc khánh");
+        h.setStartDate(java.time.LocalDate.of(2026, 9, 2));
+        h.setEndDate(java.time.LocalDate.of(2026, 9, 2));
+        request.setHolidays(List.of(h));
+
+        PolicyDTO.Response response = policyService.create(request);
+
+        assertEquals(com.attendance.module.system.model.PolicyDocumentType.ANNOUNCEMENT, response.getDocumentType());
+        org.mockito.Mockito.verify(systemMetadataService, org.mockito.Mockito.never())
+                .updateConfigValue(anyString(), anyString());
+        org.mockito.Mockito.verify(holidayService)
+                .syncReviewedHolidays(org.mockito.ArgumentMatchers.eq(12L), org.mockito.ArgumentMatchers.eq(true), any());
+    }
+
+    @Test
+    void createPolicyWithReplacesPolicyIdDeactivatesOldPolicyWithoutDeletingHistoricalEffects() {
+        User actor = new User();
+        actor.setId(1L);
+        when(authenticatedUserService.getCurrentUser()).thenReturn(actor);
+        var holidayService = mock(com.attendance.module.leave.service.PublicHolidayService.class);
+        var overtimeService = mock(com.attendance.module.leave.service.OvertimePolicyService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(policyService, "publicHolidayService", holidayService);
+        org.springframework.test.util.ReflectionTestUtils.setField(policyService, "overtimePolicyService", overtimeService);
+
+        Policy oldPolicy = policy(4L, PolicyVisibility.PUBLIC, null, null);
+        when(policyRepository.findById(4L)).thenReturn(java.util.Optional.of(oldPolicy));
+        when(policyRepository.save(any(Policy.class))).thenAnswer(invocation -> {
+            Policy p = invocation.getArgument(0);
+            if (p.getId() == null) {
+                p.setId(15L);
+            }
+            return p;
+        });
+
+        PolicyDTO.Request request = new PolicyDTO.Request();
+        request.setTitle("Quy chế Chấm công 2026 (Bản mới)");
+        request.setCategory("CHẤM CÔNG");
+        request.setDocumentType(com.attendance.module.system.model.PolicyDocumentType.POLICY);
+        request.setContent("Nội dung bản mới...");
+        request.setVisibility(PolicyVisibility.PUBLIC);
+        request.setReplacesPolicyId(4L);
+
+        PolicyDTO.Response response = policyService.create(request);
+
+        assertEquals(15L, response.getId());
+        org.junit.jupiter.api.Assertions.assertFalse(oldPolicy.getIsActive());
+        org.mockito.Mockito.verify(policyEmbeddingService).indexPolicy(oldPolicy);
+        org.mockito.Mockito.verify(holidayService, org.mockito.Mockito.never()).removeBySourcePolicyId(anyLong());
+        org.mockito.Mockito.verify(overtimeService, org.mockito.Mockito.never()).deactivateBySourcePolicy(anyLong());
+        org.mockito.Mockito.verify(auditLogService).record(
+                org.mockito.ArgumentMatchers.eq("REPLACE_POLICY"),
+                org.mockito.ArgumentMatchers.eq("Policy"),
+                org.mockito.ArgumentMatchers.eq(4L),
+                org.mockito.ArgumentMatchers.eq(actor),
+                any(),
+                org.mockito.ArgumentMatchers.contains("replacedBy=15"));
+    }
+
+    @Test
+    void getLiveParametersReturnsSystemMetadataAdvancePolicyAndOtRates() {
+        when(systemMetadataService.getIntConfig("attendance_grace_period_late_minutes", 5)).thenReturn(15);
+        when(systemMetadataService.getDoubleConfig("attendance_standard_work_hours_per_day", 8.0)).thenReturn(8.0);
+
+        var advanceService = mock(com.attendance.module.payroll.service.SalaryAdvancePolicyService.class);
+        var overtimeService = mock(com.attendance.module.leave.service.OvertimePolicyService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(policyService, "salaryAdvancePolicyService", advanceService);
+        org.springframework.test.util.ReflectionTestUtils.setField(policyService, "overtimePolicyService", overtimeService);
+        java.time.LocalDate today = java.time.LocalDate.now();
+        when(advanceService.resolve(today.getMonthValue(), today.getYear()))
+                .thenReturn(new com.attendance.module.payroll.dto.SalaryAdvancePolicyResponse(
+                        1L, today.withDayOfMonth(1), null, 3000000L, 5000000L, "QĐ 12/2026", 1L));
+        when(overtimeService.list()).thenReturn(List.of(
+                new com.attendance.module.leave.service.OvertimePolicyService.Policy(
+                        1L, "WORKDAY", "DAY", new java.math.BigDecimal("1.50"), today.minusMonths(1), null, "OT", 1L, null),
+                new com.attendance.module.leave.service.OvertimePolicyService.Policy(
+                        2L, "REST_DAY", "DAY", new java.math.BigDecimal("2.00"), today.minusMonths(1), null, "OT", 1L, null),
+                new com.attendance.module.leave.service.OvertimePolicyService.Policy(
+                        3L, "HOLIDAY", "DAY", new java.math.BigDecimal("3.00"), today.minusMonths(1), null, "OT", 1L, null)
+        ));
+
+        PolicyDTO.LiveParametersResponse res = policyService.getLiveParameters();
+
+        assertEquals(15, res.getGracePeriodMinutes());
+        assertEquals(8.0, res.getStandardWorkHoursPerDay());
+        assertEquals(3000000L, res.getAdvanceMaxPerRequest());
+        assertEquals(5000000L, res.getAdvanceMaxPerMonth());
+        assertEquals("QĐ 12/2026", res.getAdvancePolicySourceNote());
+        assertEquals(new java.math.BigDecimal("1.50"), res.getOtWeekdayRate());
+        assertEquals(new java.math.BigDecimal("2.00"), res.getOtWeekendRate());
+        assertEquals(new java.math.BigDecimal("3.00"), res.getOtHolidayRate());
+        assertEquals(today.getMonthValue(), res.getMonth());
+        assertEquals(today.getYear(), res.getYear());
+    }
+
+    @Test
+    void policySearchToolFiltersByDocumentTypeAndExcludesExpiredAnnouncements() {
+        var searchTool = new com.attendance.module.chatbot.engine.tool.PolicySearchTool();
+        org.springframework.test.util.ReflectionTestUtils.setField(searchTool, "embeddingService", policyEmbeddingService);
+        org.springframework.test.util.ReflectionTestUtils.setField(searchTool, "policyRepository", policyRepository);
+        org.springframework.test.util.ReflectionTestUtils.setField(searchTool, "policyService", policyService);
+        when(systemMetadataService.getIntConfig("attendance_grace_period_late_minutes", 5)).thenReturn(15);
+        when(systemMetadataService.getDoubleConfig("attendance_standard_work_hours_per_day", 8.0)).thenReturn(8.0);
+
+        java.time.LocalDate today = java.time.LocalDate.of(2026, 12, 13);
+        Policy activePolicy = Policy.builder().id(1L).title("Quy chế chấm công").category("CHẤM CÔNG")
+                .documentType(com.attendance.module.system.model.PolicyDocumentType.POLICY)
+                .effectiveFrom(java.time.LocalDate.of(2026, 1, 1)).isActive(true).build();
+        Policy expiredAnn = Policy.builder().id(8L).title("Thông báo nghỉ lễ cũ").category("LICH_NGHI_LE")
+                .documentType(com.attendance.module.system.model.PolicyDocumentType.ANNOUNCEMENT)
+                .effectiveFrom(java.time.LocalDate.of(2026, 11, 1))
+                .effectiveTo(java.time.LocalDate.of(2026, 11, 30)).isActive(true).build();
+        Policy activeAnn = Policy.builder().id(9L).title("Thông báo nghỉ Tết Dương lịch").category("LICH_NGHI_LE")
+                .documentType(com.attendance.module.system.model.PolicyDocumentType.ANNOUNCEMENT)
+                .effectiveFrom(java.time.LocalDate.of(2026, 12, 1))
+                .effectiveTo(java.time.LocalDate.of(2027, 1, 5)).isActive(true).build();
+
+        when(policyEmbeddingService.searchRelevantChunks(anyString(), any(), org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyDouble()))
+                .thenReturn(List.of(
+                        new com.attendance.module.chatbot.service.PolicyEmbeddingService.ScoredChunk(11L, 1L, "Điều 1", "Chấm công", "Nội dung quy chế", 0.9),
+                        new com.attendance.module.chatbot.service.PolicyEmbeddingService.ScoredChunk(12L, 8L, "Mục 1", "Lễ cũ", "Nội dung cũ", 0.88),
+                        new com.attendance.module.chatbot.service.PolicyEmbeddingService.ScoredChunk(13L, 9L, "Mục 1", "Tết", "Nội dung Tết", 0.85)
+                ));
+        when(policyRepository.findAllById(any())).thenReturn(List.of(activePolicy, expiredAnn, activeAnn));
+
+        var ctx = new com.attendance.module.chatbot.engine.tool.ToolExecutionContext(
+                new User(), today, java.util.Set.of(1L, 8L, 9L), null, "lịch nghỉ");
+        String allOut = searchTool.execute(ctx, java.util.Map.of("query", "lịch nghỉ", "documentType", "ALL"));
+        org.junit.jupiter.api.Assertions.assertTrue(allOut.contains("[THÔNG SỐ ĐANG ÁP DỤNG THỰC TẾ TRONG HỆ THỐNG]"));
+        org.junit.jupiter.api.Assertions.assertTrue(allOut.contains("15 phút"));
+        org.junit.jupiter.api.Assertions.assertTrue(allOut.contains("[Quy chế] Quy chế chấm công"));
+        org.junit.jupiter.api.Assertions.assertTrue(allOut.contains("[Thông báo] Thông báo nghỉ Tết Dương lịch"));
+        org.junit.jupiter.api.Assertions.assertFalse(allOut.contains("Thông báo nghỉ lễ cũ"));
+
+        var ctxAnn = new com.attendance.module.chatbot.engine.tool.ToolExecutionContext(
+                new User(), today, java.util.Set.of(1L, 8L, 9L), null, "lịch nghỉ");
+        String annOnly = searchTool.execute(ctxAnn, java.util.Map.of("query", "lịch nghỉ", "documentType", "ANNOUNCEMENT"));
+        org.junit.jupiter.api.Assertions.assertFalse(annOnly.contains("[Quy chế]"));
+        org.junit.jupiter.api.Assertions.assertTrue(annOnly.contains("[Thông báo] Thông báo nghỉ Tết Dương lịch"));
     }
 
 }

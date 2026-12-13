@@ -9,6 +9,8 @@ import { getContractKindLabel, getPayrollRevisionStatusLabel, getRequestStatusLa
 import { useAuth } from '../../context/AuthContext';
 
 const money = (value) => `${Number(value || 0).toLocaleString('vi-VN')} đ`;
+const formatVndInput = (value) => (value == null || value === '' ? '' : String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ','));
+const parseVndInput = (value) => (value ? value.replace(/[^\d]/g, '') : '');
 const date = (value) => value ? dayjs(value).format('DD/MM/YYYY') : 'Chưa xác định';
 
 export const EmployeeCompensation = () => {
@@ -183,8 +185,8 @@ export const EmployeeCompensation = () => {
         <h4 className="mb-3 font-semibold text-sm">Gửi yêu cầu mới</h4>
         <div className="grid grid-cols-1 gap-x-4 md:grid-cols-3">
           <Form.Item name="month" label="Tháng" rules={[{ required: true, message: 'Chọn tháng' }]} initialValue={dayjs().month() + 1}><Select options={Array.from({ length: 12 }, (_, index) => ({ value: index + 1, label: `Tháng ${index + 1}` }))} /></Form.Item>
-          <Form.Item name="year" label="Năm" rules={[{ required: true, message: 'Chọn năm' }]} initialValue={dayjs().year()}><InputNumber className="w-full" min={2020} max={dayjs().year() + 1} precision={0} /></Form.Item>
-          {advancePolicy && <Form.Item name="amount" label="Số tiền (đ)" rules={[{ required: true, message: 'Nhập số tiền' }, { validator: (_, value) => value && advancePolicy && value > advancePolicy.maxPerRequest ? Promise.reject(new Error('Số tiền vượt hạn mức mỗi đơn.')) : Promise.resolve() }]}><InputNumber className="w-full" min={1} max={advancePolicy.maxPerRequest} precision={0} /></Form.Item>}
+          <Form.Item name="year" label="Năm" rules={[{ required: true, message: 'Chọn năm' }]} initialValue={dayjs().year()}><InputNumber style={{ width: '100%' }} min={2020} max={dayjs().year() + 1} precision={0} /></Form.Item>
+          {advancePolicy && <Form.Item name="amount" label="Số tiền (đ)" rules={[{ required: true, message: 'Nhập số tiền' }, { validator: (_, value) => value && advancePolicy && value > advancePolicy.maxPerRequest ? Promise.reject(new Error(`Số tiền vượt hạn mức mỗi đơn (tối đa ${money(advancePolicy.maxPerRequest)}).`)) : Promise.resolve() }]}><InputNumber style={{ width: '100%' }} min={1} precision={0} formatter={formatVndInput} parser={parseVndInput} placeholder="VD: 2,000,000" /></Form.Item>}
         </div>
         {policyLoading ? <p className="mb-3 text-sm text-slate-500">Đang tải chính sách tạm ứng của kỳ...</p> : policyError ? <Alert className="mb-3" type="error" showIcon message={policyError} /> : advancePolicy ? <>
           <div className="mb-3 rounded-lg border border-indigo-100 bg-indigo-50 p-3 text-sm text-slate-700"><p>Hạn mức mỗi đơn: <strong>{money(advancePolicy.maxPerRequest)}</strong> · Tối đa mỗi tháng: <strong>{money(advancePolicy.maxPerMonth)}</strong></p><p className="mt-1 break-words" title={advancePolicy.sourceNote}>Căn cứ: {advancePolicy.sourceNote}</p></div>

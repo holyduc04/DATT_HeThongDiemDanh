@@ -22,6 +22,11 @@ const DEPARTMENT_DOMAIN_LABELS = {
 };
 const ALLOWANCE_DOMAIN_LABELS = { ALL: 'Toàn công ty', ...DEPARTMENT_DOMAIN_LABELS };
 
+const POLICY_DOCUMENT_TYPE_LABELS = {
+  POLICY: 'Quy chế & Nội quy',
+  ANNOUNCEMENT: 'Thông báo',
+};
+
 const POLICY_VISIBILITY_LABELS = {
   PUBLIC: 'Công khai',
   PRIVATE: 'Giới hạn quyền xem',
@@ -36,6 +41,11 @@ const POLICY_CATEGORY_LABELS = {
   'CHẾ TÀI & XỬ PHẠT': 'Chế tài và xử phạt',
   'LÀM THÊM GIỜ (OT)': 'Làm thêm giờ',
   'NỘI QUY CHUNG': 'Nội quy chung',
+  LICH_NGHI_LE: 'Lịch nghỉ lễ & Đổi lịch làm',
+  DOI_LICH_LAM: 'Đổi lịch làm / Làm bù',
+  NHAN_SU_TO_CHUC: 'Nhân sự & Tổ chức',
+  SU_KIEN_NOI_BO: 'Văn hóa & Sự kiện nội bộ',
+  THONG_BAO_CHUNG: 'Thông báo chung',
 };
 
 const AUTHORIZATION_SCOPE_LABELS = {
@@ -431,14 +441,23 @@ const labelFrom = (labels, value) => labels[value] || 'Chưa xác định';
 export const getRoleLabel = (value) => labelFrom(ROLE_LABELS, value);
 export const getDepartmentDomainLabel = (value) => labelFrom(DEPARTMENT_DOMAIN_LABELS, value);
 export const getAllowanceDomainLabel = (value) => labelFrom(ALLOWANCE_DOMAIN_LABELS, value);
+export const getPolicyDocumentTypeLabel = (value) => labelFrom(POLICY_DOCUMENT_TYPE_LABELS, value);
 export const getPolicyVisibilityLabel = (value) => labelFrom(POLICY_VISIBILITY_LABELS, value);
 export const getPolicyCategoryLabel = (value) => labelFrom(POLICY_CATEGORY_LABELS, value);
 export const POLICY_CATEGORY_OPTIONS = [
   { value: 'CHẤM CÔNG', label: 'Chấm công và thời gian làm việc' },
+  { value: 'LÀM THÊM GIỜ (OT)', label: 'Làm thêm giờ' },
   { value: 'NGHỈ PHÉP', label: 'Nghỉ phép và chế độ nghỉ' },
   { value: 'TIỀN LƯƠNG', label: 'Tiền lương và phúc lợi' },
   { value: 'VĂN HÓA DOANH NGHIỆP', label: 'Văn hóa và tác phong doanh nghiệp' },
   { value: 'QUY CHẾ CHUNG', label: 'Quy chế chung' },
+];
+export const ANNOUNCEMENT_CATEGORY_OPTIONS = [
+  { value: 'LICH_NGHI_LE', label: 'Lịch nghỉ lễ & Đổi lịch làm' },
+  { value: 'DOI_LICH_LAM', label: 'Đổi lịch làm / Làm bù' },
+  { value: 'NHAN_SU_TO_CHUC', label: 'Nhân sự & Tổ chức' },
+  { value: 'SU_KIEN_NOI_BO', label: 'Văn hóa & Sự kiện nội bộ' },
+  { value: 'THONG_BAO_CHUNG', label: 'Thông báo chung' },
 ];
 export const getPermissionLabel = (value) => labelFrom(PERMISSION_LABELS, value);
 export const DEPARTMENT_DOMAIN_OPTIONS = Object.entries(DEPARTMENT_DOMAIN_LABELS).map(([value, label]) => ({ value, label }));

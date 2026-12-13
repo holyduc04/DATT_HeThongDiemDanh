@@ -29,6 +29,13 @@ public class PolicyController {
         return ResponseEntity.ok(ApiResponse.success(policyService.listVisible(authentication)));
     }
 
+    @GetMapping("/live-parameters")
+    @PreAuthorize("hasAuthority('policy:read')")
+    @Operation(summary = "Lấy thông số vận hành đang áp dụng hiện tại từ hệ thống")
+    public ResponseEntity<ApiResponse<PolicyDTO.LiveParametersResponse>> liveParameters() {
+        return ResponseEntity.ok(ApiResponse.success(policyService.getLiveParameters()));
+    }
+
     @GetMapping("/{id}")
     @PreAuthorize("hasAuthority('policy:read')")
     @Operation(summary = "Xem chi tiết chính sách trong phạm vi được cấp quyền")

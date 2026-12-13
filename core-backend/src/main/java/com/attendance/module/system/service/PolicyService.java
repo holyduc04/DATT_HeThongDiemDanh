@@ -13,6 +13,7 @@ import com.attendance.module.chatbot.service.DocumentParserService;
 import com.attendance.module.chatbot.service.PolicyEmbeddingService;
 import com.attendance.module.system.dto.PolicyDTO;
 import com.attendance.module.system.model.Policy;
+import com.attendance.module.system.model.PolicyDocumentType;
 import com.attendance.module.system.model.PolicyVisibility;
 import com.attendance.module.system.repository.PolicyRepository;
 import lombok.RequiredArgsConstructor;
@@ -56,6 +57,9 @@ public class PolicyService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.attendance.module.leave.service.OvertimePolicyService overtimePolicyService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.attendance.module.payroll.service.SalaryAdvancePolicyService salaryAdvancePolicyService;
+
     @Transactional(readOnly = true)
     public List<PolicyDTO.Response> listVisible(Authentication authentication) {
         User currentUser = authenticatedUserService.getCurrentUser();
@@ -88,23 +92,72 @@ public class PolicyService {
         return toResponse(policy, canManage);
     }
 
+    @Transactional(readOnly = true)
+    public PolicyDTO.LiveParametersResponse getLiveParameters() {
+        LocalDate today = LocalDate.now();
+        PolicyDTO.LiveParametersResponse res = new PolicyDTO.LiveParametersResponse();
+        res.setGracePeriodMinutes(systemMetadataService.getIntConfig("attendance_grace_period_late_minutes", 5));
+        res.setStandardWorkHoursPerDay(systemMetadataService.getDoubleConfig("attendance_standard_work_hours_per_day", 8.0));
+        res.setMonth(today.getMonthValue());
+        res.setYear(today.getYear());
+        if (salaryAdvancePolicyService != null) {
+            try {
+                var advancePolicy = salaryAdvancePolicyService.resolve(today.getMonthValue(), today.getYear());
+                if (advancePolicy != null) {
+                    res.setAdvanceMaxPerRequest(advancePolicy.maxPerRequest());
+                    res.setAdvanceMaxPerMonth(advancePolicy.maxPerMonth());
+                    res.setAdvancePolicySourceNote(advancePolicy.sourceNote());
+                }
+            } catch (Exception ignored) {
+                // Chưa ban hành chính sách tạm ứng cho kỳ hiện tại -> giữ null
+            }
+        }
+        if (overtimePolicyService != null) {
+            try {
+                for (var ot : overtimePolicyService.list()) {
+                    if (ot == null || ot.multiplier() == null) continue;
+                    if (!"DAY".equalsIgnoreCase(ot.timeBand())) continue;
+                    if (ot.effectiveFrom() != null && ot.effectiveFrom().isAfter(today)) continue;
+                    if (ot.effectiveTo() != null && ot.effectiveTo().isBefore(today)) continue;
+                    if ("WORKDAY".equalsIgnoreCase(ot.dayType()) && res.getOtWeekdayRate() == null) {
+                        res.setOtWeekdayRate(ot.multiplier());
+                    } else if ("REST_DAY".equalsIgnoreCase(ot.dayType()) && res.getOtWeekendRate() == null) {
+                        res.setOtWeekendRate(ot.multiplier());
+                    } else if ("HOLIDAY".equalsIgnoreCase(ot.dayType()) && res.getOtHolidayRate() == null) {
+                        res.setOtHolidayRate(ot.multiplier());
+                    }
+                }
+            } catch (Exception ignored) {
+                // Giữ null nếu chưa có bảng hệ số OT
+            }
+        }
+        return res;
+    }
+
     @Transactional
     public PolicyDTO.Response create(PolicyDTO.Request request) {
         User actor = authenticatedUserService.getCurrentUser();
         Policy policy = new Policy();
         applyRequest(policy, request);
-        if (policy.getEffectiveFrom() == null || !policy.getEffectiveFrom().isAfter(LocalDate.now())) {
-            syncOperationalParameters(request);
-        } else {
-            log.info("Chính sách id={} có ngày hiệu lực tương lai ({}), chưa đồng bộ tham số vận hành hôm nay", policy.getId(), policy.getEffectiveFrom());
-        }
         policy.setCreatedBy(actor);
         policy.setUpdatedBy(actor);
         Policy saved = policyRepository.save(policy);
-        // Lịch nghỉ lễ & làm bù đã có ngày cụ thể (startDate/workDate), nên đồng bộ ngay theo bản HR review kể cả khi effectiveFrom ở tương lai
-        syncReviewedScheduleData(saved, request);
-        syncReviewedRoleCompensationPolicies(saved, request, actor);
-        syncReviewedOvertimeRatePolicies(saved, request, actor);
+        applySideEffectsByDocumentType(saved, request, actor);
+        if (request.getReplacesPolicyId() != null && !request.getReplacesPolicyId().equals(saved.getId())) {
+            Policy oldPolicy = getPolicy(request.getReplacesPolicyId());
+            String oldAudit = auditValue(oldPolicy);
+            oldPolicy.setIsActive(false);
+            oldPolicy.setUpdatedBy(actor);
+            policyRepository.save(oldPolicy);
+            // Bảo vệ dữ liệu lịch sử: không xóa lịch lễ/làm bù/hệ số OT lịch sử, chỉ tắt văn bản & gỡ khỏi Chatbot
+            try {
+                policyEmbeddingService.indexPolicy(oldPolicy);
+            } catch (Exception e) {
+                log.warn("Không thể cập nhật chỉ mục embedding khi thay thế chính sách cũ id={}: {}", oldPolicy.getId(), e.getMessage());
+            }
+            auditLogService.record("REPLACE_POLICY", "Policy", oldPolicy.getId(), actor,
+                    oldAudit, "replacedBy=" + saved.getId() + ", active=false");
+        }
         try {
             policyEmbeddingService.indexPolicy(saved);
         } catch (Exception e) {
@@ -121,19 +174,10 @@ public class PolicyService {
         Policy policy = getPolicy(id);
         String oldValue = auditValue(policy);
         applyRequest(policy, request);
-        if (policy.getEffectiveFrom() == null || !policy.getEffectiveFrom().isAfter(LocalDate.now())) {
-            syncOperationalParameters(request);
-        } else {
-            log.info("Chính sách id={} có ngày hiệu lực tương lai ({}), chưa đồng bộ tham số vận hành hôm nay", policy.getId(), policy.getEffectiveFrom());
-        }
         policy.setUpdatedBy(actor);
         Policy saved = policyRepository.save(policy);
-        if (!Boolean.TRUE.equals(saved.getIsActive())) {
-            deactivateLinkedEffects(saved.getId());
-        } else {
-            syncReviewedScheduleData(saved, request);
-            syncReviewedRoleCompensationPolicies(saved, request, actor);
-            syncReviewedOvertimeRatePolicies(saved, request, actor);
+        if (Boolean.TRUE.equals(saved.getIsActive())) {
+            applySideEffectsByDocumentType(saved, request, actor);
         }
         try {
             policyEmbeddingService.indexPolicy(saved);
@@ -152,7 +196,7 @@ public class PolicyService {
         policy.setIsActive(false);
         policy.setUpdatedBy(actor);
         policyRepository.save(policy);
-        deactivateLinkedEffects(id);
+        // Bảo vệ dữ liệu lịch sử: không xóa lịch lễ/làm bù/hệ số OT lịch sử, chỉ tắt văn bản & gỡ khỏi Chatbot
         try {
             policyEmbeddingService.indexPolicy(policy);
         } catch (Exception e) {
@@ -160,6 +204,48 @@ public class PolicyService {
         }
         auditLogService.record("DEACTIVATE_POLICY", "Policy", id, actor,
                 auditValue(policy), "active=false");
+    }
+
+    private void applySideEffectsByDocumentType(Policy saved, PolicyDTO.Request request, User actor) {
+        if (!Boolean.TRUE.equals(saved.getIsActive())) {
+            return;
+        }
+        PolicyDocumentType docType = saved.getDocumentType() != null ? saved.getDocumentType() : PolicyDocumentType.POLICY;
+        if (docType == PolicyDocumentType.POLICY) {
+            if (saved.getEffectiveFrom() == null || !saved.getEffectiveFrom().isAfter(LocalDate.now())) {
+                syncSafeOperationalParameters(saved, request);
+            }
+            if (Boolean.TRUE.equals(request.getSyncOvertimeRatePolicies())) {
+                syncReviewedOvertimeRatePolicies(saved, request, actor);
+            }
+        } else if (docType == PolicyDocumentType.ANNOUNCEMENT) {
+            syncReviewedScheduleData(saved, request);
+        }
+    }
+
+    private void syncSafeOperationalParameters(Policy saved, PolicyDTO.Request request) {
+        if (!Boolean.TRUE.equals(request.getSyncOperationalParameters())) {
+            return;
+        }
+        Long policyId = saved != null ? saved.getId() : null;
+        String policyTitle = saved != null ? saved.getTitle() : null;
+        if (request.getGracePeriodMinutes() != null && request.getGracePeriodMinutes() >= 0) {
+            systemMetadataService.updateConfigValue(
+                    "attendance_grace_period_late_minutes",
+                    String.valueOf(request.getGracePeriodMinutes()),
+                    policyId,
+                    policyTitle);
+        }
+        Double workHours = request.getStandardWorkHours() != null
+                ? request.getStandardWorkHours()
+                : request.getStandardWorkHoursPerDay();
+        if (workHours != null && workHours > 0) {
+            systemMetadataService.updateConfigValue(
+                    "attendance_standard_work_hours_per_day",
+                    String.valueOf(workHours),
+                    policyId,
+                    policyTitle);
+        }
     }
 
     private void syncReviewedScheduleData(Policy saved, PolicyDTO.Request request) {
@@ -290,10 +376,6 @@ public class PolicyService {
                         note))
                 .toList();
         overtimePolicyService.syncPolicyRates(saved.getId(), syncItems, actor != null ? actor.getId() : null);
-
-        if (saved.getEffectiveFrom() == null || !saved.getEffectiveFrom().isAfter(LocalDate.now())) {
-            syncOvertimeRatesToMetadata(syncItems);
-        }
     }
 
     public void syncOvertimePoliciesFromPolicyContent(Policy policy, User actor) {
@@ -324,36 +406,9 @@ public class PolicyService {
                     : (policy.getUpdatedBy() != null ? policy.getUpdatedBy().getId()
                     : (policy.getCreatedBy() != null ? policy.getCreatedBy().getId() : null));
             overtimePolicyService.syncPolicyRates(policy.getId(), syncItems, actorId);
-            if (policy.getEffectiveFrom() == null || !policy.getEffectiveFrom().isAfter(LocalDate.now())) {
-                syncOvertimeRatesToMetadata(syncItems);
-            }
         } catch (Exception e) {
             log.warn("Không thể đồng bộ hệ số tăng ca từ quy chế id={}: {}", policy.getId(), e.getMessage());
         }
-    }
-
-    private void syncOvertimeRatesToMetadata(
-            List<com.attendance.module.leave.service.OvertimePolicyService.RateSyncItem> items) {
-        if (systemMetadataService == null || items == null) return;
-        for (var item : items) {
-            String key = metadataKeyForRate(item.dayType(), item.timeBand());
-            if (key != null && item.multiplier() != null) {
-                systemMetadataService.updateConfigValue(key, item.multiplier().stripTrailingZeros().toPlainString());
-            }
-        }
-    }
-
-    private String metadataKeyForRate(String dayType, String timeBand) {
-        if (dayType == null || timeBand == null) return null;
-        return switch (dayType + "|" + timeBand) {
-            case "WORKDAY|DAY" -> "payroll_ot_rate_normal";
-            case "WORKDAY|NIGHT" -> "payroll_ot_rate_normal_night";
-            case "REST_DAY|DAY" -> "payroll_ot_rate_weekend";
-            case "REST_DAY|NIGHT" -> "payroll_ot_rate_weekend_night";
-            case "HOLIDAY|DAY" -> "payroll_ot_rate_holiday";
-            case "HOLIDAY|NIGHT" -> "payroll_ot_rate_holiday_night";
-            default -> null;
-        };
     }
 
     public void syncHolidayAnnouncement(Policy policy) {
@@ -557,6 +612,7 @@ public class PolicyService {
         }
         policy.setTitle(request.getTitle().trim());
         policy.setCategory(request.getCategory().trim());
+        policy.setDocumentType(request.getDocumentType() != null ? request.getDocumentType() : PolicyDocumentType.POLICY);
         policy.setSummary(trimToNull(request.getSummary()));
         policy.setContent(request.getContent().trim());
         policy.setAttachmentUrl(trimToNull(request.getAttachmentUrl()));
@@ -603,35 +659,18 @@ public class PolicyService {
         DocumentParserService.ExtractedParameters extracted = documentParserService.extractParameters(content);
         if (extracted != null) {
             if (extracted.suggestedGracePeriodMinutes() != null && extracted.suggestedGracePeriodMinutes() >= 0) {
-                systemMetadataService.updateConfigValue("attendance_grace_period_late_minutes", String.valueOf(extracted.suggestedGracePeriodMinutes()));
-            }
-            if (extracted.suggestedPenaltyAmount() != null && extracted.suggestedPenaltyAmount() >= 0) {
-                systemMetadataService.updateConfigValue("attendance_penalty_per_incident", String.valueOf(extracted.suggestedPenaltyAmount()));
+                systemMetadataService.updateConfigValue(
+                        "attendance_grace_period_late_minutes", String.valueOf(extracted.suggestedGracePeriodMinutes()), null, null);
             }
             if (extracted.suggestedStandardWorkHours() != null && extracted.suggestedStandardWorkHours() > 0) {
-                systemMetadataService.updateConfigValue("attendance_standard_work_hours_per_day", String.valueOf(extracted.suggestedStandardWorkHours()));
-            }
-            if (extracted.suggestedOtRateNormal() != null && extracted.suggestedOtRateNormal() > 0) {
-                systemMetadataService.updateConfigValue("payroll_ot_rate_normal", String.valueOf(extracted.suggestedOtRateNormal()));
+                systemMetadataService.updateConfigValue(
+                        "attendance_standard_work_hours_per_day", String.valueOf(extracted.suggestedStandardWorkHours()), null, null);
             }
         }
     }
 
     private void syncOperationalParameters(PolicyDTO.Request request) {
-        if (Boolean.TRUE.equals(request.getSyncOperationalParameters())) {
-            if (request.getGracePeriodMinutes() != null && request.getGracePeriodMinutes() >= 0) {
-                systemMetadataService.updateConfigValue("attendance_grace_period_late_minutes", String.valueOf(request.getGracePeriodMinutes()));
-            }
-            if (request.getPenaltyAmount() != null && request.getPenaltyAmount() >= 0) {
-                systemMetadataService.updateConfigValue("attendance_penalty_per_incident", String.valueOf(request.getPenaltyAmount()));
-            }
-            if (request.getStandardWorkHours() != null && request.getStandardWorkHours() > 0) {
-                systemMetadataService.updateConfigValue("attendance_standard_work_hours_per_day", String.valueOf(request.getStandardWorkHours()));
-            }
-            if (request.getOtRateNormal() != null && request.getOtRateNormal() > 0) {
-                systemMetadataService.updateConfigValue("payroll_ot_rate_normal", String.valueOf(request.getOtRateNormal()));
-            }
-        }
+        syncSafeOperationalParameters(null, request);
     }
 
     private PolicyDTO.Response toResponse(Policy policy, boolean includeAccessMetadata) {
@@ -639,6 +678,7 @@ public class PolicyService {
         response.setId(policy.getId());
         response.setTitle(policy.getTitle());
         response.setCategory(policy.getCategory());
+        response.setDocumentType(policy.getDocumentType() != null ? policy.getDocumentType() : PolicyDocumentType.POLICY);
         response.setSummary(policy.getSummary());
         response.setContent(policy.getContent());
         response.setAttachmentUrl(policy.getAttachmentUrl());

@@ -40,6 +40,11 @@ public class Policy {
     @Column(nullable = false, length = 80)
     private String category;
 
+    @Builder.Default
+    @Enumerated(EnumType.STRING)
+    @Column(name = "document_type", nullable = false, length = 20)
+    private PolicyDocumentType documentType = PolicyDocumentType.POLICY;
+
     @SchemaField(label = "Tóm tắt nội dung", aliases = {"tóm tắt", "tóm lược", "nội dung chính"}, isPublic = true)
     @Column(length = 500)
     private String summary;

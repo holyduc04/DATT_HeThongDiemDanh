@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { App, Button, DatePicker, Form, Input, InputNumber, Modal, Popconfirm, Select, Table, Tag, Tooltip } from 'antd';
 import dayjs from 'dayjs';
-import { RefreshCw, Search, Sparkles } from 'lucide-react';
+import { CalendarPlus, RefreshCw, Search } from 'lucide-react';
 import { leaveApi } from '../../api/leaveApi';
 import { getErrorMessage } from '../../api/axiosClient';
 import {
@@ -78,7 +78,11 @@ export const AnnualEntitlementPanel = ({ focusedEmployee = null, onClearFocus = 
     }
     const q = searchText.trim().toLowerCase();
     return rows.filter((row) => {
-      if (statusFilter !== 'ALL' && row.status !== statusFilter) return false;
+      if (statusFilter === 'PENDING_ACTION') {
+        if (row.status !== 'UNINITIALIZED' && row.status !== 'PENDING_LEGACY') return false;
+      } else if (statusFilter !== 'ALL' && row.status !== statusFilter) {
+        return false;
+      }
       if (!q) return true;
       return (row.fullName || '').toLowerCase().includes(q)
         || (row.employeeCode || '').toLowerCase().includes(q)
@@ -294,10 +298,34 @@ export const AnnualEntitlementPanel = ({ focusedEmployee = null, onClearFocus = 
     },
   ];
 
+  const yearAndRefreshControls = (
+    <>
+      <InputNumber
+        min={2000}
+        max={currentYear}
+        value={year}
+        onChange={(value) => setYear(value || currentYear)}
+        aria-label="Năm phép"
+        className="w-24"
+      />
+      <Tooltip title="Làm mới">
+        <button
+          type="button"
+          onClick={() => loadOverview(year)}
+          disabled={loading}
+          aria-label="Làm mới"
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-300 bg-white/80 text-slate-600 transition hover:bg-slate-100 disabled:opacity-50"
+        >
+          <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
+        </button>
+      </Tooltip>
+    </>
+  );
+
   return (
-    <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
+    <section className="space-y-4 rounded-2xl border border-slate-200/90 bg-[#f8fafc] p-5 shadow-sm">
+      <div className={isFocusedMode ? 'flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between' : ''}>
+        <div className={isFocusedMode ? 'min-w-0 flex-1' : ''}>
           <h3 className="text-base font-bold text-slate-800">
             {isFocusedMode
               ? `Quyền phép năm của ${focusedEmployee.fullName || 'nhân viên'}`
@@ -309,32 +337,11 @@ export const AnnualEntitlementPanel = ({ focusedEmployee = null, onClearFocus = 
               : 'Hệ thống tự khởi tạo phép năm khi tiếp nhận nhân sự và đầu năm mới (01/01). HR dùng bảng này để tra cứu hoặc điều chỉnh các trường hợp ngoại lệ.'}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <InputNumber
-            min={2000}
-            max={currentYear}
-            value={year}
-            onChange={(value) => setYear(value || currentYear)}
-            aria-label="Năm phép"
-            className="w-24"
-          />
-          <Button icon={<RefreshCw size={14} />} onClick={() => loadOverview(year)} loading={loading}>
-            Tải lại
-          </Button>
-          {!isFocusedMode && (
-            <Popconfirm
-              title={`Khởi tạo kỳ phép năm ${year} cho nhân sự còn thiếu?`}
-              description="Chỉ tự động tạo cho nhân sự chính thức chưa có kỳ phép năm; không ghi đè dữ liệu đã chỉnh sửa."
-              onConfirm={handleInitializeYear}
-              okText="Khởi tạo"
-              cancelText="Hủy"
-            >
-              <Button type="primary" icon={<Sparkles size={14} />} loading={initializing}>
-                Khởi tạo kỳ {year}
-              </Button>
-            </Popconfirm>
-          )}
-        </div>
+        {isFocusedMode && (
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {yearAndRefreshControls}
+          </div>
+        )}
       </div>
 
       {isFocusedMode ? (
@@ -351,45 +358,101 @@ export const AnnualEntitlementPanel = ({ focusedEmployee = null, onClearFocus = 
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5">
-              <div className="text-[11px] text-slate-500">Tổng nhân sự</div>
-              <div className="text-lg font-bold text-slate-800">{stats.total}</div>
-            </div>
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 px-3 py-2.5">
-              <div className="text-[11px] text-emerald-700">Đã có quỹ phép</div>
-              <div className="text-lg font-bold text-emerald-800">{stats.certified}</div>
-            </div>
-            <div className="rounded-xl border border-amber-200 bg-amber-50/50 px-3 py-2.5">
-              <div className="text-[11px] text-amber-700">Chờ khởi tạo / đối chiếu</div>
-              <div className="text-lg font-bold text-amber-800">{stats.uninitialized}</div>
-            </div>
-            <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5">
-              <div className="text-[11px] text-slate-500">Không áp dụng</div>
-              <div className="text-lg font-bold text-slate-700">{stats.notApplicable}</div>
-            </div>
+            <button
+              type="button"
+              onClick={() => setStatusFilter('ALL')}
+              className={`rounded-xl border px-3.5 py-2.5 text-left transition ${
+                statusFilter === 'ALL'
+                  ? 'border-slate-400 bg-white shadow-xs ring-1 ring-slate-300'
+                  : 'border-slate-200/90 bg-[#fcfdff] hover:border-slate-300 hover:bg-white'
+              }`}
+            >
+              <div className="text-[11px] font-medium text-slate-500">Tổng nhân sự</div>
+              <div className="mt-0.5 text-lg font-bold tabular-nums text-slate-800">{stats.total}</div>
+            </button>
+            <button
+              type="button"
+              onClick={() => setStatusFilter((prev) => (prev === 'CERTIFIED' ? 'ALL' : 'CERTIFIED'))}
+              className={`rounded-xl border px-3.5 py-2.5 text-left transition ${
+                statusFilter === 'CERTIFIED'
+                  ? 'border-emerald-400 bg-emerald-50/80 shadow-xs ring-1 ring-emerald-200'
+                  : 'border-emerald-200/80 bg-emerald-50/40 hover:border-emerald-300 hover:bg-emerald-50/60'
+              }`}
+            >
+              <div className="text-[11px] font-medium text-emerald-700">Đã có quỹ phép</div>
+              <div className="mt-0.5 text-lg font-bold tabular-nums text-emerald-800">{stats.certified}</div>
+            </button>
+            <button
+              type="button"
+              onClick={() => setStatusFilter((prev) => (prev === 'PENDING_ACTION' ? 'ALL' : 'PENDING_ACTION'))}
+              className={`rounded-xl border px-3.5 py-2.5 text-left transition ${
+                statusFilter === 'PENDING_ACTION' || statusFilter === 'UNINITIALIZED' || statusFilter === 'PENDING_LEGACY'
+                  ? 'border-amber-400 bg-amber-50/80 shadow-xs ring-1 ring-amber-200'
+                  : 'border-amber-200/80 bg-amber-50/40 hover:border-amber-300 hover:bg-amber-50/60'
+              }`}
+            >
+              <div className="text-[11px] font-medium text-amber-700">Chờ khởi tạo / đối chiếu</div>
+              <div className="mt-0.5 text-lg font-bold tabular-nums text-amber-800">{stats.uninitialized}</div>
+            </button>
+            <button
+              type="button"
+              onClick={() => setStatusFilter((prev) => (prev === 'NOT_APPLICABLE' ? 'ALL' : 'NOT_APPLICABLE'))}
+              className={`rounded-xl border px-3.5 py-2.5 text-left transition ${
+                statusFilter === 'NOT_APPLICABLE'
+                  ? 'border-slate-400 bg-slate-100/90 shadow-xs ring-1 ring-slate-300'
+                  : 'border-slate-200/90 bg-slate-100/50 hover:border-slate-300 hover:bg-slate-100/80'
+              }`}
+            >
+              <div className="text-[11px] font-medium text-slate-500">Không áp dụng</div>
+              <div className="mt-0.5 text-lg font-bold tabular-nums text-slate-700">{stats.notApplicable}</div>
+            </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <Input
-              allowClear
-              prefix={<Search size={14} className="text-slate-400" />}
-              placeholder="Tìm theo tên, chức danh hoặc phòng ban..."
-              value={searchText}
-              onChange={(e) => setSearchText(e.target.value)}
-              className="w-full sm:w-80"
-            />
-            <Select
-              value={statusFilter}
-              onChange={setStatusFilter}
-              className="w-56"
-              options={[
-                { value: 'ALL', label: 'Tất cả trạng thái' },
-                { value: 'CERTIFIED', label: 'Đã có quỹ phép' },
-                { value: 'UNINITIALIZED', label: 'Chưa khởi tạo' },
-                { value: 'PENDING_LEGACY', label: 'Chờ đối chiếu số dư cũ' },
-                { value: 'NOT_APPLICABLE', label: 'Không áp dụng' },
-              ]}
-            />
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="w-full sm:w-80">
+                <Input
+                  allowClear
+                  prefix={<Search size={14} className="text-slate-400" />}
+                  placeholder="Tìm theo tên, chức danh hoặc phòng ban..."
+                  value={searchText}
+                  onChange={(e) => setSearchText(e.target.value)}
+                />
+              </div>
+              <Select
+                value={statusFilter}
+                onChange={setStatusFilter}
+                className="w-full sm:w-52"
+                aria-label="Lọc theo trạng thái quỹ phép"
+                options={[
+                  { value: 'ALL', label: 'Tất cả trạng thái' },
+                  { value: 'CERTIFIED', label: 'Đã có quỹ phép' },
+                  { value: 'PENDING_ACTION', label: 'Chờ khởi tạo / đối chiếu' },
+                  { value: 'UNINITIALIZED', label: 'Chưa khởi tạo' },
+                  { value: 'PENDING_LEGACY', label: 'Chờ đối chiếu số dư cũ' },
+                  { value: 'NOT_APPLICABLE', label: 'Không áp dụng' },
+                ]}
+              />
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {yearAndRefreshControls}
+              <Popconfirm
+                title={`Khởi tạo kỳ phép năm ${year} cho nhân sự còn thiếu?`}
+                description="Chỉ tự động tạo cho nhân sự chính thức chưa có kỳ phép năm; không ghi đè dữ liệu đã chỉnh sửa."
+                onConfirm={handleInitializeYear}
+                okText="Khởi tạo"
+                cancelText="Hủy"
+              >
+                <button
+                  type="button"
+                  disabled={initializing}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-800 px-3 text-xs font-medium text-white transition hover:bg-slate-700 disabled:opacity-50"
+                >
+                  <CalendarPlus size={14} />
+                  <span>{initializing ? 'Đang khởi tạo...' : `Khởi tạo kỳ ${year}`}</span>
+                </button>
+              </Popconfirm>
+            </div>
           </div>
         </>
       )}

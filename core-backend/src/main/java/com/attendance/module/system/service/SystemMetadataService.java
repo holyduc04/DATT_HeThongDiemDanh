@@ -2,14 +2,26 @@ package com.attendance.module.system.service;
 
 import com.attendance.enums.ErrorCode;
 import com.attendance.exception.AppException;
+import com.attendance.module.auth.model.User;
+import com.attendance.module.auth.service.AuthenticatedUserService;
+import com.attendance.module.system.dto.PolicyDTO;
 import com.attendance.module.system.dto.SystemMetadataDTO;
+import com.attendance.module.system.model.Policy;
+import com.attendance.module.system.model.PolicyDocumentType;
+import com.attendance.module.system.model.PolicyVisibility;
 import com.attendance.module.system.model.SystemMetadata;
+import com.attendance.module.system.repository.PolicyRepository;
 import com.attendance.module.system.repository.SystemMetadataRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -21,12 +33,25 @@ public class SystemMetadataService {
 
     public static final String BANK_PKI_GROUP = "BANK_PKI";
     private static final String BANK_KEY_PREFIX = "bank.";
+    private static final ObjectMapper AUDIT_JSON = new ObjectMapper();
 
     private final SystemMetadataRepository metadataRepository;
 
-    @org.springframework.context.annotation.Lazy
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private com.attendance.module.leave.service.OvertimePolicyService overtimePolicyService;
+    @Lazy
+    @Autowired(required = false)
+    private AuditLogService auditLogService;
+
+    @Lazy
+    @Autowired(required = false)
+    private AuthenticatedUserService authenticatedUserService;
+
+    @Lazy
+    @Autowired(required = false)
+    private PolicyRepository policyRepository;
+
+    @Lazy
+    @Autowired(required = false)
+    private PolicyService policyService;
 
     private boolean isRestricted(SystemMetadata item) {
         return item != null && (isRestrictedGroup(item.getConfigGroup()) || isRestrictedKey(item.getConfigKey()));
@@ -123,35 +148,99 @@ public class SystemMetadataService {
                 .filter(found -> !isRestricted(found))
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy tham số: " + request.getConfigKey()));
 
-        validateValueFormat(request.getConfigValue(), item.getDataType(), item.getConfigKey());
+        String oldValue = item.getConfigValue();
+        String newValue = request.getConfigValue().trim();
+        validateValueFormat(newValue, item.getDataType(), item.getConfigKey());
 
-        item.setConfigValue(request.getConfigValue().trim());
+        Policy sourcePolicy = null;
+        if (request.getSourcePolicyId() != null) {
+            if (policyRepository == null) {
+                throw new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy quy chế liên kết");
+            }
+            sourcePolicy = policyRepository.findById(request.getSourcePolicyId())
+                    .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy quy chế liên kết"));
+        }
+
+        item.setConfigValue(newValue);
         SystemMetadata saved = metadataRepository.save(item);
-        syncOvertimePolicyFromMetadata(saved);
-        log.info("Cap nhat tham so he thong [{}] = {}", saved.getConfigKey(), saved.getConfigValue());
+
+        User actor = resolveCurrentUserSafely();
+        String trimmedReason = request.getReason() != null && !request.getReason().isBlank()
+                ? request.getReason().trim() : null;
+        String sourcePolicyTitle = sourcePolicy != null ? sourcePolicy.getTitle() : null;
+
+        if (auditLogService != null) {
+            Map<String, Object> oldPayload = new LinkedHashMap<>();
+            oldPayload.put("configKey", saved.getConfigKey());
+            oldPayload.put("configName", saved.getConfigName());
+            oldPayload.put("oldValue", oldValue);
+
+            Map<String, Object> newPayload = new LinkedHashMap<>();
+            newPayload.put("configKey", saved.getConfigKey());
+            newPayload.put("configName", saved.getConfigName());
+            newPayload.put("oldValue", oldValue);
+            newPayload.put("newValue", newValue);
+            newPayload.put("reason", trimmedReason);
+            newPayload.put("sourcePolicyId", request.getSourcePolicyId());
+            newPayload.put("sourcePolicyTitle", sourcePolicyTitle);
+            newPayload.put("acknowledgedResponsibility", Boolean.TRUE.equals(request.getAcknowledgedResponsibility()));
+            newPayload.put("publishAnnouncement", Boolean.TRUE.equals(request.getPublishAnnouncement()));
+
+            auditLogService.record(
+                    "UPDATE_SYSTEM_METADATA",
+                    "system_metadata",
+                    saved.getId(),
+                    actor,
+                    toAuditJson(oldPayload),
+                    toAuditJson(newPayload));
+        }
+
+        if (Boolean.TRUE.equals(request.getPublishAnnouncement()) && policyService != null) {
+            publishMetadataChangeAnnouncement(saved, oldValue, newValue, trimmedReason, sourcePolicyTitle);
+        }
+
+        log.info("Cap nhat tham so he thong [{}] = {} (cu: {})", saved.getConfigKey(), saved.getConfigValue(), oldValue);
         return fromEntity(saved);
     }
 
-    private void syncOvertimePolicyFromMetadata(SystemMetadata saved) {
-        if (overtimePolicyService == null || saved == null || saved.getConfigKey() == null) {
-            return;
+    private void publishMetadataChangeAnnouncement(
+            SystemMetadata saved,
+            String oldValue,
+            String newValue,
+            String reason,
+            String sourcePolicyTitle) {
+        String rawTitle = "Thông báo điều chỉnh tham số: " + saved.getConfigName();
+        String title = rawTitle.length() <= 200 ? rawTitle : rawTitle.substring(0, 200);
+        String summaryRaw = String.format("Điều chỉnh %s từ %s sang %s%s",
+                saved.getConfigName(), oldValue, newValue,
+                reason != null ? " — Lý do: " + reason : "");
+        String summary = summaryRaw.length() <= 500 ? summaryRaw : summaryRaw.substring(0, 500);
+
+        StringBuilder content = new StringBuilder();
+        content.append("Hệ thống xin thông báo điều chỉnh tham số vận hành **")
+                .append(saved.getConfigName())
+                .append("** (mã `").append(saved.getConfigKey()).append("`):\n")
+                .append("- Giá trị trước đây: ").append(oldValue).append("\n")
+                .append("- Giá trị áp dụng mới: ").append(newValue).append("\n")
+                .append("- Ngày hiệu lực: ").append(LocalDate.now()).append("\n");
+        if (reason != null) {
+            content.append("- Căn cứ / Lý do điều chỉnh: ").append(reason).append("\n");
         }
-        String dayType;
-        String timeBand;
-        switch (saved.getConfigKey()) {
-            case "payroll_ot_rate_normal" -> { dayType = "WORKDAY"; timeBand = "DAY"; }
-            case "payroll_ot_rate_normal_night" -> { dayType = "WORKDAY"; timeBand = "NIGHT"; }
-            case "payroll_ot_rate_weekend" -> { dayType = "REST_DAY"; timeBand = "DAY"; }
-            case "payroll_ot_rate_weekend_night" -> { dayType = "REST_DAY"; timeBand = "NIGHT"; }
-            case "payroll_ot_rate_holiday" -> { dayType = "HOLIDAY"; timeBand = "DAY"; }
-            case "payroll_ot_rate_holiday_night" -> { dayType = "HOLIDAY"; timeBand = "NIGHT"; }
-            default -> { return; }
+        if (sourcePolicyTitle != null) {
+            content.append("- Quy chế / Quyết định liên kết: ").append(sourcePolicyTitle).append("\n");
         }
-        java.math.BigDecimal multiplier = new java.math.BigDecimal(saved.getConfigValue().trim())
-                .setScale(2, java.math.RoundingMode.HALF_UP);
-        overtimePolicyService.syncSingleFromMetadata(
-                dayType, timeBand, multiplier,
-                "Đồng bộ từ Cấu hình hệ thống (" + saved.getConfigKey() + ")", null);
+
+        PolicyDTO.Request announcementReq = new PolicyDTO.Request();
+        announcementReq.setDocumentType(PolicyDocumentType.ANNOUNCEMENT);
+        announcementReq.setCategory("ATTENDANCE_RULES".equalsIgnoreCase(saved.getConfigGroup())
+                ? "CHẤM CÔNG" : "THONG_BAO_CHUNG");
+        announcementReq.setVisibility(PolicyVisibility.PUBLIC);
+        announcementReq.setActive(true);
+        announcementReq.setEffectiveFrom(LocalDate.now());
+        announcementReq.setTitle(title);
+        announcementReq.setSummary(summary);
+        announcementReq.setContent(content.toString().trim());
+        policyService.create(announcementReq);
     }
 
     @Transactional
@@ -181,15 +270,63 @@ public class SystemMetadataService {
 
     @Transactional
     public void updateConfigValue(String configKey, String configValue) {
+        updateConfigValue(configKey, configValue, null, null);
+    }
+
+    @Transactional
+    public void updateConfigValue(String configKey, String configValue, Long sourcePolicyId, String sourcePolicyTitle) {
         if (configKey == null || configValue == null || isRestrictedKey(configKey)) {
             return;
         }
         SystemMetadata item = metadataRepository.findByConfigKey(configKey).orElse(null);
         if (item != null && !isRestricted(item)) {
-            validateValueFormat(configValue, item.getDataType(), item.getConfigKey());
-            item.setConfigValue(configValue.trim());
-            metadataRepository.save(item);
-            log.info("Tự động đồng bộ tham số hệ thống [{}] = {}", configKey, configValue);
+            String oldValue = item.getConfigValue();
+            String newValue = configValue.trim();
+            validateValueFormat(newValue, item.getDataType(), item.getConfigKey());
+            item.setConfigValue(newValue);
+            SystemMetadata saved = metadataRepository.save(item);
+            if (auditLogService != null) {
+                Map<String, Object> oldPayload = new LinkedHashMap<>();
+                oldPayload.put("configKey", saved.getConfigKey());
+                oldPayload.put("configName", saved.getConfigName());
+                oldPayload.put("oldValue", oldValue);
+
+                Map<String, Object> newPayload = new LinkedHashMap<>();
+                newPayload.put("configKey", saved.getConfigKey());
+                newPayload.put("configName", saved.getConfigName());
+                newPayload.put("oldValue", oldValue);
+                newPayload.put("newValue", newValue);
+                newPayload.put("sourcePolicyId", sourcePolicyId);
+                newPayload.put("sourcePolicyTitle", sourcePolicyTitle);
+
+                auditLogService.record(
+                        "SYNC_METADATA_FROM_POLICY",
+                        "system_metadata",
+                        saved.getId(),
+                        resolveCurrentUserSafely(),
+                        toAuditJson(oldPayload),
+                        toAuditJson(newPayload));
+            }
+            log.info("Tự động đồng bộ tham số hệ thống [{}] = {} (từ policyId={})", configKey, newValue, sourcePolicyId);
+        }
+    }
+
+    private User resolveCurrentUserSafely() {
+        if (authenticatedUserService == null) {
+            return null;
+        }
+        try {
+            return authenticatedUserService.getCurrentUser();
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private String toAuditJson(Map<String, Object> payload) {
+        try {
+            return AUDIT_JSON.writeValueAsString(payload);
+        } catch (Exception e) {
+            return String.valueOf(payload);
         }
     }
 
