@@ -1,4 +1,4 @@
-<<<<<<< HEAD
+
 2026-12-12 ; Fix - Sửa kiểu tham số `LeaveTypeRepository.findByStatus(AccountStatus)` tránh `QueryArgumentException` ở `GET /api/v1/leave-types?activeOnly=true`
 
 #### Mô tả:
@@ -18,9 +18,6 @@
 - `LeaveTypeIntegrationTest.java`: thêm 6 unit test kiểm chứng `requiresAttachment`, `maxDaysAllowed`, tách `PAID_ANNUAL` + `UNPAID`, `PAID_PERSONAL` không trừ quỹ phép năm, duyệt 2 cấp (`approvalTiers=2`) và `SOCIAL_INSURANCE`.
 
 ---
-
-=======
->>>>>>> c7af54dd704ffe89cc5547f7ac8512c3768e0845
 2026-12-12 ; Feat - Bổ sung `TimesheetDeptConfirmationDTO` (tên phòng ban, chi nhánh, trưởng phòng, người xác nhận), cơ chế ký thay bắt buộc lý do và ràng buộc phòng ban khi cập nhật nhân sự
 
 #### Mô tả:
