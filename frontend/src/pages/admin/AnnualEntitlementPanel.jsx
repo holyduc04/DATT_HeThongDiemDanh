@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { App, Button, DatePicker, Form, Input, InputNumber, Modal, Popconfirm, Select, Table, Tag } from 'antd';
+import { App, Button, DatePicker, Form, Input, InputNumber, Modal, Popconfirm, Select, Table, Tag, Tooltip } from 'antd';
 import dayjs from 'dayjs';
 import { RefreshCw, Search, Sparkles } from 'lucide-react';
 import { leaveApi } from '../../api/leaveApi';
@@ -35,8 +35,9 @@ const statusTag = (row) => {
   return <Tag color="gold">Chưa khởi tạo</Tag>;
 };
 
-export const AnnualEntitlementPanel = () => {
+export const AnnualEntitlementPanel = ({ focusedEmployee = null, onClearFocus = null } = {}) => {
   const { message } = App.useApp();
+  const isFocusedMode = focusedEmployee?.id != null;
   const currentYear = new Date().getFullYear();
   const [year, setYear] = useState(currentYear);
   const [rows, setRows] = useState([]);
@@ -72,6 +73,9 @@ export const AnnualEntitlementPanel = () => {
   }, [year, loadOverview]);
 
   const filteredRows = useMemo(() => {
+    if (isFocusedMode) {
+      return rows.filter((row) => Number(row.userId) === Number(focusedEmployee.id));
+    }
     const q = searchText.trim().toLowerCase();
     return rows.filter((row) => {
       if (statusFilter !== 'ALL' && row.status !== statusFilter) return false;
@@ -81,7 +85,7 @@ export const AnnualEntitlementPanel = () => {
         || (row.departmentName || '').toLowerCase().includes(q)
         || (row.jobTitle || '').toLowerCase().includes(q);
     });
-  }, [rows, searchText, statusFilter]);
+  }, [rows, isFocusedMode, focusedEmployee, searchText, statusFilter]);
 
   const stats = useMemo(() => {
     const total = rows.length;
@@ -270,11 +274,23 @@ export const AnnualEntitlementPanel = () => {
       key: 'action',
       width: 110,
       align: 'right',
-      render: (_, row) => (
-        <Button size="small" onClick={() => openEditModal(row)}>
-          Chỉnh sửa
-        </Button>
-      ),
+      render: (_, row) => {
+        const missingEmploymentProfile = row.status === 'NOT_APPLICABLE' && !row.hireDate && !row.serviceStartDate;
+        if (missingEmploymentProfile) {
+          return (
+            <Tooltip title="Tài khoản quản trị chưa có hồ sơ lao động">
+              <Button size="small" disabled>
+                Chỉnh sửa
+              </Button>
+            </Tooltip>
+          );
+        }
+        return (
+          <Button size="small" onClick={() => openEditModal(row)}>
+            Chỉnh sửa
+          </Button>
+        );
+      },
     },
   ];
 
@@ -282,9 +298,15 @@ export const AnnualEntitlementPanel = () => {
     <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="text-base font-bold text-slate-800">Quản lý quỹ phép năm toàn công ty</h3>
+          <h3 className="text-base font-bold text-slate-800">
+            {isFocusedMode
+              ? `Quyền phép năm của ${focusedEmployee.fullName || 'nhân viên'}`
+              : 'Quản lý quỹ phép năm toàn công ty'}
+          </h3>
           <p className="mt-1 text-xs text-slate-500">
-            Hệ thống tự khởi tạo phép năm khi tiếp nhận nhân sự và đầu năm mới (01/01). HR dùng bảng này để tra cứu hoặc điều chỉnh các trường hợp ngoại lệ.
+            {isFocusedMode
+              ? 'Đang lọc riêng theo nhân viên vừa mở từ Hồ sơ nhân sự. Bấm "Xem tất cả nhân viên" để quản lý quỹ phép toàn công ty.'
+              : 'Hệ thống tự khởi tạo phép năm khi tiếp nhận nhân sự và đầu năm mới (01/01). HR dùng bảng này để tra cứu hoặc điều chỉnh các trường hợp ngoại lệ.'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -299,68 +321,85 @@ export const AnnualEntitlementPanel = () => {
           <Button icon={<RefreshCw size={14} />} onClick={() => loadOverview(year)} loading={loading}>
             Tải lại
           </Button>
-          <Popconfirm
-            title={`Khởi tạo kỳ phép năm ${year} cho nhân sự còn thiếu?`}
-            description="Chỉ tự động tạo cho nhân sự chính thức chưa có kỳ phép năm; không ghi đè dữ liệu đã chỉnh sửa."
-            onConfirm={handleInitializeYear}
-            okText="Khởi tạo"
-            cancelText="Hủy"
-          >
-            <Button type="primary" icon={<Sparkles size={14} />} loading={initializing}>
-              Khởi tạo kỳ {year}
+          {!isFocusedMode && (
+            <Popconfirm
+              title={`Khởi tạo kỳ phép năm ${year} cho nhân sự còn thiếu?`}
+              description="Chỉ tự động tạo cho nhân sự chính thức chưa có kỳ phép năm; không ghi đè dữ liệu đã chỉnh sửa."
+              onConfirm={handleInitializeYear}
+              okText="Khởi tạo"
+              cancelText="Hủy"
+            >
+              <Button type="primary" icon={<Sparkles size={14} />} loading={initializing}>
+                Khởi tạo kỳ {year}
+              </Button>
+            </Popconfirm>
+          )}
+        </div>
+      </div>
+
+      {isFocusedMode ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50/50 px-3.5 py-2.5 text-xs">
+          <span className="text-indigo-900">
+            Đang hiển thị riêng nhân viên: <strong>{focusedEmployee.fullName || `#${focusedEmployee.id}`}</strong>
+          </span>
+          {onClearFocus && (
+            <Button size="small" onClick={onClearFocus}>
+              Xem tất cả nhân viên
             </Button>
-          </Popconfirm>
+          )}
         </div>
-      </div>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5">
+              <div className="text-[11px] text-slate-500">Tổng nhân sự</div>
+              <div className="text-lg font-bold text-slate-800">{stats.total}</div>
+            </div>
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 px-3 py-2.5">
+              <div className="text-[11px] text-emerald-700">Đã có quỹ phép</div>
+              <div className="text-lg font-bold text-emerald-800">{stats.certified}</div>
+            </div>
+            <div className="rounded-xl border border-amber-200 bg-amber-50/50 px-3 py-2.5">
+              <div className="text-[11px] text-amber-700">Chờ khởi tạo / đối chiếu</div>
+              <div className="text-lg font-bold text-amber-800">{stats.uninitialized}</div>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5">
+              <div className="text-[11px] text-slate-500">Không áp dụng</div>
+              <div className="text-lg font-bold text-slate-700">{stats.notApplicable}</div>
+            </div>
+          </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5">
-          <div className="text-[11px] text-slate-500">Tổng nhân sự</div>
-          <div className="text-lg font-bold text-slate-800">{stats.total}</div>
-        </div>
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 px-3 py-2.5">
-          <div className="text-[11px] text-emerald-700">Đã có quỹ phép</div>
-          <div className="text-lg font-bold text-emerald-800">{stats.certified}</div>
-        </div>
-        <div className="rounded-xl border border-amber-200 bg-amber-50/50 px-3 py-2.5">
-          <div className="text-[11px] text-amber-700">Chờ khởi tạo / đối chiếu</div>
-          <div className="text-lg font-bold text-amber-800">{stats.uninitialized}</div>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5">
-          <div className="text-[11px] text-slate-500">Không áp dụng (TTS)</div>
-          <div className="text-lg font-bold text-slate-700">{stats.notApplicable}</div>
-        </div>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-3">
-        <Input
-          allowClear
-          prefix={<Search size={14} className="text-slate-400" />}
-          placeholder="Tìm theo tên, chức danh hoặc phòng ban..."
-          value={searchText}
-          onChange={(e) => setSearchText(e.target.value)}
-          className="w-full sm:w-80"
-        />
-        <Select
-          value={statusFilter}
-          onChange={setStatusFilter}
-          className="w-56"
-          options={[
-            { value: 'ALL', label: 'Tất cả trạng thái' },
-            { value: 'CERTIFIED', label: 'Đã có quỹ phép' },
-            { value: 'UNINITIALIZED', label: 'Chưa khởi tạo' },
-            { value: 'PENDING_LEGACY', label: 'Chờ đối chiếu số dư cũ' },
-            { value: 'NOT_APPLICABLE', label: 'Không áp dụng (TTS)' },
-          ]}
-        />
-      </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <Input
+              allowClear
+              prefix={<Search size={14} className="text-slate-400" />}
+              placeholder="Tìm theo tên, chức danh hoặc phòng ban..."
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              className="w-full sm:w-80"
+            />
+            <Select
+              value={statusFilter}
+              onChange={setStatusFilter}
+              className="w-56"
+              options={[
+                { value: 'ALL', label: 'Tất cả trạng thái' },
+                { value: 'CERTIFIED', label: 'Đã có quỹ phép' },
+                { value: 'UNINITIALIZED', label: 'Chưa khởi tạo' },
+                { value: 'PENDING_LEGACY', label: 'Chờ đối chiếu số dư cũ' },
+                { value: 'NOT_APPLICABLE', label: 'Không áp dụng' },
+              ]}
+            />
+          </div>
+        </>
+      )}
 
       <Table
         rowKey="userId"
         columns={columns}
         dataSource={filteredRows}
         loading={loading}
-        pagination={{ pageSize: 12, showSizeChanger: false }}
+        pagination={isFocusedMode ? false : { pageSize: 12, showSizeChanger: false }}
         scroll={{ x: 1080 }}
         size="small"
       />

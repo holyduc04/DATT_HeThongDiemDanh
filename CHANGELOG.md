@@ -1,3 +1,19 @@
+2026-12-13 ; Fix - Gỡ khối mô tả thừa ở Chính sách & Quy chế và Hàng đợi xác thực khuôn mặt
+
+#### Mô tả:
+- `frontend`: xóa thẻ ghi chú kỹ thuật cuối bảng trong `EmployeePolicies.jsx` và dòng mô tả dưới *Hàng đợi xác thực khuôn mặt* trong `VerificationQueuePanel.jsx`.
+
+---
+
+2026-12-13 ; Fix - Bỏ 2 ô ghi chú màu xanh trên màn hình Lương & chế độ và khôi phục API phép năm
+
+#### Mô tả:
+- `frontend`: gỡ 2 `<Alert type="info" />` ở tab *Chính sách lương, phụ cấp & bảo hiểm* trong `CompensationPolicies.jsx`; khôi phục `getAnnualEntitlementOverview`, `initializeAnnualEntitlementYear` và `manageAnnualEntitlement` trong `leaveApi.js` bị rơi sau merge `c7af54d`.
+
+---
+
+<<<<<<< HEAD
+<<<<<<< HEAD
 2026-12-12 ; Feat - Liên kết đầy đủ Chính sách loại nghỉ phép (`LeaveType`) từ nộp đơn, duyệt 1/2 cấp đến bảng công và bảng lương
 
 #### Mô tả:

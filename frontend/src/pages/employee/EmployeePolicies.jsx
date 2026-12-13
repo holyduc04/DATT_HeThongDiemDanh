@@ -31,7 +31,6 @@ import {
   Inbox,
   Plus,
   Search,
-  ShieldCheck,
   Sliders,
   Sparkles,
   Trash2,
@@ -885,17 +884,6 @@ export const EmployeePolicies = () => {
           />
         )}
       </Card>
-
-      {canManage && (
-        <Card size="small" className="border-indigo-100 bg-indigo-50/50">
-          <Space>
-            <ShieldCheck size={18} className="text-indigo-600 flex-shrink-0" />
-            <Text type="secondary" className="text-xs">
-              Mỗi khi thêm hoặc cập nhật chính sách, hệ thống tự động bóc tách các tham số vận hành (linh hoạt đầu giờ, tiền phạt) để cập nhật logic chấm công và tạo Vector Embedding cho trợ lý AI giải đáp theo thời gian thực.
-            </Text>
-          </Space>
-        </Card>
-      )}
 
       {/* Create / Edit Modal */}
       <Modal

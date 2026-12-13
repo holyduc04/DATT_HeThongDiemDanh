@@ -1,4 +1,27 @@
 
+2026-12-13 ; Fix - Gỡ khối giải thích Vector Embedding ở `EmployeePolicies.jsx` và mô tả hàng đợi xác thực khuôn mặt ở `VerificationQueuePanel.jsx`
+
+#### Mô tả:
+- `EmployeePolicies.jsx`: gỡ thẻ ghi chú kỹ thuật phía dưới bảng *Chính sách & Quy chế Công ty* (cùng import `ShieldCheck` không còn dùng).
+- `VerificationQueuePanel.jsx`: gỡ dòng mô tả dưới tiêu đề *Hàng đợi xác thực khuôn mặt* trên màn hình Bảng chấm công.
+
+---
+
+2026-12-13 ; Fix - Bỏ 2 khung ghi chú màu xanh trên tab "Chính sách lương, phụ cấp & bảo hiểm"
+
+#### Mô tả:
+- `CompensationPolicies.jsx`: gỡ bỏ 2 `<Alert type="info" />` hướng dẫn ở khối *Quy định bảo hiểm* và *Ban hành / Sửa đổi khung lương & phụ cấp mới* để giao diện gọn gàng hơn.
+
+---
+
+2026-12-13 ; Fix - Khôi phục 3 API phép năm trong `leaveApi.js` và lọc ngữ cảnh theo nhân viên trên `/manager/compensation`
+
+#### Mô tả:
+- `leaveApi.js`: khôi phục `getAnnualEntitlementOverview`, `initializeAnnualEntitlementYear` và `manageAnnualEntitlement` bị rơi sau commit merge `c7af54d`.
+- `CompensationPolicies.jsx` & `AnnualEntitlementPanel.jsx`: đồng bộ `location.key`/`location.state?.employee` để mở từ *Hồ sơ nhân sự* lọc riêng nhân viên đó (có nút *Xem tất cả nhân viên*), còn mở từ menu *Tiền lương & Chế độ > Lương & chế độ* hiển thị đầy đủ bảng quỹ phép toàn công ty.
+
+---
+
 2026-12-12 ; Fix - Ẩn mã key kỹ thuật và nhãn `Lõi hệ thống` khỏi thẻ tham số trên `/admin/metadata`
 
 #### Mô tả:
