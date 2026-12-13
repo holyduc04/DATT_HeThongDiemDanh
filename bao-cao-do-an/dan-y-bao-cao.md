@@ -81,14 +81,11 @@ Dàn ý được xây dựng theo cấu trúc chuẩn của mẫu báo cáo PTIT
   - **2.3.3 Thiết kế cơ chế xử lý che phủ, chống giả mạo và đường ống 2 tầng ngắt sớm** (Chính sách che phủ 3 nhánh, chống giả mạo thụ động phía máy chủ với vùng mở rộng 2,7× và 56 đặc trưng, đường ống 2 tầng ngắt sớm với bỏ phiếu đa số 3 khung hình, ranh giới an toàn và phòng vệ đa lớp).
   - **2.3.4 Thiết kế tiêu chí đánh giá và kịch bản kiểm thử phân hệ** (Chỉ tiêu `FAR/FRR/HTER/ROC-AUC` & hiệu năng, bộ kịch bản kiểm thử thiết kế, ma trận truy vết chéo).
 
-- **2.4 Thiết kế Chatbot trợ lý nhân sự & quy chế**
-  - **2.4.1 Nguồn dữ liệu sử dụng** (Kho tài liệu chính sách/quy chế nội bộ + Cơ sở dữ liệu nghiệp vụ thời gian thực + Lịch sử hội thoại bền vững).
-  - **2.4.2 Kiến trúc xử lý câu hỏi & Kiểm soát quyền dữ liệu**
-    - Luồng xử lý tổ hợp: `SemanticConditionCompiler` → `SubjectPipelineResolver` → `ConditionTreeEvaluator` → `QueryPlanExecutor` → `ConversationReplyComposer`.
-    - Cơ chế **Bản nháp hội tụ 2 nhịp (`TurnDraftBoard`)** và **Đồ thị ngữ cảnh hội thoại (`ConversationContextGraph`)**.
-    - Tích hợp ONNX Text Embedding (`paraphrase-multilingual-MiniLM-L12-v2`) với LLM đa nhà cung cấp (Gemini / OpenAI / Anthropic) cùng nhánh dự phòng offline, và thực thi tác vụ qua Job nền (`ChatbotActionJob` + đồng thuận 2 bên `Peer Consent`).
-    - Kiểm soát ranh giới dữ liệu (`DataScopeService`): phân tách danh bạ công vụ công khai và dữ liệu nhạy cảm theo quyền/phạm vi đơn vị.
-  - **2.4.3 Kết quả kiểm thử Chatbot**
+- **2.4 Thiết kế phân hệ Trợ lý ảo nhân sự & quy chế** *(Hoàn thành tại [muc-2-4-thiet-ke-tro-ly-ao-chatbot.md](chuong-2-phan-tich-thiet-ke/muc-2-4-thiet-ke-tro-ly-ao-chatbot.md) kèm `Hình 2.13 – 2.14`)*
+  - **2.4.1 Kiến trúc tổng thể và phân công nhiệm vụ các thành phần** (Tầng Giao diện `Khung trò chuyện`/`Phản hồi & Xác nhận`, 4 khối Máy chủ nghiệp vụ, 3 nhánh xử lý lõi, CSDL nghiệp vụ & Hội thoại, Dịch vụ Ngôn ngữ & Nhúng văn bản).
+  - **2.4.2 Thiết kế các luồng xử lý đầu cuối** (Nạp tri thức quy chế; Hỏi đáp quy chế Nhánh 1; Tra cứu dữ liệu có cấu trúc 4 giai đoạn Nhánh 2; Khởi tạo và thực thi tác vụ nhanh 2 nhịp có xác nhận Nhánh 3).
+  - **2.4.3 Thiết kế cơ chế kiểm soát ranh giới dữ liệu, ngữ cảnh hội thoại và an toàn phản hồi** (Danh bạ công khai vs. dữ liệu bảo vệ theo quyền hiệu lực, bộ nhớ ngữ cảnh 15 phút, chống suy diễn, nhánh dự phòng ngoại tuyến, chuỗi phụ thuộc liên miền).
+  - **2.4.4 Thiết kế tiêu chí đánh giá, kịch bản kiểm thử và ma trận truy vết chéo** (`Bảng 2.58 – 2.60`).
 
 - **Kết luận chương**
 

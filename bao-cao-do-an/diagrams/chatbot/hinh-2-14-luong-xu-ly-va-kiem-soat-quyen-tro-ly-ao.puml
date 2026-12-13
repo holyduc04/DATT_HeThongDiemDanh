@@ -1,0 +1,52 @@
+@startuml
+title Hình 2.14: Luồng định tuyến 3 nhánh và kiểm soát ranh giới dữ liệu của Trợ lý ảo
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "DejaVu Sans"
+skinparam ActivityBorderColor #1E3A5F
+skinparam ActivityBackgroundColor #F8FAFC
+skinparam ArrowColor #1E3A5F
+
+start
+:Tiếp nhận câu hỏi & nạp ngữ cảnh hội thoại (TTL 15 phút);
+:Xác định danh tính, vai trò & phạm vi quyền hiệu lực của người hỏi;
+note right
+  Phân tách ranh giới dữ liệu:
+  - Danh bạ công vụ: công khai nội bộ
+  - Chấm công, phép, lương, đơn từ: theo quyền
+end note
+
+if (Phân loại nhánh xử lý?) then (Nhánh 1: Quy chế nội bộ)
+  :Trích xuất vector câu hỏi & tìm đoạn quy chế phù hợp quyền xem;
+  if (Tìm thấy đoạn quy chế?) then (Có)
+    :Tổng hợp câu trả lời kèm trích dẫn nguồn quy chế;
+  else (Không)
+    :Hỏi làm rõ hoặc báo chưa có quy định (không tự suy diễn);
+  endif
+elseif (Nhánh 2: Tra cứu dữ liệu) then (Nhánh 2)
+  :Biên dịch kế hoạch truy vấn cấu trúc (có dự phòng ngoại tuyến);
+  :Đối chiếu thực thể, ngữ cảnh & kiểm tra xung đột dữ liệu;
+  if (Thiếu chủ thể / mơ hồ / mâu thuẫn?) then (Có)
+    :Trả câu hỏi làm rõ hoặc cảnh báo xung đột (không qua LLM đoán lại);
+    stop
+  else (Rõ ràng)
+    :Đánh giá cây điều kiện, lượng từ & chuỗi quyết định liên miền;
+    :Lọc dữ liệu theo quyền hiệu lực & diễn đạt câu trả lời tất định;
+  endif
+else (Nhánh 3: Tác vụ nghiệp vụ nhanh)
+  :Trích xuất tham số tác vụ & kiểm tra rào chắn nghiệp vụ;
+  if (Đạt điều kiện, hạn mức & không trùng lịch?) then (Có)
+    :Sinh bản nháp tóm tắt chờ người dùng xác nhận;
+    if (Người dùng xác nhận?) then (Đồng ý)
+      :Ghi đơn từ / tác vụ vào CSDL (hoặc chờ đồng thuận 2 bên nếu đổi ca);
+    else (Hủy)
+      :Hủy bản nháp an toàn;
+    endif
+  else (Không đạt)
+    :Giải thích lý do vi phạm rào chắn nghiệp vụ;
+  endif
+endif
+
+:Lưu lượt hỏi đáp vào lịch sử hội thoại & trả kết quả;
+stop
+@enduml

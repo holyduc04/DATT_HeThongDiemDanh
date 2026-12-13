@@ -1,0 +1,53 @@
+@startuml
+title Hình 2.13: Kiến trúc tổng thể phân hệ Trợ lý ảo nhân sự và quy chế
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam componentStyle rectangle
+skinparam defaultFontName "DejaVu Sans"
+skinparam ArrowColor #1E3A5F
+
+left to right direction
+
+package "Tầng Giao diện người dùng" as ClientTier {
+  component "Khung trò chuyện" as ChatInput
+  component "Phản hồi & Xác nhận" as ChatFeedback
+}
+
+package "Máy chủ nghiệp vụ (Phân hệ Trợ lý ảo)" as BackendTier {
+  component "Khối tiếp nhận & Quản lý hội thoại" as ConvBlock
+  component "Khối kiểm soát quyền dữ liệu" as ScopeBlock
+  component "Khối điều phối xử lý" as OrchestratorBlock
+  component "Khối tổng hợp phản hồi" as ComposerBlock
+}
+
+database "Cơ sở dữ liệu nghiệp vụ & Hội thoại" as CoreDb
+
+package "Ba nhánh xử lý lõi" as CoreBranches {
+  component "Kho tri thức quy chế" as PolicyKb
+  component "Bộ truy vấn có cấu trúc" as QueryEngine
+  component "Khối kiểm soát & Thực thi tác vụ" as ActionEngine
+}
+
+package "Dịch vụ Ngôn ngữ & Nhúng văn bản" as NlpTier {
+  component "Dịch vụ Trích xuất vector văn bản" as EmbedSvc
+  component "Dịch vụ Mô hình ngôn ngữ" as LlmSvc
+}
+
+ChatInput --> ConvBlock : (1) Câu hỏi / Xác nhận
+ConvBlock <--> CoreDb : (2) Nạp/lưu phiên & ngữ cảnh
+ConvBlock --> ScopeBlock : (3) Yêu cầu kèm ngữ cảnh
+CoreDb --> ScopeBlock : (4) Nạp phạm vi quyền hiệu lực
+ScopeBlock --> OrchestratorBlock : Chuyển yêu cầu đã gắn quyền
+OrchestratorBlock <--> EmbedSvc : (5a) Nhúng câu hỏi
+OrchestratorBlock <--> LlmSvc : (5b) Phân tích ý định & kế hoạch
+OrchestratorBlock --> PolicyKb : (6a) Hỏi đáp quy chế
+OrchestratorBlock --> QueryEngine : (6b) Tra cứu dữ liệu
+OrchestratorBlock --> ActionEngine : (6c) Khởi tạo / thực thi tác vụ
+QueryEngine --> CoreDb : (7a) Đọc dữ liệu theo quyền
+ActionEngine <--> CoreDb : (7b) Kiểm tra & ghi đơn từ / tác vụ
+PolicyKb --> ComposerBlock : (8) Đoạn quy chế tương đồng
+QueryEngine --> ComposerBlock : (8) Dữ kiện đã kiểm quyền
+ActionEngine --> ComposerBlock : (8) Bản nháp / Kết quả thực thi
+ComposerBlock --> CoreDb : (9) Lưu lượt hỏi đáp
+ComposerBlock --> ChatFeedback : (10) Câu trả lời / Bản nháp xác nhận
+@enduml
