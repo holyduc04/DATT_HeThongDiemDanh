@@ -66,7 +66,6 @@ export const EmployeeLeaves = () => {
   ];
   const [activeTab, setActiveTab] = useState('leaves');
   const [leaves, setLeaves] = useState([]);
-  const [leaveTypes, setLeaveTypes] = useState([]);
   const [shifts, setShifts] = useState([]);
   const [currentSchedules, setCurrentSchedules] = useState([]);
   const [shiftChanges, setShiftChanges] = useState([]);
@@ -131,25 +130,11 @@ export const EmployeeLeaves = () => {
   const [shiftForm] = Form.useForm();
   const [correctionForm] = Form.useForm();
   const selectedLeaveDates = Form.useWatch('dateRange', leaveForm);
-  const selectedLeaveTypeId = Form.useWatch('leaveTypeId', leaveForm);
-  const selectedLeaveFile = Form.useWatch('file', leaveForm);
   const selectedOtDate = Form.useWatch('targetDate', otForm);
   const selectedShiftDate = Form.useWatch('targetDate', shiftForm);
   const selectedRequestedShift = Form.useWatch('requestedShiftId', shiftForm);
 
-  const selectedLeaveType = leaveTypes.find((item) => Number(item.id) === Number(selectedLeaveTypeId)) || null;
-  const unpaidLeaveType = leaveTypes.find((item) => item.typeCode === 'UNPAID_LEAVE' || item.isPaid === false) || null;
-  const requestedWorkingDays = annualPreview?.requestedWorkingDays ?? 0;
-  const exceedsMaxDays = Boolean(
-    selectedLeaveType?.maxDaysAllowed != null && requestedWorkingDays > selectedLeaveType.maxDaysAllowed,
-  );
-  const needsUnpaidExcessConfirm = Boolean(
-    selectedLeaveType?.deductAnnualLeave && (annualPreview?.unpaidDays ?? 0) > 0,
-  );
-  const hasUploadedLeaveFile = Array.isArray(selectedLeaveFile?.fileList)
-    ? selectedLeaveFile.fileList.length > 0
-    : Boolean(selectedLeaveFile?.file?.originFileObj);
-  const missingRequiredAttachment = Boolean(selectedLeaveType?.requiresAttachment && !hasUploadedLeaveFile);
+  const needsUnpaidExcessConfirm = Boolean((annualPreview?.unpaidDays ?? 0) > 0);
 
   useEffect(() => {
     otForm.setFieldValue('otShiftId', undefined);
@@ -206,25 +191,24 @@ export const EmployeeLeaves = () => {
     const startDate = selectedLeaveDates[0].format('YYYY-MM-DD');
     const endDate = selectedLeaveDates[1].format('YYYY-MM-DD');
     Promise.all([
-      leaveApi.previewAnnualLeave(startDate, endDate, selectedLeaveTypeId),
+      leaveApi.previewAnnualLeave(startDate, endDate),
       leaveApi.getMyBalance(selectedLeaveDates[0].year()),
     ]).then(([preview, balance]) => {
       if (!active) return;
       setAnnualPreview(preview);
       setAnnualBalance(balance);
     }).catch(() => {
-      if (active) setAnnualPreviewError('Không tính được số ngày nghỉ cho khoảng thời gian này. Vui lòng chọn lại hoặc thử lại sau.');
+      if (active) setAnnualPreviewError('Không tính được số ngày phép cho khoảng thời gian này. Vui lòng chọn lại hoặc thử lại sau.');
     });
     return () => { active = false; };
-  }, [leaveModalOpen, selectedLeaveDates, selectedLeaveTypeId]);
+  }, [leaveModalOpen, selectedLeaveDates]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
     setLoadError('');
     try {
-      const [lRes, ltRes, sRes, scRes, cRes, hRes] = await Promise.allSettled([
+      const [lRes, sRes, scRes, cRes, hRes] = await Promise.allSettled([
         canViewLeaves ? leaveApi.getMyLeaves() : Promise.resolve([]),
-        (canViewLeaves || canSubmitLeave) ? leaveApi.getActiveLeaveTypes() : Promise.resolve([]),
         canSubmitShiftChange ? shiftApi.getAllShifts() : Promise.resolve([]),
         canViewShiftChanges ? leaveApi.getMyShiftChanges() : Promise.resolve([]),
         canSubmitCorrection ? leaveApi.getMyCorrections() : Promise.resolve([]),
@@ -232,7 +216,6 @@ export const EmployeeLeaves = () => {
       ]);
       const value = (result) => result.status === 'fulfilled' ? result.value : [];
       setLeaves(Array.isArray(value(lRes)) ? value(lRes) : (value(lRes)?.records || []));
-      setLeaveTypes(Array.isArray(value(ltRes)) ? value(ltRes) : (value(ltRes)?.records || []));
       setShifts(Array.isArray(value(sRes)) ? value(sRes) : (value(sRes)?.records || []));
       setShiftChanges(Array.isArray(value(scRes)) ? value(scRes) : (value(scRes)?.records || []));
       setCorrections(Array.isArray(value(cRes)) ? value(cRes) : (value(cRes)?.records || []));
@@ -247,7 +230,7 @@ export const EmployeeLeaves = () => {
     } finally {
       setLoading(false);
     }
-  }, [message, canViewLeaves, canSubmitLeave, canSubmitShiftChange, canViewShiftChanges, canSubmitCorrection]);
+  }, [message, canViewLeaves, canSubmitShiftChange, canViewShiftChanges, canSubmitCorrection]);
 
   useEffect(() => {
     loadData();
@@ -257,28 +240,18 @@ export const EmployeeLeaves = () => {
     const fileObj = Array.isArray(values.file?.fileList)
       ? values.file.fileList[0]?.originFileObj
       : values.file?.file?.originFileObj;
-    if (selectedLeaveType?.requiresAttachment && !fileObj) {
-      message.warning('Loại nghỉ phép này bắt buộc phải đính kèm tài liệu/minh chứng.');
-      return;
-    }
-    if (exceedsMaxDays) {
-      message.warning(`Loại nghỉ phép này chỉ cho phép tối đa ${selectedLeaveType.maxDaysAllowed} ngày làm việc.`);
-      return;
-    }
     if (needsUnpaidExcessConfirm && !acceptUnpaidExcess) {
-      message.warning('Vui lòng xác nhận đồng ý phần ngày vượt quỹ phép năm được tính không hưởng lương.');
+      message.warning('Vui lòng xác nhận đồng ý phần ngày vượt quỹ tính nghỉ không lương.');
       return;
     }
     setSubmitting(true);
     try {
       await leaveApi.submitLeave({
         requestKind: 'LEAVE',
-        leaveTypeId: values.leaveTypeId,
         startDate: values.dateRange[0].format('YYYY-MM-DD'),
         endDate: values.dateRange[1].format('YYYY-MM-DD'),
         reason: values.reason.trim(),
-        ...(needsUnpaidExcessConfirm ? { acceptUnpaidExcess } : {}),
-        ...(selectedLeaveType && !selectedLeaveType.isPaid ? { acceptUnpaidLeave: true } : {}),
+        ...(needsUnpaidExcessConfirm && acceptUnpaidExcess ? { acceptUnpaidExcess: true } : {}),
       }, fileObj);
       message.success('Đã gửi đơn. Đơn đang chờ người có thẩm quyền xử lý.');
       setLeaveModalOpen(false);
@@ -603,7 +576,7 @@ export const EmployeeLeaves = () => {
                               <span className="text-blue-600">{getRequestKindLabel(l.requestKind || (l.type === 'OT' ? 'OVERTIME' : 'LEAVE'))}</span>
                               {(l.requestKind !== 'OVERTIME' && l.type !== 'OT') && (
                                 <div className="mt-1 text-slate-600">
-                                  {l.leaveTypeName || getLeavePayPolicyLabel(l.payPolicy || l.type)}
+                                  {getLeavePayPolicyLabel(l.payPolicy || l.type)}
                                 </div>
                               )}
                               {l.requestKind === 'OVERTIME' && l.otStartAt && l.otEndAt && <div className="mt-1 text-slate-500">{dayjs(l.otStartAt).format('HH:mm')}–{dayjs(l.otEndAt).format('HH:mm')}</div>}
@@ -644,13 +617,6 @@ export const EmployeeLeaves = () => {
                             </td>
                             <td className="py-3 px-2 sm:px-3 text-center">
                               {getStatusBadge(l.status)}
-                              {l.approvalTiers >= 2 && l.currentApprovalTier === 2 && l.status === 'PENDING' && (
-                                <div className="mt-1">
-                                  <span className="inline-flex items-center rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-medium text-indigo-700">
-                                    Chờ duyệt cấp 2
-                                  </span>
-                                </div>
-                              )}
                               {l.rejectionReason && <div className="mt-1 max-w-[180px] text-rose-700" title={l.rejectionReason}>{l.rejectionReason}</div>}
                             </td>
                             <td className="py-3 px-2 sm:px-3 text-slate-400 font-mono text-right whitespace-nowrap">
@@ -801,188 +767,71 @@ export const EmployeeLeaves = () => {
         open={leaveModalOpen}
         onCancel={() => { setLeaveModalOpen(false); setAcceptUnpaidExcess(false); }}
         footer={null}
-        width={600}
+        width={560}
         destroyOnHidden
       >
         <Form form={leaveForm} layout="vertical" onFinish={handleLeaveSubmit} className="mt-4">
-          <Form.Item
-            name="leaveTypeId"
-            label="Loại nghỉ phép"
-            rules={[{ required: true, message: 'Vui lòng chọn loại nghỉ phép!' }]}
-          >
-            <Select
-              placeholder="Chọn loại nghỉ phép theo chính sách"
-              optionLabelProp="label"
-              showSearch
-              optionFilterProp="label"
-              options={leaveTypes.map((item) => ({
-                value: item.id,
-                label: item.typeName,
-                item,
-              }))}
-              optionRender={(option) => {
-                const t = option.data.item;
-                return (
-                  <div className="flex flex-wrap items-center justify-between gap-2 py-0.5">
-                    <span className="font-medium text-slate-800">{t.typeName}</span>
-                    <div className="flex flex-wrap items-center gap-1">
-                      <span className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${t.isPaid ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>
-                        {t.isPaid ? `${Number(t.salaryRate ?? 100)}% lương` : 'Không lương'}
-                      </span>
-                      {t.deductAnnualLeave && (
-                        <span className="rounded bg-sky-50 px-1.5 py-0.5 text-[10px] font-medium text-sky-700">Trừ phép năm</span>
-                      )}
-                      {t.requiresAttachment && (
-                        <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">Cần minh chứng</span>
-                      )}
-                      {(t.approvalTiers ?? 1) >= 2 && (
-                        <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700">{t.approvalTiers} cấp duyệt</span>
-                      )}
-                    </div>
-                  </div>
-                );
-              }}
-            />
-          </Form.Item>
-
-          {selectedLeaveType && (
-            <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
-              <span>
-                Hưởng lương:{' '}
-                <strong className="text-slate-800">
-                  {selectedLeaveType.isPaid ? `${Number(selectedLeaveType.salaryRate ?? 100)}%` : 'Không hưởng lương (0%)'}
-                </strong>
-              </span>
-              <span>·</span>
-              <span>
-                Trừ phép năm: <strong className="text-slate-800">{selectedLeaveType.deductAnnualLeave ? 'Có' : 'Không'}</strong>
-              </span>
-              {selectedLeaveType.maxDaysAllowed != null && (
-                <>
-                  <span>·</span>
-                  <span>
-                    Tối đa: <strong className="text-slate-800">{selectedLeaveType.maxDaysAllowed} ngày làm việc</strong>
-                  </span>
-                </>
-              )}
-              <span>·</span>
-              <span>
-                Phê duyệt: <strong className="text-slate-800">{selectedLeaveType.approvalTiers || 1} cấp</strong>
-              </span>
-            </div>
-          )}
-
           <Form.Item
             name="dateRange"
             label="Khoảng thời gian (Từ ngày - Đến ngày)"
             rules={[{ required: true, message: 'Vui lòng chọn thời gian!' }]}
           >
-            <DatePicker.RangePicker className="w-full" format="YYYY-MM-DD" />
+            <DatePicker.RangePicker className="w-full" format="DD/MM/YYYY" />
           </Form.Item>
 
           {selectedLeaveDates?.[0] && selectedLeaveDates?.[1] && (
-            <div className="mb-4 space-y-2.5" aria-live="polite">
+            <div className="mb-4" aria-live="polite">
               {annualPreviewError ? (
                 <Alert type="info" showIcon message={annualPreviewError} />
               ) : annualPreview ? (
-                <>
-                  {exceedsMaxDays && (
-                    <Alert
-                      type="error"
-                      showIcon
-                      message={`Số ngày làm việc đã chọn (${requestedWorkingDays} ngày) vượt giới hạn tối đa ${selectedLeaveType.maxDaysAllowed} ngày của loại "${selectedLeaveType.typeName}". Vui lòng chọn lại khoảng thời gian.`}
-                    />
-                  )}
-
-                  {!exceedsMaxDays && needsUnpaidExcessConfirm ? (
-                    <div className="space-y-2.5 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-950">
-                      <div className="font-medium">
-                        Chọn {annualPreview.requestedWorkingDays} ngày làm việc · Quỹ phép năm còn{' '}
-                        <strong>{annualBalance?.availableDays ?? 0}</strong> ngày ({annualBalance?.year ?? selectedLeaveDates[0].year()}) →{' '}
-                        <span className="text-emerald-700 font-semibold">{annualPreview.paidAnnualDays} ngày phép năm</span>,{' '}
-                        <span className="text-amber-800 font-semibold">{annualPreview.unpaidDays} ngày vượt quỹ không lương</span>.
+                needsUnpaidExcessConfirm ? (
+                  <div className="space-y-2.5 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-950">
+                    <div className="font-medium">
+                      {annualPreview.requestedWorkingDays} ngày làm việc:{' '}
+                      <span className="font-semibold text-emerald-700">{annualPreview.paidAnnualDays} ngày phép năm hưởng lương</span>,{' '}
+                      <span className="font-semibold text-amber-800">{annualPreview.unpaidDays} ngày vượt quỹ tính nghỉ không lương</span>.
+                    </div>
+                    {Array.isArray(annualPreview.days) && annualPreview.days.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {annualPreview.days.map((day) => {
+                          const isPaidAnnual = day.payType === 'PAID_ANNUAL';
+                          return (
+                            <span
+                              key={day.date}
+                              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                                isPaidAnnual
+                                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                  : 'border-amber-300 bg-amber-100/80 text-amber-800'
+                              }`}
+                            >
+                              <span>{dayjs(day.date).format('DD/MM')}</span>
+                              <span>—</span>
+                              <span>{isPaidAnnual ? 'Phép năm 100%' : 'Không lương 0%'}</span>
+                            </span>
+                          );
+                        })}
                       </div>
-                      {Array.isArray(annualPreview.days) && annualPreview.days.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5">
-                          {annualPreview.days.map((day) => {
-                            const isPaidAnnual = day.payType === 'PAID_ANNUAL';
-                            return (
-                              <span
-                                key={day.date}
-                                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
-                                  isPaidAnnual
-                                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                                    : 'border-amber-300 bg-amber-100/80 text-amber-800'
-                                }`}
-                              >
-                                <span>{dayjs(day.date).format('DD/MM')}</span>
-                                <span>—</span>
-                                <span>{isPaidAnnual ? 'Phép năm 100%' : 'Không lương 0%'}</span>
-                              </span>
-                            );
-                          })}
-                        </div>
-                      )}
-                      {(annualBalance?.availableDays ?? 0) <= 0 && unpaidLeaveType && (
-                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-white/80 px-2.5 py-2">
-                          <span className="text-slate-600">Quỹ phép năm đã hết. Bạn có thể chuyển nhanh loại đơn:</span>
-                          <button
-                            type="button"
-                            onClick={() => leaveForm.setFieldValue('leaveTypeId', unpaidLeaveType.id)}
-                            className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 transition"
-                          >
-                            Chuyển sang Nghỉ việc riêng không hưởng lương
-                          </button>
-                        </div>
-                      )}
-                      <Checkbox
-                        checked={acceptUnpaidExcess}
-                        onChange={(event) => setAcceptUnpaidExcess(event.target.checked)}
-                      >
-                        <span className="text-xs font-medium text-amber-950">
-                          Tôi đồng ý {annualPreview.unpaidDays} ngày vượt quỹ phép năm được tính là nghỉ không hưởng lương
-                        </span>
-                      </Checkbox>
-                    </div>
-                  ) : !exceedsMaxDays && (
-                    <Alert
-                      type="info"
-                      showIcon
-                      message={
-                        <span>
-                          Tổng <strong>{annualPreview.requestedWorkingDays}</strong> ngày làm việc
-                          {selectedLeaveType?.deductAnnualLeave && (
-                            <> · Quỹ phép năm còn <strong>{annualBalance?.availableDays ?? '—'}</strong> ngày ({annualBalance?.year ?? selectedLeaveDates[0].year()})</>
-                          )}
-                          {formatLeaveDayBreakdown(annualPreview) ? ` · Dự kiến: ${formatLeaveDayBreakdown(annualPreview)}` : ''}.
-                        </span>
-                      }
-                    />
-                  )}
-
-                  {!exceedsMaxDays && !needsUnpaidExcessConfirm && Array.isArray(annualPreview.days) && annualPreview.days.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {annualPreview.days.map((day) => (
-                        <span
-                          key={day.date}
-                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
-                            day.payType === 'UNPAID'
-                              ? 'border-amber-200 bg-amber-50 text-amber-800'
-                              : day.payType === 'SOCIAL_INSURANCE'
-                                ? 'border-indigo-200 bg-indigo-50 text-indigo-700'
-                                : 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                          }`}
-                        >
-                          <span>{dayjs(day.date).format('DD/MM')}</span>
-                          <span>—</span>
-                          <span>{getLeavePayTypeLabel(day.payType)}</span>
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </>
+                    )}
+                    <Checkbox
+                      checked={acceptUnpaidExcess}
+                      onChange={(event) => setAcceptUnpaidExcess(event.target.checked)}
+                    >
+                      <span className="text-xs font-medium text-amber-950">
+                        Tôi đồng ý {annualPreview.unpaidDays} ngày vượt quỹ tính nghỉ không lương
+                      </span>
+                    </Checkbox>
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs font-medium text-emerald-800">
+                    {annualPreview.requestedWorkingDays} ngày làm việc · trừ {annualPreview.paidAnnualDays} ngày phép năm (còn{' '}
+                    {annualBalance?.availableDays != null
+                      ? Math.max(0, Number(annualBalance.availableDays) - (Number(annualPreview.paidAnnualDays) || 0))
+                      : '—'}{' '}
+                    ngày sau khi nghỉ)
+                  </div>
+                )
               ) : (
-                <p className="text-xs text-slate-500">Đang tính số ngày nghỉ theo chính sách...</p>
+                <p className="text-xs text-slate-500">Đang tính số ngày phép...</p>
               )}
             </div>
           )}
@@ -995,19 +844,7 @@ export const EmployeeLeaves = () => {
             <Input.TextArea rows={3} maxLength={500} showCount placeholder="Mô tả lý do xin nghỉ..." />
           </Form.Item>
 
-          <Form.Item
-            name="file"
-            label={selectedLeaveType?.requiresAttachment ? 'Tài liệu / Ảnh đính kèm' : 'Tài liệu / Ảnh đính kèm (nếu có)'}
-            required={Boolean(selectedLeaveType?.requiresAttachment)}
-            rules={selectedLeaveType?.requiresAttachment ? [{
-              validator: (_, value) => (Array.isArray(value?.fileList) ? value.fileList.length > 0 : Boolean(value?.file?.originFileObj))
-                ? Promise.resolve()
-                : Promise.reject(new Error('Bắt buộc đính kèm minh chứng theo chính sách loại nghỉ này!')),
-            }] : []}
-            extra={selectedLeaveType?.requiresAttachment
-              ? <span className="text-xs text-amber-700">Bắt buộc đính kèm minh chứng theo chính sách loại nghỉ này.</span>
-              : undefined}
-          >
+          <Form.Item name="file" label="Tài liệu / Ảnh đính kèm (nếu có)">
             <Upload maxCount={1} beforeUpload={() => false}>
               <button
                 type="button"
@@ -1028,7 +865,7 @@ export const EmployeeLeaves = () => {
             </button>
             <button
               type="submit"
-              disabled={submitting || exceedsMaxDays || (needsUnpaidExcessConfirm && !acceptUnpaidExcess) || missingRequiredAttachment}
+              disabled={submitting || (needsUnpaidExcessConfirm && !acceptUnpaidExcess)}
               className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 rounded-lg text-xs font-semibold text-white disabled:opacity-50"
             >
               {submitting ? 'Đang gửi...' : 'Nộp đơn'}

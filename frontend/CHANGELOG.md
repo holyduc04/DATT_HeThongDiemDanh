@@ -1,4 +1,16 @@
 
+2026-12-13 ; Refactor - Đơn giản hóa luồng xin nghỉ phép về 1 loại đơn duy nhất (trừ phép năm, vượt quỹ thành không lương có xác nhận)
+
+#### Mô tả:
+- `EmployeeLeaves.jsx`:
+  - Gỡ dropdown **Loại nghỉ phép**, dải quy tắc chính sách, `requiresAttachment`/`maxDaysAllowed`/`leaveTypeId` và nút chuyển loại đơn khỏi modal **Gửi đơn xin nghỉ**; form gọn còn khoảng ngày (`DD/MM/YYYY`), lý do bắt buộc và file đính kèm tùy chọn.
+  - Hiển thị duy nhất 1 khối tóm tắt theo `previewAnnualLeave(startDate, endDate)`: 1 dòng xanh khi đủ quỹ phép năm (`X ngày làm việc · trừ X ngày phép năm (còn Y ngày sau khi nghỉ)`) hoặc 1 hộp vàng kèm chip từng ngày và checkbox xác nhận bắt buộc khi vượt quỹ (gửi `acceptUnpaidExcess=true`).
+  - Bảng **Đơn xin nghỉ và làm thêm**: dùng `getLeavePayPolicyLabel(...)` + tóm tắt phân bổ ngày có `Tooltip`, bỏ phụ thuộc `leaveTypeName` và badge `Chờ duyệt cấp 2`.
+- `ManageLeaves.jsx`: gỡ chọn `leaveTypeId`, tên loại nghỉ và badge cấp duyệt; giữ nguyên chế độ `NGHI_PHEP`/`NGHI_KHONG_LUONG` và tóm tắt phân bổ ngày kèm `Tooltip`.
+- `leaveApi.js`: gỡ `getActiveLeaveTypes` (không còn nơi sử dụng); giữ trang cấu hình `LeaveType` trong admin metadata không đổi.
+
+---
+
 2026-12-13 ; Fix - Gỡ khối giải thích Vector Embedding ở `EmployeePolicies.jsx` và mô tả hàng đợi xác thực khuôn mặt ở `VerificationQueuePanel.jsx`
 
 #### Mô tả:

@@ -254,17 +254,31 @@ public class LeaveController {
             leavePayload = EmployeeRequestPayload.LeavePayload.empty().withLeaveTypeSnapshot(
                     resolvedLeaveType, mappedPolicy, mappedPolicy,
                     effectiveAcceptUnpaidExcess, effectiveAcceptUnpaidLeave);
-        } else {
+        } else if (overtime) {
             leavePayload = new EmployeeRequestPayload.LeavePayload(
-                    overtime ? "OT" : "LEAVE",
+                    "OT",
                     null,
+                    false,
+                    false,
+                    false,
+                    null,
+                    otShiftId,
+                    EmployeeRequestPayload.formatLocalDateTime(effectiveOtStartAt),
+                    EmployeeRequestPayload.formatLocalDateTime(effectiveOtEndAt),
+                    List.of()
+            );
+        } else {
+            // Đơn xin nghỉ chuẩn (1 loại duy nhất): mặc định NGHI_PHEP, tự trừ phép năm rồi phần vượt thành không lương
+            leavePayload = new EmployeeRequestPayload.LeavePayload(
+                    LeavePayPolicy.NGHI_PHEP.value(),
+                    LeavePayPolicy.NGHI_PHEP.value(),
                     Boolean.TRUE.equals(acceptUnpaidExcess),
                     Boolean.TRUE.equals(acceptUnpaidLeave),
                     false,
                     null,
-                    overtime ? otShiftId : null,
-                    overtime ? EmployeeRequestPayload.formatLocalDateTime(effectiveOtStartAt) : null,
-                    overtime ? EmployeeRequestPayload.formatLocalDateTime(effectiveOtEndAt) : null,
+                    null,
+                    null,
+                    null,
                     List.of()
             );
         }
@@ -282,9 +296,10 @@ public class LeaveController {
                 .status(ApprovalStatus.PENDING)
                 .build();
 
-        if (resolvedLeaveType != null) {
+        if (!overtime) {
             annualLeaveService.allocate(request);
-            if (resolvedLeaveType.getMaxDaysAllowed() != null
+            if (resolvedLeaveType != null
+                    && resolvedLeaveType.getMaxDaysAllowed() != null
                     && request.getDays().size() > resolvedLeaveType.getMaxDaysAllowed()) {
                 throw new AppException(ErrorCode.VALIDATION_FAILED,
                         "Loại nghỉ phép này chỉ cho phép tối đa " + resolvedLeaveType.getMaxDaysAllowed() + " ngày làm việc");

@@ -348,4 +348,82 @@ class LeaveTypeIntegrationTest {
         assertEquals("ACTIVE", active.get(0).getStatus());
         verify(leaveTypeRepository, times(1)).findByStatus(AccountStatus.ACTIVE);
     }
+
+    @Test
+    @DisplayName("8. Nộp đơn KHÔNG có leaveTypeId: tự đặt payPolicy=NGHI_PHEP và tách PAID_ANNUAL + UNPAID khi vượt quỹ có xác nhận")
+    void shouldDefaultToNghiPhepAndSplitDaysWhenSubmittedWithoutLeaveTypeId() {
+        AnnualLeavePeriod period = new AnnualLeavePeriod();
+        period.setUserId(10L);
+        period.setLeaveYear(2026);
+        period.setGrantedDays(2);
+
+        when(authenticatedUserService.getCurrentUser()).thenReturn(employee);
+        when(userRepository.findById(10L)).thenReturn(Optional.of(employee));
+        when(userRepository.findByIdForLeaveUpdate(10L)).thenReturn(Optional.of(employee));
+        when(annualPeriodRepository.findByUserIdAndLeaveYear(10L, 2026)).thenReturn(Optional.of(period));
+        when(leaveRequestDayRepository.countReservedAnnualDays(eq(10L), eq(2026), any())).thenReturn(0L);
+
+        // 4 ngày làm việc (14-17/12/2026), quỹ 2 ngày, acceptUnpaidExcess=true -> 2 PAID_ANNUAL + 2 UNPAID
+        var response = leaveController.submitLeaveRequest(
+                null, "LEAVE", "2026-12-14", "2026-12-17", "Nghỉ giải quyết việc gia đình",
+                null, null, null, null, null, null, true, false);
+
+        assertEquals(200, response.getStatusCode().value());
+        LeaveRequestDTO dto = response.getBody().getData();
+        assertNotNull(dto);
+        assertEquals("NGHI_PHEP", dto.getPayPolicy());
+        assertNull(dto.getLeaveTypeId());
+        assertEquals(2L, dto.getPaidAnnualDays());
+        assertEquals(2L, dto.getUnpaidDays());
+        assertEquals(4, dto.getDays().size());
+        assertEquals(1, dto.getApprovalTiers());
+    }
+
+    @Test
+    @DisplayName("9. Nộp đơn KHÔNG có leaveTypeId vượt quỹ nhưng chưa xác nhận không lương -> ném INSUFFICIENT_LEAVE_BALANCE")
+    void shouldBlockExcessLeaveWithoutUnpaidConsentWhenNoLeaveTypeId() {
+        AnnualLeavePeriod period = new AnnualLeavePeriod();
+        period.setUserId(10L);
+        period.setLeaveYear(2026);
+        period.setGrantedDays(1);
+
+        when(authenticatedUserService.getCurrentUser()).thenReturn(employee);
+        when(userRepository.findById(10L)).thenReturn(Optional.of(employee));
+        when(userRepository.findByIdForLeaveUpdate(10L)).thenReturn(Optional.of(employee));
+        when(annualPeriodRepository.findByUserIdAndLeaveYear(10L, 2026)).thenReturn(Optional.of(period));
+        when(leaveRequestDayRepository.countReservedAnnualDays(eq(10L), eq(2026), any())).thenReturn(0L);
+
+        AppException ex = assertThrows(AppException.class, () -> leaveController.submitLeaveRequest(
+                null, "LEAVE", "2026-12-14", "2026-12-16", "Nghỉ 3 ngày khi chỉ còn 1 ngày phép",
+                null, null, null, null, null, null, false, false));
+
+        assertEquals(ErrorCode.INSUFFICIENT_LEAVE_BALANCE, ex.getErrorCode());
+        verify(employeeRequestRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("10. Nhân viên chưa có chứng nhận/quỹ phép năm (period=null) -> coi quỹ=0, cho phép nộp toàn bộ UNPAID khi đã xác nhận")
+    void shouldTreatUncertifiedEmployeeAsZeroBalanceAndAllowUnpaidWithConsent() {
+        when(authenticatedUserService.getCurrentUser()).thenReturn(employee);
+        when(userRepository.findById(10L)).thenReturn(Optional.of(employee));
+        when(userRepository.findByIdForLeaveUpdate(10L)).thenReturn(Optional.of(employee));
+        when(annualPeriodRepository.findByUserIdAndLeaveYear(10L, 2026)).thenReturn(Optional.empty());
+        when(leaveRequestDayRepository.countReservedAnnualDays(eq(10L), eq(2026), any())).thenReturn(0L);
+
+        // Chưa xác nhận -> chặn INSUFFICIENT_LEAVE_BALANCE
+        AppException blocked = assertThrows(AppException.class, () -> leaveController.submitLeaveRequest(
+                null, "LEAVE", "2026-12-14", "2026-12-15", "Nghỉ việc riêng",
+                null, null, null, null, null, null, false, false));
+        assertEquals(ErrorCode.INSUFFICIENT_LEAVE_BALANCE, blocked.getErrorCode());
+
+        // Đã xác nhận -> nộp thành công, toàn bộ 2 ngày UNPAID
+        var response = leaveController.submitLeaveRequest(
+                null, "LEAVE", "2026-12-14", "2026-12-15", "Nghỉ việc riêng",
+                null, null, null, null, null, null, true, false);
+        assertEquals(200, response.getStatusCode().value());
+        LeaveRequestDTO dto = response.getBody().getData();
+        assertEquals("NGHI_PHEP", dto.getPayPolicy());
+        assertEquals(0L, dto.getPaidAnnualDays());
+        assertEquals(2L, dto.getUnpaidDays());
+    }
 }

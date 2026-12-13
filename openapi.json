@@ -881,6 +881,51 @@
         }
       }
     },
+    "/api/v1/leaves/annual-entitlement/{userId}/{year}/manage" : {
+      "put" : {
+        "tags" : [ "leave-controller" ],
+        "operationId" : "manageEmployeeAnnualLeave",
+        "parameters" : [ {
+          "name" : "userId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "year",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ManageAnnualLeaveRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseEmployeeAnnualLeaveOverview"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/leaves/annual-entitlement/profile/{userId}" : {
       "get" : {
         "tags" : [ "leave-controller" ],
@@ -3836,6 +3881,33 @@
         }
       }
     },
+    "/api/v1/leaves/annual-entitlement/initialize-year" : {
+      "post" : {
+        "tags" : [ "leave-controller" ],
+        "operationId" : "initializeAnnualEntitlementYear",
+        "parameters" : [ {
+          "name" : "year",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseMapStringObject"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/leave-types" : {
       "get" : {
         "tags" : [ "Leave Type Management" ],
@@ -6692,6 +6764,33 @@
         }
       }
     },
+    "/api/v1/leaves/annual-entitlement/overview" : {
+      "get" : {
+        "tags" : [ "leave-controller" ],
+        "operationId" : "getAnnualEntitlementOverview",
+        "parameters" : [ {
+          "name" : "year",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListEmployeeAnnualLeaveOverview"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/leaves/all" : {
       "get" : {
         "tags" : [ "leave-controller" ],
@@ -9124,6 +9223,189 @@
         },
         "description" : "Dữ liệu trả về (payload)"
       },
+      "ManageAnnualLeaveRequest" : {
+        "type" : "object",
+        "properties" : {
+          "serviceStartDate" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "category" : {
+            "type" : "string"
+          },
+          "qualifyingMonths" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "grantedDays" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "carryoverDays" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "adjustmentDays" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "verifiedLegacyRemainingDays" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "basis" : {
+            "type" : "string"
+          }
+        }
+      },
+      "ApiResponseEmployeeAnnualLeaveOverview" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/EmployeeAnnualLeaveOverview"
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "EmployeeAnnualLeaveOverview" : {
+        "type" : "object",
+        "properties" : {
+          "userId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "employeeCode" : {
+            "type" : "string"
+          },
+          "fullName" : {
+            "type" : "string"
+          },
+          "departmentName" : {
+            "type" : "string"
+          },
+          "jobTitle" : {
+            "type" : "string"
+          },
+          "role" : {
+            "type" : "string"
+          },
+          "employmentStatus" : {
+            "type" : "string"
+          },
+          "hireDate" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "serviceStartDate" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "category" : {
+            "type" : "string"
+          },
+          "profileVerifiedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "profileBasis" : {
+            "type" : "string"
+          },
+          "leaveYear" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "qualifyingMonths" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "baseDays" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "seniorityDays" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "statutoryRoundedDays" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "grantedDays" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "openingDays" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "carryoverDays" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "adjustmentDays" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "totalDays" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "reservedDays" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "availableDays" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "legacyUnverifiedOpeningDays" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "legacyOpeningVerified" : {
+            "type" : "boolean"
+          },
+          "certifiedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "basis" : {
+            "type" : "string"
+          },
+          "autoInitialized" : {
+            "type" : "boolean"
+          },
+          "status" : {
+            "type" : "string"
+          }
+        },
+        "description" : "Dữ liệu trả về (payload)"
+      },
       "EntitlementProfileRequest" : {
         "type" : "object",
         "properties" : {
@@ -10105,6 +10387,13 @@
           "salaryDecisionReference" : {
             "type" : "string",
             "writeOnly" : true
+          },
+          "annualLeaveCategory" : {
+            "type" : "string"
+          },
+          "initialAnnualLeaveDays" : {
+            "type" : "integer",
+            "format" : "int32"
           },
           "departmentId" : {
             "type" : "integer",
@@ -11887,6 +12176,45 @@
           }
         }
       },
+      "ApiResponseMapStringObject" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "object",
+              "description" : "Dữ liệu trả về (payload)"
+            },
+            "description" : "Dữ liệu trả về (payload)"
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
       "CreateDisbursementOrderRequest" : {
         "required" : [ "payrollRevisionId" ],
         "type" : "object",
@@ -13113,45 +13441,6 @@
             "format" : "double"
           }
         }
-      },
-      "ApiResponseMapStringObject" : {
-        "type" : "object",
-        "properties" : {
-          "success" : {
-            "type" : "boolean",
-            "description" : "Trạng thái thành công của yêu cầu",
-            "example" : true
-          },
-          "code" : {
-            "type" : "string",
-            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
-            "example" : "SUCCESS"
-          },
-          "message" : {
-            "type" : "string",
-            "description" : "Thông báo mô tả kết quả hoặc lỗi",
-            "example" : "Thao tác thành công"
-          },
-          "data" : {
-            "type" : "object",
-            "additionalProperties" : {
-              "type" : "object",
-              "description" : "Dữ liệu trả về (payload)"
-            },
-            "description" : "Dữ liệu trả về (payload)"
-          },
-          "errors" : {
-            "type" : "object",
-            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
-          },
-          "timestamp" : {
-            "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
-            "format" : "date-time",
-            "example" : "2026-09-15T14:15:30.123Z"
-          }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
       },
       "RemoteCheckInRequest" : {
         "type" : "object",
@@ -15641,6 +15930,44 @@
             "description" : "Dữ liệu trả về (payload)",
             "items" : {
               "$ref" : "#/components/schemas/LeaveRequestDTO"
+            }
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "ApiResponseListEmployeeAnnualLeaveOverview" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "array",
+            "description" : "Dữ liệu trả về (payload)",
+            "items" : {
+              "$ref" : "#/components/schemas/EmployeeAnnualLeaveOverview"
             }
           },
           "errors" : {

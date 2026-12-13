@@ -1,3 +1,10 @@
+2026-12-13 ; Docs - Biên soạn Mục 2.3 (Thiết kế phân hệ Nhận diện khuôn mặt & Chống giả mạo) và xuất bộ sơ đồ Hình 2.11 – 2.12
+
+#### Mô tả:
+- `bao-cao-do-an`: hoàn thiện toàn văn `chuong-2-phan-tich-thiet-ke/muc-2-3-thiet-ke-nhan-dien-khuon-mat.md` thuần kiến trúc/luồng xử lý (không chèn code, tách bạch công nghệ sang Chương III); tạo `diagrams/face-ai/` gồm `Hình 2.11` (Kiến trúc tổng thể tổng quát các khối & 12 bước điều phối khép kín từ CSDL qua Khối điều phối đến Khối ghi nhận kết quả) và `Hình 2.12` (Đường ống xác thực 2 tầng ngắt sớm) ở cả định dạng `.puml` và `.png` kiểm tra trực quan; cập nhật đồng bộ `dan-y-bao-cao.md`, `chuong-2-phan-tich-thiet-ke/README.md` và `chuong-3-cong-nghe/README.md`.
+
+---
+
 2026-12-13 ; Fix - Gỡ khối mô tả thừa ở Chính sách & Quy chế và Hàng đợi xác thực khuôn mặt
 
 #### Mô tả:
@@ -14,6 +21,13 @@
 
 <<<<<<< HEAD
 <<<<<<< HEAD
+2026-12-13 ; Refactor - Đơn giản hóa luồng xin nghỉ phép về 1 loại đơn duy nhất (trừ phép năm, vượt quỹ tính không lương có xác nhận)
+
+#### Mô tả:
+- `core-backend`: `LeaveController.submitLeaveRequest` tự gán `payPolicy = NGHI_PHEP` và gọi `annualLeaveService.allocate(request)` cho mọi đơn `LEAVE` không truyền `leaveTypeId` (tự tách `PAID_ANNUAL` + `UNPAID` khi vượt quỹ có `acceptUnpaidExcess=true`, chặn `INSUFFICIENT_LEAVE_BALANCE` nếu chưa xác nhận); `AnnualLeaveService.allocateAnnualLeaveDay` coi quỹ = `0` khi nhân viên chưa có chứng nhận hoặc lệch hồ sơ phép để không chặn nộp/preview; bổ sung 3 test trong `LeaveTypeIntegrationTest`.
+
+---
+
 2026-12-12 ; Feat - Liên kết đầy đủ Chính sách loại nghỉ phép (`LeaveType`) từ nộp đơn, duyệt 1/2 cấp đến bảng công và bảng lương
 
 #### Mô tả:

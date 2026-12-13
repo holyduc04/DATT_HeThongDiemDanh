@@ -559,7 +559,13 @@ public class AnnualLeaveService {
         int year = date.getYear();
         long available = remaining.computeIfAbsent(year, y -> {
             AnnualLeavePeriod period = periodRepository.findByUserIdAndLeaveYear(leave.getUser().getId(), y).orElse(null);
-            requireCurrentCertification(leave.getUser().getId(), period);
+            try {
+                requireCurrentCertification(leave.getUser().getId(), period);
+            } catch (AppException ex) {
+                // Nếu hồ sơ phép chưa xác minh hoặc lệch chứng nhận, coi quỹ khả dụng = 0
+                // để không chặn luồng nộp/xem trước đơn (toàn bộ ngày vượt quỹ sẽ cần xác nhận không lương).
+                return 0L;
+            }
             long total = period == null ? 0 : period.totalDays();
             return total - dayRepository.countReservedAnnualDays(leave.getUser().getId(), y, leave.getId());
         });

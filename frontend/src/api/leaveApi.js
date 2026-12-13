@@ -11,7 +11,6 @@ export const leaveApi = {
     });
   },
   getMyLeaves: () => axiosClient.get('/leaves/my-requests'),
-  getActiveLeaveTypes: () => axiosClient.get('/leave-types', { params: { activeOnly: true } }),
   getMyBalance: (year) => axiosClient.get('/leaves/my-balance', { params: { year } }),
   getEntitlementProfile: (userId) => axiosClient.get(`/leaves/annual-entitlement/profile/${userId}`),
   saveEntitlementProfile: (userId, payload) => axiosClient.put(`/leaves/annual-entitlement/profile/${userId}`, payload),
