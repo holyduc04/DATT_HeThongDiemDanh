@@ -1,4 +1,12 @@
 
+2026-12-13 ; Fix - Khôi phục 3 API phép năm trong `leaveApi.js` và lọc ngữ cảnh theo nhân viên trên `/manager/compensation`
+
+#### Mô tả:
+- `leaveApi.js`: khôi phục `getAnnualEntitlementOverview`, `initializeAnnualEntitlementYear` và `manageAnnualEntitlement` bị rơi sau commit merge `c7af54d`.
+- `CompensationPolicies.jsx` & `AnnualEntitlementPanel.jsx`: đồng bộ `location.key`/`location.state?.employee` để mở từ *Hồ sơ nhân sự* lọc riêng nhân viên đó (có nút *Xem tất cả nhân viên*), còn mở từ menu *Tiền lương & Chế độ > Lương & chế độ* hiển thị đầy đủ bảng quỹ phép toàn công ty.
+
+---
+
 2026-12-12 ; Fix - Ẩn mã key kỹ thuật và nhãn `Lõi hệ thống` khỏi thẻ tham số trên `/admin/metadata`
 
 #### Mô tả:

@@ -49,6 +49,9 @@ export const CompensationPolicies = () => {
   const [employees, setEmployees] = useState([]);
   const [employeeGrants, setEmployeeGrants] = useState({});
   const [employeeId, setEmployeeId] = useState(() => location.state?.employee?.id || null);
+  const [focusedEmployee, setFocusedEmployee] = useState(() =>
+    location.state?.employee?.id ? location.state.employee : null
+  );
   const hasEmployeePermission = useCallback((id, grant) => Boolean(id && employeeGrants[id]?.includes(grant)), [employeeGrants]);
   const selectedCanReadSalary = hasEmployeePermission(employeeId, 'contract:salary_read') || hasEmployeePermission(employeeId, 'salary:change_approve');
   const selectedCanPropose = hasEmployeePermission(employeeId, 'contract:salary_propose');
@@ -184,6 +187,20 @@ export const CompensationPolicies = () => {
     setEmployeeId((current) => current && !options.has(current) ? null : current);
     if (results.every((result) => result.status === 'rejected')) message.error('Không tải được danh sách nhân viên theo phạm vi quyền.');
   }, [canReadContractSalary, canPropose, canApproveSalary, canManageEnrollment, canDeclareInsurance, message]);
+
+  useEffect(() => {
+    const nextEmployee = location.state?.employee?.id ? location.state.employee : null;
+    if (nextEmployee) {
+      setFocusedEmployee(nextEmployee);
+      setEmployeeId(nextEmployee.id);
+      if (canSeeSalaryTab) {
+        setActiveTab('salary');
+      }
+    } else {
+      setFocusedEmployee(null);
+      setEmployeeId(null);
+    }
+  }, [location.key, location.state, canSeeSalaryTab]);
 
   useEffect(() => {
     setLoading(true);
@@ -627,7 +644,12 @@ export const CompensationPolicies = () => {
     ...(canManageAnnualLeave ? [{
       key: 'annual_leave',
       label: 'Quyền phép năm',
-      children: <AnnualEntitlementPanel />,
+      children: (
+        <AnnualEntitlementPanel
+          focusedEmployee={focusedEmployee}
+          onClearFocus={() => setFocusedEmployee(null)}
+        />
+      ),
     }] : []),
   ];
   const effectiveActiveTab = tabItems.some((item) => item.key === activeTab) ? activeTab : tabItems[0]?.key;

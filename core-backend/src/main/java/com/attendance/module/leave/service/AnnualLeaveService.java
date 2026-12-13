@@ -627,7 +627,7 @@ public class AnnualLeaveService {
         } else if (period != null && period.getLegacyUnverifiedOpeningDays() != null
                 && !Boolean.TRUE.equals(period.getLegacyOpeningVerified())) {
             status = "PENDING_LEGACY";
-        } else if (isIntern) {
+        } else if (isIntern || profile == null) {
             status = "NOT_APPLICABLE";
         } else {
             status = "UNINITIALIZED";

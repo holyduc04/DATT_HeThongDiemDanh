@@ -17,6 +17,12 @@ export const leaveApi = {
   saveEntitlementProfile: (userId, payload) => axiosClient.put(`/leaves/annual-entitlement/profile/${userId}`, payload),
   getAnnualEntitlement: (userId, year) => axiosClient.get(`/leaves/annual-entitlement/${userId}/${year}`),
   certifyAnnualEntitlement: (userId, year, payload) => axiosClient.put(`/leaves/annual-entitlement/${userId}/${year}`, payload),
+  getAnnualEntitlementOverview: (year) =>
+    axiosClient.get('/leaves/annual-entitlement/overview', { params: year ? { year } : {} }),
+  initializeAnnualEntitlementYear: (year) =>
+    axiosClient.post('/leaves/annual-entitlement/initialize-year', null, { params: year ? { year } : {} }),
+  manageAnnualEntitlement: (userId, year, payload) =>
+    axiosClient.put(`/leaves/annual-entitlement/${userId}/${year}/manage`, payload),
   previewAnnualLeave: (startDate, endDate) =>
     axiosClient.get('/leaves/preview', { params: { startDate, endDate } }),
   getAllLeaves: () => axiosClient.get('/leaves/all'),

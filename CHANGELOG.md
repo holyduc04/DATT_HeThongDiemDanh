@@ -1,3 +1,10 @@
+2026-12-13 ; Fix - Khôi phục 3 API phép năm trong `leaveApi.js` và lọc ngữ cảnh theo nhân viên trên `/manager/compensation`
+
+#### Mô tả:
+- `frontend`: khôi phục `getAnnualEntitlementOverview`, `initializeAnnualEntitlementYear` và `manageAnnualEntitlement` trong `leaveApi.js` bị rơi sau commit merge `c7af54d`; đồng bộ `CompensationPolicies.jsx` và `AnnualEntitlementPanel.jsx` để lọc đúng nhân viên khi đi từ *Hồ sơ nhân sự* và hiển thị toàn công ty khi đi từ menu sidebar.
+
+---
+
 <<<<<<< HEAD
 <<<<<<< HEAD
 2026-12-12 ; Feat - Liên kết đầy đủ Chính sách loại nghỉ phép (`LeaveType`) từ nộp đơn, duyệt 1/2 cấp đến bảng công và bảng lương
