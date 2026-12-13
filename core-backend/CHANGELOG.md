@@ -1,10 +1,3 @@
-2026-12-12 ; Fix - Lọc ngữ cảnh phép năm theo nhân viên và phân loại `NOT_APPLICABLE` cho tài khoản chưa có `EmploymentProfile`
-
-#### Mô tả:
-- `AnnualLeaveService`: trong `toOverviewRow`, phân loại các tài khoản chưa có `EmploymentProfile` (như `ROLE_ADMIN`) sang trạng thái `NOT_APPLICABLE` thay vì `UNINITIALIZED` để bảng thống kê quỹ phép năm hiển thị chính xác.
-
----
-
 2026-12-12 ; Feat - Bổ sung `TimesheetDeptConfirmationDTO` (tên phòng ban, chi nhánh, trưởng phòng, người xác nhận), cơ chế ký thay bắt buộc lý do và ràng buộc phòng ban khi cập nhật nhân sự
 
 #### Mô tả:

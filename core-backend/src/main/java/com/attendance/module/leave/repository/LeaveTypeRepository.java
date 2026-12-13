@@ -1,5 +1,6 @@
 package com.attendance.module.leave.repository;
 
+import com.attendance.enums.AccountStatus;
 import com.attendance.module.leave.model.LeaveType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
@@ -16,5 +17,5 @@ public interface LeaveTypeRepository extends JpaRepository<LeaveType, Long> {
 
     boolean existsByTypeCodeAndIdNot(String typeCode, Long id);
 
-    List<LeaveType> findByStatus(String status);
+    List<LeaveType> findByStatus(AccountStatus status);
 }
