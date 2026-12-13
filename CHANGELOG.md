@@ -1,3 +1,10 @@
+2026-12-13 ; Docs - Bổ sung biểu đồ tuần tự `sd-03-gui-va-theo-doi-don-tu-ca-nhan.txt` cho `UC-03`
+
+#### Mô tả:
+- `bao-cao-do-an/sequence-diagram/sd-03-gui-va-theo-doi-don-tu-ca-nhan.txt`: bổ sung sơ đồ tuần tự chuẩn BCE (Boundary-Control-Entity) cho `UC-03: Gửi và theo dõi đơn từ cá nhân`, phủ luồng tải danh mục `LeaveType`/quỹ phép/đơn đã gửi, rẽ nhánh kỳ công khóa (`<<extend>>` đơn bổ sung sau kỳ), `<<include>>` kiểm tra quỹ phép/phân bổ ngày nghỉ, luồng đổi ca chờ đồng nghiệp xác nhận, ngoại lệ vượt quỹ/trùng lịch và nhánh `opt` hủy đơn.
+
+---
+
 2026-12-13 ; Fix - Gỡ khối mô tả thừa ở Chính sách & Quy chế và Hàng đợi xác thực khuôn mặt
 
 #### Mô tả:
