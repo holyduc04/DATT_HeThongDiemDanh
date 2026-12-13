@@ -75,11 +75,11 @@ Dàn ý được xây dựng theo cấu trúc chuẩn của mẫu báo cáo PTIT
     - Đặc tả các bảng cốt lõi (`Bảng 2.15 – Bảng 2.53`), khóa chính/ngoại, ràng buộc toàn vẹn, tách `annual_leave_periods` cho phép năm, quản lý phiên bản bảng công/bảng lương và đối chiếu tầng cài đặt **Flyway Migration**.
   - **2.2.3 Ma trận truy vết chéo (`UC ↔ Lớp thực thể ↔ Bảng CSDL`)**
 
-- **2.3 Thiết kế phân hệ AI Nhận diện khuôn mặt & Chống giả mạo (PAD)**
-  - **2.3.1 Kiến trúc luồng xác thực khuôn mặt** (Đăng ký mẫu khuôn mặt vs. Điểm danh; xử lý buffer tối thiểu 3 khung hình độc lập và cơ chế bỏ phiếu đa số).
-  - **2.3.2 Trích xuất đặc trưng 128 chiều và Chính sách xử lý che phủ (Occlusion Policy)** (Khoảng cách Euclidean với `dlib` / `face_recognition`, kiểm tra che phủ mắt/miệng khi đeo kính hoặc khẩu trang).
-  - **2.3.3 Cơ chế chống giả mạo khuôn mặt (Anti-Spoofing / Liveness)** (Kết hợp mô hình học sâu `MiniFASNetV2` ONNX và `Random Forest` phía server; chặn toàn bộ phiên 3 khung hình nếu phát hiện `SPOOF`).
-  - **2.3.4 Kết quả kiểm thử nhận diện khuôn mặt & chống giả mạo**
+- **2.3 Thiết kế phân hệ Nhận diện khuôn mặt & Chống giả mạo** *(Hoàn thành tại [muc-2-3-thiet-ke-nhan-dien-khuon-mat.md](chuong-2-phan-tich-thiet-ke/muc-2-3-thiet-ke-nhan-dien-khuon-mat.md) kèm `Hình 2.11 – 2.12`)*
+  - **2.3.1 Kiến trúc tổng thể và phân công nhiệm vụ các thành phần** (Tầng Giao diện `Tiếp nhận`/`Phản hồi`, Máy chủ nghiệp vụ `Khối tiếp nhận`/`Khối điều phối`/`Khối ghi nhận kết quả`, Kho lưu trữ ảnh & Hệ thống hàng đợi, Dịch vụ Xử lý AI, Cơ sở dữ liệu).
+  - **2.3.2 Thiết kế các luồng nghiệp vụ đầu cuối** (Luồng đăng ký mẫu khuôn mặt gốc 512 chiều; luồng điểm danh 1:1 bất đồng bộ 12 bước khớp Hình 2.11; bảng chuẩn hóa 8 mã trạng thái phản hồi).
+  - **2.3.3 Thiết kế cơ chế xử lý che phủ, chống giả mạo và đường ống 2 tầng ngắt sớm** (Chính sách che phủ 3 nhánh, chống giả mạo thụ động phía máy chủ với vùng mở rộng 2,7× và 56 đặc trưng, đường ống 2 tầng ngắt sớm với bỏ phiếu đa số 3 khung hình, ranh giới an toàn và phòng vệ đa lớp).
+  - **2.3.4 Thiết kế tiêu chí đánh giá và kịch bản kiểm thử phân hệ** (Chỉ tiêu `FAR/FRR/HTER/ROC-AUC` & hiệu năng, bộ kịch bản kiểm thử thiết kế, ma trận truy vết chéo).
 
 - **2.4 Thiết kế Chatbot trợ lý nhân sự & quy chế**
   - **2.4.1 Nguồn dữ liệu sử dụng** (Kho tài liệu chính sách/quy chế nội bộ + Cơ sở dữ liệu nghiệp vụ thời gian thực + Lịch sử hội thoại bền vững).
@@ -106,12 +106,13 @@ Dàn ý được xây dựng theo cấu trúc chuẩn của mẫu báo cáo PTIT
   - **3.2.2 Spring Security, JWT & Mô hình phân quyền MDO-RBAC**
   - **3.2.3 Spring Data JPA / Hibernate & Flyway Migration**
   - **3.2.4 Các công nghệ tích hợp khác** (Spring WebSocket STOMP, Spring Mail SMTP, Apache POI & PDFBox xuất Excel/PDF, Springdoc OpenAPI 3.0)
-- **3.3 Cơ sở dữ liệu và Lưu trữ đối tượng**
+- **3.3 Cơ sở dữ liệu, Lưu trữ đối tượng và Hàng đợi thông điệp**
   - **3.3.1 Hệ quản trị cơ sở dữ liệu MySQL 8.0**
   - **3.3.2 Lưu trữ đối tượng MinIO (và tùy chọn Cloudinary)**
+  - **3.3.3 Hàng đợi thông điệp RabbitMQ**
 - **3.4 Công nghệ xây dựng dịch vụ AI & Chatbot**
-  - **3.4.1 Python 3.10, Flask 3.0 & Gunicorn**
-  - **3.4.2 Thị giác máy tính & Chống giả mạo** (`dlib`, `face_recognition`, `ONNX Runtime`, `MiniFASNetV2`, `scikit-learn` Random Forest, NumPy, Pillow)
+  - **3.4.1 Python 3.10, Flask 3.0, Gunicorn & Worker Pika**
+  - **3.4.2 Thị giác máy tính & Chống giả mạo** (`SCRFD-500M` ONNX, `ArcFace MobileFaceNet` 512-D ONNX, `MiniFASNetV2` ONNX, `scikit-learn HistGradientBoostingClassifier`, `ONNX Runtime`, `dlib` HOG dự phòng, NumPy, Pillow)
   - **3.4.3 Xử lý ngôn ngữ tự nhiên & LLM** (ONNX Text Embedding `paraphrase-multilingual-MiniLM-L12-v2`, tích hợp đa nhà cung cấp LLM: Gemini / OpenAI / Anthropic)
 - **3.5 Công nghệ triển khai**
   - **3.5.1 Docker & Docker Compose**

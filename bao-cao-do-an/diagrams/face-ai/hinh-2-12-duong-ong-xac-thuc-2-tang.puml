@@ -1,0 +1,69 @@
+@startuml
+title Hình 2.12: Đường ống xác thực khuôn mặt 2 tầng có cơ chế Ngắt sớm
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "DejaVu Sans"
+skinparam ActivityBorderColor #2C3E50
+skinparam ActivityBackgroundColor #F8FAFC
+skinparam ArrowColor #2C3E50
+
+start
+:Nhận 3 khung hình độc lập và vector mẫu 512 chiều;
+
+partition "Tầng 1: Phát hiện - Che phủ - Chống giả mạo (theo từng khung hình)" {
+  repeat
+    :Phát hiện khuôn mặt và 5 điểm mốc;
+    if (Số khuôn mặt = 0?) then (Có)
+      :Kiểm tra tỉ lệ vùng da YCbCr;
+      if (Tỉ lệ >= 0,03?) then (Có)
+        :Ghi nhận lỗi Bị che phủ (OCCLUDED);
+      else (Không)
+        :Ghi nhận lỗi Không thấy mặt (NO_FACE);
+      endif
+    elseif (Số khuôn mặt > 1?) then (Có)
+      :Ghi nhận lỗi Nhiều khuôn mặt (MULTI_FACE);
+    else (Đúng 1 mặt)
+      :Đánh giá che phủ vùng mắt và miệng;
+      if (Che cả mắt và miệng?) then (Có)
+        :Ghi nhận lỗi Bị che phủ (OCCLUDED);
+      else (Không hoặc che 1 vùng)
+        :Chạy Chống giả mạo thụ động phía máy chủ;
+        if (Nghi ngờ giả mạo?) then (Có)
+          :Ngắt sớm toàn phiên -> SPOOF_SUSPECTED;
+          stop
+        else (Người thật)
+          :Đưa vào danh sách ứng viên Tầng 2;
+        endif
+      endif
+    endif
+    if (Số khung hình lỗi > mức đạt 2/3?) then (Có)
+      :Ngắt sớm Tầng 1 theo mã lỗi đầu tiên;
+      stop
+    endif
+  repeat while (Còn khung hình?) is (Có)
+}
+
+partition "Tầng 2: Xếp hạng chất lượng và Đối sánh 1:1 theo lô" {
+  :Xếp hạng ứng viên (Không che -> Góc thẳng -> Điểm sống -> Độ nét);
+  :Căn chỉnh 5 điểm về 112x112 và chuẩn hóa sáng;
+  :Đối sánh vector 512 chiều trên Top-2 trước;
+  if (Khớp cả 2/2?) then (Có)
+    :Chấp nhận sớm (EARLY_ACCEPT_2_OF_2);
+  elseif (Khớp 0/2?) then (Có)
+    :Từ chối sớm (EARLY_REJECT_0_OF_2);
+  else (Khớp 1/2)
+    :Đối sánh bổ sung ứng viên Top-3;
+  endif
+  if (Tổng số khớp >= 2/3?) then (Có)
+    :Chọn khung hình khớp tốt nhất làm ảnh bằng chứng;
+    :Trả kết quả MATCH;
+  else (Không)
+    if (Có ứng viên che 1 vùng?) then (Có)
+      :Trả kết quả OCCLUDED (yêu cầu tháo phụ kiện);
+    else (Không)
+      :Trả kết quả MISMATCH;
+    endif
+  endif
+}
+stop
+@enduml

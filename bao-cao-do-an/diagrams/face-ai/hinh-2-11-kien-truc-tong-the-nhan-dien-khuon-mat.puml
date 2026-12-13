@@ -1,0 +1,50 @@
+@startuml
+title Hình 2.11: Kiến trúc tổng thể phân hệ Nhận diện khuôn mặt và Chống giả mạo
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam componentStyle rectangle
+skinparam defaultFontName "DejaVu Sans"
+skinparam ArrowColor #1E3A5F
+
+left to right direction
+
+package "Tầng Giao diện người dùng" as ClientTier {
+  component "Tiếp nhận" as ClientCapture
+  component "Phản hồi" as ClientFeedback
+}
+
+package "Máy chủ nghiệp vụ" as BackendTier {
+  component "Khối tiếp nhận" as IntakeBlock
+  component "Khối điều phối" as OrchestratorBlock
+  component "Khối ghi nhận kết quả" as ApplyBlock
+}
+
+database "Cơ sở dữ liệu" as CoreDb
+
+component "Kho lưu trữ ảnh" as ImageStorage
+
+package "Hệ thống hàng đợi" as QueueTier {
+  queue "Hàng đợi yêu cầu" as ReqQueue
+  queue "Hàng đợi kết quả" as ResQueue
+  queue "Hàng đợi kết quả lỗi" as DlqQueue
+}
+
+package "Dịch vụ Xử lý AI" as AiTier {
+  component "Dịch vụ Nhận diện khuôn mặt\n& Chống giả mạo" as AiService
+}
+
+ClientCapture --> IntakeBlock : (1) Ảnh + Vị trí hiện tại
+IntakeBlock --> ImageStorage : (2) Lưu 3 ảnh xác thực
+IntakeBlock --> CoreDb : (3) Lưu yêu cầu, giờ điểm danh & hộp thư đi
+CoreDb --> OrchestratorBlock : (4) Đọc yêu cầu chờ gửi
+OrchestratorBlock --> ReqQueue : (5) Đẩy thông điệp tham chiếu
+ReqQueue --> AiService : (6) Nhận yêu cầu xác thực
+ImageStorage --> AiService : (7) Tải 3 ảnh xác thực
+AiService --> ResQueue : (8) Trả kết quả xác thực
+AiService ..> DlqQueue : Lỗi xử lý
+ResQueue --> OrchestratorBlock : (9) Nhận kết quả
+DlqQueue ..> OrchestratorBlock : Thông điệp lỗi
+OrchestratorBlock --> ApplyBlock : (10) Chuyển kết quả xử lý
+ApplyBlock --> CoreDb : (11) Ghi chấm công & ảnh bằng chứng
+ApplyBlock --> ClientFeedback : (12) Trả kết quả điểm danh
+@enduml
