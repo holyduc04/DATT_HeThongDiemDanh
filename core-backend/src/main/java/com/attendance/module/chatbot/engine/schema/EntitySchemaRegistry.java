@@ -173,10 +173,6 @@ public class EntitySchemaRegistry {
                 id -> shiftRepository != null ? shiftRepository.findById(id).orElse(null) : null,
                 () -> shiftRepository != null ? shiftRepository.findAll() : Collections.emptyList());
 
-        registerClass(LeaveType.class, EntityType.LEAVE_TYPE,
-                id -> leaveTypeRepository != null ? leaveTypeRepository.findById(id).orElse(null) : null,
-                () -> leaveTypeRepository != null ? leaveTypeRepository.findAll() : Collections.emptyList());
-
         registerClass(Policy.class, EntityType.POLICY,
                 id -> policyRepository != null ? policyRepository.findById(id).orElse(null) : null,
                 () -> policyRepository != null ? policyRepository.findAll() : Collections.emptyList());

@@ -1,4 +1,11 @@
 
+2026-12-13 ; Refactor - Gỡ tab "Chính sách loại nghỉ phép" khỏi trang Danh mục quản trị (`ManageMetadata.jsx`)
+
+#### Mô tả:
+- `ManageMetadata.jsx`: gỡ bỏ hoàn toàn tab **Chính sách loại nghỉ phép**, modal thêm/sửa loại nghỉ phép, cột bảng, state, handler, import `FileCheck2` và lời gọi API `leave-types` không còn dùng; giữ nguyên 3 tab (*Tham số cấu hình hệ thống*, *Chức danh & Vị trí công việc*, *Lịch nghỉ Lễ / Tết*) đồng bộ với luồng 1 đơn xin nghỉ phép duy nhất.
+
+---
+
 2026-12-13 ; Refactor - Đơn giản hóa luồng xin nghỉ phép về 1 loại đơn duy nhất (trừ phép năm, vượt quỹ thành không lương có xác nhận)
 
 #### Mô tả:

@@ -1,4 +1,13 @@
 
+2026-12-13 ; Refactor - Gỡ `LeaveType` khỏi danh mục tra cứu Chatbot và đồng bộ prompt 1 loại đơn nghỉ phép duy nhất
+
+#### Mô tả:
+- `EntitySchemaRegistry.java`: gỡ đăng ký `LeaveType.class` (`EntityType.LEAVE_TYPE`) trong `init()` để Chatbot không tra cứu/trả lời lệch theo danh mục loại phép cũ (vẫn giữ nguyên bảng/entity `leave_types` và `LeaveTypeController` để tránh ảnh hưởng migration/FK cũ).
+- `UnifiedAgentOrchestrator.java`: cập nhật `buildAgentSystemInstruction` nêu rõ hệ thống chỉ áp dụng 1 loại đơn xin nghỉ phép duy nhất (trừ phép năm hưởng nguyên lương, phần vượt quỹ chuyển nghỉ không hưởng lương có xác nhận), cấm bịa các loại đơn riêng (nghỉ ốm 75%, thai sản, kết hôn, tang chế, duyệt 2 cấp).
+- `EntitySchemaRegistryTest.java`: cập nhật assertion xác nhận `EntityType.LEAVE_TYPE` không còn được đăng ký trong `EntitySchemaRegistry`.
+
+---
+
 2026-12-13 ; Refactor - Thống nhất quy tắc 1 loại đơn xin nghỉ phép duy nhất (tự trừ phép năm, vượt quỹ thành không lương có xác nhận)
 
 #### Mô tả:

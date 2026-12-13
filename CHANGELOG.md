@@ -21,6 +21,13 @@
 
 <<<<<<< HEAD
 <<<<<<< HEAD
+2026-12-13 ; Refactor - Gỡ `LeaveType` khỏi Chatbot Schema Registry và đồng bộ prompt 1 loại đơn nghỉ phép duy nhất
+
+#### Mô tả:
+- `core-backend`: gỡ đăng ký `LeaveType.class` khỏi `EntitySchemaRegistry.init()`, bổ sung quy tắc 1 loại đơn xin nghỉ phép duy nhất (cấm bịa loại nghỉ ốm 75%/thai sản/kết hôn/tang chế/duyệt 2 cấp) trong `UnifiedAgentOrchestrator.buildAgentSystemInstruction`, và cập nhật `EntitySchemaRegistryTest`.
+
+---
+
 2026-12-13 ; Refactor - Đơn giản hóa luồng xin nghỉ phép về 1 loại đơn duy nhất (trừ phép năm, vượt quỹ tính không lương có xác nhận)
 
 #### Mô tả:

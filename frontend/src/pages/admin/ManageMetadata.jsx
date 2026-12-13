@@ -3,7 +3,6 @@ import {
   Sliders,
   Briefcase,
   CalendarDays,
-  FileCheck2,
   Plus,
   Edit3,
   Trash2,
@@ -52,11 +51,9 @@ export const ManageMetadata = () => {
   const { hasPermission } = useAuth();
   const canConfig = hasPermission('system:config');
   const canManageHolidays = hasPermission('holiday:manage');
-  const canManageLeavePolicy = hasPermission('leave:policy_manage');
   const availableTabs = [
     ...(canConfig ? ['system_config', 'job_titles'] : []),
     ...(canManageHolidays ? ['public_holidays'] : []),
-    ...(canManageLeavePolicy ? ['leave_types'] : []),
   ];
   const [activeTab, setActiveTab] = useState('system_config');
   const [loading, setLoading] = useState(false);
@@ -276,89 +273,6 @@ export const ManageMetadata = () => {
     }
   };
 
-  // ==========================================
-  // TAB 4: LEAVE TYPES
-  // ==========================================
-  const [leaveTypes, setLeaveTypes] = useState([]);
-  const [loadingLeaveTypes, setLoadingLeaveTypes] = useState(false);
-  const [leaveModalVisible, setLeaveModalVisible] = useState(false);
-  const [editingLeaveType, setEditingLeaveType] = useState(null);
-  const [leaveForm] = Form.useForm();
-  const [leaveSubmitting, setLeaveSubmitting] = useState(false);
-
-  const loadLeaveTypes = async () => {
-    setLoadingLeaveTypes(true);
-    try {
-      const data = await metadataApi.getAllLeaveTypes();
-      setLeaveTypes(data || []);
-    } catch (err) {
-      message.error(getErrorMessage(err, UI_MESSAGES.system.loadLeaveTypesFailed));
-    } finally {
-      setLoadingLeaveTypes(false);
-    }
-  };
-
-  const openCreateLeaveModal = () => {
-    setEditingLeaveType(null);
-    leaveForm.resetFields();
-    leaveForm.setFieldsValue({
-      isPaid: true,
-      salaryRate: 100,
-      deductAnnualLeave: false,
-      requiresAttachment: false,
-      approvalTiers: 1,
-      status: 'ACTIVE',
-    });
-    setLeaveModalVisible(true);
-  };
-
-  const openEditLeaveModal = (record) => {
-    setEditingLeaveType(record);
-    leaveForm.setFieldsValue({
-      typeCode: record.typeCode,
-      typeName: record.typeName,
-      isPaid: record.isPaid,
-      salaryRate: record.salaryRate,
-      deductAnnualLeave: record.deductAnnualLeave,
-      requiresAttachment: record.requiresAttachment,
-      maxDaysAllowed: record.maxDaysAllowed,
-      approvalTiers: record.approvalTiers,
-      status: record.status,
-    });
-    setLeaveModalVisible(true);
-  };
-
-  const handleSaveLeaveType = async () => {
-    try {
-      const values = await leaveForm.validateFields();
-      setLeaveSubmitting(true);
-      if (editingLeaveType) {
-        await metadataApi.updateLeaveType(editingLeaveType.id, values);
-        message.success('Cập nhật chính sách nghỉ phép thành công');
-      } else {
-        await metadataApi.createLeaveType(values);
-        message.success('Tạo mới loại nghỉ phép thành công');
-      }
-      setLeaveModalVisible(false);
-      loadLeaveTypes();
-    } catch (err) {
-      if (err.errorFields) return;
-      message.error(getErrorMessage(err, UI_MESSAGES.system.saveLeaveTypeFailed));
-    } finally {
-      setLeaveSubmitting(false);
-    }
-  };
-
-  const handleDeleteLeaveType = async (id) => {
-    try {
-      await metadataApi.deleteLeaveType(id);
-      message.success('Đã xóa loại nghỉ phép');
-      loadLeaveTypes();
-    } catch (err) {
-      message.error(getErrorMessage(err, UI_MESSAGES.system.deleteLeaveTypeFailed));
-    }
-  };
-
   // Load all initial data on mount
   useEffect(() => {
     if (canConfig) {
@@ -366,7 +280,6 @@ export const ManageMetadata = () => {
       loadJobTitles();
     }
     if (canManageHolidays) loadHolidays();
-    if (canManageLeavePolicy) loadLeaveTypes();
   }, []);
 
   // Filtered metadata
@@ -561,93 +474,6 @@ export const ManageMetadata = () => {
     },
   ];
 
-  // Table columns for Leave Types
-  const leaveColumns = [
-    {
-      title: 'Mã loại phép',
-      dataIndex: 'typeCode',
-      key: 'typeCode',
-      render: (code) => <span className="font-mono font-semibold text-slate-800">{code}</span>,
-    },
-    {
-      title: 'Tên chế độ nghỉ phép',
-      dataIndex: 'typeName',
-      key: 'typeName',
-      render: (text) => <span className="font-medium text-slate-900">{text}</span>,
-    },
-    {
-      title: 'Hưởng lương',
-      dataIndex: 'salaryRate',
-      key: 'salaryRate',
-      align: 'center',
-      render: (rate, record) =>
-        record.isPaid ? (
-          <Tag color="cyan">{Number(rate).toFixed(0)}% Lương</Tag>
-        ) : (
-          <Tag color="volcano">Không lương</Tag>
-        ),
-    },
-    {
-      title: 'Trừ phép năm',
-      dataIndex: 'deductAnnualLeave',
-      key: 'deductAnnualLeave',
-      align: 'center',
-      render: (deduct) =>
-        deduct ? <Tag color="orange">Có trừ quỹ</Tag> : <Tag color="default">Không trừ</Tag>,
-    },
-    {
-      title: 'Cần minh chứng',
-      dataIndex: 'requiresAttachment',
-      key: 'requiresAttachment',
-      align: 'center',
-      render: (att) =>
-        att ? <Tag color="purple">Bắt buộc</Tag> : <Tag color="default">Tùy chọn</Tag>,
-    },
-    {
-      title: 'Số cấp duyệt',
-      dataIndex: 'approvalTiers',
-      key: 'approvalTiers',
-      align: 'center',
-      render: (tiers) => (
-        <Badge
-          count={`${tiers} cấp`}
-          style={{ backgroundColor: tiers === 2 ? '#f59e0b' : '#10b981' }}
-        />
-      ),
-    },
-    {
-      title: 'Trạng thái',
-      dataIndex: 'status',
-      key: 'status',
-      align: 'center',
-      render: (st) => getStatusTag(st),
-    },
-    {
-      title: 'Hành động',
-      key: 'actions',
-      align: 'center',
-      render: (_, record) => (
-        <Space size="small">
-          <Button
-            type="text"
-            aria-label={`Sửa chính sách ${record.typeName || ''}`}
-            icon={<Edit3 size={15} className="text-indigo-600" />}
-            onClick={() => openEditLeaveModal(record)}
-          />
-          <Popconfirm
-            title="Xác nhận xóa loại phép?"
-            onConfirm={() => handleDeleteLeaveType(record.id)}
-            okText="Xóa"
-            cancelText="Hủy"
-            okButtonProps={{ danger: true }}
-          >
-            <Button type="text" aria-label={`Xóa chính sách ${record.typeName || ''}`} icon={<Trash2 size={15} className="text-rose-500" />} />
-          </Popconfirm>
-        </Space>
-      ),
-    },
-  ];
-
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
       {/* Header */}
@@ -662,7 +488,7 @@ export const ManageMetadata = () => {
             </h1>
           </div>
           <p className="text-sm text-slate-500 mt-1">
-            Quản trị tập trung toàn bộ tham số vận hành, danh mục chức danh, lịch nghỉ lễ và quy chế đơn từ.
+            Quản trị tập trung toàn bộ tham số vận hành, danh mục chức danh và lịch nghỉ lễ.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -671,7 +497,6 @@ export const ManageMetadata = () => {
             onClick={() => {
               if (canConfig) { loadMetadata(); loadJobTitles(); }
               if (canManageHolidays) loadHolidays();
-              if (canManageLeavePolicy) loadLeaveTypes();
             }}
           >
             Làm mới
@@ -886,44 +711,6 @@ export const ManageMetadata = () => {
                 </div>
               ),
             },
-            {
-              key: 'leave_types',
-              label: (
-                <span className="flex items-center gap-2 px-1">
-                  <FileCheck2 size={16} />
-                  <span>Chính sách loại nghỉ phép</span>
-                  <Badge count={leaveTypes.length} style={{ backgroundColor: '#10b981' }} />
-                </span>
-              ),
-              children: (
-                <div className="space-y-4 pt-2">
-                  <div className="flex justify-between items-center bg-slate-50 p-4 rounded-xl border border-slate-200">
-                    <div>
-                      <h3 className="font-semibold text-slate-800 text-sm">Chính Sách & Chế Độ Nghỉ Phép</h3>
-                      <p className="text-xs text-slate-500">Quy định tỷ lệ hưởng lương, trừ phép năm và phân cấp phê duyệt 1 hoặc 2 cấp</p>
-                    </div>
-                    <Button
-                      type="primary"
-                      icon={<Plus size={16} />}
-                      className="bg-indigo-600"
-                      onClick={openCreateLeaveModal}
-                    >
-                      Thêm loại nghỉ phép
-                    </Button>
-                  </div>
-                  <Table
-                    columns={leaveColumns}
-                    dataSource={leaveTypes}
-                    rowKey="id"
-                    loading={loadingLeaveTypes}
-                    scroll={{ x: 'max-content' }}
-                    locale={{ emptyText: 'Chưa có chính sách nghỉ phép nào. Bấm "Thêm loại nghỉ phép" để tạo mới.' }}
-                    pagination={{ pageSize: 10 }}
-                    size="middle"
-                  />
-                </div>
-              ),
-            },
           ].filter((item) => availableTabs.includes(item.key))}
         />
       </Card>
@@ -1046,76 +833,6 @@ export const ManageMetadata = () => {
           <Form.Item name="description" label="Ghi chú chi tiết">
             <Input.TextArea rows={2} placeholder="Căn cứ quyết định nghỉ lễ..." />
           </Form.Item>
-        </Form>
-      </Modal>
-
-      {/* MODAL: LOẠI NGHỈ PHÉP */}
-      <Modal
-        title={editingLeaveType ? 'Chỉnh sửa Loại nghỉ phép' : 'Thêm mới Loại nghỉ phép'}
-        open={leaveModalVisible}
-        onOk={handleSaveLeaveType}
-        onCancel={() => setLeaveModalVisible(false)}
-        confirmLoading={leaveSubmitting}
-        okText="Lưu chính sách"
-        cancelText="Hủy"
-        destroyOnHidden
-      >
-        <Form form={leaveForm} layout="vertical" className="mt-4">
-          <Form.Item
-            name="typeCode"
-            label="Mã loại nghỉ phép"
-            rules={[{ required: true, message: 'Nhập mã loại phép (ví dụ: SICK_LEAVE)' }]}
-          >
-            <Input placeholder="ví dụ: ANNUAL, SICK, MATERNITY" className="font-mono uppercase" />
-          </Form.Item>
-          <Form.Item
-            name="typeName"
-            label="Tên gọi chế độ nghỉ phép"
-            rules={[{ required: true, message: 'Nhập tên loại nghỉ phép' }]}
-          >
-            <Input placeholder="ví dụ: Nghỉ phép năm hưởng nguyên lương, Nghỉ ốm đau" />
-          </Form.Item>
-          <Row gutter={16}>
-            <Col span={12}>
-              <Form.Item name="isPaid" valuePropName="checked" label="Có hưởng lương" style={{ marginBottom: 0 }}>
-                <Switch aria-label="Có hưởng lương" />
-              </Form.Item>
-            </Col>
-            <Col span={12}>
-              <Form.Item name="salaryRate" label="Tỷ lệ hưởng lương (%)">
-                <InputNumber min={0} max={100} step={5} className="w-full" addonAfter="%" />
-              </Form.Item>
-            </Col>
-          </Row>
-          <Row gutter={16}>
-            <Col span={12}>
-              <Form.Item name="deductAnnualLeave" valuePropName="checked" label="Trừ vào quỹ phép năm" style={{ marginBottom: 0 }}>
-                <Switch aria-label="Trừ vào quỹ phép năm" />
-              </Form.Item>
-            </Col>
-            <Col span={12}>
-              <Form.Item name="requiresAttachment" valuePropName="checked" label="Yêu cầu đính kèm minh chứng" style={{ marginBottom: 0 }}>
-                <Switch aria-label="Yêu cầu đính kèm minh chứng" />
-              </Form.Item>
-            </Col>
-          </Row>
-          <Row gutter={16}>
-            <Col span={12}>
-              <Form.Item name="approvalTiers" label="Số cấp phê duyệt bắt buộc">
-                <Select
-                  options={[
-                    { value: 1, label: '1 cấp' },
-                    { value: 2, label: '2 cấp' },
-                  ]}
-                />
-              </Form.Item>
-            </Col>
-            <Col span={12}>
-              <Form.Item name="status" label="Trạng thái">
-                <Select options={ACCOUNT_STATUS_OPTIONS} />
-              </Form.Item>
-            </Col>
-          </Row>
         </Form>
       </Modal>
     </div>

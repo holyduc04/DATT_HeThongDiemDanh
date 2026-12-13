@@ -115,11 +115,7 @@ class EntitySchemaRegistryTest {
         assertNotNull(shiftSchema.getField("endTime"));
         assertNotNull(shiftSchema.getField("breakStartTime"));
 
-        var leaveTypeSchema = registry.getSchema(EntityType.LEAVE_TYPE);
-        assertNotNull(leaveTypeSchema);
-        assertEquals("Chế độ nghỉ phép", leaveTypeSchema.getTypeName());
-        assertNotNull(leaveTypeSchema.getField("isPaid"));
-        assertNotNull(leaveTypeSchema.getField("maxDaysAllowed"));
+        assertNull(registry.getSchema(EntityType.LEAVE_TYPE));
 
         var policySchema = registry.getSchema(EntityType.POLICY);
         assertNotNull(policySchema);
@@ -160,13 +156,8 @@ class EntitySchemaRegistryTest {
         assertTrue(breakStartField.isPresent());
         assertEquals("breakStartTime", breakStartField.get().getFieldName());
 
-        var leaveDaysField = registry.matchField(EntityType.LEAVE_TYPE, "nghỉ kết hôn được mấy ngày");
-        assertTrue(leaveDaysField.isPresent());
-        assertEquals("maxDaysAllowed", leaveDaysField.get().getFieldName());
-
-        var leavePaidField = registry.matchField(EntityType.LEAVE_TYPE, "nghỉ ốm có được trả lương không");
-        assertTrue(leavePaidField.isPresent());
-        assertEquals("isPaid", leavePaidField.get().getFieldName());
+        assertTrue(registry.matchField(EntityType.LEAVE_TYPE, "nghỉ kết hôn được mấy ngày").isEmpty());
+        assertTrue(registry.matchField(EntityType.LEAVE_TYPE, "nghỉ ốm có được trả lương không").isEmpty());
 
         var policySummaryField = registry.matchField(EntityType.POLICY, "tóm tắt nội dung quy chế làm việc");
         assertTrue(policySummaryField.isPresent());
