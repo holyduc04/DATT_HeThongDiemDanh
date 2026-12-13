@@ -134,9 +134,6 @@ export const VerificationQueuePanel = ({ date, canReadQueue, canReviewQueue, onA
             <ShieldAlert size={18} className="text-indigo-600" />
             <span>Hàng đợi xác thực khuôn mặt ({jobs.length})</span>
           </h2>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Theo dõi các phiên chấm công bất đồng bộ, chạy lại khi AI bận hoặc duyệt/từ chối thủ công theo giờ bấm gốc.
-          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Select

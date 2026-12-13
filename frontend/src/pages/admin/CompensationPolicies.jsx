@@ -449,7 +449,6 @@ export const CompensationPolicies = () => {
     <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
       <div><h3 className="font-bold text-slate-800">Quy định bảo hiểm</h3><p className="text-xs text-slate-500">Tỷ lệ và trần theo văn bản pháp luật, lưu theo ngày hiệu lực cùng căn cứ áp dụng.</p></div>
       <Table rowKey="id" loading={loading} columns={insuranceColumns} dataSource={insuranceRules} pagination={{ pageSize: 5 }} scroll={{ x: 900 }} size="small" />
-      <Alert type="info" showIcon message="Tỷ lệ và trần bảo hiểm được công bố theo văn bản pháp luật đã đối chiếu; không chỉnh sửa tại màn hình này." />
     </section>
     <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
       <div><h3 className="font-bold text-slate-800">Lương tối thiểu vùng theo chi nhánh</h3><p className="text-xs text-slate-500">Mức tối thiểu và trần BHTN áp dụng theo nơi làm việc của nhân viên.</p></div>
@@ -484,11 +483,6 @@ export const CompensationPolicies = () => {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="font-semibold text-sm">Ban hành / Sửa đổi khung lương &amp; phụ cấp mới</h4>
         </div>
-        <Alert
-          type="info"
-          showIcon
-          message="Ban hành quy chế mới sẽ tự động chốt ngày kết thúc của phiên bản cũ, đồng bộ văn bản quy chế cho Chatbot và không làm thay đổi mức lương hợp đồng đã duyệt hoặc đã nhận của nhân viên cũ."
-        />
         <div className="grid grid-cols-1 md:grid-cols-3 gap-x-4">
           <Form.Item name="roleKey" label="Vai trò hệ thống" rules={[{ required: true, message: 'Chọn vai trò hệ thống' }]}>
             <Select
