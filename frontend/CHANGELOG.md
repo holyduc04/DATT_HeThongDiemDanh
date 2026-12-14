@@ -1,4 +1,15 @@
 
+2026-12-13 ; Fix - Chuẩn hóa nhãn thông báo, tách nút Làm bù / Hoán đổi và đồng bộ hệ màu modal `EmployeePolicies.jsx`
+
+#### Mô tả:
+- `displayLabels.js`: chuẩn hóa nhãn `LICH_NGHI_LE` thành `'Lịch nghỉ lễ / Tết'` và `DOI_LICH_LAM` thành `'Đổi lịch làm (Làm bù / Hoán đổi)'` trong cả `POLICY_CATEGORY_LABELS` và `ANNOUNCEMENT_CATEGORY_OPTIONS`.
+- `EmployeePolicies.jsx`:
+  - Thêm `ANNOUNCEMENT_TEMPLATES` cho 5 loại thông báo (đổi động placeholder Tiêu đề/Tóm tắt/Nội dung, nhãn ngày hiệu lực và dòng `helperNote` theo ngữ cảnh); đưa hàng chọn Loại thông báo / Chủ đề + Phạm vi hiển thị lên trước ô Tiêu đề.
+  - Tách khối `DOI_LICH_LAM` thành 2 nút `+ Ngày đi làm bù` và `+ Ngày nghỉ hoán đổi`, không gán cứng lý do mẫu sai loại, thêm chấm màu phân biệt trong Select và tự đổi/xóa chuỗi mẫu khi chuyển loại.
+  - Đồng bộ toàn bộ khối con trong modal về 1 hệ màu trung tính dịu mắt (`border-slate-200 bg-slate-50/70`, dòng con `bg-white border-slate-200/80`) và bổ sung dòng tiêu đề cột nhỏ gọn cho bảng Hệ số OT, Lịch nghỉ lễ và Đổi lịch làm.
+
+---
+
 2026-12-13 ; Feat - Bổ sung Modal xác nhận trách nhiệm & Audit khi đổi tham số hệ thống (`ManageMetadata.jsx`) và cảnh báo đồng bộ từ Quy chế (`EmployeePolicies.jsx`)
 
 #### Mô tả:

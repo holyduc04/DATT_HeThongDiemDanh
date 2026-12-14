@@ -41,8 +41,8 @@ const POLICY_CATEGORY_LABELS = {
   'CHẾ TÀI & XỬ PHẠT': 'Chế tài và xử phạt',
   'LÀM THÊM GIỜ (OT)': 'Làm thêm giờ',
   'NỘI QUY CHUNG': 'Nội quy chung',
-  LICH_NGHI_LE: 'Lịch nghỉ lễ & Đổi lịch làm',
-  DOI_LICH_LAM: 'Đổi lịch làm / Làm bù',
+  LICH_NGHI_LE: 'Lịch nghỉ lễ / Tết',
+  DOI_LICH_LAM: 'Đổi lịch làm (Làm bù / Hoán đổi)',
   NHAN_SU_TO_CHUC: 'Nhân sự & Tổ chức',
   SU_KIEN_NOI_BO: 'Văn hóa & Sự kiện nội bộ',
   THONG_BAO_CHUNG: 'Thông báo chung',
@@ -453,8 +453,8 @@ export const POLICY_CATEGORY_OPTIONS = [
   { value: 'QUY CHẾ CHUNG', label: 'Quy chế chung' },
 ];
 export const ANNOUNCEMENT_CATEGORY_OPTIONS = [
-  { value: 'LICH_NGHI_LE', label: 'Lịch nghỉ lễ & Đổi lịch làm' },
-  { value: 'DOI_LICH_LAM', label: 'Đổi lịch làm / Làm bù' },
+  { value: 'LICH_NGHI_LE', label: 'Lịch nghỉ lễ / Tết' },
+  { value: 'DOI_LICH_LAM', label: 'Đổi lịch làm (Làm bù / Hoán đổi)' },
   { value: 'NHAN_SU_TO_CHUC', label: 'Nhân sự & Tổ chức' },
   { value: 'SU_KIEN_NOI_BO', label: 'Văn hóa & Sự kiện nội bộ' },
   { value: 'THONG_BAO_CHUNG', label: 'Thông báo chung' },

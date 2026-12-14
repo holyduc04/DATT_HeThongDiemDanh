@@ -49,6 +49,54 @@ import {
 
 const minFloorForOtDayType = (dayType) => (dayType === 'HOLIDAY' ? 3.0 : dayType === 'REST_DAY' ? 2.0 : 1.5);
 
+const DEFAULT_OVERRIDE_REASONS = {
+  working: 'Đi làm bù theo thông báo',
+  dayOff: 'Nghỉ hoán đổi theo thông báo',
+};
+
+const ANNOUNCEMENT_TEMPLATES = {
+  LICH_NGHI_LE: {
+    titlePlaceholder: 'VD: Thông báo Lịch nghỉ Lễ 30/04 - 01/05 năm 2026',
+    summaryPlaceholder: 'Tóm tắt khoảng thời gian nghỉ lễ và lưu ý bàn giao công việc...',
+    contentPlaceholder: 'Nêu rõ thời gian nghỉ lễ, đối tượng áp dụng, lịch trực (nếu có) và thời điểm đi làm trở lại...',
+    effectiveFromLabel: 'Áp dụng từ ngày',
+    effectiveToLabel: 'Hết hiệu lực ngày',
+    helperNote: 'Thông báo này có thể đồng bộ trực tiếp vào Lịch nghỉ Lễ / Tết toàn công ty (miễn chấm công & áp dụng hệ số OT ngày lễ) và cập nhật cho Chatbot.',
+  },
+  DOI_LICH_LAM: {
+    titlePlaceholder: 'VD: Thông báo Đổi lịch làm bù Thứ 7 cho dịp nghỉ lễ 30/04',
+    summaryPlaceholder: 'Tóm tắt ngày nghỉ hoán đổi và ngày đi làm bù tương ứng...',
+    contentPlaceholder: 'Nêu rõ ngày nghỉ hoán đổi, ngày đi làm bù, khung giờ làm việc và bộ phận áp dụng...',
+    effectiveFromLabel: 'Áp dụng từ ngày',
+    effectiveToLabel: 'Hết hiệu lực ngày',
+    helperNote: 'Thông báo này có thể đồng bộ trực tiếp vào bảng Ngày làm bù / Nghỉ hoán đổi (tác động lịch làm việc & bảng công) và cập nhật cho Chatbot.',
+  },
+  NHAN_SU_TO_CHUC: {
+    titlePlaceholder: 'VD: Thông báo bổ nhiệm Trưởng phòng / Điều chỉnh cơ cấu tổ chức',
+    summaryPlaceholder: 'Tóm tắt quyết định nhân sự hoặc thay đổi tổ chức...',
+    contentPlaceholder: 'Nêu rõ nội dung bổ nhiệm, điều chuyển, thay đổi đầu mối phụ trách và thời điểm hiệu lực...',
+    effectiveFromLabel: 'Bắt đầu hiển thị từ',
+    effectiveToLabel: 'Hiển thị đến ngày',
+    helperNote: 'Thông báo chỉ phục vụ công bố tới nhân viên và tra cứu qua Chatbot, không làm thay đổi lịch chấm công hay bảng lương.',
+  },
+  SU_KIEN_NOI_BO: {
+    titlePlaceholder: 'VD: Thông báo chương trình Team Building / Khám sức khỏe định kỳ',
+    summaryPlaceholder: 'Tóm tắt thời gian, địa điểm và đối tượng tham gia sự kiện...',
+    contentPlaceholder: 'Nêu rõ lịch trình, địa điểm, hướng dẫn đăng ký và đầu mối liên hệ của sự kiện...',
+    effectiveFromLabel: 'Bắt đầu hiển thị từ',
+    effectiveToLabel: 'Kết thúc hiển thị ngày',
+    helperNote: 'Thông báo chỉ phục vụ công bố tới nhân viên và tra cứu qua Chatbot, không làm thay đổi lịch chấm công hay bảng lương.',
+  },
+  THONG_BAO_CHUNG: {
+    titlePlaceholder: 'VD: Thông báo lịch bảo trì hệ thống / Lưu ý vận hành nội bộ',
+    summaryPlaceholder: 'Tóm tắt ngắn gọn nội dung thông báo để hiển thị trên danh sách...',
+    contentPlaceholder: 'Nhập hoặc dán nội dung chi tiết thông báo tại đây, hoặc tải tệp PDF/Word ở trên để tự động điền...',
+    effectiveFromLabel: 'Bắt đầu hiển thị từ',
+    effectiveToLabel: 'Hiển thị đến ngày',
+    helperNote: 'Thông báo chỉ phục vụ công bố tới nhân viên và tra cứu qua Chatbot, không làm thay đổi lịch chấm công hay bảng lương.',
+  },
+};
+
 const { Text, Title, Paragraph } = Typography;
 
 export const EmployeePolicies = () => {
@@ -82,6 +130,7 @@ export const EmployeePolicies = () => {
   const watchSyncOperational = Form.useWatch('syncOperationalParameters', form);
   const canManage = hasPermission('policy:manage');
   const isAnnouncementModal = modalDocType === 'ANNOUNCEMENT';
+  const activeAnnouncementTemplate = ANNOUNCEMENT_TEMPLATES[selectedCategory] || ANNOUNCEMENT_TEMPLATES.THONG_BAO_CHUNG;
 
   const loadPolicies = useCallback(async () => {
     setLoading(true);
@@ -244,11 +293,14 @@ export const EmployeePolicies = () => {
           setSyncHolidays(true);
         }
         if (Array.isArray(res.suggestedWorkingDayOverrides) && res.suggestedWorkingDayOverrides.length > 0) {
-          setReviewedOverrides(res.suggestedWorkingDayOverrides.map((o) => ({
-            workDate: o.workDate || null,
-            isWorkingDay: o.isWorkingDay !== false,
-            reason: o.reason || 'Lịch đi làm bù theo thông báo',
-          })));
+          setReviewedOverrides(res.suggestedWorkingDayOverrides.map((o) => {
+            const isWorking = o.isWorkingDay !== false;
+            return {
+              workDate: o.workDate || null,
+              isWorkingDay: isWorking,
+              reason: o.reason || (isWorking ? DEFAULT_OVERRIDE_REASONS.working : DEFAULT_OVERRIDE_REASONS.dayOff),
+            };
+          }));
           setSyncOverrides(true);
         }
       } else if (Array.isArray(res.suggestedOvertimeRatePolicies) && res.suggestedOvertimeRatePolicies.length > 0) {
@@ -733,7 +785,7 @@ export const EmployeePolicies = () => {
       >
         <Form form={form} layout="vertical" onFinish={save}>
           {/* Document Upload Area (kept for both modes) */}
-          <div className="mb-4 p-4 border border-dashed border-indigo-200 bg-indigo-50/30 rounded-lg">
+          <div className="mb-4 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-4">
             <Text strong className="text-slate-700 block mb-1">
               Đính kèm tệp văn bản (PDF hoặc Word):
             </Text>
@@ -742,7 +794,7 @@ export const EmployeePolicies = () => {
             </Text>
 
             {attachment ? (
-              <div className="flex items-center justify-between p-3 bg-white border border-slate-200 rounded-md">
+              <div className="flex items-center justify-between p-2.5 bg-white border border-slate-200/80 rounded-lg">
                 <div className="flex items-center gap-2 overflow-hidden">
                   <FileCheck size={20} className="text-emerald-600 flex-shrink-0" />
                   <div className="truncate">
@@ -782,10 +834,10 @@ export const EmployeePolicies = () => {
                   showUploadList={false}
                   beforeUpload={handleDocumentUpload}
                   accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                  className="bg-white hover:border-indigo-400"
+                  className="bg-white hover:border-slate-400"
                 >
-                  <p className="ant-upload-drag-icon text-indigo-500 mb-2">
-                    <Inbox size={36} className="mx-auto" />
+                  <p className="ant-upload-drag-icon text-slate-400 mb-2">
+                    <Inbox size={34} className="mx-auto" />
                   </p>
                   <p className="ant-upload-text text-sm font-medium text-slate-700">
                     Kéo thả tệp PDF hoặc Word vào đây, hoặc nhấn để duyệt tệp
@@ -797,22 +849,6 @@ export const EmployeePolicies = () => {
               </Spin>
             )}
           </div>
-
-          <Form.Item
-            name="title"
-            label={isAnnouncementModal ? 'Tiêu đề thông báo' : 'Tên quy chế / nội quy'}
-            rules={[{ required: true, whitespace: true, message: 'Vui lòng nhập tiêu đề văn bản.' }]}
-          >
-            <Input
-              maxLength={200}
-              showCount
-              placeholder={
-                isAnnouncementModal
-                  ? 'Ví dụ: Thông báo Lịch nghỉ Lễ 30/4 - 01/5 năm 2026'
-                  : 'Ví dụ: Quy chế Kiểm soát Thời gian Làm việc và Đi muộn'
-              }
-            />
-          </Form.Item>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <Form.Item
@@ -840,6 +876,28 @@ export const EmployeePolicies = () => {
             </Form.Item>
           </div>
 
+          <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs text-slate-600">
+            {isAnnouncementModal
+              ? activeAnnouncementTemplate.helperNote
+              : 'Văn bản này phục vụ công bố nội quy & Chatbot tra cứu; để đổi số liệu tính công/lương khác vui lòng cập nhật tại Cấu hình hệ thống / Lương & Chế độ.'}
+          </div>
+
+          <Form.Item
+            name="title"
+            label={isAnnouncementModal ? 'Tiêu đề thông báo' : 'Tên quy chế / nội quy'}
+            rules={[{ required: true, whitespace: true, message: 'Vui lòng nhập tiêu đề văn bản.' }]}
+          >
+            <Input
+              maxLength={200}
+              showCount
+              placeholder={
+                isAnnouncementModal
+                  ? activeAnnouncementTemplate.titlePlaceholder
+                  : 'VD: Quy chế Kiểm soát Thời gian Làm việc và Đi muộn'
+              }
+            />
+          </Form.Item>
+
           {!editing && !isAnnouncementModal && (
             <Form.Item
               name="replacesPolicyId"
@@ -861,16 +919,16 @@ export const EmployeePolicies = () => {
             </Form.Item>
           )}
 
-          <div className="mb-4 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
-            Văn bản này phục vụ công bố nội quy &amp; Chatbot tra cứu; để đổi số liệu tính công/lương khác vui lòng cập nhật tại Cấu hình hệ thống / Lương &amp; Chế độ.
-          </div>
-
           <Form.Item name="summary" label="Tóm tắt ngắn gọn">
             <Input.TextArea
               rows={2}
               maxLength={500}
               showCount
-              placeholder="Tóm tắt nội dung chính để hiển thị nhanh trên bảng danh sách..."
+              placeholder={
+                isAnnouncementModal
+                  ? activeAnnouncementTemplate.summaryPlaceholder
+                  : 'Tóm tắt nội dung chính để hiển thị nhanh trên bảng danh sách...'
+              }
             />
           </Form.Item>
 
@@ -882,15 +940,19 @@ export const EmployeePolicies = () => {
           >
             <Input.TextArea
               rows={7}
-              placeholder="Nhập hoặc dán nội dung chi tiết tại đây, hoặc tải tệp PDF/Word ở trên để tự động điền..."
+              placeholder={
+                isAnnouncementModal
+                  ? activeAnnouncementTemplate.contentPlaceholder
+                  : 'Nhập hoặc dán nội dung chi tiết quy chế tại đây, hoặc tải tệp PDF/Word ở trên để tự động điền...'
+              }
             />
           </Form.Item>
 
           {/* MODE POLICY + CHẤM CÔNG: 2 tham số system_metadata */}
           {!isAnnouncementModal && selectedCategory === 'CHẤM CÔNG' && (
-            <div className="my-4 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-3">
+            <div className="my-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
               <div className="flex items-center gap-2">
-                <Sliders size={15} className="text-indigo-600" />
+                <Sliders size={15} className="text-slate-600" />
                 <Text strong className="text-slate-800 text-sm">
                   Tham số vận hành chấm công (tùy chọn đồng bộ)
                 </Text>
@@ -903,7 +965,7 @@ export const EmployeePolicies = () => {
                   <InputNumber style={{ width: '100%' }} min={1} max={24} step={0.5} addonAfter="giờ/ngày" placeholder="VD: 8" />
                 </Form.Item>
               </div>
-              <div className="pt-2 border-t border-indigo-100 space-y-2">
+              <div className="pt-2.5 border-t border-slate-200 space-y-2">
                 <Form.Item name="syncOperationalParameters" valuePropName="checked" noStyle>
                   <Checkbox>
                     <span className="font-semibold text-slate-800 text-xs">
@@ -922,10 +984,10 @@ export const EmployeePolicies = () => {
 
           {/* MODE POLICY + LÀM THÊM GIỜ (OT): Hệ số tăng ca */}
           {!isAnnouncementModal && selectedCategory === 'LÀM THÊM GIỜ (OT)' && (
-            <div className="my-4 rounded-xl border border-violet-200 bg-violet-50/40 p-4 space-y-3">
+            <div className="my-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <Sliders size={15} className="text-violet-700" />
+                  <Sliders size={15} className="text-slate-600" />
                   <Text strong className="text-slate-800 text-sm">
                     Hệ số tăng ca áp dụng theo Quy chế
                   </Text>
@@ -947,15 +1009,20 @@ export const EmployeePolicies = () => {
 
               {reviewedOvertimeRates.length > 0 && (
                 <div className="space-y-2">
+                  <div className="hidden sm:grid sm:grid-cols-12 gap-2 px-2.5 text-[11px] font-medium text-slate-500">
+                    <div className="sm:col-span-4">Loại ngày</div>
+                    <div className="sm:col-span-4">Khung giờ</div>
+                    <div className="sm:col-span-4">Hệ số nhân</div>
+                  </div>
                   {reviewedOvertimeRates.map((item, idx) => (
                     <div
                       key={`ot-rate-${idx}`}
-                      className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white p-2 rounded-lg border border-violet-100"
+                      className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white p-2.5 rounded-lg border border-slate-200/80"
                     >
                       <div className="sm:col-span-4">
                         <Select
                           size="small"
-                          className="w-full"
+                          style={{ width: '100%' }}
                           value={item.dayType}
                           options={OVERTIME_DAY_TYPE_OPTIONS}
                           onChange={(val) => {
@@ -973,7 +1040,7 @@ export const EmployeePolicies = () => {
                       <div className="sm:col-span-4">
                         <Select
                           size="small"
-                          className="w-full"
+                          style={{ width: '100%' }}
                           value={item.timeBand}
                           options={OVERTIME_TIME_BAND_OPTIONS}
                           onChange={(val) =>
@@ -983,7 +1050,7 @@ export const EmployeePolicies = () => {
                           }
                         />
                       </div>
-                      <div className="sm:col-span-4 flex items-center gap-1">
+                      <div className="sm:col-span-4 flex items-center gap-1.5">
                         <InputNumber
                           size="small"
                           style={{ width: '100%' }}
@@ -1016,7 +1083,7 @@ export const EmployeePolicies = () => {
                 </div>
               )}
 
-              <div className="pt-2 border-t border-violet-200 space-y-2">
+              <div className="pt-2.5 border-t border-slate-200 space-y-2">
                 <Checkbox checked={syncOvertimeRates} onChange={(e) => setSyncOvertimeRates(e.target.checked)}>
                   <span className="font-semibold text-slate-800 text-xs">
                     Đồng bộ sang bảng Hệ số tăng ca
@@ -1033,10 +1100,10 @@ export const EmployeePolicies = () => {
 
           {/* MODE ANNOUNCEMENT + LICH_NGHI_LE: Ngày nghỉ lễ */}
           {isAnnouncementModal && selectedCategory === 'LICH_NGHI_LE' && (
-            <div className="my-4 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 space-y-3">
+            <div className="my-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <FileText size={15} className="text-emerald-600" />
+                  <FileText size={15} className="text-slate-600" />
                   <Text strong className="text-slate-800 text-sm">
                     Khai báo Ngày nghỉ lễ (tùy chọn đồng bộ)
                   </Text>
@@ -1063,10 +1130,16 @@ export const EmployeePolicies = () => {
 
               {reviewedHolidays.length > 0 && (
                 <div className="space-y-2">
+                  <div className="hidden sm:grid sm:grid-cols-12 gap-2 px-2.5 text-[11px] font-medium text-slate-500">
+                    <div className="sm:col-span-4">Tên kỳ nghỉ lễ</div>
+                    <div className="sm:col-span-3">Từ ngày</div>
+                    <div className="sm:col-span-3">Đến ngày</div>
+                    <div className="sm:col-span-2">Hệ số OT</div>
+                  </div>
                   {reviewedHolidays.map((item, idx) => (
                     <div
                       key={`hol-${idx}`}
-                      className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white p-2 rounded-lg border border-emerald-100"
+                      className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white p-2.5 rounded-lg border border-slate-200/80"
                     >
                       <div className="sm:col-span-4">
                         <Input
@@ -1105,7 +1178,7 @@ export const EmployeePolicies = () => {
                           }}
                         />
                       </div>
-                      <div className="sm:col-span-2 flex items-center gap-1">
+                      <div className="sm:col-span-2 flex items-center gap-1.5">
                         <InputNumber
                           size="small"
                           min={1}
@@ -1134,7 +1207,7 @@ export const EmployeePolicies = () => {
                 </div>
               )}
 
-              <div className="pt-2 border-t border-emerald-100">
+              <div className="pt-2.5 border-t border-slate-200">
                 <Checkbox checked={syncHolidays} onChange={(e) => setSyncHolidays(e.target.checked)}>
                   <span className="font-semibold text-slate-800 text-xs">
                     Đồng bộ vào Lịch nghỉ lễ toàn công ty
@@ -1146,97 +1219,155 @@ export const EmployeePolicies = () => {
 
           {/* MODE ANNOUNCEMENT + DOI_LICH_LAM: Ngày làm bù / Nghỉ hoán đổi */}
           {isAnnouncementModal && selectedCategory === 'DOI_LICH_LAM' && (
-            <div className="my-4 rounded-xl border border-amber-200 bg-amber-50/40 p-4 space-y-3">
+            <div className="my-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <FileText size={15} className="text-amber-700" />
+                  <FileText size={15} className="text-slate-600" />
                   <Text strong className="text-slate-800 text-sm">
-                    Khai báo Ngày làm bù / Nghỉ hoán đổi (tùy chọn đồng bộ)
+                    Khai báo Ngày đi làm bù / Nghỉ hoán đổi (tùy chọn đồng bộ)
                   </Text>
                 </div>
-                <Button
-                  size="small"
-                  icon={<Plus size={13} />}
-                  onClick={() => {
-                    setReviewedOverrides((prev) => [
-                      ...prev,
-                      {
-                        workDate: dayjs().format('YYYY-MM-DD'),
-                        isWorkingDay: true,
-                        reason: form.getFieldValue('title') || 'Đi làm bù theo thông báo',
-                      },
-                    ]);
-                    setSyncOverrides(true);
-                  }}
-                >
-                  Thêm ngày đổi lịch
-                </Button>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    size="small"
+                    icon={<Plus size={13} />}
+                    onClick={() => {
+                      setReviewedOverrides((prev) => [
+                        ...prev,
+                        {
+                          workDate: dayjs().format('YYYY-MM-DD'),
+                          isWorkingDay: true,
+                          reason: '',
+                        },
+                      ]);
+                      setSyncOverrides(true);
+                    }}
+                  >
+                    Ngày đi làm bù
+                  </Button>
+                  <Button
+                    size="small"
+                    icon={<Plus size={13} />}
+                    onClick={() => {
+                      setReviewedOverrides((prev) => [
+                        ...prev,
+                        {
+                          workDate: dayjs().format('YYYY-MM-DD'),
+                          isWorkingDay: false,
+                          reason: '',
+                        },
+                      ]);
+                      setSyncOverrides(true);
+                    }}
+                  >
+                    Ngày nghỉ hoán đổi
+                  </Button>
+                </div>
               </div>
 
               {reviewedOverrides.length > 0 && (
                 <div className="space-y-2">
-                  {reviewedOverrides.map((item, idx) => (
-                    <div
-                      key={`ov-${idx}`}
-                      className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white p-2 rounded-lg border border-amber-100"
-                    >
-                      <div className="sm:col-span-3">
-                        <DatePicker
-                          size="small"
-                          style={{ width: '100%' }}
-                          format="DD/MM/YYYY"
-                          placeholder="Chọn ngày"
-                          value={item.workDate ? dayjs(item.workDate) : null}
-                          onChange={(d) => {
-                            const str = d ? d.format('YYYY-MM-DD') : null;
-                            setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, workDate: str } : row)));
-                          }}
-                        />
+                  <div className="hidden sm:grid sm:grid-cols-12 gap-2 px-2.5 text-[11px] font-medium text-slate-500">
+                    <div className="sm:col-span-3">Ngày áp dụng</div>
+                    <div className="sm:col-span-3">Loại điều chỉnh</div>
+                    <div className="sm:col-span-5">Lý do đổi lịch</div>
+                    <div className="sm:col-span-1" />
+                  </div>
+                  {reviewedOverrides.map((item, idx) => {
+                    const isWorking = item.isWorkingDay !== false;
+                    return (
+                      <div
+                        key={`ov-${idx}`}
+                        className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white p-2.5 rounded-lg border border-slate-200/80"
+                      >
+                        <div className="sm:col-span-3">
+                          <DatePicker
+                            size="small"
+                            style={{ width: '100%' }}
+                            format="DD/MM/YYYY"
+                            placeholder="Chọn ngày"
+                            value={item.workDate ? dayjs(item.workDate) : null}
+                            onChange={(d) => {
+                              const str = d ? d.format('YYYY-MM-DD') : null;
+                              setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, workDate: str } : row)));
+                            }}
+                          />
+                        </div>
+                        <div className="sm:col-span-3">
+                          <Select
+                            size="small"
+                            style={{ width: '100%' }}
+                            value={isWorking}
+                            options={[
+                              {
+                                value: true,
+                                label: (
+                                  <span className="inline-flex items-center gap-1.5">
+                                    <span className="h-1.5 w-1.5 rounded-full bg-blue-500" />
+                                    <span>Đi làm bù</span>
+                                  </span>
+                                ),
+                              },
+                              {
+                                value: false,
+                                label: (
+                                  <span className="inline-flex items-center gap-1.5">
+                                    <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                                    <span>Nghỉ hoán đổi</span>
+                                  </span>
+                                ),
+                              },
+                            ]}
+                            onChange={(val) => {
+                              setReviewedOverrides((prev) => prev.map((row, i) => {
+                                if (i !== idx) return row;
+                                const trimmed = (row.reason || '').trim();
+                                let nextReason = row.reason;
+                                if (val && trimmed === DEFAULT_OVERRIDE_REASONS.dayOff) {
+                                  nextReason = DEFAULT_OVERRIDE_REASONS.working;
+                                } else if (!val && trimmed === DEFAULT_OVERRIDE_REASONS.working) {
+                                  nextReason = DEFAULT_OVERRIDE_REASONS.dayOff;
+                                }
+                                return { ...row, isWorkingDay: val, reason: nextReason };
+                              }));
+                            }}
+                          />
+                        </div>
+                        <div className="sm:col-span-5">
+                          <Input
+                            size="small"
+                            value={item.reason}
+                            placeholder={
+                              isWorking
+                                ? 'VD: Làm bù T7 cho ngày nghỉ 02/05'
+                                : 'VD: Nghỉ hoán đổi T6 liền kề lễ 30/04'
+                            }
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, reason: val } : row)));
+                            }}
+                          />
+                        </div>
+                        <div className="sm:col-span-1 flex justify-end">
+                          <Button
+                            size="small"
+                            type="text"
+                            danger
+                            icon={<Trash2 size={14} />}
+                            onClick={() => {
+                              const next = reviewedOverrides.filter((_, i) => i !== idx);
+                              setReviewedOverrides(next);
+                              if (next.length === 0) setSyncOverrides(false);
+                            }}
+                          />
+                        </div>
                       </div>
-                      <div className="sm:col-span-3">
-                        <Select
-                          size="small"
-                          className="w-full"
-                          value={item.isWorkingDay !== false}
-                          options={[
-                            { value: true, label: 'Đi làm bù' },
-                            { value: false, label: 'Nghỉ hoán đổi' },
-                          ]}
-                          onChange={(val) => {
-                            setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, isWorkingDay: val } : row)));
-                          }}
-                        />
-                      </div>
-                      <div className="sm:col-span-5">
-                        <Input
-                          size="small"
-                          value={item.reason}
-                          placeholder="Lý do đổi lịch"
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, reason: val } : row)));
-                          }}
-                        />
-                      </div>
-                      <div className="sm:col-span-1 flex justify-end">
-                        <Button
-                          size="small"
-                          type="text"
-                          danger
-                          icon={<Trash2 size={14} />}
-                          onClick={() => {
-                            const next = reviewedOverrides.filter((_, i) => i !== idx);
-                            setReviewedOverrides(next);
-                            if (next.length === 0) setSyncOverrides(false);
-                          }}
-                        />
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
 
-              <div className="pt-2 border-t border-amber-100">
+              <div className="pt-2.5 border-t border-slate-200">
                 <Checkbox checked={syncOverrides} onChange={(e) => setSyncOverrides(e.target.checked)}>
                   <span className="font-semibold text-slate-800 text-xs">
                     Đồng bộ vào bảng Ngày làm bù / Nghỉ hoán đổi
@@ -1247,7 +1378,7 @@ export const EmployeePolicies = () => {
           )}
 
           {visibility === 'PRIVATE' && (
-            <div className="p-3 bg-slate-50 border border-slate-200 rounded-md mb-4 space-y-3">
+            <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
               <Form.Item
                 name="requiredPermission"
                 label="Quyền cần có để xem"
@@ -1283,11 +1414,19 @@ export const EmployeePolicies = () => {
             </div>
           )}
 
-          <div className="grid gap-4 sm:grid-cols-3 items-center">
-            <Form.Item name="effectiveFrom" label="Có hiệu lực từ" className="!mb-0">
+          <div className="mt-4 grid gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-3 sm:items-end">
+            <Form.Item
+              name="effectiveFrom"
+              label={isAnnouncementModal ? activeAnnouncementTemplate.effectiveFromLabel : 'Có hiệu lực từ'}
+              className="!mb-0"
+            >
               <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" placeholder="Chọn ngày" />
             </Form.Item>
-            <Form.Item name="effectiveTo" label="Có hiệu lực đến" className="!mb-0">
+            <Form.Item
+              name="effectiveTo"
+              label={isAnnouncementModal ? activeAnnouncementTemplate.effectiveToLabel : 'Có hiệu lực đến'}
+              className="!mb-0"
+            >
               <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" placeholder="Không thời hạn" />
             </Form.Item>
             <Form.Item
