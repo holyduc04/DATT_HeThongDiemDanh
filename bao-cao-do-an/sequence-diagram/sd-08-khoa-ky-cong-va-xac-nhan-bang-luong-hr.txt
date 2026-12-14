@@ -80,7 +80,7 @@ alt Nhánh 4a: Khóa kỳ công toàn công ty
 
     HrView --> HrStaffActor : Hiển thị thông báo khóa kỳ công toàn công ty thành công
 
-else Mở rộng 4a [<<Extend>> Trả lại bảng công phòng ban]
+else Trả lại bảng công phòng ban
     HrStaffActor -> HrView : Chọn phòng ban có sai lệch, nhập lý do và nhấn Trả lại bảng công
 
     HrView -> HrService : rejectDepartmentTimesheet(hrUserId: Long, deptConfirmId: Long, reason: String)
@@ -101,7 +101,7 @@ else Mở rộng 4a [<<Extend>> Trả lại bảng công phòng ban]
 
     HrView --> HrStaffActor : Hiển thị thông báo đã trả lại bảng công phòng ban
 
-else Mở rộng 4a [<<Extend>> Tiếp nhận đơn muộn và mở điều chỉnh kỳ công]
+else Tiếp nhận đơn muộn và mở điều chỉnh kỳ công
     HrStaffActor -> HrView : Chọn đơn bổ sung hợp lệ, nhập lý do và nhấn Mở điều chỉnh kỳ công
 
     HrView -> HrService : reopenForPostPayrollRequest(hrUserId: Long, periodId: Long, requestId: Long, reason: String)

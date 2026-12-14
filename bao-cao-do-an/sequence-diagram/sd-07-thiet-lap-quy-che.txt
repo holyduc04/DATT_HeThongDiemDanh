@@ -65,7 +65,7 @@ deactivate PolicyService
 PolicyView --> HrStaffActor : Hiển thị thông báo thiết lập quy chế thành công
 
 ' --- Bước 5: Luồng mở rộng tùy chọn Nạp tài liệu quy chế vào kho tri thức Trợ lý ảo ---
-opt Nhân viên chọn đồng bộ cho Trợ lý ảo [<<Extend>> Nạp tài liệu quy chế vào kho tri thức Trợ lý ảo]
+opt Nhân viên chọn nạp tài liệu quy chế vào kho tri thức Trợ lý ảo
     HrStaffActor -> PolicyView : Chọn Nạp tài liệu quy chế vào kho tri thức Trợ lý ảo
 
     PolicyView -> PolicyService : ingestPolicyToKnowledgeBase(userId: Long, policyId: Long)

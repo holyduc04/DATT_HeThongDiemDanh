@@ -2,15 +2,18 @@
 
 Thư mục lưu nội dung biên soạn **Chương III** theo [Dàn ý báo cáo](../dan-y-bao-cao.md).
 
-## Cấu trúc dự kiến
+## Tài liệu
 
-1. **3.1 Công nghệ phát triển giao diện người dùng (Frontend):** React 19, TypeScript, Vite 8, Ant Design 6, Tailwind CSS 4, Leaflet, Chart.js, STOMP/SockJS, WebRTC Camera & Geolocation API.
-2. **3.2 Công nghệ phát triển máy chủ nghiệp vụ (Core Backend):** Java 21, Spring Boot 3.2.5, Spring Security (JWT & MDO-RBAC), Spring Data JPA, Flyway Migration, Apache POI, PDFBox, Springdoc OpenAPI 3.
-3. **3.3 Cơ sở dữ liệu, Lưu trữ đối tượng và Hàng đợi thông điệp:** MySQL 8.0, MinIO (và tùy chọn Cloudinary), RabbitMQ.
-4. **3.4 Công nghệ xây dựng dịch vụ AI & Trợ lý ảo:** Python 3.10, Flask 3.0, Gunicorn, Worker Pika, `SCRFD-500M`, `ArcFace MobileFaceNet` 512-D, `ONNX Runtime` (`MiniFASNetV2`, `paraphrase-multilingual-MiniLM-L12-v2`), `scikit-learn HistGradientBoostingClassifier`, `dlib` HOG dự phòng, tích hợp LLM đa nhà cung cấp.
-5. **3.5 Công nghệ triển khai:** Docker & Docker Compose.
-6. **Kết luận chương**
+- [chuong-3-cong-nghe-su-dung.md](chuong-3-cong-nghe-su-dung.md) — Toàn văn Chương III (`3.1` – `3.4`, `Bảng 3.1 – 3.2` và Kết luận chương).
+
+## Cấu trúc nội dung
+
+1. **3.1 Ngôn ngữ lập trình:** Java (`21` LTS & Spring Boot `3.2.5`), JavaScript/TypeScript (React `19.2.8`, Vite `8.3.0`, Ant Design `6.6.4`, Tailwind CSS `4.3.3`, Chart.js, Leaflet, STOMP/SockJS, WebRTC/Geolocation API), Python (`3.11`, Flask `3.0.0`, Gunicorn, Pika `1.3.2`) và đóng gói triển khai qua Docker & Docker Compose.
+2. **3.2 Cơ sở dữ liệu:** MySQL `8.0` (InnoDB ACID + `JSON` + Flyway), lưu trữ đối tượng MinIO (chuẩn S3, tùy chọn Cloudinary) và hàng đợi thông điệp RabbitMQ `3.13`.
+3. **3.3 Công nghệ nhận diện khuôn mặt:** ONNX Runtime (CPU), `SCRFD-500M` (kèm `dlib` HOG dự phòng), `ArcFace MobileFaceNet` 512-D, chống giả mạo thụ động 2 lớp (`MiniFASNetV2` + `scikit-learn 1.9.1 HistGradientBoostingClassifier`), NumPy & Pillow (`Bảng 3.1`).
+4. **3.4 Công nghệ Chatbot hỗ trợ:** `FastEmbed 0.4.2` + ONNX `paraphrase-multilingual-MiniLM-L12-v2` (tìm kiếm lai & dự phòng ngoại tuyến), LLM đa nhà cung cấp (Google Gemini / OpenAI / Anthropic Claude + Circuit Breaker), Apache PDFBox `3.0.2` & Apache POI `5.2.3` (`Bảng 3.2`).
+5. **Kết luận chương**
 
 ## Trạng thái
 
-- **Chưa biên soạn nội dung chi tiết**.
+- **Hoàn thành (đã audit)**.

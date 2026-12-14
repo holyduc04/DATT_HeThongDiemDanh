@@ -10,7 +10,7 @@ chuong-2-phan-tich-thiet-ke/
 ├── muc-2-1-phan-tich-usecase.md                 # Mục 2.1: Yêu cầu, 5 Tác nhân, Hình 2.1–2.8 & 14 bảng đặc tả UC
 ├── muc-2-2-thiet-ke-he-thong.md               # Mục 2.2: Toàn văn báo cáo độc lập (39 lớp, 64 quan hệ, Hình 2.9–2.10, Bảng 2.15–2.53)
 ├── muc-2-3-thiet-ke-nhan-dien-khuon-mat.md    # Mục 2.3: Thiết kế phân hệ Nhận diện khuôn mặt & Chống giả mạo (Hình 2.11–2.12, Bảng 2.54–2.57)
-├── muc-2-4-thiet-ke-tro-ly-ao-chatbot.md      # Mục 2.4: Thiết kế phân hệ Trợ lý ảo nhân sự & quy chế (Hình 2.13–2.14, Bảng 2.58–2.60)
+├── muc-2-4-thiet-ke-tro-ly-ao-chatbot.md      # Mục 2.4: Thiết kế phân hệ Trợ lý ảo nhân sự & quy chế (Hình 2.13–2.14, Bảng 2.58–2.63)
 └── muc-2-2-thiet-ke-he-thong/                   # Dàn ý Mục 2.2 & hồ sơ phụ lục từng cụm
     ├── dan-y-muc-2-2.md                         # Dàn ý chi tiết Mục 2.2 (2.2.1 Biểu đồ lớp & 2.2.2 Cơ sở dữ liệu)
     └── thiet-ke-cum/                            # Hồ sơ làm việc & phụ lục zoom 7 cụm (diagrams/*/theo-cum/)

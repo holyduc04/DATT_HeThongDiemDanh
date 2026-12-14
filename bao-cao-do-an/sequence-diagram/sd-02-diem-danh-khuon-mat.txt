@@ -1,44 +1,58 @@
 @startuml
+title UC-02: Điểm danh khuôn mặt (Kịch bản chính)
 autonumber
 skinparam shadowing false
 skinparam sequenceMessageAlign center
 
-actor "Người dùng" as UserActor
+actor "Nhân viên" as UserActor
 boundary "AttendanceView" as AttendanceView
 control "AttendanceService" as AttendanceService
 control "GeofenceService" as GeofenceService
 control "FaceVerificationService" as FaceService
 entity "UserShiftSchedule" as ScheduleEntity
+entity "Attendance" as AttendanceEntity
 entity "Branch" as BranchEntity
 entity "User" as UserEntity
-entity "Attendance" as AttendanceEntity
 entity "AttendanceLog" as LogEntity
 
-' --- Bước 1 & 2: Truy cập chức năng & hiển thị ca hiện tại ---
+' --- Bước 1 & 2: Truy cập chức năng & lấy danh sách ca làm việc khả dụng ---
 UserActor -> AttendanceView : Truy cập chức năng Điểm danh khuôn mặt
 activate AttendanceView
 
-AttendanceView -> AttendanceService : getCurrentShift(userId: Long, currentTime: LocalDateTime)
+AttendanceView -> AttendanceService : getAvailableShifts(userId: Long, currentTime: LocalDateTime)
 activate AttendanceService
 
-AttendanceService -> ScheduleEntity : findActiveShift(userId: Long, workDate: LocalDate)
+AttendanceService -> ScheduleEntity : findTodayOrActiveShifts(userId: Long, workDate: LocalDate)
 activate ScheduleEntity
-ScheduleEntity --> AttendanceService : return shiftSchedule: UserShiftSchedule
+ScheduleEntity --> AttendanceService : return schedules: List<UserShiftSchedule>
 deactivate ScheduleEntity
 
-AttendanceService --> AttendanceView : return shiftDTO: CurrentShiftDTO
+AttendanceService -> AttendanceEntity : findActiveOrTodayByUser(userId: Long, workDate: LocalDate)
+activate AttendanceEntity
+AttendanceEntity --> AttendanceService : return attendances: List<Attendance>
+deactivate AttendanceEntity
+
+AttendanceService --> AttendanceView : return availableShifts: List<ShiftAttendanceDTO>
 deactivate AttendanceService
 
-AttendanceView --> UserActor : Hiển thị thông tin ca làm việc hiện tại\nvà 2 nút: Điểm danh vào ca, Điểm danh ra ca
+AttendanceView --> UserActor : Hiển thị danh sách ca làm việc trong ngày hoặc đang trong ca
 
-' --- Bước 3 & 4: Chọn vào/ra ca, lấy GPS & kiểm tra vị trí địa lý ---
-UserActor -> AttendanceView : Click chọn Điểm danh vào ca (hoặc Điểm danh ra ca)
-
+' --- Bước 3 & 4: Chọn ca, tự nhận diện vào/ra ca, mở camera & lấy GPS ---
+UserActor -> AttendanceView : Chọn ca làm việc cần chấm công
+AttendanceView -> AttendanceView : resolveShiftAction(shiftId: Long)
+AttendanceView -> AttendanceView : openCameraStream()
 AttendanceView -> AttendanceView : getCurrentGpsCoordinates()
+AttendanceView --> UserActor : Hiển thị trạng thái ca (Vào ca / Ra ca) và khung camera
 
-AttendanceView -> AttendanceService : verifyLocation(userId: Long, lat: Double, lng: Double)
+' --- Bước 5 & 6: Đưa mặt vào camera, nhấn Điểm danh & gửi dữ liệu ---
+UserActor -> AttendanceView : Đưa khuôn mặt vào khung hình và nhấn nút Điểm danh
+AttendanceView -> AttendanceView : validateImageQuality()
+AttendanceView -> AttendanceView : captureFrameSequence()
+
+AttendanceView -> AttendanceService : submitAttendance(userId: Long, shiftId: Long, eventType: Enum, frames: List<Image>, lat: Double, lng: Double)
 activate AttendanceService
 
+' --- Bước 7: Kiểm tra vị trí GPS & xác thực khuôn mặt ---
 AttendanceService -> GeofenceService : checkValidBranchLocation(userId: Long, lat: Double, lng: Double)
 activate GeofenceService
 
@@ -55,21 +69,6 @@ deactivate BranchEntity
 GeofenceService --> AttendanceService : return LocationCheckDTO(valid: true)
 deactivate GeofenceService
 
-AttendanceService --> AttendanceView : return LocationCheckDTO(valid: true)
-deactivate AttendanceService
-
-' --- Bước 5 & 6: Mở camera & người dùng thực hiện cử động ---
-AttendanceView -> AttendanceView : openCameraStream()
-AttendanceView --> UserActor : Mở giao diện camera, yêu cầu đưa khuôn mặt vào khung hình
-
-UserActor -> AttendanceView : Nhìn thẳng vào camera và thực hiện cử động theo hướng dẫn
-
-' --- Bước 7: Thu nhận khung hình, kiểm tra che khuất, chống giả mạo & so khớp ---
-AttendanceView -> AttendanceView : captureFrameSequence()
-
-AttendanceView -> AttendanceService : submitAttendance(userId: Long, eventType: Enum, frames: List<Image>, lat: Double, lng: Double)
-activate AttendanceService
-
 AttendanceService -> UserEntity : findFaceEncodingById(userId: Long)
 activate UserEntity
 UserEntity --> AttendanceService : return faceEncoding: String
@@ -77,16 +76,14 @@ deactivate UserEntity
 
 AttendanceService -> FaceService : verifyFaceAndLiveness(frames: List<Image>, faceEncoding: String)
 activate FaceService
-
 FaceService -> FaceService : checkOcclusion(frames)
 FaceService -> FaceService : checkAntiSpoofing(frames)
 FaceService -> FaceService : compareFaceEmbedding(frames, faceEncoding)
-
 FaceService --> AttendanceService : return FaceVerifyDTO(status: "MATCH", liveness: true)
 deactivate FaceService
 
-' --- Bước 8: Lưu bản ghi chấm công, nhật ký & thông báo thành công ---
-AttendanceService -> AttendanceEntity : saveCheckInOrCheckOut(userId: Long, shiftId: Long, eventType: Enum, eventTime: LocalDateTime)
+' --- Bước 8: Lưu bản ghi chấm công, nhật ký lượt quẹt & thông báo thành công ---
+AttendanceService -> AttendanceEntity : saveCheckInOrCheckOut(userId: Long, shiftId: Long, eventType: Enum, capturedAt: LocalDateTime)
 activate AttendanceEntity
 AttendanceEntity --> AttendanceService : return attendance: Attendance
 deactivate AttendanceEntity

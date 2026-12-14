@@ -80,7 +80,7 @@ alt Nhánh 4a: Khởi tạo lệnh chi mới
 
     DisbursementView --> PayrollStaffActor : Hiển thị thông báo tạo lệnh chi thành công\n(Chờ Giám đốc ký duyệt điện tử)
 
-else Mở rộng 4a [<<Extend>> Xuất tệp ủy nhiệm chi ngân hàng]
+else Xuất tệp ủy nhiệm chi ngân hàng
     PayrollStaffActor -> DisbursementView : Chọn lệnh chi đã được Giám đốc ký số và nhấn Xuất tệp ủy nhiệm chi
 
     DisbursementView -> DisbursementService : exportPaymentOrderFile(userId: Long, orderId: Long)
@@ -147,7 +147,7 @@ else Nhánh 4b: Đối soát kết quả thanh toán ngân hàng
 
     DisbursementView --> PayrollStaffActor : Hiển thị kết quả đối soát giao dịch ngân hàng hoàn tất
 
-else Mở rộng 4b [<<Extend>> Xác minh chứng từ thu hồi chênh lệch]
+else Xác minh chứng từ thu hồi chênh lệch
     PayrollStaffActor -> DisbursementView : Chọn khoản chi thừa/hoàn trả, nhập mã chứng từ thu hồi và nhấn Xác minh
 
     DisbursementView -> DisbursementService : verifyRecoveryEvidence(userId: Long, itemId: Long, evidenceRef: String)

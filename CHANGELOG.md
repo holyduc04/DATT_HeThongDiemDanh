@@ -1,3 +1,38 @@
+2026-12-14 ; Docs - Tách 2 tác nhân `Người lập` và `Người kiểm tra` trong `sd-09-tinh-toan-va-kiem-tra-bang-luong-ky.txt`
+
+#### Mô tả:
+- `bao-cao-do-an/sequence-diagram/sd-09-tinh-toan-va-kiem-tra-bang-luong-ky.txt`: tách rõ 2 lifeline tác nhân `Người lập` (quyền `payroll:calculate`) và `Người kiểm tra` (quyền `payroll:verify`, đối chiếu `checkerId != makerId`) theo đúng quy tắc kiểm tra chéo 4 mắt và rút gọn về thuần kịch bản chính.
+
+---
+
+2026-12-14 ; Docs - Rút gọn `sd-03-gui-va-theo-doi-don-tu-ca-nhan.txt` chỉ giữ luồng hợp lệ (bỏ nhánh lỗi)
+
+#### Mô tả:
+- `bao-cao-do-an/sequence-diagram/sd-03-gui-va-theo-doi-don-tu-ca-nhan.txt`: loại bỏ nhánh lỗi/trùng lịch/vượt quỹ phép, nhánh kỳ công khóa và nhánh hủy đơn (tách riêng sang extend), giữ thuần luồng gửi đơn hợp lệ (tải quỹ phép, gửi đơn hợp lệ, phân bổ phép/đổi ca và thông báo cấp duyệt).
+
+---
+
+2026-12-14 ; Docs - Gỡ nhãn `<<extend>>`/`<<include>>` khỏi toàn bộ biểu đồ tuần tự (`bao-cao-do-an/sequence-diagram/*.txt`)
+
+#### Mô tả:
+- `bao-cao-do-an/sequence-diagram/`: loại bỏ 16 nhãn `<<extend>>`/`<<Extend>>`/`<<include>>` trên 11 tệp (`sd-01`, `sd-03` → `sd-12`), thay bằng mô tả điều kiện tiếng Việt tự nhiên đúng chuẩn Sequence Diagram.
+
+---
+
+2026-12-14 ; Docs - Cập nhật biểu đồ tuần tự `sd-02-diem-danh-khuon-mat.txt` theo kịch bản chính chọn nhiều ca
+
+#### Mô tả:
+- `bao-cao-do-an/sequence-diagram/sd-02-diem-danh-khuon-mat.txt`: đồng bộ luồng kịch bản chính lấy danh sách ca làm việc khả dụng trong ngày / đang trong ca (`getAvailableShifts`), tự nhận diện vào/ra ca khi chọn ca, kiểm tra vị trí GPS, xác thực khuôn mặt chống giả mạo và lưu bản ghi công kèm ảnh đối soát (bỏ nhánh rẽ `alt`/`opt` để thuần kịch bản chính).
+
+---
+
+2026-12-13 ; Docs - Sắp xếp lại Chương III theo 4 mục chuẩn và cập nhật thuật ngữ RBAC
+
+#### Mô tả:
+- `bao-cao-do-an`: hoàn thiện `chuong-3-cong-nghe/chuong-3-cong-nghe-su-dung.md` theo đúng 4 đề mục chuẩn (`3.1 Ngôn ngữ lập trình`, `3.2 Cơ sở dữ liệu`, `3.3 Công nghệ nhận diện khuôn mặt`, `3.4 Công nghệ Chatbot hỗ trợ`, `Bảng 3.1 – 3.2` và Kết luận chương) đối chiếu chính xác với `package.json`, `pom.xml`, `requirements.txt`, `Dockerfile` và `docker-compose.yml`; cập nhật đồng bộ `chuong-3-cong-nghe/README.md` và `dan-y-bao-cao.md`.
+
+---
+
 2026-12-13 ; Docs - Bổ sung chi tiết CSDL đoạn chat, nguồn dữ liệu, phân tích câu hỏi và tìm kiếm/liên kết nội dung cho Mục 2.4
 
 #### Mô tả:

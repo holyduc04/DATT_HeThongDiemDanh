@@ -131,7 +131,7 @@ else Nhánh 3c: Xem báo cáo điều hành
 
     ExecView --> DirectorActor : Hiển thị biểu đồ và bảng số liệu báo cáo điều hành
 
-    opt Giám đốc cần lưu trữ hoặc họp giao ban [<<Extend>> Xuất báo cáo điều hành tổng hợp]
+    opt Giám đốc chọn xuất báo cáo điều hành tổng hợp
         DirectorActor -> ExecView : Chọn Xuất báo cáo điều hành tổng hợp (Excel/PDF)
 
         ExecView -> ExecService : exportExecutiveReport(directorId: Long, reportType: Enum, periodRange: DateRange, format: Enum)

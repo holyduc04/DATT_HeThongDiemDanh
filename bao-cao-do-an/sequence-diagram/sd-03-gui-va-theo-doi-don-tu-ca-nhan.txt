@@ -1,9 +1,9 @@
 @startuml
+title UC-03: Gửi và theo dõi đơn từ cá nhân (Kịch bản hợp lệ)
 autonumber
 skinparam shadowing false
 skinparam sequenceMessageAlign center
 
-' UC-03: Gửi và theo dõi đơn từ cá nhân
 actor "Nhân viên" as EmployeeActor
 boundary "EmployeeRequestView" as RequestView
 control "EmployeeRequestService" as RequestService
@@ -48,7 +48,7 @@ deactivate RequestService
 
 RequestView --> EmployeeActor : Hiển thị quỹ phép còn lại, danh sách đơn đã gửi\nvà biểu mẫu tạo đơn mới
 
-' --- Bước 2 & 3: Lập đơn mới, kiểm tra kỳ công, quỹ phép và lưu đơn ---
+' --- Bước 2 & 3: Lập đơn hợp lệ, kiểm tra kỳ công, quỹ phép và lưu đơn ---
 EmployeeActor -> RequestView : Chọn loại đơn (Nghỉ phép, Làm thêm giờ, Giải trình công, Đổi ca),\nnhập thời gian, lý do, minh chứng đính kèm và nhấn Gửi đơn
 
 RequestView -> RequestService : submitPersonalRequest(userId: Long, dto: PersonalRequestDTO)
@@ -56,127 +56,70 @@ activate RequestService
 
 RequestService -> RequestEntity : existsOverlappingRequest(userId: Long, startDate: LocalDate, endDate: LocalDate)
 activate RequestEntity
-RequestEntity --> RequestService : return hasOverlap: Boolean
+RequestEntity --> RequestService : return false
 deactivate RequestEntity
 
 RequestService -> TimesheetPeriodEntity : isLocked(targetDate: LocalDate)
 activate TimesheetPeriodEntity
-TimesheetPeriodEntity --> RequestService : return periodLocked: Boolean
+TimesheetPeriodEntity --> RequestService : return false
 deactivate TimesheetPeriodEntity
 
-alt periodLocked == true [Mở rộng <<extend>>: Gửi đơn bổ sung sau kỳ công]
-    RequestService -> RequestEntity : saveLateIntakeRequest(userId: Long, dto: PersonalRequestDTO, isPostPayroll: true)
-    activate RequestEntity
-    RequestEntity --> RequestService : return savedLateRequest: EmployeeRequest
-    deactivate RequestEntity
+opt dto.requestType == LEAVE [Đơn xin nghỉ phép: kiểm tra quỹ phép và phân bổ ngày nghỉ]
+    RequestService -> LeaveTypeEntity : deductsFromAnnualQuota(leaveTypeId: Long)
+    activate LeaveTypeEntity
+    LeaveTypeEntity --> RequestService : return deductQuota: Boolean
+    deactivate LeaveTypeEntity
 
-    RequestService -> AuditEntity : saveAuditLog(userId: Long, action: "SUBMIT_LATE_INTAKE", entityId: Long)
-    activate AuditEntity
-    AuditEntity --> RequestService : return logId: Long
-    deactivate AuditEntity
+    RequestService -> LeaveService : checkAndAllocateDays(userId: Long, dto: PersonalRequestDTO, deductQuota: Boolean)
+    activate LeaveService
 
-    RequestService -> NotifyService : notifyHrLateIntake(savedLateRequest: EmployeeRequest)
+    LeaveService -> LeavePeriodEntity : isCertified(userId: Long, year: Integer)
+    activate LeavePeriodEntity
+    LeavePeriodEntity --> LeaveService : return true
+    deactivate LeavePeriodEntity
+
+    LeaveService -> LeaveDayEntity : countReservedAnnualDays(userId: Long, year: Integer)
+    activate LeaveDayEntity
+    LeaveDayEntity --> LeaveService : return reservedDays: Long
+    deactivate LeaveDayEntity
+
+    LeaveService --> RequestService : return allocationResult: LeaveAllocationDTO
+    deactivate LeaveService
+end
+
+RequestService -> RequestEntity : saveRequest(userId: Long, dto: PersonalRequestDTO, initialStatus: Enum)
+activate RequestEntity
+RequestEntity --> RequestService : return savedRequest: EmployeeRequest
+deactivate RequestEntity
+
+opt dto.requestType == LEAVE
+    RequestService -> LeaveDayEntity : saveAllocatedDays(savedRequest.id, allocationResult.days)
+    activate LeaveDayEntity
+    LeaveDayEntity --> RequestService : return true
+    deactivate LeaveDayEntity
+end
+
+RequestService -> AuditEntity : saveAuditLog(userId: Long, action: "SUBMIT_PERSONAL_REQUEST", entityId: Long)
+activate AuditEntity
+AuditEntity --> RequestService : return logId: Long
+deactivate AuditEntity
+
+alt dto.requestType == SHIFT_CHANGE [Chờ đồng nghiệp xác nhận trước khi trình Trưởng phòng]
+    RequestService -> NotifyService : notifyPeerSwapProposal(dto.targetUserId, savedRequest: EmployeeRequest)
     activate NotifyService
     NotifyService --> RequestService : return true
     deactivate NotifyService
-
-    RequestService --> RequestView : return RequestResultDTO(success: true, postPayroll: true, savedLateRequest)
-    RequestView --> EmployeeActor : Thông báo đã gửi đơn bổ sung sau kỳ công\nchờ bộ phận Nhân sự tiếp nhận
-else periodLocked == false [Kỳ công đang mở]
-    opt dto.requestType == LEAVE [Bao hàm <<include>>: Kiểm tra quỹ phép và phân bổ ngày nghỉ]
-        RequestService -> LeaveTypeEntity : deductsFromAnnualQuota(leaveTypeId: Long)
-        activate LeaveTypeEntity
-        LeaveTypeEntity --> RequestService : return deductQuota: Boolean
-        deactivate LeaveTypeEntity
-
-        RequestService -> LeaveService : checkAndAllocateDays(userId: Long, dto: PersonalRequestDTO, deductQuota: Boolean)
-        activate LeaveService
-
-        LeaveService -> LeavePeriodEntity : isCertified(userId: Long, year: Integer)
-        activate LeavePeriodEntity
-        LeavePeriodEntity --> LeaveService : return certified: Boolean
-        deactivate LeavePeriodEntity
-
-        LeaveService -> LeaveDayEntity : countReservedAnnualDays(userId: Long, year: Integer)
-        activate LeaveDayEntity
-        LeaveDayEntity --> LeaveService : return reservedDays: Long
-        deactivate LeaveDayEntity
-
-        LeaveService --> RequestService : return allocationResult: LeaveAllocationDTO
-        deactivate LeaveService
-    end
-
-    alt Dữ liệu không hợp lệ, trùng lịch hoặc vượt số dư quỹ phép
-        RequestService --> RequestView : return RequestResultDTO(success: false, errorMessage: String)
-        RequestView --> EmployeeActor : Hiển thị thông báo lỗi hợp lệ / không đủ quỹ phép năm
-    else Đơn hợp lệ
-        RequestService -> RequestEntity : saveRequest(userId: Long, dto: PersonalRequestDTO, initialStatus: Enum)
-        activate RequestEntity
-        RequestEntity --> RequestService : return savedRequest: EmployeeRequest
-        deactivate RequestEntity
-
-        opt dto.requestType == LEAVE
-            RequestService -> LeaveDayEntity : saveAllocatedDays(savedRequest.id, allocationResult.days)
-            activate LeaveDayEntity
-            LeaveDayEntity --> RequestService : return true
-            deactivate LeaveDayEntity
-        end
-
-        RequestService -> AuditEntity : saveAuditLog(userId: Long, action: "SUBMIT_PERSONAL_REQUEST", entityId: Long)
-        activate AuditEntity
-        AuditEntity --> RequestService : return logId: Long
-        deactivate AuditEntity
-
-        alt dto.requestType == SHIFT_CHANGE [Chờ đồng nghiệp xác nhận trước khi trình Trưởng phòng]
-            RequestService -> NotifyService : notifyPeerSwapProposal(dto.targetUserId, savedRequest: EmployeeRequest)
-            activate NotifyService
-            NotifyService --> RequestService : return true
-            deactivate NotifyService
-        else Các loại đơn khác [Chuyển cấp phê duyệt theo sơ đồ tổ chức]
-            RequestService -> NotifyService : notifyPendingApprover(savedRequest: EmployeeRequest)
-            activate NotifyService
-            NotifyService --> RequestService : return true
-            deactivate NotifyService
-        end
-
-        RequestService --> RequestView : return RequestResultDTO(success: true, savedRequest)
-        RequestView --> EmployeeActor : Hiển thị thông báo gửi đơn thành công\nvà cập nhật danh sách đơn của tôi
-    end
+else Các loại đơn khác [Chuyển cấp phê duyệt theo sơ đồ tổ chức]
+    RequestService -> NotifyService : notifyPendingApprover(savedRequest: EmployeeRequest)
+    activate NotifyService
+    NotifyService --> RequestService : return true
+    deactivate NotifyService
 end
+
+RequestService --> RequestView : return RequestResultDTO(success: true, savedRequest)
 deactivate RequestService
 
-' --- Bước 4: Tùy chọn hủy đơn khi chưa được phê duyệt ---
-opt Nhân viên chủ động hủy đơn đang chờ xử lý
-    EmployeeActor -> RequestView : Chọn đơn đang chờ duyệt và nhấn Hủy đơn (nhập lý do)
-
-    RequestView -> RequestService : cancelOwnRequest(userId: Long, requestId: Long, reason: String)
-    activate RequestService
-
-    RequestService -> RequestEntity : findById(requestId: Long)
-    activate RequestEntity
-    RequestEntity --> RequestService : return request: EmployeeRequest
-    deactivate RequestEntity
-
-    RequestService -> RequestEntity : canBeCancelled(userId: Long)
-    activate RequestEntity
-    RequestEntity --> RequestService : return true
-    deactivate RequestEntity
-
-    RequestService -> RequestEntity : cancel(reason: String)
-    activate RequestEntity
-    RequestEntity --> RequestService : return cancelledRequest: EmployeeRequest
-    deactivate RequestEntity
-
-    RequestService -> AuditEntity : saveAuditLog(userId: Long, action: "CANCEL_PERSONAL_REQUEST", entityId: Long)
-    activate AuditEntity
-    AuditEntity --> RequestService : return logId: Long
-    deactivate AuditEntity
-
-    RequestService --> RequestView : return ActionResultDTO(success: true, cancelledRequest)
-    deactivate RequestService
-
-    RequestView --> EmployeeActor : Cập nhật trạng thái Đã hủy và hoàn trả quỹ phép giữ chỗ (nếu có)
-end
+RequestView --> EmployeeActor : Hiển thị thông báo gửi đơn thành công\nvà cập nhật danh sách đơn của tôi
 
 deactivate RequestView
 @enduml

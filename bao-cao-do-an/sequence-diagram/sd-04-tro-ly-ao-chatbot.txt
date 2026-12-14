@@ -65,7 +65,7 @@ alt Nhánh 4a: Hỏi đáp quy chế, danh bạ
     TurnEntity --> ChatService : return turnId: Long
     deactivate TurnEntity
 
-else Nhánh 4b: Tra cứu dữ liệu cá nhân / phòng ban [<<Extend>> Tra cứu lương thưởng, lịch làm việc]
+else Nhánh 4b: Tra cứu dữ liệu cá nhân / phòng ban (lương thưởng, lịch làm việc)
     ChatService -> BusinessService : queryScopedBusinessData(intent: IntentDTO, scope: DataScopeDTO)
     activate BusinessService
     BusinessService --> ChatService : return queryData: ScopedQueryResultDTO
@@ -78,7 +78,7 @@ else Nhánh 4b: Tra cứu dữ liệu cá nhân / phòng ban [<<Extend>> Tra c�
     TurnEntity --> ChatService : return turnId: Long
     deactivate TurnEntity
 
-else Nhánh 4c: Khởi tạo tác vụ nghiệp vụ nhanh [<<Extend>> Tạm ứng lương, đơn từ / Cập nhật thông tin cá nhân]
+else Nhánh 4c: Khởi tạo tác vụ nghiệp vụ nhanh (tạm ứng lương, đơn từ, cập nhật thông tin)
     ChatService -> ChatService : extractActionParameters(message: String, intent: IntentDTO)
 
     ChatService -> ActionJobEntity : createPendingDraft(userId: Long, actionType: String, payload: String)

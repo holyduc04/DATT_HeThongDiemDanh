@@ -1,9 +1,11 @@
 @startuml
+title UC-09: Tính toán và kiểm tra bảng lương kỳ (Kịch bản chính)
 autonumber
 skinparam shadowing false
 skinparam sequenceMessageAlign center
 
-actor "Nhân viên" as PayrollStaffActor
+actor "Người lập" as MakerActor
+actor "Người kiểm tra" as CheckerActor
 boundary "PayrollWorkspaceView" as PayrollView
 control "PayrollService" as PayrollService
 control "RbacService" as RbacService
@@ -15,139 +17,99 @@ entity "PayrollRun" as RunEntity
 entity "PayrollLine" as LineEntity
 entity "AuditLog" as AuditEntity
 
-' --- Bước 1 & 2: Truy cập phân hệ Tiền lương, kiểm tra phân quyền nhóm Tiền lương & Phúc lợi ---
-PayrollStaffActor -> PayrollView : Truy cập phân hệ Quản lý tiền lương,\nchọn chức năng Tính toán và kiểm tra bảng lương kỳ
+' --- Giai đoạn 1: Người lập khởi tạo và tính bảng lương dự thảo ---
+MakerActor -> PayrollView : Truy cập phân hệ Tiền lương,\nchọn kỳ lương và nhấn Khởi tạo và tính lương
 activate PayrollView
 
-PayrollView -> PayrollService : loadPayrollWorkspace(userId: Long)
+PayrollView -> PayrollService : calculateDraftPayroll(makerId: Long, periodId: Long)
 activate PayrollService
 
-PayrollService -> RbacService : verifyPayrollDomainPermission(userId: Long)
+PayrollService -> RbacService : verifyPermission(makerId: Long, code: "payroll:calculate")
 activate RbacService
-
 RbacService -> DeptEntity : hasDomain("PAYROLL")
 activate DeptEntity
 DeptEntity --> RbacService : return true
 deactivate DeptEntity
-
-RbacService -> PermEntity : hasEffectivePermission(userId: Long, code: "payroll:process")
+RbacService -> PermEntity : hasEffectivePermission(makerId: Long, code: "payroll:calculate")
 activate PermEntity
 PermEntity --> RbacService : return true
 deactivate PermEntity
-
 RbacService --> PayrollService : return true
 deactivate RbacService
 
-PayrollService -> PeriodEntity : findAvailablePeriods()
+PayrollService -> PeriodEntity : isLocked(periodId: Long)
 activate PeriodEntity
-PeriodEntity --> PayrollService : return periods: List<TimesheetPeriod>
+PeriodEntity --> PayrollService : return true
 deactivate PeriodEntity
 
-PayrollService --> PayrollView : return PayrollWorkspaceDTO(periods)
+PayrollService -> AggService : aggregateLockedInputs(periodId: Long)
+activate AggService
+AggService --> PayrollService : return inputBundle: PayrollInputBundleDTO
+deactivate AggService
+
+PayrollService -> PayrollService : computeEmployeePayrollLines(inputBundle: PayrollInputBundleDTO)
+
+PayrollService -> RunEntity : saveDraftRun(periodId: Long, makerId: Long, contentHash: String)
+activate RunEntity
+RunEntity --> PayrollService : return draftRun: PayrollRun
+deactivate RunEntity
+
+PayrollService -> LineEntity : saveAll(runId: Long, lines: List<PayrollLine>)
+activate LineEntity
+LineEntity --> PayrollService : return savedLines: List<PayrollLine>
+deactivate LineEntity
+
+PayrollService -> AuditEntity : saveAuditLog(makerId: Long, action: "CALCULATE_PAYROLL_DRAFT", entityId: Long)
+activate AuditEntity
+AuditEntity --> PayrollService : return logId: Long
+deactivate AuditEntity
+
+PayrollService --> PayrollView : return PayrollRunDTO(draftRun, savedLines)
 deactivate PayrollService
 
-PayrollView --> PayrollStaffActor : Hiển thị danh sách kỳ lương và trạng thái bảng lương hiện tại
+PayrollView --> MakerActor : Hiển thị bảng lương dự thảo đã tính toán thành công
+deactivate PayrollView
 
-' --- Bước 3, 4 & 5: Chọn kỳ lương và thực hiện giai đoạn tương ứng ---
-alt Nhánh 4a: Khởi tạo và tính lương
-    PayrollStaffActor -> PayrollView : Chọn kỳ lương và nhấn Khởi tạo và tính lương
+' --- Giai đoạn 2: Người kiểm tra rà soát và xác nhận kiểm tra chéo độc lập ---
+CheckerActor -> PayrollView : Mở bảng lương dự thảo, rà soát thu nhập/khấu trừ\nvà nhấn Xác nhận kiểm tra chéo
+activate PayrollView
 
-    PayrollView -> PayrollService : calculateDraftPayroll(makerId: Long, periodId: Long)
-    activate PayrollService
+PayrollView -> PayrollService : verifyPayrollByChecker(checkerId: Long, runId: Long)
+activate PayrollService
 
-    PayrollService -> PeriodEntity : isLocked(periodId: Long)
-    activate PeriodEntity
-    PeriodEntity --> PayrollService : return true
-    deactivate PeriodEntity
+PayrollService -> RbacService : verifyPermission(checkerId: Long, code: "payroll:verify")
+activate RbacService
+RbacService -> DeptEntity : hasDomain("PAYROLL")
+activate DeptEntity
+DeptEntity --> RbacService : return true
+deactivate DeptEntity
+RbacService -> PermEntity : hasEffectivePermission(checkerId: Long, code: "payroll:verify")
+activate PermEntity
+PermEntity --> RbacService : return true
+deactivate PermEntity
+RbacService --> PayrollService : return true
+deactivate RbacService
 
-    PayrollService -> AggService : aggregateLockedInputs(periodId: Long)
-    activate AggService
-    AggService --> PayrollService : return inputBundle: PayrollInputBundleDTO
-    deactivate AggService
+PayrollService -> RunEntity : findById(runId: Long)
+activate RunEntity
+RunEntity --> PayrollService : return run: PayrollRun
+deactivate RunEntity
 
-    PayrollService -> PayrollService : computeEmployeePayrollLines(inputBundle: PayrollInputBundleDTO)
+PayrollService -> PayrollService : verifyMakerCheckerSeparation(run.makerId, checkerId)
 
-    PayrollService -> RunEntity : saveDraftRun(periodId: Long, makerId: Long, contentHash: String)
-    activate RunEntity
-    RunEntity --> PayrollService : return draftRun: PayrollRun
-    deactivate RunEntity
+PayrollService -> RunEntity : markVerifiedPendingHr(runId: Long, checkerId: Long)
+activate RunEntity
+RunEntity --> PayrollService : return verifiedRun: PayrollRun
+deactivate RunEntity
 
-    PayrollService -> LineEntity : saveAll(runId: Long, lines: List<PayrollLine>)
-    activate LineEntity
-    LineEntity --> PayrollService : return savedLines: List<PayrollLine>
-    deactivate LineEntity
+PayrollService -> AuditEntity : saveAuditLog(checkerId: Long, action: "VERIFY_PAYROLL_CHECKER", entityId: Long)
+activate AuditEntity
+AuditEntity --> PayrollService : return logId: Long
+deactivate AuditEntity
 
-    PayrollService -> AuditEntity : saveAuditLog(makerId: Long, action: "CALCULATE_PAYROLL_DRAFT", entityId: Long)
-    activate AuditEntity
-    AuditEntity --> PayrollService : return logId: Long
-    deactivate AuditEntity
+PayrollService --> PayrollView : return PayrollRunDTO(verifiedRun)
+deactivate PayrollService
 
-    PayrollService --> PayrollView : return PayrollRunDTO(draftRun, savedLines)
-    deactivate PayrollService
-
-    PayrollView --> PayrollStaffActor : Hiển thị bảng lương dự thảo đã tính toán thành công
-
-else Nhánh 4b: Kiểm tra chéo độc lập
-    PayrollStaffActor -> PayrollView : Mở bảng lương dự thảo, rà soát thu nhập/khấu trừ\nvà nhấn Xác nhận kiểm tra chéo
-
-    PayrollView -> PayrollService : verifyPayrollByChecker(checkerId: Long, runId: Long)
-    activate PayrollService
-
-    PayrollService -> RunEntity : findById(runId: Long)
-    activate RunEntity
-    RunEntity --> PayrollService : return run: PayrollRun
-    deactivate RunEntity
-
-    PayrollService -> PayrollService : verifyMakerCheckerSeparation(run.makerId, checkerId)
-
-    PayrollService -> RunEntity : markVerifiedPendingHr(runId: Long, checkerId: Long)
-    activate RunEntity
-    RunEntity --> PayrollService : return verifiedRun: PayrollRun
-    deactivate RunEntity
-
-    PayrollService -> AuditEntity : saveAuditLog(checkerId: Long, action: "VERIFY_PAYROLL_CHECKER", entityId: Long)
-    activate AuditEntity
-    AuditEntity --> PayrollService : return logId: Long
-    deactivate AuditEntity
-
-    PayrollService --> PayrollView : return PayrollRunDTO(verifiedRun)
-    deactivate PayrollService
-
-    PayrollView --> PayrollStaffActor : Thông báo xác nhận kiểm tra chéo thành công\n(chờ xác nhận vòng Nhân sự)
-
-else Mở rộng Bước 3 [<<Extend>> Lập và tính đợt điều chỉnh lương sau kỳ]
-    PayrollStaffActor -> PayrollView : Chọn kỳ công có mở điều chỉnh sau kỳ và nhấn\nLập và tính đợt điều chỉnh lương sau kỳ
-
-    PayrollView -> PayrollService : calculateAdjustmentRun(makerId: Long, periodId: Long)
-    activate PayrollService
-
-    PayrollService -> AggService : aggregateAdjustmentDeltaInputs(periodId: Long)
-    activate AggService
-    AggService --> PayrollService : return deltaInputs: PayrollInputBundleDTO
-    deactivate AggService
-
-    PayrollService -> PayrollService : computeAdjustmentDeltaLines(deltaInputs: PayrollInputBundleDTO)
-
-    PayrollService -> RunEntity : saveAdjustmentRun(periodId: Long, makerId: Long, contentHash: String)
-    activate RunEntity
-    RunEntity --> PayrollService : return adjustmentRun: PayrollRun
-    deactivate RunEntity
-
-    PayrollService -> LineEntity : saveAll(runId: Long, deltaLines: List<PayrollLine>)
-    activate LineEntity
-    LineEntity --> PayrollService : return savedDeltaLines: List<PayrollLine>
-    deactivate LineEntity
-
-    PayrollService -> AuditEntity : saveAuditLog(makerId: Long, action: "CREATE_PAYROLL_ADJUSTMENT", entityId: Long)
-    activate AuditEntity
-    AuditEntity --> PayrollService : return logId: Long
-    deactivate AuditEntity
-
-    PayrollService --> PayrollView : return PayrollRunDTO(adjustmentRun, savedDeltaLines)
-    deactivate PayrollService
-
-    PayrollView --> PayrollStaffActor : Hiển thị kết quả đợt điều chỉnh lương sau kỳ chờ duyệt
-end
-
+PayrollView --> CheckerActor : Thông báo xác nhận kiểm tra chéo thành công\n(chuyển sang chờ xác nhận vòng Nhân sự)
 deactivate PayrollView
 @enduml

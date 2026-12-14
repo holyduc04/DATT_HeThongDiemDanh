@@ -53,7 +53,7 @@ AuthService -> AuthService : generateToken(user: User, authz: EffectivePermissio
 AuthService --> LoginView : return session: AuthSessionDTO
 deactivate AuthService
 
-opt session.mustChangePassword == true [<<Extend>> Đổi mật khẩu bắt buộc, lần đầu]
+opt session.mustChangePassword == true [Đổi mật khẩu bắt buộc lần đầu]
     LoginView -> ForcePwdView : open(token: String)
     activate ForcePwdView
     ForcePwdView --> UserActor : Hiển thị biểu mẫu đổi mật khẩu bắt buộc

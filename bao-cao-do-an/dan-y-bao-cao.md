@@ -81,38 +81,33 @@ Dàn ý được xây dựng theo cấu trúc chuẩn của mẫu báo cáo PTIT
   - **2.3.3 Thiết kế cơ chế xử lý che phủ, chống giả mạo và đường ống 2 tầng ngắt sớm** (Chính sách che phủ 3 nhánh, chống giả mạo thụ động phía máy chủ với vùng mở rộng 2,7× và 56 đặc trưng, đường ống 2 tầng ngắt sớm với bỏ phiếu đa số 3 khung hình, ranh giới an toàn và phòng vệ đa lớp).
   - **2.3.4 Thiết kế tiêu chí đánh giá và kịch bản kiểm thử phân hệ** (Chỉ tiêu `FAR/FRR/HTER/ROC-AUC` & hiệu năng, bộ kịch bản kiểm thử thiết kế, ma trận truy vết chéo).
 
-- **2.4 Thiết kế phân hệ Trợ lý ảo nhân sự & quy chế** *(Hoàn thành tại [muc-2-4-thiet-ke-tro-ly-ao-chatbot.md](chuong-2-phan-tich-thiet-ke/muc-2-4-thiet-ke-tro-ly-ao-chatbot.md) kèm `Hình 2.13 – 2.14`)*
-  - **2.4.1 Kiến trúc tổng thể và phân công nhiệm vụ các thành phần** (Tầng Giao diện `Khung trò chuyện`/`Phản hồi & Xác nhận`, 4 khối Máy chủ nghiệp vụ, 3 nhánh xử lý lõi, CSDL nghiệp vụ & Hội thoại, Dịch vụ Ngôn ngữ & Nhúng văn bản).
-  - **2.4.2 Thiết kế các luồng xử lý đầu cuối** (Nạp tri thức quy chế; Hỏi đáp quy chế Nhánh 1; Tra cứu dữ liệu có cấu trúc 4 giai đoạn Nhánh 2; Khởi tạo và thực thi tác vụ nhanh 2 nhịp có xác nhận Nhánh 3).
-  - **2.4.3 Thiết kế cơ chế kiểm soát ranh giới dữ liệu, ngữ cảnh hội thoại và an toàn phản hồi** (Danh bạ công khai vs. dữ liệu bảo vệ theo quyền hiệu lực, bộ nhớ ngữ cảnh 15 phút, chống suy diễn, nhánh dự phòng ngoại tuyến, chuỗi phụ thuộc liên miền).
-  - **2.4.4 Thiết kế tiêu chí đánh giá, kịch bản kiểm thử và ma trận truy vết chéo** (`Bảng 2.58 – 2.60`).
+- **2.4 Thiết kế phân hệ Trợ lý ảo nhân sự & quy chế** *(Hoàn thành tại [muc-2-4-thiet-ke-tro-ly-ao-chatbot.md](chuong-2-phan-tich-thiet-ke/muc-2-4-thiet-ke-tro-ly-ao-chatbot.md) kèm `Hình 2.13 – 2.14`, `Bảng 2.58 – 2.63`)*
+  - **2.4.1 Kiến trúc tổng thể và nguồn nội dung của Trợ lý ảo** (4 nhóm khối phối hợp, phân loại 3 nguồn dữ liệu và quy tắc nguồn sự thật duy nhất).
+  - **2.4.2 Thiết kế cơ sở dữ liệu và cơ chế lưu trữ dữ liệu đoạn chat** (5 bảng chuyên trách `policies`, `policy_knowledge_chunks`, `chat_conversations`, `chat_turns`, `chatbot_action_jobs`; cơ chế lưu 2 tầng bộ nhớ bền vững và ngữ cảnh 15 phút).
+  - **2.4.3 Thiết kế cơ chế phân tích câu hỏi, tìm kiếm và liên kết nội dung** (Phân tích 5 bước & kế hoạch 5 thành phần; tìm kiếm lai 80% Cosine + 20% từ khóa; liên kết 3 tầng quy chế – liên miền – hội thoại; 4 luồng xử lý đầu cuối).
+  - **2.4.4 Thiết kế cơ chế kiểm soát ranh giới dữ liệu và an toàn phản hồi** (Danh bạ công khai vs. dữ liệu bảo vệ theo quyền hiệu lực, lượng từ phiếm chỉ theo thẩm quyền, chống suy diễn, chuẩn hóa chiều thời gian & quỹ phép năm).
+  - **2.4.5 Thiết kế tiêu chí đánh giá, kịch bản kiểm thử và ma trận truy vết chéo** (`Bảng 2.61 – 2.63`).
 
 - **Kết luận chương**
 
 ---
 
-## CHƯƠNG III. CÔNG NGHỆ SỬ DỤNG TRONG HỆ THỐNG
+## CHƯƠNG III. CÔNG NGHỆ SỬ DỤNG TRONG HỆ THỐNG *(Hoàn thành tại [chuong-3-cong-nghe-su-dung.md](chuong-3-cong-nghe/chuong-3-cong-nghe-su-dung.md), `Bảng 3.1 – 3.2`)*
 
-- **3.1 Công nghệ phát triển giao diện người dùng (Frontend)**
-  - **3.1.1 React 19 & TypeScript**
-  - **3.1.2 Vite 8**
-  - **3.1.3 Ant Design 6 & Tailwind CSS 4**
-  - **3.1.4 Các thư viện và Web API hỗ trợ** (React Router, Axios, Chart.js, Leaflet bản đồ Geofence, STOMP/SockJS WebSocket, WebRTC Camera API & HTML5 Geolocation API)
-- **3.2 Công nghệ phát triển máy chủ nghiệp vụ (Core Backend)**
-  - **3.2.1 Java 21 & Spring Boot 3.2.5**
-  - **3.2.2 Spring Security, JWT & Mô hình phân quyền MDO-RBAC**
-  - **3.2.3 Spring Data JPA / Hibernate & Flyway Migration**
-  - **3.2.4 Các công nghệ tích hợp khác** (Spring WebSocket STOMP, Spring Mail SMTP, Apache POI & PDFBox xuất Excel/PDF, Springdoc OpenAPI 3.0)
-- **3.3 Cơ sở dữ liệu, Lưu trữ đối tượng và Hàng đợi thông điệp**
-  - **3.3.1 Hệ quản trị cơ sở dữ liệu MySQL 8.0**
-  - **3.3.2 Lưu trữ đối tượng MinIO (và tùy chọn Cloudinary)**
-  - **3.3.3 Hàng đợi thông điệp RabbitMQ**
-- **3.4 Công nghệ xây dựng dịch vụ AI & Chatbot**
-  - **3.4.1 Python 3.10, Flask 3.0, Gunicorn & Worker Pika**
-  - **3.4.2 Thị giác máy tính & Chống giả mạo** (`SCRFD-500M` ONNX, `ArcFace MobileFaceNet` 512-D ONNX, `MiniFASNetV2` ONNX, `scikit-learn HistGradientBoostingClassifier`, `ONNX Runtime`, `dlib` HOG dự phòng, NumPy, Pillow)
-  - **3.4.3 Xử lý ngôn ngữ tự nhiên & LLM** (ONNX Text Embedding `paraphrase-multilingual-MiniLM-L12-v2`, tích hợp đa nhà cung cấp LLM: Gemini / OpenAI / Anthropic)
-- **3.5 Công nghệ triển khai**
-  - **3.5.1 Docker & Docker Compose**
+- **3.1 Ngôn ngữ lập trình**
+  - **3.1.1 Java (`21` LTS & Spring Boot `3.2.5`)** *(Virtual Threads, Spring Security + JWT `jjwt 0.11.5`, RBAC kết hợp phạm vi đơn vị, JPA/Hibernate, Flyway, Spring AMQP, STOMP, Mail, Apache POI `5.2.3`, PDFBox `3.0.2`, Springdoc OpenAPI `3.0`)*
+  - **3.1.2 JavaScript / TypeScript (`React 19.2.8` & `Vite 8.3.0`)** *(Ant Design `6.6.4`, Tailwind CSS `4.3.3`, React Router `7.18.3`, Axios, Chart.js, Leaflet Geofence, STOMP/SockJS, WebRTC Camera, HTML5 Canvas & Geolocation API)*
+  - **3.1.3 Python (`3.11`)** *(Flask `3.0.0`, Gunicorn, Pika `1.3.2`, NumPy, Pillow và đóng gói triển khai qua Docker & Docker Compose)*
+- **3.2 Cơ sở dữ liệu**
+  - **3.2.1 Hệ quản trị cơ sở dữ liệu quan hệ MySQL 8.0** *(InnoDB ACID, JSON ngữ cảnh/tác vụ, Flyway Migration)*
+  - **3.2.2 Lưu trữ đối tượng MinIO (tùy chọn Cloudinary) và Hàng đợi thông điệp RabbitMQ 3.13** *(mẫu Claim-Check, tách tải hàng đợi AMQP)*
+- **3.3 Công nghệ nhận diện khuôn mặt** (`Bảng 3.1`)
+  - **3.3.1 Phát hiện khuôn mặt và điểm mốc với `SCRFD-500M` (ONNX, dự phòng `dlib` HOG)**
+  - **3.3.2 Trích xuất đặc trưng 512 chiều với `ArcFace MobileFaceNet` (ONNX)**
+  - **3.3.3 Công nghệ chống giả mạo thụ động (`MiniFASNetV2` ONNX + `HistGradientBoostingClassifier` `scikit-learn 1.9.1`)**
+- **3.4 Công nghệ Chatbot hỗ trợ** (`Bảng 3.2`)
+  - **3.4.1 Công nghệ nhúng văn bản đa ngôn ngữ (`FastEmbed 0.4.2` + ONNX `paraphrase-multilingual-MiniLM-L12-v2`) & tìm kiếm lai**
+  - **3.4.2 Công nghệ Mô hình ngôn ngữ lớn đa nhà cung cấp (Gemini / OpenAI / Anthropic) & bóc tách tài liệu quy chế (PDFBox, POI)**
 - **Kết luận chương**
 
 ---
@@ -121,7 +116,7 @@ Dàn ý được xây dựng theo cấu trúc chuẩn của mẫu báo cáo PTIT
 
 - **4.1 Môi trường triển khai ứng dụng**
   - Cấu hình phần cứng/hệ điều hành, công cụ lập trình, công cụ thiết kế UML/ERD, Git.
-  - Mô hình triển khai bằng Docker Compose gồm 5 dịch vụ độc lập (`db`, `ai-service`, `minio`, `backend`, `frontend`).
+  - Mô hình triển khai bằng Docker Compose gồm 7 dịch vụ cốt lõi (`db`, `minio`, `rabbitmq`, `ai-service`, `ai-verify-worker`, `backend`, `frontend`) cùng dịch vụ phụ trợ (`bank-sim-worker`, tùy chọn `ngrok`).
 - **4.2 Kiến trúc và giao diện hệ thống**
   - **4.2.1 Kiến trúc tổng thể và cấu trúc mã nguồn hệ thống**
     - Sơ đồ kiến trúc tổng thể giữa các dịch vụ.

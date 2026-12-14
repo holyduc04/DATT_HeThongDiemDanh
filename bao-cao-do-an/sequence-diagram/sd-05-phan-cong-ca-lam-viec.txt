@@ -85,8 +85,8 @@ deactivate ScheduleService
 
 ScheduleView --> ManagerActor : Hiển thị thông báo phân công ca thành công
 
-' --- Mở rộng <<Extend>> từ sơ đồ Use Case ---
-opt Nhân viên trong phòng quên chốt ra ca [<<Extend>> Hỗ trợ chốt ra ca thủ công]
+' --- Hỗ trợ chốt ra ca thủ công ---
+opt Nhân viên trong phòng quên chốt ra ca (Hỗ trợ chốt ra ca thủ công)
     ManagerActor -> ScheduleView : Chọn Hỗ trợ chốt ra ca thủ công,\nnhập giờ ra ca và lý do xác nhận
 
     ScheduleView -> ScheduleService : manualCheckOut(managerId: Long, userId: Long, workDate: LocalDate, checkOutTime: LocalDateTime, reason: String)

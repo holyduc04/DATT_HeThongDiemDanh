@@ -73,7 +73,7 @@ alt Nhánh 4a: Phê duyệt bảng lương / đợt điều chỉnh
 
     ApprovalView --> DirectorActor : Hiển thị thông báo phê duyệt bảng lương thành công
 
-else Mở rộng 4a [<<Extend>> Từ chối và yêu cầu tính lại bảng lương]
+else Từ chối và yêu cầu tính lại bảng lương
     DirectorActor -> ApprovalView : Chọn Từ chối và yêu cầu tính lại bảng lương,\nnhập lý do bắt buộc và nhấn Xác nhận
 
     ApprovalView -> ExecApprovalService : rejectPayrollRun(directorId: Long, runId: Long, reason: String)
