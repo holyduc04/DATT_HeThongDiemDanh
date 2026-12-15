@@ -1,4 +1,14 @@
 
+2026-12-16 ; Docs - Cập nhật toàn diện `README.md` đồng bộ với kiến trúc và cấu hình hiện tại
+
+#### Mô tả:
+- `README.md`: cập nhật lại toàn bộ tài liệu giới thiệu dự án cho khớp với mã nguồn và cấu hình triển khai thực tế:
+  - Bổ sung đầy đủ các dịch vụ trong `docker-compose.yml` (`frontend` React/Vite/Nginx, `core-backend` Spring Boot, `ai-service`, `ai-verify-worker`, `bank-sim-worker`, MySQL 8.0, MinIO, RabbitMQ, Ngrok).
+  - Cập nhật stack công nghệ đúng theo `pom.xml` (Java 21, Spring Boot 3.2.5, Flyway, WebSocket STOMP, AMQP, MinIO SDK, PDFBox), `frontend/package.json` (React 19, Vite 8, Ant Design 6, Tailwind CSS 4), `ai-service/requirements.txt` (`face_recognition`, `onnxruntime`, `fastembed 0.4.2`, `pika`, `minio`) và `bank-sim-worker/package.json` (`amqplib`).
+  - Cập nhật 6 nhóm tính năng hiện hành (Điểm danh AI & GPS, Ca & Kỳ công, Đơn từ & Phép năm, Tiền lương – Lệnh chi – Điều chỉnh lương, Chatbot RAG & 6 tác vụ thật + Handoff realtime, Phân quyền RBAC/Domain/SoD & 3 tầng cấu hình), cây thư mục chuẩn `DATT_HeThongDiemDanh-verify_face`, nhóm API `/api/v1/*`, bảng biến `.env` và các liên kết tài liệu tồn tại thực tế.
+
+---
+
 2026-12-15 ; Fix & Feat - Chuẩn hóa 6 tác vụ thật cho Chatbot, sửa luồng xin nghỉ phép và tách cột Thao tác đơn từ
 
 #### Mô tả:
