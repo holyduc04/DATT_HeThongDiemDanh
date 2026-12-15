@@ -17,9 +17,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -27,6 +25,7 @@ import java.sql.Date;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
@@ -54,13 +53,17 @@ public class AttendanceIntakeService {
     private final FileStorageService fileStorageService;
     private final ObjectMapper objectMapper;
 
+    private static final ExecutorService OUTBOX_TRIGGER_EXECUTOR = Executors.newVirtualThreadPerTaskExecutor();
+
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private OutboxPublisherJob outboxPublisherJob;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private TransactionTemplate transactionTemplate;
 
     @Value("${attendance.ai.queue.request:verify.request.q}")
     private String requestQueueName = "verify.request.q";
 
-    @Transactional
     public VerificationDtos.VerificationJobStatusDto intake(
             User user,
             AttendanceLogEventType eventType,
@@ -72,7 +75,6 @@ public class AttendanceIntakeService {
         return intake(user, eventType, requestedShiftId, frames, latitude, longitude, null, idempotencyKeyHeader, null);
     }
 
-    @Transactional
     public VerificationDtos.VerificationJobStatusDto intake(
             User user,
             AttendanceLogEventType eventType,
@@ -216,10 +218,68 @@ public class AttendanceIntakeService {
                 ? idempotencyKeyHeader.trim()
                 : jobUuid;
 
+        final Long finalTargetShiftId = targetShiftId;
+        final Date finalWorkDate = workDate;
+        FaceVerificationJob savedJob;
+        try {
+            savedJob = executeInShortTransaction(() -> persistJobAndOutbox(
+                    jobUuid, idempKey, user.getId(), finalTargetShiftId, finalWorkDate,
+                    eventType, capturedAt, latitude, longitude, frameKeysJson, messageId, outboxPayloadJson));
+        } catch (RuntimeException ex) {
+            for (String uploaded : storedKeys) {
+                try {
+                    fileStorageService.deleteObjectByKey(uploaded);
+                } catch (Exception cleanupEx) {
+                    log.warn("Không thể dọn ảnh tạm {} sau khi TX1 thất bại: {}", uploaded, cleanupEx.getMessage());
+                }
+            }
+            throw ex;
+        }
+
+        if (outboxPublisherJob != null) {
+            CompletableFuture.runAsync(() -> {
+                try {
+                    outboxPublisherJob.publishPendingMessages();
+                } catch (Exception ex) {
+                    log.debug("Kích hoạt phát hành Outbox tức thì gặp lỗi tạm thời (sẽ quét bù): {}", ex.getMessage());
+                }
+            }, OUTBOX_TRIGGER_EXECUTOR);
+        }
+
+        log.info("[PIPELINE_TIMING] job={} stage=intake event={} frame_count={} frame_upload_ms={} intake_total_ms={}",
+                jobUuid, eventType, frames.size(), frameUploadMs,
+                (System.nanoTime() - intakeStartedNanos) / 1_000_000);
+
+        return toAcceptedDto(savedJob);
+    }
+
+    private FaceVerificationJob executeInShortTransaction(java.util.function.Supplier<FaceVerificationJob> action) {
+        if (transactionTemplate == null) {
+            return action.get();
+        }
+        return transactionTemplate.execute(status -> action.get());
+    }
+
+    private FaceVerificationJob persistJobAndOutbox(
+            String jobUuid,
+            String idempKey,
+            Long userId,
+            Long targetShiftId,
+            Date workDate,
+            AttendanceLogEventType eventType,
+            LocalDateTime capturedAt,
+            Double latitude,
+            Double longitude,
+            String frameKeysJson,
+            String messageId,
+            String outboxPayloadJson) {
+        if (jobRepository.existsActiveJob(userId, workDate, targetShiftId, eventType, IN_FLIGHT_STATUSES)) {
+            throw new AppException(ErrorCode.VERIFICATION_JOB_IN_PROGRESS);
+        }
         FaceVerificationJob job = FaceVerificationJob.builder()
                 .jobUuid(jobUuid)
                 .idempotencyKey(idempKey)
-                .userId(user.getId())
+                .userId(userId)
                 .shiftId(targetShiftId)
                 .workDate(workDate)
                 .eventType(eventType)
@@ -241,21 +301,7 @@ public class AttendanceIntakeService {
                 .payloadJson(outboxPayloadJson)
                 .build();
         messageRepository.save(outboxMsg);
-
-        if (outboxPublisherJob != null && TransactionSynchronizationManager.isActualTransactionActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    outboxPublisherJob.publishPendingMessages();
-                }
-            });
-        }
-
-        log.info("[PIPELINE_TIMING] job={} stage=intake event={} frame_count={} frame_upload_ms={} intake_total_ms={}",
-                jobUuid, eventType, frames.size(), frameUploadMs,
-                (System.nanoTime() - intakeStartedNanos) / 1_000_000);
-
-        return toAcceptedDto(savedJob);
+        return savedJob;
     }
 
     private VerificationDtos.VerificationJobStatusDto toAcceptedDto(FaceVerificationJob job) {

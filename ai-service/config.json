@@ -1,0 +1,9 @@
+{
+  "onnx_intra_threads": 2,
+  "onnx_inter_threads": 1,
+  "log_level": "INFO",
+  "arcface_tolerance": 0.70,
+  "liveness_threshold": 0.5,
+  "rf_liveness_threshold": 0.70,
+  "occlusion_threshold": 0.75
+}

@@ -1,7 +1,9 @@
 package com.attendance.module.attendance.service;
 
 import com.attendance.module.auth.model.Branch;
+import com.attendance.module.system.service.SystemConfigService;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -19,10 +21,31 @@ public class LocationService {
     @Value("${attendance.geofence.radius-meters:100.0}")
     private double allowedRadiusMeters;
 
-    // Công tắc bỏ qua GPS (phục vụ test face / chấm công từ xa).
-    // Production để true để giữ hàng rào địa lý.
+    // Công tắc bỏ qua GPS (mặc định đọc động từ bảng system_configs -> key gps_check_required;
+    // fallback về giá trị mặc định nếu chạy unit test không có DB).
     @Value("${attendance.geofence.required:true}")
-    private boolean gpsRequired;
+    private boolean gpsRequired = true;
+
+    @Autowired(required = false)
+    private SystemConfigService systemConfigService;
+
+    private boolean isGpsCheckRequired() {
+        return systemConfigService != null
+                ? systemConfigService.getBoolean("gps_check_required", gpsRequired)
+                : gpsRequired;
+    }
+
+    private double getDefaultRadiusMeters() {
+        return systemConfigService != null
+                ? systemConfigService.getDouble("gps_default_radius_meters", allowedRadiusMeters)
+                : allowedRadiusMeters;
+    }
+
+    private double getDefaultAccuracyToleranceMeters() {
+        return systemConfigService != null
+                ? systemConfigService.getDouble("gps_accuracy_tolerance_meters", 50.0)
+                : 50.0;
+    }
 
     public double calculateDistance(double lat1, double lon1, double lat2, double lon2) {
         final int R = 6371;
@@ -42,7 +65,7 @@ public class LocationService {
      * @return error message if invalid, or null if valid.
      */
     public String validateGps(Map<String, String> payload, String actionName) {
-        if (!gpsRequired) {
+        if (!isGpsCheckRequired()) {
             return null;
         }
 
@@ -56,11 +79,12 @@ public class LocationService {
         try {
             double lat = Double.parseDouble(latStr);
             double lng = Double.parseDouble(lngStr);
+            double effectiveRadius = getDefaultRadiusMeters();
             double distance = calculateDistance(companyLat, companyLng, lat, lng);
-            if (distance > allowedRadiusMeters) {
+            if (distance > effectiveRadius) {
                 long roundedDistance = Math.round(distance);
                 return actionName + " thất bại: Bạn đang cách công ty "
-                        + roundedDistance + "m. Bán kính cho phép là " + allowedRadiusMeters + "m.";
+                        + roundedDistance + "m. Bán kính cho phép là " + effectiveRadius + "m.";
             }
             return null;
         } catch (NumberFormatException e) {
@@ -72,7 +96,7 @@ public class LocationService {
      * Xác thực vị trí và IP đối với một Chi nhánh cụ thể theo cấu hình đa cơ sở.
      */
     public String validateBranchLocation(Branch branch, Map<String, String> payload, String clientIp, String actionName) {
-        if (!gpsRequired) {
+        if (!isGpsCheckRequired()) {
             return null;
         }
         if (branch == null || branch.getLatitude() == null || branch.getLongitude() == null) {
@@ -83,7 +107,7 @@ public class LocationService {
         boolean isGpsValid = false;
         boolean hasGpsInput = false;
         Double measuredDistanceMeters = null;
-        double baseRadius = branch.getRadiusMeters() != null ? branch.getRadiusMeters() : 100.0;
+        double baseRadius = branch.getRadiusMeters() != null ? branch.getRadiusMeters() : getDefaultRadiusMeters();
         double allowedDistanceMeters = baseRadius;
         boolean isIpValid = isIpAllowed(clientIp, branch.getAllowedIpRanges());
 
@@ -108,7 +132,7 @@ public class LocationService {
                 }
 
                 double distance = calculateDistance(branch.getLatitude(), branch.getLongitude(), lat, lng);
-                double tolerance = branch.getAccuracyToleranceMeters() != null ? branch.getAccuracyToleranceMeters() : 50.0;
+                double tolerance = branch.getAccuracyToleranceMeters() != null ? branch.getAccuracyToleranceMeters() : getDefaultAccuracyToleranceMeters();
                 allowedDistanceMeters = baseRadius + Math.min(accuracy * 0.5, tolerance);
                 measuredDistanceMeters = distance;
 

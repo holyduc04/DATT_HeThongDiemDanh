@@ -23,8 +23,10 @@ ARCFACE_DST_112 = np.array(
     dtype=np.float64,
 )
 
+import config as ai_config
+
 DEFAULT_ARCFACE_MODEL_PATH = os.getenv("AI_ARCFACE_MODEL_PATH", "models/arcface_mobilefacenet.onnx")
-DEFAULT_ARCFACE_TOLERANCE = float(os.getenv("AI_ARCFACE_TOLERANCE", "0.70"))
+DEFAULT_ARCFACE_TOLERANCE = ai_config.ARCFACE_TOLERANCE
 FACE_VECTOR_DIMENSION = 512
 
 _embedder_cache: Dict[tuple[str, float, str], "FaceEmbedder"] = {}

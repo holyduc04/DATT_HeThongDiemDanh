@@ -4,12 +4,11 @@ import logging
 import threading
 from typing import List, Tuple
 
+import config as ai_config
+
 logger = logging.getLogger(__name__)
 
-EMBEDDING_MODEL = os.getenv(
-    "LOCAL_EMBEDDING_MODEL",
-    "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
-)
+EMBEDDING_MODEL = ai_config.LOCAL_EMBEDDING_MODEL
 CACHE_DIR = os.getenv("FASTEMBED_CACHE_PATH", "/app/model-cache")
 
 _lock = threading.Lock()

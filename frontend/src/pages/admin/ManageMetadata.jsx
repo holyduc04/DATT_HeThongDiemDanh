@@ -49,6 +49,7 @@ import {
 } from 'antd';
 import dayjs from 'dayjs';
 import metadataApi from '../../api/metadataApi';
+import systemConfigApi from '../../api/systemConfigApi';
 import { leaveApi } from '../../api/leaveApi';
 import { policyApi } from '../../api/policyApi';
 import { getErrorMessage, UI_MESSAGES } from '../../api/axiosClient';
@@ -98,11 +99,50 @@ export const ManageMetadata = () => {
   const [confirmingConfig, setConfirmingConfig] = useState(null);
   const [configConfirmForm] = Form.useForm();
   const [configConfirmSubmitting, setConfigConfirmSubmitting] = useState(false);
+  const [dynamicConfigs, setDynamicConfigs] = useState([]);
+  const [dynamicEditing, setDynamicEditing] = useState({});
+  const [savingDynamicKeys, setSavingDynamicKeys] = useState({});
+
+  const loadDynamicConfigs = async () => {
+    try {
+      const data = await systemConfigApi.getAll();
+      const list = Array.isArray(data) ? data : [];
+      setDynamicConfigs(list);
+      const initMap = {};
+      list.forEach((item) => {
+        initMap[item.configKey] = item.configValue;
+      });
+      setDynamicEditing(initMap);
+    } catch {
+      setDynamicConfigs([]);
+    }
+  };
+
+  const handleSaveDynamicConfig = async (item, overrideVal) => {
+    const val = overrideVal !== undefined ? overrideVal : dynamicEditing[item.configKey];
+    if (val === undefined || val === null || String(val).trim() === '') {
+      message.warning('Giá trị cấu hình không được để trống');
+      return;
+    }
+    setSavingDynamicKeys((prev) => ({ ...prev, [item.configKey]: true }));
+    try {
+      await systemConfigApi.update(item.configKey, String(val).trim());
+      message.success(`Đã cập nhật cấu hình "${item.configName}" thành công.`);
+      await loadDynamicConfigs();
+    } catch (err) {
+      message.error(getErrorMessage(err, 'Không thể cập nhật cấu hình động'));
+    } finally {
+      setSavingDynamicKeys((prev) => ({ ...prev, [item.configKey]: false }));
+    }
+  };
 
   const loadMetadata = async () => {
     setLoading(true);
     try {
-      const data = await metadataApi.getAllMetadata();
+      const [data] = await Promise.all([
+        metadataApi.getAllMetadata(),
+        loadDynamicConfigs(),
+      ]);
       setMetadataList(data || []);
       const initialValues = {};
       (data || []).forEach((item) => {
@@ -784,6 +824,107 @@ export const ManageMetadata = () => {
               ),
               children: (
                 <div className="space-y-4 pt-2">
+                  {/* Dynamic System Configs (bảng system_configs tách bạch khỏi system_metadata) */}
+                  {dynamicConfigs.length > 0 && (
+                    <div className="bg-emerald-50/60 border border-emerald-200 rounded-xl p-4 space-y-3">
+                      <div className="flex items-center justify-between flex-wrap gap-2">
+                        <div className="flex items-center gap-2">
+                          <MapPin size={16} className="text-emerald-700" />
+                          <span className="font-semibold text-emerald-950 text-sm">
+                            Cấu hình động hệ thống (áp dụng tức thì không cần khởi động lại)
+                          </span>
+                        </div>
+                        <Tag color="green">{dynamicConfigs.length} tham số động</Tag>
+                      </div>
+                      <div className="grid grid-cols-1 gap-2.5">
+                        {dynamicConfigs.map((cfg) => {
+                          const isSaving = savingDynamicKeys[cfg.configKey] || false;
+                          const currentVal = dynamicEditing[cfg.configKey] ?? cfg.configValue;
+                          const hasChanged = String(currentVal) !== String(cfg.configValue);
+                          return (
+                            <div
+                              key={cfg.configKey}
+                              className="flex flex-col lg:flex-row lg:items-center justify-between p-3.5 bg-white border border-emerald-200/80 rounded-lg gap-3"
+                            >
+                              <div className="space-y-0.5 flex-1">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  {getGroupBadge(cfg.configGroup)}
+                                  <span className="font-semibold text-slate-900 text-sm">
+                                    {cfg.configName}
+                                  </span>
+                                </div>
+                                <p className="text-xs text-slate-500 leading-relaxed max-w-3xl">
+                                  {cfg.description}
+                                </p>
+                              </div>
+                              <div className="flex items-center gap-2.5">
+                                {cfg.dataType === 'BOOLEAN' ? (
+                                  <Switch
+                                    checked={String(currentVal).toLowerCase() === 'true'}
+                                    loading={isSaving}
+                                    onChange={(checked) => {
+                                      const nextVal = checked ? 'true' : 'false';
+                                      setDynamicEditing((prev) => ({ ...prev, [cfg.configKey]: nextVal }));
+                                      handleSaveDynamicConfig(cfg, nextVal);
+                                    }}
+                                    checkedChildren="BẬT"
+                                    unCheckedChildren="TẮT"
+                                  />
+                                ) : cfg.dataType === 'NUMBER' ? (
+                                  <>
+                                    <InputNumber
+                                      value={currentVal === '' ? null : Number(currentVal)}
+                                      onChange={(v) =>
+                                        setDynamicEditing((prev) => ({
+                                          ...prev,
+                                          [cfg.configKey]: v === null || v === undefined ? '' : String(v),
+                                        }))
+                                      }
+                                      className="w-32"
+                                    />
+                                    <Button
+                                      type="primary"
+                                      size="small"
+                                      icon={<Save size={14} />}
+                                      loading={isSaving}
+                                      disabled={!hasChanged}
+                                      onClick={() => handleSaveDynamicConfig(cfg)}
+                                    >
+                                      Lưu
+                                    </Button>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Input
+                                      value={currentVal}
+                                      onChange={(e) =>
+                                        setDynamicEditing((prev) => ({
+                                          ...prev,
+                                          [cfg.configKey]: e.target.value,
+                                        }))
+                                      }
+                                      className="w-48"
+                                    />
+                                    <Button
+                                      type="primary"
+                                      size="small"
+                                      icon={<Save size={14} />}
+                                      loading={isSaving}
+                                      disabled={!hasChanged}
+                                      onClick={() => handleSaveDynamicConfig(cfg)}
+                                    >
+                                      Lưu
+                                    </Button>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
                   {/* Filters bar */}
                   <div className="flex flex-col md:flex-row gap-3 items-center justify-between bg-slate-50 p-4 rounded-xl border border-slate-200">
 <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">

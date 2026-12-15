@@ -1,4 +1,5 @@
 @startuml
+title UC-12: Phê duyệt đơn vượt cấp, chế độ và xem báo cáo điều hành (Kịch bản chính)
 autonumber
 skinparam shadowing false
 skinparam sequenceMessageAlign center
@@ -14,7 +15,7 @@ entity "ApprovalDecision" as DecisionEntity
 entity "CompensationRule" as PolicyRuleEntity
 entity "AuditLog" as AuditEntity
 
-' --- Bước 1 & 2: Truy cập phân hệ Điều hành chung & kiểm tra phân quyền miền Điều hành chung, phạm vi đơn vị ---
+' --- Bước 1 & 2: Truy cập phân hệ Điều hành chung, kiểm tra quyền và hiển thị giao diện ---
 DirectorActor -> ExecView : Truy cập phân hệ Điều hành chung
 activate ExecView
 
@@ -37,8 +38,8 @@ deactivate ExecService
 
 ExecView --> DirectorActor : Hiển thị giao diện phân hệ Điều hành chung\n(Đơn vượt cấp / Chế độ - chính sách / Báo cáo điều hành)
 
-' --- Bước 3: Xử lý theo một trong ba nhánh chức năng đã chọn ---
-alt Nhánh 3a: Phê duyệt đơn vượt cấp
+' --- Bước 3: Xử lý theo một trong ba nhánh chức năng chính ---
+alt Phê duyệt đơn vượt cấp
     DirectorActor -> ExecView : Chọn chức năng Phê duyệt đơn vượt cấp
 
     ExecView -> ExecService : getEscalatedRequests(directorId: Long, unitScope: UnitScopeDTO)
@@ -52,24 +53,24 @@ alt Nhánh 3a: Phê duyệt đơn vượt cấp
     ExecService --> ExecView : return requestDTOs: List<RequestDetailDTO>
     deactivate ExecService
 
-    ExecView --> DirectorActor : Hiển thị danh sách đơn từ Trưởng phòng / đơn vượt cấp
+    ExecView --> DirectorActor : Hiển thị danh sách đơn từ Trưởng phòng / đơn vượt cấp chờ duyệt
 
-    DirectorActor -> ExecView : Xem chi tiết, chọn Phê duyệt hoặc Từ chối\n(nhập lý do bắt buộc nếu từ chối) và nhấn Xác nhận
+    DirectorActor -> ExecView : Xem chi tiết đơn và nhấn Phê duyệt
 
-    ExecView -> ExecService : decideEscalatedRequest(directorId: Long, requestId: Long, decision: Enum, reason: String)
+    ExecView -> ExecService : approveEscalatedRequest(directorId: Long, requestId: Long)
     activate ExecService
 
-    ExecService -> RequestEntity : updateStatus(requestId: Long, newStatus: Enum)
+    ExecService -> RequestEntity : updateStatus(requestId: Long, status: APPROVED)
     activate RequestEntity
     RequestEntity --> ExecService : return updatedRequest: EmployeeRequest
     deactivate RequestEntity
 
-    ExecService -> DecisionEntity : saveDecision(requestId: Long, directorId: Long, decision: Enum, reason: String)
+    ExecService -> DecisionEntity : saveDecision(requestId: Long, directorId: Long, decision: APPROVED)
     activate DecisionEntity
     DecisionEntity --> ExecService : return decisionId: Long
     deactivate DecisionEntity
 
-    ExecService -> AuditEntity : saveAuditLog(directorId: Long, action: "DECIDE_ESCALATED_REQUEST", entityId: Long)
+    ExecService -> AuditEntity : saveAuditLog(directorId: Long, action: "APPROVE_ESCALATED_REQUEST", entityId: Long)
     activate AuditEntity
     AuditEntity --> ExecService : return logId: Long
     deactivate AuditEntity
@@ -79,7 +80,7 @@ alt Nhánh 3a: Phê duyệt đơn vượt cấp
 
     ExecView --> DirectorActor : Hiển thị thông báo phê duyệt đơn vượt cấp thành công
 
-else Nhánh 3b: Phê duyệt chế độ – chính sách
+else Phê duyệt chế độ – chính sách
     DirectorActor -> ExecView : Chọn chức năng Phê duyệt chế độ – chính sách
 
     ExecView -> ExecService : getPendingPolicyProposals(directorId: Long, unitScope: UnitScopeDTO)
@@ -95,17 +96,17 @@ else Nhánh 3b: Phê duyệt chế độ – chính sách
 
     ExecView --> DirectorActor : Hiển thị danh sách đề xuất chế độ, chính sách, cơ cấu chờ duyệt
 
-    DirectorActor -> ExecView : Rà soát đề xuất, chọn Phê duyệt hoặc Từ chối\n(nhập lý do bắt buộc nếu từ chối) và nhấn Xác nhận
+    DirectorActor -> ExecView : Rà soát đề xuất và nhấn Phê duyệt
 
-    ExecView -> ExecService : decidePolicyProposal(directorId: Long, proposalId: Long, decision: Enum, reason: String)
+    ExecView -> ExecService : approvePolicyProposal(directorId: Long, proposalId: Long)
     activate ExecService
 
-    ExecService -> PolicyRuleEntity : updateProposalStatus(proposalId: Long, decision: Enum, directorId: Long, reason: String)
+    ExecService -> PolicyRuleEntity : updateProposalStatus(proposalId: Long, status: APPROVED, directorId: Long)
     activate PolicyRuleEntity
     PolicyRuleEntity --> ExecService : return updatedProposal: CompensationRule
     deactivate PolicyRuleEntity
 
-    ExecService -> AuditEntity : saveAuditLog(directorId: Long, action: "DECIDE_POLICY_PROPOSAL", entityId: Long)
+    ExecService -> AuditEntity : saveAuditLog(directorId: Long, action: "APPROVE_POLICY_PROPOSAL", entityId: Long)
     activate AuditEntity
     AuditEntity --> ExecService : return logId: Long
     deactivate AuditEntity
@@ -115,7 +116,7 @@ else Nhánh 3b: Phê duyệt chế độ – chính sách
 
     ExecView --> DirectorActor : Hiển thị thông báo phê duyệt chế độ – chính sách thành công
 
-else Nhánh 3c: Xem báo cáo điều hành
+else Xem báo cáo điều hành
     DirectorActor -> ExecView : Chọn chức năng Xem báo cáo điều hành,\nchọn loại báo cáo (nhân sự, chấm công, quỹ lương, chi phí) và kỳ thống kê
 
     ExecView -> ExecService : getExecutiveReport(directorId: Long, reportType: Enum, periodRange: DateRange, unitScope: UnitScopeDTO)
@@ -130,23 +131,6 @@ else Nhánh 3c: Xem báo cáo điều hành
     deactivate ExecService
 
     ExecView --> DirectorActor : Hiển thị biểu đồ và bảng số liệu báo cáo điều hành
-
-    opt Giám đốc chọn xuất báo cáo điều hành tổng hợp
-        DirectorActor -> ExecView : Chọn Xuất báo cáo điều hành tổng hợp (Excel/PDF)
-
-        ExecView -> ExecService : exportExecutiveReport(directorId: Long, reportType: Enum, periodRange: DateRange, format: Enum)
-        activate ExecService
-
-        ExecService -> ReportService : generateReportFile(reportType: Enum, periodRange: DateRange, unitScope: UnitScopeDTO, format: Enum)
-        activate ReportService
-        ReportService --> ExecService : return reportFile: ByteArray
-        deactivate ReportService
-
-        ExecService --> ExecView : return ReportFileDTO(fileName, reportFile)
-        deactivate ExecService
-
-        ExecView --> DirectorActor : Tải xuống tệp báo cáo điều hành tổng hợp
-    end
 end
 
 deactivate ExecView

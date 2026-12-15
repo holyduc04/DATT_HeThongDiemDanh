@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<title>Kết quả thực nghiệm Sync vs. Async - Phân hệ Nhận diện khuôn mặt</title>
+<style>
+  * { box-sizing: border-box; font-family: "Segoe UI", Arial, sans-serif; }
+  body { margin: 0; padding: 24px; background: #ffffff; color: #1e293b; width: 1200px; }
+  .header { text-align: center; margin-bottom: 18px; }
+  .header h1 { font-size: 20px; margin: 0 0 6px; color: #0f172a; }
+  .header p { font-size: 13px; margin: 0; color: #475569; }
+  .legend { display: flex; justify-content: center; gap: 22px; margin: 14px 0 18px; font-size: 13px; font-weight: 600; }
+  .legend-item { display: flex; align-items: center; gap: 7px; }
+  .dot { width: 14px; height: 14px; border-radius: 3px; display: inline-block; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+  .card { border: 1px solid #cbd5e1; border-radius: 10px; padding: 16px 18px; background: #f8fafc; }
+  .card h2 { font-size: 15px; margin: 0 0 10px; color: #0f172a; text-align: center; }
+  .note { margin-top: 16px; padding: 10px 14px; border-left: 4px solid #0284c7; background: #f0f9ff; font-size: 12.5px; color: #0c4a6e; line-height: 1.5; }
+</style>
+</head>
+<body>
+  <div class="header">
+    <h1>SO SÁNH HIỆU NĂNG THỰC NGHIỆM: ĐỒNG BỘ (SYNC) VÀ BẤT ĐỒNG BỘ (ASYNC)</h1>
+    <p>Phân hệ Nhận diện khuôn mặt (3 khung hình/lượt, Docker Compose) — Tải đồng thời 10 và 20 người dùng (VU)</p>
+  </div>
+
+  <div class="legend">
+    <div class="legend-item"><span class="dot" style="background:#ef4444"></span>Sync (ai-service 2w×4t)</div>
+    <div class="legend-item"><span class="dot" style="background:#f59e0b"></span>Async 1w (trước tối ưu)</div>
+    <div class="legend-item"><span class="dot" style="background:#3b82f6"></span>Async 1w (sau tối ưu)</div>
+    <div class="legend-item"><span class="dot" style="background:#10b981"></span>Async 3w (sau tối ưu)</div>
+  </div>
+
+  <div class="grid">
+    <!-- Chart 1: API Response Latency p50 (seconds) -->
+    <div class="card">
+      <h2>A. Thời gian phản hồi API trung vị p50 (giây) — Thấp hơn là tốt hơn</h2>
+      <svg viewBox="0 0 540 310" width="100%" height="310">
+        <!-- Grid lines (0 to 50s, step 10s, y from 260 down to 35 => 4.5px per sec) -->
+        <g stroke="#cbd5e1" stroke-dasharray="3,3" stroke-width="1">
+          <line x1="55" y1="260" x2="515" y2="260" stroke="#64748b" stroke-dasharray="none"/>
+          <line x1="55" y1="215" x2="515" y2="215"/>
+          <line x1="55" y1="170" x2="515" y2="170"/>
+          <line x1="55" y1="125" x2="515" y2="125"/>
+          <line x1="55" y1="80"  x2="515" y2="80"/>
+          <line x1="55" y1="35"  x2="515" y2="35"/>
+        </g>
+        <g font-size="11.5" fill="#475569" text-anchor="end">
+          <text x="48" y="264">0s</text>
+          <text x="48" y="219">10s</text>
+          <text x="48" y="174">20s</text>
+          <text x="48" y="129">30s</text>
+          <text x="48" y="84">40s</text>
+          <text x="48" y="39">50s</text>
+        </g>
+
+        <!-- Group 1: 10 VU (x center = 170) -->
+        <!-- Sync: 9.05s -> h=40.7, y=219.3 -->
+        <rect x="82" y="219.3" width="38" height="40.7" rx="3" fill="#ef4444"/>
+        <text x="101" y="213" font-size="11.5" font-weight="700" fill="#b91c1c" text-anchor="middle">9,05s</text>
+        <!-- Async 1w before: 14.39s -> h=64.8, y=195.2 -->
+        <rect x="126" y="195.2" width="38" height="64.8" rx="3" fill="#f59e0b"/>
+        <text x="145" y="189" font-size="11.5" font-weight="700" fill="#b45309" text-anchor="middle">14,39s</text>
+        <!-- Async 1w opt: 2.23s -> h=10.0, y=250.0 -->
+        <rect x="170" y="250.0" width="38" height="10.0" rx="3" fill="#3b82f6"/>
+        <text x="189" y="244" font-size="11.5" font-weight="700" fill="#1d4ed8" text-anchor="middle">2,23s</text>
+        <!-- Async 3w opt: 2.34s -> h=10.5, y=249.5 -->
+        <rect x="214" y="249.5" width="38" height="10.5" rx="3" fill="#10b981"/>
+        <text x="233" y="243" font-size="11.5" font-weight="700" fill="#047857" text-anchor="middle">2,34s</text>
+        <text x="167" y="286" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">10 người dùng đồng thời</text>
+
+        <!-- Group 2: 20 VU (x center = 395) -->
+        <!-- Sync: 20.53s -> h=92.4, y=167.6 -->
+        <rect x="312" y="167.6" width="38" height="92.4" rx="3" fill="#ef4444"/>
+        <text x="331" y="161" font-size="11.5" font-weight="700" fill="#b91c1c" text-anchor="middle">20,53s</text>
+        <!-- Async 1w before: 44.06s (30% err) -> h=198.3, y=61.7 -->
+        <rect x="356" y="61.7" width="38" height="198.3" rx="3" fill="#f59e0b"/>
+        <text x="375" y="55" font-size="11.5" font-weight="700" fill="#b45309" text-anchor="middle">44,06s*</text>
+        <!-- Async 1w opt: 8.67s -> h=39.0, y=221.0 -->
+        <rect x="400" y="221.0" width="38" height="39.0" rx="3" fill="#3b82f6"/>
+        <text x="419" y="215" font-size="11.5" font-weight="700" fill="#1d4ed8" text-anchor="middle">8,67s</text>
+        <!-- Async 3w opt: 3.01s -> h=13.5, y=246.5 -->
+        <rect x="444" y="246.5" width="38" height="13.5" rx="3" fill="#10b981"/>
+        <text x="463" y="240" font-size="11.5" font-weight="700" fill="#047857" text-anchor="middle">3,01s</text>
+        <text x="397" y="286" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">20 người dùng đồng thời</text>
+      </svg>
+    </div>
+
+    <!-- Chart 2: End-to-End Throughput (jobs/sec) -->
+    <div class="card">
+      <h2>B. Thông lượng hoàn tất ghi công E2E (lượt/giây) — Cao hơn là tốt hơn</h2>
+      <svg viewBox="0 0 540 310" width="100%" height="310">
+        <!-- Grid lines (0 to 1.5 jobs/s, step 0.3 => 45px per 0.3 = 150px per 1.0) -->
+        <g stroke="#cbd5e1" stroke-dasharray="3,3" stroke-width="1">
+          <line x1="55" y1="260" x2="515" y2="260" stroke="#64748b" stroke-dasharray="none"/>
+          <line x1="55" y1="215" x2="515" y2="215"/>
+          <line x1="55" y1="170" x2="515" y2="170"/>
+          <line x1="55" y1="125" x2="515" y2="125"/>
+          <line x1="55" y1="80"  x2="515" y2="80"/>
+          <line x1="55" y1="35"  x2="515" y2="35"/>
+        </g>
+        <g font-size="11.5" fill="#475569" text-anchor="end">
+          <text x="48" y="264">0,0</text>
+          <text x="48" y="219">0,3</text>
+          <text x="48" y="174">0,6</text>
+          <text x="48" y="129">0,9</text>
+          <text x="48" y="84">1,2</text>
+          <text x="48" y="39">1,5</text>
+        </g>
+
+        <!-- Group 1: 10 VU -->
+        <!-- Sync: 0.99 -> h=148.5, y=111.5 -->
+        <rect x="82" y="111.5" width="38" height="148.5" rx="3" fill="#ef4444"/>
+        <text x="101" y="105" font-size="11.5" font-weight="700" fill="#b91c1c" text-anchor="middle">0,99</text>
+        <!-- Async 1w before: 0.19 -> h=28.5, y=231.5 -->
+        <rect x="126" y="231.5" width="38" height="28.5" rx="3" fill="#f59e0b"/>
+        <text x="145" y="225" font-size="11.5" font-weight="700" fill="#b45309" text-anchor="middle">0,19</text>
+        <!-- Async 1w opt: 0.42 -> h=63.0, y=197.0 -->
+        <rect x="170" y="197.0" width="38" height="63.0" rx="3" fill="#3b82f6"/>
+        <text x="189" y="191" font-size="11.5" font-weight="700" fill="#1d4ed8" text-anchor="middle">0,42</text>
+        <!-- Async 3w opt: 0.59 -> h=88.5, y=171.5 -->
+        <rect x="214" y="171.5" width="38" height="88.5" rx="3" fill="#10b981"/>
+        <text x="233" y="165" font-size="11.5" font-weight="700" fill="#047857" text-anchor="middle">0,59</text>
+        <text x="167" y="286" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">10 người dùng đồng thời</text>
+
+        <!-- Group 2: 20 VU -->
+        <!-- Sync: 0.76 -> h=114.0, y=146.0 -->
+        <rect x="312" y="146.0" width="38" height="114.0" rx="3" fill="#ef4444"/>
+        <text x="331" y="140" font-size="11.5" font-weight="700" fill="#b91c1c" text-anchor="middle">0,76</text>
+        <!-- Async 1w before: 0.20 -> h=30.0, y=230.0 -->
+        <rect x="356" y="230.0" width="38" height="30.0" rx="3" fill="#f59e0b"/>
+        <text x="375" y="224" font-size="11.5" font-weight="700" fill="#b45309" text-anchor="middle">0,20*</text>
+        <!-- Async 1w opt: 0.60 -> h=90.0, y=170.0 -->
+        <rect x="400" y="170.0" width="38" height="90.0" rx="3" fill="#3b82f6"/>
+        <text x="419" y="164" font-size="11.5" font-weight="700" fill="#1d4ed8" text-anchor="middle">0,60</text>
+        <!-- Async 3w opt: 1.27 -> h=190.5, y=69.5 -->
+        <rect x="444" y="69.5" width="38" height="190.5" rx="3" fill="#10b981"/>
+        <text x="463" y="63" font-size="11.5" font-weight="700" fill="#047857" text-anchor="middle">1,27</text>
+        <text x="397" y="286" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">20 người dùng đồng thời</text>
+      </svg>
+    </div>
+  </div>
+
+  <div class="note">
+    <strong>Ghi chú thực nghiệm:</strong> (*) Trước tối ưu, chế độ Async gặp 30% lỗi HTTP 500 ở mức 20 VU do <code>@Transactional</code> giữ kết nối HikariCP trong lúc tải 3 ảnh lên MinIO. Sau khi tách I/O lưu ảnh và phát hành Outbox ra khỏi Transaction DB, tỷ lệ lỗi giảm về <strong>0,0%</strong>; ở mức 20 VU với 3 worker đọc chung hàng đợi RabbitMQ, thời gian phản hồi API <code>p50</code> giảm từ <strong>20,53s (Sync)</strong> xuống <strong>3,01s (nhanh gấp 6,8 lần)</strong>, thông lượng tăng từ <strong>0,76</strong> lên <strong>1,27 lượt/s (+67%)</strong> và sai lệch giờ chấm công luôn đạt <strong>0,00 giây</strong>.
+  </div>
+</body>
+</html>

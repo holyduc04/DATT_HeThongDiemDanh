@@ -23,11 +23,12 @@ import pickle
 import numpy as np
 
 from liveness import laplacian_variance, occlusion_scores
+import config as ai_config
 
 logger = logging.getLogger("ai-face-service")
 
 RF_MODEL_PATH = os.getenv("RF_MODEL_PATH", "models/liveness_rf.pkl")
-RF_THRESHOLD = float(os.getenv("RF_LIVENESS_THRESHOLD", "0.70"))
+RF_THRESHOLD = ai_config.RF_LIVENESS_THRESHOLD
 
 _bundle = None
 

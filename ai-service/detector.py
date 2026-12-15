@@ -13,13 +13,15 @@ from typing import Optional, Tuple
 import numpy as np
 from PIL import Image
 
+import config as ai_config
+
 logger = logging.getLogger("ai-face-service")
 
-DETECTOR_TYPE = os.getenv("AI_DETECTOR_TYPE", "scrfd").lower().strip()
+DETECTOR_TYPE = ai_config.DETECTOR_TYPE
 DETECTOR_MODEL_PATH = os.getenv("AI_DETECTOR_MODEL_PATH", "models/det_500m.onnx")
 DETECTOR_SCORE_THRESHOLD = float(os.getenv("AI_DETECTOR_SCORE_THRESHOLD", "0.45"))
 DETECTOR_NMS_THRESHOLD = float(os.getenv("AI_DETECTOR_NMS_THRESHOLD", "0.40"))
-DETECTOR_INPUT_SIZE = int(os.getenv("AI_DETECTOR_INPUT_SIZE", "640"))
+DETECTOR_INPUT_SIZE = ai_config.DETECTOR_INPUT_SIZE
 
 FaceDetection = Tuple[Tuple[int, int, int, int], Optional[np.ndarray], float]
 

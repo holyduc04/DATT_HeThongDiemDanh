@@ -15,10 +15,12 @@ import os
 import numpy as np
 from PIL import Image
 
+import config as ai_config
+
 logger = logging.getLogger("ai-face-service")
 
 MODEL_PATH = os.getenv("LIVENESS_MODEL_PATH", "models/MiniFASNetV2.onnx")
-LIVENESS_THRESHOLD = float(os.getenv("LIVENESS_THRESHOLD", "0.5"))
+LIVENESS_THRESHOLD = ai_config.LIVENESS_THRESHOLD
 CROP_SCALE = 2.7
 CROP_SIZE = 80
 
@@ -26,12 +28,12 @@ _session = None
 
 
 def build_onnx_session(model_path: str):
-    """Tạo ONNXRuntime InferenceSession có ghim thread CPU qua env để tránh thrashing lúc cao tải."""
+    """Tạo ONNXRuntime InferenceSession có ghim thread CPU qua config.json để tránh thrashing lúc cao tải."""
     import onnxruntime as ort
 
     opts = ort.SessionOptions()
-    intra = int(os.getenv("AI_ONNX_INTRA_THREADS", "2"))
-    inter = int(os.getenv("AI_ONNX_INTER_THREADS", "1"))
+    intra = ai_config.ONNX_INTRA_THREADS
+    inter = ai_config.ONNX_INTER_THREADS
     if intra > 0:
         opts.intra_op_num_threads = intra
     if inter > 0:

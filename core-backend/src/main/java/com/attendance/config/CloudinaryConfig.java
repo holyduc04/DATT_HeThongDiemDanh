@@ -1,6 +1,7 @@
 package com.attendance.config;
 
 import com.cloudinary.Cloudinary;
+import com.cloudinary.utils.ObjectUtils;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -13,9 +14,9 @@ public class CloudinaryConfig {
 
     @Bean
     public Cloudinary cloudinary() {
-        if (cloudinaryUrl == null || cloudinaryUrl.isEmpty()) {
-            return new Cloudinary(); // Trả về object rỗng nếu chưa config
+        if (cloudinaryUrl == null || !cloudinaryUrl.trim().startsWith("cloudinary://")) {
+            return new Cloudinary(ObjectUtils.asMap("cloud_name", "disabled"));
         }
-        return new Cloudinary(cloudinaryUrl);
+        return new Cloudinary(cloudinaryUrl.trim());
     }
 }

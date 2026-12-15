@@ -1,4 +1,5 @@
 @startuml
+title UC-10: Lập lệnh chi lương và đối soát, thanh toán ngân hàng (Kịch bản chính)
 autonumber
 skinparam shadowing false
 skinparam sequenceMessageAlign center
@@ -15,8 +16,8 @@ entity "BankDisbursementOrder" as OrderEntity
 entity "DisbursementItem" as ItemEntity
 entity "AuditLog" as AuditEntity
 
-' --- Bước 1, 2 & 3: Truy cập Thanh toán lương, kiểm tra phân quyền & hiển thị đợt chi, lệnh chi ---
-PayrollStaffActor -> DisbursementView : Truy cập phân hệ Thanh toán lương,\nchọn chức năng Lập lệnh chi lương và đối soát thanh toán ngân hàng
+' --- Bước 1 & 2: Truy cập phân hệ Thanh toán lương, kiểm tra quyền và hiển thị danh sách ---
+PayrollStaffActor -> DisbursementView : Truy cập phân hệ Thanh toán lương,\nchọn chức năng Lập lệnh chi lương và đối soát ngân hàng
 activate DisbursementView
 
 DisbursementView -> DisbursementService : loadDisbursementWorkspace(userId: Long)
@@ -48,9 +49,9 @@ deactivate DisbursementService
 
 DisbursementView --> PayrollStaffActor : Hiển thị danh sách đợt chi khả dụng và các lệnh chi hiện tại
 
-' --- Bước 4 & 5: Thực hiện nhánh lập lệnh chi, xuất UNC, đối soát hoặc xác minh thu hồi ---
-alt Nhánh 4a: Khởi tạo lệnh chi mới
-    PayrollStaffActor -> DisbursementView : Chọn đợt lương/tạm ứng/bổ sung đã duyệt và nhấn Khởi tạo lệnh chi
+' --- Bước 3: Thực hiện một trong hai nghiệp vụ chính ---
+alt Khởi tạo lệnh chi lương mới
+    PayrollStaffActor -> DisbursementView : Chọn đợt lương đã duyệt và nhấn Khởi tạo lệnh chi
 
     DisbursementView -> DisbursementService : createDisbursementOrder(userId: Long, sourceType: Enum, sourceId: Long)
     activate DisbursementService
@@ -78,45 +79,7 @@ alt Nhánh 4a: Khởi tạo lệnh chi mới
     DisbursementService --> DisbursementView : return DisbursementOrderDTO(order, items)
     deactivate DisbursementService
 
-    DisbursementView --> PayrollStaffActor : Hiển thị thông báo tạo lệnh chi thành công\n(Chờ Giám đốc ký duyệt điện tử)
-
-else Xuất tệp ủy nhiệm chi ngân hàng
-    PayrollStaffActor -> DisbursementView : Chọn lệnh chi đã được Giám đốc ký số và nhấn Xuất tệp ủy nhiệm chi
-
-    DisbursementView -> DisbursementService : exportPaymentOrderFile(userId: Long, orderId: Long)
-    activate DisbursementService
-
-    DisbursementService -> OrderEntity : findById(orderId: Long)
-    activate OrderEntity
-    OrderEntity --> DisbursementService : return order: BankDisbursementOrder
-    deactivate OrderEntity
-
-    DisbursementService -> OrderEntity : verifySignature()
-    activate OrderEntity
-    OrderEntity --> DisbursementService : return true
-    deactivate OrderEntity
-
-    DisbursementService -> ItemEntity : findByOrderId(orderId: Long)
-    activate ItemEntity
-    ItemEntity --> DisbursementService : return items: List<DisbursementItem>
-    deactivate ItemEntity
-
-    DisbursementService -> BankFileService : generatePaymentOrderFile(order: BankDisbursementOrder, items: List<DisbursementItem>)
-    activate BankFileService
-    BankFileService --> DisbursementService : return uncFile: ByteArray
-    deactivate BankFileService
-
-    DisbursementService -> AuditEntity : saveAuditLog(userId: Long, action: "EXPORT_UNC_FILE", entityId: Long)
-    activate AuditEntity
-    AuditEntity --> DisbursementService : return logId: Long
-    deactivate AuditEntity
-
-    DisbursementService --> DisbursementView : return BankFileDTO(fileName, uncFile)
-    deactivate DisbursementService
-
-    DisbursementView --> PayrollStaffActor : Tải xuống tệp ủy nhiệm chi ngân hàng
-
-else Nhánh 4b: Đối soát kết quả thanh toán ngân hàng
+else Đối soát kết quả thanh toán ngân hàng
     PayrollStaffActor -> DisbursementView : Chọn lệnh chi đã xuất chi, tải lên tệp kết quả ngân hàng và nhấn Đối soát
 
     DisbursementView -> DisbursementService : reconcileBankResult(userId: Long, orderId: Long, bankFile: ByteArray)
@@ -144,35 +107,9 @@ else Nhánh 4b: Đối soát kết quả thanh toán ngân hàng
 
     DisbursementService --> DisbursementView : return ReconciliationResultDTO(reconciledOrder, updatedItems)
     deactivate DisbursementService
-
-    DisbursementView --> PayrollStaffActor : Hiển thị kết quả đối soát giao dịch ngân hàng hoàn tất
-
-else Xác minh chứng từ thu hồi chênh lệch
-    PayrollStaffActor -> DisbursementView : Chọn khoản chi thừa/hoàn trả, nhập mã chứng từ thu hồi và nhấn Xác minh
-
-    DisbursementView -> DisbursementService : verifyRecoveryEvidence(userId: Long, itemId: Long, evidenceRef: String)
-    activate DisbursementService
-
-    DisbursementService -> ItemEntity : isRecoveryItem(itemId: Long)
-    activate ItemEntity
-    ItemEntity --> DisbursementService : return true
-    deactivate ItemEntity
-
-    DisbursementService -> ItemEntity : markRecoveryVerified(itemId: Long, evidenceRef: String, userId: Long)
-    activate ItemEntity
-    ItemEntity --> DisbursementService : return verifiedItem: DisbursementItem
-    deactivate ItemEntity
-
-    DisbursementService -> AuditEntity : saveAuditLog(userId: Long, action: "VERIFY_RECOVERY_EVIDENCE", entityId: Long)
-    activate AuditEntity
-    AuditEntity --> DisbursementService : return logId: Long
-    deactivate AuditEntity
-
-    DisbursementService --> DisbursementView : return RecoveryResultDTO(success: true, verifiedItem)
-    deactivate DisbursementService
-
-    DisbursementView --> PayrollStaffActor : Hiển thị thông báo xác minh chứng từ thu hồi thành công
 end
 
+' --- Bước 4: Hiển thị thông báo kết quả ---
+DisbursementView --> PayrollStaffActor : Hiển thị thông báo thực hiện thành công và cập nhật trạng thái lệnh chi
 deactivate DisbursementView
 @enduml

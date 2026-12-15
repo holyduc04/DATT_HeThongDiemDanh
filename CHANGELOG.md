@@ -1,3 +1,102 @@
+2026-12-15 ; Fix & Feat - Quét bù ca quên Check-out khi khởi động và nâng cấp Lịch sử chấm công cá nhân theo tháng
+
+#### Mô tả:
+- `core-backend`: bổ sung quét bù `FORGOT_CHECKOUT` lúc khởi động (`AttendanceScheduler`) áp dụng cho mọi tài khoản (kể cả Admin/Giám đốc); nâng cấp `/api/v1/reports/personal-history?month=&year=` hiển thị đủ từng ngày trong tháng gồm cả ngày không chấm công và sửa lỗi sắp xếp khi có bản ghi `checkInTime == null`.
+- `frontend`: nâng cấp `EmployeeAttendanceHistory.jsx` cho phép xem lại các tháng trước, chọn Tháng/Năm, thẻ tóm tắt tháng và hiển thị rõ ngày không chấm công.
+
+---
+
+2026-12-15 ; Refactor - Tách bạch Secrets (`.env`), Static Config (`application.yml` / `ai-service/config.json`), Constants và Dynamic Config (`system_configs`)
+
+#### Mô tả:
+- `.env` & `.env.example`: rút gọn từ 72 biến xuống còn 21 biến chỉ giữ Secrets, Credentials và URL truy cập ngoài (gỡ bỏ 51 tham số cấu hình không phải secret).
+- `docker-compose.yml`: dọn sạch các biến config/constant thừa truyền từ `.env` và gỡ chuỗi fallback secret `CLOUDINARY_URL` khỏi tệp compose.
+- `core-backend`: tạo bảng cấu hình động `system_configs` (`V115`) tách bạch khỏi `system_metadata`, bổ sung API `/api/v1/system-configs` và nối `LocationService` đọc động `gps_check_required` từ DB.
+- `ai-service`: tạo `config.json` (Static Config) và `config.py` (Constants + loader) thay cho việc đọc rải rác hàng chục biến `.env`.
+
+---
+
+2026-12-15 ; Docs - Hoàn thiện Mục 4.3 và Kết luận Chương IV (Cài đặt và kiểm thử)
+
+#### Mô tả:
+- `bao-cao-do-an/chuong-4-cai-dat-kiem-thu/chuong-4-cai-dat-va-kiem-thu.md`: bổ sung đầy đủ Mục `4.3.1` (`Bảng 4.5` kiểm thử chức năng), `4.3.2` (`Bảng 4.6` kiểm thử bảo mật RBAC), `4.3.3` (`Bảng 4.7 – 4.8` kiểm thử AI khuôn mặt/chống giả mạo và Trợ lý ảo), `4.3.4` (`Bảng 4.9` và `Hình 4.8` thực nghiệm tải Sync vs. Async trên số liệu đo thực tế) và Kết luận chương IV.
+- Gỡ bỏ tệp nháp `hinh-4-x-luong-du-lieu-trien-khai-bat-dong-bo.drawio` theo yêu cầu người dùng; cập nhật `chuong-4-cai-dat-kiem-thu/README.md`.
+
+---
+
+2026-12-15 ; Docs - Biên soạn Mục 4.2 (Kiến trúc triển khai và giao diện hệ thống) cho Chương IV
+
+#### Mô tả:
+- `bao-cao-do-an/chuong-4-cai-dat-kiem-thu/chuong-4-cai-dat-va-kiem-thu.md`: bổ sung đầy đủ Mục `4.2.1` (Bảng 4.3 tổ chức mã nguồn 3 phân vùng khớp cấu trúc thực tế), `4.2.2` (kiến trúc triển khai bất đồng bộ phân hệ nhận diện khuôn mặt + Bảng 4.4 so sánh Sync vs. Async đã chỉnh chặt lập luận tối ưu chi phí hạ tầng) và `4.2.3` (mô tả giao diện hệ thống theo 4 nhóm tác nhân kèm khung chèn Hình 4.1 – 4.7).
+
+---
+
+2026-12-15 ; Docs - Biên soạn Mục 4.1 (Môi trường phát triển và triển khai ứng dụng) cho Chương IV
+
+#### Mô tả:
+- `bao-cao-do-an/chuong-4-cai-dat-kiem-thu/chuong-4-cai-dat-va-kiem-thu.md`: khởi tạo tệp nội dung Chương IV và hoàn thiện Mục `4.1.1` (Bảng 4.1 môi trường phần cứng, phần mềm và công cụ) và `4.1.2` (Bảng 4.2 mô hình triển khai 7 dịch vụ cốt lõi Docker Compose cùng cơ chế khởi động theo `healthcheck`).
+
+---
+
+2026-12-15 ; Docs - Chốt dàn ý chi tiết Chương IV (Cài đặt và kiểm thử)
+
+#### Mô tả:
+- `bao-cao-do-an/dan-y-bao-cao.md` & `bao-cao-do-an/chuong-4-cai-dat-kiem-thu/README.md`: cập nhật dàn ý chi tiết Chương IV (giữ đúng 7 dịch vụ cốt lõi Docker Compose, bỏ `ngrok` và `bank-sim-worker`, đồng bộ thuật ngữ RBAC theo phạm vi đơn vị, tích hợp mục kiến trúc triển khai bất đồng bộ và thực nghiệm kiểm thử tải Sync vs. Async).
+
+---
+
+2026-12-15 ; Perf & Docs - Bổ sung script benchmark Sync vs. Async, tối ưu `AttendanceIntakeService` và xuất biểu đồ thực nghiệm
+
+#### Mô tả:
+- `scripts/testing/benchmark_face_sync_vs_async.py`: bổ sung script kiểm thử tải đối chứng Đồng bộ (Sync) vs. Bất đồng bộ (Async 1 & 3 workers) cho phân hệ nhận diện khuôn mặt, kèm lưu dữ liệu đo thật tại `scripts/testing/benchmark-results/`.
+- `core-backend/src/main/java/com/attendance/module/attendance/verification/AttendanceIntakeService.java`: tách upload 3 ảnh MinIO và kích hoạt phát hành Outbox ra khỏi giao dịch DB (`TransactionTemplate`), triệt tiêu lỗi cạn `HikariPool` ở 20 VU (lỗi `30% → 0%`, `p50` giảm từ `44,06 s → 3,01 s` với 3 workers).
+- `bao-cao-do-an/diagrams/face-ai/hinh-4-x-ket-qua-thuc-nghiem-sync-vs-async.png` (& `.html`): xuất biểu đồ đối chứng thực nghiệm phục vụ Chương IV.
+
+---
+
+2026-12-14 ; Docs - Rút gọn `sd-11` và `sd-12` về thuần kịch bản chính
+
+#### Mô tả:
+- `bao-cao-do-an/sequence-diagram/sd-11-phe-duyet-bang-luong-va-ky-duyet-lenh-chi.txt`: bỏ nhánh từ chối/tính lại bảng lương (ngoại lệ), giữ đúng 2 nhánh chính (`Phê duyệt bảng lương / đợt điều chỉnh`, `Ký duyệt lệnh chi ngân hàng`) và đưa thông báo kết quả ra Bước 4.
+- `bao-cao-do-an/sequence-diagram/sd-12-phe-duyet-vuot-cap-che-do-va-bao-cao-dieu-hanh.txt`: bỏ nhánh từ chối trong 3a/3b và khối `opt` xuất tệp báo cáo phụ trong 3c, giữ thuần 3 nhánh kịch bản chính.
+
+---
+
+2026-12-14 ; Docs - Rút gọn `sd-10-lap-lenh-chi-va-doi-soat-ngan-hang.txt` về 2 nhánh kịch bản chính
+
+#### Mô tả:
+- `bao-cao-do-an/sequence-diagram/sd-10-lap-lenh-chi-va-doi-soat-ngan-hang.txt`: bỏ 2 nhánh phụ/ngoại lệ (`Xuất tệp ủy nhiệm chi ngân hàng`, `Xác minh chứng từ thu hồi chênh lệch`), giữ đúng 2 nhánh chính (`Khởi tạo lệnh chi lương mới`, `Đối soát kết quả thanh toán ngân hàng`) và đưa bước hiển thị thông báo kết quả dùng chung ra Bước 4.
+
+---
+
+2026-12-14 ; Docs - Rút gọn `sd-08-khoa-ky-cong-va-xac-nhan-bang-luong-hr.txt` về thuần kịch bản chính
+
+#### Mô tả:
+- `bao-cao-do-an/sequence-diagram/sd-08-khoa-ky-cong-va-xac-nhan-bang-luong-hr.txt`: bỏ 2 nhánh mở rộng/ngoại lệ (`Trả lại bảng công phòng ban`, `Tiếp nhận đơn muộn và mở điều chỉnh kỳ công`) và lifeline thừa `EmployeeRequest`, chỉ giữ 2 nhánh chính (`Khóa kỳ công toàn công ty`, `Xác nhận bảng lương vòng Nhân sự`) với bước hiển thị thông báo dùng chung ở cuối.
+
+---
+
+2026-12-14 ; Docs - Sửa `sd-07-thiet-lap-quy-che.txt` tự động nạp kho tri thức Chatbot khi lưu/ban hành quy chế
+
+#### Mô tả:
+- `bao-cao-do-an/sequence-diagram/sd-07-thiet-lap-quy-che.txt`: bỏ khối `opt` yêu cầu nhân viên chọn thủ công nạp quy chế vào Chatbot; đồng bộ đúng với `PolicyService.create`/`update` trong mã nguồn (tự động gọi `PolicyEmbeddingService.indexPolicy(savedPolicy)` để tách đoạn, sinh vector và lưu `PolicyKnowledgeChunk` ngay trong luồng Lưu/Ban hành trước khi ghi `AuditLog`).
+
+---
+
+2026-12-14 ; Docs - Đồng bộ `sd-04-tro-ly-ao-chatbot.txt` theo kịch bản chính `UC-04`
+
+#### Mô tả:
+- `bao-cao-do-an/sequence-diagram/sd-04-tro-ly-ao-chatbot.txt`: gộp `TurnEntity.saveTurn(...)` dùng chung 1 lần sau khối `alt` (bỏ lặp ở các nhánh con), bổ sung tiêu đề `UC-04` và đồng bộ nhãn lời thoại khớp 6 bước sự kiện chính.
+
+---
+
+2026-12-14 ; Docs - Tinh gọn `sd-13-quan-tri-he-thong.txt` khớp 3 nhánh của `UC-13`
+
+#### Mô tả:
+- `bao-cao-do-an/sequence-diagram/sd-13-quan-tri-he-thong.txt`: tinh gọn còn đúng 3 nhánh (`3.1` Chi nhánh/GPS/Phòng ban, `3.2` Tài khoản người dùng, `3.3` Vai trò & Phân quyền) khớp đặc tả `UC-13`, bỏ các lifeline không tham gia (`SystemMonitoringService`, `CalendarException`, `SystemMetadata`).
+
+---
+
 2026-12-14 ; Docs - Tách 2 tác nhân `Người lập` và `Người kiểm tra` trong `sd-09-tinh-toan-va-kiem-tra-bang-luong-ky.txt`
 
 #### Mô tả:
@@ -5,10 +104,10 @@
 
 ---
 
-2026-12-14 ; Docs - Rút gọn `sd-03-gui-va-theo-doi-don-tu-ca-nhan.txt` chỉ giữ luồng hợp lệ (bỏ nhánh lỗi)
+2026-12-14 ; Docs - Rút gọn `sd-03-gui-va-theo-doi-don-tu-ca-nhan.txt` thuần kịch bản chính tuyến tính
 
 #### Mô tả:
-- `bao-cao-do-an/sequence-diagram/sd-03-gui-va-theo-doi-don-tu-ca-nhan.txt`: loại bỏ nhánh lỗi/trùng lịch/vượt quỹ phép, nhánh kỳ công khóa và nhánh hủy đơn (tách riêng sang extend), giữ thuần luồng gửi đơn hợp lệ (tải quỹ phép, gửi đơn hợp lệ, phân bổ phép/đổi ca và thông báo cấp duyệt).
+- `bao-cao-do-an/sequence-diagram/sd-03-gui-va-theo-doi-don-tu-ca-nhan.txt`: đưa về đúng 1 luồng kịch bản chính tuyến tính (bỏ toàn bộ khối `opt`/`alt`, nhánh lỗi, nhánh hủy đơn và `NotificationService`), chỉ giữ các lifeline trực tiếp tham gia gồm tải loại đơn/quỹ phép/danh sách đơn, kiểm tra hợp lệ, lưu đơn (`saveRequest`) và ghi nhật ký kiểm toán (`saveAuditLog`).
 
 ---
 

@@ -1,3 +1,12 @@
+2026-12-15 ; Refactor - Tách Static Config sang `config.json` và Constants sang `config.py`
+
+#### Mô tả:
+- Bổ sung `ai-service/config.json` lưu tập trung các Static Config không phải secret (`onnx_intra_threads`, `onnx_inter_threads`, `log_level`, `arcface_tolerance`, `liveness_threshold`, `rf_liveness_threshold`, `occlusion_threshold`).
+- Bổ sung `ai-service/config.py` cố định các Constants hợp đồng (`DETECTOR_TYPE`, `DETECTOR_INPUT_SIZE=320`, `MAX_IMAGE_BYTES`, `LOCAL_EMBEDDING_MODEL`, `QUEUE_REQUEST/RESULT/DLQ`, `MINIO_BUCKET_NAME`), cập nhật `ai-service/Dockerfile` sao chép thêm `config.py` & `config.json`, và nối 8 tệp (`app.py`, `worker.py`, `detector.py`, `embedder.py`, `liveness.py`, `rf_liveness.py`, `text_embedder.py`, `verify_pipeline.py`) đọc thống nhất từ `config.py`.
+- Kiểm chứng `py_compile` 9/9 tệp đạt 100% và xác minh giá trị nạp đúng từ `config.json`.
+
+---
+
 2026-12-11 ; Fix - Trả `cropped_face` dạng Data-URL và đồng bộ image Docker `arcface_mobilefacenet.onnx` (IL-125)
 
 #### Mô tả:

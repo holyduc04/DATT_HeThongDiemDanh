@@ -263,7 +263,7 @@ const ATTENDANCE_STATUS_LABELS = {
   FORGOT_CHECKOUT: 'Quên chấm công ra', ABSENT: 'Vắng mặt',
   APPROVED_LEAVE: 'Nghỉ phép đã duyệt', REMOTE: 'Làm việc từ xa',
   PENDING_REMOTE: 'Chờ duyệt làm việc từ xa', OUT_TIME: 'Ngoài giờ làm việc',
-  REJECTED: 'Bị từ chối',
+  REJECTED: 'Bị từ chối', DAY_OFF: 'Ngày nghỉ', NOT_CHECKED_IN: 'Chưa chấm công',
 };
 
 const VERIFICATION_MODE_LABELS = {

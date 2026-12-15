@@ -1,0 +1,50 @@
+[
+  {
+    "mode": "async",
+    "concurrency": 10,
+    "ok_count": 10,
+    "error_count": 0,
+    "error_rate_pct": 0.0,
+    "status_distribution": {
+      "202": 10
+    },
+    "api_latency_ms": {
+      "min": 2009.7,
+      "avg": 2390.1,
+      "p50": 2342.6,
+      "p95": 2775.1,
+      "p99": 2792.1,
+      "max": 2796.3
+    },
+    "api_wall_s": 2.88,
+    "e2e_drain_s": 17.05,
+    "throughput_jobs_per_s": 0.59,
+    "job_stats": {
+      "db_summary": "APPLIED\t10\t13120.1\t16125.0\t0.00"
+    }
+  },
+  {
+    "mode": "async",
+    "concurrency": 20,
+    "ok_count": 20,
+    "error_count": 0,
+    "error_rate_pct": 0.0,
+    "status_distribution": {
+      "202": 20
+    },
+    "api_latency_ms": {
+      "min": 1252.6,
+      "avg": 2833.2,
+      "p50": 3009.9,
+      "p95": 3888.8,
+      "p99": 3998.2,
+      "max": 4025.5
+    },
+    "api_wall_s": 4.04,
+    "e2e_drain_s": 15.76,
+    "throughput_jobs_per_s": 1.27,
+    "job_stats": {
+      "db_summary": "APPLIED\t20\t9234.4\t13761.0\t0.00"
+    }
+  }
+]

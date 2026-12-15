@@ -25,6 +25,8 @@ import com.attendance.module.auth.service.AuthenticatedUserService;
 import com.attendance.module.system.service.ReportService;
 import com.attendance.module.leave.service.WorkingDayService;
 import com.attendance.module.leave.service.AnnualLeaveService;
+import com.attendance.module.payroll.model.EmploymentProfile;
+import com.attendance.module.payroll.repository.EmploymentProfileRepository;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -55,6 +57,7 @@ public class ReportController {
     private final com.attendance.module.auth.service.DataScopeService dataScopeService;
     private final com.attendance.module.auth.service.RbacService rbacService;
     private final AnnualLeaveService annualLeaveService;
+    private final EmploymentProfileRepository employmentProfileRepository;
 
     @GetMapping("/download")
     public ResponseEntity<InputStreamResource> downloadReport(
@@ -287,33 +290,92 @@ public class ReportController {
     }
 
     @GetMapping("/personal-history")
-    public ApiResponse<List<Map<String, Object>>> getPersonalHistory() {
+    public ApiResponse<List<Map<String, Object>>> getPersonalHistory(
+            @RequestParam(required = false) Integer month,
+            @RequestParam(required = false) Integer year) {
         User loggedInUser = authenticatedUserService.getCurrentUser();
-        List<Attendance> records = attendanceRepository.findByUser(loggedInUser);
+        LocalDate today = LocalDate.now();
+        int targetYear = (year != null && year >= 2000 && year <= 2100) ? year : today.getYear();
+        int targetMonth = (month != null && month >= 1 && month <= 12) ? month : today.getMonthValue();
 
-        records.sort((a, b) -> {
-            if (b.getCheckInTime() != null && a.getCheckInTime() != null) {
-                return b.getCheckInTime().compareTo(a.getCheckInTime());
+        java.time.YearMonth ym = java.time.YearMonth.of(targetYear, targetMonth);
+        LocalDate startDate = ym.atDay(1);
+        LocalDate endOfMonth = ym.atEndOfMonth();
+
+        List<Attendance> allRecords = attendanceRepository.findByUser(loggedInUser);
+        EmploymentProfile profile = employmentProfileRepository.findByUserId(loggedInUser.getId()).orElse(null);
+        LocalDate minDate = (profile != null && profile.getStartDate() != null)
+                ? profile.getStartDate()
+                : allRecords.stream()
+                        .map(Attendance::getDate)
+                        .filter(java.util.Objects::nonNull)
+                        .map(Date::toLocalDate)
+                        .min(LocalDate::compareTo)
+                        .orElse(today);
+        LocalDate maxDate = (profile != null && profile.getEndDate() != null && profile.getEndDate().isBefore(today))
+                ? profile.getEndDate()
+                : today;
+
+        LocalDate effectiveStart = startDate.isBefore(minDate) ? minDate : startDate;
+        LocalDate effectiveEnd = endOfMonth.isAfter(maxDate) ? maxDate : endOfMonth;
+
+        Map<LocalDate, List<Attendance>> byDate = new HashMap<>();
+        for (Attendance a : allRecords) {
+            if (a.getDate() == null) {
+                continue;
             }
-            return 0;
-        });
-
-        if (records.size() > 30) {
-            records = records.subList(0, 30);
+            LocalDate d = a.getDate().toLocalDate();
+            if (!d.isBefore(effectiveStart) && !d.isAfter(effectiveEnd)) {
+                byDate.computeIfAbsent(d, k -> new java.util.ArrayList<>()).add(a);
+            }
         }
 
-        java.text.SimpleDateFormat timeFormat = new java.text.SimpleDateFormat("HH:mm:ss");
-        java.text.SimpleDateFormat dateFormat = new java.text.SimpleDateFormat("yyyy-MM-dd");
+        java.util.Comparator<Attendance> recordComparator = java.util.Comparator
+                .comparing(Attendance::getCheckInTime, java.util.Comparator.nullsLast(java.util.Comparator.reverseOrder()))
+                .thenComparing(Attendance::getId, java.util.Comparator.nullsLast(java.util.Comparator.reverseOrder()));
 
+        java.text.SimpleDateFormat timeFormat = new java.text.SimpleDateFormat("HH:mm:ss");
         List<Map<String, Object>> responseList = new java.util.ArrayList<>();
-        for (Attendance a : records) {
-            Map<String, Object> map = new HashMap<>();
-            map.put("id", a.getId());
-            map.put("date", a.getDate() != null ? dateFormat.format(a.getDate()) : "");
-            map.put("checkInTime", a.getCheckInTime() != null ? timeFormat.format(a.getCheckInTime()) : null);
-            map.put("checkOutTime", a.getCheckOutTime() != null ? timeFormat.format(a.getCheckOutTime()) : null);
-            map.put("status", a.getStatus() != null ? a.getStatus() : "Chưa xác định");
-            responseList.add(map);
+
+        if (!effectiveStart.isAfter(effectiveEnd)) {
+            for (LocalDate d = effectiveEnd; !d.isBefore(effectiveStart); d = d.minusDays(1)) {
+                boolean isWorking = workingDayService.isWorkingDay(d);
+                List<Attendance> dayRecords = byDate.get(d);
+                if (dayRecords != null && !dayRecords.isEmpty()) {
+                    dayRecords.sort(recordComparator);
+                    for (Attendance a : dayRecords) {
+                        Map<String, Object> map = new HashMap<>();
+                        map.put("id", a.getId());
+                        map.put("date", d.toString());
+                        map.put("shiftName", a.getShift() != null ? a.getShift().getShiftName() : null);
+                        map.put("checkInTime", a.getCheckInTime() != null ? timeFormat.format(a.getCheckInTime()) : null);
+                        map.put("checkOutTime", a.getCheckOutTime() != null ? timeFormat.format(a.getCheckOutTime()) : null);
+                        map.put("status", a.getStatus() != null ? a.getStatus().name() : "UNKNOWN");
+                        map.put("isWorkingDay", isWorking);
+                        map.put("isSynthetic", false);
+                        map.put("employmentStartDate", minDate.toString());
+                        responseList.add(map);
+                    }
+                } else {
+                    Map<String, Object> map = new HashMap<>();
+                    map.put("id", "day-" + d);
+                    map.put("date", d.toString());
+                    map.put("shiftName", null);
+                    map.put("checkInTime", null);
+                    map.put("checkOutTime", null);
+                    if (!isWorking) {
+                        map.put("status", "DAY_OFF");
+                    } else if (d.equals(today)) {
+                        map.put("status", "NOT_CHECKED_IN");
+                    } else {
+                        map.put("status", AttendanceStatus.ABSENT.name());
+                    }
+                    map.put("isWorkingDay", isWorking);
+                    map.put("isSynthetic", true);
+                    map.put("employmentStartDate", minDate.toString());
+                    responseList.add(map);
+                }
+            }
         }
         return ApiResponse.success(responseList);
     }

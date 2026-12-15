@@ -1,10 +1,12 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
+import { App as AntdApp } from 'antd';
 import { Camera, CheckCircle2, AlertTriangle, XCircle, RefreshCw, MapPin, Clock } from 'lucide-react';
 import { Client } from '@stomp/stompjs';
 import SockJS from 'sockjs-client';
 import { attendanceApi } from '../../api/attendanceApi';
 import { useAuth } from '../../context/AuthContext';
 import { getFaceVerificationJobStatusLabel, getFaceVerifyResultLabel } from '../../utils/displayLabels';
+import { startBackgroundVerificationMonitor } from '../../utils/verificationMonitor';
 
 const TERMINAL_JOB_STATUSES = new Set([
   'APPLIED',
@@ -65,6 +67,7 @@ const buildAsyncVerdict = (jobStatus, mode) => {
 
 export const FaceCamera = ({ mode = 'check-in', actionTitle, onSuccess, selectedShiftId }) => {
   const { user } = useAuth();
+  const { notification } = AntdApp.useApp();
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const activeMonitorCleanupRef = useRef(null);
@@ -413,19 +416,29 @@ export const FaceCamera = ({ mode = 'check-in', actionTitle, onSuccess, selected
         : await attendanceApi.checkOut(payload, requestConfig);
 
       if (res && typeof res === 'object' && res.jobUuid) {
-        setQueuedMeta({
+        const timeStr = formatCapturedTime(res.capturedAt);
+        const actionLabel = mode === 'check-in' ? 'vào ca' : 'ra ca';
+        startBackgroundVerificationMonitor({
           jobUuid: res.jobUuid,
+          userId: user?.id,
+          mode,
           capturedAt: res.capturedAt,
+          notificationApi: notification,
+          onTerminal: (finalStatus) => {
+            if (
+              finalStatus &&
+              (finalStatus.status === 'APPLIED' || finalStatus.status === 'MANUALLY_OVERRIDDEN') &&
+              onSuccess
+            ) {
+              onSuccess();
+            }
+          },
         });
-        setStepText(getFaceVerificationJobStatusLabel(res.status || 'PENDING_PUBLISH'));
-        const finalStatus = await waitForVerificationResult(res.jobUuid);
-        if (!mountedRef.current || !finalStatus) return;
-
-        const nextVerdict = buildAsyncVerdict(finalStatus, mode);
-        setVerdict(nextVerdict);
-        if (nextVerdict.type === 'success' && onSuccess) {
-          onSuccess();
-        }
+        setVerdict({
+          type: 'success',
+          title: timeStr ? `Đã tiếp nhận điểm danh lúc ${timeStr}` : 'Đã tiếp nhận yêu cầu điểm danh',
+          message: `Đã chốt mốc giờ ${actionLabel}. Hệ thống đang xác thực khuôn mặt ở chế độ nền — bạn có thể tiếp tục sử dụng các chức năng khác, kết quả sẽ tự thông báo ở góc màn hình.`,
+        });
         return;
       }
 

@@ -1,4 +1,5 @@
 @startuml
+title UC-11: Phê duyệt bảng lương và ký duyệt lệnh chi ngân hàng (Kịch bản chính)
 autonumber
 skinparam shadowing false
 skinparam sequenceMessageAlign center
@@ -13,7 +14,7 @@ entity "PayrollRun" as PayrollEntity
 entity "BankDisbursementOrder" as OrderEntity
 entity "AuditLog" as AuditEntity
 
-' --- Bước 1, 2 & 3: Truy cập chức năng, kiểm tra phân quyền miền Điều hành chung & hiển thị danh sách chờ duyệt ---
+' --- Bước 1 & 2: Truy cập phân hệ Điều hành chung, kiểm tra quyền và hiển thị danh sách chờ duyệt ---
 DirectorActor -> ApprovalView : Truy cập phân hệ Điều hành chung,\nchọn chức năng Phê duyệt bảng lương và ký duyệt lệnh chi ngân hàng
 activate ApprovalView
 
@@ -46,8 +47,8 @@ deactivate ExecApprovalService
 
 ApprovalView --> DirectorActor : Hiển thị danh sách bảng lương kỳ, đợt điều chỉnh\nvà lệnh chi ngân hàng đang chờ duyệt
 
-' --- Bước 4: Xử lý phê duyệt bảng lương, từ chối tính lại hoặc ký duyệt lệnh chi ---
-alt Nhánh 4a: Phê duyệt bảng lương / đợt điều chỉnh
+' --- Bước 3: Thực hiện một trong hai nhánh phê duyệt chính ---
+alt Phê duyệt bảng lương / đợt điều chỉnh
     DirectorActor -> ApprovalView : Xem chi tiết tổng quỹ lương, thu nhập/khấu trừ\nvà nhấn Phê duyệt bảng lương
 
     ApprovalView -> ExecApprovalService : approvePayrollRun(directorId: Long, runId: Long)
@@ -71,30 +72,7 @@ alt Nhánh 4a: Phê duyệt bảng lương / đợt điều chỉnh
     ExecApprovalService --> ApprovalView : return ActionResultDTO(success: true, approvedRun)
     deactivate ExecApprovalService
 
-    ApprovalView --> DirectorActor : Hiển thị thông báo phê duyệt bảng lương thành công
-
-else Từ chối và yêu cầu tính lại bảng lương
-    DirectorActor -> ApprovalView : Chọn Từ chối và yêu cầu tính lại bảng lương,\nnhập lý do bắt buộc và nhấn Xác nhận
-
-    ApprovalView -> ExecApprovalService : rejectPayrollRun(directorId: Long, runId: Long, reason: String)
-    activate ExecApprovalService
-
-    ExecApprovalService -> PayrollEntity : invalidate(runId: Long, reason: String)
-    activate PayrollEntity
-    PayrollEntity --> ExecApprovalService : return rejectedRun: PayrollRun
-    deactivate PayrollEntity
-
-    ExecApprovalService -> AuditEntity : saveAuditLog(directorId: Long, action: "REJECT_PAYROLL", entityId: Long)
-    activate AuditEntity
-    AuditEntity --> ExecApprovalService : return logId: Long
-    deactivate AuditEntity
-
-    ExecApprovalService --> ApprovalView : return ActionResultDTO(success: true, rejectedRun)
-    deactivate ExecApprovalService
-
-    ApprovalView --> DirectorActor : Thông báo đã từ chối và trả bảng lương về nhóm Tiền lương
-
-else Nhánh 4b: Ký duyệt lệnh chi ngân hàng
+else Ký duyệt lệnh chi ngân hàng
     DirectorActor -> ApprovalView : Rà soát danh sách chi trả, tổng số tiền và chọn Ký duyệt lệnh chi
 
     ApprovalView -> ExecApprovalService : initiateOrderSigning(directorId: Long, orderId: Long)
@@ -137,9 +115,9 @@ else Nhánh 4b: Ký duyệt lệnh chi ngân hàng
 
     ExecApprovalService --> ApprovalView : return ActionResultDTO(success: true, signedOrder)
     deactivate ExecApprovalService
-
-    ApprovalView --> DirectorActor : Hiển thị thông báo ký duyệt lệnh chi ngân hàng thành công
 end
 
+' --- Bước 4: Hiển thị thông báo kết quả ---
+ApprovalView --> DirectorActor : Hiển thị thông báo phê duyệt / ký duyệt thành công và cập nhật trạng thái hồ sơ
 deactivate ApprovalView
 @enduml

@@ -44,24 +44,6 @@ deactivate TimesheetService
 
 TimesheetView --> ManagerActor : Hiển thị bảng công kỳ của toàn bộ nhân sự phòng ban
 
-' --- Bước 3: Rà soát & tùy chọn mở rộng Xuất báo cáo chấm công phòng ban ---
-opt Trưởng phòng cần xuất báo cáo đối soát chấm công phòng ban
-    ManagerActor -> TimesheetView : Chọn Xuất báo cáo chấm công phòng ban (Excel/PDF)
-
-    TimesheetView -> TimesheetService : exportDepartmentReport(managerId: Long, deptId: Long, periodId: Long, format: Enum)
-    activate TimesheetService
-
-    TimesheetService -> ExportService : generateTimesheetFile(deptId: Long, periodId: Long, format: Enum)
-    activate ExportService
-    ExportService --> TimesheetService : return reportFile: ByteArray
-    deactivate ExportService
-
-    TimesheetService --> TimesheetView : return ReportFileDTO(fileName, reportFile)
-    deactivate TimesheetService
-
-    TimesheetView --> ManagerActor : Tải xuống tệp báo cáo chấm công phòng ban
-end
-
 ' --- Bước 4 & 5: Nhấn xác nhận, kiểm tra điều kiện chốt công, cập nhật trạng thái, thông báo HR & ghi AuditLog ---
 ManagerActor -> TimesheetView : Rà soát số liệu và nhấn nút Xác nhận bảng công phòng ban
 

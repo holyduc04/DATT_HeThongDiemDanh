@@ -1,4 +1,5 @@
 @startuml
+title UC-04: Tra cứu, hỏi đáp và thực thi yêu cầu qua Trợ lý ảo (Kịch bản chính)
 autonumber
 skinparam shadowing false
 skinparam sequenceMessageAlign center
@@ -14,7 +15,7 @@ entity "PolicyKnowledgeChunk" as KnowledgeEntity
 entity "ChatbotActionJob" as ActionJobEntity
 entity "ChatTurn" as TurnEntity
 
-' --- Bước 1: Mở giao diện Trợ lý ảo ---
+' --- Bước 1 & 2: Mở giao diện Trợ lý ảo, nạp phiên hội thoại và quyền cơ bản ---
 UserActor -> ChatView : Mở giao diện Trợ lý ảo trên hệ thống
 activate ChatView
 
@@ -31,13 +32,13 @@ deactivate ChatService
 
 ChatView --> UserActor : Hiển thị khung trò chuyện Trợ lý ảo
 
-' --- Bước 2: Nhập câu hỏi / yêu cầu ngôn ngữ tự nhiên và gửi ---
-UserActor -> ChatView : Nhập câu hỏi hoặc yêu cầu bằng ngôn ngữ tự nhiên và nhấn gửi
+' --- Bước 3: Nhập câu hỏi / yêu cầu ngôn ngữ tự nhiên và gửi ---
+UserActor -> ChatView : Nhập câu hỏi hoặc yêu cầu (quy chế, tra cứu công/phép/lương, tạo đơn...)\nvà nhấn Gửi
 
 ChatView -> ChatService : sendMessage(conversationId: String, userId: Long, message: String)
 activate ChatService
 
-' --- Bước 3: Phân tích ý định và kiểm tra phạm vi quyền hạn ---
+' --- Bước 4: Phân tích ý định, kiểm tra phạm vi quyền hạn và xử lý theo 3 nhánh ---
 ChatService -> ChatService : analyzeIntentAndEntities(message: String)
 
 ChatService -> ScopeService : resolveDataScope(userId: Long, intent: IntentDTO)
@@ -51,8 +52,7 @@ deactivate PermEntity
 ScopeService --> ChatService : return scope: DataScopeDTO
 deactivate ScopeService
 
-' --- Bước 4: Xử lý theo 3 nhánh loại yêu cầu đã phân tích ---
-alt Nhánh 4a: Hỏi đáp quy chế, danh bạ
+alt Hỏi đáp quy chế, danh bạ
     ChatService -> KnowledgeEntity : searchRelevantChunks(queryVector: Vector, scope: DataScopeDTO)
     activate KnowledgeEntity
     KnowledgeEntity --> ChatService : return chunks: List<PolicyKnowledgeChunk>
@@ -60,12 +60,7 @@ alt Nhánh 4a: Hỏi đáp quy chế, danh bạ
 
     ChatService -> ChatService : composeKnowledgeReply(message: String, chunks: List<PolicyKnowledgeChunk>)
 
-    ChatService -> TurnEntity : saveTurn(conversationId: String, message: String, botReply: String)
-    activate TurnEntity
-    TurnEntity --> ChatService : return turnId: Long
-    deactivate TurnEntity
-
-else Nhánh 4b: Tra cứu dữ liệu cá nhân / phòng ban (lương thưởng, lịch làm việc)
+else Tra cứu dữ liệu công, phép, lương theo phạm vi quyền
     ChatService -> BusinessService : queryScopedBusinessData(intent: IntentDTO, scope: DataScopeDTO)
     activate BusinessService
     BusinessService --> ChatService : return queryData: ScopedQueryResultDTO
@@ -73,12 +68,7 @@ else Nhánh 4b: Tra cứu dữ liệu cá nhân / phòng ban (lương thưởng,
 
     ChatService -> ChatService : composeDataReply(message: String, queryData: ScopedQueryResultDTO)
 
-    ChatService -> TurnEntity : saveTurn(conversationId: String, message: String, botReply: String)
-    activate TurnEntity
-    TurnEntity --> ChatService : return turnId: Long
-    deactivate TurnEntity
-
-else Nhánh 4c: Khởi tạo tác vụ nghiệp vụ nhanh (tạm ứng lương, đơn từ, cập nhật thông tin)
+else Yêu cầu tạo tác vụ nghiệp vụ (đơn xin nghỉ, OT, giải trình...)
     ChatService -> ChatService : extractActionParameters(message: String, intent: IntentDTO)
 
     ChatService -> ActionJobEntity : createPendingDraft(userId: Long, actionType: String, payload: String)
@@ -87,14 +77,19 @@ else Nhánh 4c: Khởi tạo tác vụ nghiệp vụ nhanh (tạm ứng lương,
     deactivate ActionJobEntity
 end
 
+ChatService -> TurnEntity : saveTurn(conversationId: String, message: String, botReply: String)
+activate TurnEntity
+TurnEntity --> ChatService : return turnId: Long
+deactivate TurnEntity
+
 ChatService --> ChatView : return response: ChatResponseDTO
 deactivate ChatService
 
-ChatView --> UserActor : Hiển thị câu trả lời / kết quả tra cứu (4a, 4b)\nhoặc bản tóm tắt xem trước và yêu cầu xác nhận (4c)
+ChatView --> UserActor : Hiển thị câu trả lời / kết quả tra cứu\nhoặc bản tóm tắt yêu cầu xác nhận thông tin
 
-' --- Bước 5: Tiếp nhánh 4c - Xác nhận và ghi nhận vào CSDL ---
-opt Tiếp nhánh 4c: Người dùng xác nhận thực thi tác vụ nghiệp vụ nhanh
-    UserActor -> ChatView : Kiểm tra bản tóm tắt và nhấn xác nhận thực hiện
+' --- Bước 5 & 6: Xác nhận và ghi nhận tác vụ nghiệp vụ (khi là nhánh tạo đơn/tác vụ) ---
+opt Hệ thống trả về bản nháp yêu cầu xác nhận thông tin tác vụ
+    UserActor -> ChatView : Kiểm tra lại thông tin và nhấn Xác nhận gửi
 
     ChatView -> ChatService : confirmAction(conversationId: String, trackingId: String)
     activate ChatService
@@ -114,7 +109,7 @@ opt Tiếp nhánh 4c: Người dùng xác nhận thực thi tác vụ nghiệp v
     ActionJobEntity --> ChatService : return true
     deactivate ActionJobEntity
 
-    ChatService -> TurnEntity : saveTurn(conversationId: String, "Xác nhận thực hiện", successMsg: String)
+    ChatService -> TurnEntity : saveTurn(conversationId: String, "Xác nhận gửi", successMsg: String)
     activate TurnEntity
     TurnEntity --> ChatService : return turnId: Long
     deactivate TurnEntity
@@ -122,7 +117,7 @@ opt Tiếp nhánh 4c: Người dùng xác nhận thực thi tác vụ nghiệp v
     ChatService --> ChatView : return ActionResultDTO(success: true, recordId: Long)
     deactivate ChatService
 
-    ChatView --> UserActor : Hiển thị thông báo thực thi thành công trên khung trò chuyện
+    ChatView --> UserActor : Hiển thị thông báo tạo đơn / thực thi thành công
 end
 
 deactivate ChatView

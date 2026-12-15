@@ -25,9 +25,10 @@ from detector import detect_faces, get_scrfd_detector
 from embedder import FACE_VECTOR_DIMENSION, create_embedder
 from liveness import get_session as get_liveness_session
 from verify_pipeline import verify_frames_batch
+import config as ai_config
 
 logging.basicConfig(
-    level=os.getenv("AI_SERVICE_LOG_LEVEL", "INFO"),
+    level=ai_config.LOG_LEVEL,
     format="%(asctime)s %(levelname)s [ai-verify-worker] %(message)s",
 )
 logger = logging.getLogger("ai-verify-worker")
@@ -38,14 +39,14 @@ RABBITMQ_USER = os.getenv("RABBITMQ_USER", "attendance")
 RABBITMQ_PASS = os.getenv("RABBITMQ_PASS", "attendance123")
 RABBITMQ_VHOST = os.getenv("RABBITMQ_VHOST", "/")
 
-QUEUE_REQUEST = os.getenv("AI_QUEUE_REQUEST", "verify.request.q")
-QUEUE_RESULT = os.getenv("AI_QUEUE_RESULT", "verify.result.q")
-QUEUE_DLQ = os.getenv("AI_QUEUE_DLQ", "verify.dlq.q")
+QUEUE_REQUEST = ai_config.QUEUE_REQUEST
+QUEUE_RESULT = ai_config.QUEUE_RESULT
+QUEUE_DLQ = ai_config.QUEUE_DLQ
 
 MINIO_ENDPOINT = os.getenv("MINIO_ENDPOINT", "http://minio:9000")
 MINIO_ACCESS_KEY = os.getenv("MINIO_ACCESS_KEY", "minioadmin")
 MINIO_SECRET_KEY = os.getenv("MINIO_SECRET_KEY", "minioadmin")
-MINIO_BUCKET = os.getenv("MINIO_BUCKET_NAME", "attendance")
+MINIO_BUCKET = ai_config.MINIO_BUCKET_NAME
 
 WORKER_ID = os.getenv("AI_WORKER_ID", socket.gethostname())
 _running = True

@@ -114,22 +114,22 @@ Dàn ý được xây dựng theo cấu trúc chuẩn của mẫu báo cáo PTIT
 
 ## CHƯƠNG IV. CÀI ĐẶT VÀ KIỂM THỬ
 
-- **4.1 Môi trường triển khai ứng dụng**
-  - Cấu hình phần cứng/hệ điều hành, công cụ lập trình, công cụ thiết kế UML/ERD, Git.
-  - Mô hình triển khai bằng Docker Compose gồm 7 dịch vụ cốt lõi (`db`, `minio`, `rabbitmq`, `ai-service`, `ai-verify-worker`, `backend`, `frontend`) cùng dịch vụ phụ trợ (`bank-sim-worker`, tùy chọn `ngrok`).
-- **4.2 Kiến trúc và giao diện hệ thống**
-  - **4.2.1 Kiến trúc tổng thể và cấu trúc mã nguồn hệ thống**
-    - Sơ đồ kiến trúc tổng thể giữa các dịch vụ.
-    - Cấu trúc thư mục mã nguồn: `core-backend` (8 module nghiệp vụ: `auth`, `attendance`, `schedule`, `leave`, `adjustment`, `payroll`, `chatbot`, `system`), `frontend`, và `ai-service`.
-  - **4.2.2 Giao diện hệ thống ứng với các vai trò người dùng**
-    - **a) Giao diện chung & Vai trò Nhân viên / Thực tập sinh:** Đăng nhập, Điểm danh khuôn mặt & GPS, Lịch sử công, Lịch làm việc cá nhân, Đơn từ & Đơn sau kỳ lương, Hồ sơ cá nhân, Lương & Bảo hiểm, Chính sách & Quy chế, Trợ lý Chatbot.
-    - **b) Giao diện Quản lý phòng ban & Miền nghiệp vụ (HR / Payroll):** Dashboard tổng quan, Hồ sơ nhân sự, Phân công ca & Khung giờ ca, Bảng chấm công, Bảng công kỳ, Phê duyệt đơn từ & Tiếp nhận đơn muộn, Bảng lương, Kỳ điều chỉnh, Tạm ứng & Lệnh chi.
-    - **c) Giao diện Giám đốc / Ban Giám đốc:** Dashboard điều hành, Phê duyệt bảng lương, Ký duyệt lệnh chi, Phê duyệt chính sách/cơ cấu.
-    - **d) Giao diện Quản trị hệ thống (Admin IT):** Chi nhánh & Bản đồ Geofence, Phòng ban & Miền nhiệm vụ, Quản lý vai trò & MDO-RBAC, Cấu hình & Danh mục, Giám sát hệ thống, Nhật ký kiểm toán (Audit Logs).
+- **4.1 Môi trường phát triển và triển khai ứng dụng**
+  - **4.1.1 Môi trường phần cứng, phần mềm và công cụ phát triển** *(Cấu hình máy chủ/môi trường phát triển, JDK 21, Node.js/Vite, Python 3.11, Docker Desktop, MySQL 8, công cụ thiết kế UML & kiểm thử)*
+  - **4.1.2 Mô hình triển khai hệ thống bằng Docker Compose** *(7 dịch vụ cốt lõi: `db`, `minio`, `rabbitmq`, `ai-service`, `ai-verify-worker`, `backend`, `frontend`; vai trò, cổng kết nối và cơ chế kiểm tra sức khỏe `healthcheck`)*
+- **4.2 Kiến trúc triển khai và giao diện hệ thống**
+  - **4.2.1 Tổ chức mã nguồn hệ thống** *(`core-backend` 8 phân hệ nghiệp vụ: `auth`, `schedule`, `attendance`, `leave`, `adjustment`, `payroll`, `chatbot`, `system`; `frontend` theo `WorkspaceLayout`; `ai-service` tách `app.py` đồng bộ và `worker.py` bất đồng bộ)*
+  - **4.2.2 Kiến trúc triển khai bất đồng bộ cho phân hệ nhận diện khuôn mặt** *(Bài toán mô hình đồng bộ → 4 nguyên tắc triển khai bất đồng bộ: tách luồng theo tải, chốt giờ tức thì, mẫu Claim-Check qua MinIO + RabbitMQ, Outbox/DLQ/WebSocket → Bảng so sánh Sync vs. Async)*
+  - **4.2.3 Kết quả xây dựng giao diện hệ thống theo vai trò người dùng**
+    - **a) Giao diện chung và Nhân viên:** Đăng nhập, Điểm danh khuôn mặt & GPS (chọn ca), Đơn từ cá nhân, Lịch làm việc & Bảng công, Phiếu lương, Trợ lý ảo Chatbot.
+    - **b) Giao diện Trưởng phòng và Nhân viên chuyên môn (Nhân sự / Tiền lương):** Phân công ca & Phê duyệt đơn phòng ban, Xác nhận bảng công phòng ban, Quản lý hồ sơ & Thiết lập quy chế, Khóa kỳ công, Tính toán & Kiểm tra chéo bảng lương (4 mắt), Lập lệnh chi & Đối soát ngân hàng.
+    - **c) Giao diện Giám đốc:** Bảng điều khiển điều hành, Phê duyệt bảng lương & Ký duyệt lệnh chi ngân hàng (PIN/OTP), Phê duyệt đơn vượt cấp & Chế độ chính sách.
+    - **d) Giao diện Quản trị viên:** Quản lý chi nhánh & Bản đồ hàng rào địa lý GPS, Cơ cấu phòng ban, Tài khoản & Phân quyền RBAC theo phạm vi đơn vị, Nhật ký kiểm toán (Audit Log).
 - **4.3 Kiểm thử hệ thống**
-  - Kiểm thử chức năng nghiệp vụ chính (điểm danh, đơn từ, chốt công, tính lương).
-  - Kiểm thử phân quyền bảo mật MDO-RBAC theo 4 vai trò × 5 miền phòng ban và phạm vi đơn vị.
-  - Kiểm thử phân hệ AI Face/PAD và Chatbot Engine.
+  - **4.3.1 Kiểm thử chức năng nghiệp vụ cốt lõi** *(Đăng nhập, Điểm danh khuôn mặt + GPS đa ca, Đơn từ, Khóa kỳ công → Tính lương kiểm tra chéo → Phê duyệt & Lập lệnh chi)*
+  - **4.3.2 Kiểm thử bảo mật và phân quyền RBAC theo phạm vi đơn vị** *(Chặn truy cập chéo đơn vị qua API, tách bạch nhiệm vụ `Maker ≠ Checker`, ranh giới danh bạ công khai với dữ liệu riêng tư)*
+  - **4.3.3 Kiểm thử phân hệ Nhận diện khuôn mặt, Chống giả mạo và Trợ lý ảo** *(Mặt thật, sai người, giả mạo PAD, che phủ, nhiều mặt, ngoài vùng GPS; 3 nhánh Chatbot quy chế – tra cứu nối tiếp – tạo đơn nháp 2 pha)*
+  - **4.3.4 Thực nghiệm kiểm thử tải và đánh giá hiệu năng: Đồng bộ (Sync) và Bất đồng bộ (Async)** *(Thực nghiệm 10 & 20 VU trên Docker Compose, phát hiện & tối ưu nút thắt HikariCP, bảng & biểu đồ đối chứng 4 cấu hình `hinh-4-x-ket-qua-thuc-nghiem-sync-vs-async.png`)*
 - **Kết luận chương**
 
 ---

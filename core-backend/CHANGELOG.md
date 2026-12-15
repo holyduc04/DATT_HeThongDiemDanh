@@ -1,4 +1,32 @@
 
+2026-12-15 ; Fix & Feat - Quét bù quên Check-out khi khởi động (`AttendanceScheduler`) và lịch sử chấm công cá nhân theo tháng (`ReportController`)
+
+#### Mô tả:
+- `AttendanceScheduler.java`: bổ sung `@EventListener(ApplicationReadyEvent.class)` tự động quét bù chốt `FORGOT_CHECKOUT` cho mọi ca mở quá hạn của các ngày trước (giữ nguyên ca đêm hôm qua còn trong giờ ân hạn), đồng thời không loại trừ `ADMIN`/`EXECUTIVE` ở bước chốt quên Check-out.
+- `ReportController.java` (`GET /api/v1/reports/personal-history`): mở rộng lọc theo `month`/`year`, giới hạn cận dưới theo ngày bắt đầu tiếp nhận nhân sự (`employment_profiles.start_date`) và cận trên theo ngày nghỉ việc/hôm nay (không sinh ngày vắng mặt giả trước ngày tiếp nhận), sửa lỗi comparator trả về `0` khi gặp bản ghi `checkInTime == null`, và sinh đầy đủ các ngày trong khoảng hợp lệ (`ABSENT`, `NOT_CHECKED_IN`, `DAY_OFF`).
+
+---
+
+2026-12-15 ; Feat - Tách bảng cấu hình động `system_configs` khỏi `system_metadata` và nối `LocationService`
+
+#### Mô tả:
+- `V115__create_system_configs_table.sql`: tạo bảng `system_configs` độc lập cho cấu hình hành vi động (tách bạch khỏi `system_metadata`), khởi tạo nhóm `GEOFENCE_GPS` gồm `gps_check_required` (`BOOLEAN`, mặc định `true`), `gps_default_radius_meters` (`100.0`) và `gps_accuracy_tolerance_meters` (`50.0`).
+- Bổ sung `SystemConfig`, `SystemConfigRepository`, `SystemConfigService` (hỗ trợ đọc động theo kiểu dữ liệu + ghi `AuditLog` `UPDATE_SYSTEM_CONFIG`) và `SystemConfigController` (`/api/v1/system-configs`, yêu cầu quyền `system:config`).
+- `LocationService.java`: đọc trực tiếp `gps_check_required`, `gps_default_radius_meters`, `gps_accuracy_tolerance_meters` từ `SystemConfigService` thay vì phụ thuộc cứng vào biến `.env`.
+- `CloudinaryConfig.java`: xử lý an toàn khi `CLOUDINARY_URL` trống (`STORAGE_TYPE=minio`) bằng `ObjectUtils.asMap("cloud_name", "disabled")`, tránh SDK Cloudinary tự đọc env rỗng gây lỗi khởi động.
+
+---
+
+2026-12-15 ; Perf - Tách I/O tải ảnh MinIO và kích hoạt phát hành Outbox ra khỏi giao dịch DB trong `AttendanceIntakeService`
+
+#### Mô tả:
+- `core-backend/src/main/java/com/attendance/module/attendance/verification/AttendanceIntakeService.java`:
+  - Gỡ `@Transactional` khỏi toàn bộ phương thức `intake(...)` (trước đó giữ kết nối `HikariPool` trong suốt quá trình tải 3 khung hình lên MinIO, gây cạn pool `15` kết nối và phát sinh lỗi `HTTP 500` ở mức tải `>= 20 VU`).
+  - Bọc ngắn chỉ bước lưu `FaceVerificationJob` + `FaceVerificationMessage` (TX1) bằng `TransactionTemplate` (kèm tự động dọn ảnh tạm trên MinIO nếu TX1 lỗi) và đẩy `outboxPublisherJob.publishPendingMessages()` chạy bất đồng bộ trên Virtual Thread sau commit để không chặn luồng trả `202 Accepted`.
+  - Kết quả đo thực nghiệm (`scripts/testing/benchmark_face_sync_vs_async.py`): ở 20 VU, tỷ lệ lỗi `HTTP 500` giảm từ `30,0%` về `0,0%`, `p50` phản hồi API giảm từ `44,06 s` xuống `8,67 s` (1 worker) và `3,01 s` (3 workers, nhanh hơn `6,8 lần` so với Sync `20,53 s`), thông lượng E2E đạt `1,27 lượt/s` (+67% so với Sync `0,76 lượt/s`), sai lệch giờ chấm công giữ mức `0,00 s`.
+
+---
+
 2026-12-13 ; Feat - Audit trách nhiệm sửa `system_metadata`, liên kết Quy chế, tự đăng Thông báo và ưu tiên thông số thực tế cho Chatbot
 
 #### Mô tả:

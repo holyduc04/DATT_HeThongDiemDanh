@@ -12,12 +12,16 @@ import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.system.service.EmailService;
 import com.attendance.module.leave.service.WorkingDayService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.Date;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -36,6 +40,79 @@ public class AttendanceScheduler {
     private final AttendanceService attendanceService;
     private final com.attendance.module.schedule.repository.UserShiftScheduleRepository scheduleRepository;
 
+    /**
+     * Quét bù ngay khi ứng dụng khởi động xong để chốt mọi ca mở quá hạn từ các ngày trước
+     * (tránh treo ca cũ khi server/Docker tắt qua đêm hoặc qua cuối tuần).
+     */
+    @EventListener(ApplicationReadyEvent.class)
+    @Transactional
+    public void sweepOverdueForgotCheckoutsOnStartup() {
+        int closed = sweepOverdueForgotCheckouts(false);
+        if (closed > 0) {
+            System.out.println("=== [STARTUP SWEEP] Đã tự động chốt " + closed + " ca quên Check-out từ các ngày trước ===");
+        }
+    }
+
+    /**
+     * Quét và chốt FORGOT_CHECKOUT cho TẤT CẢ nhân sự (bao gồm cả Admin & Giám đốc) đang có ca mở quá hạn.
+     * @param includeTodayDayShifts true khi chạy cron 23:00 cuối ngày để chốt luôn ca ngày hôm nay.
+     */
+    @Transactional
+    public int sweepOverdueForgotCheckouts(boolean includeTodayDayShifts) {
+        LocalDate todayLocal = LocalDate.now();
+        LocalDateTime now = LocalDateTime.now();
+        Date today = Date.valueOf(todayLocal);
+        java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("dd/MM/yyyy");
+
+        List<User> allUsers = userRepository.findAll();
+        List<Attendance> toClose = new ArrayList<>();
+
+        for (User user : allUsers) {
+            Optional<Attendance> activeCheckIn = attendanceRepository.findActiveCheckInForCheckOut(user.getId());
+            if (activeCheckIn.isEmpty()) {
+                continue;
+            }
+            Attendance active = activeCheckIn.get();
+            if (active.getStatus() == AttendanceStatus.APPROVED_LEAVE || active.getDate() == null) {
+                continue;
+            }
+            LocalDate activeDate = active.getDate().toLocalDate();
+            Shift shift = active.getShift();
+            boolean isOvernight = shift != null && shift.getStartTime() != null && shift.getEndTime() != null
+                    && shift.getEndTime().isBefore(shift.getStartTime());
+
+            if (activeDate.equals(todayLocal)) {
+                // Trong ngày hôm nay: chỉ chốt ca ngày khi chạy cron cuối ngày (23:00), luôn bỏ qua ca đêm đang chạy
+                if (!includeTodayDayShifts || isOvernight) {
+                    continue;
+                }
+            } else if (activeDate.equals(todayLocal.minusDays(1)) && isOvernight) {
+                // Ca đêm bắt đầu từ hôm qua: chỉ chốt nếu đã quá giờ kết thúc ca đêm + 2 giờ ân hạn
+                LocalDateTime overnightCutoff = LocalDateTime.of(todayLocal, shift.getEndTime()).plusHours(2);
+                if (now.isBefore(overnightCutoff)) {
+                    continue;
+                }
+            } else if (activeDate.isAfter(todayLocal)) {
+                continue;
+            }
+
+            active.setStatus(AttendanceStatus.FORGOT_CHECKOUT);
+            active.setNote("Hệ thống tự động chốt ca do nhân viên quên Check-out cuối ca.");
+            toClose.add(active);
+
+            try {
+                emailService.sendForgotCheckOutEmail(user.getEmail(), user.getFullName(), sdf.format(active.getDate()));
+            } catch (Exception e) {
+                System.out.println("-> [LỖI MAIL] Đã chốt QUÊN CHECK-OUT nhưng lỗi gửi email: " + user.getFullName());
+            }
+        }
+
+        if (!toClose.isEmpty()) {
+            attendanceRepository.saveAll(toClose);
+        }
+        return toClose.size();
+    }
+
     // Tự động quét vào lúc 23:00 hàng ngày
     @Scheduled(cron = "${attendance.scheduler.cron:0 0 23 * * *}")
     @Transactional
@@ -45,7 +122,8 @@ public class AttendanceScheduler {
         LocalDate todayLocalDate = LocalDate.now();
 
         if (!workingDayService.isWorkingDay(todayLocalDate)) {
-            System.out.println("-> Hôm nay là ngày nghỉ, bỏ qua chốt công.");
+            int closed = sweepOverdueForgotCheckouts(true);
+            System.out.println("-> Hôm nay là ngày nghỉ, bỏ qua sinh vắng mặt; đã chốt " + closed + " ca quên Check-out.");
             System.out.println("=== [CRON JOB] KẾT THÚC QUÉT DỮ LIỆU ===\n");
             return;
         }
@@ -61,7 +139,7 @@ public class AttendanceScheduler {
         String dateStr = sdf.format(today);
 
         for (User user : allUsers) {
-            // Bỏ qua Quản trị viên, Ban Lãnh Đạo và những nhân viên đã nghỉ việc (INACTIVE)
+            // Chỉ bỏ qua Quản trị viên, Ban Lãnh Đạo và nhân sự nghỉ việc ở bước tự sinh ABSENT
             UserRole role = UserRole.fromValue(user.getRole());
             if (role == UserRole.ADMIN || role == UserRole.EXECUTIVE
                     || user.getStatus() != AccountStatus.ACTIVE) {
@@ -85,46 +163,16 @@ public class AttendanceScheduler {
                     }
                 }
             }
-
-            // =======================================================
-            // XỬ LÝ QUÊN CHECK-OUT
-            // =======================================================
-            // Lấy ca đang mở (có thể là hôm nay của ca ngày, hoặc hôm qua của ca đêm)
-            Optional<Attendance> activeCheckIn = attendanceRepository.findActiveCheckInForCheckOut(user.getId());
-            if (activeCheckIn.isPresent()) {
-                Attendance active = activeCheckIn.get();
-                // Nếu ca mở là của hôm nay VÀ là ca đêm -> Chưa hết ca, bỏ qua
-                if (active.getDate().equals(today) && active.getShift() != null
-                        && active.getShift().getEndTime().isBefore(active.getShift().getStartTime())) {
-                    continue;
-                }
-
-                // Nếu không phải ca phép thì chốt Quên Check-out
-                if (active.getStatus() != com.attendance.enums.AttendanceStatus.APPROVED_LEAVE) {
-                    active.setStatus(com.attendance.enums.AttendanceStatus.FORGOT_CHECKOUT);
-                    active.setNote("Hệ thống tự động chốt ca do nhân viên quên Check-out cuối ca.");
-                    recordsToSave.add(active);
-
-                    try {
-                        emailService.sendForgotCheckOutEmail(user.getEmail(), user.getFullName(), sdf.format(active.getDate()));
-                        System.out.println("-> [QUÊN CHECK-OUT] Đã chốt và gửi Email nhắc nhở cho: "
-                                + user.getFullName() + " [" + user.getEmployeeCode() + "]");
-                    } catch (Exception e) {
-                        System.out.println("-> [LỖI MAIL] Đã chốt QUÊN CHECK-OUT nhưng lỗi gửi email: " + user.getFullName());
-                    }
-                }
-            }
         }
 
-        // Thực thi cập nhật/thêm mới đồng loạt xuống Database đúng 1 lần duy nhất
+        // Thực thi cập nhật/thêm mới đồng loạt xuống Database
         if (!recordsToSave.isEmpty()) {
             attendanceRepository.saveAll(recordsToSave);
-            System.out
-                    .println("\n-> Đã xử lý và đồng bộ thành công " + recordsToSave.size() + " bản ghi vào hệ thống.");
-        } else {
-            System.out.println("\n-> Tuyệt vời! Hôm nay không có nhân sự nào vi phạm quy trình điểm danh.");
         }
 
+        // Chốt QUÊN CHECK-OUT cho TẤT CẢ nhân sự (không loại trừ ADMIN / EXECUTIVE)
+        int closedForgot = sweepOverdueForgotCheckouts(true);
+        System.out.println("\n-> Đã sinh " + recordsToSave.size() + " bản ghi vắng mặt và chốt " + closedForgot + " ca quên Check-out.");
         System.out.println("=== [CRON JOB] KẾT THÚC QUÉT DỮ LIỆU THÀNH CÔNG ===\n");
     }
 }

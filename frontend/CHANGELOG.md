@@ -1,4 +1,29 @@
 
+2026-12-15 ; Feat - Đưa luồng chờ xác thực khuôn mặt Async ra chạy nền kèm thông báo tức thì (`FaceCamera.jsx` & `verificationMonitor.js`)
+
+#### Mô tả:
+- `frontend/src/utils/verificationMonitor.js`: tạo bộ theo dõi xác thực bất đồng bộ chạy nền độc lập (WebSocket STOMP + polling dự phòng), tự động bắn thông báo tiếp nhận ngay khi có `202 Accepted` kèm giờ chốt `capturedAt`, và đẩy thông báo kết quả cuối cùng (thành công / lỗi) kể cả khi người dùng đã chuyển trang.
+- `frontend/src/components/camera/FaceCamera.jsx`: đóng modal và tắt camera ngay sau khi nhận `202 Accepted` thay vì khóa người dùng ngồi nhìn vòng xoay loading.
+
+---
+
+2026-12-15 ; Feat - Nâng cấp màn hình Lịch sử chấm công cá nhân theo tháng/năm và hiển thị ngày không chấm công
+
+#### Mô tả:
+- `frontend/src/utils/displayLabels.js`: bổ sung nhãn tiếng Việt cho `DAY_OFF` (`Ngày nghỉ`) và `NOT_CHECKED_IN` (`Chưa chấm công`).
+- `frontend/src/api/reportApi.js`: cho phép truyền tham số `{ month, year }` vào `getPersonalHistory`.
+- `frontend/src/pages/employee/EmployeeAttendanceHistory.jsx`: bổ sung bộ chọn Tháng/Năm giới hạn từ ngày tiếp nhận nhân sự (`employmentStartDate`) tới tháng hiện tại (khóa nút Tháng trước ở tháng tiếp nhận), 4 thẻ tóm tắt tháng, bộ lọc ẩn/hiện ngày nghỉ cuối tuần và hiển thị đầy đủ các ngày trong tháng gồm cả ngày vắng mặt/không chấm công cùng cột Ca làm việc.
+
+---
+
+2026-12-15 ; Feat - Bổ sung giao diện Cấu hình động hệ thống (`/api/v1/system-configs`) trên `ManageMetadata.jsx`
+
+#### Mô tả:
+- `frontend/src/api/systemConfigApi.js`: thêm client gọi `GET /api/v1/system-configs` và `PUT /api/v1/system-configs/{key}`.
+- `frontend/src/pages/admin/ManageMetadata.jsx`: bổ sung khối **Cấu hình động hệ thống** tách bạch khỏi danh sách `system_metadata`, hỗ trợ gạt công tắc `Switch` (bật/tắt tức thì `gps_check_required`) và chỉnh ô số (`gps_default_radius_meters`, `gps_accuracy_tolerance_meters`) lưu trực tiếp vào bảng `system_configs`.
+
+---
+
 2026-12-13 ; Fix - Chuẩn hóa nhãn thông báo, tách nút Làm bù / Hoán đổi và đồng bộ hệ màu modal `EmployeePolicies.jsx`
 
 #### Mô tả:

@@ -15,10 +15,11 @@ from werkzeug.exceptions import RequestEntityTooLarge
 from detector import detect_faces, get_scrfd_detector
 from liveness import laplacian_variance, occlusion_scores, predict_live
 from embedder import FACE_VECTOR_DIMENSION, create_embedder
+import config as ai_config
 
 
-MAX_IMAGE_BYTES = int(os.getenv("AI_SERVICE_MAX_IMAGE_BYTES", str(4 * 1024 * 1024)))
-IS_PRODUCTION = os.getenv("FLASK_ENV", "").lower() == "production"
+MAX_IMAGE_BYTES = ai_config.MAX_IMAGE_BYTES
+IS_PRODUCTION = os.getenv("FLASK_ENV", "production").lower() == "production"
 ALLOW_DEFAULT_KEY = os.getenv("AI_SERVICE_ALLOW_DEFAULT_KEY", "false").lower() == "true"
 API_KEY = os.getenv("AI_SERVICE_API_KEY")
 if not API_KEY:
@@ -28,13 +29,11 @@ if not API_KEY:
 # Chế độ test verify độc lập (không cần camera/detect): bật qua env AI_TEST_MODE=true.
 # CHỈ dùng dev/test — production luôn để false (mặc định) để route test trả 404.
 TEST_MODE = os.getenv("AI_TEST_MODE", "false").lower() == "true"
-# Ngưỡng che mặt (case C8): tỉ lệ mất texture vùng miệng/mắt so với vùng còn lại.
-# 0.60 chốt từ dữ liệu thật 2026-09-12: mặt thường 0.00-0.29, mask thật 0.7991.
-OCCLUSION_THRESHOLD = float(os.getenv("AI_OCCLUSION_THRESHOLD", "0.60"))
+OCCLUSION_THRESHOLD = ai_config.OCCLUSION_THRESHOLD
 
 
 logging.basicConfig(
-    level=os.getenv("AI_SERVICE_LOG_LEVEL", "INFO"),
+    level=ai_config.LOG_LEVEL,
     format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
 )
 logger = logging.getLogger("ai-face-service")
