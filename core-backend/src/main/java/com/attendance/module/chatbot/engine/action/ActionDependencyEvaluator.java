@@ -373,7 +373,7 @@ public class ActionDependencyEvaluator {
             }
         }
         primaryAvailableDays = availableByYear.values().stream().mapToLong(Long::longValue).sum();
-        String recommendedType = outOfBalance ? "Nghỉ không hưởng lương" : "Nghỉ phép năm";
+        String recommendedType = "Đơn xin nghỉ phép";
 
         // 4. Thời hạn báo trước theo ngày làm việc thực tế sớm nhất (Case 11)
         LocalDate earliestDate = !effectiveSegments.isEmpty()

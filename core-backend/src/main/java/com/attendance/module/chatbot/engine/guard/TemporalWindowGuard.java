@@ -27,7 +27,6 @@ public class TemporalWindowGuard implements ActionGuard {
     @Override
     public boolean supports(ActionType actionType) {
         return actionType == ActionType.CREATE_LEAVE_REQUEST
-                || actionType == ActionType.BOOK_APPOINTMENT_REQUEST
                 || actionType == ActionType.CREATE_SHIFT_CHANGE_REQUEST;
     }
 
@@ -54,34 +53,7 @@ public class TemporalWindowGuard implements ActionGuard {
             }
         }
 
-        // 2. Kiểm tra lịch hẹn làm việc
-        if (actionType == ActionType.BOOK_APPOINTMENT_REQUEST) {
-            String apptDateStr = (String) payload.get("appointmentDate");
-            String startTimeStr = (String) payload.get("startTime");
-
-            if (apptDateStr != null) {
-                try {
-                    LocalDate apptDate = LocalDate.parse(apptDateStr);
-                    if (apptDate.isBefore(today)) {
-                        return GuardResult.fatal("PAST_APPOINTMENT",
-                                "Không thể đặt lịch hẹn cho một ngày trong quá khứ (" + apptDate + ").");
-                    }
-                    if (apptDate.isEqual(today) && startTimeStr != null) {
-                        try {
-                            LocalTime startTime = LocalTime.parse(startTimeStr);
-                            if (startTime.isBefore(LocalTime.now().plusMinutes(15))) {
-                                return GuardResult.fatal("TOO_SOON_APPOINTMENT",
-                                        "Lịch hẹn trong ngày cần được đặt trước tối thiểu 15 phút.");
-                            }
-                        } catch (Exception ignored) {
-                        }
-                    }
-                } catch (Exception ignored) {
-                }
-            }
-        }
-
-        // 3. Kiểm tra đổi ca
+        // 2. Kiểm tra đổi ca
         if (actionType == ActionType.CREATE_SHIFT_CHANGE_REQUEST) {
             String sourceDateStr = (String) payload.get("sourceDate");
             if (sourceDateStr != null) {

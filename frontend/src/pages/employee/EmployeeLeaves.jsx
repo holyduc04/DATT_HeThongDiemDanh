@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { Modal, Form, Input, Select, DatePicker, Upload, App, Tabs, Tooltip, Alert, Checkbox } from 'antd';
 import dayjs from 'dayjs';
-import { getLeavePayPolicyLabel, getRequestKindLabel, getRequestStatusLabel, getLeavePayTypeLabel } from '../../utils/displayLabels';
+import { getRequestKindLabel, getRequestStatusLabel, getLeavePayTypeLabel } from '../../utils/displayLabels';
 import { UI_MESSAGES } from '../../utils/uiMessages';
 import { useAuth } from '../../context/AuthContext';
 
@@ -482,7 +482,7 @@ export const EmployeeLeaves = () => {
         <div>
           <h2 className="text-xl font-bold text-slate-800">Quản Lý Đơn Từ Cá Nhân</h2>
           <p className="text-xs text-slate-500 mt-1">
-            Theo dõi và nộp đơn nghỉ phép, nghỉ không hưởng lương, làm thêm giờ, đổi ca và giải trình giờ công.
+            Theo dõi và nộp đơn nghỉ phép, làm thêm giờ, đổi ca và giải trình giờ công.
           </p>
         </div>
 
@@ -546,18 +546,19 @@ export const EmployeeLeaves = () => {
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase tracking-wider text-[11px] font-semibold">
                         <th className="w-[15%] py-3 px-2 sm:px-3 whitespace-nowrap">Yêu cầu</th>
-                        <th className="w-[14%] py-3 px-2 sm:px-3 whitespace-nowrap">Từ ngày</th>
-                        <th className="w-[14%] py-3 px-2 sm:px-3 whitespace-nowrap">Đến ngày</th>
-                        <th className="w-[27%] py-3 px-2 sm:px-3 whitespace-nowrap">Lý do</th>
-                        <th className="w-[12%] py-3 px-2 sm:px-3 text-center whitespace-nowrap">File đính kèm</th>
-                        <th className="w-[8%] py-3 px-2 sm:px-3 text-center whitespace-nowrap">Trạng thái</th>
-                        <th className="w-[10%] py-3 px-2 sm:px-3 text-right whitespace-nowrap">Ngày gửi</th>
+                        <th className="w-[11%] py-3 px-2 sm:px-3 whitespace-nowrap">Từ ngày</th>
+                        <th className="w-[11%] py-3 px-2 sm:px-3 whitespace-nowrap">Đến ngày</th>
+                        <th className="w-[23%] py-3 px-2 sm:px-3 whitespace-nowrap">Lý do</th>
+                        <th className="w-[10%] py-3 px-2 sm:px-3 text-center whitespace-nowrap">File đính kèm</th>
+                        <th className="w-[10%] py-3 px-2 sm:px-3 text-center whitespace-nowrap">Trạng thái</th>
+                        <th className="w-[10%] py-3 px-2 sm:px-3 text-center whitespace-nowrap">Ngày gửi</th>
+                        <th className="w-[10%] py-3 px-2 sm:px-3 text-right whitespace-nowrap">Thao tác</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {loading && leaves.length === 0 ? (
                         <tr>
-                          <td colSpan={7} className="py-6 text-center text-slate-400">
+                          <td colSpan={8} className="py-6 text-center text-slate-400">
                             <span className="inline-flex items-center gap-2">
                               <RefreshCw size={14} className="animate-spin" /> Đang tải đơn của bạn...
                             </span>
@@ -565,20 +566,20 @@ export const EmployeeLeaves = () => {
                         </tr>
                       ) : leaves.length === 0 ? (
                         <tr>
-                          <td colSpan={7} className="py-6 text-center text-slate-400">
+                          <td colSpan={8} className="py-6 text-center text-slate-400">
                             {loadError ? 'Không tải được danh sách đơn. Vui lòng thử lại.' : 'Bạn chưa nộp đơn nghỉ hoặc làm thêm giờ nào.'}
                           </td>
                         </tr>
                       ) : (
-                        leaves.map((l) => (
+                        leaves.map((l) => {
+                          const canCancelRow = canCancelLeave && ['PENDING', 'APPROVED'].includes(l.status);
+                          const needsUnpaidConfirmRow = l.status === 'PENDING' && l.unpaidDays > 0
+                            && ((l.payPolicy === 'NGHI_PHEP' && !l.acceptUnpaidExcess)
+                              || (l.payPolicy === 'NGHI_KHONG_LUONG' && !l.acceptUnpaidLeave));
+                          return (
                           <tr key={l.id} className="hover:bg-slate-50/80 transition">
                             <td className="py-3 px-2 sm:px-3 whitespace-nowrap font-medium text-slate-800">
                               <span className="text-blue-600">{getRequestKindLabel(l.requestKind || (l.type === 'OT' ? 'OVERTIME' : 'LEAVE'))}</span>
-                              {(l.requestKind !== 'OVERTIME' && l.type !== 'OT') && (
-                                <div className="mt-1 text-slate-600">
-                                  {getLeavePayPolicyLabel(l.payPolicy || l.type)}
-                                </div>
-                              )}
                               {l.requestKind === 'OVERTIME' && l.otStartAt && l.otEndAt && <div className="mt-1 text-slate-500">{dayjs(l.otStartAt).format('HH:mm')}–{dayjs(l.otEndAt).format('HH:mm')}</div>}
                               {formatLeaveDayBreakdown(l) && (
                                 <Tooltip
@@ -619,13 +620,39 @@ export const EmployeeLeaves = () => {
                               {getStatusBadge(l.status)}
                               {l.rejectionReason && <div className="mt-1 max-w-[180px] text-rose-700" title={l.rejectionReason}>{l.rejectionReason}</div>}
                             </td>
-                            <td className="py-3 px-2 sm:px-3 text-slate-400 font-mono text-right whitespace-nowrap">
+                            <td className="py-3 px-2 sm:px-3 text-slate-500 font-mono text-center whitespace-nowrap">
                               {l.createdAt ? l.createdAt.substring(0, 10) : '—'}
-                               {canCancelLeave && ['PENDING', 'APPROVED'].includes(l.status) && <div><button type="button" disabled={submitting} onClick={() => { setCancelLeaveItem(l); setCancelReason(''); }} className="mt-1 font-sans text-xs text-rose-700 underline disabled:opacity-50">{l.status === 'APPROVED' ? 'Hủy đơn đã duyệt' : 'Rút đơn'}</button></div>}
-                               {l.status === 'PENDING' && l.unpaidDays > 0 && ((l.payPolicy === 'NGHI_PHEP' && !l.acceptUnpaidExcess) || (l.payPolicy === 'NGHI_KHONG_LUONG' && !l.acceptUnpaidLeave)) && <div><button type="button" disabled={submitting} onClick={() => confirmUnpaidLeave(l)} className="mt-1 font-sans text-xs text-amber-700 underline disabled:opacity-50">Xác nhận phần không lương</button></div>}
+                            </td>
+                            <td className="py-3 px-2 sm:px-3 text-right whitespace-nowrap">
+                              <div className="flex flex-wrap justify-end items-center gap-1.5">
+                                {needsUnpaidConfirmRow && (
+                                  <button
+                                    type="button"
+                                    disabled={submitting}
+                                    onClick={() => confirmUnpaidLeave(l)}
+                                    className="rounded-lg border border-amber-300 px-2 py-1 text-xs font-medium text-amber-700 hover:bg-amber-50 disabled:opacity-50"
+                                  >
+                                    Xác nhận không lương
+                                  </button>
+                                )}
+                                {canCancelRow && (
+                                  <button
+                                    type="button"
+                                    disabled={submitting}
+                                    onClick={() => { setCancelLeaveItem(l); setCancelReason(''); }}
+                                    className="rounded-lg border border-rose-300 px-2 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                                  >
+                                    {l.status === 'APPROVED' ? 'Hủy đơn' : 'Rút đơn'}
+                                  </button>
+                                )}
+                                {!canCancelRow && !needsUnpaidConfirmRow && (
+                                  <span className="text-slate-300">—</span>
+                                )}
+                              </div>
                             </td>
                           </tr>
-                        ))
+                          );
+                        })
                       )}
                     </tbody>
                   </table>

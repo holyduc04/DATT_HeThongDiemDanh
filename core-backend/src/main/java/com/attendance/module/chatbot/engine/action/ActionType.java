@@ -5,11 +5,10 @@ package com.attendance.module.chatbot.engine.action;
  */
 public enum ActionType {
     CREATE_LEAVE_REQUEST("Tạo đơn xin nghỉ phép"),
-    CREATE_ATTENDANCE_EXPLANATION("Tạo đơn giải trình chấm công"),
+    CREATE_OVERTIME_REQUEST("Đăng ký làm thêm giờ (OT)"),
     CREATE_SHIFT_CHANGE_REQUEST("Tạo yêu cầu đổi ca làm việc"),
-    CREATE_PAYROLL_ADJUSTMENT_REQUEST("Tạo đơn đề nghị điều chỉnh lương"),
-    BOOK_APPOINTMENT_REQUEST("Đặt lịch hẹn làm việc"),
-    ACTIVATE_POLICY_REQUEST("Kích hoạt quy chế có hiệu lực"),
+    CREATE_ATTENDANCE_EXPLANATION("Tạo đơn giải trình chấm công"),
+    CREATE_SALARY_ADVANCE_REQUEST("Đề nghị tạm ứng lương"),
     CANCEL_SUBMITTED_REQUEST("Thu hồi đơn đã gửi");
 
     private final String title;

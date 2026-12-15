@@ -36,8 +36,7 @@ public class EntityEligibilityGuard implements ActionGuard {
 
     @Override
     public boolean supports(ActionType actionType) {
-        return actionType == ActionType.BOOK_APPOINTMENT_REQUEST
-                || actionType == ActionType.CREATE_SHIFT_CHANGE_REQUEST;
+        return actionType == ActionType.CREATE_SHIFT_CHANGE_REQUEST;
     }
 
     @Override
@@ -46,40 +45,7 @@ public class EntityEligibilityGuard implements ActionGuard {
             return GuardResult.passed();
         }
 
-        // 1. Kiểm tra đối tượng cho tác vụ Đặt lịch hẹn
-        if (actionType == ActionType.BOOK_APPOINTMENT_REQUEST) {
-            String targetPersonName = (String) payload.get("targetPersonName");
-            if (targetPersonName != null && !targetPersonName.isBlank()) {
-                // Kiểm tra tự hẹn với chính mình
-                if (user.getFullName() != null && user.getFullName().equalsIgnoreCase(targetPersonName)) {
-                    return GuardResult.fatal("SELF_APPOINTMENT_PROHIBITED",
-                            "Bạn không thể đặt lịch hẹn làm việc với chính bản thân mình.");
-                }
-
-                // Tra cứu danh bạ nội bộ nếu UserRepository khả dụng
-                if (userRepository != null) {
-                    try {
-                        List<User> matches = userRepository.findByFullNameContainingIgnoreCase(targetPersonName);
-                        if (matches.isEmpty()) {
-                            return GuardResult.warning("PERSON_NOT_FOUND_IN_DIRECTORY",
-                                    "Hệ thống không tìm thấy nhân sự nào có tên [" + targetPersonName + "] trong danh bạ nội bộ. Bạn có muốn chọn từ danh bạ không?");
-                        } else if (matches.size() > 1) {
-                            List<String> candidateNames = matches.stream()
-                                    .map(u -> u.getFullName() + " (" + u.getEmail() + ")")
-                                    .toList();
-                            GuardResult warn = GuardResult.warning("AMBIGUOUS_PERSON_NAME",
-                                    "Có " + matches.size() + " nhân sự trùng tên [" + targetPersonName + "]. Vui lòng chọn chính xác người bạn muốn hẹn.");
-                            warn.setDetails(candidateNames);
-                            return warn;
-                        }
-                    } catch (Exception e) {
-                        log.warn("Lỗi tra cứu danh bạ nội bộ cho người hẹn {}: {}", targetPersonName, e.getMessage());
-                    }
-                }
-            }
-        }
-
-        // 2. Kiểm tra đối tượng cho tác vụ Đổi ca
+        // Kiểm tra đối tượng cho tác vụ Đổi ca
         if (actionType == ActionType.CREATE_SHIFT_CHANGE_REQUEST) {
             String peerUserName = (String) payload.get("peerUserName");
             if (peerUserName != null && user.getFullName() != null && user.getFullName().equalsIgnoreCase(peerUserName)) {

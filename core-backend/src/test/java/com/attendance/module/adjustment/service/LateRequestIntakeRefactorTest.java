@@ -82,8 +82,8 @@ class LateRequestIntakeRefactorTest {
     }
 
     @Test
-    @DisplayName("executeJobAsync cho BOOK_APPOINTMENT_REQUEST giữ resultRequestId = null để bảo toàn FK")
-    void bookAppointmentJobKeepsResultRequestIdNull() {
+    @DisplayName("executeJobAsync cho tác vụ không có ActionExecutionPort từ chối mô phỏng và đánh dấu RETRY_PENDING")
+    void unsupportedActionJobIsRejectedInsteadOfMocked() {
         ChatbotActionJobRepository jobRepository = mock(ChatbotActionJobRepository.class);
         UserRepository userRepository = mock(UserRepository.class);
         EmployeeRequestRepository employeeRequestRepository = mock(EmployeeRequestRepository.class);
@@ -96,11 +96,13 @@ class LateRequestIntakeRefactorTest {
 
         ChatbotActionJob job = ChatbotActionJob.builder()
                 .id(99L)
-                .trackingId("trk-appt")
+                .trackingId("trk-unsupported")
                 .userId(7L)
-                .actionType("BOOK_APPOINTMENT_REQUEST")
+                .actionType("UNKNOWN_ACTION")
                 .payload("{}")
                 .status("PENDING")
+                .retryCount(0)
+                .maxRetries(3)
                 .build();
 
         when(jobRepository.findById(99L)).thenReturn(Optional.of(job));
@@ -108,8 +110,9 @@ class LateRequestIntakeRefactorTest {
 
         worker.executeJobAsync(99L);
 
-        assertThat(job.getStatus()).isEqualTo("COMPLETED");
+        assertThat(job.getStatus()).isEqualTo("RETRY_PENDING");
         assertThat(job.getResultRequestId()).isNull();
         assertThat(job.getResultId()).isNull();
+        assertThat(job.getErrorMessage()).contains("chưa hỗ trợ");
     }
 }

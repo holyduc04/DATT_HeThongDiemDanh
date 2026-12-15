@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import { App as AntdApp, Tabs, Modal, Input, Select, Form, Tooltip, Pagination } from 'antd';
 import dayjs from 'dayjs';
-import { getLeavePayPolicyLabel, getLeavePayTypeLabel, getRequestKindLabel, getRequestStatusLabel, LEAVE_PAY_POLICY_OPTIONS, REQUEST_STATUS } from '../../utils/displayLabels';
+import { getLeavePayTypeLabel, getRequestKindLabel, getRequestStatusLabel, LEAVE_PAY_POLICY_OPTIONS, REQUEST_STATUS } from '../../utils/displayLabels';
 
 const formatLeaveDayBreakdown = (leave) => {
   const parts = [];
@@ -305,11 +305,6 @@ export const ManageLeaves = () => {
                             </td>
                             <td className="py-3 px-2 sm:px-3 whitespace-nowrap font-medium">
                               <span className="text-blue-600">{getRequestKindLabel(l.requestKind || (l.type === 'OT' ? 'OVERTIME' : 'LEAVE'))}</span>
-                              {(l.requestKind !== 'OVERTIME' && l.type !== 'OT') && (
-                                <div className="text-[11px] text-slate-600">
-                                  {getLeavePayPolicyLabel(l.payPolicy || l.type)}
-                                </div>
-                              )}
                               {formatLeaveDayBreakdown(l) && (
                                 <Tooltip
                                   title={Array.isArray(l.days) && l.days.length > 0 ? (

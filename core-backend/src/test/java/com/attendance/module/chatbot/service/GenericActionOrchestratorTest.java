@@ -23,6 +23,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -53,12 +54,12 @@ class GenericActionOrchestratorTest {
         ActionContract customContract = new ActionContract() {
             @Override
             public ActionType getActionType() {
-                return ActionType.ACTIVATE_POLICY_REQUEST;
+                return ActionType.CREATE_SALARY_ADVANCE_REQUEST;
             }
 
             @Override
             public String getTitle() {
-                return "Kích hoạt quy chế mới";
+                return "Đơn đề nghị tạm ứng lương";
             }
 
             @Override
@@ -68,7 +69,7 @@ class GenericActionOrchestratorTest {
 
             @Override
             public List<SlotDefinition> getSlotDefinitions() {
-                return List.of(SlotDefinition.required("policyCode", "Mã văn bản quy chế", SlotDefinition.SlotDataType.TEXT, "Mã quy chế cần kích hoạt"));
+                return List.of(SlotDefinition.required("policyCode", "Mã văn bản", SlotDefinition.SlotDataType.TEXT, "Mã yêu cầu"));
             }
         };
 
@@ -111,8 +112,14 @@ class GenericActionOrchestratorTest {
         assertNull(turn1.get().getActionDraft());
         assertEquals(DialogueState.COLLECTING_SLOTS, memory.getOrCreateDialogueSession(42L).getState());
 
-        // Lượt 2: bổ sung ngày và ca -> tự động gộp và sinh ActionDraft kèm displayFields
-        Optional<ChatResponse> turn2 = orchestrator.orchestrate("ngày 18/11 ca sáng", testUser, null);
+        // Lượt 2: bổ sung ngày, ca và lý do -> tự động gộp và sinh ActionDraft kèm displayFields
+        Optional<ChatResponse> turn2 = orchestrator.orchestrateStructured(
+                "CREATE_SHIFT_CHANGE_REQUEST",
+                null,
+                Map.of("targetDate", "2026-11-18", "requestedShift", "Ca sáng", "reason", "Bận việc gia đình buổi chiều"),
+                "ngày 18/11 ca sáng vì bận việc gia đình",
+                testUser,
+                null);
         assertTrue(turn2.isPresent());
         assertNotNull(turn2.get().getActionDraft());
         assertEquals("CREATE_SHIFT_CHANGE_REQUEST", turn2.get().getActionDraft().getActionType());
@@ -133,7 +140,13 @@ class GenericActionOrchestratorTest {
                         .formattedAdvisoryText("Ngày 20/11 bạn không có ca làm việc nào được phân bổ.")
                         .build());
 
-        Optional<ChatResponse> res = orchestrator.orchestrate("tôi muốn xin nghỉ ngày 20/11", testUser, null);
+        Optional<ChatResponse> res = orchestrator.orchestrateStructured(
+                "CREATE_LEAVE_REQUEST",
+                null,
+                Map.of("startDate", d.toString(), "endDate", d.toString(), "reason", "Việc gia đình"),
+                "tôi muốn xin nghỉ ngày 20/11 vì việc gia đình",
+                testUser,
+                null);
 
         assertTrue(res.isPresent());
         assertNull(res.get().getActionDraft());
@@ -157,23 +170,22 @@ class GenericActionOrchestratorTest {
     @DisplayName("5. Tính tổng quát: Contract mới bất kỳ hoạt động qua LLM NLU mà không cần sửa code Orchestrator")
     void shouldHandleArbitraryNewContractViaSchemaWithoutCodeChanges() {
         when(chatClient.isAvailable()).thenReturn(true);
-        // Lượt 1: LLM nhận diện đúng ACTIVATE_POLICY_REQUEST nhưng thiếu slot policyCode
-        when(chatClient.generateResponse(contains("Structured NLU"), contains("kích hoạt quy chế")))
-                .thenReturn("{\"turnIntent\":\"START_OR_CONTINUE_ACTION\",\"actionType\":\"ACTIVATE_POLICY_REQUEST\",\"extractedSlots\":{}}");
+        when(chatClient.generateResponse(contains("Structured NLU"), contains("tạm ứng")))
+                .thenReturn("{\"turnIntent\":\"START_OR_CONTINUE_ACTION\",\"actionType\":\"CREATE_SALARY_ADVANCE_REQUEST\",\"extractedSlots\":{}}");
 
-        Optional<ChatResponse> turn1 = orchestrator.orchestrate("tôi muốn kích hoạt quy chế mới", testUser, null);
+        Optional<ChatResponse> turn1 = orchestrator.orchestrate("tôi muốn tạm ứng", testUser, null);
         assertTrue(turn1.isPresent());
         assertNull(turn1.get().getActionDraft());
         assertEquals(DialogueState.COLLECTING_SLOTS, memory.getOrCreateDialogueSession(42L).getState());
 
         // Lượt 2: LLM trích xuất slot policyCode -> Orchestrator tự động chuyển DRAFT_PROPOSED
         when(chatClient.generateResponse(contains("Structured NLU"), contains("QC-2026-01")))
-                .thenReturn("{\"turnIntent\":\"START_OR_CONTINUE_ACTION\",\"actionType\":\"ACTIVATE_POLICY_REQUEST\",\"extractedSlots\":{\"policyCode\":\"QC-2026-01\"}}");
+                .thenReturn("{\"turnIntent\":\"START_OR_CONTINUE_ACTION\",\"actionType\":\"CREATE_SALARY_ADVANCE_REQUEST\",\"extractedSlots\":{\"policyCode\":\"QC-2026-01\"}}");
 
         Optional<ChatResponse> turn2 = orchestrator.orchestrate("mã QC-2026-01", testUser, null);
         assertTrue(turn2.isPresent());
         assertNotNull(turn2.get().getActionDraft());
-        assertEquals("ACTIVATE_POLICY_REQUEST", turn2.get().getActionDraft().getActionType());
+        assertEquals("CREATE_SALARY_ADVANCE_REQUEST", turn2.get().getActionDraft().getActionType());
         assertEquals("QC-2026-01", turn2.get().getActionDraft().getPayload().get("policyCode"));
         assertEquals(DialogueState.DRAFT_PROPOSED, memory.getOrCreateDialogueSession(42L).getState());
     }

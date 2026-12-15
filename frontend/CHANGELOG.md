@@ -1,4 +1,25 @@
 
+2026-12-15 ; Fix & UI - Tách cột Thao tác và bỏ nhãn "Nghỉ không hưởng lương" thừa trên màn hình đơn từ (`EmployeeLeaves.jsx`, `ManageLeaves.jsx`)
+
+#### Mô tả:
+- `frontend/src/pages/employee/EmployeeLeaves.jsx`:
+  - Sửa phụ đề trang bỏ cụm "nghỉ không hưởng lương" và bỏ dòng nhãn phụ loại nghỉ dưới "Đơn xin nghỉ" (chỉ giữ chi tiết phân bổ ngày phép / ngày vượt quỹ).
+  - Bổ sung cột **Thao tác** riêng bên phải cột **Ngày gửi** để đặt các nút `Rút đơn` / `Hủy đơn` và `Xác nhận không lương`, không nhét chung vào cột ngày gửi.
+- `frontend/src/pages/admin/ManageLeaves.jsx`: bỏ dòng nhãn phụ loại nghỉ dưới "Đơn xin nghỉ" để đồng bộ mô hình 1 loại đơn xin nghỉ duy nhất.
+
+---
+
+2026-12-15 ; UI - Thiết kế lại bố cục trang Thêm mới nhân viên gọn gàng, cân đối và đồng bộ (`AddUser.jsx`)
+
+#### Mô tả:
+- `frontend/src/pages/admin/AddUser.jsx`:
+  - Sắp xếp lại bố cục 2 cột `8/4` với `items-start` và cột Face ID `sticky`, loại bỏ khoảng trắng kéo dài bất cân xứng ở cột phải và bỏ card header lặp tiêu đề topbar.
+  - Chuẩn hóa toàn bộ trường nhập liệu dùng chung `Form size="large"` và ép `style={{ width: '100%' }}` cho `InputNumber` / `DatePicker` (kèm đơn vị `ngày`, `VNĐ`), khắc phục lỗi ô nhập số bị co ngắn và nhãn nhảy dòng lệch hàng.
+  - Thu gọn mục **Phép năm & Lương ban đầu (Tùy chọn)** thành khối mở rộng có dòng tóm tắt trực tiếp (tự mở rộng nếu có lỗi validation khi submit).
+  - Loại bỏ các khung màu lồng nhau, văn bản giải thích dài dòng và hộp hiển thị mật khẩu mặc định `123456` không cần thiết.
+
+---
+
 2026-12-15 ; Feat - Đưa luồng chờ xác thực khuôn mặt Async ra chạy nền kèm thông báo tức thì (`FaceCamera.jsx` & `verificationMonitor.js`)
 
 #### Mô tả:

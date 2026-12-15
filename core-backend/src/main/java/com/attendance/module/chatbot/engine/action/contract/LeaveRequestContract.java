@@ -45,17 +45,17 @@ public class LeaveRequestContract implements ActionContract {
 
     @Override
     public String getDescription() {
-        return "Tạo đơn xin nghỉ phép năm, nghỉ ốm, nghỉ việc riêng hoặc nghỉ không hưởng lương theo một hoặc nhiều khoảng ngày cụ thể.";
+        return "Tạo đơn xin nghỉ phép theo một hoặc nhiều khoảng ngày cụ thể (hệ thống chỉ có 1 loại đơn xin nghỉ duy nhất: ưu tiên trừ phép năm hưởng nguyên lương, phần vượt quỹ nếu có sẽ tính nghỉ không hưởng lương sau khi xác nhận).";
     }
 
     @Override
     public List<String> getRequiredSlots() {
-        return List.of("startDate", "endDate");
+        return List.of("startDate", "endDate", "reason");
     }
 
     @Override
     public List<String> getOptionalSlots() {
-        return List.of("dateRanges", "excludedDates", "leaveTypeName", "reason", "acceptUnpaidExcess");
+        return List.of("dateRanges", "excludedDates", "acceptUnpaidExcess");
     }
 
     @Override
@@ -67,24 +67,32 @@ public class LeaveRequestContract implements ActionContract {
                 SlotDefinition.required("endDate", "Ngày kết thúc nghỉ", SlotDefinition.SlotDataType.DATE,
                         "Ngày kết thúc nghỉ định dạng YYYY-MM-DD (nếu nghỉ 1 ngày thì bằng startDate; chỉ điền khi người dùng nêu rõ ngày)")
                         .withAliases("toDate", "to", "end"),
+                SlotDefinition.required("reason", "Lý do xin nghỉ", SlotDefinition.SlotDataType.TEXT,
+                        "Lý do xin nghỉ cụ thể do nhân viên cung cấp (bắt buộc hỏi nếu người dùng chưa nêu rõ, tuyệt đối không tự bịa lý do)"),
                 SlotDefinition.optional("dateRanges", "Danh sách khoảng ngày nghỉ rời nhau", SlotDefinition.SlotDataType.TEXT,
                         "Mảng [{startDate, endDate}] khi nhân viên xin nghỉ nhiều khoảng rời nhau"),
                 SlotDefinition.optional("excludedDates", "Ngày loại trừ (vẫn đi làm)", SlotDefinition.SlotDataType.TEXT,
-                        "Mảng YYYY-MM-DD các ngày nhân viên vẫn đi làm trong khoảng xin nghỉ"),
-                SlotDefinition.optional("leaveTypeName", "Loại hình nghỉ", SlotDefinition.SlotDataType.TEXT,
-                        "Nghỉ phép năm | Nghỉ ốm | Nghỉ việc riêng | Nghỉ không hưởng lương")
-                        .withAliases("leaveType", "type"),
-                SlotDefinition.optional("reason", "Lý do xin nghỉ", SlotDefinition.SlotDataType.TEXT,
-                        "Lý do xin nghỉ cụ thể do nhân viên cung cấp")
+                        "Mảng YYYY-MM-DD các ngày nhân viên vẫn đi làm trong khoảng xin nghỉ")
         );
     }
 
     @Override
     public List<SlotDefinition> getMissingRequiredSlots(Map<String, Object> collectedSlots) {
-        if (collectedSlots != null && !parseDateRanges(collectedSlots).isEmpty()) {
-            return List.of();
+        boolean hasDateRanges = collectedSlots != null && !parseDateRanges(collectedSlots).isEmpty();
+        List<SlotDefinition> missing = new ArrayList<>();
+        for (SlotDefinition def : getSlotDefinitions()) {
+            if (!def.required()) {
+                continue;
+            }
+            if (hasDateRanges && ("startDate".equals(def.key()) || "endDate".equals(def.key()))) {
+                continue;
+            }
+            Object val = collectedSlots != null ? collectedSlots.get(def.key()) : null;
+            if (val == null || String.valueOf(val).isBlank()) {
+                missing.add(def);
+            }
         }
-        return ActionContract.super.getMissingRequiredSlots(collectedSlots);
+        return missing;
     }
 
     @Override
@@ -100,8 +108,6 @@ public class LeaveRequestContract implements ActionContract {
                 && (enriched.get("endDate") == null || String.valueOf(enriched.get("endDate")).isBlank())) {
             enriched.put("endDate", enriched.get("startDate"));
         }
-        enriched.putIfAbsent("leaveTypeName", "Nghỉ phép năm");
-        enriched.putIfAbsent("reason", "Việc cá nhân");
         return enriched;
     }
 
@@ -114,14 +120,15 @@ public class LeaveRequestContract implements ActionContract {
         }
         Set<LocalDate> excludedDates = parseExcludedDates(enriched.get("excludedDates"));
 
-        String rawReason = String.valueOf(enriched.getOrDefault("reason", "Việc cá nhân"));
-        boolean hasExplicitReason = rawReason != null && !rawReason.isBlank() && !"Việc cá nhân".equalsIgnoreCase(rawReason);
+        String rawReason = enriched.get("reason") != null ? String.valueOf(enriched.get("reason")).trim() : "";
+        boolean hasExplicitReason = !rawReason.isBlank();
 
         String titleOverride = getTitle();
         String draftStatus = "READY_TO_SUBMIT";
         List<ActionDependencyEvaluator.DateSegment> effectiveSegments = new ArrayList<>();
         String holeNote = null;
         String summaryNote;
+        String payBreakdownLabel = "Trừ quỹ phép năm theo số dư thực tế";
 
         if (actionDependencyEvaluator != null && user != null) {
             var report = actionDependencyEvaluator.evaluateMultiRangeLeaveDependencies(
@@ -145,9 +152,9 @@ public class LeaveRequestContract implements ActionContract {
 
             effectiveSegments = report.getEffectiveSegments();
             long remainingAnnual = Math.max(0, report.getAvailableLeaveDays());
+            long totalPaidAnnual = 0;
+            long totalUnpaidExcess = 0;
             List<Map<String, Object>> serializedSegments = new ArrayList<>();
-            boolean hasPaidSegment = false;
-            boolean hasUnpaidSegment = false;
 
             for (ActionDependencyEvaluator.DateSegment seg : effectiveSegments) {
                 Map<String, Object> segMap = new LinkedHashMap<>();
@@ -155,57 +162,58 @@ public class LeaveRequestContract implements ActionContract {
                 segMap.put("endDate", seg.endDate().toString());
                 segMap.put("deductibleDays", seg.deductibleDays());
 
-                if (remainingAnnual >= seg.deductibleDays()) {
-                    segMap.put("leaveTypeName", "Nghỉ phép năm");
-                    segMap.put("acceptUnpaidExcess", false);
-                    remainingAnnual -= seg.deductibleDays();
-                    hasPaidSegment = true;
-                } else if (remainingAnnual > 0) {
-                    segMap.put("leaveTypeName", "Nghỉ phép năm");
-                    segMap.put("acceptUnpaidExcess", true);
-                    remainingAnnual = 0;
-                    hasPaidSegment = true;
-                    hasUnpaidSegment = true;
-                } else {
-                    segMap.put("leaveTypeName", "Nghỉ không hưởng lương");
-                    segMap.put("acceptUnpaidExcess", true);
-                    hasUnpaidSegment = true;
-                }
+                long segPaid = Math.min(remainingAnnual, seg.deductibleDays());
+                long segUnpaid = seg.deductibleDays() - segPaid;
+                remainingAnnual -= segPaid;
+                totalPaidAnnual += segPaid;
+                totalUnpaidExcess += segUnpaid;
+
+                // Luôn thống nhất 1 loại đơn xin nghỉ phép duy nhất (NGHI_PHEP)
+                segMap.put("paidAnnualDays", segPaid);
+                segMap.put("unpaidDays", segUnpaid);
+                segMap.put("acceptUnpaidExcess", segUnpaid > 0);
                 serializedSegments.add(segMap);
             }
             enriched.put("effectiveSegments", serializedSegments);
             enriched.put("segmentCount", serializedSegments.size());
+            enriched.put("paidAnnualDays", totalPaidAnnual);
+            enriched.put("unpaidDays", totalUnpaidExcess);
+            enriched.put("acceptUnpaidExcess", totalUnpaidExcess > 0);
             if (!effectiveSegments.isEmpty()) {
                 enriched.put("startDate", effectiveSegments.get(0).startDate().toString());
                 enriched.put("endDate", effectiveSegments.get(effectiveSegments.size() - 1).endDate().toString());
             }
 
-            if (report.isOutOfBalance()) {
-                enriched.put("acceptUnpaidExcess", true);
-                if (hasPaidSegment && hasUnpaidSegment) {
-                    enriched.put("leaveTypeName", "Nghỉ phép năm + Nghỉ không hưởng lương");
-                    titleOverride = effectiveSegments.size() > 1
-                            ? String.format("Gửi %d đơn xin nghỉ (kết hợp phép năm & không lương)", effectiveSegments.size())
-                            : "Đơn xin nghỉ phép (phần vượt tính không hưởng lương)";
-                    summaryNote = String.format(
-                            "Tổng %d ngày làm việc thực tế (quỹ phép khả dụng: %d ngày). Phần vượt sẽ tự động tính nghỉ không hưởng lương.",
-                            report.getDeductibleWorkingDays(), report.getAvailableLeaveDays());
-                } else {
-                    enriched.put("leaveTypeName", report.getRecommendedLeaveType());
-                    titleOverride = effectiveSegments.size() > 1
-                            ? String.format("Gửi %d đơn xin %s", effectiveSegments.size(), report.getRecommendedLeaveType().toLowerCase())
-                            : "Đơn xin " + report.getRecommendedLeaveType().toLowerCase();
-                    summaryNote = String.format(
-                            "Đã tự động chuyển sang diện %s do số dư phép năm khả dụng (%d ngày) không đủ để trừ %d ngày làm việc.",
-                            report.getRecommendedLeaveType(), report.getAvailableLeaveDays(), report.getDeductibleWorkingDays());
-                }
+            if (totalUnpaidExcess > 0 && totalPaidAnnual > 0) {
+                payBreakdownLabel = String.format("%d ngày phép năm hưởng lương · %d ngày vượt quỹ không hưởng lương",
+                        totalPaidAnnual, totalUnpaidExcess);
+            } else if (totalUnpaidExcess > 0) {
+                payBreakdownLabel = String.format("%d ngày vượt quỹ phép (tính nghỉ không hưởng lương)", totalUnpaidExcess);
             } else {
-                titleOverride = effectiveSegments.size() > 1
-                        ? String.format("Gửi %d đơn xin nghỉ phép", effectiveSegments.size())
-                        : getTitle();
-                summaryNote = String.format("Nghỉ %d ngày làm việc thực tế qua %d đơn (Quỹ phép khả dụng: %d ngày).",
-                        report.getDeductibleWorkingDays(), effectiveSegments.size(), report.getAvailableLeaveDays());
+                payBreakdownLabel = String.format("%d ngày phép năm hưởng nguyên lương", totalPaidAnnual);
             }
+
+            titleOverride = effectiveSegments.size() > 1
+                    ? String.format("Gửi %d đơn xin nghỉ phép", effectiveSegments.size())
+                    : getTitle();
+
+            StringBuilder noteBuilder = new StringBuilder();
+            noteBuilder.append(String.format(
+                    "Tổng cộng **%d ngày làm việc** cần xin nghỉ (quỹ phép năm khả dụng hiện tại: **%d ngày**). ",
+                    report.getDeductibleWorkingDays(), report.getAvailableLeaveDays()));
+            if (holeNote != null && !holeNote.isBlank()) {
+                noteBuilder.append("Các ngày được miễn trừ tự động: ").append(holeNote).append(". ");
+            }
+            if (totalUnpaidExcess > 0) {
+                noteBuilder.append(String.format(
+                        "Phân bổ chế độ: **%s**. Lưu ý: vì quỹ phép năm không đủ, bấm nút xác nhận bên dưới đồng nghĩa bạn đồng ý tính **%d ngày vượt quỹ** sang nghỉ không hưởng lương.",
+                        payBreakdownLabel, totalUnpaidExcess));
+            } else {
+                noteBuilder.append(String.format(
+                        "Toàn bộ **%d ngày** sẽ trừ vào quỹ phép năm hưởng nguyên lương (còn lại **%d ngày** sau khi nghỉ).",
+                        totalPaidAnnual, Math.max(0, report.getAvailableLeaveDays() - totalPaidAnnual)));
+            }
+            summaryNote = noteBuilder.toString();
         } else {
             List<LocalDate[]> normalized = ActionDependencyEvaluator.normalizeDateRanges(rawRanges, excludedDates);
             for (LocalDate[] pair : normalized) {
@@ -228,6 +236,10 @@ public class LeaveRequestContract implements ActionContract {
         if (enriched.get("workingDays") != null) {
             fields.add(new ActionEvaluationResult.DisplayField("Tổng ngày tính trừ", enriched.get("workingDays") + " ngày"));
         }
+        if (enriched.get("availableLeaveDays") != null) {
+            fields.add(new ActionEvaluationResult.DisplayField("Quỹ phép năm khả dụng", enriched.get("availableLeaveDays") + " ngày"));
+        }
+        fields.add(new ActionEvaluationResult.DisplayField("Phân bổ chế độ", payBreakdownLabel));
         if (holeNote != null && !holeNote.isBlank()) {
             fields.add(new ActionEvaluationResult.DisplayField("Ngày miễn trừ tự động", holeNote));
         }
@@ -235,7 +247,6 @@ public class LeaveRequestContract implements ActionContract {
             String exclStr = excludedDates.stream().sorted().map(d -> d.format(DATE_FMT)).collect(Collectors.joining(", "));
             fields.add(new ActionEvaluationResult.DisplayField("Ngày vẫn đi làm", exclStr));
         }
-        fields.add(new ActionEvaluationResult.DisplayField("Loại nghỉ", String.valueOf(enriched.get("leaveTypeName"))));
         fields.add(new ActionEvaluationResult.DisplayField("Lý do", rawReason));
         if (enriched.get("managerName") != null) {
             fields.add(new ActionEvaluationResult.DisplayField("Người tiếp nhận duyệt", String.valueOf(enriched.get("managerName"))));

@@ -93,7 +93,7 @@ public class ActionManagementTool implements ChatbotTool {
 
         return new ToolSpec(
                 TOOL_NAME,
-                "BẮT BUỘC GỌI NGAY khi người dùng muốn xin nghỉ (kể cả hỏi 'tôi muốn xin nghỉ tuần sau có được không'), đổi ca, giải trình chấm công, điều chỉnh lương, đặt lịch hẹn HOẶC THU HỒI / HỦY ĐƠN ĐÃ GỬI (CANCEL_SUBMITTED_REQUEST). Tool này tự động kiểm tra lịch phân ca, đơn chờ duyệt & điều kiện tiên quyết trong DB:\n" + summary,
+                "BẮT BUỘC GỌI NGAY khi người dùng muốn xin nghỉ phép, đăng ký làm thêm giờ (OT), đổi ca, giải trình chấm công, tạm ứng lương HOẶC thu hồi / hủy đơn đã gửi. Tool này tự động kiểm tra lịch phân ca, quỹ phép, chính sách hạn mức & điều kiện tiên quyết trong DB:\n" + summary,
                 Map.of(
                         "type", "object",
                         "properties", props,

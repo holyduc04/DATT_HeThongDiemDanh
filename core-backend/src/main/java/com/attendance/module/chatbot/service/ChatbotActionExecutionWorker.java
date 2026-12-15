@@ -17,6 +17,7 @@ import com.attendance.module.chatbot.repository.ChatbotActionJobRepository;
 import com.attendance.module.leave.model.EmployeeRequest;
 import com.attendance.module.leave.model.EmployeeRequestPayload;
 import com.attendance.module.leave.repository.EmployeeRequestRepository;
+import com.attendance.module.attendance.service.TimesheetRequestGateService;
 import com.attendance.module.leave.service.AnnualLeaveService;
 import com.attendance.module.system.service.AuditLogService;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -69,6 +70,9 @@ public class ChatbotActionExecutionWorker {
     @Autowired(required = false)
     private AnnualLeaveService annualLeaveService;
 
+    @Autowired(required = false)
+    private TimesheetRequestGateService timesheetRequestGateService;
+
     /**
      * Tạo bản ghi Job và đẩy vào hàng đợi thực thi hoặc chuyển sang chờ đồng thuận đối tác.
      */
@@ -82,8 +86,9 @@ public class ChatbotActionExecutionWorker {
             log.warn("Không thể serialize payload sang JSON: {}", e.getMessage());
         }
 
-        boolean requiresPeerConsent = ActionType.BOOK_APPOINTMENT_REQUEST.name().equalsIgnoreCase(actionType)
-                || ActionType.CREATE_SHIFT_CHANGE_REQUEST.name().equalsIgnoreCase(actionType);
+        boolean requiresPeerConsent = ActionType.CREATE_SHIFT_CHANGE_REQUEST.name().equalsIgnoreCase(actionType)
+                && payload != null
+                && payload.get("targetUserId") != null;
 
         String initialStatus = requiresPeerConsent ? "AWAITING_PEER_CONFIRMATION" : "PENDING";
 
@@ -214,10 +219,8 @@ public class ChatbotActionExecutionWorker {
                 }
             } else if ("CREATE_LEAVE_REQUEST".equalsIgnoreCase(job.getActionType())) {
                 resultRequestId = executeCreateLeaveRequest(job);
-            } else if ("BOOK_APPOINTMENT_REQUEST".equalsIgnoreCase(job.getActionType())) {
-                executeBookAppointmentRequest(job);
             } else {
-                log.info("[CHATBOT_ACTION] Mô phỏng thành công cho loại tác vụ: {}", job.getActionType());
+                throw new IllegalStateException("Tác vụ chưa hỗ trợ thực thi tự động: " + job.getActionType());
             }
 
             job.setStatus("COMPLETED");
@@ -257,8 +260,10 @@ public class ChatbotActionExecutionWorker {
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy người dùng ID: " + job.getUserId()));
 
         Map<String, Object> map = objectMapper.readValue(job.getPayload(), new TypeReference<Map<String, Object>>() {});
-        String reason = String.valueOf(map.getOrDefault("reason", "Tạo qua Chatbot AI"));
-        String defaultLeaveTypeName = String.valueOf(map.getOrDefault("leaveTypeName", "Nghỉ phép năm"));
+        String reason = map.get("reason") != null ? String.valueOf(map.get("reason")).trim() : "";
+        if (reason.isBlank()) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Vui lòng cung cấp lý do xin nghỉ.");
+        }
         boolean defaultAcceptUnpaid = Boolean.TRUE.equals(map.get("acceptUnpaidExcess"));
 
         java.util.List<Map<String, Object>> segments = new java.util.ArrayList<>();
@@ -274,7 +279,6 @@ public class ChatbotActionExecutionWorker {
             Map<String, Object> single = new java.util.LinkedHashMap<>();
             single.put("startDate", map.get("startDate"));
             single.put("endDate", map.get("endDate"));
-            single.put("leaveTypeName", defaultLeaveTypeName);
             single.put("acceptUnpaidExcess", defaultAcceptUnpaid);
             segments.add(single);
         }
@@ -283,9 +287,6 @@ public class ChatbotActionExecutionWorker {
         for (Map<String, Object> seg : segments) {
             String startDateStr = seg.get("startDate") != null ? String.valueOf(seg.get("startDate")) : null;
             String endDateStr = seg.get("endDate") != null ? String.valueOf(seg.get("endDate")) : startDateStr;
-            String segLeaveType = seg.get("leaveTypeName") != null
-                    ? String.valueOf(seg.get("leaveTypeName"))
-                    : defaultLeaveTypeName;
             boolean segAcceptUnpaid = Boolean.TRUE.equals(seg.get("acceptUnpaidExcess")) || defaultAcceptUnpaid;
 
             LocalDate start = (startDateStr != null && !startDateStr.isBlank()) ? LocalDate.parse(startDateStr) : LocalDate.now();
@@ -294,6 +295,10 @@ public class ChatbotActionExecutionWorker {
                 LocalDate tmp = start;
                 start = end;
                 end = tmp;
+            }
+
+            if (timesheetRequestGateService != null) {
+                timesheetRequestGateService.assertOpenForRequest(start, end, user.getDepartmentId());
             }
 
             // Chốt chặn cứng lớp 2: chống trùng đơn hiện có
@@ -306,16 +311,12 @@ public class ChatbotActionExecutionWorker {
                         "Đã có đơn nghỉ phép trùng khoảng ngày " + start + " -> " + end);
             }
 
-            String payPolicy = segLeaveType.toLowerCase(java.util.Locale.ROOT).contains("không hưởng lương")
-                    || segLeaveType.toLowerCase(java.util.Locale.ROOT).contains("không lương")
-                    ? LeavePayPolicy.NGHI_KHONG_LUONG.value()
-                    : LeavePayPolicy.NGHI_PHEP.value();
-
+            // Thống nhất 1 loại đơn xin nghỉ duy nhất (NGHI_PHEP): ưu tiên trừ phép năm, phần vượt quỹ tính không lương
             EmployeeRequestPayload.LeavePayload leavePayload = new EmployeeRequestPayload.LeavePayload(
-                    segLeaveType,
-                    payPolicy,
+                    LeavePayPolicy.NGHI_PHEP.value(),
+                    LeavePayPolicy.NGHI_PHEP.value(),
                     segAcceptUnpaid,
-                    LeavePayPolicy.NGHI_KHONG_LUONG.value().equals(payPolicy),
+                    false,
                     false,
                     null,
                     null,
@@ -345,10 +346,6 @@ public class ChatbotActionExecutionWorker {
         }
         log.info("[CHATBOT_ACTION] Đã tạo {} đơn nghỉ phép cho user={} (ids={})", createdIds.size(), user.getId(), createdIds);
         return createdIds.isEmpty() ? null : createdIds.get(0);
-    }
-
-    private void executeBookAppointmentRequest(ChatbotActionJob job) {
-        log.info("[CHATBOT_ACTION] Lịch hẹn làm việc id={} đã được xác nhận và đồng bộ vào lịch hệ thống", job.getId());
     }
 
     private void broadcastActionUpdate(ChatbotActionJob job, String event) {

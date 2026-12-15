@@ -286,11 +286,11 @@ public class GenericActionNluService {
         if (lower.contains("giải trình") || lower.contains("quên chấm công") || lower.contains("quên điểm danh")) {
             return actionRegistry.getContractByName("CREATE_ATTENDANCE_EXPLANATION").orElse(null);
         }
-        if (lower.contains("lương") && (lower.contains("điều chỉnh") || lower.contains("khiếu nại") || lower.contains("sai"))) {
-            return actionRegistry.getContractByName("CREATE_PAYROLL_ADJUSTMENT_REQUEST").orElse(null);
+        if (lower.contains("tạm ứng") || lower.contains("ứng lương")) {
+            return actionRegistry.getContractByName("CREATE_SALARY_ADVANCE_REQUEST").orElse(null);
         }
-        if (lower.contains("đặt lịch") || lower.contains("hẹn gặp") || lower.contains("book lịch")) {
-            return actionRegistry.getContractByName("BOOK_APPOINTMENT_REQUEST").orElse(null);
+        if (lower.contains("làm thêm") || lower.contains("tăng ca") || lower.matches("(?iu).*\\bot\\b.*")) {
+            return actionRegistry.getContractByName("CREATE_OVERTIME_REQUEST").orElse(null);
         }
         if (lower.contains("nghỉ phép") || lower.contains("nghỉ ốm") || lower.contains("xin nghỉ") || lower.contains("đơn nghỉ") || lower.contains("nghỉ việc riêng") || lower.contains("nghỉ không lương")) {
             return actionRegistry.getContractByName("CREATE_LEAVE_REQUEST").orElse(null);

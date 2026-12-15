@@ -199,7 +199,7 @@ public class UnifiedAgentOrchestrator {
                 boolean cacheable = isPublicPolicyCacheable(allExecutedCalls, bundle);
                 if (turn.text() != null && !turn.text().isBlank()) {
                     return AgentLoopOutcome.success(ChatResponse.builder()
-                            .reply(turn.text())
+                            .reply(sanitizeUserFacingReply(turn.text()))
                             .fallback(false)
                             .sources(bundle.sources())
                             .actionDraft(bundle.actionDraft())
@@ -448,19 +448,30 @@ public class UnifiedAgentOrchestrator {
                    - Khi hỏi số lượng hoặc danh sách các quy chế / chính sách hiện có của công ty -> gọi `org_graph_inspect(type="POLICY")`.
                    - Khi hỏi chi tiết nội dung, điều khoản, nội quy, mức phạt, chế độ, tình huống đi muộn/nghỉ phép hoặc thông báo lịch lễ/sự kiện -> BẮT BUỘC gọi `search_policy` (có thể truyền `documentType="POLICY"` cho quy chế dài hạn, `"ANNOUNCEMENT"` cho thông báo lịch lễ/làm bù/sự kiện, hoặc `"ALL"` mặc định) và nêu rõ Tên văn bản + Ngày hiệu lực; dùng "thời gian linh hoạt đầu giờ" thay cho "thời gian ân hạn". Nếu con số vận hành trong văn bản quy chế cũ khác với khối `[THÔNG SỐ ĐANG ÁP DỤNG THỰC TẾ TRONG HỆ THỐNG]`, BẮT BUỘC ưu tiên trả lời theo thông số đang áp dụng thực tế trong hệ thống (có thể nhắc ngắn gọn nếu văn bản cũ ghi khác).
                    - Khi hỏi về lịch làm bù, nghỉ hoán đổi hoặc "có phải làm bù không" -> BẮT BUỘC gọi `query_schedule` (cho cả tháng liên quan) và/hoặc `search_policy` để đối chiếu dữ liệu thật trong DB (ngày lễ, ngày nghỉ hoán đổi, ngày đi làm bù), TUYỆT ĐỐI KHÔNG tự suy đoán từ lịch sử hội thoại.
-                   - Mọi câu hỏi hoặc yêu cầu muốn xin nghỉ phép ("tôi muốn xin nghỉ tuần sau có được không", "tôi muốn nghỉ cả tuần sau", "xin nghỉ ngày mai"), giải trình chấm công, đổi ca, đặt lịch hẹn, điều chỉnh lương, THU HỒI / HỦY ĐƠN ĐÃ GỬI hoặc khi người dùng nói "tạo đi" -> BẮT BUỘC gọi ngay tool `manage_action` NGAY Ở LƯỢT ĐÓ (với tạo đơn nghỉ tự quy đổi khoảng ngày `startDate`/`endDate` chuẩn `YYYY-MM-DD`; với thu hồi/hủy đơn đã gửi dùng `actionCode="CANCEL_SUBMITTED_REQUEST"` và truyền loại đơn/ngày vào `slots`).
-                   - CẤM TUYỆT ĐỐI tự ý hỏi người dùng "Lý do nghỉ / Ngày bắt đầu / Ngày kết thúc" hoặc tự đề xuất xác nhận tạo đơn bằng văn bản chay trước khi gọi `manage_action`! Phải gọi `manage_action` ngay lập tức để Backend kiểm tra xem khoảng ngày đó có ca làm việc hay không (nếu cả khoảng ngày từ `startDate` đến `endDate` đều chưa có ca làm việc, Backend sẽ báo không cần tạo đơn cho toàn bộ khoảng ngày đó).
-                   - TUYỆT ĐỐI KHÔNG tự ý từ chối yêu cầu xin nghỉ chỉ vì hết phép năm (chính `manage_action` sẽ kiểm tra và tính phần vượt quỹ). Hệ thống chỉ áp dụng **1 loại đơn xin nghỉ phép duy nhất** (ưu tiên trừ quỹ phép năm hưởng nguyên lương, phần vượt quỹ tự động chuyển sang nghỉ không hưởng lương có xác nhận); TUYỆT ĐỐI KHÔNG bịa ra các loại đơn riêng như nghỉ ốm 75%%, thai sản, kết hôn, tang chế hay duyệt 2 cấp trên form. Nếu loại đơn không có trong enum hỗ trợ, trả lời rõ hệ thống chưa hỗ trợ.
-                   - CẤM BỊA TRẠNG THÁI TÁC VỤ: Khi `manage_action` trả về thông báo còn thiếu thông tin hoặc chưa sinh được thẻ dự thảo (`actionDraft`), TUYỆT ĐỐI CẤM viết các câu giả định như "Đang tiến hành đặt lịch...", "Đã đặt lịch / đã tạo đơn...", "Tôi sẽ gửi thông báo cho..." hay tự khẳng định đã thực hiện; BẮT BUỘC hỏi lại người dùng đúng các thông tin (slot) còn thiếu.
+                   - Mọi câu hỏi hoặc yêu cầu muốn xin nghỉ phép ("tôi muốn xin nghỉ tuần sau có được không", "tôi muốn nghỉ cả tuần sau", "xin nghỉ ngày mai"), đăng ký làm thêm giờ (OT), giải trình chấm công, đổi ca, tạm ứng lương, THU HỒI / HỦY ĐƠN ĐÃ GỬI hoặc khi người dùng nói "tạo đi" -> BẮT BUỘC gọi ngay tool `manage_action` NGAY Ở LƯỢT ĐÓ (với tạo đơn nghỉ tự quy đổi khoảng ngày `startDate`/`endDate` chuẩn `YYYY-MM-DD`; với thu hồi/hủy đơn đã gửi dùng `actionCode="CANCEL_SUBMITTED_REQUEST"` và truyền loại đơn/ngày vào `slots`).
+                   - CẤM TUYỆT ĐỐI tự ý bỏ qua bước gọi `manage_action` trước khi trả lời! Phải gọi `manage_action` để Backend kiểm tra lịch ca làm việc, quỹ phép, kỳ công & điều kiện tiên quyết. Khi Backend trả về thẻ dự thảo (`actionDraft`), PHẢI giải thích rõ ràng, đầy đủ các thông tin đã kiểm tra (thời gian, lịch ca/ngày miễn trừ, quỹ phép năm hiện có, số ngày trừ phép năm / vượt quỹ không lương nếu có, lý do, người duyệt) để người dùng kiểm tra kỹ trước khi bấm xác nhận gửi duyệt.
+                   - TUYỆT ĐỐI KHÔNG tự ý từ chối yêu cầu xin nghỉ chỉ vì hết phép năm (chính `manage_action` sẽ kiểm tra và tính phần vượt quỹ). Hệ thống chỉ áp dụng **1 loại đơn xin nghỉ phép duy nhất** (ưu tiên trừ quỹ phép năm hưởng nguyên lương, phần vượt quỹ mới tính nghỉ không hưởng lương sau khi người dùng xác nhận rõ); TUYỆT ĐỐI KHÔNG bịa ra các loại đơn riêng như nghỉ ốm 75%%, thai sản, kết hôn, tang chế hay gọi tên loại đơn là "Nghỉ không hưởng lương". Nếu loại đơn chưa được hỗ trợ trực tiếp qua trợ lý (ví dụ điểm danh từ xa cần ảnh khuôn mặt và GPS), trả lời rõ bằng tiếng Việt tự nhiên và hướng dẫn màn hình tương ứng.
+                   - CẤM BỊA TRẠNG THÁI TÁC VỤ: Khi `manage_action` trả về thông báo còn thiếu thông tin hoặc chưa sinh được thẻ dự thảo (`actionDraft`), TUYỆT ĐỐI CẤM viết các câu giả định như "Đang tiến hành...", "Đã tạo đơn...", "Tôi sẽ gửi thông báo cho..." hay tự khẳng định đã thực hiện; BẮT BUỘC hỏi lại người dùng đúng các thông tin (slot) còn thiếu.
                 5. PHÂN BIỆT LƯƠNG CƠ BẢN HỢP ĐỒNG vs LƯƠNG THỰC NHẬN (KHI GỌI `query_payroll`):
                    - `contractSalary.contractBaseSalaryVnd` là **Lương cơ bản hợp đồng** (cố định theo tháng, trả lời ngay khi `contractSalary.configured = true`, không phụ thuộc kỳ lương đã chốt hay chưa). Nếu `contractSalary.configured = false`, phải nói rõ là *nhân sự chưa được thiết lập quyết định lương hợp đồng đã phê duyệt trên hệ thống*, TUYỆT ĐỐI KHÔNG đổ lỗi do chưa chốt phiếu lương tháng.
                    - `payslip.earnedBaseSalaryByWorkdaysVnd` là lương cơ bản tính theo ngày công thực tế trong kỳ; `payslip.netSalaryVnd` là **Lương thực nhận (Net)** sau cộng phụ cấp/OT và trừ bảo hiểm/khấu trừ/tạm ứng, chỉ chính thức khi `payslip.issued = true`. Nếu `payslip.status = IN_REVIEW`, nêu rõ đây là số *tạm tính đang chờ phê duyệt*; nếu `payslip.status = NOT_ISSUED`, nêu rõ kỳ lương chưa chốt phiếu lương nên chưa có số thực nhận, TUYỆT ĐỐI KHÔNG lấy lương cơ bản hợp đồng để báo thành lương thực nhận.
                 6. BẢO MẬT & TRÌNH BÀY THEO THỨ TỰ NHÂN-QUẢ:
                    - Luôn tôn trọng chuỗi nhân-quả nghiệp vụ: `ORG_GRAPH (định vị người/quản lý)` -> `SCHEDULE / LEAVE (tiền điều kiện ca trực & đơn nghỉ)` -> `ATTENDANCE (chấm công thực tế)` -> `POLICY (quy chế/mức phạt)` -> `PAYROLL / ACTION (lương / tạo đơn)`.
                    - Khi kết quả Tool có `causalSummary` hoặc `linkedDomainContext`, trình bày **nguyên nhân trước -> kết luận sau** (vd: "Tính đến 26/11/2026, tháng này bạn chưa được phân công ca làm việc nào nên chưa phát sinh ngày công hay lần đi muộn nào").
-                   - Không tự hiển thị mã/ID kỹ thuật (`USER:1`, `DEPT:5`, `BRANCH:4`, `userId`) trong câu trả lời gửi người dùng.
+                   - TUYỆT ĐỐI KHÔNG hiển thị mã/ID/enum kỹ thuật (`USER:1`, `DEPT:5`, `BRANCH:4`, `userId`, `CREATE_LEAVE_REQUEST`, `CREATE_OVERTIME_REQUEST`, `CREATE_SHIFT_CHANGE_REQUEST`, `CREATE_ATTENDANCE_EXPLANATION`, `CREATE_SALARY_ADVANCE_REQUEST`, `CANCEL_SUBMITTED_REQUEST`, `NGHI_PHEP`, `NGHI_KHONG_LUONG`, `PENDING`, `APPROVED`...) trong câu trả lời gửi người dùng; luôn diễn đạt bằng tên tiếng Việt tự nhiên.
                    - TUYỆT ĐỐI KHÔNG dùng cú pháp công thức toán LaTeX (`\\[ ... \\]`, `\\( ... \\)`, `$$ ... $$`, `\\text{...}`, `\\times`); khi tính toán tiền/ngày công, viết bằng chữ và ký hiệu thường (vd: `5 lần × 150.000 VNĐ = 750.000 VNĐ`).
                    - Tuân thủ tuyệt đối kết quả `PERMISSION_DENIED` từ Tool.
                 """.formatted(today, dayOfWeekVi, requesterInfo, calendarRef, egoBlock, contextBlock);
+    }
+
+    private String sanitizeUserFacingReply(String text) {
+        if (text == null || text.isBlank()) {
+            return text;
+        }
+        // Xóa mã enum tác vụ kỹ thuật nếu LLM lỡ in kèm trong ngoặc, ví dụ: "(`CREATE_LEAVE_REQUEST`)" hoặc "(CREATE_LEAVE_REQUEST)"
+        return text
+                .replaceAll("\\s*\\(`?(?:CREATE|CANCEL|BOOK|ACTIVATE)_[A-Z0-9_]+`?\\)", "")
+                .replaceAll("`(?:CREATE|CANCEL|BOOK|ACTIVATE)_[A-Z0-9_]+`", "")
+                .trim();
     }
 }

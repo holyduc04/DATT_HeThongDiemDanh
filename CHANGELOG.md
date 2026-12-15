@@ -1,3 +1,11 @@
+2026-12-15 ; Fix & Feat - Chuẩn hóa 6 tác vụ thật cho Chatbot, sửa luồng xin nghỉ phép và tách cột Thao tác đơn từ
+
+#### Mô tả:
+- `core-backend`: gỡ các tác vụ Chatbot thừa/chạy giả (`BOOK_APPOINTMENT_REQUEST`, `CREATE_PAYROLL_ADJUSTMENT_REQUEST`), chuẩn hóa luồng xin nghỉ phép 1 loại duy nhất (`NGHI_PHEP`) có hỏi lý do và giải thích quỹ phép đầy đủ, nối thực thi thật vào DB cho Đổi ca & Giải trình chấm công, bổ sung Đăng ký OT & Tạm ứng lương, và chặn lộ mã enum kỹ thuật trong câu trả lời Chatbot.
+- `frontend`: bỏ nhãn "Nghỉ không hưởng lương" thừa ở `EmployeeLeaves.jsx` / `ManageLeaves.jsx` và tách riêng cột **Thao tác** cho nút `Rút đơn` / `Hủy đơn`.
+
+---
+
 2026-12-15 ; Fix & Feat - Quét bù ca quên Check-out khi khởi động và nâng cấp Lịch sử chấm công cá nhân theo tháng
 
 #### Mô tả:

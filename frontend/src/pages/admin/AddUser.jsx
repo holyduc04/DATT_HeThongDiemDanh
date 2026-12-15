@@ -7,16 +7,18 @@ import { organizationApi } from '../../api/organizationApi';
 import { metadataApi } from '../../api/metadataApi';
 import { compensationApi } from '../../api/compensationApi';
 import {
-  UserPlus,
   Camera,
   Upload,
   CheckCircle2,
   ArrowLeft,
   RefreshCw,
+  ChevronDown,
+  ChevronRight,
+  X,
 } from 'lucide-react';
 import dayjs from 'dayjs';
 import { AutoComplete, Form, Input, InputNumber, Select, App, DatePicker } from 'antd';
-import { GENDER_OPTIONS, EMPLOYMENT_STATUS_OPTIONS, ANNUAL_LEAVE_CATEGORY_OPTIONS, getAllowanceDomainLabel } from '../../utils/displayLabels';
+import { GENDER_OPTIONS, EMPLOYMENT_STATUS_OPTIONS, ANNUAL_LEAVE_CATEGORY_OPTIONS } from '../../utils/displayLabels';
 import { normalizeCroppedFaceUrl, prepareFaceUploadImage } from '../../utils/faceImage';
 
 export const AddUser = () => {
@@ -40,7 +42,9 @@ export const AddUser = () => {
   const initialBaseSalary = Form.useWatch('initialBaseSalary', form);
   const salaryDecisionReference = Form.useWatch('salaryDecisionReference', form);
   const annualLeaveCategory = Form.useWatch('annualLeaveCategory', form);
+  const initialAnnualLeaveDays = Form.useWatch('initialAnnualLeaveDays', form);
   const [roleBenchmark, setRoleBenchmark] = useState(null);
+  const [showOptionalBenefits, setShowOptionalBenefits] = useState(false);
 
   const isFlexibleCheckInEligible = employmentStatus === 'PROBATION' || employmentStatus === 'INTERN';
   const currentYear = dayjs().year();
@@ -297,405 +301,454 @@ export const AddUser = () => {
     }
   };
 
+  const handleClearFace = () => {
+    setPreviewImage(null);
+    setCroppedFace(null);
+    setExtractedFaceData(null);
+  };
+
+  const handleFormFailed = ({ errorFields }) => {
+    const optionalFieldNames = new Set([
+      'annualLeaveCategory',
+      'initialAnnualLeaveDays',
+      'initialBaseSalary',
+      'salaryDecisionReference',
+    ]);
+    if (errorFields?.some((field) => optionalFieldNames.has(field.name?.[0]))) {
+      setShowOptionalBenefits(true);
+    }
+  };
+
+  const isSalaryOutOfRange = initialBaseSalary != null
+    && roleBenchmark?.minBaseSalary != null
+    && roleBenchmark?.maxBaseSalary != null
+    && (roleBenchmark?.branchMinimumWage == null || Number(initialBaseSalary) >= Number(roleBenchmark.branchMinimumWage))
+    && (Number(initialBaseSalary) < Number(roleBenchmark.minBaseSalary) || Number(initialBaseSalary) > Number(roleBenchmark.maxBaseSalary));
+
+  const leaveSummaryLabel = initialAnnualLeaveDays != null && initialAnnualLeaveDays !== ''
+    ? `${initialAnnualLeaveDays} ngày`
+    : employmentStatus === 'INTERN'
+      ? '0 ngày (mặc định)'
+      : `Tự tính (${referenceAnnualLeaveDays} ngày)`;
+
+  const salarySummaryLabel = initialBaseSalary
+    ? `${Number(initialBaseSalary).toLocaleString('vi-VN')} đ/tháng`
+    : 'Thiết lập sau';
+
   return (
-    <div className="space-y-6 pb-12">
-      {/* Header */}
-      <div className="flex items-center justify-between bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
-        <div>
-          <button
-            onClick={() => navigate(listPath)}
-            className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-800 mb-1"
-          >
-            <ArrowLeft size={14} /> Quay lại
-          </button>
-          <h2 className="text-xl font-bold text-slate-800 flex items-center gap-2">
-            <UserPlus className="text-indigo-600" size={22} />
-            <span>Thêm Mới Nhân Viên & Thiết Lập Tài Khoản</span>
-          </h2>
-        </div>
+    <div className="mx-auto max-w-6xl space-y-4 pb-10">
+      {/* Compact back action */}
+      <div className="flex items-center justify-between">
+        <button
+          type="button"
+          onClick={() => navigate(listPath)}
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-indigo-600 transition"
+        >
+          <ArrowLeft size={16} />
+          <span>Quay lại danh sách</span>
+        </button>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left Column: Form Info */}
-        <div className="lg:col-span-7 bg-white p-6 rounded-2xl border border-slate-200 shadow-xs">
-          <h3 className="text-sm font-bold text-slate-800 pb-3 mb-4 border-b border-slate-100 uppercase tracking-wider">
-            1. Thông tin cá nhân & định danh
-          </h3>
-
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Left Column: Main Form */}
+        <div className="lg:col-span-8 bg-white rounded-xl border border-slate-200 shadow-xs">
           <Form
             form={form}
             layout="vertical"
+            size="large"
+            requiredMark="optional"
             initialValues={{ employmentStatus: 'ACTIVE', gender: 'MALE', annualLeaveCategory: 'NORMAL' }}
             onFinish={handleFormSubmit}
+            onFinishFailed={handleFormFailed}
           >
-            <Form.Item
-              name="fullName"
-              label="Họ và tên nhân viên"
-              rules={[{ required: true, message: 'Vui lòng nhập họ và tên!' }]}
-            >
-              <Input placeholder="Ví dụ: Nguyễn Văn A" />
-            </Form.Item>
+            {/* Section 1: Personal Info */}
+            <div className="p-5 sm:p-6">
+              <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-4">
+                1. Thông tin cá nhân
+              </h3>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Form.Item
-                name="citizenId"
-                label="Số CCCD / Mã định danh"
-                rules={[
-                  { required: true, message: 'Vui lòng nhập số CCCD!' },
-                  { pattern: /^[0-9]{9,12}$/, message: 'Số CCCD gồm 9 đến 12 chữ số!' },
-                ]}
-              >
-                <Input placeholder="001201012345" maxLength={12} />
-              </Form.Item>
-
-              <Form.Item
-                name="gender"
-                label="Giới tính"
-                rules={[{ required: true, message: 'Vui lòng chọn giới tính!' }]}
-              >
-                <Select placeholder="Chọn giới tính" options={GENDER_OPTIONS} />
-              </Form.Item>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Form.Item
-                name="dateOfBirth"
-                label="Ngày sinh"
-                rules={[{ required: true, message: 'Vui lòng chọn ngày sinh!' }]}
-              >
-                <DatePicker className="w-full" format="DD/MM/YYYY" placeholder="Chọn ngày sinh" />
-              </Form.Item>
-
-              <Form.Item
-                name="phoneNumber"
-                label="Số điện thoại cá nhân"
-                rules={[
-                  { required: true, message: 'Vui lòng nhập số điện thoại!' },
-                  { pattern: /^[0-9]{10,11}$/, message: 'Số điện thoại gồm 10 đến 11 chữ số!' },
-                ]}
-              >
-                <Input placeholder="0912345678" maxLength={11} />
-              </Form.Item>
-            </div>
-
-            <Form.Item
-              name="personalEmail"
-              label="Email cá nhân (Nhận tài khoản & link kích hoạt)"
-              rules={[
-                { required: true, type: 'email', message: 'Vui lòng nhập email cá nhân hợp lệ!' },
-              ]}
-              extra="Hệ thống sẽ gửi thông tin tài khoản công ty và hướng dẫn kích hoạt mật khẩu tới email này."
-            >
-              <Input placeholder="nguyenvana@gmail.com" />
-            </Form.Item>
-
-            <h3 className="text-sm font-bold text-slate-800 pb-2 pt-2 mb-3 border-b border-slate-100 uppercase tracking-wider">
-              2. Vị trí công tác & Quan hệ lao động
-            </h3>
-
-            {/* Phân cấp: Chi nhánh -> Chức danh */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Form.Item
-                name="branchId"
-                label="Chi nhánh làm việc"
-                rules={[{ required: true, message: 'Vui lòng chọn chi nhánh!' }]}
-              >
-                <Select
-                  placeholder="Chọn chi nhánh"
-                  showSearch
-                  optionFilterProp="label"
-                  onChange={(val) => loadBranchDepartments(val)}
-                  onOpenChange={(open) => {
-                    if (open && branches.length === 0) fetchBranches();
-                  }}
-                  options={branches.map((b) => ({
-                    value: b.id,
-                    label: b.branchName || b.name,
-                  }))}
-                />
-              </Form.Item>
-
-              <Form.Item
-                name="jobTitle"
-                label="Chức danh"
-                rules={[{ required: true, whitespace: true, message: 'Vui lòng nhập hoặc chọn chức danh!' }]}
-              >
-                <AutoComplete
-                  placeholder="Nhập tay hoặc chọn chức danh (VD: Senior Backend, Nhân viên...)"
-                  options={jobTitles.map((item) => {
-                    const title = item.titleName || item.name || item.titleCode;
-                    return { value: title, label: title };
-                  })}
-                  filterOption={(inputValue, option) =>
-                    (option?.value || '').toLowerCase().includes((inputValue || '').toLowerCase())
-                  }
-                  onFocus={() => {
-                    if (jobTitles.length === 0) fetchJobTitles();
-                  }}
-                />
-              </Form.Item>
-            </div>
-
-            {/* Domain nghiệp vụ lấy từ phòng ban, độc lập với chức danh. */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Form.Item
-                name="departmentId"
-                label="Phòng ban trực thuộc"
-                rules={[{ required: true, message: 'Vui lòng chọn phòng ban của chi nhánh!' }]}
-                extra={<span className="text-slate-500 text-xs">* Phòng ban xác định domain nghiệp vụ của tài khoản mới.</span>}
-              >
-                <Select
-                  placeholder={
-                    loadingDepts
-                      ? 'Đang tải phòng ban...'
-                      : 'Chọn phòng ban của chi nhánh'
-                  }
-                  loading={loadingDepts}
-                  showSearch
-                  optionFilterProp="label"
-                  onOpenChange={(open) => {
-                    if (open && departments.length === 0) {
-                      loadBranchDepartments(form.getFieldValue('branchId'));
-                    }
-                  }}
-                  options={departments.map((d) => ({
-                    value: d.id,
-                    label: d.departmentName,
-                  }))}
-                />
-              </Form.Item>
-
-              <Form.Item
-                name="employmentStatus"
-                label="Loại hợp đồng"
-                rules={[{ required: true, message: 'Vui lòng chọn loại hợp đồng!' }]}
-              >
-                <Select placeholder="Chọn loại hợp đồng" options={EMPLOYMENT_STATUS_OPTIONS} />
-              </Form.Item>
-            </div>
-
-            {isFlexibleCheckInEligible && (
-              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 flex items-start gap-2 -mt-1 mb-4">
-                <CheckCircle2 size={16} className="text-emerald-600 shrink-0 mt-0.5" />
-                <div>
-                  <span className="font-semibold text-emerald-900">
-                    Chính sách {employmentStatus === 'INTERN' ? 'Thực tập sinh' : 'Thử việc'}:
-                  </span>{' '}
-                  Tự động kích hoạt quyền check-in / check-out linh hoạt trước khi hết ca.
-                </div>
-              </div>
-            )}
-
-            <Form.Item
-              name="startDate"
-              label="Ngày bắt đầu làm việc"
-              rules={[{ required: true, message: 'Vui lòng chọn ngày bắt đầu làm việc!' }]}
-            >
-              <DatePicker className="w-full" format="DD/MM/YYYY" placeholder="Chọn ngày vào làm" />
-            </Form.Item>
-
-            <div className="mb-4 rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-900">
-                    Quỹ phép năm ban đầu (Năm {currentYear})
-                  </h4>
-                  <p className="text-[11px] text-slate-600 mt-0.5">
-                    {employmentStatus === 'INTERN'
-                      ? 'Thực tập sinh mặc định không áp dụng quỹ phép năm (0 ngày). HR vẫn có thể nhập số ngày riêng nếu công ty cấp phép.'
-                      : `Hệ thống tính tham khảo theo ngày vào làm (${referenceMonths} tháng × ${baseAnnualLeaveDays}/12 = ${referenceAnnualLeaveDays} ngày). HR có thể giữ trống để dùng mức tham khảo hoặc tự nhập số ngày phép.`}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => form.setFieldValue('initialAnnualLeaveDays', referenceAnnualLeaveDays)}
-                  className="px-2.5 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-900 font-semibold text-[11px] transition shrink-0"
-                >
-                  Điền mức tham khảo ({referenceAnnualLeaveDays} ngày)
-                </button>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <Form.Item name="annualLeaveCategory" label="Nhóm quyền phép năm" className="mb-0">
-                  <Select options={ANNUAL_LEAVE_CATEGORY_OPTIONS} disabled={employmentStatus === 'INTERN'} />
-                </Form.Item>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-x-4">
                 <Form.Item
-                  name="initialAnnualLeaveDays"
-                  label="Số ngày phép cấp ban đầu (Tham khảo / Tùy chỉnh)"
-                  className="mb-0"
+                  name="fullName"
+                  label="Họ và tên"
+                  className="md:col-span-2 mb-4"
+                  rules={[{ required: true, message: 'Vui lòng nhập họ và tên' }]}
                 >
-                  <InputNumber
-                    className="w-full"
-                    min={0}
-                    max={366}
-                    precision={0}
-                    placeholder={employmentStatus === 'INTERN' ? 'Mặc định: 0 ngày' : `Để trống = ${referenceAnnualLeaveDays} ngày`}
+                  <Input placeholder="Ví dụ: Nguyễn Văn A" />
+                </Form.Item>
+
+                <Form.Item
+                  name="gender"
+                  label="Giới tính"
+                  className="mb-4"
+                  rules={[{ required: true, message: 'Vui lòng chọn giới tính' }]}
+                >
+                  <Select placeholder="Chọn giới tính" options={GENDER_OPTIONS} />
+                </Form.Item>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-x-4">
+                <Form.Item
+                  name="dateOfBirth"
+                  label="Ngày sinh"
+                  className="mb-4"
+                  rules={[{ required: true, message: 'Vui lòng chọn ngày sinh' }]}
+                >
+                  <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" placeholder="DD/MM/YYYY" />
+                </Form.Item>
+
+                <Form.Item
+                  name="citizenId"
+                  label="Số CCCD"
+                  className="mb-4"
+                  rules={[
+                    { required: true, message: 'Vui lòng nhập số CCCD' },
+                    { pattern: /^[0-9]{9,12}$/, message: 'Gồm 9 đến 12 chữ số' },
+                  ]}
+                >
+                  <Input placeholder="001201012345" maxLength={12} />
+                </Form.Item>
+
+                <Form.Item
+                  name="phoneNumber"
+                  label="Số điện thoại"
+                  className="mb-4"
+                  rules={[
+                    { required: true, message: 'Vui lòng nhập số điện thoại' },
+                    { pattern: /^[0-9]{10,11}$/, message: 'Gồm 10 đến 11 chữ số' },
+                  ]}
+                >
+                  <Input placeholder="0912345678" maxLength={11} />
+                </Form.Item>
+              </div>
+
+              <Form.Item
+                name="personalEmail"
+                label="Email cá nhân"
+                className="mb-0"
+                rules={[
+                  { required: true, type: 'email', message: 'Vui lòng nhập email hợp lệ' },
+                ]}
+                extra={<span className="text-xs text-slate-500">Thông tin tài khoản công ty và hướng dẫn kích hoạt sẽ gửi tới email này.</span>}
+              >
+                <Input placeholder="nguyenvana@gmail.com" />
+              </Form.Item>
+            </div>
+
+            {/* Section 2: Work Position */}
+            <div className="p-5 sm:p-6 border-t border-slate-100">
+              <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-4">
+                2. Vị trí công tác
+              </h3>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-x-4">
+                <Form.Item
+                  name="branchId"
+                  label="Chi nhánh"
+                  className="mb-4"
+                  rules={[{ required: true, message: 'Vui lòng chọn chi nhánh' }]}
+                >
+                  <Select
+                    placeholder="Chọn chi nhánh"
+                    showSearch
+                    optionFilterProp="label"
+                    onChange={(val) => loadBranchDepartments(val)}
+                    onOpenChange={(open) => {
+                      if (open && branches.length === 0) fetchBranches();
+                    }}
+                    options={branches.map((b) => ({
+                      value: b.id,
+                      label: b.branchName || b.name,
+                    }))}
+                  />
+                </Form.Item>
+
+                <Form.Item
+                  name="departmentId"
+                  label="Phòng ban"
+                  className="mb-4"
+                  rules={[{ required: true, message: 'Vui lòng chọn phòng ban' }]}
+                >
+                  <Select
+                    placeholder={loadingDepts ? 'Đang tải...' : 'Chọn phòng ban'}
+                    loading={loadingDepts}
+                    showSearch
+                    optionFilterProp="label"
+                    onOpenChange={(open) => {
+                      if (open && departments.length === 0) {
+                        loadBranchDepartments(form.getFieldValue('branchId'));
+                      }
+                    }}
+                    options={departments.map((d) => ({
+                      value: d.id,
+                      label: d.departmentName,
+                    }))}
+                  />
+                </Form.Item>
+
+                <Form.Item
+                  name="jobTitle"
+                  label="Chức danh"
+                  className="mb-4"
+                  rules={[{ required: true, whitespace: true, message: 'Vui lòng nhập hoặc chọn chức danh' }]}
+                >
+                  <AutoComplete
+                    placeholder="VD: Nhân viên, Kỹ sư..."
+                    options={jobTitles.map((item) => {
+                      const title = item.titleName || item.name || item.titleCode;
+                      return { value: title, label: title };
+                    })}
+                    filterOption={(inputValue, option) =>
+                      (option?.value || '').toLowerCase().includes((inputValue || '').toLowerCase())
+                    }
+                    onFocus={() => {
+                      if (jobTitles.length === 0) fetchJobTitles();
+                    }}
                   />
                 </Form.Item>
               </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
+                <Form.Item
+                  name="employmentStatus"
+                  label="Loại hợp đồng"
+                  className="mb-0"
+                  rules={[{ required: true, message: 'Vui lòng chọn loại hợp đồng' }]}
+                >
+                  <Select placeholder="Chọn loại hợp đồng" options={EMPLOYMENT_STATUS_OPTIONS} />
+                </Form.Item>
+
+                <Form.Item
+                  name="startDate"
+                  label="Ngày bắt đầu làm việc"
+                  className="mb-0"
+                  rules={[{ required: true, message: 'Vui lòng chọn ngày bắt đầu làm việc' }]}
+                >
+                  <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" placeholder="DD/MM/YYYY" />
+                </Form.Item>
+              </div>
+
+              {isFlexibleCheckInEligible && (
+                <div className="mt-3 flex items-center gap-1.5 text-xs text-emerald-700">
+                  <CheckCircle2 size={14} className="shrink-0" />
+                  <span>Tự động áp dụng check-in / check-out linh hoạt cho {employmentStatus === 'INTERN' ? 'Thực tập sinh' : 'Thử việc'}.</span>
+                </div>
+              )}
             </div>
 
-            <div className="mb-3 rounded-2xl border border-indigo-200 bg-indigo-50/50 p-4 space-y-3">
-              <div>
-                <h4 className="text-xs font-bold uppercase tracking-wider text-indigo-900">
-                  Lương hợp đồng ban đầu (Tùy chọn)
-                </h4>
-                <p className="text-[11px] text-slate-600 mt-0.5">
-                  Mức lương ký kết lúc nhận việc sẽ có hiệu lực ngay từ Ngày bắt đầu làm việc. Các đợt tăng/giảm lương về sau thực hiện qua quy trình đề xuất &amp; phê duyệt tại mục Lương &amp; chế độ.
-                </p>
-              </div>
-              {roleBenchmark && (
-                <div className="rounded-xl border border-indigo-200/80 bg-white/85 px-3 py-2 text-xs space-y-1">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold text-slate-800">
-                      Mốc tham khảo ({roleBenchmark.roleName || roleBenchmark.roleCode || 'Nhân sự mới'} · {getAllowanceDomainLabel(roleBenchmark.domain || 'ALL')}):
+            {/* Section 3: Collapsible Optional Benefits (Leave & Initial Salary) */}
+            <div className="border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setShowOptionalBenefits((prev) => !prev)}
+                aria-expanded={showOptionalBenefits}
+                className="w-full px-5 sm:px-6 py-4 flex items-center justify-between gap-3 text-left hover:bg-slate-50/80 transition"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    {showOptionalBenefits ? (
+                      <ChevronDown size={16} className="text-slate-500 shrink-0" />
+                    ) : (
+                      <ChevronRight size={16} className="text-slate-500 shrink-0" />
+                    )}
+                    <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                      3. Phép năm &amp; Lương ban đầu
                     </span>
-                    {roleBenchmark.referenceBaseSalary != null && (
+                    <span className="text-[11px] font-medium text-slate-400">(Tùy chọn)</span>
+                  </div>
+                  {!showOptionalBenefits && (
+                    <p className="text-xs text-slate-500 mt-1 pl-6 truncate">
+                      Phép năm {currentYear}: <span className="font-medium text-slate-700">{leaveSummaryLabel}</span>
+                      {' · '}
+                      Lương: <span className="font-medium text-slate-700">{salarySummaryLabel}</span>
+                    </p>
+                  )}
+                </div>
+                <span className="text-xs font-semibold text-indigo-600 shrink-0">
+                  {showOptionalBenefits ? 'Thu gọn' : 'Tùy chỉnh'}
+                </span>
+              </button>
+
+              <div className={showOptionalBenefits ? 'px-5 sm:px-6 pb-6 pt-1 space-y-5' : 'hidden'}>
+                {/* Annual Leave */}
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-700">
+                      Quỹ phép năm {currentYear}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => form.setFieldValue('initialAnnualLeaveDays', referenceAnnualLeaveDays)}
+                      className="text-xs font-semibold text-indigo-600 hover:text-indigo-700 transition"
+                    >
+                      Điền mức tham khảo ({referenceAnnualLeaveDays} ngày)
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
+                    <Form.Item name="annualLeaveCategory" label="Nhóm phép năm" className="mb-0">
+                      <Select options={ANNUAL_LEAVE_CATEGORY_OPTIONS} disabled={employmentStatus === 'INTERN'} />
+                    </Form.Item>
+
+                    <Form.Item name="initialAnnualLeaveDays" label="Số ngày phép ban đầu" className="mb-0">
+                      <InputNumber
+                        style={{ width: '100%' }}
+                        min={0}
+                        max={366}
+                        precision={0}
+                        addonAfter="ngày"
+                        placeholder={employmentStatus === 'INTERN' ? 'Mặc định: 0' : `Để trống = ${referenceAnnualLeaveDays}`}
+                      />
+                    </Form.Item>
+                  </div>
+                </div>
+
+                {/* Initial Contract Salary */}
+                <div className="pt-4 border-t border-slate-100 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-700">
+                      Lương hợp đồng ban đầu
+                    </span>
+                    {roleBenchmark?.referenceBaseSalary != null && (
                       <button
                         type="button"
                         onClick={() => form.setFieldValue('initialBaseSalary', Number(roleBenchmark.referenceBaseSalary))}
-                        className="px-2.5 py-1 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-indigo-800 font-semibold text-[11px] transition"
+                        className="text-xs font-semibold text-indigo-600 hover:text-indigo-700 transition"
                       >
                         Điền mức chuẩn ({Number(roleBenchmark.referenceBaseSalary).toLocaleString('vi-VN')} đ)
                       </button>
                     )}
                   </div>
-                  <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-[11px] text-slate-600">
-                    {roleBenchmark.minBaseSalary != null && roleBenchmark.maxBaseSalary != null ? (
-                      <span>
-                        Khung lương:{' '}
-                        <strong className="text-slate-800">
-                          {Number(roleBenchmark.minBaseSalary).toLocaleString('vi-VN')} – {Number(roleBenchmark.maxBaseSalary).toLocaleString('vi-VN')} đ
-                        </strong>
-                      </span>
-                    ) : (
-                      <span className="italic text-slate-500">Chưa ban hành khung lương tham khảo cho vai trò này (có thể thiết lập tại mục Quy chế / Lương &amp; chế độ)</span>
-                    )}
-                    {roleBenchmark.monthlyAllowance != null && (
-                      <span>
-                        Phụ cấp quy chế: <strong className="text-slate-800">{Number(roleBenchmark.monthlyAllowance).toLocaleString('vi-VN')} đ/tháng</strong>
-                      </span>
-                    )}
-                    {roleBenchmark.branchMinimumWage != null && (
-                      <span>
-                        Sàn tối thiểu vùng: <strong className="text-slate-800">{Number(roleBenchmark.branchMinimumWage).toLocaleString('vi-VN')} đ</strong>
-                      </span>
-                    )}
-                  </div>
-                  {(roleBenchmark.decisionReference || roleBenchmark.sourcePolicyTitle) && (
-                    <div className="text-[11px] text-slate-500">
-                      Căn cứ: {roleBenchmark.decisionReference}
-                      {roleBenchmark.sourcePolicyTitle ? ` — ${roleBenchmark.sourcePolicyTitle}` : ''}
+
+                  {roleBenchmark && (roleBenchmark.minBaseSalary != null || roleBenchmark.monthlyAllowance != null || roleBenchmark.branchMinimumWage != null) && (
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-slate-50 border border-slate-200/80 px-3 py-2 text-xs text-slate-600">
+                      {roleBenchmark.minBaseSalary != null && roleBenchmark.maxBaseSalary != null && (
+                        <span>
+                          Khung tham khảo:{' '}
+                          <strong className="text-slate-800">
+                            {Number(roleBenchmark.minBaseSalary).toLocaleString('vi-VN')} – {Number(roleBenchmark.maxBaseSalary).toLocaleString('vi-VN')} đ
+                          </strong>
+                        </span>
+                      )}
+                      {roleBenchmark.monthlyAllowance != null && (
+                        <span>
+                          Phụ cấp: <strong className="text-slate-800">{Number(roleBenchmark.monthlyAllowance).toLocaleString('vi-VN')} đ/tháng</strong>
+                        </span>
+                      )}
+                      {roleBenchmark.branchMinimumWage != null && (
+                        <span>
+                          Sàn vùng: <strong className="text-slate-800">{Number(roleBenchmark.branchMinimumWage).toLocaleString('vi-VN')} đ</strong>
+                        </span>
+                      )}
                     </div>
                   )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
+                    <Form.Item
+                      name="initialBaseSalary"
+                      label="Lương cơ bản"
+                      dependencies={['salaryDecisionReference']}
+                      rules={[
+                        {
+                          validator: (_, value) => {
+                            if (!value && salaryDecisionReference?.trim()) {
+                              return Promise.reject(new Error('Vui lòng nhập mức lương ban đầu'));
+                            }
+                            if (value && roleBenchmark?.branchMinimumWage != null
+                                && Number(value) < Number(roleBenchmark.branchMinimumWage)) {
+                              return Promise.reject(new Error(
+                                `Không thấp hơn sàn tối thiểu vùng (${Number(roleBenchmark.branchMinimumWage).toLocaleString('vi-VN')} đ)`
+                              ));
+                            }
+                            return Promise.resolve();
+                          },
+                        },
+                      ]}
+                      className="mb-0"
+                    >
+                      <InputNumber
+                        style={{ width: '100%' }}
+                        min={1}
+                        precision={0}
+                        addonAfter="VNĐ"
+                        formatter={(value) => (value ? `${value}`.replace(/\B(?=(\d{3})+(?!\d))/g, '.') : '')}
+                        parser={(value) => (value || '').replace(/\./g, '')}
+                        placeholder={roleBenchmark?.referenceBaseSalary != null
+                          ? `VD: ${Number(roleBenchmark.referenceBaseSalary).toLocaleString('vi-VN')}`
+                          : 'VD: 15.000.000'}
+                      />
+                    </Form.Item>
+
+                    <Form.Item
+                      name="salaryDecisionReference"
+                      label="Số hợp đồng / Quyết định"
+                      className="mb-0"
+                    >
+                      <Input placeholder="VD: HDLD-2026-001 (tùy chọn)" maxLength={255} />
+                    </Form.Item>
+                  </div>
+
+                  {isSalaryOutOfRange && (
+                    <p className="text-xs text-amber-700">
+                      Mức lương nằm ngoài khung tham khảo ({Number(roleBenchmark.minBaseSalary).toLocaleString('vi-VN')} – {Number(roleBenchmark.maxBaseSalary).toLocaleString('vi-VN')} đ), vẫn có thể lưu theo thỏa thuận.
+                    </p>
+                  )}
                 </div>
-              )}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <Form.Item
-                  name="initialBaseSalary"
-                  label="Lương hợp đồng ban đầu (VNĐ/tháng)"
-                  dependencies={['salaryDecisionReference']}
-                  rules={[
-                    {
-                      validator: (_, value) => {
-                        if (!value && salaryDecisionReference?.trim()) {
-                          return Promise.reject(new Error('Vui lòng nhập mức lương ban đầu!'));
-                        }
-                        if (value && roleBenchmark?.branchMinimumWage != null
-                            && Number(value) < Number(roleBenchmark.branchMinimumWage)) {
-                          return Promise.reject(new Error(
-                            `Lương hợp đồng ban đầu không được thấp hơn sàn tối thiểu vùng (${Number(roleBenchmark.branchMinimumWage).toLocaleString('vi-VN')} đ)!`
-                          ));
-                        }
-                        return Promise.resolve();
-                      },
-                    },
-                  ]}
-                  className="mb-0"
-                >
-                  <InputNumber
-                    className="w-full"
-                    min={1}
-                    precision={0}
-                    formatter={(value) => (value ? `${value}`.replace(/\B(?=(\d{3})+(?!\d))/g, '.') : '')}
-                    parser={(value) => (value || '').replace(/\./g, '')}
-                    placeholder={roleBenchmark?.referenceBaseSalary != null
-                      ? `Chuẩn tham khảo: ${Number(roleBenchmark.referenceBaseSalary).toLocaleString('vi-VN')}`
-                      : 'VD: 15.000.000'}
-                  />
-                </Form.Item>
-                <Form.Item
-                  name="salaryDecisionReference"
-                  label="Số hợp đồng / Quyết định (tùy chọn)"
-                  className="mb-0"
-                >
-                  <Input placeholder="VD: HDLD-2026-001 (để trống tự gắn theo mã NV)" maxLength={255} />
-                </Form.Item>
               </div>
-              {initialBaseSalary != null
-                && roleBenchmark?.minBaseSalary != null
-                && roleBenchmark?.maxBaseSalary != null
-                && (roleBenchmark?.branchMinimumWage == null || Number(initialBaseSalary) >= Number(roleBenchmark.branchMinimumWage))
-                && (Number(initialBaseSalary) < Number(roleBenchmark.minBaseSalary) || Number(initialBaseSalary) > Number(roleBenchmark.maxBaseSalary)) && (
-                <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
-                  Mức lương đang nhập nằm ngoài khung tham khảo ({Number(roleBenchmark.minBaseSalary).toLocaleString('vi-VN')} – {Number(roleBenchmark.maxBaseSalary).toLocaleString('vi-VN')} đ) của vai trò; hệ thống vẫn cho phép lưu theo thỏa thuận hợp đồng.
-                </div>
-              )}
             </div>
 
-            <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200 text-xs text-emerald-800 space-y-1">
-              <div>• <strong>Email công vụ:</strong> Hệ thống tự động cấp phát hòm thư công ty (theo quy tắc tên định danh) và gửi thông tin đăng nhập về email cá nhân.</div>
-              <div>• <strong>Mật khẩu mặc định:</strong> <span className="font-mono font-bold text-emerald-900">123456</span> (Bắt buộc đổi sau lần đăng nhập đầu tiên).</div>
-            </div>
-
-            <div className="mt-6 pt-4 border-t border-slate-100 flex justify-end gap-3">
+            {/* Form Footer Actions */}
+            <div className="px-5 sm:px-6 py-4 bg-slate-50/70 border-t border-slate-200 rounded-b-xl flex items-center justify-end gap-3">
               <button
                 type="button"
                 onClick={() => navigate(listPath)}
-                className="px-5 py-2.5 border border-slate-300 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-50 transition"
+                className="px-4 py-2 border border-slate-300 bg-white rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-50 transition"
               >
                 Hủy bỏ
               </button>
               <button
                 type="submit"
                 disabled={submitting}
-                className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-500 rounded-xl text-xs font-semibold text-white shadow-md shadow-indigo-500/20 disabled:opacity-50 transition"
+                className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 rounded-lg text-sm font-semibold text-white shadow-xs disabled:opacity-50 transition"
               >
-                {submitting ? 'Đang tạo nhân viên & cấp email...' : 'Hoàn tất & Tạo tài khoản'}
+                {submitting ? 'Đang tạo tài khoản...' : 'Tạo tài khoản'}
               </button>
             </div>
           </Form>
         </div>
 
-        {/* Right Column: Face Enrollment */}
-        <div className="lg:col-span-5 bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
-          <h3 className="text-sm font-bold text-slate-800 pb-3 border-b border-slate-100 uppercase tracking-wider flex items-center justify-between">
-            <div className="flex flex-col">
-              <span>3. Đăng ký nhận diện (Face ID)</span>
-              <span className="text-[11px] font-normal text-slate-500 mt-0.5 normal-case">Tùy chọn - Có thể bổ sung khi nhân sự nhận việc</span>
+        {/* Right Column: Face Enrollment (Sticky, matches content height) */}
+        <div className="lg:col-span-4 lg:sticky lg:top-4 bg-white p-5 rounded-xl border border-slate-200 shadow-xs space-y-4">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                Đăng ký Face ID
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">Tùy chọn, có thể bổ sung sau</p>
             </div>
             {extractedFaceData && (
-              <span className="text-[11px] text-emerald-600 font-semibold flex items-center gap-1">
-                <CheckCircle2 size={13} /> Đã trích xuất
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                <CheckCircle2 size={12} /> Hợp lệ
               </span>
             )}
-          </h3>
+          </div>
 
           {/* Mode Switcher */}
-          <div className="flex bg-slate-100 p-1 rounded-xl">
+          <div className="grid grid-cols-2 bg-slate-100 p-1 rounded-lg gap-1">
             <button
               type="button"
               onClick={() => setEnrollMode('upload')}
-              className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 ${
-                enrollMode === 'upload' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600'
+              className={`py-1.5 rounded-md text-xs font-semibold transition flex items-center justify-center gap-1.5 ${
+                enrollMode === 'upload' ? 'bg-white text-indigo-600 shadow-xs' : 'text-slate-600 hover:text-slate-800'
               }`}
             >
-              <Upload size={14} /> Tải ảnh nét lên
+              <Upload size={14} /> Tải ảnh lên
             </button>
             <button
               type="button"
               onClick={() => setEnrollMode('camera')}
-              className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 ${
-                enrollMode === 'camera' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600'
+              className={`py-1.5 rounded-md text-xs font-semibold transition flex items-center justify-center gap-1.5 ${
+                enrollMode === 'camera' ? 'bg-white text-indigo-600 shadow-xs' : 'text-slate-600 hover:text-slate-800'
               }`}
             >
               <Camera size={14} /> Chụp trực tiếp
@@ -704,21 +757,19 @@ export const AddUser = () => {
 
           {/* Upload View */}
           {enrollMode === 'upload' && (
-            <div className="space-y-3">
-              <label className="border-2 border-dashed border-slate-300 hover:border-indigo-500 rounded-xl p-6 flex flex-col items-center justify-center cursor-pointer transition bg-slate-50/50">
-                <Upload size={28} className="text-slate-400 mb-2" />
-                <span className="text-xs font-semibold text-slate-700">Bấm vào đây để chọn ảnh thẻ</span>
-                <span className="text-[11px] text-slate-400 mt-1">Hỗ trợ JPG, PNG (tối đa 4MB)</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    if (e.target.files?.[0]) handleExtractFromFile(e.target.files[0]);
-                  }}
-                />
-              </label>
-            </div>
+            <label className="border-2 border-dashed border-slate-200 hover:border-indigo-400 rounded-xl px-4 py-8 flex flex-col items-center justify-center cursor-pointer transition bg-slate-50/50 text-center">
+              <Upload size={24} className="text-slate-400 mb-2" />
+              <span className="text-xs font-semibold text-slate-700">Chọn ảnh chân dung</span>
+              <span className="text-[11px] text-slate-400 mt-1">JPG, PNG tối đa 4MB</span>
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  if (e.target.files?.[0]) handleExtractFromFile(e.target.files[0]);
+                }}
+              />
+            </label>
           )}
 
           {/* Camera View */}
@@ -730,11 +781,10 @@ export const AddUser = () => {
                   autoPlay
                   playsInline
                   muted
-                  className="w-full h-full object-cover mirror-mode"
+                  className="w-full h-full object-cover"
                   style={{ transform: 'scaleX(-1)' }}
                 />
                 <canvas ref={canvasRef} className="hidden" />
-
                 <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
                   <div className="w-36 h-48 rounded-[50%] border-2 border-dashed border-white/60" />
                 </div>
@@ -743,43 +793,41 @@ export const AddUser = () => {
                 type="button"
                 onClick={handleCaptureCamera}
                 disabled={extracting}
-                className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-xs flex items-center justify-center gap-2"
+                className="w-full py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1.5 disabled:opacity-50"
               >
-                <Camera size={16} /> Chụp & Trích xuất khuôn mặt
+                <Camera size={15} /> Chụp &amp; nhận diện
               </button>
             </div>
           )}
 
           {/* Loading Indicator */}
           {extracting && (
-            <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-xl text-xs text-indigo-700 flex items-center justify-center gap-2 animate-pulse">
-              <RefreshCw size={14} className="animate-spin" />
-              <span>AI đang nhận diện và trích xuất đặc trưng khuôn mặt...</span>
+            <div className="p-2.5 bg-indigo-50 border border-indigo-100 rounded-lg text-xs text-indigo-700 flex items-center justify-center gap-2">
+              <RefreshCw size={14} className="animate-spin shrink-0" />
+              <span>Đang trích xuất khuôn mặt...</span>
             </div>
           )}
 
           {/* Preview Cropped Face */}
           {croppedFace && (
-            <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
-              <div className="text-xs font-bold text-slate-700 flex items-center justify-between">
-                <span>Khuôn mặt đã được AI nhận diện:</span>
-                <span className="text-emerald-600 text-[11px] font-mono">
-                  {(extractedFaceData?.vector_dim || extractedFaceData?.face_encoding?.length)
-                    ? `${extractedFaceData.vector_dim || extractedFaceData.face_encoding.length}-D Vector OK`
-                    : 'Vector OK'}
-                </span>
+            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center gap-3">
+              <img
+                src={croppedFace}
+                alt="Khuôn mặt đã nhận diện"
+                className="w-16 h-16 rounded-lg object-cover border border-emerald-500 shrink-0"
+              />
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-semibold text-slate-800">Đã nhận diện khuôn mặt</div>
+                <div className="text-[11px] text-slate-500 mt-0.5">Sẵn sàng dùng cho chấm công</div>
               </div>
-              <div className="flex items-center gap-4">
-                <img
-                  src={croppedFace}
-                  alt="Cropped Face"
-                  className="w-20 h-20 rounded-xl object-cover border-2 border-emerald-500 shadow-sm"
-                />
-                <div className="text-[11px] text-slate-500 space-y-1">
-                  <div>✓ Ảnh rõ nét, trích xuất chính xác.</div>
-                  <div>✓ Đã sẵn sàng cho điểm danh tự động.</div>
-                </div>
-              </div>
+              <button
+                type="button"
+                onClick={handleClearFace}
+                aria-label="Xóa ảnh khuôn mặt"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
+              >
+                <X size={15} />
+              </button>
             </div>
           )}
         </div>

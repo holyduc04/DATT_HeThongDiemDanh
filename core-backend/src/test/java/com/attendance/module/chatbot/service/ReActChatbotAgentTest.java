@@ -431,7 +431,6 @@ class ReActChatbotAgentTest {
 
         var explanationContract = new com.attendance.module.chatbot.engine.action.contract.AttendanceExplanationContract(coordinator);
         var shiftChangeContract = new com.attendance.module.chatbot.engine.action.contract.ShiftChangeRequestContract(coordinator);
-        var payrollAdjContract = new com.attendance.module.chatbot.engine.action.contract.PayrollAdjustmentContract(coordinator);
 
         // Case 1: Ngày 2026-11-15 nhân viên không có ca làm việc (scheduledShiftDays == 0)
         // -> Đơn giải trình trả NO_ACTION_NEEDED; Đơn đổi ca trả FATAL_GUARD_REJECTED
@@ -469,13 +468,5 @@ class ReActChatbotAgentTest {
         var expOnTime = explanationContract.evaluatePrerequisites(employee,
                 Map.of("attendanceDate", "2026-11-16", "reason", "Kiểm tra lại công"));
         assertTrue(expOnTime.noActionNeeded(), "Đã chấm công đúng giờ đầy đủ thì không cần gửi đơn giải trình");
-
-        // Case 3: Kỳ lương 10/2026 không có ca, không có ngày công và chưa phát hành phiếu lương -> Đơn điều chỉnh lương trả NO_ACTION_NEEDED
-        when(attendanceRepository.findByDateBetweenAndUserIdIn(
-                eq(java.sql.Date.valueOf("2026-10-01")), eq(java.sql.Date.valueOf("2026-10-31")), eq(List.of(4L))))
-                .thenReturn(List.of());
-        var payAdjNoData = payrollAdjContract.evaluatePrerequisites(employee,
-                Map.of("payPeriod", "10/2026", "discrepancyType", "Thiếu ngày công"));
-        assertTrue(payAdjNoData.noActionNeeded(), "Kỳ lương không phát sinh ca, công và phiếu lương thì không cần lập đơn điều chỉnh");
     }
 }

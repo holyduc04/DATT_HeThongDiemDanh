@@ -1,4 +1,17 @@
 
+2026-12-15 ; Fix & Feat - Chuẩn hóa 6 tác vụ thực thi thật cho Chatbot, sửa luồng xin nghỉ phép và chặn lộ mã enum
+
+#### Mô tả:
+- Xóa các tác vụ thừa/mô phỏng (`AppointmentBookingContract`, `PayrollAdjustmentContract`, `ACTIVATE_POLICY_REQUEST`) và gỡ nhánh mock log trong `ChatbotActionExecutionWorker.java`.
+- `LeaveRequestContract.java`, `ActionDependencyEvaluator.java`, `ChatbotActionExecutionWorker.java`:
+  - Thống nhất 1 loại đơn xin nghỉ duy nhất (`NGHI_PHEP`, tuyệt đối không tự gán `NGHI_KHONG_LUONG`).
+  - Bắt buộc thu thập đủ `startDate`, `endDate`, `reason` (không tự điền `"Việc cá nhân"`), giải thích rõ ngày làm việc, ngày miễn trừ, quỹ phép khả dụng và phần vượt quỹ không lương trước khi xác nhận gửi; bổ sung kiểm tra `TimesheetRequestGateService`.
+- `ShiftChangeRequestContract.java`, `AttendanceExplanationContract.java`: implement `ActionExecutionPort` lưu thật vào `EmployeeRequest` kèm kiểm tra phân quyền, khóa kỳ công và hợp lệ dữ liệu thay cho nhánh mô phỏng.
+- Bổ sung `OvertimeRequestContract.java` (`CREATE_OVERTIME_REQUEST`) và `SalaryAdvanceRequestContract.java` (`CREATE_SALARY_ADVANCE_REQUEST`) thực thi thật vào DB.
+- `UnifiedAgentOrchestrator.java`: bổ sung luật cấm và bộ lọc `sanitizeUserFacingReply` ngăn lộ mã enum kỹ thuật (`CREATE_*`, `CANCEL_*`...) ra câu trả lời gửi người dùng.
+
+---
+
 2026-12-15 ; Fix & Feat - Quét bù quên Check-out khi khởi động (`AttendanceScheduler`) và lịch sử chấm công cá nhân theo tháng (`ReportController`)
 
 #### Mô tả:
