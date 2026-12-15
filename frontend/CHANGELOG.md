@@ -1,4 +1,12 @@
 
+2026-12-15 ; UI - Xóa Alert thông tin ghi chú trên màn hình Bảng lương theo kỳ và Kỳ điều chỉnh lương (`PayrollWorkflow.jsx`, `PayrollAdjustments.jsx`)
+
+#### Mô tả:
+- `frontend/src/pages/admin/PayrollWorkflow.jsx`: xóa khối `Alert` thông tin khi chưa có bản lương (`Không có bản lương trong phạm vi được xem của kỳ này. Chỉ bản đã phê duyệt mới là số liệu chốt.`).
+- `frontend/src/pages/admin/PayrollAdjustments.jsx`: xóa khối `Alert` giải thích cơ chế tính chênh lệch ở đầu trang (`Số tiền chênh lệch được hệ thống tính từ các phiên bản có chứng cứ...`).
+
+---
+
 2026-12-15 ; Fix & UI - Tách cột Thao tác và bỏ nhãn "Nghỉ không hưởng lương" thừa trên màn hình đơn từ (`EmployeeLeaves.jsx`, `ManageLeaves.jsx`)
 
 #### Mô tả:

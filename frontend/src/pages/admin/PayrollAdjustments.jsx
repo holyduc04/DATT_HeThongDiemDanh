@@ -237,7 +237,6 @@ export const PayrollAdjustments = () => {
       <div><h1 className="flex items-center gap-2 text-xl font-bold text-slate-800"><BadgeDollarSign size={22} className="text-indigo-600" />Kỳ điều chỉnh lương</h1><p className="mt-1 text-sm text-slate-500">Tính, phê duyệt và tất toán chênh lệch có chứng cứ mà không sửa kỳ lương gốc.</p></div>
       <div className="flex gap-2">{canCreate && <Button type="primary" icon={<Plus size={15} />} onClick={() => { createForm.setFieldsValue({ sourceKind: 'LEAVE', caseKind: 'CANCEL_APPROVED' }); setCreateOpen(true); }}>Tạo hồ sơ</Button>}<Button icon={<RefreshCw size={15} />} onClick={loadCases} loading={loading}>Tải lại</Button></div>
     </header>
-    <Alert type="info" showIcon message="Số tiền chênh lệch được hệ thống tính từ các phiên bản có chứng cứ." description="Không nhập số tiền thủ công; khoản chi chỉ hoàn tất sau phản hồi ngân hàng hợp lệ, khoản thu hồi chờ chứng từ được xác minh." />
     {error && <Alert type="error" showIcon message={error} action={<Button size="small" onClick={loadCases}>Thử lại</Button>} />}
     <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
       <div className="flex flex-wrap items-center gap-3"><h2 className="font-bold text-slate-800">Hồ sơ điều chỉnh</h2><Select className="w-80 max-w-full" placeholder="Chọn hồ sơ" value={caseId} onChange={setCaseId} options={caseOptions} /></div>
