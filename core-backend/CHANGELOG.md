@@ -1,4 +1,31 @@
 
+2026-12-15 ; Fix - Bảo toàn `thoughtSignature` cho Gemini 3.x tool-calling và chặn rò rỉ JSON raw từ Tool (`GeminiChatClient` & `UnifiedAgentOrchestrator`)
+
+#### Mô tả:
+- `CompensationAdministrationService.java`: bổ sung hook `autoResolveMatchingHandoffs(userId, Set.of("salary"), approver)` khi phê duyệt quyết định lương trên trang Lương & chế độ để tự đóng yêu cầu hỗ trợ lương và bắn WebSocket thông báo cho nhân viên.
+- `GenericActionOrchestrator.java`, `ActionDependencyEvaluator.java`, `UnifiedAgentOrchestrator.java`: gỡ bỏ toàn bộ emoji gắn cứng (`👉`, `⚠️`...) và bổ sung lọc emoji trong `sanitizeUserFacingReply` cùng luật cấm emoji trong prompt.
+- `ToolCall.java`, `GeminiChatClient.java`: đọc và gửi lại `thoughtSignature` trên các `functionCall` parts theo yêu cầu của Gemini 3.x (`gemini-3.1-flash-lite`), khắc phục lỗi HTTP 400 `Function call is missing a thought_signature` ở lượt thứ 2 của vòng lặp ReAct.
+- `UnifiedAgentOrchestrator.java`: bổ sung kiểm tra `looksLikeRawJson(...)` tại nhánh fallback cuối vòng lặp, ngăn tuyệt đối việc trả chuỗi JSON kỹ thuật thô của Tool ra khung chat người dùng.
+
+---
+
+2026-12-15 ; Feat - Bổ sung tự cập nhật liên hệ cá nhân và luồng điều phối hỗ trợ trung gian qua Chatbot (`chatbot_handoffs`)
+
+#### Mô tả:
+- `V116__create_chatbot_handoffs.sql`, `V117__add_requester_seen_at_to_chatbot_handoffs.sql`, `ChatbotHandoff.java`, `ChatbotHandoffRepository.java`, `ChatbotHandoffDTO.java`: tạo bảng hàng đợi điều phối hỗ trợ trung gian (Store-and-Forward) kèm cột `requester_seen_at` giúp catch-up thông báo kết quả xử lý cho người tạo cả khi ngoại tuyến.
+- `ChatbotHandoffService.java`, `ChatbotHandoffController.java`, `AdminController.java`, `RbacService.java`, `SecurityConfig.java`, `EmailService.java`:
+  - Tự động đối chiếu và đóng các yêu cầu hỗ trợ đang `PENDING` (`autoResolveMatchingHandoffs`) khi HR/Admin cập nhật trực tiếp hồ sơ nhân viên, Face ID hoặc phân vai trò trên giao diện quản trị, đồng thời đẩy thông báo ngược lại cho nhân viên.
+  - Bổ sung `GET /api/v1/chatbot/handoffs/updates` và `POST /api/v1/chatbot/handoffs/{id}/ack` phục vụ catch-up thông báo kết quả cho người tạo yêu cầu.
+  - Tự động định tuyến người tiếp nhận theo thẩm quyền RBAC + Scope thực tế (`RbacService.hasPermissionWithScope`), từ chối và gợi ý đúng đầu mối nếu người dùng chỉ định người không có quyền.
+  - Phân tách rõ trường hồ sơ an toàn (`autoUpdatable = true`: SĐT, email cá nhân, họ tên, CCCD, ngày sinh, giới tính) cho phép người phụ trách xác nhận để Chatbot cập nhật trực tiếp + ghi `AuditLog`, và trường cấu trúc/phân quyền/lương (`autoUpdatable = false`) dẫn thẳng tới màn hình quản trị.
+  - Đẩy thông báo realtime 2 chiều qua WebSocket STOMP (`/topic/chatbot-handoffs/user/{userId}`) và gửi email công vụ bất đồng bộ dự phòng.
+- `ActionType.java`, `UpdateOwnContactContract.java`, `CreateSupportHandoffContract.java`, `SupportHandoffTool.java`, `UnifiedAgentOrchestrator.java`:
+  - Thêm tác vụ `UPDATE_OWN_CONTACT` (mọi nhân viên tự cập nhật SĐT/email cá nhân có xác nhận) và `CREATE_SUPPORT_HANDOFF` (chuyển yêu cầu hỗ trợ thông tin khóa tới đúng người phụ trách).
+  - Siết chặt chuẩn hóa & validation 2 lớp ngay từ bước dựng thẻ dự thảo: chuẩn hóa SĐT bỏ khoảng trắng/dấu gạch, kiểm tra trùng CCCD với nhân viên khác, chặn ngày sinh tương lai/dưới 15 tuổi, và chặn gửi yêu cầu khi giá trị mới trùng hệt giá trị hiện có.
+  - Thêm tool `manage_support_handoffs` cho phép người phụ trách xem/xử lý/từ chối yêu cầu hỗ trợ ngay trong hội thoại Chatbot.
+
+---
+
 2026-12-15 ; Fix & Feat - Chuẩn hóa 6 tác vụ thực thi thật cho Chatbot, sửa luồng xin nghỉ phép và chặn lộ mã enum
 
 #### Mô tả:

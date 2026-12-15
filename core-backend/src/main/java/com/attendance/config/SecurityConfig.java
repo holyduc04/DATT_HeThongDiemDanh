@@ -103,6 +103,8 @@ public class SecurityConfig {
                         // Policy AI Chatbot
                         .requestMatchers(HttpMethod.POST, "/api/v1/chatbot/chat")
                         .hasAuthority("policy:read")
+                        .requestMatchers("/api/v1/chatbot/handoffs/**")
+                        .authenticated()
 
                         .requestMatchers(HttpMethod.POST, "/api/v1/admin/face/**").hasAuthority("face:manage")
                         .requestMatchers(HttpMethod.POST, "/api/v1/admin/users/**")

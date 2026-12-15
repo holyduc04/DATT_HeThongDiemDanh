@@ -454,16 +454,16 @@ public class ActionDependencyEvaluator {
             advisory.append(String.format("• **Người duyệt:** Đơn sẽ gửi tới Quản lý **%s**.\n", managerName));
         }
         if (totalOverlapCount > 0) {
-            advisory.append(String.format("⚠️ **Trùng đơn hiện có:** Bạn đã có đơn nghỉ phép chờ duyệt/đã duyệt trùng với đoạn **%s**. Vui lòng bỏ đoạn trùng hoặc hủy đơn cũ trước khi nộp lại.\n",
+            advisory.append(String.format("Trùng đơn hiện có: Bạn đã có đơn nghỉ phép chờ duyệt/đã duyệt trùng với đoạn %s. Vui lòng bỏ đoạn trùng hoặc hủy đơn cũ trước khi nộp lại.\n",
                     String.join(", ", overlappingLabels)));
         }
 
         if (totalOverlapCount == 0) {
             if (!hasExplicitReason) {
-                advisory.append(String.format("\n👉 **Bạn dự kiến nghỉ vì lý do gì** (ví dụ: việc gia đình, đi khám bệnh...) để mình hỗ trợ chuẩn bị đơn %s giúp bạn nhé?",
+                advisory.append(String.format("\nBạn dự kiến nghỉ vì lý do gì (ví dụ: việc gia đình, đi khám bệnh...) để mình hỗ trợ chuẩn bị đơn %s giúp bạn nhé?",
                         recommendedType.toLowerCase()));
             } else {
-                advisory.append(String.format("\n👉 Mình đã ghi nhận lý do: **%s**. Bạn có muốn mình tạo dự thảo đơn **%s** gửi Quản lý **%s** không? *(Trả lời 'Có' hoặc 'Tạo giúp tôi' để mở biểu mẫu)*.",
+                advisory.append(String.format("\nMình đã ghi nhận lý do: %s. Bạn có muốn mình tạo dự thảo đơn %s gửi Quản lý %s không? (Trả lời 'Có' hoặc 'Tạo giúp tôi' để mở biểu mẫu).",
                         originalReason, recommendedType, managerName));
             }
         }

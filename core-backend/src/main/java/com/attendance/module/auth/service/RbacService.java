@@ -53,6 +53,10 @@ public class RbacService {
     @Autowired(required = false)
     private com.attendance.module.payroll.service.CompensationAdministrationService compensationAdministrationService;
 
+    @org.springframework.context.annotation.Lazy
+    @Autowired(required = false)
+    private com.attendance.module.chatbot.service.ChatbotHandoffService chatbotHandoffService;
+
     @Autowired
     public RbacService(
             PermissionRepository permissionRepository,
@@ -409,6 +413,13 @@ public class RbacService {
 
         auditLogService.record("ASSIGN_USER_ROLES", "User", userId, actor, null,
                 roles.stream().map(SystemRole::getRoleCode).collect(Collectors.joining(", ")));
+        if (chatbotHandoffService != null) {
+            try {
+                chatbotHandoffService.autoResolveMatchingHandoffs(userId, Set.of("role"), actor);
+            } catch (Exception ignored) {
+                // Không làm ảnh hưởng giao dịch phân vai trò chính
+            }
+        }
     }
 
     private void revokeRoleAppointmentSources(User user) {

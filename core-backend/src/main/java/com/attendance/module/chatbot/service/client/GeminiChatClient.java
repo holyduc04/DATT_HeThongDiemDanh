@@ -162,10 +162,15 @@ public class GeminiChatClient implements ChatModelClient {
                             parts.add(Map.of("text", msg.text()));
                         }
                         for (ToolCall call : msg.toolCalls()) {
-                            parts.add(Map.of("functionCall", Map.of(
+                            Map<String, Object> part = new LinkedHashMap<>();
+                            part.put("functionCall", Map.of(
                                     "name", call.name(),
                                     "args", call.arguments()
-                            )));
+                            ));
+                            if (call.thoughtSignature() != null && !call.thoughtSignature().isBlank()) {
+                                part.put("thoughtSignature", call.thoughtSignature());
+                            }
+                            parts.add(part);
                         }
                         if (!parts.isEmpty()) {
                             contents.add(Map.of("role", "model", "parts", parts));
@@ -227,8 +232,11 @@ public class GeminiChatClient implements ChatModelClient {
                             Map<String, Object> args = fc.has("args") && fc.get("args").isObject()
                                     ? objectMapper.convertValue(fc.get("args"), new TypeReference<>() {})
                                     : Map.of();
+                            String thoughtSig = p.has("thoughtSignature")
+                                    ? p.path("thoughtSignature").asText(null)
+                                    : (p.has("thought_signature") ? p.path("thought_signature").asText(null) : null);
                             if (!name.isBlank()) {
-                                calls.add(new ToolCall("gemini_call_" + (callSeq++), name, args));
+                                calls.add(new ToolCall("gemini_call_" + (callSeq++), name, args, thoughtSig));
                             }
                         } else if (p.has("text")) {
                             sb.append(p.path("text").asText(""));

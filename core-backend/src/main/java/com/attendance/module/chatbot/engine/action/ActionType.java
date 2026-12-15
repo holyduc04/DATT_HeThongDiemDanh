@@ -9,7 +9,9 @@ public enum ActionType {
     CREATE_SHIFT_CHANGE_REQUEST("Tạo yêu cầu đổi ca làm việc"),
     CREATE_ATTENDANCE_EXPLANATION("Tạo đơn giải trình chấm công"),
     CREATE_SALARY_ADVANCE_REQUEST("Đề nghị tạm ứng lương"),
-    CANCEL_SUBMITTED_REQUEST("Thu hồi đơn đã gửi");
+    CANCEL_SUBMITTED_REQUEST("Thu hồi đơn đã gửi"),
+    UPDATE_OWN_CONTACT("Cập nhật thông tin liên hệ cá nhân"),
+    CREATE_SUPPORT_HANDOFF("Chuyển yêu cầu hỗ trợ tới người phụ trách");
 
     private final String title;
 

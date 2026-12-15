@@ -134,7 +134,7 @@ Dàn ý được xây dựng theo cấu trúc chuẩn của mẫu báo cáo PTIT
 
 ---
 
-## CHƯƠNG V. ĐÁNH GIÁ KẾT QUẢ VÀ HƯỚNG PHÁT TRIỂN
+## CHƯƠNG V. ĐÁNH GIÁ KẾT QUẢ VÀ HƯỚNG PHÁT TRIỂN *(Hoàn thành tại [chuong-5-danh-gia-ket-qua-va-huong-phat-trien.md](chuong-5-danh-gia-ket-luan/chuong-5-danh-gia-ket-qua-va-huong-phat-trien.md))*
 
 - **5.1 Đánh giá kết quả đạt được**
 - **5.2 Ưu điểm của hệ thống**
@@ -146,5 +146,5 @@ Dàn ý được xây dựng theo cấu trúc chuẩn của mẫu báo cáo PTIT
 
 ## CÁC PHẦN KẾT THÚC
 
-- **KẾT LUẬN**
-- **TÀI LIỆU THAM KHẢO** *(Giáo trình PTIT + Tài liệu chính thức Spring Boot, React, dlib/face_recognition, MiniFASNet, ONNX, MySQL, MinIO, Docker...)*
+- **KẾT LUẬN** *(Hoàn thành tại [ket-luan.md](ket-luan.md))*
+- **TÀI LIỆU THAM KHẢO** *(Hoàn thành chuẩn IEEE, ưu tiên giáo trình PTIT tại [tai-lieu-tham-khao.md](tai-lieu-tham-khao.md))*

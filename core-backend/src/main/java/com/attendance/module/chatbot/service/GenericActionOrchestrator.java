@@ -278,9 +278,9 @@ public class GenericActionOrchestrator implements ActionLifecyclePort {
                 conversationEntityMemory.clearPendingDraft(userId);
                 conversationEntityMemory.setActiveDraft(userId, draft);
             }
-            String reply = "Vâng, mình đã chuẩn bị sẵn thông tin **" + draft.getTitle() + "** theo yêu cầu của bạn. "
+            String reply = "Mình đã chuẩn bị sẵn " + draft.getTitle() + " theo yêu cầu của bạn. "
                     + (draft.getNote() != null ? draft.getNote() : "")
-                    + "\n\n👉 Bạn hãy kiểm tra kỹ thông tin trên thẻ bên dưới và bấm nút xác nhận gửi duyệt nhé!";
+                    + "\n\nVui lòng kiểm tra kỹ thông tin trên thẻ bên dưới và bấm xác nhận để thực hiện.";
             return ChatResponse.builder()
                     .reply(reply)
                     .fallback(false)
@@ -423,11 +423,11 @@ public class GenericActionOrchestrator implements ActionLifecyclePort {
             ChatResponse.ActionDraft draft,
             ActionEvaluationResult eval) {
         StringBuilder sb = new StringBuilder();
-        sb.append("Mình đã kiểm tra thông tin và chuẩn bị sẵn **").append(draft.getTitle()).append("** cho bạn.");
+        sb.append("Mình đã kiểm tra thông tin và chuẩn bị sẵn ").append(draft.getTitle()).append(" cho bạn.");
         if (eval.summaryNote() != null && !eval.summaryNote().isBlank()) {
             sb.append(" ").append(eval.summaryNote());
         }
-        sb.append("\n\n👉 Bạn hãy kiểm tra lại các thông tin trên thẻ bên dưới và bấm nút xác nhận gửi duyệt nhé!");
+        sb.append("\n\nVui lòng kiểm tra lại các thông tin trên thẻ bên dưới và bấm nút xác nhận.");
         return sb.toString();
     }
 }

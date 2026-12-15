@@ -130,7 +130,6 @@ class GenericActionOrchestratorTest {
     @Test
     @DisplayName("3. Đủ ngày nhưng rơi vào ngày nghỉ theo lịch (allHoles) -> Reset IDLE và giải thích trung thực")
     void shouldReturnAdvisoryWithoutDraftWhenAllHoles() {
-        when(chatClient.isAvailable()).thenReturn(false);
         LocalDate d = LocalDate.of(LocalDate.now().getYear(), 11, 20);
         when(actionDependencyEvaluator.evaluateMultiRangeLeaveDependencies(
                         eq(testUser), anyList(), anySet(), anyString(), anyBoolean()))
@@ -170,10 +169,10 @@ class GenericActionOrchestratorTest {
     @DisplayName("5. Tính tổng quát: Contract mới bất kỳ hoạt động qua LLM NLU mà không cần sửa code Orchestrator")
     void shouldHandleArbitraryNewContractViaSchemaWithoutCodeChanges() {
         when(chatClient.isAvailable()).thenReturn(true);
-        when(chatClient.generateResponse(contains("Structured NLU"), contains("tạm ứng")))
+        when(chatClient.generateResponse(contains("Structured NLU"), contains("kích hoạt quy chế")))
                 .thenReturn("{\"turnIntent\":\"START_OR_CONTINUE_ACTION\",\"actionType\":\"CREATE_SALARY_ADVANCE_REQUEST\",\"extractedSlots\":{}}");
 
-        Optional<ChatResponse> turn1 = orchestrator.orchestrate("tôi muốn tạm ứng", testUser, null);
+        Optional<ChatResponse> turn1 = orchestrator.orchestrate("tôi muốn kích hoạt quy chế mới", testUser, null);
         assertTrue(turn1.isPresent());
         assertNull(turn1.get().getActionDraft());
         assertEquals(DialogueState.COLLECTING_SLOTS, memory.getOrCreateDialogueSession(42L).getState());

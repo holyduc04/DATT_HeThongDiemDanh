@@ -1,6 +1,7 @@
 package com.attendance.module.chatbot.service;
 
 import com.attendance.module.auth.model.User;
+import com.attendance.module.auth.service.DataScopeService;
 import com.attendance.module.chatbot.dto.ChatResponse;
 import com.attendance.module.chatbot.engine.action.ActionRegistry;
 import com.attendance.module.chatbot.engine.action.SlotNormalizer;
@@ -57,8 +58,11 @@ class ChatbotSlotNormalizationTest {
         ReflectionTestUtils.setField(actionOrchestrator, "conversationEntityMemory", memory);
 
         actionManagementTool = new ActionManagementTool();
+        DataScopeService mockScope = mock(DataScopeService.class);
+        when(mockScope.canAccessUser(org.mockito.ArgumentMatchers.anyLong(), anyString())).thenReturn(true);
         ReflectionTestUtils.setField(actionManagementTool, "actionRegistry", actionRegistry);
         ReflectionTestUtils.setField(actionManagementTool, "actionOrchestrator", actionOrchestrator);
+        ReflectionTestUtils.setField(actionManagementTool, "dataScopeService", mockScope);
 
         testUser = new User();
         testUser.setId(99L);

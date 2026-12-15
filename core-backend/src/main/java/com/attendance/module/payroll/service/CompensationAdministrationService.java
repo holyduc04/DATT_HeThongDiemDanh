@@ -46,6 +46,10 @@ public class CompensationAdministrationService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.attendance.module.auth.repository.PermissionRepository permissionRepository;
 
+    @org.springframework.context.annotation.Lazy
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.attendance.module.chatbot.service.ChatbotHandoffService chatbotHandoffService;
+
     public record SalaryProposal(BigDecimal baseSalary, LocalDate effectiveDate, String decisionReference) {}
     public record RoleOptionView(
             Long roleId,
@@ -297,7 +301,15 @@ public class CompensationAdministrationService {
         version.setStatus(ContractSalaryVersionStatus.ACTIVE);
         version.setApprovedBy(approver.getId());
         version.setApprovedAt(LocalDateTime.now());
-        return salaryVersions.save(version);
+        ContractSalaryVersion saved = salaryVersions.save(version);
+        if (chatbotHandoffService != null && saved.getUserId() != null) {
+            try {
+                chatbotHandoffService.autoResolveMatchingHandoffs(saved.getUserId(), Set.of("salary"), approver);
+            } catch (Exception ignored) {
+                // Không ảnh hưởng giao dịch phê duyệt lương chính
+            }
+        }
+        return saved;
     }
 
     public List<ContractSalaryVersion> salaryHistory(Long userId) {

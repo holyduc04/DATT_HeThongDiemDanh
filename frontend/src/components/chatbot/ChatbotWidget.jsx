@@ -1,8 +1,13 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { MessageCircle, Minus, RotateCcw, Send, Sparkles, X } from 'lucide-react';
+import { App } from 'antd';
+import { Client } from '@stomp/stompjs';
+import SockJS from 'sockjs-client';
 import { chatbotApi } from '../../api/chatbotApi';
 import { getErrorMessage, UI_MESSAGES } from '../../api/axiosClient';
+import { useAuth } from '../../context/AuthContext';
 import { ActionDraftCard } from './ActionDraftCard';
+import { SupportHandoffPanel } from './SupportHandoffPanel';
 
 const QUICK_PROMPTS = [
   'Đi muộn 5 phút có bị phạt tiền không?',
@@ -12,9 +17,14 @@ const QUICK_PROMPTS = [
 ];
 
 export const ChatbotWidget = () => {
-  const storageKey = `chatbot_conversation_${localStorage.getItem('user_id') || 'unknown'}`;
+  const { user } = useAuth();
+  const { notification } = App.useApp();
+  const currentUserId = user?.id || localStorage.getItem('user_id');
+  const storageKey = `chatbot_conversation_${currentUserId || 'unknown'}`;
   const [isOpen, setIsOpen] = useState(false);
-  const [isMinimized, setIsMinimized] = useState(false);
+  const [activeTab, setActiveTab] = useState('chat'); // 'chat' | 'support'
+  const [pendingHandoffs, setPendingHandoffs] = useState([]);
+  const [unseenUpdates, setUnseenUpdates] = useState([]);
   const [messages, setMessages] = useState([
     {
       id: 'welcome',
@@ -30,16 +40,130 @@ export const ChatbotWidget = () => {
   const inputRef = useRef(null);
   const conversationGenerationRef = useRef(0);
 
+  const loadPendingHandoffs = useCallback(async () => {
+    if (!currentUserId) return;
+    try {
+      const [inboxData, updatesData] = await Promise.all([
+        chatbotApi.getHandoffInbox('PENDING').catch(() => null),
+        chatbotApi.getHandoffUpdates().catch(() => null),
+      ]);
+      if (inboxData) {
+        setPendingHandoffs(Array.isArray(inboxData?.items) ? inboxData.items : []);
+      }
+      if (Array.isArray(updatesData)) {
+        setUnseenUpdates(updatesData);
+      }
+    } catch {
+      // Bỏ qua lỗi mạng tạm thời khi tải inbox hỗ trợ
+    }
+  }, [currentUserId]);
+
+  useEffect(() => {
+    loadPendingHandoffs();
+  }, [loadPendingHandoffs]);
+
+  useEffect(() => {
+    if (isOpen) {
+      loadPendingHandoffs();
+    }
+  }, [isOpen, loadPendingHandoffs]);
+
+  useEffect(() => {
+    if (!currentUserId) return undefined;
+    const client = new Client({
+      webSocketFactory: () => new SockJS('/ws-attendance'),
+      reconnectDelay: 5000,
+      heartbeatIncoming: 4000,
+      heartbeatOutgoing: 4000,
+      onConnect: () => {
+        client.subscribe(`/topic/chatbot-handoffs/user/${currentUserId}`, (frame) => {
+          try {
+            const evt = JSON.parse(frame.body);
+            const handoff = evt?.handoff;
+            if (!handoff) return;
+
+            if (evt.eventType === 'HANDOFF_CREATED') {
+              setPendingHandoffs((prev) => {
+                if (prev.some((i) => i.id === handoff.id)) return prev;
+                return [handoff, ...prev];
+              });
+              notification.info({
+                message: `Trợ lý AI: Yêu cầu hỗ trợ từ ${handoff.requesterName}`,
+                description: `${handoff.targetFieldLabel}: ${handoff.summary}`,
+                placement: 'topRight',
+                duration: 6,
+              });
+            } else if (evt.eventType === 'HANDOFF_UPDATED') {
+              setPendingHandoffs((prev) => prev.filter((i) => i.id !== handoff.id));
+            } else if (evt.eventType === 'HANDOFF_RESOLVED') {
+              const replyText = `Yêu cầu hỗ trợ "${handoff.targetFieldLabel}" của bạn đã được ${handoff.assigneeName} xử lý xong.${handoff.resolutionNote ? ` ${handoff.resolutionNote}` : ''}`;
+              setUnseenUpdates((prev) => (prev.some((i) => i.id === handoff.id) ? prev : [handoff, ...prev]));
+              notification.success({
+                message: 'Trợ lý AI: Yêu cầu hỗ trợ đã hoàn tất',
+                description: replyText,
+                placement: 'topRight',
+                duration: 6,
+              });
+              setMessages((prev) => [
+                ...prev,
+                {
+                  id: `handoff-res-${handoff.id}-${Date.now()}`,
+                  sender: 'bot',
+                  text: replyText,
+                  timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                },
+              ]);
+            } else if (evt.eventType === 'HANDOFF_REJECTED') {
+              const replyText = `${handoff.assigneeName} đã phản hồi yêu cầu "${handoff.targetFieldLabel}" của bạn: ${handoff.resolutionNote || 'Cần bổ sung thêm thông tin đối chiếu.'}`;
+              setUnseenUpdates((prev) => (prev.some((i) => i.id === handoff.id) ? prev : [handoff, ...prev]));
+              notification.warning({
+                message: 'Trợ lý AI: Phản hồi yêu cầu hỗ trợ',
+                description: replyText,
+                placement: 'topRight',
+                duration: 7,
+              });
+              setMessages((prev) => [
+                ...prev,
+                {
+                  id: `handoff-rej-${handoff.id}-${Date.now()}`,
+                  sender: 'bot',
+                  text: replyText,
+                  timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                },
+              ]);
+            }
+          } catch {
+            // Bỏ qua frame không hợp lệ
+          }
+        });
+      },
+    });
+    client.activate();
+    return () => {
+      client.deactivate();
+    };
+  }, [currentUserId, notification]);
+
+  const handleHandoffResolved = (handoffId) => {
+    setPendingHandoffs((prev) => prev.filter((item) => item.id !== handoffId));
+  };
+
+  const handleUpdateAcked = (handoffId) => {
+    setUnseenUpdates((prev) => prev.filter((item) => item.id !== handoffId));
+  };
+
+  const totalAlerts = pendingHandoffs.length + unseenUpdates.length;
+
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
 
   useEffect(() => {
-    if (isOpen && !isMinimized) {
+    if (isOpen && activeTab === 'chat') {
       scrollToBottom();
       inputRef.current?.focus();
     }
-  }, [messages, isOpen, isMinimized]);
+  }, [messages, isOpen, activeTab]);
 
   useEffect(() => {
     if (!conversationId) return undefined;
@@ -141,86 +265,71 @@ export const ChatbotWidget = () => {
 
   return (
     <>
-      {/* 1. Nút Chat Head nổi kiểu Facebook Messenger */}
+      {/* 1. Nút tròn nổi góc dưới phải */}
       {!isOpen && (
         <button
           type="button"
           aria-label="Mở cửa sổ chat hỗ trợ"
-          onClick={() => {
-            setIsOpen(true);
-            setIsMinimized(false);
-          }}
+          onClick={() => setIsOpen(true)}
           className="fixed bottom-5 right-5 z-50 flex h-14 w-14 cursor-pointer items-center justify-center rounded-full bg-gradient-to-tr from-indigo-600 to-blue-500 text-white shadow-xl shadow-indigo-600/30 transition-all duration-200 hover:scale-105 hover:shadow-2xl hover:shadow-indigo-600/40 focus:outline-none"
         >
           <MessageCircle size={28} className="fill-white/10" />
-          {/* Chấm xanh báo online */}
-          <span className="absolute top-1 right-1 flex h-3.5 w-3.5">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-            <span className="relative inline-flex h-3.5 w-3.5 rounded-full border-2 border-white bg-emerald-500" />
-          </span>
+          {/* Badge số yêu cầu hỗ trợ / phản hồi chờ xử lý hoặc chấm xanh online */}
+          {totalAlerts > 0 ? (
+            <span className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-white bg-rose-500 px-1 text-[10px] font-bold text-white shadow-xs">
+              {totalAlerts > 9 ? '9+' : totalAlerts}
+            </span>
+          ) : (
+            <span className="absolute top-1 right-1 flex h-3.5 w-3.5">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+              <span className="relative inline-flex h-3.5 w-3.5 rounded-full border-2 border-white bg-emerald-500" />
+            </span>
+          )}
         </button>
       )}
 
-      {/* 2. Cửa sổ chat kiểu Facebook Messenger Tab */}
+      {/* 2. Cửa sổ chat gọn phẳng (đóng là thu thẳng về nút tròn) */}
       {isOpen && (
-        <div
-          className={`fixed z-50 flex flex-col overflow-hidden bg-white shadow-2xl transition-all duration-200 ease-out sm:rounded-2xl border border-slate-200 ${
-            isMinimized
-              ? 'bottom-5 right-5 h-14 w-72 rounded-2xl cursor-pointer'
-              : 'bottom-0 right-0 h-[520px] w-full sm:bottom-5 sm:right-5 sm:h-[500px] sm:w-[380px]'
-          }`}
-        >
-          {/* Header tối giản kiểu Facebook Messenger */}
-          <div
-            className="flex h-14 shrink-0 items-center justify-between border-b border-slate-100 bg-white px-3.5 shadow-xs"
-            onClick={() => isMinimized && setIsMinimized(false)}
-          >
+        <div className="fixed bottom-0 right-0 z-50 flex h-[540px] w-full flex-col overflow-hidden border border-slate-200 bg-white shadow-2xl transition-all duration-200 ease-out sm:bottom-5 sm:right-5 sm:h-[520px] sm:w-[380px] sm:rounded-2xl">
+          {/* Header */}
+          <div className="flex h-13 shrink-0 items-center justify-between border-b border-slate-100 bg-white px-3.5">
             <div className="flex items-center gap-2.5">
-              <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-tr from-indigo-600 to-blue-500 text-white shadow-xs">
-                <Sparkles size={18} />
-                <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-white bg-emerald-500" />
+              <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-tr from-indigo-600 to-blue-500 text-white shadow-xs">
+                <Sparkles size={16} />
+                <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-emerald-500" />
               </div>
               <div className="flex flex-col">
                 <span className="text-xs font-semibold text-slate-800">Trợ lý</span>
-                <span className="text-[11px] text-emerald-600 flex items-center gap-1">
-                  Đang hoạt động
-                </span>
+                <span className="text-[11px] text-emerald-600">Đang hoạt động</span>
               </div>
             </div>
 
             <div className="flex items-center gap-0.5 text-slate-400">
+              {activeTab === 'chat' && (
+                <button
+                  type="button"
+                  aria-label="Làm mới đoạn chat"
+                  title="Bắt đầu hội thoại mới"
+                  onClick={handleReset}
+                  className="rounded-lg p-1.5 hover:bg-slate-100 hover:text-slate-600"
+                >
+                  <RotateCcw size={15} />
+                </button>
+              )}
               <button
                 type="button"
-                aria-label="Làm mới đoạn chat"
-                title="Bắt đầu hội thoại mới"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleReset();
-                }}
-                className="rounded-lg p-1.5 hover:bg-slate-100 hover:text-slate-600"
-              >
-                <RotateCcw size={15} />
-              </button>
-              <button
-                type="button"
-                aria-label="Thu nhỏ"
+                aria-label="Thu nhỏ về biểu tượng tròn"
                 title="Thu nhỏ"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setIsMinimized(!isMinimized);
-                }}
+                onClick={() => setIsOpen(false)}
                 className="rounded-lg p-1.5 hover:bg-slate-100 hover:text-slate-600"
               >
                 <Minus size={16} />
               </button>
               <button
                 type="button"
-                aria-label="Đóng"
-                title="Đóng chat"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setIsOpen(false);
-                }}
+                aria-label="Đóng cửa sổ chat"
+                title="Đóng"
+                onClick={() => setIsOpen(false)}
                 className="rounded-lg p-1.5 hover:bg-slate-100 hover:text-slate-600"
               >
                 <X size={16} />
@@ -228,8 +337,40 @@ export const ChatbotWidget = () => {
             </div>
           </div>
 
-          {/* Body chat khi không thu nhỏ */}
-          {!isMinimized && (
+          {/* 2 Tab phẳng: Trò chuyện | Hỗ trợ */}
+          <div className="grid grid-cols-2 border-b border-slate-100 bg-white px-2 pt-1 text-xs">
+            <button
+              type="button"
+              onClick={() => setActiveTab('chat')}
+              className={`py-2 font-semibold border-b-2 transition ${
+                activeTab === 'chat'
+                  ? 'border-indigo-600 text-indigo-600'
+                  : 'border-transparent text-slate-500 hover:text-slate-700'
+              }`}
+            >
+              Trò chuyện
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('support')}
+              className={`py-2 font-semibold border-b-2 transition ${
+                activeTab === 'support'
+                  ? 'border-indigo-600 text-indigo-600'
+                  : 'border-transparent text-slate-500 hover:text-slate-700'
+              }`}
+            >
+              Hỗ trợ{totalAlerts > 0 ? ` (${totalAlerts})` : ''}
+            </button>
+          </div>
+
+          {activeTab === 'support' ? (
+            <SupportHandoffPanel
+              items={pendingHandoffs}
+              updates={unseenUpdates}
+              onHandled={handleHandoffResolved}
+              onAcked={handleUpdateAcked}
+            />
+          ) : (
             <>
               <div className="flex-1 space-y-3 overflow-y-auto p-3.5 bg-slate-50/50">
                 {/* Gợi ý câu hỏi nhanh (Quick Prompts) */}
@@ -264,11 +405,11 @@ export const ChatbotWidget = () => {
                       <div
                         className={`px-3.5 py-2.5 text-sm leading-relaxed ${
                           isUser
-                            ? 'bg-indigo-600 text-white rounded-2xl rounded-br-xs max-w-[85%] shadow-xs'
-                            : 'bg-white text-slate-800 rounded-2xl rounded-bl-xs border border-slate-200/80 max-w-[88%] shadow-xs whitespace-pre-wrap'
+                            ? 'bg-indigo-600 text-white rounded-2xl rounded-br-xs max-w-[85%] shadow-xs whitespace-pre-wrap break-words'
+                            : 'bg-white text-slate-800 rounded-2xl rounded-bl-xs border border-slate-200/80 max-w-[92%] shadow-xs'
                         }`}
                       >
-                        {msg.text}
+                        <div className={isUser ? '' : 'whitespace-pre-wrap break-words'}>{msg.text}</div>
 
                         {/* Badges các điều khoản tham chiếu */}
                         {!isUser && msg.relevantArticles && msg.relevantArticles.length > 0 && (
@@ -284,7 +425,11 @@ export const ChatbotWidget = () => {
                           </div>
                         )}
                         {!isUser && msg.actionDraft && (
-                          <ActionDraftCard draft={msg.actionDraft} onSubmitted={scrollToBottom} />
+                          <ActionDraftCard
+                            draft={msg.actionDraft}
+                            hideNote={Boolean(msg.actionDraft?.note && msg.text?.includes(msg.actionDraft.note.replace(/\*\*(.*?)\*\*/g, '$1')))}
+                            onSubmitted={scrollToBottom}
+                          />
                         )}
                       </div>
                       <span className="mt-1 px-1 text-[10px] text-slate-400">

@@ -336,15 +336,21 @@ export const AddUser = () => {
     : 'Thiết lập sau';
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4 pb-10">
-      {/* Compact back action */}
-      <div className="flex items-center justify-between">
+    <div className="mx-auto max-w-6xl space-y-5 pb-10">
+      {/* Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
+        <div>
+          <h2 className="text-xl font-bold text-slate-800">Thêm Nhân Viên Mới</h2>
+          <p className="text-xs text-slate-500 mt-1">
+            Tạo hồ sơ nhân sự, phân bổ vị trí công tác và đăng ký khuôn mặt Face ID.
+          </p>
+        </div>
         <button
           type="button"
           onClick={() => navigate(listPath)}
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-indigo-600 transition"
+          className="inline-flex items-center gap-1.5 self-start sm:self-auto px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition"
         >
-          <ArrowLeft size={16} />
+          <ArrowLeft size={15} />
           <span>Quay lại danh sách</span>
         </button>
       </div>

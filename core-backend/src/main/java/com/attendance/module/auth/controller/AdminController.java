@@ -83,6 +83,10 @@ public class AdminController {
     private final PasswordResetTokenService passwordResetTokenService;
     private final AppUrlService appUrlService;
     private final FileStorageService fileStorageService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @org.springframework.context.annotation.Lazy
+    private com.attendance.module.chatbot.service.ChatbotHandoffService chatbotHandoffService;
     private final com.attendance.module.auth.repository.BranchRepository branchRepository;
     private final com.attendance.module.auth.repository.DepartmentRepository departmentRepository;
     private final com.attendance.module.auth.repository.JobTitleRepository jobTitleRepository;
@@ -158,6 +162,7 @@ public class AdminController {
                 operator,
                 oldValues,
                 describeUser(updatedUser));
+        notifyHandoffAutoResolved(updatedUser.getId(), Set.of("faceId"), operator);
         return ResponseEntity.ok(ApiResponse.success(
                 "Cập nhật ảnh hồ sơ và khuôn mặt thành công!",
                 toProjectedDTO(operator, updatedUser)));
@@ -522,6 +527,14 @@ public class AdminController {
         Long oldTitleId = existingUser.getJobTitleEntity() == null ? null : existingUser.getJobTitleEntity().getId();
         Long oldDepartmentId = existingUser.getDepartmentId();
         Long oldBranchId = existingUser.getBranch() == null ? null : existingUser.getBranch().getId();
+        String oldFullName = existingUser.getFullName();
+        String oldPersonalEmail = existingUser.getPersonalEmail();
+        String oldPhone = existingUser.getPhoneNumber();
+        String oldCitizenId = existingUser.getCitizenId();
+        LocalDate oldDob = existingUser.getDateOfBirth();
+        String oldGender = existingUser.getGender();
+        String oldJobTitle = existingUser.getJobTitle();
+        boolean faceUpdated = false;
         if (!dataScopeService.canAccessUser(existingUser.getId(), "user:update")) {
             throw new AppException(ErrorCode.AUTH_FORBIDDEN,
                     "Bạn không có quyền cập nhật nhân viên ngoài phạm vi quản lý!");
@@ -628,6 +641,7 @@ public class AdminController {
                         "Bạn không có quyền cập nhật ảnh khuôn mặt cho nhân viên này!");
             }
             enrollFaceFromBase64(existingUser, userDetails.getAvatarBase64());
+            faceUpdated = true;
         }
 
         User updatedUser = userRepository.save(existingUser);
@@ -651,8 +665,31 @@ public class AdminController {
                 operator,
                 oldValues,
                 describeUser(updatedUser));
+        Set<String> changedFields = new LinkedHashSet<>();
+        if (!java.util.Objects.equals(oldFullName, updatedUser.getFullName())) changedFields.add("fullName");
+        if (!java.util.Objects.equals(oldPersonalEmail, updatedUser.getPersonalEmail())) changedFields.add("personalEmail");
+        if (!java.util.Objects.equals(oldPhone, updatedUser.getPhoneNumber())) changedFields.add("phoneNumber");
+        if (!java.util.Objects.equals(oldCitizenId, updatedUser.getCitizenId())) changedFields.add("citizenId");
+        if (!java.util.Objects.equals(oldDob, updatedUser.getDateOfBirth())) changedFields.add("dateOfBirth");
+        if (!java.util.Objects.equals(oldGender, updatedUser.getGender())) changedFields.add("gender");
+        if (!java.util.Objects.equals(oldDepartmentId, updatedUser.getDepartmentId())) changedFields.add("department");
+        if (!java.util.Objects.equals(oldBranchId, newBranchId)) changedFields.add("branch");
+        if (!java.util.Objects.equals(oldTitleId, newTitleId) || !java.util.Objects.equals(oldJobTitle, updatedUser.getJobTitle())) changedFields.add("jobTitle");
+        if (faceUpdated) changedFields.add("faceId");
+        notifyHandoffAutoResolved(updatedUser.getId(), changedFields, operator);
         return ResponseEntity.ok(
                 ApiResponse.success("Cập nhật thông tin nhân viên thành công!", toProjectedDTO(operator, updatedUser)));
+    }
+
+    private void notifyHandoffAutoResolved(Long targetUserId, Set<String> changedFields, User operator) {
+        if (chatbotHandoffService == null || changedFields == null || changedFields.isEmpty()) {
+            return;
+        }
+        try {
+            chatbotHandoffService.autoResolveMatchingHandoffs(targetUserId, changedFields, operator);
+        } catch (Exception e) {
+            log.warn("Bỏ qua lỗi tự động đối chiếu yêu cầu hỗ trợ cho user {}: {}", targetUserId, e.getMessage());
+        }
     }
 
     // API 5: Xóa nhân viên

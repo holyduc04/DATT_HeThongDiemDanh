@@ -6,6 +6,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
 import jakarta.mail.internet.MimeMessage;
@@ -247,6 +248,52 @@ public class EmailService {
             mailSender.send(message);
         } catch (Exception e) {
             System.out.println("Lỗi gửi email onboarding: " + e.getMessage());
+        }
+    }
+
+    @Async
+    public void sendSupportHandoffEmail(
+            String toEmail,
+            String assigneeName,
+            String requesterName,
+            String fieldLabel,
+            String summary,
+            String currentValue,
+            String proposedValue) {
+        if (toEmail == null || toEmail.isBlank()) {
+            return;
+        }
+        try {
+            MimeMessage message = mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+            helper.setTo(toEmail);
+            helper.setSubject("[Trợ lý AI] Yêu cầu hỗ trợ từ " + (requesterName != null ? requesterName : "nhân viên"));
+
+            StringBuilder diffHtml = new StringBuilder();
+            if (currentValue != null && !currentValue.isBlank()) {
+                diffHtml.append("<p style='margin: 4px 0;'><b>Giá trị hiện tại:</b> ").append(escapeHtml(currentValue)).append("</p>");
+            }
+            if (proposedValue != null && !proposedValue.isBlank()) {
+                diffHtml.append("<p style='margin: 4px 0;'><b>Giá trị đề nghị:</b> <span style='color:#4f46e5;font-weight:bold;'>")
+                        .append(escapeHtml(proposedValue)).append("</span></p>");
+            }
+
+            String htmlMsg = "<div style='font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 620px;'>"
+                    + "<h3 style='color: #4f46e5;'>Xin chào " + escapeHtml(assigneeName != null ? assigneeName : "") + ",</h3>"
+                    + "<p>Trợ lý AI vừa chuyển một yêu cầu hỗ trợ cần bạn xem xét:</p>"
+                    + "<div style='background-color: #f8fafc; border: 1px solid #e2e8f0; padding: 14px; border-radius: 8px; margin: 14px 0;'>"
+                    + "<p style='margin: 4px 0;'><b>Nhân viên yêu cầu:</b> " + escapeHtml(requesterName) + "</p>"
+                    + "<p style='margin: 4px 0;'><b>Hạng mục:</b> " + escapeHtml(fieldLabel) + "</p>"
+                    + diffHtml
+                    + "<p style='margin: 4px 0;'><b>Nội dung:</b> " + escapeHtml(summary) + "</p>"
+                    + "</div>"
+                    + "<p>Vui lòng mở <b>Trợ lý AI</b> trên hệ thống để cập nhật trực tiếp hoặc xử lý trên trang quản lý.</p>"
+                    + "</div>";
+
+            helper.setText(htmlMsg, true);
+            mailSender.send(message);
+        } catch (Exception e) {
+            System.out.println("Bỏ qua lỗi gửi email yêu cầu hỗ trợ: " + e.getMessage());
         }
     }
 
