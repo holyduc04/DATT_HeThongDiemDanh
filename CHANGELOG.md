@@ -1,3 +1,20 @@
+2026-12-15 ; Docs - Bổ sung phần Kết luận và Tài liệu tham khảo chuẩn IEEE (`bao-cao-do-an/`)
+
+#### Mô tả:
+- `bao-cao-do-an/ket-luan.md`: biên soạn toàn văn phần Kết luận tổng kết toàn bộ đồ án theo văn phong báo cáo tốt nghiệp.
+- `bao-cao-do-an/tai-lieu-tham-khao.md`: tổng hợp danh mục Tài liệu tham khảo chuẩn IEEE (`[1]`–`[22]`), ưu tiên giáo trình/bài giảng PTIT (`[1]`–`[8]`) kèm bài báo khoa học/chuẩn kỹ thuật (`[9]`–`[16]`) và tài liệu công nghệ chính thức (`[17]`–`[22]`).
+- `bao-cao-do-an/README.md`, `bao-cao-do-an/dan-y-bao-cao.md`: cập nhật cây thư mục, bảng tiến độ và liên kết tới `ket-luan.md`, `tai-lieu-tham-khao.md`.
+
+---
+
+2026-12-15 ; Docs - Hoàn thiện toàn văn Chương 5 (`bao-cao-do-an/chuong-5-danh-gia-ket-luan/`)
+
+#### Mô tả:
+- `bao-cao-do-an/chuong-5-danh-gia-ket-luan/chuong-5-danh-gia-ket-qua-va-huong-phat-trien.md`: biên soạn toàn văn Chương 5 theo đúng bố cục báo cáo đồ án cuối kỳ (`5.1 Đánh giá kết quả đạt được`, `5.2 Ưu điểm của hệ thống`, `5.3 Hạn chế của hệ thống`, `5.4 Hướng phát triển trong tương lai` và `Kết luận chương`) với văn phong học thuật súc tích, tiết chế con số và thuật ngữ kỹ thuật chuyên sâu, đối chiếu nhất quán với nội dung Chương II–III và hiện trạng dự án.
+- `bao-cao-do-an/chuong-5-danh-gia-ket-luan/README.md`, `bao-cao-do-an/README.md`, `bao-cao-do-an/dan-y-bao-cao.md`: cập nhật liên kết tài liệu và trạng thái hoàn thành của Chương V.
+
+---
+
 2026-12-14 ; Docs - Tách 2 tác nhân `Người lập` và `Người kiểm tra` trong `sd-09-tinh-toan-va-kiem-tra-bang-luong-ky.txt`
 
 #### Mô tả:

@@ -29,7 +29,10 @@ bao-cao-do-an/
 ├── chuong-4-cai-dat-kiem-thu/
 │   └── README.md                                                 # Khung nội dung Chương IV
 ├── chuong-5-danh-gia-ket-luan/
-│   └── README.md                                                 # Khung nội dung Chương V (kèm ghi chú IL-096)
+│   ├── README.md                                                 # Khung nội dung Chương V
+│   └── chuong-5-danh-gia-ket-qua-va-huong-phat-trien.md          # Toàn văn Chương V (5.1 – 5.4 & Kết luận chương)
+├── ket-luan.md                                                   # Phần Kết luận tổng kết toàn báo cáo
+├── tai-lieu-tham-khao.md                                         # Danh mục Tài liệu tham khảo chuẩn IEEE (ưu tiên PTIT)
 └── diagrams/
     ├── usecase/                                                  # Bộ 8 biểu đồ Use Case (Hình 2.1 – Hình 2.8)
     │   ├── README.md
@@ -64,5 +67,8 @@ bao-cao-do-an/
 | Bộ 8 biểu đồ Use Case (`Hình 2.1 – 2.8`) | Hoàn thành (đã audit) | Xem [diagrams/usecase/README.md](diagrams/usecase/README.md) |
 | Mục 2.1 & 14 bảng đặc tả Use Case | Hoàn thành (đã audit) | Xem [chuong-2-phan-tich-thiet-ke/muc-2-1-phan-tich-usecase.md](chuong-2-phan-tich-thiet-ke/muc-2-1-phan-tich-usecase.md) |
 | Mục 2.2 Toàn văn & Sơ đồ tổng thể (`Hình 2.9–2.10`, `Bảng 2.15–2.53`) | Hoàn thành (đã audit) | Xem [muc-2-2-thiet-ke-he-thong.md](chuong-2-phan-tich-thiet-ke/muc-2-2-thiet-ke-he-thong.md), [dan-y-muc-2-2.md](chuong-2-phan-tich-thiet-ke/muc-2-2-thiet-ke-he-thong/dan-y-muc-2-2.md) |
-| Mục 2.3 & 2.4 (AI Khuôn mặt & Trợ lý ảo) | Chưa thực hiện | Tiếp theo trong Chương II |
-| Nội dung chi tiết Chương I, III, IV, V | Chưa thực hiện | Biên soạn cuốn chiếu từng chương |
+| Mục 2.3 & 2.4 (AI Khuôn mặt & Trợ lý ảo) | Hoàn thành (đã audit) | Xem [muc-2-3-thiet-ke-nhan-dien-khuon-mat.md](chuong-2-phan-tich-thiet-ke/muc-2-3-thiet-ke-nhan-dien-khuon-mat.md), [muc-2-4-thiet-ke-tro-ly-ao-chatbot.md](chuong-2-phan-tich-thiet-ke/muc-2-4-thiet-ke-tro-ly-ao-chatbot.md) |
+| Nội dung chi tiết Chương III | Hoàn thành (đã audit) | Xem [chuong-3-cong-nghe-su-dung.md](chuong-3-cong-nghe/chuong-3-cong-nghe-su-dung.md) |
+| Nội dung chi tiết Chương V | Hoàn thành (đã audit) | Xem [chuong-5-danh-gia-ket-qua-va-huong-phat-trien.md](chuong-5-danh-gia-ket-luan/chuong-5-danh-gia-ket-qua-va-huong-phat-trien.md) |
+| Phần Kết luận & Tài liệu tham khảo (IEEE) | Hoàn thành (đã audit) | Xem [ket-luan.md](ket-luan.md), [tai-lieu-tham-khao.md](tai-lieu-tham-khao.md) |
+| Nội dung chi tiết Chương I, IV | Chưa thực hiện | Biên soạn cuốn chiếu từng chương |
