@@ -64,15 +64,22 @@ public class ActionManagementTool implements ChatbotTool {
         props.put("intent", Map.of(
                 "type", "string",
                 "enum", List.of("START_OR_CONTINUE_ACTION", "CONFIRM_ACTION", "CANCEL_ACTION"),
-                "description", "Tùy chọn: ý định tác vụ (mặc định START_OR_CONTINUE_ACTION)."
+                "description", "Tùy chọn: ý định tác vụ (mặc định START_OR_CONTINUE_ACTION; dùng CONFIRM_ACTION khi người dùng trả lời đồng ý với bản giải thích/kế hoạch trước đó)."
+        ));
+        props.put("mode", Map.of(
+                "type", "string",
+                "enum", List.of("PLAN", "EXECUTE"),
+                "description", "BẮT BUỘC chọn chế độ theo đúng nguyên tắc Plan-before-Execute: "
+                        + "dùng 'PLAN' khi người dùng mới hỏi thăm dò ('có được không?', 'thì sao?'), mới đề xuất lần đầu cần giải thích điều kiện/ảnh hưởng, hoặc còn thiếu lý do/thông tin; "
+                        + "chỉ dùng 'EXECUTE' khi người dùng đã xác nhận đồng ý với bản giải thích trước đó HOẶC đã nêu yêu cầu tạo rõ ràng kèm đầy đủ thông tin và lý do cụ thể (không phải câu hỏi thăm dò)."
         ));
         StringBuilder slotSchemaDesc = new StringBuilder();
-        slotSchemaDesc.append("BẮT BUỘC truyền ngay các slot thời gian/người liên hệ/lý do đã có trong câu nói hoặc ngữ cảnh hội thoại ")
+        slotSchemaDesc.append("CHỈ truyền các slot người dùng THỰC SỰ NÊU trong câu nói hoặc lịch sử hội thoại ")
                 .append("(vd: 'tuần sau' -> truyền startDate và endDate chuẩn YYYY-MM-DD; ")
                 .append("nếu xin nghỉ nhiều khoảng rời -> truyền dateRanges: [{startDate, endDate}, ...]; ")
-                .append("nếu trừ ngày cụ thể -> truyền excludedDates: ['YYYY-MM-DD']; ")
-                .append("không cần chờ người dùng nhập reason mới gọi tool). ")
-                .append("LUẬT BẮT BUỘC: CHỈ dùng đúng tên key trong danh sách slot chuẩn của actionCode tương ứng dưới đây, tuyệt đối KHÔNG tự đặt tên key khác:");
+                .append("nếu trừ ngày cụ thể -> truyền excludedDates: ['YYYY-MM-DD']). ")
+                .append("CẤM TUYỆT ĐỐI tự bịa hoặc tự điền 'reason' (như 'Việc cá nhân', 'Nghỉ phép', 'Cần tiền') nếu người dùng CHƯA nêu lý do thật — hãy để trống 'reason' để hệ thống kiểm tra điều kiện và hỏi lại người dùng. ")
+                .append("LUẬT BẮT BUỘC: CHỈ dùng đúng tên key trong danh sách slot chuẩn của actionCode tương ứng dưới đây:");
         for (ActionContract contract : allowed) {
             List<SlotDefinition> defs = contract.getSlotDefinitions();
             if (defs == null || defs.isEmpty()) {
@@ -112,6 +119,7 @@ public class ActionManagementTool implements ChatbotTool {
         String actionCode = safeArgs.get("actionCode") != null ? String.valueOf(safeArgs.get("actionCode")).trim() : "";
         String utterance = safeArgs.get("userUtterance") != null ? String.valueOf(safeArgs.get("userUtterance")).trim() : "";
         String intent = safeArgs.get("intent") != null ? String.valueOf(safeArgs.get("intent")).trim() : null;
+        String mode = safeArgs.get("mode") != null ? String.valueOf(safeArgs.get("mode")).trim() : null;
         Map<String, Object> slots = safeArgs.get("slots") instanceof Map<?, ?> rawSlots
                 ? (Map<String, Object>) rawSlots
                 : null;
@@ -140,10 +148,7 @@ public class ActionManagementTool implements ChatbotTool {
         }
 
         Optional<ActionStateEnvelope> envelopeOpt = actionOrchestrator.orchestrateStructuredEnvelope(
-                actionCode, intent, slots, utterance, context.getCurrentUser(), context.getContactAdvice());
-        if (envelopeOpt.isEmpty()) {
-            envelopeOpt = actionOrchestrator.evaluateTurn(utterance, context.getCurrentUser(), context.getContactAdvice());
-        }
+                actionCode, intent, mode, slots, utterance, context.getCurrentUser(), context.getContactAdvice());
         if (envelopeOpt.isEmpty()) {
             return "NO_ACTION_CHANGE: Yêu cầu chưa kích hoạt thay đổi trạng thái đơn.";
         }

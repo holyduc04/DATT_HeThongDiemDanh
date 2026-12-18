@@ -191,9 +191,11 @@ class MultiRangeLeaveActionTest {
         assertTrue(result.valid());
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> segments = (List<Map<String, Object>>) result.enrichedSlots().get("effectiveSegments");
-        assertEquals("Nghỉ phép năm", segments.get(0).get("leaveTypeName"));
+        assertEquals(2L, ((Number) segments.get(0).get("paidAnnualDays")).longValue());
+        assertEquals(0L, ((Number) segments.get(0).get("unpaidDays")).longValue());
         assertEquals(false, segments.get(0).get("acceptUnpaidExcess"));
-        assertEquals("Nghỉ không hưởng lương", segments.get(1).get("leaveTypeName"));
+        assertEquals(0L, ((Number) segments.get(1).get("paidAnnualDays")).longValue());
+        assertEquals(1L, ((Number) segments.get(1).get("unpaidDays")).longValue());
         assertEquals(true, segments.get(1).get("acceptUnpaidExcess"));
     }
 

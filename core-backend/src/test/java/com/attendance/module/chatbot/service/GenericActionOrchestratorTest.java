@@ -11,8 +11,6 @@ import com.attendance.module.chatbot.engine.action.contract.LeaveRequestContract
 import com.attendance.module.chatbot.engine.action.contract.ShiftChangeRequestContract;
 import com.attendance.module.chatbot.engine.context.ConversationEntityMemory;
 import com.attendance.module.chatbot.engine.context.DialogueState;
-import com.attendance.module.chatbot.service.client.ChatModelClient;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -36,12 +34,8 @@ class GenericActionOrchestratorTest {
     @Mock
     private ActionDependencyEvaluator actionDependencyEvaluator;
 
-    @Mock
-    private ChatModelClient chatClient;
-
     private ConversationEntityMemory memory;
     private ActionRegistry registry;
-    private GenericActionNluService nluService;
     private GenericActionOrchestrator orchestrator;
     private User testUser;
 
@@ -50,7 +44,6 @@ class GenericActionOrchestratorTest {
         memory = new ConversationEntityMemory();
         LeaveRequestContract leaveContract = new LeaveRequestContract(actionDependencyEvaluator);
         ShiftChangeRequestContract shiftContract = new ShiftChangeRequestContract();
-        // Contract mới tự do để chứng minh tính mở rộng tổng quát không cần sửa Orchestrator
         ActionContract customContract = new ActionContract() {
             @Override
             public ActionType getActionType() {
@@ -74,12 +67,8 @@ class GenericActionOrchestratorTest {
         };
 
         registry = new ActionRegistry(List.of(leaveContract, shiftContract, customContract));
-        nluService = new GenericActionNluService(registry, new ObjectMapper());
-        ReflectionTestUtils.setField(nluService, "chatClient", chatClient);
-
-        orchestrator = new GenericActionOrchestrator(registry, nluService);
+        orchestrator = new GenericActionOrchestrator(registry);
         ReflectionTestUtils.setField(orchestrator, "conversationEntityMemory", memory);
-        ReflectionTestUtils.setField(orchestrator, "chatClient", chatClient);
 
         testUser = new User();
         testUser.setId(42L);
@@ -88,11 +77,15 @@ class GenericActionOrchestratorTest {
     }
 
     @Test
-    @DisplayName("1. Thiếu slot bắt buộc -> giữ ở COLLECTING_SLOTS, không gọi evaluator, không sinh draft")
+    @DisplayName("1. Thiếu slot bắt buộc (chưa có ngày) -> giữ ở COLLECTING_SLOTS, không gọi evaluator, không sinh draft")
     void shouldStayInCollectingSlotsWhenMissingDates() {
-        when(chatClient.isAvailable()).thenReturn(false);
-
-        Optional<ChatResponse> res = orchestrator.orchestrate("tôi muốn tạo 1 đơn xin nghỉ phép", testUser, null);
+        Optional<ChatResponse> res = orchestrator.orchestrateStructured(
+                "CREATE_LEAVE_REQUEST",
+                "START_OR_CONTINUE_ACTION",
+                Map.of(),
+                "tôi muốn tạo 1 đơn xin nghỉ phép",
+                testUser,
+                null);
 
         assertTrue(res.isPresent());
         assertNull(res.get().getActionDraft());
@@ -102,20 +95,22 @@ class GenericActionOrchestratorTest {
     }
 
     @Test
-    @DisplayName("2. Thu thập slot đa lượt cho đăng ký ca làm -> gộp đủ slot và chuyển DRAFT_PROPOSED")
+    @DisplayName("2. Thu thập slot đa lượt cho đổi ca -> gộp đủ slot và chuyển DRAFT_PROPOSED")
     void shouldCollectShiftSlotsAcrossTurnsAndProposeDraft() {
-        when(chatClient.isAvailable()).thenReturn(false);
-
-        // Lượt 1: chưa có ngày và ca
-        Optional<ChatResponse> turn1 = orchestrator.orchestrate("tôi muốn tạo đơn đăng ký ca làm", testUser, null);
+        Optional<ChatResponse> turn1 = orchestrator.orchestrateStructured(
+                "CREATE_SHIFT_CHANGE_REQUEST",
+                "START_OR_CONTINUE_ACTION",
+                Map.of(),
+                "tôi muốn tạo đơn đổi ca",
+                testUser,
+                null);
         assertTrue(turn1.isPresent());
         assertNull(turn1.get().getActionDraft());
         assertEquals(DialogueState.COLLECTING_SLOTS, memory.getOrCreateDialogueSession(42L).getState());
 
-        // Lượt 2: bổ sung ngày, ca và lý do -> tự động gộp và sinh ActionDraft kèm displayFields
         Optional<ChatResponse> turn2 = orchestrator.orchestrateStructured(
                 "CREATE_SHIFT_CHANGE_REQUEST",
-                null,
+                "START_OR_CONTINUE_ACTION",
                 Map.of("targetDate", "2026-11-18", "requestedShift", "Ca sáng", "reason", "Bận việc gia đình buổi chiều"),
                 "ngày 18/11 ca sáng vì bận việc gia đình",
                 testUser,
@@ -132,7 +127,7 @@ class GenericActionOrchestratorTest {
     void shouldReturnAdvisoryWithoutDraftWhenAllHoles() {
         LocalDate d = LocalDate.of(LocalDate.now().getYear(), 11, 20);
         when(actionDependencyEvaluator.evaluateMultiRangeLeaveDependencies(
-                        eq(testUser), anyList(), anySet(), anyString(), anyBoolean()))
+                eq(testUser), anyList(), anySet(), anyString(), anyBoolean()))
                 .thenReturn(ActionDependencyEvaluator.DependencyCheckReport.builder()
                         .isAllHoles(true)
                         .hasShiftAssigned(false)
@@ -156,49 +151,116 @@ class GenericActionOrchestratorTest {
     @Test
     @DisplayName("4. Người dùng hủy giữa chừng -> Reset phiên về IDLE")
     void shouldResetSessionOnCancel() {
-        when(chatClient.isAvailable()).thenReturn(false);
-        orchestrator.orchestrate("tôi muốn tạo đơn xin nghỉ phép", testUser, null);
+        orchestrator.orchestrateStructured("CREATE_LEAVE_REQUEST", "START_OR_CONTINUE_ACTION", Map.of(), "xin nghỉ", testUser, null);
         assertEquals(DialogueState.COLLECTING_SLOTS, memory.getOrCreateDialogueSession(42L).getState());
 
-        Optional<ChatResponse> cancelRes = orchestrator.orchestrate("thôi hủy", testUser, null);
+        Optional<ChatResponse> cancelRes = orchestrator.orchestrateStructured(
+                "CREATE_LEAVE_REQUEST", "CANCEL_ACTION", Map.of(), "thôi hủy", testUser, null);
         assertTrue(cancelRes.isPresent());
         assertEquals(DialogueState.IDLE, memory.getOrCreateDialogueSession(42L).getState());
     }
 
     @Test
-    @DisplayName("5. Tính tổng quát: Contract mới bất kỳ hoạt động qua LLM NLU mà không cần sửa code Orchestrator")
-    void shouldHandleArbitraryNewContractViaSchemaWithoutCodeChanges() {
-        when(chatClient.isAvailable()).thenReturn(true);
-        when(chatClient.generateResponse(contains("Structured NLU"), contains("kích hoạt quy chế")))
-                .thenReturn("{\"turnIntent\":\"START_OR_CONTINUE_ACTION\",\"actionType\":\"CREATE_SALARY_ADVANCE_REQUEST\",\"extractedSlots\":{}}");
+    @DisplayName("5. Chế độ PLAN (hỏi thăm dò) -> giải thích điều kiện và hỏi đồng ý, KHÔNG sinh actionDraft; user đồng ý mới sinh")
+    void shouldHoldDraftInPlanModeUntilUserConfirms() {
+        LocalDate d = LocalDate.of(LocalDate.now().getYear(), 12, 22);
+        var seg = new ActionDependencyEvaluator.DateSegment(d, d, 1, 0, List.of(), false);
+        when(actionDependencyEvaluator.evaluateMultiRangeLeaveDependencies(
+                eq(testUser), anyList(), anySet(), anyString(), anyBoolean()))
+                .thenReturn(ActionDependencyEvaluator.DependencyCheckReport.builder()
+                        .isAllHoles(false)
+                        .hasShiftAssigned(true)
+                        .availableLeaveDays(5)
+                        .deductibleWorkingDays(1)
+                        .effectiveSegments(List.of(seg))
+                        .build());
 
-        Optional<ChatResponse> turn1 = orchestrator.orchestrate("tôi muốn kích hoạt quy chế mới", testUser, null);
-        assertTrue(turn1.isPresent());
-        assertNull(turn1.get().getActionDraft());
-        assertEquals(DialogueState.COLLECTING_SLOTS, memory.getOrCreateDialogueSession(42L).getState());
-
-        // Lượt 2: LLM trích xuất slot policyCode -> Orchestrator tự động chuyển DRAFT_PROPOSED
-        when(chatClient.generateResponse(contains("Structured NLU"), contains("QC-2026-01")))
-                .thenReturn("{\"turnIntent\":\"START_OR_CONTINUE_ACTION\",\"actionType\":\"CREATE_SALARY_ADVANCE_REQUEST\",\"extractedSlots\":{\"policyCode\":\"QC-2026-01\"}}");
-
-        Optional<ChatResponse> turn2 = orchestrator.orchestrate("mã QC-2026-01", testUser, null);
-        assertTrue(turn2.isPresent());
-        assertNotNull(turn2.get().getActionDraft());
-        assertEquals("CREATE_SALARY_ADVANCE_REQUEST", turn2.get().getActionDraft().getActionType());
-        assertEquals("QC-2026-01", turn2.get().getActionDraft().getPayload().get("policyCode"));
+        var planEnv = orchestrator.orchestrateStructuredEnvelope(
+                "CREATE_LEAVE_REQUEST",
+                "START_OR_CONTINUE_ACTION",
+                "PLAN",
+                Map.of("startDate", d.toString(), "endDate", d.toString(), "reason", "Đi khám sức khỏe"),
+                "ngày 22/12 mình nghỉ đi khám sức khỏe có được không?",
+                testUser,
+                null);
+        assertTrue(planEnv.isPresent());
+        assertNull(planEnv.get().draft(), "PLAN mode không được sinh ActionDraft ngay");
+        assertTrue(planEnv.get().offlineFallbackText().contains("đồng ý"));
         assertEquals(DialogueState.DRAFT_PROPOSED, memory.getOrCreateDialogueSession(42L).getState());
+
+        var execEnv = orchestrator.orchestrateStructuredEnvelope(
+                "CREATE_LEAVE_REQUEST",
+                "CONFIRM_ACTION",
+                "EXECUTE",
+                Map.of(),
+                "đồng ý tạo giúp mình",
+                testUser,
+                null);
+        assertTrue(execEnv.isPresent());
+        assertNotNull(execEnv.get().draft(), "Sau khi user đồng ý phải sinh ActionDraft");
+        assertEquals("READY_TO_SUBMIT", execEnv.get().draft().getStatus());
     }
 
     @Test
-    @DisplayName("6. Khi ở IDLE có suggestedActionType và người dùng đồng ý ('có') -> Vào thẳng COLLECTING_SLOTS")
-    void shouldTransitionFromSuggestedActionOnUserConsent() {
-        memory.getOrCreateDialogueSession(42L).suggestAction(ActionType.CREATE_LEAVE_REQUEST, java.time.Instant.now());
+    @DisplayName("6. Thiếu lý do thật nhưng đủ ngày -> vẫn tư vấn điều kiện DB sớm và hỏi lý do, KHÔNG tự bịa 'Việc cá nhân'")
+    void shouldProvideDbAdvisoryAndAskForRealReasonWhenMissingReason() {
+        LocalDate d = LocalDate.of(LocalDate.now().getYear(), 12, 23);
+        var seg = new ActionDependencyEvaluator.DateSegment(d, d, 1, 0, List.of(), false);
+        when(actionDependencyEvaluator.evaluateMultiRangeLeaveDependencies(
+                eq(testUser), anyList(), anySet(), anyString(), anyBoolean()))
+                .thenReturn(ActionDependencyEvaluator.DependencyCheckReport.builder()
+                        .isAllHoles(false)
+                        .hasShiftAssigned(true)
+                        .availableLeaveDays(4)
+                        .deductibleWorkingDays(1)
+                        .effectiveSegments(List.of(seg))
+                        .build());
 
-        Optional<ChatResponse> res = orchestrator.orchestrate("có", testUser, null);
+        var env = orchestrator.orchestrateStructuredEnvelope(
+                "CREATE_LEAVE_REQUEST",
+                "START_OR_CONTINUE_ACTION",
+                "PLAN",
+                Map.of("startDate", d.toString(), "endDate", d.toString()),
+                "cho mình xin nghỉ ngày 23/12",
+                testUser,
+                null);
 
-        assertTrue(res.isPresent());
+        assertTrue(env.isPresent());
+        assertNull(env.get().draft());
         assertEquals(DialogueState.COLLECTING_SLOTS, memory.getOrCreateDialogueSession(42L).getState());
-        assertEquals(ActionType.CREATE_LEAVE_REQUEST, memory.getOrCreateDialogueSession(42L).getActiveActionType());
-        assertNull(memory.getOrCreateDialogueSession(42L).getSuggestedActionType());
+        assertNull(memory.getOrCreateDialogueSession(42L).getCollectedSlots().get("reason"));
+        assertTrue(env.get().offlineFallbackText().contains("quỹ phép năm khả dụng"));
+        assertTrue(env.get().offlineFallbackText().contains("Lý do xin nghỉ"));
+    }
+
+    @Test
+    @DisplayName("7. Nghỉ phép vượt quỹ tính không lương -> dù đủ lý do vẫn dừng ở PLAN hỏi đồng ý trước khi sinh ActionDraft")
+    void shouldRequirePlanApprovalWhenUnpaidExcessExists() {
+        LocalDate d1 = LocalDate.of(LocalDate.now().getYear(), 12, 24);
+        LocalDate d2 = LocalDate.of(LocalDate.now().getYear(), 12, 26);
+        var seg = new ActionDependencyEvaluator.DateSegment(d1, d2, 3, 0, List.of(), false);
+        when(actionDependencyEvaluator.evaluateMultiRangeLeaveDependencies(
+                eq(testUser), anyList(), anySet(), anyString(), anyBoolean()))
+                .thenReturn(ActionDependencyEvaluator.DependencyCheckReport.builder()
+                        .isAllHoles(false)
+                        .hasShiftAssigned(true)
+                        .availableLeaveDays(1)
+                        .deductibleWorkingDays(3)
+                        .effectiveSegments(List.of(seg))
+                        .build());
+
+        var planEnv = orchestrator.orchestrateStructuredEnvelope(
+                "CREATE_LEAVE_REQUEST",
+                null,
+                null,
+                Map.of("startDate", d1.toString(), "endDate", d2.toString(), "reason", "Về quê có việc gia đình"),
+                "xin nghỉ từ 24/12 đến 26/12 vì về quê có việc gia đình",
+                testUser,
+                null);
+
+        assertTrue(planEnv.isPresent());
+        assertNull(planEnv.get().draft(), "Có vượt quỹ không lương phải hỏi đồng ý trước khi sinh thẻ");
+        assertTrue(planEnv.get().offlineFallbackText().contains("không hưởng lương"));
+        assertTrue(planEnv.get().offlineFallbackText().contains("đồng ý"));
     }
 }

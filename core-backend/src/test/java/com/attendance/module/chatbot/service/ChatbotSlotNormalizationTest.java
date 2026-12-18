@@ -41,7 +41,6 @@ class ChatbotSlotNormalizationTest {
     private AttendanceExplanationContract attendanceExplanationContract;
     private ActionRegistry actionRegistry;
     private ConversationEntityMemory memory;
-    private GenericActionNluService nluService;
     private GenericActionOrchestrator actionOrchestrator;
     private ActionManagementTool actionManagementTool;
     private User testUser;
@@ -53,8 +52,7 @@ class ChatbotSlotNormalizationTest {
         actionRegistry = new ActionRegistry(List.of(overtimeContract, attendanceExplanationContract));
         memory = new ConversationEntityMemory();
 
-        nluService = new GenericActionNluService(actionRegistry, new ObjectMapper());
-        actionOrchestrator = new GenericActionOrchestrator(actionRegistry, nluService);
+        actionOrchestrator = new GenericActionOrchestrator(actionRegistry);
         ReflectionTestUtils.setField(actionOrchestrator, "conversationEntityMemory", memory);
 
         actionManagementTool = new ActionManagementTool();

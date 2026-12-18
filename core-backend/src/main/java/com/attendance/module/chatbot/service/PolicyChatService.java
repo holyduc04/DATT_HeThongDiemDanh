@@ -5,7 +5,6 @@ import com.attendance.module.auth.service.AuthenticatedUserService;
 import com.attendance.module.chatbot.dto.ChatRequest;
 import com.attendance.module.chatbot.dto.ChatResponse;
 import com.attendance.module.chatbot.dto.ChatTurnItem;
-import com.attendance.module.chatbot.engine.cache.PublicPolicyAnswerCache;
 import com.attendance.module.chatbot.engine.context.ConversationEntityMemory;
 import com.attendance.module.chatbot.engine.resilience.OnlineModelCircuitBreaker;
 import com.attendance.module.system.model.Policy;
@@ -18,23 +17,16 @@ import org.springframework.stereotype.Service;
 
 import java.util.*;
 import java.util.concurrent.Executor;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
  * Cổng vào gọn sạch của module Chatbot:
  * - Mở/tải hội thoại & đồ thị thực thể ({@link ChatConversationService}, {@link ConversationEntityMemory}).
- * - Xử lý lệnh xác nhận/hủy phiên tạo đơn đang mở ({@link GenericActionOrchestrator}).
- * - Điều phối toàn bộ suy luận & truy vấn qua 1 lõi ReAct duy nhất ({@link UnifiedAgentOrchestrator}).
+ * - Điều phối 100% suy luận, truy vấn và tạo/hủy đơn qua 1 lõi ReAct duy nhất ({@link UnifiedAgentOrchestrator}).
  */
 @Slf4j
 @Service
 public class PolicyChatService {
-
-    private static final Pattern SESSION_ACTION_CMD = Pattern.compile(
-            "(?iu)^(?:(?:thôi\\s+)?(?:hủy|huỷ|thôi|bỏ qua|không tạo nữa|không cần nữa|cancel|dừng lại)(?:\\s+(?:đi|nhé|ạ|nha))?"
-                    + "|(?:có|ừ|ok|đồng ý|đúng|tạo đi|ok tạo đi|xác nhận|tạo giúp tôi|gửi đi|đồng ý tạo))\\s*[.!]?$"
-    );
 
     private final PolicyRepository policyRepository;
     private final AuthenticatedUserService authenticatedUserService;
@@ -45,12 +37,6 @@ public class PolicyChatService {
 
     @Autowired(required = false)
     private ConversationEntityMemory conversationEntityMemory;
-
-    @Autowired(required = false)
-    private GenericActionOrchestrator genericActionOrchestrator;
-
-    @Autowired(required = false)
-    private PublicPolicyAnswerCache publicPolicyAnswerCache;
 
     @Autowired(required = false)
     private OnlineModelCircuitBreaker circuitBreaker;
@@ -94,23 +80,10 @@ public class PolicyChatService {
             hydrateConversationMemory(conversationId, userId);
             String contactAdvice = buildContactAdvice(currentUser);
 
-            // 1. Nếu đang có phiên tạo đơn mở và người dùng gõ lệnh xác nhận / hủy -> xử lý tất định ngay
-            if (genericActionOrchestrator != null && currentUser != null
-                    && conversationEntityMemory != null
-                    && conversationEntityMemory.getDialogueSession(userId).isPresent()
-                    && SESSION_ACTION_CMD.matcher(question).matches()) {
-                Optional<ChatResponse> actionResp = genericActionOrchestrator.orchestrate(question, currentUser, contactAdvice);
-                if (actionResp.isPresent()) {
-                    ChatResponse resp = attachConversationId(actionResp.get(), conversationId);
-                    persistTurn(conversationId, userId, question, resp.getReply());
-                    return resp;
-                }
-            }
-
-            // 2. Xác định danh sách quy chế trong phạm vi quyền
+            // 1. Xác định danh sách quy chế trong phạm vi quyền
             Set<Long> authorizedPolicyIds = resolveAuthorizedPolicyIds(currentUser);
 
-            // 3. Chạy vòng lặp ReAct Agent duy nhất
+            // 2. Chạy vòng lặp ReAct Agent duy nhất (100% không qua regex nhánh tắt)
             if (circuitBreaker != null && !circuitBreaker.allowRequest()) {
                 return attachConversationId(ChatResponse.builder()
                         .reply("Trợ lý AI đang tạm bận kết nối tới mô hình xử lý. Vui lòng thử lại sau ít phút.")
@@ -195,11 +168,6 @@ public class PolicyChatService {
         } else {
             task.run();
         }
-    }
-
-    private boolean hasRecentHistory(Long userId) {
-        return conversationEntityMemory != null && userId != null
-                && !conversationEntityMemory.getRecentTurns(userId).isEmpty();
     }
 
     private Set<Long> resolveAuthorizedPolicyIds(User currentUser) {

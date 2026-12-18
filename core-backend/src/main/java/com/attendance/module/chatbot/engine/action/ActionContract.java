@@ -93,6 +93,14 @@ public interface ActionContract {
     }
 
     /**
+     * Trả về true nếu kết quả thẩm định có tác động/cảnh báo đặc biệt cần giải thích
+     * và chờ người dùng đồng ý ở chế độ PLAN trước khi sinh thẻ ActionDraft.
+     */
+    default boolean requiresPlanApproval(ActionEvaluationResult eval) {
+        return false;
+    }
+
+    /**
      * Kiểm tra xem các Slot bắt buộc đã được điền đủ chưa.
      */
     default boolean isComplete(Map<String, Object> payload) {

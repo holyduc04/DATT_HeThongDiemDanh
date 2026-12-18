@@ -1,4 +1,16 @@
 
+2026-12-18 ; Feat & Refactor - Xóa bỏ hoàn toàn NLU regex di sản & code chết, chuẩn hóa luồng Chatbot theo 2 chế độ `PLAN ↔ EXECUTE`
+
+#### Mô tả:
+- Xóa bỏ triệt để 10 tệp di sản/code chết: `GenericActionNluService.java` (494 dòng regex + fallback `"Việc cá nhân"`), `NluTurnResult.java`, `ActionLifecyclePort.java` và toàn bộ gói `engine/guard/` (7 tệp không có nơi gọi runtime).
+- `PolicyChatService.java`: xóa bỏ regex nhánh tắt `SESSION_ACTION_CMD`, `PublicPolicyAnswerCache` thừa và `hasRecentHistory()` chết; 100% hội thoại đi qua 1 lõi ReAct duy nhất (`UnifiedAgentOrchestrator`).
+- `ActionContract.java` & `LeaveRequestContract.java`: bổ sung hook mặc định `requiresPlanApproval(ActionEvaluationResult)` áp dụng chung cho toàn bộ `ActionRegistry` (tự động dừng ở `PLAN` khi có tác động nhạy cảm như vượt quỹ phép tính không lương, tách nhiều đoạn đơn hoặc báo sát giờ).
+- `GenericActionOrchestrator.java`: tái cấu trúc gọn chỉ còn luồng Tool Calling có cấu trúc theo 2 chế độ `PLAN` ↔ `EXECUTE`, tư vấn DB sớm khi thiếu `reason`, và chạy lại chính `evaluatePrerequisites(...)` tại `handleConfirm()` trước khi sinh thẻ `ActionDraft`.
+- `ActionManagementTool.java` & `UnifiedAgentOrchestrator.java`: bổ sung tham số `mode: PLAN | EXECUTE` trong `manage_action`, cấm LLM tự bịa `reason` và đồng bộ prompt theo chuẩn Coding Agent.
+- `GenericActionOrchestratorTest.java` & `ChatbotSlotNormalizationTest.java`: gỡ phụ thuộc `GenericActionNluService`, bổ sung kiểm thử `PLAN → CONFIRM → EXECUTE`, tư vấn DB sớm khi thiếu lý do và chặn sinh thẻ sớm khi vượt quỹ không lương.
+
+---
+
 2026-12-17 ; Feat & Perf - Bổ sung luồng Presigned URL upload trực tiếp MinIO local (`POST /api/v1/attendance/presign-frames`, `intakeWithPresignedKeys`) và tối ưu sâu đường dẫn tiếp nhận điểm danh khuôn mặt bất đồng bộ
 
 #### Mô tả:

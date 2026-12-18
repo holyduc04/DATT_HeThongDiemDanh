@@ -96,6 +96,26 @@ public class LeaveRequestContract implements ActionContract {
     }
 
     @Override
+    public boolean requiresPlanApproval(ActionEvaluationResult eval) {
+        if (eval == null || eval.enrichedSlots() == null) {
+            return false;
+        }
+        Map<String, Object> slots = eval.enrichedSlots();
+        Object unpaid = slots.get("unpaidDays");
+        if (unpaid instanceof Number n && n.longValue() > 0) {
+            return true;
+        }
+        if (Boolean.TRUE.equals(slots.get("acceptUnpaidExcess"))) {
+            return true;
+        }
+        Object segCount = slots.get("segmentCount");
+        if (segCount instanceof Number n && n.intValue() > 1) {
+            return true;
+        }
+        return Boolean.TRUE.equals(slots.get("shortNotice"));
+    }
+
+    @Override
     public Map<String, Object> enrichDefaults(User user, Map<String, Object> payload) {
         Map<String, Object> enriched = ActionContract.super.enrichDefaults(user, payload);
         List<LocalDate[]> parsedRanges = parseDateRanges(enriched);
