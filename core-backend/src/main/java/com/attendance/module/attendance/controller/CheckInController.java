@@ -69,6 +69,27 @@ public class CheckInController {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.attendance.module.attendance.verification.VerificationNotifier verificationNotifier;
 
+    @PostMapping("/presign-frames")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> presignVerificationFrames(
+            @RequestBody(required = false) Map<String, Object> payload) {
+        User currentUser = authenticatedUserService.getCurrentUser();
+        int count = 3;
+        if (payload != null && payload.get("frameCount") != null) {
+            try {
+                count = Math.max(1, Math.min(3, Integer.parseInt(payload.get("frameCount").toString())));
+            } catch (NumberFormatException ignored) {
+                count = 3;
+            }
+        }
+        String jobUuid = java.util.UUID.randomUUID().toString();
+        List<Map<String, String>> uploads = fileStorageService.generatePresignedUploadUrls(
+                currentUser.getId(), jobUuid, count, 120);
+        Map<String, Object> data = new HashMap<>();
+        data.put("jobUuid", jobUuid);
+        data.put("uploads", uploads);
+        return ResponseEntity.ok(ApiResponse.success("Đã tạo đường dẫn tải ảnh trực tiếp.", data));
+    }
+
     @PostMapping("/face-check-in")
     public ResponseEntity<ApiResponse<Map<String, Object>>> checkInWithFace(
             @RequestHeader(value = "X-Idempotency-Key", required = false) String idempotencyKey,
@@ -79,10 +100,20 @@ public class CheckInController {
             User currentUser = authenticatedUserService.getCurrentUser();
             Map<String, String> gps = extractGps(payload);
             Long shiftId = payload.get("shiftId") == null ? null : Long.valueOf(payload.get("shiftId").toString());
-            var accepted = attendanceIntakeService.intake(
-                    currentUser, AttendanceLogEventType.CHECK_IN, shiftId, extractFrames(payload),
-                    parseCoordinate(gps.get("lat")), parseCoordinate(gps.get("lng")),
-                    parseCoordinate(gps.get("accuracy")), idempotencyKey, clientIp);
+            List<String> frameKeys = extractStringList(payload, "frameKeys");
+            com.attendance.module.attendance.verification.VerificationDtos.VerificationJobStatusDto accepted;
+            if (!frameKeys.isEmpty()) {
+                String jobUuid = payload.get("jobUuid") == null ? null : payload.get("jobUuid").toString();
+                accepted = attendanceIntakeService.intakeWithPresignedKeys(
+                        currentUser, AttendanceLogEventType.CHECK_IN, shiftId, jobUuid, frameKeys,
+                        parseCoordinate(gps.get("lat")), parseCoordinate(gps.get("lng")),
+                        parseCoordinate(gps.get("accuracy")), idempotencyKey, clientIp);
+            } else {
+                accepted = attendanceIntakeService.intake(
+                        currentUser, AttendanceLogEventType.CHECK_IN, shiftId, extractFrames(payload),
+                        parseCoordinate(gps.get("lat")), parseCoordinate(gps.get("lng")),
+                        parseCoordinate(gps.get("accuracy")), idempotencyKey, clientIp);
+            }
             Map<String, Object> data = new HashMap<>();
             data.put("jobUuid", accepted.jobUuid());
             data.put("status", accepted.status());
@@ -568,6 +599,22 @@ public class CheckInController {
         } catch (Exception e) {
             return new FramesResult(FaceVerifyResult.AI_DOWN, null);
         }
+    }
+
+    private List<String> extractStringList(Map<String, Object> payload, String key) {
+        if (payload == null) return List.of();
+        Object raw = payload.get(key);
+        if (raw instanceof List<?> list) {
+            List<String> out = new ArrayList<>();
+            for (Object item : list) {
+                if (item != null) {
+                    String s = item.toString().trim();
+                    if (!s.isEmpty()) out.add(s);
+                }
+            }
+            return out;
+        }
+        return List.of();
     }
 
     /** Static frame replay should not pass the multi-frame confirmation. */

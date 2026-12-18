@@ -1,0 +1,78 @@
+[
+  {
+    "mode": "async",
+    "concurrency": 20,
+    "ok_count": 20,
+    "error_count": 0,
+    "error_rate_pct": 0.0,
+    "status_distribution": {
+      "202": 20
+    },
+    "api_latency_ms": {
+      "min": 6257.1,
+      "avg": 8169.2,
+      "p50": 8273.3,
+      "p90": 9718.7,
+      "p95": 9892.1,
+      "p99": 10159.9,
+      "max": 10226.8
+    },
+    "api_wall_s": 10.27,
+    "e2e_drain_s": 27.08,
+    "throughput_jobs_per_s": 0.74,
+    "job_stats": {
+      "db_summary": "APPLIED\t20\t20923.8\t24427.0\t0.00"
+    }
+  },
+  {
+    "mode": "async",
+    "concurrency": 50,
+    "ok_count": 50,
+    "error_count": 0,
+    "error_rate_pct": 0.0,
+    "status_distribution": {
+      "202": 50
+    },
+    "api_latency_ms": {
+      "min": 7607.3,
+      "avg": 9817.9,
+      "p50": 9346.6,
+      "p90": 12435.2,
+      "p95": 12694.3,
+      "p99": 13015.7,
+      "max": 13261.8
+    },
+    "api_wall_s": 13.32,
+    "e2e_drain_s": 32.64,
+    "throughput_jobs_per_s": 1.53,
+    "job_stats": {
+      "db_summary": "APPLIED\t50\t20396.9\t30605.0\t0.00"
+    }
+  },
+  {
+    "mode": "async",
+    "concurrency": 100,
+    "ok_count": 91,
+    "error_count": 9,
+    "error_rate_pct": 9.0,
+    "status_distribution": {
+      "202": 91,
+      "0": 9
+    },
+    "api_latency_ms": {
+      "min": 10920.6,
+      "avg": 25809.9,
+      "p50": 25858.9,
+      "p90": 35421.1,
+      "p95": 36090.9,
+      "p99": 36485.1,
+      "max": 36549.8
+    },
+    "api_wall_s": 36.61,
+    "e2e_drain_s": 67.38,
+    "throughput_jobs_per_s": 1.35,
+    "job_stats": {
+      "db_summary": "APPLIED\t91\t33766.5\t47632.0\t0.00"
+    }
+  }
+]

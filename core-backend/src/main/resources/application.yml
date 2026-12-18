@@ -108,6 +108,7 @@ spring:
     listener:
       simple:
         acknowledge-mode: manual
+        prefetch: 4
         auto-startup: ${AI_VERIFY_ASYNC_ENABLED:false}
   servlet:
     multipart:

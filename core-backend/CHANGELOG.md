@@ -1,7 +1,31 @@
 
+2026-12-17 ; Feat & Perf - Bổ sung luồng Presigned URL upload trực tiếp MinIO local (`POST /api/v1/attendance/presign-frames`, `intakeWithPresignedKeys`) và tối ưu sâu đường dẫn tiếp nhận điểm danh khuôn mặt bất đồng bộ
+
+#### Mô tả:
+- `MinioConfig.java`, `FileStorageService.java`, `CheckInController.java`, `AttendanceIntakeService.java`:
+  - Thêm bean `minioPresignClient` ký offline theo `minio.external-endpoint` (`region=us-east-1`), bổ sung endpoint `POST /api/v1/attendance/presign-frames` cấp 3 Presigned PUT URL gắn cứng tiền tố `verification-jobs/user-{userId}/{jobUuid}/`.
+  - Bổ sung `intakeWithPresignedKeys(...)` kiểm tra chặt quyền sở hữu `frameKeys` theo JWT hiện hành, giữ 100% tương thích ngược với nhánh gửi `frames` Base64.
+- `AttendanceIntakeService.java` & `FileStorageService.java`: decode Base64 1 lần bằng `indexOf(',')` (bỏ regex `split(",")`), thay kiểm tra trùng ảnh bằng `Arrays.equals` thay cho chạy SHA-256 trên toàn bộ chuỗi Base64, truyền thẳng `byte[]` sang `saveVerificationFrameBytes(...)`, và loại bỏ truy vấn trùng `existsActiveJob(...)` ngoài giao dịch TX1.
+- `OutboxPublisherJob.java`: chuyển sang cơ chế gộp nhịp `tryLock()` + `AtomicBoolean` kèm batch 100 tin để tránh 100 luồng cùng mở transaction rỗng khi giờ cao điểm.
+- `ResultInboxConsumer.java` & `application.yml`: cấu hình `concurrency: 1-2` và `prefetch: 4` cho hàng đợi kết quả `verify.result.q` nhằm giữ cân bằng kết nối trên pool cố định `HikariCP = 15`.
+
+---
+
+2026-12-16 ; Refactor & Fix - Chuẩn hóa lớp nền `AbstractChatbotActionContract`, tách transaction `ChatbotActionExecutionWorker` và đồng bộ WebSocket `/topic/actions/{userId}`
+
+#### Mô tả:
+- `AbstractChatbotActionContract.java`: tạo lớp nền dùng chung theo Template Method Pattern gom bước xác thực `actor`, chuẩn hóa slot và cổng kiểm tra khóa kỳ công `checkTimesheetGate(...)` về 1 chỗ duy nhất; refactor `CancelSubmittedRequestContract.java` (check khóa kỳ công sớm + sửa lặp chữ `Đơn Đơn`) và `ProfileAndSupportRouterContract.java` kế thừa lớp nền; xóa 2 file cũ đã hợp nhất (`UpdateOwnContactContract.java`, `CreateSupportHandoffContract.java`).
+- `ChatbotActionExecutionWorker.java`:
+  - Tách TX1 (`queueActionJob` commit xong mới gọi `@Async` qua `TransactionSynchronization.afterCommit` + self-proxy) khỏi TX2 (`TransactionTemplate REQUIRES_NEW`), triệt tiêu hoàn toàn lỗi `UnexpectedRollbackException`.
+  - Lỗi nghiệp vụ (`AppException`) dừng ngay ở trạng thái `FAILED` (không retry 3 lần vô ích) và gửi kèm `errorMessage` + `actionTitle` trong sự kiện WebSocket `/topic/actions/{userId}`.
+
+---
+
 2026-12-15 ; Fix - Bảo toàn `thoughtSignature` cho Gemini 3.x tool-calling và chặn rò rỉ JSON raw từ Tool (`GeminiChatClient` & `UnifiedAgentOrchestrator`)
 
 #### Mô tả:
+- `ProfileAndSupportRouterContract.java`, `ChatbotHandoffService.java`, `ActionType.java`, `UnifiedAgentOrchestrator.java`:
+  - Hợp nhất tác vụ cập nhật hồ sơ & chuyển yêu cầu hỗ trợ thành 1 bộ định tuyến dữ liệu 1 cửa (`MANAGE_PROFILE_OR_SUPPORT`), kiểm tra quyền thực tế của người hỏi trên đối tượng đích qua `RbacService + DataScopeService` (không nhét danh sách quyền vào prompt): tự động cập nhật trực tiếp nếu có quyền + hợp lệ qua chat, hướng dẫn đúng màn hình UI nếu thuộc dữ liệu cấu trúc/quản trị, hoặc chuyển yêu cầu hỗ trợ tới đúng người phụ trách nếu không có quyền.
 - `CompensationAdministrationService.java`: bổ sung hook `autoResolveMatchingHandoffs(userId, Set.of("salary"), approver)` khi phê duyệt quyết định lương trên trang Lương & chế độ để tự đóng yêu cầu hỗ trợ lương và bắn WebSocket thông báo cho nhân viên.
 - `GenericActionOrchestrator.java`, `ActionDependencyEvaluator.java`, `UnifiedAgentOrchestrator.java`: gỡ bỏ toàn bộ emoji gắn cứng (`👉`, `⚠️`...) và bổ sung lọc emoji trong `sanitizeUserFacingReply` cùng luật cấm emoji trong prompt.
 - `ToolCall.java`, `GeminiChatClient.java`: đọc và gửi lại `thoughtSignature` trên các `functionCall` parts theo yêu cầu của Gemini 3.x (`gemini-3.1-flash-lite`), khắc phục lỗi HTTP 400 `Function call is missing a thought_signature` ở lượt thứ 2 của vòng lặp ReAct.

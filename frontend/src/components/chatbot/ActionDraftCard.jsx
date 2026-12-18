@@ -4,9 +4,10 @@ import { getErrorMessage, UI_MESSAGES } from '../../api/axiosClient';
 
 const stripMarkdownBold = (text) => (typeof text === 'string' ? text.replace(/\*\*(.*?)\*\*/g, '$1') : text);
 
-export const ActionDraftCard = ({ draft, onSubmitted, hideNote = false }) => {
+export const ActionDraftCard = ({ draft, onSubmitted, hideNote = false, jobUpdates = {} }) => {
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState(null);
+  const [submittedJobId, setSubmittedJobId] = useState(null);
   const [dismissed, setDismissed] = useState(false);
 
   if (!draft || dismissed) return null;
@@ -27,21 +28,56 @@ export const ActionDraftCard = ({ draft, onSubmitted, hideNote = false }) => {
         payload: payload || {},
       });
       const data = res?.data || res;
+      const jobId = data?.id || null;
+      if (jobId) setSubmittedJobId(jobId);
       setResult({
-        success: true,
-        message: 'Yêu cầu của bạn đã được ghi nhận và chuyển vào hệ thống xử lý.',
+        state: 'PROCESSING',
+        message: 'Đã tiếp nhận yêu cầu và đang xử lý...',
         trackingId: data?.trackingId || data?.id,
       });
-      if (onSubmitted) onSubmitted(data);
+      if (onSubmitted) onSubmitted(data, draft);
     } catch (err) {
       setResult({
-        success: false,
+        state: 'FAILED',
         message: getErrorMessage(err, UI_MESSAGES.chatbot.draftExecuteFailed),
       });
     } finally {
       setSubmitting(false);
     }
   };
+
+  const liveJobUpdate = submittedJobId ? jobUpdates?.[submittedJobId] : null;
+  const isHandoffAction = actionType === 'CREATE_SUPPORT_HANDOFF'
+    || (actionType === 'MANAGE_PROFILE_OR_SUPPORT' && payload?.executionKind === 'SUPPORT_HANDOFF');
+  const isApprovalAction = [
+    'CREATE_LEAVE_REQUEST',
+    'CREATE_OVERTIME_REQUEST',
+    'CREATE_SHIFT_CHANGE_REQUEST',
+    'CREATE_ATTENDANCE_EXPLANATION',
+    'CREATE_SALARY_ADVANCE_REQUEST',
+  ].includes(actionType);
+  const effectiveResult = (() => {
+    if (!result) return null;
+    if (liveJobUpdate?.status === 'COMPLETED') {
+      return {
+        state: 'COMPLETED',
+        message: isHandoffAction
+          ? 'Đã chuyển tới người phụ trách (đang chờ xử lý).'
+          : isApprovalAction
+            ? 'Đã gửi đơn thành công (đang chờ phê duyệt).'
+            : 'Đã cập nhật thành công.',
+        trackingId: result.trackingId,
+      };
+    }
+    if (liveJobUpdate?.status === 'FAILED') {
+      return {
+        state: 'FAILED',
+        message: liveJobUpdate.errorMessage || 'Yêu cầu chưa thể xử lý.',
+        trackingId: result.trackingId,
+      };
+    }
+    return result;
+  })();
 
   const getBadge = () => {
     const base = 'shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold';
@@ -83,8 +119,10 @@ export const ActionDraftCard = ({ draft, onSubmitted, hideNote = false }) => {
   })();
 
   const confirmLabel = actionType === 'UPDATE_OWN_CONTACT'
+    || (actionType === 'MANAGE_PROFILE_OR_SUPPORT' && payload?.executionKind === 'DIRECT_UPDATE')
     ? 'Xác nhận cập nhật'
     : actionType === 'CREATE_SUPPORT_HANDOFF'
+      || (actionType === 'MANAGE_PROFILE_OR_SUPPORT' && payload?.executionKind === 'SUPPORT_HANDOFF')
       ? 'Gửi yêu cầu hỗ trợ'
       : (confirmButtonText || (isPeerConsent ? 'Gửi xác nhận' : 'Xác nhận gửi'));
 
@@ -134,18 +172,20 @@ export const ActionDraftCard = ({ draft, onSubmitted, hideNote = false }) => {
           </div>
         )}
 
-        {result && (
+        {effectiveResult && (
           <div
             className={`rounded-lg p-2.5 text-xs font-medium border ${
-              result.success
+              effectiveResult.state === 'COMPLETED'
                 ? 'bg-emerald-50/70 border-emerald-200 text-emerald-800'
-                : 'bg-rose-50/70 border-rose-200 text-rose-800'
+                : effectiveResult.state === 'FAILED'
+                  ? 'bg-rose-50/70 border-rose-200 text-rose-800'
+                  : 'bg-slate-50 border-slate-200 text-slate-700'
             }`}
           >
-            <p className="break-words leading-snug">{result.message}</p>
-            {result.trackingId && (
-              <p className="mt-1 text-[11px] font-mono text-emerald-700 break-all">
-                Mã theo dõi: #{result.trackingId}
+            <p className="break-words leading-snug">{effectiveResult.message}</p>
+            {effectiveResult.trackingId && (
+              <p className="mt-1 text-[11px] font-mono opacity-80 break-all">
+                Mã theo dõi: #{effectiveResult.trackingId}
               </p>
             )}
           </div>

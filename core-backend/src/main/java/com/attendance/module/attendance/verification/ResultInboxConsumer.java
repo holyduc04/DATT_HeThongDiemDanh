@@ -41,7 +41,10 @@ public class ResultInboxConsumer {
     private String resultQueueName = "verify.result.q";
 
     @ConditionalOnProperty(name = "attendance.ai.verify-async-enabled", havingValue = "true")
-    @RabbitListener(queues = "${attendance.ai.queue.result:verify.result.q}")
+    @RabbitListener(
+            queues = "${attendance.ai.queue.result:verify.result.q}",
+            concurrency = "${attendance.ai.result-consumer-concurrency:1-2}"
+    )
     public void onResultMessage(Message amqpMessage, Channel channel) throws Exception {
         long inboxStartedNanos = System.nanoTime();
         long tag = amqpMessage.getMessageProperties().getDeliveryTag();

@@ -25,6 +25,9 @@ export const ChatbotWidget = () => {
   const [activeTab, setActiveTab] = useState('chat'); // 'chat' | 'support'
   const [pendingHandoffs, setPendingHandoffs] = useState([]);
   const [unseenUpdates, setUnseenUpdates] = useState([]);
+  const [actionJobUpdates, setActionJobUpdates] = useState({});
+  const jobMetaRef = useRef({});
+  const finalizedJobsRef = useRef(new Set());
   const [messages, setMessages] = useState([
     {
       id: 'welcome',
@@ -68,6 +71,63 @@ export const ChatbotWidget = () => {
     }
   }, [isOpen, loadPendingHandoffs]);
 
+  const applyFinalJobOutcome = useCallback((jobId, status, errorMessage, fallbackTitle) => {
+    if (!jobId || (status !== 'COMPLETED' && status !== 'FAILED')) return;
+    if (finalizedJobsRef.current.has(jobId)) return;
+    finalizedJobsRef.current.add(jobId);
+
+    setActionJobUpdates((prev) => ({
+      ...prev,
+      [jobId]: { status, errorMessage },
+    }));
+
+    const meta = jobMetaRef.current[jobId] || {};
+    const title = meta.title || fallbackTitle || 'yêu cầu của bạn';
+    const isSuccess = status === 'COMPLETED';
+    const replyText = (() => {
+      if (!isSuccess) {
+        return `Yêu cầu "${title}" chưa thể thực hiện: ${errorMessage || 'Có lỗi xảy ra khi thực thi.'}`;
+      }
+      if (meta.kind === 'SUPPORT_HANDOFF') {
+        return 'Đã chuyển yêu cầu hỗ trợ tới người phụ trách thành công (đang chờ xử lý). Khi có phản hồi hoặc cập nhật, mình sẽ thông báo ngay cho bạn.';
+      }
+      if (meta.kind === 'APPROVAL_REQUEST') {
+        return `Đã gửi "${title}" tới người duyệt thành công và đang chờ phê duyệt.`;
+      }
+      return `Đã hoàn tất "${title}" thành công.`;
+    })();
+
+    if (isSuccess) {
+      notification.success({
+        message: meta.kind === 'SUPPORT_HANDOFF'
+          ? 'Trợ lý: Đã chuyển yêu cầu hỗ trợ'
+          : meta.kind === 'APPROVAL_REQUEST'
+            ? 'Trợ lý: Đã gửi đơn chờ duyệt'
+            : 'Trợ lý: Đã hoàn tất',
+        description: replyText,
+        placement: 'topRight',
+        duration: 5,
+      });
+    } else {
+      notification.error({
+        message: 'Trợ lý: Chưa thể xử lý yêu cầu',
+        description: replyText,
+        placement: 'topRight',
+        duration: 7,
+      });
+    }
+
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `bot-job-${jobId}-${status}`,
+        sender: 'bot',
+        text: replyText,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      },
+    ]);
+  }, [notification]);
+
   useEffect(() => {
     if (!currentUserId) return undefined;
     const client = new Client({
@@ -76,6 +136,19 @@ export const ChatbotWidget = () => {
       heartbeatIncoming: 4000,
       heartbeatOutgoing: 4000,
       onConnect: () => {
+        client.subscribe(`/topic/actions/${currentUserId}`, (frame) => {
+          try {
+            const evt = JSON.parse(frame.body);
+            if (!evt?.jobId) return;
+            if (evt.event === 'ACTION_COMPLETED' || evt.status === 'COMPLETED') {
+              applyFinalJobOutcome(evt.jobId, 'COMPLETED', null, evt.actionTitle);
+            } else if (evt.event === 'ACTION_FAILED' || evt.status === 'FAILED') {
+              applyFinalJobOutcome(evt.jobId, 'FAILED', evt.errorMessage, evt.actionTitle);
+            }
+          } catch {
+            // Bỏ qua frame không hợp lệ
+          }
+        });
         client.subscribe(`/topic/chatbot-handoffs/user/${currentUserId}`, (frame) => {
           try {
             const evt = JSON.parse(frame.body);
@@ -142,7 +215,7 @@ export const ChatbotWidget = () => {
     return () => {
       client.deactivate();
     };
-  }, [currentUserId, notification]);
+  }, [currentUserId, notification, applyFinalJobOutcome]);
 
   const handleHandoffResolved = (handoffId) => {
     setPendingHandoffs((prev) => prev.filter((item) => item.id !== handoffId));
@@ -150,6 +223,54 @@ export const ChatbotWidget = () => {
 
   const handleUpdateAcked = (handoffId) => {
     setUnseenUpdates((prev) => prev.filter((item) => item.id !== handoffId));
+  };
+
+  const handleDraftSubmitted = (jobData, submittedDraft) => {
+    const label = submittedDraft?.title || 'yêu cầu của bạn';
+    const jobId = jobData?.id;
+    const actionType = submittedDraft?.actionType || '';
+    const isHandoff = actionType === 'CREATE_SUPPORT_HANDOFF'
+      || (actionType === 'MANAGE_PROFILE_OR_SUPPORT'
+        && submittedDraft?.payload?.executionKind === 'SUPPORT_HANDOFF');
+    const isApprovalRequest = [
+      'CREATE_LEAVE_REQUEST',
+      'CREATE_OVERTIME_REQUEST',
+      'CREATE_SHIFT_CHANGE_REQUEST',
+      'CREATE_ATTENDANCE_EXPLANATION',
+      'CREATE_SALARY_ADVANCE_REQUEST',
+    ].includes(actionType);
+    const kind = isHandoff ? 'SUPPORT_HANDOFF' : isApprovalRequest ? 'APPROVAL_REQUEST' : 'DIRECT';
+    if (jobId) {
+      jobMetaRef.current[jobId] = { title: label, kind };
+    }
+    const ackText = isHandoff
+      ? 'Đang chuyển yêu cầu hỗ trợ tới người phụ trách...'
+      : isApprovalRequest
+        ? `Đang gửi "${label}" tới người duyệt...`
+        : `Đã tiếp nhận "${label}" và đang xử lý...`;
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `bot-ack-${jobId || Date.now()}`,
+        sender: 'bot',
+        text: ackText,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      },
+    ]);
+    // Fallback đồng bộ trạng thái nếu WebSocket tạm gián đoạn
+    if (jobId) {
+      window.setTimeout(async () => {
+        if (finalizedJobsRef.current.has(jobId)) return;
+        try {
+          const statusData = await chatbotApi.getActionStatus(jobId);
+          if (statusData?.status === 'COMPLETED' || statusData?.status === 'FAILED') {
+            applyFinalJobOutcome(jobId, statusData.status, statusData.errorMessage, label);
+          }
+        } catch {
+          // Bỏ qua lỗi kiểm tra dự phòng
+        }
+      }, 3500);
+    }
   };
 
   const totalAlerts = pendingHandoffs.length + unseenUpdates.length;
@@ -428,7 +549,8 @@ export const ChatbotWidget = () => {
                           <ActionDraftCard
                             draft={msg.actionDraft}
                             hideNote={Boolean(msg.actionDraft?.note && msg.text?.includes(msg.actionDraft.note.replace(/\*\*(.*?)\*\*/g, '$1')))}
-                            onSubmitted={scrollToBottom}
+                            jobUpdates={actionJobUpdates}
+                            onSubmitted={handleDraftSubmitted}
                           />
                         )}
                       </div>

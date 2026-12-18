@@ -134,7 +134,7 @@ Tùy theo vai trò điều hành phòng ban hoặc phạm vi chuyên môn đư�
 
 Phân hệ Điều hành chung dành cho Giám đốc tập trung vào các quyết định phê duyệt cấp cao và giám sát toàn đơn vị:
 - **Bảng điều khiển điều hành:** Trực quan hóa các chỉ số tổng hợp về biến động nhân sự, tỷ lệ chuyên cần, tổng quỹ lương và chi phí nhân sự theo kỳ thông qua hệ thống biểu đồ thống kê.
-- **Phê duyệt bảng lương và ký duyệt lệnh chi ngân hàng:** Cho phép rà soát chi tiết tổng quỹ lương, các khoản thu nhập/khấu trừ trước khi phê duyệt, và thực hiện ký duyệt lệnh chi ngân hàng kèm bước xác thực mã PIN/OTP.
+- **Phê duyệt bảng lương và ký duyệt lệnh chi ngân hàng:** Cho phép rà soát chi tiết tổng quỹ lương, các khoản thu nhập/khấu trừ trước khi phê duyệt, và thực hiện ký duyệt lệnh chi ngân hàng bằng chữ ký số RSA-SHA256 của tổ chức kèm kiểm soát tách bạch người lập – người ký.
 - **Phê duyệt đơn vượt cấp và chế độ – chính sách:** Tập trung xử lý các đơn từ vượt cấp (đơn của Trưởng phòng) và các đề xuất chế độ, chính sách mới chờ ban hành.
 
 *(Chèn **Hình 4.6**: Giao diện bảng điều khiển điều hành và phê duyệt bảng lương, ký duyệt lệnh chi của Giám đốc)*
@@ -168,7 +168,7 @@ Các ca kiểm thử chức năng được xây dựng bám sát chuỗi quy tr�
 | `TC-04` | Phân ca & duyệt đơn (`UC-05`) | Trưởng phòng phân ca trong định biên phòng ban và phê duyệt đơn xin nghỉ của nhân viên trực thuộc | Lịch phân ca và trạng thái đơn cập nhật thành công; ngày nghỉ được liên kết vào dữ liệu công | Lịch ca, trạng thái đơn và nhật ký phê duyệt khớp dữ liệu | **Đạt** |
 | `TC-05` | Xác nhận & khóa kỳ công (`UC-06`, `UC-08`) | Trưởng phòng xác nhận bảng công phòng ban; Nhân sự khóa kỳ công toàn công ty khi đủ phòng ban xác nhận | Kỳ công chuyển trạng thái đã khóa, ngăn chỉnh sửa trực tiếp dữ liệu chấm công và mở điều kiện tính lương | Chặn khóa khi còn phòng ban chưa xác nhận; khóa thành công khi đủ điều kiện | **Đạt** |
 | `TC-06` | Tính lương & kiểm tra chéo (`UC-09`) | Người lập khởi tạo bảng lương dự thảo từ kỳ công đã khóa; Người kiểm tra độc lập mở rà soát và xác nhận kiểm tra chéo | Hệ thống tổng hợp công – phụ cấp – bảo hiểm – thuế chính xác; bảng lương chuyển sang chờ xác nhận vòng Nhân sự | Số liệu thực lĩnh khớp công thức; ghi nhận tách biệt Người lập và Người kiểm tra | **Đạt** |
-| `TC-07` | Phê duyệt & lệnh chi (`UC-10`, `UC-11`) | Nhân viên Tiền lương lập lệnh chi từ bảng lương đã duyệt; Giám đốc nhập mã PIN/OTP ký duyệt lệnh chi; thực hiện đối soát kết quả ngân hàng | Lệnh chi được ký số hợp lệ, cập nhật trạng thái đối soát từng khoản chi và ghi đầy đủ nhật ký kiểm toán | Hoàn tất đủ chuỗi lập – ký số – đối soát không sai lệch số tiền | **Đạt** |
+| `TC-07` | Phê duyệt & lệnh chi (`UC-10`, `UC-11`) | Nhân viên Tiền lương lập lệnh chi từ bảng lương đã duyệt; Giám đốc rà soát và ký duyệt lệnh chi (chữ ký số RSA-SHA256 bằng khóa tổ chức, tách bạch người lập – người ký); thực hiện đối soát kết quả ngân hàng | Lệnh chi được ký số hợp lệ, cập nhật trạng thái đối soát từng khoản chi và ghi đầy đủ nhật ký kiểm toán | Hoàn tất đủ chuỗi lập – ký số – đối soát không sai lệch số tiền | **Đạt** |
 | `TC-08` | Quản trị cấu hình (`UC-13`) | Quản trị viên cập nhật tọa độ GPS/bán kính chi nhánh, tạo tài khoản gắn phòng ban và cấu hình quyền vai trò | Dữ liệu hợp lệ được lưu, áp dụng ngay cho lượt kiểm tra kế tiếp và ghi nhật ký kiểm toán | Cập nhật đúng hàng rào GPS, quyền hiệu lực và lưu đủ `AuditLog` | **Đạt** |
 
 ---

@@ -123,7 +123,7 @@ Dàn ý được xây dựng theo cấu trúc chuẩn của mẫu báo cáo PTIT
   - **4.2.3 Kết quả xây dựng giao diện hệ thống theo vai trò người dùng**
     - **a) Giao diện chung và Nhân viên:** Đăng nhập, Điểm danh khuôn mặt & GPS (chọn ca), Đơn từ cá nhân, Lịch làm việc & Bảng công, Phiếu lương, Trợ lý ảo Chatbot.
     - **b) Giao diện Trưởng phòng và Nhân viên chuyên môn (Nhân sự / Tiền lương):** Phân công ca & Phê duyệt đơn phòng ban, Xác nhận bảng công phòng ban, Quản lý hồ sơ & Thiết lập quy chế, Khóa kỳ công, Tính toán & Kiểm tra chéo bảng lương (4 mắt), Lập lệnh chi & Đối soát ngân hàng.
-    - **c) Giao diện Giám đốc:** Bảng điều khiển điều hành, Phê duyệt bảng lương & Ký duyệt lệnh chi ngân hàng (PIN/OTP), Phê duyệt đơn vượt cấp & Chế độ chính sách.
+    - **c) Giao diện Giám đốc:** Bảng điều khiển điều hành, Phê duyệt bảng lương & Ký duyệt lệnh chi ngân hàng (Chữ ký số RSA-SHA256), Phê duyệt đơn vượt cấp & Chế độ chính sách.
     - **d) Giao diện Quản trị viên:** Quản lý chi nhánh & Bản đồ hàng rào địa lý GPS, Cơ cấu phòng ban, Tài khoản & Phân quyền RBAC theo phạm vi đơn vị, Nhật ký kiểm toán (Audit Log).
 - **4.3 Kiểm thử hệ thống**
   - **4.3.1 Kiểm thử chức năng nghiệp vụ cốt lõi** *(Đăng nhập, Điểm danh khuôn mặt + GPS đa ca, Đơn từ, Khóa kỳ công → Tính lương kiểm tra chéo → Phê duyệt & Lập lệnh chi)*

@@ -11,7 +11,8 @@ public enum ActionType {
     CREATE_SALARY_ADVANCE_REQUEST("Đề nghị tạm ứng lương"),
     CANCEL_SUBMITTED_REQUEST("Thu hồi đơn đã gửi"),
     UPDATE_OWN_CONTACT("Cập nhật thông tin liên hệ cá nhân"),
-    CREATE_SUPPORT_HANDOFF("Chuyển yêu cầu hỗ trợ tới người phụ trách");
+    CREATE_SUPPORT_HANDOFF("Chuyển yêu cầu hỗ trợ tới người phụ trách"),
+    MANAGE_PROFILE_OR_SUPPORT("Cập nhật thông tin & Điều phối hỗ trợ");
 
     private final String title;
 

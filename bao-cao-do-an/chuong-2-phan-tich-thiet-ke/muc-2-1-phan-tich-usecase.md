@@ -365,12 +365,12 @@ Mỗi nhóm nghiệp vụ được phân rã thành một biểu đồ Use Case 
   1. Giám đốc mở màn hình phê duyệt bảng lương, đợt điều chỉnh hoặc danh sách lệnh chi ngân hàng chờ ký duyệt.
   2. Hệ thống kiểm tra phân quyền miền Điều hành chung và phạm vi đơn vị của Giám đốc.
   3. Đối với bảng lương: Giám đốc kiểm tra tổng quỹ lương, biến động so với kỳ trước và bấm phê duyệt; hệ thống chuyển trạng thái sang đã phê duyệt và chốt khóa chi trả.
-  4. Đối với lệnh chi: Giám đốc kiểm tra tổng số tiền, danh sách thụ hưởng và xác thực mã ký số; hệ thống gắn chữ ký số điện tử lên lệnh chi và chuyển trạng thái sẵn sàng giải ngân.
+  4. Đối với lệnh chi: Giám đốc kiểm tra tổng số tiền, danh sách thụ hưởng và nhấn ký duyệt lệnh chi; hệ thống kiểm tra nguyên tắc tách bạch người lập – người ký, tính băm nội dung và gắn chữ ký số RSA-SHA256 bằng cặp khóa tổ chức lên lệnh chi, rồi chuyển trạng thái sang đã ký duyệt (`SIGNED`) sẵn sàng giải ngân.
 - **Luồng thay thế:**
   - *3a. Phát hiện sai lệch số liệu trong bảng lương:* Giám đốc chọn từ chối kèm lý do bắt buộc để trả hồ sơ về bộ phận Tiền lương tính toán lại.
 - **Luồng ngoại lệ:**
   - *2a.* Tài khoản không có thẩm quyền điều hành cấp công ty hoặc sai phạm vi: Hệ thống từ chối truy cập.
-  - *4a.* Chữ ký số hết hạn, sai mã xác thực hoặc hồ sơ bảng lương chưa qua xác nhận Nhân sự: Hệ thống chặn ký duyệt và thông báo lỗi.
+  - *4a.* Cặp khóa ký số tổ chức chưa được cấu hình/không hợp lệ, người ký trùng người lập lệnh chi hoặc hồ sơ bảng lương chưa qua xác nhận Nhân sự: Hệ thống chặn ký duyệt và thông báo lỗi.
   - *4b.* Kết nối dịch vụ ký số hoặc máy chủ bị ngắt: Hệ thống hoàn tác và thông báo thử lại.
 
 **Bảng 2.12: Đặc tả UC-12 – Phê duyệt đơn vượt cấp, chế độ và xem báo cáo điều hành**

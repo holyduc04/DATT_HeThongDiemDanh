@@ -3,21 +3,29 @@ package com.attendance.module.system.service;
 import com.cloudinary.Cloudinary;
 import com.cloudinary.utils.ObjectUtils;
 import io.minio.BucketExistsArgs;
+import io.minio.GetPresignedObjectUrlArgs;
 import io.minio.MakeBucketArgs;
 import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
 import io.minio.RemoveObjectArgs;
+import io.minio.StatObjectArgs;
+import io.minio.http.Method;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 @Service
 @RequiredArgsConstructor
@@ -29,6 +37,10 @@ public class FileStorageService {
 
     @Autowired(required = false)
     private MinioClient minioClient;
+
+    @Autowired(required = false)
+    @Qualifier("minioPresignClient")
+    private MinioClient minioPresignClient;
 
     @Value("${storage.type:minio}")
     private String storageType;
@@ -191,11 +203,23 @@ public class FileStorageService {
         if (imageBase64 == null || imageBase64.isEmpty() || jobUuid == null || jobUuid.isBlank()) {
             return null;
         }
+        try {
+            int commaIdx = imageBase64.indexOf(',');
+            String imageString = commaIdx >= 0 ? imageBase64.substring(commaIdx + 1) : imageBase64;
+            byte[] imageBytes = Base64.getDecoder().decode(imageString);
+            return saveVerificationFrameBytes(jobUuid, frameIndex, imageBytes);
+        } catch (Exception e) {
+            log.error("Failed to decode verification frame {}/f{}: {}", jobUuid, frameIndex, e.getMessage(), e);
+            return null;
+        }
+    }
+
+    public String saveVerificationFrameBytes(String jobUuid, int frameIndex, byte[] imageBytes) {
+        if (imageBytes == null || imageBytes.length == 0 || jobUuid == null || jobUuid.isBlank()) {
+            return null;
+        }
         String objectPath = "verification-jobs/" + jobUuid + "/f" + frameIndex + ".jpg";
         try {
-            String[] parts = imageBase64.split(",");
-            String imageString = parts.length > 1 ? parts[1] : parts[0];
-            byte[] imageBytes = Base64.getDecoder().decode(imageString);
             if ("minio".equalsIgnoreCase(storageType) && minioClient != null) {
                 try (InputStream stream = new ByteArrayInputStream(imageBytes)) {
                     minioClient.putObject(
@@ -221,6 +245,54 @@ public class FileStorageService {
         } catch (Exception e) {
             log.error("Failed to store verification frame {}: {}", objectPath, e.getMessage(), e);
             return null;
+        }
+    }
+
+    public List<Map<String, String>> generatePresignedUploadUrls(Long userId, String jobUuid, int frameCount, int expirySeconds) {
+        MinioClient signer = minioPresignClient != null ? minioPresignClient : minioClient;
+        if (signer == null || userId == null || jobUuid == null || jobUuid.isBlank()) {
+            throw new IllegalStateException("MinIO presign client is not available");
+        }
+        int safeCount = Math.max(1, Math.min(3, frameCount));
+        int safeExpiry = Math.max(30, Math.min(300, expirySeconds));
+        List<Map<String, String>> uploads = new ArrayList<>(safeCount);
+        try {
+            for (int i = 0; i < safeCount; i++) {
+                String objectKey = "verification-jobs/user-" + userId + "/" + jobUuid + "/f" + i + ".jpg";
+                String uploadUrl = signer.getPresignedObjectUrl(
+                        GetPresignedObjectUrlArgs.builder()
+                                .method(Method.PUT)
+                                .bucket(minioBucketName)
+                                .object(objectKey)
+                                .expiry(safeExpiry, TimeUnit.SECONDS)
+                                .build()
+                );
+                Map<String, String> item = new LinkedHashMap<>();
+                item.put("objectKey", objectKey);
+                item.put("uploadUrl", uploadUrl);
+                uploads.add(item);
+            }
+            return uploads;
+        } catch (Exception e) {
+            log.error("Failed to generate MinIO presigned URLs for job {}: {}", jobUuid, e.getMessage(), e);
+            throw new RuntimeException("Không thể tạo đường dẫn tải ảnh tạm lên MinIO.", e);
+        }
+    }
+
+    public boolean objectExists(String objectKey) {
+        if (minioClient == null || objectKey == null || objectKey.isBlank()) {
+            return false;
+        }
+        try {
+            minioClient.statObject(
+                    StatObjectArgs.builder()
+                            .bucket(minioBucketName)
+                            .object(objectKey)
+                            .build()
+            );
+            return true;
+        } catch (Exception e) {
+            return false;
         }
     }
 

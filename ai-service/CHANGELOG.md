@@ -1,3 +1,10 @@
+2026-12-17 ; Perf - Áp dụng Thread Pooling dùng chung cho tác vụ tải ảnh MinIO trong `worker.py`
+
+#### Mô tả:
+- `ai-service/worker.py`: tái sử dụng `_DOWNLOAD_POOL = ThreadPoolExecutor(max_workers=3, thread_name_prefix="minio-dl")` suốt vòng đời worker thay vì khởi tạo và hủy mới pool ở từng lượt xác thực khuôn mặt.
+
+---
+
 2026-12-15 ; Refactor - Tách Static Config sang `config.json` và Constants sang `config.py`
 
 #### Mô tả:

@@ -108,7 +108,8 @@ public class AttendanceIntakeService {
         if (frames == null || frames.isEmpty()) {
             throw new AppException(ErrorCode.FACE_IMAGE_MISSING);
         }
-        if (frames.size() >= 3 && distinctFrameCount(frames) < 3) {
+        List<byte[]> decodedFrames = decodeFramesOnce(frames);
+        if (decodedFrames.size() >= 3 && hasDuplicateFrameBytes(decodedFrames)) {
             throw new AppException(ErrorCode.FACE_SPOOF_DETECTED,
                     "Ảnh chấm công trùng lặp liên tiếp; vui lòng giữ camera trực tiếp trước mặt.");
         }
@@ -185,13 +186,9 @@ public class AttendanceIntakeService {
             }
         }
 
-        if (jobRepository.existsActiveJob(user.getId(), workDate, targetShiftId, eventType, IN_FLIGHT_STATUSES)) {
-            throw new AppException(ErrorCode.VERIFICATION_JOB_IN_PROGRESS);
-        }
-
         String jobUuid = UUID.randomUUID().toString();
         long frameUploadStartedNanos = System.nanoTime();
-        List<String> storedKeys = uploadFramesInParallel(jobUuid, frames);
+        List<String> storedKeys = uploadFramesInParallel(jobUuid, decodedFrames);
         long frameUploadMs = (System.nanoTime() - frameUploadStartedNanos) / 1_000_000;
 
         List<Double> knownEncoding;
@@ -249,6 +246,158 @@ public class AttendanceIntakeService {
         log.info("[PIPELINE_TIMING] job={} stage=intake event={} frame_count={} frame_upload_ms={} intake_total_ms={}",
                 jobUuid, eventType, frames.size(), frameUploadMs,
                 (System.nanoTime() - intakeStartedNanos) / 1_000_000);
+
+        return toAcceptedDto(savedJob);
+    }
+
+    public VerificationDtos.VerificationJobStatusDto intakeWithPresignedKeys(
+            User user,
+            AttendanceLogEventType eventType,
+            Long requestedShiftId,
+            String requestedJobUuid,
+            List<String> frameKeys,
+            Double latitude,
+            Double longitude,
+            Double accuracy,
+            String idempotencyKeyHeader,
+            String clientIp) {
+
+        long intakeStartedNanos = System.nanoTime();
+
+        if (user == null || user.getId() == null) {
+            throw new AppException(ErrorCode.UNAUTHENTICATED);
+        }
+        Map<String, String> gpsMap = new HashMap<>();
+        if (latitude != null) gpsMap.put("lat", String.valueOf(latitude));
+        if (longitude != null) gpsMap.put("lng", String.valueOf(longitude));
+        if (accuracy != null) gpsMap.put("accuracy", String.valueOf(accuracy));
+        String actionName = eventType == AttendanceLogEventType.CHECK_OUT ? "Check-out" : "Check-in";
+        String gpsError = (user.getBranch() != null
+                && user.getBranch().getLatitude() != null
+                && user.getBranch().getLongitude() != null)
+                ? locationService.validateBranchLocation(user.getBranch(), gpsMap, clientIp, actionName)
+                : locationService.validateGps(gpsMap, actionName);
+        if (gpsError != null) {
+            throw new AppException(ErrorCode.OUT_OF_GEOFENCE, gpsError);
+        }
+
+        if (frameKeys == null || frameKeys.isEmpty() || frameKeys.size() > 3) {
+            throw new AppException(ErrorCode.FACE_IMAGE_MISSING);
+        }
+        String requiredPrefix = "verification-jobs/user-" + user.getId() + "/";
+        Set<String> seenKeys = new HashSet<>();
+        for (String key : frameKeys) {
+            if (key == null || key.isBlank() || key.contains("..") || !key.startsWith(requiredPrefix) || !seenKeys.add(key)) {
+                throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Đường dẫn ảnh xác thực không hợp lệ hoặc không thuộc tài khoản hiện tại.");
+            }
+        }
+        if (user.getFaceEncoding() == null || user.getFaceEncoding().isBlank()) {
+            throw new AppException(ErrorCode.FACE_NOT_REGISTERED);
+        }
+
+        if (idempotencyKeyHeader != null && !idempotencyKeyHeader.isBlank()) {
+            Optional<FaceVerificationJob> existingByKey = jobRepository.findByIdempotencyKey(idempotencyKeyHeader.trim());
+            if (existingByKey.isPresent()) {
+                FaceVerificationJob found = existingByKey.get();
+                if (!found.getUserId().equals(user.getId())) {
+                    throw new AppException(ErrorCode.AUTH_FORBIDDEN);
+                }
+                return toAcceptedDto(found);
+            }
+        }
+
+        LocalDateTime capturedAt = LocalDateTime.now();
+        Date today = Date.valueOf(capturedAt.toLocalDate());
+        AttendanceContext attendanceContext = attendanceStateFactory.createContextForUser(user);
+        Long targetShiftId;
+        Date workDate = today;
+
+        if (eventType == AttendanceLogEventType.CHECK_IN) {
+            if (!attendanceContext.getCurrentState().canCheckIn()) {
+                throw new AppException(ErrorCode.INVALID_ATTENDANCE_STATE,
+                        String.format("Không thể Check-in! Trạng thái hiện tại: %s",
+                                attendanceContext.getCurrentState().getLifecycleState().getDescription()));
+            }
+            Shift shift = attendanceService.getScheduledShift(user, today, requestedShiftId);
+            attendanceService.assertWithinCheckInWindow(shift, user, capturedAt, today);
+            targetShiftId = shift.getId();
+            Optional<Attendance> optAtt = attendanceRepository.findByUserIdAndDateAndShiftId(user.getId(), today, targetShiftId);
+            if (optAtt.isPresent() && optAtt.get().getStatus() != AttendanceStatus.REJECTED) {
+                throw new AppException(ErrorCode.INVALID_ATTENDANCE_STATE,
+                        "Ca này đã có bản ghi chấm công hoặc đơn từ xa đang chờ duyệt.");
+            }
+        } else {
+            Optional<Attendance> activeAtt = Optional.ofNullable(attendanceContext.getAttendance())
+                    .filter(a -> a.getCheckInTime() != null && a.getCheckOutTime() == null);
+            if (activeAtt.isEmpty() && requestedShiftId != null) {
+                boolean checkInInFlight = jobRepository.existsActiveJob(
+                        user.getId(), today, requestedShiftId, AttendanceLogEventType.CHECK_IN, IN_FLIGHT_STATUSES);
+                if (checkInInFlight) {
+                    throw new AppException(ErrorCode.VERIFICATION_JOB_IN_PROGRESS,
+                            "Lượt Check-in của ca này đang được xác thực, vui lòng đợi hoàn tất trước khi Check-out.");
+                }
+            }
+            if (!attendanceContext.getCurrentState().canCheckOut()) {
+                throw new AppException(ErrorCode.INVALID_ATTENDANCE_STATE,
+                        String.format("Không thể Check-out! Trạng thái hiện tại: %s",
+                                attendanceContext.getCurrentState().getLifecycleState().getDescription()));
+            }
+            Attendance att = attendanceContext.getAttendance();
+            targetShiftId = att != null && att.getShift() != null ? att.getShift().getId() : requestedShiftId;
+            if (att != null && att.getDate() != null) {
+                workDate = att.getDate();
+            }
+            if (targetShiftId == null) {
+                throw new AppException(ErrorCode.ATTENDANCE_NOT_CHECKED_IN);
+            }
+        }
+
+        String jobUuid = (requestedJobUuid != null && !requestedJobUuid.isBlank())
+                ? requestedJobUuid.trim()
+                : UUID.randomUUID().toString();
+
+        List<Double> knownEncoding;
+        String frameKeysJson;
+        String outboxPayloadJson;
+        String messageId = UUID.randomUUID().toString();
+        try {
+            knownEncoding = objectMapper.readValue(user.getFaceEncoding(), new TypeReference<>() {});
+            frameKeysJson = objectMapper.writeValueAsString(frameKeys);
+            Map<String, Object> outboxPayload = new LinkedHashMap<>();
+            outboxPayload.put("messageId", messageId);
+            outboxPayload.put("jobUuid", jobUuid);
+            outboxPayload.put("userId", user.getId());
+            outboxPayload.put("eventType", eventType.name());
+            outboxPayload.put("frameKeys", frameKeys);
+            outboxPayload.put("knownEncoding", knownEncoding);
+            outboxPayload.put("capturedAt", capturedAt.toString());
+            outboxPayloadJson = objectMapper.writeValueAsString(outboxPayload);
+        } catch (Exception e) {
+            throw new AppException(ErrorCode.INTERNAL_SERVER_ERROR, "Không thể chuẩn bị dữ liệu xác thực: " + e.getMessage());
+        }
+
+        String idempKey = (idempotencyKeyHeader != null && !idempotencyKeyHeader.isBlank())
+                ? idempotencyKeyHeader.trim()
+                : jobUuid;
+
+        final Long finalTargetShiftId = targetShiftId;
+        final Date finalWorkDate = workDate;
+        FaceVerificationJob savedJob = executeInShortTransaction(() -> persistJobAndOutbox(
+                jobUuid, idempKey, user.getId(), finalTargetShiftId, finalWorkDate,
+                eventType, capturedAt, latitude, longitude, frameKeysJson, messageId, outboxPayloadJson));
+
+        if (outboxPublisherJob != null) {
+            CompletableFuture.runAsync(() -> {
+                try {
+                    outboxPublisherJob.publishPendingMessages();
+                } catch (Exception ex) {
+                    log.debug("Kích hoạt phát hành Outbox tức thì gặp lỗi tạm thời (sẽ quét bù): {}", ex.getMessage());
+                }
+            }, OUTBOX_TRIGGER_EXECUTOR);
+        }
+
+        log.info("[PIPELINE_TIMING] job={} stage=intake_presigned event={} frame_count={} intake_total_ms={}",
+                jobUuid, eventType, frameKeys.size(), (System.nanoTime() - intakeStartedNanos) / 1_000_000);
 
         return toAcceptedDto(savedJob);
     }
@@ -320,22 +469,22 @@ public class AttendanceIntakeService {
         );
     }
 
-    private List<String> uploadFramesInParallel(String jobUuid, List<String> frames) {
-        if (frames.size() == 1) {
-            String key = fileStorageService.saveVerificationFrame(jobUuid, 0, frames.get(0));
+    private List<String> uploadFramesInParallel(String jobUuid, List<byte[]> decodedFrames) {
+        if (decodedFrames.size() == 1) {
+            String key = fileStorageService.saveVerificationFrameBytes(jobUuid, 0, decodedFrames.get(0));
             if (key == null) {
                 throw new AppException(ErrorCode.FILE_STORAGE_ERROR, "Không thể lưu ảnh tạm xác thực lên MinIO.");
             }
             return List.of(key);
         }
-        List<String> keys = new ArrayList<>(frames.size());
+        List<String> keys = new ArrayList<>(decodedFrames.size());
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            List<CompletableFuture<String>> futures = new ArrayList<>(frames.size());
-            for (int i = 0; i < frames.size(); i++) {
+            List<CompletableFuture<String>> futures = new ArrayList<>(decodedFrames.size());
+            for (int i = 0; i < decodedFrames.size(); i++) {
                 final int idx = i;
-                final String frame = frames.get(i);
+                final byte[] frameBytes = decodedFrames.get(i);
                 futures.add(CompletableFuture.supplyAsync(
-                        () -> fileStorageService.saveVerificationFrame(jobUuid, idx, frame), executor));
+                        () -> fileStorageService.saveVerificationFrameBytes(jobUuid, idx, frameBytes), executor));
             }
             boolean failed = false;
             for (CompletableFuture<String> future : futures) {
@@ -350,7 +499,7 @@ public class AttendanceIntakeService {
                     failed = true;
                 }
             }
-            if (failed || keys.size() != frames.size()) {
+            if (failed || keys.size() != decodedFrames.size()) {
                 for (String uploaded : keys) {
                     fileStorageService.deleteObjectByKey(uploaded);
                 }
@@ -360,17 +509,32 @@ public class AttendanceIntakeService {
         }
     }
 
-    private int distinctFrameCount(List<String> frames) {
-        return (int) frames.stream().filter(Objects::nonNull)
-                .map(frame -> {
-                    try {
-                        return Arrays.toString(MessageDigest.getInstance("SHA-256")
-                                .digest(frame.getBytes(StandardCharsets.UTF_8)));
-                    } catch (Exception e) {
-                        return frame;
-                    }
-                })
-                .distinct()
-                .count();
+    private List<byte[]> decodeFramesOnce(List<String> frames) {
+        List<byte[]> decoded = new ArrayList<>(frames.size());
+        Base64.Decoder decoder = Base64.getDecoder();
+        for (String frame : frames) {
+            if (frame == null || frame.isEmpty()) {
+                throw new AppException(ErrorCode.FACE_IMAGE_MISSING);
+            }
+            int commaIdx = frame.indexOf(',');
+            String payload = commaIdx >= 0 ? frame.substring(commaIdx + 1) : frame;
+            try {
+                decoded.add(decoder.decode(payload));
+            } catch (IllegalArgumentException ex) {
+                throw new AppException(ErrorCode.FACE_IMAGE_MISSING, "Ảnh chấm công không hợp lệ.");
+            }
+        }
+        return decoded;
+    }
+
+    private boolean hasDuplicateFrameBytes(List<byte[]> decodedFrames) {
+        for (int i = 0; i < decodedFrames.size(); i++) {
+            for (int j = i + 1; j < decodedFrames.size(); j++) {
+                if (Arrays.equals(decodedFrames.get(i), decodedFrames.get(j))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 }

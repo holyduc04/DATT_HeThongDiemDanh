@@ -16,6 +16,9 @@ public class MinioConfig {
     @Value("${minio.endpoint:http://localhost:9000}")
     private String endpoint;
 
+    @Value("${minio.external-endpoint:http://localhost:9000}")
+    private String externalEndpoint;
+
     @Value("${minio.access-key:minioadmin}")
     private String accessKey;
 
@@ -25,7 +28,18 @@ public class MinioConfig {
     @Value("${minio.bucket-name:attendance}")
     private String bucketName;
 
+    @Bean("minioPresignClient")
+    public MinioClient minioPresignClient() {
+        String signEndpoint = (externalEndpoint != null && !externalEndpoint.isBlank()) ? externalEndpoint : endpoint;
+        return MinioClient.builder()
+                .endpoint(signEndpoint)
+                .region("us-east-1")
+                .credentials(accessKey, secretKey)
+                .build();
+    }
+
     @Bean
+    @org.springframework.context.annotation.Primary
     public MinioClient minioClient() {
         MinioClient client = MinioClient.builder()
                 .endpoint(endpoint)

@@ -1,0 +1,74 @@
+[
+  {
+    "mode": "sync",
+    "concurrency": 20,
+    "ok_count": 20,
+    "error_count": 0,
+    "error_rate_pct": 0.0,
+    "status_distribution": {
+      "200": 20
+    },
+    "api_latency_ms": {
+      "min": 4819.2,
+      "avg": 6498.7,
+      "p50": 6734.6,
+      "p95": 7513.7,
+      "p99": 7524.6,
+      "max": 7527.3
+    },
+    "api_wall_s": 7.56,
+    "e2e_drain_s": 7.56,
+    "throughput_jobs_per_s": 2.65,
+    "job_stats": {
+      "applied_attendances": 20
+    }
+  },
+  {
+    "mode": "sync",
+    "concurrency": 50,
+    "ok_count": 50,
+    "error_count": 0,
+    "error_rate_pct": 0.0,
+    "status_distribution": {
+      "200": 50
+    },
+    "api_latency_ms": {
+      "min": 2833.0,
+      "avg": 7583.8,
+      "p50": 8147.7,
+      "p95": 10922.2,
+      "p99": 11004.1,
+      "max": 11006.9
+    },
+    "api_wall_s": 11.04,
+    "e2e_drain_s": 11.04,
+    "throughput_jobs_per_s": 4.53,
+    "job_stats": {
+      "applied_attendances": 50
+    }
+  },
+  {
+    "mode": "sync",
+    "concurrency": 100,
+    "ok_count": 100,
+    "error_count": 0,
+    "error_rate_pct": 0.0,
+    "status_distribution": {
+      "200": 100
+    },
+    "api_latency_ms": {
+      "min": 6002.5,
+      "avg": 14517.2,
+      "p50": 14194.4,
+      "p95": 22163.4,
+      "p99": 22301.1,
+      "max": 22320.0
+    },
+    "api_wall_s": 22.39,
+    "e2e_drain_s": 22.39,
+    "throughput_jobs_per_s": 4.47,
+    "job_stats": {
+      "applied_attendances": 100
+    }
+  }
+]

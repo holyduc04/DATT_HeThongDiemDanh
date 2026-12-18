@@ -49,6 +49,7 @@ MINIO_SECRET_KEY = os.getenv("MINIO_SECRET_KEY", "minioadmin")
 MINIO_BUCKET = ai_config.MINIO_BUCKET_NAME
 
 WORKER_ID = os.getenv("AI_WORKER_ID", socket.gethostname())
+_DOWNLOAD_POOL = ThreadPoolExecutor(max_workers=3, thread_name_prefix="minio-dl")
 _running = True
 
 
@@ -146,8 +147,7 @@ def process_request_payload(payload: dict, minio_client, queued_at_ms: int | Non
         }
 
     if len(frame_keys) > 1:
-        with ThreadPoolExecutor(max_workers=min(3, len(frame_keys))) as pool:
-            images = list(pool.map(lambda key: _download_frame_rgb(minio_client, key), frame_keys))
+        images = list(_DOWNLOAD_POOL.map(lambda key: _download_frame_rgb(minio_client, key), frame_keys))
     else:
         images = [_download_frame_rgb(minio_client, key) for key in frame_keys]
     frame_download_ms = int((time.perf_counter() - download_started) * 1000)

@@ -10,6 +10,14 @@
 
 ---
 
+2026-12-16 ; Feat - Đồng bộ luồng phản hồi 2 bước (Tiếp nhận → Kết quả thật qua WebSocket `/topic/actions/{userId}`) trên `ChatbotWidget.jsx` & `ActionDraftCard.jsx`
+
+#### Mô tả:
+- `frontend/src/components/chatbot/ChatbotWidget.jsx`, `frontend/src/components/chatbot/ActionDraftCard.jsx`:
+  - Tách rõ 2 bước trạng thái khi xác nhận tác vụ trên thẻ và phân biệt câu chữ kết quả theo đúng bản chất nghiệp vụ: chuyển yêu cầu hỗ trợ (*"Đã chuyển tới người phụ trách, đang chờ xử lý"*), gửi đơn chờ duyệt (*"Đã gửi thành công, đang chờ phê duyệt"*), và cập nhật trực tiếp / thu hồi (*"Đã hoàn tất thành công"*); lắng nghe WebSocket `/topic/actions/{userId}` (kèm fallback `getActionStatus`).
+
+---
+
 2026-12-15 ; Feat - Hiển thị hộp thư yêu cầu hỗ trợ trung gian và đồng bộ WebSocket trên `ChatbotWidget.jsx`
 
 #### Mô tả:
@@ -17,6 +25,7 @@
 - `frontend/src/components/chatbot/ActionDraftCard.jsx`, `frontend/src/components/chatbot/ChatbotWidget.jsx`:
   - Khắc phục lỗi nhảy dòng loạn trên thẻ dự thảo tác vụ trong khung chat: cô lập `whitespace-pre-wrap` chỉ cho phần văn bản trả lời, chuyển bố cục trường trong `ActionDraftCard` từ `grid-cols-2` chật hẹp sang danh sách 1 cột `divide-y` gọn gàng (`break-words`), ẩn `note` bị lặp khi đã có trong tin nhắn bot, đổi nhãn nút xác nhận theo đúng loại tác vụ, chống gãy dòng ở badge/nút bấm (`whitespace-nowrap shrink-0`), và bỏ emoji cấu trúc cùng ký tự Markdown thô `**...**`.
 - `frontend/src/components/chatbot/SupportHandoffPanel.jsx`, `frontend/src/components/chatbot/ActionDraftCard.jsx`, `frontend/src/components/chatbot/ChatbotWidget.jsx`:
+  - Bổ sung tin nhắn phản hồi xác nhận từ Chatbot trong luồng hội thoại ngay sau khi người dùng xác nhận gửi đơn/cập nhật/chuyển hỗ trợ thành công trên `ActionDraftCard`.
   - Thiết kế lại khung Chatbot theo dạng 2 tab phẳng (`Trò chuyện` | `Hỗ trợ (N)`) trên nền trắng sạch, bỏ khối thông báo vàng/xanh đè trên vùng chat và loại bỏ toàn bộ icon thừa trong thẻ thông báo/xác nhận.
   - Giữ nút Thu nhỏ (`—`) và nút Đóng (`×`), bỏ trạng thái thanh chữ nhật ngang (`isMinimized`) để khi bấm Thu nhỏ sẽ thu gọn thẳng về biểu tượng hình tròn góc dưới phải (giữ nguyên hội thoại).
   - Tự động tải lại (catch-up) cả hộp thư yêu cầu hỗ trợ đang chờ lẫn phản hồi kết quả xử lý chưa xem dành cho người tạo (`getHandoffUpdates` + nút **Đã hiểu** gọi `ackHandoff`) và đăng ký STOMP `/topic/chatbot-handoffs/user/{userId}` để nhận thông báo realtime 2 chiều.

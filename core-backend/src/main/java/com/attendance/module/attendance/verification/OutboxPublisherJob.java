@@ -20,6 +20,7 @@ import java.time.LocalDateTime;
 import java.time.Duration;
 import java.util.Date;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
@@ -35,6 +36,7 @@ public class OutboxPublisherJob {
     private final VerificationNotifier notifier;
     private final PlatformTransactionManager transactionManager;
     private final ReentrantLock publishLock = new ReentrantLock();
+    private final AtomicBoolean pendingTrigger = new AtomicBoolean(false);
 
     @Autowired(required = false)
     private RabbitTemplate rabbitTemplate;
@@ -60,14 +62,30 @@ public class OutboxPublisherJob {
         if (rabbitTemplate == null) {
             return;
         }
-        publishLock.lock();
+        pendingTrigger.set(true);
+        if (!publishLock.tryLock()) {
+            return;
+        }
         try {
-            // PROPAGATION_REQUIRES_NEW: tránh bám ThreadLocal của TX đã commit khi gọi từ afterCommit()
-            TransactionTemplate tx = new TransactionTemplate(transactionManager);
-            tx.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-            tx.executeWithoutResult(status -> flushPendingInsideTransaction());
+            while (pendingTrigger.getAndSet(false)) {
+                // PROPAGATION_REQUIRES_NEW: tránh bám ThreadLocal của TX đã commit khi gọi từ afterCommit()
+                TransactionTemplate tx = new TransactionTemplate(transactionManager);
+                tx.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+                tx.executeWithoutResult(status -> flushPendingInsideTransaction());
+            }
         } finally {
             publishLock.unlock();
+            if (pendingTrigger.get() && publishLock.tryLock()) {
+                try {
+                    while (pendingTrigger.getAndSet(false)) {
+                        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+                        tx.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+                        tx.executeWithoutResult(status -> flushPendingInsideTransaction());
+                    }
+                } finally {
+                    publishLock.unlock();
+                }
+            }
         }
     }
 
@@ -75,9 +93,12 @@ public class OutboxPublisherJob {
         List<FaceVerificationMessage> pending = messageRepository.findByDirectionAndDeliveryStatusOrderByCreatedAtAsc(
                 FaceVerificationMessageDirection.OUTBOX_REQUEST,
                 FaceVerificationDeliveryStatus.PENDING,
-                PageRequest.of(0, 50));
+                PageRequest.of(0, 100));
         for (FaceVerificationMessage msg : pending) {
             publishSingle(msg);
+        }
+        if (pending.size() >= 100) {
+            pendingTrigger.set(true);
         }
     }
 

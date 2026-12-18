@@ -73,9 +73,9 @@ alt Phê duyệt bảng lương / đợt điều chỉnh
     deactivate ExecApprovalService
 
 else Ký duyệt lệnh chi ngân hàng
-    DirectorActor -> ApprovalView : Rà soát danh sách chi trả, tổng số tiền và chọn Ký duyệt lệnh chi
+    DirectorActor -> ApprovalView : Rà soát danh sách chi trả, tổng số tiền và nhấn Ký duyệt lệnh chi
 
-    ApprovalView -> ExecApprovalService : initiateOrderSigning(directorId: Long, orderId: Long)
+    ApprovalView -> ExecApprovalService : signDisbursementOrder(directorId: Long, orderId: Long)
     activate ExecApprovalService
 
     ExecApprovalService -> OrderEntity : findById(orderId: Long)
@@ -83,27 +83,22 @@ else Ký duyệt lệnh chi ngân hàng
     OrderEntity --> ExecApprovalService : return order: BankDisbursementOrder
     deactivate OrderEntity
 
-    ExecApprovalService -> SignService : requestSigningChallenge(directorId: Long, payloadHash: String)
+    ExecApprovalService -> SignService : computePayloadHash(canonicalPayload: String)
     activate SignService
-    SignService --> ExecApprovalService : return challenge: SigningChallengeDTO
+    SignService --> ExecApprovalService : return payloadHash: String
     deactivate SignService
 
-    ExecApprovalService --> ApprovalView : return challenge: SigningChallengeDTO
-    deactivate ExecApprovalService
-
-    ApprovalView --> DirectorActor : Hiển thị yêu cầu nhập mã PIN/OTP xác thực chữ ký số
-
-    DirectorActor -> ApprovalView : Nhập mã PIN/OTP và xác nhận ký số
-
-    ApprovalView -> ExecApprovalService : confirmDigitalSignature(directorId: Long, orderId: Long, pinOrOtp: String)
-    activate ExecApprovalService
-
-    ExecApprovalService -> SignService : verifyAndSign(directorId: Long, payloadHash: String, pinOrOtp: String)
+    ExecApprovalService -> SignService : signSha256WithRsa(canonicalPayload: String, tenantId: Long)
     activate SignService
     SignService --> ExecApprovalService : return digitalSignature: String
     deactivate SignService
 
-    ExecApprovalService -> OrderEntity : saveSignedOrder(orderId: Long, directorId: Long, digitalSignature: String)
+    ExecApprovalService -> SignService : verifySha256WithRsa(canonicalPayload: String, digitalSignature: String, tenantId: Long)
+    activate SignService
+    SignService --> ExecApprovalService : return verified: Boolean
+    deactivate SignService
+
+    ExecApprovalService -> OrderEntity : saveSignedOrder(orderId: Long, directorId: Long, payloadHash: String, digitalSignature: String)
     activate OrderEntity
     OrderEntity --> ExecApprovalService : return signedOrder: BankDisbursementOrder
     deactivate OrderEntity

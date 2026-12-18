@@ -26,10 +26,16 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.sql.Date;
 import java.sql.Timestamp;
@@ -72,6 +78,13 @@ public class ChatbotActionExecutionWorker {
 
     @Autowired(required = false)
     private TimesheetRequestGateService timesheetRequestGateService;
+
+    @Autowired(required = false)
+    private PlatformTransactionManager transactionManager;
+
+    @Lazy
+    @Autowired(required = false)
+    private ChatbotActionExecutionWorker self;
 
     /**
      * Tạo bản ghi Job và đẩy vào hàng đợi thực thi hoặc chuyển sang chờ đồng thuận đối tác.
@@ -121,13 +134,33 @@ public class ChatbotActionExecutionWorker {
         broadcastActionUpdate(saved, "ACTION_QUEUED");
 
         if (!requiresPeerConsent) {
-            // Kích hoạt worker thực thi nền ngay lập tức
-            executeJobAsync(saved.getId());
+            // Chỉ kích hoạt worker @Async SAU KHI TX1 đã commit xong (tránh self-invocation & rollback-only)
+            scheduleAsyncAfterCommit(saved.getId());
         } else {
             log.info("[CHATBOT_ACTION] Tác vụ {} cần sự đồng thuận của đối phương, chuyển trạng thái AWAITING_PEER_CONFIRMATION", actionType);
         }
 
         return saved;
+    }
+
+    private void scheduleAsyncAfterCommit(Long jobId) {
+        Runnable trigger = () -> {
+            if (self != null) {
+                self.executeJobAsync(jobId);
+            } else {
+                executeJobAsync(jobId);
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    trigger.run();
+                }
+            });
+        } else {
+            trigger.run();
+        }
     }
 
     /**
@@ -146,7 +179,7 @@ public class ChatbotActionExecutionWorker {
             log.info("[CHATBOT_ACTION] Đối phương (user={}) đã chấp thuận tác vụ id={}", peerUserId, jobId);
             job.setStatus("PENDING");
             ChatbotActionJob saved = jobRepository.save(job);
-            executeJobAsync(saved.getId());
+            scheduleAsyncAfterCommit(saved.getId());
             broadcastActionUpdate(saved, "PEER_ACCEPTED");
             return saved;
         } else {
@@ -190,10 +223,10 @@ public class ChatbotActionExecutionWorker {
     }
 
     /**
-     * Thực thi Job ở background thread.
+     * Thực thi Job ở background thread với transaction độc lập (TX2) cho phần nghiệp vụ,
+     * đảm bảo lỗi nghiệp vụ (AppException) không làm rollback trạng thái FAILED & thông báo WebSocket.
      */
     @Async
-    @Transactional
     public void executeJobAsync(Long jobId) {
         ChatbotActionJob job = jobRepository.findById(jobId).orElse(null);
         if (job == null || (!"PENDING".equalsIgnoreCase(job.getStatus()) && !"RETRY_PENDING".equalsIgnoreCase(job.getStatus()))) {
@@ -201,32 +234,17 @@ public class ChatbotActionExecutionWorker {
         }
 
         job.setStatus("PROCESSING");
-        jobRepository.save(job);
+        job = jobRepository.save(job);
 
         try {
             log.info("[CHATBOT_ACTION] Bắt đầu thực thi Job id={} - Loại: {}", jobId, job.getActionType());
-            Long resultRequestId = null;
-            ActionContract contract = actionRegistry != null
-                    ? actionRegistry.getContractByName(job.getActionType()).orElse(null)
-                    : null;
-            if (contract instanceof ActionExecutionPort execPort) {
-                User actor = userRepository.findById(job.getUserId())
-                        .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy người dùng ID: " + job.getUserId()));
-                Map<String, Object> map = objectMapper.readValue(job.getPayload(), new TypeReference<Map<String, Object>>() {});
-                Long execId = execPort.execute(actor, map);
-                if (execId != null && employeeRequestRepository.existsById(execId)) {
-                    resultRequestId = execId;
-                }
-            } else if ("CREATE_LEAVE_REQUEST".equalsIgnoreCase(job.getActionType())) {
-                resultRequestId = executeCreateLeaveRequest(job);
-            } else {
-                throw new IllegalStateException("Tác vụ chưa hỗ trợ thực thi tự động: " + job.getActionType());
-            }
+            final ChatbotActionJob currentJob = job;
+            Long resultRequestId = runInNewTransaction(() -> executeActionPayload(currentJob));
 
             job.setStatus("COMPLETED");
             job.setResultRequestId(resultRequestId);
             job.setErrorMessage(null);
-            jobRepository.save(job);
+            job = jobRepository.save(job);
             log.info("[CHATBOT_ACTION] Hoàn tất thành công Job id={}, resultRequestId={}", jobId, resultRequestId);
 
             // Bắn WebSocket thông báo hoàn tất & Spring Event hậu xử lý
@@ -235,11 +253,21 @@ public class ChatbotActionExecutionWorker {
                 eventPublisher.publishEvent(new ChatbotActionCompletedEvent(job, true, resultRequestId, null));
             }
 
+        } catch (AppException bizEx) {
+            // Lỗi nghiệp vụ (khóa kỳ công, không đủ quyền, validate sai) -> dừng ngay thành FAILED, không retry vô ích
+            log.warn("[CHATBOT_ACTION] Job id={} dừng do lỗi nghiệp vụ: {}", jobId, bizEx.getMessage());
+            job.setStatus("FAILED");
+            job.setErrorMessage(bizEx.getMessage());
+            job = jobRepository.save(job);
+            broadcastActionUpdate(job, "ACTION_FAILED");
+            if (eventPublisher != null) {
+                eventPublisher.publishEvent(new ChatbotActionCompletedEvent(job, false, null, bizEx.getMessage()));
+            }
         } catch (Exception e) {
-            log.error("[CHATBOT_ACTION] Lỗi thực thi Job id={}: {}", jobId, e.getMessage(), e);
+            log.error("[CHATBOT_ACTION] Lỗi hệ thống khi thực thi Job id={}: {}", jobId, e.getMessage(), e);
             int newRetry = job.getRetryCount() + 1;
             job.setRetryCount(newRetry);
-            job.setErrorMessage(e.getMessage());
+            job.setErrorMessage(e.getMessage() != null ? e.getMessage() : "Lỗi hệ thống tạm thời khi xử lý tác vụ.");
 
             if (newRetry < job.getMaxRetries()) {
                 job.setStatus("RETRY_PENDING");
@@ -249,9 +277,59 @@ public class ChatbotActionExecutionWorker {
                 job.setStatus("FAILED");
                 log.error("[CHATBOT_ACTION] Job id={} thất bại hoàn toàn sau {} lần thử!", jobId, newRetry);
             }
-            jobRepository.save(job);
+            job = jobRepository.save(job);
             broadcastActionUpdate(job, "ACTION_FAILED");
         }
+    }
+
+    private Long executeActionPayload(ChatbotActionJob job) throws Exception {
+        Long resultRequestId = null;
+        ActionContract contract = actionRegistry != null
+                ? actionRegistry.getContractByName(job.getActionType()).orElse(null)
+                : null;
+        if (contract instanceof ActionExecutionPort execPort) {
+            User actor = userRepository.findById(job.getUserId())
+                    .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy người dùng ID: " + job.getUserId()));
+            Map<String, Object> map = objectMapper.readValue(job.getPayload(), new TypeReference<Map<String, Object>>() {});
+            Long execId = execPort.execute(actor, map);
+            if (execId != null && employeeRequestRepository.existsById(execId)) {
+                resultRequestId = execId;
+            }
+        } else if ("CREATE_LEAVE_REQUEST".equalsIgnoreCase(job.getActionType())) {
+            resultRequestId = executeCreateLeaveRequest(job);
+        } else {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Tác vụ chưa hỗ trợ thực thi tự động: " + job.getActionType());
+        }
+        return resultRequestId;
+    }
+
+    @FunctionalInterface
+    private interface CheckedSupplier<T> {
+        T get() throws Exception;
+    }
+
+    private <T> T runInNewTransaction(CheckedSupplier<T> supplier) throws Exception {
+        if (transactionManager == null) {
+            return supplier.get();
+        }
+        TransactionTemplate tpl = new TransactionTemplate(transactionManager);
+        tpl.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        final Exception[] captured = new Exception[1];
+        T result = tpl.execute(status -> {
+            try {
+                return supplier.get();
+            } catch (RuntimeException re) {
+                throw re;
+            } catch (Exception ex) {
+                captured[0] = ex;
+                status.setRollbackOnly();
+                return null;
+            }
+        });
+        if (captured[0] != null) {
+            throw captured[0];
+        }
+        return result;
     }
 
     @SuppressWarnings("unchecked")
@@ -351,16 +429,36 @@ public class ChatbotActionExecutionWorker {
     private void broadcastActionUpdate(ChatbotActionJob job, String event) {
         if (messagingTemplate != null && job != null) {
             try {
-                messagingTemplate.convertAndSend("/topic/actions/" + job.getUserId(), Map.of(
-                        "event", event,
-                        "jobId", job.getId(),
-                        "trackingId", job.getTrackingId() != null ? job.getTrackingId() : "",
-                        "status", job.getStatus(),
-                        "actionType", job.getActionType()
-                ));
+                String actionTitle = resolveActionTitle(job.getActionType());
+                Map<String, Object> msg = new java.util.LinkedHashMap<>();
+                msg.put("event", event);
+                msg.put("jobId", job.getId());
+                msg.put("trackingId", job.getTrackingId() != null ? job.getTrackingId() : "");
+                msg.put("status", job.getStatus());
+                msg.put("actionType", job.getActionType());
+                msg.put("actionTitle", actionTitle);
+                if (job.getErrorMessage() != null && !job.getErrorMessage().isBlank()) {
+                    msg.put("errorMessage", job.getErrorMessage());
+                }
+                messagingTemplate.convertAndSend("/topic/actions/" + job.getUserId(), msg);
             } catch (Exception e) {
                 log.warn("Không thể gửi WebSocket event {}: {}", event, e.getMessage());
             }
+        }
+    }
+
+    private String resolveActionTitle(String actionType) {
+        if (actionType == null) return "Yêu cầu";
+        if (actionRegistry != null) {
+            var c = actionRegistry.getContractByName(actionType);
+            if (c.isPresent() && c.get().getTitle() != null) {
+                return c.get().getTitle();
+            }
+        }
+        try {
+            return ActionType.valueOf(actionType.trim().toUpperCase()).getTitle();
+        } catch (Exception ignored) {
+            return "Yêu cầu";
         }
     }
 }

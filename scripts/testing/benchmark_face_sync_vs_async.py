@@ -206,7 +206,7 @@ def load_or_create_face_cache(out_dir: Path):
     return cache
 
 
-def setup_bench(out_dir: Path):
+def setup_bench(out_dir: Path, num_users: int = NUM_USERS):
     cache = load_or_create_face_cache(out_dir)
     enc_json = json.dumps(cache["encoding"]).replace("'", "''")
     today_str = date.today().isoformat()
@@ -216,7 +216,7 @@ def setup_bench(out_dir: Path):
         run_mysql(
             "INSERT INTO shifts (shift_code, shift_name, start_time, end_time, break_duration_minutes, "
             "is_overnight, night_allowance_percent, is_split_shift, status, max_slots) "
-            "VALUES ('BENCH_24H', 'Ca Benchmark 24H', '00:00:00', '23:59:59', 0, 0, 0, 0, 'ACTIVE', 100);"
+            "VALUES ('BENCH_24H', 'Ca Benchmark 24H', '00:00:00', '23:59:59', 0, 0, 0, 0, 'ACTIVE', 200);"
         )
         shift_id_str = run_mysql("SELECT id FROM shifts WHERE shift_code='BENCH_24H' LIMIT 1;", fetch=True)
     shift_id = int(shift_id_str)
@@ -227,7 +227,7 @@ def setup_bench(out_dir: Path):
     bcrypt_escaped = bcrypt_hash.replace("'", "''")
 
     sql_parts = []
-    for i in range(1, NUM_USERS + 1):
+    for i in range(1, num_users + 1):
         email = f"bench_{i:02d}@bench.local"
         code = f"BENCH{i:03d}"
         full_name = f"Bench User {i:02d}"
@@ -247,7 +247,7 @@ def setup_bench(out_dir: Path):
         f"INSERT INTO user_shift_schedules (user_id, shift_id, schedule_date, department_id, note) "
         f"SELECT id, {shift_id}, '{today_str}', {DEPT_ID}, 'Benchmark' FROM users WHERE email LIKE 'bench_%@bench.local';"
     )
-    print(f"Đã khởi tạo {NUM_USERS} tài khoản benchmark với ca BENCH_24H (shift_id={shift_id}).")
+    print(f"Đã khởi tạo {num_users} tài khoản benchmark với ca BENCH_24H (shift_id={shift_id}).")
 
 
 def reset_bench_attendance():
@@ -292,34 +292,115 @@ def percentile(sorted_vals, p):
     return sorted_vals[f] + (sorted_vals[c] - sorted_vals[f]) * (k - f)
 
 
+def http_put_bytes(url: str, raw_bytes: bytes, content_type="image/jpeg", timeout=60):
+    req = urllib.request.Request(
+        url,
+        data=raw_bytes,
+        headers={"Content-Type": content_type},
+        method="PUT",
+    )
+    t0 = time.perf_counter()
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            resp.read()
+            return resp.status, (time.perf_counter() - t0) * 1000.0, None
+    except urllib.error.HTTPError as e:
+        return e.code, (time.perf_counter() - t0) * 1000.0, f"HTTP {e.code}"
+    except Exception as e:
+        return 0, (time.perf_counter() - t0) * 1000.0, str(e)
+
+
 def run_single_concurrency(mode: str, n: int, shift_id: int, frames):
     reset_bench_attendance()
     time.sleep(0.5)
     tokens = get_bench_tokens(n)
     barrier = threading.Barrier(n)
     results = []
+    frame_bytes_list = []
+    if mode == "presigned":
+        for f_uri in frames:
+            b64 = f_uri.split(",", 1)[1] if "," in f_uri else f_uri
+            frame_bytes_list.append(base64.b64decode(b64))
 
     def worker(email, token):
-        payload = {
-            "shiftId": shift_id,
-            "lat": BRANCH_LAT,
-            "lng": BRANCH_LNG,
-            "accuracy": 10.0,
-            "frames": frames,
-        }
         headers = {
             "Authorization": f"Bearer {token}",
             "X-Idempotency-Key": str(uuid.uuid4()),
         }
         barrier.wait()
         sent_wall = datetime.now()
-        st, body, dt_ms, err = http_json(
-            f"{BACKEND_URL}/api/v1/attendance/face-check-in",
-            method="POST",
-            data=payload,
-            headers=headers,
-            timeout=90,
-        )
+        if mode == "presigned":
+            t_total = time.perf_counter()
+            pst, pbody, _, perr = http_json(
+                f"{BACKEND_URL}/api/v1/attendance/presign-frames",
+                method="POST",
+                data={"frameCount": len(frame_bytes_list)},
+                headers={"Authorization": f"Bearer {token}"},
+                timeout=60,
+            )
+            if pst != 200 or not isinstance(pbody, dict):
+                results.append({
+                    "email": email, "status": pst,
+                    "latency_ms": round((time.perf_counter() - t_total) * 1000.0, 2),
+                    "error": perr or "presign_failed",
+                    "sent_wall": sent_wall.isoformat(timespec="milliseconds"), "resp_msg": "",
+                })
+                return
+            pdata = pbody.get("data", {})
+            job_uuid = pdata.get("jobUuid")
+            uploads = pdata.get("uploads") or []
+            frame_keys = []
+            put_ok = True
+            with concurrent.futures.ThreadPoolExecutor(max_workers=len(uploads) or 1) as up_ex:
+                up_futs = [
+                    up_ex.submit(http_put_bytes, item["uploadUrl"], frame_bytes_list[idx])
+                    for idx, item in enumerate(uploads)
+                ]
+                for idx, fut in enumerate(up_futs):
+                    ust, _, uerr = fut.result()
+                    if ust not in (200, 204):
+                        put_ok = False
+                    else:
+                        frame_keys.append(uploads[idx]["objectKey"])
+            if not put_ok or len(frame_keys) != len(frame_bytes_list):
+                results.append({
+                    "email": email, "status": 0,
+                    "latency_ms": round((time.perf_counter() - t_total) * 1000.0, 2),
+                    "error": "minio_put_failed",
+                    "sent_wall": sent_wall.isoformat(timespec="milliseconds"), "resp_msg": "",
+                })
+                return
+            payload = {
+                "shiftId": shift_id,
+                "lat": BRANCH_LAT,
+                "lng": BRANCH_LNG,
+                "accuracy": 10.0,
+                "jobUuid": job_uuid,
+                "frameKeys": frame_keys,
+            }
+            st, body, _, err = http_json(
+                f"{BACKEND_URL}/api/v1/attendance/face-check-in",
+                method="POST",
+                data=payload,
+                headers=headers,
+                timeout=180,
+            )
+            dt_ms = (time.perf_counter() - t_total) * 1000.0
+        else:
+            payload = {
+                "shiftId": shift_id,
+                "lat": BRANCH_LAT,
+                "lng": BRANCH_LNG,
+                "accuracy": 10.0,
+                "frames": frames,
+            }
+            st, body, dt_ms, err = http_json(
+                f"{BACKEND_URL}/api/v1/attendance/face-check-in",
+                method="POST",
+                data=payload,
+                headers=headers,
+                timeout=180,
+            )
         results.append({
             "email": email,
             "status": st,
@@ -338,8 +419,8 @@ def run_single_concurrency(mode: str, n: int, shift_id: int, frames):
 
     drain_wall_s = api_wall_s
     job_stats = {}
-    if mode == "async":
-        deadline = time.perf_counter() + 240
+    if mode in ("async", "presigned"):
+        deadline = time.perf_counter() + 360
         while time.perf_counter() < deadline:
             pending = run_mysql(
                 "SELECT COUNT(*) FROM face_verification_jobs j JOIN users u ON j.user_id = u.id "
@@ -373,7 +454,7 @@ def run_single_concurrency(mode: str, n: int, shift_id: int, frames):
         job_stats["applied_attendances"] = int(rows or 0)
 
     latencies = sorted([r["latency_ms"] for r in results])
-    ok_codes = {202} if mode == "async" else {200}
+    ok_codes = {202} if mode in ("async", "presigned") else {200}
     ok_count = sum(1 for r in results if r["status"] in ok_codes)
     err_count = n - ok_count
     status_dist = {}
@@ -392,6 +473,7 @@ def run_single_concurrency(mode: str, n: int, shift_id: int, frames):
             "min": round(min(latencies), 1),
             "avg": round(statistics.mean(latencies), 1),
             "p50": round(percentile(latencies, 50), 1),
+            "p90": round(percentile(latencies, 90), 1),
             "p95": round(percentile(latencies, 95), 1),
             "p99": round(percentile(latencies, 99), 1),
             "max": round(max(latencies), 1),
@@ -418,15 +500,16 @@ def cleanup_bench():
 def main():
     parser = argparse.ArgumentParser(description="Benchmark Sync vs. Async cho phân hệ nhận diện khuôn mặt")
     parser.add_argument("--action", choices=["setup", "bench", "cleanup"], required=True)
-    parser.add_argument("--mode", choices=["async", "sync"], default="async")
+    parser.add_argument("--mode", choices=["async", "sync", "presigned"], default="async")
     parser.add_argument("--label", default="", help="Tên nhãn file kết quả (mặc định dùng --mode)")
     parser.add_argument("--concurrency", default="10,20,30")
+    parser.add_argument("--num-users", type=int, default=NUM_USERS)
     parser.add_argument("--output-dir", default=str(DEFAULT_OUT_DIR))
     args = parser.parse_args()
 
     out_dir = Path(args.output_dir)
     if args.action == "setup":
-        setup_bench(out_dir)
+        setup_bench(out_dir, args.num_users)
     elif args.action == "bench":
         cache = load_or_create_face_cache(out_dir)
         shift_id = int(run_mysql("SELECT id FROM shifts WHERE shift_code='BENCH_24H' LIMIT 1;", fetch=True))

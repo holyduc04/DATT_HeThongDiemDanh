@@ -32,7 +32,7 @@ import java.util.*;
  */
 @Component
 @NoArgsConstructor
-public class CancelSubmittedRequestContract implements ActionContract, ActionExecutionPort {
+public class CancelSubmittedRequestContract extends AbstractChatbotActionContract {
 
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final List<EmployeeRequestType> REQUEST_TYPES = List.of(
@@ -127,12 +127,7 @@ public class CancelSubmittedRequestContract implements ActionContract, ActionExe
     }
 
     @Override
-    public ActionEvaluationResult evaluatePrerequisites(User user, Map<String, Object> slots) {
-        Map<String, Object> enriched = enrichDefaults(user, slots);
-        if (user == null || user.getId() == null) {
-            return ActionEvaluationResult.rejected("Không xác định được tài khoản người dùng hiện tại.");
-        }
-
+    protected ActionEvaluationResult evaluateBusinessRules(User user, Map<String, Object> enriched) {
         String normalizedKind = normalizeTargetKind(enriched.get("targetKind"));
         Long requestedId = parseLong(enriched.get("requestId"));
         LocalDate targetDate = parseDate(enriched.get("targetDate"));
@@ -164,6 +159,15 @@ public class CancelSubmittedRequestContract implements ActionContract, ActionExe
         }
 
         PendingCandidate match = filtered.get(0);
+        // Kiểm tra khóa kỳ công sớm ngay tại Pre-flight Gate (dùng cổng chung từ AbstractChatbotActionContract)
+        if (!"SALARY_ADVANCE".equals(match.kind()) && match.startDate() != null) {
+            String gateError = checkTimesheetGate(user, match.startDate(), match.endDate());
+            if (gateError != null) {
+                return ActionEvaluationResult.rejected(
+                        "Không thể thu hồi " + match.kindLabel() + " (" + match.periodLabel() + "): " + gateError);
+            }
+        }
+
         enriched.put("resolvedKind", match.kind());
         enriched.put("resolvedId", match.id());
         enriched.put("resolvedSummary", match.summaryText());
@@ -177,17 +181,13 @@ public class CancelSubmittedRequestContract implements ActionContract, ActionExe
             fields.add(new ActionEvaluationResult.DisplayField("Lý do thu hồi", String.valueOf(enriched.get("reason")).trim()));
         }
 
-        String note = "Đơn " + match.kindLabel() + " (" + match.periodLabel()
+        String note = match.kindLabel() + " (" + match.periodLabel()
                 + ") đang ở trạng thái Chờ phê duyệt và đủ điều kiện thu hồi.";
         return ActionEvaluationResult.ready("Thu hồi " + match.kindLabel(), note, enriched, fields);
     }
 
     @Override
-    public Long execute(User actor, Map<String, Object> payload) {
-        if (actor == null || actor.getId() == null) {
-            throw new IllegalArgumentException("Không xác định được người thực hiện thu hồi đơn");
-        }
-        Map<String, Object> safePayload = payload != null ? payload : Map.of();
+    protected Long executeBusinessAction(User actor, Map<String, Object> safePayload) {
         String kind = normalizeTargetKind(safePayload.get("resolvedKind"));
         Long id = parseLong(safePayload.get("resolvedId"));
         if (kind == null || id == null) {

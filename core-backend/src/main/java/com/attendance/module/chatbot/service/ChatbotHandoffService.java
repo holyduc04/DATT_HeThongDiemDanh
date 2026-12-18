@@ -70,7 +70,13 @@ public class ChatbotHandoffService {
             String domainLabel,
             List<String> requiredPermissions,
             boolean autoUpdatable,
-            String managementRoute
+            String managementRoute,
+            String uiScreenLabel
+    ) {}
+
+    public record TargetUserResolution(
+            User targetUser,
+            String errorMessage
     ) {}
 
     public record AssigneeResolution(
@@ -96,54 +102,148 @@ public class ChatbotHandoffService {
         String norm = normalizeKey(rawField);
         if (norm.contains("sdt") || norm.contains("dien thoai") || norm.contains("phone")) {
             return new FieldSpec("phoneNumber", "Số điện thoại cá nhân", "HR_PROFILE", "Hồ sơ nhân sự",
-                    List.of("user:update"), true, "/manager/users");
+                    List.of("user:update"), true, "/manager/users", "Quản lý nhân sự");
         }
         if (norm.contains("email ca nhan") || norm.contains("personalemail") || norm.contains("personal_email")) {
             return new FieldSpec("personalEmail", "Email cá nhân", "HR_PROFILE", "Hồ sơ nhân sự",
-                    List.of("user:update"), true, "/manager/users");
+                    List.of("user:update"), true, "/manager/users", "Quản lý nhân sự");
         }
         if (norm.contains("ho ten") || norm.contains("ho va ten") || norm.contains("fullname") || norm.equals("ten")) {
             return new FieldSpec("fullName", "Họ và tên", "HR_PROFILE", "Hồ sơ nhân sự",
-                    List.of("user:update"), true, "/manager/users");
+                    List.of("user:update"), true, "/manager/users", "Quản lý nhân sự");
         }
         if (norm.contains("cccd") || norm.contains("cmnd") || norm.contains("dinh danh") || norm.contains("citizen")) {
             return new FieldSpec("citizenId", "Số CCCD / Mã định danh", "HR_PROFILE", "Hồ sơ nhân sự",
-                    List.of("user:update"), true, "/manager/users");
+                    List.of("user:update"), true, "/manager/users", "Quản lý nhân sự");
         }
         if (norm.contains("ngay sinh") || norm.contains("sinh nhat") || norm.contains("dob") || norm.contains("dateofbirth")) {
             return new FieldSpec("dateOfBirth", "Ngày sinh", "HR_PROFILE", "Hồ sơ nhân sự",
-                    List.of("user:update"), true, "/manager/users");
+                    List.of("user:update"), true, "/manager/users", "Quản lý nhân sự");
         }
         if (norm.contains("gioi tinh") || norm.contains("gender")) {
             return new FieldSpec("gender", "Giới tính", "HR_PROFILE", "Hồ sơ nhân sự",
-                    List.of("user:update"), true, "/manager/users");
+                    List.of("user:update"), true, "/manager/users", "Quản lý nhân sự");
         }
         if (norm.contains("phong ban") || norm.contains("department")) {
             return new FieldSpec("department", "Phòng ban trực thuộc", "ORG_STRUCTURE", "Cơ cấu tổ chức",
-                    List.of("user:update"), false, "/manager/users");
+                    List.of("user:update"), false, "/manager/users", "Quản lý nhân sự");
         }
         if (norm.contains("chi nhanh") || norm.contains("branch")) {
             return new FieldSpec("branch", "Chi nhánh làm việc", "ORG_STRUCTURE", "Cơ cấu tổ chức",
-                    List.of("user:update"), false, "/manager/users");
+                    List.of("user:update"), false, "/manager/users", "Quản lý nhân sự");
         }
         if (norm.contains("chuc danh") || norm.contains("chuc vu") || norm.contains("jobtitle") || norm.contains("hop dong")) {
             return new FieldSpec("jobTitle", "Chức danh / Hợp đồng", "ORG_STRUCTURE", "Cơ cấu tổ chức",
-                    List.of("user:update"), false, "/manager/users");
+                    List.of("user:update"), false, "/manager/users", "Quản lý nhân sự");
         }
         if (norm.contains("khuon mat") || norm.contains("face") || norm.contains("anh the") || norm.contains("avatar")) {
             return new FieldSpec("faceId", "Ảnh nhận diện khuôn mặt", "FACE_ID", "Nhận diện khuôn mặt",
-                    List.of("face:manage", "user:update"), false, "/manager/users");
+                    List.of("face:manage", "user:update"), false, "/manager/users", "Quản lý nhân sự");
         }
         if (norm.contains("luong") || norm.contains("phu cap") || norm.contains("bao hiem") || norm.contains("che do") || norm.contains("salary") || norm.contains("payroll")) {
             return new FieldSpec("salary", "Lương & chế độ", "COMPENSATION", "Lương & chế độ",
-                    List.of("contract:salary_propose", "payroll:manage", "contract:salary_read"), false, "/manager/compensation");
+                    List.of("contract:salary_propose", "payroll:manage", "contract:salary_read"), false, "/manager/compensation", "Lương & chế độ");
         }
         if (norm.contains("quyen") || norm.contains("vai tro") || norm.contains("role") || norm.contains("email cong vu") || norm.contains("tai khoan")) {
             return new FieldSpec("role", "Vai trò / Quyền truy cập", "ACCESS_ROLE", "Phân quyền & Tài khoản",
-                    List.of("role:manage", "user:update"), false, "/admin/roles");
+                    List.of("role:manage", "user:update"), false, "/admin/roles", "Phân quyền hệ thống");
+        }
+        if (norm.contains("phan ca") || norm.contains("lich ca") || norm.contains("schedule")) {
+            return new FieldSpec("schedule", "Phân ca làm việc", "ATTENDANCE", "Lịch & Phân ca",
+                    List.of("schedule:manage", "schedule:assign"), false, "/manager/schedules", "Quản lý phân ca");
+        }
+        if (norm.contains("duyet don") || norm.contains("phe duyet")) {
+            return new FieldSpec("leaveApproval", "Phê duyệt đơn từ", "ATTENDANCE", "Đơn từ",
+                    List.of("leave:approve", "leave:approve_ot"), false, "/manager/leaves", "Quản lý đơn từ");
+        }
+        if (norm.contains("quy che") || norm.contains("chinh sach") || norm.contains("policy")) {
+            return new FieldSpec("policy", "Quy chế & Chính sách", "SYSTEM", "Quy chế công ty",
+                    List.of("policy:manage", "system:config"), false, "/admin/policies", "Quản lý quy chế");
+        }
+        if (norm.contains("gps") || norm.contains("cau hinh") || norm.contains("he thong") || norm.contains("config")) {
+            return new FieldSpec("systemConfig", "Cấu hình hệ thống", "SYSTEM", "Cấu hình hệ thống",
+                    List.of("system:config", "metadata:manage"), false, "/admin/metadata", "Cấu hình hệ thống");
         }
         return new FieldSpec("other", rawField != null && !rawField.isBlank() ? rawField.trim() : "Thông tin hồ sơ",
-                "GENERAL", "Hỗ trợ nhân sự", List.of("user:update"), false, "/manager/users");
+                "GENERAL", "Hỗ trợ nhân sự", List.of("user:update"), false, "/manager/users", "Quản lý nhân sự");
+    }
+
+    @Transactional(readOnly = true)
+    public TargetUserResolution resolveTargetUser(User actor, String targetUserName) {
+        if (targetUserName == null || targetUserName.isBlank()) {
+            return new TargetUserResolution(actor, null);
+        }
+        String query = normalizeKey(targetUserName);
+        if (Set.of("toi", "cua toi", "minh", "ban than", "self", "me").contains(query)) {
+            return new TargetUserResolution(actor, null);
+        }
+        if (actor != null && matchesUser(actor, query)) {
+            return new TargetUserResolution(actor, null);
+        }
+        List<User> matched = userRepository.findAll().stream()
+                .filter(u -> u.getStatus() == null || u.getStatus() == AccountStatus.ACTIVE)
+                .filter(u -> matchesUser(u, query))
+                .toList();
+        if (matched.isEmpty()) {
+            return new TargetUserResolution(null, "Không tìm thấy nhân sự nào khớp với tên \"" + targetUserName + "\".");
+        }
+        if (matched.size() > 1) {
+            String names = matched.stream().limit(4).map(this::formatUserDisplay).reduce((a, b) -> a + ", " + b).orElse("");
+            return new TargetUserResolution(null,
+                    "Có nhiều nhân sự khớp với tên \"" + targetUserName + "\": " + names + ". Vui lòng nêu rõ họ tên đầy đủ hoặc email công vụ.");
+        }
+        return new TargetUserResolution(matched.get(0), null);
+    }
+
+    @Transactional(readOnly = true)
+    public boolean canActorOperateOnTarget(User actor, User target, FieldSpec spec) {
+        if (actor == null || actor.getId() == null || target == null || target.getId() == null || spec == null) {
+            return false;
+        }
+        ResourceContext resource = dataScopeService.createResourceContext(target);
+        boolean isSelf = actor.getId().equals(target.getId());
+        if (isSelf && isSelfServiceContactField(spec.normalizedField())) {
+            if (rbacService.hasPermissionWithScope(actor.getId(), "user:update_contact_own", resource)) {
+                return true;
+            }
+        }
+        return hasAnyPermission(actor.getId(), spec.requiredPermissions(), resource);
+    }
+
+    @Transactional
+    public User applyDirectFieldUpdate(User actor, Long targetUserId, String rawField, String rawValue) {
+        if (actor == null || actor.getId() == null) {
+            throw new AppException(ErrorCode.UNAUTHENTICATED, "Thiếu thông tin người thực hiện.");
+        }
+        FieldSpec spec = classifyField(rawField);
+        if (!spec.autoUpdatable() || !AUTO_UPDATABLE_FIELDS.contains(spec.normalizedField())) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Mục " + spec.fieldLabel() + " cần được thực hiện trực tiếp tại màn hình " + spec.uiScreenLabel() + ".");
+        }
+        User target = userRepository.findById(targetUserId)
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy nhân sự cần cập nhật."));
+        if (!canActorOperateOnTarget(actor, target, spec)) {
+            throw new AppException(ErrorCode.AUTH_FORBIDDEN,
+                    "Bạn không có thẩm quyền cập nhật mục " + spec.fieldLabel() + " cho " + target.getFullName() + ".");
+        }
+        String oldVal = readCurrentValue(target, spec.normalizedField());
+        applyFieldToUser(target, spec.normalizedField(), rawValue);
+        User saved = userRepository.save(target);
+
+        boolean isSelf = actor.getId().equals(target.getId());
+        if (auditLogService != null) {
+            auditLogService.record(
+                    isSelf ? "UPDATE_OWN_PROFILE_CHATBOT" : "UPDATE_USER_PROFILE_CHATBOT",
+                    "User",
+                    saved.getId(),
+                    actor,
+                    spec.normalizedField() + "=" + oldVal,
+                    spec.normalizedField() + "=" + readCurrentValue(saved, spec.normalizedField()));
+        }
+        if (!isSelf) {
+            autoResolveMatchingHandoffs(saved.getId(), Set.of(spec.normalizedField()), actor);
+        }
+        return saved;
     }
 
     public String readCurrentValue(User user, String normalizedField) {

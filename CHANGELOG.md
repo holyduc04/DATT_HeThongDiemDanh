@@ -1,4 +1,23 @@
 
+2026-12-17 ; Feat & Perf - Bổ sung Presigned URL MinIO local, tối ưu luồng điểm danh bất đồng bộ, benchmark 20-50-100 req và sơ đồ slide bảo vệ
+
+#### Mô tả:
+- `core-backend`: bổ sung `POST /api/v1/attendance/presign-frames` + `intakeWithPresignedKeys`, tối ưu decode Base64 1 lần & `Arrays.equals`, gộp nhịp `OutboxPublisherJob`, cấu hình `ResultInboxConsumer` (`concurrency=1-2`, `prefetch=4`).
+- `ai-service`: tái sử dụng `_DOWNLOAD_POOL` (Thread Pooling) trong `worker.py`.
+- `docker-compose.yml`: bật `MINIO_API_CORS_ALLOW_ORIGIN` cho MinIO local.
+- `scripts/testing/benchmark_face_sync_vs_async.py` & `benchmark-results/`: mở rộng hỗ trợ `--num-users`, chỉ số `p90`, chế độ `--mode presigned`, và lưu kết quả đo tải 20–50–100 request đồng thời.
+- `bao-cao-do-an/diagrams/`: bổ sung các sơ đồ PNG phục vụ slide bảo vệ (phân quyền, luồng tính lương 6 làn, kiến trúc nhận diện AI và kết quả đo tải 20–50–100 req).
+
+---
+
+2026-12-16 ; Docs - Gỡ bước nhập mã PIN/OTP thừa khỏi SD-11, UC-11, Chương IV và dàn ý báo cáo (khớp cơ chế ký số RSA-SHA256 thực tế)
+
+#### Mô tả:
+- `bao-cao-do-an/sequence-diagram/sd-11-phe-duyet-bang-luong-va-ky-duyet-lenh-chi.txt`: bỏ nhánh `requestSigningChallenge` / nhập PIN/OTP / `confirmDigitalSignature`; thay bằng đúng luồng `signDisbursementOrder` → `computePayloadHash` → `signSha256WithRsa` → `verifySha256WithRsa` → `saveSignedOrder` → `saveAuditLog` khớp `DisbursementWorkflowService`.
+- `bao-cao-do-an/chuong-2-phan-tich-thiet-ke/muc-2-1-phan-tich-usecase.md` (Bảng 2.11 – `UC-11`), `bao-cao-do-an/chuong-4-cai-dat-kiem-thu/chuong-4-cai-dat-va-kiem-thu.md` (`TC-07` & mục giao diện Giám đốc), `bao-cao-do-an/dan-y-bao-cao.md`: bỏ toàn bộ mô tả nhập mã PIN/OTP và đồng bộ mô tả ký số RSA-SHA256 bằng cặp khóa tổ chức kèm tách bạch người lập – người ký.
+
+---
+
 2026-12-15 ; Fix & Feat - Chuẩn hóa 6 tác vụ thật cho Chatbot, sửa luồng xin nghỉ phép và tách cột Thao tác đơn từ
 
 #### Mô tả:
