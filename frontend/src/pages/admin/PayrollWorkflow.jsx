@@ -136,7 +136,6 @@ export const PayrollWorkflow = () => {
         <Select className="w-72 max-w-full" placeholder="Chọn bản lương" value={selectedRevisionId} onChange={setSelectedRevisionId} options={revisionOptions} />
         {selectedRevision && <Tag color={isApproved ? 'success' : 'warning'}>{getPayrollRevisionStatusLabel(selectedRevision.state)}</Tag>}
       </div>
-      {!selectedRevision && !loading && <Alert type="info" showIcon message="Không có bản lương trong phạm vi được xem của kỳ này. Chỉ bản đã phê duyệt mới là số liệu chốt." />}
       {selectedRevision && !isApproved && <Alert type="warning" showIcon message="Bản lương đang xử lý, chưa được phê duyệt. Số tiền bên dưới chỉ dùng để thẩm tra." />}
       {selectedRevision && isApproved && <Alert type="success" showIcon message="Bản lương đã được phê duyệt." />}
       {selectedRevision && <p className="text-xs text-slate-500">Lần tính {selectedRevision.revisionNumber || 1}</p>}

@@ -1,13 +1,14 @@
-# 🏢 Hệ Thống Chấm Công Thông Minh & Tính Lương Tự Động (Smart Attendance & Payroll System)
+# 🏢 Hệ Thống Chấm Công Khuôn Mặt AI, Quản Lý Nhân Sự & Tính Lương Tự Động
 
-> **Dự án Đồ án Tốt nghiệp / MVP Enterprise Management System**  
-> Hệ thống quản lý điểm danh đa phương thức tích hợp nhận diện khuôn mặt bằng AI (**Computer Vision**), xác thực vị trí **GPS Geofencing**, quản lý ca làm việc linh hoạt, duyệt đơn từ xa và tính toán bảng lương tự động cho doanh nghiệp.
+> **Đồ án Tốt nghiệp / Enterprise Attendance, HR & Payroll Management System**  
+> Nền tảng quản trị chấm công, nhân sự, đơn từ và tính lương doanh nghiệp tích hợp nhận diện khuôn mặt AI kèm chống giả mạo (**Face Verification & Anti-Spoofing**), xác thực vị trí **GPS Geofencing**, xử lý bất đồng bộ qua **RabbitMQ**, đối soát lệnh chi ngân hàng tự động và **Trợ lý ảo AI (RAG + Action Engine)**.
+
+> [!IMPORTANT]
+> **Quy tắc đồng bộ và chạy trên máy khác:** Tạo tệp `.env` từ [.env.example](.env.example) và tự cấu hình đầy đủ credential; biến `SEED_ADMIN_PASSWORD` không có mật khẩu mặc định trong Compose. Các script kiểm thử cần biến `ATTENDANCE_AUDIT_PASSWORD` được export trong shell và không tự đọc `.env`. Bản sao database, môi trường `.venv`, tệp override Docker cục bộ và bằng chứng kiểm thử thô được giữ tại máy cục bộ, không đưa lên Git. Xem thêm [memory/repository-publishing.md](memory/repository-publishing.md).
 
 ---
 
-## 📌 Bảng Mục Lục
-
-**Khi đồng bộ/chạy trên máy khác:** tạo `.env` từ `.env.example` và tự cấu hình credential; `SEED_ADMIN_PASSWORD` không có mật khẩu mặc định trong Compose. Các script kiểm thử cần biến `ATTENDANCE_AUDIT_PASSWORD` được export trong shell và không tự đọc `.env`. Backup database, môi trường `.venv`, cấu hình Docker override của máy hiện tại và bằng chứng kiểm thử thô được giữ cục bộ, không nằm trong source Git. Xem [quy tắc đồng bộ repository](memory/repository-publishing.md).
+## 📌 Mục Lục
 
 - [Giới Thiệu](#-giới-thiệu)
 - [Tính Năng Nổi Bật](#-tính-năng-nổi-bật)
@@ -16,58 +17,57 @@
 - [Hướng Dẫn Cài Đặt & Khởi Chạy](#-hướng-dẫn-cài-đặt--khởi-chạy)
   - [Cách 1: Khởi chạy bằng Docker Compose (Khuyên dùng)](#cách-1-khởi-chạy-bằng-docker-compose-khuyên-dùng)
   - [Cách 2: Khởi chạy thủ công trên môi trường Local](#cách-2-khởi-chạy-thủ-công-trên-môi-trường-local)
-- [Tài Khoản Khởi Tạo Mặc Định](#-tài-khoản-khởi-tạo-mặc-định-seed-data)
-- [Danh Sách Các Endpoint API Chính](#-danh-sách-các-endpoint-api-chính)
-- [Cấu Hình Biến Môi Trường (.env)](#-cấu-hình-biến-môi-trường-env)
-- [Tài Liệu Tham Khảo Khác](#-tài-liệu-tham-khảo-khác)
+- [Tài Khoản Quản Trị Khởi Tạo](#-tài-khoản-quản-trị-khởi-tạo)
+- [Danh Sách Nhóm Endpoint API Chính](#-danh-sách-nhóm-endpoint-api-chính)
+- [Phân Tầng Cấu Hình & Biến Môi Trường (.env)](#-phân-tầng-cấu-hình--biến-môi-trường-env)
+- [Kiểm Thử & Tài Liệu Tham Khảo](#-kiểm-thử--tài-liệu-tham-khảo)
 
 ---
 
 ## 📖 Giới Thiệu
 
-Hệ thống được phát triển nhằm giải quyết bài toán quản lý nhân sự và chấm công hiện đại cho các doanh nghiệp, cơ quan hoặc tổ chức. Hệ thống khắc phục tình trạng điểm danh hộ, gian lận vị trí và tự động hóa toàn bộ quy trình từ chốt công đến tính lương cuối tháng.
+Hệ thống số hóa trọn vẹn chu trình vận hành nhân sự – tiền lương của doanh nghiệp: từ tiếp nhận hồ sơ nhân sự, thiết lập quy chế/chính sách, phân ca làm việc, điểm danh khuôn mặt theo vị trí chi nhánh, phê duyệt đơn từ trực tuyến, tổng hợp – xác nhận – khóa kỳ công, tính lương kiểm tra chéo, ký duyệt lệnh chi và đối soát ngân hàng, tới điều chỉnh lương sau kỳ có chứng cứ.
 
-### 🌟 Điểm nổi bật kỹ thuật:
-- **Kiến trúc Microservices rời:** Tách biệt giữa dịch vụ xử lý nghiệp vụ kinh doanh chính (Spring Boot Backend) và dịch vụ xử lý trí tuệ nhân tạo (Flask AI Service).
-- **Điểm danh sinh trắc học 2 lớp:** Xác thực khuôn mặt qua vector 128 chiều (128D Face Embeddings) kết hợp kiểm tra bán kính tọa độ GPS.
-- **Tự động hóa theo lịch trình (Cron Jobs):** Chốt công tự động vào 23:00 hằng ngày, tự ghi nhận vắng mặt / quên check-out và gửi mail cảnh báo tới nhân viên.
-- **Giao diện đa nền tảng (PWA):** Tương thích hoàn hảo trên cả máy tính bàn và thiết bị di động (hỗ trợ camera quét khuôn mặt và GPS vị trí).
+### 🌟 Điểm nổi bật kỹ thuật
+- **Kiến trúc đa dịch vụ bất đồng bộ:** Tách biệt `core-backend` (Spring Boot), `frontend` (React + Vite), `ai-service` (Flask API + `ai-verify-worker` xử lý queue), và `bank-sim-worker` (Node.js) giao tiếp qua **RabbitMQ** và lưu trữ đối tượng qua **MinIO**.
+- **Xác thực sinh trắc học & chống giả mạo:** Trích xuất vector đặc trưng 128 chiều (`face_recognition`/`dlib`), kiểm tra che khuất khuôn mặt (occlusion) và phát hiện giả mạo (anti-spoofing / liveness) kết hợp ranh giới **GPS Geofencing** theo chi nhánh.
+- **Trợ lý ảo AI theo ngữ cảnh & quyền hạn:** Nhúng văn bản cục bộ bằng ONNX (`fastembed`) cho luồng hỏi đáp quy chế (RAG), truy vấn dữ liệu nghiệp vụ đa điều kiện theo phạm vi quyền hiệu lực, thực thi 6 tác vụ thật có thẻ xác nhận và chuyển tiếp yêu cầu hỗ trợ trung gian realtime qua **WebSocket (STOMP)**.
+- **Quy trình Tài chính – Nhân sự chặt chẽ:** Kiểm soát phân tách nhiệm vụ (SoD), chuỗi duyệt bảng lương 4 bước (`Maker -> Checker -> HR -> Giám đốc`), ký số lệnh chi, đối soát giao dịch ngân hàng bất đồng bộ và khóa kỳ công kèm kiểm soát chứng từ điều chỉnh.
 
 ---
 
 ## 🔥 Tính Năng Nổi Bật
 
-### 1. 📷 Điểm Danh Sinh Trắc Học & Địa Lý (AI Face & GPS Geofencing)
-- **Check-in / Check-out khuôn mặt:** Nhận diện khuôn mặt từ camera thiết bị, so sánh độ tương đồng khoảng cách Euclidean với ảnh đăng ký ban đầu.
-- **Hàng rào địa lý GPS:** Chỉ cho phép điểm danh khi thiết bị nằm trong bán kính quy định xung quanh tọa độ cơ quan/công ty.
-- **Chống gian lận:** Chụp ảnh khoảnh khắc (snapshot) lưu lại thời điểm điểm danh để Admin/Manager đối soát.
+### 1. 📷 Điểm Danh Sinh Trắc Học AI & GPS Geofencing
+- **Check-in / Check-out đa ca:** Tự động nhận diện ca làm việc khả dụng trong ngày hoặc đang trong ca (ca thường, ca đêm xuyên ngày, ca gãy) và xác định trạng thái vào/ra ca.
+- **Xác thực 2 lớp (Khuôn mặt + Vị trí):** Kiểm tra bán kính GPS / dải IP / cấu hình xác minh theo từng chi nhánh; đối chiếu vector 128D, chống che mặt và chống giả mạo ảnh/màn hình.
+- **Xử lý bất đồng bộ & Hàng đợi duyệt thủ công:** Ảnh điểm danh được đẩy lên MinIO và xử lý qua RabbitMQ (`ai-verify-worker`); hỗ trợ chấm công từ xa chờ quản lý duyệt và hàng đợi xử lý lại/duyệt thủ công khi AI bận hoặc lỗi.
 
-### 2. ⏰ Quản Lý Ca Làm Việc & Ca Đêm (Shift Management)
-- Phân ca linh hoạt cho từng nhân viên hoặc phòng ban.
-- Hỗ trợ ca làm bình thường và **ca đêm xuyên ngày** (ví dụ: ca từ 22:00 hôm trước đến 06:00 sáng hôm sau).
-- Tự động nhận diện và gắn nhãn trạng thái: `ON_TIME` (Đúng giờ), `LATE` (Đi trễ), `EARLY_LEAVE` (Về sớm), `OUT_TIME` (Ngoài giờ ca).
+### 2. ⏰ Quản Lý Ca Làm Việc, Lịch Phân Ca & Kỳ Công
+- **Phân ca & Định biên phòng ban:** Thiết lập khung ca chuẩn, giờ nghỉ giữa ca, định biên tối đa theo phòng ban; quản lý ngày lễ (`public-holidays`) và ngày làm việc/làm bù (`working-day-overrides`).
+- **Tự động chốt công (`AttendanceScheduler`):** Quét chốt công cuối ngày, tự động đánh dấu vắng mặt / quên check-out (`FORGOT_CHECKOUT`), quét bù các ca quên check-out khi khởi động backend và hỗ trợ quản lý chốt ra ca thủ công có lý do.
+- **Xác nhận & Khóa kỳ công:** Tổng hợp bảng công chi tiết theo nhân viên & ngày; luồng xác nhận bảng công cấp phòng ban (`TimesheetDeptConfirmation`), HR trả lại/khóa kỳ công toàn công ty, và tiếp nhận đơn muộn mở điều chỉnh kỳ công.
 
-### 3. 📝 Quản Lý Đơn Từ & Duyệt Đơn Trực Tuyến (Workflow & Approval)
-- **Đơn làm việc từ xa (Remote Work):** Gửi yêu cầu làm từ xa kèm lý do, chờ Quản lý/Admin duyệt.
-- **Đơn nghỉ phép (Leave Requests):** Quản lý quỹ phép năm, tự động trừ số ngày phép sau khi duyệt.
-- **Tăng ca (Overtime - OT):** Đăng ký ca tăng ca để tính công chuẩn xác.
-- **Giải trình điểm danh (Attendance Correction):** Gửi yêu cầu điều chỉnh lại giờ check-in/out khi xảy ra sự cố kỹ thuật.
-- **Real-time Push Notifications:** Sử dụng **WebSocket (STOMP)** để phát thông báo tới Manager ngay khi có đơn từ mới.
+### 3. 📝 Đơn Từ, Phép Năm & Thông Báo Thời Gian Thực
+- **Luồng xin nghỉ phép thống nhất:** Tự động tính và phân bổ ngày trừ quỹ phép năm và ngày vượt quỹ không hưởng lương trong cùng một đơn; khởi tạo phép năm tự động khi tiếp nhận nhân viên và reset định kỳ hằng năm.
+- **Đầy đủ loại đơn nghiệp vụ:** Đơn xin nghỉ phép, Đăng ký làm thêm giờ (OT), Giải trình chấm công, và Đổi ca (có bước xác nhận từ đồng nghiệp trước khi trình Trưởng phòng).
+- **Chống tự duyệt & Real-time Notification:** Chặn tự duyệt đơn cá nhân, hỗ trợ duyệt vượt cấp (Giám đốc) và đẩy thông báo tức thời qua WebSocket STOMP.
 
-### 4. ⚙️ Chốt Công Tự Động & Gửi Email (Automated Scheduler)
-- Chạy tác vụ tự động lúc **23:00 hàng ngày**:
-  - Ghi nhận trạng thái `VẮNG MẶT` cho nhân viên không có lịch check-in trong ngày làm việc.
-  - Ghi nhận trạng thái `QUÊN CHECK-OUT` cho nhân viên mở ca nhưng quên check-out.
-  - Gửi email thông báo tự động (qua SMTP Gmail) tới từng nhân viên vi phạm.
+### 4. 💰 Tiền Lương, Chế Độ, Lệnh Chi & Kỳ Điều Chỉnh Lương
+- **Chính sách & Chế độ có hiệu lực:** Quản lý hợp đồng lương theo phiên bản, khung lương tham chiếu/phụ cấp theo vai trò, hệ số OT, lương tối thiểu vùng và đăng ký bảo hiểm.
+- **Quy trình tính lương 4 bước:** Khởi tạo & tính lương (`Maker`) -> Kiểm tra chéo độc lập (`Checker`) -> Xác nhận vòng Nhân sự (`HR`) -> Giám đốc phê duyệt; hỗ trợ tạm ứng lương (`salary-advances`).
+- **Lệnh chi & Đối soát ngân hàng bất đồng bộ:** Ký duyệt điện tử lệnh chi (`digital-signature`), xuất tệp ủy nhiệm chi (UNC), đẩy yêu cầu chuyển khoản qua RabbitMQ tới `bank-sim-worker` ký phản hồi bằng khóa RSA để đối soát tự động hoặc tải tệp đối soát đối chiếu.
+- **Kỳ điều chỉnh lương sau kỳ:** Xử lý chênh lệch có chứng cứ (hủy đơn đã duyệt, hoàn ứng...) mà không sửa dữ liệu kỳ lương gốc; hỗ trợ lập khoản chi bổ sung hoặc thu hồi có xác minh chứng từ.
 
-### 5. 📊 Bảng Lương & Báo Cáo Xuất Excel (Payroll & Reporting)
-- Tự động tổng hợp số giờ làm thực tế, tính công, phạt trễ/về sớm, cộng giờ OT.
-- **Xuất báo cáo Excel (Apache POI):** Báo cáo điểm danh chi tiết theo khoảng thời gian, phòng ban và Bảng lương định kỳ hàng tháng.
+### 5. 🤖 Trợ Lý Ảo AI (Chatbot RAG & Tác Vụ Nghiệp Vụ)
+- **Hỏi đáp quy chế (RAG):** Tự động phân mảnh và nhúng văn bản quy chế nội bộ bằng `fastembed` (`ONNX`) lưu trữ tách bạch với thông báo chung, hỗ trợ trích dẫn đúng phạm vi quyền xem.
+- **Tra cứu dữ liệu đa điều kiện:** Tra cứu công, phép năm, lịch làm việc, bảng lương, thông tin phòng ban theo đúng quyền hạn (`DataScope`).
+- **6 tác vụ thực thi thật & Hộp thư Handoff:** Tạo dự thảo xác nhận trực tiếp cho Xin nghỉ phép, Đăng ký OT, Đổi ca, Giải trình công, Tạm ứng lương và Cập nhật hồ sơ cá nhân; tích hợp hộp thư chuyển tiếp yêu cầu hỗ trợ trung gian (`Chatbot Handoff`) cập nhật realtime qua STOMP.
 
-### 6. 🛡️ Phân Quyền & Bảo Mật (RBAC & Audit Trail)
-- **3 vai trò người dùng:** `ROLE_ADMIN` (Quản trị hệ thống), `ROLE_MANAGER` (Quản lý phòng ban), `ROLE_EMPLOYEE` (Nhân viên).
-- **Bảo mật JWT:** Mã hóa token xác thực người dùng cho tất cả các request.
-- **Audit Logging:** Lưu vết nhật ký chi tiết đối với các hành động chỉnh sửa điểm danh, duyệt đơn, sửa thông tin hệ thống.
+### 6. 🛡️ Phân Quyền Đa Lớp, Tách Bạch Nhiệm Vụ (SoD) & Quản Trị Hệ Thống
+- **Phân quyền kết hợp Vai trò – Miền – Phạm vi:** Quản lý `SystemRole`, `Permission`, miền phòng ban (`DomainPermission`) và `PermissionGrant` theo nhân sự/chi nhánh/phòng ban.
+- **Phân tầng cấu hình:** Tách bạch bí mật triển khai (`.env`), cấu hình tĩnh (`application.yml`, `ai-service/config.json`), siêu dữ liệu hệ thống (`system_metadata`) và cấu hình động (`system_configs`, ví dụ bật/tắt `gps_check_required`).
+- **Giám sát & Kiểm toán:** Bảng điều khiển kiểm tra trạng thái dịch vụ (`/api/v1/system/monitoring`), quản lý khóa ký số, xuất báo cáo Excel/PDF và lưu vết `AuditLog` toàn hệ thống.
 
 ---
 
@@ -75,55 +75,92 @@ Hệ thống được phát triển nhằm giải quyết bài toán quản lý 
 
 ```mermaid
 graph TD
-    User([Người dùng / Trình duyệt PWA]) -->|HTTP / JWT / WebRTC| SpringBoot[Core Backend - Spring Boot 8080]
-    User -->|WebSocket STOMP| SpringBoot
-    SpringBoot -->|REST API + X-API-Key| FlaskAI[AI Face Service - Flask 5000]
-    SpringBoot -->|JPA / Hibernate| MySQL[(MySQL Database 3306)]
-    SpringBoot -->|SMTP Mail| Gmail[Google SMTP Mail Server]
-    FlaskAI -->|Dlib / FaceRecognition| FaceModel[128D Face Encodings]
+    User([Người dùng / Trình duyệt]) -->|HTTP / WebSocket STOMP| Frontend[Frontend - React / Vite / Nginx :5173]
+    Frontend -->|REST API /api/v1 & WS /ws| Backend[Core Backend - Spring Boot :8080]
+
+    Backend -->|JPA / Flyway| MySQL[(MySQL 8.0 :3306)]
+    Backend -->|Upload / Download Ảnh & Tệp| MinIO[(MinIO Storage :9000/:9001)]
+    Backend -->|REST API + X-API-Key| AIService[AI Service - Flask / Gunicorn :5000]
+    Backend -->|Publish / Consume| RabbitMQ[(RabbitMQ :5672/:15672)]
+    Backend -->|SMTP Mail| Mail[SMTP Mail Server]
+    Backend -->|Optional API| LLM[Gemini / OpenAI / Anthropic]
+
+    RabbitMQ -->|Verify Face Queue| AIWorker[AI Verify Worker - Python]
+    AIWorker -->|Read/Write MinIO| MinIO
+    AIWorker -->|Result Queue| RabbitMQ
+
+    RabbitMQ -->|Transfer Request Queue| BankWorker[Bank Sim Worker - Node.js]
+    BankWorker -->|Signed Reconciliation Result| RabbitMQ
 ```
 
 ### Stack Công Nghệ
 
 | Thành phần | Công nghệ sử dụng |
 | :--- | :--- |
-| **Core Backend** | Java 25 LTS, Spring Boot 3.x, Spring Security (JWT), Spring Data JPA, Spring WebSocket, Lombok, Apache POI |
-| **AI Microservice** | Python 3.10, Flask, `dlib`, `face_recognition`, OpenCV, NumPy, Pillow |
-| **Database** | MySQL 8.0 |
-| **Frontend** | HTML5, CSS3, JavaScript (Vanilla JS), WebRTC Camera API, HTML5 Geolocation API, Service Worker (PWA) |
-| **DevOps / Infra** | Docker, Docker Compose, Cloudinary / Local File Storage, Git |
+| **Core Backend** | Java 21, Spring Boot 3.2.5, Spring Security (JWT `jjwt 0.11.5`), Spring Data JPA, Flyway, Spring WebSocket (STOMP), Spring AMQP (RabbitMQ), Spring Mail, Apache POI `5.2.3`, Apache PDFBox `3.0.2`, MinIO SDK, Cloudinary SDK, Lombok |
+| **Frontend** | React 19, Vite 8, Ant Design 6 (`antd`), Tailwind CSS 4, React Router 7, Axios, `@stomp/stompjs`, SockJS, Chart.js, Leaflet, Lucide React, Oxlint |
+| **AI Service & Worker** | Python 3.11, Flask 3.0, Gunicorn, `face_recognition 1.3.0` (`dlib`), `onnxruntime`, `fastembed 0.4.2`, `scikit-learn`, `scipy`, NumPy, Pillow, `pika` (RabbitMQ), `minio` |
+| **Bank Sim Worker** | Node.js, `amqplib` (giả lập đối soát lệnh chi ngân hàng ký số RSA qua RabbitMQ) |
+| **Hạ tầng & Cơ sở dữ liệu** | MySQL 8.0, MinIO (`pgsty/minio`), RabbitMQ 3.13 Management, Docker & Docker Compose, Ngrok (tùy chọn) |
 
 ---
 
 ## 📂 Cấu Trúc Thư Mục
 
 ```text
-Attendance-System-MVP/
-├── ai-face-service/               # Microservice xử lý AI nhận diện khuôn mặt (Python Flask)
-│   ├── app.py                     # Mã nguồn Flask API (Trích xuất & Verify 128D encodings)
-│   ├── Dockerfile                 # Dockerfile xây dựng container Python AI
-│   └── requirements.txt           # Thư viện Python (flask, face_recognition, numpy, PIL)
-│
-├── core-backend/                  # Backend xử lý nghiệp vụ chính (Java Spring Boot)
+DATT_HeThongDiemDanh-verify_face/
+├── core-backend/                      # Backend nghiệp vụ chính (Java 21 + Spring Boot 3.2.5)
 │   ├── src/main/java/com/attendance/
-│   │   ├── config/                # Cấu hình Security, WebSocket, Seed data, Cloudinary
-│   │   ├── controller/            # REST Controllers (Auth, Checkin, Leave, Report, Admin,...)
-│   │   ├── dto/                   # Data Transfer Objects
-│   │   ├── model/                 # Entity JPA (User, Attendance, Shift, LeaveRequest, AuditLog)
-│   │   ├── repository/            # Spring Data JPA Repositories
-│   │   ├── scheduler/             # Cron Job chốt công tự động 23:00 (AttendanceScheduler)
-│   │   ├── security/              # JWT Filters & Utilities
-│   │   └── service/               # Logic nghiệp vụ (Attendance, Report, Email, FaceAiClient,...)
+│   │   ├── config/                    # Security, WebSocket, RabbitMQ, MinIO, Seed data
+│   │   ├── enums/                     # Các Enum nghiệp vụ dùng chung
+│   │   ├── exception/                 # Xử lý ngoại lệ tập trung
+│   │   ├── security/                  # JWT Filter, Auth context, RBAC enforcement
+│   │   └── module/                    # Kiến trúc modular theo 8 miền nghiệp vụ:
+│   │       ├── adjustment/            # Kỳ điều chỉnh lương & đơn muộn sau kỳ công
+│   │       ├── attendance/            # Chấm công, geofencing, hàng đợi xác thực AI, kỳ công
+│   │       ├── auth/                  # Xác thực, hồ sơ, chi nhánh, phòng ban, chức danh, RBAC
+│   │       ├── chatbot/               # Trợ lý ảo RAG, action engine & handoff realtime
+│   │       ├── leave/                 # Nghỉ phép, quỹ phép năm, ngày lễ & làm bù
+│   │       ├── payroll/               # Chế độ lương, tính lương 4 bước, tạm ứng, lệnh chi & đối soát
+│   │       ├── schedule/              # Ca làm việc, phân ca, định biên & đổi ca
+│   │       └── system/                # Quy chế, cấu hình động, metadata, ký số, báo cáo, giám sát
 │   ├── src/main/resources/
-│   │   ├── static/                # Giao diện Frontend HTML/JS/CSS (Dashboard, Admin, PWA Manifest)
-│   │   └── application.yml        # Cấu hình Spring Boot
-│   ├── Dockerfile                 # Dockerfile xây dựng container Spring Boot
-│   └── pom.xml                    # File quản lý phụ thuộc Maven
+│   │   ├── application.yml            # Static Config kỹ thuật cho Backend
+│   │   └── db/migration/              # Flyway SQL migrations
+│   ├── Dockerfile
+│   ├── pom.xml
+│   └── CHANGELOG.md
 │
-├── .env.example                   # Mẫu cấu hình biến môi trường
-├── docker-compose.yml             # Cấu hình điều phối Container (Backend, AI Service, MySQL)
-├── DOCKER.md                      # Hướng dẫn chi tiết triển khai bằng Docker
-└── README.md                      # Tài liệu hướng dẫn dự án
+├── frontend/                          # Giao diện người dùng SPA (React 19 + Vite + Ant Design)
+│   ├── src/                           # api, components, config (roleUiMap), context, layouts, pages, utils
+│   ├── Dockerfile & nginx.conf
+│   ├── package.json
+│   └── CHANGELOG.md
+│
+├── ai-service/                        # Dịch vụ AI nhận diện khuôn mặt, liveness & text embedding
+│   ├── app.py                         # Flask API (/api/v1/* & /embed)
+│   ├── worker.py                      # RabbitMQ consumer xử lý xác minh khuôn mặt bất đồng bộ
+│   ├── verify_pipeline.py             # Pipeline detector, embedder, liveness, occlusion
+│   ├── text_embedder.py               # ONNX text embedding cho Chatbot RAG
+│   ├── config.json & config.py        # Static config & hằng số cho AI Service
+│   ├── models/                        # Mô hình phục vụ suy luận
+│   ├── Dockerfile & requirements.txt
+│   └── CHANGELOG.md
+│
+├── bank-sim-worker/                   # Worker giả lập ngân hàng xử lý lô chi lương qua RabbitMQ
+│   ├── worker.js
+│   ├── package.json
+│   └── Dockerfile
+│
+├── docs/                              # Tài liệu kiến trúc, ADR, database, edge cases, face verification
+├── memory/                            # Ghi chép quyết định thiết kế, ràng buộc & quy tắc repository
+├── bao-cao-do-an/                     # Tài liệu phân tích thiết kế, biểu đồ UML & báo cáo đồ án
+├── scripts/ & tests/                  # Kịch bản kiểm thử, đối chiếu dữ liệu & công cụ vận hành
+├── docker-compose.yml                 # Điều phối toàn bộ 8 service Docker
+├── .env.example                       # Mẫu biến môi trường (chỉ chứa Secrets, Credentials & URL)
+├── openapi.yaml & openapi.json        # OpenAPI contract của hệ thống
+├── AGENTS.md & GLOSSARY.md            # Quy tắc làm việc & từ điển thuật ngữ miền
+└── CHANGELOG.md                       # Nhật ký thay đổi chung toàn dự án
 ```
 
 ---
@@ -131,117 +168,144 @@ Attendance-System-MVP/
 ## 🚀 Hướng Dẫn Cài Đặt & Khởi Chạy
 
 ### Yêu cầu tiên quyết
-- **Docker** và **Docker Compose** (Dành cho Cách 1)
-- Hoặc nếu chạy thủ công (Cách 2):
-  - **JDK 17** trở lên & Maven
-  - **Python 3.10** (đã cài CMake / Visual C++ Build Tools để build `dlib`)
-  - **MySQL Server 8.0**
+- **Cách 1 (Khuyên dùng):** **Docker** và **Docker Compose** (có quyền kết nối mạng ở lần build đầu để tải image và gói phụ thuộc).
+- **Cách 2 (Chạy trực tiếp trên máy):**
+  - **JDK 21** & **Maven 3.9+**
+  - **Node.js 20+** & `npm`
+  - **Python 3.10 hoặc 3.11** (cần CMake / C++ Build Tools nếu cài `dlib` từ nguồn)
+  - **MySQL 8.0**, **RabbitMQ 3.13+**, và **MinIO**
 
 ---
 
 ### Cách 1: Khởi chạy bằng Docker Compose (Khuyên dùng)
 
-1. **Sao chép file cấu hình môi trường:**
+1. **Tạo tệp `.env` từ mẫu cấu hình:**
    ```bash
    cp .env.example .env
    ```
-   *(Bạn có thể tùy chỉnh lại mật khẩu MySQL, JWT Secret hoặc API Key trong file `.env` nếu cần)*.
+   Mở `.env` và điền đầy đủ giá trị cho các biến bắt buộc (`JWT_SECRET`, `AI_SERVICE_API_KEY`, `MYSQL_ROOT_PASSWORD`, `SPRING_DATASOURCE_PASSWORD`, `MINIO_ROOT_PASSWORD`, `MINIO_SECRET_KEY`, `RABBITMQ_PASS`, `SEED_ADMIN_PASSWORD`, cùng thông tin SMTP/LLM/Ngrok nếu sử dụng).
 
-2. **Khởi động hệ thống:**
+2. **Build và khởi động toàn bộ hệ thống:**
    ```bash
    docker compose up --build -d
    ```
-   *(Toàn bộ các dịch vụ gồm MySQL DB, Backend, AI Face Service, Frontend và ngrok sẽ tự động khởi động)*.
+   Các container sẽ khởi động theo thứ tự phụ thuộc: `attendance-db` (MySQL), `attendance-minio`, `attendance-rabbitmq`, `attendance-ai-service`, `attendance-ai-verify-worker`, `attendance-bank-sim-worker`, `attendance-core-backend`, `attendance-frontend` (và `attendance-ngrok` nếu cấu hình token).
 
-3. **Truy cập ứng dụng:**
-   - Đăng nhập hệ thống: `http://localhost:8080/login.html`
-   - Kiểm tra AI Service: `http://localhost:5000/`
+3. **Truy cập các dịch vụ sau khi khởi động:**
+   - **Giao diện web (Frontend):** `http://localhost:5173`
+   - **Core Backend API:** `http://localhost:8080`
+   - **AI Service Health Check:** `http://localhost:5000/embed/health`
+   - **MinIO Console:** `http://localhost:9001`
+   - **RabbitMQ Management UI:** `http://localhost:15672`
 
 ---
 
 ### Cách 2: Khởi chạy thủ công trên môi trường Local
 
-#### Bước 1: Khởi chạy MySQL Database
-- Tạo database mới tên `attendance_sys` trên MySQL Local (Port 3306).
+1. **Khởi chạy hạ tầng phụ trợ (MySQL, MinIO, RabbitMQ):**  
+   Có thể bật nhanh 3 dịch vụ hạ tầng bằng Docker rồi chạy code ứng dụng trực tiếp trên máy:
+   ```bash
+   docker compose up -d db minio rabbitmq
+   ```
 
-#### Bước 2: Khởi chạy AI Face Service (Python)
-```bash
-cd ai-face-service
+2. **Chạy AI Service & AI Verify Worker (`ai-service/`):**
+   ```bash
+   cd ai-service
+   python -m venv .venv
+   # Windows PowerShell: .venv\Scripts\Activate.ps1
+   # Linux/macOS: source .venv/bin/activate
+   pip install -r requirements.txt
+   python app.py
+   ```
+   *(Mở thêm terminal thứ 2 trong `ai-service` và kích hoạt `.venv`, chạy `python worker.py` nếu bật xác minh bất đồng bộ qua RabbitMQ).*
 
-# Tạo môi trường ảo Python
-python -m venv .venv
-# On Windows:
-.venv\Scripts\activate
-# On Linux/macOS:
-source .venv/bin/activate
+3. **Chạy Core Backend (`core-backend/`):**
+   ```bash
+   cd core-backend
+   mvn spring-boot:run
+   ```
 
-# Cài đặt các thư viện cần thiết
-pip install -r requirements.txt
+4. **Chạy Frontend (`frontend/`):**
+   ```bash
+   cd frontend
+   npm install
+   npm run dev
+   ```
+   Mở trình duyệt tại `http://localhost:5173`.
 
-# Khởi chạy Flask Service (Port 5000)
-python app.py
-```
-
-#### Bước 3: Khởi chạy Core Backend (Spring Boot)
-```bash
-cd core-backend
-
-# Biên dịch và chạy ứng dụng Spring Boot (Port 8080)
-mvn spring-boot:run
-```
-
----
-
-## 🔑 Tài Khoản Khởi Tạo Mặc Định (Seed Data)
-
-Khi ứng dụng khởi chạy lần đầu tiên, hệ thống sẽ tự động khởi tạo tài khoản Quản trị viên (nếu biến `SEED_ADMIN_ENABLED=true`):
-- **Email:** `admin@congty.com`
-- **Mật khẩu:** `admin123` (hoặc mật khẩu quy định tại biến `SEED_ADMIN_PASSWORD` trong `.env`)
-- **Vai trò:** `ROLE_ADMIN`
-
----
-
-## 📡 Danh Sách Các Endpoint API Chính
-
-### 1. Xử Lý Điểm Danh (`/api/v1/attendance`)
-- `POST /face-check-in`: Điểm danh Check-in bằng khuôn mặt + vị trí GPS.
-- `POST /face-check-out`: Điểm danh Check-out kết thúc ca làm.
-- `GET /check-status`: Lấy trạng thái điểm danh hiện tại của nhân viên trong ngày.
-- `POST /remote-check-in`: Gửi đơn yêu cầu làm việc từ xa.
-- `POST /approve-remote/{id}`: Duyệt / Từ chối đơn làm việc từ xa (Manager/Admin).
-
-### 2. Quản Lý Đơn Từ & Giải Trình (`/api/v1/leaves`, `/api/v1/corrections`)
-- `POST /leaves/request`: Tạo mới đơn xin nghỉ phép / OT.
-- `GET /leaves/pending`: Lấy danh sách đơn chờ duyệt.
-- `POST /leaves/approve/{id}`: Phê duyệt đơn từ.
-- `POST /corrections/request`: Yêu cầu giải trình / sửa giờ điểm danh.
-
-### 3. Báo Cáo & Tính Lương (`/api/v1/reports`)
-- `GET /reports/download`: Xuất báo cáo điểm danh ra file Excel.
-- `GET /reports/payroll`: Lấy danh sách bảng lương chi tiết theo tháng/năm.
-- `GET /reports/payroll/export`: Xuất bảng lương chi tiết ra file Excel.
-
-### 4. Dịch Vụ AI Face (`/api/v1/` trên Port 5000)
-- `POST /api/v1/extract-face`: Trích xuất vector 128D và ảnh cropped từ file upload (Header: `X-API-Key`).
-- `POST /api/v1/verify-face`: So sánh Base64 ảnh camera với vector 128D đã đăng ký.
+5. **Chạy Bank Sim Worker (`bank-sim-worker/`, tùy chọn cho luồng đối soát ngân hàng tự động):**
+   ```bash
+   cd bank-sim-worker
+   npm install
+   npm start
+   ```
 
 ---
 
-## ⚙️ Cấu Hình Biến Môi Trường (.env)
+## 🔑 Tài Khoản Quản Trị Khởi Tạo
 
-| Tên biến | Ý nghĩa | Giá trị mặc định |
+Khi backend khởi chạy lần đầu và bật cấu hình khởi tạo dữ liệu quản trị (`SEED_ADMIN_ENABLED`), hệ thống tạo tài khoản Quản trị viên từ biến môi trường trong `.env`:
+- **Email:** giá trị của `SEED_ADMIN_EMAIL` (mặc định trong [.env.example](.env.example): `admin@congty.com`)
+- **Mật khẩu:** giá trị bạn tự cấu hình tại `SEED_ADMIN_PASSWORD` trong `.env` (Compose không đặt mật khẩu mặc định trong mã nguồn).
+- **Lưu ý bảo mật:** Đối với tài khoản quản trị hoặc nhân sự cấp phát mới, đổi mật khẩu ngay sau lần đăng nhập đầu tiên theo chính sách bảo mật của hệ thống.
+
+---
+
+## 📡 Danh Sách Nhóm Endpoint API Chính
+
+Toàn bộ đặc tả chi tiết (schema, request/response, mã lỗi) được đồng bộ trong [openapi.yaml](openapi.yaml) và [openapi.json](openapi.json).
+
+### Core Backend (`http://localhost:8080/api/v1`)
+- **Xác thực, Tổ chức & Phân quyền:** `/auth`, `/profile`, `/admin`, `/admin/verification-jobs`, `/branches`, `/departments`, `/job-titles`, `/organization`, `/rbac` (`/api/v1/roles`, `/api/v1/permissions`, ...)
+- **Chấm công & Kỳ công:** `/attendance` (check-in/out khuôn mặt, kiểm tra trạng thái ca, chấm công từ xa), `/corrections` (giải trình công), `/timesheets` (bảng công kỳ, xác nhận phòng ban, khóa/mở kỳ công), `/timesheets/late-requests` (tiếp nhận đơn muộn sau kỳ)
+- **Ca làm việc & Lịch nghỉ:** `/shifts`, `/schedules`, `/shift-requests` (đổi ca), `/leaves`, `/leave-types`, `/public-holidays`, `/working-day-overrides`
+- **Tiền lương, Chế độ & Thanh toán:** `/compensation` (khung lương, phụ cấp, OT, bảo hiểm), `/salary-advances` (tạm ứng), `/payroll/workflow` (tính lương, thẩm tra, xác nhận HR, duyệt), `/disbursements` (lệnh chi & đối soát ngân hàng), `/payroll/adjustments`, `/payroll/adjustment-settlements`, `/digital-signature`
+- **Quy chế, Trợ lý ảo & Hệ thống:** `/policies`, `/chatbot` (hỏi đáp RAG & tra cứu), `/chatbot/actions` (6 tác vụ thực thi), `/chatbot/handoffs` (hỗ trợ trung gian), `/reports` (báo cáo & xuất Excel/PDF), `/system-configs`, `/metadata`, `/system/monitoring`
+
+### AI Service (`http://localhost:5000`)
+- `POST /api/v1/extract-face` — Trích xuất vector 128D và ảnh khuôn mặt từ tệp đăng ký (Header: `X-API-Key`).
+- `POST /api/v1/verify-face` — So sánh ảnh camera với vector 128D đã đăng ký.
+- `POST /api/v1/liveness` & `POST /api/v1/verify` / `POST /api/v1/verify-batch` — Kiểm tra chống giả mạo, che khuất và xác minh tổng hợp.
+- `POST /embed` & `GET /embed/health` — Sinh vector nhúng văn bản ONNX và kiểm tra trạng thái sẵn sàng của AI Service.
+
+---
+
+## ⚙️ Phân Tầng Cấu Hình & Biến Môi Trường (`.env`)
+
+Hệ thống áp dụng mô hình **3 tầng cấu hình** để tránh trộn lẫn bí mật với tham số nghiệp vụ:
+1. **`.env` (Secrets, Credentials & External URLs):** Chỉ lưu thông tin nhạy cảm và địa chỉ truy cập theo môi trường triển khai (xem [.env.example](.env.example)).
+2. **Static Config trong mã nguồn:** Tham số kỹ thuật cố định đặt tại [core-backend/src/main/resources/application.yml](core-backend/src/main/resources/application.yml) và [ai-service/config.json](ai-service/config.json).
+3. **Dynamic Config trong MySQL:** Tham số vận hành cho phép quản trị viên thay đổi trực tiếp trên giao diện (như `gps_check_required`) lưu tại bảng `system_configs` (`/api/v1/system-configs`).
+
+| Nhóm biến (`.env`) | Tên biến chính | Ý nghĩa |
 | :--- | :--- | :--- |
-| `JWT_SECRET` | Khóa bí mật dùng cho JWT Token | *Thay đổi ở môi trường thật* |
-| `SPRING_DATASOURCE_URL` | Chuỗi kết nối MySQL | `jdbc:mysql://localhost:3306/attendance_sys...` |
-| `AI_SERVICE_BASE_URL` | URL kết nối từ Spring Boot sang Flask AI | `http://localhost:5000` |
-| `AI_FACE_TOLERANCE` | Ngưỡng khoảng cách khớp khuôn mặt (nhỏ hơn = khắt khe hơn) | `0.45` |
-| `MAIL_USERNAME` / `MAIL_PASSWORD` | Tài khoản Gmail gửi email tự động | App Password từ Google Account |
+| **URL ngoài** | `APP_BASE_URL`, `ATTENDANCE_APP_BASE_URL`, `MINIO_EXTERNAL_ENDPOINT` | Địa chỉ truy cập Backend, Frontend (CORS) và MinIO từ trình duyệt |
+| **Bảo mật nội bộ** | `JWT_SECRET`, `AI_SERVICE_API_KEY` | Khóa ký JWT (>= 32 ký tự) và khóa xác thực gọi sang AI Service |
+| **Cơ sở dữ liệu** | `MYSQL_ROOT_PASSWORD`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` | Thông tin kết nối MySQL 8.0 |
+| **MinIO & RabbitMQ** | `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`, `RABBITMQ_USER`, `RABBITMQ_PASS` | Credential lưu trữ đối tượng và hàng đợi thông điệp |
+| **Email & Seed Admin** | `MAIL_USERNAME`, `MAIL_PASSWORD`, `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | Tài khoản SMTP gửi thông báo và tài khoản Quản trị khởi tạo |
+| **AI Chatbot & Tùy chọn** | `GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `NGROK_AUTHTOKEN`, `CLOUDINARY_URL` | API Key LLM (chỉ điền nhà cung cấp sử dụng) và tích hợp tùy chọn |
 
 ---
 
-## 📚 Tài Liệu Tham Khảo Khác
-- Tài liệu chi tiết hướng dẫn triển khai Docker: [DOCKER.md](file:///d:/Attendance-System-MVP/DOCKER.md)
+## 🧪 Kiểm Thử & Tài Liệu Tham Khảo
 
----
+### Lệnh kiểm thử nhanh
+- **Core Backend:**
+  ```bash
+  cd core-backend
+  mvn clean test
+  ```
+- **Frontend (Lint & Build):**
+  ```bash
+  cd frontend
+  npm run lint
+  npm run build
+  ```
 
-> 💡 *Dự án được xây dựng với mục tiêu sẵn sàng làm Đồ án Tốt nghiệp / Sản phẩm MVP quản trị doanh nghiệp thực tế.*
+### Tài liệu nội bộ liên quan
+- Hợp đồng API OpenAPI: [openapi.yaml](openapi.yaml) · [openapi.json](openapi.json)
+- Quy tắc làm việc & từ điển miền: [AGENTS.md](AGENTS.md) · [GLOSSARY.md](GLOSSARY.md)
+- Bộ nhớ quyết định & quy tắc đồng bộ repo: [memory/README.md](memory/README.md) · [memory/repository-publishing.md](memory/repository-publishing.md)
+- Tài liệu xác minh khuôn mặt AI: [docs/face-verification-memory.md](docs/face-verification-memory.md)
+- Nhật ký thay đổi: [CHANGELOG.md](CHANGELOG.md) · [core-backend/CHANGELOG.md](core-backend/CHANGELOG.md) · [frontend/CHANGELOG.md](frontend/CHANGELOG.md) · [ai-service/CHANGELOG.md](ai-service/CHANGELOG.md)
