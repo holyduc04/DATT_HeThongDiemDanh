@@ -1,16 +1,23 @@
 
-<<<<<<< HEAD
+2026-12-19 ; Refactor - Xóa các hàm API `/leave-types` di sản trong `metadataApi.js`
+
+#### Mô tả:
+- `frontend/src/api/metadataApi.js`: gỡ bỏ 5 hàm gọi API `/leave-types` không còn sử dụng đồng bộ với việc xóa cụm `LeaveType` ở Backend.
+
+---
+
 2026-12-18 ; Feat - Hỗ trợ hiển thị kết quả hoàn tất tức thì cho `META_API_ACTION` trên `ActionDraftCard.jsx`
 
 #### Mô tả:
 - `frontend/src/components/chatbot/ActionDraftCard.jsx`: khi `/api/v1/chatbot/actions/execute` trả về `status === 'COMPLETED'` (luồng thực thi Meta-Tool trực tiếp qua REST API gốc), hiển thị trạng thái thành công ngay lập tức kèm thông báo phản hồi từ Backend.
-=======
+
+---
+
 2026-12-15 ; UI - Xóa Alert thông tin ghi chú trên màn hình Bảng lương theo kỳ và Kỳ điều chỉnh lương (`PayrollWorkflow.jsx`, `PayrollAdjustments.jsx`)
 
 #### Mô tả:
 - `frontend/src/pages/admin/PayrollWorkflow.jsx`: xóa khối `Alert` thông tin khi chưa có bản lương (`Không có bản lương trong phạm vi được xem của kỳ này. Chỉ bản đã phê duyệt mới là số liệu chốt.`).
 - `frontend/src/pages/admin/PayrollAdjustments.jsx`: xóa khối `Alert` giải thích cơ chế tính chênh lệch ở đầu trang (`Số tiền chênh lệch được hệ thống tính từ các phiên bản có chứng cứ...`).
->>>>>>> 8bf37f932d9b2842fd00f86160f8315fbe1f0214
 
 ---
 

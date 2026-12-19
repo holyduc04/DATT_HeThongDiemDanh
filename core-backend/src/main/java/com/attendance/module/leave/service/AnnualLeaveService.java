@@ -14,7 +14,6 @@ import com.attendance.module.leave.model.CalendarException;
 import com.attendance.module.leave.model.EmployeeRequest;
 import com.attendance.module.leave.model.EmployeeRequestPayload;
 import com.attendance.module.leave.model.LeaveRequestDay;
-import com.attendance.module.leave.model.LeaveType;
 import com.attendance.module.schedule.model.UserShiftSchedule;
 import com.attendance.module.leave.repository.AnnualLeavePeriodRepository;
 import com.attendance.module.payroll.repository.EmploymentProfileRepository;
@@ -507,29 +506,12 @@ public class AnnualLeaveService {
         boolean hasAssignedSchedule = !assignedDates.isEmpty();
         List<CalendarException> holidays = calendarExceptionRepository
                 .findByDayTypeOrderByStartDateAsc(CalendarExceptionDayType.PUBLIC_HOLIDAY);
-        LeaveType lt = leave.getLeaveType();
-        boolean hasLeaveType = lt != null || (payload.leaveTypeCode() != null && !payload.leaveTypeCode().isBlank());
-        String ltCode = lt != null ? lt.getTypeCode() : payload.leaveTypeCode();
-        Boolean ltIsPaid = lt != null ? lt.getIsPaid() : payload.isPaid();
-        BigDecimal ltSalaryRate = lt != null ? lt.getSalaryRate() : payload.salaryRate();
-        Boolean ltDeductAnnual = lt != null ? lt.getDeductAnnualLeave() : payload.deductAnnualLeave();
 
         while (!date.isAfter(end)) {
             if ((hasAssignedSchedule ? assignedDates.contains(date) : workingDayService.isWorkingDay(date))
                     && !isHoliday(date, holidays)) {
                 String payType;
-                if (hasLeaveType) {
-                    if (Boolean.TRUE.equals(ltDeductAnnual)) {
-                        payType = allocateAnnualLeaveDay(leave, date, remaining, acceptUnpaidExcess);
-                    } else if (Boolean.FALSE.equals(ltIsPaid)) {
-                        payType = "UNPAID";
-                    } else {
-                        boolean isSocialInsurance = "SICK_LEAVE".equalsIgnoreCase(ltCode)
-                                || "MATERNITY_LEAVE".equalsIgnoreCase(ltCode)
-                                || (ltSalaryRate != null && ltSalaryRate.compareTo(new BigDecimal("100")) < 0);
-                        payType = isSocialInsurance ? "SOCIAL_INSURANCE" : "PAID_PERSONAL";
-                    }
-                } else if (LeavePayPolicy.NGHI_PHEP.value().equals(payPolicy)) {
+                if (LeavePayPolicy.NGHI_PHEP.value().equals(payPolicy)) {
                     payType = allocateAnnualLeaveDay(leave, date, remaining, acceptUnpaidExcess);
                 } else if (LeavePayPolicy.NGHI_KHONG_LUONG.value().equals(payPolicy)) {
                     payType = "UNPAID";

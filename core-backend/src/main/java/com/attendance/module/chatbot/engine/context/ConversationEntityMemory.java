@@ -263,7 +263,7 @@ public class ConversationEntityMemory {
 
     /**
      * [GENERIC_ENTITY_MEMORY] Ghi nhận TẤT CẢ các thực thể hệ thống (User, Department, Branch, Shift, Policy,
-     * LeaveType, JobTitle...) vừa xuất hiện trong câu trả lời vào bộ nhớ hội thoại để giải tham chiếu ở lượt sau.
+     * Shift, Policy, JobTitle...) vừa xuất hiện trong câu trả lời vào bộ nhớ hội thoại để giải tham chiếu ở lượt sau.
      */
     public void recordMentionedEntities(
             Long requesterUserId,

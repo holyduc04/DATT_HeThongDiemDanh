@@ -137,9 +137,6 @@ public final class EmployeeRequestPayload {
             String otStartAt,
             String otEndAt,
             List<AttendanceEffectItem> attendanceEffects,
-            Long leaveTypeId,
-            String leaveTypeCode,
-            String leaveTypeName,
             Boolean isPaid,
             BigDecimal salaryRate,
             Boolean deductAnnualLeave,
@@ -162,7 +159,7 @@ public final class EmployeeRequestPayload {
         ) {
             this(type, payPolicy, acceptUnpaidExcess, acceptUnpaidLeave,
                     approvalEffectsRecorded, rejectionReason, otShiftId, otStartAt, otEndAt, attendanceEffects,
-                    null, null, null, null, null, null, null, null, null, null);
+                    null, null, null, null, null, null, null);
         }
 
         public static LeavePayload empty() {
@@ -193,30 +190,8 @@ public final class EmployeeRequestPayload {
             return new LeavePayload(
                     newType, newPayPolicy, newAcceptUnpaidExcess, newAcceptUnpaidLeave,
                     approvalEffectsRecorded, rejectionReason, otShiftId, otStartAt, otEndAt, attendanceEffects,
-                    leaveTypeId, leaveTypeCode, leaveTypeName, isPaid, salaryRate, deductAnnualLeave,
+                    isPaid, salaryRate, deductAnnualLeave,
                     approvalTiers, currentApprovalTier, tier1ApprovedBy, tier1ApprovedAt
-            );
-        }
-
-        public LeavePayload withLeaveTypeSnapshot(
-                LeaveType leaveType,
-                String newPayPolicy,
-                String newType,
-                boolean newAcceptUnpaidExcess,
-                boolean newAcceptUnpaidLeave) {
-            return new LeavePayload(
-                    newType, newPayPolicy, newAcceptUnpaidExcess, newAcceptUnpaidLeave,
-                    approvalEffectsRecorded, rejectionReason, otShiftId, otStartAt, otEndAt, attendanceEffects,
-                    leaveType != null ? leaveType.getId() : null,
-                    leaveType != null ? leaveType.getTypeCode() : null,
-                    leaveType != null ? leaveType.getTypeName() : null,
-                    leaveType != null ? leaveType.getIsPaid() : null,
-                    leaveType != null ? leaveType.getSalaryRate() : null,
-                    leaveType != null ? leaveType.getDeductAnnualLeave() : null,
-                    leaveType != null && leaveType.getApprovalTiers() != null ? leaveType.getApprovalTiers() : 1,
-                    1,
-                    null,
-                    null
             );
         }
 
@@ -224,7 +199,7 @@ public final class EmployeeRequestPayload {
             return new LeavePayload(
                     type, payPolicy, acceptUnpaidExcess, acceptUnpaidLeave,
                     approvalEffectsRecorded, rejectionReason, otShiftId, otStartAt, otEndAt, attendanceEffects,
-                    leaveTypeId, leaveTypeCode, leaveTypeName, isPaid, salaryRate, deductAnnualLeave,
+                    isPaid, salaryRate, deductAnnualLeave,
                     approvalTiers, 2, approverId, formatLocalDateTime(approvedAt)
             );
         }
@@ -233,7 +208,7 @@ public final class EmployeeRequestPayload {
             return new LeavePayload(
                     type, payPolicy, value, acceptUnpaidLeave,
                     approvalEffectsRecorded, rejectionReason, otShiftId, otStartAt, otEndAt, attendanceEffects,
-                    leaveTypeId, leaveTypeCode, leaveTypeName, isPaid, salaryRate, deductAnnualLeave,
+                    isPaid, salaryRate, deductAnnualLeave,
                     approvalTiers, currentApprovalTier, tier1ApprovedBy, tier1ApprovedAt
             );
         }
@@ -242,7 +217,7 @@ public final class EmployeeRequestPayload {
             return new LeavePayload(
                     type, payPolicy, acceptUnpaidExcess, value,
                     approvalEffectsRecorded, rejectionReason, otShiftId, otStartAt, otEndAt, attendanceEffects,
-                    leaveTypeId, leaveTypeCode, leaveTypeName, isPaid, salaryRate, deductAnnualLeave,
+                    isPaid, salaryRate, deductAnnualLeave,
                     approvalTiers, currentApprovalTier, tier1ApprovedBy, tier1ApprovedAt
             );
         }
@@ -251,7 +226,7 @@ public final class EmployeeRequestPayload {
             return new LeavePayload(
                     type, payPolicy, acceptUnpaidExcess, acceptUnpaidLeave,
                     recorded, newRejectionReason, otShiftId, otStartAt, otEndAt, attendanceEffects,
-                    leaveTypeId, leaveTypeCode, leaveTypeName, isPaid, salaryRate, deductAnnualLeave,
+                    isPaid, salaryRate, deductAnnualLeave,
                     approvalTiers, currentApprovalTier, tier1ApprovedBy, tier1ApprovedAt
             );
         }
@@ -269,7 +244,7 @@ public final class EmployeeRequestPayload {
             return new LeavePayload(
                     type, payPolicy, acceptUnpaidExcess, acceptUnpaidLeave,
                     approvalEffectsRecorded, rejectionReason, otShiftId, otStartAt, otEndAt, List.copyOf(next),
-                    leaveTypeId, leaveTypeCode, leaveTypeName, isPaid, salaryRate, deductAnnualLeave,
+                    isPaid, salaryRate, deductAnnualLeave,
                     approvalTiers, currentApprovalTier, tier1ApprovedBy, tier1ApprovedAt
             );
         }

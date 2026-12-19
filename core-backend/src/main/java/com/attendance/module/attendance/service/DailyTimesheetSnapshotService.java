@@ -305,10 +305,8 @@ public class DailyTimesheetSnapshotService {
                     paidMinutes += shiftMinutes;
                 } else if (socialInsuranceLeave) {
                     EmployeeRequestPayload.LeavePayload lp = EmployeeRequestPayload.parseLeave(leave.getPayloadJson());
-                    Boolean lpIsPaid = lp.isPaid() != null ? lp.isPaid()
-                            : (leave.getLeaveType() != null ? leave.getLeaveType().getIsPaid() : null);
-                    BigDecimal lpSalaryRate = lp.salaryRate() != null ? lp.salaryRate()
-                            : (leave.getLeaveType() != null ? leave.getLeaveType().getSalaryRate() : null);
+                    Boolean lpIsPaid = lp.isPaid();
+                    BigDecimal lpSalaryRate = lp.salaryRate();
                     if (Boolean.TRUE.equals(lpIsPaid) && lpSalaryRate != null
                             && lpSalaryRate.compareTo(BigDecimal.ZERO) > 0
                             && lpSalaryRate.compareTo(new BigDecimal("100")) < 0) {

@@ -22,10 +22,8 @@ import com.attendance.module.leave.dto.LeaveRequestDTO;
 import com.attendance.module.leave.model.ApprovalDecision;
 import com.attendance.module.leave.model.EmployeeRequest;
 import com.attendance.module.leave.model.EmployeeRequestPayload;
-import com.attendance.module.leave.model.LeaveType;
 import com.attendance.module.leave.repository.ApprovalDecisionRepository;
 import com.attendance.module.leave.repository.EmployeeRequestRepository;
-import com.attendance.module.leave.repository.LeaveTypeRepository;
 import com.attendance.module.leave.service.AnnualLeaveService;
 import com.attendance.module.leave.service.LeaveAttendanceEffectService;
 import com.attendance.module.leave.service.OvertimePolicyService;
@@ -88,9 +86,6 @@ public class LeaveController {
     private final AttendanceService attendanceService;
     private final EntityManager entityManager;
 
-    @Autowired(required = false)
-    private LeaveTypeRepository leaveTypeRepository;
-
     public ResponseEntity<ApiResponse<LeaveRequestDTO>> submitLeaveRequest(
             Long userId,
             String requestKind,
@@ -103,21 +98,63 @@ public class LeaveController {
             MultipartFile file,
             Long lateIntakeId) {
         return submitLeaveRequest(userId, requestKind, startDate, endDate, reason,
-                otShiftId, otStartAt, otEndAt, file, lateIntakeId, null, null, null);
+                otShiftId, otStartAt, otEndAt, file, lateIntakeId, null, null);
     }
 
-    @Operation(summary = "Gửi đơn xin nghỉ hoặc đăng ký tăng ca",
-            description = "Đơn tăng ca dùng requestKind=OVERTIME, reason là lý do tự nhập. "
-                    + "startDate là ngày thực hiện làm thêm; endDate là ngày lịch của otEndAt. "
-                    + "otShiftId là ca làm thêm trong danh mục không trùng và không chồng giờ với ca chính đã phân. "
-                    + "Nếu bỏ trống otStartAt/otEndAt, hệ thống tự lấy trọn khung giờ của otShiftId "
-                    + "(có thể qua nửa đêm và kết thúc chậm nhất ngày kế tiếp, tối đa 12 giờ).")
+    @Operation(summary = "Gửi đơn xin nghỉ phép",
+            description = "Endpoint tường minh dành riêng cho đơn xin nghỉ phép (1 loại đơn duy nhất: ưu tiên trừ quỹ phép năm, phần vượt quỹ tính nghỉ không hưởng lương khi nhân viên xác nhận acceptUnpaidExcess=true).")
     @ChatbotCapable(
-            operationId = "create_leave_or_overtime_request",
-            title = "Đơn xin nghỉ phép / Làm thêm giờ (OT)",
-            description = "Gửi đơn xin nghỉ phép (requestKind=LEAVE) hoặc đăng ký làm thêm giờ (requestKind=OVERTIME). Yêu cầu bắt buộc startDate (YYYY-MM-DD) và reason thật từ nhân viên; với nghỉ phép vượt quỹ truyền acceptUnpaidExcess=true sau khi nhân viên đồng ý.",
+            operationId = "create_leave_request",
+            title = "Đơn xin nghỉ phép",
+            description = "Gửi đơn xin nghỉ phép. Bắt buộc truyền đầy đủ startDate (YYYY-MM-DD), endDate (YYYY-MM-DD) và reason thật từ nhân viên; nếu vượt quỹ phép năm và nhân viên đã đồng ý thì truyền acceptUnpaidExcess=true.",
             multipart = true
     )
+    @PostMapping(value = "/submit-leave", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    public ResponseEntity<ApiResponse<LeaveRequestDTO>> submitLeaveOnly(
+            @Parameter(description = "Ngày bắt đầu nghỉ (YYYY-MM-DD)")
+            @RequestParam("startDate") String startDate,
+            @Parameter(description = "Ngày kết thúc nghỉ (YYYY-MM-DD), bắt buộc")
+            @RequestParam("endDate") String endDate,
+            @Parameter(description = "Lý do xin nghỉ do nhân viên cung cấp")
+            @RequestParam("reason") String reason,
+            @Parameter(description = "Truyền true khi quỹ phép năm không đủ và nhân viên đã xác nhận đồng ý tính phần vượt quỹ sang nghỉ không hưởng lương")
+            @RequestParam(value = "acceptUnpaidExcess", required = false) Boolean acceptUnpaidExcess,
+            @RequestParam(value = "file", required = false) MultipartFile file) {
+        return submitLeaveRequest(null, "LEAVE", startDate, endDate, reason,
+                null, null, null, file, null, acceptUnpaidExcess, null);
+    }
+
+    @Operation(summary = "Gửi đơn đăng ký làm thêm giờ (OT)",
+            description = "Endpoint tường minh dành riêng cho đơn đăng ký làm thêm giờ (OVERTIME). Nếu bỏ trống otStartAt/otEndAt, hệ thống tự lấy trọn khung giờ của otShiftId.")
+    @ChatbotCapable(
+            operationId = "create_overtime_request",
+            title = "Đơn đăng ký làm thêm giờ (OT)",
+            description = "Gửi đơn đăng ký làm thêm giờ (OT). Bắt buộc truyền startDate (YYYY-MM-DD), otShiftId (ID ca làm thêm) và reason thật từ nhân viên.",
+            multipart = true
+    )
+    @PostMapping(value = "/submit-overtime", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    public ResponseEntity<ApiResponse<LeaveRequestDTO>> submitOvertimeOnly(
+            @Parameter(description = "Ngày thực hiện làm thêm (YYYY-MM-DD)")
+            @RequestParam("startDate") String startDate,
+            @Parameter(description = "ID ca làm thêm trong danh mục không trùng ca chính")
+            @RequestParam("otShiftId") Long otShiftId,
+            @Parameter(description = "Lý do làm thêm giờ do nhân viên cung cấp")
+            @RequestParam("reason") String reason,
+            @Parameter(description = "Ngày kết thúc OT (YYYY-MM-DD), tùy chọn — mặc định theo ca làm thêm")
+            @RequestParam(value = "endDate", required = false) String endDate,
+            @Parameter(description = "Thời điểm bắt đầu OT thực tế (tùy chọn)")
+            @RequestParam(value = "otStartAt", required = false) LocalDateTime otStartAt,
+            @Parameter(description = "Thời điểm kết thúc OT thực tế (tùy chọn)")
+            @RequestParam(value = "otEndAt", required = false) LocalDateTime otEndAt,
+            @RequestParam(value = "file", required = false) MultipartFile file) {
+        return submitLeaveRequest(null, "OVERTIME", startDate, endDate, reason,
+                otShiftId, otStartAt, otEndAt, file, null, null, null);
+    }
+
+    @Operation(summary = "Gửi đơn xin nghỉ hoặc đăng ký tăng ca (tương thích ngược)",
+            description = "Endpoint dùng chung giữ tương thích ngược cho giao diện cũ; ưu tiên dùng /submit-leave hoặc /submit-overtime.")
     @PostMapping(value = "/submit", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
     @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public ResponseEntity<ApiResponse<LeaveRequestDTO>> submitLeaveRequest(
@@ -126,7 +163,7 @@ public class LeaveController {
             @RequestParam(value = "requestKind", required = false) String requestKind,
             @Parameter(description = "Ngày bắt đầu nghỉ; với OT là ngày thực hiện làm thêm (YYYY-MM-DD)")
             @RequestParam("startDate") String startDate,
-            @Parameter(description = "Ngày kết thúc nghỉ; với OT mặc định theo ngày kết thúc của ca làm thêm (YYYY-MM-DD)")
+            @Parameter(description = "Ngày kết thúc nghỉ (bắt buộc với LEAVE); với OT mặc định theo ngày kết thúc của ca làm thêm (YYYY-MM-DD)")
             @RequestParam(value = "endDate", required = false) String endDate,
             @RequestParam("reason") String reason,
             @RequestParam(value = "otShiftId", required = false) Long otShiftId,
@@ -136,7 +173,6 @@ public class LeaveController {
             @RequestParam(value = "otEndAt", required = false) LocalDateTime otEndAt,
             @RequestParam(value = "file", required = false) MultipartFile file,
             @RequestParam(value = "lateIntakeId", required = false) Long lateIntakeId,
-            @RequestParam(value = "leaveTypeId", required = false) Long leaveTypeId,
             @RequestParam(value = "acceptUnpaidExcess", required = false) Boolean acceptUnpaidExcess,
             @RequestParam(value = "acceptUnpaidLeave", required = false) Boolean acceptUnpaidLeave) {
 
@@ -155,6 +191,9 @@ public class LeaveController {
         Date sqlEndDate;
         try {
             sqlStartDate = Date.valueOf(startDate);
+            if (!overtime && (endDate == null || endDate.isBlank())) {
+                throw new AppException(ErrorCode.VALIDATION_FAILED, "Thiếu ngày kết thúc nghỉ (YYYY-MM-DD)!");
+            }
             sqlEndDate = (endDate == null || endDate.isBlank()) ? sqlStartDate : Date.valueOf(endDate);
         } catch (IllegalArgumentException e) {
             throw new AppException(ErrorCode.VALIDATION_FAILED, "Định dạng ngày không hợp lệ (YYYY-MM-DD)!");
@@ -227,38 +266,13 @@ public class LeaveController {
             throw new AppException(ErrorCode.LEAVE_DATE_OVERLAPPING);
         }
 
-        LeaveType resolvedLeaveType = null;
-        if (!overtime && leaveTypeId != null) {
-            if (leaveTypeRepository == null) {
-                throw new AppException(ErrorCode.VALIDATION_FAILED, "Danh mục loại nghỉ phép chưa sẵn sàng");
-            }
-            resolvedLeaveType = leaveTypeRepository.findById(leaveTypeId)
-                    .orElseThrow(() -> new AppException(ErrorCode.VALIDATION_FAILED, "Loại nghỉ phép không tồn tại"));
-            if (resolvedLeaveType.getStatus() != AccountStatus.ACTIVE) {
-                throw new AppException(ErrorCode.VALIDATION_FAILED, "Loại nghỉ phép hiện không còn hoạt động");
-            }
-            if (Boolean.TRUE.equals(resolvedLeaveType.getRequiresAttachment())
-                    && (file == null || file.isEmpty())) {
-                throw new AppException(ErrorCode.VALIDATION_FAILED,
-                        "Loại nghỉ phép này bắt buộc phải đính kèm tài liệu/minh chứng");
-            }
-        }
-
         String attachmentUrl = null;
         if (file != null && !file.isEmpty()) {
             attachmentUrl = fileStorageService.uploadFile(file, "leave_doc", user.getId());
         }
 
         EmployeeRequestPayload.LeavePayload leavePayload;
-        if (resolvedLeaveType != null) {
-            String mappedPolicy = mapLeavePayPolicy(resolvedLeaveType);
-            boolean effectiveAcceptUnpaidExcess = Boolean.TRUE.equals(acceptUnpaidExcess);
-            boolean effectiveAcceptUnpaidLeave = Boolean.TRUE.equals(acceptUnpaidLeave)
-                    || (!Boolean.TRUE.equals(resolvedLeaveType.getIsPaid()) && acceptUnpaidLeave == null);
-            leavePayload = EmployeeRequestPayload.LeavePayload.empty().withLeaveTypeSnapshot(
-                    resolvedLeaveType, mappedPolicy, mappedPolicy,
-                    effectiveAcceptUnpaidExcess, effectiveAcceptUnpaidLeave);
-        } else if (overtime) {
+        if (overtime) {
             leavePayload = new EmployeeRequestPayload.LeavePayload(
                     "OT",
                     null,
@@ -290,7 +304,6 @@ public class LeaveController {
         EmployeeRequest request = EmployeeRequest.builder()
                 .user(user)
                 .requestType(overtime ? EmployeeRequestType.OVERTIME : EmployeeRequestType.LEAVE)
-                .leaveType(resolvedLeaveType)
                 .startDate(sqlStartDate)
                 .endDate(sqlEndDate)
                 .reason(reason.trim())
@@ -302,12 +315,6 @@ public class LeaveController {
 
         if (!overtime) {
             annualLeaveService.allocate(request);
-            if (resolvedLeaveType != null
-                    && resolvedLeaveType.getMaxDaysAllowed() != null
-                    && request.getDays().size() > resolvedLeaveType.getMaxDaysAllowed()) {
-                throw new AppException(ErrorCode.VALIDATION_FAILED,
-                        "Loại nghỉ phép này chỉ cho phép tối đa " + resolvedLeaveType.getMaxDaysAllowed() + " ngày làm việc");
-            }
         }
 
         EmployeeRequest saved = employeeRequestRepository.save(request);
@@ -352,53 +359,29 @@ public class LeaveController {
             long unpaidDays,
             List<LeaveRequestDTO.Day> days,
             long paidPersonalDays,
-            long socialInsuranceDays,
-            Integer maxDaysAllowed,
-            boolean exceedsMaxDays,
-            Long leaveTypeId,
-            String leaveTypeCode,
-            String leaveTypeName
+            long socialInsuranceDays
     ) {
         public LeavePreview(long requestedWorkingDays, long paidAnnualDays, long unpaidDays,
                             List<LeaveRequestDTO.Day> days) {
-            this(requestedWorkingDays, paidAnnualDays, unpaidDays, days, 0, 0, null, false, null, null, null);
+            this(requestedWorkingDays, paidAnnualDays, unpaidDays, days, 0, 0);
         }
-    }
-
-    public ResponseEntity<ApiResponse<LeavePreview>> previewAnnualLeave(LocalDate startDate, LocalDate endDate) {
-        return previewAnnualLeave(startDate, endDate, null);
     }
 
     @GetMapping("/preview")
     @Transactional(readOnly = true)
     public ResponseEntity<ApiResponse<LeavePreview>> previewAnnualLeave(
             @RequestParam LocalDate startDate,
-            @RequestParam LocalDate endDate,
-            @RequestParam(value = "leaveTypeId", required = false) Long leaveTypeId) {
+            @RequestParam LocalDate endDate) {
         if (startDate.isAfter(endDate) || endDate.isAfter(startDate.plusYears(1))) {
             throw new AppException(ErrorCode.VALIDATION_FAILED, "Khoảng ngày nghỉ không hợp lệ");
         }
         User user = authenticatedUserService.getCurrentUser();
-        LeaveType lt = null;
-        EmployeeRequestPayload.LeavePayload previewPayload;
-        if (leaveTypeId != null && leaveTypeRepository != null) {
-            lt = leaveTypeRepository.findById(leaveTypeId)
-                    .orElseThrow(() -> new AppException(ErrorCode.VALIDATION_FAILED, "Loại nghỉ phép không tồn tại"));
-            if (lt.getStatus() != AccountStatus.ACTIVE) {
-                throw new AppException(ErrorCode.VALIDATION_FAILED, "Loại nghỉ phép hiện không còn hoạt động");
-            }
-            String mappedPolicy = mapLeavePayPolicy(lt);
-            previewPayload = EmployeeRequestPayload.LeavePayload.empty()
-                    .withLeaveTypeSnapshot(lt, mappedPolicy, mappedPolicy, true, true);
-        } else {
-            previewPayload = new EmployeeRequestPayload.LeavePayload(
-                    LeavePayPolicy.NGHI_PHEP.value(), LeavePayPolicy.NGHI_PHEP.value(),
-                    true, false, false, null, null, null, null, List.of());
-        }
+        EmployeeRequestPayload.LeavePayload previewPayload = new EmployeeRequestPayload.LeavePayload(
+                LeavePayPolicy.NGHI_PHEP.value(), LeavePayPolicy.NGHI_PHEP.value(),
+                true, false, false, null, null, null, null, List.of());
         EmployeeRequest preview = EmployeeRequest.builder()
                 .user(user)
                 .requestType(EmployeeRequestType.LEAVE)
-                .leaveType(lt)
                 .startDate(Date.valueOf(startDate))
                 .endDate(Date.valueOf(endDate))
                 .payloadJson(EmployeeRequestPayload.toJson(previewPayload))
@@ -408,20 +391,13 @@ public class LeaveController {
         long unpaid = preview.getDays().stream().filter(day -> "UNPAID".equals(day.getPayType())).count();
         long paidPersonal = preview.getDays().stream().filter(day -> "PAID_PERSONAL".equals(day.getPayType())).count();
         long socialInsurance = preview.getDays().stream().filter(day -> "SOCIAL_INSURANCE".equals(day.getPayType())).count();
-        Integer maxDaysAllowed = lt != null ? lt.getMaxDaysAllowed() : null;
-        boolean exceedsMaxDays = maxDaysAllowed != null && preview.getDays().size() > maxDaysAllowed;
         return ResponseEntity.ok(ApiResponse.success(new LeavePreview(
                 preview.getDays().size(),
                 paidAnnual,
                 unpaid,
                 preview.getDays().stream().map(LeaveRequestDTO.Day::fromEntity).toList(),
                 paidPersonal,
-                socialInsurance,
-                maxDaysAllowed,
-                exceedsMaxDays,
-                lt != null ? lt.getId() : null,
-                lt != null ? lt.getTypeCode() : null,
-                lt != null ? lt.getTypeName() : null
+                socialInsurance
         )));
     }
 
@@ -736,10 +712,7 @@ public class LeaveController {
         return ResponseEntity.ok(ApiResponse.success(list));
     }
 
-    public record PayPolicyUpdate(String payPolicy, String basis, Long leaveTypeId) {
-        public PayPolicyUpdate(String payPolicy, String basis) {
-            this(payPolicy, basis, null);
-        }
+    public record PayPolicyUpdate(String payPolicy, String basis) {
     }
 
     @PutMapping("/{id}/pay-policy")
@@ -764,49 +737,18 @@ public class LeaveController {
             throw new AppException(ErrorCode.VALIDATION_FAILED, "Cần ghi căn cứ xác định chế độ nghỉ");
         }
 
-        LeaveType nextLeaveType = null;
-        if (update.leaveTypeId() != null) {
-            if (leaveTypeRepository == null) {
-                throw new AppException(ErrorCode.VALIDATION_FAILED, "Danh mục loại nghỉ phép chưa sẵn sàng");
-            }
-            nextLeaveType = leaveTypeRepository.findById(update.leaveTypeId())
-                    .orElseThrow(() -> new AppException(ErrorCode.VALIDATION_FAILED, "Loại nghỉ phép không tồn tại"));
-            if (nextLeaveType.getStatus() != AccountStatus.ACTIVE) {
-                throw new AppException(ErrorCode.VALIDATION_FAILED, "Loại nghỉ phép hiện không còn hoạt động");
-            }
-        }
-
         LeavePayPolicy policy;
-        if (nextLeaveType != null && (update.payPolicy() == null || update.payPolicy().isBlank())) {
-            policy = LeavePayPolicy.valueOf(mapLeavePayPolicy(nextLeaveType));
-        } else {
-            try {
-                policy = LeavePayPolicy.valueOf(update.payPolicy());
-            } catch (IllegalArgumentException | NullPointerException ex) {
-                throw new AppException(ErrorCode.VALIDATION_FAILED, "Chế độ tính công/lương không hợp lệ");
-            }
+        try {
+            policy = LeavePayPolicy.valueOf(update.payPolicy());
+        } catch (IllegalArgumentException | NullPointerException ex) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Chế độ tính công/lương không hợp lệ");
         }
         EmployeeRequestPayload.LeavePayload leavePayload = EmployeeRequestPayload.parseLeave(leave.getPayloadJson());
         String previous = leavePayload.payPolicy();
-        // Replacing a proposal must remove its old rows before inserting rows for
-        // the same dates; otherwise the unique (request, date) key can fail.
         clearAllocatedDays(leave);
-        // Every HR decision creates a new proposal. Consent from a previous
-        // proposal, including legacy submissions, cannot authorize its amount.
-        if (nextLeaveType != null) {
-            leave.setLeaveType(nextLeaveType);
-            leave.setPayloadJson(EmployeeRequestPayload.toJson(
-                    leavePayload.withLeaveTypeSnapshot(nextLeaveType, policy.value(), policy.value(), false, false)));
-        } else {
-            leave.setPayloadJson(EmployeeRequestPayload.toJson(
-                    leavePayload.withPayPolicy(policy.value(), policy.value(), false, false)));
-        }
-        // Keep proposed days visible while awaiting consent. They are not approved
-        // leave and the approval gate below will reject an unconsented unpaid part.
-        boolean deductsAnnual = nextLeaveType != null
-                ? Boolean.TRUE.equals(nextLeaveType.getDeductAnnualLeave())
-                : policy == LeavePayPolicy.NGHI_PHEP;
-        if (deductsAnnual) {
+        leave.setPayloadJson(EmployeeRequestPayload.toJson(
+                leavePayload.withPayPolicy(policy.value(), policy.value(), false, false)));
+        if (policy == LeavePayPolicy.NGHI_PHEP) {
             leave.setPayloadJson(EmployeeRequestPayload.toJson(
                     EmployeeRequestPayload.parseLeave(leave.getPayloadJson()).withAcceptUnpaidExcess(true)));
             try {
@@ -821,9 +763,7 @@ public class LeaveController {
         employeeRequestRepository.save(leave);
         auditLogService.record("UPDATE_LEAVE_PAY_POLICY", "LeaveRequest", id,
                 authenticatedUserService.getCurrentUser(), previous,
-                policy.value()
-                        + (nextLeaveType != null ? " [" + nextLeaveType.getTypeCode() + "]" : "")
-                        + "; căn cứ: " + update.basis().trim());
+                policy.value() + "; căn cứ: " + update.basis().trim());
         return ResponseEntity.ok(ApiResponse.success(LeaveRequestDTO.fromEntity(leave)));
     }
 
@@ -955,7 +895,7 @@ public class LeaveController {
 
         String oldValues = describeLeave(leave, leavePayload);
 
-        // Hỗ trợ luồng duyệt 2 cấp theo cấu hình LeaveType.approvalTiers
+        // Hỗ trợ luồng duyệt 2 cấp theo cấu hình approvalTiers trên payload đơn nghỉ
         if (newStatus == ApprovalStatus.APPROVED && !isOvertime(leave)) {
             int approvalTiers = leavePayload.effectiveApprovalTiers();
             int currentTier = leavePayload.effectiveCurrentTier();
@@ -1212,16 +1152,6 @@ public class LeaveController {
                 leave.getStartDate(),
                 leave.getEndDate(),
                 leave.getReason());
-    }
-
-    private String mapLeavePayPolicy(LeaveType leaveType) {
-        if (Boolean.TRUE.equals(leaveType.getDeductAnnualLeave())) {
-            return LeavePayPolicy.NGHI_PHEP.value();
-        }
-        if (!Boolean.TRUE.equals(leaveType.getIsPaid())) {
-            return LeavePayPolicy.NGHI_KHONG_LUONG.value();
-        }
-        return LeavePayPolicy.NGHI_PHEP.value();
     }
 
     private boolean isOvertime(EmployeeRequest leave) {

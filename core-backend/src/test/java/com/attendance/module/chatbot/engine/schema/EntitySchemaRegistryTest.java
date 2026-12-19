@@ -115,8 +115,6 @@ class EntitySchemaRegistryTest {
         assertNotNull(shiftSchema.getField("endTime"));
         assertNotNull(shiftSchema.getField("breakStartTime"));
 
-        assertNull(registry.getSchema(EntityType.LEAVE_TYPE));
-
         var policySchema = registry.getSchema(EntityType.POLICY);
         assertNotNull(policySchema);
         assertNotNull(policySchema.getField("title"));
@@ -155,9 +153,6 @@ class EntitySchemaRegistryTest {
         var breakStartField = registry.matchField(EntityType.SHIFT, "giờ nghỉ trưa từ mấy giờ");
         assertTrue(breakStartField.isPresent());
         assertEquals("breakStartTime", breakStartField.get().getFieldName());
-
-        assertTrue(registry.matchField(EntityType.LEAVE_TYPE, "nghỉ kết hôn được mấy ngày").isEmpty());
-        assertTrue(registry.matchField(EntityType.LEAVE_TYPE, "nghỉ ốm có được trả lương không").isEmpty());
 
         var policySummaryField = registry.matchField(EntityType.POLICY, "tóm tắt nội dung quy chế làm việc");
         assertTrue(policySummaryField.isPresent());

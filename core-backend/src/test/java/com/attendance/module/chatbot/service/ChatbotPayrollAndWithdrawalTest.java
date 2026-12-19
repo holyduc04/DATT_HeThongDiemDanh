@@ -18,11 +18,6 @@ import com.attendance.module.auth.model.Department;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.auth.service.DataScopeService;
-import com.attendance.module.chatbot.engine.action.ActionEvaluationResult;
-import com.attendance.module.chatbot.engine.action.contract.CancelSubmittedRequestContract;
-import com.attendance.module.chatbot.engine.evaluator.provider.PayrollDomainAttributeProvider;
-import com.attendance.module.chatbot.engine.logic.AttributeKey;
-import com.attendance.module.chatbot.engine.temporal.TimeWindow;
 import com.attendance.module.chatbot.engine.tool.ChatbotQuerySupport;
 import com.attendance.module.chatbot.engine.tool.PayrollQueryTool;
 import com.attendance.module.chatbot.engine.tool.ToolExecutionContext;
@@ -79,7 +74,6 @@ class ChatbotPayrollAndWithdrawalTest {
     private PayrollRevisionRepository revRepo;
     private PayrollLineRepository lineRepo;
     private PayrollQueryTool payrollTool;
-    private PayrollDomainAttributeProvider payrollProvider;
 
     @BeforeEach
     void setUp() {
@@ -109,12 +103,6 @@ class ChatbotPayrollAndWithdrawalTest {
         ReflectionTestUtils.setField(payrollTool, "payrollRunRepository", runRepo);
         ReflectionTestUtils.setField(payrollTool, "payrollRevisionRepository", revRepo);
         ReflectionTestUtils.setField(payrollTool, "payrollLineRepository", lineRepo);
-
-        payrollProvider = new PayrollDomainAttributeProvider(contractSalaryRepo, userRepository);
-        ReflectionTestUtils.setField(payrollProvider, "timesheetPeriodRepository", periodRepo);
-        ReflectionTestUtils.setField(payrollProvider, "payrollRunRepository", runRepo);
-        ReflectionTestUtils.setField(payrollProvider, "payrollRevisionRepository", revRepo);
-        ReflectionTestUtils.setField(payrollProvider, "payrollLineRepository", lineRepo);
     }
 
     @Test
@@ -202,29 +190,7 @@ class ChatbotPayrollAndWithdrawalTest {
     }
 
     @Test
-    @DisplayName("IL-126 (4): PayrollDomainAttributeProvider tách bạch BASE_SALARY và NET_SALARY")
-    void shouldSeparateBaseSalaryAndNetSalaryAttributes() {
-        LocalDate novDate = LocalDate.of(2026, 11, 20);
-        when(contractSalaryRepo.findEffectiveApproved(1308L, LocalDate.of(2026, 11, 30)))
-                .thenReturn(List.of(ContractSalaryVersion.builder().userId(1308L).baseSalary(new BigDecimal("14000000")).build()));
-        TimesheetPeriod period = TimesheetPeriod.builder().id(10L).month(11).year(2026).build();
-        PayrollRun run = PayrollRun.builder().id(20L).timesheetPeriodId(10L).build();
-        PayrollRevision approvedRev = PayrollRevision.builder().id(28L).runId(20L).revisionNumber(1).state(PayrollRevisionState.APPROVED).build();
-        PayrollLine approvedLine = PayrollLine.builder().payrollRevisionId(28L).userId(1308L)
-                .baseSalary(new BigDecimal("12727273")).netSalary(new BigDecimal("11800000")).build();
-
-        when(periodRepo.findByMonthAndYear(11, 2026)).thenReturn(Optional.of(period));
-        when(runRepo.findByTimesheetPeriodIdOrderByCreatedAtDesc(10L)).thenReturn(List.of(run));
-        when(revRepo.findByRunIdOrderByRevisionNumberDesc(20L)).thenReturn(List.of(approvedRev));
-        when(lineRepo.findByPayrollRevisionIdAndUserId(28L, 1308L)).thenReturn(Optional.of(approvedLine));
-
-        TimeWindow novWindow = TimeWindow.of(novDate, novDate, null);
-        assertEquals(new BigDecimal("14000000"), payrollProvider.resolveAttribute(1308L, AttributeKey.BASE_SALARY, novWindow));
-        assertEquals(new BigDecimal("11800000"), payrollProvider.resolveAttribute(1308L, AttributeKey.NET_SALARY, novWindow));
-    }
-
-    @Test
-    @DisplayName("IL-127: Thu hồi đơn đổi ca, giải trình, tạm ứng, điểm danh từ xa & CancelSubmittedRequestContract")
+    @DisplayName("IL-127: Thu hồi đơn đổi ca, giải trình, tạm ứng, điểm danh từ xa")
     void shouldWithdrawPendingRequestsAndEnforceOwnershipGuard() {
         EmployeeRequestRepository empReqRepo = mock(EmployeeRequestRepository.class);
         AttendanceRepository attRepo = mock(AttendanceRepository.class);
@@ -288,7 +254,7 @@ class ChatbotPayrollAndWithdrawalTest {
         var saDto = saService.cancelAdvance(303L, employee, "Không cần tạm ứng nữa");
         assertEquals("CANCELLED", saDto.getStatus());
 
-        // 5. CancelSubmittedRequestContract: nhiều đơn -> hỏi làm rõ; lọc theo targetKind -> ra draft sẵn sàng thu hồi
+        // 5. Thu hồi giải trình chấm công qua RequestWithdrawalService
         EmployeeRequest pendingLeave = EmployeeRequest.builder()
                 .id(100L).user(employee).requestType(EmployeeRequestType.LEAVE)
                 .startDate(Date.valueOf("2026-12-16")).endDate(Date.valueOf("2026-12-16"))
@@ -298,18 +264,6 @@ class ChatbotPayrollAndWithdrawalTest {
         when(saRepo.findByUserIdOrderByCreatedAtDesc(1308L)).thenReturn(List.of());
         when(attRepo.findByUserIdAndStatusOrderByDateDesc(1308L, AttendanceStatus.PENDING_REMOTE))
                 .thenReturn(List.of(pendingRemote));
-
-        CancelSubmittedRequestContract contract = new CancelSubmittedRequestContract(
-                empReqRepo, saRepo, attRepo, withdrawalService, saService);
-
-        ActionEvaluationResult ambiguous = contract.evaluatePrerequisites(employee, Map.of());
-        assertFalse(ambiguous.valid(), "Có >1 đơn đang chờ mà chưa nêu loại thì phải hỏi làm rõ");
-        assertTrue(ambiguous.advisoryFactText().contains("2 đơn chờ phê duyệt"));
-
-        ActionEvaluationResult matched = contract.evaluatePrerequisites(employee, Map.of("targetKind", "REMOTE_CHECKIN"));
-        assertTrue(matched.valid());
-        assertEquals("REMOTE_CHECKIN", matched.enrichedSlots().get("resolvedKind"));
-        assertEquals(202L, matched.enrichedSlots().get("resolvedId"));
 
         // Kiểm tra execution port của giải trình chấm công
         EmployeeRequest corrReq = EmployeeRequest.builder()

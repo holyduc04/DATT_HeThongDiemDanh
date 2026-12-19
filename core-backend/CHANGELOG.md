@@ -1,4 +1,22 @@
 
+2026-12-19 ; Refactor & Fix - Dọn triệt để di sản `LeaveType`, tách rõ `/submit-leave` & `/submit-overtime`, xóa 6 `ActionContract` + đảo code chết `evaluator/logic` và nới cột `embedding_provider`
+
+#### Mô tả:
+- **Tách rõ endpoint Nghỉ phép & OT (`LeaveController`, `SecurityConfig`, `UnifiedAgentOrchestrator`):**
+  - Khôi phục validate chặt `endDate` bắt buộc cho `LEAVE` ở endpoint tương thích ngược `POST /api/v1/leaves/submit` và gỡ `@ChatbotCapable` khỏi endpoint gộp.
+  - Tách 2 endpoint tường minh gắn `@ChatbotCapable`: `POST /api/v1/leaves/submit-leave` (`create_leave_request`: bắt buộc `startDate`, `endDate`, `reason`; tùy chọn `acceptUnpaidExcess`, `file`) và `POST /api/v1/leaves/submit-overtime` (`create_overtime_request`: bắt buộc `startDate`, `otShiftId`, `reason`; tùy chọn `endDate`, `otStartAt`, `otEndAt`, `file`).
+  - Đồng bộ quyền truy cập trong `SecurityConfig.java` và bản đồ `PLAN_GUARD` trong `UnifiedAgentOrchestrator.java`.
+- **Dọn triệt để cụm `LeaveType` / `leaveTypeId`:**
+  - Xóa 6 file di sản (`LeaveType`, `LeaveTypeDTO`, `LeaveTypeRepository`, `LeaveTypeService`, `LeaveTypeController`, `LeaveTypeIntegrationTest`) và gỡ sạch tham chiếu ở `LeaveController`, `EmployeeRequest`, `EmployeeRequestPayload`, `LeaveRequestDTO`, `AnnualLeaveService`, `DailyTimesheetSnapshotService`, `EntitySchemaRegistry`, `EntityType`, `SecurityConfig`.
+  - Thêm migration `V119__drop_legacy_leave_types.sql` để drop khóa ngoại/cột `employee_requests.leave_type_id` và drop bảng `leave_types`.
+- **Dọn sạch code chết & 6 `ActionContract` đã thay thế:**
+  - Xóa 6 `ActionContract` nghiệp vụ cũ (`LeaveRequestContract`, `OvertimeRequestContract`, `ShiftChangeRequestContract`, `AttendanceExplanationContract`, `SalaryAdvanceRequestContract`, `CancelSubmittedRequestContract`) cùng 4 lớp phụ trợ (`ActionDependencyEvaluator`, `AtomicScheduleSegmenter`, `AtomicDaySlice`, `SlicingResult`) và các test di sản tương ứng.
+  - Xóa đảo code chết `CompositionalConditionEngine` cũ (`engine/evaluator/**`, `engine/logic/**`, `engine/security/`, `engine/temporal/`) và `PublicPolicyAnswerCache.java`.
+- **Fix lỗi DB `embedding_provider`:**
+  - Thêm migration `V118__widen_embedding_provider_columns.sql` và cập nhật `PolicyKnowledgeChunk.java` nới cột `embedding_provider` từ `VARCHAR(30)` lên `VARCHAR(120)` để lưu tên model embedding local ONNX không bị lỗi truncation.
+
+---
+
 2026-12-18 ; Feat - Xây dựng kiến trúc Meta-Tool API-Driven (`@ChatbotCapable`, `ApiCatalogRegistry`, `InspectApiCatalogTool`, `ProposeApiActionTool`, `GenericApiActionExecutor`)
 
 #### Mô tả:

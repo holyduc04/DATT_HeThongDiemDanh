@@ -5166,3 +5166,81 @@ s -> { ... } khớp cả hai overload (String, RowCallbackHandler, Object...) v�
 
 ### History
 - 2026-12-10: phát hiện và sửa triệt để lỗi check-in/check-out bỏ qua geofence chi nhánh (`IL-122`).
+
+## IL-129 — Quy trình tiếp nhận & chuyển trạng thái nhân viên chưa đồng bộ đủ dữ liệu dẫn xuất (thiếu bảo hiểm, hardcode phụ cấp = 0, rời rạc trong Controller)
+
+- Status: Open
+- Severity: High
+- Module: core-backend (`auth`, `payroll`)
+- Tags: `onboarding`, `payroll`, `insurance`, `allowance`, `lifecycle`, `employee-transition`
+- First seen: 2026-12-19
+- Last seen: 2026-12-19
+- Recurrence: 0
+- Owner/agent: Antigravity
+
+### Symptom
+- Khi thêm mới nhân viên qua `AdminController.createUser(...)`, hệ thống tạo tài khoản, phân công vai trò, lương ban đầu (nếu nhập), hồ sơ việc làm, phép năm và phân ca mặc định nhưng **không khởi tạo hồ sơ tham gia bảo hiểm (`employee_insurance_enrollments`)**.
+- Đến khi chạy tính bảng lương (`PayrollWorkflowService`), `CompensationPolicyService.resolveAt(...)` chặn lỗi: *"Nhân viên chưa có hồ sơ tham gia bảo hiểm được phê duyệt có hiệu lực trong kỳ"*.
+- Khi ghi quyết định lương ban đầu (`CompensationAdministrationService.recordInitialSalary`), trường `allowance` bị hardcode `BigDecimal.ZERO` thay vì đối chiếu từ chính sách phụ cấp (`role_compensation_policies`).
+- Khi chuyển trạng thái nhân viên từ `PROBATION`/`INTERN` sang `OFFICIAL`, hệ thống không có quy trình đồng bộ tự động chuyển chế độ bảo hiểm (`SEPARATE_PROBATION` → `LABOR_CONTRACT`) và quỹ phép năm.
+
+### Reproduction
+- Tạo nhân viên mới ở trạng thái `OFFICIAL` hoặc `PROBATION` qua màn hình `AddUser` (`POST /api/v1/admin/users`).
+- Kiểm tra bảng `employee_insurance_enrollments` → không có bản ghi cho `user_id` mới tạo.
+- Chạy tính bảng lương cho kỳ chứa nhân viên mới → thất bại do thiếu hồ sơ bảo hiểm hiệu lực.
+
+### Root cause
+- Verified: Logic tiếp nhận nhân viên đang nằm rời rạc trong `AdminController.createUser(...)` (`L328-L372`), chưa được gom thành một dịch vụ vòng đời nhân sự (`EmployeeLifecycleService`) có thứ tự 8 bước rõ ràng (RBAC → Assignment → EmploymentProfile → Đối chiếu Phụ cấp & Sàn lương vùng → ContractSalaryVersion → InsuranceEnrollment → AnnualLeavePeriod → DefaultShiftSchedule & OrganizationGraph invalidate).
+- Verified: `CompensationAdministrationService.recordInitialSalary(...)` (`L266`) gán cứng `.allowance(BigDecimal.ZERO)` thay vì lấy mức phụ cấp từ `role_compensation_policies`.
+- Verified: `AdminController.updateUser(...)` không có luồng `reconcileEmployeeTransition(...)` để đồng bộ bảo hiểm và phép năm khi chuyển trạng thái làm việc.
+
+### Resolution / workaround
+- Workaround hiện tại (trong lúc giữ nguyên FE theo báo cáo đã nộp): sau khi tạo nhân viên mới, nhân sự vào màn hình `Lương & chế độ` → tab `Quyết định lương` → mục `Tham gia bảo hiểm theo hợp đồng` để lưu hồ sơ bảo hiểm thủ công trước khi chạy tính lương.
+- Hướng xử lý chuẩn (Backend-only, không ảnh hưởng FE): tách `EmployeeLifecycleService` với 2 luồng chuẩn hóa `onboardNewEmployee(...)` (8 bước tất định trong 1 transaction) và `reconcileEmployeeTransition(...)`.
+
+### Prevention
+- Không thêm logic dẫn xuất rời rạc vào `AdminController`; mọi thao tác tạo mới hoặc thay đổi trạng thái/vai trò/chi nhánh nhân viên phải đi qua 1 điểm điều phối `EmployeeLifecycleService`.
+- Bổ sung integration/unit test xác minh nhân viên mới tạo ở `OFFICIAL` hoặc `PROBATION` đều đủ điều kiện chạy `CompensationPolicyService.resolveAt(...)` (trừ khi cố tình để trống lương chờ duyệt theo SoD).
+
+### Verification
+- Đã xác minh trực tiếp từ mã nguồn `AdminController.java` (`L320-L372`), `CompensationAdministrationService.java` (`L235-L274`, `L711-L742`) và `CompensationPolicyService.java` (`L50-L130`). Chưa triển khai code fix (trạng thái `Open`).
+
+### History
+- 2026-12-19: người dùng phát hiện nhân viên mới thêm không được tính/khởi tạo bảo hiểm và thiếu quy trình tổng thể tính toán dữ liệu dẫn xuất (phụ cấp, bảo hiểm, phép, ca) ngay khi tiếp nhận; ghi nhận vào issue log.
+
+## IL-130 — Khung lương & phụ cấp tham khảo trên `AddUser` dùng chung 1 mức `ROLE_EMPLOYEE` và màn hình `Lương & chế độ` nhiều khối thao tác rời rạc
+
+- Status: Open
+- Severity: Medium
+- Module: frontend / core-backend (`payroll`)
+- Tags: `payroll`, `compensation`, `allowance`, `ux`, `add-user`, `role-policy`
+- First seen: 2026-12-19
+- Last seen: 2026-12-19
+- Recurrence: 0
+- Owner/agent: Antigravity
+
+### Symptom
+- Trên màn hình thêm nhân viên (`AddUser.jsx`), mục *"3. Phép năm & Lương ban đầu"* luôn hiển thị cùng 1 khung tham khảo (`5.000.000 – 10.000.000 đ | Phụ cấp: 1.000.000 đ/tháng`) cho mọi nhân sự mới bất kể phòng ban hay chức danh được chọn.
+- Trên màn hình `Lương & chế độ` (`CompensationPolicies.jsx`), nhiều bảng cấu hình pháp định, khung phụ cấp theo vai trò, quyết định lương cá nhân, hồ sơ tham gia bảo hiểm và kê khai bảo hiểm tháng xếp chồng trên cùng 1 trang dài, gây khó phân biệt bước bắt buộc với bước tùy chọn.
+
+### Reproduction
+- Mở `AddUser` (`frontend/src/pages/admin/AddUser.jsx`), chọn trạng thái `Chính thức` và đổi qua lại giữa các phòng ban/chức danh khác nhau → khối `Khung tham khảo` luôn hiển thị 1 mức duy nhất của `ROLE_EMPLOYEE` (`domain = ALL`).
+- Mở `Lương & chế độ` (`frontend/src/pages/admin/CompensationPolicies.jsx`) → tab `Quyết định lương` hiển thị đồng thời 3 bảng và 3 form dài chồng nhau.
+
+### Root cause
+- Verified: `AddUser.jsx` (`L146-L151`) gọi `compensationApi.resolveRolePolicy({ employmentStatus, domain, branchId, asOf })`, còn `CompensationAdministrationService.resolveDefaultEntryRoleId(...)` (`L1020-L1040`) luôn ánh xạ nhân viên mới sang `ROLE_EMPLOYEE` (trừ `INTERN` → `ROLE_INTERN`); trong DB `role_compensation_policies` hiện chỉ có 1 bản ghi chung `domain = ALL` cho `ROLE_EMPLOYEE`, chưa tách chính sách theo từng miền phòng ban (`HR`, `PAYROLL`, `TECH`, `OPERATIONS`).
+- Verified: `CompensationPolicies.jsx` gom toàn bộ form trực tiếp trên trang chính thay vì tách modal hành động và thanh tổng quan trạng thái sẵn sàng tính lương của từng nhân viên.
+
+### Resolution / workaround
+- Ghi nhận trạng thái `Open` (tạm giữ nguyên UI frontend vì báo cáo đồ án đã nộp, không thay đổi giao diện).
+- Workaround không cần sửa FE: cấu hình các bản ghi `role_compensation_policies` theo từng `domain` phòng ban cho `ROLE_EMPLOYEE` để `AddUser` tự động hiển thị khung lương & phụ cấp tương ứng theo phòng ban đã chọn.
+
+### Prevention
+- Khi thiết kế cấu hình chính sách lương/phụ cấp cho vai trò khởi điểm, luôn tách rõ dữ liệu theo miền phòng ban (`domain`) hoặc hiển thị rõ nhãn vai trò đang tham chiếu.
+- Với các màn hình quản trị nhiều bước (`CompensationPolicies`), tách form tạo/sửa vào Modal và bổ sung thanh trạng thái sẵn sàng (checklist) ở đợt nâng cấp UI sau bảo vệ.
+
+### Verification
+- Đã xác minh trực tiếp trên ảnh chụp màn hình `AddUser` do người dùng cung cấp cùng mã nguồn `AddUser.jsx` (`L143-L157`), `CompensationAdministrationService.java` (`L1020-L1040`) và `CompensationPolicies.jsx` (`L450-L664`).
+
+### History
+- 2026-12-19: người dùng phản ánh khung lương tham khảo ở `AddUser` dùng chung 1 mức cho mọi người và màn hình `Lương & chế độ` khó thao tác; ghi nhận vào issue log (giữ nguyên FE do đã nộp báo cáo).

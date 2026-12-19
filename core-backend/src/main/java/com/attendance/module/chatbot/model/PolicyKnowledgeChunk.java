@@ -38,7 +38,7 @@ public class PolicyKnowledgeChunk {
     @Column(name = "content_hash", nullable = false, length = 64)
     private String contentHash;
 
-    @Column(name = "embedding_provider", nullable = false, length = 30)
+    @Column(name = "embedding_provider", nullable = false, length = 120)
     private String embeddingProvider;
 
     @Column(name = "embedding_dimension", nullable = false)

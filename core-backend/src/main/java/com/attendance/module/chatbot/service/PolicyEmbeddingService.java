@@ -53,15 +53,12 @@ public class PolicyEmbeddingService {
     private final PolicyChunkingService chunkingService;
     private final EmbeddingClientFactory clientFactory;
 
-    // [PERF] Cache vector câu hỏi + RAM vector index quy chế + invalidation cache trả lời quy chế công khai
+    // [PERF] Cache vector câu hỏi + RAM vector index quy chế
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.attendance.module.chatbot.engine.cache.QueryEmbeddingCache queryEmbeddingCache;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.attendance.module.chatbot.engine.cache.PolicyVectorMemoryCache policyVectorMemoryCache;
-
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private com.attendance.module.chatbot.engine.cache.PublicPolicyAnswerCache publicPolicyAnswerCache;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.attendance.module.chatbot.engine.graph.OrganizationGraphService organizationGraphService;
@@ -280,9 +277,6 @@ public class PolicyEmbeddingService {
     private void invalidateCaches() {
         if (policyVectorMemoryCache != null) {
             policyVectorMemoryCache.invalidate();
-        }
-        if (publicPolicyAnswerCache != null) {
-            publicPolicyAnswerCache.invalidateAll();
         }
         if (organizationGraphService != null) {
             organizationGraphService.invalidate();

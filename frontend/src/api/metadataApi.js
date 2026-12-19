@@ -27,15 +27,7 @@ export const metadataApi = {
   updateHoliday: (id, data) => axiosClient.put(`/public-holidays/${id}`, data),
   deleteHoliday: (id) => axiosClient.delete(`/public-holidays/${id}`),
 
-  // 4. Chính sách loại nghỉ phép (Leave Types)
-  getAllLeaveTypes: (activeOnly = false) =>
-    axiosClient.get('/leave-types', { params: { activeOnly } }),
-  getLeaveTypeById: (id) => axiosClient.get(`/leave-types/${id}`),
-  createLeaveType: (data) => axiosClient.post('/leave-types', data),
-  updateLeaveType: (id, data) => axiosClient.put(`/leave-types/${id}`, data),
-  deleteLeaveType: (id) => axiosClient.delete(`/leave-types/${id}`),
-
-  // 5. Ngày làm bù / Nghỉ hoán đổi (Working Day Overrides)
+  // 4. Ngày làm bù / Nghỉ hoán đổi (Working Day Overrides)
   getAllWorkingDayOverrides: () => axiosClient.get('/working-day-overrides'),
   upsertWorkingDayOverride: (data) => axiosClient.post('/working-day-overrides', data),
   deleteWorkingDayOverride: (id) => axiosClient.delete(`/working-day-overrides/${id}`),

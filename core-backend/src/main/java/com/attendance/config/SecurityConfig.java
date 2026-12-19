@@ -205,12 +205,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/departments", "/api/v1/departments/*")
                         .hasAuthority("org:write")
 
-                        // Leave type catalog (read-only for any authenticated user; mutations guarded by @PreAuthorize)
-                        .requestMatchers(HttpMethod.GET, "/api/v1/leave-types", "/api/v1/leave-types/*")
-                        .authenticated()
-
                         // Approval queues
-                        .requestMatchers(HttpMethod.POST, "/api/v1/leaves/submit")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/leaves/submit", "/api/v1/leaves/submit-leave", "/api/v1/leaves/submit-overtime")
                         .hasAnyAuthority("leave:submit", "leave:submit_own")
                         .requestMatchers(HttpMethod.GET, "/api/v1/leaves/my-requests", "/api/v1/leaves/my-balance")
                         .hasAnyAuthority("leave:read_own", "leave:submit", "leave:submit_own")

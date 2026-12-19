@@ -34,10 +34,6 @@ public class EmployeeRequest {
     private EmployeeRequestType requestType;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "leave_type_id")
-    private LeaveType leaveType;
-
-    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "attendance_id")
     private Attendance attendance;
 

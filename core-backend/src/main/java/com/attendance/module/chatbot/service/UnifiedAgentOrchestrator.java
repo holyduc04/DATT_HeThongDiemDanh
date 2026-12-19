@@ -50,7 +50,8 @@ public class UnifiedAgentOrchestrator {
      * các Read Tool tương ứng để đọc dữ liệu thật trong DB (lịch ca, ngày nghỉ tuần, quỹ phép, công, lương).
      */
     private static final Map<String, List<String>> REQUIRED_READ_TOOLS_BY_OPERATION = Map.of(
-            "create_leave_or_overtime_request", List.of("query_schedule", "query_leave"),
+            "create_leave_request", List.of("query_schedule", "query_leave"),
+            "create_overtime_request", List.of("query_schedule", "query_leave"),
             "create_shift_change_request", List.of("query_schedule"),
             "create_attendance_correction", List.of("query_attendance"),
             "create_salary_advance", List.of("query_payroll"),
